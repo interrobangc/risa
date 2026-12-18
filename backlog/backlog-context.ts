@@ -100,6 +100,8 @@ export interface BacklogRun extends Loaded {
   gitRaw: GitRaw;
   /** A file at the main checkout's HEAD, or null. */
   headText: (rel: string) => string | null;
+  /** A warning line of a read (the queue's filing, the frozen files): stderr, or where newRun's `warn` says. */
+  warn: (line: string) => void;
   /** Now, ms: RISA_CLOCK_FILE's epoch seconds when set (tests), else the clock. */
   nowMs: () => number;
   /** The day, YYYY-MM-DD: a queued entry's when one is run. */
@@ -175,19 +177,23 @@ const tryGit = (cwd: string, ...args: string[]): string | null => {
 
 /**
  * The run's context, from CONFIG (loaded from CONFIG_FILE), ENV and the folder the command
- * runs in: two git reads (the worktrees, the git folders), as the script made at its start.
+ * runs in (HERE): two git reads (the worktrees, the git folders), as the script made at its start.
  */
 export function newRun(
   config: Config,
   env: Record<string, string | undefined>,
-  { configFile, loaded }: { configFile: string; loaded: Loaded },
+  {
+    configFile,
+    loaded,
+    here = process.cwd(),
+    warn = (line) => console.error(line),
+  }: { configFile: string; loaded: Loaded; here?: string; warn?: (line: string) => void },
 ): BacklogRun {
   const REL: string = config.paths.backlog;
   const INBOX_REL: string = config.paths.inbox;
   const ARCHIVE_REL: string = config.paths.archive;
   const PLANNING = planningStore(config);
   const NAME: string = config.name;
-  const here = process.cwd();
   const worktreeList = git(here, "worktree", "list", "--porcelain");
   const mainCheckout = (worktreeList.split("\n")[0] ?? "").replace(/^worktree /, "");
   // Both folders from one git call (RISA-3645).
@@ -242,6 +248,7 @@ export function newRun(
         return null;
       }
     },
+    warn,
     nowMs: () => {
       const f = env.RISA_CLOCK_FILE;
       if (f) {

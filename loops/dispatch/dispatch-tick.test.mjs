@@ -1,6 +1,8 @@
-import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { stubBacklogRead } from "../test-support/backlog-read-stub.ts";
+import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { pidAlive } from "./dispatch-tick.ts";
 import { digestBuilds, digestOf, digestStep } from "../fleet/fleet-digest.ts";
@@ -67,16 +69,40 @@ describe("pidAlive", () => {
   });
 });
 
+/** A `node` first on the tick's PATH until the test ends: each child it starts as `node <file>` is a line. */
+function logNodeChildren() {
+  const node = join(root, "bin", "node");
+  writeFileSync(
+    node,
+    `#!/bin/sh\nprintf '%s\\n' "$1" >> "$STUB_STATE/node.calls"\nexec "${process.execPath}" "$@"\n`,
+  );
+  chmodSync(node, 0o755);
+  onTestFinished(() => rmSync(node, { force: true }));
+}
+
 describe("a tick's node children (RISA-3725)", () => {
-  it("with a hotfix's claim pending, reads the backlog in one child and starts at most half as many", () => {
-    // A `node` first on the tick's PATH: each child the tick starts as `node <file>` is a line.
-    const node = join(root, "bin", "node");
+  it("reads the real PRD list in its own process, with no backlog.mjs child (RISA-4473)", () => {
+    logNodeChildren();
+    // The real read over its stand-in, on a registry of its own.
+    onTestFinished(() => {
+      stubBacklogRead(main);
+      rmSync(join(main, "plans"), { recursive: true, force: true });
+    });
+    copyBacklog(main, { cli: false });
+    mkdirSync(join(main, "plans"));
     writeFileSync(
-      node,
-      `#!/bin/sh\nprintf '%s\\n' "$1" >> "$STUB_STATE/node.calls"\nexec "${process.execPath}" "$@"\n`,
+      join(main, "plans/backlog.md"),
+      "# Backlog\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n" +
+        "| `jam` | — | — | — | to write |\n\n## Items\n\n### B-1 · feature · Plum jam\n\n- status: triaged\n- prd: jam\n",
     );
-    chmodSync(node, 0o755);
-    onTestFinished(() => rmSync(node, { force: true }));
+    const out = ok(["--once"]);
+    expect(out).not.toContain("couldn't gather");
+    expect(calls("new")).toEqual(["plan jam"]);
+    expect(calls("node").filter((f) => f.endsWith("/backlog.mjs"))).toEqual([]);
+  });
+
+  it("with a hotfix's claim pending, reads the backlog once in its own process and starts at most two", () => {
+    logNodeChildren();
     // The urgent item in progress, its claiming hotfix gone: a stranded claim the tick reopens,
     // which it knows only from the item's notes.
     const items = join(root, "items-claim.json");
@@ -97,9 +123,10 @@ describe("a tick's node children (RISA-3725)", () => {
     expect(out).toContain("hotfix-urgent-5 for RISA-5");
     const children = calls("node").filter((f) => !f.endsWith("/dispatch.mjs"));
     // Before: prd list, the urgent list, a show for the claim's notes, unblock, the job tick
-    // and the hotfix's open (6); now the one backlog read and the open.
-    expect(children.length).toBeLessThanOrEqual(3);
-    expect(children.filter((f) => f.endsWith("/backlog.mjs"))).toHaveLength(1);
+    // and the hotfix's open (6); now the open, the backlog read in the tick's process (RISA-4473).
+    expect(children.length).toBeLessThanOrEqual(2);
+    expect(children.filter((f) => f.endsWith("/backlog.mjs"))).toEqual([]);
+    expect(calls("backlog-reads")).toEqual(["fetch"]);
   });
 });
 
@@ -132,7 +159,7 @@ describe("the digest's backlog read (RISA-3734)", () => {
     digestStep,
     digestBuilds,
   };
-  /** One in-process tick at SECS past T0; the backlog reads it made, as their arguments. */
+  /** One in-process tick at SECS past T0; the backlog reads it made, as their options. */
   const reads = async (secs, { away = false } = {}) => {
     const log = join(root, "state", "backlog-reads.calls");
     rmSync(log, { force: true });
@@ -147,12 +174,7 @@ describe("the digest's backlog read (RISA-3734)", () => {
     ranks = null;
     const saved = { ...process.env };
     const cwd = process.cwd();
-    const bin = testTempDir("dispatch-tick-node-");
-    writeFileSync(
-      join(bin, "node"),
-      `#!/bin/sh\ncase "$1" in */backlog.mjs) shift; echo "$*" >> "$STUB_STATE/backlog-reads.calls"; set -- "${join(main, "backlog/backlog.mjs")}" "$@";; esac\nexec "${process.execPath}" "$@"\n`,
-    );
-    chmodSync(join(bin, "node"), 0o755);
+    const bin = testTempDir("dispatch-tick-items-");
     const items = join(bin, "items.json");
     writeFileSync(
       items,
@@ -162,7 +184,7 @@ describe("the digest's backlog read (RISA-3734)", () => {
         { id: "B-9", type: "task", status: "landed", prd: "a", title: "Gone", archived: true },
       ]),
     );
-    Object.assign(process.env, fixtureEnv, { STUB_ITEMS: items, PATH: `${bin}:${fixtureEnv.PATH}` });
+    Object.assign(process.env, fixtureEnv, { STUB_ITEMS: items });
     process.chdir(main);
     setRows([{ topic: "a", state: "hold", flags: ["hold"] }]);
     onTestFinished(() => {
@@ -173,7 +195,7 @@ describe("the digest's backlog read (RISA-3734)", () => {
   });
 
   it("a tick that builds the digest reads the backlog once, its items and archived highest id in it", async () => {
-    expect(await reads(0)).toEqual(["prd list --json --fetch --items --digest"]);
+    expect(await reads(0)).toEqual(["fetch digest"]);
     expect(digests).toHaveLength(1);
     expect(digests[0].items).toMatchObject({ max: 9, counts: { triaged: 1 } });
     expect(digests[0].items.list).toEqual([
@@ -183,12 +205,12 @@ describe("the digest's backlog read (RISA-3734)", () => {
 
   it("a tick that builds none, inside the minute or away from home, reads no archived item", async () => {
     await reads(0);
-    expect(await reads(30)).toEqual(["prd list --json --fetch --items"]);
+    expect(await reads(30)).toEqual(["fetch"]);
     await reads(60, { away: true });
     expect(dstate().homeHeld).toBe(false);
-    expect(await reads(240, { away: true })).toEqual(["prd list --json --fetch --items"]);
+    expect(await reads(240, { away: true })).toEqual(["fetch"]);
     // Home again: this tick's read was the plain one, and the digest still has its items.
-    expect(await reads(600)).toEqual(["prd list --json --fetch --items", "prd list --json --items --digest"]);
+    expect(await reads(600)).toEqual(["fetch", "digest"]);
     expect(digests.at(-1).items.max).toBe(9);
   });
 

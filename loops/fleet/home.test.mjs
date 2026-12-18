@@ -19,6 +19,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { HOMES_FILE, REFETCH_MS, claim, homeOf, homeTick, homesOf, machineName, take } from "./home.ts";
+import { stubBacklogRead } from "../test-support/backlog-read-stub.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
@@ -33,11 +34,6 @@ echo "Opened in a new background iTerm2 tab."
 const NEW_SH = `#!/usr/bin/env bash
 echo "$*" >> "$STUB_STATE/new.calls"
 echo "made $2"
-`;
-const BACKLOG = `import { readFileSync } from "node:fs";
-const [a, b] = process.argv.slice(2);
-if (a === "prd" && b === "list") console.log(readFileSync(process.env.STUB_ROWS, "utf8"));
-else process.exit(2);
 `;
 
 /** @type {string} */ let root;
@@ -118,7 +114,7 @@ beforeAll(() => {
       recursive: true,
       filter: (src) => !/\.test\.mjs$|\/(sample-project|fixture-project|codex-review\.fixtures)$/.test(src),
     });
-  writeFileSync(join(tool, "backlog/backlog.mjs"), BACKLOG);
+  stubBacklogRead(tool);
   writeFileSync(join(tool, "loops/sessions/open-session.sh"), OPEN_SH, { mode: 0o755 });
   writeFileSync(join(tool, "loops/commands/new.sh"), NEW_SH, { mode: 0o755 });
   // An install is a checkout: the dispatcher reads its code's git facts.

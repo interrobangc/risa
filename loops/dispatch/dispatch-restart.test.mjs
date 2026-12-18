@@ -10,6 +10,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { lockHolder, supersededOf } from "../dispatch.mjs";
 import { dispatcherPart } from "../commands/status-extra.ts";
+import { stubBacklogRead } from "../test-support/backlog-read-stub.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import "../test-support/config-fixture.mjs";
@@ -92,6 +93,7 @@ beforeAll(() => {
   // The backlog: an empty registry, so every tick does nothing.
   writeFileSync(join(main, "backlog/backlog.mjs"), 'console.log("[]");\n');
   copyBacklog(main, { cli: false });
+  stubBacklogRead(main);
   writeFileSync(join(main, ".gitignore"), ".loops/\n");
   git(main, "add", ".");
   git(main, "commit", "-q", "-m", "chore: init");
@@ -405,7 +407,7 @@ describe("the dispatcher logs why it exits (RISA-1037)", () => {
 });
 
 // How two dispatchers outlived the file (RISA-1075): a preload that hung the node
-// processes a dispatcher runs left one blocked in its tick's `backlog prd list`, where
+// processes a dispatcher runs left one blocked in its tick's backlog child (`unblock`), where
 // its TERM handler never runs. A test that fails there leaves it to the cleanup.
 describe("the cleanup ends what a test leaves running (RISA-1075)", () => {
   /** @type {{ pid: number, child: number } | null} */
@@ -417,9 +419,12 @@ describe("the cleanup ends what a test leaves running (RISA-1075)", () => {
     async () => {
       const pre = join(root, "hang.mjs");
       writeFileSync(pre, HANG);
+      // A blocked item: the tick runs the unblock pass, its one backlog child.
+      const items = join(root, "items-blocked.json");
+      writeFileSync(items, JSON.stringify([{ id: "RISA-7", status: "blocked", waits: "SAMPLE-3" }]));
       const d = spawn("node", [join(main, "loops/dispatch.mjs"), "--every", "1"], {
         cwd: main,
-        env: { ...env, NODE_OPTIONS: `--import ${pre}` },
+        env: { ...env, NODE_OPTIONS: `--import ${pre}`, STUB_ITEMS: items },
         stdio: "ignore",
       });
       const pid = /** @type {number} */ (d.pid);

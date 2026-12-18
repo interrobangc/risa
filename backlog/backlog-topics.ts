@@ -153,85 +153,103 @@ function writeRegistry(
   });
 }
 
+/**
+ * `prd list`'s rows, each with its worked-out state, and the backlog they came from. FETCH: the
+ * store fetched first, else its last fetched copy.
+ */
+export function listRows(run: BacklogRun, { fetch = false }: { fetch?: boolean } = {}) {
+  const { config } = run;
+  // No fetch of the store unless asked (RISA-1250): writers fetch, and the dispatcher's tick passes --fetch.
+  if (!fetch) run.storeCached = true;
+  // A moved backlog is read from the hub, never fetched; --fetch still fetches the store.
+  else if (onHubNow(run)) {
+    projectStore(run).read(run.home?.switchPath(config) as string);
+    checkFrozen(run);
+  }
+  const b = read(run);
+  // An After naming an archived (done) topic is met: the dispatcher reads this list.
+  const rows = checks.withoutAfter(reg.rowsOf(b.preamble), new Set(archivedRows(run).map((r) => r.topic)));
+  const facts = registryFacts(run, b.items);
+  const open = openItems(b.items);
+  // The waiting items' ids: the dispatcher's memory of a parked standing topic reads them (RISA-1569).
+  const all = rows.map((r) => ({
+    ...r,
+    // A row written before RISA-2806 may still hold a path no topic holds: left out (the
+    // project's own `hot.never` too, RISA-3325).
+    hot: liveHot(r.hot, neverHot(config)),
+    // The claims as paths (RISA-1908): a context:<name> as its folder and listed modules.
+    hotPaths: liveHot(hotPrefixes(r.hot, hasContextClaim(r.hot) ? repoMap(run) : null), neverHot(config)),
+    state: reg.stateOf(r, facts),
+    waiting: facts.waiting.get(r.topic) ?? 0,
+    waitingIds: b.items.filter((i) => i.prd === r.topic && i.status === "triaged").map((i) => i.id),
+    // The waiting features: no fix a slice cuts, so the wave minimum leaves them out (RISA-2285).
+    featureIds: b.items
+      .filter((i) => i.prd === r.topic && i.status === "triaged" && i.type === "feature")
+      .map((i) => i.id),
+    open: open.get(r.topic) ?? 0,
+    blocked: facts.blocked?.get(r.topic) ?? 0,
+    // Where the project files this topic's waiting items (backlog.redirects): the dispatcher
+    // doesn't count the ones still here (RISA-4233).
+    ...(redirectedTopic(config, r.topic) === r.topic
+      ? {}
+      : { redirect: redirectedTopic(config, r.topic) }),
+  }));
+  return { b, rows: all };
+}
+
+/**
+ * The backlog B's items for the dispatcher's tick, read with its rows (RISA-3725): the open
+ * items as `list --json` has them (id, status, prd), an in-progress one with its notes (a
+ * hotfix's claim), a done one with them only when they hold a claim (its hotfix's worktree
+ * keeps its lane until `risa rm`, RISA-1746), and the count `unblock` would look at (its
+ * blocked items). DIGEST: the fleet digest's fields and closed ids too.
+ */
+export function listItems(
+  run: BacklogRun,
+  b: import("./format.ts").Backlog,
+  { digest = false }: { digest?: boolean } = {},
+) {
+  const status = containment(run, false);
+  status.prime(b.items);
+  const items = b.items
+    .map((i) => ({
+      ...(digest ? i : { id: i.id, prd: i.prd, notes: i.notes }),
+      status: status(i),
+    }))
+    .filter((i) => !["live", "dropped"].includes(i.status))
+    .map(({ notes, ...i }) =>
+      notes && (i.status === "in-progress" || (i.status === "done" && HOTFIX_CLAIM.test(notes)))
+        ? { ...i, notes }
+        : i,
+    );
+  const blocked = b.items.filter((i) => i.status === "blocked" && i.waits).length;
+  // --digest (RISA-3734): the fleet digest's items in the same read, and the ids it only
+  // takes the highest of (RISA-1763): the archive's items stay out, over half the list.
+  const open = new Set(items.map((i) => i.id));
+  const closed = digest
+    ? [...b.items, ...(readArchive(run, { lenient: true })?.items ?? [])]
+        .map((i) => i.id)
+        .filter((id) => !open.has(id))
+    : undefined;
+  return { items, blocked, closed };
+}
+
 export function prd(run: BacklogRun, pos: string[], opts: Opts): void {
-  const { config, ARCHIVE_NAME } = run;
+  const { ARCHIVE_NAME } = run;
   const [sub, topic = "", ...pairs] = pos;
   switch (sub) {
     case "list":
     case undefined: {
-      // No fetch of the store unless asked (RISA-1250): writers fetch, and the dispatcher's tick passes --fetch.
-      if (!opts.fetch) run.storeCached = true;
-      // A moved backlog is read from the hub, never fetched; --fetch still fetches the store.
-      else if (onHubNow(run)) {
-        projectStore(run).read(run.home?.switchPath(config) as string);
-        checkFrozen(run);
-      }
-      const b = read(run);
-      // An After naming an archived (done) topic is met: the dispatcher reads this list.
-      const rows = checks.withoutAfter(
-        reg.rowsOf(b.preamble),
-        new Set(archivedRows(run).map((r) => r.topic)),
-      );
-      const facts = registryFacts(run, b.items);
-      const open = openItems(b.items);
-      // The waiting items' ids: the dispatcher's memory of a parked standing topic reads them (RISA-1569).
-      const all = rows.map((r) => ({
-        ...r,
-        // A row written before RISA-2806 may still hold a path no topic holds: left out (the
-        // project's own `hot.never` too, RISA-3325).
-        hot: liveHot(r.hot, neverHot(config)),
-        // The claims as paths (RISA-1908): a context:<name> as its folder and listed modules.
-        hotPaths: liveHot(hotPrefixes(r.hot, hasContextClaim(r.hot) ? repoMap(run) : null), neverHot(config)),
-        state: reg.stateOf(r, facts),
-        waiting: facts.waiting.get(r.topic) ?? 0,
-        waitingIds: b.items.filter((i) => i.prd === r.topic && i.status === "triaged").map((i) => i.id),
-        // The waiting features: no fix a slice cuts, so the wave minimum leaves them out (RISA-2285).
-        featureIds: b.items
-          .filter((i) => i.prd === r.topic && i.status === "triaged" && i.type === "feature")
-          .map((i) => i.id),
-        open: open.get(r.topic) ?? 0,
-        blocked: facts.blocked?.get(r.topic) ?? 0,
-        // Where the project files this topic's waiting items (backlog.redirects): the dispatcher
-        // doesn't count the ones still here (RISA-4233).
-        ...(redirectedTopic(config, r.topic) === r.topic
-          ? {}
-          : { redirect: redirectedTopic(config, r.topic) }),
-      }));
+      const { b, rows: all } = listRows(run, { fetch: !!opts.fetch });
       // --pending: the rows still to run, for a reader that acts only on those (RISA-1969).
       // The text leaves the done rows out unless --all (RISA-1999: a fresh session's read
       // grew with every topic finished); --json keeps them, for its readers' state checks.
       const left = opts.pending ? ["done", "hold"] : opts.all || opts.json ? [] : ["done"];
       const out = all.filter((r) => !left.includes(r.state));
-      // --items: the dispatcher's tick reads its rows and items in this one child (RISA-3725):
-      // the open items as `list --json` has them (id, status, prd), an in-progress one with its
-      // notes (a hotfix's claim), a done one with them only when they hold a claim (its hotfix's
-      // worktree keeps its lane until `risa rm`, RISA-1746), and the count `unblock` would look at
-      // (its blocked items).
-      if (opts.json && opts.items) {
-        const status = containment(run, false);
-        status.prime(b.items);
-        const items = b.items
-          .map((i) => ({
-            ...(opts.digest ? i : { id: i.id, prd: i.prd, notes: i.notes }),
-            status: status(i),
-          }))
-          .filter((i) => !["live", "dropped"].includes(i.status))
-          .map(({ notes, ...i }) =>
-            notes && (i.status === "in-progress" || (i.status === "done" && HOTFIX_CLAIM.test(notes)))
-              ? { ...i, notes }
-              : i,
-          );
-        const blocked = b.items.filter((i) => i.status === "blocked" && i.waits).length;
-        // --digest (RISA-3734): the fleet digest's items in the same read, and the ids it only
-        // takes the highest of (RISA-1763): the archive's items stay out, over half the list.
-        const open = new Set(items.map((i) => i.id));
-        const closed = opts.digest
-          ? [...b.items, ...(readArchive(run, { lenient: true })?.items ?? [])]
-              .map((i) => i.id)
-              .filter((id) => !open.has(id))
-          : undefined;
-        return console.log(JSON.stringify({ rows: out, items, blocked, closed }));
-      }
+      // --items: the items with the rows, in one read (the dispatcher's tick makes the same one
+      // in its own process, tick-read.ts).
+      if (opts.json && opts.items)
+        return console.log(JSON.stringify({ rows: out, ...listItems(run, b, { digest: !!opts.digest }) }));
       if (opts.json) return console.log(JSON.stringify(out));
       // A held row's reason goes on its own line under it: the columns stay narrow.
       const show = out.map((r) => ({

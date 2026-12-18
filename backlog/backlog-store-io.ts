@@ -83,6 +83,20 @@ export const ids = (pos: string[]): string[] => {
 /** The exit code for a moved project whose hub is down, too old, or not configured here. */
 export const HUB_EXIT = 69;
 
+/** The line for a command the hub stopped (E is NoHub, HubDown or HubOld) on CONFIG; null for any other error. */
+export function hubErrorLine(e: unknown, config: BacklogRun["config"]): string | null {
+  switch (e instanceof Error ? e.name : "") {
+    case "NoHub":
+      return `backlog: ${storeNameOf(config)}'s backlog is on the hub and this machine has no hub configured (hub.url in ~/.risa/machine.json)`;
+    case "HubDown":
+      return `backlog: the hub is down (${(e as Error).message}); nothing was read or written`;
+    case "HubOld":
+      return "backlog: the hub's schema is older than this release (risa db migrate)";
+    default:
+      return null;
+  }
+}
+
 /**
  * Whether the backlog is on the hub: the switch file in the store's clone (backlog-home.ts
  * onHub). With FETCH a clone without it fetches once to look; one holding it never does.
@@ -178,7 +192,7 @@ export function checkFrozen(run: BacklogRun): void {
   const d = driftNow(run);
   if (!d) return;
   const f = run.frozen as NonNullable<BacklogRun["frozen"]>;
-  console.error(
+  run.warn(
     `backlog: the frozen git copy changed after the move (an older release wrote it); see ${toolCmd.backlog} doctor`,
   );
   const told = f.toldMark(run.mainCheckout);
@@ -193,12 +207,12 @@ export function checkFrozen(run: BacklogRun): void {
       cmd: toolCmd.backlog,
     });
     try {
-      console.error(
+      run.warn(
         f.send({ main: run.mainCheckout, project: storeNameOf(run.config), text, session: "backlog" }),
       );
       f.markTold(run.mainCheckout, mark);
     } catch (e) {
-      console.error(`backlog: the frozen copy's change not told: ${e instanceof Error ? e.message : e}`);
+      run.warn(`backlog: the frozen copy's change not told: ${e instanceof Error ? e.message : e}`);
     }
   }
 }
