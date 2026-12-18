@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.27.2
+
 ### Other changes
 
 - **Failed scan keeps its sessions:** A failed scan no longer loses any session, and a gone Codex session is set aside before any hub call. The hub doc's turn publisher section now describes this. (RISA-4304, RISA-4307)
