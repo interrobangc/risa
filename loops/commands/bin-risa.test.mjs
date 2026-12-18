@@ -1,7 +1,8 @@
 // bin/risa's own checks, before and after a failed launch, look past a leading `--no-pin`
 // (RISA-3189): a copy of bin/risa over stubs at the paths it runs, each printing its
-// arguments, the launcher failing.
-import { chmodSync, cpSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+// arguments, the launcher failing. Its PATH's node is a link outside nvm's folders, so the
+// path that reads the launch's plan runs, not the fast start (RISA-4449).
+import { chmodSync, cpSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
@@ -11,14 +12,24 @@ import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 const bin = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "bin", "risa");
 const print = (name) => `console.log(["${name}", ...process.argv.slice(2)].join(" "));\n`;
 const STUBS = {
-  "loops/commands/launch.ts": "process.exit(1);\n",
+  "loops/commands/launch.ts": `if (process.argv[2] !== "--exec") process.exit(1);
+${print("launch")}`,
   "loops/config/host.mjs": "",
   "loops/landing/install.ts": print("installer"),
   "loops/store/db-cli.ts": `if (process.env.SHOW_CACHE) console.log(process.env.NODE_COMPILE_CACHE);
 else ${print("database")}`,
 };
 
+/** A folder holding only a `node` link to this Node at REL under a fresh temp folder; its path. */
+function nodeAt(rel) {
+  const dir = join(testTempDir("bin-risa-node-"), rel);
+  mkdirSync(dir, { recursive: true });
+  symlinkSync(process.execPath, join(dir, "node"));
+  return dir;
+}
+
 function run(args, extra = {}) {
+  extra = { PATH: `${nodeAt("bin")}:${process.env.PATH}`, ...extra };
   const root = testTempDir("bin-risa-");
   for (const [file, text] of Object.entries(STUBS)) {
     mkdirSync(dirname(join(root, file)), { recursive: true });
@@ -88,4 +99,12 @@ test("install from a project's node_modules loads its entry as from the repo", (
   const direct = usage(bin);
   expect([direct[0], direct[2]]).toEqual([0, ""]);
   expect(usage(join(copy, "bin", "risa"))).toEqual(direct);
+});
+
+test("an nvm Node 24 on PATH execs the launch with --exec, any other Node reads its plan (RISA-4449)", () => {
+  const fast = run(["help"], { PATH: `${nodeAt("versions/node/v24.1.0/bin")}:${process.env.PATH}` });
+  expect(fast).toMatchObject({ status: 0, out: "launch --exec help" });
+  const old = run(["help"], { PATH: `${nodeAt("versions/node/v22.9.0/bin")}:${process.env.PATH}` });
+  expect(old.out).not.toContain("launch");
+  expect(old.status).toBe(1);
 });

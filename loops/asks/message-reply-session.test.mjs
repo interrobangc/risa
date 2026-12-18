@@ -4,11 +4,13 @@
 // process. The project (sample) and machine (alpha) are fictional. Its inbox store has
 // `messages` on the hub and no hub is reachable: a send is the signed envelope in the
 // machine's outbox, its `session` the one it is addressed to; a wait reads mailboxes, so a
-// send it reads is then filed as the pickup files it.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+// send it reads is then filed as the pickup files it. The store and its fetched clone are written
+// once, each case taking a copy (RISA-4433: its two writes were twenty git calls a case).
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { cloneName } from "../../backlog/inbox-store-read.ts";
 import { storeFor } from "../../backlog/inbox-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { HOMES_FILE } from "../fleet/home.ts";
@@ -16,8 +18,9 @@ import { callerSession } from "./message.ts";
 import { createMessage, listMessages, ownMailbox, sessionMailbox } from "./messages.ts";
 import { entries, outboxDir } from "./outbox.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
-import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { unnoticed } from "../test-support/hub-notice.ts";
+import { useCompileCache } from "../test-support/compile-cache.ts";
 
 const CLI = fileURLToPath(new URL("./message.ts", import.meta.url));
 // Nothing listens on port 1: every send queues in the outbox.
@@ -29,6 +32,35 @@ const IDENTITY = {
   GIT_COMMITTER_EMAIL: "fleet@example.invalid",
 };
 
+const compileCache = useCompileCache();
+
+/** The store every case copies: its folder and bare repo, sample's home alpha and messages on the hub. */
+/** @type {{ dir: string, remote: string }} */ let template;
+beforeAll(() => {
+  const dir = tempDir("message-reply-store-");
+  const remote = join(dir, "store.git");
+  expect(runGroup("git", ["init", "-q", "--bare", "-b", "main", remote], { limit: 30 }).status).toBe(0);
+  const store = storeFor(remote, {
+    env: { ...process.env, ...IDENTITY, RISA_INBOX_STORE: join(dir, "clones") },
+  });
+  const home = { machine: "alpha", since: "2026-11-28T10:00:00Z" };
+  store.write(HOMES_FILE, () => `${JSON.stringify({ sample: home })}\n`, "homes", { log: () => {} });
+  store.write(MARKER_FILE, () => markerText(["messages"]), "fixture marker", { log: () => {} });
+  template = { dir, remote };
+});
+afterAll(() => template && removeTemp(template.dir));
+
+/** The template's store copied into DIR (store.git), its clone into DIR/clones as the copy's: its URL. */
+function copyStore(/** @type {string} */ dir) {
+  const remote = join(dir, "store.git");
+  cpSync(template.remote, remote, { recursive: true });
+  const clone = join(dir, "clones", cloneName(remote));
+  cpSync(join(template.dir, "clones", cloneName(template.remote)), clone, { recursive: true });
+  const config = join(clone, "config");
+  writeFileSync(config, readFileSync(config, "utf8").replaceAll(template.remote, remote));
+  return remote;
+}
+
 /**
  * Project sample on machine alpha, its inbox store's messages on the hub: a main checkout (a git repo) with a linked
  * worktree `hotfix-x`, and live records for the coordinator, the backlog and the hotfix (its
@@ -37,8 +69,7 @@ const IDENTITY = {
  */
 function project() {
   const dir = testTempDir("message-reply-session-");
-  const remote = join(dir, "store.git");
-  expect(runGroup("git", ["init", "-q", "--bare", "-b", "main", remote], { limit: 30 }).status).toBe(0);
+  const remote = copyStore(dir);
   const main = join(dir, "sample");
   mkdirSync(main, { recursive: true });
   const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
@@ -63,11 +94,8 @@ function project() {
     RISA_SESSION_NAME: "",
     RISA_HUB_URL: DEAD,
     RISA_MACHINE_KEY: join(dir, "alpha.key"),
+    ...compileCache(dir),
   };
-  const store = storeFor(remote, { env });
-  const home = { machine: "alpha", since: "2026-11-28T10:00:00Z" };
-  store.write(HOMES_FILE, () => `${JSON.stringify({ sample: home })}\n`, "homes", { log: () => {} });
-  store.write(MARKER_FILE, () => markerText(["messages"]), "fixture marker", { log: () => {} });
   const git = (/** @type {string[]} */ args) => {
     const r = runGroup("git", ["-C", main, ...args], { encoding: "utf8", env });
     expect(r.status, String(r.stderr)).toBe(0);

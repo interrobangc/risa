@@ -2,10 +2,13 @@
 // stopped: a drain): `risa messages` runs one pickup pass itself (message-pickup.ts
 // pickupPass, from the hub: its only route), and `message --sent` names the stopped watcher
 // (RISA-2567). A temp bare repo stands in for the inbox store (its homes file), a fake call
-// (op, args) for the hub. The project (sample) and machines (alpha, beta) are fictional.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+// (op, args) for the hub. The project (sample) and machines (alpha, beta) are fictional. The store
+// and its fetched clone are written once, each case taking a copy (RISA-4433: its two writes were
+// twenty git calls a case).
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { cloneName } from "../../backlog/inbox-store-read.ts";
 import { storeFor } from "../../backlog/inbox-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { HubDown } from "../store/hub-db.ts";
@@ -14,14 +17,50 @@ import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { sentList } from "./message.ts";
 import { PICKUP_DOWN_SEC, PICKUP_SEC, nextPassSec, pickupPass, watchLockOf } from "./message-pickup.ts";
 import { listMessages, mailboxDir } from "./messages.ts";
-import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+
+const IDENTITY = {
+  GIT_AUTHOR_NAME: "Fleet Test",
+  GIT_AUTHOR_EMAIL: "fleet@example.invalid",
+  GIT_COMMITTER_NAME: "Fleet Test",
+  GIT_COMMITTER_EMAIL: "fleet@example.invalid",
+};
+const quiet = () => {};
+
+/** The store every case copies: its folder and bare repo, sample's home alpha and messages on the hub. */
+/** @type {{ dir: string, remote: string }} */ let template;
+beforeAll(() => {
+  const dir = tempDir("messages-no-watcher-store-");
+  const remote = join(dir, "store.git");
+  runGroup("git", ["init", "-q", "--bare", "-b", "main", remote]);
+  const store = storeFor(remote, {
+    env: { ...process.env, ...IDENTITY, RISA_INBOX_STORE: join(dir, "clones") },
+  });
+  store.write(HOMES_FILE, () => `${JSON.stringify({ sample: { machine: "alpha" } })}\n`, "homes", {
+    log: quiet,
+  });
+  // --sent reads the marker until every send goes through the hub.
+  store.write(MARKER_FILE, () => markerText(["messages"]), "marker", { log: quiet });
+  template = { dir, remote };
+});
+afterAll(() => template && removeTemp(template.dir));
+
+/** The template's store copied into DIR (store.git), its clone into DIR/clones as the copy's: its URL. */
+function copyStore(/** @type {string} */ dir) {
+  const remote = join(dir, "store.git");
+  cpSync(template.remote, remote, { recursive: true });
+  const clone = join(dir, "clones", cloneName(remote));
+  cpSync(join(template.dir, "clones", cloneName(template.remote)), clone, { recursive: true });
+  const config = join(clone, "config");
+  writeFileSync(config, readFileSync(config, "utf8").replaceAll(template.remote, remote));
+  return remote;
+}
 
 /** Project sample on machine alpha, its home, its store's marker listing messages; a peer
  * project (fleetpeer) with its main here too. */
 function project() {
   const dir = testTempDir("messages-no-watcher-");
-  const remote = join(dir, "store.git");
-  runGroup("git", ["init", "-q", "--bare", "-b", "main", remote]);
+  const remote = copyStore(dir);
   const main = join(dir, "sample");
   mkdirSync(join(main, ".loops"), { recursive: true });
   const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
@@ -40,10 +79,7 @@ function project() {
   /** @type {Record<string, string | undefined>} */
   const env = {
     ...process.env,
-    GIT_AUTHOR_NAME: "Fleet Test",
-    GIT_AUTHOR_EMAIL: "fleet@example.invalid",
-    GIT_COMMITTER_NAME: "Fleet Test",
-    GIT_COMMITTER_EMAIL: "fleet@example.invalid",
+    ...IDENTITY,
     HOME: join(dir, "home"),
     RISA_CONFIG: join(main, "risa.json"),
     RISA_MACHINE_CONFIG: machineFile,
@@ -57,13 +93,9 @@ function project() {
     RISA_HUB_URL: "postgres://fleet:secret@127.0.0.1:1/fleet",
   };
   const store = storeFor(remote, { env });
-  const quiet = () => {};
   /** Rewrites the homes file. @param {Record<string, { machine: string }>} homes */
   const setHomes = (homes) =>
     store.write(HOMES_FILE, () => `${JSON.stringify(homes)}\n`, "homes", { log: quiet });
-  setHomes({ sample: { machine: "alpha" } });
-  // --sent reads the marker until every send goes through the hub.
-  store.write(MARKER_FILE, () => markerText(["messages"]), "marker", { log: quiet });
   /** A live watcher: the lock names this (live) test process. */
   const watcherUp = () => writeFileSync(watchLockOf(main), `${process.pid}\n`);
   return { dir, main, peerMain, env, watcherUp, setHomes, stateDir: join(dir, "state") };

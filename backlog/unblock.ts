@@ -18,6 +18,8 @@
 // defaulted or settled is `met`; dismissed (`doneAt`) or archived unanswered `dropped`;
 // else `open`. A message's id (`m<n>`) reads MESSAGES, by id as the mailbox lists them:
 // done (a reply marks it done) is `met`, else `open`. An id neither map holds: `unknown`.
+// messagesById builds MESSAGES from the mailboxes' lists: the mailboxes number apart, each
+// from m1, so an id listed in more than one is left out and its wait stays `unknown`.
 
 export type WaitStateName = "met" | "dropped" | "open" | "unknown";
 export interface WaitState {
@@ -90,6 +92,29 @@ export const askOrMessage = (waits: string) => {
   const m = /^([am])(\d+)$/i.exec(String(waits ?? "").trim());
   return m ? { kind: m[1].toLowerCase() as "a" | "m", key: `${m[1].toLowerCase()}${Number(m[2])}` } : null;
 };
+
+/**
+ * The waited-on messages by id ("m3"), from each mailbox's list: an id in IDS listed by
+ * exactly one mailbox, as that mailbox lists it. One more than one mailbox lists is left
+ * out (which message the wait means can't be told), so its wait reads `unknown`.
+ */
+export function messagesById(mailboxes: any[][], ids: Iterable<string>): Record<string, MessageSeen> {
+  const wanted = new Set(ids);
+  const found: Record<string, MessageSeen> = {};
+  const inMailboxes = new Map<string, number>();
+  for (const listed of mailboxes) {
+    const here = new Set<string>();
+    for (const m of listed ?? []) {
+      const id = String(m?.id ?? "").toLowerCase();
+      if (!wanted.has(id) || here.has(id)) continue;
+      here.add(id);
+      inMailboxes.set(id, (inMailboxes.get(id) ?? 0) + 1);
+      found[id] = m;
+    }
+  }
+  for (const [id, n] of inMailboxes) if (n > 1) delete found[id];
+  return found;
+}
 
 /** The state of the wait on WAITS. */
 export function waitState(

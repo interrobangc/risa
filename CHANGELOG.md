@@ -8,6 +8,21 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 - **One report per outage, and an ask for what stays down:** the leader's watchdog keeps one incident for the machine (`~/.risa/incident.json`): a reboot, a tick gap, a down hub or a down dispatcher opens it; when everything is back one report names what went down and came back; past `RISA_STILL_DOWN_MIN` (15) minutes with something still down, one ask. While it is open, recover's own reports are quiet, and a recover whose only failure is its down dispatcher stays quiet too. Projects pick up the machine sweep's jobs and the incident only once their first working repo runs this release. A project does nothing, or sets `RISA_STILL_DOWN_MIN`. (RISA-4351)
 
+## v0.27.5
+
+### Changes a project may need to act on
+
+- **Fast start runs one Node on nvm's Node 24:** `bin/risa` now execs `launch.ts --exec` when the PATH's node is nvm's 24+, read from its folder with no process started. The launch runs the plan itself and the front door (`cli.ts`) in its own process, so a `risa` line boots one Node before its command where it booted two, with no temp files. Any other node keeps the plan-on-stdout path and its old-Node retry. A process line of the fast start now reads as its `risa` command, and the fast start hands its plan SIGPIPE at its default. A project does nothing. (RISA-4449)
+- **`unblock` lifts more waiting items:** `unblock` now lifts an item waiting on an answered ask or a done message, and the store-to-asks pair counts `unblock`'s ask and message readers. A project does nothing. (RISA-4348)
+- **`rotate --self` finds resumed sessions:** `rotate --self` finds a session claude resumed under a new pid by its sessionId. A project does nothing. (RISA-4166, RISA-4220)
+- **`session.sh` and `rotate-into` launch handling:** `session.sh` drops a brief only after its launch succeeds, and `rotate-into` makes no `.rotating` copy. A project does nothing. (RISA-4104, RISA-4103)
+- **The leader's watchdog sweeps every working project's job:** the sweep reads `configIn` and `launcherGone`, says why a repo can't lead, checks every job file, and runs after the recover. The dispatch -> config pair is raised for the sweep's imports. A project does nothing. (RISA-4350)
+
+### Other changes
+
+- **Runner agents rows:** the runner's agents rows are keyed by filter too, and a zombie Codex driver is read as gone. (RISA-4090, RISA-4091)
+- **Test Postgres start:** the test Postgres starts under an installed locale, and a failed start names the log's FATAL line. (RISA-4353)
+
 ## v0.27.4
 
 ### Changes a project may need to act on

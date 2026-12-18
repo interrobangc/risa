@@ -8,6 +8,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -43,6 +44,7 @@ import {
   rotatedInto,
   settingsOf,
   useRotateRepo,
+  stopBackground,
 } from "../test-support/rotate-fixture.mjs";
 
 // The limits follow the load as this file starts, not only as the run did (RISA-994).
@@ -433,6 +435,96 @@ if (a[0] === "--bg") {
       expect(r.status, r.stdout + r.stderr).toBe(0);
       expect(r.stdout).toContain(`started headless: ${NAME}`);
       expect(r.stderr).toMatch(/slice w-2: waiting up to 1s for a slice slot/);
+    });
+  });
+
+  // RISA-4100: the inbox successor started through session.sh itself, skipping the inbox arm's
+  // checks (sessions/start-arms.ts) and its hop to the inbox keeper's checkout.
+  describe("an inbox rotation through the inbox arm (RISA-4100)", () => {
+    const keeper = () => join(root, "keeper");
+    const configFile = () => join(main, "risa.json");
+    /** @type {string} */ let saved;
+    beforeAll(() => {
+      saved = readFileSync(configFile(), "utf8");
+      // The keeper: a repo of its own with an inbox group, first in the machine config.
+      const k = keeper();
+      mkdirSync(k, { recursive: true });
+      runGroup("git", ["init", "-q", "-b", "dev", k]);
+      const config = JSON.parse(saved);
+      writeFileSync(
+        join(k, "risa.json"),
+        `${JSON.stringify({ ...config, name: "keeper", inbox: { repo: join(root, "store.git") } }, null, 2)}\n`,
+      );
+    });
+    afterEach(() => writeFileSync(configFile(), saved));
+
+    /** A live inbox session (session.sh in the foreground) in DIR, made first. */
+    const liveInbox = async (/** @type {string} */ dir) => {
+      mkdirSync(dir, { recursive: true });
+      const s = start(
+        "bash",
+        [scripts("sessions/session.sh"), "inbox", "--kind", "inbox", "--", "--model", "sonnet", "x"],
+        { STUB_MODE: "wait", STUB_NAME: "inbox", RISA_MAIN: main, RISA_SESSIONS_DIR: sessions },
+        dir,
+      );
+      await until(() => existsSync(join(state, "ready")));
+      return { s, pid: stubPid() };
+    };
+    const rotateInbox = (/** @type {number} */ pid, /** @type {Record<string, string>} */ extra = {}) =>
+      runGroup("bash", [scripts("sessions/rotate-into.sh"), "inbox", String(pid)], {
+        cwd: main,
+        encoding: "utf8",
+        env: { ...env, STUB_MODE: "exit", STUB_NAME: "inbox", ...extra },
+      });
+    /** A refused rotation: nothing ended, nothing started, the reason left for rotate --self. */
+    const expectRefused = async (/** @type {string} */ dir) => {
+      const { s, pid } = await liveInbox(dir);
+      try {
+        const r = rotateInbox(pid);
+        expect(r.status, r.stdout + r.stderr).toBe(1);
+        expect(process.kill(pid, 0)).toBe(true);
+        expect(newArgs()).toEqual([]);
+        expect(record("inbox")).toMatchObject({ pid });
+        expect(record("inbox")).not.toHaveProperty("rotating");
+        expect(readFileSync(join(sessions, "inbox.refused"), "utf8").split("\t")[0]).toBe(String(pid));
+      } finally {
+        process.kill(pid, "SIGTERM");
+        await s.done;
+        rmSync(join(sessions, "inbox.refused"), { force: true });
+      }
+    };
+
+    it("refuses an inbox folder inside a git repository, ending and starting nothing", async () => {
+      await expectRefused(join(main, "inbox-here"));
+    });
+
+    it("refuses an inbox folder under a CLAUDE.md, ending and starting nothing", async () => {
+      mkdirSync(join(root, "held"), { recursive: true });
+      writeFileSync(join(root, "held", "CLAUDE.md"), "# rules\n");
+      await expectRefused(join(root, "held", "in"));
+    });
+
+    it("starts a valid inbox folder's successor from the inbox keeper's checkout", async () => {
+      writeFileSync(
+        configFile(),
+        `${JSON.stringify({ ...JSON.parse(saved), inbox: { repo: join(root, "store.git") } }, null, 2)}\n`,
+      );
+      const machine = join(root, "machine-inbox.json");
+      writeFileSync(machine, JSON.stringify({ repos: [{ path: keeper() }, { path: main }] }));
+      const dir = join(root, "inbox-box");
+      const { s, pid } = await liveInbox(dir);
+      const r = rotateInbox(pid, { RISA_MACHINE_CONFIG: machine });
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect((await s.done).code).toBe(143);
+      // The successor's record is the keeper's (the hop), its folder the recorded one.
+      const fresh = JSON.parse(readFileSync(join(keeper(), ".loops/.sessions/inbox.json"), "utf8"));
+      expect(fresh).toMatchObject({ kind: "inbox", headless: "true" });
+      expect(fresh.pid).not.toBe(pid);
+      expect(realpathSync(fresh.dir)).toBe(realpathSync(dir));
+      expect(newArgs()).not.toEqual([]);
+      // The old record here is not left marked rotating.
+      expect(record("inbox")).not.toHaveProperty("rotating");
+      stopBackground(state);
     });
   });
 

@@ -34,7 +34,11 @@
 //   under load, a load ~5 s. The dump is built once (a boot, a migrate, a dump) and kept in
 //   CACHE's dir (RISA_PGLITE_CACHE, which the tests' global setup makes per run) as
 //   pglite-<key>.tar, the key the migrations' names and content, so a changed migration
-//   builds a new one; with no dir, in the process only. The database written is the folder's
+//   builds a new one; with no dir, in the process only. One builder per dump: it holds
+//   <dump>.lock (its pid) while it builds, and every other connect waits for the dump, then
+//   loads it; a lock whose pid is dead is taken over, and past CACHE's wait (RISA_PGLITE_
+//   CACHE_WAIT_MS, which the global setup scales for the load; 120 s by default) a waiter
+//   builds its own and writes nothing (RISA-4424). The database written is the folder's
 //   (or memory's), never the dump. A folder with data opens as before; without CACHE every
 //   URL keeps today's behaviour.
 //   On `postgres`, a query, exec or tx whose connection is lost mid-call (lostConnection: the
@@ -58,7 +62,7 @@
 //   re-exports them, typed, and says what they do). connectFailure takes a failed connect, a
 //   connection dropped mid-query and a query past its deadline (RISA-4349).
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promote, sameServer, stagedUrl } from "./hub-rotate.ts";
@@ -375,7 +379,7 @@ export async function openPglite(
 }
 
 /** connect's `cache` (tests only): true, or the dump's folder and the migrations it holds. */
-export type PgliteCache = boolean | { dir?: string; migrations?: string };
+export type PgliteCache = boolean | { dir?: string; migrations?: string; waitMs?: number };
 
 /** The dump's file in DIR for the migrations in MIGRATIONS: keyed by their names and content. */
 export function pgliteCacheFile(dir: string, migrations = MIGRATIONS_DIR) {
@@ -398,21 +402,75 @@ async function buildDump(PGlite: any, migrations: string): Promise<Blob> {
   }
 }
 
-/** CACHE's dump for MIGRATIONS: read from the folder, else built and written there (temp file, then rename). */
+/**
+ * CACHE's dump for MIGRATIONS: read from the folder, else built and written there (temp file,
+ * then rename) by the one connect holding its lock while the rest wait for it.
+ */
 async function cachedDump(PGlite: any, cache: Exclude<PgliteCache, false>, env: Env): Promise<Blob> {
-  const { dir = env.RISA_PGLITE_CACHE ?? "", migrations = MIGRATIONS_DIR } = cache === true ? {} : cache;
+  const {
+    dir = env.RISA_PGLITE_CACHE ?? "",
+    migrations = MIGRATIONS_DIR,
+    waitMs = Number(env.RISA_PGLITE_CACHE_WAIT_MS) || CACHE_WAIT_MS,
+  } = cache === true ? {} : cache;
   const file = pgliteCacheFile(dir || "/", migrations);
   if (!dir) {
     if (!dumps.has(file)) dumps.set(file, buildDump(PGlite, migrations));
     return dumps.get(file)!;
   }
-  if (existsSync(file)) return new Blob([readFileSync(file)]);
-  const dump = await buildDump(PGlite, migrations);
   mkdirSync(dir, { recursive: true });
-  const temp = `${file}.${process.pid}.tmp`;
-  writeFileSync(temp, Buffer.from(await dump.arrayBuffer()));
-  renameSync(temp, file);
-  return dump;
+  const lock = `${file}.lock`;
+  const deadline = Date.now() + waitMs;
+  let held = false;
+  while (!existsSync(file) && !(held = takeLock(lock))) {
+    // A hung builder: this connect builds its own and leaves the folder to the lock's holder.
+    if (Date.now() > deadline) return buildDump(PGlite, migrations);
+    if (!lockHeld(lock)) rmSync(lock, { force: true });
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  try {
+    // Present, or built between this connect's look and its lock.
+    if (existsSync(file)) return new Blob([readFileSync(file)]);
+    const dump = await buildDump(PGlite, migrations);
+    const temp = `${file}.${process.pid}.tmp`;
+    writeFileSync(temp, Buffer.from(await dump.arrayBuffer()));
+    renameSync(temp, file);
+    return dump;
+  } finally {
+    if (held) rmSync(lock, { force: true });
+  }
+}
+
+/** A waiter's limit on another connect's build of a dump, unscaled. */
+const CACHE_WAIT_MS = 120_000;
+
+/** True when LOCK was created here, holding this process's pid; false when it exists. */
+function takeLock(lock: string) {
+  try {
+    writeFileSync(lock, String(process.pid), { flag: "wx" });
+    return true;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "EEXIST") return false;
+    throw e;
+  }
+}
+
+/** False only when LOCK's pid is a process that no longer runs (or LOCK is gone). */
+function lockHeld(lock: string) {
+  let pid;
+  try {
+    pid = Number(readFileSync(lock, "utf8"));
+  } catch {
+    // fallback: the lock is gone, so no builder holds it
+    return false;
+  }
+  // Created but its pid not yet written.
+  if (!pid) return true;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code !== "ESRCH";
+  }
 }
 
 const emptyFolder = (folder: string) => !folder || !existsSync(folder) || readdirSync(folder).length === 0;

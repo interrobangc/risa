@@ -157,7 +157,7 @@ describe("facts on PGlite", () => {
   /** @type {any} */
   let db;
   beforeAll(async () => {
-    db = await connect("pglite:");
+    db = await connect("pglite:", { cache: true });
     await migrate(db);
   });
   afterAll(async () => db?.end());
