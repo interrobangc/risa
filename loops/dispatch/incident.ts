@@ -212,7 +212,7 @@ export function quiet({
   main?: string;
   down?: boolean;
 }) {
-  let working = false;
+  let working: boolean;
   try {
     const config = loadMachineConfig({ env });
     if (!config) return false;
