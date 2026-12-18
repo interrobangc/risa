@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { codexShim } from "../test-support/fake-codex-app-server.ts";
 import { codexAccount, readReadings, readUsage } from "../cost/usage.ts";
@@ -20,6 +21,10 @@ const THREAD = "thread-fake-1";
 // Unix seconds, as app-server sends resetsAt; years ahead, so the merge never drops them as past.
 const FIVE_RESET = Date.parse("2036-12-01T14:00:00Z") / 1000;
 const WEEK_RESET = Date.parse("2036-12-05T09:00:00Z") / 1000;
+// Sized as codex-driver.test.mjs's (RISA-4359, RISA-4362): a driver's start takes seconds of a busy machine's time,
+// so a wait and an ask get scaledWait(20 s) and a case scaledWait(40 s), a wait's bound under its case's.
+const WAIT_MS = 20_000;
+const CASE = { timeout: scaledWait(40_000) };
 
 const usage = (input, cached) => ({
   method: "thread/tokenUsage/updated",
@@ -74,7 +79,7 @@ function start(cues) {
     env: { ...process.env, PATH: bin + delimiter + process.env.PATH },
   });
   const usageDir = join(dir, ".usage");
-  const ask = (req) => driverRequest(spec.socket, req);
+  const ask = (req) => driverRequest(spec.socket, req, scaledWait(WAIT_MS));
   const stop = () => ask({ op: "stop" });
   return { dir, sessions, env, usageDir, ask, stop, state: () => readDriverState(spec.state) };
 }
@@ -82,8 +87,9 @@ function start(cues) {
 const wait = (cond) =>
   new Promise((resolve, reject) => {
     const t0 = Date.now();
+    const ms = scaledWait(WAIT_MS);
     const tick = () =>
-      cond() ? resolve() : Date.now() - t0 > 10_000 ? reject(new Error("timed out")) : setTimeout(tick, 10);
+      cond() ? resolve() : Date.now() - t0 > ms ? reject(new Error("timed out")) : setTimeout(tick, 20);
     tick();
   });
 
@@ -109,7 +115,7 @@ function hook(d, pid) {
   return runSliceHook(JSON.stringify(input), d.env);
 }
 
-describe("a Codex session's live size", () => {
+describe("a Codex session's live size", CASE, () => {
   it("is app-server's last input or cached input, which the hook records and reminds on past soft", async () => {
     const d = start([{ on: "turn/start", send: [usage(180_000, 179_000)] }]);
     await wait(() => d.state()?.status === "running");
@@ -137,7 +143,7 @@ describe("a Codex session's live size", () => {
   });
 });
 
-describe("a Codex session's usage reading", () => {
+describe("a Codex session's usage reading", CASE, () => {
   // Notifications are handled in order: once the size pushed after them is stored, they are in.
   const after = (d, pid, size) => wait(() => codexSize(d.sessions, NAME, pid) === size);
 

@@ -1,7 +1,7 @@
 // The hub's database module and migrator (loops/store/hub-db.ts), on PGlite.
 import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   HubDown,
   LOWEST_SCHEMA,
@@ -15,6 +15,7 @@ import {
 } from "./hub-db.ts";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
@@ -27,13 +28,21 @@ function migrationsDir(files) {
   return dir;
 }
 
+// One in-memory PGlite for the migrate cases, emptied before each: a PGlite boot costs 10-25 s
+// of CPU at a load of ~15, where a migrate costs 1-2 s (RISA-4362).
+/** @type {any} */
+let shared;
+beforeAll(async () => {
+  shared = await connect("pglite:");
+});
+afterAll(async () => {
+  await shared?.end();
+});
+
+/** FN on the shared database, emptied first, as a new one would be. */
 async function withDb(fn) {
-  const db = await connect("pglite:");
-  try {
-    return await fn(db);
-  } finally {
-    await db.end();
-  }
+  await shared.exec("drop schema public cascade; create schema public;");
+  return await fn(shared);
 }
 
 const tables = async (db) =>
@@ -227,20 +236,26 @@ describe("connect", () => {
     expect(e.message).toContain("PGlite can't open");
   });
 
-  it("keeps a pglite folder's rows across a close and a second connect", async () => {
-    const folder = join(testTempDir("hub-db-pglite-"), "db");
-    const first = await connect(`pglite:${folder}`);
-    await migrate(first, {
-      dir: migrationsDir({ "002-crews.sql": "create table crews (name text primary key);" }),
-    });
-    await first.tx(async (t) => t.query("insert into crews (name) values ($1)", ["Rincewind"]));
-    await first.end();
-    const second = await connect(`pglite:${folder}`);
-    try {
-      expect(await second.query("select name from crews")).toEqual([{ name: "Rincewind" }]);
-      expect(await schemaOf(second)).toBe(2);
-    } finally {
-      await second.end();
-    }
-  });
+  // Two PGlite boots in one case, a hook's work: a hook's limit, scaled for the load (RISA-4362:
+  // 19.8 s alone at a load of 21.5 against the 20 s test limit).
+  it(
+    "keeps a pglite folder's rows across a close and a second connect",
+    { timeout: scaledWait(60_000) },
+    async () => {
+      const folder = join(testTempDir("hub-db-pglite-"), "db");
+      const first = await connect(`pglite:${folder}`);
+      await migrate(first, {
+        dir: migrationsDir({ "002-crews.sql": "create table crews (name text primary key);" }),
+      });
+      await first.tx(async (t) => t.query("insert into crews (name) values ($1)", ["Rincewind"]));
+      await first.end();
+      const second = await connect(`pglite:${folder}`);
+      try {
+        expect(await second.query("select name from crews")).toEqual([{ name: "Rincewind" }]);
+        expect(await schemaOf(second)).toBe(2);
+      } finally {
+        await second.end();
+      }
+    },
+  );
 });
