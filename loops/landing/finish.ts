@@ -72,6 +72,7 @@ import { type Journal, JournalDown, journalOf } from "./journal-store.ts";
 import {
   blockedOf,
   doneFlags,
+  forgetLocalBranches,
   inProgressOf,
   itemsLeft,
   itemsOf,
@@ -445,6 +446,8 @@ export function gatherFinish(
   const loops = join(main, ".loops");
   const branch = kinds.branch("prd", topic);
   const tip = tryGit(main, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]) || null;
+  // The decision reads the branches as they are now, not as the tick's gather found them (RISA-4427).
+  forgetLocalBranches(main);
 
   let reg: Partial<FinishFacts> = {};
   let rows = opts.rows;

@@ -67,7 +67,8 @@
 //     landedTopics reads it ("" when missing).
 //   - localBranches(repo): every local branch and its sha, one `git for-each-ref`
 //     (RISA-3585): landedTopics and finish's landedWithCode read a topic's branch
-//     there, never a `rev-parse` per topic.
+//     there, never a `rev-parse` per topic; once a dispatcher tick (withTickMemo,
+//     RISA-4427), its gather, resume and finish sharing it.
 //   - trunkFactsAt(repo, trunk, heads): the trunk's history the landing search reads,
 //     once per trunk sha within withTickMemo (a dispatcher tick: its gather, resume
 //     and finish), never kept past it.
@@ -100,6 +101,9 @@ import { gitMissingPath, isMain } from "../shared/is-main.mjs";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { branchKinds, loadConfig, planningStore } from "../config/config.ts";
 import { mergedSlices, revertedSlices } from "../asks/skeptics.ts";
+import { tickForget, tickRead, withTickMemo } from "../dispatch/tick-reads.ts";
+
+export { withTickMemo };
 
 const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
 
@@ -207,7 +211,16 @@ function trunkFacts(repo: string, trunk: string): TrunkFacts {
  * (RISA-3585): a topic's branch is looked up here, never with a `rev-parse` per topic.
  * Throws when REPO can't be read.
  */
-export function localBranches(repo: string): Map<string, string> {
+export const localBranches = (repo: string): Map<string, string> =>
+  tickRead(branchesKey(repo), () => readBranches(repo));
+
+/** The key localBranches' read has within a tick. */
+const branchesKey = (repo: string) => `local-branches\0${repo}`;
+
+/** Drops the tick's read of REPO's branches: the next localBranches reads them as they are now. */
+export const forgetLocalBranches = (repo: string) => tickForget(branchesKey(repo));
+
+function readBranches(repo: string): Map<string, string> {
   const out = new Map<string, string>();
   for (const l of lines(git(repo, ["for-each-ref", "--format=%(objectname) %(refname)", "refs/heads/"]))) {
     const at = l.indexOf(" ");
@@ -216,36 +229,14 @@ export function localBranches(repo: string): Map<string, string> {
   return out;
 }
 
-/** The open tick's trunk facts, by repo and trunk sha (withTickMemo); null: none open. */
-let tickMemo: Map<string, TrunkFacts> | null = null;
-
-/**
- * FN's result, with the trunk's facts (trunkFactsAt) read once per trunk sha while it runs:
- * a dispatcher tick's gather, resume and finish share them (RISA-3585). Keyed by the sha, so
- * a trunk moved mid-tick is read again; dropped when FN returns, never kept across ticks.
- * A call inside an open one shares it.
- */
-export function withTickMemo<T>(fn: () => T): T {
-  if (tickMemo) return fn();
-  tickMemo = new Map();
-  try {
-    return fn();
-  } finally {
-    tickMemo = null;
-  }
-}
-
 /**
  * The trunk's facts (trunkFacts) at the sha HEADS (localBranches) gives TRUNK: within
  * withTickMemo read once per sha; a trunk that isn't a local branch is read each time.
  */
 export function trunkFactsAt(repo: string, trunk: string, heads: Map<string, string>): TrunkFacts {
   const sha = heads.get(trunk);
-  if (!tickMemo || !sha) return trunkFacts(repo, trunk);
-  const key = `${repo}\0${sha}`;
-  let t = tickMemo.get(key);
-  if (!t) tickMemo.set(key, (t = trunkFacts(repo, sha)));
-  return t;
+  if (!sha) return trunkFacts(repo, trunk);
+  return tickRead(`trunk-facts\0${repo}\0${sha}`, () => trunkFacts(repo, sha));
 }
 
 /** The branch's own first-parent line: its commits, not the trunk's. */

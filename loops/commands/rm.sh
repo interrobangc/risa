@@ -11,11 +11,11 @@
 # PRD worktree whose slices still have worktrees, unless --force. Just before the
 # worktree goes (or when it is already gone) its dev server is stopped from serve's
 # record (RISA-3335: serve_stack's --stop; with no worktree, the record's pids), then
-# any TCP listener whose cwd is in the worktree (lsof; skipped without it), its
-# service copies are released
-# (config/service-release.ts: units removed, ports freed, a line each; never fails), and its
-# waits are stopped (job watch --stop-for its prd-/plan- session, --stop-from a slice's
-# worktree; never fails), and a topic closed with only blocked items left drops this machine's
+# any TCP listener whose cwd is in the worktree (lsof, once; skipped without it). Once it is
+# gone, one Node (commands/rm-steps.ts, RISA-4430) releases its service copies
+# (config/service-release.ts: units removed, ports freed, a line each; never fails), stops its
+# waits (job watch --stop-for its prd-/plan- session, --stop-from a slice's
+# worktree; never fails), and for a topic closed with only blocked items left drops this machine's
 # running fleet claim on it (fleet/claim-release.ts; never fails).
 #
 # A PRD worktree whose branch is merged into the trunk (or landed there, with only
@@ -91,8 +91,18 @@
 # by the side's own tidy, is skipped), then drops the marker. Then the home's
 # teardown as above. A topic with no Repo field is removed as before.
 #
-#   loops/commands/rm.sh <name> [--force] [--keep-branch] [--no-registry] [--replan]
+# Several names (RISA-4360) are removed one after another, each by its own run with the
+# same flags, past any one's refusal: non-zero when any was refused.
+#
+#   loops/commands/rm.sh <name>… [--force] [--keep-branch] [--no-registry] [--replan]
 set -euo pipefail
+names=() opts=()
+for a in "$@"; do if [[ $a == -* ]]; then opts+=("$a"); else names+=("$a"); fi; done
+if ((${#names[@]} > 1)); then
+  rc=0
+  for n in "${names[@]}"; do bash "${BASH_SOURCE[0]}" "$n" ${opts[@]+"${opts[@]}"} || rc=1; done
+  exit "$rc"
+fi
 # shellcheck source=stack-lib.sh
 source "$(dirname "$0")/stack-lib.sh"
 
@@ -397,6 +407,25 @@ if [[ -n $registry && $branch == "$prd_prefix"* ]]; then
     die "rm: $topic isn't done ($undone), and this is its own session inside $name: removing it would end the session with $topic's row not done, for the dispatcher to start again; nothing was removed: finish or move what is left, then \`$(tool_command prd) rm $name\`"
 fi
 
+# Past every refusal and before any teardown, rm checks it can write what git's removal writes
+# (RISA-4378): the worktree's admin folder (`.git/worktrees/<name>`) and the folder holding it. A
+# sandboxed session (a planner's own close-out) may delete the worktree's files and then fail on
+# the admin folder, leaving a half-removed worktree; here it refuses, changing nothing, and the
+# dispatcher's close-out finishes it from outside. A probe file proves it: a sandbox may deny a
+# write that `-w` allows.
+can_write() {
+  local probe="$1/.risa-rm-probe-$$"
+  (: >"$probe") 2>/dev/null || return 1
+  rm -f "$probe"
+}
+if [[ -z $gone ]] && admin=$(git -C "$dir" rev-parse --absolute-git-dir 2>/dev/null) &&
+  [[ $admin == */worktrees/* ]]; then
+  for d in "$admin" "$(dirname "$admin")"; do
+    can_write "$d" ||
+      die "rm: can't write $d (git's admin folder for $name), so git couldn't finish removing it; nothing was removed: run rm from outside this sandbox (the dispatcher's close-out does)"
+  done
+fi
+
 # --replan's tail (a topic not marked done): landed now, before any teardown (RISA-1167), with the
 # local merge a finished topic's docs tail gets, so the branch is merged and goes. A merge that
 # fails (the check above passed, but the trunk or the main checkout moved since) is aborted and
@@ -509,27 +538,6 @@ if [[ -n ${RISA_CONFIG:-} ]]; then
     fi
   fi
 fi
-# Its waits (job-watch, RISA-1708): a topic's or planner's worktree stops the live waits
-# that would tell its session, a slice's those declared from it, so none ends into a
-# mailbox nobody reads or keeps a stall check quiet for a slice that is gone. Each
-# prints what it stopped; a failure prints one line and never stops the removal.
-stop_waits() {
-  local said
-  if said=$(cd "$main" && node "$loops_lib_dir/dispatch/job.ts" watch "$@" 2>&1); then
-    [[ -z $said ]] || printf '%s\n' "$said"
-  else
-    echo "rm: couldn't stop $name's waits ($(tail -n1 <<<"$said"))" >&2
-  fi
-}
-case $record in prd-* | plan-*) stop_waits --stop-for "$record" ;; esac
-[[ $branch != "$slice_prefix"* ]] || stop_waits --stop-from "${real_dir:-$dir}"
-release_services
-# A parked topic's fleet claim (fleet/claim-release.ts, RISA-1769): a topic closed with only
-# blocked items left isn't done, so this machine's running claim on it is dropped, never left
-# for the lane step to land. A topic marked done keeps it (it lands). Never fails the removal.
-if [[ -n $parked && -z $mark_done ]]; then
-  node "$(dirname "$0")/../fleet/claim-release.ts" "$main" "$topic" || echo "rm: couldn't release $topic's claim" >&2
-fi
 if [[ -z $gone ]]; then
   # Git can delete the folder and then fail on its admin folder (`.git/worktrees/<name>`:
   # Directory not empty, a stray write into it, RISA-1958): with the folder gone, a prune
@@ -548,8 +556,26 @@ if [[ -z $gone ]]; then
   [[ -z $end_self ]] || cd "$main"
   release_slot "$name"
 fi
-# The run log (landing/run-log.ts): a slice's end, for prd metrics. Never fails.
-[[ $branch != "$slice_prefix"* ]] || run_log slice-end "name=$name" "branch=$branch" "merged:=$slice_merged"
+# The steps after the removal, in one Node (commands/rm-steps.ts, RISA-4430; each was its own
+# start), none failing rm. Its waits (job-watch, RISA-1708): a topic's or planner's worktree
+# stops the live waits that would tell its session, a slice's those declared from it, so none
+# ends into a mailbox nobody reads or keeps a stall check quiet for a slice that is gone. Its
+# service copies released. A parked topic's fleet claim (RISA-1769): a topic closed with only
+# blocked items left isn't done, so this machine's running claim on it is dropped, never left
+# for the lane step to land; a topic marked done keeps it (it lands). A slice's end in the run
+# log (landing/run-log.ts), for prd metrics. A slice's own session (RISA-2110): a headless
+# slice idles after its hand-off, so its live record is ended below (end-session.sh stops a
+# headless one through claude stop; rm-steps exits 10 for it). A dead one's end is only
+# recorded (RISA-3500: the daemon drops an idle session's process before the rm).
+steps=(--main "$main" --dir "$dir" --name "$name")
+case $record in prd-* | plan-*) steps+=(--stop-for "$record") ;; esac
+if [[ $branch == "$slice_prefix"* ]]; then
+  steps+=(--stop-from "${real_dir:-$dir}" --slice-end "$branch" --merged "$slice_merged" --run-log "${RISA_RUN_LOG:-$loops/.run-log.jsonl}")
+  [[ ! -f $loops/.sessions/slice-$name.json ]] || steps+=(--slice-record "slice-$name" --sessions "$loops/.sessions")
+fi
+[[ -z $parked || -n $mark_done ]] || steps+=(--claim "$topic")
+steps_rc=0
+(cd "$main" && node "$loops_lib_dir/commands/rm-steps.ts" "${steps[@]}") || steps_rc=$?
 # Its session record (session.sh), if it had one: the session itself isn't
 # touched (a planner removes its worktree, then ends with prd end).
 case $branch in
@@ -558,19 +584,15 @@ case $branch in
   "$hotfix_prefix"*) rm -f "$loops/.sessions/hotfix-${branch#"$hotfix_prefix"}.json" ;;
 esac
 [[ -z $detached_plan ]] || rm -f "$loops/.sessions/plan-$detached_plan.json"
-# A slice's own session (RISA-2110): a headless slice idles after its hand-off, so
-# its live record is ended here (end-session.sh stops a headless one through
-# claude stop). A dead one's end is only recorded (RISA-3500: the daemon drops an idle
-# session's process before the rm), and a failed end never fails rm.
-if [[ $branch == "$slice_prefix"* && -f $loops/.sessions/slice-$name.json ]]; then
-  if ! RISA_SESSIONS_DIR=$loops/.sessions node "$loops_lib_dir/sessions/sessions.ts" live "slice-$name" > /dev/null 2>&1; then
-    RISA_SESSIONS_DIR=$loops/.sessions node "$loops_lib_dir/sessions/sessions.ts" mark-dead "slice-$name" ||
-      echo "rm: couldn't record slice-$name's end" >&2
-  elif said=$(RISA_SESSIONS_DIR=$loops/.sessions bash "$loops_lib_dir/sessions/end-session.sh" "slice-$name" 2>&1); then
+# A live slice session (rm-steps' 10, above) is ended; a failed end never fails rm.
+if ((steps_rc == 10)); then
+  if said=$(RISA_SESSIONS_DIR=$loops/.sessions bash "$loops_lib_dir/sessions/end-session.sh" "slice-$name" 2>&1); then
     echo "rm: ended slice-$name's session"
   else
     echo "rm: couldn't end slice-$name's session ($(tail -n1 <<<"$said"))" >&2
   fi
+elif ((steps_rc)); then
+  echo "rm: $name's steps after its removal stopped part way (commands/rm-steps.ts, exit $steps_rc)" >&2
 fi
 
 # A finished topic's docs past its last landing: landed in the trunk with a local

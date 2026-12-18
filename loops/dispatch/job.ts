@@ -122,11 +122,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import { constants } from "node:os";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startAgent, stopLostAgent, stopSide, superviseAgent } from "./job-agent.ts";
 import { parseAt, tick } from "./job-tick.ts";
 import { declare, live as liveWait, sameWatch, told } from "./job-watch-rules.ts";
+import { gitCommonDir } from "./tick-reads.ts";
 const require = createRequire(import.meta.url);
 /**
  * The tooling run's record (tooling-record.mjs, which reads the config), loaded when a
@@ -305,12 +306,10 @@ export function listed(
 
 // ---- the folder and its records ----------------------------------------------------
 
-/** The main checkout of the repo CWD is in, or null outside one. */
+/** The main checkout of the repo CWD is in, or null outside one: one read a dispatcher tick (RISA-4427). */
 export function mainCheckout(cwd: string) {
-  const r = spawnSync("git", ["rev-parse", "--git-common-dir"], { cwd, encoding: "utf8" });
-  if (r.status !== 0) return null;
-  const common = r.stdout.trim();
-  return dirname(isAbsolute(common) ? common : resolve(cwd, common));
+  const common = gitCommonDir(cwd);
+  return common === null ? null : dirname(common);
 }
 
 /** The checkout CWD is in (its top), or null. */

@@ -184,7 +184,7 @@ import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, toolCmd } f
 import { HOMES_FILE, INBOX_HOME, homesOf, machineName } from "../fleet/home.ts";
 import { ClaimsError, claimsNow, stale } from "../fleet/fleet-claims.ts";
 import { machineKey, signEnvelope } from "./envelope.ts";
-import { defaultHub, defaultLog, unserved, viaHub } from "../store/live-backend.ts";
+import { defaultHub, defaultLog, hereHub, unserved, viaHub } from "../store/live-backend.ts";
 import { MachineConfigError } from "../config/machine.ts";
 import {
   MAX_TEXT,
@@ -727,23 +727,55 @@ export function send(args: SendArgs): string {
  * a live headless slice sitting idle (addressFacts' idle) is sent to as any, and named here:
  * nothing reads its mailbox until it is woken; else null.
  */
-export function sendResult({
-  main,
-  project: named,
-  text,
-  session = null,
-  to = null,
-  inReplyTo = null,
-  resolve = false,
-  env = process.env,
-  ...hubOpts
-}: SendArgs): {
+export function sendResult(args: SendArgs): SendResult {
+  return settled(sendWork(args), "sendResult");
+}
+
+/**
+ * sendResult with its hub calls in this process (hereHub, RISA-4461), the CLI's send: no
+ * hub-ops Node starts for the message's hub write. HUB, when given, is used instead.
+ */
+export async function sendResultHere(args: SendArgs): Promise<SendResult> {
+  return sendWork(args, args.hub ?? hereHub(args.env ?? process.env));
+}
+
+/** What sendResult returns. */
+export type SendResult = {
   line: string;
   route: "outbox";
   home: string | null;
   queued: boolean;
   warning: string | null;
-} {
+};
+
+/** Whether V is a promise (a hub call run in this process answers one). */
+const isThen = <T>(v: T | Promise<T>): v is Promise<T> => typeof (v as any)?.then === "function";
+
+/** V, which a synchronous hub's call makes no promise; WHO names the caller if it is one. */
+function settled<T>(v: T | Promise<T>, who: string): T {
+  if (isThen(v)) throw new Error(`${who}: a hub call returned a promise; use the async send`);
+  return v;
+}
+
+/**
+ * send's work. SENDHUB, when given, makes the envelope's hub calls (the key, the drain) in
+ * place of HUB, and with a hub that answers promises the result is one; the claims a
+ * resolved `--to` reads keep HUB's synchronous calls.
+ */
+function sendWork(
+  {
+    main,
+    project: named,
+    text,
+    session = null,
+    to = null,
+    inReplyTo = null,
+    resolve = false,
+    env = process.env,
+    ...hubOpts
+  }: SendArgs,
+  sendHub?: HubCall,
+): SendResult | Promise<SendResult> {
   if (resolve && to?.startsWith(ORCHESTRATOR)) to = `prd-${to.slice(ORCHESTRATOR.length)}`;
   if (to != null) checkTo(to);
   const { facts, project, route } = sendFacts(main, named, env);
@@ -799,8 +831,9 @@ export function sendResult({
     ...(inReplyTo ? { inReplyTo } : {}),
   };
   const home = route.kind === "store" ? route.home : (facts.homes[project]?.machine ?? null);
-  const { line, queued } = sendViaHub(message, home, { ...hubOpts, now, env });
-  return { line, route: "outbox", home, queued, warning };
+  const sent = sendViaHub(message, home, { ...hubOpts, ...(sendHub ? { hub: sendHub } : {}), now, env });
+  const result = ({ line, queued }: Sent): SendResult => ({ line, route: "outbox", home, queued, warning });
+  return isThen(sent) ? sent.then(result) : result(sent);
 }
 
 /**
@@ -837,23 +870,30 @@ export function storeNameFor(
   return peers.find((p) => p.configName === named)?.name ?? named;
 }
 
+/** A send's LINE, and QUEUED when it waits in the outbox. */
+type Sent = { line: string; queued: boolean };
+
 /**
  * A send: MESSAGE checked (checkSend), signed by this machine's key (envelope.ts; the key
  * published first, once), into the outbox, then the outbox drained: its LINE, and QUEUED when
- * the hub couldn't serve and it waits in the outbox.
+ * the hub couldn't serve and it waits in the outbox. A hub whose calls answer promises
+ * (hereHub) makes the result one.
  */
 function sendViaHub(
   message: OutMessage,
   home: string | null,
   { outbox, queued: onQueued, ...opts }: HubSendOpts & { now: number; env: Env },
-): { line: string; queued: boolean } {
+): Sent | Promise<Sent> {
   const dir = outbox ?? outboxDir(opts.env);
   checkSend(message, entries({ dir }).filter((e: { to?: string }) => e.to === message.to).length);
   const key = machineKey(opts.env);
-  publishKey(key, message.from.machine, { ...opts, dir: opts.stateDir ?? dirname(dir) });
-  put(signEnvelope(message, key.privateKey), { dir });
-  onQueued?.();
-  return drainLine(message.to, home, { dir, ...opts });
+  const published = publishKey(key, message.from.machine, { ...opts, dir: opts.stateDir ?? dirname(dir) });
+  const rest = (): Sent | Promise<Sent> => {
+    put(signEnvelope(message, key.privateKey), { dir });
+    onQueued?.();
+    return drainLine(message.to, home, { dir, ...opts });
+  };
+  return isThen(published) ? published.then(rest) : rest();
 }
 
 /**
@@ -870,7 +910,7 @@ export function deliverLocal(
   if (!movedBox(dir)) return createMessage(dir, message);
   const now = message.now ?? hubOpts.now ?? Date.now();
   const record = localRecord(dir, { ...message, now });
-  const { queued } = sendViaHub(record, null, { ...hubOpts, now, env });
+  const { queued } = settled(sendViaHub(record, null, { ...hubOpts, now, env }), "deliverLocal");
   return { id: record.id, queued };
 }
 
@@ -907,15 +947,17 @@ function drainLine(
   to: string,
   home: string | null,
   opts: { dir: string } & Record<string, any>,
-): { line: string; queued: boolean } {
-  const r = drain(opts) as DrainResult;
+): Sent | Promise<Sent> {
   const where = `(home: ${home ?? "no home yet"})`;
-  return r.sent
-    ? { line: `sent to ${to} over the hub ${where}`, queued: false }
-    : {
-        line: `queued to ${to} in this machine's outbox: the hub isn't answering, and it is sent when it does ${where}`,
-        queued: true,
-      };
+  const lineOf = (r: DrainResult): Sent =>
+    r.sent
+      ? { line: `sent to ${to} over the hub ${where}`, queued: false }
+      : {
+          line: `queued to ${to} in this machine's outbox: the hub isn't answering, and it is sent when it does ${where}`,
+          queued: true,
+        };
+  const r = drain(opts);
+  return isThen(r) ? r.then(lineOf) : lineOf(r);
 }
 
 // ---- replies and the sender's view (direct-messaging slice 8) ---------------------------
@@ -1037,7 +1079,7 @@ export function reply({
   try {
     if (waiting) {
       queued();
-      line = drainLine(waiting.to, null, { dir: outbox, ...hubOpts, env });
+      line = settled(drainLine(waiting.to, null, { dir: outbox, ...hubOpts, env }), "reply");
     } else line = sendReply(main, id, m, text, session, linked, { ...hubOpts, outbox, env, queued });
   } catch (e) {
     if (!queuedReply) throw e;
@@ -1083,7 +1125,7 @@ function sendReply(
       session: m.from?.session || "console",
       inReplyTo: linked,
     };
-    return sendViaHub(answer, null, { ...hubOpts, now, env }).line;
+    return settled(sendViaHub(answer, null, { ...hubOpts, now, env }), "reply").line;
   }
   const project = m.from?.project;
   if (typeof project !== "string" || !project)
@@ -1403,7 +1445,7 @@ export function consoleTo(
     console: signed,
   };
   const queued = `queued console message ${signed.id} for ${signed.to}, for whichever machine runs it`;
-  return `${queued}: ${sendViaHub(message, home, { ...hubOpts, now, env }).line}`;
+  return `${queued}: ${settled(sendViaHub(message, home, { ...hubOpts, now, env }), "consoleTo").line}`;
 }
 
 /**
@@ -2397,7 +2439,7 @@ async function message(argv: string[], main: string) {
   if (rest.length !== 2)
     fail(`usage: ${toolCmd.prd} message <project> "<text>" [--to <session>] (quote the text)`);
   const [project, text] = rest;
-  const { line, warning } = sendResult({
+  const { line, warning } = await sendResultHere({
     main,
     project,
     text,
