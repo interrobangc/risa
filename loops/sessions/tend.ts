@@ -592,7 +592,7 @@ async function main(argv: string[]) {
     if (first.asksError) backoff.failed(first.asksError);
     // The inbox fetch is by time (one in INBOX_FETCH_POLLS polls' worth), however often a notification wakes it.
     let fetchedAt = Date.now();
-    let waiter: ReturnType<typeof asksWaiter> | null = null;
+    let waiter: ReturnType<typeof asksWaiter> | null = null as ReturnType<typeof asksWaiter> | null; // set in the wait callback, which TS doesn't follow
     try {
       const keys = await watchLoop({
         poll,
