@@ -44,7 +44,15 @@ import {
   stampRequest,
   watchDecision,
 } from "../sessions/session-requests.ts";
-import { processOf, processTable, readPending, readRecords, recordLive } from "../sessions/sessions.ts";
+import {
+  liveState,
+  processOf,
+  processTable,
+  readPending,
+  readRecord,
+  readRecords,
+  recordLive,
+} from "../sessions/sessions.ts";
 import { landerWork } from "./lander-store.ts";
 import { branchKinds, configIn, loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
 import { send } from "../asks/message.ts";
@@ -56,6 +64,7 @@ import { releaseScript } from "../sessions/release-script.ts";
 import { noPushWhy, pushLineOf } from "./facts.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
 import type { ProcessTable, gather } from "./facts.ts";
+import type { LiveState } from "../sessions/sessions.ts";
 import type { RotationGates } from "./dispatch-context.ts";
 
 type GatherRecord = ReturnType<typeof gather>["records"][number];
@@ -896,6 +905,9 @@ function upStep(
 /**
  * The oldest pending session request: opened or refused, with a notice either way, and a
  * refusal of the coordinator's told to its mailbox (TELL). Returns whether it acted.
+ * A request the tick's gathered record would serve is served only when a fresh read of that
+ * record (RECHECK, liveState by default) doesn't find its session ended: a rotation earlier in
+ * the tick can leave the gathered one stale, and an ended one goes the open path (RISA-4513).
  */
 export function requestStep(
   p: ReturnType<typeof pathsOf>,
@@ -906,12 +918,14 @@ export function requestStep(
     out,
     starting,
     tell = mailboxTell(p, env),
+    recheck = (record) => liveState(record).state,
   }: {
     dryRun: boolean;
     env: NodeJS.ProcessEnv;
     out: (l: string) => void;
     starting: string[];
     tell?: Tell;
+    recheck?: (record: ReturnType<typeof readRecord>) => LiveState["state"];
   },
 ) {
   const now = g.facts.now;
@@ -920,23 +934,34 @@ export function requestStep(
   const opening = Object.entries(state.keepAlive ?? {})
     .filter(([, e]) => typeof e.openedAt === "number" && now - e.openedAt < START_GRACE_MS)
     .map(([kind]) => kind);
-  const d = requestDecision({
-    requests: readRequests(p.requests),
-    sessions: g.records.map((r: GatherRecord) => ({
-      name: r.name,
-      kind: r.record.kind,
-      live: r.live,
-      rotating: r.record.rotating === true,
-      rotatingAt: r.rotatingAt,
-    })),
-    processes: processLines(env, g.processes),
-    // The tender and the coordinator are no backlog sessions: their opens never count toward the limit.
-    starting: [...starting, ...opening].filter((k) => k !== TENDER_KIND && k !== COORDINATOR_KIND),
-    max: positive(env.RISA_MAX_BACKLOG_SESSIONS, DEFAULT_MAX_BACKLOG_SESSIONS),
-    now,
-    claude: claudeName(env),
-    work: g.facts.work,
-  });
+  const requests = readRequests(p.requests);
+  const processes = processLines(env, g.processes);
+  const decide = (ended: string | null) =>
+    requestDecision({
+      requests,
+      sessions: g.records.map((r: GatherRecord) => ({
+        name: r.name,
+        kind: r.record.kind,
+        live: r.live && r.name !== ended,
+        rotating: r.record.rotating === true,
+        rotatingAt: r.rotatingAt,
+      })),
+      processes,
+      // The tender and the coordinator are no backlog sessions: their opens never count toward the limit.
+      starting: [...starting, ...opening].filter((k) => k !== TENDER_KIND && k !== COORDINATOR_KIND),
+      max: positive(env.RISA_MAX_BACKLOG_SESSIONS, DEFAULT_MAX_BACKLOG_SESSIONS),
+      now,
+      claude: claudeName(env),
+      work: g.facts.work,
+    });
+  let d = decide(null);
+  // Served by a gathered live record: read it again now; ended, the request is decided without it.
+  if (
+    d.action === "serve" &&
+    g.records.some((r: GatherRecord) => r.name === d.request.session && r.live) &&
+    recheck(readRecord(p.sessions, d.request.session)) === "dead"
+  )
+    d = decide(d.request.session);
   if (d.action === "none") {
     if (dryRun && d.why !== "no pending request") out(`session request: waits (${d.why})`);
     return false;
