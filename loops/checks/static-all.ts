@@ -12,16 +12,28 @@
 // check's budget (510 s against its usual 70) left no word of which script took it, and
 // the stop blamed the unit step; check-run.sh's stop now names the scripts' times.
 //
+// A slice or quick check scales with its diff (RISA-4447): check-hook.sh's static step
+// sets RISA_STATIC_CHANGED to the slice's own changed paths (one a line, deleted ones
+// too), and the run takes only what those can affect (scopedSteps): format and lint on
+// the changed files that are still there, and each whole-repo script only when a path
+// among its inputs (INPUTS) changed; a change to the checks or their config (wide) runs
+// them all. Unset or empty, as under `pnpm check`, every script runs whole. A one-file
+// test-only diff's static step took 400-620 s at load 13 before.
+//
 // CLI: node static-all.ts [script ...]   the scripts to run with `pnpm run`, in
-//   order; none given: STATIC_SCRIPTS.
+//   order; none given: STATIC_SCRIPTS, scoped by RISA_STATIC_CHANGED when it is set.
 import { spawnSync } from "node:child_process";
-import { appendFileSync, writeSync } from "node:fs";
+import { appendFileSync, existsSync, writeSync } from "node:fs";
 import { join } from "node:path";
 
 import { isMain } from "../shared/is-main.mjs";
 
-/** A static step: a package.json script; `stop` ends the run when it fails. */
-export type StaticStep = { script: string; stop?: boolean };
+/**
+ * A static step: a package.json script; `stop` ends the run when it fails. A scoped one
+ * runs `as` (another script, its own name by default) with `args` appended, still under
+ * its own name.
+ */
+export type StaticStep = { script: string; stop?: boolean; as?: string; args?: string[] };
 
 /** `pnpm static`'s scripts, in the order the `&&` chain ran them. */
 export const STATIC_SCRIPTS: readonly StaticStep[] = Object.freeze([
@@ -36,9 +48,66 @@ export const STATIC_SCRIPTS: readonly StaticStep[] = Object.freeze([
   { script: "times:missing" },
 ]);
 
-/** Runs one script, its output going straight to this process's; returns its exit code. */
-const runScript = (script: string) => {
-  const r = spawnSync("pnpm", ["run", "--silent", script], { stdio: "inherit" });
+// A code file ESLint, the line check and the rules read; a test file; a module the
+// typecheck and the context map read (tsconfig.json's include, less its tests).
+const CODE = /\.(mjs|cjs|js|ts|sh)$/;
+const LINTED = /\.(mjs|ts)$/;
+const TEST = /\.test\.(mjs|ts)$/;
+const isModule = (p: string) =>
+  /^(loops|backlog|ci|release|types)\//.test(p) && /\.(mjs|ts)$/.test(p) && !TEST.test(p);
+
+/** The paths a whole-repo script reads: a change to none of them leaves it out of a scoped run. */
+export const INPUTS: Readonly<Record<string, (path: string) => boolean>> = Object.freeze({
+  "docs:headings": (p) =>
+    /^loops\/docs\/[^/]+\.md$/.test(p) || p === "CHANGELOG.md" || p.startsWith("types/hub-read"),
+  "lines:check": (p) => CODE.test(p),
+  "modules:check": (p) => p.startsWith("loops/") && p.endsWith(".mjs") && !TEST.test(p),
+  "rules:check": (p) => CODE.test(p),
+  typecheck: isModule,
+  contexts: (p) => isModule(p) || p === "docs/context-map.json",
+  "times:missing": (p) => TEST.test(p) || p.startsWith("ci/") || p === "risa-tiers.json",
+});
+
+// The checks themselves and their config: a change to one runs every script whole.
+const WIDE = new Set([
+  "package.json",
+  "pnpm-lock.yaml",
+  "pnpm-workspace.yaml",
+  "tsconfig.json",
+  "eslint.config.mjs",
+  ".prettierrc",
+  ".prettierignore",
+  "vitest.config.mjs",
+  "risa.json",
+  "loops/silent-catches.json",
+]);
+const wide = (p: string) => WIDE.has(p) || (p.startsWith("loops/checks/") && !TEST.test(p));
+
+/**
+ * The steps a diff of CHANGED paths (repo-relative, deleted ones too) can affect, from
+ * STEPS in order: format:check and lint on the changed files EXISTS finds (lint through
+ * `lint:files`), the others only when INPUTS says one of the paths is theirs; a script
+ * INPUTS doesn't name runs whole. No path, or a wide one: STEPS as they are.
+ */
+export function scopedSteps(
+  changed: readonly string[],
+  steps: readonly StaticStep[] = STATIC_SCRIPTS,
+  exists: (path: string) => boolean = existsSync,
+): StaticStep[] {
+  if (!changed.length || changed.some(wide)) return [...steps];
+  const here = changed.filter(exists);
+  const linted = here.filter((p) => LINTED.test(p));
+  return steps.flatMap((step): StaticStep[] => {
+    if (step.script === "format:check") return here.length ? [{ ...step, args: here }] : [];
+    if (step.script === "lint") return linted.length ? [{ ...step, as: "lint:files", args: linted }] : [];
+    const reads = INPUTS[step.script];
+    return !reads || changed.some(reads) ? [step] : [];
+  });
+}
+
+/** Runs one step's script, its output going straight to this process's; returns its exit code. */
+const runScript = ({ script, as = script, args = [] }: StaticStep) => {
+  const r = spawnSync("pnpm", ["run", "--silent", as, ...args], { stdio: "inherit" });
   if (r.error) {
     console.error(`static: ${script} could not start: ${r.error.message}`);
     return 1;
@@ -79,10 +148,11 @@ export function runStatic(
   } = {},
 ): string[] {
   const failed: string[] = [];
-  for (const { script, stop } of steps) {
+  for (const step of steps) {
+    const { script, stop } = step;
     log(`── static: ${script} ──`);
     const t0 = clock();
-    const code = run(script);
+    const code = run(step);
     timed(script, Math.round((clock() - t0) / 1000));
     if (code === 0) continue;
     failed.push(script);
@@ -97,7 +167,15 @@ export function runStatic(
 
 if (isMain(import.meta.url)) {
   const named = process.argv.slice(2);
-  const steps = named.length ? named.map((script: string) => ({ script })) : STATIC_SCRIPTS;
+  const changed = (process.env.RISA_STATIC_CHANGED ?? "").split("\n").filter(Boolean);
+  const steps = named.length ? named.map((script: string) => ({ script })) : scopedSteps(changed);
+  const left = STATIC_SCRIPTS.filter((s) => !steps.some((t) => t.script === s.script));
+  if (!named.length && steps.some((s) => s.args)) {
+    const none = left.length
+      ? `; left out, none of their inputs changed: ${left.map((s) => s.script).join(", ")}`
+      : "";
+    writeSync(1, `static: scoped to the ${changed.length} changed files${none}\n`);
+  }
   const failed = runStatic(steps);
   if (failed.length) {
     writeSync(1, `static failed: ${failed.join(", ")}\n`);
