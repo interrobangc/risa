@@ -42,6 +42,7 @@ import {
   keptKinds,
   hubConfigured,
   workOffWhy,
+  MAX_QUICK_DEATHS,
 } from "./keep-alive.ts";
 import { listReleases } from "../landing/releases.ts";
 import { answerStep, tagHere, tagStep } from "../landing/tag-proposal.ts";
@@ -1033,9 +1034,36 @@ function tickOnce(
   // The pinned release's scripts, read now (RISA-1125): a pin this tick's pickup moved counts.
   const bin = launchBin({ main: p.main, env });
   const result = resultOf;
-  /** A launch that exited non-zero: the session never started (no death, no count; a later tick retries). */
-  const neverOpened = (r: { ok: boolean; code: number | null; out: string; err: string }) =>
-    `its launch failed, not counted as a death (${result(r)}); a later tick retries`;
+  /**
+   * A launch that exited non-zero: the session never started. It counts as a death does
+   * (RISA-4117): a reopen's toward MAX_REOPENS, a kept session's as a quick death, so one that
+   * keeps failing (an untrusted folder, a daemon down) ends in its ask, not a retry every tick.
+   */
+  const neverOpened = (r: { ok: boolean; code: number | null; out: string; err: string }, count: string) =>
+    `its launch failed (${result(r)}), counted as a death (${count})`;
+  /**
+   * A failed start or reopen of SESSION (KIND's, TOPIC's), WHY its line: counted as rule 4's failed
+   * launches are (RISA-4035, RISA-4117), a prd session's reopens or a planner's restarts, with the
+   * line the pick's ask names. Returns the count now.
+   */
+  const countFailed = (session: string, kind: string, topic: string, why: string): number => {
+    const st = updateState(p.state, (s) => {
+      s.codexFailed = { ...s.codexFailed, [session]: why };
+      if (kind === "plan") countRestart(s, topic);
+      else s.reopens = { ...s.reopens, [session]: (s.reopens?.[session] ?? 0) + 1 };
+    });
+    return (kind === "plan" ? st.planRestarts?.[topic] : st.reopens?.[session]) ?? 0;
+  };
+  /** A launch of SESSION that came up after failed ones clears their count, before its own (RISA-4035). */
+  const clearFailed = (session: string, kind: string, topic: string) => {
+    if (facts.codexFailed?.[session] === undefined) return;
+    updateState(p.state, (s) => {
+      delete s.codexFailed?.[session];
+      if (kind === "plan") delete s.planRestarts?.[topic];
+      else delete s.reopens?.[session];
+    });
+    delete facts.codexFailed[session];
+  };
 
   let keptActed = false;
   for (const d of keepDecisions) {
@@ -1057,7 +1085,6 @@ function tickOnce(
         continue;
       }
       keptActed = true;
-      const before = readState(p.state).keepAlive?.[d.kind];
       writeRecord(p.sessions, d.kind, {
         kind: d.kind,
         managed: true,
@@ -1074,14 +1101,11 @@ function tickOnce(
         };
       });
       const r = run("bash", [releaseScript(bin, "open-session.sh"), d.kind], { cwd: p.main });
-      // A launch that failed is no quick death: the entry goes back as it was.
-      if (!r.ok)
-        updateState(p.state, (s) => {
-          s.keepAlive = { ...s.keepAlive };
-          if (before) s.keepAlive[d.kind] = before;
-          else delete s.keepAlive[d.kind];
-        });
-      out(`  ${d.kind}: ${r.ok ? result(r) : neverOpened(r)}`);
+      // A launch that failed keeps the entry just written (RISA-4117): past the start grace the
+      // next decision counts it as a quick death, so MAX_QUICK_DEATHS of them file the ask.
+      out(
+        `  ${d.kind}: ${r.ok ? result(r) : neverOpened(r, `quick death ${(d.deaths ?? 0) + 1} of ${MAX_QUICK_DEATHS}, read after the start grace`)}`,
+      );
     } else if (d.action === "ask") {
       keptActed = true;
       // It waits, like the reopen question: an open burns usage, so it never defaults.
@@ -1230,7 +1254,13 @@ function tickOnce(
         // holds nothing but this tick's half setup), so no worktree without a
         // managed record holds a slot as one opened by hand; a later tick retries.
         const partial = !made.ok && existsSync(dir) ? undo(true) : "";
-        out(`  new.sh ${kind} ${topic}: ${result(made)}${partial}${made.ok ? "" : unplace()}`);
+        // A failed one counts as a failed launch does (RISA-4460): at MAX_REOPENS the pick asks.
+        const count = made.ok
+          ? 0
+          : countFailed(session, kind, topic, `new.sh ${kind} ${topic} ${result(made)}`);
+        out(
+          `  new.sh ${kind} ${topic}: ${result(made)}${partial}${made.ok ? "" : `${unplace()} (failure ${count} of ${MAX_REOPENS})`}`,
+        );
         // A start the coordinator ordered is told to its mailbox, once until the topic runs (RISA-2257).
         if (!made.ok && ordered)
           tellOnce(
@@ -1238,7 +1268,7 @@ function tickOnce(
             `start:${topic}`,
             [
               `Your order to start ${topic} failed: new.sh ${kind} ${topic} ${result(made)}.`,
-              `Clears: fix what new.sh says; the dispatcher retries each tick, your go kept (\`${toolCmd.prd} dispatch --wave-go ${topic} --why none\` takes it back).`,
+              `Clears: fix what new.sh says; the dispatcher retries up to ${MAX_REOPENS} times, then asks to start it once more or hold ${topic}, your go kept (\`${toolCmd.prd} dispatch --wave-go ${topic} --why none\` takes it back).`,
             ].join("\n"),
             { tell: tellTo(), out, now },
           );
@@ -1318,12 +1348,7 @@ function tickOnce(
       const bg = run("bash", ["-c", sessionLine({ ...line, headless: true })], { cwd: p.main });
       if (bg.ok) {
         // A start after failed starts clears their count (RISA-4035), before this one's.
-        if (facts.codexFailed?.[session] !== undefined)
-          updateState(p.state, (s) => {
-            delete s.codexFailed?.[session];
-            if (kind === "plan") delete s.planRestarts?.[topic];
-            else delete s.reopens?.[session];
-          });
+        clearFailed(session, kind, topic);
         restarted();
         out(`  ${session}: started headless (${result(bg)})`);
         break;
@@ -1333,12 +1358,7 @@ function tickOnce(
       // counts as the death check's deaths do (RISA-4035): a prd session's reopens, a planner's
       // restarts; at MAX_REOPENS the pick asks to start it once more or hold the topic, so no
       // tick makes and removes its worktree again.
-      const st = updateState(p.state, (s) => {
-        s.codexFailed = { ...s.codexFailed, [session]: why };
-        if (kind === "plan") countRestart(s, topic);
-        else s.reopens = { ...s.reopens, [session]: (s.reopens?.[session] ?? 0) + 1 };
-      });
-      const count = (kind === "plan" ? st.planRestarts?.[topic] : st.reopens?.[session]) ?? 0;
+      const count = countFailed(session, kind, topic, why);
       const failed =
         agent.cli === "codex" ? `its Codex launch failed (${why})` : `its launch failed (${result(bg)})`;
       out(
@@ -1385,14 +1405,27 @@ function tickOnce(
       const r = run("bash", [releaseScript(bin, "open-session.sh"), choice.worktree as string], {
         cwd: p.main,
       });
-      // Counted only once it launched: one that never did is retried uncounted. A planner's
-      // reopen counts against its topic's restarts (shared with rule 6's plan of a draft).
-      if (r.ok && !planned)
+      // Counted, launched or not (RISA-4117): one that never launched counts as a failed start
+      // does, so past MAX_REOPENS the pick asks; one that launched after failed ones clears
+      // their count first. A planner's reopen counts against its topic's restarts (shared with
+      // rule 6's plan of a draft).
+      const kind = session.startsWith("plan-") ? "plan" : "prd";
+      const topic = kind === "plan" ? session.slice(5) : (choice.topic as string);
+      if (planned)
+        out(
+          `  ${session}: ${r.ok ? result(r) : `its launch failed (${result(r)}); a later tick reopens it`}`,
+        );
+      else if (!r.ok) {
+        const count = countFailed(session, kind, topic, `its reopen failed (${result(r)})`);
+        out(`  ${session}: ${neverOpened(r, `${count} of ${MAX_REOPENS}`)}`);
+      } else {
+        clearFailed(session, kind, topic);
         updateState(p.state, (s) => {
-          if (session.startsWith("plan-")) countRestart(s, session.slice(5));
+          if (kind === "plan") countRestart(s, topic);
           else s.reopens = { ...s.reopens, [session]: (s.reopens?.[session] ?? 0) + 1 };
         });
-      out(`  ${session}: ${r.ok ? result(r) : neverOpened(r)}`);
+        out(`  ${session}: ${result(r)}`);
+      }
       break;
     }
     case "ask": {
