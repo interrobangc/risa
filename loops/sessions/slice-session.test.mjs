@@ -5,10 +5,12 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
+  closeSync,
   copyFileSync,
   cpSync,
   existsSync,
   mkdirSync,
+  openSync,
   readFileSync,
   readdirSync,
   realpathSync,
@@ -478,5 +480,35 @@ describe("commands/new.sh slice and slice-session.ts", { timeout: scaledWait(60_
       expect(r.stdout).toContain("started headless: slice-t-4");
       expect(r.stderr).toMatch(/slice t-4: waiting up to 1s for a slice slot/);
     });
+  });
+
+  // RISA-4485: the store's copy of the brief is a network call of seconds, up to 20 s, which held
+  // the line back. The stubbed store command keeps what stdout already said when it was called.
+  it("a headless start prints started headless before its post-start work runs", () => {
+    run("node", [join(main, "loops/sessions/headless.ts"), "stop", "slice-t-2"], {
+      RISA_SESSIONS_DIR: join(loops, ".sessions"),
+    });
+    const briefHome = join(main, "loops/store/brief-home.ts");
+    const real = readFileSync(briefHome, "utf8");
+    const out = join(root, "start-out");
+    const seen = join(root, "said-at-drop");
+    writeFileSync(
+      briefHome,
+      `import { copyFileSync } from "node:fs";\nif (process.argv[2] === "drop") copyFileSync(${JSON.stringify(out)}, ${JSON.stringify(seen)});\n`,
+    );
+    const fd = openSync(out, "w");
+    try {
+      const r = spawnSync("node", [join(main, "loops/sessions/slice-session.ts"), "start", "t", "2"], {
+        cwd: main,
+        env,
+        encoding: "utf8",
+        stdio: ["ignore", fd, "pipe"],
+      });
+      expect(r.status, r.stderr).toBe(0);
+      expect(readFileSync(seen, "utf8")).toContain("started headless: slice-t-2");
+    } finally {
+      closeSync(fd);
+      writeFileSync(briefHome, real);
+    }
   });
 });

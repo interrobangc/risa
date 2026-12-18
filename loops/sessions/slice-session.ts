@@ -33,14 +33,14 @@
 //       `session.sh slice-<topic>-<n> --kind slice --topic <topic> --headless --
 //       --model <m> "<prompt>"` in the worktree, CLAUDE_CONFIG_DIR set to
 //       configDirFor's folder, or the stamped account's (stampAccount). A fresh start (no --continue) first removes the
-//       slice's old hand-off file and drops its brief in the private store. A rerun's
+//       slice's old hand-off file; its brief in the private store goes after the line below. A rerun's
 //       brief (slice-redo.ts redoBriefPath), fresh or --continue, leads the prompt and is
 //       removed once the session started (RISA-3092, RISA-2851). With
 //       --continue and no --brief, the brief is the local draft
 //       (<main>/.loops/.briefs/slice-<topic>-<n>.md, `rotate --self --brief-path`'s)
 //       when there, else with an inbox store the store's pending brief (under 24
-//       hours, store/brief-home.ts get), and the store's copy is dropped once the session
-//       started. Each store call is capped at 20 s (store/brief-home.ts --timeout); one
+//       hours, store/brief-home.ts get), and the store's copy is dropped once the line
+//       below is out (RISA-4485). Each store call is capped at 20 s (store/brief-home.ts --timeout); one
 //       that fails warns once on stderr and the slice starts anyway. A start that
 //       fails puts a brief it read from the local draft back there (session.sh
 //       removes the draft before its launch), so a --restart still has it. Prints `started headless: <name> (<the name
@@ -103,10 +103,11 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
+import { sliceFields } from "../prompts/slice-fields.ts";
 import { isHeadless } from "./headless.ts";
 import { sliceAccount } from "../config/account.ts";
 import { accountKey } from "../config/host.ts";
-import { branchKinds, toolCommands } from "../config/config.ts";
+import { branchKinds, configPath, loadConfig, toolCommands } from "../config/config.ts";
 import { accountsOf, loadMachineConfig } from "../config/machine.ts";
 import { agentFor, headlessHere } from "./agent-cli.ts";
 import {
@@ -269,14 +270,14 @@ const lastLine = (out: string) =>
       .at(-1) ?? ""
   ).replace(/^(?:headless|session\.sh):\s*/, "");
 
-/** The plans folder, relative to a checkout (`paths.plans`, read from DIR). */
-function plansFolder(dir: string) {
-  const got = spawnSync("node", [join(HERE, "..", "config", "config.ts"), "get", "paths.plans"], {
-    cwd: dir,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "ignore"],
-  });
-  return (got.status === 0 && got.stdout.trim()) || "plans";
+/** The plans folder, relative to a checkout (`paths.plans`, of the config DIR reads). */
+function plansFolder(dir: string): string {
+  try {
+    return loadConfig({ path: configPath(process.env, dir) }).config.paths?.plans || "plans";
+  } catch {
+    // fallback: a config that doesn't load names no plans folder: the default
+    return "plans";
+  }
 }
 
 /** The slice's model from DIR's plan: opus with no plan; a bad Model fails. */
@@ -287,11 +288,14 @@ function planModel(worktree: string, topic: string, n: string) {
 /** Slice N's model from the plan file PLAN: opus with no file; a bad Model fails. */
 function planFileModel(plan: string, n: string) {
   if (!existsSync(plan)) return "opus";
-  const r = spawnSync("node", [join(HERE, "..", "prompts", "slice-fields.ts"), n, plan, "--get", "model"], {
-    encoding: "utf8",
-  });
-  if (r.status !== 0) throw new Failure(`the plan's Model field: ${lastLine(r.stderr) || "unreadable"}`);
-  return r.stdout.trim() || "opus";
+  let fields: ReturnType<typeof sliceFields>;
+  try {
+    fields = sliceFields(readFileSync(plan, "utf8"), n);
+  } catch (e) {
+    throw new Failure(`the plan's Model field: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  if (fields.errors.length) throw new Failure(`the plan's Model field: slice ${n}: ${fields.errors.at(-1)}`);
+  return fields.model;
 }
 
 /**
@@ -363,13 +367,36 @@ function sliceAgent() {
   }
 }
 
-/** `start`: the headless session; returns its line. */
-function start(
+type StartOpts = { continuing: boolean; brief: string | null; rotation?: boolean };
+
+/**
+ * `start`: the headless session, SAY printing its line once it is live. The private store's copy
+ * of the brief goes after that line (a network call of seconds, at most STORE_TIMEOUT_S), so a
+ * caller reads the start as soon as it happened (RISA-4485). A fresh start that failed drops it
+ * too, so a later --continue never leads with an earlier attempt's; one that found the slice
+ * held leaves it: it may be the holder's.
+ */
+function start(topic: string, n: string, opts: StartOpts, say: (line: string) => void) {
+  const w = where(topic, n);
+  const left: { drop: string | null } = { drop: null };
+  try {
+    say(launch(w, topic, n, opts, left));
+  } catch (e) {
+    if (e instanceof Held) left.drop = null;
+    throw e;
+  } finally {
+    if (left.drop !== null) dropStored(w.main, w.name, left.drop);
+  }
+}
+
+/** The start itself; returns its line. LEFT.drop: why the store's brief is to go after it, or null. */
+function launch(
+  w: ReturnType<typeof where>,
   topic: string,
   n: string,
-  opts: { continuing: boolean; brief: string | null; rotation?: boolean },
+  opts: StartOpts,
+  left: { drop: string | null },
 ) {
-  const w = where(topic, n);
   if (!existsSync(w.worktree)) throw new Failure(`no worktree ${w.worktree}`);
   const agent = sliceAgent();
   const refuseHeld = () => {
@@ -415,7 +442,7 @@ function start(
   if (!opts.continuing) {
     rmSync(handoffPath(w.main, topic, n), { force: true });
     // A brief left from an earlier attempt never leads a later prompt.
-    dropStored(w.main, w.name, "left there, a fresh start never reads it");
+    left.drop = "left there, a fresh start never reads it";
   }
   // A brief this start leads with isn't named again: it goes once the session starts.
   // prompt.sh's stderr is this command's as it is written (RISA-3527): a --continue prompt's
@@ -487,7 +514,7 @@ function start(
   if (fromRedo) rmSync(redoBrief, { force: true });
   // The fresh session has its brief: the store's copy goes (rotate-into.sh drops its own --brief's).
   if (opts.continuing && !opts.brief && (fromStore || fromDraft))
-    dropStored(w.main, w.name, "left there, only a --continue start under 24 hours reads it");
+    left.drop = "left there, only a --continue start under 24 hours reads it";
   // session.sh gives a slice with no Remote Control name its record name as --name:
   // the name SendMessage reaches it by.
   return `started headless: ${w.name} (${w.name}); spawn no agent for this slice`;
@@ -516,13 +543,13 @@ function liveId(w: ReturnType<typeof where>) {
  * `restart`: the headless stop, then `start --continue`. WAS is the session live as the command
  * began: a rotation under way, or a live session that isn't WAS, holds the slice.
  */
-function restart(topic: string, n: string, was?: string) {
+function restart(topic: string, n: string, was: string | undefined, say: (line: string) => void) {
   const w = where(topic, n);
   const now = liveId(w);
   if (rotatingNow(w.sessions, w.name, readRecord(w.sessions, w.name)) || (now && now !== (was ?? now)))
     throw new Held(startHolder(w.sessions, w.name) ?? `${w.name} was just held by session ${now}`);
   stopHeadless(w);
-  return start(topic, n, { continuing: true, brief: null });
+  start(topic, n, { continuing: true, brief: null }, say);
 }
 
 /**
@@ -686,10 +713,10 @@ if (isMain(import.meta.url)) {
     }
   } else if (cmd === "start" || cmd === "restart") {
     try {
-      let line;
+      const say = (line: string) => console.log(withWaits(line, process.env.RISA_SLICE_WAITED));
       if (cmd === "restart") {
         if (rest.length && !(rest.length === 2 && rest[0] === "--was")) throw new Failure(usage);
-        line = restart(topic as string, n as string, rest[1]);
+        restart(topic as string, n as string, rest[1], say);
       } else {
         const opts = { continuing: false, brief: null as string | null, rotation: false };
         for (let i = 0; i < rest.length; i++) {
@@ -698,9 +725,8 @@ if (isMain(import.meta.url)) {
           else if (rest[i] === "--brief" && rest[i + 1]) opts.brief = rest[++i] as string;
           else throw new Failure(usage);
         }
-        line = start(topic as string, n as string, opts);
+        start(topic as string, n as string, opts, say);
       }
-      console.log(withWaits(line, process.env.RISA_SLICE_WAITED));
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
       const held = e instanceof Held;
