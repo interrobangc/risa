@@ -3,12 +3,13 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { TRACKING } from "../../backlog/inbox-store-read.ts";
 import { storeFor } from "../../backlog/inbox-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
-import { createMessage } from "../asks/messages.ts";
+import { listMessages } from "../asks/messages.ts";
+import { hubDeliver, hubMailbox, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { asksBackoff, watchLoop } from "./tend-backoff.ts";
@@ -16,24 +17,38 @@ import { asksBackoff, watchLoop } from "./tend-backoff.ts";
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
 const MIN = 60_000;
+// A hub-backed case runs many hub calls (each `tend` child lists from the hub): three times the usual.
+const HUB_TEST = scaledWait(BASE.testTimeout * 3);
 
 describe("tend through the front door", () => {
   const FRONT = new URL("../commands/cli.ts", import.meta.url).pathname;
   const root = tempDir("tend-test-");
   /** @type {import("node:child_process").ChildProcess[]} */
   const children = [];
-  let loops, asks, sessions, env;
+  let loops, asks, sessions, env, main;
+  /** @type {import("../test-support/hub-mailbox-fixture.ts").MailboxHub} */ let hub;
+  beforeAll(async () => {
+    hub = await mailboxHub("tend-hub-");
+  });
+  afterAll(async () => {
+    await hub?.drop();
+  });
   beforeEach(() => {
-    loops = join(mkdtempSync(join(root, "main-")), ".loops");
+    main = mkdtempSync(join(root, "main-"));
+    loops = join(main, ".loops");
     asks = join(loops, ".asks");
     sessions = join(loops, ".sessions");
     mkdirSync(asks, { recursive: true });
     mkdirSync(sessions, { recursive: true });
+    // The checkout's mailbox is on the file's one hub, as the machine "studio" the sends come from.
+    const moved = hubMailbox(main, { ...hub, machine: "studio" });
     env = {
       ...process.env,
       RISA_ASKS_DIR: asks,
       RISA_SESSIONS_DIR: sessions,
-      RISA_MESSAGES_DIR: join(loops, ".messages"),
+      RISA_MESSAGES_DIR: moved.box,
+      RISA_MACHINE_NAME: "studio",
+      ...moved.env,
       RISA_TEND_POLL: "1",
     };
     delete env.RISA_TENDER_NUDGE_MIN;
@@ -90,12 +105,17 @@ describe("tend through the front door", () => {
         started: new Date(Date.now() - process.uptime() * 1000).toISOString(),
       }),
     );
-  const send = (text) =>
-    createMessage(join(loops, ".messages"), {
-      from: { project: "demo-app", machine: "studio" },
-      to: "demo-app",
-      text,
-    });
+  /** Delivers a message through the hub and files it in the box; its `{ id }` there (the box's own id). */
+  const send = (text, extra = {}) => {
+    const box = join(loops, ".messages");
+    hubDeliver(
+      main,
+      box,
+      { from: { project: "demo-app", machine: "studio" }, to: "demo-app", text, ...extra },
+      env,
+    );
+    return { id: listMessages(box).find((m) => m.text === text).id };
+  };
   const REPORT = "Report (fault) from demo-app: the export hangs";
   /** Puts a ps on PATH that logs its arguments; returns a reader of the logged calls. */
   const logPs = () => {
@@ -142,54 +162,59 @@ describe("tend through the front door", () => {
     return { exit, out: () => out };
   };
 
-  it("tend --json lists a fresh report as a file item only with a coordinator live, under its window, undone", () => {
-    liveTender();
-    const report = send(REPORT);
-    send("A plain note for the backlog session");
-    expect(json().items).toEqual([]);
-    liveCoordinator();
-    const out = json();
-    expect(out.items).toEqual([
-      {
-        key: `report:${report.id}`,
-        step: "file",
-        line: expect.stringMatching(new RegExp(` messages --done ${report.id}$`)),
-        text: REPORT,
-        why: expect.any(String),
-      },
-    ]);
-    env.RISA_REPORT_MIN = "0";
-    expect(json().items).toEqual([]);
-    delete env.RISA_REPORT_MIN;
-    const done = spawnSync(process.execPath, [FRONT, "messages", "--done", report.id], {
-      cwd: root,
-      encoding: "utf8",
-      env,
-    });
-    expect(done.status, done.stderr).toBe(0);
-    expect(json().items).toEqual([]);
-  });
+  it(
+    "tend --json lists a fresh report as a file item only with a coordinator live, under its window, undone",
+    () => {
+      liveTender();
+      const report = send(REPORT);
+      send("A plain note for the backlog session");
+      expect(json().items).toEqual([]);
+      liveCoordinator();
+      const out = json();
+      expect(out.items).toEqual([
+        {
+          key: `report:${report.id}`,
+          step: "file",
+          line: expect.stringMatching(new RegExp(` messages --done ${report.id}$`)),
+          text: REPORT,
+          why: expect.any(String),
+        },
+      ]);
+      env.RISA_REPORT_MIN = "0";
+      expect(json().items).toEqual([]);
+      delete env.RISA_REPORT_MIN;
+      const done = spawnSync(process.execPath, [FRONT, "messages", "--done", report.id], {
+        cwd: root,
+        encoding: "utf8",
+        env,
+      });
+      expect(done.status, done.stderr).toBe(0);
+      expect(json().items).toEqual([]);
+    },
+    HUB_TEST,
+  );
 
-  it("tend --json nudges a live coordinator once for a message left undone past RISA_UNDONE_MIN", () => {
-    const old = createMessage(join(loops, ".messages"), {
-      from: { project: "demo-app", machine: "studio" },
-      to: "demo-app",
-      text: "A plain note for the backlog session",
-      sentAt: new Date(Date.now() - 40 * MIN).toISOString(),
-    });
-    send("A fresh note");
-    expect(json().items).toEqual([]);
-    liveCoordinator();
-    const items = json().items;
-    expect(items).toEqual([
-      expect.objectContaining({ key: `undone:${old.id}`, step: "nudge", session: "coordinator" }),
-    ]);
-    const mark = run(["--mark", `undone:${old.id}`, "nudged"]);
-    expect(mark.status, mark.stderr).toBe(0);
-    expect(json().items).toEqual([]);
-    env.RISA_UNDONE_MIN = "60";
-    expect(json().items).toEqual([]);
-  });
+  it(
+    "tend --json nudges a live coordinator once for a message left undone past RISA_UNDONE_MIN",
+    () => {
+      const old = send("A plain note for the backlog session", {
+        sentAt: new Date(Date.now() - 40 * MIN).toISOString(),
+      });
+      send("A fresh note");
+      expect(json().items).toEqual([]);
+      liveCoordinator();
+      const items = json().items;
+      expect(items).toEqual([
+        expect.objectContaining({ key: `undone:${old.id}`, step: "nudge", session: "coordinator" }),
+      ]);
+      const mark = run(["--mark", `undone:${old.id}`, "nudged"]);
+      expect(mark.status, mark.stderr).toBe(0);
+      expect(json().items).toEqual([]);
+      env.RISA_UNDONE_MIN = "60";
+      expect(json().items).toEqual([]);
+    },
+    HUB_TEST,
+  );
 
   it("with no inbox store configured tend prints no ingest item and exits 0", () => {
     const r = run([]);

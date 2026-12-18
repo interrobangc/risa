@@ -7,20 +7,24 @@
 // message once the wait has watched the folder, after its first pass, and gives the watch's
 // notice itself (standInWatch). A send is the signed
 // envelope in the machine's outbox (the project's inbox store has `messages` on the hub, none
-// reachable); the waits read mailboxes, so each send is then filed as the pickup files it.
-import { cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+// reachable); the waits read mailboxes, so each send is then filed as the pickup files it. The
+// mailboxes are on the file's one hub (test-support/hub-mailbox-fixture.ts), so a wait watches
+// the marker's folder, the project mailbox, whichever session's box it reads.
+import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { storeFor } from "../../backlog/inbox-store-write.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
 import { entries, outboxDir } from "./outbox.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { readerOf, waitForMessages, waitedSessionLive } from "./message.ts";
-import { backlogMailbox, createMessage, listMessages, markShown, sessionMailbox } from "./messages.ts";
+import { backlogMailbox, listMessages, mailboxDir, markShown, sessionMailbox } from "./messages.ts";
+import { hubDeliver, hubMailbox, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import { processOf } from "../sessions/sessions.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 import { runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { idleWait } from "../test-support/idle-wait.ts";
@@ -28,7 +32,6 @@ import { unnoticed } from "../test-support/hub-notice.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = join(HERE, "message.ts");
-const MESSAGES = pathToFileURL(join(HERE, "messages.ts")).href;
 // The backlog session's pid: past any pid the OS hands out, so it is never live. A test
 // that waits as the backlog session gives it a live one: an ended session's wait stops
 // (RISA-2744).
@@ -37,11 +40,23 @@ const PID = 99_999_999;
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const from = { project: "harbor", machine: "test-machine", session: null };
 
+// A send and its filing are several hub calls: a case with a few takes longer than the default.
+vi.setConfig({ testTimeout: scaledWait(150_000) });
+
+/** @type {import("../test-support/hub-mailbox-fixture.ts").MailboxHub} */ let hub;
+beforeAll(async () => {
+  hub = await mailboxHub("messages-wait-own-hub-");
+});
+afterAll(async () => {
+  await hub?.drop();
+});
+
 /** A temp main checkout, its records (a backlog one), mailbox and own folder, and the env. */
 function setup() {
   const root = testTempDir("messages-wait-own-");
   const sessions = join(root, ".loops", ".sessions");
-  const box = join(root, "box");
+  const moved = hubMailbox(root, { ...hub, machine: "test-machine" });
+  const box = moved.box;
   const own = backlogMailbox(root);
   mkdirSync(sessions, { recursive: true });
   const write = (name, kind, pid) =>
@@ -52,6 +67,7 @@ function setup() {
   write("backlog", "backlog", PID);
   const env = childEnv({
     PATH: process.env.PATH,
+    HOME: join(root, "home"),
     RISA_CONFIG: process.env.RISA_CONFIG,
     RISA_SESSIONS_DIR: sessions,
     RISA_MESSAGES_DIR: box,
@@ -59,8 +75,12 @@ function setup() {
     RISA_MACHINE_NAME: "test-machine",
     RISA_MESSAGES_POLL_MS: "60000",
     RISA_SESSION_NAME: "backlog",
+    RISA_MESSAGES_WATCH: "off",
+    ...moved.env,
   });
-  const send = (dir, text) => createMessage(dir, { from, to: "lighthouse", text, storeId: null });
+  /** Delivers TEXT to DIR (a mailbox of ROOT) and files it, as the pickup does. */
+  const send = (dir, text, extra = {}) =>
+    hubDeliver(root, dir, { from, to: "lighthouse", text, ...extra }, env);
   /** `messages ARGS` run as the backlog session, with extra node ARGS first. */
   const run = (args, pre = []) =>
     runGroup("node", [...pre, CLI, "messages", ...args, "--main", root], {
@@ -68,7 +88,7 @@ function setup() {
       limit: 30,
       env,
     });
-  return { root, box, own, write, send, run };
+  return { root, box, own, write, send, run, env, hubEnv: moved.env, project: moved.project };
 }
 
 /**
@@ -92,6 +112,38 @@ syncBuiltinESMExports();
 `;
 }
 
+/**
+ * Starts `messages --wait` as S's backlog session with node ARGS before the CLI, async in a
+ * group of its own; `exited` resolves with its exit and output. `armed` resolves once the
+ * preload wrote the file ARMED (its watch armed, its first pass made).
+ */
+function startRun(s, pre, armed) {
+  const child = spawnGroup("node", [...pre, CLI, "messages", "--wait", "--main", s.root], {
+    env: s.env,
+    stdio: ["ignore", "pipe", "pipe"],
+    limit: 60,
+  });
+  let stdout = "";
+  let stderr = "";
+  child.stdout?.on("data", (d) => (stdout += d));
+  child.stderr?.on("data", (d) => (stderr += d));
+  const exited = new Promise((resolve) =>
+    child.on("close", (status, signal) => resolve({ status, signal, stdout, stderr })),
+  );
+  const ready = new Promise((resolve, reject) => {
+    const look = setInterval(() => {
+      if (existsSync(armed)) resolve(undefined);
+      else return;
+      clearInterval(look);
+    }, 20);
+    void exited.then(() => {
+      clearInterval(look);
+      reject(new Error(`the wait ended before it was armed:\n${stdout}${stderr}`));
+    });
+  });
+  return { exited, ready };
+}
+
 /** A live process for a coordinator record: a sleep in a group of its own. */
 function liveProcess() {
   const r = runGroup("bash", ["-c", "sleep 600 </dev/null >/dev/null 2>&1 & echo $!"], {
@@ -105,7 +157,7 @@ function liveProcess() {
 }
 
 describe("the backlog session's wait on its own folder", () => {
-  it("with a coordinator live, keeps waiting past the project's mail and prints one filed --to backlog", () => {
+  it("with a coordinator live, keeps waiting past the project's mail and prints one filed --to backlog", async () => {
     const s = setup();
     const live = liveProcess();
     const backlog = liveProcess();
@@ -113,18 +165,28 @@ describe("the backlog session's wait on its own folder", () => {
       s.write("coordinator", "coordinator", live.pid);
       s.write("backlog", "backlog", backlog.pid);
       s.send(s.box, "for the coordinator");
-      // Files the own message once the own folder is watched: the wait has read both folders
-      // once by then and is waiting.
+      // The own message is filed once the folder is watched: the wait has read both folders
+      // once by then and is waiting; the watch's notice is the test's (a file the preload sees).
+      const armed = join(s.root, "armed");
       const preload = join(s.root, "file-own.mjs");
       writeFileSync(
         preload,
         standInWatch(
-          s.own,
-          `createMessage(dir, { from: ${JSON.stringify(from)}, to: "lighthouse", text: "for the backlog" }); notice();`,
-          `import { createMessage } from ${JSON.stringify(MESSAGES)};`,
+          mailboxDir(s.root),
+          `fs.writeFileSync(${JSON.stringify(armed)}, "");
+    const look = setInterval(() => {
+      if (!fs.existsSync(${JSON.stringify(`${armed}.go`)})) return;
+      clearInterval(look);
+      notice();
+    }, 20).unref();`,
+          "",
         ),
       );
-      const r = s.run(["--wait"], [`--import=${pathToFileURL(preload).href}`]);
+      const w = startRun(s, [`--import=${pathToFileURL(preload).href}`], armed);
+      await w.ready;
+      s.send(s.own, "for the backlog");
+      writeFileSync(`${armed}.go`, "");
+      const r = await w.exited;
       expect(r.stderr).toBe("");
       expect(r.status).toBe(0);
       expect(r.stdout).toMatch(/for the backlog$/m);
@@ -156,25 +218,31 @@ describe("the backlog session's wait on its own folder", () => {
     }
   });
 
-  it("ended by SIGTERM, says so and exits 143, its unprinted mail left for the next wait", () => {
+  it("ended by SIGTERM, says so and exits 143, its unprinted mail left for the next wait", async () => {
     const s = setup();
     const backlog = liveProcess();
     try {
       s.write("backlog", "backlog", backlog.pid);
       const log = join(s.root, ".loops", ".sessions", "backlog.log");
       writeFileSync(log, "started\n");
-      // The message comes once the wait sleeps its 60 s interval, the signal in the same turn, so
-      // it is here before the handler runs.
+      // The message comes once the wait sleeps its 60 s interval, the signal after it (the test
+      // files it, then lets the preload send it), so it is here before the handler runs.
+      const armed = join(s.root, "armed");
       const preload = join(s.root, "file-then-term.mjs");
       writeFileSync(
         preload,
         idleWait(
-          `createMessage(${JSON.stringify(s.own)}, { from: ${JSON.stringify(from)}, to: "lighthouse", text: "just in time" });
-    process.kill(process.pid, "SIGTERM");`,
-          `import { createMessage } from ${JSON.stringify(MESSAGES)};`,
+          `fs.writeFileSync(${JSON.stringify(armed)}, "");
+    const look = setInterval(() => {
+      if (fs.existsSync(${JSON.stringify(`${armed}.go`)})) process.kill(process.pid, "SIGTERM");
+    }, 20);`,
         ),
       );
-      const ended = s.run(["--wait"], [`--import=${pathToFileURL(preload).href}`]);
+      const w = startRun(s, [`--import=${pathToFileURL(preload).href}`], armed);
+      await w.ready;
+      s.send(s.own, "just in time");
+      writeFileSync(`${armed}.go`, "");
+      const ended = await w.exited;
       expect([ended.status, ended.stdout]).toEqual([143, ""]);
       expect(ended.stderr).toMatch(
         /^messages: .*SIGTERM at \d{4}-\S+Z \(pid \d+, parent pid \d+, session backlog\).*messages --wait\)\n$/,
@@ -202,14 +270,15 @@ describe("the backlog session's wait on its own folder", () => {
 // peer's message for the coordinator, a hotfix's own send to the coordinator and the
 // coordinator's own send to its project; the coordinator is live.
 describe("a wait takes only what is addressed to it", () => {
-  const project = "lighthouse";
   /** The setup with the coordinator live and its mailbox filled; `wait` runs messages --wait as ENV says. */
   function coordinatorLive() {
     const s = setup();
+    // The project is the marker's: a moved box's mail is addressed to it.
+    const project = s.project;
     const live = liveProcess();
     s.write("coordinator", "coordinator", live.pid);
     const file = (session, text) =>
-      createMessage(s.box, { from: { project, machine: "test-machine", session }, to: project, text });
+      s.send(s.box, text, { from: { project, machine: "test-machine", session }, to: project });
     s.send(s.box, "a peer's word for the coordinator");
     file("hotfix-fictional", "the hotfix's own send to the coordinator");
     file("coordinator", "the coordinator's own send");
@@ -217,20 +286,10 @@ describe("a wait takes only what is addressed to it", () => {
       runGroup("node", [...pre, CLI, "messages", "--wait", "--main", s.root], {
         encoding: "utf8",
         limit: 30,
-        env: { ...setupEnv(s), RISA_SESSION_NAME: name },
+        env: { ...s.env, RISA_SESSION_NAME: name },
       });
     return { ...s, live, wait };
   }
-  const setupEnv = (s) =>
-    childEnv({
-      PATH: process.env.PATH,
-      RISA_CONFIG: process.env.RISA_CONFIG,
-      RISA_SESSIONS_DIR: join(s.root, ".loops", ".sessions"),
-      RISA_MESSAGES_DIR: s.box,
-      RISA_CONSOLE_DIR: join(s.root, "console"),
-      RISA_MACHINE_NAME: "test-machine",
-      RISA_MESSAGES_POLL_MS: "60000",
-    });
 
   it("a hotfix's wait with no session name prints and marks none of the project mailbox", () => {
     const s = coordinatorLive();
@@ -285,7 +344,11 @@ describe("a wait whose session ends", () => {
     const s = setup();
     const proc = liveProcess();
     s.write("slice-x", "slice", proc.pid);
-    const env = { RISA_SESSIONS_DIR: join(s.root, ".loops", ".sessions"), RISA_MESSAGES_POLL_MS: "10" };
+    const env = {
+      RISA_SESSIONS_DIR: join(s.root, ".loops", ".sessions"),
+      RISA_MESSAGES_POLL_MS: "10",
+      ...s.hubEnv,
+    };
     const live = waitedSessionLive(s.root, env, { session: "slice-x" });
     expect(live?.()).toBe(true);
     let polls = 0;
@@ -386,9 +449,10 @@ function sample() {
   );
   const machine = join(root, "machine.json");
   writeFileSync(machine, JSON.stringify({ repos: [{ path: main }] }));
-  const env = childEnv({
+  const moved = hubMailbox(main, { ...hub, machine: "test-machine" });
+  const sendEnv = childEnv({
     PATH: process.env.PATH,
-    HOME: join(root, "home"),
+    HOME: join(root, "home", "dead-hub"),
     GIT_AUTHOR_NAME: "T",
     GIT_AUTHOR_EMAIL: "t@example.com",
     GIT_COMMITTER_NAME: "T",
@@ -397,7 +461,7 @@ function sample() {
     RISA_MACHINE_CONFIG: machine,
     RISA_MACHINE_NAME: "test-machine",
     RISA_INBOX_STORE: join(root, "clones"),
-    RISA_MESSAGES_DIR: join(root, "box"),
+    RISA_MESSAGES_DIR: moved.box,
     RISA_SESSIONS_DIR: sessions,
     RISA_MESSAGES_POLL_MS: "60000",
     RISA_HUB_URL: DEAD,
@@ -406,6 +470,10 @@ function sample() {
     RISA_MESSAGES_WATCH: "off",
     RISA_MACHINE_KEY: join(root, "test-machine.key"),
   });
+  // The waits and the filing reach the file's hub; the CLI's send keeps the dead one, its signed
+  // envelope in the outbox.
+  // Its HOME is its own: the dead hub's outage state never reaches the live hub's calls.
+  const env = { ...sendEnv, HOME: join(root, "home"), ...moved.env };
   // This test's own process stands in for both sessions' pids.
   const started = new Date(/** @type {any} */ (processOf(process.pid, Date.now())).startedMs).toISOString();
   const record = (name, extra = {}) =>
@@ -421,19 +489,19 @@ function sample() {
     const r = runGroup("node", [CLI, "message", "sample", text, "--to", to, "--main", main], {
       encoding: "utf8",
       limit: 30,
-      env: { ...env, RISA_SESSION_NAME: "slice-documents-1" },
+      env: { ...sendEnv, RISA_SESSION_NAME: "slice-documents-1" },
     });
     expect(unnoticed(r.stderr)).toBe("");
     expect(r.status).toBe(0);
     // Signed in the outbox, addressed to the resolved session; then filed as the pickup does.
-    const sent = entries({ dir: outboxDir(env) }).filter((e) => e.text === text);
+    const sent = entries({ dir: outboxDir(sendEnv) }).filter((e) => e.text === text);
     expect(sent).toMatchObject([{ to: "sample", text, session: to.replace(/^orchestrator:/, "prd-") }]);
-    createMessage(sessionMailbox(main, sent[0].session, env), {
-      from: sent[0].from,
-      to: sent[0].to,
-      text,
-      session: sent[0].session,
-    });
+    hubDeliver(
+      main,
+      sessionMailbox(main, sent[0].session, env),
+      { from: sent[0].from, to: sent[0].to, text, session: sent[0].session },
+      env,
+    );
   };
   const landed = () => {
     record(ORCH, { kind: "prd", headless: true, launchId: LAUNCH });
@@ -500,7 +568,7 @@ describe("an orchestrator's wait whose shell is gone", () => {
     writeFileSync(
       preload,
       standInWatch(
-        box,
+        mailboxDir(s.main),
         `net.connect(${port}, "127.0.0.1").on("error", () => {}).on("data", () => notice()).unref();`,
         `import net from "node:net";`,
       ),
