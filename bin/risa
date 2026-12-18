@@ -81,6 +81,16 @@ fi
 # NUL, read into an array and exec'd here, never run as shell code, so no process stays between
 # the caller and the command. Any failure but exit 2 is most likely a Node too old to
 # strip types: nvm's Node 24 goes first on the PATH and the launch runs once more.
+#
+# The fast start (RISA-4449): a Node start is most of a line's wait on a loaded machine
+# (0.3 s to 1 s each), so when the PATH's node is nvm's 24 or newer, read from its folder
+# with no process started, the launch is exec'd with `--exec`: it runs the plan itself and
+# the front door in its own process, one Node where the path below takes two, and no temp
+# files. Any other node (one whose version would take a start to read) takes the path below.
+node_bin=$(type -P node || true)
+if [[ $node_bin =~ /versions/node/v([0-9]+)\.[^/]*/bin/node$ ]] && ((BASH_REMATCH[1] >= 24)); then
+  exec node "$root/loops/commands/launch.ts" --exec "$@"
+fi
 launch_outf=$(mktemp "${TMPDIR:-/tmp}/risa-launch.XXXXXX")
 launch_errf=$(mktemp "${TMPDIR:-/tmp}/risa-launch.XXXXXX")
 launch_rc=0
