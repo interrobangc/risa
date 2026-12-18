@@ -10,7 +10,7 @@ One Postgres the machines share. No hub, no marker: all on git.
 - **The URL:** `RISA_HUB_URL` (set but empty: no hub), else the machine's `hub.url`.
 - **Records** (`hub-records.ts`): digests and machine records are latest-wins `records` rows; answers are numbered `answers` rows. `risa fleet digest drop <project>`, `fleet machines drop <machine>` delete one row; `nothing dropped:` when the kind isn't on the hub, the hub can't serve it, no row, or it's inside its stale limit (45, 60 min). Hub-only kinds (`store/hub-kinds.ts`) skip the marker. Costs: `cost/hub-cost.ts`.
 - **Messages** (`outbox.ts`): a send goes to `~/.risa/outbox/<id>.json` (≤ `MAX_QUEUED` a project), drained (unsent: dropped at 7 days); a taken row stays 90 days; `risa message --thread <id>`: its reply chain.
-- **Mailboxes**, one set per project and machine: files in `.loops/.messages`, `.messages-to/<name>`, or, once moved (`.on-hub`), hub rows (number, shown, done) the watcher's pickup files; pruned 90 days after done. An older release prunes rows 90 days after taken, open or not. `.waiting.json` says who has mail; at 90 s old a hook starts a pickup.
+- **Mailboxes**, one set per project and machine: files in `.loops/.messages`, `.messages-to/<name>`, or, once moved (`.on-hub`), hub rows (number, shown, done) the watcher's pickup files; pruned 90 days after done. An older release prunes rows 90 days after taken, open or not, until every project on the hub has moved its pin. `.waiting.json` says who has mail; at 90 s old a hook starts a pickup.
 - **Their move** (`mailbox-move.ts`): `risa messages --move [--dry-run]`, once per checkout. Refused, exit 1: no hub, down or old; no inbox store; the watcher, a wait or a session on another release. Moved files: `m<N>.json.moved`. Files left: exit 1, rerun.
 - **The watcher** listens on `messages`, `store`: drains the outbox (on a notification, every 60 s), fetches the store on `store.moved`.
 
@@ -93,7 +93,7 @@ With `claims` on the hub, every writer to `main` takes one lock (`landing/land-q
 A moved project's backlog is hub rows, no history; else git.
 
 - **Switch:** `backlog-on-hub.json` in the store's folder (file hashes): the hub is home. Down: exit 69.
-- **`risa backlog to-hub`**, once a project, after `risa db migrate`: copies, compares byte for byte, switches; the files stay, frozen. Refused, exit 1: no hub, down, old; backlog not in the store (`to-store`) or not normal (`doctor`); not an installed release; a digest old or none. `not checked: <machine>`: an older release there reads the frozen copy.
+- **`risa backlog to-hub`**, once a project, after `risa db migrate`: copies, compares byte for byte, switches; the files stay, frozen. Refused, exit 1: no hub, down, old; backlog not in the store (`to-store`) or not normal (`doctor`); not an installed release; a digest old or none. `not checked: <machine>`: an older release there reads the frozen copy unnoticed.
 - **Frozen:** a changed copy is told once; `doctor` names the commits; apply, `to-hub --refreeze`.
 - **The queue:** down, `add`, `note`, `set`, `done`, `claim`, `release` print `queued f<n>` (not `q<n>`); a refusal goes to the backlog session. Others fail in a line. No hub: no queue.
 - `path`: `the hub (<project>)`. A topic mark missed in an outage: `risa rm`.
@@ -116,9 +116,9 @@ The views (`db/migrations/`): `007` (`sessions`, `accounts`); `016` (`asks_needs
 
 ## Rotating the password
 
-`risa db rotate [--wait <s>] [--without <machine>]…` (hub's machine, `machines` cut over) gives the hub role a new password, never shown: it stages the URL in `~/.risa/hub-url-next` (0600) and a `hub-next` row, then waits `--wait` s (120) for each machine to stage it; else `waiting: <machine>`, `not rotated`, exit 1. Then the role alters (`rotated: <user> on <n> machines`) and each tender writes `hub.url` (`switched: <machine>`); a call refused for its password tries the staged URL.
+`risa db rotate [--wait <s>] [--without <machine>]…` (hub's machine, `machines` cut over) gives the hub role a new password, never shown: it stages the URL in `~/.risa/hub-url-next` (0600) and a `hub-next` row, then waits `--wait` s (120) for each machine to stage it (`staged: <machine>`); else `waiting: <machine> (tender on <release>)`, `not rotated`, exit 1. Then the role alters (`rotated: <user> on <n> machines`) and each tender writes `hub.url` (`switched: <machine>`); a call refused for its password tries the staged URL.
 
-- **Tenders** run the autostart job's release, not a pin. A machine that never ran one: set `hub.url` by hand.
+- **Tenders** run the autostart job's release, not a pin. A machine that never ran one: set `hub.url` by hand. One on `RISA_HUB_URL` is waited on till it uses `hub.url`.
 - **`--without`** retires a machine (one off: rerun when up) till its tender connects; set its `hub.url` from `~/.risa/hub-url-next`.
 - **Switch:** a project pinned below this release then fails, its machine degraded up to 30 s.
 - **Weaknesses:** while it waits the row (and a dump) holds it; `log_statement` `ddl`+ logs it.
