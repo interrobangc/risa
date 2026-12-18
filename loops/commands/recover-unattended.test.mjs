@@ -181,7 +181,9 @@ describe("recover unattended: the lock, the gated dispatcher, its intent, the mi
     crashed();
     const failed = recover(["--unattended"], { SAMPLE_STACK_FAIL: "start:t" }); // t's stack doesn't start
     expect(failed.status).toBe(1);
-    expect(effects().some((l) => l.startsWith("claude"))).toBe(false);
+    // A stack that didn't start holds neither the dispatcher nor the recovery agent.
+    expect(dispatches()).toEqual(["risa --no-pin dispatch --restart"]);
+    expect(effects().some((l) => l.startsWith("claude"))).toBe(true);
     const got = reports();
     expect(got).toHaveLength(1);
     expect(got[0]).toMatchObject({ kind: "report", topic: "recover" });
