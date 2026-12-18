@@ -28,7 +28,7 @@
 // Env: RISA_STILL_DOWN_MIN (15).
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadMachineConfig } from "../config/machine.ts";
 import { pidAlive } from "../commands/inventory-facts.ts";
@@ -195,24 +195,34 @@ export function quietFor(
 
 /**
  * quietFor on this machine's record. With no machine config there is no leader, so no incident:
- * never quiet (and a test's run never reads the machine's own record).
+ * never quiet (and a test's run never reads the machine's own record). A working repo whose own
+ * dispatcher is down (DOWN) is quiet too: that is an incident cause the leader's tick opens, maybe
+ * only after this recover, so its report would be a second notice for the same outage.
  */
 export function quiet({
   env = process.env,
   now,
   bootAt,
+  main,
+  down = false,
 }: {
   env?: NodeJS.ProcessEnv;
   now: number;
   bootAt: number | null;
+  main?: string;
+  down?: boolean;
 }) {
+  let working = false;
   try {
-    if (!loadMachineConfig({ env })) return false;
+    const config = loadMachineConfig({ env });
+    if (!config) return false;
+    working =
+      main !== undefined && config.repos.some((r) => r.work === true && resolve(r.path) === resolve(main));
   } catch (e) {
     console.log(`incident: no machine config read, so no incident (${(e as Error).message})`);
     return false;
   }
-  return quietFor(readRecord(env), { now, bootAt });
+  return (down && working) || quietFor(readRecord(env), { now, bootAt });
 }
 
 const readObject = (p: string) => {

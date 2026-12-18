@@ -158,12 +158,24 @@ describe("quiet", () => {
     };
     const run = () =>
       runGroup(process.execPath, [join(HERE, "watchdog.ts"), "--main", main], { encoding: "utf8", env });
+    const again = (/** @type {boolean} */ work) => {
+      writeFileSync(machine, JSON.stringify({ repos: [{ path: main, work }] }));
+      writeFileSync(join(home, ".risa", "incident.json"), JSON.stringify({ lastTick: iso(NOW - 5 * MIN) }));
+      writeFileSync(join(loops, ".dispatch.lock"), `${DEAD_PID}\n`);
+      writeFileSync(join(loops, ".watchdog.json"), "{}");
+      run();
+    };
     run();
-    writeFileSync(join(home, ".risa", "incident.json"), JSON.stringify({ lastTick: iso(NOW - 5 * MIN) }));
-    writeFileSync(join(loops, ".dispatch.lock"), `${DEAD_PID}\n`);
-    writeFileSync(join(loops, ".watchdog.json"), "{}");
-    run();
-    expect(readFileSync(log, "utf8").split("\n").filter(Boolean)).toEqual(["report=off", "report=on"]);
+    // No record open yet, but a working repo's dispatcher down is an incident cause the leader's
+    // tick opens after this recover: quiet, so the outage leaves one report. A repo off on this
+    // machine opens no incident, so its recover reports.
+    again(true);
+    again(false);
+    expect(readFileSync(log, "utf8").split("\n").filter(Boolean)).toEqual([
+      "report=off",
+      "report=off",
+      "report=on",
+    ]);
   });
 });
 
