@@ -531,7 +531,7 @@ export async function gather({
       ? (git(top, "branch", "--show-current") ?? "")
       : "";
   const table = processTable();
-  const sessionPid = ancestorClaude(process.pid, table, claudeName());
+  const sessionPid = ancestorClaude(process.pid, table, claudeName(), { background: true });
   const sessionsDir = env.RISA_SESSIONS_DIR || join(loops, ".sessions");
   const rec = sessionPid
     ? readRecords(sessionsDir).find(
