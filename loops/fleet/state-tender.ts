@@ -590,6 +590,7 @@ export async function run({
   rounds = once ? 1 : Infinity,
   start = startNightly,
   hubHost = isHubHost,
+  publish = publishTurns,
 }: {
   env?: Record<string, string | undefined>;
   connect?: (url: string, opts?: { env?: Record<string, string | undefined> }) => Promise<any>;
@@ -600,6 +601,7 @@ export async function run({
   rounds?: number;
   start?: (env: Record<string, string | undefined>) => number;
   hubHost?: (url: string) => Promise<boolean>;
+  publish?: typeof publishTurns;
 } = {}) {
   const dir = join(env.HOME || homedir(), MACHINE_DIR);
   const logFile = join(dir, LOG_FILE);
@@ -731,7 +733,7 @@ export async function run({
     const hubDb = db;
     const faults: string[] = [];
     try {
-      await publishTurns({
+      await publish({
         ...rows,
         machine,
         cursors,
