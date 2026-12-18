@@ -63,7 +63,7 @@ export function six(
       if (opts.note !== undefined && opts.details !== undefined)
         throw new UsageError("add: --note and --details are one flag; give one");
       const note = (opts.note ?? opts.details) as string | undefined;
-      let redirected: { from: string; to: string } | null = null;
+      const redirected: { from: string; to: string }[] = [];
       const it = write(
         run,
         "add",
@@ -87,14 +87,13 @@ export function six(
           if (matches.length) fmt.addNote(item, { text: looksLikeNote(matches), ...ctx() });
           const asked = item.prd;
           const to = followRedirect(run, item);
-          if (to) redirected = { from: asked, to };
+          if (to) redirected.push({ from: asked, to });
           refuseFiling(run, b.preamble, [item]);
           return item;
         },
       );
       say(`added ${it.id}`);
-      if (redirected)
-        say(`${it.id} filed in ${redirected.to}: the project redirects ${redirected.from} there`);
+      for (const r of redirected) say(`${it.id} filed in ${r.to}: the project redirects ${r.from} there`);
       return it.id;
     }
     case "set": {
