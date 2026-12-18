@@ -281,6 +281,10 @@ function put(fd: number, text: string): void {
  * says them; it writes by descriptor only, as cli.ts does.
  */
 async function launchExec(argv: string[]): Promise<void> {
+  // Node ignores SIGPIPE and an ignored signal stays ignored across exec; a caught one goes
+  // back to its default, so a plan exec'd from here (a shell's `head` pipe) dies of it as
+  // it would from bin/risa. cli.ts installs the same.
+  process.on("SIGPIPE", () => {});
   for (const [method, fd] of [
     ["log", 1],
     ["error", 2],

@@ -177,6 +177,19 @@ describe("the entry", () => {
     expect(run(["--exec", "--root"])).toEqual({ code: 0, out: `${tool.replace(/\/$/, "")}\n`, err: "" });
   });
 
+  it("with --exec hands the plan SIGPIPE at its default, not Node's ignored one", () => {
+    // The reader is gone before the plan (printf) writes: it dies of SIGPIPE (141).
+    const r = runGroup(
+      "bash",
+      ["-c", 'node "$1" --exec --root | (exit 0); echo "${PIPESTATUS[0]}"', "x", entry],
+      {
+        encoding: "utf8",
+        limit: 30,
+      },
+    );
+    expect(String(r.stdout).trim()).toBe("141");
+  });
+
   it("looks up help for no arguments and passes none on", () => {
     const help = /** @type {import("./routes.ts").Route} */ (findRoute("help"));
     expect(run([]).out.split("\0").slice(2)).toEqual(["--route", recordOf(help), ""]);
