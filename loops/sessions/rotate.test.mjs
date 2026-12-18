@@ -20,7 +20,7 @@ import {
   handOverGo,
   standingClose,
 } from "./rotate.ts";
-import { claudeSessionId, resumedRecord } from "./sessions.ts";
+import { ancestorClaude, claudeSessionId, namedTarget, resumedRecord } from "./sessions.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { readGoes, spendGo, writeGo } from "../dispatch/wave-min.ts";
 import { pick } from "../dispatch/dispatch-pick.ts";
@@ -623,6 +623,42 @@ describe("pnpm prd rotate", { timeout: scaledWait(60_000) }, () => {
       expect(r.stdout).toContain("mid-wave (the agents of w-3 end too)");
       await rotatedInto("prd-w");
     });
+  });
+});
+
+describe("which claude rotate ends (RISA-4268, RISA-4366)", () => {
+  const live = () => true;
+
+  it("takes the named record's pid over the calling shell's ancestor, another session's claude", () => {
+    const records = [{ name: "coordinator", record: { pid: 49775, kind: "backlog" } }];
+    expect(namedTarget("prd-w", { recordPid: 45566, ancestor: 49775, records, live })).toEqual({
+      pid: 45566,
+      how: "record",
+    });
+  });
+
+  it("with no record for the name, refuses an ancestor that has its own record, else takes it", () => {
+    const records = [{ name: "coordinator", record: { pid: 49775, kind: "backlog" } }];
+    expect(namedTarget("prd-w", { recordPid: null, ancestor: 49775, records, live })).toHaveProperty(
+      "refuse",
+    );
+    expect(namedTarget("prd-w", { recordPid: null, ancestor: 49775, records, live: () => false })).toEqual({
+      pid: 49775,
+      how: "ancestor",
+    });
+    expect(namedTarget("prd-w", { recordPid: null, ancestor: null, records, live })).toEqual({ none: true });
+  });
+
+  it("counts a background session's versioned claude binary with --resume as claude, never the daemon", () => {
+    const table = new Map([
+      [300, { ppid: 200, args: "node loops/sessions/sessions.ts caller" }],
+      [200, { ppid: 100, args: "/bin/zsh -c risa rotate --self" }],
+      [100, { ppid: 50, args: "/Users/x/.local/share/claude/versions/2.1.90 --resume 0d5c.jsonl" }],
+      [50, { ppid: 1, args: "/Users/x/.local/share/claude/versions/2.1.90 daemon run" }],
+    ]);
+    expect(ancestorClaude(300, table, "claude")).toBe(100);
+    table.set(200, { ppid: 50, args: "/bin/zsh -c risa rotate --self" });
+    expect(ancestorClaude(300, table, "claude")).toBeNull();
   });
 });
 

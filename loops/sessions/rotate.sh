@@ -434,10 +434,22 @@ if [[ -n $slices && -z $mid_wave ]]; then
   refuse "rotate: slice worktrees of $topic still exist ($(IFS=';'; echo "${counted[*]}" | sed 's/;/; /g')): merge them first, or pass --mid-wave on the user's word (their agents end too)"
 fi
 
-# The record's live pid; the ancestor only from the topic's own worktree.
+# The record's live pid; the ancestor only from the topic's own worktree, and never a claude
+# with a live record of its own under another name (RISA-4268: a coordinator's shell in the PRD
+# worktree ended the coordinator). The facts are best effort, so the record is read once more
+# here (sessions.ts self --named: the named record first, namedTarget).
+named_rc=0 found=""
+if [[ -z $f_pid ]]; then
+  found=$(node "$bin/sessions/sessions.ts" self "$name" --named 2>&1) || named_rc=$?
+  found=${found##*$'\n'}
+fi
 if [[ -n $f_pid ]]; then
   pid=$f_pid how="its record"
-elif [[ $here_topic == "$topic" ]] && found=$(node "$bin/sessions/sessions.ts" self 2>/dev/null); then
+elif ((named_rc == 0)) && [[ ${found#* } == record ]]; then
+  pid=${found%% *} how="its record"
+elif [[ $here_topic == "$topic" ]] && ((named_rc == 3)); then
+  refuse "rotate: $found"
+elif [[ $here_topic == "$topic" ]] && ((named_rc == 0)); then
   pid=${found%% *} how="the calling shell's ancestor claude"
 elif [[ $here_topic == "$topic" ]]; then
   refuse "rotate: no session to end: no live record $name, and this shell isn't under a claude process"
