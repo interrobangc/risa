@@ -1,6 +1,6 @@
 // The hub's database module and migrator (loops/store/hub-db.ts), on PGlite; a dropped or hung
 // query on the test Postgres (RISA_TEST_PG_URL).
-import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -13,6 +13,7 @@ import {
   migrate,
   migrationFiles,
   openPglite,
+  pgliteCacheFile,
   schemaOf,
   versionBelow,
 } from "./hub-db.ts";
@@ -35,12 +36,17 @@ function migrationsDir(files) {
 }
 
 // One in-memory PGlite for the migrate cases, emptied before each: a PGlite boot costs 10-25 s
-// of CPU at a load of ~15, where a migrate costs 1-2 s (RISA-4362).
+// of CPU at a load of ~15, where a migrate costs 1-2 s (RISA-4362). It loads the run's dump of the
+// release's migrations (RISA-4398), built here when no file before built it: a boot and a load,
+// so twice a hook's limit, scaled for the load. The cache cases plant that dump.
+/** The run's PGlite dumps (the global setup's), or this file's own. */
+let runCache = "";
 /** @type {any} */
 let shared;
 beforeAll(async () => {
-  shared = await connect("pglite:");
-});
+  runCache = process.env.RISA_PGLITE_CACHE || testTempDir("hub-db-run-cache-");
+  shared = await connect("pglite:", { cache: { dir: runCache } });
+}, scaledWait(120_000));
 afterAll(async () => {
   await shared?.end();
 });
@@ -262,6 +268,45 @@ describe("connect", () => {
       } finally {
         await second.end();
       }
+    },
+  );
+});
+
+// A load into a folder and a build (a boot and a load): twice a hook's limit, scaled for the load.
+describe("connect's PGlite cache (RISA-4398)", () => {
+  it(
+    "a second connect loads the dump, migrated, into an empty folder and writes nothing back; a changed migration set builds a new one",
+    { timeout: scaledWait(120_000) },
+    async () => {
+      const dir = testTempDir("hub-db-cache-");
+      const built = pgliteCacheFile(runCache);
+      const dump = readFileSync(built);
+      // The release's dump, built for the shared database, planted as the berths set's: a
+      // connect that loads it sees the release's schema, where a fresh boot would migrate berths.
+      const berths = migrationsDir({ "002-berths.sql": "create table berths (id int);" });
+      const planted = pgliteCacheFile(dir, berths);
+      copyFileSync(built, planted);
+      const folder = join(testTempDir("hub-db-cache-db-"), "db");
+      const second = await connect(`pglite:${folder}`, { cache: { dir, migrations: berths } });
+      try {
+        expect(await schemaOf(second)).toBe(migrationFiles().at(-1).n);
+        expect(await tables(second)).not.toContain("berths");
+        await second.exec("create table crews (name text); insert into crews values ('Rincewind');");
+      } finally {
+        await second.end();
+      }
+      expect(readFileSync(planted).equals(dump)).toBe(true);
+      expect(readFileSync(built).equals(dump)).toBe(true);
+
+      const crews = migrationsDir({ "002-crews.sql": "create table crews (name text primary key);" });
+      const third = await connect("pglite:", { cache: { dir, migrations: crews } });
+      try {
+        expect(await tables(third)).toEqual(["crews", "schema_migrations"]);
+      } finally {
+        await third.end();
+      }
+      expect(existsSync(pgliteCacheFile(dir, crews))).toBe(true);
+      expect(readFileSync(planted).equals(dump)).toBe(true);
     },
   );
 });
