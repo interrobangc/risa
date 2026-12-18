@@ -7,9 +7,9 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { isReport, leftToTender, listMessages, REPORT_MIN } from "./messages.ts";
+import { isReport, leftToTender, REPORT_MIN } from "./messages.ts";
 import { reportMessage } from "./report.ts";
-import { hubDeliver, hubMailbox, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
+import { fileHere, hubMailbox, listHere, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
@@ -102,11 +102,9 @@ function setup() {
       join(sessions, `${name}.json`),
       JSON.stringify({ pid, kind: name, started: new Date().toISOString() }),
     );
-  const send = (text) => hubDeliver(root, box, { from, to: "harbor", text }, env);
-  const delivered = () =>
-    listMessages(box)
-      .filter((m) => m.deliveredAt)
-      .map((m) => m.id);
+  // The case's own seeds and reads reach the hub in this process (RISA-4544).
+  const send = (text) => fileHere(root, [{ dir: box, message: { from, to: "harbor", text } }], env);
+  const delivered = async () => (await listHere(box)).filter((m) => m.deliveredAt).map((m) => m.id);
   return { root, sessions, box, env, write, send, delivered };
 }
 
@@ -123,13 +121,13 @@ function liveProcess() {
 }
 
 /** A coordinator and a tender live (unless told otherwise), around FN. */
-function withLive(s, fn, { tender = true } = {}) {
+async function withLive(s, fn, { tender = true } = {}) {
   const c = liveProcess();
   const t = tender ? liveProcess() : null;
   try {
     s.write("coordinator", c.pid);
     if (t) s.write("tender", t.pid);
-    return fn();
+    return await fn();
   } finally {
     c.stop();
     t?.stop();
@@ -144,11 +142,11 @@ const cli = (s, args, env = {}, limit = 30) =>
   });
 
 describe("messages", () => {
-  it("with both live lists a plain message, leaves out a fresh report and counts it", () => {
+  it("with both live lists a plain message, leaves out a fresh report and counts it", async () => {
     const s = setup();
-    s.send("the release tag moved to v2");
-    s.send(REPORT);
-    withLive(s, () => {
+    await s.send("the release tag moved to v2");
+    await s.send(REPORT);
+    await withLive(s, async () => {
       const r = cli(s, []);
       expect(r.status).toBe(0);
       expect(r.stdout).toContain("the release tag moved to v2");
@@ -156,15 +154,15 @@ describe("messages", () => {
       expect(r.stdout.trimEnd().split("\n").at(-1)).toBe("1 reports with the tender");
       const j = cli(s, ["--json"]);
       expect(JSON.parse(j.stdout).map((m) => m.id)).toEqual(["m1"]);
-      expect(s.delivered()).toEqual([]);
+      expect(await s.delivered()).toEqual([]);
     });
   });
 
-  it("with no tender record lists both", () => {
+  it("with no tender record lists both", async () => {
     const s = setup();
-    s.send("the release tag moved to v2");
-    s.send(REPORT);
-    withLive(
+    await s.send("the release tag moved to v2");
+    await s.send(REPORT);
+    await withLive(
       s,
       () => {
         const r = cli(s, []);
@@ -175,11 +173,11 @@ describe("messages", () => {
     );
   });
 
-  it("with RISA_REPORT_MIN=0 lists both", () => {
+  it("with RISA_REPORT_MIN=0 lists both", async () => {
     const s = setup();
-    s.send("the release tag moved to v2");
-    s.send(REPORT);
-    withLive(s, () => {
+    await s.send("the release tag moved to v2");
+    await s.send(REPORT);
+    await withLive(s, async () => {
       const r = cli(s, [], { RISA_REPORT_MIN: "0" });
       expect(r.stdout).toContain("the release tag moved to v2");
       expect(r.stdout).toContain("lamp flickers");
@@ -187,11 +185,11 @@ describe("messages", () => {
     });
   });
 
-  it("--held --json lists each held report's sender, age, holder and hand-over time, [] with none held", () => {
+  it("--held --json lists each held report's sender, age, holder and hand-over time, [] with none held", async () => {
     const s = setup();
-    s.send("the release tag moved to v2");
-    s.send(REPORT);
-    withLive(s, () => {
+    await s.send("the release tag moved to v2");
+    await s.send(REPORT);
+    await withLive(s, async () => {
       const rows = JSON.parse(cli(s, ["--held", "--json"]).stdout);
       expect(rows.map((r) => r.id)).toEqual(["m2"]);
       const [r] = rows;
@@ -200,31 +198,31 @@ describe("messages", () => {
       expect(r.ageSec).toBeGreaterThanOrEqual(0);
       expect(r.ageSec).toBeLessThan(REPORT_MIN * 60);
       expect(Date.parse(r.handOverAt) - Date.parse(r.sentAt)).toBe(REPORT_MIN * 60_000);
-      expect(s.delivered()).toEqual([]);
+      expect(await s.delivered()).toEqual([]);
     });
     expect(JSON.parse(cli(s, ["--held", "--json"]).stdout)).toEqual([]);
   });
 
-  it("--done marks a held report done", () => {
+  it("--done marks a held report done", async () => {
     const s = setup();
-    s.send(REPORT);
-    withLive(s, () => {
+    await s.send(REPORT);
+    await withLive(s, async () => {
       const r = cli(s, ["--done", "m1"]);
       expect(r.status).toBe(0);
       expect(r.stdout.trim()).toBe("m1 done");
-      expect(listMessages(s.box)).toEqual([]);
+      expect(await listHere(s.box)).toEqual([]);
       expect(cli(s, []).stdout.trim()).toBe("no messages");
     });
   });
 });
 
 describe("messages --wait", () => {
-  it("over one fresh report takes it when its short window ends, not before", () => {
+  it("over one fresh report takes it when its short window ends, not before", async () => {
     const s = setup();
     // The window: 4 s from now. No RISA_MESSAGES_POLL_MS: the watch's 15 s read would be too late,
     // so only the window's timer takes it in time.
     const min = 4 / 60;
-    s.send(REPORT);
+    await s.send(REPORT);
     const check = `import { listMessages } from ${JSON.stringify(MESSAGES)};
 console.log("delivered " + listMessages(process.env.WAIT_BOX).filter((m) => m.deliveredAt).length);`;
     const script = `start=$(date +%s)
@@ -237,7 +235,7 @@ echo "--"
 wait $w
 echo "exit $? after $(( $(date +%s) - start ))"
 cat "$WAIT_OUT"`;
-    withLive(s, () => {
+    await withLive(s, async () => {
       const r = runGroup("bash", ["-c", script], {
         encoding: "utf8",
         limit: 30,
@@ -260,7 +258,7 @@ cat "$WAIT_OUT"`;
       expect(Number(m[1])).toBeGreaterThanOrEqual(3);
       expect(Number(m[1])).toBeLessThan(12);
       expect(after).toContain("lamp flickers");
-      expect(s.delivered()).toEqual(["m1"]);
+      expect(await s.delivered()).toEqual(["m1"]);
     });
   });
 });

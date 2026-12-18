@@ -6,8 +6,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect } from "vitest";
-import { listMessages } from "../asks/messages.ts";
-import { type MailboxHub, hubDeliver, hubMailbox } from "./hub-mailbox-fixture.ts";
+import { type MailboxHub, fileHere, hubMailbox, listHere } from "./hub-mailbox-fixture.ts";
 import { childEnv } from "./test-env.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
@@ -29,8 +28,8 @@ export type Mailbox = {
   env: Env;
   record: (name: string, kind: string, pid: number) => string;
   write: (name: string, kind: string, pid: number) => void;
-  send: (text: string) => unknown;
-  delivered: () => string[];
+  send: (text: string) => Promise<string[]>;
+  delivered: () => Promise<string[]>;
 };
 
 /** The roots setup made since the last strayStores call. */
@@ -60,7 +59,8 @@ export function strayStores(): string[] {
  * and its HOME is the root's `home`, so a child that drops the store variable clones there, where
  * strayStores finds it, never into the account's home (RISA-3987). Its mailbox BOX is the
  * checkout's project mailbox, moved to HUB (the test file's mailboxHub) under a fresh project on
- * `test-machine`: `send` delivers there through the hub, `delivered` lists from it, and the env
+ * `test-machine`: `send` files there as a pickup leaves it and `delivered` lists from it, both
+ * reaching the hub in this process (RISA-4544), and the env
  * carries the hub's url and the file's machine key to the hook and wait children.
  */
 export function setup(hub: Pick<MailboxHub, "url" | "key">): Mailbox {
@@ -87,11 +87,10 @@ export function setup(hub: Pick<MailboxHub, "url" | "key">): Mailbox {
   const write = (name: string, kind: string, pid: number) =>
     writeFileSync(join(sessions, `${name}.json`), record(name, kind, pid));
   write("backlog", "backlog", PID);
-  const send = (text: string) => hubDeliver(root, box, { from, to: "lighthouse", text }, env);
-  const delivered = (): string[] =>
-    listMessages(box)
-      .filter((m) => m.deliveredAt)
-      .map((m) => m.id);
+  const send = (text: string) =>
+    fileHere(root, [{ dir: box, message: { from, to: "lighthouse", text } }], env);
+  const delivered = async (): Promise<string[]> =>
+    (await listHere(box, {}, env)).filter((m) => m.deliveredAt).map((m) => m.id);
   return { root, sessions, box, env, record, write, send, delivered };
 }
 
