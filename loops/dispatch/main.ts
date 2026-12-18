@@ -329,6 +329,7 @@ import {
   MAX_CAP,
   everyOf,
   firstLine,
+  hubOutage,
   lockHolder,
   logEntry,
   newMail,
@@ -901,8 +902,21 @@ async function main() {
   let check = null as ReturnType<typeof staleness> | null;
   // The undelivered message ids the last tick saw: one it didn't wakes the sleep, so a message is seen at once.
   let seen: string[] = [];
+  const hub = hubOutage((l) => console.log(`${stamp(nowOf())} ${l}`));
   const end = await runLoop({
+    onError: hub.onError,
     every: o.every,
+    onError: (e) => {
+      if (!hubOut(e)) return null;
+      if (!hubTold) {
+        console.log(
+          `${stamp(nowOf())} dispatch: the hub went down (${firstLine(e)}); the dispatcher waits and goes on`,
+        );
+        hubTold = true;
+      }
+      hubBackoff = hubBackoff ? Math.min(hubBackoff * 2, 60) : 5;
+      return hubBackoff * 1000;
+    },
     once: o.once,
     woken: () => newMail(seen, undeliveredIds(p.main) ?? []),
     started: CODE_AT_START,
@@ -944,6 +958,7 @@ async function main() {
         else console.log(`${stamp(now)} ${quiet.join("\n")}`);
       }
       last = text;
+      hub.clear();
     },
   });
   if (end.stale) {
