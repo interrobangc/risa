@@ -1567,13 +1567,28 @@ const errorOf = (e: unknown) => ({
   ...(e instanceof HubOld ? { schema: e.schema, lowest: e.lowest } : {}),
 });
 
-/** The child's run: OP on the hub at URL, schema checked first. Returns what it prints. */
-export async function runOp(url: string | undefined, { op, args }: { op: string; args?: any } = {} as any) {
+/**
+ * The child's run: OP on the hub at URL, schema checked first. Returns what it prints. SIGNAL
+ * (hubCallHere's deadline, RISA-4486) aborts the connection when it fires: the calls in flight
+ * are cancelled and the connection closed before the run returns.
+ */
+export async function runOp(
+  url: string | undefined,
+  { op, args }: { op: string; args?: any } = {} as any,
+  { signal }: { signal?: AbortSignal } = {},
+) {
   try {
     if (!Object.hasOwn(OPS, op)) throw new Error(`no hub operation ${JSON.stringify(op)}`);
     if (!url) throw new HubDown("no hub: RISA_HUB_URL is empty");
     const db = await connect(url);
+    let stopping: Promise<void> | undefined;
+    const stop = () => {
+      stopping ??= (db.abort ? db.abort() : db.end()).catch(() => {});
+    };
+    if (signal?.aborted) stop();
+    else signal?.addEventListener("abort", stop, { once: true });
     try {
+      if (stopping) throw new HubDown(`the hub call ${op} was stopped`);
       const schema = await schemaOf(db);
       if (schema < LOWEST_SCHEMA) throw new HubOld(schema);
       return {
@@ -1581,7 +1596,8 @@ export async function runOp(url: string | undefined, { op, args }: { op: string;
         result: (await (OPS as Record<string, (db: Db, args?: any) => unknown>)[op](db, args)) ?? null,
       };
     } finally {
-      await db.end().catch(() => {});
+      signal?.removeEventListener("abort", stop);
+      await (stopping ?? db.end().catch(() => {}));
     }
   } catch (e) {
     return { ok: false, error: errorOf(e) };
