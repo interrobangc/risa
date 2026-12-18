@@ -1,11 +1,11 @@
 // machine-sweep (RISA-4350): the leader test and the sweep over a temp machine config,
 // temp repos and a temp LaunchAgents folder, with the install injected: nothing here
 // touches the real ~/.risa, a LaunchAgent or launchd.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { plist } from "./autostart.ts";
-import { leads, sweep } from "./machine-sweep.ts";
+import { plist, units } from "./autostart.ts";
+import { leads, sweep, sweepIfLeader } from "./machine-sweep.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
@@ -107,7 +107,7 @@ describe("sweep", () => {
         cwd: m.repos[3].path,
       },
     ]);
-    expect(lines).toHaveLength(2);
+    expect(lines).toEqual([res[1].line]);
   });
   it("installs a job whose launcher is gone", () => {
     const m = machine([
@@ -135,6 +135,51 @@ describe("sweep", () => {
     expect(res[0].line.split("\n")).toHaveLength(1);
     expect(cwds).toEqual([m.repos[1].path, m.repos[2].path]);
   });
+  it("fails a repo with two project configs, as configIn does, and goes on", () => {
+    const m = machine([
+      { name: "lead", work: true, job: "live" },
+      { name: "both", work: true, job: "live" },
+    ]);
+    mkdirSync(join(m.repos[1].path, ".risa"));
+    writeFileSync(
+      join(m.repos[1].path, ".risa", "config.json"),
+      readFileSync(join(m.repos[1].path, "risa.json")),
+    );
+    const r = runs();
+    const res = sweep({ main: m.repos[0].path, env: m.env, run: r.run, tool: m.tool });
+    expect(res.map((x) => x.job)).toEqual(["failed"]);
+    expect(res[0].line).toContain("two project configs");
+    expect(r.calls).toEqual([]);
+  });
+  it("installs a systemd job whose timer is missing", () => {
+    const m = machine([
+      { name: "lead", work: true, job: "none" },
+      { name: "half", work: true, job: "none" },
+    ]);
+    const dir = join(m.agents, "systemd");
+    mkdirSync(dir);
+    const env = {
+      ...m.env,
+      RISA_HOST_AUTOSTART: "systemd",
+      RISA_SYSTEMD_USER_DIR: dir,
+      RISA_SYSTEMCTL: "/bin/false",
+    };
+    for (const [i, name] of ["lead", "half"].entries()) {
+      const u = units({
+        main: m.repos[i].path,
+        path: "/usr/bin",
+        label: `com.${name}.prd-watchdog`,
+        tool: m.tool,
+      });
+      writeFileSync(join(dir, `com.${name}.prd-watchdog.service`), u.service);
+      writeFileSync(join(dir, `com.${name}.prd-watchdog.timer`), u.timer);
+    }
+    rmSync(join(dir, "com.half.prd-watchdog.timer"));
+    const r = runs();
+    const res = sweep({ main: m.repos[0].path, env, run: r.run, tool: m.tool });
+    expect(res.map((x) => x.job)).toEqual(["installed"]);
+    expect(r.calls.map((c) => c.cwd)).toEqual([m.repos[1].path]);
+  });
   it("never throws: a repo with no config is a failed line", () => {
     const m = machine([
       { name: "lead", work: true, job: "live" },
@@ -143,5 +188,56 @@ describe("sweep", () => {
     writeFileSync(join(m.repos[1].path, "risa.json"), "not json");
     const res = sweep({ main: m.repos[0].path, env: m.env, run: runs().run, tool: m.tool });
     expect(res.map((x) => x.job)).toEqual(["failed"]);
+  });
+});
+
+describe("sweepIfLeader", () => {
+  it("sweeps only in the leader's watchdog", () => {
+    const m = machine([
+      { name: "lead", work: true, job: "live" },
+      { name: "other", work: true, job: "live" },
+      { name: "bare", work: true, job: "none" },
+    ]);
+    const follower = runs();
+    expect(sweepIfLeader({ main: m.repos[1].path, env: m.env, run: follower.run, tool: m.tool })).toBeNull();
+    expect(follower.calls).toEqual([]);
+    const leader = runs();
+    const res = sweepIfLeader({ main: m.repos[0].path, env: m.env, run: leader.run, tool: m.tool });
+    expect(res?.map((x) => x.job)).toEqual(["ok", "installed"]);
+    expect(leader.calls.map((c) => c.cwd)).toEqual([m.repos[2].path]);
+  });
+  it("says why a repo whose job can't be read can't lead, and the next one leads", () => {
+    const m = machine([
+      { name: "broken", work: true, job: "live" },
+      { name: "lead", work: true, job: "live" },
+    ]);
+    writeFileSync(join(m.repos[0].path, "risa.json"), "not json");
+    /** @type {string[]} */ const lines = [];
+    const res = sweepIfLeader({
+      main: m.repos[1].path,
+      env: m.env,
+      run: runs().run,
+      tool: m.tool,
+      out: (l) => lines.push(l),
+    });
+    expect(res?.map((x) => x.job)).toEqual(["failed"]);
+    expect(lines[0]).toContain("can't lead");
+  });
+  it("says so when the machine config can't be read, and sweeps nothing", () => {
+    const m = machine([{ name: "lead", work: true, job: "live" }]);
+    writeFileSync(m.env.RISA_MACHINE_CONFIG, "not json");
+    /** @type {string[]} */ const lines = [];
+    const r = runs();
+    expect(
+      sweepIfLeader({
+        main: m.repos[0].path,
+        env: m.env,
+        run: r.run,
+        tool: m.tool,
+        out: (l) => lines.push(l),
+      }),
+    ).toBeNull();
+    expect(lines).toHaveLength(1);
+    expect(r.calls).toEqual([]);
   });
 });
