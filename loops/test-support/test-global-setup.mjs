@@ -56,11 +56,18 @@ export default async function setup() {
   // test-temp.mjs's tempDir names its dirs, so a killed run's is swept.
   const shadow = mkdtempSync(join(temp, `real-clis-rt${process.pid}-`));
   dropRealClis(process.env, shadow);
+  // The run's PGlite dumps (store/hub-db.ts connect's `cache`, RISA-4398): built once per run,
+  // swept with the run's temp folders if it is killed.
+  const pgliteCache = mkdtempSync(join(temp, `pglite-cache-rt${process.pid}-`));
+  process.env.RISA_PGLITE_CACHE = pgliteCache;
   // The real-Postgres tests' server: this worktree's database on Risa's test Postgres
   // (test-db.mjs) when it runs and RISA_TEST_PG_URL is unset; the workers inherit it.
   const url = await localTestPgUrl({
     root: fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, ""),
   });
   if (url) process.env.RISA_TEST_PG_URL = url;
-  return () => rmSync(shadow, { recursive: true, force: true });
+  return () => {
+    rmSync(shadow, { recursive: true, force: true });
+    rmSync(pgliteCache, { recursive: true, force: true });
+  };
 }

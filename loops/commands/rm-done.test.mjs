@@ -20,8 +20,14 @@ import {
   useRotateRepo,
 } from "../test-support/rotate-fixture.mjs";
 
-// The limits follow the load as this file starts, not only as the run did (RISA-994).
-vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+// The limits follow the load as this file starts, not only as the run did (RISA-994). A case
+// gets three times the base, as land-gate-fixture.mjs's concurrent landings (RISA-3862): it shares
+// the cores with the four others Vitest runs beside it, and at a load of 12-14 on an 8-core Mac its
+// one or two rm.sh runs took 48-71 s (RISA-4416).
+vi.setConfig({
+  testTimeout: scaledWait(3 * BASE.testTimeout),
+  hookTimeout: scaledWait(BASE.hookTimeout),
+});
 useRotateRepo();
 
 /** @typedef {{ onTestFinished: (fn: () => void) => void }} Context */
@@ -129,6 +135,7 @@ The registry.
 | \`fcl\` | — | — | — | landed and finished, claimed |
 | \`urg\` | — | — | — | landed and finished, its registry unreadable |
 | \`uit\` | — | — | — | landed and finished, its items unreadable |
+| \`ptri\` | — | — | — | landed, only a triaged follow-up left |
 
 ## Items
 
@@ -153,6 +160,11 @@ The registry.
 - status: blocked
 - prd: prkx
 - waits: RC-12
+
+### B-5 · bug · A follow-up filed during the run
+
+- status: triaged
+- prd: ptri
 `;
   const OLD = `# Backlog tracker
 
@@ -383,6 +395,31 @@ Intro.
       expect(git(main, "rev-parse", "HEAD")).toBe(head);
       expect(git(main, "branch", "--list", "prd/gonec")).not.toBe("");
       expect(await flagsOf("gonec")).toEqual([]);
+    });
+
+    // RISA-4141: rm parked a landed topic with only triaged follow-ups and deleted its branch, so the
+    // dispatcher's landed guard (it reads the branch) no longer saw the landing and started the
+    // planned row again every tick. The branch stays, and the guard still holds the topic.
+    it("parks a landed topic with only a triaged follow-up, keeping its branch for the landed guard", async (context) => {
+      const { main, loops, node, run, flagsOf } = landed(context, "ptri", {
+        "plans/ptri-plan.md": `${plan(MERGED)}\nLanded in dev.\n`,
+      });
+      const r = await run("commands/rm.sh", ["ptri"]);
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).toContain("Not marking ptri done: B-5 triaged");
+      expect(r.stdout).toContain("Removed ptri (branch prd/ptri kept: it marks ptri landed");
+      expect(existsSync(join(loops, "ptri"))).toBe(false);
+      expect(git(main, "branch", "--list", "prd/ptri")).not.toBe("");
+      expect(await flagsOf("ptri")).toEqual([]);
+      // The guard's read (rule 8; its triaged items it leaves to rm's park: facts.ts withItemsLanded).
+      const guard = await node("node", [
+        "--input-type=module",
+        "-e",
+        `const { landedTopics } = await import(${JSON.stringify(join(import.meta.dirname, "../landing/landed.ts"))});
+console.log(JSON.stringify(Object.keys(landedTopics(process.cwd(), ["ptri"], "dev"))));`,
+      ]);
+      expect(guard.status, guard.stderr).toBe(0);
+      expect(JSON.parse(guard.stdout.trim().split("\n").at(-1) ?? "")).toEqual(["ptri"]);
     });
 
     /** A case's copy with the registry, itm's plan and its merged worktree. */

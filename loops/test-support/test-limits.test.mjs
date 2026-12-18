@@ -17,17 +17,21 @@ import {
   STEEP,
   testLimits,
   testLoad,
+  testCores,
   testScale,
   testWorkers,
 } from "./test-limits.mjs";
 import { tempDir } from "./test-temp.mjs";
 
-// The machine's own CPU speed never reaches these cases: each sets its own.
+// The machine's own CPU speed and cores never reach these cases: each sets its own.
 vi.mock("node:child_process", async (original) => {
   const real = /** @type {typeof import("node:child_process")} */ (await original());
   return { ...real, spawnSync: vi.fn(real.spawnSync) };
 });
-beforeEach(() => vi.stubEnv("RISA_TEST_SPEED", "100"));
+beforeEach(() => {
+  vi.stubEnv("RISA_TEST_SPEED", "100");
+  vi.stubEnv("RISA_TEST_CORES", "16");
+});
 afterEach(() => vi.unstubAllEnvs());
 
 const CONFIG = new URL("../../vitest.config.mjs", import.meta.url).href;
@@ -284,6 +288,53 @@ describe("a throttled CPU", () => {
     run.mockReturnValue(/** @type {any} */ ({ status: 0, stdout: therm(100), stderr: "" }));
     expect(wait()).toBe(10_000);
     expect(run).toHaveBeenCalledTimes(2);
+  });
+});
+
+// RISA-4416: an 8-core Intel Mac (16 threads) ran rm.sh cases 21-25 s at a load of 7-10 and up to
+// 100 s at 11-16, under limits the load against 15 left at 20 s.
+describe("a Mac with fewer cores than the reference load", () => {
+  const platform = process.platform;
+  afterEach(async () => {
+    Object.defineProperty(process, "platform", { value: platform });
+    const real = /** @type {typeof import("node:child_process")} */ (
+      await vi.importActual("node:child_process")
+    );
+    vi.mocked(spawnSync).mockReset().mockImplementation(real.spawnSync);
+  });
+
+  it("scales the load against its cores, so a load of 10 on 8 lengthens the limits", () => {
+    expect(testScale(10, null, 8)).toBeCloseTo(1 + STEEP.slope * (10 / 8 - 1));
+    expect(testScale(8, null, 8)).toBe(1);
+    expect(testScale(10, null, 16)).toBe(1);
+    expect(testScale(30, null, 32)).toBe(testScale(30));
+    expect(testLimits({ load: 16, cores: 8 })).toEqual(at(DOUBLED));
+    expect(scaledWait(10_000, { load: 12, cores: 8 })).toBe(Math.round(10_000 * (1 + STEEP.slope * 0.5)));
+    expect(fileLimits(BASE, { load: 16, cores: 8 }).testTimeout).toBe(at(DOUBLED).testTimeout);
+  });
+
+  it("reads RISA_TEST_CORES first, else macOS's physical cores once, else none", async () => {
+    expect(testCores({ RISA_TEST_CORES: "8" })).toBe(8);
+    expect(testCores({ RISA_TEST_CORES: "none" })).toBeNull();
+    const at = async (/** @type {string} */ os, /** @type {string} */ stdout) => {
+      vi.stubEnv("RISA_TEST_CORES", undefined);
+      vi.stubEnv("RISA_TEST_LOAD", "12");
+      Object.defineProperty(process, "platform", { value: os });
+      vi.resetModules();
+      const fresh = await import("./test-limits.mjs");
+      const run = vi.mocked((await import("node:child_process")).spawnSync);
+      run.mockReset().mockReturnValue(/** @type {any} */ ({ status: 0, stdout, stderr: "" }));
+      return { fresh, run };
+    };
+    const mac = await at("darwin", "8\n");
+    expect(mac.fresh.testCores()).toBe(8);
+    expect(mac.fresh.scaledWait(10_000)).toBe(20_000);
+    expect(mac.fresh.fileLimits(BASE).testTimeout).toBe(40_000);
+    expect(mac.run.mock.calls.filter((c) => String(c[0]).endsWith("sysctl"))).toHaveLength(1);
+    const linux = await at("linux", "8\n");
+    expect(linux.fresh.testCores()).toBeNull();
+    expect(linux.fresh.scaledWait(10_000)).toBe(10_000);
+    expect((await at("darwin", "")).fresh.testCores()).toBeNull();
   });
 });
 
