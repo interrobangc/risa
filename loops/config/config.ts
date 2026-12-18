@@ -223,6 +223,9 @@ export const SHAPE: [string, string][] = [
   ["backlog.ciFailureTopic", "slug?"],
   // The topic CI flakes are filed under; unset, fixes-test or fixes-tooling from the registry.
   ["backlog.flakeTopic", "slug?"],
+  // A topic filing never lands in, and the topic its waiting items go to instead
+  // (fixes-tooling → fixes-tooling-later): add and ci-file follow it, set prd= refuses (RISA-4346).
+  ["backlog.redirects.*", "slug?"],
   // The project's commands that the tool runs.
   ["commands.install", "command"],
   ["commands.check", "command"],
