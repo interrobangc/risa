@@ -236,16 +236,15 @@ describe("a headless slice's question and its orchestrator's reply", () => {
       `import fs from "node:fs";
 import { execFileSync } from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
-import { pickup } from ${url("./message-pickup.ts")};
-import { mailboxDir, movedBox } from ${url("./messages.ts")};
 fs.watch = (dir, notice) => {
   setTimeout(() => {
     const { NODE_OPTIONS, ...env } = { ...process.env, ...${JSON.stringify(ORCH)} };
     execFileSync(process.execPath, ${JSON.stringify([CLI, ...p.replyArgs, "--main", p.main])}, { env });
-    // The orchestrator's reply, filed as this machine's pickup does (not hubPickup: the fixture
-    // imports message.ts, which this preload would run before the wait it stands in for).
-    const main = ${JSON.stringify(p.main)};
-    pickup({ main, project: movedBox(mailboxDir(main)).project, env, out() {} });
+    // The orchestrator's reply, filed as this machine's pickup does: in a process of its own
+    // (the fixture imports message.ts, which this preload would run before the wait it stands in for).
+    execFileSync(process.execPath, ["--input-type=module", "-e", ${JSON.stringify(
+      `import { hubPickup } from ${url("../test-support/hub-mailbox-fixture.ts")}; hubPickup(process.argv[1], process.env);`,
+    )}, ${JSON.stringify(p.main)}], { env });
     notice();
   }, 0);
   return { on() {}, close() {} };

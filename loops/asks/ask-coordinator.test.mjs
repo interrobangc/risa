@@ -44,8 +44,8 @@ beforeEach(() => {
   root = testTempDir("ask-coordinator-test-");
   dir = join(root, ".loops", ".asks");
   sessionsDir = join(root, ".loops", ".sessions");
-  // The project the sender's config names (fixture): a message to its own project has `to` = `from.project`.
-  moved = hubMailbox(root, { ...hub, project: "fixture", machine: "test-machine" });
+  // A fresh project per test (the default): the hub is the file's, so no case sees another's mail.
+  moved = hubMailbox(root, { ...hub, machine: "test-machine" });
   box = moved.box;
   mkdirSync(dir, { recursive: true });
   mkdirSync(sessionsDir, { recursive: true });
@@ -207,7 +207,8 @@ describe("asks --to-coordinator", () => {
     expect(m.text).toMatch(/answer a1 "<option>"/);
     expect(m.text).toMatch(/asks --to-user a1/);
     expect(m.from).toMatchObject({ machine: "test-machine", session: "tender" });
-    expect(m.to).toBe(m.from.project);
+    // To its own project: the one its mailbox is on the hub as.
+    expect(m.to).toBe(moved.project);
     // Again: not handed, no second message.
     const again = prd(["asks", "--to-coordinator", "a1"]);
     expect(again.stdout).toMatch(/^a1 not handed: it is the coordinator's already/);
