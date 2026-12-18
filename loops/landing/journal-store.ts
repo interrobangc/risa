@@ -25,8 +25,12 @@
 // the readers that ask on every tick.
 //
 //   landingPids(records) → the records' pids that can name a live landing (positive integers).
-import { rmSync } from "node:fs";
-import { join } from "node:path";
+//   foreignLanding(env, main) → the project folder owning ENV's RISA_LANDING_DIR when that is
+//     another project's `<owner>/.loops/.<name>` than MAIN, else null (RISA-4216).
+//   landingDirOf(main, env) → ENV's RISA_LANDING_DIR, else MAIN/.loops/.landing; another
+//     project's throws, naming both: its journals are never read as MAIN's.
+import { realpathSync, rmSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { loadConfig } from "../config/config.ts";
 import { storeNameOf } from "../fleet/peers.ts";
 import { defaultHub, thisMachine } from "../store/live-backend.ts";
@@ -63,6 +67,41 @@ const needBranch = (branch: string) => {
   if (typeof branch !== "string" || !branch) throw new Error("landing journal: no branch");
   return branch;
 };
+
+const realish = (p: string) => {
+  try {
+    return realpathSync(p);
+  } catch {
+    return resolve(p); // not there (yet): its path as written
+  }
+};
+
+/**
+ * The project folder owning ENV's RISA_LANDING_DIR when that is `<owner>/.loops/.<name>` and
+ * OWNER isn't MAIN (another project's landing folder), else null: unset, MAIN's own, or a
+ * folder naming no project (a test's or a job's temp pin). No MAIN: null (RISA-4216).
+ */
+export function foreignLanding(env: NodeJS.ProcessEnv, main: string | undefined): string | null {
+  const value = env.RISA_LANDING_DIR;
+  if (!value || !main) return null;
+  const m = /^(.+)\/\.loops\/\.[^/]+\/?$/.exec(value);
+  if (!m) return null;
+  return realish(m[1]) === realish(main) ? null : m[1];
+}
+
+/** The landing folder MAIN's readers use: ENV's RISA_LANDING_DIR, else MAIN/.loops/.landing; another project's throws. */
+export function landingDirOf(main: string, env: NodeJS.ProcessEnv = process.env): string {
+  refuseForeign(env, main);
+  return env.RISA_LANDING_DIR || join(main, ".loops", ".landing");
+}
+
+function refuseForeign(env: NodeJS.ProcessEnv, main: string | undefined) {
+  const owner = foreignLanding(env, main);
+  if (owner)
+    throw new Error(
+      `landing journal: RISA_LANDING_DIR ${env.RISA_LANDING_DIR} is ${owner}'s landing folder, not ${main}'s (RISA_MAIN): refusing to read another project's journals; unset it (env -u RISA_LANDING_DIR)`,
+    );
+}
 
 /** The journal of the project CONFIG names, on this machine. */
 export function journalOf({
@@ -102,6 +141,7 @@ export function journalOf({
     }
     if (onHub) return hubJournal({ project: storeNameOf(cfg), machine: thisMachine(env), call, env, retry });
   }
+  refuseForeign(env, root ? dirname(root) : env.RISA_MAIN);
   return folderJournal(env.RISA_LANDING_DIR || (root ? join(root, ".landing") : ""));
 }
 

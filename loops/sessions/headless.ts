@@ -110,7 +110,8 @@
 //       one's input also prints the record's own reopened and command, which session.sh would
 //       otherwise overwrite: an input is no reopen.
 //   node headless.ts stop <name>
-//       `claude stop <bgId>` under the record's configDir, then the record's
+//       `claude stop <bgId>` under the record's configDir (failing, under each of the machine's
+//       account folders and the default: stopDirs, RISA-4382), then the record's
 //       `ended`; when the stop fails and the record's own process still runs (a husk
 //       the daemon dropped, RISA-3458), SIGTERM to it and its descendants first
 //       (exit 1 when that fails). A Codex record (cli codex): while its pid runs, `stop` on
@@ -125,7 +126,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { toolCmd } from "../config/config.ts";
-import { ALL_HEADLESS_KINDS } from "../config/machine.ts";
+import { ALL_HEADLESS_KINDS, accountsOf, loadMachineConfig } from "../config/machine.ts";
 import { codexPreface, homeFolders, worktreeGitdir } from "./agent-cli.ts";
 import { codexHooks } from "./codex-hooks.ts";
 import {
@@ -157,7 +158,8 @@ import {
   writeRecord,
 } from "./sessions.ts";
 import { codexFiles } from "./codex-runner.ts";
-import { Refusal, parseBg, recordFields, rowFor, runnerFor, terminateTree } from "./runner.ts";
+import { Refusal, defaultHome, parseBg, recordFields, rowFor, runnerFor, terminateTree } from "./runner.ts";
+import type { RunnerRecord, Stopped } from "./runner.ts";
 
 // The CLI's spawns and the daemon's rows live in runner.ts (offload-runner-0); daemonPid in
 // sessions.ts (liveState's, RISA-3329); importers keep this path.
@@ -548,6 +550,44 @@ function resume(name: string, rest: string[]) {
   };
 }
 
+/**
+ * The config folders `claude stop <bgId>` tries for a Claude record (RISA-4382): the record's,
+ * then each of the machine's accounts', then Claude Code's default; each once. A job runs under
+ * one daemon, its config folder's: a record naming another (a session started under another
+ * account, RISA-4379) failed its stop, and the signal after it had the job host resume the
+ * conversation beside its successor. Pure.
+ */
+export function stopDirs(recordDir: string | undefined, accountDirs: string[], home: string): string[] {
+  return [...new Set([recordDir || home, ...accountDirs, home].filter(Boolean))];
+}
+
+/** The machine config's account folders (`~/…` under HOME); none without a machine config (or one that doesn't read). */
+function accountDirs(): string[] {
+  try {
+    const home = dirname(defaultHome());
+    return accountsOf(loadMachineConfig()).map((a) =>
+      a.dir.startsWith("~/") ? join(home, a.dir.slice(2)) : a.dir,
+    );
+  } catch {
+    return []; // fallback: the record's folder and the default are still tried
+  }
+}
+
+/** STOP of RECORD's job by its own id under each of DIRS until one stops it: the first ok, else the record's folder's answer. */
+export function stopAnywhere(
+  record: RunnerRecord,
+  stop: (record: RunnerRecord) => Stopped,
+  dirs: string[],
+): Stopped {
+  let first: Stopped | null = null;
+  for (const dir of dirs) {
+    const r = stop({ ...record, configDir: dir });
+    if (r.ok) return r;
+    first ??= r;
+  }
+  return first ?? stop(record);
+}
+
 /** The record of a headless session NAME (a Codex one by its pid, a Claude one by its bgId), or a refusal. */
 function headlessRecord(name: string): Record<string, any> {
   const record = readRecord(defaultDir(), name) as Record<string, any> | null;
@@ -594,7 +634,13 @@ if (isMain(import.meta.url)) {
         writeRecord(defaultDir(), name, { ended: new Date().toISOString() }, { ifPid: record.pid });
         console.log(`stopped ${name} (codex ${record.sessionId ?? record.pid})`);
       } else {
-        const r = runnerFor(record).stop(record);
+        // By the job's own id, under every config folder it may run under, before any signal: a
+        // signalled background session is resumed by Claude Code's job host (RISA-4382).
+        const r = stopAnywhere(
+          record,
+          (rec) => runnerFor(rec).stop(rec),
+          stopDirs(record.configDir, accountDirs(), defaultHome()),
+        );
         // A husk (RISA-3458): the daemon has dropped the session, its pid kept by a child it left.
         if (!r.ok && isLive(record, processOf(record.pid ?? 0))) {
           const left = terminateTree(record.pid);

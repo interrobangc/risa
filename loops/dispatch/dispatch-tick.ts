@@ -7,7 +7,7 @@
 // Env: RISA_DISPATCH_STALE (seconds, 900: fifteen 60 s ticks, room for a long one),
 // RISA_DISPATCH_STOP_SECS (10: stopPid's grace between TERM and KILL, as dispatch --stop's).
 
-import { spawnSync } from "node:child_process";
+import { pidAlive } from "./lock-holder.ts";
 
 /** The stale limit's default, in seconds. */
 export const STALE_S = 15 * 60;
@@ -35,33 +35,8 @@ export const isStuck = (alive: boolean, ageS: number | null | undefined, limitS 
 /** An age in seconds as whole minutes, for a line. */
 export const minutesOf = (s: number): number => Math.floor(s / 60);
 
-/**
- * Whether PID's process is gone in all but name: its `ps` stat a zombie (`Z…`) or
- * exiting (holds `E`, macOS), as rotate-into.sh's alive() reads `Z` (RISA-2295).
- * `kill(pid, 0)` still succeeds for those. An empty or failed `ps` says no.
- */
-export function pidDying(pid: number): boolean {
-  const r = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8", timeout: 2000 });
-  const stat = r.status === 0 && typeof r.stdout === "string" ? r.stdout.trim() : "";
-  return stat.startsWith("Z") || stat.includes("E");
-}
-
-/** Whether `kill(pid, 0)` finds PID (EPERM: it does, someone else's). */
-const signalable = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "EPERM";
-  }
-};
-
-/**
- * Whether PID is alive: `kill(pid, 0)` succeeds (or EPERM), it isn't a zombie or exiting,
- * and `kill(pid, 0)` still succeeds after the `ps`: a zombie reaped between the two
- * leaves `ps` finding nothing, which pidDying reads as no (RISA-3715).
- */
-export const pidAlive = (pid: number): boolean => signalable(pid) && !pidDying(pid) && signalable(pid);
+// pidDying and pidAlive moved to lock-holder.ts (light, RISA-4173); re-exported for their importers.
+export { pidAlive, pidDying } from "./lock-holder.ts";
 
 /**
  * Stop PID: TERM, then KILL after the grace if it's still there (a stuck event loop

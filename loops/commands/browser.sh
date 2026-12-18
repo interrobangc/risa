@@ -54,7 +54,8 @@
 # RISA_BROWSER_BUSY (default 40) at its start or end; this gate killed it (its
 # cap or silence); or the log shows a browser launch or navigation timeout, a
 # server that didn't answer (refused, reset, hung up, a 502/503/504) or a 401 or
-# PSYNC_S2101. An assertion's own timeout (expect.poll, waitFor, toBeVisible, the
+# PSYNC_S2101. A failure before any test ran (a module load, import or syntax
+# error) is never retried: it fails the same way again (RISA-4442). An assertion's own timeout (expect.poll, waitFor, toBeVisible, the
 # test's) at a load under the limit is the check failing, not contention: run
 # once (RISA-1375). The retry line says why. It first waits (up to 5 min) for the load to
 # drop below that. A pass on the retry is FLAKY: it counts as passing, and is
@@ -103,6 +104,7 @@
 # checks, default 2: Better Auth allows about 3 sign-ins per 10 s per client
 # IP, and the fixtures give every device its own), RISA_BROWSER_RETRY (0: no
 # retry), RISA_BROWSER_BUSY (the load that counts as busy, default 40),
+# RISA_BROWSER_LOAD_POLL (s between the retry's load reads, default 15),
 # RISA_BROWSER_LEASES and RISA_BROWSER_FLAKES (the lease directory and
 # the flakes log; tests point them elsewhere), RISA_BROWSER_RESULTS (a file
 # that --suite and --changed append "<check><TAB><result><TAB><retried 0|1>" to,
@@ -123,6 +125,7 @@ if [[ -n ${RISA_CHECK_STATE:-} ]]; then wait_max=${RISA_BROWSER_WAIT:-3600}; els
 pause=${RISA_BROWSER_PAUSE:-2}
 retry=${RISA_BROWSER_RETRY:-1}
 busy=${RISA_BROWSER_BUSY:-40}
+load_poll=${RISA_BROWSER_LOAD_POLL:-15}
 silence=${RISA_BROWSER_SILENCE:-90}
 suite_cap=${RISA_BROWSER_SUITE_CAP:-}
 flakes_log=${RISA_BROWSER_FLAKES:-$loops/.browser-flakes.log}
@@ -432,7 +435,7 @@ run_once() {
   log=$logdir/$name-$(date +%Y%m%d-%H%M%S).log
   [[ -e $log ]] && log=${log%.log}-retry.log
   marker=$log.timedout finished=$log.finished silent=$log.silent shown_file=$log.shown
-  start=$(date +%s) load0=$(load_avg)
+  start=$(date +%s) load0=$(check_load)
   echo "▶ $base in $here · lease $lease_n/$(lease_slots browser) · $(date +%H:%M:%S) · load $load0 · BASE ${BASE:-(default)} · cap ${t}s$([[ $why != cap ]] && echo " ($why)")$([[ -n $smoke ]] && echo " · smoke")"
   : > "$log"
   exec 3> >(tee -a "$log" | show_output "$shown_file")
@@ -498,8 +501,13 @@ run_once() {
     echo "  (the log's last lines)"
     tail -n 12 "$log" | sed 's/^/  /'
   fi
-  load_start=$load0 load_end=$(load_avg)
+  load_start=$load0 load_end=$(check_load)
   echo "■ $base: $verdict (exit $rc) in $(fmt_secs "$elapsed") · load at start $load_start, at end $load_end · log $log"
+}
+
+# check_load → "1m 5m 15m": RISA_LOAD_FILE's numbers when set (tests), else the OS's.
+check_load() {
+  if [[ -n ${RISA_LOAD_FILE:-} ]]; then tr -d '{},' < "$RISA_LOAD_FILE" | xargs; else load_avg; fi
 }
 
 # load1 "1m 5m 15m" → the 1-minute load as a whole number.
@@ -528,6 +536,24 @@ contention_reason() {
   return 1
 }
 
+# load_failure → the error line when the last run failed before any test ran (a
+# module load, import or syntax error: an error at the log's first column and no
+# test's PASS, FAIL, SKIP, ✗ or tally line, and no sign of contention, so a
+# server refused at setup still retries); fails otherwise. Such a failure is the
+# code, not the machine: it fails the same way again (RISA-4442).
+load_failure() {
+  local line sign lines
+  [[ $verdict == FAIL ]] || return 1
+  grep -Eq '^(PASS|FAIL|FAILED|SKIP|✗|·)([ :(]|$)|^[0-9]+/[0-9]+ passed' "$log" && return 1
+  lines=$(transient_lines "$log")
+  for sign in "${contention_signs[@]}"; do
+    grep -Eq "${sign#*|}" <<< "$lines" && return 1
+  done
+  line=$(grep -Em1 '^[A-Za-z]*Error( \[[A-Z_0-9]+\])?:' "$log" | cut -c1-100 || true)
+  [[ -n $line ]] || return 1
+  echo "$line"
+}
+
 # run_check CHECK [args…] → run_once, and once more if its failure shows contention.
 run_check() {
   local name=$1 first_log first_elapsed waited=0 why
@@ -539,14 +565,18 @@ run_check() {
     echo "(not retried: the suite cap is reached)"
     return 0
   fi
+  if why=$(load_failure); then
+    echo "(not retried: it failed before any test ran, which fails the same way again: $why)"
+    return 0
+  fi
   why=$(contention_reason) || {
     echo "(not retried: no sign of contention at load $(load1 "$load_start")→$(load1 "$load_end"), under $busy; an assertion's own timeout fails the same way again)"
     return 0
   }
   first_log=$log first_elapsed=$elapsed
-  while (($(load1 "$(load_avg)") > busy && waited < 300)) && [[ -z ${deadline:-} || $(date +%s) -lt $deadline ]]; do
-    ((waited == 0)) && echo "Waiting for the load ($(load_avg)) to drop below $busy before retrying…"
-    sleep 15; waited=$((waited + 15))
+  while (($(load1 "$(check_load)") > busy && waited < 300)) && [[ -z ${deadline:-} || $(date +%s) -lt $deadline ]]; do
+    ((waited == 0)) && echo "Waiting for the load ($(check_load)) to drop below $busy before retrying…"
+    sleep "$load_poll"; waited=$((waited + load_poll))
   done
   sleep "$pause"
   echo "↻ retrying $(shown "$name") once ($why)"

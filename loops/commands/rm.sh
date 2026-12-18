@@ -407,6 +407,25 @@ if [[ -n $registry && $branch == "$prd_prefix"* ]]; then
     die "rm: $topic isn't done ($undone), and this is its own session inside $name: removing it would end the session with $topic's row not done, for the dispatcher to start again; nothing was removed: finish or move what is left, then \`$(tool_command prd) rm $name\`"
 fi
 
+# Past every refusal and before any teardown, rm checks it can write what git's removal writes
+# (RISA-4378): the worktree's admin folder (`.git/worktrees/<name>`) and the folder holding it. A
+# sandboxed session (a planner's own close-out) may delete the worktree's files and then fail on
+# the admin folder, leaving a half-removed worktree; here it refuses, changing nothing, and the
+# dispatcher's close-out finishes it from outside. A probe file proves it: a sandbox may deny a
+# write that `-w` allows.
+can_write() {
+  local probe="$1/.risa-rm-probe-$$"
+  (: >"$probe") 2>/dev/null || return 1
+  rm -f "$probe"
+}
+if [[ -z $gone ]] && admin=$(git -C "$dir" rev-parse --absolute-git-dir 2>/dev/null) &&
+  [[ $admin == */worktrees/* ]]; then
+  for d in "$admin" "$(dirname "$admin")"; do
+    can_write "$d" ||
+      die "rm: can't write $d (git's admin folder for $name), so git couldn't finish removing it; nothing was removed: run rm from outside this sandbox (the dispatcher's close-out does)"
+  done
+fi
+
 # --replan's tail (a topic not marked done): landed now, before any teardown (RISA-1167), with the
 # local merge a finished topic's docs tail gets, so the branch is merged and goes. A merge that
 # fails (the check above passed, but the trunk or the main checkout moved since) is aborted and
