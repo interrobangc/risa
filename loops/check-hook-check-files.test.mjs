@@ -273,7 +273,8 @@ describe("a Check file that runs no test (RISA-3402, RISA-3471)", () => {
     slice(4, "loops/runs.test.mjs, loops/skips.test.mjs, loops/dump.test.mjs, other/stray.test.mjs") +
     slice(5, "loops/broken.test.mjs") +
     slice(6, "loops/loose.test.mjs, build/gen.test.mjs, loops/never.test.mjs") +
-    slice(7, "loops/runs.test.mjs, loops/gone.test.mjs");
+    slice(7, "loops/runs.test.mjs, loops/gone.test.mjs") +
+    slice(8, "loops/runs.test.mjs");
   const IT = 'import { it } from "vitest";\n';
   const testFile = "vitest run --project unit";
   let dir;
@@ -369,6 +370,19 @@ describe("a Check file that runs no test (RISA-3402, RISA-3471)", () => {
     });
     expect(r.status, r.err).toBe(0);
     expect(r.failed).toEqual([]);
+  });
+
+  // RISA-4280: a config whose top-level await never settles makes Vitest exit 0, printing
+  // nothing; the check had passed it with no test run.
+  it("fails naming the Check file when the Vitest config never finishes loading", () => {
+    const r = onSlice(8, {}, () => {
+      const config = join(dir, "vitest.config.mjs");
+      writeFileSync(config, `await new Promise(() => {});\n${readFileSync(config, "utf8")}`);
+      git("commit", "-qam", "hang");
+    });
+    expect(r.status).toBe(1);
+    expect(r.failed).toEqual(["loops/runs.test.mjs"]);
+    expect(r.ran).toEqual([]);
   });
 });
 

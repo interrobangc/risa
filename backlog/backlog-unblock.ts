@@ -20,6 +20,7 @@ interface Unblocking {
   crossProject: typeof import("./unblock.ts").crossProject;
   prefixOf: typeof import("./unblock.ts").prefixOf;
   askOrMessage: typeof import("./unblock.ts").askOrMessage;
+  messagesById: typeof import("./unblock.ts").messagesById;
   getAsk: (dir: string, id: string) => any;
   listMessages: (dir: string, o: { done?: boolean }) => any[];
   backlogMailbox: (main: string) => string;
@@ -74,8 +75,9 @@ function fleetDigests(
  * The asks and messages blocked items wait on, by id, through the asks and messages
  * modules' readers: asks from the project's asks folder (RISA_ASKS_DIR, else the main
  * checkout's), messages from the backlog session's mailbox, then the project's (done
- * ones too). An id a reader can't find, or a reader that fails (one warning), is left
- * out, so its wait stays unknown.
+ * ones too). An id a reader can't find, one both mailboxes list (they number apart), or
+ * a reader that fails (one warning; for a mailbox, every message wait), is left out, so
+ * its wait stays unknown.
  */
 function asksAndMessages(
   run: BacklogRun,
@@ -103,19 +105,17 @@ function asksAndMessages(
   }
   const messageIds = new Set(waits.filter((w) => w.kind === "m").map((w) => w.key));
   if (messageIds.size) {
+    // Both mailboxes number from m1: an id in both stays unknown (messagesById), and so
+    // does every message wait when a mailbox can't be read, as its id might be there too.
+    const lists: any[][] = [];
     for (const dir of [u.backlogMailbox(run.mainCheckout), u.ownMailbox(run.mainCheckout)]) {
-      let listed: any[];
       try {
-        listed = u.listMessages(dir, { done: true });
+        lists.push(u.listMessages(dir, { done: true }));
       } catch (e) {
         failed.push(`the mailbox ${dir} (${String(e instanceof Error ? e.message : e).split("\n")[0]})`);
-        continue;
-      }
-      for (const m of listed) {
-        const id = String(m?.id ?? "").toLowerCase();
-        if (messageIds.has(id) && !(id in messages)) messages[id] = m;
       }
     }
+    if (lists.length === 2) Object.assign(messages, u.messagesById(lists, messageIds));
   }
   const warning = failed.length ? `can't read ${failed.join(", ")}: those waits stay unknown` : null;
   return { asks, messages, warning };
