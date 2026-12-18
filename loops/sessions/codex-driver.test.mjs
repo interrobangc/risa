@@ -7,7 +7,7 @@ import { scaledWait } from "../test-support/test-limits.mjs";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
 import { createMessage, listMessages, sessionMailbox } from "../asks/messages.ts";
-import { MAIL_RETRY_MAX_MS, driverRequest, mailRetryMs, sandboxDenial } from "./codex-driver.ts";
+import { MAIL_RETRY_MAX_MS, driverRequest, mailRetryMs, recordGate, sandboxDenial } from "./codex-driver.ts";
 import {
   SOCKET_PATH_MAX,
   codexDraftFile,
@@ -620,6 +620,30 @@ describe("codex-driver mail", CASE, () => {
     expect(d.sent("turn/start")).toHaveLength(1);
   });
 
+  it.each([
+    ["is ended", (pid) => ({ pid, ended: true })],
+    ["names another pid", (pid) => ({ pid: pid + 1 })],
+  ])(
+    "claims nothing filed once the record %s during a run, its last verdict mine (RISA-4261)",
+    async (_, turned) => {
+      const d = mailDriver();
+      await d.running();
+      d.writeRecord();
+      const first = d.mail(SECRET);
+      // The hand-over read the record: its verdict, mine, is kept for the running thread's looks.
+      await wait(() => shown(d.message(first.id)));
+      writeFileSync(
+        join(d.sessions, `${NAME}.json`),
+        JSON.stringify({ kind: "slice", cli: "codex", started: STARTED, ...turned(d.state().pid) }),
+      );
+      const { id } = d.mail("a later message");
+      await sleep(500);
+      expect(d.message(id).deliveredAt).toBeFalsy();
+      expect(shown(d.message(id))).toBe(false);
+      expect(d.sent("turn/steer")).toHaveLength(1);
+    },
+  );
+
   it("starts a turn carrying a message filed while idle", async () => {
     const d = mailDriver([{ on: "turn/start", send: [completed("turn-1")] }]);
     // Idle once the prompt's turn ended (the thread is idle a moment before it starts).
@@ -707,5 +731,33 @@ describe("sandboxDenial", () => {
     ).toBeNull();
     expect(sandboxDenial({ type: "agentMessage", text: out })).toBeNull();
     expect(sandboxDenial(null)).toBeNull();
+  });
+});
+
+describe("recordGate", () => {
+  /** A gate over a record that says RECORD.says, counting its reads, on a clock the test moves. */
+  const gated = () => {
+    const record = { says: { mine: null }, reads: 0, now: 0 };
+    const gate = recordGate(
+      () => (record.reads++, record.says),
+      (says) => says !== "unsure",
+      60_000,
+      () => record.now,
+    );
+    return { record, gate };
+  };
+  it("reads the record at most once over the looks that may not hand mail over", () => {
+    const { record, gate } = gated();
+    for (let i = 0; i < 20; i++, record.now += 50) expect(gate(false)).toEqual({ mine: null });
+    expect(record.reads).toBe(1);
+  });
+  it("sees a session ended during a run on the first look that may hand mail over or wake", () => {
+    const { record, gate } = gated();
+    gate(false);
+    record.says = { end: "the session's record is ended" };
+    record.now += 50;
+    expect(gate(false)).toEqual({ mine: null });
+    record.now += 50;
+    expect(gate(true)).toEqual({ end: "the session's record is ended" });
   });
 });
