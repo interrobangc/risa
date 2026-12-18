@@ -8,9 +8,9 @@
 // The fixture: test-support/mailbox-fixture.ts.
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { backlogMailbox, listMessages } from "./messages.ts";
+import { backlogMailbox } from "./messages.ts";
 import { runGroup } from "../test-support/test-temp.mjs";
-import { mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
+import { fileHere, listHere, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import {
   CLI,
   PID,
@@ -29,6 +29,14 @@ afterAll(async () => {
   await hub?.drop();
 });
 const setup = () => setupOn(hub);
+
+// The case's own seeds and reads reach the hub in this process (RISA-4495): the waits it runs
+// are the children under test.
+/** TEXT filed in S's project mailbox, as a pickup leaves it. */
+const send = (s, text) =>
+  fileHere(s.root, [{ dir: s.box, message: { from, to: "lighthouse", text } }], s.env);
+/** The ids of S's project mailbox's messages delivered. */
+const delivered = async (s) => (await listHere(s.box)).filter((m) => m.deliveredAt).map((m) => m.id);
 
 // No case clones into its home's default inbox store, the account's ~/.risa/inbox-store
 // outside a test (RISA-3987).
@@ -52,29 +60,29 @@ describe("the fixture's env", () => {
 });
 
 describe("with a live coordinator", () => {
-  it("messages --wait as the main backlog session keeps waiting, taking nothing; as the coordinator it prints and delivers", () => {
+  it("messages --wait as the main backlog session keeps waiting, taking nothing; as the coordinator it prints and delivers", async () => {
     const s = setup();
     const live = liveProcess();
     const backlog = liveProcess();
     try {
       s.write("coordinator", "coordinator", live.pid);
       s.write("backlog", "backlog", backlog.pid);
-      s.send("already here");
+      await send(s, "already here");
       const r = wait(s, "backlog", 2);
       expect(r.error?.code).toBe("ETIMEDOUT");
       expect(r.stdout).toBe("");
-      expect(s.delivered()).toEqual([]);
+      expect(await delivered(s)).toEqual([]);
       const c = wait(s, "coordinator");
       expect(c.status).toBe(0);
       expect(c.stdout).toMatch(/^m1 {2}harbor@test-machine {2}.* ago {2}already here$/m);
-      expect(s.delivered()).toEqual(["m1"]);
+      expect(await delivered(s)).toEqual(["m1"]);
     } finally {
       live.stop();
       backlog.stop();
     }
   });
 
-  it("a backlog session's wait begun before the coordinator came up leaves the batch and takes mail to the backlog", () => {
+  it("a backlog session's wait begun before the coordinator came up leaves the batch and takes mail to the backlog", async () => {
     const s = setup();
     const live = liveProcess();
     const backlog = liveProcess();
@@ -112,8 +120,8 @@ echo "exit $?"`;
       expect(r.stdout).toContain("for the backlog");
       expect(r.stdout).not.toContain("the tide is in");
       expect(r.stdout).toMatch(/^exit 0$/m);
-      expect(listMessages(s.box)).toHaveLength(1);
-      expect(s.delivered()).toEqual([]);
+      expect(await listHere(s.box)).toHaveLength(1);
+      expect(await delivered(s)).toEqual([]);
     } finally {
       live.stop();
       backlog.stop();
@@ -122,17 +130,17 @@ echo "exit $?"`;
 });
 
 describe("with the coordinator's record dead", () => {
-  it("messages --wait as the backlog session prints and delivers as today", () => {
+  it("messages --wait as the backlog session prints and delivers as today", async () => {
     const s = setup();
     const backlog = liveProcess();
     try {
       s.write("coordinator", "coordinator", PID);
       s.write("backlog", "backlog", backlog.pid);
-      s.send("hello");
+      await send(s, "hello");
       const r = wait(s, "backlog");
       expect(r.status).toBe(0);
       expect(r.stdout).toMatch(/^m1 {2}harbor@test-machine {2}.* ago {2}hello$/m);
-      expect(s.delivered()).toEqual(["m1"]);
+      expect(await delivered(s)).toEqual(["m1"]);
     } finally {
       backlog.stop();
     }
