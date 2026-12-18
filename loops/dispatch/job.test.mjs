@@ -46,7 +46,7 @@ describe("jobState", () => {
     expect(lostNext({ cmd: ["echo", "risa", "land"] })).not.toMatch(/land --resume/);
     const line = lostNext({ cmd: ["bash", "-c", "echo 'a b'"] });
     const rerun = /risa job run -- (.*)\)$/.exec(line)?.[1] ?? "";
-    const r = spawnSync("bash", ["-c", `printf '%s\\n' ${rerun}`], { encoding: "utf8" });
+    const r = spawnSync("bash", ["-c", `printf '%s\\n' ${rerun}`], { encoding: "utf8" }); // raw-child: bash reads the line back and exits before the call returns
     expect(r.stdout).toBe("bash\n-c\necho 'a b'\n");
   });
 
@@ -179,7 +179,6 @@ describe("risa job", () => {
 
   it("wait reads the end a gone runner's command wrote, and the record carries it ended (RISA-4512)", () => {
     const id = "sample-recovered";
-    const gone = spawnSync("true").pid;
     const started = new Date(Date.now() - 60_000).toISOString();
     writeRecord(dir, {
       id,
@@ -188,7 +187,7 @@ describe("risa job", () => {
       cmd: ["true"],
       cwd: dir,
       started,
-      runnerPid: gone,
+      runnerPid: null,
     });
     writeFileSync(join(dir, `${id}.exit`), "3\n");
     const w = cli(["wait", id]);
