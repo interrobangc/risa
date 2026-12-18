@@ -85,9 +85,39 @@ export function refuseFiling(run: BacklogRun, preamble: string, items: Item[]): 
   const archived = archivedRows(run);
   for (const it of items) {
     if (!it.prd || !reg.WAITING.includes(it.status)) continue;
+    // A topic the project redirects: add and ci-file follow it; a set names it (RISA-4346).
+    const to = redirectedTopic(run.config, it.prd);
+    if (to !== it.prd)
+      throw new fmt.BacklogError(
+        `${it.id}: the project files ${it.prd}'s waiting items in ${to} (backlog.redirects); set prd=${to}`,
+      );
     const why = checks.filingRefusal(rows, archived, it.prd);
     if (why) throw new fmt.BacklogError(why);
   }
+}
+
+/**
+ * The topic a waiting item filed into PRD lands in: the project's `backlog.redirects` followed
+ * (RISA-4346), PRD itself when none names it. A loop of redirects stops where it would repeat.
+ */
+export function redirectedTopic(config: BacklogRun["config"], prd: string): string {
+  const redirects = (config.backlog?.redirects ?? {}) as Record<string, string | undefined>;
+  const seen = new Set([prd]);
+  let topic = prd;
+  for (let next = redirects[topic]; next && !seen.has(next); next = redirects[topic]) {
+    seen.add(next);
+    topic = next;
+  }
+  return topic;
+}
+
+/** A waiting ITEM filed into a redirected topic moved to its target; the target, or null when it stays. */
+export function followRedirect(run: BacklogRun, item: Item): string | null {
+  if (!item.prd || !reg.WAITING.includes(item.status)) return null;
+  const to = redirectedTopic(run.config, item.prd);
+  if (to === item.prd) return null;
+  item.prd = to;
+  return to;
 }
 
 export const repoMap = (run: BacklogRun) =>

@@ -1400,3 +1400,68 @@ describe("prd set lifting a hold at the user's word (RISA-1876)", () => {
     expect(lastWrite()).toBe("prd set fixes-x: flags-=hold");
   });
 });
+
+// A project's redirect (backlog.redirects, RISA-4346): filing into a topic it sends elsewhere
+// (a closing topic's finds, CI's flakes) lands in its target, never restarting the standing topic.
+describe("backlog CLI: a project's topic redirect", () => {
+  let r5, m5, cfg;
+  const sample = loadConfig().config;
+  const LIST = sample.paths.quarantine;
+  const opts = () => ({ cwd: m5, encoding: "utf8", env: { ...env, RISA_CONFIG: cfg }, stdio: "pipe" });
+  const run5 = (...a) => execFileSync("node", [CLI, ...a], opts()).trim();
+  const prdOf = (id) => JSON.parse(run5("list", "--json")).find((i) => i.id === id)?.prd;
+  beforeAll(() => {
+    r5 = realpathSync(tempDir("backlog-redirect-"));
+    m5 = join(r5, "repo");
+    cfg = join(r5, "sample.json");
+    writeFileSync(
+      cfg,
+      JSON.stringify({
+        ...sample,
+        name: "sample",
+        backlog: { ...sample.backlog, redirects: { "fixes-tooling": "fixes-tooling-later" } },
+      }),
+    );
+    execFileSync("git", ["init", "-q", "-b", sample.branches.trunk, m5]);
+    git(m5, "config", "user.email", "test@example.com");
+    git(m5, "config", "user.name", "Test");
+    git(m5, "config", "commit.gpgsign", "false");
+    mkdirSync(join(m5, sample.paths.backlog, ".."), { recursive: true });
+    mkdirSync(join(m5, LIST, ".."), { recursive: true });
+    writeFileSync(
+      join(m5, sample.paths.backlog),
+      `# Backlog\n\n${sample.backlog.prdsHeading}\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | ----- | ----- | --------- | ------------- |\n| \`fixes-tooling\` | — | — | — | standing |\n| \`fixes-tooling-later\` | — | — | — | later |\n\n## Items\n`,
+    );
+    writeFileSync(join(m5, LIST), "# the quarantine\n");
+    git(m5, "add", ".");
+    git(m5, "commit", "-q", "-m", "init");
+  });
+  afterAll(() => removeTemp(r5));
+
+  it("files an add into the redirected topic's target, and one into the target as asked", () => {
+    run5("add", "bug", "A closing topic's find", "--prd", "fixes-tooling");
+    run5("add", "bug", "Another tooling fault", "--prd", "fixes-tooling-later");
+    expect(prdOf(`${sample.backlog.idPrefix}-1`)).toBe("fixes-tooling-later");
+    expect(prdOf(`${sample.backlog.idPrefix}-2`)).toBe("fixes-tooling-later");
+  });
+
+  it("files a CI flake into the target", () => {
+    const out = JSON.parse(
+      execFileSync("node", [CLI, "ci-file"], {
+        ...opts(),
+        input: JSON.stringify({
+          findings: [
+            { key: "k1", title: "CI flake: a", prd: "fixes-tooling", note: "flaked", quarantine: null },
+          ],
+        }),
+      }),
+    );
+    expect(prdOf(out.filed[0].id)).toBe("fixes-tooling-later");
+  });
+
+  it("refuses moving a waiting item into the redirected topic", () => {
+    const id = `${sample.backlog.idPrefix}-2`;
+    expect(() => run5("set", id, "prd=fixes-tooling")).toThrow();
+    expect(prdOf(id)).toBe("fixes-tooling-later");
+  });
+});
