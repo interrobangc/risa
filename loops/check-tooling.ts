@@ -6,7 +6,7 @@
 // The tests `pnpm test:tooling` runs (tooling-tests.mjs), without its lint (the
 // check's static steps linted everything) and without the check plan (decided).
 //
-//   node check-tooling.ts [--harness] [--state DIR] [--rerun-max N] [--file F]… [--ran] [--hook-ran P]… [--diff BASE [--diff-files FILE]]
+//   node check-tooling.ts [--harness] [--state DIR] [--rerun-max N] [--file F]… [--ran [--unit-ran FILE]] [--hook-ran P]… [--diff BASE [--diff-files FILE]]
 //
 // With --file (check-hook.sh, after a slice's own check: its Check files), only
 // those files of the projects; a file in none of them runs nothing, and passes.
@@ -14,7 +14,10 @@
 // step, RISA-1021): any the projects hold (Vitest's own list) is skipped, and one
 // the projects don't hold has nothing to run, so once the list answers no Vitest
 // run starts, in one line (RISA-1369): a Check file that is also a tooling test
-// (Risa's own repo) runs once. A list that fails runs the files as before.
+// (Risa's own repo) runs once. A list that fails runs the files as before. With
+// --unit-ran FILE too (the unit step's record of the test files its Vitest ran,
+// test-progress.mjs), no list is asked: those it names are skipped and the rest run,
+// so a list failing under load runs none again (RISA-4471).
 // With --hook-ran (check-hook.sh, after the project's check hook: the projects
 // it wrote to its state's `projects`, RISA-1273), those Vitest projects already
 // ran in full and passed in the hook: they're skipped, in one line, so a full
@@ -623,6 +626,27 @@ export function projectFiles({
 }
 
 /**
+ * The unit step's record (test-progress.mjs's RISA_UNIT_RAN): the test files its Vitest
+ * ran, relative to `root`; null with no record to read, so the list decides (RISA-4471).
+ */
+export function unitRecord(path: string, root: string): Set<string> | null {
+  if (!path) return null;
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch {
+    // fallback: no record (a project whose unit step isn't this Vitest config's): the list decides
+    return null;
+  }
+  return new Set(
+    text
+      .split("\n")
+      .filter(Boolean)
+      .map((f: string) => normalize(isAbsolute(f) ? relative(root, f) : f)),
+  );
+}
+
+/**
  * The check's tooling step: the tooling tests under the check's rerun rules. A
  * failed run reruns only its failed files, once, one at a time; a pass there
  * passes the step and names them as flakes. No rerun after an unhandled error (no
@@ -635,6 +659,8 @@ export function projectFiles({
  * with `ran` too, those files already passed on their own: the projects' own
  * among them are skipped and the rest have nothing to run, so once Vitest's list
  * answers no Vitest run starts, in one line, and it passes (RISA-1369). With
+ * `unitRan` too, the unit step's record (a path a line): only the files it doesn't
+ * name run, no list asked, so a list failing under load reruns none (RISA-4471). With
  * `hookRan`, projects the project's check hook already ran in full and passed:
  * they're skipped, in one line (none left: nothing runs, and it passes).
  *
@@ -648,6 +674,7 @@ export async function toolingStep({
   projects,
   files = [],
   ran = false,
+  unitRan = "",
   hookRan = [],
   state = "",
   rerunMax = 20,
@@ -658,6 +685,7 @@ export async function toolingStep({
   projects: string[];
   files?: string[];
   ran?: boolean;
+  unitRan?: string;
   hookRan?: string[];
   state?: string;
   rerunMax?: number;
@@ -691,7 +719,16 @@ export async function toolingStep({
       );
       if (!projects.length) return 0;
     }
-    if (ran) {
+    const unitFiles = ran ? unitRecord(unitRan, root) : null;
+    if (unitFiles) {
+      const done = files.filter((f: string) => unitFiles.has(normalize(f)));
+      files = files.filter((f: string) => !unitFiles.has(normalize(f)));
+      if (done.length)
+        console.log(
+          `tooling: the slice's unit step already ran and passed ${done.join(" ")}, so the tooling step doesn't run ${done.length > 1 ? "them" : "it"} again`,
+        );
+      if (!files.length) return 0;
+    } else if (ran) {
       // The unit step ran every file: those the projects hold passed there, and
       // the rest are in none of them, so a Vitest run would find no test file.
       if (projectFiles({ root, projects, files, vitest })) {
@@ -809,6 +846,7 @@ export async function toolingRun({
   projects,
   files = [],
   ran = false,
+  unitRan = "",
   hookRan = [],
   base,
   list,
@@ -826,6 +864,7 @@ export async function toolingRun({
   projects: string[];
   files?: string[];
   ran?: boolean;
+  unitRan?: string;
   hookRan?: string[];
   base?: string;
   list?: string;
@@ -893,6 +932,7 @@ export async function toolingRun({
       projects,
       files,
       ran: files.length > 0 && ran,
+      unitRan,
       hookRan,
       state,
       rerunMax,
@@ -934,6 +974,7 @@ if (isMain(import.meta.url)) {
       projects,
       files,
       ran: args.includes("--ran"),
+      unitRan: opt("--unit-ran") ?? "",
       hookRan: args.flatMap((a: string, i: number) =>
         a === "--hook-ran" && args[i + 1] ? [args[i + 1]] : [],
       ),

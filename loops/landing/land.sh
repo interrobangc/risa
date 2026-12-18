@@ -59,7 +59,8 @@
 # The land sync (land_sync; landing-ci-only): CI, not the machine, tests a synced
 # tip. Where the drift refusal is one a sync fixes (dev touched the branch's files or
 # brought something risky, --fixes, a failed or lease-less typecheck, a second move)
-# and a CI tier will run (a prd/ or hotfix/ branch, no --force, a tier above none),
+# and a CI tier will run (a prd/ or hotfix/ branch, no --force, a tier above none;
+# or tier none on a Markdown-only diff, which has no run to invalidate, RISA-4245),
 # land runs `sync --force` in the worktree itself, pushes the branch on the PR path
 # and sends the synced tip through the gate: no local check runs on it, and the
 # report and the to-test file say so. A merge that stops, a worktree missing, dirty
@@ -504,7 +505,7 @@ plan_finish() {
 # land_sync WHY → instead of the drift refusal, merge the trunk into the branch in
 # its worktree (`sync --force`) and let CI test the synced tip: no local check runs
 # on it. Only where a CI gate will run (a prd/ or hotfix/ branch, no --force, a tier
-# above none), from a clean worktree at the branch's tip, at most LAND_SYNC_MAX times
+# above none, or tier none on a Markdown-only diff: no run to invalidate), from a clean worktree at the branch's tip, at most LAND_SYNC_MAX times
 # a landing; else, or on a merge that stops, the drift refusal. The tooling gate's
 # call (tooling_sync=1, RISA-2813) syncs at tier none too, for the tooling tests to run
 # on the synced tip; its other guards stand. On the PR path the
@@ -577,12 +578,17 @@ sync_clash() {
   echo "$out"
 }
 land_sync() {
-  local why=$1 out clash tested="CI tests the synced tip"
+  local why=$1 out clash tested="CI tests the synced tip" md=""
   [[ -z ${tooling_sync:-} ]] || tested="the tooling tests run on the synced tip"
   brake_refusal
   resync_why=""
+  # A Markdown-only diff at tier none has no run a sync would invalidate: land syncs
+  # it too (a clean merge; a conflict still refuses), and nothing tests it (RISA-4245).
+  [[ $tier != none || -n ${tooling_sync:-} ]] || ! docs_only "$drift_ref" "$branch" || {
+    md=1 tested="its diff is Markdown only, so no check runs on it"
+  }
   [[ ($branch == "$prd_prefix"* || $branch == "$hotfix_prefix"*) && -z $force && -n $tier &&
-    ($tier != none || -n ${tooling_sync:-}) ]] ||
+    ($tier != none || -n ${tooling_sync:-} || -n $md) ]] ||
     drift_refusal "$why"
   ((land_syncs < LAND_SYNC_MAX)) || drift_refusal "$why; land synced it $land_syncs times already"
   [[ -d $dir ]] || drift_refusal "$why"
@@ -602,6 +608,8 @@ land_sync() {
   synced_report="land synced \`$trunk\` into the branch ($land_syncs time$( ((land_syncs == 1)) || echo s), last: $why): no local check ran on the synced tip, only CI's $tier tier"
   [[ -z ${tooling_sync:-} ]] ||
     synced_report="land synced \`$trunk\` into the branch ($land_syncs time$( ((land_syncs == 1)) || echo s), last: $why): the tooling tests ran on the synced tip"
+  [[ -z $md ]] ||
+    synced_report="land synced \`$trunk\` into the branch ($land_syncs time$( ((land_syncs == 1)) || echo s), last: $why): its diff is Markdown only, so no check ran on the synced tip"
   echo "synced: $(git -C "$main" rev-parse --short "$branch")"
   if [[ $path == pr ]]; then
     # A dropped connection is tried again; a rejection stops at once, naming git's reason (RISA-3822).
