@@ -24,6 +24,7 @@ import { CONTEXT_SESSION } from "../dispatch/dispatch-context.ts";
 import { DISPATCH_SESSION, KEEP_SESSION } from "../dispatch/dispatch-pick.ts";
 import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
 import { LOGIN_SESSION } from "../dispatch/login-check.ts";
+import { CAP_SESSION } from "../dispatch/watchdog.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { recordVerdict } from "./skeptics.ts";
@@ -759,6 +760,7 @@ describe("a skeptic before every ask", () => {
       KEEP_SESSION,
       STUCK_SESSION,
       LOGIN_SESSION,
+      CAP_SESSION,
     ]);
     for (const s of DISPATCHER_SESSIONS) expect(raw(question("--session", s, "--waits")).status).toBe(0);
     expect(raw(question("--session", "prd-demo", "--waits")).status).toBe(1);

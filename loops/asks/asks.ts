@@ -132,6 +132,7 @@ export const DISPATCHER_SESSIONS = [
   "dispatch-keep",
   "dispatch-stuck",
   "dispatch-login",
+  "dispatch-watchdog",
 ];
 /** How blocking a question is, most first: what `ask --blocks` takes. */
 export const BLOCKS = ["now", "soon", "no"];
