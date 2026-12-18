@@ -987,3 +987,170 @@ Intro.
     scaledWait(60_000),
   );
 });
+
+// RISA-4382, RISA-4367, RISA-4340: Claude Code's job host resumes a `claude --bg` session whose
+// process ends without its job stopped, so an ended or rotated session's conversation came back.
+describe("a background session ends through its job, and a resumed retired one stands down", () => {
+  const HEADLESS_TS = fileURLToPath(new URL("./headless.ts", import.meta.url));
+
+  it("stops the record's job by its id under the machine's other account folder before any signal", () => {
+    const tmp = testTempDir("bg-stop-");
+    const [personal, work, sessionsDir] = ["personal", "work", "sessions"].map((d) => join(tmp, d));
+    mkdirSync(sessionsDir, { recursive: true });
+    const machine = join(tmp, "machine.json");
+    writeFileSync(
+      machine,
+      JSON.stringify({
+        repos: [],
+        accounts: [
+          { name: "main", dir: personal },
+          { name: "work", dir: work },
+        ],
+      }),
+    );
+    // Its record names the personal folder; its job runs under the work one (RISA-4379).
+    writeFileSync(
+      join(sessionsDir, "prd-w.json"),
+      JSON.stringify({
+        kind: "prd",
+        headless: true,
+        bgId: "c50cd7df",
+        pid: 999999,
+        started: new Date().toISOString(),
+        configDir: personal,
+      }),
+    );
+    const calls = join(tmp, "calls");
+    const stub = join(tmp, "claude-stub");
+    writeFileSync(
+      stub,
+      `#!/bin/bash\necho "\${CLAUDE_CONFIG_DIR:-default} $*" >> "${calls}"\n[[ $CLAUDE_CONFIG_DIR == "${work}" ]]\n`,
+    );
+    chmodSync(stub, 0o755);
+    const r = runGroup(process.execPath, [HEADLESS_TS, "stop", "prd-w"], {
+      env: {
+        ...process.env,
+        RISA_CLAUDE_BIN: stub,
+        RISA_SESSIONS_DIR: sessionsDir,
+        RISA_MACHINE_CONFIG: machine,
+      },
+      encoding: "utf8",
+    });
+    expect(r.status).toBe(0);
+    expect(readFileSync(calls, "utf8").trim().split("\n")).toEqual([
+      `${personal} stop c50cd7df`,
+      `${work} stop c50cd7df`,
+    ]);
+    expect(JSON.parse(readFileSync(join(sessionsDir, "prd-w.json"), "utf8")).ended).toBeTruthy();
+  });
+
+  /** standDown on a record and hook input, its acts recorded; OWN is the hook's claude. */
+  const standDownWith = async (record, input, { own = 500, live = true, pending = false, env = {} } = {}) => {
+    const { standDown } = await import("./stand-down.ts");
+    const dir = testTempDir("stand-down-");
+    const acts = { stops: [], reports: [], walked: 0 };
+    const output = standDown(
+      input,
+      record,
+      "prd-w",
+      dir,
+      { CLAUDE_JOB_DIR: "/jobs/e4664182", ...env },
+      {
+        ownPid: () => (acts.walked++, own),
+        recordLive: () => live,
+        pending: () => pending,
+        stop: (job) => acts.stops.push(job),
+        report: (what) => acts.reports.push(what),
+      },
+    );
+    return {
+      output,
+      ...acts,
+      again: () =>
+        standDown(
+          input,
+          record,
+          "prd-w",
+          dir,
+          {},
+          {
+            ownPid: () => own,
+            recordLive: () => live,
+            pending: () => pending,
+            stop: () => {},
+            report: (w) => acts.reports.push(w),
+          },
+        ),
+    };
+  };
+  const successor = { kind: "prd", headless: true, pid: 700, sessionId: "9edcf564", launchId: "l-new" };
+  const prompt = { hook_event_name: "UserPromptSubmit", session_id: "e4664182" };
+
+  it("a resumed conversation whose role has a live successor stands down: refused, its own job stopped, one report", async () => {
+    const r = await standDownWith(successor, prompt);
+    expect(JSON.parse(r.output).decision).toBe("block");
+    expect(r.stops).toEqual(["e4664182"]);
+    expect(r.reports).toHaveLength(1);
+    r.again();
+    expect(r.reports).toHaveLength(1);
+    const tool = await standDownWith(successor, { ...prompt, hook_event_name: "PreToolUse" });
+    expect(JSON.parse(tool.output).hookSpecificOutput.permissionDecision).toBe("deny");
+  });
+
+  it("a resume of a signed-off or ended record's own conversation under a new pid stands down", async () => {
+    const own = { kind: "coordinator", headless: true, pid: 67331, sessionId: "efa481a0" };
+    const input = { hook_event_name: "PreToolUse", session_id: "efa481a0" };
+    for (const mark of [{ bye: "2026-12-17T15:14:00Z" }, { ended: "2026-12-17T15:14:00Z" }]) {
+      const r = await standDownWith({ ...own, ...mark }, input, { own: 71467, live: false });
+      expect(r.output).not.toBeNull();
+      expect(r.stops).toEqual(["e4664182"]);
+    }
+  });
+
+  it("the live session itself, a start in flight, a dead record or an unknown claude carry on, stopping nothing", async () => {
+    const cases = [
+      // Its own conversation, not retired: no walk at all.
+      [{ ...successor, sessionId: "e4664182" }, {}],
+      // A /clear in the live session: another id, the record's pid its own.
+      [successor, { own: 700 }],
+      // Risa's own reopen: session.sh's claim holds until it writes the record.
+      [{ ...successor, sessionId: "e4664182", ended: "x" }, { pending: true }],
+      // Another conversation, the record's session dead: no successor.
+      [successor, { live: false }],
+      // No claude found above the hook: never a guess.
+      [successor, { own: null }],
+      // A Codex record or one not headless.
+      [{ ...successor, cli: "codex" }, {}],
+      [{ ...successor, headless: false }, {}],
+    ];
+    for (const [record, opts] of cases) {
+      const r = await standDownWith(record, prompt, opts);
+      expect(r.output).toBeNull();
+      expect(r.stops).toEqual([]);
+      expect(r.reports).toEqual([]);
+    }
+    const quiet = await standDownWith({ ...successor, sessionId: "e4664182" }, prompt);
+    expect(quiet.walked).toBe(0);
+    // CLAUDE_PID names another claude: the job isn't this one's, so the call is refused, nothing stopped.
+    const other = await standDownWith(successor, prompt, { env: { CLAUDE_PID: "501" } });
+    expect(other.output).not.toBeNull();
+    expect(other.stops).toEqual([]);
+  });
+
+  it("a coordinator's bye with hand-off opens one successor after its pid has gone; no other role", async () => {
+    const { startSuccessor } = await import("./bye.ts");
+    const tmp = testTempDir("bye-hand-off-");
+    const spawned = [];
+    const spawnFn = (cmd, args, opts) => (spawned.push({ cmd, args, opts }), { unref: () => {} });
+    const opts = { main: tmp, log: join(tmp, "coordinator.hand-off.log"), spawnFn };
+    expect(startSuccessor({ role: "coordinator", sessionPid: 71467 }, opts)).toBe(true);
+    expect(startSuccessor({ role: "prd", sessionPid: 71467 }, opts)).toBe(false);
+    expect(startSuccessor({ role: "coordinator", sessionPid: null }, opts)).toBe(false);
+    expect(spawned).toHaveLength(1);
+    const [{ args, opts: o }] = spawned;
+    expect(args.at(-2)).toBe("71467");
+    expect(args.at(-1)).toBe(fileURLToPath(new URL("./open-session.sh", import.meta.url)));
+    expect(args[1]).toMatch(/kill -0 "\$1"[\s\S]*exec bash "\$2" coordinator/);
+    expect(o).toMatchObject({ cwd: tmp, detached: true });
+  });
+});
