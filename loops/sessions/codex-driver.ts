@@ -158,7 +158,7 @@ export function driverRequest(socket: string, req: DriverRequest, ms = 10_000): 
     let buf = "";
     const timer = setTimeout(() => {
       conn.destroy();
-      reject(new Error(`codex driver: no answer to ${req.op} in ${ms} ms`));
+      reject(new Error(`codex driver: no answer to ${req.op} on ${socket} in ${ms} ms`));
     }, ms);
     conn.setEncoding("utf8");
     conn.on("connect", () => conn.write(JSON.stringify(req) + "\n"));
