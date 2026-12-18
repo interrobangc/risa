@@ -19,16 +19,8 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
-import {
-  createMessage,
-  listMessages,
-  localRecord,
-  mailboxDir,
-  movedBox,
-  sessionMailbox,
-} from "./messages.ts";
-import { hubCall } from "../store/hub.ts";
-import { hubFile, hubMailbox, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
+import { createMessage, listMessages, mailboxDir, sessionMailbox } from "./messages.ts";
+import { hubFile, hubMailbox, hubStage, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import { WATCH_SETTLE_MS, WATCH_SETTLE_POLL_MS, sliceIdle } from "./message.ts";
 import { PICKUP_SEC } from "./message-pickup.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
@@ -109,22 +101,7 @@ function setup(poll, files = false) {
    * pickup's filing is): a message made while a watch starts is filed inside the settle window,
    * which the sync's call would outlast.
    */
-  const stage = (dir, text) => {
-    const record = localRecord(dir, { from, to: "lighthouse", text });
-    hubCall("messages.sync", { entries: [record] }, { env });
-    const at = movedBox(dir);
-    const main = movedBox(mailboxDir(root));
-    return () =>
-      hubCall(
-        "mailbox.file",
-        {
-          project: main.project,
-          machine: main.machine,
-          entries: [{ id: record.id, box: at.box, verified: true }],
-        },
-        { env },
-      );
-  };
+  const stage = (dir, text) => hubStage(root, [{ dir, message: { from, to: "lighthouse", text } }], env).file;
   return { root, box, sessions, env, send, stage };
 }
 

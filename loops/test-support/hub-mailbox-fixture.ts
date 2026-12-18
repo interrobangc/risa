@@ -124,6 +124,19 @@ export function hubFile(
   sends: { dir: string; message: Parameters<typeof deliverLocal>[1] }[],
   env: NodeJS.ProcessEnv,
 ): string[] {
+  return hubStage(main, sends, env).file();
+}
+
+/**
+ * hubFile in its two steps: SENDS' rows synced to the hub now (messages.sync), and FILE, which
+ * files them in their boxes later (mailbox.file, one hub call) and returns their ids. For a test
+ * timing the filing alone (a message filed while a wait starts, inside its settle window).
+ */
+export function hubStage(
+  main: string,
+  sends: { dir: string; message: Parameters<typeof deliverLocal>[1] }[],
+  env: NodeJS.ProcessEnv,
+): { ids: string[]; file: () => string[] } {
   const moved = movedBox(mailboxDir(main));
   if (!moved) throw new Error(`${main} is not on the hub: hubMailbox first`);
   const at = Date.now();
@@ -131,9 +144,13 @@ export function hubFile(
     record: localRecord(dir, { ...message, now: message.now ?? at + i }),
     box: movedBox(dir)!.box,
   }));
-  if (!rows.length) return [];
+  const ids = rows.map((r) => r.record.id);
+  if (!rows.length) return { ids, file: () => ids };
   hubCall("messages.sync", { entries: rows.map((r) => r.record) }, { env });
   const entries = rows.map((r) => ({ id: r.record.id, box: r.box, verified: true }));
-  hubCall("mailbox.file", { project: moved.project, machine: moved.machine, entries }, { env });
-  return rows.map((r) => r.record.id);
+  const file = () => {
+    hubCall("mailbox.file", { project: moved.project, machine: moved.machine, entries }, { env });
+    return ids;
+  };
+  return { ids, file };
 }
