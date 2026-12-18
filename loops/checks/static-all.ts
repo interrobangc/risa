@@ -168,7 +168,9 @@ export function runStatic(
 if (isMain(import.meta.url)) {
   const named = process.argv.slice(2);
   const changed = (process.env.RISA_STATIC_CHANGED ?? "").split("\n").filter(Boolean);
-  const steps = named.length ? named.map((script: string) => ({ script })) : scopedSteps(changed);
+  const steps: StaticStep[] = named.length
+    ? named.map((script: string) => ({ script }))
+    : scopedSteps(changed);
   const left = STATIC_SCRIPTS.filter((s) => !steps.some((t) => t.script === s.script));
   if (!named.length && steps.some((s) => s.args)) {
     const none = left.length
