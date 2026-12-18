@@ -17,7 +17,7 @@
 //       waits up to SECS for NAME's record to say ended (its wrapper's end); exit 0 either way.
 //   node rotate-facts.ts after-end <name> <old pid> <secs>
 //       once the old pid is gone: ended-wait's wait when SECS > 0, then the old pid's mail waits and
-//       `asks --watch` stopped by that exact pid (asks/wait-stop.ts stopOwner, RISA-4347), in this
+//       `asks --watch` stopped by that exact pid (asks/wait-stop.ts --owner, RISA-4347), in this
 //       one start (RISA-3719's budget); exit 0 either way.
 //   node rotate-facts.ts rotation <topic> <plan file> <name> <project> <dir|-> [<n>...]
 //       sessions/rotate.sh's reads for one rotation of a topic (RISA-3710: each was its own
@@ -30,7 +30,8 @@
 //       that fails as it loads never fails a hand-off (RISA-1131).
 import { spawnSync } from "node:child_process";
 import { readFileSync, rmSync, writeSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { defaultDir, isHeadless, liveState, readRecord, recordLive } from "./sessions.ts";
 import type { SessionRecord } from "./sessions.ts";
@@ -323,14 +324,11 @@ if (isMain(import.meta.url)) {
     while (!fieldText(readRecord(dir, name) as Record<string, unknown> | null, "ended") && Date.now() < end)
       await new Promise((r) => setTimeout(r, 200));
     if (Number.isInteger(old) && old > 0) {
-      try {
-        const { stopOwner } = await import("../asks/wait-stop.ts");
-        if (stopOwner(old)) console.error(`rotate-into: stopping pid ${old}'s waits left some running`);
-      } catch (e) {
-        console.error(
-          `rotate-into: stopping pid ${old}'s waits failed: ${e instanceof Error ? e.message : String(e)}`,
-        );
-      }
+      // Its own process, as bye's stopOwnWaits runs it (no import across into asks).
+      const script = join(dirname(fileURLToPath(import.meta.url)), "..", "asks", "wait-stop.ts");
+      const r = spawnSync(process.execPath, [script, "--owner", String(old)], { stdio: "inherit" });
+      if (r.status !== 0)
+        console.error(`rotate-into: stopping pid ${old}'s waits failed (exit ${r.status ?? r.signal})`);
     }
   } else {
     console.error(

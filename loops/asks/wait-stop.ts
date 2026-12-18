@@ -26,7 +26,8 @@
 // its watch running), by the same owner test; the own-waits stop leaves them, a session's watch
 // being its listener. --owner <pid> stops the waits and asks watches whose session process
 // (CLAUDE_PID or RISA_SESSION_PID) is exactly PID: bye's close stops its own session's that way,
-// and rotate-into.sh the old session's once it has ended (rotate-facts.ts after-end, stopOwner). Exact pids only, never a pattern kill.
+// and rotate-into.sh the old session's once it has ended (rotate-facts.ts after-end). Exact pids
+// only, never a pattern kill.
 //
 //   node wait-stop.ts [--orphans | --owner <pid>]
 import { readFileSync } from "node:fs";
@@ -300,20 +301,6 @@ export const liveDeps = (): StopDeps => ({
   out: (line) => console.log(line),
   err: (line) => console.error(line),
 });
-
-/** Stops session process OWNER's waits and asks watches (--owner); its exit code. */
-export const stopOwner = (owner: number): number =>
-  runStop(
-    {
-      orphans: false,
-      owner,
-      session: null,
-      sessionPid: null,
-      project: null,
-      self: [process.pid, process.ppid],
-    },
-    liveDeps(),
-  );
 
 if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
