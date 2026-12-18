@@ -180,16 +180,19 @@ describe("codex-run", () => {
     };
     const home = join(s.root, ".risa");
     const outbox = join(home, "outbox");
+    // Risa's home folders (agent-cli.ts homeFolders): the outbox, the inbox store (the suite's own
+    // when it names one), the test-worker registry.
+    const homes = [outbox, s.env.RISA_INBOX_STORE || join(home, "inbox-store"), join(home, "workers")];
     const queue = join(main, ".loops", ".backlog-queue");
     expect(existsSync(home)).toBe(false);
     expect(existsSync(queue)).toBe(false);
     const review = added("review", tree);
-    expect(review).toEqual([outbox, join(main, ".loops", ".lander"), queue]);
-    // Codex refuses a missing --add-dir: the run makes the outbox and the queue that had none.
-    expect(existsSync(outbox)).toBe(true);
+    expect(review).toEqual([...homes, join(main, ".loops", ".lander"), queue]);
+    // Codex refuses a missing --add-dir: the run makes the home folders and the queue that had none.
+    for (const dir of homes) expect(existsSync(dir)).toBe(true);
     expect(statSync(queue).isDirectory()).toBe(true);
     const planner = added("planner", main);
-    expect(planner).toEqual([outbox, join(main, ".loops"), join(main, ".git")]);
+    expect(planner).toEqual([...homes, join(main, ".loops"), join(main, ".git")]);
     // Nothing the sandbox writes reaches the installed releases.
     for (const dir of [...review, ...planner]) {
       expect(dir).not.toBe(home);
@@ -204,6 +207,8 @@ describe("codex-run", () => {
     expect(run(s).status).toBe(0);
     expect(s.args().filter((_, i, all) => all[i - 1] === "--add-dir")).toEqual([
       join(s.root, ".risa", "outbox"),
+      s.env.RISA_INBOX_STORE || join(s.root, ".risa", "inbox-store"),
+      join(s.root, ".risa", "workers"),
     ]);
     expect(String(runShort("find", [s.root, "-name", ".backlog-queue"]).stdout)).toBe("");
     expect(readFileSync(join(s.root, "jobs", `${ID}.log`), "utf8")).toContain("no main checkout found");

@@ -4,6 +4,15 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.27.2
+
+### Other changes
+
+- **Failed scan keeps its sessions:** A failed scan no longer loses any session, and a gone Codex session is set aside before any hub call. The hub doc's turn publisher section now describes this. (RISA-4304, RISA-4307)
+- **Tender round drives the publisher:** The tender's round now drives the turn publisher and survives the publisher's failure. (RISA-4232)
+- **Torn turns line is logged:** A torn turns line now leaves a trace in the Codex driver's log. (RISA-4291)
+- **One run derivation for Claude sessions:** `claudeRunOf` is now the single run derivation for a Claude session, serving both presence and the turn log. (RISA-4235)
+
 ## v0.27.1
 
 ### Other changes

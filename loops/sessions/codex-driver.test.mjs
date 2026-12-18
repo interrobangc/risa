@@ -1,12 +1,13 @@
 // codex-driver.ts against the fake app-server (loops/test-support/fake-codex-app-server.ts) as `codex` on PATH.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
 import { createMessage, listMessages, sessionMailbox } from "../asks/messages.ts";
-import { MAIL_RETRY_MAX_MS, driverRequest, mailRetryMs } from "./codex-driver.ts";
+import { MAIL_RETRY_MAX_MS, driverRequest, mailRetryMs, sandboxDenial } from "./codex-driver.ts";
 import {
   SOCKET_PATH_MAX,
   codexDraftFile,
@@ -17,6 +18,13 @@ import {
 import { codexFiles } from "./codex-runner.ts";
 
 const DRIVER = fileURLToPath(new URL("./codex-driver.ts", import.meta.url));
+
+// Sized from solo runs at a load of 12-15 on 16 cores (RISA-4359): a driver's start (node loading the driver, then
+// the fake) takes ~3 s of it, a case with one start 2.5-8 s, the relaunching case three starts, 12 s. A parallel run
+// slows each start several times, so a wait, an ask and a case get room over those, scaled for the load; a wait's
+// bound stays under its case's, so a condition that never comes fails naming itself.
+const WAIT_MS = 20_000;
+const CASE = { timeout: scaledWait(40_000) };
 
 /** A driver on the fake with CUES (the fake's script lines) and SPEC's fields over the defaults. */
 function start(cues = [], spec = {}) {
@@ -56,7 +64,7 @@ function start(cues = [], spec = {}) {
   const { child, exited } = run();
   const state = () => readDriverState(full.state);
   const sent = (method) => fakeRecord(record).filter((m) => m.method === method);
-  const ask = (req) => driverRequest(full.socket, req);
+  const ask = (req) => driverRequest(full.socket, req, scaledWait(WAIT_MS));
   const logged = () =>
     existsSync(full.log)
       ? readFileSync(full.log, "utf8")
@@ -99,8 +107,9 @@ function mailDriver(cues = []) {
 const wait = (cond) =>
   new Promise((resolve, reject) => {
     const t0 = Date.now();
+    const ms = scaledWait(WAIT_MS);
     const tick = () =>
-      cond() ? resolve() : Date.now() - t0 > 10_000 ? reject(new Error("timed out")) : setTimeout(tick, 10);
+      cond() ? resolve() : Date.now() - t0 > ms ? reject(new Error("timed out")) : setTimeout(tick, 20);
     tick();
   });
 
@@ -121,7 +130,7 @@ const completed = (turnId, status = "completed") => ({
   params: { threadId: "thread-fake-1", turn: { id: turnId, status } },
 });
 
-describe("codex-driver", () => {
+describe("codex-driver", CASE, () => {
   it("starts the thread with the spec, steers a running turn, starts one when idle, and stops by interrupting", async () => {
     const d = start();
     await wait(() => d.state()?.status === "running");
@@ -236,7 +245,8 @@ describe("codex-driver", () => {
   it("ends, its state file saying so, when app-server dies under it", async () => {
     const d = start([{ on: "turn/steer", exit: 5 }]);
     await wait(() => d.state()?.status === "running");
-    await d.ask({ op: "input", text: "mail is waiting" }).catch(() => {});
+    // The ask isn't awaited: a driver that exits mid-ask leaves it to its own deadline, not the case's.
+    void d.ask({ op: "input", text: "mail is waiting" }).catch(() => {});
     expect(await d.exited).toBe(1);
     expect(d.state()).toMatchObject({ status: "ended" });
     expect(d.state().error).toMatch(/exited/);
@@ -337,6 +347,42 @@ describe("codex-driver", () => {
     expect(codexFileOf("/d", "n", "state.json")).toBe("/d/n.codex.state.json");
   });
 
+  // The slice that stalled (RISA-4381): git's lock refused by the sandbox, the turn ending "completed".
+  const LOCK = "fatal: Unable to create '/r/.git/worktrees/w/index.lock': Operation not permitted";
+  const denied = (id, output, status = "failed") =>
+    item({
+      type: "commandExecution",
+      id,
+      command: "git commit -m x",
+      status,
+      exitCode: 128,
+      aggregatedOutput: output,
+    });
+
+  it("files the first sandbox denial of a run with risa report, once, naming the session and the line", async () => {
+    const d = start([
+      {
+        on: "turn/steer",
+        send: [denied("c1", `warning: x\n${LOCK}\n`), denied("c2", "EPERM: mkdir '/h/.risa/workers'")],
+      },
+    ]);
+    // A stub risa on the driver's PATH, writing its arguments one a line.
+    const calls = join(d.dir, "risa-calls");
+    writeFileSync(join(d.dir, "bin", "risa"), `#!/bin/sh\nprintf '%s\\n' "$@" >> '${calls}'\n`);
+    chmodSync(join(d.dir, "bin", "risa"), 0o755);
+    await wait(() => d.state()?.status === "running");
+    await d.ask({ op: "input", text: "go" });
+    await wait(() => d.logged().some((l) => l.event === "sandbox denial reported"));
+    const args = readFileSync(calls, "utf8").trim().split("\n");
+    expect(args[0]).toBe("report");
+    expect(args[1]).toContain("slice-fable-1");
+    expect(args).toContain("--evidence");
+    expect(args.join("\n")).toContain(LOCK);
+    // One report a run: the second denial is not filed.
+    expect(args.filter((a) => a === "report")).toHaveLength(1);
+    expect(d.logged().filter((l) => l.event === "sandbox denial")).toHaveLength(1);
+  });
+
   const interrupt = [{ on: "turn/interrupt", send: [completed("turn-1", "interrupted")] }];
   const stopIt = async (d, exited) => {
     d.cue(interrupt);
@@ -345,33 +391,38 @@ describe("codex-driver", () => {
     d.cue([{ on: "turn/steer", send: items }]);
   };
 
-  it("numbers a run's turns from 0, continues after a relaunch, and seeds a missing counter from the file", async () => {
-    const d = start([{ on: "turn/steer", send: items }]);
-    await wait(() => d.state()?.status === "running");
-    await d.ask({ op: "input", text: "go" });
-    await wait(
-      () => existsSync(codexTurnsFile(dirname(d.spec.state), d.spec.session)) && turnLines(d).length >= 2,
-    );
-    expect(turnLines(d).map((l) => l.n)).toEqual([0, 1]);
-    await wait(() => d.state()?.nextN?.["thread-fake-1"] === 2);
-    await stopIt(d, d.exited);
-    // A relaunch on the same thread continues at 2.
-    const again = d.again();
-    await wait(() => d.state()?.status === "running");
-    await d.ask({ op: "input", text: "more" });
-    await wait(() => turnLines(d).length >= 4);
-    expect(turnLines(d).map((l) => l.n)).toEqual([0, 1, 2, 3]);
-    await stopIt(d, again.exited);
-    // A state with no counter and two lines for the run starts at 2 again.
-    const { nextN: _, ...bare } = d.state();
-    writeFileSync(d.spec.state, JSON.stringify(bare) + "\n");
-    const third = d.again();
-    await wait(() => d.state()?.status === "running");
-    await d.ask({ op: "input", text: "again" });
-    await wait(() => turnLines(d).length >= 6);
-    expect(turnLines(d).map((l) => l.n)).toEqual([0, 1, 2, 3, 4, 5]);
-    await stopIt(d, third.exited);
-  });
+  // Three starts of the driver: three times a one-start case's room.
+  it(
+    "numbers a run's turns from 0, continues after a relaunch, and seeds a missing counter from the file",
+    { timeout: scaledWait(3 * 40_000) },
+    async () => {
+      const d = start([{ on: "turn/steer", send: items }]);
+      await wait(() => d.state()?.status === "running");
+      await d.ask({ op: "input", text: "go" });
+      await wait(
+        () => existsSync(codexTurnsFile(dirname(d.spec.state), d.spec.session)) && turnLines(d).length >= 2,
+      );
+      expect(turnLines(d).map((l) => l.n)).toEqual([0, 1]);
+      await wait(() => d.state()?.nextN?.["thread-fake-1"] === 2);
+      await stopIt(d, d.exited);
+      // A relaunch on the same thread continues at 2.
+      const again = d.again();
+      await wait(() => d.state()?.status === "running");
+      await d.ask({ op: "input", text: "more" });
+      await wait(() => turnLines(d).length >= 4);
+      expect(turnLines(d).map((l) => l.n)).toEqual([0, 1, 2, 3]);
+      await stopIt(d, again.exited);
+      // A state with no counter and two lines for the run starts at 2 again.
+      const { nextN: _, ...bare } = d.state();
+      writeFileSync(d.spec.state, JSON.stringify(bare) + "\n");
+      const third = d.again();
+      await wait(() => d.state()?.status === "running");
+      await d.ask({ op: "input", text: "again" });
+      await wait(() => turnLines(d).length >= 6);
+      expect(turnLines(d).map((l) => l.n)).toEqual([0, 1, 2, 3, 4, 5]);
+      await stopIt(d, third.exited);
+    },
+  );
 
   it("seeds the counter past a torn turns line and logs it once", async () => {
     const d = start([{ on: "turn/steer", send: items }]);
@@ -413,7 +464,7 @@ describe("codex-driver", () => {
   });
 });
 
-describe("codex-driver draft", () => {
+describe("codex-driver draft", CASE, () => {
   const user = {
     method: "item/completed",
     params: {
@@ -480,7 +531,7 @@ describe("codex-driver draft", () => {
   });
 });
 
-describe("codex-driver mail", () => {
+describe("codex-driver mail", CASE, () => {
   const SECRET = "the orchestrator's private words";
   const shown = (m) => (m.shownTo ?? []).some((w) => w.session === NAME && w.started === STARTED);
   const texts = (msgs) => msgs.map((m) => m.params.input[0].text);
@@ -562,5 +613,30 @@ describe("codex-driver mail", () => {
     expect(log().split("mail not handed over").length - 1).toBe(1);
     d.cue([]);
     await wait(() => shown(d.message(id)));
+  });
+});
+
+describe("sandboxDenial", () => {
+  const cmd = (extra) => ({ type: "commandExecution", command: "x", ...extra });
+  it("finds the refused write in a failed command's output", () => {
+    const out =
+      "bash: warning: locale\nError: EPERM: operation not permitted, open '/h/.risa/inbox-store/x'\n  at y";
+    expect(sandboxDenial(cmd({ status: "failed", aggregatedOutput: out }))).toBe(
+      "Error: EPERM: operation not permitted, open '/h/.risa/inbox-store/x'",
+    );
+    expect(
+      sandboxDenial(
+        cmd({ status: "completed", exitCode: 1, aggregatedOutput: "touch: /a: Operation not permitted" }),
+      ),
+    ).toBe("touch: /a: Operation not permitted");
+  });
+  it("passes a command that succeeded, one with no denial, and any other item", () => {
+    const out = "touch: /a: Operation not permitted";
+    expect(sandboxDenial(cmd({ status: "completed", exitCode: 0, aggregatedOutput: out }))).toBeNull();
+    expect(
+      sandboxDenial(cmd({ status: "failed", aggregatedOutput: "fatal: not a git repository" })),
+    ).toBeNull();
+    expect(sandboxDenial({ type: "agentMessage", text: out })).toBeNull();
+    expect(sandboxDenial(null)).toBeNull();
   });
 });
