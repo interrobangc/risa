@@ -2,7 +2,7 @@
 // "bye". It works out the calling session's role, gathers what that role may
 // leave open, and either closes the session or lists each open thing.
 //
-//   node bye.ts [--dry-run] [--json] [--handed <path-or-branch>]...
+//   node bye.ts [--dry-run] [--json] [--handed <path-or-branch>]... [--hand-off]
 //
 // The role: a slice/ branch is a loop (a subagent, whatever claude it runs
 // under); else the live record of the shell's ancestor claude (prd, plan,
@@ -53,6 +53,10 @@
 // (the keep-alive reads that end as clean) and ends the session through
 // end-session.sh. A loop is never ended: it sends its hand-off message.
 // Not clean: it lists each open thing with how to clear it, closes nothing and
+// --hand-off (the coordinator only, RISA-4340) opens its fresh successor as rotate does: clean, a
+// detached opener (startSuccessor: open-session.sh coordinator in the main checkout, its output in
+// <sessions>/coordinator.hand-off.log) waits for the session's pid to go, then opens the
+// coordinator fresh; another role is refused (it rotates with `rotate --self`).
 // exits 3; the session asks the user about each (finish, hand off with
 // --handed, drop) and runs it again. It never discards work: it removes no file, worktree, branch
 // or ask. --dry-run only reports; --json prints the facts and the verdict.
@@ -60,8 +64,8 @@
 // Env: TRUNK (dev), RISA_SESSIONS_DIR, RISA_ASKS_DIR,
 // RISA_NOTICES_DIR, RISA_LEASE_ROOT (default the main checkout's
 // .loops/…), RISA_CLAUDE_BIN (tests).
-import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
@@ -682,6 +686,41 @@ export async function gather({
   };
 }
 
+/** The one role bye hands off (--hand-off): the rest rotate with `rotate --self`. */
+export const HANDS_OFF = "coordinator";
+
+/**
+ * Opens FACTS' successor once its session's pid has gone (bye --hand-off, RISA-4340): one
+ * detached `open-session.sh coordinator` in MAIN, after up to 30 s for the pid (signal 0 only,
+ * never a signal that ends it), its output in LOG. Never for another role or with no pid. SPAWN
+ * stands in for node's (tests). Whether it started the opener.
+ */
+export function startSuccessor(
+  facts: Pick<Facts, "role" | "sessionPid">,
+  { main, log, spawnFn = spawn }: { main: string; log: string; spawnFn?: typeof spawn },
+): boolean {
+  if (facts.role !== HANDS_OFF || !facts.sessionPid) return false;
+  const script =
+    'for _ in $(seq 1 150); do kill -0 "$1" 2>/dev/null || break; sleep 0.2; done; exec bash "$2" coordinator';
+  let fd: number | "ignore" = "ignore";
+  try {
+    fd = openSync(log, "a");
+  } catch {
+    // fallback: no log, the opener still runs
+  }
+  try {
+    const child = spawnFn(
+      "bash",
+      ["-c", script, "bye-hand-off", String(facts.sessionPid), join(here, "open-session.sh")],
+      { cwd: main, detached: true, stdio: ["ignore", fd, fd] },
+    );
+    child.unref();
+    return true;
+  } finally {
+    if (typeof fd === "number") closeSync(fd);
+  }
+}
+
 function escape(s: string) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -704,6 +743,7 @@ if (isMain(import.meta.url)) {
     }
   }
   const dryRun = args.includes("--dry-run");
+  const handOff = args.includes("--hand-off");
   const json = args.includes("--json");
   if (args.some((a) => a === "-h" || a === "--help")) {
     console.log(
@@ -713,9 +753,11 @@ if (isMain(import.meta.url)) {
     );
     process.exit(0);
   }
-  const unknown = args.find((a) => !["--dry-run", "--json"].includes(a));
+  const unknown = args.find((a) => !["--dry-run", "--json", "--hand-off"].includes(a));
   if (unknown) {
-    console.error(`bye: unknown option ${unknown} (--dry-run, --json, --handed <path-or-branch>)`);
+    console.error(
+      `bye: unknown option ${unknown} (--dry-run, --json, --handed <path-or-branch>, --hand-off)`,
+    );
     process.exit(1);
   }
   let facts!: Facts;
@@ -734,6 +776,12 @@ if (isMain(import.meta.url)) {
         `bye: couldn't record the hand-off in ${facts.name}'s record: ${e instanceof Error ? e.message : e}`,
       );
     }
+  if (handOff && facts.role !== HANDS_OFF) {
+    console.error(
+      `bye: --hand-off is the coordinator's; ${facts.name} (${facts.role}) hands off with ${toolCmd.prd} rotate --self`,
+    );
+    process.exit(1);
+  }
   const verdict = byeVerdict(facts);
   if (json) console.log(JSON.stringify({ facts, verdict }, null, 2));
   else for (const line of byeLines(facts, verdict, { dryRun })) console.log(line);
@@ -753,6 +801,16 @@ if (isMain(import.meta.url)) {
         `bye: couldn't mark ${facts.name}'s record signed off: ${e instanceof Error ? e.message : e}`,
       );
     }
+  // Its successor's opener first, detached: the end below takes this command with it.
+  if (handOff) {
+    const sessionsDir = process.env.RISA_SESSIONS_DIR || defaultDir();
+    if (startSuccessor(facts, { main: mainCheckout(), log: join(sessionsDir, `${facts.name}.hand-off.log`) }))
+      console.log(`A fresh ${facts.name} opens once this one has ended.`);
+    else
+      console.error(
+        `bye: no pid to wait on, so no fresh ${facts.name} was opened: ${toolCmd.prd} open ${facts.name}`,
+      );
+  }
   // end-session.sh prints its own line, then ends the session (and with it, this command).
   const r = spawnSync("bash", [join(here, "end-session.sh"), ...(facts.recorded ? [facts.name] : [])], {
     stdio: "inherit",

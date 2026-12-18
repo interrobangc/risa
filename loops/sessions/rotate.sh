@@ -137,6 +137,17 @@ detach() {
     "$1" "$2"
 }
 
+# end_session PID NAME → ends NAME's session at PID after a close: a background session's record
+# (headless) through headless.ts stop (its job, by its own id), the caller's own background claude
+# through claude stop (lib.sh end_own_pid), else end_pid. Never a signal to a background session
+# while its job stands: Claude Code's job host resumes it (RISA-4382).
+end_session() {
+  if [[ $(node "$bin/sessions/sessions.ts" get "$2" headless 2>/dev/null) == true ]]; then
+    node "$bin/sessions/headless.ts" stop "$2" && return 0
+    echo "rotate: the headless stop of $2 failed: ending pid $1 by signal." >&2
+  fi
+  end_own_pid "$1" "$2"
+}
 # clear_refused NAME → drops NAME's refusal file (rotate-into.sh's, sessions/rotate.ts refusalFile)
 # before a start, so a wait on this start (handoff-wait) never reads an earlier attempt's
 # refusal as its own (RISA-3849). Run before rotate-into starts, never after: it may refuse at once.
@@ -496,7 +507,7 @@ if [[ -n $landed ]] && rows=$(cd "$main" && backlog_run prd list --json 2>/dev/n
     echo "Ending $name (pid $pid): its worktree is gone."
     # Logged before the end: ending the caller's own session may take this script with it.
     rotate_log replan
-    end_pid "$pid" "$name"
+    end_session "$pid" "$name"
     exit 0
   fi
   case $rc in
@@ -506,7 +517,7 @@ if [[ -n $landed ]] && rows=$(cd "$main" && backlog_run prd list --json 2>/dev/n
       echo "Ending $name (pid $pid): its worktree is gone."
       # Logged before the end: ending the caller's own session may take this script with it.
       rotate_log closed
-      end_pid "$pid" "$name"
+      end_session "$pid" "$name"
       exit 0
       ;;
     1) ;;
