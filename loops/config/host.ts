@@ -263,7 +263,7 @@ const CLOSE_TAB = `on run argv
 end run`;
 
 /** osascript's run of SCRIPT (on stdin) with ARGS, bounded: its trimmed stdout, or null when it can't run or fails. */
-function osascript(script: string, args: string[], env: Env) {
+function osascript(script: string, args: string[], env: Env): string | null {
   const bin = hostBin("osascript", "RISA_OSASCRIPT", env);
   if (!bin) return null;
   const r = spawnSync(bin, ["-", ...args], {
@@ -285,11 +285,11 @@ export function terminalTabs(env: Env = process.env): TerminalTab[] | null {
   return out
     .split("\n")
     .filter(Boolean)
-    .map((line) => {
+    .map((line: string): TerminalTab => {
       const [id = "", tty = "", ...name] = line.split("\t");
       return { id, tty, name: name.join("\t") };
     })
-    .filter((t) => t.id);
+    .filter((t: TerminalTab) => t.id);
 }
 
 /**
