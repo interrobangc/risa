@@ -1,8 +1,8 @@
 // The throwaway repo the dispatcher's tests share (dispatch*.test.mjs): the
 // dispatcher and its modules copied in, and stubs for the rest: the worktree
 // command (commands/new.sh), the opener (sessions/open-session.sh), commands/rm.sh, tidy (commands/tidy-cli.ts),
-// the pickup (commands/cli.ts) and the backlog command (backlog.mjs, its registry rows a
-// JSON file), the wrapper (sessions/session.sh), a stub claude (RISA_CLAUDE_BIN,
+// the pickup (commands/cli.ts), the backlog command (backlog.mjs, its registry rows a
+// JSON file) and the tick's own read of them (backlog-read-stub.ts), the wrapper (sessions/session.sh), a stub claude (RISA_CLAUDE_BIN,
 // bg-claude-stub.ts: the background launches), osascript, a load file and a
 // clock file; `env` is the environment a tick runs in. A test file calls
 // useDispatchRepo() once: the repo is the file's own, and each test starts with
@@ -24,6 +24,7 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, expect } from "vitest";
 import "../test-support/config-fixture.mjs";
+import { stubBacklogRead } from "../test-support/backlog-read-stub.ts";
 import { bgCalls, bgClaudeStub } from "../test-support/bg-claude-stub.ts";
 import { carryOnPrompt } from "../sessions/open-session.ts";
 import { projectFolder } from "../config/host.ts";
@@ -73,12 +74,11 @@ const TIDY = `import { appendFileSync } from "node:fs";
 appendFileSync(process.env.STUB_STATE + "/tidy.calls", process.argv.slice(2).join(" ") + "\\n");
 console.log("removed 0 safe ones");
 `;
-// The backlog: prd list --json prints the rows file (with --items, { rows, items, blocked }:
-// the items file's open items and its blocked count; with --digest, the rest's ids as closed); prd set writes flags into it; list
+// The backlog: prd list --json prints the rows file; prd set writes flags into it; list
 // --json prints the items file STUB_ITEMS names (none: no items); unblock records its
 // flags in unblock.calls and prints the file STUB_UNBLOCK names (none: nothing flipped),
 // or fails with STUB_UNBLOCK_FAIL.
-// STUB_BACKLOG_HANG: prd list never answers (its pid in $STUB_STATE/backlog.hang).
+// STUB_BACKLOG_HANG: unblock never answers (its pid in $STUB_STATE/backlog.hang).
 // STUB_BACKLOG_EXIT: every command prints STUB_BACKLOG_ERR and exits with it (69: a moved
 // project's hub down or not configured, backlog.mjs).
 const BACKLOG = `import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
@@ -88,16 +88,9 @@ if (process.env.STUB_BACKLOG_EXIT) {
   console.error(process.env.STUB_BACKLOG_ERR || "backlog: failed");
   process.exit(Number(process.env.STUB_BACKLOG_EXIT));
 }
-if (a === "prd" && b === "list" && process.env.STUB_BACKLOG_HANG) {
+if (a === "unblock" && process.env.STUB_BACKLOG_HANG) {
   writeFileSync(process.env.STUB_STATE + "/backlog.hang", String(process.pid));
   setInterval(() => {}, 1000);
-} else if (a === "prd" && b === "list" && process.argv.includes("--items")) {
-  const all = process.env.STUB_ITEMS ? JSON.parse(readFileSync(process.env.STUB_ITEMS, "utf8")) : [];
-  const open = (i) => !i.archived && !["live", "dropped"].includes(i.status);
-  const items = all.filter(open);
-  const blocked = all.filter((i) => i.status === "blocked").length;
-  const closed = process.argv.includes("--digest") ? all.filter((i) => !open(i)).map((i) => i.id) : undefined;
-  console.log(JSON.stringify({ rows: JSON.parse(readFileSync(file, "utf8")), items, blocked, closed }));
 } else if (a === "prd" && b === "list") console.log(readFileSync(file, "utf8"));
 else if (a === "list" && b === "--json")
   console.log(process.env.STUB_ITEMS ? readFileSync(process.env.STUB_ITEMS, "utf8") : "[]");
@@ -321,6 +314,7 @@ export function useDispatchRepo() {
     writeFileSync(scripts("commands/cli.ts"), CLI_TS);
     writeFileSync(join(main, "backlog/backlog.mjs"), BACKLOG);
     copyBacklog(main, { cli: false });
+    stubBacklogRead(main);
     writeFileSync(join(main, ".gitignore"), ".loops/\n");
     git(main, "add", ".");
     git(main, "commit", "-q", "-m", "chore: init");

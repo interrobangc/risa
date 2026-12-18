@@ -116,18 +116,20 @@ export function readLeases(
 const git = (dir: string, args: string[]) =>
   execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
 
+/** A worktree's progress, as gitProgress reads it. */
+type Progress = {
+  branch: string;
+  lastCommitAt: string | null;
+  changes: string[];
+  lastChangeAt: string | null;
+};
+
 /**
  * A worktree's progress: its branch, last commit and its tracked or unignored changed
  * files, with the latest change's time (a deleted file's: its folder's). Ignored
  * files never show. Two git calls (RISA-3417): one status names the branch too.
  */
-export function gitProgress(dir: string): {
-  branch: string;
-  lastCommitAt: string | null;
-  changes: string[];
-  lastChangeAt: string | null;
-} {
-  let branch = "";
+export function gitProgress(dir: string): Progress {
   let lastCommitAt = null;
   try {
     const ct = Number(git(dir, ["log", "-1", "--format=%ct"]).trim());
@@ -135,40 +137,76 @@ export function gitProgress(dir: string): {
   } catch {
     /* no commit */
   }
-  const changes: string[] = [];
-  let lastChangeMs = 0;
+  let out = "";
   try {
-    const out = git(dir, ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"]);
-    const parts = out.split("\0");
-    for (let i = 0; i < parts.length; i++) {
-      const entry = parts[i];
-      if (entry.startsWith("# branch.head ")) {
-        const head = entry.slice("# branch.head ".length);
-        branch = head === "(detached)" ? "" : head;
-        continue;
-      }
-      // v2's fields before the path: 8 for a change, 9 for a rename or copy (its source
-      // follows it), 10 for an unmerged path, 1 for an untracked one.
-      const skips: Record<string, number> = { 1: 8, 2: 9, u: 10, "?": 1 };
-      const skip = skips[entry[0]];
-      if (!skip || entry[1] !== " ") continue;
-      const path = entry.split(" ").slice(skip).join(" ");
-      if (!path) continue;
-      if (entry[0] === "2") i++;
-      changes.push(path);
-      for (const p of [join(dir, path), dirname(join(dir, path))]) {
-        try {
-          lastChangeMs = Math.max(lastChangeMs, statSync(p).mtimeMs);
-          break;
-        } catch {
-          /* deleted: its folder's time */
-        }
-      }
-    }
+    out = git(dir, ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"]);
   } catch {
     /* unreadable: no changes known */
   }
-  return { branch, lastCommitAt, changes, lastChangeAt: lastChangeMs ? iso(lastChangeMs) : null };
+  const { branch, ...changed } = statusProgress(dir, out);
+  return { branch, lastCommitAt, ...changed };
+}
+
+/** The branch, changed files and latest change in OUT, DIR's `status --porcelain=v2 --branch -z`. */
+function statusProgress(dir: string, out: string): Omit<Progress, "lastCommitAt"> {
+  let branch = "";
+  const changes: string[] = [];
+  let lastChangeMs = 0;
+  const parts = out.split("\0");
+  for (let i = 0; i < parts.length; i++) {
+    const entry = parts[i];
+    if (entry.startsWith("# branch.head ")) {
+      const head = entry.slice("# branch.head ".length);
+      branch = head === "(detached)" ? "" : head;
+      continue;
+    }
+    // v2's fields before the path: 8 for a change, 9 for a rename or copy (its source
+    // follows it), 10 for an unmerged path, 1 for an untracked one.
+    const skips: Record<string, number> = { 1: 8, 2: 9, u: 10, "?": 1 };
+    const skip = skips[entry[0]];
+    if (!skip || entry[1] !== " ") continue;
+    const path = entry.split(" ").slice(skip).join(" ");
+    if (!path) continue;
+    if (entry[0] === "2") i++;
+    changes.push(path);
+    for (const p of [join(dir, path), dirname(join(dir, path))]) {
+      try {
+        lastChangeMs = Math.max(lastChangeMs, statSync(p).mtimeMs);
+        break;
+      } catch {
+        /* deleted: its folder's time */
+      }
+    }
+  }
+  return { branch, changes, lastChangeAt: lastChangeMs ? iso(lastChangeMs) : null };
+}
+
+/**
+ * The worktrees ls.sh has read already (RISA_STATUS_WORKTREES, RISA-4483), by folder: FILE
+ * has a line each, its folder, branch, last commit's time (epoch seconds) and the file its
+ * status is in (gitProgress's own command; empty when it was cut off: no changes known),
+ * tab-separated. None with no FILE, or one that can't be read: each worktree is then read here.
+ */
+export function readProgress(file: string | undefined): Map<string, Progress> {
+  const out = new Map<string, Progress>();
+  if (!file) return out;
+  const text = (path: string) => {
+    try {
+      return readFileSync(path, "utf8");
+    } catch {
+      return null; // fallback: gone, so gitProgress reads the worktree itself
+    }
+  };
+  for (const line of (text(file) ?? "").split("\n")) {
+    const [dir, branch = "", at, status] = line.split("\t");
+    if (!dir) continue;
+    const read = status ? text(status) : "";
+    if (read === null) continue;
+    const seconds = Number(at);
+    const lastCommitAt = seconds > 0 ? iso(seconds * 1000) : null;
+    out.set(dir, { ...statusProgress(dir, read), branch, lastCommitAt });
+  }
+  return out;
 }
 
 /**
@@ -361,7 +399,8 @@ export function selfOf(pid: number, table: { pid: number; ppid: number }[]) {
  *   `only`: the worktrees to read (default: all); `progress`: those of them whose git
  *   progress is read (default: all; the rest have no branch, commit or changes). A watch
  *   reads its own topic's alone (RISA-3417): git in every worktree under .loops, a just-made
- *   one's first status refreshing its whole index, cost a reading minutes.
+ *   one's first status refreshing its whole index, cost a reading minutes. `read`: the
+ *   worktrees read already, by folder (readProgress).
  */
 export function workerFacts({
   loops,
@@ -374,6 +413,7 @@ export function workerFacts({
   now = Date.now(),
   only = () => true,
   progress = () => true,
+  read = new Map(),
 }: {
   loops: string;
   sessionsDir: string;
@@ -385,6 +425,7 @@ export function workerFacts({
   now?: number;
   only?: (name: string) => boolean;
   progress?: (name: string) => boolean;
+  read?: Map<string, Progress>;
 }) {
   const worktrees: Parameters<typeof factsOf>[0]["worktrees"] = [];
   try {
@@ -396,7 +437,7 @@ export function workerFacts({
         name: d.name,
         dir,
         ...(progress(d.name)
-          ? gitProgress(dir)
+          ? (read.get(dir) ?? gitProgress(dir))
           : { branch: "", lastCommitAt: null, changes: [], lastChangeAt: null }),
       });
     }

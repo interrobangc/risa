@@ -182,6 +182,9 @@ describe("the slice budget", () => {
     const slices = ["f-1", "f-2", "f-3"];
     const merged = slices.filter((name) => isMergedSlice(loops, name).merged);
     expect(merged).toEqual(["f-1"]);
+    // One read of the topic's merges serves every slice, with the same answers.
+    const shared = new Map();
+    expect(slices.filter((name) => isMergedSlice(loops, name, shared).merged)).toEqual(["f-1"]);
     // A slice git can't read is not merged, and says why.
     git(main, "worktree", "add", "-q", "--detach", join(loops, "g-1"), "prd/f");
     const broken = isMergedSlice(loops, "g-1");

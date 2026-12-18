@@ -6,7 +6,7 @@ import * as fmt from "./format.ts";
 import { LookAlikeStop } from "./inbox-edit.ts";
 import { storeNameOf } from "../loops/config/config.ts";
 import { Checked, FiledEarlier } from "./backlog-context.ts";
-import { parseArgs } from "./backlog-store-io.ts";
+import { onHubNow, parseArgs } from "./backlog-store-io.ts";
 import { six } from "./backlog-filing.ts";
 import type { BacklogRun, Replaying } from "./backlog-context.ts";
 import type { LandedNames } from "./backlog-filing.ts";
@@ -94,15 +94,13 @@ function tellRefused(run: BacklogRun, send: QueueLoaded["send"]): void {
     .map((e) => `f${e.n} ${e.argv.join(" ")} (${e.refused})`)
     .join("; ")}`;
   try {
-    console.error(
-      send({ main: run.mainCheckout, project: storeNameOf(run.config), text, session: "backlog" }),
-    );
+    run.warn(send({ main: run.mainCheckout, project: storeNameOf(run.config), text, session: "backlog" }));
     q.markTold(
       QUEUE_DIR,
       untold.map((e) => e.n),
     );
   } catch (e) {
-    console.error(`backlog: refused filings not told: ${e instanceof Error ? e.message : e}`);
+    run.warn(`backlog: refused filings not told: ${e instanceof Error ? e.message : e}`);
   }
 }
 
@@ -142,7 +140,7 @@ export function drainQueue(
         break;
       }
       if (e.unreadable) {
-        console.error(
+        run.warn(
           `backlog: the filing queue's f${e.n}.json can't be read (${e.unreadable}); filing stops there (${QUEUE_DIR})`,
         );
         result.stop = "unreadable";
@@ -188,7 +186,7 @@ export function drainQueue(
           continue;
         }
         if (nameOf(err) !== "HubOld")
-          console.error(
+          run.warn(
             `backlog: filing the queue stopped at f${e.n}: ${err instanceof Error ? err.message : err}`,
           );
         result.stop = err;
@@ -198,9 +196,18 @@ export function drainQueue(
   } finally {
     lock.release();
   }
-  if (filed.length) console.error(`backlog: filed ${filed.length} queued (${filed.join(", ")})`);
+  if (filed.length) run.warn(`backlog: filed ${filed.length} queued (${filed.join(", ")})`);
   tellRefused(run, loaded.send);
   return result;
+}
+
+/**
+ * The queue filed first by a command that isn't one of the six, on a moved project with a hub
+ * configured, waiting for no one; a drain skipped or stopped changes nothing for it.
+ */
+export function fileWaiting(run: BacklogRun, loaded: QueueLoaded): void {
+  if (run.queueing && queueWaiting(run) && onHubNow(run) && run.home?.hubConfigured(run.config))
+    drainQueue(run, loaded);
 }
 
 /**

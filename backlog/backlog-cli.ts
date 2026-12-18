@@ -8,9 +8,16 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import * as fmt from "./format.ts";
 import { LookAlikeStop, lookAlikeLine } from "./inbox-edit.ts";
-import { inboxStore, loadConfigOrExit, planningStore, storeNameOf, toolCmd } from "../loops/config/config.ts";
+import {
+  inboxStore,
+  loadConfig,
+  loadConfigOrExit,
+  planningStore,
+  storeNameOf,
+  toolCmd,
+} from "../loops/config/config.ts";
 import { SIX, UsageError, newRun } from "./backlog-context.ts";
-import { HUB_EXIT, ids, onHubNow, parseArgs } from "./backlog-store-io.ts";
+import { HUB_EXIT, hubErrorLine, ids, onHubNow, parseArgs } from "./backlog-store-io.ts";
 import { write } from "./backlog-store-commit.ts";
 import type { BacklogRun, Loaded } from "./backlog-context.ts";
 import type { Opts } from "./backlog-filing.ts";
@@ -169,13 +176,8 @@ async function main(run: BacklogRun, argv: string[], loaded: QueueLoaded): Promi
   if (rest.includes("--help") || rest.includes("-h")) return printUsage(cmd);
   if (FLAGS[cmd]) refuseUnknownFlags(cmd, rest);
   const { pos, opts } = parseArgs(rest);
-  // On the hub every other command files the queue first, waiting for no one; a drain that
-  // was skipped or stopped changes nothing for it.
-  if (run.queueing && !SIX.has(cmd)) {
-    const queue = await import("./backlog-filing-queue.ts");
-    if (queue.queueWaiting(run) && onHubNow(run) && run.home?.hubConfigured(config))
-      queue.drainQueue(run, loaded);
-  }
+  // On the hub every other command files the queue first.
+  if (run.queueing && !SIX.has(cmd)) (await import("./backlog-filing-queue.ts")).fileWaiting(run, loaded);
   switch (cmd) {
     case "list":
       return (await import("./backlog-read.ts")).list(run, opts);
@@ -250,15 +252,9 @@ async function main(run: BacklogRun, argv: string[], loaded: QueueLoaded): Promi
 
 /** The error E of a run on CONFIG to its exit code and its lines on stderr; any other rethrown. */
 function exitFor(e: unknown, config: BacklogRun["config"], store: Loaded["store"]): never {
-  const hubError = e instanceof Error ? e.name : "";
-  if (hubError === "NoHub" || hubError === "HubDown" || hubError === "HubOld") {
-    console.error(
-      hubError === "NoHub"
-        ? `backlog: ${storeNameOf(config)}'s backlog is on the hub and this machine has no hub configured (hub.url in ~/.risa/machine.json)`
-        : hubError === "HubDown"
-          ? `backlog: the hub is down (${(e as Error).message}); nothing was read or written`
-          : "backlog: the hub's schema is older than this release (risa db migrate)",
-    );
+  const hubLine = hubErrorLine(e, config);
+  if (hubLine) {
+    console.error(hubLine);
     process.exit(HUB_EXIT);
   }
   if (e instanceof LookAlikeStop) {
@@ -281,14 +277,11 @@ function exitFor(e: unknown, config: BacklogRun["config"], store: Loaded["store"
   throw e;
 }
 
-/** One run of `risa backlog`, on process.argv, the environment and the folder it runs in. */
-export async function runBacklog(): Promise<void> {
-  const argv = process.argv.slice(2);
-  const [cmd] = argv;
-  // A config that doesn't load has exited (2) inside.
-  const { config, path: configFile } = loadConfigOrExit("backlog") as NonNullable<
-    ReturnType<typeof loadConfigOrExit>
-  >;
+/** What a run of CMD needs, on the loaded config: its modules and its context. */
+async function openRun(
+  cmd: string | undefined,
+  { config, path: configFile }: NonNullable<ReturnType<typeof loadConfigOrExit>>,
+): Promise<{ run: BacklogRun; queueLoaded: QueueLoaded; store: Loaded["store"]; home: Loaded["home"] }> {
   // Loaded only with a store: a trunk-only project loads nothing more than before.
   const store = inboxStore(config)
     ? {
@@ -323,9 +316,40 @@ export async function runBacklog(): Promise<void> {
     // Only a claim reads main's log for commits naming its items (RISA-1734).
     landed: cmd === "claim" ? (await import("./landed-names.ts")).landedNames : null,
   };
+  return { run, queueLoaded, store, home: loaded.home };
+}
+
+/** One run of `risa backlog`, on process.argv, the environment and the folder it runs in. */
+export async function runBacklog(): Promise<void> {
+  const argv = process.argv.slice(2);
+  // A config that doesn't load has exited (2) inside.
+  const loadedConfig = loadConfigOrExit("backlog");
+  const { config } = loadedConfig;
+  const { run, queueLoaded, store, home } = await openRun(argv[0], loadedConfig);
+  // The command's backlog reads and writes on the hub run in this process, on one connection
+  // (RISA-4475); to-hub's move keeps hubCall. The URL is looked up at the first call.
+  const held = home ? (await import("../loops/store/hub-worker.ts")).heldHub() : null;
+  if (home && held) {
+    let call: BacklogRun["hub"];
+    run.hub = (op, args) => (call ??= home.hubOf(config, process.env, undefined, held.call))(op, args);
+  }
+  let failed: { e: unknown } | null = null;
   try {
     await main(run, argv, queueLoaded);
   } catch (e) {
-    exitFor(e, config, store);
+    failed = { e };
   }
+  // Before exitFor, which ends the process.
+  held?.drop();
+  if (failed) exitFor(failed.e, config, store);
+}
+
+/**
+ * `prd list --json`'s rows for a caller in its own process (status, RISA-4483), on the
+ * environment's config and the folder it runs in. Throws where the command would exit.
+ */
+export async function prdRows() {
+  const { run, queueLoaded } = await openRun("prd", loadConfig());
+  (await import("./backlog-filing-queue.ts")).fileWaiting(run, queueLoaded);
+  return (await import("./backlog-topics.ts")).listRows(run).rows;
 }

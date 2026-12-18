@@ -29,6 +29,7 @@ import { claudeName } from "../config/host.ts";
 import { isHeadless } from "../sessions/headless.ts";
 import { archivedRowsOf } from "../../backlog/registry-checks.ts";
 import { archiveText } from "../../backlog/backlog-home.ts";
+import { tickRead } from "../../backlog/tick-read.ts";
 import {
   cwdOf,
   isSessionName,
@@ -46,7 +47,7 @@ import {
 import { backlogIds, branchKinds, loadConfig, toolCmd } from "../config/config.ts";
 import { positive, prdCapOf, readState } from "./state.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
-import { backlog, endSession, nowOf, runLimit } from "./run.ts";
+import { endSession, nowOf, runLimit } from "./run.ts";
 import type { UrgentItem } from "./urgent-hotfix.ts";
 import type { PickSession } from "./dispatch-pick.ts";
 import type { Drain } from "./drain-core.ts";
@@ -356,52 +357,24 @@ export function urgentItemsOf(
 export type BacklogRead = { rows: any[]; items?: TickItem[]; blocked?: number; closed?: string[] };
 
 /**
- * The tick's one backlog read's output (`prd list --json --items`, RISA-3725): its rows, its open
- * items and the blocked count; a plain array (an older backlog command) is the rows alone.
- */
-export function backlogReadOf(text: string): BacklogRead {
-  const read = JSON.parse(text);
-  if (Array.isArray(read)) return { rows: read };
-  return { rows: read.rows, items: read.items, blocked: read.blocked, closed: read.closed };
-}
-
-/**
- * The one backlog read, in one child: --items, the items with the rows, not a list and a show each
- * (RISA-3725); DIGEST, the fleet digest's items and the closed ids too, not a `list --all` of its
- * own (RISA-3734); FETCH, a fresh look at the store's backlog (a plain list reads the last fetched
- * copy, RISA-1250). One that exits BACKLOG_HUB_EXIT throws HubDown (backlogHubError), any other
- * failure an error; a timeout too, never read as an empty registry, which could start or close work.
+ * The one backlog read, in this process with no node child (RISA-4473, backlog/tick-read.ts): the
+ * items with the rows, not a list and a show each (RISA-3725); DIGEST, the fleet digest's items
+ * and the closed ids too, not a `list --all` of its own (RISA-3734); FETCH, a fresh look at the
+ * store's backlog (a plain list reads the last fetched copy, RISA-1250). The hub down, too old or
+ * not configured throws HubDown carrying the backlog command's line, any other failure an error
+ * naming the command; a timed-out git call too, never read as an empty registry, which could
+ * start or close work.
  */
 export function readBacklogOf(main: string, { digest = false, fetch = false } = {}): BacklogRead {
-  const listed = backlog(main, [
-    "prd",
-    "list",
-    "--json",
-    ...(fetch ? ["--fetch"] : []),
-    "--items",
-    ...(digest ? ["--digest"] : []),
-  ]);
-  if (!listed.ok && listed.code === BACKLOG_HUB_EXIT) throw backlogHubError(listed);
-  if (!listed.ok)
-    throw new Error(
-      `${toolCmd.backlog} prd list ${listed.timedOut ? listed.err : `failed: ${listed.err || listed.out}`}`,
-    );
-  return backlogReadOf(listed.out);
-}
-
-/** The backlog command's exit for a moved project whose hub is down, too old or not configured (backlog.mjs). */
-const BACKLOG_HUB_EXIT = 69;
-
-/**
- * The error for a backlog child that exited BACKLOG_HUB_EXIT: named HubDown, so the tick
- * reads it as the hub's outage, its message the child's own line, `backlog` set.
- */
-function backlogHubError(listed: { out: string; err: string }) {
-  const said = `${listed.err}\n${listed.out}`
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean);
-  return Object.assign(new Error(said[0] ?? "backlog: the hub is down"), { name: "HubDown", backlog: true });
+  try {
+    return tickRead(main, { digest, fetch });
+  } catch (e) {
+    if ((e as { backlog?: unknown } | null)?.backlog === true) throw e;
+    const { stderr, message } = (e ?? {}) as { stderr?: unknown; message?: string };
+    throw new Error(`${toolCmd.backlog} prd list failed: ${String(stderr || message || e).trim()}`, {
+      cause: e,
+    });
+  }
 }
 
 /**
@@ -409,7 +382,7 @@ function backlogHubError(listed: { out: string; err: string }) {
  * tick's): no asks read, an empty list. BACKLOG false (the outage tick's, the backlog on
  * the hub, fleet-backlog): no backlog command runs: no rows, urgent items, design facts or
  * landed topics, and the standing memory as the state holds it, not recomputed from rows.
- * A `prd list` that exits 69 throws HubDown carrying its line (backlogHubError). DIGEST says
+ * The hub down throws HubDown carrying the backlog command's line (readBacklogOf). DIGEST says
  * from the state whether this tick builds the fleet digest: its backlog read then has the
  * digest's items and the closed ids (RISA-3734); another tick's reads no archived item.
  */

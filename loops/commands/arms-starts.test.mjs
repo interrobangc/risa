@@ -39,9 +39,8 @@ const NODE = process.execPath;
 /** The run's limit and the case's: some 550 node starts, so it grows with the machine's load (RISA-3884). */
 const LIMIT_MS = scaledWait(170_000);
 
-/** A Node stub at ABS: the record's lines on stdout; the notice board's own run (`gate`) is silent. */
+/** A Node stub at ABS: the record's lines on stdout. */
 const NODE_STUB = (/** @type {string} */ abs) => `const a = process.argv.slice(2);
-if (${JSON.stringify(abs.endsWith("/asks/notice.ts"))} && a[0] === "gate") process.exit(0);
 const out = [${JSON.stringify(`file ${abs}`)}];
 for (const x of a) out.push(\`arg \${x}\`);
 let cwd = "gone";

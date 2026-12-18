@@ -39,7 +39,9 @@ vi.mock("../store/hub.ts", async (original) => {
     wire.lose = null;
     throw new HubDown("the fictional hub went away");
   };
-  return { ...real, hubCall, realCall: real.hubCall };
+  // A one-shot command's calls (reply's): in this process, faulted the same way.
+  const hubCallHere = async (/** @type {Parameters<typeof hubCall>} */ ...a) => hubCall(...a);
+  return { ...real, hubCall, hubCallHere, realCall: real.hubCall };
 });
 const { realCall } = /** @type {any} */ (await import("../store/hub.ts"));
 
@@ -413,13 +415,13 @@ describe("the commands in a moved checkout", () => {
     });
   });
 
-  it("a reply whose message the hub goes down on before the done mark says the reply is queued", () => {
+  it("a reply whose message the hub goes down on before the done mark says the reply is queued", async () => {
     const env = cliEnv("prd-tarts");
     const signed = { id: "c-8", to: "prd-tarts", sentAt: ANNA.started, sig: "0".repeat(64) };
     const from = { project, machine: "alpha", session: "console" };
     file("prd-tarts", "a question", { via: "console", console: signed, from });
     wire.lose = "mailbox.done";
-    expect(() => reply({ main, id: "m1", text: "yes", session: "prd-tarts", env })).toThrow(
+    await expect(reply({ main, id: "m1", text: "yes", session: "prd-tarts", env })).rejects.toThrow(
       /is queued .* m1 isn't marked done/,
     );
     expect(entries({ dir: outboxDir(env) }).map((e) => e.text)).toEqual(["yes"]);

@@ -67,10 +67,9 @@ process.on("warning", (w: Error) => {
 });
 process.on("SIGPIPE", () => {});
 
-const { spawnSync } = await import("node:child_process");
 const { join } = await import("node:path");
 const { findRoute, helpAsked, parseRecord, setDefaults, unknownLine } = await import("./route.ts");
-const { HereError, LOOPS_DIR, goneCwd, here, hereSession, nodeDir } = await import("./here.ts");
+const { HereError, LOOPS_DIR, branchOf, goneCwd, here, hereSession, nodeDir } = await import("./here.ts");
 /** The help text (commands/usage.ts), loaded only for a line that prints it: most commands never do (RISA-2585). */
 const helpText = () => import("./usage.ts");
 const { onPath } = await import("../config/host.ts");
@@ -218,7 +217,7 @@ if (flag !== null) {
   process.exit(1);
 }
 
-/** The environment a pass entry and the notice board get: lib.sh's exports, no CDPATH, the project's Node first. */
+/** The environment a pass entry gets: lib.sh's exports, no CDPATH, the project's Node first. */
 function startEnv(h: Here): Env {
   const env: Env = { ...h.env };
   delete env.CDPATH;
@@ -233,23 +232,22 @@ function listsOnly(word: string, rest: string[]): boolean {
   return (word === "check" && rest.includes("--times")) || (word === "land" && rest.includes("--queue"));
 }
 
-// 7. The notice board, on stderr; it never fails the command.
+// 7. The notice board, on stderr, in this process (RISA-4482); it never fails the command.
 if (route.notices && !listsOnly(word, rest)) {
   try {
-    env = startEnv(h);
-    const node = onPath("node", env);
-    let self = "";
-    try {
-      self = hereSession(h.dir, h.env, h.loops, h.prefixes, h.top) ?? "";
-    } catch {
-      self = "";
-    }
-    if (node)
-      spawnSync(node, [join(LOOPS_DIR, "asks", "notice.ts"), "gate", "--self", self], {
-        cwd: h.dir,
-        env: defined({ ...env, RISA_NOTICES_DIR: env.RISA_NOTICES_DIR || `${h.loops}/.notices` }),
-        stdio: ["ignore", 2, "ignore"],
-      });
+    const { gateText } = await import("../asks/notice-gate.ts");
+    const branch = branchOf(h);
+    put(
+      2,
+      gateText({
+        self: hereSession(h.dir, h.env, h.loops, h.prefixes, h.top, branch),
+        dir: h.env.RISA_NOTICES_DIR || `${h.loops}/.notices`,
+        env: defined(h.env),
+        branch,
+        slicePrefix: h.prefixes.slice,
+        tool: h.config.tool?.prd,
+      }),
+    );
   } catch {
     /* advisory only */
   }

@@ -1,0 +1,58 @@
+// The dispatcher tick's backlog read (RISA-4473): what `backlog prd list --json --items
+// [--fetch] [--digest]` prints, read in the caller's process, with no node child. The steps
+// are the command's own: the filing queue filed first on the hub, then the rows and the items.
+// Its git calls (the store's fetch among them) stay children, each with its own limit, and
+// each hub call has the hub's.
+import * as home from "./backlog-home.ts";
+import * as frozen from "./backlog-frozen.ts";
+import * as inboxCommands from "./inbox-commands.ts";
+import * as storeRead from "./inbox-store-read.ts";
+import * as storeWrite from "./inbox-store-write.ts";
+import * as planHome from "./plan-home.ts";
+import * as queueing from "./backlog-queue.ts";
+import { send } from "../loops/asks/message.ts";
+import { configPath, inboxStore, loadConfig, planningStore } from "../loops/config/config.ts";
+import { newRun } from "./backlog-context.ts";
+import { fileWaiting } from "./backlog-filing-queue.ts";
+import { hubErrorLine } from "./backlog-store-io.ts";
+import { listItems, listRows } from "./backlog-topics.ts";
+
+/**
+ * MAIN's registry rows, open items and blocked count; with DIGEST the digest's fields and the
+ * closed ids too; with FETCH the store fetched first. A moved project whose hub is down, too
+ * old or not configured throws HubDown, its message the command's line, `backlog` set. A
+ * read's warnings are dropped, as the tick dropped a successful child's stderr.
+ */
+export function tickRead(
+  main: string,
+  {
+    digest = false,
+    fetch = false,
+    env = process.env,
+  }: { digest?: boolean; fetch?: boolean; env?: NodeJS.ProcessEnv } = {},
+) {
+  // MAIN's config, as the command run there finds it, not that of the folder the tick started in.
+  const { config, path: configFile } = loadConfig({ path: configPath(env, main), env });
+  const planning = planningStore(config) !== null;
+  try {
+    const run = newRun(config, env, {
+      configFile,
+      here: main,
+      warn: () => {},
+      loaded: {
+        store: inboxStore(config) ? { ...inboxCommands, ...storeRead, ...storeWrite } : null,
+        home: planning ? home : null,
+        planHome: planning ? planHome : null,
+        queueing: planning ? queueing : null,
+        frozen: planning ? { ...frozen, send } : null,
+      },
+    });
+    fileWaiting(run, { send, landed: null });
+    const { b, rows } = listRows(run, { fetch });
+    return { rows, ...listItems(run, b, { digest }) };
+  } catch (e) {
+    const line = hubErrorLine(e, config);
+    if (line) throw Object.assign(new Error(line, { cause: e }), { name: "HubDown", backlog: true });
+    throw e;
+  }
+}
