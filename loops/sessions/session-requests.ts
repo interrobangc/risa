@@ -1367,7 +1367,7 @@ async function waitFor(dir: string, args: string[]) {
 function callerName(sessionsDir: string | undefined) {
   if (!sessionsDir) return null;
   try {
-    const pid = ancestorClaude(process.pid, processTable(), claudeName());
+    const pid = ancestorClaude(process.pid, processTable(), claudeName(), { background: true });
     if (!pid) return null;
     return (
       readRecords(sessionsDir).find(

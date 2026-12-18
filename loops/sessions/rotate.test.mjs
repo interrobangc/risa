@@ -656,9 +656,11 @@ describe("which claude rotate ends (RISA-4268, RISA-4366)", () => {
       [100, { ppid: 50, args: "/Users/x/.local/share/claude/versions/2.1.90 --resume 0d5c.jsonl" }],
       [50, { ppid: 1, args: "/Users/x/.local/share/claude/versions/2.1.90 daemon run" }],
     ]);
-    expect(ancestorClaude(300, table, "claude")).toBe(100);
-    table.set(200, { ppid: 50, args: "/bin/zsh -c risa rotate --self" });
+    expect(ancestorClaude(300, table, "claude", { background: true })).toBe(100);
+    // A walk whose answer is signalled never takes it (RISA-4249).
     expect(ancestorClaude(300, table, "claude")).toBeNull();
+    table.set(200, { ppid: 50, args: "/bin/zsh -c risa rotate --self" });
+    expect(ancestorClaude(300, table, "claude", { background: true })).toBeNull();
   });
 });
 

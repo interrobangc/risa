@@ -12,7 +12,7 @@
 //     START_SLACK_MS), so a reused pid isn't taken for the session.
 //   - ancestorClaude(pid, table, name): walking parent pids up from PID, the
 //     first claude process (isClaudeProcess: its command, or its script for
-//     `bash <stub>`, is NAME, or it is Claude Code's versioned binary):
+//     `bash <stub>`, is NAME, or, for a walk that only reads records, Claude Code's versioned binary):
 //     the calling shell's own claude, for a session started before the wrapper.
 //   - endTarget(name, record, facts): the claude process `end <name>`
 //     may end (B-810): the record's pid only while it is a claude process of
@@ -211,30 +211,37 @@ export function isClaudeService(args: string): boolean {
 }
 
 /**
- * Whether a ps command line is a claude process: one that runs NAME (runs), or Claude Code's
- * versioned binary (`…/claude/versions/<v> --resume …`: a background session's claude, whose
- * argv[0] names no `claude`, RISA-4366). The one test every ancestor walk shares; a service
- * (isClaudeService) is still one, and the walks stop at it first.
+ * Whether a ps command line is a claude process: one that runs NAME (runs), or, with BACKGROUND,
+ * Claude Code's versioned binary (`…/claude/versions/<v> --resume …`: a background session's
+ * claude, whose argv[0] names no `claude`, RISA-4366). The one test the ancestor walks share.
+ * Without BACKGROUND that binary isn't one: a walk whose answer gets signalled (end, rotate's
+ * ancestor) never finds it, as a TERM to it took the background daemon down (RISA-4249); a walk
+ * that only reads records (caller: rotate --self, --brief-path, bye, the asks) passes it.
  */
-export function isClaudeProcess(args: string, name: string): boolean {
+export function isClaudeProcess(args: string, name: string, background = false): boolean {
   if (runs(args, name)) return true;
   const first = (args ?? "").trim().split(/\s+/)[0] ?? "";
-  return /(?:^|\/)claude\/versions\/[^/]+$/.test(first);
+  return background && /(?:^|\/)claude\/versions\/[^/]+$/.test(first);
 }
 
 /**
  * The first claude above PID (where the walk starts, not itself a candidate) in TABLE, every
- * process. The walk ends, with none, at Claude Code's background service (isClaudeService):
- * above it nothing is the calling shell's session (RISA-4249).
+ * process (isClaudeProcess, BACKGROUND as there). The walk ends, with none, at Claude Code's
+ * background service (isClaudeService): above it nothing is the calling shell's session (RISA-4249).
  */
-export function ancestorClaude(pid: number, table: ProcTable, name: string): number | null {
+export function ancestorClaude(
+  pid: number,
+  table: ProcTable,
+  name: string,
+  { background = false }: { background?: boolean } = {},
+): number | null {
   const seen = new Set<number>();
   let p = table.get(pid)?.ppid;
   while (p && p > 1 && !seen.has(p)) {
     seen.add(p);
     const row = table.get(p);
     if (!row || isClaudeService(row.args)) return null;
-    if (isClaudeProcess(row.args, name)) return p;
+    if (isClaudeProcess(row.args, name, background)) return p;
     p = row.ppid;
   }
   return null;
@@ -266,7 +273,7 @@ export function wrappedAs(pid: number, table: ProcTable, claude: string): string
     if (!row) return null;
     const w = wrapperName(row.args);
     if (w) return w;
-    if (isClaudeProcess(row.args, claude)) return null;
+    if (isClaudeProcess(row.args, claude, true)) return null;
     p = row.ppid;
   }
   return null;
@@ -1314,7 +1321,7 @@ if (isMain(import.meta.url)) {
         break;
       }
       case "caller": {
-        const p = ancestor(process.pid);
+        const p = ancestorClaude(process.pid, processTable(), claudeName(), { background: true });
         if (!p) fail("this shell isn't under a claude process");
         const proc = processOf(p ?? 0);
         const records = readRecords(dir);
