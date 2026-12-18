@@ -30,7 +30,8 @@
 //   has a known-none draft, it is made unknown, so its own draft step clears or overwrites the
 //   row the same scan (RISA-4371). A plain turns file no row names and no cursor knows (a
 //   session that ended unseen, RISA-4303) gets a cursor and goes the gone way, unless it was
-//   written after AT (the rows' time, now by default): a session launched after the rows were
+//   written after AT (the rows' time, now by default; compared with the start of AT's second, for a
+//   whole-second file system, RISA-4402): a session launched after the rows were
 //   made (RISA-4387). Each project's folder is read in its own attempt (RISA-4388). A line the driver had begun writing into the file at the
 //   rename is still read: the read goes on until the file stops growing. A source's failure is
 //   told to LOG and leaves the rest going. Returns { sent: turns sent, failed: sources that
@@ -44,7 +45,8 @@
 //   `text: null` (a clear deletes by machine, project and session, so any run and n 0 do) and
 //   becomes null (RISA-4309). The aside pass clears an unknown draft the same way. A draft file
 //   that doesn't parse or isn't a draft reads as none, logged once per its size and mtime. A failed
-//   send is logged and tried again next scan. Claude sources send no drafts.
+//   send is logged and tried again next scan; a clear the hub refuses as HubOld (no drafts table)
+//   counts as done, the hub holding no draft (RISA-4401). Claude sources send no drafts.
 import { readFileSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
@@ -54,6 +56,7 @@ import {
   codexTurnsFile,
   codexTurnsSession,
 } from "../sessions/codex-driver-files.ts";
+import { HubOld } from "../store/hub-db.ts";
 import { isCodex } from "../sessions/headless.ts";
 import { transcriptTurns } from "../sessions/transcript-tail.ts";
 import type { RunTurn } from "../sessions/transcript-tail.ts";
@@ -190,14 +193,19 @@ function anyRun(cursor: Cursor, session: string): string {
 async function clearDraft(source: Source, cursor: Cursor, { machine, call }: Deps): Promise<void> {
   const sent = cursor.draft;
   const { project, session } = source;
-  await call("turns.draft", {
-    machine,
-    project,
-    session,
-    run: sent?.run ?? anyRun(cursor, session),
-    n: sent?.n ?? 0,
-    text: null,
-  });
+  try {
+    await call("turns.draft", {
+      machine,
+      project,
+      session,
+      run: sent?.run ?? anyRun(cursor, session),
+      n: sent?.n ?? 0,
+      text: null,
+    });
+  } catch (e) {
+    // fallback: a hub without the drafts table holds no draft, so the clear is done (RISA-4401)
+    if (!(e instanceof HubOld)) throw e;
+  }
 }
 
 /**
@@ -328,7 +336,9 @@ function discoverTurns(
 /** Whether FILE was written after AT (a missing file was not: it has nothing to read). */
 function writtenAfter(file: string, at: number): boolean {
   try {
-    return Math.floor(statSync(file).mtimeMs) > at; // whole ms: Date.now() has no finer part
+    // The rows' time on a whole-second file system: a file written in AT's second shows the
+    // second's start, so it counts as written after the rows (RISA-4402).
+    return statSync(file).mtimeMs >= Math.floor(at / 1000) * 1000;
   } catch (e) {
     // fallback: a file gone since the folder was read is left to the next scan's read
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return true;

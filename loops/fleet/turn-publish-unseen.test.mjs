@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
@@ -74,6 +74,8 @@ it("recovers only the unsent turns of a session that ended while the tender was 
   appendTurn(pr.turns, { ...first, n: 1, role: "assistant", text: "Pressing." });
   appendTurn(pr.turns, { ...first, n: 2, role: "assistant", text: "Pressed." });
   writeDraft(pr.draft, { ...first, n: 3, text: "Bott" });
+  const old = new Date(Date.now() - 5000);
+  utimesSync(pr.turns, old, old);
   expect(await pr.scan([])).toEqual({ sent: 2, failed: 0 });
   expect(await pr.stored()).toEqual([
     [0, first.text],

@@ -1,6 +1,14 @@
 // The turn publisher (loops/fleet/turn-publish.ts) on one freshHub for the file, its sources temp
 // files. Each test has a project of its own; projects, machines, sessions and runs are fictional.
-import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { connect } from "../store/hub-db.ts";
@@ -265,6 +273,8 @@ describe("publishTurns", () => {
     // The driver appends after the rename: a fresh turns file with no live row and no cursor is
     // set aside as unseen and sent the same round as the older aside (RISA-4303).
     appendFileSync(turns, t(3, "assistant", "Bottled."));
+    const old = new Date(Date.now() - 5000); // a whole-second file system: not the scan's second
+    utimesSync(turns, old, old);
     expect(await pr.scan([])).toEqual({ sent: 2, failed: 0 });
     expect(readdirSync(headless)).toEqual([]);
     expect(await pr.stored()).toEqual([
