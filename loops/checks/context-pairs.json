@@ -42,7 +42,7 @@
     "dispatch -> config": 69,
     "dispatch -> cost": 11,
     "dispatch -> fleet": 19,
-    "dispatch -> landing": 25,
+    "dispatch -> landing": 26,
     "dispatch -> prompts": 6,
     "dispatch -> sessions": 45,
     "dispatch -> store": 30,

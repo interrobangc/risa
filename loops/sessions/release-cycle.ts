@@ -38,7 +38,14 @@ import { dirname, join } from "node:path";
 import { ConfigError, configIn, loadConfig } from "../config/config.ts";
 import { landingUnder } from "../dispatch/drain-core.ts";
 import { COORDINATOR_KIND, TENDER_KIND } from "../dispatch/keep-alive.ts";
-import { type Journal, JournalDown, journalOf, landingPids } from "../landing/journal-store.ts";
+import {
+  type Journal,
+  JournalDown,
+  foreignLanding,
+  journalOf,
+  landingDirOf,
+  landingPids,
+} from "../landing/journal-store.ts";
 import {
   binLink,
   compareVersions,
@@ -176,7 +183,8 @@ export function cycleSessions({
   root,
   env = process.env,
   sessions = env.RISA_SESSIONS_DIR || join(main, ".loops", ".sessions"),
-  landingDir = env.RISA_LANDING_DIR || join(main, ".loops", ".landing"),
+  // Never another project's (RISA-4216): the sessions it opens read MAIN's landings.
+  landingDir = foreignLanding(env, main) ? join(main, ".loops", ".landing") : landingDirOf(main, env),
   kinds = CYCLED_KINDS,
   out = () => {},
   run = runCmd,
@@ -220,7 +228,12 @@ export function cycleSessions({
     ((pid: number) => {
       let pids: Set<number>;
       try {
-        pids = landingPids((journal ?? journalOf({ env: { ...env, RISA_LANDING_DIR: landingDir } })).list());
+        pids = landingPids(
+          (
+            journal ??
+            journalOf({ env: { ...env, RISA_LANDING_DIR: landingDir }, root: join(main, ".loops") })
+          ).list(),
+        );
       } catch (e) {
         if (!(e instanceof JournalDown)) throw e;
         console.error(
