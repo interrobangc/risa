@@ -397,9 +397,12 @@ export const exitPath = (dir: string, id: string) => join(dir, `${id}.exit`);
  * The wrapper a command job runs in (not a wait's): the command, then its exit written to
  * the file (`$1`) whether or not the runner still lives; a command killed by a signal
  * (exit 129-192) kills the wrapper by the same signal, so the runner reads it as before.
+ * A stop's TERM (or an INT) to the group is trapped, not obeyed: bash runs the trap only
+ * once its foreground command exits, so the wrapper outlives the command's own cleanup
+ * and the runner's KILL waits for the command or RISA_JOB_KILL_GRACE, as unwrapped.
  */
 const EXIT_WRAPPER =
-  'f=$1; shift; "$@"; c=$?; printf "%s\\n" "$c" > "$f.tmp" && mv "$f.tmp" "$f"; ' +
+  'f=$1; shift; trap : TERM INT; "$@"; c=$?; printf "%s\\n" "$c" > "$f.tmp" && mv "$f.tmp" "$f"; ' +
   'if [ "$c" -gt 128 ] && [ "$c" -le 192 ]; then trap - $((c - 128)); kill -$((c - 128)) $$; fi; exit "$c"';
 
 /**

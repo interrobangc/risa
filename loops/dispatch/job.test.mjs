@@ -18,6 +18,7 @@ import {
   runnerRead,
   writeRecord,
 } from "./job.ts";
+import { tick, tickActions } from "./job-tick.ts";
 import { CLI, cli, dir, env, held, letGo, live, startJob, until, useJobs } from "./job-fixture.ts";
 
 useJobs();
@@ -137,6 +138,41 @@ describe("risa job", () => {
     expect(jobs.find((j) => j.id === vanishes).state).toBe("lost");
     expect(cli(["wait", finishes]).status).toBe(0);
     expect(cli(["wait", vanishes]).status).toBe(1);
+  });
+
+  it("the tick neither re-arms nor reports a job whose command wrote its exit (RISA-4407)", () => {
+    const dead = { now: 0, alive: () => false, groupAlive: () => false };
+    const rec = (/** @type {object} */ o) => ({ id: "j", kind: "command", state: "running", pid: 42, ...o });
+    for (const commandExit of [0, 2]) {
+      expect(tickActions([rec({ rearm: true, commandExit })], dead)).toEqual([]);
+      expect(tickActions([rec({ commandExit })], dead)).toEqual([]);
+    }
+    expect(tickActions([rec({ rearm: true })], dead).map((a) => a.type)).toEqual(["rearm"]);
+    expect(tickActions([rec({})], dead).map((a) => a.type)).toEqual(["report"]);
+    // Through the tick itself: the exit file on disk keeps a --rearm job from running again.
+    const id = "sample-cut-off";
+    writeRecord(dir, { ...rec({ id, rearm: true, cmd: ["true"], started: new Date().toISOString() }) });
+    writeFileSync(join(dir, `${id}.exit`), "0\n");
+    const lines = [];
+    tick([], env, dir, (s) => lines.push(s), { alive: () => false, groupAlive: () => false, bootAt: null });
+    expect(lines.some((l) => l.includes(id))).toBe(false);
+    expect(readRecord(dir, id)).toMatchObject({ state: "running", commandExit: 0 });
+    expect(readRecord(dir, id).rearmed).toBeUndefined();
+  });
+
+  it("stop lets the command's own cleanup finish within the grace (RISA-4407)", async () => {
+    const ready = join(dir, "ready");
+    const cleaned = join(dir, "cleaned");
+    const id = startJob([
+      "--",
+      "bash",
+      "-c",
+      `trap 'sleep 0.5; echo ok > "${cleaned}"; exit 0' TERM; touch "${ready}"; sleep 30 & wait`,
+    ]);
+    await until(() => existsSync(ready));
+    expect(cli(["stop", id]).status).toBe(0);
+    expect(readFileSync(cleaned, "utf8")).toBe("ok\n");
+    expect(readRecord(dir, id).state).toBe("stopped");
   });
 
   it("reads lost once its runner is killed, and wait exits 1", async () => {
