@@ -218,7 +218,8 @@ The registry.
     const r = run("commands/rm.sh", ["blk"]);
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain("Not marking blk done: B-2 blocked");
-    expect(r.stdout).toContain("Removed blk and its branch prd/blk");
+    // Its branch stays for the dispatcher's landed guard (RISA-4141).
+    expect(r.stdout).toContain("Removed blk (branch prd/blk kept: it marks blk landed");
     expect(existsSync(join(loops, "blk"))).toBe(false);
     const row = JSON.parse(backlog("prd", "list", "--json")).find(
       (/** @type {any} */ x) => x.topic === "blk",
