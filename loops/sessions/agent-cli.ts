@@ -168,8 +168,10 @@ export function oneShot({
   }
   if (!model) throw new Error("oneShot: a codex run needs a model");
   // A workspace-write run reaches the hub and writes Risa's home folders (homeFolders: `risa ask`, `risa message`, `risa check`),
-  // and, in a worktree, its gitdir (worktreeGitdir: a planner's commits, plans save's base, its own rm; RISA-4373, RISA-4378).
-  const gitdir = sandbox === "workspace-write" ? worktreeGitdir(cwd) : null;
+  // In a worktree whose gitdir is under a WRITABLE folder (a planner's main `.git`; never a review's), that gitdir as a
+  // root of its own, which Codex protects otherwise: a planner's commits, plans save's base, its own rm (RISA-4373, RISA-4378).
+  const own = sandbox === "workspace-write" ? worktreeGitdir(cwd) : null;
+  const gitdir = own && writable.some((dir) => own.startsWith(`${resolve(dir)}/`)) ? own : null;
   const writes =
     sandbox === "workspace-write"
       ? [
