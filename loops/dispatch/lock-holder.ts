@@ -1,0 +1,123 @@
+// The dispatcher's lock as read from outside, light (RISA-4173): its paths under .loops/,
+// the state file's read and atomic write, whether a pid is alive, the lock's holder, and
+// stopping that holder. It imports only Node built-ins, so a module that only reads or
+// stops the dispatcher (autostart.ts) doesn't reach the dispatcher itself through state.ts,
+// which re-exports these with the state's type. pidAlive and pidDying live here, and
+// dispatch-tick.ts re-exports them.
+import { spawnSync } from "node:child_process";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+
+export function pathsOf(main: string, env = process.env) {
+  const loops = join(main, ".loops");
+  return {
+    main,
+    loops,
+    lock: join(loops, ".dispatch.lock"),
+    state: join(loops, ".dispatch.json"),
+    log: join(loops, ".dispatch.log"),
+    sessions: env.RISA_SESSIONS_DIR || join(loops, ".sessions"),
+    asks: env.RISA_ASKS_DIR || join(loops, ".asks"),
+    requests: env.RISA_REQUESTS_DIR || join(loops, ".requests"),
+    notices: env.RISA_NOTICES_DIR || join(loops, ".notices"),
+    cap: join(loops, ".prd-cap"),
+    allow: join(loops, ".drain-allow"),
+    waveMin: join(loops, ".wave-min"),
+    waveGo: join(loops, ".wave-go"),
+    watch: env.RISA_WATCH_DIR || join(loops, ".watch"),
+    usage: env.RISA_USAGE_DIR || join(dirname(env.RISA_SESSIONS_DIR || join(loops, ".sessions")), ".usage"),
+    landing: env.RISA_LANDING_DIR || join(loops, ".landing"),
+  };
+}
+
+/** The state file's object, typed by the caller (state.ts readState: DispatchState); {} when there is none. */
+export function readStateFile<T extends object>(file: string): T {
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch (e) {
+    // fallback: no state file yet (written by rename, so never half read)
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`state: ${file} unreadable: ${(e as Error).message}`);
+    return {} as T;
+  }
+}
+
+/** Re-reads the state, applies FN, writes it atomically: a --pause written mid-tick survives. */
+export function updateStateFile<T extends object>(file: string, fn: (s: T) => void) {
+  const s = readStateFile<T>(file);
+  fn(s);
+  mkdirSync(dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(s, null, 2)}\n`);
+  renameSync(tmp, file);
+  return s;
+}
+
+/**
+ * Whether PID's process is gone in all but name: its `ps` stat a zombie (`Z…`) or
+ * exiting (holds `E`, macOS), as rotate-into.sh's alive() reads `Z` (RISA-2295).
+ * `kill(pid, 0)` still succeeds for those. An empty or failed `ps` says no.
+ */
+export function pidDying(pid: number): boolean {
+  const r = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8", timeout: 2000 });
+  const stat = r.status === 0 && typeof r.stdout === "string" ? r.stdout.trim() : "";
+  return stat.startsWith("Z") || stat.includes("E");
+}
+
+/** Whether `kill(pid, 0)` finds PID (EPERM: it does, someone else's). */
+const signalable = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+};
+
+/**
+ * Whether PID is alive: `kill(pid, 0)` succeeds (or EPERM), it isn't a zombie or exiting,
+ * and `kill(pid, 0)` still succeeds after the `ps`: a zombie reaped between the two
+ * leaves `ps` finding nothing, which pidDying reads as no (RISA-3715).
+ */
+export const pidAlive = (pid: number): boolean => signalable(pid) && !pidDying(pid) && signalable(pid);
+
+/** Whether PID is alive; a zombie or exiting process isn't (pidAlive, RISA-2295). */
+export const alive = (pid: number) => !!pid && pidAlive(pid);
+
+/** The running dispatcher's pid, or null (no lock, or its pid is gone). */
+export function lockHolder(lock: string) {
+  try {
+    const pid = Number(readFileSync(lock, "utf8").trim());
+    return alive(pid) ? pid : null;
+  } catch (e) {
+    // fallback: no lock
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`state: the lock ${lock} unreadable: ${(e as Error).message}`);
+    return null;
+  }
+}
+
+/**
+ * Sends HOLDER TERM and waits RISA_DISPATCH_STOP_SECS (10) for it to free the lock:
+ * true once it has. It releases the lock on its way out (a zombie still answers kill 0).
+ * BY (--stop, --restart) goes in the state first, for the stop mark's why (RISA-1037).
+ */
+export async function stopHolder(
+  { lock, state }: { lock: string; state: string },
+  holder: number,
+  by: string,
+) {
+  try {
+    updateStateFile<{ stopRequest?: { pid: number; by: string } | null }>(state, (s) => {
+      s.stopRequest = { pid: holder, by };
+    });
+  } catch (e) {
+    // the TERM still stops it; its mark just won't say who sent it
+    console.error(`state: the stop request failed to save: ${(e as Error).message}`);
+  }
+  process.kill(holder, "SIGTERM");
+  const held = () => lockHolder(lock) === holder;
+  const waits = Math.max(1, Math.round(Number(process.env.RISA_DISPATCH_STOP_SECS || 10) * 10));
+  for (let i = 0; i < waits && held(); i++) await new Promise((r) => setTimeout(r, 100));
+  return !held();
+}
