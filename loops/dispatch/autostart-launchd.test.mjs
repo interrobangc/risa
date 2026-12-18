@@ -2,11 +2,12 @@
 // folder (test-support/autostart-fixture.ts): nothing here touches the real
 // ~/Library/LaunchAgents, launchd or its units. The tabs host is named (RISA_HOST_TABS,
 // RISA_ITERM_APP) so the tool list is the same on a Mac and on Linux.
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { LABEL, pathOf } from "./autostart.ts";
 import { autostartFixture, stub } from "../test-support/autostart-fixture.ts";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runShort } from "../test-support/test-temp.mjs";
 import { label as dispatcherLabel } from "./dispatcher-service.ts";
 import { alive } from "./state.ts";
@@ -21,7 +22,7 @@ describe("pnpm prd autostart (stub launchctl)", () => {
   /** The watchdog job's launchctl calls, or the dispatcher's. */
   const launchctlCalls = (label = LABEL) => lines(calls).filter((l) => l.includes(label));
   /** The recorded `<tool command> dispatch --restart` calls. */
-  const restarts = () => lines(risaCalls).filter((l) => l.endsWith("dispatch --restart"));
+  const restarts = () => lines(risaCalls).filter((l) => l.includes("dispatch --restart"));
   const dispatcherFile = () => join(agents, `${dispatcherLabel()}.plist`);
   const lock = () => join(main, ".loops", ".dispatch.lock");
 
@@ -213,5 +214,68 @@ esac`,
     expect(s.status).toBe(1);
     expect(s.stdout).toMatch(/autostart: not installed/);
     expect(s.stdout).toMatch(/dispatcher service: not installed/);
+  });
+
+  it("install skips the unit, and removes one, when the pinned release can't run it (RISA-4175)", () => {
+    rmSync(join(root, `flag.${dispatcherLabel()}`), { force: true });
+    // the running release is a copy under HOME/.risa/releases; the pinned one has no dispatcher-service.ts
+    const releases = join(fx.env.HOME, ".risa", "releases");
+    const running = join(releases, "v1.0.0");
+    // autostart.ts loads install on demand, so it is a root of its own
+    const roots = ["loops/dispatch/autostart.ts", "loops/dispatch/autostart-install.ts"];
+    copyLoops(running, { roots });
+    cpSync(join(HERE, "..", "package.json"), join(running, "package.json"));
+    mkdirSync(join(releases, "v1.0.1", "bin"), { recursive: true });
+    writeFileSync(join(releases, "v1.0.1", "bin", "risa"), "");
+    const config = join(root, "pinned.json");
+    const own = JSON.parse(readFileSync(fx.env.RISA_CONFIG, "utf8"));
+    writeFileSync(config, JSON.stringify({ ...own, risaVersion: "1.0.1" }));
+    mkdirSync(agents, { recursive: true });
+    writeFileSync(dispatcherFile(), "stale unit");
+    const r = runShort(
+      process.execPath,
+      [join(running, "loops/dispatch/autostart.ts"), "install", "--main", main],
+      {
+        encoding: "utf8",
+        env: { ...fx.env, RISA_CONFIG: config, RISA_CONFIG_FOUND: "", RISA_NO_PIN: "" },
+        limit: 120,
+      },
+    );
+    expect(r.status, String(r.stderr)).toBe(0);
+    expect(readdirSync(agents), String(r.stdout)).toEqual([`${LABEL}.plist`]);
+    expect(existsSync(dispatcherFile())).toBe(false);
+    expect(launchctlCalls(dispatcherLabel()).filter((l) => l.startsWith("bootstrap"))).toEqual([]);
+    expect(restarts()).toEqual([]);
+    expect(run("remove").status).toBe(0);
+  });
+
+  it("install on a stay-down project loads the unit stopped by --stop, with no restart (RISA-4174)", () => {
+    const stay = join(main, ".loops/.stay-down.json");
+    const state = join(main, ".loops/.dispatch.json");
+    writeFileSync(stay, JSON.stringify({ at: "2026-11-24T10:00:00Z", why: "profiling" }));
+    rmSync(lock(), { force: true });
+    rmSync(state, { force: true });
+    try {
+      const r = run("install");
+      expect(r.status, r.stderr).toBe(0);
+      expect(JSON.parse(readFileSync(state, "utf8")).stopped.by).toBe("--stop");
+      expect(launchctlCalls(dispatcherLabel()).filter((l) => l.startsWith("bootstrap"))).toHaveLength(1);
+      expect(restarts()).toEqual([]);
+    } finally {
+      rmSync(stay);
+      rmSync(state, { force: true });
+      run("remove");
+    }
+  });
+
+  it("remove restarts the dispatcher on the removed unit's --every (RISA-4176)", () => {
+    expect(run("install").status).toBe(0);
+    const unit = readFileSync(dispatcherFile(), "utf8");
+    writeFileSync(dispatcherFile(), unit.replace("<string>60</string>", "<string>45</string>"));
+    holdLock({ unit: true });
+    rmSync(risaCalls, { force: true });
+    const r = run("remove");
+    expect(r.status, r.stderr).toBe(0);
+    expect(lines(risaCalls)).toEqual(["prd dispatch --restart --every 45"]);
   });
 });
