@@ -105,10 +105,21 @@ for id in ${resolve[@]+"${resolve[@]}"}; do
     -q '.data.resolveReviewThread.thread | "resolved \(.id)"') || fail "couldn't resolve thread $id"
   say "$out"
 done
+# pr_head → the PR's head commit (headRefOid) as GitHub has it, or nothing.
+pr_head() {
+  local raw
+  raw=$(pr_state "$number") || return 1
+  node -e 'const j = JSON.parse(require("fs").readFileSync(0, "utf8"));
+    const pr = j?.data?.repository?.pullRequest ?? j?.repository?.pullRequest ?? j;
+    process.stdout.write(String(pr?.headRefOid ?? ""))' <<< "$raw"
+}
 # A prd/ branch whose whole diff is Markdown (lib.sh, docs_only) needs no review:
 # land lands it without a verdict, and pr asks none (RISA-4124). --json prints
-# state "not-needed".
-if [[ $branch == "$prd_prefix"* ]] && docs_only "$trunk" "$branch"; then
+# state "not-needed". docs_only reads local refs, so only when the PR's head is
+# the local tip (another machine may have pushed code); never on --again, an
+# explicit ask for a review.
+if ((!again)) && [[ $branch == "$prd_prefix"* ]] && docs_only "$trunk" "$branch" &&
+  [[ $(pr_head) == "$(git -C "$main" rev-parse "$branch")" ]]; then
   say "PR #$number needs no Codex review: $branch's diff against $trunk is Markdown only, which land lands without a verdict"
   ((!json)) || printf '{"state":"not-needed","number":%s}\n' "$number"
   exit 0
