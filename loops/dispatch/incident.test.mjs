@@ -1,13 +1,12 @@
 // incident (RISA-4351): the pure step that opens and closes a machine's incident, its quiet
 // rule, and the watchdog's recover run while a record is open (a stub recover, a temp HOME and
 // machine config: nothing reads this machine's ~/.risa).
-import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { quietFor, readRecord, step, tick } from "./incident.ts";
 import { DEAD_PID, MIN, NOW, iso } from "./watchdog-fixture.ts";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const at = (/** @type {number} */ t) => iso(t).replace(".000Z", "Z");
 const HERE = new URL(".", import.meta.url).pathname;
@@ -158,7 +157,7 @@ describe("quiet", () => {
       RISA_MACHINE_CONFIG: machine,
     };
     const run = () =>
-      spawnSync(process.execPath, [join(HERE, "watchdog.ts"), "--main", main], { encoding: "utf8", env });
+      runGroup(process.execPath, [join(HERE, "watchdog.ts"), "--main", main], { encoding: "utf8", env });
     run();
     writeFileSync(join(home, ".risa", "incident.json"), JSON.stringify({ lastTick: iso(NOW - 5 * MIN) }));
     writeFileSync(join(loops, ".dispatch.lock"), `${DEAD_PID}\n`);

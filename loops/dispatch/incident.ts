@@ -220,6 +220,7 @@ const readObject = (p: string) => {
     const v = JSON.parse(readFileSync(p, "utf8"));
     return v && typeof v === "object" && !Array.isArray(v) ? v : null;
   } catch {
+    // fallback: a missing or broken state file reads as none, as watchdog.ts's own readObject
     return null;
   }
 };
@@ -236,6 +237,7 @@ export function projectFact(repo: string, now: number, env: NodeJS.ProcessEnv = 
     try {
       return Number(readFileSync(join(p.loops, ".dispatch.lock"), "utf8").trim()) || 0;
     } catch {
+      // fallback: no lock file: no dispatcher holds it
       return null;
     }
   })();
