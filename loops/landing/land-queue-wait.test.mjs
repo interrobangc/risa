@@ -71,7 +71,7 @@ describe("the wait on a hub", () => {
       ({ url, drop: dropHub } = await freshHub(joinPath(hubRoot, "hub")));
       db = await connect(url);
     } else {
-      db = await connect("pglite:");
+      db = await connect("pglite:", { cache: true });
       await migrate(db);
     }
   });

@@ -190,6 +190,8 @@ function realDir(dir: string): string {
  * checkout when that is another (the front door started there, RISA_INBOX_FROM marking the
  * hop); then the inbox model, the options, the folder made and checked (outside any repository,
  * no CLAUDE.md, CLAUDE.local.md or AGENTS.md at or above it), the prompt and the session start.
+ * --check stops after the folder's checks, exit 0, nothing started: rotate-into.sh runs it before
+ * it ends the old inbox session, then this arm again to start the successor (RISA-4100).
  */
 const inbox: Command = (_word, args, h, start) => {
   const env = handedOn(h);
@@ -216,6 +218,7 @@ const inbox: Command = (_word, args, h, start) => {
   let dir = env.RISA_INBOX_DIR || `${env.HOME ?? ""}/.risa/inbox`;
   let managed: string[] = [];
   let headless: string[] = [];
+  let check = false;
   for (let i = 0; i < args.length; i++) {
     const a = args[i] ?? "";
     const next = args[i + 1] ?? "";
@@ -232,7 +235,9 @@ const inbox: Command = (_word, args, h, start) => {
       i++;
     } else if (a === "--managed") managed = ["--managed"];
     else if (a === "--headless") headless = ["--headless"];
-    else return refuse(`inbox: unknown argument ${a} (--model <m>, --dir <d>, --managed, --headless)`);
+    else if (a === "--check") check = true;
+    else
+      return refuse(`inbox: unknown argument ${a} (--model <m>, --dir <d>, --managed, --headless, --check)`);
   }
   let fresh = false;
   const at = resolve(h.dir, dir);
@@ -259,6 +264,7 @@ const inbox: Command = (_word, args, h, start) => {
         );
     if (d === "/") break;
   }
+  if (check) return 0;
   if (fresh)
     put(
       2,

@@ -38,9 +38,12 @@ import {
   stampRequest,
   takeOverStaleLock,
   validName,
+  RequestsDown,
+  waitLoop,
   waitOutcome,
   withRequestLock,
 } from "./session-requests.ts";
+import { HubDown } from "../store/hub-db.ts";
 import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
@@ -703,6 +706,78 @@ describe("session wait", () => {
     const r = createRequest(dir, { name: "later" });
     const w = wait(r.id, "--timeout", "1");
     expect([w.status, w.stdout.trim()]).toEqual([2, "waiting"]);
+  });
+});
+
+describe("session wait rides out a dropped hub connection (RISA-4282)", () => {
+  const confirmed = { id: "r7", name: "steady", state: "opened", confirmedAt: "2026-01-01T00:00:00Z" };
+  const pending = { id: "r7", name: "steady", state: "pending" };
+  // A clock the loop's own sleeps move: no real waiting.
+  const clock = () => {
+    let t = 1_000_000;
+    return { now: () => t, sleep: async (ms) => void (t += ms), at: () => t };
+  };
+  const dropped = [
+    new HubDown("the hub at postgres://hub dropped the connection: write ECONNRESET"),
+    new RequestsDown("steady's session requests are on the hub, and the hub can't be asked", {
+      cause: new HubDown("the hub at postgres://hub doesn't answer: CONNECT_TIMEOUT hub:5432"),
+    }),
+    new HubDown("the hub at postgres://hub doesn't answer: connect ECONNREFUSED 127.0.0.1:5432"),
+  ];
+
+  it.each(dropped.map((e) => [e.name, e]))("a %s once, then the session live, confirms it", async (_, e) => {
+    const c = clock();
+    let reads = 0;
+    const logs = [];
+    const read = () => {
+      if (reads++ === 0) throw e;
+      return { request: confirmed, record: null, live: false };
+    };
+    const out = await waitLoop(read, "r7", {
+      end: c.now() + 60_000,
+      poll: 1000,
+      ...c,
+      log: (l) => logs.push(l),
+    });
+    expect([out.code, reads, logs.length]).toEqual([0, 2, 1]);
+  });
+
+  it("connection errors until the deadline end it at the deadline, still waiting", async () => {
+    const c = clock();
+    const end = c.now() + 10_000;
+    let reads = 0;
+    const read = () => {
+      reads++;
+      throw dropped[0];
+    };
+    const out = await waitLoop(read, "r7", { end, poll: 1000, ...c, log: () => {} });
+    expect([out.code, c.at(), reads]).toEqual([2, end, 11]);
+  });
+
+  it("any other error ends it at once, thrown", async () => {
+    const c = clock();
+    const start = c.now();
+    for (const e of [new Error('relation "requests" does not exist'), new RequestError("no hub row")]) {
+      let reads = 0;
+      const read = () => {
+        reads++;
+        throw e;
+      };
+      await expect(waitLoop(read, "r7", { end: start + 60_000, ...c, log: () => {} })).rejects.toBe(e);
+      expect([reads, c.at()]).toEqual([1, start]);
+    }
+  });
+
+  it("a pending request keeps waiting through a later drop until it settles", async () => {
+    const c = clock();
+    const seq = [pending, dropped[1], pending, confirmed];
+    const read = () => {
+      const x = seq.shift();
+      if (x instanceof Error) throw x;
+      return { request: x, record: null, live: false };
+    };
+    const out = await waitLoop(read, "r7", { end: c.now() + 60_000, ...c, log: () => {} });
+    expect([out.code, seq.length]).toEqual([0, 0]);
   });
 });
 

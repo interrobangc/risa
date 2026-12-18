@@ -1,6 +1,8 @@
 // The move of a checkout's mailboxes to the hub (mailbox-move.ts, message-pickup.ts sweepFiles;
-// direct-messaging-3 slice 9), on one freshHub reached through hubCall's child. Each test has a
-// checkout, a project and a hub state folder (HOME) of its own. Projects, machines, releases and
+// direct-messaging-3 slice 9), on one freshHub. The move's and the pickup's calls reach it in this
+// process (runOp, as hubCall's child runs it): a child per call took 2-3 s at a load of 15, and a
+// move makes several (RISA-4433); the sends' and the hub's own setup still go through the child.
+// Each test has a checkout, a project and a hub state folder (HOME) of its own. Projects, machines, releases and
 // sessions are fictional; a process table is given, never read.
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -25,6 +27,7 @@ import {
 } from "./messages.ts";
 import { HubDown, HubOld } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";
+import { runOp } from "../store/hub-ops.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
@@ -94,9 +97,23 @@ const file = (/** @type {string} */ dir, /** @type {string} */ text, more = {}) 
     ...more,
   });
 /** @type {string[]} */ let started = [];
+/**
+ * Hub call OP with ARGS on the test's hub in this process: its result as hubCall's child prints it
+ * (JSON), its error rethrown as hubCall rethrows it.
+ * @param {string} op @param {any} args
+ */
+const local = async (op, args) => {
+  const v = JSON.parse(JSON.stringify(await runOp(hub.url, { op, args })));
+  if (v.ok) return v.result;
+  const { name = "Error", message = "the hub call failed", schema, lowest } = v.error ?? {};
+  if (name === "HubDown") throw new HubDown(message);
+  if (name === "HubOld") throw new HubOld(schema, lowest);
+  throw Object.assign(new Error(message), { name });
+};
 const move = (/** @type {any} */ opts = {}) =>
   moveMail({
     main,
+    hub: local,
     log: () => {},
     table: () => new Map(),
     pollMs: 20,
@@ -110,7 +127,7 @@ const files = () =>
     .map(String)
     .filter((f) => /m\d+\.json/.test(f))
     .sort();
-const take = () => pickup({ main, project, out: () => {}, live: new Set() });
+const take = () => pickup({ main, project, hub: local, out: () => {}, live: new Set() });
 
 describe("risa messages --move", () => {
   it("moves each mailbox's open mail with its number and state, leaves done files, and runs again", async () => {

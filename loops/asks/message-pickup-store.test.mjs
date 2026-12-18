@@ -153,7 +153,7 @@ describe("the store write's wake-up", () => {
 describe("the watcher on the hub, woken by the store", () => {
   /** @type {any} */ let db;
   beforeAll(async () => {
-    db = await connect("pglite:");
+    db = await connect("pglite:", { cache: true });
     await migrate(db);
   }, scaledWait(60_000));
   afterAll(async () => {
