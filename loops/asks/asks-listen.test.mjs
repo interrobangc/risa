@@ -15,7 +15,7 @@ const ENV = { RISA_HUB_URL: "pglite:", RISA_MACHINE_NAME: "mac-a" };
 
 /** @type {any} */ let db;
 beforeAll(async () => {
-  db = await connect("pglite:");
+  db = await connect("pglite:", { cache: true });
   await migrate(db);
 });
 afterAll(async () => {

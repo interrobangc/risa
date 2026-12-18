@@ -67,7 +67,7 @@ const down = () => {
 };
 
 beforeAll(async () => {
-  db = await connect("pglite:");
+  db = await connect("pglite:", { cache: true });
   await migrate(db);
   for (const machine of ["mac-b", "beta"])
     await OPS["keys.publish"](db, { machine, publicKey: publicKeyOf(KEYS[machine]) });

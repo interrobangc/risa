@@ -12,6 +12,7 @@ import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gitFloorLine } from "../config/machine.ts";
 import { localTestPgUrl } from "./test-db.mjs";
+import { scaledWait } from "./test-limits.mjs";
 import { dropCallerRepoVars, dropRealClis } from "./test-env.mjs";
 
 /** The folder every test run's temp files go under, in the OS temp folder. */
@@ -60,6 +61,8 @@ export default async function setup() {
   // swept with the run's temp folders if it is killed.
   const pgliteCache = mkdtempSync(join(temp, `pglite-cache-rt${process.pid}-`));
   process.env.RISA_PGLITE_CACHE = pgliteCache;
+  // A worker's wait on another's build of a dump, scaled for the load at the run's start (RISA-4424).
+  process.env.RISA_PGLITE_CACHE_WAIT_MS = String(scaledWait(120_000));
   // The real-Postgres tests' server: this worktree's database on Risa's test Postgres
   // (test-db.mjs) when it runs and RISA_TEST_PG_URL is unset; the workers inherit it.
   const url = await localTestPgUrl({
