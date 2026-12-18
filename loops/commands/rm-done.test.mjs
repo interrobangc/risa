@@ -20,8 +20,14 @@ import {
   useRotateRepo,
 } from "../test-support/rotate-fixture.mjs";
 
-// The limits follow the load as this file starts, not only as the run did (RISA-994).
-vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+// The limits follow the load as this file starts, not only as the run did (RISA-994). A case
+// gets three times the base, as land-gate-fixture.mjs's concurrent landings (RISA-3862): it shares
+// the cores with the four others Vitest runs beside it, and at a load of 12-14 on an 8-core Mac its
+// one or two rm.sh runs took 48-71 s (RISA-4416).
+vi.setConfig({
+  testTimeout: scaledWait(3 * BASE.testTimeout),
+  hookTimeout: scaledWait(BASE.hookTimeout),
+});
 useRotateRepo();
 
 /** @typedef {{ onTestFinished: (fn: () => void) => void }} Context */
