@@ -32,9 +32,13 @@
 # refuses before anything ends: a task never rotates.
 # The main one (backlog) reopens under a new captain's name (captain.ts): the
 # --captain rotate drew, else one drawn here, unlike the last.
-# The inbox session (its live record at that pid, too) reopens in its recorded directory
-# with the inbox prompt (prompt.sh inbox), on the inbox's own model (machine.ts inbox-model,
-# never the record's, which may be an older default), with no brief. The steps:
+# The inbox session (its live record at that pid, too) reopens through the front door's inbox
+# arm (sessions/start-arms.ts, RISA-4100) in its recorded directory, as `inbox --headless --dir
+# <dir>` from this checkout: the hop to the inbox keeper's checkout, the inbox prompt, the inbox's
+# own model (machine.ts inbox-model, never the record's, which may be an older default), no brief.
+# Before step 1 the arm's --check runs its checks (the folder outside any repository, no
+# CLAUDE.md, CLAUDE.local.md or AGENTS.md at or above it): one failing refuses, nothing ended.
+# The steps:
 #
 # 1. Marks the record (.loops/.sessions/<name>.json) rotating, making one for an
 #    orchestrator when there is none (a session started before session.sh), so an opener or
@@ -162,6 +166,19 @@ role=""
   die "rotate-into: $name is a task session, which never rotates (one short known run): it finishes its step, tells the coordinator what is left and ends; nothing was ended"
 managed=""
 [[ $rec_managed == true ]] && managed=1
+# An inbox successor starts through the inbox arm (RISA-4100): its checks before anything ends.
+inbox_args=()
+if [[ $kind == inbox ]]; then
+  inbox_args=(--headless)
+  [[ -z $rec_dir ]] || inbox_args+=(--dir "$rec_dir")
+  [[ -z $managed ]] || inbox_args+=(--managed)
+  code=0
+  out=$(cd "$main" && node "$bin/commands/cli.ts" inbox --check "${inbox_args[@]}" 2>&1) || code=$?
+  if ((code != 0)); then
+    why=$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | tail -1)
+    die "rotate-into: the inbox's start would fail (${why:-exit $code}); nothing was ended"
+  fi
+fi
 # A background session's record at that pid: its end is headless.ts stop's, not a signal's.
 # Its pid is the record's, or the one the daemon moved it to (sessions.ts live resolves it).
 headless=""
@@ -293,13 +310,17 @@ kept_brief="" stored=""
 # the store's copy go, and this exits 0. Failed: rotating is cleared, the brief left where it
 # is (session.sh drops .loops/.briefs/<name>.md only once its launch succeeded, RISA-4104), and
 # this exits 1, naming it. No copy is made aside, so none is left by a kill mid-start (RISA-4103).
+# The inbox's start is the front door's inbox arm (starter), not session.sh itself.
+starter=("$bin/sessions/session.sh")
 start_fresh() {
   local code=0 out why again=$name
   [[ $kind != prd ]] || again=$topic
-  out=$("$bin/sessions/session.sh" "$@" 2>&1) || code=$?
+  out=$("${starter[@]}" "$@" 2>&1) || code=$?
   if ((code == 0)); then
     [[ -z $kept_brief ]] || rm -f "$kept_brief"
     [[ -z $stored ]] || drop_brief
+    # The keeper hop may have started it on the keeper's record: this one is not left rotating.
+    [[ $kind != inbox ]] || sessions set "$name" rotating= >/dev/null 2>&1 || true
     echo "$name rotated into a fresh headless session${codex:+ on Codex}."
     exit 0
   fi
@@ -309,11 +330,10 @@ start_fresh() {
   exit 1
 }
 if [[ $kind == inbox ]]; then
-  # The inbox's own model (machine.ts inbox-model) and prompt, in its recorded directory.
-  model=$(node "$bin/config/machine.ts" inbox-model) || die "rotate-into: the machine config didn't load; pid $old was ended: ${prd_cmd} inbox starts it fresh"
-  prompt=$("$bin/prompt.sh" inbox)
-  [[ -z $rec_dir ]] || cd "$rec_dir"
-  start_fresh inbox --kind inbox ${managed:+--managed} --headless -- --model "$model" --remote-control "${rec_remote:-inbox}" "$prompt"
+  # The front door's inbox arm, from this checkout: the keeper hop, the inbox model and prompt,
+  # its recorded directory checked again, then session.sh.
+  starter=(node "$bin/commands/cli.ts" inbox)
+  start_fresh "${inbox_args[@]}"
 fi
 if [[ $kind == backlog ]]; then
   model=$rec_model remote=$rec_remote

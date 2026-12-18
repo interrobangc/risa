@@ -421,6 +421,20 @@ const INBOX = [
     ...under("CLAUDE.local.md"),
   },
   { name: "a folder under an AGENTS.md", want: { code: 1 }, args: ["inbox"], ...under("AGENTS.md") },
+  // RISA-4100: rotate-into.sh's check before it ends the old inbox session; nothing started.
+  {
+    name: "--check, a folder that passes",
+    want: { code: 0 },
+    args: ["inbox", "--check"],
+    setup: kept,
+    env: keptEnv,
+  },
+  {
+    name: "--check, a folder under a CLAUDE.md",
+    want: { code: 1 },
+    args: ["inbox", "--check"],
+    ...under("CLAUDE.md"),
+  },
   {
     name: "the machine config's inbox model",
     want: { code: 0, launch: ["session", "inbox", "inbox", "haiku"], ran: [RAN_INBOX_PROMPT] },
