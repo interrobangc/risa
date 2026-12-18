@@ -187,13 +187,14 @@ describe("the session-request tick", () => {
     });
   });
 
-  it("refuses a live name with a notice, and never takes it again", () => {
+  // RISA-4453: a request for a session already up was refused, and its wait exited 1.
+  it("serves a live name by its session, opening nothing, and never takes it again", () => {
     writeFileSync(join(root, "processes"), `${CLAUDE} --remote-control backlog - busy You are\n`);
     const r = file("busy");
-    expect(ok()).toContain("refused (`backlog - busy` is already live)");
+    ok();
     expect(launchesOf("busy")).toEqual([]);
-    expect(stored(r.id)).toMatchObject({ state: "refused", why: "`backlog - busy` is already live" });
-    expect(notices()[0]).toContain("not opened");
+    expect(stored(r.id)).toMatchObject({ state: "opened" });
+    expect(stored(r.id).confirmedAt).toBeTruthy();
     ok();
     expect(notices()).toHaveLength(1);
   });
@@ -214,14 +215,15 @@ describe("the session-request tick", () => {
     expect(notices()).toEqual(told);
   });
 
-  it("takes one a tick, oldest first, and counts the first as up on the next", () => {
+  it("takes one a tick, oldest first, and the first's session, up on the next, serves the second", () => {
     const a = file("same");
     const b = file("same");
     ok();
     expect(stored(a.id).state).toBe("opened");
     expect(stored(b.id).state).toBe("pending");
     ok();
-    expect(stored(b.id)).toMatchObject({ state: "refused", why: "`backlog - same` is already live" });
+    expect(stored(b.id).state).toBe("opened");
+    expect(stored(b.id).confirmedAt).toBeTruthy();
     expect(launchesOf("same")).toHaveLength(1);
   });
 
