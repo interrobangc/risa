@@ -1,19 +1,24 @@
 // machine-sweep: one watchdog per machine keeps every working project's job (RISA-4350).
 // The leader's watchdog tick (the first `work: true` repo in the machine config whose
-// installed job runs this release) calls `sweep`: each other `work: true` repo whose
-// watchdog job file is missing, or whose launcher is gone, gets its pin-following job
-// installed through this release's `bin/risa autostart install --main <repo>`, run in
-// that repo (its launcher then follows the repo's own pin). Files and the injected `run`
-// only: no launchctl or systemctl by name (the autostart host's forms do that).
+// installed job runs this release) calls `sweepIfLeader` once its own decision is acted
+// on: each other `work: true` repo whose watchdog job files aren't all there, or whose
+// launcher is gone (autostart.ts launcherGone, as otherRelease reads it), gets its
+// pin-following job installed through this release's `bin/risa autostart install --main
+// <repo>`, run in that repo (its launcher then follows the repo's own pin). Files and the
+// injected `run` only: no launchctl or systemctl by name (the autostart host's forms do).
+//
+// A known race, accepted (the PRD's "no lock"): repos pinned to different releases each
+// see their own leader (the first working repo on *their* release), so two watchdogs may
+// sweep one machine. A sweep installs only a missing or gone job, so the two only both
+// install when their ticks overlap, and a second install rewrites the same job.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
-import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, loadConfig, sharedNames } from "../config/config.ts";
+import { resolve } from "node:path";
+import { configIn, loadConfig, sharedNames } from "../config/config.ts";
 import { autostartHost } from "../config/host.ts";
-import { loadMachineConfig } from "../config/machine.ts";
-import type { Machine } from "../config/machine.ts";
-import { HERE, jobOf, risaBin, runsRelease } from "./autostart.ts";
+import { loadMachineConfig, type Machine } from "../config/machine.ts";
+import { HERE, launcherGone, risaBin, runsRelease } from "./autostart.ts";
 
 export type SweepLine = { repo: string; job: "ok" | "installed" | "failed"; line: string };
 export type Run = (
@@ -30,51 +35,61 @@ const defaultRun: Run = (cmd, args, opts) => {
   };
 };
 
-type Job = { kind: "launchd" | "systemd"; file: string; text: string | null };
+type Job = { kind: "launchd" | "systemd"; file: string; text: string | null; missing: string[] };
 
-/** REPO's watchdog job on this host: its file's path and text (null when missing). Throws when REPO has no readable config or the host is unknown. */
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/**
+ * REPO's watchdog job on this host: its first file's path and text (null when missing)
+ * and every file of it that is missing (systemd's .service and .timer). Throws when REPO
+ * has no config, two (configIn's ConfigError), an unreadable one, an unknown host or a
+ * job file that can't be read for a reason other than its absence.
+ */
 function jobOfRepo(repo: string, env: NodeJS.ProcessEnv): Job {
-  const path = [join(repo, CONFIG_DIR, CONFIG_FILE), join(repo, CONFIG_NAME)].find((f) => existsSync(f));
+  const path = configIn(repo);
   if (!path) throw new Error(`no project config in ${repo}`);
   const label = sharedNames(loadConfig({ path, env }).config).launchdLabel;
   const host = autostartHost(env);
-  const file = host.filesOf(label)[0];
-  let text: string | null = null;
-  try {
-    text = readFileSync(file, "utf8");
-  } catch (e) {
-    // fallback: none installed
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
-  }
-  return { kind: host.kind, file, text };
+  const files = host.filesOf(label);
+  const missing = files.filter((f) => !existsSync(f));
+  const text = missing.includes(files[0]) ? null : readFileSync(files[0], "utf8");
+  return { kind: host.kind, file: files[0], text, missing };
 }
 
 const working = (machine: Machine | null) => (machine?.repos ?? []).filter((r) => r.work === true);
 
 /**
  * Whether MAIN's watchdog leads the machine: it is the first `work: true` repo of
- * MACHINE whose installed job runs this release (TOOL's). Reads the job files.
+ * MACHINE whose installed job runs this release (TOOL's). Reads the job files; a repo
+ * whose job can't be read isn't the leader, and says why on OUT.
  */
 export function leads(
   main: string,
   machine: Machine | null,
-  { env = process.env, tool = HERE }: { env?: NodeJS.ProcessEnv; tool?: string } = {},
+  {
+    env = process.env,
+    tool = HERE,
+    out = (l: string) => console.error(l),
+  }: { env?: NodeJS.ProcessEnv; tool?: string; out?: (line: string) => void } = {},
 ): boolean {
   for (const r of working(machine)) {
+    let j: Job;
     try {
-      const j = jobOfRepo(r.path, env);
-      if (j.text !== null && runsRelease(j.kind, j.text, tool, env.HOME || homedir()))
-        return resolve(r.path) === resolve(main);
-    } catch {
-      // fallback: a repo whose job can't be read isn't the leader
+      j = jobOfRepo(r.path, env);
+    } catch (e) {
+      out(`sweep: ${r.path}: can't read its watchdog job, so it can't lead (${message(e)})`);
+      continue;
     }
+    if (j.text !== null && runsRelease(j.kind, j.text, tool, env.HOME || homedir()))
+      return resolve(r.path) === resolve(main);
   }
   return false;
 }
 
 /**
- * For each `work: true` repo but MAIN: ok when its job file exists and its launcher is
- * there, else install it with RUN. One result per repo; never throws.
+ * For each `work: true` repo but MAIN: ok when its job files are all there and its
+ * launcher isn't gone, else install it with RUN. One result per repo; an install or a
+ * failure is one line on OUT (an ok repo is quiet). Never throws.
  */
 export function sweep({
   main,
@@ -91,42 +106,67 @@ export function sweep({
   machine?: Machine | null;
   tool?: string;
 }): SweepLine[] {
-  const results: SweepLine[] = [];
   let repos: Machine["repos"];
   try {
     repos = working(machine === undefined ? loadMachineConfig({ env }) : machine);
   } catch (e) {
-    const line = `sweep: can't read the machine config (${e instanceof Error ? e.message : String(e)})`;
+    const line = `sweep: can't read the machine config (${message(e)})`;
     out(line);
     return [{ repo: main, job: "failed", line }];
   }
+  const results: SweepLine[] = [];
   for (const r of repos) {
     if (resolve(r.path) === resolve(main)) continue;
     const res = one(r.path, env, run, tool);
-    out(res.line);
+    if (res.job !== "ok") out(res.line);
     results.push(res);
   }
   return results;
+}
+
+/**
+ * The watchdog's step: the machine config read, then `sweep` when MAIN `leads`. Null
+ * when MAIN doesn't lead (nothing run); every failure is a line on OUT. Never throws.
+ */
+export function sweepIfLeader({
+  main,
+  env = process.env,
+  run = defaultRun,
+  out = () => {},
+  tool = HERE,
+}: {
+  main: string;
+  env?: NodeJS.ProcessEnv;
+  run?: Run;
+  out?: (line: string) => void;
+  tool?: string;
+}): SweepLine[] | null {
+  let machine: Machine | null;
+  try {
+    machine = loadMachineConfig({ env });
+  } catch (e) {
+    out(`sweep: nothing swept this tick: can't read the machine config (${message(e)})`);
+    return null;
+  }
+  if (!leads(main, machine, { env, tool, out })) return null;
+  return sweep({ main, env, run, out, machine, tool });
 }
 
 function one(repo: string, env: NodeJS.ProcessEnv, run: Run, tool: string): SweepLine {
   const fail = (why: string): SweepLine => ({ repo, job: "failed", line: `sweep: ${repo}: ${why}` });
   try {
     const j = jobOfRepo(repo, env);
-    const entry = j.text === null ? null : jobOf(j.kind, j.text)?.entry;
-    if (j.text !== null && !(entry && !existsSync(entry)))
+    const gone = j.text !== null && launcherGone(j.kind, j.text);
+    if (!j.missing.length && !gone)
       return { repo, job: "ok", line: `sweep: ${repo}: the watchdog job is installed` };
     const r = run(risaBin(tool), ["autostart", "install", "--main", repo], { cwd: repo, env });
     if (r.status !== 0)
       return fail(
         `installing the watchdog job failed (exit ${r.status ?? "none"}): ${r.out.split("\n").pop() ?? ""}`.trim(),
       );
-    return {
-      repo,
-      job: "installed",
-      line: `sweep: ${repo}: installed the watchdog job (${j.text === null ? "none was there" : "its launcher was gone"})`,
-    };
+    const why = gone ? "its launcher was gone" : `${j.missing.join(", ")} missing`;
+    return { repo, job: "installed", line: `sweep: ${repo}: installed the watchdog job (${why})` };
   } catch (e) {
-    return fail(e instanceof Error ? e.message : String(e));
+    return fail(message(e));
   }
 }
