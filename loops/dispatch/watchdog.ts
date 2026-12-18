@@ -35,7 +35,9 @@
 //
 // A failed recover backs off (10, 20, then every 30 minutes) and only the first
 // failure of an incident files recover's report (RISA_RECOVER_REPORT=off for
-// the rest); a healthy tick or a good recover ends the incident. recover exiting
+// the rest); a healthy tick or a good recover ends the incident. While the machine's incident
+// record is open (incident.ts quiet: ~/.risa/incident.json), no recover reports at all: the
+// leader's incident tick, run after its sweep, files one report for the machine (RISA-4351). recover exiting
 // 75 means another one runs: no failure.
 //
 // The restart cap: every recover it runs, good or failed, is a dispatcher restart (`restarts`,
@@ -771,13 +773,16 @@ async function main() {
   }
   if (act.action === "recover" && code === null) {
     const recover = env.RISA_RECOVER_BIN || join(here, "..", "commands/recover.sh");
+    // An open incident (RISA-4351) reports for the whole machine: this recover files none.
+    const { quiet } = await import("./incident.ts");
+    const quietNow = quiet({ env, now: nowOf(env), bootAt: facts.bootAt });
     // stderr kept for the cap's ask (its "Didn't recover" lines) and passed on to the log.
     const r = spawnSync(recover, ["--unattended"], {
       cwd: mainDir,
       stdio: ["ignore", "inherit", "pipe"],
       encoding: "utf8",
       maxBuffer: 16 * 1024 * 1024,
-      env: { ...env, ...(act.report ? {} : { RISA_RECOVER_REPORT: "off" }) },
+      env: { ...env, ...(act.report && !quietNow ? {} : { RISA_RECOVER_REPORT: "off" }) },
     });
     if (r.stderr) process.stderr.write(r.stderr);
     failed = failedLinesOf(r.stderr ?? "");
@@ -793,7 +798,11 @@ async function main() {
   // The machine sweep (RISA-4350), last, so its installs never hold back this project's own
   // recover: the leader keeps every working project's watchdog job; one line each, never a stop.
   const { sweepIfLeader } = await import("./machine-sweep.ts");
-  sweepIfLeader({ main: mainDir, env, out: (l) => console.log(`${stamp(nowOf(env))} ${l}`) });
+  const log = (l: string) => console.log(`${stamp(nowOf(env))} ${l}`);
+  if (sweepIfLeader({ main: mainDir, env, out: log }) === null) return;
+  // The leader's incident tick (RISA-4351): one report per incident, one ask for what stays down.
+  const { tick } = await import("./incident.ts");
+  await tick({ main: mainDir, env, out: log, now: nowOf(env), bootAt: facts.bootAt });
 }
 
 if (isMain(import.meta.url)) {
