@@ -217,21 +217,29 @@ function agentsStrict(env: NodeJS.ProcessEnv): unknown {
 const ROWS_TTL_MS = 2000;
 /** How long it serves the records of its own pass (one readRecords), which may be slow over many. */
 const PASS_TTL_MS = 60_000;
-const rowsRead = new Map<string, { at: number; rows?: unknown; error?: unknown }>();
+/** The filter of a read that names none: the rows as read. */
+const asRead = (rows: unknown): unknown => rows;
+/** Each config folder's reads, one a filter (RISA-4090): a read through one filter never serves another's. */
+const rowsRead = new Map<
+  string,
+  Map<(rows: unknown) => unknown, { at: number; rows?: unknown; error?: unknown }>
+>();
 
 /**
- * agentsStrict through FILTER, its result (rows or failure) kept per config folder: ROWS_TTL_MS,
- * or PASS_TTL_MS for a record of the pass it was made in (PASS, its start). A read made before
- * SINCE is not used.
+ * agentsStrict through FILTER, its result (rows or failure) kept per config folder and filter:
+ * ROWS_TTL_MS, or PASS_TTL_MS for a record of the pass it was made in (PASS, its start). A read
+ * made before SINCE is not used.
  */
 function agentsCached(
   env: NodeJS.ProcessEnv,
   since?: number,
   pass?: number,
-  filter: (rows: unknown) => unknown = (r) => r,
+  filter: (rows: unknown) => unknown = asRead,
 ): unknown {
   const key = env.CLAUDE_CONFIG_DIR ?? "";
-  let hit: { at: number; rows?: unknown; error?: unknown } | undefined = rowsRead.get(key);
+  let byFilter = rowsRead.get(key);
+  if (!byFilter) rowsRead.set(key, (byFilter = new Map()));
+  let hit = byFilter.get(filter);
   const ttl = hit && pass !== undefined && hit.at >= pass ? PASS_TTL_MS : ROWS_TTL_MS;
   if (!hit || Date.now() - hit.at > ttl || (since !== undefined && hit.at < since)) {
     hit = { at: Date.now() };
@@ -240,7 +248,7 @@ function agentsCached(
     } catch (e) {
       hit.error = e;
     }
-    rowsRead.set(key, hit);
+    byFilter.set(filter, hit);
   }
   if (hit.error) throw hit.error;
   return hit.rows;

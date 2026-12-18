@@ -143,7 +143,8 @@
 // its own headless launch is still in flight: it waits for that record, RISA-3063),
 // printing a line and exiting WAIT_ENDED_EXIT, so an ended session's background wait never
 // polls on nor takes mail (RISA-2744); a record
-// it can't read or a ps call that fails keeps it waiting, with a stderr line (RISA-2788, RISA-2803).
+// it can't read or a ps call that fails keeps it waiting, with a stderr line (RISA-2788, RISA-2803),
+// and so does a headless session's running pid the daemon lists no row for, up to HUSK_MS (RISA-4352).
 // A wait whose shell is gone (orphanTest: its parent pid changed, as when a session's
 // background task is stopped and its node child left running) stops the same way, taking
 // nothing: else it took its live session's mail, stamped it shown and printed it where no
@@ -289,6 +290,15 @@ export const WATCH_SETTLE_POLL_MS = 250;
  * record, or exits, within the row wait.
  */
 export const PENDING_MS = 120_000;
+
+/**
+ * How long a wait goes on for a session read as dead while the process it last read still runs
+ * (RISA_WAIT_HUSK_SEC overrides, in seconds): the shared reader takes a headless session's
+ * running pid with no row in Claude Code's daemon for a husk (RISA-3458), but the daemon's rows
+ * flap: on 2026-12-17 at 18:35Z the coordinator's wait stopped as "ended" while the session ran,
+ * read live again a minute later (RISA-4352). Five minutes: the outage the card rides out.
+ */
+export const HUSK_MS = 300_000;
 
 /**
  * A machine config peer by its store name (and its config's name), with whether its config has `inbox` and
@@ -1656,7 +1666,10 @@ export type LiveCheck = (() => boolean) & { who: () => Who | null };
  * wait going, that pid then probed on each pass (its start fixed) and the daemon asked again
  * once it goes (RISA-3321), all by the shared reader (sessions.ts liveState, RISA-3329). A record that can't be read, or a ps or daemon call that fails
  * (processProbe's `unknown`), keeps the wait going and says so on stderr once per distinct
- * cause (RISA-2803). Reads the pid only for a record not marked ended; never acts on any process.
+ * cause (RISA-2803). A headless session read dead while the process it last read still runs (the
+ * reader's husk: no daemon row) keeps the wait going too, saying so once, until it has read so
+ * for HUSK_MS (DEPS.huskMs; RISA_WAIT_HUSK_SEC in ENV): the daemon's rows flap (RISA-4352).
+ * Reads the pid only for a record not marked ended; never acts on any process.
  * The check's `who()` is the session it fixed, `{ session, started }`, once its record is read
  * with a `started` (else null): a wait whose caller had no record at its start keys its shown
  * stamps on it then, never on any reader's `deliveredAt` (RISA-3185).
@@ -1672,9 +1685,11 @@ export function waitedSessionLive(
     inFlight?: (sessions: string, name: string, launchId: string) => boolean;
     now?: () => number;
     daemon?: typeof daemonPid;
+    huskMs?: number;
   } = {},
 ): LiveCheck | null {
   if (!who?.session) return null;
+  const huskSec = Number(env.RISA_WAIT_HUSK_SEC);
   const {
     read = readRecordStrict,
     probe = processProbe,
@@ -1682,8 +1697,13 @@ export function waitedSessionLive(
     inFlight = (s: string, n: string, id: string) => launchInFlight(s, n, id, { warn }),
     now: clock = Date.now,
     daemon = daemonPid,
+    huskMs = Number.isFinite(huskSec) && huskSec >= 0 && env.RISA_WAIT_HUSK_SEC !== ""
+      ? huskSec * 1000
+      : HUSK_MS,
   } = deps;
   let moved: { pid: number; startedMs: number } | null = null;
+  /** When the session was first read dead while its last pid still ran; null while it reads live. */
+  let huskSince: number | null = null;
   const sessions = sessionsDirOf(main, env);
   const launchId = env.RISA_SESSION_ID || "";
   const said = new Set<string>();
@@ -1758,7 +1778,15 @@ export function waitedSessionLive(
       note(s.cause);
       return true;
     }
-    if (s.state === "dead") return false;
+    if (s.state === "dead") {
+      // A headless session whose process still runs: the daemon's row may only have flapped (HUSK_MS).
+      if (!isHeadless(record) || probe(read.pid, Date.now()).state !== "running") return false;
+      huskSince ??= clock();
+      if (clock() - huskSince >= huskMs) return false;
+      note(`Claude Code lists no session for its running pid ${read.pid}`);
+      return true;
+    }
+    huskSince = null;
     moved = s.pid !== record.pid ? { pid: s.pid, startedMs: s.startedMs } : null;
     return true;
   };

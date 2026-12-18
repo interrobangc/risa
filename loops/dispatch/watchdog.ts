@@ -790,6 +790,10 @@ async function main() {
   // Seen running: a live lock that isn't stuck (a stuck one's decision names it to stop).
   const running = facts.dispatcher.lock === "live" && d.stop === undefined;
   writeState(p.state, { ...nextState(state, act, code, nowOf(env), { running, failed }), lastLine: line });
+  // The machine sweep (RISA-4350), last, so its installs never hold back this project's own
+  // recover: the leader keeps every working project's watchdog job; one line each, never a stop.
+  const { sweepIfLeader } = await import("./machine-sweep.ts");
+  sweepIfLeader({ main: mainDir, env, out: (l) => console.log(`${stamp(nowOf(env))} ${l}`) });
 }
 
 if (isMain(import.meta.url)) {

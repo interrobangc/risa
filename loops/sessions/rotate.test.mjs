@@ -4,8 +4,9 @@
 // rotate-self (--self and the inbox session) and rm-done (`pnpm prd rm`'s done
 // flag), split so Vitest's workers spread them.
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   briefProblem,
@@ -19,6 +20,8 @@ import {
   handOverGo,
   standingClose,
 } from "./rotate.ts";
+import { claudeSessionId, resumedRecord } from "./sessions.ts";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { readGoes, spendGo, writeGo } from "../dispatch/wave-min.ts";
 import { pick } from "../dispatch/dispatch-pick.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
@@ -620,6 +623,71 @@ describe("pnpm prd rotate", { timeout: scaledWait(60_000) }, () => {
       expect(r.stdout).toContain("mid-wave (the agents of w-3 end too)");
       await rotatedInto("prd-w");
     });
+  });
+});
+
+describe("rotate --self's caller resumed under a new pid (RISA-4166)", () => {
+  const ID = "0d5c1f6e-7a2b-4c3d-9e8f-112233445566";
+  const SESSIONS = fileURLToPath(new URL("./sessions.ts", import.meta.url));
+
+  it("finds the record of the live claude's session id, never another's", () => {
+    expect(claudeSessionId(`claude --resume ${ID} --bg`, {})).toBe(ID);
+    expect(claudeSessionId("claude --bg", { CLAUDE_CODE_SESSION_ID: ID })).toBe(ID);
+    const records = [
+      { name: "backlog", record: { pid: 10, kind: "backlog", sessionId: ID } },
+      { name: "inbox", record: { pid: 11, kind: "inbox", sessionId: "other" } },
+    ];
+    const live = (/** @type {{ pid?: number }} */ r) => r.pid === 11 || r.pid === 99;
+    expect(resumedRecord(99, ID, records, live)).toEqual({ name: "backlog" });
+    expect(resumedRecord(99, "another", records, live)).toEqual({ none: true });
+  });
+
+  /** `sessions.ts caller` from a stub claude run as `--resume ID`, with SESSIONS_DIR's records. */
+  const caller = (/** @type {Record<string, unknown>} */ record) => {
+    const tmp = realpathSync(testTempDir("caller-resumed-"));
+    const work = join(tmp, "work");
+    const sessionsDir = join(tmp, ".loops", ".sessions");
+    mkdirSync(work, { recursive: true });
+    mkdirSync(sessionsDir, { recursive: true });
+    const file = join(sessionsDir, "backlog.json");
+    // The record's dir is elsewhere, so only the session id can tie it to the claude.
+    const base = {
+      pid: 1,
+      kind: "backlog",
+      topic: "t",
+      dir: join(tmp, "elsewhere"),
+      started: "2026-11-29T10:00:00Z",
+    };
+    writeFileSync(file, JSON.stringify({ ...base, ...record }));
+    const stub = join(tmp, "claude-stub");
+    // Not the script's last command, so bash forks node and stays its parent: the ancestor claude.
+    writeFileSync(stub, `#!/bin/bash\ncd "$1" && node "$2" caller\ns=$?\necho "pid $$" >&2\nexit $s\n`);
+    chmodSync(stub, 0o755);
+    const r = runGroup("bash", [stub, work, SESSIONS, "--resume", ID], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        RISA_CLAUDE_BIN: stub,
+        RISA_SESSIONS_DIR: sessionsDir,
+        CLAUDE_CODE_SESSION_ID: "",
+      },
+      limit: 60,
+    });
+    const pid = Number(/pid (\d+)/.exec(String(r.stderr))?.[1]);
+    return { status: r.status, pid, after: JSON.parse(readFileSync(file, "utf8")) };
+  };
+
+  it("takes the record of its session id, its pid updated to the live claude's", () => {
+    const r = caller({ sessionId: ID });
+    expect(r.status).toBe(0);
+    expect(r.pid).toBeGreaterThan(1);
+    expect(r.after.pid).toBe(r.pid);
+  });
+
+  it("still refuses when the record names another session", () => {
+    const r = caller({ sessionId: "1d5c1f6e-7a2b-4c3d-9e8f-112233445566" });
+    expect(r.status).toBe(1);
+    expect(r.after.pid).toBe(1);
   });
 });
 

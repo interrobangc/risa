@@ -435,4 +435,99 @@ if (a[0] === "--bg") {
       expect(r.stderr).toMatch(/slice w-2: waiting up to 1s for a slice slot/);
     });
   });
+
+  describe("the brief and a failed launch (RISA-4104, RISA-4103)", () => {
+    const briefsDir = () => join(loops, ".briefs");
+    const putBrief = (/** @type {string} */ name) => {
+      mkdirSync(briefsDir(), { recursive: true });
+      const file = join(briefsDir(), `${name}.md`);
+      writeFileSync(file, "Brief: the notes are in the store.\n");
+      return file;
+    };
+    const strays = () => readdirSync(briefsDir()).filter((f) => f.endsWith(".rotating"));
+    /** session.sh's headless start of backlog-lab, in the main checkout. */
+    const headless = (/** @type {Record<string, string>} */ extra = {}) =>
+      runGroup(
+        "bash",
+        [
+          scripts("sessions/session.sh"),
+          "backlog-lab",
+          "--kind",
+          "backlog",
+          "--headless",
+          "--",
+          "--model",
+          "sonnet",
+          "--remote-control",
+          "backlog-lab",
+          "x",
+        ],
+        { cwd: main, encoding: "utf8", env: { ...env, ...extra } },
+      );
+
+    it("a headless launch that fails keeps the brief; one that succeeds drops it", () => {
+      const brief = putBrief("backlog-lab");
+      const failed = headless({ STUB_BG: "fail" });
+      expect(failed.status).not.toBe(0);
+      expect(existsSync(brief)).toBe(true);
+      const ok = headless();
+      expect(ok.status, ok.stderr).toBe(0);
+      expect(existsSync(brief)).toBe(false);
+    });
+
+    it("a tab start drops the brief once its record is written", async () => {
+      const brief = putBrief("backlog");
+      const s = start(
+        "bash",
+        [
+          scripts("sessions/session.sh"),
+          "backlog",
+          "--",
+          "--model",
+          "sonnet",
+          "--remote-control",
+          "backlog",
+          "x",
+        ],
+        { STUB_MODE: "wait", STUB_NAME: "backlog" },
+      );
+      await until(() => existsSync(join(state, "ready")));
+      expect(existsSync(brief)).toBe(false);
+      process.kill(stubPid(), "SIGTERM");
+      await s.done;
+    });
+
+    for (const failing of [true, false]) {
+      it(`a rotate-into whose start ${failing ? "fails" : "succeeds"} leaves no .rotating copy`, async () => {
+        const s = start(
+          "bash",
+          [
+            scripts("sessions/session.sh"),
+            "backlog",
+            "--",
+            "--model",
+            "sonnet",
+            "--remote-control",
+            "backlog",
+            "x",
+          ],
+          { STUB_MODE: "wait", STUB_NAME: "backlog" },
+        );
+        await until(() => existsSync(join(state, "ready")));
+        const pid = stubPid();
+        const brief = putBrief("backlog");
+        const r = runLine(
+          `cd ${main} && ${scripts("sessions/rotate-into.sh")} backlog ${pid} --brief ${brief}`,
+          {
+            STUB_NAME: "backlog",
+            ...(failing ? { STUB_BG: "fail" } : {}),
+          },
+        );
+        await s.done;
+        expect(r.status, r.stderr).toBe(failing ? 1 : 0);
+        expect(existsSync(brief)).toBe(failing);
+        expect(strays()).toEqual([]);
+      });
+    }
+  });
 });
