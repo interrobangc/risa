@@ -6,9 +6,11 @@
 // PRs (#7 prd/throwaway-x, #8 prd/throwaway-y), a merge pushing the branch to origin's
 // dev and logging it; the stubbed CI is wrapped to log each requested run's commit.
 // Landings that run together go through one runGroup'd driver script.
+// A landing is hundreds of process starts in a row, so the stubs here start as few as they
+// can: the sync is one git merge, and gh answers in bash what needs no node (RISA-4660).
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadConfig } from "../config/config.ts";
@@ -39,7 +41,9 @@ usePreparedLandRepo(
     writeFileSync(join(root, "gh-ci-wrap.mjs"), WRAP);
     writeFileSync(join(root, "fixture.json"), JSON.stringify({ byCommit: {}, requested: green }));
     writeFileSync(join(repo, ".git", "info", "exclude"), ".loops/\nto-test/\n");
-    commit({ [SHARED]: LINES, "web/x.test.ts": "t" }, "a shared file");
+    // No commit, fetch or merge starts git's own housekeeping.
+    git("config", "maintenance.auto", "false");
+    commit({ [SHARED]: LINES, "web/x.test.ts": "t", "bin/risa": RISA }, "a shared file");
     git("push", "-q", "origin", "dev");
   },
   { queue: true },
@@ -53,6 +57,14 @@ const LIMIT = Math.floor((0.9 * TEST_MS) / 1000);
 /** Tries every EVERY ms that last MS, scaled: a script's wait on another landing. */
 const tries = (ms, every) => Math.ceil(scaledWait(ms) / every);
 
+// The launcher land's sync runs: the merge alone. The sync itself, and what land says of one
+// that stops, are land-unsynced-sync.test.mjs's.
+const RISA = `#!/usr/bin/env bash
+[[ $* == "--no-pin sync --force" ]] || { echo "unexpected risa $*" >&2; exit 1; }
+exec git merge -q --no-ff -m "chore(throwaway): merge dev" dev
+`;
+
+// A list of every run is empty, with no node start, unless a hold has the call wait (WRAP).
 const GH = `#!/usr/bin/env bash
 branch_of() { case $1 in 7) echo prd/throwaway-x ;; 8) echo prd/throwaway-y ;; esac; }
 case "$1 $2" in
@@ -62,45 +74,51 @@ case "$1 $2" in
   "pr merge") b=$(branch_of "$3"); git push -q origin "$b:dev" || exit 1; echo "$b" >> "$GH_MERGE_LOG" ;;
   "pr view") if [[ " $* " != *" state "* ]]; then echo "https://example.test/pr/$3"
     elif grep -qx "$(branch_of "$3")" "$GH_MERGE_LOG" 2>/dev/null; then echo MERGED; else echo OPEN; fi ;;
-  "run list" | "run view" | "run download" | "run cancel" | "api -X") exec node "$GH_CI" "$@" ;;
+  "run list") [[ " $* " != *" --commit "* && " $* " != *" --branch "* && -z $CI_HOLD$GATE_HOLD ]] || exec node "$GH_CI" "$@"
+    echo "[]" ;;
+  "run view" | "run download" | "run cancel" | "api -X") exec node "$GH_CI" "$@" ;;
   "pr comment") [[ -z "$CODEX_DIR" ]] || git ls-remote origin "refs/heads/$(branch_of "$5")" | cut -f1 > "$CODEX_DIR/asked-$5" ;;
   "api graphql") for a in "$@"; do [[ $a != number=* ]] || n=\${a#number=}; done
     b=$(branch_of "$n"); head=$(git ls-remote origin "refs/heads/$b" | cut -f1)
-    [[ -z "$CODEX_DIR" ]] || exec node "$CODEX_DIR/pr.mjs" "$n" "$b" "$head"
+    if [[ -n "$CODEX_DIR" ]]; then
+      of=asked; [[ -e "$CODEX_DIR/asked-$n" ]] || of=clean
+      sha=$(<"$CODEX_DIR/$of-$n"); pr=$(<"$CODEX_DIR/$of.json")
+      pr=\${pr//@SHA@/$sha}; printf '%s' "\${pr//@HEAD@/$head}"; exit 0
+    fi
     printf '{"data":{"repository":{"pullRequest":{"number":%s,"url":"https://example.test/pr/%s","state":"OPEN","headRefName":"%s","headRefOid":"%s","reviews":{"nodes":[]},"reviewThreads":{"nodes":[]},"comments":{"nodes":[]},"reactions":{"nodes":[]}}}}}' "$n" "$n" "$b" "$head" ;;
   *) echo "unexpected gh $*" >&2; exit 1 ;;
 esac
 `;
 
-// With $CODEX_DIR set, the PR as Codex left it (pr.mjs): its clean summary on the sha in
-// clean-<n>, until a \`pr comment\` (an "@codex review") writes the head it asked about to
-// asked-<n>; Codex has then reviewed that head, clean, or with one open finding while the
-// file finding exists.
-const CODEX_PR = `import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-const [n, b, head] = process.argv.slice(2);
-const dir = process.env.CODEX_DIR;
-const read = (f) => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), "utf8").trim() : "");
-const asked = read("asked-" + n);
-const sha = asked || read("clean-" + n);
-const at = asked ? "2026-01-02T00:00:00Z" : "2026-01-01T00:00:00Z";
-const codex = { login: "chatgpt-codex-connector" };
-const state = { code_review: { commit_sha: sha, status: "completed" } };
-const comments = sha ? [{ author: codex, body: "<!-- codex-review-state:v1 " + JSON.stringify(state) + " -->", createdAt: at, updatedAt: at }] : [];
-const threads = asked && existsSync(join(dir, "finding"))
-  ? [{ id: "T1", isResolved: false, isOutdated: false, path: "web/s.ts", line: 1, comments: { nodes: [{ author: codex, body: "P1 a bug", url: "https://example.test/t1" }] } }]
-  : [];
-const pr = { number: Number(n), url: "https://example.test/pr/" + n, state: "OPEN", headRefName: b, headRefOid: head,
-  reviews: { nodes: [] }, reviewThreads: { nodes: threads }, comments: { nodes: comments }, reactions: { nodes: [] } };
-process.stdout.write(JSON.stringify({ data: { repository: { pullRequest: pr } } }));
-`;
+// With $CODEX_DIR set, PR #7 as Codex left it: clean.json, its clean summary on the sha in
+// clean-7, until a `pr comment` (an "@codex review") writes the head it asked about to
+// asked-7; then asked.json, Codex having reviewed that head, clean or with one open finding.
+// gh fills in @SHA@ (the reviewed sha) and @HEAD@ (the PR's head).
+const codexPr = (at, finding = false) => {
+  const codex = { login: "chatgpt-codex-connector" };
+  const state = JSON.stringify({ code_review: { commit_sha: "@SHA@", status: "completed" } });
+  const body = `<!-- codex-review-state:v1 ${state} -->`;
+  const bug = { author: codex, body: "P1 a bug", url: "https://example.test/t1" };
+  const thread = { id: "T1", isResolved: false, isOutdated: false, path: SHARED, line: 1 };
+  const pullRequest = {
+    number: 7,
+    url: "https://example.test/pr/7",
+    state: "OPEN",
+    headRefName: "prd/throwaway-x",
+    headRefOid: "@HEAD@",
+    reviews: { nodes: [] },
+    reviewThreads: { nodes: finding ? [{ ...thread, comments: { nodes: [bug] } }] : [] },
+    comments: { nodes: [{ author: codex, body, createdAt: at, updatedAt: at }] },
+    reactions: { nodes: [] },
+  };
+  return JSON.stringify({ data: { repository: { pullRequest } } });
+};
 
 // The stubbed CI, wrapped: a read of the requested run's verdict (run 902) logs that
 // run's commit. With CI_HOLD set, once a merge is logged any CI call waits for that file
 // (the first landing's install step writes it), so the second's merge can't pass the
 // first's install. With GATE_HOLD set, every CI call waits for that file. With QUEUE_DROP set, that read deletes every queue entry first.
-const WRAP = `import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+const WRAP = `import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 const args = process.argv.slice(2);
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const { CI_HOLD, GATE_HOLD, GH_MERGE_LOG } = process.env;
@@ -114,10 +132,10 @@ if (read && process.env.QUEUE_DROP) {
   writeFileSync(file, JSON.stringify({ ...q, entries: [] }));
   rmSync(file + ".lock", { recursive: true, force: true });
 }
-const r = spawnSync(process.execPath, [process.env.GH_CI_REAL, ...args], { stdio: "inherit" });
-if (r.status === 0 && read)
+// In this process: a call GH_CI refuses exits there, logging nothing.
+await import(process.env.GH_CI_REAL);
+if (read)
   appendFileSync(process.env.GH_REQUEST_LOG, readFileSync(process.env.GH_CI_FIXTURE + ".902", "utf8") + "\\n");
-process.exit(r.status ?? 1);
 `;
 
 // The install stub: it copies the queue file as the install starts, then waits (at most
@@ -222,20 +240,20 @@ const localBranch = (name, files) => {
   commit(files, `work on ${name}`);
   git("checkout", "-q", "dev");
 };
-/** Commit FILES to origin's dev from a clone of its own (the main checkout's dev stays);
- * with push false, only commit it there (`git -C "$R/elsewhere" push -q origin HEAD:dev` later). */
+/** Commit FILES to origin's dev from a clone of its own, its index alone checked out (the main
+ * checkout's dev stays); with push false, only commit it there (`git -C "$R/elsewhere" push -q origin HEAD:dev` later). */
 const toOrigin = (files, msg = "elsewhere", push = true) => {
   const clone = join(root, "elsewhere");
-  if (!existsSync(clone)) {
-    execFileSync("git", ["clone", "-q", join(root, "origin.git"), clone]);
-    execFileSync("git", ["-C", clone, "config", "user.email", "t@example.com"]);
-    execFileSync("git", ["-C", clone, "config", "user.name", "T"]);
+  const there = (...args) => execFileSync("git", ["-C", clone, ...args]);
+  execFileSync("git", ["clone", "-qn", join(root, "origin.git"), clone]);
+  there("read-tree", "HEAD");
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(clone, path)), { recursive: true });
+    writeFileSync(join(clone, path), text);
   }
-  execFileSync("git", ["-C", clone, "pull", "-q", "origin", "dev"]);
-  for (const [path, text] of Object.entries(files)) writeFileSync(join(clone, path), text);
-  execFileSync("git", ["-C", clone, "add", "-A"]);
-  execFileSync("git", ["-C", clone, "commit", "-qm", msg]);
-  if (push) execFileSync("git", ["-C", clone, "push", "-q", "origin", "HEAD:dev"]);
+  there("add", "--", ...Object.keys(files));
+  there("-c", "user.email=t@example.com", "-c", "user.name=T", "commit", "-qm", msg);
+  if (push) there("push", "-q", "origin", "HEAD:dev");
 };
 
 describe("landing/land.sh in the landing queue: prd/ landings", () => {
@@ -456,11 +474,13 @@ wait`,
 
 describe("landing/land.sh in the landing queue: a sync at the head stales Codex's clean verdict (RISA-2245)", () => {
   const codexDir = () => join(root, "codex");
-  /** prd/throwaway-x, Codex clean on CLEAN (its tip by default), and origin's dev moved under its file. */
-  const staled = (clean) => {
+  /** prd/throwaway-x, Codex clean on CLEAN (its tip by default), and origin's dev moved under its file;
+   * the review land asks for then has a FINDING, or is clean. */
+  const staled = ({ clean, finding = false } = {}) => {
     const tip = prdBranch("throwaway-x", { [SHARED]: LINES.replace("a\n", "x\n") });
     mkdirSync(codexDir());
-    writeFileSync(join(codexDir(), "pr.mjs"), CODEX_PR);
+    writeFileSync(join(codexDir(), "clean.json"), codexPr("2026-01-01T00:00:00Z"));
+    writeFileSync(join(codexDir(), "asked.json"), codexPr("2026-01-02T00:00:00Z", finding));
     writeFileSync(join(codexDir(), "clean-7"), clean ?? tip);
     toOrigin({ [SHARED]: LINES.replace("h\n", "o\n") }, "merged elsewhere");
     return tip;
@@ -482,8 +502,7 @@ describe("landing/land.sh in the landing queue: a sync at the head stales Codex'
   });
 
   it("refuses on a finding in that review, naming the step, and merges nothing", () => {
-    staled();
-    writeFileSync(join(codexDir(), "finding"), "");
+    staled({ finding: true });
     const r = landX();
     expect(r.status, out(r)).not.toBe(0);
     expect(existsSync(asked())).toBe(true);
@@ -495,7 +514,7 @@ describe("landing/land.sh in the landing queue: a sync at the head stales Codex'
   });
 
   it("refuses a verdict already stale before the sync as before, asking Codex nothing", () => {
-    staled(git("rev-parse", "dev"));
+    staled({ clean: git("rev-parse", "dev") });
     const r = landX();
     expect(r.status, out(r)).not.toBe(0);
     expect(r.stderr).toMatch(/Codex's verdict on PR #7 isn't clean \(codex: stale/);

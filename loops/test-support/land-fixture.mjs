@@ -24,7 +24,7 @@ import { afterAll, afterEach, beforeAll, beforeEach } from "vitest";
 import { useCompileCache } from "./compile-cache.ts";
 import { FIXTURE_CONFIG, sampleFoldersConfig } from "./config-fixture.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
-import { copyFixture, removeTemp, runGroup, spawnGroup, tempDir } from "./test-temp.mjs";
+import { copyFixture, removeTemp, runGroup, runShort, spawnGroup, tempDir } from "./test-temp.mjs";
 import { ENTRY_POINTS, backlogFiles, copyBacklog } from "./test-backlog-files.mjs";
 
 const HERE = new URL("..", import.meta.url).pathname;
@@ -32,10 +32,11 @@ const HERE = new URL("..", import.meta.url).pathname;
 export let root, repo, config;
 /** With useLandRepo({ queue: true }), each test's landing queue file (RISA_LAND_QUEUE_FILE). */
 export let queueFile;
-// Each child runs in a process group of its own, bounded (runGroup), so a hung git or
-// a killed worker leaves nothing behind; exec throws on a failure, naming it (RISA-1687).
+// Each child runs in a process group of its own, bounded (runShort: a short git command needs
+// no watchdog's bash starts, RISA-4660), so a hung git or a killed worker leaves nothing
+// behind; exec throws on a failure, naming it (RISA-1687).
 const exec = (/** @type {string} */ cmd, /** @type {string[]} */ args) => {
-  const r = runGroup(cmd, args, { encoding: "utf8" });
+  const r = runShort(cmd, args, { encoding: "utf8", limit: 120 });
   if (r.status === 0) return String(r.stdout);
   const why = r.error?.message ?? (r.signal ? `killed by ${r.signal}` : `exit ${r.status}`);
   const said = String(r.stderr ?? "").trim();
