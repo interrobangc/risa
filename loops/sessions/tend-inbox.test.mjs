@@ -1,15 +1,17 @@
 // inboxPending: the inbox store lines an ingest would still file. A temp bare repo stands
 // in for the private store and another for the project's origin, as
 // backlog/inbox-ingest.test.mjs makes them; the store's clones and the machine config are
-// the test's own, never ~/.risa.
+// the test's own, never ~/.risa. Then the tender's own box: `tend --done`, and its read failures.
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { storeFor } from "../../backlog/inbox-store-write.ts";
+import { createMessage, markDone, sessionMailbox } from "../asks/messages.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { gather, tendPaths } from "./tend.ts";
 import { inboxPending } from "./tend-inbox.ts";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const BACKLOG = new URL("../../backlog/backlog.mjs", import.meta.url).pathname;
 const IDENTITY = {
@@ -162,5 +164,53 @@ describe("inboxPending", () => {
     expect(calls().filter((c) => / fetch /.test(` ${c} `))).toEqual([]);
     expect(await inboxPending(sample, { fetch: true })).toBe(3);
     expect(calls().filter((c) => / fetch /.test(` ${c} `))).toHaveLength(1);
+  });
+});
+
+describe("the tender's own box", () => {
+  /** A main checkout with its mailboxes in files. */
+  const checkout = () => {
+    const main = join(root, "main");
+    const asks = join(main, ".loops", ".asks");
+    mkdirSync(asks, { recursive: true });
+    mkdirSync(join(main, ".loops", ".sessions"));
+    const env = {
+      ...process.env,
+      RISA_ASKS_DIR: asks,
+      RISA_SESSIONS_DIR: join(main, ".loops", ".sessions"),
+      RISA_MESSAGES_DIR: join(main, ".loops", ".messages"),
+    };
+    return { main, asks, env, box: sessionMailbox(main, "tender", env) };
+  };
+
+  it("tend --done succeeds on a message a reply already marked done, and refuses an unknown id (RISA-4539)", () => {
+    const { env, box } = checkout();
+    const from = { project: "sample", machine: "studio", session: "coordinator" };
+    const { id } = createMessage(box, { from, to: "sample", text: "Check the lanes" });
+    markDone(box, id);
+    const tend = new URL("./tend.ts", import.meta.url).pathname;
+    const done = (which) => runGroup(process.execPath, [tend, "--done", which], { encoding: "utf8", env });
+    const again = done(id);
+    expect(again.status, again.stderr).toBe(0);
+    expect(done("m99").status).toBe(1);
+  });
+
+  it("a read failure is told once over the polls, and again only after a good read (RISA-4524)", async () => {
+    const { asks, env, box } = checkout();
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    onTestFinished(() => said.mockRestore());
+    const poll = () => gather(tendPaths(asks, env), env);
+    const breakBox = () => writeFileSync(box, "not a folder");
+    mkdirSync(join(box, ".."), { recursive: true });
+    breakBox();
+    for (let i = 0; i < 3; i++) expect((await poll()).own).toBeNull();
+    expect(said).toHaveBeenCalledTimes(1);
+    rmSync(box);
+    expect((await poll()).own).not.toBeNull();
+    expect(said).toHaveBeenCalledTimes(1);
+    breakBox();
+    await poll();
+    await poll();
+    expect(said).toHaveBeenCalledTimes(2);
   });
 });

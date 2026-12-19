@@ -10,6 +10,7 @@
 // Its hub calls run in this process (RISA-4586): no Node starts per call.
 
 import {
+  MessageError,
   isShownTo,
   listMessagesHere,
   markDoneHere,
@@ -59,8 +60,19 @@ export const stampShown = async (box: string, ids: string[], who: Who | null): P
   if (ids.length) await markShownHere(box, ids, who);
 };
 
-/** Marks the message ID (`m<n>`, or a bare number) of the tender's box in MAIN done: read. */
+/**
+ * Marks the message ID (`m<n>`, or a bare number) of the tender's box in MAIN done: read. One
+ * already done (`message --reply` marks it, RISA-4539) is returned as it is; an unknown id is refused.
+ */
 export async function tenderDone(main: string, id: string, env: NodeJS.ProcessEnv = process.env) {
   const box = sessionMailbox(main, TENDER, env);
-  return markDoneHere(box, /^\d+$/.test(id) ? `m${id}` : id);
+  const mid = /^\d+$/.test(id) ? `m${id}` : id;
+  try {
+    return await markDoneHere(box, mid);
+  } catch (e) {
+    if (!(e instanceof MessageError)) throw e;
+    const done = (await listMessagesHere(box, { done: true })).find((m) => m.id === mid && m.doneAt);
+    if (!done) throw e;
+    return done;
+  }
 }
