@@ -331,14 +331,23 @@ describe.concurrent("a slice check narrows affected tests past the cap (RISA-146
       expect(readFileSync(join(r.dir, "counts"), "utf8")).toBe("4\n");
     });
 
-    it("runs the Check file and the changed test whatever the load, though they can't fit (RISA-3932)", async (context) => {
-      const r = await run(context, { load: "30" }, () => ({ RISA_CHECK_LIMIT: "10" }));
-      expect(r.affected).toEqual(["src/c.test.mjs", "src/new.test.mjs"]);
+    // 30 s a file at that load against a hard limit of 10 s; then 300 s a file, the two past the
+    // time gate's cutoff (360 s) and within a hard limit of 1200 s.
+    it.for([
+      ["the Check file alone past the hard limit (RISA-4640)", "10", "100", ["src/c.test.mjs"]],
+      ["the changed test too past only the cutoff", "1200", "1000", ["src/c.test.mjs", "src/new.test.mjs"]],
+    ])("runs %s, whatever the load (RISA-3932)", async ([_what, limit, secs, files], context) => {
+      const r = await run(context, { load: "30" }, (dir) => {
+        const log = join(dir, "check-log");
+        writeFileSync(log, readFileSync(log, "utf8").replaceAll("100", String(secs)));
+        return { RISA_CHECK_LIMIT: String(limit) };
+      });
+      expect(r.affected).toEqual(files);
       expect(r.capped).toBe(true);
     });
 
-    // 80 s: c 20 and the five changed tests pass it; they all run, whatever the load (RISA-3932).
-    it("runs every changed test, though they pass the limit, naming the rest", async (context) => {
+    // 80 s: c 20, deep 4, cheap and direct 20 each fit it; hub at 20 and able at 36 don't (RISA-4640).
+    it("runs the changed tests that fit the hard limit, the cheapest first, naming the rest", async (context) => {
       const { dir, state, on } = lane(context);
       const list = ["c", "able", "direct", "cheap", "deep", "hub", "z"]
         .map((n) => `src/${n}.test.mjs`)
@@ -350,10 +359,10 @@ describe.concurrent("a slice check narrows affected tests past the cap (RISA-146
       expect(r.status, r.err).toBe(0);
       expect(r.affected?.[0]).toBe("src/c.test.mjs");
       expect(r.affected?.slice(1).sort()).toEqual(
-        ["able", "cheap", "deep", "direct", "hub"].map((n) => `src/${n}.test.mjs`),
+        ["cheap", "deep", "direct"].map((n) => `src/${n}.test.mjs`),
       );
       expect(existsSync(join(dir, "capped"))).toBe(true);
-      expect(noted(state, list)).toEqual(["src/z.test.mjs"]);
+      expect(noted(state, list)).toEqual(["able", "hub", "z"].map((n) => `src/${n}.test.mjs`));
     });
 
     it.for([
