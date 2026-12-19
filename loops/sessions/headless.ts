@@ -83,7 +83,7 @@
 //       a Codex session (offload-codex-app-server-1): makes the launchId and writes the
 //       driver's spec (codex-driver.ts DriverSpec) to <sessions dir>/.headless/<name>.codex.spec.json,
 //       the only copy, kept for the session's life: the current folder, the session env
-//       settingsFor gives a Claude launch (RISA_SESSION_ID the launchId), the model, the prompt
+//       settingsFor gives a Claude launch (RISA_SESSION_ID the launchId), the model, its role's effort, the prompt
 //       led by agent-cli.ts codexPreface, the kind's context hook (a slice's slice-context.ts)
 //       and its own Stop commands (a slice's hand-off writer) as Codex hooks, Risa's home folders
 //       (agent-cli.ts homeFolders), the main checkout's .loops and .git and the worktree's own
@@ -127,7 +127,7 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { toolCmd } from "../config/config.ts";
 import { ALL_HEADLESS_KINDS, accountsOf, loadMachineConfig } from "../config/machine.ts";
-import { codexPreface, homeFolders, worktreeGitdir } from "./agent-cli.ts";
+import { agentFor, agentRoleOfKind, codexPreface, homeFolders, worktreeGitdir } from "./agent-cli.ts";
 import { codexHooks } from "./codex-hooks.ts";
 import {
   CLAUDE,
@@ -466,6 +466,7 @@ function launchCodex(name: string, kind: string, rest: string[]) {
       // The session env, and the Codex home it runs under: a replacement driver has only the spec.
       env: { ...own, ...(process.env.CODEX_HOME ? { CODEX_HOME: process.env.CODEX_HOME } : {}) },
       model,
+      effort: agentFor(agentRoleOfKind(kind), loadMachineConfig()).effort,
       prompt: `${codexPreface("long")}\n\n${prompt}`,
       hookArgs: codexHooks({ hook: own.RISA_CONTEXT_HOOK as string, stop }).args,
       writable,

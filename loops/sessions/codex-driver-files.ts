@@ -3,6 +3,7 @@
 // driver (codex-driver.ts) and what it imports.
 import { appendFileSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { CodexEffort } from "./agent-cli.ts";
 
 export interface DriverSpec {
   /** The session's name (its record's): the log, and the session its size and usage readings are under. */
@@ -15,6 +16,8 @@ export interface DriverSpec {
   env?: Record<string, string>;
   /** The model; "" or none leaves Codex its own default. */
   model?: string;
+  /** The reasoning effort; none is agent-cli.ts's DEFAULT_EFFORT. */
+  effort?: CodexEffort;
   /** The first turn's text; none leaves the thread idle. */
   prompt?: string;
   /** Risa's hooks (codexHooks's args). */

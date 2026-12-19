@@ -112,7 +112,7 @@ const agentCliMod = (): {
   agentFor: (
     role: string,
     machine: import("../config/machine.ts").Machine | null | undefined,
-  ) => { cli: string; model?: string };
+  ) => { cli: string; model?: string; effort?: string };
   oneShot: (run: Record<string, unknown>) => string[];
   homeFolders: (env?: Record<string, string | undefined>) => string[];
 } => require(fileURLToPath(tsUrl("../sessions/agent-cli.ts")));

@@ -69,7 +69,7 @@ extends = ":workspace"
 "migrations" = "read"
 ```
 
-Start Codex in the worktree with `codex -p prototype`: the worktree is the one folder the profile lets it write besides temp folders. Don't paste the sample into `~/.codex/config.toml`: its first two keys would change every Codex session on the machine.
+Start Codex in the worktree with `codex -p prototype -c model_reasoning_effort=medium`: the worktree is the one folder the profile lets it write besides temp folders. Don't paste the sample into `~/.codex/config.toml`: its first two keys would change every Codex session on the machine.
 
 - **Project folders it must not change are `read`, never `deny`:** a deny stops every process, not only Codex's edits, so the project's check command fails with EPERM on a folder it only reads (it did on `migrations/meta`).
 - **`.env` and `.env.local` files are denied** at any depth of the main checkout and every worktree in its `.loops`. Give any other secret file its own line: Codex can read everything else on the machine, other projects' `.env` files included.

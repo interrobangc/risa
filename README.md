@@ -81,9 +81,9 @@ failure only warns, so each must be safe to repeat). Set `hub`, `sessions` or `i
 only once every project on the machine pins a release that reads it: an older one refuses
 the key.
 
-`agents` runs a role on another agent CLI: `{ "skeptic": { "cli": "codex", "model": "<model>" } }`,
+`agents` runs a role on another agent CLI: `{ "skeptic": { "cli": "codex", "model": "<model>", "effort": "high" } }`,
 for the roles `skeptic`, `review`, `planner`, `slice`, `orchestrator` and `topic-planner`, each `cli` `claude` or `codex` (a `codex`
-entry names its model); a role left out runs on Claude as before. Install Codex and log in
+entry names its model, and may name its reasoning `effort`: `low`, `medium` (the default), `high`, `xhigh`, `max` or `ultra`); a role left out runs on Claude as before. Install Codex and log in
 to it by hand. A Codex skeptic runs read-only; a
 review job also writes the main checkout's `.loops/.lander`, and a `planner` job its `.loops`
 and `.git`: a Codex planner job is refused in a worktree, so start it from the main checkout. The `slice` role builds a topic's slices on Codex, in the background, with the machine's model:
