@@ -471,7 +471,9 @@ export function gather(
       parked: memory.parked,
       rows,
       worktrees,
-      landed: readBacklog ? withItemsLanded(p.main, landedTopics(p.main, [...candidates])) : {},
+      landed: readBacklog
+        ? withItemsLanded(p.main, landedTopics(p.main, [...candidates], undefined, { rows }))
+        : {},
       sessions: [
         ...records.map((r) => ({
           name: r.name,

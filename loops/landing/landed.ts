@@ -24,7 +24,12 @@
 //     as a child so nothing here imports backlog/): { [topic]: { sha } }. A plan with no
 //     slice table left (RISA-1197: a close-out that rewrote _Status_ and dropped
 //     it, or removed the plan) counts as finished once a landing brought code:
-//     a landing of the plan alone doesn't.
+//     a landing of the plan alone doesn't. A branch with no commits of its own (the
+//     dispatcher restarted the topic once its landed branch was gone, RISA-4519) is
+//     read from the trunk (restartedLanding): landed only when the trunk holds its
+//     slices, every planned one is finished, no item is left, not even a triaged or
+//     in-progress one, and its row isn't standing (OPTS: the rows and items the
+//     caller has read, else read as children, for such a branch alone).
 //   - slicesLeft(planText): the slices the plan's _Status_ table still has to
 //     run (any State that isn't finished: merged, landed, done, dropped, moved,
 //     split out, cut, skipped), and each `## Slice <n>` heading numbered above
@@ -188,18 +193,29 @@ const tryGit = (repo: string, args: string[]): string | null => {
 };
 const lines = (s: string | null): string[] => (s ? s.split("\n").filter(Boolean) : []);
 
-/** The trunk's first-parent commits and its merges (each `<merge> <parents…>`, split). */
-export type TrunkFacts = { firstParent: Set<string>; merges: string[][] };
+/** The trunk's first-parent commits, its merges (each `<merge> <parents…>`, split) and their subjects. */
+export type TrunkFacts = { firstParent: Set<string>; merges: string[][]; subjects: string[] };
 
 /** The trunk's history the landing search reads, once for many branches. */
 function trunkFacts(repo: string, trunk: string): TrunkFacts {
+  const firstParent = new Set(lines(tryGit(repo, ["rev-list", "--first-parent", trunk, "--"])));
+  // rev-list heads each entry with a `commit <sha>` line, which holds no tab.
+  const read = ["rev-list", "--first-parent", "--merges", "--format=%H %P%x09%s", trunk, "--"];
+  const merges = lines(tryGit(repo, read)).filter((l) => l.includes("\t"));
   return {
-    firstParent: new Set(lines(tryGit(repo, ["rev-list", "--first-parent", trunk, "--"]))),
-    merges: lines(tryGit(repo, ["rev-list", "--first-parent", "--merges", "--parents", trunk, "--"])).map(
-      (l: string) => l.split(" "),
-    ),
+    firstParent,
+    merges: merges.map((l) => l.slice(0, l.indexOf("\t")).split(" ")),
+    subjects: merges.map((l) => l.slice(l.indexOf("\t") + 1)),
   };
 }
+
+/**
+ * Whether a merge on the trunk names TOPIC, as a whole word (its scope, its branch, `<topic> wave 2`):
+ * with none it never landed, which T, already read for every topic, answers with no git call (the
+ * dispatcher asks each tick).
+ */
+const trunkNames = (t: TrunkFacts, topic: string): boolean =>
+  t.subjects.some((s) => s.split(/[^\w-]+/).includes(topic));
 
 /**
  * Every local branch of REPO and its sha, by short name, from one `git for-each-ref`
@@ -312,9 +328,17 @@ function landedCode(repo: string, branch: string, t: TrunkFacts): boolean {
  * The slice numbers the branch's landings brought the trunk: the commits of each landing
  * (`<merge>^1..<merge>`), oldest first, a slice merge (skeptics.ts mergedSlices) adding
  * its slice and a redo's revert (revertedSlices) taking it back out until a later merge.
+ * A branch with no commits of its own reads them from the trunk (trunkSlices, RISA-4519).
  */
-function landedSlices(repo: string, branch: string, topic: string, t: TrunkFacts): Set<number> {
+function landedSlices(
+  repo: string,
+  branch: string,
+  trunk: string,
+  topic: string,
+  t: TrunkFacts,
+): Set<number> {
   const own = ownLine(repo, branch, t);
+  if (!own.size) return new Set(trunkSlices(repo, trunk, topic, t).keys());
   const out = new Set<number>();
   for (const parts of [...t.merges].reverse()) {
     if (!parts.slice(2).some((p) => own.has(p))) continue;
@@ -325,6 +349,58 @@ function landedSlices(repo: string, branch: string, topic: string, t: TrunkFacts
     }
   }
   return out;
+}
+
+/**
+ * The slices of TOPIC the trunk holds, each with its merge, whatever branch landed them: the
+ * slice merges reachable from TRUNK but not on its first-parent line (a landing brought them),
+ * oldest first, a redo's revert taking its slice back out, as landedSlices reads a landing.
+ */
+function trunkSlices(repo: string, trunk: string, topic: string, t: TrunkFacts): Map<number, string> {
+  const out = new Map<number, string>();
+  if (!trunkNames(t, topic)) return out;
+  const log = ["log", "--reverse", "--topo-order", "--format=%H%x09%P%x09%s"];
+  for (const l of lines(tryGit(repo, [...log, "--fixed-strings", `--grep=${topic}`, trunk, "--"]))) {
+    const [sha = "", parents = "", ...rest] = l.split("\t");
+    if (t.firstParent.has(sha)) continue;
+    const s = rest.join("\t");
+    if (parents.includes(" "))
+      for (const n of mergedSlices([s], topic)) {
+        out.delete(n);
+        out.set(n, sha);
+      }
+    for (const n of revertedSlices([s], topic)) out.delete(n);
+  }
+  return out;
+}
+
+/**
+ * The trunk's landing of TOPIC's work, for a branch with no commits of its own (RISA-4519), or
+ * null: the merge that brought its newest slice, only when PLANTEXT's slice table has nothing
+ * left to run. A row only `merged` (into a branch that may be gone) counts when the trunk holds
+ * its slice, and so does each heading of a table with no rows.
+ */
+function restartedLanding(
+  repo: string,
+  trunk: string,
+  topic: string,
+  planText: string,
+  t: TrunkFacts,
+): string | null {
+  const rows = sliceStates(planText);
+  if (!rows) return null;
+  const landed = trunkSlices(repo, trunk, topic, t);
+  const newest = [...landed.values()].at(-1);
+  if (!newest) return null;
+  const need = [
+    ...(slicesLeft(planText) ?? []).map(Number),
+    ...rows.filter((r) => /^merged\b/i.test(r.state)).map((r) => Number(r.slice)),
+    ...(rows.length ? [] : sliceHeadings(planText)),
+  ];
+  if (need.some((n) => !landed.has(n))) return null;
+  const after = new Set(lines(tryGit(repo, ["rev-list", "--ancestry-path", `${newest}..${trunk}`, "--"])));
+  // Newest first: the oldest merge holding the slice is its landing.
+  return t.merges.filter((m) => after.has(m[0] ?? "")).at(-1)?.[0] ?? null;
 }
 
 /**
@@ -343,7 +419,7 @@ export function planLeft(
   const left = slicesLeft(planText);
   if (!left) return landedCode(repo, branch, t) ? [] : null;
   if (!left.length) return left;
-  const landed = landedSlices(repo, branch, branch.slice(branch.lastIndexOf("/") + 1), t);
+  const landed = landedSlices(repo, branch, trunk, branch.slice(branch.lastIndexOf("/") + 1), t);
   return left.filter((n) => !landed.has(Number(n)));
 }
 
@@ -391,15 +467,31 @@ export function planAt(repo: string, branch: string, topic: string, planning: bo
  * plan (the branch's copy; with inbox.planning, the plan's home's). With no slice table to read (a close-out dropped it,
  * RISA-1197), a landing that brought code stands for the plan: a topic whose
  * landings brought only Markdown (its plan) isn't one. A topic with no branch,
- * no landing or a code tail isn't one. Never throws: an unreadable repo gives {}.
+ * no landing or a code tail isn't one. A branch with no commits of its own is read
+ * from the trunk (restartedLanding), never a standing topic's nor one with an item
+ * left, an unreadable row or item list counting as either; ROWS and ITEMS stand in
+ * for those reads. Never throws: an unreadable repo gives {}.
  */
 export function landedTopics(
   repo: string,
   topics: string[],
   trunk?: string,
+  opts: {
+    rows?: { topic: string; flags?: string[] }[] | null;
+    items?: (topic: string) => Item[] | null;
+  } = {},
 ): Record<string, { sha: string }> {
   const out: Record<string, { sha: string }> = {};
   if (!topics.length) return out;
+  let rows = opts.rows;
+  const mayFinish = (topic: string) => {
+    rows ??= rowsOf(repo);
+    return !!rows && !rows.find((r) => r.topic === topic)?.flags?.includes("standing");
+  };
+  const noItemLeft = (topic: string) => {
+    const items = opts.items ? opts.items(topic) : itemsOf(repo, topic);
+    return !!items && !itemsLeft(items).length;
+  };
   try {
     const kinds = branchKinds();
     const tr = trunk ?? kinds.trunk;
@@ -411,6 +503,12 @@ export function landedTopics(
       if (!heads.has(branch)) continue;
       t ??= trunkFactsAt(repo, tr, heads);
       const tail = tailOf(repo, branch, tr, topic, t);
+      if (!tail.landing && tail.kind === "merged") {
+        if (!trunkNames(t, topic) || !mayFinish(topic)) continue;
+        const sha = restartedLanding(repo, tr, topic, planAt(repo, branch, topic, planning), t);
+        if (sha && noItemLeft(topic)) out[topic] = { sha };
+        continue;
+      }
       if (!tail.landing || tail.kind === "unlanded" || tail.kind === "code") continue;
       const left = planLeft(repo, branch, tr, planAt(repo, branch, topic, planning), t);
       if (left && !left.length) out[topic] = { sha: tail.landing };
@@ -494,6 +592,22 @@ export function itemsOf(repo: string, topic: string, env: NodeJS.ProcessEnv = pr
     return JSON.parse(out);
   } catch (e) {
     console.error(`landed: couldn't list the items of ${topic}: ${(e as Error).message}`);
+    return null;
+  }
+}
+
+/** The registry's rows (`backlog prd list --json`, run in REPO as a child), or null when unreadable. */
+function rowsOf(repo: string): RegistryRow[] | null {
+  try {
+    const out = execFileSync(process.execPath, [...TS_HOOK_ARGS, BACKLOG, "prd", "list", "--json"], {
+      cwd: repo,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    return JSON.parse(out);
+  } catch (e) {
+    console.error(`landed: couldn't list the PRD rows: ${(e as Error).message}`);
     return null;
   }
 }

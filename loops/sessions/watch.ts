@@ -92,6 +92,13 @@
 // RISA-1708; a lost one reads running, liveJobs) is kept apart: a known wait, ok with no
 // action ahead of the busy-stale and no-progress rules, its reason naming the wait.
 //
+// A hung background command (RISA-4641): a slice whose turn has ended (every agent's stop its last
+// event) and whose only activity is background commands that used almost no processor time for the
+// quiet limit (idle-command.ts; the baseline is kept in state.json's `idle`) reads quiet since
+// then, so it is nudged as any quiet slice, ahead of the busy-stale rule. A known wait (a job's, a
+// message's, a watch's, a lease's, a check, CI's) never does, nor a slice queued for a lease. It is
+// no part of an all-quiet finding: a usage limit hangs no command.
+//
 // A lost hand-off (RISA-2557): a slice whose HEAD has a passing check record (the
 // `*-checked` marker in its worktree's git dir names HEAD) and no final hand-off of that
 // head, with its session gone (a headless record not live, or every agent stopped) and no
@@ -133,8 +140,9 @@
 //                until? (left: its recheck time), ask? (asked: its id), note? }
 //   state.json   the last reading's time, the clock reset, each slice's pending
 //                action and since when (the dispatcher reads it), raised findings,
-//                `handoffs`: { "<slice>": the `at` of its hand-off last raised }, and
-//                `handoffsUnread`: { "<slice>": the `at` a --wait raised, not read since }
+//                `handoffs`: { "<slice>": the `at` of its hand-off last raised },
+//                `handoffsUnread`: { "<slice>": the `at` a --wait raised, not read since }, and
+//                `idle`: { "<slice>": its background commands' baseline (idle-command.ts) }
 //
 // Settings (minutes unless said): RISA_WATCH_QUIET_MIN (20),
 // RISA_WATCH_RESTART_MIN (10), RISA_WATCH_NO_PROGRESS_MIN (45),
@@ -164,6 +172,7 @@ import { restartLine } from "./headless.ts";
 import { awaitsAnswer, getAsk, listAsks, shorten, span } from "../asks/asks.ts";
 import { readData, usualTime } from "../cost/metrics.ts";
 import { readRecords, recordLive, rotatingNow, passProbe } from "./sessions.ts";
+import { readIdle, readProcesses, type IdleReading } from "./idle-command.ts";
 import { isShownTo, listMessages, mayHold, sessionMailbox } from "../asks/messages.ts";
 import { isFinal, readHandoff } from "./slice-handoff.ts";
 import { workerFacts } from "../commands/workers.ts";
@@ -266,7 +275,8 @@ const isMigration = (p: string) => /(^|\/)(migrations|drizzle)\//.test(p);
  *   `mergedAt`: when each slice's branch last merged into its PRD branch (ISO), by number;
  *   `jobs`: the job records, each one's state read (dispatch/dispatch-stuck.ts liveJobs);
  *   `checks`: each slice worktree's HEAD and the commit its passing check record names, by number;
- *   `unread`: a live headless slice's oldest unread message's `sentAt` (ISO), by number
+ *   `unread`: a live headless slice's oldest unread message's `sentAt` (ISO), by number;
+ *   `idle`: the baseline each slice's background commands have been idle since, by number
  */
 export type WatchJob = {
   id: string;
@@ -288,7 +298,36 @@ export type WatchFactsInput = {
   jobs?: WatchJob[];
   checks?: Record<string, { head: string | null; checked: string | null }>;
   unread?: Record<string, string>;
+  idle?: Record<string, IdleReading>;
 };
+/** A slice's agents: the named ones and, live and headless, its session's own heartbeat. */
+const sliceAgents = (f: ReturnType<typeof workerFacts>[number]) => {
+  const own = f.headless?.live ? f.headless.name : null;
+  return f.agents.filter((a) => a.agent || (own && a.session === own));
+};
+
+/**
+ * The background commands of a slice whose turn has ended, nothing else of it under way: their
+ * pids and when the turn ended; null for any other slice (RISA-4641). Pure.
+ */
+export function leftRunning(f: ReturnType<typeof workerFacts>[number]) {
+  const agents = sliceAgents(f);
+  const ended = agents.map((a) => ms(a.stoppedAt));
+  if (
+    !agents.length ||
+    (f.headless && !f.headless.live) ||
+    agents.some((a, i) => a.running.length || ended[i] === null || (ms(a.lastActivityAt) ?? 0) > ended[i]) ||
+    f.leases.some((l) => l.waiting)
+  )
+    return null;
+  const pids: number[] = [];
+  for (const r of f.running) {
+    if (!("pid" in r)) return null;
+    pids.push(r.pid);
+  }
+  return pids.length ? { pids, endedAt: Math.max(...ended.map((t) => t ?? 0)) } : null;
+}
+
 export function watchFacts({
   topic,
   facts,
@@ -303,6 +342,7 @@ export function watchFacts({
   jobs = [],
   checks = {},
   unread = {},
+  idle = {},
 }: WatchFactsInput) {
   const re = new RegExp(`^${escapeRe(topic)}-(\\d+)$`);
   const workers = [];
@@ -324,7 +364,7 @@ export function watchFacts({
     if (!n || f.branch !== branchKinds().branch("slice", topic, n)) continue;
     // A live headless slice's agent is its session's own heartbeat.
     const own = f.headless?.live ? f.headless.name : null;
-    const agents = f.agents.filter((a) => a.agent || (own && a.session === own));
+    const agents = sliceAgents(f);
     const firsts = agents.map((a) => ms(a.firstAt)).filter((t) => t !== null);
     // A live headless session's start counts as a first call (RISA-2679, RISA-2093): with no
     // heartbeat yet its clocks run from it, never from a sleep reset or the base commit.
@@ -436,6 +476,7 @@ export function watchFacts({
           : f.running
         ).map((r: { command?: string; tool?: string }) => r.command ?? r.tool ?? "?"),
       ],
+      idleSince: idle[n]?.at ?? null,
       wait,
       leases: f.leases.map((l) => `${l.kind}${l.waiting ? " (queued)" : ""}`),
       dirty: f.changes.length > 0,
@@ -490,12 +531,15 @@ export function decide({
   };
   const isQuiet = (last: number | null) => last !== null && now - last >= quietMs;
 
+  // The slices quiet behind a hung background command (RISA-4641).
+  const hung = new Set<string>();
   const out = workers.map((w) => {
     const base = { n: w.n, name: w.name };
     const busy = [...w.running, ...w.leases.map((l) => `a ${l} lease`)];
     const last = eff(w.lastActivityAt);
     const first = ms(w.firstAt);
     const progress = Math.max(eff(w.lastProgressAt) ?? 0, first ?? 0) || null;
+    const idleSince = w.idleSince ? eff(w.idleSince) : null;
     let s: { state: string; since: number | null; reason: string };
     if (w.rotating) s = { state: "ok", since: null, reason: "rotating into a fresh session" };
     else if (w.handoffMissing)
@@ -516,7 +560,15 @@ export function decide({
     else if (w.wait)
       // A wait it declared (RISA-1708): a known wait, ahead of the busy and no-progress rules.
       s = { state: "ok", since: null, reason: `waiting on wait ${w.wait.id} (${w.wait.condition})` };
-    else if (busy.length && progress !== null && now - progress >= settings.busyStaleMin * MIN)
+    else if (busy.length && isQuiet(idleSince)) {
+      // A background command that does nothing (RISA-4641): likely waiting on stdin.
+      hung.add(w.n);
+      s = {
+        state: "quiet",
+        since: idleSince,
+        reason: `its turn has ended and ${shorten(busy[0], 80)} has used almost no processor time for ${ago(now - (idleSince ?? now))}`,
+      };
+    } else if (busy.length && progress !== null && now - progress >= settings.busyStaleMin * MIN)
       // A live child past the busy limit with no commit or change: likely a hung run.
       s = {
         state: "no-progress",
@@ -728,7 +780,7 @@ export function decide({
       .map((w) => w.n),
   );
   const quiet: { who: string; since: number }[] = out
-    .filter((w) => w.state === "quiet" && !idle.has(w.n))
+    .filter((w) => w.state === "quiet" && !idle.has(w.n) && !hung.has(w.n))
     .map((w) => ({ who: w.n, since: ms(w.since) ?? 0 }));
   if (orchQuiet && orchLast !== null) quiet.push({ who: "orchestrator", since: orchLast });
   const members = quiet.filter((a) => quiet.some((b) => b !== a && Math.abs(a.since - b.since) <= quietMs));
@@ -831,7 +883,7 @@ export function nextState(
   d: ReturnType<typeof decide>,
   now: number,
   clockFrom: number | null,
-  { raise = false } = {},
+  { raise = false, idle = {} }: { raise?: boolean; idle?: Record<string, IdleReading> } = {},
 ) {
   const actions: Record<string, { action: string; since: string }> = {};
   for (const w of d.workers) {
@@ -861,6 +913,7 @@ export function nextState(
     findings,
     handoffs,
     handoffsUnread,
+    idle,
   };
 }
 
@@ -1197,6 +1250,24 @@ export function reading({
     if ((e as NodeJS.ErrnoException).code !== "ENOENT")
       console.error(`watch: reading the jobs: ${(e as Error).message}`);
   }
+  const prev = readState(watchDir, topic);
+  const { clockFrom, gapSeconds } = readingClock(prev, now, settings.sleepGapSec, wakeTime(env));
+  // What a slice left running as its turn ended (RISA-4641): one ps, only with such a slice.
+  const idle: Record<string, IdleReading> = {};
+  let table: ReturnType<typeof readProcesses> | null = null;
+  for (const s of slices) {
+    const f = facts.find((x) => x.name === s.name);
+    const left = f ? leftRunning(f) : null;
+    if (!left) continue;
+    const kept = readIdle({
+      roots: left.pids,
+      table: (table ??= readProcesses()),
+      prev: prev?.idle?.[s.n] ?? null,
+      from: Math.max(left.endedAt, clockFrom ?? 0),
+      now,
+    });
+    if (kept) idle[s.n] = kept;
+  }
   const { workers, orchestrator } = watchFacts({
     topic,
     facts,
@@ -1211,14 +1282,13 @@ export function reading({
     jobs,
     checks,
     unread: mail.unread,
+    idle,
   });
   const data = readData({
     runLog: env.RISA_RUN_LOG || join(loops, ".run-log.jsonl"),
     checkLog: env.RISA_CHECK_LOG || join(loops, ".check-times.log"),
     flakeLog: "",
   } as Parameters<typeof readData>[0]);
-  const prev = readState(watchDir, topic);
-  const { clockFrom, gapSeconds } = readingClock(prev, now, settings.sleepGapSec, wakeTime(env));
   const d = decide({
     now,
     workers,
@@ -1240,7 +1310,7 @@ export function reading({
     handoffsRaised: prev?.handoffs ?? {},
     handoffsUnread: prev?.handoffsUnread ?? {},
   });
-  writeState(watchDir, topic, nextState(prev, d, now, clockFrom, { raise: raise && hasAction(d) }));
+  writeState(watchDir, topic, nextState(prev, d, now, clockFrom, { raise: raise && hasAction(d), idle }));
   return {
     topic,
     at: iso(now),

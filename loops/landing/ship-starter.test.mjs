@@ -22,6 +22,7 @@ import { FIXTURE_CONFIG, stubHookConfig } from "../test-support/config-fixture.m
 import { itemsBetween } from "./releases.ts";
 import { lastShip } from "./ship.ts";
 import { STARTER_RULE, starterProblem } from "./ship-starter.ts";
+import { shipTaskYes } from "./tag-proposal.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { bgClaudeStub } from "../test-support/bg-claude-stub.ts";
 import { SESSION_SH as SESSION_FILES, copyLoops } from "../test-support/test-loops-files.mjs";
@@ -99,6 +100,38 @@ describe("starterProblem", () => {
       expect(starterProblem({ ...user, session, coordinatorLive: true }), String(session)).toBeNull();
     // The coordinator's own patch is judged as before, whatever the session.
     expect(starterProblem({ ...ok, session: "backlog", coordinatorLive: true })).toBeNull();
+  });
+
+  it("passes only the version's ship task with the user's recorded yes while a coordinator is live (RISA-4560)", () => {
+    const yes = {
+      topic: "risa-tag",
+      session: "dispatch",
+      answer: "Tag v0.4.2",
+      answeredAt: "2026-03-01T12:00:00Z",
+    };
+    const passes = (session, version, asks) =>
+      starterProblem({
+        by: "user",
+        version,
+        session,
+        coordinatorLive: true,
+        shipTaskYes: shipTaskYes(session, version, asks),
+      }) === null;
+    const task = "backlog-ship-v0-4-2";
+    expect(passes(task, "0.4.2", [yes])).toBe(true);
+    // Another version's task, or this one's for another version.
+    expect(passes("backlog-ship-v0-4-1", "0.4.2", [yes])).toBe(false);
+    expect(passes(task, "0.5.0", [yes, { ...yes, answer: "Tag v0.5.0" }])).toBe(false);
+    for (const asks of [
+      [],
+      [{ ...yes, answer: "Not yet" }],
+      [{ ...yes, answer: null, answeredAt: null }],
+      [{ ...yes, defaulted: true }],
+      [{ ...yes, topic: "other" }],
+    ])
+      expect(passes(task, "0.4.2", asks), JSON.stringify(asks)).toBe(false);
+    for (const session of ["backlog", "backlog-20261202-174140-10db", "backlog-notes"])
+      expect(passes(session, "0.4.2", [yes]), session).toBe(false);
   });
 });
 

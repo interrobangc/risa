@@ -39,6 +39,9 @@
 //                         landed since, `risa doc ship` on a refusal, anything else off the path
 //                         to the coordinator, and the drafted _Unreleased_ lines quoted in its
 //                         report (the yes tags them unread)
+//   shipTaskYes(session, version, asks)   whether SESSION is the ship task a yes opens for VERSION
+//                         and ASKS hold the user's own "Tag v<VERSION>" to a proposal: what
+//                         `risa ship --by user` passes it on (ship-starter.ts, RISA-4560)
 //   answerStep(p, g, opts)   the answer, beside tagStep under the same conditions: the open
 //                         proposal's ask (asks.ts getAsk). "Not yet" (or a dismissal, or any
 //                         other text) keeps its ids as `notYet` and clears it; "Tag v<x>" writes
@@ -80,6 +83,8 @@ import { dirname, join } from "node:path";
 import { archiveText, backlogText } from "../../backlog/backlog-home.ts";
 import { parse } from "../../backlog/format.ts";
 import {
+  type Ask,
+  decidedForYou,
   goBetweenLive,
   createAsk as createAskDefault,
   dismissAsk as dismissAskDefault,
@@ -434,6 +439,22 @@ export function tagStep(
 
 /** The ship request's name for VERSION: `ship-v0-1-1` (pinName's form). */
 export const shipRequestName = (version: string) => pinName(version).replace(/^pin-/, "ship-");
+
+/**
+ * Whether SESSION is the ship task for VERSION with the user's recorded yes: its name is
+ * VERSION's own, and one of ASKS is a tag proposal the user (no default, no triager) answered
+ * "Tag v<VERSION>". The name alone never passes. Pure.
+ */
+export const shipTaskYes = (session: string | null | undefined, version: string, asks: Ask[]) =>
+  session === sessionNameOf(shipRequestName(version)) &&
+  asks.some(
+    (a) =>
+      a.topic === TAG_TOPIC &&
+      a.session === DISPATCH_SESSION &&
+      !!a.answeredAt &&
+      a.answer === `Tag v${version}` &&
+      !decidedForYou(a),
+  );
 
 /**
  * The brief of the ship task a "Tag v<VERSION>" answer opens, for the fixes IDS, the yes

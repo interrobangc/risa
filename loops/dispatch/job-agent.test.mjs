@@ -217,8 +217,9 @@ describe("parseAgentArgs", () => {
 });
 
 describe("the job modules alone", () => {
-  // tick-reads.ts (the tick's shared reads, RISA-4427) imports nothing but node's own modules.
-  it("load and run with only shared/ts-hook-args.ts and dispatch/tick-reads.ts beside them", () => {
+  // tick-reads.ts (the tick's shared reads, RISA-4427) imports nothing but node's own modules;
+  // load-gate.ts (the load a runner's start limit grows with, RISA-4395) only shared/is-main.mjs.
+  it("load and run with only tick-reads.ts, load-gate.ts and their shared/ helpers beside them", () => {
     const dir = realpathSync(tempDir("job-agent-alone-"));
     try {
       for (const f of [
@@ -226,7 +227,9 @@ describe("the job modules alone", () => {
         "dispatch/job-tick.ts",
         "dispatch/job-agent.ts",
         "dispatch/job-watch-rules.ts",
+        "dispatch/load-gate.ts",
         "dispatch/tick-reads.ts",
+        "shared/is-main.mjs",
         "shared/ts-hook-args.ts",
       ]) {
         mkdirSync(dirname(join(dir, f)), { recursive: true });

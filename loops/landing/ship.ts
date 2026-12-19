@@ -65,7 +65,8 @@
 //                                session (RISA_SESSION_NAME, else RISA_SESSION: `backlog`,
 //                                `backlog-<stamp>`) while a coordinator is live (coordinator-live.ts
 //                                coordinatorLiveIn over RISA_SESSIONS_DIR, else the main checkout's records; unreadable:
-//                                none) is refused too (RISA-1779). The record keeps `by` and `for`; a
+//                                none) is refused too (RISA-1779), except VERSION's ship task with the
+//                                user's yes in the asks (tag-proposal.ts shipTaskYes, RISA-4560). The record keeps `by` and `for`; a
 //                                coordinator's report names them and is filed a notice
 //                                (`notice: true`) with `push` as a headless asker's question
 //                                is ("go-between" while one is live, else "dispatcher"), so
@@ -95,7 +96,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { linkSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { archiveText, backlogText } from "../../backlog/backlog-home.ts";
-import { createAsk } from "../asks/asks.ts";
+import { createAsk, listAsks } from "../asks/asks.ts";
 import { backlogIds, isVersion, loadConfigOrExit, storeNameOf, toolCmd } from "../config/config.ts";
 import { startHook } from "../config/hooks.ts";
 import { isMain } from "../shared/is-main.mjs";
@@ -443,6 +444,7 @@ async function starterCheck(
     at,
     config,
     dir,
+    asks,
     git = runGit,
   }: {
     by: string;
@@ -450,6 +452,8 @@ async function starterCheck(
     at?: string;
     config: Record<string, any>;
     dir: string;
+    /** the asks folder, read for the ship task's recorded yes */
+    asks?: string;
     git?: (args: string[]) => string;
   },
 ) {
@@ -458,7 +462,17 @@ async function starterCheck(
     const session = process.env.RISA_SESSION_NAME || process.env.RISA_SESSION || null;
     const records = process.env.RISA_SESSIONS_DIR || sessionsDirOf(mainCheckout());
     const coordinatorLive = backlogSession(session) && coordinatorLiveIn(records);
-    return starterProblem({ by, version, session, coordinatorLive });
+    // The ship task the user's tag yes opened ships (RISA-4560): the asks are read for it alone.
+    let yes = false;
+    if (coordinatorLive && asks) {
+      const { shipTaskYes } = await import("./tag-proposal.ts");
+      try {
+        yes = shipTaskYes(session, version, listAsks(asks, { all: true }));
+      } catch (e) {
+        console.error(`ship: the asks couldn't be read for the user's yes: ${(e as Error).message}`);
+      }
+    }
+    return starterProblem({ by, version, session, coordinatorLive, shipTaskYes: yes });
   }
   if (!STARTERS.includes(by)) return starterProblem({ by, version });
   const record = readRecord(dir, version);
@@ -692,6 +706,7 @@ export async function runShip(
       ...(at ? { at } : {}),
       config,
       dir,
+      ...(asks ? { asks } : {}),
     });
     if (why) return refuse(why);
   }
