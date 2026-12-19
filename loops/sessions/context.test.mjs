@@ -1406,7 +1406,7 @@ describe("the session's inbox socket (RISA-4086)", () => {
   });
 
   it("a session restarted under a new pid takes its record back; a live, ended, signed-off, rotating or other one's is left (RISA-4608)", () => {
-    const gone = spawnSync("true").pid;
+    const gone = runGroup("true", []).pid;
     const base = { kind: "coordinator", headless: "true", sessionId: "s1", started: "2026-11-29T10:00:00Z" };
     const retake = (over = {}, id = "s1") => {
       const before = { ...base, pid: gone, ...over };
