@@ -236,6 +236,35 @@ catch (e) { console.log(e.code ?? e.message); }
     expect(num(next.id)).toBeGreaterThan(200000);
   });
 
+  it.each([
+    [
+      "a marker read that throws",
+      () => {
+        throw new Error("the clone can't be read");
+      },
+    ],
+    ["a marker that can't be parsed", () => "{ not json"],
+  ])("%s refuses the record and writes no file", (_what, read) => {
+    const dir = join(testTempDir("skeptics-hub-marker-"), ".skeptic");
+    let code = null;
+    try {
+      recordVerdict({ ...placeOf(dir), store: { read } }, land());
+    } catch (e) {
+      code = e.code;
+    }
+    expect(code).toBe("store");
+    expect(existsSync(dir)).toBe(false);
+  });
+
+  it("no inbox store, or one with no marker, keeps the records in the folder", () => {
+    const { inbox: _inbox, ...storeless } = config;
+    for (const over of [{ config: storeless }, { store: { read: () => null } }]) {
+      const dir = join(testTempDir("skeptics-hub-folder-"), ".skeptic");
+      const r = recordVerdict({ ...placeOf(dir), ...over }, land());
+      expect(existsSync(join(dir, `${r.id}.json`))).toBe(true);
+    }
+  });
+
   it("an unreachable hub throws and writes no file", () => {
     const dir = join(testTempDir("skeptics-hub-down-"), ".skeptic");
     const place = placeOf(dir, "postgres://fleet:secret@127.0.0.1:1/fleet");

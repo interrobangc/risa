@@ -12,7 +12,7 @@
 //     recordStep, noteRecord, listRecords). HUB false (the tests') takes the folder whatever
 //     the store. No marker in the store (a project not on the hub) is the folder; a config,
 //     store or marker that can't be read, or marker text that can't be parsed, throws
-//     JournalDown: no guess at which (servedFromHub strict, the journal's alone).
+//     JournalDown: no guess at which (servedFromHub strict).
 //   step(branch, step, fields?)  records STEP and FIELDS; returns the record
 //   note(branch, fields)         merges FIELDS, the step left as it is; returns the record
 //   get(branch)                  the record, or null; one there that can't be read throws
