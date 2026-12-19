@@ -37,7 +37,7 @@ import {
 import { markSettingsFile, withInboxHook } from "./headless.ts";
 import { toolCmd } from "../config/config.ts";
 import { handOffLine } from "../config/account.ts";
-import { processOf } from "./sessions.ts";
+import { processOf, recordLive, retakeRecord } from "./sessions.ts";
 import { label, personaFor } from "../prompts/flavor.ts";
 import { childEnv, hermeticEnv } from "../test-support/test-env.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -1403,6 +1403,31 @@ describe("the session's inbox socket (RISA-4086)", () => {
       CLAUDE_CODE_MESSAGING_SOCKET: SOCKET,
     });
     expect(existsSync(join(sessions, "prd-gone.json"))).toBe(false);
+  });
+
+  it("a session restarted under a new pid takes its record back; a live, ended, signed-off, rotating or other one's is left (RISA-4608)", () => {
+    const gone = spawnSync("true").pid;
+    const base = { kind: "coordinator", headless: "true", sessionId: "s1", started: "2026-11-29T10:00:00Z" };
+    const retake = (over = {}, id = "s1") => {
+      const before = { ...base, pid: gone, ...over };
+      writeFileSync(recordFile(), JSON.stringify(before));
+      const pid = retakeRecord(sessions, "prd-t", before, id, () => process.pid);
+      expect(record().pid).toBe(pid);
+      return record();
+    };
+    const after = retake();
+    expect(after.pid).toBe(process.pid);
+    expect(recordLive({ ...after, headless: undefined })).toBe(true);
+    for (const over of [
+      { ended: "x" },
+      { bye: "x" },
+      { rotating: true },
+      { cli: "codex" },
+      { headless: false },
+    ])
+      expect(retake(over).pid).toBe(gone);
+    expect(retake({}, "s2").pid).toBe(gone);
+    expect(retake({ pid: process.ppid }).pid).toBe(process.ppid);
   });
 
   it("withInbox returns a new object with every other field as it was", () => {

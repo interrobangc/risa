@@ -5,7 +5,8 @@
 //   node bye.ts [--dry-run] [--json] [--handed <path-or-branch>]... [--hand-off]
 //
 // The role: a slice/ branch is a loop (a subagent, whatever claude it runs
-// under); else the live record of the shell's ancestor claude (prd, plan,
+// under); else the record of the shell's ancestor claude, by its pid or, restarted under
+// a new one, its session id (RISA-4608: a real close puts the pid right first) (prd, plan,
 // backlog, inbox, hotfix, recovery); else the branch (prd/, plan/, hotfix/);
 // else an unrecorded session. A shell left in a worktree `rm` removed (RISA-1200:
 // lib.sh moves the command to the nearest folder still there and names the gone
@@ -78,7 +79,8 @@ import {
   defaultDir,
   processTable,
   readRecords,
-  recordLive,
+  recordOfClaude,
+  takenBy,
   writeRecord,
 } from "./sessions.ts";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
@@ -136,6 +138,8 @@ export type Facts = {
   topic: string;
   sessionPid: number | null;
   recorded: boolean;
+  /** The record is this session's by its session id but names its pid before a restart (RISA-4608). */
+  stale?: boolean;
   worktree: {
     path: string;
     branch: string;
@@ -538,9 +542,7 @@ export async function gather({
   const sessionPid = ancestorClaude(process.pid, table, claudeName(), { background: true });
   const sessionsDir = env.RISA_SESSIONS_DIR || join(loops, ".sessions");
   const rec = sessionPid
-    ? readRecords(sessionsDir).find(
-        ({ record }: { record: any }) => record?.pid === sessionPid && recordLive(record),
-      )
+    ? recordOfClaude(sessionPid, readRecords(sessionsDir), { args: table.get(sessionPid)?.args ?? "", env })
     : undefined;
 
   let role = "session",
@@ -674,6 +676,7 @@ export async function gather({
     topic,
     sessionPid,
     recorded: Boolean(rec),
+    stale: rec?.stale ?? false,
     worktree,
     left,
     handed: handedOff,
@@ -806,7 +809,10 @@ if (isMain(import.meta.url)) {
   // The record keeps the sign-off, so the keep-alive reads this end as clean, not a quick death (RISA-1494).
   if (facts.recorded)
     try {
-      writeRecord(defaultDir(), facts.name, { bye: new Date().toISOString() });
+      writeRecord(defaultDir(), facts.name, {
+        ...(facts.stale && facts.sessionPid ? takenBy(facts.sessionPid) : {}),
+        bye: new Date().toISOString(),
+      });
     } catch (e) {
       console.error(
         `bye: couldn't mark ${facts.name}'s record signed off: ${e instanceof Error ? e.message : e}`,

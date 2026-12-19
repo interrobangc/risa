@@ -114,7 +114,15 @@ import {
   claudeInput,
   roleOfKind,
 } from "../config/host.ts";
-import { defaultDir, readRecord, readRecords, recordLive, passProbe, writeRecord } from "./sessions.ts";
+import {
+  defaultDir,
+  readRecord,
+  readRecords,
+  recordLive,
+  passProbe,
+  retakeRecord,
+  writeRecord,
+} from "./sessions.ts";
 import type { SessionRecord } from "./sessions.ts";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
 import { age } from "../asks/asks.ts";
@@ -757,18 +765,20 @@ export const inboxEvent = (input: any): boolean => {
  * RISA_INBOX_ACCEPT=1, offload-last-hop-4: one from before the setting would hold a post for
  * an approval no one sees), and never into a Codex record (cli codex), which may inherit its
  * opener's socket. Writes only when the record exists, isn't ended and withInbox changes its
- * `inboxSocket`; never while the record names another pid. Throws on a failed write: its
- * callers log one line.
+ * `inboxSocket`; never while the record names another pid. A session the daemon restarted under a
+ * new pid first takes its record back (sessions.ts retakeRecord, RISA-4608), known by INPUT's
+ * session_id. Throws on a failed write: its callers log one line.
  */
-export function recordInbox(env: NodeJS.ProcessEnv = process.env) {
+export function recordInbox(env: NodeJS.ProcessEnv = process.env, input: any = null) {
   const sessions = env.RISA_SESSIONS_DIR;
   const name = env.RISA_SESSION_NAME;
   if (!sessions || !name || env.RISA_INBOX_ACCEPT !== "1") return;
   const record = readRecord(sessions, name);
   if (!record || record.ended || record.cli === "codex") return;
+  const pid = retakeRecord(sessions, name, record, input?.session_id);
   const next = withInbox(record, env);
   if (next.inboxSocket === record.inboxSocket) return;
-  writeRecord(sessions, name, { inboxSocket: next.inboxSocket }, { ifPid: record.pid });
+  writeRecord(sessions, name, { inboxSocket: next.inboxSocket }, { ifPid: pid });
 }
 
 /**
@@ -1053,7 +1063,7 @@ export function hookTurn(
   if (WAKE_EVENTS.has(input?.hook_event_name)) wakeStateTender(env);
   if (inboxEvent(input)) {
     try {
-      recordInbox(env);
+      recordInbox(env, input);
     } catch (e) {
       say("the inbox socket wasn't recorded", e); // it never hurts the size watch
     }
