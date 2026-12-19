@@ -7,7 +7,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
 import { afterAll, describe, expect, it } from "vitest";
 import { makeRepo } from "./sample-project/repo.mjs";
 
@@ -151,13 +151,12 @@ describe("sourcing lib.sh", () => {
       );
       mkdirSync(join(tmp, cache), { recursive: true });
       writeFileSync(calls, "");
-      const r = spawnSync("bash", [...flags, script], {
+      const r = runGroup("bash", [...flags, script], {
         cwd: main,
         encoding: "utf8",
         maxBuffer: 64 * 1024 * 1024,
         env: {
           ...env,
-          SHLVL: "1",
           PATH: `${bin}:${env.PATH}`,
           HOME: home,
           TMPDIR: join(tmp, cache),
@@ -167,7 +166,7 @@ describe("sourcing lib.sh", () => {
       });
       expect(r.status).toBe(0);
       const starts = readFileSync(calls, "utf8").split("\n").filter(Boolean);
-      return { out: r.stdout, err: r.stderr, node: starts.map((c) => c.split(" ")[1]) };
+      return { out: String(r.stdout), err: String(r.stderr), node: starts.map((c) => c.split(" ")[1]) };
     };
     const expectTracedClean = (/** @type {{ out: string, err: string }} */ { out, err }) => {
       // Booleans, so a failure prints no trace.
