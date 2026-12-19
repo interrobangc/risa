@@ -1472,7 +1472,8 @@ describe("backlog CLI: a project's topic redirect", () => {
     const { filed } = JSON.parse(run5(["ci-file"], JSON.stringify({ findings })));
     const item = JSON.parse(run5(["list", "--json"])).find((i) => i.id === filed[0].id);
     expect(item).toMatchObject({ status: "inbox", prd: "" });
-    expect(item.notes.trim().split("\n")).toHaveLength(2);
+    // Its own note, and the one saying why.
+    expect(run5(["show", item.id]).match(/^- \d{4}-/gm)).toHaveLength(2);
   });
 
   it("prd list names the redirect on the redirected topic's row alone (RISA-4233)", () => {
