@@ -20,6 +20,16 @@ import {
 import { childEnv } from "../test-support/test-env.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
+// The waits that run in this process ask the hub through one held thread (RISA-4582), not a node
+// child per call; the CLI's runs are children and keep their own way.
+const wire = vi.hoisted(() => ({ /** @type {any} */ held: null }));
+vi.mock("../store/hub.ts", async (original) => {
+  const real = /** @type {typeof import("../store/hub.ts")} */ (await original());
+  /** @type {typeof real.hubCall} */
+  const hubCall = (op, args, opts) => wire.held.call(op, args, opts);
+  return { ...real, hubCall };
+});
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = join(HERE, "message.ts");
 const NAME = "slice-harbor-3";
@@ -31,8 +41,11 @@ const GONE = 99_999_999;
 /** @type {import("../test-support/hub-mailbox-fixture.ts").MailboxHub} */ let hub;
 beforeAll(async () => {
   hub = await mailboxHub("messages-wait-slice-hub-");
+  // Imported here: it imports the mocked hub.ts.
+  wire.held = (await import("../store/hub-worker.ts")).heldHub();
 });
 afterAll(async () => {
+  wire.held?.drop();
   await hub?.drop();
 });
 const from = { project: "lighthouse", machine: "test-machine", session: "prd-harbor" };
