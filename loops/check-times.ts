@@ -5,7 +5,7 @@
 // line, judging that line even when another check's follows it). Pure
 // functions, plus a small CLI at the bottom.
 //
-// A line has twenty-three tab-separated fields: start, worktree, branch, mode,
+// A line has twenty-four tab-separated fields: start, worktree, branch, mode,
 // reason, seconds, load at start, load at end, exit code, test files run, test
 // files in all, the seconds the check waited for the load (the load gate), the
 // step that failed, the failed test files and the flaky ones (comma-separated),
@@ -15,8 +15,10 @@
 // failed test files that only timed out (comma-separated, RISA-3217) and `trend`
 // when the load gate started the check on its trend rule (else empty, RISA-3676),
 // then, when the gate waited, the 5- and 1-minute loads at its wait's end (`unread`
-// for one it lacked) and the rising polls it counted then (else three empty; RISA-3935).
-// Older lines have nine to twenty, and none of what they lack.
+// for one it lacked) and the rising polls it counted then (else three empty; RISA-3935),
+// and the static step's scripts' times (`<script>:<seconds>`, comma-separated, in order;
+// RISA-4504).
+// Older lines have nine to twenty-three, and none of what they lack.
 import { existsSync, readFileSync } from "node:fs";
 import { branchKinds } from "./config/config.ts";
 import { isMain } from "./shared/is-main.mjs";
@@ -44,6 +46,8 @@ export type Run = {
   loadGate: string;
   /** The load gate's wait at its end: the loads (null: unread) and its rising polls; null for no wait. */
   waitEnd: { load5: number | null; load1: number | null; risingPolls: number } | null;
+  /** The static step's scripts, each with its seconds, in order; empty when none were kept. */
+  scriptTimes: { script: string; seconds: number }[];
 };
 
 export type FailureKind = "test" | "budget" | "silence" | "time";
@@ -71,6 +75,12 @@ const stepTimes = (s: string | undefined) =>
   names(s).flatMap((x) => {
     const m = /^([^:]+):(\d+(?:\.\d+)?)$/.exec(x);
     return m ? [{ step: m[1], seconds: Number(m[2]) }] : [];
+  });
+/** The same for scripts, whose names may hold a colon (`format:check:12`): the last one splits. */
+const scriptTimes = (s: string | undefined) =>
+  names(s).flatMap((x) => {
+    const m = /^(.+):(\d+(?:\.\d+)?)$/.exec(x);
+    return m ? [{ script: m[1], seconds: Number(m[2]) }] : [];
   });
 
 /** The three wait-end fields into waitEnd; null when the polls field is missing or not a count. */
@@ -124,6 +134,7 @@ export function parseLog(text: string): { runs: Run[]; skipped: number } {
       timedOutFiles: names(f[18]),
       loadGate: f[19] ?? "",
       waitEnd: waitEnd(f[20], f[21], f[22]),
+      scriptTimes: scriptTimes(f[23]),
     });
   }
   return { runs, skipped };
