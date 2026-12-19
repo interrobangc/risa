@@ -249,6 +249,8 @@ if [[ -n $self ]]; then
       die "rotate --self: refused on a slice branch: this shell carries its orchestrator's session (hand off to your orchestrator)"
   else
     caller=$(node "$bin/sessions/sessions.ts" caller 2>&1) || die "rotate --self: $caller (only a recorded session rotates itself)"
+    # An adopted record is said on stderr first: the answer is the last line (RISA-4608).
+    caller=${caller##*$'\n'}
   fi
   IFS=$'\t' read -r self_name self_kind self_pid self_topic <<<"$caller"
   log_name=$self_name

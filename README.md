@@ -93,6 +93,12 @@ in a tab), with the role's model; each runs on `codex app-server` through a driv
 `claudeConfigDir.planner` (the topic planner); `planner` is the one-shot planner job. An older release refuses the key or these two roles: set it only once
 every project on the machine pins a release that reads it.
 
+`codexReview` says which PR types ask for a Codex review, and wait for its clean verdict to
+land: `{ "topic": false, "fixTopic": true, "hotfix": true }`, each on when left out. A project's
+own `codexReview` (the same keys in its config) wins, type by type. A type turned off lands on the
+code skeptic's review instead. Set it only once every project on the machine pins a release that
+reads it: an older one refuses the key.
+
 `usage` sets the dispatcher's usage lines, in percent of each plan window, the same on
 every plan: at a `drain` line nothing new starts, plans or reopens; at a `stop` line the
 managed lanes end. Any part left out keeps its default, shown here:

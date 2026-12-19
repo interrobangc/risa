@@ -90,6 +90,7 @@ import {
   readRecord,
   readRecords,
   recordLive,
+  recordOfClaude,
   runs,
 } from "./sessions.ts";
 import type { SessionRecord } from "./sessions.ts";
@@ -1395,13 +1396,10 @@ async function waitFor(dir: string, args: string[]) {
 function callerName(sessionsDir: string | undefined) {
   if (!sessionsDir) return null;
   try {
-    const pid = ancestorClaude(process.pid, processTable(), claudeName(), { background: true });
+    const table = processTable();
+    const pid = ancestorClaude(process.pid, table, claudeName(), { background: true });
     if (!pid) return null;
-    return (
-      readRecords(sessionsDir).find(
-        (x: { name: string; record: SessionRecord | null }) => x.record?.pid === pid && recordLive(x.record),
-      )?.name ?? null
-    );
+    return recordOfClaude(pid, readRecords(sessionsDir), { args: table.get(pid)?.args ?? "" })?.name ?? null;
   } catch {
     // fallback: no live holder found (no Claude ancestor, no records) is the usual answer
     return null;

@@ -114,7 +114,15 @@ import {
   claudeInput,
   roleOfKind,
 } from "../config/host.ts";
-import { defaultDir, readRecord, readRecords, recordLive, passProbe, writeRecord } from "./sessions.ts";
+import {
+  defaultDir,
+  readRecord,
+  readRecords,
+  recordLive,
+  passProbe,
+  retakeRecord,
+  writeRecord,
+} from "./sessions.ts";
 import type { SessionRecord } from "./sessions.ts";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
 import { age } from "../asks/asks.ts";
@@ -757,18 +765,20 @@ export const inboxEvent = (input: any): boolean => {
  * RISA_INBOX_ACCEPT=1, offload-last-hop-4: one from before the setting would hold a post for
  * an approval no one sees), and never into a Codex record (cli codex), which may inherit its
  * opener's socket. Writes only when the record exists, isn't ended and withInbox changes its
- * `inboxSocket`; never while the record names another pid. Throws on a failed write: its
- * callers log one line.
+ * `inboxSocket`; never while the record names another pid. A session the daemon restarted under a
+ * new pid first takes its record back (sessions.ts retakeRecord, RISA-4608), known by INPUT's
+ * session_id. Throws on a failed write: its callers log one line.
  */
-export function recordInbox(env: NodeJS.ProcessEnv = process.env) {
+export function recordInbox(env: NodeJS.ProcessEnv = process.env, input: any = null) {
   const sessions = env.RISA_SESSIONS_DIR;
   const name = env.RISA_SESSION_NAME;
   if (!sessions || !name || env.RISA_INBOX_ACCEPT !== "1") return;
   const record = readRecord(sessions, name);
   if (!record || record.ended || record.cli === "codex") return;
+  const pid = retakeRecord(sessions, name, record, input?.session_id);
   const next = withInbox(record, env);
   if (next.inboxSocket === record.inboxSocket) return;
-  writeRecord(sessions, name, { inboxSocket: next.inboxSocket }, { ifPid: record.pid });
+  writeRecord(sessions, name, { inboxSocket: next.inboxSocket }, { ifPid: pid });
 }
 
 /**
@@ -1053,7 +1063,7 @@ export function hookTurn(
   if (WAKE_EVENTS.has(input?.hook_event_name)) wakeStateTender(env);
   if (inboxEvent(input)) {
     try {
-      recordInbox(env);
+      recordInbox(env, input);
     } catch (e) {
       say("the inbox socket wasn't recorded", e); // it never hurts the size watch
     }
@@ -1397,42 +1407,52 @@ export function liveSizes(
     hardLimit,
     now = Date.now(),
     flavor = machineFlavor(),
-  }: { limit?: number; hardLimit?: number; now?: number; flavor?: string } = {},
+    pass,
+  }: {
+    limit?: number;
+    hardLimit?: number;
+    now?: number;
+    flavor?: string;
+    pass?: { records: { name: string; record: any }[]; stateOf: (record: any) => { state: string } };
+  } = {},
 ) {
   const dir = contextDirOf(sessions);
+  const records: { name: string; record: SessionRecord }[] = pass?.records ?? readRecords(sessions);
+  const probe = pass ? undefined : passProbe(records, now);
+  const live = records.filter(({ record }) =>
+    pass ? pass.stateOf(record).state !== "dead" : recordLive(record, { now, probe }),
+  );
+  const names = new Set(live.map(({ name }) => name));
   const beats: Map<string, any> = new Map();
-  for (const r of readHeartbeats(heartbeatDirOf(sessions))) if (!r.agent) beats.set(r.session, r);
-  const records: { name: string; record: SessionRecord }[] = readRecords(sessions);
-  const probe = passProbe(records, now);
-  return records
-    .filter(({ record }) => recordLive(record, { now, probe }))
-    .map(({ name, record }) => {
-      const size = sizeRecord(dir, name, record.pid ?? 0);
-      const keep = size?.keep && Date.parse(size.keep.until) > now ? size.keep : null;
-      const own = limitsFor(record.kind);
-      const limit = fixed ?? own.soft;
-      const hard = own.hard === null ? null : (hardLimit ?? own.hard);
-      const beat = beats.get(name);
-      const userAt =
-        beat && Number(beat.pid) === Number(record.pid) && typeof beat.promptAt === "string"
-          ? beat.promptAt
-          : null;
-      return {
-        name,
-        pid: record.pid,
-        model: record.model ?? null,
-        size: size?.size ?? null,
-        limit,
-        hard,
-        over: (size?.size ?? 0) > limit,
-        overHard: hard !== null && (size?.size ?? 0) > hard,
-        readAt: size?.readAt ?? null,
-        keep,
-        note: sizeNote(size, { limit, hard, now }),
-        label: sessionLabel({ name, kind: record.kind ?? "", remote: record.remote ?? null }, flavor) || null,
-        userAt,
-      };
-    });
+  for (const r of readHeartbeats(heartbeatDirOf(sessions), undefined, { sessions: (n) => names.has(n) }))
+    if (!r.agent) beats.set(r.session, r);
+  return live.map(({ name, record }) => {
+    const size = sizeRecord(dir, name, record.pid ?? 0);
+    const keep = size?.keep && Date.parse(size.keep.until) > now ? size.keep : null;
+    const own = limitsFor(record.kind);
+    const limit = fixed ?? own.soft;
+    const hard = own.hard === null ? null : (hardLimit ?? own.hard);
+    const beat = beats.get(name);
+    const userAt =
+      beat && Number(beat.pid) === Number(record.pid) && typeof beat.promptAt === "string"
+        ? beat.promptAt
+        : null;
+    return {
+      name,
+      pid: record.pid,
+      model: record.model ?? null,
+      size: size?.size ?? null,
+      limit,
+      hard,
+      over: (size?.size ?? 0) > limit,
+      overHard: hard !== null && (size?.size ?? 0) > hard,
+      readAt: size?.readAt ?? null,
+      keep,
+      note: sizeNote(size, { limit, hard, now }),
+      label: sessionLabel({ name, kind: record.kind ?? "", remote: record.remote ?? null }, flavor) || null,
+      userAt,
+    };
+  });
 }
 
 function cli(args: string[]) {

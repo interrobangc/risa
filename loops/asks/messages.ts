@@ -742,6 +742,16 @@ export async function markDoneHere(dir: string, id: string, now?: number): Promi
   return markDone(dir, id, now, { hub: hereHub() });
 }
 
+/** markShown with its hub call in this process (hereHub, RISA-4586): no hub-ops Node starts. */
+export async function markShownHere(
+  dir: string,
+  ids: (string | any)[],
+  who: Who | null,
+  now?: number,
+): Promise<any[]> {
+  return markShown(dir, ids, who, now, { hub: hereHub() });
+}
+
 // ---- shown stamps: a claim per stamp (RISA-2424) ----
 //
 // A message's shown stamps (deliveredAt, shownTo) count up in `shown`, its stamp

@@ -103,7 +103,7 @@ export function writePlans(
   topic: string,
   edit: (texts: Record<PlanKind, string | null>) => Partial<Record<PlanKind, string | null>>,
   message: string | (() => string),
-  { env = process.env, ...opts }: { log?: (line: string) => void; env?: Env } = {},
+  { env = process.env, ...opts }: { log?: (line: string) => void; env?: Env; lockWaitMs?: number } = {},
 ): string | null {
   const planning = planningStore(config);
   if (!planning) throw new Error(`${config.name}: ${topic}'s plan is in the repo (no inbox.planning)`);

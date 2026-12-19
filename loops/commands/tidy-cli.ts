@@ -59,7 +59,9 @@ import { landedWithCode } from "../landing/finish.ts";
 import { landedTopics } from "../landing/landed.ts";
 import {
   claudeName,
-  cwdOf as cwdOfPid,
+  claudePids,
+  type CwdsRead,
+  cwdsOf,
   isHeadless,
   liveIn,
   liveState,
@@ -71,6 +73,7 @@ import {
   readRecordStrict,
   readRecords,
   recordLive,
+  unreadName,
   writeRecord,
 } from "../sessions/sessions.ts";
 import {
@@ -137,7 +140,8 @@ export function processCwds(r: { error?: Error; status: number | null; stdout?: 
   let pid = 0;
   for (const l of lines(stdout)) {
     if (l.startsWith("p")) pid = Number(l.slice(1));
-    else if (l.startsWith("n") && pid && pid !== process.pid) out.push({ pid, cwd: l.slice(1) });
+    else if (l.startsWith("n") && pid && pid !== process.pid && !unreadName(l.slice(1)))
+      out.push({ pid, cwd: l.slice(1) });
   }
   return out;
 }
@@ -338,14 +342,17 @@ function plansReader(main: string, refs: string[]) {
  * (spawnSync's): each worktree's branch state, what keeps it busy (a process
  * working in it, unknown when the inspection failed; its dev server; a lease)
  * and, for a merged slice, what holds it (its topic's OUTSTANDING runs, its
- * wave). BASE is collectFacts' for MAIN. Also the processes' cwds (null when
- * the inspection failed).
+ * wave). BASE is collectFacts' for MAIN. CLAUDES: claudes R left out, with the
+ * folder a second read gave; one still unread (null) may work in any worktree, so
+ * each is busy (RISA-4588). Also the processes' cwds (null when the inspection
+ * failed, or a claude's is unread).
  */
 export function worktreeFacts({
   main,
   base,
   env = process.env,
   lsof,
+  claudes = new Map(),
   outstanding = () =>
     outstandingRuns({
       git: (args) => git(main, args),
@@ -356,6 +363,7 @@ export function worktreeFacts({
   base: ReturnType<typeof collectFacts>;
   env?: NodeJS.ProcessEnv;
   lsof: Parameters<typeof processCwds>[0];
+  claudes?: ReturnType<CwdsRead>;
   outstanding?: () => ReturnType<typeof outstandingRuns>;
 }) {
   const trunk = env.TRUNK || branchKinds().trunk;
@@ -386,8 +394,15 @@ export function worktreeFacts({
   const inTrunk = (ref: string) => git(main, ["merge-base", "--is-ancestor", ref, trunk]).ok;
 
   // An inspection that failed keeps every worktree as busy: unknown, not idle.
-  const cwds = processCwds(lsof);
-  const unknown = cwds ? undefined : unknownProcesses(lsof);
+  const swept = processCwds(lsof);
+  const unread = [...claudes].filter(([, cwd]) => cwd === null).map(([pid]) => pid);
+  const more = [...claudes].flatMap(([pid, cwd]) => (cwd === null ? [] : [{ pid, cwd }]));
+  const cwds = swept && !unread.length ? [...swept, ...more] : null;
+  const unknown = !swept
+    ? unknownProcesses(lsof)
+    : unread.length
+      ? `its processes are unknown (the folder of a live claude can't be read: pid ${unread.join(", ")})`
+      : undefined;
   const leases = (base.locks ?? []).filter((l) => l.kind === "lease" && l.alive);
   const worktrees = base.worktrees.map((w) => {
     const dir = join(loops, w.name);
@@ -797,7 +812,7 @@ function releaseKeep({
   }
 
   // The processes: each one's working folder, and the folders its command line names.
-  if (!cwds) return fail("the processes' working folders can't be read (lsof failed)");
+  if (!cwds) return fail("the processes' working folders can't be read (lsof failed or left a claude out)");
   for (const c of cwds) add(inDir(c.cwd), `pid ${c.pid} works in it`);
   if (!procs) return fail("the process list can't be read (ps failed)");
   const escaped = (d: string) => d.replace(/[.*+?^$|()[\]{}\\]/g, "\\$&");
@@ -901,11 +916,14 @@ export function collectTidyFacts({
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
     env,
+    // A read past it is killed, so unknown: every worktree stays (RISA-3804).
+    timeout: 30_000,
+    killSignal: "SIGKILL",
   }),
   outstanding = undefined,
   base = collectFacts({ main, env, now }),
   table = undefined,
-  cwdOf = undefined,
+  readCwds = cwdsOf,
   claude = undefined,
 }: {
   main?: string;
@@ -915,11 +933,25 @@ export function collectTidyFacts({
   outstanding?: () => ReturnType<typeof outstandingRuns>;
   base?: ReturnType<typeof collectFacts>;
   table?: Map<number, { ppid: number; args: string }>;
-  cwdOf?: (pid: number) => string | null;
+  readCwds?: CwdsRead;
   claude?: string;
 } = {}) {
   const loops = join(main, ".loops");
-  const { worktrees, cwds } = worktreeFacts({ main, base, env, lsof, outstanding });
+  let procs: Map<number, { ppid: number; args: string }> | null = table ?? null;
+  if (!procs)
+    try {
+      procs = processTable();
+    } catch {
+      procs = null;
+    }
+  const name = claude ?? claudeName();
+  // The claudes' folders: from the lsof sweep above, then one more read for those it left out
+  // (one started since, one it couldn't read, or all of them when it failed).
+  const folders: Map<number, string | null> = new Map(processCwds(lsof)?.map((c) => [c.pid, c.cwd]));
+  const missed = procs ? claudePids(procs, name).filter((pid) => !folders.has(pid)) : [];
+  const claudeCwds = missed.length ? readCwds(missed) : new Map<number, string | null>();
+  for (const [pid, cwd] of claudeCwds) folders.set(pid, cwd);
+  const { worktrees, cwds } = worktreeFacts({ main, base, env, lsof, claudes: claudeCwds, outstanding });
   const byName = new Map(worktrees.map((w) => [w.name, w]));
 
   const sessionsDir = env.RISA_SESSIONS_DIR || join(loops, ".sessions");
@@ -1080,17 +1112,8 @@ export function collectTidyFacts({
 
   // Live claudes in each topic's prd/ and slice worktrees.
   const claudes: { topic: string; pid: number; worktree: string }[] = [];
-  let procs: Map<number, { ppid: number; args: string }> | null = table ?? null;
-  if (!procs)
-    try {
-      procs = processTable();
-    } catch {
-      procs = null;
-    }
   const releases = collectReleases({ main, env, now, cwds, procs, probe });
   if (procs) {
-    const name = claude ?? claudeName();
-    // One lookup per pid: from the lsof sweep above when it worked, else each pid's own.
     const reals: Map<string, string> = new Map();
     const realOf = (p: string) => {
       if (!reals.has(p))
@@ -1101,15 +1124,9 @@ export function collectTidyFacts({
         }
       return reals.get(p) as string;
     };
-    const swept = cwds ? new Map(cwds.map((c) => [c.pid, c.cwd])) : null;
-    const seen: Map<number, string | null> = new Map();
     const cwdFor = (pid: number) => {
-      if (cwdOf) return cwdOf(pid);
-      if (!seen.has(pid)) {
-        const c = swept ? swept.get(pid) : cwdOfPid(pid);
-        seen.set(pid, c ? realOf(c) : null);
-      }
-      return seen.get(pid) ?? null;
+      const c = folders.get(pid);
+      return c ? realOf(c) : null;
     };
     for (const w of worktrees) {
       const topic = kinds.nameOf(w.branch, "prd") ?? kinds.sliceOf(w.branch)?.topic;

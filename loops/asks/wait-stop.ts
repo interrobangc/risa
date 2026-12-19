@@ -302,20 +302,12 @@ export const liveDeps = (): StopDeps => ({
   err: (line) => console.error(line),
 });
 
-if (isMain(import.meta.url)) {
-  const argv = process.argv.slice(2);
-  const at = argv.indexOf("--owner");
-  const owner = at >= 0 ? pidOf(argv[at + 1]) : null;
-  const rest = at >= 0 ? argv.filter((_: string, i: number) => i !== at && i !== at + 1) : argv;
-  if ((at >= 0 && (owner === null || rest.length)) || rest.some((a: string) => a !== "--orphans")) {
-    console.error("usage: wait-stop.ts [--orphans | --owner <pid>]");
-    process.exit(2);
-  }
+/** The stop as this process asks it: its own environment says whose waits are its session's. */
+const stopFromHere = (opts: { orphans: boolean; owner: number | null }): number => {
   const env = process.env;
-  process.exitCode = runStop(
+  return runStop(
     {
-      orphans: rest.includes("--orphans"),
-      owner,
+      ...opts,
       session: env.RISA_SESSION_NAME || null,
       sessionPid: pidOf(env.RISA_SESSION_PID),
       project: projectOf(env),
@@ -325,4 +317,19 @@ if (isMain(import.meta.url)) {
     },
     liveDeps(),
   );
+};
+
+/** --owner's stop, in the caller's process (rotate-facts.ts after-end, RISA-4573): its exit code. */
+export const stopOwned = (owner: number): number => stopFromHere({ orphans: false, owner });
+
+if (isMain(import.meta.url)) {
+  const argv = process.argv.slice(2);
+  const at = argv.indexOf("--owner");
+  const owner = at >= 0 ? pidOf(argv[at + 1]) : null;
+  const rest = at >= 0 ? argv.filter((_: string, i: number) => i !== at && i !== at + 1) : argv;
+  if ((at >= 0 && (owner === null || rest.length)) || rest.some((a: string) => a !== "--orphans")) {
+    console.error("usage: wait-stop.ts [--orphans | --owner <pid>]");
+    process.exit(2);
+  }
+  process.exitCode = stopFromHere({ orphans: rest.includes("--orphans"), owner });
 }

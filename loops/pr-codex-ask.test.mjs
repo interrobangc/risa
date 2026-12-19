@@ -1,7 +1,7 @@
-// landing/pr.sh's Codex ask: a hotfix's PR and a fix topic's (a `standing` row) get one
-// "@codex review" comment per run unless the head's verdict carries (RISA-2270);
-// a topic's PR gets none, its code review gating it; a failed ask warns and the
-// URL still prints. The throwaway repo is test-support/land-fixture.mjs's, with a `gh` that
+// landing/pr.sh's Codex ask: every PR (a topic's, a fix topic's (a `standing` row), a
+// hotfix's) gets one "@codex review" comment per run unless the head's verdict carries
+// (RISA-2270) or its type is off in `codexReview` (RISA-4567); a failed ask warns and
+// the URL still prints. The throwaway repo is test-support/land-fixture.mjs's, with a `gh` that
 // logs each call; no GitHub.
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -67,7 +67,13 @@ const rowFlags = (flags) => {
   commit({ "backlog/backlog.mjs": stub.slice(0, at) + show + stub.slice(at) }, "a row");
   git("push", "-q", "origin", "dev");
 };
-const NO_ASK = "no Codex review: a topic wave is gated by its code review (`risa prompt skeptic code`)";
+const NO_ASK = "no Codex review: turned off by codexReview";
+/** A machine config with FLAGS as its `codexReview`, as the env that names it. */
+const machine = (codexReview) => {
+  const file = join(root, "machine.json");
+  writeFileSync(file, JSON.stringify({ repos: [], codexReview }));
+  return { RISA_MACHINE_CONFIG: file };
+};
 
 describe("landing/pr.sh's Codex ask", () => {
   it("asks once for a standing row's PR", () => {
@@ -118,13 +124,36 @@ describe("landing/pr.sh's Codex ask", () => {
     expect(comments()).toEqual(["pr comment https://example.test/pr/8"]);
   });
 
-  it("never asks for a topic's PR, and says its code review gates it", () => {
+  it("asks for a topic's PR", () => {
     rowFlags([]);
     branch({ "web/b.ts": "2" });
     const r = pr({ PR_NUMBER: "7" }, "throwaway-x");
-    expect(r.status).toBe(0);
+    expect(r.status, r.stderr).toBe(0);
+    expect(comments()).toEqual(["pr comment 7"]);
+  });
+
+  it.each([
+    ["topic", [], { topic: false }, 0],
+    ["topic", [], { fixTopic: false }, 1],
+    ["fixTopic", ["standing"], { fixTopic: false }, 0],
+    ["fixTopic", ["standing"], { topic: false }, 1],
+  ])("a %s row (%j) with %j asks %i times", (type, flags, off, asks) => {
+    rowFlags(flags);
+    branch({ "web/b.ts": "2" });
+    const r = pr({ PR_NUMBER: "7", ...machine(off) }, "throwaway-x");
+    expect(r.status, r.stderr).toBe(0);
+    expect(comments()).toHaveLength(asks);
+    if (!asks) expect(r.stdout).toContain(`${NO_ASK}.${type} in the machine config`);
+  });
+
+  it("asks nothing for a hotfix when its type is off", () => {
+    git("checkout", "-qb", "hotfix/throwaway-y");
+    commit({ "web/b.ts": "2" }, "fix");
+    git("checkout", "-q", "dev");
+    const r = pr(machine({ hotfix: false }), "hotfix/throwaway-y");
+    expect(r.status, r.stderr).toBe(0);
     expect(comments()).toEqual([]);
-    expect(r.stdout).toContain(NO_ASK);
+    expect(r.stdout).toContain(`${NO_ASK}.hotfix`);
   });
 
   it("warns on a failed ask and still prints the URL", () => {

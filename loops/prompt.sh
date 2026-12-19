@@ -146,7 +146,9 @@ esac
 topic=${2:?topic}
 items=${*:3}
 # A headless slice is its own session: a second agent on its worktree would fight it (RISA-912).
-if [[ $kind == slice && ${3:-} =~ ^[0-9]+$ ]] && node "$(dirname "$0")/sessions/slice-session.ts" live "$topic" "$3" 2>/dev/null; then
+# slice-session.ts's own prompt (RISA_SLICE_HEADLESS) isn't asked: that start refuses a held slice
+# itself, before this prompt, after it and under the start claim (RISA-4573).
+if [[ $kind == slice && -z ${RISA_SLICE_HEADLESS:-} && ${3:-} =~ ^[0-9]+$ ]] && node "$(dirname "$0")/sessions/slice-session.ts" live "$topic" "$3" 2>/dev/null; then
   echo "slice $3 runs headless as slice-$topic-$3: spawn no agent; its hand-off comes through risa watch" >&2
   exit 1
 fi

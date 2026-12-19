@@ -325,15 +325,19 @@ esac
     },
   );
 
-  it("never waits on a running review under --no-review or a topic wave", TWO_LANDINGS, async (context) => {
-    const c = setup(context);
-    runningHead(c);
-    const wave = { PRD_ROW: JSON.stringify({ name: "throwaway-x", flags: [] }) };
-    const noReview = await landStale(c, "clean", WAIT, "--no-review");
-    c.expect(noReview.reviews).toEqual([]);
-    const topicWave = await landStale(c, "clean", { ...WAIT, ...wave });
-    c.expect(topicWave.reviews).toEqual([]);
-  });
+  it(
+    "never waits on a running review under --no-review, and does on a topic wave",
+    TWO_LANDINGS,
+    async (context) => {
+      const c = setup(context);
+      runningHead(c);
+      const wave = { PRD_ROW: JSON.stringify({ name: "throwaway-x", flags: [] }) };
+      const noReview = await landStale(c, "clean", WAIT, "--no-review");
+      c.expect(noReview.reviews).toEqual([]);
+      const topicWave = await landStale(c, "clean", { ...WAIT, ...wave });
+      c.expect(topicWave.reviews).toEqual(["prd/throwaway-x --wait 1"]);
+    },
+  );
 
   it("refuses stale-head when the push fails, asking Codex nothing", async (context) => {
     const c = setup(context);

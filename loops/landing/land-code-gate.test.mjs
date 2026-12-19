@@ -1,7 +1,8 @@
 // landing/land.sh's code-review gate (skeptic-placement): a topic wave (a prd/ branch whose row
 // isn't standing, its diff not Markdown only) lands on a code-review go or override for
-// its tip, in place of Codex. The throwaway repo is test-support/land-fixture.mjs's; the CI gate
-// reads a green verdict on the tip from the fake gh, and Codex has said nothing.
+// its tip, beside Codex's verdict (RISA-4567). The throwaway repo is test-support/land-fixture.mjs's;
+// the CI gate reads a green verdict on the tip from the fake gh, and Codex is clean on the tip
+// unless a case says otherwise.
 //
 // The cases run concurrently (RISA-3630): one at a time the file ran past CI's per-file
 // ceiling, each case a land.sh landing or two. Each case has its own copy of the prepared
@@ -46,6 +47,13 @@ const codexClean = (sha) => ({
   ]),
 });
 
+/** The env of a machine config in ROOT with CODEXREVIEW (RISA-4567). */
+const machine = (root, codexReview) => {
+  const file = join(root, "machine.json");
+  writeFileSync(file, JSON.stringify({ repos: [], codexReview }));
+  return { RISA_MACHINE_CONFIG: file };
+};
+
 /**
  * A case's repo (CONTEXT's own copy) and the gate's helpers on it, asserting with the
  * case's own expect.
@@ -60,7 +68,7 @@ function gate(context) {
   const record = (verdict, tip, round = 1, why = "read the diff") =>
     recordVerdict(store(), { kind: "code", verdict, why, topic: TOPIC, tip, round });
 
-  // Land with a green CI verdict on the branch's tip (or ON), Codex silent, on ROW.
+  // Land with a green CI verdict on the branch's tip (or ON), Codex clean on it, on ROW.
   const landOn = (args = [], extra = {}, on = tipOf()) => {
     const fixture = join(root, "fixture.json");
     const green = {
@@ -83,6 +91,7 @@ function gate(context) {
         RISA_NOTICES_DIR: join(root, "notices"),
         RISA_SKEPTIC_DIR: store(),
         PRD_ROW: TOPIC_ROW,
+        ...codexClean(tipOf()),
         // No trunk watcher while the gate waits (its 1 s ticks outlast the stub's answer),
         // and no wait between PR head reads.
         RISA_LAND_WATCH: "off",
@@ -240,6 +249,8 @@ describe.concurrent("land's code-review gate on a topic wave", () => {
     const merges = join(root, "merges.log");
     const r = await landOn([], {
       ...env,
+      // The code go's carry alone: Codex's verdict doesn't carry over dev's change to the file.
+      ...machine(root, { topic: false }),
       GH_CI_FIXTURE: fixture,
       RISA_PR_THROWAWAY: "",
       GH_MERGE_LOG: merges,
@@ -416,6 +427,65 @@ process.exit(Number(process.env.STUB_RC));
     expect(r.stderr).toContain("Codex's verdict on PR #7 isn't clean");
   });
 
+  // RISA-4567: which types wait for Codex is `codexReview`'s, every one by default.
+  describe("the codexReview setting", () => {
+    const STANDING = { PRD_ROW: JSON.stringify({ name: TOPIC, flags: ["standing"] }) };
+
+    it("a topic wave with a go still needs Codex's clean verdict", async (context) => {
+      const { expect, git, tipOf, record, landOn } = gate(context);
+      record("go", tipOf());
+      const r = await landOn([], codexClean(git("rev-parse", "dev")));
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain("Codex's verdict on PR #7 isn't clean");
+    });
+
+    it("a topic wave with no go refuses before it waits for a silent Codex", async (context) => {
+      const { landOn, refused } = gate(context);
+      refused(await landOn([], { PR_COMMENTS: "[]" }));
+    });
+
+    it("a topic wave lands on its go alone when Codex is out of credits", async (context) => {
+      const { expect, tipOf, record, landOn } = gate(context);
+      record("go", tipOf());
+      const r = await landOn([], {
+        PR_COMMENTS: JSON.stringify([
+          {
+            author: { login: "chatgpt-codex-connector" },
+            body: "You have reached your Codex usage limits for code reviews.",
+            createdAt: "2030-01-01T00:00:00Z",
+            updatedAt: "2030-01-01T00:00:00Z",
+          },
+        ]),
+      });
+      expect(passed(r), out(r)).toBe(true);
+      expect(r.stdout).toContain("landing on its code review alone");
+    });
+
+    it("a topic turned off lands on its go, with Codex silent", async (context) => {
+      const { expect, root, tipOf, record, landOn } = gate(context);
+      record("go", tipOf());
+      const r = await landOn([], { PR_COMMENTS: "[]", ...machine(root, { topic: false }) });
+      expect(passed(r), out(r)).toBe(true);
+      expect(r.stdout).toContain("codex: not asked (turned off by codexReview.topic");
+    });
+
+    it(
+      "a fix topic turned off takes the code skeptic's go in Codex's place, and refuses without it",
+      TWO_LANDINGS,
+      async (context) => {
+        const { expect, root, tipOf, record, landOn, refused } = gate(context);
+        const off = { ...STANDING, PR_COMMENTS: "[]", ...machine(root, { fixTopic: false }) };
+        const no = await landOn([], off);
+        refused(no);
+        expect(no.stderr).toContain("Codex's review is turned off by codexReview.fixTopic");
+        record("go", tipOf());
+        const r = await landOn([], off);
+        expect(passed(r), out(r)).toBe(true);
+        expect(r.stdout).toMatch(/The skeptic's verdicts[^]*- Codex's review is turned off/);
+      },
+    );
+  });
+
   it("lands a Markdown-only topic diff with no record", async (context) => {
     const { expect, git, commit, landOn } = gate(context);
     git("checkout", "-q", BRANCH);
@@ -433,7 +503,7 @@ process.exit(Number(process.env.STUB_RC));
   });
 
   describe("a row that can't be read", () => {
-    const unread = { PRD_ROW: "unread" };
+    const unread = { PRD_ROW: "unread", PR_COMMENTS: "[]" };
     it("lands on a clean Codex verdict", async (context) => {
       const { expect, tipOf, landOn } = gate(context);
       const r = await landOn([], { ...unread, ...codexClean(tipOf()) });
@@ -460,7 +530,7 @@ process.exit(Number(process.env.STUB_RC));
     record("go", tip);
     const r = await landOn([], { PR_HEAD: git("rev-parse", `${BRANCH}~1`), PR_HEAD_REMOTE: "1" });
     expect(passed(r), out(r)).toBe(true);
-    expect(r.stdout).toContain("(its code review names the local tip)");
+    expect(r.stdout).toContain("for Codex to review");
     expect(git("ls-remote", "origin", `refs/heads/${BRANCH}`).split("\t")[0]).toBe(tip);
   });
 

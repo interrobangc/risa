@@ -70,6 +70,9 @@
 // orchestrator and topic planner sessions, which then run headless) runs on; a `codex`
 // entry needs a model. sessions/agent-cli.ts's agentFor reads it; a role it doesn't name runs on
 // Claude. The same caveat as hub's.
+// `codexReview` (optional, top level; RISA-4567): `{ "topic": false, "fixTopic": true, "hotfix": true }`,
+// which PR types ask for a Codex review, each on when left out; a project's own `codexReview`
+// wins, type by type (landing/codex-types.ts). The same caveat as hub's.
 //
 // The work switch. No machine config: on everywhere (today's behaviour). With one:
 // the repo's `work`, else off for the tool's own repo (its risa.json says
@@ -111,7 +114,14 @@ import { readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CONFIG_NAME, ConfigError, configIn, loadConfig } from "./config.ts";
+import {
+  CODEX_REVIEW_TYPES,
+  CONFIG_NAME,
+  ConfigError,
+  configIn,
+  loadConfig,
+  type CodexReviewType,
+} from "./config.ts";
 import { FLAVORS } from "../prompts/flavor.ts";
 
 type Env = Record<string, string | undefined>;
@@ -351,6 +361,18 @@ function sessionsProblems(o: unknown): string[] {
   return problems;
 }
 
+/** The problems with the `codexReview` value, one line per field. */
+function codexReviewProblems(v: unknown): string[] {
+  if (!isObject(v)) return ['codexReview: must be an object ({ "topic": false })'];
+  return Object.entries(v).flatMap(([type, on]) =>
+    !(CODEX_REVIEW_TYPES as readonly string[]).includes(type)
+      ? [`codexReview.${type}: unknown key (one of ${CODEX_REVIEW_TYPES.join(", ")})`]
+      : typeof on !== "boolean"
+        ? [`codexReview.${type}: must be true or false`]
+        : [],
+  );
+}
+
 const ACCOUNT_NAME = /^[A-Za-z0-9_-]+$/;
 const ACCOUNT_SHAPE = "{ name, dir }";
 
@@ -396,6 +418,7 @@ export function machineProblems(top: unknown): string[] {
         "usage",
         "sessions",
         "agents",
+        "codexReview",
         "followReleases",
         "accountMode",
         "install",
@@ -424,6 +447,7 @@ export function machineProblems(top: unknown): string[] {
   if ("usage" in top) problems.push(...usageProblems(top.usage));
   if ("sessions" in top) problems.push(...sessionsProblems(top.sessions));
   if ("agents" in top) problems.push(...agentsProblems(top.agents));
+  if ("codexReview" in top) problems.push(...codexReviewProblems(top.codexReview));
   if (
     "headless" in top &&
     !(
@@ -516,6 +540,7 @@ export type Machine = {
   install?: string[];
   sessions?: { permissionMode?: string; inboxModel?: string; landerModel?: string; tenderTools?: string };
   agents?: Partial<Record<AgentRole, { cli: AgentCli; model?: string }>>;
+  codexReview?: Partial<Record<CodexReviewType, boolean>>;
 };
 
 /**
@@ -557,6 +582,7 @@ export function loadMachineConfig({
     ...("usage" in raw ? { usage: raw.usage } : {}),
     ...("sessions" in raw ? { sessions: raw.sessions } : {}),
     ...("agents" in raw ? { agents: raw.agents } : {}),
+    ...("codexReview" in raw ? { codexReview: raw.codexReview } : {}),
     ...("followReleases" in raw ? { followReleases: raw.followReleases } : {}),
     ...("accountMode" in raw ? { accountMode: raw.accountMode } : {}),
     ...("install" in raw ? { install: raw.install } : {}),

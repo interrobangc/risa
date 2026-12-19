@@ -328,6 +328,30 @@ describe("review.sh over commits after Codex's approval", () => {
     expect(existsSync(gh)).toBe(false);
   });
 
+  // RISA-4567: a type `codexReview` turns off has no verdict to wait for; a fix topic's
+  // exit is out of credits' (the lander then lands on the code skeptic's go).
+  it.each([
+    [{ topic: false, fixTopic: false }, "throwaway-x", 0],
+    [{ hotfix: false }, "hotfix/throwaway-y", 4],
+    [{ hotfix: false }, "throwaway-x", null],
+  ])("with %j, %s --wait exits %s, asking nothing", (codexReview, what, exit) => {
+    const head = commit({ "off.ts": "1" }, "work");
+    const gh = join(root, "gh.log");
+    const file = join(root, "machine.json");
+    writeFileSync(file, JSON.stringify({ repos: [], codexReview }));
+    const r = runGroup("bash", ["loops/landing/review.sh", what, ...(exit === null ? [] : ["--wait", "1"])], {
+      cwd: repo,
+      encoding: "utf8",
+      env: { ...env(), PR_FIXTURE: prAt(head, reviewed), GH_LOG: gh, RISA_MACHINE_CONFIG: file },
+    });
+    if (exit === null) expect(r.stdout).not.toContain("not asked");
+    else {
+      expect(r.status, r.stderr).toBe(exit);
+      expect(r.stdout).toContain("in the machine config");
+      expect(existsSync(gh)).toBe(false);
+    }
+  });
+
   // A code commit pushed from another machine: the local branch is Markdown
   // only, the PR's head isn't the local tip, so the verdict path reads the PR.
   it("takes the verdict path when the PR's head isn't the local Markdown-only tip", () => {

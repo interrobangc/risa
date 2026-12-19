@@ -86,7 +86,7 @@ case "$1 $2" in
   "pr view") if [[ " $* " != *" state "* ]]; then echo https://example.test/pr/7
     elif [[ -n "$GH_PR_STATE" ]]; then echo "$GH_PR_STATE"
     elif [[ -n "$GH_MERGE_LOG" && -s "$GH_MERGE_LOG" ]]; then echo MERGED; else echo OPEN; fi ;;
-  "run list" | "run view" | "run download" | "run cancel" | "api -X") exec node "$GH_CI" "$@" ;;
+  "run list" | "run view" | "run download" | "run cancel" | "run rerun" | "api -X") exec node "$GH_CI" "$@" ;;
   "api graphql") head=$PR_HEAD; [[ -z "$PR_HEAD_REMOTE" ]] || head=$(git ls-remote origin refs/heads/prd/throwaway-x | cut -f1)
     if [[ -n "$PR_HEAD_LAG" && $head != "$PR_HEAD" ]] && (( $(cat "$PR_HEAD_LAG") > 0 )); then
       echo $(( $(cat "$PR_HEAD_LAG") - 1 )) > "$PR_HEAD_LAG"; head=$PR_HEAD
@@ -146,6 +146,7 @@ else if (sub === "cancel") {
   if (process.env.GH_CANCEL_LOG) appendFileSync(process.env.GH_CANCEL_LOG, rest[0] + "\\n");
   if (process.env.GH_RUN_PENDING) rmSync(process.env.GH_RUN_PENDING, { force: true });
 }
+else if (sub === "rerun") process.exit(1);
 else if (sub === "list") {
   const commit = flag("--commit"), ref = flag("--branch");
   if (commit) {
