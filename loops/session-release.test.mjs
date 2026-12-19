@@ -18,9 +18,10 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
+import { standIn } from "./test-support/stand-in.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
-import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -58,7 +59,7 @@ if (a[0] === "--bg") {
 /** @type {string} */ let root;
 /** @type {string} */ let project;
 /** @type {string} */ let state;
-/** @type {ReturnType<typeof spawnGroup>} */ let sleeper;
+/** @type {{ pid: number }} */ let sleeper;
 /** @type {NodeJS.ProcessEnv} */ let env;
 
 /** A git folder with the fixture config named NAME. */
@@ -91,7 +92,7 @@ beforeAll(() => {
   const stub = join(root, "claude-stub");
   writeFileSync(stub, STUB);
   chmodSync(stub, 0o755);
-  sleeper = spawnGroup("sleep", ["600"], { stdio: "ignore", limit: 600 });
+  sleeper = standIn();
   const machine = join(root, "machine.json");
   writeFileSync(
     machine,
@@ -111,7 +112,6 @@ beforeAll(() => {
   for (const k of ["RISA_CONFIG", "RISA_CONFIG_FOUND", "RISA_MAIN", "CLAUDE_CONFIG_DIR"]) delete env[k];
 }, scaledWait(60_000));
 afterAll(() => {
-  sleeper?.stopGroup();
   if (root) removeTemp(root);
 });
 

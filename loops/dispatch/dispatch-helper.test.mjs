@@ -20,10 +20,11 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { carryOnPrompt, projectFolder } from "../sessions/open-session.ts";
 import { writeRecord } from "../sessions/sessions.ts";
 import { bgCalls, bgClaudeStub } from "../test-support/bg-claude-stub.ts";
+import { standIn } from "../test-support/stand-in.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
-import { removeTemp, runShort, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runShort, tempDir } from "../test-support/test-temp.mjs";
 import { HELPER_SESSION } from "./base.ts";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
@@ -36,8 +37,6 @@ printf '%s\\n' "$*" >> "$STUB_STATE/open.calls"
 `;
 
 let root, tool, project, worktree, state, env, sessions, base, resume, runMod, statePaths;
-/** @type {any[]} */
-const sleepers = [];
 
 /** git ARGS, failing loudly. */
 const git = (/** @type {string[]} */ args) => {
@@ -61,11 +60,7 @@ function repo(dir, name) {
     if (existsSync(join(FIXTURE_CONFIG, "..", f))) copyFileSync(join(FIXTURE_CONFIG, "..", f), join(dir, f));
 }
 
-const sleeper = () => {
-  const p = spawnGroup("sleep", ["600"], { stdio: "ignore", limit: 600, onFinished: () => {} });
-  sleepers.push(p);
-  return /** @type {number} */ (p.pid);
-};
+const sleeper = () => standIn().pid;
 const calls = () => bgCalls(state);
 /** Runs F with ENV as the process's, in the project. */
 const inProject = (f) => {
@@ -147,7 +142,6 @@ beforeAll(async () => {
   statePaths = await import(join(tool, "loops/dispatch/state.ts"));
 }, scaledWait(60_000));
 afterAll(() => {
-  for (const p of sleepers) p.stopGroup();
   removeTemp(root);
 });
 beforeEach(() => {

@@ -2,7 +2,7 @@
 // result Stop hook), the machine config's `side`, and session.sh side-<id>
 // --headless against a stub claude that answers `--bg` and `agents --json` as
 // headless-slice.test.mjs's does, under the folder RISA_CLAUDE_CONFIG_DIR names.
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { HEADLESS_KINDS, settingsFor } from "./sessions/headless.ts";
+import { standIn } from "./test-support/stand-in.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
@@ -105,7 +106,7 @@ describe("session.sh side-<id> --headless", () => {
   /** @type {string} */ let project;
   /** @type {string} */ let state;
   /** @type {string} */ let folder;
-  /** @type {import("node:child_process").ChildProcess} */ let sleeper;
+  /** @type {{ pid: number }} */ let sleeper;
   /** @type {NodeJS.ProcessEnv} */ let runEnv;
 
   beforeAll(() => {
@@ -134,7 +135,7 @@ describe("session.sh side-<id> --headless", () => {
     const stub = join(root, "claude-stub");
     writeFileSync(stub, STUB);
     chmodSync(stub, 0o755);
-    sleeper = spawn("sleep", ["600"], { stdio: "ignore" });
+    sleeper = standIn();
     runEnv = {
       ...process.env,
       RISA_CLAUDE_BIN: stub,
@@ -146,7 +147,6 @@ describe("session.sh side-<id> --headless", () => {
     for (const k of ["RISA_CONFIG", "RISA_CONFIG_FOUND", "RISA_MAIN", "CLAUDE_CONFIG_DIR"]) delete runEnv[k];
   }, scaledWait(60_000));
   afterAll(() => {
-    sleeper?.kill();
     if (root) removeTemp(root);
   });
 

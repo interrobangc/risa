@@ -9,10 +9,11 @@ import { decide, foreignSessions } from "../commands/launch.ts";
 import { nameRefusal } from "./hotfix-arm.ts";
 import "../test-support/config-fixture.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";
+import { standIn } from "../test-support/stand-in.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { SESSION_SH as SESSION_FILES, copyLoops } from "../test-support/test-loops-files.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -74,7 +75,7 @@ beforeAll(() => {
   chmodSync(stub, 0o755);
   const machine = join(root, "machine.json");
   writeFileSync(machine, JSON.stringify({ repos: [{ path: main }] }));
-  sleeper = spawnGroup("sleep", ["600"], { stdio: "ignore", onFinished: () => {} });
+  sleeper = standIn();
   env = {
     ...process.env,
     ...compileCache(root),
@@ -130,7 +131,6 @@ beforeAll(() => {
   if (warm.status !== 0) throw new Error(`the warming start failed: ${warm.stderr}`);
 });
 afterAll(() => {
-  sleeper.stopGroup();
   removeTemp(root);
 });
 beforeEach(() => {

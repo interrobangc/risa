@@ -5,10 +5,11 @@
 // (`risa research show self-recovery-4-spike`). No tab backend is present: a stand-in
 // osascript and tmux on the PATH mark any call, and none may come. Each successor's prompt is
 // `prompt.sh`'s.
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { standIn } from "./test-support/stand-in.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import {
   root,
@@ -30,17 +31,8 @@ import {
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 useRotateRepo();
 
-/** @type {import("node:child_process").ChildProcess[]} */
-const sleepers = [];
 /** A sleeping process of the test's: an old background session's pid. */
-const sleeper = () => {
-  const p = spawn("sleep", ["600"], { stdio: "ignore" });
-  sleepers.push(p);
-  return /** @type {number} */ (p.pid);
-};
-afterAll(() => {
-  for (const p of sleepers) p.kill();
-});
+const sleeper = () => standIn().pid;
 
 let noTabs = /** @type {Record<string, string>} */ ({});
 const tabCalls = () => join(root, "tab-calls");
