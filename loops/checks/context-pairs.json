@@ -18,7 +18,7 @@
     "checks -> test-support": 5,
     "commands -> asks": 6,
     "commands -> checks": 3,
-    "commands -> config": 30,
+    "commands -> config": 31,
     "commands -> cost": 2,
     "commands -> dispatch": 14,
     "commands -> fleet": 1,
