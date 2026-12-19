@@ -6,12 +6,18 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { isReport, leftToTender, REPORT_MIN } from "./messages.ts";
 import { reportMessage } from "./report.ts";
+import { useCompileCache } from "../test-support/compile-cache.ts";
 import { fileHere, hubMailbox, listHere, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import { childEnv } from "../test-support/test-env.mjs";
-import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+
+vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+// The CLI's node starts, and the hub children they run, share one compile cache (RISA-4572).
+const compileCache = useCompileCache();
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = join(HERE, "message.ts");
@@ -76,14 +82,20 @@ describe("leftToTender", () => {
 /** @type {import("../test-support/hub-mailbox-fixture.ts").MailboxHub} */ let hub;
 beforeAll(async () => {
   hub = await mailboxHub("message-reports-hub-");
+  // The first listing fills the compile cache: here, not in a case.
+  const warm = tempDir("message-reports-warm-");
+  const s = setup(warm);
+  await s.send("the release tag moved to v2");
+  const r = cli(s, []);
+  removeTemp(warm);
+  expect(r.status, r.stderr).toBe(0);
 });
 afterAll(async () => {
   await hub?.drop();
 });
 
 /** A temp main checkout (moved to the hub) with its sessions folder and mailbox, and the env every child runs with. */
-function setup() {
-  const root = testTempDir("message-reports-");
+function setup(root = testTempDir("message-reports-")) {
   const sessions = join(root, ".loops", ".sessions");
   mkdirSync(sessions, { recursive: true });
   const moved = hubMailbox(root, { ...hub, machine: "test-machine" });
@@ -96,6 +108,7 @@ function setup() {
     RISA_CONSOLE_DIR: join(root, "console"),
     RISA_MACHINE_NAME: "test-machine",
     ...moved.env,
+    ...compileCache(root),
   });
   const write = (name, pid) =>
     writeFileSync(
