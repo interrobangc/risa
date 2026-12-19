@@ -598,7 +598,8 @@ describe("session.sh's trust and allow list (RISA-2675, RISA-2678)", () => {
     // or for the inbox the front door's inbox arm (RISA-4100), which starts session.sh in its folder.
     const into = read("sessions/rotate-into.sh");
     expect(into).toMatch(/^starter=\("\$bin\/sessions\/session\.sh"\)$/m);
-    expect(into).toMatch(/^\s*starter=\(node "\$bin\/commands\/cli\.ts" inbox\)$/m);
+    expect(into).toMatch(/^\s*exec node "\$bin\/commands\/cli\.ts" inbox "\$@"$/m);
+    expect(into).toMatch(/^\s*starter=\(start_inbox\)$/m);
     expect(into).toMatch(/start_fresh\(\) \{[^}]*"\$\{starter\[@\]\}" "\$@"/);
     expect(into.match(/^\s*start_fresh ("\$\{inbox_args|"\$name")/gm)?.length).toBeGreaterThanOrEqual(3);
     expect(plan).toMatch(

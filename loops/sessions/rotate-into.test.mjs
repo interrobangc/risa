@@ -118,7 +118,7 @@ exit "$code"`;
     });
   };
 
-  /** A `node` first on PATH that logs LINE (a bash word) a start: its env, and the lines so far. */
+  /** A `node` first on PATH that logs LINE (a bash word) a start: the PATH, and the lines so far. */
   const countNode = (/** @type {string} */ line) => {
     const shim = join(root, "count-bin");
     const log = join(root, "node-starts.log");
@@ -130,7 +130,7 @@ exit "$code"`;
     );
     chmodSync(join(shim, "node"), 0o755);
     return {
-      env: { PATH: `${shim}:${env.PATH}` },
+      path: `${shim}:${env.PATH}`,
       starts: () => readFileSync(log, "utf8").split("\n").filter(Boolean),
     };
   };
@@ -229,7 +229,9 @@ printf '%s\\n' "$PWD" "$RISA_SESSIONS_DIR" >"$STUB_STATE/session-at"
     it("carries run-through over from the record, starting node at most three times itself (RISA-3719)", async () => {
       const { s, pid } = await seededPrd({ auto: true });
       const counted = countNode("$(ps -o command= -p $PPID)");
-      const r = runLine(`cd ${wt} && ${scripts("sessions/rotate-into.sh")} prd-w ${pid}`, counted.env);
+      const r = runLine(`cd ${wt} && ${scripts("sessions/rotate-into.sh")} prd-w ${pid}`, {
+        PATH: counted.path,
+      });
       expect(r.status, r.stderr).toBe(0);
       await s.done;
       const own = counted.starts().filter((l) => l.includes("rotate-into.sh"));
@@ -532,7 +534,7 @@ echo "$*" >"$SLICE_STATE/prompt-args"
       const dir = join(root, "inbox-box");
       const { s, pid } = await liveInbox(dir);
       const counted = countNode("$1 $2");
-      const r = rotateInbox(pid, { RISA_MACHINE_CONFIG: machine, ...counted.env });
+      const r = rotateInbox(pid, { RISA_MACHINE_CONFIG: machine, PATH: counted.path });
       expect(r.status, r.stdout + r.stderr).toBe(0);
       expect((await s.done).code).toBe(143);
       expect(handed().slice(0, 7)).toEqual([
