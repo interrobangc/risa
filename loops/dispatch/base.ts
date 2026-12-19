@@ -16,6 +16,7 @@ import { pinTarget } from "../landing/pin.ts";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 import { toolCmd } from "../config/config.ts";
 import { scriptLoops } from "../sessions/release-script.ts";
+import { recordHelper } from "./push-helpers.ts";
 
 /** The loops folder (this file is one folder deeper, in loops/dispatch/). */
 export const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -142,7 +143,8 @@ type Run = (
  * `headless.ts launch dispatch-push helper` (claude --bg) in MAIN, on haiku under its Remote
  * Control name, its prompt pushing LINE. Its claude's config folder is the helper role's for
  * MAIN (host.ts claudeChoiceFor), its settings file under SESSIONS (the records' folder); no
- * record is written: it ends itself once pushed. BIN: the loops folder it runs from (launchBin's).
+ * record is written: it ends itself once pushed, and its job is kept (push-helpers.ts) for a
+ * later tick to remove from Claude Code's list (RISA-3266). BIN: the loops folder it runs from (launchBin's).
  * The one call the steps make; RUN's outcome back.
  */
 export function launchHelper({
@@ -163,10 +165,12 @@ export function launchHelper({
   const args = ["--model", "haiku", "--remote-control", HELPER_SESSION, helperPrompt(line)];
   const launch = ["launch", HELPER_SESSION, "helper", "--display", HELPER_SESSION, "--", ...args];
   const choice = claudeChoiceFor({ main, role: "helper", env });
-  return run("node", [join(bin, "sessions", "headless.ts"), ...launch], {
+  const r = run("node", [join(bin, "sessions", "headless.ts"), ...launch], {
     cwd: main,
     env: { ...claudeEnv(env, choice), RISA_SESSIONS_DIR: sessions },
   });
+  if (r.ok) recordHelper(sessions, r.out);
+  return r;
 }
 
 // ---- files -----------------------------------------------------------------------

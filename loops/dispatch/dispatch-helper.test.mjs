@@ -36,7 +36,7 @@ const OPEN_SH = `#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$STUB_STATE/open.calls"
 `;
 
-let root, tool, project, worktree, state, env, sessions, base, resume, runMod, statePaths;
+let root, tool, project, worktree, state, env, sessions, base, helpers, resume, runMod, statePaths;
 
 /** git ARGS, failing loudly. */
 const git = (/** @type {string[]} */ args) => {
@@ -137,6 +137,7 @@ beforeAll(async () => {
   for (const k of ["RISA_CONFIG", "RISA_CONFIG_FOUND", "RISA_MAIN", "RISA_SESSIONS_DIR", "CLAUDE_CONFIG_DIR"])
     delete env[k];
   base = await import(join(tool, "loops/dispatch/base.ts"));
+  helpers = await import(join(tool, "loops/dispatch/push-helpers.ts"));
   resume = await import(join(tool, "loops/dispatch/resume.ts"));
   runMod = await import(join(tool, "loops/dispatch/run.ts"));
   statePaths = await import(join(tool, "loops/dispatch/state.ts"));
@@ -170,6 +171,18 @@ describe("the dispatcher's background launches", () => {
     const settings = JSON.parse(readFileSync(args[args.indexOf("--settings") + 1], "utf8"));
     expect(settings.env.RISA_SESSION_NAME).toBe(HELPER_SESSION);
     expect(existsSync(join(state, "open.calls"))).toBe(false);
+  });
+
+  it("removes an ended push helper under the account it was launched under", () => {
+    inProject(() => {
+      base.launchHelper({ main: project, sessions, line: "fictional push line", env, run: runMod.run });
+      const { id } = JSON.parse(readFileSync(join(state, "claude-bg.row.json"), "utf8"));
+      rmSync(join(state, "claude-bg.row.json"));
+      helpers.removeEndedHelpers(sessions, () => {});
+      expect(calls().filter((c) => c.args[0] === "rm")).toEqual([
+        { args: ["rm", id], configDir: "/acct/project" },
+      ]);
+    });
   });
 
   it("wakes a stopped headless planner after a usage limit with --bg --resume and the carry-on prompt", () => {
