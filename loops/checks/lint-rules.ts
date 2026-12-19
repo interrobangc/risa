@@ -635,9 +635,7 @@ export const KNOWN_EXCEPTIONS: Record<"run-group" | "fixture-copy" | "fixed-time
     "loops/commands/workers.test.mjs",
     "release/ship-changelog.test.mjs",
     "release/ship-install.test.mjs",
-    "release/ship-notify.test.mjs",
     "release/ship-queue.test.mjs",
-    "release/ship-smoke.test.mjs",
     "release/ship.test.mjs",
   ],
   "fixture-copy": [
@@ -770,7 +768,5 @@ export const KNOWN_EXCEPTIONS: Record<"run-group" | "fixture-copy" | "fixed-time
     "loops/test-support/test-temp.test.mjs",
     "loops/commands/tidy-asks.test.mjs",
     "release/ship-install.test.mjs",
-    "release/ship-notify.test.mjs",
-    "release/ship-smoke.test.mjs",
   ],
 };
