@@ -37,7 +37,7 @@ import {
 import { createMessage, listMessages, mailboxDir, sessionMailbox } from "./messages.ts";
 import { hereCall, hubMailbox, listHere, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
-import { spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
 // The seam between createMessage's mkdir and its write (RISA-2800): a test sets beforeTmp to
 // run once just before the next temp-file write, the rest of node:fs left as it is.
@@ -310,7 +310,8 @@ describe("a picked-up message's post into an idle live session", () => {
       stdio: "ignore",
       limit: 60,
     });
-    const stat = (pid) => spawnSync("ps", ["-o", "stat=", "-p", pid], { encoding: "utf8" }).stdout.trim();
+    const stat = (pid) =>
+      runGroup("ps", ["-o", "stat=", "-p", pid], { encoding: "utf8", limit: 10 }).stdout.trim();
     for (const end = Date.now() + scaledWait(10_000); Date.now() < end;) {
       const pid = existsSync(file) ? readFileSync(file, "utf8").trim() : "";
       if (pid && stat(pid).startsWith("Z")) return Number(pid);
