@@ -23,6 +23,9 @@
 // one after another in one child process (RISA-4457): one still running at its bound
 // (RISA_STATUS_BOUND seconds, 15 by default) is killed and prints
 // `status: <part> skipped after <n>s` in its place, and the rest run in a fresh child (RISA-1031).
+// All of them share one bound (RISA_STATUS_WHOLE seconds, 75 by default; RISA-4361): the parts that
+// need no hub run first, and once the hub has failed to answer one of HUB_PARTS, or the whole
+// bound is spent, each part left prints its `status: <part> skipped: …` line untried.
 //
 // `--short` (RISA-1322, `status --short`) prints only a counts line (its argument, then
 // the live sessions), the dispatcher's first line and what's stuck or dead: each stuck
@@ -725,6 +728,8 @@ export function gatherWatches(
 
 /** How long each part may take before status skips it, in seconds (RISA_STATUS_BOUND; RISA-1031). */
 export const PART_BOUND_S = 15;
+/** How long the parts may take together, in seconds (RISA_STATUS_WHOLE, as ls.sh has it left; RISA-4361). */
+export const WHOLE_BOUND_S = 75;
 
 /**
  * What the services part's health checks share, in ms: each service gets its share, so
@@ -781,7 +786,9 @@ export const PARTS: Record<string, (env: NodeJS.ProcessEnv, pass?: () => Session
   workers: (env, pass) => gatherWorkers(env.RISA_SESSIONS_DIR as string, { env, pass: pass?.() }),
   watches: (env) => gatherWatches(env.RISA_SESSIONS_DIR as string, { env }),
   requests: (env) =>
-    pendingPart(env.RISA_REQUESTS_DIR || join(dirname(env.RISA_SESSIONS_DIR as string), ".requests")),
+    pendingPart(env.RISA_REQUESTS_DIR || join(dirname(env.RISA_SESSIONS_DIR as string), ".requests"), {
+      throwDown: true,
+    }),
   link: (env) => linkPart(env),
   services: (env) => servicesPart({ main: env.RISA_DISPATCH_MAIN || mainCheckout(), env }),
 };
@@ -890,6 +897,15 @@ const TABLE_PARTS = ["sessions", "workers"];
  */
 const WRITER_BOUND_S: Record<string, number> = { holds: 60, "short holds": 60, CI: 60 };
 
+/** The parts that may ask the hub: once it has failed to answer one, the rest are skipped (RISA-4361). */
+export const HUB_PARTS = new Set(["asks", "requests", "holds", "short holds"]);
+
+/** NAMES as they run: those that need nothing outside this machine, the hub's, GitHub's, then LATE. */
+const runOrder = (names: string[], late: string[]) => {
+  const rank = (n: string) => (late.includes(n) ? 3 : n === "CI" ? 2 : HUB_PARTS.has(n) ? 1 : 0);
+  return [...names].sort((a, b) => rank(a) - rank(b));
+};
+
 /**
  * The `watchdog:` line when the installed autostart job runs another release's watchdog
  * (dispatch/autostart.ts otherRelease, RISA-1436), with the fix; "" otherwise.
@@ -930,7 +946,7 @@ export function shortStatus({
   const slow = rows
     .filter((r) => (/^lease check /.test(r) || /^command .*\bcheck\b/.test(r)) && /\bslow$/.test(r))
     .map((r) => `check over its time: ${r.replace(/ {2,}/g, "  ")}`);
-  const skipped = (ls: string[]) => ls.filter((l) => /^status: .+ skipped after \d+s$/.test(l));
+  const skipped = (ls: string[]) => ls.filter((l) => /^status: .+ skipped(?: after \d+s$|: )/.test(l));
   return (
     [
       [counts, live].filter(Boolean).join(" · "),
@@ -982,41 +998,62 @@ export function jsonStatus(texts: string[]) {
 const partsOf = (name: string): Record<string, Part> | undefined =>
   [PARTS, SHORT_PARTS, JSON_PARTS, FULL_PARTS].find((p) => Object.hasOwn(p, name));
 
-/**
- * One part's text, or "" when it fails (no git, an unreadable store). PASS gives the sessions'
- * shared read (by default each part makes its own).
- */
-export async function partText(
+/** Whether E, or what caused it, is a failure to reach the hub. */
+const isHubDown = (e: unknown): boolean => e instanceof Error && (e.name === "HubDown" || isHubDown(e.cause));
+
+/** One part's text (partText) and whether the hub failed to answer it. */
+async function readPart(
   name: string,
-  env: NodeJS.ProcessEnv = process.env,
+  env: NodeJS.ProcessEnv,
   pass?: () => SessionPass,
-): Promise<string> {
+): Promise<{ text: string; down: boolean }> {
   try {
-    return (await partsOf(name)?.[name]?.(env, pass)) ?? "";
-  } catch {
-    return "";
+    return { text: (await partsOf(name)?.[name]?.(env, pass)) ?? "", down: false };
+  } catch (e) {
+    const down = HUB_PARTS.has(name) && isHubDown(e);
+    return { text: down ? hubSkippedLine(name) : "", down };
   }
 }
 
+/**
+ * One part's text, "" when it fails (no git, an unreadable store), or hubSkippedLine when the hub
+ * can't be reached. PASS gives the sessions' shared read (by default each part makes its own).
+ */
+export const partText = async (
+  name: string,
+  env: NodeJS.ProcessEnv = process.env,
+  pass?: () => SessionPass,
+): Promise<string> => (await readPart(name, env, pass)).text;
+
 /** The line a part skipped at its bound prints in its place, a blank line after it. */
 export const skippedLine = (name: string, secs: number) => `status: ${name} skipped after ${secs}s\n\n`;
+/** The line of a part the hub failed to answer, or one left untried after that. */
+const hubSkippedLine = (name: string) => `status: ${name} skipped: the hub didn't answer\n\n`;
+/** The line of a part the WHOLE bound (seconds) ran out on, begun or not. */
+const wholeSkippedLine = (name: string, whole: number) =>
+  `status: ${name} skipped: status's ${whole}s ran out\n\n`;
 
 /**
  * Every part, all in one child process (RISA-4457: a child each started nine Nodes per
- * status), run one after another in NAMES' order. The child says when each part starts and
+ * status), run one after another in runOrder's order. The child says when each part starts and
  * what it printed; a part still running at BOUND seconds from its start (the first one's
  * from the child's) is killed with the child's process group (a hung ps, lsof or git under
  * it goes too) and prints skippedLine instead, and the parts after it run in a fresh child
- * (RISA-1031), as they do when a part ends its child.
+ * (RISA-1031), as they do when a part ends its child. Once a hub part was cut off or found the
+ * hub down, the other hub parts are skipped untried (RISA-4361).
  *   names: the parts to run (names of any part set), PARTS' by default
  *   started: told each part's name and its child's pid as the child starts it
  *   late: the last of NAMES, which wait for a `go` line on the file descriptor STDIN; no part's
  *   bound runs meanwhile. STDIN ended without one leaves them empty
+ *   whole: the seconds all of them have together (no limit by default), the last of it kept for
+ *   LATE. A part cut off at it is skipped, as are those not begun; one that may write
+ *   (WRITER_BOUND_S) is left to end by itself, not killed
  * @returns the parts in NAMES' order
  */
 export async function boundedParts(
   opts: {
     bound?: number;
+    whole?: number;
     env?: NodeJS.ProcessEnv;
     script?: string;
     names?: string[];
@@ -1031,7 +1068,8 @@ export async function boundedParts(
 /**
  * The child's own lines: `{"start":name,"pid"}` as a part starts, `{"name","text"}` once it has
  * printed; `{"wait":true}` before the first of LATE, which waits for GO, and `{"gone":true}`, the end,
- * when that is false. Run by `--parts a,b,…`, with `--late c,…`.
+ * when that is false. A part's `down` says the hub failed to answer it; the hub parts after it
+ * aren't tried. Run by `--parts a,b,…`, with `--late c,…`.
  */
 async function runParts(
   names: string[],
@@ -1041,6 +1079,7 @@ async function runParts(
   go: () => boolean = () => true,
 ) {
   let waited = false;
+  let hubOut = false;
   // Read when the first part asks, so it is that part's time.
   let kept: SessionPass | undefined;
   const pass = () => (kept ??= sessionPass(env.RISA_SESSIONS_DIR as string));
@@ -1050,8 +1089,14 @@ async function runParts(
       write(`${JSON.stringify({ wait: true })}\n`);
       if (!go()) return write(`${JSON.stringify({ gone: true })}\n`);
     }
+    if (hubOut && HUB_PARTS.has(name)) {
+      write(`${JSON.stringify({ name, text: hubSkippedLine(name), down: true })}\n`);
+      continue;
+    }
     write(`${JSON.stringify({ start: name, pid: process.pid })}\n`);
-    write(`${JSON.stringify({ name, text: await partText(name, env, pass) })}\n`);
+    const { text, down } = await readPart(name, env, pass);
+    hubOut ||= down;
+    write(`${JSON.stringify({ name, text, down })}\n`);
   }
 }
 
@@ -1092,6 +1137,7 @@ function goLine(): boolean {
  */
 export async function boundedTexts({
   bound = PART_BOUND_S,
+  whole = Infinity,
   env = process.env,
   script = fileURLToPath(import.meta.url),
   names = Object.keys(PARTS),
@@ -1103,13 +1149,29 @@ export async function boundedTexts({
   let released = !late.length;
   const texts = new Map<string, string>();
   const secondsOf = (name: string) => Math.max(bound, WRITER_BOUND_S[name] ?? 0);
-  /** Runs TODO in one child; resolves once each has a text, a skipped one's included. */
-  const run = (todo: string[]) =>
-    new Promise<void>((done) => {
+  const end = Date.now() + whole * 1000;
+  /** What the late parts are sure of: their own bounds, or half the whole when that is less. */
+  const keptMs = late.length ? Math.min(bound * late.length, whole / 2) * 1000 : 0;
+  const leftMs = (name: string) => end - (late.includes(name) ? 0 : keptMs) - Date.now();
+  let hubOut = false;
+  /** TODO without the parts there is no hub or no time for: each of those gets its line. */
+  const worthTrying = (todo: string[]) =>
+    todo.filter((n) => {
+      const line =
+        hubOut && HUB_PARTS.has(n) ? hubSkippedLine(n) : leftMs(n) <= 0 ? wholeSkippedLine(n, whole) : null;
+      if (line !== null) texts.set(n, line);
+      return line === null;
+    });
+  /** Runs ALL in one child; resolves once each has a text, a skipped one's included. */
+  const run = (all: string[]): Promise<void> => {
+    const todo = worthTrying(all);
+    if (!todo.length) return Promise.resolve();
+    return new Promise<void>((done) => {
       let buf = "";
       let current = todo[0];
       let over = false;
       let begun = false;
+      let waiting = false;
       const waits = released ? [] : ["--late", late.join(",")];
       const child = spawn(process.execPath, [script, "--parts", todo.join(","), ...waits], {
         env,
@@ -1124,22 +1186,37 @@ export async function boundedTexts({
         // parts after it run in a fresh child; a child that began none leaves them all empty.
         const rest = begun ? todo.slice(todo.indexOf(current) + 1) : [];
         for (const n of todo) if (!texts.has(n) && !rest.includes(n)) texts.set(n, "");
-        (rest.length ? run(rest) : Promise.resolve()).then(done);
+        run(rest).then(done);
       };
-      const cut = () => {
+      /** Ends the child at the current part's own bound, or at the WHOLE's end (BYWHOLE). */
+      const cut = (byWhole: boolean) => {
         if (over) return;
         over = true;
-        try {
-          if (child.pid) process.kill(-child.pid, "SIGKILL");
-        } catch {
-          /* gone already */
-        }
+        if (byWhole && !waiting && WRITER_BOUND_S[current])
+          child.unref(); // it may be writing: its next line, to no reader, ends it
+        else
+          try {
+            if (child.pid) process.kill(-child.pid, "SIGKILL");
+          } catch {
+            /* gone already */
+          }
         child.stdout.destroy();
-        texts.set(current, skippedLine(current, secondsOf(current)));
-        const rest = todo.slice(todo.indexOf(current) + 1);
-        (rest.length ? run(rest) : Promise.resolve()).then(done);
+        if (!waiting) {
+          texts.set(
+            current,
+            byWhole ? wholeSkippedLine(current, whole) : skippedLine(current, secondsOf(current)),
+          );
+          hubOut ||= HUB_PARTS.has(current);
+        }
+        run(todo.filter((n) => !texts.has(n))).then(done);
       };
-      let timer = setTimeout(cut, secondsOf(current) * 1000);
+      /** The current part's clock: its own bound, or what is left of the whole when that is less. */
+      const clock = () => {
+        const own = secondsOf(current) * 1000;
+        const left = leftMs(current);
+        return setTimeout(cut, Math.max(0, Math.min(own, left)), left < own);
+      };
+      let timer = clock();
       child.stdout.setEncoding("utf8");
       child.stdout.on("data", (d: string) => {
         if (over) return;
@@ -1155,6 +1232,7 @@ export async function boundedTexts({
             pid?: number;
             name?: string;
             text?: string;
+            down?: boolean;
           };
           try {
             msg = JSON.parse(line);
@@ -1164,19 +1242,27 @@ export async function boundedTexts({
           if (typeof msg.start === "string") {
             current = msg.start;
             begun = true;
+            waiting = false;
             if (late.includes(current)) released = true;
             clearTimeout(timer);
-            timer = setTimeout(cut, secondsOf(current) * 1000);
+            timer = clock();
             started?.(msg.start, Number(msg.pid));
-          } else if (msg.wait) clearTimeout(timer);
-          else if (msg.gone) begun = false;
-          else if (typeof msg.name === "string") texts.set(msg.name, String(msg.text ?? ""));
+          } else if (msg.wait) {
+            clearTimeout(timer);
+            waiting = true;
+            if (Number.isFinite(whole)) timer = setTimeout(cut, Math.max(0, end - Date.now()), true);
+          } else if (msg.gone) begun = false;
+          else if (typeof msg.name === "string") {
+            texts.set(msg.name, String(msg.text ?? ""));
+            hubOut ||= msg.down === true;
+          }
         }
       });
       child.on("error", finish);
       child.on("close", finish);
     });
-  if (names.length) await run(names);
+  };
+  await run(runOrder(names, late));
   return names.map((n) => texts.get(n) ?? "");
 }
 
@@ -1197,19 +1283,23 @@ if (isMain(import.meta.url)) {
     await runParts(names, writeAll, process.env, late, goLine);
     process.exit(0); // a module a part loaded may hold the loop open (a connection, a timer)
   } else {
-    const n = Number(process.env.RISA_STATUS_BOUND);
-    const bound = Number.isFinite(n) && n > 0 ? n : PART_BOUND_S;
+    const seconds = (value: string | undefined, usual: number) => {
+      const n = Number(value);
+      return Number.isFinite(n) && n > 0 ? n : usual;
+    };
+    const bound = seconds(process.env.RISA_STATUS_BOUND, PART_BOUND_S);
+    const whole = seconds(process.env.RISA_STATUS_WHOLE, WHOLE_BOUND_S);
     const brief = process.argv.indexOf("--short");
     const into = process.argv.indexOf("--into");
     let text = "";
     if (process.argv.includes("--json")) {
-      const texts = await boundedTexts({ bound, names: Object.keys(JSON_PARTS) });
+      const texts = await boundedTexts({ bound, whole, names: Object.keys(JSON_PARTS) });
       text = `${JSON.stringify(jsonStatus(texts))}\n`;
     } else if (brief > 0) {
       // One child for both sets.
       const full = [...SHORT_READS, "checks"];
       const own = Object.keys(SHORT_PARTS).filter((n) => n !== "short holds" && n !== "checks");
-      const texts = await boundedTexts({ bound, names: [...full, ...own, "short holds"] });
+      const texts = await boundedTexts({ bound, whole, names: [...full, ...own, "short holds"] });
       text = shortStatus({
         counts: process.argv[brief + 1] ?? "",
         full: texts.slice(0, full.length).join(""),
@@ -1217,8 +1307,7 @@ if (isMain(import.meta.url)) {
         holds: texts[texts.length - 1],
       });
     } else if (into > 0) {
-      const all = Object.values(INTO_FILES).flat();
-      const names = [...all.filter((n) => !TABLE_PARTS.includes(n)), ...TABLE_PARTS];
+      const names = Object.values(INTO_FILES).flat();
       let now = { name: "", pid: 0 };
       // ls.sh exited early: its child goes too, but a part that may write ends first (its next
       // line, to no reader, ends the child).
@@ -1232,6 +1321,7 @@ if (isMain(import.meta.url)) {
       });
       const texts = await boundedTexts({
         bound,
+        whole,
         names,
         late: TABLE_PARTS,
         stdin: 0,
@@ -1242,7 +1332,7 @@ if (isMain(import.meta.url)) {
           join(process.argv[into + 1] ?? "", file),
           parts.map((n) => texts[names.indexOf(n)]).join(""),
         );
-    } else text = await boundedParts({ bound });
+    } else text = await boundedParts({ bound, whole });
     // Exit now: an orphan a killed part left can't keep status waiting.
     process.stdout.write(text, () => process.exit(0));
   }
