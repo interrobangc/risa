@@ -25,7 +25,7 @@
 // file isn't held to the budget of slices that ran ten. Still within the hard
 // limit. No count, or no sample that logged one: as above.
 // A sample whose step times have the unit step is rated by its tests' seconds alone (testPart),
-// its static step a fixed part counted once (RISA-4568: the whole check over its one or two
+// the rest of it, static step and unlogged seconds, a fixed part counted once (RISA-4568: the whole check over its one or two
 // files gave 486 s a test file, so 7 of 8 picked tests went to CI and the check took 131 s).
 //
 // The files that fit (RISA-3535): the scale and the rate above also say how many
@@ -120,7 +120,7 @@ export type BudgetQuery = Partial<Settings> & {
   files?: number | null;
 };
 
-/** `rate`: the samples' median seconds a test file; `fixed`: their median static seconds, not in `rate`; `rated`: how many samples logged their files. */
+/** `rate`: the samples' median seconds a test file; `fixed`: their median seconds outside the tests, not in `rate`; `rated`: how many samples logged their files. */
 export type Budget = {
   budget: number;
   silence: number;
@@ -203,7 +203,7 @@ export function localSeconds(seconds: Record<string, number>, rate: number): (fi
 /**
  * How many test files a check can run within the hard limit (the query's ceiling), or the
  * time gate's cutoff when given and lower (RISA-3835), at the samples' seconds a test file
- * times the load scale, after the static step's fixed seconds at that scale (RISA-4568;
+ * times the load scale, after the fixed seconds (testPart's) at that scale (RISA-4568;
  * RISA-3535: 78 files at a load of 64 were stopped at the limit, and passed in 9 minutes
  * at 29); at least one. Given the picked files (RISA-3839), each costs
  * its own seconds (localSeconds) times the load scale: `must` all count, then `rest` in order
@@ -349,15 +349,17 @@ const ranFiles = (r: Run): r is Run & { filesRun: number } => r.filesRun !== nul
 
 /**
  * A run's seconds in two: its tests' (the unit step's, and the tooling step's, whose files
- * filesRun counts too), which grow with its files, and the static step's, which don't. With no
- * unit step timed (a project's check hook), the whole run counts as tests.
+ * filesRun counts too), which grow with its files, and the rest, which don't: the static step's and those no step
+ * logs (picking the tests, the plan's format; 20-170 s of a slice check, 92 of one 268:
+ * RISA-4471). With no unit step timed (a project's check hook), the whole run counts as tests.
  */
 const testPart = (r: Run): { tests: number; fixed: number } => {
   const times = r.stepTimes ?? [];
   if (!times.some((t) => t.step === "unit")) return { tests: r.seconds, fixed: 0 };
   const of = (...steps: string[]) =>
     times.reduce((sum, t) => (steps.includes(t.step) ? sum + t.seconds : sum), 0);
-  return { tests: of("unit", "tooling"), fixed: of("static") };
+  const tests = of("unit", "tooling");
+  return { tests, fixed: Math.max(of("static"), r.seconds - tests) };
 };
 
 const m = (s: number) => `${Math.floor(s / 60)}m${String(Math.round(s % 60)).padStart(2, "0")}s`;
@@ -378,7 +380,7 @@ export function describeBudget(b: Budget, { mode, branch }: { mode: string; bran
 /** ", <s> s a test file", after the static step's seconds if any, when the samples logged their files and the count is known. */
 const perFile = (b: Budget) =>
   b.files !== null && b.rate !== null
-    ? `${b.fixed ? `, ${Math.round(b.fixed)} s static and` : ","} ${b.rate.toFixed(1)} s a test file`
+    ? `${b.fixed ? `, ${Math.round(b.fixed)} s besides the tests and` : ","} ${b.rate.toFixed(1)} s a test file`
     : "";
 /** "; <n> test files to run" when the count is known. */
 const toRun = (b: Budget) => (b.files !== null ? `; ${b.files} test files to run` : "");
