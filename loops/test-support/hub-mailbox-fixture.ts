@@ -6,12 +6,14 @@
 // machine's pickup does. The prior art: asks/messages-hub.test.mjs.
 import { join } from "node:path";
 import { pickup } from "../asks/message-pickup.ts";
-import { deliverLocal } from "../asks/message.ts";
 import { localRecord, mailboxDir, movedBox, writeMarker } from "../asks/messages.ts";
 import { drain, queueSigned } from "../asks/outbox.ts";
 import { hubCall, hubCallHere } from "../store/hub.ts";
 import { freshHub } from "./test-hub.ts";
 import { removeTemp, tempDir } from "./test-temp.mjs";
+
+/** A message to send, as deliverLocal takes it. */
+type Message = Parameters<typeof import("../asks/message.ts").deliverLocal>[1];
 
 /** A test file's one hub: its url, the machine key every send of the file signs with, and drop. */
 export type MailboxHub = { url: string; key: string; drop: () => Promise<void> };
@@ -81,14 +83,14 @@ function pickedUp(main: string, r: Awaited<ReturnType<typeof pickup>>, lines: st
  */
 export function hubFile(
   main: string,
-  sends: { dir: string; message: Parameters<typeof deliverLocal>[1] }[],
+  sends: { dir: string; message: Message }[],
   env: NodeJS.ProcessEnv,
 ): string[] {
   return hubStage(main, sends, env).file();
 }
 
 /** SENDS' unsigned rows for the moved checkout MAIN, timed in order, with their boxes and ids. */
-function rowsOf(main: string, sends: { dir: string; message: Parameters<typeof deliverLocal>[1] }[]) {
+function rowsOf(main: string, sends: { dir: string; message: Message }[]) {
   const moved = movedBox(mailboxDir(main));
   if (!moved) throw new Error(`${main} is not on the hub: hubMailbox first`);
   const at = Date.now();
@@ -106,7 +108,7 @@ function rowsOf(main: string, sends: { dir: string; message: Parameters<typeof d
  */
 export function hubStage(
   main: string,
-  sends: { dir: string; message: Parameters<typeof deliverLocal>[1] }[],
+  sends: { dir: string; message: Message }[],
   env: NodeJS.ProcessEnv,
 ): { ids: string[]; file: () => string[] } {
   const { moved, rows, ids } = rowsOf(main, sends);
@@ -168,13 +170,13 @@ export async function pickupHere(
 
 /**
  * Delivers MESSAGE to DIR, a mailbox of the moved checkout MAIN: signed with ENV's key into its
- * outbox, drained to ENV's hub in this process, then filed in DIR by pickupHere. For a case whose mail came off the hub;
- * where the signing and the pickup don't matter, fileHere is cheaper. Its id.
+ * outbox, drained to ENV's hub in this process, then filed in DIR by pickupHere. For a case whose
+ * mail came off the hub; where the signing and the pickup don't matter, fileHere is cheaper. Its id.
  */
 export async function deliverHere(
   main: string,
   dir: string,
-  message: Parameters<typeof deliverLocal>[1],
+  message: Message,
   env: NodeJS.ProcessEnv,
 ): Promise<string> {
   const now = message.now ?? Date.now();
@@ -189,7 +191,7 @@ export async function deliverHere(
 /** hubFile through ENV's hub in this process: SENDS' rows synced, then filed in their boxes. Their ids. */
 export async function fileHere(
   main: string,
-  sends: { dir: string; message: Parameters<typeof deliverLocal>[1] }[],
+  sends: { dir: string; message: Message }[],
   env: NodeJS.ProcessEnv,
 ): Promise<string[]> {
   const { moved, rows, ids } = rowsOf(main, sends);
