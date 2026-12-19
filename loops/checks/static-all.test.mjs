@@ -7,10 +7,11 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseLog } from "../check-times.ts";
 import { digest } from "./check-digest.ts";
-import { STATIC_SCRIPTS } from "./static-all.ts";
+import { STATIC_SCRIPTS, entriesChanged, scopedSteps } from "./static-all.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const SCRIPT = new URL("./static-all.ts", import.meta.url).pathname;
+const ROOT = new URL("../..", import.meta.url).pathname;
 const CHECK_RUN = new URL("../check-run.sh", import.meta.url).pathname;
 
 // A stub script: a file printing LINES and exiting CODE, written into DIR.
@@ -124,7 +125,7 @@ describe("static-all scoped to a diff (RISA-4447)", () => {
       cwd: dir,
       encoding: "utf8",
       limit: 60,
-      env: { ...process.env, RISA_STATIC_CHANGED: changed },
+      env: { ...process.env, RISA_STATIC_CHANGED: changed, RISA_STATIC_BASE: "" },
     });
     expect(r.status).toBe(0);
     const ran = readdirSync(dir).filter((f) => f.startsWith("ran-"));
@@ -146,5 +147,103 @@ describe("static-all scoped to a diff (RISA-4447)", () => {
       expect(ran).toEqual(whole);
       expect(args("lint")).toBe("");
     }
+  });
+});
+
+// A change to a check's data or code runs format and lint whole only when their own verdicts
+// read it (RISA-4571): a context pair's count ran both over the repo, 300-650 s.
+describe("static-all's whole runs (RISA-4571)", () => {
+  const steps = (changed, entries = () => null) =>
+    Object.fromEntries(
+      scopedSteps(changed, STATIC_SCRIPTS, () => true, entries).map((s) => [s.script, s.args ?? "whole"]),
+    );
+  const LISTS = ["loops/silent-catches.json", "loops/checks/lint-rules.ts"];
+
+  it("keeps format and lint on the changed files past a context pair, every other script whole", () => {
+    const changed = ["loops/orchard/grove.ts", "loops/checks/context-pairs.json"];
+    const ran = steps(changed);
+    expect(Object.keys(ran)).toEqual(STATIC_SCRIPTS.map((s) => s.script));
+    expect(ran["format:check"]).toEqual(changed);
+    expect(ran.lint).toEqual(["loops/orchard/grove.ts"]);
+    expect(ran.contexts).toBe("whole");
+  });
+
+  it("runs lint or format whole on a change to what its verdict reads", () => {
+    for (const p of ["eslint.config.mjs", "loops/checks/lint-silent-catch.ts", ...LISTS])
+      expect(steps([p]).lint).toBe("whole");
+    for (const p of [".prettierrc", "loops/checks/format-check.ts"])
+      expect(steps([p])["format:check"]).toBe("whole");
+  });
+
+  it("lints the file a dropped exception names, unchanged itself", () => {
+    const head = "--- a/list\n+++ b/list\n@@ -3 +2,0 @@\n";
+    for (const list of LISTS) {
+      const named = entriesChanged(
+        `${head}-  "loops/orchard/pear.ts": 2,\n-    "loops/orchard/plum.test.mjs",\n`,
+      );
+      expect(steps([list], () => named).lint).toEqual(
+        expect.arrayContaining(["loops/orchard/pear.ts", "loops/orchard/plum.test.mjs"]),
+      );
+    }
+    // A changed line that is no entry, or no change to read: whole.
+    expect(entriesChanged(`${head}-  "loops/orchard/pear.ts": 2,\n+const pear = 1;\n`)).toBeNull();
+    expect(entriesChanged("")).toBeNull();
+  });
+
+  // The real Prettier, ESLint and silent-catch rule, on a throwaway repo whose slice drops an
+  // unchanged file's exception, misformats a file and moves a context pair.
+  it("each still fails on its own seeded fault, on the files it was narrowed to", () => {
+    const dir = testTempDir("static-all-seeded-");
+    const write = (path, text) => {
+      mkdirSync(join(dir, path, ".."), { recursive: true });
+      writeFileSync(join(dir, path), text);
+    };
+    const git = (...args) => {
+      const r = runGroup("git", ["-C", dir, "-c", "user.name=T", "-c", "user.email=t@example.com", ...args], {
+        encoding: "utf8",
+        limit: 60,
+      });
+      expect(r.status, r.stderr).toBe(0);
+    };
+    const stubs = Object.fromEntries(STATIC_SCRIPTS.map((s) => [s.script, "node -e 0"]));
+    const scripts = {
+      ...stubs,
+      "format:check": `node "${join(ROOT, "loops/checks/format-check.ts")}" --check`,
+      lint: "node -e 'process.exit(7)'", // the whole run, which this diff doesn't need
+      "lint:files": `node "${join(ROOT, "node_modules/eslint/bin/eslint.js")}" --no-warn-ignored`,
+    };
+    write("package.json", JSON.stringify({ name: "orchard", private: true, type: "module", scripts }));
+    write(
+      "eslint.config.mjs",
+      `import { readFileSync } from "node:fs";
+import { plugin } from ${JSON.stringify(join(ROOT, "loops/checks/lint-silent-catch.ts"))};
+const list = JSON.parse(readFileSync("loops/silent-catches.json", "utf8"));
+export default [{ plugins: { risa: plugin }, rules: { "risa/silent-catch": ["error", list] } }];
+`,
+    );
+    write("loops/silent-catches.json", '{\n  "loops/pear.mjs": 1,\n  "loops/plum.mjs": 1\n}\n');
+    write("loops/checks/context-pairs.json", "{}\n");
+    for (const name of ["pear", "plum"]) write(`loops/${name}.mjs`, "try {\n  pick();\n} catch {}\n");
+    git("init", "-q", "-b", "main");
+    git("add", ".");
+    git("commit", "-qm", "init");
+    git("checkout", "-qb", "slice");
+    write("loops/silent-catches.json", '{\n  "loops/plum.mjs": 1\n}\n');
+    write("loops/checks/context-pairs.json", '{ "orchard": 1 }\n');
+    write("loops/fig.mjs", "export const fig   = 1\n");
+    git("add", ".");
+    git("commit", "-qm", "slice");
+    const changed = ["loops/silent-catches.json", "loops/checks/context-pairs.json", "loops/fig.mjs"];
+    const r = runGroup(process.execPath, [SCRIPT], {
+      cwd: dir,
+      encoding: "utf8",
+      limit: 60,
+      env: { ...process.env, RISA_STATIC_CHANGED: changed.join("\n"), RISA_STATIC_BASE: "main" },
+    });
+    const out = `${r.stdout}${r.stderr}`;
+    expect(out).toMatch(/static failed: format:check, lint$/m);
+    expect(out).toMatch(/warn.* loops\/fig\.mjs/);
+    expect(out).toMatch(/loops\/pear\.mjs\n.*risa\/silent-catch/);
+    expect(out).toContain("lint failed (exit 1)");
   });
 });
