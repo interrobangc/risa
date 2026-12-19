@@ -68,10 +68,16 @@ function recorder() {
     spawns: /** @type {{ args: string[], env: NodeJS.ProcessEnv, log: string }[]} */ ([]),
     lines: /** @type {string[]} */ ([]),
   };
+  // The time each sleep moves on, for a wait that polls health until a time.
+  let at = 0;
   return {
     r,
+    clock: () => at,
     notify: (/** @type {string} */ t) => void r.notices.push(t),
-    sleep: async (/** @type {number} */ ms) => void r.sleeps.push(ms),
+    sleep: async (/** @type {number} */ ms) => {
+      r.sleeps.push(ms);
+      at += ms;
+    },
     spawn: (/** @type {string[]} */ args, /** @type {{ env: NodeJS.ProcessEnv, log: string }} */ o) =>
       void r.spawns.push({ args, ...o }),
     log: (/** @type {string} */ l) => void r.lines.push(l),
@@ -262,18 +268,71 @@ describe("wait", () => {
     expect(t.r.notices).toEqual([]);
   });
 
-  it("restarts one up on older code, and notifies when its health keeps failing", async () => {
-    declare({ health: "exit 1" });
+  /** A landing of web (and worker, with no health) whose wait runs on a fake clock. */
+  async function land(/** @type {Record<string, any>} */ web, /** @type {Record<string, any>} */ opts = {}) {
+    config.services = { web: { command: "true", ...web }, worker: { command: "true" } };
+    writeFileSync(join(main, "risa.json"), JSON.stringify(config, null, 2));
+    optIn({ web: { port: 5175, restartOnLand: true }, worker: { port: 5176, restartOnLand: true } });
     mkdirSync(landedDir(main), { recursive: true });
     writeFileSync(join(landedDir(main), "web.json"), JSON.stringify({ startedAt: 1, sha: "0".repeat(40) }));
     const t = recorder();
-    const host = fakeHost([label]);
+    const host = opts.host ?? fakeHost([label]);
+    const sleep = async (/** @type {number} */ ms) => {
+      await t.sleep(ms);
+      opts.onSleep?.(t.clock() / 1000 - 60, host);
+    };
     const req = request({ main, sha: head(), env, ...t });
-    const r = await wait({ main, id: /** @type {string} */ (req?.id), env, ...t, host });
-    expect(r.restarted).toEqual(["web"]);
-    expect(host.loads).toBe(1);
-    expect(t.r.sleeps).toEqual([60_000, ...Array(15).fill(2000)]);
-    expect(t.r.notices).toEqual([`web restarted on ${head().slice(0, 7)} but isn't healthy`]);
+    const id = /** @type {string} */ (req?.id);
+    const r = await wait({ main, id, env: { ...env, ...opts.env }, ...t, sleep, now: t.clock, host });
+    const of = (/** @type {string} */ name) => t.r.notices.filter((n) => n.includes(name));
+    return { r, host, web: of("web"), order: t.r.notices, waited: t.clock() / 1000 - 60 };
+  }
+
+  it("reports a service healthy only after 30 s as restarted, as soon as it is healthy", async () => {
+    const ok = join(root, "healthy");
+    const { web, waited } = await land(
+      { health: `test -f "${ok}"` },
+      { onSleep: (/** @type {number} */ s) => s >= 40 && writeFileSync(ok, "") },
+    );
+    expect(web).toEqual([`restarted web on ${head().slice(0, 7)}`]);
+    expect(waited).toBe(40);
+  });
+
+  it("reports one never healthy once, at the bound, and restarts the next service meanwhile", async () => {
+    const { r, host, web, order, waited } = await land(
+      { health: "exit 1" },
+      { env: { RISA_SERVICE_HEALTH_WAIT_S: "50" } },
+    );
+    expect(r).toEqual({ restarted: ["web", "worker"], stopped: false });
+    expect(host.loads).toBe(2);
+    expect(web).toEqual([`web restarted on ${head().slice(0, 7)} but isn't healthy`]);
+    expect(order.at(-1)).toBe(web[0]);
+    expect(waited).toBe(50);
+  });
+
+  it("stops waiting early for a service whose unit and process are gone", async () => {
+    const { web, waited } = await land(
+      { health: "exit 1" },
+      {
+        onSleep: (/** @type {number} */ s, /** @type {ReturnType<typeof fakeHost>} */ h) =>
+          s >= 4 && h.unload(label),
+      },
+    );
+    expect(web).toHaveLength(1);
+    expect(waited).toBeLessThan(60);
+  });
+
+  it("posts nothing for a service still starting when a newer landing comes", async () => {
+    const { r, web, waited } = await land(
+      { health: "exit 1" },
+      {
+        onSleep: (/** @type {number} */ s) =>
+          s >= 10 && writeFileSync(join(landedDir(main), "landed.json"), '{"id":"newer","sha":"x","at":1}'),
+      },
+    );
+    expect(r.stopped).toBe(true);
+    expect(web).toEqual([]);
+    expect(waited).toBe(10);
   });
 });
 
