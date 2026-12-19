@@ -88,6 +88,37 @@ describe("tooling-lint", () => {
     expect(lint(fixture({ branch: "dev", trunk: "main" }), { TRUNK: "dev" }).status).toBe(2);
   });
 
+  // RISA-4666: locally the lint fixes the format, in CI it only checks.
+  describe("a changed tooling file's format", () => {
+    const UGLY = '{"a":1,\n\n\n"b":[1,2]}';
+    /** A fixture whose tier data loads, with TEXT as a changed tooling file. @param {string} text */
+    function withFile(text) {
+      const root = fixture({ branch: "main", trunk: "main" });
+      execFileSync("git", ["checkout", "-q", "--", "."], { cwd: root });
+      rmSync(join(root, "loops/x.mjs"));
+      const file = join(root, "loops/x.json");
+      writeFileSync(file, text);
+      return { root, file };
+    }
+
+    it("is fixed and passes locally; in CI it fails and the file stays as it was", () => {
+      const { root, file } = withFile(UGLY);
+      expect(lint(root, { CI: "true", RISA_CHECK_STATE: "" }).status).toBe(1);
+      expect(readFileSync(file, "utf8")).toBe(UGLY);
+
+      const r = lint(root, { CI: "", RISA_CHECK_STATE: "" });
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain("loops/x.json");
+      expect(readFileSync(file, "utf8")).not.toBe(UGLY);
+      expect(lint(root, { CI: "true", RISA_CHECK_STATE: "" }).status).toBe(0);
+    });
+
+    it("fails on a file that can't be parsed, locally and in CI", () => {
+      const { root } = withFile('{"a": ,,');
+      for (const CI of ["", "true"]) expect(lint(root, { CI, RISA_CHECK_STATE: "" }).status).toBe(1);
+    });
+  });
+
   describe("package.json's version against the newest tag", () => {
     /** @param {string} version @param {string[]} tags */
     function versioned(version, tags) {

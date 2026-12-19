@@ -28,7 +28,8 @@
 // file is fixed and named, and the step passes; one Prettier can't parse still fails. In CI
 // (`CI` set) it is `--check`. Under a check (RISA_CHECK_STATE) the fixed files also go into the
 // state's `formatted`, which static-all.ts reads: the check judges a commit, and the fixes
-// aren't in it.
+// aren't in it. The tooling lint (tooling-lint.ts) takes the same mode on its changed files
+// through `formatStep` (RISA-4666).
 //
 //   node loops/checks/format-check.ts --check|--write|--fix [<file>...]
 import { execFileSync, spawnSync } from "node:child_process";
@@ -69,16 +70,26 @@ export type Formatter = (
   quiet?: boolean,
 ) => number;
 
+const PRETTIER = "prettier/bin/prettier.cjs";
+const ownPrettier = (): string => createRequire(import.meta.url).resolve(PRETTIER);
+
+/** DIR's installed Prettier, a project's own version; Risa's own where DIR has none. */
+export function projectPrettier(dir: string): string {
+  const installed = join(dir, "node_modules", PRETTIER);
+  return existsSync(installed) ? installed : ownPrettier();
+}
+
 /**
- * Runs Prettier in MODE over TARGETS in DIR; its exit code. QUIET silences its output.
+ * Runs Prettier (the script PRETTIER, Risa's own by default) in MODE over TARGETS in DIR; its
+ * exit code. QUIET silences its output.
  */
 export function prettierFormat(
   mode: "--check" | "--write",
   targets: string[],
   dir: string,
   quiet = false,
+  prettier: string = ownPrettier(),
 ): number {
-  const prettier = createRequire(import.meta.url).resolve("prettier/bin/prettier.cjs");
   const args = [prettier, mode, "--ignore-unknown", ...(quiet ? ["--log-level=silent"] : []), ...targets];
   const res = spawnSync(process.execPath, args, { cwd: dir, stdio: quiet ? "ignore" : "inherit" });
   return res.status ?? 1;
@@ -117,10 +128,10 @@ export function fixFormat(
   dir: string = process.cwd(),
   files: string[] = [],
   state: string | undefined = process.env.RISA_CHECK_STATE,
+  prettier: string = ownPrettier(),
 ): number {
   const targets = files.length ? files : (formatTargets(dir) ?? ["."]);
   if (!targets.length) return 0;
-  const prettier = createRequire(import.meta.url).resolve("prettier/bin/prettier.cjs");
   const res = spawnSync(
     process.execPath,
     [prettier, "--write", "--list-different", "--ignore-unknown", ...targets],
@@ -137,9 +148,27 @@ export function fixFormat(
     appendFileSync(join(state, "notes"), `${said}\n`);
   }
   // One pass may not settle a file (RISA-1355): the write mode's passes, on the fixed files.
-  const settled =
-    prettierFormat("--check", fixed, dir, true) === 0 ? 0 : runFormat("--write", dir, prettierFormat, fixed);
+  const format: Formatter = (mode, files, cwd, quiet) => prettierFormat(mode, files, cwd, quiet, prettier);
+  const settled = format("--check", fixed, dir, true) === 0 ? 0 : runFormat("--write", dir, format, fixed);
   return status || settled;
+}
+
+/**
+ * `--fix` on DIR's format targets, or on FILES when given: fixFormat on a developer's machine,
+ * only a check in CI (`CI` set); its exit code. PRETTIER is the Prettier script to run.
+ */
+export function formatStep(
+  dir: string = process.cwd(),
+  files: string[] = [],
+  prettier: string = ownPrettier(),
+): number {
+  if (!process.env.CI) return fixFormat(dir, files, process.env.RISA_CHECK_STATE, prettier);
+  return runFormat(
+    "--check",
+    dir,
+    (mode, f, cwd, quiet) => prettierFormat(mode, f, cwd, quiet, prettier),
+    files,
+  );
 }
 
 if (isMain(import.meta.url)) {
@@ -149,7 +178,6 @@ if (isMain(import.meta.url)) {
     console.error("usage: node loops/checks/format-check.ts --check|--write|--fix [<file>...]");
     process.exit(2);
   }
-  if (asked === "--fix" && !process.env.CI) process.exit(fixFormat(process.cwd(), files));
-  const mode = asked === "--fix" ? "--check" : asked;
-  process.exit(runFormat(mode, process.cwd(), prettierFormat, files));
+  if (asked === "--fix") process.exit(formatStep(process.cwd(), files));
+  process.exit(runFormat(asked, process.cwd(), prettierFormat, files));
 }
