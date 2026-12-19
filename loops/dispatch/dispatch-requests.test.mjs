@@ -288,15 +288,15 @@ describe("a served request's recheck", () => {
   afterAll(() => removeTemp(at));
   const now = T0 * 1000;
 
-  /** A request for backlog-NAME, whose gathered record reads live beside another live backlog session, served or not by RECHECK. */
+  /** A request for backlog-NAME, whose gathered record reads live beside another live backlog session, served or not by RECHECK. The gathered process list holds its line; a fresh one doesn't (RISA-4537). */
   const tick = (/** @type {string} */ name, /** @type {string} */ recheck) => {
     const p = pathsOf(join(at, name));
     mkdirSync(p.sessions, { recursive: true });
     const live = [`backlog-${name}`, "backlog-other"];
     for (const s of live)
       writeFileSync(join(p.sessions, `${s}.json`), JSON.stringify({ kind: "backlog", pid: 1 }));
-    const procs = join(at, `${name}.processes`);
-    writeFileSync(procs, "");
+    const gathered = new Map([[1, { args: `claude --remote-control backlog - ${name} You are` }]]);
+    let table = gathered;
     const r = createRequest(p.requests, { name, now });
     const read = [];
     const g = {
@@ -307,11 +307,11 @@ describe("a served request's recheck", () => {
         live: true,
         rotatingAt: null,
       })),
-      processes: () => new Map(),
+      processes: Object.assign(() => table, { stale: () => void (table = new Map()) }),
     };
     requestStep(/** @type {any} */ (p), /** @type {any} */ (g), {
       dryRun: false,
-      env: { RISA_PROCESS_FILE: procs, RISA_MAX_BACKLOG_SESSIONS: "1" },
+      env: { RISA_MAX_BACKLOG_SESSIONS: "1" },
       out: () => {},
       starting: [],
       tell: () => {},

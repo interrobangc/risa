@@ -308,6 +308,10 @@ export function worktreeOf(w: PickWorktree): { kind: "prd" | "plan"; topic: stri
   return topic && !topic.includes("/") ? { kind: "plan" as const, topic } : null;
 }
 
+/** MAP's own entry for KEY, a topic name: one named as an inherited property (`constructor`) has none (RISA-4538). */
+const entryOf = <T>(map: Record<string, T> | undefined, key: string): T | undefined =>
+  map && Object.hasOwn(map, key) ? map[key] : undefined;
+
 /** Whether a row's state is a planner's at work: to-write, replan or draft. */
 const planning = (state: string | undefined): boolean =>
   state === "to-write" || state === "replan" || state === "draft";
@@ -594,8 +598,8 @@ export function selfEndBlock(
  */
 export function goUnparks(facts: PickFacts, topic: string): boolean {
   const row = (facts.rows ?? []).find((r) => r.topic === topic);
-  const by = row ? parkedBlock(row, facts.parked?.[topic], runningTopics(facts)) : null;
-  return !!by && !by.length && !!facts.waveGo?.[topic];
+  const by = row ? parkedBlock(row, entryOf(facts.parked, topic), runningTopics(facts)) : null;
+  return !!by && !by.length && !!entryOf(facts.waveGo, topic);
 }
 
 /**
@@ -610,7 +614,7 @@ const closedParked = (row: PickRow, n: number): string =>
  * --wave-go <topic> --by coordinator`) is the coordinator's.
  */
 export const coordinatorOrdered = (facts: PickFacts, topic: string): boolean =>
-  facts.waveGo?.[topic]?.by === "coordinator";
+  entryOf(facts.waveGo, topic)?.by === "coordinator";
 
 /**
  * The coordinator's mailbox messages on its parked starts (RISA-2257): one per parked
@@ -620,8 +624,8 @@ export const coordinatorOrdered = (facts: PickFacts, topic: string): boolean =>
 export function parkTells(facts: PickFacts): { key: string; topic: string; text: string }[] {
   const running = runningTopics(facts);
   return (facts.rows ?? []).flatMap((r) => {
-    const run = facts.parked?.[r.topic];
-    const by = parkedBlock(r, run, running, facts.waveGo?.[r.topic]);
+    const run = entryOf(facts.parked, r.topic);
+    const by = parkedBlock(r, run, running, entryOf(facts.waveGo, r.topic));
     if (!by || !(run?.coordinator || coordinatorOrdered(facts, r.topic))) return [];
     const n = r.waiting ?? run?.items.length ?? 0;
     if (!by.length)
@@ -697,11 +701,11 @@ export function pick(facts: PickFacts): Pick {
   const planRestarts = facts.planRestarts ?? {};
   // A planner's restarts are counted per topic (rules 2 and 6); an orchestrator's per session.
   const reopensOf = (w: { kind: string; topic: string; session: string }): number =>
-    (w.kind === "plan" ? planRestarts[w.topic] : reopens[w.session]) ?? 0;
+    (w.kind === "plan" ? entryOf(planRestarts, w.topic) : reopens[w.session]) ?? 0;
   const flags = (r: PickRow | undefined): string[] => r?.flags ?? [];
   /** Why a landed topic stays down (rule 8), or null; never a standing one. */
   const landedWhy = (topic: string): string | null => {
-    const l = facts.landed?.[topic];
+    const l = entryOf(facts.landed, topic);
     if (!l || flags(byTopic.get(topic)).includes("standing")) return null;
     return `landed in dev as ${l.sha.slice(0, 7)} with no slice left`;
   };
@@ -775,7 +779,7 @@ export function pick(facts: PickFacts): Pick {
   const urgent = (r: PickRow): boolean => r.topic === URGENT_TOPIC;
   // A standing row's waiting items the project files in another topic, with no go: none is its work (RISA-4233).
   const redirected = (r: PickRow): number =>
-    standing(r) && !urgent(r) && r.redirect && !facts.waveGo?.[r.topic] ? (r.waiting ?? 0) : 0;
+    standing(r) && !urgent(r) && r.redirect && !entryOf(facts.waveGo, r.topic) ? (r.waiting ?? 0) : 0;
   // A standing row with no item of its own open (triaged or in-progress) and no slice worktree: nothing to reopen for.
   const idleStanding = (r: PickRow | undefined): boolean =>
     !!r && standing(r) && (r.open ?? r.waiting ?? 0) - redirected(r) <= 0 && !hasSlice(r.topic);
@@ -794,7 +798,7 @@ export function pick(facts: PickFacts): Pick {
     redirected(r) ? 0 : startable(r) - (r.featureIds ?? []).filter((id) => !facts.waited?.[id]).length;
   // Under the wave minimum with no go (rule 5): a standing topic other than the urgent one that no path starts.
   const short = (r: PickRow): boolean =>
-    standing(r) && !urgent(r) && cuttable(r) < caps.fixesMin && !facts.waveGo?.[r.topic];
+    standing(r) && !urgent(r) && cuttable(r) < caps.fixesMin && !entryOf(facts.waveGo, r.topic);
 
   // ---- rule 2: the sessions in the worktrees ----
   // Why each worktree's topic is passed over.
@@ -877,7 +881,7 @@ export function pick(facts: PickFacts): Pick {
       row &&
       standing(row) &&
       !hasSlice(w.topic) &&
-      !facts.waveGo?.[w.topic] &&
+      !entryOf(facts.waveGo, w.topic) &&
       selfEndBlock(row, facts.selfEnds?.[w.session], running, facts.waited)
     )
       why = staysDown(
@@ -1041,8 +1045,8 @@ export function pick(facts: PickFacts): Pick {
         .filter((t) => flags(byTopic.get(t)).includes("hold"))
         .map((t) => ` (held: \`risa rm ${t}\` frees its hot files, its hold kept)`)
         .join("");
-    const run = facts.parked?.[r.topic];
-    const by = parkedBlock(r, run, running, facts.waveGo?.[r.topic]);
+    const run = entryOf(facts.parked, r.topic);
+    const by = parkedBlock(r, run, running, entryOf(facts.waveGo, r.topic));
     if (by && !by.length) return closedParked(r, r.waiting ?? run?.items.length ?? 0);
     if (by) {
       const n = r.waiting ?? 0;
@@ -1122,14 +1126,14 @@ export function pick(facts: PickFacts): Pick {
   // reopen clears the count.
   const codexStuck = (kind: "prd" | "plan", topic: string): string | null => {
     const line = facts.codexFailed?.[`${kind}-${topic}`];
-    const count = kind === "plan" ? planRestarts[topic] : reopens[`prd-${topic}`];
+    const count = kind === "plan" ? entryOf(planRestarts, topic) : reopens[`prd-${topic}`];
     return line !== undefined && (count ?? 0) >= MAX_REOPENS ? line : null;
   };
   const codexAsk = startPick
     ? codexStuck("prd", startPick.topic) !== null
     : !!planPick && codexStuck("plan", planPick.topic) !== null;
   const restartAsk =
-    codexAsk || (planPick?.state === "draft" && (planRestarts[planPick.topic] ?? 0) >= MAX_REOPENS);
+    codexAsk || (planPick?.state === "draft" && (entryOf(planRestarts, planPick.topic) ?? 0) >= MAX_REOPENS);
 
   // A lone urgent item goes to a hotfix in place of the urgent start, under the same lane test.
   const lone = startPick && urgent(startPick) ? loneUrgent(facts) : null;
@@ -1227,12 +1231,13 @@ export function pick(facts: PickFacts): Pick {
   }
   if (chosen) {
     const r = chosen.row;
+    const waveGo = entryOf(facts.waveGo, r.topic);
     const why =
       chosen.action === "plan"
         ? r.state === "replan"
           ? "flagged replan"
           : r.state === "draft"
-            ? `a draft with no live planner (restart ${(planRestarts[r.topic] ?? 0) + 1} of ${MAX_REOPENS})`
+            ? `a draft with no live planner (restart ${(entryOf(planRestarts, r.topic) ?? 0) + 1} of ${MAX_REOPENS})`
             : `${r.waiting} waiting, no plan yet${leftOut ? ` (the lookahead leaves out ${leftOut} planned on a running topic's hot files)` : ""}`
         : flags(r).includes("standing")
           ? `${r.waiting ?? 0} waiting fixes${urgent(r) ? ", urgent: goes first" : ""}${
@@ -1240,12 +1245,12 @@ export function pick(facts: PickFacts): Pick {
                 ? `, and ${strandedExtra.length} stranded claim${strandedExtra.length === 1 ? "" : "s"} (${strandedExtra.join(", ")})`
                 : ""
             }${
-              urgent(r) && facts.waveGo?.[r.topic] && loneUrgent({ ...facts, waveGo: {} })
-                ? `, a wave and not a hotfix on ${goText(facts.waveGo[r.topic])}`
+              urgent(r) && waveGo && loneUrgent({ ...facts, waveGo: {} })
+                ? `, a wave and not a hotfix on ${goText(waveGo)}`
                 : ""
             }${
-              !urgent(r) && cuttable(r) < caps.fixesMin && facts.waveGo?.[r.topic]
-                ? `, under the wave minimum of ${caps.fixesMin} on ${goText(facts.waveGo[r.topic])}${hotKeepersNote(facts, r.topic)}`
+              !urgent(r) && cuttable(r) < caps.fixesMin && waveGo
+                ? `, under the wave minimum of ${caps.fixesMin} on ${goText(waveGo)}${hotKeepersNote(facts, r.topic)}`
                 : ""
             }`
           : "planned, and nothing stops it";

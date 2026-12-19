@@ -27,7 +27,8 @@
 //                                     always fetches it. While the asks can't be listed (a hub
 //                                     outage) it backs off and says so once, and once more when
 //                                     they can again (sessions/tend-backoff.ts, RISA-4335)
-//   tend --done <id>                  mark a message of the tender's own box done (read)
+//   tend --done <id>                  mark a message of the tender's own box done (read); one
+//                                     already done, as by a reply, is a success (RISA-4539)
 //                                     (sessions/tend-mail.ts, RISA-4138)
 //
 // The plan is pure (tendPlan) over facts the CLI gathers from the main checkout's .loops,
@@ -439,26 +440,31 @@ function reportMinOf(env = process.env) {
 /**
  * Says a mailbox that can't be read once per kind of error (its code, else its name) until one
  * is read again: a `--watch` reads it every poll, and one outage's HubDown has two texts
- * (RISA-3515).
+ * (RISA-3515). WHAT names the box and what is left out; each box has a teller of its own, so
+ * one box's good read never resets another's outage (RISA-4524).
  */
-export function mailTeller(say: (line: string) => void = (line) => console.error(line)) {
+export function mailTeller(
+  say: (line: string) => void = (line) => console.error(line),
+  what = { box: "the mailbox", left: "its reports are" },
+) {
   let told: string | null = null;
   return {
     read: () => void (told = null),
     failed: (e: any) => {
       const kind = String(e?.code ?? e?.name);
-      if (kind !== told) say(`tend: the mailbox can't be read, so its reports are left out: ${e?.message}`);
+      if (kind !== told) say(`tend: ${what.box} can't be read, so ${what.left} left out: ${e?.message}`);
       told = kind;
     },
   };
 }
 const mailbox = mailTeller();
+const tenderBox = mailTeller(undefined, { box: "the tender's own box", left: "its mail is" });
 
 /**
  * The facts and the tender's liveness, gathered from the files; `fetch` fetches the inbox
- * store before counting its lines.
+ * store before counting its lines. Exported for its test.
  */
-async function gather(p: ReturnType<typeof tendPaths>, env = process.env, { fetch = false } = {}) {
+export async function gather(p: ReturnType<typeof tendPaths>, env = process.env, { fetch = false } = {}) {
   const now = Date.now();
   const ds = readJson(p.dispatchState);
   let sessions: { name: string; kind?: string; live: boolean }[] = [];
@@ -521,8 +527,9 @@ async function gather(p: ReturnType<typeof tendPaths>, env = process.env, { fetc
   let own: Awaited<ReturnType<typeof tenderMail>> | null = null;
   try {
     own = await tenderMail(p.main, tenderStarted, env, now);
+    tenderBox.read();
   } catch (e) {
-    mailbox.failed(e);
+    tenderBox.failed(e);
   }
   const facts: TendFacts = {
     stuck: ds.stuck?.sessions ?? {},
@@ -673,7 +680,7 @@ async function main(argv: string[]) {
         try {
           await stampShown(last.own.box, shown, last.own.who);
         } catch (e) {
-          mailbox.failed(e);
+          tenderBox.failed(e);
         }
       }
       console.log(keys.join(" "));
