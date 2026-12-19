@@ -1,6 +1,5 @@
 // stand-in.ts (RISA-4612): a file's stand-in session has no clock, and is gone once its file
 // ends or its worker is killed.
-import { spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -45,7 +44,7 @@ it("case", async () => {
 
 it("outlives a process on a clock", async () => {
   const { pid } = standIn();
-  const clocked = spawn("sleep", ["1"], { stdio: "ignore" });
+  const clocked = spawnGroup("sleep", ["1"], { stdio: "ignore" });
   await new Promise((r) => clocked.once("exit", r));
   expect(alive(pid)).toBe(true);
 });

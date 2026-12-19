@@ -4,10 +4,10 @@
 // holds, so it ends when the file does (the hook below) and, when the worker is killed first, as
 // the pipe closes. Import it at the top of a test file; a process one case starts and ends stays
 // that case's own (test-temp.mjs's spawnGroup).
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
 import { afterAll } from "vitest";
 
-const live = new Set<ChildProcess>();
+const live = new Set<ReturnType<typeof spawn>>();
 
 /** Starts a stand-in, live until the test file that imported this module ends. */
 export function standIn(): { pid: number } {
