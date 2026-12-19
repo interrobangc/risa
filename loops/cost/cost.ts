@@ -36,8 +36,6 @@
 //                                                   with nothing to put or no hub configured;
 //                                                   --backfill first tags the named backlog
 //                                                   sessions' older transcripts (backfillNamed)
-//   node loops/cost/cost.ts hub-check                   0: the hub serves the cost rows; 3: no hub
-//                                                   configured; 1: the hub-down line
 //   node loops/cost/cost.ts report import               put every ledger file's rows on the hub
 //                                                   (importLedgers), the files left as they are
 //
@@ -980,7 +978,7 @@ function projectDirsOrExit(env = process.env) {
   }
 }
 
-const hubFault = (e: unknown) => ["HubDown", "HubOld"].includes((e as any)?.name);
+export const hubFault = (e: unknown) => ["HubDown", "HubOld"].includes((e as any)?.name);
 
 const mainCheckout = (env = process.env) =>
   env.RISA_MAIN ||
@@ -989,7 +987,7 @@ const mainCheckout = (env = process.env) =>
     .replace(/^worktree /, "");
 
 const USAGE =
-  "usage: cost.mjs report [<topic>] [--since <date>] [--until <date>] | [--day <date>] [--by-day] [--json] [--ci] [--ceilings] | cost.mjs report [...] --project <name> | --all | cost.mjs report --items [--since <date>] [--until <date>] [--json] | cost.mjs report import | cost.mjs ledger <topic> | cost.mjs ledger --standing [--backfill] | cost.mjs hub-check";
+  "usage: cost.mjs report [<topic>] [--since <date>] [--until <date>] | [--day <date>] [--by-day] [--json] [--ci] [--ceilings] | cost.mjs report [...] --project <name> | --all | cost.mjs report --items [--since <date>] [--until <date>] [--json] | cost.mjs report import | cost.mjs ledger <topic> | cost.mjs ledger --standing [--backfill]";
 
 const NO_HUB = "risa cost needs a hub (hub.url)";
 
@@ -1300,21 +1298,9 @@ function main() {
     if (rest.length > (backfill ? 2 : 1)) usage("ledger --standing takes only --backfill");
     return standing(mainCheckout(), backfill);
   }
-  if (!["report", "ledger", "hub-check"].includes(cmd)) usage();
+  if (!["report", "ledger"].includes(cmd)) usage();
   const { flags, words, report: reportOnly } = parseArgs(rest);
   if (words.length > 1 || (cmd !== "report" && (reportOnly || flags.json || flags.ci))) usage();
-  if (cmd === "hub-check") {
-    if (words.length) usage();
-    if (!hubConfigured()) process.exit(3);
-    try {
-      checkHub(loadConfigOrExit("cost")!.config.name);
-    } catch (e) {
-      if (!hubFault(e)) throw e;
-      console.error(hubDownLine(e, "nothing was removed"));
-      process.exit(1);
-    }
-    return;
-  }
   const mainDir = mainCheckout();
   const [topic] = words;
   if (cmd === "report" && topic === "import") {

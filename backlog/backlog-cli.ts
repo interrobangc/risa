@@ -344,24 +344,75 @@ export async function runBacklog(): Promise<void> {
   if (failed) exitFor(failed.e, config, store);
 }
 
+type Hub = NonNullable<BacklogRun["hub"]>;
+
 /**
- * `prd list --json`'s rows for a caller in its own process (status, RISA-4483), on the
- * environment's config and the folder it runs in. Throws where the command would exit.
- * Its hub calls share one connection in this process, as the command's do, and the store's
- * plans are listed from the copy last fetched, where there is one (RISA-4593).
+ * The backlog for a caller in its own process, on the environment's config and the folder it
+ * runs in: each `on(cmd, fn)` is FN on a run of its own (what CMD loads, the queue filed first),
+ * as the command's own process would be. The hub calls share one connection, which `drop` ends.
+ */
+async function inProcess() {
+  let held: { call: Hub; drop(): void } | null = null;
+  return {
+    async on<T>(cmd: string, fn: (run: BacklogRun) => T | Promise<T>): Promise<T> {
+      const config = loadConfig();
+      const { run, queueLoaded, home } = await openRun(cmd, config);
+      if (home) {
+        const { call: hubCall } = (held ??= (await import("../loops/store/hub-worker.ts")).heldHub());
+        let call: BacklogRun["hub"];
+        run.hub = (op, args) =>
+          (call ??= home.hubOf(config.config, process.env, undefined, hubCall))(op, args);
+      }
+      (await import("./backlog-filing-queue.ts")).fileWaiting(run, queueLoaded);
+      return fn(run);
+    },
+    drop: () => held?.drop(),
+  };
+}
+
+/** `prd list --json`'s rows: the store's plans listed from the copy last fetched (RISA-4593). */
+const rowsIn = async (run: BacklogRun) =>
+  (await import("./backlog-topics.ts")).listRows(run, { fetchPlans: false }).rows;
+
+/**
+ * `prd list --json`'s rows for a caller in its own process (status, RISA-4483). Throws where
+ * the command would exit.
  */
 export async function prdRows() {
-  const config = loadConfig();
-  const { run, queueLoaded, home } = await openRun("prd", config);
-  const held = home ? (await import("../loops/store/hub-worker.ts")).heldHub() : null;
-  if (home && held) {
-    let call: BacklogRun["hub"];
-    run.hub = (op, args) => (call ??= home.hubOf(config.config, process.env, undefined, held.call))(op, args);
-  }
+  const backlog = await inProcess();
   try {
-    (await import("./backlog-filing-queue.ts")).fileWaiting(run, queueLoaded);
-    return (await import("./backlog-topics.ts")).listRows(run, { fetchPlans: false }).rows;
+    return await backlog.on("prd", rowsIn);
   } finally {
-    held?.drop();
+    backlog.drop();
   }
+}
+
+/**
+ * The close-out's backlog for rm's checks in their own process (commands/rm-checks.ts, RISA-4577):
+ * the registry's rows, `prd sweep`'s write (the ids swept) and a topic's items with their statuses
+ * from git. Each throws the command's own line where it would exit; `drop` ends the hub
+ * connection they share.
+ */
+export async function closeOut() {
+  const backlog = await inProcess();
+  const on = async <T>(cmd: string, fn: (run: BacklogRun) => T | Promise<T>): Promise<T> => {
+    try {
+      return await backlog.on(cmd, fn);
+    } catch (e) {
+      const line = hubErrorLine(e, loadConfig().config) ?? `backlog: ${e instanceof Error ? e.message : e}`;
+      throw new Error(line, { cause: e });
+    }
+  };
+  return {
+    rows: () => on("prd", rowsIn),
+    sweep: (topic: string): Promise<string[]> =>
+      on("prd", async (run) => (await import("./backlog-topics.ts")).sweep(run, topic)),
+    items: (topic: string) =>
+      on("list", async (run) =>
+        (await import("./backlog-read.ts"))
+          .listedItems(run, { all: true, prd: topic })
+          .map(({ id, status }) => ({ id, status })),
+      ),
+    drop: backlog.drop,
+  };
 }
