@@ -142,6 +142,9 @@ beforeAll(() => {
   c("config", "user.email", "t@example.com");
   c("config", "user.name", "T");
   c("config", "core.hooksPath", "/dev/null");
+  // As makeRepo's repos have: no background maintenance in a repo whose objects another borrows.
+  c("config", "gc.auto", "0");
+  c("config", "maintenance.auto", "false");
   c("tag", "-a", `v${VERSION}`, "-m", `v${VERSION}`, head);
   /** Tags release V: HEAD with its bin/risa TEXT, made in git's objects alone (no checkout). */
   const release = (/** @type {string} */ v, /** @type {string} */ text) => {
