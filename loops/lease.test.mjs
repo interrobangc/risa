@@ -1,4 +1,4 @@
-// lease.sh and checks/lease.ts: taking, waiting and releasing.
+// `lease.sh` and checks/lease.ts: taking, waiting and releasing.
 // The set-up they share, and its throwaway lease root: test-support/lease-fixture.ts.
 import {
   appendFileSync,

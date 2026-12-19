@@ -1,4 +1,4 @@
-// The lease queue's order: a landing's check first, then arrival and expected time.
+// The order of `lease.sh`'s queue: a landing's check first, then arrival and expected time.
 // The set-up they share, and its throwaway lease root: test-support/lease-fixture.ts.
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

@@ -1,19 +1,31 @@
 // The set-up loops/lease*.test.mjs share: lease.sh against a throwaway lease root
 // (RISA_LEASE_ROOT), so they never take one of the machine's real leases. Each file calls
 // useLeaseFixture() once at its top, for a lease root and compile cache of its own.
-import type { ChildProcess } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll } from "vitest";
-import { LEASE_SH } from "../checks/lease.ts";
 import { useCompileCache } from "./compile-cache.ts";
 import { scaledWait } from "./test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-temp.mjs";
 
 type Env = Record<string, string | undefined>;
+type Output = { on(event: "data", listener: (chunk: unknown) => void): unknown };
+/** The parts of a spawned child the tests use. */
+type Child = {
+  pid?: number;
+  exitCode: number | null;
+  signalCode: string | null;
+  kill(signal?: string): boolean;
+  once(event: "exit", listener: (code: number | null, signal: string | null) => void): unknown;
+  stdin: { write(text: string): unknown; end(): unknown };
+  stdout: Output;
+  stderr: Output;
+};
 /** A running lease.sh, with its output so far and its exit. */
-export type Lease = { child: ChildProcess; out: string; err: string; exit: Promise<number | string | null> };
+export type Lease = { child: Child; out: string; err: string; exit: Promise<number | string | null> };
 
+// The script itself, by path: checks/lease.ts's LEASE_SH would be one more import from test-support.
+const LEASE_SH = new URL("../lease.sh", import.meta.url).pathname;
 // The variable naming the lease root lease.sh reads, named once (the boundary lint counts each).
 export const ROOT_VAR = "RISA_LEASE_ROOT";
 // The test hook's variable: a marker pauses a take after its mkdir, write:<marker> before its name file.
@@ -32,7 +44,7 @@ export const POLLS = 3 * POLL_MS;
 export let root: string;
 export let env: Env & { [ROOT_VAR]: string; RISA_CHECK_LOG: string; RISA_RUN_LOG: string };
 /** The processes a case started, killed as it ends. */
-export const children: ChildProcess[] = [];
+export const children: Child[] = [];
 
 export function useLeaseFixture(): void {
   const compileCache = useCompileCache();
@@ -72,7 +84,7 @@ export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // in a process group of its own (spawnGroup), killed when the test finishes: a run's
 // command (a poller waiting on a go-file) dies with it, never left behind (RISA-3501).
 export const start = (args: string[], extra: Env = {}): Lease => {
-  const child: ChildProcess = spawnGroup("bash", [LEASE_SH, ...args], {
+  const child: Child = spawnGroup("bash", [LEASE_SH, ...args], {
     env: { ...env, ...extra },
     stdio: ["pipe", "pipe", "pipe"],
   });
@@ -81,8 +93,8 @@ export const start = (args: string[], extra: Env = {}): Lease => {
     child.once("exit", (code, signal) => r(code ?? signal)),
   );
   const p: Lease = { child, out: "", err: "", exit };
-  child.stdout!.on("data", (d) => (p.out += d));
-  child.stderr!.on("data", (d) => (p.err += d));
+  child.stdout.on("data", (d) => (p.out += d));
+  child.stderr.on("data", (d) => (p.err += d));
   return p;
 };
 // until(cond, ms, state) → once cond() holds; past ms (scaled for the load), fails with

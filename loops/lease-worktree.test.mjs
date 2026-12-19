@@ -1,4 +1,4 @@
-// One worktree's takers share a lease and a place in the queue.
+// `lease.sh`: one worktree's takers share a lease and a place in the queue.
 // The set-up they share, and its throwaway lease root: test-support/lease-fixture.ts.
 import {
   appendFileSync,
