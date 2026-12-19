@@ -34,6 +34,9 @@
 // loops/checks/context-pairs.json is the exception to 1-3 where the head's copy
 // differs from the reviewed one only in its pairs' counts (no pair added or
 // removed): `pnpm contexts` judges those, so it carries, named (RISA-3672).
+// A merge that only gave the branch's own migration the next number, its SQL the same
+// bytes, is the other (renumbered.ts, RISA-4659): the migration's files leave 2 and 3, and the
+// line names both numbers; a code file of the PR that names the old number still refuses.
 // Incoming code in another file that changes what the PR's code means is left
 // to the check gate. With --docs=<regex> (land.sh passes lib.sh's docs_re:
 // Markdown), it also carries when the head builds on the reviewed commit and
@@ -72,6 +75,8 @@ import { readFileSync } from "node:fs";
 import { CI_LIST_KEYS, DRIFT_SKIP_KEYS, getValue, loadConfig } from "../config/config.ts";
 import { TABLE_FILE } from "../dispatch/load-gate.ts";
 import { isMain } from "../shared/is-main.mjs";
+import { DEFAULT_MIGRATIONS } from "./land-migrations.ts";
+import { numberOf, renumbered, type Rename } from "./renumbered.ts";
 import { rebuildChangelog } from "./sync-changelog.ts";
 
 /** Codex's GitHub login (GraphQL's author.login; reactions add "[bot]"). */
@@ -197,6 +202,7 @@ export type Verdict = {
   carriedMap?: boolean;
   carriedPairs?: boolean;
   carriedTests?: string[];
+  carriedRenames?: Rename[];
 };
 
 /** carryCheck's answer. */
@@ -208,7 +214,12 @@ export type CarryReport = {
   map: boolean;
   pairs: boolean;
   context: boolean;
+  renames: Rename[];
 };
+
+/** A carried line's words for the migrations a trunk merge renumbered (RISA-4659). */
+export const renamesTook = (renames: Rename[]): string =>
+  `a renumbered migration (${renames.map((r) => `${r.from} to ${r.to}`).join(", ")})`;
 
 /** Is this login Codex's (with or without the "[bot]" suffix)? */
 export function isCodex(login: unknown): boolean {
@@ -625,6 +636,22 @@ export function driftSkipped(
   });
 }
 
+/** The migrations folder in CONFIG (the loaded one by default), or "" when none loads: no renumbering then carries. */
+export function migrationsFolder(
+  config?: Parameters<typeof getValue>[0],
+  warn = (line: string) => process.stderr.write(`${line}\n`),
+): string {
+  try {
+    const c = config ?? loadConfig().config;
+    return String(getValue(c, "paths.migrations").value || DEFAULT_MIGRATIONS).replace(/\/+$/, "");
+  } catch (e) {
+    warn(
+      `codex-review: no renumbered migration carries a review: the config didn't load (${e instanceof Error ? e.message : e})`,
+    );
+    return "";
+  }
+}
+
 /**
  * Why a clean verdict on reviewedSha does not carry to headSha, or null when
  * it does (the three rules in the header). repo is a checkout that has both
@@ -676,7 +703,8 @@ export function carryReport(
  * A file CODE says isn't code (the docs rule) may differ too, CHANGELOG.md apart (its
  * rebuild below): a conflict resolved only in docs is plain (RISA-3308); one resolved
  * in a code file still isn't. So may CONTEXT_PAIRS, where it differs from each side's
- * only in counts (countsOnly).
+ * only in counts (countsOnly). So may the files SETTLED names, asked only when a file differs:
+ * a renumbered migration's (renumbered.ts).
  */
 function plainMerge(
   git: (...args: string[]) => string,
@@ -688,6 +716,7 @@ function plainMerge(
   free: Set<string>,
   code: (file: string) => boolean,
   countsOnly: (from: string, to: string) => boolean,
+  settled: (files: string[]) => Set<string>,
 ): boolean {
   let tree: string;
   try {
@@ -707,7 +736,7 @@ function plainMerge(
       return "";
     }
   };
-  const differ = run(["diff", "--name-only", "--no-renames", "-z", tree, mine])
+  let differ = run(["diff", "--name-only", "--no-renames", "-z", tree, mine])
     .split("\0")
     .filter(
       (file: string) =>
@@ -717,6 +746,9 @@ function plainMerge(
         !(file === CONTEXT_PAIRS && countsOnly(ours, sha) && countsOnly(theirs, sha)) &&
         !(lists.has(file) && blob(sha, file) === blob(theirs, file)),
     );
+  if (!differ.length) return true;
+  const others = settled(differ);
+  differ = differ.filter((file) => !others.has(file));
   if (!differ.length) return true;
   if (differ.length !== 1 || differ[0] !== CHANGELOG) return false;
   const show = (rev: string): string => {
@@ -755,6 +787,8 @@ function gitError(err: unknown): string {
  * sync merge shifted the hunks' context lines, the branch's +/- lines the reviewed ones.
  * Rule 2 leaves out a file the trunk took in exactly its reviewed content (the trunk
  * made the branch's change too); with none left, the head's code is the reviewed code.
+ * renames are the branch's migrations a merge renumbered (renumbered.ts, in the folder
+ * MIGRATIONS; "" for none), from the reviewed name to the head's.
  */
 function carryCheck(
   repo: string,
@@ -765,6 +799,7 @@ function carryCheck(
   overlap = false,
   lists: string[] = ciListPaths(),
   skipped: string[] = driftSkipped(),
+  migrations: string = migrationsFolder(),
 ): CarryReport {
   const run = (args: string[], input?: string): string =>
     execFileSync("git", ["-C", repo, ...args], {
@@ -790,6 +825,7 @@ function carryCheck(
     map: false,
     pairs: false,
     context: false,
+    renames: [] as Rename[],
   };
   // Set once both commits are known and the head builds on the reviewed one.
   let sameCode = (): boolean => false;
@@ -880,9 +916,26 @@ function carryCheck(
         map: false,
         pairs: false,
         context: false,
+        renames: [],
       });
       noteMap(changed);
       return true;
+    };
+
+    // The migration files a merge's renumbering settled, and the numbers it left.
+    const settledFiles = new Set<string>();
+    const leftNumbers = new Set<string>();
+    const settle = (sha: string, ours: string, theirs: string) => (files: string[]) => {
+      if (!migrations || !files.some((f) => f.startsWith(`${migrations}/`))) return new Set<string>();
+      const moved = renumbered({ run, folder: migrations, ours, theirs, merge: sha });
+      if (!moved) return new Set<string>();
+      for (const file of moved.files) settledFiles.add(file);
+      for (const { from, to } of moved.renames)
+        if (numberOf(from) !== numberOf(to)) leftNumbers.add(numberOf(from));
+      // The walk goes newest merge first: an older merge's new name is a later one's old name.
+      const later = new Map(counts.renames.map((r) => [r.from, r.to]));
+      counts.renames = moved.renames.map(({ from, to }) => ({ from, to: later.get(to) ?? to }));
+      return new Set(moved.files);
     };
 
     // 1. Only plain merges of dev since the review (and, with docs, docs commits).
@@ -907,7 +960,8 @@ function carryCheck(
       const [first = "", second = ""] = parents;
       if (parents.length !== 2 || !ok("merge-base", "--is-ancestor", second, trunk))
         return refuse(`${short(sha)} isn't a merge of ${trunk}`);
-      if (!plainMerge(git, run, sha, first, second, listSet, free, code, countsOnly))
+      const settled = settle(sha, first, second);
+      if (!plainMerge(git, run, sha, first, second, listSet, free, code, countsOnly, settled))
         return refuse(
           `${short(sha)} isn't a plain merge of ${trunk} (a conflict resolved, or changes added)`,
         );
@@ -932,8 +986,18 @@ function carryCheck(
     );
     // A PR's context pairs whose counts alone moved since the review leave rules 2 and 3 (RISA-3672).
     const bumped = own.has(CONTEXT_PAIRS) && countsOnly(reviewedSha, headSha);
-    const aside = new Set([...madeByTrunk, ...(bumped ? [CONTEXT_PAIRS] : [])]);
+    const aside = new Set([...madeByTrunk, ...(bumped ? [CONTEXT_PAIRS] : []), ...settledFiles]);
     const left = [...own].filter((f) => !aside.has(f));
+    // A renumbered migration's old number, named in the PR's other code or its SQL, is stale there.
+    if (leftNumbers.size) {
+      const old = new RegExp(`(?<!\\d)(?:${[...leftNumbers].join("|")})(?!\\d)`);
+      const sql = counts.renames.map((r) => `${migrations}/${r.to}`);
+      const stale = [...left, ...sql].filter(
+        (f) => blob(headSha, f) && (old.test(run(["show", `${headSha}:${f}`])) || old.test(f)),
+      );
+      if (stale.length) return refuse(`${some(stale)} names a renumbered migration's old number`);
+      counts.renames = counts.renames.filter((r) => r.from !== r.to);
+    }
     const paths = rule
       ? ["--", ...left.map((f) => `:(literal)${f}`)]
       : aside.size
@@ -962,7 +1026,7 @@ function carryCheck(
     // 3. What came in from dev touches none of the PR's (code) files (waived by overlap).
     if (overlap) return refuse(null);
     const shared = names(baseWas, baseNow).filter(
-      (file) => own.has(file) && !(bumped && file === CONTEXT_PAIRS),
+      (file) => own.has(file) && !(bumped && file === CONTEXT_PAIRS) && !settledFiles.has(file),
     );
     if (shared.length) return refuse(`${trunk} changed ${some(shared)}, which the PR touches`);
     return refuse(null);
@@ -1133,6 +1197,8 @@ export function carried(
   if (!why && seen.map && !seen.why) clean.carriedMap = true;
   // The context pairs' counts the carry took, named too (RISA-3672).
   if (!why && seen.pairs && !seen.why) clean.carriedPairs = true;
+  // The migration a merge renumbered, named too (RISA-4659).
+  if (!why && seen.renames.length && !seen.why) clean.carriedRenames = seen.renames;
   delete clean.outOfCreditsAt;
   return clean;
 }
@@ -1144,11 +1210,12 @@ export function verdictLine(v: Verdict): string {
       if (!v.carriedFrom) return `codex: clean on ${short(v.headSha)}`;
       if (v.carriedOver === "tests")
         return `codex: clean on ${short(v.headSha)} (approved on ${short(v.carriedFrom)}: only the reviewed diff's tests changed since: ${(v.carriedTests ?? []).join(", ")})`;
-      if (v.carriedLists?.length || v.carriedMap || v.carriedPairs) {
+      if (v.carriedLists?.length || v.carriedMap || v.carriedPairs || v.carriedRenames?.length) {
         const took = [
           v.carriedMap && CONTEXT_MAP,
           v.carriedPairs && `${CONTEXT_PAIRS} counts`,
           v.carriedLists?.length && `the trunk's CI lists (${v.carriedLists.join(", ")})`,
+          v.carriedRenames?.length && renamesTook(v.carriedRenames),
         ].filter(Boolean);
         return `codex: clean on ${short(v.headSha)} (carried from ${short(v.carriedFrom)}: only plain dev merges, docs and ${took.join(" and ")} since, the PR's code diff unchanged)`;
       }
