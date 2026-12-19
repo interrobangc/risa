@@ -69,7 +69,7 @@
     "prompts -> sessions": 1,
     "sessions -> asks": 22,
     "sessions -> checks": 2,
-    "sessions -> commands": 17,
+    "sessions -> commands": 18,
     "sessions -> config": 55,
     "sessions -> cost": 5,
     "sessions -> dispatch": 19,

@@ -1,0 +1,172 @@
+// end-session.sh's node starts (RISA-4651) and what still guards its kill, against a throwaway
+// repo with the scripts copied in and a stub claude (RISA_CLAUDE_BIN, named claude-stub so no
+// walk up finds a real claude). What each path says and ends: sessions.test.mjs,
+// loops/headless-open.test.mjs.
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import "../test-support/config-fixture.mjs";
+import { useCompileCache } from "../test-support/compile-cache.ts";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { alive, removeTemp, runShort, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { readRecord, writeRecord } from "./sessions.ts";
+
+vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
+
+// Answers the daemon's calls; else a session: with STUB_END it runs end-session.sh once told to go.
+const STUB = `#!/usr/bin/env bash
+case \${1:-} in
+  agents) cat "$STUB_STATE/rows.json"; exit 0 ;;
+  stop) echo "$*" >> "$STUB_STATE/stops"; exit 0 ;;
+esac
+if [[ -n \${STUB_END:-} ]]; then
+  until [[ -e $STUB_STATE/go ]]; do sleep 0.02; done
+  bash "$STUB_END" > "$STUB_STATE/end.out" 2>&1
+  echo "exit $?" >> "$STUB_STATE/end.out"
+  exit 0
+fi
+touch "$STUB_STATE/ready"
+sleep 300 < /dev/null > /dev/null 2>&1
+`;
+// Preloaded into every node the script starts, however it starts it: one line a process. As the
+// first one that isn't sessions.ts target goes, SWAP_PID takes the record's pid.
+const COUNTER = `import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { isMainThread } from "node:worker_threads";
+const { STUB_STATE: state, SWAP_PID: swap, SWAP_RECORD: file } = process.env;
+if (isMainThread) {
+  appendFileSync(state + "/starts", process.argv.slice(1).join(" ").replace(/\\n/g, " ") + "\\n");
+  if (swap && process.argv[2] !== "target" && !existsSync(state + "/swapped"))
+    process.on("exit", () => {
+      writeFileSync(state + "/swapped", "");
+      writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), pid: Number(swap) }));
+    });
+}
+`;
+const BACKLOG = `console.log(JSON.stringify([{ topic: "other", waitingIds: ["RISA-9"] }, { topic: "own", waitingIds: ["RISA-1", "RISA-2"] }]));
+`;
+
+const compileCache = useCompileCache();
+let root, main, sessions, state, stub, env;
+/** @type {ReturnType<typeof spawnGroup>[]} */
+let children = [];
+
+const start = (cmd, args, extra = {}) => {
+  const child = spawnGroup(cmd, args, { cwd: main, env: { ...env, ...extra }, stdio: "ignore" });
+  children.push(child);
+  return { pid: /** @type {number} */ (child.pid), done: new Promise((r) => child.on("close", r)) };
+};
+/** end-session.sh ARGS to its end: its exit code and what it said. */
+const end = async (args, extra = {}) => {
+  const out = join(state, "end.out");
+  const script = join(main, "loops/sessions/end-session.sh");
+  const status = await start("bash", ["-c", 'bash "$0" "$@" > "$STUB_STATE/end.out" 2>&1', script, ...args], {
+    NODE_OPTIONS: `--import ${join(root, "counter.mjs")}`,
+    ...extra,
+  }).done;
+  return { status, out: readFileSync(out, "utf8") };
+};
+const starts = () => readFileSync(join(state, "starts"), "utf8").trim().split("\n");
+const until = async (what) => {
+  const limit = Date.now() + scaledWait(10_000);
+  while (!what()) {
+    if (Date.now() > limit) throw new Error("timed out waiting");
+    await new Promise((r) => setTimeout(r, 20));
+  }
+};
+const record = (name, pid, more = {}) =>
+  writeRecord(sessions, name, { pid, kind: "prd", started: new Date().toISOString(), dir: main, ...more });
+/** A live stub claude in the main checkout, under no session.sh: its record's folder alone ties it. */
+const session = async () => {
+  const s = start(stub, []);
+  await until(() => existsSync(join(state, "ready")));
+  return s;
+};
+
+beforeAll(async () => {
+  root = realpathSync(tempDir("end-session-test-"));
+  main = join(root, "repo");
+  state = join(root, "state");
+  sessions = join(main, ".loops/.sessions");
+  stub = join(root, "claude-stub");
+  writeFileSync(stub, STUB);
+  chmodSync(stub, 0o755);
+  writeFileSync(join(root, "counter.mjs"), COUNTER);
+  expect(runShort("git", ["init", "-q", "-b", "dev", main]).status).toBe(0);
+  copyLoops(main, {
+    roots: ["loops/sessions/sessions.ts", "loops/sessions/headless.ts", "loops/asks/message-pickup.ts"],
+    extra: ["shared/lib.sh", "backlog-config.sh", "sessions/end-session.sh"],
+  });
+  writeFileSync(join(main, "backlog/backlog.mjs"), BACKLOG);
+  env = {
+    ...process.env,
+    ...compileCache(root),
+    TRUNK: "dev",
+    RISA_MAIN: main,
+    RISA_CLAUDE_BIN: stub,
+    RISA_SESSIONS_DIR: sessions,
+    STUB_STATE: state,
+    CLAUDE_JOB_DIR: "",
+    CLAUDE_PID: "",
+    CLAUDE_CODE_SESSION_ID: "",
+    CLAUDE_CONFIG_DIR: "",
+  };
+  // The project config's dump, kept on disk from here on as on a machine in use (lib.sh cache_get).
+  mkdirSync(state);
+  expect((await end(["none"])).out).toContain("no session record none");
+}, scaledWait(60_000));
+beforeEach(() => {
+  rmSync(state, { recursive: true, force: true });
+  rmSync(sessions, { recursive: true, force: true });
+  mkdirSync(state);
+});
+afterEach(async () => {
+  for (const c of children) c.stopGroup();
+  await until(() => children.every((c) => c.exitCode !== null || c.signalCode !== null));
+  children = [];
+});
+afterAll(() => removeTemp(root));
+
+describe("end-session.sh", () => {
+  it("ends a named session in at most five node starts", async () => {
+    const s = await session();
+    record("prd-t", s.pid);
+    const r = await end(["prd-t"]);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toBe(`Ending prd-t (pid ${s.pid}, from its record).\n`);
+    await s.done;
+    expect(starts().length, starts().join("\n")).toBeLessThanOrEqual(5);
+  });
+
+  it("ends the caller's own headless session in at most five, marked with its topic's waiting ids first", async () => {
+    const s = start(stub, [], {
+      STUB_END: join(main, "loops/sessions/end-session.sh"),
+      NODE_OPTIONS: `--import ${join(root, "counter.mjs")}`,
+    });
+    const bgId = "c50cd7df";
+    writeFileSync(join(state, "rows.json"), JSON.stringify([{ pid: s.pid, id: bgId, kind: "background" }]));
+    record("prd-own", s.pid, { topic: "own", headless: "true", bgId });
+    writeFileSync(join(state, "go"), "");
+    await s.done;
+    const out = readFileSync(join(state, "end.out"), "utf8");
+    expect(out).toMatch(/^Ending prd-own \(headless, through claude stop\)\.\n[\s\S]*^exit 0$/m);
+    expect(readFileSync(join(state, "stops"), "utf8")).toBe(`stop ${bgId}\n`);
+    const after = readRecord(sessions, "prd-own");
+    expect(after?.selfEndItems).toBe('["RISA-1","RISA-2"]');
+    expect(Date.parse(String(after?.selfEnded))).toBeLessThanOrEqual(Date.parse(String(after?.ended)));
+    expect(starts().length, starts().join("\n")).toBeLessThanOrEqual(5);
+  });
+
+  it("refuses a record whose pid changed after the first read, signalling neither process", async () => {
+    const s = await session();
+    record("prd-t", s.pid);
+    const stray = start("sleep", ["300"]);
+    const r = await end(["prd-t"], {
+      SWAP_PID: String(stray.pid),
+      SWAP_RECORD: join(sessions, "prd-t.json"),
+    });
+    expect(r.status, r.out).toBe(1);
+    expect(r.out).toContain(`end: pid ${stray.pid} in prd-t's record isn't its claude`);
+    expect([s.pid, stray.pid].map(alive)).toEqual([true, true]);
+  });
+});

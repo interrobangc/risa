@@ -63,10 +63,15 @@ checked() {
     *) die "end: unexpected answer from sessions.ts target: $out" ;;
   esac
 }
-# headless NAME → whether NAME's record is a headless session's.
-headless() {
-  node -e 'const r = JSON.parse(process.argv[1] || "{}"); process.exit(r.headless === true || r.headless === "true" ? 0 : 1)' \
-    "$(node "$bin/sessions/sessions.ts" get "$1" 2>/dev/null || true)"
+# first_reads named NAME [--twins] | own [SESSION] → sets end_found, end_name, end_pid and
+# end_headless from one node start (session-end.ts, RISA-4651), which also marks a session ending
+# itself (selfEnded, above). All empty when it fails. Never what a kill rests on: `checked` and
+# stop_headless read again.
+first_reads() {
+  local got
+  end_found="" end_name="" end_pid="" end_headless=""
+  got=$(node "$bin/sessions/session-end.ts" "$1" "$main" "${@:2}") || got=""
+  eval "$got"
 }
 # drop_mailbox NAME → removes ended NAME's mailbox folder when empty (RISA-2726). It never
 # fails the end: a failure, a missing pickup module's too, is one warning on stderr (RISA-2804).
@@ -74,23 +79,6 @@ drop_mailbox() {
   local out
   out=$(node "$bin/asks/message-pickup.ts" drop-mailbox --main "$main" "$1" 2>&1) ||
     echo "warning: couldn't remove $1's empty mailbox folder: $(grep -m1 -E 'Error|usage' <<< "$out" || head -n1 <<< "$out")" >&2
-  return 0
-}
-# end_items NAME → a prd-<topic> NAME's topic's waiting ids now, as a JSON array (RISA-3324); none
-# (another session, an unreadable backlog, no such row) prints nothing.
-end_items() {
-  [[ $1 == prd-* ]] || return 0
-  local rows
-  rows=$(cd "$main" && backlog_run prd list --json 2> /dev/null) || return 0
-  node -e 'try { const r = JSON.parse(process.argv[1]).find((x) => x.topic === process.argv[2]);
-    if (Array.isArray(r?.waitingIds)) console.log(JSON.stringify(r.waitingIds)); } catch {}' "$rows" "${1#prd-}"
-}
-# mark_self NAME → marks NAME's record as ended by itself (RISA-3188), with its topic's waiting
-# ids at the end (selfEndItems, RISA-3324: the dispatcher's snapshot; none read, the field goes,
-# so an earlier end's ids never pass for this one's). It never fails the end.
-mark_self() {
-  node "$bin/sessions/sessions.ts" set "$1" selfEnded="$(date -u +%Y-%m-%dT%H:%M:%SZ)" selfEndItems="$(end_items "$1")" > /dev/null 2>&1 ||
-    echo "warning: couldn't mark $1's record as ended by itself" >&2
   return 0
 }
 # stop_headless NAME → ends NAME's headless session through Claude Code, if live.
@@ -113,8 +101,9 @@ case ${1:-} in -h | --help) sed -n '2,42p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;
 name=${1:-}
 
 if [[ -n $twins ]]; then
-  [[ -n $(node "$bin/sessions/sessions.ts" get "$name" 2>/dev/null) ]] || die "end: no session record $name"
-  ! headless "$name" || die "end: $name is a headless session: it is stopped through claude, never signalled, so --twins has nothing to end; $usage"
+  first_reads named "$name" --twins
+  [[ -n $end_found ]] || die "end: no session record $name"
+  [[ -z $end_headless ]] || die "end: $name is a headless session: it is stopped through claude, never signalled, so --twins has nothing to end; $usage"
   rc=0
   out=$(node "$bin/sessions/sessions.ts" target "$name" --twins) || rc=$?
   ((rc != 4)) || {
@@ -135,11 +124,10 @@ if [[ -n $twins ]]; then
 fi
 
 if [[ -n $name ]]; then
-  [[ -n $(node "$bin/sessions/sessions.ts" get "$name" 2>/dev/null) ]] || die "end: no session record $name"
-  # Its own session, named: the record's pid is this shell's ancestor claude.
-  own=$(node "$bin/sessions/sessions.ts" ancestor 2> /dev/null || true)
-  [[ -z $own || $own != "$(node "$bin/sessions/sessions.ts" get "$name" pid 2> /dev/null)" ]] || mark_self "$name"
-  ! headless "$name" || stop_headless "$name"
+  # Its own session, named (the record's pid is this shell's ancestor claude), is marked here too.
+  first_reads named "$name"
+  [[ -n $end_found ]] || die "end: no session record $name"
+  [[ -z $end_headless ]] || stop_headless "$name"
   rc=0
   found=$(checked "$name") || rc=$?
   ((rc != 4)) || {
@@ -157,19 +145,15 @@ else
       "$plan_prefix"* | "$hotfix_prefix"*) session=$here ;;
     esac
   fi
-  found=$(node "$bin/sessions/sessions.ts" self ${session:+"$session"}) || found=""
-  if [[ ${found#* } == record ]]; then
-    pid=${found%% *}
-    name=$session
-    mark_self "$name"
-    ! headless "$name" || stop_headless "$name"
+  first_reads own ${session:+"$session"}
+  if [[ $end_found == record ]]; then
+    name=$end_name
+    [[ -z $end_headless ]] || stop_headless "$name"
     found=$(checked "$name") || exit 1
     pid=${found%% *} how=${found#* }
   else
     # The ancestor may be a headless session whose record names its pid.
-    caller=$(node "$bin/sessions/sessions.ts" caller 2>/dev/null || true)
-    [[ -z $caller ]] || mark_self "${caller%%$'\t'*}"
-    if [[ -n $caller ]] && headless "${caller%%$'\t'*}"; then stop_headless "${caller%%$'\t'*}"; fi
+    [[ -z $end_headless ]] || stop_headless "$end_name"
     # A background session with no record (claude --bg: the dispatcher's push helper) is never
     # signalled either: Claude Code stops it by its job's id, whatever the ancestor walk found. A
     # TERM to its claude, or to the daemon above a restarted one, took the background daemon down,
@@ -180,9 +164,9 @@ else
       "${RISA_CLAUDE_BIN:-claude}" stop "$job" > /dev/null || die "end: claude stop $job failed"
       exit 0
     fi
-    [[ -n $found ]] ||
+    [[ -n $end_found ]] ||
       die "end: no session to end: no live record${session:+ for $session}, and this shell isn't under a claude process"
-    pid=${found%% *}
+    pid=$end_pid
     name="this shell's claude" how="the calling shell's ancestor"
   fi
 fi
