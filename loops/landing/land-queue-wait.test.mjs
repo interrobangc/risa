@@ -16,6 +16,7 @@ import { main } from "./land-queue-cli.ts";
 import { QueueDown, commit, enter, hold, leave, place, queueLive } from "./land-queue-wait.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { freshHub } from "../test-support/test-hub.ts";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const CLI = fileURLToPath(new URL("./land-queue-cli.ts", import.meta.url));
@@ -388,7 +389,7 @@ describe("the command on the file seam", () => {
       cwd: dir,
       env,
       encoding: "utf8",
-      limit: 60,
+      limit: Math.ceil(scaledWait(60_000) / 1000),
     });
 
   it("answers two enters in order, the second after the first's leave", () => {
@@ -415,12 +416,23 @@ echo "after=$(cat b.out)"`,
 
   it("keeps a head past the cap and notes it in the file", () => {
     const dir = testTempDir("land-queue-file-");
+    const bound = Math.ceil(scaledWait(15_000) / 1000);
     const r = sh(
       dir,
       `c=$("$1" "$2" enter --branch prd/oats 2>/dev/null) || exit 9
 "$1" "$2" enter --branch prd/barley >d.out 2>/dev/null & p=$!
-sleep 3
+noted() { grep -q 'prd/oats (land) on galley is past the cap as head' queue.json && grep -q '"branch": "prd/barley"' queue.json; }
+end=$((SECONDS + ${bound})) late=
+until noted; do
+  if ((SECONDS >= end)); then late=1; break; fi
+  sleep 0.05
+done
 kill $p
+wait $p
+if [ -n "$late" ]; then
+  echo "no note of the head past the cap within ${bound} s; the queue file held: $(cat queue.json)" >&2
+  exit 6
+fi
 echo "$c $(cat d.out)"`,
       envFor(dir, { RISA_LAND_QUEUE_CAP: "0.03" }),
     );
