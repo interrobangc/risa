@@ -437,7 +437,8 @@ export function usage(n: Names): string {
                               from the hub is named first; the hub down exits non-zero)
     message --console         file one signed console message ({ id, to, text, sentAt, sig } on stdin) for the
                               session \`to\` names (backlog, prd-<topic>, a slice's record…): its mailbox when it is
-                              live here, else queued for the machine running it; it reads as the user's only when
+                              live here, else queued for the machine running it (backlog and coordinator: the
+                              project's home; refused when the home can't be read); it reads as the user's only when
                               it verifies (console.key)
     messages [--json]         this project's undone messages, oldest first: id, from project and machine, age, text
     messages --done <id>      mark one done
