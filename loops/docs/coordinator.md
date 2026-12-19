@@ -1,6 +1,6 @@
 # Coordinator
 
-Not read by the session; its rules are in `{{prd}} prompt coordinator`.
+The session reads `{{prd}} prompt coordinator` instead.
 
 ## What it is
 
@@ -10,8 +10,8 @@ The project's standing session for the backlog session's work that isn't the use
 
 - **Kept by the dispatcher:** its keep-alive reopens a dead one and cycles it when a release changes its prompt (`{{prd}} doc machinery "The dispatcher"`).
 - **Its notes carry the state:** a fresh one reads `{{prd}} coordinator --notes`, never a brief; it never rotates itself.
-- **Context:** 60k/90k/110k (soft/urgent/hard) by default (`{{prd}} doc machinery "The context watch"`); a project's `roles.coordinator.context` may set its own. To hand over to a fresh coordinator (past your context limit, or when the user asks), note each open thread with `{{prd}} coordinator note "<text>"`, then run `{{prd}} bye --hand-off` and do nothing after it: it ends this session and opens a fresh coordinator, which reads the notes. If it lists open things instead, nothing was closed: settle them and run it again.
+- **Context:** 60k/90k/110k (soft/urgent/hard) by default (`{{prd}} doc machinery "The context watch"`); `roles.coordinator.context` overrides it. To hand over to a fresh coordinator (past your context limit, or when the user asks), note each open thread with `{{prd}} coordinator note "<text>"`, then run `{{prd}} bye --hand-off` and do nothing after it: it ends this session and opens a fresh coordinator, which reads the notes. If it lists open things instead, nothing was closed: settle them and run it again.
 
 ## Its limits
 
-It asks the user only for dropped work, a forced step, data changed in place, money, a new dependency, a release that deploys, or another project's work, and never lifts a hold; the rest it decides and reports (`{{backlog}}` for items and rows).
+It asks the user only for dropped work, a forced step, data changed in place, money, a new dependency, a release that deploys, or another project's work, and never lifts a hold; the rest it decides and reports. It stops a process only by exact pid (`{{prd}} doc recovery`).
