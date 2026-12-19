@@ -163,6 +163,10 @@ machine_file=${RISA_MACHINE_CONFIG-$HOME/.risa/machine.json}
 # An entry's file is named by KEY's hash (djb2, 32 bits, and KEY's length), worked
 # out in the shell (RISA-3616: a cksum start for each read); the entry's own first
 # line is its key, so two keys of one hash only miss.
+# The machine config's text holds the hub's URL and password, so no command with it in
+# an assignment, a test or an argument runs under the caller's `set -x` (RISA-4675): an
+# entry is read with the trace off (cache_read), as is machine_repo_to's miss, and each
+# puts back the trace it found. Any new read of that text does the same.
 cache_file() {
   local LC_ALL=C d=${TMPDIR:-/tmp} h=5381 i c
   d=${d%/}/risa-cache-$UID
@@ -175,11 +179,19 @@ cache_file() {
   cache_at=$d/k-$h-${#1}
 }
 cache_get() {
-  local LC_ALL=C all text n f
+  local rc=0 traced=""
   cache_out=""
-  cache_file "$1" && f=$cache_at || return 1
-  [[ -f $f && -f $2 && ! $3 -nt $f ]] || return 1
-  IFS= read -r -d '' all < "$f" || true
+  cache_file "$1" || return 1
+  [[ -f $cache_at && -f $2 && ! $3 -nt $cache_at ]] || return 1
+  if [[ $- == *x* ]]; then traced=1; { set +x; } 2> /dev/null; fi
+  cache_read "$1" "$2" || rc=1
+  [[ -z $traced ]] || set -x
+  return "$rc"
+}
+# cache_read KEY FILE → cache_get's read of the entry at cache_at; its trace is off.
+cache_read() {
+  local LC_ALL=C all text n
+  IFS= read -r -d '' all < "$cache_at" || true
   [[ ${all%%$'\n'*} == "$1" ]] || return 1
   all=${all#*$'\n'} n=${all%%$'\n'*} all=${all#*$'\n'}
   [[ $n =~ ^[0-9]+$ ]] || return 1
@@ -260,7 +272,7 @@ machine_repo() {
   return "$rc"
 }
 machine_repo_to() {
-  local cwd=$1 m top key out rc=0 before
+  local cwd=$1 m top key out rc=0 before traced=""
   machine_repo_out=""
   git_main_to m "$cwd" || m=""
   key="machine-repo $loops_lib_dir $machine_file $m"
@@ -274,6 +286,8 @@ machine_repo_to() {
       return 0
     fi
   fi
+  # The machine config's text from here on: no trace (above cache_file).
+  if [[ $- == *x* ]]; then traced=1; { set +x; } 2> /dev/null; fi
   file_text "$machine_file"
   before=$file_text
   read_ahead "$cwd"
@@ -289,6 +303,8 @@ machine_repo_to() {
       1) cache_put "$key" "$before" unlisted ;;
     esac
   fi
+  file_text="" before=""
+  [[ -z $traced ]] || set -x
   machine_repo_out=$out
   return "$rc"
 }
