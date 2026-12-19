@@ -171,7 +171,7 @@ esac
 # worktree and git's own check still guards the removal. Only when deletions are all that differs:
 # an edit or a new file is somebody's work, and refuses as ever.
 if [[ -z $gone && -z $force && -n $record && -f $loops/.sessions/$record.json ]]; then
-  changes=$(git -C "$dir" status --porcelain)
+  changes=$(git -C "$dir" status --porcelain --untracked-files=normal)
   if [[ -n $changes ]] && ! grep -qv '^ D ' <<<"$changes" &&
     [[ -n $(RISA_SESSIONS_DIR=$loops/.sessions node "$(dirname "$0")/../sessions/sessions.ts" get "$record" removing) ]]; then
     git -C "$dir" ls-files -z --deleted | git -C "$dir" checkout-index -z --stdin
@@ -212,7 +212,7 @@ if [[ -n $replan ]]; then
   [[ -z $keep ]] || die "rm --replan: not with --keep-branch (the merged branch goes)"
 fi
 
-if [[ -z $gone && -z $force && -n $(git -C "$dir" status --porcelain) ]]; then
+if [[ -z $gone && -z $force && -n $(git -C "$dir" status --porcelain --untracked-files=normal) ]]; then
   echo "$dir has uncommitted changes (commit them, or pass --force)" >&2; exit 1
 fi
 # A store topic's pulled copy with edits not saved to the store: no flag drops them, --force neither.

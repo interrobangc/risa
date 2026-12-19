@@ -12,6 +12,7 @@ import { pendingPid, readRecords, writeRecord } from "../sessions/sessions.ts";
 import { launchBin } from "./base.ts";
 import { resultOf } from "./steps.ts";
 import { nowOf, run, runLimit } from "./run.ts";
+import { updateState } from "./state.ts";
 import type { pathsOf } from "./state.ts";
 
 /** How long after a removal began a cut-off one is tried again: past any try still running. */
@@ -99,6 +100,14 @@ export function settleLeft(
     try {
       if (existsSync(dir)) {
         const state = adoptLaunched(p, session, name, out, find);
+        // It came up after all: its failed launch no longer counts toward the ask.
+        if (state === "live")
+          updateState(p.state, (st) => {
+            if (st.codexFailed?.[session] === undefined) return;
+            delete st.codexFailed[session];
+            if (kind === "plan") delete st.planRestarts?.[topic];
+            else delete st.reopens?.[session];
+          });
         if (state === "unknown") unsettled.add(session);
         if (state !== "none" || !removing) continue;
         // A mark that doesn't parse is old.

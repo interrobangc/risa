@@ -9,6 +9,7 @@ import {
   CLAUDE,
   T0,
   calls,
+  dstate,
   git,
   loops,
   main,
@@ -111,6 +112,7 @@ describe("a planner's launch that fails with its session up", () => {
     expect(listed("plan-a")).toBe(true);
     expect(calls("session")).toHaveLength(1);
     expect(openCalls()).toEqual([]);
+    expect(dstate().planRestarts.a).toBe(1);
     const pid = Number(readFileSync(pidFile(), "utf8"));
     writeFileSync(
       join(stubBin, "claude-bg.row.json"),
@@ -118,6 +120,9 @@ describe("a planner's launch that fails with its session up", () => {
     );
     ok(undefined, MAKES);
     expect(record("plan-a")).toMatchObject({ pid, sessionId: SESSION_ID });
+    // Its failed launch no longer counts toward the ask.
+    expect(dstate().planRestarts?.a).toBeUndefined();
+    expect(dstate().codexFailed?.["plan-a"]).toBeUndefined();
     expect(openCalls()).toEqual([]);
   });
 });

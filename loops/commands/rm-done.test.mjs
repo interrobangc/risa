@@ -768,6 +768,14 @@ describe.concurrent("an earlier removal cut off part way", () => {
     /** @type {[string, (b: any) => void, { marked?: boolean }][]} */ ([
       ["an edit", (/** @type {any} */ b) => writeFileSync(join(b.dir, b.kept), "mine\n"), {}],
       ["a new file", (/** @type {any} */ b) => writeFileSync(join(b.dir, "mine.txt"), "mine\n"), {}],
+      [
+        "a new file git's config hides",
+        (/** @type {any} */ b) => {
+          git(b.main, "config", "status.showUntrackedFiles", "no");
+          writeFileSync(join(b.dir, "mine.txt"), "mine\n");
+        },
+        {},
+      ],
       ["no earlier removal", () => {}, { marked: false }],
     ]),
   )("refuses with %s, removing nothing", async ([, work, opts], context) => {
