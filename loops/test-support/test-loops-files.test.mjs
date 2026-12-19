@@ -300,12 +300,16 @@ describe("the front door's route lookup in fixtures (RISA-1902)", () => {
     // The dispatcher and its lander import the launcher (their jobs start the front door), so
     // only the roots that never start it are read. ask.ts reaches autostart, which reads and
     // stops the dispatcher through lock-holder.ts, never state.ts and the front door it reaches
-    // (RISA-4173: ~200 files copied, not ~100). autostart's CLI loads autostart-install.ts and
-    // autostart-status.ts on demand, two files more (RISA-4192's split).
+    // (RISA-4173: ~200 files copied, not ~100). The files are named, not counted, and each
+    // must exist, so a rename can't pass the case emptily.
     const plain = loopsFiles({ roots: ["loops/asks/ask.ts", "loops/sessions/bye.ts"] });
     expect(plain).not.toContain("commands/route.ts");
     expect(plain).not.toContain("commands/routes.ts");
-    expect(loopsFiles({ roots: ["loops/asks/ask.ts"] }).length).toBeLessThan(122);
+    const ask = loopsFiles({ roots: ["loops/asks/ask.ts"] });
+    for (const out of ["dispatch/state.ts", "commands/cli.ts", "commands/route.ts", "commands/routes.ts"]) {
+      expect(existsSync(join(ROOT, "loops", out)), out).toBe(true);
+      expect(ask).not.toContain(out);
+    }
   });
 
   it("loopsCopyFilter keeps modules (JavaScript or TypeScript) and shell scripts, never a test or a declaration", () => {
