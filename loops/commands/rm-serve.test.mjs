@@ -12,7 +12,7 @@ import { SAMPLE_CONFIG, makeRepo } from "../sample-project/repo.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { alive, removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
-vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
 const {
   RISA_CONFIG: _c,

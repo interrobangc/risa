@@ -27,7 +27,7 @@ import {
   useRotateRepo,
 } from "../test-support/rotate-fixture.mjs";
 
-vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 useRotateRepo();
 
 // RISA-4043: a Codex planner's brief was deleted as it was read, so a Codex start that failed
