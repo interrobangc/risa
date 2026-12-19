@@ -37,7 +37,8 @@
 // from the last reading (the most used window's).
 //
 //   node usage.mjs statusline     (stdin) write this session's reading; print a short line
-//   node usage.mjs stop-failure   (stdin) on a rate_limit, mark this session stalled
+//   node usage.mjs stop-failure   (stdin) on a rate_limit, mark this session stalled; on a
+//                                 refused login or failed billing, its account (login-refusals.ts)
 //   node usage.mjs [--json]       usage: the merged reading
 //   node usage.mjs status         the line status prints
 import { toolCmd } from "../config/config.ts";
@@ -50,6 +51,7 @@ import { claudeAccount, claudeInput } from "../config/host.ts";
 import { sessionPidFor } from "../sessions/heartbeat.ts";
 import { readRecord } from "../sessions/sessions.ts";
 import { codexHome, type CodexLimits } from "./codex-log.ts";
+import { REFUSALS, noteLogin } from "./login-refusals.ts";
 
 const MIN_MS = 60_000;
 /** Two resets this close are the same window (a reading's rounding). */
@@ -656,16 +658,21 @@ export function runStatusLine(raw: string, env: NodeJS.ProcessEnv = process.env,
 }
 
 /**
- * The StopFailure hook: on a rate limit, mark this session stalled. Returns whether it marked.
+ * The StopFailure hook: on a rate limit, mark this session stalled; on a refused login or failed
+ * billing, note it for the session's account (login-refusals.ts). Returns whether it did either.
  */
 export function runStopFailure(raw: string, env: NodeJS.ProcessEnv = process.env, now: number = Date.now()) {
   const input = claudeInput(raw);
-  if (input?.error !== "rate_limit") return false;
+  const error = input?.error ?? "";
+  const refused = REFUSALS.includes(error);
+  if (!input || (error !== "rate_limit" && !refused)) return false;
   const dir = usageDirOf(env);
   const session = sessionOf(env, input.sessionId);
-  if (!dir || !session) return false;
+  if (!session || (!dir && !refused)) return false;
   const pid = pidOf(env, session, raw);
   if (pid === false) return false;
+  if (refused) return noteLogin(env, claudeAccount(env), { refusedAt: now, error }) !== null;
+  if (!dir) return false;
   markStalled(dir, session, {
     error: "rate_limit",
     resetsAt: resetFromInput(raw, now),

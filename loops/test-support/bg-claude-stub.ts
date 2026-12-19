@@ -3,7 +3,8 @@
 // `stop`, as headless.test.mjs's stub does, and records each call. Its row's pid is STUB_PID
 // when set, else 1 (a process that always runs, so headless.ts reads a start for it).
 // STUB_BG_FAIL: a `--bg` whose arguments hold that word exits 1 with a line (a launch that
-// didn't start). The calls and the row live in the folder the stub is written to.
+// didn't start). STUB_RM_FAIL: `rm` exits 1. The calls and the row live in the folder the stub
+// is written to.
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -25,6 +26,9 @@ if (a[0] === "--bg") {
 } else if (a[0] === "stop") {
   fs.rmSync(rowFile, { force: true });
   console.log("stopped " + a[1]);
+} else if (a[0] === "rm" && process.env.STUB_RM_FAIL) {
+  console.error("stub: rm refused");
+  process.exit(1);
 }
 `;
 

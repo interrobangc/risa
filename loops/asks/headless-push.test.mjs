@@ -12,6 +12,7 @@ import { recordVerdict } from "./skeptics.ts";
 import {
   T0,
   askFile,
+  claudeCalls,
   asks,
   calls,
   env,
@@ -21,6 +22,7 @@ import {
   root,
   scripts,
   sessions,
+  stubBin,
   useDispatchRepo,
 } from "../dispatch/dispatch-fixture.mjs";
 
@@ -197,6 +199,55 @@ describe("the tick pushes a headless session's question", () => {
     expect(ok(["--once"])).toContain("push: pushed a2 (x) for prd-x");
     expect(helperStarts()).toHaveLength(2);
     expect(askFile("a2").pushedAt).toBeTruthy();
+  });
+
+  /** The ids `claude rm` was called with, each call's whole arguments. */
+  const removals = () =>
+    claudeCalls()
+      .filter((c) => c.args[0] === "rm")
+      .map((c) => c.args.slice(1));
+  const rowFile = () => join(stubBin, "claude-bg.row.json");
+  /** One question pushed: its helper's job id, running (the stub's row) until `endHelper`. */
+  const pushOne = () => {
+    createAsk(asks, { kind: "question", topic: "x", text: "Go?", session: "prd-y", push: "dispatcher" });
+    ok(["--once"]);
+    return JSON.parse(readFileSync(rowFile(), "utf8")).id;
+  };
+  const endHelper = () => rmSync(rowFile());
+
+  // Each tick is its own dispatcher process, so every one here is a restart too.
+  it("an ended helper is removed once by a later tick; a running one is left", () => {
+    const id = pushOne();
+    ok(["--once"]);
+    expect(removals()).toEqual([]);
+    endHelper();
+    ok(["--once"]);
+    ok(["--once"]);
+    expect(removals()).toEqual([[id]]);
+  });
+
+  it("a session of the helper's name that no launch recorded is never removed", () => {
+    const id = pushOne();
+    const row = JSON.parse(readFileSync(rowFile(), "utf8"));
+    // The helper ended; another dispatch-push, opened by hand, is listed with no live process.
+    const other = {
+      ...row,
+      id: "0ddba11e",
+      sessionId: "0ddba11e-0000-4000-8000-000000000000",
+      pid: undefined,
+    };
+    writeFileSync(rowFile(), JSON.stringify(other));
+    ok(["--once"]);
+    ok(["--once"]);
+    expect(removals()).toEqual([[id]]);
+  });
+
+  it("a removal that fails is tried a bounded number of times and logged once", () => {
+    const id = pushOne();
+    endHelper();
+    const logs = Array.from({ length: 5 }, () => ok(["--once"], { STUB_RM_FAIL: "1" }));
+    expect(removals()).toEqual([[id], [id], [id]]);
+    expect(logs.filter((l) => l.includes(id))).toHaveLength(1);
   });
 
   it("a dry run says what it would push and writes nothing", () => {

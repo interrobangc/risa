@@ -2,13 +2,17 @@
 // direct-messaging-3 slice 5): in a checkout whose project mailbox holds `.on-hub` each kind is
 // one signed hub row and no file; in one without it, a file. One freshHub reached through
 // hubCall's child, one machine key (the hub holds one per machine); each test has a checkout, an
-// outbox and a hub state of its own. Projects, machines and sessions are fictional.
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+// outbox and a hub state of its own. A console message for the backlog or coordinator of a project
+// homed on another machine goes to that home instead (RISA-4454). Projects, machines and sessions are fictional.
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { machineKey, verifyEnvelope } from "./envelope.ts";
+import { sweepInboxes } from "./inbox-sweep.ts";
+import { pickup } from "./message-pickup.ts";
 import { consoleTo, send } from "./message.ts";
 import {
+  MessageError,
   ON_HUB,
   backlogMailbox,
   consoleSig,
@@ -16,14 +20,18 @@ import {
   localId,
   mailboxDir,
   sessionMailbox,
+  ownMailbox,
   verifyConsole,
 } from "./messages.ts";
 import { EXPIRY, KEEP_MS, drain, entries, outboxDir, put } from "./outbox.ts";
+import { storeFor } from "../../backlog/inbox-store-write.ts";
+import { HOMES_FILE } from "../fleet/home.ts";
 import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { hereCall, listHere } from "../test-support/hub-mailbox-fixture.ts";
 import { freshHub } from "../test-support/test-hub.ts";
-import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
@@ -230,4 +238,110 @@ it("in a checkout not moved each is a file, and nothing is sent", async () => {
   expect(listMessages(sessionMailbox(main, "prd-menu", {}))).toMatchObject([{ inReplyTo: id }]);
   expect(entries({ dir: outboxDir(env) })).toEqual([]);
   expect(await rows()).toEqual([]);
+});
+
+describe("a console message for the backlog or coordinator, by the project's home (RISA-4454)", () => {
+  const ROLES = ["backlog", "coordinator"];
+  const IDENTITY = {
+    GIT_AUTHOR_NAME: "Fleet Test",
+    GIT_AUTHOR_EMAIL: "fleet@example.invalid",
+    GIT_COMMITTER_NAME: "Fleet Test",
+    GIT_COMMITTER_EMAIL: "fleet@example.invalid",
+  };
+  /** Give the checkout an inbox store at REPO. */
+  const useStore = (/** @type {string} */ repo) => {
+    const config = JSON.parse(readFileSync(join(main, "risa.json"), "utf8"));
+    writeFileSync(
+      join(main, "risa.json"),
+      JSON.stringify({ ...config, inbox: { repo, file: `${project}.md` } }),
+    );
+  };
+  /** A store whose homes file is TEXT, written through the clones folder CLONES (the checkout's own). */
+  const homes = (/** @type {string} */ text, clones = env.RISA_INBOX_STORE) => {
+    Object.assign(env, IDENTITY);
+    const repo = join(main, "store.git");
+    if (!existsSync(repo)) runGroup("git", ["init", "-q", "--bare", "-b", "main", repo]);
+    useStore(repo);
+    const store = storeFor(repo, { env: { ...env, RISA_INBOX_STORE: clones } });
+    store.write(HOMES_FILE, () => text, "homes", { log: () => {} });
+  };
+  const homeOn = (/** @type {string} */ machine) => JSON.stringify({ [project]: { machine } });
+
+  it("homed on another machine: one hub row for each, sent twice or not, and the home posts it to its live session", async () => {
+    homes(homeOn("beta"));
+    for (const to of [...ROLES, ...ROLES]) toConsole(fromConsole(to));
+    const found = await rows();
+    expect(found).toMatchObject(ROLES.map((session) => ({ to: project, session, via: "console" })));
+    expect(found).toHaveLength(2);
+    // `keep` would hold a row for this machine's own mailboxes.
+    expect(found.filter((r) => r.keep)).toEqual([]);
+    expect(found.map(signedHere)).toEqual([true, true]);
+    expect(found.map((r) => verifyConsole(r, CONSOLE_KEY))).toEqual([true, true]);
+    expect(files()).toEqual([]);
+
+    // The home's checkout, its mailboxes on the hub and both sessions live.
+    const home = join(root, `${project}-home`);
+    mkdirSync(join(home, ".loops", ".sessions"), { recursive: true });
+    mkdirSync(mailboxDir(home), { recursive: true });
+    writeFileSync(join(mailboxDir(home), ON_HUB), JSON.stringify({ v: 1, project, machine: "beta" }));
+    const started = new Date(Date.now() - process.uptime() * 1000).toISOString();
+    for (const name of ROLES)
+      writeFileSync(
+        join(home, ".loops", ".sessions", `${name}.json`),
+        JSON.stringify({ kind: name, pid: process.pid, started, inboxSocket: join(home, `${name}.sock`) }),
+      );
+    const there = { ...env, HOME: join(home, "home"), RISA_MACHINE_NAME: "beta" };
+    const opts = {
+      main: home,
+      env: there,
+      hub: hereCall(there),
+      stateDir: join(home, "state"),
+      out: () => {},
+    };
+    await pickup({ ...opts, project, home: true });
+    const filed = [
+      await listHere(backlogMailbox(home), {}, there),
+      await listHere(ownMailbox(home, there), {}, there),
+    ];
+    expect(filed.flat().map((m) => verifyConsole(m, CONSOLE_KEY))).toEqual([true, true]);
+    /** @type {string[]} */ const posts = [];
+    const post = async (/** @type {string} */ socket, /** @type {string} */ text) => {
+      posts.push(`${socket} ${ROLES.filter((to) => text.includes(`a fictional note for ${to}`))}`);
+      return /** @type {const} */ ({ ok: true });
+    };
+    await sweepInboxes({ ...opts, post });
+    await sweepInboxes({ ...opts, post });
+    expect(posts.sort()).toEqual(ROLES.map((to) => `${join(home, `${to}.sock`)} ${to}`));
+  });
+
+  it.each(["alpha", null])(
+    "homed here or nowhere (%s): each is filed here, and nothing is sent",
+    async (on) => {
+      homes(on ? homeOn(on) : "{}");
+      for (const to of ROLES) toConsole(fromConsole(to));
+      expect(listMessages(backlogMailbox(main))).toMatchObject([{ console: { id: "c/backlog" } }]);
+      expect(listMessages(ownMailbox(main, env))).toMatchObject([{ console: { id: "c/coordinator" } }]);
+      expect(await rows()).toEqual([]);
+    },
+  );
+
+  it("a home that moved away since the last fetch is seen before anything is filed here", async () => {
+    homes(homeOn("alpha"));
+    homes(homeOn("beta"), join(main, "other-clones"));
+    toConsole(fromConsole("backlog"));
+    expect(files()).toEqual([]);
+    expect(await rows()).toMatchObject([{ session: "backlog" }]);
+  });
+
+  it("a home that can't be read refuses, filing and sending nothing: no store there, a broken homes file", async () => {
+    const refused = async () => {
+      for (const to of ROLES) expect(() => toConsole(fromConsole(to))).toThrow(MessageError);
+      expect(files()).toEqual([]);
+      expect(await rows()).toEqual([]);
+    };
+    useStore(join(main, "no-such-store.git"));
+    await refused();
+    homes("{ not json");
+    await refused();
+  });
 });

@@ -41,6 +41,8 @@
 //     A wave before the last proposes at least the tier of a test importing a changed file
 //     (one hop), its cap raised to it (RISA-1729): the importers read from the working tree
 //     of the checkout the proposal runs in, not from --head.
+//     On stderr, a warning per changed browser spec that the declared (else proposed) tier
+//     doesn't run, with its local command (browserNotRunLines, RISA-4445).
 //   node check-plan.mjs --not-docs < changed-files
 //   → the files that aren't docs (isDocsFile), a line each: the rule the check hook (md_only)
 //     and the landing (tooling_gate) ask, so neither holds a pattern of its own
@@ -93,7 +95,7 @@ import { basename, dirname, join } from "node:path";
 import { isMarkdownDoc, pinMoveFiles, readPackages, scriptsOnlyFiles } from "./package-diff.ts";
 import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, branchKinds, liveHot, loadConfig } from "./config/config.ts";
 import { landingsOf, slicesLeft } from "./landing/landed.ts";
-import { TierDataError, tierData } from "../ci/tier-data.mjs";
+import { TierDataError, browserNotRunLines, tierData } from "../ci/tier-data.mjs";
 import {
   FILE_EXT,
   NO_CHECK,
@@ -2081,6 +2083,13 @@ async function cli({ propose, opts }: { propose: boolean; opts: Record<string, s
       ? await capped(wave, { repo, head, branch: opts.branch, standing: !!opts.standing, changed })
       : wave;
     console.log([tier, reason, declaredStatus(tier, declared)].join("\n"));
+    const tiers = tierData();
+    const specs = changed.filter(
+      (f) =>
+        tiers.isBrowserCheckFile(f) &&
+        (!head || spawnSync("git", ["-C", repo, "cat-file", "-e", `${head}:${f}`]).status === 0),
+    );
+    for (const line of browserNotRunLines(tiers, specs, declared || tier)) console.error(line);
   } else {
     const mode = opts.mode;
     const plan = planCheck(changed, mode === "slice" || mode === "quick" ? mode : "full");

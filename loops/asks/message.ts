@@ -110,7 +110,9 @@
 // resolved by consoleTarget over the main checkout's records: `backlog` files in the
 // backlog session's own folder (messages.ts backlogMailbox), which only it reads, and
 // `coordinator` in this project's mailbox, the one the coordinator reads (and the backlog
-// session while no coordinator is live) (RISA-2383: they were swapped and lost); a live record here, in that session's own
+// session while no coordinator is live) (RISA-2383: they were swapped and lost), both only when the
+// project's home is this machine or none: with it on another they are sent over the hub to that
+// home, and refused when the homes can't be read (roleHome, RISA-4454); a live record here, in that session's own
 // (messages.ts sessionMailbox); an ended one is refused, naming it, unless the fleet
 // claims show another machine running its topic; `slice-<topic>-<n>` with no record while
 // `prd-<topic>` is live here is refused, naming `prd-<topic>` (a subagent slice has no
@@ -207,6 +209,7 @@ import {
   hubFailed,
   listMessages,
   listMessagesHere,
+  localId,
   localRecord,
   movedBox,
   isShownTo,
@@ -1413,9 +1416,39 @@ export function consoleTarget(
 }
 
 /**
+ * The other machine that is PROJECT's home, or null: this one (MACHINE), no home, or no inbox
+ * store. The last fetched copy naming another machine is enough (the hub's row goes to whichever
+ * machine is the home); any other answer is read again from a fetch, so a home that moved away is
+ * seen before anything is filed here (offline: the last copy, as the pickup's homeOf). Homes that
+ * can't be read throw a MessageError naming TO.
+ */
+function roleHome(
+  to: string,
+  { config, project, machine, env }: { config: Config; project: string; machine: string; env: Env },
+): string | null {
+  const where = inboxStore(config);
+  if (!where) return null;
+  try {
+    const store = storeFor(where.repo, { env });
+    // readMany, not read: a git failure there throws, where read would see no homes file.
+    const other = (fetch: boolean) => {
+      const { [HOMES_FILE]: text } = store.readMany([HOMES_FILE], { fetch, strict: true });
+      const home = homesOf(text)[project]?.machine ?? null;
+      return home === machine ? null : home;
+    };
+    return other(false) ?? other(true);
+  } catch (e) {
+    throw new MessageError(
+      `not filed: ${project}'s home can't be read, so which machine runs its ${to} is unknown: ${lineOf(e)}`,
+    );
+  }
+}
+
+/**
  * Files or queues a console message (stdin's RAW) for the session its `to` names
- * (consoleTarget over MAIN's records); returns the one line saying where it went. Throws a
- * MessageError when refused. The hub options are send's.
+ * (consoleTarget over MAIN's records; the backlog's and the coordinator's go to the project's
+ * home, roleHome); returns the one line saying where it went. Throws a MessageError when refused.
+ * The hub options are send's.
  */
 export function consoleTo(
   main: string,
@@ -1447,31 +1480,39 @@ export function consoleTo(
     );
   }
   if (target.kind === "refused") throw new MessageError(`not filed: ${target.why}`);
+  /** A hub send to PROJECT's session TO, under ID; HOME is only named in the line. */
+  const overHub = (id: string, project: string, machine: string, home: string | null): string => {
+    const message = {
+      id,
+      from: { project, machine, session: "console" },
+      to: project,
+      text: signed.text,
+      sentAt: new Date(now).toISOString(),
+      session: signed.to,
+      via: "console",
+      console: signed,
+    };
+    return settled(sendViaHub(message, home, { ...hubOpts, now, env }), "consoleTo").line;
+  };
   if (target.kind !== "queue") {
     const { config } = loadConfig({ env });
     const self = { project: storeNameOf(config), machine: machineName(env), now: hubOpts.now };
     const file = (dir: string, session: { session?: string } = {}) =>
       `${fileConsole(dir, raw, { ...self, ...session }, { ...hubOpts, env })} for ${signed.to}`;
-    if (target.kind === "backlog") return file(backlogMailbox(main));
-    if (target.kind === "coordinator") return file(ownMailbox(main, env));
-    return file(sessionMailbox(main, signed.to, env), { session: signed.to });
+    if (target.kind === "session") return file(sessionMailbox(main, signed.to, env), { session: signed.to });
+    const home = roleHome(signed.to, { ...self, config, env });
+    if (home) {
+      // The row's id is made from the console's, so the same message again is the same row.
+      const line = overHub(localId(self, signed.id), self.project, self.machine, home);
+      return `console message ${signed.id} for ${signed.to}, at the project's home: ${line}`;
+    }
+    return file(target.kind === "backlog" ? backlogMailbox(main) : ownMailbox(main, env));
   }
   // Its session runs on another machine, or nowhere yet: a hub send, filed by whichever
   // machine's pickup runs it.
   const f = factsNow();
-  const home = f.homes[f.self]?.machine ?? null;
-  const message = {
-    id: newStoreId(f.machine, now),
-    from: { project: f.self, machine: f.machine, session: "console" },
-    to: f.self,
-    text: signed.text,
-    sentAt: new Date(now).toISOString(),
-    session: signed.to,
-    via: "console",
-    console: signed,
-  };
-  const queued = `queued console message ${signed.id} for ${signed.to}, for whichever machine runs it`;
-  return `${queued}: ${settled(sendViaHub(message, home, { ...hubOpts, now, env }), "consoleTo").line}`;
+  const line = overHub(newStoreId(f.machine, now), f.self, f.machine, f.homes[f.self]?.machine ?? null);
+  return `queued console message ${signed.id} for ${signed.to}, for whichever machine runs it: ${line}`;
 }
 
 /**

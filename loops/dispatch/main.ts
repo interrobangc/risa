@@ -190,7 +190,8 @@
 // session has no PushNotification tool, so `ask` filed it with `push: "dispatcher"`): the
 // oldest unpushed open one goes through the helper (base.ts launchHelper) with the line `ask` would
 // have printed, and is marked `pushedAt` once the helper started; a helper that didn't
-// start is retried next tick (pushStep). Beside the due defaults, the go-between's
+// start is retried next tick (pushStep). A helper that has ended is removed from Claude Code's
+// list by a later tick (push-helpers.ts). Beside the due defaults, the go-between's
 // fallback (asks-relay; asks.ts fallbackPushes): a `push: "go-between"` question nobody
 // relayed or pushed, whose relay is RISA_ASK_RELAY_MIN (10) minutes overdue or whose
 // go-between (the main backlog session) has gone, and whose asker is headless, ended or
