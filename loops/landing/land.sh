@@ -159,7 +159,8 @@
 # A topic wave (a prd/ branch whose registry row isn't `standing`, its diff not
 # Markdown only; no registry or no row counts as a topic) lands on its code review,
 # beside Codex's verdict (code_gate; landing/land-skeptic.ts code): a `go` or `override` recorded
-# for its tip, or a go on an older tip with only trunk merges and docs commits since.
+# for its tip, or a go on an older tip with only trunk merges and docs commits since. A
+# diff of only Markdown and ci/test-times.json passes it with no record (RISA-4203).
 # It is checked before the queue and again in skeptic_report, the pre-merge point
 # every path reaches; --by-user passes it, noted in the report; a refusal (cause
 # code-review) names the review to run. Its PR head, when it isn't the local tip,

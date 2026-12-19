@@ -32,6 +32,7 @@ function setup() {
     git("commit", "-qm", `change ${file}`);
     return git("rev-parse", "HEAD");
   };
+  mkdirSync(join(repo, "ci"));
   commit("a.ts", "base");
   git("checkout", "-qb", `prd/${TOPIC}`);
   const code = (tip, verdict = "go") =>
@@ -112,5 +113,17 @@ describe("codeGo: a go carries past a fix to the reviewed diff's own tests", () 
       const r = codeGo(store, TOPIC, tip, "dev", repo);
       expect(r.ok, `${file}: ${r.line}`).toBe(false);
     }
+  });
+});
+
+// A docs wave that also refreshes the durations table has no code to review (RISA-4203).
+describe("codeGo: a wave of Markdown and the durations table, with no code review recorded", () => {
+  it("passes, and refuses once any other file changes too", () => {
+    const { repo, store, commit } = setup();
+    commit("notes.md", "a note");
+    const docs = commit("ci/test-times.json", "{}");
+    expect(codeGo(store, TOPIC, docs, "dev", repo).ok).toBe(true);
+    const more = commit("ci/other.json", "{}");
+    expect(codeGo(store, TOPIC, more, "dev", repo).ok).toBe(false);
   });
 });
