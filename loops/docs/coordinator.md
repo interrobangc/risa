@@ -14,4 +14,4 @@ The project's standing session for the backlog session's work that isn't the use
 
 ## Its limits
 
-It asks the user only for dropped work, a forced step, data changed in place, money, a new dependency, a release that deploys, or another project's work, and never lifts a hold; the rest it decides and reports. It stops a process only by exact pid (`{{prd}} doc recovery`).
+It asks the user only for dropped work, a forced step, data changed in place, money, a new dependency, a release that deploys, or another project's work, and never lifts a hold; the rest it decides and reports. It stops a process only by exact pid, as the recovery doc says.
