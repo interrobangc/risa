@@ -95,7 +95,8 @@
 //      and past MAX_REOPENS restarts it is an ask, rule 2's count)
 //      may be `plan`ned, in row order, when every
 //      `After` topic is `done` or landed (rule 4) and no planner runs, other than ones whose
-//      topic has an open question (at most caps.planners + 1 planners), and
+//      topic has an open question (at most caps.planners + 1 planners, less those whose topic
+//      has a `--waits` question open WAITING_PLANNER_MS or more: RISA-4634), and
 //      the lookahead has room: the planned topics waiting to start (state
 //      `planned`, not `standing`, not `hold`, not running, not spent, not parked, not on a
 //      running topic's hot files: RISA-2735) plus the
@@ -133,6 +134,8 @@ export { ROTATING_GRACE_MS, URGENT_TOPIC };
 
 /** A managed session that died is reopened this many times; the next death is an ask. */
 export const MAX_REOPENS = 2;
+/** A planner whose `--waits` question has been open this long holds no planner slot (rule 6, RISA-4634). */
+export const WAITING_PLANNER_MS = 15 * 60_000;
 /** The `session` of the asks the dispatcher files itself. */
 export const DISPATCH_SESSION = "dispatch";
 /** The `session` of the keep-alive's own question (keep-alive.ts): no topic's question, never a reopen one. */
@@ -207,6 +210,9 @@ export type PickAsk = {
   kind: string;
   topic: string;
   session?: string | null;
+  /** Whether it takes its recommended answer at its time (`--defaults`); false: it waits (`--waits`). */
+  defaults?: boolean;
+  askedAt?: string | null;
   answeredAt?: string | null;
   doneAt?: string | null;
   defaulted?: boolean;
@@ -1068,7 +1074,15 @@ export function pick(facts: PickFacts): Pick {
     return !running.has(w.topic) && !leaving(w) && (state === undefined || planning(state));
   });
   const activePlanners = planners.filter((w) => !questionOf(w.topic));
-  const plannerFree = activePlanners.length < caps.planners && planners.length < caps.planners + 1;
+  // One long on a `--waits` question may wait on the user all night: it holds no slot (RISA-4634),
+  // though the lookahead counts it. Answered, it is active again and fills the cap.
+  const longWaiting = (topic: string): boolean =>
+    asks.some(
+      (a) => a.topic === topic && a.defaults === false && now - asTime(a.askedAt) >= WAITING_PLANNER_MS,
+    );
+  const slotPlanners = planners.filter((w) => !longWaiting(w.topic));
+  const capFull = activePlanners.length >= caps.planners;
+  const plannerFree = !capFull && slotPlanners.length < caps.planners + 1;
   // The lookahead: plans written ahead of the lanes, so none goes stale on a topic held meanwhile.
   // A planned row parked on a running topic's hot files can't start until that topic ends, so it
   // doesn't fill the lookahead (RISA-2735): left out, it would hold every plan behind a lane it
@@ -1091,7 +1105,7 @@ export function pick(facts: PickFacts): Pick {
     const waits = unmet(r);
     if (waits.length) return `waits for ${waits.join(", ")}`;
     if (!plannerFree)
-      return `a planner is running (${activePlanners.map((w) => w.session).join(", ") || planners.map((w) => w.session).join(", ")})`;
+      return `a planner is running (${(capFull ? activePlanners : slotPlanners).map((w) => w.session).join(", ")})`;
     if (ahead >= lookahead)
       return `the lookahead is full: ${waitingPlans.length} planned waiting${leftOutNote}${planners.length ? ` and ${planners.length} being planned` : ""}, lane cap ${caps.prds} + 1 (plan it by hand: ${toolCmd.prd} plan)`;
     return null;
