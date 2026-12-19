@@ -99,6 +99,14 @@ const box = (/** @type {Context} */ { onTestFinished }) => {
   return { root, main, loops, sessions, env, node, run, backlog, rowOf, flagsOf, commitOnDev, prdWorktree };
 };
 
+/** SOURCE with LINE put first in the body of its exported function FN. */
+const inBody = (/** @type {string} */ source, /** @type {string} */ fn, /** @type {string} */ line) => {
+  const at = source.indexOf(`export function ${fn}(`);
+  const body = source.indexOf(") {\n", at);
+  expect(at, fn).toBeGreaterThan(-1);
+  return `${source.slice(0, body + 4)}${line}\n${source.slice(body + 4)}`;
+};
+
 describe.concurrent("pnpm prd rm marks a finished PRD done", () => {
   const REGISTRY = `# Backlog tracker
 
@@ -598,22 +606,23 @@ console.log(JSON.stringify(Object.keys(landedTopics(process.cwd(), ["ptri"], "de
   // the merged branch isn't deleted with the row still planned; --force removes it as before.
   describe("an unreadable registry or item list", () => {
     /**
-     * A case's copy with TOPIC's merged worktree, its backlog tool failing each call whose args
-     * start with FAIL, and `rmFailing`, rm with that tool, which `flagsOf` reads past.
+     * A case's copy with TOPIC's merged worktree, its backlog failing each call of FN, a function
+     * of the backlog/ file MODULE, and `rmFailing`, rm with it, which `flagsOf` reads past.
      */
     const failing = (
       /** @type {Context} */ context,
       /** @type {string} */ topic,
-      /** @type {string} */ fail,
+      /** @type {string} */ module,
+      /** @type {string} */ fn,
     ) => {
       const b = box(context);
       b.commitOnDev({ "plans/backlog.md": REGISTRY, [`plans/${topic}-plan.md`]: plan(MERGED) });
       b.prdWorktree(topic);
-      const tool = join(b.main, "backlog/backlog.mjs");
+      const tool = join(b.main, "backlog", module);
       const original = readFileSync(tool, "utf8");
-      const inject = `if (process.argv.slice(2).join(" ").startsWith(${JSON.stringify(fail)})) { console.error("injected: read fails"); process.exit(1); }\n`;
+      const broken = inBody(original, fn, 'throw new Error("injected: read fails");');
       const rmFailing = async (/** @type {string[]} */ args) => {
-        writeFileSync(tool, inject + original.replace(/^#!.*\n/, ""));
+        writeFileSync(tool, broken);
         try {
           return await b.run("commands/rm.sh", args);
         } finally {
@@ -624,11 +633,11 @@ console.log(JSON.stringify(Object.keys(landedTopics(process.cwd(), ["ptri"], "de
     };
 
     it("refuses when the registry can't be read, keeping worktree and branch; --force removes it, the row untouched", async (context) => {
-      const { main, loops, flagsOf, rmFailing } = failing(context, "urg", "prd list");
+      const { main, loops, flagsOf, rmFailing } = failing(context, "urg", "backlog-topics.ts", "listRows");
       let r = await rmFailing(["urg"]);
       expect(r.status).not.toBe(0);
       expect(r.stderr).toMatch(
-        /urg isn't done \(the PRD registry couldn't be read \(injected: read fails\)\)/,
+        /urg isn't done \(the PRD registry couldn't be read \(backlog: injected: read fails\)\)/,
       );
       expect(existsSync(join(loops, "urg"))).toBe(true);
       expect(git(main, "branch", "--list", "prd/urg")).not.toBe("");
@@ -639,7 +648,7 @@ console.log(JSON.stringify(Object.keys(landedTopics(process.cwd(), ["ptri"], "de
     });
 
     it("refuses when its items can't be read, removing nothing", async (context) => {
-      const { main, loops, flagsOf, rmFailing } = failing(context, "uit", "list --all");
+      const { main, loops, flagsOf, rmFailing } = failing(context, "uit", "backlog-read.ts", "listedItems");
       const r = await rmFailing(["uit"]);
       expect(r.status).not.toBe(0);
       expect(r.stderr).toMatch(/uit isn't done \(its items couldn't be read\)/);
@@ -676,12 +685,11 @@ console.log(JSON.stringify(Object.keys(landedTopics(process.cwd(), ["ptri"], "de
     const { root, main, run, commitOnDev, prdWorktree } = box(context);
     commitOnDev({ "plans/backlog.md": REGISTRY, "plans/fin-plan.md": plan(MERGED) });
     prdWorktree("fin");
-    const file = join(main, "backlog/backlog.mjs");
-    const original = readFileSync(file, "utf8");
+    const file = join(main, "backlog/backlog-topics.ts");
     const log = join(root, "registry-reads");
-    // A counting stub: the real tool, with a line appended per `prd list` call.
-    const counter = `import { appendFileSync as __a } from "node:fs";\nif (process.argv.slice(2, 4).join(" ") === "prd list") __a(${JSON.stringify(log)}, "x\\n");\n`;
-    writeFileSync(file, counter + original.replace(/^#!.*\n/, ""));
+    // A counting stub: the real read, with a line appended per call.
+    const count = `process.getBuiltinModule("node:fs").appendFileSync(${JSON.stringify(log)}, "x\\n");`;
+    writeFileSync(file, inBody(readFileSync(file, "utf8"), "listRows", count));
     const r = await run("commands/rm.sh", ["fin"]);
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("Marked fin done");
@@ -844,6 +852,16 @@ exec "${REAL_GIT}" "$@"
 // step after the removal) and two machine-wide lsof scans. Counted through stubs on PATH: a
 // node that logs each start and runs the real one, an lsof that logs each call and finds nothing.
 describe.concurrent("rm's Node starts and lsof scans", () => {
+  const REGISTRY_FIN = `# Backlog tracker
+
+## PRDs
+
+| PRD | Flags | After | Hot files | Doc and notes |
+| --- | ----- | ----- | --------- | ------------- |
+| \`fin\` | — | — | — | finished |
+
+## Items
+`;
   /** A case's copy with slice worktrees w-N (from prd/w), and `rmCounted`: rm with ARGS and the counts. */
   const counted = (/** @type {Context} */ context, /** @type {number[]} */ ns) => {
     const b = box(context);
@@ -877,6 +895,30 @@ describe.concurrent("rm's Node starts and lsof scans", () => {
     expect(r.status, r.stderr).toBe(0);
     expect(existsSync(join(loops, "w-81"))).toBe(false);
     expect(node).toBeLessThanOrEqual(3);
+  });
+
+  // RISA-4577: the registry step was a Node per question. Every Node process is logged from inside
+  // (a preload), so one started by its full path counts too; a worker thread isn't a process.
+  it("a plain rm of a finished topic starts at most three Nodes for its registry step", async (context) => {
+    const { root, main, run, flagsOf, commitOnDev, prdWorktree } = box(context);
+    commitOnDev({ "plans/backlog.md": REGISTRY_FIN, "plans/fin-plan.md": plan(MERGED) });
+    prdWorktree("fin");
+    const log = join(root, "node-starts");
+    const preload = join(root, "log-start.cjs");
+    writeFileSync(
+      preload,
+      `if (require("worker_threads").isMainThread) require("fs").appendFileSync(${JSON.stringify(log)}, process.argv.slice(1).join(" ") + "\\n");\n`,
+    );
+    const r = await run("commands/rm.sh", ["fin"], { NODE_OPTIONS: `--require ${preload}` });
+    expect(r.status, r.stderr).toBe(0);
+    expect(existsSync(join(main, ".loops/fin"))).toBe(false);
+    const starts = readFileSync(log, "utf8").trim().split("\n");
+    const step = starts.filter((l) =>
+      /rm-checks|landed\.ts|backlog\.mjs|rotate\.ts|cross\.ts|hub-check/.test(l),
+    );
+    expect(step.length, starts.join("\n")).toBeGreaterThan(0);
+    expect(step.length, starts.join("\n")).toBeLessThanOrEqual(3);
+    expect(await flagsOf("fin")).toEqual(["done"]);
   });
 
   it("rm of two worktrees in one command removes both, with at most one lsof each", async (context) => {

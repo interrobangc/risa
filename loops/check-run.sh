@@ -37,6 +37,11 @@
 # (--wait, else RISA_<KIND>_WAIT, 1200 s; a browser take inside a check, 3600 s:
 # RISA-1710) bounds it: past it the take gives up
 # naming the holders, and a take that stops beating stops pausing the budget.
+# Nor is a command at work silent, though it prints nothing (RISA-4471): Prettier over the
+# whole repo at load 17-24 said nothing for 542 s and was stopped as a hang. While the
+# output is quiet, the processor time of COMMAND's live processes is read every eighth of
+# the silence limit (1 to 60 s): a tenth of a core or more since the last reading counts as
+# output. A hung one uses next to none and is stopped as before; one spinning, at its budget.
 # RISA_CLOCK_FILE (tests): epoch seconds to read instead of the clock;
 # RISA_CHECK_BUDGET_LOAD (tests): the load the limits scale for;
 # RISA_CHECK_POLL (tests): the seconds between two readings of the command's
@@ -173,6 +178,25 @@ stop_tree() {
   return 0
 }
 
+# cpu_times PID → `<pid> <processor seconds>` for PID and everything under it, from one ps
+# (its time: [[dd-]hh:]mm:ss[.cc]).
+cpu_times() {
+  LC_ALL=C ps -A -o pid= -o ppid= -o time= 2>/dev/null | awk -v root="$1" '
+    { up[$1] = $2; n = split($3, p, /[-:]/); s = p[n] + 60 * p[n - 1]
+      if (n > 2) s += 3600 * p[n - 2]
+      if (n > 3) s += 86400 * p[n - 3]
+      cpu[$1] = s }
+    END { for (pid in cpu) { a = pid; for (i = 0; i < 64 && a != root && a in up; i++) a = up[a]
+        if (a == root) print pid, cpu[pid] } }'
+}
+# worked BEFORE AFTER SECONDS: whether cpu_times' two readings, SECONDS apart, differ by a
+# tenth of a core or more; a process new since BEFORE counts whole.
+worked() {
+  awk -v secs="$3" 'FILENAME == ARGV[1] { was[$1] = $2; next }
+    $2 > was[$1] { sum += $2 - was[$1] }
+    END { exit !(sum > 0 && sum >= secs / 10) }' "$1" "$2"
+}
+
 # Quick and slice checks are short: they wait only above the light limit (load-gate.ts's
 # LIGHT_BUSY_PER_CORE times the cores; RISA-3331).
 # A check whose test files' ci/test-times.json seconds are small doesn't wait
@@ -294,6 +318,22 @@ raise_budget() {
     echo "Check budget raised to ${budget}s: the hook reports $c test files to run"
   fi
 }
+# at_work: the quiet command's processor time, read every `look` seconds; returns 0, and
+# counts as output, when it was at work since the reading kept in `cpu`. With none kept
+# since the last output it only takes one. `looked`: the last reading's time.
+cpu_at="" cpu_heard="" looked=0
+at_work() {
+  if [[ -z $cpu_at || $cpu_heard != "$heard" ]]; then
+    cpu_times "$child" > "$state/cpu"
+    cpu_at=$t cpu_heard=$heard looked=$t
+    return 1
+  fi
+  looked=$t
+  cpu_times "$child" > "$state/cpu-now"
+  worked "$state/cpu" "$state/cpu-now" $((t - cpu_at)) || return 1
+  mv "$state/cpu-now" "$state/cpu"
+  heard=$t cpu_at=$t cpu_heard=$t
+}
 while kill -0 "$child" 2>/dev/null; do
   t=$(now)
   raise_budget
@@ -312,7 +352,12 @@ while kill -0 "$child" 2>/dev/null; do
   paused=$((lease_paused + load_waited))
   used=$((t - t0 - slept - paused))
   if ((used >= budget)); then breach=budget; break; fi
-  if ((t - heard > silence)); then breach=silence; break; fi  # whole seconds: over, not at
+  look=$((silence / 8)); ((look <= 60)) || look=60; ((look >= 1)) || look=1
+  if ((t - heard >= look && (t - looked >= look || t - heard > silence))); then
+    # Over the limit with no reading since the last output: one is taken, judged at the next look.
+    unread=0; [[ -n $cpu_at && $cpu_heard == "$heard" ]] || unread=1
+    if ! at_work && ((!unread && t - heard > silence)); then breach=silence; break; fi  # whole seconds: over, not at
+  fi
   sleep "$poll"
 done
 [[ -z $breach ]] || stop_tree "$child"
@@ -356,7 +401,7 @@ if [[ -n $breach ]]; then
       done_line=$(tail -c +$((step_at + 1)) "$out" 2>/dev/null | grep -Eo 'Vitest: [0-9]+ of [0-9]+ test files done' | tail -n 1)
       [[ -z $done_line ]] || echo "${done_line#Vitest: } when it was stopped."
     else
-      echo "The check printed nothing for ${silence}s in the ${step:-first} step and was stopped (RISA_CHECK_SILENCE)."
+      echo "The check printed nothing for ${silence}s in the ${step:-first} step and was stopped (RISA_CHECK_SILENCE): its processes used under a tenth of a core."
     fi
     # Where its time went, by step and the static step's slowest scripts (RISA-4217): a stop
     # "in the unit step" whose static step took 516 of its 600 s said nothing of it.

@@ -87,6 +87,10 @@
 # RISA_AGENT_CLI=codex (its Codex section), a planner's brief on top.
 set -euo pipefail
 bin=$(cd "$(dirname "$0")/.." && pwd)
+# lib.sh's reads of the machine and project configs, when not in its cache, come with this script's
+# facts in one node start (lib.sh read_ahead, RISA-4615).
+# shellcheck disable=SC2034 # lib.sh reads it
+lib_reads=("$bin/sessions/rotate-facts.ts" "$@")
 # shellcheck source=../shared/lib.sh
 source "$bin/shared/lib.sh"
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
@@ -148,8 +152,13 @@ facts_args=("$name" "$old" "$kind")
 [[ $kind != prd ]] || facts_args+=(--plan "$dir/plans/$topic-plan.md")
 [[ -z $brief ]] || facts_args+=(--brief "$brief")
 [[ $kind != plan ]] || facts_args+=(--planner "$topic" "$main")
-facts=$(node "$bin/sessions/rotate-facts.ts" facts "${facts_args[@]}") ||
-  die "rotate-into: couldn't read $name's record; nothing was ended"
+# Read ahead with the configs (rotate-facts.ts start) for this repo and sessions folder: no second start.
+if [[ -n $ahead_facts && $ahead_facts_at == "$main"$'\n'"$RISA_SESSIONS_DIR" ]]; then
+  facts=$ahead_facts
+else
+  facts=$(node "$bin/sessions/rotate-facts.ts" facts "${facts_args[@]}") ||
+    die "rotate-into: couldn't read $name's record; nothing was ended"
+fi
 eval "$facts"
 auto=""
 [[ $rec_auto == true || -n $plan_auto ]] && auto=1

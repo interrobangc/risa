@@ -49,9 +49,6 @@
 //     for this pid). Else still waiting.
 //
 // CLI:
-//   node rotate.ts  clears-hot <topic>        stdin: the registry's `list
-//                                             --json`; exit 0 when
-//                                             commands/rm.sh clears the row's hot files
 //   node rotate.ts  run-through <plan file>   exit 0 when _Status_ records the
 //                                             run-through landing mode
 //   node rotate.ts  brief-check <file>        exit 0 when the file can lead a new
@@ -357,9 +354,6 @@ if (isMain(import.meta.url)) {
     }
   };
   switch (cmd) {
-    case "clears-hot":
-      process.exit(clearsHot(JSON.parse(readFileSync(0, "utf8")), arg ?? "") ? 0 : 1);
-      break;
     case "run-through":
       process.exit(runThrough(read(arg ?? "")) ? 0 : 1);
       break;
@@ -438,7 +432,7 @@ if (isMain(import.meta.url)) {
     }
     default:
       console.error(
-        "usage: rotate.ts clears-hot <topic> | run-through <plan> | held <plan> | brief-check <file> | context-hold <plan> <name> <pid> <n>... | standing-close <topic> <main> | replan-close <topic> | closes <topic> <main> <trunk> <branch>",
+        "usage: rotate.ts run-through <plan> | held <plan> | brief-check <file> | context-hold <plan> <name> <pid> <n>... | standing-close <topic> <main> | replan-close <topic> | closes <topic> <main> <trunk> <branch>",
       );
       process.exit(2);
   }

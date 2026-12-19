@@ -814,6 +814,21 @@ export const DRIFT_SKIP_KEYS = Object.freeze([
 ]);
 
 /**
+ * What `config.ts dump` prints, for lib.sh's config_load (rotate-facts.ts start gives it too).
+ * _path: the config's own file, for lib.sh's stack_hook; _root: the repo root its paths start
+ * from; _ciListKeys: CI_LIST_KEYS, for lib.sh's ci_lists (none a config key); _driftSkipKeys:
+ * DRIFT_SKIP_KEYS, for lib.sh's trunk_drift.
+ */
+export const dumpText = (loaded: LoadedConfig): string =>
+  [
+    `_path=${loaded.path}`,
+    `_root=${loaded.root}`,
+    ...CI_LIST_KEYS.map((k, i) => `_ciListKeys.${i}=${k}`),
+    ...DRIFT_SKIP_KEYS.map((k, i) => `_driftSkipKeys.${i}=${k}`),
+    ...flatten(loaded.config).map(([k, v]) => `${k}=${v}`),
+  ].join("\n");
+
+/**
  * One key's (a.b.c) value. `known` false: the shape has no such key; no `value`: optional
  * and not set.
  */
@@ -1087,14 +1102,7 @@ if (isMain()) {
     exit(2);
   }
   if (verb === "dump") {
-    // _path: the config's own file, for lib.sh's stack_hook; _root: the repo root its
-    // paths start from; _ciListKeys: CI_LIST_KEYS, for lib.sh's ci_lists (none a config key);
-    // _driftSkipKeys: DRIFT_SKIP_KEYS, for lib.sh's trunk_drift.
-    console.log(`_path=${loaded.path}`);
-    console.log(`_root=${loaded.root}`);
-    CI_LIST_KEYS.forEach((k, i) => console.log(`_ciListKeys.${i}=${k}`));
-    DRIFT_SKIP_KEYS.forEach((k, i) => console.log(`_driftSkipKeys.${i}=${k}`));
-    for (const [k, v] of flatten(loaded.config)) console.log(`${k}=${v}`);
+    console.log(dumpText(loaded));
   } else if (verb === "get") {
     const out = getOutput(loaded.config, key);
     process.stdout.write(out.stdout);
