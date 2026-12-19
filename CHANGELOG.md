@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.27.9
+
 ### Changes a project may need to act on
 
 - **`status` during a hub failure:** `status` has one whole bound and skips its hub parts once the hub fails to answer. A project does nothing. (RISA-4361)
