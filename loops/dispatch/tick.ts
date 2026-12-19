@@ -102,6 +102,7 @@ import {
 import type { Tell } from "./steps.ts";
 import { accountStateAt, holdStep } from "./drain.ts";
 import { LOGIN_SESSION, loggedInEnv, loginAsks, startHeld } from "./login-check.ts";
+import { swapReopenStep } from "./swap-reopen.ts";
 import { syncPause } from "./dispatch-pause.ts";
 import { finishStep, hubPinMarks, landIdleStep, pinStep } from "./resume.ts";
 import {
@@ -935,6 +936,16 @@ function tickOnce(
   // The lander tick (fix-lander): right after the job tick, paused or not (a pause stops new topic
   // work, not a wave in flight, RISA-2305); never in the outage tick.
   landerStep(p, drain.state, { dryRun, env, out });
+
+  // The sessions an account swap ended: each logged once live again, a headless slice restarted (RISA-4609).
+  try {
+    const { rows, paused } = facts;
+    const waits = resume?.decision.waits;
+    const f = { now, records, rows, paused, drain: facts.drain ?? drain, current: acct.account, waits };
+    if (swapReopenStep(p, f, { dryRun, env, out, tell: tellTo() })) watched = true;
+  } catch (e) {
+    out(`account swap: ${e instanceof Error ? e.message : String(e)}`);
+  }
 
   // The home's gates hold the automatic rotations too: no fresh session on a machine that lost it (RISA-1084).
   // Away from the home, placement on: this machine's claimed lanes here are rotated as at home.
