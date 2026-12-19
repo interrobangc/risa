@@ -74,6 +74,7 @@ export const packRepo = (repo: string) => {
 const gitIn = (repo: string, ...args: string[]) => {
   const r = runShort("git", ["-C", repo, ...args], { encoding: "utf8" });
   if (r.status !== 0) throw new Error(`git ${args[0]} failed (${r.status}): ${r.stderr}`);
+  return (r.stdout ?? "").trim();
 };
 
 // The stub vitest: log the arguments (but the reporters); a run reads
@@ -203,11 +204,19 @@ export function useHookCases(script: string) {
   };
   return {
     root,
-    /** A case's own copy of TEMPLATE, whose repo is the folder NAME, removed when the case ends. */
+    /**
+     * A case's own copy of TEMPLATE, whose repo is the folder NAME, removed when the case ends.
+     * `git` runs in it, throwing on a failure, and `on` runs the hook in it on BRANCH.
+     */
     lane: ({ onTestFinished }: Finished, template: string, name = "repo") => {
       const box = copy(template, name);
       onTestFinished(() => removeTemp(box.dir));
-      return box;
+      const git = (...args: string[]) => gitIn(box.repo, ...args);
+      const on = (branch: string, args: string[], extra: Record<string, string> = {}) => {
+        git("checkout", "-q", branch);
+        return box.hookAsync(args, extra, box.repo, box.repo, onTestFinished);
+      };
+      return { ...box, git, on };
     },
     /** One run of ARGS in a copy of TEMPLATE (on BRANCH), filling the shared cache for the cases. */
     warm: (
