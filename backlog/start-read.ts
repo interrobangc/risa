@@ -91,7 +91,7 @@ export function startRead(main: string, topic: string, env: NodeJS.ProcessEnv = 
 
 if (isMain(import.meta.url)) {
   const [cmd, topic, flag, dir, ...rest] = process.argv.slice(2);
-  const wants = { read: "--out", pull: "--dir" }[cmd ?? ""];
+  const wants = cmd === "read" ? "--out" : cmd === "pull" ? "--dir" : null;
   if (!topic || !wants || flag !== wants || !dir || rest.length) {
     console.error("usage: start-read.ts read <topic> --out <dir> | pull <topic> --dir <dir>");
     process.exit(2);

@@ -517,7 +517,7 @@ describe("commands/new.sh slice and slice-session.ts", { timeout: scaledWait(60_
   // command each, and three of them fetched the store.
   it("a start of a store topic fetches the store once and starts no backlog command", () => {
     const remote = join(root, "store.git");
-    execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
+    expect(runGroup("git", ["init", "-q", "--bare", "-b", "main", remote]).status).toBe(0);
     const seed = {
       "sample/s-plan.md": "# Plan: S\n\n## Slice 1: Jam\n\nStack: no · Reads: none · Tests: unit\n",
       "sample/backlog.md":
@@ -557,7 +557,7 @@ describe("commands/new.sh slice and slice-session.ts", { timeout: scaledWait(60_
     const bin = join(root, "store-bin");
     const log = join(root, "store-calls");
     mkdirSync(bin);
-    const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+    const realGit = String(runGroup("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout).trim();
     writeFileSync(
       join(bin, "git"),
       `#!/bin/sh\ncase "$*" in *clones/*" fetch "*) echo fetch >> '${log}' ;; esac\nexec '${realGit}' "$@"\n`,
