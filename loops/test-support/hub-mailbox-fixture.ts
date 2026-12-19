@@ -2,16 +2,18 @@
 // One hub per test file (mailboxHub, in beforeAll, on freshHub), a fresh fictional project per
 // test (hubMailbox): the moved-checkout marker in the checkout's project mailbox (mailboxDir),
 // so its session boxes (`.messages-to/<name>`, the backlog's too) follow it, as movedBox reads
-// them. Seeds go through deliverLocal (createMessage refuses a moved box), then hubDeliver files
-// them as the machine's pickup does. The prior art: asks/messages-hub.test.mjs.
+// them. Seeds go through deliverHere (createMessage refuses a moved box), which files them as the
+// machine's pickup does. The prior art: asks/messages-hub.test.mjs.
 import { join } from "node:path";
 import { pickup } from "../asks/message-pickup.ts";
-import { deliverLocal } from "../asks/message.ts";
 import { localRecord, mailboxDir, movedBox, writeMarker } from "../asks/messages.ts";
 import { drain, queueSigned } from "../asks/outbox.ts";
 import { hubCall, hubCallHere } from "../store/hub.ts";
 import { freshHub } from "./test-hub.ts";
 import { removeTemp, tempDir } from "./test-temp.mjs";
+
+/** A message to send, as deliverLocal takes it. */
+type Message = Parameters<typeof import("../asks/message.ts").deliverLocal>[1];
 
 /** A test file's one hub: its url, the machine key every send of the file signs with, and drop. */
 export type MailboxHub = { url: string; key: string; drop: () => Promise<void> };
@@ -25,7 +27,7 @@ export type MailboxHub = { url: string; key: string; drop: () => Promise<void> }
 export async function mailboxHub(prefix: string): Promise<MailboxHub> {
   const dir = tempDir(prefix);
   const hub = await freshHub(join(dir, "hub"));
-  // Imported here, not at the top: a child process imports hubDeliver outside vitest.
+  // Imported here, not at the top: a child process imports pickupHere outside vitest.
   const { vi } = await import("vitest");
   vi.stubEnv("RISA_HUB_URL", hub.url);
   vi.stubEnv("RISA_MACHINE_KEY", join(dir, "machine.key"));
@@ -63,52 +65,6 @@ export function hubMailbox(
 
 export type HubMailboxOpts = { url: string; key: string; project?: string; machine?: string };
 
-/**
- * Sends MESSAGE to DIR, a mailbox of a moved checkout (deliverLocal, signed with ENV's key): a
- * row on the hub, not yet filed in its box (hubPickup files it). Its id.
- */
-export function hubSend(
-  dir: string,
-  message: Parameters<typeof deliverLocal>[1],
-  env: NodeJS.ProcessEnv,
-): string {
-  if (!movedBox(dir)) throw new Error(`${dir} is not on the hub: hubMailbox first`);
-  const sent = deliverLocal(dir, message, { env });
-  if (!sent || sent.queued) throw new Error(`${dir}: the hub didn't take the message`);
-  return sent.id;
-}
-
-/**
- * Delivers MESSAGE to DIR, a mailbox of the moved checkout MAIN (hubSend), then files it there
- * as this machine's pickup does (hubPickup): listMessages(DIR) lists it. Its id.
- */
-export function hubDeliver(
-  main: string,
-  dir: string,
-  message: Parameters<typeof deliverLocal>[1],
-  env: NodeJS.ProcessEnv,
-): string {
-  const id = hubSend(dir, message, env);
-  hubPickup(main, env, [id]);
-  return id;
-}
-
-/**
- * One pickup of the moved checkout MAIN's mail, as this machine's runs: each row sent to it (a
- * deliverLocal, a wake's) filed in its box, where listMessages lists it. ENV names the machine
- * (RISA_MACHINE_NAME): a pickup takes only the rows its machine sent, so it is the sender's.
- * Throws, with the pickup's lines, when the hub is down, a row is dropped (a bad signature, say)
- * or one of EXPECTED (ids) isn't filed.
- */
-export function hubPickup(main: string, env: NodeJS.ProcessEnv, expected: string[] = []): void {
-  const moved = movedBox(mailboxDir(main));
-  if (!moved) throw new Error(`${main} is not on the hub: hubMailbox first`);
-  const lines: string[] = [];
-  const r = pickup({ main, project: moved.project, env, out: (line: string) => lines.push(line) });
-  if (r instanceof Promise) throw new Error("pickup answered a promise");
-  pickedUp(main, r, lines, expected);
-}
-
 /** Throws, with LINES, when the pickup R of MAIN found the hub down, dropped a row or missed one of EXPECTED. */
 function pickedUp(main: string, r: Awaited<ReturnType<typeof pickup>>, lines: string[], expected: string[]) {
   const fail = (what: string) =>
@@ -123,18 +79,18 @@ function pickedUp(main: string, r: Awaited<ReturnType<typeof pickup>>, lines: st
  * Files each of SENDS (a mailbox DIR of the moved checkout MAIN and its MESSAGE) on the hub in two
  * calls, as a pickup leaves them: their rows (messages.sync, unsigned) filed in their boxes
  * (mailbox.file, verified), in order; listMessages lists them. For a test standing in for the
- * pickup itself, where hubSend and hubPickup per message cost too many hub calls. Their ids.
+ * pickup itself, where deliverHere per message costs too many hub calls. Their ids.
  */
 export function hubFile(
   main: string,
-  sends: { dir: string; message: Parameters<typeof deliverLocal>[1] }[],
+  sends: { dir: string; message: Message }[],
   env: NodeJS.ProcessEnv,
 ): string[] {
   return hubStage(main, sends, env).file();
 }
 
 /** SENDS' unsigned rows for the moved checkout MAIN, timed in order, with their boxes and ids. */
-function rowsOf(main: string, sends: { dir: string; message: Parameters<typeof deliverLocal>[1] }[]) {
+function rowsOf(main: string, sends: { dir: string; message: Message }[]) {
   const moved = movedBox(mailboxDir(main));
   if (!moved) throw new Error(`${main} is not on the hub: hubMailbox first`);
   const at = Date.now();
@@ -152,7 +108,7 @@ function rowsOf(main: string, sends: { dir: string; message: Parameters<typeof d
  */
 export function hubStage(
   main: string,
-  sends: { dir: string; message: Parameters<typeof deliverLocal>[1] }[],
+  sends: { dir: string; message: Message }[],
   env: NodeJS.ProcessEnv,
 ): { ids: string[]; file: () => string[] } {
   const { moved, rows, ids } = rowsOf(main, sends);
@@ -192,7 +148,13 @@ export async function listHere(
   return hereCall(env)("mailbox.list", { project, machine, box, done, now: new Date().toISOString() });
 }
 
-/** hubPickup through ENV's hub in this process: the same pickup, its calls no children. */
+/**
+ * One pickup of the moved checkout MAIN's mail, as this machine's runs, through ENV's hub in this
+ * process: each row sent to it (a deliverLocal, a wake's) filed in its box, where listMessages
+ * lists it. ENV names the machine (RISA_MACHINE_NAME): a pickup takes only the rows its machine
+ * sent, so it is the sender's. Throws, with the pickup's lines, when the hub is down, a row is
+ * dropped (a bad signature, say) or one of EXPECTED (ids) isn't filed.
+ */
 export async function pickupHere(
   main: string,
   env: NodeJS.ProcessEnv,
@@ -207,14 +169,14 @@ export async function pickupHere(
 }
 
 /**
- * hubDeliver through ENV's hub in this process: MESSAGE signed with ENV's key into its outbox,
- * drained to the hub, then filed in DIR by pickupHere. For a case whose mail came off the hub;
- * where the signing and the pickup don't matter, fileHere is cheaper. Its id.
+ * Delivers MESSAGE to DIR, a mailbox of the moved checkout MAIN: signed with ENV's key into its
+ * outbox, drained to ENV's hub in this process, then filed in DIR by pickupHere. For a case whose
+ * mail came off the hub; where the signing and the pickup don't matter, fileHere is cheaper. Its id.
  */
 export async function deliverHere(
   main: string,
   dir: string,
-  message: Parameters<typeof deliverLocal>[1],
+  message: Message,
   env: NodeJS.ProcessEnv,
 ): Promise<string> {
   const now = message.now ?? Date.now();
@@ -229,7 +191,7 @@ export async function deliverHere(
 /** hubFile through ENV's hub in this process: SENDS' rows synced, then filed in their boxes. Their ids. */
 export async function fileHere(
   main: string,
-  sends: { dir: string; message: Parameters<typeof deliverLocal>[1] }[],
+  sends: { dir: string; message: Message }[],
   env: NodeJS.ProcessEnv,
 ): Promise<string[]> {
   const { moved, rows, ids } = rowsOf(main, sends);

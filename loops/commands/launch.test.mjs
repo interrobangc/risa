@@ -1,10 +1,11 @@
-// What `risa <argument>…` runs (RISA-1939): decide's branches, the config-loading shell a
-// front plan starts, and the entry's NUL-ended output.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+// What `risa <argument>…` runs (RISA-1939): decide's branches, the backlog run in the launch's
+// own process on the config chosen there, and the entry's NUL-ended output.
+import { cpSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { findRoute, recordOf } from "./route.ts";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
@@ -96,33 +97,80 @@ describe("decide", () => {
   });
 });
 
-describe("a front plan with the backlog's config", () => {
-  /** The plan run against a tool folder whose backlog_config is BODY. @param {string} body */
-  const run = (body) => {
-    const root = testTempDir("risa-launch-");
-    mkdirSync(join(root, "loops"));
-    writeFileSync(join(root, "loops", "backlog-config.sh"), `backlog_config() { ${body}; }\n`);
+describe("the backlog's config", () => {
+  const bin = fileURLToPath(new URL("../../bin/risa", import.meta.url));
+
+  /** `risa ARGS` in a listed repo holding one item, on an nvm-like Node 24; STARTS: each node process's script. */
+  const risa = (/** @type {string[]} */ args, { machineText = "", config = true } = {}) => {
+    const main = realpathSync(testTempDir("risa-launch-repo-"));
+    const tmp = testTempDir("risa-launch-node-");
+    if (config) cpSync(SAMPLE_CONFIG, join(main, "risa.json"));
+    mkdirSync(join(main, "work"));
     writeFileSync(
-      join(root, "loops", "x.mjs"),
-      "console.log(JSON.stringify([process.env.GOT, ...process.argv.slice(2)]));\n",
+      join(main, "work/backlog.md"),
+      "# Backlog\n\n## Items\n\n### SAM-1 · bug · First\n\n- status: triaged\n",
     );
-    const [program, ...args] = plan({
-      root,
-      args: ["word", "a b", ""],
-      route: route("front", { config: true }),
+    runGroup("git", ["init", "-q", main]);
+    const machine = join(tmp, "machine.json");
+    writeFileSync(machine, machineText || JSON.stringify({ repos: [{ path: main }] }));
+    const nodeDir = join(tmp, "versions/node/v24.1.0/bin");
+    mkdirSync(nodeDir, { recursive: true });
+    symlinkSync(process.execPath, join(nodeDir, "node"));
+    // Preloaded by every node process, however it is started; a worker thread isn't one.
+    const starts = join(tmp, "starts");
+    writeFileSync(starts, "");
+    writeFileSync(
+      join(tmp, "count.cjs"),
+      `if (require("node:worker_threads").isMainThread)
+  require("node:fs").appendFileSync(${JSON.stringify(starts)}, process.argv[1] + "\\n");\n`,
+    );
+    const { RISA_CONFIG: _c, RISA_CONFIG_FOUND: _f, ...env } = process.env;
+    const r = runGroup(bin, args, {
+      cwd: main,
+      env: {
+        ...env,
+        PATH: `${nodeDir}:${process.env.PATH}`,
+        NODE_OPTIONS: `--require ${join(tmp, "count.cjs")}`,
+        RISA_MACHINE_CONFIG: machine,
+      },
+      encoding: "utf8",
+      limit: 60,
     });
-    const r = runGroup(program, args, { cwd: root, encoding: "utf8", limit: 30 });
-    return { root, code: r.status, out: String(r.stdout) };
+    return {
+      code: r.status,
+      out: String(r.stdout),
+      err: String(r.stderr),
+      starts: readFileSync(starts, "utf8").trim().split("\n"),
+    };
   };
 
-  it("loads the config for the tool's root, then runs the file with the arguments", () => {
-    const r = run('export GOT="$1"');
-    expect({ code: r.code, got: JSON.parse(r.out) }).toEqual({ code: 0, got: [r.root, "a b", ""] });
+  it("risa backlog list starts one node process (RISA-4555)", () => {
+    const r = risa(["backlog", "list", "--json"]);
+    expect({ code: r.code, err: r.err }).toEqual({ code: 0, err: "" });
+    expect(JSON.parse(r.out).map((/** @type {{ id: string }} */ i) => i.id)).toEqual(["SAM-1"]);
+    expect(r.starts).toEqual([expect.stringMatching(/launch\.ts$/)]);
   });
 
-  it("exits 2, the file never started, when the config doesn't load", () => {
-    const r = run("return 1");
-    expect({ code: r.code, out: r.out }).toEqual({ code: 2, out: "" });
+  it("one that doesn't load exits 2 and runs nothing", () => {
+    expect(risa(["backlog", "list"], { machineText: "{" })).toMatchObject({ code: 2, out: "" });
+    const none = risa(["backlog", "list"], { config: false });
+    expect(none).toMatchObject({ code: 2, out: "", err: expect.stringContaining("no project config in") });
+  });
+
+  it("a printed plan sets the config chosen and drops the found mark", () => {
+    const args = ["word", "a b", ""];
+    const r = route("front", { config: true });
+    expect(plan({ args, route: r, config: "/p/risa.json" })).toEqual([
+      "env",
+      "-u",
+      "RISA_CONFIG_FOUND",
+      "RISA_CONFIG=/p/risa.json",
+      "node",
+      "/tool/loops/x.mjs",
+      "a b",
+      "",
+    ]);
+    expect(plan({ args, route: r })).toEqual(["node", "/tool/loops/x.mjs", "a b", ""]);
   });
 });
 

@@ -19,6 +19,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { storeFor } from "../../backlog/inbox-store-write.ts";
 import { stubHookConfig } from "../test-support/config-fixture.mjs";
 import { claimSlot, readClaims, slicePath } from "../dispatch/slice-claims.ts";
 import { configDirFor, handoffMarker, handoffPath, headlessPrompt, recordName } from "./slice-session.ts";
@@ -210,7 +211,7 @@ describe("commands/new.sh slice and slice-session.ts", { timeout: scaledWait(60_
     const backlogRoots = readdirSync(join(HERE, "../backlog"))
       .filter((f) => f.endsWith(".mjs") && !f.endsWith(".test.mjs"))
       .map((f) => `backlog/${f}`);
-    copyBacklog(main, { roots: backlogRoots });
+    copyBacklog(main, { roots: [...backlogRoots, "backlog/start-read.ts"] });
     env.RISA_CONFIG = stubHookConfig(main);
     writeFileSync(join(main, ".gitignore"), ".loops/\n.env\n.env.*\n.postgres/\n");
     mkdirSync(join(main, "plans"));
@@ -509,6 +510,92 @@ describe("commands/new.sh slice and slice-session.ts", { timeout: scaledWait(60_
     } finally {
       closeSync(fd);
       writeFileSync(briefHome, real);
+    }
+  });
+
+  // RISA-4554: a start ran `prd list`, `plans show`, `plans pull` and `list --prd` as a backlog
+  // command each, and three of them fetched the store.
+  it("a start of a store topic fetches the store once and starts no backlog command", () => {
+    const remote = join(root, "store.git");
+    expect(runGroup("git", ["init", "-q", "--bare", "-b", "main", remote]).status).toBe(0);
+    const seed = {
+      "sample/s-plan.md": "# Plan: S\n\n## Slice 1: Jam\n\nStack: no · Reads: none · Tests: unit\n",
+      "sample/backlog.md":
+        "# Backlog\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n" +
+        "| `s` | — | — | — | the store topic |\n| `r` | replan | — | — | to plan again |\n\n## Items\n\n" +
+        "### B-7 · feature · Plum jam\n\n- status: in-progress\n- prd: s\n",
+    };
+    const identity = Object.fromEntries(
+      ["AUTHOR", "COMMITTER"].flatMap((w) => [
+        [`GIT_${w}_NAME`, "Test"],
+        [`GIT_${w}_EMAIL`, "test@example.com"],
+      ]),
+    );
+    for (const [k, v] of Object.entries(identity)) vi.stubEnv(k, v);
+    try {
+      storeFor(remote, { env: { RISA_INBOX_STORE: join(root, "clones-seed") } }).writeFiles(
+        Object.keys(seed),
+        () => seed,
+        "seed",
+        { log: () => {} },
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    const config = join(root, "store-config.json");
+    writeFileSync(
+      config,
+      JSON.stringify({
+        ...JSON.parse(readFileSync(/** @type {string} */ (env.RISA_CONFIG), "utf8")),
+        name: "sample",
+        inbox: { repo: remote, planning: true },
+      }),
+    );
+    git(main, "branch", "prd/s");
+    git(main, "branch", "prd/r");
+    // A git first on the PATH logs each fetch in the store's clone; the backlog command, each run.
+    const bin = join(root, "store-bin");
+    const log = join(root, "store-calls");
+    mkdirSync(bin);
+    const realGit = String(runGroup("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout).trim();
+    writeFileSync(
+      join(bin, "git"),
+      `#!/bin/sh\ncase "$*" in *clones/*" fetch "*) echo fetch >> '${log}' ;; esac\nexec '${realGit}' "$@"\n`,
+    );
+    chmodSync(join(bin, "git"), 0o755);
+    const cli = join(main, "backlog/backlog.mjs");
+    const real = readFileSync(cli, "utf8");
+    writeFileSync(
+      cli,
+      `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(log)}, "backlog " + process.argv.slice(2).join(" ") + "\\n");\nprocess.exit(1);\n`,
+    );
+    const extra = {
+      RISA_CONFIG: config,
+      RISA_INBOX_STORE: join(root, "clones"),
+      PATH: `${bin}:${env.PATH}`,
+      STUB_REAL_PROMPT: "1",
+      // Every session's launch syncs its memory (session.sh), no read of the slice's start.
+      RISA_MEMORY_SYNC: "off",
+    };
+    // The brief's drop, after the start's line (RISA-4485), is a store write of its own.
+    const briefHome = join(main, "loops/store/brief-home.ts");
+    const realBrief = readFileSync(briefHome, "utf8");
+    writeFileSync(briefHome, "");
+    try {
+      const r = newSh(["slice", "s", "1"], extra);
+      expect(r.status, r.out).toBe(0);
+      expect(r.stdout, r.out).toContain("started headless: slice-s-1");
+      expect(readFileSync(log, "utf8"), r.out).toBe("fetch\n");
+      // What each read was for: the store's plan in the worktree, and the topic's item in the prompt.
+      expect(readFileSync(join(loops, "s-1/plans/s-plan.md"), "utf8")).toBe(seed["sample/s-plan.md"]);
+      expect(bgCalls().at(-1).args.at(-3)).toContain("B-7");
+      // And the registry's rows: a topic to plan again gets no slice.
+      const refused = newSh(["slice", "r", "1"], extra);
+      expect(refused.status, refused.out).toBe(1);
+      expect(refused.out).toContain("r is flagged replan");
+    } finally {
+      writeFileSync(cli, real);
+      writeFileSync(briefHome, realBrief);
     }
   });
 });

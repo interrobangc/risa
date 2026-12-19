@@ -135,6 +135,18 @@ slice_start_failed() {
   claim_failed=1
 }
 
+# A slice start's backlog reads, in one process and one store fetch (backlog/start-read.ts,
+# RISA-4554): the registry's rows, a store topic's plan and the topic's items, as files in
+# sr_dir, each there only when it could be read. Read again after a slot wait (minutes), so the
+# pull and the prompt take the store as it then is. A crash is said and reads as nothing read.
+sr_dir=""
+start_read() {
+  [[ -n $sr_dir ]] || sr_dir=$(mktemp -d "${TMPDIR:-/tmp}/risa-slice-start.XXXXXX")
+  (cd "$main" && backlog_node start-read.ts read "$topic" --out "$sr_dir") ||
+    echo "slice $topic-$n: couldn't read the backlog and the store's plan (backlog/start-read.ts)" >&2
+}
+start_read_drop() { [[ -z $sr_dir ]] || rm -rf "$sr_dir"; }
+
 # The slice budget (dispatch/slice-budget.ts; RISA-1279): a new slice waits while the
 # machine's live slices, across every repo its machine config names, reach the
 # budget (the check slots times 3, or RISA_MAX_SLICES), polling every
@@ -192,7 +204,7 @@ slice_slot_wait() {
   sb_qfile=""
   # The claim (if any) at this start's end: held on until the slice is live when it ended
   # well, given back when it failed (RISA-2913).
-  trap 'if (($? == 0 && claim_failed == 0)); then slice_claim keep; else slice_claim release; fi' EXIT
+  trap 'if (($? == 0 && claim_failed == 0)); then slice_claim keep; else slice_claim release; fi; start_read_drop' EXIT
   # This start's place among the waiting starts, or "" with no queue.
   slice_queue_place() {
     [[ -n $sb_qfile && -f $sb_qfile ]] || return 0
@@ -235,6 +247,7 @@ slice_slot_wait() {
   fi
   [[ -z $sb_qfile ]] || rm -f "$sb_qfile"
   [[ -z $sb_said ]] || slice_waits+=("$(($(date +%s) - sb_t0))s for a slice slot")
+  [[ -z $sb_said || -z $sr_dir ]] || start_read
   # This start has waited for its slot (RISA-3527): the --continue prompt slice-session.ts runs
   # next waits no second time. Its own reading there may differ (a claim spent by another start
   # of the slice since this one took it), and its wait would hold the start for minutes more.
@@ -332,10 +345,12 @@ case $kind in
     # other code: a missing module, a throw) can't tell, so it refuses too, naming the
     # failure, rather than cutting the slice as if unflagged (RISA-3565).
     # A rerun (--redo) restarts a slice in flight, as a resume does.
+    trap start_read_drop EXIT
+    start_read
     if [[ -z $redo ]] && ! git -C "$main" show-ref --verify --quiet "refs/heads/$slice_prefix$topic/$n" &&
-      rows=$(cd "$main" && backlog_run prd list --json 2>/dev/null); then
+      [[ -f $sr_dir/rows.json ]]; then
       replan_rc=0
-      replan_err=$(node "$(dirname "$0")/../sessions/rotate.ts" replan-close "$topic" <<<"$rows" 2>&1 >/dev/null) ||
+      replan_err=$(node "$(dirname "$0")/../sessions/rotate.ts" replan-close "$topic" <"$sr_dir/rows.json" 2>&1 >/dev/null) ||
         replan_rc=$?
       case $replan_rc in
         0)
@@ -362,14 +377,11 @@ case $kind in
       plan_at=${base:-$prd_prefix$topic}
       plan_ref=$plan_at:$(config_get paths.plans)/$topic-plan.md
       plan_text=$(git -C "$main" show "$plan_ref" 2>/dev/null || true)
-      # A store topic's plan (inbox.planning; the plan's home): `plans show` prints the
-      # store's text, which then wins and names the store; for a repo topic it prints
-      # what the git show above read. Best effort: a store that can't be reached, or a
-      # show that fails, leaves the repo read, as before. Without the setting, no show.
+      # A store topic's plan (inbox.planning; the plan's home) is in the start's read, and
+      # then wins and names the store. Best effort: a repo topic, no setting, or a store
+      # that can't be reached leaves the repo read.
       store_text=""
-      if [[ $(config_get inbox.planning 2>/dev/null || true) == true ]]; then
-        store_text=$(cd "$main" && backlog_run plans show "$topic" plan --ref "$plan_at" 2>/dev/null) || store_text=""
-      fi
+      [[ ! -f $sr_dir/plan.md ]] || store_text=$(<"$sr_dir/plan.md")
       if [[ -n $store_text && $store_text != "$plan_text" ]]; then
         plan_ref="inbox store: $topic-plan.md" plan_text=$store_text plan_from_store=1
       fi
@@ -538,7 +550,7 @@ if [[ $kind == slice && -n $redo ]]; then
       slice_slot_wait
       waited=""
       for w in ${slice_waits[@]+"${slice_waits[@]}"}; do waited+="${waited:+, }$w"; done
-      RISA_SLICE_WAITED=$waited node "$slice_session" start "$topic" "$n" --continue || slice_start_failed $?
+      RISA_SLICE_WAITED=$waited RISA_SLICE_ITEMS=$sr_dir/items.json node "$slice_session" start "$topic" "$n" --continue || slice_start_failed $?
       exit 0
     fi
     test_facts=""
@@ -679,7 +691,10 @@ if [[ $kind == prd || $kind == plan ]] && [[ $(config_get inbox.planning 2>/dev/
   [[ $kind == prd && $topic != fixes-* ]] || pull_opts+=(--new)
 fi
 if ((plan_from_store)); then
-  if pulled=$(backlog_run plans pull "$topic" --dir "$dir" ${pull_opts[@]+"${pull_opts[@]}"}); then
+  # A slice's pull takes the copy its start's read fetched (backlog/start-read.ts, RISA-4554).
+  pull_cmd=(backlog_run plans pull "$topic" --dir "$dir" ${pull_opts[@]+"${pull_opts[@]}"})
+  [[ $kind != slice ]] || pull_cmd=(backlog_node start-read.ts pull "$topic" --dir "$dir")
+  if pulled=$("${pull_cmd[@]}"); then
     printf '%s\n' "$pulled"
     if [[ $kind == prd && $pulled == "new store topic: $topic "* ]]; then
       backlog_run plans save "$topic" --dir "$dir" -m "docs($topic): start the fixes plan" ||
@@ -784,7 +799,7 @@ if [[ $kind == slice && -z ${RISA_CROSS_HOME:-} ]] && headless_here; then
   waited=""
   for w in ${slice_waits[@]+"${slice_waits[@]}"}; do waited+="${waited:+, }$w"; done
   progress "starting the headless session"
-  RISA_SLICE_WAITED=$waited node "$slice_session" start "$topic" "$n" ${start_opts[@]+"${start_opts[@]}"} || slice_start_failed $?
+  RISA_SLICE_WAITED=$waited RISA_SLICE_ITEMS=$sr_dir/items.json node "$slice_session" start "$topic" "$n" ${start_opts[@]+"${start_opts[@]}"} || slice_start_failed $?
 fi
 if [[ $kind == prd && -z ${RISA_CROSS_HOME:-} ]]; then
   echo
