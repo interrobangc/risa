@@ -2,10 +2,11 @@
 // (ddd-command-router-1-3-3), a function of the command map's shape (commands.ts). Its own steps
 // are TypeScript, the arm's local functions among them: the item's reservation (a link under
 // .loops/.hotfix-items naming this start's pid and hotfix, made in one step), its release on every
-// return and refusal (a signal's death leaves a dead pid's link, which a takeover clears), and the claim. The bash library's functions it calls
-// (backlog_run, permission_mode and the takeover lock's _mkdir_excl and _lock_older) run through
-// the library runner (commands/arms-checkout.ts), never copied; commands/new.sh, sessions.ts, prompt.sh
-// and session.sh run as children, as the arm ran them.
+// return and refusal (a signal's death leaves a dead pid's link, which a takeover clears), and the claim. The takeover
+// lock's functions (_mkdir_excl, _lock_older) run through the library runner
+// (commands/arms-checkout.ts), never copied; commands/new.sh, prompt.sh, session.sh and the backlog
+// command run as children. The session record (sessions.ts) and the machine config are read and
+// written in this process (RISA-4668).
 //
 // loops/commands/arms-hotfix.test.mjs holds what it starts and writes (the sessions, the worktree, the
 // backlog, the reservations and the sessions records) to what the bash arm did.
@@ -27,9 +28,13 @@ import { join } from "node:path";
 import type { Command, Start } from "../commands/commands.ts";
 import { LOOPS_DIR } from "../commands/here.ts";
 import type { Env, Here } from "../commands/here.ts";
-import { configText, handedOn, nodeChild, put, refuse } from "../commands/arms-base.ts";
+import { configText, folder, handedOn, put, refuse } from "../commands/arms-base.ts";
 import { codeOf, libChild } from "../commands/arms-checkout.ts";
 import { AGENT_MODEL } from "../commands/arms.ts";
+import { backlogConfig } from "../commands/backlog-config.ts";
+import { backlogIds } from "../config/config.ts";
+import { MachineConfigError, loadMachineConfig, permissionModeOf } from "../config/machine.ts";
+import type { SessionRecord } from "./sessions.ts";
 import { shellWord } from "./start-arms.ts";
 
 /** A bash exit (`die`, errexit): the code the command ends with. */
@@ -240,29 +245,40 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   const session = `hotfix-${name}`;
   const dir = `${h.loops}/${session}`;
   const backlogCmd = configText(h, "tool.backlog");
-  const sessions = (words: string[], stderr: "inherit" | "ignore" = "ignore") =>
-    nodeChild("sessions/sessions.ts", words, h.dir, env, stderr);
-  const record = (words: string[]): boolean =>
-    shown("node", [join(LOOPS_DIR, "sessions/sessions.ts"), "set", session, ...words], h.dir, env) === 0;
-  const backlog = (words: string[], stdout: "pipe" | "inherit" = "pipe") =>
-    libChild("backlog_run", words, h.main, env, { read: true }, { stdout });
-  // `who=${by:-$(sessions get … by)}`: the record's starter; its read failing ends the command (errexit).
-  const starter = (): string => {
-    if (by) return by;
-    const r = sessions(["get", session, "by"]);
-    if (r.status !== 0) throw new Exit(r.status ?? 127);
-    return r.out;
+  const sessions = sessionsModule();
+  const sessionsDir = folder(env, "RISA_SESSIONS_DIR", ".sessions", h);
+  const readRecord = (): SessionRecord | null => {
+    try {
+      return sessions.readRecordStrict(sessionsDir, session);
+    } catch {
+      // fallback: a record that can't be read is none, as `sessions.ts get`'s failure read
+      return null;
+    }
   };
+  // Read once, here; a write of this start's own gives it anew, and the filing reads it afresh.
+  let rec = readRecord();
+  /** The record's KEY, "" when unset. */
+  const field = (key: string): string => String(rec?.[key] ?? "");
+  const record = (words: string[]): boolean => {
+    try {
+      rec = sessions.writeRecord(sessionsDir, session, sessions.parseFields(words));
+      return true;
+    } catch (e) {
+      put(2, `${e instanceof Error ? e.message : String(e)}\n`);
+      return false;
+    }
+  };
+  const backlog = backlogRunner(h, env);
   // One session per hotfix (RISA-4135): an open while the hotfix's session is live or still
   // starting refuses before anything is made, filed, reserved or claimed (the dispatcher's open and
   // the coordinator's met on one urgent item). The start itself passes `--alone start`, so two
   // opens racing past this read still start one session (session.sh's claim).
   if (open) {
-    const live = sessions(["live", session]);
-    const starting = live.status === 0 ? live : sessions(["pending", session]);
-    if (starting.status === 0)
+    const live = livePid(sessions, rec, env);
+    const pid = live ?? sessions.pendingPid(sessionsDir, session);
+    if (pid !== null)
       die(
-        `hotfix: ${session} already has a ${live.status === 0 ? "live" : "starting"} session (pid ${starting.out}): nothing started (one session per hotfix)`,
+        `hotfix: ${session} already has a ${live !== null ? "live" : "starting"} session (pid ${pid}): nothing started (one session per hotfix)`,
       );
   }
 
@@ -275,26 +291,25 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   let itemId = "";
   // With no --item, a rerun restores the item its record names, and that runs the same
   // reservation and checks as --item (RISA-2187).
-  let restored = "";
-  if (!item) {
-    const r = sessions(["get", session, "item"]);
-    restored = r.status === 0 ? r.out : "";
-  }
+  const restored = item ? "" : field("item");
   // A filing the hub queued and has since filed (RISA-3712): its item, found by its claim note,
   // is taken as --item would take it. One still queued refuses below, as it did.
   if (!item && !restored) {
-    const was = sessions(["get", session, "filing"]);
-    const filing = was.status === 0 ? was.out : "";
+    const filing = field("filing");
     if (filing && !stillQueued(filing, h.main)) item = filedItem(filing, session, backlog);
   }
   if (item || restored) {
     item ||= restored;
-    const first = backlog(["show", item]);
-    if (first.status !== 0) die(`hotfix: couldn't read ${item} (${backlogCmd} show ${item})`);
-    const head = first.out.split("\n")[0] ?? "";
-    itemId = head.includes(" · ") ? head.slice(0, head.indexOf(" · ")) : "";
+    // An id in any other form (12, b-12, a former prefix's) is the backlog's to make whole.
+    if (new RegExp(`^${backlogIds(h.config).pattern}$`).test(item)) itemId = item;
+    else {
+      const first = backlog(["show", item]);
+      if (first.status !== 0) die(`hotfix: couldn't read ${item} (${backlogCmd} show ${item})`);
+      const head = first.out.split("\n")[0] ?? "";
+      itemId = head.includes(" · ") ? head.slice(0, head.indexOf(" · ")) : "";
+    }
     reserve(itemId, name, h, env, res);
-    // Read again under the reservation: a start that claimed it meanwhile shows.
+    // Read under the reservation: a start that claimed it before this one held it shows.
     const again = backlog(["show", itemId]);
     if (again.status !== 0) die(`hotfix: couldn't read ${itemId} (${backlogCmd} show ${itemId})`);
     const lines = again.out.split("\n");
@@ -336,8 +351,7 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   // An open by anyone but the user with no fix text and no item (RISA-2195): its session would
   // start not knowing the fault, so nothing is made, filed or claimed (the reservation goes on exit).
   if (open && fix === "" && !item) {
-    const was = sessions(["get", session, "by"]);
-    const who = by || (was.status === 0 ? was.out : "");
+    const who = by || field("by");
     if (who && who !== "user")
       die(
         `hotfix: ${session} started by ${who} has no fix text and no item: give the fix as the last argument, or --item <id>`,
@@ -359,7 +373,7 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   // user-started hotfix asks "PR or local?", any other runs through. --by sets it; else a first
   // start records defaultStarter's pick (an agent's Bash shell is no terminal of the user's,
   // RISA-2446), and a rerun keeps it.
-  if (!by && sessions(["get", session, "by"]).out === "")
+  if (!by && field("by") === "")
     by = defaultStarter(Boolean(process.stdin.isTTY), Boolean(process.stdout.isTTY), env);
   if (by && !record(["kind=hotfix", `topic=${name}`, `by=${by}`]))
     die(`hotfix: couldn't record who started ${session}`);
@@ -367,11 +381,14 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   // anyone but the user) files one (RISA-2156): an urgent item, in progress with the claim note.
   let filed = false;
   if (!item) {
-    const who = starter();
+    // Afresh: making the worktree takes a while, and another start may have filed meanwhile.
+    rec = readRecord();
+    // `who=${by:-$(sessions get … by)}`: the record's starter; no record to read ends the command (errexit).
+    if (!by && !rec) throw new Exit(1);
+    const who = by || field("by");
     // A filing the hub queued (`queued f<n>`) is accepted, not failed: it is recorded, and no
     // start files again: one while it is queued refuses, one after it drained takes its item (above).
-    const was = sessions(["get", session, "filing"]);
-    let queued = was.status === 0 ? was.out : "";
+    let queued = field("filing");
     if (queued)
       die(
         `hotfix: ${session}'s urgent item is still queued (${queued}): once the backlog has it, rerun with --item <its id>`,
@@ -416,7 +433,7 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   // session opens (a failed open claims nothing); a rerun of the hotfix that claimed it adds nothing.
   const claim = (): void => {
     if (item && !claimed) {
-      const who = by || sessions(["get", session, "by"]).out;
+      const who = by || field("by");
       const note = `Hotfix ${session} opened by ${who || "agent"}`;
       if (backlog(["set", itemId, "status=in-progress", "--note", note], "inherit").status !== 0)
         die(
@@ -426,9 +443,7 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
     release(res);
   };
   // The mode every other session gets (RISA-1422): sessions/open-session.ts's, from one source.
-  const mode = libChild("permission_mode", [], h.dir, env, { read: true });
-  if (mode.status !== 0) die("hotfix: the machine config didn't load");
-  const pmode = mode.out;
+  const pmode = permissionMode(env);
   const wrapper = join(LOOPS_DIR, "sessions", "session.sh");
   const promptSh = join(LOOPS_DIR, "prompt.sh");
   const fixArgs = fix ? [fix] : [];
@@ -497,9 +512,75 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   return 0;
 }
 
+/** The machine config's permission mode; one that doesn't load refuses, its problems first. */
+function permissionMode(env: Env): string {
+  try {
+    return permissionModeOf(loadMachineConfig({ env }));
+  } catch (e) {
+    if (!(e instanceof MachineConfigError)) throw e;
+    put(2, `machine config: ${e.problems.join("; ")}\n`);
+    return die("hotfix: the machine config didn't load");
+  }
+}
+
+/**
+ * REC's live session's pid, or null. The PATH is ENV's meanwhile, as the children's: the daemon's
+ * read (`claude agents --json`) finds its claude and that one's Node there.
+ */
+function livePid(sessions: SessionsModule, rec: SessionRecord | null, env: Env): number | null {
+  const path = process.env.PATH;
+  if (env.PATH !== undefined) process.env.PATH = env.PATH;
+  try {
+    const s = sessions.liveState(rec);
+    return s.state === "live" ? s.pid : null;
+  } finally {
+    if (path === undefined) delete process.env.PATH;
+    else process.env.PATH = path;
+  }
+}
+
+/**
+ * The backlog command in the main checkout, on the config `backlog_run` would give it: chosen in
+ * this process (commands/backlog-config.ts), so a call is one Node start. Where that choice is
+ * the library's to make (a found config with no listed checkout, or one that doesn't load, whose
+ * lines it prints), it is `backlog_run`.
+ */
+function backlogRunner(h: Here, env: Env) {
+  let config: string | null = null;
+  let own = true;
+  try {
+    config = backlogConfig(env as NodeJS.ProcessEnv, h.main);
+    own = config !== null || !env.RISA_CONFIG || env.RISA_CONFIG !== env.RISA_CONFIG_FOUND;
+  } catch {
+    // fallback: backlog_run meets the same config and says what is wrong with it
+    own = false;
+  }
+  const given: Env = { ...env };
+  if (config !== null) {
+    given.RISA_CONFIG = config;
+    delete given.RISA_CONFIG_FOUND;
+  }
+  const file = join(LOOPS_DIR, "..", "backlog", "backlog.mjs");
+  return (words: string[], stdout: "pipe" | "inherit" = "pipe"): { status: number; out: string } => {
+    if (!own) return libChild("backlog_run", words, h.main, env, { read: true }, { stdout });
+    const r = spawnSync("node", [file, ...words], {
+      cwd: h.main,
+      env: given,
+      stdio: ["inherit", stdout, "inherit"],
+      encoding: "utf8",
+      // No cap on what's read (RISA-2489).
+      maxBuffer: Infinity,
+    });
+    return { status: codeOf(r), out: (r.stdout ?? "").replace(/\n+$/, "") };
+  };
+}
+
 // The filing queue's readers load only on a rerun with a recorded filing: no other start, nor
 // a copy of the front door without backlog/, reads them.
 const require = createRequire(import.meta.url);
+type SessionsModule = typeof import("./sessions.ts");
+/** @returns the session records' module, loaded by a hotfix alone: every command loads this file */
+const sessionsModule = (): SessionsModule => require("./sessions.ts");
 /** @returns the filing queue's module (backlog/backlog-queue.ts) */
 const queueModule = (): typeof import("../../backlog/backlog-queue.ts") =>
   require("../../backlog/backlog-queue.ts");
