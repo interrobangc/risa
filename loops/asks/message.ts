@@ -139,8 +139,8 @@
 // hotfix callerSession can't place) never takes project mail (namelessTest, RISA-2728). A
 // wait by a named session stops once that session has ended (waitedSessionLive: its
 // record gone, ended, replaced or its pid gone, a headless one's pid by the daemon's row too,
-// RISA-3321; or no record at its start, RISA-2824, unless
-// its own headless launch is still in flight: it waits for that record, RISA-3063),
+// RISA-3321; or no record within RECORD_WAIT_MS of its start, as a session's
+// first wait may begin before its record is written, RISA-3063, RISA-3321),
 // printing a line and exiting WAIT_ENDED_EXIT, so an ended session's background wait never
 // polls on nor takes mail (RISA-2744); a record
 // it can't read or a ps call that fails keeps it waiting, with a stderr line (RISA-2788, RISA-2803),
@@ -241,7 +241,7 @@ import {
   passProbe,
 } from "../sessions/sessions.ts";
 import { backlogLiveIn, coordinatorLiveIn } from "../sessions/coordinator.ts";
-import { daemonPid, isHeadless, launchInFlight, restartLine } from "../sessions/headless.ts";
+import { daemonPid, isHeadless, restartLine } from "../sessions/headless.ts";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
 
 type Config = Record<string, any>;
@@ -293,13 +293,12 @@ export const WATCH_SETTLE_MS = 2000;
 export const WATCH_SETTLE_POLL_MS = 250;
 
 /**
- * The longest, in ms from the wait's start, a named wait with no record goes on for while its
- * own headless launch is in flight (waitedSessionLive, RISA-3063): a bound on its signal, never
- * a sleep. Time, not passes: every mailbox change runs a pass, so a busy mailbox spent a pass
- * count in seconds (RISA-3073). The launch's end bounds it first: its wrapper writes the
- * record, or exits, within the row wait.
+ * How long, in ms from its start, a named wait with no session record goes on for one to appear
+ * (waitedSessionLive; RISA_WAIT_RECORD_SEC overrides, in seconds): a session's first wait may
+ * begin before its record is written (RISA-3063, RISA-3321). Time, not passes: every mailbox
+ * change runs a pass, so a busy mailbox spent a pass count in seconds (RISA-3073).
  */
-export const PENDING_MS = 120_000;
+export const RECORD_WAIT_MS = 300_000;
 
 /**
  * How long a wait goes on for a session read as dead while the process it last read still runs
@@ -1675,12 +1674,13 @@ export const sentBySelf = (m: any, self: string | null | undefined): boolean =>
 
 /**
  * Whether the caller is the main backlog session: RISA_SESSION_NAME `backlog` and its
- * record of kind `backlog`.
+ * record of kind `backlog`. WAITING: a wait, which may begin before that record is written
+ * (RECORD_WAIT_MS), so none yet counts too: else it would never read the session's own folder.
  */
-function isMainBacklog(main: string, env: NodeJS.ProcessEnv): boolean {
-  return (
-    env.RISA_SESSION_NAME === "backlog" && readRecord(sessionsDirOf(main, env), "backlog")?.kind === "backlog"
-  );
+function isMainBacklog(main: string, env: NodeJS.ProcessEnv, waiting = false): boolean {
+  if (env.RISA_SESSION_NAME !== "backlog") return false;
+  const record = readRecord(sessionsDirOf(main, env), "backlog");
+  return record ? record.kind === "backlog" : waiting;
 }
 
 /**
@@ -1715,13 +1715,11 @@ export type LiveCheck = (() => boolean) & { who: () => Who | null };
  * ended, its pid running since its start). The record is keyed on WHO's name: with no
  * `started`, the record's own as first read (at the wait's start, else the first pass whose
  * read succeeds), so a caller with no `started` still stops with its session (RISA-2788);
- * a caller with a name but no record at that read is refused: the wait ends at once, so it
- * never adopts a same-named record made later (RISA-2824). Except a headless session's own
- * first wait, which may start before session.sh writes its record (RISA-3063): while its
- * launch is in flight (headless.ts launchInFlight: the start claim live and the launch's
- * settings carrying ENV's RISA_SESSION_ID, its launchId), the wait goes on, up to
- * PENDING_MS from its start (by NOW), and adopts only the record with that launchId; a launch
- * gone without it, another record, or the deadline passed end it. Only a record missing, ended,
+ * with no record at that read the wait goes on for one to appear (a session's first wait may
+ * begin before its record is written: RISA-3063, RISA-3321), up to RECORD_WAIT_MS from its start
+ * (by NOW; DEPS.recordMs; RISA_WAIT_RECORD_SEC in ENV), and adopts it unless its launchId is
+ * another launch's than ENV's RISA_SESSION_ID (a later session of the name, RISA-2824), which
+ * ends the wait, as the bound passed does. Only a record missing, ended,
  * replaced or whose pid ps confirms gone ends it, except a headless record's: Claude Code's
  * daemon resumes its sessions under new pids (a daemon restart), so with its pid gone the
  * daemon's row for it (headless.ts daemonPid) is asked, and a running pid there keeps the
@@ -1744,24 +1742,26 @@ export function waitedSessionLive(
     read?: typeof readRecordStrict;
     probe?: typeof processProbe;
     warn?: (line: string) => void;
-    inFlight?: (sessions: string, name: string, launchId: string) => boolean;
     now?: () => number;
     daemon?: typeof daemonPid;
     huskMs?: number;
+    recordMs?: number;
   } = {},
 ): LiveCheck | null {
   if (!who?.session) return null;
-  const huskSec = Number(env.RISA_WAIT_HUSK_SEC);
+  /** ENV's KEY, in seconds, as ms; FALLBACK when unset or no such number. */
+  const msOf = (key: string, fallback: number): number => {
+    const sec = Number(env[key] || NaN);
+    return Number.isFinite(sec) && sec >= 0 ? sec * 1000 : fallback;
+  };
   const {
     read = readRecordStrict,
     probe = processProbe,
     warn = (l: string) => console.error(l),
-    inFlight = (s: string, n: string, id: string) => launchInFlight(s, n, id, { warn }),
     now: clock = Date.now,
     daemon = daemonPid,
-    huskMs = Number.isFinite(huskSec) && huskSec >= 0 && env.RISA_WAIT_HUSK_SEC !== ""
-      ? huskSec * 1000
-      : HUSK_MS,
+    huskMs = msOf("RISA_WAIT_HUSK_SEC", HUSK_MS),
+    recordMs = msOf("RISA_WAIT_RECORD_SEC", RECORD_WAIT_MS),
   } = deps;
   let moved: { pid: number; startedMs: number } | null = null;
   /** When the session was first read dead while its last pid still ran; null while it reads live. */
@@ -1783,36 +1783,25 @@ export function waitedSessionLive(
       return null;
     }
   };
-  // The record the wait is for, by its `started` (null: a record with none), fixed by the
-  // first read that succeeds: no record then is no session to wait for, and the wait ends
-  // at once, never adopting a same-named record made later (RISA-2824). Unless the wait's
-  // own headless launch is in flight (RISA-3063): then only the record with its launchId is
-  // adopted, the launch gone without one ends it, and so does PENDING_MS from the start without.
+  // The record the wait is for, by its `started` (null: a record with none), fixed by the first
+  // read that finds one. None yet: one may still be written, so the wait goes on until the
+  // deadline, then adopts what appears, unless another launch wrote it (RISA-2824).
   let started: string | null | undefined = who.started || undefined;
   let none = false;
   let pending = false;
-  const deadline = clock() + PENDING_MS;
-  const ours = (record: any) => !!launchId && record?.launchId === launchId;
+  const deadline = clock() + recordMs;
   /** Fixes `started` from GOT where it isn't yet; returns the record now read, or null. */
   const fix = (got: { record: any } | null): any => {
     if (!got) return null;
     if (started !== undefined) return got.record;
     if (got.record) {
-      if (pending && !ours(got.record)) none = true;
+      const other = launchId && got.record.launchId && got.record.launchId !== launchId;
+      if (pending && other) none = true;
       else started = got.record.started ?? null;
       return got.record;
     }
-    if (launchId && clock() < deadline && inFlight(sessions, who.session, launchId)) {
-      pending = true;
-      return null;
-    }
-    // Its launch may have written the record and dropped its claim since the read above.
-    const again = launchId ? readIt() : null;
-    if (again?.record && ours(again.record)) {
-      started = again.record.started ?? null;
-      return again.record;
-    }
-    none = true;
+    pending = true;
+    if (clock() >= deadline) none = true;
     return null;
   };
   if (started === undefined) fix(readIt());
@@ -1826,7 +1815,7 @@ export function waitedSessionLive(
     if (!got) return true;
     const record = fix(got);
     if (none) return false;
-    // Its own launch still in flight: no record yet to read (RISA-3063).
+    // No record yet, and the deadline not passed.
     if (started === undefined) return true;
     if (!record) return false;
     if (record.ended || !record.pid || (record.started ?? null) !== started) return false;
@@ -2267,7 +2256,7 @@ async function messages(argv: string[], main: string) {
   if (!opts.wait) await askHub();
   const { dir, name, who } = readerOf(main, process.env);
   // The main backlog session's own folder (backlogMailbox) is its alone: read beside the project's.
-  const own = isMainBacklog(main, process.env) ? backlogMailbox(main) : null;
+  const own = isMainBacklog(main, process.env, !!opts.wait) ? backlogMailbox(main) : null;
   if (opts.done != null) {
     const id = messageId(String(opts.done));
     let m: any;
