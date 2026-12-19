@@ -77,12 +77,16 @@
 # in the order they ran; a step run twice is summed), and the failed test files
 # that only timed out (comma-separated; RISA-3217), and `trend` when the
 # load gate started the check because the load wasn't falling (else empty;
-# RISA-3676). The timed-out files are the command's own list (the
+# RISA-3676), the loads at the load gate's wait's end and its rising polls (three
+# fields, RISA-3935), and the static step's scripts' times (`<script>:<seconds>`,
+# comma-separated, in order; on a pass, a failure or a stop: RISA-4504), whose
+# slowest three a pass prints. The timed-out files are the command's own list (the
 # tooling step's), else read from the Vitest output of the step that failed
 # (checks/timed-out.ts), which then names the failed files too. The command reports
 # the step, the failed and flaky files and the step times in the directory named by
 # RISA_CHECK_STATE: `step`, `failed`, `flaky`, `timed-out`, `times` (`<seconds> <step>`
-# lines), and `slowest` (`<seconds> <file>` lines, its test steps' slowest files).
+# lines), `slowest` (`<seconds> <file>` lines, its test steps' slowest files), and
+# `static-times` (`<seconds> <script>` lines, checks/static-all.ts).
 #
 # The time gate (time-gate.ts, the gates' data in the tier data): a quick or
 # slice check that passed (the local measure's modes) is judged on its seconds,
@@ -100,7 +104,8 @@
 # its output file only, not the console. One that fails prints the digest
 # (checks/check-digest.ts: the failing step and files from the state, the
 # config's commands.testFile and commands.format), its last line the log's path.
-# A pass prints only the budget's line, the time gate's lines and the log's path.
+# A pass prints only the budget's line, the time gate's lines, the static step's
+# slowest scripts and the log's path.
 # Quick and full checks print the command's output as it runs.
 # Then its signals (check-times.ts signals: a limit, a slow run, a flake) report
 # themselves (signal.ts), its own line found by its start and checkout even when
@@ -364,12 +369,17 @@ if [[ -n $breach ]]; then
     if cp "$out" "$last_log" 2> /dev/null; then echo "Its whole output: $last_log"; else echo "Its whole output couldn't be kept at $last_log."; fi
   } >&2
 fi
-# The step times, summed by step in the order the steps first ran: `<seconds> <step>`.
-steps_file=$state/steps; : > "$steps_file"
-[[ ! -f $state/times ]] || awk '$1 ~ /^[0-9]+(\.[0-9]+)?$/ && NF == 2 {
-    if (!($2 in s)) o[n++] = $2; s[$2] += $1 }
-  END { for (i = 0; i < n; i++) print s[o[i]], o[i] }' "$state/times" > "$steps_file"
-step_times=$(awk '{ printf "%s%s:%s", (NR > 1 ? "," : ""), $2, $1 }' "$steps_file")
+# sum_times FILE → its `<seconds> <name>` lines summed by name, in the order the names first ran.
+sum_times() {
+  [[ ! -f $1 ]] || awk '$1 ~ /^[0-9]+(\.[0-9]+)?$/ && NF == 2 {
+      if (!($2 in s)) o[n++] = $2; s[$2] += $1 }
+    END { for (i = 0; i < n; i++) print s[o[i]], o[i] }' "$1"
+}
+# The log's form of those lines: `<name>:<seconds>`, comma-separated.
+times_field() { awk '{ printf "%s%s:%s", (NR > 1 ? "," : ""), $2, $1 }'; }
+steps_file=$state/steps; sum_times "$state/times" > "$steps_file"
+step_times=$(times_field < "$steps_file")
+script_times=$(sum_times "$state/static-times" | times_field)
 list() { [[ -f $1 ]] && sort -u "$1" | paste -sd, - ; }
 failed="" flaky="" timed_out=""
 if [[ -z $breach && -z $moved ]] && ((code)); then
@@ -398,6 +408,7 @@ if [[ -z $breach && -z $moved ]] && ((code == 0)); then
   else
     echo "The time gate couldn't judge the check: $(tr '\n' ' ' < "$state/gate-err")" >&2
   fi
+  [[ -z $script_times ]] || node "$here/check-budget.ts" --slowest "$state/static-times" 2> /dev/null || true
 fi
 # Every check that ended keeps its whole output, pass or fail, in any mode, so the
 # log never holds an earlier run's (RISA-3176); a pass names it, so a hand-off can
@@ -422,11 +433,11 @@ rm -rf "$state"
 # A moved tree's run records no failure: no step, no files, no verdict (RISA-4490).
 [[ -z $moved ]] || step="" failed="" flaky="" timed_out="" verdict=""
 clean() { printf '%s' "$1" | tr '\t\n' '  '; }
-printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
   "$start" "$(basename "$top")" "$(clean "$branch")" "$mode" "$(clean "$why")" \
   "$secs" "$l0" "$l1" "$code" "$files_run" "$files_all" "$load_waited" \
   "$(clean "$step")" "$(clean "$failed")" "$(clean "$flaky")" "${breach:-$moved}" "$verdict" "$(clean "$step_times")" "$(clean "$timed_out")" "$load_gated" \
-  "$(clean "$end5")" "$(clean "$end1")" "$(clean "$end_rising")" >> "$log"
+  "$(clean "$end5")" "$(clean "$end1")" "$(clean "$end_rising")" "$(clean "$script_times")" >> "$log"
 # The check's signals (a limit, a slow run, a flake) report themselves, judging this run's
 # line by its identity (start, checkout), not the log's last; the exit is unchanged.
 node "$here/check-times.ts" signals --log "$log" --start "$start" --checkout "$(basename "$top")" \
