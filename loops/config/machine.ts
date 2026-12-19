@@ -774,6 +774,16 @@ function topOf(dir: string): string | null {
   }
 }
 
+/**
+ * What `machine.ts repo --cwd CWD` prints for a repo MACHINE lists: its main checkout and its
+ * config, a line each; null when it isn't listed. Throws a ConfigError on both config forms.
+ */
+export function repoLines(machine: Machine | null, cwd: string): string | null {
+  const main = mainOf(cwd);
+  if (!main || !repoEntry(machine, main)) return null;
+  return `${main}\n${configFor({ top: topOf(cwd) ?? main, main })}`;
+}
+
 /** Exits 2 with one `machine.mjs: …` line on a machine config that doesn't load. */
 function loadOrExit(): Machine | null {
   try {
@@ -824,11 +834,10 @@ export function main(argv: string[]): void {
   } else if (verb === "repo") {
     const cwd = opt("--cwd") ?? usage();
     const m = loadOrExit();
-    const main = mainOf(cwd);
-    const entry = main ? repoEntry(m, main) : null;
-    if (!entry || !main) return process.exit(1);
     try {
-      console.log(`${main}\n${configFor({ top: topOf(cwd) ?? main, main })}`);
+      const lines = repoLines(m, cwd);
+      if (lines === null) return process.exit(1);
+      console.log(lines);
     } catch (e) {
       if (!(e instanceof ConfigError)) throw e;
       process.stderr.write(`machine.mjs: ${e.problems.join("; ")}\n`);
