@@ -133,7 +133,7 @@ describe.concurrent("check-hook.sh", () => {
     writeFileSync(join(repo, "notes.md"), "# Notes\n");
     git("add", "notes.md");
     git("commit", "-q", "-m", "docs: notes");
-    return { hook, state, base };
+    return { hook, repo, state, base };
   };
 
   // A diff with a code file among the Markdown counts and runs tests as before: the RISA-2949
