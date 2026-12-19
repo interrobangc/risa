@@ -80,7 +80,8 @@
 # One rerun for a flake: a refusal whose verdict's kind is flake (a flake in the
 # branch's own files) requests one fresh run (`ci run <tier> --ref <branch> --wait`)
 # and reads the gate once more; a second refusal stands, a watcher's sync doesn't
-# reset the count, and the report says so. Infra isn't rerun here: the CI wait has.
+# reset the count, and the report says so. Infra isn't rerun here: the CI wait has, or
+# the gate, which reruns one it finds on the tip once (RISA-4199).
 # The landing queue (landing-queue; landing/land-queue-cli.ts, landing/land-queue-wait.ts): live
 # wherever the landing check asks the hub (the project's claims are on the hub). After
 # the last refusal that tests nothing (on the PR path, after the PR and Codex's
