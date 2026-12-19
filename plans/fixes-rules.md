@@ -21,9 +21,10 @@ For Risa's fix topics (`fixes-urgent`, `fixes-bug`, `fixes-bug-later`, `fixes-te
 - **A test's child bash gets `SHLVL: "1"`,** else it can source `~/.bashrc`; `runGroup`, `runShort` and `spawnGroup` set it (wave 73).
 - **A stub file a running process polls is swapped in by rename:** a write in place empties it first (wave 73).
 - **A clean-up the next case rests on goes in `afterEach`,** not the case's `finally`: the hook runs after a timeout too (wave 72).
-- **A child moved in-process loses its fresh start:** pass the config of the folder the child ran in, and check what its modules keep from load (wave 89).
-- **Run your own test files, never a whole folder** (CI runs the rest), plus those of a command whose child processes you change, another topic's too: they hold its process caps and stub `backlog.mjs` (waves 90, 93).
-- **A fix that reverses a rule** changes the tests asserting it: grep the rule's id when cutting the slice and name them in it (wave 94).
+- **A child moved in-process loses its fresh start:** pass its folder's config, and check what its modules keep from load (wave 89).
+- **Run your own test files, never a whole folder** (CI runs the rest), plus those of a command whose child processes you change: they hold its process caps (waves 90, 93).
+- **A fix that reverses a rule** changes the tests asserting it: grep its id when cutting the slice (wave 94).
+- **A new `die` in `land.sh`** sets `refuse_cause=` first: run `loops/land-causes.test.mjs` (wave 96).
 - **Never `bash -x` a script that loads `lib.sh`:** the trace prints the hub's URL and password; time its parts with stamped lines (wave 95).
 - **A shell lock takes its folder with `_mkdir_excl` (`loops/lib.sh`), never `mkdir`:** CI's (uutils) isn't exclusive (RISA-1430, RISA-1593).
 
