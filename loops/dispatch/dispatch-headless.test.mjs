@@ -312,13 +312,20 @@ echo "\${CLAUDE_CONFIG_DIR:-default} $*" >> "$STUB_STATE/claude.calls"
       });
       expect(out).toMatch(
         new RegExp(
-          `account swap: ended prd-x \\(pid ${x.pid}, headless stop; marked swap\\): reopened on backup`,
+          `account swap: ended prd-x \\(pid ${x.pid}, headless stop; marked swap\\): to be reopened on backup`,
         ),
       );
       expect(out).toMatch(
-        new RegExp(`account swap: ended prd-y \\(pid ${y.pid}, TERM; marked swap\\): reopened on backup`),
+        new RegExp(
+          `account swap: ended prd-y \\(pid ${y.pid}, TERM; marked swap\\): to be reopened on backup`,
+        ),
       );
       expect(calls("claude")).toEqual([`${configDir()} stop beef5678`]);
+      // Both are marked, so each reopening is logged once it happens (RISA-4609).
+      expect(dstate().swapEnded).toMatchObject({
+        "prd-x": { pid: x.pid, from: configDir(), to: "backup" },
+        "prd-y": { pid: y.pid, from: configDir(), to: "backup" },
+      });
       expect(await waitGone(y)).toBe(true);
       expect(gone(x)).toBe(false);
     });

@@ -14,6 +14,7 @@ import { answerAsk, createAsk } from "../loops/asks/asks.ts";
 import { createMessage, markDone } from "../loops/asks/messages.ts";
 import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 import * as fmt from "./format.ts";
+import { pick } from "../loops/dispatch/dispatch-pick.ts";
 import { crossProject, messagesById, unblockPlan, waitState } from "./unblock.ts";
 
 /** A fixture digest for project RC: open rows LIST, COUNTS, highest id MAX. */
@@ -202,6 +203,32 @@ describe("waitState", () => {
     expect(plan.flips.map((f) => f.id)).toEqual(["B-6", "B-7"]);
     expect(plan.flips.every((f) => typeof f.note === "string")).toBe(true);
   });
+
+  const answeredAt = "2026-11-28T09:00:00Z";
+  it.each([
+    ["dismissed", { doneAt: answeredAt }, "inbox"],
+    ["archived unanswered", { archived: true }, "inbox"],
+    ["parked", { answeredAt, answer: "Park for a later wave and design it then" }, "inbox"],
+    ["parked by its default", { answeredAt, defaulted: true, answer: "Not now" }, "inbox"],
+    ["doubtful", { answeredAt, answer: "Build the first half, the rest later" }, "inbox"],
+    ["answered", { answeredAt, answer: "Yes, build it" }, "triaged"],
+    ["defaulted", { answeredAt, defaulted: true, answer: "Yes" }, "triaged"],
+    ["decided", { answeredAt, settled: true, answer: "Yes" }, "triaged"],
+  ])("an ask %s sends its item to the right state (RISA-4570)", (_what, ask, to) => {
+    const items = [{ id: "B-6", status: "blocked", waits: "a1", prd: "alpha" }];
+    const [flip] = unblockPlan(items, { ...ctx, asks: { a1: ask } }).flips;
+    expect(flip.to).toBe(to);
+    if (to === "inbox" && ask.answer) expect(flip.note).toContain(ask.answer);
+  });
+
+  it("a landed item and a done message send theirs to triaged", () => {
+    const items = [
+      { id: "B-6", status: "blocked", waits: "B-1" },
+      { id: "B-7", status: "blocked", waits: "m3" },
+    ];
+    const c = { ...ctx, messages: { m3: { doneAt: answeredAt } } };
+    expect(unblockPlan(items, c).flips.map((f) => f.to)).toEqual(["triaged", "triaged"]);
+  });
 });
 
 const BACKLOG = `# Backlog
@@ -211,6 +238,7 @@ const BACKLOG = `# Backlog
 | PRD | Flags | After | Hot files | Doc and notes |
 | --- | ----- | ----- | --------- | ------------- |
 | \`alpha\` | — | — | — | the alpha topic |
+| \`beta\` | standing | — | — | the beta fixes |
 
 ## Items
 
@@ -224,10 +252,11 @@ ${[
   ["B-7", "Waits on an answered ask", "triaged"],
   ["B-8", "Waits on a done message", "triaged"],
   ["B-9", "Waits on an open ask", "triaged"],
+  ["B-10", "A fix the user may park", "triaged", "beta"],
 ]
   .map(
-    ([id, title, status]) =>
-      `### ${id} · bug · ${title}\n\n- status: ${status}\n- prd: alpha\n- owner:\n- commit:\n`,
+    ([id, title, status, prd = "alpha"]) =>
+      `### ${id} · bug · ${title}\n\n- status: ${status}\n- prd: ${prd}\n- owner:\n- commit:\n`,
   )
   .join("\n")}`;
 
@@ -401,5 +430,30 @@ describe("backlog unblock", () => {
     expect(r.stdout.trim()).toBe("nothing to unblock (3 still blocked)");
     expect(commits()).toBe(before);
     expect(entries({ dir: outboxDir(env) })).toHaveLength(1);
+  });
+
+  it("an item whose ask parked it starts no standing topic; one answered yes does (RISA-4570)", () => {
+    const asksDir = join(root, "asks");
+    /** What the dispatcher would do about beta once B-10's ask is answered ANSWER. */
+    const afterAnswer = (/** @type {string} */ answer) => {
+      const ask = createAsk(asksDir, { kind: "question", topic: "beta", text: "Fix it now?" });
+      answerAsk(asksDir, ask.id, answer);
+      ok("set", "B-10", "prd=beta", `waits=${ask.id}`);
+      ok("unblock");
+      const rows = JSON.parse(ok("prd", "list", "--json").stdout).filter(
+        (/** @type {any} */ r) => r.topic === "beta",
+      );
+      expect(rows).toHaveLength(1);
+      return pick({
+        now: Date.parse("2026-11-28T10:00:00Z"),
+        rows,
+        caps: { prds: 4, planners: 1, fixesMin: 1 },
+      });
+    };
+    expect(afterAnswer("Yes, build it")).toMatchObject({ action: "start", topic: "beta" });
+    expect(item("B-10")).toMatchObject({ status: "triaged", prd: "beta" });
+    expect(afterAnswer("Park for a later wave and design it then").action).toBe("none");
+    expect(item("B-10")).toMatchObject({ status: "inbox", prd: "" });
+    expect(item("B-10")?.waits).toBeUndefined();
   });
 });

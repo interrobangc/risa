@@ -10,7 +10,8 @@
 //     open-session finds no transcript and opens fresh) (never while the drain says limited): the dispatcher's state records the claim, then the mark is cleared,
 //     so the pick sees it as resuming, never as a death to count;
 //   - a mark on a headless slice or side agent (a slice- or side- session) is only cleared,
-//     never claimed or reported: its orchestrator restarts its slices (risa slice --restart);
+//     never claimed or reported: its orchestrator restarts its slices (risa slice --restart),
+//     and one an account swap ended is restarted by swap-reopen.ts (RISA-4609);
 //   - a mark on a session opened by hand is only reported (once: the mark is cleared after the
 //     report is filed); one on another managed session (a kept backlog or inbox session) is
 //     cleared, since the keep-alive brings those back;

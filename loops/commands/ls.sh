@@ -16,28 +16,46 @@
 # Its own slow steps (each worktree's git status and stackReady hook, the testDb hook,
 # lease.sh holders and df) are bounded as status-extra.ts's parts are:
 # one still running at RISA_STATUS_BOUND seconds (15 by default) is killed and prints
-# `status: <part> skipped after <n>s` in its place (RISA-1129). Every part in Node (the holds,
-# usage, notices, CI and load gate too) comes from status-extra.ts (RISA-4483): one child, started beside the table.
+# `status: <part> skipped after <n>s` in its place (RISA-1129). They and the parts in Node share
+# one bound too, RISA_STATUS_WHOLE seconds (75 by default): past it nothing more is waited for
+# (RISA-4361). Every part in Node (the holds, usage, notices, CI and load gate too) comes from status-extra.ts (RISA-4483): one child, started beside the table.
 set -euo pipefail
+SECONDS=0 # this run's clock, never one the environment carries
 # shellcheck source=stack-lib.sh
 source "$(dirname "$0")/stack-lib.sh"
 
 status_bound=${RISA_STATUS_BOUND:-15}
 [[ $status_bound =~ ^[1-9][0-9]*$ ]] || status_bound=15
+status_whole=${RISA_STATUS_WHOLE:-75}
+[[ $status_whole =~ ^[1-9][0-9]*$ ]] || status_whole=75
+# When the bounded steps stop waiting: in the table, early enough to leave the sessions and
+# workers parts, which wait for it, their own bounds (as status-extra.ts's boundedTexts does).
+status_until=$((status_whole - 2 * status_bound))
+((status_until * 2 >= status_whole)) || status_until=$(((status_whole + 1) / 2))
+# whole_left → the seconds left of the whole bound, for status-extra.ts; at least 1.
+whole_left() { echo $((status_whole > SECONDS ? status_whole - SECONDS : 1)); }
 # bounded VAR CMD… → runs CMD (a function too) as a job of its own process group,
 # stdin closed, its stdout into VAR (trailing newlines dropped, as $(…) does; its stderr
 # dropped, so a worktree gone mid-read prints no fatal:, RISA-2540) and its
 # exit code into bounded_rc; still running at status_bound seconds, the job is killed
 # with its group (a hung git, df or hook under it goes too) and bounded_rc is 124.
+# bounded_s is the seconds it had: fewer near status_until, and past that CMD never starts.
 # Not in $(…): job control is off in a subshell. macOS has no timeout command.
 bounded() {
   local _var=$1 _out _pid _dog _rc=0 _m=$-
   shift
+  bounded_s=$((status_until - SECONDS))
+  ((bounded_s <= status_bound)) || bounded_s=$status_bound
+  if ((bounded_s <= 0)); then
+    printf -v "$_var" '%s' ""
+    bounded_s=0 bounded_rc=124
+    return 0
+  fi
   _out=$(mktemp "${TMPDIR:-/tmp}/risa-status.XXXXXX")
   set -m
   "$@" >"$_out" 2>/dev/null </dev/null &
   _pid=$!
-  { sleep "$status_bound"; : >"$_out.cut"; kill -KILL -- "-$_pid"; } >/dev/null 2>&1 &
+  { sleep "$bounded_s"; : >"$_out.cut"; kill -KILL -- "-$_pid"; } >/dev/null 2>&1 &
   _dog=$!
   [[ $_m == *m* ]] || set +m
   wait "$_pid" 2>/dev/null || _rc=$?
@@ -48,14 +66,16 @@ bounded() {
   [[ ! -e $_out.cut ]] || bounded_rc=124
   rm -f "$_out" "$_out.cut"
 }
-# skipped PART → the line a step cut off at its bound prints in its place.
-skipped() { echo "status: $1 skipped after ${status_bound}s"; }
+# skipped PART SECS → the line a step cut off at its bound (bounded_s) prints in its place.
+skipped() {
+  if (($2)); then echo "status: $1 skipped after ${2}s"; else echo "status: $1 skipped: status's ${status_whole}s ran out"; fi
+}
 
 # --json (RISA-2904): one JSON object, the live sessions (kind, topic, slice, context)
 # and the workers (status-extra.ts --json). Nothing else.
 if [[ ${1:-} == --json ]]; then
   RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions} RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} \
-    exec node "$(dirname "$0")/status-extra.ts" --json
+    RISA_STATUS_WHOLE=$(whole_left) exec node "$(dirname "$0")/status-extra.ts" --json
 fi
 
 # The worktrees' branches and HEADs, and the slice parents' merges, read once (stack-lib.sh
@@ -81,7 +101,7 @@ if [[ ${1:-} == --short ]]; then
   done
   counts="PRD worktrees: $(status_prd_count) of $max_prds · slices in flight: $slices"
   short=$(RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions} RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} \
-    node "$(dirname "$0")/status-extra.ts" --short "$counts" 2>/dev/null) || short=""
+    RISA_STATUS_WHOLE=$(whole_left) node "$(dirname "$0")/status-extra.ts" --short "$counts" 2>/dev/null) || short=""
   printf '%s\n' "${short:-$counts · sessions live: ?}"
   exit 0
 fi
@@ -140,7 +160,7 @@ mkfifo "$kept/go"
 RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions} RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} \
   RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} RISA_NOTICES_DIR=${RISA_NOTICES_DIR:-$loops/.notices} \
   RISA_STATUS_ENDED=$ended RISA_STATUS_WORKTREES=$kept/worktrees RISA_STATUS_BRANCHES=$ci_branches \
-  node "$(dirname "$0")/status-extra.ts" --into "$kept" <"$kept/go" >/dev/null 2>&1 &
+  RISA_STATUS_WHOLE=$(whole_left) node "$(dirname "$0")/status-extra.ts" --into "$kept" <"$kept/go" >/dev/null 2>&1 &
 parts_pid=$!
 exec 8>"$kept/go"
 
@@ -163,7 +183,7 @@ for dir in "$loops"/*/; do
   bounded _ worktree_status "$kept/$name.status" "$dir"
   if ((bounded_rc == 124)); then
     keep_worktree "$dir" ""
-    dirty=? cut+="$(skipped "git status ($name)")"$'\n'
+    dirty=? cut+="$(skipped "git status ($name)" "$bounded_s")"$'\n'
   else
     porcelain=$(first_change "$kept/$name.status")
     dirty=$([[ -n $porcelain ]] && echo dirty || echo clean)
@@ -176,7 +196,7 @@ for dir in "$loops"/*/; do
   rc=$bounded_rc
   proj=$(fact project "$facts")
   if ((rc == 124)); then
-    slot=? stack=unknown web="?" proj="" cut+="$(skipped "stackReady hook ($name)")"$'\n'
+    slot=? stack=unknown web="?" proj="" cut+="$(skipped "stackReady hook ($name)" "$bounded_s")"$'\n'
   # ready= comes with every answer; without one (but no such hook, 127) the hook failed.
   elif ((rc != 127)) && [[ -z $(fact ready "$facts") ]]; then
     slot=? stack=unknown web="? (the stackReady hook failed)"
@@ -214,6 +234,7 @@ echo "PRD worktrees: $(status_prd_count) of $max_prds${max_prds_from:+ ($max_prd
 # Each part prints nothing, heading included, when it has nothing to show.
 (echo go >&8) 2>/dev/null || true
 exec 8>&-
+status_until=$status_whole
 
 # What is left to read here, read while the parts run (RISA-4593) and printed below in its place.
 # Each slice's place in its wave, a line each: its folder and state; nothing known of its CI run yet.
@@ -223,12 +244,12 @@ for dir in ${slice_dirs[@]+"${slice_dirs[@]}"}; do
   state=$(slice_state "$dir") && [[ -n $state ]] || continue
   slice_states+="$dir"$'\t'"$state"$'\n'
 done
-db="" db_rc=0
-if has_hook testDb; then bounded db stack_hook testDb status 2>/dev/null; db_rc=$bounded_rc; fi
+db="" db_rc=0 db_s=0
+if has_hook testDb; then bounded db stack_hook testDb status 2>/dev/null; db_rc=$bounded_rc db_s=$bounded_s; fi
 bounded holders "$(dirname "$0")/../lease.sh" holders
-holders_rc=$bounded_rc
+holders_rc=$bounded_rc holders_s=$bounded_s
 bounded disk disk_line
-disk_rc=$bounded_rc
+disk_rc=$bounded_rc disk_s=$bounded_s
 
 wait "$parts_pid" 2>/dev/null || true
 parts_pid=""
@@ -267,7 +288,7 @@ done
 echo
 if has_hook testDb; then
   [[ -z $db ]] || printf '%s\n' "$db"
-  if ((db_rc == 124)); then skipped "testDb hook"
+  if ((db_rc == 124)); then skipped "testDb hook" "$db_s"
   elif ((db_rc)); then echo "test database: unknown (the testDb hook failed)"; fi
 else
   echo "test database: none (no testDb hook)"
@@ -275,7 +296,7 @@ fi
 
 echo
 [[ -z $holders ]] || printf '%s\n' "$holders"
-((holders_rc != 124)) || skipped "lease holders"
+((holders_rc != 124)) || skipped "lease holders" "$holders_s"
 
 echo
 # The load, against the cores and the 1-minute load browser checks treat as busy.
@@ -285,4 +306,4 @@ echo "load: $load (1, 5, 15 min) on $cores cores$( ((${l1%%.*} > busy)) && echo 
 # The load gate checks and slice starts wait on (dispatch/load-gate.ts).
 gate=$(part gate)
 [[ -z $gate ]] || printf '%s\n' "$gate"
-if ((disk_rc == 124)); then skipped "disk"; else printf '%s\n' "$disk"; fi
+if ((disk_rc == 124)); then skipped "disk" "$disk_s"; else printf '%s\n' "$disk"; fi

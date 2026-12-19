@@ -2,17 +2,21 @@
 // from temporary folders: no real claude, tab, dispatcher or .loops.
 import {
   chmodSync,
+  closeSync,
   existsSync,
   mkdirSync,
+  openSync,
   readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:net";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createAsk, settleAsk } from "../asks/asks.ts";
+import { ON_HUB } from "../asks/asks-store.ts";
 import { LABEL, plist } from "../dispatch/autostart.ts";
 import { label } from "../dispatch/dispatcher-service.ts";
 import { serviceHost } from "../config/host.ts";
@@ -21,6 +25,8 @@ import { useCompileCache } from "../test-support/compile-cache.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { createRequest } from "../sessions/session-requests.ts";
 import { processOf } from "../sessions/sessions.ts";
+import { hubCall } from "../store/hub.ts";
+import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import {
   removeTemp,
@@ -36,6 +42,7 @@ import {
   boundedTexts,
   dispatcherPart,
   gatherWorkers,
+  HUB_PARTS,
   lastEntry,
   liveSessions,
   PART_BOUND_S,
@@ -63,6 +70,7 @@ const H = 3600_000;
 let root, sessions, asks, empty;
 const inheritedJobs = process.env.RISA_JOBS_DIR;
 const inheritedBound = process.env.RISA_STATUS_BOUND;
+const inheritedWhole = process.env.RISA_STATUS_WHOLE;
 // Most of a status child's time is compiling the modules every other one compiles (RISA-4548).
 // A run with a cache of its own (CI's, RISA-3997) keeps it.
 const compileCache = useCompileCache();
@@ -88,6 +96,7 @@ beforeAll(() => {
   process.env.RISA_JOBS_DIR = join(root, "jobs");
   mkdirSync(process.env.RISA_JOBS_DIR);
   process.env.RISA_STATUS_BOUND = String(NO_BOUND_S);
+  process.env.RISA_STATUS_WHOLE = String(NO_BOUND_S);
   if (ownCache) Object.assign(process.env, compileCache(root));
 });
 afterAll(() => {
@@ -95,6 +104,8 @@ afterAll(() => {
   else process.env.RISA_JOBS_DIR = inheritedJobs;
   if (inheritedBound === undefined) delete process.env.RISA_STATUS_BOUND;
   else process.env.RISA_STATUS_BOUND = inheritedBound;
+  if (inheritedWhole === undefined) delete process.env.RISA_STATUS_WHOLE;
+  else process.env.RISA_STATUS_WHOLE = inheritedWhole;
   if (ownCache) {
     delete process.env.NODE_COMPILE_CACHE;
     delete process.env.NODE_COMPILE_CACHE_PORTABLE;
@@ -839,10 +850,127 @@ describe("the bound on each part (RISA-1031)", () => {
       env: env(),
       started: (name, pid) => pids.set(name, pid),
     });
-    expect([...pids.keys()]).toEqual([...Object.keys(PARTS), ...Object.keys(SHORT_PARTS)]);
+    expect([...pids.keys()].sort()).toEqual([...Object.keys(PARTS), ...Object.keys(SHORT_PARTS)].sort());
     expect(new Set(pids.values()).size).toBe(1);
     expect(pids.values().next().value).not.toBe(process.pid);
     expect(texts.join("")).not.toContain("skipped");
+  });
+
+  /** Every part of the full and the short status that has no GitHub or late order of its own. */
+  const ALL = [...Object.keys(PARTS), ...Object.keys(SHORT_PARTS)];
+  /** An asks folder on the hub, in a checkout of its own whose config names its project. */
+  const hubAsks = (name) => {
+    const dir = join(base, name, ".loops", ".asks");
+    mkdirSync(dir, { recursive: true });
+    const config = { ...JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8")), name };
+    writeFileSync(join(base, name, "risa.json"), JSON.stringify(config));
+    writeFileSync(join(dir, ON_HUB), "");
+    return dir;
+  };
+
+  // RISA-4361: each hub part used to wait out a bound of its own. The bound's clock is the test's.
+  it("with a hub that never answers, prints the local parts and tries no hub part after the first", async () => {
+    const sockets = [];
+    const silent = createServer((s) => void sockets.push(s.on("error", () => {})));
+    await new Promise((up) => silent.listen(0, "127.0.0.1", up));
+    onTestFinished(() => {
+      for (const s of sockets) s.destroy();
+      silent.close();
+    });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    onTestFinished(() => {
+      vi.runOnlyPendingTimers();
+      vi.useRealTimers();
+    });
+    const begun = [];
+    const texts = boundedTexts({
+      bound: 7,
+      whole: 30,
+      names: ALL,
+      env: env({
+        RISA_ASKS_DIR: hubAsks("silent"),
+        RISA_HUB_URL: `postgres://fleet:secret@127.0.0.1:${silent.address().port}/fleet`,
+      }),
+      started: (name) => begun.push(name),
+    });
+    // Asked, the first hub part waits: its bound passes (or its own connect limit ends it first).
+    await until(() => sockets.length > 0);
+    vi.advanceTimersByTime(7000);
+    const byName = Object.fromEntries((await texts).map((t, i) => [ALL[i], t]));
+    const hub = ALL.filter((n) => HUB_PARTS.has(n));
+    expect(hub.length).toBeGreaterThan(1);
+    expect(begun.filter((n) => HUB_PARTS.has(n))).toEqual(["asks"]);
+    expect(begun.slice(0, -1).sort()).toEqual(ALL.filter((n) => !HUB_PARTS.has(n)).sort());
+    expect(Object.keys(byName).filter((n) => byName[n].includes("skipped"))).toEqual(hub);
+    expect(byName.dispatcher).toMatch(/^DISPATCHER: /);
+    expect(byName.live).toMatch(/^sessions live: /);
+  });
+
+  it("with a hub that answers, prints every part, the hub's too", async () => {
+    const { url, drop } = await freshHub(join(base, "hub"));
+    onTestFinished(drop);
+    const ask = { kind: "report", topic: "alpha", text: "Wave landed", askedAt: new Date().toISOString() };
+    const hubEnv = env({ RISA_ASKS_DIR: hubAsks("answers"), RISA_HUB_URL: url });
+    hubCall("asks.create", { project: "answers", machine: "galley", ask }, { env: hubEnv });
+    const begun = [];
+    const texts = await boundedTexts({
+      bound: NO_BOUND_S,
+      whole: NO_BOUND_S,
+      names: ALL,
+      env: hubEnv,
+      started: (name) => begun.push(name),
+    });
+    expect(begun.sort()).toEqual([...ALL].sort());
+    expect(texts.join("")).not.toContain("skipped");
+    expect(texts[ALL.indexOf("asks")]).toContain("a1 report alpha");
+  });
+
+  // The whole bound cuts a part short of its own, and no part is tried after it.
+  it("ends at the whole bound with a part blocked, the rest untried", async () => {
+    deadDispatcher();
+    rmSync(pids, { force: true });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    onTestFinished(() => {
+      vi.runOnlyPendingTimers();
+      vi.useRealTimers();
+    });
+    const begun = [];
+    const texts = boundedTexts({
+      bound: 7,
+      whole: 10,
+      names: ["dispatcher", "sessions", "workers", "watches", "asks"],
+      env: env({ PATH: `${bin}:${process.env.PATH}` }),
+      started: (name) => begun.push(name),
+    });
+    await until(() => probes().length === 1);
+    vi.advanceTimersByTime(7000);
+    await until(() => probes().length === 2);
+    vi.advanceTimersByTime(3000);
+    const [dispatcher, ...rest] = await texts;
+    expect(dispatcher).toMatch(/^DISPATCHER: dead/);
+    expect(begun).toEqual(["dispatcher", "sessions", "workers"]);
+    expect(rest.every((t) => t.includes("skipped"))).toBe(true);
+    await until(() => !probes().some(alive));
+  });
+
+  // ls.sh's table never read: the `go` never comes, and the child waiting for it ends all the same.
+  it("ends at the whole bound while the late parts wait for their go", async () => {
+    const fifo = join(base, "go");
+    expect(runShort("mkfifo", [fifo]).status).toBe(0);
+    const stdin = openSync(fifo, "r+");
+    onTestFinished(() => closeSync(stdin));
+    const begun = [];
+    const texts = await boundedTexts({
+      bound: 1,
+      whole: 2,
+      names: ["dispatcher", "workers"],
+      late: ["workers"],
+      stdin,
+      env: env(),
+      started: (name) => begun.push(name),
+    });
+    expect(begun).not.toContain("workers");
+    expect(texts[1]).toContain("skipped");
   });
 
   // The command line's wiring. A healthy part may miss this bound on a busy machine, so the

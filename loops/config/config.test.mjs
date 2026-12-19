@@ -420,6 +420,15 @@ describe("the loader", () => {
     expect(flat).toEqual(["tool: must be a group of keys", "tool.prd: missing", "tool.backlog: missing"]);
   });
 
+  it("refuses a loop of backlog redirects once, naming its topics alone; a chain is fine (RISA-4535)", () => {
+    const problems = (redirects) => configProblems(changed((c) => (c.backlog.redirects = redirects)));
+    const loop = problems({ "topic-in": "topic-a", "topic-a": "topic-b", "topic-b": "topic-a" });
+    expect(loop).toHaveLength(1);
+    expect(new Set(loop[0].match(/topic-\w+/g))).toEqual(new Set(["topic-a", "topic-b"]));
+    expect(problems({ "topic-a": "topic-a" })).toHaveLength(1);
+    expect(problems({ "topic-b": "topic-c", "topic-a": "topic-b", "topic-d": "topic-b" })).toEqual([]);
+  });
+
   it("accepts each optional key, set", () => {
     const full = changed((c) => {
       c.risaVersion = "1.2.3";

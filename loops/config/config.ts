@@ -399,6 +399,30 @@ function leaves(raw: unknown, prefix = ""): [string, unknown][] {
   });
 }
 
+/** One line per loop among the config's `backlog.redirects`, naming its topics: no filing could land (RISA-4535). */
+function redirectLoops(found: [string, unknown][]): string[] {
+  const group = "backlog.redirects.";
+  const redirects = new Map(
+    found.filter(([key]) => key.startsWith(group)).map(([key, to]) => [key.slice(group.length), to]),
+  );
+  const walked = new Set<unknown>();
+  const problems: string[] = [];
+  for (const start of redirects.keys()) {
+    const path: unknown[] = [];
+    let topic: unknown = start;
+    while (redirects.has(topic as string) && !walked.has(topic)) {
+      walked.add(topic);
+      path.push(topic);
+      topic = redirects.get(topic as string);
+    }
+    // Back on this walk's own path: a loop. On an earlier walk's: told there, or none.
+    const at = path.indexOf(topic);
+    if (at >= 0)
+      problems.push(`backlog.redirects: must not loop (${[...path.slice(at), topic].join(" → ")})`);
+  }
+  return problems;
+}
+
 /** The problems with a parsed config (RAW: what JSON.parse gave), one line per field; none when it is valid. */
 export function configProblems(raw: unknown): string[] {
   if (!isObject(raw)) return ["the file must hold one JSON object"];
@@ -459,6 +483,7 @@ export function configProblems(raw: unknown): string[] {
   const idPrefix = has.get("backlog.idPrefix");
   if (has.has("backlog.formerIdPrefix") && has.get("backlog.formerIdPrefix") === idPrefix)
     problems.push("backlog.formerIdPrefix: must differ from backlog.idPrefix");
+  problems.push(...redirectLoops(found));
   // The trunk inbox is needed unless the store holds the inbox.
   if (!has.has("paths.inbox") && !has.has("inbox.repo")) problems.push("paths.inbox: missing");
   // The inbox group needs its repo; its file is a name at the store's root.
