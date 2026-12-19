@@ -133,4 +133,68 @@ describe("sourcing lib.sh", () => {
     expect(read.out).toBe(`${main} ${join(wt, "risa.json")}\n`);
     expect(read.node.filter((c) => c.includes("machine.ts"))).toEqual([]);
   });
+
+  // RISA-4675: the machine config's text (the hub's URL and password in it) sat in traced
+  // assignments, tests and arguments.
+  describe("under bash -x", () => {
+    const password = "made-up-pw-4675";
+    const url = `postgres://fleet:${password}@hub.example.test/fleet`;
+    const secret = join(tmp, "secret-machine.json");
+    const script = join(tmp, "traced.sh");
+    /** Runs a script that sources lib.sh after BEFORE, then says its own trace state. */
+    const run = (/** @type {string[]} */ flags, /** @type {string} */ cache, before = "") => {
+      writeFileSync(secret, JSON.stringify({ repos: [{ path: main }], hub: { url } }));
+      writeFileSync(
+        script,
+        `set -euo pipefail\n${before}\nsource "${main}/loops/shared/lib.sh"\n` +
+          `case $- in *x*) state=on ;; *) state=off ;; esac\necho "trace $state, main $main"\n`,
+      );
+      mkdirSync(join(tmp, cache), { recursive: true });
+      writeFileSync(calls, "");
+      const r = spawnSync("bash", [...flags, script], {
+        cwd: main,
+        encoding: "utf8",
+        maxBuffer: 64 * 1024 * 1024,
+        env: {
+          ...env,
+          SHLVL: "1",
+          PATH: `${bin}:${env.PATH}`,
+          HOME: home,
+          TMPDIR: join(tmp, cache),
+          RISA_MACHINE_CONFIG: secret,
+          RISA_SESSIONS_DIR: join(tmp, "no-sessions"),
+        },
+      });
+      expect(r.status).toBe(0);
+      const starts = readFileSync(calls, "utf8").split("\n").filter(Boolean);
+      return { out: r.stdout, err: r.stderr, node: starts.map((c) => c.split(" ")[1]) };
+    };
+    const expectTracedClean = (/** @type {{ out: string, err: string }} */ { out, err }) => {
+      // Booleans, so a failure prints no trace.
+      for (const text of [password, url]) expect((out + err).includes(text)).toBe(false);
+      expect(out).toBe(`trace on, main ${main}\n`);
+      expect(err.includes(`+ echo 'trace on, main ${main}'`)).toBe(true);
+    };
+
+    it("prints none of the machine config, on a miss and on a hit", () => {
+      const miss = run(["-x"], "trace-cache");
+      expect(miss.node).toEqual(["repo", "dump"]);
+      expectTracedClean(miss);
+      const hit = run(["-x"], "trace-cache");
+      expect(hit.node).toEqual([]);
+      expectTracedClean(hit);
+    });
+
+    it("prints none of it when the script reads ahead", () => {
+      const ahead = `lib_reads=("${main}/loops/sessions/rotate-facts.ts" slice-x-1 1)`;
+      const read = run(["-x"], "trace-ahead-cache", ahead);
+      expect(read.node).toEqual(["start"]);
+      expectTracedClean(read);
+    });
+
+    it("leaves the trace off for a script that had it off", () => {
+      for (const _ of ["miss", "hit"])
+        expect(run([], "untraced-cache")).toMatchObject({ out: `trace off, main ${main}\n`, err: "" });
+    });
+  });
 });
