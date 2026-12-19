@@ -23,7 +23,10 @@ import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
 
-vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
+
+/** MS as whole seconds, scaled for the load now: a child's limit or a script's wait knob. */
+const scaledSecs = (/** @type {number} */ ms) => Math.ceil(scaledWait(ms) / 1000);
 
 const HOST = new URL("./config/host.ts", import.meta.url).pathname;
 const HEADLESS = new URL("./sessions/headless.ts", import.meta.url).pathname;
@@ -119,12 +122,18 @@ const calls = () => {
     return [];
   }
 };
+/** A launch's env: the stub's pid, and a wait for its row (it ends as the row shows) that follows the load. */
+const launchEnv = () => ({
+  ...env,
+  STUB_PID: String(bg.pid),
+  RISA_HEADLESS_WAIT: String(scaledSecs(30_000)),
+});
 /** A headless launch of KIND run from CWD: the settings file it wrote, parsed. */
 function launch(/** @type {string} */ cwd, kind = "slice") {
   const r = runGroup(
     process.execPath,
     [HEADLESS, "launch", NAME, kind, "--display", "quay", "--", "a prompt"],
-    { cwd, encoding: "utf8", env: { ...env, STUB_PID: String(bg.pid) } },
+    { cwd, encoding: "utf8", env: launchEnv() },
   );
   expect(r.stderr).toBe("");
   expect(r.status).toBe(0);
@@ -162,7 +171,6 @@ beforeAll(() => {
     RISA_INBOX_STORE_BACKOFF_MS: "0",
     RISA_MACHINE_NAME: "harbor",
     RISA_SESSIONS_DIR: sessions,
-    RISA_HEADLESS_WAIT: "5",
     STUB_STATE: state,
   };
   for (const k of ["RISA_CONFIG", "RISA_CONFIG_FOUND", "RISA_MAIN", "CLAUDE_CONFIG_DIR", VAR]) delete env[k];
@@ -291,7 +299,7 @@ describe("the headless seam: the settings file a launch writes", () => {
       const r = runGroup(process.execPath, [HEADLESS, "launch", NAME, "--resume", "--", "carry on"], {
         cwd: project,
         encoding: "utf8",
-        env: { ...env, STUB_PID: String(bg.pid) },
+        env: launchEnv(),
       });
       expect(r.status, r.stderr).toBe(0);
       expect(calls()).toEqual([{ args: ["--bg", "--resume", SESSION_ID, "carry on"], hasVar: false }]);
@@ -321,7 +329,9 @@ describe("either config form, and the reader's failures", () => {
   it("an unreadable store folder, a missing reader, a hanging or failing one: memory on, the launch goes on", () => {
     retire();
     fetchHere();
-    expect(memoryOff(project, env)).toBe(true);
+    // The reader's own wait, longer under load; the seams' launches have no knob for it (host.ts MEMORY_OFF_MS).
+    const timeoutMs = scaledWait(30_000);
+    expect(memoryOff(project, env, { timeoutMs })).toBe(true);
     chmodSync(clones, 0o000);
     try {
       expect(settingsLine("backlog")).not.toContain("autoMemoryEnabled");
@@ -337,18 +347,25 @@ describe("either config form, and the reader's failures", () => {
     };
     const said = vi.spyOn(console, "error").mockImplementation(() => {});
     const yes = reader("yes.mjs", "process.exit(0);\n");
-    expect(memoryOff(project, env, { script: yes })).toBe(true);
-    expect(memoryOff(project, env, { script: reader("no.mjs", "process.exit(2);\n") })).toBe(false);
-    expect(memoryOff(project, env, { script: join(stubs, "gone.mjs") })).toBe(false);
+    expect(memoryOff(project, env, { script: yes, timeoutMs })).toBe(true);
+    expect(memoryOff(project, env, { script: reader("no.mjs", "process.exit(2);\n"), timeoutMs })).toBe(
+      false,
+    );
+    expect(memoryOff(project, env, { script: join(stubs, "gone.mjs"), timeoutMs })).toBe(false);
     // Not retired, missing (a host layer with no backlog/) or answered: silent.
     expect(said).not.toHaveBeenCalled();
-    expect(memoryOff(project, env, { script: reader("boom.mjs", "throw new Error('x');\n") })).toBe(false);
     expect(
-      memoryOff(project, env, { script: reader("kill.mjs", "process.kill(process.pid, 'SIGKILL');\n") }),
+      memoryOff(project, env, { script: reader("boom.mjs", "throw new Error('x');\n"), timeoutMs }),
+    ).toBe(false);
+    expect(
+      memoryOff(project, env, {
+        script: reader("kill.mjs", "process.kill(process.pid, 'SIGKILL');\n"),
+        timeoutMs,
+      }),
     ).toBe(false);
     const hang = reader("hang.mjs", "process.exitCode = 0; setTimeout(() => {}, 60_000);\n");
     expect(memoryOff(project, env, { script: hang, timeoutMs: 300 })).toBe(false);
-    expect(memoryOff(null, env, { script: yes })).toBe(false);
+    expect(memoryOff(null, env, { script: yes, timeoutMs })).toBe(false);
     // A crash, a kill and a hang each leave one line naming the reader.
     const lines = said.mock.calls.map((c) => String(c[0]));
     expect(lines.map((l) => ["boom.mjs", "kill.mjs", "hang.mjs"].find((n) => l.includes(n)))).toEqual([

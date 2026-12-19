@@ -27,7 +27,10 @@ import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { alive, removeTemp, runShort, tempDir } from "../test-support/test-temp.mjs";
 
-vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
+
+/** MS as whole seconds, scaled for the load now: a child's limit or a script's wait knob. */
+const scaledSecs = (/** @type {number} */ ms) => Math.ceil(scaledWait(ms) / 1000);
 
 const LOOPS_COPY = {
   roots: [
@@ -94,7 +97,9 @@ const run = (script, args, extra = {}, cwd = project) =>
     {
       cwd,
       encoding: "utf8",
-      env: { ...env, ...extra },
+      // The launch's wait ends as the thread shows, so a long one costs nothing.
+      env: { ...env, RISA_HEADLESS_WAIT: String(scaledSecs(30_000)), ...extra },
+      limit: scaledSecs(60_000),
     },
   );
 const startCodex = (extra = {}, cwd = project) =>
@@ -130,7 +135,8 @@ const groupAlive = (pid) => {
   }
 };
 const ended = async (pid) => {
-  for (let i = 0; i < 200 && groupAlive(pid); i++) await new Promise((r) => setTimeout(r, 50));
+  const end = Date.now() + scaledWait(10_000);
+  while (groupAlive(pid) && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
   return groupAlive(pid);
 };
 const killGroup = (pid) => {
@@ -171,7 +177,6 @@ beforeAll(() => {
     RISA_MACHINE_CONFIG: machine,
     RISA_CLAUDE_BIN: join(root, "claude-stub"),
     RISA_MEMORY_SYNC: "off",
-    RISA_HEADLESS_WAIT: "5",
     FAKE_STATE: state,
     FAKE_CODEX_RECORD: join(state, "record.jsonl"),
     FAKE_CODEX_SCRIPT: join(state, "script.jsonl"),
@@ -326,10 +331,9 @@ describe("session.sh --headless --cli codex", () => {
 
   it("fails with no record, the driver and its app-server gone, when no thread id comes in time", async () => {
     cue([{ on: "thread/start", raw: [] }]);
-    const t0 = Date.now();
-    const r = startCodex({ RISA_HEADLESS_WAIT: "2" });
+    const r = startCodex({ RISA_HEADLESS_WAIT: String(scaledSecs(2_000)) });
     expect(r.status).not.toBe(0);
-    expect(Date.now() - t0).toBeLessThan(scaledWait(30_000));
+    expect(r.stderr).toContain("no thread from codex in time");
     expect(existsSync(join(sessions, `${NAME}.json`)) && record().pid).toBeFalsy();
     expect(await ended(driverPid())).toBe(false);
   });
