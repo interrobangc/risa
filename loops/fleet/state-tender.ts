@@ -24,7 +24,8 @@
 //   keeping each file's turns by size and mtime so an unchanged transcript isn't reread; a
 //   file no row of any project names this pass is dropped from it, a removed repo's or a
 //   failed scan's too (RISA-3858). ONROWS, when given, is handed the scanned rows
-//   ([project, rows][]) and the project to main checkout map, for the turn publisher.
+//   ([project, rows][]), the project to main checkout map and the projects whose config failed
+//   to load (named by their folder), for the turn publisher.
 // - takeLock(file, { release, pid, now }), lockHolder(file): the one-per-machine lock,
 //   `~/.risa/state-tender.lock` as JSON { pid, release, startedAt }, written whole then
 //   renamed under a guard folder (`<lock>.takeover`) so of two takers one wins; a dead
@@ -446,14 +447,14 @@ export function tenderFacts({
   log?: (line: string) => void;
   hubNext?: string | null;
   hubNow?: string | null;
-  onRows?: (scanned: [string, any[]][], repos: Map<string, string>) => void;
+  onRows?: (scanned: [string, any[]][], repos: Map<string, string>, unread: Set<string>) => void;
   loadConfig?: ConfigLoad;
 } = {}): Fact[] {
   const { repos, configs } = reposOf(machine, env, log, load);
   const found = sessions({ machine, repos, now, home: env.HOME || homedir() });
   const held = accounts({ machine, sessions: found, now, cache, env });
   const scanned = repoRows(repos, now, configs, activity, log);
-  onRows?.(scanned, repos);
+  onRows?.(scanned, repos, new Set([...repos.keys()].filter((project) => configs.get(project) === false)));
   const seen = new Set<string>();
   const name = machineName(env);
   const presence = scanned.flatMap(([project, rows]) => {
@@ -630,11 +631,22 @@ export async function run({
   const cache = new Map();
   // The default gather's last rows, for the turn publisher: null until a scan made them.
   // `at`, the rows' time: a turns file written after it may be a session the rows missed (RISA-4387).
-  let rows: { scanned: [string, any[]][]; dirs: Map<string, string>; at: number } | null = null;
-  const keepRows = (scanned: [string, any[]][], repos: Map<string, string>, at: number) => {
+  let rows: {
+    scanned: [string, any[]][];
+    dirs: Map<string, string>;
+    unread: Set<string>;
+    at: number;
+  } | null = null;
+  const keepRows = (
+    scanned: [string, any[]][],
+    repos: Map<string, string>,
+    unread: Set<string>,
+    at: number,
+  ) => {
     rows = {
       scanned,
       dirs: new Map([...repos].map(([project, path]) => [project, sessionsDirOf(path)])),
+      unread,
       at,
     };
   };
@@ -648,7 +660,7 @@ export async function run({
         now: at,
         cache,
         log,
-        onRows: (scanned, repos) => keepRows(scanned, repos, at),
+        onRows: (scanned, repos, unread) => keepRows(scanned, repos, unread, at),
       });
     });
   const machine = machineName(env);
@@ -740,6 +752,7 @@ export async function run({
     }
   };
   const cursors = new Map<string, Cursor>();
+  const refused = new Set<string>();
   let turnsFault = "";
   /** The scanned rows' new turns to the hub's turn log; never throws, never closes the hub. */
   const sendTurns = async () => {
@@ -751,6 +764,7 @@ export async function run({
         ...rows,
         machine,
         cursors,
+        refused,
         call: (op, args) => (OPS as Record<string, any>)[op](hubDb, args),
         log: (line) => faults.push(line),
       });

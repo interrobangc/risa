@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { connect } from "../store/hub-db.ts";
+import { HubOld, connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { publishTurns } from "./turn-publish.ts";
 import { freshHub } from "../test-support/test-hub.ts";
@@ -188,6 +188,57 @@ describe("publishTurns' gone rule", () => {
       `${pr.name}-claude 1 Strained.`,
       "thr-5 0 Racked.",
     ]);
+  });
+
+  it("keeps a session's turns, draft file and hub draft while its repo's config can't be read", async () => {
+    const pr = project();
+    writeFileSync(pr.turns, pr.line("thr-10", 0, "Racked."));
+    pr.writeDraft("thr-10", 1, "Bung");
+    await pr.scan(pr.rows);
+    writeFileSync(pr.turns, pr.line("thr-10", 0, "Racked.") + pr.line("thr-10", 1, "Topped."));
+    pr.writeDraft("thr-10", 2, "Seal");
+
+    // The scan falls back to the folder's name, its rows and folder the same.
+    const folder = `${pr.name}-folder`;
+    const out = await publishTurns({
+      scanned: [[folder, pr.rows]],
+      dirs: new Map([[folder, join(dir, pr.name, ".sessions")]]),
+      unread: new Set([folder]),
+      machine: MACHINE,
+      cursors: pr.cursors,
+      call,
+      log: () => {},
+    });
+    expect(out).toEqual({ sent: 0, failed: 0 });
+    expect(existsSync(pr.turns)).toBe(true);
+    expect(existsSync(pr.draft)).toBe(true);
+    expect(pr.asides()).toEqual([]);
+    expect(await pr.drafts()).toEqual(["thr-10 1 Bung"]);
+    expect(await db.query("select run from session_turns where project = $1", [folder])).toHaveLength(0);
+
+    // Read again, it goes on from its cursor.
+    expect(await pr.scan(pr.rows)).toEqual({ sent: 1, failed: 0 });
+    expect(await pr.drafts()).toEqual(["thr-10 2 Seal"]);
+  });
+
+  it("logs a session's refused draft clear once, though a later session of its name is refused again", async () => {
+    const pr = project();
+    const lines = /** @type {string[]} */ ([]);
+    const refused = /** @type {Set<string>} */ (new Set());
+    let clears = 0;
+    const old = async (/** @type {string} */ op, /** @type {any} */ args) => {
+      if (op !== "turns.draft") return call(op, args);
+      clears++;
+      throw new HubOld(0);
+    };
+    const opts = { call: old, refused, log: (/** @type {string} */ l) => lines.push(l) };
+    for (const run of ["thr-11", "thr-12"]) {
+      writeFileSync(pr.turns, pr.line(run, 0, "Racked."));
+      expect(await pr.scan(pr.rows, opts)).toEqual({ sent: 1, failed: 0 });
+      expect(await pr.scan([], opts)).toEqual({ sent: 0, failed: 0 });
+    }
+    expect(clears).toBe(2);
+    expect(lines).toHaveLength(1);
   });
 
   it("ends a removed repo's cursors with its folder deleted too, and no failure repeats", async () => {
