@@ -11,7 +11,7 @@ import { quarantineCheckHook } from "../loops/config/hooks.ts";
 import { hasContextClaim, hotPrefixes } from "../loops/context-map.ts";
 import { refreshStatuses } from "./backlog-shared.ts";
 import { write } from "./backlog-store-commit.ts";
-import { followRedirect, registryFacts, repoMap } from "./backlog-topics.ts";
+import { followRedirect, registryFacts, repoMap, topicRefusal } from "./backlog-topics.ts";
 import { by } from "./backlog-filing.ts";
 import type { BacklogRun } from "./backlog-context.ts";
 import type { Opts } from "./backlog-filing.ts";
@@ -73,7 +73,17 @@ export async function ciFile(run: BacklogRun, opts: Opts): Promise<void> {
           ...ctx(),
         });
         // A flake or failure into a topic the project redirects lands in its target (RISA-4346).
-        followRedirect(run, item);
+        const to = followRedirect(run, item);
+        // A target that takes no work (finished, or no row): the find is kept in the inbox (RISA-4535).
+        const why = to && topicRefusal(run, b.preamble, to);
+        if (why) {
+          item.prd = "";
+          item.status = "inbox";
+          fmt.addNote(item, {
+            text: `Filed without a topic: the project redirects ${f.prd} to ${to} (backlog.redirects), but ${why}`,
+            ...ctx(),
+          });
+        }
         return item;
       },
       // ci/filing.mjs's items are the backlog's (format.ts), seen through the fields it reads.
