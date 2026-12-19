@@ -4,6 +4,21 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.27.8
+
+### Changes a project may need to act on
+
+- **`rm` finishes interrupted removals:** `rm` gives back the slot, service copies and dev server of a worktree already gone, and restores files its own cut-off removal had deleted, then goes on without `--force`; an edit or a new file still makes it refuse. A project does nothing. (RISA-4610)
+- **`rm` checks hidden files:** `rm`'s checks now see files that git's config hides. A project does nothing. (RISA-4610)
+
+### Other changes
+
+- **Timed-out launches keep live planners:** when a launch is killed at its limit, the dispatcher looks for a session in the worktree and adopts it, removing the worktree only when none is there; a late adoption clears the failed launch's count. (RISA-4610)
+- **Cut-off removals are resumed:** a later tick resumes a removal cut off part way, which has a longer limit and counts as no planner meanwhile; the dispatcher runs `rm` for a worktree already gone before clearing the record. (RISA-4610)
+- **Session and removal records:** a start no longer clears the earlier session's end, only a failed launch's record names no pid, and an undone start is marked as being removed only once `rm`'s checks pass. (RISA-4610)
+
+## v0.27.7
+
 ### Changes a project may need to act on
 
 - **Codex reviews every PR, as a setting per type:** `risa pr` now asks Codex on topic waves too, beside their own code review, and `land` waits for its clean verdict on them. `codexReview.topic`, `.fixTopic` and `.hotfix` (`true` or `false`, all on by default) turn a type off, in the project's config or in `~/.risa/machine.json`; the project's value wins. A type turned off lands on the code skeptic's go, with no `--no-review`. A topic wave with Codex out of credits or with no environment lands on its code review alone. A project whose repo Codex doesn't review sets `"codexReview": { "topic": false }`, or its topic waves wait for a verdict that never comes; any other does nothing. Set the key only once every project on the machine pins a release that reads it. (RISA-4567)

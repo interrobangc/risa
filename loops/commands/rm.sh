@@ -126,16 +126,31 @@ dir=$loops/$name
 release_services() {
   node "$(dirname "$0")/../config/service-release.ts" "$main" "$dir" || echo "rm: couldn't release $name's service copies" >&2
 }
+# What a removal cut off just after the folder went can leave (RISA-4610): its service copies, its
+# slot and its recorded dev server.
+release_left() {
+  release_services
+  release_slot "$name"
+  serve_stop_recorded "$name" || true
+}
 gone=""
 if [[ -d $dir ]]; then
+  # A removal cut off part way may have deleted the worktree's own .git link (RISA-4610): git puts it
+  # back for a worktree it still lists. Without it git would read the main checkout from here.
+  if [[ ! -e $dir/.git ]]; then
+    listed=$(git -C "$main" worktree list --porcelain)
+    if grep -qxF "worktree $(cd "$dir" && pwd -P)" <<<"$listed"; then
+      git -C "$main" worktree repair >/dev/null 2>&1 || true
+      [[ -e $dir/.git ]] || die "rm: $name's worktree has lost its .git link and git couldn't repair it; nothing was removed"
+    fi
+  fi
   branch=$(git -C "$dir" branch --show-current)
 elif git -C "$main" rev-parse --verify --quiet "refs/heads/$prd_prefix$name" >/dev/null; then
   gone=1 branch=$prd_prefix$name
   [[ -z $replan ]] || die "rm --replan: $name has no worktree at $dir (run \`$(tool_command prd) start $name\` first)"
-  [[ -n $registry ]] || die "rm: $name has no worktree at $dir, and with --no-registry there is nothing else to do"
+  [[ -n $registry ]] || { release_left; die "rm: $name has no worktree at $dir, and with --no-registry there is nothing else to do"; }
 else
-  release_services
-  serve_stop_recorded "$name" || true
+  release_left
   echo "no worktree at $dir" >&2; exit 1
 fi
 # A store topic's planner checkout, detached at the trunk (commands/new.sh plan, RISA-1280): no
@@ -143,6 +158,26 @@ fi
 # are a plan/ worktree's.
 detached_plan=""
 [[ -n $gone || -n $branch || $name != plan-* ]] || detached_plan=${name#plan-}
+# Its session record (.loops/.sessions/<record>.json), if it has one.
+case $branch in
+  "$prd_prefix"*) record=prd-${branch#"$prd_prefix"} ;;
+  "$plan_prefix"*) record=plan-${branch#"$plan_prefix"} ;;
+  "$hotfix_prefix"*) record=hotfix-${branch#"$hotfix_prefix"} ;;
+  *) record="" ;;
+esac
+[[ -z $detached_plan ]] || record=plan-$detached_plan
+# An earlier removal of it cut off part way (RISA-4610: its record still marked removing, below):
+# the tracked files git had deleted are put back from the index, so every step reads a whole
+# worktree and git's own check still guards the removal. Only when deletions are all that differs:
+# an edit or a new file is somebody's work, and refuses as ever.
+if [[ -z $gone && -z $force && -n $record && -f $loops/.sessions/$record.json ]]; then
+  changes=$(git -C "$dir" status --porcelain --untracked-files=normal)
+  if [[ -n $changes ]] && ! grep -qv '^ D ' <<<"$changes" &&
+    [[ -n $(RISA_SESSIONS_DIR=$loops/.sessions node "$(dirname "$0")/../sessions/sessions.ts" get "$record" removing) ]]; then
+    git -C "$dir" ls-files -z --deleted | git -C "$dir" checkout-index -z --stdin
+    echo "rm: an earlier removal of $name was cut off; finishing it ($(wc -l <<<"$changes" | tr -d ' ') file(s) it had deleted put back first)"
+  fi
+fi
 # With inbox.planning (the plan's home, backlog/plan-home.ts), the worktree's topic and
 # its pulled copy's state (`plans status`: saved, unsaved: <kinds>, or in the repo).
 planning="" plan_topic="" plan_status=""
@@ -169,7 +204,7 @@ if [[ -n $replan ]]; then
   [[ -z $keep ]] || die "rm --replan: not with --keep-branch (the merged branch goes)"
 fi
 
-if [[ -z $gone && -z $force && -n $(git -C "$dir" status --porcelain) ]]; then
+if [[ -z $gone && -z $force && -n $(git -C "$dir" status --porcelain --untracked-files=normal) ]]; then
   echo "$dir has uncommitted changes (commit them, or pass --force)" >&2; exit 1
 fi
 # A store topic's pulled copy with edits not saved to the store: no flag drops them, --force neither.
@@ -194,13 +229,6 @@ fi
 # itself once it's done, as prd end would. Any other caller is refused,
 # with the line to run from the main checkout instead (and prd end with
 # it for a prd/ or plan/ worktree's caller under a claude with no record).
-case $branch in
-  "$prd_prefix"*) record=prd-${branch#"$prd_prefix"} ;;
-  "$plan_prefix"*) record=plan-${branch#"$plan_prefix"} ;;
-  "$hotfix_prefix"*) record=hotfix-${branch#"$hotfix_prefix"} ;;
-  *) record="" ;;
-esac
-[[ -z $detached_plan ]] || record=plan-$detached_plan
 end_self=""
 here=$(pwd -P 2>/dev/null || true) real_dir=""
 [[ -n $gone ]] || real_dir=$(cd "$dir" && pwd -P)

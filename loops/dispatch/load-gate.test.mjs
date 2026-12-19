@@ -20,7 +20,7 @@ import {
 import { basename, dirname, join } from "node:path";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
-import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   CLAIM_MAX_MS,
   LOCK,
@@ -40,7 +40,9 @@ import {
 import { countLiveSlices, readSlices } from "./slice-budget.ts";
 import { TABLE_FILE as CI_TABLE_FILE } from "../../ci/test-times.mjs";
 import { TEST_TIMES } from "../landing/codex-review.ts";
+import { useCompileCache } from "../test-support/compile-cache.ts";
 import { stubHookConfig } from "../test-support/config-fixture.mjs";
+import { BASE, STEEP, scaledWait } from "../test-support/test-limits.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const LOOPS = new URL("..", import.meta.url).pathname;
@@ -238,6 +240,14 @@ const PLAN = `# Plan: T
 Stack: no · Reads: none · Tests: unit
 `;
 
+// A spawned script's backstop, in seconds: the longest limit a case can have, so the case's own
+// limit always ends it first, by name (the group is stopped as the case ends).
+const LIMIT = (BASE.testTimeout * STEEP.max) / 1000;
+
+// A start is a dozen node starts, most of each one's time spent compiling (RISA-4601): the file
+// shares one compile cache, warmed in beforeAll, unless the run gave every test one (CI's).
+const compileCache = process.env.NODE_COMPILE_CACHE ? () => ({}) : useCompileCache();
+
 describe("the scripts that wait or warn", () => {
   let root, main, loops, loadFile, env;
   const git = (cwd, ...a) =>
@@ -250,7 +260,7 @@ describe("the scripts that wait or warn", () => {
     const child = spawnGroup(
       script.endsWith(".sh") ? "bash" : process.execPath,
       [join(main, "loops", script), ...args],
-      { cwd: main, env: { ...env, ...extra }, limit: 60 },
+      { cwd: main, env: { ...env, ...extra }, limit: LIMIT },
     );
     let out = "";
     child.stdout?.on("data", (d) => (out += d));
@@ -265,7 +275,7 @@ describe("the scripts that wait or warn", () => {
   const run = (script, args, extra = {}) => start(script, args, extra).done;
   // Wait on a state, never a fixed sleep (a loaded runner can take seconds to
   // get a script as far as its first load read).
-  const until = async (ok, what, ms = 15_000) => {
+  const until = async (ok, what, ms = scaledWait(15_000)) => {
     for (const t0 = Date.now(); !ok(); await new Promise((r) => setTimeout(r, 50)))
       if (Date.now() - t0 > ms) throw new Error(`timed out waiting for ${what}`);
   };
@@ -286,7 +296,7 @@ describe("the scripts that wait or warn", () => {
     git(main, "worktree", "prune");
   };
 
-  beforeAll(() => {
+  beforeAll(async () => {
     root = realpathSync(tempDir("load-gate-sh-"));
     main = join(root, "repo");
     loops = join(main, ".loops");
@@ -298,7 +308,18 @@ describe("the scripts that wait or warn", () => {
     mkdirSync(nvm);
     writeFileSync(join(bin, "pnpm"), "#!/usr/bin/env bash\nexit 0\n");
     writeFileSync(join(bin, "lsof"), "#!/usr/bin/env bash\nexit 1\n");
-    for (const f of ["pnpm", "lsof"]) chmodSync(join(bin, f), 0o755);
+    // The headless launch comes last in a start, after the waits these cases are about, and took
+    // half its time (RISA-4601): stubbed, but with REAL_LAUNCH, which one case sets. NO_PARTS stubs
+    // status's parts, for the cases that read only the line ls.sh prints itself.
+    writeFileSync(
+      join(bin, "node"),
+      `#!/usr/bin/env bash
+if [[ -z \${REAL_LAUNCH:-} && \${1:-} == */sessions/slice-session.ts && \${2:-} == start ]]; then exit 0; fi
+if [[ -n \${NO_PARTS:-} && \${1:-} == */status-extra.ts ]]; then exit 0; fi
+exec '${process.execPath}' "$@"
+`,
+    );
+    for (const f of ["pnpm", "lsof", "node"]) chmodSync(join(bin, f), 0o755);
     writeFileSync(join(nvm, "nvm.sh"), "nvm() { :; }\n");
     env = {
       ...process.env,
@@ -320,6 +341,7 @@ describe("the scripts that wait or warn", () => {
       RISA_MAX_SLICES: "",
       RISA_CHECK_SLOTS: "",
       RISA_SLICE_WAIT: "",
+      ...compileCache(root),
     };
     execFileSync("git", ["init", "-q", "-b", "dev", main]);
     for (const [k, v] of [
@@ -335,7 +357,8 @@ describe("the scripts that wait or warn", () => {
     copyLoopsFolders(join(main, "loops"));
     // The stack and test DB hooks: the sample project's stub.
     env.RISA_CONFIG = stubHookConfig(main);
-    writeFileSync(join(main, ".gitignore"), ".loops/\n.env\n.env.*\n.postgres/\n");
+    // The scripts run from main's loops/, so it isn't committed: each worktree would check it out.
+    writeFileSync(join(main, ".gitignore"), "loops/\n.loops/\n.env\n.env.*\n.postgres/\n");
     mkdirSync(join(main, "plans"));
     writeFileSync(join(main, "plans/t-plan.md"), PLAN);
     git(main, "add", ".");
@@ -345,6 +368,10 @@ describe("the scripts that wait or warn", () => {
     mkdirSync(join(main, "web"), { recursive: true });
     writeFileSync(join(main, "db/.env"), 'DATABASE_URL="x"\nSEED_USER_PASSWORD="pw-fictional"\n');
     writeFileSync(join(main, "web/.env"), 'BETTER_AUTH_URL="x"\nCRON_SECRET="s"\n');
+    const warm = await run("commands/new.sh", ["slice", "t", "1"]);
+    expect(warm.status, warm.out).toBe(0);
+    fresh("t-1");
+    git(main, "branch", "-D", "slice/t/1");
   });
   afterAll(() => removeTemp(root));
 
@@ -415,28 +442,23 @@ describe("the scripts that wait or warn", () => {
     }
   });
 
-  it("a slice start waits for nothing with RISA_LOAD_GATE=off or RISA_LEASES=off", async () => {
+  it.each(["RISA_LOAD_GATE", "RISA_LEASES"])("a slice start waits for nothing with %s=off", async (name) => {
     busy();
     try {
-      for (const extra of [{ RISA_LOAD_GATE: "off" }, { RISA_LEASES: "off" }]) {
-        try {
-          const r = await run("commands/new.sh", ["slice", "t", "1"], {
-            ...extra,
-            RISA_SLICE_LOAD_WAIT: "30",
-          });
-          expect(r.status, r.out).toBe(0);
-          expect(r.out).not.toMatch(/busy|Gave up waiting/);
-        } finally {
-          fresh("t-1");
-        }
-      }
+      const r = await run("commands/new.sh", ["slice", "t", "1"], {
+        [name]: "off",
+        RISA_SLICE_LOAD_WAIT: "30",
+      });
+      expect(r.status, r.out).toBe(0);
+      expect(r.out).not.toMatch(/busy|Gave up waiting/);
     } finally {
       quiet();
+      fresh("t-1");
     }
   });
 
   it("is off in the tooling tests' shared env (vitest.config.ts), so their slice starts never poll", async () => {
-    // The start itself with RISA_LOAD_GATE=off is the case above's.
+    // The start itself with RISA_LOAD_GATE=off is a case above's.
     expect(process.env.RISA_LOAD_GATE).toBe("off");
   });
 
@@ -576,12 +598,18 @@ describe("the scripts that wait or warn", () => {
     const sleeper = spawn("sleep", ["300"]);
     try {
       liveSlice("v-1", "v", 1, sleeper);
-      const extra = { RISA_MAX_SLICES: max, RISA_SLICE_WAIT: wait };
+      // The start below the budget is the whole one, its headless launch reached and not stubbed.
+      const launch = more.length ? "" : "1";
+      const extra = { RISA_MAX_SLICES: max, RISA_SLICE_WAIT: wait, REAL_LAUNCH: launch };
       const r = await run("commands/new.sh", ["slice", "t", "1", ...more], extra);
       expect(r.status, r.out).toBe(0);
       if (more.length) expect(r.out).toMatch(/waiting up to 0s for a slot before slice t-1/);
       else expect(r.out).not.toMatch(/live slices|slice slot/);
-      if (!more.length) expect(existsSync(join(loops, "t-1"))).toBe(true);
+      if (!more.length) {
+        expect(existsSync(join(loops, "t-1"))).toBe(true);
+        // The fixture has no prompt texts, so the launch ends there, never at a real session.
+        expect(r.out).toMatch(/^headless launch failed: prompt\.sh slice t 1 exited/m);
+      }
     } finally {
       sleeper.kill();
       dropSlice("v-1");
@@ -599,23 +627,31 @@ describe("the scripts that wait or warn", () => {
     expect(existsSync(join(loops, "w"))).toBe(true);
   });
 
-  it("pnpm prd status prints the load against the threshold", async () => {
+  describe("pnpm prd status", () => {
     // commands/status-extra.ts, which prints the line (RISA-4483), reaches the backlog's and CI's modules.
-    const added = ["backlog", "ci"].map((dir) => join(main, dir)).filter((dir) => !existsSync(dir));
-    onTestFinished(() => added.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
-    for (const dir of added)
-      cpSync(join(LOOPS, "..", basename(dir)), dir, {
-        recursive: true,
-        filter: (src) => !src.endsWith(".test.mjs"),
-      });
-    busy();
-    let r = await run("commands/cli.ts", ["status"]);
-    expect(r.out).toContain(
-      "load gate: 5-minute load 9 over 4 (RISA_LOAD_BUSY): BUSY, checks wait up to 600s, slice starts don't wait",
-    );
-    quiet();
-    r = await run("commands/cli.ts", ["status"]);
-    expect(r.out).toContain("load gate: 5-minute load 1 against 4 (RISA_LOAD_BUSY): not busy");
+    let added = [];
+    beforeAll(() => {
+      added = ["backlog", "ci"].map((dir) => join(main, dir)).filter((dir) => !existsSync(dir));
+      for (const dir of added)
+        cpSync(join(LOOPS, "..", basename(dir)), dir, {
+          recursive: true,
+          filter: (src) => !src.endsWith(".test.mjs"),
+        });
+    });
+    afterAll(() => added.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
+
+    // The script itself: the front door's run is the stored cap's case below. A quiet load's line is
+    // sayGate's, above.
+    it("prints a busy load against the threshold", async () => {
+      busy();
+      try {
+        expect((await run("commands/ls.sh", [])).out).toContain(
+          "load gate: 5-minute load 9 over 4 (RISA_LOAD_BUSY): BUSY, checks wait up to 600s, slice starts don't wait",
+        );
+      } finally {
+        quiet();
+      }
+    });
   });
 
   // The cap is lib.sh's (max_prds, prd_count): read by sourcing it, one bash and no node, and a
@@ -631,30 +667,38 @@ describe("the scripts that wait or warn", () => {
         "cap",
         join(main, "loops/shared/lib.sh"),
       ],
-      { cwd: main, env: { ...env, ...extra }, encoding: "utf8", limit: 60 },
+      { cwd: main, env: { ...env, ...extra }, encoding: "utf8", limit: LIMIT },
     );
     expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
     return String(r.stdout).trim();
   };
   const refusedStart = (name, extra = {}) => run("commands/new.sh", ["prd", name], extra);
 
-  it("pnpm prd start and status default to a cap of four, and RISA_MAX_PRDS overrides it", async () => {
+  it("pnpm prd start and status default to a cap of four", async () => {
     fresh("w");
-    for (const n of ["c1", "c2", "c3"])
-      git(main, "worktree", "add", "-q", "-b", `prd/${n}`, join(loops, n), "dev");
+    const names = ["c1", "c2", "c3", "c4"];
+    for (const n of names) git(main, "worktree", "add", "-q", "-b", `prd/${n}`, join(loops, n), "dev");
     try {
-      expect(cap()).toBe("3 4 default");
-      const low = await refusedStart("e", { RISA_MAX_PRDS: "3" });
-      expect(low.status).toBe(1);
-      expect(low.out).toContain("already 3 PRD worktrees (cap 3;");
-      git(main, "worktree", "add", "-q", "-b", "prd/d", join(loops, "d"), "dev");
-      expect((await run("commands/cli.ts", ["status"])).out).toContain("PRD worktrees: 4 of 4");
+      expect(cap()).toBe("4 4 default");
+      expect((await run("commands/ls.sh", [], { NO_PARTS: "1" })).out).toContain("PRD worktrees: 4 of 4");
       const fifth = await refusedStart("e");
       expect(fifth.status).toBe(1);
       expect(fifth.out).toContain("already 4 PRD worktrees (cap 4;");
-      expect(cap({ RISA_MAX_PRDS: "5" })).toBe("4 5 RISA_MAX_PRDS");
     } finally {
-      for (const n of ["c1", "c2", "c3", "d"]) fresh(n);
+      for (const n of names) fresh(n);
+    }
+  });
+
+  it("RISA_MAX_PRDS overrides the default cap", async () => {
+    fresh("w");
+    git(main, "worktree", "add", "-q", "-b", "prd/m1", join(loops, "m1"), "dev");
+    try {
+      const low = await refusedStart("e", { RISA_MAX_PRDS: "1" });
+      expect(low.status).toBe(1);
+      expect(low.out).toContain("already 1 PRD worktrees (cap 1;");
+      expect(cap({ RISA_MAX_PRDS: "5" })).toBe("1 5 RISA_MAX_PRDS");
+    } finally {
+      fresh("m1");
     }
   });
 
@@ -663,7 +707,7 @@ describe("the scripts that wait or warn", () => {
     for (const n of ["k1", "k2"]) git(main, "worktree", "add", "-q", "-b", `prd/${n}`, join(loops, n), "dev");
     writeFileSync(join(loops, ".prd-cap"), "2\n");
     try {
-      expect((await run("commands/cli.ts", ["status"], { RISA_MAX_PRDS: "5" })).out).toContain(
+      expect((await run("commands/cli.ts", ["status"], { RISA_MAX_PRDS: "5", NO_PARTS: "1" })).out).toContain(
         "PRD worktrees: 2 of 2 (pnpm prd dispatch --cap)",
       );
       const third = await refusedStart("e", { RISA_MAX_PRDS: "5" });

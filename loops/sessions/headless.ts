@@ -568,7 +568,7 @@ export function stopDirs(recordDir: string | undefined, accountDirs: string[], h
 }
 
 /** The machine config's account folders (`~/…` under HOME); none without a machine config (or one that doesn't read). */
-function accountDirs(): string[] {
+export function accountDirs(): string[] {
   try {
     const home = dirname(defaultHome());
     return accountsOf(loadMachineConfig()).map((a) =>

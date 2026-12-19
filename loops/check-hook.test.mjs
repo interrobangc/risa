@@ -13,40 +13,39 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { checkProjects, failedFiles, slowestFiles, unhandledError } from "./check-tooling.ts";
 import { sampleData } from "./sample-project/repo.mjs";
 import {
-  hookAt,
-  hookBox,
-  makeRepo,
+  makeTemplate,
   named,
+  packRepo,
   stubVitest,
   TOOLS,
+  useHookCases,
   words,
 } from "./test-support/check-hook-fixture.ts";
-import { copyFixture, removeTemp, runShort } from "./test-support/test-temp.mjs";
+import { runShort } from "./test-support/test-temp.mjs";
 
 /** @typedef {{ onTestFinished: (fn: () => void) => void }} Context */
 
-const { root } = hookBox("check-hook.sh");
+const { root, lane: copyOf, warm } = useHookCases("check-hook.sh");
 // Each template is a folder holding one repo, "repo": the sample (`main`), the slice one (`own`)
 // and the loaded-check one (`fit`).
 const template = (/** @type {string} */ kind) => join(root, kind);
 beforeAll(() => {
   const repo = join(template("main"), "repo");
-  makeRepo(repo, { files: sampleData() });
+  makeTemplate(repo, { files: sampleData() });
   stubVitest(repo);
+  packRepo(repo);
+  warm(template("main"), ["slice", "abc123", "1"]);
 });
 
 /**
  * A case's own copy of KIND's template (`dir`, its repo at `repo`, the hook's `state`), removed
  * when it ends, and `hook`, which runs check-hook.sh in it from CWD (the repo by default).
  */
-const lane = (/** @type {Context} */ { onTestFinished }, kind = "main") => {
-  const dir = copyFixture(template(kind), "check-hook-", ["repo"]);
-  onTestFinished(() => removeTemp(dir));
-  const box = hookAt("check-hook.sh", dir);
-  const repo = join(dir, "repo");
+const lane = (/** @type {Context} */ context, kind = "main") => {
+  const { dir, repo, state, hookAsync } = copyOf(context, template(kind));
   const hook = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ extra = {}, cwd = repo) =>
-    box.hookAsync(args, extra, cwd, repo, onTestFinished);
-  return { dir, repo, state: box.state, hook };
+    hookAsync(args, extra, cwd, repo, context.onTestFinished);
+  return { dir, repo, state, hook };
 };
 
 describe.concurrent("check-hook.sh", () => {
@@ -181,11 +180,12 @@ describe.concurrent("the tooling step after the slice's own check (RISA-1015)", 
   beforeAll(() => {
     const own = join(template("own"), "repo");
     // The Check file committed: one the commit doesn't hold fails the check (RISA-3170).
-    makeRepo(own, { files: { ...sampleData(), "work/plans/t-plan.md": PLAN, "loops/a.test.mjs": "" } });
+    makeTemplate(own, { files: { ...sampleData(), "work/plans/t-plan.md": PLAN, "loops/a.test.mjs": "" } });
     const cfg = JSON.parse(readFileSync(join(own, "risa.json"), "utf8"));
     Object.assign(cfg.commands, { staticCheck: "true", testFile: "echo test file:" });
     writeFileSync(join(own, "risa.json"), JSON.stringify(cfg));
     stubVitest(own);
+    packRepo(own);
     // A stub pnpm on the PATH, for slice 5's command: it says how it ran and
     // exits $STUB_PNPM_EXIT.
     mkdirSync(join(root, "bin"), { recursive: true });
@@ -396,7 +396,7 @@ describe.concurrent("a loaded slice check runs every test file the slice changed
     ].join("\n");
     const plan =
       "# T plan\n\n## Slice 3: a Check file\n\nStack: no · Reads: a · Tests: unit · Check: src/c.test.mjs\n";
-    makeRepo(fit, {
+    makeTemplate(fit, {
       files: {
         ...sampleData(),
         "work/plans/t-plan.md": plan,
@@ -424,6 +424,7 @@ describe.concurrent("a loaded slice check runs every test file the slice changed
     for (const f of NEW) writeFileSync(join(fit, f), "// a new test\n");
     git("add", "-A");
     git("commit", "-qm", "the slice");
+    packRepo(fit);
   });
   const run = async (/** @type {Context} */ context, /** @type {string} */ load) => {
     const { dir, state, hook } = lane(context, "fit");

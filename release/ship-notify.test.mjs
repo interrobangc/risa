@@ -15,6 +15,7 @@ import {
   SHIP_LIMIT,
   VERSION,
   asksIn,
+  clone,
   git,
   gitIn,
   home,
@@ -25,6 +26,15 @@ import {
   sample,
   smoke,
 } from "./ship-smoke-fixture.mjs";
+
+// A maintenance run in the background makes and removes .git/objects/maintenance.lock, which fails
+// a copy of the repo under way (RISA-4599).
+it("keeps automatic gc and maintenance off in the copied template, its copies and the clone", () => {
+  for (const dir of [join(root, "template"), repo, join(root, "old"), clone]) {
+    expect(gitIn(dir, "config", "--local", "gc.auto"), dir).toBe("0");
+    expect(gitIn(dir, "config", "--local", "maintenance.auto"), dir).toBe("false");
+  }
+});
 
 describe("notify", () => {
   it(
