@@ -8,7 +8,7 @@ import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadConfig, planningStore } from "../loops/config/config.ts";
 import { SAMPLE_CONFIG } from "../loops/sample-project/repo.mjs";
-import { BRANCH } from "./inbox-store-read.ts";
+import { BRANCH, WRITE_LOCK } from "./inbox-store-read.ts";
 import { storeFor } from "./inbox-store-write.ts";
 import { planHome, planPath, planText, storeTopics, writePlans } from "./plan-home.ts";
 
@@ -158,6 +158,23 @@ describe("writePlans", () => {
     expect(commits()).toBe(before + 1);
     expect(touched(sha)).toEqual(["sample/t-history.md", "sample/t-plan.md"]);
     expect(planText(planned(), root, "t", "plan", { env })).toBe("# Plan\n");
+  });
+
+  it("blocked by a held write lock, says what it waits on and gives up within its bound (RISA-4556)", () => {
+    store().write("sample/t-plan.md", () => "# Plan\n", "plan", { log: quiet });
+    const before = commits();
+    const lock = join(store().dir, WRITE_LOCK);
+    mkdirSync(lock);
+    const logged = [];
+    const blocked = () =>
+      writePlans(planned(), "t", () => ({ plan: "# New\n" }), "m", {
+        env,
+        log: (line) => logged.push(line),
+        lockWaitMs: 300,
+      });
+    expect(blocked).toThrow(`the inbox store is locked (${lock})`);
+    expect(logged).toEqual([expect.stringContaining(`waiting on the inbox store's write lock (${lock})`)]);
+    expect(commits()).toBe(before);
   });
 
   it("throws without the setting", () => {

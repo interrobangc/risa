@@ -7,7 +7,8 @@
 // and rebuilt on the new tip, TRIES times in all; then it fails, naming git's last push
 // error, and nothing was written. A write holds a lock folder in the clone (`write.lock`,
 // backlog/lock.ts's withLock) across its fetch, edit and push, so this machine's writers
-// queue instead of racing each other (RISA-1295). A write that fails once its edit ran
+// queue instead of racing each other (RISA-1295); a wait on it past 5 s is logged, and at 20 s
+// it fails naming the lock (RISA-4556). A write that fails once its edit ran
 // saves the edited files under storeRoot's `unwritten/` and its error names that folder,
 // the store and the git step it stopped at, so a note is never lost (RISA-3110).
 //
@@ -62,6 +63,8 @@ export interface WriteOpts {
   sleep?: (ms: number) => void;
   random?: () => number;
   input?: string;
+  /** How long to wait for the clone's write lock (default: lock.ts's 20 s). */
+  lockWaitMs?: number;
 }
 
 /** The edit a write builds: the new texts, the files they change, and the commit message. */
@@ -322,7 +325,15 @@ export function storeFor(
           writing.delete(dir);
         }
       },
-      { Error: StoreError },
+      {
+        Error: StoreError,
+        what: "nothing was written: the inbox store",
+        waitMs: opts.lockWaitMs,
+        onWait: () =>
+          (opts.log ?? console.error)(
+            `waiting on the inbox store's write lock (${join(dir, WRITE_LOCK)}): another write on this machine holds it`,
+          ),
+      },
     );
   };
   return {
