@@ -1210,6 +1210,37 @@ describe("a short check goes ahead of long ones short of the age bound (RISA-151
     await Promise.all([...held, land, short].map((h) => h.exit));
   });
 
+  it("gives a holder and a waiter that record no usual time the recorded checks', and a typecheck their static step's (RISA-4218)", async () => {
+    const log = join(root, "usual-times.log");
+    const row = (secs, exit, fixed) =>
+      `2026-11-01T10:00:00Z\tw\tslice/w/1\tslice\twhy\t${secs}\t1\t1\t${exit}\t5\t9\t0\t\t\t\t\tok\tstatic:${fixed},unit:9`;
+    // The failed run counts for nothing: medians 300 s and 60 s.
+    writeFileSync(
+      log,
+      [row(200, 0, 50), row(300, 0, 60), row(400, 0, 70), row(9000, 1, 9000)].join("\n") + "\n",
+    );
+    const extra = {
+      [ROOT_VAR]: join(root, "usual", "leases"),
+      RISA_CHECK_LOG: log,
+      RISA_CHECK_SLOTS: "1",
+      RISA_CHECK_SHORT_SLOTS: "0",
+    };
+    const h = await hold("check", "stress", extra);
+    const land = start(["hold", "check", "--label", "unsynced typecheck of prd/w"], {
+      ...extra,
+      [PRIORITY_VAR]: "1",
+    });
+    await until(() => land.err.includes("Expected wait"));
+    const slice = start(["hold", "check", "--label", "slice"], { ...extra, [EXPECT_VAR]: "100" });
+    await until(() => slice.err.includes("Expected wait"));
+    expect(slice.err).toMatch(
+      /Waiting behind lease 1, \S+ \(\d+m\d\ds left of its usual 5m00s by recent checks\); then 1 waiter\(s\) ahead: \S+ \(usual 1m00s by recent checks\); place 2 of 2 in the queue\. Expected wait: about [56]m\d\ds\./,
+    );
+    for (const p of [slice, land]) p.child.kill("SIGTERM");
+    h.child.stdin.end();
+    await Promise.all([h, land, slice].map((p) => p.exit));
+  });
+
   it("queues a longer check behind a shorter one queued first, counting it in the wait and naming its place (RISA-4040)", async () => {
     const extra = { RISA_SJFAGE_SLOTS: "1" };
     const h = await hold("sjfage", "holder", { ...extra, [EXPECT_VAR]: "100" });

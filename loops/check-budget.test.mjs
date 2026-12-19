@@ -451,12 +451,19 @@ describe("check-budget.ts CLI", () => {
 
 describe("expectedSeconds (the check lease's queue, RISA-1516)", () => {
   const q = { mode: "slice", branch: "slice/short/4", worktree: "short-4" };
-  it("is the median of the same topic's passing runs when it has two, else of all with three, else null", () => {
+  it("is the median of the same topic's passing runs when it has two, else of all with three", () => {
     const long = runs([300, 320, 340], { branch: "slice/long/1" });
     expect(expectedSeconds(long, q)).toBe(320);
     expect(expectedSeconds([...long, ...runs([60, 80], { branch: "slice/short/2" })], q)).toBe(70);
-    expect(expectedSeconds(long.slice(0, 2), q)).toBeNull();
     expect(expectedSeconds(runs([60, 80], { exit: 1, branch: "slice/short/2" }), q)).toBeNull();
+  });
+  it("with no time of its own is the recorded checks' of its kind: its mode and branch kind, else its mode (RISA-4218)", () => {
+    const tooling = { stepTimes: [{ step: "tooling", seconds: 100 }] };
+    const other = runs([300, 320], { branch: "slice/long/1", ...tooling });
+    const prd = runs([900], { branch: "prd/long" });
+    expect(expectedSeconds([...other, ...prd], { ...q, steps: ["static"] })).toBe(310);
+    expect(expectedSeconds(prd, { ...q, steps: ["static"] })).toBe(900);
+    expect(expectedSeconds(runs([900], { mode: "full" }), q)).toBeNull();
   });
   it("is at least the samples' seconds a test file times the files to run", () => {
     const r = runs([60, 80], { branch: "slice/short/2", filesRun: 10 });
