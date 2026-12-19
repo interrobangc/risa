@@ -4,9 +4,16 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { sampleData } from "./sample-project/repo.mjs";
 import { hookBox, makeRepo, named } from "./test-support/check-hook-fixture.ts";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { runGroup, runShort } from "./test-support/test-temp.mjs";
 
 const { hook, root } = hookBox("check-hook.sh");
+
+// A whole `risa check` takes 14-18 s on a Mac at a load of 8-12, and over twice that when it slows, so
+// its cases get three times a case's limit, and its group three quarters of that in whole seconds. Both
+// are scaled once, as the file loads: a load rising later never takes the group's past the case's.
+const CASE_LIMIT = scaledWait(3 * BASE.testTimeout);
+const LIMIT = Math.floor((CASE_LIMIT * 3) / 4 / 1000);
 
 describe("a slice check runs the doc budget as land does (RISA-1512)", () => {
   // A sample repo whose docBudget hook stands in for a project's: in land mode it
@@ -151,8 +158,9 @@ describe("a slice check runs the doc budget as land does (RISA-1512)", () => {
 // breach fails at once with every check slot held, never after a queue, and still logs
 // its line. A sample repo with the docBudget stub above (20 B), a prd worktree's slice
 // worktree (.loops/x-1, part/x/1) growing docs/x.md past it; its one check slot held
-// by a lease.sh hold, a watcher writing down any waiter queued for it meanwhile.
-describe("the doc budget before the check lease (RISA-3445)", () => {
+// by a lease.sh hold. A take marks itself in the lease's .waiting folder before its first
+// try and drops only its own mark, so the folder, removed once the slot is held, is back if any came.
+describe("the doc budget before the check lease (RISA-3445)", { timeout: CASE_LIMIT }, () => {
   const BUDGET = [
     "#!/bin/sh",
     "base=$2 head=$4 code=0",
@@ -190,19 +198,20 @@ describe("the doc budget before the check lease (RISA-3445)", () => {
 
   it("fails a slice growing a doc past its budget with the lease held by another process and nothing queued", () => {
     const leases = join(at, "leases");
-    const seen = join(at, "queued");
+    const waiting = join(leases, "check/.waiting");
     const script = [
-      `(sleep 60 | bash "${join(main, "loops/lease.sh")}" hold check --label holder > "${at}/held") > /dev/null 2>&1 &`,
+      `(sleep ${2 * LIMIT} | bash "${join(main, "loops/lease.sh")}" hold check --label holder > "${at}/held") > /dev/null 2>&1 &`,
       `until grep -q '^lease ' "${at}/held" 2>/dev/null; do sleep 0.05; done`,
-      `(while :; do ls -A "${leases}/check/.waiting" 2>/dev/null >> "${seen}"; sleep 0.02; done) > /dev/null 2>&1 &`,
+      `rm -rf "${waiting}"`,
       `node "${join(main, "loops/commands/cli.ts")}" check --quick "budget"`,
     ].join("\n");
     const r = runGroup("bash", ["-c", script], {
       cwd: slice,
       encoding: "utf8",
-      limit: 15,
+      limit: LIMIT,
       env: {
         ...base,
+        NODE_COMPILE_CACHE: join(at, "node-compile-cache"),
         RISA_MACHINE_CONFIG: "",
         RISA_CHECK_LOG: join(at, "log"),
         RISA_LEASE_ROOT: leases,
@@ -219,7 +228,7 @@ describe("the doc budget before the check lease (RISA-3445)", () => {
     });
     expect(r.status, r.stderr).toBe(1);
     expect(named(r.stdout + r.stderr)).toContain("docs/x.md");
-    expect(existsSync(seen) ? readFileSync(seen, "utf8").trim() : "").toBe("");
+    expect(existsSync(waiting)).toBe(false);
     // Its line in the check log: exit 1, failed at the budget step.
     const line = readFileSync(join(at, "log"), "utf8").trimEnd().split("\n").at(-1).split("\t");
     expect([line[8], line[12]]).toEqual(["1", "budget"]);
@@ -239,9 +248,10 @@ describe("the doc budget before the check lease (RISA-3445)", () => {
     const r = runGroup("node", [join(main, "loops/commands/cli.ts"), "check", "--quick", "warns"], {
       cwd: warn,
       encoding: "utf8",
-      limit: 60,
+      limit: LIMIT,
       env: {
         ...base,
+        NODE_COMPILE_CACHE: join(at, "node-compile-cache"),
         RISA_MACHINE_CONFIG: "",
         RISA_CHECK_LOG: join(at, "log-warn"),
         RISA_LEASE_ROOT: join(at, "leases-warn"),
