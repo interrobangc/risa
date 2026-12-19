@@ -2,7 +2,10 @@
 // eslint and prettier on the tooling files changed since the trunk (committed
 // since the merge base, staged, unstaged and untracked), so a tooling-only
 // change that needs no `pnpm check` is still linted. Only the changed files,
-// so it stays fast. Exit 1 on an error; a tier data or check plan rules file
+// so it stays fast. On a developer's machine a badly formatted file is fixed
+// and named as needing a commit, and the step passes; in CI it is only checked
+// (checks/format-check.ts, formatStep: RISA-4666). Exit 1 on an error, as on a
+// file Prettier can't parse; a tier data or check plan rules file
 // that doesn't load prints one line and exits 2, never a Node stack. First it
 // checks package.json's version against the newest v* tag reachable from HEAD:
 // a tag above the version prints one line and exits 1 (no tags, as in a shallow
@@ -15,6 +18,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { TierDataError } from "../ci/tier-data.mjs";
 import { CheckPlanRulesError, planToolingLint } from "./check-plan.ts";
+import { formatStep, projectPrettier } from "./checks/format-check.ts";
 import { branchKinds, loadConfigOrExit } from "./config/config.ts";
 import { isMain } from "./shared/is-main.mjs";
 
@@ -80,7 +84,7 @@ export function main(): void {
   const run = (cmd: string, args: string[]) =>
     spawnSync(cmd, args, { cwd: root, stdio: "inherit" }).status === 0;
   const linted = !eslint.length || run(bin("eslint"), ["--no-warn-ignored", ...eslint]);
-  const formatted = run(bin("prettier"), ["--check", "--ignore-unknown", ...prettier]);
+  const formatted = formatStep(root, prettier, projectPrettier(root)) === 0;
   process.exit(linted && formatted ? 0 : 1);
 }
 

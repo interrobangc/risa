@@ -102,6 +102,7 @@ import {
 import type { Tell } from "./steps.ts";
 import { accountStateAt, holdStep } from "./drain.ts";
 import { LOGIN_SESSION, loggedInEnv, loginAsks, startHeld } from "./login-check.ts";
+import { removeEndedHelpers } from "./push-helpers.ts";
 import { swapReopenStep } from "./swap-reopen.ts";
 import { syncPause } from "./dispatch-pause.ts";
 import { finishStep, hubPinMarks, landIdleStep, pinStep } from "./resume.ts";
@@ -964,6 +965,13 @@ function tickOnce(
     if (!limited && stuckStep(p, g, { dryRun, env, out, every, gates })) watched = true;
   } catch (e) {
     out(`stuck: ${e instanceof Error ? e.message : String(e)}`);
+  }
+
+  // The push helpers of earlier ticks that have ended leave Claude Code's list (RISA-3266).
+  try {
+    if (!dryRun) removeEndedHelpers(p.sessions, out);
+  } catch (e) {
+    out(`push helper: ${e instanceof Error ? e.message : String(e)}`);
   }
 
   // A headless session's question, pushed for it (RISA-438). Not while limited: the helper is a claude.
