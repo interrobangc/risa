@@ -12,7 +12,8 @@
 // twice as steeply as the check budget, and with what a throttled Mac's CPU has lost (RISA-3885), up to five times;
 // above that load the workers drop by the check budget's scale, from Vitest's own count (the cores less one), so a busy machine's run adds less to its own load
 // (loops/test-support/test-limits.mjs; RISA_TEST_LOAD sets the load, RISA_TEST_SPEED the speed; RISA-1096);
-// each file reads them again as it starts, so a load rising during the run lengthens later files' limits (RISA-4294).
+// each file reads them again as it starts, so a load rising during the run lengthens later files' limits (RISA-4294),
+// and each case's limit follows the load as the case starts (loops/test-support/test-runner.ts, RISA-4623).
 import { fileURLToPath } from "node:url";
 import { configDefaults, defineConfig } from "vitest/config";
 import { TimedSequencer } from "./ci/test-shards.mjs";
@@ -35,6 +36,7 @@ const setupFiles = [
   fileURLToPath(new URL("./loops/test-support/test-setup.mjs", import.meta.url)),
   fileURLToPath(new URL("./loops/test-support/test-quarantine.mjs", import.meta.url)),
 ];
+const runner = fileURLToPath(new URL("./loops/test-support/test-runner.ts", import.meta.url));
 // A local run that names files (outside CI, a check or a nested run, with RISA_QUARANTINE_RUN
 // unset) runs the quarantined cases of the files it names, and says so once: a fix slice's
 // repeat runs reach the case it fixes (loops/test-support/quarantine-run.ts, RISA-3609).
@@ -94,7 +96,7 @@ const sharded = process.argv.some((a) => a === "--shard" || a.startsWith("--shar
 const group = (/** @type {number} */ n) => (sharded ? { sequence: { groupOrder: n } } : {});
 // A scratch test never runs in a normal project, and lands nowhere (.gitignore).
 const SCRATCH = "**/*.scratch.test.mjs";
-const unit = { testTimeout, hookTimeout, setupFiles, provide, env };
+const unit = { testTimeout, hookTimeout, setupFiles, runner, provide, env };
 const scratch =
   process.env.RISA_SCRATCH === "1"
     ? [
@@ -126,6 +128,7 @@ export default defineConfig({
           testTimeout,
           hookTimeout,
           setupFiles,
+          runner,
           provide,
           ...group(0),
         },
@@ -152,6 +155,7 @@ export default defineConfig({
           testTimeout,
           hookTimeout,
           setupFiles,
+          runner,
           provide,
           env,
           ...group(1),

@@ -163,6 +163,7 @@
         "loops/test-support/test-loops-files.mjs",
         "loops/test-support/test-progress.mjs",
         "loops/test-support/test-quarantine.mjs",
+        "loops/test-support/test-runner.ts",
         "loops/test-support/test-setup.mjs",
         "loops/test-support/test-temp.mjs",
         "loops/test-support/test-type-fields.mjs"

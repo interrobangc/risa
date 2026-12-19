@@ -17,9 +17,10 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { stubHookConfig } from "../test-support/config-fixture.mjs";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
+import { standIn } from "../test-support/stand-in.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
-import { alive, runShort, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { alive, runShort, tempDir } from "../test-support/test-temp.mjs";
 import { handoffPath } from "./slice-session.ts";
 
 vi.setConfig({ testTimeout: scaledWait(60_000), hookTimeout: scaledWait(BASE.hookTimeout) });
@@ -135,7 +136,7 @@ describe("slice builders on Codex", () => {
       chmodSync(join(bin, f), 0o755);
     }
     writeFileSync(join(nvm, "nvm.sh"), "nvm() { :; }\n");
-    sleeper = spawnGroup("sleep", ["600"], { stdio: "ignore", limit: 600, onFinished: () => {} });
+    sleeper = standIn();
     const config = (extra) => {
       const f = join(root, `machine-${Object.keys(machines).length}.json`);
       writeFileSync(f, JSON.stringify({ repos: [{ path: main }], ...extra }));
@@ -205,7 +206,6 @@ describe("slice builders on Codex", () => {
   }, scaledWait(60_000));
   afterAll(() => {
     if (state) clean();
-    sleeper?.stopGroup();
     if (root) rmSync(root, { recursive: true, force: true });
   });
 

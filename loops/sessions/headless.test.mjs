@@ -3,7 +3,7 @@
 // and `attach` as the spike saw Claude Code 2.1.332 do (`risa research show self-recovery-4-spike`),
 // logging every call with the config folder it ran under. The row's pid is a
 // real sleeping process of the test's, so `ps -o lstart=` has a start to read.
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
@@ -22,6 +22,7 @@ import { parseBg, recordFields, rowFor, settingsFor } from "./headless.ts";
 import { sessionPidFor } from "./heartbeat.ts";
 import { isLive, processOf, writeRecord } from "./sessions.ts";
 import { skepticAgents } from "../asks/skeptic-agents.ts";
+import { standIn } from "../test-support/stand-in.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { removeTemp, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -92,8 +93,6 @@ if (a[0] === "--bg") {
 `;
 
 let root, tool, project, state, stub, env, sessions;
-/** @type {import("node:child_process").ChildProcess[]} */
-const sleepers = [];
 let pidA = 0;
 let pidB = 0;
 
@@ -107,11 +106,7 @@ function repo(dir, name) {
     if (existsSync(join(FIXTURE_CONFIG, "..", f))) copyFileSync(join(FIXTURE_CONFIG, "..", f), join(dir, f));
 }
 
-const sleeper = () => {
-  const p = spawn("sleep", ["600"], { stdio: "ignore" });
-  sleepers.push(p);
-  return /** @type {number} */ (p.pid);
-};
+const sleeper = () => standIn().pid;
 
 const session = (/** @type {string[]} */ args, extra = {}) =>
   spawnSync("bash", [join(tool, "loops/sessions/session.sh"), ...args], {
@@ -172,7 +167,6 @@ beforeAll(() => {
     delete env[k];
 }, scaledWait(60_000));
 afterAll(() => {
-  for (const p of sleepers) p.kill();
   removeTemp(root);
 });
 beforeEach(() => {

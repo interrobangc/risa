@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { codexRunner } from "./codex-runner.ts";
 import { claudeRunner, runnerFor } from "./runner.ts";
+import { standIn } from "../test-support/stand-in.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
@@ -70,15 +71,10 @@ beforeAll(() => {
   stub = join(root, "claude-stub");
   writeFileSync(stub, STUB);
   chmodSync(stub, 0o755);
-  sleeperPid = spawnGroup("sleep", ["600"], { stdio: "ignore", limit: 600, onFinished: () => {} }).pid;
+  sleeperPid = standIn().pid;
 });
 
 afterAll(() => {
-  try {
-    process.kill(-sleeperPid, "SIGTERM");
-  } catch {
-    // already gone
-  }
   removeTemp(root);
 });
 

@@ -20,7 +20,7 @@ import {
 import { basename, dirname, join } from "node:path";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CLAIM_MAX_MS,
   LOCK,
@@ -256,7 +256,13 @@ describe("the scripts that wait or warn", () => {
   // (done) and stop(), which ends it and waits for that. A case's finally stops its start
   // before it removes the slice: a start left running past a failed assertion made t-1
   // after the cleanup, and the next case's start failed on it (RISA-2471, RISA-2472).
+  // The case's starts and waits still going, and whether the case is over: the afterEach below
+  // ends what a case stopped by its own limit left running.
+  const starts = new Set();
+  const waits = new Set();
+  let over = false;
   const start = (script, args, extra = {}) => {
+    if (over) throw new Error(`the case is over: not starting ${script}`);
     const child = spawnGroup(
       script.endsWith(".sh") ? "bash" : process.execPath,
       [join(main, "loops", script), ...args],
@@ -270,14 +276,20 @@ describe("the scripts that wait or warn", () => {
       child.stopGroup();
       await done;
     };
-    return { out: () => out, done, stop };
+    const s = { out: () => out, done, stop };
+    starts.add(s);
+    return s;
   };
   const run = (script, args, extra = {}) => start(script, args, extra).done;
   // Wait on a state, never a fixed sleep (a loaded runner can take seconds to
   // get a script as far as its first load read).
-  const until = async (ok, what, ms = scaledWait(15_000)) => {
-    for (const t0 = Date.now(); !ok(); await new Promise((r) => setTimeout(r, 50)))
-      if (Date.now() - t0 > ms) throw new Error(`timed out waiting for ${what}`);
+  const until = (ok, what, ms = scaledWait(15_000)) => {
+    const wait = (async () => {
+      for (const t0 = Date.now(); !ok(); await new Promise((r) => setTimeout(r, 50)))
+        if (over || Date.now() - t0 > ms) throw new Error(`timed out waiting for ${what}`);
+    })();
+    waits.add(wait);
+    return wait;
   };
   // The fake load is replaced whole (write aside, then rename): a plain
   // writeFileSync truncates first, and a script reading in that moment saw an
@@ -374,6 +386,25 @@ exec '${process.execPath}' "$@"
     git(main, "branch", "-D", "slice/t/1");
   });
   afterAll(() => removeTemp(root));
+
+  // A case ended by its limit leaves its body waiting, so its finally ran during the next case, or
+  // after it: the next start failed on the slice left there (RISA-4613). Its starts and waits are
+  // ended here, its finally gets its turn, then whatever is left goes. git's worktree records go
+  // by hand: prune keeps the locked one of a `git worktree add` killed part-way.
+  beforeEach(() => {
+    over = false;
+  });
+  afterEach(async () => {
+    over = true;
+    await Promise.all([...starts].map((s) => s.stop()));
+    await Promise.allSettled(waits);
+    await new Promise((r) => setImmediate(r));
+    starts.clear();
+    waits.clear();
+    quiet();
+    removeTemp(loops);
+    removeTemp(join(main, ".git", "worktrees"));
+  });
 
   // Each slice start cleans up in a finally: a leftover t-1 would fail every
   // later start ("already exists"), so one failure took the whole block down.
@@ -619,12 +650,16 @@ exec '${process.execPath}' "$@"
 
   it("pnpm prd start only warns", async () => {
     busy();
-    const r = await run("commands/cli.ts", ["start", "w"], { RISA_LOAD_WAIT: "30" });
-    quiet();
-    expect(r.status, r.out).toBe(0);
-    expect(r.out).toMatch(/Warning: the machine is busy \(5-minute load 9, over 4\); starting w anyway/);
-    expect(r.out).not.toMatch(/waiting up to/);
-    expect(existsSync(join(loops, "w"))).toBe(true);
+    try {
+      const r = await run("commands/cli.ts", ["start", "w"], { RISA_LOAD_WAIT: "30" });
+      expect(r.status, r.out).toBe(0);
+      expect(r.out).toMatch(/Warning: the machine is busy \(5-minute load 9, over 4\); starting w anyway/);
+      expect(r.out).not.toMatch(/waiting up to/);
+      expect(existsSync(join(loops, "w"))).toBe(true);
+    } finally {
+      quiet();
+      fresh("w");
+    }
   });
 
   describe("pnpm prd status", () => {
@@ -675,7 +710,6 @@ exec '${process.execPath}' "$@"
   const refusedStart = (name, extra = {}) => run("commands/new.sh", ["prd", name], extra);
 
   it("pnpm prd start and status default to a cap of four", async () => {
-    fresh("w");
     const names = ["c1", "c2", "c3", "c4"];
     for (const n of names) git(main, "worktree", "add", "-q", "-b", `prd/${n}`, join(loops, n), "dev");
     try {
@@ -690,7 +724,6 @@ exec '${process.execPath}' "$@"
   });
 
   it("RISA_MAX_PRDS overrides the default cap", async () => {
-    fresh("w");
     git(main, "worktree", "add", "-q", "-b", "prd/m1", join(loops, "m1"), "dev");
     try {
       const low = await refusedStart("e", { RISA_MAX_PRDS: "1" });
@@ -703,7 +736,6 @@ exec '${process.execPath}' "$@"
   });
 
   it("a stored --cap (.loops/.prd-cap) wins over RISA_MAX_PRDS for start and status", async () => {
-    fresh("w");
     for (const n of ["k1", "k2"]) git(main, "worktree", "add", "-q", "-b", `prd/${n}`, join(loops, n), "dev");
     writeFileSync(join(loops, ".prd-cap"), "2\n");
     try {

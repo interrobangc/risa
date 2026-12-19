@@ -1,13 +1,15 @@
 import { spawnSync } from "node:child_process";
-import { rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULTS, loadScale } from "../check-budget.ts";
 import {
   BASE,
   checkSlots,
   fileLimits,
+  FOLLOWS,
   followLoad,
   peakLoad,
   REF_LOAD,
@@ -167,9 +169,67 @@ describe("a load that rises during the run", () => {
     expect(set).toHaveBeenCalledTimes(2);
   });
 
-  // This file's own cases ran through the setup step (test-setup.mjs): at least the run's limits.
+  // This file's own cases ran through the setup step (test-setup.mjs) and the runner
+  // (test-runner.ts): at least the run's limits, and not the limit they are collected with.
   it("reaches this file's own cases", ({ task }) => {
     expect(task.timeout).toBeGreaterThanOrEqual(BASE.testTimeout);
+    expect(task.timeout).toBeLessThan(FOLLOWS);
+  });
+});
+
+// RISA-4623: files started at a load of 5-7 kept 20 s, and their cases timed out as the load rose.
+describe("a load that changes while a file runs", () => {
+  it("gives each case the limit at its own start, and still ends a hung one", () => {
+    const dir = join(root, "cases");
+    const load = join(dir, "loadavg");
+    const report = join(dir, "report.json");
+    mkdirSync(dir);
+    writeFileSync(load, "4 4 4");
+    symlinkSync(fileURLToPath(new URL("../../node_modules", import.meta.url)), join(dir, "node_modules"));
+    // The real runner, its followed limits a tenth as long: the file's 2 s, 6 s at a load of 30.
+    writeFileSync(
+      join(dir, "runner.mjs"),
+      `import LoadRunner from ${JSON.stringify(fileURLToPath(new URL("./test-runner.ts", import.meta.url)))};
+       export default class extends LoadRunner { limitNow() { return super.limitNow() / 10; } }`,
+    );
+    writeFileSync(
+      join(dir, "vitest.config.mjs"),
+      `export default { test: { runner: "./runner.mjs", testTimeout: ${BASE.testTimeout}, include: ["*.test.mjs"] } };`,
+    );
+    writeFileSync(
+      join(dir, "a.test.mjs"),
+      `import { writeFileSync } from "node:fs";
+       import { beforeEach, expect, it } from "vitest";
+       const load = (n) => writeFileSync(${JSON.stringify(load)}, n + " 4 4");
+       beforeEach(({ task }) => load(task.name.startsWith("risen") ? 30 : task.name.startsWith("fallen") ? 1 : 4));
+       it("risen", async ({ task }) => {
+         expect(task.timeout).toBe(${at(DOUBLED).testTimeout / 10});
+         await new Promise((r) => setTimeout(r, ${BASE.testTimeout / 10 + 300}));
+       });
+       it("fallen", ({ task }) => expect(task.timeout).toBe(${BASE.testTimeout / 10}));
+       it("risen, its own longer limit", ({ task }) => expect(task.timeout).toBe(90_000), 90_000);
+       it("hung", () => new Promise(() => {}));
+       it("after the hung one", () => {});`,
+    );
+    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("VITEST")));
+    delete env.RISA_TEST_LOAD;
+    const vitest = join(dir, "node_modules/vitest/vitest.mjs");
+    const r = spawnSync(
+      process.execPath,
+      [vitest, "run", "--root", dir, "--reporter=json", `--outputFile=${report}`],
+      { cwd: dir, encoding: "utf8", env: { ...env, RISA_LOAD_FILE: load } },
+    );
+    expect(r.status, r.stdout + r.stderr).toBe(1);
+    const cases = JSON.parse(readFileSync(report, "utf8")).testResults[0].assertionResults;
+    expect(
+      cases.map((/** @type {any} */ c) => [c.title, c.status, (c.failureMessages[0] ?? "").split("\n")[0]]),
+    ).toEqual([
+      ["risen", "passed", ""],
+      ["fallen", "passed", ""],
+      ["risen, its own longer limit", "passed", ""],
+      ["hung", "failed", `Error: Test timed out in ${BASE.testTimeout / 10}ms.`],
+      ["after the hung one", "passed", ""],
+    ]);
   });
 });
 
