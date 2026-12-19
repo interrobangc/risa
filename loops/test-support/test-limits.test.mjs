@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "nod
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, TestRunner, vi } from "vitest";
 import { DEFAULTS, loadScale } from "../check-budget.ts";
 import {
   BASE,
@@ -23,7 +23,7 @@ import {
   testScale,
   testWorkers,
 } from "./test-limits.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { runGroup, tempDir } from "./test-temp.mjs";
 
 // The machine's own CPU speed and cores never reach these cases: each sets its own.
 vi.mock("node:child_process", async (original) => {
@@ -39,6 +39,16 @@ afterEach(() => vi.unstubAllEnvs());
 const CONFIG = new URL("../../vitest.config.mjs", import.meta.url).href;
 const root = tempDir("risa-test-limits-");
 afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+/**
+ * A nested node, ended with every child it has at the running case's own limit, which its
+ * runner set from the real load: a hung one can't block the worker or outlive the test (RISA-4631).
+ * @param {string[]} args @param {import("node:child_process").SpawnSyncOptions} opts
+ */
+const nestedNode = (args, opts) => {
+  const limit = Math.ceil((TestRunner.getCurrentTest()?.timeout ?? BASE.testTimeout) / 1000);
+  return runGroup(process.execPath, args, { ...opts, encoding: "utf8", limit });
+};
 
 // The limits at a scale, from the base: the expected values follow BASE and STEEP.
 const at = (/** @type {number} */ scale) => ({
@@ -214,12 +224,11 @@ describe("a load that changes while a file runs", () => {
     const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("VITEST")));
     delete env.RISA_TEST_LOAD;
     const vitest = join(dir, "node_modules/vitest/vitest.mjs");
-    const r = spawnSync(
-      process.execPath,
-      [vitest, "run", "--root", dir, "--reporter=json", `--outputFile=${report}`],
-      { cwd: dir, encoding: "utf8", env: { ...env, RISA_LOAD_FILE: load } },
-    );
-    expect(r.status, r.stdout + r.stderr).toBe(1);
+    const r = nestedNode([vitest, "run", "--root", dir, "--reporter=json", `--outputFile=${report}`], {
+      cwd: dir,
+      env: { ...env, RISA_LOAD_FILE: load },
+    });
+    expect(r.status, `${r.error ?? ""}${r.stdout}${r.stderr}`).toBe(1);
     const cases = JSON.parse(readFileSync(report, "utf8")).testResults[0].assertionResults;
     expect(
       cases.map((/** @type {any} */ c) => [c.title, c.status, (c.failureMessages[0] ?? "").split("\n")[0]]),
@@ -401,8 +410,7 @@ describe("a Mac with fewer cores than the reference load", () => {
 describe("vitest.config.mjs", () => {
   // In its own node, as vitest loads it: the config computes its limits once, on load.
   const config = (load, more = {}) => {
-    const r = spawnSync(
-      process.execPath,
+    const r = nestedNode(
       [
         "--input-type=module",
         "-e",
@@ -412,10 +420,10 @@ describe("vitest.config.mjs", () => {
            provided: c.test.projects.map((p) => p.test.provide?.[${JSON.stringify(START_LIMITS)}] ?? null) }));`,
       ],
       // CI's test job sets RISA_TEST_WORKERS; unset here unless a case sets it.
-      { encoding: "utf8", env: { ...process.env, RISA_TEST_LOAD: load, RISA_TEST_WORKERS: "", ...more } },
+      { env: { ...process.env, RISA_TEST_LOAD: load, RISA_TEST_WORKERS: "", ...more } },
     );
-    expect(r.status, r.stderr).toBe(0);
-    return JSON.parse(r.stdout);
+    expect(r.status, `${r.error ?? ""}${r.stderr}`).toBe(0);
+    return JSON.parse(String(r.stdout));
   };
   const limits = (load, more) => config(load, more).projects;
   const workers = (load, more) => config(load, more).workers;
