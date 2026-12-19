@@ -17,7 +17,8 @@
 //     takes it (RISA-1211); a live taker's guard stands however old it looks
 //     (RISA-1286);
 //   - ages are on the filesystem's clock (a probe's mtime), not the system's;
-//   - a waiter gives up after 20 s.
+//   - a waiter gives up after 20 s (WAIT_MS; `opts.waitMs` for another bound), and
+//     `opts.onWait` hears of a wait past 5 s, so a held lock is never a silent one (RISA-4556).
 import { randomBytes } from "node:crypto";
 import {
   mkdirSync,
@@ -33,12 +34,14 @@ import {
 const STALE_MS = 30_000;
 const GUARD_STALE_MS = 10_000;
 const WAIT_MS = 20_000;
+/** A wait this long (or half a shorter bound) is told to `onWait`. */
+const NOTICE_MS = 5_000;
 
 const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 /** The error a waiter throws when the lock stays held; the caller supplies its class. */
-const lockedError = (Err: new (msg: string) => Error, lockDir: string) =>
-  new Err(`backlog is locked (${lockDir}); try again`);
+const lockedError = (Err: new (msg: string) => Error, lockDir: string, what: string) =>
+  new Err(`${what} is locked (${lockDir}); try again`);
 
 /**
  * Now on the filesystem's clock: a probe's mtime, written beside `path`; the
@@ -150,6 +153,12 @@ export interface LockOpts {
   onStale?: () => void;
   onGuardStale?: () => void;
   onTaking?: () => void;
+  /** What the lock guards, as the timeout's error names it (default: backlog). */
+  what?: string;
+  /** How long a waiter waits before it gives up (default WAIT_MS). */
+  waitMs?: number;
+  /** Called once, when the wait passes NOTICE_MS (or half of waitMs). */
+  onWait?: () => void;
 }
 
 /** True when this caller now holds `lockDir`, taken over from a stale holder under the guard. */
@@ -188,7 +197,9 @@ function takeStale(lockDir: string, opts: LockOpts): boolean {
  * the stale lock is replaced.
  */
 export function withLock<T>(lockDir: string, fn: () => T, opts: LockOpts = {}): T {
-  const deadline = Date.now() + WAIT_MS;
+  const { waitMs = WAIT_MS } = opts;
+  const start = Date.now();
+  let told = false;
   for (;;) {
     try {
       mkdirSync(lockDir);
@@ -200,7 +211,13 @@ export function withLock<T>(lockDir: string, fn: () => T, opts: LockOpts = {}): 
       opts.onStale?.();
       if (takeStale(lockDir, opts)) break;
     }
-    if (Date.now() > deadline) throw lockedError(opts.Error ?? Error, lockDir);
+    const waited = Date.now() - start;
+    // Told before the give-up: on a loaded machine one sleep can pass both.
+    if (!told && waited > Math.min(NOTICE_MS, waitMs / 2)) {
+      told = true;
+      opts.onWait?.();
+    }
+    if (waited > waitMs) throw lockedError(opts.Error ?? Error, lockDir, opts.what ?? "backlog");
     sleep(150);
   }
   try {

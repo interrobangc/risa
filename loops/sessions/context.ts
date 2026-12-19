@@ -1397,42 +1397,52 @@ export function liveSizes(
     hardLimit,
     now = Date.now(),
     flavor = machineFlavor(),
-  }: { limit?: number; hardLimit?: number; now?: number; flavor?: string } = {},
+    pass,
+  }: {
+    limit?: number;
+    hardLimit?: number;
+    now?: number;
+    flavor?: string;
+    pass?: { records: { name: string; record: any }[]; stateOf: (record: any) => { state: string } };
+  } = {},
 ) {
   const dir = contextDirOf(sessions);
+  const records: { name: string; record: SessionRecord }[] = pass?.records ?? readRecords(sessions);
+  const probe = pass ? undefined : passProbe(records, now);
+  const live = records.filter(({ record }) =>
+    pass ? pass.stateOf(record).state !== "dead" : recordLive(record, { now, probe }),
+  );
+  const names = new Set(live.map(({ name }) => name));
   const beats: Map<string, any> = new Map();
-  for (const r of readHeartbeats(heartbeatDirOf(sessions))) if (!r.agent) beats.set(r.session, r);
-  const records: { name: string; record: SessionRecord }[] = readRecords(sessions);
-  const probe = passProbe(records, now);
-  return records
-    .filter(({ record }) => recordLive(record, { now, probe }))
-    .map(({ name, record }) => {
-      const size = sizeRecord(dir, name, record.pid ?? 0);
-      const keep = size?.keep && Date.parse(size.keep.until) > now ? size.keep : null;
-      const own = limitsFor(record.kind);
-      const limit = fixed ?? own.soft;
-      const hard = own.hard === null ? null : (hardLimit ?? own.hard);
-      const beat = beats.get(name);
-      const userAt =
-        beat && Number(beat.pid) === Number(record.pid) && typeof beat.promptAt === "string"
-          ? beat.promptAt
-          : null;
-      return {
-        name,
-        pid: record.pid,
-        model: record.model ?? null,
-        size: size?.size ?? null,
-        limit,
-        hard,
-        over: (size?.size ?? 0) > limit,
-        overHard: hard !== null && (size?.size ?? 0) > hard,
-        readAt: size?.readAt ?? null,
-        keep,
-        note: sizeNote(size, { limit, hard, now }),
-        label: sessionLabel({ name, kind: record.kind ?? "", remote: record.remote ?? null }, flavor) || null,
-        userAt,
-      };
-    });
+  for (const r of readHeartbeats(heartbeatDirOf(sessions), undefined, { sessions: (n) => names.has(n) }))
+    if (!r.agent) beats.set(r.session, r);
+  return live.map(({ name, record }) => {
+    const size = sizeRecord(dir, name, record.pid ?? 0);
+    const keep = size?.keep && Date.parse(size.keep.until) > now ? size.keep : null;
+    const own = limitsFor(record.kind);
+    const limit = fixed ?? own.soft;
+    const hard = own.hard === null ? null : (hardLimit ?? own.hard);
+    const beat = beats.get(name);
+    const userAt =
+      beat && Number(beat.pid) === Number(record.pid) && typeof beat.promptAt === "string"
+        ? beat.promptAt
+        : null;
+    return {
+      name,
+      pid: record.pid,
+      model: record.model ?? null,
+      size: size?.size ?? null,
+      limit,
+      hard,
+      over: (size?.size ?? 0) > limit,
+      overHard: hard !== null && (size?.size ?? 0) > hard,
+      readAt: size?.readAt ?? null,
+      keep,
+      note: sizeNote(size, { limit, hard, now }),
+      label: sessionLabel({ name, kind: record.kind ?? "", remote: record.remote ?? null }, flavor) || null,
+      userAt,
+    };
+  });
 }
 
 function cli(args: string[]) {

@@ -22,6 +22,7 @@ import { collectSessionTmp, collectTidyFacts, processCwds, removeLease, worktree
 import { collectFacts } from "./inventory-facts.ts";
 import { tidy as sortFacts } from "./tidy.ts";
 import { fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
+import { IDLE_LSOF } from "../test-support/idle-lsof.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -84,8 +85,8 @@ beforeAll(() => {
   writeFileSync(join(bin, "pnpm"), '#!/usr/bin/env bash\necho "pnpm $*" >> "$FAKE_LOG"\n');
   writeFileSync(join(bin, "osascript"), '#!/usr/bin/env bash\necho "osascript $*" >> "$FAKE_LOG"\n');
   writeFileSync(join(bin, "claude"), '#!/usr/bin/env bash\necho "claude $*" >> "$FAKE_LOG"\n');
-  // No process listens or works anywhere.
-  writeFileSync(join(bin, "lsof"), "#!/usr/bin/env bash\nexit 1\n");
+  // No process listens, or works in the checkout.
+  writeFileSync(join(bin, "lsof"), IDLE_LSOF);
   for (const f of ["pnpm", "osascript", "claude", "lsof"]) chmodSync(join(bin, f), 0o755);
   writeFileSync(join(nvm, "nvm.sh"), "nvm() { :; }\n");
   env = {
@@ -427,7 +428,7 @@ describe("a failed process inspection", () => {
       );
       expect(out).not.toMatch(/^ {2}worktree +t-1 \(slice\/t\/1 is merged into prd\/t\)$/m);
     } finally {
-      writeFileSync(join(bin, "lsof"), "#!/usr/bin/env bash\nexit 1\n");
+      writeFileSync(join(bin, "lsof"), IDLE_LSOF);
     }
   });
 });

@@ -53,7 +53,7 @@
   "loops/checks/format-check.ts": 1,
   "loops/checks/line-limit.ts": 2,
   "loops/checks/new-modules.ts": 1,
-  "loops/commands/arms-base.ts": 3,
+  "loops/commands/arms-base.ts": 1,
   "loops/commands/arms-checkout.ts": 1,
   "loops/commands/arms.ts": 3,
   "loops/commands/cli.ts": 2,

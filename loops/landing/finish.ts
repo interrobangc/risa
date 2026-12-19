@@ -18,7 +18,9 @@
 //       wait     a recorded session is busy (a running call in any of its
 //                heartbeat records, or an event in the last idle minutes), or a
 //                landing journal names its branch, or the registry or the
-//                topic's items can't be read
+//                topic's items can't be read; or, with no report reason, a live
+//                claude's folder can't be read, so it may work in the worktree
+//                (RISA-4588)
 //       report   kept, nothing ended: a code tail, a dirty worktree, slice
 //                worktrees left, a live claude in the worktree no record names,
 //                a live recorded session with no heartbeat record, or no worktree
@@ -40,7 +42,7 @@
 //     the trunk and with code past it (landed.ts's tailOf `code`): { [topic]:
 //     { sha } }. The caller leaves standing topics out, as for landedTopics.
 //   - gatherFinish(topic, opts): the facts, from git, the registry, the session
-//     records, the process table (sessions.ts liveIn), the heartbeat folder and
+//     records, the process table (sessions.ts liveScan), the heartbeat folder and
 //     the landing journals.
 //
 // CLI: node landing/finish.ts <topic> [--dry-run] [--json]   (prd finish)
@@ -86,7 +88,14 @@ import {
   trunkFactsAt,
   workItemsLeft,
 } from "./landed.ts";
-import { claudeName, cwdOf, liveIn, processTable, readRecords, recordLive } from "../sessions/sessions.ts";
+import {
+  claudeName,
+  type CwdsRead,
+  liveScan,
+  processTable,
+  readRecords,
+  recordLive,
+} from "../sessions/sessions.ts";
 
 const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -135,6 +144,8 @@ export type FinishFacts = {
   sessions?: { name: string; pid: number; heartbeats: Heartbeat[] }[];
   /** live claude pids in the worktree no record names */
   unrecorded?: number[];
+  /** live claude pids no record of the topic names, whose folder couldn't be read: they may work in the worktree */
+  unread?: number[];
   journal?: { branch: string; step?: string } | null;
   /** the journal is on the hub and the hub couldn't be asked: journal stays null, and finish waits */
   journalError?: string;
@@ -346,6 +357,11 @@ export function finishDecision(facts: FinishFacts): FinishDecision | null {
     if ((facts.reported ?? []).includes(key)) return null;
     return { kind: "report", topic, why: reasons.map((r) => r.why).join("; "), reasons, key };
   }
+  // An unread folder is never "not here" (RISA-4588): the next try reads it again.
+  if (wt && facts.unread?.length) {
+    const why = `the folder of a live claude can't be read (pid ${facts.unread.join(", ")}), so it may work in ${wt.name}`;
+    return { kind: "wait", topic, why, waits: [why] };
+  }
   const end = sessions.map((s) => s.name);
   return {
     kind: "act",
@@ -440,7 +456,8 @@ export function gatherFinish(
     now?: number;
     reported?: string[];
     table?: Map<number, { ppid: number; args: string }>;
-    cwdOf?: (pid: number) => string | null;
+    /** reads the claudes' folders; default sessions.ts cwdsOf */
+    cwds?: CwdsRead;
     claude?: string;
     rows?: { topic: string; flags: string[] }[] | null;
     items?: (topic: string) => { id: string; status: string }[] | null;
@@ -537,13 +554,15 @@ export function gatherFinish(
     heartbeats: readHeartbeats(heartbeatDir, (s: string, pid: number) => s === name && pid === record?.pid),
   }));
   const pids = new Set(sessions.map((s) => s.pid));
-  const unrecorded = dir
-    ? liveIn(dir, {
+  const scan = dir
+    ? liveScan(dir, {
         table: opts.table ?? processTable(),
-        cwdOf: opts.cwdOf ?? cwdOf,
         claude: opts.claude ?? claudeName(),
-      }).filter((p) => !pids.has(p))
-    : [];
+        read: opts.cwds,
+      })
+    : { live: [], unread: [] };
+  const unrecorded = scan.live.filter((p) => !pids.has(p));
+  const unread = scan.unread.filter((p) => !pids.has(p));
 
   const journal = journalFacts(branch, () => opts.journal ?? journalOf({ env, root: loops }));
   const idleMin = Number(env.RISA_FINISH_IDLE_MIN);
@@ -564,6 +583,7 @@ export function gatherFinish(
     ...work,
     sessions,
     unrecorded,
+    unread,
     ...journal,
     now,
     idleMin: Number.isFinite(idleMin) && env.RISA_FINISH_IDLE_MIN ? idleMin : IDLE_MIN,

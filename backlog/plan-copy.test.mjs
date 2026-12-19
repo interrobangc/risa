@@ -138,6 +138,29 @@ describe("backlog plans", () => {
     expect(backlog(["plans", "status", "t"])).toMatchObject({ status: 0, out: "saved" });
   });
 
+  it("saves an edit of the plan's words with no Prettier run, and asks it only of a formatting change (RISA-4556)", () => {
+    // The worktree's own Prettier: it logs each run and drops blank lines at the end.
+    const bin = join(wt, "node_modules/prettier/bin");
+    const runs = join(root, "prettier-runs");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(
+      join(bin, "prettier.cjs"),
+      `const fs = require("node:fs");
+fs.appendFileSync(${JSON.stringify(runs)}, "run\\n");
+process.stdout.write(fs.readFileSync(0, "utf8").trimEnd() + "\\n");`,
+    );
+    backlog(["plans", "pull", "t"]);
+    const edited = `${PLAN}\n## Slice 2\n`;
+    writeFileSync(local("plan"), edited);
+    expect(backlog(["plans", "save", "t", "-m", "m"]).status).toBe(0);
+    expect(storeFile("sample/t-plan.md")).toBe(edited);
+    expect(existsSync(runs)).toBe(false);
+    // Only the formatting differs: one run for the copy, one for the store's text (its base too).
+    writeFileSync(local("plan"), `${edited}\n\n`);
+    expect(backlog(["plans", "status", "t"])).toMatchObject({ status: 0, out: "saved" });
+    expect(readFileSync(runs, "utf8")).toBe("run\nrun\n");
+  });
+
   it("refuses a save that cuts the plan's tail, naming each lost section and leaving the store (RISA-4306)", () => {
     const full = `${PLAN}\nslice 1's text\n\n## Rules\n\n- one\n\n\`\`\`\`\n\`\`\`\n## not a heading\n\`\`\`\n\`\`\`\`\n\n### Slice 2\n`;
     elsewhere().writeFiles(["sample/t-plan.md"], () => ({ "sample/t-plan.md": full }), "full", {

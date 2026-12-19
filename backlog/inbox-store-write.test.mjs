@@ -215,7 +215,8 @@ describe("read and write", () => {
         }),
       ),
     );
-    for (const { stderr } of outs) expect(stderr).toBe("");
+    // Under load the second may say it waits on the lock (RISA-4556); neither may be refused a push.
+    for (const { stderr } of outs) expect(stderr.replace(/^waiting on .*\n/, "")).toBe("");
     expect(commits()).toBe(3);
     const text = store("check").read(FILE) ?? "";
     expect(text.startsWith(`${HEAD}- base\n`)).toBe(true);
