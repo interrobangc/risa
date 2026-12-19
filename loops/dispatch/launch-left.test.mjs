@@ -1,0 +1,201 @@
+// What a start cut off at its limit leaves (RISA-4610), on the dispatch fixture: a planner's session
+// that came up unrecorded, and a removal cut off part way. The "claude" is a node process named as
+// the fixture's claude, so nothing real is started or ended.
+// Tests ./launch-left.ts
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  CLAUDE,
+  T0,
+  calls,
+  dstate,
+  git,
+  loops,
+  main,
+  ok,
+  openCalls,
+  root,
+  scripts,
+  sessions,
+  setClock,
+  setRows,
+  state,
+  stubBin,
+  useDispatchRepo,
+} from "./dispatch-fixture.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
+import { spawnGroup } from "../test-support/test-temp.mjs";
+import { REMOVAL_RETRY_MS } from "./launch-left.ts";
+
+useDispatchRepo();
+
+const MAKES = { STUB_NEW_MAKE: "1" };
+const FAILS = { ...MAKES, STUB_SESSION_FAIL: "1" };
+const SESSION_ID = "abcdef12-0000-4000-8000-000000000000";
+const toWrite = (/** @type {string[]} */ ...topics) =>
+  setRows(topics.map((topic) => ({ topic, state: "to-write", waiting: 1 })));
+const record = (/** @type {string} */ name) =>
+  JSON.parse(readFileSync(join(sessions, `${name}.json`), "utf8"));
+const listed = (/** @type {string} */ name) =>
+  git(main, "worktree", "list", "--porcelain")
+    .split("\n")
+    .includes(`worktree ${join(loops, name)}`);
+const pidFile = () => join(root, "left.pid");
+
+/** @type {Record<string, string>} */
+let stubs = {};
+beforeEach(() => {
+  stubs = Object.fromEntries(
+    ["sessions/session.sh", "commands/rm.sh"].map((f) => [f, readFileSync(scripts(f), "utf8")]),
+  );
+  rmSync(pidFile(), { force: true });
+});
+afterEach(() => {
+  for (const [f, text] of Object.entries(stubs)) writeFileSync(scripts(f), text);
+});
+
+/**
+ * A session.sh whose session comes up in plan-a's worktree, its daemon row too with ROW, and which
+ * then fails unrecorded. The session is this test's own process (spawnGroup), waiting for the folder.
+ */
+const launchLeavesSession = ({ row }) => {
+  const claude = join(root, CLAUDE);
+  writeFileSync(
+    claude,
+    `const fs = require("node:fs");
+const t = setInterval(() => {
+  if (!fs.existsSync(${JSON.stringify(join(state, "session.calls"))})) return;
+  clearInterval(t);
+  process.chdir(${JSON.stringify(join(loops, "plan-a"))});
+  if (${row}) fs.writeFileSync(${JSON.stringify(join(stubBin, "claude-bg.row.json"))}, JSON.stringify({
+    pid: process.pid, id: "abcdef12", sessionId: "${SESSION_ID}", kind: "background", startedAt: Date.now() }));
+  fs.writeFileSync(${JSON.stringify(pidFile())}, String(process.pid));
+  setInterval(() => {}, 1000);
+}, 20);
+`,
+  );
+  spawnGroup("node", [claude], { stdio: "ignore", limit: scaledWait(120_000) / 1000 });
+  writeFileSync(
+    scripts("sessions/session.sh"),
+    `#!/usr/bin/env bash\necho "$*" >> "$STUB_STATE/session.calls"\nuntil [[ -s "${pidFile()}" ]]; do sleep 0.05; done\nexit 1\n`,
+  );
+};
+
+describe("a planner's launch that fails with its session up", () => {
+  it("is adopted: its worktree stays, its record names the session, and no second planner opens", () => {
+    launchLeavesSession({ row: true });
+    toWrite("a");
+    ok(undefined, MAKES);
+    const pid = Number(readFileSync(pidFile(), "utf8"));
+    expect(calls("rm")).toEqual([]);
+    expect(listed("plan-a")).toBe(true);
+    expect(record("plan-a")).toMatchObject({
+      pid,
+      sessionId: SESSION_ID,
+      bgId: "abcdef12",
+      managed: true,
+      headless: true,
+      dir: join(loops, "plan-a"),
+    });
+    expect(ok(undefined, MAKES)).toContain("being planned");
+    expect(calls("session")).toHaveLength(1);
+    expect(openCalls()).toEqual([]);
+  });
+
+  it("keeps the worktree and opens nothing over a claude it can't identify, then adopts it once its row shows", () => {
+    launchLeavesSession({ row: false });
+    toWrite("a");
+    ok(undefined, MAKES);
+    ok(undefined, MAKES);
+    expect(calls("rm")).toEqual([]);
+    expect(listed("plan-a")).toBe(true);
+    expect(calls("session")).toHaveLength(1);
+    expect(openCalls()).toEqual([]);
+    expect(dstate().planRestarts.a).toBe(1);
+    const pid = Number(readFileSync(pidFile(), "utf8"));
+    writeFileSync(
+      join(stubBin, "claude-bg.row.json"),
+      JSON.stringify({ pid, id: "abcdef12", sessionId: SESSION_ID, kind: "background" }),
+    );
+    ok(undefined, MAKES);
+    expect(record("plan-a")).toMatchObject({ pid, sessionId: SESSION_ID });
+    // Its failed launch no longer counts toward the ask.
+    expect(dstate().planRestarts?.a).toBeUndefined();
+    expect(dstate().codexFailed?.["plan-a"]).toBeUndefined();
+    expect(openCalls()).toEqual([]);
+  });
+});
+
+describe("a removal cut off part way", () => {
+  /** rm.sh killed inside git's removal: the record marked, a tracked file gone, the worktree left. */
+  const cutOff = () => {
+    const mark = new Date(T0 * 1000).toISOString();
+    writeFileSync(
+      scripts("commands/rm.sh"),
+      `#!/usr/bin/env bash
+echo "$*" >> "$STUB_STATE/rm.calls"
+node -e 'const fs = require("fs"), f = process.argv[1];
+fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, "utf8")), removing: "${mark}" }))' ".loops/.sessions/$1.json"
+rm ".loops/$1/.gitignore"
+exit 1
+`,
+    );
+  };
+
+  it("an unforced first try isn't marked before rm has made its own checks", () => {
+    writeFileSync(
+      scripts("commands/rm.sh"),
+      `#!/usr/bin/env bash\ncp ".loops/.sessions/$1.json" "$STUB_STATE/seen.json"\necho dirty >&2\nexit 1\n`,
+    );
+    toWrite("a");
+    ok(undefined, FAILS);
+    expect(JSON.parse(readFileSync(join(state, "seen.json"), "utf8")).removing).toBeUndefined();
+    expect(record("plan-a").removing).toBeUndefined();
+  });
+
+  it("holds no other topic's plan, and a later tick finishes it unforced", () => {
+    cutOff();
+    toWrite("a", "b");
+    ok(undefined, FAILS);
+    expect(calls("rm")).toEqual(["plan-a --no-registry"]);
+    expect(listed("plan-a")).toBe(true);
+
+    // The planner that never was takes no slot: b is planned on the next tick.
+    ok(undefined, MAKES);
+    expect(calls("new")).toEqual(["plan a", "plan b"]);
+    expect(openCalls()).toEqual([]);
+    expect(calls("rm")).toHaveLength(1);
+
+    writeFileSync(scripts("commands/rm.sh"), stubs["commands/rm.sh"]);
+    setClock(T0 + REMOVAL_RETRY_MS / 1000);
+    ok(undefined, MAKES);
+    expect(calls("rm")).toEqual(["plan-a --no-registry", "plan-a --no-registry"]);
+    expect(listed("plan-a")).toBe(false);
+    expect(existsSync(join(sessions, "plan-a.json"))).toBe(false);
+  });
+
+  it("past the folder, has rm release what is left, then clears git's entry and the record", () => {
+    writeFileSync(
+      scripts("commands/rm.sh"),
+      `#!/usr/bin/env bash\necho "$*" >> "$STUB_STATE/rm.calls"\necho "no worktree" >&2\nexit 1\n`,
+    );
+    git(main, "worktree", "add", "-q", "-b", "plan/a", join(loops, "plan-a"), "dev");
+    rmSync(join(loops, "plan-a"), { recursive: true });
+    mkdirSync(sessions, { recursive: true });
+    writeFileSync(
+      join(sessions, "plan-a.json"),
+      JSON.stringify({
+        kind: "plan",
+        topic: "a",
+        managed: true,
+        auto: true,
+        removing: "2026-01-01T00:00:00Z",
+      }),
+    );
+    ok();
+    expect(listed("plan-a")).toBe(false);
+    expect(existsSync(join(sessions, "plan-a.json"))).toBe(false);
+    expect(calls("rm")).toEqual(["plan-a --no-registry"]);
+  });
+});
