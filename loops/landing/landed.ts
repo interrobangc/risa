@@ -193,18 +193,29 @@ const tryGit = (repo: string, args: string[]): string | null => {
 };
 const lines = (s: string | null): string[] => (s ? s.split("\n").filter(Boolean) : []);
 
-/** The trunk's first-parent commits and its merges (each `<merge> <parents…>`, split). */
-export type TrunkFacts = { firstParent: Set<string>; merges: string[][] };
+/** The trunk's first-parent commits, its merges (each `<merge> <parents…>`, split) and their subjects. */
+export type TrunkFacts = { firstParent: Set<string>; merges: string[][]; subjects: string[] };
 
 /** The trunk's history the landing search reads, once for many branches. */
 function trunkFacts(repo: string, trunk: string): TrunkFacts {
+  const firstParent = new Set(lines(tryGit(repo, ["rev-list", "--first-parent", trunk, "--"])));
+  // rev-list heads each entry with a `commit <sha>` line, which holds no tab.
+  const read = ["rev-list", "--first-parent", "--merges", "--format=%H %P%x09%s", trunk, "--"];
+  const merges = lines(tryGit(repo, read)).filter((l) => l.includes("\t"));
   return {
-    firstParent: new Set(lines(tryGit(repo, ["rev-list", "--first-parent", trunk, "--"]))),
-    merges: lines(tryGit(repo, ["rev-list", "--first-parent", "--merges", "--parents", trunk, "--"])).map(
-      (l: string) => l.split(" "),
-    ),
+    firstParent,
+    merges: merges.map((l) => l.slice(0, l.indexOf("\t")).split(" ")),
+    subjects: merges.map((l) => l.slice(l.indexOf("\t") + 1)),
   };
 }
+
+/**
+ * Whether a merge on the trunk names TOPIC, as a whole word (its scope, its branch, `<topic> wave 2`):
+ * with none it never landed, which T, already read for every topic, answers with no git call (the
+ * dispatcher asks each tick).
+ */
+const trunkNames = (t: TrunkFacts, topic: string): boolean =>
+  t.subjects.some((s) => s.split(/[^\w-]+/).includes(topic));
 
 /**
  * Every local branch of REPO and its sha, by short name, from one `git for-each-ref`
@@ -347,6 +358,7 @@ function landedSlices(
  */
 function trunkSlices(repo: string, trunk: string, topic: string, t: TrunkFacts): Map<number, string> {
   const out = new Map<number, string>();
+  if (!trunkNames(t, topic)) return out;
   const log = ["log", "--reverse", "--topo-order", "--format=%H%x09%P%x09%s"];
   for (const l of lines(tryGit(repo, [...log, "--fixed-strings", `--grep=${topic}`, trunk, "--"]))) {
     const [sha = "", parents = "", ...rest] = l.split("\t");
@@ -492,7 +504,7 @@ export function landedTopics(
       t ??= trunkFactsAt(repo, tr, heads);
       const tail = tailOf(repo, branch, tr, topic, t);
       if (!tail.landing && tail.kind === "merged") {
-        if (!mayFinish(topic)) continue;
+        if (!trunkNames(t, topic) || !mayFinish(topic)) continue;
         const sha = restartedLanding(repo, tr, topic, planAt(repo, branch, topic, planning), t);
         if (sha && noItemLeft(topic)) out[topic] = { sha };
         continue;

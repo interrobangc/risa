@@ -175,7 +175,7 @@ describe("landedTopics, the dispatcher's guard", () => {
       git("checkout", "-q", `prd/${topic}`);
       git("merge", "-q", "--no-ff", "-m", `feat(${topic}): work (slice 1, B-1)`, `slice/${topic}/1`);
       git("checkout", "-q", "dev");
-      git("merge", "-q", "--no-ff", "-m", `feat(${topic}): land`, `prd/${topic}`);
+      git("merge", "-q", "--no-ff", "-m", `${topic} wave 1: the work (B-1)`, `prd/${topic}`);
       const sha = git("rev-parse", "HEAD");
       git("branch", "-qD", `prd/${topic}`, `slice/${topic}/1`);
       return sha;
