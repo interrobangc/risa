@@ -147,5 +147,68 @@ export const START_LIMITS = "risaStartLimits";
  * config's provided limits; with none (a config that provides none), nothing is set.
  */
 export function followLoad(start: Limits | undefined, set: (limits: Limits) => void, facts?: Facts): void {
-  if (start) set(fileLimits(start, facts));
+  if (!start) return;
+  const { speed = testSpeed(), cores = testCores() } = facts ?? {};
+  (globalThis as Record<symbol, unknown>)[FILE_FACTS] = { speed, cores };
+  set(fileLimits(start, { ...facts, speed, cores }));
+}
+
+/** Where followLoad leaves the speed and cores it read: the runner has its own copy of this module. */
+const FILE_FACTS = Symbol.for("risa.testFileFacts");
+
+/** The speed and cores the file's setup step read, else read now (a config with no such step). */
+export function fileFacts(): Omit<Facts, "load"> {
+  const read = (globalThis as Record<symbol, unknown>)[FILE_FACTS] as Omit<Facts, "load"> | undefined;
+  return read ?? { speed: testSpeed(), cores: testCores() };
+}
+
+/**
+ * The limit a file's default cases are collected with (test-runner.ts): just past the cap, so
+ * Vitest's own timer never ends a case before caseLimit does, and no limit a case would set.
+ */
+export const FOLLOWS = BASE.testTimeout * STEEP.max + 1;
+
+/** The part of ENV that says where the load is read, copied, so a case's stubbed env doesn't move it. */
+export function loadFrom(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return { RISA_TEST_LOAD: env.RISA_TEST_LOAD, RISA_LOAD_FILE: env.RISA_LOAD_FILE };
+}
+
+/**
+ * The limit of a case starting now (RISA-4623): the file's own, raised to the limit at the load
+ * read now (from ENV, loadFrom's), never lowered. The speed and cores are the file's: reading
+ * them can start a process.
+ */
+export function caseLimit(file: number, env: NodeJS.ProcessEnv, facts: Omit<Facts, "load">): number {
+  return Math.max(file, testLimits({ ...facts, load: testLoad(env) }).testTimeout);
+}
+
+// Taken at load, so a case's fake timers never hold its own limit.
+const { setTimeout: startTimer, clearTimeout: stopTimer } = globalThis;
+const clock = performance.now.bind(performance);
+
+/**
+ * RUN, held to LIMIT ms as Vitest holds a case: past it, its timeout error (the words
+ * checks/timed-out.ts and tooling-run.ts read), also for a RUN that blocked the timer.
+ */
+export async function held(run: () => unknown, limit: number): Promise<void> {
+  const end = clock() + limit;
+  const late = () => {
+    const error = new Error(
+      `Test timed out in ${limit}ms.\nIf this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".`,
+    );
+    error.stack = String(error); // its frames would be this file's, not the case's
+    return error;
+  };
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([
+      run(),
+      new Promise((_, reject) => {
+        timer = startTimer(() => reject(late()), limit);
+      }),
+    ]);
+  } finally {
+    stopTimer(timer);
+  }
+  if (clock() >= end) throw late();
 }
