@@ -309,11 +309,13 @@ describe("the scripts that wait or warn", () => {
     writeFileSync(join(bin, "pnpm"), "#!/usr/bin/env bash\nexit 0\n");
     writeFileSync(join(bin, "lsof"), "#!/usr/bin/env bash\nexit 1\n");
     // The headless launch comes last in a start, after the waits these cases are about, and took
-    // half its time (RISA-4601): stubbed, but with REAL_LAUNCH, which one case sets.
+    // half its time (RISA-4601): stubbed, but with REAL_LAUNCH, which one case sets. NO_PARTS stubs
+    // status's parts, for the cases that read only the line ls.sh prints itself.
     writeFileSync(
       join(bin, "node"),
       `#!/usr/bin/env bash
 if [[ -z \${REAL_LAUNCH:-} && \${1:-} == */sessions/slice-session.ts && \${2:-} == start ]]; then exit 0; fi
+if [[ -n \${NO_PARTS:-} && \${1:-} == */status-extra.ts ]]; then exit 0; fi
 exec '${process.execPath}' "$@"
 `,
     );
@@ -638,17 +640,14 @@ exec '${process.execPath}' "$@"
     });
     afterAll(() => added.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
 
-    it.each([
-      [
-        "a busy load",
-        "9 9 9\n",
-        "load gate: 5-minute load 9 over 4 (RISA_LOAD_BUSY): BUSY, checks wait up to 600s, slice starts don't wait",
-      ],
-      ["a quiet load", "1 1 1\n", "load gate: 5-minute load 1 against 4 (RISA_LOAD_BUSY): not busy"],
-    ])("prints %s against the threshold", async (_, load, line) => {
-      setLoad(load);
+    // The script itself: the front door's run is the stored cap's case below. A quiet load's line is
+    // sayGate's, above.
+    it("prints a busy load against the threshold", async () => {
+      busy();
       try {
-        expect((await run("commands/cli.ts", ["status"])).out).toContain(line);
+        expect((await run("commands/ls.sh", [])).out).toContain(
+          "load gate: 5-minute load 9 over 4 (RISA_LOAD_BUSY): BUSY, checks wait up to 600s, slice starts don't wait",
+        );
       } finally {
         quiet();
       }
@@ -675,23 +674,31 @@ exec '${process.execPath}' "$@"
   };
   const refusedStart = (name, extra = {}) => run("commands/new.sh", ["prd", name], extra);
 
-  it("pnpm prd start and status default to a cap of four, and RISA_MAX_PRDS overrides it", async () => {
+  it("pnpm prd start and status default to a cap of four", async () => {
     fresh("w");
-    for (const n of ["c1", "c2", "c3"])
-      git(main, "worktree", "add", "-q", "-b", `prd/${n}`, join(loops, n), "dev");
+    const names = ["c1", "c2", "c3", "c4"];
+    for (const n of names) git(main, "worktree", "add", "-q", "-b", `prd/${n}`, join(loops, n), "dev");
     try {
-      expect(cap()).toBe("3 4 default");
-      const low = await refusedStart("e", { RISA_MAX_PRDS: "3" });
-      expect(low.status).toBe(1);
-      expect(low.out).toContain("already 3 PRD worktrees (cap 3;");
-      git(main, "worktree", "add", "-q", "-b", "prd/d", join(loops, "d"), "dev");
-      expect((await run("commands/cli.ts", ["status"])).out).toContain("PRD worktrees: 4 of 4");
+      expect(cap()).toBe("4 4 default");
+      expect((await run("commands/ls.sh", [], { NO_PARTS: "1" })).out).toContain("PRD worktrees: 4 of 4");
       const fifth = await refusedStart("e");
       expect(fifth.status).toBe(1);
       expect(fifth.out).toContain("already 4 PRD worktrees (cap 4;");
-      expect(cap({ RISA_MAX_PRDS: "5" })).toBe("4 5 RISA_MAX_PRDS");
     } finally {
-      for (const n of ["c1", "c2", "c3", "d"]) fresh(n);
+      for (const n of names) fresh(n);
+    }
+  });
+
+  it("RISA_MAX_PRDS overrides the default cap", async () => {
+    fresh("w");
+    git(main, "worktree", "add", "-q", "-b", "prd/m1", join(loops, "m1"), "dev");
+    try {
+      const low = await refusedStart("e", { RISA_MAX_PRDS: "1" });
+      expect(low.status).toBe(1);
+      expect(low.out).toContain("already 1 PRD worktrees (cap 1;");
+      expect(cap({ RISA_MAX_PRDS: "5" })).toBe("1 5 RISA_MAX_PRDS");
+    } finally {
+      fresh("m1");
     }
   });
 
@@ -700,7 +707,7 @@ exec '${process.execPath}' "$@"
     for (const n of ["k1", "k2"]) git(main, "worktree", "add", "-q", "-b", `prd/${n}`, join(loops, n), "dev");
     writeFileSync(join(loops, ".prd-cap"), "2\n");
     try {
-      expect((await run("commands/cli.ts", ["status"], { RISA_MAX_PRDS: "5" })).out).toContain(
+      expect((await run("commands/cli.ts", ["status"], { RISA_MAX_PRDS: "5", NO_PARTS: "1" })).out).toContain(
         "PRD worktrees: 2 of 2 (pnpm prd dispatch --cap)",
       );
       const third = await refusedStart("e", { RISA_MAX_PRDS: "5" });
