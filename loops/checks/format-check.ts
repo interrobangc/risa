@@ -128,7 +128,7 @@ export function fixFormat(
   );
   if (res.error) console.error(`format: Prettier could not run: ${res.error.message}`);
   const status = res.status ?? 1;
-  const fixed = (res.stdout ?? "").split("\n").filter(Boolean);
+  const fixed: string[] = (res.stdout ?? "").split("\n").filter(Boolean);
   if (!fixed.length) return status;
   const said = `format: fixed ${fixed.length} file(s), which need a commit:\n${fixed.map((f) => `  ${f}`).join("\n")}`;
   console.log(said);
