@@ -24,6 +24,12 @@
 //     RISA-3241, RISA-3553: reading or copying a live one, running a gone one, RISA-3330),
 //     space-separated; check-hook.sh keeps them past its cap and
 //     bound, which may drop the other tests running a changed file (RISA-2131)
+//   node check-plan.mjs [--not-docs] --script-tests --guard-tests [--repo DIR] [--base REF]
+//       [--script-cap N] < changed-files
+//   → a slice check's answers from one start (check-hook.sh, RISA-4617): with --not-docs, `docs`
+//     (every file a doc: nothing more is read or printed) or `code` first; then --script-tests'
+//     lines, always four (the fourth empty without a cap), --guard-tests' line, and the
+//     "only mentions" lines, here on stdout, for the hook to say when it uses the answers
 //   node check-plan.mjs --propose [--declared <tier>] [--repo DIR --base REF [--head REF]
 //       [--branch NAME [--standing]]]
 //   → three lines: the proposed tier, why, and ok | below | refused for the declared tier.
@@ -709,6 +715,7 @@ export function guardTests(
  * @param help the changed command files whose options or usage lines changed
  * @param live whether a changed file is in the checkout (pinTests)
  * @param routes each command file and its command words (commandRoutes)
+ * @param pinning the tests pinning a changed file, when the caller has them (pinTests)
  */
 export function scriptTests(
   changed: string[],
@@ -719,6 +726,7 @@ export function scriptTests(
   help: string[] = [],
   live: (file: string) => boolean = () => true,
   routes: Map<string, string[]> | null = null,
+  pinning: string[] = pinTests(changed, tests, live),
 ): {
   mode: "narrow" | "full";
   tests: string[];
@@ -781,7 +789,7 @@ export function scriptTests(
     guards,
   ))
     picked.add(f);
-  const pins = [...new Set([...pinTests(changed, tests, live), ...doors])].sort();
+  const pins = [...new Set([...pinning, ...doors])].sort();
   for (const f of pins) picked.add(f);
   return { mode: unnamed.length ? "full" : "narrow", tests: [...picked].sort(), unnamed, mentioned, pins };
 }
@@ -1122,15 +1130,17 @@ const callee = (text: string, open: number) =>
  * and the command files' for helpTests; the route table's command files (commandRoutes),
  * when the repo has one.
  */
-function scriptTestsCli(repo: string, changed: string[], base = "", cap: number | null = null) {
-  const tests = testTexts(
-    repo,
-    changed.some(
-      (f) => PIN_DIRS.includes(f.split("/")[0] ?? "") || GUARD_TESTS.some((g) => g.always || g.reads.test(f)),
-    )
-      ? trackedTests(repo)
-      : [],
-  );
+function scriptTestsCli(
+  { repo, texts, pins }: RepoTests,
+  changed: string[],
+  base = "",
+  cap: number | null = null,
+) {
+  const tests = changed.some(
+    (f) => PIN_DIRS.includes(f.split("/")[0] ?? "") || GUARD_TESTS.some((g) => g.always || g.reads.test(f)),
+  )
+    ? texts()
+    : [];
   const helpers: TestText[] = [];
   for (const file of new Set(tests.flatMap(helperImports)))
     try {
@@ -1144,7 +1154,7 @@ function scriptTestsCli(repo: string, changed: string[], base = "", cap: number 
   const table = join(repo, ROUTES_TS);
   // no route table: no command file adds its tests
   const routes = existsSync(table) ? commandRoutes(readFileSync(table, "utf8")) : null;
-  const found = scriptTests(changed, tests, GUARD_TESTS, helpers, usage, help, live, routes);
+  const found = scriptTests(changed, tests, GUARD_TESTS, helpers, usage, help, live, routes, pins(changed));
   const {
     mode,
     tests: picked,
@@ -1152,10 +1162,32 @@ function scriptTestsCli(repo: string, changed: string[], base = "", cap: number 
     mentioned,
     capped,
   } = cap === null ? { ...found, capped: null } : capScriptTests(found, cap);
-  for (const { script, count } of mentioned)
-    console.error(`${count} test${count === 1 ? " only mentions" : "s only mention"} ${script}: left to CI`);
-  console.log([mode, picked.join(" "), unnamed.join(" "), ...(capped === null ? [] : [capped])].join("\n"));
+  return {
+    lines: [mode, picked.join(" "), unnamed.join(" "), ...(capped === null ? [] : [`${capped}`])],
+    mentions: mentioned.map(
+      ({ script, count }) =>
+        `${count} test${count === 1 ? " only mentions" : "s only mention"} ${script}: left to CI`,
+    ),
+  };
 }
+
+/**
+ * A repo's tracked test files, their texts and the tests pinning a run's one list of changed
+ * files (pinTests), each read on first use and kept, so two answers of one start share them.
+ */
+function repoTests(repo: string) {
+  let files: string[] | undefined;
+  let read: TestText[] | undefined;
+  let pinning: string[] | undefined;
+  const tracked = () => (files ??= trackedTests(repo));
+  const texts = () => (read ??= testTexts(repo, tracked()));
+  const pins = (changed: string[]) =>
+    (pinning ??= changed.some((f) => PIN_DIRS.includes(f.split("/")[0] ?? ""))
+      ? pinTests(changed, texts(), (f) => existsSync(join(repo, f)))
+      : []);
+  return { repo, tracked, texts, pins };
+}
+type RepoTests = ReturnType<typeof repoTests>;
 
 /**
  * FILES (test files) with their text, read once each; one deleted in the working tree is left out.
@@ -1175,11 +1207,9 @@ function testTexts(repo: string, files: string[]) {
  * `--guard-tests`: the guard tests the changed files select and the tests pinning a
  * changed file (pinTests), which check-hook.sh keeps past its cap and bound alike.
  */
-function guardTestsCli(repo: string, changed: string[]) {
-  const tracked = changed.length ? trackedTests(repo) : [];
-  const pinnable = changed.some((f) => PIN_DIRS.includes(f.split("/")[0] ?? ""));
-  const pins = pinnable ? pinTests(changed, testTexts(repo, tracked), (f) => existsSync(join(repo, f))) : [];
-  return [...new Set([...guardTests(changed, tracked), ...pins])].sort();
+function guardTestsCli({ tracked, pins }: RepoTests, changed: string[]) {
+  const files = changed.length ? tracked() : [];
+  return [...new Set([...guardTests(changed, files), ...pins(changed)])].sort();
 }
 
 /** The repo's tracked test files (git ls-files), or exit 2 naming why. */
@@ -1759,6 +1789,7 @@ function planCli(file: string) {
 const USAGE = `usage: check-plan.mjs --mode slice|quick|full [--repo DIR --base REF --head REF] < changed-files
        check-plan.mjs --script-tests [--repo DIR] [--base REF] [--script-cap N] < changed-files
        check-plan.mjs --guard-tests [--repo DIR] < changed-files
+       check-plan.mjs [--not-docs] --script-tests --guard-tests [--repo DIR] [--base REF] [--script-cap N] < changed-files
        check-plan.mjs --propose [--declared <tier>] [--repo DIR] [--base REF [--head REF] [--branch NAME [--standing]] | < changed-files]
        check-plan.mjs --not-docs < changed-files
        check-plan.mjs --plan <plan-file>`;
@@ -1801,17 +1832,24 @@ export function parseArgs(
     return Object.keys(opts).length > 1 || propose
       ? { ok: false, error: "--plan goes alone" }
       : { ok: true, propose, opts };
-  if (opts.notDocs)
+  const together = !!opts.scriptTests && !!opts.guardTests;
+  if (opts.notDocs && !together)
     return Object.keys(opts).length > 1 || propose
       ? { ok: false, error: "--not-docs goes alone" }
       : { ok: true, propose, opts };
-  if (opts.guardTests)
+  if (opts.guardTests && !together)
     return propose || Object.keys(opts).some((k) => !["guardTests", "repo"].includes(k))
       ? { ok: false, error: "--guard-tests takes only --repo" }
       : { ok: true, propose, opts };
+  const scriptOpts = [
+    "scriptTests",
+    "repo",
+    "base",
+    "script-cap",
+    ...(together ? ["guardTests", "notDocs"] : []),
+  ];
   if (opts.scriptTests)
-    return propose ||
-      Object.keys(opts).some((k) => !["scriptTests", "repo", "base", "script-cap"].includes(k))
+    return propose || Object.keys(opts).some((k) => !scriptOpts.includes(k))
       ? { ok: false, error: "--script-tests takes only --repo, --base and --script-cap" }
       : opts["script-cap"] !== undefined && !/^\d+$/.test(opts["script-cap"])
         ? { ok: false, error: "--script-cap needs a count" }
@@ -1982,26 +2020,28 @@ async function pipedOrUsage(propose: boolean): Promise<string> {
 /** The CLI, after its arguments are checked. */
 async function cli({ propose, opts }: { propose: boolean; opts: Record<string, string> }) {
   const repo = opts.repo || ".";
-  if (opts.notDocs) {
-    const piped = await pipedOrUsage(false);
-    for (const f of piped.split("\n").filter(Boolean)) if (!isDocsFile(f)) console.log(f);
-    return;
-  }
-  if (opts.guardTests) {
-    const piped = await pipedOrUsage(false);
-    const changed = piped.split("\n").filter(Boolean);
-    console.log(guardTestsCli(repo, changed).join(" "));
-    return;
-  }
-  if (opts.scriptTests) {
-    const piped = await pipedOrUsage(false);
+  if (opts.notDocs || opts.guardTests || opts.scriptTests) {
+    const changed = (await pipedOrUsage(false)).split("\n").filter(Boolean);
+    const code = opts.notDocs ? changed.filter((f) => !isDocsFile(f)) : [];
+    const tests = repoTests(repo);
+    if (!opts.scriptTests) {
+      if (opts.notDocs) for (const f of code) console.log(f);
+      else console.log(guardTestsCli(tests, changed).join(" "));
+      return;
+    }
+    if (opts.notDocs && !code.length) return console.log("docs");
     const cap = opts["script-cap"];
-    return scriptTestsCli(
-      repo,
-      piped.split("\n").filter(Boolean),
-      opts.base || "",
-      cap === undefined ? null : Number(cap),
-    );
+    const scripts = scriptTestsCli(tests, changed, opts.base || "", cap === undefined ? null : Number(cap));
+    if (!opts.guardTests) {
+      for (const line of scripts.mentions) console.error(line);
+      console.log(scripts.lines.join("\n"));
+      return;
+    }
+    const [mode, picked, unnamed, capped = ""] = scripts.lines;
+    const guards = guardTestsCli(tests, changed).join(" ");
+    const lines = [mode, picked, unnamed, capped, guards, ...scripts.mentions];
+    console.log([...(opts.notDocs ? ["code"] : []), ...lines].join("\n"));
+    return;
   }
   // Which tooling paths are folders is read in the repo the check runs on.
   if (opts.repo) ours = checkPlanFor(loadConfig(), { repo });
