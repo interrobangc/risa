@@ -75,7 +75,8 @@ import { readFileSync } from "node:fs";
 import { CI_LIST_KEYS, DRIFT_SKIP_KEYS, getValue, loadConfig } from "../config/config.ts";
 import { TABLE_FILE } from "../dispatch/load-gate.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { migrationsFolder, numberOf, renumbered, type Rename } from "./renumbered.ts";
+import { DEFAULT_MIGRATIONS } from "./land-migrations.ts";
+import { numberOf, renumbered, type Rename } from "./renumbered.ts";
 import { rebuildChangelog } from "./sync-changelog.ts";
 
 /** Codex's GitHub login (GraphQL's author.login; reactions add "[bot]"). */
@@ -633,6 +634,22 @@ export function driftSkipped(
     const v = getValue(c, key).value;
     return typeof v === "string" && v ? [v] : [];
   });
+}
+
+/** The migrations folder in CONFIG (the loaded one by default), or "" when none loads: no renumbering then carries. */
+export function migrationsFolder(
+  config?: Parameters<typeof getValue>[0],
+  warn = (line: string) => process.stderr.write(`${line}\n`),
+): string {
+  try {
+    const c = config ?? loadConfig().config;
+    return String(getValue(c, "paths.migrations").value || DEFAULT_MIGRATIONS).replace(/\/+$/, "");
+  } catch (e) {
+    warn(
+      `codex-review: no renumbered migration carries a review: the config didn't load (${e instanceof Error ? e.message : e})`,
+    );
+    return "";
+  }
 }
 
 /**

@@ -17,27 +17,10 @@
 //     one), and each own migration's name before and after. Throws when git or JSON can't be read.
 import { isDeepStrictEqual } from "node:util";
 
-import { getValue, loadConfig } from "../config/config.ts";
-import { DEFAULT_MIGRATIONS, isMigration } from "./land-migrations.ts";
+import { isMigration } from "./land-migrations.ts";
 
 /** A migration's name before and after a merge (the same when it kept its number). */
 export type Rename = { from: string; to: string };
-
-/** The migrations folder in CONFIG (the loaded one by default), or "" when none loads: no renumbering then carries. */
-export function migrationsFolder(
-  config?: Parameters<typeof getValue>[0],
-  warn = (line: string) => process.stderr.write(`${line}\n`),
-): string {
-  try {
-    const c = config ?? loadConfig().config;
-    return String(getValue(c, "paths.migrations").value || DEFAULT_MIGRATIONS).replace(/\/+$/, "");
-  } catch (e) {
-    warn(
-      `codex-review: no renumbered migration carries a review: the config didn't load (${e instanceof Error ? e.message : e})`,
-    );
-    return "";
-  }
-}
 
 const JOURNAL = "meta/_journal.json";
 const NO_SNAPSHOT = "00000000-0000-0000-0000-000000000000";
