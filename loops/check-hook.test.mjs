@@ -429,7 +429,7 @@ describe.concurrent("a loaded slice check runs every test file the slice changed
     const { dir, state, hook } = lane(context, "fit");
     const log = join(dir, "fit-log");
     const line =
-      "2026-11-01T10:00:00Z\twt\tpart/x/1\tslice\t\t100\t10\t10\t0\t10\t\t\t\t\t\t\tok\tstatic:40,unit:60\n";
+      "2026-11-01T10:00:00Z\twt\tpart/x/1\tslice\t\t100\t10\t10\t0\t10\t\t\t\t\t\t\tok\tstatic:0,unit:100\n";
     writeFileSync(log, line.repeat(5));
     const r = await hook(["slice", base, "0"], {
       STUB_LIST: PICKED,

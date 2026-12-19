@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# The backlog's config, shared by bin/risa (`risa backlog …`) and lib.sh's
-# backlog_run, so a loop script's backlog call reads the file `risa backlog` would.
+# The backlog's config for the shell callers (lib.sh's backlog_run, land.sh, new.sh), so a
+# loop script's backlog call reads the file `risa backlog` would: the launch chooses it
+# by the same rule in its own process (commands/backlog-config.ts, RISA-4555).
 # Source it; don't run it.
 #
 # backlog_config ROOT → exports RISA_CONFIG as the main checkout's config (config.ts

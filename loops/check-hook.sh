@@ -380,12 +380,13 @@ timed() {
 in_top() ( cd "$top" && "$@" )
 # RISA_STATIC_CHANGED: the slice's own changed paths, one a line (RISA-4447), so a project's
 # static check can run only what they affect (Risa's: static-all.ts); unset, it runs whole.
+# RISA_STATIC_BASE: the ref they are against (RISA-4571), to read what changed in one.
 static_check() {
   local changed
   changed=$(own_diff) || changed=""
   if config_get commands.staticCheck > /dev/null 2>&1; then
-    RISA_STATIC_CHANGED=$changed in_top run_project staticCheck
-  else RISA_STATIC_CHANGED=$changed in_top run_project typecheck; fi
+    RISA_STATIC_CHANGED=$changed RISA_STATIC_BASE=$base in_top run_project staticCheck
+  else RISA_STATIC_CHANGED=$changed RISA_STATIC_BASE=$base in_top run_project typecheck; fi
 }
 # static_step: the static step, one time in `times`: the static check, then the import-load.
 static_step() { static_check && load_changed; }

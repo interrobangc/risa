@@ -1542,6 +1542,11 @@ load_gate() {
 # simulated waits the window ended, 58 s sooner on average, and 1 of 55 whose load
 # dropped; five ended 3 of the 23, three cut 2 of the 55.
 #
+# A load that already fell doesn't wait for the 5-minute one to follow (RISA-2714): that
+# one lags minutes behind, so LOAD_UNDER_POLLS busy readings in a row with the 1-minute
+# load at or under the limit (so under the 5-minute one: falling) end the wait, load_gated
+# left empty. Two, so one low reading between two bursts doesn't.
+#
 # Each line ending a wait ends with the loads then and the rising polls it counted
 # (load_end_read; RISA-3935), so a later look can check the rule against real waits:
 # load_end is "<5-minute> <1-minute> <rising polls>" (`unread` for a load it lacks),
@@ -1550,10 +1555,11 @@ load_gate() {
 # What it waited on goes to load_wait_on, "the 5-minute load <load>, over <threshold>"
 # at its first busy reading (empty when nothing was waited), for the caller's log line.
 LOAD_RISING_POLLS=4
+LOAD_UNDER_POLLS=2
 load_waited=0 load_gated="" load_end="" load_end_say="" load_wait_on=""
 load_gate_wait() {
   local what=$1 max=${RISA_LOAD_WAIT:-600} poll=${RISA_LOAD_POLL:-15} t0 state l thr _c said=""
-  local bl="" bthr="" trend=${RISA_LOAD_TREND:-150} w0="" wl="" m1 now rising=0 pl=""
+  local bl="" bthr="" trend=${RISA_LOAD_TREND:-150} w0="" wl="" m1 now rising=0 under=0 pl=""
   load_waited=0 load_gated="" load_end="" load_end_say="" load_wait_on=""
   [[ ${RISA_LOAD_GATE:-} == off || ${RISA_LEASES:-} == off ]] && return 0
   [[ $max =~ ^[0-9]+$ ]] || max=600
@@ -1576,6 +1582,12 @@ load_gate_wait() {
     fi
     if [[ $state == busy ]]; then
       m1=$(load_gate_1m)
+      if [[ -n $m1 ]] && ! load_lt "$thr" "$m1"; then under=$((under + 1)); else under=0; fi
+      if ((under >= LOAD_UNDER_POLLS)); then
+        load_end_read busy "$l" "$rising"
+        echo "The 1-minute load is down to $m1, not over $thr on $under polls in a row (the 5-minute load, $l, lags) after ${load_waited}s: starting $what. $load_end_say"
+        return 0
+      fi
       if [[ -n $m1 ]] && load_lt "$l" "$m1" && { [[ -z $pl ]] || ! load_lt "$l" "$pl"; }; then
         rising=$((rising + 1))
       else
@@ -1654,9 +1666,17 @@ load_end_read() {
 # 4-minute check, its first run having queued 8m50s for its lease; waiting longer
 # than the check itself runs costs more than its load spares. A full check, or one
 # with no expected seconds, waits RISA_LOAD_WAIT as before.
+#
+# A check of either lane holding its lease waits at most one trend window
+# (RISA_LOAD_TREND; RISA-3314): its wait keeps the slot idle, and on a slowly falling
+# load one window opened after another (10 min on 2026-12-17). Held: lease.sh run's
+# RISA_LEASE_HELD, or lease_held, where check-hook.sh keeps it once it drops the variable.
+# A wait that ends at that bound is logged "trend" too, so a failure after it still
+# counts as one under load (sessions/slice-failures.ts).
 check_gate() {
   local lane=${RISA_CHECK_GATE:-} list=${RISA_CHECK_GATE_LIST:-} start=${RISA_CHECK_GATE_START:-}
   local expect=${RISA_LOAD_CHECK_EXPECT:-} short=${RISA_LOAD_CHECK_SHORT:-} s0 l0 state l thr _c line
+  local held=${RISA_LEASE_HELD:-${lease_held:-}} window=${RISA_LOAD_TREND:-150} capped=""
   unset RISA_CHECK_GATE RISA_CHECK_GATE_LIST RISA_CHECK_GATE_START RISA_LOAD_CHECK_EXPECT RISA_LOAD_CHECK_SHORT
   [[ $lane == full || $lane == light ]] || return 0
   read -r s0 l0 _ _ <<< "$start"
@@ -1676,7 +1696,12 @@ check_gate() {
   if [[ $lane == light && $expect =~ ^[0-9]+$ ]] && ((10#$expect > 0 && 10#$expect < 10#$bound)); then
     bound=$((10#$expect)) load_wait_name="the check's expected seconds, RISA-4087"
   fi
+  [[ $window =~ ^[0-9]+$ ]] && ((10#$window > 0)) || window=150
+  if [[ -n $held ]] && ((10#$window < 10#$bound)); then
+    bound=$((10#$window)) capped=1 load_wait_name="one RISA_LOAD_TREND window, as the check holds its lease"
+  fi
   RISA_LOAD_WAIT=$bound check_gate_lane "$lane" "$list" "$expect" "$short" load_gate_wait "the check's tests"
+  [[ -z $capped ]] || ((load_waited < bound)) || load_gated=trend
   check_gate_beat
   # Why it started (load_gated: trend, RISA-3314), for check-run.sh's log.
   [[ -z ${RISA_CHECK_STATE:-} || -z $load_gated ]] || echo "$load_gated" > "$RISA_CHECK_STATE/load-gated"
@@ -1821,12 +1846,14 @@ land_dir() {
 # whose config names another paths.backlog still reads the main checkout's backlog.
 # Every loop script's backlog call goes through it. Sourced here, when called, so a
 # test that copies only lib.sh doesn't need the file.
-backlog_run() {
+backlog_run() { backlog_node backlog.mjs "$@"; }
+# backlog_node FILE ARGS… → another backlog/ module's command (start-read.ts) on that config.
+backlog_node() {
   (
     # shellcheck source=backlog-config.sh
     source "$loops_lib_dir/backlog-config.sh"
     backlog_config "$loops_lib_dir/.." || exit 2
-    exec node "$loops_lib_dir/../backlog/backlog.mjs" "$@"
+    exec node "$loops_lib_dir/../backlog/$1" "${@:2}"
   )
 }
 

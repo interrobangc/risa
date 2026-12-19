@@ -476,6 +476,7 @@ function launch(
   const env = { ...process.env, RISA_SESSIONS_DIR: w.sessions };
   delete env.RISA_SLICE_WAITED;
   delete env.RISA_SLICE_SLOT_HELD;
+  delete env.RISA_SLICE_ITEMS; // the prompt's, read above; new.sh removes the file
   if (configDir) env.CLAUDE_CONFIG_DIR = configDir;
   const stamp = stampAccount(w.sessions, topic, n, { continuing: opts.continuing, configDir });
   if (stamp.dir) env.CLAUDE_CONFIG_DIR = stamp.dir;

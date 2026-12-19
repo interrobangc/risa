@@ -5,8 +5,8 @@ For Risa's fix topics (`fixes-urgent`, `fixes-bug`, `fixes-bug-later`, `fixes-te
 ## Shape
 
 - **One slice and one backlog item per fix.** The orchestrator appends a slice per waiting item at a wave boundary (the next number: `risa status-trim <topic> --next`, which counts the plan and its history), and claims the item before it runs.
-- **A wave needs the wave minimum** (`risa dispatch --wave-min`, 3 by default): a fixes topic other than `fixes-urgent` cuts a wave only with that many items waiting, and otherwise closes and frees its lane. A go (`risa dispatch --wave-go <topic> --by user|coordinator --why <text>`) lets one wave through below it.
-- **A lone urgent item goes to a hotfix:** with exactly one `fixes-urgent` item waiting, the dispatcher opens an agent-started hotfix for it, and a running urgent orchestrator closes at its hand-over; `risa dispatch --wave-go fixes-urgent` forces a wave instead (RISA-1659).
+- **A wave needs the wave minimum** (`risa dispatch --wave-min`, 3 by default): below it, a fixes topic other than `fixes-urgent` closes and frees its lane. A go (`risa dispatch --wave-go <topic> --by user|coordinator --why <text>`) lets one wave through below it.
+- **A lone urgent item goes to a hotfix:** with one `fixes-urgent` item waiting, the dispatcher opens a hotfix for it, and a running urgent orchestrator closes at its hand-over; `risa dispatch --wave-go fixes-urgent` forces a wave instead (RISA-1659).
 - **A topic flagged `lander` hands each wave to code** after its slices start (`risa lander start`; `risa doc orchestrator "A lander topic"`).
 - **A claim's warning comes first.** When `risa backlog claim` says main already has a commit naming the item, its slice starts by reading those commits and the code; if the fault is gone, it closes the item (`risa backlog done <id> --commit <sha>`) with a note, adding only a cheap regression test (RISA-1734).
 - **Split a big item:** a fix likely to touch over 12 files becomes slices, each its own item.
@@ -26,5 +26,6 @@ For Risa's fix topics (`fixes-urgent`, `fixes-bug`, `fixes-bug-later`, `fixes-te
 - **Before hand-off:** `risa check --quick "slice hand-off"`; the browser harness only when the fix touches the browser gate (`pnpm test:browser-harness`).
 - **A lander wave:** code runs the hand-off check (`risa check --quick "lander: slice <n>"`) when a slice has no passing record for its head.
 - **A fix changing which files a check step runs** hands off on its targeted tests; the wave's unit CI run proves it (wave 88).
+- **A fix changing a check's estimate or limit** also runs `loops/check-hook*.test.mjs`: their fixtures hold its arithmetic (wave 91).
 - **At landing:** `pnpm check` once on the merged tip. No checks between merges; never rerun a check that passed.
 - **Role-doc headings:** a fix that adds, renames, removes or moves a `##` heading in `loops/docs/*.md`, or changes a doc's last section, adds a line naming the doc and heading under `## Unreleased` in `CHANGELOG.md` (`pnpm docs:headings`).
