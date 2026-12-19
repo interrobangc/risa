@@ -24,7 +24,9 @@ import {
   accountLoad,
   dropsFor,
   hasConversation,
+  MEMORY_OFF_MS,
   memoryOff,
+  memoryOffMs,
   settingsFor,
   trustFolder,
   withSettings,
@@ -850,5 +852,24 @@ describe("the memory reader's answer (RISA-3626)", () => {
     } finally {
       said.mockRestore();
     }
+  });
+
+  it("RISA_MEMORY_OFF_MS sets a hanging reader's wait, an explicit timeoutMs wins, and a bad value leaves the default (RISA-4639)", () => {
+    const hang = join(root, "hang.mjs");
+    writeFileSync(hang, "setTimeout(() => {}, 60_000);\n");
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const knob = (/** @type {string} */ ms) => ({ ...env, RISA_MEMORY_OFF_MS: ms });
+      expect(memoryOff(root, knob("200"), { script: hang })).toBe(false);
+      expect(memoryOff(root, knob("45000"), { script: hang, timeoutMs: 300 })).toBe(false);
+      expect(said.mock.calls.map((c) => /no answer in (\d+) ms/.exec(String(c[0]))?.[1])).toEqual([
+        "200",
+        "300",
+      ]);
+    } finally {
+      said.mockRestore();
+    }
+    for (const bad of [undefined, "", "0", "-5", "1.5", "soon", "Infinity"])
+      expect(memoryOffMs({ RISA_MEMORY_OFF_MS: bad }), String(bad)).toBe(MEMORY_OFF_MS);
   });
 });
