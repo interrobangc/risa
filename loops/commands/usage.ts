@@ -56,6 +56,7 @@ export function usage(n: Names): string {
                               stale); lease holders; the load;
                               the workers (each lease, ${n.prd} command and slice agent: age, usual time, state)
                               the waits (each live job watch: id, condition, role, age; restarting while re-armed)
+    status --ended            the same, with a row for each session that ended in the last day, not their count
     status --short            only the counts (PRD worktrees of the cap, slices in flight, sessions live), the
                               holds, the dispatcher's line and anything stuck or dead (a stuck session, a check
                               over its usual time, a RISA: flag)
