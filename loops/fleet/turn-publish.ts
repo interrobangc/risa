@@ -2,7 +2,7 @@
 // turn log (store/hub-turns.ts), called by the state tender each scan with the activity rows its
 // facts scan made.
 //
-// - publishTurns({ scanned, dirs, at, machine, cursors, call, read, log }): for each row of each
+// - publishTurns({ scanned, dirs, unread, at, machine, cursors, refused, call, read, log }): for each row of each
 //   project in SCANNED ([project, rows][], as the tender's repoRows gives), its turn source: a
 //   Codex row's (its `cli` codex) turns file, codexTurnsFile(join(DIRS's sessions folder of the
 //   project, ".headless"), name), never its transcript; any other row's `transcript`. Each source
@@ -22,6 +22,9 @@
 //   cursor, with its sent draft, moved to the aside file, before any hub call. A project the
 //   machine config no longer names (DIRS lacks it) counts as scanned for this: its sources go the
 //   gone way, a missing file read as no turns, so its cursors end (RISA-4370);
+//   a project in UNREAD (its config failed to load, so SCANNED and DIRS may call it by its folder's
+//   name) is left out of both, and a cursor whose sessions folder is its is neither live nor gone
+//   until a scan reads the config (RISA-4431);
 //   each scan, before the live sources, every aside file in DIRS's `.headless` folders (and
 //   any a cursor names) is read from its cursor, its sent or unknown draft cleared (`text: null`)
 //   unless a live source holds its session, and removed after both succeed, kept for the next scan
@@ -46,7 +49,8 @@
 //   becomes null (RISA-4309). The aside pass clears an unknown draft the same way. A draft file
 //   that doesn't parse or isn't a draft reads as none, logged once per its size and mtime. A failed
 //   send is logged and tried again next scan; a clear the hub refuses as HubOld (no drafts table)
-//   counts as done, the hub holding no draft (RISA-4401). Claude sources send no drafts.
+//   counts as done, the hub holding no draft (RISA-4401), logged once per session in REFUSED, which
+//   the caller keeps as long as CURSORS (RISA-4448). Claude sources send no drafts.
 import { readFileSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
@@ -63,8 +67,17 @@ import type { RunTurn } from "../sessions/transcript-tail.ts";
 
 type Draft = { run: string; n: number; text: string };
 
-/** Where a source's turns are: its file and format, and the session they are published for. */
-export type Source = { file: string; format: "claude" | "codex"; project: string; session: string };
+/**
+ * Where a source's turns are: its file and format, the session they are published for, and its
+ * project's sessions folder, which names the repo when its config can't be read.
+ */
+export type Source = {
+  file: string;
+  format: "claude" | "codex";
+  project: string;
+  session: string;
+  sessions?: string;
+};
 
 /**
  * A source's place: the offset read to and each run's next n and highest n already stored, and
@@ -84,6 +97,7 @@ type Call = (op: string, args: any) => Promise<any>;
 type Deps = {
   machine: string;
   cursors: Map<string, Cursor>;
+  refused: Set<string>;
   call: Call;
   read: typeof transcriptTurns;
   log: (line: string) => void;
@@ -97,10 +111,16 @@ function sourceOf(row: any, project: string, sessions: string | undefined): Sour
   const session = row.name;
   if (isCodex(row)) {
     if (!sessions) return null;
-    return { file: codexTurnsFile(join(sessions, ".headless"), session), format: "codex", project, session };
+    return {
+      file: codexTurnsFile(join(sessions, ".headless"), session),
+      format: "codex",
+      project,
+      session,
+      sessions,
+    };
   }
   if (typeof row?.transcript !== "string" || !row.transcript) return null;
-  return { file: row.transcript, format: "claude", project, session };
+  return { file: row.transcript, format: "claude", project, session, sessions };
 }
 
 /** One source's new turns sent; its cursor (in CURSORS at its key) moved after each good append. */
@@ -190,7 +210,11 @@ function anyRun(cursor: Cursor, session: string): string {
  * The draft clear (`text: null`) for SOURCE's session, its run and n the sent draft's, or, with
  * the draft unknown, any. The caller sets the cursor's draft to null after it succeeds.
  */
-async function clearDraft(source: Source, cursor: Cursor, { machine, call }: Deps): Promise<void> {
+async function clearDraft(
+  source: Source,
+  cursor: Cursor,
+  { machine, call, refused, log }: Deps,
+): Promise<void> {
   const sent = cursor.draft;
   const { project, session } = source;
   try {
@@ -205,6 +229,10 @@ async function clearDraft(source: Source, cursor: Cursor, { machine, call }: Dep
   } catch (e) {
     // fallback: a hub without the drafts table holds no draft, so the clear is done (RISA-4401)
     if (!(e instanceof HubOld)) throw e;
+    const key = `${project}\u0000${session}`;
+    if (!refused.has(key))
+      log(`the hub refused ${project}/${session}'s draft clear, taken as done: ${e.message}`);
+    refused.add(key);
   }
 }
 
@@ -314,7 +342,13 @@ function discoverTurns(
     const plain = codexTurnsSession(name);
     if (plain !== null) {
       if (!scanned) continue;
-      const source: Source = { file: join(headless, name), format: "codex", project, session: plain };
+      const source: Source = {
+        file: join(headless, name),
+        format: "codex",
+        project,
+        session: plain,
+        sessions,
+      };
       const key = keyOf(source);
       if (live.has(key) || cursors.has(key) || writtenAfter(source.file, at)) continue;
       cursors.set(key, { offset: 0, runs: new Map(), source });
@@ -327,6 +361,7 @@ function discoverTurns(
       format: "codex" as const,
       project,
       session,
+      sessions,
       aside: true as const,
     };
     found.set(keyOf(source), source);
@@ -348,25 +383,31 @@ function writtenAfter(file: string, at: number): boolean {
 
 /** Each scanned row's new turns sent to the hub's turn log, gone sources read once more; never throws. */
 export async function publishTurns({
-  scanned,
-  dirs,
+  scanned: allScanned,
+  dirs: allDirs,
+  unread = new Set(),
   at = Date.now(),
   machine,
   cursors,
+  refused = new Set(),
   call,
   read = transcriptTurns,
   log = (line: string) => console.error(line),
 }: {
   scanned: [string, any[]][];
   dirs: Map<string, string>;
+  /** The projects, as SCANNED and DIRS name them, whose config failed to load this scan. */
+  unread?: Set<string>;
   at?: number;
   machine: string;
   cursors: Map<string, Cursor>;
+  /** The sessions whose refused draft clear was logged, kept by the caller as CURSORS is. */
+  refused?: Set<string>;
   call: Call;
   read?: typeof transcriptTurns;
   log?: (line: string) => void;
 }): Promise<{ sent: number; failed: number }> {
-  const deps: Deps = { machine, cursors, call, read, log };
+  const deps: Deps = { machine, cursors, refused, call, read, log };
   let sent = 0;
   let failed = 0;
   /** WHAT run, its failure counted and logged as WHO's, which goes on: `turns of <project>/<session> (<file>)`. */
@@ -380,10 +421,17 @@ export async function publishTurns({
   };
   const turnsOf = (s: Source) => `turns of ${s.project}/${s.session} (${s.file})`;
 
+  // An unread project's name may be only its folder's: nothing is sent or settled under it, and its
+  // sources are known by their sessions folder (RISA-4431).
+  const scanned = allScanned.filter(([project]) => !unread.has(project));
+  const dirs = new Map([...allDirs].filter(([project]) => !unread.has(project)));
+  const unreadDirs = new Set([...allDirs].filter(([project]) => unread.has(project)).map(([, d]) => d));
+
   // A project missing from SCANNED (its scan failed) is neither live nor gone this round (RISA-4304).
   const projects = new Set(scanned.map(([project]) => project));
   // Settled: scanned, or no longer named by the machine config (its repo removed, RISA-4370).
-  const settled = (project: string) => projects.has(project) || !dirs.has(project);
+  const settled = ({ project, sessions }: Source) =>
+    projects.has(project) || (!dirs.has(project) && !(sessions && unreadDirs.has(sessions)));
   const live = new Map<string, Source>();
   for (const [project, rows] of scanned)
     for (const row of rows) {
@@ -412,7 +460,7 @@ export async function publishTurns({
   for (const [key, cursor] of [...cursors]) {
     if (live.has(key) || cursor.source?.aside) continue;
     const source = cursor.source;
-    if (source && !settled(source.project)) continue;
+    if (source && !settled(source)) continue;
     if (!source) cursors.delete(key);
     else if (source.format === "claude") gone.push(source);
     else
@@ -438,7 +486,7 @@ export async function publishTurns({
       // A sent or unknown draft (a cursor this run made: the hub may hold one) is cleared once.
       if (cursor.draft !== null) {
         // An unscanned project's live sessions are unknown: its draft waits for a scan.
-        if (!settled(source.project)) return n;
+        if (!settled(source)) return n;
         const holder = liveSessions.get(`${source.project}\u0000${source.session}`);
         if (!holder) await clearDraft(source, cursor, deps);
         else {

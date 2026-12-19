@@ -23,6 +23,10 @@
 // all entries (LISTS, read against RISA_STATIC_BASE) lints the files they name. Unset or empty, as under `pnpm check`, every script runs whole. A one-file
 // test-only diff's static step took 400-620 s at load 13 before.
 //
+// The format step fixes files on a developer's machine and passes (RISA-4057). Under a check,
+// which judges the commit it names, a run that passed but fixed some ends with exit 1 (formatted),
+// so the check stops before its tests: risa check refuses the moved tree whatever they say.
+//
 // CLI: node static-all.ts [script ...]   the scripts to run with `pnpm run`, in
 //   order; none given: STATIC_SCRIPTS, scoped by RISA_STATIC_CHANGED when it is set.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -196,6 +200,10 @@ export function timesTo(state: string | undefined): (script: string, seconds: nu
   };
 }
 
+/** Whether the format step fixed files under the check whose state folder STATE is. */
+export const formatted = (state: string | undefined): boolean =>
+  !!state && existsSync(join(state, "formatted"));
+
 /**
  * Runs STEPS in order, each to its end unless a failed one is marked `stop`;
  * returns the names of the scripts that failed, in order. Lines go out with
@@ -245,6 +253,13 @@ if (isMain(import.meta.url)) {
   const failed = runStatic(steps);
   if (failed.length) {
     writeSync(1, `static failed: ${failed.join(", ")}\n`);
+    process.exit(1);
+  }
+  if (formatted(process.env.RISA_CHECK_STATE)) {
+    writeSync(
+      1,
+      "static: every script passed, but the format step fixed files the checked commit lacks: commit them, then check again\n",
+    );
     process.exit(1);
   }
 }

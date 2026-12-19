@@ -83,13 +83,14 @@ export function runSkeptic({
   } catch {
     throw new SkepticError(`can't read the brief file ${brief}`);
   }
-  const { cli, model = cli === CLAUDE ? "opus" : undefined } = agentFor("skeptic", machine);
+  const { cli, model = cli === CLAUDE ? "opus" : undefined, effort } = agentFor("skeptic", machine);
   const dir = mkdtempSync(join(tmpdir(), "risa-skeptic-"));
   try {
     const lastMessage = join(dir, "last-message");
     const [bin, ...args] = oneShot({
       cli,
       model,
+      effort,
       prompt: `${text.trimEnd()}\n\n${NO_HUB}\n`,
       cwd,
       sandbox: "read-only",

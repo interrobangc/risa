@@ -11,7 +11,7 @@ import { freshHub } from "../test-support/test-hub.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 /** A tender over one fictional repo with a live session record, on a fresh hub; its rounds and what it saw. */
-async function tender(publish) {
+async function tender(publish, { projectConfig = "" } = {}) {
   // No process is named so: the default scan of this machine's claude processes finds none, and is quick.
   vi.stubEnv("RISA_CLAUDE_BIN", "no-such-claude-for-the-test");
   onTestFinished(() => vi.unstubAllEnvs());
@@ -27,6 +27,7 @@ async function tender(publish) {
       started: new Date(Date.now() - process.uptime() * 1000).toISOString(),
     }),
   );
+  if (projectConfig) writeFileSync(join(repo, "risa.json"), projectConfig);
   mkdirSync(join(home, ".risa"));
   const config = join(home, "machine.json");
   writeFileSync(config, JSON.stringify({ repos: [{ path: repo }] }));
@@ -60,7 +61,15 @@ it("calls the publisher each connected round with the scanned rows and the repo'
       ["bakery", ["oven"]],
     ]);
     expect(args.dirs.get("bakery")).toBe(sessions);
+    expect([...args.unread]).toEqual([]);
   }
+});
+
+it("tells the publisher which repo's config failed to load", async () => {
+  const publish = vi.fn(async () => ({ sent: 0, failed: 0 }));
+  await tender(publish, { projectConfig: "{ torn" });
+  expect(publish).toHaveBeenCalledTimes(2);
+  for (const [args] of publish.mock.calls) expect([...args.unread]).toEqual(["bakery"]);
 });
 
 it("a publisher that throws runs both rounds, is logged once, and the facts still reach the hub", async () => {

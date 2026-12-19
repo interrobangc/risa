@@ -83,7 +83,7 @@
 //       a Codex session (offload-codex-app-server-1): makes the launchId and writes the
 //       driver's spec (codex-driver.ts DriverSpec) to <sessions dir>/.headless/<name>.codex.spec.json,
 //       the only copy, kept for the session's life: the current folder, the session env
-//       settingsFor gives a Claude launch (RISA_SESSION_ID the launchId), the model, the prompt
+//       settingsFor gives a Claude launch (RISA_SESSION_ID the launchId), the model, its role's effort, the prompt
 //       led by agent-cli.ts codexPreface, the kind's context hook (a slice's slice-context.ts)
 //       and its own Stop commands (a slice's hand-off writer) as Codex hooks, Risa's home folders
 //       (agent-cli.ts homeFolders), the main checkout's .loops and .git and the worktree's own
@@ -127,7 +127,7 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { toolCmd } from "../config/config.ts";
 import { ALL_HEADLESS_KINDS, accountsOf, loadMachineConfig } from "../config/machine.ts";
-import { codexPreface, homeFolders, worktreeGitdir } from "./agent-cli.ts";
+import { agentFor, agentRoleOfKind, codexPreface, homeFolders, worktreeGitdir } from "./agent-cli.ts";
 import { codexHooks } from "./codex-hooks.ts";
 import {
   CLAUDE,
@@ -153,7 +153,6 @@ import {
   isSessionName,
   liveDirRefusal,
   liveState,
-  pendingPid,
   processOf,
   readRecord,
   writeRecord,
@@ -180,45 +179,6 @@ export const headlessSettingsFile = (dir: string, name: string): string => {
   if (!isSessionName(name)) throw new Error(`not a session name: ${name}`);
   return join(dir, ".headless", `${name}.settings.json`);
 };
-
-/**
- * Whether the headless launch LAUNCHID of NAME is still in flight (RISA-3063): its session may
- * already run while its record isn't written (session.sh writes it only once launch has seen
- * the agents row). True while a live wrapper holds NAME's start claim (sessions.ts pendingPid)
- * and NAME's settings file carries LAUNCHID: the session's own launch, never a later one's. No
- * settings file is no launch; one that can't be read or parsed is said on WARN and read as none.
- */
-export function launchInFlight(
-  dir: string,
-  name: string,
-  launchId: string,
-  {
-    warn = (l: string) => console.error(l),
-    procOf = processOf,
-    now = Date.now(),
-  }: { warn?: (line: string) => void; procOf?: typeof processOf; now?: number } = {},
-): boolean {
-  if (!launchId || pendingPid(dir, name, procOf, now) === null) return false;
-  const file = headlessSettingsFile(dir, name);
-  let text: string;
-  try {
-    text = readFileSync(file, "utf8");
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException)?.code === "ENOENT") return false;
-    warn(
-      `headless: can't read ${file}: ${(e as Error)?.message ?? e}; no launch of ${name} taken as in flight`,
-    );
-    return false;
-  }
-  try {
-    return JSON.parse(text)?.env?.RISA_SESSION_ID === launchId;
-  } catch (e) {
-    warn(
-      `headless: ${file} isn't JSON (${(e as Error)?.message ?? e}); no launch of ${name} taken as in flight`,
-    );
-    return false;
-  }
-}
 
 /** The kinds as words: `backlog, inbox, … and helper` (all of them). */
 export const kindsWords = (kinds: readonly string[] = HEADLESS_KINDS): string =>
@@ -380,8 +340,6 @@ function launch(name: string, kind: string, display: string, rest: string[]) {
   const settings = acceptingInbox(settingsFor(kind, base, env));
   const refusal = liveDirRefusal(dir);
   if (refusal) throw new Error(refusal);
-  // Before --bg: its launchId tells the session's own first wait its launch is in flight
-  // until session.sh writes the record (launchInFlight, RISA-3063).
   const file = headlessSettingsFile(dir, name);
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`);
@@ -466,6 +424,7 @@ function launchCodex(name: string, kind: string, rest: string[]) {
       // The session env, and the Codex home it runs under: a replacement driver has only the spec.
       env: { ...own, ...(process.env.CODEX_HOME ? { CODEX_HOME: process.env.CODEX_HOME } : {}) },
       model,
+      effort: agentFor(agentRoleOfKind(kind), loadMachineConfig()).effort,
       prompt: `${codexPreface("long")}\n\n${prompt}`,
       hookArgs: codexHooks({ hook: own.RISA_CONTEXT_HOOK as string, stop }).args,
       writable,
