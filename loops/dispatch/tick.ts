@@ -33,6 +33,7 @@ import { drainSettings, stalledSessions } from "./drain-core.ts";
 import { laneCapOf, loadMachineConfig } from "../config/machine.ts";
 import { belowWave } from "../sessions/rotate.ts";
 import { deadLaneStep } from "./dead-lane.ts";
+import { adoptLaunched, removeStart, settleLeft } from "./launch-left.ts";
 import { URGENT_TOPIC, loneUrgent } from "./urgent-hotfix.ts";
 import { goText, spendGo, writeGo } from "./wave-min.ts";
 import {
@@ -254,6 +255,8 @@ function tickOnce(
       env,
       opts: hub ? { hub } : {},
     }).forEach(out);
+  // Starts cut off at their time limit (RISA-4610), before the facts: one adopted reads as live.
+  const maybeLive = dryRun ? new Set<string>() : settleLeft(p, { env, out });
   let g: ReturnType<typeof gather>;
   try {
     // The digest's items come with the one backlog read when its step will build: due, and the
@@ -1243,16 +1246,7 @@ function tickOnce(
           return `; dropping its claim failed (${e instanceof Error ? e.message : String(e)})`;
         }
       };
-      const undo = (force: boolean) => {
-        const gone = run(
-          "bash",
-          [releaseCommand(bin, "rm.sh"), name, "--no-registry", ...(force ? ["--force"] : [])],
-          {
-            cwd: p.main,
-          },
-        );
-        return gone.ok ? `; ${name} removed` : `; removing ${name} ${result(gone)}`;
-      };
+      const undo = (force: boolean) => `; ${removeStart(p, { kind, topic, name, force }, { bin, now })}`;
       if (there.state === "stray") out(`  ${session}: ${there.clear()}`);
       // Decided before spendGo (below) takes the go, so a spent go still names the coordinator.
       const ordered = kind === "prd" && coordinatorOrdered(facts, topic);
@@ -1327,6 +1321,7 @@ function tickOnce(
         topic,
         managed: true,
         auto: true,
+        removing: undefined,
         headless: undefined,
         sessionId: undefined,
         bgId: undefined,
@@ -1365,6 +1360,20 @@ function tickOnce(
         break;
       }
       const why = (bg.err || bg.out).split("\n").pop() || `exit ${bg.code ?? "timeout"}`;
+      // One cut off at its limit may have started its session first (RISA-4610): never removed under it.
+      // An earlier run's process and end go first: the record of a failed launch names no pid.
+      writeRecord(p.sessions, session, {
+        pid: undefined,
+        started: undefined,
+        ended: undefined,
+        exit: undefined,
+      });
+      const left = adoptLaunched(p, session, name, out);
+      if (left === "live") {
+        clearFailed(session, kind, topic);
+        restarted();
+        break;
+      }
       // A failed launch, Claude's (no record in time, an untrusted folder; RISA-4112) or Codex's,
       // counts as the death check's deaths do (RISA-4035): a prd session's reopens, a planner's
       // restarts; at MAX_REOPENS the pick asks to start it once more or hold the topic, so no
@@ -1373,7 +1382,7 @@ function tickOnce(
       const failed =
         agent.cli === "codex" ? `its Codex launch failed (${why})` : `its launch failed (${result(bg)})`;
       out(
-        `  ${session}: ${failed}, so nothing started (failure ${count} of ${MAX_REOPENS}${count >= MAX_REOPENS ? ": not started again until an ask's answer" : "; a later tick retries"})${fresh ? undo(false) : ""}${unplace()}`,
+        `  ${session}: ${failed}, so nothing started (failure ${count} of ${MAX_REOPENS}${count >= MAX_REOPENS ? ": not started again until an ask's answer" : "; a later tick retries"})${fresh && left === "none" ? undo(false) : ""}${left === "none" ? unplace() : ""}`,
       );
       const clears = `the dispatcher retries up to ${MAX_REOPENS} times, then asks to start it once more or hold ${topic}`;
       // A start that never ran closed nothing: no parking on it, and its go stays.
@@ -1405,6 +1414,8 @@ function tickOnce(
     }
     case "reopen": {
       const session = choice.session as string;
+      // Its failed start may have left it running (settleLeft said why): a second one never opens over it.
+      if (maybeLive.has(session)) break;
       // A live claude the dead record no longer names is ended first (RISA-1249).
       if (!endSuperseded(p, env, session, out, g.processes)) break;
       // A lander topic's closer (counted: false): marked `opened` as it is taken, managed from now

@@ -4,7 +4,7 @@
 // One rm.sh is about a second and a half of node starts alone, so the cases run concurrently,
 // each on its own copy of the fixture built once, setting up only the topics it removes
 // (RISA-3998): run one after another they took 114 s in CI.
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { storeFor } from "../../backlog/inbox-store-write.ts";
@@ -725,6 +725,66 @@ console.log(JSON.stringify(Object.keys(landedTopics(process.cwd(), ["ptri"], "de
     git(main, "worktree", "unlock", join(loops, "lck"));
     expect((await run("commands/rm.sh", ["lck", "--force"])).status).toBe(0);
     expect(existsSync(record)).toBe(false);
+  });
+});
+
+// RISA-4610: an rm killed inside git's removal left its record marked removing and tracked files gone.
+describe.concurrent("an earlier removal cut off part way", () => {
+  /** A plan worktree CUT that lost tracked files, its record marked removing unless MARKED is false. */
+  const cut = (/** @type {Context} */ context, { marked = true } = {}) => {
+    const b = box(context);
+    const dir = join(b.loops, "plan-cut");
+    git(b.main, "worktree", "add", "-q", "-b", "plan/cut", dir, "dev");
+    const tracked = git(dir, "ls-files").split("\n");
+    for (const f of tracked.slice(0, 3)) rmSync(join(dir, f));
+    mkdirSync(b.sessions, { recursive: true });
+    const record = join(b.sessions, "plan-cut.json");
+    const mark = marked ? { removing: "2026-01-01T00:00:00Z" } : {};
+    writeFileSync(record, JSON.stringify({ kind: "plan", topic: "cut", managed: true, ...mark }));
+    return { ...b, dir, record, kept: /** @type {string} */ (tracked.at(-1)) };
+  };
+
+  it("is finished without --force, its own .git link gone too", async (context) => {
+    const { run, dir, record } = cut(context);
+    rmSync(join(dir, ".git"));
+    const r = await run("commands/rm.sh", ["plan-cut", "--no-registry"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(existsSync(dir)).toBe(false);
+    expect(existsSync(record)).toBe(false);
+  });
+
+  it("past the folder, still gives its slot back", async (context) => {
+    const { run, main, loops, dir } = cut(context);
+    git(main, "worktree", "remove", "--force", dir);
+    const slot = join(loops, ".slots", "7");
+    mkdirSync(slot, { recursive: true });
+    writeFileSync(join(slot, "name"), "plan-cut\n");
+    const r = await run("commands/rm.sh", ["plan-cut", "--no-registry"]);
+    expect(r.stderr).toContain("no worktree");
+    expect(existsSync(slot)).toBe(false);
+  });
+
+  it.for(
+    /** @type {[string, (b: any) => void, { marked?: boolean }][]} */ ([
+      ["an edit", (/** @type {any} */ b) => writeFileSync(join(b.dir, b.kept), "mine\n"), {}],
+      ["a new file", (/** @type {any} */ b) => writeFileSync(join(b.dir, "mine.txt"), "mine\n"), {}],
+      [
+        "a new file git's config hides",
+        (/** @type {any} */ b) => {
+          git(b.main, "config", "status.showUntrackedFiles", "no");
+          writeFileSync(join(b.dir, "mine.txt"), "mine\n");
+        },
+        {},
+      ],
+      ["no earlier removal", () => {}, { marked: false }],
+    ]),
+  )("refuses with %s, removing nothing", async ([, work, opts], context) => {
+    const b = cut(context, opts);
+    work(b);
+    const before = git(b.dir, "status", "--porcelain");
+    const r = await b.run("commands/rm.sh", ["plan-cut", "--no-registry"]);
+    expect(r.status).not.toBe(0);
+    expect(git(b.dir, "status", "--porcelain")).toBe(before);
   });
 });
 
