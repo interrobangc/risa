@@ -65,11 +65,14 @@ ${topics.map((t) => `| \`${t}\` | — | — | — | landed |`).join("\n")}
 ## Items
 `;
 
+/** SECS scaled for the load, in whole seconds: a fraction times 1000 can be a timeout spawn refuses. */
+export const scaledSecs = (secs: number) => Math.ceil(scaledWait(secs * 1000) / 1000);
+
 /** git in CWD, its trimmed stdout; throws what it said when it fails. */
 export function git(cwd: string, ...args: string[]): string {
   const r = runShort("git", ["-C", cwd, ...args], {
     encoding: "utf8",
-    limit: scaledWait(30_000) / 1000,
+    limit: scaledSecs(30),
   });
   if (r.status !== 0) throw new Error(`git ${args.join(" ")} failed (${r.status}): ${r.stderr}`);
   return String(r.stdout).trim();
@@ -132,7 +135,7 @@ export function finishEnv(root: string, extra: Record<string, string> = {}) {
     RISA_REQUESTS_DIR: join(root, "requests"),
     RISA_NOTICES_DIR: join(root, "notices"),
     RISA_WATCH_DIR: join(root, "watch"),
-    RISA_END_WAIT: String(Math.ceil(scaledWait(3000) / 1000)),
+    RISA_END_WAIT: String(scaledSecs(3)),
     RISA_SESSION: "",
     RISA_LOAD_FILE: join(root, "load"),
     RISA_LOAD_BUSY: "8",

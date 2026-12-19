@@ -16,6 +16,7 @@ import {
   git,
   landedTopic as landIn,
   recordSession,
+  scaledSecs,
   startSession,
 } from "../test-support/finish-fixture.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
@@ -30,8 +31,7 @@ const TOPICS = ["doc", "code", "dirty"];
 let root, main, loops, state, env;
 /** @type {(() => void)[]} */
 const stops = [];
-const run = (cmd, args) =>
-  runGroup(cmd, args, { cwd: main, encoding: "utf8", env, limit: scaledWait(120_000) / 1000 });
+const run = (cmd, args) => runGroup(cmd, args, { cwd: main, encoding: "utf8", env, limit: scaledSecs(120) });
 const node = (script, args) => run(process.execPath, [join(main, script), ...args]);
 const finish = (args) => node(join("loops/landing", "finish.ts"), args);
 const dispatch = (args) => node("loops/dispatch.mjs", args);
