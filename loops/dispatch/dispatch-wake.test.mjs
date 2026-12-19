@@ -2,7 +2,7 @@
 // between ticks within a second. Unit: dispatch.mjs newMail and dispatch.mjs runLoop
 // with an injected sleep and `woken`. Integration: a temp main checkout whose mailbox
 // is on the file's one hub (test-support/hub-mailbox-fixture.ts): a message is a row
-// sent there (deliverLocal) and filed by this machine's pickup (hubPickup), which
+// sent there and filed by this machine's pickup, in this process (deliverHere), which
 // writes the note undeliveredIds reads; the loop is driven as the CLI drives it (each
 // tick's `seen` from dispatch.mjs undeliveredIds).
 import { spawnSync } from "node:child_process";
@@ -10,8 +10,15 @@ import { mkdirSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { newMail, runLoop, undeliveredIds } from "../dispatch.mjs";
-import { listMessages, mailboxDir, markDelivered } from "../asks/messages.ts";
-import { hubDeliver, hubMailbox, hubPickup, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
+import { mailboxDir, markDelivered } from "../asks/messages.ts";
+import {
+  deliverHere,
+  hereCall,
+  hubMailbox,
+  listHere,
+  mailboxHub,
+  pickupHere,
+} from "../test-support/hub-mailbox-fixture.ts";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 
 const STOP = new Error("stop");
@@ -120,7 +127,7 @@ describe("the wake, with a temp main checkout", () => {
 
   /** A send from MACHINE into the main checkout's mailbox, filed by that machine's pickup. */
   const deliver = (/** @type {string} */ machine, /** @type {any} */ message) =>
-    hubDeliver(
+    deliverHere(
       main,
       mailboxDir(main),
       { from: { project: "other", machine, session: "backlog" }, to: PROJECT, ...message },
@@ -137,7 +144,7 @@ describe("the wake, with a temp main checkout", () => {
    * sleep's `woken` is newMail against it. AT[k] runs after the k-th sleep call of
    * the run (numbered from 1). Returns each gap's sleep count and the ids each tick saw.
    */
-  async function run(/** @type {Record<number, () => void>} */ at, ticks) {
+  async function run(/** @type {Record<number, () => Promise<unknown>>} */ at, ticks) {
     /** @type {string[]} */
     let seen = [];
     /** @type {string[][]} */
@@ -158,7 +165,7 @@ describe("the wake, with a temp main checkout", () => {
       },
       sleep: async () => {
         gaps[gaps.length - 1]++;
-        at[++sleeps]?.();
+        await at[++sleeps]?.();
       },
       woken: () => newMail(seen, undeliveredIds(main, ENV) ?? []),
     }).catch((e) => (e === STOP ? "ran on" : Promise.reject(e)));
@@ -176,9 +183,9 @@ describe("the wake, with a temp main checkout", () => {
   it("a message picked up from the hub wakes the loop once", async () => {
     const { gaps, saw } = await run(
       {
-        2: () => {
-          pickedUp("from the phone");
-          expect(listMessages(mailboxDir(main)).map((m) => m.id)).toEqual(["m1"]);
+        2: async () => {
+          await pickedUp("from the phone");
+          expect((await listHere(mailboxDir(main))).map((m) => m.id)).toEqual(["m1"]);
         },
       },
       3,
@@ -188,13 +195,13 @@ describe("the wake, with a temp main checkout", () => {
   });
 
   it("a message the last tick saw doesn't wake it; a delivered one isn't news; a second one is", async () => {
-    sendLocal("waiting since before the start");
+    await sendLocal("waiting since before the start");
     const { gaps, saw } = await run(
       {
-        5: () => {
-          markDelivered(mailboxDir(main), ["m1"]);
+        5: async () => {
+          await markDelivered(mailboxDir(main), ["m1"], undefined, { hub: hereCall() });
           // The next pickup's note says so, as the watcher's does.
-          hubPickup(main, { ...env, RISA_MACHINE_NAME: "mac-a" });
+          await pickupHere(main, { ...env, RISA_MACHINE_NAME: "mac-a" });
         },
         70: () => sendLocal("another"),
       },

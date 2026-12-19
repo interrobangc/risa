@@ -64,6 +64,7 @@
     "landing -> prompts": 4,
     "landing -> sessions": 14,
     "landing -> store": 28,
+    "landing -> test-support": 2,
     "prompts -> config": 3,
     "prompts -> sessions": 1,
     "sessions -> asks": 21,

@@ -23,11 +23,14 @@ import {
   relayOverdue,
 } from "./asks.ts";
 import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
+import { useCompileCache } from "../test-support/compile-cache.ts";
 import { hubMailbox, listHere, mailboxHub, pickupHere } from "../test-support/hub-mailbox-fixture.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
-vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout) });
+vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+// The node starts of ask.ts, and the hub children they run, share one compile cache (RISA-4566).
+const compileCache = useCompileCache();
 
 const ASK = new URL("./ask.ts", import.meta.url).pathname;
 const MIN = 60_000;
@@ -36,12 +39,20 @@ const T0 = Date.parse("2026-11-29T10:00:00Z");
 let root, dir, sessionsDir, box, moved, hub;
 beforeAll(async () => {
   hub = await mailboxHub("ask-coordinator-hub-");
+  // The first hand-over fills the compile cache: here, not in a case.
+  const warm = tempDir("ask-coordinator-warm-");
+  setup(warm);
+  live("coordinator", "coordinator");
+  createAsk(dir, stall());
+  const r = prd(["asks", "--to-coordinator", "a1"]);
+  removeTemp(warm);
+  expect(r.status, r.stderr).toBe(0);
 });
 afterAll(async () => {
   await hub?.drop();
 });
-beforeEach(() => {
-  root = testTempDir("ask-coordinator-test-");
+const setup = (at = testTempDir("ask-coordinator-test-")) => {
+  root = at;
   dir = join(root, ".loops", ".asks");
   sessionsDir = join(root, ".loops", ".sessions");
   // A fresh project per test (the default): the hub is the file's, so no case sees another's mail.
@@ -49,7 +60,8 @@ beforeEach(() => {
   box = moved.box;
   mkdirSync(dir, { recursive: true });
   mkdirSync(sessionsDir, { recursive: true });
-});
+};
+beforeEach(() => setup());
 
 const env = (extra = {}) => {
   const e = {
@@ -60,6 +72,7 @@ const env = (extra = {}) => {
     RISA_MACHINE_NAME: "test-machine",
     RISA_ASK_NOTIFY_TIMEOUT: "10",
     ...moved.env,
+    ...compileCache(root),
   };
   for (const k of [
     "RISA_ASK_NOTIFY",

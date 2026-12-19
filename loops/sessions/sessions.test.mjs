@@ -786,9 +786,9 @@ describe.concurrent("session.sh", () => {
   it("exits before claude while another live wrapper is still starting the name, and leaves no claim of its own (RISA-1961)", async (context) => {
     const { sessions, state, scripts, record, stubPid, run, start } = await setup(context);
     // A live process stands in for the first wrapper, stalled before its exec.
-    const other = spawnGroup("sleep", ["30"], {
+    const other = spawnGroup("sleep", ["300"], {
       stdio: "ignore",
-      limit: 60,
+      limit: 300,
       onFinished: context.onTestFinished,
     });
     const proc = processOf(/** @type {number} */ (other.pid));
