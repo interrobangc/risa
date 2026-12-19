@@ -10,7 +10,7 @@ The project's standing session for the backlog session's work that isn't the use
 
 - **Kept by the dispatcher:** its keep-alive reopens a dead one and cycles it when a release changes its prompt (`{{prd}} doc machinery "The dispatcher"`).
 - **Its notes carry the state:** a fresh one reads `{{prd}} coordinator --notes`, never a brief; it never rotates itself.
-- **Context:** 60k/90k/110k (soft/urgent/hard) by default (`{{prd}} doc machinery "The context watch"`); a project's `roles.coordinator.context` may set its own. Past its limit it notes each open thread and runs `{{prd}} bye`.
+- **Context:** 60k/90k/110k (soft/urgent/hard) by default (`{{prd}} doc machinery "The context watch"`); a project's `roles.coordinator.context` may set its own. To hand over to a fresh coordinator (past your context limit, or when the user asks), note each open thread with `{{prd}} coordinator note "<text>"`, then run `{{prd}} bye --hand-off` and do nothing after it: it ends this session and opens a fresh coordinator, which reads the notes. If it lists open things instead, nothing was closed: settle them and run it again.
 
 ## Its limits
 
