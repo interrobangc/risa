@@ -15,7 +15,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../config/config.ts";
 import { namesOf } from "../prompts/flavor.ts";
@@ -540,6 +540,9 @@ beforeAll(() => {
   const stub = join(bin, "claude-stub");
   writeFileSync(stub, STUB);
   chmodSync(stub, 0o755);
+  // Written once, before any start: a rewrite beside a starting bash gave it an empty script (RISA-3981).
+  mkdirSync(join(template, "wrapper"));
+  writeFileSync(join(template, "wrapper", "session.sh"), WRAPPER);
   git(template, "init", "-q", "-b", "dev", main);
   for (const [k, v] of [
     ["user.email", "test@example.com"],
@@ -702,12 +705,20 @@ async function setup({ onTestFinished }) {
    * for a case that reads only what ends it. `recorded: false` leaves it unrecorded (a twin).
    */
   const seeded = async (name, { recorded = true, mode = "wait", dir = state } = {}) => {
-    const fake = join(root, "wrapper", "session.sh");
-    mkdirSync(dirname(fake), { recursive: true });
-    writeFileSync(fake, WRAPPER);
     const started = new Date().toISOString();
-    const s = start("bash", [fake, name], { STUB_MODE: mode, STUB_STATE: dir });
-    await until(() => existsSync(join(dir, "ready")));
+    const s = start("bash", [join(root, "wrapper", "session.sh"), name], {
+      STUB_MODE: mode,
+      STUB_STATE: dir,
+    });
+    const ready = () => existsSync(join(dir, "ready"));
+    /** @type {{ status: number | null, signal: string | null, stderr: string } | undefined} */
+    let exited;
+    void s.done.then((r) => (exited = r));
+    await until(() => ready() || exited);
+    if (exited && !ready())
+      throw new Error(
+        `${name}'s stub exited before it was ready (${exited.status ?? exited.signal}): ${exited.stderr}`,
+      );
     const pid = Number(readFileSync(join(dir, "pid"), "utf8").trim());
     if (recorded) writeRecord(sessions, name, { pid, started, kind: "prd", topic: "t", dir: main });
     return { ...s, pid };
