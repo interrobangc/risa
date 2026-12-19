@@ -291,7 +291,7 @@ describe.concurrent("a slice check narrows affected tests past the cap (RISA-146
     ) => {
       const log = join(dir, "check-log");
       const line =
-        "2026-11-01T10:00:00Z\twt\tpart/x/1\tslice\t\t100\t10\t10\t0\t10\t\t\t\t\t\t\tok\tstatic:40,unit:60\n";
+        "2026-11-01T10:00:00Z\twt\tpart/x/1\tslice\t\t100\t10\t10\t0\t10\t\t\t\t\t\t\tok\tstatic:0,unit:100\n";
       writeFileSync(log, line.repeat(samples));
       return {
         STUB_LIST: PICKED,
@@ -395,7 +395,7 @@ describe.concurrent("a slice check narrows affected tests past the cap (RISA-146
       const { dir, state, on } = lane(context);
       const log = join(dir, "check-log");
       const line =
-        "2026-11-01T10:00:00Z\twt\tpart/x/1\tslice\t\t600\t10\t10\t0\t10\t\t\t\t\t\t\tok\tstatic:40,unit:560\n";
+        "2026-11-01T10:00:00Z\twt\tpart/x/1\tslice\t\t600\t10\t10\t0\t10\t\t\t\t\t\t\tok\tstatic:0,unit:600\n";
       writeFileSync(log, line.repeat(samples));
       const r = await on("part/t/11", ["slice", base, "0"], {
         STUB_LIST: PICKED.join(","),
