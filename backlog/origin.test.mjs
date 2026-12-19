@@ -95,6 +95,9 @@ const cli = (args, env = {}, script = join(repo, "backlog/backlog.mjs")) => {
       RISA_CONFIG: repoConfig(),
       // The temp repo is the main checkout, named: never found through `git worktree list` (RISA-3665).
       RISA_MAIN: repo,
+      // Else the pickup's `bash -c`, a socket on its stdin, sources ~/.bashrc, whose PATH can hide a
+      // git shim (RISA-4629; runGroup's rule, loops/test-support/test-temp.mjs).
+      SHLVL: "1",
       ...env,
     },
   });

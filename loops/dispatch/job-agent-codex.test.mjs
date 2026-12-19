@@ -19,7 +19,7 @@ import { alive, runGroup, runShort, spawnGroup, testTempDir } from "../test-supp
 import { isFailedResult, isResult, parseAgentArgs, resultPath, sessionStart } from "./job-agent.ts";
 import * as reviewSeam from "./lander-review.ts";
 
-vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
 const SCRIPT = fileURLToPath(new URL("./job-agent.ts", import.meta.url));
 const JOB = fileURLToPath(new URL("./job.ts", import.meta.url));

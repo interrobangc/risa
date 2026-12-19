@@ -28,7 +28,7 @@ import { hubMailbox, listHere, mailboxHub, pickupHere } from "../test-support/hu
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
-vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 // The node starts of ask.ts, and the hub children they run, share one compile cache (RISA-4566).
 const compileCache = useCompileCache();
 
