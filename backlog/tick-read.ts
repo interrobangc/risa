@@ -15,6 +15,7 @@ import { configPath, inboxStore, loadConfig, planningStore } from "../loops/conf
 import { newRun } from "./backlog-context.ts";
 import { fileWaiting } from "./backlog-filing-queue.ts";
 import { hubErrorLine } from "./backlog-store-io.ts";
+import { withParseConfig } from "./parse-config.ts";
 import { listItems, listRows } from "./backlog-topics.ts";
 
 /**
@@ -47,9 +48,12 @@ export function tickRead(
         frozen: planning ? { ...frozen, send } : null,
       },
     });
-    fileWaiting(run, { send, landed: null });
-    const { b, rows } = listRows(run, { fetch });
-    return { rows, ...listItems(run, b, { digest }) };
+    // The parsers on this config too, not the one the dispatcher started with (RISA-4578).
+    return withParseConfig(config, () => {
+      fileWaiting(run, { send, landed: null });
+      const { b, rows } = listRows(run, { fetch });
+      return { rows, ...listItems(run, b, { digest }) };
+    });
   } catch (e) {
     const line = hubErrorLine(e, config);
     if (line) throw Object.assign(new Error(line, { cause: e }), { name: "HubDown", backlog: true });

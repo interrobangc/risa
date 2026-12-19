@@ -1,5 +1,5 @@
 // The PRD registry: the "## PRDs" table in the backlog's preamble (the heading
-// and the backlog's path are the project config's, read once as this loads).
+// and the backlog's path are the project config's, parse-config.ts).
 // Pure: no git, no other file system (backlog.mjs gathers the facts and writes).
 //
 //   | PRD     | Flags          | After           | Hot files               | Doc and notes |
@@ -31,11 +31,11 @@
 // once, by hand-run tooling since removed).
 
 import { createHash } from "node:crypto";
-import { commandName, liveHot, loadConfigOrExit, neverHot, toolCmd } from "../loops/config/config.ts";
+import { liveHot, neverHot, toolCmd } from "../loops/config/config.ts";
 import { BacklogError } from "./format.ts";
+import { ARCHIVE, BACKLOG, SECTION, config } from "./parse-config.ts";
 
-// A broken config: one line named for the command that imported this, and exit 2.
-const { config } = loadConfigOrExit(commandName("backlog"));
+export { ARCHIVE, BACKLOG, SECTION };
 
 /**
  * hold: waits on the user; done: finished; standing: never finishes, runs while it has waiting items; alone: nothing else runs beside it;
@@ -70,9 +70,6 @@ export const STATES = ["to-write", "planned", "running", "idle", "hold", "draft"
 /** Item statuses that mean "still to do" for a topic (doctor's "waiting items"). */
 export const WAITING = ["inbox", "triaged", "in-progress", "blocked"];
 
-export const SECTION = config.backlog.prdsHeading;
-export const BACKLOG = config.paths.backlog;
-export const ARCHIVE = config.paths.archive;
 const HEADER = ["PRD", "Flags", "After", "Hot files", "Doc and notes"];
 export const NONE = "—";
 
