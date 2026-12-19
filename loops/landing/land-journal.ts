@@ -19,7 +19,8 @@
 // The command, for land.sh: the record of BRANCH, through the journal store
 // (journal-store.ts journalOf: the hub or the folder; ROOT the main checkout's .loops,
 // the folder's parent when RISA_LANDING_DIR is unset):
-//   node land-journal.ts step --branch B [--root R] <step> [key=value…]   record the step
+//   node land-journal.ts step --branch B [--root R] [--wait] <step> [key=value…]
+//       record the step; --wait waits out a long hub outage, saying so on stderr (journal-store.ts)
 //   node land-journal.ts note --branch B [--root R] key=value…            add fields, the step kept
 //   node land-journal.ts fields --branch B [--root R]    the record, key\0value\0…; none: exit 1
 //   node land-journal.ts decide --branch B [--root R] [--merge-head SHA] [--dev-has 0|1]
@@ -162,6 +163,7 @@ export function main(
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
     if (a === "--branch" || a === "--root") opts[a.slice(2)] = rest[++i] ?? "";
+    else if (cmd === "step" && a === "--wait") opts.wait = "1";
     else if (cmd === "decide" && a.startsWith("--")) opts[a.slice(2)] = rest[++i] ?? "";
     else words.push(a);
   }
@@ -186,7 +188,13 @@ export function main(
     }
   // Every error from here is 3, never 1 (`has`'s "no record"): a crash isn't "no landing" (RISA-4185).
   try {
-    const journal = journalOf({ config, store: io.store, env, root: opts.root || undefined });
+    const journal = journalOf({
+      config,
+      store: io.store,
+      env,
+      root: opts.root || undefined,
+      wait: opts.wait === "1",
+    });
     if (cmd === "step") {
       const [step, ...pairs] = words;
       if (!step) return usage("step needs the step");

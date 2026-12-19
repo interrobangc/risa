@@ -321,6 +321,82 @@ wait`,
   });
 });
 
+describe("landing/land.sh in the landing queue: the hub stops answering after the gate (RISA-4339)", () => {
+  const landX = (extra = {}) =>
+    land(["throwaway-x", "-m", "feat(throwaway-x): t", "--no-review", "--by-user"], extra);
+  const asks = () => lines(join(root, "commit-asks.log"));
+  /** The queue file's calls, the first DOWN asks for the merge's go failing to connect. */
+  const downFor = (down) => {
+    const file = "loops/landing/land-queue-file.ts";
+    const real = readFileSync(join(repo, file), "utf8");
+    expect(real).toContain("export function fileCall(");
+    commit(
+      {
+        [file]: `${real.replace("export function fileCall(", "function realCall(")}
+import { appendFileSync } from "node:fs";
+import { HubDown } from "../store/hub-db.ts";
+export const fileCall = (file: string) => (op: string, args?: any) => {
+  if (args?.edit === "commit") {
+    const log = ${JSON.stringify(join(root, "commit-asks.log"))};
+    appendFileSync(log, "ask\\n");
+    if (readFileSync(log, "utf8").split("\\n").length - 1 <= ${down}) throw new HubDown("CONNECT_TIMEOUT");
+  }
+  return realCall(file)(op, args);
+};
+`,
+      },
+      "a hub that stops answering",
+    );
+    git("push", "-q", "origin", "dev");
+  };
+
+  it("lands once the hub is back, on the one CI run", () => {
+    downFor(7);
+    const x = prdBranch("throwaway-x", { "web/b.ts": "2" });
+    const r = landX();
+    expect(r.status, out(r)).toBe(0);
+    expect(asks()).toHaveLength(8);
+    expect(requests()).toEqual([x]);
+    expect(merges()).toEqual(["prd/throwaway-x"]);
+    expect(entries()).toEqual([]);
+  });
+
+  it("stops at the bound and merges nothing", () => {
+    downFor(1e6);
+    prdBranch("throwaway-x", { "web/b.ts": "2" });
+    const before = originDev();
+    const r = landX({ RISA_LAND_HUB_WAIT: "0.02" });
+    expect(r.status, out(r)).toBe(75);
+    expect(asks().length).toBeGreaterThan(1);
+    expect(merges()).toEqual([]);
+    expect(originDev()).toBe(before);
+    expect(entries()).toEqual([]);
+  });
+
+  it("refuses when the head is lost while the journal's first step waits, leaving no journal", () => {
+    const file = "loops/landing/land-journal.ts";
+    const real = readFileSync(join(repo, file), "utf8");
+    commit(
+      {
+        [file]: `${real}
+import { writeFileSync as put } from "node:fs";
+if (process.argv[2] === "step") {
+  process.stderr.write("the hub answers again\\n");
+  put(process.env.RISA_LAND_QUEUE_FILE!, JSON.stringify({ seq: 9, entries: [], notes: [] }));
+}
+`,
+      },
+      "a journal step that waited",
+    );
+    git("push", "-q", "origin", "dev");
+    prdBranch("throwaway-x", { "web/b.ts": "2" });
+    const r = landX();
+    expect(r.status, out(r)).toBe(1);
+    expect(merges()).toEqual([]);
+    expect(existsSync(join(root, "landing", "prd-throwaway-x.json"))).toBe(false);
+  });
+});
+
 describe("landing/land.sh in the landing queue: a conflict at the head keeps its place (RISA-2274)", () => {
   // Keep minutes: the default hour.
   it.each([

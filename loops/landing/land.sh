@@ -111,7 +111,11 @@
 # and one push more; refused again, the merge stays local, the coordinator gets a note
 # and the report says so. Not live, it pushes the same way, with no queue note
 # (RISA-1563); a `publish it with` line is printed only when the merge stayed local.
-# The hub can't answer: the landing exits 75 with the fence's line, unless --force
+# Once the gate is green a hub that stops answering is waited for (RISA-4339;
+# landing/land-queue-wait.ts waitOut: RISA_LAND_HUB_WAIT minutes, 20): at the landing check,
+# the queue's go, a re-entry and the journal's steps before the merge. After it the go is
+# asked for again (hub_held past the journal's start) and the tip must be the one gated.
+# Past the bound, or before the gate, the hub can't answer: the landing exits 75 with the fence's line, unless --force
 # --by-user, which lands without the queue and says so in the report. --resume makes
 # no queue call, but for a PR landing's quarantine commit still owed (no `quarantined`
 # in the journal): it enters (never hot) at its dev-sync step, makes the commit at the
@@ -378,8 +382,8 @@ land_log_end() {
   trap - EXIT
   # Every path out leaves the landing queue (once; queue_leave).
   queue_leave || true
-  # Refused at the push: nothing changed, so the journal goes.
-  [[ -n $resume || $landed == true || $journal_at != push ]] || journal_drop || true
+  # Refused at the push, or by hub_held before the merge: nothing changed, so the journal goes.
+  [[ -n $resume || $landed == true || ($journal_at != push && -z $holding) ]] || journal_drop || true
   local refusal=() first
   if [[ $landed != true ]] && ((rc)); then
     refusal=("cause=${refuse_cause:-other}")
@@ -412,11 +416,22 @@ journal_failed() {
   refuse_cause=fence
   die "land: the landing journal of $branch couldn't $1 (${2:-no error given}): the landing stopped there; once the journal answers, \`${prd_cmd} land --resume $branch\` finishes or undoes what it recorded"
 }
-# journal_step STEP [key=value…] → record STEP as the one about to run.
+# journal_step STEP [key=value…] → record STEP as the one about to run. Before a landing's
+# merge it waits for a hub that doesn't answer, its lines on stderr, and sets hub_waited.
+hub_waited="" holding="" gated_tip=""
 journal_step() {
-  local err
+  local err errf rc=0
   kill_seam "$1"
   journal_at=$1
+  if [[ -z $resume && $landed != true ]]; then
+    errf=$(mktemp "${TMPDIR:-/tmp}/risa-land-journal.XXXXXX")
+    journal step --wait "$@" 2>&1 >/dev/null | tee "$errf" >&2 || rc=$?
+    hub_waited=$(<"$errf")
+    err=$(tail -1 "$errf")
+    rm -f "$errf"
+    ((rc == 0)) || journal_failed "record its $1 step" "$err"
+    return 0
+  fi
   err=$(journal step "$@" 2>&1 >/dev/null) || journal_failed "record its $1 step" "$err"
 }
 # journal_note key=value… → add fields to the step in hand (no kill seam).
@@ -629,17 +644,20 @@ land_sync() {
   [[ -z ${code_gate_read:-} ]] || code_gate
 }
 
-# land_fence → the landing check (landing/land-fence.ts): its refusal, unless --force
+# land_fence [wait] → the landing check (landing/land-fence.ts): its refusal, unless --force
 # --by-user skips it (echoed, and kept in fence_skipped for the landing report). Run
 # with the other refusals and again after the gate, never after a journal_start: a
-# refusal there would leave a cut-off landing, and a skip would miss the report.
+# refusal there would leave a cut-off landing, and a skip would miss the report (but for
+# hub_held, whose refusal drops the journal). With `wait` (after the gate) it waits for a
+# hub that doesn't answer, unless its refusal would be skipped anyway.
 land_fence() {
-  local rc=0 line skip
+  local rc=0 line skip wait=${1:-}
+  [[ -z $force || -z $byuser ]] || wait=""
   # It passes any other branch with no hub call (plan/ and hotfix/ are never claimed):
   # no process for it (RISA-3465).
   [[ $branch == "$prd_prefix"* ]] || return 0
   # Its retries' lines (a hub that doesn't answer yet) go to stderr as they come.
-  line=$(node "$land_here/land-fence.ts" check --branch "$branch" --main "$main") || rc=$?
+  line=$(node "$land_here/land-fence.ts" check --branch "$branch" --main "$main" ${wait:+--wait}) || rc=$?
   ((rc)) || return 0
   if [[ -z $force || -z $byuser ]]; then
     refuse_cause=fence
@@ -1690,12 +1708,14 @@ queue_enter() {
 # queue_join → queue_enter's join and holder, without the head's sync. Hot (--hot) on
 # the first admission only: a re-entry joins as an ordinary entry (RISA-1583).
 queue_join() {
-  local rc=0 idf errf line hot_args=()
+  local rc=0 idf errf line wait="" hot_args=()
   [[ -z $hot_by || -n $queue_joined ]] || hot_args=(--hot --by "$hot_by")
+  # A re-entry waits for a hub that doesn't answer, unless the queue would be skipped.
+  [[ -z $queue_joined || (-n $force && -n $byuser) ]] || wait=1
   queue_joined=1
   idf=$(mktemp "${TMPDIR:-/tmp}/risa-land-queue.XXXXXX")
   errf=$(mktemp "${TMPDIR:-/tmp}/risa-land-queue.XXXXXX")
-  node "$queue_cli" enter --branch "$branch" ${hot_args[@]+"${hot_args[@]}"} --keep-file "$queue_keep_file" 2>&1 > "$idf" | tee "$errf" >&2 || rc=$?
+  node "$queue_cli" enter --branch "$branch" ${hot_args[@]+"${hot_args[@]}"} ${wait:+--wait} --keep-file "$queue_keep_file" 2>&1 > "$idf" | tee "$errf" >&2 || rc=$?
   queue_id=$(head -1 "$idf")
   line=$(tail -1 "$errf")
   rm -f "$idf" "$errf"
@@ -1767,7 +1787,8 @@ queue_head() {
 # queue_commit → the queue's go for the merge, after the last land_fence and before
 # the journal starts. Refused (no longer the head, or the entry gone): returns 1 with
 # queue_back set, for queue_reenter; nothing is pushed or merged. The QUEUE_LOSS_MAXth
-# refusal refuses the landing, nothing landed.
+# refusal refuses the landing, nothing landed. It waits for a hub that doesn't answer
+# (landing/land-queue-cli.ts commit).
 queue_commit() {
   [[ -n $queue_id ]] || return 0
   local rc=0
@@ -1785,15 +1806,41 @@ queue_commit() {
   return 1
 }
 # gate_to_commit → the gate, the last landing check and the queue's go for the merge;
-# a refused go goes back to the queue (queue_reenter) and round again.
+# a refused go goes back to the queue (queue_reenter) and round again. The last two may
+# wait long for the hub, so the tip must still be the one the gate passed.
 gate_to_commit() {
   while :; do
     gate_then_unsynced
-    land_fence
+    gated_tip=$(git -C "$main" rev-parse "$branch")
+    land_fence wait
     land_migrations
-    queue_commit && return 0
+    if queue_commit; then
+      same_tip
+      return 0
+    fi
     queue_reenter
   done
+}
+same_tip() {
+  [[ $(git -C "$main" rev-parse "$branch") == "$gated_tip" ]] || {
+    refuse_cause=tip-moved
+    die "$branch's tip moved after its gate: nothing landed"
+  }
+}
+# hub_held → after a journal step before the merge that waited for the hub (hub_waited):
+# the landing check, the queue's go and the tip again, since another machine may have
+# claimed the topic or taken the head meanwhile (a lease lapses in two minutes). One lost
+# refuses: nothing is merged, and the journal goes (land_log_end).
+hub_held() {
+  [[ -n $hub_waited ]] || return 0
+  hub_waited="" holding=1
+  land_fence wait
+  queue_commit || {
+    refuse_cause=queue
+    die "$branch lost the landing queue's head while the hub didn't answer: nothing landed; land again"
+  }
+  same_tip
+  holding=""
 }
 # hot_line → the landing report's line for a landing sent to the front (--hot), naming
 # whose word it was; none outside the queue, where it changed nothing.
@@ -2483,6 +2530,7 @@ if [[ $path == local ]]; then
   { read -r trunk_before; read -r start_tip; } < <(git -C "$main" rev-parse HEAD "$branch" 2>/dev/null) || true
   [[ -n $trunk_before ]] || trunk_before=$(git -C "$main" rev-parse HEAD)
   journal_start merge
+  hub_held
   git -C "$main" merge --no-ff -m "$msg" ${unsynced_line:+-m "$unsynced_line"} "$branch" || {
     refuse_cause=resume
     die "the merge of $branch stopped: \`${prd_cmd} land --resume $branch\` undoes it"
@@ -2725,6 +2773,7 @@ if [[ ${RISA_PR_THROWAWAY:-} == 1 ]]; then
 fi
 
 journal_start push
+hub_held
 land_push_trunk
 # merge_pr → the merge ("${merge[@]}"), tried again on a transient GitHub error up
 # to merge_tries in all; after each such error the PR's state is read first, and a
@@ -2752,6 +2801,7 @@ merge_pr() {
   done
 }
 journal_step merge
+hub_held
 merge_pr || {
   refuse_cause=gh
   die "gh couldn't merge PR #$number ($url): see the PR, then \`${prd_cmd} land --resume $branch\` (it finishes the landing if the merge went in, else undoes it)"

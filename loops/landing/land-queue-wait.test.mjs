@@ -230,6 +230,49 @@ describe("the wait on a hub", () => {
     expect(tries).toBe(2);
   });
 
+  describe("a commit while the hub is down after a green gate (RISA-4339)", () => {
+    /** A commit whose hub ANSWERS by try, under a clock that only its sleeps move. */
+    const committing = async (answer) => {
+      let t = 0;
+      let tries = 0;
+      const err = [];
+      const code = await main(["commit", "--id", "7"], {
+        env: { ...env, RISA_LAND_QUEUE_POLL: "15", RISA_LAND_HUB_WAIT: "10" },
+        call: async () => answer(++tries),
+        config: withStore,
+        store: onHub,
+        out: () => {},
+        err: (l) => err.push(l),
+        retry: { sleep: (ms) => void (t += ms), now: () => t },
+      });
+      return { code, tries, err, waitedMs: t };
+    };
+
+    it("outlasts the short retries and is granted, a line at the wait's start and one at its end", async () => {
+      const r = await committing((n) => {
+        if (n <= 12) throw connectDown();
+        return { id: 7, place: 0 };
+      });
+      expect(r).toMatchObject({ code: 0, tries: 13 });
+      expect(r.err).toHaveLength(2);
+    });
+
+    it("is refused when the head was lost meanwhile", async () => {
+      const r = await committing((n) => {
+        if (n <= 12) throw connectDown();
+        return { refused: "entry 7 is no longer in the queue", gone: true };
+      });
+      expect(r).toMatchObject({ code: 1, tries: 13 });
+    });
+
+    it("stops at the bound, not granted", async () => {
+      const r = await committing(() => {
+        throw connectDown();
+      });
+      expect(r).toMatchObject({ code: 75, waitedMs: 10 * 60_000 });
+    });
+  });
+
   it("an enter over a hub that never connects tries again, then exits 75 (RISA-3413)", async () => {
     let tries = 0;
     const fake = () => {

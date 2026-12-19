@@ -5,14 +5,15 @@
 // the other refusals (before CI), and again after the gate and the unsynced check, before
 // the landing's journal starts.
 //
-//   check({ branch, env, hub, store, config }) → { ok, line }
+//   check({ branch, env, hub, store, config, wait }) → { ok, line }
 //     - not a prd/ branch (plan/, hotfix/ are never claimed), a config with no inbox
 //       store, or `claims` not in the store's last fetched marker (live-backend.ts
 //       liveBackend): ok, and no hub call;
 //     - else one `claims.list` for the project, asked of the hub directly (never claimsNow
 //       or viaHub: their cache and quiet period would answer for a hub that is down):
 //       a failure to connect is tried again a few times first, about two minutes in all,
-//       one line on stderr a retry (landing/hub-retry.ts); then HubDown, HubOld or any
+//       one line on stderr a retry (landing/hub-retry.ts), or with WAIT (the call after the
+//       gate) for as long as landing/land-queue-wait.ts waitOut does (RISA-4339); then HubDown, HubOld or any
 //       other failure: not ok, the landing waits for the hub; a
 //       running claim of the topic held by another machine: not ok, the line naming the
 //       holder, the fence, since when and the two ways out; anything else (no row, a
@@ -22,7 +23,7 @@
 //     HUB defaults to defaultHub(env), CONFIG to the config this process loads
 //     (RISA_CONFIG, as land.sh's lib.sh sets it), STORE to targetOf's.
 //
-//   node landing/land-fence.ts check --branch <b> [--main <main checkout>]
+//   node landing/land-fence.ts check --branch <b> [--main <main checkout>] [--wait]
 //       prints the line and exits 1 when not ok, 0 otherwise; 2 on a usage error or a
 //       config that doesn't load. --main is taken as landing/cross-gate.ts takes it, and unused.
 import { isMain } from "../shared/is-main.mjs";
@@ -31,6 +32,7 @@ import { targetOf } from "../fleet/fleet-digest.ts";
 import { HubDown, HubOld } from "../store/hub-db.ts";
 import { defaultHub, liveBackend, thisMachine } from "../store/live-backend.ts";
 import { type RetryOpts, withRetry } from "./hub-retry.ts";
+import { waitOut } from "./land-queue-wait.ts";
 
 /** Whether E says the hub can't serve: HubDown or HubOld. */
 const unserved = (e: unknown) =>
@@ -44,8 +46,10 @@ export function check({
   store,
   config,
   retry,
+  wait = false,
 }: {
   branch: string;
+  wait?: boolean;
   retry?: RetryOpts;
   env?: NodeJS.ProcessEnv;
   hub?: (op: string, args?: any) => any;
@@ -63,7 +67,9 @@ export function check({
   const name = `${project}/${topic}`;
   let listed;
   try {
-    const ask = withRetry(hub ?? defaultHub(env), { what: "land: the hub", ...retry });
+    const call = hub ?? defaultHub(env);
+    const opts = { what: "land: the hub", ...retry };
+    const ask = wait ? waitOut(call, { ...opts, env }) : withRetry(call, opts);
     listed = ask("claims.list", { project });
   } catch (e) {
     const why = e instanceof Error ? e.message : String(e);
@@ -93,9 +99,9 @@ export function run(
   const [verb, ...rest] = argv;
   const opts: Record<string, string> = {};
   for (let i = 0; i < rest.length; i++)
-    if (rest[i].startsWith("--")) opts[rest[i].slice(2)] = rest[++i] ?? "";
+    if (rest[i].startsWith("--") && rest[i] !== "--wait") opts[rest[i].slice(2)] = rest[++i] ?? "";
   if (verb !== "check" || !opts.branch)
-    return { out: "usage: land-fence.ts check --branch <b> [--main <main checkout>]\n", code: 2 };
+    return { out: "usage: land-fence.ts check --branch <b> [--main <main checkout>] [--wait]\n", code: 2 };
   let config;
   try {
     config = loadConfig({ env }).config;
@@ -103,7 +109,7 @@ export function run(
     if (e instanceof ConfigError) return { out: `land-fence: ${e.problems.join("; ")}\n`, code: 2 };
     throw e;
   }
-  const r = check({ branch: opts.branch, env, hub, config });
+  const r = check({ branch: opts.branch, env, hub, config, wait: rest.includes("--wait") });
   return r.ok ? { out: "", code: 0 } : { out: `${r.line}\n`, code: 1 };
 }
 
