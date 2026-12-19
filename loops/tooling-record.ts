@@ -1,7 +1,8 @@
 // tooling-record.ts: a tooling run's record, by the tree it ran on (RISA-2374,
 // RISA-2426). A job (`risa job run`, dispatch/job.ts) whose command is the project's tooling
 // tests (commands.toolingTests, else its check, as landing/land.sh's tier-none tooling gate
-// picks it) writes, as it ends, one line to its worktree's git dir
+// picks it), bare or after the project's datastore start (`<commands.datastoreStart> &&`,
+// RISA-4624), writes, as it ends, one line to its worktree's git dir
 // (`<name>-tooling-run`, lib.sh's tooling_record_file): `<tree> <state> <command>`.
 // The tree is the worktree's content when the run started, dirty and untracked files
 // included (a copy of the index with every change added, never just HEAD's), so a run on
@@ -56,7 +57,9 @@ export function worktreeTree(dir: string): string | null {
 /**
  * The tooling run a job's CMD in CWD starts, or null when it isn't one: the project's
  * tooling command (commands.toolingTests, else commands.check) given whole (`pnpm
- * test:tooling` as its words, or `bash -c '<command>'`), from a git worktree's top (a
+ * test:tooling` as its words, or `bash -c '<command>'`, there also as
+ * `<commands.datastoreStart> && <command>`, as a check hook starts its test database
+ * first: exit 0 is still the command's own; RISA-4624), from a git worktree's top (a
  * subfolder's run isn't the top's), with a config to read (one there that won't load
  * is said through WARN). Its tree is read now; `capped` is the file a capping step
  * touches, in a temp dir toolingRunEnd removes.
@@ -78,9 +81,11 @@ export function toolingRunStart(
   }
   const command = config.commands?.toolingTests ?? config.commands?.check;
   if (typeof command !== "string" || !config.name) return null;
-  const given =
-    /^(ba)?sh$/.test(cmd[0] ?? "") && cmd[1] === "-c" && cmd.length === 3 ? cmd[2] : cmd.join(" ");
-  if (given.trim() !== command.trim()) return null;
+  const shell = /^(ba)?sh$/.test(cmd[0] ?? "") && cmd[1] === "-c" && cmd.length === 3;
+  const given = (shell ? cmd[2] : cmd.join(" ")).trim();
+  const start = config.commands?.datastoreStart;
+  const started = shell && typeof start === "string" && given === `${start.trim()} && ${command.trim()}`;
+  if (given !== command.trim() && !started) return null;
   const gitDir = git(cwd, ["rev-parse", "--absolute-git-dir"]);
   const top = git(cwd, ["rev-parse", "--show-toplevel"]);
   const prefix = git(cwd, ["rev-parse", "--show-prefix"]);
