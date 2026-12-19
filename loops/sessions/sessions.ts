@@ -1302,6 +1302,43 @@ export function writeRecord(
   return next;
 }
 
+/**
+ * NAME's record in DIR with the pid and start liveState found, or null when it isn't live: a
+ * headless session the daemon moved runs under its row's pid, never the record's stale one
+ * (rotate kills the pid this gives).
+ */
+export function liveRecord(dir: string, name: string): SessionRecord | null {
+  const r = readRecord(dir, name);
+  const s = liveState(r);
+  return r && s.state === "live" ? { ...r, pid: s.pid, started: new Date(s.startedMs).toISOString() } : null;
+}
+
+/**
+ * The live record in DIR of the calling shell's ancestor claude, or why there is none. With no
+ * live one it takes the record of a session the daemon resumed under a new pid, by its session
+ * id (RISA-4166), else adopts one reopened by hand after its record ended (adoptRecord): that
+ * record is given the claude's pid, said on stderr.
+ */
+export function callerRecord(
+  dir: string,
+): { name: string; record: SessionRecord; pid: number } | { refuse: string } {
+  const p = ancestorClaude(process.pid, processTable(), claudeName(), { background: true });
+  if (!p) return { refuse: "this shell isn't under a claude process" };
+  const proc = processOf(p);
+  const records = readRecords(dir);
+  const hit = records.find(({ record }) => record?.pid === p && isLive(record, proc));
+  if (hit) return { ...hit, pid: p };
+  const id = claudeSessionId(processTable().get(p)?.args ?? "", process.env);
+  const resumed = resumedRecord(p, id, records, pidLive);
+  const a = "none" in resumed ? adoptRecord(p, records, { cwd: cwdOf(p), live: pidLive }) : resumed;
+  const none = `its claude (pid ${p}) has no live session record`;
+  if ("refuse" in a) return { refuse: `${none}; ${a.refuse}` };
+  if (!("name" in a)) return { refuse: none };
+  const record = writeRecord(dir, a.name, takenBy(p, proc?.startedMs)) as SessionRecord;
+  console.error(`caller: adopted ${a.name}'s record for its claude (pid ${p})`);
+  return { name: a.name, record, pid: p };
+}
+
 if (isMain(import.meta.url)) {
   const [cmd, ...args] = process.argv.slice(2);
   const fail: (msg: string, code?: number) => never = ((msg: string, code = 1) => {
@@ -1310,15 +1347,6 @@ if (isMain(import.meta.url)) {
   }) as (msg: string, code?: number) => never;
   try {
     const dir = defaultDir();
-    // The record with the pid and start liveState found: a headless session the daemon moved
-    // runs under its row's pid, never the record's stale one (rotate kills what this prints).
-    const liveRecord = (name: string) => {
-      const r = readRecord(dir, name);
-      const s = liveState(r);
-      return r && s.state === "live"
-        ? { ...r, pid: s.pid, started: new Date(s.startedMs).toISOString() }
-        : null;
-    };
     const ancestor = (from: number) => ancestorClaude(from, processTable(), claudeName());
     switch (cmd) {
       case "set": {
@@ -1373,7 +1401,7 @@ if (isMain(import.meta.url)) {
         break;
       }
       case "live": {
-        const r = args[0] ? liveRecord(args[0]) : null;
+        const r = args[0] ? liveRecord(dir, args[0]) : null;
         if (!r) fail("");
         console.log(r.pid);
         break;
@@ -1391,7 +1419,7 @@ if (isMain(import.meta.url)) {
         break;
       }
       case "self": {
-        const r = args[0] ? liveRecord(args[0]) : null;
+        const r = args[0] ? liveRecord(dir, args[0]) : null;
         if (args[0] && args[1] === "--named") {
           // rotate <topic>'s target: never another recorded session's claude (namedTarget).
           const t = namedTarget(args[0], {
@@ -1441,29 +1469,10 @@ if (isMain(import.meta.url)) {
         break;
       }
       case "caller": {
-        const p = ancestorClaude(process.pid, processTable(), claudeName(), { background: true });
-        if (!p) fail("this shell isn't under a claude process");
-        const proc = processOf(p ?? 0);
-        const records = readRecords(dir);
-        let hit = records.find(({ record }) => record?.pid === p && isLive(record, proc));
-        if (!hit) {
-          // A session the daemon resumed under a new pid: the record of its session id (RISA-4166);
-          // else one reopened by hand after its record ended: adopt that record.
-          const id = claudeSessionId(processTable().get(p as number)?.args ?? "", process.env);
-          const resumed = resumedRecord(p as number, id, records, pidLive);
-          const a =
-            "none" in resumed
-              ? adoptRecord(p as number, records, { cwd: cwdOf(p as number), live: pidLive })
-              : resumed;
-          if ("refuse" in a) fail(`its claude (pid ${p}) has no live session record; ${a.refuse}`);
-          else if ("name" in a) {
-            const record = writeRecord(dir, a.name, takenBy(p as number, proc?.startedMs));
-            console.error(`caller: adopted ${a.name}'s record for its claude (pid ${p})`);
-            hit = { name: a.name, record: record as SessionRecord };
-          }
-        }
-        if (!hit) fail(`its claude (pid ${p}) has no live session record`);
-        else console.log([hit.name, hit.record?.kind || "unknown", p, hit.record?.topic ?? ""].join("\t"));
+        const hit = callerRecord(dir);
+        if ("refuse" in hit) fail(hit.refuse);
+        else
+          console.log([hit.name, hit.record.kind || "unknown", hit.pid, hit.record.topic ?? ""].join("\t"));
         break;
       }
       case "claim":

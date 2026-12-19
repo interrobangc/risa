@@ -56,8 +56,11 @@ const PROMPT_SH = `#!/usr/bin/env bash
 echo "prompt $*"
 `;
 describe("the front door's hotfix: the name check and --item", () => {
-  let main, loops, env;
+  let main, loops, env, starts;
+  /** The programs each Node start under the last prd() ran, with their first argument. */
+  const nodeStarts = () => readFileSync(starts, "utf8").trim().split("\n");
   const prd = (...args) => {
+    rmSync(starts, { force: true });
     const r = runGroup(process.execPath, [join(main, "loops/commands/cli.ts"), "hotfix", ...args], {
       cwd: main,
       encoding: "utf8",
@@ -112,6 +115,13 @@ describe("the front door's hotfix: the name check and --item", () => {
       chmodSync(join(main, "loops", f), 0o755);
     }
     const config = stubHookConfig(main);
+    // Every Node start under the command logs itself.
+    starts = join(root, "starts.log");
+    const counter = join(root, "count-starts.cjs");
+    writeFileSync(
+      counter,
+      `require("node:fs").appendFileSync(${JSON.stringify(starts)}, process.argv.slice(1, 3).join(" ") + "\\n");\n`,
+    );
     mkdirSync(join(main, "plans"));
     writeFileSync(
       join(main, "plans/backlog.md"),
@@ -138,6 +148,7 @@ describe("the front door's hotfix: the name check and --item", () => {
       RISA_OPEN_HERE: "",
       BACKLOG_BY: "",
       SESSION_FAILS: "",
+      NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --require ${JSON.stringify(counter)}`.trim(),
     };
   });
 
@@ -156,6 +167,9 @@ describe("the front door's hotfix: the name check and --item", () => {
   it("takes an open item: its title is the brief, then it is in progress with the hotfix's note", () => {
     const r = prd("x", "--item", "B-1", "--by", "agent", "--open");
     expect(r.status, r.out).toBe(0);
+    // The command, its item's one read and its claim: 9 before RISA-4668.
+    const started = nodeStarts();
+    expect(started.length, started.join("\n")).toBeLessThanOrEqual(4);
     expect(existsSync(join(loops, "hotfix-x"))).toBe(true);
     expect(opened()).toContain(quoted("prompt hotfix x B-1: Widget export drops the last row"));
     expect(opened()).toContain("--headless");

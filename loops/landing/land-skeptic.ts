@@ -29,10 +29,12 @@ import {
   CONTEXT_MAP,
   CONTEXT_PAIRS,
   carryReport,
+  renamesTook,
   TEST_TIMES,
   testsRefusal,
   withTestTimes,
 } from "./codex-review.ts";
+import type { Rename } from "./renumbered.ts";
 import { toolCmd } from "../config/config.ts";
 import {
   FIX_FIRST,
@@ -80,7 +82,8 @@ export function landGo(
  * A `--no-review` go on an older tip that carries to TIP (RISA-2534, RISA-2129): the
  * first of the records, a land go for this action whose own tip carries to TIP
  * (carryReport, overlap on: only plain TRUNK merges and docs since, the code diff the
- * reviewed one), still fresh, unused and the topic's (checkRecord, read at its own tip).
+ * reviewed one; never a renumbered migration, which only codeGo and Codex's clean carry
+ * past), still fresh, unused and the topic's (checkRecord, read at its own tip).
  * A `no` for this action on TIP refuses first (landGo). Null when none carries.
  */
 export function landCarriedGo(
@@ -100,7 +103,8 @@ export function landCarriedGo(
       opts,
     );
     if (!result.ok) continue;
-    if (carryReport(where.repo, where.trunk, r.tip, wanted.tip, carries, { overlap: true }).why) continue;
+    const seen = carryReport(where.repo, where.trunk, r.tip, wanted.tip, carries, { overlap: true });
+    if (seen.why || seen.renames.length) continue;
     return { ok: true, record: r, from: r.tip };
   }
   return null;
@@ -166,7 +170,8 @@ function nothingToReview(repo: string, trunk: string, tip: string, docs: string)
  * since (a map or CI list the carry took is named in the line: RISA-2711, RISA-2708), the code diff
  * the reviewed one, even where TRUNK changed the topic's own files: RISA-2606, or where TRUNK
  * made the branch's own change in the reviewed content: RISA-2353; context-pairs.json counts
- * carry too, named: RISA-3672), or where that refuses, testsRefusal: only the reviewed
+ * carry too, named: RISA-3672; so does a merge that only renumbered the branch's migration,
+ * both names in the line: RISA-4659), or where that refuses, testsRefusal: only the reviewed
  * diff's own test files and docs since, on plain commits, named in the line (RISA-4056;
  * a non-test file or a test file new to the diff still needs its own review), so an older go
  * never carries past a newer blockers. A go or override passes, as does no record on a diff
@@ -196,6 +201,7 @@ export function codeGo(
   let tookMap = false;
   let tookPairs = false;
   let tookLists: string[] = [];
+  let tookRenames: Rename[] = [];
   let shifted = false;
   let tookTests: string[] = [];
   for (const r of records) {
@@ -209,6 +215,7 @@ export function codeGo(
     if (!seen.why) {
       [found, carried, tookMap, tookLists, shifted] = [r, r.tip, seen.map, seen.lists, seen.context];
       tookPairs = seen.pairs;
+      tookRenames = seen.renames;
       break;
     }
     // A fix to the reviewed diff's own tests only (a baseline, say) keeps the review, as
@@ -224,6 +231,7 @@ export function codeGo(
     tookMap && CONTEXT_MAP,
     tookPairs && `${CONTEXT_PAIRS} counts`,
     tookLists.length && `the trunk's CI lists (${tookLists.join(", ")})`,
+    tookRenames.length && renamesTook(tookRenames),
   ].filter(Boolean);
   const since = tookTests.length
     ? `only docs and ${[...took, `the reviewed diff's tests (${tookTests.join(", ")})`].join(" and ")}`

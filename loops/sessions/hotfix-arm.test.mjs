@@ -38,8 +38,18 @@ if (a[0] === "--bg") {
 `;
 
 // The stand-in backlog: an agent's start files its urgent item (commands/arms-hotfix.test.mjs holds
-// that to the real one); here only the id it prints is needed, and any other call fails.
-const BACKLOG_STUB = `if (process.argv[2] !== "add") throw new Error("unexpected backlog call: " + process.argv.slice(2).join(" "));
+// that to the real one); here only the id it prints is needed. `show` answers B-7, open the first time
+// and from then on claimed by hotfix-user, another start's. Any other call fails.
+const BACKLOG_STUB = `const fs = await import("node:fs");
+const shown = process.env.STUB_STATE + "/shown";
+if (process.argv[2] === "show") {
+  const claimed = fs.existsSync(shown);
+  fs.writeFileSync(shown, "");
+  console.log("B-7 · bug · Widget export drops the last row\\n  status: " + (claimed ? "in-progress" : "triaged") + "\\n");
+  if (claimed) console.log("- Hotfix hotfix-user opened by agent");
+  process.exit(0);
+}
+if (process.argv[2] !== "add") throw new Error("unexpected backlog call: " + process.argv.slice(2).join(" "));
 console.log("added B-1");
 `;
 
@@ -166,6 +176,14 @@ describe("hotfix --open's start (RISA-3909, RISA-4083)", () => {
     expect(record.headless).toBe("true");
     expect(record).toMatchObject({ kind: "hotfix", topic: by, model });
     expect(r.stderr).not.toMatch(/-1712|iTerm/);
+  });
+
+  it("an item another start claims between the first read and the reservation refuses (RISA-4668)", () => {
+    const r = hotfixOpen("agent", "agent", {}, ["--item", "7"]);
+    expect(r.status, r.stdout).toBe(1);
+    expect(r.stderr).toContain("B-7 is claimed by hotfix-user");
+    expect(calls()).not.toMatch(/^claude /m);
+    expect(existsSync(join(loops, ".hotfix-items/B-7"))).toBe(false);
   });
 
   it("a pinned release's command runs without another project's inherited records folder", () => {

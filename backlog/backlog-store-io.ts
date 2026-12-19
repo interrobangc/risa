@@ -221,7 +221,13 @@ export function checkFrozen(run: BacklogRun): void {
 
 /** Run `fn` under the backlog lock (lock.ts: a stale one is taken over under its guard, as lib.sh does). */
 export const withLock = <T>(run: BacklogRun, fn: () => T): T =>
-  withLockAt(run.lockDir, fn, { Error: fmt.BacklogError });
+  withLockAt(run.lockDir, fn, {
+    Error: fmt.BacklogError,
+    onWait: () =>
+      run.warn(
+        `waiting on the backlog lock (${run.lockDir}): another write or a landing on this machine holds it`,
+      ),
+  });
 
 /** The main checkout is on the trunk and not mid-merge (a trunk commit's needs); returns its HEAD. */
 export function checkTrunk(run: BacklogRun): string {

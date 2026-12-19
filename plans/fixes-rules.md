@@ -23,6 +23,7 @@ For Risa's fix topics (`fixes-urgent`, `fixes-bug`, `fixes-bug-later`, `fixes-te
 - **A clean-up the next case rests on goes in `afterEach`,** not the case's `finally`: the hook runs after a timeout too (wave 72).
 - **A child moved in-process loses its fresh start:** pass the config of the folder the child ran in, and check what its modules keep from load (wave 89).
 - **Run your own test files, never a whole folder** (CI runs the rest; `backlog/` took 54 minutes), plus those of a command whose child processes you change, another topic's too: they hold its process caps and stub `backlog.mjs` (waves 90, 93).
+- **A fix that reverses a rule** changes the tests asserting it: grep the rule's id when cutting the slice and name them in it (wave 94).
 - **A shell lock takes its folder with `_mkdir_excl` (`loops/lib.sh`), never `mkdir`:** CI's (uutils) isn't exclusive (RISA-1430, RISA-1593).
 
 ## Checks
