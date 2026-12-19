@@ -597,7 +597,7 @@ describe.concurrent("land.sh's merge on a transient GitHub error", () => {
   // RISA-3652: a prd/ landing read its PR JSON with a node start per field, and asked
   // `gh repo view` in every subshell. PATH shims log each start.
   it(
-    "reads a merge that went in behind a 502 as merged, merges once, and reads the PR's fields in one node start and the repo view once",
+    "reads a merge that went in behind a 502 as merged, merges once, and reads the PR's fields and verdict in one node start and the repo view once",
     TWO_LANDINGS,
     async (context) => {
       const c = setup(context);
@@ -615,7 +615,9 @@ describe.concurrent("land.sh's merge on a transient GitHub error", () => {
       c.expect(r.stdout).toContain("Landed prd/throwaway-x");
       c.expect(merges).toHaveLength(1);
       const starts = readFileSync(log, "utf8").trim().split("\n");
-      c.expect(starts.filter((l) => /^node -e .* (headSha|state|url)$/.test(l))).toHaveLength(1);
+      // The fields come with the verdict's line, in codex-review.ts's one run (RISA-4678).
+      c.expect(starts.filter((l) => /^node \S*\/codex-review\.ts /.test(l))).toHaveLength(1);
+      c.expect(starts.filter((l) => /^node -e .* (headSha|state|url)$/.test(l))).toEqual([]);
       c.expect(starts.filter((l) => l === "gh repo view")).toHaveLength(1);
     },
   );
