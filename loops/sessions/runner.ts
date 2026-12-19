@@ -2,7 +2,7 @@
 // checks a session through its CLI. One adapter a CLI, picked by runnerFor(record | cli):
 //
 //   - Claude: Claude Code's background sessions. It owns every spawn of `claude --bg`,
-//     `claude --bg --resume`, `claude stop` and `claude agents --json`, and the `claude
+//     `claude --bg --resume`, `claude stop`, `claude rm` and `claude agents --json`, and the `claude
 //     attach` line. The facts it relies on are headless.ts's (the spike's): `--bg` prints
 //     `backgrounded · <id> · <name>` and picks the session's UUID itself; `agents --json` is
 //     one array of the config folder's live sessions; one daemon per config folder, so every
@@ -165,9 +165,14 @@ export function recordFields(row: AgentRow, startedMs: number, configDir: string
   };
 }
 
-/** claude ARGS under ENV: { code, out } (stdout and stderr together). */
-function claude(args: string[], env: NodeJS.ProcessEnv): { code: number; out: string } {
-  const r = spawnSync(claudeBin(env), args, { env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+/** claude ARGS under ENV, at most TIMEOUT ms when given: { code, out } (stdout and stderr together). */
+function claude(args: string[], env: NodeJS.ProcessEnv, timeout?: number): { code: number; out: string } {
+  const r = spawnSync(claudeBin(env), args, {
+    env,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout,
+  });
   if (r.error) return { code: 127, out: r.error.message };
   return { code: r.status ?? 1, out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
 }
@@ -425,6 +430,18 @@ export const claudeRunner: Runner = {
     return agentsCached(envFor(configDir), since, pass, filter);
   },
 };
+
+/**
+ * `claude rm <bgId>` under the record's config folder: an ended background session leaves the
+ * list, its conversation kept. Never with a flag that forces or discards: what claude finds
+ * unsafe to remove stays (RISA-3266).
+ */
+export function removeBackground(record: { bgId: string; configDir?: string }): Stopped {
+  const r = claude(["rm", record.bgId], envFor(record.configDir), 15_000);
+  return r.code === 0
+    ? { ok: true, said: "" }
+    : { ok: false, said: firstLine(r.out) || `claude rm exited ${r.code}` };
+}
 
 /** The runner of a record (by its `cli`) or of a CLI's name: Codex's for codex, else Claude's. */
 export const runnerFor = (of: RunnerRecord | string | null | undefined): Runner =>
