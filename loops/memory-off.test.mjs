@@ -18,9 +18,10 @@ import {
 } from "./config/host.ts";
 import { writeRecord } from "./sessions/sessions.ts";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
+import { standIn } from "./test-support/stand-in.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
-import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -66,7 +67,7 @@ if (a[0] === "--bg") {
 /** @type {string} */ let state;
 /** @type {string} */ let sessions;
 /** @type {NodeJS.ProcessEnv} */ let env;
-/** @type {import("node:child_process").ChildProcess} */ let bg;
+/** @type {{ pid: number }} */ let bg;
 
 const sh = (/** @type {string} */ cmd, /** @type {string[]} */ args, opts = {}) => {
   const r = runGroup(cmd, args, { encoding: "utf8", env, ...opts });
@@ -173,10 +174,9 @@ beforeAll(() => {
   config(join(folderForm, ".risa", "config.json"), "bravo", { inbox: { repo: storeRemote, planning: true } });
   repo(plain);
   config(join(plain, "risa.json"), "plain");
-  bg = spawnGroup("sleep", ["600"], { stdio: "ignore" });
+  bg = standIn();
 }, scaledWait(60_000));
 afterAll(() => {
-  bg?.kill();
   if (root) removeTemp(root);
 });
 beforeEach(() => {

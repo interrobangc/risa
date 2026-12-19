@@ -4,7 +4,7 @@
 // Claude Code 2.1.332 do (headless.test.mjs has the same stub), a fake osascript
 // standing in for iTerm2 and a stub prompt.sh. The rows' pids are real sleeping
 // processes of the test's, so `ps -o lstart=` has a start to read.
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
@@ -21,6 +21,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { carryOnPrompt, chooseCommand, projectFolder } from "./sessions/open-session.ts";
 import { isLive, processOf, writeRecord } from "./sessions/sessions.ts";
+import { standIn } from "./test-support/stand-in.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
@@ -166,8 +167,6 @@ const LOOPS_COPY = {
 };
 
 let root, tool, project, worktree, state, stub, env, sessions, projects;
-/** @type {import("node:child_process").ChildProcess[]} */
-const sleepers = [];
 let pidA = 0;
 let pidB = 0;
 
@@ -187,11 +186,7 @@ function repo(dir, name) {
     if (existsSync(join(FIXTURE_CONFIG, "..", f))) copyFileSync(join(FIXTURE_CONFIG, "..", f), join(dir, f));
 }
 
-const sleeper = () => {
-  const p = spawn("sleep", ["600"], { stdio: "ignore" });
-  sleepers.push(p);
-  return /** @type {number} */ (p.pid);
-};
+const sleeper = () => standIn().pid;
 const run = (/** @type {string} */ script, /** @type {string[]} */ args, extra = {}) =>
   spawnSync("bash", [join(tool, "loops", script), ...args], {
     cwd: project,
@@ -294,7 +289,6 @@ beforeAll(() => {
     delete env[k];
 }, scaledWait(60_000));
 afterAll(() => {
-  for (const p of sleepers) p.kill();
   removeTemp(root);
 });
 beforeEach(() => {

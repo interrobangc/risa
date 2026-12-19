@@ -2,7 +2,7 @@
 // throwaway repo (a committed plan, the stub stack hook, a stub prompt.sh and the
 // stub claude of headless-slice.test.mjs, which answers `--bg`, `agents --json`
 // and `stop`, logging each call with its CLAUDE_CONFIG_DIR).
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   closeSync,
@@ -23,6 +23,7 @@ import { storeFor } from "../../backlog/inbox-store-write.ts";
 import { stubHookConfig } from "../test-support/config-fixture.mjs";
 import { claimSlot, readClaims, slicePath } from "../dispatch/slice-claims.ts";
 import { configDirFor, handoffMarker, handoffPath, headlessPrompt, recordName } from "./slice-session.ts";
+import { standIn } from "../test-support/stand-in.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
@@ -118,7 +119,7 @@ describe("commands/new.sh slice and slice-session.ts", { timeout: scaledWait(60_
   /** @type {string} */ let state;
   /** @type {string} */ let claudeHome;
   /** @type {string} */ let listing;
-  /** @type {import("node:child_process").ChildProcess} */ let sleeper;
+  /** @type {{ pid: number }} */ let sleeper;
   /** @type {NodeJS.ProcessEnv} */ let env;
   const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) =>
     execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
@@ -161,7 +162,7 @@ describe("commands/new.sh slice and slice-session.ts", { timeout: scaledWait(60_
     const stub = join(root, "claude-stub");
     writeFileSync(stub, STUB);
     chmodSync(stub, 0o755);
-    sleeper = spawn("sleep", ["600"], { stdio: "ignore" });
+    sleeper = standIn();
     listing = join(root, "machine-slice.json");
     writeFileSync(listing, JSON.stringify({ repos: [{ path: main }], headless: ["slice"] }));
     env = {
@@ -232,7 +233,6 @@ describe("commands/new.sh slice and slice-session.ts", { timeout: scaledWait(60_
     );
   }, scaledWait(60_000));
   afterAll(() => {
-    sleeper?.kill();
     if (root) rmSync(root, { recursive: true, force: true });
   });
 

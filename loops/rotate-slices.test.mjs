@@ -6,10 +6,11 @@
 // does one whose _Status_ row reads `held` (RISA-1711). Against test-support/rotate-fixture.mjs's throwaway
 // repo; the headless record's pid is a real sleeping process of the test's, so
 // `ps` has a start to read, and the stub's `agents --json` lists it. No claude runs.
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { standIn } from "./test-support/stand-in.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { contextHold } from "./sessions/rotate.ts";
 import { runGroup } from "./test-support/test-temp.mjs";
@@ -34,19 +35,12 @@ import {
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 useRotateRepo();
 
-/** @type {import("node:child_process").ChildProcess[]} */
-const sleepers = [];
-afterAll(() => {
-  for (const p of sleepers) p.kill();
-});
-
 /**
  * A live headless slice-w-N record at a sleeper's pid, as session.sh --headless writes it, and
  * its row in the stub daemon's `agents --json` (none for an ended one).
  */
 const headlessSlice = (/** @type {number} */ n, extra = {}) => {
-  const p = spawn("sleep", ["600"], { stdio: "ignore" });
-  sleepers.push(p);
+  const p = standIn();
   const bgId = `5d1c2b3${n}`;
   const sessionId = `${bgId}-4e5f-4a6b-8c7d-9e0f1a2b3c4d`;
   const rowsFile = join(state, "rows.json");
