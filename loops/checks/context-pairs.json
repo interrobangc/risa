@@ -67,7 +67,7 @@
     "landing -> test-support": 2,
     "prompts -> config": 3,
     "prompts -> sessions": 1,
-    "sessions -> asks": 21,
+    "sessions -> asks": 22,
     "sessions -> checks": 2,
     "sessions -> commands": 16,
     "sessions -> config": 52,
