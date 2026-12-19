@@ -1087,7 +1087,7 @@ export function collectTidyFacts({
   const topics = [...new Set([...(registry ?? []).map((r) => r.topic), ...(prdWorktrees ?? [])])];
   // The configured trunk, as landing/finish.ts reads it.
   const landTrunk = env.TRUNK || kinds.trunk;
-  const plain = landedTopics(main, topics, landTrunk);
+  const plain = landedTopics(main, topics, landTrunk, { rows: registry });
   const code = landedWithCode(
     main,
     topics.filter((t) => !plain[t]),

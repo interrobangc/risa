@@ -167,7 +167,7 @@ export function runningTopics(
     const topics = all
       .filter((x) => x.state === "running" && x.topic !== own && !isStanding(x))
       .map((x) => x.topic);
-    return { ok: true, running: hotTopics(all, own, landedTopics(repo, topics)) };
+    return { ok: true, running: hotTopics(all, own, landedTopics(repo, topics, undefined, { rows: all })) };
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
     return { ok: false, error: error.trim().split("\n")[0] || "prd list --json failed" };
