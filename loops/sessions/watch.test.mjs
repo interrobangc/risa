@@ -23,7 +23,7 @@ import {
   watchFacts,
   writeMark,
 } from "./watch.ts";
-import { runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { isKnownWait, parseCpuTime, readIdle } from "./idle-command.ts";
 import { isFinal } from "./slice-handoff.ts";
 
@@ -911,7 +911,7 @@ describe("a reading of a command left running (RISA-4641)", () => {
     mkdirSync(beats, { recursive: true });
     gitInit(["-q", "-b", "slice/topic/4", dir]);
     // The hung command, in the slice's worktree, and the session its stopped agent beat for.
-    const hung = spawn("sleep", ["120"], { cwd: dir, stdio: "ignore" });
+    const hung = spawnGroup("sleep", ["120"], { cwd: dir, stdio: "ignore" });
     try {
       const started = new Date().toISOString();
       writeFileSync(
@@ -949,7 +949,7 @@ describe("a reading of a command left running (RISA-4641)", () => {
       const later = reading({ topic: "topic", env });
       expect(later.workers).toEqual([expect.objectContaining({ state: "quiet", action: "nudge" })]);
     } finally {
-      hung.kill();
+      hung.stopGroup();
     }
   });
 });
