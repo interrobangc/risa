@@ -7,9 +7,8 @@
 // What it keeps off the clock (RISA-4580):
 // - The scripts are ignored by the repo, not committed: each topic's worktree is a few files, not
 //   the thousand or so of loops/.
-// - lsof answers for the fixture's own stub claudes alone. finish looks up the folder of every
-//   claude on the machine, one lsof each, seconds apiece on a busy Mac, so a case's time grew
-//   with the sessions that ran beside it; rm.sh's sweep for listeners lists every TCP one.
+// - lsof is a stub: finish looks up the folder of every claude on the machine, so the real one
+//   would read the sessions that run beside the test; rm.sh's sweep for listeners lists every TCP one.
 // - recordSession writes a session's record itself; session.sh, some four node starts, runs only
 //   where a case ends the session (startSession).
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -29,15 +28,22 @@ echo $$ >"$STUB_STATE/pid-$STUB_NAME.tmp" && mv "$STUB_STATE/pid-$STUB_NAME.tmp"
 for i in $(seq 1200); do sleep 0.1; done
 `;
 
-/** lsof: a stub claude's folder by its pid (sessions.ts cwdOf); any other process, and any listener, is not found. */
+/**
+ * lsof: each pid's folder (sessions.ts cwdsOf's one `-p` list): a stub claude's own, / for any other
+ * process (left out, it would be an unread claude, which finish waits on); no listener is found.
+ */
 const LSOF = `#!/usr/bin/env bash
 pid=""
 while (($#)); do
   [[ $1 != -p ]] || pid=$2
   shift
 done
-[[ -n $pid && -f $STUB_STATE/cwd-$pid ]] || exit 1
-printf 'p%s\\nfcwd\\nn%s\\n' "$pid" "$(<"$STUB_STATE/cwd-$pid")"
+[[ -n $pid ]] || exit 1
+for p in \${pid//,/ }; do
+  cwd=/
+  [[ ! -f $STUB_STATE/cwd-$p ]] || cwd=$(<"$STUB_STATE/cwd-$p")
+  printf 'p%s\\nfcwd\\nn%s\\n' "$p" "$cwd"
+done
 `;
 
 /** A plan whose one slice is merged: nothing left to run. */

@@ -9,6 +9,7 @@ import { removeRelease } from "./tidy-cli.ts";
 import { processOf } from "../sessions/sessions.ts";
 import { LABEL, plist } from "../dispatch/autostart.ts";
 import { fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
+import { IDLE_LSOF } from "../test-support/idle-lsof.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const CLI = new URL("./tidy-cli.ts", import.meta.url).pathname;
@@ -149,7 +150,7 @@ describe("tidy-cli.ts and old releases", () => {
     const bin = join(root, "bin");
     const agents = join(root, "agents");
     for (const d of [main, app, releases, bin, agents, join(root, "link")]) mkdirSync(d, { recursive: true });
-    writeFileSync(join(bin, "lsof"), "#!/bin/sh\nexit 1\n");
+    writeFileSync(join(bin, "lsof"), IDLE_LSOF);
     writeFileSync(join(bin, "osascript"), "#!/bin/sh\nexit 0\n");
     writeFileSync(join(bin, "launchctl"), "#!/bin/sh\nexit 1\n");
     for (const f of ["lsof", "osascript", "launchctl"]) chmodSync(join(bin, f), 0o755);
