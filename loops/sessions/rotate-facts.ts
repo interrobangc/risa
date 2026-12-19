@@ -13,6 +13,9 @@
 //       --plan's _Status_ says run-through); brief_why (why --brief can't lead a prompt);
 //       planner_model (--planner's model, only when the record names none); codex_model (a
 //       Codex record's: its role's model on Codex, sessions/agent-cli.ts, else the record's).
+//   node rotate-facts.ts start <cwd> <rotate-into.sh's arguments…>
+//       lib.sh read_ahead's start (RISA-4615): machine.ts repo's answer for CWD, config.ts dump's and
+//       `facts`'s, in one process, as assignments (ahead_*) that name the folder and files each is for.
 //   node rotate-facts.ts ended-wait <name> <secs>
 //       waits up to SECS for NAME's record to say ended (its wrapper's end); exit 0 either way.
 //   node rotate-facts.ts after-end <name> <old pid> <secs>
@@ -138,6 +141,106 @@ export async function waitHandoff(dir: string, name: string, pid: number, secs: 
 /** A value single-quoted for a shell's eval. */
 const quoted = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
+/** Shell assignments for an eval, one a line. */
+const assignments = (vars: [string, string][]) => vars.map(([k, v]) => `${k}=${quoted(v)}`).join("\n");
+
+/** What `facts` prints for NAME, KIND, its old pid OLD: the assignments the header lists. */
+async function factsText(
+  name: string,
+  old: string,
+  kind: string,
+  { plan, brief, planner }: { plan?: string; brief?: string; planner?: [topic: string, main: string] },
+) {
+  const dir = defaultDir();
+  const record = readRecord(dir, name) as Record<string, unknown> | null;
+  const out: [string, string][] = [["rec_found", record ? "1" : ""]];
+  for (const k of FACT_FIELDS) out.push([`rec_${k}`, fieldText(record, k)]);
+  let live = "";
+  if (needsLive(record, old, kind)) {
+    const s = liveState(record);
+    if (s.state === "live") live = String(s.pid);
+  }
+  out.push(["live_pid", live]);
+  let planText = "";
+  if (plan)
+    try {
+      planText = readFileSync(plan, "utf8");
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+        console.error(`rotate: ${plan} didn't read: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  out.push(["plan_auto", plan && runThrough(planText) ? "1" : ""]);
+  out.push(["brief_why", (brief && briefProblem(brief)) || ""]);
+  let plannerModel = "";
+  if (planner && !fieldText(record, "model")) {
+    // None read: the script's opus.
+    try {
+      const { plannerModelFor } = await import("./planner-model.ts");
+      plannerModel = plannerModelFor(...planner);
+    } catch (e) {
+      console.error(`rotate: the planner's model didn't read: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  out.push(["planner_model", plannerModel]);
+  let codex = "";
+  if (fieldText(record, "cli") === "codex")
+    try {
+      // Loaded only for a Codex record: the adapter (and the machine config), off a Claude rotation's start.
+      const { codexModelOfKind } = await import("./agent-cli.ts");
+      codex = codexModelOfKind(kind, undefined, fieldText(record, "model") || undefined) ?? "";
+    } catch (e) {
+      console.error(`rotate: the Codex model didn't read: ${e instanceof Error ? e.message : String(e)}`);
+      codex = fieldText(record, "model");
+    }
+  out.push(["codex_model", codex]);
+  return assignments(out);
+}
+
+/** NAME's kind as rotate-into.sh tells it. */
+const kindOfName = (name: string) =>
+  name === "inbox" ? "inbox" : (/^(slice|plan|prd)-/.exec(name)?.[1] ?? "backlog");
+
+/**
+ * What `start` prints: lib.sh read_ahead's assignments for CWD, then the facts of rotate-into.sh's
+ * ARGS. Best effort: a read that fails is left out and lib.sh's, or the script's, own start of it
+ * names the fault. The configs' modules load here alone, so a `facts` start stays light.
+ */
+async function startText(cwd: string, args: string[]) {
+  const { loadMachineConfig, repoLines } = await import("../config/machine.ts");
+  const { configPath, dumpText, loadConfig } = await import("../config/config.ts");
+  const { findRepo } = await import("../commands/here.ts");
+  const out: [string, string][] = [];
+  try {
+    const lines = repoLines(loadMachineConfig(), cwd);
+    out.push(["ahead_repo_cwd", cwd], ["ahead_repo_rc", lines === null ? "1" : "0"]);
+    out.push(["ahead_repo", lines ?? ""]);
+    // The environment lib.sh exports once it has found the repo: the config and the sessions are read by it.
+    const repo = findRepo(process.cwd(), process.env);
+    Object.assign(process.env, repo.env);
+    const file = configPath();
+    const text = readFileSync(file, "utf8");
+    const dump = dumpText(loadConfig());
+    if (readFileSync(file, "utf8") === text)
+      out.push(["ahead_config_at", file], ["ahead_config_text", text], ["ahead_config", dump]);
+    const [name = "", old = "", ...opts] = args;
+    const kind = kindOfName(name);
+    const topic = name.replace(/^(plan|prd)-/, "");
+    let brief: string | undefined;
+    // Every option but --no-brief takes a value.
+    for (let i = 0; i < opts.length; i += opts[i] === "--no-brief" ? 1 : 2)
+      if (opts[i] === "--brief") brief = opts[i + 1];
+    const facts = await factsText(name, old, kind, {
+      brief,
+      plan: kind === "prd" ? `${repo.loops}/${topic}/plans/${topic}-plan.md` : undefined,
+      planner: kind === "plan" ? [topic, repo.main] : undefined,
+    });
+    out.push(["ahead_facts_at", `${repo.main}\n${defaultDir()}`], ["ahead_facts", facts]);
+  } catch {
+    // fallback: what was read stands; lib.sh's or the script's own start of the rest names the fault
+  }
+  return assignments(out);
+}
+
 /**
  * What rotate.sh reads for one rotation of TOPIC, gathered in one node start (RISA-3710: each
  * was its own start, ~0.1-0.25 s apiece). Tab-separated `key\tvalue` lines, each read best effort:
@@ -260,54 +363,16 @@ if (isMain(import.meta.url)) {
       const i = opts.indexOf(f);
       return i < 0 ? undefined : opts[i + 1];
     };
-    const dir = defaultDir();
-    const record = readRecord(dir, name) as Record<string, unknown> | null;
-    const out: [string, string][] = [["rec_found", record ? "1" : ""]];
-    for (const k of FACT_FIELDS) out.push([`rec_${k}`, fieldText(record, k)]);
-    let live = "";
-    if (needsLive(record, old, kind)) {
-      const s = liveState(record);
-      if (s.state === "live") live = String(s.pid);
-    }
-    out.push(["live_pid", live]);
-    const plan = opt("--plan");
-    let planText = "";
-    if (plan)
-      try {
-        planText = readFileSync(plan, "utf8");
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-          console.error(`rotate: ${plan} didn't read: ${e instanceof Error ? e.message : String(e)}`);
-      }
-    out.push(["plan_auto", plan && runThrough(planText) ? "1" : ""]);
-    const brief = opt("--brief");
-    out.push(["brief_why", (brief && briefProblem(brief)) || ""]);
-    let planner = "";
     const p = opts.indexOf("--planner");
-    if (p >= 0 && !fieldText(record, "model")) {
-      // None read: the script's opus.
-      try {
-        const { plannerModelFor } = await import("./planner-model.ts");
-        planner = plannerModelFor(opts[p + 1] ?? "", opts[p + 2] ?? "");
-      } catch (e) {
-        console.error(
-          `rotate: the planner's model didn't read: ${e instanceof Error ? e.message : String(e)}`,
-        );
-      }
-    }
-    out.push(["planner_model", planner]);
-    let codex = "";
-    if (fieldText(record, "cli") === "codex")
-      try {
-        // Loaded only for a Codex record: the adapter (and the machine config), off a Claude rotation's start.
-        const { codexModelOfKind } = await import("./agent-cli.ts");
-        codex = codexModelOfKind(kind, undefined, fieldText(record, "model") || undefined) ?? "";
-      } catch (e) {
-        console.error(`rotate: the Codex model didn't read: ${e instanceof Error ? e.message : String(e)}`);
-        codex = fieldText(record, "model");
-      }
-    out.push(["codex_model", codex]);
-    console.log(out.map(([k, v]) => `${k}=${quoted(v)}`).join("\n"));
+    console.log(
+      await factsText(name, old, kind, {
+        plan: opt("--plan"),
+        brief: opt("--brief"),
+        planner: p < 0 ? undefined : [opts[p + 1] ?? "", opts[p + 2] ?? ""],
+      }),
+    );
+  } else if (cmd === "start" && name) {
+    console.log(await startText(name, rest));
   } else if (cmd === "rotation") {
     const [plan = "", rname = "", project = "", dir = "-", ...slices] = rest;
     // Written as each is known, synchronously: the namer's load may end the process.
@@ -336,7 +401,7 @@ if (isMain(import.meta.url)) {
     }
   } else {
     console.error(
-      "usage: rotate-facts.ts facts <name> <old pid> <kind> [--plan <file>] [--brief <file>] [--planner <topic> <main>] | ended-wait <name> <secs> | after-end <name> <old pid> <secs> | rotation <topic> <plan> <name> <project> <dir|-> [<n>...]",
+      "usage: rotate-facts.ts facts <name> <old pid> <kind> [--plan <file>] [--brief <file>] [--planner <topic> <main>] | start <cwd> <args…> | ended-wait <name> <secs> | after-end <name> <old pid> <secs> | rotation <topic> <plan> <name> <project> <dir|-> [<n>...]",
     );
     process.exit(2);
   }

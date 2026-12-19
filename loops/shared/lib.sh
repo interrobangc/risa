@@ -226,6 +226,27 @@ installed() {
   [[ ${tool%/*} == "$releases" ]]
 }
 
+# read_ahead CWD → the two reads below (machine_repo's and config_load's) and the caller's own
+# in one node start, when the script set lib_reads=(FILE ARG…) before sourcing this
+# (sessions/rotate-into.sh, RISA-4615): the first of the two to miss its cache starts `FILE start
+# CWD ARG…`, once, and evals its assignments. Each names what it answers for, and is used only where
+# that is what this file found itself; one left empty (a config that doesn't load, an old Node) is
+# read by its own start as ever, which names the fault.
+#   ahead_repo_cwd, ahead_repo_rc, ahead_repo → machine.ts repo's CWD, exit code and lines
+#   ahead_config_at, ahead_config_text, ahead_config → the config's file, its text, its dump
+#   ahead_facts_at, ahead_facts → the caller's
+ahead_repo_cwd="" ahead_repo_rc="" ahead_repo=""
+ahead_config_at="" ahead_config_text="" ahead_config=""
+ahead_facts_at="" ahead_facts=""
+read_ahead() {
+  [[ -n ${lib_reads[0]:-} ]] || return 0
+  local got file=${lib_reads[0]}
+  lib_reads[0]=$1
+  got=$(ts_node "$file" start "${lib_reads[@]}") || got=""
+  lib_reads=()
+  eval "$got"
+}
+
 # machine_repo CWD → machine.ts repo --cwd CWD's lines and exit code (0: listed,
 # the main checkout and the config; 1: not listed; 2: a machine config that doesn't
 # load; ts_node_old: no Node to read it). Whether a main checkout is listed comes from the cache while the machine
@@ -255,7 +276,12 @@ machine_repo_to() {
   fi
   file_text "$machine_file"
   before=$file_text
-  out=$(ts_node "$loops_lib_dir/config/machine.ts" repo --cwd "$cwd") || rc=$?
+  read_ahead "$cwd"
+  if [[ -n $ahead_repo_rc && $ahead_repo_cwd == "$cwd" ]]; then
+    out=$ahead_repo rc=$ahead_repo_rc
+  else
+    out=$(ts_node "$loops_lib_dir/config/machine.ts" repo --cwd "$cwd") || rc=$?
+  fi
   file_text "$machine_file"
   if [[ $file_text == "$before" ]]; then
     case $rc in
@@ -522,7 +548,13 @@ config_load() {
     file_text "$config_at"
     before=$file_text
   fi
-  _config=$(ts_node "$loops_lib_dir/config/config.ts" dump) || return
+  read_ahead "$PWD"
+  # Read ahead of BEFORE, so only while the file's text is the one it was made from.
+  if [[ -n $cacheable && -n $ahead_config && $ahead_config_at == "$config_at" && $ahead_config_text == "$before" ]]; then
+    _config=$ahead_config
+  else
+    _config=$(ts_node "$loops_lib_dir/config/config.ts" dump) || return
+  fi
   _config_loaded=1
   if [[ -n $cacheable ]]; then
     file_text "$config_at"
