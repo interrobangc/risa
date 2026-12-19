@@ -348,7 +348,9 @@ describe("the drain", () => {
       setClock(T0 + 15 * 60);
       const past = ok(["--once"], env);
       expect(past).toMatch(
-        new RegExp(`account swap: ended prd-x \\(pid ${x.pid}, TERM; marked swap\\): reopened on backup`),
+        new RegExp(
+          `account swap: ended prd-x \\(pid ${x.pid}, TERM; marked swap\\): to be reopened on backup`,
+        ),
       );
       expect(calls("new")).toEqual([]);
       await until(() => gone(x));

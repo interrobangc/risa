@@ -660,19 +660,26 @@ export function settleKeepAnswers(p: ReturnType<typeof pathsOf>, out: (l: string
   }
 }
 
-/** Sends TEXT to this project's own mailbox (message.ts send), the one the coordinator reads. */
-export type Tell = (text: string) => void;
+/** Sends TEXT to this project's own mailbox (message.ts send), the one the coordinator reads, or to its session TO. */
+export type Tell = (text: string, to?: string) => void;
 
 /** The default Tell: message.ts's send to the own project, from the dispatcher, under P.main's config. */
 export function mailboxTell(p: ReturnType<typeof pathsOf>, env: NodeJS.ProcessEnv): Tell {
-  return (text) => {
+  return (text, to) => {
     const file = env.RISA_CONFIG || configIn(p.main);
     if (!file) throw new Error(`no project config in ${p.main}`);
     // The dispatcher's own send: never the coordinator's or a job's (send's backlog-folder routing).
     const { RISA_JOB_ID: _job, ...rest } = env;
     const sendEnv = { ...rest, RISA_CONFIG: file, RISA_SESSION_NAME: DISPATCH_SESSION };
     const { config } = loadConfig({ path: file, env: sendEnv });
-    send({ main: p.main, project: storeNameOf(config), text, session: DISPATCH_SESSION, env: sendEnv });
+    send({
+      main: p.main,
+      project: storeNameOf(config),
+      text,
+      session: DISPATCH_SESSION,
+      env: sendEnv,
+      ...(to ? { to } : {}),
+    });
   };
 }
 
