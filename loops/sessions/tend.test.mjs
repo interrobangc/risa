@@ -11,7 +11,7 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
 import { fileHere, hubMailbox, listHere, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { alive, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { alive, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { asksBackoff, watchLoop } from "./tend-backoff.ts";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
@@ -79,12 +79,11 @@ describe("tend through the front door", () => {
   /** run beside others, for reads that don't change what another reads; EXTRA joins the env. */
   const runBeside = (args, extra = {}) =>
     new Promise((resolve) => {
-      const child = spawn(process.execPath, [FRONT, "tend", ...args], {
+      const child = spawnGroup(process.execPath, [FRONT, "tend", ...args], {
         cwd: root,
         env: { ...env, ...extra },
         stdio: ["ignore", "pipe", "pipe"],
       });
-      children.push(child);
       let stdout = "";
       let stderr = "";
       child.stdout.on("data", (d) => (stdout += d));
