@@ -485,14 +485,27 @@ printf '%s\\n' "$@" > "$STUB_STATE/args"
 pwd -P > "$STUB_STATE/cwd"
 echo "\${RISA_SESSION_NAME:-} \${RISA_CONTEXT_HOOK:-}" > "$STUB_STATE/hook"
 [[ -z \${STUB_NAME:-} ]] || cat "$RISA_SESSIONS_DIR/$STUB_NAME.json" > "$STUB_STATE/record-at-start" 2>/dev/null || true
+# One sleep, not ten a second: three stubs' forks slowed what their case timed (RISA-3981). Off
+# the stub's pipes, so one outliving a killed stub holds no case's output open.
+nap() { sleep "$((\${STUB_TICKS:-100} / 10))" < /dev/null > /dev/null 2>&1; }
 case \${STUB_MODE:-exit} in
   exit) exit "\${STUB_EXIT:-0}" ;;
   ancestor) bash -c 'node "$SESSIONS_MJS" ancestor; echo "exit $?"' > "$STUB_STATE/ancestor" ;;
   end) "$NODE" "$FRONT" end > "$STUB_STATE/end.out" 2>&1; sleep 5 ;;
   end-bg) CLAUDE_PID=$$ "$NODE" "$FRONT" end > "$STUB_STATE/end.out" 2>&1; echo "exit $?" >> "$STUB_STATE/end.out" ;;
-  wait) touch "$STUB_STATE/ready"; for i in $(seq "\${STUB_TICKS:-100}"); do sleep 0.1; done ;;
-  stubborn) trap '' TERM; touch "$STUB_STATE/ready"; for i in $(seq "\${STUB_TICKS:-100}"); do sleep 0.1; done ;;
+  wait) touch "$STUB_STATE/ready"; nap ;;
+  stubborn) trap '' TERM; touch "$STUB_STATE/ready"; nap ;;
 esac
+`;
+
+/**
+ * A session.sh that only runs the stub claude and exits as it did: a session `prd end` finds under
+ * its name without the real wrapper's own node starts (RISA-3981).
+ */
+const WRAPPER = '#!/usr/bin/env bash\n"$RISA_CLAUDE_BIN"\nexit $?\n';
+/** The backlog command for a case that reads nothing of it: every item is B-1, held by hotfix-menu. */
+const BACKLOG_STUB = `console.log(process.argv[2] === "add" ? "added B-1"
+  : "B-1 · bug · a fault\\n  status: in-progress\\n\\nHotfix hotfix-menu opened by coordinator");
 `;
 
 /** The fixture's backlog: empty, for an agent's hotfix to file its item in (RISA-2156). */
@@ -515,7 +528,7 @@ const until = async (what, ms = 10_000) => {
   }
 };
 
-/** The folder every case copies: the repo, its two worktrees and the stub, built once. */
+/** The folder every case copies: the repo, its worktrees and the stub, built once. */
 let template;
 const compileCache = useCompileCache();
 beforeAll(() => {
@@ -540,9 +553,11 @@ beforeAll(() => {
   writeFileSync(join(main, "plans/w-plan.md"), "# Plan: W\n\n## Status\n\nNot started.\n");
   git(main, "add", ".");
   git(main, "commit", "-q", "-m", "chore: init");
-  // Cut before the scripts are committed: every case copies these two, and runs main's.
+  // Cut before the scripts are committed: every case copies these, and runs main's.
   git(main, "worktree", "add", "-q", "-b", "prd/w", join(loops, "w"), "dev");
   git(main, "worktree", "add", "-q", "-b", "plan/v", join(loops, "plan-v"), "dev");
+  for (const name of ["trim", "menu"])
+    git(main, "worktree", "add", "-q", "-b", `hotfix/${name}`, join(loops, `hotfix-${name}`), "dev");
   mkdirSync(join(main, "loops"), { recursive: true });
   copyLoops(main, {
     roots: [
@@ -566,6 +581,9 @@ beforeAll(() => {
     ],
   });
   cpSync(join(HERE, "..", "prompts"), join(main, "loops", "prompts"), { recursive: true });
+  // The standing cost sweep a backlog or inbox start leaves running: no case reads it.
+  mkdirSync(join(main, "loops", "cost"), { recursive: true });
+  writeFileSync(join(main, "loops", "cost", "cost.ts"), "export {};\n");
   mkdirSync(join(main, "backlog"), { recursive: true });
   // The backlog command: an agent's hotfix with no --item files its urgent item (RISA-2156).
   copyBacklog(main);
@@ -574,6 +592,21 @@ beforeAll(() => {
   // One pack, not a file an object, and no sample hooks: fewer files in each copy.
   git(main, "repack", "-adq");
   rmSync(join(main, ".git", "hooks"), { recursive: true, force: true });
+}, scaledWait(60_000));
+// The file's compile cache filled once, under the hook's limit: the first five cases, starting
+// together, each compiled the same modules (RISA-3981).
+beforeAll(async () => {
+  const finished = [];
+  const { run } = await setup({ onTestFinished: (fn) => finished.push(fn) });
+  try {
+    await Promise.all([
+      run("sessions/session.sh", ["prd-warm", "--", "--remote-control", "prd-warm", "x"]),
+      run("commands/cli.ts", ["end", "prd-none"]),
+      run("prompt.sh", ["backlog"]),
+    ]);
+  } finally {
+    await Promise.all(finished.map((fn) => fn()));
+  }
 }, scaledWait(60_000));
 afterAll(() => removeTemp(template));
 
@@ -633,7 +666,7 @@ async function setup({ onTestFinished }) {
   const stub = join(root, "bin", "claude-stub");
   const scripts = (f) => join(main, "loops", f);
   // Git names a worktree and its repo to each other by absolute path.
-  for (const tree of ["w", "plan-v"]) {
+  for (const tree of ["w", "plan-v", "hotfix-trim", "hotfix-menu"]) {
     const admin = join(main, ".git", "worktrees", tree);
     writeFileSync(join(admin, "gitdir"), `${join(loops, tree, ".git")}\n`);
     writeFileSync(join(loops, tree, ".git"), `gitdir: ${admin}\n`);
@@ -657,17 +690,37 @@ async function setup({ onTestFinished }) {
   };
   /**
    * Launches a command in the background on this copy. A waiting stub lives STUB_TICKS
-   * tenths of a second: 10 s, scaled, so a slow `prd end` under load still finds it running.
+   * tenths of a second: as long as launch's own limit, so a slow `prd end` under load still
+   * finds it running. The case's finish stops it.
    */
   const start = (cmd, args, extra = {}, cwd = main) => {
-    const ticks = String(Math.round(scaledWait(10_000) / 100));
+    const ticks = String(Math.round(scaledWait(120_000) / 100));
     return launch(cmd, args, { cwd, env: { ...env, STUB_TICKS: ticks, ...extra } });
+  };
+  /**
+   * A live session of NAME, its stub's state in STUB_STATE, without session.sh's start (RISA-3981),
+   * for a case that reads only what ends it. `recorded: false` leaves it unrecorded (a twin).
+   */
+  const seeded = async (name, { recorded = true, mode = "wait", dir = state } = {}) => {
+    const fake = join(root, "wrapper", "session.sh");
+    mkdirSync(dirname(fake), { recursive: true });
+    writeFileSync(fake, WRAPPER);
+    const started = new Date().toISOString();
+    const s = start("bash", [fake, name], { STUB_MODE: mode, STUB_STATE: dir });
+    await until(() => existsSync(join(dir, "ready")));
+    const pid = Number(readFileSync(join(dir, "pid"), "utf8").trim());
+    if (recorded) writeRecord(sessions, name, { pid, started, kind: "prd", topic: "t", dir: main });
+    return { ...s, pid };
   };
   return {
     root,
     main,
     loops,
     sessions,
+    seeded,
+    /** prompt.sh prints its arguments: half a dozen node starts a case that reads no prompt saves. */
+    stubPrompt: () => writeFileSync(scripts("prompt.sh"), '#!/usr/bin/env bash\necho "prompt.sh $*"\n'),
+    stubBacklog: () => writeFileSync(join(main, "backlog", "backlog.mjs"), BACKLOG_STUB),
     state,
     stub,
     env,
@@ -994,7 +1047,7 @@ describe.concurrent("liveness", () => {
   });
 
   it("gives prd and plan sessions the context hook and a hotfix the inbox recorder, whatever it inherited", async (context) => {
-    const { root, state, scripts, record, run } = await setup(context);
+    const { state, scripts, record, run } = await setup(context);
     const argsOf = () => readFileSync(join(state, "args"), "utf8").trim().split("\n");
     // A prd's and a plan's settings: "records the session at start" and "records --managed" above.
     const inherited = { RISA_SESSION_NAME: "prd-other", RISA_CONTEXT_HOOK: "/elsewhere" };
@@ -1009,23 +1062,10 @@ describe.concurrent("liveness", () => {
       "go",
       ...AGENTS,
     ]);
-    const shown = join(root, "env-stub");
-    writeFileSync(
-      shown,
-      `#!/usr/bin/env bash\necho "\${RISA_SESSION_NAME:-none} \${RISA_CONTEXT_HOOK:-none}" > "$STUB_STATE/env"\n`,
-    );
-    chmodSync(shown, 0o755);
-    expect(
-      (await run("sessions/session.sh", ["hotfix-t", "--", "go"], { ...inherited, RISA_CLAUDE_BIN: shown }))
-        .status,
-    ).toBe(0);
-    expect(readFileSync(join(state, "env"), "utf8").trim()).toBe(
-      `hotfix-t ${scripts("sessions/inbox-record.ts")}`,
-    );
-    expect((await run("sessions/session.sh", ["prd-t", "--", "go"], { RISA_CLAUDE_BIN: shown })).status).toBe(
-      0,
-    );
-    expect(readFileSync(join(state, "env"), "utf8").trim()).toBe(`prd-t ${scripts("sessions/context.ts")}`);
+    const hook = () => readFileSync(join(state, "hook"), "utf8").trim();
+    expect(hook()).toBe(`hotfix-t ${scripts("sessions/inbox-record.ts")}`);
+    expect((await run("sessions/session.sh", ["prd-t", "--", "go"])).status).toBe(0);
+    expect(hook()).toBe(`prd-t ${scripts("sessions/context.ts")}`);
   });
 
   it("gives a backlog session the context hook, a named one too", async (context) => {
@@ -1075,8 +1115,7 @@ describe.concurrent("pnpm prd end", () => {
     const { status } = await s.done;
     expect(status).toBe(143);
     expect(record("prd-t")).toMatchObject({ exit: 143 });
-    // Again: it has ended.
-    expect((await run("commands/cli.ts", ["end", "prd-t"])).stdout).toMatch(/prd-t isn't running/);
+    // Again, once it has ended ("isn't running"): the next case.
   });
 
   // RISA-2804: a missing pickup module skipped the drop silently; a failed drop warns and
@@ -1161,124 +1200,114 @@ describe.concurrent("pnpm prd end", () => {
   });
 
   it("kills a session that ignores TERM after the wait", async (context) => {
-    const { state, scripts, run, start } = await setup(context);
-    const s = start("bash", [scripts("sessions/session.sh"), "prd-t", "--", "x"], { STUB_MODE: "stubborn" });
-    await until(() => existsSync(join(state, "ready")));
+    const { seeded, run } = await setup(context);
+    const s = await seeded("prd-t", { mode: "stubborn" });
     const r = await run("commands/cli.ts", ["end", "prd-t"], { RISA_END_WAIT: "1" });
     expect(r.stdout).toMatch(/ignored TERM for 1s: killed it/);
     expect((await s.done).status).toBe(137);
   });
 
-  it("refuses a record whose live pid isn't the session's claude, and leaves that process alone (B-810)", async (context) => {
-    const { root, main, sessions, stub, run, start } = await setup(context);
-    const sleeper = start("sleep", ["300"]).child;
-    const stray = start(stub, [], { STUB_MODE: "wait", STUB_STATE: join(root, "stray") }, root);
-    try {
-      await until(() => existsSync(join(root, "stray", "ready")));
-      const strayPid = Number(readFileSync(join(root, "stray", "pid"), "utf8").trim());
+  it.for(["another command", "a claude of no session"])(
+    "refuses a record whose live pid is %s, not the session's claude, and leaves that process alone (B-810)",
+    async (what, context) => {
+      const { root, main, sessions, stub, run, start } = await setup(context);
+      const stray = join(root, "stray");
+      const { child } =
+        what === "another command"
+          ? start("sleep", ["300"])
+          : start(stub, [], { STUB_MODE: "wait", STUB_STATE: stray }, root);
+      if (what !== "another command") await until(() => existsSync(join(stray, "ready")));
+      const pid = /** @type {number} */ (child.pid);
       const started = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
-      for (const pid of [sleeper.pid, strayPid]) {
-        writeRecord(sessions, "prd-s", { pid, started, kind: "prd", topic: "s", dir: main });
-        const r = await run("commands/cli.ts", ["end", "prd-s"]);
-        expect(r.status).toBe(1);
-        expect(r.stderr).toMatch(new RegExp(`end: pid ${pid} in prd-s's record isn't its claude`));
-        expect(r.stdout).not.toMatch(/Ending/);
-        expect(() => process.kill(/** @type {number} */ (pid), 0)).not.toThrow();
-      }
-    } finally {
-      sleeper.kill("SIGKILL");
-      stray.child.kill("SIGKILL");
-      rmSync(join(root, "stray"), { recursive: true, force: true });
-    }
+      writeRecord(sessions, "prd-s", { pid, started, kind: "prd", topic: "s", dir: main });
+      const r = await run("commands/cli.ts", ["end", "prd-s"]);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toMatch(new RegExp(`end: pid ${pid} in prd-s's record isn't its claude`));
+      expect(r.stdout).not.toMatch(/Ending/);
+      expect(() => process.kill(pid, 0)).not.toThrow();
+    },
+  );
+
+  it("ends the live reopened session when the record names an older pid, and gives the record its pid, so its wrapper records the end (B-810)", async (context) => {
+    const { sessions, record, seeded, run, start } = await setup(context);
+    const sleeper = start("sleep", ["300"]).child;
+    const s = await seeded("prd-t");
+    // The record went back to an older session's pid, still a running process.
+    const started = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+    writeRecord(sessions, "prd-t", { pid: sleeper.pid, started });
+    const r = await run("commands/cli.ts", ["end", "prd-t"]);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(
+      new RegExp(
+        `Ending prd-t \\(pid ${s.pid}, from the live session.sh prd-t \\(its record's pid ${sleeper.pid} was stale\\)\\)`,
+      ),
+    );
+    expect((await s.done).status).toBe(143);
+    expect(() => process.kill(/** @type {number} */ (sleeper.pid), 0)).not.toThrow();
+    // The wrapper writes the end only over its own pid (set --if-pid; the first case here).
+    expect(record("prd-t").pid).toBe(s.pid);
   });
 
-  it("ends the live reopened session when the record names an older pid, and records its end (B-810)", async (context) => {
-    const { sessions, state, scripts, record, stubPid, run, start } = await setup(context);
-    const sleeper = start("sleep", ["300"]).child;
-    try {
-      const s = start("bash", [scripts("sessions/session.sh"), "prd-t", "--", "x"], { STUB_MODE: "wait" });
-      await until(() => existsSync(join(state, "ready")));
-      // The record went back to an older session's pid, still a running process.
-      const started = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
-      writeRecord(sessions, "prd-t", { pid: sleeper.pid, started });
-      const r = await run("commands/cli.ts", ["end", "prd-t"]);
-      expect(r.status).toBe(0);
-      expect(r.stdout).toMatch(
-        new RegExp(
-          `Ending prd-t \\(pid ${stubPid()}, from the live session.sh prd-t \\(its record's pid ${sleeper.pid} was stale\\)\\)`,
-        ),
-      );
-      expect((await s.done).status).toBe(143);
-      expect(() => process.kill(/** @type {number} */ (sleeper.pid), 0)).not.toThrow();
-      expect(record("prd-t")).toMatchObject({ pid: stubPid(), exit: 143 });
-    } finally {
-      sleeper.kill("SIGKILL");
-    }
+  // A duplicate started before the start claim (RISA-1961): a live claude under `session.sh prd-t`
+  // the record doesn't name.
+  const twins = async (context) => {
+    const c = await setup(context);
+    const [own, twin, other] = await Promise.all([
+      c.seeded("prd-t"),
+      c.seeded("prd-t", { recorded: false, dir: join(c.root, "twin") }),
+      c.seeded("prd-u", { recorded: false, dir: join(c.root, "other") }),
+    ]);
+    return { ...c, own, twin, other, before: c.record("prd-t") };
+  };
+  const alive = (/** @type {{ pid: number }[]} */ ...all) => {
+    for (const { pid } of all) expect(() => process.kill(pid, 0)).not.toThrow();
+  };
+
+  it("a plain end refuses a session with an unrecorded duplicate, naming --twins (RISA-1965)", async (context) => {
+    const { run, own, twin, other } = await twins(context);
+    const plain = await run("commands/cli.ts", ["end", "prd-t"]);
+    expect(plain.status).toBe(1);
+    expect(plain.stderr).toMatch(/--twins/);
+    alive(own, twin, other);
   });
 
   it("--twins ends the unrecorded duplicates, and keeps the recorded session and others' (RISA-1965)", async (context) => {
-    const { root, state, scripts, record, stubPid, run, start } = await setup(context);
-    // A duplicate started before the start claim (RISA-1961): a fake wrapper named session.sh.
-    const fake = join(root, "twin-bin", "session.sh");
-    mkdirSync(dirname(fake), { recursive: true });
-    writeFileSync(fake, '#!/usr/bin/env bash\n"$RISA_CLAUDE_BIN"\nexit $?\n');
-    const twinState = join(root, "twin"),
-      otherState = join(root, "other");
-    try {
-      const s = start("bash", [scripts("sessions/session.sh"), "prd-t", "--", "x"], { STUB_MODE: "wait" });
-      await until(() => existsSync(join(state, "ready")));
-      const twin = start("bash", [fake, "prd-t"], { STUB_MODE: "wait", STUB_STATE: twinState });
-      const other = start("bash", [fake, "prd-u"], { STUB_MODE: "wait", STUB_STATE: otherState });
-      await until(() => existsSync(join(twinState, "ready")) && existsSync(join(otherState, "ready")));
-      const pidIn = (/** @type {string} */ d) => Number(readFileSync(join(d, "pid"), "utf8").trim());
-      const before = record("prd-t");
-      // Plain end still refuses, and names the way out.
-      const plain = await run("commands/cli.ts", ["end", "prd-t"]);
-      expect(plain.status).toBe(1);
-      expect(plain.stderr).toMatch(/--twins/);
-      const r = await run("commands/cli.ts", ["end", "prd-t", "--twins"]);
-      expect(r.status, r.stdout + r.stderr).toBe(0);
-      expect(r.stdout).toMatch(new RegExp(`Ending prd-t twin \\(pid ${pidIn(twinState)}\\)`));
-      expect((await twin.done).status).toBe(143);
-      expect(() => process.kill(stubPid(), 0)).not.toThrow();
-      expect(() => process.kill(pidIn(otherState), 0)).not.toThrow();
-      expect(record("prd-t")).toEqual(before);
-      other.child.kill("SIGKILL");
-      s.child.kill("SIGTERM");
-    } finally {
-      rmSync(dirname(fake), { recursive: true, force: true });
-      rmSync(twinState, { recursive: true, force: true });
-      rmSync(otherState, { recursive: true, force: true });
-    }
+    const { run, record, own, twin, other, before } = await twins(context);
+    const r = await run("commands/cli.ts", ["end", "prd-t", "--twins"]);
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).toMatch(new RegExp(`Ending prd-t twin \\(pid ${twin.pid}\\)`));
+    expect((await twin.done).status).toBe(143);
+    alive(own, other);
+    expect(record("prd-t")).toEqual(before);
   });
 
-  it("--twins with no name, or on a headless record, is a usage error and signals nothing (RISA-1965)", async (context) => {
-    const { main, sessions, run, start } = await setup(context);
+  it("--twins with no name is a usage error (RISA-1965)", async (context) => {
+    const { run } = await setup(context);
     const bare = await run("commands/cli.ts", ["end", "--twins"]);
     expect(bare.status).not.toBe(0);
     expect(bare.stderr).toMatch(/usage/);
-    const sleeper = start("sleep", ["300"]).child;
-    try {
-      const started = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
-      writeRecord(sessions, "prd-h", { pid: sleeper.pid, started, kind: "prd", headless: true, dir: main });
-      const r = await run("commands/cli.ts", ["end", "prd-h", "--twins"]);
-      expect(r.status).not.toBe(0);
-      expect(r.stderr).toMatch(/usage/);
-      expect(r.stdout).not.toMatch(/Ending/);
-      expect(() => process.kill(/** @type {number} */ (sleeper.pid), 0)).not.toThrow();
-    } finally {
-      sleeper.kill("SIGKILL");
-    }
   });
 
-  it("refuses with neither a record nor a claude above it, and an unknown name", async (context) => {
+  it("--twins on a headless record is a usage error and signals nothing (RISA-1965)", async (context) => {
+    const { main, sessions, run, start } = await setup(context);
+    const sleeper = start("sleep", ["300"]).child;
+    const started = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+    writeRecord(sessions, "prd-h", { pid: sleeper.pid, started, kind: "prd", headless: true, dir: main });
+    const r = await run("commands/cli.ts", ["end", "prd-h", "--twins"]);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toMatch(/usage/);
+    expect(r.stdout).not.toMatch(/Ending/);
+    expect(() => process.kill(/** @type {number} */ (sleeper.pid), 0)).not.toThrow();
+  });
+
+  it.for([
+    ["neither a record nor a claude above it", [], /no session to end/],
+    ["an unknown name", ["prd-nope"], /no session record prd-nope/],
+  ])("refuses with %s", async ([, args, why], context) => {
     const { run } = await setup(context);
-    const r = await run("commands/cli.ts", ["end"]);
+    const r = await run("commands/cli.ts", ["end", ...args]);
     expect(r.status).toBe(1);
-    expect(r.stderr).toMatch(/no session to end/);
-    const named = await run("commands/cli.ts", ["end", "prd-nope"]);
-    expect(named.status).toBe(1);
-    expect(named.stderr).toMatch(/no session record prd-nope/);
+    expect(r.stderr).toMatch(why);
   });
 });
 
@@ -1292,12 +1321,17 @@ describe.concurrent("sessions start through the wrapper", () => {
     );
   });
 
-  it("pnpm prd plan --open records a planner; without --open it prints the wrapped command", async (context) => {
-    const { loops, state, scripts, record, stubPid, run } = await setup(context);
+  it("pnpm prd plan without --open prints the wrapped command", async (context) => {
+    const { loops, scripts, run } = await setup(context);
     const printed = await run("commands/cli.ts", ["plan", "v"]);
     expect(printed.stdout).toContain(
       `cd ${join(loops, "plan-v")} && ${scripts("sessions/session.sh")} plan-v -- --model opus --remote-control plan-v`,
     );
+  });
+
+  it("pnpm prd plan --open records a planner", async (context) => {
+    const { state, record, stubPid, run, stubPrompt } = await setup(context);
+    stubPrompt();
     expect(
       (await run("commands/cli.ts", ["plan", "v", "--open", "--model", "opus"], { RISA_OPEN_HERE: "1" }))
         .status,
@@ -1333,7 +1367,8 @@ describe.concurrent("sessions start through the wrapper", () => {
   });
 
   it("pnpm prd plan with no topic is a recorded backlog session in the main checkout", async (context) => {
-    const { state, record, stubPid, run } = await setup(context);
+    const { state, record, stubPid, run, stubPrompt } = await setup(context);
+    stubPrompt();
     expect((await run("commands/cli.ts", ["plan", "--model", "sonnet"])).status).toBe(0);
     expect(record("backlog")).toMatchObject({ pid: stubPid(), kind: "backlog", model: "sonnet", exit: 0 });
     const args = readFileSync(join(state, "args"), "utf8").split("\n");
@@ -1346,28 +1381,27 @@ describe.concurrent("sessions start through the wrapper", () => {
   });
 
   // RISA-2121, RISA-2255: the title is --remote-control's value wherever it sits (RISA-2678's
-  // allow flag moved it). Two starts, not six or three: the second's captain differs from the
-  // first's, and each start is a node and a session.sh run of seconds under load (RISA-3644).
+  // allow flag moved it). One start over a last one's record (RISA-3981): a first start, with no
+  // record, is the case above, which reads the same field.
   it("each start of the main backlog session is a new captain", async (context) => {
-    const { state, record, run } = await setup(context);
-    let last = null;
-    for (let i = 0; i < 2; i++) {
-      const r = await run("commands/cli.ts", ["plan"]);
-      expect(r.status).toBe(0);
-      const captain = record("backlog").remote;
-      expect(ADMIRALS).toContain(captain);
-      expect(captain).not.toBe(last);
-      const args = readFileSync(join(state, "args"), "utf8").split("\n");
-      expect(args[args.indexOf("--remote-control") + 1]).toBe(shown("backlog", "backlog", captain));
-      expect(record("backlog")).toMatchObject({ kind: "backlog", remote: captain });
-      last = captain;
-    }
+    const { sessions, state, record, run, stubPrompt } = await setup(context);
+    stubPrompt();
+    const last = ADMIRALS[0];
+    writeRecord(sessions, "backlog", { pid: 1, kind: "backlog", remote: last, exit: 0 });
+    expect((await run("commands/cli.ts", ["plan"])).status).toBe(0);
+    const captain = record("backlog").remote;
+    expect(ADMIRALS).toContain(captain);
+    expect(captain).not.toBe(last);
+    const args = readFileSync(join(state, "args"), "utf8").split("\n");
+    expect(args[args.indexOf("--remote-control") + 1]).toBe(shown("backlog", "backlog", captain));
   });
 
-  // The hotfix worktree and the machine config's permission mode, as open-session.mjs gives its
-  // sessions (RISA-1422), for the two hotfix --open cases below.
-  const hotfixTrim = ({ root, main, loops }) => {
-    git(main, "worktree", "add", "-q", "-b", "hotfix/trim", join(loops, "hotfix-trim"), "dev");
+  // The machine config's permission mode, as open-session.mjs gives its sessions (RISA-1422), for
+  // the two hotfix cases below.
+  // Neither reads the urgent item an agent's hotfix files (the --by case's) nor the prompt.
+  const hotfixTrim = ({ root, stubBacklog, stubPrompt }) => {
+    stubBacklog();
+    stubPrompt();
     const machine = join(root, "machine-accept.json");
     writeFileSync(machine, JSON.stringify({ repos: [], sessions: { permissionMode: "acceptEdits" } }));
     return { RISA_MACHINE_CONFIG: machine };
@@ -1385,32 +1419,52 @@ describe.concurrent("sessions start through the wrapper", () => {
     // --open with no tty is a background launch (no tab): sessions/hotfix-arm.test.mjs.
   });
 
-  it("pnpm prd hotfix --open records the session it runs in place", async (context) => {
+  // --open's start in two halves, each a case (RISA-3981): what the command hands session.sh and
+  // records, then session.sh given just that.
+  const OPENED = [
+    ...["hotfix-trim", "--kind", "hotfix", "--topic", "trim", "--alone", "start", "--"],
+    ...["--model", "sonnet", "--permission-mode", "acceptEdits", "--remote-control", "hotfix-trim"],
+    "prompt.sh hotfix trim",
+  ];
+
+  it("pnpm prd hotfix --open starts session.sh in place, its starter recorded", async (context) => {
     const c = await setup(context);
-    const { state, record, stubPid, run } = c;
+    const { state, scripts, record, run } = c;
     const mode = hotfixTrim(c);
+    writeFileSync(
+      scripts("sessions/session.sh"),
+      '#!/usr/bin/env bash\nprintf "%s\\n" "$@" > "$STUB_STATE/session-args"\n',
+    );
+    mkdirSync(state);
     // No tty here: RISA_OPEN_HERE keeps the in-place session a terminal would get (RISA-1418).
-    expect(
-      (
-        await run("commands/cli.ts", ["hotfix", "trim", "--open", "--model", "sonnet"], {
-          ...mode,
-          RISA_OPEN_HERE: "1",
-        })
-      ).status,
-    ).toBe(0);
+    const r = await run("commands/cli.ts", ["hotfix", "trim", "--open", "--model", "sonnet"], {
+      ...mode,
+      RISA_OPEN_HERE: "1",
+    });
+    expect(r.status, r.stderr).toBe(0);
+    expect(readFileSync(join(state, "session-args"), "utf8").trimEnd().split("\n")).toEqual(OPENED);
+    // No tty when it was first opened: an agent's hotfix (RISA-1688).
+    expect(record("hotfix-trim").by).toBe("agent");
+  });
+
+  it("the session pnpm prd hotfix --open starts is recorded, its starter kept", async (context) => {
+    const { loops, sessions, state, record, stubPid, run } = await setup(context);
+    writeRecord(sessions, "hotfix-trim", { kind: "hotfix", topic: "trim", by: "agent", item: "B-1" });
+    const r = await run("sessions/session.sh", OPENED, {}, join(loops, "hotfix-trim"));
+    expect(r.status, r.stderr).toBe(0);
     expect(record("hotfix-trim")).toMatchObject({
       pid: stubPid(),
       kind: "hotfix",
       topic: "trim",
       model: "sonnet",
+      by: "agent",
       exit: 0,
     });
     // After its settings (the inbox keys, offload-last-hop-4), a fresh hotfix leads with the
     // conversation id it records (RISA-1186).
     const all = readFileSync(join(state, "args"), "utf8").split("\n");
     expect(all[0]).toBe("--settings");
-    const args = all.slice(2);
-    expect(args.slice(0, 8)).toEqual([
+    expect(all.slice(2, 10)).toEqual([
       "--session-id",
       record("hotfix-trim").session,
       "--model",
@@ -1418,36 +1472,51 @@ describe.concurrent("sessions start through the wrapper", () => {
       "--permission-mode",
       "acceptEdits",
       "--remote-control",
-      // No tty when it was first opened: an agent's hotfix, with no persona (RISA-1688).
+      // An agent's hotfix has no persona (RISA-1688).
       `hotfix-trim (${loadConfig().config.name})`,
     ]);
-    expect(record("hotfix-trim").by).toBe("agent");
   });
-  it("pnpm prd hotfix --by records who started it, and the prompt reads it back (RISA-1562)", async (context) => {
-    const { main, loops, record, run } = await setup(context);
-    git(main, "worktree", "add", "-q", "-b", "hotfix/menu", join(loops, "hotfix-menu"), "dev");
-    try {
-      const r = await run("commands/cli.ts", ["hotfix", "menu", "--by", "coordinator"]);
-      expect(r.status, r.stderr).toBe(0);
-      // An agent's hotfix with no --item files its urgent item, recorded (RISA-2156).
-      const { item, ...rest } = record("hotfix-menu");
-      expect(rest).toEqual({ kind: "hotfix", topic: "menu", by: "coordinator" });
-      expect(item).toMatch(/^[A-Z]+-\d+$/);
+
+  it("pnpm prd hotfix --by records who started it and files its urgent item (RISA-1562, RISA-2156)", async (context) => {
+    const { record, run } = await setup(context);
+    const r = await run("commands/cli.ts", ["hotfix", "menu", "--by", "coordinator"]);
+    expect(r.status, r.stderr).toBe(0);
+    // An agent's hotfix with no --item files its urgent item, recorded (RISA-2156).
+    const { item, ...rest } = record("hotfix-menu");
+    expect(rest).toEqual({ kind: "hotfix", topic: "menu", by: "coordinator" });
+    expect(item).toMatch(/^[A-Z]+-\d+$/);
+  });
+
+  // The record the case above leaves.
+  const byCoordinator = { kind: "hotfix", topic: "menu", by: "coordinator", item: "B-1" };
+  const RUN_THROUGH = "**Run it through: the coordinator started this hotfix, not the user.**";
+
+  it.for([
+    ["coordinator", RUN_THROUGH, "PR or local?"],
+    ["user", "PR or local?", RUN_THROUGH],
+  ])(
+    "the hotfix prompt reads its starter, the %s, from the record (RISA-1562)",
+    async ([by, says, not], context) => {
+      const { sessions, run } = await setup(context);
+      writeRecord(sessions, "hotfix-menu", { ...byCoordinator, by });
       const text = (await run("prompt.sh", ["hotfix", "menu"])).stdout;
-      expect(text).toContain("**Run it through: the coordinator started this hotfix, not the user.**");
-      expect(text).not.toContain("PR or local?");
-      // A rerun's --by sets it again, and the prompt reads the new starter. A rerun with no --by,
-      // one with no record and an unknown starter: commands/arms-hotfix.test.mjs.
-      expect((await run("commands/cli.ts", ["hotfix", "menu", "--by=user"])).status).toBe(0);
-      expect(record("hotfix-menu")).toMatchObject({ by: "user", item });
-      expect((await run("prompt.sh", ["hotfix", "menu"])).stdout).toContain("PR or local?");
-    } finally {
-      git(main, "worktree", "remove", "--force", join(loops, "hotfix-menu"));
-    }
+      expect(text).toContain(says);
+      expect(text).not.toContain(not);
+    },
+  );
+
+  // A rerun with no --by, one with no record and an unknown starter: commands/arms-hotfix.test.mjs.
+  it("a rerun's --by sets the starter again, its item kept (RISA-1562)", async (context) => {
+    const { sessions, record, run, stubBacklog } = await setup(context);
+    stubBacklog();
+    writeRecord(sessions, "hotfix-menu", byCoordinator);
+    expect((await run("commands/cli.ts", ["hotfix", "menu", "--by=user"])).status).toBe(0);
+    expect(record("hotfix-menu")).toMatchObject({ by: "user", item: "B-1" });
   });
 
   it("pnpm prd plan <topic> --open with no terminal starts the planner in the background, running no claude here", async (context) => {
-    const { sessions, state, scripts, run } = await setup(context);
+    const { sessions, state, scripts, run, stubPrompt } = await setup(context);
+    stubPrompt();
     // A fake session.sh records its arguments, one per line (RISA-1421).
     const fake = scripts("sessions/session.sh");
     writeFileSync(fake, '#!/bin/bash\nprintf "%s\\n" "$@" > "$STUB_STATE/session-args"\n');
@@ -1458,7 +1527,7 @@ describe.concurrent("sessions start through the wrapper", () => {
     const args = readFileSync(join(state, "session-args"), "utf8").split("\n");
     expect(args.slice(0, 7)).toEqual(["plan-v", "--kind", "plan", "--topic", "v", "--headless", "--"]);
     expect(args.slice(7, 11)).toEqual(["--model", "sonnet", "--remote-control", "plan-v"]);
-    expect(args[11]).toContain("plan");
+    expect(args[11]).toBe("prompt.sh plan v");
     // Nothing ran in place: no claude call, no session record.
     expect(existsSync(join(state, "args"))).toBe(false);
     expect(existsSync(join(sessions, "plan-v.json"))).toBe(false);
