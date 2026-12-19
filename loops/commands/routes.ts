@@ -51,7 +51,7 @@ export interface Route {
   gone: boolean;
   /** The notice board is shown before it. */
   notices: boolean;
-  /** front: the backlog's config is loaded first (backlog-config.sh). */
+  /** front: the backlog's config is chosen first (backlog-config.ts). */
   config: boolean;
 }
 

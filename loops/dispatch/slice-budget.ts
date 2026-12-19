@@ -57,7 +57,7 @@ import { parseEtime, readRecords, recordLive } from "../sessions/sessions.ts";
 import type { SessionRecord } from "../sessions/sessions.ts";
 import { isHeadless } from "../sessions/slice-session.ts";
 import { readHandoff } from "../sessions/slice-handoff.ts";
-import { readBranchMerged } from "../sessions/slice-merged.ts";
+import { readBranchMerged, worktreeHeads } from "../sessions/slice-merged.ts";
 import {
   CLAIM_MS,
   claimSlot,
@@ -343,17 +343,19 @@ export function sliceWorktrees(loops: string) {
  * Whether a slice's branch is merged into its topic's prd branch (RISA-2577), by the reading
  * the watch shares (sessions/slice-merged.ts). The prd branch is the one `.loops/<topic>`
  * checks out, else `prd/<topic>`. `error`: git's failure, when it couldn't be read (then not
- * merged, so the slice may count live, and the reading names it). MERGES: readBranchMerged's.
+ * merged, so the slice may count live, and the reading names it). MERGES: readBranchMerged's;
+ * HEADS: the repo's worktreeHeads.
  */
 export function isMergedSlice(
   loops: string,
   name: string,
   merges?: Map<string, string>,
+  heads?: Map<string, string>,
 ): { merged: boolean; error: string | null } {
   const m = /^(.+)-(\d+)$/.exec(name);
   if (!m) return { merged: false, error: null };
   const prd = branchOf(join(loops, m[1])) ?? `prd/${m[1]}`;
-  return readBranchMerged(join(loops, name), prd, merges);
+  return readBranchMerged(join(loops, name), prd, merges, heads?.get(join(loops, name)));
 }
 
 /** Every process's start time (ms), by pid, from one ps. */
@@ -432,8 +434,9 @@ export function readSlices(
     const slices = sliceWorktrees(loops);
     if (!slices.length) continue;
     const merges = new Map<string, string>();
+    const heads = worktreeHeads(main);
     const merged = slices.filter((name) => {
-      const r = isMergedSlice(loops, name, merges);
+      const r = isMergedSlice(loops, name, merges, heads);
       if (r.error) unread.push({ slice: join(loops, name), error: r.error });
       return r.merged;
     });

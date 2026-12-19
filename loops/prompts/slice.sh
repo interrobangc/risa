@@ -134,7 +134,11 @@ fi
 # stderr (RISA-2776) and in the brief (RISA-3256).
 topic_items_err=$(mktemp "${TMPDIR:-/tmp}/slice-items.XXXXXX")
 topic_arg=(--topic-items)
-if ! topic_items=$(cd "$main" && backlog_run list --prd "$topic" --json --notes 2>"$topic_items_err"); then
+# A start through commands/new.sh has read them already (RISA_SLICE_ITEMS, backlog/start-read.ts;
+# RISA-4554); with none, or a read that failed there, they are read here.
+if [[ -n ${RISA_SLICE_ITEMS:-} && -f $RISA_SLICE_ITEMS ]]; then
+  topic_items=$(<"$RISA_SLICE_ITEMS")
+elif ! topic_items=$(cd "$main" && backlog_run list --prd "$topic" --json --notes 2>"$topic_items_err"); then
   # Node's error line, not its stack; else the whole stderr on one line; else the exit.
   cause=$(grep -m1 -E '^[A-Za-z]*Error:' "$topic_items_err" || true)
   [[ -n $cause ]] || cause=$(tr '\n' ' ' <"$topic_items_err" | sed 's/  */ /g; s/^ //; s/ $//')

@@ -51,7 +51,7 @@ type Config = Record<string, any>;
 type Env = Record<string, string | undefined>;
 type Opts = { env?: Env; log?: (line: string) => void };
 type SaveOpts = Opts & { drop?: boolean };
-type PullOpts = Opts & { fresh?: boolean; keep?: boolean };
+type PullOpts = Opts & { fresh?: boolean; keep?: boolean; fetch?: boolean };
 /** What a command prints, and its exit code. */
 type Result = { code: number; lines: string[] };
 type Base = Record<string, string>;
@@ -408,15 +408,16 @@ const noPlan = (topic: string): string =>
  * FRESH and `inbox.planning`, a topic in neither the store nor the repo (the trunk, the
  * worktree's HEAD) becomes a new store topic: an all-"-" base and the excludes. With
  * KEEP, a local copy that differs from the store's stays, as an unsaved edit over it.
+ * FETCH false reads the clone's last fetched copy (a slice start that has just fetched it).
  * CONFIG is a valid config, DIR the worktree.
  */
 export function pull(
   config: Config,
   topic: string,
   dir: string,
-  { env = process.env, fresh = false, keep = false }: PullOpts = {},
+  { env = process.env, fresh = false, keep = false, fetch = true }: PullOpts = {},
 ): Result {
-  if (planHome(config, topic, { env }) === "repo") {
+  if (planHome(config, topic, { env, fetch }) === "repo") {
     if (!planningStore(config) || inRepo(config, dir, topic))
       return { code: 0, lines: [`nothing to pull: ${topic}'s plan is in the repo`] };
     // In neither the store nor the repo: no plan anywhere, so not a pull (RISA-1643).
