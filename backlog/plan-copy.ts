@@ -174,7 +174,7 @@ function prettierBin(dir: string): string | null {
  * TEXT as Prettier writes it at PATH (its config and ignores), or null when it can't run. The
  * card gate formats an ask's card with it to compare like with like (RISA-3160).
  */
-export function formatted(dir: string, path: string, text: string): string | null {
+export function formatted(dir: string, path: string, text: string, timeout?: number): string | null {
   const bin = prettierBin(dir);
   if (!bin) return null;
   try {
@@ -184,11 +184,27 @@ export function formatted(dir: string, path: string, text: string): string | nul
       encoding: "utf8",
       stdio: ["pipe", "pipe", "ignore"],
       maxBuffer: 64 * 1024 * 1024,
+      timeout,
     });
   } catch {
     return null;
   }
 }
+
+/** One Prettier run of formatOnly's may take this long; past it the copy counts as an edit. */
+const FORMAT_TIMEOUT_MS = 30_000;
+
+/**
+ * TEXT's words: what formatting never changes. Its letters and digits, lower-cased, without
+ * the ordered lists' numbers (Prettier renumbers them). Two texts whose words differ aren't
+ * the same once formatted, which needs no Prettier to tell: a run takes 16 s on a 580 KB plan
+ * under load, and a save made three per file (RISA-4556).
+ */
+const words = (text: string): string =>
+  text
+    .replace(/^(?:[ \t]|>|[-*+][ \t])*\d+[.)](?=\s|$)/gm, "")
+    .replace(/[^\p{L}\p{N}]+/gu, "")
+    .toLowerCase();
 
 /**
  * The store's current KIND text (TEXTS when the caller has them), null when the store
@@ -249,10 +265,12 @@ function formatOnly(
   } catch {
     return false;
   }
-  if (tip != null) others.push(tip);
-  if (!others.length) return false;
-  const mine = formatted(dir, path, text);
-  return mine !== null && others.some((other) => formatted(dir, path, other) === mine);
+  if (tip != null && !others.includes(tip)) others.push(tip);
+  const own = words(text);
+  const alike = others.filter((other) => words(other) === own);
+  if (!alike.length) return false;
+  const mine = formatted(dir, path, text, FORMAT_TIMEOUT_MS);
+  return mine !== null && alike.some((other) => formatted(dir, path, other, FORMAT_TIMEOUT_MS) === mine);
 }
 
 /**

@@ -11,7 +11,7 @@ import { join } from "node:path";
 // A door (mjs-to-ts-folders-1): CT imports this path from node_modules, where Node strips no
 // types; it loads Risa's ts hook there before its other imports, which load by import().
 if (import.meta.url.includes("/node_modules/")) await import("../loops/commands/ts-hook.mjs");
-const { EXIT, RUN_FIELDS, VERDICT_ARTIFACT, VERDICT_FILE, WORKFLOW_NAME, exitFor, kindOf } =
+const { EXIT, RUN_FIELDS, VERDICT_ARTIFACT, VERDICT_FILE, WORKFLOW_NAME, exitFor, forgetRuns, kindOf } =
   await import("./ci-io.mjs");
 const { ciTiers } = await import("./tier-data.mjs");
 const { branchKinds, sharedNames, toolCmd } = await import("../loops/config/config.ts");
@@ -299,7 +299,9 @@ function recordVerdict(io, { branch, tier, sha, verdict, reran }) {
 /** Rerun a run's failed jobs, the one rerun an infra verdict gets; false when it couldn't be started. */
 function rerunFailed(/** @type {Io} */ io, /** @type {Run} */ run) {
   io.log(`infra: rerunning the failed jobs of run ${run.databaseId} once`);
-  return io.gh(["run", "rerun", String(run.databaseId), "--failed"]).ok;
+  const { ok } = io.gh(["run", "rerun", String(run.databaseId), "--failed"]);
+  if (ok) forgetRuns(io);
+  return ok;
 }
 
 /**
@@ -498,6 +500,7 @@ export async function requestRun({ tier, branch, sha, waitMin, onVerdict }, io) 
       if (!run) return unknown(io, `no run started for ${ref}; a dispatch was tried; the ref is kept`);
     }
   }
+  forgetRuns(io); // now the list names the run: dropped at the push, it could be kept without it
   if (run.url) io.log(run.url);
   if (waitMin === null) return EXIT.green;
   return awaitRun(io, { run, ref, sha, tier, branch, deadline: io.now() + waitMin * 60_000, onVerdict });

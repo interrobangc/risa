@@ -3,21 +3,25 @@
 // rising (RISA-2714) or two show the 1-minute load under the limit, and keeps waiting while
 // the load falls. It comes from RISA_LOAD_FILE (load-gate.ts's stand-in), rewritten on each
 // poll by the wait's own tick; `date` and `sleep` are shell functions on a fake clock, so a
-// 600 s wait takes no wall time. A fresh TMPDIR per case: lib.sh caches its config dump there.
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+// 600 s wait takes no wall time. The cases share one TMPDIR of the file's own, where lib.sh
+// caches its config dump: a fresh one per case started Node for it each time (RISA-4594).
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
-import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { afterAll, describe, expect, it } from "vitest";
+import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const LIB = new URL("./lib.sh", import.meta.url).pathname;
+const CACHE = tempDir("load-trend-cache");
+afterAll(() => removeTemp(CACHE));
 
 /**
  * Run load_gate_wait with the 5-minute load NEXT(i) on poll i (1-minute: ONE(i); null: none);
  * from poll UNREAD on (when given), the file holds no load. ENV adds to the wait's env.
  * With START, check_gate runs instead, a light-lane check whose gate read START as it
- * started (check-run.sh's RISA_CHECK_GATE_START), its state in STATE.
+ * started (check-run.sh's RISA_CHECK_GATE_START), its state in STATE. SETUP runs in the
+ * shell once lib.sh is sourced.
  */
-function wait(next, one, { unread, env: more = {}, start } = {}) {
+function wait(next, one, { unread, env: more = {}, start, setup = "" } = {}) {
   const dir = testTempDir("load-trend");
   const file = join(dir, "load");
   const state = join(dir, "state");
@@ -36,19 +40,28 @@ function wait(next, one, { unread, env: more = {}, start } = {}) {
     load() { ${unread ? `if ((i >= ${unread})); then echo "not a load" > "$RISA_LOAD_FILE"; return; fi;` : ""} echo "${loads}" > "$RISA_LOAD_FILE"; }
     tick() { i=$((i + 1)); load; }
     load
+    ${setup}
     ${start === undefined ? `load_wait_tick=tick load_gate_wait "the check's tests"` : "check_gate"}
     echo "waited=$load_waited gated=$load_gated end=$load_end"
   `;
   const r = runGroup("bash", ["-c", script], {
     cwd: dir,
     encoding: "utf8",
-    env: { ...env, TMPDIR: dir, RISA_LOAD_FILE: file, RISA_LOAD_BUSY: "30", ...gate, ...more },
+    env: { ...env, TMPDIR: CACHE, RISA_LOAD_FILE: file, RISA_LOAD_BUSY: "30", ...gate, ...more },
   });
   expect(r.status).toBe(0);
   const [, waited, gated, end] = r.stdout.match(/waited=(\d+) gated=(\S*) end=(.*)/) ?? [];
   const read = (name) =>
     existsSync(join(state, name)) ? readFileSync(join(state, name), "utf8").trim() : "";
-  return { out: r.stdout, waited: Number(waited), gated, end, on: read("load-on"), notes: read("notes") };
+  return {
+    out: r.stdout,
+    err: r.stderr,
+    waited: Number(waited),
+    gated,
+    end,
+    on: read("load-on"),
+    notes: read("notes"),
+  };
 }
 
 describe("load_gate_wait's trend rule", () => {
@@ -125,6 +138,32 @@ describe("load_gate_wait's trend rule", () => {
     expect(r.waited).toBe(60);
     expect(r.out).toContain("Gave up waiting for the load after 60s (still 99, over 30)");
     expect(r.end).toBe("unread unread 0");
+  });
+
+  it("starts Node once in a 600 s wait, and no other program on its polls (RISA-4594)", () => {
+    // Only a counting `node` is on the PATH: any other program a poll starts is an error on stderr.
+    const bin = testTempDir("load-trend-bin");
+    const log = join(bin, "starts");
+    const node = join(bin, "node");
+    writeFileSync(node, `#!/bin/sh\necho start >> "${log}"\nexec "${process.execPath}" "$@"\n`);
+    chmodSync(node, 0o755);
+    const r = wait(
+      (i) => `1000 - ${i}`,
+      (i) => `900 - ${i}`,
+      { setup: `PATH="${bin}"` },
+    );
+    expect(r.waited).toBe(600);
+    expect(r.err).toBe("");
+    expect(readFileSync(log, "utf8")).toBe("start\n");
+  });
+
+  it("reads this machine's own loads with no RISA_LOAD_FILE (RISA-4594)", () => {
+    const r = wait(
+      () => "10",
+      () => "9",
+      { setup: `RISA_LOAD_FILE="" load_read; echo "own=$load_five/$load_one"` },
+    );
+    expect(r.out).toMatch(/^own=\d+(\.\d+)?\/\d+(\.\d+)?$/m);
   });
 
   it("logs nothing when the load was never busy", () => {

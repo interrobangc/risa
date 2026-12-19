@@ -50,7 +50,8 @@ stack=$(sed -n 's/^Stack: //p' <<<"$fields_out")
 wt=$loops/$topic-$n slice_branch=$slice_prefix$topic/$n prd_branch=$prd_prefix$topic
 side_config="" scope=$topic
 cross_cli=$(dirname "$0")/landing/cross.ts
-repo=$(node "$cross_cli" repo "$n" <<<"$plan_text") || exit 1
+# The fields above hold Repo when the slice gives one, a bad one refused there (RISA-4573).
+repo=$(sed -n 's/^Repo: //p' <<<"$fields_out")
 if [[ -n $repo && $repo != "$project_name" ]]; then
   side_project=$(node "$cross_cli" project "$repo") || exit 1
   side_main=$(sed -n 's/^main=//p' <<<"$side_project")
@@ -78,7 +79,7 @@ fi
 # A re-spawned agent (--continue) takes a slice slot as commands/new.sh's starts do (RISA-2912): it
 # claims one on the slice's worktree (a side slice's in the side, counted against the side's
 # main) and waits, saying so on stderr, while the machine's slices fill the budget, at most
-# RISA_SLICE_WAIT seconds; a slot taken is handed on (--keep) to hold until the agent is live.
+# RISA_SLICE_WAIT seconds; a slot taken is handed on (--keep, in the claim's own start, RISA-4573) to hold until the agent is live.
 # The queue folder is commands/new.sh's. A missing budget module or a reading that fails stops it.
 # A start through commands/new.sh waited there already (RISA_SLICE_SLOT_HELD, RISA-3527): it
 # waits once, and new.sh's exit hands its claim on. A rotation's successor finds the claim
@@ -96,7 +97,7 @@ if [[ -n $continuing && -z ${RISA_SLICE_SLOT_HELD:-} ]]; then
   sb_t0=$(date +%s) sb_said="" sb_state=""
   while :; do
     sb_rc=0
-    sb_line=$(node "$budget_cli" --main "${side_main:-$main}" --claim "$wt" --state "$sb_queue") || sb_rc=$?
+    sb_line=$(node "$budget_cli" --main "${side_main:-$main}" --claim "$wt" --keep "$wt" --state "$sb_queue") || sb_rc=$?
     if ((sb_rc != 0)); then
       echo "slice $topic-$n: --continue couldn't read the slice budget or claim a slot (dispatch/slice-budget.ts exited $sb_rc)" >&2
       exit 1
@@ -116,8 +117,6 @@ if [[ -n $continuing && -z ${RISA_SLICE_SLOT_HELD:-} ]]; then
   done
   [[ -z $sb_said || $sb_state == full ]] ||
     echo "slice $topic-$n: a slice slot came free after $(($(date +%s) - sb_t0))s ($sb_count of $sb_budget)" >&2
-  [[ $sb_state == full ]] || node "$budget_cli" --keep "$wt" --state "$sb_queue" ||
-    echo "slice $topic-$n: couldn't hand on the slot claim in $sb_queue/.claims: it holds a slot until it expires" >&2
 fi
 # One node start writes both the brief and the commit subject's end (RISA-3619).
 # The brief is the slice's section and what it needs from the plan and PRD (prd_file,

@@ -1531,7 +1531,7 @@ load_gate() {
 # sessions themselves hold up never does, and waiting it out only delays them.
 # So each RISA_LOAD_TREND seconds (150) of the wait is judged at its end: the
 # 5-minute load must be under its reading at the window's start and the
-# 1-minute load (load_gate_1m) under the 5-minute one. Either not, it goes
+# 1-minute load (load_read) under the 5-minute one. Either not, it goes
 # ahead at once and says the load isn't falling; both, a new window starts.
 #
 # A load plainly rising doesn't wait the window out (RISA-2714): LOAD_RISING_POLLS busy
@@ -1552,6 +1552,10 @@ load_gate() {
 # load_end is "<5-minute> <1-minute> <rising polls>" (`unread` for a load it lacks),
 # empty when nothing was waited.
 #
+# Only its first reading starts Node (load_gate, RISA-4594): what else the gate judges by
+# (its limit, the check's estimate, off) holds for the whole wait, so once it said busy each
+# poll reads the loads in the shell (load_read) against that reading's limit.
+#
 # What it waited on goes to load_wait_on, "the 5-minute load <load>, over <threshold>"
 # at its first busy reading (empty when nothing was waited), for the caller's log line.
 LOAD_RISING_POLLS=4
@@ -1559,15 +1563,18 @@ LOAD_UNDER_POLLS=2
 load_waited=0 load_gated="" load_end="" load_end_say="" load_wait_on=""
 load_gate_wait() {
   local what=$1 max=${RISA_LOAD_WAIT:-600} poll=${RISA_LOAD_POLL:-15} t0 state l thr _c said=""
-  local bl="" bthr="" trend=${RISA_LOAD_TREND:-150} w0="" wl="" m1 now rising=0 under=0 pl=""
+  local bl="" trend=${RISA_LOAD_TREND:-150} w0="" wl="" m1 now rising=0 under=0 pl="" load_one="" load_five=""
   load_waited=0 load_gated="" load_end="" load_end_say="" load_wait_on=""
   [[ ${RISA_LOAD_GATE:-} == off || ${RISA_LEASES:-} == off ]] && return 0
   [[ $max =~ ^[0-9]+$ ]] || max=600
   [[ $trend =~ ^[0-9]+$ && $trend -gt 0 ]] || trend=150
   t0=$(date +%s)
-  while read -r state l thr _c <<< "$(load_gate)"; [[ $state == busy || ($state == unread && -n $said) ]]; do
+  read -r state l thr _c <<< "$(load_gate)"
+  # The 1-minute load beside the gate's reading; later polls read both at once.
+  [[ $state != busy ]] || load_read
+  while [[ $state == busy || ($state == unread && -n $said) ]]; do
     # An unread poll keeps the last busy reading for the messages, not for load_end.
-    if [[ $state == busy ]]; then bl=$l bthr=$thr; else l=$bl thr=$bthr; fi
+    if [[ $state == busy ]]; then bl=$l; else l=$bl; fi
     now=$(date +%s)
     load_waited=$((now - t0))
     if [[ -z $said ]]; then
@@ -1581,7 +1588,7 @@ load_gate_wait() {
       return 0
     fi
     if [[ $state == busy ]]; then
-      m1=$(load_gate_1m)
+      m1=$load_one
       if [[ -n $m1 ]] && ! load_lt "$thr" "$m1"; then under=$((under + 1)); else under=0; fi
       if ((under >= LOAD_UNDER_POLLS)); then
         load_end_read busy "$l" "$rising"
@@ -1615,6 +1622,9 @@ load_gate_wait() {
     sleep "$poll"
     # A caller's step on each poll (commands/new.sh: its slot claim's progress, RISA-2913).
     [[ -z ${load_wait_tick-} ]] || $load_wait_tick
+    load_read
+    l=${load_five:--} state=ok
+    if [[ -z $load_five ]]; then state=unread; elif load_lt "$thr" "$l"; then state=busy; fi
   done
   # Never busy: no wait (reading the load itself can cross a second).
   [[ -n $said ]] || return 0
@@ -1626,12 +1636,10 @@ load_gate_wait() {
 
 # load_end_read STATE LOAD RISING: a wait's end (load_gate_wait) → load_end and its
 # words, load_end_say. The 5-minute load is LOAD unless STATE is unread or it isn't a
-# number; the 1-minute one is load_gate_1m's, read in the shell as the polls read it.
+# number; the 1-minute one is the last poll's (load_one).
 load_end_read() {
-  local five=unread one
+  local five=unread one=${load_one:-unread}
   [[ $1 != unread && $2 =~ ^[0-9]+([.][0-9]+)?$ ]] && five=$2
-  one=$(load_gate_1m)
-  one=${one:-unread}
   load_end="$five $one $3"
   load_end_say="At its end: 5-minute load $five, 1-minute $one; $3 rising polls in a row."
 }
@@ -1732,23 +1740,38 @@ check_gate_start() {
 }
 check_gate_beat() { [[ -z ${RISA_CHECK_STATE:-} ]] || echo "$load_waited" > "$RISA_CHECK_STATE/load-wait"; }
 
-# load_lt A B → true when the load A is under B (decimal numbers).
-load_lt() { awk -v a="$1" -v b="$2" 'BEGIN { exit !(a + 0 < b + 0) }'; }
+# load_lt A B → true when the load A is under B (plain decimal numbers), in the shell alone.
+load_lt() {
+  local ai=${1%%.*} bi=${2%%.*} af="" bf=""
+  [[ $1 != *.* ]] || af=${1#*.}
+  [[ $2 != *.* ]] || bf=${2#*.}
+  af=${af}000000 bf=${bf}000000
+  ((10#$ai < 10#$bi || (10#$ai == 10#$bi && 10#${af:0:6} < 10#${bf:0:6})))
+}
 
-# load_gate_1m → the 1-minute load, read where the gate reads (RISA_LOAD_FILE's
-# first of three numbers, else load_avg's); nothing when there is none (one
-# number alone in the file is the 5-minute load).
-load_gate_1m() {
-  local a _b
+# load_read → sets load_five and load_one, the 5- and 1-minute loads, from where the gate
+# reads (load-gate.ts's parseLoad: RISA_LOAD_FILE's numbers, else the OS's). Both empty when
+# a number is unreadable; one number alone is the 5-minute load. A wait reads it on each poll
+# (RISA-4594), so it starts no process but macOS's sysctl.
+load_read() {
+  local text="" w words=()
+  load_one="" load_five=""
   if [[ -n ${RISA_LOAD_FILE:-} ]]; then
-    read -r a _b _ 2> /dev/null < "$RISA_LOAD_FILE" || true
-    a=${a//[\{\},]/}
-    [[ -n $_b ]] || a=""
+    IFS= read -r -d '' text 2> /dev/null < "$RISA_LOAD_FILE" || true
+  elif [[ -r /proc/loadavg ]]; then
+    read -r -a words < /proc/loadavg || true
+    text="${words[*]:0:3}"
   else
-    read -r a _ <<< "$(load_avg)"
+    text=$(LC_ALL=C sysctl -n vm.loadavg 2> /dev/null) || text=$(load_avg)
   fi
-  [[ $a =~ ^[0-9]+([.][0-9]+)?$ ]] && echo "$a"
-  return 0
+  read -r -d '' -a words <<< "${text//[\{\},]/ }" || true
+  ((${#words[@]})) || return 0
+  for w in "${words[@]}"; do [[ $w =~ ^[0-9]+([.][0-9]+)?$ ]] || return 0; done
+  load_five=${words[0]}
+  if ((${#words[@]} >= 2)); then load_one=${words[0]} load_five=${words[1]}; fi
+  # As the gate prints it: 24.30 is 24.3.
+  while [[ $load_five == *.*0 ]]; do load_five=${load_five%0}; done
+  load_five=${load_five%.}
 }
 
 # The disk guard: free space on the volume holding the main checkout, against

@@ -147,6 +147,26 @@ export function gitProgress(dir: string): Progress {
   return { branch, lastCommitAt, ...changed };
 }
 
+/**
+ * The branch alone of every worktree of the checkout LOOPS is in, by folder, from one git
+ * (RISA-4593): a Progress with no commit or change known. Empty when git fails.
+ */
+export function readBranches(loops: string): Map<string, Progress> {
+  const out = new Map<string, Progress>();
+  let list = "";
+  try {
+    list = git(dirname(loops), ["worktree", "list", "--porcelain"]);
+  } catch {
+    // fallback: no repo, so each worktree is read by gitProgress
+  }
+  for (const entry of list.split("\n\n")) {
+    const dir = /^worktree (.+)$/m.exec(entry)?.[1];
+    const branch = /^branch refs\/heads\/(.+)$/m.exec(entry)?.[1] ?? "";
+    if (dir) out.set(dir, { branch, lastCommitAt: null, changes: [], lastChangeAt: null });
+  }
+  return out;
+}
+
 /** The branch, changed files and latest change in OUT, DIR's `status --porcelain=v2 --branch -z`. */
 function statusProgress(dir: string, out: string): Omit<Progress, "lastCommitAt"> {
   let branch = "";
@@ -211,9 +231,11 @@ export function readProgress(file: string | undefined): Map<string, Progress> {
 
 /**
  * Every process, with its parent, age, command and working directory (Linux's /proc,
- * else lsof; null when unreadable). Empty when ps fails.
+ * else lsof; null when unreadable). Empty when ps fails. WANT picks, by its command, whose
+ * folder is read (default: all; the others' are null): lsof's time goes with the processes
+ * it is asked about (RISA-4593), and none wanted starts no lsof.
  */
-export function processCwds(): {
+export function processCwds({ want }: { want?: (command: string) => boolean } = {}): {
   pid: number;
   ppid: number;
   cwd: string | null;
@@ -235,8 +257,11 @@ export function processCwds(): {
     return [];
   }
   const cwds: Map<number, string> = new Map();
-  if (existsSync("/proc/self/cwd")) {
-    for (const pid of table.keys()) {
+  const asked = [...table].filter(([, p]) => !want || want(p.command)).map(([pid]) => pid);
+  if (!asked.length) {
+    // Nobody's folder is wanted.
+  } else if (existsSync("/proc/self/cwd")) {
+    for (const pid of asked) {
       try {
         cwds.set(pid, readlinkSync(`/proc/${pid}/cwd`));
       } catch {
@@ -245,11 +270,15 @@ export function processCwds(): {
     }
   } else {
     try {
-      const out = execFileSync("lsof", ["-a", "-d", "cwd", "-Fpn"], {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-        maxBuffer: 16 * 1024 * 1024,
-      });
+      const out = execFileSync(
+        "lsof",
+        ["-a", ...(want ? ["-p", asked.join(",")] : []), "-d", "cwd", "-Fpn"],
+        {
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "ignore"],
+          maxBuffer: 16 * 1024 * 1024,
+        },
+      );
       let pid = 0;
       for (const line of out.split("\n")) {
         if (line[0] === "p") pid = Number(line.slice(1));
@@ -275,6 +304,13 @@ const notACommand = (command: string) => {
   const first = command.split(/\s+/)[0] ?? "";
   return first.startsWith("-") || /(^|\/)claude$/.test(first) || /(^|\/)(zsh|bash|sh|fish)$/.test(command);
 };
+
+/**
+ * processCwds's WANT for factsOf: the processes it may count (notACommand's are dropped there
+ * whatever their folder), less the system's own daemons, which never work in a worktree.
+ */
+export const mayBeCommand = (command: string): boolean =>
+  !notACommand(command) && !/^\/(System|usr\/libexec)\//.test(command);
 
 /**
  * The facts, from what was gathered. Pure.
@@ -447,7 +483,7 @@ export function workerFacts({
   } catch {
     /* no .loops */
   }
-  const procs = processes ?? (worktrees.length ? processCwds() : []);
+  const procs = processes ?? (worktrees.length ? processCwds({ want: mayBeCommand }) : []);
   return factsOf({
     worktrees,
     heartbeats: readHeartbeats(heartbeatDirOf(sessionsDir), live, { sessions }),

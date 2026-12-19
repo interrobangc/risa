@@ -48,6 +48,8 @@ export const exitFor = (/** @type {string} */ kind) => {
 export const DEFAULT_WAIT_MIN = 30;
 export const RUN_FIELDS =
   "databaseId,headSha,headBranch,status,conclusion,createdAt,url,workflowName,attempt";
+/** The status cache's file for the run list. */
+export const RUNS_CACHE = "runs.json";
 const STATUS_KEEP_MS = 7 * 24 * 3600_000;
 
 /**
@@ -152,6 +154,9 @@ function statusCache() {
     },
   };
 }
+
+/** The status cache's run list (ci status), dropped: this machine has just asked GitHub for a run. */
+export const forgetRuns = (/** @type {Io} */ io) => io.cache?.().write(RUNS_CACHE, "null");
 
 function noticeBoard() {
   const dir = process.env.RISA_NOTICES_DIR || join(mainCheckout(), ".loops", ".notices");

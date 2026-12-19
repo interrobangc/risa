@@ -1,0 +1,123 @@
+// liveScan, liveIn and cwdsOf on a stub lsof, and what finish and tidy keep when it can't read a
+// claude's folder (RISA-4588). Nothing here reads a real session.
+import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { processCwds, worktreeFacts } from "../commands/tidy-cli.ts";
+import { finishDecision, gatherFinish } from "../landing/finish.ts";
+import { gitInit } from "../test-support/git-init.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { cwdsOf, liveIn, liveScan } from "./sessions.ts";
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+// Pids past every system's highest, so no /proc entry or process answers for them.
+const [A, B, C] = [900000001, 900000002, 900000003];
+const claudes = (...pids) => new Map(pids.map((pid) => [pid, { ppid: 1, args: "claude --resume s" }]));
+
+/** A stub lsof first on the PATH running BODY; its calls' arguments, one line each, from calls(). */
+function stubLsof(body) {
+  const root = realpathSync(testTempDir("live-scan"));
+  const log = join(root, "calls");
+  writeFileSync(log, "");
+  writeFileSync(join(root, "lsof"), `#!/bin/sh\necho "$*" >>'${log}'\n${body}\n`);
+  chmodSync(join(root, "lsof"), 0o755);
+  vi.stubEnv("PATH", `${root}${delimiter}${process.env.PATH}`);
+  return () => readFileSync(log, "utf8").split("\n").filter(Boolean);
+}
+const says = (cwds) =>
+  Object.entries(cwds)
+    .map(([pid, cwd]) => `printf 'p${pid}\\nfcwd\\nn${cwd}\\n'`)
+    .join("\n");
+
+describe("one lsof for every claude", () => {
+  it("liveIn over three claudes starts one, and none starts none", () => {
+    const calls = stubLsof(says({ [A]: "/r/.loops/t", [B]: "/r/.loops/t/web", [C]: "/r/.loops/t-2" }));
+    expect(liveIn("/r/.loops/t", { table: claudes(A, B, C), claude: "claude" })).toEqual([A, B]);
+    expect(calls()).toHaveLength(1);
+    expect(calls()[0]).toContain(`-p ${A},${B},${C} `);
+    // lsof with an empty -p lists every process.
+    expect(liveIn("/r/.loops/t", { table: new Map(), claude: "claude" })).toEqual([]);
+    expect(calls()).toHaveLength(1);
+  });
+
+  it("keeps what an exit 1 printed: a gone pid is left out, a live one it omits is unread", () => {
+    stubLsof(`${says({ [A]: "/r/.loops/t" })}\nexit 1`);
+    expect(liveScan("/r/.loops/t", { table: claudes(A, B, process.pid), claude: "claude" })).toEqual(
+      // Linux reads this process's folder from /proc, without lsof.
+      { live: [A], unread: process.platform === "linux" ? [] : [process.pid] },
+    );
+  });
+});
+
+describe("a claude whose folder can't be read", () => {
+  /** A topic landed with nothing left, its worktree clean: finish removes it once no claude is there. */
+  function landed() {
+    const main = join(realpathSync(testTempDir("live-scan-repo")), "repo");
+    gitInit(["-q", "-b", "main", main]);
+    const git = (...args) => {
+      const r = runGroup("git", ["-C", main, "-c", "user.name=T", "-c", "user.email=t@example.com", ...args]);
+      expect(r.status, String(r.stderr)).toBe(0);
+    };
+    git("commit", "-q", "--allow-empty", "-m", "chore: init");
+    mkdirSync(join(main, ".loops/.sessions"), { recursive: true });
+    git("worktree", "add", "-q", "-b", "prd/sample", join(main, ".loops/sample"));
+    return (cwds) =>
+      finishDecision({
+        ...gatherFinish("sample", {
+          main,
+          env: { ...process.env, TRUNK: "main", RISA_SESSIONS_DIR: join(main, ".loops/.sessions") },
+          rows: [],
+          items: () => [],
+          table: claudes(process.pid),
+          claude: "claude",
+          journal: /** @type {any} */ ({ list: () => [] }),
+          cwds,
+        }),
+        landed: true,
+        slicesLeft: [],
+        itemsLeft: [],
+      });
+  }
+
+  it("leaves finish removing nothing when lsof times out or omits it, and acts once it is read", () => {
+    const decide = landed();
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    // On Linux this process's folder comes from /proc: ask for it under a pid only lsof can answer.
+    const alive = vi.spyOn(process, "kill").mockReturnValue(true);
+    const read =
+      (timeoutMs) =>
+      ([pid]) =>
+        new Map([[pid, cwdsOf([A], { timeoutMs }).get(A) ?? null]]);
+
+    stubLsof("exec sleep 30");
+    expect(decide(read(200))).toMatchObject({ kind: "wait", why: expect.stringContaining(`${process.pid}`) });
+    expect(said).toHaveBeenCalledWith(expect.stringContaining("ETIMEDOUT"));
+    stubLsof("exit 1");
+    expect(decide(read(20_000))?.kind).toBe("wait");
+    expect(alive).toHaveBeenCalledWith(A, 0);
+    stubLsof(says({ [A]: "/elsewhere" }));
+    expect(decide(read(20_000))?.kind).toBe("act");
+  });
+
+  it("keeps every worktree tidy would remove", () => {
+    const main = realpathSync(testTempDir("live-scan-tidy"));
+    gitInit(["-q", "-b", "main", main]);
+    const base = /** @type {any} */ ({ locks: [], worktrees: [{ name: "t", branch: "prd/t", stack: null }] });
+    const lsof = { status: 0, stdout: "p11\nfcwd\nn/a\n", stderr: "" };
+    const facts = (cwd) =>
+      worktreeFacts({ main, base, lsof, claudes: new Map([[12, cwd]]), outstanding: () => [] });
+    expect(facts(null)).toMatchObject({
+      worktrees: [{ busy: expect.stringContaining("pid 12") }],
+      cwds: null,
+    });
+    expect(facts("/b").worktrees[0]?.busy).toBeUndefined();
+    expect(facts(join(main, ".loops/t")).worktrees[0]?.busy).toContain("pid 12");
+    // Linux's lsof prints the /proc link of a folder it may not read: left out, not "elsewhere".
+    const denied = "p12\nfcwd\nn/proc/12/cwd (readlink: Permission denied)\n";
+    expect(processCwds({ status: 1, stdout: denied, stderr: "" })).toEqual([]);
+  });
+});

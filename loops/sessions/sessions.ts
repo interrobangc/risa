@@ -35,9 +35,11 @@
 //     session runs now, by its pid or, for a headless record whose pid is
 //     gone, the daemon's row (RISA-3329): the reader status, `message --to`
 //     and `messages --wait` share.
-//   - liveIn(dir, { table, cwdOf, claude }): the live claude pids whose working
-//     directory is DIR or under it, recorded or not (landing/finish.ts, tidy), a
-//     background session's versioned claude among them (RISA-4463).
+//   - liveScan(dir, { table, claude }): the live claude pids whose working
+//     directory is DIR or under it, recorded or not, a background session's
+//     versioned claude among them (RISA-4463), and the unread ones, whose folder
+//     couldn't be read, from one lsof (cwdsOf, RISA-4588; landing/finish.ts).
+//     liveIn: its live pids alone (tidy).
 //
 // CLI (RISA_SESSIONS_DIR: the records' folder, default .loops/.sessions of
 // the main checkout):
@@ -492,8 +494,8 @@ export function recordOfClaude(
 /**
  * Puts the calling hook's claude in NAME's RECORD when the daemon restarted the session under a
  * new pid (RISA-4608): the record's conversation is SESSIONID, its pid is gone, and it hasn't
- * ended, signed off or begun to rotate. The record's pid now, for a later write's ifPid. The process table is read
- * only for a gone pid. OWNPID stands in for the walk (tests).
+ * ended, signed off or begun to rotate. The record's pid now, for a later write's ifPid. The
+ * process table is read only for a gone pid. OWNPID stands in for the walk (tests).
  */
 export function retakeRecord(
   dir: string,
@@ -505,14 +507,118 @@ export function retakeRecord(
   const old = record.pid;
   if (!old || record.ended || record.bye || record.rotating || !isHeadless(record) || record.cli === CODEX)
     return old;
-  if (!sessionId || record.sessionId !== sessionId || !pidGone(old)) return old;
+  if (!sessionId || record.sessionId !== sessionId || !isGone(old)) return old;
   const pid = ownPid();
   if (!pid || pid === old) return old;
   return writeRecord(dir, name, takenBy(pid), { ifPid: old }) ? pid : old;
 }
 
-/** Whether no process has PID now (signal 0; one this user may not signal is there). */
-function pidGone(pid: number): boolean {
+/** The pids of TABLE's claude sessions: a background one's versioned claude counts, Claude Code's own services don't. */
+export const claudePids = (table: ProcTable, claude: string): number[] =>
+  [...table]
+    .filter(([, p]) => isClaudeProcess(p.args, claude, true) && !isClaudeService(p.args))
+    .map(([pid]) => pid);
+
+/**
+ * The live claude processes working in DIR (a real path; their cwd is DIR or under it), by pid, and
+ * UNREAD, those whose folder couldn't be read: they may work in DIR, so a caller removes nothing on
+ * them. One read (cwdsOf) serves every claude (RISA-4588).
+ * A background session's versioned claude counts (isClaudeProcess with BACKGROUND, RISA-4463): its
+ * readers (finish's unrecorded claude, tidy's claudes) only report it, never signal it. Claude
+ * Code's own daemon and terminal host (isClaudeService) are no session: never counted (RISA-4491).
+ */
+export function liveScan(
+  dir: string,
+  { table, claude, read = cwdsOf }: { table: ProcTable; claude: string; read?: CwdsRead },
+): { live: number[]; unread: number[] } {
+  const root = dir.replace(/\/+$/, "");
+  const out: { live: number[]; unread: number[] } = { live: [], unread: [] };
+  if (!root) return out;
+  for (const [pid, cwd] of read(claudePids(table, claude))) {
+    if (cwd === null) out.unread.push(pid);
+    else if (cwd === root || cwd.startsWith(`${root}/`)) out.live.push(pid);
+  }
+  return out;
+}
+
+/** liveScan's live pids alone, for a caller that only lists them. CWDOF: a stand-in, asked per pid. */
+export function liveIn(
+  dir: string,
+  { table, cwdOf, claude }: { table: ProcTable; cwdOf?: (pid: number) => string | null; claude: string },
+): number[] {
+  const read = cwdOf && ((pids: number[]) => new Map(pids.map((pid) => [pid, cwdOf(pid)])));
+  return liveScan(dir, { table, claude, read }).live;
+}
+
+/** How long one lsof may take: about 0.4 s for 19 claudes at load 15 (RISA-3804: it had no limit). */
+const LSOF_LIMIT_MS = 10_000;
+
+/** Each pid's working directory; null: unread. A pid that is gone is left out. */
+export type CwdsRead = (pids: number[]) => Map<number, string | null>;
+
+/**
+ * The working directories (real paths) of PIDS, from /proc, else one lsof for them all. null: it
+ * couldn't be read (lsof timed out, failed or left the pid out), which is never "not there". A pid
+ * whose process is gone is left out.
+ */
+export function cwdsOf(
+  pids: number[],
+  { timeoutMs = LSOF_LIMIT_MS }: { timeoutMs?: number } = {},
+): Map<number, string | null> {
+  const found = new Map<number, string>();
+  for (const pid of pids)
+    try {
+      found.set(pid, realpathSync(`/proc/${pid}/cwd`));
+    } catch {
+      // fallback: not Linux (no /proc), or the process is gone: lsof answers
+    }
+  const rest = pids.filter((pid) => !found.has(pid));
+  // An empty -p would list every process.
+  if (rest.length) {
+    let out = "";
+    try {
+      // No host or port names, and none of the kernel calls that can block.
+      out = execFileSync("lsof", ["-nPbw", "-a", "-p", rest.join(","), "-d", "cwd", "-Fn"], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        timeout: timeoutMs,
+        killSignal: "SIGKILL",
+      });
+    } catch (e) {
+      const err = e as { status?: number; stdout?: unknown; message?: string } | undefined;
+      // lsof's exit 1 is a pid gone (or one it may not read), the others still printed: anything else is a failed read.
+      if (err?.status === 1) out = String(err.stdout ?? "");
+      else console.error(`sessions: reading the directory of pid ${rest.join(", ")} failed: ${err?.message}`);
+    }
+    let pid = 0;
+    for (const line of out.split("\n")) {
+      if (line[0] === "p") pid = Number(line.slice(1));
+      // Linux's lsof names a folder it may not read by its /proc link: unread.
+      else if (line[0] === "n" && pid && !unreadName(line.slice(1))) {
+        const cwd = line.slice(1);
+        try {
+          found.set(pid, realpathSync(cwd));
+        } catch {
+          // fallback: a cwd that no longer resolves (deleted) stands as lsof gave it
+          found.set(pid, cwd);
+        }
+      }
+    }
+  }
+  const cwds = new Map<number, string | null>();
+  for (const pid of pids) {
+    const cwd = found.get(pid);
+    if (cwd !== undefined) cwds.set(pid, cwd);
+    else if (!isGone(pid)) cwds.set(pid, null);
+  }
+  return cwds;
+}
+
+/** Whether lsof's NAME for a cwd is its "couldn't read it" (`/proc/7/cwd (readlink: Permission denied)`). */
+export const unreadName = (name: string): boolean => /^\/proc\/\d+\/cwd(?: \(|$)/.test(name);
+
+/** Whether no process has PID now; one we may not signal is there. */
+function isGone(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return false;
@@ -521,55 +627,8 @@ function pidGone(pid: number): boolean {
   }
 }
 
-/**
- * The live claude processes working in DIR (a real path; their cwd is DIR or under it), by pid.
- * A background session's versioned claude counts (isClaudeProcess with BACKGROUND, RISA-4463): its
- * readers (finish's unrecorded claude, tidy's claudes) only report it, never signal it. Claude
- * Code's own daemon and terminal host (isClaudeService) are no session: never counted (RISA-4491).
- */
-export function liveIn(
-  dir: string,
-  { table, cwdOf, claude }: { table: ProcTable; cwdOf: (pid: number) => string | null; claude: string },
-): number[] {
-  const root = dir.replace(/\/+$/, "");
-  if (!root) return [];
-  return [...table.keys()].filter((pid) => {
-    const args = table.get(pid)?.args ?? "";
-    if (!isClaudeProcess(args, claude, true) || isClaudeService(args)) return false;
-    const cwd = cwdOf(pid);
-    return !!cwd && (cwd === root || cwd.startsWith(`${root}/`));
-  });
-}
-
 /** PID's working directory (its real path), or null when it can't be read. */
-export function cwdOf(pid: number): string | null {
-  const real = (p: string) => {
-    try {
-      return realpathSync(p);
-    } catch {
-      // fallback: a cwd that no longer resolves (deleted) stands as lsof gave it
-      return p;
-    }
-  };
-  try {
-    return realpathSync(`/proc/${pid}/cwd`);
-  } catch {
-    // fallback: not Linux (no /proc), or the process is gone: lsof answers
-  }
-  try {
-    const out = execFileSync("lsof", ["-a", "-p", String(pid), "-d", "cwd", "-Fn"], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    });
-    const line = out.split("\n").find((l: string) => l.startsWith("n"));
-    return line ? real(line.slice(1)) : null;
-  } catch (e) {
-    const err = e as { status?: number; message?: string } | undefined;
-    // lsof's exit 1 is a gone process (or one it may not read): anything else is a failed read.
-    if (err?.status !== 1) console.error(`sessions: reading pid ${pid}'s directory failed: ${err?.message}`);
-    return null;
-  }
-}
+export const cwdOf = (pid: number): string | null => cwdsOf([pid]).get(pid) ?? null;
 
 export type ProcessState =
   { state: "running"; proc: Proc } | { state: "gone" } | { state: "unknown"; cause: string };
