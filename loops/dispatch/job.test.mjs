@@ -150,7 +150,8 @@ describe("a runner's start", () => {
     // The limit passes only once the runner has written its start, after this look's read.
     const limit = () => {
       const end = Date.now() + scaledWait(20_000);
-      while (!readRecord(dir, id).runnerPid && Date.now() < end) spawnSync("sleep", ["0.02"]);
+      while (!readRecord(dir, id).runnerPid && Date.now() < end)
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
       return 0;
     };
     spawnRunner(dir, id, env, dir, limit);
