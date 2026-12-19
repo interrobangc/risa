@@ -1846,12 +1846,14 @@ land_dir() {
 # whose config names another paths.backlog still reads the main checkout's backlog.
 # Every loop script's backlog call goes through it. Sourced here, when called, so a
 # test that copies only lib.sh doesn't need the file.
-backlog_run() {
+backlog_run() { backlog_node backlog.mjs "$@"; }
+# backlog_node FILE ARGS… → another backlog/ module's command (start-read.ts) on that config.
+backlog_node() {
   (
     # shellcheck source=backlog-config.sh
     source "$loops_lib_dir/backlog-config.sh"
     backlog_config "$loops_lib_dir/.." || exit 2
-    exec node "$loops_lib_dir/../backlog/backlog.mjs" "$@"
+    exec node "$loops_lib_dir/../backlog/$1" "${@:2}"
   )
 }
 

@@ -1,8 +1,9 @@
 // The slice budget's pure reading (slice-budget.ts): the budget, the full/ok/off state,
 // and which slice worktrees count live, stale or finished (moved from load-gate.test.mjs,
 // RISA-2403). The scripts that wait on it stay in load-gate.test.mjs.
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import { worktreeHeads } from "../sessions/slice-merged.ts";
 import { describe, expect, it } from "vitest";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import {
@@ -185,6 +186,11 @@ describe("the slice budget", () => {
     // One read of the topic's merges serves every slice, with the same answers.
     const shared = new Map();
     expect(slices.filter((name) => isMergedSlice(loops, name, shared).merged)).toEqual(["f-1"]);
+    // So does one read of the repo's worktrees for their HEADs (RISA-4554).
+    const heads = worktreeHeads(realpathSync(main));
+    expect([...heads.keys()].map((d) => basename(d))).toEqual(expect.arrayContaining(slices));
+    const at = join(realpathSync(main), ".loops");
+    expect(slices.filter((name) => isMergedSlice(at, name, shared, heads).merged)).toEqual(["f-1"]);
     // A slice git can't read is not merged, and says why.
     git(main, "worktree", "add", "-q", "--detach", join(loops, "g-1"), "prd/f");
     const broken = isMergedSlice(loops, "g-1");
