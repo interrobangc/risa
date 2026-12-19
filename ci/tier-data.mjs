@@ -35,7 +35,7 @@ import { join } from "node:path";
 // A door (mjs-to-ts-folders-2): CT can import this path from node_modules, where Node strips no
 // types; it loads Risa's ts hook there before its other imports, which load by import().
 if (import.meta.url.includes("/node_modules/")) await import("../loops/commands/ts-hook.mjs");
-const { loadConfig } = await import("../loops/config/config.ts");
+const { loadConfig, toolCmd } = await import("../loops/config/config.ts");
 const {
   DEFAULT_LIMITS,
   DEFAULT_LOCAL_MODES,
@@ -190,6 +190,8 @@ export function tiersFrom(data, source = "the tier data") {
     /** @type {{ group: string, tier: string }} */ (groups.find((g) => g.re.test(file)));
   const [checkHead, checkTail] = /** @type {[string, string]} */ (d.browserCheck.split("*"));
   const check = glob(d.browserCheck);
+  const checkName = (/** @type {string} */ file) =>
+    file.slice(checkHead.length, file.length - checkTail.length);
   /** @type {string} */
   const prefix = d.refPrefix;
   const ref = new RegExp(`^(?:refs\\/heads\\/)?${escape(prefix)}([^/]+)\\/(.+)$`);
@@ -226,6 +228,18 @@ export function tiersFrom(data, source = "the tier data") {
     browserCheckFile: (name) => `${checkHead}${name}${checkTail}`,
     /** @param {string} file */
     isBrowserCheckFile: (file) => check.test(file),
+    /**
+     * The browser specs among FILES that a run at TIER never reaches (their own tier is
+     * above it; `none` reaches nothing), each with its check's name (RISA-4445).
+     * @param {string[]} files
+     * @param {string} tier
+     */
+    browserNotRun: (files, tier) =>
+      files
+        .filter((f) => check.test(f) && TIERS.indexOf(groupOf(f).tier) > TIERS.indexOf(tier))
+        .map((file) => ({ file, check: checkName(file) })),
+    /** A browser spec's check name. @param {string} file */
+    browserCheckName: checkName,
     /** Which step runs a test file. @param {string} file */
     fileGroup: (file) => groupOf(file).group,
     /** The lowest tier that runs a test file. @param {string} file */
@@ -253,6 +267,21 @@ export function tiersFrom(data, source = "the tier data") {
 }
 
 /** @typedef {ReturnType<typeof tiersFrom>} Tiers */
+
+/**
+ * A warning line per changed browser spec a run at TIER doesn't reach, with the local
+ * command that runs it: never a refusal (RISA-4445).
+ * @param {Tiers} tiers
+ * @param {string[]} files
+ * @param {string} tier
+ */
+export const browserNotRunLines = (tiers, files, tier) =>
+  tiers
+    .browserNotRun(files, tier)
+    .map(
+      ({ file, check }) =>
+        `warning: ${file} changed, but tier ${tier} doesn't run it: ${toolCmd.prd} browser ${check}`,
+    );
 
 /** @type {Map<string, Tiers>} */
 const loaded = new Map();

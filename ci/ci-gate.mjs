@@ -29,6 +29,7 @@ import {
   walkVerdicts,
 } from "./gate.mjs";
 import { TABLE_FILE } from "./test-times.mjs";
+import { browserNotRunLines, ciTiers } from "./tier-data.mjs";
 
 /**
  * @typedef {import("./ci-io.mjs").Io} Io
@@ -204,6 +205,13 @@ export async function gate(
   // With a carried verdict: the wave's tier, both runs (ci file files each one's
   // flakes), and a flake if either flaked.
   const prior = carried?.verdict;
+  // A carried verdict ran the branch's own files; a recheck may have run at a lower tier.
+  if (decision.land) {
+    const specs = touched.filter(
+      (f) => ciTiers().isBrowserCheckFile(f) && io.git(["cat-file", "-e", `${sha}:${f}`]).ok,
+    );
+    for (const line of browserNotRunLines(ciTiers(), specs, (prior ?? verdict).ranTier)) io.log(line);
+  }
   const kind = prior?.kind === "flake" && kindOf(verdict) === "green" ? "flake" : kindOf(verdict);
   const past = vouched.length ? ` (carried past ${vouched.map((v) => v.tip.slice(0, 8)).join(", ")})` : "";
   // A branch failure the trunk's comparison passed: land doesn't sync for it (RISA-3845).

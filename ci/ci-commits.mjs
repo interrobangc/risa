@@ -9,6 +9,7 @@
 // target commit's `.prettierrc` or `.prettierrc.json` when it parses as JSON,
 // else 80; other config forms (`.prettierrc.yaml`, `.prettierrc.js`, the
 // `prettier` key of package.json) fall back to 80.
+import { toolCmd } from "../loops/config/config.ts";
 import { ciTiers } from "./tier-data.mjs";
 
 /** @typedef {import("./ci-io.mjs").Io} Io */
@@ -21,7 +22,12 @@ import { ciTiers } from "./tier-data.mjs";
  */
 export function narrowedCommit({ tier, sha, files }, io) {
   for (const file of files) {
-    if (!/\.test\.(ts|tsx|mjs)$/.test(file)) throw new Error(`--files takes test files: ${file}`);
+    if (!/\.test\.(ts|tsx|mjs)$/.test(file)) {
+      const local = ciTiers().isBrowserCheckFile(file)
+        ? ` (a browser check runs here: ${toolCmd.prd} browser ${ciTiers().browserCheckName(file)})`
+        : "";
+      throw new Error(`--files takes test files: ${file}${local}`);
+    }
     if (
       ciTiers().TIERS.indexOf(ciTiers().fileTier(file)) > ciTiers().TIERS.indexOf(/** @type {any} */ (tier))
     )

@@ -25,6 +25,7 @@ import {
   sliceWaves,
   workFiles,
 } from "./check-plan.ts";
+import { tierData } from "../ci/tier-data.mjs";
 import { hotTopics } from "./asks/card-gate.ts";
 import { commandFiles, commandRoutes } from "./prd-commands.ts";
 import { CONFIG_NAME, loadConfig } from "./config/config.ts";
@@ -1295,6 +1296,30 @@ describe("scriptTests: the tests starting a command by the front door (RISA-1940
       "loops/status-bin.test.mjs",
       "loops/status-front.test.mjs",
     ]);
+  });
+});
+
+describe("the changed browser specs a tier doesn't run (RISA-4445)", () => {
+  const spec = "e2e/sign-in.spec.js";
+  const tiers = tierData(SAMPLE);
+
+  it("names the spec and its check below the suite's tier, and proposes the same tier", () => {
+    const files = ["web/a.js", spec];
+    const { tier } = proposeTier(files);
+    expect(tier).toBe("test");
+    expect(tiers.browserNotRun(files, tier)).toEqual([{ file: spec, check: "sign-in" }]);
+    expect(tiers.browserNotRun(files, "none")).toEqual([{ file: spec, check: "sign-in" }]);
+  });
+
+  it("names none for a diff without a spec, or at a tier that runs the suite", () => {
+    expect(proposeTier(["web/a.js"]).tier).toBe("test");
+    expect(tiers.browserNotRun(["web/a.js"], "test")).toEqual([]);
+    expect(proposeTier([spec, "lock.json"]).tier).toBe("e2e");
+    expect(tiers.browserNotRun([spec, "lock.json"], "e2e")).toEqual([]);
+    const other = tierData(loadConfig({ path: join(HERE, "fixture-project/risa.json") }));
+    expect(other.browserNotRun(["e2e/a.spec.mjs"], "full")).toHaveLength(1);
+    expect(other.browserNotRun(["e2e/a.spec.mjs"], "candidate")).toEqual([]);
+    expect(other.browserNotRun(["e2e/a.spec.mjs"], "release")).toEqual([]);
   });
 });
 
