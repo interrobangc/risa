@@ -11,7 +11,7 @@ import { createMessage, markDone, sessionMailbox } from "../asks/messages.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { gather, tendPaths } from "./tend.ts";
 import { inboxPending } from "./tend-inbox.ts";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const BACKLOG = new URL("../../backlog/backlog.mjs", import.meta.url).pathname;
 const IDENTITY = {
@@ -189,7 +189,7 @@ describe("the tender's own box", () => {
     const { id } = createMessage(box, { from, to: "sample", text: "Check the lanes" });
     markDone(box, id);
     const tend = new URL("./tend.ts", import.meta.url).pathname;
-    const done = (which) => spawnSync(process.execPath, [tend, "--done", which], { encoding: "utf8", env });
+    const done = (which) => runGroup(process.execPath, [tend, "--done", which], { encoding: "utf8", env });
     const again = done(id);
     expect(again.status, again.stderr).toBe(0);
     expect(done("m99").status).toBe(1);
