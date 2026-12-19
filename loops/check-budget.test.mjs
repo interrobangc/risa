@@ -306,6 +306,22 @@ describe("filesThatFit by the picked files' own seconds (RISA-3839)", () => {
     expect(filesThatFit(ten, query, 360, { must: [], rest, seconds: big })).toMatchObject({ files: 23 });
   });
 
+  it("past the hard limit keeps the Check files and the changed tests that fit it, cheapest first (RISA-4640)", () => {
+    const [big, ...rest] = slow;
+    const times = { ...seconds, [big]: 100 }; // 500 s locally
+    const must = [slow[39], big, ...slow.slice(1, 39)]; // 15 + 500 + 38 × 15 s
+    const at = (ceiling, checks) =>
+      filesThatFit(ten, { ...query, ceiling }, 360, { must, rest, seconds: times, checks });
+    // within the hard limit, past the cutoff: all of them
+    expect(at(1200, 1)).toMatchObject({ files: 40, limit: 360, by: "cutoff", over: true, left: [] });
+    // 1000 s: the costly one, first of the changed, is the one left out
+    expect(at(1000, 1)).toMatchObject({ files: 39, limit: 1000, by: "hard", over: true, left: [big] });
+    // the Check files alone past it: they run, and nothing else
+    expect(at(10, 2)).toMatchObject({ files: 2, left: slow.slice(1, 39) });
+    // no Check file: still one test
+    expect(at(10, 0)?.files).toBe(1);
+  });
+
   it("shrinks nothing with too few samples, as now", () => {
     const few = [...ten.slice(1), ...runs([100, 100])];
     expect(filesThatFit(few, query, 360, { must: [], rest: slow, seconds })).toBeNull();
@@ -344,6 +360,11 @@ describe("filesThatFit by the picked files' own seconds (RISA-3839)", () => {
       expect(own.slice(1)).toEqual([rate, scale, limit, expect.stringMatching(/^(hard|cutoff)$/), "0"]);
       // the --must files alone past the limit: over (RISA-3932)
       expect(fit("--repo", root, "--must", slow.join(" ")).split(" ").at(-1)).toBe("1");
+      // past the hard limit, those that don't fit it are named after it (RISA-4640)
+      const many = Array.from({ length: 90 }, (_, i) => `loops/new-${i}.test.mjs`);
+      const past = fit("--repo", root, "--must", [...slow, ...many].join(" "), "--checks", "40").split(" ");
+      expect([past[0], past[3], ...past.slice(4, 6)]).toEqual(["100", "1200", "hard", "1"]);
+      expect(past.slice(6)).toEqual(many.slice(60));
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

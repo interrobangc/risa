@@ -153,7 +153,8 @@
 # On a loaded machine the picks shrink further, to as many as check-budget.ts says fit the hard
 # limit (fit_load, RISA-3535), or the time gate's cutoff for a slice or quick check when lower
 # (RISA-3835), the farthest from the change left to CI; the Check files and the changed test
-# files run whatever the load, said in one line when they alone don't fit (RISA-3932). An affectedTests that
+# files run whatever the load, said in one line when they alone don't fit (RISA-3932); past the hard
+# limit itself, the changed tests only as far as they fit it (RISA-4640). An affectedTests that
 # isn't `vitest related` has no list: as above.
 #
 # --files runs nothing either (RISA-1462): it prints the count of test files the
@@ -822,7 +823,7 @@ cap_tests() {
 over_cap() {
   local f code=0 picked=()
   cap_tests "$@" || code=$?
-  by_cap=$((code == 0)) unfit=() own_count=0 changed_over=0 picked_count=""
+  by_cap=$((code == 0)) unfit=() own_left=() own_count=0 changed_over=0 picked_count=""
   ((code < 2)) || return "$code"
   if ((by_cap)); then
     picked=(${narrowed[@]+"${narrowed[@]}"})
@@ -849,11 +850,14 @@ over_cap() {
 # check's guards alone were 39, and kept whole they left the changed modules' own tests no
 # place. `unfit` names the rest, left to the wave's CI run. `own_count` says how many changed
 # tests it kept, and `changed_over` whether the must files, some changed tests, alone pass the
-# limit (check-budget.ts --fit's `over`), which say_over says.
+# limit (check-budget.ts --fit's `over`), which say_over says. Past the hard limit, which would stop
+# the check with no record (RISA-4640), the Check files still all run, and the changed tests only as far
+# as they fit it, the cheapest first: `own_left` names the others, left to the wave's CI run with all the rest.
 # False, changing nothing, when they fit, or with too few samples, an unread load or a helper
 # that failed.
 fit_load() {
-  local f load steps=static,unit rest ranked must=() all=() near=()
+  local f load steps=static,unit rest ranked checks must=() all=() near=()
+  checks=$(dedup "$@" | awk 'NF { n++ } END { print n + 0 }')
   # shellcheck disable=SC2046 # changed_tests: test paths, one a word
   while IFS= read -r f; do [[ -z $f ]] || must+=("$f"); done <<< "$(dedup "$@" $(changed_tests))"
   # shellcheck disable=SC2046 # changed_tests: test paths, one a word
@@ -867,6 +871,12 @@ fit_load() {
   # Whether they all fit doesn't hang on their order: rank them only when some don't.
   fit_count "${all[*]-}" || return 1
   ((!own_count || !fit_over)) || changed_over=1
+  if [[ -n $fit_left ]]; then
+    read -r -a own_left <<< "$fit_left"
+    unfit=(${all[@]+"${all[@]}"}) narrowed=()
+    while IFS= read -r f; do [[ -z $f ]] || narrowed+=("$f"); done <<< "$(printf '%s\n' "${must[@]}" | without "${own_left[@]}")"
+    return 0
+  fi
   ((${#must[@]} + ${#all[@]} > fit)) || return 1
   ((${#all[@]})) || return 1
   # Then the count is the ranked order's, whatever the unranked prefix kept (RISA-3856: an
@@ -885,14 +895,14 @@ fit_load() {
   narrowed=(${must[@]+"${must[@]}"} ${near[@]+"${near[@]}"})
 }
 # fit_count REST: how many of `must` and then REST (test paths, in the order the check would add
-# them) fit, into `fit`, with the rate, the load scale, the limit and which limit it is
-# (check-budget.ts --fit). False with too few samples, an unread load or a failed helper.
+# them) fit, into `fit`, with the rate, the load scale, the limit, which limit it is and the
+# changed tests past the hard limit (`fit_left`; check-budget.ts --fit). False with too few samples, an unread load or a failed helper.
 fit_count() {
   local out
   out=$(node "$here/check-budget.ts" --fit 1 --mode "$mode" --branch "$(git branch --show-current 2>/dev/null)" \
     --log "${RISA_CHECK_LOG:-$loops/.check-times.log}" --load "$load" --steps "$steps" \
-    --repo "$top" --must "${must[*]-}" --rest "$(tr '\n' ' ' <<< "$1")") || return 1
-  read -r fit fit_rate fit_scale fit_limit fit_by fit_over <<< "$out"
+    --repo "$top" --must "${must[*]-}" --checks "$checks" --rest "$(tr '\n' ' ' <<< "$1")") || return 1
+  read -r fit fit_rate fit_scale fit_limit fit_by fit_over fit_left <<< "$out"
   [[ ${fit_over:-} == 1 ]] || fit_over=0
   [[ ${fit:-} =~ ^[0-9]+$ ]]
 }
@@ -902,7 +912,7 @@ tell_count() {
   local n=$picked_count
   # The whole tooling tests are counted, not the unit step's.
   ((!wide)) || return 0
-  ((!${#unfit[@]})) || n=${#narrowed[@]}
+  ((!${#unfit[@]} && !${#own_left[@]})) || n=${#narrowed[@]}
   [[ -n ${RISA_CHECK_COUNTS:-} && -n $n && ${RISA_CHECK_FILES:-} =~ ^[0-9]+$ ]] || return 0
   [[ $n == "$RISA_CHECK_FILES" ]] || echo "$n" > "$RISA_CHECK_COUNTS"
 }
@@ -934,14 +944,14 @@ without() { awk -v drop=" $* " 'NF && !index(drop, " " $0 " ")'; }
 # narrow_own: past the cap, the tooling step's own files only those the unit step
 # kept (`narrowed`): a dropped test naming a changed script waits for CI there too.
 # The guard tests (`guards`) stay, added once if missing (RISA-2131), but those the load
-# left out (`unfit`).
+# or the hard limit left out (`unfit`, `own_left`).
 narrow_own() {
   local f keep=" ${narrowed[*]-} " out=()
   for f in ${own_files[@]+"${own_files[@]}"}; do
     [[ $keep != *" $f "* ]] || out+=("$f")
   done
   for f in ${guards[@]+"${guards[@]}"}; do
-    [[ " ${out[*]-} ${unfit[*]-} " == *" $f "* ]] || out+=("$f")
+    [[ " ${out[*]-} ${unfit[*]-} ${own_left[*]-} " == *" $f "* ]] || out+=("$f")
   done
   own_files=(${out[@]+"${out[@]}"})
 }
@@ -957,18 +967,20 @@ say_capped() {
   if [[ -n ${RISA_CHECK_STATE:-} ]]; then { say_fit; say_left; } | tee -a "$RISA_CHECK_STATE/notes"; else say_fit; say_left; fi
 }
 # say_fit: the one line saying the cap shrank for the load or the time gate's cutoff, to how many
-# and why (fit_load).
+# and why (fit_load); say_over says it when the changed tests pass the hard limit.
 say_fit() {
-  ((${#unfit[@]})) || return 0
+  ((${#unfit[@]} && !${#own_left[@]})) || return 0
   local what="The load shrinks" limit="the hard limit of $fit_limit s"
   [[ ${fit_by:-} != cutoff ]] || what="The time gate's cutoff shrinks" limit="the time gate's cutoff of $fit_limit s for a $mode check (gates in the tier data)"
   echo "$what the cap to $fit test files: the $picked_count picked, at $fit_rate s a test file (×$fit_scale for the load), would pass $limit. The unit step runs ${#narrowed[@]}: the Check files and the changed tests, whatever the load, then those nearest the change."
 }
 # say_over: the one line saying the Check files and the $own_count changed tests alone pass the
-# fit's limit (fit_load's `changed_over`), and run anyway (RISA-3932); into the state's `notes` too.
+# fit's limit (fit_load's `changed_over`), and run anyway (RISA-3932), or, past the hard limit, which
+# of them are left to the wave's CI run (`own_left`, each named; RISA-4640); into the state's `notes` too.
 say_over() {
   ((${changed_over:-0})) || return 0
   local line="The Check files and the $own_count test files the slice changed alone pass the limit of $fit_limit s at this load (×$fit_scale), so the unit step runs them all anyway, past it."
+  ((!${#own_left[@]})) || line="The Check files and the $own_count test files the slice changed alone pass the hard limit of $fit_limit s at this load (×$fit_scale), which would stop the check: the unit step runs the Check files and the changed tests that fit, ${#narrowed[@]} in all, and leaves to the wave's CI run the ${#own_left[@]} changed tests that don't: ${own_left[*]}."
   if [[ -n ${RISA_CHECK_STATE:-} ]]; then echo "$line" | tee -a "$RISA_CHECK_STATE/notes"; else echo "$line"; fi
 }
 say_cap() {
@@ -1338,7 +1350,10 @@ elif ((by_diff)); then
 elif ((wide)); then
   # The unit step ran the changed files' affected tests; the guard tests run here.
   only+=(--wide)
-  for f in ${guards[@]+"${guards[@]}"}; do only+=(--own "$f"); done
+  # A changed one past the hard limit (`own_left`) is left to CI's.
+  for f in ${guards[@]+"${guards[@]}"}; do
+    [[ " ${own_left[*]-} " == *" $f "* ]] || only+=(--own "$f")
+  done
 elif ((!${#unit[@]})) && [[ -n ${RISA_CHECK_STATE:-} && -s $RISA_CHECK_STATE/projects ]]; then
   # The hook ran: the projects it ran and passed aren't run again (RISA-1273).
   hook_ran=()

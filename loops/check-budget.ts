@@ -41,7 +41,9 @@
 // samples' rate. The files a check must run (the Check files and the changed tests, RISA-3932)
 // always count, then the rest in the order given while the sum fits: 37 files at
 // 11 s a file against a 7.3 s median were fitted 44-49 by the count alone and overran the 360 s cutoff.
-// `over` says the files it must run alone pass the limit.
+// `over` says the files it must run alone pass the limit. Past the cutoff they all run; past the
+// hard limit, which stops the check with no record (RISA-4640: 35 one-line changed tests, 27 done
+// at 1200 s, run again whole), the Check files run and `left` names the changed tests that don't fit.
 //
 // Load scaling: the 5-minute load now against the median load the samples
 // started at (15 when none recorded one), never below 1 and at most 3 times.
@@ -181,9 +183,11 @@ export function checkBudget(runs: Run[], query: BudgetQuery): Budget {
 
 /**
  * The test files a check picked, for filesThatFit (RISA-3839): `must`, run whatever the
- * load; `rest`, the changed tests, then those nearest the change first; `seconds`, ci/test-times.json's files table.
+ * load; `rest`, those nearest the change first; `seconds`, ci/test-times.json's files table.
+ * `checks`: how many of `must`, its first, are the slice's Check files, which run past the hard
+ * limit too; the others, its changed tests, only as far as they fit it (RISA-4640). None given: all of `must` runs.
  */
-export type Picks = { must: string[]; rest: string[]; seconds: Record<string, number> };
+export type Picks = { must: string[]; rest: string[]; seconds: Record<string, number>; checks?: number };
 
 /**
  * A test file's local seconds from CI's: its table seconds times RATE (the samples' local
@@ -207,7 +211,9 @@ export function localSeconds(seconds: Record<string, number>, rate: number): (fi
  * RISA-3535: 78 files at a load of 64 were stopped at the limit, and passed in 9 minutes
  * at 29); at least one. Given the picked files (RISA-3839), each costs
  * its own seconds (localSeconds) times the load scale: `must` all count, then `rest` in order
- * while the sum fits. `by` names the limit it fits; `over`, that `must` alone passes it. Null, so nothing shrinks, with too few
+ * while the sum fits. `by` names the limit it fits; `over`, that `must` alone passes it. With
+ * `checks`, a `must` passing the hard limit keeps the Check files, then the changed tests that
+ * fit it, the cheapest first (so the most of them), and `left` names the others; `limit` is then the hard one. Null, so nothing shrinks, with too few
  * samples that logged their files or a load that couldn't be read.
  */
 export function filesThatFit(
@@ -222,6 +228,7 @@ export function filesThatFit(
   limit: number;
   by: "hard" | "cutoff";
   over: boolean;
+  left: string[];
 } | null {
   if (!query.load || query.load <= 0) return null;
   const { rate, fixed, rated, scale } = checkBudget(runs, query);
@@ -231,18 +238,39 @@ export function filesThatFit(
   const fit = { rate, scale, limit, by } as const;
   const start = fixed * scale;
   if (!picks)
-    return { files: Math.max(1, Math.floor((limit - start) / (rate * scale))), ...fit, over: false };
+    return {
+      files: Math.max(1, Math.floor((limit - start) / (rate * scale))),
+      ...fit,
+      over: false,
+      left: [],
+    };
   const each = localSeconds(picks.seconds, rate);
   let spent = picks.must.reduce((sum, f) => sum + each(f) * scale, start);
   let files = picks.must.length;
   const over = spent > limit;
+  if (spent > query.ceiling && picks.checks !== undefined) {
+    const cost = (f: string) => each(f) * scale;
+    const own = picks.must.slice(picks.checks).sort((a, b) => cost(a) - cost(b));
+    let sum = picks.must.slice(0, picks.checks).reduce((t, f) => t + cost(f), start);
+    // With no Check file, one changed test runs whatever it costs: a check runs at least one.
+    const left = new Set(own.filter((f, i) => (sum += cost(f)) > query.ceiling && (i > 0 || picks.checks)));
+    if (left.size)
+      return {
+        files: files - left.size,
+        ...fit,
+        limit: query.ceiling,
+        by: "hard",
+        over,
+        left: picks.must.filter((f, i) => i >= picks.checks! && left.has(f)),
+      };
+  }
   for (const f of picks.rest) {
     const s = each(f) * scale;
     if (spent + s > limit) break;
     spent += s;
     files++;
   }
-  return { files: Math.max(1, files), ...fit, over };
+  return { files: Math.max(1, files), ...fit, over, left: [] };
 }
 
 /**
@@ -440,13 +468,14 @@ export function timeBySteps({
 if (isMain(import.meta.url)) {
   // node check-budget.ts --mode M --branch B [--log F] [--load L] [--steps S1,S2…] [--files N]
   //   [--expect 1 --worktree W] [--fit 1]
-  //   [--repo DIR --must "TESTS" --rest "TESTS"]
+  //   [--repo DIR --must "TESTS" --rest "TESTS" [--checks N]]
   //   --expect: print only the expected seconds (expectedSeconds), or an empty line.
   //   --fit: print only "<files> <seconds a file> <load scale> <limit> <hard|cutoff> <over>", the
   //   test files that fit the hard limit or the time gate's cutoff for the mode, the lower
   //   (filesThatFit), or an empty line. With --repo, --must and --rest: of those files, each at
   //   its own seconds in DIR's ci/test-times.json, the --must files first, then the --rest in order;
-  //   <over> 1 when the --must files alone pass the limit, else 0.
+  //   <over> 1 when the --must files alone pass the limit, else 0. With --checks, the first N of
+  //   --must being the Check files: then the changed tests past the hard limit, left to CI, if any.
   //   → "<budget> <silence>" on the first line, the description on the second, the
   //   basis for the hang message (budgetBasis) on the third.
   //   --steps: the steps the check will run (check-hook.sh --steps); empty or none: any.
@@ -512,11 +541,20 @@ if (isMain(import.meta.url)) {
       const words = (v: string | undefined) => (v ?? "").split(/\s+/).filter(Boolean);
       const picks =
         opt.repo !== undefined
-          ? { must: words(opt.must), rest: words(opt.rest), seconds: testSeconds(opt.repo, () => {}) }
+          ? {
+              must: words(opt.must),
+              rest: words(opt.rest),
+              seconds: testSeconds(opt.repo, () => {}),
+              checks: num(opt.checks, null) ?? undefined,
+            }
           : null;
       const f = filesThatFit(runs, query, cutoff, picks);
       console.log(
-        f ? `${f.files} ${f.rate.toFixed(1)} ${f.scale.toFixed(2)} ${f.limit} ${f.by} ${f.over ? 1 : 0}` : "",
+        f
+          ? [f.files, f.rate.toFixed(1), f.scale.toFixed(2), f.limit, f.by, f.over ? 1 : 0, ...f.left].join(
+              " ",
+            )
+          : "",
       );
       process.exit(0);
     });
