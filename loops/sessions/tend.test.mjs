@@ -239,6 +239,29 @@ describe("tend through the front door", () => {
     HUB_TEST,
   );
 
+  it("tend --json reads its two mailboxes with no node process started for them (RISA-4586)", async () => {
+    const from = { project: "demo-app", machine: "studio", session: "coordinator" };
+    const box = join(loops, ".messages-to", "tender");
+    await fileHere(main, [{ dir: box, message: { from, to: "demo-app", text: "Check the lanes" } }], env);
+    await send(REPORT);
+    liveTender();
+    liveCoordinator();
+    // Every node start, the front door's own too, logs its script.
+    const log = join(main, "nodes.log");
+    const preload = join(main, "node-log.mjs");
+    writeFileSync(
+      preload,
+      'import { appendFileSync } from "node:fs";\n' +
+        "appendFileSync(process.env.NODE_LOG, `${process.argv[1]}\\n`);\n",
+    );
+    env.NODE_LOG = log;
+    env.NODE_OPTIONS = `${env.NODE_OPTIONS ?? ""} --import ${preload}`;
+    expect(json().items.map((i) => i.step)).toEqual(["file", "read"]);
+    const started = readFileSync(log, "utf8").trim().split("\n");
+    expect(started.filter((s) => !/\/(commands\/cli|sessions\/tend)\.ts$/.test(s))).toEqual([]);
+    expect(started.length).toBeGreaterThan(0);
+  });
+
   it("with no inbox store configured tend prints no ingest item and exits 0", async () => {
     const [r, out] = await Promise.all([runBeside([]), jsonBeside()]);
     expect(r.status, r.stderr).toBe(0);
