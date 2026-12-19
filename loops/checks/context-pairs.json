@@ -79,7 +79,7 @@
     "store -> asks": 7,
     "store -> checks": 4,
     "store -> commands": 1,
-    "store -> config": 49,
+    "store -> config": 50,
     "store -> cost": 1,
     "store -> dispatch": 2,
     "store -> fleet": 25,
