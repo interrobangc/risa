@@ -6,7 +6,7 @@
 // and its fetched clone are written once, each case taking a copy (RISA-4433: its two writes were
 // twenty git calls a case). The two pickup cases file into a mailbox of files, so they stay on
 // files (marked); the --sent cases touch no mailbox.
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { cloneName } from "../../backlog/inbox-store-read.ts";
@@ -14,7 +14,7 @@ import { storeFor } from "../../backlog/inbox-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { HubDown } from "../store/hub-db.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
-import { MARKER_FILE, markerText } from "../store/live-backend.ts";
+import { HUB_STATE, MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { sentList } from "./message.ts";
 import { PICKUP_DOWN_SEC, PICKUP_SEC, nextPassSec, pickupPass, watchLockOf } from "./message-pickup.ts";
 import { listMessages, mailboxDir } from "./messages.ts";
@@ -151,11 +151,21 @@ describe("risa messages with no pickup watcher", () => {
     down = true;
     expect((await pass())?.hubDown).toBe(true);
     expect(err.length).toBeGreaterThan(filed);
-    // Quiet after its first line, the shared hub state still says down: the pass says so again.
+    // One outage, said once: in the quiet period, and past it with the hub asked again (RISA-4183).
+    const past = () => rmSync(join(p.stateDir, HUB_STATE), { force: true });
     const said = err.length;
     expect((await pass())?.hubDown).toBe(true);
-    expect(err.length).toBeGreaterThan(said);
+    expect((await pass())?.hubDown).toBe(true);
+    expect(err.length).toBe(said);
     expect(listMessages(mailboxDir(p.main)).map((m) => m.storeId)).toEqual(["beta-1-bbbbbb"]);
+    // Again only after a recovery.
+    past();
+    down = false;
+    expect((await pass())?.hubDown).toBeFalsy();
+    const back = err.length;
+    down = true;
+    expect((await pass())?.hubDown).toBe(true);
+    expect(err.length).toBeGreaterThan(back + 1);
   });
 
   // file form: goes with direct-messaging-5 (a pickup into a mailbox of files: the fake hub serves
