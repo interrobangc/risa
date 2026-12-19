@@ -21,7 +21,7 @@ import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { alive, removeTemp, runShort, tempDir } from "../test-support/test-temp.mjs";
 import { codexSpecFile } from "./headless.ts";
 
-vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
 const LOOPS_COPY = {
   roots: [

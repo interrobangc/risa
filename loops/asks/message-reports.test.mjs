@@ -15,7 +15,7 @@ import { childEnv } from "../test-support/test-env.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
-vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 // The CLI's node starts, and the hub children they run, share one compile cache (RISA-4572).
 const compileCache = useCompileCache();
 

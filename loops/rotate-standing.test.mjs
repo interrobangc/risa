@@ -22,8 +22,8 @@ import {
   useRotateRepo,
 } from "./test-support/rotate-fixture.mjs";
 
-// The limits follow the load as this file starts, not only as the run did (RISA-994).
-vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+// The hook limit follows the load as this file starts, not only as the run did (RISA-994).
+vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 useRotateRepo();
 
 describe("pnpm prd rotate on a standing topic (RISA-952)", () => {

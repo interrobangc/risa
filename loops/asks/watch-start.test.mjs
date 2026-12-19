@@ -13,10 +13,8 @@ import { runInboxHook } from "../sessions/inbox-record.ts";
 import { runSliceHook } from "../sessions/slice-context.ts";
 import { processOf, writeRecord } from "../sessions/sessions.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
-
-vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout) });
 
 /** @type {string} */ let root;
 let n = 0;

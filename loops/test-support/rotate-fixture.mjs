@@ -453,9 +453,8 @@ export const SETTINGS = expect.stringMatching(/^\{.*"disableClaudeAiConnectors":
 /** session.sh's allow flag for a backlog-kind session's usual commands, its first argument (RISA-2678). */
 export const BACKLOG_ALLOWED = expect.stringMatching(/^--allowedTools=Bash\(risa \*\),/);
 
-/** A rotate --self test file's limits: they follow the load as the file starts, not only as the run did (RISA-994). */
-const rotateSelfLimits = () =>
-  vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+/** A rotate --self test file's hook limit: it follows the load as the file starts, not only as the run did (RISA-994). */
+const rotateSelfLimits = () => vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 /**
  * A test that failed or timed out leaves its stub sessions running, and they write the shared
  * state folder (ready, rotate.out) under the next test's feet: a cascade of false failures. End

@@ -27,7 +27,7 @@ import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { removeTemp, runShort, tempDir } from "../test-support/test-temp.mjs";
 import { HELPER_SESSION } from "./base.ts";
 
-vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
 const SESSION_ID = "cefb5bdd-937a-4c2e-9b1d-5f0a7e3c2d18";
 
