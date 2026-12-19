@@ -80,7 +80,6 @@ import {
   mainCheckout,
   newId,
   readRecord,
-  runnerCmdOf,
   spawnRunner,
   unknownOption,
   writeRecord,
@@ -627,7 +626,7 @@ export function startAgent(args: string[], env: Record<string, string | undefine
   return id;
 }
 
-/** The runner for an agent record: the launch, then the poll for its result or end. */
+/** The runner for an agent record, its start already written (`supervise`): the launch, then the poll for its result or end. */
 export function superviseAgent(record: JobRecord, env: Record<string, string | undefined>) {
   const id = record.id;
   const dir = jobsDir(env, process.cwd());
@@ -637,7 +636,6 @@ export function superviseAgent(record: JobRecord, env: Record<string, string | u
     process.exit(0);
   };
   const say = (line: string) => writeFileSync(log, `${line}\n`, { flag: "a" });
-  writeRecord(dir, { ...record, runnerPid: process.pid, runnerCmd: runnerCmdOf(id) });
   const cwd = record.cwd && existsSync(record.cwd) ? record.cwd : process.cwd();
   const sessions = sessionsDirOf(env, cwd);
   const poll = Math.max(1, Number(env.RISA_JOB_POLL_MS) || 1000);
