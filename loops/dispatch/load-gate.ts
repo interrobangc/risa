@@ -159,20 +159,47 @@ export function parseLoad(text: unknown): number | null {
   return nums.length >= 2 ? nums[1] : nums[0];
 }
 
-/** The gate on this machine: the load from RISA_LOAD_FILE, else the OS; DIR: the checkout a check runs in. */
-export function readLoadGate(env: Env = process.env, dir: string = process.cwd()): Gate {
-  let load: number | null;
+/** The load loadScale starts above, and the most it scales by. */
+export const REF_LOAD = 15;
+export const MAX_LOAD_SCALE = 3;
+
+/**
+ * How much a limit grows for the load: the load against a reference one, never below 1
+ * and at most maxScale times; 1 for a load that is missing or not a positive number.
+ * vitest.config.mjs scales its test and hook limits by it too (test-limits.mjs), and
+ * job.ts the wait for a runner's start (startLimit).
+ */
+export function loadScale(
+  load: number | string | null | undefined,
+  ref: number = REF_LOAD,
+  maxScale: number = MAX_LOAD_SCALE,
+): number {
+  const l = Number(load);
+  if (load === null || load === undefined || load === "" || !Number.isFinite(l) || l <= 0) return 1;
+  return Math.min(maxScale, Math.max(1, l / ref));
+}
+
+/** This machine's 5-minute load, from RISA_LOAD_FILE, else the OS; null when unreadable. */
+export function readLoad(env: Env = process.env): number | null {
   if (env.RISA_LOAD_FILE) {
     try {
-      load = parseLoad(readFileSync(env.RISA_LOAD_FILE, "utf8"));
+      return parseLoad(readFileSync(env.RISA_LOAD_FILE, "utf8"));
     } catch {
-      load = null;
+      return null;
     }
-  } else {
-    const l: number = loadavg()[1];
-    load = Number.isFinite(l) ? l : null;
   }
-  return loadGate({ load, cores: availableParallelism(), env, estimate: checkEstimate(env, dir) });
+  const l: number = loadavg()[1];
+  return Number.isFinite(l) ? l : null;
+}
+
+/** The gate on this machine: the load from RISA_LOAD_FILE, else the OS; DIR: the checkout a check runs in. */
+export function readLoadGate(env: Env = process.env, dir: string = process.cwd()): Gate {
+  return loadGate({
+    load: readLoad(env),
+    cores: availableParallelism(),
+    env,
+    estimate: checkEstimate(env, dir),
+  });
 }
 
 // The workers' share (RISA-2837): each check's Vitest run sized its pool alone (testWorkers in

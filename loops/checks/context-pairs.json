@@ -11,7 +11,7 @@
     "checks -> commands": 8,
     "checks -> config": 30,
     "checks -> cost": 1,
-    "checks -> dispatch": 2,
+    "checks -> dispatch": 3,
     "checks -> landing": 3,
     "checks -> prompts": 4,
     "checks -> store": 3,
