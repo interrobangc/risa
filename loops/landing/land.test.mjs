@@ -33,6 +33,23 @@ const landCase = useLandCases(() => {});
 const setup = (context) => ({ ...landCase(context), expect: context.expect });
 
 /**
+ * A node on the landing's PATH that logs each codex-review.ts run, or does SAYS in its place
+ * (RISA-4678: a landing starts it once a PR read).
+ * @param {{ root: string }} c @param {string} [says]
+ * @returns {() => number} the runs so far
+ */
+const verdictRuns = ({ root }, says = "") => {
+  const log = join(root, "verdicts.log");
+  writeFileSync(log, "");
+  writeFileSync(
+    join(root, "bin", "node"),
+    `#!/bin/bash\n[[ $1 != */codex-review.ts ]] || { echo run >> "${log}"; ${says || ":"}; }\nexec "${process.execPath}" "$@"\n`,
+  );
+  chmodSync(join(root, "bin", "node"), 0o755);
+  return () => readFileSync(log, "utf8").split("\n").length - 1;
+};
+
+/**
  * BODY run in a shell that has lib.sh, async, so the cases beside it go on.
  * @param {{ repo: string }} c @param {string} body
  * @returns {Promise<{ status: unknown, stdout: string }>}
@@ -167,7 +184,9 @@ describe.concurrent("land.sh on the PR path", () => {
       const { expect, git, commit, landWith } = c;
       const reviewed = reviewedThenSynced(c);
       const tip = git("rev-parse", "prd/throwaway-x");
+      const runs = verdictRuns(c);
       const r = await landWith(reviewedClean(reviewed), "--force", "--by-user");
+      expect(runs()).toBe(1);
       expect(r.stdout).toContain(`codex: clean on ${tip.slice(0, 7)} (carried from ${reviewed.slice(0, 7)}`);
       expect(r.stdout).toContain(`--match-head-commit ${tip}`);
       expect(r.status).toBe(0);
@@ -181,6 +200,19 @@ describe.concurrent("land.sh on the PR path", () => {
       );
     },
   );
+
+  it("refuses when the verdict's run fails or prints nothing", TWO_LANDINGS, async (context) => {
+    const c = setup(context);
+    c.branch({ "web/b.ts": "2" });
+    const clean = reviewedClean(c.git("rev-parse", "prd/throwaway-x"));
+    for (const says of ["exit 1", "exit 0"]) {
+      const runs = verdictRuns(c, says);
+      const r = await c.landWith(clean, "--force", "--by-user");
+      c.expect(r.status, says).toBe(1);
+      c.expect(runs(), says).toBe(1);
+      c.expect(r.stdout, says).not.toContain("--match-head-commit");
+    }
+  });
 });
 
 // RISA-3669: a code PR whose head is behind the local tip (a review fix merged after
@@ -302,8 +334,10 @@ esac
   it("waits for a review running on the tip, unasked, and lands on its clean verdict", async (context) => {
     const c = setup(context);
     const tip = runningHead(c);
+    const runs = verdictRuns(c);
     const { r, reviews } = await landStale(c, "clean", WAIT);
     c.expect(r.status, r.stdout + r.stderr).toBe(0);
+    c.expect(runs()).toBe(2); // the PR's read and the one after the review
     c.expect(reviews).toEqual(["prd/throwaway-x --wait 1"]);
     c.expect(r.stdout).toContain(`--match-head-commit ${tip}`);
   });
