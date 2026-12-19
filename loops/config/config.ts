@@ -81,6 +81,13 @@ export const neverHot = (config?: Config): readonly string[] => [...NEVER_HOT, .
 export const liveHot = (hot: readonly string[] = [], never: readonly string[] = NEVER_HOT): string[] =>
   hot.filter((h) => !never.some((n) => h === n || h.startsWith(n.endsWith("/") ? n : `${n}/`)));
 
+/**
+ * The PR types `codexReview` switches (RISA-4567): a topic's wave, a fix topic's (a `standing`
+ * row) and a hotfix. The machine config's key has the same shape; landing/codex-types.ts reads both.
+ */
+export const CODEX_REVIEW_TYPES = ["topic", "fixTopic", "hotfix"] as const;
+export type CodexReviewType = (typeof CODEX_REVIEW_TYPES)[number];
+
 /** An id prefix (B, RISA, R2): the loader's type and backlogIds both test it with this. */
 const ID_PREFIX = /^[A-Z][A-Z0-9]*$/;
 
@@ -323,6 +330,11 @@ export const SHAPE: [string, string][] = [
   // The model the dispatcher gives a lander topic's orchestrator (fix-lander, RISA-1884;
   // dispatch/lander-model.ts): over the machine's `sessions.landerModel`; none and neither: opus.
   ["lander.model", "text?"],
+  // Which PR types ask for a Codex review, each on unless set here or in the machine config's
+  // `codexReview` (this one wins, type by type; landing/codex-types.ts).
+  ["codexReview.topic", "flag?"],
+  ["codexReview.fixTopic", "flag?"],
+  ["codexReview.hotfix", "flag?"],
   // A service the project runs on a machine that opts in (config/service-config.ts, ~/.risa/services.json):
   // its command (required in a declared service, which config/service-config.ts checks), its health
   // check, the prechecks it waits on, its env lines (`NAME=template`, with {port}, {origin},
