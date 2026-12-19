@@ -7,6 +7,9 @@
 //     `chars` (never inside a character) with no NUL or lone surrogate, which jsonb refuses. It reads the JSONL backwards, `chunk` bytes at a time and no more than
 //     `maxBytes`, so a long transcript costs only its tail. It never throws: a missing
 //     or unreadable file is [], the unreadable one with a line to `log`.
+//   - loginSigns(file): what the last MIB of a Claude transcript says of its account's login,
+//     { refusedAt, goodAt } in ms, each null when unseen: the latest `authentication_failed` API
+//     error line, and the latest prompt or tool result the API answered after it was sent.
 //   - transcriptTurns(file, { from, format, maxBytes, log }) (offload-hub-turns-2): the turns
 //     after byte offset FROM, { turns: [{ run, role, text, at }], end }, END the offset just
 //     past the last whole line read (a half-written last line is left for the next read; FROM
@@ -167,6 +170,48 @@ export function transcriptTail(
     if (error?.code !== "ENOENT") log(`transcript tail: ${file}: ${error?.message ?? error}`);
     return [];
   }
+}
+
+export type LoginSigns = { refusedAt: number | null; goodAt: number | null };
+
+/** FILE's login signs. Throws when it can't be read. */
+export function loginSigns(file: string): LoginSigns {
+  const fd = openSync(file, "r");
+  let lines: string[];
+  try {
+    const { size } = fstatSync(fd);
+    const buffer = Buffer.alloc(Math.min(size, MIB));
+    const got = readSync(fd, buffer, 0, buffer.length, size - buffer.length);
+    lines = buffer.subarray(0, got).toString("utf8").split("\n");
+  } finally {
+    closeSync(fd);
+  }
+  const signs: LoginSigns = { refusedAt: null, goodAt: null };
+  let sent: number | null = null;
+  let answer: unknown = null;
+  for (const line of lines) {
+    let v: any;
+    try {
+      v = JSON.parse(line);
+    } catch {
+      // fallback: a line the read cut, or one still being written, says nothing
+      continue;
+    }
+    if (!v || typeof v !== "object" || v.isSidechain) continue;
+    const at = Date.parse(v.timestamp);
+    if (Number.isNaN(at)) continue;
+    if (v.type === "user") sent = at;
+    if (v.type !== "assistant") continue;
+    if (v.isApiErrorMessage) {
+      if (v.error === "authentication_failed") signs.refusedAt = at;
+      continue;
+    }
+    if (v.message?.model === "<synthetic>" || typeof v.message?.id !== "string") continue;
+    // A message's later blocks can follow a tool result its own request never carried.
+    if (v.message.id !== answer && sent !== null) signs.goodAt = sent;
+    answer = v.message.id;
+  }
+  return signs;
 }
 
 /** One turn of transcriptTurns: RUN the tool's own session or thread id. */

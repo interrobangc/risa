@@ -1,11 +1,14 @@
 // The dispatcher's login check (login-check.ts, RISA-4269): a logged-out account is passed over,
 // its lanes leave it, and one question a machine asks for the login. Every account, session and
 // topic is fictional; `claude` and `codex` are stubs.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { answerAsk, createAsk, getAsk } from "../asks/asks.ts";
 import { headroomAccount, laneAccountStep, usableTarget } from "../config/account.ts";
+import { noteLogin } from "../cost/login-refusals.ts";
+import { runStopFailure } from "../cost/usage.ts";
+import { tenderFacts } from "../fleet/state-tender.ts";
 import { pick } from "./dispatch-pick.ts";
 import { laneAccountsTick, startAccountOf } from "./lanes.ts";
 import { LOGGED_IN, forgetLogins, loggedInEnv, loginAsks, loginsOf, startHeld } from "./login-check.ts";
@@ -205,32 +208,32 @@ describe("the logins of a tick", () => {
   });
 });
 
-describe("the login question", () => {
-  /** One dispatcher's step over W; its asks in the folder ASKS. */
-  const stepper = (/** @type {ReturnType<typeof world>} */ w, asks = w.p.asks) => {
-    const told = /** @type {string[]} */ ([]);
-    const filed = /** @type {string[]} */ ([]);
-    let fails = false;
-    mkdirSync(asks, { recursive: true });
-    const step = (/** @type {number} */ now = NOW) =>
-      loginAsks(w.read(now), {
-        asks,
-        env: w.env,
-        now,
-        machine: "quay",
-        sessions: (l) => (l.name === "harbor" ? ["prd-dawn"] : []),
-        file: (text, options) => {
-          if (fails) return null;
-          const { id } = createAsk(asks, { kind: "question", topic: "login", text, options, waits: true });
-          filed.push(id);
-          return id;
-        },
-        tell: (t) => told.push(t),
-        out: () => {},
-      });
-    return { step, told, filed, asks, fail: (/** @type {boolean} */ v) => (fails = v) };
-  };
+/** One dispatcher's step over W; its asks in the folder ASKS. */
+const stepper = (/** @type {ReturnType<typeof world>} */ w, asks = w.p.asks) => {
+  const told = /** @type {string[]} */ ([]);
+  const filed = /** @type {string[]} */ ([]);
+  let fails = false;
+  mkdirSync(asks, { recursive: true });
+  const step = (/** @type {number} */ now = NOW) =>
+    loginAsks(w.read(now), {
+      asks,
+      env: w.env,
+      now,
+      machine: "quay",
+      sessions: (l) => (l.name === "harbor" ? ["prd-dawn"] : []),
+      file: (text, options) => {
+        if (fails) return null;
+        const { id } = createAsk(asks, { kind: "question", topic: "login", text, options, waits: true });
+        filed.push(id);
+        return id;
+      },
+      tell: (t) => told.push(t),
+      out: () => {},
+    });
+  return { step, told, filed, asks, fail: (/** @type {boolean} */ v) => (fails = v) };
+};
 
+describe("the login question", () => {
   it("is asked once a machine, names the login line and the stuck sessions, and closes itself", () => {
     const w = world();
     w.logins["/acct/harbor"] = false;
@@ -294,5 +297,138 @@ describe("the login question", () => {
     s.fail(false);
     s.step();
     expect(s.filed).toHaveLength(1);
+  });
+});
+
+describe("an account refused while its status reads logged in (RISA-4275, RISA-4276)", () => {
+  /** harbor's session PRD-DAWN stops on ERROR at NOW. */
+  const stops = (/** @type {ReturnType<typeof world>} */ w, /** @type {string} */ error, now = NOW) =>
+    runStopFailure(
+      JSON.stringify({ hook_event_name: "StopFailure", session_id: "fictional", error }),
+      {
+        ...w.env,
+        CLAUDE_CONFIG_DIR: "/acct/harbor",
+        RISA_SESSIONS_DIR: w.p.sessions,
+        RISA_SESSION_NAME: "prd-dawn",
+        RISA_SESSION_PID: "99999999",
+      },
+      now,
+    );
+  const out = (/** @type {ReturnType<typeof world>} */ w) => [...w.read().loggedOut];
+
+  it.each(["authentication_failed", "billing_error"])("%s holds it and asks once", (error) => {
+    const w = world();
+    const s = stepper(w);
+    stops(w, error);
+    stops(w, error, NOW + 1000);
+    expect(out(w)).toEqual(["harbor"]);
+    for (let i = 1; i < 4; i++) s.step(NOW + i * 600_000);
+    expect(s.filed).toHaveLength(1);
+    expect(getAsk(s.asks, s.filed[0])?.doneAt).toBeFalsy();
+  });
+
+  it("a rate limit only stalls the session", () => {
+    const w = world();
+    expect(stops(w, "rate_limit")).toBe(true);
+    expect(out(w)).toEqual([]);
+  });
+
+  it("the answer clears it, and a refusal after the answer is asked about again", () => {
+    const w = world();
+    const s = stepper(w);
+    stops(w, "authentication_failed", Date.now() - 60_000);
+    s.step();
+    answerAsk(s.asks, s.filed[0], LOGGED_IN);
+    s.step();
+    expect(out(w)).toEqual([]);
+    for (let i = 0; i < 2; i++) s.step(Date.now() + 60_000);
+    expect(s.filed).toHaveLength(1);
+
+    stops(w, "authentication_failed", Date.now() + 120_000);
+    s.step(Date.now() + 130_000);
+    expect(s.filed).toHaveLength(2);
+    // Refused once more after this answer, before a tick read it.
+    answerAsk(s.asks, s.filed[1], LOGGED_IN);
+    stops(w, "authentication_failed", Date.now() + 180_000);
+    for (let i = 0; i < 2; i++) s.step(Date.now() + 190_000);
+    expect(out(w)).toEqual(["harbor"]);
+    expect(s.filed).toHaveLength(3);
+  });
+
+  /** The tender's scan over one session, its transcript in the home's own account folder. */
+  const tended = () => {
+    const w = world({ accounts: undefined });
+    const dir = join(w.env.HOME, ".claude", "projects", "-fictional");
+    mkdirSync(dir, { recursive: true });
+    const transcript = join(dir, "dawn.jsonl");
+    const iso = (/** @type {number} */ at) => new Date(at).toISOString();
+    const add = (/** @type {Record<string, any>[]} */ ...lines) =>
+      appendFileSync(transcript, lines.map((l) => `${JSON.stringify(l)}\n`).join(""));
+    const user = (/** @type {number} */ at) =>
+      add({ type: "user", timestamp: iso(at), message: { content: "set sail" } });
+    const text = [{ type: "text", text: "a line" }];
+    const refused = (/** @type {number} */ at) =>
+      add({
+        type: "assistant",
+        timestamp: iso(at),
+        isApiErrorMessage: true,
+        error: "authentication_failed",
+        message: { id: `e${at}`, model: "<synthetic>", content: text },
+      });
+    const good = (/** @type {number} */ at) =>
+      add({
+        type: "assistant",
+        timestamp: iso(at),
+        message: { id: `m${at}`, model: "model-test", content: text },
+      });
+    // A fresh cache each scan: a tender just restarted.
+    const scan = () =>
+      tenderFacts({
+        env: w.env,
+        machine: /** @type {any} */ ({ repos: [{ path: w.main }] }),
+        sessions: () => [],
+        accounts: () => [],
+        activity: () => [{ name: "prd-dawn", transcript }],
+        log: () => {},
+      });
+    const held = () => {
+      forgetLogins();
+      const run = () => JSON.stringify({ loggedIn: true });
+      return loginsOf(w.main, { env: w.env, now: NOW, run })?.of("prd").out;
+    };
+    const clear = (/** @type {number} */ at) => noteLogin(w.env, null, { goodAt: at });
+    return { user, refused, good, scan, held, clear };
+  };
+
+  it("the transcript's line alone holds it until a later prompt is answered, and never raises it again", () => {
+    const t = tended();
+    t.user(NOW - 5000);
+    t.refused(NOW);
+    t.scan();
+    expect(t.held()).toBe(true);
+    // An answer to a prompt sent before the refusal proves nothing.
+    t.good(NOW + 1000);
+    t.scan();
+    expect(t.held()).toBe(true);
+    t.user(NOW + 2000);
+    t.scan();
+    expect(t.held()).toBe(true);
+    t.good(NOW + 3000);
+    t.scan();
+    expect(t.held()).toBe(false);
+    t.scan();
+    expect(t.held()).toBe(false);
+    t.refused(NOW + 4000);
+    t.scan();
+    expect(t.held()).toBe(true);
+  });
+
+  it("the same line after the answer's clear doesn't raise it again", () => {
+    const t = tended();
+    t.refused(NOW);
+    t.scan();
+    t.clear(NOW + 1000);
+    t.scan();
+    expect(t.held()).toBe(false);
   });
 });
