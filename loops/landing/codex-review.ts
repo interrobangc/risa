@@ -65,9 +65,10 @@
 // the head); any other open thread, a declined or current one, is replied to
 // and resolved before the verdict is clean; replies alone don't clear it.
 //
-//   node codex-review.ts [file] [--line|--text] [--repo=<dir> --trunk=<ref>] [--docs=<regex>]
+//   node codex-review.ts [file] [--line|--text|--fields] [--repo=<dir> --trunk=<ref>] [--docs=<regex>]
 //     the PR's JSON on stdin when no file; prints the verdict as JSON (--line:
-//     one line; --text: the line and the findings, for people). With --repo
+//     one line; --text: the line and the findings, for people; --fields: the
+//     head, the state, the URL and then --line's, for land.sh). With --repo
 //     and --trunk (a checkout holding the PR's commits, and dev's ref there) a
 //     clean verdict may carry over dev merges.
 import { execFileSync } from "node:child_process";
@@ -1253,6 +1254,11 @@ export function verdictText(v: Verdict): string {
   return lines.join("\n");
 }
 
+/** The head, the state and the URL, a line each (empty when unknown), then verdictLine's. */
+export function verdictFields(v: Verdict): string {
+  return [v.headSha ?? "", v.state, v.url ?? "", verdictLine(v)].join("\n");
+}
+
 if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);
   const file = args.find((a: string) => !a.startsWith("--"));
@@ -1265,5 +1271,6 @@ if (isMain(import.meta.url)) {
   });
   if (args.includes("--line")) console.log(verdictLine(v));
   else if (args.includes("--text")) console.log(verdictText(v));
+  else if (args.includes("--fields")) console.log(verdictFields(v));
   else console.log(JSON.stringify(v, null, 2));
 }

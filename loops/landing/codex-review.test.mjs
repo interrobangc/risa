@@ -13,7 +13,7 @@
 // threads' page saying there's another (built by hand). The carry rule runs against a
 // throwaway repository, with PR states built by hand in the same shape.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CI_LIST_KEYS } from "../config/config.ts";
@@ -32,6 +32,7 @@ import {
   noEnvironmentAt,
   outOfCreditsAt,
   verdict,
+  verdictFields,
   verdictLine,
   verdictText,
   withTestTimes,
@@ -42,6 +43,10 @@ import { tempDir, testTempDir } from "../test-support/test-temp.mjs";
 const CLI = new URL("./codex-review.ts", import.meta.url).pathname;
 const path = (name) => new URL(`../codex-review.fixtures/${name}.json`, import.meta.url).pathname;
 const fixture = (name) => JSON.parse(readFileSync(path(name), "utf8"));
+
+const FIXTURES = readdirSync(new URL("../codex-review.fixtures/", import.meta.url))
+  .filter((f) => f.endsWith(".json"))
+  .map((f) => f.slice(0, -".json".length));
 
 const FIRST = "b131ab720eb31e4ef73c65ccd8e0862246f7cd5d";
 const FIXED = "27837955ea07d283b98e0cc3828f12e8fc4b27f5";
@@ -331,6 +336,16 @@ describe("codex-review verdict", () => {
     expect(JSON.parse(run()).state).toBe("findings");
     expect(run("--line")).toBe("codex: 2 open findings on b131ab7\n");
     expect(run("--text")).toContain("thread PRRT_kwDOVx-WLM66Riu7");
+    expect(run("--fields")).toBe(
+      `${FIRST}\nfindings\nhttps://github.com/example/project/pull/7\n${run("--line")}`,
+    );
+  });
+
+  it.each(FIXTURES)("gives the head, state, URL and line of %s in one answer (RISA-4678)", (name) => {
+    const v = verdict(fixture(name));
+    const [head, state, url, ...line] = verdictFields(v).split("\n");
+    expect({ head, state, url }).toEqual({ head: v.headSha, state: v.state, url: v.url });
+    expect(line.join("\n")).toBe(verdictLine(v));
   });
 });
 

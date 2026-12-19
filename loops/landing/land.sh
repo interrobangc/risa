@@ -2576,19 +2576,21 @@ if [[ -z $number ]]; then
   fi
 fi
 [[ -n $number ]] || { refuse_cause=gh; die "no open PR from $branch into $trunk: open it with \`${prd_cmd} pr $what\`"; }
-# pr_read_head POLL WHAT → raw, v, head, state and url from PR #number (dying with
+# pr_read_head POLL WHAT → head, state, url and line (Codex's verdict in a line) from PR
+# #number, in one codex-review.ts run a read (RISA-4678), never kept for the next (dying with
 # WHAT, cause gh, when gh can't read it). Just after a push (land_sync's, or the head push
 # below), GitHub may still name the old head for a moment: with POLL set it reads
 # again, up to 5 more times RISA_LAND_HEAD_SLEEP seconds apart (2; the tests' 0),
 # until the head is the tip (RISA-1530, RISA-1612).
 pr_read_head() {
-  local tries=0 fields
+  local tries=0 raw fields
   while :; do
     raw=$(pr_state "$number") || { refuse_cause=gh; die "$2"; }
-    v=$(node "$(dirname "$0")/codex-review.ts" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" <<< "$raw")
-    # The three fields in one node start, a line each.
-    fields=$(node -e 'const v = JSON.parse(require("fs").readFileSync(0, "utf8")); for (const k of process.argv.slice(1)) console.log(String(v[k] ?? ""))' headSha state url <<< "$v")
-    { read -r head; read -r state; read -r url; } <<< "$fields" || true
+    # A failed run stops the landing here (set -e), and so does one that printed no verdict.
+    fields=$(node "$(dirname "$0")/codex-review.ts" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" --fields <<< "$raw")
+    [[ $fields == *$'\n'*$'\n'*$'\n'?* ]] || { refuse_cause=codex; die "codex-review.ts printed no verdict on PR #$number: nothing landed"; }
+    { read -r head; read -r state; read -r url; } <<< "$fields"
+    line=${fields#*$'\n'*$'\n'*$'\n'} # the rest: a git error in it can span lines
     [[ $head != "$tip" && -n $1 && $tries -lt 5 ]] || break
     tries=$((tries + 1))
     sleep "${RISA_LAND_HEAD_SLEEP:-2}"
@@ -2638,7 +2640,6 @@ pr_ready() {
     [[ $head == "$tip" ]] ||
       die "PR #$number's head is ${head:0:7} after the push, not $branch's local tip ${tip:0:7}: nothing landed; run land again"
   fi
-  line=$(node "$(dirname "$0")/codex-review.ts" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" --line <<< "$raw")
   # A topic wave's code review is read first: with none, it refuses here, naming the round,
   # with no wait for Codex.
   [[ -z $topic_wave || $state == clean ]] || code_gate
@@ -2745,7 +2746,6 @@ rereview_synced() {
   [[ $head == "$tip" ]] || refuse_cause=stale-head
   [[ $head == "$tip" ]] ||
     die "PR #$number's head moved to ${head:0:7} while Codex reviewed $branch's tip ${tip:0:7}: nothing landed; find out why, then land again"
-  line=$(node "$(dirname "$0")/codex-review.ts" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" --line <<< "$raw")
   [[ $state != clean ]] || return 0
   # No review is coming: a topic wave's code review lands it (pr_ready).
   if [[ $code_row == topic ]] && codex_cannot; then return 0; fi
