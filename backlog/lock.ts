@@ -212,11 +212,12 @@ export function withLock<T>(lockDir: string, fn: () => T, opts: LockOpts = {}): 
       if (takeStale(lockDir, opts)) break;
     }
     const waited = Date.now() - start;
-    if (waited > waitMs) throw lockedError(opts.Error ?? Error, lockDir, opts.what ?? "backlog");
+    // Told before the give-up: on a loaded machine one sleep can pass both.
     if (!told && waited > Math.min(NOTICE_MS, waitMs / 2)) {
       told = true;
       opts.onWait?.();
     }
+    if (waited > waitMs) throw lockedError(opts.Error ?? Error, lockDir, opts.what ?? "backlog");
     sleep(150);
   }
   try {
