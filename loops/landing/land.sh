@@ -156,16 +156,20 @@
 # such error it first reads the PR, and a PR GitHub merged despite its error is
 # landed, never merged twice (RISA-2103). Any other error stops at once.
 # A topic wave (a prd/ branch whose registry row isn't `standing`, its diff not
-# Markdown only; no registry or no row counts as a topic) lands on its code review
-# instead of Codex (code_gate; landing/land-skeptic.ts code): a `go` or `override` recorded
+# Markdown only; no registry or no row counts as a topic) lands on its code review,
+# beside Codex's verdict (code_gate; landing/land-skeptic.ts code): a `go` or `override` recorded
 # for its tip, or a go on an older tip with only trunk merges and docs commits since.
 # It is checked before the queue and again in skeptic_report, the pre-merge point
 # every path reaches; --by-user passes it, noted in the report; a refusal (cause
 # code-review) names the review to run. Its PR head, when it isn't the local tip,
 # is pushed (never forced) as under --no-review. A row that can't be read: the
 # branch lands on a code go for its tip or a clean Codex verdict, and says which.
-# A `standing` row's branch and a hotfix/ branch keep Codex's gate, and fall back to
-# that code review when Codex is out of credits (credits_gate).
+# Which PR types wait for Codex's clean verdict is `codexReview`'s (codex-type.sh,
+# codex_asked; every type by default, RISA-4567). A topic wave whose type is off, or whose
+# Codex is out of credits or has no environment, lands on its code review alone, with no
+# --no-review. A `standing` row's branch and a hotfix/ branch fall back to that code
+# review when their type is off, or under --no-review when Codex is out of credits
+# (credits_gate).
 #
 # After a merge of a prd/ or hotfix/ branch whose diff isn't Markdown only, land
 # writes to-test/<date>-<time>-<topic>.md in the main checkout (gitignored: risa
@@ -218,13 +222,15 @@ set -euo pipefail
 source "$(dirname "$0")/../shared/lib.sh"
 # shellcheck source=unsynced.sh
 source "$(dirname "$0")/unsynced.sh"
+# shellcheck source=codex-type.sh
+source "$(dirname "$0")/codex-type.sh"
 use_node || true
 
 what="" msg="" force="" path="" noreview="" tier="" why="" fixes=""
 proposal="" proposal_why="" tierline="" gate_base="" gate_run="" gate_flakes="" gate_kind="" to_test_file="" to_test_stem="" to_test_name=""
 unsynced="" unsynced_tc="" unsynced_line="" unsynced_report="" cross_skipped="" fence_skipped=""
 resync_why="" land_syncs=0 synced_report="" gate_reruns=0 gate_rerun="" rerun_report="" land_here=$(cd "$(dirname "$0")" && pwd)
-skeptics="" byuser="" skeptic_tip="" verdict_lines="" stale_pushed="" resume="" journal_at="" noticed="" split_filed="" head_pushed="" closing=""
+skeptics="" byuser="" skeptic_tip="" verdict_lines="" stale_pushed="" resume="" journal_at="" noticed="" split_filed="" head_pushed="" closing="" codex_off=""
 queue_list="" queue_live="" queue_id="" queue_holder="" queue_held="" queue_left="" queue_skipped="" local_only=""
 sync_reread="" verdict_before="" hot="" bycoord="" hot_by="" queue_back="" queue_losses=0 QUEUE_LOSS_MAX=3 queue_joined="" quarantined=""
 queue_cli=$land_here/land-queue-cli.ts
@@ -517,8 +523,8 @@ plan_finish() {
 LAND_SYNC_MAX=${RISA_LAND_SYNC_MAX:-3}
 # land_again → how a sync-and-retry hint ends: on the PR path the synced tip must
 # reach the PR and get its review first, or the next land refuses on a stale PR
-# head (RISA-1600). A topic wave's code gate (code_gated) needs no Codex review: land
-# pushes the synced tip itself and its code gate names any review the tip needs (RISA-3211).
+# head (RISA-1600). On a topic wave (code_gated) land pushes the synced tip itself, asks
+# Codex about it, and its code gate names any review the tip needs (RISA-3211).
 land_again() {
   if [[ $path == pr ]] && code_gated && [[ $code_row != unread ]]; then
     echo "then land again: it pushes the synced tip itself, and its code gate names any review the synced tip needs"
@@ -721,34 +727,6 @@ judge_drift() {
   taken=$(taken_lists_moved)
   [[ -z $taken ]] || resync_why="$drift_ref changed CI lists $branch took from it ($taken)"
   [[ -n $taken ]] || drift_clean=$refs
-}
-# code_row_read → code_row, once: standing (the registry row's flag), topic (no flag,
-# no registry or no row, as asks/skeptic.ts's gate reads them) or unread (code_row_why).
-code_row="" code_row_why=""
-code_row_read() {
-  [[ -z $code_row ]] || return 0
-  local out errf err rc=0
-  errf=$(mktemp "${TMPDIR:-/tmp}/risa-land-row.XXXXXX")
-  out=$(cd "$main" && backlog_run prd show "$topic" --json 2> "$errf") || rc=$?
-  err=$(cat "$errf")
-  rm -f "$errf"
-  if ((rc)); then
-    if grep -qE " doesn't exist \(is .* checked out there\?\)$|has no \".+\" table$" <<< "$err" ||
-      grep -qF "no PRD row \"$topic\"" <<< "$err"; then
-      code_row=topic
-    else
-      code_row=unread code_row_why=$(head -1 <<< "${err:-exit $rc}")
-    fi
-    return 0
-  fi
-  rc=0
-  node -e 'let r; try { r = JSON.parse(require("fs").readFileSync(0, "utf8")); } catch { process.exit(2); }
-    process.exit(Array.isArray(r?.flags) && r.flags.includes("standing") ? 0 : 1)' <<< "$out" || rc=$?
-  case $rc in
-    0) code_row=standing ;;
-    1) code_row=topic ;;
-    *) code_row=unread code_row_why="its JSON didn't parse" ;;
-  esac
 }
 # code_gated → succeeds for a topic wave: a prd/ branch whose row isn't standing and
 # whose diff against the trunk isn't Markdown only.
@@ -1893,6 +1871,7 @@ render_to_test() {
   mkdir -p "$journal_dir" 2>/dev/null || journal_body=$(mktemp "${TMPDIR:-/tmp}/risa-land-journal.XXXXXX")
   [[ -z $force ]] || unchecked+=("the check was skipped (--force)")
   [[ -z $noreview ]] || unchecked+=("merged without a clean Codex verdict (--no-review)")
+  [[ -z $codex_off ]] || unchecked+=("$codex_off")
   [[ -z $head_pushed ]] || unchecked+=("$head_pushed")
   [[ $path != local ]] || unchecked+=("landed locally: no PR and no Codex review")
   [[ -z $unsynced_report ]] || unchecked+=("$unsynced_report")
@@ -2568,14 +2547,23 @@ pr_ready() {
   ((land_syncs == 0)) || poll=1
   pr_read_head "$poll" "gh couldn't read PR #$number"
   # A stale PR head: land pushes the tip (never forced) and reads the PR again. Under
-  # --no-review there's no Codex verdict to protect, nor on a topic wave, whose code
-  # review names the local tip; else (stale_pushed, RISA-3669) Codex is asked about the
-  # pushed tip below (rereview_synced), as after a sync. A failed push refuses.
-  local pushed_for="--no-review"
-  code_gated && pushed_for="its code review names the local tip" || true
+  # --no-review there's no Codex verdict to protect, nor where none is needed (no_codex: the
+  # PR's type is off, or an unread row's branch, which its code review can land); else
+  # (stale_pushed, RISA-3669) Codex is asked about the pushed tip below (rereview_synced),
+  # as after a sync. A failed push refuses.
+  local no_codex="" topic_wave="" no_row=""
+  codex_off=""
+  if code_gated; then
+    [[ $code_row == unread ]] || topic_wave=1
+    [[ -n $topic_wave ]] || no_row=1 no_codex="its code review names the local tip"
+  fi
+  codex_asked || {
+    no_codex="its code review names the local tip"
+    codex_off="no Codex review: turned off by $codex_why"
+  }
   stale_pushed=""
   if [[ $head != "$tip" ]]; then
-    [[ -n $noreview || $pushed_for != --no-review ]] || stale_pushed=1
+    [[ -n $noreview$no_codex ]] || stale_pushed=1
     git -C "$main" push --quiet origin "refs/heads/$branch:refs/heads/$branch" || {
       local next="if origin's copy has moved, find out why first"
       [[ -z $stale_pushed ]] ||
@@ -2586,7 +2574,7 @@ pr_ready() {
     if [[ -n $stale_pushed ]]; then
       echo "PR #$number's head was ${head:0:7}: land pushed $branch's local tip ${tip:0:7} to it, for Codex to review"
     else
-      head_pushed="PR #$number's head was ${head:0:7}: land pushed $branch's local tip ${tip:0:7} to it ($pushed_for)"
+      head_pushed="PR #$number's head was ${head:0:7}: land pushed $branch's local tip ${tip:0:7} to it (${no_codex:---no-review})"
       echo "$head_pushed"
     fi
     pr_read_head 1 "gh couldn't read PR #$number after the push"
@@ -2599,9 +2587,11 @@ pr_ready() {
   # stale head land just pushed over (RISA-3669): ask Codex again and wait here, the
   # queue's place held, rather than refuse and rejoin at the back. A review still running
   # on the head (or none taken up yet: waiting) is waited for the same way, unasked
-  # (RISA-3763). Never under --no-review, a topic wave, or a Markdown-only prd/ diff.
-  if [[ ($state == stale || $state == waiting) && -z $noreview && $pushed_for == --no-review ]] &&
+  # (RISA-3763). Never under --no-review, with no_codex, or on a Markdown-only prd/ diff.
+  # A topic wave's code review is read first: with none, no wait for Codex.
+  if [[ ($state == stale || $state == waiting) && -z $noreview$no_codex ]] &&
     ! { [[ $branch == "$prd_prefix"* ]] && docs_only "$drift_ref" "$branch"; }; then
+    [[ -z $topic_wave ]] || code_gate
     if [[ $state == waiting ]]; then
       rereview_synced running
     elif [[ -n $stale_pushed || (-n ${sync_reread:-} && ${verdict_before:-} == clean) ]]; then
@@ -2611,9 +2601,13 @@ pr_ready() {
   verdict_before=$state
   if [[ $state != clean && $branch == "$prd_prefix"* ]] && docs_only "$drift_ref" "$branch"; then
     echo "$line: no Codex verdict needed, the diff against $drift_ref is Markdown only (PR #$number is open with the local tip as its head)"
-  elif [[ $pushed_for != --no-review && $code_row == topic ]]; then
-    echo "codex: not asked (a topic wave; its code review gates it)"
-  elif [[ $pushed_for != --no-review && $state != clean ]]; then
+  elif [[ -n $topic_wave && -n $codex_off ]]; then
+    echo "codex: not asked (turned off by $codex_why; its code review gates it)"
+  elif [[ -n $codex_off && -z $no_row && $state != clean ]]; then
+    credits_gate "Codex's review is turned off by $codex_why"
+  elif [[ -n $topic_wave ]] && codex_cannot; then
+    echo "$line: landing on its code review alone"
+  elif [[ -n $no_codex && $state != clean ]]; then
     echo "$line: not gating on its own (the PRD row couldn't be read: a code go for the tip or a clean verdict lands it)"
   elif [[ $state != clean ]]; then
     [[ -n $noreview ]] || refuse_cause=codex
@@ -2623,7 +2617,7 @@ pr_ready() {
     # skeptic's go names a tip, and carries to the synced one over plain trunk
     # merges and docs (land-skeptic.ts landCarriedGo; RISA-2534).
     if [[ $state == out-of-credits ]]; then
-      credits_gate
+      credits_gate "Codex is out of credits"
     elif [[ -z ${pr_read:-} || -z $byuser ]]; then
       # A code go stands in only while Codex is out of credits on the tip: the refusal
       # names Codex's state, a review running again apart (RISA-2656).
@@ -2631,39 +2625,43 @@ pr_ready() {
     fi
     echo "$line: merging without a clean review (--no-review)"
   else
+    codex_off=""
     echo "$line"
   fi
   repo=$(gh_repo) || { refuse_cause=gh; die "gh couldn't name origin's repository"; }
   merge=(host_cli gh pr merge "$number" -R "$repo" --merge --subject "$msg" --match-head-commit "$tip" --delete-branch)
   pr_read=1
 }
-# credits_gate → Codex out of credits under --no-review (a standing row's branch or a
-# hotfix/ one; RISA-2329): the code skeptic's review of the tip stands in for Codex, as
-# a topic wave's does (landing/land-skeptic.ts credits): a go or override passes, noted once
+# codex_cannot → succeeds when no Codex review of the head is coming: out of credits, or
+# the repo has no environment at Codex.
+codex_cannot() { [[ $state == out-of-credits || $state == no-environment ]]; }
+# credits_gate WHY → Codex out of credits under --no-review, or turned off for the PR's type
+# (RISA-4567), on a standing row's branch or a hotfix/ one (RISA-2329; WHY says which):
+# the code skeptic's review of the tip stands in for Codex, as a topic wave's does (landing/land-skeptic.ts credits): a go or override passes, noted once
 # (a code id given by --skeptic decides: one for another tip refuses, naming it; RISA-2656); else
 # the user's word (--by-user); else it refuses, cause code-review, naming the review to
 # run. Read on every pr_ready, so a sync's new tip needs its own go (or a carried one).
 # A hotfix's review is its worktree's topic (code_topic), as `skeptic record` there names it.
 credits_gate() {
-  local out rc=0 noted id ids=()
+  local because=$1 out rc=0 noted id ids=()
   for id in $skeptics; do ids+=(--id "$id"); done
   out=$(node "$land_here/land-skeptic.ts" credits --dir "$skeptic_dir" --topic "$(code_topic)" --tip "$tip" \
     --trunk "$drift_ref" --repo "$main" --docs "$docs_re" "${ids[@]}") || rc=$?
   if ((rc == 0)); then
-    noted="- \`--no-review\`: Codex is out of credits; $out"$'\n'
+    noted="- ${noreview:+\`--no-review\`: }$because; $out"$'\n'
     [[ $verdict_lines == *"$noted"* ]] || verdict_lines+=$noted
     echo "$out"
     return 0
   fi
   ((rc == 1)) || { refuse_cause=code-review; die "the code gate couldn't be read (landing/land-skeptic.ts code exited $rc: ${out:-no output}); not a no-go: rerun once it reads"; }
   if [[ -n $byuser ]]; then
-    noted="- \`--no-review\`: Codex is out of credits and no code review is recorded for ${tip:0:7}: landed on the user's word (--by-user)"$'\n'
+    noted="- ${noreview:+\`--no-review\`: }$because and no code review is recorded for ${tip:0:7}: landed on the user's word (--by-user)"$'\n'
     [[ $verdict_lines == *"$noted"* ]] || verdict_lines+=$noted
     echo "code review: none for ${tip:0:7}: landing on the user's word (--by-user)"
     return 0
   fi
   local said="a topic wave lands on a go for its tip"
-  local instead="Codex is out of credits, so $branch lands on the code skeptic's go for its tip instead"
+  local instead="$because, so $branch lands on the code skeptic's go for its tip instead"
   refuse_cause=code-review
   die "${out/"$said"/$instead}"
 }
@@ -2692,6 +2690,8 @@ rereview_synced() {
     die "PR #$number's head moved to ${head:0:7} while Codex reviewed $branch's tip ${tip:0:7}: nothing landed; find out why, then land again"
   line=$(node "$(dirname "$0")/codex-review.ts" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" --line <<< "$raw")
   [[ $state != clean ]] || return 0
+  # No review is coming: a topic wave's code review lands it (pr_ready).
+  if [[ $code_row == topic ]] && codex_cannot; then return 0; fi
   case $rc in
     1) why="Codex found findings on it" ;;
     4) why="Codex is out of credits" ;;

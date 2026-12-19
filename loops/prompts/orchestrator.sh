@@ -24,8 +24,8 @@ lander_row=$(cd "$main" && backlog_run prd show "$topic" --json 2>/dev/null) || 
 [[ ! $lander_row =~ \"flags\":\[[^]]*\"lander\" ]] || lander_topic=1
 # A topic row (skeptic-placement, PRD _The wave step_): no flag `standing`, read as
 # lander_topic reads the row's flags; a read that fails counts as a topic, as land's
-# code gate does. Its wave's code is reviewed before its tests and its PR is for CI;
-# a `standing` row (a fix topic) keeps Codex's review. The reviewer is Opus; a row flagged
+# code gate does. Its wave's code is reviewed before its tests, and Codex reviews its PR
+# beside that; a `standing` row (a fix topic) has Codex's review alone. The reviewer is Opus; a row flagged
 # code-skeptic-fable, skeptic-fable or design-fable reviews on Fable (RISA-2674, RISA-2677).
 standing_row="" code_model=opus
 [[ ! $lander_row =~ \"flags\":\[[^]]*\"standing\" ]] || standing_row=1

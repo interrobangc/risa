@@ -70,9 +70,8 @@ describe("pr.sh", () => {
     expect(r.status).toBe(0);
     expect(onOrigin("prd/throwaway-x")).toBe(git("rev-parse", "prd/throwaway-x"));
     expect(r.stdout).toContain("opened https://example.test/pr/8");
-    expect(read()).toBe("pr create\n");
-    // A topic's PR: its code review gates it, not Codex (pr-codex-ask.test.mjs).
-    expect(r.stdout).not.toContain("a new push needs a Codex review");
+    // Codex is asked once on every PR type (RISA-4567; pr-codex-ask.test.mjs).
+    expect(read()).toBe("pr create\npr comment\n");
     // The stub backlog ignores --status, so every item is named.
     expect(read(".title")).toMatch(/^feat\(throwaway-x\): land prd\/throwaway-x \(B-1\b/);
     const body = read(".body");
