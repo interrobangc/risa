@@ -16,7 +16,7 @@ import {
 } from "../asks/asks.ts";
 import type { Ask } from "../asks/asks.ts";
 import { onHub as asksOnHub } from "../asks/asks-store.ts";
-import { check as outageCheck } from "../store/hub-outage.ts";
+import { downSince, check as outageCheck } from "../store/hub-outage.ts";
 import {
   DISPATCH_SESSION,
   KEEP_SESSION,
@@ -75,7 +75,7 @@ import {
   tidyDue,
 } from "./base.ts";
 import { countRestart, readState, undeliveredIds, updateState } from "./state.ts";
-import { backlog, fleetModule, homeModule, run } from "./run.ts";
+import { backlog, fleetModule, homeModule, nowOf, run } from "./run.ts";
 import {
   doneTopicsFor,
   endSuperseded,
@@ -201,9 +201,28 @@ function fileLoginAsk(
  * lines it printed, the pick and `mail`: the undelivered message ids it saw in its own
  * mailbox (null: unreadable), which the loop's sleep wakes past. With dryRun it only
  * picks and prints. Its gather, resume and finish read the trunk's landing facts once
- * (withTickMemo, RISA-3585).
+ * (withTickMemo, RISA-3585). A hub error thrown out of it writes the heartbeat first: the loop
+ * rides it out (state.ts hubOutage), so the dispatcher isn't stuck (RISA-4565).
  */
-export const tick = (...args: Parameters<typeof tickOnce>) => withTickMemo(() => tickOnce(...args));
+export const tick = (...args: Parameters<typeof tickOnce>) =>
+  withTickMemo(() => {
+    try {
+      return tickOnce(...args);
+    } catch (e) {
+      const [p, { dryRun = false, env = process.env } = {}] = args;
+      if (!dryRun && hubOut(e)) outageBeat(p, env);
+      throw e;
+    }
+  });
+
+/**
+ * The heartbeat of a tick the outage failed (RISA-4565): without it a dispatcher that ticks all
+ * through an outage reads as stuck past the stale limit, and the watchdog or the tender stops it.
+ * A gather that fails with the hub up writes none, so one that keeps failing is still restarted,
+ * then asked about.
+ */
+const outageBeat = (p: ReturnType<typeof pathsOf>, env: NodeJS.ProcessEnv) =>
+  updateState(p.state, (s) => void (s.lastTickAt = nowOf(env)));
 
 function tickOnce(
   p: ReturnType<typeof pathsOf>,
@@ -286,6 +305,7 @@ function tickOnce(
       const read = { asks: !asksHub, backlog: !moved };
       return outageTick(p, { dryRun, env, home, fleet, watcher, lines, out, ended, say, mail, read });
     }
+    if (!dryRun && (hubOut(e) || downSince({ env, now: nowOf(env) }) !== null)) outageBeat(p, env);
     out(`nothing: couldn't gather the facts (${e instanceof Error ? e.message : String(e)})`);
     return ended();
   }

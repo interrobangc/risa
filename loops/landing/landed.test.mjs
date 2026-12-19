@@ -162,6 +162,46 @@ describe("landedTopics, the dispatcher's guard", () => {
     });
   });
 
+  // RISA-4519: rm deleted the landed branch with the row left planned, and the dispatcher
+  // started the topic again on a fresh branch off the trunk.
+  it("reads a restarted topic's landing from the trunk, unless work or a standing row is left", () => {
+    const row = (n, state) => `| ${n} | 1 | ${state} | |`;
+    /** TOPIC landed with slice 1 merged on its branch, then started again at the trunk's tip. */
+    const restarted = (topic, planText) => {
+      git("checkout", "-qb", `prd/${topic}`, "dev");
+      commit({ [`plans/${topic}-plan.md`]: planText }, `docs(${topic}): plan`);
+      git("checkout", "-qb", `slice/${topic}/1`);
+      commit({ [`${topic}.ts`]: "1" }, `feat(${topic}): work`);
+      git("checkout", "-q", `prd/${topic}`);
+      git("merge", "-q", "--no-ff", "-m", `feat(${topic}): work (slice 1, B-1)`, `slice/${topic}/1`);
+      git("checkout", "-q", "dev");
+      git("merge", "-q", "--no-ff", "-m", `feat(${topic}): land`, `prd/${topic}`);
+      const sha = git("rev-parse", "HEAD");
+      git("branch", "-qD", `prd/${topic}`, `slice/${topic}/1`);
+      return sha;
+    };
+    // `again`'s row lags its landing; `lost`'s slice 2 merged into a branch that never landed.
+    const again = restarted("again", plan(row(1, "in progress")));
+    restarted("more", plan(`${DONE}\n${row(2, "planned")}`));
+    restarted("lost", plan(`${DONE}\n${row(2, "merged")}`));
+    restarted("headed", `${plan("")}\n## Slice 1: a\n\n## Slice 2: b\n`);
+    commit({ "plans/never-plan.md": plan(DONE), "later.ts": "1" }, "docs(never): plan (slice 1, B-2)");
+    const topics = ["again", "more", "lost", "headed", "never"];
+    for (const t of topics) git("branch", `prd/${t}`, "dev");
+    const rows = topics.map((topic) => ({ topic, flags: [] }));
+    const item = (status) => () => [{ id: "B-1", status }];
+    const read = (opts) => landedTopics(repo, topics, "dev", { rows, items: item("landed"), ...opts });
+
+    expect(read({})).toEqual({ again: { sha: again } });
+    for (const status of ["triaged", "ready", "in-progress"])
+      expect(read({ items: item(status) })).toEqual({});
+    expect(read({ items: () => null })).toEqual({});
+    expect(read({ rows: [{ topic: "again", flags: ["standing"] }] })).toEqual({});
+    // A commit of its own is new work.
+    onBranch("prd/again", { "again.ts": "2" }, "feat(again): more");
+    expect(read({})).toEqual({});
+  });
+
   it("gives nothing for no topics or a repo it can't read", () => {
     expect(landedTopics(repo, [], "dev")).toEqual({});
     expect(landedTopics(join(root, "nowhere"), ["fin"], "dev")).toEqual({});

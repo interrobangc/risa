@@ -793,6 +793,8 @@ export function outageTick(
     read: { asks: boolean; backlog: boolean };
   },
 ) {
+  // The heartbeat (`status`'s last tick), before a gather that may fail in the outage (RISA-4565).
+  if (!dryRun) updateState(p.state, (s) => void (s.lastTickAt = nowOf(env)));
   let g;
   try {
     g = gather(p, env, read);
@@ -802,8 +804,6 @@ export function outageTick(
   }
   const { facts } = g;
   const now = facts.now;
-  // The heartbeat (`status`'s last tick).
-  if (!dryRun) updateState(p.state, (s) => void (s.lastTickAt = now));
   const lim = limitsOf(p, g, env, out);
   const hs = homeStepOf(p, g, { home, now, dryRun, env });
   const { homeLines, homeBlocked, holds, homeMe, away } = hs;
