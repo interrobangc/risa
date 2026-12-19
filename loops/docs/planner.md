@@ -15,7 +15,7 @@ For a planning agent: writing a PRD and its plan on `plan/<topic>` in `.loops/pl
 
 `{{prd}} plan <topic> --open [B-<n> …]` does steps 1 to 5 in one session: a worktree and an agent there, on its model (_A topic's models_; `--model` overrides).
 
-**The card** (_The card_) comes before step 3: write nothing of the PRD before its answer. No card for a `standing` row, a hotfix or a replan of unchanged scope; a topic talked through gets one too, or the `no-card-wait` flag. A reopened planner plans to its answered card, never a second. A waiting card counts in the planner cap: two unanswered can stop automatic planning. A project's planner additions may change the card or turn it off.
+**The card** (_The card_) comes before step 3: write nothing of the PRD before its answer. No card for a `standing` row, a hotfix or a replan of unchanged scope; a topic talked through gets one too, or the `no-card-wait` flag. A reopened planner plans to its answered card, never a second. A waiting card holds a planner slot for 15 minutes; the lookahead always counts it. A project's planner additions may change the card or turn it off.
 
 **A topic's models:** its planner, plan pass and wave code reviews run on Opus; `plan-skeptic-fable` puts its plan pass on Fable, `code-skeptic-fable` its code reviews, `skeptic-fable` both, and `design-fable` all three. The plan pass is its one review: it starts on its landed plan.
 
