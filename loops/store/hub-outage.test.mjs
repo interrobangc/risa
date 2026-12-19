@@ -2,10 +2,13 @@
 // per test, a dead hub URL (nothing listens on port 1) or none, probes and clocks injected.
 // The sessions (prd-bakery, prd-orchard) are fictional.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { HubDown, HubOld } from "./hub-db.ts";
+import { heldHub } from "./hub-worker.ts";
+import { hubOutage, runLoop } from "../dispatch/state.ts";
 import { OUTAGE_FILE, SEEN_DIR, check, gateLine, line } from "./hub-outage.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
@@ -160,6 +163,40 @@ describe("gateLine with an unusable marks folder", () => {
     }
     expect(home).toBeTruthy();
     expect(lines.some((l) => l.startsWith("hub-outage: "))).toBe(true);
+  });
+});
+
+describe("a hub that accepts a connection and never answers (RISA-4565)", () => {
+  it("has the tick's hub call rejected within its bound, and the next tick runs", async () => {
+    const server = createServer(() => {});
+    await new Promise((r) => server.listen(0, "127.0.0.1", () => r(undefined)));
+    const { port } = /** @type {import("node:net").AddressInfo} */ (server.address());
+    const { env } = setup({ hub: `postgres://fleet:secret@127.0.0.1:${port}/fleet` });
+    // The tick's own way to the hub (backlog/tick-read.ts).
+    const held = heldHub();
+    const failed = [];
+    let ticks = 0;
+    try {
+      const loop = runLoop({
+        every: 1,
+        started: null,
+        current: () => null,
+        sleep: async () => {},
+        onError: (e) => {
+          failed.push(/** @type {any} */ (e).name);
+          return hubOutage(() => {}).onError(e);
+        },
+        step: () => {
+          if (++ticks === 2) throw new Error("the next tick ran");
+          held.call("claims.list", { project: "orchard" }, { env, timeoutMs: 500 });
+        },
+      });
+      await expect(loop).rejects.toThrow("the next tick ran");
+    } finally {
+      held.drop();
+      await new Promise((r) => server.close(() => r(undefined)));
+    }
+    expect(failed).toEqual(["HubDown", "Error"]);
   });
 });
 
