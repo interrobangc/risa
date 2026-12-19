@@ -10,7 +10,8 @@
 // Under a check (RISA_CHECK_STATE set), each script's seconds go into the state's
 // `static-times` as it ends, `<seconds> <script>` (RISA-4217): a static step that ate a
 // check's budget (510 s against its usual 70) left no word of which script took it, and
-// the stop blamed the unit step; check-run.sh's stop now names the scripts' times.
+// the stop blamed the unit step; check-run.sh's stop now names the scripts' times, and
+// every check's line in the check log keeps them, a pass's too (RISA-4504).
 //
 // A slice or quick check scales with its diff (RISA-4447): check-hook.sh's static step
 // sets RISA_STATIC_CHANGED to the slice's own changed paths (one a line, deleted ones

@@ -359,6 +359,14 @@ const summed = (text: string): [string, number][] => {
   return [...by];
 };
 
+/** The slowest three of SCRIPTS' `<seconds> <script>` lines, as `<script> <n> s`; none under a second. */
+const slowestScripts = (scripts: string): string[] =>
+  summed(scripts)
+    .filter(([, s]) => s >= 1)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([n, s]) => `${n} ${Math.round(s)} s`);
+
 /**
  * For a check stopped at a limit (RISA-4217): where its TOTAL seconds went, by step. TIMES:
  * check-hook.sh's `<seconds> <step>` lines for the steps that ended; SCRIPTS: static-all.ts's
@@ -380,11 +388,7 @@ export function timeBySteps({
   const steps = summed(times);
   const ended = steps.reduce((sum, [, s]) => sum + s, 0);
   if (step && !steps.some(([n]) => n === step)) steps.push([step, Math.max(0, total - ended)]);
-  const slow = summed(scripts)
-    .filter(([, s]) => s >= 1)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 3)
-    .map(([n, s]) => `${n} ${Math.round(s)} s`);
+  const slow = slowestScripts(scripts);
   const parts = steps.map(([n, s]) => {
     const of = n === "static" && slow.length ? ` (${slow.join(", ")})` : "";
     return `${n} ${Math.round(s)} s${of}${n === step ? ", stopped in it" : ""}`;
@@ -407,12 +411,19 @@ if (isMain(import.meta.url)) {
   //   --steps: the steps the check will run (check-hook.sh --steps); empty or none: any.
   // node check-budget.ts --spent TIMES --scripts SCRIPTS --step S --total N
   //   → timeBySteps's line from those files (a missing one reads as empty), or nothing.
+  // node check-budget.ts --slowest SCRIPTS
+  //   → a passing check's line naming the static step's slowest scripts (RISA-4504), or nothing.
   //   --files: the test files it will run (check-hook.sh --files); empty or none: unknown.
   const args = process.argv.slice(2);
   const opt: Record<string, string> = {};
   for (let i = 0; i < args.length; i += 2) opt[args[i].replace(/^--/, "")] = args[i + 1] ?? "";
+  const read = (f: string | undefined) => (f && existsSync(f) ? readFileSync(f, "utf8") : "");
+  if (opt.slowest !== undefined) {
+    const slow = slowestScripts(read(opt.slowest));
+    if (slow.length) console.log(`The static step's slowest scripts: ${slow.join(", ")}.`);
+    process.exit(0);
+  }
   if (opt.spent !== undefined) {
-    const read = (f: string | undefined) => (f && existsSync(f) ? readFileSync(f, "utf8") : "");
     const line = timeBySteps({
       times: read(opt.spent),
       scripts: read(opt.scripts),
