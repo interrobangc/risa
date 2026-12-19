@@ -211,38 +211,53 @@ describe("runGroup", () => {
     },
     scaledWait(30_000),
   );
+});
 
-  // RISA-1415: bash -c with a socket on stdin and no SHLVL sources ~/.bashrc.
-  describe("reads no rc file", () => {
-    const PATH = "/usr/bin:/bin";
-    const home = () => {
-      const dir = testTempDir("risa-temp-rc-");
-      writeFileSync(
-        join(dir, ".bashrc"),
-        `export PATH="/risa-rc-marker:$PATH"\ntouch "${join(dir, "marker")}"\n`,
-      );
-      writeFileSync(join(dir, ".bash_profile"), `. "${join(dir, ".bashrc")}"\n`);
-      return dir;
-    };
+// RISA-1415, RISA-4638: bash -c with a socket on stdin and SHLVL unset or 0 sources ~/.bashrc.
+describe("reads no rc file", () => {
+  const PATH = "/usr/bin:/bin";
+  const home = () => {
+    const dir = testTempDir("risa-temp-rc-");
+    writeFileSync(
+      join(dir, ".bashrc"),
+      `export PATH="/risa-rc-marker:$PATH"\ntouch "${join(dir, "marker")}"\n`,
+    );
+    writeFileSync(join(dir, ".bash_profile"), `. "${join(dir, ".bashrc")}"\n`);
+    return dir;
+  };
 
-    for (const [name, cmd, args] of [
-      ["a bash -c the caller runs", "bash", ["-c", "echo $PATH"]],
-      ["the wrapper alone", "printenv", ["PATH"]],
-    ])
-      // spawnSync's default stdin pipe is a Unix socket pair.
-      it(`in ${name}, with stdin a socket`, () => {
-        const HOME = home();
-        const r = runGroup(cmd, args, { env: childEnv({ PATH, HOME }), encoding: "utf8" });
-        expect(r.stdout).toBe(`${PATH}\n`);
-        expect(existsSync(join(HOME, "marker"))).toBe(false);
-      });
+  // Each returns the command's stdout; the default stdin pipe is a Unix socket pair.
+  const helpers = {
+    runGroup: (cmd, args, env) => runGroup(cmd, args, { env, encoding: "utf8" }).stdout,
+    runShort: (cmd, args, env) => runShort(cmd, args, { env, encoding: "utf8" }).stdout,
+    spawnGroup: async (cmd, args, env) => {
+      const child = spawnGroup(cmd, args, { env, limit: 30 });
+      let out = "";
+      child.stdout?.on("data", (d) => (out += d));
+      await new Promise((r) => child.once("close", r));
+      return out;
+    },
+  };
 
-    it("keeps a caller's SHLVL", () => {
-      const r = runGroup("printenv", ["SHLVL"], {
-        env: childEnv({ PATH, HOME: home(), SHLVL: "7" }),
-        encoding: "utf8",
-      });
-      expect(r.stdout).toBe("7\n");
+  it("in runGroup's wrapper alone, with stdin a socket", () => {
+    const HOME = home();
+    const r = runGroup("printenv", ["PATH"], { env: childEnv({ PATH, HOME }), encoding: "utf8" });
+    expect(r.stdout).toBe(`${PATH}\n`);
+    expect(existsSync(join(HOME, "marker"))).toBe(false);
+  });
+
+  describe.each(Object.entries(helpers))("%s", (_name, run) => {
+    it.each([
+      ["no SHLVL", {}],
+      ["SHLVL=0", { SHLVL: "0" }],
+    ])("in a bash -c given %s, with stdin a socket", async (_case, level) => {
+      const HOME = home();
+      expect(await run("bash", ["-c", "echo $PATH"], childEnv({ PATH, HOME, ...level }))).toBe(`${PATH}\n`);
+      expect(existsSync(join(HOME, "marker"))).toBe(false);
+    });
+
+    it("keeps a caller's SHLVL of 1 or more", async () => {
+      expect(await run("printenv", ["SHLVL"], childEnv({ PATH, HOME: home(), SHLVL: "7" }))).toBe("7\n");
     });
   });
 });
