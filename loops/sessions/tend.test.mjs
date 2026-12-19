@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { TRACKING } from "../../backlog/inbox-store-read.ts";
 import { storeFor } from "../../backlog/inbox-store-write.ts";
+import { useCompileCache } from "../test-support/compile-cache.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
 import { fileHere, hubMailbox, listHere, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
@@ -19,6 +20,9 @@ const MIN = 60_000;
 // A hub-backed case runs many hub calls (each `tend` child lists from the hub): three times the usual.
 const HUB_TEST = scaledWait(BASE.testTimeout * 3);
 
+// Every node start of the front door shares one compile cache (RISA-4566).
+const compileCache = useCompileCache();
+
 describe("tend through the front door", () => {
   const FRONT = new URL("../commands/cli.ts", import.meta.url).pathname;
   const root = tempDir("tend-test-");
@@ -28,11 +32,15 @@ describe("tend through the front door", () => {
   /** @type {import("../test-support/hub-mailbox-fixture.ts").MailboxHub} */ let hub;
   beforeAll(async () => {
     hub = await mailboxHub("tend-hub-");
+    // The first listing fills the compile cache, the hub child's modules too: here, not in a case.
+    setup();
+    await send("A plain note for the backlog session");
+    json();
   });
   afterAll(async () => {
     await hub?.drop();
   });
-  beforeEach(() => {
+  const setup = () => {
     main = mkdtempSync(join(root, "main-"));
     loops = join(main, ".loops");
     asks = join(loops, ".asks");
@@ -48,12 +56,14 @@ describe("tend through the front door", () => {
       RISA_MESSAGES_DIR: moved.box,
       RISA_MACHINE_NAME: "studio",
       ...moved.env,
+      ...compileCache(root),
       RISA_TEND_POLL: "1",
     };
     delete env.RISA_TENDER_NUDGE_MIN;
     delete env.RISA_REPORT_MIN;
     delete env.RISA_UNDONE_MIN;
-  });
+  };
+  beforeEach(setup);
   afterEach(() => {
     for (const c of children.splice(0)) if (c.exitCode === null && c.signalCode === null) c.kill("SIGKILL");
   });
@@ -63,6 +73,26 @@ describe("tend through the front door", () => {
     spawnSync(process.execPath, [FRONT, "tend", ...args], { cwd: root, encoding: "utf8", env });
   const json = (args = []) => {
     const r = run(["--json", ...args]);
+    expect(r.status, r.stderr).toBe(0);
+    return JSON.parse(r.stdout);
+  };
+  /** run beside others, for reads that don't change what another reads; EXTRA joins the env. */
+  const runBeside = (args, extra = {}) =>
+    new Promise((resolve) => {
+      const child = spawn(process.execPath, [FRONT, "tend", ...args], {
+        cwd: root,
+        env: { ...env, ...extra },
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      children.push(child);
+      let stdout = "";
+      let stderr = "";
+      child.stdout.on("data", (d) => (stdout += d));
+      child.stderr.on("data", (d) => (stderr += d));
+      child.once("close", (status) => resolve({ status, stdout, stderr }));
+    });
+  const jsonBeside = async (extra) => {
+    const r = await runBeside(["--json"], extra);
     expect(r.status, r.stderr).toBe(0);
     return JSON.parse(r.stdout);
   };
@@ -166,7 +196,7 @@ describe("tend through the front door", () => {
       await send("A plain note for the backlog session");
       expect(json().items).toEqual([]);
       liveCoordinator();
-      const out = json();
+      const [out, past] = await Promise.all([jsonBeside(), jsonBeside({ RISA_REPORT_MIN: "0" })]);
       expect(out.items).toEqual([
         {
           key: `report:${report.id}`,
@@ -176,9 +206,7 @@ describe("tend through the front door", () => {
           why: expect.any(String),
         },
       ]);
-      env.RISA_REPORT_MIN = "0";
-      expect(json().items).toEqual([]);
-      delete env.RISA_REPORT_MIN;
+      expect(past.items).toEqual([]);
       const done = spawnSync(process.execPath, [FRONT, "messages", "--done", report.id], {
         cwd: root,
         encoding: "utf8",
@@ -212,11 +240,11 @@ describe("tend through the front door", () => {
     HUB_TEST,
   );
 
-  it("with no inbox store configured tend prints no ingest item and exits 0", () => {
-    const r = run([]);
+  it("with no inbox store configured tend prints no ingest item and exits 0", async () => {
+    const [r, out] = await Promise.all([runBeside([]), jsonBeside()]);
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).not.toMatch(/ingest/);
-    expect(json().items).toEqual([]);
+    expect(out.items).toEqual([]);
   });
 
   it("tend reads a folder of many dead records with one ps (RISA-3430)", () => {
@@ -233,7 +261,7 @@ describe("tend through the front door", () => {
     expect(calls[0]).toContain("90000,90001,");
   });
 
-  it("tend --json prints the items and tender none, then live with a live tender record", () => {
+  it("tend --json prints the items and tender none, then live with a live tender record", async () => {
     fileStall();
     const out = json();
     expect(out.tender).toBe("none");
@@ -241,8 +269,8 @@ describe("tend through the front door", () => {
       expect.objectContaining({ key: `stall:prd-demo:${since}`, step: "nudge", askId: "a1" }),
     ]);
     liveTender();
-    expect(json().tender).toBe("live");
-    const text = run([]);
+    const [live, text] = await Promise.all([jsonBeside(), runBeside([])]);
+    expect(live.tender).toBe("live");
     expect(text.stdout.split("\n").slice(0, 2)).toEqual(["tender: live", "coordinator: none"]);
   });
 
@@ -275,19 +303,24 @@ describe("tend through the front door", () => {
     expect(JSON.parse(r.stdout).items).toEqual([expect.objectContaining({ step: "nudge" })]);
   });
 
-  it("--mark writes the state and a second tend reflects it", () => {
+  it("--mark writes the state and a second tend reflects it", async () => {
     fileStall();
     const key = `stall:prd-demo:${since}`;
     const r = run(["--mark", key, "nudged"]);
     expect(r.status, r.stderr).toBe(0);
     const state = JSON.parse(readFileSync(join(loops, ".tender.json"), "utf8"));
     expect(state.marks[key].mark).toBe("nudged");
-    expect(json().items).toEqual([]);
-    expect(run(["--mark", key, "nudged", "extra"]).status).toBe(2);
-    expect(run(["--mark", key, "bogus"]).status).toBe(2);
+    const [out, extra, bogus] = await Promise.all([
+      jsonBeside(),
+      runBeside(["--mark", key, "nudged", "extra"]),
+      runBeside(["--mark", key, "bogus"]),
+    ]);
+    expect(out.items).toEqual([]);
+    expect(extra.status).toBe(2);
+    expect(bogus.status).toBe(2);
   });
 
-  it("--stop-stuck stops a stuck dispatcher (TERM, then KILL) and leaves a ticking one alone (RISA-1461)", () => {
+  it("--stop-stuck stops a stuck dispatcher (TERM, then KILL) and leaves a ticking one alone (RISA-1461)", async () => {
     // A stand-in that ignores TERM, as a dispatcher whose event loop is stuck would.
     const g = runGroup(
       "bash",
@@ -300,8 +333,8 @@ describe("tend through the front door", () => {
     writeFileSync(join(loops, ".dispatch.lock"), `${pid}\n`);
     writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ lastTickAt: Date.now() - 2 * MIN }));
     env.RISA_DISPATCH_STOP_SECS = "0.3";
-    expect(json().items).toEqual([]);
-    const left = run(["--stop-stuck", String(pid)]);
+    const [ticking, left] = await Promise.all([jsonBeside(), runBeside(["--stop-stuck", String(pid)])]);
+    expect(ticking.items).toEqual([]);
     expect(left.status).toBe(1);
     expect(left.stderr).toMatch(/isn't a stuck dispatcher now/);
     expect(alive(pid)).toBe(true);
