@@ -107,6 +107,48 @@ describe("static-all", () => {
     expect(run.scriptTimes[1].seconds).toBeGreaterThanOrEqual(1);
     expect(r.stdout).toMatch(/slowest scripts: .*plum \d+ s/);
   });
+
+  // A silence limit of 4 s on a fake clock the quiet script itself moves: a second of the
+  // clock to each 0.3 s of processor time it uses (Linux's ps counts whole seconds, so the
+  // limit's 5 must hold one), or to each 50 ms it only waits.
+  it.each([
+    ["works", "isn't stopped", { status: 0, exit: 0, breach: "" }],
+    ["hangs", "is stopped", { status: 124, exit: 124, breach: "silence" }],
+  ])("a quiet script that %s past the silence limit %s (RISA-4471)", (script, _, ended) => {
+    const dir = testTempDir("static-all-silence-");
+    const [clock, log] = [join(dir, "clock"), join(dir, "check-log")];
+    writeFileSync(
+      join(dir, "quiet.mjs"),
+      `import { renameSync, writeFileSync } from "node:fs";
+let t = 2000000000;
+const tick = () => (writeFileSync("clock.new", ++t + "\\n"), renameSync("clock.new", "clock"));
+const used = () => { const c = process.cpuUsage(); return (c.user + c.system) / 1e6; };
+if (process.argv[2] === "hangs") setInterval(tick, 50);
+else for (let i = 1; i <= 6; i++) { while (used() < 0.3 * i); tick(); }
+`,
+    );
+    const scripts = { works: "node quiet.mjs works", hangs: "node quiet.mjs hangs" };
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "orchard", private: true, scripts }));
+    writeFileSync(clock, "2000000000\n");
+    const r = runGroup("bash", [CHECK_RUN, "slice", script, "--", process.execPath, SCRIPT, script], {
+      cwd: dir,
+      encoding: "utf8",
+      limit: 60,
+      env: {
+        ...process.env,
+        RISA_CHECK_LOG: log,
+        RISA_LOAD_GATE: "off",
+        RISA_CHECK_HEAD: "",
+        RISA_CLOCK_FILE: clock,
+        RISA_CHECK_SILENCE: "4",
+        RISA_CHECK_BUDGET_LOAD: "1",
+        RISA_CHECK_POLL: "0.02",
+        RISA_CHECK_KILL_GRACE: "0",
+      },
+    });
+    const { exit, breach } = parseLog(readFileSync(log, "utf8")).runs.at(-1);
+    expect({ status: r.status, exit, breach }).toEqual(ended);
+  });
 });
 
 // A slice's quick check scales with its diff (RISA-4447): with RISA_STATIC_CHANGED set,
