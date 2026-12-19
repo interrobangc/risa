@@ -9,8 +9,8 @@
 // session.sh (exit STUB_SESSION),
 // prompt.sh (answers `prompt <its args>`), the backlog command
 // (backlog/backlog.mjs: `show` answers an item whose status STUB_ITEM picks, `add` answers as
-// STUB_ADD says, `list` as STUB_LIST says, `set` succeeds) and sessions.ts (`get` and `set` on a JSON file, STUB_SESSIONS, `pending` and `live` answering a record's field of that name, else failing; imported, it is the real
-// module). Each stub logs what it was given. Each case checks what it did, read from those logs
+// STUB_ADD says, `list` as STUB_LIST says, `set` succeeds) and sessions.ts (the real module, its records in a JSON file, STUB_SESSIONS, a record's `live` and
+// `pending` fields answering for its session and its start claim). Each stub logs what it was given. Each case checks what it did, read from those logs
 // and the files after the run: the exit code; the sessions started (session.sh run here or headless, or the command printed for the user: folder, name,
 // model, permission mode, flags, prompt); the worktree made and where; the backlog written (the
 // urgent item filed, the item taken); the reservations folder
@@ -89,9 +89,9 @@ const SET = (by = "agent") => ["set", ID, "status=in-progress", "--note", `Hotfi
 const KINDS = { kind: "hotfix", topic: "x" };
 const BY_USER = { "hotfix-x": { ...KINDS, by: "user" } };
 /** The record of a hotfix by BY with the urgent item it filed. */
-const FILED = (by = "agent") => ({ "hotfix-x": { ...KINDS, by, item: "SAM-90", filing: "" } });
+const FILED = (by = "agent") => ({ "hotfix-x": { ...KINDS, by, item: "SAM-90" } });
 /** The record of a hotfix by BY that took ID. */
-const TAKEN = (by = "agent") => ({ "hotfix-x": { ...KINDS, by, item: ID, filing: "" } });
+const TAKEN = (by = "agent") => ({ "hotfix-x": { ...KINDS, by, item: ID } });
 const loopsOf = (/** @type {Project} */ f) => join(f.repo, ".loops");
 
 /** The holder a reservation names: a pid that has exited. */
@@ -226,7 +226,7 @@ const CASES = [
       prompt: P("SAM-90: Fix it"),
       made: true,
       items: [],
-      sessions: { "hotfix-x": { by: "agent", item: "SAM-90", filing: "" } },
+      sessions: { "hotfix-x": { by: "agent", item: "SAM-90" } },
     },
     args: ["hotfix", "x", "Fix it"],
     setup: (f) => {
@@ -255,7 +255,7 @@ const CASES = [
       prompt: P("SAM-90: Fix it"),
       made: true,
       items: [],
-      sessions: { "hotfix-x": { by: "agent", item: "SAM-90", filing: "" } },
+      sessions: { "hotfix-x": { by: "agent", item: "SAM-90" } },
     },
     args: ["hotfix", "x", "Fix it"],
     setup: (f) => {
@@ -351,7 +351,7 @@ const CASES = [
   },
   {
     name: "--item unreadable",
-    want: { code: 1 },
+    want: { code: 1, items: [] },
     args: ["hotfix", "x", "--item", ID],
     env: { STUB_ITEM: "fail" },
   },
@@ -380,7 +380,7 @@ const CASES = [
       made: true,
       backlog: [SET()],
       items: [],
-      sessions: { "hotfix-x": { by: "agent", item: ID, filing: "" } },
+      sessions: { "hotfix-x": { by: "agent", item: ID } },
     },
     args: ["hotfix", "x", `${ID}: Keep the row`],
     setup: records({ "hotfix-x": { by: "agent", item: ID } }),

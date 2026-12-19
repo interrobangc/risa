@@ -69,30 +69,19 @@ if (cmd === "show") {
 }
 `;
 
-/** sessions.ts: run, get and set on STUB_SESSIONS's JSON (get of no record fails), pending and live answer a record's field of that name (a start claim's or a live session's pid), else fail; imported, the real one. */
+/** sessions.ts: the real module, but its records are STUB_SESSIONS's JSON, and a record's `live` and `pending` fields (a live session's pid, a start claim's) answer liveState and pendingPid. */
 const SESSIONS_STUB = `import * as fs from "node:fs";
-import { isMain } from "../shared/is-main.mjs";
 export * from "./sessions-real.ts";
-if (isMain(import.meta.url)) {
-  ${NODE_LINES}
-  const file = env.STUB_SESSIONS;
-  const all = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
-  const [cmd, name, ...rest] = process.argv.slice(2);
-  if (cmd === "get") {
-    if (!all[name]) process.exit(1);
-    console.log(all[name][rest[0]] ?? "");
-  } else if (cmd === "set") {
-    all[name] ??= {};
-    for (const kv of rest) {
-      const at = kv.indexOf("=");
-      all[name][kv.slice(0, at)] = kv.slice(at + 1);
-    }
-    fs.writeFileSync(file, JSON.stringify(all));
-  } else if (cmd === "pending" || cmd === "live") {
-    if (!all[name]?.[cmd]) process.exit(1);
-    console.log(all[name][cmd]);
-  }
-}
+const file = process.env.STUB_SESSIONS;
+const all = () => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {});
+export const readRecordStrict = (_dir, name) => all()[name] ?? null;
+export const writeRecord = (_dir, name, fields) => {
+  const next = { ...readRecordStrict(_dir, name), ...fields };
+  fs.writeFileSync(file, JSON.stringify({ ...all(), [name]: next }));
+  return next;
+};
+export const liveState = (r) => (r?.live ? { state: "live", pid: Number(r.live), startedMs: 0 } : { state: "dead" });
+export const pendingPid = (_dir, name) => Number(all()[name]?.pending) || null;
 `;
 
 /** The stubs over TOOL: the real sessions module kept as sessions-real.ts, under the stub's re-export. */
