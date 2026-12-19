@@ -24,20 +24,25 @@ type Backlog = import("./format.ts").Backlog;
 /** The command line's flags (parseArgs). */
 type Opts = Record<string, string | true | undefined>;
 
-export function list(run: BacklogRun, opts: Opts): void {
+/** `list`'s rows: the items OPTS' filters keep, each with its status from git. */
+export function listedItems(run: BacklogRun, opts: Opts) {
   const items = [
     ...read(run).items,
     ...(opts.all ? (readArchive(run)?.items ?? []).map((i) => ({ ...i, archived: true })) : []),
   ];
   const status = containment(run, false);
   status.prime(items);
-  const rows = items
+  return items
     .map((i) => ({ ...i, status: status(i) }))
     .filter((i) => opts.all || !["live", "dropped"].includes(i.status))
     .filter((i) => !opts.prd || i.prd === opts.prd)
     .filter((i) => !opts.status || i.status === opts.status)
     .filter((i) => !opts.type || i.type === opts.type)
     .filter((i) => !opts.owner || i.owner === opts.owner);
+}
+
+export function list(run: BacklogRun, opts: Opts): void {
+  const rows = listedItems(run, opts);
   if (opts.json)
     return console.log(JSON.stringify(opts.notes ? rows : rows.map(({ notes: _notes, ...r }) => r)));
   const w = (k: "id" | "type" | "status" | "prd" | "owner", min: number) =>
