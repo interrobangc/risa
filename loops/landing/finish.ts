@@ -10,9 +10,10 @@
 //                commands/rm.sh's done check reads them; the why names it, and the
 //                dispatcher reopens the topic rather than finishing it. With no
 //                slice left, an in-progress item isn't left (RISA-1293): rm's
-//                close-out sweep lands it; inbox and triaged ones still are. Nor
-//                is a blocked one (RISA-1268): the topic closes (finish removes
-//                its worktree) but isn't marked done, and the why names them
+//                close-out sweep lands it; an inbox one still is. Nor is a blocked
+//                one (RISA-1268) or a triaged one (RISA-4392, as rm and the pick's
+//                landed guard read them): the topic closes (finish removes its
+//                worktree) but isn't marked done, and the why names them
 //       clean    landed, and nothing is left: no worktree, no slot, its row done
 //       wait     a recorded session is busy (a running call in any of its
 //                heartbeat records, or an event in the last idle minutes), or a
@@ -81,6 +82,7 @@ import {
   planAt,
   planLeft,
   tailOf,
+  triagedOf,
   trunkFactsAt,
   workItemsLeft,
 } from "./landed.ts";
@@ -127,6 +129,8 @@ export type FinishFacts = {
   itemsInProgress?: string[];
   /** those of them blocked (RISA-1268): with no slice left, not work left, but the topic isn't marked done; left out: none */
   itemsBlocked?: string[];
+  /** those of them triaged (RISA-4392): follow-ups awaiting rehome, read as the blocked ones are; left out: none */
+  itemsTriaged?: string[];
   /** the recorded live ones */
   sessions?: { name: string; pid: number; heartbeats: Heartbeat[] }[];
   /** live claude pids in the worktree no record names */
@@ -235,18 +239,23 @@ export function finishDecision(facts: FinishFacts): FinishDecision | null {
   if (facts.slicesLeft === null) left.push(`plans/${topic}-plan.md has no _Status_ slice table to read`);
   else if (facts.slicesLeft?.length) left.push(`slices ${facts.slicesLeft.join(", ")} are still to run`);
   // No slice left: the in-progress items are the close-out sweep's (commands/rm.sh), not work left (RISA-1293).
-  // Nor blocked ones (RISA-1268): the topic closes, its worktree freed, but isn't marked done.
+  // Nor blocked ones (RISA-1268) or triaged ones (RISA-4392): the topic closes, its worktree freed, but
+  // isn't marked done. The pick's landed guard (dispatch/facts.ts withItemsLanded) reads the same rule: an
+  // item left here and not there is a dead lane neither reopened nor finished.
   const items = workItemsLeft(
     facts.itemsLeft ?? [],
     facts.itemsInProgress,
     facts.slicesLeft,
     facts.itemsBlocked,
+    facts.itemsTriaged,
   );
   if (items.length) left.push(`${items.join(", ")} aren't landed yet`);
-  const blockedIds = new Set(facts.itemsBlocked ?? []);
-  const blocked =
-    facts.slicesLeft?.length === 0 ? (facts.itemsLeft ?? []).filter((id) => blockedIds.has(id)) : [];
-  const notDone = blocked.length ? `; ${blocked.join(", ")} blocked: not marked done` : "";
+  const parkedAs = (word: string, ids: string[] = []) => {
+    const of = facts.slicesLeft?.length === 0 ? (facts.itemsLeft ?? []).filter((id) => ids.includes(id)) : [];
+    return of.length ? [`${of.join(", ")} ${word}`] : [];
+  };
+  const parked = [...parkedAs("blocked", facts.itemsBlocked), ...parkedAs("triaged", facts.itemsTriaged)];
+  const notDone = parked.length ? `; ${parked.join("; ")}: not marked done` : "";
   if (left.length)
     return {
       kind: "running",
@@ -313,8 +322,8 @@ export function finishDecision(facts: FinishFacts): FinishDecision | null {
         why: `its slot ${facts.slot} is left with no worktree`,
         line: `${toolCmd.prd} tidy --yes`,
       });
-    // A blocked item keeps the row from done (RISA-1268): no line offers to mark it.
-    const flags = facts.row && !blocked.length ? doneFlags([facts.row], topic) : null;
+    // A blocked or triaged item keeps the row from done (RISA-1268): no line offers to mark it.
+    const flags = facts.row && !parked.length ? doneFlags([facts.row], topic) : null;
     if (flags && "flags" in flags)
       reasons.push({
         reason: "row",
@@ -325,7 +334,7 @@ export function finishDecision(facts: FinishFacts): FinishDecision | null {
       return {
         kind: "clean",
         topic,
-        why: blocked.length ? `landed${notDone}` : "landed, and nothing is left",
+        why: parked.length ? `landed${notDone}` : "landed, and nothing is left",
       };
   }
   if (reasons.length) {
@@ -487,6 +496,7 @@ export function gatherFinish(
       itemsLeft: items && itemsLeft(items),
       itemsInProgress: inProgressOf(items ?? []),
       itemsBlocked: blockedOf(items ?? []),
+      itemsTriaged: triagedOf(items ?? []),
     };
   }
 

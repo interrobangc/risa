@@ -72,6 +72,21 @@ describe("finishDecision", () => {
     expect(d).toMatchObject({ kind: "act", end: ["prd-t"], rm: true });
   });
 
+  // RISA-4392: the landed guard never reopens a topic with only triaged follow-ups left, so finish closes it.
+  it("closes a topic whose only open items are triaged or blocked, not marking it done", () => {
+    const parked = { slicesLeft: [], itemsLeft: ["RC-14", "RC-15"], itemsBlocked: ["RC-14"] };
+    const d = finishDecision(facts({ tail: "merged", sessions: [], ...parked, itemsTriaged: ["RC-15"] }));
+    expect(d).toMatchObject({ kind: "act", end: [], rm: true });
+    expect(d.why).toMatch(/RC-14 blocked; RC-15 triaged: not marked done/);
+  });
+
+  it("leaves a parked topic clean once its worktree is gone, and one with a slice left running", () => {
+    const left = { tail: "merged", sessions: [], itemsLeft: ["RC-15"], itemsTriaged: ["RC-15"] };
+    const gone = { worktree: null, slot: null };
+    expect(finishDecision(facts({ ...left, ...gone, slicesLeft: [] })).kind).toBe("clean");
+    expect(finishDecision(facts({ ...left, slicesLeft: ["5"] })).kind).toBe("running");
+  });
+
   // RISA-1293: with no slice left, an in-progress item is the close-out sweep's (commands/rm.sh), not work left.
   it("hands a topic whose only open items are in-progress to rm once no slice is left", () => {
     const d = finishDecision(

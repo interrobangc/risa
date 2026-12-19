@@ -32,6 +32,7 @@ import {
 import { drainSettings, stalledSessions } from "./drain-core.ts";
 import { laneCapOf, loadMachineConfig } from "../config/machine.ts";
 import { belowWave } from "../sessions/rotate.ts";
+import { deadLaneStep } from "./dead-lane.ts";
 import { URGENT_TOPIC, loneUrgent } from "./urgent-hotfix.ts";
 import { goText, spendGo, writeGo } from "./wave-min.ts";
 import {
@@ -625,6 +626,8 @@ function tickOnce(
   }
   for (const s of facts.sessions) if (!s.live && stalls.has(s.name)) s.stalled = true;
   let choice: DispatchPick = pick(pickFacts);
+  // The pick's own reasons, before the home gate rewrites them: the dead lanes' (dead-lane.ts).
+  const pickReasons = choice.reasons;
   // A resume takes the tick's action: the pick's waits a tick.
   const resumeOpen = resume?.decision.acts.find((a) => a.type === "open");
   if (resumeOpen?.type === "open")
@@ -941,6 +944,14 @@ function tickOnce(
     if (finishStep(p, g, drain, { dryRun, env, out })) watched = true;
   } catch (e) {
     out(`finish: ${e instanceof Error ? e.message : String(e)}`);
+  }
+
+  // The lanes left with no orchestrator and none coming, after the finish had its ticks (RISA-4392).
+  // Paused, the pick gives no reasons: the marks stay as they are.
+  try {
+    if (!facts.paused) deadLaneStep(p, pickReasons, { dryRun, tell: tellTo(), out, now });
+  } catch (e) {
+    out(`dead lane: ${e instanceof Error ? e.message : String(e)}`);
   }
 
   // The land-idle backstop: an orchestrator idle after a landing with no rotation since.
