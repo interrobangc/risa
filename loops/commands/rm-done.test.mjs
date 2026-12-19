@@ -606,13 +606,14 @@ console.log(JSON.stringify(Object.keys(landedTopics(process.cwd(), ["ptri"], "de
   // the merged branch isn't deleted with the row still planned; --force removes it as before.
   describe("an unreadable registry or item list", () => {
     /**
-     * A case's copy with TOPIC's merged worktree, its backlog failing each call of FAIL's function
-     * ([its backlog/ module, its name]), and `rmFailing`, rm with it, which `flagsOf` reads past.
+     * A case's copy with TOPIC's merged worktree, its backlog failing each call of FN, a function
+     * of the backlog/ file MODULE, and `rmFailing`, rm with it, which `flagsOf` reads past.
      */
     const failing = (
       /** @type {Context} */ context,
       /** @type {string} */ topic,
-      /** @type {[string, string]} */ [module, fn],
+      /** @type {string} */ module,
+      /** @type {string} */ fn,
     ) => {
       const b = box(context);
       b.commitOnDev({ "plans/backlog.md": REGISTRY, [`plans/${topic}-plan.md`]: plan(MERGED) });
@@ -632,7 +633,7 @@ console.log(JSON.stringify(Object.keys(landedTopics(process.cwd(), ["ptri"], "de
     };
 
     it("refuses when the registry can't be read, keeping worktree and branch; --force removes it, the row untouched", async (context) => {
-      const { main, loops, flagsOf, rmFailing } = failing(context, "urg", ["backlog-topics.ts", "listRows"]);
+      const { main, loops, flagsOf, rmFailing } = failing(context, "urg", "backlog-topics.ts", "listRows");
       let r = await rmFailing(["urg"]);
       expect(r.status).not.toBe(0);
       expect(r.stderr).toMatch(
@@ -647,7 +648,7 @@ console.log(JSON.stringify(Object.keys(landedTopics(process.cwd(), ["ptri"], "de
     });
 
     it("refuses when its items can't be read, removing nothing", async (context) => {
-      const { main, loops, flagsOf, rmFailing } = failing(context, "uit", ["backlog-read.ts", "listedItems"]);
+      const { main, loops, flagsOf, rmFailing } = failing(context, "uit", "backlog-read.ts", "listedItems");
       const r = await rmFailing(["uit"]);
       expect(r.status).not.toBe(0);
       expect(r.stderr).toMatch(/uit isn't done \(its items couldn't be read\)/);
