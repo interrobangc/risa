@@ -2,7 +2,7 @@
 // Stop hook and its own context hook), the machine config's `slice`, and
 // session.sh slice-<topic>-<n> --headless against a stub claude that answers
 // `--bg` and `agents --json` as headless.test.mjs's does.
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
@@ -22,6 +22,7 @@ import { machineProblems } from "./config/machine.ts";
 import { recordVerdict } from "./asks/skeptics.ts";
 import { startHolder, writeRecord } from "./sessions/sessions.ts";
 import { useCompileCache } from "./test-support/compile-cache.ts";
+import { standIn } from "./test-support/stand-in.ts";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyLoops, copyLoopsFolders, loopsCopyFilter } from "./test-support/test-loops-files.mjs";
@@ -132,7 +133,7 @@ describe("session.sh slice-<topic>-<n> --headless", () => {
   /** @type {string} */ let tool;
   /** @type {string} */ let project;
   /** @type {string} */ let state;
-  /** @type {import("node:child_process").ChildProcess} */ let sleeper;
+  /** @type {{ pid: number }} */ let sleeper;
   /** @type {NodeJS.ProcessEnv} */ let runEnv;
 
   beforeAll(() => {
@@ -161,7 +162,7 @@ describe("session.sh slice-<topic>-<n> --headless", () => {
     chmodSync(stub, 0o755);
     const machine = join(root, "machine.json");
     writeFileSync(machine, JSON.stringify({ repos: [{ path: tool }, { path: project }] }));
-    sleeper = spawn("sleep", ["600"], { stdio: "ignore" });
+    sleeper = standIn();
     runEnv = {
       ...process.env,
       RISA_MACHINE_CONFIG: machine,
@@ -180,7 +181,6 @@ describe("session.sh slice-<topic>-<n> --headless", () => {
       delete runEnv[k];
   }, scaledWait(60_000));
   afterAll(() => {
-    sleeper?.kill();
     if (root) removeTemp(root);
   });
 
@@ -268,7 +268,7 @@ describe("commands/new.sh slice --redo", () => {
   /** @type {string} */ let main;
   /** @type {string} */ let state;
   /** @type {string} */ let plain;
-  /** @type {import("node:child_process").ChildProcess} */ let sleeper;
+  /** @type {{ pid: number }} */ let sleeper;
   /** @type {NodeJS.ProcessEnv} */ let runEnv;
   const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) =>
     execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
@@ -347,7 +347,7 @@ describe("commands/new.sh slice --redo", () => {
     const stub = join(root, "claude-stub");
     writeFileSync(stub, `${STUB}if (a[0] === "stop") fs.rmSync(rowFile, { force: true });\n`);
     chmodSync(stub, 0o755);
-    sleeper = spawn("sleep", ["600"], { stdio: "ignore" });
+    sleeper = standIn();
     sleeperAt = Date.now();
     const listing = join(root, "machine-slice.json");
     plain = join(root, "machine-plain.json");
@@ -410,7 +410,6 @@ describe("commands/new.sh slice --redo", () => {
     first = { status, out, models: bgModels() };
   }, scaledWait(60_000));
   afterAll(() => {
-    sleeper?.kill();
     if (root) removeTemp(root);
   });
 

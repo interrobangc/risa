@@ -22,9 +22,10 @@ import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts"
 import { codexPreface } from "./agent-cli.ts";
 import { heartbeatDirOf, recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
 import { liveState } from "./sessions.ts";
+import { standIn } from "../test-support/stand-in.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
-import { alive, removeTemp, runShort, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { alive, removeTemp, runShort, tempDir } from "../test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -161,7 +162,7 @@ beforeAll(() => {
   chmodSync(join(root, "claude-stub"), 0o755);
   const machine = join(root, "machine.json");
   writeFileSync(machine, JSON.stringify({ repos: [{ path: project, claudeConfigDir: "/acct/project" }] }));
-  sleeper = spawnGroup("sleep", ["600"], { stdio: "ignore", limit: 600, onFinished: () => {} });
+  sleeper = standIn();
   env = {
     ...process.env,
     PATH: `${bins}:${process.env.PATH}`,
@@ -181,7 +182,6 @@ beforeAll(() => {
     delete env[k];
 }, scaledWait(60_000));
 afterAll(() => {
-  sleeper?.stopGroup();
   if (existsSync(headlessFile("state.json"))) killGroup(driverPid());
   removeTemp(root);
 });

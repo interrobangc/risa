@@ -20,7 +20,8 @@
 // Then the file's test and hook limits, at the load as it starts, never under the run's
 // own (test-load.ts fileLimits, RISA-4294; a leaf, so the step evaluates no module a file mocks): the config reads the load once, and a load
 // that rises during the run would hold later files to the start's limits. Vitest resets
-// vi.setConfig after each file; a file's own vi.setConfig, after this, still wins.
+// vi.setConfig after each file; a file's own vi.setConfig, after this, still wins. The runner
+// (test-runner.ts) then raises a case's limit from these as the case starts (RISA-4623).
 import { fileURLToPath } from "node:url";
 import { inject, vi } from "vitest";
 import { hermeticEnv } from "./test-env.mjs";
