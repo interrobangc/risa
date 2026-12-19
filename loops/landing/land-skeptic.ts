@@ -152,7 +152,7 @@ function nothingToReview(repo: string, trunk: string, tip: string, docs: string)
       .split("\0")
       .filter(Boolean);
     const skips = new RegExp(withTestTimes(docs, false));
-    return files.length > 0 && files.every((f) => skips.test(f));
+    return files.length > 0 && files.every((f: string) => skips.test(f));
   } catch (e) {
     console.error(`land-skeptic: git diff for a docs-only wave failed: ${(e as Error).message}`);
     return false;
