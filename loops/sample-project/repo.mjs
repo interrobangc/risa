@@ -16,7 +16,15 @@
 //     that the project-data check (project-check.mjs) passes on its repo: give them
 //     as `files`, with the core's two readers in ci/ the check imports.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME } from "../config/config.ts";
@@ -95,6 +103,10 @@ export function makeRepo(main, { config = SAMPLE_CONFIG, files = {}, folder = fa
   }
   const git = (/** @type {string[]} */ ...a) => execFileSync("git", ["-C", main, ...a], { stdio: "pipe" });
   git("init", "-q", "-b", parsed.branches.trunk);
+  // Before the first commit, which else starts a detached `git maintenance run --auto`: its
+  // .git/objects/maintenance.lock comes and goes (and it may prune) while a test copies the repo,
+  // and the copy fails ENOENT (RISA-4599). Written straight to the file: no git start per repo.
+  appendFileSync(join(main, ".git", "config"), "[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n");
   git("add", ".");
   git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--no-verify", "-m", "chore: init");
   return parsed;
