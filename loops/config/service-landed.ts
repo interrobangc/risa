@@ -219,8 +219,8 @@ async function runLogged(cmd: string, dir: string, env: NodeJS.ProcessEnv, secs:
       timeout: secs * 1000,
       killSignal: "SIGKILL",
     });
-    child.on("error", (e) => done(e.message));
-    child.on("exit", (code, signal) =>
+    child.on("error", (e: Error) => done(e.message));
+    child.on("exit", (code: number | null, signal: string | null) =>
       done(code === 0 ? null : signal ? `killed after ${secs} s` : `exit ${code}`),
     );
   });
