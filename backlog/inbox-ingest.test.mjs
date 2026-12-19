@@ -3,8 +3,17 @@
 // lines whose items are on origin's trunk. Temp bare repos stand in for the private
 // store and the project's origin; the clones, the machine config and the project are
 // the test's own, never ~/.risa or this checkout's config.
-import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -126,6 +135,34 @@ describe("ingest from the inbox store", () => {
     expect(git(sample.dir, "status", "--porcelain")).toBe("");
     expect(backlog(sample.dir, "doctor")).toMatchObject({ status: 0, out: "backlog ok" });
     expect(backlog(sample.dir, "ingest").out).toBe("nothing new in the inbox");
+  });
+
+  // RISA-4673: a held lock was a silent wait.
+  it("names the backlog lock it waits on, and files once the lock is free", async () => {
+    const lock = join(sample.dir, ".git", "sample-backlog.lock");
+    mkdirSync(lock);
+    // Kept fresh, as a live holder's: a stale lock would be taken over.
+    const fresh = setInterval(() => utimesSync(lock, new Date(), new Date()), 1000);
+    const child = spawn("node", [BACKLOG, "ingest"], {
+      cwd: sample.dir,
+      env: { ...env, RISA_CONFIG: join(sample.dir, "risa.json") },
+    });
+    let out = "";
+    let err = "";
+    child.stdout.on("data", (d) => (out += d));
+    try {
+      await new Promise((done, fail) => {
+        child.stderr.on("data", (d) => (err += d).includes(lock) && done());
+        child.on("close", () => fail(new Error(`ended without naming the lock: ${out}${err}`)));
+      });
+      expect(out).toBe("");
+    } finally {
+      clearInterval(fresh);
+      rmSync(lock, { recursive: true, force: true });
+    }
+    expect(await new Promise((done) => child.on("close", done))).toBe(0);
+    expect(err).toContain(`waiting on the backlog lock (${lock})`);
+    expect(out).toContain("filed 2");
   });
 
   it("files nothing twice when the store write failed after the backlog commit, and empties it on the rerun", () => {
