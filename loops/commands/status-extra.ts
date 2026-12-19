@@ -37,10 +37,11 @@
 // `--into DIR` (RISA-4483, the full `status`) runs the parts ls.sh once started a Node each for in
 // the same child, and writes each text to its file in DIR (INTO_FILES) for ls.sh to print in its
 // place: the holds, the parts above (`extra`), the usage, the notices, the CI verdicts
-// (RISA_STATUS_BRANCHES's, one a line) and the load gate. With FILES (comma-separated), only
-// those: ls.sh runs the rest beside its worktree table, which `extra` alone waits on (RISA-4558).
+// (RISA_STATUS_BRANCHES's, one a line) and the load gate. ls.sh starts it
+// before its worktree table (RISA-4558): TABLE_PARTS wait, unbounded, for the line `go` on stdin, which
+// says the table is read; stdin ended without it (ls.sh is gone) ends the child with them unrun.
 //
-//   node status-extra.ts [--short "<counts>" | --json | --into <dir> [<files>]]
+//   node status-extra.ts [--short "<counts>" | --json | --into <dir>]
 //                              RISA_SESSIONS_DIR and RISA_ASKS_DIR name the folders;
 //                              the dispatcher's files are in the main checkout's .loops
 //                              (RISA_DISPATCH_MAIN names another main checkout); the
@@ -838,6 +839,9 @@ export const INTO_FILES: Record<string, string[]> = {
   gate: ["load gate"],
 };
 
+/** The parts `--into` runs last, once ls.sh's table is read: the workers, and the sessions, whose read they share. */
+const TABLE_PARTS = ["sessions", "workers"];
+
 /**
  * The least bound, in seconds, of a part that may write (the holds' read files the backlog's
  * queued entries first; the CI part withdraws fixed notices): both limit their own calls, and
@@ -962,7 +966,9 @@ export const skippedLine = (name: string, secs: number) => `status: ${name} skip
  * it goes too) and prints skippedLine instead, and the parts after it run in a fresh child
  * (RISA-1031), as they do when a part ends its child.
  *   names: the parts to run (names of any part set), PARTS' by default
- *   started: told each part's name and its child's pid as the child starts it (for tests)
+ *   started: told each part's name and its child's pid as the child starts it
+ *   late: the last of NAMES, which wait for a `go` line on the file descriptor STDIN; no part's
+ *   bound runs meanwhile. STDIN ended without one leaves them empty
  * @returns the parts in NAMES' order
  */
 export async function boundedParts(
@@ -972,6 +978,8 @@ export async function boundedParts(
     script?: string;
     names?: string[];
     started?: (name: string, pid: number) => void;
+    late?: string[];
+    stdin?: number;
   } = {},
 ): Promise<string> {
   return (await boundedTexts(opts)).join("");
@@ -979,17 +987,26 @@ export async function boundedParts(
 
 /**
  * The child's own lines: `{"start":name,"pid"}` as a part starts, `{"name","text"}` once it has
- * printed. Run by `--parts a,b,…`.
+ * printed; `{"wait":true}` before the first of LATE, which waits for GO, and `{"gone":true}`, the end,
+ * when that is false. Run by `--parts a,b,…`, with `--late c,…`.
  */
 async function runParts(
   names: string[],
   write: (line: string) => void,
   env: NodeJS.ProcessEnv = process.env,
+  late: string[] = [],
+  go: () => boolean = () => true,
 ) {
+  let waited = false;
   // Read when the first part asks, so it is that part's time.
   let kept: SessionPass | undefined;
   const pass = () => (kept ??= sessionPass(env.RISA_SESSIONS_DIR as string));
   for (const name of names) {
+    if (!waited && late.includes(name)) {
+      waited = true;
+      write(`${JSON.stringify({ wait: true })}\n`);
+      if (!go()) return write(`${JSON.stringify({ gone: true })}\n`);
+    }
     write(`${JSON.stringify({ start: name, pid: process.pid })}\n`);
     write(`${JSON.stringify({ name, text: await partText(name, env, pass) })}\n`);
   }
@@ -1010,6 +1027,23 @@ function writeAll(line: string) {
   }
 }
 
+/** Waits for a whole line on stdin: whether it is `go`; false when stdin ends first. */
+function goLine(): boolean {
+  const byte = Buffer.alloc(1);
+  let line = "";
+  for (;;) {
+    try {
+      if (!readSync(0, byte, 0, 1, null)) return false;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EAGAIN") throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50); // fallback: a non-blocking stdin, nothing there yet
+      continue;
+    }
+    if (byte[0] === 10) return line === "go";
+    line += byte.toString("latin1");
+  }
+}
+
 /**
  * boundedParts' texts, one per name, not joined.
  */
@@ -1019,7 +1053,11 @@ export async function boundedTexts({
   script = fileURLToPath(import.meta.url),
   names = Object.keys(PARTS),
   started,
+  late = [],
+  stdin,
 }: Parameters<typeof boundedParts>[0] = {}): Promise<string[]> {
+  /** A late part has begun: the `go` is read, so a fresh child waits for none. */
+  let released = !late.length;
   const texts = new Map<string, string>();
   const secondsOf = (name: string) => Math.max(bound, WRITER_BOUND_S[name] ?? 0);
   /** Runs TODO in one child; resolves once each has a text, a skipped one's included. */
@@ -1029,9 +1067,10 @@ export async function boundedTexts({
       let current = todo[0];
       let over = false;
       let begun = false;
-      const child = spawn(process.execPath, [script, "--parts", todo.join(",")], {
+      const waits = released ? [] : ["--late", late.join(",")];
+      const child = spawn(process.execPath, [script, "--parts", todo.join(","), ...waits], {
         env,
-        stdio: ["ignore", "pipe", "ignore"],
+        stdio: [released ? "ignore" : (stdin ?? "ignore"), "pipe", "ignore"],
         detached: true,
       });
       const finish = () => {
@@ -1066,7 +1105,14 @@ export async function boundedTexts({
         while ((at = buf.indexOf("\n")) >= 0) {
           const line = buf.slice(0, at);
           buf = buf.slice(at + 1);
-          let msg: { start?: string; pid?: number; name?: string; text?: string };
+          let msg: {
+            wait?: boolean;
+            gone?: boolean;
+            start?: string;
+            pid?: number;
+            name?: string;
+            text?: string;
+          };
           try {
             msg = JSON.parse(line);
           } catch {
@@ -1075,10 +1121,13 @@ export async function boundedTexts({
           if (typeof msg.start === "string") {
             current = msg.start;
             begun = true;
+            if (late.includes(current)) released = true;
             clearTimeout(timer);
             timer = setTimeout(cut, secondsOf(current) * 1000);
             started?.(msg.start, Number(msg.pid));
-          } else if (typeof msg.name === "string") texts.set(msg.name, String(msg.text ?? ""));
+          } else if (msg.wait) clearTimeout(timer);
+          else if (msg.gone) begun = false;
+          else if (typeof msg.name === "string") texts.set(msg.name, String(msg.text ?? ""));
         }
       });
       child.on("error", finish);
@@ -1100,7 +1149,9 @@ if (isMain(import.meta.url)) {
     // The parts, one after another, for boundedTexts.
     const names: string[] = (process.argv[at + 1] ?? "").split(",").filter(Boolean);
     if (!names.length || !names.every((n: string) => partsOf(n))) process.exit(2);
-    await runParts(names, writeAll);
+    const last = process.argv.indexOf("--late");
+    const late = last > 0 ? (process.argv[last + 1] ?? "").split(",") : [];
+    await runParts(names, writeAll, process.env, late, goLine);
     process.exit(0); // a module a part loaded may hold the loop open (a connection, a timer)
   } else {
     const n = Number(process.env.RISA_STATUS_BOUND);
@@ -1123,11 +1174,27 @@ if (isMain(import.meta.url)) {
         holds: texts[texts.length - 1],
       });
     } else if (into > 0) {
-      const asked = process.argv[into + 2]?.split(",");
-      const files = Object.entries(INTO_FILES).filter(([file]) => !asked || asked.includes(file));
-      const names = files.flatMap(([, parts]) => parts);
-      const texts = await boundedTexts({ bound, names });
-      for (const [file, parts] of files)
+      const all = Object.values(INTO_FILES).flat();
+      const names = [...all.filter((n) => !TABLE_PARTS.includes(n)), ...TABLE_PARTS];
+      let now = { name: "", pid: 0 };
+      // ls.sh exited early: its child goes too, but a part that may write ends first (its next
+      // line, to no reader, ends the child).
+      process.on("SIGTERM", () => {
+        try {
+          if (now.pid && !WRITER_BOUND_S[now.name]) process.kill(-now.pid, "SIGKILL");
+        } catch {
+          /* gone already */
+        }
+        process.exit(143);
+      });
+      const texts = await boundedTexts({
+        bound,
+        names,
+        late: TABLE_PARTS,
+        stdin: 0,
+        started: (name, pid) => void (now = { name, pid }),
+      });
+      for (const [file, parts] of Object.entries(INTO_FILES))
         writeFileSync(
           join(process.argv[into + 1] ?? "", file),
           parts.map((n) => texts[names.indexOf(n)]).join(""),
