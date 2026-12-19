@@ -7,8 +7,16 @@
 // one not yet shown to the tender's session (messages.ts isShownTo, its record's `started`)
 // and stamps it shown as it exits (markShown): a watch started again, after a restart or a
 // worker that died, still wakes on mail that came while none ran, and never twice on one.
+// Its hub calls run in this process (RISA-4586): no Node starts per call.
 
-import { isShownTo, listMessages, markDone, markShown, mayHold, sessionMailbox } from "../asks/messages.ts";
+import {
+  isShownTo,
+  listMessagesHere,
+  markDoneHere,
+  markShownHere,
+  mayHold,
+  sessionMailbox,
+} from "../asks/messages.ts";
 import type { Who } from "../asks/messages.ts";
 
 /** The tender's session name, its own box's. */
@@ -26,17 +34,17 @@ export const senderOf = (m: any): string | undefined => {
 
 /**
  * The tender's box in MAIN, who its session is (STARTED: its record's `started`, else null)
- * and the undone mail there, oldest first. Throws as listMessages does (a hub that can't serve).
+ * and the undone mail there, oldest first. Rejects as listMessages throws (a hub that can't serve).
  */
-export function tenderMail(
+export async function tenderMail(
   main: string,
   started: string | null | undefined,
   env: NodeJS.ProcessEnv = process.env,
   now: number = Date.now(),
-): { box: string; who: Who | null; mail: TenderMail[] } {
+): Promise<{ box: string; who: Who | null; mail: TenderMail[] }> {
   const box = sessionMailbox(main, TENDER, env);
   const who = started ? { session: TENDER, started } : null;
-  const list = mayHold(box, now) ? listMessages(box, { now }) : [];
+  const list = mayHold(box, now) ? await listMessagesHere(box, { now }) : [];
   const mail = list.map((m: any) => ({
     id: String(m.id),
     text: String(m.text ?? ""),
@@ -47,12 +55,12 @@ export function tenderMail(
 }
 
 /** Stamps the mail IDS in BOX shown to WHO, so the next watch doesn't wake on them again. */
-export const stampShown = (box: string, ids: string[], who: Who | null): void => {
-  if (ids.length) markShown(box, ids, who);
+export const stampShown = async (box: string, ids: string[], who: Who | null): Promise<void> => {
+  if (ids.length) await markShownHere(box, ids, who);
 };
 
 /** Marks the message ID (`m<n>`, or a bare number) of the tender's box in MAIN done: read. */
-export function tenderDone(main: string, id: string, env: NodeJS.ProcessEnv = process.env) {
+export async function tenderDone(main: string, id: string, env: NodeJS.ProcessEnv = process.env) {
   const box = sessionMailbox(main, TENDER, env);
-  return markDone(box, /^\d+$/.test(id) ? `m${id}` : id);
+  return markDoneHere(box, /^\d+$/.test(id) ? `m${id}` : id);
 }

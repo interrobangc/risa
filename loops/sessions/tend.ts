@@ -109,7 +109,7 @@ import { COORDINATOR } from "./coordinator-live.ts";
 import {
   REPORT_MIN,
   leftToTender,
-  listMessages,
+  listMessagesHere,
   mayHold,
   ownMailbox,
   staleUndone,
@@ -503,7 +503,7 @@ async function gather(p: ReturnType<typeof tendPaths>, env = process.env, { fetc
   try {
     const reportMin = reportMinOf(env);
     const own = ownMailbox(p.main, env);
-    const mail = mayHold(own, now) ? listMessages(own, { now }) : [];
+    const mail = mayHold(own, now) ? await listMessagesHere(own, { now }) : [];
     const tenders = (m: any) => leftToTender(m, { tender: true, coordinator }, now, reportMin);
     reports = mail.filter(tenders).map((m) => ({ id: m.id, text: m.text }));
     if (coordinator)
@@ -518,9 +518,9 @@ async function gather(p: ReturnType<typeof tendPaths>, env = process.env, { fetc
     mailbox.failed(e);
   }
   // The tender's own box (RISA-4138): mail sent `--to tender`.
-  let own: ReturnType<typeof tenderMail> | null = null;
+  let own: Awaited<ReturnType<typeof tenderMail>> | null = null;
   try {
-    own = tenderMail(p.main, tenderStarted, env, now);
+    own = await tenderMail(p.main, tenderStarted, env, now);
   } catch (e) {
     mailbox.failed(e);
   }
@@ -591,7 +591,7 @@ async function main(argv: string[]) {
       return 2;
     }
     try {
-      console.log(`${tenderDone(p.main, argv[1]).id} done`);
+      console.log(`${(await tenderDone(p.main, argv[1])).id} done`);
     } catch (e) {
       console.error(`tend: ${(e as Error).message}`);
       return 1;
@@ -671,7 +671,7 @@ async function main(argv: string[]) {
       const shown = keys.filter((k) => k.startsWith("mail:")).map((k) => k.slice("mail:".length));
       if (last.own) {
         try {
-          stampShown(last.own.box, shown, last.own.who);
+          await stampShown(last.own.box, shown, last.own.who);
         } catch (e) {
           mailbox.failed(e);
         }
