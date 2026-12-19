@@ -2,7 +2,6 @@
 // from temporary folders: no real claude, tab, dispatcher or .loops.
 import {
   chmodSync,
-  cpSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -18,6 +17,7 @@ import { LABEL, plist } from "../dispatch/autostart.ts";
 import { label } from "../dispatch/dispatcher-service.ts";
 import { serviceHost } from "../config/host.ts";
 import { codeHash, codeTarget } from "../dispatch.mjs";
+import { useCompileCache } from "../test-support/compile-cache.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { createRequest } from "../sessions/session-requests.ts";
 import { processOf } from "../sessions/sessions.ts";
@@ -63,6 +63,10 @@ const H = 3600_000;
 let root, sessions, asks, empty;
 const inheritedJobs = process.env.RISA_JOBS_DIR;
 const inheritedBound = process.env.RISA_STATUS_BOUND;
+// Most of a status child's time is compiling the modules every other one compiles (RISA-4548).
+// A run with a cache of its own (CI's, RISA-3997) keeps it.
+const compileCache = useCompileCache();
+const ownCache = !process.env.NODE_COMPILE_CACHE;
 /**
  * A part bound, in seconds, no healthy part meets however slowly a busy machine starts
  * it: a run that hangs ends at its own limit instead (runGroup's, Vitest's). Only the
@@ -84,18 +88,23 @@ beforeAll(() => {
   process.env.RISA_JOBS_DIR = join(root, "jobs");
   mkdirSync(process.env.RISA_JOBS_DIR);
   process.env.RISA_STATUS_BOUND = String(NO_BOUND_S);
+  if (ownCache) Object.assign(process.env, compileCache(root));
 });
 afterAll(() => {
   if (inheritedJobs === undefined) delete process.env.RISA_JOBS_DIR;
   else process.env.RISA_JOBS_DIR = inheritedJobs;
   if (inheritedBound === undefined) delete process.env.RISA_STATUS_BOUND;
   else process.env.RISA_STATUS_BOUND = inheritedBound;
+  if (ownCache) {
+    delete process.env.NODE_COMPILE_CACHE;
+    delete process.env.NODE_COMPILE_CACHE_PORTABLE;
+  }
   removeTemp(root);
 });
 
-/** CMD's stdout, the test failing when it exits non-zero. */
+/** A short CMD's stdout, the test failing when it exits non-zero. */
 const stdoutOf = (/** @type {string} */ cmd, /** @type {string[]} */ args) => {
-  const r = runGroup(cmd, args, { encoding: "utf8" });
+  const r = runShort(cmd, args, { encoding: "utf8" });
   expect(r.status, String(r.stderr)).toBe(0);
   return String(r.stdout);
 };
@@ -190,48 +199,64 @@ describe("statusParts", () => {
     expect(out).toMatch(/oldest: a3 question f, 1h ago: f\?/);
   });
 
-  it("runs as a CLI from the two folders", () => {
+  // One run of the CLI shows the asks, and what it finds beside the sessions folder: a pending
+  // request and a live lease holder.
+  it("runs as a CLI from the two folders, with the requests and leases beside the sessions folder", () => {
+    const base = join(root, "cli");
+    const own = join(base, "sessions");
+    const lease = join(base, ".lease", "check", "1");
+    for (const d of [own, lease]) mkdirSync(d, { recursive: true });
+    createRequest(join(base, ".requests"), { name: "beside", now: NOW });
+    writeFileSync(
+      join(lease, "name"),
+      `kind=check\nworktree=topic-3\ncheck=pnpm check (slice)\npid=${process.pid}\nstarted=${Math.floor(Date.now() / 1000)}\n`,
+    );
     const r = runGroup("node", [join(HERE, "status-extra.ts")], {
-      encoding: "utf8",
-      env: { ...process.env, RISA_SESSIONS_DIR: empty, RISA_ASKS_DIR: asks },
-    });
-    expect(r.status).toBe(0);
-    expect(r.stdout).toContain("OPEN ASKS: 2");
-    const none = runGroup("node", [join(HERE, "status-extra.ts")], {
       encoding: "utf8",
       env: {
         ...process.env,
-        RISA_SESSIONS_DIR: empty,
-        RISA_ASKS_DIR: empty,
-        RISA_DISPATCH_MAIN: empty,
+        RISA_SESSIONS_DIR: own,
+        RISA_ASKS_DIR: asks,
+        RISA_REQUESTS_DIR: "",
+        RISA_LEASE_ROOT: "",
+        RISA_BROWSER_LEASES: "",
+        RISA_RUN_LOG: join(base, "none.jsonl"),
+        RISA_CHECK_LOG: join(base, "none.log"),
       },
     });
-    expect(none.stdout).toBe("DISPATCHER: stopped: start it in a tab of its own with pnpm prd dispatch\n\n");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("OPEN ASKS: 2");
+    expect(r.stdout).toContain("SESSION REQUESTS: 1 pending");
+    expect(r.stdout).toContain("backlog - beside");
+    expect(r.stdout).toMatch(/^lease check 1 +topic-3 +pnpm check \(slice\) +\d+s +usual - +held$/m);
   });
 
-  it("the CLI prints the pending requests, from beside the sessions folder or the named one", () => {
+  // Read in this process: the CLI prints the parts joined (the bound's last case).
+  it("prints only the dispatcher's line when no part has anything to show", async () => {
+    const env = {
+      ...process.env,
+      RISA_SESSIONS_DIR: empty,
+      RISA_ASKS_DIR: empty,
+      RISA_DISPATCH_MAIN: empty,
+    };
+    const texts = await Promise.all(Object.keys(PARTS).map((name) => partText(name, env)));
+    expect(texts.join("")).toBe(
+      "DISPATCHER: stopped: start it in a tab of its own with pnpm prd dispatch\n\n",
+    );
+  });
+
+  it("reads the pending requests from the folder RISA_REQUESTS_DIR names, not the one beside", async () => {
     const base = join(root, "requests");
     const beside = join(base, "sessions");
     const named = join(base, "named");
     mkdirSync(beside, { recursive: true });
     createRequest(join(base, ".requests"), { name: "beside", now: NOW });
     createRequest(named, { name: "named", now: NOW });
-    const run = (extra) =>
-      runGroup("node", [join(HERE, "status-extra.ts")], {
-        encoding: "utf8",
-        env: {
-          ...process.env,
-          RISA_SESSIONS_DIR: beside,
-          RISA_ASKS_DIR: empty,
-          RISA_DISPATCH_MAIN: empty,
-          RISA_REQUESTS_DIR: "",
-          ...extra,
-        },
-      }).stdout;
-    const byDefault = run({});
-    expect(byDefault).toContain("SESSION REQUESTS: 1 pending");
-    expect(byDefault).toContain("backlog - beside");
-    const override = run({ RISA_REQUESTS_DIR: named });
+    const override = await partText("requests", {
+      ...process.env,
+      RISA_SESSIONS_DIR: beside,
+      RISA_REQUESTS_DIR: named,
+    });
     expect(override).toContain("backlog - named");
     expect(override).not.toContain("backlog - beside");
   });
@@ -249,19 +274,13 @@ describe("the dispatcher's part", () => {
     state: join(loops, ".dispatch.json"),
     log: join(loops, ".dispatch.log"),
   });
-  /** `pnpm prd status`'s CLI against this main checkout's .loops. */
-  const cli = () =>
-    runGroup("node", [join(HERE, "status-extra.ts")], {
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        RISA_SESSIONS_DIR: empty,
-        RISA_ASKS_DIR: empty,
-        RISA_DISPATCH_MAIN: main,
-      },
-    }).stdout;
+  /**
+   * The part as status prints it for this main checkout's .loops, read in this process: the
+   * CLI's own runs are under statusParts and the bound.
+   */
+  const printed = () => partText("dispatcher", { ...process.env, RISA_DISPATCH_MAIN: main });
 
-  it("with the dispatcher service installed, a stopped line names the plain start (RISA-4164)", () => {
+  it("with the dispatcher service installed, a stopped line names the plain start (RISA-4164)", async () => {
     const services = testTempDir("status-unit-");
     const env = {
       RISA_HOST_AUTOSTART: "systemd",
@@ -271,21 +290,23 @@ describe("the dispatcher's part", () => {
     for (const [k, v] of Object.entries(env)) vi.stubEnv(k, v);
     onTestFinished(() => void vi.unstubAllEnvs());
     writeFileSync(serviceHost().fileOf(label(), true), "");
-    const out = cli();
+    const out = await printed();
     expect(out).toMatch(/^DISPATCHER: stopped: start it with .+ dispatch\n/);
     expect(out).not.toContain("a tab of its own");
   });
 
-  it("prints its three states: stopped, running, paused and why", () => {
-    expect(cli()).toBe("DISPATCHER: stopped: start it in a tab of its own with pnpm prd dispatch\n\n");
+  it("prints its three states: stopped, running, paused and why", async () => {
+    expect(await printed()).toBe(
+      "DISPATCHER: stopped: start it in a tab of its own with pnpm prd dispatch\n\n",
+    );
     // A lock whose pid is gone is a dispatcher that died (RISA-1030).
     writeFileSync(files().lock, "999999\n");
-    expect(cli()).toMatch(
+    expect(await printed()).toMatch(
       /^DISPATCHER: dead \(pid 999999 gone; no clean stop\): restart it with pnpm prd dispatch --restart\n/,
     );
     writeFileSync(files().lock, `${process.pid}\n`);
     writeFileSync(files().state, JSON.stringify({ code: { hash: TOOL_HASH, pid: process.pid, at: ago(H) } }));
-    expect(cli()).toBe(`DISPATCHER: running (pid ${process.pid}), code current\n\n`);
+    expect(await printed()).toBe(`DISPATCHER: running (pid ${process.pid}), code current\n\n`);
     writeFileSync(
       files().state,
       JSON.stringify({
@@ -303,7 +324,7 @@ describe("the dispatcher's part", () => {
       files().state,
       JSON.stringify({ paused: null, code: { hash: TOOL_HASH, pid: process.pid, at: ago(H) } }),
     );
-    expect(cli()).toBe(`DISPATCHER: running (pid ${process.pid}), code current\n\n`);
+    expect(await printed()).toBe(`DISPATCHER: running (pid ${process.pid}), code current\n\n`);
   });
 
   it("tells a dispatcher that died from one stopped on purpose (RISA-1030)", () => {
@@ -475,7 +496,7 @@ describe("the dispatcher's part", () => {
     writeFileSync(files().state, "{}");
   });
 
-  it("adds its log's last entry, without the entry's indented reasons", () => {
+  it("adds its log's last entry, without the entry's indented reasons", async () => {
     writeFileSync(
       files().log,
       [
@@ -487,7 +508,7 @@ describe("the dispatcher's part", () => {
       ].join("\n"),
     );
     expect(lastEntry(files().log)).toBe("2026-11-21T10:01:00Z start alpha");
-    expect(cli()).toContain("\nlast: 2026-11-21T10:01:00Z start alpha\n");
+    expect(await printed()).toContain("\nlast: 2026-11-21T10:01:00Z start alpha\n");
     expect(lastEntry(join(loops, "missing.log"))).toBeNull();
   });
 });
@@ -652,32 +673,6 @@ describe("the workers part", () => {
       { session: "prd-topic", pid: 102, args: "check --quick x", ageSeconds: 60 },
     ]);
   });
-
-  it("the CLI adds a live lease holder from beside the sessions folder", () => {
-    const base = join(root, "workers-cli");
-    const own = join(base, "sessions");
-    const lease = join(base, ".lease", "check", "1");
-    mkdirSync(own, { recursive: true });
-    mkdirSync(lease, { recursive: true });
-    writeFileSync(
-      join(lease, "name"),
-      `kind=check\nworktree=topic-3\ncheck=pnpm check (slice)\npid=${process.pid}\nstarted=${Math.floor(Date.now() / 1000)}\n`,
-    );
-    const out = runGroup("node", [join(HERE, "status-extra.ts")], {
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        RISA_SESSIONS_DIR: own,
-        RISA_ASKS_DIR: empty,
-        RISA_DISPATCH_MAIN: empty,
-        RISA_LEASE_ROOT: "",
-        RISA_BROWSER_LEASES: "",
-        RISA_RUN_LOG: join(base, "none.jsonl"),
-        RISA_CHECK_LOG: join(base, "none.log"),
-      },
-    }).stdout;
-    expect(out).toMatch(/^lease check 1 +topic-3 +pnpm check \(slice\) +\d+s +usual - +held$/m);
-  });
 });
 
 describe("the bound on each part (RISA-1031)", () => {
@@ -716,8 +711,7 @@ describe("the bound on each part (RISA-1031)", () => {
   const cli = (extra) =>
     runGroup("node", [join(HERE, "status-extra.ts")], { encoding: "utf8", env: env(extra) });
   /** A pid that was a process a moment ago and is gone now. */
-  const gonePid = () =>
-    runGroup("node", ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout;
+  const gonePid = () => runShort("sh", ["-c", "echo $$"], { encoding: "utf8" }).stdout;
 
   /** Whether PID is a live process: gone or a zombie (killed, not yet reaped) is dead. */
   const alive = (pid) => {
@@ -1075,10 +1069,6 @@ describe("status --short (RISA-1322)", () => {
         ["commit.gpgsign", "false"],
       ])
         git(repo, "config", k, v);
-      // The scripts and their Node parts (tests left out), and the backlog CLI.
-      const noTests = (/** @type {string} */ src) => !/\.test\.mjs$/.test(src) && !/node_modules/.test(src);
-      cpSync(join(HERE, ".."), join(repo, "loops"), { recursive: true, filter: noTests });
-      cpSync(join(HERE, "../../backlog"), join(repo, "backlog"), { recursive: true, filter: noTests });
       mkdirSync(join(repo, "plans"));
       writeFileSync(join(repo, "plans/backlog.md"), BACKLOG);
       writeFileSync(join(repo, ".gitignore"), ".loops/\n");
@@ -1099,11 +1089,15 @@ describe("status --short (RISA-1322)", () => {
       delete raw.risaVersion;
       const config = join(base, "risa.json");
       writeFileSync(config, `${JSON.stringify(raw, null, 2)}\n`);
+      // Listed, so the checkout's scripts take it for the project from its folder (find_repo).
+      const machine = join(base, "machine.json");
+      writeFileSync(machine, JSON.stringify({ repos: [{ path: repo }] }));
       for (const d of ["sessions", "asks"]) mkdirSync(join(base, d));
       env = {
         ...process.env,
         HOME: join(base, "home"),
         RISA_CONFIG: config,
+        RISA_MACHINE_CONFIG: machine,
         RISA_DISPATCH_MAIN: repo,
         RISA_LEASE_ROOT: join(base, "leases"),
         RISA_BROWSER_LEASES: join(base, "leases/browser"),
@@ -1116,11 +1110,12 @@ describe("status --short (RISA-1322)", () => {
         RISA_CHECK_LOG: join(base, "none.log"),
       };
     });
-    const status = (/** @type {string[]} */ args) =>
-      runGroup("bash", [join(repo, "loops", "commands", "ls.sh"), ...args], {
+    // This checkout's own scripts, run from the project's folder: no copy to make or compile.
+    const status = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ extra = {}) =>
+      runGroup("bash", [join(HERE, "ls.sh"), ...args], {
         cwd: repo,
         encoding: "utf8",
-        env,
+        env: { ...env, ...extra },
         input: "",
         limit: 60,
       });
@@ -1149,30 +1144,13 @@ describe("status --short (RISA-1322)", () => {
       scaledWait(60_000),
     );
 
-    it(
-      "leaves plain status as it was: the worktree list, and no short lines",
-      () => {
-        const r = status([]);
-        expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
-        expect(r.stdout).toMatch(/^NAME +SLOT +BRANCH/);
-        expect(r.stdout).toMatch(/^alpha-1 +- +slice\/alpha\/1 /m);
-        expect(r.stdout).toMatch(
-          /\nPRD worktrees: 1 of \d+ \(.*\)\n\nHolds\n {2}beta: on hold since 2026-11-21: waits on the user\n/,
-        );
-        expect(r.stdout).toMatch(/\n\nDISPATCHER: stopped: /);
-        expect(r.stdout).not.toMatch(/^(stuck|sessions live): /m);
-        expect(r.stdout).not.toContain("slices in flight");
-      },
-      scaledWait(60_000),
-    );
-
-    // RISA-4483: a dozen Nodes a status, and each worktree's git status read twice.
-    it(
-      "starts at most two Nodes, and reads each worktree's git status once",
-      () => {
+    // One run of plain status, its Node and git starts logged, for the cases that read it.
+    describe("plain status", () => {
+      let r, nodes, gits;
+      beforeAll(() => {
         const dir = join(base, "count");
         mkdirSync(dir);
-        const [nodes, gits] = [join(dir, "nodes.log"), join(dir, "gits.log")];
+        [nodes, gits] = [join(dir, "nodes.log"), join(dir, "gits.log")];
         // Every Node that starts under status, a Node's own children included, names itself.
         writeFileSync(
           join(dir, "count.mjs"),
@@ -1184,19 +1162,28 @@ describe("status --short (RISA-1322)", () => {
           `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >>'${gits}'\nexec '${realGit}' "$@"\n`,
           { mode: 0o755 },
         );
-        const r = runGroup("bash", [join(repo, "loops", "commands", "ls.sh")], {
-          cwd: repo,
-          encoding: "utf8",
-          env: {
-            ...env,
-            PATH: `${dir}:${process.env.PATH}`,
-            NODE_OPTIONS: `--import ${join(dir, "count.mjs")}`,
-            // Beside the worktrees, so the workers part reads them.
-            RISA_SESSIONS_DIR: join(repo, ".loops", ".sessions"),
-          },
-          input: "",
-          limit: 60,
+        r = status([], {
+          PATH: `${dir}:${process.env.PATH}`,
+          NODE_OPTIONS: `--import ${join(dir, "count.mjs")}`,
+          // Beside the worktrees, so the workers part reads them.
+          RISA_SESSIONS_DIR: join(repo, ".loops", ".sessions"),
         });
+      }, scaledWait(60_000));
+
+      it("is as it was: the worktree list, and no short lines", () => {
+        expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
+        expect(r.stdout).toMatch(/^NAME +SLOT +BRANCH/);
+        expect(r.stdout).toMatch(/^alpha-1 +- +slice\/alpha\/1 /m);
+        expect(r.stdout).toMatch(
+          /\nPRD worktrees: 1 of \d+ \(.*\)\n\nHolds\n {2}beta: on hold since 2026-11-21: waits on the user\n/,
+        );
+        expect(r.stdout).toMatch(/\n\nDISPATCHER: stopped: /);
+        expect(r.stdout).not.toMatch(/^(stuck|sessions live): /m);
+        expect(r.stdout).not.toContain("slices in flight");
+      });
+
+      // RISA-4483: a dozen Nodes a status, and each worktree's git status read twice.
+      it("starts at most two Nodes, and reads each worktree's git status once", () => {
         expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
         // Each folded part still prints.
         for (const line of [/^Holds\n {2}beta: /m, /^DISPATCHER: /m, /^USAGE: /m, /^load gate: /m])
@@ -1214,9 +1201,8 @@ describe("status --short (RISA-1322)", () => {
         expect(reads.map((l) => l.split(" ")[1]).sort()).toEqual(
           ["alpha", "alpha-1"].map((n) => join(repo, ".loops", n)),
         );
-      },
-      scaledWait(60_000),
-    );
+      });
+    });
   });
 });
 
@@ -1375,7 +1361,7 @@ describe("status --json (RISA-2904)", () => {
       expect(byName["prd-fixes-x"]).toMatchObject({ kind: "prd", topic: "fixes-x", slice: null });
       expect(byName["prd-fixes-x"].context).toHaveProperty("limit");
       // The text part: the same live rows in its table, no JSON.
-      const text = await boundedParts({ bound: NO_BOUND_S, names: ["sessions"], env });
+      const text = await partText("sessions", env);
       const rows = text.split("\n").slice(1).filter(Boolean);
       expect(rows.map((l) => l.split(/\s+/)[0]).sort()).toEqual([
         "prd-fixes-x",
