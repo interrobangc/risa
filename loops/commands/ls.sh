@@ -214,6 +214,22 @@ echo "PRD worktrees: $(status_prd_count) of $max_prds${max_prds_from:+ ($max_prd
 # Each part prints nothing, heading included, when it has nothing to show.
 (echo go >&8) 2>/dev/null || true
 exec 8>&-
+
+# What is left to read here, read while the parts run (RISA-4593) and printed below in its place.
+# Each slice's place in its wave, a line each: its folder and state; nothing known of its CI run yet.
+slice_states=""
+for dir in ${slice_dirs[@]+"${slice_dirs[@]}"}; do
+  [[ -d $dir ]] || continue
+  state=$(slice_state "$dir") && [[ -n $state ]] || continue
+  slice_states+="$dir"$'\t'"$state"$'\n'
+done
+db="" db_rc=0
+if has_hook testDb; then bounded db stack_hook testDb status 2>/dev/null; db_rc=$bounded_rc; fi
+bounded holders "$(dirname "$0")/../lease.sh" holders
+holders_rc=$bounded_rc
+bounded disk disk_line
+disk_rc=$bounded_rc
+
 wait "$parts_pid" 2>/dev/null || true
 parts_pid=""
 # part NAME → the text status-extra.ts wrote for it; nothing when there is none.
@@ -224,20 +240,18 @@ for name in holds extra usage notices ci; do
 done
 ci=$(part ci)
 
-# Each slice's place in its wave; "waiting" reads the CI lines above, so it costs no extra call.
+# The slices' states read above; one handed off while its topic's CI lines name a run going waits for it.
 if ((${#slice_dirs[@]})); then
   echo
   echo "Slices"
-  for dir in "${slice_dirs[@]}"; do
+  while IFS=$'\t' read -r dir state; do
     # Gone since the table (gc, a landing): its kept facts would still answer (RISA-2540).
-    [[ -d $dir ]] || continue
+    [[ -n $dir && -d $dir ]] || continue
     b=$(wt_branch "$dir") || continue
     t=${b#"$slice_prefix"}; t=${t%%/*}
-    going=0
-    grep -qE "^  $(re_escape "$prd_prefix$t"): (running|.*\(a run is going\))" <<<"$ci" && going=1
-    state=$(slice_state "$dir" "$going") && [[ -n $state ]] || continue
+    [[ $state != "handed off" ]] || ! grep -qE "^  $(re_escape "$prd_prefix$t"): (running|.*\(a run is going\))" <<<"$ci" || state=$(slice_state "$dir" 1) || continue
     echo "  $(basename "$dir"): $state"
-  done
+  done <<<"$slice_states"
 fi
 
 # Sections are separated by a blank line; stale leases only show when there are any.
@@ -252,18 +266,16 @@ done
 
 echo
 if has_hook testDb; then
-  bounded db stack_hook testDb status 2>/dev/null
   [[ -z $db ]] || printf '%s\n' "$db"
-  if ((bounded_rc == 124)); then skipped "testDb hook"
-  elif ((bounded_rc)); then echo "test database: unknown (the testDb hook failed)"; fi
+  if ((db_rc == 124)); then skipped "testDb hook"
+  elif ((db_rc)); then echo "test database: unknown (the testDb hook failed)"; fi
 else
   echo "test database: none (no testDb hook)"
 fi
 
 echo
-bounded holders "$(dirname "$0")/../lease.sh" holders
 [[ -z $holders ]] || printf '%s\n' "$holders"
-((bounded_rc != 124)) || skipped "lease holders"
+((holders_rc != 124)) || skipped "lease holders"
 
 echo
 # The load, against the cores and the 1-minute load browser checks treat as busy.
@@ -273,5 +285,4 @@ echo "load: $load (1, 5, 15 min) on $cores cores$( ((${l1%%.*} > busy)) && echo 
 # The load gate checks and slice starts wait on (dispatch/load-gate.ts).
 gate=$(part gate)
 [[ -z $gate ]] || printf '%s\n' "$gate"
-bounded disk disk_line
-if ((bounded_rc == 124)); then skipped "disk"; else printf '%s\n' "$disk"; fi
+if ((disk_rc == 124)); then skipped "disk"; else printf '%s\n' "$disk"; fi

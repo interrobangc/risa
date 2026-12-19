@@ -87,7 +87,16 @@ import { linkPart } from "../landing/link-check.ts";
 import { jobState, readRecords as readJobs, runnerAlive } from "../dispatch/job.ts";
 import { live as liveWait } from "../dispatch/job-watch.ts";
 import { commandLineArgs } from "./route.ts";
-import { ancestorsOf, processCwds, readLeases, readProgress, workerFacts } from "./workers.ts";
+import {
+  ancestorsOf,
+  gitProgress,
+  mayBeCommand,
+  processCwds,
+  readBranches,
+  readLeases,
+  readProgress,
+  workerFacts,
+} from "./workers.ts";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
 import { serviceHost } from "../config/host.ts";
 import { loadServicesFile, servicesFor } from "../config/service-config.ts";
@@ -540,8 +549,12 @@ export function workersPart(input: Parameters<typeof workerRows>[0]): string {
   return `${lines.join("\n")}\n\n`;
 }
 
-/** What the workers are gathered with: PASS, the records' read another part made (default: its own). */
-type GatherOpts = { now?: number; env?: NodeJS.ProcessEnv; pass?: SessionPass };
+/**
+ * What the workers are gathered with: PASS, the records' read another part made (default: its own);
+ * CHECKSONLY, for `--short`, which prints the leases and commands alone: no process's folder and
+ * no worktree's files are read, so an agent's row says less (RISA-4593).
+ */
+type GatherOpts = { now?: number; env?: NodeJS.ProcessEnv; pass?: SessionPass; checksOnly?: boolean };
 
 /**
  * The workers part, gathered (gatherWorkerRows). Any failure is no part.
@@ -565,7 +578,12 @@ export function gatherWorkerRows(sessionsDir: string, opts: GatherOpts = {}) {
  */
 function gatherWorkerInput(
   sessionsDir: string,
-  { now = Date.now(), env = process.env, pass = sessionPass(sessionsDir, now) }: GatherOpts = {},
+  {
+    now = Date.now(),
+    env = process.env,
+    pass = sessionPass(sessionsDir, now),
+    checksOnly = false,
+  }: GatherOpts = {},
 ): Parameters<typeof workerRows>[0] | null {
   const loops = dirname(sessionsDir);
   const live: Map<number, string> = new Map();
@@ -579,19 +597,32 @@ function gatherWorkerInput(
   const browserRoot = env.RISA_BROWSER_LEASES || undefined;
   const names = new Set(live.values());
   // The process table only when it's needed: commands need a live session, workerFacts a worktree.
-  const table = live.size ? processCwds() : undefined;
+  const table = live.size ? processCwds({ want: checksOnly ? () => false : mayBeCommand }) : undefined;
+  // What ls.sh read, or every branch from one git: only an unknown slice's row asks more (below).
+  const kept = readProgress(env.RISA_STATUS_WORKTREES);
+  const read = kept.size ? kept : readBranches(loops);
   const facts = workerFacts({
     loops,
     sessionsDir,
     leaseRoot,
     browserRoot,
-    processes: table,
+    processes: table ?? (checksOnly ? [] : undefined),
     live: (session, pid) => live.get(pid) === session,
     sessions: (name) => names.has(name),
     records,
     now,
-    read: readProgress(env.RISA_STATUS_WORKTREES),
+    read,
   });
+  if (!kept.size && !checksOnly)
+    for (const f of facts) {
+      if (!f.unknown || !read.has(f.dir)) continue;
+      const { lastCommitAt, lastChangeAt } = gitProgress(f.dir);
+      f.lastProgressAt =
+        [lastCommitAt, lastChangeAt]
+          .filter((t) => t !== null)
+          .sort()
+          .at(-1) ?? null;
+    }
   const leases = readLeases(leaseRoot, { browserRoot }).filter((l) => l.live);
   const commands = table ? prdCommands(table, live) : [];
   if (!leases.length && !commands.length && !facts.some((f) => branchKinds().is(f.branch, "slice")))
@@ -618,24 +649,28 @@ function gatherWorkerInput(
  * A subagent slice has no record of its own, so it is never listed here: it shows only
  * among the workers (a slice worktree's agent).
  */
-export function sessionRows(sessionsDir: string, { now = Date.now() }: { now?: number } = {}) {
-  const records = new Map<string, Recorded["record"]>(
-    readRecords(sessionsDir).map(({ name, record }: Recorded) => [name, record]),
+export function sessionRows(
+  sessionsDir: string,
+  { now = Date.now(), pass = sessionPass(sessionsDir, now) }: { now?: number; pass?: SessionPass } = {},
+) {
+  const records = new Map<string, Recorded["record"]>(pass.records.map(({ name, record }) => [name, record]));
+  // No flavor: a label, which no row here has, reads every session on the machine (RISA-4593).
+  return liveSizes(sessionsDir, { now, pass, flavor: "none" }).map(
+    (s: ReturnType<typeof liveSizes>[number]) => {
+      const record = records.get(s.name) ?? {};
+      const kind = record.kind ?? null;
+      const n = kind === "slice" ? /^slice-.+-(\d+)$/.exec(s.name)?.[1] : undefined;
+      return {
+        name: s.name,
+        kind,
+        topic: record.topic ?? null,
+        slice: n === undefined ? null : Number(n),
+        pid: s.pid ?? null,
+        model: s.model,
+        context: { size: s.size, limit: s.limit, hard: s.hard, over: s.over, overHard: s.overHard },
+      };
+    },
   );
-  return liveSizes(sessionsDir, { now }).map((s: ReturnType<typeof liveSizes>[number]) => {
-    const record = records.get(s.name) ?? {};
-    const kind = record.kind ?? null;
-    const n = kind === "slice" ? /^slice-.+-(\d+)$/.exec(s.name)?.[1] : undefined;
-    return {
-      name: s.name,
-      kind,
-      topic: record.topic ?? null,
-      slice: n === undefined ? null : Number(n),
-      pid: s.pid ?? null,
-      model: s.model,
-      context: { size: s.size, limit: s.limit, hard: s.hard, over: s.over, overHard: s.overHard },
-    };
-  });
 }
 
 /**
@@ -796,8 +831,13 @@ export const SHORT_PARTS: Record<string, Part> = {
     `sessions live: ${liveSessions(env.RISA_SESSIONS_DIR as string, { pass: pass?.() })}\n`,
   stuck: (env) => stuckPart(pathsOf(env.RISA_DISPATCH_MAIN || mainCheckout()).state),
   watchdog: (env) => watchdogPart(env),
+  checks: (env, pass) =>
+    gatherWorkers(env.RISA_SESSIONS_DIR as string, { env, pass: pass?.(), checksOnly: true }),
   "short holds": async (env) => (await import("./status-holds.ts")).holdsPart(env, true),
 };
+
+/** PARTS' that `--short` reads a line of; its checks come from SHORT_PARTS, and the rest it never prints. */
+const SHORT_READS = ["dispatcher", "link"];
 
 /** A part: its text, gathered from the environment and, when given, its child's one read of the sessions. */
 type Part = (env: NodeJS.ProcessEnv, pass?: () => SessionPass) => string | Promise<string>;
@@ -868,7 +908,7 @@ const WORKERS_HEADING = "WORKERS (age, usual time, state)";
  * lease or a `check` command) past its slowest usual time, each `RISA:` flag line and
  * each part skipped at its bound. Pure.
  * @param input `full`: PARTS'
- *   texts; `short`: SHORT_PARTS', less the holds; `holds`: theirs, printed after the counts
+ *   texts (SHORT_READS' and the checks'); `short`: SHORT_PARTS', less those and the holds; `holds`: theirs, printed after the counts
  */
 export function shortStatus({
   counts = "",
@@ -909,9 +949,11 @@ export function shortStatus({
 /**
  * The parts only `status --json` prints (RISA-2904), each a JSON text, gathered as PARTS' are.
  */
-export const JSON_PARTS: Record<string, (env: NodeJS.ProcessEnv) => string> = {
-  "json-sessions": (env) => JSON.stringify(sessionRows(env.RISA_SESSIONS_DIR as string)),
-  "json-workers": (env) => JSON.stringify(gatherWorkerRows(env.RISA_SESSIONS_DIR as string, { env })),
+export const JSON_PARTS: Record<string, (env: NodeJS.ProcessEnv, pass?: () => SessionPass) => string> = {
+  "json-sessions": (env, pass) =>
+    JSON.stringify(sessionRows(env.RISA_SESSIONS_DIR as string, { pass: pass?.() })),
+  "json-workers": (env, pass) =>
+    JSON.stringify(gatherWorkerRows(env.RISA_SESSIONS_DIR as string, { env, pass: pass?.() })),
 };
 
 /**
@@ -1165,8 +1207,8 @@ if (isMain(import.meta.url)) {
       text = `${JSON.stringify(jsonStatus(texts))}\n`;
     } else if (brief > 0) {
       // One child for both sets.
-      const full = Object.keys(PARTS);
-      const own = Object.keys(SHORT_PARTS).filter((n) => n !== "short holds");
+      const full = [...SHORT_READS, "checks"];
+      const own = Object.keys(SHORT_PARTS).filter((n) => n !== "short holds" && n !== "checks");
       const texts = await boundedTexts({ bound, names: [...full, ...own, "short holds"] });
       text = shortStatus({
         counts: process.argv[brief + 1] ?? "",

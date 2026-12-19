@@ -2,7 +2,7 @@
 // branch's latest whole-tier verdict for `status`, through the status
 // cache, short when GitHub is away.
 import { sweepFixedNotices, trunkBranch } from "./ci-blame.mjs";
-import { EXIT, RUN_FIELDS, WORKFLOW_NAME } from "./ci-io.mjs";
+import { EXIT, RUNS_CACHE, RUN_FIELDS, WORKFLOW_NAME } from "./ci-io.mjs";
 import { readVerdict } from "./ci-runs.mjs";
 import { ciTiers } from "./tier-data.mjs";
 
@@ -14,6 +14,11 @@ import { ciTiers } from "./tier-data.mjs";
 
 /** `status` redraws every 5 s: GitHub is asked at most this often, and never for longer. */
 const STATUS_TTL_MS = 30_000;
+/**
+ * How long the list serves the same branches at the same tips with none of their runs going
+ * (RISA-4593): only a run asked for since could change it, and this machine's own drop it (forgetRuns).
+ */
+const STATUS_SAME_TIPS_MS = 120_000;
 const STATUS_TIMEOUT_MS = 10_000;
 
 /** A cached JSON file, or null when it's missing or broken. */
@@ -34,8 +39,23 @@ function cachedJson(/** @type {Cache | undefined} */ cache, /** @type {string} *
 export function ciStatus(branches, io) {
   const cache = io.cache?.();
   const start = io.now();
-  const held = cachedJson(cache, "runs.json");
-  /** @type {Run[] | null} */ let runs = held && start - held.at < STATUS_TTL_MS ? held.runs : null;
+  const wanted = [...new Set(branches)];
+  // Every local branch's tip from one git; a branch it doesn't list is asked for alone.
+  const heads = new Map(
+    io
+      .git(["for-each-ref", "--format=%(refname:lstrip=2) %(objectname)", "refs/heads"])
+      .out.split("\n")
+      .map((l) => /** @type {[string, string]} */ (l.split(" "))),
+  );
+  const tips = wanted.map((b) => `${b} ${heads.get(b) ?? ""}`).join("\n");
+  const names = new Set(wanted.map((b) => b.replaceAll("/", "-")));
+  const nameOf = (/** @type {Run} */ x) => ciTiers().parseCiRef(x.headBranch ?? "")?.name ?? "";
+  const held = cachedJson(cache, RUNS_CACHE);
+  const settled =
+    held?.tips === tips &&
+    !held.runs.some((/** @type {Run} */ x) => x.status !== "completed" && names.has(nameOf(x)));
+  const ttl = settled ? STATUS_SAME_TIPS_MS : STATUS_TTL_MS;
+  /** @type {Run[] | null} */ let runs = held && start - held.at < ttl ? held.runs : null;
   if (!runs) {
     const r = io.gh(["run", "list", "--limit", "100", "--json", RUN_FIELDS], STATUS_TIMEOUT_MS);
     if (!r.ok) return EXIT.green;
@@ -44,14 +64,14 @@ export function ciStatus(branches, io) {
     } catch {
       return EXIT.green;
     }
-    cache?.write("runs.json", JSON.stringify({ at: start, runs }));
+    cache?.write(RUNS_CACHE, JSON.stringify({ at: start, tips, runs }));
   }
   /** @type {string[]} */ const lines = [];
   const trunk = trunkBranch();
-  for (const branch of new Set(branches)) {
+  for (const branch of wanted) {
     const name = branch.replaceAll("/", "-");
     const ours = /** @type {Run[]} */ (runs)
-      .filter((x) => ciTiers().parseCiRef(x.headBranch ?? "")?.name === name)
+      .filter((x) => nameOf(x) === name)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     const done = ours.find((x) => x.status === "completed" && x.conclusion !== "cancelled");
     const going = ours.some((x) => x.status !== "completed") ? " (a run is going)" : "";
@@ -85,7 +105,7 @@ export function ciStatus(branches, io) {
     }
     if (!v) lines.push(`  ${branch}: unknown (no verdict read)${going}`);
     else {
-      const tip = io.git(["rev-parse", "--verify", "--quiet", `${branch}^{commit}`]).out;
+      const tip = heads.get(branch) ?? io.git(["rev-parse", "--verify", "--quiet", `${branch}^{commit}`]).out;
       const stale = tip && tip !== v.commit ? ", not the tip" : "";
       lines.push(`  ${branch}: ${v.kind} · ${v.tier} · ${String(v.commit).slice(0, 8)}${stale}${going}`);
     }
