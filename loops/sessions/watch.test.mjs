@@ -10,6 +10,7 @@ import { gitInit, withOldGit } from "../test-support/git-init.mjs";
 import {
   decide,
   formatReading,
+  leftRunning,
   nextState,
   parseUntil,
   planStates,
@@ -23,6 +24,7 @@ import {
   writeMark,
 } from "./watch.ts";
 import { runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { isKnownWait, parseCpuTime, readIdle } from "./idle-command.ts";
 import { isFinal } from "./slice-handoff.ts";
 
 // Every execFileSync the watch makes, passed through to the real one (RISA-3417).
@@ -602,6 +604,111 @@ describe("a slice waiting on its own job (RISA-1496)", () => {
   });
 });
 
+describe("a hung background command (RISA-4641)", () => {
+  const f = {
+    name: "topic-4",
+    dir: "/fixture/topic-4",
+    branch: "slice/topic/4",
+    agents: [
+      {
+        session: "slice-topic-4",
+        agent: null,
+        firstAt: at(90),
+        lastActivityAt: at(50),
+        stoppedAt: at(50),
+        running: [],
+      },
+    ],
+    headless: { live: true, name: "slice-topic-4", started: at(90), ended: null, rotating: false },
+    unknown: false,
+    lastActivityAt: at(50),
+    stopped: false,
+    running: [{ source: "process", pid: 70, command: "pnpm exec prettier --write", since: at(51) }],
+    leases: [],
+    changes: [],
+    lastProgressAt: at(55),
+  };
+  /** The processes: pnpm at 70 with COMMAND under it at 71, its processor SECONDS. */
+  const table = (seconds, command = "node prettier.cjs --write") =>
+    new Map([
+      [70, { ppid: 1, seconds: 0.1, command: "pnpm exec prettier --write" }],
+      [71, { ppid: 70, seconds, command }],
+      [99, { ppid: 1, seconds: 900, command: "node other.mjs" }],
+    ]);
+  /** The slice read MIN minutes after a first reading that saw 0.2 s, SECONDS used by then. */
+  const after = (min, seconds, { command, facts = f, extra = new Map() } = {}) => {
+    const left = leftRunning(facts);
+    if (!left) return one(watchFacts({ topic: "topic", facts: [facts], plan: {}, asks: [] }).workers[0]);
+    const read = { roots: left.pids, from: left.endedAt };
+    const prev = readIdle({ ...read, table: table(0.2, command), prev: null, now: NOW - min * M });
+    const kept = readIdle({
+      ...read,
+      table: new Map([...table(seconds, command), ...extra]),
+      prev,
+      now: NOW,
+    });
+    const idle = kept ? { 4: kept } : {};
+    return one(watchFacts({ topic: "topic", facts: [facts], plan: {}, asks: [], idle }).workers[0]);
+  };
+
+  it("is nudged past the quiet limit, not before, and before the busy-stale rule", () => {
+    expect(after(25, 0.3)).toMatchObject({ state: "quiet", action: "nudge" });
+    expect(after(15, 0.3)).toMatchObject({ state: "ok", action: "none" });
+    expect(after(25, 0.3, { facts: { ...f, lastProgressAt: at(95), agents: f.agents } }).action).toBe(
+      "nudge",
+    );
+  });
+
+  it("is ok while it uses processor time or starts commands; a polling sleep is neither", () => {
+    expect(after(25, 60)).toMatchObject({ state: "ok", action: "none" });
+    const child = (command) => ({ extra: new Map([[72, { ppid: 71, seconds: 0, command }]]) });
+    expect(after(25, 0.3, child("git status"))).toMatchObject({ state: "ok" });
+    expect(after(25, 0.3, child("sleep 30"))).toMatchObject({ action: "nudge" });
+  });
+
+  it("a known wait is ok, and so are a turn under way and a check queued for its lease", () => {
+    const loops = "/fixture/releases/v1.0.0/loops";
+    for (const command of [
+      `node ${loops}/dispatch/job.ts wait topic-4-x`,
+      `node ${loops}/dispatch/job-watch.ts poll --for time:x`,
+      `node ${loops}/asks/message.ts messages --wait --main /fixture`,
+      `node ${loops}/asks/ask.ts ask --wait a1`,
+      `node ${loops}/sessions/watch.ts topic --wait`,
+      "node /fixture/releases/v1.0.0/ci/ci.mjs run unit --wait",
+      "gh run watch 12",
+      `bash ${loops}/lease.sh wait check`,
+      `bash ${loops}/check-run.sh slice`,
+    ])
+      expect(after(25, 0.3, { command }), command).toMatchObject({ state: "ok", action: "none" });
+    // Words quoted in another command are no wait.
+    expect(isKnownWait(`grep -r "node ${loops}/dispatch/job.ts wait" .`)).toBe(false);
+    const queued = { ...f, leases: [{ kind: "check", waiting: true }] };
+    expect(after(25, 0.3, { facts: queued })).toMatchObject({ state: "ok" });
+    const working = { ...f, agents: [{ ...f.agents[0], stoppedAt: null }] };
+    expect(after(25, 0.3, { facts: working })).toMatchObject({ state: "ok" });
+  });
+
+  it("a baseline from before the turn's end or a sleep counts for nothing", () => {
+    const prev = { at: at(30), cpu: { 70: 0.1, 71: 0.2 } };
+    const read = { roots: [70], table: table(0.2), prev, now: NOW };
+    expect(readIdle({ ...read, from: NOW - 40 * M })).toEqual(prev);
+    expect(readIdle({ ...read, from: NOW - 10 * M })?.at).toBe(at(0));
+  });
+
+  it("two at once are each nudged, not one all-quiet finding", () => {
+    const hung = (n) => worker(n, { running: ["cat"], idleSince: at(25), lastActivityAt: at(30) });
+    const d = run([hung(4), hung(5)]);
+    expect(d.finding).toBeNull();
+    expect(d.workers.map((w) => w.action)).toEqual(["nudge", "nudge"]);
+  });
+
+  it("reads ps's times, with days, hours and hundredths", () => {
+    expect(["0:00.32", "64:16", "01:02:03", "1-00:00:01"].map(parseCpuTime)).toEqual([
+      0.32, 3856, 3723, 86401,
+    ]);
+  });
+});
+
 describe("watchFacts and the state", () => {
   it("picks the topic's slices, their _Status_ state and the orchestrator", () => {
     const f = (name, branch, agents, extra = {}) => ({
@@ -790,6 +897,60 @@ describe("the command", () => {
     expect(watch().stdout).toMatch(
       /^topic-4 +quiet +none +no tool call for 30m; nudged \d+s ago, no reply yet$/m,
     );
+  });
+});
+
+describe("a reading of a command left running (RISA-4641)", () => {
+  it("keeps its baseline between readings and nudges past the limit", () => {
+    const root = realpathSync(testTempDir("watch-idle-"));
+    const loops = join(root, "main", ".loops");
+    const sessions = join(loops, ".sessions");
+    const dir = join(loops, "topic-4");
+    const beats = join(loops, ".heartbeat", "prd-topic");
+    mkdirSync(sessions, { recursive: true });
+    mkdirSync(beats, { recursive: true });
+    gitInit(["-q", "-b", "slice/topic/4", dir]);
+    // The hung command, in the slice's worktree, and the session its stopped agent beat for.
+    const hung = spawn("sleep", ["120"], { cwd: dir, stdio: "ignore" });
+    try {
+      const started = new Date().toISOString();
+      writeFileSync(
+        join(sessions, "prd-topic.json"),
+        JSON.stringify({ pid: hung.pid, kind: "prd", topic: "topic", started }),
+      );
+      const ended = new Date(Date.now() - 30 * M).toISOString();
+      writeFileSync(
+        join(beats, "agent1.json"),
+        JSON.stringify({
+          ...{ pid: hung.pid, agent: "agent1", worktree: "topic-4", running: {} },
+          ...{ firstAt: ended, lastStart: ended, lastEnd: ended, stoppedAt: ended },
+        }),
+      );
+      const env = {
+        ...process.env,
+        RISA_SESSIONS_DIR: sessions,
+        RISA_ASKS_DIR: join(root, "asks"),
+        RISA_WATCH_DIR: join(root, "watch"),
+        RISA_LEASE_ROOT: join(root, "lease"),
+        RISA_BROWSER_LEASES: "",
+        RISA_JOBS_DIR: join(root, "jobs"),
+        RISA_RUN_LOG: join(root, "none.jsonl"),
+        RISA_CHECK_LOG: join(root, "none.log"),
+        RISA_WATCH_WAKE: "off",
+      };
+      const first = reading({ topic: "topic", env });
+      expect(first.workers).toEqual([expect.objectContaining({ state: "ok", action: "none" })]);
+      // The baseline it kept, as if taken 25 minutes ago.
+      const file = join(root, "watch", "topic", "state.json");
+      const state = JSON.parse(readFileSync(file, "utf8"));
+      expect(Object.keys(state.idle[4].cpu)).toEqual([String(hung.pid)]);
+      state.idle[4].at = new Date(Date.now() - 25 * M).toISOString();
+      writeFileSync(file, JSON.stringify(state));
+      const later = reading({ topic: "topic", env });
+      expect(later.workers).toEqual([expect.objectContaining({ state: "quiet", action: "nudge" })]);
+    } finally {
+      hung.kill();
+    }
   });
 });
 
