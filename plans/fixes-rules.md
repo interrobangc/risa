@@ -18,7 +18,8 @@ For Risa's fix topics (`fixes-urgent`, `fixes-bug`, `fixes-bug-later`, `fixes-te
 - A fix gets a test beside the module it changes, on the sample or fixture project or a throwaway git repo in a temp dir, never this checkout's own config or files.
 - **A cache or shortcut guards what the read it replaces guarded:** a cached verdict never gates an act the fresh read gated; a shortcut on local refs checks them against the PR head (wave 87).
 - **A process a whole test file rests on is `standIn()`** (`loops/test-support/stand-in.ts`), never a `sleep`, which ends before a slow file does (wave 71).
-- **A test's child bash gets `SHLVL: "1"`,** else it can source `~/.bashrc`, whose PATH hides the test's shims (wave 72).
+- **A test's child bash gets `SHLVL: "1"`,** else it can source `~/.bashrc`; `runGroup`, `runShort` and `spawnGroup` set it (wave 73).
+- **A stub file a running process polls is swapped in by rename:** a write in place empties it first (wave 73).
 - **A clean-up the next case rests on goes in `afterEach`,** not the case's `finally`: the hook runs after a timeout too (wave 72).
 - **A child moved in-process loses its fresh start:** pass the config of the folder the child ran in, and check what its modules keep from load (wave 89).
 - **Run your own test files, never a whole folder** (CI runs the rest; `backlog/` took 54 minutes), plus those of a command whose child processes you change, another topic's too: they hold its process caps and stub `backlog.mjs` (waves 90, 93).
