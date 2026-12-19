@@ -8,6 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { decide, foreignSessions } from "../commands/launch.ts";
 import { nameRefusal } from "./hotfix-arm.ts";
 import "../test-support/config-fixture.mjs";
+import { useCompileCache } from "../test-support/compile-cache.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { SESSION_SH as SESSION_FILES, copyLoops } from "../test-support/test-loops-files.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
@@ -34,6 +35,15 @@ if (a[0] === "--bg") {
   fs.rmSync(rowFile, { force: true });
 }
 `;
+
+// The stand-in backlog: an agent's start files its urgent item (commands/arms-hotfix.test.mjs holds
+// that to the real one); here only the id it prints is needed, and any other call fails.
+const BACKLOG_STUB = `if (process.argv[2] !== "add") throw new Error("unexpected backlog call: " + process.argv.slice(2).join(" "));
+console.log("added B-1");
+`;
+
+// A start is a dozen node starts over the same modules, one cache for them all (RISA-4602).
+const compileCache = useCompileCache();
 
 let root, main, loops, log, state, env, sleeper;
 const git = (cwd, ...a) => {
@@ -67,6 +77,7 @@ beforeAll(() => {
   sleeper = spawnGroup("sleep", ["600"], { stdio: "ignore", onFinished: () => {} });
   env = {
     ...process.env,
+    ...compileCache(root),
     FAKE_LOG: log,
     STUB_STATE: state,
     STUB_PID: String(sleeper.pid),
@@ -106,13 +117,17 @@ beforeAll(() => {
   chmodSync(join(main, "loops/prompt.sh"), 0o755);
   mkdirSync(join(main, "backlog"), { recursive: true });
   copyBacklog(main);
+  writeFileSync(join(main, "backlog/backlog.mjs"), BACKLOG_STUB);
   mkdirSync(join(main, "plans"));
   writeFileSync(join(main, "plans/backlog.md"), "# Backlog\n\n## Items\n");
   writeFileSync(join(main, ".gitignore"), ".loops/\n");
   git(main, "add", ".");
   git(main, "commit", "-q", "-m", "chore: init");
-  for (const name of ["refused", "user", "agent"])
+  for (const name of ["warm", "refused", "user", "agent"])
     git(main, "worktree", "add", "-q", "-b", `hotfix/${name}`, join(loops, `hotfix-${name}`), "dev");
+  // One whole start fills the cache under the hook's longer limit, so every case's is a warm one.
+  const warm = hotfixOpen("warm", "agent");
+  if (warm.status !== 0) throw new Error(`the warming start failed: ${warm.stderr}`);
 });
 afterAll(() => {
   sleeper.stopGroup();
