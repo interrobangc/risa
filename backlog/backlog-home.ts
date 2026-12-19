@@ -114,7 +114,7 @@ export type HubOpts = ReadOpts & { hub?: Hub };
 
 /**
  * The hub call for ENV, or HUB injected. No hub URL: NoHub, before any call. RUN makes the
- * call (default: hubCall's child; the backlog command's: hub-worker.ts heldHub's).
+ * call (default: hubCall's child; the backlog command's and the tick's: hub-worker.ts heldHub's).
  */
 export function hubOf(config: Config, env: Env, hub?: Hub, run: typeof hubCall = hubCall): Hub {
   if (hub) return hub;
