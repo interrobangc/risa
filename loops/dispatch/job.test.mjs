@@ -3,6 +3,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { spawnGroup } from "../test-support/test-temp.mjs";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -10,7 +11,7 @@ import {
   exitOf,
   idNameOf,
   jobState,
-  lostNext,
+  lostRerun,
   newId,
   ownerOf,
   readRecord,
@@ -41,15 +42,14 @@ describe("jobState", () => {
     expect(jobState({ state: "running", commandExit: 2 }, false)).toBe("failed");
     expect(jobState({ state: "running", commandExit: 0 }, true)).toBe("running");
     expect(exitOf({ exit: undefined, signal: null, commandExit: 2 })).toBe(2);
-    expect(lostNext({ cmd: ["risa", "land", "fixes-bug"] })).toMatch(/land --resume/);
-    expect(lostNext({ cmd: ["risa", "check"] })).not.toMatch(/land --resume/);
+    expect(lostRerun({ cmd: ["risa", "land", "fixes-bug"] }).landing).toBe(true);
+    expect(lostRerun({ cmd: ["risa", "check"] }).landing).toBe(false);
   });
 
   it("names a landing only as the command itself, and quotes a rerun's args (RISA-4512)", () => {
-    expect(lostNext({ cmd: ["echo", "risa", "land"] })).not.toMatch(/land --resume/);
-    const line = lostNext({ cmd: ["bash", "-c", "echo 'a b'"] });
-    const rerun = /risa job run -- (.*)\)$/.exec(line)?.[1] ?? "";
-    const r = spawnSync("bash", ["-c", `printf '%s\\n' ${rerun}`], { encoding: "utf8" }); // raw-child: bash reads the line back and exits before the call returns
+    expect(lostRerun({ cmd: ["echo", "risa", "land"] }).landing).toBe(false);
+    const { words } = lostRerun({ cmd: ["bash", "-c", "echo 'a b'"] });
+    const r = spawnSync("bash", ["-c", `printf '%s\\n' ${words}`], { encoding: "utf8" }); // raw-child: bash reads the words back and exits before the call returns
     expect(r.stdout).toBe("bash\n-c\necho 'a b'\n");
   });
 
@@ -98,7 +98,7 @@ describe("a runner's start", () => {
     vi.unstubAllEnvs();
   });
 
-  it("is refused once the runner has exited, its record lost at once (RISA-4395)", () => {
+  it("is refused once the runner has exited, its record's runner gone at once (RISA-4395)", () => {
     const id = "sample-dead-runner";
     const started = new Date().toISOString();
     writeRecord(dir, { ...unstarted({ started }), id, kind: "command", state: "running", cmd: ["true"] });
@@ -108,6 +108,54 @@ describe("a runner's start", () => {
     // Written only when the exit was seen, never when the limit passed.
     expect(record.runnerPid).toBeGreaterThan(0);
     expect(runnerRead(record)).toBe("gone");
+  });
+
+  /** A record not yet started whose command adds a line to the file `ran`. */
+  const adds = (/** @type {string} */ id, over = {}) => {
+    const ran = join(dir, "ran");
+    const cmd = ["bash", "-c", `echo x >> "${ran}"`];
+    const started = new Date().toISOString();
+    writeRecord(dir, {
+      ...unstarted({ started }),
+      id,
+      kind: "command",
+      state: "running",
+      cwd: dir,
+      cmd,
+      ...over,
+    });
+    return ran;
+  };
+
+  for (const [what, over, state] of /** @type {const} */ ([
+    ["a first start, which ends", { rearm: true }, "stopped"],
+    ["a re-arm, left to the tick", { rearmedAt: new Date().toISOString() }, "running"],
+  ]))
+    it(`refused at its limit never runs its command, also from a runner waking later: ${what} (RISA-4649)`, async () => {
+      const id = "sample-slow-runner";
+      const ran = adds(id, over);
+      expect(() => spawnRunner(dir, id, env, dir, () => 0)).toThrow(JobRefusal);
+      const record = readRecord(dir, id);
+      expect(record.state).toBe(state);
+      await until(() => runnerRead(record) === "gone");
+      // A runner that gets to the refused record after all.
+      expect(cli(["supervise", id]).status).toBe(0);
+      expect(readRecord(dir, id)).toEqual(record);
+      expect(existsSync(ran)).toBe(false);
+    });
+
+  it("written right at the limit counts as started, and runs its command once (RISA-4649)", async () => {
+    const id = "sample-last-moment";
+    const ran = adds(id);
+    // The limit passes only once the runner has written its start, after this look's read.
+    const limit = () => {
+      const end = Date.now() + scaledWait(20_000);
+      while (!readRecord(dir, id).runnerPid && Date.now() < end) spawnSync("sleep", ["0.02"]);
+      return 0;
+    };
+    spawnRunner(dir, id, env, dir, limit);
+    await until(() => readRecord(dir, id).state === "done");
+    expect(readFileSync(ran, "utf8")).toBe("x\n");
   });
 });
 
