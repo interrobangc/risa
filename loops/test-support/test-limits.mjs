@@ -13,7 +13,10 @@
 // file's cases are collected, which is when Vitest fixes each one's limit): a load
 // that rises during the run lengthens the later files' limits, and the limits the
 // run started with stay the floor (RISA-4294: x1.00 at a check's start, a load of
-// 69 on 16 cores four minutes later, and ~20 s timeouts).
+// 69 on 16 cores four minutes later, and ~20 s timeouts). Each case reads the load once
+// more as it starts, its limit never under its file's (caseLimit, from test-runner.ts;
+// RISA-4623: files started at a load of 5-7 timed out at 20 s as it rose); a limit a
+// case, describe or file sets itself stands. A hook keeps its file's limit.
 //
 // The load: the higher of the 1-minute and 5-minute loads (RISA-1088: the
 // 5-minute alone lags a second check starting beside this one, so a run at a
@@ -55,6 +58,7 @@ import { testCores, testLoad, testScale, testSpeed } from "./test-load.ts";
 export {
   BASE,
   fileLimits,
+  FOLLOWS,
   followLoad,
   peakLoad,
   REF_LOAD,
