@@ -28,7 +28,9 @@
 //   - claudeSessionId(args, env) / resumedRecord(pid, id, records, live): a
 //     claude the daemon resumed under a new pid (RISA-4166) finds the record of
 //     its session id (its `--resume <id>`, else CLAUDE_CODE_SESSION_ID), which
-//     `caller` takes before adoptRecord.
+//     `caller` takes before adoptRecord; recordOfClaude gives `bye` and the
+//     session requests the same, by pid first, and retakeRecord (the hooks')
+//     puts the new pid in the record (RISA-4608).
 //   - liveState(record, opts) / recordLive(record, opts): whether a record's
 //     session runs now, by its pid or, for a headless record whose pid is
 //     gone, the daemon's row (RISA-3329): the reader status, `message --to`
@@ -423,14 +425,15 @@ export function adoptRecord(
 
 /**
  * The Claude session id a claude runs (RISA-4166): its own command line's `--resume <id>`
- * (`-r`, `--session-id`, or `=<id>`), as the daemon resumes a headless session; else ENV's
+ * (`-r`, `--session-id`, or `=<id>`; the id, or its transcript's path `…/<id>.jsonl`, RISA-4608),
+ * as the daemon resumes a headless session; else ENV's
  * CLAUDE_CODE_SESSION_ID, which Claude Code gives the shells it runs. Null: neither. Pure.
  */
 export function claudeSessionId(args: string, env: NodeJS.ProcessEnv): string | null {
   const words = (args ?? "").trim().split(/\s+/);
   for (let i = 0; i < words.length; i++) {
     const m = /^(--resume|-r|--session-id)(?:=(.+))?$/.exec(words[i] as string);
-    const id = m ? (m[2] ?? words[i + 1]) : undefined;
+    const id = m ? basename(m[2] ?? words[i + 1] ?? "", ".jsonl") : undefined;
     if (id && /^[0-9a-f][0-9a-f-]{7,}$/i.test(id)) return id;
   }
   return env.CLAUDE_CODE_SESSION_ID || null;
@@ -456,6 +459,58 @@ export function resumedRecord(
       refuse: `session ${id} is in more than one record (${hits.map((r) => r.name).join(", ")}): refusing to guess which is this claude's`,
     };
   return hits[0] ? { name: hits[0].name } : { none: true };
+}
+
+/** The fields that give a record to its session's claude PID, live now: its pid and start, no end. */
+export const takenBy = (pid: number, startedMs = processOf(pid)?.startedMs ?? Date.now()) => ({
+  pid,
+  started: new Date(startedMs).toISOString().replace(/\.\d{3}Z$/, "Z"),
+  ended: undefined,
+  exit: undefined,
+  bye: undefined,
+  removing: undefined,
+});
+
+/** Whether RECORD's own pid runs its session, the daemon not asked. */
+const pidLive = (record: SessionRecord) => isLive(record, processOf(record.pid ?? 0));
+
+/**
+ * The record of the claude PID among RECORDS: the live one naming its pid, else the one of its
+ * session id (resumedRecord), whose pid is STALE: the daemon restarted the session under PID
+ * (RISA-4608). Undefined: none, or two of that id. It writes nothing (takenBy gives the fields).
+ */
+export function recordOfClaude(
+  pid: number,
+  records: { name: string; record: SessionRecord }[],
+  { args, env = process.env }: { args: string; env?: NodeJS.ProcessEnv },
+): { name: string; record: SessionRecord; stale: boolean } | undefined {
+  const own = records.find(({ record }) => record?.pid === pid && recordLive(record));
+  if (own) return { ...own, stale: false };
+  const r = resumedRecord(pid, claudeSessionId(args, env), records, pidLive);
+  const hit = "name" in r ? records.find(({ name }) => name === r.name) : undefined;
+  return hit && { ...hit, stale: true };
+}
+
+/**
+ * Puts the calling hook's claude in NAME's RECORD when the daemon restarted the session under a
+ * new pid (RISA-4608): the record's conversation is SESSIONID, its pid is gone, and it hasn't
+ * ended, signed off or begun to rotate. The record's pid now, for a later write's ifPid. The
+ * process table is read only for a gone pid. OWNPID stands in for the walk (tests).
+ */
+export function retakeRecord(
+  dir: string,
+  name: string,
+  record: SessionRecord,
+  sessionId: unknown,
+  ownPid = () => ancestorClaude(process.pid, processTable(), claudeName(), { background: true }),
+): number | undefined {
+  const old = record.pid;
+  if (!old || record.ended || record.bye || record.rotating || !isHeadless(record) || record.cli === CODEX)
+    return old;
+  if (!sessionId || record.sessionId !== sessionId || !isGone(old)) return old;
+  const pid = ownPid();
+  if (!pid || pid === old) return old;
+  return writeRecord(dir, name, takenBy(pid), { ifPid: old }) ? pid : old;
 }
 
 /** The pids of TABLE's claude sessions: a background one's versioned claude counts, Claude Code's own services don't. */
@@ -1380,18 +1435,7 @@ if (isMain(import.meta.url)) {
           for (const twin of t.twins ?? []) console.log(`${twin} twin`);
         } else {
           // The record takes the live session's pid, so its wrapper records the end.
-          const proc = processOf(t.pid);
-          const started = new Date(proc ? proc.startedMs : Date.now())
-            .toISOString()
-            .replace(/\.\d{3}Z$/, "Z");
-          writeRecord(dir, name as string, {
-            pid: t.pid,
-            started,
-            ended: undefined,
-            exit: undefined,
-            bye: undefined,
-            removing: undefined,
-          });
+          writeRecord(dir, name as string, takenBy(t.pid));
           console.log(`${t.pid} reopened ${r?.pid ?? "none"}`);
         }
         break;
@@ -1403,28 +1447,17 @@ if (isMain(import.meta.url)) {
         const records = readRecords(dir);
         let hit = records.find(({ record }) => record?.pid === p && isLive(record, proc));
         if (!hit) {
-          const live = (r: SessionRecord) => isLive(r, processOf(r.pid ?? 0));
           // A session the daemon resumed under a new pid: the record of its session id (RISA-4166);
           // else one reopened by hand after its record ended: adopt that record.
           const id = claudeSessionId(processTable().get(p as number)?.args ?? "", process.env);
-          const resumed = resumedRecord(p as number, id, records, live);
+          const resumed = resumedRecord(p as number, id, records, pidLive);
           const a =
             "none" in resumed
-              ? adoptRecord(p as number, records, { cwd: cwdOf(p as number), live })
+              ? adoptRecord(p as number, records, { cwd: cwdOf(p as number), live: pidLive })
               : resumed;
           if ("refuse" in a) fail(`its claude (pid ${p}) has no live session record; ${a.refuse}`);
           else if ("name" in a) {
-            const started = new Date(proc ? proc.startedMs : Date.now())
-              .toISOString()
-              .replace(/\.\d{3}Z$/, "Z");
-            const record = writeRecord(dir, a.name, {
-              pid: p,
-              started,
-              ended: undefined,
-              exit: undefined,
-              bye: undefined,
-              removing: undefined,
-            });
+            const record = writeRecord(dir, a.name, takenBy(p as number, proc?.startedMs));
             console.error(`caller: adopted ${a.name}'s record for its claude (pid ${p})`);
             hit = { name: a.name, record: record as SessionRecord };
           }

@@ -70,7 +70,7 @@ export function runSliceHook(raw: string, env: NodeJS.ProcessEnv = process.env, 
   }
   if (inboxEvent(input)) {
     try {
-      recordInbox(env);
+      recordInbox(env, input);
     } catch (e) {
       console.error(
         `slice-context: the inbox socket wasn't recorded: ${e instanceof Error ? e.message : String(e)}`,

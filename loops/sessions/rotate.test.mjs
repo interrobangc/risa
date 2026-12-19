@@ -722,6 +722,34 @@ describe("rotate --self's caller resumed under a new pid (RISA-4166)", () => {
     expect(r.after.pid).toBe(r.pid);
   });
 
+  it("reads the id from a resumed transcript's path (RISA-4608)", () => {
+    expect(
+      claudeSessionId(`/x/claude/versions/2.1.353 --resume /p/projects/-w/${ID}.jsonl --name c`, {}),
+    ).toBe(ID);
+  });
+
+  it("rotate --self reads its kind on the call that adopts the record (RISA-4608)", () => {
+    const file = join(sessions, "backlog.json");
+    mkdirSync(sessions, { recursive: true });
+    const started = "2026-11-29T10:00:00Z";
+    writeFileSync(
+      file,
+      JSON.stringify({ pid: 1, kind: "backlog", sessionId: ID, dir: "/elsewhere", started }),
+    );
+    const own = join(testTempDir("rotate-adopts-"), "claude-stub");
+    writeFileSync(own, `#!/bin/bash\nbash "$1" --self --brief-path\ns=$?\nexit $s\n`);
+    chmodSync(own, 0o755);
+    const r = runGroup("bash", [own, scripts("sessions/rotate.sh"), "--resume", ID], {
+      cwd: main,
+      encoding: "utf8",
+      env: { ...env, RISA_CLAUDE_BIN: own },
+      limit: 60,
+    });
+    expect(r.status, String(r.stderr)).toBe(0);
+    expect(String(r.stdout).trim()).toBe(join(loops, ".briefs", "backlog.md"));
+    expect(JSON.parse(readFileSync(file, "utf8")).pid).not.toBe(1);
+  });
+
   it("still refuses when the record names another session", () => {
     const r = caller({ sessionId: "1d5c1f6e-7a2b-4c3d-9e8f-112233445566" });
     expect(r.status).toBe(1);

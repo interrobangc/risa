@@ -512,6 +512,26 @@ describe("pnpm prd bye", () => {
     expect(existsSync(join(leaseRoot, "check/1/name"))).toBe(true);
   });
 
+  // RISA-4608: the daemon restarts a background session's claude under a new pid.
+  it("finds a session restarted under a new pid by its session id: its role, its hand-off and its end", async () => {
+    const ID = "0d5c1f6e-7a2b-4c3d-9e8f-112233445566";
+    const sessionsDir = join(loops, ".sessions");
+    const file = join(sessionsDir, "coordinator.json");
+    const stale = { pid: 1, kind: "coordinator", sessionId: ID, dir: main, started: "2026-11-29T10:00:00Z" };
+    writeRecord(sessionsDir, "coordinator", stale);
+    const restarted = { STUB_NAME: "", CLAUDE_CODE_SESSION_ID: ID };
+    const dry = await bye({ ...restarted, STUB_ARGS: "--hand-off --dry-run" });
+    expect(dry.code, dry.out).toBe("0");
+    expect(dry.out).toContain("bye: coordinator (coordinator) is clean");
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual(stale);
+    const r = await bye(restarted);
+    expect(r.ended, r.out).toBe(true);
+    expect(r.out).toMatch(/Ending coordinator \(pid \d+, from its record\)\./);
+    const after = JSON.parse(readFileSync(file, "utf8"));
+    expect(after.pid).toBe(Number(readFileSync(join(state, "pid"), "utf8")));
+    expect(after.bye).toBeTruthy();
+  });
+
   it("lists each open thing and closes nothing; once they're cleared a second run closes", async () => {
     const wt = join(loops, "w");
     git(main, "worktree", "add", "-q", "-b", "prd/w", wt, "dev");
