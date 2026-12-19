@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { sampleData } from "./sample-project/repo.mjs";
 import { hookBox, makeRepo } from "./test-support/check-hook-fixture.ts";
+import { childEnv } from "./test-support/test-env.mjs";
 import { runShort } from "./test-support/test-temp.mjs";
 
 const { root, hook } = hookBox("check-hook.sh");
@@ -80,7 +81,7 @@ beforeAll(() => {
 const slice = (/** @type {number} */ n, extra = {}) => {
   git("checkout", "-q", `part/t/${n}`);
   rmSync(log, { force: true });
-  const env = { PATH: `${bin}:${process.env.PATH}`, PLAN_STARTS: log, PLAN_FAILS: "", ...extra };
+  const env = childEnv({ PATH: `${bin}:${process.env.PATH}`, PLAN_STARTS: log, PLAN_FAILS: "", ...extra });
   const r = hook(["slice", "base", "0"], env);
   const starts = existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [];
   return { ...r, starts };
