@@ -2588,7 +2588,7 @@ pr_read_head() {
     raw=$(pr_state "$number") || { refuse_cause=gh; die "$2"; }
     # A failed run stops the landing here (set -e), and so does one that printed no verdict.
     fields=$(node "$(dirname "$0")/codex-review.ts" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" --fields <<< "$raw")
-    [[ $fields == *$'\n'*$'\n'*$'\n'?* ]] || die "codex-review.ts printed no verdict on PR #$number: nothing landed"
+    [[ $fields == *$'\n'*$'\n'*$'\n'?* ]] || { refuse_cause=codex; die "codex-review.ts printed no verdict on PR #$number: nothing landed"; }
     { read -r head; read -r state; read -r url; } <<< "$fields"
     line=${fields#*$'\n'*$'\n'*$'\n'} # the rest: a git error in it can span lines
     [[ $head != "$tip" && -n $1 && $tries -lt 5 ]] || break
