@@ -475,13 +475,26 @@ describe("check-run.sh budget and silence limit", () => {
     expect(lastRun()).toMatchObject({ reason: "slow but talking", exit: 0, breach: "" });
   });
 
+  // The jump is a sleep only to a check that reads the clock before its command ends, so
+  // a command waits for that reading, however slow the machine (RISA-4587): the `cat` the
+  // check reads its clock with leaves a file named for each value read.
+  const seenClock = (name) => {
+    const clock = fakeClock(name);
+    const bin = join(root, `${name}-bin`);
+    mkdirSync(bin);
+    const cat = `#!/bin/sh\n[ "$1" = "${clock}" ] || exec /bin/cat "$@"\nt=$(/bin/cat "$1"); echo "$t"; : > "$1.read-$t"\n`;
+    writeFileSync(join(bin, "cat"), cat, { mode: 0o755 });
+    return { clock, PATH: `${bin}:${process.env.PATH}` };
+  };
+  const tickSeen = (clock, t) => `${tick(clock, t)}; until [ -f "${clock}.read-${t}" ]; do sleep 0.02; done`;
+
   it("doesn't count a machine sleep against either limit", () => {
     // The fake clock jumps an hour while the command is quiet: a sleep. Then it
     // stays quiet a moment (many polls), and passes.
-    const clock = fakeClock("clock");
-    const cmd = `${tick(clock, 2000003600)}; sleep 0.2; echo awake`;
+    const seen = seenClock("clock");
+    const cmd = `${tickSeen(seen.clock, 2000003600)}; sleep 0.2; echo awake`;
     const r = run("slice", "slept", cmd, {
-      clock,
+      ...seen,
       RISA_CHECK_LIMIT: "5",
       RISA_CHECK_SILENCE: "3",
     });
@@ -492,20 +505,20 @@ describe("check-run.sh budget and silence limit", () => {
   });
 
   it("still stops past its budget after a sleep, counting only the time awake", () => {
-    const clock = fakeClock("clock-2");
-    // An hour's sleep, then the clock goes on: 3 s awake against a 2 s budget,
-    // and on, quietly, till it's stopped.
-    const at = (t) => `${tick(clock, t)}; sleep 0.1`;
-    const cmd = `echo working; ${at(2000003600)}; ${at(2000003601)}; ${at(2000003603)}; ${ticking(clock)}`;
+    const seen = seenClock("clock-2");
+    // An hour's sleep, then 3 s awake against a 2 s budget, and quiet till it's
+    // stopped, the clock still: a slow stop adds no seconds.
+    const at = (t) => tickSeen(seen.clock, t);
+    const cmd = `echo working; ${at(2000003600)}; ${at(2000003601)}; ${tick(seen.clock, 2000003603)}; sleep 300`;
     const r = run("slice", "slept then hung", cmd, {
-      clock,
+      ...seen,
       RISA_CHECK_LIMIT: "2",
       RISA_CHECK_SILENCE: "100",
       RISA_CHECK_KILL_GRACE: "0",
     });
     expect(r.status).toBe(124);
     expect(lastRun()).toMatchObject({ reason: "slept then hung", breach: "budget" });
-    expect(lastRun().seconds).toBeLessThan(10);
+    expect(lastRun().seconds).toBe(3);
   });
 
   // Time queued for a browser lease isn't silence (RISA-1209): one slot, held by

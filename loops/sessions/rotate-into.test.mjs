@@ -3,7 +3,6 @@
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
-  copyFileSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -38,13 +37,10 @@ import {
   start,
   until,
   waitSecs,
-  liveSession,
   newArgs,
   promptOf,
-  rotatedInto,
   settingsOf,
   useRotateRepo,
-  stopBackground,
 } from "../test-support/rotate-fixture.mjs";
 
 // The limits follow the load as this file starts, not only as the run did (RISA-994).
@@ -60,9 +56,9 @@ describe("rotate-into.sh", () => {
       env: { ...env, STUB_MODE: "exit", STUB_NAME: "prd-w", ...extra },
     });
   /**
-   * Rotates the live session as rotate's line would (the first case has rotate itself start
-   * it), skipping rotate's own two seconds of checks: these cases test what
-   * rotate-into carries over, one rotation each, so a loaded machine stays inside the limit.
+   * Rotates the live session as rotate's line would, without rotate's own starts (rotate.test.mjs
+   * runs the two together): these cases test what rotate-into carries over, one rotation each,
+   * so a loaded machine stays inside the limit.
    */
   const rotateInto = (/** @type {number} */ pid) =>
     runLine(`cd ${wt} && ${scripts("sessions/rotate-into.sh")} prd-w ${pid}`);
@@ -72,7 +68,7 @@ sed '$ s/}$/,"ended":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","exit":'"$code"'}/' "$
 exit "$code"`;
   /**
    * A live session of NAME with its record, as session.sh in the foreground leaves them, without
-   * that start's own node starts (RISA-4551; the first case runs the real one): the stub waiting
+   * that start's own node starts (RISA-4551; rotate.test.mjs ends a real one): the stub waiting
    * in DIR, its record FIELDS at its pid, and a wrapper that adds the end to the record, the rest of
    * it (rotating) kept, once the stub is gone.
    */
@@ -101,16 +97,18 @@ exit "$code"`;
   const seededBacklog = () =>
     seeded("backlog", { kind: "backlog", model: "sonnet", remote: "backlog" }, main);
   /**
-   * Stubs two starts no case of the calling describe reads (RISA-4551): prompt.sh prints its
-   * arguments (the real one is half a dozen node starts, its words are prompt.test.mjs's, and the
-   * first case runs it), and the standing cost sweep session.sh starts does nothing.
+   * Stubs the starts no case of the calling describe reads (RISA-4551): prompt.sh prints its
+   * arguments, after PROMPT's lines (the real one is half a dozen node starts, its words are
+   * prompt.test.mjs's); the standing cost sweep session.sh starts does nothing; and with SESSION,
+   * session.sh (seven more) runs its lines instead.
    */
-  const stubStarts = () => {
+  const stubStarts = ({ prompt = "", session = "" } = {}) => {
     /** @type {[string, string][]} */ let real;
     beforeAll(() => {
       const stubs = {
-        "prompt.sh": '#!/usr/bin/env bash\necho "prompt.sh $*"\n',
+        "prompt.sh": `#!/usr/bin/env bash\n${prompt}echo "prompt.sh $*"\n`,
         "cost/cost.ts": "export {};\n",
+        ...(session ? { "sessions/session.sh": `#!/usr/bin/env bash\n${session}` } : {}),
       };
       real = Object.keys(stubs).map((f) => [f, readFileSync(scripts(f), "utf8")]);
       for (const [f, text] of Object.entries(stubs)) writeFileSync(scripts(f), text);
@@ -120,6 +118,14 @@ exit "$code"`;
     });
   };
 
+  /** A session.sh that keeps what it is handed (its arguments, folders), and fails with STUB_BG=fail. */
+  const HANDED = `printf '%s\\n' "$@" >"$STUB_STATE/session-args"
+printf '%s\\n' "$PWD" "$RISA_SESSIONS_DIR" >"$STUB_STATE/session-at"
+[[ \${STUB_BG:-} != fail ]] || { echo "the launch failed" >&2; exit 1; }
+`;
+  /** The fresh start HANDED was handed (its flags into the record: sessions.test.mjs). */
+  const handed = () => stateFile("session-args").trimEnd().split("\n");
+
   // A case that fails or times out mid-rotation leaves rotate's detached rotate-into running,
   // and it writes the next case's record and stub state (RISA-4464): end whatever still runs
   // from the repo before the next case starts.
@@ -127,19 +133,17 @@ exit "$code"`;
     await stopGroupsUnder(root);
   });
 
-  // Two scripts' work, rotate's checks and then rotate-into's rotation with the real session.sh and
-  // prompt, and the case that fills the file's compile cache (rotate-fixture.mjs): a dozen cold
-  // node starts (RISA-4464). A hook's minute, rotatedInto's wait inside it.
-  it(
-    "marks rotating, ends the old session, and starts the fresh resume prompt under the same name",
-    async () => {
-      const { s, pid } = await liveSession();
-      expect(run("commands/cli.ts", ["rotate", "w"]).status).toBe(0);
-      const out = await rotatedInto("prd-w", 50_000);
-      expect(out.split("\n")[0]).toBe(
-        `rotate-into line: cd ${wt} && ${scripts("sessions/rotate-into.sh")} prd-w ${pid}`,
-      );
-      expect(out).toContain(
+  describe("a whole rotation", () => {
+    stubStarts();
+
+    // With the real session.sh; the cases after it read what it is handed. rotate starting this line is
+    // rotate.test.mjs's, the resume prompt's words prompt.test.mjs's (RISA-4551). It fills the
+    // file's compile cache (rotate-fixture.mjs), so its starts are cold.
+    it("marks rotating, ends the old session, and starts the fresh resume prompt under the same name", async () => {
+      const { s, pid } = await seededPrd();
+      const r = rotateInto(pid);
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).toContain(
         `Rotating prd-w: ending pid ${pid}, then a fresh headless session with the resume prompt.`,
       );
       expect((await s.done).code).toBe(143);
@@ -166,16 +170,17 @@ exit "$code"`;
         shown("prd-w", "prd", "prd-w"),
       ]);
       expect(args).not.toContain("--continue");
-      const prompt = promptOf(args);
-      expect(prompt).toContain('You are the PRD orchestrator for "w".');
-      expect(prompt).toContain("**You're taking over after an interruption**");
-      expect(prompt).not.toContain("**Landing mode: run everything through.**");
-    },
-    scaledWait(BASE.hookTimeout),
-  );
+      expect(promptOf(args).split("\n")[0]).toBe("prompt.sh orchestrator w --resume");
+    });
+  });
 
   describe("what carries over", () => {
-    stubStarts();
+    stubStarts({ session: HANDED });
+    /** prd-w's fresh start with FLAGS, on MODEL. */
+    const startOf = (/** @type {string[]} */ flags, model = "opus") => [
+      ...["prd-w", "--headless", ...flags, "--", "--model", model, "--remote-control", "prd-w"],
+      `prompt.sh orchestrator w --resume${flags.includes("--auto") ? " --auto" : ""}`,
+    ];
 
     it("carries run-through over from _Status_", async () => {
       const { s, pid } = await seededPrd();
@@ -186,9 +191,7 @@ exit "$code"`;
         expect(r.stdout).toContain(`ending pid ${pid}`);
         expect(r.stdout).toContain("(run-through)");
         await s.done;
-        expect(record("prd-w")).toMatchObject({ auto: true, managed: false });
-        expect(record("prd-w").pid).not.toBe(pid);
-        expect(promptOf(newArgs())).toContain("prompt.sh orchestrator w --resume --auto");
+        expect(handed()).toEqual(startOf(["--auto"]));
       } finally {
         git(wt, "checkout", "--", "plans/w-plan.md");
       }
@@ -199,18 +202,7 @@ exit "$code"`;
       const { s, pid } = await seededPrd({ managed: true, model: "fable" });
       expect(rotateInto(pid).status).toBe(0);
       await s.done;
-      expect(record("prd-w")).toMatchObject({ managed: true, auto: false, model: "fable" });
-      expect(record("prd-w").pid).not.toBe(pid);
-      const args = newArgs();
-      const at = args.indexOf("--permission-mode");
-      expect(args.slice(at, at + 6)).toEqual([
-        "--permission-mode",
-        "auto",
-        "--model",
-        "fable",
-        "--remote-control",
-        shown("prd-w", "prd", "prd-w"),
-      ]);
+      expect(handed()).toEqual(startOf(["--managed"], "fable"));
     });
 
     // RISA-3719: a node start per record field (field()), one per 0.2 s of the wait for the old
@@ -238,9 +230,7 @@ exit "$code"`;
         .filter((l) => l.includes("rotate-into.sh"));
       expect(own.length).toBeGreaterThan(0);
       expect(own.length).toBeLessThanOrEqual(3);
-      expect(record("prd-w")).toMatchObject({ auto: true, managed: false });
-      expect(record("prd-w").pid).not.toBe(pid);
-      expect(promptOf(newArgs())).toContain("prompt.sh orchestrator w --resume --auto");
+      expect(handed()).toEqual(startOf(["--auto"]));
     });
 
     it("kills a session that ignores TERM after the wait, making a record when there was none", async () => {
@@ -253,9 +243,8 @@ exit "$code"`;
       expect(r.status).toBe(0);
       expect(r.stdout).toContain(`pid ${pid} ignored TERM for 1s: killed it.`);
       expect((await s.done).signal).toBe("SIGKILL");
-      expect(record("prd-w")).toMatchObject({ kind: "prd", topic: "w", headless: "true" });
-      expect(record("prd-w").pid).not.toBe(pid);
-      expect(newArgs()).not.toEqual([]);
+      expect(record("prd-w")).toMatchObject({ kind: "prd", topic: "w", rotating: true });
+      expect(handed()).toEqual(startOf([]));
     });
   });
 
@@ -291,29 +280,14 @@ exit "$code"`;
   // RISA-3646: a rotation's successor waited in its --continue prompt for a slot, the budget full
   // of others, though its predecessor held one until the rotation ended it.
   describe("a slice rotation's slot", () => {
-    // A stub claude: --bg starts a sleeping process as the session (in the caller's process group,
-    // which runGroup kills when it returns), agents lists them, stop ends one.
-    const CLAUDE = `#!/usr/bin/env node
-const fs = require("fs"), path = require("path"), cp = require("child_process");
-const S = process.env.SLICE_STATE, a = process.argv.slice(2);
-fs.mkdirSync(S, { recursive: true });
-const file = path.join(S, "rows.json");
-const rows = () => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : []);
-const v = (f) => { const i = a.indexOf(f); return i < 0 ? undefined : a[i + 1]; };
-if (a[0] === "--bg") {
-  const sid = v("--session-id"), id = sid.slice(0, 8), name = v("--name") ?? "slice";
-  const p = cp.spawn(process.execPath, ["-e", "setTimeout(() => {}, 120000)", S], { stdio: "ignore" });
-  p.unref();
-  console.log("backgrounded · " + id + " · " + name);
-  fs.writeFileSync(file, JSON.stringify([...rows(), { pid: p.pid, id, cwd: process.cwd(), kind: "background",
-    startedAt: Date.now(), sessionId: sid, name, status: "busy", state: "working" }]));
-} else if (a[0] === "agents") {
-  console.log(JSON.stringify(rows()));
-} else if (a[0] === "stop") {
-  const all = rows();
-  for (const r of all.filter((r) => r.id === a[1])) try { process.kill(r.pid); } catch {}
-  fs.writeFileSync(file, JSON.stringify(all.filter((r) => r.id !== a[1])));
-}
+    // A stub claude: agents lists the sessions, stop ends the one there is. No node start each.
+    const CLAUDE = `#!/usr/bin/env bash
+rows=$SLICE_STATE/rows.json
+case $1 in
+  agents) cat "$rows" 2>/dev/null || echo "[]" ;;
+  stop) kill "$(sed -E 's/.*"pid":([0-9]+).*/\\1/' "$rows")"; echo "[]" >"$rows" ;;
+  *) echo "the stub claude has no $1" >&2; exit 1 ;;
+esac
 `;
     const NAME = "slice-w-2";
     const BG = "5d1c2b3a";
@@ -329,10 +303,6 @@ if (a[0] === "--bg") {
       const claude = join(root, "slot-claude-stub");
       writeFileSync(claude, CLAUDE);
       chmodSync(claude, 0o755);
-      // The settings files a headless start reads (the fixture copies only scripts).
-      const here = new URL("..", import.meta.url).pathname;
-      const settings = readdirSync(here).filter((f) => f.endsWith(".json"));
-      for (const f of settings) copyFileSync(join(here, f), scripts(f));
       const machine = join(root, "machine-slot.json");
       writeFileSync(machine, JSON.stringify({ repos: [{ path: main }], headless: ["slice"] }));
       git(main, "worktree", "add", "-q", "-b", "slice/w/2", dir, "prd/w");
@@ -423,17 +393,34 @@ if (a[0] === "--bg") {
       return pid;
     };
 
-    it("starts the successor on the predecessor's slot, with no wait, the claims as they were", () => {
-      const others = fillBudget();
-      const old = oldSession();
-      expect(readClaims(queue).map((c) => c.path)).toEqual(others);
-      const r = runIn("sessions/rotate-into.sh", [NAME, String(old)]);
-      expect(r.status, r.stdout + r.stderr).toBe(0);
-      expect(r.stdout).toContain(`started headless: ${NAME}`);
-      expect(r.stdout + r.stderr).not.toMatch(/slice slot/);
-      expect(record(NAME).pid).not.toBe(old);
-      // The rotation's claim is spent by the successor's start: the machine's claims are the others'.
-      expect(claimsNow()).toEqual(others);
+    // The rotation's half: the claim its successor's prompt finds, and the fresh record that spends it.
+    // The prompt's half is the next case but one (RISA-4551: the two in one were 25 node starts).
+    describe("up to the successor's prompt", () => {
+      stubStarts({
+        prompt: `for f in "$RISA_SLICE_QUEUE"/.claims/*.json; do cat "$f"; echo; done >"$SLICE_STATE/claims-at-prompt"
+echo "$*" >"$SLICE_STATE/prompt-args"
+`,
+        session: `printf '{"kind":"slice","topic":"w","pid":%s,"started":"%s","dir":"%s","headless":"true"}' \\
+  "$$" "$(date -u +%Y-%m-%dT%H:%M:%S.999Z)" "$PWD" >"$RISA_SESSIONS_DIR/$1.json"
+`,
+      });
+
+      it("starts the successor on the predecessor's slot, with no wait, the claims as they were", () => {
+        const others = fillBudget();
+        const old = oldSession();
+        expect(readClaims(queue).map((c) => c.path)).toEqual(others);
+        const r = runIn("sessions/rotate-into.sh", [NAME, String(old)]);
+        expect(r.status, r.stdout + r.stderr).toBe(0);
+        expect(r.stdout).toContain(`started headless: ${NAME}`);
+        expect(r.stdout + r.stderr).not.toMatch(/slice slot/);
+        expect(record(NAME).pid).not.toBe(old);
+        // The --continue prompt was asked for with the slice's claim in force beside the others'.
+        const asked = readFileSync(join(slState, "claims-at-prompt"), "utf8").trim().split("\n");
+        expect(asked.map((l) => JSON.parse(l).path).sort()).toEqual([...others, slicePath(dir)].sort());
+        expect(readFileSync(join(slState, "prompt-args"), "utf8")).toBe("slice w 2 --continue\n");
+        // The rotation's claim is spent by the successor's start: the machine's claims are the others'.
+        expect(claimsNow()).toEqual(others);
+      });
     });
 
     // Codex on PR #885: the claim can wait on the slot lock past rotate --self's own wait, so the
@@ -450,6 +437,14 @@ if (a[0] === "--bg") {
       expect(readClaims(queue).map((c) => c.path)).toEqual(others);
     });
 
+    it("the --continue prompt with its slice's claim in force waits for no slot, the budget full", () => {
+      fillBudget();
+      claimSlot(queue, dir, () => ({ state: "ok", budget: 2, held: [] }));
+      const r = runIn("prompt.sh", ["slice", "w", "2", "--continue"], { RISA_SLICE_WAIT: "1" }, dir);
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(r.stderr).not.toMatch(/slice slot/);
+    });
+
     // The --continue prompt alone: what waits, and all a claim changes (RISA-4551).
     it("a plain --continue's prompt with no claim still waits for a slot", () => {
       fillBudget();
@@ -462,7 +457,7 @@ if (a[0] === "--bg") {
   // RISA-4100: the inbox successor started through session.sh itself, skipping the inbox arm's
   // checks (sessions/start-arms.ts) and its hop to the inbox keeper's checkout.
   describe("an inbox rotation through the inbox arm (RISA-4100)", () => {
-    stubStarts();
+    stubStarts({ session: HANDED });
     const keeper = () => join(root, "keeper");
     const configFile = () => join(main, "risa.json");
     /** @type {string} */ let saved;
@@ -498,7 +493,7 @@ if (a[0] === "--bg") {
         const r = rotateInbox(pid);
         expect(r.status, r.stdout + r.stderr).toBe(1);
         expect(process.kill(pid, 0)).toBe(true);
-        expect(newArgs()).toEqual([]);
+        expect(existsSync(join(state, "session-args"))).toBe(false);
         expect(record("inbox")).toMatchObject({ pid });
         expect(record("inbox")).not.toHaveProperty("rotating");
         expect(readFileSync(join(sessions, "inbox.refused"), "utf8").split("\t")[0]).toBe(String(pid));
@@ -531,20 +526,17 @@ if (a[0] === "--bg") {
       const r = rotateInbox(pid, { RISA_MACHINE_CONFIG: machine });
       expect(r.status, r.stdout + r.stderr).toBe(0);
       expect((await s.done).code).toBe(143);
-      // The successor's record is the keeper's (the hop), its folder the recorded one.
-      const fresh = JSON.parse(readFileSync(join(keeper(), ".loops/.sessions/inbox.json"), "utf8"));
-      expect(fresh).toMatchObject({ kind: "inbox", headless: "true" });
-      expect(fresh.pid).not.toBe(pid);
-      expect(realpathSync(fresh.dir)).toBe(realpathSync(dir));
-      expect(newArgs()).not.toEqual([]);
+      expect(handed().slice(0, 5)).toEqual(["inbox", "--kind", "inbox", "--headless", "--"]);
+      // The successor's record goes to the keeper's sessions (the hop), its folder the recorded one.
+      const [at, recordsIn] = stateFile("session-at").split("\n");
+      expect(realpathSync(at)).toBe(realpathSync(dir));
+      expect(recordsIn).toBe(join(keeper(), ".loops/.sessions"));
       // The old record here is not left marked rotating.
       expect(record("inbox")).not.toHaveProperty("rotating");
-      stopBackground(state);
     });
   });
 
   describe("the brief and a failed launch (RISA-4104, RISA-4103)", () => {
-    stubStarts();
     const briefsDir = () => join(loops, ".briefs");
     const putBrief = (/** @type {string} */ name) => {
       mkdirSync(briefsDir(), { recursive: true });
@@ -573,58 +565,69 @@ if (a[0] === "--bg") {
         { cwd: main, encoding: "utf8", env: { ...env, ...extra } },
       );
 
-    it("a headless launch that fails keeps the brief; one that succeeds drops it", () => {
-      const brief = putBrief("backlog-lab");
-      const failed = headless({ STUB_BG: "fail" });
-      expect(failed.status).not.toBe(0);
-      expect(existsSync(brief)).toBe(true);
-      const ok = headless();
-      expect(ok.status, ok.stderr).toBe(0);
-      expect(existsSync(brief)).toBe(false);
-    });
+    describe("session.sh's own", () => {
+      stubStarts();
 
-    it("a tab start drops the brief once its record is written", async () => {
-      const brief = putBrief("backlog");
-      const s = start(
-        "bash",
-        [
-          scripts("sessions/session.sh"),
-          "backlog",
-          "--",
-          "--model",
-          "sonnet",
-          "--remote-control",
-          "backlog",
-          "x",
-        ],
-        { STUB_MODE: "wait", STUB_NAME: "backlog" },
-      );
-      await until(() => existsSync(join(state, "ready")));
-      expect(existsSync(brief)).toBe(false);
-      process.kill(stubPid(), "SIGTERM");
-      await s.done;
-    });
-
-    for (const failing of [true, false]) {
-      it(`a rotate-into whose start ${failing ? "fails keeps" : "succeeds, its --waiter alive (RISA-2216), drops"} the brief and leaves no .rotating copy`, async () => {
-        const { s, pid } = await seededBacklog();
-        const brief = putBrief("backlog");
-        const r = runLine(
-          `cd ${main} && ${scripts("sessions/rotate-into.sh")} backlog ${pid} --captain Vane --brief ${brief}${failing ? "" : ` --waiter ${process.pid}`}`,
-          {
-            STUB_NAME: "backlog",
-            ...(failing ? { STUB_BG: "fail" } : {}),
-          },
-        );
-        await s.done;
-        expect(r.status, r.stderr).toBe(failing ? 1 : 0);
-        expect(existsSync(brief)).toBe(failing);
-        expect(strays()).toEqual([]);
-        if (failing) return;
-        expect(record("backlog").pid).not.toBe(pid);
-        expect(newArgs()).not.toEqual([]);
-        expect(existsSync(join(sessions, "backlog.refused"))).toBe(false);
+      it("a headless launch that fails keeps the brief", () => {
+        const brief = putBrief("backlog-lab");
+        const failed = headless({ STUB_BG: "fail" });
+        expect(failed.status).not.toBe(0);
+        expect(failed.stderr).toContain("Workspace not trusted");
+        expect(existsSync(brief)).toBe(true);
       });
-    }
+
+      it("a headless launch that succeeds drops the brief", () => {
+        const brief = putBrief("backlog-lab");
+        const ok = headless();
+        expect(ok.status, ok.stderr).toBe(0);
+        expect(existsSync(brief)).toBe(false);
+      });
+
+      it("a tab start drops the brief once its record is written", async () => {
+        const brief = putBrief("backlog");
+        const s = start(
+          "bash",
+          [
+            scripts("sessions/session.sh"),
+            "backlog",
+            "--",
+            "--model",
+            "sonnet",
+            "--remote-control",
+            "backlog",
+            "x",
+          ],
+          { STUB_MODE: "wait", STUB_NAME: "backlog" },
+        );
+        await until(() => existsSync(join(state, "ready")));
+        expect(existsSync(brief)).toBe(false);
+        process.kill(stubPid(), "SIGTERM");
+        await s.done;
+      });
+    });
+
+    describe("rotate-into's", () => {
+      stubStarts({ session: HANDED });
+      for (const failing of [true, false]) {
+        it(`a rotate-into whose start ${failing ? "fails keeps" : "succeeds, its --waiter alive (RISA-2216), drops"} the brief and leaves no .rotating copy`, async () => {
+          const { s, pid } = await seededBacklog();
+          const brief = putBrief("backlog");
+          const r = runLine(
+            `cd ${main} && ${scripts("sessions/rotate-into.sh")} backlog ${pid} --captain Vane --brief ${brief}${failing ? "" : ` --waiter ${process.pid}`}`,
+            {
+              STUB_NAME: "backlog",
+              ...(failing ? { STUB_BG: "fail" } : {}),
+            },
+          );
+          await s.done;
+          expect(r.status, r.stderr).toBe(failing ? 1 : 0);
+          expect(existsSync(brief)).toBe(failing);
+          expect(strays()).toEqual([]);
+          expect(handed().slice(0, 4)).toEqual(["backlog", "--kind", "backlog", "--headless"]);
+          if (failing) return;
+          expect(existsSync(join(sessions, "backlog.refused"))).toBe(false);
+        });
+      }
+    });
   });
 });
