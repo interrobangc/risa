@@ -7,7 +7,8 @@
 // message once the wait has watched the folder, after its first pass, and gives the watch's
 // notice itself (standInWatch). A send is the signed
 // envelope in the machine's outbox (the project's inbox store has `messages` on the hub, none
-// reachable); the waits read mailboxes, so each send is then filed as the pickup files it. The
+// reachable); the waits read mailboxes, so each send is then filed as the pickup files it, in
+// this process (fileHere). The
 // mailboxes are on the file's one hub (test-support/hub-mailbox-fixture.ts), so a wait watches
 // the marker's folder, the project mailbox, whichever session's box it reads.
 import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -20,8 +21,8 @@ import { HOMES_FILE } from "../fleet/home.ts";
 import { entries, outboxDir } from "./outbox.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { readerOf, waitForMessages, waitedSessionLive } from "./message.ts";
-import { backlogMailbox, listMessages, mailboxDir, markShown, sessionMailbox } from "./messages.ts";
-import { hubDeliver, hubMailbox, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
+import { backlogMailbox, mailboxDir, markShown, sessionMailbox } from "./messages.ts";
+import { fileHere, hereCall, hubMailbox, listHere, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import { processOf } from "../sessions/sessions.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
@@ -40,7 +41,7 @@ const PID = 99_999_999;
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const from = { project: "harbor", machine: "test-machine", session: null };
 
-// A send and its filing are several hub calls: a case with a few takes longer than the default.
+// Each wait, listing and CLI send is a child or more: a case with a few takes longer than the default.
 vi.setConfig({ testTimeout: scaledWait(150_000) });
 
 /** @type {import("../test-support/hub-mailbox-fixture.ts").MailboxHub} */ let hub;
@@ -78,9 +79,9 @@ function setup() {
     RISA_MESSAGES_WATCH: "off",
     ...moved.env,
   });
-  /** Delivers TEXT to DIR (a mailbox of ROOT) and files it, as the pickup does. */
+  /** Files TEXT in DIR (a mailbox of ROOT), as the pickup leaves it. */
   const send = (dir, text, extra = {}) =>
-    hubDeliver(root, dir, { from, to: "lighthouse", text, ...extra }, env);
+    fileHere(root, [{ dir, message: { from, to: "lighthouse", text, ...extra } }], env);
   /** `messages ARGS` run as the backlog session, with extra node ARGS first. */
   const run = (args, pre = []) =>
     runGroup("node", [...pre, CLI, "messages", ...args, "--main", root], {
@@ -92,8 +93,9 @@ function setup() {
 }
 
 /**
- * A preload's source whose fs.watch gives no notice but the test's: the turn after the wait
- * watches DIR, its first pass made, it runs ARMED (JS after IMPORTS, with `dir` and `notice`,
+ * A preload's source whose fs.watch gives no notice but the test's: one the turn after the wait
+ * watches DIR, its first pass made, which ends its settle window (its reads every 250 ms would
+ * take the mail with no notice, RISA-3778); then, its second pass made, it runs ARMED (JS after IMPORTS, with `dir` and `notice`,
  * the watch's listener, in scope). macOS under load delivers a live watch's notice seconds
  * late or never, and these waits poll once a minute (RISA-3744).
  * @param {string} dir @param {string} armed @param {string} imports
@@ -104,7 +106,10 @@ import { syncBuiltinESMExports } from "node:module";
 ${imports}
 fs.watch = (dir, notice) => {
   if (dir === ${JSON.stringify(dir)}) setTimeout(() => {
-    ${armed}
+    notice();
+    setTimeout(() => {
+      ${armed}
+    }, 0);
   }, 0);
   return { on() {}, close() {} };
 };
@@ -164,9 +169,9 @@ describe("the backlog session's wait on its own folder", () => {
     try {
       s.write("coordinator", "coordinator", live.pid);
       s.write("backlog", "backlog", backlog.pid);
-      s.send(s.box, "for the coordinator");
+      await s.send(s.box, "for the coordinator");
       // The own message is filed once the folder is watched: the wait has read both folders
-      // once by then and is waiting; the watch's notice is the test's (a file the preload sees).
+      // by then and is waiting; the watch's notice is the test's (a file the preload sees).
       const armed = join(s.root, "armed");
       const preload = join(s.root, "file-own.mjs");
       writeFileSync(
@@ -184,35 +189,35 @@ describe("the backlog session's wait on its own folder", () => {
       );
       const w = startRun(s, [`--import=${pathToFileURL(preload).href}`], armed);
       await w.ready;
-      s.send(s.own, "for the backlog");
+      await s.send(s.own, "for the backlog");
       writeFileSync(`${armed}.go`, "");
       const r = await w.exited;
       expect(r.stderr).toBe("");
       expect(r.status).toBe(0);
       expect(r.stdout).toMatch(/for the backlog$/m);
       expect(r.stdout).not.toMatch(/for the coordinator/);
-      expect(listMessages(s.box)[0].deliveredAt).toBeNull();
-      expect(listMessages(s.own)).toEqual([]);
+      expect((await listHere(s.box))[0].deliveredAt).toBeNull();
+      expect(await listHere(s.own)).toEqual([]);
     } finally {
       live.stop();
       backlog.stop();
     }
   });
 
-  it("with no coordinator, reads both: its own folder first, then the project's", () => {
+  it("with no coordinator, reads both: its own folder first, then the project's", async () => {
     const s = setup();
     const backlog = liveProcess();
     try {
       s.write("backlog", "backlog", backlog.pid);
-      s.send(s.box, "for the project");
-      s.send(s.own, "for the backlog");
+      await s.send(s.box, "for the project");
+      await s.send(s.own, "for the backlog");
       const first = s.run(["--wait"]);
       expect(first.status).toBe(0);
       expect(first.stdout).toMatch(/for the backlog$/m);
       const second = s.run(["--wait"]);
       expect(second.status).toBe(0);
       expect(second.stdout).toMatch(/for the project$/m);
-      expect(listMessages(s.box)[0].deliveredAt).toBeTruthy();
+      expect((await listHere(s.box))[0].deliveredAt).toBeTruthy();
     } finally {
       backlog.stop();
     }
@@ -240,7 +245,7 @@ describe("the backlog session's wait on its own folder", () => {
       );
       const w = startRun(s, [`--import=${pathToFileURL(preload).href}`], armed);
       await w.ready;
-      s.send(s.own, "just in time");
+      await s.send(s.own, "just in time");
       writeFileSync(`${armed}.go`, "");
       const ended = await w.exited;
       expect([ended.status, ended.stdout]).toEqual([143, ""]);
@@ -248,21 +253,21 @@ describe("the backlog session's wait on its own folder", () => {
         /^messages: .*SIGTERM at \d{4}-\S+Z \(pid \d+, parent pid \d+, session backlog\).*messages --wait\)\n$/,
       );
       expect(readFileSync(log, "utf8")).toBe(`started\n${ended.stderr}`);
-      expect(listMessages(s.own)[0].deliveredAt).toBeNull();
+      expect((await listHere(s.own))[0].deliveredAt).toBeNull();
       expect(s.run(["--wait"]).stdout).toMatch(/just in time$/m);
     } finally {
       backlog.stop();
     }
   });
 
-  it("the listing shows its own folder's undone message and --done marks it there", () => {
+  it("the listing shows its own folder's undone message and --done marks it there", async () => {
     const s = setup();
-    s.send(s.own, "a peer's word");
+    await s.send(s.own, "a peer's word");
     const listed = s.run([]);
     expect(listed.status).toBe(0);
     expect(listed.stdout).toMatch(/a peer's word$/m);
     expect(s.run(["--done", "m1"]).status).toBe(0);
-    expect(listMessages(s.own)).toEqual([]);
+    expect(await listHere(s.own)).toEqual([]);
   });
 });
 
@@ -271,17 +276,17 @@ describe("the backlog session's wait on its own folder", () => {
 // coordinator's own send to its project; the coordinator is live.
 describe("a wait takes only what is addressed to it", () => {
   /** The setup with the coordinator live and its mailbox filled; `wait` runs messages --wait as ENV says. */
-  function coordinatorLive() {
+  async function coordinatorLive() {
     const s = setup();
     // The project is the marker's: a moved box's mail is addressed to it.
     const project = s.project;
-    const live = liveProcess();
-    s.write("coordinator", "coordinator", live.pid);
     const file = (session, text) =>
       s.send(s.box, text, { from: { project, machine: "test-machine", session }, to: project });
-    s.send(s.box, "a peer's word for the coordinator");
-    file("hotfix-fictional", "the hotfix's own send to the coordinator");
-    file("coordinator", "the coordinator's own send");
+    await s.send(s.box, "a peer's word for the coordinator");
+    await file("hotfix-fictional", "the hotfix's own send to the coordinator");
+    await file("coordinator", "the coordinator's own send");
+    const live = liveProcess();
+    s.write("coordinator", "coordinator", live.pid);
     const wait = (name, pre = []) =>
       runGroup("node", [...pre, CLI, "messages", "--wait", "--main", s.root], {
         encoding: "utf8",
@@ -291,8 +296,8 @@ describe("a wait takes only what is addressed to it", () => {
     return { ...s, live, wait };
   }
 
-  it("a hotfix's wait with no session name prints and marks none of the project mailbox", () => {
-    const s = coordinatorLive();
+  it("a hotfix's wait with no session name prints and marks none of the project mailbox", async () => {
+    const s = await coordinatorLive();
     try {
       // Ends the wait once it has watched the mailbox and made its first pass: a wait that
       // took the mail printed it and returned before this runs.
@@ -313,14 +318,14 @@ syncBuiltinESMExports();
       const r = s.wait("", [`--import=${pathToFileURL(preload).href}`]);
       expect(r.status).toBe(0);
       expect(r.stdout).toBe("");
-      expect(listMessages(s.box).map((m) => m.deliveredAt)).toEqual([null, null, null]);
+      expect((await listHere(s.box)).map((m) => m.deliveredAt)).toEqual([null, null, null]);
     } finally {
       s.live.stop();
     }
   });
 
-  it("the coordinator's wait takes both messages for it and never its own send", () => {
-    const s = coordinatorLive();
+  it("the coordinator's wait takes both messages for it and never its own send", async () => {
+    const s = await coordinatorLive();
     try {
       const r = s.wait("coordinator");
       expect(r.stderr).toBe("");
@@ -328,7 +333,7 @@ syncBuiltinESMExports();
       expect(r.stdout).toMatch(/a peer's word for the coordinator$/m);
       expect(r.stdout).toMatch(/the hotfix's own send to the coordinator$/m);
       expect(r.stdout).not.toMatch(/the coordinator's own send/);
-      const own = listMessages(s.box).find((m) => m.from.session === "coordinator");
+      const own = (await listHere(s.box)).find((m) => m.from.session === "coordinator");
       expect(own?.deliveredAt).toBeNull();
     } finally {
       s.live.stop();
@@ -352,12 +357,35 @@ describe("a wait whose session ends", () => {
     const live = waitedSessionLive(s.root, env, { session: "slice-x" });
     expect(live?.()).toBe(true);
     let polls = 0;
-    /** Counts each poll's check, and runs AT once it reaches 3. @param {() => void} [at] */
+    let busy = false;
+    /** @type {unknown} */ let failed = null;
+    /**
+     * Counts each poll's check, and runs AT once it reaches 3; until AT has settled the mailbox
+     * is another reader's, so the wait polls on and first sees all AT did at once.
+     * @param {() => Promise<unknown>} at
+     */
     const wait = (at) =>
-      waitForMessages(s.box, env, s.root, null, null, null, null, "slice-x", () => {
-        if (++polls === 3) at?.();
-        return Boolean(live?.());
-      });
+      waitForMessages(
+        s.box,
+        env,
+        s.root,
+        () => !busy,
+        null,
+        null,
+        null,
+        "slice-x",
+        () => {
+          if (failed) throw failed;
+          if (++polls === 3) {
+            busy = true;
+            at().then(
+              () => void (busy = false),
+              (e) => void (failed = e),
+            );
+          }
+          return Boolean(live?.());
+        },
+      );
     return { ...s, proc, wait };
   }
 
@@ -365,13 +393,13 @@ describe("a wait whose session ends", () => {
     const s = waiting();
     try {
       const file = join(s.root, ".loops", ".sessions", "slice-x.json");
-      const how = s.wait(() => {
+      const how = s.wait(async () => {
+        await s.send(s.box, "mail after the end");
         const record = JSON.parse(readFileSync(file, "utf8"));
         writeFileSync(file, JSON.stringify({ ...record, ended: new Date().toISOString() }));
-        s.send(s.box, "mail after the end");
       });
       expect(await how).toBe("ended");
-      expect(listMessages(s.box)[0].deliveredAt).toBeNull();
+      expect((await listHere(s.box))[0].deliveredAt).toBeNull();
     } finally {
       s.proc.stop();
     }
@@ -381,7 +409,7 @@ describe("a wait whose session ends", () => {
     const s = waiting();
     try {
       expect(await s.wait(() => s.send(s.box, "mail for the live one"))).toBe("taken");
-      expect(listMessages(s.box)[0].deliveredAt).toBeTruthy();
+      expect((await listHere(s.box))[0].deliveredAt).toBeTruthy();
     } finally {
       s.proc.stop();
     }
@@ -485,7 +513,7 @@ function sample() {
     join(sessions, ".headless", `${ORCH}.settings.json`),
     JSON.stringify({ env: { RISA_SESSION_ID: LAUNCH } }),
   );
-  const send = (to, text) => {
+  const send = async (to, text) => {
     const r = runGroup("node", [CLI, "message", "sample", text, "--to", to, "--main", main], {
       encoding: "utf8",
       limit: 30,
@@ -496,12 +524,9 @@ function sample() {
     // Signed in the outbox, addressed to the resolved session; then filed as the pickup does.
     const sent = entries({ dir: outboxDir(sendEnv) }).filter((e) => e.text === text);
     expect(sent).toMatchObject([{ to: "sample", text, session: to.replace(/^orchestrator:/, "prd-") }]);
-    hubDeliver(
-      main,
-      sessionMailbox(main, sent[0].session, env),
-      { from: sent[0].from, to: sent[0].to, text, session: sent[0].session },
-      env,
-    );
+    const dir = sessionMailbox(main, sent[0].session, env);
+    const message = { from: sent[0].from, to: sent[0].to, text, session: sent[0].session };
+    await fileHere(main, [{ dir, message }], env);
   };
   const landed = () => {
     record(ORCH, { kind: "prd", headless: true, launchId: LAUNCH });
@@ -518,21 +543,29 @@ describe("an orchestrator's wait begun before its record", () => {
     const { who } = readerOf(s.main, s.env);
     expect(who).toBeNull();
     const live = waitedSessionLive(s.main, s.env, { session: ORCH });
-    // The sends block this process, so the first poll comes after them all.
+    // Once it has made its first pass, the mailbox is another reader's until the sends are all
+    // in, so its next look sees them all.
     const env = { ...s.env, RISA_MESSAGES_POLL_MS: "10" };
     let passes = 0;
+    let sending = false;
     const printed = [];
     const log = vi.spyOn(console, "log").mockImplementation((line) => void printed.push(String(line)));
     try {
-      // Its fourth pass gives up: a wait that skips the mail ends rather than hangs.
-      const counted = Object.assign(() => ++passes < 4 && !!live?.(), { who: () => live?.who() ?? null });
-      const wait = waitForMessages(box, env, s.main, null, null, who, null, ORCH, counted);
+      // Its fourth pass that may take gives up: a wait that skips the mail ends rather than hangs.
+      const counted = Object.assign(() => (sending || ++passes < 4) && !!live?.(), {
+        who: () => live?.who() ?? null,
+      });
+      const wait = waitForMessages(box, env, s.main, () => !sending, null, who, null, ORCH, counted);
+      sending = true;
       s.landed();
-      s.send("orchestrator:documents", "may slice 1 split the page?");
+      await s.send("orchestrator:documents", "may slice 1 split the page?");
       // An earlier session of the orchestrator's name stamped it shown to itself (delivered).
-      markShown(box, listMessages(box), { session: ORCH, started: "2026-12-01T00:00:00Z" });
-      s.send(ORCH, "slice 1 is blocked");
-      s.send("slice-documents-1", "for the slice, not the orchestrator");
+      const earlier = { session: ORCH, started: "2026-12-01T00:00:00Z" };
+      const shown = await markShown(box, await listHere(box), earlier, undefined, { hub: hereCall() });
+      expect(shown).toHaveLength(1);
+      await s.send(ORCH, "slice 1 is blocked");
+      await s.send("slice-documents-1", "for the slice, not the orchestrator");
+      sending = false;
       expect(await wait).toBe("taken");
     } finally {
       log.mockRestore();
@@ -541,7 +574,7 @@ describe("an orchestrator's wait begun before its record", () => {
     expect(out).toMatch(/may slice 1 split the page\?$/m);
     expect(out).toMatch(/slice 1 is blocked$/m);
     expect(out).not.toMatch(/for the slice/);
-    expect(listMessages(sessionMailbox(s.main, "slice-documents-1", {}))[0].deliveredAt).toBeNull();
+    expect((await listHere(sessionMailbox(s.main, "slice-documents-1", {})))[0].deliveredAt).toBeNull();
   });
 });
 
@@ -606,7 +639,7 @@ describe("an orchestrator's wait whose shell is gone", () => {
     const s = sample();
     s.landed();
     const w = await shellWait(s);
-    s.send("orchestrator:documents", "may slice 3 split the filter?");
+    await s.send("orchestrator:documents", "may slice 3 split the filter?");
     w.notify();
     await w.exited;
     expect(readFileSync(w.out, "utf8")).toMatch(/may slice 3 split the filter\?\nexit 0\n$/);
@@ -618,10 +651,10 @@ describe("an orchestrator's wait whose shell is gone", () => {
     const w = await shellWait(s);
     process.kill(/** @type {number} */ (w.shell.pid), "SIGKILL");
     await w.exited;
-    s.send("orchestrator:documents", "slice 5 is blocked");
+    await s.send("orchestrator:documents", "slice 5 is blocked");
     w.notify();
     await w.gone;
-    expect(listMessages(w.box).map((m) => m.deliveredAt)).toEqual([null]);
+    expect((await listHere(w.box)).map((m) => m.deliveredAt)).toEqual([null]);
     const next = runGroup("node", [CLI, "messages", "--wait", "--main", s.main], {
       encoding: "utf8",
       limit: 30,
