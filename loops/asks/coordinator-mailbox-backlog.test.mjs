@@ -6,7 +6,7 @@
 // store has `messages` on the hub, none reachable): its `session` is where the pickup files
 // it, `backlog` for the backlog session's own folder, and `pickedUp` files the outbox that way.
 // The mailboxes are on the file's one hub (test-support/hub-mailbox-fixture.ts); a filing is
-// this machine's pickup (hubPickup). The live coordinator's reading: coordinator-mailbox.test.mjs;
+// this machine's pickup (pickupHere). The live coordinator's reading: coordinator-mailbox.test.mjs;
 // the fixture: test-support/mailbox-fixture.ts.
 // A dead-hub send is cheap (the connect is refused at once); its node start and the project's
 // store were the cost, so the file has one store and only the first case sends through the CLI

@@ -31,6 +31,16 @@ import { runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test
 import { idleWait } from "../test-support/idle-wait.ts";
 import { unnoticed } from "../test-support/hub-notice.ts";
 
+// The waits that run in this process ask the hub through one held thread (RISA-4582), not a node
+// child per call; the CLI's runs are children and keep their own way.
+const wire = vi.hoisted(() => ({ /** @type {any} */ held: null }));
+vi.mock("../store/hub.ts", async (original) => {
+  const real = /** @type {typeof import("../store/hub.ts")} */ (await original());
+  /** @type {typeof real.hubCall} */
+  const hubCall = (op, args, opts) => wire.held.call(op, args, opts);
+  return { ...real, hubCall };
+});
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = join(HERE, "message.ts");
 // The backlog session's pid: past any pid the OS hands out, so it is never live. A test
@@ -47,8 +57,11 @@ vi.setConfig({ testTimeout: scaledWait(150_000) });
 /** @type {import("../test-support/hub-mailbox-fixture.ts").MailboxHub} */ let hub;
 beforeAll(async () => {
   hub = await mailboxHub("messages-wait-own-hub-");
+  // Imported here: it imports the mocked hub.ts.
+  wire.held = (await import("../store/hub-worker.ts")).heldHub();
 });
 afterAll(async () => {
+  wire.held?.drop();
   await hub?.drop();
 });
 
