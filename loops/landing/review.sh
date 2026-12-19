@@ -45,7 +45,8 @@
 # it one more (landing/codex-credits.ts: the mark in .loops/.codex-credits.json).
 # Exit status: 0 clean, 1 findings, 2 waiting or stale (and --again without
 # --wait, which only asks), 4 out of credits (Codex
-# answered with its usage-limit comment), 5 no environment (Codex answered that
+# answered with its usage-limit comment, or its review is turned off for this fix topic
+# or hotfix by `codexReview`), 5 no environment (Codex answered that
 # the repo has no environment at Codex: not a review, so no run-log answer nor
 # credits mark, RISA-2279), 75 when --wait times out, 3 for
 # too long to read whole (landing/codex-review.ts's too-long: never clean) or
@@ -55,6 +56,8 @@
 set -euo pipefail
 # shellcheck source=shared/lib.sh
 source "$(dirname "$0")/../shared/lib.sh"
+# shellcheck source=codex-type.sh
+source "$(dirname "$0")/codex-type.sh"
 use_node || true
 
 fail() { echo "$*" >&2; exit 3; }
@@ -125,6 +128,21 @@ if ((!again)) && [[ $branch == "$prd_prefix"* ]] && docs_only "$trunk" "$branch"
   say "PR #$number needs no Codex review: $branch's diff against $trunk is Markdown only, which land lands without a verdict"
   ((!json)) || printf '{"state":"not-needed","number":%s}\n' "$number"
   exit 0
+fi
+# A PR type the config's `codexReview` turns off has no review to wait for (RISA-4567;
+# codex-type.sh), so only --again, an explicit ask, reads on. A topic wave's own code
+# review gates it: exit 0, "not-needed". A fix topic or a hotfix lands on the code
+# skeptic's go instead, as when Codex is out of credits: that state's exit 4, "off".
+codex_die=fail topic=$(branch_name "$branch")
+if ((!again && ${#reply[@]} + ${#resolve[@]} == 0)) && ! codex_asked; then
+  off=off rc=4 next="run a code skeptic on the tip (prompt skeptic code) and record its go (skeptic record --kind code): land takes it in Codex's place"
+  if [[ $branch == "$prd_prefix"* ]]; then
+    code_row_read
+    [[ $code_row == standing ]] || off=not-needed rc=0 next="land gates it on its code review"
+  fi
+  say "codex: not asked on PR #$number, turned off by $codex_why; $next"
+  ((!json)) || printf '{"state":"%s","number":%s}\n' "$off" "$number"
+  exit "$rc"
 fi
 # read_fields → the verdict's ($v) fields this script reads, one node start for all
 # of them (a start per field made a run a dozen node starts, RISA-4498): state,

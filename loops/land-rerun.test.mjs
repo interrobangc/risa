@@ -1,7 +1,9 @@
-// landing/land.sh's one rerun for a flake in the branch's own files, on test-support/land-fixture.mjs's
+// landing/land.sh's one rerun for a flake in the branch's own files, and the gate's one
+// for an infra verdict found on the tip, on test-support/land-fixture.mjs's
 // throwaway repo, with no queue. The stubbed CI is wrapped: a read of the requested
 // run's verdict (run 902) is logged as a request, and the verdict it returns becomes
-// the tip's newest, as a finished run's would.
+// the tip's newest, as a finished run's would. With the fixture's `rerun`, run 11's failed
+// jobs can be rerun: that logs a request too, and `rerun` becomes run 11's verdict.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -14,11 +16,22 @@ useLandRepo();
 const WRAP = `import { spawnSync } from "node:child_process";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 const args = process.argv.slice(2);
+const path = process.env.GH_CI_FIXTURE;
+const f = JSON.parse(readFileSync(path, "utf8"));
+if (f.rerun && args[0] === "run" && args[1] === "rerun" && args[2] === "11") {
+  appendFileSync(process.env.GH_REQUEST_LOG, "rerun 11\\n");
+  for (const rows of Object.values(f.byCommit)) for (const r of rows) if (r.id === 11) r.verdict = f.rerun;
+  writeFileSync(path, JSON.stringify({ ...f, rerun: undefined, attempt: 2 }));
+  process.exit(0);
+}
+if (args[0] === "run" && args[1] === "view" && args[2] === "11") {
+  const attempt = f.attempt ?? 1;
+  console.log(JSON.stringify({ status: "completed", conclusion: "failure", attempt, jobs: f.jobs ?? [] }));
+  process.exit(0);
+}
 const r = spawnSync(process.execPath, [process.env.GH_CI_REAL, ...args], { stdio: "inherit" });
 if (r.status === 0 && args[0] === "run" && args[1] === "download" && args[2] === "902") {
   appendFileSync(process.env.GH_REQUEST_LOG, "902\\n");
-  const path = process.env.GH_CI_FIXTURE;
-  const f = JSON.parse(readFileSync(path, "utf8"));
   const sha = readFileSync(path + ".902", "utf8");
   f.byCommit[sha] = [{ id: 12, tier: f.requested.tier, verdict: { ...f.requested, commit: sha, runId: "12" } }];
   writeFileSync(path, JSON.stringify(f));
@@ -48,8 +61,12 @@ describe("landing/land.sh's one rerun for a flake", () => {
     ...over,
   });
   const own = { flaky: [{ job: "unit", file: "web/b.ts", name: "wobbles", brake: false }] };
-  const land = (first, requested) => {
-    const fixture = { byCommit: { [tip]: [{ id: 11, tier: first.tier, verdict: first }] }, requested };
+  const land = (first, requested, more = {}) => {
+    const fixture = {
+      byCommit: { [tip]: [{ id: 11, tier: first.tier, verdict: first }] },
+      requested,
+      ...more,
+    };
     writeFileSync(join(root, "fixture.json"), JSON.stringify(fixture));
     return spawnSync(
       "bash",
@@ -129,12 +146,32 @@ describe("landing/land.sh's one rerun for a flake", () => {
     expect(merged()).toBe(false);
   });
 
-  it("an infra verdict refuses as today with no run requested by the landing", () => {
-    const r = land(verdict("infra"), verdict("green"));
-    expect(r.status).toBe(4);
-    expect(out(r)).toContain("Retry: pnpm prd ci run components --ref prd/throwaway-x --wait");
-    expect(out(r)).not.toContain("requesting one fresh run");
-    expect(requests()).toEqual([]);
-    expect(merged()).toBe(false);
+  describe("a shard that died in setup, its verdict already on the tip (RISA-4199)", () => {
+    const steps = [{ name: "Initialize containers", conclusion: "failure", number: 1 }];
+    const jobs = [{ databaseId: 5, name: "unit (5)", conclusion: "failure", steps }];
+    const failed = { tests: [], files: [], jobs: ["unit"], unnamedJobs: ["unit"] };
+    const dead = () => verdict("file", { failed });
+
+    it("has its failed jobs rerun once, and lands on their green", () => {
+      const r = land(dead(), undefined, { jobs, rerun: verdict("green") });
+      expect(r.status, out(r)).toBe(0);
+      expect(requests()).toEqual(["rerun 11"]);
+      expect(merged()).toBe(true);
+    });
+
+    it("refuses as infra, nothing landed, when the rerun dies too", () => {
+      const r = land(dead(), verdict("green"), { jobs, rerun: dead() });
+      expect(r.status, out(r)).toBe(4);
+      expect(out(r)).toContain("Retry: pnpm prd ci run components --ref prd/throwaway-x --wait");
+      expect(requests()).toEqual(["rerun 11"]);
+      expect(merged()).toBe(false);
+    });
+
+    it("gets one fresh run when GitHub won't rerun it, an infra verdict alike", () => {
+      const r = land(verdict("infra"), verdict("green", { runId: "902" }));
+      expect(r.status, out(r)).toBe(0);
+      expect(requests()).toEqual(["902"]);
+      expect(merged()).toBe(true);
+    });
   });
 });

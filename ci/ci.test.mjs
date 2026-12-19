@@ -762,6 +762,105 @@ describe("a run cancelled after its verdict job finished (RISA-2025)", () => {
   });
 });
 
+describe("a run whose only failed jobs died in setup (RISA-4199)", () => {
+  const died = (/** @type {number} */ n, step = "Initialize containers") => ({
+    databaseId: 100 + n,
+    name: `test (${n})`,
+    conclusion: "failure",
+    steps: [
+      { name: "Set up job", conclusion: "success", number: 1 },
+      { name: step, conclusion: "failure", number: 2 },
+    ],
+  });
+  const passed = { databaseId: 101, name: "test (1)", conclusion: "success", steps: [] };
+  const red = (failed = {}) => ({
+    ...green,
+    kind: "file",
+    failed: { jobs: ["test"], files: [], tests: [], unnamedJobs: ["test"], ...failed },
+  });
+  const dead = { verdict: red(), jobs: [passed, died(5)] };
+
+  /** A world whose run answers by attempt: each rerun moves to the next of ATTEMPTS. */
+  const attemptsWorld = (/** @type {any[]} */ ...attempts) => {
+    const w = world();
+    const gh = w.io.gh;
+    let at = 0;
+    w.io.gh = (/** @type {string[]} */ args) => {
+      const { verdict, jobs, conclusion = "failure" } = attempts[at];
+      const answer = (/** @type {any} */ out) => {
+        w.calls.push(`gh ${args.join(" ")}`);
+        return { ok: true, out: JSON.stringify(out) };
+      };
+      if (args[1] === "rerun") {
+        at++;
+        return answer("");
+      }
+      if (args[1] === "view")
+        return answer(
+          args.includes("jobs") ? { jobs } : { status: "completed", conclusion, attempt: at + 1 },
+        );
+      if (args[1] === "download") {
+        writeFileSync(join(args[args.indexOf("--dir") + 1], "verdict.json"), JSON.stringify(verdict));
+        return answer("");
+      }
+      return gh(args);
+    };
+    const count = (/** @type {RegExp} */ what) => w.calls.filter((c) => what.test(c)).length;
+    /** @type {any[]} */ const recorded = [];
+    Object.assign(w.io, { record: (/** @type {string} */ _k, /** @type {any} */ f) => recorded.push(f) });
+    return { ...w, recorded, reruns: () => count(/^gh run rerun 7 --failed$/), count };
+  };
+
+  it("is rerun once, and its green rerun is the verdict", async () => {
+    const w = attemptsWorld(dead, { verdict: green, jobs: [], conclusion: "success" });
+    expect(await request(w)).toBe(EXIT.green);
+    expect(w.reruns()).toBe(1);
+    expect(w.lines.join("\n")).toContain("died before any test: test (5) (in Initialize containers)");
+    expect(w.recorded).toEqual([expect.objectContaining({ verdict: "green", reran: true })]);
+    // The green attempt's jobs are never read.
+    expect(w.count(/--json jobs/)).toBe(1);
+  });
+
+  it("is infra, with no second rerun, when it dies again", async () => {
+    const w = attemptsWorld(dead, dead, { verdict: green, jobs: [] });
+    expect(await request(w)).toBe(EXIT.infra);
+    expect(w.reruns()).toBe(1);
+    expect(w.recorded).toEqual([expect.objectContaining({ verdict: "infra", reran: true })]);
+    expect(w.count(/state=error/)).toBe(1);
+  });
+
+  const named = { job: "test", file: "web/x.test.ts", name: "fails" };
+  it.each([
+    ["a named failing test", { tests: [named], files: [named.file] }, [died(5), died(6, "Run tests")]],
+    ["a failed job with no setup cause", {}, [died(5), died(6, "Run tests")]],
+    [
+      "a dead static job hiding a failed shard",
+      { jobs: ["static"], unnamedJobs: ["static"] },
+      [{ ...died(1, "Run actions/checkout@v7"), name: "static" }, died(6, "Run tests")],
+    ],
+    ["a shard cut short at its time limit", {}, [died(5), { ...died(6), conclusion: "cancelled" }]],
+    ["jobs GitHub can't give", {}, undefined],
+  ])("stays a file verdict with no rerun beside %s", async (_name, failed, jobs) => {
+    const w = attemptsWorld({ verdict: red(failed), jobs });
+    expect(await request(w)).toBe(EXIT.file);
+    expect(w.reruns()).toBe(0);
+    expect(w.recorded).toEqual([expect.objectContaining({ verdict: "file", reran: false })]);
+  });
+
+  it("leaves no verdict when its rerun is cancelled: the dead attempt's doesn't count", () => {
+    const run = (/** @type {number} */ attempt) => ({
+      ...running,
+      status: "completed",
+      conclusion: "cancelled",
+      attempt,
+    });
+    const at = (/** @type {number} */ attempt) =>
+      findVerdict({ sha: SHA }, world({ runs: [run(attempt)], verdict: red() }).io)?.verdict;
+    expect(at(2)).toBeNull();
+    expect(at(1)).toEqual(red());
+  });
+});
+
 describe("a followed run cancelled by a newer run of the same commit (RISA-2017)", () => {
   /** A world where run 7 completes cancelled with no verdict and AFTER also lists on the ref. */
   function cancelWorld(/** @type {any[]} */ after) {

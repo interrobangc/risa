@@ -1,11 +1,13 @@
 // job-causes.mjs: part of `ci` (ci.mjs has the map). Why a verdict's unnamed jobs
 // failed (RISA-1624): a job that failed with no named test is read from GitHub, once
-// per run. Its first failed step a setup step (`Set up job`, or an action, which gh
-// names `Run <owner>/<repo>@<ref>`) is a setup cause, the run's infra; otherwise the
+// per run. Its first failed step a setup step (`Set up job`, `Initialize containers`, or
+// an action, which gh names `Run <owner>/<repo>@<ref>`) is a setup cause, the run's infra
+// (readInfra: the wait and the gate read such a verdict as infra); otherwise the
 // unhandled errors vitest printed after its tests, each with the test file it came
 // from. A failed gh call, or a log with nothing parsed, gives no cause: the job stays
 // unexplained, and blame calls the verdict partial as before. JavaScript, not
 // TypeScript: ci/ runs from a project's node_modules, where Node strips no types.
+import { failsUnnamed } from "./ci-runs.mjs";
 import { MAX_MESSAGE } from "./write-verdict.mjs";
 
 /**
@@ -61,15 +63,61 @@ export function parseUnhandled(text) {
   return found;
 }
 
-/** A setup step: the runner's own, or an action (gh names it `Run <owner>/<repo>@<ref>`). */
+/** A setup step: the runner's own (`Initialize containers` pulls the services' images), or an action (gh names it `Run <owner>/<repo>@<ref>`). */
 const isSetupStep = (/** @type {string} */ name) =>
-  name === "Set up job" || /^Run [\w.-]+\/[\w./-]+@\S+$/.test(name);
+  name === "Set up job" || name === "Initialize containers" || /^Run [\w.-]+\/[\w./-]+@\S+$/.test(name);
 
 /** Whether a GitHub job is one of a verdict job's: its name, or a matrix's `<job> (…)`. */
 const matches = (/** @type {string} */ job, /** @type {string} */ name) =>
   name === job || name.startsWith(`${job} (`);
 
 const failed = (/** @type {{ conclusion?: string | null }} */ j) => j.conclusion === "failure";
+
+/** The setup step a failed GitHub job died in (its first failed step), or null. */
+function setupStepOf(/** @type {GhJob} */ gh) {
+  const steps = [...(gh.steps ?? [])].sort((a, b) => (a.number ?? 0) - (b.number ?? 0));
+  const step = steps.find(failed)?.name;
+  return step && isSetupStep(step) ? step : null;
+}
+
+/** A run's jobs (`gh run view <run> --json jobs`); [] when they can't be read. @returns {GhJob[]} */
+function jobsOfRun(/** @type {Io} */ io, /** @type {number | string} */ runId) {
+  const view = io.gh(["run", "view", String(runId), "--json", "jobs"]);
+  if (!view.ok) return [];
+  try {
+    const parsed = JSON.parse(view.out);
+    return Array.isArray(parsed?.jobs) ? parsed.jobs : [];
+  } catch {
+    // fallback: an unreadable jobs list gives no cause; the verdict stays as it was.
+    return [];
+  }
+}
+
+/** Conclusions of a job that failed nothing. */
+const PASSED = ["success", "skipped", "neutral"];
+
+/**
+ * A finished run's verdict as the wait and the gate read it (RISA-4199): a failed one that
+ * names no test or file, every job of its run that didn't pass having failed in a setup
+ * step, is infra, those jobs named. Every job of the run is asked, not the verdict's own,
+ * which names `static` alone when a shard failed beside it. One cut short or failed
+ * anywhere else, or a failed gh call, leaves the verdict as it is. Only an unnamed
+ * failure calls GitHub.
+ * @param {Io} io
+ * @param {any} v
+ * @param {number | string} runId
+ */
+export function readInfra(io, v, runId) {
+  if (!failsUnnamed(v)) return v;
+  const down = jobsOfRun(io, runId).filter((j) => !PASSED.includes(j.conclusion ?? ""));
+  if (!down.length || !down.every((j) => failed(j) && setupStepOf(j))) return v;
+  return {
+    ...v,
+    kind: "infra",
+    failed: { ...v.failed, jobs: [], unnamedJobs: [] },
+    infra: { ...v.infra, jobs: down.map((j) => `${j.name ?? "a job"} (in ${setupStepOf(j)})`) },
+  };
+}
 
 /**
  * One failed GitHub job's cause, or null when GitHub can't say.
@@ -80,9 +128,8 @@ const failed = (/** @type {{ conclusion?: string | null }} */ j) => j.conclusion
  * @returns {JobCause | null}
  */
 function causeOf(io, runId, job, gh) {
-  const steps = [...(gh.steps ?? [])].sort((a, b) => (a.number ?? 0) - (b.number ?? 0));
-  const step = steps.find(failed)?.name;
-  if (step && isSetupStep(step)) return { job, setup: step };
+  const step = setupStepOf(gh);
+  if (step) return { job, setup: step };
   if (gh.databaseId === undefined) return null;
   const log = io.gh(["run", "view", String(runId), "--job", String(gh.databaseId), "--log-failed"]);
   if (!log.ok) return null;
@@ -102,16 +149,7 @@ function causeOf(io, runId, job, gh) {
  */
 export function jobCauses(io, runId, jobs) {
   if (!jobs.length || runId === undefined || runId === null || runId === "") return [];
-  const view = io.gh(["run", "view", String(runId), "--json", "jobs"]);
-  if (!view.ok) return [];
-  /** @type {GhJob[]} */ let ghJobs;
-  try {
-    const parsed = JSON.parse(view.out);
-    ghJobs = Array.isArray(parsed?.jobs) ? parsed.jobs : [];
-  } catch {
-    // fallback: an unreadable jobs list gives no cause; the job stays partial, as before.
-    return [];
-  }
+  const ghJobs = jobsOfRun(io, runId);
   /** @type {JobCause[]} */ const causes = [];
   for (const job of jobs) {
     const matched = ghJobs.filter((j) => failed(j) && matches(job, j.name ?? ""));

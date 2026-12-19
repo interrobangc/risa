@@ -17,6 +17,7 @@ case "$1 $2" in
   "repo view") echo o/r ;;
   "pr list") echo "" ;;
   "pr create") echo "$1 $2" >> "$GH_LOG"; echo https://example.test/pr/8 ;;
+  "pr comment") ;;
   "run list") echo "[]" ;;
   *) echo "unexpected gh $*" >&2; exit 1 ;;
 esac

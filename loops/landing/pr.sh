@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Open (or update) a branch's PR into dev, for CI, and for Codex's review on a
-# hotfix or a fix topic.
+# Open (or update) a branch's PR into dev, for CI, and for Codex's review.
 #
 #   pr.sh <topic|prd/<topic>|hotfix/<name>> [-m "<subject>"]
 #
@@ -31,17 +30,16 @@
 # as land would refuse it after its gate (RISA-2657); a hook that didn't run is a
 # warning. On a tip the trunk (drift_ref) has moved past it reads the branch's merge
 # with the trunk (lib.sh, budget_merge), as land does (RISA-2684). It prints the PR's URL.
-# A new push needs a Codex review only on a hotfix/ branch or a fix topic's (a prd/
-# branch whose registry row is `standing`, `backlog prd show <topic> --json`): there
+# A new push needs a Codex review on every PR type `codexReview` leaves on (a topic's
+# wave, a fix topic's, a hotfix's: all by default; codex-type.sh, codex_asked): there
 # it first reads whether the PR's verdict carries to the head (lib.sh, pr_verdict):
 # one that does is named and nothing is asked (RISA-2252, RISA-2270); otherwise (a
 # new PR, a state gh can't read) it comments "@codex review" on the PR once, as
 # `review --again` does without waiting (a failed comment warns; the PR stays open),
 # says a push needs that review, and `review <topic> --wait` waits for the verdict.
-# A topic's branch (no row, or a row unread, counts as one) asks nothing: its code
-# review gates the wave (`risa prompt skeptic code`). Nor does a prd/ branch whose
-# whole diff is Markdown (lib.sh, docs_only, as land's verdict skip): it says so in
-# one line (RISA-4124).
+# A type turned off asks nothing: its code review gates it (`risa prompt skeptic
+# code`). Nor does a prd/ branch whose whole diff is Markdown (lib.sh, docs_only, as
+# land's verdict skip): it says so in one line (RISA-4124).
 #
 # Test seam: RISA_PR_THROWAWAY=1 (a branch with "throwaway" in its name
 # only) never pushes dev and measures the sync against origin/dev instead, so a
@@ -51,6 +49,8 @@ set -euo pipefail
 source "$(dirname "$0")/../shared/lib.sh"
 # shellcheck source=unsynced.sh
 source "$(dirname "$0")/unsynced.sh"
+# shellcheck source=codex-type.sh
+source "$(dirname "$0")/codex-type.sh"
 use_node || true
 
 what="" msg="" tier="" why=""
@@ -134,7 +134,7 @@ $items
 
 Plans, PRDs and the backlog are written outside review (a plan branch merges onto \`$trunk\` locally; with \`inbox.planning\` they live in the inbox store), so review the code here, not \`plans/\` or docs prose.
 
-Opened by \`${prd_cmd} pr\`; it merges with \`${prd_cmd} land\` on the dev keeper's word once Codex's review is clean.
+Opened by \`${prd_cmd} pr\`; it merges with \`${prd_cmd} land\` on the dev keeper's word once its reviews are clean.
 BODY
 )
 
@@ -198,18 +198,10 @@ if [[ $branch == "$prd_prefix"* ]] && docs_only "$drift_ref" "$branch"; then
   echo "no Codex review: the diff against $drift_ref is Markdown only, which land lands without a verdict"
   exit 0
 fi
-# Codex is asked only by hotfixes and fix topics (a `standing` row); a row that
-# can't be read counts as a topic's, which its code review gates.
-codex_ask=""
-if [[ $branch == "$hotfix_prefix"* ]]; then
-  codex_ask=1
-elif row=$(cd "$main" && backlog_run prd show "$topic" --json 2>/dev/null) &&
-  node -e 'let r; try { r = JSON.parse(require("fs").readFileSync(0, "utf8")); } catch { process.exit(1); }
-    process.exit(Array.isArray(r?.flags) && r.flags.includes("standing") ? 0 : 1)' <<<"$row"; then
-  codex_ask=1
-fi
-if [[ -z $codex_ask ]]; then
-  echo "no Codex review: a topic wave is gated by its code review (\`risa prompt skeptic code\`)"
+# Which PR types ask Codex is the config's `codexReview`, every type by default
+# (codex-type.sh, RISA-4567); land's gate reads the same.
+if ! codex_asked; then
+  echo "no Codex review: turned off by $codex_why; the code review gates it (\`${prd_cmd} prompt skeptic code\`)"
   exit 0
 fi
 # A verdict that is clean on the head (landing/codex-review.ts's carried: over plain dev

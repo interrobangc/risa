@@ -298,7 +298,8 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
     ["something new", 5],
   ])("a %s verdict refuses with how to retry", async ([kind, code], { expect, onTestFinished }) => {
     const g = gate({ onTestFinished });
-    const r = await g.land(g.on(g.verdict(kind)));
+    // The gate's one fresh run for an infra verdict ends the same way (RISA-4199).
+    const r = await g.land({ ...g.on(g.verdict(kind)), requested: g.verdict(kind) });
     expect(r.status, out(r)).toBe(code);
     expect(out(r)).toContain("Retry: pnpm prd ci run components --ref prd/throwaway-x --wait");
     expect(g.merged()).toBe(false);
