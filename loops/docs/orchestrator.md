@@ -8,7 +8,7 @@ For a PRD orchestrator: a top-level session, one per PRD, in the integration wor
 
 ## Models
 
-**Coding goes to opus or stronger:** any slice or fix with real logic (state, sync, permissions, new UX, refactors, unexplained bugs); unsure if mechanical? It isn't. **sonnet:** a slice the plan marks `Model: sonnet` (no logic: renames, moves, line-by-line edits). **haiku helper, tight brief:** check or CI logs, searches, summaries, backlog chores. **You** stay on opus: hand-offs, conflicts, the check, landing, the user. Sonnet reruns on its branch: `--redo` (`check-failed-twice`, `code-blocker`, `stepped-up`).
+**Coding goes to opus or stronger:** any slice or fix with real logic (state, sync, permissions, new UX, refactors, unexplained bugs); unsure if mechanical? It isn't. **sonnet:** a slice the plan marks `Model: sonnet` (no logic: renames, moves, line-by-line edits). **haiku:** logs, searches, chores. **You** stay on opus: hand-offs, conflicts, the check, landing, the user. Sonnet reruns on its branch: `--redo` (`check-failed-twice`, `code-blocker`, `stepped-up`).
 
 ## Recovery
 
@@ -20,6 +20,7 @@ For a PRD orchestrator: a top-level session, one per PRD, in the integration wor
 
 PRDs run side by side and land alone:
 
+- **Formatting and layout tests:** `{{prd}} doc loop "Loop rules"`'s first two bind you.
 - **Migrations:** land refuses a clashing number and names the next; never edit a landed one.
 - **Seeds:** add rows; change one another topic's tests read only in a slice the plan names.
 - **Registries** (a manifest, an index, `CHANGELOG.md`): add your own entry in order; never rewrite the list.
@@ -45,7 +46,7 @@ At each landing, fold lasting decisions into the docs: the area doc they touch (
 - **Bye** (just 'bye'): no CI run or review out, then `{{prd}} bye`.
 - **Update _Status_ at every step** (your prompt says what), committing the plan before `{{prd}} slice`.
 - **Capacity:** every check is `{{prd}} check` (one of two leases); checks wait out the load gate.
-- **A denied command ends that line of work:** report it and why to the coordinator or user; never reach it another way (another tool or command, an exact path after a denied wildcard); only a refused chain is split. Brief slice agents the same.
+- **A denied command ends that line of work:** report it and why to the coordinator or user; never reach it another way (another tool, command or path); only a refused chain is split. Brief slice agents the same.
 
 ## A lander topic
 

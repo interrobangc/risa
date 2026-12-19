@@ -391,8 +391,12 @@ export function drainStep(
       acted = true;
       out(`account swap: swapped to ${d.swap.name} from ${from.name}: ${d.why}`);
       const until = d.resetsAt === null ? "its reset" : `its reset (${new Date(d.resetsAt).toISOString()})`;
+      const cause =
+        d.window === null
+          ? `${from.name} stopped on a rate limit`
+          : `${from.name}'s ${d.window} window reached ${d.percent}%`;
       report(
-        `Automatic account swap: ${from.name}'s ${d.window} window reached ${d.percent}%, so the machine moved to ${d.swap.name}. New sessions and rotations open on ${d.swap.name}; orchestrators and planners still on ${from.name} hand off, and are ended past the ${span(swapGraceMs(env))} grace and reopened on ${d.swap.name}; backlog, inbox and hand-opened sessions are told, never ended. No automatic swap moves back to ${from.name} before ${until}.`,
+        `Automatic account swap: ${cause}, so the machine moved to ${d.swap.name}. New sessions and rotations open on ${d.swap.name}; orchestrators and planners still on ${from.name} hand off, and are ended past the ${span(swapGraceMs(env))} grace and reopened on ${d.swap.name}; backlog, inbox and hand-opened sessions are told, never ended. No automatic swap moves back to ${from.name} before ${until}.`,
       );
     }
   }

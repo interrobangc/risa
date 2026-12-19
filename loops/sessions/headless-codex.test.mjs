@@ -167,7 +167,13 @@ beforeAll(() => {
   writeFileSync(join(root, "claude-stub"), STUB_CLAUDE);
   chmodSync(join(root, "claude-stub"), 0o755);
   const machine = join(root, "machine.json");
-  writeFileSync(machine, JSON.stringify({ repos: [{ path: project, claudeConfigDir: "/acct/project" }] }));
+  writeFileSync(
+    machine,
+    JSON.stringify({
+      repos: [{ path: project, claudeConfigDir: "/acct/project" }],
+      agents: { slice: { cli: "codex", model: "gpt-test", effort: "high" } },
+    }),
+  );
   sleeper = standIn();
   env = {
     ...process.env,
@@ -233,6 +239,8 @@ describe("session.sh --headless --cli codex", () => {
     for (const argv of argvs)
       expect(argv.slice(0, 2)).toEqual(["--dangerously-bypass-hook-trust", "app-server"]);
     const [argv] = argvs;
+    // The effort the machine config gives the session's role.
+    expect(argv).toContain("model_reasoning_effort=high");
     // The slice's own context hook and its hand-off writer, in the hooks app-server loads.
     const hooks = argv.find((a) => a.startsWith("hooks="));
     expect(hooks).toContain(join(tool, "loops/sessions/slice-context.ts"));

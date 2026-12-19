@@ -21,23 +21,41 @@ import {
   permissionModeOf,
   type AgentCli,
   type AgentRole,
+  type CodexEffort,
   type Machine,
 } from "../config/machine.ts";
 
 export { AGENT_ROLES };
+export type { CodexEffort };
 
 /** The hook a one-shot Codex run's hooks run by default: the context watch, its kill guard and heartbeat. */
 export const DEFAULT_HOOK = join(dirname(fileURLToPath(import.meta.url)), "context.ts");
 
-/** The CLI and model ROLE runs on: Claude, with no model, when MACHINE names none. */
+/** The CLI, model and Codex reasoning effort ROLE runs on: Claude, with neither, when MACHINE names none. */
 export function agentFor(
   role: string,
   machine: Machine | null | undefined,
-): { cli: AgentCli; model?: string } {
+): { cli: AgentCli; model?: string; effort?: CodexEffort } {
   const entry = machine?.agents?.[role as AgentRole];
   if (!entry) return { cli: CLAUDE };
-  return { cli: entry.cli, ...(entry.model ? { model: entry.model } : {}) };
+  return {
+    cli: entry.cli,
+    ...(entry.model ? { model: entry.model } : {}),
+    ...(entry.effort ? { effort: entry.effort } : {}),
+  };
 }
+
+/** The reasoning effort of a Codex run whose role names none (the user's pick, RISA-4428). */
+export const DEFAULT_EFFORT: CodexEffort = "medium";
+
+/**
+ * The arguments that set a Codex run's reasoning effort: every Codex run Risa starts passes them, since
+ * the CLI's own default may be none. Both `codex exec` and `codex app-server` take them after the subcommand.
+ */
+export const effortArgs = (effort: CodexEffort = DEFAULT_EFFORT): string[] => [
+  "-c",
+  `model_reasoning_effort=${effort}`,
+];
 
 /**
  * The agent role a session of KIND runs as: host.ts's roleOfKind, but for a topic planner
@@ -139,6 +157,7 @@ export function worktreeGitdir(cwd: string): string | null {
 export function oneShot({
   cli,
   model,
+  effort,
   prompt,
   cwd,
   sandbox,
@@ -150,6 +169,8 @@ export function oneShot({
 }: {
   cli: AgentCli;
   model?: string;
+  /** A Codex run's reasoning effort (default: DEFAULT_EFFORT); unused for Claude. */
+  effort?: CodexEffort;
   prompt: string;
   cwd: string;
   sandbox: "read-only" | "workspace-write";
@@ -197,6 +218,7 @@ export function oneShot({
     "--output-last-message",
     lastMessage,
     ...writes,
+    ...effortArgs(effort),
     ...hooks.args,
     `${codexPreface("one-shot")}\n\n${prompt}`,
   ];

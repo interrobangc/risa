@@ -24,9 +24,9 @@
 
 **CI flakes:** `backlog.flakeTopic`, else registered `fixes-test`, else `fixes-tooling`. A new quarantine entry first passes `hooks.quarantineCheck <tree>` (trunk plus it; non-zero: not listed).
 
-**Redirects:** `backlog.redirects` (`{"fixes-tooling": "fixes-tooling-later"}`): `add` and `ci-file` file a waiting item for the first topic in the second (`ci-file` in the inbox when that topic takes no work); `set prd=` refuses, naming it; a loop is refused; the dispatcher starts no standing topic on items left in the first.
+**Redirects:** `backlog.redirects` (`{"fixes-tooling": "fixes-tooling-later"}`): `add` and `ci-file` file the first topic's waiting items in the second (if closed, `ci-file` uses the inbox); `set prd=` refuses, naming it; a loop is refused; items left in the first start no standing topic.
 
-**Line limit:** `checks.lineLimit` (600). `lines:check` warns, never failing, on a code file a change adds over it or pushes past; `risa land` files the split. Both run only where package.json has `lines:check`. `checks.off` skips Risa's checks (`line-limit`, `runtime-deps`, `tests-beside`, `silent-catch`).
+**Line limit:** `checks.lineLimit` (600). `lines:check` only warns, on a code file a change takes past it; `risa land` files the split. Both run only where package.json has `lines:check`. `checks.off` skips Risa's checks (`line-limit`, `runtime-deps`, `tests-beside`, `silent-catch`).
 
 **Card gate:** `planning.card` (`false`: off).
 

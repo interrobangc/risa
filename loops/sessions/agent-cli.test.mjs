@@ -2,7 +2,7 @@ import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { loadMachineConfig, machineProblems } from "../config/machine.ts";
+import { CODEX_EFFORTS, loadMachineConfig, machineProblems } from "../config/machine.ts";
 import { runShort, testTempDir } from "../test-support/test-temp.mjs";
 import { agentFor, codexPreface, oneShot, worktreeGitdir } from "./agent-cli.ts";
 
@@ -36,6 +36,17 @@ describe("the machine check's `agents`", () => {
     expect(problems({ planner: { cli: "codex" } })).toEqual([
       expect.stringMatching(/^agents\.planner\.model:/),
     ]);
+  });
+
+  it("refuses an unknown effort, naming the allowed ones, and an effort on Claude", () => {
+    const [unknown, ...more] = problems({ review: { ...CODEX, effort: "none" } });
+    expect(more).toEqual([]);
+    expect(unknown).toMatch(/^agents\.review\.effort:/);
+    for (const effort of CODEX_EFFORTS) expect(unknown).toContain(effort);
+    expect(problems({ review: { cli: "claude", effort: "high" } })).toEqual([
+      expect.stringMatching(/^agents\.review\.effort:/),
+    ]);
+    expect(problems({ review: { ...CODEX, effort: "high" } })).toEqual([]);
   });
 
   it("passes a good entry", () => {
@@ -78,6 +89,16 @@ describe("oneShot", () => {
       expect(dir === releases || releases.startsWith(`${dir}/`)).toBe(false);
       expect(join("/home/test", ".risa").startsWith(dir)).toBe(false);
     }
+  });
+
+  it("gives a Codex run medium effort, or the one its role names", () => {
+    const efforts = (agent) => {
+      const machine = loadMachineConfig({ path: machineFile({ agents: { review: agent } }) });
+      const argv = run({ ...agentFor("review", machine), sandbox: "read-only" });
+      return argv.filter((a, i) => argv[i - 1] === "-c" && a.startsWith("model_reasoning_effort="));
+    };
+    expect(efforts(CODEX)).toEqual(["model_reasoning_effort=medium"]);
+    expect(efforts({ ...CODEX, effort: "high" })).toEqual(["model_reasoning_effort=high"]);
   });
 
   it("builds a Claude line with -p, the model and the machine's permission mode", () => {

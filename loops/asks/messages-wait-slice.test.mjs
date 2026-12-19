@@ -2,9 +2,10 @@
 // resumes its background sessions under new pids (a daemon restart), so the record `risa
 // slice` wrote names a pid long gone while the session runs on. The wait asks the daemon's
 // `agents --json` (a fake claude here, its rows a file) for the session's pid. The record
-// marked ended still stops the wait with WAIT_ENDED_EXIT (RISA-2744). The mailboxes are on the
+// marked ended still stops the wait with WAIT_ENDED_EXIT (RISA-2744). A wait begun before any
+// record waits a bounded time for one. The mailboxes are on the
 // file's one hub (test-support/hub-mailbox-fixture.ts); a send is a row filed by the machine's pickup, in this process.
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -126,6 +127,7 @@ describe("a live headless slice's wait (RISA-3321)", () => {
   it("keeps waiting while the daemon runs its session under a new pid, takes a message, and stops once the daemon's row goes", async () => {
     const s = setup();
     const session = liveProcess();
+    const claudeBin = process.env.RISA_CLAUDE_BIN;
     vi.stubEnv("RISA_CLAUDE_BIN", s.env.RISA_CLAUDE_BIN);
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     try {
@@ -152,7 +154,8 @@ describe("a live headless slice's wait (RISA-3321)", () => {
       expect(await waitForMessages(s.box, s.env, s.root, null, null, s.who, null, NAME, ended)).toBe("ended");
     } finally {
       log.mockRestore();
-      vi.unstubAllEnvs();
+      // Never unstubAllEnvs: the file's hub is stubbed there too (mailboxHub).
+      vi.stubEnv("RISA_CLAUDE_BIN", claudeBin);
       session.stop();
     }
   });
@@ -171,5 +174,68 @@ describe("a live headless slice's wait (RISA-3321)", () => {
     } finally {
       session.stop();
     }
+  });
+});
+
+// The first wait of a hotfix, and of a coordinator reopened after a crash, stopped as "ended" though
+// the session ran and its record came soon after. Neither has a launch in flight to tell by.
+describe("a wait begun before its session's record (RISA-3321)", () => {
+  /** setup's, its record not written yet: `write` writes it, with EXTRA. */
+  const unrecorded = () => {
+    const s = setup();
+    const file = join(s.root, ".loops", ".sessions", `${NAME}.json`);
+    rmSync(file);
+    const write = (extra = {}) =>
+      writeFileSync(
+        file,
+        JSON.stringify({ kind: "hotfix", pid: process.pid, started: new Date().toISOString(), ...extra }),
+      );
+    return { ...s, write };
+  };
+
+  it("goes on until the record appears, then takes the session's mail", async () => {
+    const s = unrecorded();
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await pickupHere(s.root, s.env);
+      const live = waitedSessionLive(s.root, s.env, { session: NAME });
+      let polls = 0;
+      /** @type {Promise<string> | undefined} */ let sent;
+      const counted = Object.assign(
+        () => {
+          polls++;
+          if (polls === 3) s.write();
+          if (polls === 5) sent = s.send("your first task");
+          return Boolean(live?.());
+        },
+        { who: () => live?.who() ?? null },
+      );
+      expect(await waitForMessages(s.box, s.env, s.root, null, null, null, null, NAME, counted)).toBe(
+        "taken",
+      );
+      await sent;
+      expect(polls).toBeGreaterThanOrEqual(5);
+      expect(live?.who()?.session).toBe(NAME);
+      expect((await listHere(s.box))[0].deliveredAt).not.toBeNull();
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it("stops once the bound passes with no record, and at once on a record marked ended", () => {
+    const s = unrecorded();
+    let clock = 1_000;
+    const env = { ...s.env, RISA_WAIT_RECORD_SEC: "60" };
+    const begin = () => waitedSessionLive(s.root, env, { session: NAME }, { now: () => clock });
+    const never = begin();
+    const ended = begin();
+    clock += 59_000;
+    expect(never?.()).toBe(true);
+    clock += 1_000;
+    expect(never?.()).toBe(false);
+    clock -= 1_000;
+    expect(ended?.()).toBe(true);
+    s.write({ ended: new Date().toISOString() });
+    expect(ended?.()).toBe(false);
   });
 });

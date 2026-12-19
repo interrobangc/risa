@@ -178,7 +178,14 @@ describe("codex-driver", CASE, () => {
     expect(d.state()).toMatchObject({ threadId: "thread-fake-1", turnId: "turn-1" });
     const argv = fakeRecord(d.record).find((m) => m.argv).argv;
     // The trust bypass is a global option: before the subcommand, never after it (RISA-4354).
-    expect(argv).toEqual(["--dangerously-bypass-hook-trust", "app-server", "-c", "hooks={ Stop = [] }"]);
+    expect(argv).toEqual([
+      "--dangerously-bypass-hook-trust",
+      "app-server",
+      "-c",
+      "model_reasoning_effort=medium",
+      "-c",
+      "hooks={ Stop = [] }",
+    ]);
     const [threadStart] = d.sent("thread/start");
     expect(threadStart.params).toMatchObject({ model: "gpt-fake", cwd: d.spec.cwd, approvalPolicy: "never" });
     expect(threadStart.params.config["sandbox_workspace_write.writable_roots"]).toEqual(d.spec.writable);
@@ -224,6 +231,15 @@ describe("codex-driver", CASE, () => {
     expect(d.sent("turn/steer")).toHaveLength(1);
     expect(d.sent("turn/start")).toHaveLength(1);
     expect(d.state()).toMatchObject({ status: "running", turnId: "turn-1" });
+  });
+
+  it("starts app-server with the spec's own effort", async () => {
+    const d = start([], { effort: "high" });
+    await d.running();
+    const argv = fakeRecord(d.record).find((m) => m.argv).argv;
+    expect(argv.filter((a) => a.startsWith("model_reasoning_effort="))).toEqual([
+      "model_reasoning_effort=high",
+    ]);
   });
 
   it("interrupts a running turn before closing app-server when sent SIGTERM", async () => {

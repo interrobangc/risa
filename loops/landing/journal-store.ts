@@ -2,7 +2,7 @@
 // landing's "how far did I get" record goes through journalOf, never the hub ops or the
 // .landing folder itself.
 //
-//   journalOf({ config, store, env, root, hub, call, retry }) → { hub, step, note, get, drop, list }
+//   journalOf({ config, store, env, root, hub, call, retry, wait }) → { hub, step, note, get, drop, list }
 //     The project's store serving claims from the hub (queueLive's test, without its file
 //     seam: land-queue-wait.ts servedFromHub; CONFIG default the one RISA_CONFIG names): the
 //     hub ops journal.step, journal.drop and journal.list (store/hub-ops.ts), the project the
@@ -21,7 +21,8 @@
 //
 // On the hub, a call that can't be served (HubDown or HubOld) throws JournalDown: it never
 // falls back to the folder, and no reader may take it as "no landing". Writes (step, note,
-// drop) ride out a brief outage first (hub-retry.ts withRetry); get and list try once, for
+// drop) ride out a brief outage first (hub-retry.ts withRetry; with WAIT, a landing's
+// before its merge, as long as land-queue-wait.ts waitOut does); get and list try once, for
 // the readers that ask on every tick.
 //
 //   landingPids(records) → the records' pids that can name a live landing (positive integers).
@@ -36,7 +37,7 @@ import { storeNameOf } from "../fleet/peers.ts";
 import { defaultHub, thisMachine } from "../store/live-backend.ts";
 import { type RetryOpts, withRetry } from "./hub-retry.ts";
 import { type JournalRecord, listRecords, loadRecord, noteRecord, recordStep } from "./journal-files.ts";
-import { servedFromHub, unserved } from "./land-queue-wait.ts";
+import { servedFromHub, unserved, waitOut } from "./land-queue-wait.ts";
 
 /** The journal is on the hub, and the hub can't serve it (down, or below its migration). */
 export class JournalDown extends Error {
@@ -112,6 +113,7 @@ export function journalOf({
   hub = true,
   call,
   retry,
+  wait = false,
 }: {
   config?: Record<string, any>;
   store?: any;
@@ -123,6 +125,8 @@ export function journalOf({
   /** the hub call (the tests'); default the machine's hub */
   call?: HubCall;
   retry?: RetryOpts;
+  /** whether the writes wait out a long outage (waitOut) */
+  wait?: boolean;
 } = {}): Journal {
   if (hub) {
     let cfg: Record<string, any>;
@@ -139,7 +143,8 @@ export function journalOf({
         { cause: e },
       );
     }
-    if (onHub) return hubJournal({ project: storeNameOf(cfg), machine: thisMachine(env), call, env, retry });
+    if (onHub)
+      return hubJournal({ project: storeNameOf(cfg), machine: thisMachine(env), call, env, retry, wait });
   }
   refuseForeign(env, root ? dirname(root) : env.RISA_MAIN);
   return folderJournal(env.RISA_LANDING_DIR || (root ? join(root, ".landing") : ""));
@@ -151,12 +156,14 @@ function hubJournal({
   env = process.env,
   call = defaultHub(env),
   retry,
+  wait,
 }: {
   project: string;
   machine: string;
   call?: HubCall;
   env?: NodeJS.ProcessEnv;
   retry?: RetryOpts;
+  wait?: boolean;
 }): Journal {
   const down = (e: unknown) =>
     new JournalDown(
@@ -176,7 +183,8 @@ function hubJournal({
       }
     };
   const once = guard(call);
-  const sure = guard(withRetry(call, { what: `land: ${project}'s landing journal on the hub`, ...retry }));
+  const opts = { what: `land: ${project}'s landing journal on the hub`, ...retry };
+  const sure = guard(wait ? waitOut(call, { ...opts, env }) : withRetry(call, opts));
   const list = (): JournalRecord[] => once("journal.list", {}) ?? [];
   return {
     hub: true,
