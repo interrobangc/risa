@@ -94,16 +94,19 @@ it("counts the day's ended sessions in one line when asked to, the older ones le
     { name: "slice-alpha-1", record: ended(2) },
     { name: "slice-alpha-2", record: ended(3) },
     { name: "slice-alpha-3", record: ended(48) },
+    { name: "undated", record: { pid: 2, kind: "slice", started: iso(now - 900 * H_MS) } },
   ];
   const pass = { records, stateOf: () => /** @type {const} */ ({ state: "dead" }) };
   const out = sessionsPart(testTempDir("status-count-"), {
     now,
     pass,
-    live: (r) => !r.ended,
+    live: (r) => r.pid === 1,
     countEnded: true,
   });
   expect(out).toMatch(/^prd-alpha +prd +live/m);
   expect(out).not.toContain("slice-alpha");
+  // Dead with no end on record: no telling when, so its row stays and it isn't counted.
+  expect(out).toMatch(/^undated +slice +ended/m);
   expect(out).toMatch(/^2 ended in the last day/m);
 });
 

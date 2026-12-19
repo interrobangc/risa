@@ -265,7 +265,8 @@ export function statusParts(
 
 /**
  * The sessions part: "" when there are none. An ended record is never probed (its
- * pid may be anyone's now). COUNTENDED: those ended in the last day as one count line, not a row each.
+ * pid may be anyone's now). COUNTENDED: those ended in the last day as one count line, not a row each;
+ * a dead one with no readable end keeps its row.
  */
 export function sessionsPart(
   sessionsDir: string,
@@ -286,7 +287,7 @@ export function sessionsPart(
     const since = Date.parse(record.started ?? "");
     const ended = Date.parse(record.ended ?? "");
     if (!up && !Number.isNaN(ended) && now - ended > DAY_MS) continue;
-    if (!up && countEnded) {
+    if (!up && countEnded && !Number.isNaN(ended)) {
       counted++;
       continue;
     }
