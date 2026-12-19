@@ -690,10 +690,11 @@ async function setup({ onTestFinished }) {
   };
   /**
    * Launches a command in the background on this copy. A waiting stub lives STUB_TICKS
-   * tenths of a second: 10 s, scaled, so a slow `prd end` under load still finds it running.
+   * tenths of a second: as long as launch's own limit, so a slow `prd end` under load still
+   * finds it running. The case's finish stops it.
    */
   const start = (cmd, args, extra = {}, cwd = main) => {
-    const ticks = String(Math.round(scaledWait(10_000) / 100));
+    const ticks = String(Math.round(scaledWait(120_000) / 100));
     return launch(cmd, args, { cwd, env: { ...env, STUB_TICKS: ticks, ...extra } });
   };
   /**
