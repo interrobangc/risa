@@ -17,12 +17,15 @@
 // too), and the run takes only what those can affect (scopedSteps): format and lint on
 // the changed files that are still there, and each whole-repo script only when a path
 // among its inputs (INPUTS) changed; a change to the checks or their config (wide) runs
-// them all. Unset or empty, as under `pnpm check`, every script runs whole. A one-file
+// every whole-repo script. Format and lint go whole only on a change to what their own
+// verdicts read (WHOLE; RISA-4571): a line in loops/checks/context-pairs.json ran both over
+// the repo, 300-650 s of a small change's check. An exceptions list whose changed lines are
+// all entries (LISTS, read against RISA_STATIC_BASE) lints the files they name. Unset or empty, as under `pnpm check`, every script runs whole. A one-file
 // test-only diff's static step took 400-620 s at load 13 before.
 //
 // CLI: node static-all.ts [script ...]   the scripts to run with `pnpm run`, in
 //   order; none given: STATIC_SCRIPTS, scoped by RISA_STATIC_CHANGED when it is set.
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, writeSync } from "node:fs";
 import { join } from "node:path";
 
@@ -83,25 +86,86 @@ const WIDE = new Set([
 ]);
 const wide = (p: string) => WIDE.has(p) || (p.startsWith("loops/checks/") && !TEST.test(p));
 
+// What format's and lint's verdicts on an unchanged file read: a change to one runs that
+// script over the whole repo.
+const TOOLS = ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"];
+const WHOLE: Readonly<Record<string, ReadonlySet<string>>> = {
+  "format:check": new Set([...TOOLS, ".prettierrc", ".prettierignore", "loops/checks/format-check.ts"]),
+  lint: new Set([
+    ...TOOLS,
+    "eslint.config.mjs",
+    "risa.json",
+    "loops/checks/git-refs.ts",
+    "loops/checks/lint-rules.ts",
+    "loops/checks/lint-silent-catch.ts",
+    "loops/silent-catches.json",
+  ]),
+};
+
+/** The files holding lint's exceptions by path: an entry changes the verdict on its own file only. */
+const LISTS = new Set(["loops/checks/lint-rules.ts", "loops/silent-catches.json"]);
+const ENTRY = /^[-+]\s*"([^"\s]+\.(?:mjs|ts))"(?:: \d+)?,?$/;
+
+/** The paths a `git diff -U0` of a list names; null when a changed line is anything but an entry. */
+export function entriesChanged(diff: string): string[] | null {
+  const at = diff.indexOf("\n@@");
+  if (at < 0) return null;
+  const paths = new Set<string>();
+  for (const line of diff.slice(at + 1).split("\n")) {
+    if (!/^[-+]/.test(line)) continue;
+    const path = ENTRY.exec(line)?.[1];
+    if (!path) return null;
+    paths.add(path);
+  }
+  return [...paths];
+}
+
+/** FILE's changed entries on this branch since BASE; null (so lint runs whole) without a base or when git can't say. */
+function entriesSince(base: string | undefined, file: string): string[] | null {
+  if (!base) return null;
+  try {
+    const args = ["diff", "--no-ext-diff", "--no-color", "-U0", `${base}...HEAD`, "--", file];
+    return entriesChanged(execFileSync("git", args, { encoding: "utf8" }));
+  } catch (e) {
+    console.error(`static: ${file}'s changes can't be read, so lint runs whole: ${(e as Error).message}`);
+    return null;
+  }
+}
+
 /**
  * The steps a diff of CHANGED paths (repo-relative, deleted ones too) can affect, from
  * STEPS in order: format:check and lint on the changed files EXISTS finds (lint through
- * `lint:files`), the others only when INPUTS says one of the paths is theirs; a script
- * INPUTS doesn't name runs whole. No path, or a wide one: STEPS as they are.
+ * `lint:files`), each whole when WHOLE names one of the paths, less a list whose changed
+ * entries ENTRIES gives: lint takes the files they name. The others run only when INPUTS says
+ * one of the paths is theirs, or on a wide path; a script INPUTS doesn't name always runs.
+ * No path: STEPS as they are.
  */
 export function scopedSteps(
   changed: readonly string[],
   steps: readonly StaticStep[] = STATIC_SCRIPTS,
   exists: (path: string) => boolean = existsSync,
+  entries: (list: string) => string[] | null = (list) => entriesSince(process.env.RISA_STATIC_BASE, list),
 ): StaticStep[] {
-  if (!changed.length || changed.some(wide)) return [...steps];
+  if (!changed.length) return [...steps];
+  const all = changed.some(wide);
   const here = changed.filter(exists);
-  const linted = here.filter((p) => LINTED.test(p));
+  const toLint = new Set(here.filter((p) => LINTED.test(p)));
+  const lintWhole = changed.some((p) => {
+    if (!WHOLE.lint.has(p)) return false;
+    const named = LISTS.has(p) ? entries(p) : null;
+    for (const f of named ?? []) if (exists(f)) toLint.add(f);
+    return !named;
+  });
+  const linted = [...toLint];
   return steps.flatMap((step): StaticStep[] => {
-    if (step.script === "format:check") return here.length ? [{ ...step, args: here }] : [];
+    if (step.script === "format:check") {
+      if (changed.some((p) => WHOLE["format:check"].has(p))) return [step];
+      return here.length ? [{ ...step, args: here }] : [];
+    }
+    if (step.script === "lint" && lintWhole) return [step];
     if (step.script === "lint") return linted.length ? [{ ...step, as: "lint:files", args: linted }] : [];
     const reads = INPUTS[step.script];
-    return !reads || changed.some(reads) ? [step] : [];
+    return all || !reads || changed.some(reads) ? [step] : [];
   });
 }
 
