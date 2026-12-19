@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **Codex reviews every PR, as a setting per type:** `risa pr` now asks Codex on topic waves too, beside their own code review, and `land` waits for its clean verdict on them. `codexReview.topic`, `.fixTopic` and `.hotfix` (`true` or `false`, all on by default) turn a type off, in the project's config or in `~/.risa/machine.json`; the project's value wins. A type turned off lands on the code skeptic's go, with no `--no-review`. A topic wave with Codex out of credits or with no environment lands on its code review alone. A project whose repo Codex doesn't review sets `"codexReview": { "topic": false }`, or its topic waves wait for a verdict that never comes; any other does nothing. Set the key only once every project on the machine pins a release that reads it. (RISA-4567)
+
 ## v0.27.6
 
 ### Changes a project may need to act on

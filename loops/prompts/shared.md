@@ -92,6 +92,12 @@ first paste into the evidence file what the skeptic would read from the hub (`{{
 run `{{prd}} skeptic run --brief <brief file> --out <answer file>` with `run_in_background` (it blocks until the skeptic ends) and read the `--out` file when it ends; its answer is the skeptic's
 {{/fragment}}
 
+## Codex's findings
+
+{{fragment codex-triage}}
+Triage each finding: verify it, then push a real one off to the backlog (`{{backlog}} add bug … --prd <topic> --status triaged --note …`, or a `note` on the item that already covers it; when `add` stops on a look-alike (exit 3), `note` the item it names if that covers the finding, or rerun with `--anyway` if it doesn't); only a critical, breaking one goes to a fix agent on {{prd_prefix}}{{topic}} now. Before declining a finding ("not a bug", "won't fix"), run a land skeptic on it {{^skeptic-run}}(`{{prd}} prompt skeptic land --evidence <file>`, on Opus, `subagent_type: "risa-skeptic"`, `model: "opus"`{{/skeptic-run}}{{#skeptic-run}}({{> skeptic-paste}}, print the brief with `{{prd}} prompt skeptic land --evidence <file> > <brief file>`, {{> skeptic-run}}{{/skeptic-run}}; record it with `--action "decline <thread>"`): quote a `go` in the reply; a `no` makes it a backlog item. Reply on every thread before resolving it: the backlog id with its title ("Tracked as {{id_prefix}}<n>: …"), the fixing commit, or why you decline. Then resolve each answered thread that is declined or current (`review --resolve <threadId>`; Codex doesn't resolve its own); an outdated one stops blocking once Codex's state on the head is clean. Push, then `review --again` until clean. After about three rounds, ask the user.
+{{/fragment}}
+
 ## Codex
 
 {{fragment codex}}

@@ -151,7 +151,10 @@ beforeEach(() => {
   copyFileSync(join(LOOPS, "test-support", "second-repo-gh.sh"), join(root, "bin", "gh"));
   writeFileSync(join(root, "bin", "claude-stub"), '#!/bin/sh\necho "no session in this test" >&2\nexit 1\n');
   for (const f of ["gh", "claude-stub"]) chmodSync(join(root, "bin", f), 0o755);
-  writeFileSync(join(root, "machine.json"), JSON.stringify({ repos: [{ path: repo, work: true }] }));
+  writeFileSync(
+    join(root, "machine.json"),
+    JSON.stringify({ repos: [{ path: repo, work: true }], codexReview: { topic: false } }),
+  );
   env = { ...process.env };
   // The repo's config is found from its checkout, never a pinned one; no account's dir.
   for (const name of ["RISA_CONFIG", "RISA_CONFIG_FOUND", "RISA_TEST_CONFIG", "CLAUDE_CONFIG_DIR"])
@@ -254,7 +257,9 @@ describe("a second repo, from risa init to a landing", () => {
       });
       expect(out).toContain("tier: tier check (proposed check: a file no rule covers (src/export.c))");
       expect(out).toContain(`code review: go on ${tip.slice(0, 7)}`);
-      expect(out).toContain("codex: not asked (a topic wave; its code review gates it)");
+      expect(out).toContain(
+        "codex: not asked (turned off by codexReview.topic in the machine config; its code review gates it)",
+      );
       expect(out).toContain(`check: CI green at check on ${tip.slice(0, 7)} (run 11)`);
       expect(out).toContain(
         `RISA_PR_THROWAWAY: every refusal passed; stopping before the merge. It would push ${TRUNK}`,
