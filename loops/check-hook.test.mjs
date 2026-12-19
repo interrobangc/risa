@@ -141,11 +141,27 @@ describe.concurrent("check-hook.sh", () => {
   it("runs only the docs guards, and counts no test file so no lease is taken, for a Markdown-only slice diff with no testFile (RISA-3670)", async (context) => {
     const { hook, base } = docsSlice(context);
     expect((await hook(["--files", "slice", base, "1"])).count).toBe(0);
-    const r = await hook(["slice", base, "1"]);
+    const r = await hook(["slice", base, "1"], { CI: "true" });
     expect(r.status, r.err).toBe(0);
     expect(r.sample).toBeNull();
     expect(r.ran).toEqual([]);
     expect(words(r.out, "prettier ran:")).toEqual([["--check", "--ignore-unknown", "notes.md"]]);
+  });
+
+  it("fixes the docs' format locally and notes the files, failing only when Prettier does (RISA-4057)", async (context) => {
+    const { hook, repo, state, base } = docsSlice(context);
+    // Prettier's own contract: it names the file it rewrote and exits 0, or 2 on one it can't parse.
+    const stub = (/** @type {number} */ code) =>
+      writeFileSync(
+        join(repo, "node_modules/.bin/prettier"),
+        `#!/bin/sh\n[ "$1 $2" = "--write --list-different" ] || exit 9\necho notes.md\nexit ${code}\n`,
+      );
+    stub(0);
+    const fixed = await hook(["slice", base, "1"], { CI: "" });
+    expect(fixed.status, fixed.err).toBe(0);
+    expect(readFileSync(join(state, "notes"), "utf8").split("\n")).toContain("notes.md");
+    stub(2);
+    expect((await hook(["slice", base, "1"], { CI: "" })).status).toBe(2);
   });
 
   it("skips the format guard of a Markdown-only slice diff with no Prettier, saying so, and still passes (RISA-3690)", async (context) => {

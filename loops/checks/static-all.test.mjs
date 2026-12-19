@@ -192,6 +192,26 @@ describe("static-all scoped to a diff (RISA-4447)", () => {
   });
 });
 
+// RISA-4057: a check judges the commit it names, so files the format step fixed must never pass as committed.
+describe("static-all after the format step fixed files", () => {
+  it("fails under a check, which has no verdict to give, and passes outside one", () => {
+    const dir = testTempDir("static-all-formatted-");
+    const scripts = {
+      "format:check":
+        "node -e \"if (process.env.RISA_CHECK_STATE) fs.writeFileSync(process.env.RISA_CHECK_STATE + '/formatted', 'fig.md')\"",
+    };
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "orchard", private: true, scripts }));
+    const run = (/** @type {string} */ state) =>
+      runGroup(process.execPath, [SCRIPT, "format:check"], {
+        cwd: dir,
+        encoding: "utf8",
+        limit: 60,
+        env: { ...process.env, RISA_CHECK_STATE: state },
+      }).status;
+    expect([run(dir), run("")]).toEqual([1, 0]);
+  });
+});
+
 // A change to a check's data or code runs format and lint whole only when their own verdicts
 // read it (RISA-4571): a context pair's count ran both over the repo, 300-650 s.
 describe("static-all's whole runs (RISA-4571)", () => {

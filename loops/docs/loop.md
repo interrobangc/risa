@@ -23,13 +23,14 @@ Each turn costs its whole context:
 
 ## Loop rules
 
-- **Tests:** keep only those answering "what real bug makes this fail that no other test catches?"; one regression test per fix; no wording, class-name or wall-clock assertions; scratch tests only where the plan's rules allow, never landed. Scratch steps: name the file `*.scratch.test.*` (your project's AGENTS.md says how to run it); write them first, aimed at the bug's kind; exhaustive checks (brute force, random inputs, sweeps) belong there, never in a landed test; keep the one test that answers the question above and break the behaviour once to see it fail; delete every scratch file before any check; the hand-off says 'wrote N, kept M, found K', one line per case covered.
-- **The card** (brief's _Card_): build nothing its _Won't do_ names; if you need it, stop and report.
-- **Long exploration:** past ~10 reads in unfamiliar code, hand to an Explore helper (haiku to search, sonnet to judge), briefed to `cd` to your worktree first; keep its conclusion. Long logs, not the check's: haiku.
+- Formatting is not a failure. A local check that fails on formatting stops work over something a tool can fix by itself, and costs a cycle for nothing. Locally, formatting gets fixed, not reported as an error; CI stays the backstop for anything that slips through. A project may add its own rules for how it does this.
+- No tests that pin a screen's layout (spacing, size, colour, position) or a command's exact output text. Every deliberate change breaks them, and they fail for reasons that aren't bugs, so they cost a cycle and catch nothing. Test what the code does instead; whether a screen looks right is the user's call. A project may add its own rules for its UI.
+- **Tests:** keep only those answering "what real bug makes this fail that no other test catches?"; one regression test per fix; no wording, class-name or wall-clock assertions. Scratch tests only where the plan's rules allow, never landed: name them `*.scratch.test.*` (AGENTS.md: how to run them); write them first, for the bug's kind; exhaustive checks only there; break the behaviour once to see the kept test fail; delete them before any check; the hand-off says 'wrote N, kept M, found K', a line per case.
+- **The card** (brief's _Card_): build nothing its _Won't do_ names; if needed, stop and report.
+- **Long exploration:** past ~10 reads in unfamiliar code, an Explore helper (haiku to search, sonnet to judge), told to `cd` to your worktree. Long logs, not the check's: haiku.
 - **Past 175k** a hook asks: continue or hand off; say which in the hand-off. **Past 300k** hand off now: commit, start no check, name an unfinished fix.
-- **The check:** format, commit, then in the foreground (Bash timeout 200000) `{{prd}} job run … --timeout 170`; on 75, one background `{{prd}} job wait <id>`. Failed: fix, rerun what its digest names, then one check (`.loops/.check-last.log` if short); no plan, PRD or handbook re-read. Other work past 2 min: background `job run`. Before the hand-off, end a turn only to await it.
-- **Load tests:** `{{prd}} lease run --expect <s> -- <cmd>`: at most `$RISA_FREE_CORES` workers, killed by an EXIT trap. Timing: `--quiet`, never a polling loop.
+- **The check:** commit, then run it as your prompt says. Files it fixed: commit, check again. Failed: fix, rerun what its digest names, then one check.
+- **Load tests:** `{{prd}} lease run --expect <s> -- <cmd>`: at most `$RISA_FREE_CORES` workers, killed by an EXIT trap. Timing: `--quiet`, never polling.
 - **Hand off**, then wait: CI may fail. Its read drops your stack.
 - **Bye** (just 'bye'): hand-off ready; then `{{prd}} bye`; send your orchestrator what it lists.
-- **A fix request is only:** one `--no-ff` merge of `prd/<topic>`, a new commit, its check, a new hand-off.
-- **Headless** (your prompt says so): past 300k, commit, then `{{prd}} rotate --self --brief <file>`, not an unfinished hand-off.
+- **A fix request:** only your prompt's steps.

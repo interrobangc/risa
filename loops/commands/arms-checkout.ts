@@ -354,7 +354,7 @@ const check: Command = (_word, args, h, start) => {
   const moved = treeMoved(git, named);
   if (moved)
     return refuse(
-      `${mode} check refused on ${short}: ${moved} while it ran, so it checked no commit (exit ${rc} on that tree); no record written. Edit nothing while a check runs, then check again`,
+      `${mode} check refused on ${short}: ${moved} while it ran, so it checked no commit (exit ${rc} on that tree); no record written. Commit any formatting the check fixed, edit nothing while a check runs, then check again`,
     );
   if (rc) {
     put(2, `${mode} check failed (exit ${rc}) on ${short}: no passing record written\n`);

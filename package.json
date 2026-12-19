@@ -26,7 +26,7 @@
     "lint": "NODE_OPTIONS=--disable-warning=ExperimentalWarning eslint .",
     "lint:files": "NODE_OPTIONS=--disable-warning=ExperimentalWarning eslint --no-warn-ignored",
     "format": "node loops/checks/format-check.ts --write",
-    "format:check": "node loops/checks/format-check.ts --check",
+    "format:check": "node loops/checks/format-check.ts --fix",
     "docs:budget": "node loops/docs-budget.mjs",
     "docs:headings": "node loops/checks/docs-headings.ts",
     "lines:check": "node loops/checks/line-limit.ts",
