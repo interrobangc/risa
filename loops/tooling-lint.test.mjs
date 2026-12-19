@@ -94,7 +94,7 @@ describe("tooling-lint", () => {
     /** A fixture whose tier data loads, with TEXT as a changed tooling file. @param {string} text */
     function withFile(text) {
       const root = fixture({ branch: "main", trunk: "main" });
-      execFileSync("git", ["checkout", "-q", "--", "."], { cwd: root });
+      expect(runGroup("git", ["checkout", "-q", "--", "."], { cwd: root }).status).toBe(0);
       rmSync(join(root, "loops/x.mjs"));
       const file = join(root, "loops/x.json");
       writeFileSync(file, text);
