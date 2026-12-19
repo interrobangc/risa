@@ -2,7 +2,6 @@
 // repo with the scripts copied in and a stub claude (RISA_CLAUDE_BIN, named claude-stub so no
 // walk up finds a real claude). What each path says and ends: sessions.test.mjs,
 // loops/headless-open.test.mjs.
-import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,7 +9,7 @@ import "../test-support/config-fixture.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
-import { alive, removeTemp, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { alive, removeTemp, runShort, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { readRecord, writeRecord } from "./sessions.ts";
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
@@ -93,7 +92,7 @@ beforeAll(async () => {
   writeFileSync(stub, STUB);
   chmodSync(stub, 0o755);
   writeFileSync(join(root, "counter.mjs"), COUNTER);
-  execFileSync("git", ["init", "-q", "-b", "dev", main]);
+  expect(runShort("git", ["init", "-q", "-b", "dev", main]).status).toBe(0);
   copyLoops(main, {
     roots: ["loops/sessions/sessions.ts", "loops/sessions/headless.ts", "loops/asks/message-pickup.ts"],
     extra: ["shared/lib.sh", "backlog-config.sh", "sessions/end-session.sh"],
