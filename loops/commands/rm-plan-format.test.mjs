@@ -16,7 +16,7 @@ import { storeFor } from "../../backlog/inbox-store-write.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { env, git, loops, main, root, run, useRotateRepo } from "../test-support/rotate-fixture.mjs";
 
-vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 useRotateRepo();
 
 const IDENTITY = {

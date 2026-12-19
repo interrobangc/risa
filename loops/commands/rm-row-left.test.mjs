@@ -20,7 +20,7 @@ import {
   useRotateRepo,
 } from "../test-support/rotate-fixture.mjs";
 
-vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 useRotateRepo();
 
 describe("rm from inside its own topic when its row can't be marked done", () => {
