@@ -25,7 +25,7 @@
 // file isn't held to the budget of slices that ran ten. Still within the hard
 // limit. No count, or no sample that logged one: as above.
 // A sample whose step times have the unit step is rated by its tests' seconds alone (testPart),
-// its static step a fixed part counted once (RISA-4568: the whole check over its one or two
+// the rest of it, static step and unlogged seconds, a fixed part counted once (RISA-4568: the whole check over its one or two
 // files gave 486 s a test file, so 7 of 8 picked tests went to CI and the check took 131 s).
 //
 // The files that fit (RISA-3535): the scale and the rate above also say how many
@@ -41,7 +41,9 @@
 // samples' rate. The files a check must run (the Check files and the changed tests, RISA-3932)
 // always count, then the rest in the order given while the sum fits: 37 files at
 // 11 s a file against a 7.3 s median were fitted 44-49 by the count alone and overran the 360 s cutoff.
-// `over` says the files it must run alone pass the limit.
+// `over` says the files it must run alone pass the limit. Past the cutoff they all run; past the
+// hard limit, which stops the check with no record (RISA-4640: 35 one-line changed tests, 27 done
+// at 1200 s, run again whole), the Check files run and `left` names the changed tests that don't fit.
 //
 // Load scaling: the 5-minute load now against the median load the samples
 // started at (15 when none recorded one), never below 1 and at most 3 times.
@@ -120,7 +122,7 @@ export type BudgetQuery = Partial<Settings> & {
   files?: number | null;
 };
 
-/** `rate`: the samples' median seconds a test file; `fixed`: their median static seconds, not in `rate`; `rated`: how many samples logged their files. */
+/** `rate`: the samples' median seconds a test file; `fixed`: their median seconds outside the tests, not in `rate`; `rated`: how many samples logged their files. */
 export type Budget = {
   budget: number;
   silence: number;
@@ -181,9 +183,11 @@ export function checkBudget(runs: Run[], query: BudgetQuery): Budget {
 
 /**
  * The test files a check picked, for filesThatFit (RISA-3839): `must`, run whatever the
- * load; `rest`, the changed tests, then those nearest the change first; `seconds`, ci/test-times.json's files table.
+ * load; `rest`, those nearest the change first; `seconds`, ci/test-times.json's files table.
+ * `checks`: how many of `must`, its first, are the slice's Check files, which run past the hard
+ * limit too; the others, its changed tests, only as far as they fit it (RISA-4640). None given: all of `must` runs.
  */
-export type Picks = { must: string[]; rest: string[]; seconds: Record<string, number> };
+export type Picks = { must: string[]; rest: string[]; seconds: Record<string, number>; checks?: number };
 
 /**
  * A test file's local seconds from CI's: its table seconds times RATE (the samples' local
@@ -203,11 +207,13 @@ export function localSeconds(seconds: Record<string, number>, rate: number): (fi
 /**
  * How many test files a check can run within the hard limit (the query's ceiling), or the
  * time gate's cutoff when given and lower (RISA-3835), at the samples' seconds a test file
- * times the load scale, after the static step's fixed seconds at that scale (RISA-4568;
+ * times the load scale, after the fixed seconds (testPart's) at that scale (RISA-4568;
  * RISA-3535: 78 files at a load of 64 were stopped at the limit, and passed in 9 minutes
  * at 29); at least one. Given the picked files (RISA-3839), each costs
  * its own seconds (localSeconds) times the load scale: `must` all count, then `rest` in order
- * while the sum fits. `by` names the limit it fits; `over`, that `must` alone passes it. Null, so nothing shrinks, with too few
+ * while the sum fits. `by` names the limit it fits; `over`, that `must` alone passes it. With
+ * `checks`, a `must` passing the hard limit keeps the Check files, then the changed tests that
+ * fit it, the cheapest first (so the most of them), and `left` names the others; `limit` is then the hard one. Null, so nothing shrinks, with too few
  * samples that logged their files or a load that couldn't be read.
  */
 export function filesThatFit(
@@ -222,6 +228,7 @@ export function filesThatFit(
   limit: number;
   by: "hard" | "cutoff";
   over: boolean;
+  left: string[];
 } | null {
   if (!query.load || query.load <= 0) return null;
   const { rate, fixed, rated, scale } = checkBudget(runs, query);
@@ -231,18 +238,39 @@ export function filesThatFit(
   const fit = { rate, scale, limit, by } as const;
   const start = fixed * scale;
   if (!picks)
-    return { files: Math.max(1, Math.floor((limit - start) / (rate * scale))), ...fit, over: false };
+    return {
+      files: Math.max(1, Math.floor((limit - start) / (rate * scale))),
+      ...fit,
+      over: false,
+      left: [],
+    };
   const each = localSeconds(picks.seconds, rate);
   let spent = picks.must.reduce((sum, f) => sum + each(f) * scale, start);
   let files = picks.must.length;
   const over = spent > limit;
+  if (spent > query.ceiling && picks.checks !== undefined) {
+    const cost = (f: string) => each(f) * scale;
+    const own = picks.must.slice(picks.checks).sort((a, b) => cost(a) - cost(b));
+    let sum = picks.must.slice(0, picks.checks).reduce((t, f) => t + cost(f), start);
+    // With no Check file, one changed test runs whatever it costs: a check runs at least one.
+    const left = new Set(own.filter((f, i) => (sum += cost(f)) > query.ceiling && (i > 0 || picks.checks)));
+    if (left.size)
+      return {
+        files: files - left.size,
+        ...fit,
+        limit: query.ceiling,
+        by: "hard",
+        over,
+        left: picks.must.filter((f, i) => i >= picks.checks! && left.has(f)),
+      };
+  }
   for (const f of picks.rest) {
     const s = each(f) * scale;
     if (spent + s > limit) break;
     spent += s;
     files++;
   }
-  return { files: Math.max(1, files), ...fit, over };
+  return { files: Math.max(1, files), ...fit, over, left: [] };
 }
 
 /**
@@ -349,15 +377,17 @@ const ranFiles = (r: Run): r is Run & { filesRun: number } => r.filesRun !== nul
 
 /**
  * A run's seconds in two: its tests' (the unit step's, and the tooling step's, whose files
- * filesRun counts too), which grow with its files, and the static step's, which don't. With no
- * unit step timed (a project's check hook), the whole run counts as tests.
+ * filesRun counts too), which grow with its files, and the rest, which don't: the static step's and those no step
+ * logs (picking the tests, the plan's format; 20-170 s of a slice check, 92 of one 268:
+ * RISA-4471). With no unit step timed (a project's check hook), the whole run counts as tests.
  */
 const testPart = (r: Run): { tests: number; fixed: number } => {
   const times = r.stepTimes ?? [];
   if (!times.some((t) => t.step === "unit")) return { tests: r.seconds, fixed: 0 };
   const of = (...steps: string[]) =>
     times.reduce((sum, t) => (steps.includes(t.step) ? sum + t.seconds : sum), 0);
-  return { tests: of("unit", "tooling"), fixed: of("static") };
+  const tests = of("unit", "tooling");
+  return { tests, fixed: Math.max(of("static"), r.seconds - tests) };
 };
 
 const m = (s: number) => `${Math.floor(s / 60)}m${String(Math.round(s % 60)).padStart(2, "0")}s`;
@@ -378,7 +408,7 @@ export function describeBudget(b: Budget, { mode, branch }: { mode: string; bran
 /** ", <s> s a test file", after the static step's seconds if any, when the samples logged their files and the count is known. */
 const perFile = (b: Budget) =>
   b.files !== null && b.rate !== null
-    ? `${b.fixed ? `, ${Math.round(b.fixed)} s static and` : ","} ${b.rate.toFixed(1)} s a test file`
+    ? `${b.fixed ? `, ${Math.round(b.fixed)} s besides the tests and` : ","} ${b.rate.toFixed(1)} s a test file`
     : "";
 /** "; <n> test files to run" when the count is known. */
 const toRun = (b: Budget) => (b.files !== null ? `; ${b.files} test files to run` : "");
@@ -438,13 +468,14 @@ export function timeBySteps({
 if (isMain(import.meta.url)) {
   // node check-budget.ts --mode M --branch B [--log F] [--load L] [--steps S1,S2…] [--files N]
   //   [--expect 1 --worktree W] [--fit 1]
-  //   [--repo DIR --must "TESTS" --rest "TESTS"]
+  //   [--repo DIR --must "TESTS" --rest "TESTS" [--checks N]]
   //   --expect: print only the expected seconds (expectedSeconds), or an empty line.
   //   --fit: print only "<files> <seconds a file> <load scale> <limit> <hard|cutoff> <over>", the
   //   test files that fit the hard limit or the time gate's cutoff for the mode, the lower
   //   (filesThatFit), or an empty line. With --repo, --must and --rest: of those files, each at
   //   its own seconds in DIR's ci/test-times.json, the --must files first, then the --rest in order;
-  //   <over> 1 when the --must files alone pass the limit, else 0.
+  //   <over> 1 when the --must files alone pass the limit, else 0. With --checks, the first N of
+  //   --must being the Check files: then the changed tests past the hard limit, left to CI, if any.
   //   → "<budget> <silence>" on the first line, the description on the second, the
   //   basis for the hang message (budgetBasis) on the third.
   //   --steps: the steps the check will run (check-hook.sh --steps); empty or none: any.
@@ -510,11 +541,20 @@ if (isMain(import.meta.url)) {
       const words = (v: string | undefined) => (v ?? "").split(/\s+/).filter(Boolean);
       const picks =
         opt.repo !== undefined
-          ? { must: words(opt.must), rest: words(opt.rest), seconds: testSeconds(opt.repo, () => {}) }
+          ? {
+              must: words(opt.must),
+              rest: words(opt.rest),
+              seconds: testSeconds(opt.repo, () => {}),
+              checks: num(opt.checks, null) ?? undefined,
+            }
           : null;
       const f = filesThatFit(runs, query, cutoff, picks);
       console.log(
-        f ? `${f.files} ${f.rate.toFixed(1)} ${f.scale.toFixed(2)} ${f.limit} ${f.by} ${f.over ? 1 : 0}` : "",
+        f
+          ? [f.files, f.rate.toFixed(1), f.scale.toFixed(2), f.limit, f.by, f.over ? 1 : 0, ...f.left].join(
+              " ",
+            )
+          : "",
       );
       process.exit(0);
     });

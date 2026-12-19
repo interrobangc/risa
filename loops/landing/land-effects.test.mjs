@@ -31,7 +31,9 @@ const NOTICES_DIR = "RISA_NOTICES_DIR";
 // marks the main checkout's registry row and reads its items (lib.sh's backlog_run,
 // the config `risa backlog` takes). The machine config lists the repo, so its
 // config is found (the current checkout's risa.json); the stub backlog answers only
-// on the main checkout's, its `prd set` logged.
+// on the main checkout's, its `prd set` logged. rm reads the registry in its own process
+// (commands/rm-checks.ts, RISA-4577), past the stub: the main checkout's file holds the same rows,
+// and the moved path none, so a read on the worktree's config finds nothing and refuses.
 describe("landing/land.sh and commands/rm.sh mark the main checkout's registry from a worktree", () => {
   const STUB = `import { appendFileSync, readFileSync } from "node:fs";
 const a = process.argv.slice(2);
@@ -41,6 +43,17 @@ if (a[0] === "prd" && a[1] === "list")
   console.log(JSON.stringify(["throwaway-x", "throwaway-y"].map((topic) => ({ topic, flags: [], hot: [] }))));
 else if (a[0] === "prd" && a[1] === "set") appendFileSync(process.env.PRD_SET_LOG, a.slice(2).join(" ") + "\\n");
 else console.log(JSON.stringify([{ id: "B-1", status: "landed" }]));
+`;
+  const REGISTRY = `# Backlog tracker
+
+## PRDs
+
+| PRD | Flags | After | Hot files | Doc and notes |
+| --- | ----- | ----- | --------- | ------------- |
+| \`throwaway-x\` | — | — | — | x |
+| \`throwaway-y\` | — | — | — | y |
+
+## Items
 `;
   const PLAN =
     "# Plan: X\n\n## Status\n\n| Slice | Wave | State | Merge |\n| ----- | ---- | ----- | ----- |\n| 1 | 1 | merged | abc |\n";
@@ -57,6 +70,7 @@ else console.log(JSON.stringify([{ id: "B-1", status: "landed" }]));
       {
         ".gitignore": ".loops/\n",
         "backlog/backlog.mjs": STUB,
+        "plans/backlog.md": REGISTRY,
         "plans/throwaway-x-plan.md": PLAN,
         "plans/throwaway-y-plan.md": PLAN,
       },

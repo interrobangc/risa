@@ -374,7 +374,7 @@ describe.concurrent("the tooling step after the slice's own check (RISA-1015)", 
   });
 });
 
-describe.concurrent("a loaded slice check runs every test file the slice changed (RISA-3932)", () => {
+describe.concurrent("a loaded slice check runs the test files the slice changed first (RISA-3932)", () => {
   // A sample repo whose affectedTests stub echoes the files it runs and lists $STUB_LIST: the
   // slice changes src/hub.mjs and adds three tests outside its Check field (src/c.test.mjs),
   // none of them in ci/test-times.json, as RISA-3932's slice split job.test.mjs. Five passing
@@ -443,10 +443,10 @@ describe.concurrent("a loaded slice check runs every test file the slice changed
     return { ...r, left: PICKED.split(",").filter((f) => named(notes).includes(f)) };
   };
 
-  it("runs the Check file and every changed test past the fit of 3, naming the dropped ones", async (context) => {
+  it("runs the Check file and the changed tests that fit the hard limit, 3 in all, naming the dropped ones (RISA-4640)", async (context) => {
     const r = await run(context, "20");
-    expect(r.affected).toEqual(["src/c.test.mjs", ...NEW]);
-    expect(r.left).toEqual(OTHERS);
+    expect(r.affected).toEqual(["src/c.test.mjs", ...NEW.slice(0, 2)]);
+    expect(r.left).toEqual([NEW[2], ...OTHERS]);
   });
 
   it("leaves the selection as now at a low load", async (context) => {

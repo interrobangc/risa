@@ -241,6 +241,17 @@ export function listItems(
   return { items, blocked, closed };
 }
 
+/** `prd sweep`: TOPIC's in-progress items to landed in one commit, and their ids. None: no write. */
+export function sweep(run: BacklogRun, topic: string): string[] {
+  if (!read(run).items.some((it) => it.prd === topic && it.status === "in-progress")) return [];
+  return write(
+    run,
+    "prd sweep",
+    (ids: string[]) => ({ ids, text: `${amend.idList(ids)}: prd sweep ${topic}: its topic is done` }),
+    (b) => fmt.sweepDone(b, topic, { by: run.who(), date: run.today() }),
+  );
+}
+
 export function prd(run: BacklogRun, pos: string[], opts: Opts): void {
   const { ARCHIVE_NAME } = run;
   const [sub, topic = "", ...pairs] = pos;
@@ -421,17 +432,9 @@ export function prd(run: BacklogRun, pos: string[], opts: Opts): void {
       return console.log(`moved ${topic} ${where}`);
     }
     case "sweep": {
-      // The close-out (RISA-1293): a done topic's in-progress items land. Nothing to sweep: no write.
+      // The close-out (RISA-1293): a done topic's in-progress items land.
       if (!topic || pairs.length) throw new fmt.BacklogError(`usage: ${toolCmd.backlog} prd sweep <topic>`);
-      const some = read(run).items.some((it) => it.prd === topic && it.status === "in-progress");
-      const swept = some
-        ? write(
-            run,
-            "prd sweep",
-            (ids: string[]) => ({ ids, text: `${amend.idList(ids)}: prd sweep ${topic}: its topic is done` }),
-            (b) => fmt.sweepDone(b, topic, { by: run.who(), date: run.today() }),
-          )
-        : [];
+      const swept = sweep(run, topic);
       return console.log(`swept: ${swept.length ? swept.join(", ") : "none"}`);
     }
     default:

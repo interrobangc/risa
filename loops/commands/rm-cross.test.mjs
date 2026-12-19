@@ -96,7 +96,7 @@ beforeAll(() => {
   // The home's registry, for t4's plain rm: it marks a finished topic done there, and refuses one it can't read (RISA-1976).
   writeFileSync(
     join(main, "plans/backlog.md"),
-    `# Backlog tracker\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | ----- | ----- | --------- | ------------- |\n| \`t4\` | — | — | — | cross |\n\n## Items\n`,
+    `# Backlog tracker\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | ----- | ----- | --------- | ------------- |\n| \`t4\` | — | — | — | cross |\n| \`t7\` | — | — | — | cross, its side unmerged |\n\n## Items\n\n### B-1 · bug · Still in progress\n\n- status: in-progress\n- prd: t7\n`,
   );
   git(main, "add", "plans/backlog.md");
   git(main, "commit", "-q", "-m", "chore: registry");
@@ -143,6 +143,28 @@ describe("rm.sh on a cross-repo topic's PRD worktree", () => {
       `rm: side side's feature/${HOME}-t2 isn't merged into its main yet (${side}): land it there first, or pass --force; nothing was removed`,
     );
     for (const p of [s.slice, s.wt, s.marker, join(loops, "t2")]) expect(existsSync(p), p).toBe(true);
+  });
+
+  // RISA-4577: the sides, the hub and the registry are checked in one process; its close-out sweep
+  // writes the backlog, so a side's refusal must still come first.
+  it("refuses an unmerged side before the registry step writes anything", () => {
+    homeTopic("t7");
+    const s = sideTopic("t7", { merged: false });
+    const head = git(main, "rev-parse", "HEAD");
+    const r = rm(["t7"]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain(`feature/${HOME}-t7 isn't merged into its main yet`);
+    expect(r.stdout).not.toContain("Close-out");
+    expect(git(main, "rev-parse", "HEAD")).toBe(head);
+    for (const p of [s.slice, s.wt, s.marker, join(loops, "t7")]) expect(existsSync(p), p).toBe(true);
+  });
+
+  it("refuses a plan whose Repo names no project on this machine, removing nothing", () => {
+    homeTopic("t8", "elsewhere");
+    const r = rmSides(["t8"]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/no repo named "elsewhere".*; nothing was removed \(or pass --force/);
+    expect(existsSync(join(loops, "t8"))).toBe(true);
   });
 
   it("--force takes an unmerged side all the same, keeping its topic branch", () => {

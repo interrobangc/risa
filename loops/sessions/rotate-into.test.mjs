@@ -53,7 +53,8 @@ describe("rotate-into.sh", () => {
     spawnSync("bash", ["-c", line], {
       cwd: root,
       encoding: "utf8",
-      env: { ...env, STUB_MODE: "exit", STUB_NAME: "prd-w", ...extra },
+      // SHLVL: without it bash -c sources ~/.bashrc, which can put another node before countNode's (RISA-1415).
+      env: { ...env, SHLVL: "1", STUB_MODE: "exit", STUB_NAME: "prd-w", ...extra },
     });
   /**
    * Rotates the live session as rotate's line would, without rotate's own starts (rotate.test.mjs
@@ -240,6 +241,34 @@ printf '%s\\n' "$PWD" "$RISA_SESSIONS_DIR" >"$STUB_STATE/session-at"
       expect(handed()).toEqual(startOf(["--auto"]));
     });
 
+    // RISA-4615: the configs and the facts come from one start, beside lib.sh's cache of the last answer.
+    it("reads a machine config changed since the last rotation's, in one start with its facts", async () => {
+      const machine = join(root, "machine-changed.json");
+      const write = (/** @type {string} */ model) =>
+        writeFileSync(
+          machine,
+          JSON.stringify({ repos: [{ path: main }], agents: { orchestrator: { cli: "codex", model } } }),
+        );
+      const env2 = { RISA_MACHINE_CONFIG: machine };
+      write("gpt-before");
+      // lib.sh's cache filled from the old text, as the rotation before leaves it.
+      expect(runLine(`cd ${wt} && source ${scripts("shared/lib.sh")}`, env2).status).toBe(0);
+      const { s, pid } = await seededPrd({ cli: "codex", model: "gpt-record" });
+      write("gpt-after");
+      const counted = countNode("$*");
+      const r = runLine(`cd ${wt} && ${scripts("sessions/rotate-into.sh")} prd-w ${pid}`, {
+        ...env2,
+        PATH: counted.path,
+      });
+      expect(r.status, r.stderr).toBe(0);
+      await s.done;
+      expect(handed()).toContain("gpt-after");
+      const reads = counted
+        .starts()
+        .filter((l) => /(machine|config)\.ts |rotate-facts\.ts (start|facts) /.test(l));
+      expect(reads).toHaveLength(1);
+    });
+
     it("kills a session that ignores TERM after the wait, making a record when there was none", async () => {
       const s = start(stub, [], { STUB_MODE: "stubborn" }, wt);
       await until(() => existsSync(join(state, "ready")));
@@ -416,8 +445,12 @@ echo "$*" >"$SLICE_STATE/prompt-args"
         const others = fillBudget();
         const old = oldSession();
         expect(readClaims(queue).map((c) => c.path)).toEqual(others);
-        const r = runIn("sessions/rotate-into.sh", [NAME, String(old)]);
+        const counted = countNode("$*");
+        const r = runIn("sessions/rotate-into.sh", [NAME, String(old)], { PATH: counted.path });
         expect(r.status, r.stdout + r.stderr).toBe(0);
+        // RISA-4615: 9 with neither config in lib.sh's cache (this repo's first rotation): a start each
+        // for the machine config, the project config and the record's facts, now one.
+        expect(counted.starts().length, counted.starts().join("\n")).toBeLessThanOrEqual(7);
         expect(r.stdout).toContain(`started headless: ${NAME}`);
         expect(r.stdout + r.stderr).not.toMatch(/slice slot/);
         expect(record(NAME).pid).not.toBe(old);

@@ -961,6 +961,51 @@ describe("rule 6: planning", () => {
     expect(whyOf(third, "c")).toBe("a planner is running (plan-p, plan-a)");
   });
 
+  describe("planners waiting on the user (RISA-4634)", () => {
+    const ago = (min) => new Date(NOW - min * 60_000).toISOString();
+    const asked = (id, topic, min, extra = {}) =>
+      question(id, topic, { session: `plan-${topic}`, defaults: false, askedAt: ago(min), ...extra });
+    const facts = (asks, extra = {}) => ({
+      rows: ["p", "a", "c"].map((t) => row(t, "to-write", { waiting: 1 })),
+      worktrees: [planWt("p"), planWt("a")],
+      sessions: [session("plan-p"), session("plan-a")],
+      asks,
+      ...extra,
+    });
+
+    it("two on --waits questions open 15 minutes hold no slot: the next topic is planned", () => {
+      expect(go(facts([asked("a1", "p", 15), asked("a2", "a", 600)]))).toMatchObject({
+        action: "plan",
+        topic: "c",
+      });
+    });
+
+    it("newer questions, or ones that default, hold it, and the reason names only their planners", () => {
+      const newer = go(facts([asked("a1", "p", 14), asked("a2", "a", 14)]));
+      expect(whyOf(newer, "c")).toBe("a planner is running (plan-p, plan-a)");
+      const defaulting = go(
+        facts([asked("a1", "p", 20, { defaults: true }), asked("a2", "a", 20, { defaults: true })]),
+      );
+      expect(whyOf(defaulting, "c")).toBe("a planner is running (plan-p, plan-a)");
+      // One long waiting, one active: only the active one holds the slot.
+      expect(whyOf(go(facts([asked("a1", "p", 600)])), "c")).toBe("a planner is running (plan-a)");
+    });
+
+    it("the lookahead still counts them", () => {
+      const p = go(facts([asked("a1", "p", 600), asked("a2", "a", 600)], { caps: { prds: 1 } }));
+      expect(p.action).toBe("none");
+      expect(whyOf(p, "c")).toContain("the lookahead is full: 0 planned waiting and 2 being planned");
+    });
+
+    it("answered, they are active again: no other starts while they fill the cap", () => {
+      const p = go(
+        facts([asked("a1", "p", 600, { answeredAt: ago(1) }), asked("a2", "a", 600, { answeredAt: ago(1) })]),
+      );
+      expect(p.action).toBe("none");
+      expect(whyOf(p, "c")).toBe("a planner is running (plan-p, plan-a)");
+    });
+  });
+
   it("the planner cap is a setting", () => {
     const rows = [row("p", "to-write", { waiting: 1 }), row("a", "to-write", { waiting: 2 })];
     expect(

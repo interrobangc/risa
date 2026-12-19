@@ -27,7 +27,13 @@
 # never neared its bound). Once it holds its lease it
 # waits, polling as a waiter, for the 1-minute load to fall to at most
 # RISA_LEASE_QUIET_LOAD (default a quarter of the cores, at least 1), up to
-# RISA_LEASE_QUIET_MAX seconds from its start (default 1200), then runs either
+# RISA_LEASE_QUIET_MAX seconds from its start (default 1200), or until the load
+# shows no way there before that ceiling (RISA-4614: a run waited 20 minutes at a
+# load of 22-32 while two checks held leases, then ran at 32.19): each
+# RISA_LEASE_QUIET_LOOK seconds (default 180, by when a 1-minute load has lost 95%
+# of any work that ended) the load's fall since the last look, kept up to the
+# ceiling, must reach the bound. While its hold stands and another lease is held
+# it waits on, since that holder's end brings the load down. Then it runs either
 # way: the command gets RISA_QUIET_LOAD, the 1-minute load it started at, and
 # RISA_QUIET (1 when that was within the bound, else 0), and a line says both.
 # The hold ends with the run. A timing pass once polled 3 h for a 1-minute load
@@ -50,14 +56,34 @@ lease_run_quiet_bounds() {
   [[ -n $lease_run_near ]] && ((lease_run_near >= lease_run_bound)) || lease_run_near=$((lease_run_bound * 2))
 }
 
+# lease_run_holders_to OUT → the other live leases of every kind, one lease_line
+# each, joined by "; " (nothing when there are none).
+lease_run_holders_to() {
+  local _rd _rk _rl _rout="" _rroot=${RISA_LEASE_ROOT:-$loops/.lease}
+  lease_ps_clear
+  for _rd in "$_rroot"/*/*/ ${RISA_BROWSER_LEASES:+"$RISA_BROWSER_LEASES"/*/}; do
+    _rd=${_rd%/}
+    [[ ${_rd##*/} =~ ^[0-9]+$ && -d $_rd && $_rd != "$lease_path" ]] || continue
+    _rk=browser
+    [[ $_rd != "$_rroot"/* ]] || { _rk=${_rd%/*}; _rk=${_rk##*/}; }
+    lease_live "$_rd" "$_rk" || continue
+    lease_line_to _rl "$_rd"
+    _rout+="${_rout:+; }$_rl"
+  done
+  printf -v "$1" '%s' "$_rout"
+}
+
 # lease_run_quiet_wait T0_MS → wait for the 1-minute load to fall to the quiet
-# bound, up to RISA_LEASE_QUIET_MAX seconds after T0_MS; then export
+# bound, up to RISA_LEASE_QUIET_MAX seconds after T0_MS, or until a look finds
+# the load not on its way there (RISA-4614, see the top); then export
 # RISA_QUIET_LOAD and RISA_QUIET and say what load the run starts at.
 lease_run_quiet_wait() {
-  local start=$1 cores bound=$lease_run_bound max poll l1 waited=0 told=""
+  local start=$1 cores bound=$lease_run_bound max look poll l1 waited=0 told="" from_ms="" from_l1 fall holders="" noway=""
   lease_cores_to cores
   max=${RISA_LEASE_QUIET_MAX:-1200}
   [[ $max =~ ^[0-9]+$ ]] || max=1200
+  look=${RISA_LEASE_QUIET_LOOK:-180}
+  [[ $look =~ ^[1-9][0-9]*$ ]] || look=180
   lease_poll_to poll check
   while :; do
     lease_loads
@@ -71,14 +97,34 @@ lease_run_quiet_wait() {
       echo "Quiet run: waiting for the 1-minute load $lease_l1 to fall to $(lease_run_load "$bound") on $cores cores (up to $(fmt_secs "$max") from the start), holding new check takes off while it is within $(lease_run_load "$lease_run_near")." >&2
       told=1
     fi
+    lease_clock
+    if [[ -z $from_ms ]]; then
+      from_ms=$lease_now_ms from_l1=$l1
+    elif ((lease_now_ms - from_ms >= look * 1000 && lease_now_ms - start < max * 1000)); then
+      fall=$((from_l1 - l1))
+      if ((fall * (start + max * 1000 - lease_now_ms) < (l1 - bound) * (lease_now_ms - from_ms))); then
+        lease_run_holders_to holders
+        if ((l1 > lease_run_near)) || [[ -z $holders ]]; then
+          noway="$(lease_run_load "$from_l1") to $lease_l1 in $(fmt_secs $(((lease_now_ms - from_ms) / 1000)))"
+          waited=$((lease_now_ms - start))
+          break
+        fi
+      fi
+      from_ms=$lease_now_ms from_l1=$l1
+    fi
     lease_poll_sleep "$poll" $((max * 1000)) "$start" || break
   done
   RISA_QUIET_LOAD=${lease_l1:-unread} RISA_QUIET=0
   if [[ -n $l1 ]] && ((l1 <= bound)); then
     RISA_QUIET=1
     echo "Quiet run: running at a 1-minute load of $lease_l1, within $(lease_run_load "$bound")${told:+, after waiting $(fmt_secs $((waited / 1000)))}." >&2
-  elif [[ -n $l1 ]]; then
-    echo "Quiet run: past its ceiling ($(fmt_secs "$max")), running anyway at a 1-minute load of $lease_l1, over $(lease_run_load "$bound"): read its times as a busy machine's." >&2
+  else
+    if [[ -n $noway ]]; then
+      echo "Quiet run: the 1-minute load went from $noway, no way to $(lease_run_load "$bound") before the ceiling ($(fmt_secs "$max")); ending the wait after $(fmt_secs $((waited / 1000))), running at $lease_l1. Leases held: ${holders:-none but its own}." >&2
+    elif [[ -n $l1 ]]; then
+      echo "Quiet run: past its ceiling ($(fmt_secs "$max")), running anyway at a 1-minute load of $lease_l1, over $(lease_run_load "$bound")." >&2
+    fi
+    echo "This is NOT a quiet timing (RISA_QUIET=0): read its times as a busy machine's." >&2
   fi
   export RISA_QUIET_LOAD RISA_QUIET
 }
