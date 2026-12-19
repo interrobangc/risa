@@ -1,6 +1,6 @@
 // ci-runs.mjs: part of `ci` (ci.mjs has the map). Runs on GitHub:
-// requesting one (a push to its ci/ ref), waiting for it (an infra verdict is
-// rerun once; a verdict missing when the run completes is reread a few times, as
+// requesting one (a push to its ci/ ref), waiting for it (an infra verdict, or a
+// failed one whose jobs all died in setup, is rerun once; a verdict missing when the run completes is reread a few times, as
 // the artifact can lag the run), reading its verdict artifact, writing the commit status, and
 // finding a commit's verdict (findVerdict, latestVerdict, findTipVerdict,
 // findTrunkVerdict, findLandedVerdict).
@@ -135,14 +135,29 @@ const wholeFor = (/** @type {any} */ v, /** @type {string} */ sha) =>
   !!v && v.commit === sha && !v.narrowed && !v.forcedFlake;
 
 /**
+ * Whether a verdict failed and names no test or file: its jobs say why, or nothing does.
+ * @param {any} v
+ */
+export const failsUnnamed = (v) =>
+  (v?.kind === "file" || v?.kind === "brake") &&
+  !v.failed?.truncated &&
+  ![v.failed?.tests, v.failed?.files, v.failed?.hung, v.brake?.tests, v.brake?.files, v.flaky].some(
+    (list) => list?.length,
+  );
+
+/**
  * Whether a finished run's verdict counts. A cancelled run's counts only when it is
  * whole and not infra: the concurrency group can cancel a run whose verdict job already
  * finished (RISA-2025), while a run cancelled mid-way writes infra for the jobs it lost.
- * @param {Run | { conclusion?: string | null }} run
+ * Nor does an unnamed failure of a cancelled rerun: it is the attempt before's, whose dead
+ * jobs the rerun was for, and they can't be read any more (RISA-4199).
+ * @param {Run | { conclusion?: string | null, attempt?: number }} run
  * @param {any} v
  * @param {string} sha
  */
-const countsFor = (run, v, sha) => wholeFor(v, sha) && (run.conclusion !== "cancelled" || v.kind !== "infra");
+const countsFor = (run, v, sha) =>
+  wholeFor(v, sha) &&
+  (run.conclusion !== "cancelled" || (v.kind !== "infra" && !((run.attempt ?? 1) > 1 && failsUnnamed(v))));
 
 /** Delete a ref only while it's still at SHA: a newer request's push is left alone. */
 export const deleteRef = (/** @type {Io} */ io, /** @type {string} */ ref, /** @type {string} */ sha) =>
@@ -281,10 +296,19 @@ function recordVerdict(io, { branch, tier, sha, verdict, reran }) {
   });
 }
 
-/** Wait for a run and read its result; an infra verdict is rerun once. */
+/** Rerun a run's failed jobs, the one rerun an infra verdict gets; false when it couldn't be started. */
+function rerunFailed(/** @type {Io} */ io, /** @type {Run} */ run) {
+  io.log(`infra: rerunning the failed jobs of run ${run.databaseId} once`);
+  return io.gh(["run", "rerun", String(run.databaseId), "--failed"]).ok;
+}
+
+/**
+ * Wait for a run and read its result; an infra verdict (readInfra) is rerun once. RERAN: the
+ * caller already reran it, so it gets no other, and its ref, gone or not, is left alone.
+ */
 async function awaitRun(
   /** @type {Io} */ io,
-  /** @type {{ run: Run, ref: string, sha: string, tier: string, branch: string, deadline: number, onVerdict?: (v: any, run: Run) => void }} */ {
+  /** @type {{ run: Run, ref: string, sha: string, tier: string, branch: string, deadline: number, onVerdict?: (v: any, run: Run) => void, reran?: boolean }} */ {
     run,
     ref,
     sha,
@@ -292,12 +316,13 @@ async function awaitRun(
     branch,
     deadline,
     onVerdict,
+    reran: resumed = false,
   },
 ) {
   let failures = 0;
-  let reran = false;
+  let reran = resumed;
   // After a rerun, the old attempt's completed state and verdict don't count.
-  let minAttempt = 0;
+  let minAttempt = resumed ? (run.attempt ?? 1) + 1 : 0;
   const followed = new Set([run.databaseId]);
   for (;;) {
     const r = io.gh(["run", "view", String(run.databaseId), "--json", "status,conclusion,url,attempt"]);
@@ -337,13 +362,13 @@ async function awaitRun(
         }
         if (!verdict) return unknown(io, "the run left no verdict");
         if (verdict.commit !== sha) return unknown(io, "the verdict is for another commit");
+        if (failsUnnamed(verdict)) {
+          // Loaded at use: job-causes.mjs imports this module.
+          const { readInfra } = await import("./job-causes.mjs");
+          verdict = readInfra(io, verdict, run.databaseId);
+        }
         for (const line of verdictLines(verdict)) io.log(line);
-        const rerun =
-          verdict.kind === "infra" && !reran
-            ? (io.log(`infra: rerunning the failed jobs of run ${run.databaseId} once`),
-              io.gh(["run", "rerun", String(run.databaseId), "--failed"]).ok)
-            : false;
-        if (rerun) {
+        if (verdict.kind === "infra" && !reran && rerunFailed(io, run)) {
           reran = true;
           minAttempt = (state.attempt ?? 1) + 1;
         } else {
@@ -352,7 +377,8 @@ async function awaitRun(
           writeCommitStatus(io, verdict, run.url);
           recordVerdict(io, { branch, tier, sha, verdict, reran });
           onVerdict?.(verdict, run);
-          if (!deleteRef(io, ref, sha)) io.log(`could not delete ${ref}; ${toolCmd.prd} tidy lists it`);
+          if (!resumed && !deleteRef(io, ref, sha))
+            io.log(`could not delete ${ref}; ${toolCmd.prd} tidy lists it`);
           return exitFor(verdict.kind);
         }
       }
@@ -363,6 +389,20 @@ async function awaitRun(
     }
     await io.sleep(io.pollMs);
   }
+}
+
+/**
+ * Rerun the failed jobs of a finished run whose verdict is infra, and wait for the result,
+ * as requestRun does; still infra, it stays so. Null when the rerun couldn't be started.
+ * @param {{ run: Run, tier: string, branch: string, waitMin: number, onVerdict?: (v: any, run: Run) => void }} request
+ * @param {Io} io
+ * @returns {Promise<number | null>}
+ */
+export async function rerunInfra({ run, tier, branch, waitMin, onVerdict }, io) {
+  if (!rerunFailed(io, run)) return null;
+  const deadline = io.now() + waitMin * 60_000;
+  const ref = run.headBranch ?? ciTiers().ciRefName(tier, branch);
+  return awaitRun(io, { run, ref, sha: run.headSha, tier, branch, deadline, onVerdict, reran: true });
 }
 
 /** A run on REF for SHA not in SEEN, polled for up to START_WAIT_MS; undefined when none starts. */

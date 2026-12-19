@@ -1,6 +1,7 @@
 // ci-gate.mjs: part of `ci` (ci.mjs has the map). `ci gate`, the landing
 // gate: the verdict that still vouches for the tip, a run requested when there is
-// none, blame when it's needed, then the decision (the pure rules are gate.mjs).
+// none (an infra verdict found there gets one rerun first), blame when it's needed,
+// then the decision (the pure rules are gate.mjs).
 // The trunk is the config's branches.trunk, read once per command.
 import { toolCmd } from "../loops/config/config.ts";
 import { writeFileSync } from "node:fs";
@@ -13,9 +14,11 @@ import {
   findTrunkVerdict,
   findVerdict,
   requestRun,
+  rerunInfra,
   unknown,
   verdictLines,
 } from "./ci-runs.mjs";
+import { readInfra } from "./job-causes.mjs";
 import {
   carries,
   decideGate,
@@ -135,6 +138,7 @@ export async function gate(
   const trunk = trunkBranch();
   let { verdict, run } = found;
   const { carried, need, vouched } = found;
+  if (run) verdict = readInfra(io, verdict, run.databaseId);
   if (found.why) io.log(found.why);
   // The walk stops at the verdict's commit, so each refresh it passed is newer.
   const crossed = verdict && !carried ? refreshes : [];
@@ -156,21 +160,25 @@ export async function gate(
     io.log(`no ${need} verdict for ${sha.slice(0, 8)}: the landing will request one`);
     return EXIT.unknown;
   }
+  const onVerdict = (/** @type {any} */ v, /** @type {Run} */ r) => {
+    verdict = v;
+    run = r;
+  };
+  /** @type {number | null} */ let code = null;
+  // An infra verdict found here proved nothing: one rerun of its failed jobs in place of
+  // refusing on it, or a fresh run when GitHub won't rerun it (RISA-4199).
+  if (verdict?.kind === "infra" && run && !peek) {
+    for (const line of verdictLines(verdict)) io.log(line);
+    const { tier: at } = verdict;
+    verdict = null;
+    code = await rerunInfra({ run, tier: at, branch, waitMin, onVerdict }, io);
+    if (code === null) io.log("infra: the rerun could not be started");
+  }
   if (!verdict) {
-    io.log(`no ${need} verdict for ${sha.slice(0, 8)}: requesting one`);
-    const code = await requestRun(
-      {
-        tier: need,
-        branch,
-        sha,
-        waitMin,
-        onVerdict: (v, r) => {
-          verdict = v;
-          run = r;
-        },
-      },
-      io,
-    );
+    if (code === null) {
+      io.log(`no ${need} verdict for ${sha.slice(0, 8)}: requesting one`);
+      code = await requestRun({ tier: need, branch, sha, waitMin, onVerdict }, io);
+    }
     if (!verdict) {
       io.log(`no verdict came back. Retry: ${toolCmd.prd} ci run ${need} --ref ${branch} --wait`);
       return code || EXIT.unknown;

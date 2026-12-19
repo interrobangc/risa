@@ -75,6 +75,16 @@ describe("jobCauses", () => {
     expect(jobCauses(io, 9, ["test"])).toEqual([{ job: "test", setup: "Run pnpm/action-setup@abc" }]);
   });
 
+  it("names a service image that couldn't be pulled as setup", () => {
+    const steps = [
+      step("Set up job"),
+      step("Initialize containers", "failure", 2),
+      step("Run x", "skipped", 3),
+    ];
+    const { io } = ghWith([{ databaseId: 5, name: "test (5)", conclusion: "failure", steps }]);
+    expect(jobCauses(io, 9, ["test"])).toEqual([{ job: "test", setup: "Initialize containers" }]);
+  });
+
   it("reads a test step's failure from the job's log", () => {
     const { io, calls } = ghWith(
       [
