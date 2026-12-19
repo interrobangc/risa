@@ -153,7 +153,6 @@ import {
   isSessionName,
   liveDirRefusal,
   liveState,
-  pendingPid,
   processOf,
   readRecord,
   writeRecord,
@@ -180,45 +179,6 @@ export const headlessSettingsFile = (dir: string, name: string): string => {
   if (!isSessionName(name)) throw new Error(`not a session name: ${name}`);
   return join(dir, ".headless", `${name}.settings.json`);
 };
-
-/**
- * Whether the headless launch LAUNCHID of NAME is still in flight (RISA-3063): its session may
- * already run while its record isn't written (session.sh writes it only once launch has seen
- * the agents row). True while a live wrapper holds NAME's start claim (sessions.ts pendingPid)
- * and NAME's settings file carries LAUNCHID: the session's own launch, never a later one's. No
- * settings file is no launch; one that can't be read or parsed is said on WARN and read as none.
- */
-export function launchInFlight(
-  dir: string,
-  name: string,
-  launchId: string,
-  {
-    warn = (l: string) => console.error(l),
-    procOf = processOf,
-    now = Date.now(),
-  }: { warn?: (line: string) => void; procOf?: typeof processOf; now?: number } = {},
-): boolean {
-  if (!launchId || pendingPid(dir, name, procOf, now) === null) return false;
-  const file = headlessSettingsFile(dir, name);
-  let text: string;
-  try {
-    text = readFileSync(file, "utf8");
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException)?.code === "ENOENT") return false;
-    warn(
-      `headless: can't read ${file}: ${(e as Error)?.message ?? e}; no launch of ${name} taken as in flight`,
-    );
-    return false;
-  }
-  try {
-    return JSON.parse(text)?.env?.RISA_SESSION_ID === launchId;
-  } catch (e) {
-    warn(
-      `headless: ${file} isn't JSON (${(e as Error)?.message ?? e}); no launch of ${name} taken as in flight`,
-    );
-    return false;
-  }
-}
 
 /** The kinds as words: `backlog, inbox, … and helper` (all of them). */
 export const kindsWords = (kinds: readonly string[] = HEADLESS_KINDS): string =>
@@ -380,8 +340,6 @@ function launch(name: string, kind: string, display: string, rest: string[]) {
   const settings = acceptingInbox(settingsFor(kind, base, env));
   const refusal = liveDirRefusal(dir);
   if (refusal) throw new Error(refusal);
-  // Before --bg: its launchId tells the session's own first wait its launch is in flight
-  // until session.sh writes the record (launchInFlight, RISA-3063).
   const file = headlessSettingsFile(dir, name);
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`);
