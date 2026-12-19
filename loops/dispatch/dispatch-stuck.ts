@@ -46,7 +46,7 @@
 // job of its topic (RISA-1469: a slice's check under `risa job` runs outside both
 // sessions' process trees; topicJob says which job is its, liveJobs reads a record
 // whose runner is gone as lost, so a stale one doesn't count). And no open question
-// of its topic (anyone's, the context question too). A slice of its topic counts as
+// of its topic (anyone's, the context question too; one marked `blocks: no` explains no wait). A slice of its topic counts as
 // active (RISA-2643, RISA-3002) when any heartbeat of a live `slice-<topic>-<n>`, its
 // own or its agents', moved inside the limit, its own has an unfinished Agent call whose
 // agent's did, or a background command of it still runs. A topic its backlog row holds
@@ -456,8 +456,8 @@ export type StuckAction =
   | { type: "report"; key: string; sessions: string[]; text: string };
 
 /**
- * Whether an ask holds TOPIC for the stall watch (asks.ts holdsTopic: an unwaited card does
- * not), other than its own stuck question EXCEPT. Pure.
+ * Whether an ask holds TOPIC for the stall watch (asks.ts holdsTopic: an unwaited card and a
+ * question marked `blocks: no` don't), other than its own stuck question EXCEPT. Pure.
  */
 export const topicHeld = (asks: any[], topic: string, except?: string) =>
   asks.some((a) => a.topic === topic && a.id !== except && holdsTopic(a));

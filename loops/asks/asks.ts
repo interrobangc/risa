@@ -411,9 +411,13 @@ export const isLateCard = (ask: Ask): boolean =>
   !ask.doneAt &&
   String(ask.answer ?? "").trim() !== AS_CARDED;
 
-/** A question that holds its topic: one awaiting its answer, less a card filed `unwaited`. */
+/**
+ * A question that holds its topic: one awaiting its answer and marked `now` or `soon`. One marked
+ * `no` holds only the items that wait on it (`waits=a<n>`: blocked, so in no waiting count;
+ * RISA-4676). A card holds it whatever its mark, unless filed `unwaited`.
+ */
 export const holdsTopic = (ask: Ask): boolean =>
-  awaitsAnswer(ask) && !(ask.card === true && ask.unwaited === true);
+  awaitsAnswer(ask) && (ask.card === true ? ask.unwaited !== true : blocksOf(ask) !== "no");
 
 /**
  * Still shown to the user: an awaiting question, an undismissed report or defaulted question,

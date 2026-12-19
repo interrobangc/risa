@@ -50,7 +50,7 @@
 //      with it (that topic reserves them against later rows, RISA-2041), no
 //      `alone` topic runs (and nothing runs when it is the `alone` one), and
 //      it has no open question (one awaiting an answer; a defaulted one
-//      doesn't count). Never while a planner session for it is live in its
+//      doesn't count, nor one marked `blocks: no`, RISA-4676). Never while a planner session for it is live in its
 //      checkout (the record plan-<topic>), nor while a plan/<topic> branch worktree exists (a repo topic's,
 //      or a planner's from before the draft flag: it delays the start until `rm` or tidy
 //      removes it). A detached plan checkout alone blocks nothing. A `draft` row
@@ -120,7 +120,7 @@
 // other, as plain text (`loops/sessions/session` and
 // `loops/sessions/session.sh`); a topic with no hot files collides with nothing.
 
-import { fromHere, holdsTopic, isLateCard } from "../asks/asks.ts";
+import { awaitsAnswer, fromHere, holdsTopic, isLateCard } from "../asks/asks.ts";
 import { NEVER_HOT, branchKinds, liveHot, toolCmd } from "../config/config.ts";
 import { WORK_VAR } from "../config/machine.ts";
 import { URGENT_TOPIC, hotfixLanes, loneUrgent, strandedClaims, urgentWaiting } from "./urgent-hotfix.ts";
@@ -210,6 +210,8 @@ export type PickAsk = {
   kind: string;
   topic: string;
   session?: string | null;
+  /** How blocking it is (asks.ts blocksOf): `now`, `soon` or `no`; none reads `now`. */
+  blocks?: string | null;
   /** Whether it takes its recommended answer at its time (`--defaults`); false: it waits (`--waits`). */
   defaults?: boolean;
   askedAt?: string | null;
@@ -428,11 +430,15 @@ export function spentRow(row: PickRow, worktrees: PickWorktree[] = []): boolean 
 
 /**
  * The asks that hold a topic (the pick's questionOf; landing/land-idle.ts's too): questions that
- * await an answer (a defaulted one has its answer), less a card filed unwaited (asks.ts
- * holdsTopic) and the keep-alive's own.
+ * await an answer (a defaulted one has its answer), less one marked `blocks: no`, a card filed
+ * unwaited (asks.ts holdsTopic) and the keep-alive's own. The dispatcher's own holds whatever its
+ * mark: let through, the pick would file it again each tick.
  */
 export const openQuestions = <A extends { kind?: string; session?: string | null }>(asks: A[]): A[] =>
-  asks.filter((a) => holdsTopic(a as unknown as Ask) && a.session !== KEEP_SESSION);
+  asks.filter((a) => {
+    const ask = a as unknown as Ask;
+    return a.session === DISPATCH_SESSION ? awaitsAnswer(ask) : a.session !== KEEP_SESSION && holdsTopic(ask);
+  });
 
 /** The topics running in FACTS: a prd/ worktree's, or a row whose state is `running`. */
 export function runningTopics(facts: PickFacts): Set<string> {
@@ -746,7 +752,7 @@ export function pick(facts: PickFacts): Pick {
       ? `the work switch is off (${facts.work.why}; ${WORK_VAR}=1 turns it on for one process)`
       : null;
 
-  // An open question is one that awaits an answer: a defaulted one has its answer.
+  // An open question is one that awaits an answer and holds its topic: a defaulted one has its answer.
   const asks = openQuestions(facts.asks ?? []);
   // A late card (asks.ts isLateCard) holds its row from starting until a replan or a dismissal.
   const lateOf = (topic: string): PickAsk | undefined =>
