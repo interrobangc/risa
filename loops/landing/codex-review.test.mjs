@@ -298,6 +298,24 @@ describe("codex-review verdict", () => {
     expect(verdict(pr).state).toBe("clean");
   });
 
+  // RISA-4209: Codex left its 👀 on after its clean verdict, and --wait polled until its timeout.
+  it("is clean when Codex's 👀 is older than its verdict on the head, waiting when newer or undated", () => {
+    const eyed = (name, createdAt) => {
+      const pr = fixture(name);
+      pr.reactions.nodes.push({
+        content: "EYES",
+        createdAt,
+        user: { login: "chatgpt-codex-connector[bot]" },
+      });
+      return verdict(pr);
+    };
+    expect(eyed("clean", "2026-11-21T04:21:37Z")).toMatchObject({ state: "clean", reviewingSha: null });
+    expect(eyed("clean", "2026-11-21T04:30:00Z")).toMatchObject({ state: "waiting", reviewingSha: FIXED });
+    expect(eyed("clean", undefined).state).toBe("waiting");
+    // The verdict (and its 👍) is newer than the 👀, but on the commit before the head.
+    expect(eyed("stale", "2026-11-21T04:21:37Z")).toMatchObject({ state: "waiting", reviewedSha: FIXED });
+  });
+
   it("accepts the full GraphQL response as well as the pullRequest node", () => {
     expect(verdict({ data: { repository: { pullRequest: fixture("clean") } } }).state).toBe("clean");
   });
