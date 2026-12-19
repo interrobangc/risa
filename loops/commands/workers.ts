@@ -400,7 +400,8 @@ export function selfOf(pid: number, table: { pid: number; ppid: number }[]) {
  *   progress is read (default: all; the rest have no branch, commit or changes). A watch
  *   reads its own topic's alone (RISA-3417): git in every worktree under .loops, a just-made
  *   one's first status refreshing its whole index, cost a reading minutes. `read`: the
- *   worktrees read already, by folder (readProgress).
+ *   worktrees read already, by folder (readProgress). `sessions`: those whose heartbeats are
+ *   read at all (default: all; readHeartbeats's, RISA-4561).
  */
 export function workerFacts({
   loops,
@@ -414,6 +415,7 @@ export function workerFacts({
   only = () => true,
   progress = () => true,
   read = new Map(),
+  sessions,
 }: {
   loops: string;
   sessionsDir: string;
@@ -426,6 +428,7 @@ export function workerFacts({
   only?: (name: string) => boolean;
   progress?: (name: string) => boolean;
   read?: Map<string, Progress>;
+  sessions?: (name: string) => boolean;
 }) {
   const worktrees: Parameters<typeof factsOf>[0]["worktrees"] = [];
   try {
@@ -447,7 +450,7 @@ export function workerFacts({
   const procs = processes ?? (worktrees.length ? processCwds() : []);
   return factsOf({
     worktrees,
-    heartbeats: readHeartbeats(heartbeatDirOf(sessionsDir), live),
+    heartbeats: readHeartbeats(heartbeatDirOf(sessionsDir), live, { sessions }),
     leases: readLeases(leaseRoot, { browserRoot }),
     processes: procs,
     self: selfOf(process.pid, procs),

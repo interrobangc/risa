@@ -42,23 +42,29 @@ export function containment(run: BacklogRun, fetch: boolean): Status {
   // The remote copies there are, in one read per command, made only when an item's commit is
   // looked up (RISA-3645); a fetch reads them again.
   const ref = (b: string): string => {
-    run.remoteSeen ??= new Set(
+    run.remoteSeen ??= new Map(
       (
         run.tryGit(
           mainCheckout,
           "for-each-ref",
-          "--format=%(refname)",
+          "--format=%(refname) %(objectname)",
           `refs/remotes/${REMOTE}/staging`,
           `refs/remotes/${REMOTE}/main`,
         ) ?? ""
-      ).split("\n"),
+      )
+        .split("\n")
+        .map((l): [string, string] => [l.split(" ")[0] ?? "", l.split(" ")[1] ?? ""]),
     );
     return run.remoteSeen.has(`refs/remotes/${REMOTE}/${b}`) ? `${REMOTE}/${b}` : b;
   };
   const refs: Record<string, string> = {};
   const refOf = (b: Branch): string => (refs[b] ??= b === "dev" ? TRUNK : ref(b));
-  const reach: Record<string, Set<string>> = {};
+  const reach: Record<string, Set<string> | undefined> = {};
+  /** The commits of each list read, by its tip: rev-list prints that first. */
+  const byTip = new Map<string, Set<string>>();
   const reachable = (r: string): Set<string> => {
+    // A remote copy at a tip already listed (the trunk's, once pushed) holds the same commits.
+    reach[r] ??= byTip.get(run.remoteSeen?.get(`refs/remotes/${r}`) ?? "");
     if (!reach[r]) {
       let out = "";
       try {
@@ -66,7 +72,9 @@ export function containment(run: BacklogRun, fetch: boolean): Status {
       } catch {
         // no such branch here: it contains nothing
       }
-      reach[r] = new Set(out.split("\n").filter(Boolean));
+      const shas = out.split("\n").filter(Boolean);
+      reach[r] = new Set(shas);
+      if (shas[0]) byTip.set(shas[0], reach[r]);
     }
     return reach[r];
   };

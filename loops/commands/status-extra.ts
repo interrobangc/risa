@@ -17,7 +17,9 @@
 // (~/.risa/services.json), after a `services: <problem>` line per problem. Its serve
 // warnings (config/service-serve.ts) go under each service's line, or `serve: unknown (...)`
 // once at the end; nothing when it runs none. Their health checks share SERVICES_HEALTH_MS.
-// Ended sessions older than a day are left out to keep the list short. The parts run
+// Ended sessions older than a day are left out to keep the list short; under
+// RISA_STATUS_ENDED=count (`status`, unless `--ended`) the day's are one count line. The parts of
+// one child share one read of the records and their liveness (sessionPass, RISA-4561). The parts run
 // one after another in one child process (RISA-4457): one still running at its bound
 // (RISA_STATUS_BOUND seconds, 15 by default) is killed and prints
 // `status: <part> skipped after <n>s` in its place, and the rest run in a fresh child (RISA-1031).
@@ -35,7 +37,9 @@
 // `--into DIR` (RISA-4483, the full `status`) runs the parts ls.sh once started a Node each for in
 // the same child, and writes each text to its file in DIR (INTO_FILES) for ls.sh to print in its
 // place: the holds, the parts above (`extra`), the usage, the notices, the CI verdicts
-// (RISA_STATUS_BRANCHES's, one a line) and the load gate.
+// (RISA_STATUS_BRANCHES's, one a line) and the load gate. ls.sh starts it
+// before its worktree table (RISA-4558): TABLE_PARTS wait, unbounded, for the line `go` on stdin, which
+// says the table is read; stdin ended without it (ls.sh is gone) ends the child with them unrun.
 //
 //   node status-extra.ts [--short "<counts>" | --json | --into <dir>]
 //                              RISA_SESSIONS_DIR and RISA_ASKS_DIR name the folders;
@@ -78,7 +82,7 @@ import {
 } from "../dispatch.mjs";
 import { branchKind, readData, usualTime } from "../cost/metrics.ts";
 import { pendingPart } from "../sessions/session-requests.ts";
-import { liveState, readRecords, recordLive } from "../sessions/sessions.ts";
+import { type LiveState, liveState, passProbe, readRecords } from "../sessions/sessions.ts";
 import { linkPart } from "../landing/link-check.ts";
 import { jobState, readRecords as readJobs, runnerAlive } from "../dispatch/job.ts";
 import { live as liveWait } from "../dispatch/job-watch.ts";
@@ -92,6 +96,27 @@ import { serviceLine, stateOf } from "../config/service-state.ts";
 
 /** A session record as readRecords names it. */
 type Recorded = { name: string; record: Record<string, any> };
+
+/** The session records of a folder, read once, and each one's liveness. */
+export type SessionPass = { records: Recorded[]; stateOf: (record: Recorded["record"]) => LiveState };
+
+/**
+ * SESSIONSDIR's records with one `ps` for all their pids (passProbe, RISA-4561), each record's
+ * state read on first ask and kept, so parts sharing the pass ask ps and the daemon once. A read
+ * that fails stays `unknown`, never gone (RISA-2803).
+ */
+export function sessionPass(sessionsDir: string, now = Date.now()): SessionPass {
+  const records: Recorded[] = readRecords(sessionsDir);
+  let probe: ReturnType<typeof passProbe> | undefined;
+  const states = new Map<Recorded["record"], LiveState>();
+  const stateOf = (record: Recorded["record"]) => {
+    const known =
+      states.get(record) ?? liveState(record, { now, probe: (probe ??= passProbe(records, now)) });
+    states.set(record, known);
+    return known;
+  };
+  return { records, stateOf };
+}
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** How much of the dispatcher's log's end is read for its last entry. */
@@ -240,21 +265,32 @@ export function statusParts(
 
 /**
  * The sessions part: "" when there are none. An ended record is never probed (its
- * pid may be anyone's now).
+ * pid may be anyone's now). COUNTENDED: those ended in the last day as one count line, not a row each;
+ * a dead one with no readable end keeps its row.
  */
 export function sessionsPart(
   sessionsDir: string,
-  { now = Date.now(), live }: { now?: number; live?: (record: any) => boolean } = {},
+  {
+    now = Date.now(),
+    live,
+    pass = sessionPass(sessionsDir, now),
+    countEnded = false,
+  }: { now?: number; live?: (record: any) => boolean; pass?: SessionPass; countEnded?: boolean } = {},
 ) {
-  const isUp = live ?? ((r: any) => recordLive(r, { now }));
+  const isUp = live ?? ((r: any) => pass.stateOf(r).state !== "dead");
   const out = [];
 
   const rows: string[][] = [];
-  for (const { name, record } of readRecords(sessionsDir)) {
+  let counted = 0;
+  for (const { name, record } of pass.records) {
     const up = isUp(record);
     const since = Date.parse(record.started ?? "");
     const ended = Date.parse(record.ended ?? "");
     if (!up && !Number.isNaN(ended) && now - ended > DAY_MS) continue;
+    if (!up && countEnded && !Number.isNaN(ended)) {
+      counted++;
+      continue;
+    }
     rows.push([
       name,
       record.kind ?? "?",
@@ -271,9 +307,9 @@ export function sessionsPart(
         : "",
     ]);
   }
-  if (rows.length) {
+  if (rows.length || counted) {
     const w = [0, 1, 2, 3, 4].map((i) => Math.max(...rows.map((r) => r[i].length)));
-    out.push("SESSIONS (ended over a day ago left out)");
+    out.push(countEnded ? "SESSIONS" : "SESSIONS (ended over a day ago left out)");
     for (const r of rows)
       out.push(
         `${r
@@ -281,6 +317,7 @@ export function sessionsPart(
           .map((c, i) => c.padEnd(w[i]))
           .join("  ")}  ${r[5]}${r[6] ? `  ${r[6]}` : ""}`,
       );
+    if (counted) out.push(`${counted} ended in the last day (${toolCmd.prd} status --ended lists them)`);
     out.push("");
   }
   return out.length ? out.join("\n") + "\n" : "";
@@ -503,10 +540,13 @@ export function workersPart(input: Parameters<typeof workerRows>[0]): string {
   return `${lines.join("\n")}\n\n`;
 }
 
+/** What the workers are gathered with: PASS, the records' read another part made (default: its own). */
+type GatherOpts = { now?: number; env?: NodeJS.ProcessEnv; pass?: SessionPass };
+
 /**
  * The workers part, gathered (gatherWorkerRows). Any failure is no part.
  */
-export function gatherWorkers(sessionsDir: string, opts: { now?: number; env?: NodeJS.ProcessEnv } = {}) {
+export function gatherWorkers(sessionsDir: string, opts: GatherOpts = {}) {
   const input = gatherWorkerInput(sessionsDir, opts);
   return input ? workersPart(input) : "";
 }
@@ -515,7 +555,7 @@ export function gatherWorkers(sessionsDir: string, opts: { now?: number; env?: N
  * The workers part's rows, gathered: the worktrees in LOOPS, the heartbeats, leases and
  * processes, and the usual times from the logs; [] with none.
  */
-export function gatherWorkerRows(sessionsDir: string, opts: { now?: number; env?: NodeJS.ProcessEnv } = {}) {
+export function gatherWorkerRows(sessionsDir: string, opts: GatherOpts = {}) {
   const input = gatherWorkerInput(sessionsDir, opts);
   return input ? workerRows(input) : [];
 }
@@ -525,18 +565,19 @@ export function gatherWorkerRows(sessionsDir: string, opts: { now?: number; env?
  */
 function gatherWorkerInput(
   sessionsDir: string,
-  { now = Date.now(), env = process.env }: { now?: number; env?: NodeJS.ProcessEnv } = {},
+  { now = Date.now(), env = process.env, pass = sessionPass(sessionsDir, now) }: GatherOpts = {},
 ): Parameters<typeof workerRows>[0] | null {
   const loops = dirname(sessionsDir);
   const live: Map<number, string> = new Map();
-  const records = readRecords(sessionsDir).map(({ name, record }: Recorded) => {
-    const s = liveState(record, { now });
+  const records = pass.records.map(({ name, record }) => {
+    const s = pass.stateOf(record);
     // A headless session the daemon resumed runs under the daemon's pid (RISA-3329).
     return { name, record, live: s.state !== "dead", pid: s.state === "live" ? s.pid : record.pid };
   });
   for (const { name, pid, live: up } of records) if (up && pid) live.set(pid, name);
   const leaseRoot = env.RISA_LEASE_ROOT || join(loops, ".lease");
   const browserRoot = env.RISA_BROWSER_LEASES || undefined;
+  const names = new Set(live.values());
   // The process table only when it's needed: commands need a live session, workerFacts a worktree.
   const table = live.size ? processCwds() : undefined;
   const facts = workerFacts({
@@ -546,6 +587,7 @@ function gatherWorkerInput(
     browserRoot,
     processes: table,
     live: (session, pid) => live.get(pid) === session,
+    sessions: (name) => names.has(name),
     records,
     now,
     read: readProgress(env.RISA_STATUS_WORKTREES),
@@ -693,11 +735,15 @@ export function servicesPart({
  * folders (RISA_SESSIONS_DIR, RISA_ASKS_DIR) and the dispatcher's main checkout. A
  * failure is no part.
  */
-export const PARTS: Record<string, (env: NodeJS.ProcessEnv) => string> = {
+export const PARTS: Record<string, (env: NodeJS.ProcessEnv, pass?: () => SessionPass) => string> = {
   dispatcher: (env) => dispatcherPart(pathsOf(env.RISA_DISPATCH_MAIN || mainCheckout())),
-  sessions: (env) => sessionsPart(env.RISA_SESSIONS_DIR as string),
+  sessions: (env, pass) =>
+    sessionsPart(env.RISA_SESSIONS_DIR as string, {
+      pass: pass?.(),
+      countEnded: env.RISA_STATUS_ENDED === "count",
+    }),
   asks: (env) => asksPart(env.RISA_ASKS_DIR as string),
-  workers: (env) => gatherWorkers(env.RISA_SESSIONS_DIR as string, { env }),
+  workers: (env, pass) => gatherWorkers(env.RISA_SESSIONS_DIR as string, { env, pass: pass?.() }),
   watches: (env) => gatherWatches(env.RISA_SESSIONS_DIR as string, { env }),
   requests: (env) =>
     pendingPart(env.RISA_REQUESTS_DIR || join(dirname(env.RISA_SESSIONS_DIR as string), ".requests")),
@@ -711,10 +757,14 @@ export const PARTS: Record<string, (env: NodeJS.ProcessEnv) => string> = {
  */
 export function liveSessions(
   sessionsDir: string,
-  { now = Date.now(), live }: { now?: number; live?: (record: any) => boolean } = {},
+  {
+    now = Date.now(),
+    live,
+    pass = sessionPass(sessionsDir, now),
+  }: { now?: number; live?: (record: any) => boolean; pass?: SessionPass } = {},
 ) {
-  const isUp = live ?? ((r: any) => recordLive(r, { now }));
-  return readRecords(sessionsDir).filter(({ record }: Recorded) => isUp(record)).length;
+  const isUp = live ?? ((r: any) => pass.stateOf(r).state !== "dead");
+  return pass.records.filter(({ record }) => isUp(record)).length;
 }
 
 /**
@@ -742,14 +792,15 @@ export function stuckPart(stateFile: string, { now = Date.now() }: { now?: numbe
  * The parts only `status --short` prints, gathered as PARTS' are.
  */
 export const SHORT_PARTS: Record<string, Part> = {
-  live: (env) => `sessions live: ${liveSessions(env.RISA_SESSIONS_DIR as string)}\n`,
+  live: (env, pass) =>
+    `sessions live: ${liveSessions(env.RISA_SESSIONS_DIR as string, { pass: pass?.() })}\n`,
   stuck: (env) => stuckPart(pathsOf(env.RISA_DISPATCH_MAIN || mainCheckout()).state),
   watchdog: (env) => watchdogPart(env),
   "short holds": async (env) => (await import("./status-holds.ts")).holdsPart(env, true),
 };
 
-/** A part: its text, gathered from the environment. */
-type Part = (env: NodeJS.ProcessEnv) => string | Promise<string>;
+/** A part: its text, gathered from the environment and, when given, its child's one read of the sessions. */
+type Part = (env: NodeJS.ProcessEnv, pass?: () => SessionPass) => string | Promise<string>;
 
 /**
  * The parts only the full `status` prints (`--into`, RISA-4483), each a Node of its own before.
@@ -788,6 +839,9 @@ export const INTO_FILES: Record<string, string[]> = {
   ci: ["CI"],
   gate: ["load gate"],
 };
+
+/** The parts `--into` runs last, once ls.sh's table is read: the workers, and the sessions, whose read they share. */
+const TABLE_PARTS = ["sessions", "workers"];
 
 /**
  * The least bound, in seconds, of a part that may write (the holds' read files the backlog's
@@ -887,11 +941,16 @@ const partsOf = (name: string): Record<string, Part> | undefined =>
   [PARTS, SHORT_PARTS, JSON_PARTS, FULL_PARTS].find((p) => Object.hasOwn(p, name));
 
 /**
- * One part's text, or "" when it fails (no git, an unreadable store).
+ * One part's text, or "" when it fails (no git, an unreadable store). PASS gives the sessions'
+ * shared read (by default each part makes its own).
  */
-export async function partText(name: string, env: NodeJS.ProcessEnv = process.env): Promise<string> {
+export async function partText(
+  name: string,
+  env: NodeJS.ProcessEnv = process.env,
+  pass?: () => SessionPass,
+): Promise<string> {
   try {
-    return (await partsOf(name)?.[name]?.(env)) ?? "";
+    return (await partsOf(name)?.[name]?.(env, pass)) ?? "";
   } catch {
     return "";
   }
@@ -908,7 +967,9 @@ export const skippedLine = (name: string, secs: number) => `status: ${name} skip
  * it goes too) and prints skippedLine instead, and the parts after it run in a fresh child
  * (RISA-1031), as they do when a part ends its child.
  *   names: the parts to run (names of any part set), PARTS' by default
- *   started: told each part's name and its child's pid as the child starts it (for tests)
+ *   started: told each part's name and its child's pid as the child starts it
+ *   late: the last of NAMES, which wait for a `go` line on the file descriptor STDIN; no part's
+ *   bound runs meanwhile. STDIN ended without one leaves them empty
  * @returns the parts in NAMES' order
  */
 export async function boundedParts(
@@ -918,6 +979,8 @@ export async function boundedParts(
     script?: string;
     names?: string[];
     started?: (name: string, pid: number) => void;
+    late?: string[];
+    stdin?: number;
   } = {},
 ): Promise<string> {
   return (await boundedTexts(opts)).join("");
@@ -925,16 +988,28 @@ export async function boundedParts(
 
 /**
  * The child's own lines: `{"start":name,"pid"}` as a part starts, `{"name","text"}` once it has
- * printed. Run by `--parts a,b,…`.
+ * printed; `{"wait":true}` before the first of LATE, which waits for GO, and `{"gone":true}`, the end,
+ * when that is false. Run by `--parts a,b,…`, with `--late c,…`.
  */
 async function runParts(
   names: string[],
   write: (line: string) => void,
   env: NodeJS.ProcessEnv = process.env,
+  late: string[] = [],
+  go: () => boolean = () => true,
 ) {
+  let waited = false;
+  // Read when the first part asks, so it is that part's time.
+  let kept: SessionPass | undefined;
+  const pass = () => (kept ??= sessionPass(env.RISA_SESSIONS_DIR as string));
   for (const name of names) {
+    if (!waited && late.includes(name)) {
+      waited = true;
+      write(`${JSON.stringify({ wait: true })}\n`);
+      if (!go()) return write(`${JSON.stringify({ gone: true })}\n`);
+    }
     write(`${JSON.stringify({ start: name, pid: process.pid })}\n`);
-    write(`${JSON.stringify({ name, text: await partText(name, env) })}\n`);
+    write(`${JSON.stringify({ name, text: await partText(name, env, pass) })}\n`);
   }
 }
 
@@ -953,6 +1028,23 @@ function writeAll(line: string) {
   }
 }
 
+/** Waits for a whole line on stdin: whether it is `go`; false when stdin ends first. */
+function goLine(): boolean {
+  const byte = Buffer.alloc(1);
+  let line = "";
+  for (;;) {
+    try {
+      if (!readSync(0, byte, 0, 1, null)) return false;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EAGAIN") throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50); // fallback: a non-blocking stdin, nothing there yet
+      continue;
+    }
+    if (byte[0] === 10) return line === "go";
+    line += byte.toString("latin1");
+  }
+}
+
 /**
  * boundedParts' texts, one per name, not joined.
  */
@@ -962,7 +1054,11 @@ export async function boundedTexts({
   script = fileURLToPath(import.meta.url),
   names = Object.keys(PARTS),
   started,
+  late = [],
+  stdin,
 }: Parameters<typeof boundedParts>[0] = {}): Promise<string[]> {
+  /** A late part has begun: the `go` is read, so a fresh child waits for none. */
+  let released = !late.length;
   const texts = new Map<string, string>();
   const secondsOf = (name: string) => Math.max(bound, WRITER_BOUND_S[name] ?? 0);
   /** Runs TODO in one child; resolves once each has a text, a skipped one's included. */
@@ -972,9 +1068,10 @@ export async function boundedTexts({
       let current = todo[0];
       let over = false;
       let begun = false;
-      const child = spawn(process.execPath, [script, "--parts", todo.join(",")], {
+      const waits = released ? [] : ["--late", late.join(",")];
+      const child = spawn(process.execPath, [script, "--parts", todo.join(","), ...waits], {
         env,
-        stdio: ["ignore", "pipe", "ignore"],
+        stdio: [released ? "ignore" : (stdin ?? "ignore"), "pipe", "ignore"],
         detached: true,
       });
       const finish = () => {
@@ -1009,7 +1106,14 @@ export async function boundedTexts({
         while ((at = buf.indexOf("\n")) >= 0) {
           const line = buf.slice(0, at);
           buf = buf.slice(at + 1);
-          let msg: { start?: string; pid?: number; name?: string; text?: string };
+          let msg: {
+            wait?: boolean;
+            gone?: boolean;
+            start?: string;
+            pid?: number;
+            name?: string;
+            text?: string;
+          };
           try {
             msg = JSON.parse(line);
           } catch {
@@ -1018,10 +1122,13 @@ export async function boundedTexts({
           if (typeof msg.start === "string") {
             current = msg.start;
             begun = true;
+            if (late.includes(current)) released = true;
             clearTimeout(timer);
             timer = setTimeout(cut, secondsOf(current) * 1000);
             started?.(msg.start, Number(msg.pid));
-          } else if (typeof msg.name === "string") texts.set(msg.name, String(msg.text ?? ""));
+          } else if (msg.wait) clearTimeout(timer);
+          else if (msg.gone) begun = false;
+          else if (typeof msg.name === "string") texts.set(msg.name, String(msg.text ?? ""));
         }
       });
       child.on("error", finish);
@@ -1043,7 +1150,9 @@ if (isMain(import.meta.url)) {
     // The parts, one after another, for boundedTexts.
     const names: string[] = (process.argv[at + 1] ?? "").split(",").filter(Boolean);
     if (!names.length || !names.every((n: string) => partsOf(n))) process.exit(2);
-    await runParts(names, writeAll);
+    const last = process.argv.indexOf("--late");
+    const late = last > 0 ? (process.argv[last + 1] ?? "").split(",") : [];
+    await runParts(names, writeAll, process.env, late, goLine);
     process.exit(0); // a module a part loaded may hold the loop open (a connection, a timer)
   } else {
     const n = Number(process.env.RISA_STATUS_BOUND);
@@ -1066,8 +1175,26 @@ if (isMain(import.meta.url)) {
         holds: texts[texts.length - 1],
       });
     } else if (into > 0) {
-      const names = Object.values(INTO_FILES).flat();
-      const texts = await boundedTexts({ bound, names });
+      const all = Object.values(INTO_FILES).flat();
+      const names = [...all.filter((n) => !TABLE_PARTS.includes(n)), ...TABLE_PARTS];
+      let now = { name: "", pid: 0 };
+      // ls.sh exited early: its child goes too, but a part that may write ends first (its next
+      // line, to no reader, ends the child).
+      process.on("SIGTERM", () => {
+        try {
+          if (now.pid && !WRITER_BOUND_S[now.name]) process.kill(-now.pid, "SIGKILL");
+        } catch {
+          // fallback: the child has ended already, which is all this wants
+        }
+        process.exit(143);
+      });
+      const texts = await boundedTexts({
+        bound,
+        names,
+        late: TABLE_PARTS,
+        stdin: 0,
+        started: (name, pid) => void (now = { name, pid }),
+      });
       for (const [file, parts] of Object.entries(INTO_FILES))
         writeFileSync(
           join(process.argv[into + 1] ?? "", file),

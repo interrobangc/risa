@@ -114,8 +114,8 @@ export interface BacklogRun extends Loaded {
   replaying: Replaying | null;
   /** A queueing command's first run, which only checks its arguments: write() throws Checked. */
   checking: boolean;
-  /** The remote copies of staging and main containment found; only containment's own fetch drops it. */
-  remoteSeen: Set<string> | null;
+  /** The remote copies of staging and main containment found, each ref's sha; only containment's own fetch drops it. */
+  remoteSeen: Map<string, string> | null;
   /** With the setting, a command's first store read fetches; later ones read that copy. */
   storeFetched: boolean;
   /** A read-only command (prd list, RISA-1250): its first read takes the last fetched copy. */
