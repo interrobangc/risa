@@ -1,8 +1,9 @@
 // The dispatcher tick's backlog read (RISA-4473): what `backlog prd list --json --items
 // [--fetch] [--digest]` prints, read in the caller's process, with no node child. The steps
 // are the command's own: the filing queue filed first on the hub, then the rows and the items.
-// Its git calls (the store's fetch among them) stay children, each with its own limit, and
-// each hub call has the hub's.
+// Its git calls (the store's one fetch among them) stay children, each with its own limit. Its
+// hub calls run on this process's hub thread (hub-worker.ts, RISA-4562), each with the hub's
+// limit, on one connection closed as the read ends.
 import * as home from "./backlog-home.ts";
 import * as frozen from "./backlog-frozen.ts";
 import * as inboxCommands from "./inbox-commands.ts";
@@ -16,6 +17,7 @@ import { newRun } from "./backlog-context.ts";
 import { fileWaiting } from "./backlog-filing-queue.ts";
 import { hubErrorLine } from "./backlog-store-io.ts";
 import { withParseConfig } from "./parse-config.ts";
+import { heldHub } from "../loops/store/hub-worker.ts";
 import { listItems, listRows } from "./backlog-topics.ts";
 
 /**
@@ -35,6 +37,7 @@ export function tickRead(
   // MAIN's config, as the command run there finds it, not that of the folder the tick started in.
   const { config, path: configFile } = loadConfig({ path: configPath(env, main), env });
   const planning = planningStore(config) !== null;
+  const held = heldHub();
   try {
     const run = newRun(config, env, {
       configFile,
@@ -48,6 +51,11 @@ export function tickRead(
         frozen: planning ? { ...frozen, send } : null,
       },
     });
+    if (planning) {
+      // The URL is looked up at the first call: a project not on the hub needs none.
+      let call: typeof run.hub;
+      run.hub = (op, args) => (call ??= home.hubOf(config, env, undefined, held.call))(op, args);
+    }
     // The parsers on this config too, not the one the dispatcher started with (RISA-4578).
     return withParseConfig(config, () => {
       fileWaiting(run, { send, landed: null });
@@ -58,5 +66,7 @@ export function tickRead(
     const line = hubErrorLine(e, config);
     if (line) throw Object.assign(new Error(line, { cause: e }), { name: "HubDown", backlog: true });
     throw e;
+  } finally {
+    held.drop();
   }
 }
