@@ -126,6 +126,13 @@ dir=$loops/$name
 release_services() {
   node "$(dirname "$0")/../config/service-release.ts" "$main" "$dir" || echo "rm: couldn't release $name's service copies" >&2
 }
+# What a removal cut off just after the folder went can leave (RISA-4610): its service copies, its
+# slot and its recorded dev server.
+release_left() {
+  release_services
+  release_slot "$name"
+  serve_stop_recorded "$name" || true
+}
 gone=""
 if [[ -d $dir ]]; then
   # A removal cut off part way may have deleted the worktree's own .git link (RISA-4610): git puts it
@@ -141,10 +148,9 @@ if [[ -d $dir ]]; then
 elif git -C "$main" rev-parse --verify --quiet "refs/heads/$prd_prefix$name" >/dev/null; then
   gone=1 branch=$prd_prefix$name
   [[ -z $replan ]] || die "rm --replan: $name has no worktree at $dir (run \`$(tool_command prd) start $name\` first)"
-  [[ -n $registry ]] || die "rm: $name has no worktree at $dir, and with --no-registry there is nothing else to do"
+  [[ -n $registry ]] || { release_left; die "rm: $name has no worktree at $dir, and with --no-registry there is nothing else to do"; }
 else
-  release_services
-  serve_stop_recorded "$name" || true
+  release_left
   echo "no worktree at $dir" >&2; exit 1
 fi
 # A store topic's planner checkout, detached at the trunk (commands/new.sh plan, RISA-1280): no

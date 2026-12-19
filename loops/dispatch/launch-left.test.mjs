@@ -23,6 +23,8 @@ import {
   stubBin,
   useDispatchRepo,
 } from "./dispatch-fixture.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
+import { spawnGroup } from "../test-support/test-temp.mjs";
 import { REMOVAL_RETRY_MS } from "./launch-left.ts";
 
 useDispatchRepo();
@@ -50,28 +52,32 @@ beforeEach(() => {
 });
 afterEach(() => {
   for (const [f, text] of Object.entries(stubs)) writeFileSync(scripts(f), text);
-  if (existsSync(pidFile())) process.kill(Number(readFileSync(pidFile(), "utf8")), "SIGKILL");
 });
 
-/** A session.sh whose session comes up in the worktree, its daemon row too with ROW, and which then fails unrecorded. */
+/**
+ * A session.sh whose session comes up in plan-a's worktree, its daemon row too with ROW, and which
+ * then fails unrecorded. The session is this test's own process (spawnGroup), waiting for the folder.
+ */
 const launchLeavesSession = ({ row }) => {
   const claude = join(root, CLAUDE);
-  writeFileSync(claude, "setInterval(() => {}, 1000);\n");
-  const start = join(root, "start-left.mjs");
   writeFileSync(
-    start,
-    `import { spawn } from "node:child_process";
-import { writeFileSync } from "node:fs";
-const c = spawn(process.execPath, [${JSON.stringify(claude)}], { detached: true, stdio: "ignore" });
-writeFileSync(${JSON.stringify(pidFile())}, String(c.pid));
-if (${row}) writeFileSync(${JSON.stringify(join(stubBin, "claude-bg.row.json"))}, JSON.stringify({
-  pid: c.pid, id: "abcdef12", sessionId: "${SESSION_ID}", kind: "background", cwd: process.cwd(), startedAt: Date.now() }));
-c.unref();
+    claude,
+    `const fs = require("node:fs");
+const t = setInterval(() => {
+  if (!fs.existsSync(${JSON.stringify(join(state, "session.calls"))})) return;
+  clearInterval(t);
+  process.chdir(${JSON.stringify(join(loops, "plan-a"))});
+  if (${row}) fs.writeFileSync(${JSON.stringify(join(stubBin, "claude-bg.row.json"))}, JSON.stringify({
+    pid: process.pid, id: "abcdef12", sessionId: "${SESSION_ID}", kind: "background", startedAt: Date.now() }));
+  fs.writeFileSync(${JSON.stringify(pidFile())}, String(process.pid));
+  setInterval(() => {}, 1000);
+}, 20);
 `,
   );
+  spawnGroup("node", [claude], { stdio: "ignore", limit: scaledWait(120_000) / 1000 });
   writeFileSync(
     scripts("sessions/session.sh"),
-    `#!/usr/bin/env bash\necho "$*" >> "$STUB_STATE/session.calls"\nnode "${start}"\nexit 1\n`,
+    `#!/usr/bin/env bash\necho "$*" >> "$STUB_STATE/session.calls"\nuntil [[ -s "${pidFile()}" ]]; do sleep 0.05; done\nexit 1\n`,
   );
 };
 
@@ -145,7 +151,11 @@ describe("a removal cut off part way", () => {
     expect(existsSync(join(sessions, "plan-a.json"))).toBe(false);
   });
 
-  it("past the folder, clears git's entry and the record", () => {
+  it("past the folder, has rm release what is left, then clears git's entry and the record", () => {
+    writeFileSync(
+      scripts("commands/rm.sh"),
+      `#!/usr/bin/env bash\necho "$*" >> "$STUB_STATE/rm.calls"\necho "no worktree" >&2\nexit 1\n`,
+    );
     git(main, "worktree", "add", "-q", "-b", "plan/a", join(loops, "plan-a"), "dev");
     rmSync(join(loops, "plan-a"), { recursive: true });
     mkdirSync(sessions, { recursive: true });
@@ -162,6 +172,6 @@ describe("a removal cut off part way", () => {
     ok();
     expect(listed("plan-a")).toBe(false);
     expect(existsSync(join(sessions, "plan-a.json"))).toBe(false);
-    expect(existsSync(join(state, "rm.calls"))).toBe(false);
+    expect(calls("rm")).toEqual(["plan-a --no-registry"]);
   });
 });

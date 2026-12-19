@@ -42,6 +42,12 @@ export function adoptLaunched(
   return found.state;
 }
 
+const runRm = (p: Paths, bin: string, name: string, force = false) =>
+  run("bash", [releaseCommand(bin, "rm.sh"), name, "--no-registry", ...(force ? ["--force"] : [])], {
+    cwd: p.main,
+    timeout: Math.max(REMOVAL_TIMEOUT_MS, runLimit()),
+  });
+
 /**
  * Removes worktree NAME of a start that came to nothing (commands/rm.sh, the registry row left
  * alone), its record first marked `removing` and naming no pid: cut off part way, that is what a
@@ -68,11 +74,7 @@ export function removeStart(
     exit: undefined,
     removing: new Date(now).toISOString(),
   });
-  const gone = run(
-    "bash",
-    [releaseCommand(bin, "rm.sh"), name, "--no-registry", ...(force ? ["--force"] : [])],
-    { cwd: p.main, timeout: Math.max(REMOVAL_TIMEOUT_MS, runLimit()) },
-  );
+  const gone = runRm(p, bin, name, force);
   return gone.ok ? `${name} removed` : `removing ${name} ${resultOf(gone)}`;
 }
 
@@ -104,7 +106,14 @@ export function settleLeft(
         const bin = launchBin({ main: p.main, env });
         out(`  ${session}: its removal was cut off: ${removeStart(p, { kind, topic, name }, { bin, now })}`);
       } else if (removing) {
-        // Cut off past the folder: git's entry for it, if left, reads as a worktree still.
+        // Cut off past the folder: rm releases what is left of it (services, slot, dev server), then
+        // says there is no worktree. Cut off again, the record stays for the next try.
+        const r = runRm(p, launchBin({ main: p.main, env }), name);
+        if (r.code === null) {
+          out(`  ${session}: its removal was cut off past the worktree: ${resultOf(r)}`);
+          continue;
+        }
+        // Git's entry for it, if left, reads as a worktree still.
         const listed = execFileSync("git", ["-C", p.main, "worktree", "list", "--porcelain"], {
           encoding: "utf8",
           timeout: runLimit(),

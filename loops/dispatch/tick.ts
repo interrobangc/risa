@@ -1321,12 +1321,6 @@ function tickOnce(
         topic,
         managed: true,
         auto: true,
-        // An earlier run's process and end go too: a launch cut off before its record is known by
-        // a record that names no pid (launch-left.ts).
-        pid: undefined,
-        started: undefined,
-        ended: undefined,
-        exit: undefined,
         removing: undefined,
         headless: undefined,
         sessionId: undefined,
@@ -1367,6 +1361,13 @@ function tickOnce(
       }
       const why = (bg.err || bg.out).split("\n").pop() || `exit ${bg.code ?? "timeout"}`;
       // One cut off at its limit may have started its session first (RISA-4610): never removed under it.
+      // An earlier run's process and end go first: the record of a failed launch names no pid.
+      writeRecord(p.sessions, session, {
+        pid: undefined,
+        started: undefined,
+        ended: undefined,
+        exit: undefined,
+      });
       const left = adoptLaunched(p, session, name, out);
       if (left === "live") {
         clearFailed(session, kind, topic);

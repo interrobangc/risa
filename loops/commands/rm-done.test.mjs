@@ -753,6 +753,17 @@ describe.concurrent("an earlier removal cut off part way", () => {
     expect(existsSync(record)).toBe(false);
   });
 
+  it("past the folder, still gives its slot back", async (context) => {
+    const { run, main, loops, dir } = cut(context);
+    git(main, "worktree", "remove", "--force", dir);
+    const slot = join(loops, ".slots", "7");
+    mkdirSync(slot, { recursive: true });
+    writeFileSync(join(slot, "name"), "plan-cut\n");
+    const r = await run("commands/rm.sh", ["plan-cut", "--no-registry"]);
+    expect(r.stderr).toContain("no worktree");
+    expect(existsSync(slot)).toBe(false);
+  });
+
   it.for(
     /** @type {[string, (b: any) => void, { marked?: boolean }][]} */ ([
       ["an edit", (/** @type {any} */ b) => writeFileSync(join(b.dir, b.kept), "mine\n"), {}],
