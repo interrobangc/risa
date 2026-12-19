@@ -1,6 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { tickRead } from "../../backlog/tick-read.ts";
 import { stubBacklogRead } from "../test-support/backlog-read-stub.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
@@ -127,6 +128,31 @@ describe("a tick's node children (RISA-3725)", () => {
     expect(children.length).toBeLessThanOrEqual(2);
     expect(children.filter((f) => f.endsWith("/backlog.mjs"))).toEqual([]);
     expect(calls("backlog-reads")).toEqual(["fetch"]);
+  });
+});
+
+describe("a config change between two ticks (RISA-4578)", () => {
+  it("each read in one process takes its own config's id prefix and PRDs heading", () => {
+    const repo = testTempDir("dispatch-tick-config-");
+    runGroup("git", ["init", "-q", repo], { limit: 10 });
+    mkdirSync(join(repo, "plans"));
+    const own = JSON.parse(readFileSync(new URL("../fixture-project/risa.json", import.meta.url), "utf8"));
+    const env = { ...process.env, RISA_CONFIG: join(repo, "risa.json") };
+    /** The read with the config's prefix and heading set, the backlog written in their form. */
+    const read = (idPrefix, prdsHeading, topic) => {
+      const backlog = { ...own.backlog, idPrefix, prdsHeading };
+      const paths = { ...own.paths, backlog: "plans/backlog.md" };
+      writeFileSync(join(repo, "risa.json"), JSON.stringify({ ...own, backlog, paths }));
+      writeFileSync(
+        join(repo, "plans/backlog.md"),
+        `# Backlog\n\n${prdsHeading}\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n` +
+          `| \`${topic}\` | — | — | — | to write |\n\n## Items\n\n### ${idPrefix}-7 · bug · Plum jam\n\n- status: triaged\n- prd: ${topic}\n`,
+      );
+      const { rows, items } = tickRead(repo, { env });
+      return { rows: rows.map((r) => [r.topic, r.waitingIds]), items: items.map((i) => i.id) };
+    };
+    expect(read("PLUM", "## PRDs", "jam")).toEqual({ rows: [["jam", ["PLUM-7"]]], items: ["PLUM-7"] });
+    expect(read("PEAR", "## Topics", "tart")).toEqual({ rows: [["tart", ["PEAR-7"]]], items: ["PEAR-7"] });
   });
 });
 
