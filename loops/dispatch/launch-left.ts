@@ -51,8 +51,9 @@ const runRm = (p: Paths, bin: string, name: string, force = false) =>
 
 /**
  * Removes worktree NAME of a start that came to nothing (commands/rm.sh, the registry row left
- * alone), its record first marked `removing` and naming no pid: cut off part way, that is what a
- * later tick finishes it by.
+ * alone), its record naming no pid. rm marks it `removing` once past its refusals: cut off part way,
+ * that is what a later tick finishes it by. Only a forced removal (which may have no record yet) and
+ * a RESUMED one are marked here: an unforced first try's refusals must not read as rm's own deletions.
  */
 export function removeStart(
   p: Paths,
@@ -61,7 +62,8 @@ export function removeStart(
     topic,
     name,
     force = false,
-  }: { kind: "prd" | "plan"; topic: string; name: string; force?: boolean },
+    resumed = false,
+  }: { kind: "prd" | "plan"; topic: string; name: string; force?: boolean; resumed?: boolean },
   { bin, now }: { bin: string; now: number },
 ): string {
   writeRecord(p.sessions, `${kind}-${topic}`, {
@@ -73,7 +75,7 @@ export function removeStart(
     started: undefined,
     ended: undefined,
     exit: undefined,
-    removing: new Date(now).toISOString(),
+    removing: force || resumed ? new Date(now).toISOString() : undefined,
   });
   const gone = runRm(p, bin, name, force);
   return gone.ok ? `${name} removed` : `removing ${name} ${resultOf(gone)}`;
@@ -113,7 +115,9 @@ export function settleLeft(
         // A mark that doesn't parse is old.
         if (now - Date.parse(removing) < REMOVAL_RETRY_MS) continue;
         const bin = launchBin({ main: p.main, env });
-        out(`  ${session}: its removal was cut off: ${removeStart(p, { kind, topic, name }, { bin, now })}`);
+        out(
+          `  ${session}: its removal was cut off: ${removeStart(p, { kind, topic, name, resumed: true }, { bin, now })}`,
+        );
       } else if (removing) {
         // Cut off past the folder: rm releases what is left of it (services, slot, dev server), then
         // says there is no worktree. Cut off again, the record stays for the next try.

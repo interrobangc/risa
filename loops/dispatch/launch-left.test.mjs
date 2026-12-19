@@ -128,12 +128,31 @@ describe("a planner's launch that fails with its session up", () => {
 });
 
 describe("a removal cut off part way", () => {
-  /** rm.sh killed inside git's removal: a tracked file gone, the worktree and the record left. */
-  const cutOff = () =>
+  /** rm.sh killed inside git's removal: the record marked, a tracked file gone, the worktree left. */
+  const cutOff = () => {
+    const mark = new Date(T0 * 1000).toISOString();
     writeFileSync(
       scripts("commands/rm.sh"),
-      `#!/usr/bin/env bash\necho "$*" >> "$STUB_STATE/rm.calls"\nrm ".loops/$1/.gitignore"\nexit 1\n`,
+      `#!/usr/bin/env bash
+echo "$*" >> "$STUB_STATE/rm.calls"
+node -e 'const fs = require("fs"), f = process.argv[1];
+fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, "utf8")), removing: "${mark}" }))' ".loops/.sessions/$1.json"
+rm ".loops/$1/.gitignore"
+exit 1
+`,
     );
+  };
+
+  it("an unforced first try isn't marked before rm has made its own checks", () => {
+    writeFileSync(
+      scripts("commands/rm.sh"),
+      `#!/usr/bin/env bash\ncp ".loops/.sessions/$1.json" "$STUB_STATE/seen.json"\necho dirty >&2\nexit 1\n`,
+    );
+    toWrite("a");
+    ok(undefined, FAILS);
+    expect(JSON.parse(readFileSync(join(state, "seen.json"), "utf8")).removing).toBeUndefined();
+    expect(record("plan-a").removing).toBeUndefined();
+  });
 
   it("holds no other topic's plan, and a later tick finishes it unforced", () => {
     cutOff();
