@@ -43,7 +43,8 @@
 //   node slice-budget.ts [--main M] --say     one line for people (status)
 //   node slice-budget.ts [--main M] --json    the whole reading
 //   node slice-budget.ts [--main M] --claim S --state D [--hold SECS]
-//                                             the plain line, its state the claim's (held, ok, full)
+//                                             the plain line, its state the claim's (held, ok, full);
+//                                             with --keep S too, a claim taken is handed on as below
 //   node slice-budget.ts --release S --state D   S's claim given back (its start failed)
 //   node slice-budget.ts --refresh S --state D   S's claim, if any, holds from now (progress)
 //   node slice-budget.ts --keep S --state D      S's claim, if any, holds from now until S is live
@@ -549,7 +550,7 @@ if (isMain(import.meta.url)) {
     releaseClaim(state, release);
     process.exit(0);
   }
-  if (refresh && state) {
+  if (refresh && state && !claim) {
     refreshClaim(state, refresh, { untilLive });
     process.exit(0);
   }
@@ -603,6 +604,15 @@ if (isMain(import.meta.url)) {
       }
     };
     claimOnce();
+    // --claim with --keep: a claim taken is handed on in this one start (RISA-4573).
+    if (refresh && (s as ReturnType<typeof readSliceBudget> | null)?.state !== "full")
+      try {
+        refreshClaim(folder, refresh, { untilLive });
+      } catch (e) {
+        console.error(
+          `slice-budget.ts: couldn't hand on ${basename(refresh)}'s claim in ${folder}/.claims, which holds a slot until it expires: ${(e as Error).message}`,
+        );
+      }
   }
   if (!s) throw new Error("slice-budget.ts: no reading");
   if (mode === "--json") console.log(JSON.stringify(s));

@@ -38,6 +38,8 @@
 # own model (machine.ts inbox-model, never the record's, which may be an older default), no brief.
 # Before step 1 the arm's --check runs its checks (the folder outside any repository, no
 # CLAUDE.md, CLAUDE.local.md or AGENTS.md at or above it): one failing refuses, nothing ended.
+# The keeper's checkout, the model and the Node version it read go to the start, which runs
+# straight from that checkout (RISA_INBOX_FROM), so a rotation reads each once (RISA-4573).
 # The steps:
 #
 # 1. Marks the record (.loops/.sessions/<name>.json) rotating, making one for an
@@ -168,7 +170,7 @@ role=""
 managed=""
 [[ $rec_managed == true ]] && managed=1
 # An inbox successor starts through the inbox arm (RISA-4100): its checks before anything ends.
-inbox_args=()
+inbox_args=() inbox_keeper="" inbox_model="" inbox_node=""
 if [[ $kind == inbox ]]; then
   inbox_args=(--headless)
   [[ -z $rec_dir ]] || inbox_args+=(--dir "$rec_dir")
@@ -179,6 +181,10 @@ if [[ $kind == inbox ]]; then
     why=$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | tail -1)
     die "rotate-into: the inbox's start would fail (${why:-exit $code}); nothing was ended"
   fi
+  while IFS=$'\t' read -r mark key value; do
+    [[ $mark == inbox-check ]] || continue
+    case $key in keeper) inbox_keeper=$value ;; model) inbox_model=$value ;; node) inbox_node=$value ;; esac
+  done <<<"$out"
 fi
 # A background session's record at that pid: its end is headless.ts stop's, not a signal's.
 # Its pid is the record's, or the one the daemon moved it to (sessions.ts live resolves it).
@@ -332,7 +338,18 @@ start_fresh() {
 if [[ $kind == inbox ]]; then
   # The front door's inbox arm, from this checkout: the keeper hop, the inbox model and prompt,
   # its recorded directory checked again, then session.sh.
-  starter=(node "$bin/commands/cli.ts" inbox)
+  # --check's answers spare it the hop and the model's read; the records go where the hop puts them.
+  start_inbox() (
+    if [[ -n $inbox_keeper ]]; then
+      cd "$inbox_keeper" || exit 1
+      export RISA_INBOX_FROM=$main
+      [[ $inbox_keeper -ef $main ]] || export RISA_SESSIONS_DIR=$inbox_keeper/.loops/.sessions
+    fi
+    [[ -z $inbox_node ]] || export RISA_NODE_SEEN=$inbox_node
+    exec node "$bin/commands/cli.ts" inbox "$@"
+  )
+  [[ -z $inbox_model ]] || inbox_args+=(--model "$inbox_model")
+  starter=(start_inbox)
   start_fresh "${inbox_args[@]}"
 fi
 if [[ $kind == backlog ]]; then

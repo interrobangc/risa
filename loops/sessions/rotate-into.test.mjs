@@ -118,6 +118,23 @@ exit "$code"`;
     });
   };
 
+  /** A `node` first on PATH that logs LINE (a bash word) a start: its env, and the lines so far. */
+  const countNode = (/** @type {string} */ line) => {
+    const shim = join(root, "count-bin");
+    const log = join(root, "node-starts.log");
+    mkdirSync(shim, { recursive: true });
+    rmSync(log, { force: true });
+    writeFileSync(
+      join(shim, "node"),
+      `#!/usr/bin/env bash\necho "${line}" >>"${log}"\nexec "${process.execPath}" "$@"\n`,
+    );
+    chmodSync(join(shim, "node"), 0o755);
+    return {
+      env: { PATH: `${shim}:${env.PATH}` },
+      starts: () => readFileSync(log, "utf8").split("\n").filter(Boolean),
+    };
+  };
+
   /** A session.sh that keeps what it is handed (its arguments, folders), and fails with STUB_BG=fail. */
   const HANDED = `printf '%s\\n' "$@" >"$STUB_STATE/session-args"
 printf '%s\\n' "$PWD" "$RISA_SESSIONS_DIR" >"$STUB_STATE/session-at"
@@ -211,23 +228,11 @@ printf '%s\\n' "$PWD" "$RISA_SESSIONS_DIR" >"$STUB_STATE/session-at"
     // field, the model's field. Now: the record's facts, set, the end wait. prompt.sh's are its own.
     it("carries run-through over from the record, starting node at most three times itself (RISA-3719)", async () => {
       const { s, pid } = await seededPrd({ auto: true });
-      const shim = join(root, "count-bin");
-      const log = join(root, "node-starts.log");
-      mkdirSync(shim, { recursive: true });
-      rmSync(log, { force: true });
-      writeFileSync(
-        join(shim, "node"),
-        `#!/usr/bin/env bash\nps -o command= -p $PPID >>"${log}"\nexec "${process.execPath}" "$@"\n`,
-      );
-      chmodSync(join(shim, "node"), 0o755);
-      const r = runLine(`cd ${wt} && ${scripts("sessions/rotate-into.sh")} prd-w ${pid}`, {
-        PATH: `${shim}:${env.PATH}`,
-      });
+      const counted = countNode("$(ps -o command= -p $PPID)");
+      const r = runLine(`cd ${wt} && ${scripts("sessions/rotate-into.sh")} prd-w ${pid}`, counted.env);
       expect(r.status, r.stderr).toBe(0);
       await s.done;
-      const own = readFileSync(log, "utf8")
-        .split("\n")
-        .filter((l) => l.includes("rotate-into.sh"));
+      const own = counted.starts().filter((l) => l.includes("rotate-into.sh"));
       expect(own.length).toBeGreaterThan(0);
       expect(own.length).toBeLessThanOrEqual(3);
       expect(handed()).toEqual(startOf(["--auto"]));
@@ -514,19 +519,35 @@ echo "$*" >"$SLICE_STATE/prompt-args"
       await expectRefused(join(root, "held", "in"));
     });
 
-    it("starts a valid inbox folder's successor from the inbox keeper's checkout", async () => {
+    // RISA-4573: its check and its start each read the keeper, the model and, twice a front door,
+    // `node -v`: eight in all.
+    it("starts a valid inbox folder's successor from the inbox keeper's checkout, reading each setting once", async () => {
       writeFileSync(
         configFile(),
         `${JSON.stringify({ ...JSON.parse(saved), inbox: { repo: join(root, "store.git") } }, null, 2)}\n`,
       );
       const machine = join(root, "machine-inbox.json");
-      writeFileSync(machine, JSON.stringify({ repos: [{ path: keeper() }, { path: main }] }));
+      const repos = [{ path: keeper() }, { path: main }];
+      writeFileSync(machine, JSON.stringify({ repos, sessions: { inboxModel: "haiku" } }));
       const dir = join(root, "inbox-box");
       const { s, pid } = await liveInbox(dir);
-      const r = rotateInbox(pid, { RISA_MACHINE_CONFIG: machine });
+      const counted = countNode("$1 $2");
+      const r = rotateInbox(pid, { RISA_MACHINE_CONFIG: machine, ...counted.env });
       expect(r.status, r.stdout + r.stderr).toBe(0);
       expect((await s.done).code).toBe(143);
-      expect(handed().slice(0, 5)).toEqual(["inbox", "--kind", "inbox", "--headless", "--"]);
+      expect(handed().slice(0, 7)).toEqual([
+        "inbox",
+        "--kind",
+        "inbox",
+        "--headless",
+        "--",
+        "--model",
+        "haiku",
+      ]);
+      const starts = (/** @type {string} */ end) => counted.starts().filter((l) => l.trim().endsWith(end));
+      expect(starts("-v").length).toBeLessThanOrEqual(1);
+      expect(starts("home.ts inbox-repo")).toHaveLength(1);
+      expect(starts("machine.ts inbox-model")).toHaveLength(1);
       // The successor's record goes to the keeper's sessions (the hop), its folder the recorded one.
       const [at, recordsIn] = stateFile("session-at").split("\n");
       expect(realpathSync(at)).toBe(realpathSync(dir));

@@ -11,7 +11,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { Command, Start } from "../commands/commands.ts";
-import { LOOPS_DIR } from "../commands/here.ts";
+import { LOOPS_DIR, nodeSeen } from "../commands/here.ts";
 import type { Env, Here } from "../commands/here.ts";
 import { getValue } from "../config/config.ts";
 import { child, handedOn, nodeChild, put, refuse } from "../commands/arms-base.ts";
@@ -191,7 +191,10 @@ function realDir(dir: string): string {
  * hop); then the inbox model, the options, the folder made and checked (outside any repository,
  * no CLAUDE.md, CLAUDE.local.md or AGENTS.md at or above it), the prompt and the session start.
  * --check stops after the folder's checks, exit 0, nothing started: rotate-into.sh runs it before
- * it ends the old inbox session, then this arm again to start the successor (RISA-4100).
+ * it ends the old inbox session, then this arm again to start the successor (RISA-4100). Passing,
+ * --check prints what it read as `inbox-check <key> <value>` lines (tab-separated): keeper (the
+ * checkout it ran in), model and node (RISA_NODE_SEEN's text, when a `node -v` was asked), which
+ * rotate-into.sh hands the start, so a rotation reads each once (RISA-4573).
  */
 const inbox: Command = (_word, args, h, start) => {
   const env = handedOn(h);
@@ -205,6 +208,8 @@ const inbox: Command = (_word, args, h, start) => {
     const home = keeper.out;
     if (home !== "" && realDir(home) !== realDir(h.main) && realDir(home) !== "") {
       const hop: Env = { ...env, PWD: home, RISA_INBOX_FROM: h.main };
+      const seen = nodeSeen(h.dir, h.main, env);
+      if (seen) hop.RISA_NODE_SEEN = seen;
       if (env.RISA_SESSIONS_DIR) hop.RISA_SESSIONS_DIR = `${home}/.loops/.sessions`;
       process.chdir(home);
       // The front door's own Node, as prd.sh's start of it found one new enough.
@@ -212,9 +217,7 @@ const inbox: Command = (_word, args, h, start) => {
     }
   }
   delete env.RISA_INBOX_FROM;
-  const inboxModel = nodeChild("config/machine.ts", ["inbox-model"], h.dir, env);
-  if (inboxModel.status !== 0) return refuse("inbox: the machine config didn't load");
-  let model = inboxModel.out;
+  let model = "";
   let dir = env.RISA_INBOX_DIR || `${env.HOME ?? ""}/.risa/inbox`;
   let managed: string[] = [];
   let headless: string[] = [];
@@ -238,6 +241,11 @@ const inbox: Command = (_word, args, h, start) => {
     else if (a === "--check") check = true;
     else
       return refuse(`inbox: unknown argument ${a} (--model <m>, --dir <d>, --managed, --headless, --check)`);
+  }
+  if (model === "") {
+    const inboxModel = nodeChild("config/machine.ts", ["inbox-model"], h.dir, env);
+    if (inboxModel.status !== 0) return refuse("inbox: the machine config didn't load");
+    model = inboxModel.out;
   }
   let fresh = false;
   const at = resolve(h.dir, dir);
@@ -264,7 +272,16 @@ const inbox: Command = (_word, args, h, start) => {
         );
     if (d === "/") break;
   }
-  if (check) return 0;
+  if (check) {
+    const facts = { keeper: h.main, model, node: nodeSeen(h.dir, h.main, env) };
+    put(
+      1,
+      Object.entries(facts)
+        .map(([k, v]) => `inbox-check\t${k}\t${v}\n`)
+        .join(""),
+    );
+    return 0;
+  }
   if (fresh)
     put(
       2,

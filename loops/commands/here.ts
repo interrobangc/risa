@@ -364,29 +364,59 @@ const catText = (path: string): string | null => {
   }
 };
 
+/** The `node -v` answers this process has, by the wanted version and the path asked. */
+const nodeAnswers = new Map<string, string>();
+
+/**
+ * The version of the `node` on ENV's PATH, null when it doesn't run. This process's own (bin/risa's
+ * front door, RISA-2585) is known; another is asked once a process, or not at all when
+ * RISA_NODE_SEEN carries the answer for that path and that WANT (a pinned shim may answer by
+ * the folder's `.nvmrc`): nodeSeen's text, from the process before in one rotation (RISA-4573).
+ */
+export function nodeVersion(env: Env, want: string): string | null {
+  const path = onPath("node", env);
+  if (path !== null && realOr(path) === realOr(process.execPath)) return process.version;
+  const key = `${want} ${path ?? ""}`;
+  const known = nodeAnswers.get(key);
+  if (known !== undefined) return known;
+  const seen = /^(v\S+) (.*)$/s.exec(env.RISA_NODE_SEEN ?? "");
+  const told = path !== null && seen?.[2] === key ? seen[1] : undefined;
+  try {
+    const have =
+      told ??
+      execFileSync("node", ["-v"], {
+        encoding: "utf8",
+        env,
+        stdio: ["ignore", "pipe", "ignore"],
+      }).replace(/\n+$/, "");
+    nodeAnswers.set(key, have);
+    return have;
+  } catch {
+    return null;
+  }
+}
+
+/** RISA_NODE_SEEN's text for a process started with ENV: this one's answer for DIR's Node, "" with none. */
+export function nodeSeen(dir: string, main: string, env: Env): string {
+  const key = `${wantedNode(dir, main)} ${onPath("node", env) ?? ""}`;
+  const have = nodeAnswers.get(key);
+  return have === undefined ? "" : `${have} ${key}`;
+}
+
+/** The Node version DIR's `.nvmrc` asks for (else MAIN's, else 24), no leading v. */
+export function wantedNode(dir: string, main: string): string {
+  return (catText(join(dir, ".nvmrc")) ?? catText(`${main}/.nvmrc`) ?? "24").replace(/^v/, "");
+}
+
 /**
  * `use_node`'s folder: the bin folder it would put first on PATH for the Node DIR's
  * `.nvmrc` asks for (else MAIN's, else 24), or null when the `node` on ENV's PATH is
  * already that one, there is none, or nvm has no such Node.
  */
 export function nodeDir(dir: string, main: string, env: Env): string | null {
-  let want = catText(join(dir, ".nvmrc")) ?? catText(`${main}/.nvmrc`) ?? "24";
-  if (want.startsWith("v")) want = want.slice(1);
-  let have: string;
-  // The `node` on ENV's PATH is this process's own (bin/risa's front door, RISA-2585): its
-  // version is known, so no `node -v` starts.
-  const onPathNode = onPath("node", env);
-  if (onPathNode !== null && realOr(onPathNode) === realOr(process.execPath)) have = process.version;
-  else
-    try {
-      have = execFileSync("node", ["-v"], {
-        encoding: "utf8",
-        env,
-        stdio: ["ignore", "pipe", "ignore"],
-      }).replace(/\n+$/, "");
-    } catch {
-      return null;
-    }
+  const want = wantedNode(dir, main);
+  const have = nodeVersion(env, want);
+  if (have === null) return null;
   if (have === `v${want}` || have.startsWith(`v${want}.`)) return null;
   return nvmNode(want, env);
 }
