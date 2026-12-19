@@ -87,7 +87,9 @@ const bash = (script, extra) =>
   spawnSync("bash", ["-c", `source "${join(HERE, "shared/lib.sh")}" && ${script}`], {
     cwd: ROOT,
     encoding: "utf8",
-    env: env(extra),
+    // With no SHLVL, bash -c on a socket stdin takes itself for a remote shell and
+    // sources ~/.bashrc, which can rewrite PATH past a test's node shim (RISA-1415).
+    env: env({ SHLVL: "1", ...extra }),
   });
 
 describe("the loader", () => {
