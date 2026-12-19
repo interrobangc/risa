@@ -1,7 +1,7 @@
 // wait-note.ts: a synchronous step that blocks past its limit is named on stderr while it
 // still blocks, and a quick one isn't. In a child, whose stderr the line goes to.
-import { spawnSync } from "node:child_process";
 import { expect, it } from "vitest";
+import { runGroup } from "../loops/test-support/test-temp.mjs";
 
 const MODULE = new URL("./wait-note.ts", import.meta.url).href;
 
@@ -14,7 +14,7 @@ it("names a blocked step before it ends, and says nothing of a quick one", () =>
     const got = noteWait("the hub", () => (block(5_000), writeSync(2, "step over\\n"), 7), 100);
     console.log(got);
   `;
-  const r = spawnSync("node", ["--input-type=module", "-e", script], { encoding: "utf8" });
+  const r = runGroup("node", ["--input-type=module", "-e", script], { encoding: "utf8" });
   expect(r.stderr).toBe("still waiting on the hub after 0.1 s\nstep over\n");
   expect(r.stdout).toBe("7\n");
 });

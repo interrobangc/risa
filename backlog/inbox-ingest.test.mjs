@@ -3,7 +3,7 @@
 // lines whose items are on origin's trunk. Temp bare repos stand in for the private
 // store and the project's origin; the clones, the machine config and the project are
 // the test's own, never ~/.risa or this checkout's config.
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -15,7 +15,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
+import { removeTemp, spawnGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
 import { newInboxEntries } from "./inbox-format.ts";
@@ -143,7 +143,7 @@ describe("ingest from the inbox store", () => {
     mkdirSync(lock);
     // Kept fresh, as a live holder's: a stale lock would be taken over.
     const fresh = setInterval(() => utimesSync(lock, new Date(), new Date()), 1000);
-    const child = spawn("node", [BACKLOG, "ingest"], {
+    const child = spawnGroup("node", [BACKLOG, "ingest"], {
       cwd: sample.dir,
       env: { ...env, RISA_CONFIG: join(sample.dir, "risa.json") },
     });
