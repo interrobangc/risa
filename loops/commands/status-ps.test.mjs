@@ -1,7 +1,7 @@
 // How `risa status` reads its sessions' liveness (commands/status-extra.ts sessionPass, RISA-4561):
 // one `ps` for every recorded pid, shared by the parts of one child. Fictional records and a
 // stand-in `ps` on PATH that logs its calls; no real .loops.
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { boundedTexts, sessionsPart } from "./status-extra.ts";
@@ -94,15 +94,79 @@ it("counts the day's ended sessions in one line when asked to, the older ones le
     { name: "slice-alpha-1", record: ended(2) },
     { name: "slice-alpha-2", record: ended(3) },
     { name: "slice-alpha-3", record: ended(48) },
+    { name: "undated", record: { pid: 2, kind: "slice", started: iso(now - 900 * H_MS) } },
   ];
   const pass = { records, stateOf: () => /** @type {const} */ ({ state: "dead" }) };
   const out = sessionsPart(testTempDir("status-count-"), {
     now,
     pass,
-    live: (r) => !r.ended,
+    live: (r) => r.pid === 1,
     countEnded: true,
   });
   expect(out).toMatch(/^prd-alpha +prd +live/m);
   expect(out).not.toContain("slice-alpha");
+  // Dead with no end on record: no telling when, so its row stays and it isn't counted.
+  expect(out).toMatch(/^undated +slice +ended/m);
   expect(out).toMatch(/^2 ended in the last day/m);
+});
+
+describe("the parts that wait for the worktree table (RISA-4558)", () => {
+  it(
+    "run on the go line alone: a status that ended before it leaves them empty",
+    async () => {
+      const dir = testTempDir("status-go-");
+      const sessions = join(dir, ".sessions");
+      mkdirSync(sessions);
+      const started = iso(Date.now() - H_MS);
+      writeFileSync(
+        join(sessions, "prd-alpha.json"),
+        JSON.stringify({ pid: 99_980, kind: "prd", started, ended: started }),
+      );
+      const said = async (/** @type {string} */ words) => {
+        writeFileSync(join(dir, "go"), words);
+        const stdin = openSync(join(dir, "go"), "r");
+        try {
+          return await boundedTexts({
+            bound: scaledWait(60_000) / 1000,
+            names: ["live", "sessions"],
+            late: ["sessions"],
+            stdin,
+            env: { ...process.env, RISA_SESSIONS_DIR: sessions, RISA_ASKS_DIR: join(dir, "asks") },
+          });
+        } finally {
+          closeSync(stdin);
+        }
+      };
+      const go = await said("go\n");
+      expect(go[0]).toBe("sessions live: 0\n");
+      expect(go[1]).toMatch(/^prd-alpha /m);
+      expect(await said("")).toEqual(["sessions live: 0\n", ""]);
+    },
+    scaledWait(90_000),
+  );
+
+  it(
+    "are not cut off for the wait, only for their own time",
+    async () => {
+      const script = join(testTempDir("status-wait-"), "parts.mjs");
+      // Waits past the bound before its late part, as a long table makes it.
+      writeFileSync(
+        script,
+        `const say = (m) => process.stdout.write(JSON.stringify(m) + "\\n");
+say({ start: "asks", pid: process.pid });
+say({ name: "asks", text: "a" });
+say({ wait: true });
+setTimeout(() => { say({ start: "workers", pid: process.pid }); say({ name: "workers", text: "w" }); }, ${scaledWait(4_000)});
+`,
+      );
+      const texts = await boundedTexts({
+        bound: scaledWait(3_000) / 1000,
+        script,
+        names: ["asks", "workers"],
+        late: ["workers"],
+      });
+      expect(texts).toEqual(["a", "w"]);
+    },
+    scaledWait(60_000),
+  );
 });

@@ -17,7 +17,7 @@
 # lease.sh holders and df) are bounded as status-extra.ts's parts are:
 # one still running at RISA_STATUS_BOUND seconds (15 by default) is killed and prints
 # `status: <part> skipped after <n>s` in its place (RISA-1129). Every part in Node (the holds,
-# usage, notices, CI and load gate too) comes from status-extra.ts (RISA-4483): one child beside the table, one after it.
+# usage, notices, CI and load gate too) comes from status-extra.ts (RISA-4483): one child, started beside the table.
 set -euo pipefail
 # shellcheck source=stack-lib.sh
 source "$(dirname "$0")/stack-lib.sh"
@@ -98,7 +98,9 @@ fi
 # What this reads of the worktrees, kept for the workers part (workers.ts readProgress), and the
 # parts status-extra.ts writes: one folder, gone with the script.
 kept=$(mktemp -d "${TMPDIR:-/tmp}/risa-status.XXXXXX")
-trap 'rm -rf "$kept"' EXIT
+# The Node running the parts, while it does: an early exit ends it too.
+parts_pid=""
+trap '[[ -z $parts_pid ]] || kill "$parts_pid" 2>/dev/null || true; rm -rf "$kept"' EXIT
 : >"$kept/worktrees"
 # Each HEAD's commit time, "<commit> <epoch seconds>" a line, from one git for them all.
 commit_times=""
@@ -123,13 +125,8 @@ keep_worktree() {
     printf '%s\t%s\t%s\t%s\n' "$1" "$(wt_branch "$1")" "${at%%$'\n'*}" "$2" >>"$kept/worktrees"
 }
 
-# node_parts FILES → status-extra.ts writes FILES (its INTO_FILES, comma-separated) in $kept.
-node_parts() {
-  RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions} RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} \
-    RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} RISA_NOTICES_DIR=${RISA_NOTICES_DIR:-$loops/.notices} \
-    node "$(dirname "$0")/status-extra.ts" --into "$kept" "$1" 2>/dev/null || true
-}
-# The parts that need nothing of the table run beside it (RISA-4558): the CI verdicts wait on GitHub.
+# Every part in Node, from one child (status-extra.ts --into), started here so that all but the
+# sessions and workers run beside the table (RISA-4558); those wait for the `go` line it ends with.
 # No CI under Vitest: a test's fixture must not reach the real gh.
 ci_branches=""
 if [[ -z ${VITEST:-} ]]; then
@@ -137,8 +134,15 @@ if [[ -z ${VITEST:-} ]]; then
     [[ ! -d $dir ]] || ci_branches+=$(wt_branch "${dir%/}" || true)$'\n'
   done
 fi
-RISA_STATUS_BRANCHES=$ci_branches node_parts holds,usage,notices,ci,gate </dev/null >/dev/null &
-early=$!
+ended=count
+[[ ${1:-} != --ended ]] || ended=list
+mkfifo "$kept/go"
+RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions} RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} \
+  RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} RISA_NOTICES_DIR=${RISA_NOTICES_DIR:-$loops/.notices} \
+  RISA_STATUS_ENDED=$ended RISA_STATUS_WORKTREES=$kept/worktrees RISA_STATUS_BRANCHES=$ci_branches \
+  node "$(dirname "$0")/status-extra.ts" --into "$kept" <"$kept/go" >/dev/null 2>&1 &
+parts_pid=$!
+exec 8>"$kept/go"
 
 fmt='%-22s %-4s %-28s %-22s %-6s %-10s %s\n'
 # shellcheck disable=SC2059
@@ -206,12 +210,12 @@ done
 [[ -n $found ]] || echo "(no worktrees: ${prd_cmd} start <topic>)"
 echo "PRD worktrees: $(status_prd_count) of $max_prds${max_prds_from:+ ($max_prds_from)}"
 
-# The parts in Node that wait on the table (the workers read its worktrees), and the sessions, which
-# share one read with them: each prints nothing, heading included, when it has nothing to show.
-ended=count
-[[ ${1:-} != --ended ]] || ended=list
-RISA_STATUS_ENDED=$ended RISA_STATUS_WORKTREES=$kept/worktrees node_parts extra
-wait "$early" 2>/dev/null || true
+# The table is read: the sessions and workers may start. In a subshell: a Node already gone is a SIGPIPE.
+# Each part prints nothing, heading included, when it has nothing to show.
+(echo go >&8) 2>/dev/null || true
+exec 8>&-
+wait "$parts_pid" 2>/dev/null || true
+parts_pid=""
 # part NAME → the text status-extra.ts wrote for it; nothing when there is none.
 part() { [[ ! -f $kept/$1 ]] || cat "$kept/$1"; }
 for name in holds extra usage notices ci; do
