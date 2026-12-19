@@ -72,6 +72,11 @@ if (a[0] === "--bg") {
 /** @type {NodeJS.ProcessEnv} */ let env;
 /** @type {{ pid: number }} */ let bg;
 
+/** The memory reader's wait and a launch's for its row, scaled once a case: a launch's settings file holds both, and a case compares two. */
+let readerMs = 0;
+let rowSecs = 0;
+/** The env of a seam under test: the memory reader's wait follows the load (host.ts memoryOffMs). */
+const seamEnv = () => ({ ...env, RISA_MEMORY_OFF_MS: String(readerMs) });
 const sh = (/** @type {string} */ cmd, /** @type {string[]} */ args, opts = {}) => {
   const r = runGroup(cmd, args, { encoding: "utf8", env, ...opts });
   if (r.status !== 0) throw new Error(`${cmd} ${args.join(" ")}: ${r.stderr}`);
@@ -107,7 +112,7 @@ const undo = (/** @type {string} */ name = "acme") =>
   );
 
 const linesOf = (/** @type {string} */ kind, /** @type {string} */ main = project) =>
-  sessionLines(kind, main, env, null, null);
+  sessionLines(kind, main, seamEnv(), null, null);
 /** session.sh's settings line (the second) for KIND in MAIN. */
 const settingsLine = (/** @type {string} */ kind, /** @type {string} */ main = project) =>
   linesOf(kind, main).split("\n")[1] ?? "";
@@ -124,9 +129,9 @@ const calls = () => {
 };
 /** A launch's env: the stub's pid, and a wait for its row (it ends as the row shows) that follows the load. */
 const launchEnv = () => ({
-  ...env,
+  ...seamEnv(),
   STUB_PID: String(bg.pid),
-  RISA_HEADLESS_WAIT: String(scaledSecs(30_000)),
+  RISA_HEADLESS_WAIT: String(rowSecs),
 });
 /** A headless launch of KIND run from CWD: the settings file it wrote, parsed. */
 function launch(/** @type {string} */ cwd, kind = "slice") {
@@ -188,6 +193,8 @@ afterAll(() => {
   if (root) removeTemp(root);
 });
 beforeEach(() => {
+  readerMs = scaledWait(30_000);
+  rowSecs = scaledSecs(30_000);
   for (const d of [clones, join(root, "other"), storeRemote, state, sessions])
     rmSync(d, { recursive: true, force: true });
   mkdirSync(state);
@@ -225,7 +232,10 @@ describe("the tab seam: session.sh's settings line", () => {
   it("the CLI prints the key from the main checkout and from a worktree's folder; without a marker, the line it printed before", () => {
     fetchHere();
     const cli = (/** @type {string} */ cwd) =>
-      sh(process.execPath, [HOST, "claude-session", "backlog", project, "backlog", cwd], { cwd });
+      sh(process.execPath, [HOST, "claude-session", "backlog", project, "backlog", cwd], {
+        cwd,
+        env: seamEnv(),
+      });
     const before = cli(project);
     expect(cli(worktree)).toBe(before);
     retire();
@@ -329,7 +339,7 @@ describe("either config form, and the reader's failures", () => {
   it("an unreadable store folder, a missing reader, a hanging or failing one: memory on, the launch goes on", () => {
     retire();
     fetchHere();
-    // The reader's own wait, longer under load; the seams' launches have no knob for it (host.ts MEMORY_OFF_MS).
+    // The reader's own wait, longer under load, as the seams' launches get theirs from RISA_MEMORY_OFF_MS (seamEnv).
     const timeoutMs = scaledWait(30_000);
     expect(memoryOff(project, env, { timeoutMs })).toBe(true);
     chmodSync(clones, 0o000);
@@ -390,6 +400,7 @@ describe("either config form, and the reader's failures", () => {
       [join(tool, "loops/config/host.ts"), "claude-session", "backlog", project],
       {
         cwd: project,
+        env: seamEnv(),
       },
     );
     expect(out.split("\n")[1]).not.toContain("autoMemoryEnabled");
