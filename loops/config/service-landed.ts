@@ -20,8 +20,13 @@
 //   a notice naming the command and the log, and the old process keeps running. Just
 //   before each restart it reads landed.json again and stops when a newer request
 //   holds it, so two waiters never overlap. After the restart it polls health every
-//   2 s for up to 30 s and posts "restarted <name> on <sha7>" or "<name> restarted on
-//   <sha7> but isn't healthy". A restart that fails at the host's load (launchd's
+//   2 s for up to 5 minutes (RISA_SERVICE_HEALTH_WAIT_S; a dev server's cold start
+//   takes over a minute on a busy machine: RISA-4298) while the other services restart,
+//   and posts "restarted <name> on <sha7>" or "<name> restarted on <sha7> but isn't
+//   healthy", the latter early once the host has had neither its unit nor a process for
+//   GONE_S (a crash loop stays loaded, and may yet come up). A newer landing ends the
+//   poll unposted, unless the service already runs on HEAD, which the newer waiter
+//   leaves alone. A restart that fails at the host's load (launchd's
 //   bootstrap refused past its window, RISA-3299) is tried once more after the others,
 //   after a fresh unload; only one that fails again posts "<name> not restarted on
 //   <sha7>: <why>". One that fails before the load posts that at once, unloading nothing.
@@ -48,7 +53,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { landingConfig, loadServicesFile, serviceEnv, servicesFor } from "./service-config.ts";
 import type { Service } from "./service-config.ts";
 import { stateOf } from "./service-state.ts";
-import { LoadError, NEED_SECS, ROOT, restart } from "./service.ts";
+import { LoadError, NEED_SECS, ROOT, THROTTLE_SECS, restart } from "./service.ts";
 import { pinIn, pinnedConfig } from "../landing/pin.ts";
 
 const SELF = fileURLToPath(import.meta.url);
@@ -59,8 +64,10 @@ export const DEBOUNCE_S = 60;
 /** Seconds a preflight may take. */
 export const PREFLIGHT_S = 300;
 /** Seconds after a restart the waiter polls health, and how often. */
-export const HEALTH_WAIT_S = 30;
+export const HEALTH_WAIT_S = 300;
 export const HEALTH_EVERY_S = 2;
+/** Seconds without a unit or a process after which a service is down for good: past the host's throttle, when systemd calls a restarting unit inactive. */
+export const GONE_S = 2 * THROTTLE_SECS;
 /** Minutes a notice stays up. */
 export const NOTICE_MINUTES = 360;
 
@@ -190,54 +197,60 @@ export function request({
   return { id, names };
 }
 
-/** The debounce in seconds: RISA_SERVICE_DEBOUNCE_S, else 60. */
-function debounceS(env: NodeJS.ProcessEnv) {
-  const v = Number(env.RISA_SERVICE_DEBOUNCE_S);
-  return env.RISA_SERVICE_DEBOUNCE_S !== undefined && env.RISA_SERVICE_DEBOUNCE_S !== "" && v >= 0
-    ? v
-    : DEBOUNCE_S;
+/** The seconds ENV's NAME gives (0 or more), else FALLBACK. */
+function secondsIn(env: NodeJS.ProcessEnv, name: string, fallback: number) {
+  const v = Number(env[name]);
+  return env[name] !== undefined && env[name] !== "" && v >= 0 ? v : fallback;
 }
+/** The debounce in seconds: RISA_SERVICE_DEBOUNCE_S, else 60. */
+const debounceS = (env: NodeJS.ProcessEnv) => secondsIn(env, "RISA_SERVICE_DEBOUNCE_S", DEBOUNCE_S);
 
 /**
  * CMD under bash in DIR, at most SECS, its output appended to the log fd: whether it exited 0.
+ * Async, so the health polls of the services already restarted go on meanwhile.
  */
-function runLogged(cmd: string, dir: string, env: NodeJS.ProcessEnv, secs: number, fd: number) {
+async function runLogged(cmd: string, dir: string, env: NodeJS.ProcessEnv, secs: number, fd: number) {
   writeFileSync(fd, `$ ${cmd}\n`);
-  const r = spawnSync("bash", ["-c", cmd], {
-    cwd: dir,
-    env,
-    stdio: ["ignore", fd, fd],
-    timeout: secs * 1000,
-    killSignal: "SIGKILL",
+  const end = await new Promise<string | null>((done) => {
+    const child = spawnChild("bash", ["-c", cmd], {
+      cwd: dir,
+      env,
+      stdio: ["ignore", fd, fd],
+      timeout: secs * 1000,
+      killSignal: "SIGKILL",
+    });
+    child.on("error", (e) => done(e.message));
+    child.on("exit", (code, signal) =>
+      done(code === 0 ? null : signal ? `killed after ${secs} s` : `exit ${code}`),
+    );
   });
-  const ok = r.status === 0 && !r.error && !r.signal;
-  if (!ok) writeFileSync(fd, `(${r.signal ? `killed after ${secs} s` : `exit ${r.status}`})\n`);
-  return ok;
+  if (end !== null) writeFileSync(fd, `(${end})\n`);
+  return end === null;
 }
 
 /**
  * SVC's needs, then its preflight, in the main checkout, logged to <name>.preflight.log.
  */
-function preflight(
+async function preflight(
   svc: Service,
   env: NodeJS.ProcessEnv,
-): { ok: true; cmd?: undefined; log?: undefined } | { ok: false; cmd: string; log: string } {
+): Promise<{ ok: true; cmd?: undefined; log?: undefined } | { ok: false; cmd: string; log: string }> {
   const log = join(landedDir(svc.main), `${svc.name}.preflight.log`);
   const { PORT: _, ...base } = env;
   const fd = openSync(log, "w");
   try {
     for (const need of svc.needs)
-      if (!runLogged(need, svc.main, { ...base, ...serviceEnv(svc) }, NEED_SECS, fd))
+      if (!(await runLogged(need, svc.main, { ...base, ...serviceEnv(svc) }, NEED_SECS, fd)))
         return { ok: false, cmd: need, log };
     if (
       svc.preflight &&
-      !runLogged(
+      !(await runLogged(
         svc.preflight,
         svc.main,
         { ...base, ...serviceEnv(svc, { preflight: true }) },
         PREFLIGHT_S,
         fd,
-      )
+      ))
     )
       return { ok: false, cmd: svc.preflight, log };
   } finally {
@@ -306,13 +319,24 @@ export async function wait({
   const h = host ?? (services.length ? serviceHost(env) : null);
   const failed: Service[] = [];
   const root = services.length ? restartRoot(home, env) : ROOT;
+  const waitMs = secondsIn(env, "RISA_SERVICE_HEALTH_WAIT_S", HEALTH_WAIT_S) * 1000;
+  let superseded = false;
   /** A restarted SVC: its health polled, then its notice. */
-  const started = async (svc: Service) => {
-    restarted.push(svc.name);
+  const watch = async (svc: Service) => {
+    const end = now() + waitMs;
     let healthy = !svc.health;
-    for (let i = 0; !healthy && i < HEALTH_WAIT_S / HEALTH_EVERY_S; i++) {
+    let goneAt: number | null = null;
+    while (!healthy && now() < end) {
       await sleep(HEALTH_EVERY_S * 1000);
-      healthy = stateOf(svc, { host: h, env }).healthy === true;
+      const s = stateOf(svc, { host: h, env });
+      healthy = s.healthy === true;
+      if (!mine() && !(s.up && s.current === true)) {
+        say(`${id}: a newer landing came before ${svc.name} was healthy; it restarts`);
+        superseded = true;
+        return;
+      }
+      if (s.pid !== null || h.loaded(svc.label)) goneAt = null;
+      else if (now() - (goneAt ??= now()) >= GONE_S * 1000) break;
     }
     const text = healthy
       ? `restarted ${svc.name} on ${sha7}`
@@ -320,13 +344,24 @@ export async function wait({
     say(text);
     post(text);
   };
+  // Each restarted service's watch runs beside the restarts of the others.
+  const watches: Promise<void>[] = [];
+  const started = (svc: Service) => {
+    restarted.push(svc.name);
+    watches.push(watch(svc).catch((e) => say(`${svc.name}: its health watch failed: ${whyOf(e)}`)));
+  };
+  /** The result, once every watch has ended. */
+  const finish = async (stopped: boolean) => {
+    await Promise.all(watches);
+    return { restarted, stopped: stopped || superseded };
+  };
   for (const svc of services) {
     const before = stateOf(svc, { host: h, env });
     if (before.up && before.current === true) {
       say(`${svc.name}: up on HEAD; left alone`);
       continue;
     }
-    const pre = preflight(svc, env);
+    const pre = await preflight(svc, env);
     if (!pre.ok) {
       say(`${svc.name}: ${pre.cmd} failed; not restarted (${pre.log})`);
       post(
@@ -336,7 +371,7 @@ export async function wait({
     }
     if (!mine()) {
       say(`${id}: a newer landing came during the preflight; it restarts`);
-      return { restarted, stopped: true };
+      return finish(true);
     }
     try {
       restart(svc, { env, host: h, root });
@@ -351,7 +386,7 @@ export async function wait({
       }
       continue;
     }
-    await started(svc);
+    started(svc);
   }
   // RISA-3299: a restart the host refused at its load (launchd's bootstrap error 5
   // past its window; the old unit is already unloaded) gets one more try once the
@@ -361,7 +396,7 @@ export async function wait({
   for (const svc of failed) {
     if (!mine()) {
       say(`${id}: a newer landing came before ${svc.name}'s second try; it restarts`);
-      return { restarted, stopped: true };
+      return finish(true);
     }
     h.unload(svc.label);
     try {
@@ -372,9 +407,9 @@ export async function wait({
       post(`${svc.name} not restarted on ${sha7}: ${why}`);
       continue;
     }
-    await started(svc);
+    started(svc);
   }
-  return { restarted, stopped: false };
+  return finish(false);
 }
 
 /** --name value pairs from ARGV. */
