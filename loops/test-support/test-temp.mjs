@@ -24,10 +24,11 @@
 //   process dies first.
 //   opts.hold keeps the group alive for the caller to inspect; r.stopGroup() ends it
 //   (this process's exit does too). Neither the wrapper shell nor a bash -c the
-//   caller runs reads an rc file (RISA-1415): bash -c with a socket on stdin and no
-//   SHLVL takes itself for an ssh session and sources ~/.bashrc, which can rewrite
-//   PATH. The wrapper runs with --norc --noprofile, and the env gets SHLVL=1 unless
-//   the caller's env sets it.
+//   caller runs reads an rc file (RISA-1415): bash -c with a socket on stdin and
+//   SHLVL unset or below 1 takes itself for an ssh session and sources ~/.bashrc,
+//   which can rewrite PATH. The wrapper runs with --norc --noprofile, and the env of
+//   all three helpers gets SHLVL=1 unless it holds 1 or more: a test run started in a
+//   pipe or a subshell can inherit SHLVL=0 (RISA-4638).
 // - runShort(cmd, args, opts): runGroup's light path for a short synchronous call
 //   (a git command on a temp repo): no wrapper shell and no watchdog (RISA-3705).
 // - spawnGroup(cmd, args, opts): the same, but spawn's: returns the running child
@@ -214,6 +215,16 @@ const WRAP =
   '</dev/null >/dev/null 2>&1; set +m; shift; exec "$@"';
 
 /**
+ * ENV with SHLVL=1 unless its own is a whole number of 1 or more, so a bash -c run with it
+ * and a socket on stdin sources no ~/.bashrc (RISA-1415, RISA-4638).
+ * @param {NodeJS.ProcessEnv} env
+ */
+const nestedShellEnv = (env) => {
+  const level = Number(env.SHLVL);
+  return Number.isInteger(level) && level >= 1 ? env : { ...env, SHLVL: "1" };
+};
+
+/**
  * spawnSync CMD ARGS in a process group of its own, at most opts.limit seconds;
  * the group is killed when it returns unless opts.hold (then r.stopGroup()).
  * @param {string} cmd
@@ -227,7 +238,7 @@ export function runGroup(cmd, args = [], opts = {}) {
     ["--norc", "--noprofile", "-c", WRAP, "risa-test-group", String(limit + 5), cmd, ...args],
     {
       ...rest,
-      env: env.SHLVL === undefined ? { ...env, SHLVL: "1" } : env,
+      env: nestedShellEnv(env),
       detached: true,
       timeout: limit * 1000,
       killSignal: "SIGKILL",
@@ -258,7 +269,7 @@ export function runShort(cmd, args = [], opts = {}) {
   const { limit = 30, env = process.env, ...rest } = opts;
   const r = spawnSync(cmd, args, {
     ...rest,
-    env: env.SHLVL === undefined ? { ...env, SHLVL: "1" } : env,
+    env: nestedShellEnv(env),
     stdio: "pipe",
     detached: true,
     timeout: limit * 1000,
@@ -283,7 +294,7 @@ export function spawnGroup(cmd, args = [], opts = {}) {
     ["--norc", "--noprofile", "-c", WRAP, "risa-test-group", String(limit), cmd, ...args],
     {
       ...rest,
-      env: env.SHLVL === undefined ? { ...env, SHLVL: "1" } : env,
+      env: nestedShellEnv(env),
       detached: true,
     },
   );
