@@ -24,9 +24,15 @@
 // context gate checks the context map's format so a tier-none map landing can't merge an
 // unformatted map.
 //
-//   node loops/checks/format-check.ts --check|--write [<file>...]
+// `--fix` is `pnpm format:check`'s mode (RISA-4057): on a developer's machine a badly formatted
+// file is fixed and named, and the step passes; one Prettier can't parse still fails. In CI
+// (`CI` set) it is `--check`. Under a check (RISA_CHECK_STATE) the fixed files also go into the
+// state's `formatted`, which static-all.ts reads: the check judges a commit, and the fixes
+// aren't in it.
+//
+//   node loops/checks/format-check.ts --check|--write|--fix [<file>...]
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
@@ -102,11 +108,48 @@ export function runFormat(
   return 1;
 }
 
+/**
+ * Fixes the format of DIR's format targets, or of FILES when given, and names each file it
+ * fixed; its exit code, 0 when every file now passes. Prettier's own errors (a file it can't
+ * parse) go to stderr and fail it. The names also go into STATE's `formatted` and `notes`.
+ */
+export function fixFormat(
+  dir: string = process.cwd(),
+  files: string[] = [],
+  state: string | undefined = process.env.RISA_CHECK_STATE,
+): number {
+  const targets = files.length ? files : (formatTargets(dir) ?? ["."]);
+  if (!targets.length) return 0;
+  const prettier = createRequire(import.meta.url).resolve("prettier/bin/prettier.cjs");
+  const res = spawnSync(
+    process.execPath,
+    [prettier, "--write", "--list-different", "--ignore-unknown", ...targets],
+    { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 64 * 1024 * 1024 },
+  );
+  if (res.error) console.error(`format: Prettier could not run: ${res.error.message}`);
+  const status = res.status ?? 1;
+  const fixed: string[] = (res.stdout ?? "").split("\n").filter(Boolean);
+  if (!fixed.length) return status;
+  const said = `format: fixed ${fixed.length} file(s), which need a commit:\n${fixed.map((f) => `  ${f}`).join("\n")}`;
+  console.log(said);
+  if (state) {
+    appendFileSync(join(state, "formatted"), `${fixed.join("\n")}\n`);
+    appendFileSync(join(state, "notes"), `${said}\n`);
+  }
+  // One pass may not settle a file (RISA-1355): the write mode's passes, on the fixed files.
+  const settled =
+    prettierFormat("--check", fixed, dir, true) === 0 ? 0 : runFormat("--write", dir, prettierFormat, fixed);
+  return status || settled;
+}
+
 if (isMain(import.meta.url)) {
-  const mode = process.argv[2];
-  if (mode !== "--check" && mode !== "--write") {
-    console.error("usage: node loops/checks/format-check.ts --check|--write [<file>...]");
+  const asked = process.argv[2];
+  const files = process.argv.slice(3);
+  if (asked !== "--check" && asked !== "--write" && asked !== "--fix") {
+    console.error("usage: node loops/checks/format-check.ts --check|--write|--fix [<file>...]");
     process.exit(2);
   }
-  process.exit(runFormat(mode, process.cwd(), prettierFormat, process.argv.slice(3)));
+  if (asked === "--fix" && !process.env.CI) process.exit(fixFormat(process.cwd(), files));
+  const mode = asked === "--fix" ? "--check" : asked;
+  process.exit(runFormat(mode, process.cwd(), prettierFormat, files));
 }
