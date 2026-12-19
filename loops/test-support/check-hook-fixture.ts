@@ -56,8 +56,8 @@ export const makeTemplate = (dir: string, { files = {} }: { files?: Record<strin
   const loops = join(dir, "loops");
   const kept = new Set([...loopsFiles(HOOK_FILES), ...Object.keys(files).map((f) => relative("loops", f))]);
   const all = readdirSync(loops, { recursive: true, withFileTypes: true })
-    .filter((e) => e.isFile())
-    .map((e) => join(e.parentPath, e.name));
+    .filter((e: { isFile(): boolean }) => e.isFile())
+    .map((e: { parentPath: string; name: string }) => join(e.parentPath, e.name));
   for (const f of underDir(all, loops)) if (!kept.has(f) && !f.startsWith("docs/")) rmSync(join(loops, f));
   gitIn(dir, "add", "-A");
   gitIn(dir, "commit", "-q", "--amend", "--no-verify", "--no-edit");
