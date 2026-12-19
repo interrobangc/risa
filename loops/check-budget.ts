@@ -269,7 +269,10 @@ export async function gateCutoff(mode: string): Promise<number | null> {
  * 4, and errs by a median 35% against 67%).
  * Else the median of those of the same topic (prdOf) when it has two, else the
  * median of all when there are three, at least the samples' median seconds a
- * test file times the files it will run. Null when too few samples say.
+ * test file times the files it will run. With too few samples, the median of the
+ * last 20 passing runs of its mode and branch kind whatever their steps, else of its
+ * mode (RISA-4218: one check with no usual time made the queue's whole wait unknown).
+ * Null when no run of its mode has passed.
  * Whole seconds.
  */
 export function expectedSeconds(
@@ -312,7 +315,18 @@ export function expectedSeconds(
       : samples.length >= 3
         ? median(samples.map((r) => r.seconds))
         : null;
-  if (base === null) return null;
+  if (base === null) {
+    // No time of its own yet: the recorded checks of its kind (RISA-4218).
+    const passed = runs.filter((r) => r.exit === 0 && r.mode === o.mode);
+    const like = passed.filter((r) => branchKind(r.branch) === kind);
+    const usual = median(
+      (like.length ? like : passed)
+        .sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
+        .slice(-o.last)
+        .map((r) => r.seconds),
+    );
+    return usual === null ? null : Math.max(1, Math.round(usual));
+  }
   const rate = median(counted.map((r) => r.seconds / r.filesRun));
   return Math.max(1, Math.round(Math.max(base, rate !== null && files !== null ? rate * files : 0)));
 }
