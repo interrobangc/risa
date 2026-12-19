@@ -359,6 +359,28 @@ export function capStep(
 }
 
 /**
+ * A tick's cap step, between `decide` and the recover: from the decision D and the state to the
+ * state to keep, the act to carry out and the lines to log. Only a capped decision builds the
+ * asker and changes anything: an answer to restart turns it into a recover, which keeps D's stop.
+ */
+export async function capTick(
+  state: WatchdogState,
+  d: Decision,
+  { project, now, asker }: { project: string; now: number; asker: () => CapAsker | Promise<CapAsker> },
+): Promise<{ state: WatchdogState; act: Decision; lines: string[] }> {
+  if (d.action !== "capped") return { state, act: d, lines: [] };
+  const c = capStep(state, { project, now, asker: await asker() });
+  if (!c.recover) return { state: c.state, act: d, lines: c.lines };
+  const act: Decision = {
+    action: "recover",
+    reason: `${RESTART_IT}, the user said`,
+    report: !c.state.incident?.reported,
+    ...(d.stop ? { stop: d.stop } : {}),
+  };
+  return { state: c.state, act, lines: c.lines };
+}
+
+/**
  * The cap's asker on MAIN: files through the release's own `ask` (as a dispatcher session,
  * --waits), handing the push to the dispatcher's push step when nobody relays it, and reads the
  * answer from MAIN's asks.
@@ -733,24 +755,12 @@ async function main() {
     );
   }
   // The restart cap: file its ask, or read its answer; "Restart it" recovers.
-  let state: WatchdogState = facts.state;
-  let act: Decision = d;
-  if (d.action === "capped") {
-    const c = capStep(state, {
-      project: basename(mainDir),
-      now: nowOf(env),
-      asker: await capAskerOf(mainDir, here, env),
-    });
-    for (const l of c.lines) console.log(`${stamp(nowOf(env))} ${l}`);
-    state = c.state;
-    if (c.recover)
-      act = {
-        action: "recover",
-        reason: `${RESTART_IT}, the user said`,
-        report: !state.incident?.reported,
-        ...(d.stop ? { stop: d.stop } : {}),
-      };
-  }
+  const { state, act, lines } = await capTick(facts.state, d, {
+    project: basename(mainDir),
+    now: nowOf(env),
+    asker: () => capAskerOf(mainDir, here, env),
+  });
+  for (const l of lines) console.log(`${stamp(nowOf(env))} ${l}`);
   let code = null;
   let failed: string[] = [];
   // A stuck dispatcher: keep the intent to reopen (recover's own file), then stop it, so
