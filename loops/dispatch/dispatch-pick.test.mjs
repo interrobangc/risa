@@ -605,6 +605,33 @@ describe("rule 4: starts", () => {
     expect(go({ rows: [row("a", "planned")], asks }).topic).toBe("a");
   });
 
+  it("a question marked blocks no doesn't hold a standing fixes topic; soon, now or no mark does (RISA-4676)", () => {
+    const facts = { rows: [row("f", "planned", { flags: ["standing"], waiting: 3 })], caps: { fixesMin: 3 } };
+    expect(go({ ...facts, asks: [question("a3", "f", { blocks: "no" })] })).toMatchObject({
+      action: "start",
+      topic: "f",
+    });
+    for (const mark of [{ blocks: "soon" }, { blocks: "now" }, {}]) {
+      const p = go({ ...facts, asks: [question("a3", "f", mark)] });
+      expect(p.action).toBe("none");
+      expect(whyOf(p, "f")).toBe("has an open question (a3)");
+    }
+  });
+
+  it("marked blocks no, a waited card still holds its topic and the dispatcher's reopen question is still found", () => {
+    const card = question("a4", "a", { blocks: "no", card: true });
+    expect(whyOf(go({ rows: [row("a", "planned")], asks: [card] }), "a")).toBe("has an open question (a4)");
+    const p = go({
+      rows: [row("a", "running")],
+      worktrees: [prdWt("a")],
+      sessions: [session("prd-a", { live: false })],
+      reopens: { "prd-a": MAX_REOPENS },
+      asks: [question("a7", "a", { blocks: "no", session: DISPATCH_SESSION })],
+    });
+    expect(p.action).toBe("none");
+    expect(whyOf(p, "a")).toContain("waits on ask a7");
+  });
+
   it("a defaulted question no longer skips its topic; one still awaiting an answer does", () => {
     const defaulted = question("a5", "a", {
       defaults: true,
