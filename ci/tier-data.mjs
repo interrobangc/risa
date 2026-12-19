@@ -268,6 +268,9 @@ export function tiersFrom(data, source = "the tier data") {
 
 /** @typedef {ReturnType<typeof tiersFrom>} Tiers */
 
+/** The local command that runs a browser check. @param {string} check */
+export const browserCommand = (check) => `${toolCmd.prd} browser ${check}`;
+
 /**
  * A warning line per changed browser spec a run at TIER doesn't reach, with the local
  * command that runs it: never a refusal (RISA-4445).
@@ -280,7 +283,7 @@ export const browserNotRunLines = (tiers, files, tier) =>
     .browserNotRun(files, tier)
     .map(
       ({ file, check }) =>
-        `warning: ${file} changed, but tier ${tier} doesn't run it: ${toolCmd.prd} browser ${check}`,
+        `warning: ${file} changed, but tier ${tier} doesn't run it: ${browserCommand(check)}`,
     );
 
 /** @type {Map<string, Tiers>} */
