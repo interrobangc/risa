@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.27.10
+
 ### Changes a project may need to act on
 
 - **`risa rm` finds the hub by the machine config's address:** A project does nothing. The cost check before a removal used `process.env` alone, so with `RISA_HUB_URL` unset it read a running hub as down and refused every `prd/` and `plan/` worktree (RISA-4662).
