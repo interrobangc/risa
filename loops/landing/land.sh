@@ -1336,8 +1336,12 @@ run_gate() {
 # runs them. So does a capped
 # record (`--capped`, RISA-2174): its unit step narrowed past the cap, leaving tests
 # to CI that tier none never runs; the gate says so.
+# A full check's record on another commit of the tip's tree (one amended or committed again
+# unchanged since) is read as the tip's own (RISA-4624); a quick one's isn't, its diff being
+# of its own commit.
 # A passing tooling run recorded on the tip's tree (RISA-2374, RISA-2426): a job that ran
-# the same command in the worktree (tooling-record.mjs; lib.sh's tooling_record_file)
+# the same command in the worktree, bare or after the project's datastore start
+# (`<commands.datastoreStart> &&`, RISA-4624; tooling-record.mjs; lib.sh's tooling_record_file)
 # on content the tip's tree equals, dirty files then committed unchanged included: read
 # as a full check's record is, on the tip after any sync. A failed, capped or stale
 # run, another tree or another command runs them; a capped one on the tree says so.
@@ -1376,6 +1380,8 @@ tooling_gate() {
   }
   local rec_tip="" rec_mode="" rec_base="" rec_rest=""
   read -r rec_tip rec_mode rec_base rec_rest 2> /dev/null < "$(checked_file "$dir")" || true
+  [[ $rec_mode != full || $rec_tip == "$tip" ||
+    $(git -C "$main" rev-parse -q --verify "$rec_tip^{tree}" 2> /dev/null) != $(git -C "$main" rev-parse "$tip^{tree}") ]] || rec_tip=$tip
   local rec_capped=""
   [[ $rec_base == --capped || ($rec_mode == quick && $rec_rest == --capped*) ]] && rec_capped=1
   if [[ $rec_tip == "$tip" && -n $rec_capped ]]; then

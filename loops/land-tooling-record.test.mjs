@@ -40,11 +40,22 @@ echo "$(git rev-parse HEAD)" >> "$TOOLING_LOG"
 const JOB = fileURLToPath(new URL("./dispatch/job.ts", import.meta.url));
 const lines = (f) => (existsSync(f) ? readFileSync(f, "utf8").trim().split("\n").filter(Boolean) : []);
 const out = (r) => r.stdout + r.stderr;
-/** Sets the toolingTests command in CONFIG. */
-const setTooling = (/** @type {string} */ config, /** @type {string} */ toolingTests) => {
+/** Sets COMMANDS in CONFIG's commands (undefined: the key goes). */
+const setCommands = (
+  /** @type {string} */ config,
+  /** @type {Record<string, string | undefined>} */ commands,
+) => {
   const c = JSON.parse(readFileSync(config, "utf8"));
-  writeFileSync(config, JSON.stringify({ ...c, commands: { ...c.commands, toolingTests } }));
+  writeFileSync(config, JSON.stringify({ ...c, commands: { ...c.commands, ...commands } }));
 };
+/** Sets the toolingTests command in CONFIG. */
+const setTooling = (/** @type {string} */ config, /** @type {string} */ toolingTests) =>
+  setCommands(config, { toolingTests });
+/** A project whose one check, behind its test database's start, is its tooling tests too. */
+const START = "echo started";
+const CHECK = 'bash "$TOOLING_SH"';
+const startedProject = (/** @type {string} */ config) =>
+  setCommands(config, { toolingTests: undefined, check: CHECK, datastoreStart: START });
 
 // Every case's start, made once per file: the stubs, and prd/throwaway-x changing a tooling
 // file, pushed.
@@ -306,6 +317,47 @@ describe.concurrent(
     });
   },
 );
+
+describe.concurrent("a full check run before the commit counts by its tree (RISA-4624)", LANDING, () => {
+  it("one run behind the datastore's start, then committed unchanged, isn't run again", async (context) => {
+    const { expect } = context;
+    const { config, ran, merges, land, toolingJob, change, commitWt } = tooling(context);
+    startedProject(config);
+    change("throwaway-more.sh");
+    expect((await toolingJob({}, { cmd: ["sh", "-c", `${START} && ${CHECK}`] })).status).toBe(0);
+    commitWt();
+    const r = await land();
+    expect(r.status, out(r)).toBe(0);
+    expect(ran(), out(r)).toEqual([]);
+    expect(merges()).toEqual(["prd/throwaway-x"]);
+  });
+
+  it("a script that hides the check's failure isn't recorded", async (context) => {
+    const { expect } = context;
+    const { config, toolingJob, runFile } = tooling(context);
+    startedProject(config);
+    const r = await toolingJob({ TOOLING_FAIL: "1" }, { cmd: ["sh", "-c", `${START} && ${CHECK} || true`] });
+    expect(r.status, out(r)).toBe(0);
+    expect(existsSync(runFile())).toBe(false);
+  });
+
+  it.for([
+    ["full", false, 0],
+    ["full --capped", false, 1],
+    ["full", true, 1],
+  ])("a `%s` record on a commit since amended (edited: %s) runs %i", async ([mode, edit, runs], context) => {
+    const { expect } = context;
+    const { git, inWt, tip, ran, land, record, change } = tooling(context);
+    await record(`${tip()} ${mode}`);
+    if (edit) change("throwaway-later.sh");
+    inWt("add", "-A");
+    inWt("commit", "-q", "--amend", "-m", "the same work, reworded");
+    git("push", "-qf", "origin", BRANCH);
+    const r = await land();
+    expect(r.status, out(r)).toBe(0);
+    expect(ran(), out(r)).toHaveLength(runs);
+  });
+});
 
 describe.concurrent("the tooling-run record fails loudly (RISA-2432)", LANDING, () => {
   it("a record that won't write says so in the job's output; the run still passes", async (context) => {
