@@ -380,18 +380,20 @@ export function nodeVersion(env: Env, want: string): string | null {
   const known = nodeAnswers.get(key);
   if (known !== undefined) return known;
   const seen = /^(v\S+) (.*)$/s.exec(env.RISA_NODE_SEEN ?? "");
-  let have = path !== null && seen?.[2] === key ? seen[1] : undefined;
+  const told = path !== null && seen?.[2] === key ? seen[1] : undefined;
   try {
-    have ??= execFileSync("node", ["-v"], {
-      encoding: "utf8",
-      env,
-      stdio: ["ignore", "pipe", "ignore"],
-    }).replace(/\n+$/, "");
+    const have =
+      told ??
+      execFileSync("node", ["-v"], {
+        encoding: "utf8",
+        env,
+        stdio: ["ignore", "pipe", "ignore"],
+      }).replace(/\n+$/, "");
+    nodeAnswers.set(key, have);
+    return have;
   } catch {
     return null;
   }
-  nodeAnswers.set(key, have);
-  return have;
 }
 
 /** RISA_NODE_SEEN's text for a process started with ENV: this one's answer for DIR's Node, "" with none. */
