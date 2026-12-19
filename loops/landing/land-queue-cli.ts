@@ -4,7 +4,7 @@
 // store name, as landing/land-fence.ts and coordinator.ts read it; the machine
 // live-backend.ts thisMachine; the session RISA_SESSION_NAME.
 //
-//   enter --branch B [--kind land|ship] [--hot --by user|coordinator] [--keep-file F]
+//   enter --branch B [--kind land|ship] [--hot --by user|coordinator] [--keep-file F] [--wait]
 //                     waits to be the head; prints the id alone on stdout, progress on
 //                     stderr; not live: prints nothing. Exit 0; 1 refused. F, when it
 //                     exists and names B, is the place a keep left: asked for on the join,
@@ -20,7 +20,9 @@
 //   leave --id N          exit 0; once the hub's retries are spent, its line names the entry
 //                         and the command that removes it once the hub answers
 //
-// enter, place, commit and leave try a hub call that fails to connect again a few times,
+// commit, and an enter given --wait (a landing that goes back to the queue), wait for a hub
+// that doesn't answer (landing/land-queue-wait.ts waitOut: 20 minutes, RISA_LAND_HUB_WAIT).
+// Any other enter, place and leave try a hub call that fails to connect again a few times,
 // about two minutes (landing/hub-retry.ts, RISA-3412, RISA-3413): each edit is safe to repeat
 // (a join hands the same branch its own entry back, a renew only stamps, a commit keeps its
 // stamp). hold rides out a down hub on its own poll; note, keep and list try once.
@@ -58,6 +60,7 @@ import {
   place,
   queueLive,
   unserved,
+  waitOut,
 } from "./land-queue-wait.ts";
 
 /** The exit code for a hub that can't answer (EX_TEMPFAIL). */
@@ -65,7 +68,7 @@ export const DOWN_EXIT = 75;
 
 const USAGE =
   "usage: land-queue-cli.ts enter --branch B [--kind land|ship] [--hot --by user|coordinator]" +
-  " [--keep-file F] | keep --id N --file F | hold --id N --pid P | place --id N | commit --id N | leave --id N | note <text…> | list" +
+  " [--keep-file F] [--wait] | keep --id N --file F | hold --id N --pid P | place --id N | commit --id N | leave --id N | note <text…> | list" +
   " (any but note: [--project NAME])";
 
 /** One list line for entry E at PLACE, NOW in ms. */
@@ -136,7 +139,7 @@ export async function main(
     const a = rest[i];
     if (verb !== "note" && a.startsWith("--")) {
       const k = a.slice(2);
-      if (k === "hot") opts.hot = true;
+      if (k === "hot" || k === "wait") opts[k] = true;
       else opts[k] = rest[++i] ?? "";
     } else words.push(a);
   }
@@ -167,11 +170,10 @@ export async function main(
   const live = io.live ?? (named ? true : queueLive({ config, store: io.store, env }));
   const call = io.call ?? defaultCall(env);
   const base = { project, env, call, live };
-  const retried = withRetry(call as (op: string, args?: any) => any, {
-    what: "land: the landing queue's hub",
-    log: err,
-    ...io.retry,
-  });
+  const ask = call as (op: string, args?: any) => any;
+  const retry = { what: "land: the landing queue's hub", log: err, ...io.retry };
+  const retried =
+    verb === "commit" || opts.wait === true ? waitOut(ask, { ...retry, env }) : withRetry(ask, retry);
   const sure = { ...base, call: retried };
 
   try {

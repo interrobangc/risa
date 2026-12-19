@@ -1066,14 +1066,15 @@ export function requestNotice(
   return text(parts.map((p) => clip(p, cap)));
 }
 
-/** `status`'s part: the pending requests under a heading, or "" (a line saying why when the hub can't answer). */
-export function pendingPart(dir: string) {
+/** `status`'s part: the pending requests under a heading, or "" (a line saying why when the hub can't answer; THROWDOWN throws instead when it is down). */
+export function pendingPart(dir: string, { throwDown = false }: { throwDown?: boolean } = {}) {
   let all: SessionRequest[];
   try {
     all = readAllRequests(dir);
   } catch (e) {
     // A hub that can't answer is said, never shown as no requests.
-    if (!(e instanceof RequestsDown)) throw e;
+    if (!(e instanceof RequestsDown) || (throwDown && (e.cause as Error | undefined)?.name === "HubDown"))
+      throw e;
     return `SESSION REQUESTS: can't be read: ${oneLine(e.message)}\n`;
   }
   const pending = all.filter((r) => r.state === "pending");

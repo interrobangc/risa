@@ -9,7 +9,7 @@ import { isFinal } from "./slice-handoff.ts";
 import { recordRedo, redoBriefPath, redoPath } from "./slice-redo.ts";
 import { stepUp, StepUpRefusal } from "./slice-step-up.ts";
 
-vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
 const PLAN = `# Plan: T
 

@@ -4,7 +4,8 @@
 // account's folder after a repo's own pin; with no `accounts` nothing here applies.
 //
 // The automatic swap (autoSwapDecision, pure; the dispatcher acts): the current account's
-// 5-hour or weekly window at RISA_USAGE_SWAP (99%) or more and a usable target (usableTarget:
+// 5-hour or weekly window at RISA_USAGE_SWAP (99%) or more, or a rate-limit stall on it whose
+// reset is ahead (its percents go stale once its sessions stop), and a usable target (usableTarget:
 // under its own drain line or unknown, no rate-limit stall holding, and not left by an
 // automatic swap before its reset) swaps, the state (autoSwapState) written with `auto: true`,
 // the old account's reset as `resetsAt`, and every account an automatic swap left, with its
@@ -519,21 +520,25 @@ export function laneAccountStep({
   return { changes, lines };
 }
 
-/** The automatic swap's decision: the account moved to, the one left, and that one's reset (ms). */
+/**
+ * The automatic swap's decision: the account moved to, the one left, and that one's reset (ms).
+ * `window` and `percent`: null when a rate-limit stall alone decided it.
+ */
 type SwapDecision = {
   swap: Account;
   from: string;
   why: string;
-  window: string;
-  percent: number;
+  window: string | null;
+  percent: number | null;
   resetsAt: number | null;
 };
 
 /**
  * The automatic swap. Pure. The current account's reading (DRAINS' entry for it: its own
  * account's, never the dispatcher's environment's) at or over SWAPLINE on its 5-hour or weekly
- * window (not yet reset), and a usable target (usableTarget): the swap, its `why` (the window
- * and the percent), and the old account's reset (the latest of the windows over the line;
+ * window (not yet reset), or a rate-limit stall on it (never a swap's own) whose reset is ahead,
+ * its percents often unknown by then (RISA-4655), and a usable target (usableTarget): the swap,
+ * its `why`, and the old account's reset (the latest of the windows over the line and the stalls;
  * null unknown), which keeps an automatic swap from moving back to it before then. Else null.
  */
 export function autoSwapDecision({
@@ -559,11 +564,23 @@ export function autoSwapDecision({
       ? [{ label, w }]
       : [],
   );
-  if (!over.length) return null;
+  const stalls = (Array.isArray(usage?.stalled) ? usage.stalled : []).flatMap((s) =>
+    s.error !== SWAP_STALL && s.resetsAt !== null && s.resetsAt > now ? [s.resetsAt] : [],
+  );
+  if (!over.length && !stalls.length) return null;
   const target = usableTarget({ accounts, current, drains, state, now, loggedOut });
   if (!target) return null;
+  const resets = [...over.map((o) => o.w.resetsAt).filter((t) => typeof t === "number"), ...stalls];
+  if (!over.length)
+    return {
+      swap: target,
+      from: current.name,
+      why: `${current.name} stopped on a rate limit (automatic)`,
+      window: null,
+      percent: null,
+      resetsAt: Math.max(...resets),
+    };
   const { label: window, w } = over.reduce((a, b) => (b.w.percent > a.w.percent ? b : a));
-  const resets = over.map((o) => o.w.resetsAt).filter((t) => typeof t === "number");
   const percent = Math.round(w.percent);
   return {
     swap: target,

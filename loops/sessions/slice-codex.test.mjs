@@ -25,6 +25,9 @@ import { handoffPath } from "./slice-session.ts";
 
 vi.setConfig({ testTimeout: scaledWait(60_000), hookTimeout: scaledWait(BASE.hookTimeout) });
 
+/** MS as whole seconds, scaled for the load now: a child's limit or a script's wait knob. */
+const scaledSecs = (/** @type {number} */ ms) => Math.ceil(scaledWait(ms) / 1000);
+
 const SLICE_ROOTS = [
   "sessions/slice-session.ts",
   "sessions/headless.ts",
@@ -84,8 +87,10 @@ describe("slice builders on Codex", () => {
   const launcher = (args, extra = {}) => {
     const r = runShort("node", [join(main, "loops/sessions/slice-session.ts"), ...args], {
       cwd: main,
-      env: { ...env, ...extra },
+      // The launch's wait ends as the session shows, so a long one costs nothing.
+      env: { ...env, RISA_HEADLESS_WAIT: String(scaledSecs(30_000)), ...extra },
       encoding: "utf8",
+      limit: scaledSecs(60_000),
     });
     return { status: r.status, out: `${r.stdout}${r.stderr}`, stdout: r.stdout };
   };
@@ -161,7 +166,6 @@ describe("slice builders on Codex", () => {
       RISA_MEMORY_SYNC: "off",
       RISA_MACHINE_CONFIG: machines.codex,
       RISA_CLAUDE_BIN: join(bin, "claude-stub"),
-      RISA_HEADLESS_WAIT: "5",
       RISA_TMP_ROOT: join(root, "tmp"),
       FAKE_STATE: state,
       FAKE_CODEX_SCRIPT: cues,
@@ -256,7 +260,8 @@ describe("slice builders on Codex", () => {
     const r = launcher(["restart", "t", "2"]);
     expect(r.status, r.out).toBe(0);
     drivers.add(record().pid);
-    for (let i = 0; i < 100 && alive(first); i++) await new Promise((res) => setTimeout(res, 50));
+    const end = Date.now() + scaledWait(10_000);
+    while (alive(first) && Date.now() < end) await new Promise((res) => setTimeout(res, 50));
     expect(alive(first)).toBe(false);
     const calls = codexCalls();
     expect(calls).toHaveLength(2);

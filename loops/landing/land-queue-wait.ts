@@ -28,9 +28,14 @@
 // - A hub that can't answer (HubDown, HubOld) while live: enter, place, commit, leave and
 //   list throw QueueDown, its message the landing fence's wording for a hub that can't be
 //   asked.
+// - waitOut(call, { what, log, env, sleep, now }): CALL for a landing whose CI is green
+//   (RISA-4339): while it fails to connect it is asked again every poll for hubWaitMs(env),
+//   one LOG line when the wait starts and one when the hub is back; past the bound, the last
+//   failure is thrown. The caller asks for the head again after it: a lease lapses meanwhile.
 import { loadConfig } from "../config/config.ts";
 import { targetOf } from "../fleet/fleet-digest.ts";
 import { HubDown, HubOld } from "../store/hub-db.ts";
+import { type RetryOpts, retryConnect } from "./hub-retry.ts";
 import { fileCall } from "./land-queue-file.ts";
 import { keepMs } from "./land-queue.ts";
 import { MARKER_FILE, defaultHub, liveBackend, parseMarker } from "../store/live-backend.ts";
@@ -72,6 +77,58 @@ export const unserved = (e: unknown) =>
 export function pollMs(env: NodeJS.ProcessEnv = process.env) {
   const s = Number(env.RISA_LAND_QUEUE_POLL);
   return (env.RISA_LAND_QUEUE_POLL && Number.isFinite(s) && s > 0 ? s : POLL_SECONDS) * 1000;
+}
+
+/** How long a landing past its CI waits for a hub that doesn't answer, in minutes. */
+export const HUB_WAIT_MINUTES = 20;
+
+/** That wait in ms: RISA_LAND_HUB_WAIT minutes, else HUB_WAIT_MINUTES. */
+export function hubWaitMs(env: NodeJS.ProcessEnv = process.env) {
+  const m = Number(env.RISA_LAND_HUB_WAIT);
+  return (env.RISA_LAND_HUB_WAIT && Number.isFinite(m) && m > 0 ? m : HUB_WAIT_MINUTES) * 60_000;
+}
+
+/** CALL, asked again on the poll while the hub can't be reached, up to hubWaitMs. */
+export function waitOut(
+  call: (op: string, args?: any) => any,
+  {
+    what = "land: the hub",
+    log = stderrLog,
+    env = process.env,
+    ...retry
+  }: Omit<RetryOpts, "delays" | "budgetMs"> & { env?: NodeJS.ProcessEnv } = {},
+): (op: string, args?: any) => any {
+  const budgetMs = hubWaitMs(env);
+  const every = pollMs(env);
+  const delays = Array(Math.ceil(budgetMs / every)).fill(every / 1000);
+  return (op, args) => {
+    let failure = "";
+    let waited = false;
+    const ask = () => {
+      const failed = (e: unknown): never => {
+        failure = e instanceof Error ? e.message : String(e);
+        throw e;
+      };
+      try {
+        const r = call(op, args);
+        return typeof r?.then === "function" ? r.then(undefined, failed) : r;
+      } catch (e) {
+        return failed(e);
+      }
+    };
+    // retryConnect logs each retry: only the first is said.
+    const first = () => {
+      if (waited) return;
+      waited = true;
+      log(`${what} doesn't answer (${failure}): waiting for it, up to ${budgetMs / 60_000} min`);
+    };
+    const back = (r: any) => {
+      if (waited) log(`${what} answers again: the landing carries on`);
+      return r;
+    };
+    const r = retryConnect(ask, { ...retry, log: first, delays, budgetMs });
+    return typeof r?.then === "function" ? r.then(back) : back(r);
+  };
 }
 
 const realSleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

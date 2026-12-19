@@ -55,17 +55,21 @@ import { existsSync, readFileSync } from "node:fs";
 
 import { parseLog, prdOf, type Run } from "./check-times.ts";
 import { branchKind } from "./cost/metrics.ts";
+import { loadScale, MAX_LOAD_SCALE, REF_LOAD } from "./dispatch/load-gate.ts";
 import { testSeconds } from "./importer-tests.ts";
 import { isMain } from "./shared/is-main.mjs";
 import { gatesFrom, measureForMode, type Gates } from "./time-gate.ts";
+
+// Lives in the light load-gate.ts, which the job runner reads too (RISA-4395).
+export { loadScale };
 
 export const DEFAULTS = Object.freeze({
   last: 20,
   minSamples: 5,
   floor: 600,
   silence: 480,
-  refLoad: 15,
-  maxScale: 3,
+  refLoad: REF_LOAD,
+  maxScale: MAX_LOAD_SCALE,
 });
 
 /** The steps check-hook.sh names and times; the budget matches runs on these alone. */
@@ -80,21 +84,6 @@ const median = (xs: number[]): number | null => {
   const mid = s.length >> 1;
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 };
-
-/**
- * How much a limit grows for the load: the load against a reference one, never below 1
- * and at most maxScale times; 1 for a load that is missing or not a positive number.
- * vitest.config.mjs scales its test and hook limits by it too (test-limits.mjs).
- */
-export function loadScale(
-  load: number | string | null | undefined,
-  ref: number = DEFAULTS.refLoad,
-  maxScale: number = DEFAULTS.maxScale,
-): number {
-  const l = Number(load);
-  if (load === null || load === undefined || load === "" || !Number.isFinite(l) || l <= 0) return 1;
-  return Math.min(maxScale, Math.max(1, l / ref));
-}
 
 /** test-gates' hard limit for a mode: RISA_CHECK_LIMIT when it's a number, else 1200 (2400 for full). */
 export function hardLimit(mode: string, env: Record<string, string | undefined> = process.env): number {

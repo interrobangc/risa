@@ -28,7 +28,7 @@ import {
   wt,
 } from "../test-support/rotate-fixture.mjs";
 
-vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
 const WRAPPER = "/o/loops/sessions/session.sh";
 const prd = { dir: "/w/.loops/t", branch: "prd/t", runThrough: false, wrapper: WRAPPER };

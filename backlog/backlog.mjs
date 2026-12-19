@@ -143,7 +143,8 @@
 //   backlog doctor [--fix]              check the backlog; exit 1 on findings; --fix the safe ones
 //   backlog unblock [--dry-run] [--json] [--tell]   each blocked item whose wait landed (staging,
 //                                            live; another project's: finished there) or was dropped
-//                                            to triaged, waits cleared, with a note, in one commit
+//                                            to triaged, waits cleared, with a note, in one commit; an
+//                                            ask dismissed, or answered to park it: to the inbox, prd cleared
 //                                            (backlog/unblock.ts); other projects' items from the fleet's
 //                                            digests; one it can't read stays blocked; --tell: one message
 //                                            to the project's backlog session naming the flipped items

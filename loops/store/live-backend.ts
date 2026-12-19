@@ -34,6 +34,8 @@ export const MARKER_V = 1;
 export const FIRST_MARKER_RELEASE = "0.6.0";
 /** After a HubDown, calls answer degraded without trying the hub for this long. */
 export const QUIET_MS = 30_000;
+/** The time limit of askHub's call. */
+export const ASK_MS = 5_000;
 /** The claims cache and the hub state file, in the cache folder. */
 export const CLAIMS_CACHE = "fleet-claims-cache.json";
 export const HUB_STATE = "fleet-hub-state.json";
@@ -241,7 +243,8 @@ const linesOf = (kind: string) => (Object.hasOwn(LINES, kind) ? LINES[kind] : LI
  * claims); the state, and so the quiet period, is shared by every kind. A CALL that returns
  * a promise (a hub call run in this process, as the watcher's tests make) gets a promise of
  * the same answer. CHANGE ("down" or "back") is set when the call logged its line: the
- * hub's state changed (RISA-2879).
+ * hub's state changed (RISA-2879). ASK (askHub's) runs CALL in the quiet period too; one that
+ * fails there leaves the state as it was, so a session asking often never puts off the others' next try.
  */
 export function viaHub<T>(
   call: () => T,
@@ -250,13 +253,16 @@ export function viaHub<T>(
     dir = cacheDir(),
     now = Date.now(),
     kind = "claims",
-  }: { log?: (line: string) => void; dir?: string; now?: number; kind?: string } = {},
+    ask = false,
+  }: { log?: (line: string) => void; dir?: string; now?: number; kind?: string; ask?: boolean } = {},
 ): { down: false; result: T; change?: "back" } | { down: true; change?: "down" } {
   const file = join(dir, HUB_STATE);
   const state = readJson(file) ?? {};
-  if (quietState(state, now)) return { down: true };
+  const quiet = quietState(state, now);
+  if (quiet && !ask) return { down: true };
   const failed = (e: unknown): { down: true; change?: "down" } => {
     if (!unserved(e)) throw e;
+    if (quiet) return { down: true };
     const why = (e as any).name;
     const message = e instanceof Error ? e.message : String(e);
     writeJson(file, { down: true, why, at: now, message });
@@ -279,4 +285,28 @@ export function viaHub<T>(
   if (typeof (result as any)?.then === "function")
     return Promise.resolve(result).then(answered, failed) as any;
   return answered(result);
+}
+
+/**
+ * In viaHub's quiet period, one real call to the hub, limited to ASK_MS, for a command a session
+ * runs itself (message.ts `messages`, `--done`, `--reply`; RISA-4183, RISA-4196): an answer clears
+ * the down state for every kind, so the command's own calls go through. No answer: the state stays,
+ * and they say the hub is down. Outside a quiet period: no call. Background passes and hooks never
+ * ask. The call is a read of no keys, which checks the connection and the hub's protocol.
+ */
+export async function askHub({
+  env = process.env,
+  dir = cacheDir(env),
+  hub = (op, args) => hubCallHere(op, args, { env: hubEnv(env), timeoutMs: ASK_MS }),
+}: {
+  env?: NodeJS.ProcessEnv;
+  dir?: string;
+  hub?: (op: string, args?: any) => Promise<any>;
+} = {}): Promise<void> {
+  if (!inQuietPeriod({ dir })) return;
+  try {
+    await viaHub(() => hub("keys.get", { machines: [] }), { dir, kind: "messages", ask: true });
+  } catch {
+    // fallback: a call that failed another way is no answer: the quiet period stands
+  }
 }

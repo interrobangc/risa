@@ -22,8 +22,8 @@ import {
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
-// The limits follow the load as this file starts, not only as the run did.
-vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+// The hook limit follows the load as this file starts, not only as the run did.
+vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 const compileCache = useCompileCache();
 
 const TOPICS = ["doc", "code", "dirty"];

@@ -37,7 +37,7 @@ import {
 import { readRecords } from "./job.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 
-vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
 const HERE = new URL(".", import.meta.url).pathname;
 // The tool's loops/: the job command and what the background start runs (session.sh, end-session.sh, host.ts, session-names.ts, account.ts), with the
@@ -217,8 +217,9 @@ describe("parseAgentArgs", () => {
 });
 
 describe("the job modules alone", () => {
-  // tick-reads.ts (the tick's shared reads, RISA-4427) imports nothing but node's own modules.
-  it("load and run with only shared/ts-hook-args.ts and dispatch/tick-reads.ts beside them", () => {
+  // tick-reads.ts (the tick's shared reads, RISA-4427) imports nothing but node's own modules;
+  // load-gate.ts (the load a runner's start limit grows with, RISA-4395) only shared/is-main.mjs.
+  it("load and run with only tick-reads.ts, load-gate.ts and their shared/ helpers beside them", () => {
     const dir = realpathSync(tempDir("job-agent-alone-"));
     try {
       for (const f of [
@@ -226,7 +227,9 @@ describe("the job modules alone", () => {
         "dispatch/job-tick.ts",
         "dispatch/job-agent.ts",
         "dispatch/job-watch-rules.ts",
+        "dispatch/load-gate.ts",
         "dispatch/tick-reads.ts",
+        "shared/is-main.mjs",
         "shared/ts-hook-args.ts",
       ]) {
         mkdirSync(dirname(join(dir, f)), { recursive: true });
@@ -342,12 +345,12 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
     writeFileSync(stub, STUB);
     chmodSync(stub, 0o755);
     // A ps that fails (exit 2, as a ps that can't fork or is killed) while its case's
-    // STUB_STATE holds ps-fails, else runs the machine's.
+    // STUB_STATE holds ps-fails, a byte in ps-failed for each, else runs the machine's.
     const realPs = execFileSync("sh", ["-c", "command -v ps"], { encoding: "utf8" }).trim();
     mkdirSync(join(root, "ps-bin"));
     writeFileSync(
       join(root, "ps-bin/ps"),
-      `#!/bin/sh\n[ -e "$STUB_STATE/ps-fails" ] && exit 2\nexec ${realPs} "$@"\n`,
+      `#!/bin/sh\n[ -e "$STUB_STATE/ps-fails" ] && { printf x >> "$STUB_STATE/ps-failed"; exit 2; }\nexec ${realPs} "$@"\n`,
     );
     chmodSync(join(root, "ps-bin/ps"), 0o755);
     baseEnv = {
@@ -355,7 +358,9 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
       RISA_CLAUDE_BIN: stub,
       RISA_END_WAIT: "2",
       RISA_JOB_POLL_MS: "50",
-      RISA_JOB_KILL_GRACE: "2",
+      // The product's own: a clean stop is a chain of node starts, and a shorter grace KILLs the
+      // runner in the middle of it, then runs the whole chain again (RISA-4642).
+      RISA_JOB_KILL_GRACE: "10",
       RISA_SIGNAL: "off",
       STUB_TEST_PID: String(process.pid),
       FAKE_CLAUDE: stub,
@@ -616,20 +621,6 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
     expect(alive(pid)).toBe(false);
   });
 
-  it("keeps a running agent job running through ps reads that fail, never failing it as ended (RISA-2138)", async ({
-    onTestFinished,
-  }) => {
-    const c = setup(onTestFinished, {}, { PATH: `${join(root, "ps-bin")}:${baseEnv.PATH}` });
-    const id = await c.startAgent();
-    const fails = join(String(c.env.STUB_STATE), "ps-fails");
-    writeFileSync(fails, "");
-    // Twenty polls and more (RISA_JOB_POLL_MS 50), each reading the session through ps.
-    await new Promise((r) => setTimeout(r, 1000));
-    rmSync(fails);
-    expect(c.job(id).state).toBe("running");
-    expect((await c.cli(["stop", id])).out).toContain(`job ${id}: stopped`);
-  });
-
   it("opens the side session in the caller's CLAUDE_CONFIG_DIR on a machine with accounts", async ({
     onTestFinished,
   }) => {
@@ -695,6 +686,36 @@ wrapper() { node "$FAKE_DETACH" bash "$FAKE_SESSION" "$name"; }
       // gone
     }
   };
+
+  it("keeps a running agent job running through ps reads that fail, never failing it as ended (RISA-2138)", async ({
+    onTestFinished,
+  }) => {
+    // A background session as session.sh records one, without its chain of node starts (RISA-4642).
+    const c = fakeCase(
+      onTestFinished,
+      `sid=5e1f0a2b-1c2d-4e3f-8a9b-0c1d2e3f4a5b
+"$FAKE_CLAUDE" --bg --name "$name" --session-id "$sid"
+pid=$(sed 's/^{"pid":\\([0-9]*\\),.*/\\1/' "$STUB_STATE/row.json")
+f=$RISA_SESSIONS_DIR/$name.json
+printf '{"pid":%s,"kind":"side","headless":"true","bgId":"%s","sessionId":"%s","started":"%s"}' "$pid" "\${sid%%-*}" "$sid" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$f.tmp" && mv -f "$f.tmp" "$f"
+echo "opener: done"; exit 0`,
+      { PATH: `${join(root, "ps-bin")}:${baseEnv.PATH}` },
+    );
+    const id = await startFake(c);
+    const state = String(c.env.STUB_STATE);
+    const fails = join(state, "ps-fails");
+    writeFileSync(fails, "");
+    // Ten of the runner's polls, each reading the session through a ps that fails.
+    const failed = () =>
+      existsSync(join(state, "ps-failed")) ? readFileSync(join(state, "ps-failed"), "utf8").length : 0;
+    await until(() => failed() >= 10 || c.job(id).state !== "running");
+    expect(c.job(id).state).toBe("running");
+    rmSync(fails);
+    // Read again, the same session's end is seen: the runner was polling all along.
+    process.kill(c.session(id).pid, "SIGKILL");
+    await stateIs(c, id, "failed");
+    expect(c.log(id)).toMatch(/ended with no result/);
+  });
 
   it("counts a held claim alive past the grace, through an opener that waited longer than its start wait; a result ends it done and stops the wrapper", async ({
     onTestFinished,
@@ -812,9 +833,6 @@ echo "opener: done"; exit 0`,
     const c = fakeCase(
       onTestFinished,
       `pid=$(wrapper); claim "$pid"; echo "opener: waiting"; sleep 60 & wait $!`,
-      {
-        RISA_JOB_KILL_GRACE: "10",
-      },
     );
     const id = await startFake(c);
     const wrapper = claimOf(c, id);

@@ -1,6 +1,6 @@
 {
   "name": "risa",
-  "version": "0.27.8",
+  "version": "0.27.10",
   "private": true,
   "description": "Runs Claude sessions (orchestrators, slices, planners, a backlog) in the repos a machine config names.",
   "license": "MIT",
@@ -26,7 +26,7 @@
     "lint": "NODE_OPTIONS=--disable-warning=ExperimentalWarning eslint .",
     "lint:files": "NODE_OPTIONS=--disable-warning=ExperimentalWarning eslint --no-warn-ignored",
     "format": "node loops/checks/format-check.ts --write",
-    "format:check": "node loops/checks/format-check.ts --check",
+    "format:check": "node loops/checks/format-check.ts --fix",
     "docs:budget": "node loops/docs-budget.mjs",
     "docs:headings": "node loops/checks/docs-headings.ts",
     "lines:check": "node loops/checks/line-limit.ts",

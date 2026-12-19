@@ -6,8 +6,9 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../test-support/config-fixture.mjs";
-import { headroomAccount } from "./account.ts";
+import { autoSwapDecision, autoSwapState, headroomAccount, leftAccounts } from "./account.ts";
 import { CONFIG_DIR_VAR, claudeChoiceFor } from "./host.ts";
+import { mergeReadings } from "../cost/usage.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 
@@ -31,6 +32,40 @@ const record = (machine, ago, accounts) => ({
   machine,
   at: new Date(NOW - ago).toISOString(),
   accounts: accounts.map((a) => ({ resetsAt: null, stalled: false, fiveHour: null, sevenDay: null, ...a })),
+});
+
+describe("autoSwapDecision on a stalled current account (RISA-4655)", () => {
+  /** The swap's facts: harbor current, its one session stopped an hour ago on ERROR, its percent stale. */
+  const facts = (/** @type {string} */ error, /** @type {number} */ resetsAt) => {
+    const iso = (/** @type {number} */ t) => new Date(t).toISOString();
+    const usage = mergeReadings(
+      [
+        {
+          session: "prd-x",
+          windows: { fiveHour: { percent: 97, at: iso(NOW - HOUR), resetsAt: iso(NOW + HOUR) } },
+          stalled: { at: iso(NOW - HOUR), error, resetsAt: iso(resetsAt), pid: 1 },
+        },
+      ],
+      { now: NOW, staleMs: 15 * 60_000 },
+    );
+    expect(usage.known).toBe(false);
+    const drains = { harbor: { usage, line: 95 }, lantern: { usage: null, line: 95 } };
+    return { accounts: ACCOUNTS, current: ACCOUNTS[0], drains, state: null, now: NOW, swapLine: 99 };
+  };
+
+  it("swaps with its percent unknown, and holds it back until the stall's reset", () => {
+    const reset = NOW + 2 * HOUR;
+    const d = autoSwapDecision(facts("rate_limit", reset));
+    expect(d).toMatchObject({ swap: ACCOUNTS[1], from: "harbor", resetsAt: reset });
+    const state = autoSwapState(null, /** @type {NonNullable<typeof d>} */ (d), NOW);
+    expect(leftAccounts(state, reset - 1)).toEqual({ harbor: reset });
+    expect(leftAccounts(state, reset)).toEqual({});
+  });
+
+  it("gives no swap on a stall past its reset, or a swap's own", () => {
+    expect(autoSwapDecision(facts("rate_limit", NOW - 1))).toBeNull();
+    expect(autoSwapDecision(facts("swap", NOW + HOUR))).toBeNull();
+  });
 });
 
 describe("headroomAccount", () => {

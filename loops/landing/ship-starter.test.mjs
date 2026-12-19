@@ -17,17 +17,21 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { parse } from "../../backlog/format.ts";
 import { backlogIds, loadConfig } from "../config/config.ts";
 import { FIXTURE_CONFIG, stubHookConfig } from "../test-support/config-fixture.mjs";
 import { itemsBetween } from "./releases.ts";
 import { lastShip } from "./ship.ts";
 import { STARTER_RULE, starterProblem } from "./ship-starter.ts";
+import { shipTaskYes } from "./tag-proposal.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { bgClaudeStub } from "../test-support/bg-claude-stub.ts";
+import { useCompileCache } from "../test-support/compile-cache.ts";
 import { SESSION_SH as SESSION_FILES, copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
+const compileCache = useCompileCache();
 const RULE = /`--by user`.*`--by coordinator --for <id>`/;
 
 describe("starterProblem", () => {
@@ -99,6 +103,38 @@ describe("starterProblem", () => {
       expect(starterProblem({ ...user, session, coordinatorLive: true }), String(session)).toBeNull();
     // The coordinator's own patch is judged as before, whatever the session.
     expect(starterProblem({ ...ok, session: "backlog", coordinatorLive: true })).toBeNull();
+  });
+
+  it("passes only the version's ship task with the user's recorded yes while a coordinator is live (RISA-4560)", () => {
+    const yes = {
+      topic: "risa-tag",
+      session: "dispatch",
+      answer: "Tag v0.4.2",
+      answeredAt: "2026-03-01T12:00:00Z",
+    };
+    const passes = (session, version, asks) =>
+      starterProblem({
+        by: "user",
+        version,
+        session,
+        coordinatorLive: true,
+        shipTaskYes: shipTaskYes(session, version, asks),
+      }) === null;
+    const task = "backlog-ship-v0-4-2";
+    expect(passes(task, "0.4.2", [yes])).toBe(true);
+    // Another version's task, or this one's for another version.
+    expect(passes("backlog-ship-v0-4-1", "0.4.2", [yes])).toBe(false);
+    expect(passes(task, "0.5.0", [yes, { ...yes, answer: "Tag v0.5.0" }])).toBe(false);
+    for (const asks of [
+      [],
+      [{ ...yes, answer: "Not yet" }],
+      [{ ...yes, answer: null, answeredAt: null }],
+      [{ ...yes, defaulted: true }],
+      [{ ...yes, topic: "other" }],
+    ])
+      expect(passes(task, "0.4.2", asks), JSON.stringify(asks)).toBe(false);
+    for (const session of ["backlog", "backlog-20261202-174140-10db", "backlog-notes"])
+      expect(passes(session, "0.4.2", [yes]), session).toBe(false);
   });
 });
 
@@ -245,6 +281,8 @@ describe("prd ship --by", () => {
 // landing commit cites it (lib.sh land_subject, from the hotfix's record), and the
 // coordinator's ship for it passes; a user-started one files nothing. A throwaway repo with
 // the fixture backlog, commands/new.sh stubbed, and a stand-in claude for the background start.
+// Most of a case is node starts (RISA-4650): they share a compile cache, the backlog is read
+// from its file in-process, and a start whose session no assertion reads stops at session.sh.
 describe("an agent-started hotfix with no item (RISA-2156)", () => {
   let main, env, config;
   const git = (/** @type {string[]} */ ...a) =>
@@ -255,11 +293,19 @@ describe("an agent-started hotfix with no item (RISA-2156)", () => {
     runGroup(process.execPath, args, { cwd: main, encoding: "utf8", env });
   const hotfix = (/** @type {string[]} */ ...args) =>
     run(join(main, "loops/commands/cli.ts"), "hotfix", ...args);
+  /** hotfix, its session's start stubbed: session.sh exits 0 at once. */
+  const hotfixNoSession = (/** @type {string[]} */ ...args) =>
+    runGroup(process.execPath, [join(main, "loops/commands/cli.ts"), "hotfix", ...args], {
+      cwd: main,
+      encoding: "utf8",
+      env: { ...env, STUB_NO_SESSION: "1" },
+    });
   const subject = (/** @type {string} */ branch) =>
     bash("-c", 'source "$1/loops/shared/lib.sh" && land_subject "$2"', "_", main, branch).stdout.trim();
   const backlog = (/** @type {string[]} */ ...args) =>
     execFileSync("node", [join(main, "backlog/backlog.mjs"), ...args], { cwd: main, encoding: "utf8", env });
-  const items = () => JSON.parse(backlog("list", "--all", "--json"));
+  /** The backlog file's items, their statuses as written (the CLI's list derives them from git). */
+  const items = () => parse(readFileSync(join(main, "plans/backlog.md"), "utf8")).items;
   /** The hotfix's branch with one commit naming no item, landed as land.sh merges it. */
   const land = (/** @type {string} */ name) => {
     git("switch", "-q", "-c", `hotfix/${name}`);
@@ -307,6 +353,9 @@ describe("an agent-started hotfix with no item (RISA-2156)", () => {
       writeFileSync(join(main, "loops", f), `#!/usr/bin/env bash\n${text}`);
       chmodSync(join(main, "loops", f), 0o755);
     }
+    const session = join(main, "loops/sessions/session.sh");
+    const [shebang, ...rest] = readFileSync(session, "utf8").split("\n");
+    writeFileSync(session, [shebang, "[[ -z ${STUB_NO_SESSION:-} ]] || exit 0", ...rest].join("\n"));
     config = stubHookConfig(main);
     mkdirSync(join(main, "plans"));
     writeFileSync(
@@ -328,19 +377,28 @@ describe("an agent-started hotfix with no item (RISA-2156)", () => {
       RISA_CLAUDE_BIN: bgClaudeStub(stubDir),
       RISA_CLAUDE_PROJECTS: join(root, "claude-projects"),
       RISA_HEADLESS_WAIT: "5",
+      ...compileCache(root),
     };
   });
 
   it("files an urgent item its landing commit cites, and the coordinator's ship for it passes", () => {
-    const r = hotfix("prose-check", "--by", "coordinator", "--open", "A prose Check field counts as none");
+    const r = hotfixNoSession(
+      "prose-check",
+      "--by",
+      "coordinator",
+      "--open",
+      "A prose Check field counts as none",
+    );
     expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
     const filed = items().find((i) => i.id !== "B-1");
     expect(filed).toMatchObject({ prd: "fixes-urgent", status: "in-progress" });
-    expect(backlog("show", filed.id)).toContain("Hotfix hotfix-prose-check opened by coordinator");
+    expect(filed.notes).toContain("Hotfix hotfix-prose-check opened by coordinator");
     const { tip, msg } = land("prose-check");
     expect(msg).toContain(`(${filed.id})`);
     expect(backlog("hotfix-landed", "hotfix/prose-check", tip).trim()).toBe(`landed: ${filed.id}`);
-    const item = items().find((i) => i.id === filed.id);
+    // As the ship reads it: the status from git, the archive too.
+    const listed = JSON.parse(backlog("list", "--all", "--json"));
+    const item = listed.find((i) => i.id === filed.id);
     const run = (/** @type {string[]} */ a) => git(...a);
     const inRange = itemsBetween("v0.4.1", "HEAD", {
       git: run,
@@ -364,10 +422,12 @@ describe("an agent-started hotfix with no item (RISA-2156)", () => {
       /hotfix-export's session didn't start \(headless: .*stub: --bg refused for hotfix-export\)/,
     );
     expect(items().find((i) => i.id === "B-1")).toMatchObject({ status: "triaged" });
+    // Its session opens for real: a claim the failed start left would refuse it here.
     const r = hotfix("export", "--by", "coordinator", "--open");
     expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
-    expect(items().find((i) => i.id === "B-1")).toMatchObject({ status: "in-progress" });
-    expect(backlog("show", "B-1")).toContain("Hotfix hotfix-export opened by coordinator");
+    const claimed = items().find((i) => i.id === "B-1");
+    expect(claimed).toMatchObject({ status: "in-progress" });
+    expect(claimed?.notes).toContain("Hotfix hotfix-export opened by coordinator");
   });
 
   it("a filing the hub queued is recorded, and no retry files another", () => {
@@ -396,7 +456,7 @@ describe("an agent-started hotfix with no item (RISA-2156)", () => {
 
   it("a user-started hotfix files nothing, and its landing cites no item", () => {
     const before = items().length;
-    const r = hotfix("by-hand", "--by", "user", "--open", "A typo in the help");
+    const r = hotfixNoSession("by-hand", "--by", "user", "--open", "A typo in the help");
     expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
     expect(items()).toHaveLength(before);
     expect(land("by-hand").msg).toBe("fix(by-hand): land hotfix/by-hand");

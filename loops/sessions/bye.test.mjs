@@ -13,14 +13,15 @@ import { byeLines, byeVerdict, jobsOf, planUnsavedOf } from "./bye.ts";
 import { createNotice } from "../asks/notices.ts";
 import { writeRecord } from "./sessions.ts";
 import "../test-support/config-fixture.mjs";
+import { standIn } from "../test-support/stand-in.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
-import { removeTemp, runShort, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { alive, removeTemp, runShort, tempDir } from "../test-support/test-temp.mjs";
 
 // RISA-994: a busy machine slows every spawned node and shell, so the waits
 // below scale with load (unchanged at a load of 15 or under).
-vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
 
@@ -359,22 +360,25 @@ describe("the verdict", () => {
   });
 });
 
-// The stub claude: records itself (when STUB_NAME is set; with its dir, as
+// The stub claude: waits for its record (STUB_RECORDED, a file bye() makes once it has
+// written it) or, under session.sh, records itself (when STUB_NAME is set; with its dir, as
 // session.sh records one, so `prd end` counts only the claude-stubs in this test's
-// repo, never another test file's session under the same name) and its pid, takes a
-// lease as itself (STUB_LEASE) and starts a background job (STUB_JOB), then runs
+// repo, never another test file's session under the same name), writes its pid, takes a
+// lease as itself (STUB_LEASE) and starts a background job (STUB_JOB), which lives as long
+// as the stub, however slow the run (RISA-4642), then runs
 // bye in STUB_CWD in the background and waits for it, so a TERM lands at once.
 // STUB_RM removes STUB_CWD's worktree once the stub is in it, as `rm` leaves an
 // orchestrator's shell (RISA-1200).
 const STUB = `#!/usr/bin/env bash
 mkdir -p "$STUB_STATE"
 echo "$$" > "$STUB_STATE/pid"
-[[ -z \${STUB_NAME:-} ]] || node "$SESSIONS_MJS" set "$STUB_NAME" pid=$$ kind="$STUB_KIND" topic="\${STUB_TOPIC:-}" started="$(date -u +%Y-%m-%dT%H:%M:%SZ)" dir="$STUB_CWD"
+if [[ -n \${STUB_RECORDED:-} ]]; then until [[ -e $STUB_RECORDED ]]; do sleep 0.02; done
+elif [[ -n \${STUB_NAME:-} ]]; then node "$SESSIONS_MJS" set "$STUB_NAME" pid=$$ kind="$STUB_KIND" topic="\${STUB_TOPIC:-}" started="$(date -u +%Y-%m-%dT%H:%M:%SZ)" dir="$STUB_CWD"; fi
 if [[ -n \${STUB_LEASE:-} ]]; then
   mkdir -p "$RISA_LEASE_ROOT/check/1"
   printf 'kind=check\\nworktree=%s\\ncheck=stub\\npid=%s\\ncmd=claude-stub\\nstarted=1\\n' "$STUB_LEASE" "$$" > "$RISA_LEASE_ROOT/check/1/name"
 fi
-[[ -z \${STUB_JOB:-} ]] || { bash -c 'sleep 30; true' & }
+[[ -z \${STUB_JOB:-} ]] || { bash -c 'while kill -0 "$0"; do sleep 1; done' $$ & }
 trap 'touch "$STUB_STATE/ended"; exit 143' TERM
 cd "$STUB_CWD"
 [[ -z \${STUB_RM:-} ]] || git -C "$STUB_MAIN" worktree remove --force "$STUB_CWD"
@@ -383,6 +387,7 @@ wait $!
 echo "$?" > "$STUB_STATE/code"
 `;
 
+let runs = 0;
 let root, main, origin, loops, state, stub, env, leaseRoot, asksDir, noticesDir;
 const scripts = (f) => join(main, "loops", f);
 
@@ -394,11 +399,23 @@ function bye(extra = {}, via = null) {
   // end-session.sh's TERM-to-KILL wait: 5 s, scaled, so a stub slow to run its TERM trap isn't killed first.
   const endWait = String(Math.round(scaledWait(5_000) / 1000));
   const [cmd, args] = via ? ["bash", [scripts("sessions/session.sh"), ...via]] : [stub, []];
+  // The stub's record, written here: a node start less in each run (RISA-4642).
+  const recorded = extra.STUB_NAME && !via ? join(root, `recorded-${++runs}`) : "";
   const child = spawn(cmd, args, {
     cwd: main,
-    env: { ...env, RISA_END_WAIT: endWait, ...extra },
+    env: { ...env, RISA_END_WAIT: endWait, STUB_RECORDED: recorded, ...extra },
     stdio: "ignore",
   });
+  if (recorded) {
+    writeRecord(env.RISA_SESSIONS_DIR, extra.STUB_NAME, {
+      pid: child.pid,
+      kind: extra.STUB_KIND,
+      topic: extra.STUB_TOPIC ?? "",
+      started: new Date().toISOString(),
+      dir: extra.STUB_CWD ?? main,
+    });
+    writeFileSync(recorded, "");
+  }
   return new Promise((resolve) =>
     child.on("close", () => {
       const read = (f) => (existsSync(join(state, f)) ? readFileSync(join(state, f), "utf8") : null);
@@ -488,14 +505,22 @@ describe("pnpm prd bye", () => {
       session: "prd-x",
       topic: "w",
     });
+    // Beside its own lease, one of its worktree's whose holder has ended.
+    const { pid: dead } = runShort("true", []);
+    mkdirSync(join(leaseRoot, "check/2"), { recursive: true });
+    writeFileSync(
+      join(leaseRoot, "check/2/name"),
+      `kind=check\nworktree=w\ncheck=pnpm check\npid=${dead}\ncmd=true\nstarted=1\n`,
+    );
     const r = await bye({ STUB_NAME: "prd-w", STUB_KIND: "prd", STUB_TOPIC: "w", STUB_LEASE: "w" });
     expect(r.ended, r.out).toBe(true);
     expect(r.code).toBeNull();
     expect(r.out).toContain("Notices for w to read first (none blocks):");
-    expect(r.out).toContain("bye: prd-w (prd) is clean: nothing open; released 1 lease.");
+    expect(r.out).toContain("bye: prd-w (prd) is clean: nothing open; released 2 leases.");
     expect(r.out).toContain("Hand-off: the session ends now; say nothing after this.");
     expect(r.out).toMatch(/Ending prd-w \(pid \d+, from its record\)\./);
     expect(existsSync(join(leaseRoot, "check/1"))).toBe(false);
+    expect(existsSync(join(leaseRoot, "check/2"))).toBe(false);
   });
 
   it("--dry-run on a clean session releases and ends nothing", async () => {
@@ -532,19 +557,19 @@ describe("pnpm prd bye", () => {
     expect(after.bye).toBeTruthy();
   });
 
-  it("lists each open thing and closes nothing; once they're cleared a second run closes", async () => {
+  it("lists each open thing and closes nothing; once they're cleared a second run reads clean", async () => {
     const wt = join(loops, "w");
     git(main, "worktree", "add", "-q", "-b", "prd/w", wt, "dev");
     writeFileSync(join(wt, "done.md"), "work\n");
     git(wt, "add", "done.md");
     git(wt, "commit", "-q", "--no-verify", "-m", "feat(w): done");
     writeFileSync(join(wt, "draft.md"), "half done\n");
-    // A check another process runs for the worktree.
-    const holder = spawn("sleep", ["30"], { stdio: "ignore" });
+    // A check another process runs for the worktree, live until it is ended below.
+    const holder = standIn();
     mkdirSync(join(leaseRoot, "check/2"), { recursive: true });
     writeFileSync(
       join(leaseRoot, "check/2/name"),
-      `kind=check\nworktree=w\ncheck=pnpm check\npid=${holder.pid}\ncmd=sleep\nstarted=1\n`,
+      `kind=check\nworktree=w\ncheck=pnpm check\npid=${holder.pid}\ncmd=cat\nstarted=1\n`,
     );
     const ask = createAsk(asksDir, {
       kind: "question",
@@ -571,7 +596,7 @@ describe("pnpm prd bye", () => {
     expect(r.out).toContain("unpushed commits: 1 commit on prd/w on no remote and not in the trunk");
     expect(r.out).toContain(`a worktree still out: ${wt}`);
     expect(r.out).toContain(`a check lease held: w: pnpm check (pid ${holder.pid})`);
-    expect(r.out).toMatch(/a background job running: pid \d+: bash -c sleep 30; true/);
+    expect(r.out).toMatch(/a background job running: pid \d+: bash -c while kill -0 /);
     expect(r.out).toContain(`an open question it filed: ${ask.id}: Which tier?`);
     expect(r.out).not.toContain("Someone else's");
     // Nothing was discarded or released.
@@ -580,26 +605,22 @@ describe("pnpm prd bye", () => {
     expect(existsSync(join(leaseRoot, "check/2/name"))).toBe(true);
     expect(getAsk(asksDir, ask.id).doneAt).toBeNull();
 
-    // Clear them: finish the draft, land and push, remove the worktree, let the check end, dismiss the ask.
-    git(wt, "add", "draft.md");
-    git(wt, "commit", "-q", "--no-verify", "-m", "feat(w): draft");
-    git(main, "merge", "-q", "--ff-only", "prd/w");
-    git(main, "push", "-q", "origin", "dev");
-    git(main, "worktree", "remove", wt);
-    git(main, "branch", "-q", "-d", "prd/w");
-    holder.kill("SIGTERM");
-    await until(() => holder.exitCode !== null || holder.signalCode !== null);
+    // Clear them: drop the worktree with its work and its branch, let the check end, dismiss the ask.
+    git(main, "worktree", "remove", "--force", wt);
+    git(main, "branch", "-q", "-D", "prd/w");
+    process.kill(holder.pid, "SIGKILL");
+    await until(() => !alive(holder.pid));
     dismissAsk(asksDir, ask.id);
     rmSync(state, { recursive: true, force: true });
-    const again = await bye({ ...session, STUB_CWD: main });
-    expect(again.out).toContain("bye: prd-w (prd) is clean: nothing open; released 1 lease.");
-    expect(again.ended, again.out).toBe(true);
-    expect(existsSync(join(leaseRoot, "check/2"))).toBe(false);
+    // Its close (the leases released, the session ended) is the clean session's case, above.
+    const again = await bye({ ...session, STUB_CWD: main, STUB_ARGS: "--dry-run" });
+    expect(again.code, again.out).toBe("0");
+    expect(again.out).toContain("bye: prd-w (prd) is clean: nothing open (dry run");
   });
 
   // RISA-1558: a reused pid running the same command isn't the holder whose start time the lease recorded.
   it("counts a check lease held only by its holder at its recorded start time", async () => {
-    const holder = spawnGroup("sleep", ["30"], { stdio: "ignore" });
+    const holder = standIn();
     const real = runShort("ps", ["-p", String(holder.pid), "-o", "lstart="], {
       encoding: "utf8",
       env: { ...process.env, LC_ALL: "C" },
@@ -611,7 +632,7 @@ describe("pnpm prd bye", () => {
       mkdirSync(join(leaseRoot, "check/2"), { recursive: true });
       writeFileSync(
         join(leaseRoot, "check/2/name"),
-        `kind=check\nworktree=w\ncheck=pnpm check\npid=${holder.pid}\ncmd=sleep\npstart=${pstart}\nstarted=1\n`,
+        `kind=check\nworktree=w\ncheck=pnpm check\npid=${holder.pid}\ncmd=cat\npstart=${pstart}\nstarted=1\n`,
       );
     };
     const session = { STUB_NAME: "prd-w", STUB_KIND: "prd", STUB_TOPIC: "w", STUB_ARGS: "--dry-run" };

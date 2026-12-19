@@ -5,7 +5,7 @@
 // standing memory and still resumes; the next full tick clears it. The digest's `running`
 // from an injected tool folder. And the in-process readers on an unreadable backlog
 // (backlog-home.ts mocked to throw HubDown). Projects, machines and items are fictional.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { scaledWait } from "../test-support/test-limits.mjs";
@@ -200,6 +200,28 @@ describe("a moved project's outage tick", () => {
     expect(r.action).toBe("none");
     expect(r.lines.join("\n")).toMatch(/^nothing: couldn't gather the facts \(.*the registry is locked/m);
     expect(existsSync(stateFile()) ? dstate().hubDown : undefined).toBeUndefined();
+  });
+});
+
+// The watchdog stopped a dispatcher that ticked all through an outage: its failed ticks wrote no
+// heartbeat, so it read as stuck (RISA-4565, RISA-4341).
+describe("a failed gather's heartbeat", () => {
+  const failing = { STUB_BACKLOG_EXIT: "1", STUB_BACKLOG_ERR: "backlog: couldn't fetch the store" };
+  const outageFile = () => join(fixtureEnv.HOME ?? "", ".risa", "hub-outage.json");
+  afterEach(() => rmSync(outageFile(), { force: true }));
+
+  it("is written while the hub is down, and not while it is up", async () => {
+    const opts = { backlogHub: () => false };
+    const hub = { ...failing, RISA_HUB_URL: "postgres://fleet:secret@127.0.0.1:1/fleet" };
+    writeFileSync(stateFile(), JSON.stringify({ lastTickAt: 1 }));
+    await tick(opts, hub);
+    expect(dstate().lastTickAt).toBe(1);
+
+    const at = new Date(T0 * 1000).toISOString();
+    mkdirSync(join(fixtureEnv.HOME ?? "", ".risa"), { recursive: true });
+    writeFileSync(outageFile(), JSON.stringify({ failures: 2, since: at, lastCheck: at, raisedAt: at }));
+    await tick(opts, hub);
+    expect(dstate().lastTickAt).toBe(T0 * 1000);
   });
 });
 

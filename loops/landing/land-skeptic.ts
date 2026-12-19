@@ -138,6 +138,28 @@ function refreshedTimes(repo: string, trunk: string, from: string, to: string): 
 }
 
 /**
+ * Whether TRUNK...TIP changes something and only docs (a RegExp source) and the durations
+ * table, so there is no code to review (RISA-4203): lib.sh's docs_only, the table let in.
+ * --no-renames lists both sides, so a code file renamed to .md isn't docs.
+ */
+function nothingToReview(repo: string, trunk: string, tip: string, docs: string): boolean {
+  try {
+    const files = execFileSync(
+      "git",
+      ["-C", repo, "diff", "--name-only", "--no-renames", "-z", `${trunk}...${tip}`],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+    )
+      .split("\0")
+      .filter(Boolean);
+    const skips = new RegExp(withTestTimes(docs, false));
+    return files.length > 0 && files.every((f: string) => skips.test(f));
+  } catch (e) {
+    console.error(`land-skeptic: git diff for a docs-only wave failed: ${(e as Error).message}`);
+    return false;
+  }
+}
+
+/**
  * A topic wave's code review on TIP: the topic's code records, newest first, give the
  * first whose tip is TIP, or whose older tip carries to TIP (carryRefusal: only plain
  * TRUNK merges and commits changing only docs, ci/test-times.json or docs/context-map.json
@@ -147,9 +169,9 @@ function refreshedTimes(repo: string, trunk: string, from: string, to: string): 
  * carry too, named: RISA-3672), or where that refuses, testsRefusal: only the reviewed
  * diff's own test files and docs since, on plain commits, named in the line (RISA-4056;
  * a non-test file or a test file new to the diff still needs its own review), so an older go
- * never carries past a newer blockers. A go or override passes; blockers or no record
- * refuses, naming the
- * review to run and its round (codeNextRound; none past round-3 blockers). `repo` is a checkout holding the tip and
+ * never carries past a newer blockers. A go or override passes, as does no record on a diff
+ * with nothing to review (nothingToReview: RISA-4203); blockers or no record else refuses,
+ * naming the review to run and its round (codeNextRound; none past round-3 blockers). `repo` is a checkout holding the tip and
  * the trunk; `docs` the docs files' RegExp source (Markdown); `lists` CI's lists
  * (codex-review's ciListPaths by default).
  */
@@ -215,6 +237,11 @@ export function codeGo(
     return { ok: true, record: found, line: `code review: go on ${short(tip)} (${found.id})${from}` };
   if (found?.verdict === "override")
     return { ok: true, record: found, line: `code review: override ${found.id}: ${found.why}${from}` };
+  if (!found && nothingToReview(repo, trunk, tip, docs))
+    return {
+      ok: true,
+      line: `code review: none needed on ${short(tip)}, the diff is only docs and a ${TEST_TIMES} refresh`,
+    };
   // The round the gate needs next: 3 on a fix once round 2 is spent, none at its blockers'
   // tip (a fix first: RISA-3137) or past round-3 blockers (RISA-2975).
   const round = codeNextRound(dir, topic, tip, repo);

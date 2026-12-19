@@ -1,6 +1,6 @@
 // The driver of one Codex session (offload-codex-app-server-1): a small process that owns the session's
 // `codex app-server` (stdio, through codex-rpc.ts) and its one thread. Run as `node codex-driver.ts <spec file>`;
-// the spec (DriverSpec, JSON) names the session, cwd, env, model, prompt, hook args (codex-hooks.ts), writable
+// the spec (DriverSpec, JSON) names the session, cwd, env, model, effort, prompt, hook args (codex-hooks.ts), writable
 // dirs, log, state file, control socket and an optional thread to resume.
 //
 // First it probes the control socket: a driver answering there holds the session, and this one exits non-zero
@@ -76,6 +76,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { CODEX } from "../config/host.ts";
 import { snapshotLimits } from "../cost/codex-log.ts";
 import { usageDirOf, writeCodexReading } from "../cost/usage.ts";
+import { effortArgs } from "./agent-cli.ts";
 import { HOOK_TRUST_BYPASS } from "./codex-hooks.ts";
 import { writeCodexSize } from "./context.ts";
 import { inboxText } from "./inbox-post.ts";
@@ -294,7 +295,12 @@ export async function drive(spec: DriverSpec): Promise<void> {
 
   // The trust bypass is a global option: codex takes it only before the subcommand (0.177.4 exits 2 on it
   // after `app-server`); `-c` is app-server's own and follows it.
-  const args = [HOOK_TRUST_BYPASS, "app-server", ...spec.hookArgs.filter((a) => a !== HOOK_TRUST_BYPASS)];
+  const args = [
+    HOOK_TRUST_BYPASS,
+    "app-server",
+    ...effortArgs(spec.effort),
+    ...spec.hookArgs.filter((a) => a !== HOOK_TRUST_BYPASS),
+  ];
   const child = spawn(CODEX, args, {
     cwd: spec.cwd,
     env: { ...process.env, ...spec.env },

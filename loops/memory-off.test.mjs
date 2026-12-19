@@ -23,7 +23,10 @@ import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
 
-vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
+
+/** MS as whole seconds, scaled for the load now: a child's limit or a script's wait knob. */
+const scaledSecs = (/** @type {number} */ ms) => Math.ceil(scaledWait(ms) / 1000);
 
 const HOST = new URL("./config/host.ts", import.meta.url).pathname;
 const HEADLESS = new URL("./sessions/headless.ts", import.meta.url).pathname;
@@ -69,6 +72,11 @@ if (a[0] === "--bg") {
 /** @type {NodeJS.ProcessEnv} */ let env;
 /** @type {{ pid: number }} */ let bg;
 
+/** The memory reader's wait and a launch's for its row, scaled once a case: a launch's settings file holds both, and a case compares two. */
+let readerMs = 0;
+let rowSecs = 0;
+/** The env of a seam under test: the memory reader's wait follows the load (host.ts memoryOffMs). */
+const seamEnv = () => ({ ...env, RISA_MEMORY_OFF_MS: String(readerMs) });
 const sh = (/** @type {string} */ cmd, /** @type {string[]} */ args, opts = {}) => {
   const r = runGroup(cmd, args, { encoding: "utf8", env, ...opts });
   if (r.status !== 0) throw new Error(`${cmd} ${args.join(" ")}: ${r.stderr}`);
@@ -104,7 +112,7 @@ const undo = (/** @type {string} */ name = "acme") =>
   );
 
 const linesOf = (/** @type {string} */ kind, /** @type {string} */ main = project) =>
-  sessionLines(kind, main, env, null, null);
+  sessionLines(kind, main, seamEnv(), null, null);
 /** session.sh's settings line (the second) for KIND in MAIN. */
 const settingsLine = (/** @type {string} */ kind, /** @type {string} */ main = project) =>
   linesOf(kind, main).split("\n")[1] ?? "";
@@ -119,12 +127,18 @@ const calls = () => {
     return [];
   }
 };
+/** A launch's env: the stub's pid, and a wait for its row (it ends as the row shows) that follows the load. */
+const launchEnv = () => ({
+  ...seamEnv(),
+  STUB_PID: String(bg.pid),
+  RISA_HEADLESS_WAIT: String(rowSecs),
+});
 /** A headless launch of KIND run from CWD: the settings file it wrote, parsed. */
 function launch(/** @type {string} */ cwd, kind = "slice") {
   const r = runGroup(
     process.execPath,
     [HEADLESS, "launch", NAME, kind, "--display", "quay", "--", "a prompt"],
-    { cwd, encoding: "utf8", env: { ...env, STUB_PID: String(bg.pid) } },
+    { cwd, encoding: "utf8", env: launchEnv() },
   );
   expect(r.stderr).toBe("");
   expect(r.status).toBe(0);
@@ -162,7 +176,6 @@ beforeAll(() => {
     RISA_INBOX_STORE_BACKOFF_MS: "0",
     RISA_MACHINE_NAME: "harbor",
     RISA_SESSIONS_DIR: sessions,
-    RISA_HEADLESS_WAIT: "5",
     STUB_STATE: state,
   };
   for (const k of ["RISA_CONFIG", "RISA_CONFIG_FOUND", "RISA_MAIN", "CLAUDE_CONFIG_DIR", VAR]) delete env[k];
@@ -180,6 +193,8 @@ afterAll(() => {
   if (root) removeTemp(root);
 });
 beforeEach(() => {
+  readerMs = scaledWait(30_000);
+  rowSecs = scaledSecs(30_000);
   for (const d of [clones, join(root, "other"), storeRemote, state, sessions])
     rmSync(d, { recursive: true, force: true });
   mkdirSync(state);
@@ -217,7 +232,10 @@ describe("the tab seam: session.sh's settings line", () => {
   it("the CLI prints the key from the main checkout and from a worktree's folder; without a marker, the line it printed before", () => {
     fetchHere();
     const cli = (/** @type {string} */ cwd) =>
-      sh(process.execPath, [HOST, "claude-session", "backlog", project, "backlog", cwd], { cwd });
+      sh(process.execPath, [HOST, "claude-session", "backlog", project, "backlog", cwd], {
+        cwd,
+        env: seamEnv(),
+      });
     const before = cli(project);
     expect(cli(worktree)).toBe(before);
     retire();
@@ -291,7 +309,7 @@ describe("the headless seam: the settings file a launch writes", () => {
       const r = runGroup(process.execPath, [HEADLESS, "launch", NAME, "--resume", "--", "carry on"], {
         cwd: project,
         encoding: "utf8",
-        env: { ...env, STUB_PID: String(bg.pid) },
+        env: launchEnv(),
       });
       expect(r.status, r.stderr).toBe(0);
       expect(calls()).toEqual([{ args: ["--bg", "--resume", SESSION_ID, "carry on"], hasVar: false }]);
@@ -321,7 +339,9 @@ describe("either config form, and the reader's failures", () => {
   it("an unreadable store folder, a missing reader, a hanging or failing one: memory on, the launch goes on", () => {
     retire();
     fetchHere();
-    expect(memoryOff(project, env)).toBe(true);
+    // The reader's own wait, longer under load, as the seams' launches get theirs from RISA_MEMORY_OFF_MS (seamEnv).
+    const timeoutMs = scaledWait(30_000);
+    expect(memoryOff(project, env, { timeoutMs })).toBe(true);
     chmodSync(clones, 0o000);
     try {
       expect(settingsLine("backlog")).not.toContain("autoMemoryEnabled");
@@ -337,18 +357,25 @@ describe("either config form, and the reader's failures", () => {
     };
     const said = vi.spyOn(console, "error").mockImplementation(() => {});
     const yes = reader("yes.mjs", "process.exit(0);\n");
-    expect(memoryOff(project, env, { script: yes })).toBe(true);
-    expect(memoryOff(project, env, { script: reader("no.mjs", "process.exit(2);\n") })).toBe(false);
-    expect(memoryOff(project, env, { script: join(stubs, "gone.mjs") })).toBe(false);
+    expect(memoryOff(project, env, { script: yes, timeoutMs })).toBe(true);
+    expect(memoryOff(project, env, { script: reader("no.mjs", "process.exit(2);\n"), timeoutMs })).toBe(
+      false,
+    );
+    expect(memoryOff(project, env, { script: join(stubs, "gone.mjs"), timeoutMs })).toBe(false);
     // Not retired, missing (a host layer with no backlog/) or answered: silent.
     expect(said).not.toHaveBeenCalled();
-    expect(memoryOff(project, env, { script: reader("boom.mjs", "throw new Error('x');\n") })).toBe(false);
     expect(
-      memoryOff(project, env, { script: reader("kill.mjs", "process.kill(process.pid, 'SIGKILL');\n") }),
+      memoryOff(project, env, { script: reader("boom.mjs", "throw new Error('x');\n"), timeoutMs }),
+    ).toBe(false);
+    expect(
+      memoryOff(project, env, {
+        script: reader("kill.mjs", "process.kill(process.pid, 'SIGKILL');\n"),
+        timeoutMs,
+      }),
     ).toBe(false);
     const hang = reader("hang.mjs", "process.exitCode = 0; setTimeout(() => {}, 60_000);\n");
     expect(memoryOff(project, env, { script: hang, timeoutMs: 300 })).toBe(false);
-    expect(memoryOff(null, env, { script: yes })).toBe(false);
+    expect(memoryOff(null, env, { script: yes, timeoutMs })).toBe(false);
     // A crash, a kill and a hang each leave one line naming the reader.
     const lines = said.mock.calls.map((c) => String(c[0]));
     expect(lines.map((l) => ["boom.mjs", "kill.mjs", "hang.mjs"].find((n) => l.includes(n)))).toEqual([
@@ -373,6 +400,7 @@ describe("either config form, and the reader's failures", () => {
       [join(tool, "loops/config/host.ts"), "claude-session", "backlog", project],
       {
         cwd: project,
+        env: seamEnv(),
       },
     );
     expect(out.split("\n")[1]).not.toContain("autoMemoryEnabled");

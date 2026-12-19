@@ -29,6 +29,7 @@ import type { MachineState } from "../fleet/fleet-machine.ts";
 import type { Claim } from "./resume-decision.ts";
 import type { LandIdleState } from "../landing/land-idle.ts";
 import { landingDirOf } from "../landing/journal-store.ts";
+import type { SwapEnded } from "./swap-reopen.ts";
 import type { SelfEnd, StandingRun } from "./dispatch-pick.ts";
 import type { Offer } from "../fleet/fleet-claims.ts";
 
@@ -234,6 +235,8 @@ export type DispatchState = {
   keepAlive?: KeepState;
   drain?: { state?: string; unknownReported?: boolean; reported?: string[]; allow?: string | null };
   swap?: { at?: string | number | null; reported?: string[] };
+  // Each session an account swap ended and nothing has reopened yet (RISA-4609, swap-reopen.ts).
+  swapEnded?: Record<string, SwapEnded>;
   inboxReported?: boolean;
   // The live tender's waitingAt last reported (tender-wait-step.ts, RISA-2530).
   tenderWaitReported?: string;

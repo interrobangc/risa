@@ -21,7 +21,7 @@ import {
   useRotateRepo,
 } from "./test-support/rotate-fixture.mjs";
 
-vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
 const blocked = { id: "RC-16", status: "blocked", waits: "R-1245" };
 const inProgress = { id: "RC-14", status: "in-progress" };

@@ -4,7 +4,7 @@
 // RISA_CLAUDE_PROJECTS and a hub for this file (freshHub: the test Postgres, else a `pglite:` folder), rm of a prd/<t> worktree
 // puts one cost row per assistant message on the hub, dated, and writes no .loops/.cost
 // file; a dead hub (nothing on port 1) refuses a prd/ worktree's rm, removing nothing, and
-// leaves a slice's alone; no hub configured at all removes it, the ledger not recorded.
+// leaves a slice's alone; the hub named by the machine config alone is found the same; no hub configured at all removes it, the ledger not recorded.
 // Projects, topics and transcripts are fictional.
 // Tests ./rm.sh (the rm command).
 import { execFileSync } from "node:child_process";
@@ -192,6 +192,36 @@ describe("rm.sh keeps the cost ledger on the hub (RISA-560, RISA-1542)", () => {
       expect(existsSync(join(loops, "v"))).toBe(true);
       expect(git(main, "branch", "--list", "prd/v")).not.toBe("");
       expect(stored("v")).toEqual([]);
+    },
+    scaledWait(120_000),
+  );
+
+  it(
+    "finds the hub by the machine config's hub.url alone, RISA_HUB_URL unset (RISA-4662)",
+    () => {
+      const machineEnv = (name, url) => {
+        const path = join(root, `${name}.json`);
+        writeFileSync(path, JSON.stringify({ repos: [], hub: { url } }), { mode: 0o600 });
+        const e = { ...env, RISA_MACHINE_CONFIG: path };
+        delete e.RISA_HUB_URL;
+        return e;
+      };
+      for (const [topic, branch] of [
+        ["x", "prd/x"],
+        ["plan-y", "plan/y"],
+      ]) {
+        worktreeWithTranscript(topic, branch);
+        const down = run("commands/rm.sh", [topic], machineEnv("machine-dead", DEAD));
+        expect(down.code, down.out).not.toBe(0);
+        expect(down.out).toMatch(/^cost: the hub is down, and nothing was removed/m);
+        expect(existsSync(join(loops, topic))).toBe(true);
+
+        const up = run("commands/rm.sh", [topic], machineEnv("machine-up", hubUrl));
+        expect(up.code, up.out).toBe(0);
+        expect(up.out).not.toMatch(/cost ledger:/);
+        expect(existsSync(join(loops, topic))).toBe(false);
+      }
+      expect(stored("x").map((r) => r.id)).toEqual(["x-m1", "x-m2"]);
     },
     scaledWait(120_000),
   );

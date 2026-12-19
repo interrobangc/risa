@@ -61,7 +61,8 @@
 // that isn't there); RISA_LAUNCH_AGENTS_DIR (~/Library/LaunchAgents) and
 // RISA_LAUNCHCTL (launchctl), both required under Vitest, so no test
 // reaches the real folder or launchd; RISA_LAUNCHD_SETTLE_MS (tests: in place of
-// LAUNCHD_SETTLE_MS, so a busy bootstrap's window ends at once); RISA_HOST_AUTOSTART (launchd or systemd;
+// LAUNCHD_SETTLE_MS, so a busy bootstrap's window ends at once); RISA_MEMORY_OFF_MS (tests: in
+// place of MEMORY_OFF_MS, so the memory reader's wait follows the load); RISA_HOST_AUTOSTART (launchd or systemd;
 // default by the platform: darwin launchd, linux systemd; required under Vitest);
 // RISA_SYSTEMD_USER_DIR (default $XDG_CONFIG_HOME/systemd/user, else
 // ~/.config/systemd/user) and RISA_SYSTEMCTL (systemctl), both required under Vitest;
@@ -1141,18 +1142,23 @@ export const memoryOffSettings = (off: boolean) => (off ? { autoMemoryEnabled: f
 const RETIRED_SCRIPT = join(HERE, "../../backlog/memory-retired.ts");
 /** How long the reader may take before the launch counts memory as on. */
 export const MEMORY_OFF_MS = 5_000;
+/** The reader's wait: ENV's RISA_MEMORY_OFF_MS when a positive whole number, else MEMORY_OFF_MS. Pure. */
+export function memoryOffMs(env: Env = process.env) {
+  const asked = Number(env.RISA_MEMORY_OFF_MS);
+  return Number.isSafeInteger(asked) && asked > 0 ? asked : MEMORY_OFF_MS;
+}
 
 /**
  * Whether MAIN's project retired its Claude auto memory (RISA-1957): the reader asked as
  * a child process (its store module's top-level await keeps it from `sibling`), true only
  * on its exit 0. No MAIN, a missing script (a host layer with no backlog/ beside it), a
  * timeout, a signal or any other exit: false, and the launch goes on as before.
- * SCRIPT and TIMEOUTMS: the reader and its wait (tests).
+ * SCRIPT and TIMEOUTMS: the reader and its wait (tests), the wait memoryOffMs's unless given.
  */
 export function memoryOff(
   main: string | null | undefined,
   env: Env = process.env,
-  { script = RETIRED_SCRIPT, timeoutMs = MEMORY_OFF_MS }: { script?: string; timeoutMs?: number } = {},
+  { script = RETIRED_SCRIPT, timeoutMs = memoryOffMs(env) }: { script?: string; timeoutMs?: number } = {},
 ): boolean {
   if (!main || !existsSync(script)) return false;
   const r = spawnSync(process.execPath, [...TS_HOOK_ARGS, script, main], {

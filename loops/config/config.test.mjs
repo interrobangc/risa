@@ -87,7 +87,9 @@ const bash = (script, extra) =>
   spawnSync("bash", ["-c", `source "${join(HERE, "shared/lib.sh")}" && ${script}`], {
     cwd: ROOT,
     encoding: "utf8",
-    env: env(extra),
+    // With no SHLVL, bash -c on a socket stdin takes itself for a remote shell and
+    // sources ~/.bashrc, which can rewrite PATH past a test's node shim (RISA-1415).
+    env: env({ SHLVL: "1", ...extra }),
   });
 
 describe("the loader", () => {
@@ -416,6 +418,15 @@ describe("the loader", () => {
     expect(configProblems([])).toEqual(["the file must hold one JSON object"]);
     const flat = configProblems(changed((c) => (c.tool = "pnpm")));
     expect(flat).toEqual(["tool: must be a group of keys", "tool.prd: missing", "tool.backlog: missing"]);
+  });
+
+  it("refuses a loop of backlog redirects once, naming its topics alone; a chain is fine (RISA-4535)", () => {
+    const problems = (redirects) => configProblems(changed((c) => (c.backlog.redirects = redirects)));
+    const loop = problems({ "topic-in": "topic-a", "topic-a": "topic-b", "topic-b": "topic-a" });
+    expect(loop).toHaveLength(1);
+    expect(new Set(loop[0].match(/topic-\w+/g))).toEqual(new Set(["topic-a", "topic-b"]));
+    expect(problems({ "topic-a": "topic-a" })).toHaveLength(1);
+    expect(problems({ "topic-b": "topic-c", "topic-a": "topic-b", "topic-d": "topic-b" })).toEqual([]);
   });
 
   it("accepts each optional key, set", () => {

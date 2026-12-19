@@ -257,8 +257,14 @@ describe("landing/land.sh brings the main checkout's install up to date", () => 
   });
 
   it("installs after a local landing that changes a package.json, and not for other files", () => {
-    branch({ "lib/c.ts": "3" });
-    expect(landPr().status).toBe(0);
+    // No landing for the other files: its install step alone, on a checkout that could install.
+    const other = runGroup(
+      "bash",
+      ["-c", 'source loops/shared/lib.sh && main_install "$@"', "_", git("rev-parse", "dev"), "lib/c.ts"],
+      { cwd: repo, encoding: "utf8", env: env() },
+    );
+    expect(other.status, other.stderr).toBe(0);
+    expect(other.stdout).toBe("");
     expect(installed()).toBe("");
     git("checkout", "-qb", "hotfix/throwaway-y");
     commit({ "lib/package.json": "{}\n" }, "a dependency");

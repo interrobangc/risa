@@ -1423,7 +1423,14 @@ describe("backlog CLI: a project's topic redirect", () => {
       JSON.stringify({
         ...sample,
         name: "sample",
-        backlog: { ...sample.backlog, redirects: { "fixes-tooling": "fixes-tooling-later" } },
+        backlog: {
+          ...sample.backlog,
+          redirects: {
+            "fixes-tooling": "fixes-tooling-later",
+            "fixes-old": "fixes-finished",
+            "fixes-lost": "fixes-nowhere",
+          },
+        },
       }),
     );
     git(r5, "init", "-q", "-b", sample.branches.trunk, m5);
@@ -1434,7 +1441,7 @@ describe("backlog CLI: a project's topic redirect", () => {
     mkdirSync(join(m5, LIST, ".."), { recursive: true });
     writeFileSync(
       join(m5, sample.paths.backlog),
-      `# Backlog\n\n${sample.backlog.prdsHeading}\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | ----- | ----- | --------- | ------------- |\n| \`fixes-tooling\` | — | — | — | standing |\n| \`fixes-tooling-later\` | — | — | — | later |\n\n## Items\n`,
+      `# Backlog\n\n${sample.backlog.prdsHeading}\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | ----- | ----- | --------- | ------------- |\n| \`fixes-tooling\` | — | — | — | standing |\n| \`fixes-tooling-later\` | — | — | — | later |\n| \`fixes-finished\` | done | — | — | finished |\n\n## Items\n`,
     );
     writeFileSync(join(m5, LIST), "# the quarantine\n");
     git(m5, "add", ".");
@@ -1455,6 +1462,18 @@ describe("backlog CLI: a project's topic redirect", () => {
     ];
     const out = JSON.parse(run5(["ci-file"], JSON.stringify({ findings })));
     expect(prdOf(out.filed[0].id)).toBe("fixes-tooling-later");
+  });
+
+  it.each([
+    ["finished", "fixes-old"],
+    ["missing", "fixes-lost"],
+  ])("files a CI find redirected to a %s topic in the inbox, saying why (RISA-4535)", (_what, from) => {
+    const findings = [{ key: from, title: `CI flake: ${from}`, prd: from, note: "flaked", quarantine: null }];
+    const { filed } = JSON.parse(run5(["ci-file"], JSON.stringify({ findings })));
+    const item = JSON.parse(run5(["list", "--json"])).find((i) => i.id === filed[0].id);
+    expect(item).toMatchObject({ status: "inbox", prd: "" });
+    // Its own note, and the one saying why.
+    expect(run5(["show", item.id]).match(/^- \d{4}-/gm)).toHaveLength(2);
   });
 
   it("prd list names the redirect on the redirected topic's row alone (RISA-4233)", () => {

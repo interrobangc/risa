@@ -1,2 +1,1 @@
 # Risa's own known flakes, skipped in every test run (loops/test-support/test-quarantine.mjs): one per line, <file> <test's full name> <RISA-n>, tab-separated.
-loops/lease-load.test.mjs	a quiet run gets a quiet machine (RISA-4065) ends its wait early when the load shows no way to the bound, naming the load and the holders	RISA-4646

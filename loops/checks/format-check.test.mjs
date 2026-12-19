@@ -149,6 +149,37 @@ describe("the format pass", () => {
   });
 });
 
+// RISA-4057: `pnpm format:check` fixes locally and only checks in CI.
+describe("--fix", () => {
+  const fix = (/** @type {string} */ dir, /** @type {Record<string, string>} */ env) =>
+    runGroup(process.execPath, [SCRIPT, "--fix"], {
+      cwd: dir,
+      encoding: "utf8",
+      limit: 60,
+      env: { ...process.env, CI: "", RISA_CHECK_STATE: "", ...env },
+    });
+
+  it("fixes and names a badly formatted file locally and passes; in CI it fails and leaves it", () => {
+    const wt = worktree();
+    const notes = join(wt, "notes.md");
+    writeFileSync(notes, UNFORMATTED);
+    expect(fix(wt, { CI: "true" }).status).toBe(1);
+    expect(readFileSync(notes, "utf8")).toBe(UNFORMATTED);
+
+    const state = mkdtempSync(join(tmp, "state-"));
+    expect(fix(wt, { RISA_CHECK_STATE: state }).status).toBe(0);
+    expect(check(wt).status).toBe(0);
+    // The check reads the names here: the fix isn't in the commit it judges.
+    expect(readFileSync(join(state, "formatted"), "utf8").trim().split("\n")).toEqual(["notes.md"]);
+  });
+
+  it("fails on a file it can't parse, locally and in CI", () => {
+    const wt = worktree();
+    writeFileSync(join(wt, "broken.json"), '{"a": ,,');
+    for (const CI of ["", "true"]) expect(fix(wt, { CI }).status).not.toBe(0);
+  });
+});
+
 // RISA-2449: landing's context gate checks just the context map's format.
 describe("--check given files", () => {
   it("hands the formatter exactly those files, or git's list with none; its exit code either way", () => {

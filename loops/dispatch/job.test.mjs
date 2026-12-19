@@ -3,19 +3,23 @@
 import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { spawnGroup } from "../test-support/test-temp.mjs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  JobRefusal,
   exitOf,
   idNameOf,
   jobState,
-  lostNext,
+  lostRerun,
   newId,
   ownerOf,
   readRecord,
   runnerAlive,
   runnerCmdOf,
   runnerRead,
+  spawnRunner,
+  startLimit,
   writeRecord,
 } from "./job.ts";
 import { tick, tickActions } from "./job-tick.ts";
@@ -38,15 +42,14 @@ describe("jobState", () => {
     expect(jobState({ state: "running", commandExit: 2 }, false)).toBe("failed");
     expect(jobState({ state: "running", commandExit: 0 }, true)).toBe("running");
     expect(exitOf({ exit: undefined, signal: null, commandExit: 2 })).toBe(2);
-    expect(lostNext({ cmd: ["risa", "land", "fixes-bug"] })).toMatch(/land --resume/);
-    expect(lostNext({ cmd: ["risa", "check"] })).not.toMatch(/land --resume/);
+    expect(lostRerun({ cmd: ["risa", "land", "fixes-bug"] }).landing).toBe(true);
+    expect(lostRerun({ cmd: ["risa", "check"] }).landing).toBe(false);
   });
 
   it("names a landing only as the command itself, and quotes a rerun's args (RISA-4512)", () => {
-    expect(lostNext({ cmd: ["echo", "risa", "land"] })).not.toMatch(/land --resume/);
-    const line = lostNext({ cmd: ["bash", "-c", "echo 'a b'"] });
-    const rerun = /risa job run -- (.*)\)$/.exec(line)?.[1] ?? "";
-    const r = spawnSync("bash", ["-c", `printf '%s\\n' ${rerun}`], { encoding: "utf8" }); // raw-child: bash reads the line back and exits before the call returns
+    expect(lostRerun({ cmd: ["echo", "risa", "land"] }).landing).toBe(false);
+    const { words } = lostRerun({ cmd: ["bash", "-c", "echo 'a b'"] });
+    const r = spawnSync("bash", ["-c", `printf '%s\\n' ${words}`], { encoding: "utf8" }); // raw-child: bash reads the words back and exits before the call returns
     expect(r.stdout).toBe("bash\n-c\necho 'a b'\n");
   });
 
@@ -70,6 +73,90 @@ describe("jobState", () => {
       "alive",
     );
     expect(runnerCmdOf("sample-new")).toBe("job.ts supervise sample-new");
+  });
+});
+
+describe("a runner's start", () => {
+  /** @param {object} [over] */
+  const unstarted = (over) => ({ runnerPid: null, started: new Date(0).toISOString(), ...over });
+
+  it("has longer under load, and a record still starting reads alive as long (RISA-4395)", () => {
+    const [idle, busy] = [startLimit(1), startLimit(35)];
+    expect(busy).toBeGreaterThan(idle);
+    const loadFile = join(dir, "load");
+    vi.stubEnv("RISA_LOAD_FILE", loadFile);
+    const ago = new Date(Date.now() - (idle + busy) / 2).toISOString();
+    for (const [load, read] of /** @type {const} */ ([
+      [35, "alive"],
+      [1, "gone"],
+    ])) {
+      writeFileSync(loadFile, String(load));
+      expect(runnerRead(unstarted({ started: ago }))).toBe(read);
+      // A re-armed record starts again at its re-arm, however old it is.
+      expect(runnerRead(unstarted({ rearmedAt: ago }))).toBe(read);
+    }
+    vi.unstubAllEnvs();
+  });
+
+  it("is refused once the runner has exited, its record's runner gone at once (RISA-4395)", () => {
+    const id = "sample-dead-runner";
+    const started = new Date().toISOString();
+    writeRecord(dir, { ...unstarted({ started }), id, kind: "command", state: "running", cmd: ["true"] });
+    // Node refuses the option and exits before the runner's first line.
+    expect(() => spawnRunner(dir, id, { ...env, NODE_OPTIONS: "--no-such-option" }, dir)).toThrow(JobRefusal);
+    const record = readRecord(dir, id);
+    // Written only when the exit was seen, never when the limit passed.
+    expect(record.runnerPid).toBeGreaterThan(0);
+    expect(runnerRead(record)).toBe("gone");
+  });
+
+  /** A record not yet started whose command adds a line to the file `ran`. */
+  const adds = (/** @type {string} */ id, over = {}) => {
+    const ran = join(dir, "ran");
+    const cmd = ["bash", "-c", `echo x >> "${ran}"`];
+    const started = new Date().toISOString();
+    writeRecord(dir, {
+      ...unstarted({ started }),
+      id,
+      kind: "command",
+      state: "running",
+      cwd: dir,
+      cmd,
+      ...over,
+    });
+    return ran;
+  };
+
+  for (const [what, over, state] of /** @type {const} */ ([
+    ["a first start, which ends", { rearm: true }, "stopped"],
+    ["a re-arm, left to the tick", { rearmedAt: new Date().toISOString() }, "running"],
+  ]))
+    it(`refused at its limit never runs its command, also from a runner waking later: ${what} (RISA-4649)`, async () => {
+      const id = "sample-slow-runner";
+      const ran = adds(id, over);
+      expect(() => spawnRunner(dir, id, env, dir, () => 0)).toThrow(JobRefusal);
+      const record = readRecord(dir, id);
+      expect(record.state).toBe(state);
+      await until(() => runnerRead(record) === "gone");
+      // A runner that gets to the refused record after all.
+      expect(cli(["supervise", id]).status).toBe(0);
+      expect(readRecord(dir, id)).toEqual(record);
+      expect(existsSync(ran)).toBe(false);
+    });
+
+  it("written right at the limit counts as started, and runs its command once (RISA-4649)", async () => {
+    const id = "sample-last-moment";
+    const ran = adds(id);
+    // The limit passes only once the runner has written its start, after this look's read.
+    const limit = () => {
+      const end = Date.now() + scaledWait(20_000);
+      while (!readRecord(dir, id).runnerPid && Date.now() < end)
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+      return 0;
+    };
+    spawnRunner(dir, id, env, dir, limit);
+    await until(() => readRecord(dir, id).state === "done");
+    expect(readFileSync(ran, "utf8")).toBe("x\n");
   });
 });
 
@@ -174,6 +261,27 @@ describe("risa job", () => {
       const id = startJob(["--", "bash", "-c", `exit ${code}`]);
       expect(cli(["wait", id]).status).toBe(code);
       expect(readRecord(dir, id)).toMatchObject({ state: "failed", exit: code, signal: null });
+    }
+  });
+
+  it("a command's exit survives an exit file that can't be written (RISA-4536)", () => {
+    // The command puts a folder where its wrapper writes the file.
+    const id = startJob([
+      "--",
+      "bash",
+      "-c",
+      `for j in "${dir}"/*.json; do mkdir "\${j%.json}.exit.tmp"; done; exit 3`,
+    ]);
+    expect(cli(["wait", id]).status).toBe(3);
+    expect(existsSync(join(dir, `${id}.exit`))).toBe(false);
+    expect(readRecord(dir, id)).toMatchObject({ state: "failed", exit: 3, signal: null });
+  });
+
+  it("a death by a signal Node takes for itself is recorded as that signal (RISA-4536)", () => {
+    for (const signal of ["SIGPIPE", "SIGUSR1"]) {
+      const id = startJob(["--", "bash", "-c", `kill -s ${signal.slice(3)} $$`]);
+      cli(["wait", id]);
+      expect(readRecord(dir, id)).toMatchObject({ state: "failed", exit: null, signal });
     }
   });
 
