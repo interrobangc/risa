@@ -247,7 +247,7 @@ export function filedFor(root: string, topic?: string): { topic: string }[] {
   const asks = join(root, "asks");
   if (!existsSync(asks)) return [];
   return readdirSync(asks)
-    .filter((f) => f.endsWith(".json"))
-    .map((f) => JSON.parse(readFileSync(join(asks, f), "utf8")))
-    .filter((a) => topic === undefined || a.topic === topic);
+    .filter((f: string) => f.endsWith(".json"))
+    .map((f: string) => JSON.parse(readFileSync(join(asks, f), "utf8")))
+    .filter((a: { topic: string }) => topic === undefined || a.topic === topic);
 }
