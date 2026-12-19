@@ -163,14 +163,6 @@ fi
 if [[ -n $planning && -z $gone && -n $plan_topic && $slice_merged == false ]]; then
   plan_status=$(cd "$main" && backlog_run plans status "$plan_topic" --dir "$dir" 2>/dev/null) || true
 fi
-# The topic's plan: the worktree's, or with it gone the branch's own copy. With
-# inbox.planning, `plans show` at the branch: the store's copy for a store topic (a
-# worktree's saved pull is the same), the branch's for a repo topic.
-plan_of() {
-  if [[ -n $planning && (-n $gone || $plan_status == saved) ]]; then
-    (cd "$main" && backlog_run plans show "$1" plan --ref "$branch" 2>/dev/null)
-  elif [[ -n $gone ]]; then git -C "$main" show "$branch:plans/$1-plan.md" 2>/dev/null; else cat "$dir/plans/$1-plan.md" 2>/dev/null; fi
-}
 if [[ -n $replan ]]; then
   [[ $branch == "$prd_prefix"* ]] || die "rm --replan: $name is on ${branch:-no branch}, not a $prd_prefix branch"
   [[ -n $registry ]] || die "rm --replan: not with --no-registry (it reads the registry's done check)"
@@ -227,187 +219,63 @@ if [[ -n $real_dir ]] && [[ $here == "$real_dir" || $here == "$real_dir"/* ]]; t
   fi
 fi
 
-# A cross-repo topic's sides (landing/cross.ts, RISA-820): each side with a marker, its
-# names and trunk, read now, and an unmerged side refuses while nothing is removed.
-sides=()
-cross=$loops_lib_dir/landing/cross.ts
-home_topic=${branch#"$prd_prefix"}
-if [[ $branch == "$prd_prefix"* ]] && home_plan=$(plan_of "$home_topic"); then
-  if ! side_list=$(node "$cross" repos <<<"$home_plan" 2>&1); then
-    [[ -n $force ]] || die "rm: $side_list; nothing was removed (fix the plan's Repo field, or pass --force to remove $name without its sides)"
-    echo "rm: $side_list; removing $name without its sides (--force)" >&2
-    side_list=""
-  fi
-  while IFS= read -r side; do
-    [[ -n $side ]] || continue
-    if ! proj=$(node "$cross" project "$side" --who rm 2>&1); then
-      [[ -n $force ]] || die "$proj; nothing was removed (or pass --force to leave $side's worktrees)"
-      echo "$proj; $side's worktrees are left (--force)" >&2
-      continue
-    fi
-    side_main=$(sed -n 's/^main=//p' <<<"$proj") side_config=$(sed -n 's/^config=//p' <<<"$proj")
-    side_names=$(node "$cross" names "$project_name" "$home_topic" --main "$side_main") ||
-      die "rm: couldn't read side $side's names ($side_main); nothing was removed"
-    s_topic=$(sed -n 's/^topic=//p' <<<"$side_names") s_worktree=$(sed -n 's/^worktree=//p' <<<"$side_names")
-    s_prd=$(sed -n 's/^prd=//p' <<<"$side_names") s_trunk=$(sed -n 's/^trunk=//p' <<<"$side_names")
-    if ! node "$cross" marker --main "$side_main" --topic "$s_topic" >/dev/null 2>&1; then
-      echo "Side $side: $s_topic was never started there (no marker); skipped"
-      continue
-    fi
-    [[ -n $s_trunk ]] ||
-      die "rm: couldn't read side $side's trunk ($side_config); nothing was removed"
-    if [[ -z $force ]] && git -C "$side_main" rev-parse --verify --quiet "refs/heads/$s_prd" >/dev/null &&
-      ! git -C "$side_main" merge-base --is-ancestor "$s_prd" "$s_trunk" 2>/dev/null; then
-      die "rm: side $side's $s_prd isn't merged into its $s_trunk yet ($side_main): land it there first, or pass --force; nothing was removed"
-    fi
-    sides+=("$side"$'\t'"$side_main"$'\t'"$s_topic"$'\t'"$s_worktree"$'\t'"$side_config")
-  done <<<"$side_list"
-fi
-
-# A prd/ or plan/ worktree's cost ledger goes to the hub (below), so the hub is checked
-# now, before anything is removed: a down (or too old) hub refuses with its line. No hub
-# configured at all (no hub.url, no RISA_HUB_URL: the git-only mode) isn't a down hub:
-# rm goes on, the ledger not recorded.
+# Every other check, in one Node (commands/rm-checks.ts, RISA-4577), each refusing while nothing
+# is removed: a cross-repo topic's sides (an unmerged one refuses), the cost hub a prd/ or plan/
+# worktree's ledger goes to, and the registry step (whether a finished PRD marks its topic done,
+# decided now, while its plan and maybe this script's own checkout are still here; the work left).
+# The facts it gives back are fd 3's lines. A side's own rm (side_rm, below) has no sides, and the
+# home's check of the hub (RISA_RM_HUB) stands for it.
 case $branch in
   "$prd_prefix"*) cost_topic=${branch#"$prd_prefix"} ;;
   "$plan_prefix"*) cost_topic=${branch#"$plan_prefix"} ;;
   *) cost_topic="" ;;
 esac
 [[ -z $detached_plan ]] || cost_topic=$detached_plan
-if [[ -z $gone && -n $cost_topic ]]; then
-  hub_rc=0
-  hub_out=$(node "$(dirname "$0")/../cost/cost.ts" hub-check 2>&1) || hub_rc=$?
-  if [[ $hub_rc == 3 ]]; then
-    echo "cost ledger: no hub configured, not recorded"
-    cost_topic=""
-  elif [[ $hub_rc != 0 ]]; then
-    why=$(grep -m1 '^cost: ' <<<"$hub_out" || true)
-    die "${why:-cost: the hub check failed, and nothing was removed (${hub_out:-exit $hub_rc})}"
-  fi
+[[ -z $gone ]] || cost_topic=""
+home_topic=${branch#"$prd_prefix"}
+cross=$loops_lib_dir/landing/cross.ts
+sides=() mark_done="" flags="" held_free="" tail_kind="" tail_n=0 replan_tail="" parked="" clear_hot=""
+backlog_at="" hub=${RISA_RM_HUB:-}
+checks=()
+if [[ $branch == "$prd_prefix"* && (-z $hub || -n $registry) ]]; then
+  topic=$home_topic plan_at=file
+  if [[ -n $planning && (-n $gone || $plan_status == saved) ]]; then plan_at=home; elif [[ -n $gone ]]; then plan_at=branch; fi
+  checks+=(--topic "$topic" --plan "$plan_at")
+  [[ -z $registry ]] || checks+=(--registry 1)
 fi
-# Whether a finished PRD marks its topic done: decided now, while its plan (and
-# this script's own checkout, maybe the worktree) is still here. A branch with
-# commits past its last landing in the trunk (B-431: the orchestrator's 'landed'
-# status after the final land) counts when they are docs only: a tail that
-# changes only its own plan is dropped, other Markdown is landed below.
-mark_done="" flags="" held_free="" hot_rows="" rows_read="" tail_kind="" tail_n=0 work_left="" undone="" parked=""
-if [[ -n $registry && $branch == "$prd_prefix"* ]]; then
-  topic=${branch#"$prd_prefix"}
-  if git -C "$main" merge-base --is-ancestor "$branch" "$(parent_of "$branch")" 2>/dev/null; then
-    tail_kind=merged
-  else
-    read -r tail_kind _ tail_n < <(node "$(dirname "$0")/../landing/landed.ts" tail "$main" "$branch" "$(parent_of "$branch")" "$topic" 2>/dev/null) || tail_kind=""
-    case $tail_kind in
-      empty | plan | docs) ;;
-      code)
-        undone="$branch has $tail_n commit(s) past its last landing in $(parent_of "$branch") that aren't Markdown only"
-        echo "Not marking $topic done: $undone"
-        ;;
-      *) tail_kind="" ;; # never landed: nothing to say
-    esac
-  fi
-  if [[ -z $tail_kind || $tail_kind == code ]]; then
-    tail_kind=""
-  elif left=$({ plan_of "$topic" || true; } | node "$(dirname "$0")/../landing/landed.ts" slices-left - "$main" "$branch" "$(parent_of "$branch")"); then
-    # The registry first, so a standing topic (or one done already) says so and is never refused.
-    if rows_read=1 && ! rows=$(cd "$main" && backlog_run prd list --json 2>&1); then
-      rows_read=failed
-      echo "Not marking $topic done: ${rows##*$'\n'}"
-      work_left="the PRD registry couldn't be read (${rows##*$'\n'})"
-    elif hot_rows=$rows && ! flags=$(node "$(dirname "$0")/../landing/landed.ts" done-flags "$topic" <<<"$rows"); then
-      echo "Not marking $topic done: $flags"
-    elif [[ -n $left ]]; then
-      echo "Not marking $topic done: slices $left are still to run (plans/$topic-plan.md)"
-      work_left="slices $left are still to run"
-    else
-      # The close-out (RISA-1293): no slice left, so the topic's in-progress items land first; inbox
-      # and triaged ones are still work left. A sweep that fails leaves them in-progress, so left.
-      swept_ok=""
-      if ! swept=$(cd "$main" && backlog_run prd sweep "$topic" 2>&1); then
-        echo "The close-out sweep of $topic failed: ${swept##*$'\n'}"
-      else
-        swept_ok=1
-        swept=${swept##*$'\n'}
-        [[ $swept != "swept: "* || $swept == "swept: none" ]] ||
-          echo "Close-out: no slice of $topic is left, so its in-progress items landed: ${swept#swept: }"
-      fi
-      items_read=1
-      item_json=$(cd "$main" && backlog_run list --all --prd "$topic" --json 2>/dev/null) || items_read=""
-      [[ -n $items_read ]] || item_json=""
-      if ! items=$(node "$(dirname "$0")/../landing/landed.ts" items-left <<<"$item_json" 2>/dev/null); then
-        # Only blocked or triaged items left (RISA-1268, RISA-2504): the topic closes, its worktree freed,
-        # but isn't marked done; triaged follow-ups keep their prd= for the backlog session to rehome.
-        # A failed sweep leaves in-progress items, which work-left reads as the sweep's: still work left.
-        if [[ -n $items && -n $swept_ok ]] && node "$(dirname "$0")/../landing/landed.ts" work-left <<<"$item_json" >/dev/null 2>&1; then
-          # Named by status (RISA-3930): `<ids> blocked; <ids> triaged`; the old line if that fails.
-          parked_phrase=$(node "$(dirname "$0")/../landing/landed.ts" parked <<<"$item_json" 2>/dev/null) || parked_phrase=""
-          echo "Not marking $topic done: ${parked_phrase:-$items blocked}"
-          parked=1
-        else
-          echo "Not marking $topic done: ${items:-its items (unreadable)} aren't landed yet"
-          if [[ -n $items ]]; then
-            work_left="$items aren't landed yet"
-          elif [[ -z $items_read ]]; then
-            work_left="its items couldn't be read" # RISA-1976: never closed unread
-          fi
-        fi
-      else
-        mark_done=$topic
-      fi
-    fi
-  else
-    echo "Not marking $topic done: plans/$topic-plan.md has no _Status_ slice table to read, and no landing of $branch brought code"
-  fi
-  # --replan: a topic not marked done lands its Markdown tail all the same (plan-only too: the
-  # _Status_ after the landing is what the replanner reads on the trunk). Decided before anything
-  # is removed, so a refusal leaves the worktree as it was.
-  replan_tail=""
-  if [[ -n $replan && -z $mark_done ]]; then
-    read -r raw_tail _ raw_n < <(node "$(dirname "$0")/../landing/landed.ts" tail "$main" "$branch" "$(parent_of "$branch")" "$topic" 2>/dev/null) || raw_tail=""
-    case $raw_tail in
-      merged) ;;
-      empty | plan | docs)
-        replan_tail=$raw_tail tail_n=$raw_n
-        [[ $(git -C "$main" symbolic-ref --quiet --short HEAD 2>/dev/null) == "$(parent_of "$branch")" ]] ||
-          die "rm --replan: the main checkout isn't on $(parent_of "$branch") to land $branch's $raw_n commit(s) past its last landing; nothing was removed"
-        git -C "$main" merge-tree --write-tree "$(parent_of "$branch")" "$branch" >/dev/null 2>&1 ||
-          die "rm --replan: $branch's $raw_n commit(s) past its last landing don't merge cleanly into $(parent_of "$branch"); nothing was removed"
-        ;;
-      code) die "rm --replan: $branch has $raw_n commit(s) past its last landing in $(parent_of "$branch") that aren't Markdown only: land them first; nothing was removed" ;;
-      *) die "rm --replan: $branch hasn't landed in $(parent_of "$branch"); nothing was removed" ;;
-    esac
-  fi
-  # The tail is landed or dropped only for a topic it now marks done.
-  [[ -n $mark_done && $tail_kind != merged ]] || tail_kind=""
-  # With no worktree, marking done is all rm is for: short of it, nothing changes.
-  [[ -z $gone || -n $mark_done ]] ||
-    die "rm: $name has no worktree at $dir and isn't done (above), so nothing was changed: from the main checkout, run \`cd $main && $(tool_command prd) start $name\` to put it back, finish and land what's left there, then \`$(tool_command prd) rm $name\`"
-  # A held topic with nothing of its own (RISA-2227): its worktree is all that makes it run,
-  # so it goes without --force, its hold kept and nothing marked done.
-  if [[ -n $work_left && -z $force && -z $replan && -z $gone && -n $hot_rows ]] &&
-    node "$(dirname "$0")/../landing/landed.ts" held "$topic" <<<"$hot_rows" &&
-    [[ $(git -C "$main" rev-list --count "$(parent_of "$branch")..$branch" 2>/dev/null) == 0 ]] &&
-    [[ -z $(git -C "$dir" status --porcelain) ]] &&
-    ! RISA_SESSIONS_DIR=$loops/.sessions node "$(dirname "$0")/../sessions/sessions.ts" live "prd-$topic" >/dev/null 2>&1 &&
-    ! RISA_SESSIONS_DIR=$loops/.sessions node "$(dirname "$0")/../sessions/sessions.ts" live "plan-$topic" >/dev/null 2>&1; then
-    work_left="" held_free=$topic
-  fi
-  # Work left (RISA-1248): a merged topic isn't a finished one, so nothing goes without --force.
-  # From inside its own session --force is refused too (below), so that refusal names no
-  # --force (RISA-2655).
-  if [[ -n $work_left && -z $force && -z $replan ]]; then
-    [[ -n $end_self ]] ||
-      die "rm: $topic isn't done ($work_left), so nothing was removed: finish it, or remove it anyway with \`$(tool_command prd) rm $name --force\`"
-    die "rm: $topic isn't done ($work_left), and this is its own session inside $name, so nothing was removed: finish or move what is left (its follow-ups to another topic, or \`$(tool_command backlog) move\`), then \`$(tool_command prd) rm $name\`"
-  fi
-  # From inside, its own session ends with the worktree (end_self, above), the lines rm
-  # prints unread; a topic left undone (work left under --force, or a code tail) then reads
-  # planned to the dispatcher, which starts it again on its kept branch (RISA-2505). So from
-  # inside, a topic rm won't mark done refuses, --force too, removing nothing.
-  undone=${work_left:-$undone}
-  [[ -z $end_self || -z $undone || -n $replan ]] ||
-    die "rm: $topic isn't done ($undone), and this is its own session inside $name: removing it would end the session with $topic's row not done, for the dispatcher to start again; nothing was removed: finish or move what is left, then \`$(tool_command prd) rm $name\`"
+if [[ -n $cost_topic && -n $hub ]]; then
+  [[ $hub != none ]] || echo "cost ledger: no hub configured, not recorded"
+elif [[ -n $cost_topic ]]; then
+  checks+=(--cost 1)
 fi
+if ((${#checks[@]})); then
+  { facts=$(node "$loops_lib_dir/commands/rm-checks.ts" --main "$main" --dir "$dir" --name "$name" \
+    --project "$project_name" --branch "$branch" --trunk "$trunk" --sessions "$loops/.sessions" \
+    ${gone:+--gone 1} ${force:+--force 1} ${replan:+--replan 1} ${end_self:+--own-session 1} \
+    "${checks[@]}" 3>&1 >&4 4>&-); } 4>&1 || exit 1
+  while IFS= read -r fact; do
+    case $fact in
+      side=*) sides+=("${fact#*=}") ;;
+      cost=*) hub=${fact#*=} ;;
+      done=*) mark_done=${fact#*=} ;;
+      flags=*) flags=${fact#*=} ;;
+      tail=*) tail_kind=${fact#*=} ;;
+      tail_n=*) tail_n=${fact#*=} ;;
+      replan_tail=*) replan_tail=${fact#*=} ;;
+      parked=*) parked=1 ;;
+      held_free=*) held_free=${fact#*=} ;;
+      clear_hot=*) clear_hot=${fact#*=} ;;
+      backlog_config=*) backlog_at=${fact#*=} ;;
+    esac
+  done <<<"$facts"
+fi
+[[ $hub != none ]] || cost_topic=""
+# registry_set TOPIC KEY=VALUE → the row's write, from the main checkout on the config the checks
+# chose (a pin to backlog_run, which then looks nothing up).
+registry_set() {
+  (cd "$main" && if [[ -n $backlog_at ]]; then unset RISA_CONFIG_FOUND; export RISA_CONFIG=$backlog_at; fi &&
+    backlog_run prd set "$1" "$2" >/dev/null)
+}
 
 # Past every refusal and before any teardown, rm checks it can write what git's removal writes
 # (RISA-4378): the worktree's admin folder (`.git/worktrees/<name>`) and the folder holding it. A
@@ -433,7 +301,7 @@ fi
 # fails (the check above passed, but the trunk or the main checkout moved since) is aborted and
 # refuses with git's reason while the worktree, its session record and the session are all still
 # here: rotate's replan close then leaves the session running, the latest _Status_ not lost.
-if [[ -n ${replan_tail:-} ]]; then
+if [[ -n $replan_tail ]]; then
   if merge_out=$(git -C "$main" merge --quiet --no-ff -m "docs(${branch#"$prd_prefix"}): the Markdown after its last landing, for a replan" "$branch" 2>&1); then
     echo "Landed $branch's $tail_n commit(s) past its last landing in $(parent_of "$branch") as $(git -C "$main" rev-parse --short HEAD), for a replan (publish: git -C $main push origin $(parent_of "$branch"))"
   else
@@ -460,7 +328,7 @@ fi
 # its slice worktrees, then its topic worktree, then its marker. A worktree already
 # gone is skipped; a removal that fails stops here, the home's worktree kept.
 side_rm() {
-  (cd "$1" && env -u RISA_MAIN -u TRUNK RISA_CONFIG="$3" RISA_CONFIG_FOUND="$3" RISA_CROSS_HOME="$dir" \
+  (cd "$1" && env -u RISA_MAIN -u TRUNK RISA_CONFIG="$3" RISA_CONFIG_FOUND="$3" RISA_CROSS_HOME="$dir" RISA_RM_HUB="$hub" \
     bash "$loops_lib_dir/commands/rm.sh" "$2" --no-registry ${force:+--force})
 }
 for entry in ${sides[@]+"${sides[@]}"}; do
@@ -482,18 +350,6 @@ for entry in ${sides[@]+"${sides[@]}"}; do
   node "$cross" unmark "$project_name" "$home_topic" --main "$side_main"
   echo "Dropped side $side's marker for $s_topic"
 done
-
-# A standing topic's wave set its row's hot files; with its worktree gone they go too.
-clear_hot=""
-# The registry read above is reused; it is read here only when that step didn't get to it.
-if [[ -z $rows_read && -n $registry && $branch == "$prd_prefix"* ]]; then
-  rows_read=1
-  hot_rows=$(cd "$main" && backlog_run prd list --json 2>/dev/null) || hot_rows=""
-fi
-if [[ -n $registry && $branch == "$prd_prefix"* && -n $hot_rows ]] &&
-  node "$(dirname "$0")/../sessions/rotate.ts" clears-hot "${branch#"$prd_prefix"}" <<<"$hot_rows"; then
-  clear_hot=${branch#"$prd_prefix"}
-fi
 
 # A prd/ or plan/ worktree's cost record (cost/cost.ts, RISA-560): its transcripts'
 # rows put on the hub (checked above) before anything goes, so the totals outlive
@@ -621,7 +477,7 @@ esac
 # Mark it done through the main checkout's backlog tool (one commit on the trunk); a
 # failure here doesn't undo the removal.
 if [[ -n $mark_done ]]; then
-  if (cd "$main" && backlog_run prd set "$mark_done" "flags=$flags" >/dev/null); then
+  if registry_set "$mark_done" "flags=$flags"; then
     echo "Marked $mark_done done in the PRD registry (flags $flags)"
   else
     echo "couldn't mark $mark_done done (${backlog_cmd} prd set $mark_done flags=$flags)" >&2
@@ -630,7 +486,7 @@ if [[ -n $mark_done ]]; then
 fi
 
 if [[ -n $clear_hot ]]; then
-  if (cd "$main" && backlog_run prd set "$clear_hot" "hot=—" >/dev/null); then
+  if registry_set "$clear_hot" "hot=—"; then
     echo "Cleared $clear_hot's hot files in the PRD registry (its wave is over)"
   else
     echo "couldn't clear $clear_hot's hot files (${backlog_cmd} prd set $clear_hot hot=—)" >&2

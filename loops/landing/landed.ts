@@ -82,17 +82,12 @@
 //       planLeft). A plan file of - reads stdin.
 //   node landed.ts done-flags <topic>        stdin: `backlog prd list
 //       --json`; prints the flags to set (exit 0), or why not (exit 1)
-//   node landed.ts held <topic>              stdin: `backlog prd list --json`;
-//                                      exit 0 when the topic's row is flagged hold
 //   node landed.ts items-left        stdin: the items' JSON; prints the ids
 //                                      left (exit 1), or nothing (exit 0)
 //   node landed.ts work-left         stdin: the items' JSON; prints the ids of
 //                                      work left with no slice left, blocked,
 //                                      triaged and in-progress ones left out
 //                                      (exit 1), or nothing (exit 0)
-//   node landed.ts parked            stdin: the items' JSON; prints the
-//                                      not-finished ids by status, `<ids>
-//                                      blocked; <ids> triaged` (RISA-3930)
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -540,9 +535,6 @@ if (isMain(import.meta.url)) {
       console.log(d.skip);
       process.exit(1);
     } else console.log(d.flags.join(","));
-  } else if (cmd === "held") {
-    const rows: RegistryRow[] = JSON.parse(readFileSync(0, "utf8"));
-    process.exit(rows.find((r) => r.topic === args[0])?.flags.includes("hold") ? 0 : 1);
   } else if (cmd === "items-left") {
     const left = itemsLeft(JSON.parse(readFileSync(0, "utf8")) as Item[]);
     if (left.length) {
@@ -556,11 +548,9 @@ if (isMain(import.meta.url)) {
       console.log(left.join(", "));
       process.exit(1);
     }
-  } else if (cmd === "parked") {
-    console.log(parkedPhrase(JSON.parse(readFileSync(0, "utf8")) as Item[]));
   } else {
     console.error(
-      "usage: landed.ts tail <repo> <branch> <trunk> <topic> | slices-left <plan> [<repo> <branch> <trunk>] | done-flags <topic> | held <topic> | items-left | work-left | parked",
+      "usage: landed.ts tail <repo> <branch> <trunk> <topic> | slices-left <plan> [<repo> <branch> <trunk>] | done-flags <topic> | items-left | work-left",
     );
     process.exit(2);
   }
