@@ -20,6 +20,8 @@ import { FIXTURE_CONFIG, stubHookConfig } from "./test-support/config-fixture.mj
 import { HEADLESS_KINDS, isHeadless, restartLine, settingsFor } from "./sessions/headless.ts";
 import { machineProblems } from "./config/machine.ts";
 import { recordVerdict } from "./asks/skeptics.ts";
+import { startHolder, writeRecord } from "./sessions/sessions.ts";
+import { useCompileCache } from "./test-support/compile-cache.ts";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyLoops, copyLoopsFolders, loopsCopyFilter } from "./test-support/test-loops-files.mjs";
@@ -249,9 +251,19 @@ Stack: no · Reads: none · Tests: unit · Model: sonnet
 ## Slice 5: Sonnet, its rerun log unreadable
 
 Stack: no · Reads: none · Tests: unit · Model: sonnet
+
+## Slice 6: Sonnet, its first start
+
+Stack: no · Reads: none · Tests: unit · Model: sonnet
 `;
 
 describe("commands/new.sh slice --redo", () => {
+  const compileCache = useCompileCache();
+  /** A rerun's limit: one new.sh is about 15 node starts, so twice a case's (RISA-4597). */
+  const RERUN_LIMIT = scaledWait(2 * BASE.testTimeout);
+  /** @type {{ status: number | null, out: string, models: string[] }} slice 6's start, beforeAll's */
+  let first;
+  /** @type {number} */ let sleeperAt;
   /** @type {string} */ let root;
   /** @type {string} */ let main;
   /** @type {string} */ let state;
@@ -280,6 +292,46 @@ describe("commands/new.sh slice --redo", () => {
     git(wt, "add", file);
     git(wt, "commit", "-q", "-m", `feat(t): ${file}`);
   };
+  /**
+   * Slice N as its first start on MODEL leaves it, with no new.sh run (RISA-4597): its branch and
+   * worktree, the stub's row and a live headless record, which a rerun has to stop.
+   */
+  const seedStarted = (/** @type {string} */ n, model = "sonnet") => {
+    const wt = join(main, `.loops/t-${n}`);
+    const name = `slice-t-${n}`;
+    const sessions = join(main, ".loops/.sessions");
+    const sessionId = "d4c3b2a1-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
+    const bgId = sessionId.slice(0, 8);
+    git(main, "worktree", "add", "-q", "-b", `slice/t/${n}`, wt, "prd/t");
+    writeFileSync(
+      join(state, "row.json"),
+      JSON.stringify({
+        pid: sleeper.pid,
+        id: bgId,
+        cwd: wt,
+        kind: "background",
+        startedAt: sleeperAt,
+        sessionId,
+        name,
+        status: "busy",
+        state: "working",
+      }),
+    );
+    writeRecord(sessions, name, {
+      kind: "slice",
+      topic: "t",
+      dir: wt,
+      model,
+      headless: "true",
+      pid: sleeper.pid,
+      started: new Date(sleeperAt).toISOString(),
+      sessionId,
+      bgId,
+    });
+    // Live, or the rerun would have nothing to stop.
+    expect(startHolder(sessions, name)).toContain(`${name} is already live`);
+    return wt;
+  };
 
   beforeAll(() => {
     root = realpathSync(tempDir("headless-redo-test-"));
@@ -296,6 +348,7 @@ describe("commands/new.sh slice --redo", () => {
     writeFileSync(stub, `${STUB}if (a[0] === "stop") fs.rmSync(rowFile, { force: true });\n`);
     chmodSync(stub, 0o755);
     sleeper = spawn("sleep", ["600"], { stdio: "ignore" });
+    sleeperAt = Date.now();
     const listing = join(root, "machine-slice.json");
     plain = join(root, "machine-plain.json");
     writeFileSync(listing, JSON.stringify({ repos: [{ path: main }], headless: ["slice"] }));
@@ -321,6 +374,7 @@ describe("commands/new.sh slice --redo", () => {
       STUB_STATE: state,
       STUB_PID: String(sleeper.pid),
       RISA_SKEPTIC_DIR: join(root, "skeptic"),
+      ...compileCache(root),
     };
     for (const k of ["RISA_CONFIG_FOUND", "RISA_MAIN", "CLAUDE_CONFIG_DIR", "RISA_CROSS_HOME"])
       delete runEnv[k];
@@ -350,48 +404,60 @@ describe("commands/new.sh slice --redo", () => {
     git(main, "commit", "-q", "-m", "chore: init");
     git(main, "branch", "prd/t");
     git(main, "checkout", "-q", "prd/t");
+    // The file's one sonnet first start, here under the hook's longer limit: its cold node starts
+    // fill the compile cache every case below shares (RISA-4597). Its own case judges it.
+    const { status, out } = newSh(["6"]);
+    first = { status, out, models: bgModels() };
   }, scaledWait(60_000));
   afterAll(() => {
     sleeper?.kill();
     if (root) removeTemp(root);
   });
 
-  it("on a merged headless sonnet slice: a continuing start on its kept worktree, on opus", () => {
-    expect(newSh(["2"]).status).toBe(0);
-    expect(bgModels()).toEqual(["sonnet"]);
-    const wt = join(main, ".loops/t-2");
-    commitIn(wt, "two.txt");
-    git(main, "merge", "-q", "--no-ff", "-m", "feat(t): two (slice 2, RISA-1)", "slice/t/2");
-    recordVerdict(/** @type {string} */ (runEnv.RISA_SKEPTIC_DIR), {
-      kind: "code",
-      verdict: "blockers",
-      why: "two is wrong",
-      topic: "t",
-      tip: "a".repeat(40),
-      round: 1,
-      findings: [{ level: "blocker", where: "two.txt:1", slice: 2, what: "two keeps the sonnet text" }],
-    });
-    const r = newSh(["2", "--redo", "code-blocker"]);
-    expect(r.status, r.out).toBe(0);
-    expect(r.stdout).toContain("started headless: slice-t-2");
-    expect(bgModels()).toEqual(["sonnet", "opus"]);
-    // The rerun's prompt leads with the review's blocker for slice 2 (RISA-3092).
-    const started = readFileSync(join(state, "calls"), "utf8")
-      .split("\n")
-      .filter(Boolean)
-      .map((l) => JSON.parse(l).args)
-      .filter((a) => a[0] === "--bg")
-      .at(-1);
-    expect(started.join(" ")).toContain("two keeps the sonnet text");
-    // Continuing: the --continue prompt, on the attempt's own worktree and commits (RISA-2851).
-    expect(started.join(" ")).toContain("PROMPT slice t 2 --continue");
-    expect(readFileSync(join(wt, "two.txt"), "utf8")).toBe("sonnet\n");
-    expect(git(wt, "rev-parse", "HEAD")).toBe(git(main, "rev-parse", "sonnet-attempt/t/2^{commit}"));
+  it("a sonnet slice's first start runs headless on sonnet", () => {
+    expect(first.status, first.out).toBe(0);
+    expect(first.out).toContain("started headless: slice-t-6");
+    expect(first.models).toEqual(["sonnet"]);
   });
 
+  it(
+    "on a merged headless sonnet slice: a continuing start on its kept worktree, on opus",
+    () => {
+      const before = bgModels().length;
+      const wt = seedStarted("2");
+      commitIn(wt, "two.txt");
+      git(main, "merge", "-q", "--no-ff", "-m", "feat(t): two (slice 2, RISA-1)", "slice/t/2");
+      recordVerdict(/** @type {string} */ (runEnv.RISA_SKEPTIC_DIR), {
+        kind: "code",
+        verdict: "blockers",
+        why: "two is wrong",
+        topic: "t",
+        tip: "a".repeat(40),
+        round: 1,
+        findings: [{ level: "blocker", where: "two.txt:1", slice: 2, what: "two keeps the sonnet text" }],
+      });
+      const r = newSh(["2", "--redo", "code-blocker"]);
+      expect(r.status, r.out).toBe(0);
+      expect(r.stdout).toContain("started headless: slice-t-2");
+      expect(bgModels().slice(before)).toEqual(["opus"]);
+      // The rerun's prompt leads with the review's blocker for slice 2 (RISA-3092).
+      const started = readFileSync(join(state, "calls"), "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => JSON.parse(l).args)
+        .filter((a) => a[0] === "--bg")
+        .at(-1);
+      expect(started.join(" ")).toContain("two keeps the sonnet text");
+      // Continuing: the --continue prompt, on the attempt's own worktree and commits (RISA-2851).
+      expect(started.join(" ")).toContain("PROMPT slice t 2 --continue");
+      expect(readFileSync(join(wt, "two.txt"), "utf8")).toBe("sonnet\n");
+      expect(git(wt, "rev-parse", "HEAD")).toBe(git(main, "rev-parse", "sonnet-attempt/t/2^{commit}"));
+    },
+    RERUN_LIMIT,
+  );
+
   it("on an opus slice starts nothing and changes nothing", () => {
-    const made = newSh(["3"], { RISA_MACHINE_CONFIG: plain });
-    expect(made.status, made.out).toBe(0);
+    seedStarted("3", "opus");
     const tip = git(main, "rev-parse", "slice/t/3");
     const before = bgModels().length;
     const r = newSh(["3", "--redo", "code-blocker"]);
@@ -401,15 +467,19 @@ describe("commands/new.sh slice --redo", () => {
     expect(existsSync(join(main, ".loops/t-3"))).toBe(true);
   });
 
-  it("every machine starts a slice headless: the start after a rerun runs on opus", () => {
-    const off = { RISA_MACHINE_CONFIG: plain };
-    const before = bgModels().length;
-    expect(newSh(["4"], off).status).toBe(0);
-    const r = newSh(["4", "--redo", "check-failed-twice"], off);
-    expect(r.status, r.out).toBe(0);
-    expect(bgModels().slice(before).at(-1)).toBe("opus");
-    expect(existsSync(join(main, ".loops/t-4"))).toBe(true);
-  });
+  it(
+    "every machine starts a slice headless: the start after a rerun runs on opus",
+    () => {
+      const off = { RISA_MACHINE_CONFIG: plain };
+      const before = bgModels().length;
+      seedStarted("4");
+      const r = newSh(["4", "--redo", "check-failed-twice"], off);
+      expect(r.status, r.out).toBe(0);
+      expect(bgModels().slice(before)).toEqual(["opus"]);
+      expect(existsSync(join(main, ".loops/t-4"))).toBe(true);
+    },
+    RERUN_LIMIT,
+  );
 
   it("a rerun log that can't be read stops the start, naming the read", () => {
     const watch = join(root, "watch-broken");
