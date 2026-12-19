@@ -779,6 +779,27 @@ describe("sending failures back", () => {
       expect(out).toContain("$(git diff --name-only --diff-filter=d prd/T)");
     }
   });
+
+  it("the printed format step runs no formatter with no file changed, and gives it the changed ones (RISA-2384)", () => {
+    const step = /`([^`]*--diff-filter=d prd\/T[^`]*)`/.exec(rendered(["slice", "T", "1"]).out)?.[1] ?? "";
+    expect(step).not.toBe("");
+    const dir = join(root, "format-step");
+    mkdirSync(dir);
+    // The fixture's formatter is `pnpm exec …`: a stand-in that logs its files, then reads stdin to its end.
+    const log = join(root, "format-step.log");
+    const stub = `pnpm() { echo "$@" >> '${log}'; cat; }`;
+    git(dir, "init", "-q", "-b", "prd/T");
+    writeFileSync(join(dir, "a.mjs"), "1\n");
+    git(dir, "add", ".");
+    const who = ["-c", "user.name=Fixture", "-c", "user.email=loop@example.test"];
+    git(dir, ...who, "commit", "-q", "-m", "chore: start");
+    const run = () => runGroup("bash", ["-c", `${stub}\n${step}`], { cwd: dir, encoding: "utf8" }).status;
+    expect(run()).toBe(0);
+    expect(existsSync(log)).toBe(false);
+    writeFileSync(join(dir, "a.mjs"), "2\n");
+    expect(run()).toBe(0);
+    expect(readFileSync(log, "utf8").trim().split(" ").at(-1)).toBe("a.mjs");
+  });
 });
 
 describe("plan and backlog", () => {
