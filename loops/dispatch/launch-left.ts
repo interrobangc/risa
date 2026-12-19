@@ -1,0 +1,125 @@
+// What a start cut off at its time limit leaves behind (RISA-4610): a session that came up with no
+// record naming it, or a worktree whose removal was itself cut off. Both are records the dispatcher
+// wrote that name no pid. Each tick settles them before the pick's facts are read: a live session
+// is adopted, and a cut-off removal is finished, so neither is planned over nor counted as a planner.
+import { execFileSync } from "node:child_process";
+import { existsSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { releaseCommand } from "../sessions/release-script.ts";
+import { findLaunched } from "../sessions/launch-find.ts";
+import type { LaunchFound } from "../sessions/launch-find.ts";
+import { pendingPid, readRecords, writeRecord } from "../sessions/sessions.ts";
+import { launchBin } from "./base.ts";
+import { resultOf } from "./steps.ts";
+import { nowOf, run, runLimit } from "./run.ts";
+import type { pathsOf } from "./state.ts";
+
+/** How long after a removal began a cut-off one is tried again: past any try still running. */
+export const REMOVAL_RETRY_MS = 5 * 60_000;
+/** A removal's own limit: one killed part way leaves a half-deleted worktree, so it gets longer than a tick's other commands. */
+export const REMOVAL_TIMEOUT_MS = 10 * 60_000;
+
+type Paths = ReturnType<typeof pathsOf>;
+type Find = typeof findLaunched;
+
+/**
+ * Puts the live session a failed launch of SESSION in worktree NAME left running into its record,
+ * saying so. What was found: on `none` alone may the worktree go.
+ */
+export function adoptLaunched(
+  p: Paths,
+  session: string,
+  name: string,
+  out: (l: string) => void,
+  find: Find = findLaunched,
+): LaunchFound["state"] {
+  const found = find(p.sessions, session, join(p.loops, name));
+  if (found.state === "live") {
+    writeRecord(p.sessions, session, found.fields);
+    out(`  ${session}: its launch failed, but its session is live (pid ${found.pid}): adopted`);
+  } else if (found.state === "unknown")
+    out(`  ${session}: can't tell whether its session came up (${found.cause}); its worktree stays`);
+  return found.state;
+}
+
+/**
+ * Removes worktree NAME of a start that came to nothing (commands/rm.sh, the registry row left
+ * alone), its record first marked `removing` and naming no pid: cut off part way, that is what a
+ * later tick finishes it by.
+ */
+export function removeStart(
+  p: Paths,
+  {
+    kind,
+    topic,
+    name,
+    force = false,
+  }: { kind: "prd" | "plan"; topic: string; name: string; force?: boolean },
+  { bin, now }: { bin: string; now: number },
+): string {
+  writeRecord(p.sessions, `${kind}-${topic}`, {
+    kind,
+    topic,
+    managed: true,
+    auto: true,
+    pid: undefined,
+    started: undefined,
+    ended: undefined,
+    exit: undefined,
+    removing: new Date(now).toISOString(),
+  });
+  const gone = run(
+    "bash",
+    [releaseCommand(bin, "rm.sh"), name, "--no-registry", ...(force ? ["--force"] : [])],
+    { cwd: p.main, timeout: Math.max(REMOVAL_TIMEOUT_MS, runLimit()) },
+  );
+  return gone.ok ? `${name} removed` : `removing ${name} ${resultOf(gone)}`;
+}
+
+/**
+ * Settles every start left with a record that names no pid. Returns the sessions that may be live
+ * unrecorded: none of them is reopened this tick. A removal is never forced here: files that are
+ * not its own deletions are somebody's, and rm refuses them.
+ */
+export function settleLeft(
+  p: Paths,
+  { env, out, find = findLaunched }: { env: NodeJS.ProcessEnv; out: (l: string) => void; find?: Find },
+): Set<string> {
+  const unsettled = new Set<string>();
+  const now = nowOf(env);
+  for (const { name: session, record } of readRecords(p.sessions)) {
+    const { kind, topic, removing } = record;
+    if ((kind !== "prd" && kind !== "plan") || !topic || !record.managed || record.pid || record.ended)
+      continue;
+    if (pendingPid(p.sessions, session) !== null) continue;
+    const name = kind === "plan" ? session : topic;
+    const dir = join(p.loops, name);
+    try {
+      if (existsSync(dir)) {
+        const state = adoptLaunched(p, session, name, out, find);
+        if (state === "unknown") unsettled.add(session);
+        if (state !== "none" || !removing) continue;
+        // A mark that doesn't parse is old.
+        if (now - Date.parse(removing) < REMOVAL_RETRY_MS) continue;
+        const bin = launchBin({ main: p.main, env });
+        out(`  ${session}: its removal was cut off: ${removeStart(p, { kind, topic, name }, { bin, now })}`);
+      } else if (removing) {
+        // Cut off past the folder: git's entry for it, if left, reads as a worktree still.
+        const listed = execFileSync("git", ["-C", p.main, "worktree", "list", "--porcelain"], {
+          encoding: "utf8",
+          timeout: runLimit(),
+        });
+        if (listed.split("\n").includes(`worktree ${dir}`))
+          execFileSync("git", ["-C", p.main, "worktree", "remove", "--force", dir], {
+            timeout: runLimit(),
+            stdio: "pipe",
+          });
+        rmSync(join(p.sessions, `${session}.json`), { force: true });
+        out(`  ${session}: its removal was cut off past the worktree: its record cleared`);
+      }
+    } catch (e) {
+      out(`  ${session}: settling its cut-off start failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  return unsettled;
+}

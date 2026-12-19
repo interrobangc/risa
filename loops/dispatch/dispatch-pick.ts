@@ -100,7 +100,7 @@
 //      `planned`, not `standing`, not `hold`, not running, not spent, not parked, not on a
 //      running topic's hot files: RISA-2735) plus the
 //      planners running (a plan worktree, branch or detached, whose row is `to-write`,
-//      `replan` or `draft`) number fewer than the lane cap (caps.prds) + 1. A `hold` topic
+//      `replan` or `draft`, and whose removal wasn't cut off: RISA-4610) number fewer than the lane cap (caps.prds) + 1. A `hold` topic
 //      is never planned here (its state is `hold`, not `to-write`); planning
 //      one early stays possible by hand (`plan`).
 //   7. Starts before plans; within each, row order, but URGENT_TOPIC starts first (rule 5).
@@ -1058,9 +1058,14 @@ export function pick(facts: PickFacts): Pick {
   const startPick = strong.find(urgent) ?? strong[0] ?? null;
 
   // ---- rule 6: who may be planned ----
+  // A worktree whose removal was cut off is no planner (RISA-4610): only its own topic waits on it.
+  const leaving = (w: { session: string }): boolean => {
+    const s = sessions.get(w.session);
+    return !!s?.removing && !s.live && !s.unknown;
+  };
   const planners = planWorktrees.filter((w) => {
     const state = byTopic.get(w.topic)?.state;
-    return !running.has(w.topic) && (state === undefined || planning(state));
+    return !running.has(w.topic) && !leaving(w) && (state === undefined || planning(state));
   });
   const activePlanners = planners.filter((w) => !questionOf(w.topic));
   const plannerFree = activePlanners.length < caps.planners && planners.length < caps.planners + 1;
@@ -1078,8 +1083,9 @@ export function pick(facts: PickFacts): Pick {
   /** Why `r` may not be planned, or null when it may. */
   const planBlock = (r: PickRow): string | null => {
     if (r.state === "to-write" && !(r.waiting ?? 0)) return "nothing waiting to plan";
-    if (planWorktrees.some((w) => w.topic === r.topic) || sessions.get(`plan-${r.topic}`)?.live)
-      return "being planned";
+    const own = planWorktrees.find((w) => w.topic === r.topic);
+    if (own && leaving(own)) return `the removal of its worktree ${own.name} isn't finished`;
+    if (own || sessions.get(`plan-${r.topic}`)?.live) return "being planned";
     const q = questionOf(r.topic);
     if (q) return `has an open question (${q.id})`;
     const waits = unmet(r);

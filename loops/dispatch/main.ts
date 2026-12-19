@@ -67,7 +67,9 @@
 // toward MAX_REOPENS, a kept session's as a quick death, so one that keeps failing ends in
 // its ask. A start's or plan's failed launch or commands/new.sh counts the same (RISA-4035,
 // RISA-4460), and its worktree made on that tick is removed (commands/rm.sh); one line is
-// logged and a later tick tries again, up to the ask.
+// logged and a later tick tries again, up to the ask. A failed launch whose session came up all
+// the same is adopted, its worktree never removed, and a removal cut off part way is finished by
+// a later tick, counting as no planner meanwhile (RISA-4610, launch-left.ts).
 //
 // After the keep-alive, the release cycle (release-cycle.ts, RISA-1559): a live managed tender
 // or coordinator whose recorded release is below the target's (cycleTarget: the linked release
