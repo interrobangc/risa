@@ -20,8 +20,10 @@
 // A claim always ends: before claiming, the ids (at the stamp count the claim gives them), the
 // mailbox and this process's pid are written to `.loops/.inbox-claims/<session>.json`, removed
 // once the post went or the claim is released. Each sweep first releases the claims of a file
-// whose pid is gone (a watcher stopped or killed between claim and post). A file whose pid runs
-// keeps its session from this sweep.
+// whose writer has ended (a watcher stopped or killed between claim and post): its pid gone, a
+// zombie its parent never reaped, or another process's since (claimerRuns, RISA-4583: a stopped
+// watcher left a zombie kept the coordinator from every sweep for hours). A file whose writer
+// runs keeps its session from this sweep, said once a file. Each post that went is a line too.
 //
 // A session's socket is `<folder>/<pid>.sock` (CLAUDE_CODE_MESSAGING_SOCKET), recorded only by
 // its own hook. A Claude daemon restart brings a headless session back under a new pid (sessions.ts
@@ -33,7 +35,15 @@
 //
 // In a moved checkout (messages.ts movedBox) a list is a hub call: a mailbox is listed only when
 // the pickup's note (readNote) is stale or missing, or names a number never shown in its box.
-import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { heldReports, sentBySelf } from "./message.ts";
 import {
@@ -53,7 +63,14 @@ import {
 import { coordinatorLiveIn } from "../sessions/coordinator-live.ts";
 import { inboxText, postToInbox } from "../sessions/inbox-post.ts";
 import type { MailBox, PostResult } from "../sessions/inbox-post.ts";
-import { liveState, passProbe, readRecord, readRecords, writeRecord } from "../sessions/sessions.ts";
+import {
+  liveState,
+  passProbe,
+  processProbe,
+  readRecord,
+  readRecords,
+  writeRecord,
+} from "../sessions/sessions.ts";
 
 type Env = Record<string, string | undefined>;
 type Out = (line: string) => void;
@@ -87,15 +104,37 @@ const inFlight = new Set<string>();
 
 const why = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-/** Whether PID runs (one we may not signal does). */
-function pidRuns(pid: unknown): boolean {
+/** How much later than its claim file a process may seem to start and still be its writer (`ps` gives whole seconds). */
+const START_SLACK_MS = 5_000;
+
+/**
+ * Whether PID, named in the claim FILE, is still the process that wrote it: it runs (a zombie
+ * doesn't, though `kill(pid, 0)` finds one) and started no later than the file was written, else
+ * the pid is another process's now. A `ps` that fails says it runs: a claim is never taken on a guess.
+ */
+function claimerRuns(pid: unknown, file: string): boolean {
   if (!Number.isInteger(pid) || (pid as number) <= 0) return false;
+  const probe = processProbe(pid as number);
+  if (probe.state !== "running") return probe.state === "unknown";
+  return probe.proc.startedMs <= statSync(file).mtimeMs + START_SLACK_MS;
+}
+
+/** The held claims said already (session, pid and time written), each once a process. */
+const saidHeld = new Set<string>();
+
+/** Say once on OUT that SESSION's mail waits on the claim FILE another process holds. */
+function sayHeld(file: string, session: string, out: Out): void {
+  let held: string;
   try {
-    process.kill(pid as number, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "EPERM";
+    const at = statSync(file).mtime.toISOString();
+    held = `pid ${JSON.parse(readFileSync(file, "utf8"))?.pid}'s claim of ${at}`;
+  } catch {
+    // fallback: the claim ended meanwhile, or is being written: the next sweep posts or says it
+    return;
   }
+  if (saidHeld.has(`${session} ${held}`)) return;
+  saidHeld.add(`${session} ${held}`);
+  out(`inbox: ${session}'s mail waits on ${held} (${file})`);
 }
 
 const gone = (file: string): void => {
@@ -107,7 +146,7 @@ const gone = (file: string): void => {
 };
 
 /**
- * Release the claims of each file in MAIN's claims folder whose pid is gone (or is this process,
+ * Release the claims of each file in MAIN's claims folder whose writer has ended (or is this process,
  * outside a post of its own), then remove the file; one a release fails on stays, said in OUT.
  */
 async function releaseLeft(main: string, out: Out, hubOpts: object): Promise<void> {
@@ -134,7 +173,7 @@ async function releaseLeft(main: string, out: Out, hubOpts: object): Promise<voi
         gone(file);
         continue;
       }
-      if (claim?.pid !== process.pid && pidRuns(claim?.pid)) continue;
+      if (claim?.pid !== process.pid && claimerRuns(claim?.pid, file)) continue;
       const entries = Array.isArray(claim?.entries) ? claim.entries : [];
       if (typeof claim?.dir === "string" && entries.length)
         await releaseDelivered(claim.dir, entries, Date.now(), hubOpts);
@@ -224,7 +263,7 @@ function worthListing(dir: string, now: number): boolean {
 
 /**
  * Sweep MAIN's live sessions' inboxes once (above). ENV: the mailboxes' (RISA_MESSAGES_DIR
- * names the project's); OUT: a line per failure; POST: the socket write (postToInbox); HUB and
+ * names the project's); OUT: a line per post and per failure; POST: the socket write (postToInbox); HUB and
  * STATEDIR reach a moved checkout's mailboxes; BACKOFF: the caller's, kept across sweeps; DAEMON
  * stands in for liveState's daemon read (tests). Never throws.
  */
@@ -335,7 +374,10 @@ async function sweepOne({
     writeFileSync(file, JSON.stringify({ pid: process.pid, dir, entries }), { flag: "wx" });
   } catch (e) {
     // Another process's claim on this session, not yet ended: its own post comes first.
-    if ((e as NodeJS.ErrnoException).code === "EEXIST") return [];
+    if ((e as NodeJS.ErrnoException).code === "EEXIST") {
+      sayHeld(file, session, out);
+      return [];
+    }
     throw e;
   }
   inFlight.add(file);
@@ -370,6 +412,7 @@ async function sweepOne({
   try {
     await markShown(dir, claimed, who, now, hubOpts);
     if (reading.done) for (const m of claimed) await markDone(dir, m.id, now, hubOpts);
+    out(`inbox: ${session} was posted ${ids.join(", ")}`);
   } catch (e) {
     out(`inbox: ${session} was posted ${ids.join(", ")}, but ${dir} wasn't stamped: ${why(e)}`);
   }

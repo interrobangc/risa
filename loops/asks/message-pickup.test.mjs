@@ -22,6 +22,7 @@ import { storeFor } from "../../backlog/inbox-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { publicKeyOf, signEnvelope } from "./envelope.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
+import { BACKOFF_FIRST_MS, claimsDirOf, sweepInboxes } from "./inbox-sweep.ts";
 import { readerOf, readerTest, waitForMessages } from "./message.ts";
 import {
   FIRST_SEEN,
@@ -36,7 +37,7 @@ import {
 import { createMessage, listMessages, mailboxDir, sessionMailbox } from "./messages.ts";
 import { hereCall, hubMailbox, listHere, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
-import { tempDir } from "../test-support/test-temp.mjs";
+import { spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
 // The seam between createMessage's mkdir and its write (RISA-2800): a test sets beforeTmp to
 // run once just before the next temp-file write, the rest of node:fs left as it is.
@@ -298,6 +299,69 @@ function liveRecord(name) {
   const started = new Date(Date.now() - process.uptime() * 1000).toISOString();
   writeFileSync(join(dir, `${name}.json`), JSON.stringify({ kind: "prd", pid: process.pid, started }));
 }
+
+describe("a picked-up message's post into an idle live session", () => {
+  beforeEach(onHub);
+
+  /** The pid of a zombie: its parent, an exec'd sleep, never reaps it. */
+  async function zombie() {
+    const file = join(root, "zombie");
+    spawnGroup("sh", ["-c", 'sleep 0 & echo $! > "$1"; exec sleep 60', "sh", file], {
+      stdio: "ignore",
+      limit: 60,
+    });
+    const stat = (pid) => spawnSync("ps", ["-o", "stat=", "-p", pid], { encoding: "utf8" }).stdout.trim();
+    for (const end = Date.now() + scaledWait(10_000); Date.now() < end;) {
+      const pid = existsSync(file) ? readFileSync(file, "utf8").trim() : "";
+      if (pid && stat(pid).startsWith("Z")) return Number(pid);
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    throw new Error("no zombie");
+  }
+
+  it("goes on the pickup that takes it past a stopped watcher's zombie's claim; a failed post is tried again, not marked delivered (RISA-4583)", async () => {
+    liveRecord("coordinator");
+    const record = join(main, ".loops/.sessions/coordinator.json");
+    const socket = join(main, "coordinator.sock");
+    writeFileSync(
+      record,
+      JSON.stringify({
+        ...JSON.parse(readFileSync(record, "utf8")),
+        kind: "coordinator",
+        inboxSocket: socket,
+      }),
+    );
+    // What a watcher stopped between its post and the claim's removal leaves.
+    const dir = mailboxDir(main);
+    mkdirSync(claimsDirOf(main), { recursive: true });
+    writeFileSync(
+      join(claimsDirOf(main), "coordinator.json"),
+      JSON.stringify({ pid: await zombie(), dir, entries: [{ id: "m1", shown: 1 }] }),
+    );
+    send("a lane's question");
+    await take();
+    const posts = [];
+    const backoff = new Map();
+    const now = Date.now();
+    const sweep = (answer, at) =>
+      sweepInboxes({
+        main,
+        env: { ...hubEnv(), RISA_MESSAGES_DIR: "" },
+        out: quiet,
+        hub: call,
+        stateDir: join(root, "state"),
+        backoff,
+        now: at,
+        post: async (to) => (posts.push(to), answer),
+      });
+    await sweep({ ok: false, reason: "ECONNREFUSED" }, now);
+    expect(posts).toEqual([socket]);
+    expect((await listHere(dir))[0].deliveredAt).toBeFalsy();
+    await sweep({ ok: true }, now + BACKOFF_FIRST_MS + 1000);
+    expect(posts).toEqual([socket, socket]);
+    expect((await listHere(dir))[0].deliveredAt).toBeTruthy();
+  });
+});
 
 describe("the pickup of session-addressed rows", () => {
   beforeEach(onHub);
