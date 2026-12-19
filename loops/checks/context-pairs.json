@@ -24,7 +24,7 @@
     "commands -> fleet": 1,
     "commands -> landing": 11,
     "commands -> sessions": 14,
-    "commands -> store": 5,
+    "commands -> store": 6,
     "config -> cost": 3,
     "config -> dispatch": 2,
     "config -> fleet": 2,

@@ -147,9 +147,12 @@ async function sidesOf(a: Asked, topic: string, plan: string): Promise<string[]>
 async function costHub(project: string): Promise<"ok" | "none"> {
   const { checkHub, hubConfigured, hubDownLine, hubFault } = await import("../cost/cost.ts");
   if (!hubConfigured()) return "none";
+  // The held hub reads process.env alone: the machine config's hub.url comes by hubEnv (RISA-4662).
+  const { hubEnv } = await import("../store/live-backend.ts");
   const held = (await import("../store/hub-worker.ts")).heldHub();
   try {
-    checkHub(project, { hub: held.call });
+    const env = hubEnv();
+    checkHub(project, { hub: (op, args) => held.call(op, args, { env }) });
     return "ok";
   } catch (e) {
     return refuse(
