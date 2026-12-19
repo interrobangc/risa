@@ -20,6 +20,26 @@ source "$(dirname "$0")/../shared/lib.sh"
 # shellcheck source=unsynced.sh
 source "$(dirname "$0")/unsynced.sh"
 
+# wait_note WHAT COMMAND… → COMMAND, its output and exit its own; still running after 10 s, one
+# line on stderr names WHAT it waits for (RISA-4673). Fd 3 is the report's stderr, so a caller's
+# 2>/dev/null doesn't hide the line.
+exec 3>&2
+wait_note() {
+  local what=$1 rc=0 note
+  shift
+  (
+    trap 'kill "${nap:-}" 2>/dev/null; exit 0' TERM
+    sleep 10 3>&- &
+    nap=$!
+    wait "$nap" && echo "ready: still waiting on $what after 10 s" >&3
+  ) >/dev/null 2>&1 &
+  note=$!
+  "$@" 3>&- || rc=$?
+  kill "$note" 2>/dev/null || true
+  wait "$note" 2>/dev/null || true
+  return "$rc"
+}
+
 topic=${1:-$(n=$(here_name); [[ -n $n ]] && topic_of "$n")}
 [[ -n $topic ]] || die "which PRD? (${prd_cmd} ready <topic>)"
 branch=$prd_prefix$topic dir=$loops/$topic
@@ -54,7 +74,7 @@ else
     { read -r ptier; read -r pwhy; } <<< "$proposed"
     echo
     echo "Proposed tier: **$ptier** ($pwhy)."
-    [[ $ptier == none ]] || echo "CI: $(ci_verdict "$branch" "$ptier" "$trunk")"
+    [[ $ptier == none ]] || echo "CI: $(wait_note "CI's verdict (GitHub)" ci_verdict "$branch" "$ptier" "$trunk")"
   fi
 fi
 # The doc budget land will hold it to (RISA-1575): its lines and a warning, no blocker.
@@ -101,11 +121,11 @@ echo
 pr_head=${READY_PR_BRANCH:-$branch}
 if ! command -v gh >/dev/null 2>&1; then
   echo "- No PR check: \`gh\` isn't installed."
-elif ! pr=$(pr_for "$pr_head" 2>/dev/null); then
+elif ! pr=$(wait_note "GitHub's open PRs" pr_for "$pr_head" 2>/dev/null); then
   echo "- Couldn't ask GitHub for the PR (\`gh auth status\`)."
 elif [[ -z $pr && -n $landing ]]; then
   echo "- landed as \`${landing:0:7}\`"
-  merged=$(host_cli gh pr list -R "$(gh_repo)" --head "$pr_head" --state merged --json number,mergeCommit 2>/dev/null |
+  merged=$(wait_note "GitHub's merged PRs" host_cli gh pr list -R "$(gh_repo)" --head "$pr_head" --state merged --json number,mergeCommit 2>/dev/null |
     LANDING=$landing node -e '
       let prs = [];
       try { prs = JSON.parse(require("fs").readFileSync(0, "utf8") || "[]"); } catch {}
@@ -117,29 +137,25 @@ elif [[ -z $pr ]]; then
   echo "- no PR yet: \`${prd_cmd} pr $topic\`"
 else
   echo "- https://github.com/$(gh_repo)/pull/$pr"
-  echo "- $(pr_verdict "$pr" --line 2>/dev/null || echo "codex: couldn't read the review state")"
+  echo "- $(wait_note "GitHub's review state" pr_verdict "$pr" --line 2>/dev/null || echo "codex: couldn't read the review state")"
 fi
 
 echo
 echo "## What it addresses"
 echo
-backlog_run list --all --prd "$topic" --json | MAIN=$main LANDING=$landing node -e '
+wait_note "the backlog's items" backlog_run list --all --prd "$topic" --json | MAIN=$main LANDING=$landing node -e '
   const { spawnSync } = require("child_process");
   const items = JSON.parse(require("fs").readFileSync(0, "utf8"));
   const groups = [["Bugs fixed", "bug"], ["Features", "feature"], ["Changes", "change"], ["Chores", "chore"], ["Plans", "plan"], ["Questions", "question"]];
   const ready = items.filter((i) => i.status === "ready");
   const open = items.filter((i) => ["in-progress", "triaged", "inbox"].includes(i.status));
   // With nothing ready and a last landing M: the items it landed, by their commit in M^1..M.
+  // One git for them all (RISA-4673): three per item took minutes on a topic with hundreds landed.
   const { MAIN: main, LANDING: m } = process.env;
-  const git = (...a) => spawnSync("git", ["-C", main, ...a], { encoding: "utf8" });
-  const isAncestor = (a, b) => git("merge-base", "--is-ancestor", a, b).status === 0;
-  const inLanding = (c) => {
-    const sha = git("rev-parse", "--verify", "--quiet", `${c}^{commit}`).stdout.trim();
-    return Boolean(sha) && isAncestor(sha, m) && !isAncestor(sha, `${m}^1`);
-  };
-  const landed = !ready.length && m
-    ? items.filter((i) => ["landed", "staging", "live"].includes(i.status) && i.commit && inLanding(i.commit))
-    : [];
+  const brought = ready.length || !m ? [] : spawnSync("git", ["-C", main, "rev-list", `${m}^1..${m}`],
+    { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).stdout.split("\n").filter(Boolean);
+  const inLanding = (c) => c.length >= 4 && brought.some((sha) => sha.startsWith(c));
+  const landed = items.filter((i) => ["landed", "staging", "live"].includes(i.status) && i.commit && inLanding(i.commit));
   const shown = ready.length ? ready : landed;
   if (landed.length) console.log(`Landed in \`${m.slice(0, 7)}\`:\n`);
   else if (!ready.length) console.log("No backlog item is marked done in this branch (`'"$backlog_cmd"' done B-<n>`).");

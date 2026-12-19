@@ -19,6 +19,7 @@ import {
 } from "./backlog-store-io.ts";
 import { ingest, similarPool } from "./backlog-shared.ts";
 import { write } from "./backlog-store-commit.ts";
+import { noteWait } from "./wait-note.ts";
 import type { BacklogRun } from "./backlog-context.ts";
 
 type Item = import("./format.ts").Item;
@@ -123,18 +124,26 @@ function ingestToStore(run: BacklogRun): void {
   sayFiled(filed);
 }
 
-/** `ingest`: with inbox.planning the store's one commit, else the trunk's (and the store's lines). */
+/**
+ * `ingest`: with inbox.planning the store's one commit, else the trunk's (and the store's
+ * lines). A step that waits past 10 s is named on stderr (wait-note.ts).
+ */
 export function ingestCommand(run: BacklogRun): void {
   const { STORE } = run;
   if (run.PLANNING) {
-    ingestToStore(run);
+    noteWait("the backlog's write (the hub and the inbox store)", () => ingestToStore(run));
     // Its write fetched the store's inbox file.
     if (onHubNow(run)) checkFrozen(run);
     return;
   }
-  pickup(run, `${toolCmd.backlog} ingest`); // before the lock: dev-sync takes it too
+  // Before the lock: dev-sync takes it too.
+  noteWait(`dev-sync (a fetch of ${run.REMOTE}, then the backlog lock)`, () =>
+    pickup(run, `${toolCmd.backlog} ingest`),
+  );
   // A store's file is read before the lock (a fetch); its lines are filed under it.
-  const storeText = STORE ? projectStore(run).read(STORE.file) : undefined;
+  const storeText = STORE
+    ? noteWait("a fetch of the inbox store", () => projectStore(run).read(STORE.file))
+    : undefined;
   if (STORE) run.storeFetched = true; // the guard reads that fetch's copy
   const filed = write(
     run,
@@ -146,7 +155,11 @@ export function ingestCommand(run: BacklogRun): void {
     (b, ctx) => ingest(run, b, ctx.inbox, storeText),
   );
   sayFiled(filed);
-  if (STORE) for (const line of settleStore(run)) console.log(line);
+  if (!STORE) return;
+  const settled = noteWait(`${run.REMOTE} and the inbox store (a fetch and the pushes)`, () =>
+    settleStore(run),
+  );
+  for (const line of settled) console.log(line);
 }
 
 /** `similar <text…>`: the items that look like TEXT (read only). */

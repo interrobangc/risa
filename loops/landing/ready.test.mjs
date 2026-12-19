@@ -138,6 +138,28 @@ esac
       expect(r.stdout).not.toContain("marked done");
     });
 
+    // RISA-4673: three gits per landed item took minutes on a topic with hundreds.
+    it("starts no more gits for many landed items than for a few, and lists the same ones", () => {
+      const { merge, env } = landed();
+      const few = JSON.parse(env.BACKLOG_EXTRA);
+      const more = Array.from({ length: 12 }, (_, i) => ({ ...few[i % 2], id: `B-${20 + i}` }));
+      const run = (extra, name) => {
+        const trace = join(root, name);
+        const r = ready({ BACKLOG_EXTRA: JSON.stringify(extra), MERGED_SHA: merge, GIT_TRACE2_EVENT: trace });
+        const gits = readFileSync(trace, "utf8").split("\n");
+        return {
+          ids: [...r.stdout.matchAll(/^- (B-\d+) Fixed/gm)].map((m) => m[1]),
+          gits: gits.filter((l) => l.includes('"event":"start"')).length,
+        };
+      };
+      const a = run(few, "few.trace");
+      const b = run([...few, ...more], "many.trace");
+      expect(a.ids).toEqual(["B-10"]);
+      expect(b.ids).toEqual(["B-10", "B-20", "B-22", "B-24", "B-26", "B-28", "B-30"]);
+      expect(a.gits).toBeGreaterThan(0);
+      expect(b.gits).toBe(a.gits);
+    });
+
     it("names no landing for a branch cut after another topic's merge", () => {
       git("checkout", "-qb", "prd/other");
       commit({ "web/o.ts": "o" }, "other work");
