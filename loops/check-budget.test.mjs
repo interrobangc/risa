@@ -223,6 +223,24 @@ describe("filesThatFit (RISA-3535)", () => {
     expect(filesThatFit(ten, query, 3600)).toMatchObject({ files: 120, limit: 1200, by: "hard" });
   });
 
+  it("rates a file by its tests' seconds, the static step counted once (RISA-4568)", () => {
+    const stepTimes = [
+      { step: "static", seconds: 300 },
+      { step: "unit", seconds: 60 },
+    ];
+    const two = runs(Array(5).fill(380), { filesRun: 2, stepTimes });
+    const q = { ...query, steps: ["static", "unit"] };
+    expect(checkBudget(two, { ...q, files: 8 })).toMatchObject({ rate: 30, fixed: 300, budget: 1080 });
+    const files = Array.from({ length: 40 }, (_, i) => `loops/new-${i}.test.mjs`);
+    for (const picks of [null, { must: [], rest: files, seconds: {} }]) {
+      // 300 s static, then 30 s a file, all doubled at twice the load
+      expect(filesThatFit(two, q, 420, picks)).toMatchObject({ files: 4, rate: 30, over: false });
+      expect(filesThatFit(two, { ...q, load: 20 }, null, picks)).toMatchObject({ files: 10 });
+    }
+    const must = files.slice(0, 5); // 150 s of tests pass 420 s only with the static step
+    expect(filesThatFit(two, q, 420, { must, rest: [], seconds: {} })).toMatchObject({ over: true });
+  });
+
   it("says nothing with too few samples that logged their files, or an unread load", () => {
     expect(filesThatFit([...ten.slice(1), ...runs([100, 100])], query)).toBeNull();
     expect(filesThatFit(ten, { ...query, load: null })).toBeNull();
