@@ -124,6 +124,15 @@ export function followRedirect(run: BacklogRun, item: Item): string | null {
   return to;
 }
 
+/**
+ * Why waiting work can't be filed into TOPIC (checks.filingRefusal), or null: a registry not in
+ * the new form (none at all too) refuses nothing.
+ */
+export function topicRefusal(run: BacklogRun, preamble: string, topic: string): string | null {
+  if (reg.parseRegistry(preamble).format !== "new") return null;
+  return checks.filingRefusal(reg.rowsOf(preamble), archivedRows(run), topic);
+}
+
 export const repoMap = (run: BacklogRun) =>
   (run.contextMap === undefined
     ? (run.contextMap = loadMapOrNull(run.mainCheckout))

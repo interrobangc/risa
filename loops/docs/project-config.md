@@ -24,7 +24,7 @@
 
 **CI flakes:** `backlog.flakeTopic`, else registered `fixes-test`, else `fixes-tooling`. A new quarantine entry first passes `hooks.quarantineCheck <tree>` (trunk plus it; non-zero: not listed).
 
-**Redirects:** `backlog.redirects` (`{"fixes-tooling": "fixes-tooling-later"}`): `add` and `ci-file` file a waiting item for the first topic in the second; `set prd=` refuses, naming it; the dispatcher starts no standing topic on items left in the first.
+**Redirects:** `backlog.redirects` (`{"fixes-tooling": "fixes-tooling-later"}`): `add` and `ci-file` file a waiting item for the first topic in the second (`ci-file` in the inbox when that topic takes no work); `set prd=` refuses, naming it; a loop is refused; the dispatcher starts no standing topic on items left in the first.
 
 **Line limit:** `checks.lineLimit` (600). `lines:check` warns, never failing, on a code file a change adds over it or pushes past; `risa land` files the split. Both run only where package.json has `lines:check`. `checks.off` skips Risa's checks (`line-limit`, `runtime-deps`, `tests-beside`, `silent-catch`).
 
