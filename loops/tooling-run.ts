@@ -37,7 +37,8 @@ const TIMED_OUT = /^(?:Error: )?(?:Test|Hook) timed out in \d+ms\b/;
 const FAIL = /^\s*FAIL\s+(.+)$/;
 const SUMMARY = /^\s*Test Files\s+(?:(\d+) failed)?/;
 /** Stdout's lines, which the check's two tees may set among stderr's failures. */
-const STDOUT = /^\s*(?:Test Files|Tests|Start at|Duration)\s{2}|^Vitest: \d+ of \d+ test files done/;
+const STDOUT =
+  /^\s*(?:Test Files|Tests|Start at|Duration)\s{2}|^Vitest: \d+ (?:of \d+ test files done|test cases ended)/;
 
 /**
  * A FAIL line's file: `[|project| ]<file> > <test>`, or `<file> [ <file> ]` for a whole file.

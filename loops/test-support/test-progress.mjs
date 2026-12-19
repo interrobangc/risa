@@ -3,9 +3,14 @@
 // prints a test file only when it fails, so a passing run at a high load said
 // nothing for minutes after its last test's stderr and was stopped as a hang.
 // This one prints a line as a test file ends, at most once per `every` ms
-// (default a minute): a run that is moving is heard, while a run where no file
-// ends stays silent and is still caught. Off on a terminal, which shows its own
+// (default a minute), and one as a test case ends when no line of either kind was
+// printed in that time, so a lone slow file is heard too (RISA-4471). A run where no
+// case ends stays silent and is still caught. Off on a terminal, which shows its own
 // progress.
+//
+// The two lines' wording differs on purpose: check-run.sh and tooling-run.ts read the
+// files done from the file line. A case line never holds a file line back, or a run of
+// many files, whose cases end far oftener, would lose its count of files done.
 //
 // vitest.config.mjs adds it beside Vitest's own reporters.
 //
@@ -30,14 +35,24 @@ export default class ProgressReporter {
     tty = !!process.stdout.isTTY,
     record = process.env.RISA_UNIT_RAN ?? "",
   } = {}) {
-    Object.assign(this, { every, now, write, tty, record, total: 0, done: 0, start: 0, last: 0 });
+    Object.assign(this, { every, now, write, tty, record, total: 0, done: 0, cases: 0 });
+    Object.assign(this, { start: 0, last: 0, lastFile: 0 });
   }
 
   /** @param {readonly unknown[]} specifications */
   onTestRunStart(specifications) {
     this.total = specifications.length;
-    this.done = 0;
-    this.start = this.last = this.now();
+    this.done = this.cases = 0;
+    this.start = this.last = this.lastFile = this.now();
+  }
+
+  onTestCaseResult() {
+    this.cases++;
+    if (this.tty) return;
+    const t = this.now();
+    if (t - this.last < this.every) return;
+    this.last = t;
+    this.write(`Vitest: ${this.cases} test cases ended after ${fmt(t - this.start)}.\n`);
   }
 
   /** @param {{ moduleId?: string }} [testModule] */
@@ -46,8 +61,8 @@ export default class ProgressReporter {
     if (this.record && testModule?.moduleId) appendFileSync(this.record, `${testModule.moduleId}\n`);
     if (this.tty) return;
     const t = this.now();
-    if (t - this.last < this.every) return;
-    this.last = t;
+    if (t - this.lastFile < this.every) return;
+    this.last = this.lastFile = t;
     this.write(`Vitest: ${this.done} of ${this.total} test files done after ${fmt(t - this.start)}.\n`);
   }
 }

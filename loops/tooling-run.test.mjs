@@ -31,6 +31,9 @@ describe("vitestTimeouts", () => {
       "\u001b[41m\u001b[1m FAIL \u001b[22m\u001b[49m \u001b[30m\u001b[46m unit \u001b[49m\u001b[39m loops/a.test.mjs\u001b[2m > \u001b[22mone\n" +
       "\u001b[31m\u001b[1mError\u001b[22m: Test timed out in 100ms.\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[31m1 failed\u001b[39m\u001b[22m (1)\n";
     expect(vitestTimeouts(coloured)?.timedOut).toEqual(["loops/a.test.mjs"]);
+    // A progress line of stdout's (test-progress.mjs) set between a FAIL line and its error.
+    const among = fail("loops/a.test.mjs > one", `Vitest: 9 test cases ended after 1m01s.\n${timeout()}`);
+    expect(vitestTimeouts(among + summary(1))?.timedOut).toEqual(["loops/a.test.mjs"]);
   });
 
   it("judges nothing it can't read whole: a file missing, two runs, or an unhandled error", () => {
