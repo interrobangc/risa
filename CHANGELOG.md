@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.27.8
+
 ### Changes a project may need to act on
 
 - **`rm` finishes interrupted removals:** `rm` gives back the slot, service copies and dev server of a worktree already gone, and restores files its own cut-off removal had deleted, then goes on without `--force`; an edit or a new file still makes it refuse. A project does nothing. (RISA-4610)
