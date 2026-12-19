@@ -2583,15 +2583,16 @@ pr_ready() {
       die "PR #$number's head is ${head:0:7} after the push, not $branch's local tip ${tip:0:7}: nothing landed; run land again"
   fi
   line=$(node "$(dirname "$0")/codex-review.ts" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" --line <<< "$raw")
+  # A topic wave's code review is read first: with none, it refuses here, naming the round,
+  # with no wait for Codex.
+  [[ -z $topic_wave || $state == clean ]] || code_gate
   # A clean verdict that only land's own sync staled (RISA-2245), or a verdict on the
   # stale head land just pushed over (RISA-3669): ask Codex again and wait here, the
   # queue's place held, rather than refuse and rejoin at the back. A review still running
   # on the head (or none taken up yet: waiting) is waited for the same way, unasked
   # (RISA-3763). Never under --no-review, with no_codex, or on a Markdown-only prd/ diff.
-  # A topic wave's code review is read first: with none, no wait for Codex.
   if [[ ($state == stale || $state == waiting) && -z $noreview$no_codex ]] &&
     ! { [[ $branch == "$prd_prefix"* ]] && docs_only "$drift_ref" "$branch"; }; then
-    [[ -z $topic_wave ]] || code_gate
     if [[ $state == waiting ]]; then
       rereview_synced running
     elif [[ -n $stale_pushed || (-n ${sync_reread:-} && ${verdict_before:-} == clean) ]]; then

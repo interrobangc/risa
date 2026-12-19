@@ -71,7 +71,8 @@ describe("pr.sh", () => {
     expect(onOrigin("prd/throwaway-x")).toBe(git("rev-parse", "prd/throwaway-x"));
     expect(r.stdout).toContain("opened https://example.test/pr/8");
     // Codex is asked once on every PR type (RISA-4567; pr-codex-ask.test.mjs).
-    expect(read()).toBe("pr create\npr comment\n");
+    expect(read()).toBe("pr create\n");
+    expect(read(".comment")).toBe("pr comment\n");
     // The stub backlog ignores --status, so every item is named.
     expect(read(".title")).toMatch(/^feat\(throwaway-x\): land prd\/throwaway-x \(B-1\b/);
     const body = read(".body");

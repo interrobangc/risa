@@ -326,7 +326,7 @@ esac
   );
 
   it(
-    "never waits on a running review under --no-review or a topic wave with no code review",
+    "never waits on a running review under --no-review, and does on a topic wave",
     TWO_LANDINGS,
     async (context) => {
       const c = setup(context);
@@ -335,7 +335,7 @@ esac
       const noReview = await landStale(c, "clean", WAIT, "--no-review");
       c.expect(noReview.reviews).toEqual([]);
       const topicWave = await landStale(c, "clean", { ...WAIT, ...wave });
-      c.expect(topicWave.reviews).toEqual([]);
+      c.expect(topicWave.reviews).toEqual(["prd/throwaway-x --wait 1"]);
     },
   );
 

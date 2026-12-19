@@ -47,6 +47,13 @@ const codexClean = (sha) => ({
   ]),
 });
 
+/** The env of a machine config in ROOT with CODEXREVIEW (RISA-4567). */
+const machine = (root, codexReview) => {
+  const file = join(root, "machine.json");
+  writeFileSync(file, JSON.stringify({ repos: [], codexReview }));
+  return { RISA_MACHINE_CONFIG: file };
+};
+
 /**
  * A case's repo (CONTEXT's own copy) and the gate's helpers on it, asserting with the
  * case's own expect.
@@ -242,6 +249,8 @@ describe.concurrent("land's code-review gate on a topic wave", () => {
     const merges = join(root, "merges.log");
     const r = await landOn([], {
       ...env,
+      // The code go's carry alone: Codex's verdict doesn't carry over dev's change to the file.
+      ...machine(root, { topic: false }),
       GH_CI_FIXTURE: fixture,
       RISA_PR_THROWAWAY: "",
       GH_MERGE_LOG: merges,
@@ -420,11 +429,6 @@ process.exit(Number(process.env.STUB_RC));
 
   // RISA-4567: which types wait for Codex is `codexReview`'s, every one by default.
   describe("the codexReview setting", () => {
-    const machine = (root, codexReview) => {
-      const file = join(root, "machine.json");
-      writeFileSync(file, JSON.stringify({ repos: [], codexReview }));
-      return { RISA_MACHINE_CONFIG: file };
-    };
     const STANDING = { PRD_ROW: JSON.stringify({ name: TOPIC, flags: ["standing"] }) };
 
     it("a topic wave with a go still needs Codex's clean verdict", async (context) => {
