@@ -1,11 +1,12 @@
 // --no-review on the code skeptic's go (RISA-2656): with Codex out of credits a code go
 // for the tip stands in, found on its own or given by --skeptic; one for another tip is
 // refused naming it; with credits a code verdict alone stays refused.
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { codeGo, creditsGo, landGo } from "./land-skeptic.ts";
+import { CODEX_LOGIN, carried, verdictLine } from "./codex-review.ts";
 import { getRecord, recordVerdict } from "../asks/skeptics.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
@@ -37,7 +38,7 @@ function setup() {
   git("checkout", "-qb", `prd/${TOPIC}`);
   const code = (tip, verdict = "go") =>
     recordVerdict(store, { kind: "code", verdict, why: "read the diff", topic: TOPIC, tip, round: 1 }).id;
-  return { repo, store, commit, code };
+  return { repo, store, git, commit, code };
 }
 
 describe("creditsGo: --no-review with Codex out of credits", () => {
@@ -125,5 +126,147 @@ describe("codeGo: a wave of Markdown and the durations table, with no code revie
     expect(codeGo(store, TOPIC, docs, "dev", repo).ok).toBe(true);
     const more = commit("ci/other.json", "{}");
     expect(codeGo(store, TOPIC, more, "dev", repo).ok).toBe(false);
+  });
+});
+
+// Another topic landed migration 0002 first; the branch merged the trunk and generated its own
+// again as 0003 (RISA-4659). Only that, its SQL the same bytes, keeps the reviews.
+describe("a trunk merge that renumbered the branch's migration", () => {
+  const DIR = "db/migrations";
+  const OLD = "0002_crews.sql";
+  const NEW = "0003_crews.sql";
+  const SQL = "create table crews (id int);\n";
+  const entry = (idx, tag, when) => ({ idx, version: "7", when, tag, breakpoints: true });
+  const snapshot = (id, prevId, ...tables) => ({
+    id,
+    prevId,
+    version: "7",
+    tables: Object.fromEntries(tables.map((t) => [t, { name: t }])),
+  });
+  const FIRST = entry(0, "0001_init", 100);
+  const DOCKS = entry(1, "0002_docks", 300);
+
+  /**
+   * The branch reviewed with 0002_crews, the trunk with 0002_docks, and the merge renumbering
+   * it: a function giving both verdicts on that merge with FILES over it (null removes one).
+   */
+  function renumber({ drizzle = true, branch = {} } = {}) {
+    const s = setup();
+    const write = (all) => {
+      for (const [file, value] of Object.entries(all)) {
+        const path = join(s.repo, file);
+        if (value === null) rmSync(path, { force: true });
+        else {
+          if (!drizzle && file.includes("/meta/")) continue;
+          mkdirSync(dirname(path), { recursive: true });
+          writeFileSync(path, typeof value === "string" ? value : JSON.stringify(value, null, 2));
+        }
+      }
+      s.git("add", "-A");
+    };
+    const journal = (...entries) => ({ version: "7", dialect: "postgresql", entries });
+    const save = (all, what) => {
+      write(all);
+      s.git("commit", "-qm", what);
+      return s.git("rev-parse", "HEAD");
+    };
+    s.git("checkout", "-q", "dev");
+    save(
+      {
+        [`${DIR}/0001_init.sql`]: "create table ships (id int);\n",
+        [`${DIR}/meta/_journal.json`]: journal(FIRST),
+        [`${DIR}/meta/0001_snapshot.json`]: snapshot("s1", "s0", "ships"),
+      },
+      "init",
+    );
+    s.git("checkout", "-q", "-B", `prd/${TOPIC}`);
+    const from = save(
+      {
+        "b.ts": "one",
+        [`${DIR}/${OLD}`]: SQL,
+        [`${DIR}/meta/_journal.json`]: journal(FIRST, entry(1, "0002_crews", 200)),
+        [`${DIR}/meta/0002_snapshot.json`]: snapshot("mine", "s1", "ships", "crews"),
+        ...branch,
+      },
+      "crews",
+    );
+    s.code(from);
+    s.git("checkout", "-q", "dev");
+    const trunk = {
+      [`${DIR}/0002_docks.sql`]: "create table docks (id int);\n",
+      [`${DIR}/meta/_journal.json`]: journal(FIRST, DOCKS),
+      [`${DIR}/meta/0002_snapshot.json`]: snapshot("docks", "s1", "ships", "docks"),
+    };
+    save(trunk, "docks");
+    s.git("checkout", "-q", `prd/${TOPIC}`);
+    // Stops on the journal's conflict when there is one; the files below settle it.
+    runGroup("git", ["-C", s.repo, "merge", "-q", "--no-ff", "--no-commit", "dev"], { encoding: "utf8" });
+    const good = save(
+      {
+        ...trunk,
+        [`${DIR}/${OLD}`]: null,
+        [`${DIR}/${NEW}`]: SQL,
+        [`${DIR}/meta/_journal.json`]: journal(FIRST, DOCKS, entry(2, "0003_crews", 400)),
+        [`${DIR}/meta/0003_snapshot.json`]: snapshot("again", "docks", "ships", "docks", "crews"),
+      },
+      "merge dev",
+    );
+    const review = { status: "completed", commit_sha: from, has_unresolved_findings: false };
+    const body = `<!-- codex-review-state:v1 ${JSON.stringify({ code_review: review })} -->`;
+    const comments = {
+      nodes: [{ author: { login: CODEX_LOGIN }, body, updatedAt: "2026-01-01T00:00:00Z" }],
+    };
+    return (files) => {
+      let tip = good;
+      if (files) {
+        s.git("reset", "-q", "--hard", good);
+        write(files);
+        s.git("commit", "-q", "--amend", "-m", "merge dev");
+        tip = s.git("rev-parse", "HEAD");
+      }
+      const where = { repo: s.repo, trunk: "dev", docs: "\\.md$" };
+      return {
+        go: codeGo(s.store, TOPIC, tip, "dev", s.repo),
+        codex: carried({ headRefOid: tip, comments }, where),
+      };
+    };
+  }
+  it("carries the code go and Codex's clean, both lines naming both numbers", () => {
+    for (const verdicts of [renumber(), renumber({ drizzle: false })]) {
+      const { go, codex } = verdicts();
+      expect(go.ok, go.line).toBe(true);
+      expect(go.line).toContain(`${OLD} to ${NEW}`);
+      expect(codex.state, codex.notCarried).toBe("clean");
+      expect(verdictLine(codex)).toContain(`${OLD} to ${NEW}`);
+    }
+  });
+
+  const journal = (...entries) => ({
+    [`${DIR}/meta/_journal.json`]: { version: "7", dialect: "postgresql", entries },
+  });
+  const made = entry(2, "0003_crews", 400);
+  const snap = (...args) => ({ [`${DIR}/meta/0003_snapshot.json`]: snapshot(...args) });
+  const REFUSED = [
+    ["one changed SQL byte", { [`${DIR}/${NEW}`]: SQL.replace("int", "Int") }],
+    ["an edited trunk migration", { [`${DIR}/0002_docks.sql`]: "select 1;\n" }],
+    ["an edited trunk journal entry", journal(FIRST, { ...DOCKS, when: 301 }, made)],
+    ["a `when` older than the trunk's last", journal(FIRST, DOCKS, { ...made, when: 200 })],
+    ["a snapshot not on the one before it", snap("again", "s1", "ships", "docks", "crews")],
+    ["a snapshot with a table of its own", snap("again", "docks", "ships", "docks", "crews", "x")],
+    ["an extra changed file", { "a.ts": "slipped in" }],
+  ];
+  it("refuses each other change in the merge", () => {
+    const verdicts = renumber();
+    for (const [what, files] of REFUSED) {
+      const { go, codex } = verdicts(files);
+      expect(go.ok, `${what}: ${go.line}`).toBe(false);
+      expect(codex.state, what).toBe("stale");
+    }
+  });
+
+  it("refuses when a file of the PR names the old number", () => {
+    const { go, codex } = renumber({ branch: { "b.ts": `run("${OLD}")` } })();
+    expect(go.ok, go.line).toBe(false);
+    expect(codex.notCarried).toContain("b.ts names a renumbered migration's old number");
   });
 });
