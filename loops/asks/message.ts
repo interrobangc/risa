@@ -192,7 +192,7 @@ import {
 import { HOMES_FILE, INBOX_HOME, homesOf, machineName } from "../fleet/home.ts";
 import { ClaimsError, claimsNow, stale } from "../fleet/fleet-claims.ts";
 import { machineKey, signEnvelope } from "./envelope.ts";
-import { defaultHub, defaultLog, hereHub, unserved, viaHub } from "../store/live-backend.ts";
+import { askHub, defaultHub, defaultLog, hereHub, unserved, viaHub } from "../store/live-backend.ts";
 import { MachineConfigError } from "../config/machine.ts";
 import {
   MAX_TEXT,
@@ -2263,6 +2263,8 @@ async function messages(argv: string[], main: string) {
   }
   if (opts.held && (opts.wait || opts.done != null))
     fail(`usage: ${toolCmd.prd} messages --held [--json] (not with --wait or --done)`);
+  // A wait's passes are background ones: they keep the quiet period.
+  if (!opts.wait) await askHub();
   const { dir, name, who } = readerOf(main, process.env);
   // The main backlog session's own folder (backlogMailbox) is its alone: read beside the project's.
   const own = isMainBacklog(main, process.env) ? backlogMailbox(main) : null;
@@ -2450,6 +2452,7 @@ async function message(argv: string[], main: string) {
     if (rest.length !== 1)
       fail(`usage: ${toolCmd.prd} message --reply <id> [--box project|own] "<text>" (quote the text)`);
     const box = opts.box == null ? null : String(opts.box);
+    await askHub();
     console.log(await reply({ main, id: String(opts.reply), text: rest[0], box, session }));
     return;
   }

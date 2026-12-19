@@ -26,12 +26,13 @@ import {
   sessionMailbox,
   writeNote,
 } from "./messages.ts";
+import { pickupPass } from "./message-pickup.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
 import { processOf } from "../sessions/sessions.ts";
 import { readUnreadMail } from "../sessions/watch.ts";
 import { HubDown, HubOld } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";
-import { HUB_STATE, cacheDir } from "../store/live-backend.ts";
+import { HUB_STATE, askHub, cacheDir } from "../store/live-backend.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
@@ -146,6 +147,18 @@ describe("a hub that can't serve", () => {
     };
     expect(() => listMessages(box, {}, { hub: old, stateDir: join(main, "state") })).toThrow(HubDown);
     vi.restoreAllMocks();
+  });
+
+  it("that a session's own ask doesn't reach keeps its quiet period's end (RISA-4183)", async () => {
+    const state = { down: true, why: "HubDown", at: Date.now() + 60_000 };
+    mkdirSync(cacheDir(), { recursive: true });
+    writeFileSync(stateFile(), JSON.stringify(state));
+    const hub = vi.fn(async () => {
+      throw new HubDown("the fictional hub doesn't answer");
+    });
+    await askHub({ hub });
+    expect(hub).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(readFileSync(stateFile(), "utf8"))).toEqual(state);
   });
 
   it("past a call's own limit is HubDown too, leaving the shared state as it was", () => {
@@ -280,7 +293,7 @@ describe("a one-shot command's children (RISA-4482)", () => {
     const since = ANNA.started;
     const homes = `${JSON.stringify({ [project]: { machine: "alpha", since }, bakery: { machine: "galley", since } })}\n`;
     storeFor(remote, { env }).write(HOMES_FILE, () => homes, "homes", { log: () => {} });
-    return (/** @type {string[]} */ ...args) => {
+    const run = (/** @type {string[]} */ ...args) => {
       writeFileSync(log, "");
       const r = runGroup(process.execPath, [CLI, ...args, "--main", main], {
         cwd: main,
@@ -303,6 +316,7 @@ describe("a one-shot command's children (RISA-4482)", () => {
         gits: lines.filter((l) => l.startsWith("git ")),
       };
     };
+    return Object.assign(run, { env });
   }
 
   it(
@@ -325,6 +339,25 @@ describe("a one-shot command's children (RISA-4482)", () => {
       const sent = run("message", "--sent");
       expect([sent.status, sent.err, sent.nodes]).toEqual([0, "", []]);
       expect(sent.out).toMatch(/ yes$/m);
+    },
+    scaledWait(60_000),
+  );
+
+  it(
+    "--done asks a hub marked down and clears the mark for all; a background pass makes no call (RISA-4183)",
+    async () => {
+      const run = checkout();
+      file("prd-tarts");
+      mkdirSync(cacheDir(), { recursive: true });
+      // Ahead of now, so a slow run never leaves the quiet period by itself.
+      writeFileSync(stateFile(), JSON.stringify({ down: true, why: "HubDown", at: Date.now() + 60_000 }));
+      const asked = vi.fn();
+      const pass = await pickupPass({ main, env: run.env, hub: asked, err: () => {} });
+      expect([pass?.hubDown, asked.mock.calls]).toEqual([true, []]);
+
+      const done = run("messages", "--done", "m1");
+      expect([done.status, done.nodes]).toEqual([0, []]);
+      expect(JSON.parse(readFileSync(stateFile(), "utf8"))).toMatchObject({ down: false });
     },
     scaledWait(60_000),
   );

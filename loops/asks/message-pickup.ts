@@ -1179,6 +1179,8 @@ export const watcherLive = (main: string): boolean => liveHolder(watchLockOf(mai
 
 /** The passes' back-off, kept across this process's passes (a reader's `--wait` runs many). */
 const passBackoff: Backoff = new Map();
+/** The main checkouts whose failed pass this process has said, each until a pass goes through (RISA-4183). */
+const saidFailed = new Set<string>();
 
 /**
  * One pickup pass for MAIN's project, run by a reader while no watcher is live (RISA-2567):
@@ -1188,7 +1190,8 @@ const passBackoff: Backoff = new Map();
  * checkout's mailboxes as the watcher does (never RISA_MESSAGES_DIR's), a moved checkout's
  * outbox drained first, so one pass sends what an outage queued and files it. Its lines go to ERR:
  * a hub that can't serve (`hubDown`) and a failure (a store it can't reach) each say so there,
- * returning the result, or null for a failure. HUB and STATEDIR as pickup's; each hub call is
+ * returning the result, or null for a failure, once per outage: the process's later passes say
+ * nothing of it until one goes through. HUB and STATEDIR as pickup's; each hub call is
  * tried again on a failed connect (RETRY: withRetry's options, for tests).
  */
 export async function pickupPass({
@@ -1224,6 +1227,10 @@ export async function pickupPass({
   mkdirSync(join(main, ".loops"), { recursive: true });
   if (!takeWatchLock(lock)) return null;
   const project = storeName(config);
+  const failed: Out = (line) => {
+    if (!saidFailed.has(main)) err(line);
+    saidFailed.add(main);
+  };
   try {
     const store = storeFor(where.repo, { env: penv });
     const home = homeOf(store, project) === machineName(penv as NodeJS.ProcessEnv);
@@ -1231,7 +1238,7 @@ export async function pickupPass({
       delays: [2, 5],
       budgetMs: 15_000,
       what: "messages: the hub",
-      log: err,
+      log: (line) => void (saidFailed.has(main) || err(line)),
       ...retry,
     });
     if (movedBox(mailboxDir(main)))
@@ -1243,13 +1250,14 @@ export async function pickupPass({
       }
     const r = await pickup({ main, project, out: err, env: penv, hub: call, stateDir, home });
     await sweepInboxes({ main, env: penv, out: err, hub: call, stateDir, backoff: passBackoff });
-    if (r.hubDown)
-      err(
+    if (!r.hubDown) saidFailed.delete(main);
+    else
+      failed(
         `messages: the pickup pass couldn't reach the hub: ${project}'s queued messages wait there until it answers`,
       );
     return r;
   } catch (e) {
-    err(
+    failed(
       `messages: the pickup pass for ${project} failed (${e instanceof Error ? e.message : String(e)}): its queued messages wait on the hub`,
     );
     return null;
