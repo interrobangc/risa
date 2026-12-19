@@ -181,7 +181,7 @@ export function isMailWait(entry: unknown) {
  * server (a stack slice's runs in the background, RISA-2400) or its mail wait (RISA-2577),
  * no wake since.
  */
-const idle = (h: Beat) =>
+export const isIdle = (h: Beat) =>
   !working(h) &&
   Object.values(h.background ?? {}).every((e) => isDevServer(e) || isMailWait(e)) &&
   !(h.busyAt && Date.parse(h.busyAt) > Date.parse(h.stoppedAt as string));
@@ -218,7 +218,7 @@ export function sliceHolders({
     const rec = byName.get(`slice-${name}`);
     if (rec && isHeadless(rec.record) && rec.live && !rec.record.ended) {
       const own = heartbeats.find((h) => h.session === rec.name && !h.agent);
-      if (!(done.has(name) && own && idle(own))) out.push({ name, since: at(rec.record.started) });
+      if (!(done.has(name) && own && isIdle(own))) out.push({ name, since: at(rec.record.started) });
       continue;
     }
     const agents = heartbeats.filter(

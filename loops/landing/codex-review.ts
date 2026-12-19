@@ -93,6 +93,7 @@ export const PR_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
 }`;
 
 const STATE_LINE = /<!--\s*codex-review-state:v1\s+(\{.*?\})\s*-->/s;
+const RECEIPT = /<!--\s*codex-review-receipt:v1\s*-->/;
 const BADGE = /!\[P(\d)\s+Badge\]/i;
 const OUT_OF_CREDITS = /reached your Codex usage limits/i;
 const NO_ENVIRONMENT = /create an environment for this repo/i;
@@ -312,12 +313,45 @@ function reviewedCommit(pr: PullRequest, summary: Summary | null): string | null
 }
 
 /**
+ * When Codex last gave its verdict on the head, or null when its last finished
+ * review is of another commit (a 👍 and some receipts name no commit, so they
+ * count only once the head is the one reviewed): the latest of its completed
+ * summary, its receipts and its 👍, or with no summary its reviews of the head.
+ */
+function headVerdictAt(pr: PullRequest, summary: Summary | null): string | null {
+  if (!pr.headRefOid || reviewedCommit(pr, summary) !== pr.headRefOid) return null;
+  const times = [
+    summary?.updatedAt,
+    ...nodes(pr.comments)
+      .filter((c) => isCodex(c.author?.login) && RECEIPT.test(c.body ?? ""))
+      .map((c) => c.createdAt),
+    ...nodes(pr.reactions)
+      .filter((r) => r.content === "THUMBS_UP" && isCodex(r.user?.login))
+      .map((r) => r.createdAt),
+    ...nodes(pr.reviews)
+      .filter((r) => !summary && isCodex(r.author?.login) && r.commit?.oid === pr.headRefOid)
+      .map((r) => r.submittedAt),
+  ];
+  return (
+    times
+      .filter((t): t is string => Boolean(t))
+      .toSorted()
+      .at(-1) ?? null
+  );
+}
+
+/**
  * Is a Codex review running now (the summary says so, or its 👀 is on the PR)?
- * A "failed" review (out of credits, say) isn't running.
+ * A "failed" review (out of credits, say) isn't running. Codex can leave its 👀
+ * on after its verdict, so one older than its verdict on the head doesn't count
+ * (RISA-4209); one with no time does.
  */
 function running(pr: PullRequest, summary: Summary | null): boolean {
   if (summary?.status && !["completed", "failed"].includes(summary.status)) return true;
-  return nodes(pr.reactions).some((r) => r.content === "EYES" && isCodex(r.user?.login));
+  const eyes = nodes(pr.reactions).filter((r) => r.content === "EYES" && isCodex(r.user?.login));
+  if (!eyes.length) return false;
+  const verdictAt = headVerdictAt(pr, summary);
+  return !verdictAt || eyes.some((r) => !r.createdAt || r.createdAt >= verdictAt);
 }
 
 /**

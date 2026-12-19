@@ -4,6 +4,36 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.27.9
+
+### Changes a project may need to act on
+
+- **`status` during a hub failure:** `status` has one whole bound and skips its hub parts once the hub fails to answer. A project does nothing. (RISA-4361)
+- **`tend --done` on a finished message:** `tend --done` now succeeds on a message already done, and the tender's box tells its own read failures. A project does nothing. (RISA-4539, RISA-4524)
+- **Refused job starts:** a job start refused at its limit never runs its command later, a refused first start ends stopped and is never re-armed, and the lost job's rerun is returned as structured output. A project does nothing. (RISA-4649, RISA-4525)
+
+### Other changes
+
+- **Codex verdicts end the review wait:** a Codex verdict on the head that is newer than its eyes now ends the wait. (RISA-4209)
+- **Slices reopen after an account swap:** a slice ended by a swap is restarted within the slot cap once its orchestrator is live on the new account, and the log says "reopened" only once it is live. A slice still down after 20 minutes is logged and reported to its orchestrator once. (RISA-4609)
+- **Redirected CI finds:** a find whose redirect target takes no work goes to the inbox, and a loop of redirects is refused. (RISA-4535)
+- **Parked or dismissed asks:** the ask's item now goes to the inbox instead of back into a running topic. (RISA-4570)
+- **Mail held by stopped watchers:** a stopped watcher's zombie no longer holds a session's mail, and the watch log records each delivery. (RISA-4583)
+- **Shipping and landing:** a ship task ships on the user's yes, a restarted topic's landing is read from the trunk, and the landed guard makes no git call for a branch whose topic no trunk merge names. (RISA-4560, RISA-3967, RISA-4519)
+- **Hung background commands:** a hung command now reads `nudge`, and the format step does nothing when no file changed. (RISA-4641, RISA-2384)
+- **Job results under load:** a job keeps its command's real end, and a slow runner start isn't refused under load. (RISA-4536, RISA-4395)
+- **Heartbeat during hub outages:** a tick failed by the outage still writes its heartbeat, so the watchdog and tender no longer stop a dispatcher that is ticking. A gather failing while the hub is up still escalates. (RISA-4565, RISA-4341)
+- **Dead sessions and topic names:** a request isn't served by a dead session, and a topic name is never an inherited property. (RISA-4537, RISA-4538)
+- **Hotfix check results at landing:** a landing reads the full check a hotfix ran behind its datastore start, or before an amend. (RISA-4624)
+- **Slice checks at the hard limit:** when the changed tests would pass the limit, the check runs those that fit and leaves the rest to CI. (RISA-4640)
+- **Waiting planners free their slot:** a planner that has long been waiting on the user holds no planner slot. (RISA-4634)
+- **Test case limits under load:** a test case's limit follows the load as the case starts. (RISA-4623)
+- **Quiet check steps:** a quiet step still using the processor isn't stopped as a hang, and the estimate counts the seconds no step logs. (RISA-4471)
+- **Faster rotation:** a rotation reads both configs and its facts in one Node start. (RISA-4615)
+- **Faster `risa rm`:** the checks before removal run in one Node process. (RISA-4577)
+- **Quiet lease runs:** a run ends its wait early when the load shows no way to its bound. (RISA-4614)
+- **Faster slice checks:** a slice check starts `check-plan.mjs` once. (RISA-4617)
+
 ## v0.27.8
 
 ### Changes a project may need to act on

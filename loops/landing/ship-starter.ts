@@ -15,7 +15,8 @@
 //       refusal names the flags. Before `user` passes (RISA-1779): a backlog-kind SESSION
 //       (`backlog`, `backlog-<stamp>`) is refused `--by user` while COORDINATORLIVE: the
 //       coordinator ships, and a backlog session passes the ship on. No session (the user's
-//       terminal) and any other session pass as before.
+//       terminal) and any other session pass as before. So does the ship task the user's tag yes
+//       opened for VERSION (SHIPTASKYES: tag-proposal.ts shipTaskYes, RISA-4560), no other.
 //   STARTERS   the starters `--by` knows
 import { URGENT_TOPIC } from "../dispatch/urgent-hotfix.ts";
 
@@ -57,6 +58,8 @@ export type StarterFacts = {
   session?: string | null;
   /** Whether a coordinator is live in the project's records. */
   coordinatorLive?: boolean;
+  /** Whether the session is VERSION's ship task with the user's recorded yes (tag-proposal.ts shipTaskYes). */
+  shipTaskYes?: boolean;
 };
 
 /** Whether SESSION is a backlog-kind session: the main one or a job's `backlog-<stamp>`. */
@@ -75,9 +78,10 @@ export function starterProblem({
   record,
   session,
   coordinatorLive,
+  shipTaskYes,
 }: StarterFacts): string | null {
   const no = (why: string) => `${why}: ${STARTER_RULE}`;
-  if (by === "user" && coordinatorLive && backlogSession(session))
+  if (by === "user" && coordinatorLive && backlogSession(session) && !shipTaskYes)
     return no(
       "a coordinator is live and ships (a backlog session passes the ship on): `risa message <project> --to coordinator`",
     );

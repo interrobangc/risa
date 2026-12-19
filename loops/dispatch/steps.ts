@@ -61,7 +61,7 @@ import { frontDoor } from "../commands/launch.ts";
 import { positive, readState, updateState } from "./state.ts";
 import { run } from "./run.ts";
 import { releaseScript } from "../sessions/release-script.ts";
-import { noPushWhy, pushLineOf } from "./facts.ts";
+import { noPushWhy, pushLineOf, staleProcesses } from "./facts.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
 import type { ProcessTable, gather } from "./facts.ts";
 import type { LiveState } from "../sessions/sessions.ts";
@@ -660,19 +660,26 @@ export function settleKeepAnswers(p: ReturnType<typeof pathsOf>, out: (l: string
   }
 }
 
-/** Sends TEXT to this project's own mailbox (message.ts send), the one the coordinator reads. */
-export type Tell = (text: string) => void;
+/** Sends TEXT to this project's own mailbox (message.ts send), the one the coordinator reads, or to its session TO. */
+export type Tell = (text: string, to?: string) => void;
 
 /** The default Tell: message.ts's send to the own project, from the dispatcher, under P.main's config. */
 export function mailboxTell(p: ReturnType<typeof pathsOf>, env: NodeJS.ProcessEnv): Tell {
-  return (text) => {
+  return (text, to) => {
     const file = env.RISA_CONFIG || configIn(p.main);
     if (!file) throw new Error(`no project config in ${p.main}`);
     // The dispatcher's own send: never the coordinator's or a job's (send's backlog-folder routing).
     const { RISA_JOB_ID: _job, ...rest } = env;
     const sendEnv = { ...rest, RISA_CONFIG: file, RISA_SESSION_NAME: DISPATCH_SESSION };
     const { config } = loadConfig({ path: file, env: sendEnv });
-    send({ main: p.main, project: storeNameOf(config), text, session: DISPATCH_SESSION, env: sendEnv });
+    send({
+      main: p.main,
+      project: storeNameOf(config),
+      text,
+      session: DISPATCH_SESSION,
+      env: sendEnv,
+      ...(to ? { to } : {}),
+    });
   };
 }
 
@@ -907,7 +914,8 @@ function upStep(
  * refusal of the coordinator's told to its mailbox (TELL). Returns whether it acted.
  * A request the tick's gathered record would serve is served only when a fresh read of that
  * record (RECHECK, liveState by default) doesn't find its session ended: a rotation earlier in
- * the tick can leave the gathered one stale, and an ended one goes the open path (RISA-4513).
+ * the tick can leave the gathered one stale, and an ended one goes the open path (RISA-4513),
+ * judged on a fresh process list: the gathered one may still hold its line (RISA-4537).
  */
 export function requestStep(
   p: ReturnType<typeof pathsOf>,
@@ -935,7 +943,6 @@ export function requestStep(
     .filter(([, e]) => typeof e.openedAt === "number" && now - e.openedAt < START_GRACE_MS)
     .map(([kind]) => kind);
   const requests = readRequests(p.requests);
-  const processes = processLines(env, g.processes);
   const decide = (ended: string | null) =>
     requestDecision({
       requests,
@@ -946,7 +953,7 @@ export function requestStep(
         rotating: r.record.rotating === true,
         rotatingAt: r.rotatingAt,
       })),
-      processes,
+      processes: processLines(env, g.processes),
       // The tender and the coordinator are no backlog sessions: their opens never count toward the limit.
       starting: [...starting, ...opening].filter((k) => k !== TENDER_KIND && k !== COORDINATOR_KIND),
       max: positive(env.RISA_MAX_BACKLOG_SESSIONS, DEFAULT_MAX_BACKLOG_SESSIONS),
@@ -961,8 +968,10 @@ export function requestStep(
     servedBy &&
     g.records.some((r: GatherRecord) => r.name === servedBy && r.live) &&
     recheck(readRecord(p.sessions, servedBy)) === "dead"
-  )
+  ) {
+    staleProcesses(g.processes);
     d = decide(servedBy);
+  }
   if (d.action === "none") {
     if (dryRun && d.why !== "no pending request") out(`session request: waits (${d.why})`);
     return false;

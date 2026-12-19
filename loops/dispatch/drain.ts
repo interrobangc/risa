@@ -30,6 +30,7 @@ import { toolCmd } from "../config/config.ts";
 import { HERE, HOLD_SESSION } from "./base.ts";
 import { readState, updateState } from "./state.ts";
 import { endSession, headlessNames, run } from "./run.ts";
+import { markSwapEnded } from "./swap-reopen.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
 import type { gather } from "./facts.ts";
@@ -501,6 +502,9 @@ export function drainStep(
           } catch (e) {
             marked = `its stall mark failed: ${e instanceof Error ? e.message : String(e)}`;
           }
+          const to = swap?.swap.account ?? auto?.decision?.swap.name;
+          if (moved && to)
+            markSwapEnded(p, a.session, { at: now, pid: a.pid, from: ownAccount(a.session), to });
           const sent = endSession(p, env, {
             name: a.session,
             pid: a.pid,
@@ -618,6 +622,13 @@ function swapStep(
         updateState(p.state, (s) => {
           s.keepAlive = { ...s.keepAlive, [a.session]: { ...s.keepAlive?.[a.session], swapped: now } };
         });
+      // Its reopening is logged once it is live, a slice's done there (swap-reopen.ts, RISA-4609).
+      markSwapEnded(p, a.session, {
+        at: now,
+        pid: a.pid,
+        from: swap.step.old[a.session] ?? null,
+        to: swap.swap.account,
+      });
       const sent = endSession(p, env, {
         name: a.session,
         pid: a.pid,
@@ -625,7 +636,7 @@ function swapStep(
         signal: "SIGTERM",
       });
       out(
-        `account swap: ended ${a.session} (pid ${a.pid}, ${sent}; ${marked}): reopened on ${swap.swap.account}`,
+        `account swap: ended ${a.session} (pid ${a.pid}, ${sent}; ${marked}): to be reopened on ${swap.swap.account}`,
       );
     } else if (headless.has(a.session)) {
       const sent = endSession(p, env, { name: a.session, pid: a.pid, headless: true, signal: "SIGKILL" });

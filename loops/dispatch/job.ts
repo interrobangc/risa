@@ -130,6 +130,7 @@ import { fileURLToPath } from "node:url";
 import { startAgent, stopLostAgent, stopSide, superviseAgent } from "./job-agent.ts";
 import { parseAt, tick } from "./job-tick.ts";
 import { declare, live as liveWait, sameWatch, told } from "./job-watch-rules.ts";
+import { loadScale, readLoad } from "./load-gate.ts";
 import { gitCommonDir } from "./tick-reads.ts";
 const require = createRequire(import.meta.url);
 /**
@@ -194,14 +195,23 @@ const endOf = (record: { commandExit?: number }) =>
 const shellWord = (w: string) => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, `'\\''`)}'`);
 
 /**
- * What to run for a lost job, whose work can't be told: `risa land --resume` for a
- * landing (`risa land` as the command itself, not a word in another's args), else the
- * command again, its args shell-quoted (RISA-4407, RISA-4512).
+ * What a lost job reruns: LANDING, whether it was a landing (`risa land` as the command
+ * itself, not a word in another's args), which resumes instead; WORDS, its command
+ * shell-quoted, empty with none (RISA-4407, RISA-4512).
  */
-export function lostNext(record: { cmd?: string[] }) {
+export function lostRerun(record: { cmd?: string[] }) {
   const cmd = record.cmd ?? [];
-  if (/(^|\/)risa$/.test(cmd[0] ?? "") && cmd[1] === "land") return "risa land --resume";
-  return cmd.length ? `rerun it (risa job run -- ${cmd.map(shellWord).join(" ")})` : "rerun it";
+  return {
+    landing: /(^|\/)risa$/.test(cmd[0] ?? "") && cmd[1] === "land",
+    words: cmd.map(shellWord).join(" "),
+  };
+}
+
+/** The words saying what to run for a lost job, whose work can't be told (`lostRerun`). */
+export function lostNext(record: { cmd?: string[] }) {
+  const { landing, words } = lostRerun(record);
+  if (landing) return "risa land --resume";
+  return words ? `rerun it (risa job run -- ${words})` : "rerun it";
 }
 
 /**
@@ -411,7 +421,10 @@ export const exitPath = (dir: string, id: string) => join(dir, `${id}.exit`);
  * The wrapper a command job runs in (not a wait's), a node script (`node -e`, its args
  * the exit file and the command): the command, then its exit (128 + a signal's number)
  * written to the file whether or not the runner still lives; a command killed by a signal
- * kills the wrapper by the same signal, so the runner reads it as before, and a plain
+ * kills the wrapper by the same signal, its default action restored first (Node ignores
+ * SIGPIPE and SIGXFSZ and takes SIGUSR1 for its inspector: adding and removing a listener
+ * resets them), so the runner reads it as before. A file that can't be written (a full
+ * disk, the folder gone) is only said, never changing the end (RISA-4536). A plain
  * exit 129-192 stays that exit (bash's `$?` can't tell them apart: an exit 147 sent
  * itself SIGSTOP, RISA-4512). A stop's TERM (or an INT) to the group is caught, not
  * obeyed, while the command runs, so the wrapper outlives the command's own cleanup and
@@ -427,14 +440,29 @@ const hold = () => {};
 process.on("SIGTERM", hold);
 process.on("SIGINT", hold);
 const r = spawnSync(cmd, args, { stdio: "inherit" });
-if (r.error) process.stderr.write("risa-job: " + cmd + ": " + r.error.message + "\\n");
+const say = (line) => {
+  try {
+    process.stderr.write("risa-job: " + line + "\\n");
+  } catch {
+    // the log can't be written either (a full disk)
+  }
+};
+if (r.error) say(cmd + ": " + r.error.message);
 const n = r.signal ? constants.signals[r.signal] : 0;
 const c = r.error ? (r.error.code === "EACCES" ? 126 : 127) : n ? 128 + n : (r.status ?? 1);
-writeFileSync(f + ".tmp", c + "\\n");
-renameSync(f + ".tmp", f);
+try {
+  writeFileSync(f + ".tmp", c + "\\n");
+  renameSync(f + ".tmp", f);
+} catch (e) {
+  say("its exit " + c + " wasn't written: " + e.message);
+}
 if (n) {
-  process.removeAllListeners("SIGTERM");
-  process.removeAllListeners("SIGINT");
+  try {
+    process.on(r.signal, hold);
+  } catch {
+    // SIGKILL takes no listener, and needs none
+  }
+  process.removeAllListeners(r.signal);
   process.kill(process.pid, r.signal);
 }
 process.exit(c);
@@ -474,6 +502,24 @@ export function readRecord(dir: string, id: string) {
   }
 }
 
+/**
+ * Takes the claim on runner PID's start of job ID, exclusively: the runner takes it to
+ * write its start, `spawnRunner` to refuse it, so a start is one or the other, never both
+ * (RISA-4649). False when the other holds it. Its holder drops it once the record is
+ * written: whoever takes it next reads what was decided there.
+ */
+function claimStart(dir: string, id: string, pid: number) {
+  try {
+    closeSync(openSync(claimPath(dir, id, pid), "wx"));
+    return true;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "EEXIST") return false;
+    throw e;
+  }
+}
+const claimPath = (dir: string, id: string, pid: number) => join(dir, `.${id}.start.${pid}`);
+const dropClaim = (dir: string, id: string, pid: number) => rmSync(claimPath(dir, id, pid), { force: true });
+
 /** Writes a record atomically: a temp file in the folder, then a rename. */
 export function writeRecord(dir: string, record: { id: string; [key: string]: unknown }) {
   mkdirSync(dir, { recursive: true });
@@ -505,24 +551,32 @@ const live = (pid: number) => {
 /** Whether process group PGID has a member left. */
 export const groupLive = (pgid: number | null | undefined) => Boolean(pgid && pgid > 0 && live(-pgid));
 
+/** How long a runner has to write its pid on a quiet machine: starts took 5-18 s at loads of 14-35. */
+const START_MS = 20_000;
+
+/** How long a runner has to start, grown with the LOAD: `spawnRunner`'s wait and `runnerRead`'s grace (RISA-4395). */
+export const startLimit = (load: number | null = readLoad()) => START_MS * loadScale(load);
+
 /**
  * What can be told of a record's runner: `alive`, its pid live with `runnerCmd` in its
  * command line; `gone`, no such pid, a zombie or exiting one, or another process's;
  * `unknown`, the pid live but ps gave no command line (it couldn't start or was killed on
  * a busy machine, failed, or printed only the name in brackets, as macOS does when it
  * can't read the arguments) (RISA-2874). A record not yet given its runner (the few
- * moments `start` waits) is alive for 10 s.
+ * moments `start` or a re-arm waits) is alive for `startLimit`.
  */
 export function runnerRead({
   runnerPid,
   runnerCmd,
   started,
+  rearmedAt,
 }: {
   runnerPid?: number | null;
   runnerCmd?: string | null;
   started: string;
+  rearmedAt?: string;
 }): "alive" | "gone" | "unknown" {
-  if (!runnerPid) return Date.now() - Date.parse(started) < 10_000 ? "alive" : "gone";
+  if (!runnerPid) return Date.now() - Date.parse(rearmedAt ?? started) < startLimit() ? "alive" : "gone";
   if (!live(runnerPid)) return "gone";
   if (!runnerCmd) return "alive";
   const r = spawnSync("ps", ["-ww", "-p", String(runnerPid), "-o", "stat=", "-o", "command="], {
@@ -719,24 +773,107 @@ export const start = (args: string[], env: Record<string, string | undefined>, c
 /** The line naming an attached twin. */
 const attachedLine = (id: string) => `job ${id} (already running: attached)`;
 
+/** How often `spawnRunner` asks ps whether the runner it waits for has exited. */
+const EXIT_LOOK_MS = 250;
+
 /**
  * Spawns the detached runner for a record whose `runnerPid` is unset; returns once the
  * runner has written its pid, and a running one its command's too (start's, and
- * tick's re-arm).
+ * tick's re-arm). Refuses past LIMIT (`startLimit`, read again at each look as
+ * `runnerRead` does) when the runner hasn't written its start, or as soon as it has
+ * exited. A refused runner never runs the command (RISA-4649): the refusal is written
+ * under the start's claim, then that runner is killed. A runner that wrote its start by
+ * the limit, or holds the claim to write it, has started.
  */
-export function spawnRunner(dir: string, id: string, env: Record<string, string | undefined>, cwd: string) {
+export function spawnRunner(
+  dir: string,
+  id: string,
+  env: Record<string, string | undefined>,
+  cwd: string,
+  limit: () => number = startLimit,
+) {
   const runner = spawn(process.execPath, [SELF, "supervise", id], {
     cwd,
     detached: true,
     stdio: "ignore",
     env: { ...env, RISA_JOBS_DIR: dir },
   });
+  runner.on("error", () => {}); // a spawn that failed has no pid: refused below
   runner.unref();
-  for (const until = Date.now() + 10_000; Date.now() < until; sleep(20)) {
+  const log = `(log ${logPath(dir, id)})`;
+  if (!runner.pid) {
+    refuseStart(dir, id, null);
+    throw new JobRefusal(`job ${id}: its runner couldn't be spawned ${log}`);
+  }
+  const pid = runner.pid;
+  const self = { runnerPid: pid, runnerCmd: runnerCmdOf(id) };
+  const from = Date.now();
+  let look = from + EXIT_LOOK_MS;
+  for (; ; sleep(20)) {
+    // Looked at before the record: a runner that wrote its start and then ended did start.
+    let gone = false;
+    if (Date.now() >= look) {
+      gone = runnerRead({ ...self, started: "" }) === "gone";
+      look = Date.now() + EXIT_LOOK_MS;
+    }
     const r = readRecord(dir, id);
     if (r?.runnerPid && (r.pid || r.state !== "running")) return;
+    if (gone) {
+      dropClaim(dir, id, pid);
+      refuseStart(dir, id, pid);
+      throw new JobRefusal(`job ${id}: its runner exited before it started the job ${log}`);
+    }
+    // A claim the runner holds is its start being written: looked at again.
+    if (Date.now() - from < limit() || !claimStart(dir, id, pid)) continue;
+    try {
+      if (readRecord(dir, id)?.runnerPid) return;
+      refuseStart(dir, id, pid);
+      runner.kill("SIGKILL"); // its exact process: unreaped, so its pid is no other's
+    } finally {
+      dropClaim(dir, id, pid);
+    }
+    throw new JobRefusal(
+      `job ${id}: its runner didn't start within ${Math.round((Date.now() - from) / 1000)} s ${log}`,
+    );
   }
-  throw new JobRefusal(`job ${id}: its runner didn't start within 10 s (log ${logPath(dir, id)})`);
+}
+
+/**
+ * Writes a refused start on job ID's record, unless a runner wrote its own: RUNNERPID, so
+ * that runner, waking, runs nothing (`claimRecord`), and a first start's end, `stopped`, so
+ * the tick never re-arms what its caller was told didn't start. A re-arm's stays live
+ * and so reads lost at once: the tick's to try again or report.
+ */
+function refuseStart(dir: string, id: string, runnerPid: number | null) {
+  const r = readRecord(dir, id);
+  if (!r || r.runnerPid) return;
+  const ended = { state: "stopped", ended: new Date().toISOString(), exit: null, signal: null };
+  writeRecord(dir, {
+    ...r,
+    ...(runnerPid ? { runnerPid, runnerCmd: runnerCmdOf(id) } : {}),
+    ...(r.rearmedAt ? {} : ended),
+  });
+}
+
+/**
+ * The runner's start, written on job ID's record under its claim: the record, or null when
+ * the start was refused or another runner has the record (nothing is to run).
+ */
+function claimRecord(dir: string, id: string): JobRecord | null {
+  if (!claimStart(dir, id, process.pid)) return null;
+  try {
+    const r = readRecord(dir, id);
+    if (!r) throw new JobRefusal(`no job ${id}`);
+    if (r.runnerPid || !LIVE_STATES.includes(r.state)) return null;
+    const mine = { ...r, runnerPid: process.pid, runnerCmd: runnerCmdOf(id) };
+    // A wait being stopped (`stop` stamped it) runs nothing, also when a re-arm started it.
+    const stopped = { state: "stopped", ended: new Date().toISOString(), exit: null, signal: null };
+    const record = r.watch?.stopAsked ? { ...mine, ...stopped } : mine;
+    writeRecord(dir, record);
+    return record;
+  } finally {
+    dropClaim(dir, id, process.pid);
+  }
 }
 
 /**
@@ -748,29 +885,18 @@ export function spawnRunner(dir: string, id: string, env: Record<string, string 
  */
 export function supervise(id: string, env: Record<string, string | undefined>) {
   const dir = jobsDir(env, process.cwd());
-  const first = readRecord(dir, id);
-  if (!first) throw new JobRefusal(`no job ${id}`);
+  const first = claimRecord(dir, id);
+  if (!first) return process.exit(0);
   if (first.kind === "agent") return superviseAgent(first, env);
   const log = openSync(logPath(dir, id), "a");
   const close = () => {
     closeSync(log);
     process.exit(0);
   };
-  const fresh = readRecord(dir, id) ?? first;
-  const mine = { ...fresh, runnerPid: process.pid, runnerCmd: runnerCmdOf(id) };
-  // A wait being stopped (`stop` stamped it) runs nothing, also when a re-arm started it.
-  if (fresh.watch?.stopAsked) {
+  if (first.state === "stopped") {
     writeFileSync(log, `--- stopped: a stop was asked before its runner started\n`, { flag: "a" });
-    writeRecord(dir, {
-      ...mine,
-      state: "stopped",
-      ended: new Date().toISOString(),
-      exit: null,
-      signal: null,
-    });
     return close();
   }
-  writeRecord(dir, mine);
   let waiting = first.state === "waiting";
   let onTerm: (() => void) | null = null;
   process.on("SIGTERM", () => {
@@ -797,7 +923,7 @@ export function supervise(id: string, env: Record<string, string | undefined>) {
     onTerm = runCommand(id, env, dir, log, running, close);
   };
   if (waiting) due();
-  else onTerm = runCommand(id, env, dir, log, mine, close);
+  else onTerm = runCommand(id, env, dir, log, first, close);
 }
 
 /**

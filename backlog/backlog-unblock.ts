@@ -1,5 +1,5 @@
 // `risa backlog unblock` (RISA-3903): each blocked item whose wait landed or was dropped,
-// back to triaged with a note, in one write (the pass is unblock.ts's); other projects'
+// back to triaged (to the inbox when its ask was dismissed or parked the work, RISA-4570) with a note, in one write (the pass is unblock.ts's); other projects'
 // waits read from the fleet's digests, asks' and messages' from their own folders (RISA-4348).
 // backlog-cli.ts loads this module only for unblock, and unblock loads the pass, the fleet's
 // digest reader, the asks and messages readers and the message sender.
@@ -130,8 +130,8 @@ function ownWithStatuses(run: BacklogRun, items: Item[]): { id: string; status: 
 }
 
 /**
- * `unblock`: every blocked item whose wait is met or dropped to triaged, with its note,
- * in one write; nothing to flip writes nothing. `--tell`, once the write committed: one
+ * `unblock`: every blocked item whose wait is met or dropped to triaged, or to the inbox and
+ * out of its topic (unblock.ts's flipTo), with its note, in one write; nothing to flip writes nothing. `--tell`, once the write committed: one
  * message to the project's backlog session naming them.
  */
 export async function unblock(run: BacklogRun, opts: Opts): Promise<void> {
@@ -176,7 +176,8 @@ export async function unblock(run: BacklogRun, opts: Opts): Promise<void> {
         const { by: who, date } = by(run);
         for (const f of p.flips) {
           const it = fmt.find(b, f.id);
-          fmt.setField(it, "status", "triaged");
+          fmt.setField(it, "status", f.to as string);
+          if (f.to === "inbox") fmt.setField(it, "prd", "");
           fmt.addNote(it, { text: f.note as string, by: who, date });
         }
         return p;
@@ -186,9 +187,18 @@ export async function unblock(run: BacklogRun, opts: Opts): Promise<void> {
   const flipped = opts["dry-run"] ? [] : plan.flips;
   let told = null;
   if (opts.tell && flipped.length) {
-    const text = `unblocked ${flipped.length === 1 ? "item" : "items"}, back to triaged: ${flipped
-      .map((f) => `${f.id} (${(f.note as string).replace(/^unblocked: /, "")})`)
-      .join(", ")}`;
+    const named = (to: string) =>
+      flipped
+        .filter((f) => f.to === to)
+        .map((f) => `${f.id} (${(f.note as string).replace(/^unblocked: /, "")})`)
+        .join(", ");
+    const [triaged, inbox] = [named("triaged"), named("inbox")];
+    const text = [
+      triaged && `unblocked, back to triaged: ${triaged}`,
+      inbox && `unblocked with no go, in the inbox for you to triage: ${inbox}`,
+    ]
+      .filter(Boolean)
+      .join("; ");
     try {
       told = u.send({ main: run.mainCheckout, project: u.storeNameOf(run.config), text, session: "backlog" });
     } catch (e) {

@@ -1263,6 +1263,13 @@ describe("rule 8: a landed topic is never started or reopened", () => {
     expect(p).toMatchObject({ action: "start", topic: "fixes-a" });
   });
 
+  // RISA-4538: facts.landed["constructor"] read Object's own, and the pick threw.
+  it("takes no inherited property for a landed topic: an After of that name is unmet", () => {
+    const p = go({ rows: [row("b", "planned", { after: ["constructor"] })], landed });
+    expect(p.action).toBe("none");
+    expect(whyOf(p, "b")).toContain("constructor");
+  });
+
   it("doesn't fill the lookahead", () => {
     const p = go({
       rows: [row("a", "planned"), row("w", "to-write", { waiting: 2 })],

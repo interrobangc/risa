@@ -3,7 +3,7 @@
 //
 //   waitState(waits, { own, digests, prefix })   { state, seen } for one waits-on id
 //   unblockPlan(items, ctx)                       every blocked item's state; the ones to
-//                                                 flip to triaged, each with its note
+//                                                 flip, each with its note and where TO
 //
 // An own-project id (PREFIX is this project's) reads OWN, the project's items, archive
 // included, with derived statuses: landed, staging or live is `met`, dropped `dropped`,
@@ -16,7 +16,10 @@
 // which never unblocks. A digest with only its titles cut still lists every open row.
 // An ask's id (`a<n>`) reads ASKS, the asks by id as the asks module reads them: answered,
 // defaulted or settled is `met`; dismissed (`doneAt`) or archived unanswered `dropped`;
-// else `open`. A message's id (`m<n>`) reads MESSAGES, by id as the mailbox lists them:
+// else `open`. An answer that parks the work (parksWork) is `met`, seen `parked`. A flip goes
+// to triaged, but one on a dismissed, archived or parking ask goes to the inbox, out of its
+// topic (RISA-4570): a running standing topic takes every triaged item, and a landed topic
+// keeps its lane for an inbox item still naming it. A message's id (`m<n>`) reads MESSAGES, by id as the mailbox lists them:
 // done (a reply marks it done) is `met`, else `open`. An id neither map holds: `unknown`.
 // messagesById builds MESSAGES from the mailboxes' lists: the mailboxes number apart, each
 // from m1, so an id listed in more than one is left out and its wait stays `unknown`.
@@ -25,6 +28,8 @@ export type WaitStateName = "met" | "dropped" | "open" | "unknown";
 export interface WaitState {
   state: WaitStateName;
   seen: string | null;
+  /** The answer that parked the work, only with seen `parked`. */
+  answer?: string;
 }
 export interface WaitContext {
   own: { id: string; status: string }[];
@@ -38,6 +43,7 @@ export interface WaitContext {
 /** The fields of an ask its wait reads. */
 export interface AskSeen {
   answeredAt?: string | null;
+  answer?: string | null;
   defaulted?: boolean;
   settled?: boolean;
   doneAt?: string | null;
@@ -70,9 +76,24 @@ const fromStatus = (status: string): WaitState => ({
 
 const UNKNOWN: WaitState = { state: "unknown", seen: null };
 
-/** An ask's wait: answered, defaulted or decided is met; dismissed or archived unanswered dropped. */
+/**
+ * Whether ANSWER may park the work. An ask records no such sign, so the rule is its words: any
+ * of these, anywhere, parks. It errs to the inbox on purpose ("don't park it" parks too): a
+ * wrong yes costs one triage, a wrong no starts work the user put off.
+ */
+const PARKS =
+  /\b(?:park(?:s|ed|ing)?|defer(?:s|red|ring)?|postpone[ds]?|shelved?|later|hold|wait(?:s|ing)?|pause[ds]?|someday|not (?:now|yet))\b/i;
+export const parksWork = (answer: unknown) => typeof answer === "string" && PARKS.test(answer);
+
+/**
+ * An ask's wait: answered, defaulted or decided is met (seen `parked` when the answer, whoever
+ * gave it, parks the work); dismissed or archived unanswered dropped.
+ */
 export function askState(ask: AskSeen | null | undefined): WaitState {
   if (!ask) return UNKNOWN;
+  const answered = ask.defaulted === true || ask.settled === true || !!ask.answeredAt;
+  if (answered && ask.answer && parksWork(ask.answer))
+    return { state: "met", seen: "parked", answer: ask.answer };
   if (ask.defaulted === true) return { state: "met", seen: "defaulted" };
   if (ask.settled === true) return { state: "met", seen: "decided" };
   if (ask.answeredAt) return { state: "met", seen: "answered" };
@@ -148,8 +169,14 @@ export function waitState(
   return { state: "met", seen: "finished" };
 }
 
+/** Where a flipped item goes: the inbox when its ask gave no go, else triaged. */
+export const flipTo = (s: WaitState): "inbox" | "triaged" =>
+  s.seen === "dismissed" || s.seen === "archived" || s.seen === "parked" ? "inbox" : "triaged";
+
 /** The note a flipped item gets. */
 export function unblockNote(waits: string, s: WaitState): string {
+  if (s.seen === "parked")
+    return `unblocked: ${waits} was answered "${(s.answer ?? "").replace(/\s+/g, " ").trim()}"`;
   if (s.seen === "dismissed" || s.seen === "archived") return `unblocked: ${waits} was ${s.seen} unanswered`;
   if (s.state === "dropped") return `unblocked: ${waits} was dropped`;
   if (s.seen === "answered" || s.seen === "defaulted" || s.seen === "decided")
@@ -167,6 +194,8 @@ export interface Resolved {
   state: WaitStateName;
   seen: string | null;
   flip: boolean;
+  /** The status a flip gives it; null with no flip. An inbox one leaves its topic. */
+  to: "inbox" | "triaged" | null;
   note: string | null;
 }
 
@@ -175,7 +204,7 @@ export interface Resolved {
  * each with its note.
  */
 export function unblockPlan(
-  items: { id: string; status: string; waits?: string }[],
+  items: { id: string; status: string; waits?: string; prd?: string }[],
   ctx: WaitContext,
 ): { items: Resolved[]; flips: Resolved[] } {
   const resolved = items
@@ -184,7 +213,10 @@ export function unblockPlan(
       const waits = i.waits as string;
       const s = waitState(waits, ctx);
       const flip = s.state === "met" || s.state === "dropped";
-      return { id: i.id, waits, ...s, flip, note: flip ? unblockNote(waits, s) : null };
+      const to = flip ? flipTo(s) : null;
+      const back = to === "inbox" ? `; back to the inbox${i.prd ? ` from ${i.prd}` : ""}` : "";
+      const note = flip ? `${unblockNote(waits, s)}${back}` : null;
+      return { id: i.id, waits, state: s.state, seen: s.seen, flip, to, note };
     });
   return { items: resolved, flips: resolved.filter((r) => r.flip) };
 }
