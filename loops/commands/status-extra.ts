@@ -1184,7 +1184,7 @@ if (isMain(import.meta.url)) {
         try {
           if (now.pid && !WRITER_BOUND_S[now.name]) process.kill(-now.pid, "SIGKILL");
         } catch {
-          /* gone already */
+          // fallback: the child has ended already, which is all this wants
         }
         process.exit(143);
       });
