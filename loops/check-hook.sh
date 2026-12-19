@@ -293,13 +293,39 @@ own_diff() {
 # (check-plan.mjs's isDocsFile, which leaves a prompt's words out, RISA-2659), so the
 # check counts and runs no test file whatever the Check field names, and takes no check lease (lease.sh, RISA-2939). A docs slice
 # whose Check named test files still queued for a lease (m2030).
+#
+# When changed_files follows (picks_follow), the same start answers it too (plan_answers,
+# RISA-4617): called in this shell, never a subshell, or the answers are lost.
 md_only() {
-  local diff
+  local diff answers
   [[ $mode == slice ]] || return 1
   diff=$(own_diff) || return 1
   [[ -n $diff ]] || return 1
+  if picks_follow; then
+    answers=$(plan_start --not-docs <<< "$diff" 2> /dev/null) || return 1
+    [[ $answers != docs ]] || return 0
+    # A cut-short answer is none: not docs-only, and changed_files asks again.
+    [[ $answers == code$'\n'* ]] || return 1
+    plan_answers=${answers#*$'\n'} plan_asked=$script_cap:$diff
+    return 1
+  fi
   diff=$(node "$here/check-plan.mjs" --not-docs <<< "$diff" 2> /dev/null) || return 1
   [[ -z $diff ]]
+}
+# plan_start [--not-docs] < FILES: check-plan.mjs's answers on the changed FILES from one
+# start (RISA-4617): which tests run the changed scripts, under `script_cap` when set, and
+# the guard tests; with --not-docs, whether they are all docs first.
+plan_start() {
+  node "$here/check-plan.mjs" "$@" --script-tests --guard-tests --repo "$top" --base "$base" \
+    ${script_cap:+--script-cap "$script_cap"}
+}
+# The answers md_only's start gave changed_files, and the cap and files it asked them for:
+# changed_files uses them only when its own are the same (a move shortens its list).
+plan_answers="" plan_asked=""
+# picks_follow: whether a slice check that isn't docs-only goes on to changed_files.
+picks_follow() {
+  ((!plan_steps)) && config_get commands.affectedTests > /dev/null 2>&1 &&
+    { affected_check || slice_check; } > /dev/null 2>&1
 }
 # docs_alone: whether a slice check of a docs-only diff (md_only) would run the
 # hook or the affected tests, having no Check field through testFile (RISA-3670):
@@ -426,7 +452,7 @@ moves_why() {
   echo ": ${why#importer-tests: }"
 }
 changed_files() {
-  local diff own f scripts script_tests importers prompts
+  local diff own f answers script_tests guard_tests importers prompts
   diff=$(git -C "$top" diff --name-only --no-renames "$base...HEAD") || {
     echo "The slice check can't list the files the slice changed against $base, so it can't run their tests." >&2
     exit 2
@@ -472,19 +498,21 @@ changed_files() {
     [[ -z $f || -e $top/$f ]] || gone+=("$f")
   done <<< "$diff"
   ((${#changed[@]})) || return 0
-  scripts=$(printf '%s\n' "${changed[@]}" |
-    node "$here/check-plan.mjs" --script-tests --repo "$top" --base "$base" ${script_cap:+--script-cap "$script_cap"}) || {
-    echo "The slice check can't tell which tests name the scripts the slice changed." >&2
-    exit 2
-  }
-  { read -r script_mode; read -r script_tests; read -r unnamed; read -r script_capped; } <<< "$scripts"
+  if [[ -n $plan_asked && $plan_asked == "$script_cap:$diff" ]]; then
+    answers=$plan_answers
+  else
+    answers=$(plan_start <<< "$diff") || {
+      echo "The slice check can't tell which tests name the scripts the slice changed, or which guard tests its changes select." >&2
+      exit 2
+    }
+  fi
+  {
+    read -r script_mode; read -r script_tests; read -r unnamed; read -r script_capped; read -r guard_tests
+    while IFS= read -r f; do echo "$f" >&2; done
+  } <<< "$answers"
   [[ ${script_capped:-} =~ ^[0-9]+$ ]] || script_capped=0
   [[ -z $script_tests ]] || read -r -a named <<< "$script_tests"
-  scripts=$(printf '%s\n' "${changed[@]}" | node "$here/check-plan.mjs" --guard-tests --repo "$top") || {
-    echo "The slice check can't tell which guard tests the slice's changes select." >&2
-    exit 2
-  }
-  [[ -z $scripts ]] || read -r -a guards <<< "$scripts"
+  [[ -z $guard_tests ]] || read -r -a guards <<< "$guard_tests"
   # The prompt tests naming a changed prompt file (importer-tests.ts, RISA-3617): the shell
   # renders it, which no import or script cap reaches; bounded per file as importers are.
   prompts=()
@@ -1033,10 +1061,10 @@ count_files() {
   elif own=$(slice_check); then
     IFS=', ' read -r -a entries <<< "$own"
     names_files "${entries[@]}" || return 1
+    script_cap=$(script_tests_cap)
     if md_only; then
       list=""
     elif config_get commands.affectedTests > /dev/null 2>&1; then
-      script_cap=$(script_tests_cap)
       changed_files
       over_cap "${entries[@]}"
       code=$?
@@ -1165,6 +1193,8 @@ if [[ -n ${raw:-} ]]; then
 fi
 if own=$(slice_check); then
   IFS=', ' read -r -a entries <<< "$own"
+  # Past script_tests_cap, the tests running its changed scripts wait for CI.
+  script_cap=$(script_tests_cap)
   if names_files "${entries[@]}" && md_only; then
     echo "The slice changes only docs, which no test reads: the slice check runs the project's check without its tests, and none of the Check field's ${entries[*]} (RISA-2949)."
     narrow=1 unit=(true) failed=()
@@ -1176,8 +1206,6 @@ if own=$(slice_check); then
     if config_get commands.affectedTests > /dev/null 2>&1; then
       # The Check files and the affected tests of the changed files (RISA-1404):
       # a changed module's own test runs though the Check field names another.
-      # Past script_tests_cap, the tests running its changed scripts wait for CI.
-      script_cap=$(script_tests_cap)
       changed_files
       while IFS= read -r f; do [[ -z $f ]] || own_files+=("$f"); done <<< "$(changed_tests)"
       own_files+=(${named[@]+"${named[@]}"})
