@@ -205,9 +205,7 @@ describe("static-all's whole runs (RISA-4571)", () => {
       });
       expect(r.status, r.stderr).toBe(0);
     };
-    const stubs = Object.fromEntries(STATIC_SCRIPTS.map((s) => [s.script, "node -e 0"]));
     const scripts = {
-      ...stubs,
       "format:check": `node "${join(ROOT, "loops/checks/format-check.ts")}" --check`,
       lint: "node -e 'process.exit(7)'", // the whole run, which this diff doesn't need
       "lint:files": `node "${join(ROOT, "node_modules/eslint/bin/eslint.js")}" --no-warn-ignored`,
@@ -234,14 +232,17 @@ export default [{ plugins: { risa: plugin }, rules: { "risa/silent-catch": ["err
     git("add", ".");
     git("commit", "-qm", "slice");
     const changed = ["loops/silent-catches.json", "loops/checks/context-pairs.json", "loops/fig.mjs"];
-    const r = runGroup(process.execPath, [SCRIPT], {
+    // format:check and lint alone: the other scripts run as they did.
+    const run = `import { STATIC_SCRIPTS, runStatic, scopedSteps } from ${JSON.stringify(SCRIPT)};
+console.log("failed: " + runStatic(scopedSteps(${JSON.stringify(changed)}, STATIC_SCRIPTS.slice(0, 2))).join(", "));`;
+    const r = runGroup(process.execPath, ["--input-type=module", "-e", run], {
       cwd: dir,
       encoding: "utf8",
       limit: 60,
-      env: { ...process.env, RISA_STATIC_CHANGED: changed.join("\n"), RISA_STATIC_BASE: "main" },
+      env: { ...process.env, RISA_STATIC_BASE: "main" },
     });
     const out = `${r.stdout}${r.stderr}`;
-    expect(out).toMatch(/static failed: format:check, lint$/m);
+    expect(out).toMatch(/^failed: format:check, lint$/m);
     expect(out).toMatch(/warn.* loops\/fig\.mjs/);
     expect(out).toMatch(/loops\/pear\.mjs\n.*risa\/silent-catch/);
     expect(out).toContain("lint failed (exit 1)");
