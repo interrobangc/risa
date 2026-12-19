@@ -72,8 +72,9 @@ if (a[0] === "--bg") {
 /** @type {NodeJS.ProcessEnv} */ let env;
 /** @type {{ pid: number }} */ let bg;
 
-/** The memory reader's wait, scaled once a case: a launch's settings file holds it, and a case compares two. */
+/** The memory reader's wait and a launch's for its row, scaled once a case: a launch's settings file holds both, and a case compares two. */
 let readerMs = 0;
+let rowSecs = 0;
 /** The env of a seam under test: the memory reader's wait follows the load (host.ts memoryOffMs). */
 const seamEnv = () => ({ ...env, RISA_MEMORY_OFF_MS: String(readerMs) });
 const sh = (/** @type {string} */ cmd, /** @type {string[]} */ args, opts = {}) => {
@@ -130,7 +131,7 @@ const calls = () => {
 const launchEnv = () => ({
   ...seamEnv(),
   STUB_PID: String(bg.pid),
-  RISA_HEADLESS_WAIT: String(scaledSecs(30_000)),
+  RISA_HEADLESS_WAIT: String(rowSecs),
 });
 /** A headless launch of KIND run from CWD: the settings file it wrote, parsed. */
 function launch(/** @type {string} */ cwd, kind = "slice") {
@@ -193,6 +194,7 @@ afterAll(() => {
 });
 beforeEach(() => {
   readerMs = scaledWait(30_000);
+  rowSecs = scaledSecs(30_000);
   for (const d of [clones, join(root, "other"), storeRemote, state, sessions])
     rmSync(d, { recursive: true, force: true });
   mkdirSync(state);
