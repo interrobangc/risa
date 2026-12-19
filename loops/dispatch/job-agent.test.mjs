@@ -37,7 +37,7 @@ import {
 import { readRecords } from "./job.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 
-vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
 const HERE = new URL(".", import.meta.url).pathname;
 // The tool's loops/: the job command and what the background start runs (session.sh, end-session.sh, host.ts, session-names.ts, account.ts), with the

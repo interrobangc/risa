@@ -5,7 +5,7 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import {
   RELAY_MIN,
   TENDER_LINE,
@@ -17,10 +17,7 @@ import {
   relayPlan,
 } from "./asks.ts";
 import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
-import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
-
-vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout) });
 
 const ASK = new URL("./ask.ts", import.meta.url).pathname;
 const PUSH = /^Now send a PushNotification: /;

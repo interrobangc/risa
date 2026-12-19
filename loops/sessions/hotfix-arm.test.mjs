@@ -15,7 +15,7 @@ import { SESSION_SH as SESSION_FILES, copyLoops } from "../test-support/test-loo
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
-vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
 // The stand-in claude: logs each call to $FAKE_LOG; `--bg` lists a row for $STUB_PID, as the spike saw.
 const STUB = `#!/usr/bin/env node

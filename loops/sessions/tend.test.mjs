@@ -14,7 +14,7 @@ import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { asksBackoff, watchLoop } from "./tend-backoff.ts";
 
-vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
 const MIN = 60_000;
 // A hub-backed case runs many hub calls (each `tend` child lists from the hub): three times the usual.

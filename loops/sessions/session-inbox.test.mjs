@@ -28,7 +28,7 @@ import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
-vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 // session.sh's node starts share one compile cache: each session's own was a cold one (RISA-4433).
 const compileCache = useCompileCache();
 

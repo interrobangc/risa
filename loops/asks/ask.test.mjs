@@ -34,7 +34,7 @@ import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-
 // RISA-994: a busy machine slows each spawned node and hook, so the waits below
 // scale with load (unchanged at a load of 15 or under). The bounds under test
 // (a 1 s hook limit, a 1 s --wait timeout) stay fixed: they are what is checked.
-vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
+vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 /** S seconds, scaled for the load, as a script's seconds argument. */
 const secs = (s) => String(Math.round(scaledWait(s * 1000) / 1000));
 
