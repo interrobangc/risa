@@ -491,10 +491,10 @@ describe("check-run.sh budget and silence limit", () => {
   it("doesn't count a machine sleep against either limit", () => {
     // The fake clock jumps an hour while the command is quiet: a sleep. Then it
     // stays quiet a moment (many polls), and passes.
-    const env = seenClock("clock");
-    const cmd = `${tickSeen(env.clock, 2000003600)}; sleep 0.2; echo awake`;
+    const seen = seenClock("clock");
+    const cmd = `${tickSeen(seen.clock, 2000003600)}; sleep 0.2; echo awake`;
     const r = run("slice", "slept", cmd, {
-      ...env,
+      ...seen,
       RISA_CHECK_LIMIT: "5",
       RISA_CHECK_SILENCE: "3",
     });
@@ -505,13 +505,13 @@ describe("check-run.sh budget and silence limit", () => {
   });
 
   it("still stops past its budget after a sleep, counting only the time awake", () => {
-    const env = seenClock("clock-2");
+    const seen = seenClock("clock-2");
     // An hour's sleep, then 3 s awake against a 2 s budget, and quiet till it's
     // stopped, the clock still: a slow stop adds no seconds.
-    const at = (t) => tickSeen(env.clock, t);
-    const cmd = `echo working; ${at(2000003600)}; ${at(2000003601)}; ${tick(env.clock, 2000003603)}; sleep 300`;
+    const at = (t) => tickSeen(seen.clock, t);
+    const cmd = `echo working; ${at(2000003600)}; ${at(2000003601)}; ${tick(seen.clock, 2000003603)}; sleep 300`;
     const r = run("slice", "slept then hung", cmd, {
-      ...env,
+      ...seen,
       RISA_CHECK_LIMIT: "2",
       RISA_CHECK_SILENCE: "100",
       RISA_CHECK_KILL_GRACE: "0",
