@@ -845,24 +845,42 @@ describe("claimWorkers", () => {
   // RISA-2986: runs starting together each read the registry before either wrote, so each saw
   // no others and took the whole share; the lock makes the second read the first's claim.
   it("claims started together see each other: one takes the budget, the rest the floor", () => {
-    const dir = join(tempDir("risa-workers-"), "workers");
-    const at = Date.now() + 1500;
+    const root = tempDir("risa-workers-");
+    const bound = scaledWait(15_000);
+    // Events, not a clock (RISA-4648): each child marks itself ready once its import is done, all
+    // claim once the fourth has, and each lives on until all four have claimed. An empty marker
+    // file's name is the whole mark, so a poll never reads half of one. Once all are up they meet
+    // again without a nap: let go a nap apart, they seldom race, and a lost lock passes.
     const child =
+      `import { mkdirSync, readdirSync, writeFileSync } from "node:fs";` +
       `import { claimWorkers } from ${JSON.stringify(join(HERE, "load-gate.ts"))};` +
-      `while (Date.now() < ${at});` +
-      `const r = claimWorkers({ own: null, cores: 16, dir: ${JSON.stringify(dir)} });` +
-      `console.log(JSON.stringify(r));` +
-      `Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ${at + 2000} - Date.now());`;
+      `const root = ${JSON.stringify(root)}, until = Date.now() + ${bound};` +
+      `const all = (step, nap) => {` +
+      `  const marks = root + "/" + step;` +
+      `  mkdirSync(marks, { recursive: true });` +
+      `  writeFileSync(marks + "/" + process.pid, "");` +
+      `  while (readdirSync(marks).length < 4) {` +
+      `    if (Date.now() > until) throw new Error("not all four " + step);` +
+      `    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, nap);` +
+      `  }` +
+      `};` +
+      `all("ready", 1);` +
+      `all("set", 0);` +
+      `const r = claimWorkers({ own: null, cores: 16, dir: root + "/workers" });` +
+      `all("claimed", 1);` +
+      `console.log(JSON.stringify(r));`;
     const one = `node --input-type=module -e '${child}'`;
     const r = runGroup("bash", ["-c", `${one} & ${one} & ${one} & ${one} & wait`], {
       encoding: "utf8",
-      limit: 30,
+      limit: bound / 1000 + 3,
     });
     const shares = String(r.stdout)
-      .trim()
       .split("\n")
-      .map((l) => JSON.parse(l).workers ?? workerBudget(16));
-    expect(shares.sort((a, b) => a - b)).toEqual([MIN_WORKERS, MIN_WORKERS, MIN_WORKERS, workerBudget(16)]);
+      .filter(Boolean)
+      .map((l) => JSON.parse(l).workers ?? workerBudget(16))
+      .sort((a, b) => a - b);
+    const fair = [MIN_WORKERS, MIN_WORKERS, MIN_WORKERS, workerBudget(16)];
+    expect(shares, String(r.stderr)).toEqual(fair);
   });
 
   it("breaks a dead holder's lock and sweeps a stale claim temp file, keeping a fresh one", async () => {
