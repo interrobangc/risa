@@ -347,9 +347,21 @@ export async function runBacklog(): Promise<void> {
 /**
  * `prd list --json`'s rows for a caller in its own process (status, RISA-4483), on the
  * environment's config and the folder it runs in. Throws where the command would exit.
+ * Its hub calls share one connection in this process, as the command's do, and the store's
+ * plans are listed from the copy last fetched, where there is one (RISA-4593).
  */
 export async function prdRows() {
-  const { run, queueLoaded } = await openRun("prd", loadConfig());
-  (await import("./backlog-filing-queue.ts")).fileWaiting(run, queueLoaded);
-  return (await import("./backlog-topics.ts")).listRows(run).rows;
+  const config = loadConfig();
+  const { run, queueLoaded, home } = await openRun("prd", config);
+  const held = home ? (await import("../loops/store/hub-worker.ts")).heldHub() : null;
+  if (home && held) {
+    let call: BacklogRun["hub"];
+    run.hub = (op, args) => (call ??= home.hubOf(config.config, process.env, undefined, held.call))(op, args);
+  }
+  try {
+    (await import("./backlog-filing-queue.ts")).fileWaiting(run, queueLoaded);
+    return (await import("./backlog-topics.ts")).listRows(run, { fetchPlans: false }).rows;
+  } finally {
+    held?.drop();
+  }
 }

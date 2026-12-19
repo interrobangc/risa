@@ -25,8 +25,12 @@ const HOTFIX_CLAIM = /Hotfix hotfix-[a-z0-9-]+ opened by /;
 
 // ---- the PRD registry ---------------------------------------------------
 
-/** What stateOf needs, from dev and the worktrees. */
-export function registryFacts(run: BacklogRun, items: Item[]): import("./registry.ts").Facts {
+/** What stateOf needs, from dev and the worktrees. FETCHPLANS: the store fetched before its plans are listed. */
+export function registryFacts(
+  run: BacklogRun,
+  items: Item[],
+  fetchPlans = !run.storeFetched,
+): import("./registry.ts").Facts {
   const { config, mainCheckout, TRUNK, worktreeList, PREFIX, PLANNING } = run;
   const PLANS = `${config.paths.plans}/`;
   const plans = new Set(
@@ -48,7 +52,7 @@ export function registryFacts(run: BacklogRun, items: Item[]): import("./registr
     if (i.prd && i.status === "blocked") blocked.set(i.prd, (blocked.get(i.prd) ?? 0) + 1);
   }
   // With the setting, a topic whose plan is only in the store is planned too.
-  if (PLANNING) for (const t of run.planHome!.storeTopics(config, { fetch: !run.storeFetched })) plans.add(t);
+  if (PLANNING) for (const t of run.planHome!.storeTopics(config, { fetch: fetchPlans })) plans.add(t);
   return { plans, worktrees, waiting, blocked };
 }
 
@@ -155,9 +159,13 @@ function writeRegistry(
 
 /**
  * `prd list`'s rows, each with its worked-out state, and the backlog they came from. FETCH: the
- * store fetched first, else its last fetched copy.
+ * store fetched first, else its last fetched copy. FETCHPLANS false: its plans from that copy too
+ * (status, which reads no row's planned state; RISA-4593).
  */
-export function listRows(run: BacklogRun, { fetch = false }: { fetch?: boolean } = {}) {
+export function listRows(
+  run: BacklogRun,
+  { fetch = false, fetchPlans = true }: { fetch?: boolean; fetchPlans?: boolean } = {},
+) {
   const { config } = run;
   // No fetch of the store unless asked (RISA-1250): writers fetch, and the dispatcher's tick passes --fetch.
   if (!fetch) run.storeCached = true;
@@ -170,7 +178,7 @@ export function listRows(run: BacklogRun, { fetch = false }: { fetch?: boolean }
   const b = read(run);
   // An After naming an archived (done) topic is met: the dispatcher reads this list.
   const rows = checks.withoutAfter(reg.rowsOf(b.preamble), new Set(archivedRows(run).map((r) => r.topic)));
-  const facts = registryFacts(run, b.items);
+  const facts = registryFacts(run, b.items, fetchPlans && !run.storeFetched);
   const open = openItems(b.items);
   // The waiting items' ids: the dispatcher's memory of a parked standing topic reads them (RISA-1569).
   const all = rows.map((r) => ({

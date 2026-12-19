@@ -5,6 +5,7 @@ import { chmodSync, closeSync, mkdirSync, openSync, readFileSync, writeFileSync 
 import { delimiter, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { boundedTexts, sessionsPart } from "./status-extra.ts";
+import { ciStatus } from "../../ci/ci.mjs";
 import { processOf } from "../sessions/sessions.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
@@ -36,10 +37,10 @@ const fixture = ({ breaks = false } = {}) => {
       `PATH='${process.env.PATH}' exec ps "$@"\n`,
   );
   chmodSync(join(bin, "ps"), 0o755);
-  const run = () =>
+  const run = (names = ["sessions", "workers", "live"]) =>
     boundedTexts({
       bound: scaledWait(60_000) / 1000,
-      names: ["sessions", "workers", "live"],
+      names,
       env: {
         ...process.env,
         PATH: `${bin}${delimiter}${process.env.PATH}`,
@@ -64,6 +65,18 @@ describe("status reads its sessions' liveness in one pass (RISA-4561)", () => {
       expect(table.match(/^prd-alpha-\d .* live /gm)).toHaveLength(1);
       expect(table.match(/^prd-alpha-\d .* ended /gm)).toHaveLength(9);
       expect(live).toBe("sessions live: 1\n");
+      expect(probes()).toHaveLength(1);
+    },
+    scaledWait(90_000),
+  );
+
+  it(
+    "--json's two parts share the read too (RISA-4593)",
+    async () => {
+      const { run, probes } = fixture();
+      const [sessions, workers] = await run(["json-sessions", "json-workers"]);
+      expect(JSON.parse(sessions).map((/** @type {any} */ s) => s.name)).toEqual(["prd-alpha-0"]);
+      expect(Array.isArray(JSON.parse(workers))).toBe(true);
       expect(probes()).toHaveLength(1);
     },
     scaledWait(90_000),
@@ -169,4 +182,55 @@ setTimeout(() => { say({ start: "workers", pid: process.pid }); say({ name: "wor
     },
     scaledWait(60_000),
   );
+});
+
+describe("status's CI lines ask GitHub by tip (RISA-4593)", () => {
+  /** A world with one branch at TIP, its run of STATUS, and how often the list was read. */
+  const world = (status = "completed") => {
+    const store = new Map();
+    const at = { clock: 1_000, tip: "a".repeat(40), lists: 0 };
+    /** @type {string[]} */ const lines = [];
+    const io = /** @type {any} */ ({
+      git: (/** @type {string[]} */ args) => ({
+        ok: true,
+        out: args[0] === "for-each-ref" ? `prd/alpha ${at.tip}` : at.tip,
+      }),
+      gh: (/** @type {string[]} */ args) => {
+        if (args[1] !== "list") return { ok: false, out: "" };
+        at.lists++;
+        const run = { databaseId: 1, attempt: 1, headSha: at.tip, headBranch: "ci/unit/prd-alpha" };
+        const when = { createdAt: "2026-06-01T10:00:00Z", workflowName: "CI" };
+        return { ok: true, out: JSON.stringify([{ ...run, ...when, status, conclusion: "success" }]) };
+      },
+      now: () => at.clock,
+      log: (/** @type {string} */ l) => lines.push(l),
+      cache: () => ({
+        read: (/** @type {string} */ n) => store.get(n) ?? null,
+        write: (/** @type {string} */ n, /** @type {string} */ t) => void store.set(n, t),
+      }),
+    });
+    const status60 = () => {
+      ciStatus(["prd/alpha"], io);
+      at.clock += 60_000;
+    };
+    return { at, lines, status60 };
+  };
+
+  it("two statuses in a row at the same tips read it once; a moved tip reads it again", () => {
+    const { at, lines, status60 } = world();
+    status60();
+    status60();
+    expect(at.lists).toBe(1);
+    expect(lines.filter((l) => l.startsWith("  prd/alpha: "))).toHaveLength(2);
+    at.tip = "b".repeat(40);
+    status60();
+    expect(at.lists).toBe(2);
+  });
+
+  it("a run still going is read again past 30 s", () => {
+    const { at, status60 } = world("in_progress");
+    status60();
+    status60();
+    expect(at.lists).toBe(2);
+  });
 });

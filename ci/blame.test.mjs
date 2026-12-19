@@ -1710,12 +1710,12 @@ describe("ci status", () => {
     expect(w.calls).toEqual(["list 10000", "download 10000"]);
   });
 
-  it("reads the list again after 30 s, and a new attempt's verdict", () => {
+  it("reads the list again after 2 min at the same tips, and a new attempt's verdict", () => {
     const runs = [listed()];
     const w = statusWorld(runs);
     ciStatus(["slice/t/5"], w.io);
     runs[0] = listed({ attempt: 2 });
-    w.state.clock += 31_000;
+    w.state.clock += 121_000;
     ciStatus(["slice/t/5"], w.io);
     expect(w.calls.filter((c) => c.startsWith("list"))).toHaveLength(2);
     expect(w.calls.filter((c) => c.startsWith("download"))).toHaveLength(2);
