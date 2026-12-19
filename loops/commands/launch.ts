@@ -16,10 +16,15 @@
 //   node loops/commands/launch.ts --exec [<word> [<argument>…]]
 //                                the same, run here instead of printed (launchExec,
 //                                RISA-4449): bin/risa's start on a Node it knows is 24+.
+//
+// A route with the backlog's config (`config`, the table's) has it chosen in this process, as
+// backlog-config.sh does for the shell callers (RISA-4555), once the pin has had its say: the
+// printed plan sets it through `env`, and --exec runs the route's file here. One that doesn't
+// load exits 2, its line on stderr, the file never started.
 import { spawnSync } from "node:child_process";
 import { accessSync, constants, existsSync, realpathSync, statSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { lookup, recordOf } from "./route.ts";
 import type { Route } from "./routes.ts";
@@ -38,17 +43,9 @@ export type Inputs = {
   nodeMajor: number;
   /** Variables a followed pin's command runs without (foreignDirs). */
   unset?: string[];
+  /** The config a front route with the backlog's config runs on; null: the environment's own. */
+  config?: string | null;
 };
-
-// A front command with the backlog's config: backlog_config exports it (the function
-// lib.sh's backlog_run uses too), then the route file takes this shell's place.
-const WITH_CONFIG = [
-  "set -euo pipefail",
-  'source "$1/loops/backlog-config.sh"',
-  'backlog_config "$1" || exit 2',
-  "shift",
-  'exec node "$@"',
-].join("\n");
 
 /**
  * Whether ARGS is `db migrate … --db <url>`: it builds a project CI's test hub database from
@@ -65,7 +62,15 @@ export function frontDoor(root: string): string[] {
 }
 
 /** The program and arguments to run for the line; null when none can run on this Node. */
-export function decide({ args, root, pin, route, nodeMajor, unset = [] }: Inputs): string[] | null {
+export function decide({
+  args,
+  root,
+  pin,
+  route,
+  nodeMajor,
+  unset = [],
+  config = null,
+}: Inputs): string[] | null {
   // A pinned folder whose command isn't one to run fails open: this release, no pin.
   if (pin.kind === "run" && pin.executable) {
     const bin = join(pin.root, "bin", "risa");
@@ -81,8 +86,10 @@ export function decide({ args, root, pin, route, nodeMajor, unset = [] }: Inputs
   if (route.kind === "front") {
     // Its fixed words go after the command word, before the user's arguments.
     const rest = [...(route.passWord ? args.slice(0, 1) : []), ...route.words, ...args.slice(1)];
-    if (route.config) return ["bash", "-c", WITH_CONFIG, "risa", root, tool(route.file), ...rest];
-    return ["node", tool(route.file), ...rest];
+    const line = ["node", tool(route.file), ...rest];
+    // Chosen, not found from the current folder: the found mark goes, so config.ts's
+    // ownConfigElsewhere (RISA-1356) never trades it for a worktree's own.
+    return config ? ["env", "-u", "RISA_CONFIG_FOUND", `RISA_CONFIG=${config}`, ...line] : line;
   }
   // The front door, given the record so it doesn't look it up again (an argument, never a
   // variable, which would reach every `risa` the command starts). A Node under 24 gives no
@@ -197,8 +204,18 @@ function executable(file: string): boolean {
   }
 }
 
-/** What the entry works out: the plan (null: none runs on this Node), or the pin's refusal, and a warning. */
-type Resolved = { plan: string[] | null; warning: string } | { refusal: string };
+/**
+ * What the entry works out: the plan (null: none runs on this Node) and a warning, or a refusal
+ * (the pin's, a config's); HERE is the backlog's route (its file, arguments and config), which
+ * --exec runs in this process.
+ */
+type Resolved =
+  | {
+      plan: string[] | null;
+      warning: string;
+      here?: { file: string; args: string[]; config: string | null };
+    }
+  | { refusal: string };
 
 /** The pin first, then the lookup, then the plan for ARGV (bin/risa's arguments). */
 async function resolve(argv: string[]): Promise<Resolved> {
@@ -231,15 +248,22 @@ async function resolve(argv: string[]): Promise<Resolved> {
   // print what they run prints and nothing more.
   if (!(route && !isDbMigrate(args))) warning = "";
   const unset = foreignDirs(process.env, process.cwd());
-  const plan = decide({
-    args,
-    root,
-    pin,
-    route,
-    nodeMajor: Number(process.versions.node.split(".")[0]),
-    unset,
-  });
-  return { plan, warning };
+  const inputs = { args, root, pin, route, nodeMajor: Number(process.versions.node.split(".")[0]), unset };
+  const plan = decide(inputs);
+  // A followed pin's plan is its own bin/risa, which chooses the config itself.
+  if (!route?.config || plan?.[0] !== "node") return { plan, warning };
+  let config: string | null;
+  try {
+    const { backlogConfig } = await import("./backlog-config.ts");
+    config = backlogConfig(process.env);
+  } catch (e) {
+    return { refusal: `${warning}risa: ${e instanceof Error ? e.message : String(e)}` };
+  }
+  return {
+    plan: decide({ ...inputs, config }),
+    warning,
+    here: { file: plan[1], args: plan.slice(2), config },
+  };
 }
 
 /** The entry printing the plan: on stdout, each item ended by a NUL, for bin/risa to exec. */
@@ -276,15 +300,17 @@ function put(fd: number, text: string): void {
  * The entry that runs the plan itself (`--exec`, RISA-4449): bin/risa execs it when the
  * PATH's Node is 24 or newer, so no plan goes through a file and the front door runs in this
  * process, not a second Node's (each Node's start is most of a line's wait on a loaded
- * machine). The front door's plan imports commands/cli.ts with its arguments; any other is
- * exec'd as bin/risa would. A refusal exits 2 and no plan exits 1, as bin/risa's own path
- * says them; it writes by descriptor only, as cli.ts does.
+ * machine). The front door's plan imports commands/cli.ts with its arguments, the backlog's
+ * its own file on the config chosen (RISA-4555); any other is exec'd as bin/risa would. A
+ * refusal exits 2 and no plan exits 1, as bin/risa's own path says them; it writes by
+ * descriptor only, as cli.ts does, but for the backlog, which gets Node's console back.
  */
 async function launchExec(argv: string[]): Promise<void> {
   // Node ignores SIGPIPE and an ignored signal stays ignored across exec; a caught one goes
   // back to its default, so a plan exec'd from here (a shell's `head` pipe) dies of it as
   // it would from bin/risa. cli.ts installs the same.
   process.on("SIGPIPE", () => {});
+  const own = { log: console.log, error: console.error };
   for (const [method, fd] of [
     ["log", 1],
     ["error", 2],
@@ -299,6 +325,18 @@ async function launchExec(argv: string[]): Promise<void> {
   if (!r.plan) {
     put(2, `risa: the route lookup needs Node 24 or newer (this is ${process.version})\n`);
     return process.exit(1);
+  }
+  if (r.here) {
+    const { file, args, config } = r.here;
+    // Nothing is exec'd from here on: the console is Node's own again, as in a fresh start.
+    Object.assign(console, own);
+    if (config) {
+      process.env.RISA_CONFIG = config;
+      delete process.env.RISA_CONFIG_FOUND;
+    }
+    process.argv = [process.execPath, file, ...args];
+    await import(pathToFileURL(file).href);
+    return;
   }
   const plan = r.plan;
   const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
