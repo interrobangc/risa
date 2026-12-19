@@ -496,7 +496,8 @@ export function usage(n: Names): string {
                               --quiet: a timing run; it waits for a 1-minute load of a quarter of the cores
                               (RISA_LEASE_QUIET_LOAD), new check takes waiting behind it once the load is within
                               twice that (RISA_LEASE_QUIET_NEAR) and while it runs, up to 20 minutes
-                              (RISA_LEASE_QUIET_MAX), then it runs with RISA_QUIET_LOAD and RISA_QUIET set
+                              (RISA_LEASE_QUIET_MAX) or until the load shows no way there (looked at each
+                              RISA_LEASE_QUIET_LOOK, 180 s), then it runs with RISA_QUIET_LOAD and RISA_QUIET set
     wait [check|browser|<kind>] [--timeout <s>]   block until this worktree's check (or that lease kind's
                               holder or queued taker here) is gone; exit 75 at the timeout (default 160 s,
                               under the harness's ~170 s foreground limit), naming it. Wait on a background check
