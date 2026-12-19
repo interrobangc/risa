@@ -1374,17 +1374,50 @@ lease_slow_x100_to() {
 # waiters ahead of it, any longer ones it went ahead of, and the expected wait:
 # the waiters ahead, in rank order, each take the slot that frees first, and
 # this one the next (RISA-1516), and its place in the queue: 1 + the waiters
-# ahead, of all live waiters (RISA-4040). With a holder or a waiter ahead that records
-# no usual time, the wait is unknown. Under load (RISA-1844): with the 1-minute
+# ahead, of all live waiters (RISA-4040). A holder or a waiter ahead that records
+# no usual time counts recent checks' (lease_usual_to, RISA-4218); with none
+# recorded, the wait is unknown. Under load (RISA-1844): with the 1-minute
 # load over the cores, each usual time counts as longer by lease_slow_x100_to (a
 # holder past its usual time still has its slowed time left), and the line says
 # so. A holder past its slowed usual time counts the longer of 60 s and half
 # the time it has run, never none (RISA-1824). A queued check meets no load gate after its turn (RISA-2611). The wait
 # is kept in lease_behind_wait, in seconds (empty when unknown; RISA-3508).
 lease_behind_wait=""
+# lease_usual_to OUT KIND DIR → the usual seconds, from the check log, of a holder
+# or a waiter (DIR) that records none of its own (RISA-4218: a landing's typecheck or
+# a load run made every wait behind it unknown): the median of the last 20
+# passing checks, or of their static steps for a typecheck. Nothing, and
+# false, for another kind or with none recorded.
+lease_usual_to() {
+  local _ll _lw="" _lv=""
+  printf -v "$1" '%s' ""
+  [[ $2 == check ]] || return 1
+  lease_result_log_to _ll "$2"
+  [[ -f $_ll ]] || return 1
+  lease_field_to _lw "$3" check
+  [[ $_lw == *typecheck* ]] && _lw=1 || _lw=""
+  _lv=$(tail -n 1000 "$_ll" | awk -F '\t' -v static="$_lw" '
+    $9 == "0" && $6 ~ /^[0-9]+(\.[0-9]+)?$/ {
+      s = $6
+      if (static) {
+        if (!match($18, /(^|,)static:[0-9.]+/)) next
+        s = substr($18, RSTART, RLENGTH); sub(/.*:/, "", s)
+      }
+      t[n++ % 20] = s + 0
+    }
+    END {
+      if (n > 20) n = 20
+      if (!n) exit
+      for (i = 1; i < n; i++) { v = t[i]; for (j = i - 1; j >= 0 && t[j] > v; j--) t[j + 1] = t[j]; t[j + 1] = v }
+      m = n % 2 ? t[(n - 1) / 2] : (t[n / 2 - 1] + t[n / 2]) / 2
+      printf "%d", (m < 1 ? 1 : m + 0.5)
+    }') || _lv=""
+  [[ $_lv =~ ^[0-9]+$ ]] || return 1
+  printf -v "$1" '%s' "$_lv"
+}
 lease_behind() {
   local kind=$1 dir now d n e s left held="" ahead="" passed=0 behind=0 known=1 k mine rank i best wait slots after nums ns
-  local slow=100 l1 c note="" all w v1 v2
+  local slow=100 l1 c note="" all w v1 v2 src
   local -a free=() queue=()
   local over="" # a load run over the limit waits for a load run's slot alone (RISA-2611)
   ! lease_load_over "$kind" || over=1
@@ -1412,6 +1445,8 @@ lease_behind() {
     lease_field_to e "$d" expect
     lease_field_to s "$d" started
     lease_field_to w "$d" worktree
+    src=""
+    [[ $e =~ ^[0-9]+$ ]] || { lease_usual_to e "$kind" "$d" && src=" by recent checks"; }
     [[ $s =~ ^[0-9]+$ ]] || s=$now
     if [[ $e =~ ^[0-9]+$ ]]; then
       left=$((10#$e * slow / 100 - (now - s)))
@@ -1424,9 +1459,9 @@ lease_behind() {
       free+=("$left")
       v1=$(fmt_secs "$e") v2=$(fmt_secs "$left")
       if ((now - s > 10#$e)); then
-        held+="; lease $n, $w (over its usual $v1, $v2 left at this load)"
+        held+="; lease $n, $w (over its usual $v1$src, $v2 left at this load)"
       else
-        held+="; lease $n, $w ($v2 left of its usual $v1)"
+        held+="; lease $n, $w ($v2 left of its usual $v1$src)"
       fi
     else
       known="" free+=(0)
@@ -1440,13 +1475,14 @@ lease_behind() {
     [[ -f $d/name && $d != "$lease_waiting" ]] || continue
     lease_field_to e "$d" expect
     if lease_waiter_ahead "$kind" "$d"; then
-      [[ $e =~ ^[0-9]+$ ]] || known=""
       lease_key_to k "$d"
-      lease_rank_to rank "$kind" "$k" "$e" "$ns"
+      lease_rank_to rank "$kind" "$k" "$e" "$ns" # by its own record, as the queue goes
+      src=""
+      [[ $e =~ ^[0-9]+$ ]] || { lease_usual_to e "$kind" "$d" && src=" by recent checks"; } || known=""
       queue+=("$rank $k ${e:-0}")
       lease_field_to w "$d" worktree
       ahead+=", $w"
-      [[ ! $e =~ ^[0-9]+$ ]] || ahead+=" (usual $(fmt_secs "$e"))"
+      [[ ! $e =~ ^[0-9]+$ ]] || ahead+=" (usual $(fmt_secs "$e")$src)"
     else
       lease_field_to v1 "$d" priority
       lease_field_to v2 "$d" taking

@@ -5,11 +5,13 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { parseLog } from "../check-times.ts";
 import { digest } from "./check-digest.ts";
 import { STATIC_SCRIPTS } from "./static-all.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const SCRIPT = new URL("./static-all.ts", import.meta.url).pathname;
+const CHECK_RUN = new URL("../check-run.sh", import.meta.url).pathname;
 
 // A stub script: a file printing LINES and exiting CODE, written into DIR.
 const say = (lines, code) => (dir, name) => {
@@ -83,6 +85,26 @@ describe("static-all", () => {
     const kept = readFileSync(join(state, "static-times"), "utf8").trim().split("\n");
     expect(kept.map((l) => l.split(" ")[1])).toEqual(["a", "b"]);
     expect(kept.every((l) => /^\d+ /.test(l))).toBe(true);
+  });
+
+  it("leaves each script's seconds in a passing check's log line, the slowest printed (RISA-4504)", () => {
+    const dir = testTempDir("static-all-check-");
+    const log = join(dir, "check-log");
+    const scripts = { "pear:check": "node -e 0", plum: "sleep 1.2" };
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "orchard", private: true, scripts }));
+    const command = [process.execPath, SCRIPT, "pear:check", "plum"];
+    const r = runGroup("bash", [CHECK_RUN, "slice", "orchard", "--", ...command], {
+      cwd: dir,
+      encoding: "utf8",
+      limit: 60,
+      env: { ...process.env, RISA_CHECK_LOG: log, RISA_LOAD_GATE: "off", RISA_CHECK_HEAD: "" },
+    });
+    expect(r.status).toBe(0);
+    const [run] = parseLog(readFileSync(log, "utf8")).runs;
+    expect(run.exit).toBe(0);
+    expect(run.scriptTimes.map((t) => t.script)).toEqual(["pear:check", "plum"]);
+    expect(run.scriptTimes[1].seconds).toBeGreaterThanOrEqual(1);
+    expect(r.stdout).toMatch(/slowest scripts: .*plum \d+ s/);
   });
 });
 

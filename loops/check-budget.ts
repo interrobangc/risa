@@ -269,7 +269,10 @@ export async function gateCutoff(mode: string): Promise<number | null> {
  * 4, and errs by a median 35% against 67%).
  * Else the median of those of the same topic (prdOf) when it has two, else the
  * median of all when there are three, at least the samples' median seconds a
- * test file times the files it will run. Null when too few samples say.
+ * test file times the files it will run. With too few samples, the median of the
+ * last 20 passing runs of its mode and branch kind whatever their steps, else of its
+ * mode (RISA-4218: one check with no usual time made the queue's whole wait unknown).
+ * Null when no run of its mode has passed.
  * Whole seconds.
  */
 export function expectedSeconds(
@@ -312,7 +315,18 @@ export function expectedSeconds(
       : samples.length >= 3
         ? median(samples.map((r) => r.seconds))
         : null;
-  if (base === null) return null;
+  if (base === null) {
+    // No time of its own yet: the recorded checks of its kind (RISA-4218).
+    const passed = runs.filter((r) => r.exit === 0 && r.mode === o.mode);
+    const like = passed.filter((r) => branchKind(r.branch) === kind);
+    const usual = median(
+      (like.length ? like : passed)
+        .sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
+        .slice(-o.last)
+        .map((r) => r.seconds),
+    );
+    return usual === null ? null : Math.max(1, Math.round(usual));
+  }
   const rate = median(counted.map((r) => r.seconds / r.filesRun));
   return Math.max(1, Math.round(Math.max(base, rate !== null && files !== null ? rate * files : 0)));
 }
@@ -359,6 +373,14 @@ const summed = (text: string): [string, number][] => {
   return [...by];
 };
 
+/** The slowest three of SCRIPTS' `<seconds> <script>` lines, as `<script> <n> s`; none under a second. */
+const slowestScripts = (scripts: string): string[] =>
+  summed(scripts)
+    .filter(([, s]) => s >= 1)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([n, s]) => `${n} ${Math.round(s)} s`);
+
 /**
  * For a check stopped at a limit (RISA-4217): where its TOTAL seconds went, by step. TIMES:
  * check-hook.sh's `<seconds> <step>` lines for the steps that ended; SCRIPTS: static-all.ts's
@@ -380,11 +402,7 @@ export function timeBySteps({
   const steps = summed(times);
   const ended = steps.reduce((sum, [, s]) => sum + s, 0);
   if (step && !steps.some(([n]) => n === step)) steps.push([step, Math.max(0, total - ended)]);
-  const slow = summed(scripts)
-    .filter(([, s]) => s >= 1)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 3)
-    .map(([n, s]) => `${n} ${Math.round(s)} s`);
+  const slow = slowestScripts(scripts);
   const parts = steps.map(([n, s]) => {
     const of = n === "static" && slow.length ? ` (${slow.join(", ")})` : "";
     return `${n} ${Math.round(s)} s${of}${n === step ? ", stopped in it" : ""}`;
@@ -407,12 +425,19 @@ if (isMain(import.meta.url)) {
   //   --steps: the steps the check will run (check-hook.sh --steps); empty or none: any.
   // node check-budget.ts --spent TIMES --scripts SCRIPTS --step S --total N
   //   → timeBySteps's line from those files (a missing one reads as empty), or nothing.
+  // node check-budget.ts --slowest SCRIPTS
+  //   → a passing check's line naming the static step's slowest scripts (RISA-4504), or nothing.
   //   --files: the test files it will run (check-hook.sh --files); empty or none: unknown.
   const args = process.argv.slice(2);
   const opt: Record<string, string> = {};
   for (let i = 0; i < args.length; i += 2) opt[args[i].replace(/^--/, "")] = args[i + 1] ?? "";
+  const read = (f: string | undefined) => (f && existsSync(f) ? readFileSync(f, "utf8") : "");
+  if (opt.slowest !== undefined) {
+    const slow = slowestScripts(read(opt.slowest));
+    if (slow.length) console.log(`The static step's slowest scripts: ${slow.join(", ")}.`);
+    process.exit(0);
+  }
   if (opt.spent !== undefined) {
-    const read = (f: string | undefined) => (f && existsSync(f) ? readFileSync(f, "utf8") : "");
     const line = timeBySteps({
       times: read(opt.spent),
       scripts: read(opt.scripts),

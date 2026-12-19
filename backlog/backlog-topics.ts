@@ -164,6 +164,7 @@ export function listRows(run: BacklogRun, { fetch = false }: { fetch?: boolean }
   // A moved backlog is read from the hub, never fetched; --fetch still fetches the store.
   else if (onHubNow(run)) {
     projectStore(run).read(run.home?.switchPath(config) as string);
+    run.storeFetched = true; // registryFacts lists the store's plans from this copy (RISA-4562)
     checkFrozen(run);
   }
   const b = read(run);

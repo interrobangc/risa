@@ -443,6 +443,25 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
     expect(cappedLine(r.left ?? [], r.unread)).toContain("(loops/r12.test.mjs) and 1 other(s)");
   });
 
+  it("picks a bounded set for a vitest.config.mjs change, its fixed sample among them, not every test (RISA-4520)", () => {
+    const sample = GUARD_TESTS.filter((g) => g.always || g.reads.test("vitest.config.mjs")).map(
+      (g) => g.test,
+    );
+    const tests = [
+      ...Array.from({ length: 100 }, (_, i) => ({
+        file: `loops/f${i}.test.mjs`,
+        text: i < 50 ? 'join(dir, "vitest.config.mjs")' : "",
+      })),
+      ...GUARD_TESTS.map((g) => ({ file: g.test, text: "" })),
+    ];
+    const r = diffTests(["vitest.config.mjs"], tests);
+    if (r.mode !== "narrow") throw new Error(`went ${r.mode}`);
+    expect(sample).toContain("loops/test-support/test-limits.test.mjs");
+    expect(r.tests).toEqual(expect.arrayContaining(sample));
+    expect(r.tests.length).toBeLessThanOrEqual(sample.length + CONFIG_CAP);
+    expect(r.tests.length + (r.left?.length ?? 0)).toBe(tests.length);
+  });
+
   it("places a JSON file under loops/ by the tests reading it by a relative name, not by one naming its path", () => {
     const tests = [
       ...TESTS,
