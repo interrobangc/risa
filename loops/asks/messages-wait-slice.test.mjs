@@ -127,6 +127,7 @@ describe("a live headless slice's wait (RISA-3321)", () => {
   it("keeps waiting while the daemon runs its session under a new pid, takes a message, and stops once the daemon's row goes", async () => {
     const s = setup();
     const session = liveProcess();
+    const claudeBin = process.env.RISA_CLAUDE_BIN;
     vi.stubEnv("RISA_CLAUDE_BIN", s.env.RISA_CLAUDE_BIN);
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     try {
@@ -153,7 +154,8 @@ describe("a live headless slice's wait (RISA-3321)", () => {
       expect(await waitForMessages(s.box, s.env, s.root, null, null, s.who, null, NAME, ended)).toBe("ended");
     } finally {
       log.mockRestore();
-      vi.unstubAllEnvs();
+      // Never unstubAllEnvs: the file's hub is stubbed there too (mailboxHub).
+      vi.stubEnv("RISA_CLAUDE_BIN", claudeBin);
       session.stop();
     }
   });
