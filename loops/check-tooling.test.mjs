@@ -345,6 +345,19 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
     });
   });
 
+  it("selects for one changed test file only itself and the guard tests, not its neighbours or a test naming it (RISA-4547)", () => {
+    const changed = "loops/sessions/session.test.mjs";
+    const guards = GUARD_TESTS.filter((g) => g.always || g.reads.test(changed)).map((g) => g.test);
+    const tests = [
+      ...TESTS.filter((t) => !GUARD_TESTS.some((g) => g.test === t.file)),
+      { file: changed, text: `import { start } from "./session-start.ts";` },
+      { file: "loops/sessions/session-start.test.mjs", text: `import { start } from "./session-start.ts";` },
+      { file: "loops/names-it.test.mjs", text: `read("${changed}");` },
+      ...[...new Set(GUARD_TESTS.map((g) => g.test))].map((file) => ({ file, text: "" })),
+    ];
+    expect(diffTests([changed], tests)).toEqual({ mode: "narrow", tests: [changed, ...guards].sort() });
+  });
+
   it("selects for a prompt's words the guard tests that read them and the whole-repo ones, not the whole suite (RISA-2659, RISA-3592)", () => {
     const guards = [
       "loops/prompt.test.mjs",
