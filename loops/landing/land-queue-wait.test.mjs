@@ -392,13 +392,37 @@ describe("the command on the file seam", () => {
       limit: Math.ceil(scaledWait(60_000) / 1000),
     });
 
+  /** Shell: wait, bounded, until COND holds; else end and reap the waiter $p and fail, saying what FILES held. */
+  const waitUntil = (cond, what, files) => {
+    const bound = Math.ceil(scaledWait(15_000) / 1000);
+    return `end=$((SECONDS + ${bound}))
+until ${cond}; do
+  if ((SECONDS >= end)); then
+    kill $p
+    wait $p
+    echo "no ${what} within ${bound} s; ${files} held:" >&2
+    tail -n +1 ${files} >&2
+    exit 6
+  fi
+  sleep 0.05
+done`;
+  };
+
   it("answers two enters in order, the second after the first's leave", () => {
     const dir = testTempDir("land-queue-file-");
     const r = sh(
       dir,
       `a=$("$1" "$2" enter --branch prd/rye 2>/dev/null) || exit 9
 "$1" "$2" enter --branch prd/spelt >b.out 2>b.err & p=$!
-sleep 1
+# Three stamps on the second's entry are its join and two renewals: the first renewal didn't answer it.
+stamps=0 last=
+waiting() {
+  local s
+  s=$(grep -A 12 '"branch": "prd/spelt"' queue.json | grep -m 1 '"renewedAt"')
+  if [ -n "$s" ] && [ "$s" != "$last" ]; then last=$s stamps=$((stamps + 1)); fi
+  ((stamps >= 3)) && grep -q 'prd/spelt joined' b.err
+}
+${waitUntil("waiting", "second entry joined and waiting", "queue.json b.err")}
 echo "a=$a before=$(cat b.out)"
 "$1" "$2" leave --id "$a" || exit 8
 wait $p || exit 7
@@ -416,23 +440,14 @@ echo "after=$(cat b.out)"`,
 
   it("keeps a head past the cap and notes it in the file", () => {
     const dir = testTempDir("land-queue-file-");
-    const bound = Math.ceil(scaledWait(15_000) / 1000);
     const r = sh(
       dir,
       `c=$("$1" "$2" enter --branch prd/oats 2>/dev/null) || exit 9
 "$1" "$2" enter --branch prd/barley >d.out 2>/dev/null & p=$!
 noted() { grep -q 'prd/oats (land) on galley is past the cap as head' queue.json && grep -q '"branch": "prd/barley"' queue.json; }
-end=$((SECONDS + ${bound})) late=
-until noted; do
-  if ((SECONDS >= end)); then late=1; break; fi
-  sleep 0.05
-done
+${waitUntil("noted", "note of the head past the cap", "queue.json")}
 kill $p
 wait $p
-if [ -n "$late" ]; then
-  echo "no note of the head past the cap within ${bound} s; the queue file held: $(cat queue.json)" >&2
-  exit 6
-fi
 echo "$c $(cat d.out)"`,
       envFor(dir, { RISA_LAND_QUEUE_CAP: "0.03" }),
     );

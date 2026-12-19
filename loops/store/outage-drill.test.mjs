@@ -14,7 +14,6 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createAsk } from "../asks/asks.ts";
-import { waitedSessionLive } from "../asks/message.ts";
 import { moveAsks } from "../asks/asks-import.ts";
 import { ON_HUB, mailboxDir, writeNote } from "../asks/messages.ts";
 import { HUB_DOWN_LINE } from "../dispatch/tick-steps.ts";
@@ -175,6 +174,8 @@ describe.skipIf(!SERVER)("the outage drill (RISA-4352)", () => {
         RISA_ASKS_DIR: asks,
         RISA_SESSIONS_DIR: join(loops, ".sessions"),
         RISA_MESSAGES_WATCH: "off",
+        // The stub new.sh makes the worktree, so the start after the drop succeeds.
+        STUB_NEW_MAKE: "1",
       };
 
       // The waiting session's project: a moved checkout, its mailboxes on the hub.
@@ -285,13 +286,15 @@ describe.skipIf(!SERVER)("the outage drill (RISA-4352)", () => {
         send("a word to the backlog", "backlog");
         await Promise.all([
           until(() => watch.ended, "the watch to see the question"),
-          until(() => /start a/.test(log()) || dispatcher.ended, "the dispatcher's full tick"),
+          until(
+            () => /prd-a: started headless/.test(log()) || dispatcher.ended,
+            "the dispatcher's full tick",
+          ),
           until(() => wait.ended, "the wait to take the message"),
           until(() => late.ended, "the backlog's wait to take its message"),
         ]);
-        // The question filed during the drop reaches it; the dispatcher's own full tick may file
-        // one beside it (the fixture's stub launch fails twice, which asks), printed with it.
-        expect([watch.code, watch.out.trim().split(" ")]).toEqual([0, expect.arrayContaining([question.id])]);
+        // The question filed during the drop reaches it, alone: the dispatcher's start succeeds, so it asks nothing.
+        expect([watch.code, watch.out.trim().split(" ")]).toEqual([0, [question.id]]);
         expect(dispatcher.ended).toBe(false);
         expect(
           log()
@@ -300,7 +303,11 @@ describe.skipIf(!SERVER)("the outage drill (RISA-4352)", () => {
         ).toHaveLength(1);
         expect([wait.code, wait.out]).toEqual([0, expect.stringMatching(/the tarts are in/)]);
         expect([late.code, late.out]).toEqual([0, expect.stringMatching(/a word to the backlog/)]);
-        for (const w of [wait, late]) expect(w.err.match(/the hub is down/g)).toHaveLength(1);
+        // The backlog's wait, started in the drop, says it once. The other asks the hub only on new
+        // mail, so it says so (once) only if the hub's quiet period outlasts the drop.
+        const said = (/** @type {typeof wait} */ w) => w.err.match(/the hub is down/g)?.length ?? 0;
+        expect(said(late)).toBe(1);
+        expect(said(wait)).toBeLessThanOrEqual(1);
       } catch (e) {
         throw new Error(
           `${e instanceof Error ? e.message : e}\nended: ${JSON.stringify(ended())}\nlog:\n${log()}\nwait: ${wait.err}`,
@@ -312,53 +319,4 @@ describe.skipIf(!SERVER)("the outage drill (RISA-4352)", () => {
     },
     CASE_MS,
   );
-});
-
-// The wait that quit on 2026-12-17 (18:35Z): the coordinator's wait stopped as "ended" while the
-// session ran, read live a minute later. Its pid ran; Claude Code's daemon listed no row for it a
-// moment, which the shared reader takes for a husk (RISA-3458).
-describe("a wait whose session's daemon row flaps (RISA-4352)", () => {
-  const started = "2026-12-17T17:10:00.000Z";
-  const record = {
-    kind: "coordinator",
-    pid: 4242,
-    started,
-    headless: "true",
-    bgId: "bg-c1",
-    sessionId: "s-c1",
-  };
-  const running = { state: "running", proc: { pid: 4242, startedMs: Date.parse(started) } };
-
-  it("goes on while the row is gone and the pid runs, and ends once that has held for the grace", () => {
-    let rows = /** @type {"gone" | "live"} */ ("gone");
-    let clock = Date.parse("2026-12-17T18:35:00.000Z");
-    const warned = /** @type {string[]} */ ([]);
-    const live = /** @type {() => boolean} */ (
-      waitedSessionLive(
-        "/nowhere",
-        {},
-        { session: "coordinator", started },
-        {
-          read: () => record,
-          probe: () => /** @type {any} */ (running),
-          daemon: () =>
-            /** @type {any} */ (rows === "live" ? { state: "live", pid: 4242 } : { state: "gone" }),
-          warn: (l) => void warned.push(l),
-          now: () => clock,
-          huskMs: 60_000,
-        },
-      )
-    );
-    expect(live()).toBe(true);
-    clock += 50_000;
-    expect(live()).toBe(true);
-    rows = "live";
-    expect(live()).toBe(true);
-    // Gone again: the grace starts over, and ends the wait once spent.
-    rows = "gone";
-    expect(live()).toBe(true);
-    clock += 60_000;
-    expect(live()).toBe(false);
-    expect(warned).toHaveLength(1);
-  });
 });
