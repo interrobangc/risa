@@ -18,7 +18,8 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
     "## Slice 4: no field\n\nStack: no · Reads: a · Tests: unit\n\n" +
     "## Slice 5: a named script\n\nStack: no · Reads: a · Tests: unit\n\n" +
     "## Slice 6: an unnamed script\n\nStack: no · Reads: a · Tests: unit\n\n" +
-    "## Slice 7: deletions\n\nStack: no · Reads: a · Tests: unit\n";
+    "## Slice 7: deletions\n\nStack: no · Reads: a · Tests: unit\n\n" +
+    "## Slice 10: the Vitest config\n\nStack: no · Reads: a · Tests: unit\n";
   let aff, base;
   const git = (...a) => runShort("git", ["-C", aff, ...a], { encoding: "utf8" });
   beforeAll(() => {
@@ -130,9 +131,40 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
     expect(r.ran).toEqual([TOOLS]);
   });
 
+  it("gives vitest related no Vitest config when its tests can't be listed, with a Check field or none (RISA-4520)", () => {
+    git("checkout", "-q", "-B", "part/t/3", base);
+    const cfg = JSON.parse(readFileSync(join(aff, "risa.json"), "utf8"));
+    // Its list of the changes' tests fails, as under load; a plain list holds a test of each
+    // file, and a run echoes the files it is given.
+    const stub = [
+      '[ "$4" != --changed ] || exit 1',
+      'if [ "$2" = list ]; then shift 2; for f; do echo "[tools:unit] $f > a test"; done; exit 0; fi',
+      "shift 3",
+      'echo "affected: $*"',
+      "",
+    ];
+    writeFileSync(join(aff, "related.sh"), stub.join("\n"));
+    cfg.commands.affectedTests = "sh related.sh vitest related --run";
+    writeFileSync(join(aff, "risa.json"), JSON.stringify(cfg));
+    writeFileSync(join(aff, "vitest.config.mjs"), "export default {};\n");
+    writeFileSync(join(aff, "src/x.mjs"), "export const x = 3;\n");
+    // Not -A: it would commit the stub vitest, which the next checkout then deletes.
+    git("add", "risa.json", "related.sh", "vitest.config.mjs", "src/x.mjs");
+    git("commit", "-qm", "slice 3");
+    // Slice 10 is in the plan with no Check field.
+    git("branch", "-f", "part/t/10", "part/t/3");
+    for (const branch of ["part/t/3", "part/t/10"]) {
+      const r = on(branch, ["slice", base, "0"]);
+      expect(r.status, r.err).toBe(0);
+      expect(r.affected).toContain("src/x.mjs");
+      expect(r.affected).not.toContain("vitest.config.mjs");
+    }
+  });
+
   it("--steps prints static,unit for it", () => {
     expect(on("part/t/4", ["--steps", "slice", base, "0"]).steps).toEqual(["static", "unit"]);
-    expect(on("part/t/4", ["--steps", "quick", base, "0"]).steps).toEqual(["check"]);
+    // a quick check there is the slice check, never the hook's whole suite (RISA-4520)
+    expect(on("part/t/4", ["--steps", "quick", base, "0"]).steps).toEqual(["static", "unit"]);
   });
 
   it("--files counts the tests vitest related would reach, or gives no count (RISA-1462)", () => {

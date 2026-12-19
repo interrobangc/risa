@@ -27,7 +27,7 @@ const HEADING_TYPES: [RegExp, string][] = [
 ];
 const BULLET = /^[-*+] +(.*\S)\s*$/;
 /** A line's tag: its id, a former one too (read as its own: normalize). */
-const TAG = new RegExp(`\\s\\((${IDS.lookupPattern})\\)\\s*$`);
+const tagRe = () => new RegExp(`\\s\\((${IDS.lookupPattern})\\)\\s*$`);
 const TITLE_MAX = 100;
 
 export const typeForHeading = (heading: string) =>
@@ -39,6 +39,7 @@ export type InboxEntry = { line: number; type: string; text: string; details: st
 export function parseInbox(text: string): InboxEntry[] {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
   const entries: InboxEntry[] = [];
+  const tagAtEnd = tagRe();
   let type = null as string | null;
   let cur = null as InboxEntry | null;
   let fence = false;
@@ -57,7 +58,7 @@ export function parseInbox(text: string): InboxEntry[] {
     }
     const b = type ? BULLET.exec(line) : null;
     if (b) {
-      const tag = TAG.exec(b[1]);
+      const tag = tagAtEnd.exec(b[1]);
       cur = {
         line: i,
         type: type as string,

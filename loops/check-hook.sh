@@ -188,6 +188,13 @@ config_get hooks.check > /dev/null 2>&1 || {
   echo "The project config sets no check hook (hooks.check), so there is no check to run." >&2
   exit 2
 }
+# A quick check on a slice branch is the slice check, as `risa check --quick` asks for it
+# (RISA-4520): run by hand as `check-hook.sh quick`, it fell to the hook, the project's whole
+# suite (698 files, two hours). No affectedTests: the hook, as before.
+if [[ $mode == quick && $(git branch --show-current 2>/dev/null) == "$slice_prefix"*/* ]] &&
+  config_get commands.affectedTests > /dev/null 2>&1; then
+  mode=slice
+fi
 # slice_get FIELD → the slice's FIELD (slice-fields.ts --get: check, build, …)
 # as written (empty for none), when this is a slice check on a slice branch whose
 # plan reads; false otherwise.
@@ -870,6 +877,29 @@ tell_count() {
   [[ -n ${RISA_CHECK_COUNTS:-} && -n $n && ${RISA_CHECK_FILES:-} =~ ^[0-9]+$ ]] || return 0
   [[ $n == "$RISA_CHECK_FILES" ]] || echo "$n" > "$RISA_CHECK_COUNTS"
 }
+# bound_triggers CODE FILE…: FILE… (what affectedTests would be given) into `args`. With no
+# list to narrow (over_cap's CODE 2: Vitest's list failed, as under load), less the files that
+# make `vitest related` run every test (Vitest's forceRerunTriggers: a package.json, a Vitest
+# or Vite config; RISA-4520), the guard tests (`guards`) in their place, said in one line and
+# marked capped as say_capped does; the wave's CI run runs the rest.
+bound_triggers() {
+  local code=$1 f kept=() dropped=()
+  shift
+  args=(${@+"$@"})
+  ((code == 2)) && [[ $(config_get commands.affectedTests 2>/dev/null) == *"vitest related"* ]] || return 0
+  for f in ${args[@]+"${args[@]}"}; do
+    case ${f##*/} in
+      package.json | vitest.config.* | vite.config.*) dropped+=("$f") ;;
+      *) kept+=("$f") ;;
+    esac
+  done
+  ((${#dropped[@]})) || return 0
+  args=()
+  while IFS= read -r f; do [[ -z $f ]] || args+=("$f"); done <<< "$(dedup ${kept[@]+"${kept[@]}"} ${guards[@]+"${guards[@]}"})"
+  [[ -z ${RISA_CHECK_CAPPED:-} ]] || : > "$RISA_CHECK_CAPPED"
+  f="The affected tests can't be listed, and ${dropped[*]} would make Vitest run every test: the unit step runs the other changed files' tests and the guard tests, and leaves the rest to the wave's CI run."
+  if [[ -n ${RISA_CHECK_STATE:-} ]]; then echo "$f" | tee -a "$RISA_CHECK_STATE/notes"; else echo "$f"; fi
+}
 # without FILE…: stdin's lines but the FILEs and the empty ones.
 without() { awk -v drop=" $* " 'NF && !index(drop, " " $0 " ")'; }
 # narrow_own: past the cap, the tooling step's own files only those the unit step
@@ -1159,10 +1189,14 @@ if own=$(slice_check); then
       echo "The slice's Check field names ${entries[*]}: the slice check runs the project's check without its tests, then those and the tests its ${#changed[@]} changed file(s) affect (commands.affectedTests)."
       say_script_capped
       ((!${#named[@]})) || echo "It adds the test file(s) naming the script(s) it changed or importing a module it deleted, which no import reaches: ${named[*]}."
-      if over_cap "${entries[@]}"; then
+      code=0
+      over_cap "${entries[@]}" || code=$?
+      if ((!code)); then
         say_capped
         args=("${narrowed[@]}")
         narrow_own
+      else
+        bound_triggers "$code" "${args[@]}"
       fi
       say_over
       tell_count
@@ -1204,14 +1238,17 @@ elif affected_check; then
     fi
     live_files=()
     while IFS= read -r f; do [[ -z $f ]] || live_files+=("$f"); done <<< "$(live)"
-    unit=(run_project affectedTests ${live_files[@]+"${live_files[@]}"} ${named[@]+"${named[@]}"})
-    # Only deletions no test reaches: no file to give it.
-    ((${#live_files[@]} + ${#named[@]})) || unit=(true)
-    if over_cap; then
+    code=0
+    over_cap || code=$?
+    if ((!code)); then
       say_capped
       narrow_own
-      if ((${#narrowed[@]})); then unit=(run_project affectedTests "${narrowed[@]}"); else unit=(true); fi
+      args=(${narrowed[@]+"${narrowed[@]}"})
+    else
+      bound_triggers "$code" ${live_files[@]+"${live_files[@]}"} ${named[@]+"${named[@]}"}
     fi
+    # No file to give it: only deletions no test reaches, or every pick dropped.
+    if ((${#args[@]})); then unit=(run_project affectedTests "${args[@]}"); else unit=(true); fi
     say_over
     tell_count
   elif prd_quick; then

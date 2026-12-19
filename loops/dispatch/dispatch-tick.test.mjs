@@ -1,8 +1,17 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire, syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { toRows } from "../../backlog/backlog-rows.ts";
+import { storeFor } from "../../backlog/inbox-store-write.ts";
+import { tickRead } from "../../backlog/tick-read.ts";
+import { connect } from "../store/hub-db.ts";
+import { OPS } from "../store/hub-ops.ts";
+import { hubCall } from "../store/hub.ts";
 import { stubBacklogRead } from "../test-support/backlog-read-stub.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { pidAlive } from "./dispatch-tick.ts";
 import { digestBuilds, digestOf, digestStep } from "../fleet/fleet-digest.ts";
@@ -128,6 +137,142 @@ describe("a tick's node children (RISA-3725)", () => {
     expect(children.filter((f) => f.endsWith("/backlog.mjs"))).toEqual([]);
     expect(calls("backlog-reads")).toEqual(["fetch"]);
   });
+});
+
+describe("a config change between two ticks (RISA-4578)", () => {
+  it("each read in one process takes its own config's id prefix and PRDs heading", () => {
+    const repo = testTempDir("dispatch-tick-config-");
+    runGroup("git", ["init", "-q", repo], { limit: 10 });
+    mkdirSync(join(repo, "plans"));
+    const own = JSON.parse(readFileSync(new URL("../fixture-project/risa.json", import.meta.url), "utf8"));
+    const env = { ...process.env, RISA_CONFIG: join(repo, "risa.json") };
+    /** The read with the config's prefix and heading set, the backlog written in their form. */
+    const read = (idPrefix, prdsHeading, topic) => {
+      const backlog = { ...own.backlog, idPrefix, prdsHeading };
+      const paths = { ...own.paths, backlog: "plans/backlog.md" };
+      writeFileSync(join(repo, "risa.json"), JSON.stringify({ ...own, backlog, paths }));
+      writeFileSync(
+        join(repo, "plans/backlog.md"),
+        `# Backlog\n\n${prdsHeading}\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n` +
+          `| \`${topic}\` | — | — | — | to write |\n\n## Items\n\n### ${idPrefix}-7 · bug · Plum jam\n\n- status: triaged\n- prd: ${topic}\n`,
+      );
+      const { rows, items } = tickRead(repo, { env });
+      return { rows: rows.map((r) => [r.topic, r.waitingIds]), items: items.map((i) => i.id) };
+    };
+    expect(read("PLUM", "## PRDs", "jam")).toEqual({ rows: [["jam", ["PLUM-7"]]], items: ["PLUM-7"] });
+    expect(read("PEAR", "## Topics", "tart")).toEqual({ rows: [["tart", ["PEAR-7"]]], items: ["PEAR-7"] });
+  });
+});
+
+describe("the read of a backlog on the hub (RISA-4562)", () => {
+  /** The repo: its trunk pushed, its backlog moved to the hub, the environment naming both. */
+  let repo;
+  /** Each child the read starts, as its arguments in one line. */
+  let children;
+
+  beforeEach(() => {
+    const base = testTempDir("dispatch-tick-hub-");
+    repo = join(base, "repo");
+    const store = join(base, "store.git");
+    const git = (...args) => {
+      const r = runGroup("git", args, { encoding: "utf8", limit: 30 });
+      expect(r.status, r.stderr).toBe(0);
+      return r.stdout.trim();
+    };
+    git("init", "-q", "--bare", store);
+    git("init", "-q", "--bare", join(base, "origin.git"));
+    git("init", "-q", "-b", "main", repo);
+    const own = JSON.parse(readFileSync(new URL("../fixture-project/risa.json", import.meta.url), "utf8"));
+    const branches = { ...own.branches, trunk: "main", protected: ["staging"] };
+    const inbox = { repo: store, planning: true };
+    writeFileSync(join(repo, "risa.json"), JSON.stringify({ ...own, name: "sample", branches, inbox }));
+    const who = ["-c", "user.name=T", "-c", "user.email=t@example.com"];
+    git("-C", repo, ...who, "commit", "-q", "--allow-empty", "-m", "init");
+    git("-C", repo, "remote", "add", "origin", join(base, "origin.git"));
+    git("-C", repo, "push", "-q", "origin", "main");
+
+    const saved = { ...process.env };
+    const cp = createRequire(import.meta.url)("node:child_process");
+    const real = cp.execFileSync;
+    onTestFinished(() => {
+      cp.execFileSync = real;
+      syncBuiltinESMExports();
+      for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+      Object.assign(process.env, saved);
+    });
+    Object.assign(process.env, {
+      GIT_AUTHOR_NAME: "T",
+      GIT_AUTHOR_EMAIL: "t@example.com",
+      GIT_COMMITTER_NAME: "T",
+      GIT_COMMITTER_EMAIL: "t@example.com",
+      RISA_CONFIG: join(repo, "risa.json"),
+      RISA_INBOX_STORE: join(base, "clones"),
+      RISA_MACHINE_CONFIG: join(base, "machine.json"),
+    });
+    const files = { "sample/backlog-on-hub.json": '{ "v": 1 }\n' };
+    storeFor(store).writeFiles(Object.keys(files), () => files, "seed", { log: () => {} });
+    children = [];
+    cp.execFileSync = (file, args, opts) => {
+      children.push([file, ...(args ?? [])].join(" "));
+      return real(file, args, opts);
+    };
+    syncBuiltinESMExports();
+  });
+
+  it(
+    "starts no hub-ops child, fetches the store once and lists a pushed trunk's commits once",
+    async () => {
+      const { url, drop } = await freshHub(testTempDir("dispatch-tick-hub-db-"));
+      onTestFinished(drop);
+      const sha = runGroup("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8", limit: 10 });
+      const backlog =
+        "# Backlog\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n" +
+        "| `jam` | — | — | — | to write |\n\n## Items\n\n### B-1 · feature · Plum jam\n\n- status: triaged\n- prd: jam\n- owner:\n- commit:\n\n" +
+        `### B-2 · bug · Lid sticks\n\n- status: landed\n- prd: jam\n- owner:\n- commit: ${sha.stdout.trim().slice(0, 12)}\n`;
+      const db = await connect(url);
+      try {
+        await OPS["backlog.import"](db, { project: "sample", ...toRows({ backlog, archive: null }) });
+        await OPS["backlog.confirm"](db, { project: "sample" });
+      } finally {
+        await db.end();
+      }
+      process.env.RISA_HUB_URL = url;
+      children.length = 0;
+      const { rows, items } = tickRead(repo, { fetch: true });
+      expect(rows.map((r) => [r.topic, r.waitingIds])).toEqual([["jam", ["B-1"]]]);
+      // B-2 is live: its commit is on origin's main, read from the trunk's own list.
+      expect(items.map((i) => i.id)).toEqual(["B-1"]);
+      const count = (what) => children.filter((c) => c.includes(what)).length;
+      expect({ hub: count("hub-ops.ts"), fetch: count(" fetch "), main: count("main --") }).toEqual({
+        hub: 0,
+        fetch: 1,
+        main: 1,
+      });
+    },
+    scaledWait(60_000),
+  );
+
+  it(
+    "a down hub throws HubDown with the line a hub-ops child's failure gives",
+    () => {
+      process.env.RISA_HUB_URL = "postgres://fleet:none@127.0.0.1:9/fleet";
+      let child;
+      try {
+        hubCall("backlog.read", { project: "sample", archived: true });
+      } catch (e) {
+        child = e;
+      }
+      expect(child?.name).toBe("HubDown");
+      expect(() => tickRead(repo, { fetch: true })).toThrow(
+        expect.objectContaining({
+          name: "HubDown",
+          backlog: true,
+          message: `backlog: the hub is down (${child.message}); nothing was read or written`,
+        }),
+      );
+    },
+    scaledWait(60_000),
+  );
 });
 
 describe("the digest's backlog read (RISA-3734)", () => {

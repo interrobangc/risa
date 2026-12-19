@@ -615,7 +615,7 @@ describe("check-run.sh load reading", () => {
     const added = readFileSync(logFile, "utf8").split("\n").slice(before, -1);
     expect(added).toHaveLength(1);
     const fields = added[0].split("\t");
-    expect(fields).toHaveLength(23);
+    expect(fields).toHaveLength(24);
     expect(fields[11]).toBe("0");
     expect(fields[6]).toBe("0.58");
     expect(fields[7]).toBe("0.58");

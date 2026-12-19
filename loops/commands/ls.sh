@@ -10,13 +10,14 @@
 # paused and why, or stopped; its last log entry), the recorded sessions (managed
 # or by hand), the open asks, the workers (status-extra.ts: every lease, prd
 # command and slice agent with its age, usual time and state), the usage limits (usage.mjs) and the live notices. (status, and status-watch)
+# The sessions that ended in the last day are one count; with --ended, a row each.
 # With --short, only the counts, the holds, the dispatcher's line and what's stuck (below);
 # with --json, the live sessions and workers as one JSON object.
 # Its own slow steps (each worktree's git status and stackReady hook, the testDb hook,
 # lease.sh holders and df) are bounded as status-extra.ts's parts are:
 # one still running at RISA_STATUS_BOUND seconds (15 by default) is killed and prints
 # `status: <part> skipped after <n>s` in its place (RISA-1129). Every part in Node (the holds,
-# usage, notices, CI and load gate too) comes from status-extra.ts's one child (RISA-4483).
+# usage, notices, CI and load gate too) comes from status-extra.ts (RISA-4483): one child, started beside the table.
 set -euo pipefail
 # shellcheck source=stack-lib.sh
 source "$(dirname "$0")/stack-lib.sh"
@@ -97,7 +98,9 @@ fi
 # What this reads of the worktrees, kept for the workers part (workers.ts readProgress), and the
 # parts status-extra.ts writes: one folder, gone with the script.
 kept=$(mktemp -d "${TMPDIR:-/tmp}/risa-status.XXXXXX")
-trap 'rm -rf "$kept"' EXIT
+# The Node running the parts, while it does: an early exit ends it too.
+parts_pid=""
+trap '[[ -z $parts_pid ]] || kill "$parts_pid" 2>/dev/null || true; rm -rf "$kept"' EXIT
 : >"$kept/worktrees"
 # Each HEAD's commit time, "<commit> <epoch seconds>" a line, from one git for them all.
 commit_times=""
@@ -122,11 +125,32 @@ keep_worktree() {
     printf '%s\t%s\t%s\t%s\n' "$1" "$(wt_branch "$1")" "${at%%$'\n'*}" "$2" >>"$kept/worktrees"
 }
 
+# Every part in Node, from one child (status-extra.ts --into), started here so that all but the
+# sessions and workers run beside the table (RISA-4558); those wait for the `go` line it ends with.
+# No CI under Vitest: a test's fixture must not reach the real gh.
+ci_branches=""
+if [[ -z ${VITEST:-} ]]; then
+  for dir in "$loops"/*/; do
+    [[ ! -d $dir ]] || ci_branches+=$(wt_branch "${dir%/}" || true)$'\n'
+  done
+fi
+ended=count
+[[ ${1:-} != --ended ]] || ended=list
+mkfifo "$kept/go"
+RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions} RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} \
+  RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} RISA_NOTICES_DIR=${RISA_NOTICES_DIR:-$loops/.notices} \
+  RISA_STATUS_ENDED=$ended RISA_STATUS_WORKTREES=$kept/worktrees RISA_STATUS_BRANCHES=$ci_branches \
+  node "$(dirname "$0")/status-extra.ts" --into "$kept" <"$kept/go" >/dev/null 2>&1 &
+parts_pid=$!
+exec 8>"$kept/go"
+
 fmt='%-22s %-4s %-28s %-22s %-6s %-10s %s\n'
 # shellcheck disable=SC2059
 printf "$fmt" NAME SLOT BRANCH "AHEAD OF" STATE CONTAINERS "DEV SERVER"
-found="" leftovers="" branches=() slice_dirs=()
+found="" leftovers="" slice_dirs=()
 limit=$(gc_stopped_after)
+# A project with no stack hook (Risa's own) starts no bounded job for it per worktree (RISA-4558).
+stack_ready=""; ! has_hook stackReady || stack_ready=1
 for dir in "$loops"/*/; do
   [[ -d $dir ]] || continue
   dir=${dir%/}; name=$(basename "$dir")
@@ -147,7 +171,8 @@ for dir in "$loops"/*/; do
     ((bounded_rc)) || { wt_dirty_put "$dir" "$porcelain"; keep_worktree "$dir" "$kept/$name.status"; }
   fi
   # One stack hook call per worktree: its project, slot, containers, port and stopped-since.
-  bounded facts stack_hook stackReady "$dir" 2>/dev/null
+  facts="" bounded_rc=127
+  [[ -z $stack_ready ]] || bounded facts stack_hook stackReady "$dir" 2>/dev/null
   rc=$bounded_rc
   proj=$(fact project "$facts")
   if ((rc == 124)); then
@@ -171,7 +196,6 @@ for dir in "$loops"/*/; do
   fi
   [[ -d $dir ]] || continue
   found=1
-  [[ -z $branch ]] || branches+=("$branch")
   if [[ $branch == "$slice_prefix"*/* ]]; then
     slice_dirs+=("$dir")
     # Only what gc would take: a slice stays until its wave has landed.
@@ -186,14 +210,12 @@ done
 [[ -n $found ]] || echo "(no worktrees: ${prd_cmd} start <topic>)"
 echo "PRD worktrees: $(status_prd_count) of $max_prds${max_prds_from:+ ($max_prds_from)}"
 
-# Every part in Node, from one child (status-extra.ts --into): each prints nothing, heading
-# included, when it has nothing to show. No CI under Vitest: a test's fixture must not reach the real gh.
-ci_branches=""
-[[ -n ${VITEST:-} ]] || ((${#branches[@]} == 0)) || ci_branches=$(printf '%s\n' "${branches[@]}")
-RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions} RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} \
-  RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} RISA_NOTICES_DIR=${RISA_NOTICES_DIR:-$loops/.notices} \
-  RISA_STATUS_WORKTREES=$kept/worktrees RISA_STATUS_BRANCHES=$ci_branches \
-  node "$(dirname "$0")/status-extra.ts" --into "$kept" 2>/dev/null || true
+# The table is read: the sessions and workers may start. In a subshell: a Node already gone is a SIGPIPE.
+# Each part prints nothing, heading included, when it has nothing to show.
+(echo go >&8) 2>/dev/null || true
+exec 8>&-
+wait "$parts_pid" 2>/dev/null || true
+parts_pid=""
 # part NAME → the text status-extra.ts wrote for it; nothing when there is none.
 part() { [[ ! -f $kept/$1 ]] || cat "$kept/$1"; }
 for name in holds extra usage notices ci; do

@@ -19,7 +19,7 @@ const HEADING_FOR = {
   question: "Questions",
   chore: "Chores",
 };
-const TAG_AT_END = new RegExp(`\\(${IDS.lookupPattern}\\)\\s*$`);
+const tagAtEnd = () => new RegExp(`\\(${IDS.lookupPattern}\\)\\s*$`);
 
 const fold = (s: string) => s.replace(/\s+/g, " ").trim();
 const key = (s: string) => fold(s).toLowerCase();
@@ -83,7 +83,7 @@ export function addEntry(text: string, type: string, bullet: string, details = "
   checkType(type);
   const b = fold(bullet);
   if (!b) throw new BacklogError("what should the line say?");
-  if (TAG_AT_END.test(b)) throw new BacklogError(`a new line has no id: leave out the (${IDS.prefix}n)`);
+  if (tagAtEnd().test(b)) throw new BacklogError(`a new line has no id: leave out the (${IDS.prefix}n)`);
   return insert(text, type, [`- ${b}`, ...detailLines(details)]);
 }
 
@@ -138,7 +138,7 @@ export function moveEntry(text: string, line: number, type: string) {
 export function rewordEntry(text: string, line: number, bullet: string, details?: string) {
   const b = fold(bullet);
   if (!b) throw new BacklogError("what should the line say?");
-  if (TAG_AT_END.test(b)) throw new BacklogError(`a line has no id: leave out the (${IDS.prefix}n)`);
+  if (tagAtEnd().test(b)) throw new BacklogError(`a line has no id: leave out the (${IDS.prefix}n)`);
   const lines = text.split("\n");
   const last = span(lines, line);
   const more = details === undefined ? lines.slice(line + 1, last + 1) : detailLines(details);

@@ -155,8 +155,8 @@ export function toTexts(rows: Rows): Texts {
   return { backlog, archive: fmt.render({ preamble, items: archivedItems }) };
 }
 
-const HEADING = new RegExp(`^### (${fmt.IDS.pattern}) · `);
-const SUMMARY_ROW = new RegExp(`^\\| (${fmt.IDS.pattern}) \\|`);
+const headingRe = () => new RegExp(`^### (${fmt.IDS.pattern}) · `);
+const summaryRowRe = () => new RegExp(`^\\| (${fmt.IDS.pattern}) \\|`);
 
 /**
  * What the first differing line of `text` belongs to: the item whose block holds it, the
@@ -165,19 +165,21 @@ const SUMMARY_ROW = new RegExp(`^\\| (${fmt.IDS.pattern}) \\|`);
 function firstDiff(text: string, other: string) {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
   const out = other.split("\n");
+  const heading = headingRe();
+  const summaryRow = summaryRowRe();
   let i = 0;
   while (i < lines.length && i < out.length && lines[i] === out[i]) i++;
   const itemsAt = lines.findIndex((l) => l.trim() === "## Items");
   if (itemsAt >= 0 && i > itemsAt) {
     for (let j = Math.min(i, lines.length - 1); j > itemsAt; j--) {
-      const h = HEADING.exec(lines[j]);
+      const h = heading.exec(lines[j]);
       if (h) return h[1];
     }
-    const h = HEADING.exec(out[i] ?? "");
+    const h = heading.exec(out[i] ?? "");
     return h ? h[1] : "the preamble";
   }
   const line = lines[i] ?? out[i] ?? "";
-  const row = SUMMARY_ROW.exec(line) ?? SUMMARY_ROW.exec(out[i] ?? "");
+  const row = summaryRow.exec(line) ?? summaryRow.exec(out[i] ?? "");
   if (row) return row[1];
   const sectionAt = lines.findIndex((l) => l.trim() === reg.SECTION);
   if (sectionAt >= 0 && i > sectionAt && line.trim().startsWith("|")) {

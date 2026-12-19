@@ -614,6 +614,15 @@ export const GUARD_TESTS: GuardTest[] = [
   },
   // Every relative import of a file in loops/dispatch/ resolves to a file: it lists the folder (RISA-3730).
   { test: "loops/dispatch/dispatch.test.mjs", reads: /^loops\/dispatch\/[^/]+$/ },
+  // A slice check's fixed sample for the Vitest config, which decides how every test runs
+  // (RISA-4520): the tests loading it or the setup files it names, a few seconds in all.
+  ...[
+    "loops/checks/vitest-config-graph.test.mjs",
+    "loops/scratch-tests.test.mjs",
+    "loops/test-support/test-limits.test.mjs",
+    "loops/test-support/test-quarantine.test.mjs",
+    "loops/test-support/test-setup.test.mjs",
+  ].map((test) => ({ test, reads: /^vitest\.config\.mjs$/ })),
 ];
 
 /**

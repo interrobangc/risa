@@ -401,19 +401,22 @@ export function usualTime(
     last = 20,
   }: { kind: "check" | "slice" | "landing"; mode?: string; branchKind?: string; last?: number },
 ) {
+  // The config's kinds once, not found again for each of thousands of samples (RISA-4558).
+  const kinds = bk ? branchKinds() : null;
+  const kindOf = (branch: string) => kinds?.kindOf(branch) ?? "other";
   let samples: number[];
   if (kind === "check")
     samples = data.checks
-      .filter((r) => r.exit === 0 && (!mode || r.mode === mode) && (!bk || branchKind(r.branch) === bk))
+      .filter((r) => r.exit === 0 && (!mode || r.mode === mode) && (!bk || kindOf(r.branch) === bk))
       .sort((a, b) => ms(a.start) - ms(b.start))
       .map((r) => r.seconds);
   else if (kind === "slice")
     samples = slices(data.events)
-      .done.filter((s) => !bk || (s.branch ? branchKind(s.branch) : "slice") === bk)
+      .done.filter((s) => !bk || (s.branch ? kindOf(s.branch) : "slice") === bk)
       .map((s) => s.seconds);
   else if (kind === "landing")
     samples = landings(data.events)
-      .filter((l) => l.landed && (!mode || l.path === mode) && (!bk || branchKind(l.branch) === bk))
+      .filter((l) => l.landed && (!mode || l.path === mode) && (!bk || kindOf(l.branch) === bk))
       .map((l) => l.seconds);
   else throw new Error(`usualTime: unknown kind ${kind} (check, slice, landing)`);
   samples = samples.slice(-last);
