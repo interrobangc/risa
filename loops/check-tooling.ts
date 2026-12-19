@@ -128,9 +128,15 @@ const dataTests = (f: string, tests: SourceFile[], modules: SourceFile[]) => [
  * type check, the lint), and few tests do, but each reached the whole tooling suite (536
  * files, a slice check past its budget). A change to one runs its readers (configTests) and
  * the cheapest of the rest by ci/test-times.json, CONFIG_CAP in all (the readers kept past it,
- * RISA-3121); the wave's CI run runs the rest. package.json and vitest.config.mjs, which decide how every test runs, are not here.
+ * RISA-3121); the wave's CI run runs the rest. vitest.config.mjs, which decides how every test
+ * runs, adds its fixed sample too (check-plan.ts's GUARD_TESTS, RISA-4520). package.json is not here.
  */
-export const CONFIG_FILES = ["tsconfig.json", "eslint.config.mjs", "loops/checks/lint-rules.ts"];
+export const CONFIG_FILES = [
+  "tsconfig.json",
+  "eslint.config.mjs",
+  "loops/checks/lint-rules.ts",
+  "vitest.config.mjs",
+];
 /** The most tooling test files a config change alone selects (RISA-2396). */
 export const CONFIG_CAP = 12;
 /**
@@ -447,7 +453,7 @@ export async function wideStep({
  */
 export function cappedLine(left: string[], unread: string[] = []): string {
   const named = unread.length ? `${unread.length} file(s) reading it (${unread.join(" ")}) and ` : "";
-  return `tooling: the slice changes a root config or lint-rule file (${CONFIG_FILES.join(", ")}), which the static step's type check and lint read: past the files reading it, the step fills its cap of ${CONFIG_CAP} test files with the cheapest by ${TABLE_FILE} and leaves ${named}${left.length - unread.length} other(s) to the wave's CI run`;
+  return `tooling: the slice changes a root config or lint-rule file (${CONFIG_FILES.join(", ")}): past the files reading it, the step fills its cap of ${CONFIG_CAP} test files with the cheapest by ${TABLE_FILE} and leaves ${named}${left.length - unread.length} other(s) to the wave's CI run`;
 }
 
 /**
