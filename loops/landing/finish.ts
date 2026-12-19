@@ -495,7 +495,9 @@ export function gatherFinish(
   const row = rows?.find((r) => r.topic === topic) ?? null;
 
   const standing = !!row?.flags?.includes("standing");
-  const plain = !standing && tip ? landedTopics(main, [topic], trunk)[topic] : undefined;
+  const readItems = opts.items ?? ((t: string) => itemsOf(main, t, env));
+  const plain =
+    !standing && tip ? landedTopics(main, [topic], trunk, { rows, items: readItems })[topic] : undefined;
   const code = !standing && tip && !plain ? landedWithCode(main, [topic], trunk)[topic] : undefined;
   const tail = tip && (plain || code) ? tailOf(main, branch, trunk, topic) : null;
   // What's left of a landed topic's work (RISA-1248): its plan's slices and its items.
@@ -507,7 +509,7 @@ export function gatherFinish(
     } catch {
       // fallback: no config: the branch's own copy
     }
-    const items = opts.items ? opts.items(topic) : itemsOf(main, topic, env);
+    const items = readItems(topic);
     work = {
       slicesLeft: planLeft(main, branch, trunk, planAt(main, branch, topic, planning)),
       itemsLeft: items && itemsLeft(items),

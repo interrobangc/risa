@@ -568,7 +568,7 @@ export function finishStep(
   ].filter((t) => !standing.has(t) && (worktreeOf.has(t) || slots.has(t) || open(t)));
   const reported = readState(p.state).finish?.reported ?? [];
   const trunk = env.TRUNK || kinds.trunk;
-  const plain = landedTopics(p.main, topics, trunk);
+  const plain = landedTopics(p.main, topics, trunk, { rows });
   const code = landedWithCode(
     p.main,
     topics.filter((t) => !plain[t]),
