@@ -62,7 +62,7 @@ const env = { RISA_LOAD_GATE: "off", RISA_SIGNAL: "off", RISA_UNIT_RAN: "" };
 // In CI (.github/workflows/ci.yml), a JSON report as well: ci/write-verdict.mjs names its failed tests.
 const report = process.env.RISA_CI_REPORT;
 // Beside Vitest's own reporters (`minimal` under an agent, which prints only failed files), a line of
-// progress at most once a minute as files end, so a long passing run isn't stopped as silence (RISA-1278).
+// progress at most once a minute as files and cases end, so a long passing run isn't stopped as silence (RISA-1278).
 const progress = fileURLToPath(new URL("./loops/test-support/test-progress.mjs", import.meta.url));
 const reporting = report
   ? { reporters: ["default", "json", progress], outputFile: { json: report } }
