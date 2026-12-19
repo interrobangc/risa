@@ -72,8 +72,10 @@ if (a[0] === "--bg") {
 /** @type {NodeJS.ProcessEnv} */ let env;
 /** @type {{ pid: number }} */ let bg;
 
+/** The memory reader's wait, scaled once a case: a launch's settings file holds it, and a case compares two. */
+let readerMs = 0;
 /** The env of a seam under test: the memory reader's wait follows the load (host.ts memoryOffMs). */
-const seamEnv = () => ({ ...env, RISA_MEMORY_OFF_MS: String(scaledWait(30_000)) });
+const seamEnv = () => ({ ...env, RISA_MEMORY_OFF_MS: String(readerMs) });
 const sh = (/** @type {string} */ cmd, /** @type {string[]} */ args, opts = {}) => {
   const r = runGroup(cmd, args, { encoding: "utf8", env, ...opts });
   if (r.status !== 0) throw new Error(`${cmd} ${args.join(" ")}: ${r.stderr}`);
@@ -190,6 +192,7 @@ afterAll(() => {
   if (root) removeTemp(root);
 });
 beforeEach(() => {
+  readerMs = scaledWait(30_000);
   for (const d of [clones, join(root, "other"), storeRemote, state, sessions])
     rmSync(d, { recursive: true, force: true });
   mkdirSync(state);
