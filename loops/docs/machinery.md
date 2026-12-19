@@ -20,11 +20,11 @@ prd, backlog, inbox, plan, tender, coordinator: soft/urgent/hard (backlog, inbox
 
 ## The route table
 
-`loops/commands/routes.ts`: each command's kind, help, gone, notice. `commands/launch.ts` → `commands/cli.ts`; Node < 24: exit 1. An nvm Node 24+ on PATH: `launch.ts --exec` takes the shell script's place, running cli.ts in its own process (one Node start, RISA-4449). `cli.ts`: `pass` execs, `ts` to `commands/commands.ts` (`commands/arms*.ts`, `sessions/*-arm*.ts`). Login job: `bin/risa watchdog` (follows the pin).
+`loops/commands/routes.ts`: each command's kind, help, gone, notice. `commands/launch.ts` → `commands/cli.ts`; Node < 24: exit 1. An nvm Node 24+ on PATH: `launch.ts --exec` takes the shell script's place, running cli.ts or the backlog in its own process (RISA-4449). `cli.ts`: `pass` execs, `ts` to `commands/commands.ts` (`commands/arms*.ts`, `sessions/*-arm*.ts`). Login job: `bin/risa watchdog` (follows the pin).
 
 ## The load gate
 
-Busy: 5-min load over `RISA_LOAD_BUSY` (2x cores, all lanes), waiting ≤ `RISA_LOAD_WAIT` (600 s), less if a `RISA_LOAD_TREND` window (150 s) shows no fall or 4 polls rising; its end logs both loads, rising polls (`check-times.ts`). Slice starts warn (`RISA_SLICE_LOAD_WAIT` waits ≤ a window), dispatch waits; a loaded check runs its Check files and changed tests. Unread: idle. `RISA_LOAD_GATE=off`.
+Busy: 5-min load over `RISA_LOAD_BUSY` (2x cores, all lanes), waiting ≤ `RISA_LOAD_WAIT` (600 s), less if a `RISA_LOAD_TREND` window (150 s) sees no fall, 4 polls rise or 2 read 1-min under (leased ≤ a window); log: `check-times.ts`. Slice starts warn (`RISA_SLICE_LOAD_WAIT`: ≤ a window), dispatch waits; a loaded check runs its Check files and changed tests. Unread: idle. `RISA_LOAD_GATE=off`.
 
 ## Recorded sessions
 

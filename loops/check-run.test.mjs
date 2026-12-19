@@ -750,13 +750,13 @@ describe("check-run.sh and the load gate", () => {
   it("keeps waiting while the load falls toward the threshold, then starts when it drops", async () => {
     // Each reading lower than the last, the 1-minute load under the 5-minute one.
     let five = 20;
-    setLoad(`${five - 2} ${five} ${five}\n`);
+    setLoad(`${five - 0.5} ${five} ${five}\n`);
     const { done, said } = start("falling load", { RISA_LOAD_WAIT: "30", RISA_LOAD_TREND: "2" });
     await said(BUSY);
     while (five > 5) {
       await sleep(250);
       five -= 1;
-      setLoad(`${five - 2} ${five} ${five}\n`);
+      setLoad(`${five - 0.5} ${five} ${five}\n`);
     }
     quiet();
     const r = await done;

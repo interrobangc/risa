@@ -5,7 +5,7 @@
 //
 // - backlogFiles(opts): the backlog/ files reachable from opts.roots (paths from the
 //   repo root; default the entry points, backlog/backlog.mjs, the plan sync
-//   prd.sh runs and the dispatcher tick's read) through relative imports (of a .mjs or a .ts file, `import type`
+//   prd.sh runs, the dispatcher tick's read and a slice start's) through relative imports (of a .mjs or a .ts file, `import type`
 //   too): static, side-effect and dynamic ones with a string literal, followed through loops/ too, since a loops/ module the backlog
 //   imports may import another backlog/ module. A file named in a comment's
 //   `import("./x.mjs")` type counts too: one more file copied, never one missed.
@@ -21,8 +21,13 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 
 /** This checkout's root. */
 export const ROOT = resolve(import.meta.dirname, "../..");
-/** The entry points: the backlog command, the plan sync prd.sh runs and the tick's read. */
-export const ENTRY_POINTS = ["backlog/backlog.mjs", "backlog/plan-sync.ts", "backlog/tick-read.ts"];
+/** The entry points: the backlog command, the plan sync prd.sh runs, the tick's read and a slice start's. */
+export const ENTRY_POINTS = [
+  "backlog/backlog.mjs",
+  "backlog/plan-sync.ts",
+  "backlog/tick-read.ts",
+  "backlog/start-read.ts",
+];
 
 const SPECIFIER = /\b(?:from|import)\s*\(?\s*(["'])(\.{1,2}\/[^"'\s]+\.(?:mjs|ts))\1/g;
 

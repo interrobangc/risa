@@ -1,7 +1,7 @@
 // The held PRDs in `status` (status-extra.ts's holds parts; RISA-4483: ls.sh started four Nodes for
 // them). Loaded only by those parts, and the backlog's modules only once the config below is chosen.
-import { configIn } from "../config/config.ts";
-import { loadMachineConfig, mainOf, repoEntry } from "../config/machine.ts";
+import { mainOf } from "../config/machine.ts";
+import { backlogConfig } from "./backlog-config.ts";
 
 /** A topic's row, as `prd list` gives it: what the holds read. */
 type HeldRow = { topic: string; flags: string[]; state: string; held?: { date: string; why: string } };
@@ -33,19 +33,6 @@ export function holdsText(rows: HeldRow[], heldText: (r: HeldRow) => string, sho
     );
   }
   return lines.length ? `Holds\n${lines.map((l) => `  ${l}\n`).join("")}` : "";
-}
-
-/**
- * The config `risa backlog` would take from MAIN, as backlog-config.sh chooses it: the main
- * checkout's when the machine config lists it and RISA_CONFIG is unset or only found
- * (RISA_CONFIG_FOUND); null: RISA_CONFIG stays as it is. Throws on a listed checkout with none.
- */
-export function backlogConfig(env: NodeJS.ProcessEnv, main: string | null): string | null {
-  if (env.RISA_CONFIG && env.RISA_CONFIG !== env.RISA_CONFIG_FOUND) return null;
-  if (!main || !repoEntry(loadMachineConfig({ env }), main)) return null;
-  const found = configIn(main);
-  if (!found) throw new Error(`no project config in ${main}`);
-  return found;
 }
 
 /**

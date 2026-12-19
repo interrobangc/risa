@@ -1,9 +1,9 @@
 // ./lib.sh's load_gate_wait trend rule (RISA_LOAD_TREND, RISA-3314): a wait ends once a
 // trend window shows the load isn't falling, or sooner once four polls in a row show it
-// rising (RISA-2714), and keeps waiting while it falls. The load
-// comes from RISA_LOAD_FILE (load-gate.ts's stand-in), rewritten on each poll by the
-// wait's own tick; `date` and `sleep` are shell functions on a fake clock, so a 600 s
-// wait takes no wall time. A fresh TMPDIR per case: lib.sh caches its config dump there.
+// rising (RISA-2714) or two show the 1-minute load under the limit, and keeps waiting while
+// the load falls. It comes from RISA_LOAD_FILE (load-gate.ts's stand-in), rewritten on each
+// poll by the wait's own tick; `date` and `sleep` are shell functions on a fake clock, so a
+// 600 s wait takes no wall time. A fresh TMPDIR per case: lib.sh caches its config dump there.
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -76,17 +76,31 @@ describe("load_gate_wait's trend rule", () => {
     expect(r.out).toContain("isn't falling");
   });
 
+  it("starts on a 1-minute load under the limit, not waiting for the lagging 5-minute one (RISA-2714)", () => {
+    // 5-minute load 64, 63, …, over 30 for 34 polls; the 1-minute one 60, 45, 30, 15, but for a burst.
+    const falling = (burst) =>
+      wait(
+        (i) => `64 - ${i}`,
+        (i) => `${i} == ${burst} ? 60 : ${i} < 4 ? 60 - 15 * ${i} : 15`,
+      );
+    const r = falling(-1);
+    expect(r).toMatchObject({ waited: 45, gated: "", end: "61 15 0" });
+    expect(r.out).toContain("The 1-minute load is down to 15, not over 30 on 2 polls in a row");
+    // One low reading before a burst isn't enough: two in a row after it are.
+    expect(falling(3).waited).toBe(75);
+  });
+
   it("keeps waiting while the load falls, through a spike of the 1-minute load, until it is under the limit", () => {
-    // 5-minute load 100, 95, …, 30 at poll 14; the 1-minute load under it but on poll 3.
+    // 5-minute load 100, 95, …, 30 at poll 14; the 1-minute load just under it but on poll 3.
     const r = wait(
       (i) => `100 - 5 * ${i}`,
-      (i) => `${i} == 3 ? 400 : 90 - 5 * ${i}`,
+      (i) => `${i} == 3 ? 400 : 99 - 5 * ${i}`,
     );
     expect(r.gated).toBe("");
     expect(r.waited).toBe(210);
     expect(r.out).toContain("The load dropped to 30 ");
-    expect(r.end).toBe("30 20 0");
-    expect(r.out).toContain("At its end: 5-minute load 30, 1-minute 20; 0 rising polls in a row.");
+    expect(r.end).toBe("30 29 0");
+    expect(r.out).toContain("At its end: 5-minute load 30, 1-minute 29; 0 rising polls in a row.");
   });
 
   it("keeps waiting on a falling 5-minute load whatever the 1-minute one lags at", () => {
@@ -94,7 +108,7 @@ describe("load_gate_wait's trend rule", () => {
     // falls; under it from poll 8, before the window is judged.
     const r = wait(
       (i) => `100 - 5 * ${i}`,
-      (i) => `${i} < 8 ? 110 - 5 * ${i} : 90 - 5 * ${i}`,
+      (i) => `${i} < 8 ? 110 - 5 * ${i} : 99 - 5 * ${i}`,
     );
     expect(r.gated).toBe("");
     expect(r.waited).toBe(210);
@@ -161,5 +175,15 @@ describe("check_gate and the load as the check started (RISA-2714)", () => {
       env: { ...untrended, RISA_LOAD_WAIT: "300", RISA_LOAD_CHECK_EXPECT: "400" },
     });
     expect(r.waited).toBe(300);
+  });
+
+  it("bounds the wait of a check holding its lease by one trend window, logged as the trend's (RISA-3314)", () => {
+    // check-hook.sh drops RISA_LEASE_HELD for its tests and keeps it in lease_held.
+    for (const name of ["RISA_LEASE_HELD", "lease_held"]) {
+      const env = { RISA_LOAD_TREND: "90", RISA_LOAD_CHECK_EXPECT: "240", [name]: "check 1 4242" };
+      const r = wait(held, null, { ...busy, env });
+      expect(r).toMatchObject({ waited: 90, gated: "trend" });
+      expect(r.out).toContain("waiting up to 90s");
+    }
   });
 });
