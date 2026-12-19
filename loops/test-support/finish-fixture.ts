@@ -14,7 +14,6 @@
 //   where a case ends the session (startSession).
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { CONFIG_NAME } from "../config/config.ts";
 import { fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
 import { gitInit } from "./git-init.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
@@ -123,7 +122,7 @@ export function finishEnv(root: string, extra: Record<string, string> = {}) {
     PATH: `${join(root, "bin")}:${process.env.PATH}`,
     TRUNK: "dev",
     RISA_MAIN: main,
-    RISA_CONFIG: join(main, CONFIG_NAME),
+    RISA_CONFIG: join(main, "risa.json"),
     RISA_CLAUDE_BIN: join(root, "bin", "claude-stub"),
     RISA_ITERM_APP: join(root, "iTerm.app"),
     RISA_SESSIONS_DIR: join(main, ".loops/.sessions"),

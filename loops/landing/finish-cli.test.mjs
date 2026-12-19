@@ -116,7 +116,7 @@ describe("prd finish", () => {
     expect(JSON.stringify(reports[0])).toMatch(why);
   });
 
-  it("reports an unchanged code tail once however often it runs, again at a new tip, and a dispatcher tick on the same tip files none", () => {
+  it("reports an unchanged code tail once however often it runs, again at a new tip", () => {
     const tip = () => git(main, "rev-parse", "prd/code");
     expect(reportedKeys()).toContain(`code\tcode\t${tip()}`);
     const again = finish(["code"]);
@@ -133,8 +133,10 @@ describe("prd finish", () => {
     expect(moved.stdout).toMatch(/aren't Markdown only/);
     expect(filedFor("code")).toHaveLength(2);
     expect(reportedKeys()).toContain(`code\tcode\t${tip()}`);
+  });
 
-    // The dispatcher reads the same keys: code's and dirty's reports aren't filed again.
+  // The dispatcher reads the keys the cases above filed: code's and dirty's reports aren't filed again.
+  it("a dispatcher tick on the same tips files none", () => {
     const tick = dispatch(["--once"]);
     expect(tick.status, `${tick.stdout}\n${tick.stderr}`).toBe(0);
     expect(tick.stdout).not.toMatch(/finish: /);
