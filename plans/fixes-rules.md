@@ -15,19 +15,21 @@ For Risa's fix topics (`fixes-urgent`, `fixes-bug`, `fixes-bug-later`, `fixes-te
 
 ## Tests
 
-- A fix gets a test beside the module it changes, on the sample or fixture project or a throwaway git repo in a temp dir, never this checkout's own config or files.
+- A fix gets a test beside the module it changes, on a fixture project or a throwaway git repo, never this checkout's own config or files.
 - **A cache or shortcut guards what the read it replaces guarded:** a cached verdict never gates an act the fresh read gated; a shortcut on local refs checks them against the PR head (wave 87).
-- **A process a whole test file rests on is `standIn()`** (`loops/test-support/stand-in.ts`), never a `sleep`, which ends before a slow file does (wave 71).
+- **A process a whole test file rests on is `standIn()`** (`loops/test-support/stand-in.ts`), never a `sleep` (wave 71).
 - **A test's child bash gets `SHLVL: "1"`,** else it can source `~/.bashrc`; `runGroup`, `runShort` and `spawnGroup` set it (wave 73).
 - **A stub file a running process polls is swapped in by rename:** a write in place empties it first (wave 73).
 - **A clean-up the next case rests on goes in `afterEach`,** not the case's `finally`: the hook runs after a timeout too (wave 72).
 - **A child moved in-process loses its fresh start:** pass the config of the folder the child ran in, and check what its modules keep from load (wave 89).
-- **Run your own test files, never a whole folder** (CI runs the rest; `backlog/` took 54 minutes), plus those of a command whose child processes you change, another topic's too: they hold its process caps and stub `backlog.mjs` (waves 90, 93).
+- **Run your own test files, never a whole folder** (CI runs the rest), plus those of a command whose child processes you change, another topic's too: they hold its process caps and stub `backlog.mjs` (waves 90, 93).
 - **A fix that reverses a rule** changes the tests asserting it: grep the rule's id when cutting the slice and name them in it (wave 94).
+- **Never `bash -x` a script that loads `lib.sh`:** the trace prints the hub's URL and password; time its parts with stamped lines (wave 95).
 - **A shell lock takes its folder with `_mkdir_excl` (`loops/lib.sh`), never `mkdir`:** CI's (uutils) isn't exclusive (RISA-1430, RISA-1593).
 
 ## Checks
 
+- **Two slices that move one `context-pairs.json` count** merge cleanly to a wrong sum: the orchestrator adds them up and runs `pnpm contexts` (wave 95).
 - **Before hand-off:** `risa check --quick "slice hand-off"`; the browser harness only when the fix touches the browser gate (`pnpm test:browser-harness`).
 - **A lander wave:** code runs the hand-off check (`risa check --quick "lander: slice <n>"`) when a slice has no passing record for its head.
 - **A fix changing which files a check step runs** hands off on its targeted tests; the wave's unit CI run proves it (wave 88).
