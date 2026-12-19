@@ -257,9 +257,11 @@ export type DispatchState = {
   selfEnds?: Record<string, SelfEnd>;
   // The stray .loops folders whose refused start was logged (RISA-2232), dropped once gone.
   strayFolders?: string[];
-  // The coordinator's mailbox messages sent, key (`park:`, `start:`, `hotfix:`) → when (RISA-2257):
+  // The coordinator's mailbox messages sent, key (`park:`, `start:`, `hotfix:`, `dead:`) → when (RISA-2257):
   // a repeat tick sends none; dispatch-pick.ts coordinatorTells drops a key once its cause passed.
   coordinatorTold?: Record<string, string>;
+  // Each topic whose worktree has no orchestrator and none coming → since when (RISA-4392, dead-lane.ts).
+  deadLanes?: Record<string, string>;
   hubDown?: boolean;
   offer?: Offer | null;
 };
