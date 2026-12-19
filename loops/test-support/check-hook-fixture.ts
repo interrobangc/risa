@@ -1,12 +1,25 @@
 // check-hook-fixture.ts: check-hook.sh's tests' shared fixture (loops/check-hook*.test.mjs,
 // RISA-3758): throwaway sample repos, the stub vitest, and the hook run in one, its output and
 // state files read back.
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { afterAll } from "vitest";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { availableParallelism } from "node:os";
+import { join, relative } from "node:path";
+import { afterAll, afterEach, beforeEach } from "vitest";
 import { makeRepo as makeSampleRepo } from "../sample-project/repo.mjs";
-import { copyBacklog } from "./test-backlog-files.mjs";
-import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-temp.mjs";
+import { useCompileCache } from "./compile-cache.ts";
+import { copyBacklog, underDir } from "./test-backlog-files.mjs";
+import { testCores } from "./test-load.ts";
+import { loopsFiles } from "./test-loops-files.mjs";
+import { copyFixture, removeTemp, runGroup, runShort, spawnGroup, tempDir } from "./test-temp.mjs";
 
 /**
  * The sample repo at DIR, with the backlog/ modules (and their loops/ ones) that
@@ -16,6 +29,51 @@ import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-temp.mjs";
 export const makeRepo = (dir: string, opts: { files?: Record<string, string> } = {}) => {
   copyBacklog(dir, { roots: ["loops/check-plan-format.ts"] });
   return makeSampleRepo(dir, opts);
+};
+
+/**
+ * What check-hook.sh reaches in loops/: the script with all it runs or sources, and the modules
+ * it or they start by a path the walk can't read (a subshell's `pwd`, a join). The role docs,
+ * which the project-data check reads, stay too.
+ */
+const HOOK_FILES = {
+  roots: [
+    "loops/check-plan-format.ts",
+    "loops/project-check.mjs",
+    "loops/dispatch/load-gate.ts",
+    "loops/changed-list.ts",
+  ],
+  extra: ["check-hook.sh", "landing/unsynced.sh"],
+};
+
+/**
+ * makeRepo for a template the cases copy (RISA-4604): its loops/ holds only what the hook
+ * reaches and FILES. A copy of the whole of it took 2.5 s of a busy machine, synchronously, so
+ * every concurrent case of the file stood still for each. packRepo it once its commits are made.
+ */
+export const makeTemplate = (dir: string, { files = {} }: { files?: Record<string, string> } = {}) => {
+  const cfg = makeRepo(dir, { files });
+  const loops = join(dir, "loops");
+  const kept = new Set([...loopsFiles(HOOK_FILES), ...Object.keys(files).map((f) => relative("loops", f))]);
+  const all = readdirSync(loops, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile())
+    .map((e) => join(e.parentPath, e.name));
+  for (const f of underDir(all, loops)) if (!kept.has(f) && !f.startsWith("docs/")) rmSync(join(loops, f));
+  gitIn(dir, "add", "-A");
+  gitIn(dir, "commit", "-q", "--amend", "--no-verify", "--no-edit");
+  return cfg;
+};
+
+/** REPO's objects in one pack, with no reflog, unreachable object or sample hook: few files to copy. */
+export const packRepo = (repo: string) => {
+  gitIn(repo, "reflog", "expire", "--expire=now", "--all");
+  gitIn(repo, "gc", "-q", "--prune=now");
+  rmSync(join(repo, ".git/hooks"), { recursive: true, force: true });
+};
+
+const gitIn = (repo: string, ...args: string[]) => {
+  const r = runShort("git", ["-C", repo, ...args], { encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`git ${args[0]} failed (${r.status}): ${r.stderr}`);
 };
 
 // The stub vitest: log the arguments (but the reporters); a run reads
@@ -104,12 +162,79 @@ export function hookBox(script: string) {
   return { root, ...hookAt(script, root) };
 }
 
+type Finished = { onTestFinished: (fn: () => void) => void };
+
+/**
+ * How many of a file's cases run at once: half the cores (the physical ones where known), at
+ * least 2 and at most 5 (Vitest's maxConcurrency). Two such files in a check then fill them;
+ * more cases only slow each other past their limits.
+ */
+const caseSlots = () => {
+  let free = Math.max(2, Math.min(5, Math.floor((testCores() ?? availableParallelism()) / 2)));
+  const waiting: (() => void)[] = [];
+  return {
+    take: () => (free > 0 ? void free-- : new Promise<void>((r) => void waiting.push(r))),
+    give: () => {
+      const next = waiting.shift();
+      if (next) next();
+      else free++;
+    },
+  };
+};
+
+/**
+ * Call once at the top of a test file whose concurrent cases each run SCRIPT in their own copy of
+ * a template (a folder under `root` holding one repo). A run is 2 to 11 node starts, most of
+ * their CPU spent compiling, and Node's cache keys a module by its path, so a copy's own path
+ * missed every time: the file's cases share one (compile-cache.ts), which `warm` fills in
+ * beforeAll. A case's slot is taken in beforeEach: its wait counts against the hook's limit, not
+ * the case's (RISA-4604).
+ */
+export function useHookCases(script: string) {
+  const root = realpathSync(tempDir("check-hook-"));
+  afterAll(() => removeTemp(root));
+  const cache = useCompileCache();
+  const slots = caseSlots();
+  beforeEach(() => slots.take());
+  afterEach(() => slots.give());
+  const copy = (template: string, name: string) => {
+    const dir = copyFixture(template, "check-hook-", [name]);
+    return { dir, repo: join(dir, name), ...hookAt(script, dir, cache(dir)) };
+  };
+  return {
+    root,
+    /** A case's own copy of TEMPLATE, whose repo is the folder NAME, removed when the case ends. */
+    lane: ({ onTestFinished }: Finished, template: string, name = "repo") => {
+      const box = copy(template, name);
+      onTestFinished(() => removeTemp(box.dir));
+      return box;
+    },
+    /** One run of ARGS in a copy of TEMPLATE (on BRANCH), filling the shared cache for the cases. */
+    warm: (
+      template: string,
+      args: string[],
+      {
+        name = "repo",
+        branch = "",
+        env = {},
+      }: { name?: string; branch?: string; env?: Record<string, string> } = {},
+    ) => {
+      const { dir, repo, hook } = copy(template, name);
+      if (branch) gitIn(repo, "checkout", "-q", branch);
+      const r = hook(args, env, repo, repo);
+      removeTemp(dir);
+      if (r.status !== 0) throw new Error(`the warming run failed (${r.status}): ${r.err}${r.out}`);
+    },
+  };
+}
+
 /**
  * hookBox's stubs' log, state and `hook` in ROOT, a folder the caller owns, with `hookAsync`
  * too: the same run in a spawned process group, which the case's ON_FINISHED kills, so
- * concurrent cases each on their own copy of a fixture run side by side (RISA-3954).
+ * concurrent cases each on their own copy of a fixture run side by side (RISA-3954). NODE_ENV:
+ * more environment for every run.
  */
-export function hookAt(script: string, root: string) {
+export function hookAt(script: string, root: string, nodeEnv: Record<string, string> = {}) {
   const calls = join(root, "calls");
   const state = join(root, "state");
   const { RISA_CONFIG: _, ...env } = process.env;
@@ -125,6 +250,7 @@ export function hookAt(script: string, root: string) {
       cwd,
       env: {
         ...env,
+        ...nodeEnv,
         STUB_CALLS: calls,
         STUB_TESTS: "",
         STUB_TIMES: "",

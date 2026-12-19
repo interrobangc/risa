@@ -1,14 +1,15 @@
 // check-hook.sh's cap on the affected tests (RISA_AFFECTED_CAP): what a check past it keeps,
 // fills and names as left to CI. The cases run concurrently, each on its own copy of the sample
-// repo built once (RISA-3954): a case is one hook run, about 3 s of helper starts.
+// repo built once (RISA-3954): a case is one hook run, about 11 node and 27 git starts, 12 s
+// alone at a load of 15 on 8 cores and up to twice that beside the file's others (RISA-4604).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { sampleData } from "./sample-project/repo.mjs";
-import { hookAt, hookBox, makeRepo, named } from "./test-support/check-hook-fixture.ts";
-import { copyFixture, removeTemp, runShort, tempDir } from "./test-support/test-temp.mjs";
+import { hookAt, makeTemplate, named, packRepo, useHookCases } from "./test-support/check-hook-fixture.ts";
+import { removeTemp, runShort, tempDir } from "./test-support/test-temp.mjs";
 
-const { root } = hookBox("check-hook.sh");
+const { root, lane: copyOf, warm } = useHookCases("check-hook.sh");
 
 /** @typedef {{ onTestFinished: (fn: () => void) => void }} Context */
 
@@ -44,7 +45,7 @@ describe.concurrent("a slice check narrows affected tests past the cap (RISA-146
   const git = (...a) => runShort("git", ["-C", cap, ...a], { encoding: "utf8" });
   beforeAll(() => {
     cap = join(root, "cap");
-    makeRepo(cap, {
+    makeTemplate(cap, {
       files: {
         ...sampleData(),
         "work/plans/t-plan.md": PLAN,
@@ -148,23 +149,23 @@ describe.concurrent("a slice check narrows affected tests past the cap (RISA-146
       writeFileSync(file, n === "able" ? `${moved}export const more = core;\n` : moved);
     }
     git("commit", "-qam", "part/t/13");
+    packRepo(cap);
+    // Slice 9 places a near test under the cap, so the run starts every helper the cases do.
+    warm(root, ["slice", base, "0"], { name: "cap", branch: "part/t/9", env: near("2", "12") });
   });
   // A case's own copy of the template (`dir`, its repo at `cap`, the hook's `state`), removed when
   // it ends, and `on`, which runs the hook in it on BRANCH.
-  const lane = (/** @type {Context} */ { onTestFinished }) => {
-    const dir = copyFixture(root, "check-hook-cap-", ["cap"]);
-    onTestFinished(() => removeTemp(dir));
-    const box = hookAt("check-hook.sh", dir);
-    const repo = join(dir, "cap");
+  const lane = (/** @type {Context} */ context) => {
+    const { dir, repo, state, hookAsync } = copyOf(context, root, "cap");
     const on = (
       /** @type {string} */ branch,
       /** @type {string[]} */ args,
       /** @type {Record<string, string>} */ extra = {},
     ) => {
       runShort("git", ["-C", repo, "checkout", "-q", branch]);
-      return box.hookAsync(args, { STUB_LIST: LIST, ...extra }, repo, repo, onTestFinished);
+      return hookAsync(args, { STUB_LIST: LIST, ...extra }, repo, repo, context.onTestFinished);
     };
-    return { dir, cap: repo, state: box.state, on };
+    return { dir, cap: repo, state, on };
   };
   // One hook run of BRANCH at CAP (the default, 40, with none): the files it gives the affected
   // tests and the capped mark `check` records as `--capped`, which land won't read (RISA-2174).
