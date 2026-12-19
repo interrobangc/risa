@@ -142,10 +142,11 @@ export function queueLive(opts: { config?: Record<string, any>; store?: any; env
 
 /**
  * Whether CONFIG's project store serves claims from the hub: the one test of a hub-backed
- * project, read by the landing queue and the landing journal (journal-store.ts).
- * STRICT (the journal's alone): a store with no read function, or no marker, is not on the
- * hub, but a marker read that throws or text that can't be parsed throws; not strict, both
- * read as not on the hub (liveBackend).
+ * project, read by the landing queue, the landing journal (journal-store.ts), the session
+ * requests and the skeptic's records (asks/skeptics.ts).
+ * STRICT (the journal's and the skeptic's records'): a store with no read function, or no
+ * marker, is not on the hub, but a marker read that throws or text that can't be parsed
+ * throws; not strict, both read as not on the hub (liveBackend).
  */
 export function servedFromHub({
   config,
