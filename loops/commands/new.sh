@@ -19,6 +19,9 @@
 # saved); a failed pull warns and the cut goes on. A plan worktree also runs `backlog
 # prefs pull` (the store's preferences, when it holds them). Without the setting, no pull.
 #
+# A planner's start, and a standing topic's prd worktree, mark the row `builder` unless the
+# setting, the row or the plan says otherwise (sessions/builder-default.ts, RISA-4691).
+#
 # A headless slice (RISA-912): on a machine whose config's `headless` lists
 # `slice` (sessions/slice-session.ts enabled), a new slice's worktree, once ready, gets its
 # own headless session (sessions/slice-session.ts start: record slice-<topic>-<n>, the
@@ -685,7 +688,7 @@ cd "$dir"
 # skeleton (plan-copy.ts), saved to the store here in one store commit, so `plans
 # status` reads saved and the prompt's store line shows. A repo topic pulls nothing. A
 # failed pull or save warns, as a slice's pull does. Without the setting, no pull.
-pull_opts=()
+pull_opts=() pull_failed=""
 if [[ $kind == prd || $kind == plan ]] && [[ $(config_get inbox.planning 2>/dev/null || true) == true ]]; then
   plan_from_store=1
   [[ $kind == prd && $topic != fixes-* ]] || pull_opts+=(--new)
@@ -701,6 +704,7 @@ if ((plan_from_store)); then
         echo "Warning: plans save $topic failed: $dir's skeleton plan is unsaved (risa backlog plans save $topic there)" >&2
     fi
   else
+    pull_failed=1
     [[ -z $pulled ]] || printf '%s\n' "$pulled"
     echo "Warning: plans pull $topic failed: $dir has no copy of the store's plan (risa backlog plans pull $topic there)" >&2
   fi
@@ -716,6 +720,42 @@ if [[ $kind == plan ]] && ((plan_from_store)); then
     echo "Warning: prefs pull failed: $dir has no copy of the store's preferences (risa backlog prefs pull there)" >&2
   fi
 fi
+# The builder by default (RISA-4691): whether this start marks the row (its FLAGS, comma-separated,
+# or -) `builder`, by sessions/builder-default.ts: 0 to mark, why in builder_why. A plan or a config
+# that can't be read marks nothing, with one warning, and the start goes on.
+builder_why=""
+builder_asked() {
+  local out
+  if [[ -n $pull_failed ]]; then
+    echo "Warning: $topic's row isn't marked builder: its plan couldn't be read (by hand: risa backlog prd set $topic flags+=builder)" >&2
+    return 1
+  fi
+  out=$(node "$loops_lib_dir/sessions/builder-default.ts" "$kind" "$topic" "$main" "$1" \
+    "$dir/$(config_get paths.plans)/$topic-plan.md") || {
+    echo "Warning: $topic's row isn't marked builder: that couldn't be decided (by hand: risa backlog prd set $topic flags+=builder)" >&2
+    return 1
+  }
+  [[ $out == "mark "* ]] || return 1
+  builder_why=${out#mark }
+}
+builder_said() {
+  echo "$topic: one builder builds it ($builder_why); to keep it on slices: risa backlog prd set $topic flags-=builder flags+=slices"
+}
+# The row's flags, comma-separated, - for none; nothing with no row. Nothing and 1, the read's
+# error on stderr, when the registry can't be read (a hub that is down).
+read_row_flags() {
+  local out err rc=0
+  err=$(mktemp "${TMPDIR:-/tmp}/risa-row-flags.XXXXXX") || return 1
+  out=$(cd "$main" && backlog_run prd show "$topic" --json 2>"$err") || rc=$?
+  if ((rc != 0)) && ! grep -q "no PRD row" "$err"; then
+    cat "$err" >&2
+    rm -f "$err"
+    return 1
+  fi
+  rm -f "$err"
+  ((rc == 0)) || return 0
+  node -e 'let s="";process.stdin.on("data",(d)=>(s+=d)).on("end",()=>{try{console.log(JSON.parse(s).flags.join(",")||"-")}catch(e){console.error(`prd show: ${e.message}`);process.exitCode=1}})' <<<"$out"
+}
 # A planner's start (RISA-1280): its row gets the `draft` flag (added with it when there
 # is none), so the pick never starts a plan being written, and the draft's start is
 # stamped beside the skeptic records (landing/plan-finish.ts --start), so only a plan skeptic
@@ -723,14 +763,19 @@ fi
 # keeps its stamp, so its predecessor's verdict still counts; a `standing` row (and a
 # fixes-* topic) has no planning phase and is left as it is. A failed write warns.
 if [[ $kind == plan && $topic != fixes-* ]]; then
-  row_flags=$(cd "$main" && backlog_run prd show "$topic" --json 2>/dev/null |
-    node -e 'let s="";process.stdin.on("data",(d)=>(s+=d)).on("end",()=>{try{console.log(JSON.parse(s).flags.join(",")||"-")}catch{}})') ||
-    row_flags=""
-  draft_set=""
+  row_flags=$(read_row_flags) || row_flags=""
+  draft_set="" and_builder=""
+  [[ ,$row_flags, == *,standing,* ]] || ! builder_asked "${row_flags:--}" || and_builder=,builder
   case ",$row_flags," in
-    *,standing,* | *,draft,*) ;;
-    ,,) (cd "$main" && backlog_run prd add "$topic" flags=draft >/dev/null) && draft_set=1 ;;
-    *) (cd "$main" && backlog_run prd set "$topic" flags+=draft >/dev/null) && draft_set=1 ;;
+    *,standing,*) ;;
+    *,draft,*)
+      [[ -z $and_builder ]] || (cd "$main" && backlog_run prd set "$topic" flags+=builder >/dev/null) || {
+        and_builder=""
+        echo "Warning: couldn't mark $topic builder in the PRD registry (risa backlog prd set $topic flags+=builder)" >&2
+      }
+      ;;
+    ,,) (cd "$main" && backlog_run prd add "$topic" "flags=draft$and_builder" >/dev/null) && draft_set=1 ;;
+    *) (cd "$main" && backlog_run prd set "$topic" "flags+=draft$and_builder" >/dev/null) && draft_set=1 ;;
   esac
   if [[ -n $draft_set ]]; then
     echo "$topic: a draft in the PRD registry (risa land $plan_prefix$topic finishes it)"
@@ -739,7 +784,24 @@ if [[ $kind == plan && $topic != fixes-* ]]; then
   elif [[ ,$row_flags, == *,draft,* ]]; then
     echo "$topic: already a draft in the PRD registry (a reopened planner)"
   elif [[ ,$row_flags, != *,standing,* ]]; then
+    and_builder=""
     echo "Warning: couldn't flag $topic draft in the PRD registry (risa backlog prd set $topic flags+=draft)" >&2
+  fi
+  [[ -z $and_builder ]] || builder_said
+fi
+# A standing topic's fresh worktree: no planner marks its row, so its own start does (RISA-4691).
+# Another project's side of a topic is its home's to mark.
+if [[ $kind == prd && -z ${RISA_CROSS_HOME:-} ]]; then
+  row_flags=$(read_row_flags) || {
+    row_flags=""
+    echo "Warning: $topic's row couldn't be read: if it is a fix topic, this run isn't marked builder (by hand: risa backlog prd set $topic flags+=builder)" >&2
+  }
+  if [[ ,$row_flags, == *,standing,* ]] && builder_asked "$row_flags"; then
+    if (cd "$main" && backlog_run prd set "$topic" flags+=builder >/dev/null); then
+      builder_said
+    else
+      echo "Warning: couldn't mark $topic builder in the PRD registry (risa backlog prd set $topic flags+=builder)" >&2
+    fi
   fi
 fi
 # The protection hooks (the config's hooksInstall: core.hooksPath, shared by every

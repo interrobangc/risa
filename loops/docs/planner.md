@@ -77,7 +77,7 @@ A store topic's checkout is detached at the trunk: `plans save` in place of the 
 
 ## A builder topic's plan
 
-Only for a row flagged `builder` (the user's word): one session builds the whole topic, so the plan has parts, not slices. The card, the PRD and the one skeptic pass are as above; this replaces _The plan's shape_.
+For a row flagged `builder` (your start sets it unless `builder.default` or the flag `slices` says no): one session builds it from parts; this replaces _The plan's shape_. One needing a `Repo:` slice swaps (`{{backlog}} prd set <topic> flags-=builder flags+=slices`), then reprints its prompt (`{{prd}} prompt plan <topic>`).
 
 - **The _Status_ table:** `| Part | Title | Wave | State | Merge |`, `Part` a bare number, `State` `to do` at first (`{{prd}} doc builder "The Status table"`).
 - **Said once, for the topic:** stack, what to read first, the running topics' hot files it touches, how many landings, any planned hand-off, and what will otherwise cost the builder time (where a thing is read twice, a look-alike to leave alone).

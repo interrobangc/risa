@@ -2,10 +2,11 @@
 
 Risa runs [Claude Code](https://claude.com/claude-code) sessions on your repos and keeps
 them out of each other's way. You write down what you want in a repo's backlog; a planner
-session turns an item into a PRD and a plan of slices; an orchestrator session per PRD runs
-a loop session per slice, each in its own git worktree on its own branch, with its own
-leases and test stack; and their work lands on your trunk by pull request, through the
-repo's own checks. A backlog session triages what comes in, and an inbox takes ideas from
+session turns an item into a PRD and a plan in parts; one builder session per PRD builds it
+whole, in its own git worktree on its own branch, with its own leases and test stack; and its
+work lands on your trunk by pull request, through the repo's own checks. The other way, a
+setting or a flag on the topic, is an orchestrator session that runs a loop session per slice
+of the plan. A backlog session triages what comes in, and an inbox takes ideas from
 your phone.
 
 Each repo keeps its own config (`.risa/config.json`: its trunk, branch prefixes, checks,
@@ -97,6 +98,12 @@ every project on the machine pins a release that reads it.
 land: `{ "topic": false, "fixTopic": true, "hotfix": true }`, each on when left out. A project's
 own `codexReview` (the same keys in its config) wins, type by type. A type turned off lands on the
 code skeptic's review instead. Set it only once every project on the machine pins a release that
+reads it: an older one refuses the key.
+
+`builder` says whether new topics and fix topics get one builder session: `{ "default": false }`
+gives them an orchestrator and slices; left out, it is on. A project's own `builder.default`
+wins. It is read as a topic starts and takes no mark off a row; the flag `slices` on a row keeps
+that one topic on slices. Set it only once every project on the machine pins a release that
 reads it: an older one refuses the key.
 
 `usage` sets the dispatcher's usage lines, in percent of each plan window, the same on

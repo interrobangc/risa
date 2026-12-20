@@ -397,6 +397,8 @@ describe("the loader", () => {
     ],
     ["hooks.check", (c) => (c.hooks = { check: 1 }), "hooks.check: must be a command"],
     ["hooks.landPrepare", (c) => (c.hooks = { landPrepare: 1 }), "hooks.landPrepare: must be a command"],
+    ["builder.default", (c) => (c.builder = { default: "no" }), "builder.default: must be"],
+    ["builder", (c) => (c.builder = { fixes: true }), "builder.fixes: unknown key"],
     ["hooks.landCheck", (c) => (c.hooks = { landCheck: ["x"] }), "hooks.landCheck: must be a command"],
     ["hooks", (c) => (c.hooks = { stakUp: "x" }), "hooks.stakUp: unknown key"],
     [

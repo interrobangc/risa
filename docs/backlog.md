@@ -14,7 +14,7 @@ This repo is all tooling, so it files fixes by urgency, not by kind (the user, 2
 
 The fixes topics together hold at most the lane cap - 1 lanes, so one stays for other work. Never file into `fixes-tooling` here: it is retiring. Caretook keeps its own. When unsure between two urgencies, take the lower one; the user moves items up.
 
-**A fix topic as one builder run** (on the user's word): move the fixes into it (`risa backlog set <id> prd=<topic>`), mark it while it isn't running (`risa backlog prd set <topic> flags+=builder`, with `flags-=lander` when it has that one), then lift its hold. One builder takes the waiting fixes as parts and lands them together; `flags-=builder`, while it isn't running, gives the next run back to an orchestrator.
+**A fix topic as one builder run:** its fresh run marks its row `builder` by itself, and one builder takes the waiting fixes as parts and lands them together. One with `lander` stays with the lander until `flags-=lander`. `risa backlog prd set <topic> flags-=builder flags+=slices`, while it isn't running, gives the next run back to an orchestrator; `flags-=builder` alone lasts only until that run opens.
 
 ## Follow-on topics
 

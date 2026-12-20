@@ -46,7 +46,8 @@ export { ARCHIVE, BACKLOG, SECTION };
  * draft: being planned: a planner's start sets it, and only a finished plan (`risa land plan/<topic>`) clears it, so a saved draft never starts;
  * lander: its waves land by code (`risa lander start`, fix-lander), allowed on a standing row only, never beside builder;
  * no-card-wait: the topic's card is asked but its plan does not wait on the answer (the user's word only; changes no state);
- * builder: one session builds the whole topic from a plan in parts, with no slices (the user's word only); on a fix topic's standing row, one builder takes each batch of its waiting fixes, set or taken off only while the topic isn't running.
+ * builder: one session builds the whole topic from a plan in parts, with no slices, set by the topic's start unless a setting or the row says otherwise (sessions/builder-default.ts); on a fix topic's standing row, one builder takes each batch of its waiting fixes, set or taken off by hand only while the topic isn't running;
+ * slices: the topic stays with an orchestrator and slices while builders are the default, never beside builder.
  */
 export const FLAGS = [
   "hold",
@@ -62,6 +63,7 @@ export const FLAGS = [
   "lander",
   "no-card-wait",
   "builder",
+  "slices",
 ];
 /** Flags no longer set or read; `flags-=` still removes them (design, RISA-2677). */
 export const RETIRED_FLAGS = ["design"];
@@ -69,6 +71,8 @@ export const RETIRED_FLAGS = ["design"];
 export const LANDER_STANDING = "lander is for standing topics only";
 /** The refusal of `builder` beside `lander` (setRow): a lander hands waves of slices to code, and a builder cuts none. */
 export const BUILDER_LANDER = "a builder's topic has no slices for a lander to land";
+/** The refusal of `slices` beside `builder` (setRow): each names the other way to build the topic. */
+export const BUILDER_SLICES = "a topic is built by one builder or in slices, never both";
 /** The worked-out states, as `prd list` prints them. */
 export const STATES = ["to-write", "planned", "running", "idle", "hold", "draft", "replan", "done"];
 /** Item statuses that mean "still to do" for a topic (doctor's "waiting items"). */
@@ -366,7 +370,7 @@ const localDate = (d = new Date()): string =>
  * the row held once the pairs are applied, or held before them: on a lift it is
  * the lift's word, kept by the caller, not the row. A hold that stays keeps its reason;
  * clearing the hold clears it. `lander` needs `standing` once the pairs are applied,
- * and `builder` refuses `lander`.
+ * and `builder` refuses `lander` and `slices`.
  */
 export function setRow(row: Row, pairs: string[], opts: { today?: string } = {}): Row {
   const r = { ...row };
@@ -417,6 +421,8 @@ export function setRow(row: Row, pairs: string[], opts: { today?: string } = {})
     );
   if (r.flags.includes("builder") && r.flags.includes("lander"))
     throw new BacklogError(`${BUILDER_LANDER}: take one of the two flags off ${r.topic}`);
+  if (r.flags.includes("builder") && r.flags.includes("slices"))
+    throw new BacklogError(`${BUILDER_SLICES}: take builder or slices off ${r.topic}`);
   if (!r.flags.includes("hold")) {
     // On a lift, why= is the lift's word: the caller's commit carries it, the row doesn't (RISA-1876).
     if (why && !row.flags.includes("hold"))

@@ -18,6 +18,8 @@
 
 **Codex reviews:** `codexReview.{topic,fixTopic,hotfix}` (`false`: off; default on; over the machine's same key): which PRs ask Codex and wait for it. Off: the code skeptic's go lands it. Set it once the pin reads it.
 
+**Builders:** `builder.default` (`false`: new topics and fix topics get an orchestrator and slices; default on; over the machine's same key). Rows already marked keep their builder. Set it once the pin reads it.
+
 **Migrations:** `paths.migrations` (`db/migrations`); land refuses a clash.
 
 **A builder's landing, and a hotfix's through its PR** (`risa check-and-land`): `hooks.landPrepare <worktree> <trunk>` runs after the sync, before the migration and static checks: for what the branch must regenerate or renumber; its changes are committed. `hooks.landCheck <worktree> <trunk>` runs beside the checks and changes nothing. Both run in the main checkout, up to `--wait`; non-zero: nothing lands, its last lines reported.
