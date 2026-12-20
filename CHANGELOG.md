@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.30.0
+
 ### Changes a project may need to act on
 
 - **Four new skills:** every session Risa starts now also has `risa:asking`, `risa:filing`, `risa:sessions` and `risa:release`, which hold the steps the coordinator's, the backlog session's and the other prompts used to repeat; the prompts name each at its moment (`risa doc <name>` prints the same text). A project does nothing, or adds steps of its own with `roles.asking.additions` (also `filing`, `sessions`, `release`), set only once every project on the machine pins a release that has them. (RISA-4692)
