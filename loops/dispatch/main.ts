@@ -361,6 +361,7 @@ import { tick } from "./tick.ts";
 import { dropIntent, keepIntent, signalIntent } from "./watchdog.ts";
 import * as dispatcherService from "./dispatcher-service.ts";
 import { risaBin } from "./autostart.ts";
+import { NO_HAND_OVER, handOver } from "../sessions/hand-over.ts";
 
 // ---- the command line ------------------------------------------------------------
 
@@ -764,6 +765,22 @@ async function main() {
     );
     return;
   }
+  // A backlog session's restart is the live coordinator's: asked for, and nothing stopped (RISA-4701).
+  if (o.restart && !o.dryRun) {
+    const every = o.everySet ? ` --every ${o.every}` : "";
+    const handed = handOver({
+      main: p.main,
+      env: process.env,
+      request: {
+        what: "the dispatcher's restart",
+        text: `Restart the dispatcher. Run: ${toolCmd.prd} dispatch --restart${every}`,
+      },
+    });
+    if (handed !== null) {
+      process.exitCode = handed;
+      return;
+    }
+  }
   // With the service installed, a restart and a plain start go through it: never a loose copy beside it.
   if (
     (o.restart || (!o.service && !o.once && !o.dryRun && o.reexec === null)) &&
@@ -791,6 +808,8 @@ async function main() {
       const child = spawn("bash", ["-c", line], {
         cwd: p.main,
         detached: true,
+        // The caller's mark is this restart's alone: the sessions it opens hand over (RISA-4701).
+        env: { ...process.env, [NO_HAND_OVER]: undefined },
         stdio: ["ignore", out, out],
       });
       child.on("exit", (code: number | null, sig: NodeJS.Signals | null) => {

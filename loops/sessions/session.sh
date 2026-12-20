@@ -670,7 +670,7 @@ case $claude_env in
   *) unset "$claude_env" ;;
 esac
 # Nor an inherited inbox mark (offload-last-hop-4): only a session's own settings give it one.
-unset RISA_SESSION_NAME RISA_SESSION_PID RISA_CONTEXT_HOOK RISA_CONTEXT_LINK RISA_INBOX_ACCEPT
+unset RISA_SESSION_NAME RISA_SESSION_PID RISA_CONTEXT_HOOK RISA_CONTEXT_LINK RISA_INBOX_ACCEPT RISA_NO_HAND_OVER
 # Nor the Claude Code session it was started from (RISA-1187): every shell a
 # claude session runs carries that session's identity (CLAUDECODE,
 # CLAUDE_CODE_SESSION_ID, CLAUDE_CODE_CHILD_SESSION, ...), and a claude started

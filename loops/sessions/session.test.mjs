@@ -290,6 +290,7 @@ describe("session.sh started from inside a Claude Code session (RISA-1187)", () 
       CLAUDE_CONFIG_DIR: "/acct/inherited",
       CLAUDE_CODE_USE_BEDROCK: "1",
       RISA_FLEET_NOTE: "kept",
+      RISA_NO_HAND_OVER: "1",
     };
     for (const kind of ["prd-harbor-docks", "hotfix-trim"]) {
       const r = spawnSync("bash", [join(tool, "loops/sessions/session.sh"), kind, "--", "a prompt"], {
@@ -313,6 +314,8 @@ describe("session.sh started from inside a Claude Code session (RISA-1187)", () 
         "CLAUDE_CODE_CHILD_NOTES_DIR",
         "CLAUDE_PID",
         "CLAUDE_CODE_MESSAGING_TOKEN",
+        // Risa's own call's mark (hand-over.ts): the session's own requests are handed over.
+        "RISA_NO_HAND_OVER",
       ])
         expect(seen[gone], gone).toBeUndefined();
       // The project's account (host.ts), not the parent's; settings and RISA_* pass through.

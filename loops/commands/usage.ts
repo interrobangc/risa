@@ -105,6 +105,7 @@ export function usage(n: Names): string {
                               ${n.backlog} prd set <topic> flags+=hold why="<reason>" holds it with its reason)
     dispatch --restart        stop it (as --stop) and start one on the release the tool's command points to now,
                               in a background tab, keeping its --every and keep-alive state; none running: starts one
+                              (a backlog session's goes to the live coordinator instead, and nothing is restarted here)
     lander state <topic> [--json]   a lander wave (code steps a fix topic's wave): its state, each slice, each open
                               exception with its evidence, the landing, the plan's From the user lines and the
                               endings a wake runs; on another machine's wave its record alone; no wave: exit 1
@@ -144,6 +145,7 @@ export function usage(n: Names): string {
                               (--item <id>: the item's title and notes are the brief when none is given; a done item, or one
                               a live hotfix claimed, refuses; once the session opens, the item is in progress with a note
                               naming this hotfix; a name of the command's own words or not a worktree name refuses)
+                              (a backlog session's --open goes to the live coordinator instead, and nothing is made here)
     prototype <name>          a stackless worktree on review/<name> from the trunk, for a design steered in an outside
                               tool (reused if it exists); prints the opening prompt (risa doc prototype for the rest)
     stack up|down [name]      add or remove a worktree's dev stack (slot, env files, Compose, seed)

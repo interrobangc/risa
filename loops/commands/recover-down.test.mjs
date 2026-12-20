@@ -360,6 +360,8 @@ describe("down and recover with the dispatcher", () => {
       expect(readFileSync(join(state, "dispatch-line"), "utf8").trim()).toBe(
         `${main} ${join(main, "bin/risa")} --no-pin dispatch --restart`,
       );
+      // Risa's own call: never handed to a coordinator (sessions/hand-over.ts).
+      expect(readFileSync(join(state, "dispatch-mark"), "utf8").trim()).toBe("1");
       const started = readFileSync(join(state, "dispatchers"), "utf8").trim().split("\n").at(-1);
       expect(readFileSync(lock(), "utf8").trim()).toBe(started);
       expect(existsSync(record())).toBe(false);

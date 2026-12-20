@@ -1,0 +1,68 @@
+// hand-over.ts: a request that is the live coordinator's, passed to it by the command itself
+// (RISA-4701). `hotfix --open` and `dispatch --restart` ask here first: run by a backlog session
+// (the main one, a named one, a researcher; never a task, whose steps the coordinator gave it)
+// while a coordinator is live on this machine, the request goes to the coordinator's mailbox
+// whole, the caller says so and ends well, and nothing is made.
+//
+// Risa's own callers (the dispatcher, autostart, recovery) set RISA_NO_HAND_OVER=1 on the child
+// they run, since they can carry a backlog session's RISA_SESSION_NAME. It never reaches a
+// session: `dispatch --restart` takes it out of the dispatcher it starts, session.sh unsets it.
+//
+// The front door loads this file on every command, so it loads what it reads only when asked,
+// and who the caller is and the send are hand-over-send.ts's, a child: message.ts can't be required.
+import { spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { toolCmd } from "../config/config.ts";
+
+type Env = Record<string, string | undefined>;
+
+/** Set by Risa's own callers on the command they run: it does its work, whoever's name it inherits. */
+export const NO_HAND_OVER = "RISA_NO_HAND_OVER";
+
+/** ENV for one of Risa's own calls of a command that hands over: marked, so it never does. */
+export const ownCall = (env: Env = process.env): NodeJS.ProcessEnv =>
+  ({ ...env, [NO_HAND_OVER]: "1" }) as NodeJS.ProcessEnv;
+
+/** hand-over-send.ts's exit when the caller isn't one whose requests are handed over. */
+export const NOT_HANDED = 10;
+
+/** What is asked: in a few words, the message in full, and why it can't be sent as it stands (else null). */
+export type Request = { what: string; text: string; refusal?: string | null };
+
+const require = createRequire(import.meta.url);
+// By its URL: a fixture that copies the front door then copies it too (test-loops-files.mjs).
+const LIVE = fileURLToPath(new URL("./coordinator-live.ts", import.meta.url));
+const liveModule = (): typeof import("./coordinator-live.ts") => require(LIVE);
+const sessionsModule = (): typeof import("./sessions.ts") => require("./sessions.ts");
+
+/**
+ * Null when the caller carries on itself; else the exit code, the request sent to the coordinator
+ * (0, queued for a hub that is down included) or not sent (1), and nothing made either way.
+ */
+export function handOver({
+  main,
+  env,
+  request,
+}: {
+  main: string;
+  env: Env;
+  request: Request;
+}): number | null {
+  if (env[NO_HAND_OVER]) return null;
+  const sessions = env.RISA_SESSIONS_DIR || sessionsModule().sessionsDirOf(main);
+  if (!liveModule().coordinatorLiveIn(sessions)) return null;
+  const child = join(dirname(fileURLToPath(import.meta.url)), "hand-over-send.ts");
+  const r = spawnSync(process.execPath, [child, main], {
+    env: { ...env, RISA_SESSIONS_DIR: sessions } as NodeJS.ProcessEnv,
+    input: JSON.stringify(request),
+    stdio: ["pipe", "inherit", "inherit"],
+  });
+  if (r.status === NOT_HANDED) return null;
+  if (r.status === 0) return 0;
+  console.error(
+    `${toolCmd.prd}: ${request.what} is the live coordinator's, and wasn't handed to it: nothing was done`,
+  );
+  return 1;
+}
