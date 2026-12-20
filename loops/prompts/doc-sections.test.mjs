@@ -2,7 +2,7 @@
 // the generic doc's last section (loops/prompts/doc.ts), so a fold-in must not move it.
 import { readdirSync, readFileSync } from "node:fs";
 import { expect, it } from "vitest";
-import { sectionOf } from "./doc.ts";
+import { SKILLS, sectionOf } from "./doc.ts";
 import { LAST_HEADINGS, lastHeading } from "../checks/docs-headings.ts";
 
 const docs = new URL("../docs/", import.meta.url);
@@ -57,7 +57,12 @@ const ADDITIONS_ONLY = ["backlog Fix topics"];
 
 it.each(refs)("$from: $role doc's $section section exists", ({ role, section }) => {
   const inAdditions = ADDITIONS_ONLY.includes(`${role} ${section}`);
-  const file = inAdditions ? new URL(`../../docs/${role}.md`, import.meta.url) : new URL(`${role}.md`, docs);
+  const skill = SKILLS.includes(role);
+  const file = skill
+    ? new URL(`../plugin/skills/${role}/SKILL.md`, import.meta.url)
+    : inAdditions
+      ? new URL(`../../docs/${role}.md`, import.meta.url)
+      : new URL(`${role}.md`, docs);
   const where = inAdditions ? `docs/${role}.md` : `loops/docs/${role}.md`;
   expect(
     sectionOf(readFileSync(file, "utf8"), section),
@@ -98,7 +103,8 @@ it.each(cites)(
 // doc command with no section (`{{prd}} doc hub`) names the
 // file's own role, or it names the one section it needs, or the lines are written in
 // place. A prompt's role by OWN_ROLE, keyed by its name (the
-// shared rules and other builders have none); a handbook's by its file name.
+// shared rules and other builders have none); a handbook's by its file name. A skill is any
+// role's (RISA-4683): it is read whole, at its moment.
 const OWN_ROLE = {
   plan: "planner",
   orchestrator: "orchestrator",
@@ -123,7 +129,9 @@ const wholeIn = (
       const text = readFileSync(new URL(f, dir), "utf8");
       const own = ownRole(promptOf(f));
       return WHOLE.flatMap((re) =>
-        [...text.matchAll(re)].map((m) => ({ from: `${prefix}${f}`, role: m[1], own, pointer: m[0] })),
+        [...text.matchAll(re)]
+          .filter((m) => !SKILLS.includes(m[1]))
+          .map((m) => ({ from: `${prefix}${f}`, role: m[1], own, pointer: m[0] })),
       );
     });
 

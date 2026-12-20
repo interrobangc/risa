@@ -22,7 +22,7 @@ console.log(JSON.stringify({ topic, flags: mode ? mode.split(",") : [], state: "
 `;
 
 const LEAD = "The bullets below run a wave only when the lander doesn't have it";
-const WAVE = ["watch T --wait", "git merge --no-ff", "`risa pr T`", "When the wave is green"];
+const WAVE = ["watch T --wait", "git merge --no-ff"];
 
 /** @type {string} */ let main;
 /** @type {string} */ let root;

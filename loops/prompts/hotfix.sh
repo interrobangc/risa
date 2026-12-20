@@ -24,11 +24,6 @@ else
   # takes its record and mailbox (RISA-2841), so no go could reach it after one.
   section close
 fi
-# A project whose hotfix doc is a replacement (roles.hotfix.replacement) may not carry
-# the generic path's landing rule (RISA-1728): the prompt carries it then.
-if config_get roles.hotfix.replacement >/dev/null 2>&1; then
-  section replaced
-fi
 prefs_section
 [[ -z $fix ]] || {
   section fix

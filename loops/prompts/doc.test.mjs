@@ -348,7 +348,6 @@ describe("the fixture project's roles", () => {
 
   it.each([
     ["loop", "Loop rules"],
-    ["loop", "Hand-off"],
     ["orchestrator", "Models"],
     ["orchestrator", "Recovery"],
     ["planner", "What to ask"],

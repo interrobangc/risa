@@ -51,6 +51,15 @@ import { supersededOf } from "../dispatch/facts.ts";
 const SETTINGS = expect.stringMatching(/^\{.*"disableClaudeAiConnectors":true.*\}$/);
 /** session.sh's allow flag for a backlog-kind session's usual commands, its first argument (RISA-2678). */
 const BACKLOG_ALLOWED = expect.stringMatching(/^--allowedTools=Bash\(risa \*\),/);
+/**
+ * Claude's arguments as the stub wrote them, one a line, without the skills' folder and its allow
+ * rule (RISA-4683), which session.test.mjs checks on its own.
+ */
+const claudeArgs = (/** @type {string} */ text) => {
+  const all = text.split("\n");
+  const at = all.indexOf("--plugin-dir");
+  return all.filter((a, i) => (at < 0 || i < at || i > at + 1) && a !== "--allowedTools=Bash(risa doc *)");
+};
 /** Risa's skeptic agents, after the prompt (asks/skeptic-agents.ts, RISA-2324). */
 const AGENTS = ["--agents", JSON.stringify(skepticAgents())];
 /** The inbox's: its own settings file's low effort too. */
@@ -907,7 +916,7 @@ describe.concurrent("session.sh", () => {
     expect(atStart.command).toBe(`${stub} --permission-mode auto --remote-control prd-t a\\ prompt`);
     expect(atStart).not.toHaveProperty("rotating");
     expect(atStart).not.toHaveProperty("ended");
-    expect(readFileSync(join(state, "args"), "utf8").split("\n")).toEqual([
+    expect(claudeArgs(readFileSync(join(state, "args"), "utf8"))).toEqual([
       "--settings",
       SETTINGS,
       "--permission-mode",
@@ -936,7 +945,7 @@ describe.concurrent("session.sh", () => {
       auto: true,
       managed: true,
     });
-    expect(readFileSync(join(state, "args"), "utf8").split("\n")).toEqual([
+    expect(claudeArgs(readFileSync(join(state, "args"), "utf8"))).toEqual([
       "--settings",
       SETTINGS,
       "--permission-mode",
@@ -1059,7 +1068,7 @@ describe.concurrent("liveness", () => {
 
   it("gives prd and plan sessions the context hook and a hotfix the inbox recorder, whatever it inherited", async (context) => {
     const { state, scripts, record, run } = await setup(context);
-    const argsOf = () => readFileSync(join(state, "args"), "utf8").trim().split("\n");
+    const argsOf = () => claudeArgs(readFileSync(join(state, "args"), "utf8").trim());
     // A prd's and a plan's settings: "records the session at start" and "records --managed" above.
     const inherited = { RISA_SESSION_NAME: "prd-other", RISA_CONTEXT_HOOK: "/elsewhere" };
     expect((await run("sessions/session.sh", ["hotfix-t", "--", "go"], inherited)).status).toBe(0);
@@ -1081,7 +1090,7 @@ describe.concurrent("liveness", () => {
 
   it("gives a backlog session the context hook, a named one too", async (context) => {
     const { state, run } = await setup(context);
-    const argsOf = () => readFileSync(join(state, "args"), "utf8").trim().split("\n");
+    const argsOf = () => claudeArgs(readFileSync(join(state, "args"), "utf8").trim());
     for (const name of ["backlog", "backlog-tax"]) {
       expect((await run("sessions/session.sh", [name, "--", "--model", "opus", "go"])).status).toBe(0);
       expect(argsOf()).toEqual([
@@ -1348,7 +1357,7 @@ describe.concurrent("sessions start through the wrapper", () => {
         .status,
     ).toBe(0);
     expect(record("plan-v")).toMatchObject({ pid: stubPid(), kind: "plan", topic: "v", exit: 0 });
-    const args = readFileSync(join(state, "args"), "utf8").split("\n");
+    const args = claudeArgs(readFileSync(join(state, "args"), "utf8"));
     expect(args.slice(0, 8)).toEqual([
       "--settings",
       SETTINGS,
@@ -1382,7 +1391,7 @@ describe.concurrent("sessions start through the wrapper", () => {
     stubPrompt();
     expect((await run("commands/cli.ts", ["plan", "--model", "sonnet"])).status).toBe(0);
     expect(record("backlog")).toMatchObject({ pid: stubPid(), kind: "backlog", model: "sonnet", exit: 0 });
-    const args = readFileSync(join(state, "args"), "utf8").split("\n");
+    const args = claudeArgs(readFileSync(join(state, "args"), "utf8"));
     expect(args[0]).toEqual(BACKLOG_ALLOWED);
     expect(args.slice(3, 8)).toEqual(["--permission-mode", "auto", "--model", "sonnet", "--remote-control"]);
     // Its display name carries an admiral; the record stays backlog and remembers it.
@@ -1403,7 +1412,7 @@ describe.concurrent("sessions start through the wrapper", () => {
     const captain = record("backlog").remote;
     expect(ADMIRALS).toContain(captain);
     expect(captain).not.toBe(last);
-    const args = readFileSync(join(state, "args"), "utf8").split("\n");
+    const args = claudeArgs(readFileSync(join(state, "args"), "utf8"));
     expect(args[args.indexOf("--remote-control") + 1]).toBe(shown("backlog", "backlog", captain));
   });
 
@@ -1473,7 +1482,7 @@ describe.concurrent("sessions start through the wrapper", () => {
     });
     // After its settings (the inbox keys, offload-last-hop-4), a fresh hotfix leads with the
     // conversation id it records (RISA-1186).
-    const all = readFileSync(join(state, "args"), "utf8").split("\n");
+    const all = claudeArgs(readFileSync(join(state, "args"), "utf8"));
     expect(all[0]).toBe("--settings");
     expect(all.slice(2, 10)).toEqual([
       "--session-id",
@@ -1584,7 +1593,7 @@ describe.concurrent("the inbox session", () => {
       managed: false,
       exit: 0,
     });
-    const args = first.args.split("\n");
+    const args = claudeArgs(first.args);
     // One settings file, and it is the one holding the context hook and the effort.
     expect(args.filter((a) => a === "--settings")).toHaveLength(1);
     expect(args.slice(0, 8)).toEqual([

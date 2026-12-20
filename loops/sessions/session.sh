@@ -694,6 +694,18 @@ elif ! $headless; then
     export RISA_CONTEXT_LINK=$risa_link
   fi
 fi
+# Risa's own skills (loops/plugin, RISA-4683): a Claude Code plugin folder in this release, so
+# claude lists and opens risa:landing and the rest with no file in the project's repo. Each skill
+# runs `risa doc <skill> --extras` as it opens, for the project's added steps (doc.ts), which
+# claude refuses, or leaves unrun, without an allow rule: that one read-only command is allowed
+# for this session alone (the user, 2026-12-19: "Allow risa doc only"), as the backlog's are
+# below (its `risa *` covers it). A background resume keeps the launch's flags and takes none;
+# a Codex session has no skills and reads the same text with `risa doc <skill>`.
+if ! $plain && ! $resume && ! $codex; then
+  [[ $kind == backlog ]] || set -- "--allowedTools=Bash(risa doc *)" "$@"
+  set -- --plugin-dir "$bin/plugin" "$@"
+fi
+
 # The settings as JSON (claude --settings takes it as is): the hooks above, and what a
 # managed session drops of Claude Code's unused load (host.ts dropsFor, RISA-1323).
 if [[ -n $settings ]] && ! $headless; then set -- --settings "$settings" "$@"; fi

@@ -187,7 +187,7 @@ describe("session.sh names the session for the outside", () => {
     // A fresh hotfix leads with the conversation id it records (RISA-1186), after its settings
     // (the inbox keys, offload-last-hop-4).
     expect(eq.args.slice(0, 1)).toEqual(["--settings"]);
-    expect(eq.args.slice(2)).toEqual([
+    expect(eq.args.slice(eq.args.indexOf("--session-id"))).toEqual([
       "--session-id",
       record("hotfix-trim").session,
       "--permission-mode",
