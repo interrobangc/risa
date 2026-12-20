@@ -278,17 +278,24 @@ function stateIn(body: string | null | undefined): CodeReview | null {
   }
 }
 
+/** Codex's receipts: a comment when it found nothing, a PR review when it has findings. */
+const receipts = (pr: PullRequest): { at: string; body: string }[] =>
+  [
+    ...nodes(pr.comments).map((c) => ({ author: c.author, at: c.createdAt, body: c.body })),
+    ...nodes(pr.reviews).map((r) => ({ author: r.author, at: r.submittedAt, body: r.body })),
+  ]
+    .filter((r) => isCodex(r.author?.login) && RECEIPT.test(r.body ?? ""))
+    .map((r) => ({ at: String(r.at ?? ""), body: String(r.body) }));
+
 /**
  * The commit (CODE's own or the PR's head) that Codex's newest receipt names, when the receipt
  * is newer than the summary's last update (SINCE), else null: Codex can post the receipt and
  * never move its summary off "running" (RISA-4718).
  */
 function receiptPast(pr: PullRequest, code: CodeReview, since: string): string | null {
-  const last = nodes(pr.comments)
-    .filter(
-      (c) => isCodex(c.author?.login) && RECEIPT.test(c.body ?? "") && String(c.createdAt ?? "") > since,
-    )
-    .toSorted((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))
+  const last = receipts(pr)
+    .filter((r) => r.at > since)
+    .toSorted((a, b) => a.at.localeCompare(b.at))
     .at(-1);
   const named = RECEIPT_COMMIT.exec(last?.body ?? "")?.[1]?.toLowerCase();
   if (!named) return null;
@@ -361,9 +368,7 @@ function headVerdictAt(pr: PullRequest, summary: Summary | null): string | null 
   if (!pr.headRefOid || reviewedCommit(pr, summary) !== pr.headRefOid) return null;
   const times = [
     summary?.updatedAt,
-    ...nodes(pr.comments)
-      .filter((c) => isCodex(c.author?.login) && RECEIPT.test(c.body ?? ""))
-      .map((c) => c.createdAt),
+    ...receipts(pr).map((r) => r.at),
     ...nodes(pr.reactions)
       .filter((r) => r.content === "THUMBS_UP" && isCodex(r.user?.login))
       .map((r) => r.createdAt),

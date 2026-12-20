@@ -349,6 +349,16 @@ describe("codex-review verdict", () => {
     const open = stuck(FIXED, "2026-11-21T05:01:00Z");
     open.reviewThreads = fixture("findings").reviewThreads;
     expect(verdict(open).state).toBe("findings");
+    // A review with findings has its receipt in the PR review, not in a comment.
+    const found = fixture("findings");
+    const at = "2026-11-21T05:00:00Z";
+    const summary = found.comments.nodes.find((c) => c.body.includes("codex-review-state"));
+    summary.body = `<!-- codex-review-state:v1 {"code_review":{"commit_sha":"${FIRST}","status":"running"}} -->`;
+    summary.updatedAt = at;
+    found.reactions.nodes = [];
+    expect(verdict(found).state).toBe("waiting");
+    found.reviews.nodes[0].submittedAt = "2026-11-21T05:01:00Z";
+    expect(verdict(found)).toMatchObject({ state: "findings", reviewedSha: FIRST });
   });
 
   it("accepts the full GraphQL response as well as the pullRequest node", () => {
