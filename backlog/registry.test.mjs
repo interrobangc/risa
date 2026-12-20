@@ -476,14 +476,22 @@ describe("the archive's rows", () => {
 });
 
 describe("the builder flag (RISA-4686)", () => {
-  it("sets and clears, and is refused beside standing, whichever comes second", () => {
+  it("sets and clears, on a standing row too (RISA-4689)", () => {
     const plain = row("lamp", { flags: ["alone"] });
     const marked = reg.setRow(plain, ["flags+=builder"]);
     expect(marked.flags).toEqual(["alone", "builder"]);
     expect(reg.setRow(marked, ["flags-=builder"])).toEqual(plain);
-    expect(() => reg.setRow(marked, ["flags+=standing"])).toThrow(reg.BUILDER_STANDING);
-    expect(() => reg.setRow(row("lamp", { flags: ["standing"] }), ["flags+=builder"])).toThrow(
-      reg.BUILDER_STANDING,
-    );
+    const standing = row("fixes-lamp", { flags: ["standing"] });
+    const fixes = reg.setRow(standing, ["flags+=builder"]);
+    expect(fixes.flags).toEqual(["standing", "builder"]);
+    expect(reg.setRow(fixes, ["flags-=builder"])).toEqual(standing);
+  });
+
+  it("is refused beside lander, whichever comes second, and takes its place in one call", () => {
+    const lander = row("fixes-lamp", { flags: ["standing", "lander"] });
+    expect(() => reg.setRow(lander, ["flags+=builder"])).toThrow(reg.BUILDER_LANDER);
+    const fixes = row("fixes-lamp", { flags: ["standing", "builder"] });
+    expect(() => reg.setRow(fixes, ["flags+=lander"])).toThrow(reg.BUILDER_LANDER);
+    expect(reg.setRow(lander, ["flags-=lander", "flags+=builder"]).flags).toEqual(["standing", "builder"]);
   });
 });
