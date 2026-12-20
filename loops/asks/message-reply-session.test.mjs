@@ -14,7 +14,7 @@ import { cloneName } from "../../backlog/inbox-store-read.ts";
 import { storeFor } from "../../backlog/inbox-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { HOMES_FILE } from "../fleet/home.ts";
-import { callerSession } from "./message.ts";
+import { callerSession } from "../sessions/caller-session.ts";
 import { ownMailbox, sessionMailbox } from "./messages.ts";
 import {
   fileHere,

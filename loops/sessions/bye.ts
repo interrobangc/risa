@@ -104,6 +104,14 @@ const CONTEXT_HOOK =
 const HARNESS_GIT =
   /\s-c\s+exec 3<&0;\s*"\$@" & watcher=\$!;.*\bkill \$stopper\s+\S+\s+(?:\S*\/)?git(?:\s|$)/;
 
+/** The risa call that is a shell's whole command, up to its words (SESSION_WATCHER). */
+const RISA_CALL = String.raw`(?:\s-c\s+|&&\s+eval\s+')(?:cd\s+[^\s;&|<>']+\s+&&\s+)?(?:[^\s;&|<>']*\/)?risa`;
+/** What may follow it: redirects, then `&` or `& disown`. */
+const CALL_END = String.raw`(?:\s+\d?>>?\s*[^\s;&|<>']+|\s+2>&1)*(?:\s*&(?:\s*disown)?)?\s*(?:$|')`;
+
+/** A shell running the session's one wait, `risa wait any` (sessions/wait-any.ts): its listener, as below. */
+const ONE_WAIT = new RegExp(String.raw`${RISA_CALL}\s+wait\s+any(?:\s+--timeout\s+\d+)?${CALL_END}`);
+
 /**
  * A shell running the session's own watcher, `risa tend --watch` or `risa asks --watch`
  * (sessions/tend.ts, asks/ask.ts; either word order), the session's long-running listener and
@@ -113,11 +121,11 @@ const HARNESS_GIT =
  * another subcommand or another program's `--watch` still counts as a job.
  */
 const SESSION_WATCHER = new RegExp(
-  String.raw`(?:\s-c\s+|&&\s+eval\s+')(?:cd\s+[^\s;&|<>']+\s+&&\s+)?(?:[^\s;&|<>']*\/)?risa` +
+  RISA_CALL +
     String.raw`(?=(?:\s+--?[\w-]+)*\s+(?:tend|asks)(?=[\s&']|$))` +
     String.raw`(?=(?:\s+(?:tend|asks|--?[\w-]+))*?\s+--watch(?=[\s&']|$))` +
     String.raw`(?:\s+(?:tend|asks|--?[\w-]+))+` +
-    String.raw`(?:\s+\d?>>?\s*[^\s;&|<>']+|\s+2>&1)*(?:\s*&(?:\s*disown)?)?\s*(?:$|')`,
+    CALL_END,
 );
 
 /** Exit code when something is open. */
@@ -427,7 +435,8 @@ export function jobsOf(
         SHELL.test(row.args.split(/\s+/)[0]) &&
         !CONTEXT_HOOK.test(row.args) &&
         !HARNESS_GIT.test(row.args) &&
-        !SESSION_WATCHER.test(row.args),
+        !SESSION_WATCHER.test(row.args) &&
+        !ONE_WAIT.test(row.args),
     )
     .map(([pid, row]) => ({ pid, args: row.args }));
 }

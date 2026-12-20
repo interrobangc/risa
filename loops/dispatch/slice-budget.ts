@@ -157,8 +157,8 @@ export function isDevServer(entry: unknown) {
   return serves.length > 0 && steps.every((s) => serves.includes(s) || SETUP.test(s));
 }
 
-/** The session's mail wait (`risa messages --wait`, or `pnpm prd messages --wait`), bare. */
-const MAIL = /^(?:risa|pnpm\s+prd)\s+messages(?:\s+\S+)*\s+--wait(?:\s|$)/;
+/** The session's mail wait (`risa messages --wait`, or `pnpm prd messages --wait`), bare; or its one wait, `wait any`. */
+const MAIL = /^(?:risa|pnpm\s+prd)\s+(?:messages(?:\s+\S+)*\s+--wait|wait\s+any)(?:\s|$)/;
 
 /**
  * Whether a background entry is the session's mail wait, which the headless brief keeps

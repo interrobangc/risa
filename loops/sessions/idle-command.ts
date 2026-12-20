@@ -28,6 +28,8 @@ const WAITS = [
   new RegExp(
     `${NODE}loops/(?:asks/|sessions/)?(?:message|ask|watch|tend)\\.(?:ts|mjs)\\s(?:.*\\s)?--(?:wait|watch)\\b`,
   ),
+  // The one wait (its children are waits too).
+  new RegExp(`${NODE}loops/sessions/wait-any\\.ts\\b`),
   // CI, and a landing or review, which wait on it.
   new RegExp(`${NODE}ci/ci\\.mjs\\b`),
   new RegExp(`${SHELL}landing/(?:land|pr|review)\\.sh\\b`),

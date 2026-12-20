@@ -55,7 +55,7 @@ import { dirname, join } from "node:path";
 import { DRAIN_CALL_MS, QueueFull, drain, find, hasUnfiled, newKey, put } from "./asks-queue.ts";
 import { CONFIG_NAME, configIn, loadConfig, storeNameOf } from "../config/config.ts";
 import { hubCall } from "../store/hub.ts";
-import { defaultHub, hubEnv, thisMachine } from "../store/live-backend.ts";
+import { defaultHub, hereHub, hubEnv, thisMachine } from "../store/live-backend.ts";
 
 export class AskError extends Error {}
 
@@ -575,6 +575,12 @@ function sendOwn(dir: string, record: any, { env, hub }: { env: Env; hub?: HubCa
   return { ...record, id: renumbered[0]?.to ?? record.id, machine };
 }
 
+/** A hub row as the store hands it: the ask with its filing machine. */
+const storedRow = (row: any): Stored => ({
+  ask: { ...row.ask, machine: row.machine },
+  archived: Boolean(row.archived),
+});
+
 const toIso = (at: number | undefined) => (at === undefined ? undefined : new Date(at).toISOString());
 
 /**
@@ -595,11 +601,7 @@ function hubStore(
     if (entry?.refused != null) throw new AskError(`${id} was refused by the hub: ${entry.refused}`);
     return entry;
   };
-  /** A row as the store hands it: the ask with its filing machine. */
-  const stored = (row: any): Stored => ({
-    ask: { ...row.ask, machine: row.machine },
-    archived: Boolean(row.archived),
-  });
+  const stored = storedRow;
   /** The document a row keeps: the ask without the machine (its own column). */
   const docOf = (ask: any) => {
     const { machine: _m, archived: _a, ...doc } = ask;
@@ -717,6 +719,22 @@ export function storeFor(
     hub: hub ?? storeHooks.hub ?? defaultHub(env),
     limited: limitedCall(env, hub),
   });
+}
+
+/**
+ * storeFor's list in this process: on the hub one async call, no Node started for it. For a
+ * loop that lists again and again (sessions/wait-any.ts).
+ */
+export async function listStored(
+  dir: string,
+  { archived = false, env = process.env }: { archived?: boolean; env?: Env } = {},
+): Promise<Stored[]> {
+  if (!onHub(dir)) return storeFor(dir, { env }).list({ archived });
+  const rows = await hereHub(env as NodeJS.ProcessEnv)("asks.list", {
+    project: asksProjectOf(dir, env),
+    archived,
+  });
+  return rows.map(storedRow);
 }
 
 /**

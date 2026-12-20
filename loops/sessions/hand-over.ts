@@ -9,7 +9,7 @@
 // session: `dispatch --restart` takes it out of the dispatcher it starts, session.sh unsets it.
 //
 // The front door loads this file on every command, so it loads what it reads only when asked,
-// and who the caller is and the send are hand-over-send.ts's, a child: message.ts can't be required.
+// and the send is a child (hand-over-send.ts): asks/message.ts can't be required.
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
@@ -25,17 +25,24 @@ export const NO_HAND_OVER = "RISA_NO_HAND_OVER";
 export const ownCall = (env: Env = process.env): NodeJS.ProcessEnv =>
   ({ ...env, [NO_HAND_OVER]: "1" }) as NodeJS.ProcessEnv;
 
-/** hand-over-send.ts's exit when the caller isn't one whose requests are handed over. */
-export const NOT_HANDED = 10;
-
 /** What is asked: in a few words, the message in full, and why it can't be sent as it stands (else null). */
 export type Request = { what: string; text: string; refusal?: string | null };
 
 const require = createRequire(import.meta.url);
-// By its URL: a fixture that copies the front door then copies it too (test-loops-files.mjs).
+// By their URLs: a fixture that copies the front door then copies them too (test-loops-files.mjs).
 const LIVE = fileURLToPath(new URL("./coordinator-live.ts", import.meta.url));
+const CALLER = fileURLToPath(new URL("./caller-session.ts", import.meta.url));
 const liveModule = (): typeof import("./coordinator-live.ts") => require(LIVE);
+const callerModule = (): typeof import("./caller-session.ts") => require(CALLER);
 const sessionsModule = (): typeof import("./sessions.ts") => require("./sessions.ts");
+
+/** The caller's session when it is a live coordinator's to act for, by the records in DIR; else null. */
+function askingSession(main: string, env: Env, dir: string): string | null {
+  if (!liveModule().coordinatorLiveIn(dir)) return null;
+  const name = callerModule().callerSession(main, env);
+  const record = name ? sessionsModule().readRecord(dir, name) : null;
+  return record?.kind === "backlog" && record.role !== "task" ? name : null;
+}
 
 /**
  * Null when the caller carries on itself; else the exit code, the request sent to the coordinator
@@ -51,16 +58,24 @@ export function handOver({
   request: Request;
 }): number | null {
   if (env[NO_HAND_OVER]) return null;
-  const sessions = env.RISA_SESSIONS_DIR || sessionsModule().sessionsDirOf(main);
-  if (!liveModule().coordinatorLiveIn(sessions)) return null;
+  const session = askingSession(main, env, env.RISA_SESSIONS_DIR || sessionsModule().sessionsDirOf(main));
+  if (!session) return null;
+  if (request.refusal) {
+    console.error(`${toolCmd.prd}: ${request.refusal}`);
+    return 1;
+  }
   const child = join(dirname(fileURLToPath(import.meta.url)), "hand-over-send.ts");
-  const r = spawnSync(process.execPath, [child, main], {
-    env: { ...env, RISA_SESSIONS_DIR: sessions } as NodeJS.ProcessEnv,
-    input: JSON.stringify(request),
+  const r = spawnSync(process.execPath, [child, main, session], {
+    env: env as NodeJS.ProcessEnv,
+    input: request.text,
     stdio: ["pipe", "inherit", "inherit"],
   });
-  if (r.status === NOT_HANDED) return null;
-  if (r.status === 0) return 0;
+  if (r.status === 0) {
+    console.log(
+      `Handed to the live coordinator: ${request.what}. Nothing was done here; it does it and answers you.`,
+    );
+    return 0;
+  }
   console.error(
     `${toolCmd.prd}: ${request.what} is the live coordinator's, and wasn't handed to it: nothing was done`,
   );

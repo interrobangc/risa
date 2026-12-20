@@ -994,6 +994,9 @@ describe("the go-between (asks-relay)", () => {
     const r = fileAs("prd-demo");
     expect(lines(r)[1]).toBe(RELAY_LINE);
     expect(stored("a1").push).toBe("go-between");
+    // The one wait runs the watch.
+    beat(process.pid, ["cd /r && risa wait any"]);
+    expect(goBetweenSays()).toBe("live\n");
     // Its watch gone (another background command, then none): none; the asker pushes.
     beat(process.pid, ["risa messages --wait"]);
     expect(goBetweenSays()).toBe("none\n");

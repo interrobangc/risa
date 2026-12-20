@@ -165,6 +165,8 @@ export interface AskInput {
   topic: string;
   text: string;
   session?: string | null;
+  /** The session that filed it, by name (sessions/caller-session.ts): the one wait's key. */
+  asker?: string | null;
   options?: string[];
   recommended?: string | null;
   defaults?: boolean;
@@ -284,6 +286,7 @@ export function createAsk(
     topic,
     text,
     session = null,
+    asker = null,
     options = [],
     recommended = null,
     defaults = false,
@@ -322,6 +325,7 @@ export function createAsk(
   const base = {
     kind,
     session,
+    ...(asker ? { asker } : {}),
     topic,
     text,
     options,

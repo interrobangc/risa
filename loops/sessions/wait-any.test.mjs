@@ -1,0 +1,336 @@
+// A session's one wait (wait-any.ts, RISA-4702), run as a session runs it, over its real child
+// waits, on a project of files: an asks folder, a jobs folder and the sessions' mailboxes. Each case
+// files, answers, sends or ends something and reads what the wait printed and how it exited.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { answerAsk, createAsk, dismissAsk, getAsk } from "../asks/asks.ts";
+import { backlogMailbox, createMessage, ownMailbox, sessionMailbox } from "../asks/messages.ts";
+import { recordVerdict } from "../asks/skeptics.ts";
+import { writeRecord } from "../dispatch/job.ts";
+import "../test-support/config-fixture.mjs";
+import { liveProcess } from "../test-support/mailbox-fixture.ts";
+import { scaledWait } from "../test-support/test-limits.mjs";
+import { alive, runGroup, runShort, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { HEARD_MS } from "./wait-any.ts";
+
+vi.setConfig({ testTimeout: scaledWait(60_000) });
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const CLI = join(HERE, "wait-any.ts");
+const ASK = join(HERE, "../asks/ask.ts");
+const DAY = 86_400_000;
+const ago = (/** @type {number} */ ms) => new Date(Date.now() - ms).toISOString();
+
+/** @type {string} */ let main;
+/** @type {string} */ let asks;
+/** @type {Record<string, string | undefined>} */ let env;
+
+beforeEach(() => {
+  main = testTempDir("wait-any-");
+  asks = join(main, ".loops/.asks");
+  for (const d of [".asks", ".sessions", ".jobs"]) mkdirSync(join(main, ".loops", d), { recursive: true });
+  runShort("git", ["init", "-q", main]);
+  env = {
+    ...process.env,
+    HOME: join(main, "home"),
+    RISA_ASKS_DIR: asks,
+    RISA_SKEPTIC_DIR: join(main, ".loops/.skeptic"),
+    RISA_SESSIONS_DIR: join(main, ".loops/.sessions"),
+    RISA_JOBS_DIR: join(main, ".loops/.jobs"),
+    RISA_MESSAGES_WATCH: "off",
+    RISA_SESSION_NAME: "prd-demo",
+    RISA_SESSION: "",
+    RISA_ASK_POLL: "0.2",
+    RISA_JOB_POLL_MS: "200",
+    RISA_MESSAGES_POLL_MS: "200",
+    RISA_WAIT_ANY_POLL_MS: "300",
+  };
+  session("prd-demo", "prd");
+});
+
+const session = (/** @type {string} */ name, /** @type {string} */ kind, started = ago(0)) =>
+  writeFileSync(
+    join(main, ".loops/.sessions", `${name}.json`),
+    JSON.stringify({ pid: process.pid, kind, started }),
+  );
+const question = (/** @type {object} */ extra = {}) =>
+  createAsk(asks, {
+    kind: "question",
+    topic: "demo",
+    text: "Keep the old column?",
+    options: ["keep", "drop"],
+    asker: "prd-demo",
+    ...extra,
+  }).id;
+const box = (/** @type {string} */ name) =>
+  sessionMailbox(main, name, /** @type {NodeJS.ProcessEnv} */ (env));
+const send = (/** @type {string} */ text, dir = box("prd-demo")) =>
+  createMessage(dir, { from: { project: "sample", machine: "here", session: "tender" }, to: "sample", text });
+/** A job of OWNER's: running under a live process, or with EXTRA's end. */
+const job = (/** @type {string} */ id, /** @type {object} */ extra = {}, owner = "prd-demo") => {
+  const checkout = runShort("git", ["rev-parse", "--show-toplevel"], { cwd: main, encoding: "utf8" });
+  const runnerPid = liveProcess().pid;
+  const record = { id, label: "the suite", cmd: ["true"], cwd: main, owner, started: ago(60_000), runnerPid };
+  const dir = join(main, ".loops/.jobs");
+  const full = { ...record, checkout: String(checkout.stdout).trim(), state: "running" };
+  writeFileSync(join(dir, `${id}.log`), "first line\nthe last line\n");
+  writeRecord(dir, { ...full, ...extra });
+  return () =>
+    writeRecord(dir, { ...full, state: "failed", exit: 4, ended: new Date().toISOString(), ...extra });
+};
+/** A job's good end, now. */
+const ended = () => ({ state: "done", exit: 0, ended: ago(0) });
+
+/** `wait any` started as NAME: its output so far, its exit, and the child waits it runs. */
+const start = (name = "prd-demo", /** @type {string[]} */ args = [], /** @type {object} */ extra = {}) => {
+  const child = spawnGroup(process.execPath, [CLI, "--main", main, ...args], {
+    cwd: main,
+    env: { ...env, RISA_SESSION_NAME: name, ...extra },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const w = { child, out: "", exit: new Promise((r) => child.on("close", (code) => r(code))) };
+  child.stdout?.on("data", (d) => (w.out += d));
+  child.stderr?.on("data", (d) => (w.out += d));
+  return w;
+};
+/** A whole wait, ended by what is there already or SECS. */
+const wait = async (name = "prd-demo", secs = 4, /** @type {object} */ extra = {}) => {
+  const w = start(name, ["--timeout", String(scaledWait(secs * 1000) / 1000)], extra);
+  return { code: await w.exit, out: w.out };
+};
+/** The pids under PID. */
+const under = (/** @type {number} */ pid) =>
+  String(runShort("ps", ["-axo", "pid=,ppid="], { encoding: "utf8" }).stdout)
+    .split("\n")
+    .map((l) => l.trim().split(/\s+/).map(Number))
+    .filter(([, ppid]) => ppid === pid)
+    .map(([p]) => /** @type {number} */ (p));
+const children = async (/** @type {number} */ pid, /** @type {number} */ n) => {
+  await vi.waitFor(() => expect(under(pid).length).toBeGreaterThanOrEqual(n), {
+    timeout: scaledWait(15_000),
+    interval: 50,
+  });
+  return under(pid);
+};
+const ready = (/** @type {ReturnType<typeof start>} */ w, /** @type {number} */ n) =>
+  children(Number(w.child.pid), n);
+
+describe("what ends it", () => {
+  it("an answer, a message and a job's end each do, alone and by name", async () => {
+    const id = question();
+    let w = start();
+    await ready(w, 2);
+    answerAsk(asks, id, "1");
+    expect(await w.exit, w.out).toBe(0);
+    expect(w.out).toContain(id);
+    expect(w.out).toContain("keep");
+
+    w = start();
+    await ready(w, 1);
+    send("the wave landed");
+    expect(await w.exit, w.out).toBe(0);
+    expect(w.out).toContain("the wave landed");
+    expect(w.out).not.toContain(id);
+
+    const end = job("demo-1");
+    w = start();
+    await ready(w, 2);
+    end();
+    expect(await w.exit, w.out).toBe(0);
+    expect(w.out).toMatch(/demo-1.*exit 4/);
+    expect(w.out).toContain("the last line");
+  });
+
+  it("two that came before it started are both told, once only", async () => {
+    const id = question();
+    answerAsk(asks, id, "drop");
+    job("demo-1", ended());
+    const { code, out } = await wait();
+    expect(code, out).toBe(0);
+    expect(out).toContain(id);
+    expect(out).toContain("demo-1");
+    expect((await wait("prd-demo", 2)).code).toBe(75);
+  });
+
+  it("a question filed after it started is waited on", async () => {
+    const w = start();
+    await ready(w, 1);
+    const id = question();
+    await ready(w, 2);
+    answerAsk(asks, id, "keep");
+    expect(await w.exit, w.out).toBe(0);
+    expect(w.out).toContain(id);
+  });
+
+  it("a later session of the name is told what the one before it wasn't", async () => {
+    const id = question();
+    expect((await wait("prd-demo", 2)).code).toBe(75);
+    answerAsk(asks, id, "keep");
+    session("prd-demo", "prd", new Date(Date.now() + 1000).toISOString());
+    const { code, out } = await wait();
+    expect(code, out).toBe(0);
+    expect(out).toContain(id);
+  });
+
+  it("a message that comes as it stops for an answer is told by it or by the next wait", async () => {
+    for (const delay of [0, 60, 150]) {
+      const id = question();
+      const w = start();
+      await ready(w, 2);
+      answerAsk(asks, id, "keep");
+      await new Promise((r) => setTimeout(r, delay));
+      send(`message after ${delay}`);
+      expect(await w.exit, w.out).toBe(0);
+      const told = w.out.includes(`message after ${delay}`) ? w.out : (await wait()).out;
+      expect(told).toContain(`message after ${delay}`);
+    }
+  });
+
+  it("a due default is applied and told", async () => {
+    const id = question({ recommended: "keep", defaults: true, waitMin: 0.01 });
+    const { code, out } = await wait();
+    expect(code, out).toBe(0);
+    expect(out).toContain("defaulted");
+    expect(getAsk(asks, id)?.answer).toBe("keep");
+  });
+
+  it("the asker's own push is told, and the next wait waits on the question again", async () => {
+    const id = question({ push: "go-between" });
+    const { code, out } = await wait("prd-demo", 4, { RISA_ASK_RELAY_MIN: "0" });
+    expect(code, out).toBe(0);
+    expect(out).toContain("PushNotification");
+    const w = start();
+    await ready(w, 2);
+    answerAsk(asks, id, "keep");
+    expect(await w.exit, w.out).toBe(0);
+    expect(w.out).toContain(id);
+  });
+
+  it("a dismissed question and a failed job are each told once", async () => {
+    const id = question();
+    dismissAsk(asks, id);
+    job("demo-1", { ...ended(), state: "failed", exit: 7 });
+    const { code, out } = await wait();
+    expect(code, out).toBe(0);
+    expect(out).toContain(`${id} was dismissed`);
+    expect(out).toMatch(/demo-1.*exit 7/);
+    expect((await wait("prd-demo", 2)).code).toBe(75);
+  });
+});
+
+describe("what doesn't", () => {
+  it("another session's question or job, and a question a skeptic decided", async () => {
+    answerAsk(asks, question({ asker: "prd-other" }), "keep");
+    job("other-1", ended(), "prd-other");
+    question({ chose: "keep", skeptic: { id: "s1", verdict: "decide", why: "cheap" } });
+    expect((await wait("prd-demo", 2)).code).toBe(75);
+  });
+
+  it("an answer over 7 days old, or from before the first wait's session", async () => {
+    const old = Date.now() - HEARD_MS - DAY;
+    const id = question({ now: old });
+    answerAsk(asks, id, "keep", { now: old });
+    const before = question({ now: Date.now() - DAY });
+    answerAsk(asks, before, "keep", { now: Date.now() - DAY });
+    expect((await wait("prd-demo", 2)).code).toBe(75);
+    // With the file there from long ago, only the age keeps the old one out.
+    const file = join(main, ".loops/.waits/prd-demo.json");
+    const heard = JSON.parse(readFileSync(file, "utf8"));
+    writeFileSync(file, JSON.stringify({ ...heard, since: ago(30 * DAY) }));
+    const { out } = await wait();
+    expect(out).toContain(before);
+    expect(out).not.toContain(`${id},`);
+  });
+});
+
+describe("whose questions", () => {
+  it.each([
+    ["coordinator", "coordinator", []],
+    ["backlog", "backlog", []],
+    ["hotfix-trim", "hotfix", ["--here-session", "prd-hotfix-trim"]],
+  ])("%s's own, filed with no --session, ends its wait", async (name, kind, here) => {
+    session(name, kind);
+    const text = "Trim the last row?";
+    const skeptic = recordVerdict(String(env.RISA_SKEPTIC_DIR), {
+      ...{ kind: "ask", verdict: "ask", why: "the user's call", topic: "demo" },
+      ...{ question: text, offers: ["trim", "keep"], askerClass: "waits" },
+    }).id;
+    const options = ["--option", "trim", "--option", "keep", "--waits", "--skeptic", skeptic];
+    const filed = runGroup(
+      process.execPath,
+      [ASK, "ask", "--topic", "demo", "--question", text, ...options, ...here],
+      { cwd: main, encoding: "utf8", env: { ...env, RISA_SESSION_NAME: name, PATH: "/usr/bin:/bin" } },
+    );
+    expect(filed.status, String(filed.stderr)).toBe(0);
+    const id = String(filed.stdout).split("\n")[0] ?? "";
+    answerAsk(asks, id, "trim");
+    const { code, out } = await wait(name);
+    expect(code, out).toBe(0);
+    expect(out).toContain(id);
+  });
+
+  it("the main backlog session's wait ends on another session's question to relay, and on its own mail", async () => {
+    session("backlog", "backlog");
+    const w = start("backlog");
+    await ready(w, 2);
+    // Its watch seeds on what stands as it starts.
+    await new Promise((r) => setTimeout(r, scaledWait(1500)));
+    const id = question({ asker: "prd-other", push: "go-between" });
+    expect(await w.exit, w.out).toBe(0);
+    expect(w.out).toContain(id);
+    send("a word for the backlog", backlogMailbox(main));
+    expect((await wait("backlog")).out).toContain("a word for the backlog");
+    expect(ownMailbox(main)).toBeTruthy();
+  });
+});
+
+describe("how it ends", () => {
+  it.each([
+    ["a signal", 143],
+    ["the timeout", 75],
+  ])("%s leaves no child running, and nothing recorded", async (how, code) => {
+    const id = question();
+    const w = start("prd-demo", how === "the timeout" ? ["--timeout", "3"] : []);
+    const kids = await ready(w, 2);
+    if (how === "a signal") process.kill(Number(w.child.pid), "SIGTERM");
+    expect(await w.exit, w.out).toBe(code);
+    expect(kids.filter(alive)).toEqual([]);
+    answerAsk(asks, id, "keep");
+    expect((await wait()).out).toContain(id);
+  });
+
+  it("its shell's end ends it and its children", async () => {
+    question();
+    const shell = spawnGroup("sh", ["-c", `"${process.execPath}" "${CLI}" --main "${main}" & sleep 600`], {
+      cwd: main,
+      env,
+      stdio: "ignore",
+    });
+    /** @type {number[]} */ let kids = [];
+    /** @type {number | undefined} */ let pid;
+    await vi.waitFor(
+      () => {
+        pid = under(Number(shell.pid)).find((p) => under(p).length >= 2);
+        expect(pid).toBeTruthy();
+        kids = under(Number(pid));
+      },
+      { timeout: scaledWait(15_000), interval: 100 },
+    );
+    process.kill(Number(shell.pid), "SIGKILL");
+    await vi.waitFor(() => expect([Number(pid), ...kids].filter(alive)).toEqual([]), {
+      timeout: scaledWait(15_000),
+      interval: 100,
+    });
+  });
+
+  it("an ended session's wait stops with 3, and a shell with no session is refused", async () => {
+    writeFileSync(
+      join(main, ".loops/.sessions/prd-demo.json"),
+      JSON.stringify({ pid: process.pid, kind: "prd", started: ago(1000), ended: ago(0) }),
+    );
+    expect((await wait()).code).toBe(3);
+    expect((await wait("")).code).toBe(1);
+  });
+});

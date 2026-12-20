@@ -112,7 +112,7 @@ const PRD_COMMAND =
 
 /** Whether a command's arguments ("watch x --wait") are a wait a rotation may cut. */
 const isWait = (rest: string) =>
-  /^\s*(?:ask|messages?)\s+--wait\b/.test(rest) || /^\s*watch\b[^;&|]*\s--wait\b/.test(rest);
+  /^\s*(?:(?:ask|messages?)\s+--wait|wait\s+any)\b/.test(rest) || /^\s*watch\b[^;&|]*\s--wait\b/.test(rest);
 
 /**
  * Whether a command line runs a `risa`, `prd` or `backlog` command that a rotation must not

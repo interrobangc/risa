@@ -226,6 +226,7 @@ import { entries as queueEntries, hubOut } from "./asks-queue.ts";
 import { prdRows, secondCard } from "./card-gate.ts";
 import { loadConfig, toolCmd } from "../config/config.ts";
 import { waitAsk, watchAsks } from "./asks-listen.ts";
+import { callerSession } from "../sessions/caller-session.ts";
 import { COORDINATOR, coordinatorLiveIn } from "../sessions/coordinator-live.ts";
 import { notify, runBounded } from "../config/host.ts";
 import { machineFlavor } from "../sessions/captain.ts";
@@ -523,6 +524,11 @@ async function ask(argv: string[]) {
   const record = createAsk(dir, {
     ...input,
     session,
+    // Who waits on it (sessions/wait-any.ts): the dispatcher's own sessions' is the dispatcher's.
+    asker:
+      kind === "question" && !DISPATCHER_SESSIONS.includes(session ?? "")
+        ? callerSession(factsPaths(dir).main, process.env)
+        : null,
     skeptic,
     push: relayed ? "go-between" : headless ? "dispatcher" : null,
     ...(tender ? { for: "tender" } : {}),
@@ -716,7 +722,7 @@ function gatherSessions(dir: string, names?: string[]): SessionFact[] {
 /**
  * Whether a go-between attends: live by its record (asks.ts goBetweenLive) and, when its
  * session's own heartbeat (its record's pid, no subagent's) is known, keeping a background
- * command that runs `asks --watch` (RISA-2218). No heartbeat under its pid (a fresh
+ * command that runs `asks --watch` (RISA-2218), or the one wait, which runs it (`wait any`). No heartbeat under its pid (a fresh
  * session, an earlier pid's, a fixture): live by its record alone.
  */
 function goBetweenAttending(dir: string, sessions: SessionFact[]): boolean {
@@ -730,7 +736,7 @@ function goBetweenAttending(dir: string, sessions: SessionFact[]): boolean {
   if (!beats.length) return true;
   return beats.some((r: any) =>
     Object.values(r.background ?? {}).some(
-      (b: any) => typeof b?.command === "string" && b.command.includes("asks --watch"),
+      (b: any) => typeof b?.command === "string" && /\basks --watch\b|\bwait any\b/.test(b.command),
     ),
   );
 }
