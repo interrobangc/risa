@@ -163,6 +163,22 @@ export const jobKey = (
 ) => `job-${what}:${fold(labelOf(record))}`;
 
 /**
+ * Whether the tick starts R again under its id once its runner is lost (and its command's
+ * group dead): a waiting job, a wait not asked to stop, or a `rearm` command not yet
+ * re-armed. The one rule, the one wait's too (sessions/wait-any.ts).
+ */
+export function comesBack(r: {
+  state?: string;
+  watch?: { stopAsked?: unknown } | null;
+  kind?: string;
+  rearm?: boolean;
+  rearmed?: unknown;
+}): boolean {
+  if (r.watch) return !r.watch.stopAsked;
+  return r.state === "waiting" || Boolean(r.kind !== "agent" && r.rearm && !r.rearmed);
+}
+
+/**
  * What the tick does, one action a job: `rearm` a waiting job whose runner is gone; a
  * lost (running, runner gone) `rearm` job not yet re-armed whose command's group is
  * dead; `stop-lost` a lost `agent` job not yet reported (whether or not its side session
@@ -215,7 +231,8 @@ export function tickActions(
       continue;
     }
     if (r.state === "waiting") {
-      if (!held(r)) actions.push({ type: "rearm", id: r.id, why: "its runner was gone while it waited" });
+      if (comesBack(r) && !held(r))
+        actions.push({ type: "rearm", id: r.id, why: "its runner was gone while it waited" });
       continue;
     }
     const groupLive = groupAlive(r);
@@ -227,7 +244,7 @@ export function tickActions(
           why: `its runner is gone but its poll (group ${r.pid}) still runs`,
           ...(r.watch.reapAt ? { hard: true } : {}),
         });
-      else actions.push({ type: "rearm", id: r.id, why: "a wait whose runner was gone" });
+      else if (comesBack(r)) actions.push({ type: "rearm", id: r.id, why: "a wait whose runner was gone" });
       continue;
     }
     const started = Date.parse(r.rearmedAt ?? r.started ?? "");
@@ -243,7 +260,7 @@ export function tickActions(
         });
       continue;
     }
-    if (r.rearm && !r.rearmed && !groupLive) {
+    if (comesBack(r) && !groupLive) {
       actions.push({ type: "rearm", id: r.id, why: "lost (its runner and command were gone)" });
       continue;
     }

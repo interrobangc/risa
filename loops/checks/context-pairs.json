@@ -72,7 +72,7 @@
     "sessions -> commands": 19,
     "sessions -> config": 64,
     "sessions -> cost": 5,
-    "sessions -> dispatch": 22,
+    "sessions -> dispatch": 23,
     "sessions -> fleet": 4,
     "sessions -> landing": 9,
     "sessions -> prompts": 8,

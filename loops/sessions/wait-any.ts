@@ -43,6 +43,7 @@ import {
   waitExitOf,
 } from "../dispatch/job.ts";
 import type { JobRecord } from "../dispatch/job.ts";
+import { comesBack } from "../dispatch/job-tick.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { callerSession } from "./caller-session.ts";
 import { isSessionName, readRecord, sessionsDirOf } from "./sessions.ts";
@@ -145,10 +146,6 @@ async function questions({ session, asksDir, env, unheard }: Scan, all: boolean)
   return [...queued, ...filed];
 }
 
-/** Whether a lost job is the dispatcher's tick's to start again under its id (job-tick.ts), so not over. */
-const comesBack = (r: JobRecord): boolean =>
-  r.watch ? !r.watch.stopAsked : r.state === "waiting" || Boolean(r.rearm && !r.rearmed);
-
 /** Whether a job is over: ended, its follow-up with it, or lost for good. */
 const jobOver = (r: JobRecord): boolean => {
   const state = jobState(r, runnerAlive(r));
@@ -214,11 +211,15 @@ async function stop(children: Child[]): Promise<void> {
   );
 }
 
-/** Whether an ended job's child told nothing because the job is to come back, or its record is gone. */
-function leftJob({ thing, done }: Child, jobDir: string): boolean {
+/** Whether an ended job's child told nothing because the job was lost and is to come back, or has. */
+function leftJob({ thing, done, code }: Child, jobDir: string): boolean {
   if (thing.kind !== "job" || !done) return false;
   const record = readJob(jobDir, thing.ids[0] as string);
-  return !record || (!jobOver(record) && Boolean(record.watch || record.rearm || record.at));
+  if (!record || jobOver(record) || !(comesBack(record) || record.rearmedAt)) return false;
+  console.error(
+    `wait any: ${thing.title} lost its runner (its wait: exit ${code}); it is waited on again once the dispatcher restarts it`,
+  );
+  return true;
 }
 
 /** What an ended child told, or null when it told nothing (stopped in time, or failed). */
