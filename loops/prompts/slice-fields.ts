@@ -312,15 +312,29 @@ export function lineAnchors(text: string) {
   return found.sort((a, b) => a.at - b.at).map((f) => f.text);
 }
 
+/** The kind the first Slice or Part table of a plan's _Status_ is headed, or null with none. */
+function statusKind(lines: string[], heads: ReturnType<typeof headingsOf>): UnitKind | null {
+  const from = lines.findIndex((l, i) => heads[i] && /^## Status\s*$/.test(l));
+  if (from < 0) return null;
+  for (let i = from + 1; i < lines.length && !(heads[i] && heads[i]!.level <= 2); i++) {
+    const head = /^\s*\|\s*(slice|part)\s*\|/i.exec(lines[i]!);
+    if (head) return head[1]!.toLowerCase() as UnitKind;
+  }
+  return null;
+}
+
 /**
  * What a plan is cut into: `part` when it has a `Part <n>` heading and no `Slice <n>`
- * one (a builder topic's plan), else `slice`. A fenced line is no heading.
+ * one (a builder topic's plan), else `slice`. With both (a fix topic's, whose landed slices'
+ * sections stayed when a builder took over), its _Status_ table's kind (RISA-4722). A fenced
+ * line is no heading.
  */
 export function planKind(planText: string): UnitKind {
   const lines = planText.split(/\r?\n/);
   const heads = headingsOf(lines);
   const has = (kind: UnitKind) => lines.some((l, i) => heads[i] && HEADINGS[kind].test(l));
-  return !has("slice") && has("part") ? "part" : "slice";
+  if (!has("part")) return "slice";
+  return has("slice") ? (statusKind(lines, heads) ?? "slice") : "part";
 }
 
 /**

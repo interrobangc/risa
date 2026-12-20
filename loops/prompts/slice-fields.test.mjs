@@ -380,11 +380,18 @@ describe("a plan of parts (RISA-4686)", () => {
     expect([...mergedSlices([begun])]).toEqual([]);
   });
 
-  it("reads its slices only, when a plan has both headings", () => {
+  // RISA-4722: a fix topic's landed slices hid the parts of the builder that took it over.
+  it("with both headings goes by its Status table, and by its slices with none", () => {
     const both = `${parts}\n## Slice 7: Glass\n\nSeven.\n`;
-    expect(planKind(both)).toBe("slice");
-    expect(sliceSections(both).map((s) => [s.n, s.kind])).toEqual([[7, "slice"]]);
-    expect(sliceRows(both)).toEqual([]);
+    expect(planKind(both)).toBe("part");
+    expect(sliceSections(both).map((s) => [s.n, s.kind])).toEqual([
+      [1, "part"],
+      [2, "part"],
+    ]);
+    expect(sliceRows(both).map((r) => r.slice)).toEqual([1, 2]);
+    const slices = both.replace("| Part |", "| Slice |");
+    expect(sliceSections(slices).map((s) => [s.n, s.kind])).toEqual([[7, "slice"]]);
+    expect(planKind(both.replace("## Status", "## Trimmed"))).toBe("slice");
   });
 
   it("takes no Part heading in a fence for one", () => {
