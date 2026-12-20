@@ -10,11 +10,9 @@ for a in "${@:3}"; do
     *) echo "plan takes --auto and ${backlog_id_prefix}<n> ids, not $a" >&2; exit 1 ;;
   esac
 done
-# The project's preferences, when it keeps them, are read before exploring.
 # With inbox.planning on, the worktree's copy is pulled from the store (commands/new.sh): a rule
 # written there is kept by saving it back, never by a commit.
 if [[ -n $prefs_doc ]]; then
-  switch preferences
   [[ $(config_get inbox.planning 2>/dev/null || true) != true ]] || switch preferences-saved
 fi
 # The plan's one review pass (skeptic-placement, PRD _The planner's flow_): on Fable for a

@@ -26,6 +26,7 @@ import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
 import { jobsDir as jobsDirOf, readRecords as readJobRecords, runnerAlive } from "./job.ts";
 import { standingIdleWhy } from "../landing/land-idle.ts";
 import { briefProblem } from "../sessions/rotate.ts";
+import { ownCall } from "../sessions/hand-over.ts";
 import { START_GRACE_MS, TENDER_KIND, COORDINATOR_KIND, keepAnswerAction } from "./keep-alive.ts";
 import { createNotice } from "../asks/notices.ts";
 import { claudeName } from "../config/host.ts";
@@ -737,6 +738,7 @@ export function openHotfix(
   const brief = h.brief ? [h.brief] : [];
   const r = run(door as string, [...doorArgs, "hotfix", h.name, ...item, "--by", h.by, "--open", ...brief], {
     cwd: p.main,
+    env: ownCall(),
     timeout: SETUP_TIMEOUT_MS,
   });
   out(

@@ -263,7 +263,7 @@ describe("the backlog session's wait on its own folder", () => {
       const ended = await w.exited;
       expect([ended.status, ended.stdout]).toEqual([143, ""]);
       expect(ended.stderr).toMatch(
-        /^messages: .*SIGTERM at \d{4}-\S+Z \(pid \d+, parent pid \d+, session backlog\).*messages --wait\)\n$/,
+        /^messages: .*SIGTERM at \d{4}-\S+Z \(pid \d+, parent pid \d+, session backlog\).*wait any\)\n$/,
       );
       expect(readFileSync(log, "utf8")).toBe(`started\n${ended.stderr}`);
       expect((await listHere(s.own))[0].deliveredAt).toBeNull();

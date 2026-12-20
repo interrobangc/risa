@@ -36,7 +36,7 @@ Your prompt says what you may ask and whether anyone watches your tab. Decide th
    - **exit 3:** nothing is filed, and the skeptic wants other wording. Correct the question, then run the same command with `--reworded <id>` in place of `--evidence <file>`: no second skeptic reads it.
    - **exit 1:** nothing is filed. A refusal names its fix; with no verdict (a failed run, the time limit), run it once more.
 
-**What silence means** is said on every question with a recommendation. `--defaults`: with no answer in 30 minutes the tool takes your recommendation, and `--wait` prints it like any answer. `--waits`: it waits however long it takes. Always `--waits` for money (a paid service too), data loss or a change to existing data, a live deploy (staging or production), a destructive step (deleting unmerged work, a forced push), a new dependency, and compliance; and when unsure. The skeptic never decides one of those. The tool takes a default, never you.
+**What silence means** is said on every question with a recommendation. `--defaults`: with no answer in 30 minutes the tool takes your recommendation, and your wait prints it like any answer. `--waits`: it waits however long it takes. Always `--waits` for money (a paid service too), data loss or a change to existing data, a live deploy (staging or production), a destructive step (deleting unmerged work, a forced push), a new dependency, and compliance; and when unsure. The skeptic never decides one of those. The tool takes a default, never you.
 
 **How blocking it is:** `--blocks now` (you stop until it is answered; the default), `soon` (a later step stops on it) or `no` (you carry on either way).
 
@@ -45,8 +45,8 @@ Your prompt says what you may ask and whether anyone watches your tab. Decide th
 ## Once it is filed
 
 1. **Push only the line it printed for that.** "Now send a PushNotification: …" means call the PushNotification tool yourself with that line. Printed that another session relays or pushes it: send none.
-2. **Wait in the background,** with no `--timeout`: `risa ask --wait <id>`. Go on with what doesn't depend on the answer; you're woken when it prints.
-3. **It exits 76** when nobody relayed the question in time: send the push line it printed, then run `--wait <id>` again.
+2. **Your one wait brings the answer:** keep `risa wait any` running in the background, with no `--timeout`, and go on with what doesn't depend on the answer. A slice, a task or a helper agent waits on the question alone: `risa ask --wait <id>`, in the background.
+3. **It prints a push line** when nobody relayed the question in time: send it, then start the wait again.
 4. **The user answers in your session instead:** record it with `risa answer <id> "<reply>"`.
 
 ## A report is not a question
@@ -55,7 +55,7 @@ Your prompt says what you may ask and whether anyone watches your tab. Decide th
 
 ## Passing on another session's question
 
-For the main backlog session, through which the other sessions' questions reach the user. When `risa asks --watch` exits, start it again and read `risa asks --relay`. Take each question it lists through these steps:
+For the main backlog session, through which the other sessions' questions reach the user. Your one wait (`risa wait any`) ends on each: start it again and read `risa asks --relay`. Take each question it lists through these steps:
 
 1. **Settle it only when** it isn't marked for the user **and** the user's recorded words settle it (the preferences, `risa fleet prefs`, an earlier answer of theirs, the item's notes): `risa answer <id> "<option>" --settled`. It is refused on a marked question (a card, one that waits, one already relayed or pushed): relay that one. Tell the user of each settle in one line: the id, the option, and the words that settle it, quoted with their source. It is listed for their veto.
 2. **Relay the rest verbatim** in AskUserQuestion: its text, its options in their order, the recommendation marked. A card, or any long text the pick rests on, goes first in a message of its own (_In the tab_). One that blocks now goes at once; batch the others into your next poll.

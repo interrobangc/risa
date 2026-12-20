@@ -1164,37 +1164,3 @@ describe("hotfix", () => {
     expect(text).not.toMatch(/hotfix\/<name>|\{\{hotfix\}\}/);
   });
 });
-
-describe("the preferences in the hotfix prompt (RISA-1679); the orchestrator's come from its start digest", () => {
-  const ARGS = { "hotfix (user)": HOTFIX_ARGS };
-  const PROMPTS = Object.fromEntries(
-    Object.entries(ARGS).map(([kind, args]) => [
-      kind,
-      (/** @type {Record<string, string>} */ env) => rendered(args, env),
-    ]),
-  );
-  const planningEnv = () =>
-    configEnv("prefs-planning", (c) => (c.inbox = { repo: join(root, "store.git"), planning: true }));
-  const noneEnv = () => configEnv("prefs-none", (c) => delete c.paths.preferences);
-  beforeAll(() =>
-    warm(
-      Object.values(ARGS).flatMap((args) => [want(args), want(args, planningEnv()), want(args, noneEnv())]),
-    ),
-  );
-
-  it("each names the preferences doc, or `prefs show` with inbox.planning on, and none with no doc configured", () => {
-    const doc = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8")).paths.preferences;
-    const planning = planningEnv();
-    const none = noneEnv();
-    for (const [kind, render] of Object.entries(PROMPTS)) {
-      const named = render({});
-      expect(named.sections, kind).toContain("prefs-doc");
-      expect(named.out, kind).toContain(doc);
-      const stored = render(planning);
-      expect(stored.sections, kind).toContain("prefs-store");
-      expect(stored.out, kind).toContain("`pnpm backlog prefs show`");
-      expect(stored.out, kind).not.toContain(doc);
-      for (const s of ["prefs-doc", "prefs-store"]) expect(render(none).sections, kind).not.toContain(s);
-    }
-  });
-});

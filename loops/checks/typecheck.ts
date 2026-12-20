@@ -169,7 +169,7 @@ export function typecheck(
   if (failing.length) {
     const n = failing.length;
     lines.push(
-      `typecheck: ${n} file${n === 1 ? "" : "s"} fail: fix the types (checkJsSkip only shrinks; see AGENTS.md, Checks)`,
+      `typecheck: ${n} file${n === 1 ? "" : "s"} fail: fix the types (checkJsSkip only shrinks; see docs/check.md)`,
     );
     return { lines, code: 1 };
   }

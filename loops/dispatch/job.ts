@@ -67,7 +67,7 @@
 //                                          worktree; a `cmd` condition runs in the declaring
 //                                          worktree: poll --cwd); a live twin (same condition,
 //                                          role, note and worktree) starts nothing. Prints the id, then the
-//                                          `risa job wait <id>` line to run in the background
+//                                          line naming the wait to run in the background
 //   risa job watch --stop-for <session>    stops each live wait that tells SESSION (`prd-<topic>`,
 //                                          `plan-<topic>`, `backlog`); prints its line per wait
 //   risa job watch --stop-from <worktree>  stops each live wait declared in WORKTREE (its
@@ -1473,6 +1473,13 @@ export function runTimeout(args: string[]): { rest: string[]; timeout: string | 
   return { rest: [...rest, ...args.slice(i)], timeout };
 }
 
+/** Whether the caller keeps the one wait (sessions/wait-words.ts); never where only the job modules are copied. */
+function oneWait(env: Record<string, string | undefined>, cwd: string): boolean {
+  const file = fileURLToPath(new URL("../sessions/wait-words.ts", import.meta.url));
+  if (!existsSync(file)) return false;
+  return (require(file) as typeof import("../sessions/wait-words.ts")).keepsOneWait(env, cwd);
+}
+
 /** The CLI: returns the exit code (wait's own; else 0). */
 export function job(
   argv: string[],
@@ -1487,6 +1494,7 @@ export function job(
       const { id, attached } = startOrAttach(args, env, cwd);
       if (attached) err(attachedLine(id));
       out(`${id}\n`);
+      if (oneWait(env, cwd)) err("run `risa wait any` in the background");
       return 0;
     }
     case "agent":
@@ -1508,7 +1516,7 @@ export function job(
       }
       const { id, attached } = startWatch(args, env, cwd);
       if (attached) err(attachedLine(id));
-      out(`${id}\nrun \`risa job wait ${id}\` in the background\n`);
+      out(`${id}\nrun \`risa ${oneWait(env, cwd) ? "wait any" : `job wait ${id}`}\` in the background\n`);
       return 0;
     }
     case "wait":

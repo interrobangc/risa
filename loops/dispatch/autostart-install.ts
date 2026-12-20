@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { basename, dirname, join } from "node:path";
 import { toolCmd } from "../config/config.ts";
 import { pinTarget } from "../landing/pin.ts";
+import { ownCall } from "../sessions/hand-over.ts";
 import * as dispatcherService from "./dispatcher-service.ts";
 // lock-holder.ts, not state.ts: state.ts reaches the whole dispatcher and the front door (RISA-4173)
 import { lockHolder, pathsOf, readStateFile, stopHolder, updateStateFile } from "./lock-holder.ts";
@@ -22,7 +23,7 @@ function restartDispatcher(main: string, env: NodeJS.ProcessEnv, every: number |
     ["-c", `${toolCmd.prd} dispatch --restart${every ? ` --every ${every}` : ""}`],
     {
       cwd: main,
-      env,
+      env: ownCall(env),
       stdio: "inherit",
     },
   );

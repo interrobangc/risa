@@ -27,6 +27,7 @@ const NODE_STUBS = [
   "loops/asks/ask.ts",
   "loops/asks/notice.ts",
   "loops/asks/skeptic.ts",
+  "loops/sessions/wait-any.ts",
   "loops/sessions/watch.ts",
   "loops/dispatch/queue.ts",
   "loops/store/status-trim.ts",
@@ -278,6 +279,8 @@ add({ fx: "noplans", args: ["anchors", "x"], place: "main", note: "no paths.plan
 // wait: a kind, none, a flag first.
 add({ fx: "base", args: ["wait"], place: "main" });
 add({ fx: "base", args: ["wait", "--json"], place: "main" });
+// The session's one wait is a program of its own.
+add({ fx: "base", args: ["wait", "any", "--timeout", "5"], place: "topic" });
 
 // The work switch.
 for (const cmd of ["queue", "slice"])
@@ -435,7 +438,10 @@ function want(/** @type {Case} */ c) {
       ],
       {},
     ],
-    wait: () => [["wait", ...(given ? rest : ["check", ...rest])], {}],
+    wait: () =>
+      rest[0] === "any"
+        ? [["--main", repo, ...rest.slice(1)], asks]
+        : [["wait", ...(given ? rest : ["check", ...rest])], {}],
     queue: () => [work ? rest : null, {}],
     slice: () => [work ? ["slice", ...rest] : null, {}],
   }[cmd]();
@@ -454,7 +460,7 @@ function want(/** @type {Case} */ c) {
   });
   return {
     code: 0,
-    file: `${top}/loops/${/** @type {Record<string, string>} */ (PROGRAM)[cmd]}`,
+    file: `${top}/loops/${rest[0] === "any" ? "sessions/wait-any.ts" : /** @type {Record<string, string>} */ (PROGRAM)[cmd]}`,
     args,
     pwd: place.gone ? "<root>" : cwd,
     env: {

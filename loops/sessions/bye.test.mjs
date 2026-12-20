@@ -333,10 +333,15 @@ describe("the verdict", () => {
       [510, { ppid: 100, args: harness("risa tend --watch && rm -rf x") }],
       [511, { ppid: 100, args: "bash -c echo risa asks --watch" }],
       [512, { ppid: 100, args: "bash -c notrisa tend --watch" }],
+      [513, { ppid: 100, args: harness("cd /r/.loops/w && risa wait any --timeout 600") }],
+      [514, { ppid: 100, args: harness("risa wait any && rm -rf x") }],
+      [515, { ppid: 100, args: "bash -c risa wait check" }],
     ]);
 
-  it("counts no session watcher (`risa tend --watch`, `risa asks --watch`) as a job, but any other shell, chain or --watch still counts (RISA-1768)", () => {
-    expect(jobsOf(watcherTable(), 100).map((j) => j.pid)).toEqual([506, 507, 508, 509, 510, 511, 512]);
+  it("counts no session watcher (`risa tend --watch`, `risa asks --watch`, `risa wait any`) as a job, but any other shell, chain or --watch still counts (RISA-1768)", () => {
+    expect(jobsOf(watcherTable(), 100).map((j) => j.pid)).toEqual([
+      506, 507, 508, 509, 510, 511, 512, 514, 515,
+    ]);
   });
 
   it("finds nothing open for a session holding only its tend watcher, and the job open beside a sleep (RISA-1768)", () => {

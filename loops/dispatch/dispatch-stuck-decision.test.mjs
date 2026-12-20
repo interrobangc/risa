@@ -71,6 +71,10 @@ describe("the stuck decision", () => {
       expect(onlyWaits(w)).toBe(true);
     expect(onlyWaits("risa watch x --json")).toBe(false);
     expect(onlyWaits("risa slice x 3")).toBe(false);
+    expect(onlyWaits("risa wait any && pnpm test")).toBe(false);
+    expect(onlyWaits("bash -c 'risa wait any;'")).toBe(true);
+    expect(onlyWaits("bash -c 'risa wait any; pnpm test'")).toBe(false);
+    expect(onlyWaits("zsh -c eval 'risa wait any' < /dev/null && pwd")).toBe(true);
     const loop = `for n in 1 2 3; do risa slice x "$n"; done`;
     const beats = [own({ background: { t1: { command: loop, at: ago(40), taskId: "b1" } } })];
     // Claude Code's shell re-quotes it under a wrapper shell under the session.

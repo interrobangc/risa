@@ -145,9 +145,10 @@ export function stuckAnswer(answer: string | null | undefined, idle = false): "r
   return a === STUCK_OPTIONS[0] || /^(1|rotate)\b/.test(a) ? "rotate" : "leave";
 }
 
-const WAIT = /(?:\bprd(?:\.sh)?|\brisa|\bcli\.ts)\s+(?:watch|ask|messages)\b[^;&|]*\s--wait\b/;
+const WAIT =
+  /(?:\bprd(?:\.sh)?|\brisa|\bcli\.ts)\s+(?:(?:watch|ask|messages)\b[^;&|]*\s--wait\b|wait\s+any\b(?![^'"]*(?:&&|;)\s*[^\s'"]))/;
 
-/** Whether a command only waits (`watch … --wait`, `ask … --wait`, `messages … --wait`). */
+/** Whether a command only waits (`watch … --wait`, `ask … --wait`, `messages … --wait`, `wait any`). */
 export const onlyWaits = (command: string | null | undefined) => WAIT.test(command ?? "");
 
 /** Whether a process command line is a tool or backlog command that isn't only a wait. */

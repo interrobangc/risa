@@ -674,6 +674,7 @@ describe("a hung background command (RISA-4641)", () => {
       `node ${loops}/asks/message.ts messages --wait --main /fixture`,
       `node ${loops}/asks/ask.ts ask --wait a1`,
       `node ${loops}/sessions/watch.ts topic --wait`,
+      `node ${loops}/sessions/wait-any.ts --main /fixture`,
       "node /fixture/releases/v1.0.0/ci/ci.mjs run unit --wait",
       "gh run watch 12",
       `bash ${loops}/lease.sh wait check`,

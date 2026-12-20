@@ -1,0 +1,260 @@
+// A backlog session's hotfix and dispatcher restart, handed to the live coordinator (hand-over.ts,
+// RISA-4701): the two real commands in a throwaway project with session records, its hub out of
+// reach, so a message sent waits signed in the machine's outbox, read here. new.sh, session.sh and
+// prompt.sh are stubs (the worktree's folder, a log of the start), the running dispatcher a process
+// holding the lock, and the tool's command a stub that records the dispatcher it would start.
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { storeFor } from "../../backlog/inbox-store-write.ts";
+import { entries, outboxDir } from "../asks/outbox.ts";
+import { MAX_TEXT } from "../asks/messages.ts";
+import { HOMES_FILE } from "../fleet/home.ts";
+import { MARKER_FILE, markerText } from "../store/live-backend.ts";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { liveProcess } from "../test-support/mailbox-fixture.ts";
+import { copyBacklog } from "../test-support/test-backlog-files.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { NO_HAND_OVER } from "./hand-over.ts";
+
+vi.setConfig({ testTimeout: scaledWait(90_000), hookTimeout: scaledWait(90_000) });
+
+const SCRIPTS = {
+  "loops/commands/new.sh": 'mkdir -p "$LOOPS/hotfix-$2"',
+  "loops/sessions/session.sh": 'echo "$1" >> "$LOG/started"',
+  "loops/prompt.sh": "echo prompt",
+  // The tool's command (`pnpm prd dispatch …`): what starts the new dispatcher, and its environment's mark.
+  "bin/pnpm": 'echo "$* mark=${RISA_NO_HAND_OVER-unset}" >> "$LOG/dispatcher"\nexit 3',
+};
+
+/** @type {string} */ let root;
+/** @type {string} */ let main;
+/** @type {string} */ let loops;
+/** @type {string} */ let log;
+/** @type {Record<string, string | undefined>} */ let env;
+
+beforeAll(() => {
+  root = tempDir("hand-over-");
+  main = join(root, "sample");
+  loops = join(main, ".loops");
+  log = join(root, "log");
+  const remote = join(root, "store.git");
+  runGroup("git", ["init", "-q", "--bare", "-b", "main", remote]);
+  runGroup("git", ["init", "-q", "-b", "dev", main]);
+  copyLoops(main, {
+    roots: ["cli", "launch"]
+      .map((f) => `loops/commands/${f}.ts`)
+      .concat([
+        "loops/dispatch.mjs",
+        "loops/dispatch/steps.ts",
+        "loops/sessions/hand-over-send.ts",
+        "loops/sessions/sessions.ts",
+      ]),
+    extra: ["shared/lib.sh", "backlog-config.sh"],
+  });
+  copyBacklog(main);
+  for (const [file, text] of Object.entries(SCRIPTS)) {
+    mkdirSync(join(main, file, ".."), { recursive: true });
+    writeFileSync(join(main, file), `#!/usr/bin/env bash\n${text}\n`);
+    chmodSync(join(main, file), 0o755);
+  }
+  const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+  writeFileSync(
+    join(main, "risa.json"),
+    JSON.stringify({ ...fixture, name: "sample", inbox: { repo: remote } }),
+  );
+  mkdirSync(join(main, "plans"));
+  writeFileSync(
+    join(main, "plans/backlog.md"),
+    "# Backlog\n\n## Items\n\n### B-1 · bug · Widget export drops the last row\n\n- status: triaged\n- prd: fixes-urgent\n- owner:\n- commit:\n",
+  );
+  const machine = join(root, "machine.json");
+  writeFileSync(machine, JSON.stringify({ repos: [{ path: main }] }));
+  env = {
+    ...process.env,
+    GIT_AUTHOR_NAME: "Fleet Test",
+    GIT_AUTHOR_EMAIL: "fleet@example.invalid",
+    GIT_COMMITTER_NAME: "Fleet Test",
+    GIT_COMMITTER_EMAIL: "fleet@example.invalid",
+    PATH: `${join(main, "bin")}:${process.env.PATH}`,
+    HOME: join(root, "home"),
+    LOOPS: loops,
+    LOG: log,
+    RISA_MAIN: main,
+    RISA_CONFIG: join(main, "risa.json"),
+    RISA_MACHINE_CONFIG: machine,
+    RISA_MACHINE_NAME: "alpha",
+    RISA_MACHINE_KEY: join(root, "alpha.key"),
+    RISA_INBOX_STORE: join(root, "clones"),
+    // Nothing listens on port 1: a send waits in the outbox.
+    RISA_HUB_URL: "postgres://fleet:secret@127.0.0.1:1/fleet",
+    RISA_DISPATCH_START_SECS: "2",
+    RISA_SESSIONS_DIR: "",
+    RISA_OPEN_HERE: "",
+  };
+  writeFileSync(join(main, ".gitignore"), ".loops/\n");
+  for (const args of [
+    ["add", "."],
+    ["commit", "-q", "-m", "chore: init"],
+  ])
+    expect(runGroup("git", args, { cwd: main, env }).status).toBe(0);
+  const store = storeFor(remote, { env });
+  const quiet = { log: () => {} };
+  const homes = { sample: { machine: "alpha", since: "2026-12-01T10:00:00Z" } };
+  store.write(HOMES_FILE, () => `${JSON.stringify(homes)}\n`, "homes", quiet);
+  store.write(MARKER_FILE, () => markerText(["messages"]), "marker", quiet);
+});
+
+const outbox = () => outboxDir(/** @type {NodeJS.ProcessEnv} */ (env));
+
+beforeEach(() => {
+  for (const dir of [loops, log, outbox()]) rmSync(dir, { recursive: true, force: true });
+  mkdirSync(join(loops, ".sessions"), { recursive: true });
+  mkdirSync(log);
+});
+
+/** A live session's record. */
+const record = (/** @type {string} */ name, /** @type {string} */ kind, extra = {}) =>
+  writeFileSync(
+    join(loops, ".sessions", `${name}.json`),
+    JSON.stringify({ pid: liveProcess().pid, kind, started: new Date().toISOString(), ...extra }),
+  );
+const run = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ extra = {}) => {
+  const r = runGroup(process.execPath, args, { cwd: main, encoding: "utf8", env: { ...env, ...extra } });
+  return { status: r.status, out: `${r.stdout}${r.stderr}` };
+};
+const hotfix = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ extra = {}) =>
+  run([join(main, "loops/commands/cli.ts"), "hotfix", "x", ...args], extra);
+const restart = (/** @type {Record<string, string>} */ extra = {}, /** @type {string[]} */ args = []) =>
+  run([join(main, "loops/dispatch.mjs"), "--restart", ...args], extra);
+const as = (/** @type {string} */ name) => ({ RISA_SESSION_NAME: name });
+const sent = () => (existsSync(outbox()) ? entries({ dir: outbox() }) : []);
+const logged = (/** @type {string} */ file) =>
+  existsSync(join(log, file)) ? readFileSync(join(log, file), "utf8") : "";
+const item = () => readFileSync(join(main, "plans/backlog.md"), "utf8");
+
+/** A process holding the dispatcher's lock; its pid. */
+const holder = () => {
+  const { pid } = liveProcess();
+  writeFileSync(join(loops, ".dispatch.lock"), `${pid}\n`);
+  return pid;
+};
+const runs = (/** @type {number} */ pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+describe("with a coordinator live", () => {
+  beforeEach(() => record("coordinator", "coordinator"));
+
+  it("a backlog session's hotfix --open is one message to it, and makes nothing", () => {
+    record("backlog", "backlog");
+    const before = item();
+    const r = hotfix(["--item", "B-1", "--model", "sonnet", "--open", "Keep the last row"], as("backlog"));
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toMatch(/coordinator/);
+    const [m, ...more] = sent();
+    expect(more).toEqual([]);
+    expect(m).toMatchObject({ to: "sample", session: "coordinator", from: { session: "backlog" } });
+    for (const part of ["B-1", "sonnet", "Keep the last row", "--by coordinator"])
+      expect(m.text).toContain(part);
+    expect(existsSync(join(loops, "hotfix-x"))).toBe(false);
+    expect(existsSync(join(loops, ".hotfix-items"))).toBe(false);
+    expect(logged("started")).toBe("");
+    expect(item()).toBe(before);
+  });
+
+  it("a backlog session's dispatch --restart is one message to it, the running one left alone", () => {
+    record("backlog", "backlog");
+    const pid = holder();
+    const r = restart(as("backlog"), ["--every", "45"]);
+    expect(r.status, r.out).toBe(0);
+    expect(sent().map((m) => m.session)).toEqual(["coordinator"]);
+    expect(sent()[0].text).toContain("--every 45");
+    expect(runs(pid)).toBe(true);
+    expect(logged("dispatcher")).toBe("");
+  });
+
+  it.each([
+    ["a researcher", "backlog-charts", { role: "researcher" }],
+    ["a named backlog session", "backlog-charts", {}],
+  ])("%s hands over too", (_who, name, extra) => {
+    record(name, "backlog", extra);
+    expect(hotfix(["--open", "Keep the last row"], as(name)).status).toBe(0);
+    expect(restart(as(name)).status).toBe(0);
+    expect(sent()).toHaveLength(2);
+    expect(existsSync(join(loops, "hotfix-x"))).toBe(false);
+  });
+
+  it.each([
+    ["a task", "backlog-chore", "backlog", { role: "task" }],
+    ["a hotfix session", "hotfix-y", "hotfix", {}],
+    ["the tender", "tender", "tender", {}],
+    ["a terminal", "", "", {}],
+  ])("%s does both itself", (_who, name, kind, extra) => {
+    if (name) record(name, kind, extra);
+    const r = hotfix(["--item", "B-1", "--by", "agent", "--open"], as(name));
+    expect(r.status, r.out).toBe(0);
+    expect(logged("started")).toContain("hotfix-x");
+    restart(as(name));
+    expect(logged("dispatcher")).toContain("dispatch --every");
+    expect(sent()).toEqual([]);
+  });
+
+  it("a send that fails exits 1 and makes nothing", () => {
+    record("backlog", "backlog");
+    const r = hotfix(["--open", "x".repeat(MAX_TEXT)], as("backlog"));
+    expect(r.status, r.out).toBe(1);
+    expect(sent()).toEqual([]);
+    expect(existsSync(join(loops, "hotfix-x"))).toBe(false);
+  });
+
+  it("a hotfix with neither a fix nor an item is refused, not handed over", () => {
+    record("backlog", "backlog");
+    expect(hotfix(["--open"], as("backlog")).status).toBe(1);
+    expect(sent()).toEqual([]);
+  });
+
+  it("without --open the worktree is made here", () => {
+    record("backlog", "backlog");
+    expect(hotfix(["--by", "user", "Keep the last row"], as("backlog")).status).toBe(0);
+    expect(existsSync(join(loops, "hotfix-x"))).toBe(true);
+    expect(sent()).toEqual([]);
+  });
+
+  it("the dispatcher's own hotfix opens, whoever's name it inherited", () => {
+    record("backlog", "backlog");
+    const open = `
+      import { openHotfix } from ${JSON.stringify(join(main, "loops/dispatch/steps.ts"))};
+      const hotfix = { name: "x", by: "agent", what: "B-1", key: "k", item: "B-1" };
+      const opts = { bin: ${JSON.stringify(join(main, "loops"))}, tell: () => {}, out: console.log, now: Date.now() };
+      process.exitCode = openHotfix({ main: ${JSON.stringify(main)} }, hotfix, opts) ? 0 : 1;`;
+    const r = run(["--input-type=module", "-e", open], as("backlog"));
+    expect(r.status, r.out).toBe(0);
+    expect(logged("started")).toContain("hotfix-x");
+    expect(sent()).toEqual([]);
+  });
+
+  it("a marked restart runs, and the dispatcher it starts carries no mark", () => {
+    record("backlog", "backlog");
+    restart({ ...as("backlog"), [NO_HAND_OVER]: "1" });
+    expect(logged("dispatcher")).toContain("mark=unset");
+    expect(sent()).toEqual([]);
+  });
+});
+
+it("with no coordinator live, a backlog session does both itself", () => {
+  record("backlog", "backlog");
+  const r = hotfix(["--item", "B-1", "--by", "agent", "--open"], as("backlog"));
+  expect(r.status, r.out).toBe(0);
+  expect(logged("started")).toContain("hotfix-x");
+  restart(as("backlog"));
+  expect(logged("dispatcher")).toContain("dispatch --every");
+  expect(sent()).toEqual([]);
+});

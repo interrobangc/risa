@@ -34,7 +34,15 @@ import { join, relative, resolve } from "node:path";
 import { queueDir, unfiled } from "../../backlog/backlog-queue.ts";
 
 import { answerAsk, awaitsAnswer, createAsk, getAsk } from "./asks.ts";
-import { asksDir, findCard as findAsk, isGo, prdRows, stampCard, verifyCard } from "./card-gate.ts";
+import {
+  askWaitCommand,
+  asksDir,
+  findCard as findAsk,
+  isGo,
+  prdRows,
+  stampCard,
+  verifyCard,
+} from "./card-gate.ts";
 import { checkoutRoot, loadConfig, toolCmd } from "../config/config.ts";
 import {
   HEADING,
@@ -180,7 +188,7 @@ function chooseCard(
     if (why)
       throw new Refusal(
         ask.kind === "question" && !ask.answeredAt && !ask.doneAt
-          ? `${why}: wait for the user's answer (\`${p} ask --wait ${id}\`), then run \`${p} card ${topic} --ask ${id}\` again`
+          ? `${why}: wait for the user's answer (\`${askWaitCommand(ask)}\`), then run \`${p} card ${topic} --ask ${id}\` again`
           : `${why}: name a question the user answered with a go, or ${refile}`,
       );
     return { ask, unwaited: false };
@@ -192,7 +200,7 @@ function chooseCard(
     );
   if (awaitsAnswer(ask)) {
     const flags = rows().find((r) => r.topic === topic)?.flags ?? [];
-    const wait = `wait for the user's answer (\`${p} ask --wait ${ask.id}\`), then run \`${p} card ${topic}\` again`;
+    const wait = `wait for the user's answer (\`${askWaitCommand(ask)}\`), then run \`${p} card ${topic}\` again`;
     if (!flags.includes(NO_CARD_WAIT))
       throw new Refusal(
         `${topic}'s card ${ask.id} is unanswered and its row isn't flagged ${NO_CARD_WAIT}: ${wait}`,

@@ -337,6 +337,8 @@ describe("a command under the session", () => {
 
   it("doesn't count the message waiter, but counts the other message commands", () => {
     expect(runsPrdCommand("zsh -c pnpm prd messages --wait")).toBe(false);
+    expect(runsPrdCommand("zsh -c pnpm prd wait any")).toBe(false);
+    expect(runsPrdCommand("zsh -c pnpm prd wait check")).toBe(true);
     expect(runsPrdCommand("node /opt/pnpm.cjs prd messages --wait")).toBe(false);
     expect(runsPrdCommand("node /m/risa/loops/asks/message.mjs messages --wait --main /m")).toBe(false);
     expect(runsPrdCommand("zsh -c pnpm prd messages --wait; pnpm prd land x")).toBe(true);

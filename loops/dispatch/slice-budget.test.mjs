@@ -384,6 +384,8 @@ describe("the slice budget", () => {
     expect(wait("risa messages --wait")).toBe(true);
     expect(wait("cd /tmp/w && export X=1 && pnpm prd messages --wait")).toBe(true);
     expect(wait("risa messages fixes-bug --wait --timeout 600")).toBe(true);
+    expect(wait("cd /tmp/w && risa wait any")).toBe(true);
+    expect(wait("risa wait check")).toBe(false);
     expect(wait("risa messages")).toBe(false);
     expect(wait("risa job wait 12")).toBe(false);
     expect(wait("risa messages --wait && pnpm test")).toBe(false);

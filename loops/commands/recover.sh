@@ -230,7 +230,7 @@ reopen_dispatcher() {
   echo "• the dispatcher (it was running)"
   (
     cd "$main" || exit 1
-    "$(cd "$bin/../.." && pwd)/bin/risa" --no-pin dispatch --restart </dev/null >>"$loops/.dispatch.log" 2>&1
+    RISA_NO_HAND_OVER=1 "$(cd "$bin/../.." && pwd)/bin/risa" --no-pin dispatch --restart </dev/null >>"$loops/.dispatch.log" 2>&1
   ) || echo "  the restart failed (see .loops/.dispatch.log)" >&2
   deadline=$(($(now_secs) + limit))
   until pid=$(dispatch_pid); do

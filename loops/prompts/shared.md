@@ -46,8 +46,12 @@ Clean, it ends this session: say nothing after it. Otherwise ask the user about 
 
 ## Waits and questions
 
-{{fragment job-wait-line}}
-Then run the `{{prd}} job wait <id>` line it prints in the background (`run_in_background`), so its end wakes you.
+{{fragment one-wait}}
+- **One wait, never a poll:** while a question of yours is out, a job of yours runs or a message may come, keep one `{{prd}} wait any` running {{^codex}}in the background (`run_in_background`){{/codex}}{{#codex}}in the foreground, with `--timeout 600`{{/codex}}. It ends on the first answer, message or job end, and tells what came while none ran too: act on all it prints, then start it again. No wait per question or job, no `sleep`, no loop of status calls; a turn woken by nothing new starts it again and ends.
+{{/fragment}}
+
+{{fragment start-reading}}
+run `{{prd}} session start`: it prints what your role reads first, each part under its command (one too long is in a file it names: read that). Any preferences among them are the user's standing orders and bind you
 {{/fragment}}
 
 ## The ask skeptic
@@ -132,10 +136,6 @@ the preferences{{#prefs-store}} (`{{backlog}} prefs show`){{/prefs-store}}{{#pre
 
 ## The preferences line
 
-{{fragment prefs-start}}
-- **Read the preferences before your first reply to the user:** their standing orders and how they want to be spoken to{{#prefs-store}} (`{{backlog}} prefs show` prints them){{/prefs-store}}{{^prefs-store}}{{#prefs-doc}} ({{prefs_doc}}){{/prefs-doc}}{{/prefs-store}}; they bind you.
-{{/fragment}}
-
 {{fragment prefs-line}}
 - Read {{> prefs-read}} for the user's standing orders: they bind you, including pushing back on a faulty or dangerous order before acting on it.
 {{/fragment}}
@@ -160,13 +160,13 @@ the {{role}} role's additions file
 ## The waits
 
 {{fragment waits-head}}
-- **Waits that will tell this session** (you or an earlier session declared them): run each one's `job wait` in the background (`run_in_background`), so its end wakes you; its message comes to you too.
+- **Waits that will tell this session** (you or an earlier session declared them): each one's message comes to you when it ends, so keep your one wait running.
 {{/fragment}}
 
 ## A wait
 
 {{fragment wait-row}}
-  - `{{wait_cond}}`{{#wait-note}} ({{wait_note}}){{/wait-note}}: `{{prd}} job wait {{wait_id}}`
+  - `{{wait_cond}}`{{#wait-note}} ({{wait_note}}){{/wait-note}}: job {{wait_id}}
 {{/fragment}}
 
 ## An inbox project

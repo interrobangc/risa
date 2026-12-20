@@ -1,7 +1,8 @@
 // `risa messages --stop [--orphans]` (RISA-2745; RISA-2838, RISA-3318, RISA-4069): stops stray
 // `messages --wait` processes by their own command line, never by a pgrep match, which also
 // takes every claude session whose role prompt holds the words. message.ts runs this module
-// in a process of its own, as it runs mailbox-move.ts.
+// in a process of its own, as it runs mailbox-move.ts. A session's one wait (sessions/wait-any.ts)
+// is such a wait too: it ends its children, the `messages --wait` among them.
 //
 // Without --orphans it stops the caller session's own waits. A wait is the caller's when its
 // environment's CLAUDE_PID (Claude Code's own process, set in every shell it runs, a hotfix's
@@ -54,7 +55,8 @@ export type StopFacts = {
 };
 
 /** A wait's command line, from its start: never a substring of a longer line (a claude prompt, a shell). */
-const WAIT = /^\S*node\s+\S*\/loops\/(?:asks\/)?message\.(?:mjs|ts)\s+messages\s(?:.*\s)?--wait\b/;
+const WAIT =
+  /^\S*node\s+\S*\/loops\/(?:(?:asks\/)?message\.(?:mjs|ts)\s+messages\s(?:.*\s)?--wait\b|sessions\/wait-any\.ts\s)/;
 
 /** An `asks --watch` process's command line, from its start (asks/ask.ts; an older release's ask.mjs). */
 const WATCH = /^\S*node\s+\S*\/loops\/(?:asks\/)?ask\.(?:mjs|ts)\s+asks\s(?:.*\s)?--watch\b/;

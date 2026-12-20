@@ -226,6 +226,7 @@ import { entries as queueEntries, hubOut } from "./asks-queue.ts";
 import { prdRows, secondCard } from "./card-gate.ts";
 import { loadConfig, toolCmd } from "../config/config.ts";
 import { waitAsk, watchAsks } from "./asks-listen.ts";
+import { callerSession } from "../sessions/caller-session.ts";
 import { COORDINATOR, coordinatorLiveIn } from "../sessions/coordinator-live.ts";
 import { notify, runBounded } from "../config/host.ts";
 import { machineFlavor } from "../sessions/captain.ts";
@@ -242,6 +243,7 @@ import { lastPrompt, readHeartbeats } from "../sessions/heartbeat.ts";
 import { headOf } from "../shared/is-main.mjs";
 import { SkepticError, getRecord, questionHash, recordVerdict, useRecord } from "./skeptics.ts";
 import type { Wanted } from "./skeptics.ts";
+import { waitCommand } from "../sessions/wait-words.ts";
 
 /** What `ask` prints under a queued ask's id (asks-queue.ts). */
 const QUEUED_LINE =
@@ -523,6 +525,11 @@ async function ask(argv: string[]) {
   const record = createAsk(dir, {
     ...input,
     session,
+    // Who waits on it (sessions/wait-any.ts): the dispatcher's own sessions' is the dispatcher's.
+    asker:
+      kind === "question" && !DISPATCHER_SESSIONS.includes(session ?? "")
+        ? callerSession(factsPaths(dir).main, process.env)
+        : null,
     skeptic,
     push: relayed ? "go-between" : headless ? "dispatcher" : null,
     ...(tender ? { for: "tender" } : {}),
@@ -537,7 +544,7 @@ async function ask(argv: string[]) {
     if (opts.decided)
       console.log(`Decided by the skeptic: "${record.answer}" (${skeptic!.why}). Carry on with it.`);
     else if (kind === "question")
-      console.log(`Then wait in the background: ${toolCmd.prd} ask --wait ${record.id}`);
+      console.log(`Then wait in the background: ${waitCommand(`ask --wait ${record.id}`)}`);
     return;
   }
   if (opts.decided) {
@@ -552,7 +559,7 @@ async function ask(argv: string[]) {
     else if (record.for === "tender") console.log(TENDER_LINE);
     else if (record.push === "go-between") console.log(RELAY_LINE);
     else console.log(`Now send a PushNotification: ${pushText(record, pushLabel(session))}`);
-    console.log(`Then wait in the background: ${toolCmd.prd} ask --wait ${record.id}`);
+    console.log(`Then wait in the background: ${waitCommand(`ask --wait ${record.id}`)}`);
   } else console.log("Filed. No PushNotification for a report: only questions are pushed.");
   await tell(record);
 }
@@ -676,6 +683,9 @@ function spendVerdict(
 
 /** `ask --wait`: asks/asks-listen.ts waitAsk with this command's own helpers. */
 async function wait(dir: string, id: string, timeout: string | undefined) {
+  // Handled, a signal waits for the event loop, so it never falls between the mark that this
+  // wait pushes the question and the push line it prints (the one wait stops it so, RISA-4702).
+  process.once("SIGTERM", () => process.stdout.write("", () => process.exit(143)));
   process.exitCode = await waitAsk(dir, id, {
     timeout,
     fail,
@@ -716,7 +726,7 @@ function gatherSessions(dir: string, names?: string[]): SessionFact[] {
 /**
  * Whether a go-between attends: live by its record (asks.ts goBetweenLive) and, when its
  * session's own heartbeat (its record's pid, no subagent's) is known, keeping a background
- * command that runs `asks --watch` (RISA-2218). No heartbeat under its pid (a fresh
+ * command that runs `asks --watch` (RISA-2218), or the one wait, which runs it (`wait any`). No heartbeat under its pid (a fresh
  * session, an earlier pid's, a fixture): live by its record alone.
  */
 function goBetweenAttending(dir: string, sessions: SessionFact[]): boolean {
@@ -730,7 +740,7 @@ function goBetweenAttending(dir: string, sessions: SessionFact[]): boolean {
   if (!beats.length) return true;
   return beats.some((r: any) =>
     Object.values(r.background ?? {}).some(
-      (b: any) => typeof b?.command === "string" && b.command.includes("asks --watch"),
+      (b: any) => typeof b?.command === "string" && /\basks --watch\b|\bwait any\b/.test(b.command),
     ),
   );
 }

@@ -12,6 +12,7 @@ describe("waitProcesses", () => {
       "node /h/.risa/releases/v0.17.1/loops/message.mjs messages --wait --main /m",
       "node /h/loops/asks/message.mjs messages --wait --main /m",
     ];
+    keep.push("node /h/loops/sessions/wait-any.ts --main /m");
     const drop = [
       'claude --model opus "…keep one risa messages --wait running…"',
       "/bin/bash -c risa messages --wait",

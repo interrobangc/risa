@@ -49,7 +49,11 @@ case $1 in
 esac`,
     );
     // risa: records `dispatch --restart`; the real one would load the dispatcher's unit.
-    stub(tools, "pnpm", `echo "$*" >> "${risaCalls}"\ntouch "${join(root, `flag.${dispatcherLabel()}`)}"`);
+    stub(
+      tools,
+      "pnpm",
+      `echo "$*" >> "${risaCalls}"\necho "\${RISA_NO_HAND_OVER-unset}" > "${join(root, "mark")}"\ntouch "${join(root, `flag.${dispatcherLabel()}`)}"`,
+    );
   });
   afterAll(() => fx.cleanup());
   beforeEach(() => {
@@ -121,6 +125,8 @@ esac`,
     const r = run("install");
     expect(r.status, r.stderr).toBe(0);
     expect(restarts()).toHaveLength(1);
+    // Risa's own call: never handed to a coordinator (sessions/hand-over.ts).
+    expect(readFileSync(join(root, "mark"), "utf8").trim()).toBe("1");
     sleepers.at(-1).kill("SIGKILL");
     rmSync(lock());
   });

@@ -173,9 +173,13 @@ const metrics: Command = (_word, args, h, start) => {
   );
 };
 
-/** wait: lease.sh's wait, on the kind given first (default check). */
+/** wait: `any`, the session's one wait (sessions/wait-any.ts); else lease.sh's wait, on the kind given first (default check). */
 const wait: Command = (_word, args, h, start) => {
   const env = handedOn(h);
+  if (args[0] === "any") {
+    env.RISA_ASKS_DIR = folder(env, "RISA_ASKS_DIR", ".asks", h);
+    return startNode(start, "sessions/wait-any.ts", ["--main", h.main, ...args.slice(1)], env);
+  }
   const first = args[0] ?? "";
   const [kind, rest] = first !== "" && !first.startsWith("-") ? [first, args.slice(1)] : ["check", args];
   return startScript(start, "lease.sh", ["wait", kind, ...rest], env);

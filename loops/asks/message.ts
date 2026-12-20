@@ -173,7 +173,7 @@
 // With the hub down it goes on, saying so once, and lists again at its next poll; the listing,
 // `--held`, `--done` and `--reply` exit 1 saying mail can't be read.
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, watch } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, watch } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
@@ -182,15 +182,7 @@ import { findStoreRepo, storeFor, storeProjects } from "../../backlog/inbox-stor
 import { backlogText } from "../../backlog/backlog-home.ts";
 import { parseRegistry } from "../../backlog/registry.ts";
 import { age, tenderLive } from "./asks.ts";
-import {
-  CONFIG_NAME,
-  ConfigError,
-  checkoutRoot,
-  configIn,
-  inboxStore,
-  loadConfig,
-  toolCmd,
-} from "../config/config.ts";
+import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, toolCmd } from "../config/config.ts";
 import { HOMES_FILE, INBOX_HOME, homesOf, machineName } from "../fleet/home.ts";
 import { ClaimsError, claimsNow, stale } from "../fleet/fleet-claims.ts";
 import { machineKey, signEnvelope } from "./envelope.ts";
@@ -243,9 +235,11 @@ import {
   readRecords,
   passProbe,
 } from "../sessions/sessions.ts";
+import { callerSession } from "../sessions/caller-session.ts";
 import { backlogLiveIn, coordinatorLiveIn } from "../sessions/coordinator.ts";
 import { daemonPid, isHeadless, restartLine } from "../sessions/headless.ts";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
+import { waitCommand } from "../sessions/wait-words.ts";
 
 type Config = Record<string, any>;
 type Store = ReturnType<typeof storeFor>;
@@ -1569,57 +1563,6 @@ function parse(
 const sessionsDirOf = (main: string, env: NodeJS.ProcessEnv): string =>
   env.RISA_SESSIONS_DIR || join(main, ".loops", ".sessions");
 
-/** The sessions a checkout's records never stand for by their `dir` alone: the main checkout's own. */
-const MAIN_SESSIONS = new Set(["backlog", "coordinator", "tender"]);
-
-/** PATH resolved through links, or null when it doesn't exist. */
-function real(path: string): string | null {
-  try {
-    return realpathSync(path);
-  } catch {
-    return null;
-  }
-}
-
-/**
- * The caller's session (RISA-2624): RISA_SESSION_NAME, else RISA_SESSION, else the one record
- * (MAIN's records folder, sessionsDirOf) whose pid is RISA_SESSION_PID, else the one live
- * record whose `dir` is CWD's checkout top, when
- * exactly one is and it isn't `backlog`, `coordinator` or `tender`; else null. A hotfix
- * session runs without RISA_SESSION_NAME (session.sh sets it only for kinds with hooks), so
- * its sends name it and its reads take its own folder by its worktree. RISA_NO_SESSION set
- * skips the checkout step alone: a process that is no session, e.g. a skeptic run's child,
- * never takes its checkout's session (RISA-3760).
- */
-export function callerSession(main: string, env: Env, cwd: string = process.cwd()): string | null {
-  const named = env.RISA_SESSION_NAME || env.RISA_SESSION || "";
-  if (named) return named;
-  const records = readRecords(sessionsDirOf(main, env as NodeJS.ProcessEnv));
-  // A tab session's own pid (session.sh's RISA_SESSION_PID) names its record exactly, even
-  // once its worktree is gone: a hotfix messages its landing after removing it (RISA-2624).
-  const pid = Number(env.RISA_SESSION_PID);
-  if (env.RISA_SESSION_PID && Number.isInteger(pid) && pid > 0) {
-    const mine = records.filter(
-      ({ name, record }) => Number(record?.pid) === pid && !MAIN_SESSIONS.has(name),
-    );
-    if (mine.length === 1) return mine[0].name;
-  }
-  if (env.RISA_NO_SESSION) return null;
-  const withDir = records.filter((r) => typeof r.record?.dir === "string" && r.record.dir);
-  if (!withDir.length) return null;
-  // The folder walk, never a git child: a reply reads its session three times (RISA-4482).
-  const top = checkoutRoot(cwd);
-  const here = top && real(top);
-  if (!here) return null;
-  const now = Date.now();
-  const matches = withDir.filter(({ record }) => {
-    if (real(record!.dir as string) !== here) return false;
-    return recordLive(record, { now });
-  });
-  if (matches.length !== 1 || MAIN_SESSIONS.has(matches[0].name)) return null;
-  return matches[0].name;
-}
-
 /**
  * Whether a tender is live in the records folder DIR: asks.ts tenderLive over its
  * `tender` record alone (one process lookup); unreadable: none.
@@ -1965,7 +1908,7 @@ export function lastWords(
 ): { line: string; mail: string | null } {
   const maybe = [...unsures.own.values(), ...unsures.box.values()];
   return {
-    line: `messages: this wait was ended by ${signal} at ${new Date(now).toISOString()} (pid ${process.pid}, parent pid ${process.ppid}, session ${session || "none"}): start it again (${toolCmd.prd} messages --wait)`,
+    line: `messages: this wait was ended by ${signal} at ${new Date(now).toISOString()} (pid ${process.pid}, parent pid ${process.ppid}, session ${session || "none"}): start it again (${waitCommand("messages --wait")})`,
     mail: maybe.length ? formatMessages(maybe, now, readConsoleKey()) : null,
   };
 }
@@ -2348,7 +2291,7 @@ async function messages(argv: string[], main: string) {
     );
     if (how === "orphaned") {
       console.error(
-        `messages: this wait's shell is gone, or it was started detached (\`&\`), so no session wakes on it: it stops, leaving the mail for the session's next wait; keep one \`${toolCmd.prd} messages --wait\` as a background task of the session (run_in_background)`,
+        `messages: this wait's shell is gone, or it was started detached (\`&\`), so no session wakes on it: it stops, leaving the mail for the session's next wait; keep one \`${waitCommand("messages --wait")}\` as a background task of the session (run_in_background)`,
       );
       process.exit(WAIT_ENDED_EXIT);
     }

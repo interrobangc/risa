@@ -223,12 +223,6 @@ describe("the orchestrator's start", () => {
     expect(out).not.toContain("Then read ");
     expect(out).toContain("risa doc orchestrator");
   });
-
-  it("leaves the planner's and the backlog session's preferences reads in place", () => {
-    for (const key of ["planner", "backlog"]) expect(outs.get(key), key).toMatch(/preferences/i);
-    expect(outs.get("planner")).toContain("handbook/taste.md");
-    expect(outs.get("backlog")).toContain("handbook/taste.md");
-  });
 });
 
 // RISA-4686: the topic prompt of a row flagged builder is the builder's, whatever asks for it.

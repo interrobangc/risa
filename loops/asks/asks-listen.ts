@@ -31,7 +31,6 @@ import { connect as connectHub, HubDown } from "../store/hub-db.ts";
 import { hubEnv } from "../store/live-backend.ts";
 import { HUB_VAR } from "../config/machine.ts";
 import { asksProjectOf, drainQueue, storeFor } from "./asks-store.ts";
-import { toolCmd } from "../config/config.ts";
 import {
   AskError,
   COORDINATOR_MIN,
@@ -49,6 +48,7 @@ import {
   settleAsk,
   span,
 } from "./asks.ts";
+import { askWaitCommand } from "./card-gate.ts";
 
 /** The safety-net wake, in seconds, of a loop waiting on the hub. */
 export const SAFETY_SEC = 60;
@@ -281,7 +281,7 @@ export async function waitAsk(
           // there now, so the asker pushes it, as its own push does (RISA-1868).
           if (!a.push && !a.answeredAt && !a.doneAt) {
             print(`Now send a PushNotification: ${pushText(a, label(a.session))}`);
-            print(`Then run --wait ${id} again: ${toolCmd.prd} ask --wait ${id}`);
+            print(`Then start your wait again: ${askWaitCommand(a, env)}`);
             return PUSH_YOURSELF;
           }
         }
@@ -323,7 +323,7 @@ export async function waitAsk(
           }
           if (mine?.pushed) {
             print(`Now send a PushNotification: ${pushText(mine.ask, label(mine.ask.session))}`);
-            print(`Then run --wait ${id} again: ${toolCmd.prd} ask --wait ${id}`);
+            print(`Then start your wait again: ${askWaitCommand(mine.ask, env)}`);
             return PUSH_YOURSELF;
           }
           if (mine !== DOWN) continue;
@@ -373,7 +373,8 @@ function recordSeen(dir: string, ids: Iterable<string>) {
  * and return 0. The start is the first read the hub answers. A watch that returns 0 records the
  * ids it had seen (`.watch-seen.json` in DIR); the next watch's start counts any question there
  * not in that record (filed in the gap between the two) as woken at once (RISA-1787). No record,
- * or a corrupt one: it waits as before. A watch that ends any other way records nothing.
+ * or a corrupt one: it waits, its own start recorded at once. A watch that ends any other way
+ * records nothing more.
  */
 export async function watchAsks(
   dir: string,
@@ -427,6 +428,9 @@ export async function watchAsks(
       seen = new Set(start.map((a: any) => a.id));
       overdue = new Set(start.filter((a: any) => due(a, t0)).map((a: any) => a.id));
       last = r;
+      // With no record yet this start is it, so a question filed after this watch is stopped (the
+      // one wait stops it for any other result, sessions/wait-any.ts) is the next watch's to tell.
+      if (!before) recordSeen(dir, seen);
       return before ? start.map((a: any) => a.id).filter((id: string) => !before.has(id)) : [];
     };
     const gap = first(now());

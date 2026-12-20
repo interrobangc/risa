@@ -35,6 +35,7 @@ import { backlogConfig } from "../commands/backlog-config.ts";
 import { backlogIds } from "../config/config.ts";
 import { MachineConfigError, loadMachineConfig, permissionModeOf } from "../config/machine.ts";
 import type { SessionRecord } from "./sessions.ts";
+import { handOver } from "./hand-over.ts";
 import { shellWord } from "./start-arms.ts";
 
 /** A bash exit (`die`, errexit): the code the command ends with. */
@@ -269,6 +270,36 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
     }
   };
   const backlog = backlogRunner(h, env);
+  /** The item a filing the hub queued has since become (RISA-3712), or "". */
+  const filedSince = (): string => {
+    const filing = field("filing");
+    return filing && !stillQueued(filing, h.main) ? filedItem(filing, session, backlog) : "";
+  };
+  // A backlog session's open is the live coordinator's: asked for, and nothing made here (RISA-4701).
+  if (open) {
+    const known = item || field("item") || filedSince();
+    const line = [
+      ...[configText(h, "tool.prd"), "hotfix", name, "--open", "--by coordinator"],
+      ...(known ? [`--item ${shellWord(known)}`] : []),
+      `--model ${shellWord(model)}`,
+      // In plain quotes, for the coordinator to read: shellWord escapes every space.
+      ...(fix ? [`'${fix.replaceAll("'", `'\\''`)}'`] : []),
+    ].join(" ");
+    const text = `Open a hotfix, ${name}${known ? `, for ${known}` : ""}, on ${model}, unless one is open on the same fault. Run: ${line}`;
+    const handed = handOver({
+      main: h.main,
+      env: { ...env, RISA_SESSIONS_DIR: sessionsDir },
+      request: {
+        what: `the hotfix ${name}`,
+        text,
+        refusal:
+          fix === "" && !known
+            ? `hotfix: ${session} has no fix text and no item: give the fix as the last argument, or --item <id>`
+            : null,
+      },
+    });
+    if (handed !== null) return handed;
+  }
   // One session per hotfix (RISA-4135): an open while the hotfix's session is live or still
   // starting refuses before anything is made, filed, reserved or claimed (the dispatcher's open and
   // the coordinator's met on one urgent item). The start itself passes `--alone start`, so two
@@ -295,8 +326,7 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   // A filing the hub queued and has since filed (RISA-3712): its item, found by its claim note,
   // is taken as --item would take it. One still queued refuses below, as it did.
   if (!item && !restored) {
-    const filing = field("filing");
-    if (filing && !stillQueued(filing, h.main)) item = filedItem(filing, session, backlog);
+    item = filedSince();
   }
   if (item || restored) {
     item ||= restored;
