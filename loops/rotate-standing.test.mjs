@@ -16,6 +16,7 @@ import {
   run,
   backlog,
   start,
+  record,
   until,
   rotatedInto,
   stopBackground,
@@ -154,6 +155,55 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
     await s.done;
     await settled();
   };
+
+  describe("a fix topic's builder, its batch landed (RISA-4689)", () => {
+    const PARTS = `# Plan: fx
+
+## Status
+
+| Part | Title | Wave | State | Merge |
+| ---- | ----- | ---- | ----- | ----- |
+| 1 | The lamp | 1 | landed | |
+
+## Part 1: The lamp (B-1)
+`;
+    /** The row marked, its one builder's session live, B-1 built and landed as a landing merges it. */
+    const landed = async (/** @type {string} */ items) => {
+      setUp(item("B-1", "fx", "landed") + items);
+      backlog("prd", "set", "fx", "flags+=builder");
+      const session = await fxSession();
+      expect(record("prd-fx")).toMatchObject({ builder: true });
+      writeFileSync(join(fxDir(), "lamp.txt"), "lit\n");
+      writeFileSync(join(fxDir(), "plans/fx-plan.md"), PARTS);
+      git(fxDir(), "add", "lamp.txt", "plans/fx-plan.md");
+      git(fxDir(), "commit", "-q", "-m", "fix: the lamp (B-1)");
+      git(main, "merge", "-q", "--no-ff", "-m", "fix(fx): the lamp (B-1)", "prd/fx");
+      return session;
+    };
+
+    it("closes with nothing waiting, its row still standing and marked", async () => {
+      const { s } = await landed("");
+      const r = run("commands/cli.ts", ["rotate", "fx"], caps);
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(r.stdout).toContain("Closing prd-fx instead of rotating: no waiting items");
+      expect((await s.done).code).toBe(143);
+      expect(existsSync(fxDir())).toBe(false);
+      const row = JSON.parse(backlog("prd", "list", "--json")).find((x) => x.topic === "fx");
+      expect(row.flags).toEqual(["standing", "builder"]);
+    });
+
+    it("opens a fresh builder for the next batch with the minimum waiting", async () => {
+      const { s, pid } = await landed(["B-2", "B-3", "B-4"].map((id) => item(id, "fx")).join(""));
+      const r = run("commands/cli.ts", ["rotate", "fx"], caps);
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(r.stdout).toContain(`Rotating prd-fx: pid ${pid} (from its record)`);
+      await s.done;
+      await rotatedInto("prd-fx");
+      expect(record("prd-fx")).toMatchObject({ builder: true });
+      expect(record("prd-fx").pid).not.toBe(pid);
+      await settled();
+    });
+  });
 
   it("rotates as now while its wave's items are claimed in-progress, though none waits", async () => {
     setUp(item("B-1", "fx", "in-progress", "prd/fx"));

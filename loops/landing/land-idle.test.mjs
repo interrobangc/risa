@@ -2,7 +2,8 @@
 // gatherLandIdle on a temp run log and session folder: no real session, no dispatcher.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
+import { branchKinds } from "../config/config.ts";
+import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { finishDecision, idleOf } from "./finish.ts";
 import { gatherLandIdle, landIdleDecide, landIdleMin, standingIdleWhy } from "./land-idle.ts";
@@ -404,5 +405,36 @@ describe("standingIdleWhy", () => {
       throw new Error("no backlog");
     };
     expect(standingIdleWhy(facts(), "fixes", { claimed: broken })).toBeNull();
+  });
+  it("is null for a builder's row while its branch holds code not landed, read from git; any other row as before (RISA-4689)", () => {
+    const repo = testTempDir("land-idle-builder-");
+    const git = (/** @type {string[]} */ ...a) => {
+      const id = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+      const r = runGroup("git", ["-C", repo, ...id, ...a], { encoding: "utf8" });
+      expect(r.status, r.stderr).toBe(0);
+    };
+    const { trunk } = branchKinds();
+    git("init", "-q", "-b", trunk);
+    git("commit", "-q", "--allow-empty", "-m", "base");
+    git("checkout", "-q", "-b", branchKinds().branch("prd", "fixes"));
+    const why = (/** @type {string[]} */ ...flags) =>
+      standingIdleWhy(facts({ rows: [{ topic: "fixes", state: "running", flags, waiting: 0 }] }), "fixes", {
+        claimed: none,
+        main: repo,
+      });
+    expect(why("standing", "builder")).toBe("no waiting items"); // nothing built yet
+    writeFileSync(join(repo, "lamp.ts"), "1\n");
+    git("add", "lamp.ts");
+    git("commit", "-q", "-m", "fix: the lamp");
+    expect(why("standing", "builder")).toBeNull();
+    expect(why("standing")).toBe("no waiting items");
+    git("checkout", "-q", trunk);
+    git("merge", "-q", "--no-ff", "-m", "fix: land it", branchKinds().branch("prd", "fixes"));
+    expect(why("standing", "builder")).toBe("no waiting items");
+    // The next batch, over a landing.
+    git("checkout", "-q", branchKinds().branch("prd", "fixes"));
+    writeFileSync(join(repo, "lamp.ts"), "2\n");
+    git("commit", "-q", "-am", "fix: the wick");
+    expect(why("standing", "builder")).toBeNull();
   });
 });

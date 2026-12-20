@@ -57,6 +57,7 @@ import { parseRunLog } from "../cost/metrics.ts";
 import { noRotation } from "./run-log.ts";
 import type { SessionRecord } from "../sessions/sessions.ts";
 import { claimedItems, standingClose } from "../sessions/rotate.ts";
+import { tailOf } from "./landed.ts";
 
 /** The window: idle this many minutes after a landing, a nudge; twice it, the rotate. */
 export const LAND_IDLE_MIN = 10;
@@ -224,6 +225,7 @@ export function gatherLandIdle(opts: {
   draining?: boolean;
   runLog?: string;
   claimed?: (topic: string) => string[];
+  unlanded?: (topic: string) => boolean;
 }): LandIdleFacts {
   const { main, env = process.env, sessionsDir, records, pickFacts } = opts;
   const kinds = branchKinds();
@@ -277,28 +279,43 @@ export function gatherLandIdle(opts: {
     };
     // The standing-close reason only once nothing else rules the topic out (it reads the backlog).
     if (!t.flags.includes("replan") && anchorOf(t) && !slices && !t.question)
-      t.standingWhy = standingIdleWhy(pickFacts, topic, { claimed });
+      t.standingWhy = standingIdleWhy(pickFacts, topic, { claimed, main, unlanded: opts.unlanded });
     topics.push(t);
   }
   return { ...base, topics };
 }
 
+/** Whether TOPIC's prd branch in MAIN holds code the trunk lacks (landed.ts tailOf: `code`, or nothing landed yet). */
+const holdsCode = (main: string, topic: string) => {
+  const kinds = branchKinds();
+  const { kind } = tailOf(main, kinds.branch("prd", topic), kinds.trunk, topic);
+  return kind === "code" || kind === "unlanded";
+};
+
 /**
  * Why a standing topic sits idle, holding its lane, or null: no slice worktree of it,
- * none of its items claimed, and standingClose's reason (nothing runnable). The test
- * the land-idle backstop runs, shared with the stuck watch's ask (RISA-1124). Reads the
- * backlog through CLAIMED; never throws (unreadable: something may be runnable).
+ * none of its items claimed, for a `builder` row no code its branch has yet to land
+ * (its fixes are marked done before their landing, RISA-4689), and standingClose's reason
+ * (nothing runnable). The test the land-idle backstop runs, shared with the stuck watch's
+ * ask (RISA-1124). Reads the backlog through CLAIMED and the branch, in MAIN, through
+ * UNLANDED; never throws (unreadable: something may be runnable).
  */
 export function standingIdleWhy(
   pickFacts: PickFacts & { rows?: any[]; worktrees?: { branch: string }[] },
   topic: string,
-  { claimed, main = "." }: { claimed?: (topic: string) => string[]; main?: string } = {},
+  {
+    claimed,
+    main = ".",
+    unlanded = (t) => holdsCode(main, t),
+  }: { claimed?: (topic: string) => string[]; main?: string; unlanded?: (topic: string) => boolean } = {},
 ): string | null {
   try {
-    if (!(pickFacts.rows ?? []).find((r) => r.topic === topic)?.flags?.includes("standing")) return null;
+    const flags: string[] = (pickFacts.rows ?? []).find((r) => r.topic === topic)?.flags ?? [];
+    if (!flags.includes("standing")) return null;
     const kinds = branchKinds();
     if ((pickFacts.worktrees ?? []).some((w) => kinds.sliceOf(w.branch)?.topic === topic)) return null;
     const ids = claimed ? claimed(topic) : claimedItems(main, topic);
+    if (!ids.length && flags.includes("builder") && unlanded(topic)) return null;
     return ids.length ? null : standingClose(pickFacts, topic, { claimed: ids });
   } catch {
     // fallback: unreadable, so something may be runnable; the tick's gather reports a backlog that won't list
