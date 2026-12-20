@@ -4,10 +4,15 @@
 # standing rules and the catch-up's reads, with an index of each task's rules, which
 # --guide <task> prints (RISA-1321). Sourced by prompt.sh after shared.sh; it exits.
 guide=0 directives=0 guide_task=""
-guide_tasks="prd run issue handoff session directive memory"
+guide_tasks="prd run issue directive memory"
 if [[ ${2:-} == --guide ]]; then
   guide=1 guide_task=${3:-}
   (($# <= 3)) || die "prompt: backlog --guide takes at most one task ($guide_tasks)"
+  # Two guides became skills (RISA-4692): a session opened before that still asks for them.
+  case $guide_task in
+    handoff) die "prompt: that guide is now the handoff skill: run $prd_cmd doc handoff" ;;
+    session) die "prompt: that guide is now the sessions skill: run $prd_cmd doc sessions" ;;
+  esac
   [[ -z $guide_task || " $guide_tasks " == *" $guide_task "* ]] ||
     die "prompt: backlog --guide takes one of $guide_tasks, not $guide_task"
 elif [[ ${2:-} == --brief ]]; then
@@ -58,8 +63,6 @@ if ((guide)); then
       ((!dispatcher)) || section dispatcher
       ;;
     issue) section guide-issue ;;
-    handoff) section guide-handoff ;;
-    session) section guide-session ;;
     directive) section guide-directive ;;
     memory) section guide-memory ;;
   esac
@@ -114,15 +117,9 @@ if [[ -n $peer_list ]]; then
     switch peer-falls
   }
 fi
-# The receiver's rule (self-healing): every other session reports through prd report
-# (report.ts), in one form; this session files each. In Risa's own repo (tool.self) a
-# Risa fault is filed here like any other; elsewhere it goes up with --risa, unfiled.
-# A signal's [signal <key>] tag (signal.ts) is how backlog similar finds the item again,
-# so the filing keeps it word for word. In Risa's repo a report from another project adds
-# that project to the item's notify (backlog set notify+=), so the ship's notice tells it.
-[[ $(config_get tool.self 2>/dev/null || true) != true ]] || section self
 # The go-between (asks-relay): every other session's question reaches the user through the
-# main backlog session, which relays it here (asks/ask.ts: --relay, --watch, --relayed).
+# main backlog session, which relays it here (asks/ask.ts: --relay, --watch, --relayed) by the
+# asking skill's steps.
 # With inbox.planning on the store may hold them (backlog/prefs-home.ts): name the
 # command that prints them wherever they live, and how a stated rule is written there.
 [[ -z $prefs_doc ]] || switch prefs-doc

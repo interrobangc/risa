@@ -111,8 +111,10 @@
 //                                            --notes: the JSON rows keep each item's notes
 //                                            (a slice brief reads its slice's item, RISA-3256)
 //   backlog show B-n                    finds archived items too (list --all lists them)
-//   backlog similar <text…>             open and archived items that look like it (read only)
-//   backlog add <type> <title…> [--prd P] [--status S] [--note TEXT] [--anyway]
+//   backlog similar <text…> [--json]    open and archived items that look like it (read only);
+//                                            --json: each with its score, commit and exact (the
+//                                            same title or signal tag, else null)
+//   backlog add <type> <title…> [--prd P] [--status S] [--note TEXT] [--notify PROJECT] [--anyway]
 //                                            a look-alike prints it and files nothing (exit 3)
 //                                            unless --anyway; ingest always files, and notes them;
 //                                            --details TEXT is --note's other name (inbox add's);

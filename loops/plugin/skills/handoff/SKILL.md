@@ -1,6 +1,6 @@
 ---
 name: handoff
-description: How to hand work to another session. Open it before you write a hand-off, rotate, or stop at a checkpoint with work left.
+description: How to hand work to another session. Open it before you write a hand-off, rotate, act on the user's "hand off", or stop at a checkpoint with work left.
 ---
 
 # Hand-offs
@@ -32,6 +32,15 @@ Then wait: the orchestrator may send back a failure from the wave's CI run. Its 
 ## A builder's hand-off
 
 Only after a landing with waves left, or once the context hook says the session was compacted twice; then at the next point where the work is committed and its tests pass. Write _Status_ as above (_From the user_ first; each part's state; what is in hand, what surprised you, what is still running), save it, then `risa rotate`: the fresh session carries on from it, so say nothing after it.
+
+## The backlog session's hand-off
+
+When the user says "hand off" (from the phone too), ask nothing: whether to write a brief is your call.
+
+1. **A brief, when you have work in hand or the user gave instructions with the hand-off;** otherwise none, and the new session starts blank. `risa rotate --self --brief-path` says where it goes. At most about 40 lines: what is in hand, what was decided, what is next.
+2. **The user's directives first,** under a `## From the user` heading (from that message, or still standing from before): each line a quote, dated, never paraphrased; drop one they have since overridden. The next session carries them out before any poll.
+3. **Research worth keeping** goes to `risa research` (`edit` or `append` a topic). The brief names each note it rests on (`risa research show <topic>`) and never pastes one.
+4. **Say your last line, then run** `risa rotate --self --brief <that file>`, or `risa rotate --self` with no brief. A fresh session opens under the same name, model and Remote Control, and this one ends: do nothing after it.
 
 ## At a checkpoint
 

@@ -10,6 +10,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { OUTBOX } from "../asks/outbox.ts";
+import { skepticAgents, type SkepticAgentName } from "../asks/skeptic-agents.ts";
 import { codexHooks } from "./codex-hooks.ts";
 import { CLAUDE, CODEX, claudeBin, roleOfKind } from "../config/host.ts";
 import {
@@ -158,6 +159,7 @@ export function oneShot({
   cli,
   model,
   effort,
+  agent,
   prompt,
   cwd,
   sandbox,
@@ -171,6 +173,8 @@ export function oneShot({
   model?: string;
   /** A Codex run's reasoning effort (default: DEFAULT_EFFORT); unused for Claude. */
   effort?: CodexEffort;
+  /** The skeptic agent a Claude run is (skeptic-agents.ts), which SANDBOX doesn't bind; unused for Codex. */
+  agent?: SkepticAgentName;
   prompt: string;
   cwd: string;
   sandbox: "read-only" | "workspace-write";
@@ -185,7 +189,15 @@ export function oneShot({
 }): string[] {
   if (cli === CLAUDE) {
     const mode = permissionModeOf(machine === undefined ? loadMachineConfig({ env }) : machine);
-    return [claudeBin(env), "-p", ...(model ? ["--model", model] : []), "--permission-mode", mode, prompt];
+    return [
+      claudeBin(env),
+      "-p",
+      ...(model ? ["--model", model] : []),
+      ...(agent ? ["--agents", JSON.stringify(skepticAgents()), "--agent", agent] : []),
+      "--permission-mode",
+      mode,
+      prompt,
+    ];
   }
   if (!model) throw new Error("oneShot: a codex run needs a model");
   // A workspace-write run reaches the hub and writes Risa's home folders (homeFolders: `risa ask`, `risa message`, `risa check`),

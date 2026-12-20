@@ -24,19 +24,8 @@ coordinator_additions=$(config_get roles.coordinator.additions 2>/dev/null || tr
   section additions
   fill additions_file "$coordinator_additions"
 }
-# The report-filing rule, the backlog prompt's: in Risa's own repo (tool.self) a Risa
-# fault is filed here like any other; elsewhere it goes up with --risa, unfiled. Its
-# matching and signal rules are shared.md's (signal-keep, report-how, report-other), word
-# for word with the backlog's (self-healing-2): a report's [signal <key>] tag is kept,
-# and a tagged match reopens a finished item only once its fix is in the named release.
-if [[ $(config_get tool.self 2>/dev/null || true) == true ]]; then
-  section reports-self
-else
-  section reports-risa
-fi
-# coordinator.md names the preferences (prefs-read) and asks past the skeptic.
+# coordinator.md names the preferences (prefs-read).
 prefs_read_section
 prefs_start_section
-fill topic coordinator
 print_prompt coordinator
 exit 0

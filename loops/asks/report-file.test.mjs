@@ -1,0 +1,198 @@
+// `risa report file` (report-file.ts) on a fixture backlog and mailbox: where each report ends,
+// and that its message is done only then. Forwarding with --risa is in report.test.mjs.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { makeRepo, sampleData } from "../sample-project/repo.mjs";
+import { removeTemp, runGroup, runShort, tempDir } from "../test-support/test-temp.mjs";
+import { createMessage, listMessages } from "./messages.ts";
+import { reportMessage } from "./report.ts";
+import { sureMatch } from "./report-file.ts";
+
+const CLI = fileURLToPath(new URL("./report.ts", import.meta.url));
+const TAG = "[signal job-failed:quick]";
+
+const item = (n, title, status, { commit = "", notes = "", prd = "gate" } = {}) =>
+  `\n### SAM-${n} · bug · ${title}\n\n- status: ${status}\n- prd: ${prd}\n- owner:\n- commit: ${commit}\n${notes && `\n- 2026-11-01 (t): ${notes}\n`}`;
+
+let root, repo, env, start, first, later;
+let n = 0;
+const git = (...a) => {
+  const r = runShort("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...a]);
+  expect(r.status, String(r.stderr)).toBe(0);
+  return String(r.stdout).trim();
+};
+
+beforeAll(() => {
+  root = tempDir("report-file-");
+  repo = join(root, "repo");
+  makeRepo(repo, { files: { ...sampleData(), "work/archive.md": "# Archive\n\n## Items\n" } });
+  const config = JSON.parse(readFileSync(join(repo, "risa.json"), "utf8"));
+  // Risa's own repository: the one where another project's reports are filed, and releases are tagged.
+  writeFileSync(join(repo, "risa.json"), JSON.stringify({ ...config, tool: { ...config.tool, self: true } }));
+  git("commit", "-qam", "chore: self");
+  first = git("rev-parse", "HEAD");
+  git("tag", "v1.0.0");
+  git("commit", "-q", "--allow-empty", "-m", "fix: a later one");
+  later = git("rev-parse", "HEAD");
+  writeFileSync(
+    join(repo, "work/backlog.md"),
+    [
+      "# Backlog\n\n## Items\n",
+      item(1, "The gate sticks in rain", "triaged"),
+      item(2, "The lamp flickers at dusk", "landed", { commit: first }),
+      item(3, "The lamp flickers at dusk again", "landed", { commit: first }),
+      item(4, "The quick check died", "landed", { commit: first, notes: `seen ${TAG}` }),
+      item(5, "The slow check died", "landed", { commit: later, notes: "seen [signal job-failed:slow]" }),
+      item(6, "The hose leaks", "ready", {
+        commit: "abc1234",
+        // Another mailbox's m1: message numbers are each mailbox's own.
+        notes: "Report m1 (fault) from prd-y in pond: The hose leaks.",
+      }),
+      item(7, "The fence is painted badly", "dropped"),
+      item(8, "The bell rings twice", "landed", { commit: first }),
+      item(9, "The bell rings twice", "landed", { commit: first }),
+      item(10, "The pump hums", "landed", { commit: first }),
+      item(11, "The pump hums", "triaged"),
+    ].join(""),
+  );
+  git("commit", "-qam", "chore: items");
+  start = git("rev-parse", "HEAD");
+});
+afterAll(() => removeTemp(root));
+beforeEach(() => {
+  git("reset", "-q", "--hard", start);
+  const dir = join(root, `case-${++n}`);
+  mkdirSync(dir);
+  writeFileSync(join(dir, "machine.json"), JSON.stringify({ repos: [{ path: repo }] }));
+  env = {
+    ...process.env,
+    GIT_AUTHOR_NAME: "t",
+    GIT_AUTHOR_EMAIL: "t@example.invalid",
+    GIT_COMMITTER_NAME: "t",
+    GIT_COMMITTER_EMAIL: "t@example.invalid",
+    RISA_CONFIG: join(repo, "risa.json"),
+    RISA_MACHINE_CONFIG: join(dir, "machine.json"),
+    RISA_MESSAGES_DIR: join(dir, "box"),
+    RISA_SESSION_NAME: "tender",
+  };
+});
+
+/** A report of WHAT in the mailbox; its message id. */
+const report = (what, { evidence = "seen once", project = "sample" } = {}) =>
+  createMessage(env.RISA_MESSAGES_DIR, {
+    from: { project, machine: "mac-a", session: "prd-x" },
+    to: "sample",
+    text: reportMessage({ kind: "fault", what, evidence, session: "prd-x", project }),
+  }).id;
+const file = (...args) =>
+  runGroup(process.execPath, [CLI, "file", ...args], { cwd: repo, encoding: "utf8", env });
+const undone = () => listMessages(env.RISA_MESSAGES_DIR).map((m) => m.id);
+/** The backlog's items as their text, by id. */
+const items = () =>
+  Object.fromEntries(
+    readFileSync(join(repo, "work/backlog.md"), "utf8")
+      .split(/^### /m)
+      .slice(1)
+      .map((t) => [t.split(" ")[0], t]),
+  );
+const unchanged = () => expect(git("rev-parse", "HEAD")).toBe(start);
+
+describe("report file", () => {
+  it("notes an open sure match, and a rerun that finds the note only finishes", () => {
+    const id = report("the gate STICKS in rain");
+    const r = file(id);
+    expect(r.status, r.stderr).toBe(0);
+    expect(items()["SAM-1"]).toMatch(new RegExp(`Report ${id} \\(fault\\) from prd-x in sample`));
+    expect(undone()).toEqual([]);
+    // The crash before the last step: the note is there, the message undone.
+    const box = join(env.RISA_MESSAGES_DIR, `${id}.json`);
+    const { doneAt: _done, ...open } = JSON.parse(readFileSync(box, "utf8"));
+    writeFileSync(box, JSON.stringify(open));
+    const tip = git("rev-parse", "HEAD");
+    expect(file(id).status).toBe(0);
+    expect(git("rev-parse", "HEAD")).toBe(tip);
+    expect(undone()).toEqual([]);
+    expect(file(id).status).toBe(1);
+  });
+
+  it("reopens a finished sure match", () => {
+    const r = file(report("The lamp flickers at dusk"));
+    expect(r.status, r.stderr).toBe(0);
+    expect(items()["SAM-2"]).toMatch(/- status: triaged[\s\S]*Reopened/);
+    expect(undone()).toEqual([]);
+  });
+
+  it("adds what matches nothing to the topic named, and refuses with none named", () => {
+    const id = report("A heron eats every fish", { project: "pond" });
+    expect(file(id).status).toBe(1);
+    unchanged();
+    expect(undone()).toEqual([id]);
+    const r = file(id, "--prd", "gate");
+    expect(r.status, r.stderr).toBe(0);
+    expect(items()["SAM-12"]).toMatch(/bug · A heron eats every fish[\s\S]*- status: triaged\n- prd: gate/);
+    expect(items()["SAM-12"]).toContain("- notify: pond");
+    // One write holds both: an add the backlog queues still tells the project.
+    expect(git("rev-list", "--count", `${start}..HEAD`)).toBe("1");
+    expect(undone()).toEqual([]);
+  });
+
+  it("reopens a signal's item when the reporter's release has the fix, else notes it", () => {
+    const evidence = "log; Risa 1.0.0";
+    expect(file(report(`A job died ${TAG}`, { evidence })).status).toBe(0);
+    expect(items()["SAM-4"]).toContain("- status: triaged");
+    expect(file(report("A job died [signal job-failed:slow]", { evidence, project: "pond" })).status).toBe(0);
+    expect(items()["SAM-5"]).toMatch(/- status: live[\s\S]*- notify: pond[\s\S]*not a reopen/);
+    expect(undone()).toEqual([]);
+  });
+
+  it("notes a match that is built but not landed, keeping its commit", () => {
+    expect(file("The hose leaks", "--evidence", "a puddle").status).toBe(0);
+    expect(items()["SAM-6"]).toMatch(
+      /- commit: abc1234[\s\S]*from tender in sample: The hose leaks\. Evidence: a puddle/,
+    );
+  });
+
+  it.each([
+    ["the same words in another order", "In rain sticks the gate", ["SAM-1"]],
+    ["a dropped match", "The fence is painted badly", ["SAM-7"]],
+    ["two finished ones", "The bell rings twice", ["SAM-8", "SAM-9"]],
+  ])("files nothing on %s, and lists it", (_what, what, ids) => {
+    const id = report(what);
+    const r = file(id, "--prd", "gate");
+    expect(r.status, r.stderr).toBe(3);
+    for (const x of ids) expect(r.stdout).toContain(x);
+    unchanged();
+    expect(undone()).toEqual([id]);
+  });
+
+  it("takes the session's word for a look-alike: --on files it there, --new adds", () => {
+    const what = "In rain sticks the gate";
+    expect(file(report(what), "--on", "SAM-1").status).toBe(0);
+    expect(items()["SAM-1"]).toContain(what);
+    expect(file(report(what), "--new", "--prd", "gate").status).toBe(0);
+    expect(items()["SAM-12"]).toContain(what);
+    expect(undone()).toEqual([]);
+  });
+
+  it("refuses a message that isn't a report", () => {
+    const { id } = createMessage(env.RISA_MESSAGES_DIR, {
+      from: { project: "pond", machine: "mac-a", session: "s" },
+      to: "sample",
+      text: "Is the gate fixed?",
+    });
+    expect(file(id).status).toBe(1);
+    expect(undone()).toEqual([id]);
+  });
+});
+
+describe("sureMatch", () => {
+  const m = (id, status, exact = "title") => ({ id, status, exact, title: "", commit: "" });
+
+  it("takes an open one over a finished, and never a score alone", () => {
+    expect(sureMatch([m("a", "landed"), m("b", "ready")])?.id).toBe("b");
+    expect(sureMatch([m("a", "landed"), m("b", "triaged", null)])?.id).toBe("a");
+    expect(sureMatch([m("a", "triaged", null)])).toBeNull();
+  });
+});

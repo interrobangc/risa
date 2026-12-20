@@ -566,6 +566,8 @@ export type SkepticRecord = {
   pass?: number | null;
   round?: number | null;
   findings?: Finding[];
+  /** An ask verdict whose answer wants the question reworded: the change, as the skeptic wrote it. */
+  wording?: string;
   at: string;
   usedAt: string | null;
 };
@@ -712,6 +714,7 @@ export function recordVerdict(
     findings?: Finding[] | null;
     slices?: number[] | null;
     repo?: string | null;
+    wording?: string | null;
     now?: number;
   },
 ): SkepticRecord {
@@ -733,6 +736,7 @@ export function recordVerdict(
     findings = null,
     slices = null,
     repo = null,
+    wording = null,
     now,
   } = input;
   const pass = kind === "plan" ? (input.pass ?? 1) : (input.pass ?? null);
@@ -802,6 +806,7 @@ export function recordVerdict(
     ...(kind === "plan" ? { pass } : {}),
     ...(kind === "code" ? { round } : {}),
     ...(findings != null ? { findings } : {}),
+    ...(wording != null ? { wording } : {}),
     at: new Date(now ?? Date.now()).toISOString(),
   };
   return storeOf(dir).record(base);
@@ -828,9 +833,10 @@ const no = (code: string, reason: string): Refusal => ({ ok: false, code, reason
 type Check = { ok: true } | Refusal;
 type Refusal = { ok: false; code: string; reason: string };
 
-/** What an action asks of a record: `ask` files a question, `decided` a settled one. */
+/** What an action asks of a record: `ask` files a question, `decided` a settled one, `reword` rewords one. */
 export type Wanted =
   | { use: "land"; topic: string; action: string; tip: string }
+  | { use: "reword"; topic: string; askerClass: "defaults" | "waits" }
   | { use: "ask"; topic: string; questionHash: string; askerClass: "defaults" | "waits"; question?: string }
   | {
       use: "decided";
@@ -899,6 +905,15 @@ function checkAsk(record: SkepticRecord, wanted: Extract<Wanted, { use: "ask" }>
   return { ok: true };
 }
 
+/** A verdict that wanted the question reworded allows the reworded one, in the class it judged. */
+function checkReword(record: SkepticRecord, wanted: Extract<Wanted, { use: "reword" }>): Check {
+  if (record.kind !== "ask" || record.verdict !== "ask" || !record.wording)
+    return no("verdict", `${record.id} asked for no other wording: only an ask verdict that did is reworded`);
+  if (record.askerClass !== wanted.askerClass)
+    return no("class", `${record.id} judged a --${record.askerClass} question, not --${wanted.askerClass}`);
+  return { ok: true };
+}
+
 function checkDecided(record: SkepticRecord, wanted: Extract<Wanted, { use: "decided" }>): Check {
   if ((record.kind !== "ask" && record.kind !== "hard") || record.verdict !== "decide")
     return no("verdict", `${record.id} isn't a decide verdict: only a skeptic's decide files a decision`);
@@ -913,7 +928,7 @@ function checkDecided(record: SkepticRecord, wanted: Extract<Wanted, { use: "dec
 /**
  * Does this record allow this action? Pure, given `now` and `maxMin` (their
  * defaults are the clock and RISA_SKEPTIC_MAX_MIN). WANTED: `ask` files a question,
- * `decided` a settled one.
+ * `decided` a settled one, `reword` records a question again in the words its skeptic asked for.
  */
 export function checkRecord(
   record: SkepticRecord | null,
@@ -933,6 +948,7 @@ export function checkRecord(
   if (record.usedAt) return no("used", `${record.id} was already used: each question gets its own skeptic`);
   if (wanted.use === "land") return checkLand(record, wanted);
   if (wanted.use === "ask") return checkAsk(record, wanted);
+  if (wanted.use === "reword") return checkReword(record, wanted);
   if (wanted.use === "decided") return checkDecided(record, wanted);
   return no("use", `unknown use ${(wanted as { use: string }).use}`);
 }

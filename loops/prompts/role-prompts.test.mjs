@@ -5,7 +5,7 @@
 // without one).
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { addRow, renderTable } from "../../backlog/registry.ts";
 import { cardSection } from "../asks/card-section.ts";
 import { renderPrompts, renderSections } from "./prompt-render.ts";
@@ -40,49 +40,14 @@ beforeAll(() => {
 });
 afterAll(() => removeTemp(dir));
 
-// The ask format (RISA-2095): only the roles the user talks to carry it, and its text
-// lives only in shared.md, so a change reaches each of them.
-const ASK_FORMAT = "**The ask format:** before each question to the user";
-describe("the ask format rule", () => {
+describe("what the standing roles decide alone", () => {
   /** @type {Map<string, string>} */
   const outs = new Map();
   beforeAll(() => {
-    const cases = {
-      backlog: ["backlog"],
-      coordinator: ["coordinator"],
-      hotfixUser: ["hotfix", "h", "the menu closes twice"],
-      hotfixCoordinator: ["hotfix", "r", "the menu closes twice"],
-      orchestrator: ["orchestrator", "T"],
-      slice: ["slice", "T", "1"],
-      planner: ["plan", "T"],
-    };
+    const cases = { coordinator: ["coordinator"], orchestrator: ["orchestrator", "T"] };
     const text = renderPrompts(SAMPLE_CONFIG, { cases: Object.values(cases) });
     const parts = text.split(/^===== /m).slice(1);
     Object.keys(cases).forEach((key, i) => outs.set(key, parts[i] ?? ""));
-  });
-
-  it("is in the interactive roles' prompts and in no relayed role's", () => {
-    for (const key of ["researcher", "task"]) expect(run(key).out, key).toContain(ASK_FORMAT);
-    for (const key of ["backlog", "coordinator", "hotfixUser"])
-      expect(outs.get(key), key).toContain(ASK_FORMAT);
-    for (const key of ["hotfixCoordinator", "orchestrator", "slice", "planner"]) {
-      expect(outs.get(key), key).toMatch(/\(exit 0\)/);
-      expect(outs.get(key), key).not.toContain(ASK_FORMAT);
-    }
-  });
-
-  // RISA-2222: the dialog covers the text above it, so the explanation is its own
-  // message and the reply still ends with a self-contained AskUserQuestion that pings.
-  it("sends the explanation in its own message before the AskUserQuestion", () => {
-    for (const key of ["backlog", "coordinator", "hotfixUser"]) {
-      const rule = /\*\*The ask format:\*\*[^\n]*/.exec(outs.get(key) ?? "")?.[0] ?? "";
-      expect(rule, key).toContain("The explanation is its own message, sent first");
-      expect(rule, key).toContain("ask in words");
-      expect(rule, key).toContain("past about five lines");
-      expect(rule, key).toContain("one short AskUserQuestion");
-      expect(rule, key).not.toContain("always end the same reply");
-    }
-    for (const [key, out] of outs) expect(out, key).not.toMatch(/always end the same reply with/i);
   });
 
   // RISA-2587: lanes and budget move only on the user's order, never the coordinator's own call.
@@ -101,18 +66,6 @@ describe("the ask format rule", () => {
     expect(wave).toContain("the Agent tool runs no shell");
     expect(wave).toContain("save that output to a file");
     expect(wave).toContain("Read that file whole first");
-  });
-
-  it("has its text only in shared.md", () => {
-    const prompts = import.meta.dirname;
-    // Files only: code-read/ holds the code-read Markdown, not a bash prompt.
-    const holders = readdirSync(prompts, { withFileTypes: true })
-      .filter((e) => e.isFile())
-      .map((e) => e.name)
-      .filter(
-        (f) => !f.endsWith(".test.mjs") && readFileSync(join(prompts, f), "utf8").includes("The ask format:"),
-      );
-    expect(holders).toEqual(["shared.md"]);
   });
 });
 
@@ -173,7 +126,6 @@ describe("prompt.sh task", () => {
     expect(code).toBe(0);
     expect(out).toContain('`risa message sample --to coordinator "<text>"`');
     expect(out).toContain("`coordinator: none`");
-    expect(out).toContain("`risa ask --topic ship-v1 --question");
     expect(out).toContain("No file edits");
     expect(out).toContain("never run `risa rotate --self`");
     expect(out).toContain("`risa ask --topic ship-v1 --report");

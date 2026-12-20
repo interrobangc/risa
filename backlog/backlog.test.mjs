@@ -830,6 +830,11 @@ describe("backlog CLI: look-alikes and archive by id", () => {
     expect(raw("similar", "Calendar export drops time zones").out).toBe(
       "B-2  dropped (archived)  no topic  Calendar export drops the time zone\n",
     );
+    const [json] = JSON.parse(raw("similar", "login LINK can be clicked twice", "--json").out);
+    expect(json).toMatchObject({ id: "B-1", status: "triaged", score: 1, exact: "title", commit: "" });
+    expect(JSON.parse(raw("similar", "Twice clicked login link can be", "--json").out)).toEqual([
+      expect.objectContaining({ id: "B-1", score: 1, exact: null }),
+    ]);
     expect(raw("similar", "Something else entirely")).toMatchObject({ code: 0, out: "no look-alikes\n" });
   });
 

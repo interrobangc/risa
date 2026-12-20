@@ -162,11 +162,19 @@ export function ingestCommand(run: BacklogRun): void {
   for (const line of settled) console.log(line);
 }
 
-/** `similar <text…>`: the items that look like TEXT (read only). */
-export function similarCommand(run: BacklogRun, pos: string[]): void {
+/**
+ * `similar <text…> [--json]`: the items that look like TEXT (read only). --json: each with its
+ * score, its commit and `exact` (inbox-format.ts similarItems).
+ */
+export function similarCommand(run: BacklogRun, pos: string[], opts: { json?: unknown } = {}): void {
   const text = pos.join(" ");
-  if (!text.trim()) throw new fmt.BacklogError("usage: similar <text…>");
-  const matches = inboxFmt.similarItems(text, similarPool(run, read(run, { lenient: true }).items));
+  if (!text.trim()) throw new fmt.BacklogError("usage: similar <text…> [--json]");
+  const pool = similarPool(run, read(run, { lenient: true }).items);
+  const matches = inboxFmt.similarItems(text, pool);
+  if (opts.json) {
+    const commits = new Map(pool.map((i) => [i.id, i.commit]));
+    return console.log(JSON.stringify(matches.map((m) => ({ ...m, commit: commits.get(m.id) ?? "" }))));
+  }
   for (const m of matches) console.log(inboxFmt.similarLine(m));
   if (!matches.length) console.log("no look-alikes");
 }

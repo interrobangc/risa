@@ -158,10 +158,10 @@ skeptic_cli=$(node "$loops_lib_dir/sessions/agent-cli.ts" cli skeptic || true)
 # A session the launch runs on Codex (RISA_AGENT_CLI, set in the prompt env) reads the
 # codex section: no Agent tool, foreground waits, skeptics through `skeptic run`.
 [[ ${RISA_AGENT_CLI:-} != codex ]] || section codex
-# Why the rules of shared.md exist, and who prints them. default and skeptic go into the
-# unattended prompts (run-through orchestrators, --auto planners): what silence means for
-# a question, and the skeptic it goes past first. The skeptic's topic is the prompt's own
-# second argument, else <topic> (the coordinator and the tender replace it with their name).
+# Why the rules of shared.md exist, and who prints them. skeptic goes into the builder's
+# prompt alone, which keeps its own copy of the asking steps; every other role's are the
+# asking skill's (RISA-4692). The skeptic's topic is the prompt's own second argument, else
+# <topic>.
 fill topic "${2:-<topic>}"
 # A headless session's EnterWorktree call can hang with no output (a 0-byte job log
 # for over an hour), and so can a bare cd (RISA-1830); the plan, slice and orchestrator
@@ -185,8 +185,8 @@ fill topic "${2:-<topic>}"
 #   cd-there       work only in your worktree (hotfix, slice)
 #   inbox-project  one project's row in the inbox's list, filled per row (inbox)
 #   job-wait-line  the wait a declared watch prints (backlog, orchestrator)
-#   ask-live       asking while attended and a go-between is live (orchestrator, plan); it
-#                  needs topic filled
+#   asking-cue, filing-cue, sessions-cue, release-cue   when to open one of those skills, for the
+#                  roles that meet its moment (RISA-4692)
 #   skills         Risa's skills and when to open each (loops/plugin, RISA-4683): the steps of a
 #                  check, a landing and a hand-off live there, not here (hotfix, orchestrator, slice)
 #   to-slice       how a fix request reaches a slice's agent: a subagent has no mailbox, a
@@ -194,7 +194,6 @@ fill topic "${2:-<topic>}"
 #   continue-wait  a --continue prompt takes a slice slot first and waits for one while the
 #                  machine's are full (RISA-2912; orchestrator)
 #   start-resumed  how an orchestrator that took over starts, run-through or attended
-#   signal-keep, report-how, upstream-filed, report-other   filing a report (backlog, coordinator, tender)
 # report and temp-files: every kind's prompt but the backlog's (the receiver) and the
 # skeptic's (a fresh read) says how to report a fault or inefficiency to the backlog (risa
 # report, report.ts; RISA-1289), then the temp files line; the backlog's carries the latter
@@ -204,13 +203,6 @@ fill topic "${2:-<topic>}"
 # override (session-roles): a session the user tells to do one of the backlog session's jobs
 # talks it over first, so the owner can push back (the researcher's, the task's and both
 # hotfixes' prompts).
-# ask-format (session-roles, RISA-2095): how a session the user talks to puts a question to
-# them. Only the interactive roles' prompts carry it (backlog, task, researcher,
-# coordinator, an ask-first hotfix); the roles that file asks for a relayer (planner,
-# orchestrator, slice, tender, a run-through hotfix) don't. Its text lives only in
-# shared.md, so a change reaches every interactive role at once. The explanation is its
-# own message (RISA-2222): the dialog covers the text above it, so the ask that ends the
-# reply stands alone.
 # role_brief ROLE FILE → the researcher's and the task's brief (prompts/researcher.sh,
 # task.sh), which their prompts print first through role-brief: FILE's text under a heading, read as the backlog's --brief is (a
 # `## From the user` heading quotes the user); it dies on an unreadable or empty one.
