@@ -9,7 +9,7 @@ For a planning agent: writing a PRD and its plan on `plan/<topic>` in `.loops/pl
 1. **Explore:** the items, area docs, code and preferences doc (what the user settled).
 2. **Ask once, if at all** (_What to ask_), then decide everything else yourself.
 3. **PRD:** `plans/<topic>-prd.md` (_The Decisions table_, then _The PRD's shape_). No GitHub issues.
-4. **Plan:** cut it into tracer-bullet slices in `plans/<topic>-plan.md`.
+4. **Plan:** cut it into tracer-bullet slices in `plans/<topic>-plan.md` (a row flagged `builder`: _A builder topic's plan_).
 5. **The skeptic pass** (below): one pass, then land and report.
 6. **Loops** run the slices, one agent each, under the PRD's orchestrator; when it's done, its decisions move into the area docs.
 
@@ -74,6 +74,16 @@ Record: `{{prd}} skeptic record --kind plan --verdict go|findings|redesign [--pa
 After the commit, triage and PRD row: `{{prd}} land plan/<topic> -m "docs(<topic>): PRD and plan for … (<ids>)"`. It merges locally (no PR, no check gate, no `--force`); the docs budget still applies. It finishes the plan (clears the row's `draft`) only on the topic's newest plan skeptic record since the draft began: a pass-1 `go` or `findings`, any pass-2 record, or a `send-back` an ask used or on a held row (written before the one pass). Show only its `Landed …` line, or its whole log (outside the worktree) on a refusal. Then the report, then `{{prd}} rm`.
 
 A store topic's checkout is detached at the trunk: `plans save` in place of the commit, then the same `land plan/<topic>`, which finishes the plan in the store and lands a docs branch only if there is one (`git switch -c plan/<topic>`, for area docs only).
+
+## A builder topic's plan
+
+Only for a row flagged `builder` (the user's word): one session builds the whole topic, so the plan has parts, not slices. The card, the PRD and the one skeptic pass are as above; this replaces _The plan's shape_.
+
+- **The _Status_ table:** `| Part | Title | Wave | State | Merge |`, `Part` a bare number, `State` `to do` at first (`{{prd}} doc builder "The Status table"`).
+- **Said once, for the topic:** stack, what to read first, the running topics' hot files it touches, how many landings, any planned hand-off, and what will otherwise cost the builder time (where a thing is read twice, a look-alike to leave alone).
+- **`## Part <n>: <title>` sections, in dependency order**, each with its stories, what to build (files and functions in backticks, new ones marked new) and acceptance points, each naming its test file. No model, `Blocked by`, `Repo:` or file budget; `{{prd}} anchors` and `check-plan --plan` still check the names and the hot files.
+- **The end state only:** nothing a later part undoes, no step that exists only to land apart.
+- **Waves only over about 100 changed files, or for work that must land in more than one piece;** each lands on its own. Otherwise every part is wave 1.
 
 ## The plan's shape
 

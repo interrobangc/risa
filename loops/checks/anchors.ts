@@ -96,6 +96,10 @@
 //     with or without misses (it never stops a PRD start), 1 on a fields error
 //     (after the anchor lines; the plan `check-plan --plan` refuses), 2 on a
 //     usage error.
+//     A plan of parts (slice-fields.ts planKind) is checked the same way, its lines saying
+//     "part": a part marked `done` but not `landed` isn't checked again, but what it creates
+//     and names still counts for the later ones, since <ref> doesn't hold it yet. A plan
+//     with neither slices nor parts says nothing was checked (exit 0: a fix topic's starts empty).
 //
 // Pure parts (codeSpans, anchorsOf, mergedSlices, checkAnchors, earlierCommits, warningLines,
 // missLines, ignoredLines, foreignLines, summaryLine) take text and a view of the base's files; the CLI
@@ -105,7 +109,16 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join, posix } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
-import { FILE_EXT, lineAnchors, mergedSlices, sliceFields, sliceSections } from "../prompts/slice-fields.ts";
+import {
+  FILE_EXT,
+  landedParts,
+  lineAnchors,
+  mergedSlices,
+  planKind,
+  sliceFields,
+  sliceSections,
+} from "../prompts/slice-fields.ts";
+import type { UnitKind } from "../prompts/slice-fields.ts";
 import { fieldsErrorLine, planBudget } from "../check-plan.ts";
 
 /** A symbol's last name, without a call's parentheses: `a.b()` → `b`. */
@@ -396,6 +409,9 @@ export function checkAnchors({
   // each file's basename cut at its first dot: a loose name that is one counts as found (RISA-1750)
   const stems = new Set(base.files.map((f) => (f.split("/").pop() ?? "").split(".")[0]));
   const merged = mergedSlices([planText, historyText], { subjects, topic });
+  // Parts committed on the branch and not yet on the base.
+  const onBase = landedParts(planText);
+  const ahead = (n: number) => planKind(planText) === "part" && merged.has(n) && !onBase.has(n);
   /**
    * The base's files a path names: itself, or, short of the full path (a bare
    * name, `prompts/x.sh`), every file it ends; a directory exists with none.
@@ -419,7 +435,7 @@ export function checkAnchors({
     for (const line of body.split(/\r?\n/))
       for (const { text } of codeSpans(line)) if (IDENT.test(text)) names.add(symbolWord(text));
     const fields = sliceFields(planText, n);
-    if (merged.has(n))
+    if (merged.has(n) && !ahead(n))
       return { n, body, merged: true, names, blockedBy: fields.blockedBy as number[], created: [] };
     const own: string[] = fields.check; // the slice's own test files, likely new
     const anchors = anchorsOf(body, tops);
@@ -450,7 +466,7 @@ export function checkAnchors({
   // Pass two: each unmerged slice against those before it.
   sections.forEach((section, i) => {
     const { n, body, own, anchors } = section;
-    if (section.merged || !own || !anchors) return;
+    if (section.merged || ahead(n) || !own || !anchors) return;
     checked.push(n);
     const prior = before(i);
     /** Paths a prior unmerged slice creates; names a prior unmerged slice (named) or any (earlier, RISA-1447) backticks. */
@@ -550,14 +566,14 @@ export function earlierCommits(body: string, subjects: string) {
  * The warnings as lines, each text once: the slices that share it on one line
  * (`warning: slices 2, 3: no Check field …`), in first-seen order.
  */
-export function warningLines(warnings: Warning[]) {
+export function warningLines(warnings: Warning[], kind: UnitKind = "slice") {
   const by = new Map<string, number[]>();
   for (const { slice, text } of warnings) {
     const ns = by.get(text) ?? [];
     if (!ns.includes(slice)) ns.push(slice);
     by.set(text, ns);
   }
-  return [...by].map(([text, ns]) => `warning: slice${ns.length > 1 ? "s" : ""} ${ns.join(", ")}: ${text}`);
+  return [...by].map(([text, ns]) => `warning: ${kind}${ns.length > 1 ? "s" : ""} ${ns.join(", ")}: ${text}`);
 }
 
 /**
@@ -565,13 +581,13 @@ export function warningLines(warnings: Warning[]) {
  * symbols: `slice 3: not on main: \`a.mjs\`, \`b.mjs\``,
  * `slice 3: not in \`a.mjs\` on main: \`fn\``, in first-seen order.
  */
-export function missLines(misses: Miss[], ref: string) {
+export function missLines(misses: Miss[], ref: string, kind: UnitKind = "slice") {
   const by = new Map<string, string[]>();
   for (const m of misses) {
     const key =
       m.kind === "path"
-        ? `slice ${m.slice}: not on ${ref}`
-        : `slice ${m.slice}: not in \`${m.path}\` on ${ref}`;
+        ? `${kind} ${m.slice}: not on ${ref}`
+        : `${kind} ${m.slice}: not in \`${m.path}\` on ${ref}`;
     by.set(key, [...(by.get(key) ?? []), `\`${m.kind === "path" ? m.path : m.symbol}\``]);
   }
   return [...by].map(([key, names]) => `${key}: ${names.join(", ")}`);
@@ -581,20 +597,20 @@ export function missLines(misses: Miss[], ref: string) {
  * The ignored paths as lines, one per slice: `slice 2: ignored, not checked: \`.risa-types/x.mjs\``
  * (a generated file, never on the base, RISA-2730).
  */
-export function ignoredLines(ignored: Ignored[]) {
+export function ignoredLines(ignored: Ignored[], kind: UnitKind = "slice") {
   const by = new Map<number, string[]>();
   for (const { slice, path } of ignored) by.set(slice, [...(by.get(slice) ?? []), `\`${path}\``]);
-  return [...by].map(([slice, names]) => `slice ${slice}: ignored, not checked: ${names.join(", ")}`);
+  return [...by].map(([slice, names]) => `${kind} ${slice}: ignored, not checked: ${names.join(", ")}`);
 }
 
 /**
  * The paths not checked as another repo's or fictional, one line per slice and reason:
  * `slice 2: not checked (another repo): \`.claude/settings.json\`` (RISA-1982, RISA-2054).
  */
-export function foreignLines(otherRepo: Foreign[]) {
+export function foreignLines(otherRepo: Foreign[], unit: UnitKind = "slice") {
   const by = new Map<string, string[]>();
   for (const { slice, path, why } of otherRepo) {
-    const key = `slice ${slice}: not checked (${why})`;
+    const key = `${unit} ${slice}: not checked (${why})`;
     by.set(key, [...(by.get(key) ?? []), `\`${path}\``]);
   }
   return [...by].map(([key, names]) => `${key}: ${names.join(", ")}`);
@@ -609,17 +625,19 @@ export function summaryLine({
   checked,
   misses,
   budget,
+  kind = "slice",
 }: {
   ref: string;
   checked: number[];
   misses: number;
   budget: { warnings: unknown[]; wavesFrom: string };
+  kind?: UnitKind;
 }) {
   const n = checked.length;
-  const slices = n ? `${n} unmerged slice${n > 1 ? "s" : ""}` : "no unmerged slices";
+  const slices = n ? `${n} unmerged ${kind}${n > 1 ? "s" : ""}` : `no unmerged ${kind}s`;
   const from = budget.warnings.length ? `; budget ${budget.wavesFrom}` : "";
   return misses
-    ? `${misses} anchor(s) missing on ${ref} (${slices}${from}): fix the plan before the first slice`
+    ? `${misses} anchor(s) missing on ${ref} (${slices}${from}): fix the plan before ${kind === "part" ? "building" : "the first slice"}`
     : `anchors ok on ${ref} (${slices}${from})`;
 }
 
@@ -765,17 +783,20 @@ export function anchorsRun({
   const r = checkAnchors({ planText, historyText, subjects, topic, base });
   const merged = mergedSlices([planText, historyText], { subjects, topic });
   const budget = planBudget(planText, { merged, tracked: new Set(base.files) });
-  const misses = missLines(r.misses, ref);
-  const summary = summaryLine({ ref, checked: r.checked, misses: r.misses.length, budget });
+  const kind = planKind(planText);
+  const misses = missLines(r.misses, ref, kind);
+  const summary = sliceSections(planText).length
+    ? summaryLine({ ref, checked: r.checked, misses: r.misses.length, budget, kind })
+    : "no anchors checked: the plan has no Slice <n> or Part <n> section";
   return {
     result: r,
     ref,
     misses,
     summary,
     merged,
-    stderr: warningLines([...r.warnings, ...budget.warnings]),
-    stdout: [...ignoredLines(r.ignored), ...foreignLines(r.otherRepo), ...misses, summary],
-    errors: budget.errors.map(fieldsErrorLine),
+    stderr: warningLines([...r.warnings, ...budget.warnings], kind),
+    stdout: [...ignoredLines(r.ignored, kind), ...foreignLines(r.otherRepo, kind), ...misses, summary],
+    errors: budget.errors.map((e) => fieldsErrorLine(e, kind)),
   };
 }
 

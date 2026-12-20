@@ -31,7 +31,7 @@
 //     in-progress one, and its row isn't standing (OPTS: the rows and items the
 //     caller has read, else read as children, for such a branch alone).
 //   - slicesLeft(planText): the slices the plan's _Status_ table still has to
-//     run (any State that isn't finished: merged, landed, done, dropped, moved,
+//     run, or the parts of a plan of parts (any State that isn't finished: merged, landed, done, dropped, moved,
 //     split out, cut, skipped), and each `## Slice <n>` heading numbered above
 //     the table's highest row (a slice the table never listed, RISA-1248; one
 //     below it is a row status-trim moved out), or null when _Status_ has no
@@ -101,6 +101,7 @@ import { gitMissingPath, isMain } from "../shared/is-main.mjs";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { branchKinds, loadConfig, planningStore } from "../config/config.ts";
 import { mergedSlices, revertedSlices } from "../asks/skeptics.ts";
+import { planKind, sliceSections } from "../prompts/slice-fields.ts";
 import { tickForget, tickRead, withTickMemo } from "../dispatch/tick-reads.ts";
 
 export { withTickMemo };
@@ -124,12 +125,13 @@ const cells = (line: string): string[] =>
     .split("|")
     .map((c) => c.trim());
 
-/** The _Status_ section's slice table as {slice, state} rows, or null when it has none. */
+/** The _Status_ section's slice table (a plan of parts' part table, planKind) as {slice, state} rows, or null when it has none. */
 export function sliceStates(planText: string | null | undefined): { slice: string; state: string }[] | null {
   const m = /^## Status[ \t]*\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(planText ?? "");
   if (!m) return null;
   const lines = (m[1] ?? "").split("\n").filter((l) => l.trim().startsWith("|"));
-  const head = lines.findIndex((l) => /^slice$/i.test(cells(l)[0] ?? ""));
+  const kind = planKind(planText ?? "");
+  const head = lines.findIndex((l) => (cells(l)[0] ?? "").toLowerCase() === kind);
   if (head < 0) return null;
   const col = cells(lines[head] ?? "").findIndex((c) => /^state$/i.test(c));
   if (col < 0) return null;
@@ -144,9 +146,9 @@ export function sliceStates(planText: string | null | undefined): { slice: strin
     });
 }
 
-/** The plan's `## Slice <n>` headings (status-trim's SLICE_HEADING), as numbers. */
+/** The plan's `## Slice <n>` headings (`## Part <n>` in a plan of parts), as numbers. */
 const sliceHeadings = (planText: string | null | undefined): number[] =>
-  [...(planText ?? "").matchAll(/^#{2,4}[ \t]+Slice[ \t]+(\d+)\b/gim)].map((m) => Number(m[1]));
+  sliceSections(planText ?? "").map((s) => s.n);
 
 /**
  * The slices still to run, or null when the plan's _Status_ has no slice table: the rows

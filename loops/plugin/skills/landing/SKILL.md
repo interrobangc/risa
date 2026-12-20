@@ -11,6 +11,7 @@ The steps that take finished work into the trunk. `risa land` is the guard: it r
 
 - **A hotfix:** _A hotfix_, below, then the sections it names.
 - **A topic's wave:** _The code review_, _The wave's CI run_, _Sync and show_, _The PR_, _The landing_, _Docs at landing_, in that order.
+- **A builder's landing:** _a topic's wave_, with your own work committed and its parts reading `done` in _Status_ where these steps say slices are merged. There is no slice to send anything to: a blocker, a red CI run and a Codex finding are yours to fix on your branch, and a fix still gets its round-2 review. Once landed, mark the parts `landed`.
 - **A fix topic's wave** (a `standing` row): the same without _The code review_; Codex's review on the PR is its review.
 
 ## A hotfix

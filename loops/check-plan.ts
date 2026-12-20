@@ -103,10 +103,12 @@ import {
   mergedSlices,
   opusReason,
   parseFieldsLine,
+  planKind,
   sliceFields,
   sliceRows,
   sliceSections,
 } from "./prompts/slice-fields.ts";
+import type { UnitKind } from "./prompts/slice-fields.ts";
 import { isMain } from "./shared/is-main.mjs";
 import {
   ROUTES_TS,
@@ -1495,7 +1497,8 @@ function openSlices(planText: string, merged: Set<number>) {
  * also names its model, and an Opus one proves it: an `Opus because: <test number>:
  * <evidence>` line under its fields line (opusMark, RISA-2894), and runs no
  * `vitest … -u <file>` (vitestUpdateMark, RISA-2844). Only `--plan` runs
- * these, so plans that landed before a rule keep running. Pure.
+ * these, so plans that landed before a rule keep running. A part (a builder topic's plan)
+ * is held to the hot files and the `vitest … -u` rule alone: one session builds them all. Pure.
  * A `context:<name>` claim counts as the context's folder and modules (`map`, hotPrefixes,
  * RISA-1908); with no map it flags nothing.
  */
@@ -1512,11 +1515,11 @@ export function planRules(
   } = {},
 ): SliceLine[] {
   const out = [];
-  for (const { n, body } of openSlices(planText, merged)) {
+  for (const { n, kind, body } of openSlices(planText, merged)) {
     const f: SliceFields = sliceFields(planText, n);
-    if (!f.given.includes("blocked by"))
+    if (kind === "slice" && !f.given.includes("blocked by"))
       out.push({ slice: n, text: "no Blocked by field (`Blocked by: none` when it waits for nothing)" });
-    const mark = opusMark(f);
+    const mark = kind === "slice" && opusMark(f);
     if (mark) out.push({ slice: n, text: mark });
     const update = vitestUpdateMark(body);
     if (update) out.push({ slice: n, text: update });
@@ -1528,7 +1531,7 @@ export function planRules(
           out.push({
             slice: n,
             text: isStanding(r)
-              ? `names ${file}, under ${r.topic}'s hot files (${hot}), a standing topic that never closes: run this slice in a wave no ${r.topic} slice edits that file, and say so under Decisions`
+              ? `names ${file}, under ${r.topic}'s hot files (${hot}), a standing topic that never closes: run this ${kind} in a wave no ${r.topic} slice edits that file, and say so under Decisions`
               : `names ${file}, under ${r.topic}'s hot files (${hot}): wait for a later wave, or, when this topic starts only after ${r.topic}, give its row after=${r.topic} and check again`,
           });
       }
@@ -1622,6 +1625,7 @@ function proseCheck(entry: string) {
  * errors sliceFields gives those slices (an unknown Model), its own messages. With
  * `tracked`, a new file two slices of one wave both create is a warning on the later
  * one, as a shared Check file is: their second merge hits an add/add conflict (RISA-3722).
+ * A plan of parts has no budget, only its fields errors.
  * @param opts the merged slices (default: the plan's
  *   own tables) and the repo's tracked paths (changedFiles: without them, any name counts)
  */
@@ -1632,9 +1636,10 @@ export function planBudget(
   const warnings: SliceLine[] = [];
   const errors: SliceLine[] = [];
   const slices = [];
-  for (const { n, body } of openSlices(planText, merged)) {
+  for (const { n, kind, body } of openSlices(planText, merged)) {
     const f: SliceFields = sliceFields(planText, n);
     for (const text of f.errors) errors.push({ slice: n, text });
+    if (kind === "part") continue;
     const files = changedFiles(body, { tracked });
     const prose = f.check.some(proseCheck);
     // The files the slice creates: its untracked Build names (kept only in a new-file clause)
@@ -1701,9 +1706,9 @@ export function planBudget(
   return { warnings, errors, wavesFrom };
 }
 
-/** One of planBudget's errors as a line: `error: slice <n>: <text>` (check-plan --plan, checks/anchors.ts). */
-export function fieldsErrorLine(e: SliceLine) {
-  return `error: slice ${e.slice}: ${e.text}`;
+/** One of planBudget's errors as a line: `error: slice <n>: <text>`, or `part <n>` by the plan's KIND (check-plan --plan, checks/anchors.ts). */
+export function fieldsErrorLine(e: SliceLine, kind: UnitKind = "slice") {
+  return `error: ${kind} ${e.slice}: ${e.text}`;
 }
 
 /**
@@ -1746,7 +1751,8 @@ function planTracked(repo: string): { ok: true; tracked: Set<string> } | { ok: f
  * (planRepo); when they can't be, a note says so, the other rules still run, and
  * the unread check counts as one to fix (`hot files unchecked` when it is the only
  * one, never `plan ok`, RISA-2853); so with the repo's tracked files (the budget's
- * tree): unread, the budget counts every named file.
+ * tree): unread, the budget counts every named file. A plan of parts ends with how many
+ * parts were checked; a plan with neither slices nor parts exits 1: it checked nothing.
  */
 function planCli(file: string) {
   let text;
@@ -1756,6 +1762,11 @@ function planCli(file: string) {
     console.error(`check-plan: can't read ${file} (${e instanceof Error ? e.message : e})`);
     process.exit(2);
   }
+  if (!sliceSections(text).length) {
+    console.log("nothing checked: the plan has no Slice <n> or Part <n> section");
+    process.exit(1);
+  }
+  const kind = planKind(text);
   const history = file.replace(/-plan\.md$/, "-history.md");
   let historyText = "";
   if (history !== file)
@@ -1780,11 +1791,14 @@ function planCli(file: string) {
     ...warnings,
     ...planRules(text, { merged, running: hot.ok ? hot.running : [], map: planMap(repo) }),
   ].sort((a, b) => a.slice - b.slice);
-  for (const w of flagged) console.error(`slice ${w.slice}: ${w.text}`);
-  for (const e of errors) console.error(fieldsErrorLine(e));
+  for (const w of flagged) console.error(`${kind} ${w.slice}: ${w.text}`);
+  for (const e of errors) console.error(fieldsErrorLine(e, kind));
   const count = flagged.length + errors.length + (hot.ok ? 0 : 1);
   const verdict = count === 1 && !hot.ok ? "hot files unchecked" : count ? `${count} to fix` : "plan ok";
-  console.log(`${verdict}; ${wavesFrom}`);
+  const parts = openSlices(text, merged).length;
+  console.log(
+    `${verdict}; ${kind === "part" ? `${parts} open part${parts === 1 ? "" : "s"} checked` : wavesFrom}`,
+  );
   if (count) process.exit(1);
 }
 

@@ -9,9 +9,9 @@
 // no backlog/) are written as `<root>`, `<pid>` and `<risa>`. The shells' HOME is
 // `<root>/home`, empty, never the caller's.
 //
-//   renderPrompts(config, { cases, env, compileCache })   the config's path → the rendered text:
+//   renderPrompts(config, { cases, env, compileCache, files })   the config's path → the rendered text:
 //     CASES, else the ones given; ENV added to the shells' (RISA_INBOX_STORE…)
-//     and COMPILE_CACHE (useCompileCache's function) linking each render's root to one compile cache
+//     FILES (path → text) added to the repo, and COMPILE_CACHE (useCompileCache's function) linking each render's root to one compile cache
 //   renderSections(config, { cases, env })   each case's { text, stderr, sections }:
 //     its part of that text, its stderr (normalized as the text is), and the names of the blocks the prompt chose, in order
 //     (prompts/shared.sh's section, through RISA_PROMPT_SECTIONS; RISA-2879), so a
@@ -77,6 +77,7 @@ type RenderOptions = {
   cases?: Case[];
   env?: Record<string, string>;
   compileCache?: (root: string) => Record<string, string>;
+  files?: Record<string, string>;
 };
 
 type Section = { text: string; stderr: string; sections: string[] };
@@ -155,7 +156,7 @@ export function renderSections(config: string, opts: RenderOptions = {}): Sectio
  */
 function renderCases(
   config: string,
-  { cases = CASES, env: extra = {}, compileCache }: RenderOptions,
+  { cases = CASES, env: extra = {}, compileCache, files = {} }: RenderOptions,
   withSections: boolean,
 ): Section[] {
   // Tagged with this pid as test-temp.mjs names its dirs: one a killed render leaves is swept.
@@ -187,6 +188,7 @@ function renderCases(
         [`${paths.plans}/T-prd.md`]: "# PRD: T\n",
         [`${paths.plans}/W-plan.md`]: PLAN,
         [`${paths.plans}/fixes-x-plan.md`]: FIXES_PLAN.replaceAll("<id>", `${backlog.idPrefix}-`),
+        ...files,
       },
     });
     // A worktree that exists without a stack wins over the plan's "Stack: yes".

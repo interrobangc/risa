@@ -571,3 +571,31 @@ describe("the output lines", () => {
     ).toBe("1 anchor(s) missing on main (2 unmerged slices; budget w): fix the plan before the first slice");
   });
 });
+
+describe("a plan of parts (RISA-4686)", () => {
+  const parts = (state, ...bodies) =>
+    `# Plan\n\n## Status\n\n| Part | Title | Wave | State | Merge |\n| - | - | - | - | - |\n${bodies
+      .map((_, i) => `| ${i + 1} | Lamp | 1 | ${i ? "to do" : state} | |`)
+      .join("\n")}\n\n${bodies.map((b, i) => `## Part ${i + 1}: Lamp\n\n${b}\n`).join("\n")}`;
+  const missed = (planText) =>
+    checkAnchors({ planText, base }).misses.map((m) => [m.slice, m.path, m.symbol]);
+
+  it("finds a missing file and a missing symbol in a part", () => {
+    expect(
+      missed(
+        parts("to do", "Change `scripts/loops/gone.sh`.", "Change `scripts/loops/land.sh` `no_such_fn`."),
+      ),
+    ).toEqual([
+      [1, "scripts/loops/gone.sh", undefined],
+      [2, "scripts/loops/land.sh", "no_such_fn"],
+    ]);
+  });
+
+  it("a file an earlier part creates is no miss, also once that part is done and not landed", () => {
+    const bodies = ["Add a new `scripts/loops/lamp.ts`.", "Change `scripts/loops/lamp.ts`."];
+    expect(missed(parts("to do", ...bodies))).toEqual([]);
+    expect(missed(parts("done", ...bodies))).toEqual([]);
+    // Landed, the base would hold it: gone there, it is a miss.
+    expect(missed(parts("landed", ...bodies))).toEqual([[2, "scripts/loops/lamp.ts", undefined]]);
+  });
+});

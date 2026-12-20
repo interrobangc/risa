@@ -69,7 +69,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { pauseText } from "../dispatch/dispatch-pause.ts";
 import { isStuck, pidAlive, staleLimitS, tickAgeS } from "../dispatch/dispatch-tick.ts";
 import { age, awaitsAnswer, decidedForYou, listAsks, shorten, span } from "../asks/asks.ts";
-import { contextDirOf, limitsFor, liveSizes, sizeNote, sizeRecord } from "../sessions/context.ts";
+import { contextDirOf, liveSizes, recordLimits, sizeNote, sizeRecord } from "../sessions/context.ts";
 import { otherRelease, otherReleaseLine } from "../dispatch/autostart.ts";
 import { serviceInstalled } from "../dispatch/dispatcher-service.ts";
 import {
@@ -312,8 +312,8 @@ export function sessionsPart(
       record.managed ? "managed" : "by hand",
       up
         ? sizeNote(sizeRecord(contextDirOf(sessionsDir), name, record.pid ?? 0), {
-            limit: limitsFor(record.kind).soft,
-            hard: limitsFor(record.kind).hard,
+            limit: recordLimits(record).soft,
+            hard: recordLimits(record).hard,
             now,
           })
         : "",

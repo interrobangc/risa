@@ -30,7 +30,7 @@
 //     it isn't live); without it, one line a session: `<name> <state> <since>`
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { contextDirOf, limitsFor, sizeNote, sizeRecord } from "./context.ts";
+import { contextDirOf, recordLimits, sizeNote, sizeRecord } from "./context.ts";
 import { jobState, jobsDir as jobsDirOf, readRecords as readJobs, runnerAlive } from "../dispatch/job.ts";
 import { machineFlavor } from "./captain.ts";
 import { sessionLabel } from "./session-names.ts";
@@ -112,22 +112,28 @@ export function activityOf(
 
 /**
  * A live session's context use: its size record (one of its own pid's, else none) and its
- * kind's limits. No size: size, over and note null, never a guess.
+ * kind's limits (none for a builder's). No size: size, over and note null, never a guess.
  */
 function contextOf(
   dir: string,
   name: string,
   record: any,
   { config, now }: { config: Record<string, any> | null | undefined; now: number },
-): { size: number | null; limit: number; hard: number | null; over: boolean | null; note: string | null } {
-  const { soft: limit, hard } = limitsFor(record.kind, config === undefined ? {} : { config });
+): {
+  size: number | null;
+  limit: number | null;
+  hard: number | null;
+  over: boolean | null;
+  note: string | null;
+} {
+  const { soft: limit, hard } = recordLimits(record, config === undefined ? {} : { config });
   const size = sizeRecord(dir, name, record.pid ?? 0);
   if (typeof size?.size !== "number") return { size: null, limit, hard, over: null, note: null };
   return {
     size: size.size,
     limit,
     hard,
-    over: size.size > limit,
+    over: limit !== null && size.size > limit,
     note: sizeNote(size, { limit, hard, now }),
   };
 }

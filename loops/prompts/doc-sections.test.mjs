@@ -106,6 +106,7 @@ it.each(cites)(
 // shared rules and other builders have none); a handbook's by its file name. A skill is any
 // role's (RISA-4683): it is read whole, at its moment.
 const OWN_ROLE = {
+  builder: "builder",
   plan: "planner",
   orchestrator: "orchestrator",
   slice: "loop",

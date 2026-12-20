@@ -403,6 +403,35 @@ describe("rounds and the brief, in a repo", () => {
     expect(record(second, 1, "blockers", blocker(2)).code).toBe(0);
   });
 
+  it("a plan in parts: the brief holds the card and each part of the landing whole, the others named only, and a blocker needs no slice (RISA-4686)", () => {
+    const plan = (states) =>
+      "# Plan: t\n\n| Part | Title | Wave | State | Merge |\n| ---- | ----- | ---- | ----- | ----- |\n" +
+      states.map((s, i) => `| ${i + 1} | P | ${i < 2 ? 1 : 2} | ${s} | |\n`).join("") +
+      "\n## Part 1: One\n\nACCEPT-ONE\n\n## Part 2: Two\n\nACCEPT-TWO\n\n## Part 3: Three\n\nACCEPT-THREE\n";
+    const tipWith = (states) => {
+      writeFileSync(join(repo, "plans/t-plan.md"), plan(states));
+      git("commit", "-q", "-am", "the plan in parts");
+      return git("rev-parse", "HEAD");
+    };
+    const partsOf = (tip) => JSON.parse(brief(tip, 1, "--parts").out).find((p) => p.part === "parts");
+    git("checkout", "-q", "-b", "parts", wave2);
+    const none = tipWith(["to do", "to do", "to do"]);
+    const tip = tipWith(["landed", "done", "to do"]);
+    git("checkout", "-q", "prd/t");
+    expect(partsOf(none)).toMatchObject({ parts: [1, 2, 3], others: [] });
+    expect(partsOf(tip)).toMatchObject({ parts: [2], others: [1, 3] });
+    const { out } = brief(tip, 1);
+    expect(out).toContain("CARD-PROMISE");
+    expect(out).toContain("ACCEPT-TWO");
+    expect(out).not.toContain("ACCEPT-ONE");
+    expect(out).not.toContain("ACCEPT-THREE");
+    expect(out).toContain("wave1.txt"); // the whole diff from the trunk
+    const r = record(tip, 1, "blockers", evidence("blockers\nwhy\nblocker loops/x.mjs:1 ONE\n"));
+    expect(r.err).toBe("");
+    expect(r.out).toContain("blocker loops/x.mjs:1");
+    expect(r.out).not.toMatch(/--redo|slice/);
+  });
+
   it("round 2's brief carries the earlier round", () => {
     code({ tip: wave1, round: 1, verdict: "blockers" });
     const earlier = evidence("blocker loops/x.mjs:3 EARLIER-BLOCKER\n");

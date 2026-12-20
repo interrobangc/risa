@@ -7,8 +7,10 @@ import {
   lineAnchors,
   mergedSlices,
   opusReason,
+  planKind,
   parseFieldsLine,
   sliceFields,
+  sliceRows,
   sliceSections,
   splitList,
 } from "./slice-fields.ts";
@@ -357,5 +359,35 @@ describe("the command line", () => {
   it("refuses a bad slice number", () => {
     const r = spawnSync("node", [CLI, "x"], { input: plan, encoding: "utf8" });
     expect(r.status).toBe(2);
+  });
+});
+
+describe("a plan of parts (RISA-4686)", () => {
+  const status =
+    "## Status\n\n| Part | Title | Wave | State | Merge |\n| - | - | - | - | - |\n| 1 | Lamp | 1 | done | abc1234 |\n| 2 | Wick | 1 | to do | |\n";
+  const parts = `# Plan: lamp\n\n${status}\n## Part 1: Lamp\n\nOne.\n\n## Part 2: Wick\n\nTwo.\n`;
+
+  it("reads its parts as sections and its Part column as rows", () => {
+    expect(planKind(parts)).toBe("part");
+    expect(sliceSections(parts).map((s) => [s.n, s.kind])).toEqual([
+      [1, "part"],
+      [2, "part"],
+    ]);
+    expect(sliceRows(parts).map((r) => r.slice)).toEqual([1, 2]);
+    expect([...mergedSlices([parts])]).toEqual([1]);
+    const begun =
+      "## Part 1: A\n\n| Part | State | Merge |\n| --- | --- | --- |\n| 1 | in progress | abc1234 |\n";
+    expect([...mergedSlices([begun])]).toEqual([]);
+  });
+
+  it("reads its slices only, when a plan has both headings", () => {
+    const both = `${parts}\n## Slice 7: Glass\n\nSeven.\n`;
+    expect(planKind(both)).toBe("slice");
+    expect(sliceSections(both).map((s) => [s.n, s.kind])).toEqual([[7, "slice"]]);
+    expect(sliceRows(both)).toEqual([]);
+  });
+
+  it("takes no Part heading in a fence for one", () => {
+    expect(planKind("# Plan\n\n```\n## Part 1: Lamp\n```\n")).toBe("slice");
   });
 });

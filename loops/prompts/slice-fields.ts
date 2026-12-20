@@ -50,7 +50,12 @@ const GETS: string[] = [...FIELDS, "check", "model", "repo", "build"];
 /** A Repo value: a project config's `name`, a lowercase slug. */
 export const REPO_NAME = /^[a-z0-9][a-z0-9-]*$/;
 const KNOWN = [...FIELDS, ...OPTIONAL_FIELDS];
-const HEADING = /^#{2,4}\s+Slice\s+(\d+)\b/i;
+/** What a plan is cut into: slices, or a builder topic's parts (a plan holds one kind). */
+export type UnitKind = "slice" | "part";
+const HEADINGS: Record<UnitKind, RegExp> = {
+  slice: /^#{2,4}\s+Slice\s+(\d+)\b/i,
+  part: /^#{2,4}\s+Part\s+(\d+)\b/i,
+};
 const FIELD = /^([A-Za-z]+(?:\s+[A-Za-z]+)*)\s*:\s*(.*)$/;
 const fieldName = (raw: string) => raw.toLowerCase().replace(/\s+/g, " ");
 /** The line under the fields line(s) giving an Opus slice's reason (RISA-2894). */
@@ -175,7 +180,7 @@ export type SliceFields = {
 };
 
 /**
- * The fields of slice `n` in a plan's text.
+ * The fields of slice `n` in a plan's text (part `n` in a plan of parts, where a Repo is an error).
  * `opusBecause` is the `Opus because:` line's value (the first line after the fields
  * line(s)), null when there is none.
  * `given` names the fields the slice's fields line gives (lowercased).
@@ -204,13 +209,14 @@ export function sliceFields(planText: string, n: string | number): SliceFields {
     errors: [],
   };
   const heads = headingsOf(lines);
+  const kind = planKind(planText);
   const at = lines.findIndex((l, i) => {
-    const m = heads[i] && HEADING.exec(l);
+    const m = heads[i] && HEADINGS[kind].exec(l);
     return !!m && Number(m[1]) === Number(n);
   });
   if (at < 0) {
     result.missing = [...FIELDS];
-    result.warnings.push(`no "Slice ${n}" heading in the plan`);
+    result.warnings.push(`no "${kind === "part" ? "Part" : "Slice"} ${n}" heading in the plan`);
     return result;
   }
   result.found = true;
@@ -269,7 +275,8 @@ export function sliceFields(planText: string, n: string | number): SliceFields {
     else result.errors.push(`Model must be ${MODELS.join(" or ")}, not "${values.model}"`);
   }
   if ("repo" in values) {
-    if (REPO_NAME.test(values.repo!)) result.repo = values.repo!;
+    if (kind === "part") result.errors.push("a plan of parts is for one repo: no Repo field in a part");
+    else if (REPO_NAME.test(values.repo!)) result.repo = values.repo!;
     else
       result.errors.push(
         `Repo must be a project's name (lowercase letters, digits and -), not "${values.repo}"`,
@@ -306,20 +313,33 @@ export function lineAnchors(text: string) {
 }
 
 /**
- * Each slice's heading number and body (the heading to the next heading of its
- * level or above), in plan order. A fenced line is no heading (RISA-2754).
+ * What a plan is cut into: `part` when it has a `Part <n>` heading and no `Slice <n>`
+ * one (a builder topic's plan), else `slice`. A fenced line is no heading.
+ */
+export function planKind(planText: string): UnitKind {
+  const lines = planText.split(/\r?\n/);
+  const heads = headingsOf(lines);
+  const has = (kind: UnitKind) => lines.some((l, i) => heads[i] && HEADINGS[kind].test(l));
+  return !has("slice") && has("part") ? "part" : "slice";
+}
+
+/**
+ * Each slice's, or in a plan of parts each part's, heading number and body (the heading to
+ * the next heading of its level or above), in plan order, with its `kind` (planKind). A
+ * fenced line is no heading (RISA-2754).
  */
 export function sliceSections(planText: string) {
   const lines = planText.split(/\r?\n/);
   const heads = headingsOf(lines);
-  const out: { n: number; heading: string; body: string }[] = [];
+  const kind = planKind(planText);
+  const out: { n: number; kind: UnitKind; heading: string; body: string }[] = [];
   for (let i = 0; i < lines.length; i++) {
     const head = heads[i];
-    const m = head && HEADING.exec(lines[i]!);
+    const m = head && HEADINGS[kind].exec(lines[i]!);
     if (!m) continue;
     let j = i + 1;
     while (j < lines.length && !(heads[j] && heads[j]!.level <= head!.level)) j++;
-    out.push({ n: Number(m[1]), heading: lines[i]!, body: lines.slice(i + 1, j).join("\n") });
+    out.push({ n: Number(m[1]), kind, heading: lines[i]!, body: lines.slice(i + 1, j).join("\n") });
     i = j - 1;
   }
   return out;
@@ -345,10 +365,11 @@ const SHA = /\b[0-9a-f]{7,40}\b/;
 const DONE_STATE = /^\s*(?:merged|landed|done)\b/i;
 
 /**
- * The rows of a plan's (or its history's) tables that have a Slice column, each
- * as { slice, cells } with cells keyed by the lowercased column name.
+ * The rows of a plan's (or its history's) tables that have a Slice column (a Part one in a
+ * plan of parts), each as { slice, cells } with cells keyed by the lowercased column name.
  */
 export function sliceRows(text: string) {
+  const kind = planKind(text);
   const rows: { slice: number; cells: Record<string, string> }[] = [];
   let cols: string[] | null = null;
   for (const line of text.split(/\r?\n/)) {
@@ -367,7 +388,7 @@ export function sliceRows(text: string) {
     }
     if (cells.every((c) => /^:?-+:?$/.test(c))) continue;
     // The cell's leading number: a bare `3` or a numbered `3. Name` (RISA-4041).
-    const slice = /^\d+/.exec(cells[cols.indexOf("slice")] ?? "");
+    const slice = /^\d+/.exec(cells[cols.indexOf(kind)] ?? "");
     if (!slice) continue;
     rows.push({
       slice: Number(slice[0]),
@@ -386,6 +407,16 @@ const SUBJECT_SCOPE = /^\w+\(([^)]+)\)!?:\s/;
 /** A subject's slice mark: `(slice 3)` or `(slice 3, RISA-9)`. */
 const SUBJECT_SLICE = /\(slice (\d+)(?:,[^)]*)?\)/g;
 
+/** The parts of a plan of parts whose _Status_ row says `landed`: the trunk has them (a `done` one is only committed). */
+export const landedParts = (planText: string): Set<number> =>
+  new Set(
+    planKind(planText) === "part"
+      ? sliceRows(planText)
+          .filter((r) => /^\W*landed\b/i.test(r.cells.state ?? ""))
+          .map((r) => r.slice)
+      : [],
+  );
+
 /**
  * The slice numbers a plan's (or its history's) tables mark merged (checks/anchors.ts,
  * check-plan.mjs), and, given `subjects` (`git log --format=%s` of the checked ref,
@@ -401,7 +432,8 @@ export function mergedSlices(
   const merged = new Set<number>();
   for (const text of texts)
     for (const { slice, cells } of sliceRows(text)) {
-      const merge = Object.keys(cells).find((c) => c.startsWith("merge"));
+      // A part's state alone says it is done: its Merge may name a commit of unfinished work.
+      const merge = planKind(text) === "slice" && Object.keys(cells).find((c) => c.startsWith("merge"));
       if ((merge && SHA.test(cells[merge])) || DONE_STATE.test(cells.state ?? "")) merged.add(slice);
     }
   if (!topic) return merged;

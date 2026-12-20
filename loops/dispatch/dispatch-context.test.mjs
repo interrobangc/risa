@@ -624,6 +624,17 @@ describe("the tick", () => {
     expect(readSizeFile().nudgeAt).toBeUndefined();
   });
 
+  it("takes no step on a builder past the hard limit, which an orchestrator's record gets (RISA-4686)", () => {
+    const pid = liveSession();
+    writeSize({ pid, size: 240_000, hardOverAt: iso(T0 - 900) });
+    const file = join(sessions, "prd-x.json");
+    const record = JSON.parse(readFileSync(file, "utf8"));
+    writeFileSync(file, JSON.stringify({ ...record, builder: true }));
+    expect(tick()).not.toContain("context: prd-x");
+    writeFileSync(file, JSON.stringify(record));
+    expect(tick()).toContain("context: prd-x nudged");
+  });
+
   it("writes the nudge to the size record", () => {
     const pid = liveSession();
     writeSize({ pid, size: 240_000, hardOverAt: iso(T0 - 900) });

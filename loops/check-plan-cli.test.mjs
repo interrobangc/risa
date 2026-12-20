@@ -457,3 +457,48 @@ describe("check-plan.mjs --script-tests, on a throwaway repo", () => {
     expect(run().split("\n")[1]).toBe("");
   });
 });
+
+describe("check-plan.mjs --plan on a plan of parts (RISA-4686)", () => {
+  it("passes a clean one with no model or budget line; a running topic's hot file, a Repo field and no units each fail", () => {
+    const repo = tempDir("check-plan-parts-");
+    try {
+      mkdirSync(join(repo, "web"));
+      for (const i of [1, 2, 3, 4, 5]) writeFileSync(join(repo, `web/f${i}.js`), "export {};\n");
+      writeFileSync(join(repo, "web/hot.js"), "export {};\n");
+      mkdirSync(join(repo, "work"));
+      writeFileSync(
+        join(repo, "work/backlog.md"),
+        "# Backlog\n\n## Topics\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n| `wick` | — | — | `web/hot.js` | — |\n\n## Items\n",
+      );
+      const git = (...a) =>
+        runOk("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", ...a]);
+      git("init", "-q", "-b", "main");
+      git("add", ".");
+      git("commit", "-qm", "base");
+      git("worktree", "add", "-q", "-b", "topic/wick", join(repo, ".loops/wick"));
+      const file = join(repo, "lamp-plan.md");
+      const run = (/** @type {string} */ body) => {
+        writeFileSync(file, `# Plan: lamp\n\n${body}`);
+        return runGroup("node", [CLI, "--plan", file], {
+          encoding: "utf8",
+          env: { ...process.env, RISA_CONFIG: SAMPLE_CONFIG },
+        });
+      };
+      const part = (/** @type {string} */ files, fields = "") =>
+        `## Part 1: Lamp\n\n${fields}**Build:** change ${files}.\n\n**Accept:**\n\n- It lights.\n`;
+      const clean = run(part("`web/f1.js`, `web/f2.js`, `web/f3.js`, `web/f4.js`, `web/f5.js`"));
+      expect(clean.stderr).toBe("");
+      expect(clean.status).toBe(0);
+      expect(clean.stdout).toContain("1 open part");
+      const hot = run(part("`web/hot.js`"));
+      expect(hot.status).toBe(1);
+      expect(hot.stderr).toMatch(/^part 1: .*wick/m);
+      const side = run(part("`web/f1.js`", "Repo: other\n\n"));
+      expect(side.status).toBe(1);
+      expect(side.stderr).toMatch(/^error: part 1: .*Repo/m);
+      expect(run("Nothing cut yet.\n").status).toBe(1);
+    } finally {
+      removeTemp(repo);
+    }
+  });
+});

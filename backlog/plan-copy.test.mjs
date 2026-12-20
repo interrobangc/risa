@@ -195,6 +195,16 @@ process.stdout.write(fs.readFileSync(0, "utf8").trimEnd() + "\\n");`,
     expect(storeFile("sample/t-history.md")).toBe("# History: t\n");
   });
 
+  it("saves a retitled part: a part is its number (RISA-4686)", () => {
+    backlog(["plans", "pull", "t"]);
+    const parts = (title) => `# Plan: t\n\n## Part 1: ${title}\n\nOne.\n`;
+    writeFileSync(local("plan"), parts("Lamp"));
+    expect(backlog(["plans", "save", "t", "--drop", "Slice 1", "-m", "m"]).status).toBe(0);
+    writeFileSync(local("plan"), parts("Wick"));
+    expect(backlog(["plans", "save", "t", "-m", "m"]).status).toBe(0);
+    expect(storeFile("sample/t-plan.md")).toContain("## Part 1: Wick");
+  });
+
   it("refuses a save when another clone saved the plan since the pull, and leaves the store", () => {
     backlog(["plans", "pull", "t"]);
     const wt2 = join(root, "wt2");

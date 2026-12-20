@@ -4,7 +4,7 @@
 import { liveHot, toolCmd } from "../config/config.ts";
 import { sectionOf } from "../prompts/doc.ts";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
-import { sliceFields, sliceSections } from "../prompts/slice-fields.ts";
+import { planKind, sliceFields, sliceRows, sliceSections } from "../prompts/slice-fields.ts";
 import type { RunningHot } from "./card-gate.ts";
 import { cardSection, readCard } from "./card-section.ts";
 import {
@@ -39,7 +39,7 @@ type CodeInput = {
 type BriefInput = {
   evidence: string;
   rules: Rules;
-  plan?: { topic: string; text: string | null; prd?: string | null };
+  plan?: { topic: string; text: string | null; prd?: string | null; parts?: boolean };
   earlier?: string;
   code?: CodeInput;
   principles?: string;
@@ -82,14 +82,15 @@ export const SLICE_SIZE_RULE = () => brief("slice-size-rule");
  * The plan pass's closed list (skeptic-placement): the plan brief carries it as its own
  * text, and the planner reads it there to check its draft before briefing the skeptic.
  */
-export const SKEPTIC_CHECKLIST = () => brief("checklist");
+export const SKEPTIC_CHECKLIST = (parts = false) => brief("checklist", {}, parts ? ["parts"] : []);
 
 /**
  * The plan skeptic's checklist: the closed list and the slice-size rule. The plan brief
  * carries it, and the planner's prompt carries the same text before it writes
- * (`asks/skeptic.ts checklist plan`, RISA-1661), so the two can't drift.
+ * (`asks/skeptic.ts checklist plan`, RISA-1661), so the two can't drift. PARTS: a builder topic's,
+ * whose plan has parts: no model marks and no slice size, but its waves are judged (RISA-4686).
  */
-export const planChecklist = () => brief("plan-checklist");
+export const planChecklist = (parts = false) => brief("plan-checklist", {}, parts ? ["parts"] : []);
 
 /** What the plan pass skips: a slice's own check, or not worth a pass. */
 export const PLAN_SKIP = () => brief("plan-skip");
@@ -98,13 +99,17 @@ export const PLAN_SKIP = () => brief("plan-skip");
 const JOB: Record<Kind, (r: Rules, input: { plan?: BriefInput["plan"]; code?: CodeInput }) => string> = {
   ask: (r) => brief("job-ask", { never_list: r.neverList }),
   land: (r) => brief("job-land", { never_list: r.neverList }),
-  plan: (r) => brief("job-plan", { never_list: r.neverList }),
+  plan: (r, { plan }) => brief("job-plan", { never_list: r.neverList }, plan?.parts ? ["parts"] : []),
   stall: (r) => brief("job-stall", { never_list: r.neverList }),
-  code: (r, { code }) =>
+  code: (r, { plan, code }) =>
     brief(
       "job-code",
       { never_list: r.neverList, tip: code!.tip, round: code!.round, from: code!.from ?? "" },
-      [...(code!.from ? ["from"] : []), ...(code!.round >= 2 ? ["later-round"] : [])],
+      [
+        ...(code!.from ? ["from"] : []),
+        ...(code!.round >= 2 ? ["later-round"] : []),
+        ...(codeParts(plan?.text) ? ["parts"] : []),
+      ],
     ),
   hard: (r) => brief("job-hard", { never_list: r.neverList }),
 };
@@ -142,11 +147,12 @@ function capHints(evidence: string): { text: string; hints: number; dropped: num
  * Its `card`: the card's state ("answered", "not waited"), or "none".
  * @param topic @param prd the topic's PRD text
  */
-function cardBlock(topic: string, prd: string | null | undefined, kind = "plan"): BriefPart {
+function cardBlock(topic: string, prd: string | null | undefined, kind = "plan", parts = false): BriefPart {
   const card = prd ? readCard(prd) : null;
   const on = [
     ...(card ? ["carded"] : []),
     ...(kind === "code" ? ["code"] : []),
+    ...(parts ? ["parts"] : []),
     ...(prd && /^## Card\s*$/m.test(prd) ? ["unreadable"] : []),
   ];
   const values = {
@@ -235,7 +241,8 @@ export const joinParts = (parts: BriefPart[]) => parts.map((p) => p.text).join("
  * The brief for a fresh skeptic (briefParts, joined). Pure. An ask brief embeds the fix topics' rules only for
  * a fix topic (its `plan.topic`, from --topic, else its evidence's `Topic:` line).
  * Its input:
- *   plan: a plan brief's topic and PRD (text null), for its card block
+ *   plan: a plan brief's topic and PRD (text null), for its card block, and `parts` for a builder
+ *     topic's, whose plan has parts and no slices
  *     a code brief's topic, plan text (for its slice sections) and PRD (for its card block)
  *   earlier: a plan pass 2: pass 1's redesign and its answer
  *     (a code review's round 2 or 3: the last round's blockers)
@@ -285,7 +292,7 @@ export function briefParts(
     { part: "job", kind, text: `${brief("job", { job: JOB[kind](rules, { plan }) })}\n\n` },
     { part: "what-to-ask", text: `${brief("what-to-ask", { what_to_ask: rules.whatToAsk })}\n` },
     ...(review
-      ? [planSliceRules(rules), commandmentsBlock(principles)]
+      ? [...(plan?.parts ? [] : [planSliceRules(rules)]), commandmentsBlock(principles)]
       : [
           {
             part: "fix-rules",
@@ -303,7 +310,7 @@ export function briefParts(
       dropped: shown.dropped,
       text: `\n${brief("evidence", { evidence: shown.text })}\n`,
     },
-    ...(kind === "plan" && plan ? [cardBlock(plan.topic, plan.prd)] : []),
+    ...(kind === "plan" && plan ? [cardBlock(plan.topic, plan.prd, "plan", plan.parts)] : []),
     ...(earlier?.trim()
       ? [{ part: "last-round", text: `\n${brief("last-round", { earlier: earlier.trim() })}\n` }]
       : []),
@@ -343,9 +350,30 @@ export function codeSlices(
 }
 
 /**
+ * The parts of a plan in parts (a builder topic's, RISA-4686) that a landing brings: those whose
+ * row reads `done`, and the numbers of the others, landed or later. With no row reading `done`,
+ * every part is brought. Null for a plan of slices. Pure.
+ */
+export function codeParts(
+  text: string | null | undefined,
+): { shown: { n: number; heading: string; body: string }[]; others: number[] } | null {
+  if (!text || planKind(text) !== "part") return null;
+  const all = sliceSections(text);
+  const done = new Set(
+    sliceRows(text)
+      .filter((r) => /^\W*done\b/i.test(r.cells.state ?? ""))
+      .map((r) => r.slice),
+  );
+  const picked = all.filter((p) => done.has(p.n));
+  const shown = picked.length ? picked : all;
+  return { shown, others: all.filter((p) => !shown.includes(p)).map((p) => p.n) };
+}
+
+/**
  * A code review's brief parts (skeptic-placement): "intro", "job" (`kind` code, `round`), the "card",
  * "code-checks" (codeSliceRules), "slices" (`slices`: the numbers inlined; `all`: why every slice is,
- * "unread" or "unnamed", else null), "diff", "what-to-ask", "commandments", "evidence", "last-round", "answer".
+ * "unread" or "unnamed", else null; a plan in parts has "parts" in its place: `parts` inlined, `others`
+ * named), "diff", "what-to-ask", "commandments", "evidence", "last-round", "answer".
  */
 function codeBriefParts({
   evidence,
@@ -362,7 +390,11 @@ function codeBriefParts({
   // Each slice whole (fields, stories, what to build, acceptance criteria), RISA-2749;
   // only the slices the tip merged, else all of them, said so (RISA-2808). No list given
   // (undefined) inlines all quietly; null means git couldn't read the merges (RISA-2815).
-  const { shown, allNote } = codeSlices(plan.text, plan.topic, code.mergeSubjects, code.rerun);
+  // A plan in parts (codeParts) has no models, merges or reruns: its builder fixes every blocker.
+  const parts = codeParts(plan.text);
+  const { shown, allNote } = parts
+    ? { shown: [], allNote: "" }
+    : codeSlices(plan.text, plan.topic, code.mergeSubjects, code.rerun);
   // Each slice headed with its model, so a blocker can be traced to it (RISA-2117).
   const slices = shown
     .map((sl) =>
@@ -381,16 +413,30 @@ function codeBriefParts({
       part: "job",
       kind: "code",
       round: code.round,
-      text: `${brief("job", { job: JOB.code(rules, { code }) })}\n`,
+      text: `${brief("job", { job: JOB.code(rules, { plan, code }) })}\n`,
     },
-    cardBlock(plan.topic, plan.prd, "code"),
+    cardBlock(plan.topic, plan.prd, "code", parts !== null),
     codeSliceRules(rules, code.hot),
-    {
-      part: "slices",
-      slices: shown.map((sl) => sl.n),
-      all: !allNote ? null : code.mergeSubjects === null ? "unread" : "unnamed",
-      text: `\n${brief("slices", { all_note: allNote, slices, topic: plan.topic }, slices ? ["listed"] : [])}\n\n`,
-    },
+    parts
+      ? {
+          part: "parts",
+          parts: parts.shown.map((p) => p.n),
+          others: parts.others,
+          text: `\n${brief(
+            "parts",
+            {
+              parts: parts.shown.map((p) => `${p.heading}\n${p.body}`.trim()).join("\n\n"),
+              others: parts.others.join(", "),
+            },
+            parts.others.length ? ["others"] : [],
+          )}\n\n`,
+        }
+      : {
+          part: "slices",
+          slices: shown.map((sl) => sl.n),
+          all: !allNote ? null : code.mergeSubjects === null ? "unread" : "unnamed",
+          text: `\n${brief("slices", { all_note: allNote, slices, topic: plan.topic }, slices ? ["listed"] : [])}\n\n`,
+        },
     {
       part: "diff",
       from: code.from ?? null,

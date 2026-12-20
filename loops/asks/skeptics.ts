@@ -1306,13 +1306,15 @@ export function revertedSlices(subjects: string[], topic: string): Set<number> {
 /**
  * What a code blockers record prints after its id: each blocker's slice and model, then the
  * rerun line for each Sonnet slice a blocker names (RISA-2117), which the orchestrator runs as
- * printed; a slice already rerun is opus, and gets none. SHOWN: codeSlices's. Pure.
+ * printed; a slice already rerun is opus, and gets none. SHOWN: codeSlices's, or null for a plan
+ * in parts, whose blockers name no slice and rerun none. Pure.
  */
 export function blockerLines(
   findings: Finding[],
-  shown: { n: number; model: string; rerun?: boolean }[],
+  shown: { n: number; model: string; rerun?: boolean }[] | null,
   topic: string,
 ): string[] {
+  if (!shown) return findings.filter((f) => f.level === "blocker").map((f) => `blocker ${f.where}`);
   const modelOf = new Map(shown.map((sl) => [sl.n, sl.model]));
   const label = new Map(shown.map((sl) => [sl.n, sl.rerun ? `${sl.model}, already rerun` : sl.model]));
   const blockers = findings.filter((f) => f.level === "blocker");

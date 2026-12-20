@@ -119,7 +119,7 @@ Answer **go** when it does: the failure is unrelated or already covered, or the 
 {{fragment job-plan}}
 A planner wrote the PRD and plan the evidence names. Read them and their backlog items cold, before anything lands. This is the plan's one review pass: there is no hold and no third pass.
 
-Answer **go** when they hold up. Answer **findings** when they hold up once your findings are applied: the planner applies them and lands, with no second pass. Answer **redesign** only when the approach itself is wrong (the slices can't be built in any amended form): the planner redesigns and runs one narrow second pass, then lands.
+Answer **go** when they hold up. Answer **findings** when they hold up once your findings are applied: the planner applies them and lands, with no second pass. Answer **redesign** only when the approach itself is wrong (the {{#parts}}parts{{/parts}}{{^parts}}slices{{/parts}} can't be built in any amended form): the planner redesigns and runs one narrow second pass, then lands.
 
 {{> plan-checklist}}
 
@@ -147,10 +147,11 @@ Answer **decide <option>** (the option's exact text) when the evidence supports 
 {{/fragment}}
 
 A code review's job: `tip` and `round`; `from` (on, and its value) the tip of the last go;
-`later-round` on for round 2 or 3.
+`later-round` on for round 2 or 3; `parts` on for a plan in parts (here and in the card block,
+the plan pass's job and its checklist).
 
 {{fragment job-code}}
-You review a topic wave's merged code: the diff from {{#from}}`{{from}}`, the tip of its last go (the code up to it already has its go){{/from}}{{^from}}the trunk{{/from}} to tip `{{tip}}`, round {{round}}, before its full tests run. You are a fresh reviewer, never one of its builders. Read the diff file the evidence names, then the code it touches; the path hints below are a starting point, not a bound. Run only a test file a finding names, never the whole suite.
+You review {{#parts}}a builder topic's code, which one session built{{/parts}}{{^parts}}a topic wave's merged code{{/parts}}: the diff from {{#from}}`{{from}}`, the tip of its last go (the code up to it already has its go){{/from}}{{^from}}the trunk{{/from}} to tip `{{tip}}`, round {{round}}, before its full tests run. You are a fresh reviewer, never one of its builders. Read the diff file the evidence names, then the code it touches; the path hints below are a starting point, not a bound. Run only a test file a finding names, never the whole suite.
 
 {{#later-round}}This is round {{round}}: read the last round below and the fix's diff, and raise nothing outside them.{{/later-round}}{{^later-round}}This is round 1.{{/later-round}} Skip style, and code outside the diff unless the diff breaks it.
 
@@ -163,7 +164,7 @@ Look only for these (the closed list):
 5. Tests built on a wrong assumption.
 6. Over-testing minutiae.
 7. A commandment breach in new code. A new breach of _Global code_ rule 2 (one source of truth: logic or a fact duplicated, not read from its one place) or rule 7 (fail loudly: a failure swallowed, such as a catch that discards the error or returns an empty value with no trace) is a blocker. Any other breach is a follow-up, unless it also breaks a card promise, a real-run path or an older pin (then a blocker).
-8. **The slice rules' code checks** (below), each slice against its own section, whatever its model: a missed acceptance criterion, or a test weakened, skipped or removed without the slice asking (an unasked snapshot or golden update included), is a blocker; an edit outside the slice's named files is a follow-up, and a blocker on another running topic's hot file (listed below); a project's added check keeps the level it states.
+8. **The slice rules' code checks** (below), {{#parts}}each part under _The plan's parts_ against its own section: a missed acceptance point, or a test weakened, skipped or removed without the part asking (an unasked snapshot or golden update included), is a blocker; an edit outside the files the parts name is a follow-up,{{/parts}}{{^parts}}each slice against its own section, whatever its model: a missed acceptance criterion, or a test weakened, skipped or removed without the slice asking (an unasked snapshot or golden update included), is a blocker; an edit outside the slice's named files is a follow-up,{{/parts}} and a blocker on another running topic's hot file (listed below); a project's added check keeps the level it states.
 
 Each finding takes one level:
 
@@ -185,11 +186,16 @@ check its draft before briefing the skeptic.
 Look only for these (the closed list); check the PRD and plan against each:
 
 1. **A false premise about today's code:** a function, export, reader or file the plan relies on doesn't do what the plan says; check it by reading the file.
-2. **A card breach:** the plan builds past the card's scope, or falls short of it (a promise no slice builds).
+2. **A card breach:** the plan builds past the card's scope, or falls short of it (a promise no {{#parts}}part{{/parts}}{{^parts}}slice{{/parts}} builds).
 3. **Missed neighbours:** a dependency, an integration point, or a hot file another topic holds.
 4. **A call that is the user's:** a decision _What to ask_ says to ask, assumed instead.
-5. **A forced commandment breach:** the plan forces a breach of a commandment (a fact stored twice, a wait or claim with no end, one job spread over modules, a slice that can't land alone); judge it as a plan, never as code the plan prescribes.
+5. **A forced commandment breach:** the plan forces a breach of a commandment (a fact stored twice, a wait or claim with no end, one job spread over modules{{^parts}}, a slice that can't land alone{{/parts}}); judge it as a plan, never as code the plan prescribes.
+{{#parts}}
+6. **Waves that don't fit the size:** one session builds this plan whole, in parts. A plan over about 100 changed files, or with work that must land in more than one piece, and no waves is a finding; so are waves under that line.
+{{/parts}}
+{{^parts}}
 6. **A wrong model mark:** a `Model: sonnet` slice in a no-go area or failing one of Sonnet's four tests; an Opus slice whose `Opus because: <test number>: <evidence>` line doesn't hold: read the evidence against the test it names (the slice really changes how the no-go area works, the hot file is really one by its path, the done referee is really missing, the edit really can't be spelled out); one that fails no test is a Sonnet slice (the slice rules, `{{prd}} doc slice-rules`; `check-plan --plan` already refused a missing line).
+{{/parts}}
 {{/fragment}}
 
 The slice-size check beside the closed list (`SLICE_SIZE_RULE`): judgement only. Its counts and a
@@ -206,8 +212,10 @@ prompt the same text before it writes (`asks/skeptic.ts checklist plan`).
 What to look for:
 
 {{> checklist}}
+{{^parts}}
 
 {{> slice-size-rule}}
+{{/parts}}
 {{/fragment}}
 
 What the plan pass skips (`PLAN_SKIP`), and its every-fault line (`EVERY_FAULT`).
@@ -237,12 +245,12 @@ the tool can't read.
 Judge the code against it: a change that breaks or misses one of its promises is a blocker.
 {{/code}}
 {{^code}}
-Judge the plan against it, not against the planner's account of it: a slice or decision that builds what the card does not name, or an added part the user did not keep, is a send-back.
+Judge the plan against it, not against the planner's account of it: a {{#parts}}part{{/parts}}{{^parts}}slice{{/parts}} or decision that builds what the card does not name, or an added part the user did not keep, is a send-back.
 {{/code}}
 {{/carded}}
 {{^carded}}
 {{#code}}
-`{{topic}}`'s PRD carries no card: judge the code against the plan's slices.
+`{{topic}}`'s PRD carries no card: judge the code against the plan's {{#parts}}parts{{/parts}}{{^parts}}slices{{/parts}}.
 {{/code}}
 {{^code}}
 `{{topic}}`'s PRD carries no card{{#unreadable}} the tool can read{{/unreadable}}. That is right only for a standing row, a replan of unchanged scope, or a project with the card gate off (`planning.card: false`); otherwise it is a send-back: the planner attaches the card with `{{prd}} card {{topic}}`.
@@ -326,6 +334,19 @@ the all-slices line with its blank line, or nothing.
 ## The plan's slices
 
 {{all_note}}{{#listed}}{{slices}}{{/listed}}{{^listed}}(`{{topic}}`'s plan has no slice headings){{/listed}}
+{{/fragment}}
+
+The parts of a builder topic's plan that this landing brings, each whole (`parts`), in place of
+the slices; `others` (on, and its value) the numbers of those landed already or built later.
+
+{{fragment parts}}
+## The plan's parts
+
+{{parts}}
+{{#others}}
+
+Parts {{others}} are landed already or come in a later landing: they are not this review's.
+{{/others}}
 {{/fragment}}
 
 {{fragment slice}}
