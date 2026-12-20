@@ -5,7 +5,7 @@
     "asks -> fleet": 10,
     "asks -> landing": 7,
     "asks -> prompts": 5,
-    "asks -> sessions": 28,
+    "asks -> sessions": 27,
     "asks -> store": 44,
     "checks -> asks": 4,
     "checks -> commands": 8,

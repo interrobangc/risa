@@ -25,7 +25,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { entries as queueEntries, hubOut } from "../asks/asks-queue.ts";
 import { listStored } from "../asks/asks-store.ts";
-import { fromHere, getAsk, shorten } from "../asks/asks.ts";
+import { getAsk, inOneWait, shorten } from "../asks/asks.ts";
 import { WAIT_ENDED_EXIT, orphanTest } from "../asks/message.ts";
 import { toolCmd } from "../config/config.ts";
 import {
@@ -132,16 +132,13 @@ async function questions({ session, asksDir, env, unheard }: Scan, all: boolean)
     at: ms(ask.askedAt),
     over: end > 0,
   });
-  const mine = (ask: any) => ask?.kind === "question" && (ask.asker ?? ask.session) === session;
   // Only what is queued on this machine for the hub: filed ones are the hub's to list.
   const queued = queueEntries(asksDir)
-    .filter((e) => !e.hubId && mine(e.doc) && unheard(e.id, ms(e.refusedAt)))
+    .filter((e) => !e.hubId && inOneWait(e.doc, session) && unheard(e.id, ms(e.refusedAt)))
     .map((e) => thing(e.id, e.doc, ms(e.refusedAt)));
   const filed = (await listStored(asksDir, { archived: all, env }))
     .map(({ ask }) => ask)
-    // One a skeptic decided was answered as it was filed: its asker has carried on.
-    .filter((a) => mine(a) && fromHere(a) && a.skeptic?.verdict !== "decide")
-    .filter((a) => unheard(a.id, ms(a.answeredAt ?? a.doneAt)))
+    .filter((a) => inOneWait(a, session) && unheard(a.id, ms(a.answeredAt ?? a.doneAt)))
     .map((a) => thing(a.id, a, ms(a.answeredAt ?? a.doneAt)));
   return [...queued, ...filed];
 }
@@ -455,4 +452,9 @@ async function run(argv: string[]): Promise<number> {
   return waitAny(main, timeout);
 }
 
-if (isMain(import.meta.url)) process.exitCode = await run(process.argv.slice(2));
+if (isMain(import.meta.url)) {
+  const code = await run(process.argv.slice(2));
+  // What it printed is out before it exits; a hub read still under way would hold the process open.
+  for (const s of [process.stdout, process.stderr]) await new Promise((r) => s.write("", r));
+  process.exit(code);
+}

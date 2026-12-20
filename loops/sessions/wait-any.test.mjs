@@ -1,15 +1,17 @@
 // A session's one wait (wait-any.ts, RISA-4702), run as a session runs it, over its real child
 // waits, on a project of files: an asks folder, a jobs folder and the sessions' mailboxes. Each case
 // files, answers, sends or ends something and reads what the wait printed and how it exited.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ON_HUB } from "../asks/asks-store.ts";
 import { answerAsk, createAsk, dismissAsk, getAsk } from "../asks/asks.ts";
 import { backlogMailbox, createMessage, ownMailbox, sessionMailbox } from "../asks/messages.ts";
 import { recordVerdict } from "../asks/skeptics.ts";
 import { writeRecord } from "../dispatch/job.ts";
-import "../test-support/config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { liveProcess } from "../test-support/mailbox-fixture.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runGroup, runShort, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
@@ -339,6 +341,36 @@ describe("how it ends", () => {
     expect(kids.filter(alive)).toEqual([]);
     answerAsk(asks, id, "keep");
     expect((await wait()).out).toContain(id);
+  });
+
+  it("a hub that takes a query and never answers it holds up no end", async () => {
+    const held = new Set();
+    let queried = false;
+    const hub = createServer((c) => {
+      held.add(c);
+      c.on("error", () => {});
+      // Let in (AuthenticationOk, ReadyForQuery), then nothing more.
+      c.once("data", () => {
+        c.write(Buffer.from([0x52, 0, 0, 0, 8, 0, 0, 0, 0, 0x5a, 0, 0, 0, 5, 0x49]));
+        c.on("data", () => (queried = true));
+      });
+    });
+    await new Promise((r) => hub.listen(0, "127.0.0.1", () => r(null)));
+    const { port } = /** @type {import("node:net").AddressInfo} */ (hub.address());
+    writeFileSync(join(asks, ON_HUB), "");
+    copyFileSync(FIXTURE_CONFIG, join(main, "risa.json"));
+    try {
+      const w = start("prd-demo", [], { RISA_HUB_URL: `postgres://risa@127.0.0.1:${port}/risa` });
+      // Its own read of the hub is under way.
+      await vi.waitFor(() => expect(queried, w.out).toBe(true), { timeout: scaledWait(15_000) });
+      const at = Date.now();
+      process.kill(Number(w.child.pid), "SIGTERM");
+      expect(await w.exit, w.out).toBe(143);
+      expect(Date.now() - at).toBeLessThan(scaledWait(10_000));
+    } finally {
+      for (const c of held) c.destroy();
+      hub.close();
+    }
   });
 
   it("its shell's end ends it and its children", async () => {

@@ -10,35 +10,22 @@ import { isSessionName, readRecord, sessionsDirOf } from "./sessions.ts";
 /** The sessions whose prompts have them keep the one wait; a task's record tells it from a backlog session. */
 const KEEPS_ONE = /^(?:coordinator|backlog(?:-.+)?|(?:hotfix|plan|prd)-.+)$/;
 
-/** Whether the caller is a session that keeps the one wait. */
-export function keepsOneWait(env: NodeJS.ProcessEnv = process.env, cwd: string = process.cwd()): boolean {
+/** The caller's session name when it keeps the one wait, else null. */
+export function oneWaiter(env: NodeJS.ProcessEnv = process.env, cwd: string = process.cwd()): string | null {
   const common = gitCommonDir(cwd);
-  if (!common) return false;
+  if (!common) return null;
   const main = dirname(common);
   const session = callerSession(main, env, cwd);
-  if (!isSessionName(session) || !KEEPS_ONE.test(session)) return false;
+  if (!isSessionName(session) || !KEEPS_ONE.test(session)) return null;
   // A slice's agent runs in its own worktree, under its orchestrator's session name.
   const top = checkoutRoot(cwd);
-  if (session.startsWith("prd-") && top && basename(top).startsWith(`${session.slice(4)}-`)) return false;
-  return readRecord(env.RISA_SESSIONS_DIR || sessionsDirOf(main), session)?.role !== "task";
+  if (session.startsWith("prd-") && top && basename(top).startsWith(`${session.slice(4)}-`)) return null;
+  const task = readRecord(env.RISA_SESSIONS_DIR || sessionsDirOf(main), session)?.role === "task";
+  return task ? null : session;
 }
 
-/**
- * The wait to name for ASK's answer: the one wait only for the caller's own question, which is
- * all it waits on; another session's takes `ask --wait`.
- */
-export function askWaitCommand(
-  ask: { id: string; asker?: string | null; session?: string | null },
-  env: NodeJS.ProcessEnv = process.env,
-  cwd: string = process.cwd(),
-): string {
-  const common = gitCommonDir(cwd);
-  const caller = common && callerSession(dirname(common), env, cwd);
-  const single = `ask --wait ${ask.id}`;
-  return caller && (ask.asker ?? ask.session) === caller
-    ? waitCommand(single, env, cwd)
-    : `${toolCmd.prd} ${single}`;
-}
+/** Whether the caller is a session that keeps the one wait. */
+export const keepsOneWait = (env?: NodeJS.ProcessEnv, cwd?: string): boolean => oneWaiter(env, cwd) !== null;
 
 /** The wait to name to the caller: the one wait, else SINGLE, the words of the wait on one thing (`ask --wait a1`). */
 export const waitCommand = (single: string, env?: NodeJS.ProcessEnv, cwd?: string): string =>

@@ -34,7 +34,15 @@ import { join, relative, resolve } from "node:path";
 import { queueDir, unfiled } from "../../backlog/backlog-queue.ts";
 
 import { answerAsk, awaitsAnswer, createAsk, getAsk } from "./asks.ts";
-import { asksDir, findCard as findAsk, isGo, prdRows, stampCard, verifyCard } from "./card-gate.ts";
+import {
+  askWaitCommand,
+  asksDir,
+  findCard as findAsk,
+  isGo,
+  prdRows,
+  stampCard,
+  verifyCard,
+} from "./card-gate.ts";
 import { checkoutRoot, loadConfig, toolCmd } from "../config/config.ts";
 import {
   HEADING,
@@ -47,7 +55,6 @@ import {
 } from "./card-section.ts";
 import { fileLater, laterOf } from "./card-later.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { askWaitCommand } from "../sessions/wait-words.ts";
 
 // The section's text is card-section.ts's (the skeptic's brief reads it there too).
 export { HEADING, NO_CARD_WAIT, cardSection, readCard, sectionOf, withCard };

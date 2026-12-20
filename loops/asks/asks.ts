@@ -388,6 +388,16 @@ const asRead = ({ ask, archived }: Stored): Ask => (archived ? { ...ask, archive
 export const fromHere = (ask: { machine?: string | null }, machine: string = thisMachine()) =>
   ask.machine == null || ask.machine === machine;
 
+/**
+ * Whether SESSION's one wait (sessions/wait-any.ts) covers ASK: a question it filed itself, on this
+ * machine. One a skeptic decided was answered as it was filed: its asker has carried on.
+ */
+export const inOneWait = (ask: Partial<Ask>, session: string): boolean =>
+  ask.kind === "question" &&
+  (ask.asker ?? ask.session) === session &&
+  fromHere(ask) &&
+  ask.skeptic?.verdict !== "decide";
+
 /** Decided for the user, not by them: defaulted after no answer, or settled by a triager. */
 export const decidedForYou = (ask: Ask | null): boolean => ask?.defaulted === true || ask?.settled === true;
 

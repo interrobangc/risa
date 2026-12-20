@@ -36,16 +36,30 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { join } from "node:path";
 
-import { AS_CARDED, awaitsAnswer, dismissAsk, getAsk, isLateCard, listAsks } from "./asks.ts";
+import { AS_CARDED, awaitsAnswer, dismissAsk, getAsk, inOneWait, isLateCard, listAsks } from "./asks.ts";
 import { storeFor } from "./asks-store.ts";
 import { NO_CARD_WAIT, cardSection, oneLine, readCard, sectionOf } from "./card-section.ts";
+import type { Ask } from "./asks.ts";
 import type { Card } from "./card-section.ts";
 import { liveHot, toolCmd } from "../config/config.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { landedTopics } from "../landing/landed.ts";
-import { askWaitCommand } from "../sessions/wait-words.ts";
+import { oneWaiter } from "../sessions/wait-words.ts";
 
 const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
+
+/**
+ * The wait to name for ASK's answer: the one wait only for a question the caller's covers;
+ * another session's, or another machine's, takes `ask --wait`.
+ */
+export function askWaitCommand(
+  ask: Partial<Ask> & { id: string },
+  env: NodeJS.ProcessEnv = process.env,
+  cwd: string = process.cwd(),
+): string {
+  const waiter = oneWaiter(env, cwd);
+  return `${toolCmd.prd} ${waiter && inOneWait(ask, waiter) ? "wait any" : `ask --wait ${ask.id}`}`;
+}
 
 /** The answers that are no go: the card's own options for a steer or a stop. */
 const NO_GO = [/^steer\b/i, /^don['’]t build it\b/i, /^stop here\b/i];
