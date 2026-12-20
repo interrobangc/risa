@@ -754,7 +754,7 @@ read_row_flags() {
   fi
   rm -f "$err"
   ((rc == 0)) || return 0
-  node -e 'let s="";process.stdin.on("data",(d)=>(s+=d)).on("end",()=>{try{console.log(JSON.parse(s).flags.join(",")||"-")}catch{}})' <<<"$out"
+  node -e 'let s="";process.stdin.on("data",(d)=>(s+=d)).on("end",()=>{try{console.log(JSON.parse(s).flags.join(",")||"-")}catch(e){console.error(`prd show: ${e.message}`);process.exitCode=1}})' <<<"$out"
 }
 # A planner's start (RISA-1280): its row gets the `draft` flag (added with it when there
 # is none), so the pick never starts a plan being written, and the draft's start is

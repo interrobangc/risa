@@ -26,7 +26,6 @@
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
-  cpSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -48,6 +47,7 @@ import {
 } from "../test-support/new-sh-fixture.ts";
 import { gitInit } from "../test-support/git-init.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const PLAN = `# Plan: T
@@ -930,10 +930,8 @@ Which PRDs exist.
       expect(r.status, r.out).toBe(0);
       expect(row("lamp").flags).toEqual(["draft", "builder"]);
       // The prompt's words, which the tool repo's copy of loops/ leaves out.
-      cpSync(join(import.meta.dirname, "../prompts"), join(main, "loops/prompts"), {
-        recursive: true,
-        filter: (src) => !src.includes(".test."),
-      });
+      const words = readdirSync(join(import.meta.dirname, "../prompts")).filter((f) => f.endsWith(".md"));
+      copyLoops(main, { roots: [], extra: words.map((f) => `prompts/${f}`), shell: false });
       const prompt = runNewSh(main, { ...env, ...own() }, ["plan", "lamp"], "loops/prompt.sh");
       expect(prompt.status, prompt.out).toBe(0);
       expect(prompt.stdout).toContain("A builder topic's plan");
