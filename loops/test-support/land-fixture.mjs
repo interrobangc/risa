@@ -69,7 +69,7 @@ export const commit = (files, msg) => {
 // and gives the local dev a commit of its own, so the landing's dev-sync merges origin's. With $GH_NO_PR set the branch has no
 // open PR until a \`pr create\` (logged to $GH_CREATE_LOG; $GH_CREATE_FAIL refuses it). A
 // \`pr comment\` (landing/pr.sh's Codex ask) succeeds.
-const GH = `#!/usr/bin/env bash
+export const GH = `#!/usr/bin/env bash
 case "$1 $2" in
   "repo view") echo o/r ;;
   "pr list") [[ -z "$GH_NO_PR" ]] || grep -qs '^pr create' "$GH_CREATE_LOG" || exit 0; echo 7 ;;
