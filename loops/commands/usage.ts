@@ -270,6 +270,9 @@ export function usage(n: Names): string {
     rotate --self [--brief <file>]    replace the calling backlog session (or orchestrator) with a fresh one
                               (resume prompt, same name) in the background; refuses an uncommitted plan or
                               slice worktrees (--mid-wave: on the user's word)
+    session start             what your session reads first, in one command (the coordinator, a backlog session, a
+                              hotfix, a planner): its messages or questions, its jobs, its role's doc and the
+                              preferences, each under its command; what is too long to print, in a file it names
     session request backlog|researcher|task <name> [--brief <file>] [--model <m>]   ask the dispatcher for
                               another backlog-kind session, backlog-<name> (Remote Control "backlog - <name>"),
                               plain or in a role (a task needs its --brief, runs on sonnet); the outcome is a notice
@@ -513,6 +516,10 @@ export function usage(n: Names): string {
                               twice that (RISA_LEASE_QUIET_NEAR) and while it runs, up to 20 minutes
                               (RISA_LEASE_QUIET_MAX) or until the load shows no way there (looked at each
                               RISA_LEASE_QUIET_LOOK, 180 s), then it runs with RISA_QUIET_LOAD and RISA_QUIET set
+    wait any [--timeout <s>]  your session's one wait, kept running in the background: it ends on the first answer
+                              to a question of yours, message to you or end of a job of yours (the main backlog
+                              session's on a question to relay too), prints it, and tells what came while no wait
+                              ran (exit 0; 75 at the timeout; 3 your session has ended; 1 a wait failed)
     wait [check|browser|<kind>] [--timeout <s>]   block until this worktree's check (or that lease kind's
                               holder or queued taker here) is gone; exit 75 at the timeout (default 160 s,
                               under the harness's ~170 s foreground limit), naming it. Wait on a background check

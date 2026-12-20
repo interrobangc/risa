@@ -94,6 +94,7 @@ import {
   runs,
 } from "./sessions.ts";
 import type { SessionRecord } from "./sessions.ts";
+import { sessionStart } from "./start-reading.ts";
 
 export const DEFAULT_MAX_BACKLOG_SESSIONS = 4;
 /** The model a requested session runs on unless --model names another (prd.sh's agent_model). */
@@ -115,7 +116,7 @@ const ID_FILE = /^r(\d+)\.json$/;
 
 export class RequestError extends Error {}
 
-const USAGE = `usage: ${toolCmd.prd} session request backlog|researcher|task <name> [--brief <file>] [--model <m>] | ${toolCmd.prd} session requests [--json] | ${toolCmd.prd} session wait <rN> [--timeout s] | ${toolCmd.prd} session cancel <rN> [--why <text>]`;
+const USAGE = `usage: ${toolCmd.prd} session start | ${toolCmd.prd} session request backlog|researcher|task <name> [--brief <file>] [--model <m>] | ${toolCmd.prd} session requests [--json] | ${toolCmd.prd} session wait <rN> [--timeout s] | ${toolCmd.prd} session cancel <rN> [--why <text>]`;
 
 export type SessionRequest = {
   id: string;
@@ -1411,6 +1412,11 @@ async function cli(argv: string[]) {
   const dir = process.env.RISA_REQUESTS_DIR;
   if (!dir) throw new RequestError(`RISA_REQUESTS_DIR isn't set (run this through ${toolCmd.prd})`);
   const [cmd, ...rest] = argv;
+  if (cmd === "start") {
+    if (rest.length) throw new RequestError(`usage: ${toolCmd.prd} session start`);
+    process.exitCode = await sessionStart();
+    return;
+  }
   if (cmd === "wait") {
     process.exitCode = await waitFor(dir, rest);
     return;
