@@ -12,7 +12,7 @@ The steps that take finished work into the trunk. `risa land` is the guard: it r
 - **A hotfix:** _A hotfix_, below, then the sections it names.
 - **A topic's wave:** _The code review_, _The wave's CI run_, _Sync and show_, _The PR_, _The landing_, _Docs at landing_, in that order.
 - **A builder's landing:** _A builder's landing_, below: one command runs every step.
-- **A fix topic's wave** (a `standing` row): the same without _The code review_; Codex's review on the PR is its review.
+- **A fix topic's wave** (a `standing` row): the same without _The code review_; Codex's review on the PR is its review. One with a builder (`builder` on its row too) lands as _A builder's landing_, its code review included.
 
 ## A builder's landing
 

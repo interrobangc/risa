@@ -160,7 +160,8 @@
 # in all, RISA_LAND_MERGE_SLEEP seconds apart (2, then 4; the tests' 0); after each
 # such error it first reads the PR, and a PR GitHub merged despite its error is
 # landed, never merged twice (RISA-2103). Any other error stops at once.
-# A topic wave (a prd/ branch whose registry row isn't `standing`, its diff not
+# A topic wave (a prd/ branch whose registry row isn't `standing`, or is and has `builder`
+# too: a fix topic one builder builds (RISA-4689); its diff not
 # Markdown only; no registry or no row counts as a topic) lands on its code review,
 # beside Codex's verdict (code_gate; landing/land-skeptic.ts code): a `go` or `override` recorded
 # for its tip, or a go on an older tip with only trunk merges and docs commits since. A
@@ -173,7 +174,7 @@
 # Which PR types wait for Codex's clean verdict is `codexReview`'s (codex-type.sh,
 # codex_asked; every type by default, RISA-4567). A topic wave whose type is off, or whose
 # Codex is out of credits or has no environment, lands on its code review alone, with no
-# --no-review. A `standing` row's branch and a hotfix/ branch fall back to that code
+# --no-review. A `standing` row's branch (with no `builder`) and a hotfix/ branch fall back to that code
 # review when their type is off, or under --no-review when Codex is out of credits
 # (credits_gate).
 #
@@ -748,8 +749,8 @@ judge_drift() {
   [[ -z $taken ]] || resync_why="$drift_ref changed CI lists $branch took from it ($taken)"
   [[ -n $taken ]] || drift_clean=$refs
 }
-# code_gated → succeeds for a topic wave: a prd/ branch whose row isn't standing and
-# whose diff against the trunk isn't Markdown only.
+# code_gated → succeeds for a topic wave: a prd/ branch whose row isn't standing, or is a
+# builder's (RISA-4689), and whose diff against the trunk isn't Markdown only.
 code_gated() {
   [[ $branch == "$prd_prefix"* ]] || return 1
   code_row_read
@@ -2737,8 +2738,8 @@ rereview_synced() {
   [[ $head == "$tip" ]] ||
     die "PR #$number's head moved to ${head:0:7} while Codex reviewed $branch's tip ${tip:0:7}: nothing landed; find out why, then land again"
   [[ $state != clean ]] || return 0
-  # No review is coming: a topic wave's code review lands it (pr_ready).
-  if [[ $code_row == topic ]] && codex_cannot; then return 0; fi
+  # No review is coming: a topic wave's code review lands it (pr_ready), a fix topic's builder's too.
+  if [[ $code_row == topic || $code_row == builder ]] && codex_cannot; then return 0; fi
   case $rc in
     1) why="Codex found findings on it" ;;
     4) why="Codex is out of credits" ;;

@@ -235,7 +235,8 @@ Read all of it before you choose a verdict, and don't stop at the first fault: a
 
 The card block: `carded` on when the PRD carries a card the tool reads (`card_section`, as the
 tool wrote it), `code` on for a code review, `unreadable` on for a PRD with a `## Card` heading
-the tool can't read.
+the tool can't read. `items` on for a fix topic's builder, whose landing has no PRD: the backlog
+text of the items its parts name (`item_texts`, each an `item` or an `item-unread`) is the card.
 
 {{fragment card}}
 ## The card
@@ -253,12 +254,33 @@ Judge the plan against it, not against the planner's account of it: a {{#parts}}
 {{/carded}}
 {{^carded}}
 {{#code}}
+{{#items}}
+`{{topic}}` is a fix topic with no card: the backlog items its parts name stand in its place, each whole. Where this brief says the card, read the part's item.
+
+{{item_texts}}
+
+Judge each fix against its item: one that misses what its item reports or asks for, or breaks what it says must hold, is a blocker.
+{{/items}}
+{{^items}}
 `{{topic}}`'s PRD carries no card: judge the code against the plan's {{#parts}}parts{{/parts}}{{^parts}}slices{{/parts}}.
+{{/items}}
 {{/code}}
 {{^code}}
 `{{topic}}`'s PRD carries no card{{#unreadable}} the tool can read{{/unreadable}}. That is right only for a standing row, a replan of unchanged scope, or a project with the card gate off (`planning.card: false`); otherwise it is a send-back: the planner attaches the card with `{{prd}} card {{topic}}`.
 {{/code}}
 {{/carded}}
+{{/fragment}}
+
+{{fragment item}}
+### {{id}}
+
+{{item_text}}
+{{/fragment}}
+
+{{fragment item-unread}}
+### {{id}}
+
+**This item's text couldn't be read** ({{why}}): run `{{backlog}} show {{id}}` yourself; if that fails too, judge its part by its section alone and say so in your why line.
 {{/fragment}}
 
 The commandments: the merged principles doc (`given` on), or the note that none came.

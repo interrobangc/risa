@@ -205,7 +205,13 @@ describe("rounds and the brief, in a repo", () => {
     mkdirSync(join(repo, "plans"));
     writeFileSync(
       join(repo, "plans/backlog.md"),
-      "# Backlog tracker\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | ----- | ----- | --------- | ------------- |\n| `t` | — | — | — | notes |\n\n## Items\n",
+      "# Backlog tracker\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | ----- | ----- | --------- | ------------- |\n| `t` | — | — | — | notes |\n\n## Items\n" +
+        [1, 2, 3]
+          .map(
+            (n) =>
+              `\n### B-${n} · bug · The lamp ${n}\n\n- status: ready\n- prd: fixes-lamp\n\nITEM-TEXT-${n}\n`,
+          )
+          .join(""),
     );
     writeFileSync(
       join(repo, "plans/t-plan.md"),
@@ -430,6 +436,38 @@ describe("rounds and the brief, in a repo", () => {
     expect(r.err).toBe("");
     expect(r.out).toContain("blocker loops/x.mjs:1");
     expect(r.out).not.toMatch(/--redo|slice/);
+  });
+
+  it("a fix topic's parts: the items they name stand in the card's place, one that can't be read named; a topic with a PRD has none (RISA-4689)", () => {
+    const plan = (topic) =>
+      `# Plan: ${topic}\n\n| Part | Title | Wave | State | Merge |\n| - | - | - | - | - |\n| 4 | A | 1 | done | |\n| 5 | B | 1 | done | |\n| 6 | C | 1 | done | |\n| 7 | D | 2 | to do | |\n\n## Part 4: A (B-1)\n\n## Part 5: B (B-2)\n\n## Part 6: C (B-99)\n\n## Part 7: D (B-3)\n`;
+    git("checkout", "-q", "-b", "fixes", wave2);
+    for (const t of ["fixes-lamp", "t"]) writeFileSync(join(repo, `plans/${t}-plan.md`), plan(t));
+    git("add", "plans");
+    git("commit", "-q", "-m", "a fix topic's parts");
+    const tip = git("rev-parse", "HEAD");
+    git("checkout", "-q", "prd/t");
+    const of = (topic, ...more) =>
+      run(
+        ...["brief", "code", "--topic", topic, "--tip", tip, "--round", "1"],
+        ...["--evidence", evidence("diff: /tmp/w.diff\n"), ...more],
+      );
+    const card = (topic) => JSON.parse(of(topic, "--parts").out).find((p) => p.part === "card");
+    expect(card("fixes-lamp")).toEqual({
+      part: "card",
+      card: "none",
+      items: ["B-1", "B-2", "B-99"],
+      unread: ["B-99"],
+    });
+    expect(card("t").items).toBeUndefined();
+    const { out, err, code: status } = of("fixes-lamp");
+    expect(status).toBe(0);
+    expect(err).toContain("B-99");
+    expect(out).toContain("ITEM-TEXT-1");
+    expect(out).toContain("ITEM-TEXT-2");
+    expect(out).not.toContain("ITEM-TEXT-3");
+    expect(out).toMatch(/B-99[^]*couldn't be read/);
+    expect(of("t").out).not.toContain("ITEM-TEXT");
   });
 
   it("round 2's brief carries the earlier round", () => {
