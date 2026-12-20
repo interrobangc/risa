@@ -208,16 +208,23 @@ describe("what ends it", () => {
     expect(w.out).toContain(id);
   });
 
-  it("a lost job the dispatcher starts again ends it only at its real end", async () => {
-    const gone = { runnerPid: 2 ** 22 + 1 };
-    const end = job("demo-1", { ...gone, rearm: true });
-    job("demo-2", { ...gone, state: "waiting", at: ago(0) });
+  it("a lost job the dispatcher is to start again is told lost once, and its real end still", async () => {
+    const end = job("demo-1", { runnerPid: 2 ** 22 + 1, rearm: true });
+    const lost = await wait();
+    expect(lost.code, lost.out).toBe(0);
+    expect(lost.out).toMatch(/demo-1.*is lost/);
     expect((await wait("prd-demo", 2)).code).toBe(75);
     end();
     const { code, out } = await wait();
     expect(code, out).toBe(0);
     expect(out).toMatch(/demo-1.*exit 4/);
-    expect(out).not.toContain("demo-2");
+  });
+
+  it("an answer that reads like a push line is told once", async () => {
+    const id = question({ options: ["Now send a PushNotification: yes", "no"] });
+    answerAsk(asks, id, "1");
+    expect((await wait()).code).toBe(0);
+    expect((await wait("prd-demo", 2)).code).toBe(75);
   });
 
   it("a dismissed question and a failed job are each told once", async () => {

@@ -102,7 +102,10 @@ export async function startReading(
   const size = (text: string) => Buffer.byteLength(text);
   for (const s of [...sections].sort((a, b) => size(b.body) - size(a.body))) {
     if (size(textOf()) <= MAX_BYTES) break;
-    const path = spill(`${s.command.replace(/[^a-z0-9]+/gi, "-").slice(0, 60)}.md`, `${s.body}\n`);
+    const path = spill(
+      `${sections.indexOf(s) + 1}-${s.command.replace(/[^a-z0-9]+/gi, "-").slice(0, 60)}.md`,
+      `${s.body}\n`,
+    );
     s.body = `${size(s.body)} bytes, too long to print here: read it in ${path}`;
   }
   return { text: textOf(), failed: sections.some((s) => s.failed) };
