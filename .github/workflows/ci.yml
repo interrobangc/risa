@@ -122,25 +122,6 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
-    # A real Postgres for loops/store/hub-claims-pg.test.mjs (the hub's races, RISA-1325), which
-    # is skipped wherever RISA_TEST_PG_URL is unset. The image is pinned by digest
-    # (postgres:17-alpine's index), pulled from ECR's mirror of Docker Hub's library: Docker
-    # Hub's anonymous pull limit failed every shard (RISA-4190). The health check holds the
-    # steps until it answers.
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73 # 17-alpine
-        env:
-          POSTGRES_USER: risa
-          POSTGRES_PASSWORD: risa
-          POSTGRES_DB: risa
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U risa -d risa"
-          --health-interval 2s
-          --health-timeout 5s
-          --health-retries 30
     env:
       RISA_TEST_PG_URL: postgres://risa:risa@127.0.0.1:5432/risa
     steps:
@@ -158,6 +139,16 @@ jobs:
       - run: |
           git config --global user.name "Risa CI"
           git config --global user.email "ci@example.invalid"
+      # A real Postgres for the tests that need one (RISA_TEST_PG_URL: the hub's races, RISA-1325,
+      # skipped wherever it is unset): the runner image's own server, installed but off. Never a
+      # service container: its image pull hit a registry's anonymous limit on Docker Hub
+      # (RISA-4190), then on ECR ("Data limit exceeded"), each one a red main (RISA-4674).
+      - name: Start Postgres
+        run: |
+          sudo systemctl start postgresql.service
+          timeout 60 bash -c 'until pg_isready -q -h 127.0.0.1 -p 5432; do sleep 0.5; done'
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "create role risa superuser login password 'risa'" -c "create database risa owner risa"
+          psql "$RISA_TEST_PG_URL" -c "select version()"
       # Vitest's workers: the runner's cores less one, read only by vitest.config.mjs (never
       # RISA_CHECK_SLOTS, which the tests spawning loops/lease.sh inherit). A step's `env:`
       # runs no shell, so this step writes it for the next ones.

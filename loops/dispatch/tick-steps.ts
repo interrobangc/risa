@@ -15,7 +15,7 @@ import { onHub as backlogOnHub } from "../../backlog/backlog-home.ts";
 import { inboxStore, loadConfig, toolCmd } from "../config/config.ts";
 import { HERE, HOME_SESSION, PICKUP_TIMEOUT_MS, pickupDue, pickupEvery } from "./base.ts";
 import { lockHolder, pause, readState, updateState } from "./state.ts";
-import { headlessNames, nowOf, run } from "./run.ts";
+import { headlessNames, nowOf, run, setOnRun } from "./run.ts";
 import { gather } from "./facts.ts";
 import { jobStep } from "./steps.ts";
 import { jobsDir, readRecords as readJobRecords } from "./job.ts";
@@ -802,6 +802,7 @@ export function outageTick(
     out(`nothing: couldn't gather the facts (${e instanceof Error ? e.message : String(e)})`);
     return ended();
   }
+  if (!dryRun) beatRuns(p, env);
   const { facts } = g;
   const now = facts.now;
   const lim = limitsOf(p, g, env, out);
@@ -850,6 +851,23 @@ export function outageTick(
   for (const l of lines) say(l);
   return { lines, action: choice.action, acted: choice.action !== "none" || acted, mail, laneCare };
 }
+
+/**
+ * Until this tick ends, each command it waits on is a heartbeat (RISA-4618): the state's `busy`
+ * names it and its limit while it runs, and its end moves `lastTickAt` on. Set only once the
+ * facts are gathered, so a gather that keeps failing still reads as stuck.
+ */
+export const beatRuns = (p: ReturnType<typeof pathsOf>, env: NodeJS.ProcessEnv) =>
+  setOnRun((busy) =>
+    updateState(p.state, (s) => {
+      const at = nowOf(env);
+      if (busy) s.busy = { what: busy.what, at, until: at + busy.limitMs };
+      else {
+        delete s.busy;
+        s.lastTickAt = at;
+      }
+    }),
+  );
 
 /** A number knob from the environment: unset, not a number or negative, the default. */
 export const knob = (v: string | undefined, dflt: number) => {

@@ -23,6 +23,7 @@ import { freshHub } from "../test-support/test-hub.ts";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { sessionLine } from "../dispatch.mjs";
 import { machineProblems } from "../config/machine.ts";
+import { STALE_S, isStuck, tickAgeS } from "./dispatch-tick.ts";
 import {
   HERE,
   T0,
@@ -71,6 +72,8 @@ describe("the tick starts and ends headless sessions", () => {
   // session.sh: logs its arguments; STUB_SESSION_FAIL fails as headless.ts launch does.
   const SESSION_SH = `#!/usr/bin/env bash
 echo "$*" >> "$STUB_STATE/session.calls"
+[[ -z \${STUB_SLOW_TO:-} ]] || cp "$(dirname "$PWD")/.dispatch.json" "$STUB_AT_LAUNCH"
+[[ -z \${STUB_SLOW_TO:-} ]] || echo "$STUB_SLOW_TO" > "$RISA_CLOCK_FILE"
 [[ -z \${STUB_SESSION_FAIL:-} ]] || { echo "headless: $1 didn't start headless: Workspace not trusted" >&2; exit 1; }
 echo "started $1 headless"
 `;
@@ -100,6 +103,25 @@ echo "\${CLAUDE_CONFIG_DIR:-default} $*" >> "$STUB_STATE/claude.calls"
     RISA_MACHINE_CONFIG: machineWith({ headless: ["plan"] }),
     STUB_NEW_MAKE: "1",
     RISA_CLAUDE_BIN: join(root, "claude-log"),
+  });
+
+  it("a tick waiting on a slow launch reads as alive to the launch's limit, and its end is a heartbeat (RISA-4618)", () => {
+    setRows([{ topic: "p", state: "to-write", waiting: 2 }]);
+    const end = T0 + 24 * 60;
+    const atLaunch = join(root, "at-launch.json");
+    ok(["--once"], {
+      ...planOnly(),
+      STUB_SLOW_TO: String(end),
+      STUB_AT_LAUNCH: atLaunch,
+      RISA_DISPATCH_RUN_SECS: "90",
+    });
+    const during = JSON.parse(readFileSync(atLaunch, "utf8"));
+    expect(during.busy).toMatchObject({ what: "session.sh", at: T0 * 1000 });
+    expect(tickAgeS(during, during.busy.until)).toBe(0);
+    // Past its limit it counts again, so a launch that never ends still reads as stuck.
+    expect(isStuck(true, tickAgeS(during, during.busy.until + (STALE_S + 1) * 1000))).toBe(true);
+    expect(dstate().busy).toBeUndefined();
+    expect(dstate().lastTickAt).toBe(end * 1000);
   });
 
   it("a plan row on a machine listing plan runs the headless line and opens no tab", () => {

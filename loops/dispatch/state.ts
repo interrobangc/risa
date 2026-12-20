@@ -212,6 +212,8 @@ export type DispatchState = {
   /** The machine whose follower mark is on the hub (dispatch-pause.ts syncPause). */
   pauseFollower?: string;
   lastTickAt?: number;
+  /** The command a tick waits on, from its start to its end (tick.ts beatRuns): when it began and its limit (epoch ms). */
+  busy?: { what: string; at: number; until: number };
   reopens?: Record<string, number>;
   planRestarts?: Record<string, number>;
   /**
