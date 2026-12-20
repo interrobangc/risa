@@ -65,16 +65,26 @@ const machineHere = () => {
 /**
  * Run the BRIEF file's text as the skeptic in CWD and return its answer, writing it to OUT
  * when given. A failed run or an empty answer is a SkepticError.
+ * AGENT: the skeptic agent a Claude run is (skeptic-agents.ts: its tools edit nothing).
+ * MODEL: a Claude run's, where the machine config names none (default opus).
+ * TIMELIMIT: milliseconds, past which the run is killed and is a SkepticError "time-limit"
+ * (default none).
  */
 export function runSkeptic({
   brief,
   out,
   cwd,
+  agent,
+  model: given = "opus",
+  timeLimit,
   machine = machineHere(),
 }: {
   brief: string;
   out?: string;
   cwd: string;
+  agent?: string;
+  model?: string;
+  timeLimit?: number;
   machine?: Machine | null;
 }): string {
   let text;
@@ -83,7 +93,7 @@ export function runSkeptic({
   } catch {
     throw new SkepticError(`can't read the brief file ${brief}`);
   }
-  const { cli, model = cli === CLAUDE ? "opus" : undefined, effort } = agentFor("skeptic", machine);
+  const { cli, model = cli === CLAUDE ? given : undefined, effort } = agentFor("skeptic", machine);
   const dir = mkdtempSync(join(tmpdir(), "risa-skeptic-"));
   try {
     const lastMessage = join(dir, "last-message");
@@ -91,6 +101,7 @@ export function runSkeptic({
       cli,
       model,
       effort,
+      agent,
       prompt: `${text.trimEnd()}\n\n${NO_HUB}\n`,
       cwd,
       sandbox: "read-only",
@@ -106,7 +117,14 @@ export function runSkeptic({
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
       maxBuffer: 64 * 1024 * 1024,
+      // SIGKILL: spawnSync waits for ever on a child that ignores a gentler signal.
+      ...(timeLimit ? { timeout: timeLimit, killSignal: "SIGKILL" as const } : {}),
     });
+    if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT")
+      throw new SkepticError(
+        `the ${cli} skeptic run was ended at its time limit, ${Math.round(timeLimit! / 1000)} s`,
+        "time-limit",
+      );
     if (r.error || r.status !== 0) {
       const how = r.error?.message ?? (r.signal ? `killed (${r.signal})` : `exit ${r.status}`);
       const said = (r.stderr || r.stdout || "").trim().split("\n").slice(-5).join("\n");

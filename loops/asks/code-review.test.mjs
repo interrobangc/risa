@@ -1,0 +1,236 @@
+// The code review as one call (code-review.ts): run as the command runs it, a child in a real git
+// repository, with a stand-in reviewer that keeps what it was given and answers what the case says.
+// The records are the repo's own folder store: nothing reads the live registry or the hub.
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { copyFixture, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { readCodeAnswer } from "./code-review.ts";
+import { FIX_FIRST, NO_ROUND_4, listRecords, parseFindings, recordVerdict } from "./skeptics.ts";
+
+const REVIEW = join(import.meta.dirname, "code-review.ts");
+
+// The reviewer: its arguments kept, its answer $FAKE_ANSWER; with $FAKE_HANG it never ends.
+const FAKE = `#!${process.execPath}
+require("node:fs").writeFileSync(process.env.FAKE_ARGV, JSON.stringify(process.argv.slice(2)));
+if (process.env.FAKE_HANG) setInterval(() => {}, 1000);
+else process.stdout.write(process.env.FAKE_ANSWER);
+`;
+const BLOCKED =
+  "blockers\nthe total is wrong\nblocker src/total.txt:1 it adds twice\nfollow-up src/total.txt:2 a long name\n";
+
+const git = (repo, ...a) => {
+  const r = runGroup("git", ["-C", repo, ...a], { encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
+  return r.stdout.trim();
+};
+
+let template, at, repo;
+beforeAll(() => {
+  template = tempDir("code-review-template-");
+  const r = join(template, "repo");
+  mkdirSync(join(r, "src"), { recursive: true });
+  mkdirSync(join(r, "plans"));
+  git(r, "init", "-q", "-b", "dev");
+  git(r, "config", "user.email", "test@example.com");
+  git(r, "config", "user.name", "Test");
+  git(r, "config", "commit.gpgsign", "false");
+  writeFileSync(
+    join(r, "plans/backlog.md"),
+    "# Backlog tracker\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | ----- | ----- | --------- | ------------- |\n| `t` | builder | — | — | notes |\n\n## Items\n",
+  );
+  writeFileSync(
+    join(r, "plans/t-plan.md"),
+    "# Plan: t\n\n| Part | Title | Wave | State | Merge |\n| ---- | ----- | ---- | ----- | ----- |\n| 1 | One | 1 | done | |\n\n## Part 1: One\n\nACCEPT-ONE\n",
+  );
+  writeFileSync(join(r, "src/trunk.txt"), "trunk\n");
+  git(r, "add", ".");
+  git(r, "commit", "-q", "-m", "init");
+  git(r, "checkout", "-q", "-b", "prd/t");
+  writeFileSync(join(r, "src/total.txt"), "one\n");
+  writeFileSync(join(r, "src/total.test.mjs"), "test\n");
+  git(r, "add", ".");
+  git(r, "commit", "-q", "-m", "the total");
+  writeFileSync(join(template, "claude"), FAKE);
+  chmodSync(join(template, "claude"), 0o755);
+});
+beforeEach(() => {
+  at = copyFixture(template, "code-review-", ["repo"]);
+  repo = join(at, "repo");
+});
+
+const tip = () => git(repo, "rev-parse", "HEAD");
+const commit = (file, text, ...more) => {
+  writeFileSync(join(repo, file), text);
+  git(repo, "add", ".");
+  git(repo, "commit", "-q", "-m", `change ${file}`, ...more);
+  return tip();
+};
+/** The trunk moves in a file of its own, and the branch merges it. */
+const syncTrunk = () => {
+  git(repo, "checkout", "-q", "dev");
+  commit("src/trunk.txt", "trunk moved\n");
+  git(repo, "checkout", "-q", "prd/t");
+  git(repo, "merge", "-q", "--no-ff", "-m", "merge dev", "dev");
+};
+const store = () => join(at, "store");
+const argvFile = () => join(at, "argv.json");
+/** Whether a reviewer ran since the last look, and what it was given. */
+const reviewer = () => (existsSync(argvFile()) ? JSON.parse(readFileSync(argvFile(), "utf8")) : null);
+const given = (name) => readFileSync(join(at, "files", `code-review${name}`), "utf8");
+
+let calls = 0;
+function review(answer, { minutes = "2", env = {} } = {}) {
+  writeFileSync(argvFile(), "null");
+  const out = join(at, `answer-${++calls}.json`);
+  const inherited = { ...process.env };
+  delete inherited.RISA_SESSION;
+  const r = runGroup(
+    process.execPath,
+    [
+      ...[REVIEW, "t", "--tip", tip(), "--dir", join(at, "files"), "--main", repo],
+      ...["--answer", out, "--minutes", minutes],
+    ],
+    {
+      cwd: repo,
+      encoding: "utf8",
+      env: {
+        ...inherited,
+        RISA_CONFIG: FIXTURE_CONFIG,
+        RISA_MACHINE_CONFIG: "",
+        RISA_HUB_URL: "",
+        RISA_SKEPTIC_DIR: store(),
+        RISA_CLAUDE_BIN: join(at, "claude"),
+        BACKLOG_BY: "",
+        FAKE_ARGV: argvFile(),
+        FAKE_ANSWER: answer ?? "",
+        ...env,
+      },
+    },
+  );
+  expect(r.status, r.stderr).toBe(0);
+  return JSON.parse(readFileSync(out, "utf8"));
+}
+const records = () => listRecords(store(), { topic: "t" });
+
+describe("a first review", () => {
+  it("records a go for the tip with every finding, on the read-only reviewer and Opus", () => {
+    const a = review(
+      "go\nholds up\nfollow-up src/total.txt:1 a long name\ntest-pruning src/total.test.mjs:1 cut it\n",
+    );
+    expect(a).toMatchObject({ result: "passed", round: 1, findings: [] });
+    expect(a.others.map((f) => f.level)).toEqual(["follow-up", "test-pruning"]);
+    expect(records()).toMatchObject([{ verdict: "go", why: "holds up", tip: tip(), round: 1 }]);
+    expect(records()[0].findings).toHaveLength(2);
+    const argv = reviewer();
+    expect(argv[argv.indexOf("--agent") + 1]).toBe("risa-code-skeptic");
+    expect(argv[argv.indexOf("--model") + 1]).toBe("opus");
+    expect(given(".diff")).toContain("src/total.txt");
+  });
+
+  it("comes back failed with the blockers apart from the rest, and recorded", () => {
+    const a = review(BLOCKED);
+    expect(a).toMatchObject({
+      result: "failed",
+      findings: [{ where: "src/total.txt:1", what: "it adds twice" }],
+    });
+    expect(a.others).toHaveLength(1);
+    expect(records()[0]).toMatchObject({ verdict: "blockers", tip: tip() });
+  });
+
+  it("runs on Fable for a row flagged so", () => {
+    const list = join(repo, "plans/backlog.md");
+    writeFileSync(list, readFileSync(list, "utf8").replace("| builder |", "| builder, code-skeptic-fable |"));
+    review("go\nholds up\n");
+    const argv = reviewer();
+    expect(argv[argv.indexOf("--model") + 1]).toBe("fable");
+  });
+});
+
+describe("after blockers", () => {
+  it("a fix past a sync is round 2: the diff and the stat hold the fix and nothing only the trunk changed, the brief the earlier findings", () => {
+    const blockedTip = tip();
+    review(BLOCKED);
+    syncTrunk();
+    commit("src/total.txt", "one, once\n");
+    const a = review("go\nfixed\n");
+    expect(a).toMatchObject({ result: "passed", round: 2 });
+    expect(given(".diff")).toContain("src/total.txt");
+    expect(given(".diff")).not.toContain("trunk.txt");
+    expect(given(".diff")).not.toContain("total.test.mjs");
+    const brief = given("-brief.md");
+    const stat = brief.split("## The diff")[1].split("\n## ")[0];
+    expect(stat).toContain(blockedTip);
+    expect(stat).toContain("total.txt");
+    expect(stat).not.toContain("trunk.txt");
+    expect(brief).toContain("it adds twice");
+    expect(brief).not.toContain("already has its go");
+  });
+
+  it("with nothing of the branch's own on top, starts no reviewer and gives the stored findings", () => {
+    const first = review(BLOCKED);
+    const unfixed = () => {
+      const a = review("go\nnever asked\n");
+      expect(reviewer()).toBeNull();
+      expect(a).toMatchObject({ result: "failed", round: 1, findings: first.findings, others: first.others });
+      expect(records()).toHaveLength(1);
+    };
+    unfixed();
+    syncTrunk();
+    unfixed();
+    commit("src/made.txt", "generated\n", "-m", "Risa-Land-Prepare: yes");
+    unfixed();
+    commit("src/total.test.mjs", "a better test\n");
+    expect(review("go\nfixed\n")).toMatchObject({ result: "passed", round: 2 });
+    expect(reviewer()).not.toBeNull();
+  });
+
+  it("with no round left, runs none and says what comes first", () => {
+    // Two round-2 blockers recorded as the skeptic's own command would: round 2 is spent.
+    const blocked = (round) =>
+      recordVerdict(store(), {
+        ...{ kind: "code", verdict: "blockers", why: "the total is wrong", topic: "t", tip: tip(), round },
+        findings: parseFindings(BLOCKED),
+      });
+    blocked(1);
+    for (const text of ["two\n", "three\n"]) {
+      commit("src/total.txt", text);
+      blocked(2);
+    }
+    const spent = review("go\nnever asked\n");
+    expect(reviewer()).toBeNull();
+    expect(spent).toMatchObject({ result: "failed", note: FIX_FIRST });
+    commit("src/total.txt", "four\n");
+    blocked(3);
+    commit("src/total.txt", "five\n");
+    const over = review("go\nnever asked\n");
+    expect(reviewer()).toBeNull();
+    expect(over).toMatchObject({ result: "failed", note: NO_ROUND_4 });
+  });
+});
+
+describe("a reviewer that gives no verdict", () => {
+  it.each([
+    ["an answer with no verdict line", "I think it holds up\ngo\n"],
+    ["a go that lists a blocker", "go\nholds up\nblocker src/total.txt:1 it adds twice\n"],
+  ])("%s records nothing and names the file", (_, text) => {
+    const a = review(text);
+    expect(a.result).toBe("not-run");
+    expect(a.note).toContain(join(at, "files", "code-review-answer.md"));
+    expect(readFileSync(a.files[0], "utf8")).toBe(text);
+    expect(records()).toEqual([]);
+  });
+
+  it("past its time limit it is ended and didn't run", () => {
+    const a = review("", { minutes: "0.02", env: { FAKE_HANG: "1" } });
+    expect(a).toMatchObject({ result: "not-run", note: expect.stringMatching(/time limit/) });
+    expect(records()).toEqual([]);
+  });
+});
+
+it("the answer reader takes a marked-up verdict, and refuses one with no why", () => {
+  expect(readCodeAnswer("**go**\n\nfine\n")).toEqual({ verdict: "go", why: "fine", findings: [] });
+  expect(() => readCodeAnswer("go\n")).toThrow(/no why/);
+  expect(() => readCodeAnswer("blockers\nblocker src/a.txt:1 x\n")).toThrow(/no why/);
+});

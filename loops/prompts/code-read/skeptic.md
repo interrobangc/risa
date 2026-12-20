@@ -146,12 +146,13 @@ Answer **decide <option>** (the option's exact text) when the evidence supports 
 **A call on the never list is always user**, however plain the answer looks (the session records it with `--waits`). Never list: {{never_list}}. **A charter edit is always user** too: you may propose the edit, never make it.
 {{/fragment}}
 
-A code review's job: `tip` and `round`; `from` (on, and its value) the tip of the last go;
+A code review's job: `tip` and `round`; `from` (on, and its value) the tip of the last go, or,
+`from-blockers` on too, of the last review, which found blockers;
 `later-round` on for round 2 or 3; `parts` on for a plan in parts (here and in the card block,
 the plan pass's job and its checklist).
 
 {{fragment job-code}}
-You review {{#parts}}a builder topic's code, which one session built{{/parts}}{{^parts}}a topic wave's merged code{{/parts}}: the diff from {{#from}}`{{from}}`, the tip of its last go (the code up to it already has its go){{/from}}{{^from}}the trunk{{/from}} to tip `{{tip}}`, round {{round}}, before its full tests run. You are a fresh reviewer, never one of its builders. Read the diff file the evidence names, then the code it touches; the path hints below are a starting point, not a bound. Run only a test file a finding names, never the whole suite.
+You review {{#parts}}a builder topic's code, which one session built{{/parts}}{{^parts}}a topic wave's merged code{{/parts}}: the diff from {{#from}}`{{from}}`, {{#from-blockers}}the tip of its last review, which found blockers (the code up to it was read then; a blocker left unfixed still blocks){{/from-blockers}}{{^from-blockers}}the tip of its last go (the code up to it already has its go){{/from-blockers}}{{/from}}{{^from}}the trunk{{/from}} to tip `{{tip}}`, round {{round}}, before its full tests run. You are a fresh reviewer, never one of its builders. Read the diff file the evidence names, then the code it touches; the path hints below are a starting point, not a bound. Run only a test file a finding names, never the whole suite.
 
 {{#later-round}}This is round {{round}}: read the last round below and the fix's diff, and raise nothing outside them.{{/later-round}}{{^later-round}}This is round 1.{{/later-round}} Skip style, and code outside the diff unless the diff breaks it.
 
@@ -357,13 +358,13 @@ Parts {{others}} are landed already or come in a later landing: they are not thi
 {{/fragment}}
 
 The diff's `--stat` (`diff_stat`, `stat` on when there is one); `from` on past a go, from that
-go's tip to `tip`.
+go's tip to `tip` (`from-blockers` on past blockers).
 
 {{fragment diff}}
 ## The diff
 
 {{#from}}
-From `{{from}}` (the last go) to `{{tip}}`:
+From `{{from}}` (the last {{#from-blockers}}review{{/from-blockers}}{{^from-blockers}}go{{/from-blockers}}) to `{{tip}}`:
 
 {{/from}}
 {{#stat}}{{diff_stat}}{{/stat}}{{^stat}}(no diff stat){{/stat}}

@@ -1041,6 +1041,33 @@ export function codeRound(dir: SkepticDir, topic: string, tip: string, repo: str
   return last?.verdict === "blockers" ? 2 : 1;
 }
 
+/** The newest code record since the topic's last landing on TIP or a tip it descends from, or null. */
+export const lastCodeReview = (
+  dir: SkepticDir,
+  topic: string,
+  tip: string,
+  repo: string,
+): SkepticRecord | null => codeRecordsSince(dir, topic).findLast((r) => isAncestor(repo, r.tip, tip)) ?? null;
+
+/**
+ * The review TIP's diff starts past, for a plan in parts (landing-call-0): the newest go or
+ * blockers since the topic's last landing on another tip it descends from, not yet on the trunk
+ * (TRUNK, a ref in REPO), or null: the diff starts at the trunk. codeBriefBase reads a go alone.
+ */
+export function codeReviewedBelow(
+  dir: SkepticDir,
+  topic: string,
+  tip: string,
+  repo: string,
+  trunk: string | undefined,
+): SkepticRecord | null {
+  const last = codeRecordsSince(dir, topic).findLast(
+    (r) => r.verdict !== "override" && isAncestor(repo, r.tip, tip),
+  );
+  if (!last || last.tip === tip) return null;
+  return trunk != null && isAncestor(repo, last.tip, trunk) ? null : last;
+}
+
 /** Is the newest code record since the topic's last landing on an ancestor of TIP a go on another tip? */
 const pastGo = (dir: SkepticDir, topic: string, tip: string, repo: string): boolean => {
   const last = codeRecordsSince(dir, topic).findLast((r) => isAncestor(repo, r.tip, tip));
