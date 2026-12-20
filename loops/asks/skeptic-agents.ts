@@ -39,6 +39,8 @@ export const skepticAgents = () => ({
   ]),
 });
 
+export type SkepticAgentName = keyof ReturnType<typeof skepticAgents>;
+
 /** The first x.y.z in LINE as numbers, else null. */
 const versionIn = (line: string): number[] | null => {
   const found = /(\d+)\.(\d+)\.(\d+)/.exec(line);

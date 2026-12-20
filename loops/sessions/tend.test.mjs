@@ -200,7 +200,7 @@ describe("tend through the front door", () => {
         {
           key: `report:${report.id}`,
           step: "file",
-          line: expect.stringMatching(new RegExp(` messages --done ${report.id}$`)),
+          line: expect.stringMatching(new RegExp(` report file ${report.id}$`)),
           text: REPORT,
           why: expect.any(String),
         },

@@ -68,7 +68,7 @@ const HELP = ["help", "--help", "-h"];
 
 /** The flags each checked command takes: any other is a usage error, never dropped (RISA-1377). */
 const FLAGS: Record<string, string[]> = {
-  add: ["prd", "status", "note", "details", "anyway"],
+  add: ["prd", "status", "note", "details", "notify", "anyway"],
   set: ["note", "archived"],
   note: ["archived"],
   unblock: ["dry-run", "json", "tell"],
@@ -197,7 +197,7 @@ async function main(run: BacklogRun, argv: string[], loaded: QueueLoaded): Promi
     case "ingest":
       return (await import("./backlog-ingest.ts")).ingestCommand(run);
     case "similar":
-      return (await import("./backlog-ingest.ts")).similarCommand(run, pos);
+      return (await import("./backlog-ingest.ts")).similarCommand(run, pos, opts);
     case "add":
     case "set":
     case "note":

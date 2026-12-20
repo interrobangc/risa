@@ -146,7 +146,7 @@ function skeptic(args: string[], cwd: string, env: NodeJS.ProcessEnv): string {
 }
 
 /** Review TOPIC at TIP in the worktree CWD (see the header); never throws for a reviewer that gave no answer. */
-export function codeReview({
+export async function codeReview({
   topic,
   tip,
   dir,
@@ -164,7 +164,7 @@ export function codeReview({
   /** milliseconds */
   timeLimit: number;
   env?: NodeJS.ProcessEnv;
-}): CheckAnswer {
+}): Promise<CheckAnswer> {
   const records = skepticDir(main, env);
   const { config } = loadConfig({ env });
   const trunk = trunkRef(cwd, config.branches.trunk);
@@ -218,7 +218,7 @@ export function codeReview({
   const answerFile = file("-answer.md");
   let text;
   try {
-    text = runSkeptic({
+    text = await runSkeptic({
       brief: file("-brief.md"),
       out: answerFile,
       cwd,
@@ -267,7 +267,7 @@ if (isMain(import.meta.url)) {
   };
   let answer: CheckAnswer;
   try {
-    answer = codeReview({
+    answer = await codeReview({
       topic: topic || need("<topic>"),
       tip: need("--tip"),
       dir: need("--dir"),

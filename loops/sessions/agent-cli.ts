@@ -10,7 +10,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { OUTBOX } from "../asks/outbox.ts";
-import { skepticAgents } from "../asks/skeptic-agents.ts";
+import { skepticAgents, type SkepticAgentName } from "../asks/skeptic-agents.ts";
 import { codexHooks } from "./codex-hooks.ts";
 import { CLAUDE, CODEX, claudeBin, roleOfKind } from "../config/host.ts";
 import {
@@ -173,8 +173,8 @@ export function oneShot({
   model?: string;
   /** A Codex run's reasoning effort (default: DEFAULT_EFFORT); unused for Claude. */
   effort?: CodexEffort;
-  /** The skeptic agent (skeptic-agents.ts) a Claude run is, with that agent's tools and no others; unused for Codex, whose SANDBOX holds it. */
-  agent?: string;
+  /** The skeptic agent a Claude run is (skeptic-agents.ts), which SANDBOX doesn't bind; unused for Codex. */
+  agent?: SkepticAgentName;
   prompt: string;
   cwd: string;
   sandbox: "read-only" | "workspace-write";
@@ -189,12 +189,11 @@ export function oneShot({
 }): string[] {
   if (cli === CLAUDE) {
     const mode = permissionModeOf(machine === undefined ? loadMachineConfig({ env }) : machine);
-    const as = agent ? ["--agents", JSON.stringify(skepticAgents()), "--agent", agent] : [];
     return [
       claudeBin(env),
       "-p",
       ...(model ? ["--model", model] : []),
-      ...as,
+      ...(agent ? ["--agents", JSON.stringify(skepticAgents()), "--agent", agent] : []),
       "--permission-mode",
       mode,
       prompt,

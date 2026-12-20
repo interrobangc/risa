@@ -2,7 +2,7 @@
 
 `{{prd}} ship <version>` runs five phases.
 
-- **Who starts one:** the user (by hand, or a `risa-tag` proposal's yes: a ship task the live coordinator opens, else the dispatcher); or the coordinator, for an urgent fix alone, where hooks deploy nothing: the next patch, nothing breaking since the last tag, `--by coordinator --for <id>` (a landed `fixes-urgent` item or agent-started hotfix's), the rest of the trunk along, its report to the user; never a dispatcher, orchestrator or loop.
+- **Who starts one**, a tag proposal's yes and what to watch while it runs: the `risa:release` skill (`{{prd}} doc release`). Never a dispatcher, orchestrator or loop.
 - **First:** `CHANGELOG.md`'s `## Unreleased`, act-on changes first, from the commits since the last tag (`git log <prev>..HEAD`): filled by hand, kept; empty, Risa's ship drafts it, formats it, commits it `docs(release)` on the release branch and checks it.
 - **Phases:** `check`, `ship` (required), `smoke`, `notify`: hooks `shipCheck`, `ship`, `shipSmoke`, `shipNotify` (unset: skipped). Risa's: bump on `release/v<version>`, CI, tag, merge. Last, `record`: a hub record (its `safe` mark: `risa release`; pin bumps take safe ones only, hourly at home, by `risa upgrade` if no hand change); tells `notify` projects.
 - **Hooks** get the version (argument, `RISA_SHIP_VERSION`); exit 0 passes; `key=value` lines are facts; `step=<text>` ones (the user's) end the report.

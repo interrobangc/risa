@@ -18,7 +18,7 @@
 //     test checks a prompt's structure, never its wording
 //
 // Its users are tests, all on the sample project: the prompt tests that check a kind's
-// text or sections (role-prompts, coordinator-prompt, prompt-rules, backlog-report-prompt,
+// text or sections (role-prompts, coordinator-prompt, prompt-rules, prompt-memory,
 // inbox-prompt, help-named).
 import { spawnSync } from "node:child_process";
 import {

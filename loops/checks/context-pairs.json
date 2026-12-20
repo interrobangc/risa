@@ -1,12 +1,12 @@
 {
   "allowed": {
-    "asks -> config": 30,
+    "asks -> config": 32,
     "asks -> dispatch": 1,
     "asks -> fleet": 10,
     "asks -> landing": 7,
     "asks -> prompts": 5,
     "asks -> sessions": 21,
-    "asks -> store": 42,
+    "asks -> store": 43,
     "checks -> asks": 4,
     "checks -> commands": 8,
     "checks -> config": 30,

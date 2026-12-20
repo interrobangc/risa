@@ -175,8 +175,8 @@ describe("tendPlan", () => {
     const items = tendPlan({ ...stall(), coordinator: true, reports }, {}, NOW);
     expect(items.map((i) => i.step)).toEqual(["nudge", "file", "file"]);
     expect(items.slice(1)).toEqual([
-      expect.objectContaining({ key: "report:m4", line: "risa messages --done m4", text: reports[0].text }),
-      expect.objectContaining({ key: "report:m7", line: "risa messages --done m7", text: reports[1].text }),
+      expect.objectContaining({ key: "report:m4", line: "risa report file m4", text: reports[0].text }),
+      expect.objectContaining({ key: "report:m7", line: "risa report file m7", text: reports[1].text }),
     ]);
     expect(items[1].why).toMatch(/30 minutes/);
     // The state's marks don't touch them.
@@ -204,7 +204,7 @@ describe("tendPlan", () => {
     );
     expect(formatPlan(true, true, items).split("\n").slice(2, 6)).toEqual([
       "file  report:m4",
-      "    risa messages --done m4",
+      "    risa report file m4",
       "      Report (fault) from demo-app:",
       "      it hangs",
     ]);

@@ -226,14 +226,24 @@ const SIGNAL_TAG = /\[signal ([^\]\s]+)\]/;
  * shared content words making up SIMILAR_THRESHOLD of both, paths counted by
  * their base names. A long bullet is also compared by the title it would be
  * filed under. Text carrying a `[signal <key>]` tag matches an item whose
- * title or notes carry the same tag exactly (score 1).
+ * title or notes carry the same tag exactly (score 1). `exact` says which of the two sure
+ * signs a match has, the same title or the same tag, or null: other words can score 1 too.
+ * The sure matches come first, and none of them is ever cut.
  */
 export function similarItems(
   text: string,
   items: (Pick<Item, "id" | "status" | "prd" | "title"> & { notes?: string; archived?: boolean })[],
-): { id: string; status: string; topic: string; title: string; archived: boolean; score: number }[] {
-  const exact = foldedText(text);
-  if (!exact) return [];
+): {
+  id: string;
+  status: string;
+  topic: string;
+  title: string;
+  archived: boolean;
+  score: number;
+  exact: "title" | "signal" | null;
+}[] {
+  const folded = foldedText(text);
+  if (!folded) return [];
   const words = lookAlikeWords(text);
   const titleWords = lookAlikeWords(titleFromBullet(text));
   const key = SIGNAL_TAG.exec(text)?.[1];
@@ -241,10 +251,13 @@ export function similarItems(
   return items
     .map((it) => {
       const other = lookAlikeWords(it.title);
-      const score =
-        foldedText(it.title) === exact || (tag && (it.title.includes(tag) || (it.notes ?? "").includes(tag)))
-          ? 1
-          : Math.max(likeness(words, other), likeness(titleWords, other));
+      const exact: "title" | "signal" | null =
+        foldedText(it.title) === folded
+          ? "title"
+          : tag && (it.title.includes(tag) || (it.notes ?? "").includes(tag))
+            ? "signal"
+            : null;
+      const score = exact ? 1 : Math.max(likeness(words, other), likeness(titleWords, other));
       return {
         id: it.id,
         status: it.status,
@@ -252,11 +265,12 @@ export function similarItems(
         title: it.title,
         archived: !!it.archived,
         score,
+        exact,
       };
     })
     .filter((m) => m.score >= SIMILAR_THRESHOLD)
-    .sort((a, b) => b.score - a.score || IDS.num(a.id) - IDS.num(b.id))
-    .slice(0, SIMILAR_MAX);
+    .sort((a, b) => Number(!a.exact) - Number(!b.exact) || b.score - a.score || IDS.num(a.id) - IDS.num(b.id))
+    .filter((m, i) => m.exact || i < SIMILAR_MAX);
 }
 
 /** One look-alike as a line. */

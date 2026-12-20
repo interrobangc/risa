@@ -234,10 +234,11 @@ function list(argv: string[]) {
   console.log(opts.json ? JSON.stringify(records, null, 2) : formatRecords(records));
 }
 
-function run(argv: string[]) {
+async function run(argv: string[]) {
   const { opts, rest } = parse(argv, ["brief", "out"]);
   if (rest.length || !opts.brief) fail(`usage: ${toolCmd.prd} skeptic run --brief <file> [--out <file>]`);
-  process.stdout.write(`${runSkeptic({ brief: opts.brief, out: opts.out, cwd: process.cwd() }).trimEnd()}\n`);
+  const answer = await runSkeptic({ brief: opts.brief, out: opts.out, cwd: process.cwd() });
+  process.stdout.write(`${answer.trimEnd()}\n`);
 }
 
 /** This machine's old records to the project's hub (skeptic-move.ts). */
@@ -474,7 +475,7 @@ const [cmd, ...argv] = process.argv.slice(2);
 try {
   if (cmd === "record") record(argv);
   else if (cmd === "brief") brief(argv);
-  else if (cmd === "run") run(argv);
+  else if (cmd === "run") await run(argv);
   else if (cmd === "list") list(argv);
   else if (cmd === "move") move(argv);
   else if (cmd === "gate") gate(argv);

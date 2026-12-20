@@ -84,6 +84,7 @@ export function six(
             note,
             ...ctx(),
           });
+          if (opts.notify) fmt.setField(item, "notify+", String(opts.notify));
           if (matches.length) fmt.addNote(item, { text: looksLikeNote(matches), ...ctx() });
           const asked = item.prd;
           const to = followRedirect(run, item);

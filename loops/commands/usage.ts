@@ -330,9 +330,13 @@ export function usage(n: Names): string {
                               each tick); an agent job whose role is on Codex is held by --codex-drain, any other by --drain
 
   Asks (questions and reports for the dev keeper, in the main checkout's .loops/.asks)
-    ask --topic <t> --question <text> --skeptic <id> [--option <a>]… [--recommend <a|n> --defaults|--waits]
+    ask --topic <t> --question <text> --evidence <file> [--option <a>]… [--recommend <a|n> --defaults|--waits]
         [--blocks now|soon|no] [--card [--no-wait]]
-                              file a question past a skeptic (the dispatcher's own need none); --blocks: blocked
+                              run a fresh skeptic on a question (10 min at most: use the background), then file it,
+                              or file what it decided; 1: no verdict, nothing filed; 3: nothing filed, it wants other
+                              wording: file the corrected question with --reworded <id> in place of --evidence.
+                              --skeptic <id> in place of either: a verdict already recorded
+                              (the dispatcher's own need none); --blocks: blocked
                               now (the default), soon, or not; prints its id and the PushNotification line to send,
                               or, while the main backlog session is live, the relay line (it relays it: send no
                               push; the dispatcher pushes a headless or ended asker's once overdue); a desktop
@@ -416,6 +420,12 @@ export function usage(n: Names): string {
     report "<what>" [--kind fault|inefficiency] [--evidence "<text>"] [--workaround "<text>"] [--risa] [--upstream]
                               send one report to this project's backlog session (--risa: Risa's own; --upstream:
                               also an ask report for the user); the same report within 24 hours is sent once
+    report file <message id> | "<what>" [--evidence "<text>"] [--workaround "<text>"] --prd <fix topic>
+                              [--on <item id> | --new] [--risa]
+                              file a report (or your own fault) in the backlog and mark its message done: a note on
+                              the open item it surely matches (same title or signal tag), a finished one reopened,
+                              else a new triaged bug in --prd; 3: only look-alikes, nothing filed: name one with
+                              --on, or --new; --risa: forward it to Risa's own backlog instead
 
   Messages (to another project's backlog session, by name, wherever its home is)
     message <project> "<text>" [--to <name>]   send one (text at most 2000 characters): signed over the hub

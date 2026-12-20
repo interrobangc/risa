@@ -71,7 +71,7 @@
 //     the SendMessage text for the coordinator, naming the message. Once per message id: the
 //     tender marks it nudged. None with no coordinator live (dispatch/keep-alive.ts reopens a dead one).
 //   - file (agent-roles-tender): one per report the tender owns (key `report:<message id>`),
-//     its `text` the report's: `line` is `messages --done <id>`, run once it is filed. No mark:
+//     its `text` the report's: `line` is `report file <id>`, which also marks it done. No mark:
 //     it goes when the message is done, or when its window ends (then it is the coordinator's).
 //   - ingest: the inbox store holds lines not filed yet (key `ingest:<count>`): `line` is the
 //     project's own `backlog ingest`. No mark: it goes when none is left. None with no store.
@@ -337,7 +337,7 @@ export function tendPlan(
     items.push({
       key: `report:${r.id}`,
       step: "file",
-      line: `${cmd} messages --done ${r.id}`,
+      line: `${cmd} report file ${r.id}`,
       text: r.text,
       why: `report ${r.id} is the tender's to file for its first ${reportMin} minutes; after that it is the coordinator's`,
     });

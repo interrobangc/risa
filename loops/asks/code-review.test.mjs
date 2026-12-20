@@ -228,7 +228,7 @@ describe("a reviewer that gives no verdict", () => {
 
   it("past its time limit it is ended and didn't run", () => {
     const a = review("", { minutes: "0.02", env: { FAKE_HANG: "1" } });
-    expect(a).toMatchObject({ result: "not-run", note: expect.stringMatching(/time limit/) });
+    expect(a).toMatchObject({ result: "not-run", note: expect.stringMatching(/it was ended/) });
     expect(records()).toEqual([]);
   });
 });

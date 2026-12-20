@@ -142,7 +142,7 @@ if (a !== "prd" || b !== "show" || mode === undefined) process.exit(1);
 console.log(JSON.stringify({ topic, flags: mode ? mode.split(",") : [], state: "idle" }));
 `;
 // The backlog guide's task parts (RISA-1321).
-const GUIDE_TASKS = ["prd", "run", "issue", "handoff", "session", "directive"];
+const GUIDE_TASKS = ["prd", "run", "issue", "directive"];
 
 beforeAll(() => {
   root = realpathSync(tempDir("prompt-test-"));
@@ -981,6 +981,15 @@ describe("plan and backlog", () => {
       expect(part.sections).toContain(`guide-${t}`);
       expect(part.out).not.toBe(core.out);
       expect(core.out).toContain(`\`${t}\``);
+    }
+    // Two guides became skills (RISA-4692): a session opened before that is told the command.
+    for (const [t, skill] of [
+      ["handoff", "handoff"],
+      ["session", "sessions"],
+    ]) {
+      const gone = prompt("backlog", "--guide", t);
+      expect(gone.code).not.toBe(0);
+      expect(gone.err).toContain(`doc ${skill}`);
     }
     const bogus = prompt("backlog", "--guide", "bogus");
     expect(bogus.code).not.toBe(0);

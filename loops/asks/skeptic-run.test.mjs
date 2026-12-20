@@ -1,9 +1,9 @@
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
-import { oneShot } from "../sessions/agent-cli.ts";
-import { runShort, testTempDir } from "../test-support/test-temp.mjs";
+import { describe, expect, it, vi } from "vitest";
+import { scaledWait } from "../test-support/test-limits.mjs";
+import { alive, runShort, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const SKEPTIC = fileURLToPath(new URL("./skeptic.ts", import.meta.url));
 const ASK = fileURLToPath(new URL("./ask.ts", import.meta.url));
@@ -35,20 +35,22 @@ function setup(agents) {
   const brief = join(dir, "brief.md");
   writeFileSync(brief, "Judge this question.\n");
   const argvFile = join(dir, "argv.json");
+  const envOf = (env) => ({
+    ...process.env,
+    PATH: `${dir}${delimiter}${process.env.PATH}`,
+    RISA_CLAUDE_BIN: "",
+    RISA_MACHINE_CONFIG: machine,
+    FAKE_ARGV: argvFile,
+    FAKE_ANSWER: "decide: keep",
+    ...env,
+  });
   const run = (more = [], env = {}) =>
     runShort(process.execPath, [SKEPTIC, "run", "--brief", brief, ...more], {
       cwd: dir,
       encoding: "utf8",
-      env: {
-        ...process.env,
-        PATH: `${dir}${delimiter}${process.env.PATH}`,
-        RISA_CLAUDE_BIN: "",
-        RISA_MACHINE_CONFIG: machine,
-        FAKE_ARGV: argvFile,
-        FAKE_ANSWER: "decide: keep",
-        ...env,
-      },
+      env: envOf(env),
     });
+  run.start = (file) => spawnGroup(process.execPath, [file], { cwd: dir, env: envOf({}), stdio: "ignore" });
   const argv = () => JSON.parse(readFileSync(argvFile, "utf8"));
   const after = (flag) => argv()[argv().indexOf(flag) + 1];
   const childEnv = () => JSON.parse(readFileSync(`${argvFile}.env`, "utf8"));
@@ -93,7 +95,6 @@ describe("risa skeptic run", () => {
     expect(r.stdout.trim()).toBe("decide: keep");
     expect(argv()[0]).toBe("-p");
     expect(after("--model")).toBe("opus");
-    expect(argv()).not.toContain("--agent");
   });
 
   it("gives the skeptic nothing that makes its risa calls act as the session running it", () => {
@@ -133,20 +134,32 @@ describe("risa skeptic run", () => {
   });
 });
 
-describe("a one-shot run as a skeptic agent", () => {
-  it("gives claude the agent and its definition, whose tools edit nothing", () => {
-    const argv = oneShot({
-      ...{ cli: "claude", prompt: "Judge.", cwd: "/t", sandbox: "read-only", lastMessage: "/t/last" },
-      ...{ agent: "risa-code-skeptic", machine: null },
-    });
-    expect(argv[argv.indexOf("--agent") + 1]).toBe("risa-code-skeptic");
-    const { tools } = JSON.parse(argv[argv.indexOf("--agents") + 1])["risa-code-skeptic"];
-    expect(tools).toEqual(["Read", "Grep", "Glob", "Bash"]);
+describe("runSkeptic given an agent", () => {
+  it("leaves no skeptic process when the runner is interrupted", async () => {
+    const { dir, run } = setup();
+    const pids = join(dir, "pids");
+    writeFileSync(
+      join(dir, "claude"),
+      `#!/bin/sh\nsleep 300 &\necho $$ $! > ${pids}.tmp\nmv ${pids}.tmp ${pids}\nwait\n`,
+    );
+    writeFileSync(
+      join(dir, "runner.mjs"),
+      `import { writeFileSync } from "node:fs";
+import { runSkeptic } from ${JSON.stringify(new URL("./skeptic-run.ts", import.meta.url).href)};
+writeFileSync(${JSON.stringify(join(dir, "runner.pid"))}, String(process.pid));
+await runSkeptic({ brief: ${JSON.stringify(join(dir, "brief.md"))}, cwd: ${JSON.stringify(dir)}, agent: "risa-skeptic" });`,
+    );
+    run.start(join(dir, "runner.mjs"));
+    await vi.waitFor(() => expect(existsSync(pids)).toBe(true), { timeout: scaledWait(20_000) });
+    const runner = Number(readFileSync(join(dir, "runner.pid"), "utf8"));
+    process.kill(runner, "SIGTERM");
+    await vi.waitFor(() => expect(alive(runner)).toBe(false), { timeout: scaledWait(20_000) });
+    expect(readFileSync(pids, "utf8").trim().split(" ").map(Number).map(alive)).toEqual([false, false]);
   });
 });
 
-describe("risa ask with no --skeptic", () => {
-  it("still refuses, naming skeptic run", () => {
+describe("risa ask with no skeptic's verdict", () => {
+  it("still refuses, naming --evidence", () => {
     const dir = testTempDir("skeptic-run-ask-");
     const r = runShort(
       process.execPath,
@@ -154,6 +167,6 @@ describe("risa ask with no --skeptic", () => {
       { cwd: dir, encoding: "utf8", env: { ...process.env, RISA_ASKS_DIR: dir } },
     );
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain("skeptic run --brief <file>");
+    expect(r.stderr).toContain("--evidence <file>");
   });
 });

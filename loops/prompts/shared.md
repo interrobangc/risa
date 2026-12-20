@@ -50,34 +50,6 @@ Clean, it ends this session: say nothing after it. Otherwise ask the user about 
 Then run the `{{prd}} job wait <id>` line it prints in the background (`run_in_background`), so its end wakes you.
 {{/fragment}}
 
-{{fragment ask-live}}
-On `live` (the backlog session relays every question to the user), use no AskUserQuestion: {{> skeptic}} Each question the skeptic leaves to the user is its own `{{prd}} ask --topic {{topic}} --question "<text>" --option "<a>" --option "<b>" --skeptic <id> --recommend <a> --defaults` (or `--waits`, below), which prints its id; send the PushNotification only for the push line it prints, if it printed one.
-{{/fragment}}
-
-## Matching a report
-
-{{fragment signal-keep}}
-Keep a report's `[signal <key>]` tag word for word in a new item's title and its note, in the note on a matched open item and in the reopen's `--why`
-{{/fragment}}
-
-{{fragment report-how}}
-match it with `{{backlog}} similar <what>`: an open item it matches (inbox, triaged, in-progress) gets a note naming the report (`{{backlog}} note <id> "<text>"`); a finished one it matches (landed, staging, live or archived) is reopened with `{{backlog}} reopen <id> --why "<the report: what, who, when>"`, though on a report tagged `[signal <key>]` only when the item's commit is in the release its evidence names (`Risa <version>`: `git merge-base --is-ancestor <commit> v<version>` in Risa's repository), else it gets a note: the fix hasn't reached that machine yet; else add it, triaged (`{{backlog}} add bug <what> --prd <fix topic> --status triaged --note "<evidence, workaround, reporter>" --anyway`), into
-{{/fragment}}
-
-{{fragment upstream-filed}}
-An `--upstream` report is already in the user's digest: file it the same.
-{{/fragment}}
-
-{{fragment report-other}}
-Any other: {{> report-how}} the fix topic its kind names (the `fixes-<cat>` list in `{{prd}} prompt backlog --guide`). {{> signal-keep}}, and in the what of a `--risa` forward. {{> upstream-filed}}
-{{/fragment}}
-
-## Unattended defaults
-
-{{fragment default}}
-**Every question with a recommendation says what silence means.** Pass `--defaults` on it: if no one answers within 30 minutes, the tool takes your recommendation, and `--wait` prints it like any answer, with a second line saying it was defaulted; carry on with it as with any answer. Pass `--waits` instead for the questions that never default: money (a paid service too), data loss or a change to existing data, a live deploy (staging or production), a destructive step (deleting unmerged work, a forced push), a new dependency ({{agents_doc}}: the user's approval), and compliance; those wait however long it takes. When unsure which, `--waits`. The tool, never you, puts the recommendation in place of an answer: never decide that silence means yes yourself. **State how blocking each question is** with `--blocks now|soon|no` (now: you stop until it is answered, the default; soon: a later step stops on it; no: you carry on either way). **When `--wait` exits 76** (the backlog session hasn't relayed it in time), send the PushNotification line it printed, then run `--wait <id>` again as it says.
-{{/fragment}}
-
 ## The ask skeptic
 
 {{fragment skeptic}}
@@ -96,6 +68,24 @@ run `{{prd}} skeptic run --brief <brief file> --out <answer file>` with `run_in_
 
 {{fragment skills}}
 - **Risa's skills hold the steps, this prompt only the rules that always hold.** Open each with the Skill tool when its moment comes, not before, and again after a compaction: `risa:landing` (a review, a CI tier, a PR, a landing), `risa:check` (any check), `risa:handoff` (a hand-off, a rotation). Where they aren't listed, `{{prd}} doc landing`, `{{prd}} doc check` and `{{prd}} doc handoff` print the same text.
+{{/fragment}}
+
+## The skills a role's prompt cues one by one
+
+{{fragment asking-cue}}
+Before any question to the user, in this tab or through `{{prd}} ask`, open the skill `risa:asking` (`{{prd}} doc asking` where skills aren't listed) and follow it: it holds every step, the skeptic's included.
+{{/fragment}}
+
+{{fragment filing-cue}}
+Before you file one, or add an item, open the skill `risa:filing` (`{{prd}} doc filing` where skills aren't listed): one command files a report and marks its message done.
+{{/fragment}}
+
+{{fragment sessions-cue}}
+Before you open a session, and when one you opened sends you a question, open the skill `risa:sessions` (`{{prd}} doc sessions` where skills aren't listed).
+{{/fragment}}
+
+{{fragment release-cue}}
+Before you start, pass on or follow up a release, and on a yes to a tag proposal, open the skill `risa:release` (`{{prd}} doc release` where skills aren't listed).
 {{/fragment}}
 
 ## Codex
@@ -120,12 +110,6 @@ A message to a project session goes by `{{prd}} message {{project}} --to <backlo
 
 {{fragment override}}
 - **When the user tells you to do one of the backlog session's jobs** (filing, triage, a hold, a row move, a session or hotfix opened, a relay), first talk it over with the backlog session or, while `{{prd}} coordinator` prints `coordinator: live`, the coordinator (`{{prd}} message {{project}} --to <backlog|coordinator> "<text>"`), quoting the user's words, so it can push back; act on it, or leave it to that session, only once it has answered.
-{{/fragment}}
-
-## The ask format
-
-{{fragment ask-format}}
-- **The ask format:** before each question to the user (AskUserQuestion, an ask, a question in your text), first explain it in full in text: the background, what was built or found, whether it is solved, each item in turn, what happens if it stops here, the risk, the trade-off and your pick. **The explanation is its own message, sent first:** a relayed card goes in it word for word, it lists the options in words, and it has no tool call in it. **The dialog hides the text above it:** when the explanation runs past about five lines, end the reply there and ask in words, the options numbered in the text; the user answers in words. Otherwise end the same reply with one short AskUserQuestion, a message of its own after the explanation, that stands alone (the item, its one-line gist and the pick), since it pings the user. Never leave a decision unasked.
 {{/fragment}}
 
 ## A role's brief

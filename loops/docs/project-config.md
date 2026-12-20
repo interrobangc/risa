@@ -10,7 +10,7 @@
 
 **Inbox store:** `inbox.repo` (private; `inbox.file`: `<name>.md`) replaces `paths.inbox`; clone at `~/.risa/inbox-store/` (`RISA_INBOX_STORE`).
 
-**A role** (`roles.<role>`, `builder` too): `additions` follow its generic doc, a `## <Heading>` of the doc's ending it; `slice-rules` and the skills refuse a `replacement`. **A skill** (`landing`, `check`, `handoff`): its `additions` are steps the project adds, read as it opens. `context.{soft,urgent,hard}`: session limits; `RISA_CONTEXT_*` wins. `session.keep`: `connectors`, `plugins`, `skills` kept.
+**A role** (`roles.<role>`, `builder` too): `additions` follow its generic doc, a `## <Heading>` of the doc's ending it; `slice-rules` and the skills refuse a `replacement`. **A skill** (`landing`, `check`, `handoff`, `asking`, `filing`, `sessions`, `release`): its `additions` are steps the project adds, read as it opens. `context.{soft,urgent,hard}`: session limits; `RISA_CONTEXT_*` wins. `session.keep`: `connectors`, `plugins`, `skills` kept.
 
 **Risky rules:** a branch of only `"unsynced": "lint"` files lands unsynced after `commands.lint`.
 

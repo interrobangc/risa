@@ -744,12 +744,11 @@ describe("a skeptic before every ask", () => {
     verdict({ verdict: "decide", option: "keep", why: "reversible", ...fields });
   const filed = () => (existsSync(join(dir, "a1.json")) ? stored("a1") : null);
 
-  it("without --skeptic it files nothing and names the steps", () => {
+  it("without --skeptic it files nothing and names --evidence", () => {
     const r = raw(question("--recommend", "keep", "--defaults"));
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("goes to a skeptic first");
-    expect(r.stderr).toContain("pnpm prd prompt skeptic ask --evidence");
-    expect(r.stderr).toContain("pnpm prd skeptic record --kind ask");
+    expect(r.stderr).toContain("--evidence <file>");
     expect(filed()).toBeNull();
   });
 
