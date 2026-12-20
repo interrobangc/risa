@@ -38,6 +38,7 @@ const note = (what) => appendFileSync(join(dir, "calls"), name + " " + what + "\
 const said = join(dir, name + ".json");
 const { hang, meets, ...answer } = existsSync(said) ? JSON.parse(readFileSync(said, "utf8")) : {};
 note("start");
+appendFileSync(join(dir, "tips"), process.argv[process.argv.indexOf("--tip") + 1] + "\\n");
 if (hang) {
   const kid = spawn("sleep", ["600"], { stdio: "ignore" });
   writeFileSync(join(dir, "kid"), String(kid.pid));
@@ -269,6 +270,75 @@ describe("side by side", () => {
     };
     const r = await land([], { out });
     expect(r.code).toBe(1);
+    expect(calls()).not.toContain("land");
+  });
+});
+
+describe("the project's hooks", () => {
+  /** The fixture's config with HOOKS, each a script of this text, given the worktree and the trunk. */
+  const hooks = (scripts) => {
+    const raw = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    raw.hooks = {};
+    for (const [name, text] of Object.entries(scripts)) {
+      const file = join(at, `${name}.sh`);
+      writeFileSync(file, text);
+      raw.hooks[name] = `bash ${file}`;
+    }
+    env.RISA_CONFIG = join(at, "risa.json");
+    writeFileSync(env.RISA_CONFIG, JSON.stringify(raw));
+  };
+
+  it("landPrepare's change is one commit, which the static check, the review and the tests all see", async () => {
+    hooks({ landPrepare: 'echo "made on $2" > "$1/made.txt"' });
+    on("lease", "git log -1 --format=static:%s%b >> $CASE/seen; cat made.txt >> $CASE/seen");
+    const before = tip();
+    const r = await land();
+    expect(r.code, r.text).toBe(0);
+    expect(git(wt, "rev-list", "--count", `${before}..HEAD`)).toBe("1");
+    expect(git(wt, "log", "-1", "--format=%(trailers:key=Risa-Land-Prepare,valueonly)")).toBe("t");
+    expect(readFileSync(join(kase, "seen"), "utf8")).toContain("made on dev");
+    const given = readFileSync(join(kase, "tips"), "utf8").trim().split("\n");
+    expect(given).toEqual([tip(), tip()]);
+  });
+
+  it("landPrepare changing nothing makes no commit", async () => {
+    hooks({ landPrepare: "true" });
+    const before = tip();
+    expect((await land()).code).toBe(0);
+    expect(tip()).toBe(before);
+  });
+
+  it("landPrepare failing returns at once, its changes left to look at", async () => {
+    hooks({ landPrepare: 'echo half > "$1/made.txt"; echo "no generator" >&2; exit 4' });
+    const before = tip();
+    const r = await land();
+    expect(r.code).toBe(1);
+    expect(r.text).toContain("no generator");
+    expect(calls()).toEqual(["backlog", "sync"]);
+    expect(tip()).toBe(before);
+    expect(existsSync(join(wt, "made.txt"))).toBe(true);
+  });
+
+  it("landPrepare that never ends is ended at the limit with its children, and named", async () => {
+    hooks({ landPrepare: 'sleep 600 & echo $! > "$CASE/kid"; wait' });
+    const r = await land(["--wait", String(scaledWait(3000) / 60_000)]);
+    expect(r.code).toBe(1);
+    expect(r.text).toContain("hooks.landPrepare: still running");
+    expect(alive(Number(readFileSync(join(kase, "kid"), "utf8")))).toBe(false);
+  });
+
+  it("landCheck failing beside a failed review: one report with both", async () => {
+    hooks({ landCheck: "echo 'the map is stale'; exit 1" });
+    answers("review", FAILED("src/two.txt:1", "adds twice"));
+    const r = await land();
+    expect(r.code).toBe(1);
+    expect(r.text).toContain("the map is stale");
+    expect(r.text).toContain("adds twice");
+  });
+
+  it("landCheck that edits the worktree: nothing lands", async () => {
+    hooks({ landCheck: 'echo edited > "$1/src/two.txt"' });
+    expect((await land()).code).toBe(1);
     expect(calls()).not.toContain("land");
   });
 });

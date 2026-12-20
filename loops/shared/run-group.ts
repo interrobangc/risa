@@ -52,6 +52,23 @@ export const killGroupNow = (pgid: number) => {
   }
 };
 
+/** Sends group PGID SIGNAL, if any of it is left. */
+export const signalGroup = (pgid: number, signal: NodeJS.Signals) => {
+  try {
+    process.kill(-pgid, signal);
+  } catch {
+    // fallback: the group is gone already
+  }
+};
+
+/** Ends the groups PGIDS: TERM, then KILL for any left after GRACE_MS. Resolves once each had its signal. */
+export async function endGroups(pgids: number[], graceMs: number): Promise<void> {
+  for (const pgid of pgids) signalGroup(pgid, "SIGTERM");
+  const until = Date.now() + graceMs;
+  while (pgids.some(groupAlive) && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+  for (const pgid of pgids) killGroupNow(pgid);
+}
+
 /** Kills group PGID, then calls DONE once it is gone (or the wait's cap is reached). */
 const killGroup = (pgid: number, done: () => void) => {
   killGroupNow(pgid);

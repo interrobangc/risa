@@ -128,7 +128,7 @@ export function reportText({
         ? `${bad.map((c) => `${c.check} ${SAID[c.result]}`).join("; ")}: nothing landed`
         : "every check passed"
     }`,
-    ...checks.map((c) => `  ${c.check}: ${SAID[c.result]} (${timed(c)}): ${cut(c.note)}`),
+    ...checks.map((c) => `  ${c.check}: ${SAID[c.result]} (${timed(c)}): ${c.note}`),
   ];
   const merged = mergeFindings(checks);
   if (merged.length)

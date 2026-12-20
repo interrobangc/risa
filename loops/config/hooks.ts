@@ -11,6 +11,8 @@
 //                                  whose pid onStart gets before the hook's command runs
 //                                  (it waits for a line on stdin first: a caller that dies
 //                                  before onStart returns leaves the hook unrun, exit 125)
+//                                  limitMs: the hook runs in a process group of its own, all
+//                                  of it ended at the limit (TERM, then KILL): status 124, timedOut
 //   docBudgetHook(head, { trunk, repo, env })   the docBudget hook as landing/land.sh runs it
 //                                  (`land TRUNK --head HEAD --repo REPO`): runHook's result,
 //                                  or null when the config sets none (RISA-2550)
@@ -23,11 +25,22 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { constants, tmpdir } from "node:os";
 import { join } from "node:path";
+import { endGroups } from "../shared/run-group.ts";
 import { loadConfig } from "./config.ts";
 
 type Env = Record<string, string | undefined>;
 /** What a hook's run gives: its exit, and its trimmed stdout and stderr. */
-export type HookResult = { status: number; ok: boolean; out: string; err: string };
+export type HookResult = {
+  status: number;
+  ok: boolean;
+  out: string;
+  err: string;
+  /** ended at startHook's limitMs */
+  timedOut?: boolean;
+};
+
+/** From a hook's TERM at its limit to its KILL. */
+const GRACE_MS = 2000;
 
 /**
  * The main checkout of the repo the config's folder is in (the first worktree
@@ -80,12 +93,17 @@ export function runHook(
 /**
  * runHook as a promise, for a caller that must know the hook's pid while it runs
  * (ship.ts's lock). The hook's shell reads one line from stdin before the command
- * runs; ONSTART gets the pid, then the line is sent.
+ * runs; ONSTART gets the pid, then the line is sent. With LIMITMS the hook has a process group
+ * of its own, ended whole at the limit.
  */
 export function startHook(
   name: string,
   args: string[] = [],
-  { env = process.env, onStart = () => {} }: { env?: Env; onStart?: (pid: number) => void } = {},
+  {
+    env = process.env,
+    onStart = () => {},
+    limitMs,
+  }: { env?: Env; onStart?: (pid: number) => void; limitMs?: number } = {},
 ): Promise<HookResult> {
   const hook = hookCommand(name, env);
   if (!hook) return Promise.resolve(noHook(name));
@@ -94,8 +112,18 @@ export function startHook(
     cwd: hook.cwd,
     env,
     stdio: ["pipe", "pipe", "pipe"],
+    detached: limitMs !== undefined,
   });
   return new Promise((resolve) => {
+    let timedOut = false;
+    const atLimit = async () => {
+      timedOut = true;
+      if (child.pid) await endGroups([child.pid], GRACE_MS);
+      // What left the group may hold the pipes open: the answer doesn't wait for it.
+      child.stdout.destroy();
+      child.stderr.destroy();
+    };
+    const timer = limitMs === undefined ? undefined : setTimeout(() => void atLimit(), limitMs);
     let out = "";
     let err = "";
     child.stdout.on("data", (d: unknown) => (out += d));
@@ -103,6 +131,11 @@ export function startHook(
     child.stdin.on("error", () => {});
     child.on("error", (e: Error) => resolve({ status: 127, ok: false, out: "", err: e.message }));
     child.on("close", (code: number | null) => {
+      clearTimeout(timer);
+      if (timedOut) {
+        resolve({ status: 124, ok: false, out: out.trim(), err: err.trim(), timedOut });
+        return;
+      }
       const status = code ?? 1;
       resolve({ status, ok: status === 0, out: out.trim(), err: err.trim() });
     });

@@ -5,10 +5,10 @@
 // Run in the topic's own worktree. In order:
 //   1. it refuses, before any work: outside that worktree, a topic that isn't a builder's, work
 //      that isn't committed, a plan copy that isn't saved, a landing cut off midway;
-//   2. prepare, returning at once on a failure: `sync`, the migration clash, the project's static
-//      check, `pr` (the push, and Codex's ask; skipped when the open PR already holds the tip);
+//   2. prepare, returning at once on a failure: `sync`, `hooks.landPrepare` (what it changed
+//      is committed), the migration clash, the project's static check, `pr` (the push, and Codex's ask; skipped when the open PR already holds the tip);
 //   3. side by side on that tip: the code review (asks/code-review.ts), the GitHub tests
-//      (ci-check.ts) and Codex (`review --wait`). All end, or the time limit (--wait, 60 minutes
+//      (ci-check.ts), Codex (`review --wait`) and `hooks.landCheck`. All end, or the time limit (--wait, 60 minutes
 //      for them together) ends what is left;
 //   4. one report of everything (landing-report.ts), the whole logs in a folder under $TMPDIR;
 //   5. all passed, and the branch still at the tip with a clean worktree: `land`, which decides for
@@ -29,11 +29,13 @@ import { constants, tmpdir } from "node:os";
 import { join } from "node:path";
 import { skepticDir } from "../asks/card-section.ts";
 import { gitOut, trunkRef } from "../asks/code-diff.ts";
+import { PREPARE_TRAILER } from "../asks/code-review.ts";
 import { readRunLog } from "../asks/report.ts";
 import { branchKinds, loadConfig } from "../config/config.ts";
+import { type HookResult, startHook } from "../config/hooks.ts";
 import { builderTopic } from "../sessions/builder-topic.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { groupAlive, killGroupNow } from "../shared/run-group.ts";
+import { endGroups, groupAlive, killGroupNow, signalGroup } from "../shared/run-group.ts";
 import { type CheckAnswer, type CheckFinding, readAnswer } from "./check-answer.ts";
 import { journalOf } from "./journal-store.ts";
 import { DEFAULT_MIGRATIONS, checkBranch } from "./land-migrations.ts";
@@ -156,12 +158,25 @@ export class Groups {
     });
   }
 
-  /** Ends the groups PIDS: TERM, then KILL for any left after the grace. Resolves once they are gone. */
-  async end(pids: number[]): Promise<void> {
-    for (const pid of pids) signalGroup(pid, "SIGTERM");
-    const until = Date.now() + this.#graceMs;
-    while (pids.some(groupAlive) && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
-    for (const pid of pids) killGroupNow(pid);
+  /** What START gives, the group it names through its callback ended with the others. */
+  follow<T>(start: (onStart: (pid: number) => void) => Promise<T>): Promise<T> {
+    return new Promise((resolve, reject) => {
+      if (this.#stopped) return;
+      let own = 0;
+      const onStart = (pid: number) => {
+        own = pid;
+        this.#live.add(pid);
+      };
+      start(onStart).then((value) => {
+        this.#live.delete(own);
+        if (!this.#stopped) resolve(value);
+      }, reject);
+    });
+  }
+
+  /** Ends the groups PIDS, after the grace for good. */
+  end(pids: number[]): Promise<void> {
+    return endGroups(pids, this.#graceMs);
   }
 
   /** On SIGNAL: passed to a running `land`, which ends as it does; else every group ended, then EXIT. */
@@ -171,14 +186,6 @@ export class Groups {
     this.#stopped = true;
     await this.end([...this.#live]);
     exit(128 + constants.signals[signal]);
-  }
-}
-
-function signalGroup(pid: number, signal: NodeJS.Signals): void {
-  try {
-    process.kill(-pid, signal);
-  } catch {
-    // fallback: the group is gone already
   }
 }
 
@@ -205,6 +212,7 @@ const passed = (note: string, more: Partial<CheckAnswer> = {}): CheckAnswer => (
   others: [],
   ...more,
 });
+const failed = (note: string): CheckAnswer => ({ result: "failed", note, findings: [], others: [] });
 const notRun = (note: string): CheckAnswer => ({ result: "not-run", note, findings: [], others: [] });
 
 /** What `review --wait --json` said: its exit CODE, the verdict in JSON, its last words in LOG. "out" is a wait that ran out. */
@@ -305,8 +313,7 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
     const log = file(`${name}.log`);
     const code = await groups.run(cmd, args, { cwd: d.dir, env, log });
     if (code === 0) return null;
-    const note = `exit ${code}: the end of ${log}\n${tail(log)}`;
-    return { result: "failed", note, findings: [], others: [] } satisfies CheckAnswer;
+    return failed(`exit ${code}: the end of ${log}\n${tail(log)}`);
   };
   const risa = (name: string, ...args: string[]) => command(name, d.risa, ["--no-pin", name, ...args]);
   /** The bash library's SCRIPT with ARGS: its status and its stdout. */
@@ -318,13 +325,43 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
       maxBuffer: 64 * 1024 * 1024,
     });
 
+  /** The project's hook NAME on the worktree: its result, its words in the log. */
+  const hook = async (name: string, onStart?: (pid: number) => void): Promise<CheckAnswer | null> => {
+    const limitMs = o.waitMin * 60_000;
+    const args = [d.dir, config.branches.trunk];
+    const r: HookResult = await groups.follow((started) =>
+      startHook(name, args, {
+        env: d.env,
+        limitMs,
+        onStart: (pid) => {
+          started(pid);
+          onStart?.(pid);
+        },
+      }),
+    );
+    const log = file(`${name}.log`);
+    writeFileSync(log, `${[r.out, r.err].filter(Boolean).join("\n")}\n`);
+    if (r.ok) return null;
+    const why = r.timedOut ? `still running after ${o.waitMin} min, so it was ended` : `exit ${r.status}`;
+    return failed(`hooks.${name}: ${why}: the end of ${log}\n${tail(log)}`);
+  };
+
   try {
     await step("sync", () => risa("sync"));
+    if (config.hooks?.landPrepare)
+      await step("landPrepare", async () => {
+        const answer = await hook("landPrepare");
+        if (answer || !dirty()) return answer;
+        git("add", "-A");
+        const subject = `chore(${o.topic}): what hooks.landPrepare changed`;
+        git("commit", "-q", "-m", subject, "-m", `${PREPARE_TRAILER}: ${o.topic}`);
+        return null;
+      });
     await step("migrations", () => {
       const folder = config.paths?.migrations || DEFAULT_MIGRATIONS;
       const clash = checkBranch({ repo: d.dir, base: trunk, branch: "HEAD", dir: folder });
       if (clash.code === 0) return null;
-      return { result: "failed", note: clash.lines.join("\n"), findings: [], others: [] };
+      return failed(clash.lines.join("\n"));
     });
     await step("static check", () => {
       const base = git("merge-base", trunk, "HEAD");
@@ -344,8 +381,7 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
     });
     await step("worktree", () => {
       const left = dirty();
-      const note = `the static check changed files: look at them and commit\n${left}`;
-      return left ? { result: "failed", note, findings: [], others: [] } : null;
+      return left ? failed(`the static check changed files: look at them and commit\n${left}`) : null;
     });
     tip = git("rev-parse", "HEAD");
     const open = lib('pr_for "$1"', branch);
@@ -417,6 +453,9 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
     beside("code review", review),
     beside("GitHub tests", child("github-tests", d.ciFile, [branch])),
     beside("Codex", codex),
+    ...(config.hooks?.landCheck
+      ? [beside("landCheck", async (onStart) => (await hook("landCheck", onStart)) ?? passed("exit 0"))]
+      : []),
   ]);
   clearTimeout(limit);
   if (checks.some((c) => c.result === "out")) await groups.end(pids.filter(groupAlive));
