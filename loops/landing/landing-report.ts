@@ -12,6 +12,26 @@ export type CheckRun = Omit<CheckAnswer, "result"> & {
   seconds: number;
 };
 
+const GOAL_SAID = {
+  met: "met",
+  "not-met": "NOT MET",
+  after: "seen after the landing",
+  unanswered: "NOT ANSWERED by this review",
+} as const;
+
+/** The card's goals as the code review answered them, for the report and the landing report; none without a card. */
+export function goalLines(checks: Pick<CheckRun, "goals">[]): string[] {
+  const goals = checks.flatMap((c) => c.goals ?? []);
+  if (!goals.length) return [];
+  return [
+    "The card's goals, as the code review answered them:",
+    ...goals.map(
+      (g) =>
+        `  ${g.n}. ${g.goal}: ${GOAL_SAID[g.state]}${g.state === "unanswered" ? "" : `: ${cut(g.evidence)}`}`,
+    ),
+  ];
+}
+
 /** A check's time in an attempt, as the run log's `land-check` event has it. */
 export type CheckTime = Pick<CheckRun, "check" | "result" | "round" | "start" | "seconds"> & {
   attempt: number;
@@ -130,6 +150,7 @@ export function reportText({
     }`,
     ...checks.map((c) => `  ${c.check}: ${SAID[c.result]} (${timed(c)}): ${c.note}`),
   ];
+  lines.push(...goalLines(checks));
   const merged = mergeFindings(checks);
   if (merged.length)
     lines.push(

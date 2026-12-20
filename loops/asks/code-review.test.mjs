@@ -214,6 +214,51 @@ describe("after blockers", () => {
   });
 });
 
+describe("a carded topic's review", () => {
+  const PRD = `# PRD: t
+
+## Card
+
+Ask a7 · answered: "Build it as carded"
+
+> Card: t
+>
+> How we'll know it's solved: the total is right; the bill is sent.
+>
+> Won't do: none
+`;
+  beforeEach(() => commit("plans/t-prd.md", PRD));
+  const GOALS = "goal 1 met: src/total.txt:1 has it\ngoal 2 after: the first bill\n";
+
+  it("records every goal, and gives them to the next review past a go and past blockers", () => {
+    const first = review(`go\nholds up\n${GOALS}`);
+    const answered = [
+      { n: 1, goal: "the total is right", state: "met", evidence: "src/total.txt:1 has it" },
+      { n: 2, goal: "the bill is sent", state: "after", evidence: "the first bill" },
+    ];
+    expect(first).toMatchObject({ result: "passed", goals: answered });
+    expect(records()[0].goals).toEqual(answered);
+    commit("src/total.txt", "two\n");
+    const blocked = review(
+      "blockers\nno\ngoal 1 not-met: IT-IS-WRONG\ngoal 2 after: the bill\nblocker src/total.txt:1 wrong\n",
+    );
+    expect(given("-brief.md")).toContain("src/total.txt:1 has it");
+    expect(blocked.goals[0].state).toBe("not-met");
+    expect(review("go\nnever asked\n").goals).toEqual(blocked.goals);
+    commit("src/total.txt", "three\n");
+    review(`go\nfixed\n${GOALS}`);
+    expect(given("-brief.md")).toContain("IT-IS-WRONG");
+  });
+
+  it("that skips a goal records nothing and names the file", () => {
+    const a = review("go\nholds up\ngoal 1 met: src/total.txt:1\n");
+    expect(a.result).toBe("not-run");
+    expect(a.note).toContain("goal 2");
+    expect(a.note).toContain(join(at, "files", "code-review-answer.md"));
+    expect(records()).toEqual([]);
+  });
+});
+
 describe("a hotfix's review", () => {
   const topic = "hotfix-lamp";
   const lamp = (file, text, subject) => {
@@ -240,6 +285,7 @@ describe("a hotfix's review", () => {
     expect(records(topic)).toMatchObject([{ verdict: "go", tip: tip(), round: 1 }]);
     expect(given("-brief.md")).toContain("LAMP-ITEM");
     expect(given("-brief.md")).not.toContain("## The plan's");
+    expect(given("-brief.md")).not.toContain("## The card's goals");
   });
 
   it("with no item is judged against its commits' messages", () => {
@@ -286,4 +332,5 @@ it("the answer reader takes a marked-up verdict, and refuses one with no why", (
   expect(readCodeAnswer("**go**\n\nfine\n")).toEqual({ verdict: "go", why: "fine", findings: [] });
   expect(() => readCodeAnswer("go\n")).toThrow(/no why/);
   expect(() => readCodeAnswer("blockers\nblocker src/a.txt:1 x\n")).toThrow(/no why/);
+  expect(() => readCodeAnswer("go\ngoal 1 met: x\n")).toThrow(/no why/);
 });

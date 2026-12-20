@@ -6,6 +6,7 @@ import { sectionOf } from "../prompts/doc.ts";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 import { planKind, sliceFields, sliceRows, sliceSections } from "../prompts/slice-fields.ts";
 import type { RunningHot } from "./card-gate.ts";
+import { GOAL_LINE, type Goal } from "./card-goals.ts";
 import { cardSection, readCard } from "./card-section.ts";
 import {
   CODE_ROUNDS,
@@ -37,6 +38,9 @@ type CodeInput = {
   items?: ItemText[];
   /** a hotfix's review: its commits' messages, which say what it set out to fix when it has no item */
   hotfix?: { messages: string };
+  /** the card's goals, each to be answered, and the last review's answers to them */
+  goals?: string[];
+  earlierGoals?: Goal[];
 };
 
 /** A backlog item a part or a hotfix names: its text as `backlog show` prints it, or why it can't be read. */
@@ -192,6 +196,24 @@ function cardBlock(
   return { part: "card", card: card?.state ?? "none", ...named, text: `\n${brief("card", values, on)}\n` };
 }
 
+/** A code brief's goals, numbered from 1, and what the last review answered (EARLIER). */
+const goalsBlock = (goals: string[], earlier: Goal[]): BriefPart => ({
+  part: "goals",
+  goals: goals.length,
+  earlier: earlier.length,
+  text: `\n${brief(
+    "goals",
+    {
+      goals: goals.map((g, i) => `${i + 1}. ${g}`).join("\n"),
+      goal_line: GOAL_LINE,
+      ...(earlier.length
+        ? { earlier: earlier.map((g) => `- ${g.goal}\n  ${g.state}: ${g.evidence}`).join("\n") }
+        : {}),
+    },
+    earlier.length ? ["earlier"] : [],
+  )}\n`,
+});
+
 /**
  * The commandments block of a plan or code brief: the merged principles doc (the role doc,
  * additions included), or the note naming what was missing (asks/skeptic.ts passes it).
@@ -284,6 +306,8 @@ export const joinParts = (parts: BriefPart[]) => parts.map((p) => p.text).join("
  *   code.items: for a plan in parts with no PRD, the backlog items the brought parts name, and for a
  *     hotfix its own, each with its text or why it can't be read; they stand where the card would
  *   code.hotfix: a hotfix's review: no plan, so no slices or parts
+ *   code.goals: for a plan in parts with a card, the card's goals, and `earlierGoals` the answers of the
+ *     review the diff starts past, blockers or a go
  *   principles: the merged commandments (a plan or code brief's), or a note naming what was missing
  */
 export function skepticBrief(kind: Kind, input: BriefInput) {
@@ -404,7 +428,7 @@ export function codeParts(
 }
 
 /**
- * A code review's brief parts (skeptic-placement): "intro", "job" (`kind` code, `round`), the "card",
+ * A code review's brief parts (skeptic-placement): "intro", "job" (`kind` code, `round`), the "card", the card's "goals" (`goals`, `earlier`: how many),
  * "code-checks" (codeSliceRules), "slices" (`slices`: the numbers inlined; `all`: why every slice is,
  * "unread" or "unnamed", else null; a plan in parts has "parts" in its place: `parts` inlined, `others`
  * named; a hotfix has neither), "diff", "what-to-ask", "commandments", "evidence", "last-round", "answer".
@@ -471,6 +495,7 @@ function codeBriefParts({
       text: `${brief("job", { job: JOB.code(rules, { plan, code }) })}\n`,
     },
     cardBlock(plan.topic, plan.prd, "code", parts !== null, code.items, code.hotfix),
+    ...(code.goals?.length ? [goalsBlock(code.goals, code.earlierGoals ?? [])] : []),
     codeSliceRules(rules, code.hot),
     code.hotfix ? { part: "no-plan", text: "\n" } : planBlock(),
     {
@@ -503,8 +528,14 @@ function codeBriefParts({
       everyFault: false,
       text: `\n${brief(
         "answer",
-        { answer: ANSWER.code, finding_line: FINDING_LINE, tip: code.tip, round: code.round },
-        ["code", ...(shown.length ? ["slice-named"] : [])],
+        {
+          answer: ANSWER.code,
+          finding_line: FINDING_LINE,
+          goal_line: GOAL_LINE,
+          tip: code.tip,
+          round: code.round,
+        },
+        ["code", ...(shown.length ? ["slice-named"] : []), ...(code.goals?.length ? ["goals"] : [])],
       )}\n`,
     },
   ];

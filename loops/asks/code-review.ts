@@ -22,6 +22,7 @@ import { type CheckAnswer, type CheckFinding, notRun, writeAnswer } from "../lan
 import { ciListPaths } from "../landing/codex-review.ts";
 import { rowFlags } from "../sessions/builder-topic.ts";
 import { isMain } from "../shared/is-main.mjs";
+import { isGoalLine } from "./card-goals.ts";
 import { SKEPTIC_DIR_VAR, skepticDir } from "./card-section.ts";
 import { fixDiff, gitOut, trunkRef } from "./code-diff.ts";
 import { runSkeptic } from "./skeptic-run.ts";
@@ -33,6 +34,7 @@ import {
   type SkepticRecord,
   codeNextRound,
   codeReviewedBelow,
+  getRecord,
   lastCodeReview,
   parseFindings,
 } from "./skeptics.ts";
@@ -56,7 +58,8 @@ const split = (findings: Finding[]) => ({
 
 /**
  * A reviewer's final message read: the verdict on its first line, the why on its second, then its
- * findings. Anything else throws a SkepticError: the verdict is never guessed.
+ * findings. Anything else throws a SkepticError: the verdict is never guessed. Its goal lines are
+ * the skeptic's `record` to read, which knows the card's goals.
  */
 export function readCodeAnswer(text: string): {
   verdict: "go" | "blockers";
@@ -68,7 +71,7 @@ export function readCodeAnswer(text: string): {
   const verdict = first.replace(/[\s*`]/g, "");
   if (verdict !== "go" && verdict !== "blockers")
     throw new SkepticError(`its first line is no verdict (go or blockers): ${first.trim()}`, "verdict-line");
-  if (!second || parseFindings(`${verdict}\n\n${second}`).length)
+  if (!second || isGoalLine(second) || parseFindings(`${verdict}\n\n${second}`).length)
     throw new SkepticError("it has no why on its second line", "why-line");
   return { verdict, why: second.trim(), findings: parseFindings([verdict, second, ...rest].join("\n")) };
 }
@@ -180,6 +183,7 @@ export async function codeReview({
       findings: findings.length ? findings : [{ where: topic, what: note }],
       others,
       ...(r?.round ? { round: r.round } : {}),
+      ...(r?.goals ? { goals: r.goals } : {}),
     };
   };
   if (round === 4) return stored(blocked, NO_ROUND_4);
@@ -237,11 +241,13 @@ export async function codeReview({
       cwd,
       sub,
     ).split("\n")[0];
+    const goals = getRecord(records, id)?.goals;
     return {
       result: verdict === "go" ? "passed" : "failed",
       note: `${id} ${verdict}: ${why}`,
       ...split(findings),
       round,
+      ...(goals ? { goals } : {}),
       files: [answerFile],
     };
   } catch (e) {

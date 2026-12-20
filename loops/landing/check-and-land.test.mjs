@@ -130,7 +130,7 @@ const events = () =>
 const deps = () => ({
   ...{ dir: wt, main, env, risa: join(at, "bin/risa"), graceMs: 500 },
   ...{ reviewFile: join(at, "bin/review.mjs"), ciFile: join(at, "bin/tests.mjs") },
-  ...{ isBuilder: () => true, usersHotfix: () => false, cutOff: () => false },
+  ...{ isBuilder: () => true, usersHotfix: () => false, goals: () => [], cutOff: () => false },
 });
 
 async function land(args = [], more = {}, what = "t") {
@@ -387,6 +387,22 @@ describe("run again", () => {
     expect(calls()).toContain("land");
   });
 
+  it("a tip already reviewed lands on its record's goals, and says when the record answered none", async () => {
+    const reviewed = (goals) =>
+      recordVerdict(env.RISA_SKEPTIC_DIR, {
+        ...{ kind: "code", verdict: "go", why: "holds up", topic: "t", tip: tip(), round: 1, goals },
+      });
+    const more = { goals: () => ["it glows"] };
+    reviewed([]);
+    expect((await land(["--stop-at-ready"], more)).text).toMatch(/it glows: NOT ANSWERED/);
+    reviewed([{ n: 1, goal: "it glows", state: "met", evidence: "src/two.txt:1 says so" }]);
+    const r = await land([], more);
+    expect(r.code, r.text).toBe(0);
+    // In the report, and again after the landing.
+    expect(r.text.split("src/two.txt:1 says so")).toHaveLength(3);
+    expect(readFileSync(join(kase, "calls"), "utf8")).not.toContain("review start");
+  });
+
   it("the second attempt's report holds both attempts' times", async () => {
     answers("tests", FAILED("src/two.test.mjs", "expected 2"));
     await land();
@@ -480,7 +496,7 @@ it("an interrupt ends the children it started, then exits", async () => {
     driver,
     `import { runAsProcess } from ${JSON.stringify(join(import.meta.dirname, "check-and-land.ts"))};
 const d = JSON.parse(process.argv[2]);
-await runAsProcess(["t", "-m", "feat: t"], { ...d, isBuilder: () => true, usersHotfix: () => false, cutOff: () => false, out: () => {} });\n`,
+await runAsProcess(["t", "-m", "feat: t"], { ...d, isBuilder: () => true, usersHotfix: () => false, goals: () => [], cutOff: () => false, out: () => {} });\n`,
   );
   const child = spawnGroup(process.execPath, [driver, JSON.stringify(deps())], { env, stdio: "ignore" });
   const ended = new Promise((resolve) => child.on("exit", resolve));

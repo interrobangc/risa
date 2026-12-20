@@ -77,6 +77,7 @@ import {
 import { DocError, roleDoc } from "../prompts/doc.ts";
 import { type RetryOpts, withRetry } from "../store/hub-db.ts";
 import { defaultHub, thisMachine, unserved } from "../store/live-backend.ts";
+import type { Goal } from "./card-goals.ts";
 import { SKEPTIC_DIR_VAR, SKEPTIC_FOLDER } from "./card-section.ts";
 
 /** The hash a design go is bound to (registry.ts's planHash, without loading the config it reads). */
@@ -566,6 +567,8 @@ export type SkepticRecord = {
   pass?: number | null;
   round?: number | null;
   findings?: Finding[];
+  /** A builder topic's review: the answer to each goal of its card; an older record has none. */
+  goals?: Goal[];
   /** An ask verdict whose answer wants the question reworded: the change, as the skeptic wrote it. */
   wording?: string;
   at: string;
@@ -690,6 +693,7 @@ export const FIX_FIRST =
 /**
  * Record a verdict; returns the stored record.
  * @param input pass: a plan verdict's, 1 by default; findings: a code go's or blockers' (parseFindings);
+ *   goals: that answer's goal lines (parseGoals);
  *   slices: the slice numbers the code brief listed (codeSlices), each blocker naming one;
  *   repo: a checkout holding the tip, letting a code override follow a round-2 blockers tip's fix commits
  */
@@ -712,6 +716,7 @@ export function recordVerdict(
     round?: number | null;
     pass?: number | null;
     findings?: Finding[] | null;
+    goals?: Goal[];
     slices?: number[] | null;
     repo?: string | null;
     wording?: string | null;
@@ -734,6 +739,7 @@ export function recordVerdict(
     trigger = null,
     round = null,
     findings = null,
+    goals = [],
     slices = null,
     repo = null,
     wording = null,
@@ -806,6 +812,7 @@ export function recordVerdict(
     ...(kind === "plan" ? { pass } : {}),
     ...(kind === "code" ? { round } : {}),
     ...(findings != null ? { findings } : {}),
+    ...(goals.length ? { goals } : {}),
     ...(wording != null ? { wording } : {}),
     at: new Date(now ?? Date.now()).toISOString(),
   };

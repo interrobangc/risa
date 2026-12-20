@@ -17,6 +17,7 @@
 //                                                          slice when the brief listed slices, and a
 //                                                          blockers record prints each one's slice and
 //                                                          model, then a --redo line per Sonnet slice)
+//                                                          a goal line for each goal the brief listed
 //          [--topic <t>] [--session <s>]                    prints the id
 //   [list] [--topic <t>] [--json]                           the verdicts, oldest first
 //   brief ask|land|plan|stall|hard --evidence <file>              (prompt skeptic …)
@@ -32,7 +33,11 @@
 //                                                          backlog items they name in the card's place;
 //                                                          on a hotfix's branch (its topic hotfix-<name>):
 //                                                          one piece with no plan, its items' text, else its
-//                                                          commit messages, in the card's place
+//                                                          commit messages, in the card's place;
+//                                                          a plan in parts whose PRD has a card: the
+//                                                          card's goals, one answer line asked for each,
+//                                                          and the last review's answers past one
+//   goals --topic <t> --tip <sha>                          those goals, as a JSON list
 //   brief plan … --earlier <file>                          pass 2: pass 1's redesign and its answer
 //   brief … --parts                                        the brief's parts as JSON (briefParts: each
 //                                                          part's name and what it chose, no text)
@@ -65,6 +70,8 @@ import { checkoutRoot, loadConfig, toolCmd } from "../config/config.ts";
 import { DocError, roleDoc } from "../prompts/doc.ts";
 import { hotfixOf, hotfixRecord } from "../landing/land-target.ts";
 import { runningTopics } from "./card-gate.ts";
+import { cardGoals, parseGoals } from "./card-goals.ts";
+import { readCard } from "./card-section.ts";
 import { fixDiff, gitOut, trunkRef } from "./code-diff.ts";
 import {
   DESIGN_RETIRED,
@@ -197,10 +204,15 @@ function record(argv: string[]) {
   if (opts.findings != null && opts.kind !== "code") fail("--findings is a code verdict's");
   if (opts.kind === "code" && (opts.verdict === "go" || opts.verdict === "blockers") && opts.findings == null)
     fail("a code go or blockers records the skeptic's whole answer: --findings <its file>; nothing recorded");
-  const findings = opts.findings == null ? null : parseFindings(readAnswer(opts.findings));
+  const answer = opts.findings == null ? null : readAnswer(opts.findings);
+  const findings = answer === null ? null : parseFindings(answer);
   // The slices the code brief listed, each with its model: a blocker names one (RISA-2117).
   const { shown: listed, parts } =
     findings && topic && opts.tip ? briefSlices(topic, opts.tip) : { shown: [], parts: false };
+  const goals =
+    answer !== null && topic && opts.tip
+      ? parseGoals(answer, goalsAt(topic, opts.tip), opts.verdict as string)
+      : [];
   const r = recordVerdict(dirOf(), {
     kind: opts.kind as string,
     verdict: opts.verdict as string,
@@ -219,6 +231,7 @@ function record(argv: string[]) {
     round,
     pass: opts.pass != null ? Number(opts.pass) : null,
     findings,
+    goals,
     slices: listed.length ? listed.map((sl) => sl.n) : null,
     repo: opts.kind === "code" && opts.verdict === "override" ? repoHere() : null,
   });
@@ -272,6 +285,28 @@ const prdHere = (topic: string, config: Record<string, any>) => {
   const file = join(checkoutRoot(process.cwd()) ?? process.cwd(), config.paths.plans, `${topic}-prd.md`);
   return existsSync(file) ? readFileSync(file, "utf8") : null;
 };
+
+/** TOPIC's PRD: the worktree's copy, else its home's; null with none. */
+const prdOf = (topic: string, config: Record<string, any>) => prdHere(topic, config) ?? planOf(topic, "prd");
+
+/** The goals a code review answers: those of the card in PRD, for a PLAN in parts alone. */
+const codeGoals = (plan: string | null, prd: string | null): string[] =>
+  codeParts(plan) && prd ? cardGoals(readCard(prd)?.text ?? "") : [];
+
+/** The goals TOPIC's code brief at TIP lists. */
+const goalsAt = (topic: string, tip: string): string[] => {
+  const { config } = loadConfig();
+  if (isHotfix(topic, config)) return [];
+  const plan = planOf(topic, "plan", tip);
+  return codeParts(plan) ? codeGoals(plan, prdOf(topic, config)) : [];
+};
+
+function goals(argv: string[]) {
+  const { opts, rest } = parse(argv, ["topic", "tip"]);
+  if (rest.length || !opts.topic || !opts.tip)
+    fail(`usage: ${toolCmd.prd} skeptic goals --topic <t> --tip <sha>`);
+  console.log(JSON.stringify(goalsAt(opts.topic, opts.tip)));
+}
 
 const BUILDER = join(import.meta.dirname, "../sessions/builder-topic.ts");
 
@@ -438,6 +473,7 @@ function codePart(opts: Opts, config: Record<string, any>, plan: string | null, 
     diffStat,
     from,
     fromBlockers: reviewed?.verdict === "blockers",
+    earlierGoals: reviewed?.goals ?? [],
     mergeSubjects,
     hot,
     rerun,
@@ -485,12 +521,15 @@ async function brief(argv: string[]) {
   // A code review's slice or part sections are the reviewed tip's (a repo topic's plan amended on its branch).
   const planText = rest[0] === "code" && opts.topic && !hotfix ? planOf(opts.topic, "plan", opts.tip) : null;
   const prd =
-    (rest[0] === "plan" || rest[0] === "code") && opts.topic && !hotfix
-      ? (prdHere(opts.topic, config) ?? planOf(opts.topic, "prd"))
-      : null;
+    (rest[0] === "plan" || rest[0] === "code") && opts.topic && !hotfix ? prdOf(opts.topic, config) : null;
   const codeInput = async () => {
     const own = codePart(opts, config, planText, hotfix);
-    if (!hotfix) return { ...own, items: prd === null ? await partItems(planText) : [] };
+    if (!hotfix)
+      return {
+        ...own,
+        items: prd === null ? await partItems(planText) : [],
+        goals: codeGoals(planText, prd),
+      };
     const { items, messages } = await hotfixAim(opts.topic!, own.tip, config.branches.trunk);
     return { ...own, items, hotfix: { messages } };
   };
@@ -545,6 +584,7 @@ try {
   else if (cmd === "move") move(argv);
   else if (cmd === "gate") gate(argv);
   else if (cmd === "checklist") checklist(argv);
+  else if (cmd === "goals") goals(argv);
   else list(process.argv.slice(2));
 } catch (e) {
   if (e instanceof SkepticError) fail(e.message);

@@ -44,7 +44,14 @@ import { journalOf } from "./journal-store.ts";
 import { DEFAULT_MIGRATIONS, checkBranch } from "./land-migrations.ts";
 import { codeGo } from "./land-skeptic.ts";
 import { hotfixRecord, landTarget } from "./land-target.ts";
-import { type CheckRun, type CheckTime, attemptsOf, reportText, timesLines } from "./landing-report.ts";
+import {
+  type CheckRun,
+  type CheckTime,
+  attemptsOf,
+  goalLines,
+  reportText,
+  timesLines,
+} from "./landing-report.ts";
 import { appendEvent, runLogPath } from "./run-log.ts";
 
 const LOOPS = join(import.meta.dirname, "..");
@@ -72,6 +79,8 @@ export type Deps = {
   isBuilder(topic: string): boolean;
   /** whether the user started the hotfix whose session is TOPIC */
   usersHotfix(topic: string): boolean;
+  /** the goals of TOPIC's card a code review of TIP answers (asks/skeptic.ts goals) */
+  goals(topic: string, tip: string): string[];
   /** whether a landing of BRANCH was cut off midway */
   cutOff(branch: string): boolean;
   out(line: string): void;
@@ -451,7 +460,12 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
 
   const review = async (onStart: (pid: number) => void): Promise<CheckAnswer> => {
     const go = codeGo(skepticDir(d.main, d.env), topic, tip, trunk, d.dir);
-    if (go.ok) return passed(go.line, go.record?.round ? { round: go.record.round } : {});
+    if (go.ok) {
+      const goals =
+        go.record?.goals ??
+        (hotfix ? [] : d.goals(topic, tip)).map((goal, i) => ({ n: i + 1, goal, state: "unanswered" }));
+      return passed(go.line, { goals, ...(go.record?.round ? { round: go.record.round } : {}) });
+    }
     return child("code-review", d.reviewFile, [topic, "--dir", logs])(onStart);
   };
   const codex = async (onStart: (pid: number) => void) => {
@@ -504,7 +518,11 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
   const land = ["--no-pin", "land", name, ...(hotfix ? ["--pr", ...(noCredits ? ["--no-review"] : [])] : [])];
   land.push("-m", o.subject);
   const code = await groups.run(d.risa, land, { cwd: d.dir, env: d.env, land: true });
-  d.out(["For the landing report, the times of each attempt:", ...timesLines(times)].join("\n"));
+  d.out(
+    [...goalLines(checks), "For the landing report, the times of each attempt:", ...timesLines(times)].join(
+      "\n",
+    ),
+  );
   if (code !== 0) d.out(`risa land ended with exit ${code}: its words are above`);
   return code;
 }
@@ -542,6 +560,13 @@ if (isMain(import.meta.url)) {
     reviewFile: join(LOOPS, "asks", "code-review.ts"),
     ciFile: join(import.meta.dirname, "ci-check.ts"),
     isBuilder: (topic) => builderTopic(topic, main, { env }),
+    goals: (topic, tip) => {
+      const args = [join(LOOPS, "asks", "skeptic.ts"), "goals", "--topic", topic, "--tip", tip];
+      const r = spawnSync(process.execPath, args, { cwd: top, env, encoding: "utf8" });
+      if (r.status !== 0)
+        throw new Error(`${topic}'s goals can't be read: ${(r.stderr || `exit ${r.status}`).trim()}`);
+      return JSON.parse(r.stdout) as string[];
+    },
     usersHotfix: (topic) => hotfixRecord(topic, main, env).users,
     cutOff: (branch) =>
       journalOf({ config: loadConfig({ env }).config, env, root: join(main, ".loops") }).get(branch) !== null,

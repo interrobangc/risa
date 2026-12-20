@@ -219,7 +219,7 @@ describe("rounds and the brief, in a repo", () => {
     );
     writeFileSync(
       join(repo, "plans/t-prd.md"),
-      '# t PRD\n\n## Card\n\nAsk a7 · answered: "Build it as carded"\n\n> CARD-PROMISE\n',
+      "# t PRD\n\n## Card\n\nAsk a7 · answered: \"Build it as carded\"\n\n> CARD-PROMISE\n>\n> How we'll know it's solved: it glows; it is quiet\n",
     );
     git("add", ".");
     git("commit", "-q", "-m", "init");
@@ -419,20 +419,29 @@ describe("rounds and the brief, in a repo", () => {
       git("commit", "-q", "-am", "the plan in parts");
       return git("rev-parse", "HEAD");
     };
-    const partsOf = (tip) => JSON.parse(brief(tip, 1, "--parts").out).find((p) => p.part === "parts");
+    const partOf = (tip, part) => JSON.parse(brief(tip, 1, "--parts").out).find((p) => p.part === part);
+    const partsOf = (tip) => partOf(tip, "parts");
     git("checkout", "-q", "-b", "parts", wave2);
     const none = tipWith(["to do", "to do", "to do"]);
     const tip = tipWith(["landed", "done", "to do"]);
     git("checkout", "-q", "prd/t");
     expect(partsOf(none)).toMatchObject({ parts: [1, 2, 3], others: [] });
     expect(partsOf(tip)).toMatchObject({ parts: [2], others: [1, 3] });
+    // Only a plan in parts is asked for the card's goals.
+    expect(partOf(tip, "goals")).toMatchObject({ goals: 2, earlier: 0 });
+    expect(partOf(wave1, "goals")).toBeUndefined();
     const { out } = brief(tip, 1);
     expect(out).toContain("CARD-PROMISE");
     expect(out).toContain("ACCEPT-TWO");
     expect(out).not.toContain("ACCEPT-ONE");
     expect(out).not.toContain("ACCEPT-THREE");
     expect(out).toContain("wave1.txt"); // the whole diff from the trunk
-    const r = record(tip, 1, "blockers", evidence("blockers\nwhy\nblocker loops/x.mjs:1 ONE\n"));
+    const r = record(
+      tip,
+      1,
+      "blockers",
+      evidence("blockers\nwhy\ngoal 1 not-met: x\ngoal 2 after: y\nblocker loops/x.mjs:1 ONE\n"),
+    );
     expect(r.err).toBe("");
     expect(r.out).toContain("blocker loops/x.mjs:1");
     expect(r.out).not.toMatch(/--redo|slice/);
@@ -460,6 +469,7 @@ describe("rounds and the brief, in a repo", () => {
       unread: ["B-99"],
     });
     expect(card("t").items).toBeUndefined();
+    expect(JSON.parse(of("fixes-lamp", "--parts").out).some((p) => p.part === "goals")).toBe(false);
     const { out, err, code: status } = of("fixes-lamp");
     expect(status).toBe(0);
     expect(err).toContain("B-99");

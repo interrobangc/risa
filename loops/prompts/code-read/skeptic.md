@@ -84,7 +84,7 @@ The first pass's redesign and how the planner answered it. Report only what the 
 The answer's form; `answer` is the kind's verdicts, `every-fault` on for a plan pass. A code
 review's (`code` on) asks for its findings, one a line in the form `finding_line`, and names the
 record with its `tip` and `round`; `slice-named` on when the brief lists slices, each blocker
-naming one.
+naming one; `goals` on when it lists the card's goals, each answered in the form `goal_line`.
 
 {{fragment answer}}
 ## Your answer
@@ -93,7 +93,7 @@ The first line is the verdict and nothing else: `{{answer}}`. The second line is
 {{/fragment}}
 
 {{fragment code-findings}}
-Then one line per finding, every one you found: `{{finding_line}}`. The place is `:line` or range only (`file:3`, `file:3-7`), never a list or a column.{{#slice-named}} Every blocker names its slice (`slice <n>:` after its place, one of the slices above); `{{prd}} skeptic record` refuses a blocker with none.{{/slice-named}} The why line never opens with a level word, and every later line that opens with one is a finding line (prose about earlier rounds goes in the why). You write no file: your whole answer is your final message (the verdict line, the why line and every finding line, nothing around them); the session saves that message to a file and records it with `{{prd}} skeptic record --kind code --tip {{tip}} --round {{round}} --findings <that file>`, every finding counted.
+{{#goals}}Then one line per goal of the card, every one: `{{goal_line}}`. {{/goals}}Then one line per finding, every one you found: `{{finding_line}}`. The place is `:line` or range only (`file:3`, `file:3-7`), never a list or a column.{{#slice-named}} Every blocker names its slice (`slice <n>:` after its place, one of the slices above); `{{prd}} skeptic record` refuses a blocker with none.{{/slice-named}} The why line never opens with a level word, and every later line that opens with one is a finding line (prose about earlier rounds goes in the why). You write no file: your whole answer is your final message (the verdict line, the why line{{#goals}}, every goal line{{/goals}} and every finding line, nothing around them); the session saves that message to a file and records it with `{{prd}} skeptic record --kind code --tip {{tip}} --round {{round}} --findings <that file>`, every finding counted.
 {{/fragment}}
 
 ## The jobs
@@ -290,6 +290,31 @@ Judge each fix against its item: one that misses what its item reports or asks f
 `{{topic}}`'s PRD carries no card{{#unreadable}} the tool can read{{/unreadable}}. That is right only for a standing row, a replan of unchanged scope, or a project with the card gate off (`planning.card: false`); otherwise it is a send-back: the planner attaches the card with `{{prd}} card {{topic}}`.
 {{/code}}
 {{/carded}}
+{{/fragment}}
+
+The goals of a builder topic's card (`goals`, numbered), each answered in the form `goal_line`;
+`earlier` (on, and its value) the last review's answers, when the diff starts past one.
+
+{{fragment goals}}
+## The card's goals
+
+How the user will know the topic is solved, one by one:
+
+{{goals}}
+
+Answer every goal for the code at the tip, whole, not only the diff, with one line after the why line: `{{goal_line}}`.
+
+- `met`: the code does it, with `file:line` or a test as evidence.
+- `not-met`: it doesn't, and this landing should have. It blocks: give a blocker line too, at the nearest place in the code.
+- `after`: only use after the landing can show it, or a later part of the plan brings it. Say what will show it, or name the part.
+{{#earlier}}
+
+The last review answered:
+
+{{earlier}}
+
+An answer there stands unless the fix changes it: give it again, with its evidence.
+{{/earlier}}
 {{/fragment}}
 
 {{fragment item}}

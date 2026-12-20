@@ -54,6 +54,28 @@ export function cardSection(
   return `${HEADING}\n\n${state}\n\n${quote}\n`;
 }
 
+/** The next field's label and its colon: a line opening with one ends the field (card-later.ts, card-goals.ts). */
+export const NEXT =
+  /^\s*(?:[-*]\s+)?(?:\*\*|_)?(Won['’]t do|Risky part|Problem|How we['’]ll know|Smallest thing|Parts added|Later, if you want it)[^:]{0,40}:/i;
+
+/** TEXT split at each ";" outside parentheses (RISA-2692). */
+export function splitOutside(text: string) {
+  const out: string[] = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === "(") depth++;
+    else if (c === ")") depth = Math.max(0, depth - 1);
+    else if (c === ";" && !depth) {
+      out.push(text.slice(from, i));
+      from = i + 1;
+    }
+  }
+  out.push(text.slice(from));
+  return out;
+}
+
 /** Whether LINE is a level-2 heading (the end of a section). */
 const isH2 = (line: string) => /^## /.test(line);
 
