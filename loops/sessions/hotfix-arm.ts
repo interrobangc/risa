@@ -270,9 +270,14 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
     }
   };
   const backlog = backlogRunner(h, env);
+  /** The item a filing the hub queued has since become (RISA-3712), or "". */
+  const filedSince = (): string => {
+    const filing = field("filing");
+    return filing && !stillQueued(filing, h.main) ? filedItem(filing, session, backlog) : "";
+  };
   // A backlog session's open is the live coordinator's: asked for, and nothing made here (RISA-4701).
   if (open) {
-    const known = item || field("item");
+    const known = item || field("item") || filedSince();
     const line = [
       ...[configText(h, "tool.prd"), "hotfix", name, "--open", "--by coordinator"],
       ...(known ? [`--item ${shellWord(known)}`] : []),
@@ -321,8 +326,7 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   // A filing the hub queued and has since filed (RISA-3712): its item, found by its claim note,
   // is taken as --item would take it. One still queued refuses below, as it did.
   if (!item && !restored) {
-    const filing = field("filing");
-    if (filing && !stillQueued(filing, h.main)) item = filedItem(filing, session, backlog);
+    item = filedSince();
   }
   if (item || restored) {
     item ||= restored;

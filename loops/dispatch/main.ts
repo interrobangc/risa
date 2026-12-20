@@ -766,7 +766,7 @@ async function main() {
     return;
   }
   // A backlog session's restart is the live coordinator's: asked for, and nothing stopped (RISA-4701).
-  if (o.restart && !o.dryRun) {
+  if (o.restart) {
     const every = o.everySet ? ` --every ${o.every}` : "";
     const handed = handOver({
       main: p.main,

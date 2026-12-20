@@ -110,7 +110,7 @@ const RISA_CALL = String.raw`(?:\s-c\s+|&&\s+eval\s+')(?:cd\s+[^\s;&|<>']+\s+&&\
 const CALL_END = String.raw`(?:\s+\d?>>?\s*[^\s;&|<>']+|\s+2>&1)*(?:\s*&(?:\s*disown)?)?\s*(?:$|')`;
 
 /** A shell running the session's one wait, `risa wait any` (sessions/wait-any.ts): its listener, as below. */
-const ONE_WAIT = new RegExp(String.raw`${RISA_CALL}\s+wait\s+any(?:\s+--timeout\s+\d+)?${CALL_END}`);
+const ONE_WAIT = new RegExp(String.raw`${RISA_CALL}\s+wait\s+any(?:\s+--timeout\s+[^\s;&|<>']+)?${CALL_END}`);
 
 /**
  * A shell running the session's own watcher, `risa tend --watch` or `risa asks --watch`

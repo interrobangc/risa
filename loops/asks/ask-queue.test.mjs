@@ -311,7 +311,7 @@ describe("wave 2's review fixes", () => {
       expect(printed[0]).toBe(`q1 is filed as ${id}`);
       expect(printed[1]).toMatch(/^Now send a PushNotification: /);
       // Which wait it names is the caller's kind's (sessions/wait-words.ts).
-      expect(printed[2]).toMatch(/wait/);
+      expect(printed[2]).toMatch(new RegExp(`: \\S.* (?:wait any|ask --wait ${id})$`));
       expect(printed).toHaveLength(3);
     },
     CASE_MS,

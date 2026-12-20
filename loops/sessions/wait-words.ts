@@ -23,6 +23,23 @@ export function keepsOneWait(env: NodeJS.ProcessEnv = process.env, cwd: string =
   return readRecord(env.RISA_SESSIONS_DIR || sessionsDirOf(main), session)?.role !== "task";
 }
 
+/**
+ * The wait to name for ASK's answer: the one wait only for the caller's own question, which is
+ * all it waits on; another session's takes `ask --wait`.
+ */
+export function askWaitCommand(
+  ask: { id: string; asker?: string | null; session?: string | null },
+  env: NodeJS.ProcessEnv = process.env,
+  cwd: string = process.cwd(),
+): string {
+  const common = gitCommonDir(cwd);
+  const caller = common && callerSession(dirname(common), env, cwd);
+  const single = `ask --wait ${ask.id}`;
+  return caller && (ask.asker ?? ask.session) === caller
+    ? waitCommand(single, env, cwd)
+    : `${toolCmd.prd} ${single}`;
+}
+
 /** The wait to name to the caller: the one wait, else SINGLE, the words of the wait on one thing (`ask --wait a1`). */
 export const waitCommand = (single: string, env?: NodeJS.ProcessEnv, cwd?: string): string =>
   `${toolCmd.prd} ${keepsOneWait(env, cwd) ? "wait any" : single}`;

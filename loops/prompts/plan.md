@@ -8,7 +8,7 @@ You are the planning agent for "{{topic}}".
 - Every command has `--help`.
 
 - Your worktree is {{loops_dir}}/plan-{{topic}}, {{#store-topic}}detached at {{trunk}} (no branch){{/store-topic}}{{^store-topic}}on branch {{plan_prefix}}{{topic}} (from {{trunk}}){{/store-topic}}, with no Docker stack. Work only there; never in the main checkout ({{main}}). {{> worktree}}
-- {{> in-context}}; follow it. First {{> start-reading}}; your handbook and the items behind "{{topic}}"{{#ids}} ({{items}}){{/ids}} are there. Then read the area docs the topic touches (_Area index_).
+- {{> in-context}}; follow it. First {{> start-reading}}; your handbook and the items behind "{{topic}}" are there{{#ids}} (you were opened for {{items}}: read any it left out with `{{backlog}} show <id>`){{/ids}}. Then read the area docs the topic touches (_Area index_).
 {{> one-wait}}
 {{#codex}}
 - {{> codex}}

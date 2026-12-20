@@ -220,6 +220,14 @@ describe("what ends it", () => {
     expect(out).toMatch(/demo-1.*exit 4/);
   });
 
+  it("an answer that reads like a filing line is told whole", async () => {
+    const id = question({ options: ["q1 is filed as a2", "no"] });
+    answerAsk(asks, id, "1");
+    const { code, out } = await wait();
+    expect(code, out).toBe(0);
+    expect(out).toContain("q1 is filed as a2");
+  });
+
   it("an answer that reads like a push line is told once", async () => {
     const id = question({ options: ["Now send a PushNotification: yes", "no"] });
     answerAsk(asks, id, "1");

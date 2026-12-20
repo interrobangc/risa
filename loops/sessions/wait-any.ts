@@ -240,8 +240,11 @@ function resultOf({ thing, out, code, err }: Child, asksDir: string, jobDir: str
       heard: thing.ids,
     };
   }
-  const filed = [...out.matchAll(/^q\d+ is filed as (a\d+)$/gm)].map((m) => m[1] as string);
-  const said = out.replace(/^q\d+ is filed as a\d+\n?/gm, "").trim();
+  // A queued question's wait says first what the hub filed it as; all after it is the answer's.
+  const queued = thing.kind === "ask" && /^(q\d+) is filed as (a\d+)(?:\n|$)/.exec(out);
+  const renamed = queued && queued[1] === thing.ids[0] ? queued : null;
+  const filed = renamed ? [renamed[2] as string] : [];
+  const said = out.slice(renamed ? renamed[0].length : 0).trim();
   if (thing.kind === "ask") {
     const heard = [...thing.ids, ...filed];
     // The asker's own push: told, and still waiting for its answer.
@@ -332,6 +335,7 @@ async function waitAny(main: string, timeoutS: number | null): Promise<number> {
     begin({ key: kind, kind, ids: [], title, args, at: 0, over: false });
   const missed = new Set<string>();
   let readAll = true;
+  let over = false;
   /** Starts a child for each thing not yet waited on, what is over first, then the oldest. */
   const find = async (): Promise<void> => {
     let asks: Thing[] = [];
@@ -343,11 +347,18 @@ async function waitAny(main: string, timeoutS: number | null): Promise<number> {
       // The hub is down: its waits ride it out, and the next look reads all it missed.
       readAll = true;
     }
+    // The wait ended while the hub was read: nothing more is started.
+    if (over) return;
     const waited = new Set(children.map((c) => c.thing.key));
     const todo = [...asks, ...jobs(scan, jobDir, owner, checkout)]
       .filter((t) => !waited.has(t.key))
       .sort((a, b) => Number(b.over) - Number(a.over) || a.at - b.at);
-    const room = Math.max(0, MAX_CHILDREN - running().length);
+    // What is over ends its child at once, so it needs no free place: it is never held back.
+    const room = Math.max(
+      MAX_CHILDREN - running().length,
+      Math.min(MAX_CHILDREN, todo.filter((t) => t.over).length),
+      0,
+    );
     todo.slice(0, room).forEach(begin);
     for (const t of todo.slice(room).filter((t) => !missed.has(t.key))) {
       missed.add(t.key);
@@ -366,13 +377,22 @@ async function waitAny(main: string, timeoutS: number | null): Promise<number> {
     if (session === "backlog" && (record ? record.kind === "backlog" : true))
       standing("relay", "other sessions' questions to relay", ["asks/ask.ts", "asks", "--watch"]);
     let lookAt = 0;
+    let looking = false;
+    let failed: { error: unknown } | null = null;
     while (!signal && !alone && !came.length && Date.now() < deadline) {
-      if (Date.now() >= lookAt) {
-        await find();
-        lookAt = Date.now() + poll;
+      // Beside the wait, never in its way: a hub that hangs holds up no timeout, signal or child.
+      if (!looking && Date.now() >= lookAt) {
+        looking = true;
+        void find()
+          .catch((error: unknown) => (failed = { error }))
+          .finally(() => {
+            looking = false;
+            lookAt = Date.now() + poll;
+            wake();
+          });
       }
-      came = children.filter((c) => c.done);
-      if (!came.length && !signal && !alone) await next(Math.min(lookAt, deadline) - Date.now());
+      await next(Math.min(looking ? Infinity : lookAt, deadline, Date.now() + poll) - Date.now());
+      if (failed) throw (failed as { error: unknown }).error;
       came = children.filter((c) => c.done);
     }
     // What was over before this wait saw it is told with the first: its child is on its way out.
@@ -385,6 +405,7 @@ async function waitAny(main: string, timeoutS: number | null): Promise<number> {
     // What the children told by now is printed before this is thrown on.
     broke = e;
   }
+  over = true;
   clearInterval(look);
   await stop(children);
 
