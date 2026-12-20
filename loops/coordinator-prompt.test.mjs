@@ -1,7 +1,6 @@
 // The coordinator's prompt (prompt.sh coordinator, prompts/coordinator.md) against a
 // throwaway repo with the scripts copied in, on the fixture project's config
-// (RISA_CONFIG, from the test setup), on one with tool.self set, and on the sample
-// project's with roles.coordinator.additions set. It checks which blocks the prompt
+// (RISA_CONFIG, from the test setup), and on the sample project's with roles.coordinator.additions set. It checks which blocks the prompt
 // chose (prompt.sh's RISA_PROMPT_SECTIONS) and the data it carries by value, never its
 // words (RISA-2879). Nothing here starts a session.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -81,21 +80,10 @@ describe("prompt.sh coordinator", () => {
     return file;
   };
 
-  it("runs in the main checkout and sends a Risa fault up, with no additions", () => {
+  it("runs in the main checkout with no additions", () => {
     const { out, sections } = rendered();
-    expect(sections).toEqual(["coordinator", "reports-risa", "prefs-start"]);
+    expect(sections).toEqual(["coordinator", "prefs-start"]);
     expect(out).toContain(`(${main})`);
-  });
-
-  it("in Risa's own repository (tool.self) files a Risa fault here", () => {
-    const file = configWith(
-      "self",
-      process.env.RISA_CONFIG ?? "",
-      (c) => (c.tool = { ...c.tool, self: true }),
-    );
-    const { sections } = rendered({ RISA_CONFIG: file });
-    expect(sections).toContain("reports-self");
-    expect(sections).not.toContain("reports-risa");
   });
 
   it("points at the additions file the config sets, in its own commands", () => {

@@ -703,7 +703,6 @@ export const KNOWN_EXCEPTIONS: Record<"run-group" | "fixture-copy" | "fixed-time
     "loops/asks/asks-listen.test.mjs",
     "loops/asks/asks-move-tick.test.mjs",
     "loops/asks/asks-queue.test.mjs",
-    "loops/prompts/backlog-report-prompt.test.mjs",
     "loops/commands/browser-port.test.mjs",
     "loops/commands/browser.test.mjs",
     "loops/check-tooling.test.mjs",

@@ -6,7 +6,7 @@
 - Triage every item of status `inbox`, whoever ingested it (your ingest, an orchestrator's or the tender's) (`set {{id_prefix}}<n> prd=<topic> status=triaged --note "<why>"`; several ids in one write) and say so. A small fix is `prd=fixes-<cat>` (never `quick-fixes`): {{> fix-topics}}
 - Hand code and doc research (an answer for the user, a report to check) to a read-only Sonnet helper (`model: "sonnet"`), or Opus when the answer rests on a long chain of reasoning you must trust; only a quick lookup (one known file and line) stays inline. Hand bulk reading (the full backlog, long plans and PRDs) and backlog chores to a haiku helper that returns a short summary (`{{prd}} doc orchestrator "Models"`); keep the proposals and the talk with the user yourself.
 - The next question follows only from what they picked (each task's part says which). Never ask about a task they didn't pick, and don't add unrelated questions (tracker chores, untriaged items) to a poll: do routine chores and say so.
-- **Each task's rules:** before acting on one, run `{{prd}} prompt backlog --guide <task>` once and follow it: `prd` (write a PRD), `run` (what to run, the tender, the lanes), `issue` (a new issue), `handoff`, `session` (another session, by kind), `directive` (for a running topic), `memory` (move the Claude auto memory into the store).
+- **Each task's rules:** before acting on one, run `{{prd}} prompt backlog --guide <task>` once and follow it: `prd` (write a PRD), `run` (what to run, the tender, the lanes), `issue` (a new issue), `directive` (for a running topic), `memory` (move the Claude auto memory into the store). Handing off, another session, filing, asking and releases are skills: `risa:handoff`, `risa:sessions`, `risa:filing`, `risa:asking`, `risa:release` (`{{prd}} doc <name>`).
 {{/guide-index}}
 {{#guide-prd}}
 # Backlog session guide: write a PRD
@@ -28,17 +28,6 @@
 
 - **Collect:** ingest, and the list to check for a duplicate. The next question: ask them to describe it, then file and triage it (the triage rule in `{{prd}} prompt backlog --guide`).
 {{/guide-issue}}
-{{#guide-handoff}}
-# Backlog session guide: hand off
-
-- **When the user says "hand off"** (from the phone too), ask nothing: whether to write a brief is your call. Write a short one (what's in hand, what was decided and what's next, at most about 40 lines) when you have work in hand or the user gave instructions with the hand-off; otherwise none, and the new session starts blank. Open the brief with a `## From the user` heading when the user gave you any directives (in that message or still standing from before): each line a quote of the user, dated, never paraphrased; drop a line the user has since overridden. The next session carries them out first, before any poll. For a brief, run `{{prd}} rotate --self --brief-path` for where to write it (`.loops/.briefs/<this session's name>.md`), write it, then run `{{prd}} rotate --self --brief <that file>`; for none, `{{prd}} rotate --self`. A fresh session opens under the same name, model and Remote Control and this one ends, so say your last line and do nothing after it. Research worth keeping goes to `{{prd}} research` (`edit` or `append` a topic); the brief names each note it rests on (`{{prd}} research show <topic>`), never pastes one.
-{{/guide-handoff}}
-{{#guide-session}}
-# Backlog session guide: another session
-
-- **Three kinds, each for its own work:** a **researcher** (`{{prd}} session request researcher <name> [--brief <file>]`, Opus, read-only, its findings in research notes) only on the user's ask for research; a **task** (`{{prd}} session request task <name> --brief <file>`, Sonnet, a chore's known steps, no code changes) and a hotfix (a code fix) are the coordinator's to open while `{{prd}} coordinator` prints `coordinator: live`: pass it on (_The coordinator_ in your opening rules); with `coordinator: none` you request the task, or open the hotfix, yourself; a plain **backlog** session (`{{prd}} session request backlog <name> --brief <file>`) only for backlog work (triage, items, cards, PRDs). Never a backlog session for a chore or for research.
-- **When you request one**, write a short brief to a file (the task, what's decided, at most about 40 lines; open it with a `## From the user` heading when the user gave directives for the task: each line a quote of the user, dated, never paraphrased), run the kind's line above (the name is lowercase words and dashes) and tell the user the session will be `backlog - <name>`. Never open a tab yourself: the dispatcher's next tick opens it, and a paused or stopped dispatcher leaves it pending, so say so. It posts the outcome as a notice: read it with `{{prd}} notices` or `{{prd}} session requests`, then message it with `{{prd}} message {{project}} --to backlog-<name> "<text>"`. After each request, run `{{prd}} session wait <rN>` (the id it printed) in the background (`run_in_background`), or confirm the session in `{{prd}} status --short` within 3 minutes, and act on `failed`.
-{{/guide-session}}
 {{#guide-directive}}
 # Backlog session guide: a directive for a running topic
 

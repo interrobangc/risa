@@ -3,7 +3,7 @@
 // project with a temp bare repo as its private store. The clones are the test's own
 // (RISA_INBOX_STORE), never ~/.risa.
 import { createHash } from "node:crypto";
-import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BRANCH } from "../../backlog/inbox-store-read.ts";
@@ -14,6 +14,7 @@ import { writePrefs } from "../../backlog/prefs-home.ts";
 import { loadConfig } from "../config/config.ts";
 import { renderSections } from "./prompt-render.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const IDENTITY = {
@@ -116,5 +117,41 @@ describe("the memory guide", () => {
     const bogus = render({}, ["backlog", "--guide", "bogus"]);
     expect(bogus.text).toContain("(exit 1)");
     expect(bogus.stderr).toContain("memory");
+  });
+});
+
+// The auto memory line's node starts (RISA-3624): a `node` on PATH that logs each call
+// and answers `memory notice` itself, else runs the real one.
+describe("the node starts of the auto memory line", () => {
+  /** A render with RISA_CONFIG set on the sample config plus EXTRA: its sections and node calls. */
+  const renderLogged = (/** @type {string} */ name, /** @type {Record<string, unknown>} */ extra) => {
+    const bin = join(root, name);
+    mkdirSync(bin);
+    const log = join(bin, "calls");
+    writeFileSync(
+      join(bin, "node"),
+      `#!/bin/sh\necho "$*" >>"${log}"\ncase "$*" in *"memory notice") echo "auto memory: stub"; exit 0 ;; esac\nexec "${process.execPath}" "$@"\n`,
+    );
+    chmodSync(join(bin, "node"), 0o755);
+    const config = join(bin, "risa.json");
+    writeFileSync(config, JSON.stringify({ ...JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8")), ...extra }));
+    const [r] = renderSections(config, {
+      cases: [["backlog"]],
+      env: childEnv({ RISA_CONFIG: config, PATH: `${bin}:${process.env.PATH}` }),
+    });
+    return { sections: r?.sections, calls: readFileSync(log, "utf8") };
+  };
+
+  it("starts no node for it with no store, and no `config.ts where` with RISA_CONFIG set", () => {
+    const { sections, calls } = renderLogged("no-store", {});
+    expect(calls).not.toMatch(/config\.ts where/);
+    expect(calls).not.toContain("memory notice");
+    expect(sections).not.toContain("memory-notice");
+  });
+
+  it("still renders the line when the project has a store", () => {
+    const { sections, calls } = renderLogged("store", { inbox: { repo: join(root, "no-store.git") } });
+    expect(calls).not.toMatch(/config\.ts where/);
+    expect(sections).toContain("memory-notice");
   });
 });

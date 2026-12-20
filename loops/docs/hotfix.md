@@ -15,6 +15,6 @@ One contained fix, outside the PRD rules and cap: `.loops/hotfix-<name>` on `{{h
 - **Ask-first** (the user's): asks before slow or shared steps and a test run past the named ones. On their word it runs through (answering "PR or local?"): design questions to the user, others to the coordinator (`coordinator: none`: the user).
 - **Run-through** (any other): with no `--item`, files an urgent item its commits cite; questions past its code (design too) to its starter, never the user; `bye` right after its own `rm`, unasked (nothing to fix: on its starter's go).
 - **Either**, told to do the backlog's or coordinator's job, talks first.
-- **Talk it through first** on a judgement call: AskUserQuestion or, while `{{prd}} asks --go-between` prints `live`, file it past the skeptic (`{{prd}} prompt skeptic ask`; not on Claude: `{{prd}} skeptic run`) and wait.
+- **Talk it through first** on a judgement call: ask by the `risa:asking` skill (`{{prd}} doc asking`).
 - Background agents: in its worktree only.
 - **Bye:** just 'bye' runs `{{prd}} bye`; an unlanded fix it lists stays only on the user's word.

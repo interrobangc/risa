@@ -4,6 +4,18 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **Four new skills:** every session Risa starts now also has `risa:asking`, `risa:filing`, `risa:sessions` and `risa:release`, which hold the steps the coordinator's, the backlog session's and the other prompts used to repeat; the prompts name each at its moment (`risa doc <name>` prints the same text). A project does nothing, or adds steps of its own with `roles.asking.additions` (also `filing`, `sessions`, `release`), set only once every project on the machine pins a release that has them. (RISA-4692)
+- **Two backlog guides are gone:** `risa prompt backlog --guide handoff` and `--guide session` are refused, naming `risa doc handoff` and `risa doc sessions`. A project whose docs or scripts name either changes the name. (RISA-4692)
+- **`tend`'s `file` line** is now `report file <id>` (it was `messages --done <id>`): filing the report marks its message done. A script that reads `tend`'s lines changes with it. (RISA-4693)
+
+### Other changes
+
+- **`risa ask --evidence <file>`** runs the question's skeptic itself, at most 10 minutes (`RISA_ASK_SKEPTIC_MIN`), then files the question, records the skeptic's decision, or exits 3 with the wording it wants (`--reworded <id>` files that). `--skeptic <id>` works as before. (RISA-4693)
+- **`risa report file`** ends a report in one place: a note on the item it is, a finished item reopened, or a new item; `--on`, `--new` and `--risa` settle the rest, and a rerun files nothing twice. (RISA-4693)
+- **`risa backlog similar --json`** gives each match's score, commit and whether the match is sure. (RISA-4693)
+
 ## v0.29.0
 
 ### Changes a project may need to act on
