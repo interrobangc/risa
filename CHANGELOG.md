@@ -4,6 +4,22 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.33.0
+
+### Changes a project may need to act on
+
+- **Hotfix landing:** `check-and-land` takes a hotfix and lands it through its PR, and the code review reads the hotfix against its item or its commits. To land a hotfix, a project uses `check-and-land`. (RISA-4705)
+- **Goals and small findings:** The code review answers each goal of the card and the report holds the answers, with unanswered goals always named. Small review findings left unfixed are filed once landed, even if the landing merged and ended non-zero, and findings of a landing that stopped short go to the inbox. A card field with a long annotation now ends the one before it. A project does nothing. (RISA-4706, RISA-4707)
+- **`check-and-land` fixes:** It formats plan copies, skips a static check that passed, ends within the hour, names what is still out, and lands past round 3 on the user's word. A project does nothing. (RISA-4716, RISA-4718, RISA-4719, RISA-4720, RISA-4727)
+- **Landings with no item:** The brief says when a builder's landing names no item. A project does nothing. (RISA-4722)
+
+### Other changes
+
+- **Codex receipts:** Codex's receipt is read from its PR review too, its newer receipt is its verdict, and a head already asked isn't asked twice. (RISA-4718)
+- **Landed sections and trim:** A landed section is told from an old run's number by its own items, including a part's. The trim moves every landed section, and a fix topic's builder reads only the open ones. (RISA-4721)
+- **Plans with slices and parts:** A plan with both is read by its status table. (RISA-4722)
+- **Landing skill and prompts:** They use the one call for hotfixes, goals and small findings. (RISA-4705, RISA-4706, RISA-4707)
+
 ## v0.32.0
 
 ### Changes a project may need to act on
