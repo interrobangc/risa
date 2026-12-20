@@ -1050,7 +1050,7 @@ export function codeRecordsSince(dir: SkepticDir, topic: string): SkepticRecord[
 }
 
 /** Does commit A descend into B (A an ancestor of B, or B itself) in REPO? Unknown commits: no. */
-const isAncestor = (repo: string, a: string | null, b: string | null): boolean =>
+export const isAncestor = (repo: string, a: string | null, b: string | null): boolean =>
   spawnSync("git", ["-C", repo, "merge-base", "--is-ancestor", a, b], { stdio: "ignore" }).status === 0;
 
 /**

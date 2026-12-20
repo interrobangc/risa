@@ -2,6 +2,7 @@
 // landing-call-1).
 //
 //   check-and-land <topic>|hotfix/<name> -m "<subject>" [--wait <min>] [--stop-at-ready] [--pr]
+//                  [--fixed <id>[,<id>…]]
 //
 // Run in the topic's or the hotfix's own worktree (land-target.ts). In order:
 //   1. it refuses, before any work: outside that worktree, a topic that isn't a builder's, work
@@ -16,7 +17,10 @@
 //   5. all passed, and the branch still at the tip with a clean worktree: `land`, which decides for
 //      itself, its refusals as ever. --stop-at-ready stops before it; the same call without it
 //      lands later, reusing what still holds. A hotfix lands through its PR; one the user
-//      started (its session record) stops there too, until --pr says they gave their word.
+//      started (its session record) stops there too, until --pr says they gave their word;
+//   6. once landed, each small finding of its code reviews is filed as a backlog item
+//      (file-findings.ts), but those --fixed named by the ids the report gives them, on this call
+//      or an earlier one (a `land-fixed` event in the run log). The exit code stays the landing's.
 // Exit 0 landed or ready; 1 a failure or a refusal; 75 a check still out at the time limit; else
 // `land`'s own.
 //
@@ -34,12 +38,14 @@ import { skepticDir } from "../asks/card-section.ts";
 import { gitOut, trunkRef } from "../asks/code-diff.ts";
 import { PREPARE_TRAILER } from "../asks/code-review.ts";
 import { readRunLog } from "../asks/report.ts";
+import { codeRecordsSince } from "../asks/skeptics.ts";
 import { loadConfig } from "../config/config.ts";
 import { type HookResult, startHook } from "../config/hooks.ts";
-import { builderTopic } from "../sessions/builder-topic.ts";
+import { builderTopic, rowFlags } from "../sessions/builder-topic.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { endGroups, groupAlive, killGroupNow, signalGroup } from "../shared/run-group.ts";
 import { type CheckAnswer, type CheckFinding, failed, notRun, passed, readAnswer } from "./check-answer.ts";
+import { type OpenFinding, fileFindings, openFindings } from "./file-findings.ts";
 import { journalOf } from "./journal-store.ts";
 import { DEFAULT_MIGRATIONS, checkBranch } from "./land-migrations.ts";
 import { codeGo } from "./land-skeptic.ts";
@@ -48,6 +54,7 @@ import {
   type CheckRun,
   type CheckTime,
   attemptsOf,
+  fixedOf,
   goalLines,
   reportText,
   timesLines,
@@ -56,7 +63,7 @@ import { appendEvent, runLogPath } from "./run-log.ts";
 
 const LOOPS = join(import.meta.dirname, "..");
 const USAGE =
-  'usage: check-and-land <topic>|<hotfix branch> -m "<subject>" [--wait <min>] [--stop-at-ready] [--pr (a hotfix only)]';
+  'usage: check-and-land <topic>|<hotfix branch> -m "<subject>" [--wait <min>] [--stop-at-ready] [--pr (a hotfix only)] [--fixed <id>[,<id>…]]';
 const WAIT_MIN = 60;
 /** The lines of a failed step's log its report shows. */
 const LOG_LINES = 30;
@@ -79,6 +86,8 @@ export type Deps = {
   isBuilder(topic: string): boolean;
   /** whether the user started the hotfix whose session is TOPIC */
   usersHotfix(topic: string): boolean;
+  /** whether TOPIC's row takes a waiting item: it has one, not done */
+  rowOpen(topic: string): boolean;
   /** the goals of TOPIC's card a code review of TIP answers (asks/skeptic.ts goals) */
   goals(topic: string, tip: string): string[];
   /** whether a landing of BRANCH was cut off midway */
@@ -88,7 +97,14 @@ export type Deps = {
   graceMs: number;
 };
 
-type Options = { given: string; subject: string; waitMin: number; stopAtReady: boolean; pr: boolean };
+type Options = {
+  given: string;
+  subject: string;
+  waitMin: number;
+  stopAtReady: boolean;
+  pr: boolean;
+  fixed: string[];
+};
 
 /** A refusal before any work: its line, and exit 1. */
 class Refused extends Error {}
@@ -103,14 +119,18 @@ class Returned extends Error {
 }
 
 function optionsOf(argv: string[]): Options {
-  const o: Options = { given: "", subject: "", waitMin: WAIT_MIN, stopAtReady: false, pr: false };
+  const o: Options = { given: "", subject: "", waitMin: WAIT_MIN, stopAtReady: false, pr: false, fixed: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === "-m") o.subject = argv[++i] ?? "";
     else if (a === "--wait") o.waitMin = /^\d+(\.\d+)?$/.test(argv[++i] ?? "") ? Number(argv[i]) : 0;
     else if (a === "--stop-at-ready") o.stopAtReady = true;
     else if (a === "--pr") o.pr = true;
-    else if (a.startsWith("-") || o.given)
+    else if (a === "--fixed") {
+      const ids = (argv[++i] ?? "").split(",").filter(Boolean);
+      if (!ids.length) throw new Refused(USAGE);
+      o.fixed.push(...ids);
+    } else if (a.startsWith("-") || o.given)
       throw new Refused(`check-and-land: unknown argument ${a}\n${USAGE}`);
     else o.given = a;
   }
@@ -293,6 +313,30 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
   const trunk = trunkRef(d.dir, config.branches.trunk);
   if (!trunk) throw new Refused(`no trunk ${config.branches.trunk} in ${d.dir}`);
   const runLog = runLogPath(d.env, d.main);
+  const records = skepticDir(d.main, d.env);
+  let fixed = fixedOf(readRunLog(runLog), branch);
+  /** The small findings to file once the tip AT has landed. */
+  const openAt = (at: string): OpenFinding[] => {
+    try {
+      return openFindings(codeRecordsSince(records, topic), { tip: at, repo: d.dir, fixed });
+    } catch (e) {
+      throw new Refused(
+        `nothing landed: the code reviews' records can't be read: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
+  };
+  const named = o.fixed.filter((id) => !fixed.includes(id));
+  if (named.length) {
+    const ids = openAt(git("rev-parse", "HEAD")).map((f) => f.id);
+    const unknown = named.filter((id) => !ids.includes(id));
+    if (unknown.length)
+      throw new Refused(
+        `--fixed ${unknown.join(",")}: no open finding of this landing's code reviews (open: ${ids.join(", ") || "none"})`,
+      );
+    if (!appendEvent(runLog, "land-fixed", { topic, branch, ids: named }))
+      throw new Refused(`--fixed ${named.join(",")} couldn't be kept: ${runLog} can't be written`);
+    fixed = [...fixed, ...named];
+  }
   const before = attemptsOf(readRunLog(runLog), branch);
   const n = before.next;
   const logs = mkdtempSync(join(tmpdir(), `risa-land-${topic}-${n}-`));
@@ -308,8 +352,8 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
     appendEvent(runLog, "land-check", { topic, branch, tip, ...fields });
     return run;
   };
-  const report = (checks: CheckRun[]): void =>
-    d.out(reportText({ topic, tip, attempt: n, checks, times, dir: logs }));
+  const report = (checks: CheckRun[], toFile: OpenFinding[] = []): void =>
+    d.out(reportText({ topic, tip, attempt: n, checks, times, toFile, dir: logs }));
   const since = (at: number) => ({
     start: new Date(at).toISOString(),
     seconds: Math.round((Date.now() - at) / 1000),
@@ -459,7 +503,7 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
   };
 
   const review = async (onStart: (pid: number) => void): Promise<CheckAnswer> => {
-    const go = codeGo(skepticDir(d.main, d.env), topic, tip, trunk, d.dir);
+    const go = codeGo(records, topic, tip, trunk, d.dir);
     if (go.ok) {
       const goals =
         go.record?.goals ??
@@ -487,8 +531,15 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
   ]);
   clearTimeout(limit);
   if (checks.some((c) => c.result === "out")) await groups.end(pids.filter(groupAlive));
-  report(checks);
-  writeFileSync(file("report.json"), `${JSON.stringify({ tip, attempt: n, checks }, null, 2)}\n`);
+  let toFile: OpenFinding[];
+  try {
+    toFile = openAt(tip);
+  } catch (e) {
+    report(checks);
+    throw e;
+  }
+  report(checks, toFile);
+  writeFileSync(file("report.json"), `${JSON.stringify({ tip, attempt: n, checks, toFile }, null, 2)}\n`);
   if (checks.some((c) => c.result === "out")) return TIMED_OUT;
   if (checks.some((c) => c.result !== "passed")) return 1;
 
@@ -524,6 +575,14 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
     ),
   );
   if (code !== 0) d.out(`risa land ended with exit ${code}: its words are above`);
+  else if (toFile.length) {
+    // Read now: the landing marks the row of a topic it was the last of done.
+    const under = !hotfix && d.rowOpen(topic) ? topic : null;
+    const run = (args: string[]) =>
+      spawnSync(d.risa, ["--no-pin", "backlog", ...args], { cwd: d.dir, env: d.env, encoding: "utf8" });
+    const lines = fileFindings(toFile, { branch, topic: under, run });
+    d.out(["The code reviews' small findings, as backlog items:", ...lines].join("\n"));
+  }
   return code;
 }
 
@@ -568,6 +627,17 @@ if (isMain(import.meta.url)) {
       return JSON.parse(r.stdout) as string[];
     },
     usersHotfix: (topic) => hotfixRecord(topic, main, env).users,
+    rowOpen: (topic) => {
+      try {
+        const flags = rowFlags(topic, main, env);
+        return flags.includes("builder") && !flags.includes("done");
+      } catch (e) {
+        console.error(
+          `check-and-land: ${topic}'s row can't be read (${e instanceof Error ? e.message : e}), so its findings go to the inbox`,
+        );
+        return false;
+      }
+    },
     cutOff: (branch) =>
       journalOf({ config: loadConfig({ env }).config, env, root: join(main, ".loops") }).get(branch) !== null,
     out: (line) => console.log(line),

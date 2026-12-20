@@ -57,24 +57,29 @@ describe("attempts", () => {
 });
 
 describe("the report", () => {
-  const report = (checks) =>
-    reportText({ topic: "t", tip: "a".repeat(40), attempt: 1, checks, times: [], dir: "/logs" });
+  const report = (checks, toFile) =>
+    reportText({ topic: "t", tip: "a".repeat(40), attempt: 1, checks, times: [], toFile, dir: "/logs" });
 
   it("holds a finding with its thread, the follow-ups apart, and a long message cut", () => {
     const long = Array.from({ length: 20 }, (_, i) => `line ${i}`).join("\n");
-    const text = report([
-      check("code review", {
-        result: "failed",
-        findings: [at("src/a.ts:1", long)],
-        others: [at("src/b.ts:2", "a long name", { level: "follow-up" })],
-      }),
-      check("Codex", { result: "failed", findings: [at("src/c.ts:3", "P1 off by one", { thread: "T_1" })] }),
-    ]);
+    const text = report(
+      [
+        check("code review", {
+          result: "failed",
+          findings: [at("src/a.ts:1", long)],
+        }),
+        check("Codex", {
+          result: "failed",
+          findings: [at("src/c.ts:3", "P1 off by one", { thread: "T_1" })],
+        }),
+      ],
+      [at("src/b.ts:2", "a long name", { level: "follow-up", id: "s4.2" })],
+    );
     expect(text).toContain("src/a.ts:1");
     expect(text).toContain("line 0");
     expect(text).not.toContain("line 19");
     expect(text).toContain("T_1");
-    expect(text).toContain("follow-up src/b.ts:2");
+    expect(text).toContain("s4.2 follow-up src/b.ts:2");
     expect(text).toContain("/logs");
   });
 });

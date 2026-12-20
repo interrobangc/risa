@@ -2,6 +2,7 @@
 // to fix in one list, what doesn't block, and the times of every attempt since the topic's last
 // landing. Pure: check-and-land.ts prints it and writes the run log's `land-check` events it reads.
 import type { CheckAnswer, CheckFinding } from "./check-answer.ts";
+import type { OpenFinding } from "./file-findings.ts";
 
 /** A check as it ended: its answer, or `out`, still running at the time limit. */
 export type CheckRun = Omit<CheckAnswer, "result"> & {
@@ -110,6 +111,16 @@ export function timesLines(times: CheckTime[]): string[] {
   ]);
 }
 
+/** BRANCH's own events in the run log's EVENTS since its last landing. */
+function sinceLanding(events: Record<string, any>[], branch: string): Record<string, any>[] {
+  const own = events.filter((e) => e?.branch === branch);
+  return own.slice(own.findLastIndex((e) => e.kind === "land-end" && e.landed === true) + 1);
+}
+
+/** The ids of the findings `--fixed` named on BRANCH since its last landing (`land-fixed` events). */
+export const fixedOf = (events: Record<string, any>[], branch: string): string[] =>
+  sinceLanding(events, branch).flatMap((e) => (e.kind === "land-fixed" ? (e.ids as string[]) : []));
+
 /**
  * BRANCH's attempts in the run log's EVENTS since its last landing: their checks' times, and the
  * number of the next one.
@@ -118,9 +129,7 @@ export function attemptsOf(
   events: Record<string, any>[],
   branch: string,
 ): { times: CheckTime[]; next: number } {
-  const own = events.filter((e) => e?.branch === branch);
-  const landed = own.findLastIndex((e) => e.kind === "land-end" && e.landed === true);
-  const times = own.slice(landed + 1).filter((e) => e.kind === "land-check") as unknown as CheckTime[];
+  const times = sinceLanding(events, branch).filter((e) => e.kind === "land-check") as unknown as CheckTime[];
   return { times, next: Math.max(0, ...times.map((t) => t.attempt)) + 1 };
 }
 
@@ -131,6 +140,7 @@ export function reportText({
   attempt,
   checks,
   times,
+  toFile = [],
   dir,
 }: {
   topic: string;
@@ -138,6 +148,8 @@ export function reportText({
   attempt: number;
   checks: CheckRun[];
   times: CheckTime[];
+  /** the code reviews' small findings nobody has named as fixed (file-findings.ts) */
+  toFile?: OpenFinding[];
   /** the folder holding each check's whole log */
   dir: string;
 }): string {
@@ -157,11 +169,10 @@ export function reportText({
       "To fix, all of it, then commit and run the same command again:",
       ...merged.flatMap(findingLines),
     );
-  const toFile = checks.flatMap((c) => c.others.filter((f) => f.level));
   if (toFile.length)
     lines.push(
-      "Doesn't block, yours to file:",
-      ...toFile.map((f) => `  - ${f.level} ${f.where}: ${textOf(f)}`),
+      "Doesn't block. Each becomes a backlog item once this lands, but for those you fixed: name them on the next call, --fixed <id>[,<id>…]:",
+      ...toFile.map((f) => `  - ${f.id} ${f.level} ${f.where}: ${cut(f.what)}`),
     );
   const aside = checks.flatMap((c) => c.others.filter((f) => !f.level).map((f) => ({ check: c.check, f })));
   if (aside.length)

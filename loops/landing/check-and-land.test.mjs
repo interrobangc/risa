@@ -130,7 +130,13 @@ const events = () =>
 const deps = () => ({
   ...{ dir: wt, main, env, risa: join(at, "bin/risa"), graceMs: 500 },
   ...{ reviewFile: join(at, "bin/review.mjs"), ciFile: join(at, "bin/tests.mjs") },
-  ...{ isBuilder: () => true, usersHotfix: () => false, goals: () => [], cutOff: () => false },
+  ...{
+    isBuilder: () => true,
+    usersHotfix: () => false,
+    goals: () => [],
+    rowOpen: () => true,
+    cutOff: () => false,
+  },
 });
 
 async function land(args = [], more = {}, what = "t") {
@@ -486,6 +492,53 @@ describe("a hotfix", () => {
     commit(wt, "src/lamp.txt", "steady\n");
     await fix();
     expect([...new Set(events().map((e) => e.attempt))]).toEqual([1, 2]);
+  });
+});
+
+describe("the small findings", () => {
+  /** A go recorded on the tip, with a follow-up for each of WHAT. */
+  const reviewed = (...what) =>
+    recordVerdict(env.RISA_SKEPTIC_DIR, {
+      ...{ kind: "code", verdict: "go", why: "holds up", topic: "t", tip: tip(), round: 1 },
+      findings: what.map((w, i) => ({ level: "follow-up", where: `src/two.txt:${i + 1}`, what: w })),
+    }).id;
+  const adds = () =>
+    readFileSync(join(kase, "calls"), "utf8")
+      .split("\n")
+      .filter((l) => l.startsWith("backlog add"));
+
+  it("are filed once landed, but those --fixed named on an earlier call; a refused landing files none", async () => {
+    const id = reviewed("a long name", "a stray file");
+    const ready = await land(["--stop-at-ready", "--fixed", `${id}.1`]);
+    expect(ready.code, ready.text).toBe(0);
+    expect(ready.text).toContain(`${id}.2`);
+    expect(ready.text).not.toContain(`${id}.1 `);
+    on("land", "exit 3");
+    expect((await land()).code).toBe(3);
+    expect(adds()).toEqual([]);
+    on("land", "exit 0");
+    // Named again with the same command, it is taken as before.
+    expect((await land(["--fixed", `${id}.1`])).code).toBe(0);
+    expect(adds()).toHaveLength(1);
+    expect(adds()[0]).toContain("a stray file --prd t");
+  });
+
+  it("that can't be filed leave the landing's exit code, and are named", async () => {
+    reviewed("a long name");
+    on("backlog", '[[ $2 != add ]] || { echo "the hub said no" >&2; exit 1; }');
+    const r = await land();
+    expect(r.code).toBe(0);
+    expect(r.text).toMatch(/NOT FILED \(the hub said no\).*a long name/);
+  });
+
+  it("an unknown id, and a mark that can't be kept, are refused before any work", async () => {
+    const id = reviewed("a long name");
+    const unknown = await land(["--fixed", `${id}.1,${id}.9`]);
+    expect(unknown.code).toBe(1);
+    expect(unknown.text).toContain(`${id}.9`);
+    env.RISA_RUN_LOG = at;
+    expect((await land(["--fixed", `${id}.1`])).code).toBe(1);
+    expect(calls()).not.toContain("sync");
   });
 });
 

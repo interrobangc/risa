@@ -580,6 +580,8 @@ export function usage(n: Names): string {
                               --stop-at-ready: everything but land; exit 1 a failure, 75 a check still out
     check-and-land ${n.hotfixPrefix}<name> -m "<subject>" [--wait <min>] [--stop-at-ready] [--pr]   a hotfix's, through its
                               PR; one the user started stops at ready until --pr, given on their word
+    check-and-land … --fixed <id>[,<id>…]   the small review findings you fixed, by the report's ids: once landed,
+                              every other one is filed as a backlog item
     land --queue              the project's landing queue: one line an entry, in order; or that it is empty
                               (this project lands through it); or no queue (no hub)
     land --resume <branch>    a landing cut off midway: finish it if it merged, else undo it (land again);
