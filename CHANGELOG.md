@@ -4,6 +4,12 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **A builder's landing is one command:** `risa check-and-land <topic> -m "<subject>"` syncs, makes the static checks, opens the PR, runs the code review, the GitHub tests and Codex side by side, gives one report of every failure, and lands through `risa land` once all pass. A project does nothing. (RISA-4694)
+- **Two optional hooks for it:** `hooks.landPrepare` (after the sync; what it changes is committed) and `hooks.landCheck` (beside the checks; it changes nothing), each called with the worktree and the trunk, each able to stop the landing. Set one only once every machine's installed release knows the key. (RISA-4694)
+- **`risa check` in a builder's worktree:** the full suite is refused there, since it runs on GitHub at the landing; `--by-user "<their words>"` runs it. Other topics, `--quick` and a project with no CI workflow are as before. (RISA-4694)
+
 ## v0.29.0
 
 ### Changes a project may need to act on
