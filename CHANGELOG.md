@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.34.0
+
 ### Changes a project may need to act on
 
 - **Builders are the default:** a new topic's planner writes a plan in parts and one builder session builds it, and a fix topic's next fresh run opens as a builder, with nobody marking the row: its start sets the `builder` flag. Topics already planned in slices, or running, finish in slices, and a fix topic with `lander` stays with the lander. To stay on slices, set `"builder": { "default": false }` in the project's config or in `~/.risa/machine.json` (the project's value wins), or keep one topic there with the new flag, `risa backlog prd set <topic> flags+=slices`. Turning the setting off takes no mark off: a marked topic goes back with `flags-=builder flags+=slices` while it isn't running, with `flags+=replan` when its plan is already in parts. Upgrade every machine that runs the project before its topics start, and only then set the key or `slices`: an older release refuses the key, and its `backlog doctor` fails on the flag. (RISA-4691)
