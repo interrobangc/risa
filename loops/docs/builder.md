@@ -1,6 +1,6 @@
 # Builder handbook
 
-For a builder: the one session that builds a whole topic, in `.loops/<topic>` on `prd/<topic>`. The user marks a topic so with the row flag `builder`; everything else about its session is any topic's. Your prompt holds the rules; this is what they leave out.
+For a builder: the one session that builds a whole topic, in `.loops/<topic>` on `prd/<topic>`. The row flag `builder` says so, set by the topic's start (`{{prd}} doc orchestration`); everything else about its session is any topic's. Your prompt holds the rules; this is what they leave out.
 
 ## The Status table
 
@@ -22,7 +22,7 @@ Most plans have one, and land once. A plan over about 100 changed files, or with
 
 ## A fix topic
 
-A standing fix topic whose row also has the flag `builder` is yours one batch at a time: no card, no PRD, and it never finishes.
+A standing fix topic whose row has the flag `builder` (its fresh run sets it) is yours one batch at a time: no card, no PRD, and it never finishes.
 
 - **The batch** is what fits one landing, about 100 changed files, of its waiting items, urgent first. Each taken item is one part.
 - **The table** is the one above. It replaces the empty slice table, and its parts are numbered on in the topic's one sequence with its old slices (`{{prd}} status-trim <topic> --next`); one new wave number per batch. Where the plan says slice, read part.
