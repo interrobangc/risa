@@ -31,7 +31,7 @@ Then wait: the orchestrator may send back a failure from the wave's CI run. Its 
 
 ## A builder's hand-off
 
-Only after a landing with waves left, or once the context hook says the session was compacted twice; then at the next point where the work is committed and its tests pass. Write _Status_ as above (_From the user_ first; each part's state; what is in hand, what surprised you, what is still running), save it, then `risa rotate`: the fresh session carries on from it, so say nothing after it.
+Only after a landing with waves left, or once the context hook says the session was compacted twice; then at the next point where the work is committed and its tests pass. Write _Status_ as above (_From the user_ first; each part's state; what is in hand, what surprised you, what is still running), save it, then `risa rotate`: the fresh session carries on from it, so say nothing after it. A fix topic's builder rotates after every landing, with nothing left too: the rotate closes the topic, or opens a fresh builder for the next batch.
 
 ## The backlog session's hand-off
 

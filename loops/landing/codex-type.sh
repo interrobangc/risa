@@ -4,8 +4,10 @@
 # `codexReview` in the project's and the machine's config (landing/codex-types.ts).
 # Callers set $branch and $topic; $codex_die names review.sh's own refusal (die by default).
 
-# code_row_read → code_row, once: standing (the registry row's flag), topic (no flag,
-# no registry or no row, as asks/skeptic.ts's gate reads them) or unread (code_row_why).
+# code_row_read → code_row, once: standing (the registry row's flag), builder (that flag and
+# `builder` too: a fix topic one builder builds, whose landing has a code review as a topic's
+# has, RISA-4689), topic (no flag `standing`, no registry or no row, as asks/skeptic.ts's gate
+# reads them) or unread (code_row_why).
 code_row="" code_row_why=""
 code_row_read() {
   [[ -z $code_row ]] || return 0
@@ -25,15 +27,17 @@ code_row_read() {
   fi
   rc=0
   node -e 'let r; try { r = JSON.parse(require("fs").readFileSync(0, "utf8")); } catch { process.exit(2); }
-    process.exit(Array.isArray(r?.flags) && r.flags.includes("standing") ? 0 : 1)' <<< "$out" || rc=$?
+    const has = (f) => Array.isArray(r?.flags) && r.flags.includes(f);
+    process.exit(!has("standing") ? 1 : has("builder") ? 3 : 0)' <<< "$out" || rc=$?
   case $rc in
     0) code_row=standing ;;
     1) code_row=topic ;;
+    3) code_row=builder ;;
     *) code_row=unread code_row_why="its JSON didn't parse" ;;
   esac
 }
 # codex_asked → succeeds when $branch's PR type asks Codex: a hotfix/ branch's `hotfix`, a
-# prd/ branch's `fixTopic` when its row is standing, else `topic`; sets codex_why to what
+# prd/ branch's `fixTopic` when its row is standing (a builder's too), else `topic`; sets codex_why to what
 # decided it. A row that can't be read asks when either of the two does; the row is read
 # only when they differ. The flags are read once; a config that doesn't load stops the script.
 codex_types="" codex_why=""
@@ -46,7 +50,7 @@ codex_asked() {
   elif [[ $(codex_flag topic) != "$(codex_flag fixTopic)" ]]; then
     code_row_read
     case $code_row in
-      standing) type=fixTopic ;;
+      standing | builder) type=fixTopic ;;
       unread) [[ $(codex_flag topic) == on ]] || type=fixTopic ;;
     esac
   fi

@@ -20,6 +20,16 @@ Under the table keep _From the user_ first, then what is in hand, what surprised
 
 Most plans have one, and land once. A plan over about 100 changed files, or with work that must land in pieces, has several. Build and land one wave at a time, by `{{prd}} check-and-land` (`risa:landing`, _A builder's landing_); mark its parts `landed`, fold its docs, then hand off.
 
+## A fix topic
+
+A standing fix topic whose row also has the flag `builder` is yours one batch at a time: no card, no PRD, and it never finishes.
+
+- **The batch** is what fits one landing, about 100 changed files, of its waiting items, urgent first. Each taken item is one part.
+- **The table** is the one above. It replaces the empty slice table, and its parts are numbered on in the topic's one sequence with its old slices (`{{prd}} status-trim <topic> --next`); one new wave number per batch. Where the plan says slice, read part.
+- **A stuck fix** goes back to the queue with a note of what was tried, its commits reverted, its row and section gone; the rest lands. One hard fix never holds up a batch.
+- **The code review** judges each part against its item's whole backlog text, so every `## Part` heading names its item, and the item says what the fix must do.
+- **The end** is always the same: the parts marked `landed`, `{{prd}} status-trim <topic>` (it moves them to the history and gives the table its slice header back), the plan saved, then a plain `{{prd}} rotate <topic>`. That closes the topic, its row still standing, or opens a fresh builder when enough fixes wait.
+
 ## Recovery
 
 A builder that dies is reopened with its resume steps on the same worktree and branch. What it carries on from is the commits and _Status_, so neither may be far behind the work.

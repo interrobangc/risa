@@ -54,9 +54,10 @@ const POINTER =
 /**
  * A throwaway repo with the prompt scripts copied in, and its config: the fixture
  * project's, with backlog additions holding ADDITIONS when OWN (or none at all).
- * @param {{ own: boolean, additions?: string }} opts
+ * ROWS: its PRD table's rows, topic → flags (no table without).
+ * @param {{ own: boolean, additions?: string, rows?: Record<string, string> }} opts
  */
-function project({ own, additions = ADDITIONS, env = {} }) {
+function project({ own, additions = ADDITIONS, env = {}, rows }) {
   const root = realpathSync(testTempDir("fix-topics-prompt-"));
   const config = join(root, "project");
   cpSync(FIXTURE_DIR, config, { recursive: true });
@@ -83,6 +84,15 @@ function project({ own, additions = ADDITIONS, env = {} }) {
   cpSync(join(HERE, "prompts"), join(main, "loops/prompts"), { recursive: true });
   writeFileSync(join(main, "plans/T-plan.md"), PLAN);
   writeFileSync(join(main, "plans/T-prd.md"), "# PRD: T\n");
+  if (rows)
+    writeFileSync(
+      join(main, "plans/backlog.md"),
+      `# Backlog tracker\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | ----- | ----- | --------- | ------------- |\n${Object.entries(
+        rows,
+      )
+        .map(([topic, flags]) => `| \`${topic}\` | ${flags} | — | — | notes |\n`)
+        .join("")}\n## Items\n`,
+    );
   git(root, "init", "-q", "-b", "dev", main);
   git(main, "add", ".");
   git(main, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--no-verify", "-m", "chore: init");
@@ -155,5 +165,37 @@ describe("the prd list a planner, a slice cutter or a skeptic decides on", () =>
     for (const words of lists) {
       expect(words, words.join(" ")).toContain("--fetch");
     }
+  });
+});
+
+describe("a fix topic's builder (RISA-4689)", () => {
+  it("takes a batch as parts and ends in a rotate; an unmarked one is the orchestrator's, and another topic's builder has none of it", () => {
+    const prompt = project({
+      own: false,
+      rows: { "fixes-lamp": "standing, builder", "fixes-wick": "standing", lamp: "builder" },
+    });
+    const marked = prompt("orchestrator", "fixes-lamp", "--auto");
+    expect(marked).toContain('You are the builder for "fixes-lamp"');
+    for (const said of [
+      "**This is a fix topic:**",
+      "**The batch:**",
+      "**The parts:**",
+      "status-trim fixes-lamp --next",
+    ])
+      expect(marked).toContain(said);
+    expect(marked).toContain("rotate fixes-lamp`");
+    expect(marked).not.toContain("rm fixes-lamp`");
+    expect(marked).not.toContain("claim the topic's items");
+    expect(prompt("orchestrator", "fixes-lamp", "--resume")).toContain("with none, the next batch");
+
+    const unmarked = prompt("orchestrator", "fixes-wick", "--auto");
+    expect(unmarked).toContain('You are the PRD orchestrator for "fixes-wick"');
+    expect(unmarked).not.toContain("**The batch:**");
+
+    const other = prompt("orchestrator", "lamp", "--auto");
+    expect(other).toContain('You are the builder for "lamp"');
+    expect(other).toContain("rm lamp`");
+    expect(other).not.toContain("This is a fix topic");
+    expect(other).not.toContain("rotate lamp`");
   });
 });

@@ -92,12 +92,15 @@ esac
 
 // With $CODEX_DIR set, PR #7 as Codex left it: clean.json, its clean summary on the sha in
 // clean-7, until a `pr comment` (an "@codex review") writes the head it asked about to
-// asked-7; then asked.json, Codex having reviewed that head, clean or with one open finding.
+// asked-7; then asked.json, Codex having reviewed that head, clean or with one open finding, or
+// (CREDITS) answered that it is out of credits.
 // gh fills in @SHA@ (the reviewed sha) and @HEAD@ (the PR's head).
-const codexPr = (at, finding = false) => {
+const codexPr = (at, finding = false, credits = false) => {
   const codex = { login: "chatgpt-codex-connector" };
   const state = JSON.stringify({ code_review: { commit_sha: "@SHA@", status: "completed" } });
-  const body = `<!-- codex-review-state:v1 ${state} -->`;
+  const body = credits
+    ? "You have reached your Codex usage limits for code reviews."
+    : `<!-- codex-review-state:v1 ${state} -->`;
   const bug = { author: codex, body: "P1 a bug", url: "https://example.test/t1" };
   const thread = { id: "T1", isResolved: false, isOutdated: false, path: SHARED, line: 1 };
   const pullRequest = {
@@ -475,18 +478,22 @@ wait`,
 describe("landing/land.sh in the landing queue: a sync at the head stales Codex's clean verdict (RISA-2245)", () => {
   const codexDir = () => join(root, "codex");
   /** prd/throwaway-x, Codex clean on CLEAN (its tip by default), and origin's dev moved under its file;
-   * the review land asks for then has a FINDING, or is clean. */
-  const staled = ({ clean, finding = false } = {}) => {
+   * the review land asks for then has a FINDING, meets no CREDITS, or is clean. */
+  const staled = ({ clean, finding = false, credits = false } = {}) => {
     const tip = prdBranch("throwaway-x", { [SHARED]: LINES.replace("a\n", "x\n") });
     mkdirSync(codexDir());
     writeFileSync(join(codexDir(), "clean.json"), codexPr("2026-01-01T00:00:00Z"));
-    writeFileSync(join(codexDir(), "asked.json"), codexPr("2026-01-02T00:00:00Z", finding));
+    writeFileSync(join(codexDir(), "asked.json"), codexPr("2030-01-02T00:00:00Z", finding, credits));
     writeFileSync(join(codexDir(), "clean-7"), clean ?? tip);
     toOrigin({ [SHARED]: LINES.replace("h\n", "o\n") }, "merged elsewhere");
     return tip;
   };
-  const landX = () =>
-    land(["throwaway-x", "-m", "feat(throwaway-x): t"], { CODEX_DIR: codexDir(), RISA_REVIEW_POLL: "0" });
+  const landX = (extra = {}) =>
+    land(["throwaway-x", "-m", "feat(throwaway-x): t"], {
+      CODEX_DIR: codexDir(),
+      RISA_REVIEW_POLL: "0",
+      ...extra,
+    });
   const asked = () => join(codexDir(), "asked-7");
 
   it("asks Codex to review the synced head, waits in its place, and lands on a clean verdict", () => {
@@ -511,6 +518,21 @@ describe("landing/land.sh in the landing queue: a sync at the head stales Codex'
     );
     expect(merges()).toEqual([]);
     expect(entries()).toEqual([]);
+  });
+
+  it("lands a fix topic's builder on its code review when Codex runs out of credits in that review (RISA-4689)", () => {
+    const tip = staled({ credits: true });
+    const store = join(root, "skeptic");
+    const go = { kind: "code", verdict: "go", why: "read", topic: "throwaway-x", tip, round: 1 };
+    recordVerdict(store, go);
+    const r = landX({
+      PRD_ROW: JSON.stringify({ name: "throwaway-x", flags: ["standing", "builder"] }),
+      RISA_SKEPTIC_DIR: store,
+    });
+    expect(r.status, out(r)).toBe(0);
+    expect(existsSync(asked())).toBe(true);
+    expect(r.stdout).toContain(`carried from ${tip.slice(0, 7)}`);
+    expect(merges()).toEqual(["prd/throwaway-x"]);
   });
 
   it("refuses a verdict already stale before the sync as before, asking Codex nothing", () => {

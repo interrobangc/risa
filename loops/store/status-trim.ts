@@ -26,6 +26,12 @@
 //           stays, whatever its number; the history gets them
 //           in slice order, a level deeper, under the trim's section
 //           (RISA-2546). A non-fixes plan keeps its slices.
+//         - a fixes-<cat> plan a builder ran (RISA-4689) holds parts: a table headed
+//           Part and the "## Part <n>" sections count as a slice's do, in the one
+//           numbering, and a Part row also leaves when its State says landed. A Part
+//           table with no row left gets the slice table's header back (the newest in the
+//           history, else plan-copy.ts's fixesColumns), so the next orchestrator's rows
+//           are trimmed. A non-fixes plan keeps its parts.
 //       A list right after a moved paragraph that ends in ":" moves with it.
 //       A fixes plan's slice table keeps its header and separator even when
 //       every row moves out, and a _Status_ that lost its table (a hand-written
@@ -60,7 +66,8 @@
 // Pure parts (trimStatus, nextSlice, statusBytes) take text; the CLI reads and
 // writes the files and asks git. `pnpm docs:budget` (doc-budget.mjs) warns
 // when a running topic's _Status_ passes STATUS_WARN_BYTES.
-import { branchKinds, toolCmd } from "../config/config.ts";
+import { fixesColumns } from "../../backlog/plan-copy.ts";
+import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -73,27 +80,35 @@ import { loadPrettier } from "../check-plan-format.ts";
 export const STATUS_WARN_BYTES = 6 * 1024;
 
 const STATUS = /^## Status[ \t]*\n([\s\S]*?)(?=^## |(?![\s\S]))/m;
-const SLICE_HEADING = /^#{2,4}\s+Slice\s+(\d+)\b/i;
+/** A slice's heading; with PARTS (a fixes plan's) a part's too. */
+const unitHeading = (parts: boolean) =>
+  parts ? /^#{2,4}\s+(?:Slice|Part)\s+(\d+)\b/i : /^#{2,4}\s+Slice\s+(\d+)\b/i;
 const WAVE_HEADING = /^##\s+Wave\s+(\d+)\b/i;
 /** A fixes plan's slice table columns, when neither the plan nor its history has a table. */
 export const SLICE_COLUMNS = ["Slice", "Item", "State", "Merge"];
 /** A State of a done slice with no merge SHA: only such a row leaves with its landed wave (RISA-1373). */
 const DONE = /^merged\b|\bno commits\b/i;
-const SLICE_SECTION = /^##[ \t]+Slice[ \t]+(\d+)\b/i;
+/** A part's State once its wave is in the trunk (a builder's table only, RISA-4689). */
+const PART_LANDED = /^landed\b/i;
+const unitSection = (parts: boolean) =>
+  parts ? /^##[ \t]+(?:Slice|Part)[ \t]+(\d+)\b/i : /^##[ \t]+Slice[ \t]+(\d+)\b/i;
 
 /**
  * Cut a plan's "## Slice <n>" sections whose number `goes` names out of the text.
- * A section runs to the next "## " heading outside a fence, or the end.
+ * A section runs to the next "## " heading outside a fence, or the end. With PARTS, its
+ * "## Part <n>" sections too.
  */
 export function cutSliceSections(
   text: string,
   goes: (n: number) => boolean,
+  parts = false,
 ): { text: string; sections: { n: number; text: string }[] } {
   const lines = text.split("\n");
   const sections: { n: number; text: string }[] = [];
   const kept = [];
   let cur: { n: number; lines: string[] } | null = null;
   const heads = headingsOf(lines);
+  const section = unitSection(parts);
   const close = () => {
     if (cur) sections.push({ n: cur.n, text: cur.lines.join("\n").trimEnd() });
     cur = null;
@@ -101,7 +116,7 @@ export function cutSliceSections(
   for (const [i, line] of lines.entries()) {
     if (heads[i] && /^## /.test(line)) {
       close();
-      const m = SLICE_SECTION.exec(line);
+      const m = section.exec(line);
       if (m && goes(Number(m[1]))) cur = { n: Number(m[1]), lines: [] };
     }
     if (cur) cur.lines.push(line);
@@ -178,40 +193,45 @@ const cells = (line: string) =>
     .map((c) => c.trim());
 const isTable = (b: string) => b.split("\n").every((l) => l.trim().startsWith("|"));
 const isList = (b: string) => /^\s*([-*+]|\d+\.)\s/.test(b);
-const isSliceTable = (b: string) => isTable(b) && /^slice$/i.test(cells(b.split("\n")[0])[0] ?? "");
+/** A table's first column head is `slice`, or `part` with PARTS. */
+const unitHead = (cell: string | undefined, parts: boolean) =>
+  (parts ? /^(?:slice|part)$/i : /^slice$/i).test(cell ?? "");
+const isSliceTable = (b: string, parts = false) => isTable(b) && unitHead(cells(b.split("\n")[0])[0], parts);
 /** A paragraph's bold lead ("**Hand-off (…).**" → "Hand-off (…)."), or "". */
 const leadOf = (b: string) => /^\*\*(.+?)\*\*/.exec(b)?.[1] ?? "";
 const isHandOff = (lead: string) => /\bhand-?(off|over)\b/i.test(lead);
 const isLandingMode = (lead: string) => /landing mode/i.test(lead);
 const firstSha = (cell: string) => /\b[0-9a-f]{4,40}\b/.exec(cell)?.[0] ?? null;
 
-/** Every slice number the text names: slice headings (unless rowsOnly) and rows of slice tables. */
-function sliceNumbers(text: string, rowsOnly = false) {
+/** Every slice (with PARTS, part) number the text names: headings (unless rowsOnly) and rows of their tables. */
+function sliceNumbers(text: string, parts: boolean, rowsOnly = false) {
+  const heading = unitHeading(parts);
   const out = [];
   let inTable = false;
   const lines = text.split("\n");
   const heads = headingsOf(lines);
   for (const [i, line] of lines.entries()) {
-    const h = heads[i] && SLICE_HEADING.exec(line);
+    const h = heads[i] && heading.exec(line);
     if (h && !rowsOnly) out.push(Number(h[1]));
     if (!line.trim().startsWith("|")) {
       inTable = false;
       continue;
     }
     const c = cells(line);
-    if (!inTable) inTable = /^slice$/i.test(c[0] ?? "");
+    if (!inTable) inTable = unitHead(c[0], parts);
     else if (/^\d+$/.test(c[0] ?? "")) out.push(Number(c[0]));
   }
   return out;
 }
 
-/** The next slice number: one past the highest in the plan and its history. */
-export function nextSlice(planText: string, historyText = "") {
-  return Math.max(0, ...sliceNumbers(planText), ...sliceNumbers(historyText)) + 1;
+/** The next slice number: one past the highest in the plan and its history, its PARTS' too when given. */
+export function nextSlice(planText: string, historyText = "", parts = false) {
+  return Math.max(0, ...sliceNumbers(planText, parts), ...sliceNumbers(historyText, parts)) + 1;
 }
 
-/** slice → wave, from "## Wave <n>" headings over slice headings. */
-function wavesOf(planText: string) {
+/** slice (with PARTS, part) → wave, from "## Wave <n>" headings over their headings. */
+function wavesOf(planText: string, parts: boolean) {
+  const heading = unitHeading(parts);
   const map = new Map<number | null, number>();
   let wave = null;
   const lines = planText.split("\n");
@@ -220,8 +240,8 @@ function wavesOf(planText: string) {
     if (!heads[i]) continue;
     const w = WAVE_HEADING.exec(line);
     if (w) wave = Number(w[1]);
-    else if (/^##\s/.test(line) && !SLICE_HEADING.test(line)) wave = null;
-    const s = SLICE_HEADING.exec(line);
+    else if (/^##\s/.test(line) && !heading.test(line)) wave = null;
+    const s = heading.exec(line);
     if (s && wave !== null) map.set(Number(s[1]), wave);
   }
   return map;
@@ -281,8 +301,15 @@ const joinBlocks = (kept: { text: string; list?: number }[]) =>
     )
     .join("");
 
+/** An empty table's header and separator for COLS. */
+const headerOf = (cols: string[]) => [
+  `| ${cols.join(" | ")} |`,
+  `| ${cols.map((c) => "-".repeat(c.length)).join(" | ")} |`,
+];
+
 /**
- * Trim a plan's _Status_.
+ * Trim a plan's _Status_. COLUMNS gives a fixes plan's own slice table columns (default: the
+ * project's, fixesColumns), read only when a table of parts empties with no slice table in the history.
  */
 export function trimStatus(
   planText: string,
@@ -291,7 +318,14 @@ export function trimStatus(
     historyText = "",
     isLanded = () => false,
     date = "",
-  }: { topic: string; historyText?: string; isLanded?: (sha: string) => boolean; date?: string },
+    columns = () => fixesColumns(loadConfig().config, topic),
+  }: {
+    topic: string;
+    historyText?: string;
+    isLanded?: (sha: string) => boolean;
+    date?: string;
+    columns?: () => string[];
+  },
 ): {
   plan: string;
   history: string;
@@ -339,17 +373,25 @@ export function trimStatus(
   const handOffs = leads.filter((x) => isHandOff(x.lead));
 
   // A fixes plan: landed waves and their table rows.
-  let tableIdx = fixes ? blocks.findIndex(isSliceTable) : -1;
-  // A fixes plan's _Status_ always has its table: put back an empty one a hand edit dropped.
-  const restored = fixes && tableIdx < 0;
+  let tableIdx = fixes ? blocks.findIndex((b) => isSliceTable(b, true)) : -1;
+  /** The newest slice table's header and separator in the history, never a builder's parts'. */
+  const oldHeader = () =>
+    splitBlocks(historyText)
+      .find((b) => isSliceTable(b))
+      ?.split("\n")
+      .slice(0, 2);
+  const partTable = tableIdx >= 0 && !isSliceTable(blocks[tableIdx]);
+  /** A builder's table with no part left is a slice table again, for the next orchestrator. */
+  const sliceHeader = () => (oldHeader() ?? headerOf(columns())).join("\n");
+  // A fixes plan's _Status_ always has its table: put back an empty one a hand edit dropped,
+  // or one whose parts were all taken out by hand.
+  let restored = fixes && tableIdx < 0;
   if (restored) {
-    const old = splitBlocks(historyText).find(isSliceTable)?.split("\n").slice(0, 2);
-    const cols = old ?? [
-      `| ${SLICE_COLUMNS.join(" | ")} |`,
-      `| ${SLICE_COLUMNS.map((c) => "-".repeat(c.length)).join(" | ")} |`,
-    ];
-    tableIdx = blocks.push(cols.join("\n")) - 1;
+    tableIdx = blocks.push((oldHeader() ?? headerOf(SLICE_COLUMNS)).join("\n")) - 1;
     listOf.push(undefined);
+  } else if (partTable && blocks[tableIdx].split("\n").length <= 2) {
+    blocks[tableIdx] = sliceHeader();
+    restored = true;
   }
   let movedRows: string[] = [];
   /** Slice numbers of the rows that stay in the table, and of those this trim moves. */
@@ -364,7 +406,7 @@ export function trimStatus(
     const stateCol = head.findIndex((c) => /^state$/i.test(c));
     const mergeCol = head.findIndex((c) => /^merge/i.test(c));
     const waveCol = head.findIndex((c) => /^wave$/i.test(c));
-    const waveOf = wavesOf(planText);
+    const waveOf = wavesOf(planText, true);
     const rows = lines.slice(2).map((line) => {
       const c = cells(line);
       const slice = /^\d+$/.test(c[0] ?? "") ? Number(c[0]) : null;
@@ -385,20 +427,22 @@ export function trimStatus(
       later ||= own;
     }
     landedWaves = [...landed].sort((a, b) => a - b);
+    const done = (state: string) => DONE.test(state) || (partTable && PART_LANDED.test(state));
     const goes = (r: (typeof rows)[number]) =>
-      r.slice !== null && r.wave !== null && landed.has(r.wave) && (r.sha ? r.landed : DONE.test(r.state));
+      r.slice !== null && r.wave !== null && landed.has(r.wave) && (r.sha ? r.landed : done(r.state));
     movedRows = rows.filter(goes).map((r) => r.line);
     goneRows = rows.filter(goes).map((r) => r.slice as number);
     stayRows = rows.filter((r) => r.slice !== null && !goes(r)).map((r) => r.slice as number);
+    const kept = rows.filter((r) => !goes(r)).map((r) => r.line);
     if (movedRows.length)
-      blocks[tableIdx] = [...header, ...rows.filter((r) => !goes(r)).map((r) => r.line)].join("\n");
+      blocks[tableIdx] = partTable && !kept.length ? sliceHeader() : [...header, ...kept].join("\n");
   }
   // The one kept is the newest: a landed wave's paragraph ranks by the wave it leads with,
   // so "Wave 84 landed" outranks "Wave 83 … hand-off … wave 84 next" (RISA-1454).
   // A wave is landed at or below the highest landed one, this trim's or one whose rows an
   // earlier trim moved (the history tables' Wave cells; RISA-1950).
   const historyWaves = splitBlocks(historyText)
-    .filter(isSliceTable)
+    .filter((b) => isSliceTable(b, true))
     .flatMap((t) => {
       const lines = t.split("\n");
       const col = cells(lines[0]).findIndex((c) => /^wave$/i.test(c));
@@ -435,9 +479,9 @@ export function trimStatus(
   // earlier trim (a row of the history's tables). A slice with no row anywhere is planned and
   // unstarted, whatever its number: waves take slices out of order.
   const tail = planText.slice(at.end).replace(/^\n+/, "");
-  const landedRows = new Set([...goneRows, ...(fixes ? sliceNumbers(historyText, true) : [])]);
+  const landedRows = new Set([...goneRows, ...(fixes ? sliceNumbers(historyText, true, true) : [])]);
   const cut = fixes
-    ? cutSliceSections(tail, (n) => landedRows.has(n) && !stayRows.includes(n))
+    ? cutSliceSections(tail, (n) => landedRows.has(n) && !stayRows.includes(n), true)
     : { text: tail, sections: [] };
 
   if (!moved.size && !movedRows.length && !cut.sections.length) {
@@ -691,7 +735,7 @@ export async function main(
   const planText = readFileSync(planFile, "utf8");
   const historyText = existsSync(historyFile) ? readFileSync(historyFile, "utf8") : "";
   if (next) {
-    out(String(nextSlice(planText, historyText)));
+    out(String(nextSlice(planText, historyText, topic.startsWith("fixes-"))));
     return 0;
   }
   if (!statusAt(planText)) {
@@ -711,6 +755,7 @@ export async function main(
     dry,
     out,
     findPrettier,
+    columns: () => fixesColumns(config ?? loadConfig().config, topic),
   });
   budgetNote(repo, { trunk: base ?? trunk, ref: base ?? budgetRef(repo, trunk) }, env, out);
   return code;
@@ -730,6 +775,7 @@ async function trim(
     dry,
     out,
     findPrettier,
+    columns,
   }: {
     repo: string;
     planFile: string;
@@ -741,9 +787,10 @@ async function trim(
     dry: boolean;
     out: (line: string) => void;
     findPrettier: (repo: string) => Promise<any>;
+    columns: () => string[];
   },
 ) {
-  const r = trimStatus(planText, { topic, historyText, isLanded: landedIn(repo, refs), date });
+  const r = trimStatus(planText, { topic, historyText, isLanded: landedIn(repo, refs), date, columns });
   const before = statusBytes(planText);
   if (!r.paragraphs && !r.rows && !r.slices && !r.restored) {
     out(`status-trim: nothing to move; _Status_ is ${kb(before)}`);

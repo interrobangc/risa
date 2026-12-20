@@ -311,6 +311,13 @@ export function tailOf(
   return { kind, landing, commits, files };
 }
 
+/** Whether TOPIC's prd branch in MAIN holds code the trunk lacks (tailOf: `code`, or nothing landed yet). */
+export const holdsCode = (main: string, topic: string) => {
+  const kinds = branchKinds();
+  const { kind } = tailOf(main, kinds.branch("prd", topic), kinds.trunk, topic);
+  return kind === "code" || kind === "unlanded";
+};
+
 /**
  * Whether any landing of the branch brought the trunk something other than
  * Markdown (isMarkdownDoc): its work, not just its plan.

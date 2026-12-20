@@ -384,13 +384,21 @@ function storeTexts(config: Config, topic: string, env: Env | undefined): Texts 
 }
 
 /**
+ * The columns of a standing fixes topic's slice table: the skeleton's, which the trim
+ * (loops/store/status-trim.ts) puts back once a builder's parts have left the table.
+ */
+export function fixesColumns(config: Config, topic: string): string[] {
+  const merge = `Merge into \`${config.branches?.prefixes?.prd ?? "prd/"}${topic}\``;
+  return ["Slice", "Wave", "Item", "Model", "State", merge];
+}
+
+/**
  * A standing fixes topic's plan skeleton (the one place it is written): its title, a
  * _Status_ with _From the user_, the landing mode and an empty slice table (header and
  * separator), and _How to run this plan_. CONFIG is a valid config.
  */
 export function fixesPlan(config: Config, topic: string): string {
-  const merge = `Merge into \`${config.branches?.prefixes?.prd ?? "prd/"}${topic}\``;
-  const cols = ["Slice", "Wave", "Item", "Model", "State", merge];
+  const cols = fixesColumns(config, topic);
   return `# Plan: ${topic}
 
 > A standing fix topic: no PRD, this plan is the whole spec. One slice per backlog item, appended at each wave boundary.

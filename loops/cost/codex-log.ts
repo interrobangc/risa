@@ -28,7 +28,9 @@
 //       { used_percent (0-100), window_minutes (300: the 5-hour, 10080: the weekly),
 //       resets_at (Unix seconds) }. limit_id "codex" (or none, in older logs) is Codex's
 //       own plan limit; another id is a separately metered one and is skipped.
-//     other types (response_item, compacted, …) are skipped.
+//     type "response_item", payload.type "message", role "user": payload { content:
+//       [{ type: "input_text", text }] }: the project's instructions, then the prompt
+//     other types (compacted, …) are skipped.
 //
 // OpenAI counts cached input inside input_tokens and reasoning inside output_tokens; a
 // row here keeps them apart: input is the uncached input, output excludes reasoning, so
@@ -51,7 +53,9 @@ export type CodexTurn = {
 
 /**
  * A parsed Codex log; branch is the git branch its session started on; size is the last
- * turn's input with cached input (null with no turn).
+ * turn's input with cached input (null with no turn); prompt is the text of the user messages
+ * before the first turn (the project's instructions come first among them), "" for none; start
+ * is the first line's time.
  */
 export type CodexLog = {
   sessionId: string | null;
@@ -59,6 +63,8 @@ export type CodexLog = {
   branch: string | null;
   model: string | null;
   size: number | null;
+  prompt: string;
+  start: string | null;
   turns: CodexTurn[];
 };
 
@@ -96,7 +102,7 @@ export function isCodexLog(text: string): boolean {
   return first?.type === "session_meta" && typeof first.payload?.id === "string";
 }
 
-/** TEXT (a Codex log) as its session id, working folder, git branch, model, size and turns. */
+/** TEXT (a Codex log) as its session id, working folder, git branch, model, size, prompt, start and turns. */
 export function parseCodexLog(text: string): CodexLog {
   let sessionId: string | null = null;
   let cwd: string | null = null;
@@ -105,8 +111,11 @@ export function parseCodexLog(text: string): CodexLog {
   let lastTotal: string | null = null;
   const turns: CodexTurn[] = [];
   let size: number | null = null;
+  let start: string | null = null;
+  const said: string[] = [];
   for (const row of rows(text)) {
     const p = row.payload;
+    start ??= Number.isFinite(Date.parse(row.timestamp)) ? new Date(row.timestamp).toISOString() : null;
     if (!p || typeof p !== "object") continue;
     if (row.type === "session_meta") {
       sessionId ??= str(p.id);
@@ -115,6 +124,9 @@ export function parseCodexLog(text: string): CodexLog {
     } else if (row.type === "turn_context") {
       model = str(p.model) ?? model;
       cwd ??= str(p.cwd);
+    } else if (row.type === "response_item" && p.type === "message" && p.role === "user") {
+      if (!turns.length && Array.isArray(p.content))
+        said.push(...p.content.flatMap((c: { text?: unknown } | null) => str(c?.text) ?? []));
     } else if (row.type === "event_msg" && p.type === "token_count") {
       const last: Usage | undefined = p.info?.last_token_usage;
       if (!last || typeof last !== "object") continue;
@@ -134,7 +146,7 @@ export function parseCodexLog(text: string): CodexLog {
       size = Math.max(n(last.input_tokens), cachedInput);
     }
   }
-  return { sessionId, cwd, branch, model, size, turns };
+  return { sessionId, cwd, branch, model, size, prompt: said.join("\n"), start, turns };
 }
 
 /** One limit window as of the newest log line that carried it: percent used, reset (ISO or null). */

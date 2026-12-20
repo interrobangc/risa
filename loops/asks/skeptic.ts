@@ -27,7 +27,9 @@
 //                                                          merged slices' sections whole (else all), git diff --stat <trunk>...<tip>
 //                                                          (<last go's tip>...<tip> past an unlanded go,
 //                                                          the merged slices then only those since it);
-//                                                          a plan in parts: the parts this landing brings
+//                                                          a plan in parts: the parts this landing brings,
+//                                                          and, with no PRD (a fix topic's builder), the
+//                                                          backlog items they name in the card's place
 //   brief plan … --earlier <file>                          pass 2: pass 1's redesign and its answer
 //   brief … --parts                                        the brief's parts as JSON (briefParts: each
 //                                                          part's name and what it chose, no text)
@@ -78,6 +80,7 @@ import {
 import { briefParts, codeParts, codeSlices, joinParts, planChecklist } from "./skeptic-briefs.ts";
 import { formatMove, moveSkeptics } from "./skeptic-move.ts";
 import { runSkeptic } from "./skeptic-run.ts";
+import type { ItemText } from "./skeptic-briefs.ts";
 import type { Finding } from "./skeptics.ts";
 
 const fail: (msg: string) => never = ((msg: string) => {
@@ -341,6 +344,28 @@ const briefSlices = (topic: string, tip: string) => {
 };
 
 /**
+ * The backlog items the parts PLAN's landing brings name in their headings (codeParts), each as
+ * `backlog show` prints it now, or why it can't be read: what a builder's fixes are judged
+ * against where there is no PRD (RISA-4689). None for a plan of slices.
+ */
+async function partItems(plan: string | null): Promise<ItemText[]> {
+  const parts = codeParts(plan);
+  if (!parts) return [];
+  const { subjectIds } = await import("../../backlog/format.ts");
+  const ids = [...new Set(parts.shown.flatMap((p) => subjectIds(p.heading)))];
+  return ids.map((id) => {
+    const r = spawnSync(process.execPath, [BACKLOG, "show", id], {
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    if (r.status === 0 && r.stdout.trim()) return { id, text: r.stdout };
+    const why = (r.stderr || r.error?.message || `exit ${r.status}`).trim().split("\n")[0]!;
+    console.error(`${toolCmd.prd}: the brief goes without ${id}'s text: ${why}`);
+    return { id, why };
+  });
+}
+
+/**
  * A code brief's own part: the round checked against the tip's, a third round-2 refused,
  * and the diff's --stat from the trunk (the local trunk branch, else its origin copy).
  * A PLAN in parts starts past the newest reviewed tip, one with blockers too, and its --stat
@@ -402,7 +427,7 @@ function commandments(config: Record<string, any>, root: string) {
   }
 }
 
-function brief(argv: string[]) {
+async function brief(argv: string[]) {
   const { opts, rest } = parse(argv, ["evidence", "topic", "earlier", "tip", "round"], ["parts"]);
   if (rest.length !== 1)
     fail(
@@ -429,13 +454,20 @@ function brief(argv: string[]) {
   const { config, root } = loadConfig();
   // A code review's slice or part sections are the reviewed tip's (a repo topic's plan amended on its branch).
   const planText = rest[0] === "code" && opts.topic ? planOf(opts.topic, "plan", opts.tip) : null;
-  const code = rest[0] === "code" ? codePart(opts, config, planText) : undefined;
+  const prd =
+    (rest[0] === "plan" || rest[0] === "code") && opts.topic
+      ? (prdHere(opts.topic, config) ?? planOf(opts.topic, "prd"))
+      : null;
+  const code =
+    rest[0] === "code"
+      ? { ...codePart(opts, config, planText), items: prd === null ? await partItems(planText) : [] }
+      : undefined;
   const plan =
     (rest[0] === "plan" || rest[0] === "code") && opts.topic
       ? {
           topic: opts.topic,
           text: planText,
-          prd: prdHere(opts.topic, config) ?? planOf(opts.topic, "prd"),
+          prd,
           parts: rest[0] === "plan" && isBuilder(opts.topic),
         }
       : opts.topic
@@ -474,7 +506,7 @@ function checklist(argv: string[]) {
 const [cmd, ...argv] = process.argv.slice(2);
 try {
   if (cmd === "record") record(argv);
-  else if (cmd === "brief") brief(argv);
+  else if (cmd === "brief") await brief(argv);
   else if (cmd === "run") await run(argv);
   else if (cmd === "list") list(argv);
   else if (cmd === "move") move(argv);

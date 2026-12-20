@@ -25,6 +25,9 @@ elif [[ -n $prd_file ]] && grep -q '^## Card[[:space:]]*$' "$prd_file"; then
 else
   section no-card
 fi
+# A fix topic's builder (RISA-4689) takes a batch of its waiting items as parts and ends in a
+# rotate; the section fixes-builder replaces the lines on a topic that finishes.
+[[ $topic != fixes-* ]] || section fixes-builder
 prefs_section
 [[ -z $store_topic ]] || switch store-topic
 fill bye_checks "$(role_doc builder)"

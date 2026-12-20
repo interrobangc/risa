@@ -229,6 +229,7 @@ export type PickAsk = {
  * selfEnds: each self-ended prd session's topic as it was at its end (selfEndMemory);
  * waveGo: each fixes topic's go to start or cut a wave below the wave minimum (wave-min.ts);
  * urgentItems: the urgent topic's triaged and in-progress items with their notes (urgent-hotfix.ts);
+ * unlanded: the fix topics one builder builds whose branch holds code not landed (RISA-4689);
  * waited: item id → the live declared wait that names it (waitedItems, RISA-1972)
  */
 export type PickFacts = {
@@ -251,6 +252,7 @@ export type PickFacts = {
   /** Why a kind (`prd`, `plan`, `hotfix`) can't open on Claude: its account is logged out (login-check.ts). */
   loginHeld?: Record<string, string>;
   landed?: Record<string, { sha: string }>;
+  unlanded?: string[];
   work?: { on: boolean; why: string };
   parked?: Record<string, StandingRun>;
   selfEnds?: Record<string, SelfEnd>;
@@ -778,17 +780,18 @@ export function pick(facts: PickFacts): Pick {
   const reasons: Reason[] = [];
   let reopen: Pick | null = null;
 
-  /** Whether TOPIC has a slice worktree. */
-  const hasSlice = (topic: string): boolean =>
+  /** Whether TOPIC has work in flight that its items don't show: a slice worktree, or a builder's unlanded code. */
+  const inFlight = (topic: string): boolean =>
+    !!facts.unlanded?.includes(topic) ||
     (facts.worktrees ?? []).some((w) => branchKinds().sliceOf(w.branch)?.topic === topic);
   const standing = (r: PickRow | undefined): boolean => flags(r).includes("standing");
   const urgent = (r: PickRow): boolean => r.topic === URGENT_TOPIC;
   // A standing row's waiting items the project files in another topic, with no go: none is its work (RISA-4233).
   const redirected = (r: PickRow): number =>
     standing(r) && !urgent(r) && r.redirect && !entryOf(facts.waveGo, r.topic) ? (r.waiting ?? 0) : 0;
-  // A standing row with no item of its own open (triaged or in-progress) and no slice worktree: nothing to reopen for.
+  // A standing row with no item of its own open (triaged or in-progress) and nothing in flight: nothing to reopen for.
   const idleStanding = (r: PickRow | undefined): boolean =>
-    !!r && standing(r) && (r.open ?? r.waiting ?? 0) - redirected(r) <= 0 && !hasSlice(r.topic);
+    !!r && standing(r) && (r.open ?? r.waiting ?? 0) - redirected(r) <= 0 && !inFlight(r.topic);
   // A planned row's start is judged by its CLI's drain: the urgent topic's, while a lone urgent item
   // waits, is a hotfix (on Claude), not an orchestrator's start.
   const startKind = (r: PickRow): DrainKind => (urgent(r) && loneUrgent(facts) ? "hotfix" : "prd");
@@ -886,14 +889,14 @@ export function pick(facts: PickFacts): Pick {
       s.selfEnded &&
       row &&
       standing(row) &&
-      !hasSlice(w.topic) &&
+      !inFlight(w.topic) &&
       !entryOf(facts.waveGo, w.topic) &&
       selfEndBlock(row, facts.selfEnds?.[w.session], running, facts.waited)
     )
       why = staysDown(
         `${what} ended itself with nothing sliceable: not reopened or counted until new work appears (${toolCmd.prd} rm ${w.name} frees its lane)`,
       );
-    else if (w.kind === "prd" && s.selfEnded && row && standing(row) && !hasSlice(w.topic) && short(row))
+    else if (w.kind === "prd" && s.selfEnded && row && standing(row) && !inFlight(w.topic) && short(row))
       // A self-ended standing orchestrator's reopen is its topic's start (RISA-2759): under the wave
       // minimum with no go it stays down, whatever came or went since its end.
       why = staysDown(

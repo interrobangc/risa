@@ -59,6 +59,8 @@ describe("parseCodexLog", () => {
       branch: "slice/demo/1",
       model: "gpt-5.2",
       size: 5000,
+      prompt: "",
+      start: "2026-12-01T10:00:00.000Z",
       turns: [
         {
           at: "2026-12-01T10:00:05.000Z",

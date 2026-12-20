@@ -47,6 +47,18 @@ const codexClean = (sha) => ({
   ]),
 });
 
+// Codex's latest word is that it is out of credits.
+const NO_CREDITS = {
+  PR_COMMENTS: JSON.stringify([
+    {
+      author: { login: "chatgpt-codex-connector" },
+      body: "You have reached your Codex usage limits for code reviews.",
+      createdAt: "2030-01-01T00:00:00Z",
+      updatedAt: "2030-01-01T00:00:00Z",
+    },
+  ]),
+};
+
 /** The env of a machine config in ROOT with CODEXREVIEW (RISA-4567). */
 const machine = (root, codexReview) => {
   const file = join(root, "machine.json");
@@ -427,6 +439,44 @@ process.exit(Number(process.env.STUB_RC));
     expect(r.stderr).toContain("Codex's verdict on PR #7 isn't clean");
   });
 
+  // A fix topic one builder builds is gated as a topic is, and asks Codex as a fix topic does.
+  describe("a fix topic's builder (RISA-4689)", () => {
+    const BUILDER = { PRD_ROW: JSON.stringify({ name: TOPIC, flags: ["standing", "builder"] }) };
+
+    it("refuses with no code review for the tip, and lands on a go", TWO_LANDINGS, async (context) => {
+      const { expect, tipOf, record, landOn, refused } = gate(context);
+      refused(await landOn([], BUILDER));
+      record("go", tipOf());
+      const r = await landOn([], BUILDER);
+      expect(passed(r), out(r)).toBe(true);
+      expect(r.stdout).toContain(`code review: go on ${tipOf().slice(0, 7)}`);
+    });
+
+    it("still needs Codex's clean verdict beside its go", async (context) => {
+      const { expect, git, tipOf, record, landOn } = gate(context);
+      record("go", tipOf());
+      const r = await landOn([], { ...BUILDER, ...codexClean(git("rev-parse", "dev")) });
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain("Codex's verdict on PR #7 isn't clean");
+    });
+
+    it("lands on its go alone, with no --no-review, when fixTopic is off", async (context) => {
+      const { expect, root, tipOf, record, landOn } = gate(context);
+      record("go", tipOf());
+      const r = await landOn([], { ...BUILDER, PR_COMMENTS: "[]", ...machine(root, { fixTopic: false }) });
+      expect(passed(r), out(r)).toBe(true);
+      expect(r.stdout).toContain("codex: not asked (turned off by codexReview.fixTopic");
+    });
+
+    it("lands on its go alone, with no --no-review, when Codex is out of credits", async (context) => {
+      const { expect, tipOf, record, landOn } = gate(context);
+      record("go", tipOf());
+      const r = await landOn([], { ...BUILDER, ...NO_CREDITS });
+      expect(passed(r), out(r)).toBe(true);
+      expect(r.stdout).toContain("landing on its code review alone");
+    });
+  });
+
   // RISA-4567: which types wait for Codex is `codexReview`'s, every one by default.
   describe("the codexReview setting", () => {
     const STANDING = { PRD_ROW: JSON.stringify({ name: TOPIC, flags: ["standing"] }) };
@@ -447,16 +497,7 @@ process.exit(Number(process.env.STUB_RC));
     it("a topic wave lands on its go alone when Codex is out of credits", async (context) => {
       const { expect, tipOf, record, landOn } = gate(context);
       record("go", tipOf());
-      const r = await landOn([], {
-        PR_COMMENTS: JSON.stringify([
-          {
-            author: { login: "chatgpt-codex-connector" },
-            body: "You have reached your Codex usage limits for code reviews.",
-            createdAt: "2030-01-01T00:00:00Z",
-            updatedAt: "2030-01-01T00:00:00Z",
-          },
-        ]),
-      });
+      const r = await landOn([], NO_CREDITS);
       expect(passed(r), out(r)).toBe(true);
       expect(r.stdout).toContain("landing on its code review alone");
     });

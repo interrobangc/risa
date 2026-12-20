@@ -34,7 +34,11 @@ type CodeInput = {
   mergeSubjects?: string[] | null;
   rerun?: (n: number) => string | null;
   hot?: RunningHot;
+  items?: ItemText[];
 };
+
+/** A backlog item a part names: its text as `backlog show` prints it, or why it can't be read. */
+export type ItemText = { id: string } & ({ text: string } | { why: string });
 
 /** A brief's input (skepticBrief's). */
 type BriefInput = {
@@ -146,22 +150,39 @@ function capHints(evidence: string): { text: string; hints: number; dropped: num
 /**
  * A plan brief's card block (card-gate): the PRD's \`## Card\` section as the tool wrote it
  * (card-section.ts) and the send-back line, or the line saying it has none and when that is right.
- * Its `card`: the card's state ("answered", "not waited"), or "none".
+ * Its `card`: the card's state ("answered", "not waited"), or "none". With ITEMS (a code brief of a
+ * fix topic's builder, RISA-4689) their texts stand where the card would: its `items` and, of them, `unread`.
  * @param topic @param prd the topic's PRD text
  */
-function cardBlock(topic: string, prd: string | null | undefined, kind = "plan", parts = false): BriefPart {
+function cardBlock(
+  topic: string,
+  prd: string | null | undefined,
+  kind = "plan",
+  parts = false,
+  items: ItemText[] = [],
+): BriefPart {
   const card = prd ? readCard(prd) : null;
   const on = [
     ...(card ? ["carded"] : []),
     ...(kind === "code" ? ["code"] : []),
     ...(parts ? ["parts"] : []),
     ...(prd && /^## Card\s*$/m.test(prd) ? ["unreadable"] : []),
+    ...(items.length ? ["items"] : []),
   ];
+  const texts = items.map((it) =>
+    "text" in it
+      ? brief("item", { id: it.id, item_text: it.text.trim() })
+      : brief("item-unread", { id: it.id, why: it.why, backlog: toolCmd.backlog }),
+  );
   const values = {
     topic,
     ...(card ? { card_section: cardSection(card, { unwaited: card.state === "not waited" }) } : {}),
+    ...(items.length ? { item_texts: texts.join("\n\n") } : {}),
   };
-  return { part: "card", card: card?.state ?? "none", text: `\n${brief("card", values, on)}\n` };
+  const named = items.length
+    ? { items: items.map((it) => it.id), unread: items.filter((it) => "why" in it).map((it) => it.id) }
+    : {};
+  return { part: "card", card: card?.state ?? "none", ...named, text: `\n${brief("card", values, on)}\n` };
 }
 
 /**
@@ -253,6 +274,8 @@ export const joinParts = (parts: BriefPart[]) => parts.map((p) => p.text).join("
  *     tip, when set: codeBriefBase; for a plan in parts the last review's, `fromBlockers` when that
  *     found blockers: codeReviewedBelow) and the subjects of
  *     the merges in trunk..tip (the slices the brief inlines, RISA-2808; null: git couldn't read them)
+ *   code.items: for a plan in parts with no PRD, the backlog items the brought parts name, each with
+ *     its text or why it can't be read; they stand where the card would
  *   principles: the merged commandments (a plan or code brief's), or a note naming what was missing
  */
 export function skepticBrief(kind: Kind, input: BriefInput) {
@@ -418,7 +441,7 @@ function codeBriefParts({
       round: code.round,
       text: `${brief("job", { job: JOB.code(rules, { plan, code }) })}\n`,
     },
-    cardBlock(plan.topic, plan.prd, "code", parts !== null),
+    cardBlock(plan.topic, plan.prd, "code", parts !== null, code.items),
     codeSliceRules(rules, code.hot),
     parts
       ? {
