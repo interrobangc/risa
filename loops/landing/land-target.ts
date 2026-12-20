@@ -1,0 +1,46 @@
+// What a landing is of (landing-call-1): a topic's branch or a hotfix's, worked out once, with
+// the names its steps know it by. A hotfix is told by its branch, never by a name that starts
+// "hotfix-": a topic may have one. `risa check-and-land` (check-and-land.ts) and the skeptic's
+// command line (asks/skeptic.ts) read it.
+import { branchKinds, type loadConfig } from "../config/config.ts";
+import { readRecord, sessionsDirOf } from "../sessions/sessions.ts";
+
+type Config = ReturnType<typeof loadConfig>["config"];
+
+export type LandTarget = {
+  branch: string;
+  /** its worktree's folder under `.loops`, its session's record and the topic its reviews are recorded under */
+  topic: string;
+  /** what `risa pr`, `review` and `land` are given */
+  name: string;
+  hotfix: boolean;
+};
+
+/** The hotfix BRANCH is, or null for any other branch. Its topic is land.sh's `code_topic`. */
+export function hotfixOf(branch: string | null | undefined, config: Config): LandTarget | null {
+  const name = branchKinds(config).nameOf(branch, "hotfix");
+  if (!branch || !name) return null;
+  return { branch, topic: `hotfix-${name.replaceAll("/", "-")}`, name: branch, hotfix: true };
+}
+
+/** The target GIVEN names: a hotfix's branch, else a topic. */
+export const landTarget = (given: string, config: Config): LandTarget =>
+  hotfixOf(given, config) ?? {
+    branch: branchKinds(config).branch("prd", given),
+    topic: given,
+    name: given,
+    hotfix: false,
+  };
+
+/**
+ * What hotfix TOPIC's session record in MAIN says: its backlog `item` ("" with none) and whether
+ * the user started it. With no record, or no starter in it, it is the user's, as land.sh reads it.
+ */
+export function hotfixRecord(
+  topic: string,
+  main: string,
+  env: NodeJS.ProcessEnv = process.env,
+): { item: string; users: boolean } {
+  const record = readRecord(env.RISA_SESSIONS_DIR || sessionsDirOf(main), topic);
+  return { item: String(record?.item ?? ""), users: !record?.by || record.by === "user" };
+}

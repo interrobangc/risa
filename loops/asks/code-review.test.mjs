@@ -42,7 +42,7 @@ beforeAll(() => {
   git(r, "config", "commit.gpgsign", "false");
   writeFileSync(
     join(r, "plans/backlog.md"),
-    "# Backlog tracker\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | ----- | ----- | --------- | ------------- |\n| `t` | builder | — | — | notes |\n\n## Items\n",
+    "# Backlog tracker\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | ----- | ----- | --------- | ------------- |\n| `t` | builder | — | — | notes |\n\n## Items\n\n### B-7 · bug · The lamp\n\n- status: ready\n- prd: t\n\nLAMP-ITEM\n",
   );
   writeFileSync(
     join(r, "plans/t-plan.md"),
@@ -85,7 +85,7 @@ const reviewer = () => (existsSync(argvFile()) ? JSON.parse(readFileSync(argvFil
 const given = (name) => readFileSync(join(at, "files", `code-review${name}`), "utf8");
 
 let calls = 0;
-function review(answer, { minutes = "2", env = {} } = {}) {
+function review(answer, { minutes = "2", env = {}, topic = "t" } = {}) {
   writeFileSync(argvFile(), "null");
   const out = join(at, `answer-${++calls}.json`);
   const inherited = { ...process.env };
@@ -93,7 +93,7 @@ function review(answer, { minutes = "2", env = {} } = {}) {
   const r = runGroup(
     process.execPath,
     [
-      ...[REVIEW, "t", "--tip", tip(), "--dir", join(at, "files"), "--main", repo],
+      ...[REVIEW, topic, "--tip", tip(), "--dir", join(at, "files"), "--main", repo],
       ...["--answer", out, "--minutes", minutes],
     ],
     {
@@ -116,7 +116,7 @@ function review(answer, { minutes = "2", env = {} } = {}) {
   expect(r.status, r.stderr).toBe(0);
   return JSON.parse(readFileSync(out, "utf8"));
 }
-const records = () => listRecords(store(), { topic: "t" });
+const records = (topic = "t") => listRecords(store(), { topic });
 
 describe("a first review", () => {
   it("records a go for the tip with every finding, on the read-only reviewer and Opus", () => {
@@ -211,6 +211,55 @@ describe("after blockers", () => {
     const over = review("go\nnever asked\n");
     expect(reviewer()).toBeNull();
     expect(over).toMatchObject({ result: "failed", note: NO_ROUND_4 });
+  });
+});
+
+describe("a hotfix's review", () => {
+  const topic = "hotfix-lamp";
+  const lamp = (file, text, subject) => {
+    writeFileSync(join(repo, file), text);
+    git(repo, "add", file);
+    git(repo, "commit", "-q", "-m", subject);
+    return tip();
+  };
+  /** The hotfix's session record, its item ITEM. */
+  const started = (item) => {
+    mkdirSync(join(repo, ".loops/.sessions"), { recursive: true });
+    writeFileSync(join(repo, ".loops/.sessions/hotfix-lamp.json"), JSON.stringify({ by: "agent", item }));
+  };
+  const env = { RISA_SESSIONS_DIR: "" };
+  beforeEach(() => git(repo, "checkout", "-q", "-b", "hotfix/lamp", "dev"));
+
+  it.each([
+    ["its session's item", "B-7", "fix(lamp): it stays on"],
+    ["the item a commit names", "", "fix(lamp): it stays on (B-7)"],
+  ])("is recorded under its worktree's name and judged against %s", (_, item, subject) => {
+    if (item) started(item);
+    lamp("src/lamp.txt", "on\n", subject);
+    expect(review("go\nholds up\n", { topic, env })).toMatchObject({ result: "passed", round: 1 });
+    expect(records(topic)).toMatchObject([{ verdict: "go", tip: tip(), round: 1 }]);
+    expect(given("-brief.md")).toContain("LAMP-ITEM");
+    expect(given("-brief.md")).not.toContain("## The plan's");
+  });
+
+  it("with no item is judged against its commits' messages", () => {
+    lamp("src/lamp.txt", "on\n", "fix(lamp): THE-LAMP-STAYS-ON");
+    review("go\nholds up\n", { topic, env });
+    expect(given("-brief.md")).toContain("THE-LAMP-STAYS-ON");
+  });
+
+  it("after blockers reads only the fix, and takes a blocker with no slice", () => {
+    lamp("src/lamp.txt", "on\n", "fix(lamp): on");
+    const blocked = "blockers\nit flickers\nblocker src/lamp.txt:1 it flickers\n";
+    expect(review(blocked, { topic, env }).result).toBe("failed");
+    lamp("src/fix.txt", "steady\n", "fix(lamp): steady");
+    expect(review("go\nfixed\n", { topic, env })).toMatchObject({ result: "passed", round: 2 });
+    expect(records(topic).map((r) => r.verdict)).toEqual(["blockers", "go"]);
+    const stat = given("-brief.md").split("## The diff")[1].split("\n## ")[0];
+    for (const text of [given(".diff"), stat]) {
+      expect(text).toContain("fix.txt");
+      expect(text).not.toContain("lamp.txt");
+    }
   });
 });
 

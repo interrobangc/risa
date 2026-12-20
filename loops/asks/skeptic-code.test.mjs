@@ -470,6 +470,20 @@ describe("rounds and the brief, in a repo", () => {
     expect(of("t").out).not.toContain("ITEM-TEXT");
   });
 
+  it("a topic named like a hotfix is briefed from its plan: the branch tells one, not the name", () => {
+    git("checkout", "-q", "-b", "prd/hotfix-path", wave2);
+    writeFileSync(join(repo, "plans/hotfix-path-plan.md"), "# Plan\n\n## Slice 1: THE-PATH\n");
+    git("add", ".");
+    git("commit", "-q", "-m", "a plan");
+    const tip = git("rev-parse", "HEAD");
+    const r = run(
+      ...["brief", "code", "--topic", "hotfix-path", "--tip", tip, "--round", "1"],
+      ...["--evidence", evidence("diff: /tmp/w.diff\n")],
+    );
+    git("checkout", "-q", "prd/t");
+    expect(r.out).toContain("## Slice 1: THE-PATH");
+  });
+
   it("round 2's brief carries the earlier round", () => {
     code({ tip: wave1, round: 1, verdict: "blockers" });
     const earlier = evidence("blocker loops/x.mjs:3 EARLIER-BLOCKER\n");
