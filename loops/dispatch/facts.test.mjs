@@ -13,6 +13,7 @@ import {
   calls,
   deadRecord,
   env,
+  git,
   loops,
   main,
   ok,
@@ -218,6 +219,31 @@ describe("one gather's children (RISA-3585)", () => {
     );
     // The process check (psFailed): one ps, its own pid.
     expect(calls("ps")).toHaveLength(1);
+  });
+});
+
+describe("a builder's code not landed (RISA-4689)", () => {
+  it("names the marked standing topics whose branch holds some, and no other topic", async () => {
+    const marked = ["standing", "builder"];
+    const rows = { "fixes-lamp": marked, "fixes-wick": marked, "fixes-oil": ["standing"], jar: ["builder"] };
+    setRows(Object.entries(rows).map(([topic, flags]) => ({ topic, flags, state: "running", waiting: 0 })));
+    for (const topic of Object.keys(rows)) {
+      worktree(topic, `prd/${topic}`);
+      // The wick's builder has built nothing yet.
+      if (topic === "fixes-wick") continue;
+      const dir = join(main, ".loops", topic);
+      writeFileSync(join(dir, `${topic}.ts`), "1\n");
+      git(dir, "add", `${topic}.ts`);
+      git(dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "fix: it");
+    }
+    const { pathsOf } = await import(scripts("dispatch.mjs"));
+    const { gather } = await import(scripts("dispatch/facts.ts"));
+    for (const [k, v] of Object.entries(env)) vi.stubEnv(k, v);
+    try {
+      expect(gather(pathsOf(main, env), env).facts.unlanded).toEqual(["fixes-lamp"]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 

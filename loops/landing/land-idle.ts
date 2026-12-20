@@ -57,7 +57,7 @@ import { parseRunLog } from "../cost/metrics.ts";
 import { noRotation } from "./run-log.ts";
 import type { SessionRecord } from "../sessions/sessions.ts";
 import { claimedItems, standingClose } from "../sessions/rotate.ts";
-import { tailOf } from "./landed.ts";
+import { holdsCode } from "./landed.ts";
 
 /** The window: idle this many minutes after a landing, a nudge; twice it, the rotate. */
 export const LAND_IDLE_MIN = 10;
@@ -284,13 +284,6 @@ export function gatherLandIdle(opts: {
   }
   return { ...base, topics };
 }
-
-/** Whether TOPIC's prd branch in MAIN holds code the trunk lacks (landed.ts tailOf: `code`, or nothing landed yet). */
-const holdsCode = (main: string, topic: string) => {
-  const kinds = branchKinds();
-  const { kind } = tailOf(main, kinds.branch("prd", topic), kinds.trunk, topic);
-  return kind === "code" || kind === "unlanded";
-};
 
 /**
  * Why a standing topic sits idle, holding its lane, or null: no slice worktree of it,

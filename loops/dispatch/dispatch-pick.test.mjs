@@ -306,6 +306,18 @@ describe("rule 2: dead sessions", () => {
       "its orchestrator died with nothing waiting: not reopened (pnpm prd rm fx frees its lane)",
     );
     expect(died([std({ waiting: 1 })]).action).toBe("reopen");
+    // A fix topic's builder that died with its fixes marked done, not yet landed (RISA-4689).
+    const builder = [std({ flags: ["standing", "builder"], open: 0 })];
+    const gone = (extra = {}) =>
+      go({
+        rows: builder,
+        worktrees: [prdWt("fx")],
+        sessions: [session("prd-fx", { live: false, ...extra })],
+        unlanded: ["fx"],
+      }).action;
+    expect(gone()).toBe("reopen");
+    expect(gone({ selfEnded: "2026-01-01T00:00:00Z" })).toBe("reopen");
+    expect(died(builder).action).toBe("none");
     // Claimed items (in progress, not waiting) still need it.
     expect(died([std({ open: 2 })]).action).toBe("reopen");
     expect(died([std()], [prdWt("fx"), { name: "fx-3", branch: "slice/fx/3" }]).action).toBe("reopen");

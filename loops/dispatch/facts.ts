@@ -14,6 +14,7 @@ import { workSwitch } from "../config/machine.ts";
 import { idleOf } from "../landing/finish.ts";
 import {
   blockedOf,
+  holdsCode,
   inProgressOf,
   itemsLeft,
   itemsOf,
@@ -471,6 +472,15 @@ export function gather(
       parked: memory.parked,
       rows,
       worktrees,
+      // A fix topic's builder marks its fixes done before their landing (RISA-4689): only its branch
+      // says they are still to land. Read for the marked rows with a worktree alone.
+      unlanded: worktrees.flatMap((w) => {
+        const t = branchKinds().nameOf(w.branch, "prd");
+        const flags = rows.find((r: { topic: string }) => r.topic === t)?.flags ?? [];
+        return t && flags.includes("standing") && flags.includes("builder") && holdsCode(p.main, t)
+          ? [t]
+          : [];
+      }),
       landed: readBacklog
         ? withItemsLanded(p.main, landedTopics(p.main, [...candidates], undefined, { rows }))
         : {},

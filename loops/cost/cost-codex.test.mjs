@@ -2,7 +2,7 @@
 // (RISA_CODEX_HOME) beside an empty Claude projects folder (RISA_CLAUDE_PROJECTS), read in
 // process through collect with no hub rows. Every log, id and model here is made up but
 // gpt-5.3-codex, which the price table prices.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { BUILDER_OPENING, collect, summarise } from "./cost.ts";
@@ -164,6 +164,20 @@ describe("the cost report on Codex logs", () => {
     );
     const { rows } = collect(main, "p", { topic: "lamp", env, hub });
     expect(rows.map((r) => [r.line, r.input])).toEqual([["builder", 70]]);
+  });
+
+  it("with --since, a reviewer still follows a Codex builder whose log is older than the range (RISA-4690)", () => {
+    const at = join(main, ".loops", "wick");
+    const own = (/** @type {string} */ id, /** @type {number} */ input, /** @type {string} */ prompt) =>
+      put(
+        `rollout-2026-12-01T10-00-00-${id}.jsonl`,
+        log(id, at, "gpt-5.3-codex", [[input, 0, 1, 0]], "prd/wick", prompt),
+      );
+    const old = own("w1", 500, `${BUILDER_OPENING}wick": go.`);
+    utimesSync(old, new Date("2026-11-30T12:00:00Z"), new Date("2026-11-30T12:00:00Z"));
+    own("w2", 60, "You are a skeptic.");
+    const { rows } = collect(main, "p", { topic: "wick", since: "2026-12-01", env, hub });
+    expect(rows.map((r) => [r.line, r.input])).toEqual([["builder", 60]]);
   });
 
   it("with no Codex home, reads only the Claude transcripts, as before", () => {

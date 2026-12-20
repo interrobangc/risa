@@ -865,7 +865,8 @@ export function codexWorktree(
  * uncached input as input, the cached input as cache reads, output and reasoning as
  * output, no cache write, the turn's model (else the log's). With SINCE (YYYY-MM-DD), a
  * log last written before its day isn't read. No Codex home: none. The row ids of the logs
- * left out as another topic's go into OTHERS, and each log in TOPIC's own worktree into SESSIONS.
+ * left out as another topic's go into OTHERS, and each log in TOPIC's own worktree into SESSIONS (one last
+ * written before SINCE too, when a session there names no role).
  */
 export function codexRows(
   main: string,
@@ -887,7 +888,9 @@ export function codexRows(
 ) {
   const from = startOf(since);
   const out: { rows: Row[]; malformed: number }[] = [];
-  for (const file of codexLogs({ home: reportCodexHome(env), ...(from ? { since: from } : {}) })) {
+  const home = reportCodexHome(env);
+  const files = codexLogs({ home, ...(from ? { since: from } : {}) });
+  for (const file of files) {
     let log;
     try {
       // The working folder is on the log's first lines: the whole log is read only when its
@@ -922,6 +925,17 @@ export function codexRows(
       session: file,
     }));
     out.push({ rows, malformed: 0 });
+  }
+  // A session in the range with no role of its own may follow a builder whose log is older: those
+  // logs of TOPIC's own worktree give their prompt and start, never a row.
+  if (from && sessions.some((s) => !roleOf(s.prompt))) {
+    const read = new Set(files);
+    for (const file of codexLogs({ home }).filter((f) => !read.has(f))) {
+      const log = parseCodexLog(headOf(file).text);
+      const at = codexWorktree(main, topic, log.cwd, log.branch, kinds, planTopic);
+      if (at && !at.other && at.worktree === topic)
+        sessions.push({ session: file, prompt: log.prompt, start: log.start ?? "" });
+    }
   }
   return out;
 }
