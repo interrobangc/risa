@@ -28,6 +28,9 @@
     "slice-rules": {
       "additions": "docs/slice-rules.md"
     },
+    "check": {
+      "additions": "docs/check.md"
+    },
     "backlog": {
       "additions": "docs/backlog.md",
       "context": {
