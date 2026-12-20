@@ -42,7 +42,7 @@ A topic wave's code is reviewed before its tests, once its slices are merged. No
 
 ### Running a skeptic
 
-- **On Claude:** give the printed brief to one fresh agent with the type and model its step names (`subagent_type: "risa-code-skeptic"` for code; `"risa-skeptic"` on Opus for a landing). Save its final message unchanged to a file outside the worktree: that is the answer file, and the agent writes none.
+- **On Claude:** give the printed brief to one fresh agent with the type and model its step names (`subagent_type: "risa-code-skeptic"` for code, on Opus unless your prompt names another model; `"risa-skeptic"` on Opus for a landing). Save its final message unchanged to a file outside the worktree: that is the answer file, and the agent writes none.
 - **Not on Claude, or when your prompt says skeptics run through `risa skeptic run`:** first paste into the evidence file what the skeptic would read from the hub (`risa backlog show` of the items, `risa research show`, `risa backlog prd list --fetch`), print the brief into a file, then `risa skeptic run --brief <brief file> --out <answer file>` in the background; it blocks until the skeptic ends, and the `--out` file is the answer file.
 
 ## The wave's CI run
