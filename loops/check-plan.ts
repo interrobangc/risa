@@ -1931,7 +1931,7 @@ async function capped(
     const p = proposeTier(
       files,
       readPackages(files, { repo, base: `${sha}^1`, head: sha, configs: PROJECT_CONFIGS }),
-      goneSpecs(repo, sha, files),
+      goneSpecs(repo, head, files),
     );
     if (tierRank(p.tier) > tierRank(whole.tier)) whole = p;
   }
@@ -1939,11 +1939,26 @@ async function capped(
   return waveProposal({ wave, whole, last, standing, waveTier, reachTier, reach });
 }
 
-/** The changed browser specs HEAD no longer holds: nothing runs them (no HEAD: none known). */
+/**
+ * The changed browser specs HEAD no longer holds: nothing runs them (no HEAD: none known).
+ * A git that can't say ends the command: read as a deletion, it would lower the tier.
+ */
 function goneSpecs(repo: string, head: string, changed: string[]) {
-  const { isBrowserCheckFile } = tierData();
-  const held = (f: string) => spawnSync("git", ["-C", repo, "cat-file", "-e", `${head}:${f}`]).status === 0;
-  return head ? changed.filter((f) => isBrowserCheckFile(f) && !held(f)) : [];
+  const specs = changed.filter(tierData().isBrowserCheckFile);
+  if (!head || !specs.length) return [];
+  const r = spawnSync(
+    "git",
+    ["-C", repo, "ls-tree", "-z", "--full-tree", "--name-only", head, "--", ...specs],
+    {
+      encoding: "utf8",
+    },
+  );
+  if (r.status !== 0) {
+    console.error(`can't read the browser checks at ${head}: ${r.error?.message ?? r.stderr.trim()}`);
+    process.exit(1);
+  }
+  const held = new Set(r.stdout.split("\0"));
+  return specs.filter((f) => !held.has(f));
 }
 
 /**
