@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.32.0
+
 ### Changes a project may need to act on
 
 - **One wait for a session:** `risa wait any`, run in the background, ends on the first answer to the session's questions, message to it or end of a job of its own, says which, and tells what came while no wait ran (kept in `.loops/.waits/`). The coordinator's, backlog session's, hotfix's, planner's, orchestrator's, builder's and researcher's prompts name it in place of a wait per question or job; slices and tasks wait as before. A project whose own docs tell those sessions to keep `asks --watch`, `ask --wait` or `job wait` running names `wait any` there; the old commands still work. (RISA-4702)
