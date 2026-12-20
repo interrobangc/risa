@@ -940,15 +940,18 @@ FIVE
     commit("fix(fixes-x): four (slice 4, SAM-4)");
     commit("fix(fixes-y): five (slice 5, SAM-5)");
     commit("fix(fixes-x): another run's six (slice 6, SAM-99)");
+    commit("fix(fixes-x): another run's eight (slice 8, SAM-98)");
     git("checkout", "-q", "-b", "prd/fixes-x");
     commit("fix(fixes-x): seven, not landed (slice 7, SAM-7)");
     mkdirSync(join(repo, "plans"));
     const file = join(repo, "plans", "fixes-x-plan.md");
     const sections = [4, 5, 6, 7].map((n) => `## Slice ${n}: S (SAM-${n})\n\nTEXT\n`);
-    writeFileSync(file, `${skeleton}\n${sections.join("\n")}`);
+    const part = "## Part 8: P (SAM-8)\n\nTEXT\n";
+    writeFileSync(file, `${skeleton}\n${sections.join("\n")}\n${part}`);
     const quiet = { config: SAMPLE, prettier: async () => null, out: () => {}, err: () => {} };
     expect(await main(["fixes-x", "--repo", repo, "--base", "main"], quiet)).toBe(0);
     expect(sliceSections(readFileSync(file, "utf8")).map((s) => s.n)).toEqual([5, 6, 7]);
+    expect(readFileSync(file, "utf8")).toContain("## Part 8: P (SAM-8)");
   });
 
   it("numbers on past the highest, whichever kind holds it", () => {

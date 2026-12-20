@@ -646,8 +646,11 @@ function slicesIn(repo: string, refs: string[], topic: string, planText: string)
     ["-C", repo, "log", "--format=%s", "-F", `--grep=(${topic})`, ...found, "--"],
     { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
   );
-  // No table is read here: a row says for itself whether its slice goes.
-  return mergedSlices([planText.replace(/^\s*\|.*$/gm, "")], { subjects, topic });
+  // Each section alone, so that its own items, a slice's or a part's, tell an old run's number from its own.
+  const { sections } = cutSliceSections(planText, () => true, true);
+  return new Set(
+    sections.filter((s) => mergedSlices([s.text], { subjects, topic }).has(s.n)).map((s) => s.n),
+  );
 }
 
 /** The text through Prettier, or as it is when there's none. */
