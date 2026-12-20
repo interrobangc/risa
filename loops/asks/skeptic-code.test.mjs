@@ -430,6 +430,8 @@ describe("rounds and the brief, in a repo", () => {
     // Only a plan in parts is asked for the card's goals.
     expect(partOf(tip, "goals")).toMatchObject({ goals: 2, earlier: 0 });
     expect(partOf(wave1, "goals")).toBeUndefined();
+    expect(JSON.parse(run("goals", "--topic", "t", "--tip", tip).out)).toHaveLength(2);
+    expect(run("goals", "--topic", "no-such", "--tip", tip).code).toBe(1);
     const { out } = brief(tip, 1);
     expect(out).toContain("CARD-PROMISE");
     expect(out).toContain("ACCEPT-TWO");

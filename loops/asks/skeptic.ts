@@ -305,6 +305,9 @@ function goals(argv: string[]) {
   const { opts, rest } = parse(argv, ["topic", "tip"]);
   if (rest.length || !opts.topic || !opts.tip)
     fail(`usage: ${toolCmd.prd} skeptic goals --topic <t> --tip <sha>`);
+  // No plan reads as no goals, which would hide a failed read.
+  if (planOf(opts.topic, "plan", opts.tip) === null)
+    fail(`can't read ${opts.topic}'s plan at ${opts.tip.slice(0, 7)}, so nor its card's goals`);
   console.log(JSON.stringify(goalsAt(opts.topic, opts.tip)));
 }
 

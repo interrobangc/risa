@@ -56,6 +56,7 @@ import {
   attemptsOf,
   fixedOf,
   goalLines,
+  landingsOf,
   reportText,
   timesLines,
 } from "./landing-report.ts";
@@ -504,13 +505,14 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
 
   const review = async (onStart: (pid: number) => void): Promise<CheckAnswer> => {
     const go = codeGo(records, topic, tip, trunk, d.dir);
-    if (go.ok) {
-      const goals =
-        go.record?.goals ??
-        (hotfix ? [] : d.goals(topic, tip)).map((goal, i) => ({ n: i + 1, goal, state: "unanswered" }));
-      return passed(go.line, { goals, ...(go.record?.round ? { round: go.record.round } : {}) });
-    }
-    return child("code-review", d.reviewFile, [topic, "--dir", logs])(onStart);
+    const { round, goals } = go.record ?? {};
+    const answer = go.ok
+      ? passed(go.line, { ...(goals ? { goals } : {}), ...(round ? { round } : {}) })
+      : await child("code-review", d.reviewFile, [topic, "--dir", logs])(onStart);
+    // A verdict with no goals answered (an override, an older record) names those it leaves open.
+    if (hotfix || answer.goals || answer.result === "not-run") return answer;
+    const open = d.goals(topic, tip).map((goal, i) => ({ n: i + 1, goal, state: "unanswered" as const }));
+    return { ...answer, goals: open };
   };
   const codex = async (onStart: (pid: number) => void) => {
     const [json, log] = [file("codex.json"), file("codex.log")];
@@ -568,6 +570,8 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
   const noCredits = checks.some((c) => c.codexState === "out-of-credits");
   const land = ["--no-pin", "land", name, ...(hotfix ? ["--pr", ...(noCredits ? ["--no-review"] : [])] : [])];
   land.push("-m", o.subject);
+  const landings = () => landingsOf(readRunLog(runLog), branch);
+  const earlier = landings();
   const code = await groups.run(d.risa, land, { cwd: d.dir, env: d.env, land: true });
   d.out(
     [...goalLines(checks), "For the landing report, the times of each attempt:", ...timesLines(times)].join(
@@ -575,6 +579,9 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
     ),
   );
   if (code !== 0) d.out(`risa land ended with exit ${code}: its words are above`);
+  // `land` can merge and still end non-zero (a flake it couldn't file): its run log's end says which.
+  const landed = code === 0 || landings() > earlier;
+  if (toFile.length && !landed) d.out("It didn't land, so the small findings above aren't filed.");
   else if (toFile.length) {
     // Read now: the landing marks the row of a topic it was the last of done.
     const under = !hotfix && d.rowOpen(topic) ? topic : null;

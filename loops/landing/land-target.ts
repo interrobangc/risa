@@ -3,6 +3,7 @@
 // "hotfix-": a topic may have one. `risa check-and-land` (check-and-land.ts) and the skeptic's
 // command line (asks/skeptic.ts) read it.
 import { branchKinds, type loadConfig } from "../config/config.ts";
+import { userFacing } from "../sessions/session-names.ts";
 import { readRecord, sessionsDirOf } from "../sessions/sessions.ts";
 
 type Config = ReturnType<typeof loadConfig>["config"];
@@ -42,5 +43,5 @@ export function hotfixRecord(
   env: NodeJS.ProcessEnv = process.env,
 ): { item: string; users: boolean } {
   const record = readRecord(env.RISA_SESSIONS_DIR || sessionsDirOf(main), topic);
-  return { item: String(record?.item ?? ""), users: !record?.by || record.by === "user" };
+  return { item: String(record?.item ?? ""), users: userFacing("hotfix", record?.by) };
 }

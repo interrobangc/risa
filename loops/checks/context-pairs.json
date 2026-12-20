@@ -62,7 +62,7 @@
     "landing -> dispatch": 12,
     "landing -> fleet": 7,
     "landing -> prompts": 5,
-    "landing -> sessions": 16,
+    "landing -> sessions": 17,
     "landing -> store": 28,
     "landing -> test-support": 2,
     "prompts -> config": 3,

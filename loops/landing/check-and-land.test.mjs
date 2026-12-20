@@ -399,6 +399,10 @@ describe("run again", () => {
         ...{ kind: "code", verdict: "go", why: "holds up", topic: "t", tip: tip(), round: 1, goals },
       });
     const more = { goals: () => ["it glows"] };
+    // A child that gives an older record's blockers back has none either.
+    answers("review", FAILED("src/two.txt:1", "adds twice"));
+    expect((await land([], more)).text).toMatch(/it glows: NOT ANSWERED/);
+    writeFileSync(join(kase, "calls"), "");
     reviewed([]);
     expect((await land(["--stop-at-ready"], more)).text).toMatch(/it glows: NOT ANSWERED/);
     reviewed([{ n: 1, goal: "it glows", state: "met", evidence: "src/two.txt:1 says so" }]);
@@ -521,6 +525,14 @@ describe("the small findings", () => {
     expect((await land(["--fixed", `${id}.1`])).code).toBe(0);
     expect(adds()).toHaveLength(1);
     expect(adds()[0]).toContain("a stray file --prd t");
+  });
+
+  it("are filed too when land merged and then ended non-zero, with its exit code", async () => {
+    reviewed("a long name");
+    const end = JSON.stringify({ kind: "land-end", branch: "prd/t", landed: true, exit: 5 });
+    on("land", `echo '${end}' >> "$RISA_RUN_LOG"; exit 5`);
+    expect((await land()).code).toBe(5);
+    expect(adds()).toHaveLength(1);
   });
 
   it("that can't be filed leave the landing's exit code, and are named", async () => {

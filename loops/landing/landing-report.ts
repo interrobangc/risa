@@ -117,6 +117,10 @@ function sinceLanding(events: Record<string, any>[], branch: string): Record<str
   return own.slice(own.findLastIndex((e) => e.kind === "land-end" && e.landed === true) + 1);
 }
 
+/** How many landings of BRANCH the run log's EVENTS hold, one that merged and then ended non-zero too. */
+export const landingsOf = (events: Record<string, any>[], branch: string): number =>
+  events.filter((e) => e?.branch === branch && e.kind === "land-end" && e.landed === true).length;
+
 /** The ids of the findings `--fixed` named on BRANCH since its last landing (`land-fixed` events). */
 export const fixedOf = (events: Record<string, any>[], branch: string): string[] =>
   sinceLanding(events, branch).flatMap((e) => (e.kind === "land-fixed" ? (e.ids as string[]) : []));
