@@ -119,9 +119,10 @@ export function startHook(
     const atLimit = async () => {
       timedOut = true;
       if (child.pid) await endGroups([child.pid], GRACE_MS);
-      // What left the group may hold the pipes open: the answer doesn't wait for it.
+      // What left the group may hold the pipes open: the answer doesn't wait for it, only for the group.
       child.stdout.destroy();
       child.stderr.destroy();
+      resolve({ status: 124, ok: false, out: out.trim(), err: err.trim(), timedOut });
     };
     const timer = limitMs === undefined ? undefined : setTimeout(() => void atLimit(), limitMs);
     let out = "";
@@ -132,10 +133,7 @@ export function startHook(
     child.on("error", (e: Error) => resolve({ status: 127, ok: false, out: "", err: e.message }));
     child.on("close", (code: number | null) => {
       clearTimeout(timer);
-      if (timedOut) {
-        resolve({ status: 124, ok: false, out: out.trim(), err: err.trim(), timedOut });
-        return;
-      }
+      if (timedOut) return;
       const status = code ?? 1;
       resolve({ status, ok: status === 0, out: out.trim(), err: err.trim() });
     });

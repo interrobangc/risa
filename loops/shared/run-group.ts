@@ -62,12 +62,16 @@ export const signalGroup = (pgid: number, signal: NodeJS.Signals) => {
   }
 };
 
-/** Ends the groups PGIDS: TERM, then KILL for any left after GRACE_MS. Resolves once each had its signal. */
+/** Ends the groups PGIDS: TERM, then KILL for any left after GRACE_MS. Resolves once they are gone (or the wait's cap is reached). */
 export async function endGroups(pgids: number[], graceMs: number): Promise<void> {
   for (const pgid of pgids) signalGroup(pgid, "SIGTERM");
-  const until = Date.now() + graceMs;
-  while (pgids.some(groupAlive) && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+  const gone = async (ms: number) => {
+    const until = Date.now() + ms;
+    while (pgids.some(groupAlive) && Date.now() < until) await new Promise((r) => setTimeout(r, 20));
+  };
+  await gone(graceMs);
   for (const pgid of pgids) killGroupNow(pgid);
+  await gone(GONE_WAIT_MS);
 }
 
 /** Kills group PGID, then calls DONE once it is gone (or the wait's cap is reached). */
