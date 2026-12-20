@@ -1,7 +1,7 @@
 // A session's one wait (wait-any.ts, RISA-4702), run as a session runs it, over its real child
 // waits, on a project of files: an asks folder, a jobs folder and the sessions' mailboxes. Each case
 // files, answers, sends or ends something and reads what the wait printed and how it exited.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -53,7 +53,7 @@ beforeEach(() => {
 const session = (/** @type {string} */ name, /** @type {string} */ kind, started = ago(0)) =>
   writeFileSync(
     join(main, ".loops/.sessions", `${name}.json`),
-    JSON.stringify({ pid: process.pid, kind, started }),
+    JSON.stringify({ pid: liveProcess().pid, kind, started }),
   );
 const question = (/** @type {object} */ extra = {}) =>
   createAsk(asks, {
@@ -208,6 +208,18 @@ describe("what ends it", () => {
     expect(w.out).toContain(id);
   });
 
+  it("a lost job the dispatcher starts again ends it only at its real end", async () => {
+    const gone = { runnerPid: 2 ** 22 + 1 };
+    const end = job("demo-1", { ...gone, rearm: true });
+    job("demo-2", { ...gone, state: "waiting", at: ago(0) });
+    expect((await wait("prd-demo", 2)).code).toBe(75);
+    end();
+    const { code, out } = await wait();
+    expect(code, out).toBe(0);
+    expect(out).toMatch(/demo-1.*exit 4/);
+    expect(out).not.toContain("demo-2");
+  });
+
   it("a dismissed question and a failed job are each told once", async () => {
     const id = question();
     dismissAsk(asks, id);
@@ -269,6 +281,19 @@ describe("whose questions", () => {
     const { code, out } = await wait(name);
     expect(code, out).toBe(0);
     expect(out).toContain(id);
+  });
+
+  it("a question to relay filed after a message ended the first wait is told by the next", async () => {
+    session("backlog", "backlog");
+    const w = start("backlog");
+    await ready(w, 2);
+    await vi.waitFor(() => expect(existsSync(join(asks, ".watch-seen.json"))).toBe(true), {
+      timeout: scaledWait(15_000),
+    });
+    send("a word for the backlog", backlogMailbox(main));
+    expect(await w.exit, w.out).toBe(0);
+    const id = question({ asker: "prd-other", push: "go-between" });
+    expect((await wait("backlog")).out).toContain(id);
   });
 
   it("the main backlog session's wait ends on another session's question to relay, and on its own mail", async () => {

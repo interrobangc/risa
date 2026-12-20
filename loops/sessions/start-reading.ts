@@ -72,7 +72,8 @@ export function readsOf(facts: {
   if (kind === "hotfix") return { reads: [messages, jobs, ["doc", "hotfix"], ...standing] };
   if (kind === "plan") {
     const row = ["backlog", "prd", "show", session.replace(/^plan-/, "")];
-    const shown = items.length ? [["backlog", "show", ...items]] : [];
+    // `backlog show` prints one item.
+    const shown = items.map((id) => ["backlog", "show", id]);
     return { reads: [messages, jobs, row, ["doc", "planner"], ...standing, ...shown] };
   }
   return {

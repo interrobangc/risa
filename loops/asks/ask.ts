@@ -683,6 +683,9 @@ function spendVerdict(
 
 /** `ask --wait`: asks/asks-listen.ts waitAsk with this command's own helpers. */
 async function wait(dir: string, id: string, timeout: string | undefined) {
+  // Handled, a signal waits for the event loop, so it never falls between the mark that this
+  // wait pushes the question and the push line it prints (the one wait stops it so, RISA-4702).
+  process.once("SIGTERM", () => process.exit(143));
   process.exitCode = await waitAsk(dir, id, {
     timeout,
     fail,

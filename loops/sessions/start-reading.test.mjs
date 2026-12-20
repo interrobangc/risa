@@ -50,7 +50,8 @@ describe("readsOf", () => {
       "backlog prd show rows",
       "doc planner",
       "backlog prefs show",
-      "backlog show T-1 T-2",
+      "backlog show T-1",
+      "backlog show T-2",
     ]);
   });
 

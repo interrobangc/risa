@@ -54,8 +54,10 @@ export const HEARD_MS = 7 * 86_400_000;
 export const MAX_CHILDREN = 20;
 const TIMED_OUT = 75;
 const PUSH_YOURSELF = 76;
-/** A child sent TERM has this long to end before KILL. */
-const KILL_MS = 10_000;
+/** A child sent TERM has this long to end before KILL: its mark on what it took is a hub call of up to 30 s, and it prints after it. */
+const KILL_MS = 35_000;
+/** How long the children for things already over have to tell them, once one has. */
+const SETTLE_MS = 10_000;
 /** How often this wait looks whether its shell is still there. */
 const ORPHAN_MS = 500;
 const SIGNALS = { SIGTERM: 143, SIGINT: 130, SIGHUP: 129 } as const;
@@ -143,32 +145,39 @@ async function questions({ session, asksDir, env, unheard }: Scan, all: boolean)
   return [...queued, ...filed];
 }
 
-/** Whether a job is over: ended, its follow-up with it, or lost. */
+/** Whether a lost job is the dispatcher's tick's to start again under its id (job-tick.ts), so not over. */
+const comesBack = (r: JobRecord): boolean =>
+  r.watch ? !r.watch.stopAsked : r.state === "waiting" || Boolean(r.rearm && !r.rearmed);
+
+/** Whether a job is over: ended, its follow-up with it, or lost for good. */
 const jobOver = (r: JobRecord): boolean => {
   const state = jobState(r, runnerAlive(r));
-  // A declared wait whose runner is lost is the dispatcher's to restart: `job wait` goes on.
-  if (state === "lost") return !(r.watch && !r.watch.stopAsked);
+  if (state === "lost") return !comesBack(r);
   return !["waiting", "running"].includes(state) && (settledOf(r) || !runnerAlive(r));
 };
 
 /** The jobs of OWNER's started in CHECKOUT to wait on. */
 function jobs({ unheard }: Scan, dir: string, owner: string, checkout: string | null): Thing[] {
-  return readJobs(dir)
-    .filter((r: JobRecord) => r.owner === owner && inCheckout(r, checkout))
-    .map((r: JobRecord) => ({ r, over: jobOver(r) }))
-    .filter(({ r, over }: { r: JobRecord; over: boolean }) =>
-      // A lost one has no end of its own: its start stands for it.
-      unheard(r.id, over ? ms(r.ended) || ms(r.started) : 0),
-    )
-    .map(({ r, over }: { r: JobRecord; over: boolean }) => ({
-      key: `job ${r.id}`,
-      kind: "job" as const,
-      ids: [r.id],
-      title: `job ${r.id}${r.label ? ` (${r.label})` : ""}`,
-      args: ["dispatch/job.ts", "wait", r.id],
-      at: ms(r.started),
-      over,
-    }));
+  return (
+    readJobs(dir)
+      .filter((r: JobRecord) => r.owner === owner && inCheckout(r, checkout))
+      // Lost until the tick starts it again: `job wait` would end at once; a later look finds it running.
+      .filter((r: JobRecord) => r.watch || jobState(r, runnerAlive(r)) !== "lost" || !comesBack(r))
+      .map((r: JobRecord) => ({ r, over: jobOver(r) }))
+      .filter(({ r, over }: { r: JobRecord; over: boolean }) =>
+        // A lost one has no end of its own: its start stands for it.
+        unheard(r.id, over ? ms(r.ended) || ms(r.started) : 0),
+      )
+      .map(({ r, over }: { r: JobRecord; over: boolean }) => ({
+        key: `job ${r.id}`,
+        kind: "job" as const,
+        ids: [r.id],
+        title: `job ${r.id}${r.label ? ` (${r.label})` : ""}`,
+        args: ["dispatch/job.ts", "wait", r.id],
+        at: ms(r.started),
+        over,
+      }))
+  );
 }
 
 // ---- the children -------------------------------------------------------------------
@@ -196,9 +205,20 @@ function start(thing: Thing, env: Env, ended: () => void): Child {
 async function stop(children: Child[]): Promise<void> {
   const left = children.filter((c) => !c.done);
   for (const c of left) c.proc.kill("SIGTERM");
-  const kill = setTimeout(() => left.forEach((c) => c.done || c.proc.kill("SIGKILL")), KILL_MS);
-  await Promise.all(left.map((c) => (c.done ? null : new Promise((r) => c.proc.once("close", r)))));
-  clearTimeout(kill);
+  await Promise.all(
+    left.map(async (c) => {
+      const kill = setTimeout(() => c.proc.kill("SIGKILL"), KILL_MS);
+      if (!c.done) await new Promise((r) => c.proc.once("close", r));
+      clearTimeout(kill);
+    }),
+  );
+}
+
+/** Whether an ended job's child told nothing because the job is to come back, or its record is gone. */
+function leftJob({ thing, done }: Child, jobDir: string): boolean {
+  if (thing.kind !== "job" || !done) return false;
+  const record = readJob(jobDir, thing.ids[0] as string);
+  return !record || (!jobOver(record) && Boolean(record.watch || record.rearm || record.at));
 }
 
 /** What an ended child told, or null when it told nothing (stopped in time, or failed). */
@@ -299,7 +319,7 @@ async function waitAny(main: string, timeoutS: number | null): Promise<number> {
     if (alone) wake();
   }, ORPHAN_MS);
 
-  const children: Child[] = [];
+  let children: Child[] = [];
   const running = () => children.filter((c) => !c.done);
   const begin = (thing: Thing) => children.push(start(thing, env, () => wake()));
   const standing = (kind: "messages" | "relay", title: string, args: string[]) =>
@@ -334,6 +354,12 @@ async function waitAny(main: string, timeoutS: number | null): Promise<number> {
   const poll = Number(env.RISA_WAIT_ANY_POLL_MS) || 15_000;
   const deadline = timeoutS === null ? Infinity : started + timeoutS * 1000;
   let came: Child[] = [];
+  /** The children that ended, a job's left out (and found again) while the job is to come back. */
+  const ended = (): Child[] => {
+    children = children.filter((c) => !leftJob(c, jobDir));
+    return children.filter((c) => c.done);
+  };
+  let broke: unknown = null;
   try {
     standing("messages", "a message", ["asks/message.ts", "messages", "--wait", "--main", main]);
     if (session === "backlog" && (record ? record.kind === "backlog" : true))
@@ -344,28 +370,37 @@ async function waitAny(main: string, timeoutS: number | null): Promise<number> {
         await find();
         lookAt = Date.now() + poll;
       }
-      came = children.filter((c) => c.done);
+      came = ended();
       if (!came.length && !signal && !alone) await next(Math.min(lookAt, deadline) - Date.now());
-      came = children.filter((c) => c.done);
+      came = ended();
     }
     // What was over before this wait saw it is told with the first: its child is on its way out.
-    const until = Date.now() + KILL_MS;
+    const until = Date.now() + SETTLE_MS;
     while (!signal && !alone && came.length && Date.now() < until) {
       if (!running().some((c) => c.thing.over)) break;
       await next(until - Date.now());
     }
-  } finally {
-    clearInterval(look);
-    await stop(children);
+  } catch (e) {
+    // What the children told by now is printed before this is thrown on.
+    broke = e;
   }
+  clearInterval(look);
+  await stop(children);
 
   const results = children.map((c) => resultOf(c, asksDir, jobDir)).filter((r) => r !== null);
   for (const r of results) console.log(`== ${r.title}\n${r.text}\n`);
+  if (broke) throw broke;
   if (signal) return SIGNALS[signal];
-  if (alone) return WAIT_ENDED_EXIT;
+  if (alone) {
+    console.error(
+      "wait any: this wait's shell is gone, or it was started detached (`&`), so no session wakes on it: run it as a background task of the session (run_in_background)",
+    );
+    return WAIT_ENDED_EXIT;
+  }
   const mail = children.find((c) => c.thing.kind === "messages");
   if (came.some((c) => c === mail) && mail?.code === WAIT_ENDED_EXIT) {
-    console.log(`wait any: session ${session} has ended, or had no record when this wait began: it stops`);
+    // The messages' wait says why: the session has ended, had no record, or its own parent was lost.
+    console.log([mail.out.trim(), mail.err.trim(), "wait any: it stops"].filter(Boolean).join("\n"));
     return WAIT_ENDED_EXIT;
   }
   const failed = came.filter((c) => !resultOf(c, asksDir, jobDir));
