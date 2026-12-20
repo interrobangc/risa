@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { main, nextSlice, splitBlocks, statusBytes, trimStatus } from "./status-trim.ts";
+import { fixesColumns, fixesPlan } from "../../backlog/plan-copy.ts";
 import { loadConfig } from "../config/config.ts";
 import { sampleFoldersConfig } from "../test-support/config-fixture.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
@@ -821,5 +822,85 @@ describe("a plan of parts (RISA-4686)", () => {
     expect(after).not.toContain("The old one.");
     expect(sliceRows(after).map((x) => x.slice)).toEqual([1, 2]);
     expect(sliceSections(after).map((x) => x.n)).toEqual([1, 2]);
+  });
+});
+
+describe("a fix topic's plan a builder ran (RISA-4689)", () => {
+  const landedShas = new Set(["aaaa1111", "bbbb2222"]);
+  const opts = (historyText = "") => ({
+    topic: "fixes-x",
+    historyText,
+    isLanded: (sha) => landedShas.has(sha),
+    date: "2026-12-20",
+    columns: () => fixesColumns(SAMPLE, "fixes-x"),
+  });
+  const PART_HEAD = "| Part | Title | Wave | State | Merge |\n| - | - | - | - | - |";
+  const skeleton = fixesPlan(SAMPLE, "fixes-x");
+  /** The skeleton with its empty table replaced by a builder's ROWS, and SECTIONS at the end. */
+  const builderPlan = (rows, sections) =>
+    `${skeleton.replace(/\| Slice[^\n]*\n\|[^\n]*/, () => `${PART_HEAD}\n${rows}`)}\n${sections}`;
+  const tableHead = (text) =>
+    statusOf(text)
+      .split("\n")
+      .find((l) => l.startsWith("|"))
+      .split("|")
+      .slice(1, -1)
+      .map((c) => c.trim());
+  const landed = builderPlan(
+    "| 1 | One | 1 | landed | aaaa1111 |\n| 2 | Two | 1 | landed | |",
+    "## Part 1: One (SAM-1)\n\nONE\n\n## Part 2: Two (SAM-2)\n\nTWO\n",
+  );
+
+  it("moves a landed batch's rows and sections, and the table is the skeleton's again", () => {
+    const r = trimStatus(landed, opts());
+    expect(r).toMatchObject({ rows: 2, slices: 2, landedWaves: [1] });
+    expect(sliceSections(r.plan)).toEqual([]);
+    expect(r.history).toContain("### Part 1: One (SAM-1)");
+    expect(r.history).toContain("| Part | Title | Wave | State | Merge |");
+    expect(tableHead(r.plan)).toEqual(tableHead(skeleton));
+    const again = trimStatus(r.plan, opts(r.history));
+    expect(again).toMatchObject({ plan: r.plan, history: r.history, restored: false });
+    // The next orchestrator's run goes on from it: a slice row landed there is trimmed by its Wave.
+    const next = nextSlice(r.plan, r.history, true);
+    expect(next).toBe(3);
+    const sep = statusOf(r.plan)
+      .split("\n")
+      .filter((l) => l.startsWith("|"))[1];
+    const row = `| ${next} | 2 | SAM-3 | opus | merged | bbbb2222 |`;
+    const ran = `${r.plan.replace(sep, () => `${sep}\n${row}`)}\n## Slice ${next}: Three\n\nTHREE\n`;
+    const after = trimStatus(ran, opts(r.history));
+    expect(after).toMatchObject({ rows: 1, slices: 1, landedWaves: [2] });
+    expect(tableHead(after.plan)).toEqual(tableHead(skeleton));
+  });
+
+  it("takes the newest slice table's header from the history before the skeleton's", () => {
+    const history =
+      "# History: fixes-x\n\n## Trimmed\n\n| Part | Title | Wave | State | Merge |\n| - | - | - | - | - |\n| 8 | P | 4 | landed | |\n\n## Trimmed\n\n| Slice | Wave | Item | State | Merge |\n| - | - | - | - | - |\n| 7 | 3 | SAM-9 | merged | abcd1234 |\n";
+    const r = trimStatus(landed, opts(history));
+    expect(tableHead(r.plan)).toEqual(["Slice", "Wave", "Item", "State", "Merge"]);
+  });
+
+  it("keeps the row and section of a part not landed, under its own header", () => {
+    const text = builderPlan(
+      "| 1 | One | 1 | landed | aaaa1111 |\n| 2 | Two | 2 | done | cccc3333 |\n| 3 | Three | 2 | to do | |",
+      "## Part 1: One\n\n## Part 2: Two\n\n## Part 3: Three\n",
+    );
+    const r = trimStatus(text, opts());
+    expect(tableHead(r.plan)).toEqual(["Part", "Title", "Wave", "State", "Merge"]);
+    expect(sliceRows(r.plan).map((x) => x.slice)).toEqual([2, 3]);
+    expect(sliceSections(r.plan).map((x) => x.n)).toEqual([2, 3]);
+  });
+
+  it("gives an emptied table of parts its slice header back when the last part was put back by hand", () => {
+    const text = builderPlan("", "").replace(`${PART_HEAD}\n`, `${PART_HEAD}\n\n`);
+    const r = trimStatus(text, opts());
+    expect(r.restored).toBe(true);
+    expect(tableHead(r.plan)).toEqual(tableHead(skeleton));
+  });
+
+  it("numbers on past the highest, whichever kind holds it", () => {
+    const history = "## Trimmed\n\n| Slice | Wave |\n| - | - |\n| 9 | 1 |\n";
+    expect(nextSlice(landed, history, true)).toBe(10);
+    expect(nextSlice(history, landed.replaceAll("| 2 | Two", "| 12 | Two"), true)).toBe(13);
   });
 });
