@@ -30,6 +30,11 @@ describe("cardGoals", () => {
       "How we'll know it's solved:\n- problem reports stop\n- b",
       ["problem reports stop", "b"],
     ],
+    [
+      "a next field with a long annotation",
+      "How we'll know it's solved: it glows\nLater, if you want it (lamp-rules-and-their-timers-2, held for your pick): x",
+      ["it glows"],
+    ],
     ["no field", "Problem: the lamp", []],
   ])("%s", (_, text, goals) => {
     expect(cardGoals(text)).toEqual(goals);

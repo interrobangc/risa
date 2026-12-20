@@ -583,8 +583,17 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
   const landed = code === 0 || landings() > earlier;
   if (toFile.length && !landed) d.out("It didn't land, so the small findings above aren't filed.");
   else if (toFile.length) {
-    // Read now: the landing marks the row of a topic it was the last of done.
-    const under = !hotfix && d.rowOpen(topic) ? topic : null;
+    // Read now: the landing marks the row of a topic it was the last of done. One that merged and
+    // stopped short hasn't yet, and an item under the topic would keep its resume from doing it.
+    const stopped = () => {
+      try {
+        return d.cutOff(branch);
+      } catch (e) {
+        d.out(`${branch}'s landing journal can't be read: ${e instanceof Error ? e.message : String(e)}`);
+        return true;
+      }
+    };
+    const under = !hotfix && (code === 0 || !stopped()) && d.rowOpen(topic) ? topic : null;
     const run = (args: string[]) =>
       spawnSync(d.risa, ["--no-pin", "backlog", ...args], { cwd: d.dir, env: d.env, encoding: "utf8" });
     const lines = fileFindings(toFile, { branch, topic: under, run });

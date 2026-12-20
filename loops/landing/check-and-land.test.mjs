@@ -533,6 +533,17 @@ describe("the small findings", () => {
     on("land", `echo '${end}' >> "$RISA_RUN_LOG"; exit 5`);
     expect((await land()).code).toBe(5);
     expect(adds()).toHaveLength(1);
+    expect(adds()[0]).toContain("--prd t");
+  });
+
+  it("go to the inbox when land merged and stopped short, so its resume can still close the topic", async () => {
+    reviewed("a long name");
+    const end = JSON.stringify({ kind: "land-end", branch: "prd/t", landed: true, exit: 1 });
+    on("land", `echo '${end}' >> "$RISA_RUN_LOG"; exit 1`);
+    const cutOff = () => calls().includes("land");
+    expect((await land([], { cutOff })).code).toBe(1);
+    expect(adds()).toHaveLength(1);
+    expect(adds()[0]).not.toContain("--prd");
   });
 
   it("that can't be filed leave the landing's exit code, and are named", async () => {

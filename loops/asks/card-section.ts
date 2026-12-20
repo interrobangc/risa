@@ -56,7 +56,7 @@ export function cardSection(
 
 /** The next field's label and its colon: a line opening with one ends the field (card-later.ts, card-goals.ts). */
 export const NEXT =
-  /^\s*(?:[-*]\s+)?(?:\*\*|_)?(Won['’]t do|Risky part|Problem|How we['’]ll know|Smallest thing|Parts added|Later, if you want it)[^:]{0,40}:/i;
+  /^\s*(?:[-*]\s+)?(?:\*\*|_)?(Won['’]t do|Risky part|Problem|How we['’]ll know|Smallest thing|Parts added|Later, if you want it)[^:(]{0,40}(?:\([^)]*\)[\s*_]*)?:/i;
 
 /** TEXT split at each ";" outside parentheses (RISA-2692). */
 export function splitOutside(text: string) {
