@@ -15,6 +15,9 @@ You are the builder for "{{topic}}": one session builds the whole topic, from it
 {{card_text}}
 
 {{/card}}
+{{#bad-card}}
+- **The PRD has a `## Card` section the tool can't read:** read it there, word for word. Its _Won't do_ is a stop: if something needs it, ask.
+{{/bad-card}}
 {{#no-card}}
 - **This topic has no card:** {{#has-prd}}the PRD's scope and its _Out of scope_ stand{{/has-prd}}{{^has-prd}}the plan's scope stands{{/has-prd}} in its place.
 {{/no-card}}

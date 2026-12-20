@@ -1,14 +1,15 @@
-// A builder topic from its start to its close (RISA-4686), with the real start, code gate,
+// A builder topic (builder-topic.ts) from its start to its close (RISA-4686), with the real start, code gate,
 // landing and close on test-support/rotate-fixture.mjs's throwaway repo and its own backlog:
 // only claude and GitHub (land-fixture.mjs's gh) are stand-ins. The test does the builder's
 // part: it commits the work and marks the plan's parts done.
+// Tests ./builder-topic.ts, session.sh and open-session.sh.
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { recordVerdict } from "./asks/skeptics.ts";
-import { sessionLine } from "./dispatch/base.ts";
-import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
-import { GH, GH_CI } from "./test-support/land-fixture.mjs";
+import { recordVerdict } from "../asks/skeptics.ts";
+import { sessionLine } from "../dispatch/base.ts";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { GH, GH_CI } from "../test-support/land-fixture.mjs";
 import {
   backlog,
   env,
@@ -23,9 +24,9 @@ import {
   stateFile,
   until,
   useRotateRepo,
-} from "./test-support/rotate-fixture.mjs";
-import { BASE, scaledWait } from "./test-support/test-limits.mjs";
-import { runGroup } from "./test-support/test-temp.mjs";
+} from "../test-support/rotate-fixture.mjs";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { runGroup } from "../test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(6 * BASE.testTimeout) });
 useRotateRepo();
@@ -79,7 +80,7 @@ const commit = (
 
 it("is built by one session on the builder's prompt, reopened after it dies, landed only on a code review's go, then closed", async () => {
   // The landing's CI readers, which the fixture leaves out.
-  cpSync(join(import.meta.dirname, "../ci"), join(main, "ci"), {
+  cpSync(join(import.meta.dirname, "../../ci"), join(main, "ci"), {
     recursive: true,
     filter: (src) => !src.endsWith(".test.mjs"),
   });

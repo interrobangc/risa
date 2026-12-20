@@ -55,9 +55,8 @@
 // --here-topic and --here-session.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { checkoutRoot, loadConfig, toolCmd } from "../config/config.ts";
-import { gitCommonDir } from "../dispatch/tick-reads.ts";
 import { DocError, roleDoc } from "../prompts/doc.ts";
 import { runningTopics } from "./card-gate.ts";
 import {
@@ -74,7 +73,6 @@ import {
   readRules,
   recordVerdict,
 } from "./skeptics.ts";
-import { builderTopic } from "../sessions/builder-topic.ts";
 import { briefParts, codeParts, codeSlices, joinParts, planChecklist } from "./skeptic-briefs.ts";
 import { formatMove, moveSkeptics } from "./skeptic-move.ts";
 import { runSkeptic } from "./skeptic-run.ts";
@@ -265,9 +263,17 @@ const prdHere = (topic: string, config: Record<string, any>) => {
   return existsSync(file) ? readFileSync(file, "utf8") : null;
 };
 
-/** The main checkout: the one lib.sh found for this command, else this repo's. */
-const mainHere = () =>
-  process.env.RISA_MAIN || dirname(gitCommonDir(process.cwd()) ?? fail("not in a git repo"));
+const BUILDER = join(import.meta.dirname, "../sessions/builder-topic.ts");
+
+/** Whether TOPIC is a builder's: builder-topic.ts, a child, so `gate` and the rest load no backlog module. */
+const isBuilder = (topic: string) => {
+  const r = spawnSync(process.execPath, [BUILDER, topic, mainOf(repoHere(), topic)], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  if (r.status !== 0) fail(`builder-topic.ts ${topic}: ${r.error?.message || `exit ${r.status}`}`);
+  return r.stdout.trim() === "true";
+};
 
 /** The checkout this runs in: where a code record's tip is read. */
 const repoHere = () => checkoutRoot(process.cwd()) ?? process.cwd();
@@ -291,6 +297,11 @@ const mergeSubjectsOf = (repo: string, base: string | null | undefined, tip: str
   return merges == null ? null : merges.split("\n").filter(Boolean);
 };
 
+/** REPO's main checkout. */
+const mainOf = (repo: string, topic: string) =>
+  (gitOut(repo, "worktree", "list", "--porcelain") ?? "").match(/^worktree (.+)$/m)?.[1] ??
+  fail(`can't find the main checkout of ${repo} for ${topic}`);
+
 const REDO = join(import.meta.dirname, "../sessions/slice-redo.ts");
 
 /**
@@ -298,8 +309,7 @@ const REDO = join(import.meta.dirname, "../sessions/slice-redo.ts");
  * read from REPO's main checkout: opus once rerun, else null. A failure fails the command.
  */
 const rerunOf = (repo: string, topic: string): ((n: number) => string | null) => {
-  const main = (gitOut(repo, "worktree", "list", "--porcelain") ?? "").match(/^worktree (.+)$/m)?.[1];
-  if (!main) fail(`can't find the main checkout of ${repo} for ${topic}'s rerun log`);
+  const main = mainOf(repo, topic);
   return (n: number) => {
     const r = spawnSync(process.execPath, [REDO, "model", main, topic, String(n)], { encoding: "utf8" });
     if (r.stderr) process.stderr.write(r.stderr);
@@ -420,7 +430,7 @@ function brief(argv: string[]) {
           // A code review's slice sections are the reviewed tip's (a repo topic's plan amended on its branch).
           text: rest[0] === "code" ? planOf(opts.topic, "plan", opts.tip) : null,
           prd: prdHere(opts.topic, config) ?? planOf(opts.topic, "prd"),
-          parts: rest[0] === "plan" && builderTopic(opts.topic, mainHere()),
+          parts: rest[0] === "plan" && isBuilder(opts.topic),
         }
       : opts.topic
         ? { topic: opts.topic, text: null }

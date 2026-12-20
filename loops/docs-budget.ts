@@ -32,7 +32,7 @@ export const BUDGETS = {
   "inbox.md": 2 * KB + 960,
   "loop.md": 3228,
   "machinery.md": 5182,
-  "orchestration.md": 352,
+  "orchestration.md": 362,
   "orchestrator.md": 5419, // lean-start: the start line names the digest's Anchors part (RISA-2214)
   "planner.md": 11 * KB,
   "principles.md": 5 * KB + 605,

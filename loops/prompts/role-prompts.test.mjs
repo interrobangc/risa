@@ -286,7 +286,8 @@ describe("a builder topic's prompt", () => {
     "work/plans/lamp-plan.md":
       "# Plan: lamp\n\n## Status\n\n| Part | Title | Wave | State | Merge |\n| ---- | ----- | ---- | ----- | ----- |\n| 1 | Lamp | 1 | to do | |\n\n## Part 1: Lamp\n",
     "work/plans/bare-prd.md": "# PRD: bare\n",
-    "work/backlog.md": `# Backlog\n\n## Topics\n\n${renderTable(addRow(addRow([], "lamp", ["flags+=builder"]), "bare", ["flags+=builder"])).join("\n")}\n`,
+    "work/plans/torn-prd.md": "# PRD: torn\n\n## Card\n\nAsk a1, answered\n\n> A card.\n",
+    "work/backlog.md": `# Backlog\n\n## Topics\n\n${renderTable(addRow(addRow([], "lamp", ["flags+=builder"]), "bare", ["flags+=builder"]).concat(addRow([], "torn", ["flags+=builder"]))).join("\n")}\n`,
   };
   /** @type {{ text: string, stderr: string, sections: string[] }[]} */
   let rows;
@@ -300,6 +301,7 @@ describe("a builder topic's prompt", () => {
         ["orchestrator", "other"],
         ["plan", "lamp"],
         ["plan", "other"],
+        ["orchestrator", "torn"],
       ],
     });
   });
@@ -322,11 +324,13 @@ describe("a builder topic's prompt", () => {
     const [start, , bare, other] = rows;
     expect(start.text).toContain(CARD);
     expect(bare.sections).toContain("no-card");
+    expect(rows[6].sections).toContain("bad-card");
+    expect(rows[6].sections).not.toContain("no-card");
     expect(bare.text.length).toBeLessThan(other.text.length / 2);
   });
 
   it("sends its planner to the handbook's parts, and an unmarked topic's to slices", () => {
-    const [marked, unmarked] = rows.slice(4);
+    const [marked, unmarked] = rows.slice(4, 6);
     expect(marked.text).toContain("A builder topic's plan");
     expect(marked.text).not.toMatch(/Opus because|Blocked by/);
     expect(unmarked.text).not.toContain("A builder topic's plan");

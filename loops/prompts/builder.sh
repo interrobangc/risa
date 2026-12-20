@@ -6,7 +6,8 @@
 # and code_model are set there. It exits.
 #
 # The card goes in word for word (asks/card-section.ts, the skeptic briefs' reader), since its
-# _Won't do_ stops the builder; a PRD with none, or one that can't be read, gets a line saying so.
+# _Won't do_ stops the builder; a PRD with none gets a line saying so, and one whose card can't
+# be read a line sending the builder to it there.
 card=""
 [[ -z $prd_file ]] || card=$(node --input-type=module -e '
 import { readFileSync } from "node:fs";
@@ -18,6 +19,9 @@ if (card) process.stdout.write(card.text);
 if [[ -n $card ]]; then
   section card
   fill card_text "$card"
+elif [[ -n $prd_file ]] && grep -q '^## Card[[:space:]]*$' "$prd_file"; then
+  echo "builder.sh: $topic's card can't be read from its PRD; the prompt sends the builder to it" >&2
+  section bad-card
 else
   section no-card
 fi

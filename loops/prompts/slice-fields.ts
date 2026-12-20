@@ -432,7 +432,8 @@ export function mergedSlices(
   const merged = new Set<number>();
   for (const text of texts)
     for (const { slice, cells } of sliceRows(text)) {
-      const merge = Object.keys(cells).find((c) => c.startsWith("merge"));
+      // A part's state alone says it is done: its Merge may name a commit of unfinished work.
+      const merge = planKind(text) === "slice" && Object.keys(cells).find((c) => c.startsWith("merge"));
       if ((merge && SHA.test(cells[merge])) || DONE_STATE.test(cells.state ?? "")) merged.add(slice);
     }
   if (!topic) return merged;

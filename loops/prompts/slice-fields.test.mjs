@@ -375,6 +375,9 @@ describe("a plan of parts (RISA-4686)", () => {
     ]);
     expect(sliceRows(parts).map((r) => r.slice)).toEqual([1, 2]);
     expect([...mergedSlices([parts])]).toEqual([1]);
+    const begun =
+      "## Part 1: A\n\n| Part | State | Merge |\n| --- | --- | --- |\n| 1 | in progress | abc1234 |\n";
+    expect([...mergedSlices([begun])]).toEqual([]);
   });
 
   it("reads its slices only, when a plan has both headings", () => {

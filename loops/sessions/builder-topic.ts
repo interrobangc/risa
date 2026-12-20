@@ -32,10 +32,15 @@ export function builderTopic(
   } catch (e) {
     const { config } = loadConfig({ env });
     const branch = branchKinds(config).branch("prd", topic);
-    const builder = planKind(planAt(main, branch, topic, planningStore(config) !== null)) === "part";
+    const plan = planAt(main, branch, topic, planningStore(config) !== null);
+    const builder = planKind(plan) === "part";
     const why = e instanceof Error ? e.message : String(e);
     console.error(
-      `builder-topic: ${topic}'s row can't be read (${why}); by its plan it is ${builder ? "a builder topic" : "no builder topic"}`,
+      `builder-topic: ${topic}'s row can't be read (${why}); ${
+        !plan
+          ? "nor can its plan, so it is taken as no builder topic"
+          : `by its plan it is ${builder ? "a builder topic" : "no builder topic"}`
+      }`,
     );
     return builder;
   }
