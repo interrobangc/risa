@@ -238,6 +238,7 @@ The card block: `carded` on when the PRD carries a card the tool reads (`card_se
 tool wrote it), `code` on for a code review, `unreadable` on for a PRD with a `## Card` heading
 the tool can't read. `items` on for a fix topic's builder, whose landing has no PRD: the backlog
 text of the items its parts name (`item_texts`, each an `item` or an `item-unread`) is the card.
+`itemless` on for a builder's landing with no PRD whose parts name none.
 `hotfix` on for a hotfix, which has no PRD either: its items are the card, else its commits'
 `messages`.
 
@@ -282,7 +283,12 @@ Judge the code against what they say it fixes: a fix that misses it is a blocker
 Judge each fix against its item: one that misses what its item reports or asks for, or breaks what it says must hold, is a blocker.
 {{/items}}
 {{^items}}
+{{#itemless}}
+**No card, no PRD, and no part of this landing names a backlog item**, though a fix topic's should each name one: say so in your why line, and judge the code against the plan's {{#parts}}parts{{/parts}}{{^parts}}slices{{/parts}} and its commits' messages.
+{{/itemless}}
+{{^itemless}}
 `{{topic}}`'s PRD carries no card: judge the code against the plan's {{#parts}}parts{{/parts}}{{^parts}}slices{{/parts}}.
+{{/itemless}}
 {{/items}}
 {{/hotfix}}
 {{/code}}

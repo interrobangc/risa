@@ -424,6 +424,79 @@ describe("run again", () => {
   });
 });
 
+describe("past round-3 blockers (RISA-4727)", () => {
+  const blocked = (round, topic = "t") =>
+    recordVerdict(env.RISA_SKEPTIC_DIR, {
+      ...{ kind: "code", verdict: "blockers", why: "no", topic, tip: tip(), round },
+      findings: [{ level: "blocker", where: "src/two.txt:1", what: "it adds twice" }],
+    });
+  beforeEach(() => {
+    on("land", `printf '%s|' "$@" > "$CASE/landed"`);
+    answers("review", { result: "failed", note: "the user's call" });
+  });
+  const landed = () => readFileSync(join(kase, "landed"), "utf8");
+
+  it("the user's word passes the code review alone, and land is told", async () => {
+    blocked(3);
+    commit(wt, "src/two.txt", "fixed\n");
+    expect((await land()).code).toBe(1);
+    answers("tests", FAILED("src/two.test.mjs", "expected 2"));
+    expect((await land(["--by-user"])).code).toBe(1);
+    answers("tests", {});
+    expect((await land(["--by-user", "--stop-at-ready"])).code).toBe(0);
+    expect(existsSync(join(kase, "landed"))).toBe(false);
+    expect((await land(["--by-user"])).code).toBe(0);
+    expect(landed()).toBe("land|t|--by-user|-m|feat(t): two|");
+  });
+
+  it("with a round left, the word passes nothing", async () => {
+    blocked(2);
+    commit(wt, "src/two.txt", "fixed\n");
+    expect((await land(["--by-user"])).code).toBe(1);
+    expect(calls()).toContain("review");
+    expect(calls()).not.toContain("land");
+  });
+
+  it("a hotfix's land gets the word beside --no-review", async () => {
+    wt = join(main, ".loops/hotfix-lamp");
+    git(main, "worktree", "add", "-q", "-b", "hotfix/lamp", wt, "dev");
+    commit(wt, "src/lamp.txt", "on\n");
+    blocked(3, "hotfix-lamp");
+    commit(wt, "src/lamp.txt", "steady\n");
+    const r = await land(["--by-user"], {}, "hotfix/lamp");
+    expect(r.code, r.text).toBe(0);
+    expect(landed()).toBe("land|hotfix/lamp|--pr|--no-review|--by-user|-m|feat(t): two|");
+  });
+});
+
+describe("the static check", () => {
+  const leases = () => calls().filter((c) => c === "lease").length;
+
+  // RISA-4719
+  it("that passed on this tip isn't run again; after a commit, or a failure, it is", async () => {
+    on("lease", "exit 1");
+    await land(["--stop-at-ready"]);
+    on("lease", "exit 0");
+    await land(["--stop-at-ready"]);
+    expect(leases()).toBe(2);
+    expect((await land(["--stop-at-ready"])).code).toBe(0);
+    expect(leases()).toBe(2);
+    commit(wt, "src/two.txt", "more\n");
+    await land(["--stop-at-ready"]);
+    expect(leases()).toBe(3);
+  });
+
+  // RISA-4716
+  it("finds the store's plan copy formatted, though git excludes it", async () => {
+    writeFileSync(join(main, ".git/info/exclude"), "plans/t-prd.md\n");
+    write(wt, "plans/t-prd.md", "# PRD: t\n\n\n*  one\n*  two\n");
+    on("lease", 'cat plans/t-prd.md > "$CASE/seen"');
+    const r = await land(["--stop-at-ready"]);
+    expect(r.code, r.text).toBe(0);
+    expect(readFileSync(join(kase, "seen"), "utf8")).toBe("# PRD: t\n\n- one\n- two\n");
+  });
+});
+
 describe("a hotfix", () => {
   beforeEach(() => {
     wt = join(main, ".loops/hotfix-lamp");

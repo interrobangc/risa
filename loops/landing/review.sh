@@ -34,7 +34,8 @@
 #                      answered on the head (clean, carried or not, or findings), for up to min
 #                      minutes (default 20); a waiting verdict keeps it waiting,
 #                      a stale one (not carried) first asks again once per head, as
-#                      --again (exit 75 if Codex never takes it up), and out of
+#                      --again (exit 75 if Codex never takes it up); one already asked
+#                      (pr's ask) is given that time first, with no second ask; out of
 #                      credits or no environment ends it at once (no review is
 #                      coming). Run it in the background.
 #
@@ -146,20 +147,20 @@ if ((!again && ${#reply[@]} + ${#resolve[@]} == 0)) && ! codex_asked; then
 fi
 # read_fields → the verdict's ($v) fields this script reads, one node start for all
 # of them (a start per field made a run a dozen node starts, RISA-4498): state,
-# headSha, summaryAt, carriedFrom, url and the findings' count (nfind).
+# headSha, summaryAt, carriedFrom, url, askedAt and the findings' count (nfind).
 read_fields() {
   local out
   out=$(node -e 'const v = JSON.parse(require("fs").readFileSync(0, "utf8"));
-    const f = ["state", "headSha", "summaryAt", "carriedFrom", "url"].map((k) => String(v[k] ?? "").replace(/\n/g, " "));
+    const f = ["state", "headSha", "summaryAt", "carriedFrom", "url", "askedAt"].map((k) => String(v[k] ?? "").replace(/\n/g, " "));
     process.stdout.write([...f, String((v.findings ?? []).length)].join("\n") + "\n")' <<< "$v")
   { IFS= read -r state; IFS= read -r f_headSha; IFS= read -r f_summaryAt; IFS= read -r f_carriedFrom
-    IFS= read -r f_url; IFS= read -r nfind; } <<< "$out"
+    IFS= read -r f_url; IFS= read -r f_askedAt; IFS= read -r nfind; } <<< "$out"
 }
 # field NAME → that field of the verdict read last (read_fields), or nothing.
 field() {
   case $1 in
     state) echo "$state" ;; headSha) echo "$f_headSha" ;; summaryAt) echo "$f_summaryAt" ;;
-    carriedFrom) echo "$f_carriedFrom" ;; url) echo "$f_url" ;;
+    carriedFrom) echo "$f_carriedFrom" ;; url) echo "$f_url" ;; askedAt) echo "$f_askedAt" ;;
   esac
 }
 
@@ -218,19 +219,27 @@ verdict
 if [[ -n $wait ]]; then
   poll=${RISA_REVIEW_POLL:-60}
   deadline=$(($(date +%s) + wait * 60))
-  # The head asked about (--again's, or the wait's own ask).
-  asked=""
+  # The head asked about (--again's, the wait's own ask, or one already on the PR), and
+  # whether that ask is another's, which Codex may have missed.
+  asked="" others=0
   ((!again)) || asked=$(field headSha)
   while [[ $state == waiting || $state == stale ]]; do
     # Codex reviews a PR's first push by itself, but a later one only when
     # asked (RISA-1766): a stale verdict that doesn't carry (no review under
     # way, so not waiting) asks again once per head, as --again does, and waits
     # for that review; a push during the wait asks once more for the new head.
-    # A waiting one waits as it is.
-    if [[ $state == stale && $(field headSha) != "$asked" ]]; then
+    # A waiting one waits as it is. An ask Codex hasn't answered yet (pr's, seconds ago)
+    # is this head's: a second starts a second review, and Codex can then leave its
+    # summary at running for good (RISA-4718). Only if it isn't taken up does this ask.
+    if [[ $state == stale && $(field headSha) != "$asked" && -n $(field askedAt) ]]; then
+      before=$(field summaryAt) asked=$(field headSha) others=1
+      taken=$(($(date +%s) + take_up))
+      say "Codex was already asked to review PR #$number ($(field askedAt)): waiting for it to take that up"
+    elif [[ $state == stale ]] && { [[ $(field headSha) != "$asked" ]] ||
+      { ((others)) && [[ $(field summaryAt) == "$before" ]] && (($(date +%s) >= taken)); }; }; then
       before=$(field summaryAt)
       ask_again
-      asked=$(field headSha)
+      asked=$(field headSha) others=0
       taken=$(($(date +%s) + take_up))
       say "no review of the head under way and the last verdict doesn't carry: asked Codex to review PR #$number again"
     elif [[ $state == stale && -n ${taken:-} ]] && [[ $(field summaryAt) == "$before" ]] && (($(date +%s) >= taken)); then

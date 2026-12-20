@@ -2,22 +2,26 @@
 // landing-call-1).
 //
 //   check-and-land <topic>|hotfix/<name> -m "<subject>" [--wait <min>] [--stop-at-ready] [--pr]
-//                  [--fixed <id>[,<id>…]]
+//                  [--fixed <id>[,<id>…]] [--by-user]
 //
 // Run in the topic's or the hotfix's own worktree (land-target.ts). In order:
 //   1. it refuses, before any work: outside that worktree, a topic that isn't a builder's, work
 //      that isn't committed, a plan copy that isn't saved, a landing cut off midway (a hotfix has
 //      no plan and no builder's row);
 //   2. prepare, returning at once on a failure: `sync`, `hooks.landPrepare` (what it changed
-//      is committed), the migration clash, the project's static check, `pr` (the push, and Codex's ask; skipped when the open PR already holds the tip);
+//      is committed), the migration clash, the project's static check (the store's plan copies
+//      formatted first; skipped when this tip already passed it: a `land-static` event), `pr` (the push, and Codex's ask; skipped when the open PR already holds the tip);
 //   3. side by side on that tip: the code review (asks/code-review.ts), the GitHub tests
-//      (ci-check.ts), Codex (`review --wait`) and `hooks.landCheck`. All end, or the time limit (--wait, 60 minutes
-//      for them together) ends what is left;
+//      (ci-check.ts), Codex (`review --wait`) and `hooks.landCheck`. All end, or the time limit (--wait, 45 minutes
+//      for them together, so that the whole call mostly ends within the hour its session's
+//      prompt cache lives, RISA-4720) ends what is left. As each ends, a line says which are still out;
 //   4. one report of everything (landing-report.ts), the whole logs in a folder under $TMPDIR;
 //   5. all passed, and the branch still at the tip with a clean worktree: `land`, which decides for
 //      itself, its refusals as ever. --stop-at-ready stops before it; the same call without it
 //      lands later, reusing what still holds. A hotfix lands through its PR; one the user
-//      started (its session record) stops there too, until --pr says they gave their word;
+//      started (its session record) stops there too, until --pr says they gave their word. Past
+//      round-3 blockers no review is left to run: --by-user, the user's word, passes the code review
+//      then, and only then, and `land` is told so (RISA-4727);
 //   6. once landed, each small finding of its code reviews is filed as a backlog item
 //      (file-findings.ts), but those --fixed named by the ids the report gives them, on this call
 //      or an earlier one (a `land-fixed` event in the run log). The exit code stays the landing's.
@@ -38,7 +42,8 @@ import { skepticDir } from "../asks/card-section.ts";
 import { gitOut, trunkRef } from "../asks/code-diff.ts";
 import { PREPARE_TRAILER } from "../asks/code-review.ts";
 import { readRunLog } from "../asks/report.ts";
-import { codeRecordsSince } from "../asks/skeptics.ts";
+import { codeNextRound, codeRecordsSince } from "../asks/skeptics.ts";
+import { formatPlanCopies } from "../check-plan-format.ts";
 import { loadConfig } from "../config/config.ts";
 import { type HookResult, startHook } from "../config/hooks.ts";
 import { builderTopic, rowFlags } from "../sessions/builder-topic.ts";
@@ -64,8 +69,9 @@ import { appendEvent, runLogPath } from "./run-log.ts";
 
 const LOOPS = join(import.meta.dirname, "..");
 const USAGE =
-  'usage: check-and-land <topic>|<hotfix branch> -m "<subject>" [--wait <min>] [--stop-at-ready] [--pr (a hotfix only)] [--fixed <id>[,<id>…]]';
-const WAIT_MIN = 60;
+  'usage: check-and-land <topic>|<hotfix branch> -m "<subject>" [--wait <min>] [--stop-at-ready] [--pr (a hotfix only)] [--fixed <id>[,<id>…]] [--by-user (past round-3 blockers)]';
+/** With the steps before them, the checks end within the hour a prompt cache lives (RISA-4720). */
+const WAIT_MIN = 45;
 /** The lines of a failed step's log its report shows. */
 const LOG_LINES = 30;
 /** The exit code for a check still out at the time limit. */
@@ -104,6 +110,7 @@ type Options = {
   waitMin: number;
   stopAtReady: boolean;
   pr: boolean;
+  byUser: boolean;
   fixed: string[];
 };
 
@@ -120,13 +127,22 @@ class Returned extends Error {
 }
 
 function optionsOf(argv: string[]): Options {
-  const o: Options = { given: "", subject: "", waitMin: WAIT_MIN, stopAtReady: false, pr: false, fixed: [] };
+  const o: Options = {
+    given: "",
+    subject: "",
+    waitMin: WAIT_MIN,
+    stopAtReady: false,
+    pr: false,
+    byUser: false,
+    fixed: [],
+  };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === "-m") o.subject = argv[++i] ?? "";
     else if (a === "--wait") o.waitMin = /^\d+(\.\d+)?$/.test(argv[++i] ?? "") ? Number(argv[i]) : 0;
     else if (a === "--stop-at-ready") o.stopAtReady = true;
     else if (a === "--pr") o.pr = true;
+    else if (a === "--by-user") o.byUser = true;
     else if (a === "--fixed") {
       const ids = (argv[++i] ?? "").split(",").filter(Boolean);
       if (!ids.length) throw new Refused(USAGE);
@@ -430,8 +446,23 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
       if (clash.code === 0) return null;
       return failed(clash.lines.join("\n"));
     });
-    await step("static check", () => {
-      const base = git("merge-base", trunk, "HEAD");
+    const cmd: string = config.commands.staticCheck ?? config.commands.typecheck;
+    const base = git("merge-base", trunk, "HEAD");
+    const checked = { branch, tip: git("rev-parse", "HEAD"), base, cmd };
+    const same = Object.entries(checked);
+    const passedStatic = readRunLog(runLog).some(
+      (e) => e?.kind === "land-static" && same.every(([key, value]) => e[key] === value),
+    );
+    if (passedStatic) d.out(`check-and-land: static check: ${checked.tip.slice(0, 7)} already passed it`);
+    const staticCheck = async () => {
+      try {
+        // git excludes the store's plan copies, so no commit could fix one the project's formatter fails.
+        for (const copy of await formatPlanCopies(d.dir, config.paths.plans))
+          d.out(`check-and-land: formatted the store's plan copy ${copy}`);
+      } catch (e) {
+        // As check-hook.sh: a fault here fails nothing the check itself wouldn't.
+        d.out(`the store's plan copies couldn't be formatted: ${e instanceof Error ? e.message : String(e)}`);
+      }
       // What check-hook.sh's static_check hands the project's command.
       const changed = lib('own_changes "$PWD" "$1"', base);
       if (changed.status !== 0)
@@ -443,14 +474,15 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
         RISA_STATIC_CHANGED: changed.stdout.trimEnd(),
         RISA_STATIC_BASE: base,
       };
-      const cmd: string = config.commands.staticCheck ?? config.commands.typecheck;
       const lease = ["--no-pin", "lease", "run", "--label", "static check", "--", "bash", "-c", cmd];
       return command("static", d.risa, lease, env);
-    });
+    };
+    if (!passedStatic) await step("static check", staticCheck);
     await step("worktree", () => {
       const left = dirty();
       return left ? failed(`the static check changed files: look at them and commit\n${left}`) : null;
     });
+    if (!passedStatic) appendEvent(runLog, "land-static", { topic, attempt: n, ...checked });
     tip = git("rev-parse", "HEAD");
     const open = lib('pr_for "$1"', branch);
     const pushed = gitOut(d.dir, "ls-remote", "origin", `refs/heads/${branch}`)?.split(/\s/)[0];
@@ -465,11 +497,13 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
   /** One side-by-side check: started at once, its group ended when it answers or at the limit. */
   const ends: (() => void)[] = [];
   const pids: number[] = [];
+  const running = new Set<string>();
   const beside = async (
     check: string,
     run: (onStart: (pid: number) => void) => Promise<CheckAnswer | Out>,
   ): Promise<CheckRun> => {
     const at = Date.now();
+    running.add(check);
     let own: number | null = null;
     const limit = new Promise<Out>((resolve) =>
       ends.push(() => resolve({ out: `no answer within ${o.waitMin} min` })),
@@ -487,7 +521,9 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
     const ended: Omit<CheckRun, "check" | "start" | "seconds"> =
       "out" in answer ? { result: "out", note: answer.out, findings: [], others: [] } : answer;
     const run_ = record({ check, ...ended, ...since(at) });
-    d.out(`check-and-land: ${check}: ${run_.result}`);
+    running.delete(check);
+    const left = running.size ? `; still out: ${[...running].join(", ")}` : "";
+    d.out(`check-and-land: ${check}: ${run_.result} after ${Math.round(run_.seconds / 60)} min${left}`);
     return run_;
   };
   const minutes = String(Math.ceil(o.waitMin));
@@ -503,12 +539,17 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
     return readAnswer(answer) ?? notRun(`it gave no answer (exit ${code}): ${lastWord(log) || log}`);
   };
 
+  /** The code review passed on the user's word alone, which `land` is then told. */
+  let onTheirWord = false;
   const review = async (onStart: (pid: number) => void): Promise<CheckAnswer> => {
     const go = codeGo(records, topic, tip, trunk, d.dir);
     const { round, goals } = go.record ?? {};
+    onTheirWord = !go.ok && o.byUser && codeNextRound(records, topic, tip, d.dir) === 4;
     const answer = go.ok
       ? passed(go.line, { ...(goals ? { goals } : {}), ...(round ? { round } : {}) })
-      : await child("code-review", d.reviewFile, [topic, "--dir", logs])(onStart);
+      : onTheirWord
+        ? passed("no review is left to run past round-3 blockers: on the user's word (--by-user)")
+        : await child("code-review", d.reviewFile, [topic, "--dir", logs])(onStart);
     // A verdict with no goals answered (an override, an older record) names those it leaves open.
     if (hotfix || answer.goals || answer.result === "not-run") return answer;
     const open = d.goals(topic, tip).map((goal, i) => ({ n: i + 1, goal, state: "unanswered" as const }));
@@ -568,7 +609,10 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
     return 0;
   }
   const noCredits = checks.some((c) => c.codexState === "out-of-credits");
-  const land = ["--no-pin", "land", name, ...(hotfix ? ["--pr", ...(noCredits ? ["--no-review"] : [])] : [])];
+  // A hotfix's land takes the user's word only beside --no-review.
+  const noReview = hotfix && (noCredits || onTheirWord);
+  const land = ["--no-pin", "land", name, ...(hotfix ? ["--pr"] : []), ...(noReview ? ["--no-review"] : [])];
+  if (onTheirWord) land.push("--by-user");
   land.push("-m", o.subject);
   const landings = () => landingsOf(readRunLog(runLog), branch);
   const earlier = landings();

@@ -575,13 +575,15 @@ export function usage(n: Names): string {
     check-and-land <topic> -m "<subject>" [--wait <min>] [--stop-at-ready]   a builder topic's whole landing, from
                               its own worktree: sync, the migration and static checks (a failure returns at once),
                               the PR, then the code review, the GitHub tests and Codex side by side, for up to
-                              --wait minutes (60); one report of every failure, the logs in a folder, or land;
+                              --wait minutes (45); one report of every failure, the logs in a folder, or land;
                               after a fix, the same command again (the review reads only the fix);
                               --stop-at-ready: everything but land; exit 1 a failure, 75 a check still out
     check-and-land ${n.hotfixPrefix}<name> -m "<subject>" [--wait <min>] [--stop-at-ready] [--pr]   a hotfix's, through its
                               PR; one the user started stops at ready until --pr, given on their word
     check-and-land … --fixed <id>[,<id>…]   the small review findings you fixed, by the report's ids: once landed,
                               every other one is filed as a backlog item
+    check-and-land … --by-user   past round-3 blockers, where no review is left to run: the code review passes on
+                              the user's word, the other checks still run
     land --queue              the project's landing queue: one line an entry, in order; or that it is empty
                               (this project lands through it); or no queue (no hub)
     land --resume <branch>    a landing cut off midway: finish it if it merged, else undo it (land again);

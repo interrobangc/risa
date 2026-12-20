@@ -14,6 +14,8 @@
 //                one returned on: branch, tip, attempt (counted from the topic's last landed
 //                land-end), check, result (passed, failed, not-run, out), round (the code
 //                review's), start, seconds
+//   land-static  landing/check-and-land.ts, a tip that passed the project's static check, which
+//                the next call on it then skips: branch, tip, base (the merge base), cmd
 //   land-fixed   landing/check-and-land.ts, the small review findings its --fixed named as
 //                fixed, which the landing then doesn't file: branch, ids (`s12.2`, …)
 //   rescue       landing/land-retry.ts, each land --resume and acting finish: command

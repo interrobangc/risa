@@ -148,6 +148,10 @@ function skeptic(args: string[], cwd: string, env: NodeJS.ProcessEnv): string {
   );
 }
 
+/** Past the round-3 blockers of the review ID, with a commit on top: what is left to do. */
+export const usersCall = (id: string): string =>
+  `a commit is on top of ${id}'s round-3 blockers, and there is no round 4 to review it: it is the user's call. Once the other checks pass, ask them; on their word the same command with --by-user lands it, else close it for a replan`;
+
 /** Review TOPIC at TIP in the worktree CWD (see the header); never throws for a reviewer that gave no answer. */
 export async function codeReview({
   topic,
@@ -186,9 +190,12 @@ export async function codeReview({
       ...(r?.goals ? { goals: r.goals } : {}),
     };
   };
+  const onTop = blocked && !unfixed(cwd, trunk, blocked.tip!, tip, ciListPaths(config));
+  // Its findings may be fixed and no review will say so: they aren't listed as to fix (RISA-4727).
+  if (round === 4 && onTop) return { ...stored(blocked, usersCall(blocked.id)), findings: [], others: [] };
   if (round === 4) return stored(blocked, NO_ROUND_4);
   if (round === 0) return stored(blocked, FIX_FIRST);
-  if (blocked && unfixed(cwd, trunk, blocked.tip!, tip, ciListPaths(config)))
+  if (blocked && !onTop)
     return stored(
       blocked,
       `${blocked.id} found blockers, and no commit of the branch's own is on top: these are its findings, with no new review`,
