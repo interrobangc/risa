@@ -82,7 +82,7 @@ describe("prompt.sh coordinator", () => {
 
   it("runs in the main checkout with no additions", () => {
     const { out, sections } = rendered();
-    expect(sections).toEqual(["coordinator", "prefs-start"]);
+    expect(sections).toEqual(["coordinator"]);
     expect(out).toContain(`(${main})`);
   });
 

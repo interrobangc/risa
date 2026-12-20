@@ -143,14 +143,6 @@ prefs_section() {
   section "$prefs_source"
   switch prefs-line
 }
-# prefs_start_section → the sections of the backlog's and the coordinator's bullet that has
-# them read the preferences before their first reply (RISA-1957): prefs-start, and the
-# source's switch; none with no preferences doc configured.
-prefs_start_section() {
-  [[ -n $prefs_doc ]] || return 0
-  section prefs-start
-  switch "$prefs_source"
-}
 # The skeptic rules of the prompts (skeptic-run): on a machine whose skeptic role isn't
 # Claude they run `skeptic run` in place of the subagent. A read that fails leaves Claude's.
 skeptic_cli=$(node "$loops_lib_dir/sessions/agent-cli.ts" cli skeptic || true)
@@ -184,7 +176,10 @@ fill topic "${2:-<topic>}"
 #                  researcher, task)
 #   cd-there       work only in your worktree (hotfix, slice)
 #   inbox-project  one project's row in the inbox's list, filled per row (inbox)
-#   job-wait-line  the wait a declared watch prints (backlog, orchestrator)
+#   one-wait       the one background wait for answers, messages and jobs (sessions/wait-any.ts,
+#                  RISA-4702; every role that waits but the slice, the task and the tender)
+#   start-reading  the one command that prints a role's first reads (sessions/start-reading.ts,
+#                  RISA-4703; backlog, coordinator, hotfix, plan)
 #   asking-cue, filing-cue, sessions-cue, release-cue   when to open one of those skills, for the
 #                  roles that meet its moment (RISA-4692)
 #   skills         Risa's skills and when to open each (loops/plugin, RISA-4683): the steps of a
@@ -216,8 +211,7 @@ role_brief() {
   fill brief_text "$text"
 }
 # watches_line SESSION → the live waits that will tell SESSION (dispatch/job-watch.ts told,
-# RISA-1708): one bullet naming each, with the `job wait` to run in the background for
-# it; nothing with none, or when they can't be read. prompt.sh prints it at its exit.
+# RISA-1708): one bullet naming each; nothing with none, or when they can't be read. prompt.sh prints it at its exit.
 watches_line() {
   local waits id cond note
   waits=$(node "$loops_lib_dir/dispatch/job-watch.ts" told "$1" 2>/dev/null) || return 0

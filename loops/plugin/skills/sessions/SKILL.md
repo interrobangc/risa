@@ -16,7 +16,7 @@ Commands are written `risa …`; where your prompt names the project's command o
 | Research the user asked for, read-only   | **researcher** (Opus) | the backlog session |
 | Triage, items, cards, PRDs               | **backlog**           | the backlog session |
 
-While `risa coordinator` prints `coordinator: live`, the backlog session passes a task or a hotfix on (`risa message <project> --to coordinator "<text>"`); with `coordinator: none` it opens them itself. Never a backlog session for a chore or for research. First check that none is open on the same work: `risa status | grep hotfix-`, `risa session requests`, the item's notes, `risa job list`.
+While `risa coordinator` prints `coordinator: live`, the backlog session passes a task on (`risa message <project> --to coordinator "<text>"`), and its `risa hotfix <name> --open` passes itself on; with `coordinator: none` it opens them itself. Never a backlog session for a chore or for research. First check that none is open on the same work: `risa status | grep hotfix-`, `risa session requests`, the item's notes, `risa job list`.
 
 ## Open it
 

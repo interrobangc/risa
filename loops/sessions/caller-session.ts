@@ -15,6 +15,7 @@ function real(path: string): string | null {
   try {
     return realpathSync(path);
   } catch {
+    // fallback: a record's folder may be gone (its worktree removed), and then it matches nothing
     return null;
   }
 }

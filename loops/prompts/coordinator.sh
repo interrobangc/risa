@@ -26,6 +26,5 @@ coordinator_additions=$(config_get roles.coordinator.additions 2>/dev/null || tr
 }
 # coordinator.md names the preferences (prefs-read).
 prefs_read_section
-prefs_start_section
 print_prompt coordinator
 exit 0

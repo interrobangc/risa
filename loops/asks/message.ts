@@ -239,6 +239,7 @@ import { callerSession } from "../sessions/caller-session.ts";
 import { backlogLiveIn, coordinatorLiveIn } from "../sessions/coordinator.ts";
 import { daemonPid, isHeadless, restartLine } from "../sessions/headless.ts";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
+import { waitCommand } from "../sessions/wait-words.ts";
 
 type Config = Record<string, any>;
 type Store = ReturnType<typeof storeFor>;
@@ -1907,7 +1908,7 @@ export function lastWords(
 ): { line: string; mail: string | null } {
   const maybe = [...unsures.own.values(), ...unsures.box.values()];
   return {
-    line: `messages: this wait was ended by ${signal} at ${new Date(now).toISOString()} (pid ${process.pid}, parent pid ${process.ppid}, session ${session || "none"}): start it again (${toolCmd.prd} messages --wait)`,
+    line: `messages: this wait was ended by ${signal} at ${new Date(now).toISOString()} (pid ${process.pid}, parent pid ${process.ppid}, session ${session || "none"}): start it again (${waitCommand("messages --wait")})`,
     mail: maybe.length ? formatMessages(maybe, now, readConsoleKey()) : null,
   };
 }
@@ -2290,7 +2291,7 @@ async function messages(argv: string[], main: string) {
     );
     if (how === "orphaned") {
       console.error(
-        `messages: this wait's shell is gone, or it was started detached (\`&\`), so no session wakes on it: it stops, leaving the mail for the session's next wait; keep one \`${toolCmd.prd} messages --wait\` as a background task of the session (run_in_background)`,
+        `messages: this wait's shell is gone, or it was started detached (\`&\`), so no session wakes on it: it stops, leaving the mail for the session's next wait; keep one \`${waitCommand("messages --wait")}\` as a background task of the session (run_in_background)`,
       );
       process.exit(WAIT_ENDED_EXIT);
     }

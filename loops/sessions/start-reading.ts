@@ -133,7 +133,7 @@ const runChild: Run = (words) =>
 
 /** The command; ENV and CWD are the calling session's. Its exit code. */
 export async function sessionStart(env = process.env, cwd = process.cwd()): Promise<number> {
-  const main = mainCheckout(cwd);
+  const main = mainCheckout(cwd) ?? cwd;
   const session = callerSession(main, env, cwd);
   const record = isSessionName(session)
     ? readRecord(env.RISA_SESSIONS_DIR || sessionsDirOf(main), session)

@@ -64,8 +64,8 @@ describe("the waits in a prompt", () => {
     wait("w-orch", "orchestrator:sample");
     const orch = prompt(["orchestrator", "sample"]);
     expect(orch.status).toBe(0);
-    expect(times(orch.stdout, "job wait w-orch`")).toBe(1);
-    expect(orch.stdout.trimEnd().split("\n").at(-1)).toContain("job wait w-orch");
+    expect(times(orch.stdout, "job w-orch")).toBe(1);
+    expect(orch.stdout.trimEnd().split("\n").at(-1)).toContain("job w-orch");
     for (const args of [["plan", "sample"], ["backlog"], ["coordinator"]]) {
       const r = prompt(args);
       expect(r.status, args.join(" ")).toBe(0);
@@ -77,10 +77,10 @@ describe("the waits in a prompt", () => {
     wait("w-back", "backlog");
     const backlog = prompt(["backlog"]).stdout;
     const line = flavorLine("backlog", { rank: "Admiral", name: "Janeway" });
-    expect(times(backlog, "job wait w-back`")).toBe(1);
+    expect(times(backlog, "job w-back")).toBe(1);
     expect(backlog.endsWith(`\n${line}\n`)).toBe(true);
-    expect(backlog.indexOf("job wait w-back")).toBeLessThan(backlog.indexOf(line));
-    expect(times(prompt(["coordinator"]).stdout, "job wait w-back`")).toBe(1);
+    expect(backlog.indexOf("job w-back")).toBeLessThan(backlog.indexOf(line));
+    expect(times(prompt(["coordinator"]).stdout, "job w-back")).toBe(1);
     const guide = prompt(["backlog", "--guide"]);
     expect(guide.status).toBe(0);
     expect(guide.stdout).not.toContain("w-back");

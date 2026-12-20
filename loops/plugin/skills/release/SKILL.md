@@ -31,7 +31,7 @@ With no coordinator live, the dispatcher opens the task itself.
 
 - **One at a time:** start none while `.loops/.ships/.lock` stands in the main checkout.
 - **Nothing is pushed to the trunk** until it ends. The coordinator tells the backlog session when its ship starts and when it ends (`risa message <project> --to backlog "<text>"`).
-- Run it as a job (`risa job run --label ship -- risa ship …`, in the background), and wait with `risa job wait <id>`.
+- Run it as a job (`risa job start --label ship -- risa ship …`): your one wait (`risa wait any`) ends with it.
 
 ## After it
 

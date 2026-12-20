@@ -70,7 +70,6 @@ if ((guide)); then
   exit 0
 fi
 ((!directives)) || section from-the-user
-prefs_start_section
 # The peer rule (RISA-984): the machine config's other projects and the inbox store's
 # (peers.ts), or none. Its fields are fixed, an empty one `-`, mapped back to empty here.
 # Its warnings (a peer left out) stay out of the prompt, like the flavor line's.

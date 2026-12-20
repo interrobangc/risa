@@ -24,7 +24,6 @@ else
   # takes its record and mailbox (RISA-2841), so no go could reach it after one.
   section close
 fi
-prefs_section
 [[ -z $fix ]] || {
   section fix
   fill fix "$fix"

@@ -31,7 +31,6 @@ import { connect as connectHub, HubDown } from "../store/hub-db.ts";
 import { hubEnv } from "../store/live-backend.ts";
 import { HUB_VAR } from "../config/machine.ts";
 import { asksProjectOf, drainQueue, storeFor } from "./asks-store.ts";
-import { toolCmd } from "../config/config.ts";
 import {
   AskError,
   COORDINATOR_MIN,
@@ -49,6 +48,7 @@ import {
   settleAsk,
   span,
 } from "./asks.ts";
+import { waitCommand } from "../sessions/wait-words.ts";
 
 /** The safety-net wake, in seconds, of a loop waiting on the hub. */
 export const SAFETY_SEC = 60;
@@ -281,7 +281,7 @@ export async function waitAsk(
           // there now, so the asker pushes it, as its own push does (RISA-1868).
           if (!a.push && !a.answeredAt && !a.doneAt) {
             print(`Now send a PushNotification: ${pushText(a, label(a.session))}`);
-            print(`Then run --wait ${id} again: ${toolCmd.prd} ask --wait ${id}`);
+            print(`Then start your wait again: ${waitCommand(`ask --wait ${id}`)}`);
             return PUSH_YOURSELF;
           }
         }
@@ -323,7 +323,7 @@ export async function waitAsk(
           }
           if (mine?.pushed) {
             print(`Now send a PushNotification: ${pushText(mine.ask, label(mine.ask.session))}`);
-            print(`Then run --wait ${id} again: ${toolCmd.prd} ask --wait ${id}`);
+            print(`Then start your wait again: ${waitCommand(`ask --wait ${id}`)}`);
             return PUSH_YOURSELF;
           }
           if (mine !== DOWN) continue;

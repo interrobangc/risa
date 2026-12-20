@@ -243,6 +243,7 @@ import { lastPrompt, readHeartbeats } from "../sessions/heartbeat.ts";
 import { headOf } from "../shared/is-main.mjs";
 import { SkepticError, getRecord, questionHash, recordVerdict, useRecord } from "./skeptics.ts";
 import type { Wanted } from "./skeptics.ts";
+import { waitCommand } from "../sessions/wait-words.ts";
 
 /** What `ask` prints under a queued ask's id (asks-queue.ts). */
 const QUEUED_LINE =
@@ -543,7 +544,7 @@ async function ask(argv: string[]) {
     if (opts.decided)
       console.log(`Decided by the skeptic: "${record.answer}" (${skeptic!.why}). Carry on with it.`);
     else if (kind === "question")
-      console.log(`Then wait in the background: ${toolCmd.prd} ask --wait ${record.id}`);
+      console.log(`Then wait in the background: ${waitCommand(`ask --wait ${record.id}`)}`);
     return;
   }
   if (opts.decided) {
@@ -558,7 +559,7 @@ async function ask(argv: string[]) {
     else if (record.for === "tender") console.log(TENDER_LINE);
     else if (record.push === "go-between") console.log(RELAY_LINE);
     else console.log(`Now send a PushNotification: ${pushText(record, pushLabel(session))}`);
-    console.log(`Then wait in the background: ${toolCmd.prd} ask --wait ${record.id}`);
+    console.log(`Then wait in the background: ${waitCommand(`ask --wait ${record.id}`)}`);
   } else console.log("Filed. No PushNotification for a report: only questions are pushed.");
   await tell(record);
 }

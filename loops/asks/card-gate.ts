@@ -43,6 +43,7 @@ import type { Card } from "./card-section.ts";
 import { liveHot, toolCmd } from "../config/config.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { landedTopics } from "../landing/landed.ts";
+import { waitCommand } from "../sessions/wait-words.ts";
 
 const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
 
@@ -186,7 +187,7 @@ export function secondCard(
   const card = findCard(dir, topic);
   if (!card) return null;
   const why = awaitsAnswer(card)
-    ? `${topic}'s card ${card.id} is still waiting: wait on it (\`${p} ask --wait ${card.id}\`); nothing was filed`
+    ? `${topic}'s card ${card.id} is still waiting: wait on it (\`${waitCommand(`ask --wait ${card.id}`)}\`); nothing was filed`
     : isGo(card)
       ? `${topic}'s card ${card.id} was answered '${oneLine(card.answer ?? "")}': plan to it (\`${p} card ${topic}\`); nothing was filed`
       : null;
@@ -277,7 +278,7 @@ export function verifyCard(
       return no(
         ask.doneAt
           ? `${topic}'s card ${card.id} was dismissed unanswered: ${refile}`
-          : `${topic}'s card ${card.id} is unanswered: wait for the user's answer (\`${p} ask --wait ${card.id}\`), then run ${again}`,
+          : `${topic}'s card ${card.id} is unanswered: wait for the user's answer (\`${waitCommand(`ask --wait ${card.id}`)}\`), then run ${again}`,
       );
     if (!same(answer))
       return differs("answer", `${topic}'s card names an answer ${card.id} wasn't given: run ${again} again`);

@@ -47,6 +47,7 @@ import {
 } from "./card-section.ts";
 import { fileLater, laterOf } from "./card-later.ts";
 import { isMain } from "../shared/is-main.mjs";
+import { waitCommand } from "../sessions/wait-words.ts";
 
 // The section's text is card-section.ts's (the skeptic's brief reads it there too).
 export { HEADING, NO_CARD_WAIT, cardSection, readCard, sectionOf, withCard };
@@ -180,7 +181,7 @@ function chooseCard(
     if (why)
       throw new Refusal(
         ask.kind === "question" && !ask.answeredAt && !ask.doneAt
-          ? `${why}: wait for the user's answer (\`${p} ask --wait ${id}\`), then run \`${p} card ${topic} --ask ${id}\` again`
+          ? `${why}: wait for the user's answer (\`${waitCommand(`ask --wait ${id}`)}\`), then run \`${p} card ${topic} --ask ${id}\` again`
           : `${why}: name a question the user answered with a go, or ${refile}`,
       );
     return { ask, unwaited: false };
@@ -192,7 +193,7 @@ function chooseCard(
     );
   if (awaitsAnswer(ask)) {
     const flags = rows().find((r) => r.topic === topic)?.flags ?? [];
-    const wait = `wait for the user's answer (\`${p} ask --wait ${ask.id}\`), then run \`${p} card ${topic}\` again`;
+    const wait = `wait for the user's answer (\`${waitCommand(`ask --wait ${ask.id}`)}\`), then run \`${p} card ${topic}\` again`;
     if (!flags.includes(NO_CARD_WAIT))
       throw new Refusal(
         `${topic}'s card ${ask.id} is unanswered and its row isn't flagged ${NO_CARD_WAIT}: ${wait}`,

@@ -4,6 +4,15 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **One wait for a session:** `risa wait any`, run in the background, ends on the first answer to the session's questions, message to it or end of a job of its own, says which, and tells what came while no wait ran (kept in `.loops/.waits/`). The coordinator's, backlog session's, hotfix's, planner's, orchestrator's, builder's and researcher's prompts name it in place of a wait per question or job; slices and tasks wait as before. A project whose own docs tell those sessions to keep `asks --watch`, `ask --wait` or `job wait` running names `wait any` there; the old commands still work. (RISA-4702)
+- **A backlog session's hotfix and dispatcher restart go to the coordinator:** while one is live, `risa hotfix <name> --open` and `risa dispatch --restart` run by a backlog session (or a researcher) send it the request and say so; with none live, and for everyone else, they run as before. A script started from such a session that must open or restart itself sets `RISA_NO_HAND_OVER=1`. (RISA-4701)
+
+### Other changes
+
+- **One start command:** `risa session start` prints what the coordinator, a backlog session, a hotfix or a planner reads first, each part under its command. A project does nothing. (RISA-4703)
+
 ## v0.31.0
 
 ### Changes a project may need to act on

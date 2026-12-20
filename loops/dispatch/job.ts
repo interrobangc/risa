@@ -67,7 +67,7 @@
 //                                          worktree; a `cmd` condition runs in the declaring
 //                                          worktree: poll --cwd); a live twin (same condition,
 //                                          role, note and worktree) starts nothing. Prints the id, then the
-//                                          `risa job wait <id>` line to run in the background
+//                                          line naming the wait to run in the background
 //   risa job watch --stop-for <session>    stops each live wait that tells SESSION (`prd-<topic>`,
 //                                          `plan-<topic>`, `backlog`); prints its line per wait
 //   risa job watch --stop-from <worktree>  stops each live wait declared in WORKTREE (its
@@ -132,6 +132,7 @@ import { parseAt, tick } from "./job-tick.ts";
 import { declare, live as liveWait, sameWatch, told } from "./job-watch-rules.ts";
 import { loadScale, readLoad } from "./load-gate.ts";
 import { gitCommonDir } from "./tick-reads.ts";
+import { keepsOneWait } from "../sessions/wait-words.ts";
 const require = createRequire(import.meta.url);
 /**
  * The tooling run's record (tooling-record.mjs, which reads the config), loaded when a
@@ -1473,6 +1474,10 @@ export function runTimeout(args: string[]): { rest: string[]; timeout: string | 
   return { rest: [...rest, ...args.slice(i)], timeout };
 }
 
+/** How the caller hears of job ID's end (sessions/wait-words.ts). */
+const waitLine = (id: string, env: Record<string, string | undefined>, cwd: string) =>
+  `run \`risa ${keepsOneWait(env, cwd) ? "wait any" : `job wait ${id}`}\` in the background`;
+
 /** The CLI: returns the exit code (wait's own; else 0). */
 export function job(
   argv: string[],
@@ -1487,6 +1492,7 @@ export function job(
       const { id, attached } = startOrAttach(args, env, cwd);
       if (attached) err(attachedLine(id));
       out(`${id}\n`);
+      err(waitLine(id, env, cwd));
       return 0;
     }
     case "agent":
@@ -1508,7 +1514,7 @@ export function job(
       }
       const { id, attached } = startWatch(args, env, cwd);
       if (attached) err(attachedLine(id));
-      out(`${id}\nrun \`risa job wait ${id}\` in the background\n`);
+      out(`${id}\n${waitLine(id, env, cwd)}\n`);
       return 0;
     }
     case "wait":

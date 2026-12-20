@@ -17,6 +17,7 @@ import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { NO_HAND_OVER } from "./hand-over.ts";
 
 vi.setConfig({ testTimeout: scaledWait(90_000), hookTimeout: scaledWait(90_000) });
 
@@ -242,7 +243,7 @@ describe("with a coordinator live", () => {
 
   it("a marked restart runs, and the dispatcher it starts carries no mark", () => {
     record("backlog", "backlog");
-    restart({ ...as("backlog"), RISA_NO_HAND_OVER: "1" });
+    restart({ ...as("backlog"), [NO_HAND_OVER]: "1" });
     expect(logged("dispatcher")).toContain("mark=unset");
     expect(sent()).toEqual([]);
   });

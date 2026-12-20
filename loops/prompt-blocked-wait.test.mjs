@@ -36,6 +36,5 @@ describe("the orchestrator's blocked-by-another-PRD bullet", () => {
       .find((l) => l.startsWith("- When a slice is blocked by another PRD's work"));
     expect(bullet).toBeDefined();
     expect(bullet).toContain("job watch --for commit:<text> --tell orchestrator:sample`");
-    expect(bullet).toContain("job wait <id>");
   });
 });

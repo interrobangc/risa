@@ -213,57 +213,19 @@ describe("the writers' prompts for a store topic", () => {
 
 describe("the preferences in a store project's prompts", () => {
   /** @type {string} */ const doc = SAMPLE.paths.preferences;
-  it("name `prefs show` for the backlog and tender, how a rule is written, and the plan's save", async () => {
+  it("name `prefs show` for the tender, how a rule is written, and the plan's save", async () => {
     const [backlog, tender, plan] = await prompts("on", [["backlog"], ["tender"], ["plan", "s"]]);
-    for (const { out, args } of [backlog, tender]) {
-      expect(out, args).toContain("`risa backlog prefs show`");
-      expect(out, args).not.toContain(doc);
-    }
+    expect(tender.out).toContain("`risa backlog prefs show`");
+    for (const { out, args } of [backlog, tender]) expect(out, args).not.toContain(doc);
     expect(backlog.out).toContain("`risa backlog prefs pull --dir <checkout>`");
     expect(backlog.out).toContain('`risa backlog prefs save -m "<subject>"');
-    expect(plan.out).toContain(`Read ${doc} (`);
+    expect(plan.out).toContain(doc);
     expect(plan.out).toContain('`risa backlog prefs save -m "<subject>"`');
-  });
-
-  /** OUT's line telling the session to read the preferences. */
-  const startLine = (/** @type {string} */ out) =>
-    out.split("\n").find((l) => l.startsWith("- **Read the preferences before")) ?? "";
-  const READERS = [["backlog"], ["coordinator"]];
-
-  it("have the backlog and coordinator read them at start, by the command or the doc", async () => {
-    const [on, off] = await Promise.all([prompts("on", READERS), prompts("off", READERS)]);
-    for (const { out, sections, args } of on) {
-      expect(sections, args).toContain("prefs-start");
-      expect(startLine(out), args).toContain("`risa backlog prefs show`");
-      expect(startLine(out), args).not.toContain(doc);
-    }
-    for (const { out, sections, args } of off) {
-      expect(sections, args).toContain("prefs-start");
-      expect(startLine(out), args).toContain(doc);
-      expect(startLine(out), args).not.toContain("prefs show");
-    }
-  });
-
-  it("have no other session, and no project without the doc, read them at start", async () => {
-    const others = [
-      ["inbox"],
-      ["hotfix", "h"],
-      ["orchestrator", "s"],
-      ["plan", "s"],
-      ["slice", "s", "1"],
-      ["backlog", "--guide"],
-    ];
-    const all = await Promise.all([prompts("on", others), prompts("noDoc", READERS)]);
-    for (const { sections, args } of all.flat()) {
-      // Each prompt records its kind's section, so an empty list is a lost file, not an answer.
-      expect(sections, args).not.toEqual([]);
-      expect(sections, args).not.toContain("prefs-start");
-    }
   });
 
   it("name the path and no prefs command with the setting off", async () => {
     for (const { out, args } of await prompts("off", [["backlog"], ["tender"], ["plan", "s"]])) {
-      expect(out, args).toContain(doc);
+      if (args === "tender") expect(out).toContain(doc);
       expect(out, args).not.toContain("backlog prefs");
     }
   });
