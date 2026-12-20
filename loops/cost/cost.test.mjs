@@ -567,7 +567,7 @@ const sandbox = (name) => {
         Object.values(l.models).reduce((n, m) => n + m.input, 0),
       ]),
     );
-  return { main, projects, folderOf, put, read, tokens };
+  return { env, main, projects, folderOf, put, read, tokens };
 };
 
 describe("one folder with two topics' sessions (RISA-4712)", () => {
@@ -668,6 +668,43 @@ describe("the builder line (RISA-4690)", () => {
     s.put("demo", "d.jsonl", session(orchestrator, "10", 1000));
     s.put("demo", "e.jsonl", session("You are a skeptic.", "09", 10_000));
     expect(s.tokens("demo")).toEqual({ orchestration: 11_100, builder: 11 });
+  });
+
+  it("has a reviewer in the range follow a builder under another account, its folder last written before it", () => {
+    const s = sandbox("cost-accounts-");
+    const [a, b] = ["a", "b"].map((n) => join(s.main, "..", `account-${n}`));
+    const folder = projectFolder(join(s.main, ".loops", "demo"));
+    for (const dir of [a, b]) mkdirSync(join(dir, "projects", folder), { recursive: true });
+    const old = join(a, "projects", folder, "b.jsonl");
+    writeFileSync(old, session(builder, "08", 1));
+    utimesSync(old, new Date("2026-11-30T12:00:00Z"), new Date("2026-11-30T12:00:00Z"));
+    writeFileSync(
+      join(b, "projects", folder, "r.jsonl"),
+      jsonl(
+        JSON.stringify({
+          type: "user",
+          timestamp: "2026-12-01T11:00:00.000Z",
+          gitBranch: "prd/demo",
+          message: { role: "user", content: "You are a skeptic." },
+        }),
+        reply("r1", { input: 10, at: "2026-12-01T11:00:01.000Z" }),
+      ),
+    );
+    const machine = join(s.main, "..", "machine.json");
+    writeFileSync(
+      machine,
+      JSON.stringify({
+        repos: [],
+        accounts: [
+          { name: "one", dir: a },
+          { name: "two", dir: b },
+        ],
+      }),
+    );
+    const env = { ...s.env, RISA_MACHINE_CONFIG: machine, HOME: join(s.main, "..") };
+    delete env.RISA_CLAUDE_PROJECTS;
+    const { rows } = collect(s.main, "p", { topic: "demo", since: "2026-12-01", env, hub: () => [] });
+    expect(rows.map((r) => [r.id, r.line])).toEqual([["r1", "builder"]]);
   });
 
   it("isn't told by a prompt that only speaks of a builder", () => {

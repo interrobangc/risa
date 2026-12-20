@@ -173,7 +173,8 @@ describe("the cost report on Codex logs", () => {
         `rollout-2026-12-01T10-00-00-${id}.jsonl`,
         log(id, at, "gpt-5.3-codex", [[input, 0, 1, 0]], "prd/wick", prompt),
       );
-    const old = own("w1", 500, `${BUILDER_OPENING}wick": go.`);
+    // As long as a real log's opening: the prompt is past the head cost.ts reads first.
+    const old = own("w1", 500, `${"Codex's instructions. ".repeat(5000)}\n${BUILDER_OPENING}wick": go.`);
     utimesSync(old, new Date("2026-11-30T12:00:00Z"), new Date("2026-11-30T12:00:00Z"));
     own("w2", 60, "You are a skeptic.");
     const { rows } = collect(main, "p", { topic: "wick", since: "2026-12-01", env, hub });

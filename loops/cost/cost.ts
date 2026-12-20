@@ -795,15 +795,17 @@ export function transcriptRows(
   const kinds = branchKinds();
   const planTopic = isTopic(main, `plan-${topic}`, kinds, registry);
   const others = new Set<string>();
-  // The own worktree's sessions, those last written before SINCE too: a reviewer's builder may be one.
-  const sessions: Session[] = [];
+  const roots = claudeProjectDirs(env);
+  // The own worktree's sessions in every account, those last written before SINCE too: a reviewer's
+  // builder may be one.
+  const sessions: Session[] = topicFolders(main, topic, roots, kinds, planTopic)
+    .filter((f) => f.worktree === topic)
+    .flatMap((f) => splitFolder(f, topic, { kinds }).own.filter((s) => !s.meta))
+    .map(({ path }) => sessionAt(path));
   const parsed = [
-    ...topicFolders(main, topic, claudeProjectDirs(env), kinds, planTopic, since).flatMap((f) => {
+    ...topicFolders(main, topic, roots, kinds, planTopic, since).flatMap((f) => {
       const { own, others: left } = splitFolder(f, topic, { since, kinds });
       for (const p of readFiles(left, f.worktree)) for (const r of p.rows) others.add(r.id);
-      if (f.worktree === topic)
-        for (const { path, meta } of since ? splitFolder(f, topic, { kinds }).own : own)
-          if (!meta) sessions.push(sessionAt(path));
       return readFiles(own, f.worktree);
     }),
     ...codexRows(main, topic, env, { since, planTopic, kinds, others, sessions }),
@@ -931,10 +933,17 @@ export function codexRows(
   if (from && sessions.some((s) => !roleOf(s.prompt))) {
     const read = new Set(files);
     for (const file of codexLogs({ home }).filter((f) => !read.has(f))) {
-      const log = parseCodexLog(headOf(file).text);
-      const at = codexWorktree(main, topic, log.cwd, log.branch, kinds, planTopic);
-      if (at && !at.other && at.worktree === topic)
+      try {
+        const head = headOf(file);
+        let log = parseCodexLog(head.text);
+        const at = codexWorktree(main, topic, log.cwd, log.branch, kinds, planTopic);
+        if (!at || at.other || at.worktree !== topic) continue;
+        // Codex's own instructions come first, often longer than the head.
+        if (!head.whole) log = parseCodexLog(readFileSync(file, "utf8"));
         sessions.push({ session: file, prompt: log.prompt, start: log.start ?? "" });
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException)?.code !== "ENOENT") throw e; // fallback: a log removed since the listing
+      }
     }
   }
   return out;
