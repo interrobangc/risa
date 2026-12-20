@@ -930,9 +930,13 @@ FIVE
 
   it("reads the landed slices from the trunk's own commits of the topic", async () => {
     const repo = join(tempDir("status-trim-trunk-"), "repo");
-    const git = (...a) => execFileSync("git", ["-C", repo, ...a], { encoding: "utf8" });
+    const git = (...a) => {
+      const r = runGroup("git", ["-C", repo, ...a], { encoding: "utf8" });
+      if (r.status !== 0) throw new Error(r.stderr);
+    };
     const commit = (subject) => git("commit", "-q", "--allow-empty", "-m", subject);
-    execFileSync("git", ["init", "-q", "-b", "main", repo]);
+    mkdirSync(repo);
+    git("init", "-q", "-b", "main");
     commit("fix(fixes-x): four (slice 4, SAM-4)");
     commit("fix(fixes-y): five (slice 5, SAM-5)");
     commit("fix(fixes-x): another run's six (slice 6, SAM-99)");
