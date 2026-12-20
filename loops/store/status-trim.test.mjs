@@ -898,6 +898,55 @@ describe("a fix topic's plan a builder ran (RISA-4689)", () => {
     expect(tableHead(r.plan)).toEqual(tableHead(skeleton));
   });
 
+  // RISA-4721: caretook's rows went by hand, so 168 landed sections stayed in its plan.
+  it("moves a section with no row once the trunk has its slice, and a landed wave's with none left", () => {
+    const text = `${landed}
+## Wave 1
+
+ONE-NOTE
+
+## Slice 4: Four
+
+FOUR
+
+## Wave 2
+
+TWO-NOTE
+
+## Slice 5: Five
+
+FIVE
+`;
+    const r = trimStatus(text, {
+      ...opts("## Trimmed\n\n| Part | Wave |\n| - | - |\n| 9 | 2 |\n"),
+      inTrunk: new Set([4]),
+    });
+    expect(r).toMatchObject({ slices: 3, waves: 1 });
+    expect(r.history).toContain("### Slice 4: Four\n\nFOUR");
+    expect(r.history).toContain("### Wave 1\n\nONE-NOTE");
+    expect(r.plan).not.toMatch(/FOUR|ONE-NOTE/);
+    expect(r.plan).toContain("## Wave 2\n\nTWO-NOTE\n\n## Slice 5: Five\n\nFIVE");
+  });
+
+  it("reads the landed slices from the trunk's own commits of the topic", async () => {
+    const repo = join(tempDir("status-trim-trunk-"), "repo");
+    const git = (...a) => execFileSync("git", ["-C", repo, ...a], { encoding: "utf8" });
+    const commit = (subject) => git("commit", "-q", "--allow-empty", "-m", subject);
+    execFileSync("git", ["init", "-q", "-b", "main", repo]);
+    commit("fix(fixes-x): four (slice 4, SAM-4)");
+    commit("fix(fixes-y): five (slice 5, SAM-5)");
+    commit("fix(fixes-x): another run's six (slice 6, SAM-99)");
+    git("checkout", "-q", "-b", "prd/fixes-x");
+    commit("fix(fixes-x): seven, not landed (slice 7, SAM-7)");
+    mkdirSync(join(repo, "plans"));
+    const file = join(repo, "plans", "fixes-x-plan.md");
+    const sections = [4, 5, 6, 7].map((n) => `## Slice ${n}: S (SAM-${n})\n\nTEXT\n`);
+    writeFileSync(file, `${skeleton}\n${sections.join("\n")}`);
+    const quiet = { config: SAMPLE, prettier: async () => null, out: () => {}, err: () => {} };
+    expect(await main(["fixes-x", "--repo", repo, "--base", "main"], quiet)).toBe(0);
+    expect(sliceSections(readFileSync(file, "utf8")).map((s) => s.n)).toEqual([5, 6, 7]);
+  });
+
   it("numbers on past the highest, whichever kind holds it", () => {
     const history = "## Trimmed\n\n| Slice | Wave |\n| - | - |\n| 9 | 1 |\n";
     expect(nextSlice(landed, history, true)).toBe(10);

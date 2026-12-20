@@ -85,7 +85,7 @@
     "store -> dispatch": 2,
     "store -> fleet": 25,
     "store -> landing": 3,
-    "store -> prompts": 1,
+    "store -> prompts": 2,
     "store -> test-support": 9,
     "test-support -> asks": 7,
     "test-support -> checks": 3,

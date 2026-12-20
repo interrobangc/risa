@@ -22,10 +22,14 @@
 //           (RISA-1373).
 //         - for a fixes-<cat> plan, each "## Slice <n>" section of a landed
 //           slice: its row moved, this trim or an earlier one (a row of the
-//           history's tables); a slice with no row anywhere is unstarted and
+//           history's tables), or with no row anywhere (a hand edit took it out)
+//           the trunk has a commit naming it ("feat(<topic>): … (slice <n>, …)",
+//           RISA-4721); any other slice with no row is unstarted and
 //           stays, whatever its number; the history gets them
 //           in slice order, a level deeper, under the trim's section
 //           (RISA-2546). A non-fixes plan keeps its slices.
+//         - for a fixes-<cat> plan, each landed wave's "## Wave <n>" section with no
+//           slice left between it and the next wave's, after the slices (RISA-4721).
 //         - a fixes-<cat> plan a builder ran (RISA-4689) holds parts: a table headed
 //           Part and the "## Part <n>" sections count as a slice's do, in the one
 //           numbering, and a Part row also leaves when its State says landed. A Part
@@ -73,6 +77,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { headingsOf } from "../prompts/doc.ts";
+import { mergedSlices } from "../prompts/slice-fields.ts";
 import { docBudgetHook } from "../config/hooks.ts";
 import { loadPrettier } from "../check-plan-format.ts";
 
@@ -127,6 +132,36 @@ export function cutSliceSections(
   // A cut section at the end leaves the blank lines before it: end on one newline.
   const out = kept.join("\n").replace(/\n{3,}/g, (m, i, all) => (i + m.length === all.length ? "\n" : m));
   return { text: out.endsWith("\n") ? out : `${out}\n`, sections: sections.sort((a, b) => a.n - b.n) };
+}
+
+/**
+ * Cut the "## Wave <n>" sections of waves up to HIGHEST out of the text, but one with a slice's
+ * or part's heading still between it and the next wave's.
+ */
+function cutWaveSections(text: string, highest: number): { text: string; sections: string[] } {
+  const lines = text.split("\n");
+  const heads = headingsOf(lines);
+  const unit = unitHeading(true);
+  const at = lines.flatMap((l, i) => (heads[i] && /^## /.test(l) ? [i] : []));
+  const isWave = (i: number) => WAVE_HEADING.test(lines[i]!);
+  const gone = new Set<number>();
+  const sections: string[] = [];
+  for (const from of at.filter(isWave)) {
+    const next = at.find((i) => i > from && isWave(i)) ?? lines.length;
+    const open = lines.slice(from, next).some((l, i) => heads[from + i] && unit.test(l));
+    if (open || Number(WAVE_HEADING.exec(lines[from]!)![1]) > highest) continue;
+    const to = at.find((i) => i > from) ?? lines.length;
+    for (let i = from; i < to; i++) gone.add(i);
+    sections.push(lines.slice(from, to).join("\n").trimEnd());
+  }
+  if (!sections.length) return { text, sections };
+  return {
+    text: `${lines
+      .filter((_, i) => !gone.has(i))
+      .join("\n")
+      .trimEnd()}\n`,
+    sections,
+  };
 }
 
 /** A moved section a level deeper, so it sits under the history's "## Trimmed" heading. */
@@ -310,6 +345,7 @@ const headerOf = (cols: string[]) => [
 /**
  * Trim a plan's _Status_. COLUMNS gives a fixes plan's own slice table columns (default: the
  * project's, fixesColumns), read only when a table of parts empties with no slice table in the history.
+ * INTRUNK: the slices the trunk has a commit of, which land a section with no row.
  */
 export function trimStatus(
   planText: string,
@@ -319,12 +355,14 @@ export function trimStatus(
     isLanded = () => false,
     date = "",
     columns = () => fixesColumns(loadConfig().config, topic),
+    inTrunk = new Set(),
   }: {
     topic: string;
     historyText?: string;
     isLanded?: (sha: string) => boolean;
     date?: string;
     columns?: () => string[];
+    inTrunk?: Set<number>;
   },
 ): {
   plan: string;
@@ -332,6 +370,7 @@ export function trimStatus(
   paragraphs: number;
   rows: number;
   slices: number;
+  waves: number;
   landedWaves: number[];
   restored: boolean;
 } {
@@ -341,6 +380,7 @@ export function trimStatus(
     paragraphs: 0,
     rows: 0,
     slices: 0,
+    waves: 0,
     landedWaves: [] as number[],
     restored: false,
   };
@@ -476,15 +516,20 @@ export function trimStatus(
   }
 
   // A fixes plan's landed slices' sections (RISA-2546): those whose row moved, now or in an
-  // earlier trim (a row of the history's tables). A slice with no row anywhere is planned and
-  // unstarted, whatever its number: waves take slices out of order.
+  // earlier trim (a row of the history's tables), and those with no row the trunk has a commit
+  // of (RISA-4721). Any other slice with no row is planned and unstarted, whatever its
+  // number: waves take slices out of order.
   const tail = planText.slice(at.end).replace(/^\n+/, "");
-  const landedRows = new Set([...goneRows, ...(fixes ? sliceNumbers(historyText, true, true) : [])]);
+  const landedRows = new Set([
+    ...goneRows,
+    ...(fixes ? [...sliceNumbers(historyText, true, true), ...inTrunk] : []),
+  ]);
   const cut = fixes
     ? cutSliceSections(tail, (n) => landedRows.has(n) && !stayRows.includes(n), true)
     : { text: tail, sections: [] };
+  const cutWaves = cutWaveSections(cut.text, highest);
 
-  if (!moved.size && !movedRows.length && !cut.sections.length) {
+  if (!moved.size && !movedRows.length && !cut.sections.length && !cutWaves.sections.length) {
     if (!restored) return { ...unchanged, landedWaves };
     const plan = `${planText.slice(0, at.start)}\n${joinBlocks(blocks.map((text, i) => ({ text, list: listOf[i] })))}\n\n${tail}`;
     return { ...unchanged, plan, landedWaves, restored };
@@ -511,7 +556,7 @@ export function trimStatus(
     const mode = kept.findIndex((b) => isLandingMode(leadOf(b.text)) || /^\*\*Landing mode/i.test(b.text));
     kept.splice(mode + 1, 0, { text: pointer });
   }
-  const plan = `${planText.slice(0, at.start)}\n${joinBlocks(kept)}\n\n${cut.text}`;
+  const plan = `${planText.slice(0, at.start)}\n${joinBlocks(kept)}\n\n${cutWaves.text}`;
 
   const section = [`## Trimmed${date ? ` ${date}` : ""}`, ...groups.flatMap((g) => g.texts)];
   if (movedRows.length) {
@@ -519,6 +564,7 @@ export function trimStatus(
     section.push([...header, ...[...movedRows].sort((a, b) => bySlice(b) - bySlice(a))].join("\n"));
   }
   for (const s of cut.sections) section.push(deeper(s.text));
+  for (const w of cutWaves.sections) section.push(deeper(w));
   const intro =
     `# History: ${topic}\n\n` +
     `Finished-wave history moved out of [the plan](${topic}-plan.md)'s _Status_ by \`${toolCmd.prd} status-trim ${topic}\`, the newest trim first.`;
@@ -533,6 +579,7 @@ export function trimStatus(
     paragraphs: moved.size,
     rows: movedRows.length,
     slices: cut.sections.length,
+    waves: cutWaves.sections.length,
     landedWaves,
     restored,
   };
@@ -580,6 +627,27 @@ function landedIn(repo: string, refs: string[]) {
     }
     return cache.get(sha);
   };
+}
+
+/** The slices and parts of PLANTEXT that a commit of TOPIC's in any of the REFS names. */
+function slicesIn(repo: string, refs: string[], topic: string, planText: string): Set<number> {
+  const found = refs.filter((ref) => {
+    try {
+      git(repo, "rev-parse", "--verify", "-q", `${ref}^{commit}`);
+      return true;
+    } catch {
+      // fallback: a ref this checkout hasn't got; a trunk with neither ref lands nothing
+      return false;
+    }
+  });
+  if (!found.length) return new Set();
+  const subjects = execFileSync(
+    "git",
+    ["-C", repo, "log", "--format=%s", "-F", `--grep=(${topic})`, ...found, "--"],
+    { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
+  );
+  // No table is read here: a row says for itself whether its slice goes.
+  return mergedSlices([planText.replace(/^\s*\|.*$/gm, "")], { subjects, topic });
 }
 
 /** The text through Prettier, or as it is when there's none. */
@@ -790,9 +858,17 @@ async function trim(
     columns: () => string[];
   },
 ) {
-  const r = trimStatus(planText, { topic, historyText, isLanded: landedIn(repo, refs), date, columns });
+  const inTrunk = topic.startsWith("fixes-") ? slicesIn(repo, refs, topic, planText) : undefined;
+  const r = trimStatus(planText, {
+    topic,
+    historyText,
+    isLanded: landedIn(repo, refs),
+    date,
+    columns,
+    inTrunk,
+  });
   const before = statusBytes(planText);
-  if (!r.paragraphs && !r.rows && !r.slices && !r.restored) {
+  if (!r.paragraphs && !r.rows && !r.slices && !r.waves && !r.restored) {
     out(`status-trim: nothing to move; _Status_ is ${kb(before)}`);
     if (before > STATUS_WARN_BYTES) out(`  still over ${kb(STATUS_WARN_BYTES)}: shorten what stays by hand`);
     return 0;
@@ -802,12 +878,16 @@ async function trim(
   const plan = await format(prettier, r.plan, planFile);
   const history = await format(prettier, r.history, historyFile);
   const after = statusBytes(plan);
-  const what = r.slices
-    ? `${r.paragraphs} paragraph(s), ${r.rows} row(s) and ${r.slices} slice section(s)`
-    : `${r.paragraphs} paragraph(s) and ${r.rows} row(s)`;
+  const sections = [
+    ...(r.slices ? [`${r.slices} slice section(s)`] : []),
+    ...(r.waves ? [`${r.waves} wave section(s)`] : []),
+  ];
+  const what = [`${r.paragraphs} paragraph(s)`, `${r.rows} row(s)`, ...sections]
+    .join(", ")
+    .replace(/, ([^,]*)$/, " and $1");
   const waves = r.landedWaves.length ? `; landed waves ${r.landedWaves.join(", ")}` : "";
   const table = `_Status_ has no slice table: ${dry ? "would put" : "put"} back an empty one`;
-  if (!r.paragraphs && !r.rows && !r.slices) {
+  if (!r.paragraphs && !r.rows && !r.slices && !r.waves) {
     if (dry) out(`status-trim (dry run): ${table}`);
     else {
       writeFileSync(planFile, plan);
