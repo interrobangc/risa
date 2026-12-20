@@ -230,21 +230,25 @@ Ask a7 · answered: "Build it as carded"
   beforeEach(() => commit("plans/t-prd.md", PRD));
   const GOALS = "goal 1 met: src/total.txt:1 has it\ngoal 2 after: the first bill\n";
 
-  it("records every goal, and gives them to the next review past a go and past blockers", () => {
-    const first = review(`go\nholds up\n${GOALS}`);
+  it("records every goal, and gives them to the next review past a go", () => {
     const answered = [
       { n: 1, goal: "the total is right", state: "met", evidence: "src/total.txt:1 has it" },
       { n: 2, goal: "the bill is sent", state: "after", evidence: "the first bill" },
     ];
-    expect(first).toMatchObject({ result: "passed", goals: answered });
+    expect(review(`go\nholds up\n${GOALS}`)).toMatchObject({ result: "passed", goals: answered });
     expect(records()[0].goals).toEqual(answered);
     commit("src/total.txt", "two\n");
-    const blocked = review(
-      "blockers\nno\ngoal 1 not-met: IT-IS-WRONG\ngoal 2 after: the bill\nblocker src/total.txt:1 wrong\n",
-    );
+    review(`go\nholds up\n${GOALS}`);
     expect(given("-brief.md")).toContain("src/total.txt:1 has it");
-    expect(blocked.goals[0].state).toBe("not-met");
-    expect(review("go\nnever asked\n").goals).toEqual(blocked.goals);
+  });
+
+  it("past blockers gives their goals back unreviewed, and to the fix's review", () => {
+    const goals = [{ n: 1, goal: "the total is right", state: "not-met", evidence: "IT-IS-WRONG" }];
+    recordVerdict(store(), {
+      ...{ kind: "code", verdict: "blockers", why: "no", topic: "t", tip: tip(), round: 1, goals },
+      findings: parseFindings(BLOCKED),
+    });
+    expect(review("go\nnever asked\n").goals).toEqual(goals);
     commit("src/total.txt", "three\n");
     review(`go\nfixed\n${GOALS}`);
     expect(given("-brief.md")).toContain("IT-IS-WRONG");
