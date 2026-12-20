@@ -31,12 +31,10 @@
 //     what it couldn't, which the caller reports loudly (exit 1).
 import { FINISHED } from "../../backlog/format.ts";
 import { CHECKPOINT_MARKER } from "../../backlog/registry-checks.ts";
+import { NEXT, splitOutside } from "./card-section.ts";
 
 const FIELD =
   /^\s*(?:[-*]\s+)?(?:\*\*|_)?Later, if you want it(?:\*\*|_)?\s*(?:\(([^)]*)\))?\s*:\s*(?:\*\*|_)?\s*(.*)$/i;
-/** The next field's label: a line opening with one ends the field. */
-const NEXT =
-  /^\s*(?:[-*]\s+)?(?:\*\*|_)?(Won't do|Risky part|Problem|How we'll know|Smallest thing|Parts added)/i;
 const ID = /\b(?:RISA|B)-\d+\b/g;
 const ONLY_IDS = /\(\s*((?:(?:RISA|B)-\d+)(?:\s*,\s*(?:RISA|B)-\d+)*)\s*\)/g;
 const TOPIC = /^[a-z0-9][a-z0-9-]*$/;
@@ -84,24 +82,6 @@ function firstSentence(text: string) {
       return text.slice(0, i);
   }
   return text;
-}
-
-/** TEXT split at each ";" outside parentheses (RISA-2692). */
-function splitOutside(text: string) {
-  const out: string[] = [];
-  let depth = 0;
-  let from = 0;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (c === "(") depth++;
-    else if (c === ")") depth = Math.max(0, depth - 1);
-    else if (c === ";" && !depth) {
-      out.push(text.slice(from, i));
-      from = i + 1;
-    }
-  }
-  out.push(text.slice(from));
-  return out;
 }
 
 /** The "Later, if you want it" field of a card's TEXT. */

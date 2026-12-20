@@ -17,6 +17,7 @@
 //                                                          slice when the brief listed slices, and a
 //                                                          blockers record prints each one's slice and
 //                                                          model, then a --redo line per Sonnet slice)
+//                                                          a goal line for each goal the brief listed
 //          [--topic <t>] [--session <s>]                    prints the id
 //   [list] [--topic <t>] [--json]                           the verdicts, oldest first
 //   brief ask|land|plan|stall|hard --evidence <file>              (prompt skeptic …)
@@ -29,7 +30,14 @@
 //                                                          the merged slices then only those since it);
 //                                                          a plan in parts: the parts this landing brings,
 //                                                          and, with no PRD (a fix topic's builder), the
-//                                                          backlog items they name in the card's place
+//                                                          backlog items they name in the card's place;
+//                                                          on a hotfix's branch (its topic hotfix-<name>):
+//                                                          one piece with no plan, its items' text, else its
+//                                                          commit messages, in the card's place;
+//                                                          a plan in parts whose PRD has a card: the
+//                                                          card's goals, one answer line asked for each,
+//                                                          and the last review's answers past one
+//   goals --topic <t> --tip <sha>                          those goals, as a JSON list
 //   brief plan … --earlier <file>                          pass 2: pass 1's redesign and its answer
 //   brief … --parts                                        the brief's parts as JSON (briefParts: each
 //                                                          part's name and what it chose, no text)
@@ -60,7 +68,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkoutRoot, loadConfig, toolCmd } from "../config/config.ts";
 import { DocError, roleDoc } from "../prompts/doc.ts";
+import { hotfixOf, hotfixRecord } from "../landing/land-target.ts";
 import { runningTopics } from "./card-gate.ts";
+import { cardGoals, parseGoals } from "./card-goals.ts";
+import { readCard } from "./card-section.ts";
 import { fixDiff, gitOut, trunkRef } from "./code-diff.ts";
 import {
   DESIGN_RETIRED,
@@ -193,10 +204,15 @@ function record(argv: string[]) {
   if (opts.findings != null && opts.kind !== "code") fail("--findings is a code verdict's");
   if (opts.kind === "code" && (opts.verdict === "go" || opts.verdict === "blockers") && opts.findings == null)
     fail("a code go or blockers records the skeptic's whole answer: --findings <its file>; nothing recorded");
-  const findings = opts.findings == null ? null : parseFindings(readAnswer(opts.findings));
+  const answer = opts.findings == null ? null : readAnswer(opts.findings);
+  const findings = answer === null ? null : parseFindings(answer);
   // The slices the code brief listed, each with its model: a blocker names one (RISA-2117).
   const { shown: listed, parts } =
     findings && topic && opts.tip ? briefSlices(topic, opts.tip) : { shown: [], parts: false };
+  const goals =
+    answer !== null && topic && opts.tip
+      ? parseGoals(answer, goalsAt(topic, opts.tip), opts.verdict as string)
+      : [];
   const r = recordVerdict(dirOf(), {
     kind: opts.kind as string,
     verdict: opts.verdict as string,
@@ -215,6 +231,7 @@ function record(argv: string[]) {
     round,
     pass: opts.pass != null ? Number(opts.pass) : null,
     findings,
+    goals,
     slices: listed.length ? listed.map((sl) => sl.n) : null,
     repo: opts.kind === "code" && opts.verdict === "override" ? repoHere() : null,
   });
@@ -268,6 +285,31 @@ const prdHere = (topic: string, config: Record<string, any>) => {
   const file = join(checkoutRoot(process.cwd()) ?? process.cwd(), config.paths.plans, `${topic}-prd.md`);
   return existsSync(file) ? readFileSync(file, "utf8") : null;
 };
+
+/** TOPIC's PRD: the worktree's copy, else its home's; null with none. */
+const prdOf = (topic: string, config: Record<string, any>) => prdHere(topic, config) ?? planOf(topic, "prd");
+
+/** The goals a code review answers: those of the card in PRD, for a PLAN in parts alone. */
+const codeGoals = (plan: string | null, prd: string | null): string[] =>
+  codeParts(plan) && prd ? cardGoals(readCard(prd)?.text ?? "") : [];
+
+/** The goals TOPIC's code brief at TIP lists. */
+const goalsAt = (topic: string, tip: string): string[] => {
+  const { config } = loadConfig();
+  if (isHotfix(topic, config)) return [];
+  const plan = planOf(topic, "plan", tip);
+  return codeParts(plan) ? codeGoals(plan, prdOf(topic, config)) : [];
+};
+
+function goals(argv: string[]) {
+  const { opts, rest } = parse(argv, ["topic", "tip"]);
+  if (rest.length || !opts.topic || !opts.tip)
+    fail(`usage: ${toolCmd.prd} skeptic goals --topic <t> --tip <sha>`);
+  // No plan reads as no goals, which would hide a failed read.
+  if (planOf(opts.topic, "plan", opts.tip) === null)
+    fail(`can't read ${opts.topic}'s plan at ${opts.tip.slice(0, 7)}, so nor its card's goals`);
+  console.log(JSON.stringify(goalsAt(opts.topic, opts.tip)));
+}
 
 const BUILDER = join(import.meta.dirname, "../sessions/builder-topic.ts");
 
@@ -326,10 +368,16 @@ const codeBriefStart = (repo: string, topic: string, tip: string, trunk: string)
   return { base, from, start: from ?? base };
 };
 
+/** Whether TOPIC is the hotfix whose branch is checked out here: its review has no plan. */
+const isHotfix = (topic: string, config: Record<string, any>) =>
+  hotfixOf(gitOut(repoHere(), "branch", "--show-current")?.trim(), config)?.topic === topic;
+
 /** The slices TOPIC's code brief at TIP lists, each with its model (codeSlices). */
 const briefSlices = (topic: string, tip: string) => {
   const repo = repoHere();
-  const { start } = codeBriefStart(repo, topic, tip, loadConfig().config.branches.trunk);
+  const { config } = loadConfig();
+  if (isHotfix(topic, config)) return { shown: [], parts: true };
+  const { start } = codeBriefStart(repo, topic, tip, config.branches.trunk);
   const plan = planOf(topic, "plan", tip);
   if (plan == null)
     console.error(
@@ -352,8 +400,27 @@ async function partItems(plan: string | null): Promise<ItemText[]> {
   const parts = codeParts(plan);
   if (!parts) return [];
   const { subjectIds } = await import("../../backlog/format.ts");
-  const ids = [...new Set(parts.shown.flatMap((p) => subjectIds(p.heading)))];
-  return ids.map((id) => {
+  return itemTexts(parts.shown.flatMap((p) => subjectIds(p.heading)));
+}
+
+/**
+ * What hotfix TOPIC at TIP set out to fix: its items (its session record's, and those its own
+ * commit subjects name) and its commits' messages since the trunk.
+ */
+async function hotfixAim(topic: string, tip: string, trunk: string) {
+  const repo = repoHere();
+  const base = trunkRef(repo, trunk);
+  const own = (format: string) =>
+    (base && gitOut(repo, "log", "--reverse", "--no-merges", `--format=${format}`, `${base}..${tip}`)) ??
+    fail(`can't read the commits ${trunk}..${tip.slice(0, 7)} in ${repo}`);
+  const { subjectIds } = await import("../../backlog/format.ts");
+  const { item } = hotfixRecord(topic, mainOf(repo, topic));
+  return { items: itemTexts([...subjectIds(item), ...subjectIds(own("%s"))]), messages: own("%B").trim() };
+}
+
+/** Each of IDS once, as `backlog show` prints it now, or why it can't be read. */
+function itemTexts(ids: string[]): ItemText[] {
+  return [...new Set(ids)].map((id) => {
     const r = spawnSync(process.execPath, [BACKLOG, "show", id], {
       encoding: "utf8",
       maxBuffer: 64 * 1024 * 1024,
@@ -369,9 +436,9 @@ async function partItems(plan: string | null): Promise<ItemText[]> {
  * A code brief's own part: the round checked against the tip's, a third round-2 refused,
  * and the diff's --stat from the trunk (the local trunk branch, else its origin copy).
  * A PLAN in parts starts past the newest reviewed tip, one with blockers too, and its --stat
- * holds only the branch's own files (fixDiff, the diff file's rule: code-review.ts).
+ * holds only the branch's own files (fixDiff, the diff file's rule: code-review.ts); so does a HOTFIX's.
  */
-function codePart(opts: Opts, config: Record<string, any>, plan: string | null) {
+function codePart(opts: Opts, config: Record<string, any>, plan: string | null, hotfix: boolean) {
   if (!opts.topic) fail("a code brief names its topic: --topic <t>");
   if (!/^[0-9a-f]{40}$/.test(opts.tip ?? ""))
     fail("a code brief needs the full tip: --tip $(git rev-parse HEAD)");
@@ -385,15 +452,15 @@ function codePart(opts: Opts, config: Record<string, any>, plan: string | null) 
   }
   const trunk = config.branches.trunk;
   // A tip past a go reviews only the code since that go (RISA-3089).
-  const ofParts = codeParts(plan) !== null;
+  const whole = hotfix || codeParts(plan) !== null;
   const { base, ...sliced } = codeBriefStart(repo, opts.topic, opts.tip!, trunk);
-  const reviewed = ofParts ? codeReviewedBelow(dirOf(), opts.topic, opts.tip!, repo, base) : null;
-  const from = ofParts ? (reviewed?.tip ?? null) : sliced.from;
-  const start = ofParts ? (from ?? base) : sliced.start;
+  const reviewed = whole ? codeReviewedBelow(dirOf(), opts.topic, opts.tip!, repo, base) : null;
+  const from = whole ? (reviewed?.tip ?? null) : sliced.from;
+  const start = whole ? (from ?? base) : sliced.start;
   const diffStat =
     start == null
       ? null
-      : ofParts
+      : whole
         ? fixDiff(repo, base ?? start, opts.tip!, from, { stat: true })
         : gitOut(repo, "diff", "--stat", `${start}...${opts.tip}`);
   if (diffStat == null)
@@ -409,6 +476,7 @@ function codePart(opts: Opts, config: Record<string, any>, plan: string | null) 
     diffStat,
     from,
     fromBlockers: reviewed?.verdict === "blockers",
+    earlierGoals: reviewed?.goals ?? [],
     mergeSubjects,
     hot,
     rerun,
@@ -452,16 +520,23 @@ async function brief(argv: string[]) {
   }
   // The configured project's rules (RISA_CONFIG, else the repo's risa.json).
   const { config, root } = loadConfig();
+  const hotfix = rest[0] === "code" && !!opts.topic && isHotfix(opts.topic, config);
   // A code review's slice or part sections are the reviewed tip's (a repo topic's plan amended on its branch).
-  const planText = rest[0] === "code" && opts.topic ? planOf(opts.topic, "plan", opts.tip) : null;
+  const planText = rest[0] === "code" && opts.topic && !hotfix ? planOf(opts.topic, "plan", opts.tip) : null;
   const prd =
-    (rest[0] === "plan" || rest[0] === "code") && opts.topic
-      ? (prdHere(opts.topic, config) ?? planOf(opts.topic, "prd"))
-      : null;
-  const code =
-    rest[0] === "code"
-      ? { ...codePart(opts, config, planText), items: prd === null ? await partItems(planText) : [] }
-      : undefined;
+    (rest[0] === "plan" || rest[0] === "code") && opts.topic && !hotfix ? prdOf(opts.topic, config) : null;
+  const codeInput = async () => {
+    const own = codePart(opts, config, planText, hotfix);
+    if (!hotfix)
+      return {
+        ...own,
+        items: prd === null ? await partItems(planText) : [],
+        goals: codeGoals(planText, prd),
+      };
+    const { items, messages } = await hotfixAim(opts.topic!, own.tip, config.branches.trunk);
+    return { ...own, items, hotfix: { messages } };
+  };
+  const code = rest[0] === "code" ? await codeInput() : undefined;
   const plan =
     (rest[0] === "plan" || rest[0] === "code") && opts.topic
       ? {
@@ -512,6 +587,7 @@ try {
   else if (cmd === "move") move(argv);
   else if (cmd === "gate") gate(argv);
   else if (cmd === "checklist") checklist(argv);
+  else if (cmd === "goals") goals(argv);
   else list(process.argv.slice(2));
 } catch (e) {
   if (e instanceof SkepticError) fail(e.message);

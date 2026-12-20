@@ -2,6 +2,8 @@
 // shape its child processes write as JSON to the file the command names, whatever the check.
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 
+import type { Goal } from "../asks/card-goals.ts";
+
 /** A finding: its place (`file:line`, or the job or suite it is in), what is wrong, and what its check adds. */
 export type CheckFinding = {
   where: string;
@@ -26,6 +28,10 @@ export type CheckAnswer = {
   others: CheckFinding[];
   /** the code review's round */
   round?: number;
+  /** the code review's answer to each of the card's goals; `unanswered` where its record has none */
+  goals?: (Goal | { n: number; goal: string; state: "unanswered" })[];
+  /** Codex's state where it gave no review (`out-of-credits`, `no-environment`, `off`) */
+  codexState?: string;
   /** files with the whole text, beside the check's own log */
   files?: string[];
 };
