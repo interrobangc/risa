@@ -56,7 +56,9 @@
 // line `<!-- codex-review-state:v1 {"code_review":{"commit_sha":…,"status":…}} -->`
 // naming the commit it is reviewing ("running") or last reviewed ("completed").
 // While a review runs, the commit it last finished is read from that comment's
-// edit history (userContentEdits). That line is the signal: its 👍 on the PR carries no commit and outlives the
+// edit history (userContentEdits). Codex can leave that line at "running" for good, so a
+// receipt of its own newer than it, naming its commit or the head, is that commit's finished
+// review (RISA-4718). That line is the signal: its 👍 on the PR carries no commit and outlives the
 // review it was for. Findings are inline review threads opening with a
 // priority badge (`![P2 Badge](…)`). Only Codex's own threads count: a human's
 // comment never blocks. Codex doesn't resolve its threads when a fix lands
@@ -100,6 +102,7 @@ export const PR_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
 
 const STATE_LINE = /<!--\s*codex-review-state:v1\s+(\{.*?\})\s*-->/s;
 const RECEIPT = /<!--\s*codex-review-receipt:v1\s*-->/;
+const RECEIPT_COMMIT = /\*\*Reviewed commit:\*\*\s*`([0-9a-f]{7,40})`/i;
 const BADGE = /!\[P(\d)\s+Badge\]/i;
 const OUT_OF_CREDITS = /reached your Codex usage limits/i;
 const NO_ENVIRONMENT = /create an environment for this repo/i;
@@ -276,12 +279,31 @@ function stateIn(body: string | null | undefined): CodeReview | null {
 }
 
 /**
+ * The commit (CODE's own or the PR's head) that Codex's newest receipt names, when the receipt
+ * is newer than the summary's last update (SINCE), else null: Codex can post the receipt and
+ * never move its summary off "running" (RISA-4718).
+ */
+function receiptPast(pr: PullRequest, code: CodeReview, since: string): string | null {
+  const last = nodes(pr.comments)
+    .filter(
+      (c) => isCodex(c.author?.login) && RECEIPT.test(c.body ?? "") && String(c.createdAt ?? "") > since,
+    )
+    .toSorted((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))
+    .at(-1);
+  const named = RECEIPT_COMMIT.exec(last?.body ?? "")?.[1]?.toLowerCase();
+  if (!named) return null;
+  return [pr.headRefOid, code.commit_sha].find((sha) => sha?.startsWith(named)) ?? null;
+}
+
+/**
  * Codex's latest code-review state from its summary comment, or null:
  * { commit_sha, status, has_unresolved_findings, …, updatedAt, completedSha }.
  * completedSha is the commit of the last review it finished: this state's, or
  * while a review runs, the latest completed one in the comment's edit history.
  * cleanShas are the commits whose latest finished review (this state or an
- * edit's) listed no findings, newest first (RISA-2003).
+ * edit's) listed no findings, newest first (RISA-2003). A newer receipt stands in for a
+ * summary left behind (receiptPast): completed, with no word on unresolved findings, so every
+ * open thread still counts.
  */
 export function summaryState(pr: PullRequest): Summary | null {
   const summaries = nodes(pr.comments).filter(
@@ -292,12 +314,17 @@ export function summaryState(pr: PullRequest): Summary | null {
   );
   const last = summaries.at(-1);
   if (!last) return null;
-  const code = stateIn(last.body);
-  if (!code) return null;
+  const said = stateIn(last.body);
+  if (!said) return null;
+  const received = receiptPast(pr, said, String(last.updatedAt ?? last.createdAt ?? ""));
+  const code: CodeReview =
+    received && !(said.status === "completed" && said.commit_sha === received)
+      ? { commit_sha: received, status: "completed" }
+      : said;
   const edits = nodes(last.userContentEdits)
     .toSorted((a, b) => String(b.editedAt).localeCompare(String(a.editedAt)))
     .map((e) => stateIn(e.diff));
-  const finished = [code, ...edits].filter(
+  const finished = [code, said, ...edits].filter(
     (c): c is CodeReview & { commit_sha: string } => c?.status === "completed" && Boolean(c.commit_sha),
   );
   // A commit's latest finished review decides: one reviewed clean, then again with findings, isn't clean.
@@ -496,7 +523,8 @@ export function openFindings(pr: PullRequest): Finding[] {
  * be clean is "waiting" instead (reviewingSha the head, askedAt the ask) while a later
  * `@codex review` has no answer from Codex yet (unansweredAskAt): the old clean is no
  * answer to it, so `review --wait` and land wait out the gap (RISA-2072). While a review runs,
- * reviewedSha is the commit of the review before it. This reads the PR's state
+ * reviewedSha is the commit of the review before it. A stale one has askedAt too while an
+ * ask has no answer (`pr`'s, a moment ago), so `review --wait` asks no second time (RISA-4718). This reads the PR's state
  * only: carried (below) adds the rule that needs the repository.
  */
 export function verdict(json: unknown): Verdict {
@@ -523,11 +551,11 @@ export function verdict(json: unknown): Verdict {
     return { state: "no-environment", findings: openFindings(pr), noEnvironmentAt: noEnvAt, ...base };
   if (isRunning || !reviewedSha) return { state: "waiting", findings: [], ...base };
   const findings = openFindings(pr);
-  if (reviewedSha !== headSha) return { state: "stale", findings, ...base };
+  const askedAt = unansweredAskAt(pr, base.summaryAt);
+  if (reviewedSha !== headSha) return { state: "stale", findings, ...base, ...(askedAt ? { askedAt } : {}) };
   if (findings.length) return { state: "findings", findings, ...base };
   const unread = unreadPages(pr);
   if (unread) return { state: "too-long", findings, unread, ...base };
-  const askedAt = unansweredAskAt(pr, base.summaryAt);
   if (askedAt) return { state: "waiting", findings, ...base, reviewingSha: headSha, askedAt };
   return { state: "clean", findings, ...base };
 }

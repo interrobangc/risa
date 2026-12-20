@@ -204,6 +204,21 @@ describe("review.sh --wait on a stale head (RISA-1766)", () => {
     expect(r.stderr).toContain("didn't take up the re-review of PR #7 within 2s");
   });
 
+  // RISA-4718: pr asked at the push, and the wait asked again four seconds later.
+  it("a stale head already asked gets no second ask, unless Codex never takes the first up", () => {
+    const askedPr = JSON.parse(readFileSync(fixture("stale"), "utf8"));
+    const createdAt = "2026-11-21T05:00:00Z";
+    askedPr.comments.nodes.push({ author: { login: "a-human" }, body: "@codex review", createdAt });
+    const file = join(root, "asked.json");
+    writeFileSync(file, JSON.stringify(askedPr));
+    const waited = waitOn({ PR_FIXTURE: file, RISA_REVIEW_POLL: "61" }, "stale");
+    expect(waited.status).toBe(75);
+    expect(comments()).toEqual([]);
+    const missed = { PR_FIXTURE: file, REVIEW_TAKE_UP: "0", PR_FIXTURE_ASKED: fixture("clean") };
+    expect(waitOn(missed, "stale").status).toBe(0);
+    expect(comments()).toHaveLength(1);
+  });
+
   it("a push during the wait asks once more, for the new head, not a full timeout", () => {
     const moved = join(root, "moved.json");
     writeFileSync(

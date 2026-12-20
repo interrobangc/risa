@@ -321,6 +321,36 @@ describe("codex-review verdict", () => {
     expect(eyed("stale", "2026-11-21T04:21:37Z")).toMatchObject({ state: "waiting", reviewedSha: FIXED });
   });
 
+  // RISA-4718: Codex posted its receipt, and its summary said "running" for an hour.
+  it("takes a receipt newer than a summary stuck at running for the verdict on the commit it names", () => {
+    const stuck = (head, receiptAt, named = FIXED) => {
+      const pr = fixture("clean");
+      pr.headRefOid = head;
+      const own = pr.comments.nodes.filter((c) => c.author.login === "chatgpt-codex-connector");
+      const summary = own.find((c) => c.body.includes("codex-review-state"));
+      summary.body = `<!-- codex-review-state:v1 {"code_review":{"commit_sha":"${FIXED}","status":"running"}} -->`;
+      summary.updatedAt = "2026-11-21T05:00:00Z";
+      const receipt = own.find((c) => c.body.includes("codex-review-receipt"));
+      receipt.createdAt = receipt.updatedAt = receiptAt;
+      receipt.body = `<!-- codex-review-receipt:v1 -->\n\n**Reviewed commit:** \`${named.slice(0, 10)}\``;
+      const eyes = { content: "EYES", createdAt: "2026-11-21T04:59:00Z" };
+      pr.reactions.nodes.push({ ...eyes, user: { login: "chatgpt-codex-connector[bot]" } });
+      return pr;
+    };
+    expect(verdict(stuck(FIXED, "2026-11-21T05:01:00Z"))).toMatchObject({
+      state: "clean",
+      reviewedSha: FIXED,
+    });
+    expect(verdict(stuck(FIXED, "2026-11-21T04:58:00Z")).state).toBe("waiting");
+    expect(verdict(stuck(FIXED, "2026-11-21T05:01:00Z", LAST)).state).toBe("waiting");
+    const pushed = stuck(LAST, "2026-11-21T05:01:00Z");
+    pushed.reactions.nodes = [];
+    expect(verdict(pushed)).toMatchObject({ state: "stale", reviewedSha: FIXED });
+    const open = stuck(FIXED, "2026-11-21T05:01:00Z");
+    open.reviewThreads = fixture("findings").reviewThreads;
+    expect(verdict(open).state).toBe("findings");
+  });
+
   it("accepts the full GraphQL response as well as the pullRequest node", () => {
     expect(verdict({ data: { repository: { pullRequest: fixture("clean") } } }).state).toBe("clean");
   });
