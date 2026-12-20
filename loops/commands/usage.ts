@@ -488,6 +488,8 @@ export function usage(n: Names): string {
                               the diff since the last full pass. It stays quick: what the diff needs beyond it
                               is the landing's CI tier (\`tier\`); the tooling tests join when the diff touches the tooling
                               (docs and tooling-only changes need neither: prd doc landing "The check gate")
+    check --by-user "<their words>"   the full suite in a builder topic's worktree, where a plain check refuses:
+                              its full suite runs on GitHub at the landing (a project with no CI workflow: as ever)
     status-trim [topic] [--dry-run] [--next]   keep the plan's _Status_ short (after each landing): move the
                               hand-offs but the latest, and a fixes plan's landed waves (their paragraphs and
                               table rows), to plans/<topic>-history.md, newest first; --next: the next slice number

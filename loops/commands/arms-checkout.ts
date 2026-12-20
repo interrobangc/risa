@@ -278,8 +278,24 @@ interface Plan {
 }
 
 /**
+ * Whether a full check in DIR is a builder's, whose full suite runs on GitHub at the landing
+ * (landing-call-0): its branch is a builder topic's and the project has a CI workflow. A topic that
+ * can't be told is taken as none, so its check runs.
+ */
+function buildersSuite(dir: string, h: Here, env: Env): boolean {
+  const branch = run("git", ["-C", dir, "branch", "--show-current"], h.dir, env).out;
+  if (!branch.startsWith(h.prefixes.prd)) return false;
+  const topic = branch.slice(h.prefixes.prd.length);
+  const asked = run("node", [join(LOOPS_DIR, "sessions", "builder-topic.ts"), topic, h.main], h.dir, env);
+  if (asked.out !== "true") return false;
+  const trunk = env.TRUNK || configText(h, "branches.trunk");
+  return libChild("no_ci_workflow", [h.main, trunk, branch], h.dir, env, { read: true }).status !== 0;
+}
+
+/**
  * check: the bash arm's steps in its order. `--times` prints the check log's summary; else,
- * in a `.loops` worktree with a clean tree, the mode (full; quick; slice on a slice branch),
+ * in a `.loops` worktree with a clean tree (a builder's full suite refused first, unless
+ * `--by-user` gives the user's words for it: buildersSuite), the mode (full; quick; slice on a slice branch),
  * the plan's three lines, the header, the lease run, then the failure line and code, or the
  * passing record and its line.
  */
@@ -291,14 +307,28 @@ const check: Command = (_word, args, h, start) => {
   const dir = `${h.loops}/${name}`;
   let quick = false;
   let why = "";
+  let byUser = "";
   for (let i = 0; i < args.length; i++) {
+    if (args[i] === "--by-user") {
+      byUser = args[++i] ?? "";
+      if (!byUser || byUser.startsWith("-"))
+        return refuse(`check --by-user needs the user's words: --by-user "<their words>"`);
+      continue;
+    }
     if (args[i] !== "--quick")
-      return refuse(`check: unknown argument ${args[i]} (--quick "<why>"; --times [--since <date>])`);
+      return refuse(
+        `check: unknown argument ${args[i]} (--quick "<why>"; --by-user "<their words>"; --times [--since <date>])`,
+      );
     quick = true;
     why = args[i + 1] ?? "";
     if (!why || why.startsWith("-")) return refuse(`check --quick needs a reason: --quick "<why>"`);
     i++;
   }
+  if (byUser) put(1, `The full suite here on the user's word: "${byUser}"\n`);
+  else if (!quick && buildersSuite(dir, h, env))
+    return refuse(
+      `check: a builder's full suite runs on GitHub, at the landing (${configText(h, "tool.prd")} check-and-land). Here, run your part's own test files. Only on the user's word: check --by-user "<their words>"`,
+    );
   const clear = libChild("unsynced_clear", [dir], h.dir, env, { unsynced: true }, { stdout: "inherit" });
   if (clear.status !== 0) return clear.status;
   const git = (gitArgs: string[], io: Io = {}) => run("git", ["-C", dir, ...gitArgs], h.dir, env, io);
