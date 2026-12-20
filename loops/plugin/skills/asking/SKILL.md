@@ -18,8 +18,9 @@ Your prompt says what you may ask and whether anyone watches your tab. Decide th
 ## In the tab
 
 1. **Explain it first, in full, as a message of its own** with no tool call in it: the background, what was built or found, whether it is solved, each item in turn, what happens if it stops here, the risk, the trade-off, the options in words and your pick. A relayed card goes in word for word.
-2. **The dialog hides the text above it.** When the explanation runs past about five lines, end the reply there and ask in words, the options numbered in the text; the user answers in words.
-3. **Otherwise** end the same reply with one short AskUserQuestion that stands alone (the item, its one-line gist and the pick), since it pings the user. Never leave a decision unasked.
+2. **Short question:** explain and ask in the same reply. Make the dialog stand alone, because the user may see only the dialog.
+3. **Card or long text:** send the text and end your turn, then ask in the next one. A dialog in the same turn hides the text, so the user would be picking without having read it. Start a background `sleep 20` before you send the text, because nothing else wakes you to ask.
+4. **Always end with a dialog**, because only a dialog pings the user. A question left in plain text can sit unseen.
 
 ## Through `risa ask`
 
@@ -58,7 +59,7 @@ Your prompt says what you may ask and whether anyone watches your tab. Decide th
 For the main backlog session, through which the other sessions' questions reach the user. Your one wait (`risa wait any`) ends on each: start it again and read `risa asks --relay`. Take each question it lists through these steps:
 
 1. **Settle it only when** it isn't marked for the user **and** the user's recorded words settle it (the preferences, `risa fleet prefs`, an earlier answer of theirs, the item's notes): `risa answer <id> "<option>" --settled`. It is refused on a marked question (a card, one that waits, one already relayed or pushed): relay that one. Tell the user of each settle in one line: the id, the option, and the words that settle it, quoted with their source. It is listed for their veto.
-2. **Relay the rest verbatim** in AskUserQuestion: its text, its options in their order, the recommendation marked. A card, or any long text the pick rests on, goes first in a message of its own (_In the tab_). One that blocks now goes at once; batch the others into your next poll.
+2. **Relay the rest verbatim** in AskUserQuestion: its text, its options in their order, the recommendation marked. A card or long text: as in step 3 of _In the tab_, for the same reason. One that blocks now goes at once; batch the others into your next poll.
 3. **Mark each as soon as you show it, in any form,** before the user picks: `risa asks --relayed <id>`.
 4. **Push only a question `--relay` marks push,** with the push line it prints, then `risa asks --relayed <id> --pushed`. One you hold back rather than show at once is pushed and marked the same way.
 5. **Record the user's pick:** `risa answer <id> <option>`. Never answer a marked question without it.
