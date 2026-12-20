@@ -1388,6 +1388,18 @@ main_install() {
   return 1
 }
 
+# no_ci_workflow MAIN TRUNK BRANCH → whether the project has no CI workflow (RISA-3192): no
+# .yml or .yaml under .github/workflows/ in MAIN's repo on the TRUNK ref nor on BRANCH's tip. A
+# tree that can't be read is a workflow (fail closed). Land, `check` on a builder's branch and
+# landing/ci-check.ts read it.
+no_ci_workflow() {
+  local ref files
+  for ref in "$2" "$3"; do
+    files=$(git -C "$1" ls-tree -r --name-only "$ref" -- .github/workflows/ 2> /dev/null) || return 1
+    ! grep -qE '\.ya?ml$' <<< "$files" || return 1
+  done
+}
+
 # propose_tier BASE TIP [DECLARED] [BRANCH] → three lines from check-plan.mjs: the tier
 # this diff (BASE...TIP, which check-plan.mjs computes) should wait for, why, and
 # ok | below | refused for the declared tier. The branch (BRANCH, else TIP when it names

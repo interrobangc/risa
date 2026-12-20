@@ -1100,19 +1100,9 @@ if [[ -z $resume ]]; then
   # topic another machine's running claim holds, or a hub that can't be asked, refuses;
   # --force --by-user skips it as it skips the cross-repo gate. Again before the journal.
   land_fence
-  # no_ci_workflow → whether the project has no CI workflow (RISA-3192): no .yml or
-  # .yaml under .github/workflows/ on the trunk nor on the branch's tip. A tree that
-  # can't be read is a workflow (fail closed).
-  no_ci_workflow() {
-    local ref files
-    for ref in "$drift_ref" "$branch"; do
-      files=$(git -C "$main" ls-tree -r --name-only "$ref" -- .github/workflows/ 2> /dev/null) || return 1
-      ! grep -qE '\.ya?ml$' <<< "$files" || return 1
-    done
-  }
   # A project with no CI workflow has no CI gate to pass: it lands with no CI tier,
   # needing neither --force nor a skeptic for it, and the report says so.
-  if [[ ($branch == "$prd_prefix"* || $branch == "$hotfix_prefix"*) && -z $force ]] && no_ci_workflow; then
+  if [[ ($branch == "$prd_prefix"* || $branch == "$hotfix_prefix"*) && -z $force ]] && no_ci_workflow "$main" "$drift_ref" "$branch"; then
     [[ -z $tier ]] || echo "--tier $tier dropped: the project has no CI workflow"
     tier="" why=""
     checkline="none needed (the project has no CI workflow)"
