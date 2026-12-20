@@ -49,6 +49,8 @@ export const useJobs = () => {
   beforeEach(() => {
     dir = tempDir("risa-jobs-");
     env = { ...process.env, RISA_JOBS_DIR: dir, RISA_JOB_POLL_MS: "50", RISA_JOB_KILL_GRACE: "2" };
+    // No session's shell: one that keeps the one wait is told of it on stderr (sessions/wait-words.ts).
+    env = { ...env, RISA_SESSION_NAME: "", RISA_SESSION: "", RISA_SESSION_PID: "", RISA_NO_SESSION: "1" };
     delete env.RISA_SESSION_NAME;
   });
   afterEach(() => {

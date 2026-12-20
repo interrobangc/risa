@@ -1094,7 +1094,7 @@ describe("the go-between (asks-relay)", () => {
     const w = raw(["ask", "--wait", "a1", "--timeout", secs(10)], { RISA_ASK_RELAY_MIN: "0" });
     expect(w.status, w.stderr).toBe(76);
     expect(lines(w)[0]).toMatch(/^Now send a PushNotification: (.* · )?demo: Land wave 1 now\?$/);
-    expect(lines(w)[1]).toBe("Then run --wait a1 again: pnpm prd ask --wait a1");
+    expect(lines(w)[1]).toBe("Then start your wait again: pnpm prd ask --wait a1");
     expect(stored("a1")).toMatchObject({ push: "asker", relayedAt: null });
     expect(typeof stored("a1").pushedAt).toBe("string");
     const again = start(["ask", "--wait", "a1", "--timeout", "0.5"]);

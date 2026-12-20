@@ -132,7 +132,6 @@ import { parseAt, tick } from "./job-tick.ts";
 import { declare, live as liveWait, sameWatch, told } from "./job-watch-rules.ts";
 import { loadScale, readLoad } from "./load-gate.ts";
 import { gitCommonDir } from "./tick-reads.ts";
-import { keepsOneWait } from "../sessions/wait-words.ts";
 const require = createRequire(import.meta.url);
 /**
  * The tooling run's record (tooling-record.mjs, which reads the config), loaded when a
@@ -1474,9 +1473,12 @@ export function runTimeout(args: string[]): { rest: string[]; timeout: string | 
   return { rest: [...rest, ...args.slice(i)], timeout };
 }
 
-/** How the caller hears of job ID's end (sessions/wait-words.ts). */
-const waitLine = (id: string, env: Record<string, string | undefined>, cwd: string) =>
-  `run \`risa ${keepsOneWait(env, cwd) ? "wait any" : `job wait ${id}`}\` in the background`;
+/** Whether the caller keeps the one wait (sessions/wait-words.ts); never where only the job modules are copied. */
+function oneWait(env: Record<string, string | undefined>, cwd: string): boolean {
+  const file = fileURLToPath(new URL("../sessions/wait-words.ts", import.meta.url));
+  if (!existsSync(file)) return false;
+  return (require(file) as typeof import("../sessions/wait-words.ts")).keepsOneWait(env, cwd);
+}
 
 /** The CLI: returns the exit code (wait's own; else 0). */
 export function job(
@@ -1492,7 +1494,7 @@ export function job(
       const { id, attached } = startOrAttach(args, env, cwd);
       if (attached) err(attachedLine(id));
       out(`${id}\n`);
-      err(waitLine(id, env, cwd));
+      if (oneWait(env, cwd)) err("run `risa wait any` in the background");
       return 0;
     }
     case "agent":
@@ -1514,7 +1516,7 @@ export function job(
       }
       const { id, attached } = startWatch(args, env, cwd);
       if (attached) err(attachedLine(id));
-      out(`${id}\n${waitLine(id, env, cwd)}\n`);
+      out(`${id}\nrun \`risa ${oneWait(env, cwd) ? "wait any" : `job wait ${id}`}\` in the background\n`);
       return 0;
     }
     case "wait":
