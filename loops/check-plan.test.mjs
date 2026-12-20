@@ -210,7 +210,7 @@ describe("proposeTier", () => {
     [["server/a.js"], "lint", "server code (server/a.js)"],
     [["web/a.js", "server/a.js"], "test", "web code (web/a.js)"],
     [["tools/harness/run.sh"], "test", "the browser harness (tools/harness/run.sh)"],
-    [["e2e/a.spec.js"], "test", "the browser harness (e2e/a.spec.js)"],
+    [["e2e/a.spec.js"], "e2e", "a changed browser check (e2e/a.spec.js)"],
     [["loops/shared/lib.sh"], "test", "the browser harness (loops/shared/lib.sh)"],
     [["db/migrations/1.sql"], "e2e", "a migration (db/migrations/1.sql)"],
     [["db/seed/FIXTURES.js"], "e2e", "the fixtures (db/seed/FIXTURES.js)"],
@@ -1303,11 +1303,25 @@ describe("the changed browser specs a tier doesn't run (RISA-4445)", () => {
   const spec = "e2e/sign-in.spec.js";
   const tiers = tierData(SAMPLE);
 
-  it("names the spec and its check below the suite's tier, and proposes the same tier", () => {
+  it("proposes the tier that runs a changed spec, whatever else changed (RISA-4738)", () => {
+    const why = `a changed browser check (${spec})`;
+    expect(proposeTier(["web/a.js", spec])).toEqual({ tier: "e2e", reason: why });
+    // A spec the diff deletes has nothing to run: the rules alone answer.
+    expect(proposeTier(["web/a.js", spec], new Map(), [spec]).tier).toBe("test");
+    const other = fixture.proposeTier(["app/a.tsx", "e2e/a.spec.mjs"]);
+    expect(other).toEqual({ tier: "candidate", reason: "a changed browser check (e2e/a.spec.mjs)" });
+    // A helper beside the specs stays the harness's.
+    expect(fixture.proposeTier(["e2e/fixtures.mjs"]).tier).toBe("integration");
+  });
+
+  it("a trunk sync asks for a brought spec's run only when the branch changed it too", () => {
+    expect(syncTier([spec], ["web/a.js"]).tier).toBe("none");
+    expect(syncTier([spec], [spec]).tier).toBe("e2e");
+  });
+
+  it("names the spec and its check below the suite's tier", () => {
     const files = ["web/a.js", spec];
-    const { tier } = proposeTier(files);
-    expect(tier).toBe("test");
-    expect(tiers.browserNotRun(files, tier)).toEqual([{ file: spec, check: "sign-in" }]);
+    expect(tiers.browserNotRun(files, "test")).toEqual([{ file: spec, check: "sign-in" }]);
     expect(tiers.browserNotRun(files, "none")).toEqual([{ file: spec, check: "sign-in" }]);
   });
 

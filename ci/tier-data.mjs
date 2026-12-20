@@ -273,7 +273,7 @@ export const browserCommand = (check) => `${toolCmd.prd} browser ${check}`;
 
 /**
  * A warning line per changed browser spec a run at TIER doesn't reach, with the local
- * command that runs it: never a refusal (RISA-4445).
+ * command that runs it (RISA-4445): the proposal asks for its tier (check-plan.ts, RISA-4738).
  * @param {Tiers} tiers
  * @param {string[]} files
  * @param {string} tier

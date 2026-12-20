@@ -41,8 +41,10 @@
 //     A wave before the last proposes at least the tier of a test importing a changed file
 //     (one hop), its cap raised to it (RISA-1729): the importers read from the working tree
 //     of the checkout the proposal runs in, not from --head.
-//     On stderr, a warning per changed browser spec that the declared (else proposed) tier
-//     doesn't run, with its local command (browserNotRunLines, RISA-4445).
+//     A changed browser spec proposes at least the tier that runs it, past the wave cap
+//     (RISA-4738); one the head no longer holds doesn't. On stderr, a warning per changed
+//     browser spec a lower declared tier doesn't run, with its local command
+//     (browserNotRunLines, RISA-4445).
 //   node check-plan.mjs --not-docs < changed-files
 //   → the files that aren't docs (isDocsFile), a line each: the rule the check hook (md_only)
 //     and the landing (tooling_gate) ask, so neither holds a pattern of its own
@@ -83,7 +85,7 @@
 // (none), the suite's rules, byPath, the browser harness, tooling (toolingTier, else
 // none), else the suite's tier. So a byPath rule wins over tooling: a project whose tooling is its
 // product (Risa itself) names those folders there to ask for a tier, and Markdown in
-// them still asks for none.
+// them still asks for none. A changed browser spec's floor is the tier that runs it (tier data).
 //   reachesCode     [{ match, why, unsynced? }]: what reaches a branch's code without an
 //                   import, beyond the suite's list (landing/dev-brought.ts: a dev sync's risk;
 //                   `"unsynced": "lint"` lets a landing take it unsynced, linted)
@@ -322,7 +324,7 @@ export function checkPlanFor(
       `${file}: can't read the check plan's rules (${e instanceof Error ? e.message : e})`,
     ]);
   }
-  const { TIERS, TOOLING_TIER, PIN_TIER } = tierData(project);
+  const { TIERS, TOOLING_TIER, PIN_TIER, isBrowserCheckFile, fileTier } = tierData(project);
   const problems = checkPlanRulesProblems(data, TIERS);
   if (problems.length) throw new CheckPlanRulesError(problems.map((p) => `${file}: ${p}`));
 
@@ -363,13 +365,18 @@ export function checkPlanFor(
    * a file no rule covers asks for the suite's.
    * @param pinMoves the files moving the Risa pin (pinMoveFiles): the tier
    *   data's pinTier is their floor, never a cap (RISA-2889)
+   * @param unrun the browser specs this diff needs no run of; any other's floor is the
+   *   tier that runs it, so none lands unrun (RISA-4738)
    */
   const fileProposal = (
     file: string,
     scriptsOnly: Set<string>,
     pinMoves: Set<string>,
+    unrun: Set<string>,
   ): { tier: string; why: string } => {
     const own = ruleProposal(file, scriptsOnly);
+    if (isBrowserCheckFile(file) && !unrun.has(file) && tierRank(fileTier(file)) > tierRank(own.tier))
+      return { tier: fileTier(file), why: "a changed browser check" };
     const pin = PIN_TIER ?? "none";
     return pinMoves.has(file) && !isDocsFile(file) && tierRank(pin) > tierRank(own.tier)
       ? { tier: pin, why: "a Risa pin move" }
@@ -394,8 +401,14 @@ export function checkPlanFor(
    * The lowest tier a landing of this diff should wait for: its files' highest.
    * @param changed files changed against the base
    * @param packages both versions of each changed package.json; one missing here asks for the suite
+   * @param unrun the changed browser specs that need no run: deleted, or vouched for elsewhere
    */
-  const proposeTier = (changed: string[], packages: PackageTexts = new Map()): Proposal => {
+  const proposeTier = (
+    changed: string[],
+    packages: PackageTexts = new Map(),
+    unrun: string[] = [],
+  ): Proposal => {
+    const skip = new Set(unrun);
     const scriptsOnly = scriptsOnlyFiles(packages);
     const pinMoves = pinMoveFiles(packages);
     const quiet = !changed.length
@@ -405,7 +418,7 @@ export function checkPlanFor(
         : "docs and tooling only";
     let top = { tier: "none", reason: quiet };
     for (const file of changed) {
-      const { tier, why } = fileProposal(file, scriptsOnly, pinMoves);
+      const { tier, why } = fileProposal(file, scriptsOnly, pinMoves, skip);
       if (tierRank(tier) > tierRank(top.tier)) top = { tier, reason: `${why} (${file})` };
     }
     return top;
@@ -498,13 +511,18 @@ export function checkPlanFor(
      * What a dev sync (a merge of dev into the branch) asks the synced tip to recheck:
      * the tier of the files dev brought, which dev's own landing already vouched for
      * alone. The browser harness counts as tooling here, since `pnpm test:tooling` runs
-     * its test, unless the branch changed that file too; CI's two lists count for nothing.
+     * its test, unless the branch changed that file too, and a browser spec asks for its
+     * run only then; CI's two lists count for nothing.
      * @param brought files the merge changed against the branch's side
      * @param touched files the branch itself changed against dev
      */
     syncTier(brought: string[], touched: string[]) {
       const shared = new Set(touched);
-      return proposeTier(brought.filter((f) => !ciLists.has(f) && (shared.has(f) || !isHarness(f))));
+      return proposeTier(
+        brought.filter((f) => !ciLists.has(f) && (shared.has(f) || !isHarness(f))),
+        new Map(),
+        brought.filter((f) => !shared.has(f)),
+      );
     },
 
     /**
@@ -1242,8 +1260,8 @@ export const tierRank = (tier: string) => proposedTiers().indexOf(tier);
 
 export const needsBrowserHarness = (changed: string[]) => checkPlan().needsBrowserHarness(changed);
 export const planCheck = (changed: string[], asked: CheckMode) => checkPlan().planCheck(changed, asked);
-export const proposeTier = (changed: string[], packages?: PackageTexts) =>
-  checkPlan().proposeTier(changed, packages);
+export const proposeTier = (changed: string[], packages?: PackageTexts, unrun?: string[]) =>
+  checkPlan().proposeTier(changed, packages, unrun);
 export const waveProposal = (w: Parameters<CheckPlan["waveProposal"]>[0]) => checkPlan().waveProposal(w);
 export const keepsVerdict = (changed: string[], packages?: PackageTexts) =>
   checkPlan().keepsVerdict(changed, packages);
@@ -1913,27 +1931,56 @@ async function capped(
     const p = proposeTier(
       files,
       readPackages(files, { repo, base: `${sha}^1`, head: sha, configs: PROJECT_CONFIGS }),
+      goneSpecs(repo, head, files),
     );
     if (tierRank(p.tier) > tierRank(whole.tier)) whole = p;
   }
-  const { reachTier, reach } = last ? { reachTier: null, reach: "" } : reached(repo, changed, waveTier);
+  const { reachTier, reach } = last ? { reachTier: null, reach: "" } : reached(repo, head, changed, waveTier);
   return waveProposal({ wave, whole, last, standing, waveTier, reachTier, reach });
 }
 
 /**
- * The highest tier above WAVE_TIER of a tracked test importing a changed file (one hop,
- * importerTests: the slice check's reading), read from REPO's working tree, and why: null
- * when none ranks above it, so a project with no such group sees no change (RISA-1729).
+ * The changed browser specs HEAD no longer holds: nothing runs them (no HEAD: none known).
+ * A git that can't say ends the command: read as a deletion, it would lower the tier.
  */
-function reached(repo: string, changed: string[], waveTier: string) {
-  const { fileTier } = tierData();
+function goneSpecs(repo: string, head: string, changed: string[]) {
+  const specs = changed.filter(tierData().isBrowserCheckFile);
+  if (!head || !specs.length) return [];
+  const r = spawnSync(
+    "git",
+    ["-C", repo, "ls-tree", "-z", "--full-tree", "--name-only", head, "--", ...specs],
+    {
+      encoding: "utf8",
+    },
+  );
+  if (r.status !== 0) {
+    console.error(`can't read the browser checks at ${head}: ${r.error?.message ?? r.stderr.trim()}`);
+    process.exit(1);
+  }
+  const held = new Set(r.stdout.split("\0"));
+  return specs.filter((f) => !held.has(f));
+}
+
+/**
+ * The highest tier above WAVE_TIER of a changed browser spec HEAD holds (RISA-4738), or of a
+ * tracked test importing a changed file (one hop, importerTests: the slice check's reading),
+ * read from REPO's working tree, and why: null when none ranks above it, so a project with
+ * no such group sees no change (RISA-1729).
+ */
+function reached(repo: string, head: string, changed: string[], waveTier: string) {
+  const { fileTier, isBrowserCheckFile } = tierData();
+  const gone = goneSpecs(repo, head, changed);
+  const spec = changed
+    .filter((f) => isBrowserCheckFile(f) && !gone.includes(f))
+    .sort((a, b) => tierRank(fileTier(b)) - tierRank(fileTier(a)))[0];
+  const specTier = spec && tierRank(fileTier(spec)) > tierRank(waveTier) ? fileTier(spec) : null;
   const { tests } = repoTexts(repo);
   let top: { tier: string; test: string } | null = null;
   for (const test of importerTests(changed, tests)) {
     const tier = fileTier(test);
-    if (tierRank(tier) > tierRank(top?.tier ?? waveTier)) top = { tier, test };
+    if (tierRank(tier) > tierRank(top?.tier ?? specTier ?? waveTier)) top = { tier, test };
   }
-  if (!top) return { reachTier: null, reach: "" };
+  if (!top) return { reachTier: specTier, reach: specTier ? `a changed browser check (${spec})` : "" };
   const { tier, test } = top;
   const entry = tests.filter((t) => t.file === test);
   const file = changed.find((f) => importerTests([f], entry).length) ?? changed[0];
@@ -2092,18 +2139,15 @@ async function cli({ propose, opts }: { propose: boolean; opts: Record<string, s
   }
   const changed = text.split("\n").filter(Boolean);
   if (propose) {
-    const wave = proposeTier(changed, readPackages(changed, { repo, base, head, configs: PROJECT_CONFIGS }));
+    const gone = goneSpecs(repo, head, changed);
+    const packages = readPackages(changed, { repo, base, head, configs: PROJECT_CONFIGS });
+    const wave = proposeTier(changed, packages, gone);
     const { tier, reason } = opts.branch
       ? await capped(wave, { repo, head, branch: opts.branch, standing: !!opts.standing, changed })
       : wave;
     console.log([tier, reason, declaredStatus(tier, declared)].join("\n"));
-    const tiers = tierData();
-    const specs = changed.filter(
-      (f) =>
-        tiers.isBrowserCheckFile(f) &&
-        (!head || spawnSync("git", ["-C", repo, "cat-file", "-e", `${head}:${f}`]).status === 0),
-    );
-    for (const line of browserNotRunLines(tiers, specs, declared || tier)) console.error(line);
+    const specs = changed.filter((f) => !gone.includes(f));
+    for (const line of browserNotRunLines(tierData(), specs, declared || tier)) console.error(line);
   } else {
     const mode = opts.mode;
     const plan = planCheck(changed, mode === "slice" || mode === "quick" ? mode : "full");

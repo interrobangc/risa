@@ -271,6 +271,45 @@ describe("check-plan.mjs CLI, on the sample project", () => {
     expect(r.status).toBe(1);
   });
 
+  it("--propose refuses when git can't say whether a changed browser check is still there (RISA-4738)", () => {
+    const root = tempDir("check-plan-spec-");
+    try {
+      const repo = join(root, "repo");
+      const bin = join(root, "bin");
+      mkdirSync(join(repo, "e2e"), { recursive: true });
+      mkdirSync(bin);
+      const git = (...args) =>
+        runOk("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
+          encoding: "utf8",
+        }).trim();
+      git("init", "-q", "-b", "main");
+      git("commit", "-q", "--allow-empty", "-m", "base");
+      const base = git("rev-parse", "HEAD");
+      writeFileSync(join(repo, "e2e/a.spec.js"), "export {};\n");
+      git("add", ".");
+      git("commit", "-qm", "spec");
+      const propose = (path) =>
+        runGroup("node", [CLI, "--propose", "--repo", repo, "--base", base, "--head", "HEAD"], {
+          encoding: "utf8",
+          env: { ...env, PATH: path },
+        });
+      expect(propose(process.env.PATH).stdout.split("\n")[0]).toBe("e2e");
+      // A git whose tree read fails, every other command the real one.
+      const real = runOk("which", ["git"], { encoding: "utf8" }).trim();
+      writeFileSync(
+        join(bin, "git"),
+        `#!/bin/sh\ncase " $* " in *" ls-tree "*) echo "fatal: broken" >&2; exit 128 ;; esac\nexec "${real}" "$@"\n`,
+        { mode: 0o755 },
+      );
+      const r = propose(`${bin}:${process.env.PATH}`);
+      expect(r.status).toBe(1);
+      expect(r.stdout).toBe("");
+      expect(r.stderr).toContain("fatal: broken");
+    } finally {
+      removeTemp(root);
+    }
+  });
+
   it("--propose without --base still reads the changed files from stdin (propose_tier's old way)", () => {
     const r = runGroup("node", [CLI, "--propose"], {
       input: "server/a.js\ndocs/x.md\n",
@@ -414,6 +453,23 @@ describe("check-plan.mjs --propose --branch, the wave cap's gather", () => {
         "integration",
         "server code (api/d.ts)",
       ]);
+
+      // A wave changing a browser check runs it, past the cap; one deleting it doesn't (RISA-4738).
+      const CHECK = "e2e/a.spec.mjs";
+      git("checkout", "-qb", "prd/checks");
+      const planned = { "plans/checks-plan.md": planWith("planned") };
+      const spec = commit({ ...planned, [CHECK]: "export {};\n", "e2e/fixtures.mjs": "export {};\n" });
+      const ran = ["candidate", `a changed browser check (${CHECK})`];
+      expect(propose(spec, "prd/checks")).toEqual(ran);
+      expect(propose(spec, "hotfix/checks")).toEqual(ran);
+      git("checkout", "-q", "main");
+      git("merge", "-q", "--no-ff", "-m", "land", "prd/checks");
+      git("checkout", "-q", "prd/checks");
+      const gone = commit({ [CHECK]: null });
+      expect(propose(gone, "prd/checks")).toEqual(["integration", `the browser harness (${CHECK})`]);
+      git("checkout", "-q", "main");
+      git("reset", "-q", "--hard", "HEAD^");
+      git("checkout", "-q", "prd/wave");
 
       // A full wave with a slice left is capped.
       const over = commit({ [PLAN]: planWith("planned"), "lib/c.mjs": "export {};\n" });
