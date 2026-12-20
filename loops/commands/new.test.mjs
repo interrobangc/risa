@@ -833,6 +833,8 @@ Which PRDs exist.
     const r = newSh(["--no-stack", "prd", "w"], { RISA_INBOX_STORE: blocked });
     expect(r.status, r.out).toBe(0);
     expect(r.out).toContain("Warning: plans pull w failed:");
+    // Its row is in that store too: a fix topic left unmarked says so (RISA-4691).
+    expect(r.out).toContain("w's row couldn't be read");
     expect(git(join(loops, "w"), "branch", "--show-current")).toBe("prd/w");
   });
 
@@ -937,11 +939,14 @@ Which PRDs exist.
       expect(prompt.stdout).toContain("A builder topic's plan");
     });
 
-    it("leaves a topic marked slices, and any with the setting off (RISA-4691)", () => {
+    it("leaves a topic marked slices (RISA-4691)", () => {
       setRows("add", "shade", "flags=slices");
       const kept = newSh(["plan", "shade"], own());
       expect(kept.status, kept.out).toBe(0);
       expect(row("shade").flags).toEqual(["slices", "draft"]);
+    });
+
+    it("leaves a new topic with the setting off (RISA-4691)", () => {
       const off = join(root, "machine-off.json");
       writeFileSync(off, JSON.stringify({ repos: [], builder: { default: false } }));
       const r = newSh(["plan", "bulb"], { ...own(), RISA_MACHINE_CONFIG: off });
@@ -962,6 +967,7 @@ Which PRDs exist.
     setRows("add", "fixes-lamp", "flags=standing");
     const fresh = newSh(["--no-stack", "prd", "fixes-lamp"]);
     expect(fresh.status, fresh.out).toBe(0);
+    expect(fresh.out).not.toContain("couldn't be read");
     expect(flagsOf("fixes-lamp")).toEqual(["standing", "builder"]);
   });
 

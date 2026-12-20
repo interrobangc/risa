@@ -1,6 +1,6 @@
 # Builder handbook
 
-For a builder: the one session that builds a whole topic, in `.loops/<topic>` on `prd/<topic>`. The row flag `builder` says so, set by the topic's start (`{{prd}} doc orchestration`); everything else about its session is any topic's. Your prompt holds the rules; this is what they leave out.
+For a builder: the one session that builds a whole topic, in `.loops/<topic>` on `prd/<topic>`. The row flag `builder` says so, set by the topic's start; everything else about its session is any topic's. Your prompt holds the rules; this is what they leave out.
 
 ## The Status table
 

@@ -741,10 +741,20 @@ builder_asked() {
 builder_said() {
   echo "$topic: one builder builds it ($builder_why); to keep it on slices: risa backlog prd set $topic flags-=builder flags+=slices"
 }
-# The row's flags, comma-separated, - for none; nothing when it can't be read or there is no row.
+# The row's flags, comma-separated, - for none; nothing with no row. Nothing and 1, the read's
+# error on stderr, when the registry can't be read (a hub that is down).
 read_row_flags() {
-  (cd "$main" && backlog_run prd show "$topic" --json 2>/dev/null) |
-    node -e 'let s="";process.stdin.on("data",(d)=>(s+=d)).on("end",()=>{try{console.log(JSON.parse(s).flags.join(",")||"-")}catch{}})'
+  local out err rc=0
+  err=$(mktemp "${TMPDIR:-/tmp}/risa-row-flags.XXXXXX") || return 1
+  out=$(cd "$main" && backlog_run prd show "$topic" --json 2>"$err") || rc=$?
+  if ((rc != 0)) && ! grep -q "no PRD row" "$err"; then
+    cat "$err" >&2
+    rm -f "$err"
+    return 1
+  fi
+  rm -f "$err"
+  ((rc == 0)) || return 0
+  node -e 'let s="";process.stdin.on("data",(d)=>(s+=d)).on("end",()=>{try{console.log(JSON.parse(s).flags.join(",")||"-")}catch{}})' <<<"$out"
 }
 # A planner's start (RISA-1280): its row gets the `draft` flag (added with it when there
 # is none), so the pick never starts a plan being written, and the draft's start is
@@ -782,7 +792,10 @@ fi
 # A standing topic's fresh worktree: no planner marks its row, so its own start does (RISA-4691).
 # Another project's side of a topic is its home's to mark.
 if [[ $kind == prd && -z ${RISA_CROSS_HOME:-} ]]; then
-  row_flags=$(read_row_flags) || row_flags=""
+  row_flags=$(read_row_flags) || {
+    row_flags=""
+    echo "Warning: $topic's row couldn't be read: if it is a fix topic, this run isn't marked builder (by hand: risa backlog prd set $topic flags+=builder)" >&2
+  }
   if [[ ,$row_flags, == *,standing,* ]] && builder_asked "$row_flags"; then
     if (cd "$main" && backlog_run prd set "$topic" flags+=builder >/dev/null); then
       builder_said
