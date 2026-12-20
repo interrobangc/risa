@@ -15,7 +15,7 @@ Commit, and let its check pass first (`risa:check`, or `risa doc check`). Your f
 
 - what was built, by area, each shared-file edit called out;
 - each acceptance criterion, met or not, with evidence;
-- the `risa check` output and any browser check's ■ lines;
+- the `risa check` output;
 - scratch tests, if you wrote any: 'wrote N, kept M, found K', a line per case;
 - anything skipped or surprising for later slices;
 - the commit SHAs.

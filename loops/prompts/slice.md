@@ -34,7 +34,7 @@ You are the agent for slice {{n}} of the "{{topic}}" PRD.
 {{> report}}
 {{> temp-files}}
 - **A message of just 'bye'**: first the checks `{{prd}} doc loop` names under _Bye_, then run `{{prd}} bye` (a slice only reports; it ends no session). Clean: send your hand-off. Otherwise send your orchestrator the open things it lists and wait for its word on each.
-- **A fix request is these steps and nothing else:** `{{prd}} stack up` if your slice uses a stack; `git merge --no-ff -m "chore({{topic}}): merge {{prd_branch}} for a fix" {{prd_branch}}` (the one merge you make); a new commit with the fix; `{{prd}} job run --label "slice check" --timeout 170 -- {{prd}} check --quick "slice fix"` on your own tests, run and waited on as above; a new hand-off line. Your orchestrator merges it again.
+- **A fix request is these steps and nothing else:** `{{prd}} stack up` if your slice uses a stack; `git merge --no-ff -m "chore({{topic}}): merge {{prd_branch}} for a fix" {{prd_branch}}` (the one merge you make); a new commit with the fix; `{{prd}} check --quick "slice fix"`, by the `risa:check` skill; a new hand-off line. Your orchestrator merges it again.
 {{#rerun}}
 
 **This is an Opus rerun of a Sonnet attempt.** The attempt's commits are `git log --oneline {{attempt_base}}..{{attempt_tag}}` (diff: `git diff {{attempt_base}} {{attempt_tag}}`), on this branch and, after a code review, merged into `{{prd_branch}}`. Review each against the acceptance criteria and keep, fix or undo it; the brief, if any, says why it was rerun. Don't hand off on the attempt's work as it stands without that review.
@@ -47,7 +47,7 @@ You are the agent for slice {{n}} of the "{{topic}}" PRD.
 
 **You're continuing slice {{n}}, not starting it.** An earlier agent worked in this worktree and was interrupted (a restart, a crash or a usage limit), and its hand-off was lost, or it ended after its hand-off and was restarted for a message. Before writing any code:
 - **Mailbox first:** run `{{prd}} messages` (your undone messages). An undone fix request there (a CI failure, a review blocker sent after the hand-off) is the work: run the fix request steps above before anything else, then mark it done (`{{prd}} messages --done <id>`). The bullets below are for a slice with no such message.
-- **Jobs first:** run `{{prd}} job list --mine` before running any check again. Re-attach to a `running` one (a check the earlier agent started) with `{{prd}} job wait <id> --timeout 170` in the foreground (a Bash timeout of 200000 ms), and on 75 with {{#headless}}`{{prd}} job wait <id>` in the background (`run_in_background`){{/headless}}{{^headless}}the same, again on each 75{{/headless}}; read an ended one's result with `{{prd}} job show <id>`.
+- **Jobs first:** run `{{prd}} job list --mine` before running any check again. Re-attach to a `running` one (a check the earlier agent started) with `{{prd}} job wait <id>`, by the `risa:check` skill's wait for your kind; read an ended one's result with `{{prd}} job show <id>`.
 {{#rerun}}
 - Read what isn't committed: `git status` and `git diff`. Uncommitted changes are its work too: keep them unless they're broken.
 {{/rerun}}
