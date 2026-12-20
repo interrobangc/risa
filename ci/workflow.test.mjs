@@ -325,6 +325,15 @@ describe("the CI workflow's jobs", () => {
     expect(field(first, "shell") === "bash" || (sets >= 0 && sets < pipe)).toBe(true);
   });
 
+  it("pulls no image: the shards' Postgres is the runner's own, up before the tests (RISA-4674)", () => {
+    expect(workflow).not.toMatch(/^\s*(services|container|image):/m);
+    expect(workflow).not.toMatch(/\bdocker (run|pull)\b/);
+    const all = steps("test");
+    const starts = all.findIndex((s) => /systemctl start postgresql/.test(s));
+    expect(starts).toBeGreaterThan(-1);
+    expect(starts).toBeLessThan(all.findIndex((s) => /--shard=/.test(s)));
+  });
+
   it("uploads both of a shard's reports as its own artifact, pass or fail", () => {
     const all = steps("test");
     const upload = all.findIndex(
