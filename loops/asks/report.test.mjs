@@ -12,6 +12,7 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { storeFor } from "../../backlog/inbox-store-write.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
+import { createMessage, listMessages } from "./messages.ts";
 import { entries, outboxDir } from "./outbox.ts";
 import { DEDUPE_MS, isDuplicate, readRunLog, reportHash, reportMessage, reportTarget } from "./report.ts";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -246,6 +247,28 @@ describe("the CLI", () => {
     expect(later.stdout).not.toContain("already reported");
     expect(own()).toHaveLength(2);
     expect(reports()).toHaveLength(2);
+  });
+
+  it("file --risa forwards a report's message as its reporter's, tag kept, and marks it done", () => {
+    const box = /** @type {string} */ (env.RISA_MESSAGES_DIR);
+    const { id } = createMessage(box, {
+      from: { project: "sample", machine: "mac-a", session: "signal-jobs" },
+      to: "sample",
+      text: reportMessage({
+        kind: "fault",
+        what: "A job died [signal job-failed:quick]",
+        evidence: "Risa 1.2.0",
+        session: "signal-jobs",
+        project: "sample",
+      }),
+    });
+    const r = run(sample, ["file", id, "--risa"]);
+    expect(r.status, r.stderr).toBe(0);
+    const [m] = sent("toolsmith");
+    expect(m.text).toMatch(
+      /^Report \(fault\) from signal-jobs in sample\nWhat: A job died \[signal job-failed:quick\]/,
+    );
+    expect(listMessages(box)).toEqual([]);
   });
 
   it("--risa goes to the tool.self repo's backlog, and to its own from that repo", () => {

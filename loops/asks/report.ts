@@ -9,6 +9,7 @@
 //
 //   risa report "<what>" [--kind fault|inefficiency] [--evidence "<text>"]
 //     [--workaround "<text>"] [--risa] [--upstream] [--session <s>] [--main <m>]
+//   risa report file <message id> | "<what>" …   files one in the backlog (report-file.ts)
 //
 // Each send appends a `report` event to the run log (landing/run-log.ts `appendEvent`;
 // RISA_RUN_LOG, else the main checkout's .loops/.run-log.jsonl): report (the kind),
@@ -186,6 +187,18 @@ export function readRunLog(file: string): Record<string, any>[] {
 
 const USAGE = `usage: ${toolCmd.prd} report "<what>" [--kind ${KINDS.join("|")}] [--evidence "<text>"] [--workaround "<text>"] [--risa] [--upstream]`;
 
+export const FILE_USAGE = `usage: ${toolCmd.prd} report file <message id> | "<what>" [--kind …] [--evidence …] [--workaround …] [--prd <fix topic>] [--on <item id> | --new] [--risa]`;
+
+/** The fields of a report's text as reportMessage writes it, or null when it isn't one. */
+export function parseReport(text: string) {
+  const m = /^Report \(([^)\n]+)\) from (\S+) in (.+)\nWhat: (.+)\nEvidence: (.*)\nWorkaround: (.*)/.exec(
+    text,
+  );
+  if (!m) return null;
+  const [, kind = "", session = "", project = "", what = "", evidence = "", workaround = ""] = m;
+  return { kind, session, project, what, evidence, workaround };
+}
+
 /** The arguments: what, and the flags. */
 export function parseArgs(argv: string[]) {
   const opts: {
@@ -222,7 +235,7 @@ export function parseArgs(argv: string[]) {
 }
 
 /** The machine config's repos with their configs (a repo whose config won't load is left out). */
-function machineRepos(
+export function machineRepos(
   env: Record<string, string | undefined>,
 ): { path: string; config: Record<string, any> }[] {
   const machine = loadMachineConfig({ env });
@@ -246,6 +259,38 @@ const real = (p: string): string => {
   }
 };
 
+/** The checkout `report` runs in: its top (null outside one), its main checkout, its config, and ENV naming that. */
+export function reportPlace({
+  main: named,
+  env,
+  cwd,
+}: {
+  main: string | null;
+  env: Record<string, string | undefined>;
+  cwd: string;
+}) {
+  const top = checkoutRoot(cwd);
+  const main = named ?? (top ? (mainOf(top) ?? top) : null);
+  if (!main) throw new ReportError("not in a project's checkout: run it from one (or pass --main)");
+  // The project's config, as message.ts's send reads it (RISA_CONFIG, set here when unset).
+  // A found RISA_CONFIG naming another or a removed checkout gives way to the current
+  // directory's checkout's (configPath); a pin stays, and fails loudly if missing (RISA-1917).
+  const configFile = env.RISA_CONFIG ? configPath(env, cwd) : configFor({ top: top ?? main, main });
+  const runEnv: Record<string, string | undefined> = { ...env, RISA_CONFIG: configFile };
+  const { config } = loadConfig({ path: configFile, env: runEnv });
+  return { top, main, config: config as Record<string, any>, env: runEnv };
+}
+
+/** Who reports: the session named in ARGS or ENV, else the worktree's name, else `main`. */
+export const reporter = (
+  session: string | null,
+  { top, main, env }: { top: string | null; main: string; env: Record<string, string | undefined> },
+): string =>
+  session ||
+  env.RISA_SESSION_NAME?.trim() ||
+  env.RISA_SESSION?.trim() ||
+  (top && real(top) !== real(main) ? basename(top) : "main");
+
 /**
  * Run `report` with ARGV; returns the lines it prints. Throws a ReportError on a refusal.
  * VERSION stands in for Risa's running one in a signal's hash (tests).
@@ -260,22 +305,10 @@ export function runReport(
   }: { env?: Record<string, string | undefined>; cwd?: string; now?: number; version?: string | null } = {},
 ): string[] {
   const args = parseArgs(argv);
-  const top = checkoutRoot(cwd);
-  const main = args.main ?? (top ? (mainOf(top) ?? top) : null);
-  if (!main) throw new ReportError("not in a project's checkout: run it from one (or pass --main)");
-  // The project's config, as message.ts's send reads it (RISA_CONFIG, set here when unset).
-  // A found RISA_CONFIG naming another or a removed checkout gives way to the current
-  // directory's checkout's (configPath); a pin stays, and fails loudly if missing (RISA-1917).
-  const configFile = env.RISA_CONFIG ? configPath(env, cwd) : configFor({ top: top ?? main, main });
-  const runEnv = { ...env, RISA_CONFIG: configFile };
-  const { config } = loadConfig({ path: configFile, env: runEnv });
+  const { top, main, config, env: runEnv } = reportPlace({ main: args.main, env, cwd });
   const target = reportTarget({ config, risa: args.risa, repos: args.risa ? machineRepos(runEnv) : [] });
   if ("refused" in target) throw new ReportError(target.refused);
-  const session =
-    args.session ||
-    env.RISA_SESSION_NAME?.trim() ||
-    env.RISA_SESSION?.trim() ||
-    (top && real(top) !== real(main) ? basename(top) : "main");
+  const session = reporter(args.session, { top, main, env: runEnv });
   const machine = machineName(runEnv);
   const hash = reportHash({ kind: args.kind, what: args.what, target: target.project, version });
   const log = env.RISA_RUN_LOG || join(main, ".loops", ".run-log.jsonl");
@@ -309,23 +342,37 @@ export function runReport(
   return out;
 }
 
-if (isMain(import.meta.url)) {
-  if (process.argv[2] === "--help" || process.argv[2] === "-h") {
-    console.log(USAGE);
-    process.exit(0);
+/** The command line; `file` (report-file.ts) is loaded for that word alone. */
+async function cli([verb, ...rest]: string[]): Promise<number> {
+  if (verb === "--help" || verb === "-h") {
+    console.log(`${USAGE}\n${FILE_USAGE}`);
+    return 0;
   }
   try {
-    for (const line of runReport(process.argv.slice(2))) console.log(line);
+    // The bare word `file` is the filing command: a report of one word names no fault.
+    const { lines, code } =
+      verb === "file"
+        ? await (await import("./report-file.ts")).runReportFile(rest)
+        : { lines: runReport(process.argv.slice(2)), code: 0 };
+    for (const line of lines) console.log(line);
+    return code;
   } catch (e) {
     if (
       e instanceof ReportError ||
       e instanceof ConfigError ||
       e instanceof MachineConfigError ||
-      e instanceof AskError
+      e instanceof AskError ||
+      e instanceof MessageError
     ) {
       console.error(`report: ${e.message.replace(/\n/g, "; ")}`);
-      process.exit(1);
+      return 1;
     }
     throw e;
   }
 }
+
+// Not awaited: report-file.ts imports this module, which would never finish loading.
+if (isMain(import.meta.url))
+  void cli(process.argv.slice(2)).then((code) => {
+    process.exitCode = code;
+  });

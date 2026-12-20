@@ -197,7 +197,7 @@ async function main(run: BacklogRun, argv: string[], loaded: QueueLoaded): Promi
     case "ingest":
       return (await import("./backlog-ingest.ts")).ingestCommand(run);
     case "similar":
-      return (await import("./backlog-ingest.ts")).similarCommand(run, pos);
+      return (await import("./backlog-ingest.ts")).similarCommand(run, pos, opts);
     case "add":
     case "set":
     case "note":
