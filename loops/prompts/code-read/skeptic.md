@@ -84,7 +84,7 @@ The first pass's redesign and how the planner answered it. Report only what the 
 The answer's form; `answer` is the kind's verdicts, `every-fault` on for a plan pass. A code
 review's (`code` on) asks for its findings, one a line in the form `finding_line`, and names the
 record with its `tip` and `round`; `slice-named` on when the brief lists slices, each blocker
-naming one.
+naming one; `goals` on when it lists the card's goals, each answered in the form `goal_line`.
 
 {{fragment answer}}
 ## Your answer
@@ -93,7 +93,7 @@ The first line is the verdict and nothing else: `{{answer}}`. The second line is
 {{/fragment}}
 
 {{fragment code-findings}}
-Then one line per finding, every one you found: `{{finding_line}}`. The place is `:line` or range only (`file:3`, `file:3-7`), never a list or a column.{{#slice-named}} Every blocker names its slice (`slice <n>:` after its place, one of the slices above); `{{prd}} skeptic record` refuses a blocker with none.{{/slice-named}} The why line never opens with a level word, and every later line that opens with one is a finding line (prose about earlier rounds goes in the why). You write no file: your whole answer is your final message (the verdict line, the why line and every finding line, nothing around them); the session saves that message to a file and records it with `{{prd}} skeptic record --kind code --tip {{tip}} --round {{round}} --findings <that file>`, every finding counted.
+{{#goals}}Then one line per goal of the card, every one: `{{goal_line}}`. {{/goals}}Then one line per finding, every one you found: `{{finding_line}}`. The place is `:line` or range only (`file:3`, `file:3-7`), never a list or a column.{{#slice-named}} Every blocker names its slice (`slice <n>:` after its place, one of the slices above); `{{prd}} skeptic record` refuses a blocker with none.{{/slice-named}} The why line never opens with a level word, and every later line that opens with one is a finding line (prose about earlier rounds goes in the why). You write no file: your whole answer is your final message (the verdict line, the why line{{#goals}}, every goal line{{/goals}} and every finding line, nothing around them); the session saves that message to a file and records it with `{{prd}} skeptic record --kind code --tip {{tip}} --round {{round}} --findings <that file>`, every finding counted.
 {{/fragment}}
 
 ## The jobs
@@ -151,23 +151,24 @@ Answer **decide <option>** (the option's exact text) when the evidence supports 
 A code review's job: `tip` and `round`; `from` (on, and its value) the tip of the last go, or,
 `from-blockers` on too, of the last review, which found blockers;
 `later-round` on for round 2 or 3; `parts` on for a plan in parts (here and in the card block,
-the plan pass's job and its checklist).
+the plan pass's job and its checklist); `hotfix` on for a hotfix, which has no plan (here and in the
+card block).
 
 {{fragment job-code}}
-You review {{#parts}}a builder topic's code, which one session built{{/parts}}{{^parts}}a topic wave's merged code{{/parts}}: the diff from {{#from}}`{{from}}`, {{#from-blockers}}the tip of its last review, which found blockers (the code up to it was read then; a blocker left unfixed still blocks){{/from-blockers}}{{^from-blockers}}the tip of its last go (the code up to it already has its go){{/from-blockers}}{{/from}}{{^from}}the trunk{{/from}} to tip `{{tip}}`, round {{round}}, before its full tests run. You are a fresh reviewer, never one of its builders. Read the diff file the evidence names, then the code it touches; the path hints below are a starting point, not a bound. Run only a test file a finding names, never the whole suite.
+You review {{#hotfix}}a hotfix's code, one contained fix{{/hotfix}}{{^hotfix}}{{#parts}}a builder topic's code, which one session built{{/parts}}{{^parts}}a topic wave's merged code{{/parts}}{{/hotfix}}: the diff from {{#from}}`{{from}}`, {{#from-blockers}}the tip of its last review, which found blockers (the code up to it was read then; a blocker left unfixed still blocks){{/from-blockers}}{{^from-blockers}}the tip of its last go (the code up to it already has its go){{/from-blockers}}{{/from}}{{^from}}the trunk{{/from}} to tip `{{tip}}`, round {{round}}, before its full tests run. You are a fresh reviewer, never one of its builders. Read the diff file the evidence names, then the code it touches; the path hints below are a starting point, not a bound. Run only a test file a finding names, never the whole suite.
 
 {{#later-round}}This is round {{round}}: read the last round below and the fix's diff, and raise nothing outside them.{{/later-round}}{{^later-round}}This is round 1.{{/later-round}} Skip style, and code outside the diff unless the diff breaks it.
 
 Look only for these (the closed list):
 
-1. It breaks or misses a promise of the card.
+1. It breaks or misses a promise of the card{{#hotfix}} (below: what the hotfix set out to fix){{/hotfix}}.
 2. It is wrong on a real-run path the tests stub.
 3. It breaks another project or an older pinned release.
 4. A race, only with a trace through real code or a failing test.
 5. Tests built on a wrong assumption.
 6. Over-testing minutiae.
 7. A commandment breach in new code. A new breach of _Global code_ rule 2 (one source of truth: logic or a fact duplicated, not read from its one place) or rule 7 (fail loudly: a failure swallowed, such as a catch that discards the error or returns an empty value with no trace) is a blocker. Any other breach is a follow-up, unless it also breaks a card promise, a real-run path or an older pin (then a blocker).
-8. **The slice rules' code checks** (below), {{#parts}}each part under _The plan's parts_ against its own section: a missed acceptance point, or a test weakened, skipped or removed without the part asking (an unasked snapshot or golden update included), is a blocker; an edit outside the files the parts name is a follow-up,{{/parts}}{{^parts}}each slice against its own section, whatever its model: a missed acceptance criterion, or a test weakened, skipped or removed without the slice asking (an unasked snapshot or golden update included), is a blocker; an edit outside the slice's named files is a follow-up,{{/parts}} and a blocker on another running topic's hot file (listed below); a project's added check keeps the level it states.
+8. **The slice rules' code checks** (below), {{#hotfix}}the hotfix against what it set out to fix: a test weakened, skipped or removed unasked (a snapshot or golden update included) is a blocker; an edit the fix doesn't need is a follow-up,{{/hotfix}}{{^hotfix}}{{#parts}}each part under _The plan's parts_ against its own section: a missed acceptance point, or a test weakened, skipped or removed without the part asking (an unasked snapshot or golden update included), is a blocker; an edit outside the files the parts name is a follow-up,{{/parts}}{{^parts}}each slice against its own section, whatever its model: a missed acceptance criterion, or a test weakened, skipped or removed without the slice asking (an unasked snapshot or golden update included), is a blocker; an edit outside the slice's named files is a follow-up,{{/parts}}{{/hotfix}} and a blocker on another running topic's hot file (listed below); a project's added check keeps the level it states.
 
 Each finding takes one level:
 
@@ -237,6 +238,8 @@ The card block: `carded` on when the PRD carries a card the tool reads (`card_se
 tool wrote it), `code` on for a code review, `unreadable` on for a PRD with a `## Card` heading
 the tool can't read. `items` on for a fix topic's builder, whose landing has no PRD: the backlog
 text of the items its parts name (`item_texts`, each an `item` or an `item-unread`) is the card.
+`hotfix` on for a hotfix, which has no PRD either: its items are the card, else its commits'
+`messages`.
 
 {{fragment card}}
 ## The card
@@ -254,6 +257,23 @@ Judge the plan against it, not against the planner's account of it: a {{#parts}}
 {{/carded}}
 {{^carded}}
 {{#code}}
+{{#hotfix}}
+{{#items}}
+This is a hotfix, with no card and no plan: the backlog items it fixes stand in the card's place, each whole.
+
+{{item_texts}}
+
+Judge the fix against them: one that misses what its item reports or asks for, or breaks what it says must hold, is a blocker. An item may ask for more than one hotfix: the commits say which part this one takes.
+{{/items}}
+{{^items}}
+This is a hotfix, with no card, no plan and no backlog item: its commits' messages stand in the card's place.
+
+{{messages}}
+
+Judge the code against what they say it fixes: a fix that misses it is a blocker.
+{{/items}}
+{{/hotfix}}
+{{^hotfix}}
 {{#items}}
 `{{topic}}` is a fix topic with no card: the backlog items its parts name stand in its place, each whole. Where this brief says the card, read the part's item.
 
@@ -264,11 +284,37 @@ Judge each fix against its item: one that misses what its item reports or asks f
 {{^items}}
 `{{topic}}`'s PRD carries no card: judge the code against the plan's {{#parts}}parts{{/parts}}{{^parts}}slices{{/parts}}.
 {{/items}}
+{{/hotfix}}
 {{/code}}
 {{^code}}
 `{{topic}}`'s PRD carries no card{{#unreadable}} the tool can read{{/unreadable}}. That is right only for a standing row, a replan of unchanged scope, or a project with the card gate off (`planning.card: false`); otherwise it is a send-back: the planner attaches the card with `{{prd}} card {{topic}}`.
 {{/code}}
 {{/carded}}
+{{/fragment}}
+
+The goals of a builder topic's card (`goals`, numbered), each answered in the form `goal_line`;
+`earlier` (on, and its value) the last review's answers, when the diff starts past one.
+
+{{fragment goals}}
+## The card's goals
+
+How the user will know the topic is solved, one by one:
+
+{{goals}}
+
+Answer every goal for the code at the tip, whole, not only the diff, with one line after the why line: `{{goal_line}}`.
+
+- `met`: the code does it, with `file:line` or a test as evidence.
+- `not-met`: it doesn't, and this landing should have. It blocks: give a blocker line too, at the nearest place in the code.
+- `after`: only use after the landing can show it, or a later part of the plan brings it. Say what will show it, or name the part.
+{{#earlier}}
+
+The last review answered:
+
+{{earlier}}
+
+An answer there stands unless the fix changes it: give it again, with its evidence.
+{{/earlier}}
 {{/fragment}}
 
 {{fragment item}}

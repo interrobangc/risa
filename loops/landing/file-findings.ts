@@ -1,0 +1,67 @@
+// The small findings a landing leaves unfixed (landing-call-1): the follow-ups and tests to prune
+// of its code reviews, which never block. `risa check-and-land` lists them in its report, each with
+// an id, and once landed files every one as a backlog item but those `--fixed` named.
+//
+// They are read before `risa land`, which marks the topic landed, so that its records are no
+// longer this landing's; and filed after it, since an open item would keep the topic's row from
+// being marked done.
+import { isAncestor, type Finding, type SkepticRecord } from "../asks/skeptics.ts";
+
+/** An unfixed finding: its id, `<record>.<its number there>`, and the review it is of. */
+export type OpenFinding = Finding & { id: string; review: Pick<SkepticRecord, "id" | "verdict" | "round"> };
+
+/**
+ * The open findings of RECORDS, the code reviews since the last landing, at TIP: those of the reviews
+ * whose tip TIP descends from, less the ids in FIXED. One said again in the same words is the later one.
+ */
+export function openFindings(
+  records: SkepticRecord[],
+  { tip, repo, fixed = [] }: { tip: string; repo: string; fixed?: string[] },
+): OpenFinding[] {
+  const open = new Map<string, OpenFinding>();
+  for (const review of records) {
+    if (!isAncestor(repo, review.tip, tip)) continue;
+    for (const [i, f] of (review.findings ?? []).entries()) {
+      if (f.level === "blocker") continue;
+      const same = JSON.stringify([f.where, f.level, f.what]);
+      open.delete(same);
+      open.set(same, { ...f, id: `${review.id}.${i + 1}`, review });
+    }
+  }
+  return [...open.values()].filter((f) => !fixed.includes(f.id));
+}
+
+/** The backlog command with ARGS: its exit code and what it printed. */
+export type RunBacklog = (args: string[]) => { status: number | null; stdout: string; stderr: string };
+
+/**
+ * Files each of FINDINGS, of BRANCH's landing, through RUN: under TOPIC when given, else in the inbox.
+ * A line for each: the item, or why there is none. One that fails stops no other.
+ */
+export function fileFindings(
+  findings: OpenFinding[],
+  { branch, topic, run }: { branch: string; topic: string | null; run: RunBacklog },
+): string[] {
+  return findings.map((f) => {
+    const { id, verdict, round } = f.review;
+    const note = `A ${f.level} of code review ${id} (${verdict}${round ? `, round ${round}` : ""}) at ${f.where}, left unfixed when ${branch} landed.`;
+    // A title opening with a dash would read as an option.
+    const title = f.what.startsWith("-") ? `${f.where}: ${f.what}` : f.what;
+    const type = f.level === "test-pruning" ? "chore" : "bug";
+    const under = topic ? ["--prd", topic, "--status", "triaged"] : [];
+    const r = run(["add", type, title, ...under, "--note", note]);
+    const head = `  - ${f.id} ${f.where}`;
+    const said = (text: string) => text.trim().split("\n");
+    // `added <id>`, or `queued f<n>: …` while the hub is down.
+    if (r.status === 0) return `${head}: ${said(r.stdout)[0]}: ${f.what}`;
+    if (r.status === 3) {
+      const alike = r.stderr.split("\n").filter((l) => /^\s+\S/.test(l));
+      return [
+        `${head}: LOOKS LIKE an existing item, so not filed: ${f.what}`,
+        ...alike.map((l) => `    ${l}`),
+      ].join("\n");
+    }
+    const why = said(r.stderr || r.stdout)[0] || `exit ${r.status}`;
+    return `${head}: NOT FILED (${why}): ${f.level} ${f.what}`;
+  });
+}

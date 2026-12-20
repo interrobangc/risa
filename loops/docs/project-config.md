@@ -20,7 +20,7 @@
 
 **Migrations:** `paths.migrations` (`db/migrations`); land refuses a clash.
 
-**A builder's landing** (`risa check-and-land`): `hooks.landPrepare <worktree> <trunk>` runs after the sync, before the migration and static checks: for what the branch must regenerate or renumber; its changes are committed. `hooks.landCheck <worktree> <trunk>` runs beside the checks and changes nothing. Both run in the main checkout, up to `--wait`; non-zero: nothing lands, its last lines reported.
+**A builder's landing, and a hotfix's through its PR** (`risa check-and-land`): `hooks.landPrepare <worktree> <trunk>` runs after the sync, before the migration and static checks: for what the branch must regenerate or renumber; its changes are committed. `hooks.landCheck <worktree> <trunk>` runs beside the checks and changes nothing. Both run in the main checkout, up to `--wait`; non-zero: nothing lands, its last lines reported.
 
 **Stale stacks:** `hooks.migrationsBehind <dir>` fails a trailing stack; `serve`, browser checks, `recover` refuse, naming `commands.datastoreReset`.
 

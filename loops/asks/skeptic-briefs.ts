@@ -6,6 +6,7 @@ import { sectionOf } from "../prompts/doc.ts";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 import { planKind, sliceFields, sliceRows, sliceSections } from "../prompts/slice-fields.ts";
 import type { RunningHot } from "./card-gate.ts";
+import { GOAL_LINE, type Goal } from "./card-goals.ts";
 import { cardSection, readCard } from "./card-section.ts";
 import {
   CODE_ROUNDS,
@@ -35,9 +36,14 @@ type CodeInput = {
   rerun?: (n: number) => string | null;
   hot?: RunningHot;
   items?: ItemText[];
+  /** a hotfix's review: its commits' messages, which say what it set out to fix when it has no item */
+  hotfix?: { messages: string };
+  /** the card's goals, each to be answered, and the last review's answers to them */
+  goals?: string[];
+  earlierGoals?: Goal[];
 };
 
-/** A backlog item a part names: its text as `backlog show` prints it, or why it can't be read. */
+/** A backlog item a part or a hotfix names: its text as `backlog show` prints it, or why it can't be read. */
 export type ItemText = { id: string } & ({ text: string } | { why: string });
 
 /** A brief's input (skepticBrief's). */
@@ -115,6 +121,7 @@ const JOB: Record<Kind, (r: Rules, input: { plan?: BriefInput["plan"]; code?: Co
         ...(code!.fromBlockers ? ["from-blockers"] : []),
         ...(code!.round >= 2 ? ["later-round"] : []),
         ...(codeParts(plan?.text) ? ["parts"] : []),
+        ...(code!.hotfix ? ["hotfix"] : []),
       ],
     ),
   hard: (r) => brief("job-hard", { never_list: r.neverList }),
@@ -151,7 +158,8 @@ function capHints(evidence: string): { text: string; hints: number; dropped: num
  * A plan brief's card block (card-gate): the PRD's \`## Card\` section as the tool wrote it
  * (card-section.ts) and the send-back line, or the line saying it has none and when that is right.
  * Its `card`: the card's state ("answered", "not waited"), or "none". With ITEMS (a code brief of a
- * fix topic's builder, RISA-4689) their texts stand where the card would: its `items` and, of them, `unread`.
+ * fix topic's builder, RISA-4689, or a hotfix) their texts stand where the card would: its `items` and,
+ * of them, `unread`. A HOTFIX with no item has its commit messages there.
  * @param topic @param prd the topic's PRD text
  */
 function cardBlock(
@@ -160,6 +168,7 @@ function cardBlock(
   kind = "plan",
   parts = false,
   items: ItemText[] = [],
+  hotfix?: CodeInput["hotfix"],
 ): BriefPart {
   const card = prd ? readCard(prd) : null;
   const on = [
@@ -168,6 +177,7 @@ function cardBlock(
     ...(parts ? ["parts"] : []),
     ...(prd && /^## Card\s*$/m.test(prd) ? ["unreadable"] : []),
     ...(items.length ? ["items"] : []),
+    ...(hotfix ? ["hotfix"] : []),
   ];
   const texts = items.map((it) =>
     "text" in it
@@ -178,12 +188,31 @@ function cardBlock(
     topic,
     ...(card ? { card_section: cardSection(card, { unwaited: card.state === "not waited" }) } : {}),
     ...(items.length ? { item_texts: texts.join("\n\n") } : {}),
+    ...(hotfix && !items.length ? { messages: hotfix.messages } : {}),
   };
   const named = items.length
     ? { items: items.map((it) => it.id), unread: items.filter((it) => "why" in it).map((it) => it.id) }
     : {};
   return { part: "card", card: card?.state ?? "none", ...named, text: `\n${brief("card", values, on)}\n` };
 }
+
+/** A code brief's goals, numbered from 1, and what the last review answered (EARLIER). */
+const goalsBlock = (goals: string[], earlier: Goal[]): BriefPart => ({
+  part: "goals",
+  goals: goals.length,
+  earlier: earlier.length,
+  text: `\n${brief(
+    "goals",
+    {
+      goals: goals.map((g, i) => `${i + 1}. ${g}`).join("\n"),
+      goal_line: GOAL_LINE,
+      ...(earlier.length
+        ? { earlier: earlier.map((g) => `- ${g.goal}\n  ${g.state}: ${g.evidence}`).join("\n") }
+        : {}),
+    },
+    earlier.length ? ["earlier"] : [],
+  )}\n`,
+});
 
 /**
  * The commandments block of a plan or code brief: the merged principles doc (the role doc,
@@ -274,8 +303,11 @@ export const joinParts = (parts: BriefPart[]) => parts.map((p) => p.text).join("
  *     tip, when set: codeBriefBase; for a plan in parts the last review's, `fromBlockers` when that
  *     found blockers: codeReviewedBelow) and the subjects of
  *     the merges in trunk..tip (the slices the brief inlines, RISA-2808; null: git couldn't read them)
- *   code.items: for a plan in parts with no PRD, the backlog items the brought parts name, each with
- *     its text or why it can't be read; they stand where the card would
+ *   code.items: for a plan in parts with no PRD, the backlog items the brought parts name, and for a
+ *     hotfix its own, each with its text or why it can't be read; they stand where the card would
+ *   code.hotfix: a hotfix's review: no plan, so no slices or parts
+ *   code.goals: for a plan in parts with a card, the card's goals, and `earlierGoals` the answers of the
+ *     review the diff starts past, blockers or a go
  *   principles: the merged commandments (a plan or code brief's), or a note naming what was missing
  */
 export function skepticBrief(kind: Kind, input: BriefInput) {
@@ -396,10 +428,10 @@ export function codeParts(
 }
 
 /**
- * A code review's brief parts (skeptic-placement): "intro", "job" (`kind` code, `round`), the "card",
+ * A code review's brief parts (skeptic-placement): "intro", "job" (`kind` code, `round`), the "card", the card's "goals" (`goals`, `earlier`: how many),
  * "code-checks" (codeSliceRules), "slices" (`slices`: the numbers inlined; `all`: why every slice is,
  * "unread" or "unnamed", else null; a plan in parts has "parts" in its place: `parts` inlined, `others`
- * named), "diff", "what-to-ask", "commandments", "evidence", "last-round", "answer".
+ * named; a hotfix has neither), "diff", "what-to-ask", "commandments", "evidence", "last-round", "answer".
  */
 function codeBriefParts({
   evidence,
@@ -431,18 +463,7 @@ function codeBriefParts({
       ).trim(),
     )
     .join("\n\n");
-  const hinted = capHints(evidence);
-  const stat = code.diffStat?.trim() ?? "";
-  return [
-    { part: "intro", text: `${brief("intro", {}, ["code"])}\n\n` },
-    {
-      part: "job",
-      kind: "code",
-      round: code.round,
-      text: `${brief("job", { job: JOB.code(rules, { plan, code }) })}\n`,
-    },
-    cardBlock(plan.topic, plan.prd, "code", parts !== null, code.items),
-    codeSliceRules(rules, code.hot),
+  const planBlock = (): BriefPart =>
     parts
       ? {
           part: "parts",
@@ -462,7 +483,21 @@ function codeBriefParts({
           slices: shown.map((sl) => sl.n),
           all: !allNote ? null : code.mergeSubjects === null ? "unread" : "unnamed",
           text: `\n${brief("slices", { all_note: allNote, slices, topic: plan.topic }, slices ? ["listed"] : [])}\n\n`,
-        },
+        };
+  const hinted = capHints(evidence);
+  const stat = code.diffStat?.trim() ?? "";
+  return [
+    { part: "intro", text: `${brief("intro", {}, ["code"])}\n\n` },
+    {
+      part: "job",
+      kind: "code",
+      round: code.round,
+      text: `${brief("job", { job: JOB.code(rules, { plan, code }) })}\n`,
+    },
+    cardBlock(plan.topic, plan.prd, "code", parts !== null, code.items, code.hotfix),
+    ...(code.goals?.length ? [goalsBlock(code.goals, code.earlierGoals ?? [])] : []),
+    codeSliceRules(rules, code.hot),
+    code.hotfix ? { part: "no-plan", text: "\n" } : planBlock(),
     {
       part: "diff",
       from: code.from ?? null,
@@ -493,8 +528,14 @@ function codeBriefParts({
       everyFault: false,
       text: `\n${brief(
         "answer",
-        { answer: ANSWER.code, finding_line: FINDING_LINE, tip: code.tip, round: code.round },
-        ["code", ...(shown.length ? ["slice-named"] : [])],
+        {
+          answer: ANSWER.code,
+          finding_line: FINDING_LINE,
+          goal_line: GOAL_LINE,
+          tip: code.tip,
+          round: code.round,
+        },
+        ["code", ...(shown.length ? ["slice-named"] : []), ...(code.goals?.length ? ["goals"] : [])],
       )}\n`,
     },
   ];
