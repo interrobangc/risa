@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.29.0
+
 ### Changes a project may need to act on
 
 - **A builder topic:** a topic whose row has the new flag `builder` (`risa backlog prd set <topic> flags+=builder`, on the user's word only) is built whole by one session, from a plan in parts with no slices. A project does nothing: an unmarked topic runs as before. Mark one only where every machine's installed release knows the flag. (RISA-4686)
