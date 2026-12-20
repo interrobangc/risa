@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.31.0
+
 ### Changes a project may need to act on
 
 - **A fix topic can run as one builder:** `risa backlog prd set <topic> flags+=builder` (with `flags-=lander` when it has that one) is now allowed on a standing row: one session builds the waiting fixes as parts of one landing, and each such landing gets a code review beside Codex, judged against each fix's backlog text. Unmarked fix topics run as before. Mark one only while it isn't running, and only once every machine runs this release: an older one refuses to write the row. (RISA-4689)
