@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.28.0
+
 ### Changes a project may need to act on
 
 - **Risa's skills:** every Claude session Risa starts now has `risa:landing`, `risa:check` and `risa:handoff`, loaded from the release the project pins; nothing goes into its repo. A Codex session reads the same text with `risa doc landing`, `check` or `handoff`. A project adds steps of its own with `roles.landing.additions` (also `check`, `handoff`), never a replacement. Set the key only once every project on the machine pins a release that has the skills. Each session is also allowed the one command `risa doc`, so a skill opens with no permission prompt. (RISA-4683)
