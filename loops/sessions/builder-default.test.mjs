@@ -1,9 +1,9 @@
 // Whether a start marks its topic's row builder (builder-default.ts, RISA-4691): the setting's order
 // and each case that leaves the row. The write is commands/new.test.mjs's.
 // Tests ./builder-default.ts
-import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { runGroup } from "../test-support/test-temp.mjs";
 import { builderDefault, markBuilder } from "./builder-default.ts";
 
 const set = (on) => ({ builder: { default: on } });
@@ -63,7 +63,7 @@ Build it.
 it("the command exits 2 with one line when the plan can't be read", () => {
   const cli = join(import.meta.dirname, "builder-default.ts");
   const folder = import.meta.dirname;
-  const r = spawnSync(process.execPath, [cli, "plan", "lamp", folder, "-", folder], { encoding: "utf8" });
+  const r = runGroup(process.execPath, [cli, "plan", "lamp", folder, "-", folder], { encoding: "utf8" });
   expect(r.status).toBe(2);
   expect(r.stdout).toBe("");
   expect(r.stderr.trim().split("\n")).toHaveLength(1);
