@@ -5,7 +5,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { collect, summarise } from "./cost.ts";
+import { BUILDER_OPENING, collect, summarise } from "./cost.ts";
 import { BASE_MODEL, PRICES, unpricedModels, weightedTokens } from "./token-price.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
@@ -27,7 +27,7 @@ const usage = (/** @type {number[]} */ [input, cached, output, reasoning]) => ({
 
 /**
  * A Codex log in CWD (on git BRANCH, if given) on MODEL, one token_count per turn of TURNS
- * ([input, cached, output, reasoning]).
+ * ([input, cached, output, reasoning]), after the project's instructions and PROMPT, if given.
  */
 function log(
   /** @type {string} */ id,
@@ -35,6 +35,7 @@ function log(
   /** @type {string} */ model,
   turns,
   /** @type {string | undefined} */ branch = undefined,
+  /** @type {string | undefined} */ prompt = undefined,
 ) {
   const total = [0, 0, 0, 0];
   const git = branch ? { git: { commit_hash: "abc123", branch, repository_url: null } } : {};
@@ -42,6 +43,12 @@ function log(
     { timestamp: "2026-12-01T10:00:00.000Z", type: "session_meta", payload: { id, cwd, ...git } },
     { timestamp: "2026-12-01T10:00:01.000Z", type: "turn_context", payload: { cwd, model } },
   ];
+  const said = (/** @type {string} */ text) => ({
+    timestamp: "2026-12-01T10:00:02.000Z",
+    type: "response_item",
+    payload: { type: "message", role: "user", content: [{ type: "input_text", text }] },
+  });
+  if (prompt) lines.push(said("# AGENTS.md instructions\n\nBe brief."), said(prompt));
   turns.forEach((t, i) => {
     t.forEach((v, k) => (total[k] += v));
     lines.push({
@@ -141,6 +148,22 @@ describe("the cost report on Codex logs", () => {
     const own = collect(main, "p", { topic: "t-2", env, hub }).rows;
     expect(own.map((r) => [r.id, r.line])).toEqual([[`${ownPath}#0`, "orchestration"]]);
     expect(unpricedModels(own)).toEqual(["gpt-5.3-codex-spark"]);
+  });
+
+  it("tells a Codex builder by its prompt, after the project's instructions (RISA-4690)", () => {
+    put(
+      "rollout-2026-12-01T10-00-00-b1.jsonl",
+      log(
+        "b1",
+        join(main, ".loops", "lamp"),
+        "gpt-5.3-codex",
+        [[70, 0, 1, 0]],
+        "prd/lamp",
+        `${BUILDER_OPENING}lamp": go.`,
+      ),
+    );
+    const { rows } = collect(main, "p", { topic: "lamp", env, hub });
+    expect(rows.map((r) => [r.line, r.input])).toEqual([["builder", 70]]);
   });
 
   it("with no Codex home, reads only the Claude transcripts, as before", () => {

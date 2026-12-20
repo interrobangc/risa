@@ -16,7 +16,7 @@
 //     and kind (a row's by its topic, a landed item's by its item's topic; a topic the
 //     registry doesn't name: a fix if it is `fixes-*`, else a feature, cost/lane-hours.ts's
 //     rule; an item with no topic: a fix if its landing commit is a fix, else a feature):
-//     the items landed, the weighted tokens of planning, orchestration and slices, their total, and the total per item (null with no items).
+//     the items landed, the weighted tokens of planning, orchestration, a builder and slices, their total, and the total per item (null with no items).
 //     A day's spend is set against that day's landings; an undated row is in no day and
 //     in no total. A row with a `kind` is never its topic's: kind `hotfix` or `side` is
 //     that line's, any other (the four standing kinds, recovery) standing-session; no item
@@ -47,7 +47,7 @@ export const ITEM_KINDS = ["fix", "design", "feature", "hotfix", "side", "standi
 /** The four standing kinds: spend the review also shows without. */
 const STANDING = new Set(["backlog", "inbox", "coordinator", "tender"]);
 /** A line's part of the split. */
-const PARTS = ["planning", "orchestration", "slices"] as const;
+const PARTS = ["planning", "orchestration", "builder", "slices"] as const;
 
 /** A cost row: a model, its token counts, and where and when it ran. */
 export type CostRow = {
@@ -149,11 +149,11 @@ export function itemTopics(
 }
 
 const partOf = (line: string | undefined) =>
-  line === "planning" ? "planning" : /^slice\b/.test(line ?? "") ? "slices" : "orchestration";
+  line === "planning" || line === "builder" ? line : /^slice\b/.test(line ?? "") ? "slices" : "orchestration";
 
-const blank = () => ({ items: 0, planning: 0, orchestration: 0, slices: 0 });
+const blank = () => ({ items: 0, planning: 0, orchestration: 0, builder: 0, slices: 0 });
 const finish = (t: ReturnType<typeof blank>) => {
-  const w = t.planning + t.orchestration + t.slices;
+  const w = PARTS.reduce((n, p) => n + t[p], 0);
   return { ...t, weighted: w, perItem: t.items ? w / t.items : null };
 };
 
@@ -233,7 +233,7 @@ export function costPerItem({
 
 const m = (v: number) => `${(v / 1e6).toFixed(2)}M`;
 const figures = (t: ReturnType<typeof finish>) =>
-  `${t.items} item${t.items === 1 ? "" : "s"}, ${m(t.weighted)} weighted (planning ${m(t.planning)}, orchestration ${m(t.orchestration)}, slices ${m(t.slices)})${t.perItem === null ? "" : `, ${m(t.perItem)} per item`}`;
+  `${t.items} item${t.items === 1 ? "" : "s"}, ${m(t.weighted)} weighted (${PARTS.map((p) => `${p} ${m(t[p])}`).join(", ")})${t.perItem === null ? "" : `, ${m(t.perItem)} per item`}`;
 
 const h = (v: number) => v.toFixed(2);
 const rate = (v: number | null) => (v === null ? "—" : h(v));

@@ -83,6 +83,7 @@ describe("costPerItem", () => {
         items: 1,
         planning: 0,
         orchestration: 575,
+        builder: 0,
         slices: 0,
         weighted: 575,
         perItem: 575,
@@ -93,6 +94,7 @@ describe("costPerItem", () => {
         items: 1,
         planning: 15,
         orchestration: 0,
+        builder: 0,
         slices: 0,
         weighted: 15,
         perItem: 15,
@@ -103,6 +105,7 @@ describe("costPerItem", () => {
         items: 2,
         planning: 1000,
         orchestration: 500,
+        builder: 0,
         slices: 600,
         weighted: 2100,
         perItem: 1050,
@@ -113,6 +116,7 @@ describe("costPerItem", () => {
         items: 0,
         planning: 0,
         orchestration: 0,
+        builder: 0,
         slices: 2000,
         weighted: 2000,
         perItem: null,
@@ -122,9 +126,27 @@ describe("costPerItem", () => {
       items: 4,
       planning: 1015,
       orchestration: 1075,
+      builder: 0,
       slices: 2600,
       weighted: 4690,
       perItem: 1172.5,
+    });
+  });
+
+  it("gives a builder its own share, the total the sum of the parts (RISA-4690)", () => {
+    const lines = ["planning", "orchestration", "builder", "slice 1"];
+    const { total } = costPerItem({
+      rows: lines.map((line, i) => row(OPUS, { input: 10 ** i }, { line })),
+      landed,
+      itemTopic,
+      kinds,
+    });
+    expect(total).toMatchObject({
+      planning: 1,
+      orchestration: 10,
+      builder: 100,
+      slices: 1000,
+      weighted: 1111,
     });
   });
 
@@ -150,6 +172,7 @@ describe("costPerItem", () => {
         items: 1,
         planning: 0,
         orchestration: 8,
+        builder: 0,
         slices: 0,
         weighted: 8,
         perItem: 8,
@@ -182,6 +205,7 @@ describe("costPerItem: standing spend", () => {
         items: 1,
         planning: 0,
         orchestration: 5,
+        builder: 0,
         slices: 300,
         weighted: 305,
         perItem: 305,
@@ -192,6 +216,7 @@ describe("costPerItem: standing spend", () => {
         items: 0,
         planning: 0,
         orchestration: 740,
+        builder: 0,
         slices: 0,
         weighted: 740,
         perItem: null,
