@@ -1,10 +1,12 @@
-// `risa check-and-land`: a builder's whole landing as one call (landing-call-0).
+// `risa check-and-land`: a builder's whole landing, or a hotfix's, as one call (landing-call-0,
+// landing-call-1).
 //
-//   check-and-land <topic> -m "<subject>" [--wait <min>] [--stop-at-ready]
+//   check-and-land <topic>|hotfix/<name> -m "<subject>" [--wait <min>] [--stop-at-ready] [--pr]
 //
-// Run in the topic's own worktree. In order:
+// Run in the topic's or the hotfix's own worktree (land-target.ts). In order:
 //   1. it refuses, before any work: outside that worktree, a topic that isn't a builder's, work
-//      that isn't committed, a plan copy that isn't saved, a landing cut off midway;
+//      that isn't committed, a plan copy that isn't saved, a landing cut off midway (a hotfix has
+//      no plan and no builder's row);
 //   2. prepare, returning at once on a failure: `sync`, `hooks.landPrepare` (what it changed
 //      is committed), the migration clash, the project's static check, `pr` (the push, and Codex's ask; skipped when the open PR already holds the tip);
 //   3. side by side on that tip: the code review (asks/code-review.ts), the GitHub tests
@@ -13,7 +15,8 @@
 //   4. one report of everything (landing-report.ts), the whole logs in a folder under $TMPDIR;
 //   5. all passed, and the branch still at the tip with a clean worktree: `land`, which decides for
 //      itself, its refusals as ever. --stop-at-ready stops before it; the same call without it
-//      lands later, reusing what still holds.
+//      lands later, reusing what still holds. A hotfix lands through its PR; one the user
+//      started (its session record) stops there too, until --pr says they gave their word.
 // Exit 0 landed or ready; 1 a failure or a refusal; 75 a check still out at the time limit; else
 // `land`'s own.
 //
@@ -31,7 +34,7 @@ import { skepticDir } from "../asks/card-section.ts";
 import { gitOut, trunkRef } from "../asks/code-diff.ts";
 import { PREPARE_TRAILER } from "../asks/code-review.ts";
 import { readRunLog } from "../asks/report.ts";
-import { branchKinds, loadConfig } from "../config/config.ts";
+import { loadConfig } from "../config/config.ts";
 import { type HookResult, startHook } from "../config/hooks.ts";
 import { builderTopic } from "../sessions/builder-topic.ts";
 import { isMain } from "../shared/is-main.mjs";
@@ -40,11 +43,13 @@ import { type CheckAnswer, type CheckFinding, failed, notRun, passed, readAnswer
 import { journalOf } from "./journal-store.ts";
 import { DEFAULT_MIGRATIONS, checkBranch } from "./land-migrations.ts";
 import { codeGo } from "./land-skeptic.ts";
+import { hotfixRecord, landTarget } from "./land-target.ts";
 import { type CheckRun, type CheckTime, attemptsOf, reportText, timesLines } from "./landing-report.ts";
 import { appendEvent, runLogPath } from "./run-log.ts";
 
 const LOOPS = join(import.meta.dirname, "..");
-const USAGE = 'usage: check-and-land <topic> -m "<subject>" [--wait <min>] [--stop-at-ready]';
+const USAGE =
+  'usage: check-and-land <topic>|<hotfix branch> -m "<subject>" [--wait <min>] [--stop-at-ready] [--pr (a hotfix only)]';
 const WAIT_MIN = 60;
 /** The lines of a failed step's log its report shows. */
 const LOG_LINES = 30;
@@ -55,7 +60,7 @@ type Env = NodeJS.ProcessEnv;
 
 /** What the command starts and asks: the real ones, or a test's stand-ins. */
 export type Deps = {
-  /** the topic's worktree */
+  /** the worktree it runs in */
   dir: string;
   /** the main checkout */
   main: string;
@@ -65,6 +70,8 @@ export type Deps = {
   reviewFile: string;
   ciFile: string;
   isBuilder(topic: string): boolean;
+  /** whether the user started the hotfix whose session is TOPIC */
+  usersHotfix(topic: string): boolean;
   /** whether a landing of BRANCH was cut off midway */
   cutOff(branch: string): boolean;
   out(line: string): void;
@@ -72,7 +79,7 @@ export type Deps = {
   graceMs: number;
 };
 
-type Options = { topic: string; subject: string; waitMin: number; stopAtReady: boolean };
+type Options = { given: string; subject: string; waitMin: number; stopAtReady: boolean; pr: boolean };
 
 /** A refusal before any work: its line, and exit 1. */
 class Refused extends Error {}
@@ -87,17 +94,18 @@ class Returned extends Error {
 }
 
 function optionsOf(argv: string[]): Options {
-  const o: Options = { topic: "", subject: "", waitMin: WAIT_MIN, stopAtReady: false };
+  const o: Options = { given: "", subject: "", waitMin: WAIT_MIN, stopAtReady: false, pr: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === "-m") o.subject = argv[++i] ?? "";
     else if (a === "--wait") o.waitMin = /^\d+(\.\d+)?$/.test(argv[++i] ?? "") ? Number(argv[i]) : 0;
     else if (a === "--stop-at-ready") o.stopAtReady = true;
-    else if (a.startsWith("-") || o.topic)
+    else if (a === "--pr") o.pr = true;
+    else if (a.startsWith("-") || o.given)
       throw new Refused(`check-and-land: unknown argument ${a}\n${USAGE}`);
-    else o.topic = a;
+    else o.given = a;
   }
-  if (!o.topic || !o.subject || !(o.waitMin > 0)) throw new Refused(USAGE);
+  if (!o.given || !o.subject || !(o.waitMin > 0)) throw new Refused(USAGE);
   return o;
 }
 
@@ -226,13 +234,17 @@ export function codexAnswer(code: number, json: string, log: string): CheckAnswe
   }));
   if (code === 0) return passed(verdict.state === "not-needed" ? said || "none needed" : "clean");
   if (code === 1) return { result: "failed", note: `${findings.length} finding(s)`, findings, others: [] };
-  return passed(`no review (${verdict.state}): the code review stands alone`, { others: findings });
+  return passed(`no review (${verdict.state}): the code review stands alone`, {
+    others: findings,
+    codexState: verdict.state,
+  });
 }
 
 /** The command: its exit code. Throws Refused before any work. */
 async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
   const { config } = loadConfig({ env: d.env });
-  const branch = branchKinds(config).branch("prd", o.topic);
+  const { branch, topic, name, hotfix } = landTarget(o.given, config);
+  if (o.pr && !hotfix) throw new Refused("--pr is a hotfix's: a topic lands through its PR anyway");
   const git = (...args: string[]): string => {
     const text = gitOut(d.dir, ...args);
     if (text === null) throw new Refused(`git ${args.join(" ")} failed in ${d.dir}`);
@@ -240,22 +252,22 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
   };
   const dirty = () => git("status", "--porcelain");
 
-  if (d.dir !== join(d.main, ".loops", o.topic) || git("branch", "--show-current") !== branch)
-    throw new Refused(
-      `run check-and-land ${o.topic} in its own worktree, ${join(d.main, ".loops", o.topic)}`,
-    );
-  if (!d.isBuilder(o.topic))
-    throw new Refused(`${o.topic} isn't a builder's topic: land it by the landing skill's steps`);
+  if (d.dir !== join(d.main, ".loops", topic) || git("branch", "--show-current") !== branch)
+    throw new Refused(`run check-and-land ${name} in its own worktree, ${join(d.main, ".loops", topic)}`);
+  if (!hotfix && !d.isBuilder(topic))
+    throw new Refused(`${topic} isn't a builder's topic: land it by the landing skill's steps`);
   if (dirty()) throw new Refused(`commit your work first: ${d.dir} has uncommitted changes`);
-  const plan = spawnSync(d.risa, ["--no-pin", "backlog", "plans", "status", o.topic], {
-    cwd: d.dir,
-    env: d.env,
-    encoding: "utf8",
-  });
-  if (plan.status !== 0)
-    throw new Refused(
-      `save the plan first (risa backlog plans save ${o.topic}): ${(plan.stdout || plan.stderr || "").trim()}`,
-    );
+  if (!hotfix) {
+    const plan = spawnSync(d.risa, ["--no-pin", "backlog", "plans", "status", topic], {
+      cwd: d.dir,
+      env: d.env,
+      encoding: "utf8",
+    });
+    if (plan.status !== 0)
+      throw new Refused(
+        `save the plan first (risa backlog plans save ${topic}): ${(plan.stdout || plan.stderr || "").trim()}`,
+      );
+  }
   let cutOff;
   try {
     cutOff = d.cutOff(branch);
@@ -274,7 +286,7 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
   const runLog = runLogPath(d.env, d.main);
   const before = attemptsOf(readRunLog(runLog), branch);
   const n = before.next;
-  const logs = mkdtempSync(join(tmpdir(), `risa-land-${o.topic}-${n}-`));
+  const logs = mkdtempSync(join(tmpdir(), `risa-land-${topic}-${n}-`));
   const file = (name: string) => join(logs, name);
   const times: CheckTime[] = [...before.times];
   let tip = git("rev-parse", "HEAD");
@@ -284,11 +296,11 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
     const { check, result, round, start, seconds } = run;
     const fields = { attempt: n, check, result, ...(round ? { round } : {}), start, seconds };
     times.push(fields);
-    appendEvent(runLog, "land-check", { topic: o.topic, branch, tip, ...fields });
+    appendEvent(runLog, "land-check", { topic, branch, tip, ...fields });
     return run;
   };
   const report = (checks: CheckRun[]): void =>
-    d.out(reportText({ topic: o.topic, tip, attempt: n, checks, times, dir: logs }));
+    d.out(reportText({ topic, tip, attempt: n, checks, times, dir: logs }));
   const since = (at: number) => ({
     start: new Date(at).toISOString(),
     seconds: Math.round((Date.now() - at) / 1000),
@@ -346,8 +358,8 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
         const answer = await hook("landPrepare");
         if (answer || !dirty()) return answer;
         const log = file("landPrepare-commit.log");
-        const subject = `chore(${o.topic}): what hooks.landPrepare changed`;
-        const trailer = `${PREPARE_TRAILER}: ${o.topic}`;
+        const subject = `chore(${topic}): what hooks.landPrepare changed`;
+        const trailer = `${PREPARE_TRAILER}: ${topic}`;
         for (const args of [
           ["add", "-A"],
           ["commit", "-q", "-m", subject, "-m", trailer],
@@ -389,7 +401,7 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
     const open = lib('pr_for "$1"', branch);
     const pushed = gitOut(d.dir, "ls-remote", "origin", `refs/heads/${branch}`)?.split(/\s/)[0];
     if (open.status !== 0 || !open.stdout.trim() || pushed !== tip)
-      await step("pr", () => risa("pr", o.topic, "-m", o.subject));
+      await step("pr", () => risa("pr", name, "-m", o.subject));
   } catch (e) {
     if (!(e instanceof Returned)) throw e;
     report([e.run]);
@@ -438,13 +450,13 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
   };
 
   const review = async (onStart: (pid: number) => void): Promise<CheckAnswer> => {
-    const go = codeGo(skepticDir(d.main, d.env), o.topic, tip, trunk, d.dir);
+    const go = codeGo(skepticDir(d.main, d.env), topic, tip, trunk, d.dir);
     if (go.ok) return passed(go.line, go.record?.round ? { round: go.record.round } : {});
-    return child("code-review", d.reviewFile, [o.topic, "--dir", logs])(onStart);
+    return child("code-review", d.reviewFile, [topic, "--dir", logs])(onStart);
   };
   const codex = async (onStart: (pid: number) => void) => {
     const [json, log] = [file("codex.json"), file("codex.log")];
-    const args = ["--no-pin", "review", o.topic, "--wait", minutes, "--json"];
+    const args = ["--no-pin", "review", name, "--wait", minutes, "--json"];
     const code = await groups.run(d.risa, args, { cwd: d.dir, env: d.env, log, out: json, onStart });
     return codexAnswer(code, json, log);
   };
@@ -476,11 +488,21 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
     );
     return 1;
   }
-  if (o.stopAtReady) {
-    d.out(`ready: ${branch} at ${tip.slice(0, 7)}. The same command without --stop-at-ready lands it.`);
+  // The user chooses how a hotfix they started lands: --pr is their word for it.
+  const word = hotfix && !o.pr && d.usersHotfix(topic);
+  if (o.stopAtReady || word) {
+    const how = [
+      ...(o.stopAtReady ? ["without --stop-at-ready"] : []),
+      ...(word
+        ? ["with --pr, once the user, who started this hotfix, has said to land it through a PR"]
+        : []),
+    ].join(" and ");
+    d.out(`ready: ${branch} at ${tip.slice(0, 7)}. The same command ${how}, lands it.`);
     return 0;
   }
-  const land = ["--no-pin", "land", o.topic, "-m", o.subject];
+  const noCredits = checks.some((c) => c.codexState === "out-of-credits");
+  const land = ["--no-pin", "land", name, ...(hotfix ? ["--pr", ...(noCredits ? ["--no-review"] : [])] : [])];
+  land.push("-m", o.subject);
   const code = await groups.run(d.risa, land, { cwd: d.dir, env: d.env, land: true });
   d.out(["For the landing report, the times of each attempt:", ...timesLines(times)].join("\n"));
   if (code !== 0) d.out(`risa land ended with exit ${code}: its words are above`);
@@ -520,6 +542,7 @@ if (isMain(import.meta.url)) {
     reviewFile: join(LOOPS, "asks", "code-review.ts"),
     ciFile: join(import.meta.dirname, "ci-check.ts"),
     isBuilder: (topic) => builderTopic(topic, main, { env }),
+    usersHotfix: (topic) => hotfixRecord(topic, main, env).users,
     cutOff: (branch) =>
       journalOf({ config: loadConfig({ env }).config, env, root: join(main, ".loops") }).get(branch) !== null,
     out: (line) => console.log(line),

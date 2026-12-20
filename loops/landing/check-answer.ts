@@ -26,6 +26,8 @@ export type CheckAnswer = {
   others: CheckFinding[];
   /** the code review's round */
   round?: number;
+  /** Codex's state where it gave no review (`out-of-credits`, `no-environment`, `off`) */
+  codexState?: string;
   /** files with the whole text, beside the check's own log */
   files?: string[];
 };

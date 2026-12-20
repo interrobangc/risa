@@ -130,12 +130,12 @@ const events = () =>
 const deps = () => ({
   ...{ dir: wt, main, env, risa: join(at, "bin/risa"), graceMs: 500 },
   ...{ reviewFile: join(at, "bin/review.mjs"), ciFile: join(at, "bin/tests.mjs") },
-  ...{ isBuilder: () => true, cutOff: () => false },
+  ...{ isBuilder: () => true, usersHotfix: () => false, cutOff: () => false },
 });
 
-async function land(args = [], more = {}) {
+async function land(args = [], more = {}, what = "t") {
   const lines = [];
-  const argv = ["t", "-m", "feat(t): two", ...args];
+  const argv = [what, "-m", "feat(t): two", ...args];
   const code = await checkAndLand(argv, { ...deps(), out: (l) => lines.push(l), ...more });
   return { code, text: lines.join("\n") };
 }
@@ -398,6 +398,81 @@ describe("run again", () => {
   });
 });
 
+describe("a hotfix", () => {
+  beforeEach(() => {
+    wt = join(main, ".loops/hotfix-lamp");
+    git(main, "worktree", "add", "-q", "-b", "hotfix/lamp", wt, "dev");
+    commit(wt, "src/lamp.txt", "on\n");
+    on("land", `printf '%s|' "$@" > "$CASE/landed"`);
+  });
+  const landed = () =>
+    existsSync(join(kase, "landed"))
+      ? readFileSync(join(kase, "landed"), "utf8").split("|").slice(1, -1)
+      : null;
+  const fix = (args = [], more = {}) => land(args, more, "hotfix/lamp");
+  const go = () =>
+    recordVerdict(env.RISA_SKEPTIC_DIR, {
+      ...{ kind: "code", verdict: "go", why: "holds up", topic: "hotfix-lamp", tip: tip(), round: 1 },
+    });
+
+  it("an agent's lands through its PR in one call, with no plan and no builder's row asked for", async () => {
+    const r = await fix([], { isBuilder: () => false });
+    expect(r.code, r.text).toBe(0);
+    expect(landed()).toEqual(["hotfix/lamp", "--pr", "-m", "feat(t): two"]);
+    expect(calls()).not.toContain("backlog");
+    expect(calls().filter((c) => c === "land")).toHaveLength(1);
+  });
+
+  it("the user's stops at ready; with --pr it lands, with no second review and no second pr", async () => {
+    const users = { usersHotfix: () => true };
+    const first = await fix([], users);
+    expect(first.code, first.text).toBe(0);
+    expect(first.text).toContain("--pr");
+    expect(landed()).toBeNull();
+    go();
+    writeFileSync(join(kase, "calls"), "");
+    expect((await fix(["--pr", "--stop-at-ready"], users)).code).toBe(0);
+    expect(landed()).toBeNull();
+    expect((await fix(["--pr"], users)).code).toBe(0);
+    expect(landed()).toContain("--pr");
+    expect(readFileSync(join(kase, "calls"), "utf8")).not.toContain("review start");
+    expect(calls()).not.toContain("pr");
+  });
+
+  it("blockers of its code review stop it, though Codex is clean", async () => {
+    answers("review", FAILED("src/lamp.txt:1", "it flickers"));
+    const r = await fix();
+    expect(r.code).toBe(1);
+    expect(r.text).toContain("it flickers");
+    expect(landed()).toBeNull();
+  });
+
+  it("lands with --no-review when Codex is out of credits, and only then", async () => {
+    on("review", `echo '{"state":"out-of-credits","findings":[]}'; exit 4`);
+    expect((await fix()).code).toBe(0);
+    expect(landed()).toContain("--no-review");
+    on("review", `echo '{"state":"no-environment","findings":[]}'; exit 5`);
+    on("land", `printf '%s|' "$@" > "$CASE/landed"; exit 3`);
+    expect((await fix()).code).toBe(3);
+    expect(landed()).not.toContain("--no-review");
+  });
+
+  it("is refused outside its worktree, and --pr on a topic", async () => {
+    expect((await fix([], { dir: main })).code).toBe(1);
+    const topic = await land(["--pr"], { dir: join(main, ".loops/t") });
+    expect(topic.code).toBe(1);
+    expect(calls()).toEqual([]);
+  });
+
+  it("its second attempt counts as the second", async () => {
+    answers("tests", FAILED("src/lamp.test.mjs", "expected on"));
+    await fix();
+    commit(wt, "src/lamp.txt", "steady\n");
+    await fix();
+    expect([...new Set(events().map((e) => e.attempt))]).toEqual([1, 2]);
+  });
+});
+
 it("an interrupt ends the children it started, then exits", async () => {
   answers("tests", { hang: true });
   const driver = join(at, "driver.mjs");
@@ -405,7 +480,7 @@ it("an interrupt ends the children it started, then exits", async () => {
     driver,
     `import { runAsProcess } from ${JSON.stringify(join(import.meta.dirname, "check-and-land.ts"))};
 const d = JSON.parse(process.argv[2]);
-await runAsProcess(["t", "-m", "feat: t"], { ...d, isBuilder: () => true, cutOff: () => false, out: () => {} });\n`,
+await runAsProcess(["t", "-m", "feat: t"], { ...d, isBuilder: () => true, usersHotfix: () => false, cutOff: () => false, out: () => {} });\n`,
   );
   const child = spawnGroup(process.execPath, [driver, JSON.stringify(deps())], { env, stdio: "ignore" });
   const ended = new Promise((resolve) => child.on("exit", resolve));
