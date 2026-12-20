@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.33.0
+
 ### Changes a project may need to act on
 
 - **Hotfix landing:** `check-and-land` takes a hotfix and lands it through its PR, and the code review reads the hotfix against its item or its commits. To land a hotfix, a project uses `check-and-land`. (RISA-4705)
