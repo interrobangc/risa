@@ -1307,6 +1307,14 @@ slice_own_changes() {
   grep -Fx -f <(printf '%s\n' "$own") <<< "$diff" || true
 }
 
+# own_changes DIR BASE → the branch's own changes against BASE, one per line, deleted files too
+# (slice_own_changes); fails, git's words on stderr, when they can't be read.
+own_changes() {
+  local diff
+  diff=$(git -C "$1" diff --name-only --no-renames "$2...HEAD") || return 1
+  slice_own_changes "$1" "$2" <<< "$diff"
+}
+
 # The record is one line: `<sha> full`, or `<sha> quick <base> <why>` for a
 # `check --quick` (typecheck, lint, format and the tests related to
 # the diff since <base>). A bare `<sha>` (older records) reads as full. A check whose

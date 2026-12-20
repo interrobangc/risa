@@ -17,7 +17,7 @@ import { branchBrake, verdictMeets } from "../../ci/gate.mjs";
 import { readInfra } from "../../ci/job-causes.mjs";
 import { loadConfig } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { type CheckAnswer, type CheckFinding, writeAnswer } from "./check-answer.ts";
+import { type CheckAnswer, type CheckFinding, notRun, passed, writeAnswer } from "./check-answer.ts";
 
 const LOOPS = join(import.meta.dirname, "..");
 const RISA = join(LOOPS, "..", "bin", "risa");
@@ -31,19 +31,6 @@ type Blamed = {
   unknown: Placed[];
   starved: Placed[];
 };
-
-const passed = (note: string, others: CheckFinding[] = []): CheckAnswer => ({
-  result: "passed",
-  note,
-  findings: [],
-  others,
-});
-const notRun = (note: string, others: CheckFinding[] = []): CheckAnswer => ({
-  result: "not-run",
-  note,
-  findings: [],
-  others,
-});
 
 /** A failed test as a finding: its file (else its job), its name and its message, and SAYS when its owner needs a word. */
 const finding = (f: Failure, says = ""): CheckFinding => ({
@@ -122,7 +109,7 @@ async function judge(
   );
   if (kind === "green") return passed(`green at ${verdict.ranTier}`);
   if (kind === "flake")
-    return passed(`a flake at ${verdict.ranTier}: failed, then passed on its rerun`, flaky);
+    return passed(`a flake at ${verdict.ranTier}: failed, then passed on its rerun`, { others: flaky });
   if (kind === "infra") return { fault: (verdict.infra?.jobs ?? []).join(", ") || "the run died" };
   if (kind !== "file" && kind !== "brake") return notRun(`a verdict this version can't read (${kind})`);
 
@@ -174,8 +161,8 @@ async function judge(
   const others = [...trunks, ...faults, ...flaky];
   if (findings.length) return { result: "failed", note: `${kind} at ${verdict.ranTier}`, findings, others };
   if (faults.length) return { fault: faults.map((f) => `${f.where} ${f.what}`).join("; ") };
-  if (code !== EXIT.green) return notRun(`blame ended with exit ${code} and named no failure`, others);
-  return passed(`${kind}: every failure is the trunk's`, others);
+  if (code !== EXIT.green) return notRun(`blame ended with exit ${code} and named no failure`, { others });
+  return passed(`${kind}: every failure is the trunk's`, { others });
 }
 
 /** The jobs a verdict names when no test or file is. */

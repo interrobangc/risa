@@ -36,7 +36,7 @@ import { type HookResult, startHook } from "../config/hooks.ts";
 import { builderTopic } from "../sessions/builder-topic.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { endGroups, groupAlive, killGroupNow, signalGroup } from "../shared/run-group.ts";
-import { type CheckAnswer, type CheckFinding, readAnswer } from "./check-answer.ts";
+import { type CheckAnswer, type CheckFinding, failed, notRun, passed, readAnswer } from "./check-answer.ts";
 import { journalOf } from "./journal-store.ts";
 import { DEFAULT_MIGRATIONS, checkBranch } from "./land-migrations.ts";
 import { codeGo } from "./land-skeptic.ts";
@@ -205,20 +205,13 @@ function lastWord(file: string): string {
   return lines.findLast((l) => /^\w*Error\b.*: /.test(l)) ?? lines.at(-1) ?? "";
 }
 
-const passed = (note: string, more: Partial<CheckAnswer> = {}): CheckAnswer => ({
-  result: "passed",
-  note,
-  findings: [],
-  others: [],
-  ...more,
-});
-const failed = (note: string): CheckAnswer => ({ result: "failed", note, findings: [], others: [] });
-const notRun = (note: string): CheckAnswer => ({ result: "not-run", note, findings: [], others: [] });
+/** A check that gave no answer in its time, and why. */
+type Out = { out: string };
 
-/** What `review --wait --json` said: its exit CODE, the verdict in JSON, its last words in LOG. "out" is a wait that ran out. */
-export function codexAnswer(code: number, json: string, log: string): CheckAnswer | "out" {
-  if (code === TIMED_OUT) return "out";
+/** What `review --wait --json` said: its exit CODE, the verdict in JSON, its last words in LOG. Out when its wait ran out. */
+export function codexAnswer(code: number, json: string, log: string): CheckAnswer | Out {
   const said = lastWord(log);
+  if (code === TIMED_OUT) return { out: said || "its wait ran out" };
   if (![0, 1, 4, 5].includes(code)) return notRun(`review ended with exit ${code}: ${said || "see its log"}`);
   let verdict: any;
   try {
@@ -352,9 +345,17 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
       await step("landPrepare", async () => {
         const answer = await hook("landPrepare");
         if (answer || !dirty()) return answer;
-        git("add", "-A");
+        const log = file("landPrepare-commit.log");
         const subject = `chore(${o.topic}): what hooks.landPrepare changed`;
-        git("commit", "-q", "-m", subject, "-m", `${PREPARE_TRAILER}: ${o.topic}`);
+        const trailer = `${PREPARE_TRAILER}: ${o.topic}`;
+        for (const args of [
+          ["add", "-A"],
+          ["commit", "-q", "-m", subject, "-m", trailer],
+        ])
+          if ((await groups.run("git", args, { cwd: d.dir, env: d.env, log })) !== 0)
+            return failed(
+              `what hooks.landPrepare changed couldn't be committed: the end of ${log}\n${tail(log)}`,
+            );
         return null;
       });
     await step("migrations", () => {
@@ -365,14 +366,15 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
     });
     await step("static check", () => {
       const base = git("merge-base", trunk, "HEAD");
-      // What check-hook.sh's static_check hands the project's command (its own_diff).
-      const changed = lib(
-        'git diff --name-only --no-renames "$1...HEAD" | slice_own_changes "$PWD" "$1"',
-        base,
-      );
+      // What check-hook.sh's static_check hands the project's command.
+      const changed = lib('own_changes "$PWD" "$1"', base);
+      if (changed.status !== 0)
+        return failed(
+          `the branch's changed files can't be read: ${changed.stderr.trim() || "no reason given"}`,
+        );
       const env = {
         ...d.env,
-        RISA_STATIC_CHANGED: changed.status === 0 ? changed.stdout.trimEnd() : "",
+        RISA_STATIC_CHANGED: changed.stdout.trimEnd(),
         RISA_STATIC_BASE: base,
       };
       const cmd: string = config.commands.staticCheck ?? config.commands.typecheck;
@@ -399,11 +401,13 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
   const pids: number[] = [];
   const beside = async (
     check: string,
-    run: (onStart: (pid: number) => void) => Promise<CheckAnswer | "out">,
+    run: (onStart: (pid: number) => void) => Promise<CheckAnswer | Out>,
   ): Promise<CheckRun> => {
     const at = Date.now();
     let own: number | null = null;
-    const limit = new Promise<"out">((resolve) => ends.push(() => resolve("out")));
+    const limit = new Promise<Out>((resolve) =>
+      ends.push(() => resolve({ out: `no answer within ${o.waitMin} min` })),
+    );
     const onStart = (pid: number) => {
       own = pid;
       pids.push(pid);
@@ -413,11 +417,9 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
       limit,
     ]);
     // What a check that ended left running (a killed reviewer's own commands) goes with it.
-    if (own !== null && answer !== "out") killGroupNow(own);
+    if (own !== null && !("out" in answer)) killGroupNow(own);
     const ended: Omit<CheckRun, "check" | "start" | "seconds"> =
-      answer === "out"
-        ? { result: "out", note: `no answer within ${o.waitMin} min`, findings: [], others: [] }
-        : answer;
+      "out" in answer ? { result: "out", note: answer.out, findings: [], others: [] } : answer;
     const run_ = record({ check, ...ended, ...since(at) });
     d.out(`check-and-land: ${check}: ${run_.result}`);
     return run_;

@@ -196,6 +196,15 @@ describe("a prepare step that fails returns at once", () => {
     await returned("static check", "read: src/two.txt");
   });
 
+  it("changed files that can't be read, before any static check runs", async () => {
+    // git's own diff fails for the library's reader alone.
+    const real = runGroup("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+    const broken = `#!/bin/sh\ncase " $* " in *" --no-renames "*"...HEAD "*) echo "fatal: no diff" >&2; exit 128 ;; esac\nexec ${real} "$@"\n`;
+    writeFileSync(join(at, "bin/git"), broken, { mode: 0o755 });
+    await returned("static check", "fatal: no diff");
+    expect(calls()).not.toContain("lease");
+  });
+
   it("a static check that rewrote a file", async () => {
     on("lease", "echo tidied > src/two.txt");
     await returned("worktree", "src/two.txt");
@@ -248,6 +257,13 @@ describe("side by side", () => {
     expect(blocked.text).toContain("T_9");
     on("review", `echo '{"state":"out-of-credits","findings":[]}'; exit 4`);
     expect((await land()).code).toBe(0);
+  });
+
+  it("Codex ending its own wait is still out, in its own words", async () => {
+    on("review", `echo "Codex didn't take up the re-review" >&2; exit 75`);
+    const r = await land();
+    expect(r.code).toBe(75);
+    expect(r.text).toContain("didn't take up the re-review");
   });
 
   it("a check that never ends is named at the limit, its children ended, the others reported", async () => {
@@ -306,6 +322,18 @@ describe("the project's hooks", () => {
     const before = tip();
     expect((await land()).code).toBe(0);
     expect(tip()).toBe(before);
+  });
+
+  it("landPrepare's change that can't be committed returns at once with git's reason", async () => {
+    hooks({ landPrepare: 'echo made > "$1/made.txt"' });
+    const refuse = join(at, "hooks");
+    write(refuse, "commit-msg", "#!/bin/sh\necho 'no such scope' >&2; exit 1\n");
+    chmodSync(join(refuse, "commit-msg"), 0o755);
+    git(main, "config", "core.hooksPath", refuse);
+    const r = await land();
+    expect(r.code).toBe(1);
+    expect(r.text).toContain("no such scope");
+    expect(events().map((e) => [e.check, e.result])).toEqual([["landPrepare", "failed"]]);
   });
 
   it("landPrepare failing returns at once, its changes left to look at", async () => {

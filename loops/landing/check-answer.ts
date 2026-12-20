@@ -30,6 +30,20 @@ export type CheckAnswer = {
   files?: string[];
 };
 
+/** An answer of each result, with NOTE; MORE sets the rest. */
+const answerOf =
+  (result: CheckAnswer["result"]) =>
+  (note: string, more: Partial<CheckAnswer> = {}): CheckAnswer => ({
+    result,
+    note,
+    findings: [],
+    others: [],
+    ...more,
+  });
+export const passed = answerOf("passed");
+export const failed = answerOf("failed");
+export const notRun = answerOf("not-run");
+
 /** Write ANSWER to FILE, whole or not at all: the command may read it as this process is ended. */
 export function writeAnswer(file: string, answer: CheckAnswer): void {
   writeFileSync(`${file}.part`, `${JSON.stringify(answer, null, 2)}\n`);

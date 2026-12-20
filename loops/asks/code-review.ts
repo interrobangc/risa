@@ -18,7 +18,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CODE_SKEPTIC_FABLE } from "../../backlog/registry.ts";
 import { loadConfig } from "../config/config.ts";
-import { type CheckAnswer, type CheckFinding, writeAnswer } from "../landing/check-answer.ts";
+import { type CheckAnswer, type CheckFinding, notRun, writeAnswer } from "../landing/check-answer.ts";
 import { ciListPaths } from "../landing/codex-review.ts";
 import { rowFlags } from "../sessions/builder-topic.ts";
 import { isMain } from "../shared/is-main.mjs";
@@ -216,14 +216,6 @@ export function codeReview({
   writeFileSync(file("-brief.md"), brief);
 
   const answerFile = file("-answer.md");
-  const notRun = (why: string, files: string[] = []): CheckAnswer => ({
-    result: "not-run",
-    note: why,
-    findings: [],
-    others: [],
-    round,
-    files,
-  });
   let text;
   try {
     text = runSkeptic({
@@ -236,7 +228,7 @@ export function codeReview({
     });
   } catch (e) {
     if (!(e instanceof SkepticError)) throw e;
-    return notRun(e.message);
+    return notRun(e.message, { round });
   }
   try {
     const { verdict, why, findings } = readCodeAnswer(text);
@@ -254,9 +246,10 @@ export function codeReview({
     };
   } catch (e) {
     if (!(e instanceof SkepticError)) throw e;
-    return notRun(`the reviewer's answer, ${answerFile}, can't be read and isn't recorded: ${e.message}`, [
-      answerFile,
-    ]);
+    return notRun(`the reviewer's answer, ${answerFile}, can't be read and isn't recorded: ${e.message}`, {
+      round,
+      files: [answerFile],
+    });
   }
 }
 
@@ -284,7 +277,7 @@ if (isMain(import.meta.url)) {
     });
   } catch (e) {
     if (!(e instanceof SkepticError)) throw e;
-    answer = { result: "not-run", note: e.message, findings: [], others: [] };
+    answer = notRun(e.message);
   }
   writeAnswer(need("--answer"), answer);
   console.log(`${answer.result}: ${answer.note}`);
