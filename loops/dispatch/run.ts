@@ -3,7 +3,7 @@
 // backlog call, and ending a session.
 import { spawnSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { OVERFLOW, PGID_LINE, TIMED_OUT, groupAlive, killGroupNow } from "../shared/run-group.ts";
 import { configPath, inboxStore, loadConfig } from "../config/config.ts";
 import { isHeadless } from "../sessions/headless.ts";
@@ -20,6 +20,21 @@ export const setOnEnd = (fn: ((why: string) => void) | null) => {
 
 /** The end hook main set, or null before it did. */
 export const endHook = () => onEnd;
+
+/** A command run() has in flight: its short name and the longest it may take (ms). */
+export type RunWatch = (busy: { what: string; limitMs: number } | null) => void;
+
+/** Told as each command run() starts, and with null as it ends (tick.ts beatRuns). */
+let onRun: RunWatch | null = null;
+
+/** Sets the watch on run()'s commands; null drops it. */
+export const setOnRun = (fn: RunWatch | null) => {
+  onRun = fn;
+};
+
+/** The first script a command line names (`session.sh`), else its program. */
+const shortName = (cmd: string, args: string[]) =>
+  /[\w-]+\.(?:sh|ts|mjs)\b/.exec(args.join(" "))?.[0] ?? basename(cmd);
 
 /** home.ts, when the project has `inbox` (main loads it); null: no homes. */
 export let homeModule: typeof import("../fleet/home.ts") | null = null;
@@ -230,6 +245,7 @@ const killGroupSync = (pgid: number) => {
  */
 export const run = (cmd: string, args: string[], opts: Record<string, any> = {}) => {
   const timeout = opts.timeout ?? runLimit();
+  onRun?.({ what: shortName(cmd, args), limitMs: timeout + RUN_GROUP_GRACE_MS });
   const r = spawnSync(process.execPath, [RUN_GROUP, String(timeout), String(RUN_OUTPUT_CAP), cmd, ...args], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
@@ -245,6 +261,7 @@ export const run = (cmd: string, args: string[], opts: Record<string, any> = {})
   const err = raw.replace(PGID_LINE, "").trim();
   // The wrapper didn't end on its own terms: whatever is left of the group goes now.
   if (pgid && r.status === null) killGroupSync(pgid);
+  onRun?.(null);
   const code = (r.error as NodeJS.ErrnoException | undefined)?.code;
   if (code === "ETIMEDOUT" || (r.status === 124 && err.endsWith(TIMED_OUT)))
     return { ok: false, code: null, out, err: `timed out after ${timeout / 1000}s (killed)`, timedOut: true };

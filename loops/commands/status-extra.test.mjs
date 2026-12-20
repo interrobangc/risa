@@ -493,6 +493,18 @@ describe("the dispatcher's part", () => {
     expect(dispatcherPart(files(), { now: NOW, current: () => "abc" })).toContain(
       "\nlast tick 1m ago (2026-11-21T11:59:00Z)\n",
     );
+    // A tick waiting on a command names it, and isn't stuck inside its limit (RISA-4618).
+    writeFileSync(
+      files().state,
+      JSON.stringify({
+        code: { hash: "abc", pid: process.pid, at: ago(H) },
+        lastTickAt: NOW - H,
+        busy: { what: "new.sh", at: NOW - 1_200_000, until: NOW + 600_000 },
+      }),
+    );
+    const waiting = dispatcherPart(files(), { now: NOW, current: () => "abc" });
+    expect(waiting).toContain("waiting on new.sh for 20m");
+    expect(waiting).not.toContain("stuck");
     // A state an older release wrote has only the stuck watch's time.
     writeFileSync(
       files().state,

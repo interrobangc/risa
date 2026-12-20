@@ -940,6 +940,7 @@ async function main() {
       s.stopped = null;
       s.restartedFrom = null;
       s.stopRequest = null;
+      delete s.busy; // a killed dispatcher's: no command of this one's
       s.code = {
         hash: CODE_AT_START,
         pid: process.pid,

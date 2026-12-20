@@ -75,7 +75,7 @@ import {
   tidyDue,
 } from "./base.ts";
 import { countRestart, readState, undeliveredIds, updateState } from "./state.ts";
-import { backlog, fleetModule, homeModule, nowOf, run } from "./run.ts";
+import { backlog, fleetModule, homeModule, nowOf, run, setOnRun } from "./run.ts";
 import {
   doneTopicsFor,
   endSuperseded,
@@ -116,6 +116,7 @@ import {
   unblockStep,
 } from "./lanes.ts";
 import {
+  beatRuns,
   HUB_DOWN_LINE,
   HUB_OLD_LINE,
   backlogOnHubOf,
@@ -205,6 +206,7 @@ function fileLoginAsk(
  * picks and prints. Its gather, resume and finish read the trunk's landing facts once
  * (withTickMemo, RISA-3585). A hub error thrown out of it writes the heartbeat first: the loop
  * rides it out (state.ts hubOutage), so the dispatcher isn't stuck (RISA-4565).
+ * Its commands' heartbeats (beatRuns) end with it.
  */
 export const tick = (...args: Parameters<typeof tickOnce>) =>
   withTickMemo(() => {
@@ -214,6 +216,8 @@ export const tick = (...args: Parameters<typeof tickOnce>) =>
       const [p, { dryRun = false, env = process.env } = {}] = args;
       if (!dryRun && hubOut(e)) outageBeat(p, env);
       throw e;
+    } finally {
+      setOnRun(null);
     }
   });
 
@@ -320,6 +324,7 @@ function tickOnce(
     // The heartbeat (`status`'s last tick): every tick writes it, paused,
     // limited or not; the stuck watch keeps its own `stuck.lastTickAt`.
     updateState(p.state, (s) => void (s.lastTickAt = now));
+    beatRuns(p, env);
     // A stray folder's logged refusal (RISA-2232) is forgotten once the folder is gone.
     const strays = g.state.strayFolders ?? [];
     if (strays.some((d) => !existsSync(d)))
