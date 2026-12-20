@@ -73,19 +73,19 @@ run `{{prd}} skeptic run --brief <brief file> --out <answer file>` with `run_in_
 ## The skills a role's prompt cues one by one
 
 {{fragment asking-cue}}
-Before any question to the user, in this tab or through `{{prd}} ask`, open the skill `risa:asking` (`{{prd}} doc asking` where skills aren\'t listed) and follow it: it holds every step, the skeptic's included.
+Before any question to the user, in this tab or through `{{prd}} ask`, open the skill `risa:asking` (`{{prd}} doc asking` where skills aren't listed) and follow it: it holds every step, the skeptic's included.
 {{/fragment}}
 
 {{fragment filing-cue}}
-Before you file one, or add an item, open the skill `risa:filing` (`{{prd}} doc filing` where skills aren\'t listed): one command files a report and marks its message done.
+Before you file one, or add an item, open the skill `risa:filing` (`{{prd}} doc filing` where skills aren't listed): one command files a report and marks its message done.
 {{/fragment}}
 
 {{fragment sessions-cue}}
-Before you open a session, and when one you opened sends you a question, open the skill `risa:sessions` (`{{prd}} doc sessions` where skills aren\'t listed).
+Before you open a session, and when one you opened sends you a question, open the skill `risa:sessions` (`{{prd}} doc sessions` where skills aren't listed).
 {{/fragment}}
 
 {{fragment release-cue}}
-Before you start, pass on or follow up a release, and on a yes to a tag proposal, open the skill `risa:release` (`{{prd}} doc release` where skills aren\'t listed).
+Before you start, pass on or follow up a release, and on a yes to a tag proposal, open the skill `risa:release` (`{{prd}} doc release` where skills aren't listed).
 {{/fragment}}
 
 ## Codex

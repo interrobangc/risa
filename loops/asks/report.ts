@@ -43,7 +43,7 @@ import {
 import { machineName } from "../fleet/home.ts";
 import { MachineConfigError, configFor, loadMachineConfig, mainOf } from "../config/machine.ts";
 import { send } from "./message.ts";
-import { MessageError } from "./messages.ts";
+import { MessageError, hubFailed } from "./messages.ts";
 import { storeNameOf } from "../fleet/peers.ts";
 import { appendEvent } from "../landing/run-log.ts";
 import { StoreError } from "../../backlog/inbox-store-read.ts";
@@ -362,9 +362,10 @@ async function cli([verb, ...rest]: string[]): Promise<number> {
       e instanceof ConfigError ||
       e instanceof MachineConfigError ||
       e instanceof AskError ||
-      e instanceof MessageError
+      e instanceof MessageError ||
+      hubFailed(e)
     ) {
-      console.error(`report: ${e.message.replace(/\n/g, "; ")}`);
+      console.error(`report: ${(e as Error).message.replace(/\n/g, "; ")}`);
       return 1;
     }
     throw e;

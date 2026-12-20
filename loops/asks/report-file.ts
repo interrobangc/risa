@@ -12,12 +12,13 @@
 // --new says there is none. No match adds a triaged bug to --prd. With --risa, outside Risa's own
 // repository, the report is forwarded to Risa's backlog and nothing is filed here.
 //
-// The message is marked done last. Each note names the message (`Report m12 (…`), so a rerun
+// The message is marked done last. Each note names the message and its sender (`Report m12 (…) from … in …`), so a rerun
 // after a crash finds it and only finishes. Every write is a backlog command of its own, which
 // holds the locks and commits.
 import { execFile, spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { FINISHED } from "../../backlog/format.ts";
 import { backlogIds, storeNameOf, toolCmd } from "../config/config.ts";
 import { listMessages, markDone, ownMailbox } from "./messages.ts";
 import {
@@ -79,16 +80,15 @@ function parseArgs(argv: string[]) {
   return { ...opts, id, what: ref };
 }
 
-/** Finished, less `dropped`, which was somebody's decision: only --on reopens one of those. */
-const DONE = ["landed", "staging", "live"];
-const isFinished = (m: Found) => m.status === "dropped" || DONE.includes(m.status);
+/** Finished; a `dropped` one was somebody's decision, so only --on reopens it. */
+const isFinished = (m: Found) => FINISHED.includes(m.status);
 
 /** The one match the report surely is, or null. An open one wins; two finished ones are nobody's to pick here. */
 export function sureMatch(matches: Found[]): Found | null {
   const sure = matches.filter((m) => m.exact);
   const open = sure.find((m) => !isFinished(m));
   if (open) return open;
-  const done = sure.filter((m) => DONE.includes(m.status));
+  const done = sure.filter((m) => isFinished(m) && m.status !== "dropped");
   return done.length === 1 ? done[0]! : null;
 }
 
@@ -175,7 +175,7 @@ export async function runReportFile(
   const notify = tell ? [`notify+=${tell}`] : [];
   const archived = (m: Found) => (m.archived ? ["--archived"] : []);
 
-  const before = args.id ? rows.find((r) => r.notes.includes(`Report ${args.id} (`)) : undefined;
+  const before = args.id ? rows.find((r) => r.notes.includes(head)) : undefined;
   if (before) {
     // The run that filed it died before its last steps.
     if (tell && !(before.notify ?? "").split(",").includes(tell))
@@ -201,11 +201,12 @@ export async function runReportFile(
   if (!on) {
     if (!args.prd)
       throw new ReportError("a new item needs its fix topic: add --prd <fix topic>; nothing filed");
+    const told = tell ? ["--notify", tell] : [];
+    // One write, the project to tell in it: the backlog may queue it, to be filed later.
     const added = await backlog(
       ...["add", "bug", fault.what, "--prd", args.prd, "--status", "triaged", "--note", said, "--anyway"],
+      ...told,
     );
-    const id = /^added (\S+)/m.exec(added)?.[1];
-    if (tell && id) await backlog("set", id, ...notify);
     return finish(added);
   }
 

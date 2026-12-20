@@ -45,7 +45,11 @@ beforeAll(() => {
       item(3, "The lamp flickers at dusk again", "landed", { commit: first }),
       item(4, "The quick check died", "landed", { commit: first, notes: `seen ${TAG}` }),
       item(5, "The slow check died", "landed", { commit: later, notes: "seen [signal job-failed:slow]" }),
-      item(6, "The hose leaks", "ready", { commit: "abc1234" }),
+      item(6, "The hose leaks", "ready", {
+        commit: "abc1234",
+        // Another mailbox's m1: message numbers are each mailbox's own.
+        notes: "Report m1 (fault) from prd-y in pond: The hose leaks.",
+      }),
       item(7, "The fence is painted badly", "dropped"),
       item(8, "The bell rings twice", "landed", { commit: first }),
       item(9, "The bell rings twice", "landed", { commit: first }),
@@ -129,6 +133,8 @@ describe("report file", () => {
     expect(r.status, r.stderr).toBe(0);
     expect(items()["SAM-12"]).toMatch(/bug · A heron eats every fish[\s\S]*- status: triaged\n- prd: gate/);
     expect(items()["SAM-12"]).toContain("- notify: pond");
+    // One write holds both: an add the backlog queues still tells the project.
+    expect(git("rev-list", "--count", `${start}..HEAD`)).toBe("1");
     expect(undone()).toEqual([]);
   });
 

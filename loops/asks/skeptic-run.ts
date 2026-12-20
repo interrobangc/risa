@@ -149,7 +149,7 @@ const waited = (ms: number) =>
  * @param agent the skeptic agent (skeptic-agents.ts) a Claude run is, whose tools it is held to
  * @param model a Claude run's model where the machine config names none (default: opus)
  * @param timeLimit ms: past it the skeptic's whole process group ends, and so does this, with a
- *   SkepticError. With any of the three, interrupting this process ends that group too.
+ *   SkepticError. With an agent or a time limit, interrupting this process ends that group too.
  */
 export async function runSkeptic({
   brief,
