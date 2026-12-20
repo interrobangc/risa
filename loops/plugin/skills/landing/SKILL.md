@@ -22,9 +22,9 @@ The steps that take finished work into the trunk. `risa land` is the guard: it r
 4. **A check still out (exit 75)** is named: the same call again joins what still runs and keeps what passed. Out twice: ask the user.
 5. **A refusal of `land`** (its own words and exit code): answer it as _The landing_ says, then the same call again.
 6. **Where the landing waits for the user's word:** add `--stop-at-ready`, show them what is ready, and on their word run the call without it: what still holds isn't run again.
-7. **Blockers past round 3** are the user's call: `risa land <topic> --no-review --by-user` on their word, or close for a replan.
+7. **Blockers past round 3** are the user's call: once the report's other checks pass, ask them; on their word the same call with `--by-user` lands it, else close for a replan.
 8. **Once landed:** read what it filed. File each line reading NOT FILED yourself; for each that looks like an existing item, `note` that item if it covers the finding, else `risa backlog add … --anyway`. Copy the times and the goals' answers it prints into the landing report (_The landing_, _The report_), mark the parts `landed`, then _Docs at landing_.
-9. **Landed without the call** (`land --resume`, `--no-review --by-user`, a hotfix landed by hand after it was reviewed): file the last report's open findings by hand, unless the call that stopped printed them as backlog items already.
+9. **Landed without the call** (`land --resume`, a hotfix landed by hand after it was reviewed): file the last report's open findings by hand, unless the call that stopped printed them as backlog items already.
 
 ## A hotfix
 
