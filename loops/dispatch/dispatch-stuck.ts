@@ -146,7 +146,7 @@ export function stuckAnswer(answer: string | null | undefined, idle = false): "r
 }
 
 const WAIT =
-  /(?:\bprd(?:\.sh)?|\brisa|\bcli\.ts)\s+(?:(?:watch|ask|messages)\b[^;&|]*\s--wait\b|wait\s+any\b(?![^'"]*(?:&&|;)\s*\S))/;
+  /(?:\bprd(?:\.sh)?|\brisa|\bcli\.ts)\s+(?:(?:watch|ask|messages)\b[^;&|]*\s--wait\b|wait\s+any\b(?![^'"]*(?:&&|;)\s*[^\s'"]))/;
 
 /** Whether a command only waits (`watch … --wait`, `ask … --wait`, `messages … --wait`, `wait any`). */
 export const onlyWaits = (command: string | null | undefined) => WAIT.test(command ?? "");

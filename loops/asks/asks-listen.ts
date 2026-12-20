@@ -48,7 +48,7 @@ import {
   settleAsk,
   span,
 } from "./asks.ts";
-import { waitCommand } from "../sessions/wait-words.ts";
+import { askWaitCommand } from "./card-gate.ts";
 
 /** The safety-net wake, in seconds, of a loop waiting on the hub. */
 export const SAFETY_SEC = 60;
@@ -281,7 +281,7 @@ export async function waitAsk(
           // there now, so the asker pushes it, as its own push does (RISA-1868).
           if (!a.push && !a.answeredAt && !a.doneAt) {
             print(`Now send a PushNotification: ${pushText(a, label(a.session))}`);
-            print(`Then start your wait again: ${waitCommand(`ask --wait ${id}`)}`);
+            print(`Then start your wait again: ${askWaitCommand(a, env)}`);
             return PUSH_YOURSELF;
           }
         }
@@ -323,7 +323,7 @@ export async function waitAsk(
           }
           if (mine?.pushed) {
             print(`Now send a PushNotification: ${pushText(mine.ask, label(mine.ask.session))}`);
-            print(`Then start your wait again: ${waitCommand(`ask --wait ${id}`)}`);
+            print(`Then start your wait again: ${askWaitCommand(mine.ask, env)}`);
             return PUSH_YOURSELF;
           }
           if (mine !== DOWN) continue;
