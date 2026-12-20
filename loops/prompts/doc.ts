@@ -51,7 +51,7 @@ type Part = { heading?: string; lines: string[] };
  * a whole skill whose command fails. A session with no skills (a Codex one) reads the same text,
  * its additions after it, with `doc <name>`.
  */
-export const SKILLS = ["landing", "check", "handoff"];
+export const SKILLS = ["landing", "check", "handoff", "asking", "filing", "sessions", "release"];
 
 /**
  * The roles a project only appends to: a `replacement` for one is refused, never
