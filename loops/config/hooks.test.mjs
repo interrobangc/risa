@@ -7,11 +7,12 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { fact, factList, runHook } from "./hooks.ts";
+import { fact, factList, runHook, startHook } from "./hooks.ts";
 import { collectFacts } from "../commands/inventory-facts.ts";
 import { inventory } from "../commands/inventory.ts";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { makeRepo, SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { alive, removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 
@@ -29,6 +30,19 @@ beforeAll(() => {
   root = realpathSync(tempDir("hooks-test-"));
 });
 afterAll(() => removeTemp(root));
+
+describe("startHook's limit", () => {
+  it("answers only once the whole group is gone, a child deaf to TERM and silent on the pipes too", async () => {
+    const pid = join(root, "deaf.pid");
+    const deaf = `bash -c 'trap "" TERM; echo $$ > ${pid}; while :; do sleep 0.2; done' >/dev/null 2>&1 & wait`;
+    const script = join(root, "deaf.sh");
+    writeFileSync(script, deaf);
+    const env = withHooks("deaf", { landCheck: `bash ${script}` });
+    const r = await startHook("landCheck", [], { env, limitMs: scaledWait(1500) });
+    expect(r).toMatchObject({ status: 124, ok: false, timedOut: true });
+    expect(alive(Number(readFileSync(pid, "utf8")))).toBe(false);
+  });
+});
 
 describe("runHook", () => {
   it("gives 127, and says why, for a hook the config doesn't set", () => {

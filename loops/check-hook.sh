@@ -284,11 +284,7 @@ follow_renames() {
   done
 }
 # own_diff: the slice's own changes against BASE, one per line, deleted files too.
-own_diff() {
-  local diff
-  diff=$(git -C "$top" diff --name-only --no-renames "$base...HEAD" 2> /dev/null) || return 1
-  slice_own_changes "$top" "$base" <<< "$diff" 2> /dev/null
-}
+own_diff() { own_changes "$top" "$base" 2> /dev/null; }
 # md_only: whether this is a slice check (one whose Check field names files) whose own changes against BASE (lib.sh's
 # slice_own_changes) are some files and all docs (RISA-2949): no test reads those
 # (check-plan.mjs's isDocsFile, which leaves a prompt's words out, RISA-2659), so the

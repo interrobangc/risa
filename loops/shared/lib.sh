@@ -1307,6 +1307,14 @@ slice_own_changes() {
   grep -Fx -f <(printf '%s\n' "$own") <<< "$diff" || true
 }
 
+# own_changes DIR BASE → the branch's own changes against BASE, one per line, deleted files too
+# (slice_own_changes); fails, git's words on stderr, when they can't be read.
+own_changes() {
+  local diff
+  diff=$(git -C "$1" diff --name-only --no-renames "$2...HEAD") || return 1
+  slice_own_changes "$1" "$2" <<< "$diff"
+}
+
 # The record is one line: `<sha> full`, or `<sha> quick <base> <why>` for a
 # `check --quick` (typecheck, lint, format and the tests related to
 # the diff since <base>). A bare `<sha>` (older records) reads as full. A check whose
@@ -1386,6 +1394,18 @@ main_install() {
   fi
   echo "dependencies changed, but the main checkout's install didn't run: $install_why${log:-}. Run \`$(project_command install)\` in $main by hand"
   return 1
+}
+
+# no_ci_workflow MAIN TRUNK BRANCH → whether the project has no CI workflow (RISA-3192): no
+# .yml or .yaml under .github/workflows/ in MAIN's repo on the TRUNK ref nor on BRANCH's tip. A
+# tree that can't be read is a workflow (fail closed). Land, `check` on a builder's branch and
+# landing/ci-check.ts read it.
+no_ci_workflow() {
+  local ref files
+  for ref in "$2" "$3"; do
+    files=$(git -C "$1" ls-tree -r --name-only "$ref" -- .github/workflows/ 2> /dev/null) || return 1
+    ! grep -qE '\.ya?ml$' <<< "$files" || return 1
+  done
 }
 
 # propose_tier BASE TIP [DECLARED] [BRANCH] → three lines from check-plan.mjs: the tier

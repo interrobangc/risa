@@ -13,8 +13,8 @@ Every check runs through Risa, never by the bare command: `risa check` and `risa
 
 - **A slice, before its hand-off:** `risa check --quick "slice hand-off"` (a fix request's: `"slice fix"`). On a slice branch that is the slice check: typecheck, lint, format, then the test files your slice's `Check:` field names (in a project whose config names no `testFile` command: every unit test, and only the integration and component test files you added or edited), and the tooling tests when you change the tooling. Run no other component test or browser check: the orchestrator runs the rest and sends you what breaks.
 - **A hotfix, while fixing:** the tests it changes or covers, the typecheck, the lint and the formatter. Its landing's CI tier is the rest, with no local quick check first.
-- **A builder, while building:** the tests its part names, the typecheck, the lint and the formatter. The landing's CI tier is the rest.
-- **The whole check:** `risa check`, only when your brief or the user asks for it. Once, on the commit you mean to land: it holds a lease for many minutes.
+- **A builder, while building:** only its part's own test files and its scratch tests, with the typecheck, the lint and the formatter. The full suite runs on GitHub at the landing, and a plain `risa check` refuses there; `--by-user "<their words>"` runs it on the user's word alone.
+- **The whole check:** `risa check`, only when your brief or the user asks for it (a builder: only the user). Once, on the commit you mean to land: it holds a lease for many minutes.
 - **A wave, between merges:** none. The wave's CI run is the gate (`risa:landing`).
 
 ## Run it and wait

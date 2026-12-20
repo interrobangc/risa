@@ -14,7 +14,7 @@ import { planAt } from "../landing/landed.ts";
 import { planKind } from "../prompts/slice-fields.ts";
 
 /** TOPIC's row flags from MAIN's live registry, [] with no such row or no registry. Throws when it can't be read. */
-function rowFlags(topic: string, main: string, env: NodeJS.ProcessEnv): string[] {
+export function rowFlags(topic: string, main: string, env: NodeJS.ProcessEnv): string[] {
   const text = backlogText(loadConfig({ env }).config, main, { env });
   const registry = text === null ? null : parseRegistry(text);
   if (registry?.format === "old") throw new Error("the PRD table is in the old prose form");

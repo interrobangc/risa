@@ -9,6 +9,9 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **Four new skills:** every session Risa starts now also has `risa:asking`, `risa:filing`, `risa:sessions` and `risa:release`, which hold the steps the coordinator's, the backlog session's and the other prompts used to repeat; the prompts name each at its moment (`risa doc <name>` prints the same text). A project does nothing, or adds steps of its own with `roles.asking.additions` (also `filing`, `sessions`, `release`), set only once every project on the machine pins a release that has them. (RISA-4692)
 - **Two backlog guides are gone:** `risa prompt backlog --guide handoff` and `--guide session` are refused, naming `risa doc handoff` and `risa doc sessions`. A project whose docs or scripts name either changes the name. (RISA-4692)
 - **`tend`'s `file` line** is now `report file <id>` (it was `messages --done <id>`): filing the report marks its message done. A script that reads `tend`'s lines changes with it. (RISA-4693)
+- **A builder's landing is one command:** `risa check-and-land <topic> -m "<subject>"` syncs, makes the static checks, opens the PR, runs the code review, the GitHub tests and Codex side by side, gives one report of every failure, and lands through `risa land` once all pass. A project does nothing. (RISA-4694)
+- **Two optional hooks for it:** `hooks.landPrepare` (after the sync; what it changes is committed) and `hooks.landCheck` (beside the checks; it changes nothing), each called with the worktree and the trunk, each able to stop the landing. Set one only once every machine's installed release knows the key. (RISA-4694)
+- **`risa check` in a builder's worktree:** the full suite is refused there, since it runs on GitHub at the landing; `--by-user "<their words>"` runs it. Other topics, `--quick` and a project with no CI workflow are as before. (RISA-4694)
 
 ### Other changes
 

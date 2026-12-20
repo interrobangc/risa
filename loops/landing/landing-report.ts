@@ -1,0 +1,150 @@
+// The one report of a `risa check-and-land` attempt (landing-call-0): a line per check, everything
+// to fix in one list, what doesn't block, and the times of every attempt since the topic's last
+// landing. Pure: check-and-land.ts prints it and writes the run log's `land-check` events it reads.
+import type { CheckAnswer, CheckFinding } from "./check-answer.ts";
+
+/** A check as it ended: its answer, or `out`, still running at the time limit. */
+export type CheckRun = Omit<CheckAnswer, "result"> & {
+  check: string;
+  result: CheckAnswer["result"] | "out";
+  /** ISO time */
+  start: string;
+  seconds: number;
+};
+
+/** A check's time in an attempt, as the run log's `land-check` event has it. */
+export type CheckTime = Pick<CheckRun, "check" | "result" | "round" | "start" | "seconds"> & {
+  attempt: number;
+};
+
+/** Two checks' findings this many lines apart or fewer, in one file, are one. */
+const NEAR_LINES = 5;
+/** A finding's text in the report: its first lines, each cut; the log has it whole. */
+const TEXT_LINES = 4;
+const TEXT_WIDTH = 600;
+
+const SAID = { passed: "passed", failed: "FAILED", "not-run": "DIDN'T RUN", out: "STILL OUT" } as const;
+
+const cut = (text: string): string => {
+  const lines = text.trim().split("\n");
+  const kept = lines
+    .slice(0, TEXT_LINES)
+    .map((l) => (l.length > TEXT_WIDTH ? `${l.slice(0, TEXT_WIDTH)}…` : l));
+  return [...kept, ...(lines.length > TEXT_LINES ? ["…"] : [])].join("\n     ");
+};
+
+/** WHERE's file and line, or null when it names no line. */
+function place(where: string): { file: string; line: number } | null {
+  const m = /^(.+?):(\d+)(?:[-:,].*)?$/.exec(where.trim());
+  return m ? { file: m[1]!, line: Number(m[2]) } : null;
+}
+
+type Merged = { where: string; from: { check: string; finding: CheckFinding }[] };
+
+/** The CHECKS' findings, one a place: a later check's finding near an earlier one's joins it, its own words kept. */
+export function mergeFindings(checks: Pick<CheckRun, "check" | "findings">[]): Merged[] {
+  const out: Merged[] = [];
+  for (const { check, findings } of checks)
+    for (const finding of findings) {
+      const at = place(finding.where);
+      const near = out.find((m) => {
+        const on = place(m.where);
+        return (
+          at !== null &&
+          on?.file === at.file &&
+          Math.abs(on.line - at.line) <= NEAR_LINES &&
+          m.from.every((f) => f.check !== check)
+        );
+      });
+      if (near) near.from.push({ check, finding });
+      else out.push({ where: finding.where, from: [{ check, finding }] });
+    }
+  return out;
+}
+
+const textOf = (f: CheckFinding): string => `${cut(f.what)}${f.thread ? ` [thread ${f.thread}]` : ""}`;
+
+function findingLines({ where, from }: Merged, i: number): string[] {
+  const head = `  ${i + 1}. ${where} (${from.map((f) => f.check).join(", ")})`;
+  if (from.length === 1) return [`${head}: ${textOf(from[0]!.finding)}`];
+  return [head, ...from.map((f) => `     ${f.check}: ${textOf(f.finding)}`)];
+}
+
+const two = (n: number): string => String(n).padStart(2, "0");
+const clock = (at: Date): string => [at.getHours(), at.getMinutes(), at.getSeconds()].map(two).join(":");
+const took = (s: number): string => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${two(s % 60)} s`);
+
+/** A check's start, end and length, with its round. */
+const timed = (c: Pick<CheckTime, "round" | "start" | "seconds">): string => {
+  const start = new Date(c.start);
+  const end = new Date(start.getTime() + c.seconds * 1000);
+  return `${c.round ? `round ${c.round}, ` : ""}${clock(start)} to ${clock(end)}, ${took(c.seconds)}`;
+};
+
+/** The times of every attempt in TIMES, for the landing report. */
+export function timesLines(times: CheckTime[]): string[] {
+  const attempts = [...new Set(times.map((t) => t.attempt))].toSorted((a, b) => a - b);
+  return attempts.flatMap((n) => [
+    `- attempt ${n}:`,
+    ...times.filter((t) => t.attempt === n).map((t) => `  - ${t.check}: ${SAID[t.result]}, ${timed(t)}`),
+  ]);
+}
+
+/**
+ * BRANCH's attempts in the run log's EVENTS since its last landing: their checks' times, and the
+ * number of the next one.
+ */
+export function attemptsOf(
+  events: Record<string, any>[],
+  branch: string,
+): { times: CheckTime[]; next: number } {
+  const own = events.filter((e) => e?.branch === branch);
+  const landed = own.findLastIndex((e) => e.kind === "land-end" && e.landed === true);
+  const times = own.slice(landed + 1).filter((e) => e.kind === "land-check") as unknown as CheckTime[];
+  return { times, next: Math.max(0, ...times.map((t) => t.attempt)) + 1 };
+}
+
+/** The report's text. TIMES holds this attempt's checks too. */
+export function reportText({
+  topic,
+  tip,
+  attempt,
+  checks,
+  times,
+  dir,
+}: {
+  topic: string;
+  tip: string;
+  attempt: number;
+  checks: CheckRun[];
+  times: CheckTime[];
+  /** the folder holding each check's whole log */
+  dir: string;
+}): string {
+  const bad = checks.filter((c) => c.result !== "passed");
+  const lines = [
+    `${topic} at ${tip.slice(0, 7)}, attempt ${attempt}: ${
+      bad.length
+        ? `${bad.map((c) => `${c.check} ${SAID[c.result]}`).join("; ")}: nothing landed`
+        : "every check passed"
+    }`,
+    ...checks.map((c) => `  ${c.check}: ${SAID[c.result]} (${timed(c)}): ${c.note}`),
+  ];
+  const merged = mergeFindings(checks);
+  if (merged.length)
+    lines.push(
+      "To fix, all of it, then commit and run the same command again:",
+      ...merged.flatMap(findingLines),
+    );
+  const toFile = checks.flatMap((c) => c.others.filter((f) => f.level));
+  if (toFile.length)
+    lines.push(
+      "Doesn't block, yours to file:",
+      ...toFile.map((f) => `  - ${f.level} ${f.where}: ${textOf(f)}`),
+    );
+  const aside = checks.flatMap((c) => c.others.filter((f) => !f.level).map((f) => ({ check: c.check, f })));
+  if (aside.length)
+    lines.push("Doesn't block:", ...aside.map(({ check, f }) => `  - ${f.where} (${check}): ${textOf(f)}`));
+  lines.push("Times since the last landing:", ...timesLines(times), `Full logs: ${dir}`);
+  return lines.join("\n");
+}

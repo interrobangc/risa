@@ -11,8 +11,19 @@ The steps that take finished work into the trunk. `risa land` is the guard: it r
 
 - **A hotfix:** _A hotfix_, below, then the sections it names.
 - **A topic's wave:** _The code review_, _The wave's CI run_, _Sync and show_, _The PR_, _The landing_, _Docs at landing_, in that order.
-- **A builder's landing:** _a topic's wave_, with your own work committed and its parts reading `done` in _Status_ where these steps say slices are merged. There is no slice to send anything to: a blocker, a red CI run and a Codex finding are yours to fix on your branch, and a fix still gets its round-2 review. Once landed, mark the parts `landed`.
+- **A builder's landing:** _A builder's landing_, below: one command runs every step.
 - **A fix topic's wave** (a `standing` row): the same without _The code review_; Codex's review on the PR is its review.
+
+## A builder's landing
+
+1. **Before it:** your work committed, the parts it lands reading `done` in _Status_, the plan saved.
+2. **The one call:** `risa job run --label land -- risa check-and-land <topic> -m "<subject>"`, as a background job, with its one wait. It syncs, makes the migration and static checks, opens the PR, then runs the code review, the GitHub tests and Codex side by side, and lands through `risa land` once all pass. Run none of these by hand first.
+3. **On a report (exit 1):** fix everything in it in one go, commit, and run the same call again: the review then reads only your fix, the tests the whole new version. A Codex finding you don't fix is declined or filed as _Codex's findings_ says, and every Codex thread gets its reply, and is resolved, before the next call. A code blocker you think is wrong goes to the coordinator (_A blocker standing after round 2_): with no new commit of yours, the same findings come back.
+4. **A check still out (exit 75)** is named: the same call again joins what still runs and keeps what passed. Out twice: ask the user.
+5. **A refusal of `land`** (its own words and exit code): answer it as _The landing_ says, then the same call again.
+6. **Where the landing waits for the user's word:** add `--stop-at-ready`, show them what is ready, and on their word run the call without it: what still holds isn't run again.
+7. **Blockers past round 3** are the user's call: `risa land <topic> --no-review --by-user` on their word, or close for a replan.
+8. **Once landed:** file the review's follow-ups and test-pruning findings from every report, copy the times it prints into the landing report (_The landing_, _The report_), mark the parts `landed`, then _Docs at landing_.
 
 ## A hotfix
 
@@ -52,7 +63,7 @@ A topic wave's code is reviewed before its tests, once its slices are merged. No
 
 - **Not green:** run `risa ci blame`, then send each of the branch's failures to the agent whose slice it names, with the failing tests and the run link. A failure no one slice explains, or an agent idle past an hour, gets a fresh fix agent in that slice's worktree. A fix comes back as a new hand-off: merge it into `prd/<topic>` again.
 - **No rotation while a run is out or a fix is in flight** (`risa rotate` refuses while a requested run has no verdict).
-- **With a landing queue** (`risa land --queue` prints it, or says the project has none: look before the first landing), skip this run and the sync and run of _Sync and show_: once the wave's slices are merged and reviewed, open the PR and land. The landing waits its turn inside its job and runs the tier once at the head (a green verdict already there for the same tip and base is still read). Start no slice of a later wave while a landing waits. A refusal at the head: fix it and land again (a conflict refusal keeps its place for an hour; any other joins at the back).
+- **With a landing queue** (`risa land --queue` prints it, or says the project has none: look before the first landing), an orchestrator skips this run (a builder's one call runs the tests before the queue) and the sync and run of _Sync and show_: once the wave's slices are merged and reviewed, open the PR and land. The landing waits its turn inside its job and runs the tier once at the head (a green verdict already there for the same tip and base is still read). Start no slice of a later wave while a landing waits. A refusal at the head: fix it and land again (a conflict refusal keeps its place for an hour; any other joins at the back).
 
 ## The check gate
 

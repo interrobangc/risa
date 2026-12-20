@@ -14,8 +14,9 @@
 //   fast), so run() never learned the group; now a wrapper that dies first runs nothing.
 // A descendant that moved itself to another group or session is out of reach.
 import { spawn } from "node:child_process";
-import { realpathSync, writeSync } from "node:fs";
+import { writeSync } from "node:fs";
 import { constants } from "node:os";
+import { isMain } from "./is-main.mjs";
 
 /** The line a timeout ends stderr with; run() reads it (with exit 124) as timed out. */
 export const TIMED_OUT = "run-group: timed out, process group killed";
@@ -52,6 +53,27 @@ export const killGroupNow = (pgid: number) => {
   }
 };
 
+/** Sends group PGID SIGNAL, if any of it is left. */
+export const signalGroup = (pgid: number, signal: NodeJS.Signals) => {
+  try {
+    process.kill(-pgid, signal);
+  } catch {
+    // fallback: the group is gone already
+  }
+};
+
+/** Ends the groups PGIDS: TERM, then KILL for any left after GRACE_MS. Resolves once they are gone (or the wait's cap is reached). */
+export async function endGroups(pgids: number[], graceMs: number): Promise<void> {
+  for (const pgid of pgids) signalGroup(pgid, "SIGTERM");
+  const gone = async (ms: number) => {
+    const until = Date.now() + ms;
+    while (pgids.some(groupAlive) && Date.now() < until) await new Promise((r) => setTimeout(r, 20));
+  };
+  await gone(graceMs);
+  for (const pgid of pgids) killGroupNow(pgid);
+  await gone(GONE_WAIT_MS);
+}
+
 /** Kills group PGID, then calls DONE once it is gone (or the wait's cap is reached). */
 const killGroup = (pgid: number, done: () => void) => {
   killGroupNow(pgid);
@@ -72,7 +94,7 @@ const writeAll = (fd: number, buf: Uint8Array) => {
 };
 
 // Run as a script (its path may come through a link), never when imported for its names.
-if (process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename) {
+if (isMain(import.meta.url)) {
   const [ms, cap, cmd = "", ...args] = process.argv.slice(2);
   const child = spawn("/bin/sh", ["-c", GATE, "run-group", cmd, ...args], {
     stdio: ["ignore", "pipe", "pipe", "pipe"],

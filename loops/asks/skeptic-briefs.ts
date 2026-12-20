@@ -30,6 +30,7 @@ type CodeInput = {
   round: 1 | 2 | 3;
   diffStat: string;
   from?: string | null;
+  fromBlockers?: boolean;
   mergeSubjects?: string[] | null;
   rerun?: (n: number) => string | null;
   hot?: RunningHot;
@@ -107,6 +108,7 @@ const JOB: Record<Kind, (r: Rules, input: { plan?: BriefInput["plan"]; code?: Co
       { never_list: r.neverList, tip: code!.tip, round: code!.round, from: code!.from ?? "" },
       [
         ...(code!.from ? ["from"] : []),
+        ...(code!.fromBlockers ? ["from-blockers"] : []),
         ...(code!.round >= 2 ? ["later-round"] : []),
         ...(codeParts(plan?.text) ? ["parts"] : []),
       ],
@@ -248,7 +250,8 @@ export const joinParts = (parts: BriefPart[]) => parts.map((p) => p.text).join("
  *     (a code review's round 2 or 3: the last round's blockers)
  *   code.hot: the running topics' hot files (card-gate.ts's runningTopics), for item 8
  *   code: a code brief's tip, round, the diff's --stat from the trunk (from `from`, the last go's
- *     tip, when set: codeBriefBase) and the subjects of
+ *     tip, when set: codeBriefBase; for a plan in parts the last review's, `fromBlockers` when that
+ *     found blockers: codeReviewedBelow) and the subjects of
  *     the merges in trunk..tip (the slices the brief inlines, RISA-2808; null: git couldn't read them)
  *   principles: the merged commandments (a plan or code brief's), or a note naming what was missing
  */
@@ -442,6 +445,7 @@ function codeBriefParts({
       from: code.from ?? null,
       text: `${brief("diff", { from: code.from ?? "", tip: code.tip, diff_stat: stat }, [
         ...(code.from ? ["from"] : []),
+        ...(code.fromBlockers ? ["from-blockers"] : []),
         ...(stat ? ["stat"] : []),
       ])}\n\n`,
     },

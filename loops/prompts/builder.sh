@@ -2,8 +2,8 @@
 # prompts/builder.sh: a builder topic's prompt (RISA-4686): one session builds the whole topic
 # in .loops/<topic>, from a plan in parts. Its words are builder.md. Sourced by orchestrator.sh,
 # which every start, reopen and rotation of a topic's session renders, when
-# sessions/builder-topic.ts says the topic is a builder's: auto, resume, store_topic, prd_file
-# and code_model are set there. It exits.
+# sessions/builder-topic.ts says the topic is a builder's: auto, resume, store_topic and
+# prd_file are set there. It exits.
 #
 # The card goes in word for word (asks/card-section.ts, the skeptic briefs' reader), since its
 # _Won't do_ stops the builder; a PRD with none gets a line saying so, and one whose card can't
@@ -27,7 +27,6 @@ else
 fi
 prefs_section
 [[ -z $store_topic ]] || switch store-topic
-fill code_model "$code_model"
 fill bye_checks "$(role_doc builder)"
 section bye
 [[ -z $resume ]] || section resume

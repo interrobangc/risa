@@ -18,7 +18,7 @@ Under the table keep _From the user_ first, then what is in hand, what surprised
 
 ## Waves
 
-Most plans have one, and land once. A plan over about 100 changed files, or with work that must land in pieces, has several. Build and land one wave at a time, by every gate; mark its parts `landed`, fold its docs, then hand off.
+Most plans have one, and land once. A plan over about 100 changed files, or with work that must land in pieces, has several. Build and land one wave at a time, by `{{prd}} check-and-land` (`risa:landing`, _A builder's landing_); mark its parts `landed`, fold its docs, then hand off.
 
 ## Recovery
 

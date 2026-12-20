@@ -396,6 +396,8 @@ describe("the loader", () => {
       "checks.lineLimit: must be a whole number above 0",
     ],
     ["hooks.check", (c) => (c.hooks = { check: 1 }), "hooks.check: must be a command"],
+    ["hooks.landPrepare", (c) => (c.hooks = { landPrepare: 1 }), "hooks.landPrepare: must be a command"],
+    ["hooks.landCheck", (c) => (c.hooks = { landCheck: ["x"] }), "hooks.landCheck: must be a command"],
     ["hooks", (c) => (c.hooks = { stakUp: "x" }), "hooks.stakUp: unknown key"],
     [
       "boundary.appPaths",

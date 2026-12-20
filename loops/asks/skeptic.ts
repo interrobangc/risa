@@ -59,11 +59,13 @@ import { join } from "node:path";
 import { checkoutRoot, loadConfig, toolCmd } from "../config/config.ts";
 import { DocError, roleDoc } from "../prompts/doc.ts";
 import { runningTopics } from "./card-gate.ts";
+import { fixDiff, gitOut, trunkRef } from "./code-diff.ts";
 import {
   DESIGN_RETIRED,
   SkepticError,
   codeBriefBase,
   codeBriefRefusal,
+  codeReviewedBelow,
   codeRoundRefusal,
   blockerLines,
   formatRecords,
@@ -279,16 +281,6 @@ const isBuilder = (topic: string) => {
 /** The checkout this runs in: where a code record's tip is read. */
 const repoHere = () => checkoutRoot(process.cwd()) ?? process.cwd();
 
-/** Git in REPO: its stdout, or null on a failure. */
-const gitOut = (repo: string, ...args: string[]) => {
-  const r = spawnSync("git", ["-C", repo, ...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-  return r.status === 0 ? r.stdout : null;
-};
-
-/** The trunk's ref in REPO: the local branch, else its origin copy, else undefined. */
-const trunkRef = (repo: string, trunk: string) =>
-  [trunk, `origin/${trunk}`].find((ref) => gitOut(repo, "rev-parse", "--verify", "-q", ref) != null);
-
 /**
  * The merges' subjects in base..tip, which pick the slices a code brief inlines (RISA-2808);
  * null when git can't read them, and the brief says so.
@@ -351,8 +343,10 @@ const briefSlices = (topic: string, tip: string) => {
 /**
  * A code brief's own part: the round checked against the tip's, a third round-2 refused,
  * and the diff's --stat from the trunk (the local trunk branch, else its origin copy).
+ * A PLAN in parts starts past the newest reviewed tip, one with blockers too, and its --stat
+ * holds only the branch's own files (fixDiff, the diff file's rule: code-review.ts).
  */
-function codePart(opts: Opts, config: Record<string, any>) {
+function codePart(opts: Opts, config: Record<string, any>, plan: string | null) {
   if (!opts.topic) fail("a code brief names its topic: --topic <t>");
   if (!/^[0-9a-f]{40}$/.test(opts.tip ?? ""))
     fail("a code brief needs the full tip: --tip $(git rev-parse HEAD)");
@@ -366,8 +360,17 @@ function codePart(opts: Opts, config: Record<string, any>) {
   }
   const trunk = config.branches.trunk;
   // A tip past a go reviews only the code since that go (RISA-3089).
-  const { from, start } = codeBriefStart(repo, opts.topic, opts.tip!, trunk);
-  const diffStat = start == null ? null : gitOut(repo, "diff", "--stat", `${start}...${opts.tip}`);
+  const ofParts = codeParts(plan) !== null;
+  const { base, ...sliced } = codeBriefStart(repo, opts.topic, opts.tip!, trunk);
+  const reviewed = ofParts ? codeReviewedBelow(dirOf(), opts.topic, opts.tip!, repo, base) : null;
+  const from = ofParts ? (reviewed?.tip ?? null) : sliced.from;
+  const start = ofParts ? (from ?? base) : sliced.start;
+  const diffStat =
+    start == null
+      ? null
+      : ofParts
+        ? fixDiff(repo, base ?? start, opts.tip!, from, { stat: true })
+        : gitOut(repo, "diff", "--stat", `${start}...${opts.tip}`);
   if (diffStat == null)
     fail(`can't read git diff --stat ${from ?? trunk}...${opts.tip!.slice(0, 7)} in ${repo}`);
   // Its merge list starts there too: slices merged before the go already have it (RISA-3099).
@@ -380,6 +383,7 @@ function codePart(opts: Opts, config: Record<string, any>) {
     round: Number(opts.round) as 1 | 2 | 3,
     diffStat,
     from,
+    fromBlockers: reviewed?.verdict === "blockers",
     mergeSubjects,
     hot,
     rerun,
@@ -423,13 +427,14 @@ function brief(argv: string[]) {
   }
   // The configured project's rules (RISA_CONFIG, else the repo's risa.json).
   const { config, root } = loadConfig();
-  const code = rest[0] === "code" ? codePart(opts, config) : undefined;
+  // A code review's slice or part sections are the reviewed tip's (a repo topic's plan amended on its branch).
+  const planText = rest[0] === "code" && opts.topic ? planOf(opts.topic, "plan", opts.tip) : null;
+  const code = rest[0] === "code" ? codePart(opts, config, planText) : undefined;
   const plan =
     (rest[0] === "plan" || rest[0] === "code") && opts.topic
       ? {
           topic: opts.topic,
-          // A code review's slice sections are the reviewed tip's (a repo topic's plan amended on its branch).
-          text: rest[0] === "code" ? planOf(opts.topic, "plan", opts.tip) : null,
+          text: planText,
           prd: prdHere(opts.topic, config) ?? planOf(opts.topic, "prd"),
           parts: rest[0] === "plan" && isBuilder(opts.topic),
         }

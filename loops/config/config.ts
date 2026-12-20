@@ -304,6 +304,12 @@ export const SHAPE: [string, string][] = [
   ["hooks.quarantineCheck", "command?"],
   // How to try a landing and what the main checkout needs after one (landing/ready.sh, landing/land.sh).
   ["hooks.landing", "command?"],
+  // A builder's landing (landing/check-and-land.ts), each called with the worktree's path and the
+  // trunk: landPrepare may change the branch after the sync, before the migration and static
+  // checks, and what it changed is committed; landCheck runs beside the checks and changes
+  // nothing. Non-zero stops the landing.
+  ["hooks.landPrepare", "command?"],
+  ["hooks.landCheck", "command?"],
   // A ship's phases, each called with the version (ship.ts): its checks, its steps, its smoke test, who it tells.
   ["hooks.shipCheck", "command?"],
   ["hooks.ship", "command?"],

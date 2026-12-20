@@ -1,0 +1,201 @@
+// The GitHub tests as one call (ci-check.ts), against a fake git and gh (the Io the ci/ tests
+// use): which run it reads, joins or asks for, and what a verdict passes or blocks. Nothing here
+// reaches a real one.
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { branchKinds } from "../config/config.ts";
+import { ciCheck } from "./ci-check.ts";
+
+const TIP = "a".repeat(40);
+const DEV = "d".repeat(40);
+const ONE = { job: "unit", file: "loops/one.test.mjs", name: "adds", message: "expected 2, got 3" };
+const TWO = { job: "unit", file: "loops/two.test.mjs", name: "removes" };
+
+const verdict = ({ commit = TIP, kind = "green", tests = [], ...more } = {}) => ({
+  ...{ version: 1, commit, target: commit, runId: "1", tier: "unit", ranTier: "unit", kind },
+  ...{ narrowed: false, flaky: [], quarantined: [], quarantineList: [], infra: { jobs: [] } },
+  failed: {
+    ...{ jobs: [...new Set(tests.map((t) => t.job))], files: [...new Set(tests.map((t) => t.file))] },
+    ...{ tests, truncated: false, unnamedJobs: [] },
+  },
+  brake: { jobs: [], tests: [], files: [] },
+  ...more,
+});
+/** A run of the tip's on its ci/ ref. */
+const run = (more = {}) => ({
+  ...{ databaseId: 1, headSha: TIP, headBranch: "ci/unit/prd-t", workflowName: "CI", attempt: 1 },
+  ...{ status: "completed", conclusion: "success", createdAt: "2026-12-01T10:00:00Z" },
+  ...more,
+});
+
+/**
+ * A fake GitHub: RUNS are the tip's, VERDICTS a run's by its id, one an attempt; TRUNK the verdict
+ * of the trunk's own run on its tip, which blame compares with. A pushed ci/ ref starts run 9.
+ */
+function world({ runs = [], verdicts = {}, trunk = verdict({ commit: DEV }) } = {}) {
+  const calls = [];
+  const attempts = {};
+  const all = [...runs, run({ databaseId: 5, headSha: DEV, headBranch: branchKinds().trunk })];
+  let clock = 0;
+  const list = (args) => {
+    const at = args.indexOf("--commit");
+    const on = args.indexOf("--branch");
+    return all.filter(
+      (r) => (at < 0 || r.headSha === args[at + 1]) && (on < 0 || r.headBranch === args[on + 1]),
+    );
+  };
+  const verdictOf = (id) => {
+    if (id === 5) return trunk;
+    const own = [verdicts[id] ?? null].flat();
+    return own[Math.min(attempts[id] ?? 0, own.length - 1)];
+  };
+  return {
+    calls,
+    io: {
+      git(args) {
+        calls.push(args.join(" "));
+        const said = {
+          fetch: "",
+          "rev-parse": DEV,
+          "cat-file": "",
+          diff: `${ONE.file}\n${TWO.file}`,
+          log: "",
+          "ls-remote": runs.some((r) => r.status !== "completed") ? `${TIP}\tx` : "",
+          push: "",
+        }[args[0]];
+        if (args[0] === "push" && args.at(-1).startsWith(TIP)) all.push(run({ databaseId: 9 }));
+        return { ok: said !== undefined, out: said ?? "" };
+      },
+      gh(args) {
+        calls.push(args.join(" "));
+        const id = Number(args[2]);
+        if (args[1] === "list") return { ok: true, out: JSON.stringify(list(args)) };
+        if (args[1] === "rerun") attempts[id] = (attempts[id] ?? 0) + 1;
+        if (args[1] === "view") {
+          const state = { status: "completed", conclusion: "success", attempt: 1 + (attempts[id] ?? 0) };
+          return { ok: true, out: JSON.stringify(state) };
+        }
+        if (args[1] === "download") {
+          const v = verdictOf(id);
+          if (!v) return { ok: false, out: "" };
+          writeFileSync(join(args[args.indexOf("--dir") + 1], "verdict.json"), JSON.stringify(v));
+        }
+        return { ok: ["rerun", "download"].includes(args[1]) || args[0] === "api", out: "" };
+      },
+      sleep: async (ms) => void (clock += ms),
+      now: () => clock,
+      log: () => {},
+      pollMs: 1000,
+      fileFindings: (findings) => ({
+        ...{ filed: findings.map((f, i) => ({ key: f.key, id: `B-${900 + i}`, created: true })) },
+        ...{ removed: [], pushed: null },
+      }),
+      board: () => ({ list: () => [], post: () => {}, withdraw: () => {} }),
+    },
+  };
+}
+const check = (w, more = {}) =>
+  ciCheck({ branch: "prd/t", tip: TIP, tier: "unit", noWorkflow: false, waitMin: 30, ...more }, w.io);
+const asked = (w) => w.calls.filter((c) => c.startsWith("push") && c.includes(`${TIP}:refs/heads/ci/`));
+
+describe("which run it reads", () => {
+  it("a finished green verdict on the tip starts none", async () => {
+    const w = world({ runs: [run()], verdicts: { 1: verdict() } });
+    expect(await check(w)).toMatchObject({ result: "passed", findings: [] });
+    expect(asked(w)).toEqual([]);
+  });
+
+  it("a run still going is joined", async () => {
+    const w = world({ runs: [run({ status: "in_progress" })], verdicts: { 1: verdict() } });
+    expect(await check(w)).toMatchObject({ result: "passed" });
+    expect(asked(w)).toEqual([]);
+    expect(w.calls.some((c) => c.startsWith("run view 1 "))).toBe(true);
+  });
+
+  it("with neither, one is asked for", async () => {
+    const w = world({ verdicts: { 9: verdict({ runId: "9" }) } });
+    expect(await check(w)).toMatchObject({ result: "passed" });
+    expect(asked(w)).toHaveLength(1);
+  });
+
+  it.each([
+    ["a project with no workflow", { noWorkflow: true }],
+    ["a docs-only branch", { tier: "none" }],
+  ])("%s asks for none and passes", async (_, more) => {
+    const w = world();
+    expect(await check(w, more)).toMatchObject({ result: "passed" });
+    expect(w.calls).toEqual([]);
+  });
+});
+
+describe("what a verdict blocks", () => {
+  const red = (more = {}, trunk) =>
+    world({ runs: [run()], verdicts: { 1: verdict({ kind: "file", ...more }) }, trunk });
+
+  it("the branch's failures come with their messages, the trunk's are listed apart", async () => {
+    const trunk = verdict({ commit: DEV, kind: "file", tests: [TWO] });
+    const a = await check(red({ tests: [ONE, TWO] }, trunk));
+    expect(a.result).toBe("failed");
+    expect(a.findings).toEqual([{ where: ONE.file, what: "adds: expected 2, got 3" }]);
+    expect(a.others.map((f) => f.where)).toEqual([TWO.file]);
+  });
+
+  it("failures that are all the trunk's pass, but for one on the brake list", async () => {
+    const trunk = verdict({ commit: DEV, kind: "file", tests: [TWO] });
+    expect(await check(red({ tests: [TWO] }, trunk))).toMatchObject({ result: "passed", findings: [] });
+    const brake = { jobs: [], tests: [], files: [TWO.file] };
+    const a = await check(red({ kind: "brake", tests: [TWO], brake }, trunk));
+    expect(a).toMatchObject({ result: "failed", findings: [{ where: TWO.file }] });
+  });
+
+  it("a list cut short says so beside the failures it has", async () => {
+    const failed = { jobs: ["unit"], files: [ONE.file], tests: [ONE], truncated: true, unnamedJobs: [] };
+    const a = await check(red({ failed }));
+    expect(a.result).toBe("failed");
+    expect(a.findings.map((f) => f.where)).toEqual([ONE.file, "the run"]);
+  });
+
+  it("a flake passes, named", async () => {
+    const a = await check(
+      world({ runs: [run()], verdicts: { 1: verdict({ kind: "flake", flaky: [ONE] }) } }),
+    );
+    expect(a).toMatchObject({ result: "passed", others: [{ where: ONE.file }] });
+  });
+});
+
+describe("a runner fault", () => {
+  const reruns = (w) => w.calls.filter((c) => c.startsWith("run rerun"));
+  const dead = verdict({ kind: "infra", infra: { jobs: ["unit (1)"] } });
+  // A test of a file the branch left alone timed out in a shard the verdict calls starved.
+  const slow = { job: "unit", file: "loops/slow.test.mjs", name: "waits" };
+  const starved = verdict({
+    kind: "file",
+    tests: [{ ...slow, message: "Test timed out in 5000ms" }],
+    starved: [{ speed: 4, files: [slow.file] }],
+  });
+
+  it.each([
+    ["a run that died", dead],
+    ["only starved failures", starved],
+  ])("%s is rerun once and passes on the rerun's green", async (_, first) => {
+    const w = world({ runs: [run()], verdicts: { 1: [first, verdict()] } });
+    expect(await check(w)).toMatchObject({ result: "passed" });
+    expect(reruns(w)).toHaveLength(1);
+  });
+
+  it.each([
+    ["a run that died", dead],
+    ["only starved failures", starved],
+  ])("%s again is no pass", async (_, first) => {
+    const w = world({ runs: [run()], verdicts: { 1: first } });
+    expect(await check(w)).toMatchObject({ result: "not-run", findings: [] });
+    expect(reruns(w)).toHaveLength(1);
+  });
+
+  it("a verdict that can't be read is no pass", async () => {
+    const odd = world({ runs: [run()], verdicts: { 1: verdict({ kind: "purple" }) } });
+    expect(await check(odd)).toMatchObject({ result: "not-run" });
+    expect(await check(world())).toMatchObject({ result: "not-run" }); // the run it asked for left none
+  });
+});

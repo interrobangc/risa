@@ -20,6 +20,7 @@ import { scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import {
+  BACKLOG,
   PRD,
   SAMPLE,
   TRUNK,
@@ -39,7 +40,7 @@ import {
  * A check that reached its plan: MODE (full, quick, slice), BASE its marker, WHY, in worktree WT
  * (t or t-1), the plan run from FROM (default: the worktree); TOOLING the tooling's test files
  * (none: the tooling stays out); PLAN_ONLY: it stopped after the plan.
- * @typedef {{ mode: string, base: string, why?: string, wt?: string, from?: string, tooling?: string[], planOnly?: boolean }} Ran
+ * @typedef {{ mode: string, base: string, why?: string, wt?: string, from?: string, branch?: string, tooling?: string[], planOnly?: boolean }} Ran
  * What a case does: its exit code; the check it ran; the times summary's arguments; the record
  * file in the worktree after (null: none); variables every start was given.
  * @typedef {{ code: number, ran?: Ran, times?: { from: string, args: string[] }, record?: string | null, env?: Record<string, string> }} Want
@@ -67,6 +68,28 @@ const rerunScript = (/** @type {boolean} */ due) => (/** @type {Project} */ f) =
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, "2026-12-08T10:00:00Z\n2026-12-08T11:00:00Z\n");
 };
+
+/**
+ * The real reader of a topic's row (sessions/builder-topic.ts), topic t's row with FLAGS, and a CI
+ * workflow on the trunk when CI.
+ */
+const registry = (/** @type {string} */ flags, /** @type {boolean} */ ci) => (/** @type {string} */ repo) => {
+  copyLoops(repo, { roots: ["loops/sessions/builder-topic.ts"] });
+  writeFileSync(
+    join(repo, BACKLOG),
+    `# Backlog\n\n${SAMPLE.backlog.prdsHeading}\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n| \`t\` | ${flags} | — | — | notes |\n\n## Items\n`,
+  );
+  if (ci) {
+    mkdirSync(join(repo, ".github/workflows"), { recursive: true });
+    writeFileSync(join(repo, ".github/workflows/ci.yml"), "name: CI\n");
+  }
+  git(repo, "add", "-A");
+  git(repo, "commit", "-qm", "chore: the registry");
+  git(join(repo, ".loops/t"), "rebase", "-q", TRUNK);
+};
+const BUILDERS = registry("builder", true);
+const BUILDERS_NO_CI = registry("builder", false);
+const ORCHESTRATED = registry("—", true);
 
 /** @type {CheckCase[]} */
 const CHECK = [
@@ -242,6 +265,59 @@ const CHECK = [
     after: inSlice,
   },
   {
+    name: "full, on a builder's topic",
+    want: { code: 1, record: null },
+    args: ["check"],
+    at: "wt",
+    base: BUILDERS,
+    after: inWt,
+  },
+  {
+    name: "full, on a builder's topic, by the user's word",
+    want: { code: 0, ran: full, record: "<topic> full" },
+    args: ["check", "--by-user", "run it all here"],
+    at: "wt",
+    base: BUILDERS,
+    after: inWt,
+  },
+  {
+    name: "quick, on a builder's topic",
+    want: { code: 0, ran: quick, record: "<topic> quick <trunk> a why" },
+    args: ["check", "--quick", "a why"],
+    at: "wt",
+    base: BUILDERS,
+    after: inWt,
+  },
+  {
+    name: "full, on a builder's topic with no CI workflow",
+    want: { code: 0, ran: full, record: "<topic> full" },
+    args: ["check"],
+    at: "wt",
+    base: BUILDERS_NO_CI,
+    after: inWt,
+  },
+  {
+    name: "full, on an orchestrator's topic with a CI workflow",
+    want: { code: 0, ran: full, record: "<topic> full" },
+    args: ["check"],
+    at: "wt",
+    base: ORCHESTRATED,
+    after: inWt,
+  },
+  {
+    name: "full, on a hotfix in a project with builders",
+    want: {
+      code: 0,
+      ran: { ...full, branch: `${SAMPLE.branches.prefixes.hotfix}h` },
+      record: "<topic> full",
+    },
+    args: ["check"],
+    at: "wt",
+    base: BUILDERS,
+    setup: (f) => git(f.wt, "checkout", "-q", "-b", `${SAMPLE.branches.prefixes.hotfix}h`),
+    after: inWt,
+  },
+  {
     name: "the plan failing",
     want: { code: 1, ran: { ...full, planOnly: true }, record: null },
     args: ["check"],
@@ -285,7 +361,7 @@ const CHECK = [
 function expected(/** @type {Ran} */ r) {
   const wt = r.wt ?? "t";
   const dir = `repo/.loops/${wt}`;
-  const branch = wt === "t" ? `${PRD}t` : `${SAMPLE.branches.prefixes.slice}t/1`;
+  const branch = r.branch ? r.branch : wt === "t" ? `${PRD}t` : `${SAMPLE.branches.prefixes.slice}t/1`;
   const hook = [r.mode, r.base, r.tooling ? "1" : "0", ...(r.tooling ?? [])];
   const plan = [
     [
@@ -417,6 +493,7 @@ describe("check's refused arguments", () => {
       ["--bogus"],
       ["--quick"],
       ["--quick", "--force"],
+      ["--by-user"],
     ])
       expect(run("check", args, h, start), args.join(" ")).toBe(1);
   });
