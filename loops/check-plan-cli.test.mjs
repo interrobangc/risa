@@ -415,6 +415,23 @@ describe("check-plan.mjs --propose --branch, the wave cap's gather", () => {
         "server code (api/d.ts)",
       ]);
 
+      // A wave changing a browser check runs it, past the cap; one deleting it doesn't (RISA-4738).
+      const CHECK = "e2e/a.spec.mjs";
+      git("checkout", "-qb", "prd/checks");
+      const planned = { "plans/checks-plan.md": planWith("planned") };
+      const spec = commit({ ...planned, [CHECK]: "export {};\n", "e2e/fixtures.mjs": "export {};\n" });
+      const ran = ["candidate", `a changed browser check (${CHECK})`];
+      expect(propose(spec, "prd/checks")).toEqual(ran);
+      expect(propose(spec, "hotfix/checks")).toEqual(ran);
+      git("checkout", "-q", "main");
+      git("merge", "-q", "--no-ff", "-m", "land", "prd/checks");
+      git("checkout", "-q", "prd/checks");
+      const gone = commit({ [CHECK]: null });
+      expect(propose(gone, "prd/checks")).toEqual(["integration", `the browser harness (${CHECK})`]);
+      git("checkout", "-q", "main");
+      git("reset", "-q", "--hard", "HEAD^");
+      git("checkout", "-q", "prd/wave");
+
       // A full wave with a slice left is capped.
       const over = commit({ [PLAN]: planWith("planned"), "lib/c.mjs": "export {};\n" });
       expect(propose(over, "prd/wave")).toEqual([

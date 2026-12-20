@@ -70,6 +70,7 @@ A topic wave's code is reviewed before its tests, once its slices are merged. No
 - `land` and `pr` wait for the tier's CI verdict. Tier none (docs, tooling) runs the tooling tests instead (`land` does, queued) unless `toolingTier` names a tier.
 - A sync sharing no file from a green trunk tip keeps the verdict. `land` syncs a drift, even mid-wait (CI retests).
 - `waveTier` caps a wave but the PRD's last (its highest), lifted to a working-tree importer's tier.
+- A changed browser check proposes the tier that runs it, past `waveTier`.
 - A lower tier than the proposal needs `--why "<reason>"`.
 
 ## Sync and show
