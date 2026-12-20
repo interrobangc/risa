@@ -74,6 +74,9 @@
 // `codexReview` (optional, top level; RISA-4567): `{ "topic": false, "fixTopic": true, "hotfix": true }`,
 // which PR types ask for a Codex review, each on when left out; a project's own `codexReview`
 // wins, type by type (landing/codex-types.ts). The same caveat as hub's.
+// `builder` (optional, top level; RISA-4691): `{ "default": false }`, whether new topics and fix
+// topics get a builder, on when left out; a project's own `builder.default` wins
+// (sessions/builder-default.ts). The same caveat as hub's.
 //
 // The work switch. No machine config: on everywhere (today's behaviour). With one:
 // the repo's `work`, else off for the tool's own repo (its risa.json says
@@ -380,6 +383,18 @@ function codexReviewProblems(v: unknown): string[] {
   );
 }
 
+/** The problems with the `builder` value, one line per field. */
+function builderProblems(v: unknown): string[] {
+  if (!isObject(v)) return ['builder: must be an object ({ "default": false })'];
+  return Object.entries(v).flatMap(([key, on]) =>
+    key !== "default"
+      ? [`builder.${key}: unknown key (only default)`]
+      : typeof on !== "boolean"
+        ? ["builder.default: must be true or false"]
+        : [],
+  );
+}
+
 const ACCOUNT_NAME = /^[A-Za-z0-9_-]+$/;
 const ACCOUNT_SHAPE = "{ name, dir }";
 
@@ -426,6 +441,7 @@ export function machineProblems(top: unknown): string[] {
         "sessions",
         "agents",
         "codexReview",
+        "builder",
         "followReleases",
         "accountMode",
         "install",
@@ -455,6 +471,7 @@ export function machineProblems(top: unknown): string[] {
   if ("sessions" in top) problems.push(...sessionsProblems(top.sessions));
   if ("agents" in top) problems.push(...agentsProblems(top.agents));
   if ("codexReview" in top) problems.push(...codexReviewProblems(top.codexReview));
+  if ("builder" in top) problems.push(...builderProblems(top.builder));
   if (
     "headless" in top &&
     !(
@@ -548,6 +565,7 @@ export type Machine = {
   sessions?: { permissionMode?: string; inboxModel?: string; landerModel?: string; tenderTools?: string };
   agents?: Partial<Record<AgentRole, { cli: AgentCli; model?: string; effort?: CodexEffort }>>;
   codexReview?: Partial<Record<CodexReviewType, boolean>>;
+  builder?: { default?: boolean };
 };
 
 /**
@@ -590,6 +608,7 @@ export function loadMachineConfig({
     ...("sessions" in raw ? { sessions: raw.sessions } : {}),
     ...("agents" in raw ? { agents: raw.agents } : {}),
     ...("codexReview" in raw ? { codexReview: raw.codexReview } : {}),
+    ...("builder" in raw ? { builder: raw.builder } : {}),
     ...("followReleases" in raw ? { followReleases: raw.followReleases } : {}),
     ...("accountMode" in raw ? { accountMode: raw.accountMode } : {}),
     ...("install" in raw ? { install: raw.install } : {}),

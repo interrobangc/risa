@@ -26,6 +26,7 @@
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
+  cpSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -858,7 +859,8 @@ Which PRDs exist.
       expect(readFileSync(join(wt, "plans/s-plan.md"), "utf8")).toBe(STORE_PLAN);
       expect(readFileSync(join(wt, "plans/s-prd.md"), "utf8")).toBe(STORE_PRD);
       expect(git(wt, "status", "--porcelain")).toBe("");
-      expect(row("s").flags).toContain("draft");
+      // Not builder: its stored plan has slices (RISA-4691).
+      expect(row("s").flags).toEqual(["draft"]);
       first = stamp("s");
     });
 
@@ -920,5 +922,71 @@ Which PRDs exist.
       expect(row("steady").flags).toEqual(["standing"]);
       expect(existsSync(join(skeptic(), "plan-start-steady"))).toBe(false);
     });
+
+    it("marks a new topic's row builder, with nothing set, and its prompt asks for parts (RISA-4691)", () => {
+      const r = newSh(["plan", "lamp"], own());
+      expect(r.status, r.out).toBe(0);
+      expect(row("lamp").flags).toEqual(["draft", "builder"]);
+      // The prompt's words, which the tool repo's copy of loops/ leaves out.
+      cpSync(join(import.meta.dirname, "../prompts"), join(main, "loops/prompts"), {
+        recursive: true,
+        filter: (src) => !src.includes(".test."),
+      });
+      const prompt = runNewSh(main, { ...env, ...own() }, ["plan", "lamp"], "loops/prompt.sh");
+      expect(prompt.status, prompt.out).toBe(0);
+      expect(prompt.stdout).toContain("A builder topic's plan");
+    });
+
+    it("leaves a topic marked slices, and any with the setting off (RISA-4691)", () => {
+      setRows("add", "shade", "flags=slices");
+      const kept = newSh(["plan", "shade"], own());
+      expect(kept.status, kept.out).toBe(0);
+      expect(row("shade").flags).toEqual(["slices", "draft"]);
+      const off = join(root, "machine-off.json");
+      writeFileSync(off, JSON.stringify({ repos: [], builder: { default: false } }));
+      const r = newSh(["plan", "bulb"], { ...own(), RISA_MACHINE_CONFIG: off });
+      expect(r.status, r.out).toBe(0);
+      expect(row("bulb").flags).toEqual(["draft"]);
+    });
+  });
+
+  const setRows = (...args) => {
+    const r = inWt(main, "backlog/backlog.mjs", "prd", ...args);
+    expect(r.status, r.stderr).toBe(0);
+  };
+
+  const flagsOf = (topic) =>
+    JSON.parse(inWt(main, "backlog/backlog.mjs", "prd", "show", topic, "--json").stdout).flags;
+
+  it("marks a standing topic's row builder as its worktree opens (RISA-4691)", () => {
+    setRows("add", "fixes-lamp", "flags=standing");
+    const fresh = newSh(["--no-stack", "prd", "fixes-lamp"]);
+    expect(fresh.status, fresh.out).toBe(0);
+    expect(flagsOf("fixes-lamp")).toEqual(["standing", "builder"]);
+  });
+
+  it("leaves a standing topic whose branch holds unlanded code (RISA-4691)", () => {
+    setRows("add", "fixes-shade", "flags=standing");
+    planBranch("prd/fixes-shade", "other"); // a commit of its own, never landed
+    const held = newSh(["--no-stack", "prd", "fixes-shade"]);
+    expect(held.status, held.out).toBe(0);
+    expect(flagsOf("fixes-shade")).toEqual(["standing"]);
+  });
+
+  it("marks nothing and says so when the plan can't be pulled, and still opens (RISA-4691)", () => {
+    setRows("add", "fixes-m", "flags=standing");
+    // plans is a file on this base: the store's plan has no folder to go in, so its pull fails.
+    const tmp = join(root, "tmp-plans-file");
+    git(main, "worktree", "add", "-q", "-b", "plans-file", tmp, "dev");
+    rmSync(join(tmp, "plans"), { recursive: true, force: true });
+    writeFileSync(join(tmp, "plans"), "not a folder\n");
+    git(tmp, "add", "-A");
+    git(tmp, "commit", "-q", "--no-verify", "-m", "docs: no plans folder");
+    git(main, "worktree", "remove", "--force", tmp);
+    const r = newSh(["--no-stack", "--base", "plans-file", "prd", "fixes-m"]);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain("Warning: plans pull fixes-m failed:");
+    expect(r.out).toContain("isn't marked builder");
+    expect(flagsOf("fixes-m")).toEqual(["standing"]);
   });
 });

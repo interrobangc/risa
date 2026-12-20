@@ -351,7 +351,7 @@ describe("findings", () => {
 
   it("finds an After topic with no row, and an unknown flag", () => {
     expect(problems([row("a", { after: ["ghost"], flags: ["paused"] })])).toEqual([
-      'a: has an unknown flag "paused" (flags: hold, done, standing, alone, plan-skeptic-fable, code-skeptic-fable, skeptic-fable, design-fable, replan, draft, lander, no-card-wait, builder)',
+      'a: has an unknown flag "paused" (flags: hold, done, standing, alone, plan-skeptic-fable, code-skeptic-fable, skeptic-fable, design-fable, replan, draft, lander, no-card-wait, builder, slices)',
       'a: comes after "ghost", which has no row in the PRD table',
     ]);
   });
@@ -493,5 +493,17 @@ describe("the builder flag (RISA-4686)", () => {
     const fixes = row("fixes-lamp", { flags: ["standing", "builder"] });
     expect(() => reg.setRow(fixes, ["flags+=lander"])).toThrow(reg.BUILDER_LANDER);
     expect(reg.setRow(lander, ["flags-=lander", "flags+=builder"]).flags).toEqual(["standing", "builder"]);
+  });
+});
+
+describe("the slices flag (RISA-4691)", () => {
+  it("is refused beside builder, whichever comes second, and swaps with it in one call", () => {
+    const sliced = reg.setRow(row("lamp", { flags: [] }), ["flags+=slices"]);
+    expect(sliced.flags).toEqual(["slices"]);
+    expect(() => reg.setRow(sliced, ["flags+=builder"])).toThrow(reg.BUILDER_SLICES);
+    const built = row("lamp", { flags: ["builder"] });
+    expect(() => reg.setRow(built, ["flags+=slices"])).toThrow(reg.BUILDER_SLICES);
+    expect(reg.setRow(built, ["flags-=builder", "flags+=slices"]).flags).toEqual(["slices"]);
+    expect(reg.setRow(sliced, ["flags+=builder", "flags-=slices"]).flags).toEqual(["builder"]);
   });
 });
