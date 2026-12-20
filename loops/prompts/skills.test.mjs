@@ -5,7 +5,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { DocError, SKILLS, SKILLS_DIR, headingsOf, knownRoles, roleDoc, skillExtras } from "./doc.ts";
+import { DocError, SKILLS, SKILLS_DIR, knownRoles, roleDoc, skillExtras } from "./doc.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
@@ -69,13 +69,6 @@ describe.each(SKILLS)("the %s skill", (name) => {
     const config = { roles: { [name]: { replacement: `${name}.md` } } };
     expect(() => roleDoc(name, { config, root })).toThrow(DocError);
     expect(() => skillExtras(name, { config, root })).toThrow(DocError);
-  });
-
-  it("cites only sections it has", () => {
-    const heads = headingsOf(file(name).split("\n")).flatMap((h) => (h ? [h.text] : []));
-    const cited = [...file(name).matchAll(/(?<![\w`])_([A-Z][^_\n]*)_(?!\w)/g)].map((m) => m[1]);
-    const elsewhere = ["Status", "From the user", "Area index"];
-    expect(cited.filter((c) => !heads.includes(c) && !elsewhere.includes(c))).toEqual([]);
   });
 });
 

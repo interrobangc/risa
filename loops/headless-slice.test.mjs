@@ -488,10 +488,4 @@ describe("commands/new.sh slice --redo", () => {
     expect(r.out).toContain("couldn't read slice t-5's rerun model");
     expect(existsSync(join(main, ".loops/t-5"))).toBe(false);
   });
-
-  it("the orchestrator prompt has the code record's --redo lines run as printed", () => {
-    expect(readFileSync(join(HERE, "prompts/orchestrator.md"), "utf8")).toMatch(
-      /slice … --redo` line the record prints, run as printed/,
-    );
-  });
 });

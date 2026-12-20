@@ -17,7 +17,7 @@ The steps that take finished work into the trunk. `risa land` is the guard: it r
 
 1. **The CI tier**, with no local quick check first: `risa tier` proposes it, `risa ci run <tier> --wait` runs it. Tier none (docs or tooling only): just the tooling tests (_The check gate_).
 2. **PR or local?** Ask-first asks the user, whose word to run it through answers it. Run-through picks `--local` for a docs or tooling-only fix or a one-file fix with green CI, else `--pr`.
-3. **A PR:** `risa pr hotfix/<name>`, then `risa review hotfix/<name> --wait`: each finding is fixed or filed, then `--again` until clean. Out of credits, or off in `codexReview` (exit 4): the code skeptic's go on the tip (`risa prompt skeptic code`, run and recorded as _The code review_ says), then land with `--no-review`; a land skeptic's go does not stand in for it.
+3. **A PR:** `risa pr hotfix/<name>`, then `risa review hotfix/<name> --wait`: each finding is fixed or filed, then `--again` until clean. Out of credits, or off in `codexReview` (exit 4): the code skeptic's go on the tip (`risa prompt skeptic code`, run and recorded as _The code review_ says, with `hotfix-<name>` as its `<topic>` and `git diff <trunk>...hotfix/<name>` as its diff), then land with `--no-review`; a land skeptic's go does not stand in for it.
 4. **Land:** `risa land hotfix/<name> --pr` or `--local`, with `-m "fix(<area>): …"`.
 5. **Mark the item done**, if there is one: `risa backlog done <id>`, never by an edit on the branch. Then `risa rm hotfix-<name>`.
 
@@ -28,7 +28,7 @@ The steps that take finished work into the trunk. `risa land` is the guard: it r
 A topic wave's code is reviewed before its tests, once its slices are merged. No review for a diff that is only Markdown and a `ci/test-times.json` refresh, or either alone.
 
 1. **The diff:** write `git diff <trunk>...prd/<topic>` to a file outside the worktree. On round 1, when the topic's newest code record in `risa skeptic list --topic <topic>` whose tip this tip descends from is a `go` not yet on the trunk, write `git diff <that go's tip>...prd/<topic>` instead: the code up to it has its go, and the brief names it.
-2. **The evidence file** names that diff file, with at most 10 `hint: <file:line> <why>` lines where you would look first.
+2. **The evidence file** names that diff file (and, for a hotfix, holds its card or its item's text: the brief finds neither), with at most 10 `hint: <file:line> <why>` lines where you would look first.
 3. **The brief:** `risa prompt skeptic code --topic <topic> --tip <tip> --round <n> --evidence <file>`. Run it as _Running a skeptic_ says, on the `risa-code-skeptic` agent.
 4. **Record it:** `risa skeptic record --kind code --topic <topic> --tip <tip> --round <n> --verdict go|blockers --why "<its why line>" --findings <its answer file>`.
 

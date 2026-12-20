@@ -13,7 +13,7 @@ Every check runs through Risa, never by the bare command: `risa check` and `risa
 
 - **A slice, before its hand-off:** `risa check --quick "slice hand-off"` (a fix request's: `"slice fix"`). On a slice branch that is the slice check: typecheck, lint, format, then the test files your slice's `Check:` field names (in a project whose config names no `testFile` command: every unit test, and only the integration and component test files you added or edited), and the tooling tests when you change the tooling. Run no other component test or browser check: the orchestrator runs the rest and sends you what breaks.
 - **A hotfix, while fixing:** the tests it changes or covers, the typecheck, the lint and the formatter. Its landing's CI tier is the rest, with no local quick check first.
-- **The whole check:** `risa check`, when one session built the whole piece, before its landing. Once, on the commit you mean to land: it holds a lease for many minutes.
+- **The whole check:** `risa check`, only when your brief or the user asks for it. Once, on the commit you mean to land: it holds a lease for many minutes.
 - **A wave, between merges:** none. The wave's CI run is the gate (`risa:landing`).
 
 ## Run it and wait
@@ -36,7 +36,7 @@ For a project that has them (`risa browser --help`):
 
 - `risa browser <check>` runs one; `--changed --base <trunk>` runs what the diff needs (`--list` names them); `--suite` runs the lean end-to-end set.
 - They need a stack: `risa stack up` first in a worktree without one, and tell your orchestrator.
-- **At a landing:** a wave that changes screens or flows runs what `--changed` names before it lands; run none on a wave that changes neither. A slice runs only a check it wrote or edited.
+- **At a landing:** a wave that changes screens or flows runs what `--changed` names before it lands; run none on a wave that changes neither. A slice runs none.
 - A pass on the automatic retry is a flake, not a failure: file it. Any other failure is real: no rerun by hand.
 
 ## Load tests
