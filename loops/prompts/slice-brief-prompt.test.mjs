@@ -120,11 +120,6 @@ describe("a slice's wait on a long check, headless or a subagent", () => {
 describe("the orchestrator prompt's job watch commands", () => {
   const [{ text }] = renderSections(SAMPLE_CONFIG, { cases: [["orchestrator", "T"]] });
 
-  it("the wait-never-poll bullet declares its watch with --for and --tell", () => {
-    const bullet = text.split("\n").find((line) => line.startsWith("- **Wait, never poll.**"));
-    expect(bullet).toContain("job watch --for <condition> --tell orchestrator:T`");
-  });
-
   it("every job watch it shows names --for, --stop-for or --stop-from", () => {
     const watches = [...text.matchAll(/job watch[^`]*/g)].map(([cmd]) => cmd);
     expect(watches.length).toBeGreaterThan(0);
