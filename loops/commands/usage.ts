@@ -487,7 +487,7 @@ export function usage(n: Names): string {
                               branch). On a ${n.prdPrefix} or ${n.hotfixPrefix} branch it adds the integration tests related to
                               the diff since the last full pass. It stays quick: what the diff needs beyond it
                               is the landing's CI tier (\`tier\`); the tooling tests join when the diff touches the tooling
-                              (docs and tooling-only changes need neither: prd doc orchestrator "The check gate")
+                              (docs and tooling-only changes need neither: prd doc landing "The check gate")
     status-trim [topic] [--dry-run] [--next]   keep the plan's _Status_ short (after each landing): move the
                               hand-offs but the latest, and a fixes plan's landed waves (their paragraphs and
                               table rows), to plans/<topic>-history.md, newest first; --next: the next slice number

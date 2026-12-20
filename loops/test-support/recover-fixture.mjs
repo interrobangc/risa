@@ -74,6 +74,9 @@ echo "sleep $*" >> "$FAKE_LOG"
   claude: `#!/usr/bin/env bash
 [[ $1 != --version ]] || { echo "${MIN_CLAUDE} (Claude Code)"; exit 0; }
 if [[ $1 == --settings ]]; then printf '%s\\n' "$2" > "$FAKE_STATE/agent-settings"; shift 2; fi
+# The skills' folder and their allow rule (RISA-4683), dropped before the rest too.
+if [[ $1 == --plugin-dir ]]; then shift 2; fi
+if [[ $1 == --allowedTools=* ]]; then shift; fi
 if [[ $1 == --permission-mode ]]; then
   [[ $2 == auto ]] || { echo "claude: permission mode $2, not auto" >> "$FAKE_LOG"; exit 1; }
   shift 2

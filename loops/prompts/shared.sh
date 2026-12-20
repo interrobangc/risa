@@ -187,6 +187,8 @@ fill topic "${2:-<topic>}"
 #   job-wait-line  the wait a declared watch prints (backlog, orchestrator)
 #   ask-live       asking while attended and a go-between is live (orchestrator, plan); it
 #                  needs topic filled
+#   skills         Risa's skills and when to open each (loops/plugin, RISA-4683): the steps of a
+#                  check, a landing and a hand-off live there, not here (hotfix, orchestrator, slice)
 #   to-slice       how a fix request reaches a slice's agent: a subagent has no mailbox, a
 #                  headless slice has (orchestrator)
 #   continue-wait  a --continue prompt takes a slice slot first and waits for one while the

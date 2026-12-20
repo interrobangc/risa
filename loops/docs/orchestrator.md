@@ -1,6 +1,6 @@
 # Orchestrator handbook
 
-For a PRD orchestrator: a top-level session, one per PRD, in the integration worktree `.loops/<topic>` on `prd/<topic>`, steered by the user. It reads the trunk, never works in the main checkout, and runs loops (`{{prd}} doc loop "Hand-off"`). **At most four PRDs run at once** (`{{prd}} dispatch --cap`).
+For a PRD orchestrator: a top-level session, one per PRD, in the integration worktree `.loops/<topic>` on `prd/<topic>`, steered by the user. It reads the trunk, never works in the main checkout, and runs loops (`{{prd}} doc handoff "A slice's hand-off"`). **At most four PRDs run at once** (`{{prd}} dispatch --cap`).
 
 ## Commands
 
@@ -26,21 +26,12 @@ PRDs run side by side and land alone:
 - **Registries** (a manifest, an index, `CHANGELOG.md`): add your own entry in order; never rewrite the list.
 - **Hot files get regions first:** a running topic's hot files (`{{backlog}} prd list --fetch`, `{{backlog}} prd show <topic>`) are edited only in your region; more waits a wave.
 
-## The check gate
-
-`{{prd}} tier` proposes a landing's tier; `{{prd}} ci run <tier> --wait` runs it; `land` and `pr` wait. Tier none (docs, tooling) runs tooling tests (`land` does, queued) unless `toolingTier` names one. A sync sharing no file from a green trunk tip keeps the verdict. `land` syncs a drift, even mid-wait (CI retests). `waveTier` caps a wave but the PRD's last (its highest), lifted to a working-tree importer's tier. With a landing queue (`{{prd}} land --queue`), no wave CI run or sync.
-
-**A topic wave's code is reviewed before its tests**; Codex reviews each PR (off or out of credits: this).
-
-## Docs at landing
-
-At each landing, fold lasting decisions into the docs: the area doc they touch (_Area index_; a new area gets a doc and a row), the role doc for a role's work, the core for rules and pointers. Trim at least what you add. Then `{{prd}} status-trim <topic>`.
-
 ## Starting and steering
 
 - **The landing mode:** unless _Status_ records one, ask: run everything through, ask before each landing, or auto-land chosen waves or slices; record it.
 - **The dispatcher** (`{{prd}} doc machinery "The dispatcher"`) starts topics in row order as run-through sessions; `{{prd}} queue <topic>` moves a row first. A run-through start approves its landings.
 - **Keep context small:** work from _Status_, the backlog, hand-offs, `git diff --stat` and check output; send problems to their agent; tests beyond the plan's list go back like scope creep. Split only a slice back over budget. A time-ceiling breach is trimmed, never raised (the user's word).
+- **Landing a wave, its check gate and its docs:** the `risa:landing` skill (`{{prd}} doc landing`).
 - **One session per wave: drain, then rotate** (your prompt says when; a slice held on purpose: State `held`). **Past 175k** no new slice; drain, rotate. After the last landing (a topic that added test files refreshes the durations table its project's additions name): `{{prd}} rm <topic>` last; if refused, run the line it prints. On CI: `{{prd}} job watch … --tell backlog --note "<id>"`.
 - **Cross-repo topics** (`Repo:` slices): merge into the side's topic worktree; before the home lands, `<topic worktree>/bin/risa sync` there, no full `check` (unstarted: only the last landing waits); then ask for a release (`--waits`); a side installs it, bumps `risaVersion`, lands by PR.
 - **Bye** (just 'bye'): no CI run or review out, then `{{prd}} bye`.

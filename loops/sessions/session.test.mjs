@@ -190,14 +190,13 @@ describe("session.sh's conversation id for a hotfix (RISA-1186)", () => {
       env,
     });
   const rec = () => JSON.parse(readFileSync(join(project, ".loops/.sessions/hotfix-trim.json"), "utf8"));
-  // After its settings (the inbox keys, offload-last-hop-4), which lead every start.
-  const args = () => readFileSync(join(state, "args"), "utf8").split("\n").slice(2);
+  const args = () => readFileSync(join(state, "args"), "utf8").split("\n");
 
   it("gives a fresh hotfix an id and records it; --continue keeps it, --resume <id> records that one", () => {
     expect(hotfix(["--model", "opus", "a prompt"]).status).toBe(0);
     const id = rec().session;
     expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
-    expect(args().slice(0, 2)).toEqual(["--session-id", id]);
+    expect(args()[args().indexOf("--session-id") + 1]).toBe(id);
     expect(hotfix(["--model", "opus", "--continue"]).status).toBe(0);
     expect(args()).not.toContain("--session-id");
     expect(rec().session).toBe(id);
@@ -578,9 +577,22 @@ describe("session.sh's trust and allow list (RISA-2675, RISA-2678)", () => {
     expect(flag?.split("=").slice(1).join("=").split(",")).toEqual(
       expect.arrayContaining(["Bash(risa *)", "Bash(git status *)", "Bash(git log *)"]),
     );
-    // The prompt is still claude's own argument, not swallowed by the list. An orchestrator's carries
-    // none: sessions.test's exact arguments for a prd.
+    // The prompt is still claude's own argument, not swallowed by the list.
     expect(args()).toContain("a prompt");
+  });
+
+  // RISA-4683: every Claude session gets Risa's skills from this release, and may run `risa doc`
+  // alone without a prompt (the backlog's own list covers it); nothing is written in the project.
+  it("every Claude session gets this release's skills folder, and the allow rule for `risa doc` alone", () => {
+    for (const name of ["prd-quay", "hotfix-quay", "inbox", "backlog-quay"]) {
+      expect(start(name, project, env).status, name).toBe(0);
+      const given = args();
+      const at = given.indexOf("--plugin-dir");
+      expect(given[at + 1], name).toBe(join(tool, "loops/plugin"));
+      const flags = given.filter((a) => a.startsWith("--allowedTools="));
+      expect(flags, name).toHaveLength(1);
+      if (name !== "backlog-quay") expect(flags, name).toEqual(["--allowedTools=Bash(risa doc *)"]);
+    }
   });
 
   it("every launcher reaches session.sh, whose claude-session step gets the session's folder", () => {
@@ -692,7 +704,7 @@ describe("session.sh's node starts (RISA-3588)", () => {
     const given = readFileSync(join(state, "args"), "utf8").split("\n");
     // After its settings (the inbox keys, offload-last-hop-4).
     expect(given.slice(0, 1)).toEqual(["--settings"]);
-    expect(given.slice(2, 4)).toEqual(["--session-id", rec.session]);
+    expect(given[given.indexOf("--session-id") + 1]).toBe(rec.session);
     expect(given).toEqual(expect.arrayContaining(["--permission-mode", "auto", "--agents"]));
     expect(given).toContain(`Lcdr ${personaFor("hotfix", name)?.name} · ${name} (project)`);
     // The claim went with the record's write.

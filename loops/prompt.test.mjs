@@ -1103,11 +1103,6 @@ const started = (/** @type {string} */ by, /** @type {Record<string, string>} */
   rendered(HOTFIX_ARGS, startedEnv(by, extra));
 
 describe("hotfix", () => {
-  const replacedEnv = () =>
-    configEnv(
-      "hotfix-replaced",
-      (c) => (c.roles = { ...c.roles, hotfix: { replacement: "handbook/hotfix.md" } }),
-    );
   beforeAll(() =>
     warm([
       ...["user", "coordinator", "orchestrator"].map((by) => want(HOTFIX_ARGS, startedEnv(by))),
@@ -1115,7 +1110,6 @@ describe("hotfix", () => {
       want(HOTFIX_ARGS),
       want(["hotfix", "trim"]),
       want(["hotfix"]),
-      want(["hotfix", "trim"], replacedEnv()),
     ]),
   );
 
@@ -1153,34 +1147,11 @@ describe("hotfix", () => {
     expect(sectioned(["hotfix"]).code).not.toBe(0);
   });
 
-  it("with a replaced hotfix doc, the prompt carries the landing block itself (RISA-1728)", () => {
-    const { out, sections } = rendered(["hotfix", "trim"], replacedEnv());
-    expect(sections).toContain("replaced");
-    expect(out).toContain("`pnpm prd land hotfix/trim --pr`");
-    expect(out).toContain("`pnpm prd rm hotfix-trim`");
-    expect(rendered(["hotfix", "trim"]).sections).not.toContain("replaced");
-  });
-
   it("the doc's branch is the project's hotfix prefix (RISA-1727)", () => {
     const config = { tool: { prd: "pnpm prd" }, branches: { prefixes: { hotfix: "fix/" } } };
     const text = roleDoc("hotfix", { config, root });
-    expect(text).toContain("`pnpm prd land fix/<name> --pr`");
+    expect(text).toContain("`fix/<name>`");
     expect(text).not.toMatch(/hotfix\/<name>|\{\{hotfix\}\}/);
-  });
-
-  // RISA-2450, RISA-2570: --no-review with Codex out of credits takes the code skeptic,
-  // in step 6 and the Run-through bullet alike, never a land skeptic alone.
-  it("the doc puts --no-review on the code skeptic in step 6 and in run-through", () => {
-    const text = roleDoc("hotfix", { config: { tool: { prd: "pnpm prd" } }, root });
-    const runThrough = text.split("\n").find((l) => l.startsWith("- **Run-through**"));
-    const step6 = text.split("\n").find((l) => l.startsWith("6. **Land:**"));
-    const afterNoReview = runThrough.slice(runThrough.indexOf("`--no-review`"));
-    expect(afterNoReview).toContain("skeptic record --kind code");
-    expect(runThrough).not.toMatch(/--no-review`[^;]*needs a land skeptic's go \(`--skeptic <id>`\)/);
-    expect(runThrough).toContain("code skeptic");
-    expect(step6).toContain("code skeptic");
-    expect(step6).toContain("skeptic record --kind code");
-    expect(step6).toContain("a land skeptic's go does not stand in for it");
   });
 });
 

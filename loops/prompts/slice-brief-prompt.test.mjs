@@ -71,6 +71,7 @@ describe("a slice render's node starts (RISA-3619)", () => {
 
 // A long slice check (RISA-3675, RISA-3695): a headless slice waits once in the background on 75,
 // woken by its notification; a subagent slice ends with its turn, so it re-waits in the foreground.
+// The prompt says which the slice is; the check skill holds each one's wait (RISA-4683).
 describe("a slice's wait on a long check, headless or a subagent", () => {
   const cases = [
     ["slice", "T", "1"],
@@ -80,21 +81,9 @@ describe("a slice's wait on a long check, headless or a subagent", () => {
     renderSections(SAMPLE_CONFIG, { cases, env }),
   );
 
-  it("a headless slice waits in the background on 75, never again on each 75", () => {
-    for (const { text, sections } of headless) {
-      expect(sections).toContain("headless");
-      expect(text).toMatch(/on 75 run `risa job wait <id>` once, in the background/);
-      expect(text).not.toContain("on each 75");
-    }
-  });
-
-  it("a subagent slice repeats the foreground wait and never ends its turn on a background wait", () => {
-    for (const { text, sections } of subagent) {
-      expect(sections).not.toContain("headless");
-      expect(text).toContain("`risa job wait <id> --timeout 170` the same way, again on each 75");
-      expect(text).toMatch(/Never end your turn[^\n]*, nor on a background wait/);
-      expect(text).not.toMatch(/job wait <id>` once, in the background/);
-    }
+  it("only a headless slice's prompt takes the headless words", () => {
+    for (const { sections } of headless) expect(sections).toContain("headless");
+    for (const { sections } of subagent) expect(sections).not.toContain("headless");
   });
 
   // RISA-3382: a subagent slice can't SendMessage its parent; it asks by ending its turn.

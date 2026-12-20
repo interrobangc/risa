@@ -4,6 +4,11 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **Risa's skills:** every Claude session Risa starts now has `risa:landing`, `risa:check` and `risa:handoff`, loaded from the release the project pins; nothing goes into its repo. A Codex session reads the same text with `risa doc landing`, `check` or `handoff`. A project adds steps of its own with `roles.landing.additions` (also `check`, `handoff`), never a replacement. Set the key only once every project on the machine pins a release that has the skills. Each session is also allowed the one command `risa doc`, so a skill opens with no permission prompt. (RISA-4683)
+- **Text moved into the skills:** `loop.md` no longer has "Hand-off", and `orchestrator.md` no longer has "The check gate" or "Docs at landing". A project whose additions continue one of those headings still prints them, at the end of the role's doc; move them to the matching skill's additions. The hotfix prompt no longer repeats the landing rule for a project with its own hotfix doc: the landing skill holds it. (RISA-4683)
+
 ## v0.27.10
 
 ### Changes a project may need to act on

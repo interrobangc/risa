@@ -1,0 +1,104 @@
+---
+name: landing
+description: Risa's landing steps. Open it before a code review, a CI tier, a sync, a PR, Codex's review or a landing, and again after a refused landing or a compaction.
+---
+
+# Landing
+
+Commands are written `risa …`; where your prompt names the project's command or a branch prefix otherwise, use that.
+
+The steps that take finished work into the trunk. `risa land` is the guard: it refuses what was missed and says what to run. Your prompt says who you are, whose word a landing needs (a hotfix's mode, an orchestrator's landing mode) and the model a code reviewer runs on. `<tip>` is the full commit id of the branch's head.
+
+- **A hotfix:** _A hotfix_, below, then the sections it names.
+- **A topic's wave:** _The code review_, _The wave's CI run_, _Sync and show_, _The PR_, _The landing_, _Docs at landing_, in that order.
+- **A fix topic's wave** (a `standing` row): the same without _The code review_; Codex's review on the PR is its review.
+
+## A hotfix
+
+1. **The CI tier**, with no local quick check first: `risa tier` proposes it, `risa ci run <tier> --wait` runs it. Tier none (docs or tooling only): just the tooling tests (_The check gate_).
+2. **PR or local?** Ask-first asks the user, whose word to run it through answers it. Run-through picks `--local` for a docs or tooling-only fix or a one-file fix with green CI, else `--pr`.
+3. **A PR:** `risa pr hotfix/<name>`, then `risa review hotfix/<name> --wait`: each finding is fixed or filed, then `--again` until clean. Out of credits, or off in `codexReview` (exit 4): the code skeptic's go on the tip (`risa prompt skeptic code`, run and recorded as _The code review_ says, with `hotfix-<name>` as its `<topic>` and `git diff <trunk>...hotfix/<name>` as its diff), then land with `--no-review`; a land skeptic's go does not stand in for it.
+4. **Land:** `risa land hotfix/<name> --pr` or `--local`, with `-m "fix(<area>): …"`.
+5. **Mark the item done**, if there is one: `risa backlog done <id>`, never by an edit on the branch. Then `risa rm hotfix-<name>`.
+
+**`--force` and `--no-review` on a hotfix:** ask-first uses either only on the user's word (`--by-user`). Run-through: `--force` (that exact tip) needs a land skeptic's go (`--skeptic <id>`); `--no-review` (carried over a plain sync) needs the code skeptic's go when Codex is out of credits or off, else a land skeptic's.
+
+## The code review
+
+A topic wave's code is reviewed before its tests, once its slices are merged. No review for a diff that is only Markdown and a `ci/test-times.json` refresh, or either alone.
+
+1. **The diff:** write `git diff <trunk>...prd/<topic>` to a file outside the worktree. On round 1, when the topic's newest code record in `risa skeptic list --topic <topic>` whose tip this tip descends from is a `go` not yet on the trunk, write `git diff <that go's tip>...prd/<topic>` instead: the code up to it has its go, and the brief names it.
+2. **The evidence file** names that diff file (and, for a hotfix, holds its card or its item's text: the brief finds neither), with at most 10 `hint: <file:line> <why>` lines where you would look first.
+3. **The brief:** `risa prompt skeptic code --topic <topic> --tip <tip> --round <n> --evidence <file>`. Run it as _Running a skeptic_ says, on the `risa-code-skeptic` agent.
+4. **Record it:** `risa skeptic record --kind code --topic <topic> --tip <tip> --round <n> --verdict go|blockers --why "<its why line>" --findings <its answer file>`.
+
+**Rounds:** `--round 1` for the first review since the topic's last landing. `--round 2` for any later review of a tip descending from a reviewed one (a blocker fix, a red-CI fix, a fix for a Codex finding, the coordinator's one more fix). `--round 3` for a fix past round-2 blockers once two round-2 reviews found blockers (the brief refuses a third round 2). There is no round 4: past round-3 blockers, ask the user (land it with `--no-review` on their word, or close for a replan). `land`'s refusal names the round to run.
+
+**On blockers:** run each `risa slice … --redo` line the record prints, as printed, with no judgement, after committing _Status_: the rerun's fix merges on top before round 2. Every other blocker goes to the agent whose slice it names (a fix request, as your prompt says), or to a fresh fix agent in that slice's worktree; the fix reruns only that slice's `Check:` file, never the full tests. Merge it, then run round 2 on the fix's diff (`git diff <the reviewed tip>...<tip>` as the diff file) with the round-1 answer as `--earlier <file>`: it raises nothing outside them.
+
+**A blocker standing after round 2** goes to the coordinator, whose three moves are: one more fix with a named approach (then round 2 again, or round 3 after two round-2 blockers); an override, recorded only after the finding is filed urgent (`risa backlog add bug … --prd fixes-urgent --status triaged`): `risa skeptic record --kind code --topic <topic> --tip <tip> --verdict override --why "<the urgent item's id>: <the blocker>"`, listed in the landing report in one line; or a replan close (your prompt's replan bar).
+
+**After the go:** file each follow-up (`risa backlog add … --prd <topic> --status triaged`), and decide each test-pruning finding: fix it now on its slice, or file it. Then run the wave's CI once. A fix for red CI moves the tip: it gets a round-2 review of that fix's diff before the landing.
+
+### Running a skeptic
+
+- **On Claude:** give the printed brief to one fresh agent with the type and model its step names (`subagent_type: "risa-code-skeptic"` for code, on Opus unless your prompt names another model; `"risa-skeptic"` on Opus for a landing). Save its final message unchanged to a file outside the worktree: that is the answer file, and the agent writes none.
+- **Not on Claude, or when your prompt says skeptics run through `risa skeptic run`:** first paste into the evidence file what the skeptic would read from the hub (`risa backlog show` of the items, `risa research show`, `risa backlog prd list --fetch`), print the brief into a file, then `risa skeptic run --brief <brief file> --out <answer file>` in the background; it blocks until the skeptic ends, and the `--out` file is the answer file.
+
+## The wave's CI run
+
+`risa ci run <tier> --wait`, with the tier `risa tier` proposes (it prints why) unless you have a reason.
+
+- **Not green:** run `risa ci blame`, then send each of the branch's failures to the agent whose slice it names, with the failing tests and the run link. A failure no one slice explains, or an agent idle past an hour, gets a fresh fix agent in that slice's worktree. A fix comes back as a new hand-off: merge it into `prd/<topic>` again.
+- **No rotation while a run is out or a fix is in flight** (`risa rotate` refuses while a requested run has no verdict).
+- **With a landing queue** (`risa land --queue` prints it, or says the project has none: look before the first landing), skip this run and the sync and run of _Sync and show_: once the wave's slices are merged and reviewed, open the PR and land. The landing waits its turn inside its job and runs the tier once at the head (a green verdict already there for the same tip and base is still read). Start no slice of a later wave while a landing waits. A refusal at the head: fix it and land again (a conflict refusal keeps its place for an hour; any other joins at the back).
+
+## The check gate
+
+- `land` and `pr` wait for the tier's CI verdict. Tier none (docs, tooling) runs the tooling tests instead (`land` does, queued) unless `toolingTier` names a tier.
+- A sync sharing no file from a green trunk tip keeps the verdict. `land` syncs a drift, even mid-wait (CI retests).
+- `waveTier` caps a wave but the PRD's last (its highest), lifted to a working-tree importer's tier.
+- A lower tier than the proposal needs `--why "<reason>"`.
+
+## Sync and show
+
+1. **`risa sync`:** it merges only when the trunk's changes need it; a skip needs no recheck. `--force` merges anyway, when land refuses or you need code another PRD landed.
+2. **The wave's CI run on the synced tip** (a docs or tooling-only wave has no tier: run the project's tooling tests). Slices check only their own test files, so the other component tests first run in that tier: send a failure there back to the slice's agent while it is still yours, before you rotate.
+3. **The browser checks** a changed screen or flow needs, if the project has them: open `risa:check` (`risa doc check`).
+4. **`risa serve --restart`**, then show the user the output of `risa ready` (the link to try it, and what it addresses), with the browser checks you ran and anything worth trying by hand.
+
+## The PR
+
+As soon as a wave is green (with a landing queue, once it is merged and reviewed), open it with `risa pr <topic>`, rerun after every push, and run `risa review <topic> --wait`. A wave whose diff is Markdown only has no code review and no Codex review: open the PR and land. A `ci/test-times.json` refresh still goes past Codex.
+
+**What `risa review` ends with:**
+
+- **Findings:** _Codex's findings_, below. On a topic's wave, a fix for one moves the tip: it gets a round-2 code review of its diff too.
+- **Not asked** (the config turns it off: exit 0), **out of credits** (exit 4) or **no environment** (exit 5), on a topic's wave: land on the code review alone, with no `--no-review`.
+- **Exit 4 on a fix topic's wave:** no land skeptic and no `--by-user`, only the code skeptic's `go` for the tip. Run _The code review_ first, `--round 1`, its evidence naming a file of `git diff <trunk>...prd/<topic>` (blockers: fix them, then round 2), then land with `--no-review` as your landing mode allows, without asking the user, and say in the landing report that Codex didn't review it.
+- **A timeout** (exit 75): ask the user: merge without Codex's review (`--no-review --by-user`) or keep waiting.
+
+### Codex's findings
+
+1. **Verify each one.** A real one goes to the backlog (`risa backlog add bug … --prd <topic> --status triaged --note …`, or a `note` on the item that already covers it; when `add` stops on a look-alike (exit 3), `note` the item it names if that covers the finding, or rerun with `--anyway` if it doesn't). Only a critical, breaking one goes to a fix agent on the branch now.
+2. **Before declining one** ("not a bug", "won't fix"), run a land skeptic on it (`risa prompt skeptic land --evidence <file>`, as _Running a skeptic_ says; record it with `--action "decline <thread>"`). Quote a `go` in the reply; a `no` makes it a backlog item.
+3. **Reply on every thread before resolving it:** the backlog id with its title ("Tracked as <id>: …"), the fixing commit, or why you decline. Then resolve each answered thread that is declined or current (`risa review --resolve <threadId>`; Codex doesn't resolve its own). An outdated one stops blocking once Codex's state on the head is clean.
+4. Push, then `risa review --again` until clean. After about three rounds, ask the user.
+
+## The landing
+
+`risa land <topic> --tier <t> -m "<subject>"`, through the PR, on the user's word as your landing mode gives it. It waits for that CI tier (the default is the diff's proposal).
+
+- **What it checks on a topic's wave:** Codex's clean verdict, and the code review's `go` (or the coordinator's `override`) for the tip it lands, carried over a sync with the trunk or docs commits only. It refuses otherwise, naming the round to run.
+- **An unsynced landing:** when the trunk moved meanwhile only in files this branch doesn't touch and none of the risky ones, land typechecks the merge and lands the unsynced tip, and its report says so; the next wave syncs as usual.
+- **`--force`** needs an Opus land skeptic's `go` for this tip and action (`risa prompt skeptic land`; `--skeptic <id>`, in the landing report for a veto after; a `no` means fix it or ask) or the user's word (`--by-user`, which passes the code gate too: say so in the landing report). On a brake or an unsynced tip it needs `--by-user`. A project with no CI workflow needs no `--force` past CI (land says so).
+- **`--no-review`** on a fix topic's wave needs the same land skeptic's `go` or the user's word, except when Codex is out of credits or off (_The PR_).
+- **The report:** copy the skeptic lines `land` prints (the code record's included) into your landing report. A topic with a card answers the card's "How we'll know it's solved", point by point.
+
+## Docs at landing
+
+At each landing, fold lasting decisions into the docs: the area doc they touch (the agents doc's _Area index_; a new area gets a doc and a row), the role doc for a role's work, the core for rules and pointers. Trim at least what you add. Then `risa status-trim <topic>`: it moves the plan's older hand-offs into its history file; commit both files.
+
+## This project's steps
+
+!`risa doc landing --extras || true`
