@@ -105,7 +105,9 @@ A session wants to ask the user the question in the evidence. Decide whether it 
 
 Answer **decide <option>** (the option's exact text) only when the choice is reversible and within the rules: the session carries on with it and the user can veto it afterwards. Answer **ask** when it is the user's: a wrong guess is costly to undo, or the rules below say to ask.
 
-**A question on the never list is always ask**, however plain the answer looks. You may tighten its wording or options; you may never decide it. Never list: {{never_list}}.
+**A question on the never list is always ask**, however plain the answer looks. You may ask for other wording or options; you may never decide it. Never list: {{never_list}}.
+
+On **ask**, when the wording or the options would mislead the user, add a last part after the why line: `Wording:` and then the changes to make. Leave it out for matters of taste: it sends the question back to the session.
 {{/fragment}}
 
 {{fragment job-land}}

@@ -1,6 +1,6 @@
 {
   "allowed": {
-    "asks -> config": 29,
+    "asks -> config": 31,
     "asks -> dispatch": 1,
     "asks -> fleet": 10,
     "asks -> landing": 5,
@@ -67,7 +67,7 @@
     "landing -> test-support": 2,
     "prompts -> config": 3,
     "prompts -> sessions": 1,
-    "sessions -> asks": 22,
+    "sessions -> asks": 23,
     "sessions -> checks": 2,
     "sessions -> commands": 19,
     "sessions -> config": 58,
