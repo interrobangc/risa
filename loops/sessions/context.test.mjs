@@ -209,6 +209,43 @@ describe("hookDecision", () => {
     expect(loop.reason).toEqual(why("soft", "loop", 180_000, 175_000, 300_000));
   });
 
+  describe("a builder's size (RISA-4686)", () => {
+    const builder = (current, size, { conversation = "c1", ...extra } = {}) =>
+      hookDecision(current, { ...facts, size, builder: { conversation }, ...extra });
+    /** A record after readings of SIZES, all from one process. */
+    const after = (...sizes) => sizes.reduce((r, s) => builder(r, s).record, null);
+
+    it("hears nothing of a size, nor of one compaction; after the second it hands off, again only after the interval", () => {
+      expect(builder(null, 300_000).reason).toBeNull();
+      expect(builder(after(300_000), 40_000).reason).toBeNull();
+      const second = builder(after(300_000, 40_000, 280_000), 45_000);
+      expect(second.reason).toMatchObject({ kind: "compacted", to: "builder", compactions: 2 });
+      expect(second.message).toBeTruthy();
+      expect(builder(second.record, 50_000, { now: NOW + 9 * MIN }).reason).toBeNull();
+      expect(builder(second.record, 50_000, { now: NOW + 11 * MIN }).reason?.kind).toBe("compacted");
+    });
+
+    it("counts no small drop, and none from a reading under 100k", () => {
+      expect(after(300_000, 160_000).compactions).toBe(0);
+      expect(after(90_000, 20_000).compactions).toBe(0);
+    });
+
+    it("keeps the count under a new pid of the same conversation, and starts at zero for a new one", () => {
+      const once = after(300_000, 40_000);
+      expect(builder(once, 60_000, { pid: PID - 1 }).record).toMatchObject({ pid: PID - 1, compactions: 1 });
+      // The compaction fell between two processes: the last reading still counts.
+      expect(builder(after(300_000), 40_000, { pid: PID - 1 }).record.compactions).toBe(1);
+      expect(builder(once, 60_000, { pid: PID - 1, conversation: "c2" }).record.compactions).toBe(0);
+      expect(builder(once, 60_000, { pid: PID - 1, conversation: null }).record.compactions).toBe(0);
+    });
+
+    it("is silent while kept", () => {
+      const kept = { ...after(300_000, 40_000, 280_000), keep: { reason: "x", until: iso(NOW + MIN) } };
+      expect(builder(kept, 40_000).reason).toBeNull();
+      expect(builder(kept, 40_000, { now: NOW + 2 * MIN }).reason?.kind).toBe("compacted");
+    });
+  });
+
   describe("a subagent's soft and hard limits", () => {
     const loop = (current, size, extra = {}) =>
       hookDecision(current, { ...facts, size, loop: true, ...extra });
@@ -654,6 +691,24 @@ describe("the hook as a command", () => {
     const r = hook({ transcript_path: transcript });
     expect([r.status, r.stdout]).toEqual([0, ""]);
     expect(sizeFile()).toMatchObject({ pid: PID, size: 50_100 });
+  });
+
+  it("reads the builder mark and its conversation from the session's record (RISA-4686)", () => {
+    const record = {
+      pid: PID,
+      kind: "prd",
+      builder: true,
+      sessionId: "c1",
+      started: new Date().toISOString(),
+    };
+    writeFileSync(join(sessions, "prd-t.json"), JSON.stringify(record));
+    const told = (size) => {
+      writeFileSync(transcript, assistant(size));
+      return turn({ transcript_path: transcript }).told;
+    };
+    expect([300_000, 40_000, 280_000].map(told)).toEqual([null, null, null]);
+    expect(told(40_000)).toMatchObject({ to: "builder", compactions: 2 });
+    expect(sizeFile()).toMatchObject({ conversation: "c1", compactions: 2 });
   });
 
   it("under the limit prints nothing while the parent's machine config is mid-swap", () => {

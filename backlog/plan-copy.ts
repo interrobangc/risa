@@ -69,7 +69,7 @@ const git = (dir: string, args: string[]): string =>
 const fileName = (topic: string, kind: PlanKind): string => `${topic}-${kind}.md`;
 /**
  * TEXT's Markdown headings outside code fences, each its words alone (no level: a trim nests
- * a moved one deeper), a `Slice <n>` one as just that (its title may change).
+ * a moved one deeper), a `Slice <n>` or `Part <n>` one as just that (its title may change).
  */
 export function headings(text: string | null): string[] {
   const out: string[] = [];
@@ -88,7 +88,7 @@ export function headings(text: string | null): string[] {
     if (!h?.[1]) continue;
     const words = h[1].replace(/\s+/g, " ");
     // A slice is its number: a replan may rename it, and a renamed slice is no lost one.
-    out.push(/^Slice \d+\b/i.exec(words)?.[0] ?? words);
+    out.push(/^(?:Slice|Part) \d+\b/i.exec(words)?.[0] ?? words);
   }
   return out;
 }

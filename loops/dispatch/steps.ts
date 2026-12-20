@@ -117,7 +117,9 @@ export function contextStep(
   const limit = limitsFor("prd", { env }).hard ?? 225_000;
   const waitMs = positive(env.RISA_CONTEXT_NUDGE_MIN, 15) * 60_000;
   const entries = readState(p.state).context ?? {};
-  const sessions = g.records.map((r: GatherRecord) => ({
+  // A builder is left out: it is never nudged, asked about or rotated for its size.
+  const sized = g.records.filter((r: GatherRecord) => r.record.builder !== true);
+  const sessions = sized.map((r: GatherRecord) => ({
     name: r.name,
     pid: r.record.pid ?? 0,
     kind: r.record.kind,

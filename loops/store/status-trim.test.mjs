@@ -8,7 +8,8 @@ import { main, nextSlice, splitBlocks, statusBytes, trimStatus } from "./status-
 import { loadConfig } from "../config/config.ts";
 import { sampleFoldersConfig } from "../test-support/config-fixture.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { tempDir } from "../test-support/test-temp.mjs";
+import { runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { sliceRows, sliceSections } from "../prompts/slice-fields.ts";
 
 /** The sample project's config: its trunk is main, and the repo has no dev (RISA-1419). */
 const SAMPLE = loadConfig({ path: SAMPLE_CONFIG }).config;
@@ -789,5 +790,36 @@ describe("the CLI reads the doc budget on the tip", () => {
     g("checkout", "-q", "grown");
     const grown = await cli("fixes-x", "--dry-run");
     expect(grown.out).toContain("warning: the merge with main grows a doc past its budget");
+  });
+});
+
+describe("a plan of parts (RISA-4686)", () => {
+  it("moves its older hand-offs only: a landed wave keeps every row and every section", () => {
+    const repo = tempDir("status-trim-parts-");
+    const g = (...a) => runGroup("git", ["-C", repo, ...a], { encoding: "utf8" }).stdout.trim();
+    g("init", "-q", "-b", "main");
+    g("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "base");
+    const sha = g("rev-parse", "--short=8", "HEAD");
+    const rows = `| 1 | Lamp | 1 | landed | ${sha} |\n| 2 | Wick | 2 | to do | |`;
+    const sections = "## Part 1: Lamp\n\nOne.\n\n## Part 2: Wick\n\nTwo.\n";
+    mkdirSync(join(repo, "plans"));
+    writeFileSync(
+      join(repo, "plans/lamp-plan.md"),
+      `# Plan: lamp\n\n## Status\n\n**Hand-off (2026-12-01).** The old one.\n\n**Hand-off (2026-12-02).** The latest.\n\n| Part | Title | Wave | State | Merge |\n| - | - | - | - | - |\n${rows}\n\n${sections}`,
+    );
+    const env = { ...process.env, RISA_CONFIG: SAMPLE_CONFIG };
+    const r = runGroup(
+      "node",
+      [new URL("./status-trim.ts", import.meta.url).pathname, "lamp", "--repo", repo],
+      {
+        encoding: "utf8",
+        env,
+      },
+    );
+    expect(r.status).toBe(0);
+    const after = readFileSync(join(repo, "plans/lamp-plan.md"), "utf8");
+    expect(after).not.toContain("The old one.");
+    expect(sliceRows(after).map((x) => x.slice)).toEqual([1, 2]);
+    expect(sliceSections(after).map((x) => x.n)).toEqual([1, 2]);
   });
 });

@@ -253,6 +253,30 @@ describe("session.sh and the last session's hand-off (RISA-1635)", () => {
   });
 });
 
+describe("session.sh and a builder topic (RISA-4686)", () => {
+  it("records the mark the row has at each start, and clears one taken off", () => {
+    const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    const backlog = join(project, config.paths.backlog);
+    mkdirSync(join(backlog, ".."), { recursive: true });
+    const start = (flags) => {
+      writeFileSync(
+        backlog,
+        `# Backlog\n\n${config.backlog?.registryHeading ?? "## PRDs"}\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n| \`lamp\` | ${flags} | — | — | — |\n\n## Items\n`,
+      );
+      const r = runGroup("bash", [join(tool, "loops/sessions/session.sh"), "prd-lamp", "--", "a prompt"], {
+        cwd: project,
+        encoding: "utf8",
+        env,
+      });
+      expect(r.status).toBe(0);
+      return JSON.parse(readFileSync(join(project, ".loops/.sessions/prd-lamp.json"), "utf8"));
+    };
+    expect(start("builder").builder).toBe(true);
+    expect(start("—").builder).toBeUndefined();
+    rmSync(backlog);
+  });
+});
+
 describe("session.sh started from inside a Claude Code session (RISA-1187)", () => {
   it("starts claude without the parent's session identity, keeping the account and Risa's own", () => {
     const parent = {

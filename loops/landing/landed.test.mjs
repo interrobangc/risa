@@ -274,3 +274,19 @@ describe("workItemsLeft", () => {
     expect([open.status, open.stdout.trim()]).toEqual([1, "E"]);
   });
 });
+
+describe("slicesLeft on a plan of parts (RISA-4686)", () => {
+  const parts = (...states) =>
+    `# Plan: T\n\n## Status\n\n| Part | Title | Wave | State | Merge |\n| - | - | - | - | - |\n${states
+      .map((s, i) => `| ${i + 1} | Lamp | 1 | ${s} | |`)
+      .join("\n")}\n\n${states.map((_, i) => `## Part ${i + 1}: Lamp\n\nText.\n`).join("\n")}`;
+
+  it("lists the parts not finished, and none once every row is done or landed", () => {
+    expect(slicesLeft(parts("landed", "done", "to do", "building"))).toEqual(["3", "4"]);
+    expect(slicesLeft(parts("landed", "done"))).toEqual([]);
+  });
+
+  it("counts a part the table never listed", () => {
+    expect(slicesLeft(`${parts("done")}\n## Part 2: Wick\n\nText.\n`)).toEqual(["2"]);
+  });
+});

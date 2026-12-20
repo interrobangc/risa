@@ -25,7 +25,7 @@ import {
   skepticDir,
   useRecord,
 } from "./skeptics.ts";
-import { briefParts } from "./skeptic-briefs.ts";
+import { briefParts, planChecklist } from "./skeptic-briefs.ts";
 import { codeGo } from "../landing/land-skeptic.ts";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 
@@ -824,6 +824,41 @@ describe("the commands", () => {
     );
     expect(r.stderr).toBe("");
     expect(JSON.parse(r.stdout).find((p) => p.part === "card").card).toBe("answered");
+  });
+
+  it("a builder topic's plan brief judges its waves, and carries no model mark, slice size or slice rules; any other's does (RISA-4686)", () => {
+    const repo = mkdtempSync(join(root, "parts-"));
+    runGroup("git", ["-C", repo, "init", "-q"]);
+    mkdirSync(join(repo, "plans"));
+    writeFileSync(
+      join(repo, "plans/backlog.md"),
+      "# Backlog tracker\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | ----- | ----- | --------- | ------------- |\n| `lamp` | builder | — | — | notes |\n| `wick` | — | — | — | notes |\n\n## Items\n",
+    );
+    const file = join(dir, "evidence.md");
+    writeFileSync(file, "the plan\n");
+    const planBrief = (topic, ...more) => {
+      const env = {
+        ...process.env,
+        RISA_SKEPTIC_DIR: dir,
+        RISA_CONFIG: join(FIXTURE, "risa.json"),
+        RISA_MACHINE_CONFIG: "",
+        RISA_HUB_URL: "",
+        RISA_MAIN: repo,
+      };
+      const args = ["brief", "plan", "--topic", topic, "--evidence", file, ...more];
+      return runGroup(process.execPath, [join(HERE, "asks", "skeptic.ts"), ...args], {
+        cwd: repo,
+        encoding: "utf8",
+        env,
+      }).stdout;
+    };
+    const names = (topic) => JSON.parse(planBrief(topic, "--parts")).map((p) => p.part);
+    expect(names("lamp")).not.toContain("slice-rules");
+    expect(names("wick")).toContain("slice-rules");
+    const marked = planBrief("lamp");
+    expect(marked).toContain(planChecklist(true));
+    expect(marked).not.toContain("Model: sonnet");
+    expect(planBrief("wick")).toContain("Model: sonnet");
   });
 
   it("prints a brief from an evidence file and refuses a missing one", () => {

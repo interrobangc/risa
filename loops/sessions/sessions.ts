@@ -45,7 +45,7 @@
 // the main checkout):
 //   node sessions.ts set <name> key=value…   merge fields into the record (made
 //                                             if missing); pid and exit are
-//                                             numbers, auto, managed,
+//                                             numbers, auto, managed, builder,
 //                                             plain and rotating booleans; key= removes
 //                                             the key; --if-pid <pid> (before
 //                                             the fields) writes only while the
@@ -160,6 +160,8 @@ export type SessionRecord = {
   dir?: string;
   auto?: boolean;
   managed?: boolean;
+  /** A builder topic's session (builder-topic.ts): one session builds the whole topic. */
+  builder?: boolean;
   rotating?: boolean;
   rotatingAt?: string;
   ended?: string;
@@ -1224,7 +1226,7 @@ export function readRecords(dir: string): { name: string; record: SessionRecord 
   return found;
 }
 
-/** The fields a set's key=value words give (pid, exit: numbers; auto, managed, plain, rotating: booleans; key=: removed). */
+/** The fields a set's key=value words give (pid, exit: numbers; auto, managed, builder, plain, rotating: booleans; key=: removed). */
 export function parseFields(words: string[]): Record<string, unknown> {
   const fields: Record<string, unknown> = {};
   for (const w of words) {
@@ -1234,7 +1236,13 @@ export function parseFields(words: string[]): Record<string, unknown> {
     const value = w.slice(i + 1);
     if (value === "") fields[key] = undefined;
     else if (key === "pid" || key === "exit") fields[key] = Number(value);
-    else if (key === "auto" || key === "managed" || key === "plain" || key === "rotating")
+    else if (
+      key === "auto" ||
+      key === "managed" ||
+      key === "plain" ||
+      key === "rotating" ||
+      key === "builder"
+    )
       fields[key] = value === "true" || value === "1";
     else fields[key] = value;
   }

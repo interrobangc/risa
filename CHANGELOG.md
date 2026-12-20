@@ -4,6 +4,11 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **A builder topic:** a topic whose row has the new flag `builder` (`risa backlog prd set <topic> flags+=builder`, on the user's word only) is built whole by one session, from a plan in parts with no slices. A project does nothing: an unmarked topic runs as before. Mark one only where every machine's installed release knows the flag. (RISA-4686)
+- **New role doc and headings:** `builder.md` ("The Status table", "Waves", "Recovery", "Bye") is new, read with `risa doc builder` and taking `roles.builder.additions`; `planner.md` has the new section "A builder topic's plan". A project does nothing. (RISA-4686)
+
 ## v0.28.0
 
 ### Changes a project may need to act on

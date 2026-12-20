@@ -45,7 +45,8 @@ export { ARCHIVE, BACKLOG, SECTION };
  * replan: the dispatcher sends the topic back to its planner to replan the whole PRD, before it runs or, once running, at its next hand-over after a landing (the replanner clears it once its plan has landed);
  * draft: being planned: a planner's start sets it, and only a finished plan (`risa land plan/<topic>`) clears it, so a saved draft never starts;
  * lander: its waves land by code (`risa lander start`, fix-lander), allowed on a standing row only;
- * no-card-wait: the topic's card is asked but its plan does not wait on the answer (the user's word only; changes no state).
+ * no-card-wait: the topic's card is asked but its plan does not wait on the answer (the user's word only; changes no state);
+ * builder: one session builds the whole topic from a plan in parts, with no slices (the user's word only; never on a standing row).
  */
 export const FLAGS = [
   "hold",
@@ -60,11 +61,14 @@ export const FLAGS = [
   "draft",
   "lander",
   "no-card-wait",
+  "builder",
 ];
 /** Flags no longer set or read; `flags-=` still removes them (design, RISA-2677). */
 export const RETIRED_FLAGS = ["design"];
 /** The refusal of `lander` on a row without `standing` (setRow, wherever the table is kept). */
 export const LANDER_STANDING = "lander is for standing topics only";
+/** The refusal of `builder` beside `standing` (setRow): a standing topic with no slices reads as idle and is rotated. */
+export const BUILDER_STANDING = "a builder topic finishes, so it can't be standing";
 /** The worked-out states, as `prd list` prints them. */
 export const STATES = ["to-write", "planned", "running", "idle", "hold", "draft", "replan", "done"];
 /** Item statuses that mean "still to do" for a topic (doctor's "waiting items"). */
@@ -361,7 +365,8 @@ const localDate = (d = new Date()): string =>
  * (a hold keeps `standing`). `why=` records its reason with `today`; it needs
  * the row held once the pairs are applied, or held before them: on a lift it is
  * the lift's word, kept by the caller, not the row. A hold that stays keeps its reason;
- * clearing the hold clears it. `lander` needs `standing` once the pairs are applied.
+ * clearing the hold clears it. `lander` needs `standing` once the pairs are applied,
+ * and `builder` refuses it.
  */
 export function setRow(row: Row, pairs: string[], opts: { today?: string } = {}): Row {
   const r = { ...row };
@@ -410,6 +415,8 @@ export function setRow(row: Row, pairs: string[], opts: { today?: string } = {})
         ? `${LANDER_STANDING}: ${r.topic} keeps standing while it has lander (flags-=lander first)`
         : `${LANDER_STANDING}: ${r.topic} isn't standing`,
     );
+  if (r.flags.includes("builder") && r.flags.includes("standing"))
+    throw new BacklogError(`${BUILDER_STANDING}: take one of the two flags off ${r.topic}`);
   if (!r.flags.includes("hold")) {
     // On a lift, why= is the lift's word: the caller's commit carries it, the row doesn't (RISA-1876).
     if (why && !row.flags.includes("hold"))

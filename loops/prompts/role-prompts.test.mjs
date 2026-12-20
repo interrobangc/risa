@@ -6,6 +6,8 @@
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { addRow, renderTable } from "../../backlog/registry.ts";
+import { cardSection } from "../asks/card-section.ts";
 import { renderPrompts, renderSections } from "./prompt-render.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
@@ -273,5 +275,61 @@ describe("the orchestrator's start", () => {
     for (const key of ["planner", "backlog"]) expect(outs.get(key), key).toMatch(/preferences/i);
     expect(outs.get("planner")).toContain("handbook/taste.md");
     expect(outs.get("backlog")).toContain("handbook/taste.md");
+  });
+});
+
+// RISA-4686: the topic prompt of a row flagged builder is the builder's, whatever asks for it.
+describe("a builder topic's prompt", () => {
+  const CARD = "Card: one lamp.\n\nWon't do: a second lamp.";
+  const files = {
+    "work/plans/lamp-prd.md": `# PRD: lamp\n\n${cardSection({ id: "a1", state: "answered", answer: "Build it as carded", text: CARD })}`,
+    "work/plans/lamp-plan.md":
+      "# Plan: lamp\n\n## Status\n\n| Part | Title | Wave | State | Merge |\n| ---- | ----- | ---- | ----- | ----- |\n| 1 | Lamp | 1 | to do | |\n\n## Part 1: Lamp\n",
+    "work/plans/bare-prd.md": "# PRD: bare\n",
+    "work/backlog.md": `# Backlog\n\n## Topics\n\n${renderTable(addRow(addRow([], "lamp", ["flags+=builder"]), "bare", ["flags+=builder"])).join("\n")}\n`,
+  };
+  /** @type {{ text: string, stderr: string, sections: string[] }[]} */
+  let rows;
+  beforeAll(() => {
+    rows = renderSections(SAMPLE_CONFIG, {
+      files,
+      cases: [
+        ["orchestrator", "lamp"],
+        ["orchestrator", "lamp", "--resume", "--auto"],
+        ["orchestrator", "bare"],
+        ["orchestrator", "other"],
+        ["plan", "lamp"],
+        ["plan", "other"],
+      ],
+    });
+  });
+
+  it("renders from a start and a resume; an unmarked topic keeps the orchestrator's", () => {
+    const [start, resume, , other] = rows;
+    for (const r of [start, resume]) {
+      expect(r.text).toMatch(/\(exit 0\)/);
+      expect(r.text).toContain("risa doc builder");
+      expect(r.text).not.toContain("risa orchestrator start");
+    }
+    expect(start.sections).not.toContain("resume");
+    expect(start.sections).toContain("attended");
+    expect(resume.sections).toEqual(expect.arrayContaining(["resume", "run-through"]));
+    expect(resume.text).toContain("land --resume");
+    expect(other.text).toContain("risa orchestrator start other");
+  });
+
+  it("holds the card whole, and without it is under half the orchestrator's", () => {
+    const [start, , bare, other] = rows;
+    expect(start.text).toContain(CARD);
+    expect(bare.sections).toContain("no-card");
+    expect(bare.text.length).toBeLessThan(other.text.length / 2);
+  });
+
+  it("sends its planner to the handbook's parts, and an unmarked topic's to slices", () => {
+    const [marked, unmarked] = rows.slice(4);
+    expect(marked.text).toContain("A builder topic's plan");
+    expect(marked.text).not.toMatch(/Opus because|Blocked by/);
+    expect(unmarked.text).not.toContain("A builder topic's plan");
+    expect(unmarked.text).toContain("Opus because");
   });
 });

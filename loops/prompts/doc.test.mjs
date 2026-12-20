@@ -128,6 +128,14 @@ describe("prd doc on the sample project", () => {
     expect(heads(ok("planner"))).toEqual([...PLANNER_HEADS, "## Sample's rules"]);
   });
 
+  it("prints the builder's doc with a project's additions (RISA-4686)", () => {
+    writeFileSync(join(repo, "builder-adds.md"), "## Sample's builder rules\n\nThe sample's own.\n");
+    const config = { roles: { builder: { additions: "builder-adds.md" } } };
+    const text = roleDoc("builder", { config, root: repo });
+    const generic = readFileSync(join(GENERIC_DIR, "builder.md"), "utf8");
+    expect(heads(text)).toEqual([...heads(generic), "## Sample's builder rules"]);
+  });
+
   it("leaves out an additions file's opening comment, a pointer for its direct reader", () => {
     const config = { roles: { planner: { additions: "pointed.md" } } };
     writeFileSync(join(repo, "pointed.md"), `<!-- Read it whole: risa doc planner. -->\n\n${ADDITIONS}`);

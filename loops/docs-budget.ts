@@ -25,15 +25,16 @@ const DOCS = join(dirname(fileURLToPath(import.meta.url)), "docs");
 
 export const BUDGETS = {
   "backlog.md": 3 * KB + 512,
+  "builder.md": 2 * KB + 256,
   "coordinator.md": 1 * KB + 512,
   "hotfix.md": 3 * KB,
   "hub.md": 11 * KB + 220,
   "inbox.md": 2 * KB + 960,
   "loop.md": 3228,
   "machinery.md": 5182,
-  "orchestration.md": 174,
+  "orchestration.md": 352,
   "orchestrator.md": 5419, // lean-start: the start line names the digest's Anchors part (RISA-2214)
-  "planner.md": 9 * KB + 646,
+  "planner.md": 11 * KB,
   "principles.md": 5 * KB + 605,
   "project-config.md": 3 * KB + 512,
   "recovery.md": 5 * KB + 690,

@@ -23,10 +23,14 @@ fi
 plan_row=$(cd "$main" && backlog_run prd show "$topic" --json 2>/dev/null) || plan_row=""
 plan_model=opus plan_model_name=Opus
 [[ ! $plan_row =~ \"flags\":\[[^]]*\"(plan-skeptic-fable|skeptic-fable|design-fable)\" ]] || { plan_model=fable plan_model_name=Fable; }
+builder_row=""
+[[ $(builder_topic) != true ]] || builder_row=--builder
 # The plan skeptic's checklist, before the planner writes (RISA-1661): the brief's own text
 # (asks/skeptic.ts checklist plan); with the doc unreadable the bullet is dropped, not the prompt.
-plan_checklist=$(RISA_CONFIG=${config_at:-${RISA_CONFIG:-}} node "$loops_lib_dir/asks/skeptic.ts" checklist plan 2>/dev/null || true)
+plan_checklist=$(RISA_CONFIG=${config_at:-${RISA_CONFIG:-}} node "$loops_lib_dir/asks/skeptic.ts" checklist plan ${builder_row:+"$builder_row"} 2>/dev/null || true)
 [[ -z $auto ]] || section run-through
+# A builder topic's plan (the row's flag builder, RISA-4686) has parts, not slices.
+[[ -z $builder_row ]] || section builder
 [[ -z $plan_checklist ]] || {
   fill plan_checklist "$plan_checklist"
   section checklist

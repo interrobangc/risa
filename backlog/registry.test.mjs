@@ -351,7 +351,7 @@ describe("findings", () => {
 
   it("finds an After topic with no row, and an unknown flag", () => {
     expect(problems([row("a", { after: ["ghost"], flags: ["paused"] })])).toEqual([
-      'a: has an unknown flag "paused" (flags: hold, done, standing, alone, plan-skeptic-fable, code-skeptic-fable, skeptic-fable, design-fable, replan, draft, lander, no-card-wait)',
+      'a: has an unknown flag "paused" (flags: hold, done, standing, alone, plan-skeptic-fable, code-skeptic-fable, skeptic-fable, design-fable, replan, draft, lander, no-card-wait, builder)',
       'a: comes after "ghost", which has no row in the PRD table',
     ]);
   });
@@ -472,5 +472,18 @@ describe("the archive's rows", () => {
     expect(read[1]).toBe(live[1]);
     expect(live[0].after).toEqual(["a", "d"]);
     expect(checks.findings(live, [], [rows[0]])).toEqual([]);
+  });
+});
+
+describe("the builder flag (RISA-4686)", () => {
+  it("sets and clears, and is refused beside standing, whichever comes second", () => {
+    const plain = row("lamp", { flags: ["alone"] });
+    const marked = reg.setRow(plain, ["flags+=builder"]);
+    expect(marked.flags).toEqual(["alone", "builder"]);
+    expect(reg.setRow(marked, ["flags-=builder"])).toEqual(plain);
+    expect(() => reg.setRow(marked, ["flags+=standing"])).toThrow(reg.BUILDER_STANDING);
+    expect(() => reg.setRow(row("lamp", { flags: ["standing"] }), ["flags+=builder"])).toThrow(
+      reg.BUILDER_STANDING,
+    );
   });
 });

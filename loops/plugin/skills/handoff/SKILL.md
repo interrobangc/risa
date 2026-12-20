@@ -29,6 +29,10 @@ Then wait: the orchestrator may send back a failure from the wave's CI run. Its 
 3. **Commit it, then `risa rotate`.** It ends this session and opens a fresh one from _Status_: say nothing after it. It refuses while a requested CI run has no verdict.
 4. **`risa rotate --mid-wave`** also ends the slice agents, and the fresh session respawns them: only when your prompt allows it, with `--reason "context"` past the hard limit.
 
+## A builder's hand-off
+
+Only after a landing with waves left, or once the context hook says the session was compacted twice; then at the next point where the work is committed and its tests pass. Write _Status_ as above (_From the user_ first; each part's state; what is in hand, what surprised you, what is still running), save it, then `risa rotate`: the fresh session carries on from it, so say nothing after it.
+
 ## At a checkpoint
 
 Any other session that stops with work left hands off where all that matters is already written down: at a landing, at the end of a wave, or before a wait likely past an hour. Never in the middle of a step by choice. The brief, in the place the next session reads (the plan's _Status_, the item's notes):

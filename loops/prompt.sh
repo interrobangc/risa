@@ -56,6 +56,7 @@
 #   prompts/topic.sh         this worktree's top, whether the topic has a PRD, and whether it is a
 #                            store topic (orchestrator, plan, slice)
 #   prompts/orchestrator.sh  orchestrator, with --auto and --resume
+#   prompts/builder.sh       orchestrator's, for a builder topic (the row flag builder, RISA-4686)
 #   prompts/plan.sh          plan, with --auto and B-n ids
 #   prompts/slice.sh         slice, with --continue
 #   asks/skeptic.ts          skeptic (its brief)

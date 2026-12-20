@@ -22,3 +22,9 @@ if [[ ($kind == orchestrator || $kind == plan) && $(config_get inbox.planning 2>
     [[ $kind != plan ]] || section store-planner
   fi
 fi
+# builder_topic → true when the topic is a builder's (sessions/builder-topic.ts, RISA-4686), else
+# false, for the orchestrator's prompt and the planner's. It is told the project's config: an
+# install would read its own. RISA_TOOL_DIR is a test's install (prompt-render.ts).
+builder_topic() {
+  RISA_CONFIG=$config_at node "${RISA_TOOL_DIR:-${loops_lib_dir%/*}}/loops/sessions/builder-topic.ts" "$topic" "$main"
+}

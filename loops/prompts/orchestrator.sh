@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # prompts/orchestrator.sh: prompt.sh orchestrator <topic> [--auto] [--resume],
-# the PRD orchestrator in .loops/<topic>. Its words are orchestrator.md. Sourced by prompt.sh after shared.sh
+# the PRD orchestrator in .loops/<topic>, or the builder of a builder topic (builder.sh). Its words are orchestrator.md. Sourced by prompt.sh after shared.sh
 # and topic.sh, with $topic set.
 auto="" resume=""
 for flag in "${@:3}"; do
@@ -30,6 +30,12 @@ lander_row=$(cd "$main" && backlog_run prd show "$topic" --json 2>/dev/null) || 
 standing_row="" code_model=opus
 [[ ! $lander_row =~ \"flags\":\[[^]]*\"standing\" ]] || standing_row=1
 [[ ! $lander_row =~ \"flags\":\[[^]]*\"(code-skeptic-fable|skeptic-fable|design-fable)\" ]] || code_model=fable
+# A builder topic (RISA-4686) has its own prompt, with the same flags: one session builds it
+# whole. Switched here, where every start, reopen and rotation of a topic's session renders.
+if [[ $(builder_topic) == true ]]; then
+  # shellcheck source=prompts/builder.sh
+  source "$prompts/builder.sh"
+fi
 [[ $topic != fixes-* ]] || section fixes-topic
 [[ -z $prefs_doc ]] || section prefs-line
 fix_topics_section

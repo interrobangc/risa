@@ -27,6 +27,7 @@
 # which prompt a rotation renders; written blank on every start without it, so a
 # later session under the name never keeps an old role), persona (with a Remote Control
 # name: the one its display name wears when stepped off its hash, else cleared),
+# builder (a builder topic's session, builder-topic.ts; cleared on every other start),
 # release (every kind's: this tool folder's package.json version, which a new
 # release's cycle compares, release-cycle.ts, RISA-1559, and tidy keeps while the
 # session lives; empty when it can't be read),
@@ -616,6 +617,19 @@ if [[ -n $remote ]]; then
   set -- "${out[@]}"
 fi
 
+# Whether a topic's session is a builder's (builder-topic.ts, RISA-4686): asked at every start, so
+# a mark set or taken off since the last one is in the record, where the context hook and the
+# dispatcher read it. No answer leaves the field empty: the session is sized as an orchestrator.
+builder_field=builder=
+if [[ $kind == prd && -n $topic ]] && ! $plain; then
+  if bounded builder "its record says it is no builder" env RISA_CONFIG="${config_at:-${RISA_CONFIG:-}}" node "$bin/sessions/builder-topic.ts" "$topic" "${main:-$(pwd -P)}"; then
+    [[ $bounded_out != true ]] || builder_field=builder=true
+  elif [[ -z $bounded_late ]]; then
+    echo "session.sh: couldn't tell whether $topic is a builder topic; $name's record says it is not" >&2
+  fi
+  start_step builder
+fi
+
 # A brief left from before never leads a later prompt: whoever uses one has
 # already read it into this session's args (rotate-into.sh). It goes only once the launch
 # succeeded (headless, its launch printed; in a tab, its record written), so a failed
@@ -821,7 +835,7 @@ if $headless; then
   fields=()
   while IFS= read -r line; do [[ -z $line ]] || fields+=("$line"); done <<< "$printed"
   node "$bin/sessions/sessions.ts" set "$name" --release "$wrapper_pid" kind="$kind" topic="$topic" command="$command" auto="$auto" managed="$managed" \
-    dir="$(pwd -P)" rotating= ended= selfEnded= exit= bye= removing= lander= plain= "$release_field" ${kept[@]+"${kept[@]}"} headless=true ${fields[@]+"${fields[@]}"} ||
+    dir="$(pwd -P)" rotating= ended= selfEnded= exit= bye= removing= lander= plain= "$release_field" "$builder_field" ${kept[@]+"${kept[@]}"} headless=true ${fields[@]+"${fields[@]}"} ||
     die "session.sh: $name started headless but its record wasn't written"
   exit 0
 fi
@@ -838,12 +852,12 @@ code=0
 if $plain; then plain_field=plain=true; set -- "${plain_cmd[@]}"; else plain_field=plain=; set -- "$claude_bin" "$@"; fi
 export -f bounded no_answer pid_tree start_now start_line start_step
 RISA_CLAIM_PID=$wrapper_pid drop_brief=$drop_brief start_name=$start_name start_log=$start_log start_at=$start_at start_t0=$start_t0 \
-  bash -c 'bounded record "not starting" node "$1" set "$2" --release "$RISA_CLAIM_PID" pid=$$ kind="$3" topic="$4" started="$5" command="$6" auto="$7" managed="$8" model="$9" remote="${10}" dir="${11}" rotating= ended= selfEnded= exit= bye= removing= lander= reopened= headless= sessionId= launchId= bgId= configDir= settingsFile= cli= ${13:+"${13}"} ${14:+"${14}"} ${15:+"${15}"} ${16:+"${16}"} "${17}" "${18}" &&
+  bash -c 'bounded record "not starting" node "$1" set "$2" --release "$RISA_CLAIM_PID" pid=$$ kind="$3" topic="$4" started="$5" command="$6" auto="$7" managed="$8" model="$9" remote="${10}" dir="${11}" rotating= ended= selfEnded= exit= bye= removing= lander= reopened= headless= sessionId= launchId= bgId= configDir= settingsFile= cli= ${13:+"${13}"} ${14:+"${14}"} ${15:+"${15}"} ${16:+"${16}"} "${17}" "${18}" "${19}" &&
   echo $$ > "${12}" && start_step record && { [[ -z $drop_brief ]] || rm -f "$drop_brief"; } && unset drop_brief && start_now && start_line "exec $((start_ms - start_t0))ms since begun" &&
   export -nf bounded no_answer pid_tree start_now start_line start_step && unset start_name start_log start_at start_t0 RISA_CLAIM_PID &&
-  shift 18 && export RISA_SESSION_PID=$$ &&
+  shift 19 && export RISA_SESSION_PID=$$ &&
   { [[ -z ${RISA_SESSION_TMP:-} ]] || export TMPDIR=$RISA_SESSION_TMP CLAUDE_CODE_TMPDIR=$RISA_SESSION_TMP; } && exec "$@"' _ \
-  "$bin/sessions/sessions.ts" "$name" "$kind" "$topic" "$(now_ms)" "$command" "$auto" "$managed" "$model" "$remote" "$(pwd -P)" "$pidfile" "$persona_field" "$session_field" "$release_field" "$handed_field" "$role_field" "$plain_field" "$@" || code=$?
+  "$bin/sessions/sessions.ts" "$name" "$kind" "$topic" "$(now_ms)" "$command" "$auto" "$managed" "$model" "$remote" "$(pwd -P)" "$pidfile" "$persona_field" "$session_field" "$release_field" "$handed_field" "$role_field" "$plain_field" "$builder_field" "$@" || code=$?
 
 pid=$(cat "$pidfile" 2>/dev/null || true)
 if [[ -z $pid ]]; then

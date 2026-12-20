@@ -26,12 +26,14 @@
 //                                                          a topic wave's code review: the card, the
 //                                                          merged slices' sections whole (else all), git diff --stat <trunk>...<tip>
 //                                                          (<last go's tip>...<tip> past an unlanded go,
-//                                                          the merged slices then only those since it)
+//                                                          the merged slices then only those since it);
+//                                                          a plan in parts: the parts this landing brings
 //   brief plan … --earlier <file>                          pass 2: pass 1's redesign and its answer
 //   brief … --parts                                        the brief's parts as JSON (briefParts: each
 //                                                          part's name and what it chose, no text)
-//   checklist plan                                         the plan skeptic's checklist (the brief's
-//                                                          What to look for), for the planner's prompt
+//   checklist plan [--builder]                             the plan skeptic's checklist (the brief's
+//                                                          What to look for), for the planner's prompt;
+//                                                          --builder: a builder topic's, whose plan has parts
 //   run --brief <file> [--out <file>]                      run the brief as the skeptic role's
 //                                                          one-shot (skeptic-run.ts) and print
 //                                                          its answer
@@ -53,8 +55,9 @@
 // --here-topic and --here-session.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { checkoutRoot, loadConfig, toolCmd } from "../config/config.ts";
+import { gitCommonDir } from "../dispatch/tick-reads.ts";
 import { DocError, roleDoc } from "../prompts/doc.ts";
 import { runningTopics } from "./card-gate.ts";
 import {
@@ -71,7 +74,8 @@ import {
   readRules,
   recordVerdict,
 } from "./skeptics.ts";
-import { briefParts, codeSlices, joinParts, planChecklist } from "./skeptic-briefs.ts";
+import { builderTopic } from "../sessions/builder-topic.ts";
+import { briefParts, codeParts, codeSlices, joinParts, planChecklist } from "./skeptic-briefs.ts";
 import { formatMove, moveSkeptics } from "./skeptic-move.ts";
 import { runSkeptic } from "./skeptic-run.ts";
 import type { Finding } from "./skeptics.ts";
@@ -125,7 +129,7 @@ type Valued =
   | "out"
   | "evidence"
   | "earlier";
-type Flag = "defaults" | "waits" | "json" | "parts";
+type Flag = "defaults" | "waits" | "json" | "parts" | "builder";
 type Opts = { offer: string[] } & Partial<Record<Valued, string>> & Partial<Record<Flag, boolean>>;
 
 function parse(argv: string[], valued: string[], flags: string[] = []) {
@@ -188,7 +192,8 @@ function record(argv: string[]) {
     fail("a code go or blockers records the skeptic's whole answer: --findings <its file>; nothing recorded");
   const findings = opts.findings == null ? null : parseFindings(readAnswer(opts.findings));
   // The slices the code brief listed, each with its model: a blocker names one (RISA-2117).
-  const listed = findings && topic && opts.tip ? briefSlices(topic, opts.tip).shown : [];
+  const { shown: listed, parts } =
+    findings && topic && opts.tip ? briefSlices(topic, opts.tip) : { shown: [], parts: false };
   const r = recordVerdict(dirOf(), {
     kind: opts.kind as string,
     verdict: opts.verdict as string,
@@ -212,7 +217,8 @@ function record(argv: string[]) {
   });
   console.log(r.id);
   if (r.kind === "code" && r.verdict === "blockers")
-    for (const line of blockerLines(r.findings as Finding[], listed, r.topic)) console.log(line);
+    for (const line of blockerLines(r.findings as Finding[], parts ? null : listed, r.topic))
+      console.log(line);
 }
 
 /** The skeptic's answer file, or a failure naming it. */
@@ -258,6 +264,10 @@ const prdHere = (topic: string, config: Record<string, any>) => {
   const file = join(checkoutRoot(process.cwd()) ?? process.cwd(), config.paths.plans, `${topic}-prd.md`);
   return existsSync(file) ? readFileSync(file, "utf8") : null;
 };
+
+/** The main checkout: the one lib.sh found for this command, else this repo's. */
+const mainHere = () =>
+  process.env.RISA_MAIN || dirname(gitCommonDir(process.cwd()) ?? fail("not in a git repo"));
 
 /** The checkout this runs in: where a code record's tip is read. */
 const repoHere = () => checkoutRoot(process.cwd()) ?? process.cwd();
@@ -319,7 +329,12 @@ const briefSlices = (topic: string, tip: string) => {
     console.error(
       `${toolCmd.prd}: can't read ${topic}'s plan at ${tip.slice(0, 7)}: no slices listed, so no blocker's slice is checked`,
     );
-  return codeSlices(plan, topic, mergeSubjectsOf(repo, start, tip), rerunOf(repo, topic));
+  // A plan in parts lists no slices: its one builder fixes every blocker (RISA-4686).
+  if (codeParts(plan)) return { shown: [], parts: true };
+  return {
+    ...codeSlices(plan, topic, mergeSubjectsOf(repo, start, tip), rerunOf(repo, topic)),
+    parts: false,
+  };
 };
 
 /**
@@ -405,6 +420,7 @@ function brief(argv: string[]) {
           // A code review's slice sections are the reviewed tip's (a repo topic's plan amended on its branch).
           text: rest[0] === "code" ? planOf(opts.topic, "plan", opts.tip) : null,
           prd: prdHere(opts.topic, config) ?? planOf(opts.topic, "prd"),
+          parts: rest[0] === "plan" && builderTopic(opts.topic, mainHere()),
         }
       : opts.topic
         ? { topic: opts.topic, text: null }
@@ -431,11 +447,12 @@ function brief(argv: string[]) {
 
 /** The plan skeptic's checklist, as its brief has it: no evidence (RISA-1661). */
 function checklist(argv: string[]) {
-  const { rest } = parse(argv, []);
-  if (rest.length !== 1 || rest[0] !== "plan") fail(`usage: ${toolCmd.prd} skeptic checklist plan`);
+  const { opts, rest } = parse(argv, [], ["builder"]);
+  if (rest.length !== 1 || rest[0] !== "plan")
+    fail(`usage: ${toolCmd.prd} skeptic checklist plan [--builder]`);
   const { config, root } = loadConfig();
   readRules(root, config);
-  process.stdout.write(`${planChecklist()}\n`);
+  process.stdout.write(`${planChecklist(Boolean(opts.builder))}\n`);
 }
 
 const [cmd, ...argv] = process.argv.slice(2);

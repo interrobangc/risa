@@ -46,6 +46,12 @@
 // it with `plans save` instead, read from the store's last fetched copy only when a
 // message is due).
 //
+// A builder's session (a `prd` one whose record has `builder`, builder-topic.ts; RISA-4686) has
+// no limit: its size is recorded, and it hears nothing of it. The hook counts its compactions
+// (a size under half of a last reading past 100k), by conversation, so a new process for the
+// same one keeps the count; from the second on it is told to hand off at the next point where
+// the work is committed and its tests pass (builderDecision). The dispatcher leaves it alone.
+//
 // A subagent's call (the hook input has `agent_id`) is sized from that agent's
 // own transcript, and its state is kept apart, so it never counts as the
 // session's. A backlog, inbox, tender or coordinator session's subagents get no reminder: they have no
@@ -70,7 +76,8 @@
 //                          from), urgentOverAt (past urgent), hardOverAt (past
 //                          hard), nudgeAt (a nudge is waiting), nudgeDeliveredAt,
 //                          keep { reason, until }, swapToldAt (the swap whose
-//                          hand-off line it was given).
+//                          hand-off line it was given); a builder's has compactions and
+//                          conversation (its Claude session id) and none of the limit fields.
 //                          One whose pid isn't the live session's is stale and
 //                          ignored.
 //   .agents/<name>/<id>.json   the same for one subagent of that session, with
@@ -202,6 +209,18 @@ export function limitsFor(
   const urgent = Math.min(Math.max(pick("urgent", "RISA_CONTEXT_URGENT_LIMIT"), soft), hard ?? Infinity);
   return { soft, urgent, hard };
 }
+/**
+ * RECORD's limits as limitsFor gives its kind's, or none at all (both null) for a builder's
+ * session (`builder`, builder-topic.ts): its size is recorded and shown, never held to a limit.
+ */
+export function recordLimits(
+  record: { kind?: string; builder?: unknown },
+  opts: Parameters<typeof limitsFor>[1] = {},
+): { soft: number | null; hard: number | null } {
+  if (record.builder === true) return { soft: null, hard: null };
+  const { soft, hard } = limitsFor(record.kind, opts);
+  return { soft, hard };
+}
 const remindMsOf = (env = process.env) => positive(env.RISA_CONTEXT_REMIND_MIN, 10) * MIN_MS;
 const keepMsOf = (env = process.env) => positive(env.RISA_CONTEXT_KEEP_MIN, 30) * MIN_MS;
 
@@ -331,6 +350,11 @@ export function orchestratorUrgentReminder(size: number, urgent: number, hard: n
 
 export function orchestratorReminder(size: number, hard: number) {
   return `Context watch: this session is at ${kilo(size)} tokens of context, past the hard limit of ${kilo(hard)}. Finish the step in hand, commit _Status_, then run \`${toolCmd.prd} rotate --mid-wave --reason "context"\` (plain \`${toolCmd.prd} rotate\` with no slice in flight), without asking. Only a step that can't resume from _Status_ may finish first: run \`${toolCmd.prd} context --keep "<why>"\` and write the reason in _Status_.`;
+}
+
+/** A builder past its second compaction: hand off at the next point where nothing is lost. */
+export function builderReminder(size: number, compactions: number) {
+  return `Context watch: this session has been compacted ${compactions} times (it is at ${kilo(size)} tokens). Hand off at the next point where the work is committed and its tests pass, without asking: write _Status_ as the brief for the fresh session, save it, then run \`${toolCmd.prd} rotate --reason context\`. If the step in hand can't resume from _Status_, finish it first: \`${toolCmd.prd} context --keep "<why>"\`.`;
 }
 
 export function orchestratorNudge(size: number, hard: number) {
@@ -475,14 +499,17 @@ export function loopHardReminder(size: number) {
  * Why the hook speaks: `kind` the step (`soft`, `urgent`, `hard`, or `nudge`, the
  * dispatcher's second notice), `to` whose words, `size` the size, `limit` the limit passed
  * (a backlog or inbox nudge's: the urgent one when past it, else the soft one) and `hard` the
- * hard limit its words name (none for a backlog or inbox session).
+ * hard limit its words name (none for a backlog or inbox session). A builder's is
+ * `compacted`, with no limit and its `compactions`.
  */
 export type Reason = {
-  kind: "soft" | "urgent" | "hard" | "nudge";
-  to: "loop" | "orchestrator" | "planner" | "backlog" | "inbox" | "tender" | "side" | "coordinator";
+  kind: "soft" | "urgent" | "hard" | "nudge" | "compacted";
+  to:
+    "loop" | "orchestrator" | "builder" | "planner" | "backlog" | "inbox" | "tender" | "side" | "coordinator";
   size: number;
-  limit: number;
+  limit: number | null;
   hard: number | null;
+  compactions?: number;
 };
 
 /** The facts hookDecision's size part reads (hookDecision says what each is). */
@@ -501,6 +528,7 @@ type SizeFacts = {
   coordinator?: boolean;
   side?: string;
   plan?: { topic: string; store?: () => boolean } | null;
+  builder?: { conversation: string | null } | null;
 };
 
 /**
@@ -513,6 +541,8 @@ type SizeFacts = {
  *   `coordinator`: the coordinator, which notes its open threads and hands off by `bye`.
  *   `side`: a side agent's job id (empty: not one); it has no urgent step and never rotates.
  *   `plan`: a planner's topic and whether it is a store topic (called only for a message); its reminders are a planner's
+ *   `builder`: a builder's session, and its Claude conversation's id (null: none known); it has no
+ *   limit, and hears only that it was compacted a second time (builderDecision)
  *   `swap`: the account swap this session must hear of (its `at`, the hand-off line), or
  *   null; its line leads the message once, until another swap's `at`
  */
@@ -520,7 +550,7 @@ export function hookDecision(
   current: any,
   facts: SizeFacts & { swap?: { at: string; line: string | (() => string) } | null },
 ): { record: Record<string, any>; reason: Reason | null; message: string | null } {
-  const { record, reason } = sizeDecision(current, facts);
+  const { record, reason } = facts.builder ? builderDecision(current, facts) : sizeDecision(current, facts);
   const message = reasonMessage(reason, facts);
   const swap = facts.loop ? null : facts.swap;
   if (!swap || record.swapToldAt === swap.at) return { record, reason, message };
@@ -537,8 +567,10 @@ function reasonMessage(
   { limit: soft, urgent, inbox = "", side = "", plan = null }: SizeFacts,
 ): string | null {
   if (!reason) return null;
-  const { kind, to, size, limit } = reason;
+  const { kind, to, size } = reason;
+  const limit = reason.limit as number;
   const hard = reason.hard as number;
+  if (to === "builder") return builderReminder(size, reason.compactions as number);
   if (to === "loop") return kind === "hard" ? loopHardReminder(size) : loopSoftReminder(size);
   if (to === "backlog" || to === "inbox") {
     if (kind === "nudge") return backlogNudge(size, soft, urgent, inbox);
@@ -599,6 +631,39 @@ function softMessage(record: Record<string, any>, size: number, at: string) {
   record.remindedAt = at;
   record.remindedSize = size;
   return true;
+}
+
+/** A last reading past this, then one under half of it, is a compaction. */
+const COMPACTED_FROM = 100_000;
+/** A builder hands off after this many compactions. */
+const BUILDER_COMPACTIONS = 2;
+
+/** Whether size record CURRENT is of this conversation: its id when both are known, else its process. */
+const sameConversation = (current: any, pid: number, conversation: string | null | undefined): boolean =>
+  conversation && current?.conversation ? current.conversation === conversation : current?.pid === pid;
+
+/**
+ * A builder's size: recorded, with how often its conversation was compacted (`compactions`,
+ * kept under a new pid, from zero for a new conversation), and never held to a limit. From
+ * the second compaction on it speaks: at once, then every `remindMs`, unless kept. Pure.
+ */
+function builderDecision(
+  current: any,
+  { pid, size, now, remindMs, builder }: SizeFacts,
+): { record: Record<string, any>; reason: Reason | null } {
+  const at = new Date(now).toISOString();
+  const last = sameConversation(current, pid, builder?.conversation) ? current : null;
+  const compacted = (last?.size ?? 0) > COMPACTED_FROM && size < last.size / 2;
+  const compactions: number = (last?.compactions ?? 0) + (compacted ? 1 : 0);
+  const record: Record<string, any> = { pid, size, readAt: at, compactions };
+  if (builder?.conversation) record.conversation = builder.conversation;
+  for (const k of ["remindedAt", "swapToldAt", "keep"]) if (last?.[k]) record[k] = last[k];
+  if (record.keep && !(Date.parse(record.keep.until) > now)) delete record.keep;
+  if (compactions < BUILDER_COMPACTIONS || record.keep) return { record, reason: null };
+  if (!compacted && record.remindedAt && now - Date.parse(record.remindedAt) < remindMs)
+    return { record, reason: null };
+  record.remindedAt = at;
+  return { record, reason: { kind: "compacted", to: "builder", size, limit: null, hard: null, compactions } };
 }
 
 /**
@@ -783,7 +848,8 @@ export function recordInbox(env: NodeJS.ProcessEnv = process.env, input: any = n
 
 /**
  * A live session's size for its status line: "over soft" past the soft limit, "OVER hard"
- * past the hard one. `hard` null: the session has none (a backlog or inbox session).
+ * past the hard one. `hard` null: the session has none (a backlog or inbox session);
+ * `limit` null too: a builder's (recordLimits).
  */
 export function sizeNote(
   record: any,
@@ -791,10 +857,15 @@ export function sizeNote(
     limit = limitsFor(undefined).soft,
     hard = limitsFor(undefined).hard,
     now = Date.now(),
-  }: { limit?: number; hard?: number | null; now?: number } = {},
+  }: { limit?: number | null; hard?: number | null; now?: number } = {},
 ): string {
   if (typeof record?.size !== "number") return "no size yet";
-  const over = hard !== null && record.size > hard ? " OVER hard" : record.size > limit ? " over soft" : "";
+  const over =
+    hard !== null && record.size > hard
+      ? " OVER hard"
+      : limit !== null && record.size > limit
+        ? " over soft"
+        : "";
   const kept = record.keep && Date.parse(record.keep.until) > now ? `, kept: ${record.keep.reason}` : "";
   return `${kilo(record.size)}${over}${kept}`;
 }
@@ -1223,6 +1294,10 @@ function sizeReminder(
   if (loop && (backlog || inbox || tender || coordinator)) return { message: null, reason: null };
   const planTopic = session.topic || name.replace(/^plan-/, "");
   const plan = session.kind === "plan" ? { topic: planTopic, store: () => storeTopic(planTopic, env) } : null;
+  const builder =
+    !loop && session.builder === true
+      ? { conversation: typeof session.sessionId === "string" ? session.sessionId : null }
+      : null;
   const transcript = loop ? agentTranscript(input) : c.transcript;
   const size = sessionSize(session, { sessions, name, pid, transcript, agent: loop });
   if (size === null) return { message: null, reason: null };
@@ -1251,6 +1326,7 @@ function sizeReminder(
       coordinator,
       side,
       plan,
+      builder,
       swap,
     });
     said = { message: d.message, reason: d.reason };
@@ -1386,7 +1462,11 @@ export function swapNotice(
           : planCarryOnLine(topic, from, current.name, storeTopic(topic, env));
       return { at, line };
     }
-    const line = handOffLine(session.kind, topic, of(own), current.name, { inbox, lane: Boolean(lane) });
+    const line = handOffLine(session.kind, topic, of(own), current.name, {
+      inbox,
+      lane: Boolean(lane),
+      builder: session.builder === true,
+    });
     return line ? { at, line } : null;
   } catch (e) {
     say("the account swap's hand-off line wasn't made", e);
@@ -1395,7 +1475,7 @@ export function swapNotice(
 }
 
 /**
- * Every live session with its size and limits (`hard` null for a backlog or inbox session) and its label under FLAVOR (`Captain Sisko`; null without
+ * Every live session with its size and limits (`hard` null for a backlog or inbox session, both for a builder's) and its label under FLAVOR (`Captain Sisko`; null without
  * a persona, as every session under none). `limit` unset: each session's kind's own.
  * `userAt`: the `promptAt` of the session's own heartbeat record (an agent's never)
  * when its pid is the row's, else null.
@@ -1429,8 +1509,8 @@ export function liveSizes(
   return live.map(({ name, record }) => {
     const size = sizeRecord(dir, name, record.pid ?? 0);
     const keep = size?.keep && Date.parse(size.keep.until) > now ? size.keep : null;
-    const own = limitsFor(record.kind);
-    const limit = fixed ?? own.soft;
+    const own = recordLimits(record);
+    const limit = own.soft === null ? null : (fixed ?? own.soft);
     const hard = own.hard === null ? null : (hardLimit ?? own.hard);
     const beat = beats.get(name);
     const userAt =
@@ -1444,7 +1524,7 @@ export function liveSizes(
       size: size?.size ?? null,
       limit,
       hard,
-      over: (size?.size ?? 0) > limit,
+      over: limit !== null && (size?.size ?? 0) > limit,
       overHard: hard !== null && (size?.size ?? 0) > hard,
       readAt: size?.readAt ?? null,
       keep,
@@ -1500,15 +1580,21 @@ function cli(args: string[]) {
     }
     const until = new Date(Date.now() + keepMsOf()).toISOString();
     updateRecord(join(dir, `${name}.json`), (current) => ({
-      ...(current?.pid === pid ? current : { pid }),
+      ...(sameConversation(current, pid, session.builder === true ? (session.sessionId as string) : null)
+        ? current
+        : {}),
+      pid,
       keep: { reason: why, until },
     }));
     console.log(`${name}: left alone until ${until}: ${why}`);
     return 0;
   }
   const record = sizeRecord(dir, name, pid);
-  const { soft: limit, hard } = limitsFor(session.kind);
-  const limits = `soft ${kilo(limit)}, ${hard === null ? "no hard limit" : `hard ${kilo(hard)}`}`;
+  const { soft: limit, hard } = recordLimits(session);
+  const limits =
+    limit === null
+      ? "a builder: no limit"
+      : `soft ${kilo(limit)}, ${hard === null ? "no hard limit" : `hard ${kilo(hard)}`}`;
   console.log(`${name}: ${sizeNote(record, { limit, hard })} (${limits})`);
   return 0;
 }
