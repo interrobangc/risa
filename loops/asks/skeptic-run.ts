@@ -99,8 +99,8 @@ const stopGroup = (pid: number): Promise<void> =>
   });
 
 /**
- * Run BIN ARGS to its end. With OWN it leads a process group of its own, which ends whole at
- * TIMELIMIT (ms), and when this process is interrupted, which then ends by that signal.
+ * Run BIN ARGS to its end. With OWN it leads a process group of its own, which ends whole with
+ * it, at TIMELIMIT (ms), and when this process is interrupted, which then ends by that signal.
  */
 const runChild = (
   bin: string,
@@ -134,7 +134,13 @@ const runChild = (
     const timer =
       timeLimit == null ? undefined : setTimeout(() => stop(() => end({ timedOut: true })), timeLimit);
     child.once("error", (error: Error) => end({ error }));
-    child.once("close", (status: number | null, signal: string | null) => {
+    // What an ended child left running goes too, before "close": it may hold the output open.
+    let swept: Promise<void> | undefined;
+    child.once("exit", () => {
+      if (own && !stopping && child.pid) swept = stopGroup(child.pid);
+    });
+    child.once("close", async (status: number | null, signal: string | null) => {
+      await swept;
       if (!stopping) end({ status, signal });
     });
   });

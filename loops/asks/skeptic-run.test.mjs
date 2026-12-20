@@ -2,6 +2,7 @@ import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
+import { oneShot } from "../sessions/agent-cli.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runShort, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 
@@ -95,6 +96,7 @@ describe("risa skeptic run", () => {
     expect(r.stdout.trim()).toBe("decide: keep");
     expect(argv()[0]).toBe("-p");
     expect(after("--model")).toBe("opus");
+    expect(argv()).not.toContain("--agent");
   });
 
   it("gives the skeptic nothing that makes its risa calls act as the session running it", () => {
@@ -135,6 +137,31 @@ describe("risa skeptic run", () => {
 });
 
 describe("runSkeptic given an agent", () => {
+  it("gives claude the agent and its definition, whose tools edit nothing", () => {
+    const argv = oneShot({
+      ...{ cli: "claude", prompt: "Judge.", cwd: "/t", sandbox: "read-only", lastMessage: "/t/last" },
+      ...{ agent: "risa-code-skeptic", machine: null },
+    });
+    expect(argv[argv.indexOf("--agent") + 1]).toBe("risa-code-skeptic");
+    const { tools } = JSON.parse(argv[argv.indexOf("--agents") + 1])["risa-code-skeptic"];
+    expect(tools).toEqual(["Read", "Grep", "Glob", "Bash"]);
+  });
+
+  it("ends what an answered skeptic left running, its output held open, and keeps the answer", async () => {
+    const { dir, run } = setup();
+    const [left, out] = [join(dir, "left"), join(dir, "out.md")];
+    writeFileSync(join(dir, "claude"), `#!/bin/sh\nsleep 300 &\necho $! > ${left}\necho "decide: keep"\n`);
+    writeFileSync(
+      join(dir, "runner.mjs"),
+      `import { runSkeptic } from ${JSON.stringify(new URL("./skeptic-run.ts", import.meta.url).href)};
+await runSkeptic({ brief: ${JSON.stringify(join(dir, "brief.md"))}, out: ${JSON.stringify(out)}, cwd: ${JSON.stringify(dir)}, agent: "risa-skeptic" });`,
+    );
+    run.start(join(dir, "runner.mjs"));
+    await vi.waitFor(() => expect(existsSync(out)).toBe(true), { timeout: scaledWait(20_000) });
+    expect(readFileSync(out, "utf8").trim()).toBe("decide: keep");
+    expect(alive(Number(readFileSync(left, "utf8")))).toBe(false);
+  });
+
   it("leaves no skeptic process when the runner is interrupted", async () => {
     const { dir, run } = setup();
     const pids = join(dir, "pids");
