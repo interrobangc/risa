@@ -3,11 +3,15 @@
 // The records are the repo's own folder store: nothing reads the live registry or the hub.
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyFixture, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { readCodeAnswer } from "./code-review.ts";
 import { FIX_FIRST, NO_ROUND_4, listRecords, parseFindings, recordVerdict } from "./skeptics.ts";
+
+// A case is up to three reviews, each several node starts.
+vi.setConfig({ testTimeout: scaledWait(3 * BASE.testTimeout) });
 
 const REVIEW = join(import.meta.dirname, "code-review.ts");
 

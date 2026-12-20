@@ -272,14 +272,20 @@ if (isMain(import.meta.url)) {
       );
     return v;
   };
-  const answer = codeReview({
-    topic: topic || need("<topic>"),
-    tip: need("--tip"),
-    dir: need("--dir"),
-    cwd: process.cwd(),
-    main: need("--main"),
-    timeLimit: Number(need("--minutes")) * 60_000,
-  });
+  let answer: CheckAnswer;
+  try {
+    answer = codeReview({
+      topic: topic || need("<topic>"),
+      tip: need("--tip"),
+      dir: need("--dir"),
+      cwd: process.cwd(),
+      main: need("--main"),
+      timeLimit: Number(need("--minutes")) * 60_000,
+    });
+  } catch (e) {
+    if (!(e instanceof SkepticError)) throw e;
+    answer = { result: "not-run", note: e.message, findings: [], others: [] };
+  }
   writeAnswer(need("--answer"), answer);
   console.log(`${answer.result}: ${answer.note}`);
 }

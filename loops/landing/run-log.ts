@@ -10,6 +10,10 @@
 //                a refusal (not landed, exit non-zero) adds cause (drift, ci,
 //                brake, time-gate, fence, usage, other) and why (its first line)
 //                and step (the landing journal's step at exit; empty before it)
+//   land-check   landing/check-and-land.ts, each check of an attempt, and the prepare step
+//                one returned on: branch, tip, attempt (counted from the topic's last landed
+//                land-end), check, result (passed, failed, not-run, out), round (the code
+//                review's), start, seconds
 //   rescue       landing/land-retry.ts, each land --resume and acting finish: command
 //                (land-resume, finish), evidence
 //   browser      commands/browser.sh, each check's result: check, result (pass, ended,

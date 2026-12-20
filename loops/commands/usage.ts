@@ -551,6 +551,12 @@ export function usage(n: Names): string {
     land ${n.hotfixPrefix}<name> --pr|--local [-m subject]   a hotfix: the user chooses only for one they started
                               (ask "PR or local?"); any other's session chooses itself
     land ${n.planPrefix}<topic>         a plan branch: always a local merge
+    check-and-land <topic> -m "<subject>" [--wait <min>] [--stop-at-ready]   a builder topic's whole landing, from
+                              its own worktree: sync, the migration and static checks (a failure returns at once),
+                              the PR, then the code review, the GitHub tests and Codex side by side, for up to
+                              --wait minutes (60); one report of every failure, the logs in a folder, or land;
+                              after a fix, the same command again (the review reads only the fix);
+                              --stop-at-ready: everything but land; exit 1 a failure, 75 a check still out
     land --queue              the project's landing queue: one line an entry, in order; or that it is empty
                               (this project lands through it); or no queue (no hub)
     land --resume <branch>    a landing cut off midway: finish it if it merged, else undo it (land again);
@@ -622,6 +628,8 @@ export function summaries(n: Names): Record<string, string> {
     ready: "the ready-to-land report: link, what it addresses, blockers",
     watch: "each slice agent's state and the next action; --mark, --handoff, --wait",
     metrics: "slice, landing and check durations, the flake rate, review findings",
+    "check-and-land":
+      "a builder topic's landing in one call: every check side by side, one report, then land",
     land: `merge a ${n.prdPrefix}, ${n.hotfixPrefix} or ${n.planPrefix} branch through its PR; the landing queue`,
     serve: "a worktree's server in the background",
     browser: "one browser check, the changed ones, smoke mode or the suite",

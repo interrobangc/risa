@@ -187,6 +187,10 @@ export const routes: Route[] = [
     defaults: [def("RISA_REQUESTS_DIR", ".requests"), sessionsDir],
   }),
   script("review", "landing", "loops/landing/review.sh"),
+  node("check-and-land", "landing", "loops/landing/check-and-land.ts", {
+    defaults: [skepticDir],
+    notices: true,
+  }),
   script("pr", "landing", "loops/landing/pr.sh", { notices: true }),
   ts("tier", "checks", "loops/commands/arms.ts"),
   ts("dev-sync", "commands", "loops/commands/arms-checkout.ts"),
