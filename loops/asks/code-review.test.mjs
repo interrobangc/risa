@@ -7,7 +7,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyFixture, runGroup, tempDir } from "../test-support/test-temp.mjs";
-import { readCodeAnswer } from "./code-review.ts";
+import { readCodeAnswer, usersCall } from "./code-review.ts";
 import { FIX_FIRST, NO_ROUND_4, listRecords, parseFindings, recordVerdict } from "./skeptics.ts";
 
 // A case is up to three reviews, each several node starts.
@@ -152,6 +152,32 @@ describe("a first review", () => {
   });
 });
 
+// RISA-4722: one landed slice left in the plan hid the parts, and with them their items.
+it("a fix topic's builder is judged against its parts' items, past a landed slice still in the plan; with none named, the brief says so", () => {
+  const plan = (item) =>
+    `# Plan: t\n\n## Status\n\n| Part | Title | Wave | State | Merge |\n| - | - | - | - | - |\n| 2 | Two | 2 | done | |\n\n## Slice 1: One (B-9)\n\nLANDED-SLICE\n\n## Part 2: Two${item}\n\nACCEPT-TWO\n`;
+  commit("plans/t-plan.md", plan(" (B-7)"));
+  review("go\nholds up\n");
+  expect(given("-brief.md")).toContain("LAMP-ITEM");
+  expect(given("-brief.md")).toContain("ACCEPT-TWO");
+  expect(given("-brief.md").split("## The diff")[0]).not.toContain("LANDED-SLICE");
+  commit("plans/t-plan.md", plan(""));
+  writeFileSync(join(at, "evidence.md"), "the diff\n");
+  const args = ["brief", "code", "--topic", "t", "--tip", tip(), "--round", "1", "--parts"];
+  const r = runGroup(
+    process.execPath,
+    [join(import.meta.dirname, "skeptic.ts"), ...args, "--evidence", join(at, "evidence.md")],
+    {
+      cwd: repo,
+      encoding: "utf8",
+      env: { ...process.env, RISA_CONFIG: FIXTURE_CONFIG, RISA_HUB_URL: "", RISA_SKEPTIC_DIR: store() },
+    },
+  );
+  expect(r.status, r.stderr).toBe(0);
+  expect(r.stderr).toContain("names a backlog item");
+  expect(JSON.parse(r.stdout).find((p) => p.part === "card")).toMatchObject({ itemless: true });
+});
+
 describe("after blockers", () => {
   it("a fix past a sync is round 2: the diff and the stat hold the fix and nothing only the trunk changed, the brief the earlier findings", () => {
     const blockedTip = tip();
@@ -207,10 +233,15 @@ describe("after blockers", () => {
     expect(spent).toMatchObject({ result: "failed", note: FIX_FIRST });
     commit("src/total.txt", "four\n");
     blocked(3);
+    expect(review("go\nnever asked\n")).toMatchObject({
+      note: NO_ROUND_4,
+      findings: [{ what: "it adds twice" }],
+    });
     commit("src/total.txt", "five\n");
     const over = review("go\nnever asked\n");
     expect(reviewer()).toBeNull();
-    expect(over).toMatchObject({ result: "failed", note: NO_ROUND_4 });
+    // RISA-4727: the fix may have mended the last finding, and no review will say so.
+    expect(over).toMatchObject({ result: "failed", note: usersCall(records().at(-1).id), findings: [] });
   });
 });
 

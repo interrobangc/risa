@@ -36,6 +36,8 @@ type CodeInput = {
   rerun?: (n: number) => string | null;
   hot?: RunningHot;
   items?: ItemText[];
+  /** a builder's landing with no PRD whose parts name no item */
+  itemless?: boolean;
   /** a hotfix's review: its commits' messages, which say what it set out to fix when it has no item */
   hotfix?: { messages: string };
   /** the card's goals, each to be answered, and the last review's answers to them */
@@ -169,6 +171,7 @@ function cardBlock(
   parts = false,
   items: ItemText[] = [],
   hotfix?: CodeInput["hotfix"],
+  itemless = false,
 ): BriefPart {
   const card = prd ? readCard(prd) : null;
   const on = [
@@ -178,6 +181,7 @@ function cardBlock(
     ...(prd && /^## Card\s*$/m.test(prd) ? ["unreadable"] : []),
     ...(items.length ? ["items"] : []),
     ...(hotfix ? ["hotfix"] : []),
+    ...(itemless ? ["itemless"] : []),
   ];
   const texts = items.map((it) =>
     "text" in it
@@ -193,7 +197,14 @@ function cardBlock(
   const named = items.length
     ? { items: items.map((it) => it.id), unread: items.filter((it) => "why" in it).map((it) => it.id) }
     : {};
-  return { part: "card", card: card?.state ?? "none", ...named, text: `\n${brief("card", values, on)}\n` };
+  const alone = itemless ? { itemless } : {};
+  return {
+    part: "card",
+    card: card?.state ?? "none",
+    ...named,
+    ...alone,
+    text: `\n${brief("card", values, on)}\n`,
+  };
 }
 
 /** A code brief's goals, numbered from 1, and what the last review answered (EARLIER). */
@@ -494,7 +505,7 @@ function codeBriefParts({
       round: code.round,
       text: `${brief("job", { job: JOB.code(rules, { plan, code }) })}\n`,
     },
-    cardBlock(plan.topic, plan.prd, "code", parts !== null, code.items, code.hotfix),
+    cardBlock(plan.topic, plan.prd, "code", parts !== null, code.items, code.hotfix, code.itemless),
     ...(code.goals?.length ? [goalsBlock(code.goals, code.earlierGoals ?? [])] : []),
     codeSliceRules(rules, code.hot),
     code.hotfix ? { part: "no-plan", text: "\n" } : planBlock(),

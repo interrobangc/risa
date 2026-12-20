@@ -527,12 +527,16 @@ async function brief(argv: string[]) {
     (rest[0] === "plan" || rest[0] === "code") && opts.topic && !hotfix ? prdOf(opts.topic, config) : null;
   const codeInput = async () => {
     const own = codePart(opts, config, planText, hotfix);
-    if (!hotfix)
-      return {
-        ...own,
-        items: prd === null ? await partItems(planText) : [],
-        goals: codeGoals(planText, prd),
-      };
+    if (!hotfix) {
+      const items = prd === null ? await partItems(planText) : [];
+      // A builder's landing with neither card nor item is judged against its plan alone: never in silence.
+      const itemless = prd === null && !items.length && isBuilder(opts.topic!);
+      if (itemless)
+        console.error(
+          `${toolCmd.prd}: no part of ${opts.topic}'s landing names a backlog item, and it has no PRD: the brief goes without either`,
+        );
+      return { ...own, items, itemless, goals: codeGoals(planText, prd) };
+    }
     const { items, messages } = await hotfixAim(opts.topic!, own.tip, config.branches.trunk);
     return { ...own, items, hotfix: { messages } };
   };
