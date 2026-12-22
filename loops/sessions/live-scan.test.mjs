@@ -7,7 +7,8 @@ import { processCwds, worktreeFacts } from "../commands/tidy-cli.ts";
 import { finishDecision, gatherFinish } from "../landing/finish.ts";
 import { gitInit } from "../test-support/git-init.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { cwdsOf, liveIn, liveScan } from "./sessions.ts";
+import { cwdsOf } from "../shared/processes.ts";
+import { liveIn, liveScan } from "./sessions.ts";
 
 afterEach(() => {
   vi.unstubAllEnvs();

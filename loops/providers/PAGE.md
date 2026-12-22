@@ -67,7 +67,11 @@ A session outlives a release: the next one still finds, stops and resumes it, on
 
 ## Modules
 
-The interface, the Claude adapter, the Codex adapter with its driver, liveness, transcripts, and accounts. They arrive one part at a time (RISA-4804); until then the code is in `loops/sessions/`, `loops/config/` and `loops/cost/`.
+- `adapter.ts`: the one interface.
+- `adapters/<id>.ts`: one file a program, `claude.ts` and `codex.ts`. No list names them.
+- `registry.ts`: which programs there are, by the folder's file names, each loaded when first asked for.
+
+Still to come, a part at a time (RISA-4804): the Codex driver, liveness, transcripts and accounts. Until then that code is in `loops/sessions/`, `loops/config/` and `loops/cost/`.
 
 ## Imports
 

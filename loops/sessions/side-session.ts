@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { mainCheckout } from "../shared/checkout.ts";
 import { sessionOf, signal } from "./agent-job-result.ts";
 import type { AgentJob } from "./agent-job-result.ts";
-import { pendingPid, processOf, processTable, readRecord, recordLive, wrapperName } from "./sessions.ts";
+import { processOf, processTable } from "../shared/processes.ts";
+import { pendingPid, readRecord, recordLive, wrapperName } from "./sessions.ts";
 
 type Env = Record<string, string | undefined>;
 

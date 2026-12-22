@@ -27,7 +27,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, readlinkSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
-import { parseEtime } from "../sessions/sessions.ts";
+import { parseEtime } from "../shared/processes.ts";
 import { branchKinds } from "../config/config.ts";
 import { isHeadless } from "../sessions/slice-session.ts";
 

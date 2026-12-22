@@ -16,7 +16,7 @@
 //   that path, so a loops/ stub a fixture wrote first stays.
 //   opts.cli false leaves REPO's backlog/backlog.mjs alone: a fixture that stubs the
 //   command writes its own before or after.
-import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 
 /** This checkout's root. */
@@ -34,9 +34,22 @@ const SPECIFIER = /\b(?:from|import)\s*\(?\s*(["'])(\.{1,2}\/[^"'\s]+\.(?:mjs|ts
 /** The relative .mjs and .ts specifiers FILE's source names. @param {string} file */
 export const relativeImports = (file) => [...readFileSync(file, "utf8").matchAll(SPECIFIER)].map((m) => m[2]);
 
+/** The module that loads each agent program's file from the folder beside it, naming none. */
+const REGISTRY = join("loops", "providers", "registry.ts");
+
+/** The modules in the folder REGISTRY loads from, when FILE is it. @param {string} file */
+const loadedByFolder = (file) => {
+  if (!file.endsWith(sep + REGISTRY)) return [];
+  const dir = join(dirname(file), "adapters");
+  return readdirSync(dir)
+    .filter((f) => f.endsWith(".ts"))
+    .map((f) => join(dir, f));
+};
+
 /**
  * Every file under ROOT (absolute paths) reachable from ROOTS (paths from ROOT) through
- * relative imports; test-loops-files.mjs walks the same graph for loops/. IMPORTS gives a
+ * relative imports, and the programs' files the providers' registry loads by folder; test-loops-files.mjs walks
+ * the same graph for loops/. IMPORTS gives a
  * file's specifiers to follow.
  * @param {string[]} roots
  * @param {string} [root]
@@ -50,6 +63,7 @@ export function reachable(roots, root = ROOT, imports = relativeImports) {
     const file = /** @type {string} */ (todo.pop());
     if (seen.has(file) || !existsSync(file)) continue;
     seen.add(file);
+    todo.push(...loadedByFolder(file));
     for (const spec of imports(file)) {
       const next = resolve(dirname(file), spec);
       if (next.startsWith(root + sep)) todo.push(next);

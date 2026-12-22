@@ -258,6 +258,13 @@ export function codeHash(root: string) {
           .sort();
         if (sub !== "shared" && !inner.some((f: string) => f.endsWith(".ts"))) continue;
         for (const f of inner) add(`${d}/${sub}/${f}`);
+        // A context's own folders of TypeScript (loops/providers/adapters/) count too.
+        for (const deep of readdirSync(join(root, d, sub), { withFileTypes: true })
+          .filter((e: Entry) => e.isDirectory() && e.name !== "node_modules")
+          .map((e: Entry) => e.name)
+          .sort())
+          for (const f of readdirSync(join(root, d, sub, deep)).sort())
+            if (f.endsWith(".ts") && isCodeFile(f)) add(`${d}/${sub}/${deep}/${f}`);
       }
     }
     return h.digest("hex").slice(0, 12);

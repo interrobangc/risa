@@ -5,9 +5,10 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CLAUDE } from "../config/host.ts";
-import { MachineConfigError, loadMachineConfig, type Machine } from "../config/machine.ts";
-import { agentFor, oneShot } from "../sessions/agent-cli.ts";
-import type { SkepticAgentName } from "./skeptic-agents.ts";
+import { MachineConfigError, loadMachineConfig, permissionModeOf, type Machine } from "../config/machine.ts";
+import { adapterFor } from "../providers/door.ts";
+import { DEFAULT_HOOK, ONE_SHOT_TURN_LINE, agentFor } from "../sessions/agent-cli.ts";
+import { skepticAgents, type SkepticAgentName } from "./skeptic-agents.ts";
 import { SkepticError } from "./skeptics.ts";
 
 /** The brief's closing line: a read-only run can't reach the hub. */
@@ -185,16 +186,18 @@ export async function runSkeptic({
   const dir = mkdtempSync(join(tmpdir(), "risa-skeptic-"));
   try {
     const lastMessage = join(dir, "last-message");
-    const [bin, ...args] = oneShot({
-      cli,
+    const [bin, ...args] = adapterFor(cli).oneShot({
       model,
       effort,
+      agents: skepticAgents(),
       agent,
       prompt: `${text.trimEnd()}\n\n${NO_HUB}\n`,
       cwd,
       sandbox: "read-only",
       lastMessage,
-      machine,
+      permissionMode: permissionModeOf(machine),
+      hook: DEFAULT_HOOK,
+      turnLine: ONE_SHOT_TURN_LINE,
     });
     // The child is no Risa session: its hooks and `risa` calls must not act as the one that runs it.
     const env: NodeJS.ProcessEnv = { ...process.env, RISA_NO_SESSION: "1" };

@@ -37,8 +37,8 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { listRecords, mirrorLines, putRecord } from "../store/hub-records.ts";
-import { processProbe, readRecords, recordLive } from "../sessions/sessions.ts";
-import type { ProcessState } from "../sessions/sessions.ts";
+import { readRecords, recordLive } from "../sessions/sessions.ts";
+import { processProbe, type ProcessState } from "../shared/processes.ts";
 import type { Machine } from "../config/machine.ts";
 
 /** The record's format version. */

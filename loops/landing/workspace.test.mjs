@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { loadMachineConfig } from "../config/machine.ts";
-import { processTable } from "../sessions/sessions.ts";
+import { processTable } from "../shared/processes.ts";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { blockers, dryRunLines, main, otherMentions } from "./workspace.ts";
 import { editJsonFile, migratePlan } from "./workspace-steps.ts";

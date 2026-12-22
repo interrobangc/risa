@@ -28,7 +28,8 @@ import { appendFileSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { claudeBin } from "../config/host.ts";
-import { ancestorClaude, claudeName, isLive, pendingPid, processOf, processTable } from "./sessions.ts";
+import { processOf, processTable } from "../shared/processes.ts";
+import { ancestorClaude, claudeName, isLive, pendingPid } from "./sessions.ts";
 import type { SessionRecord } from "./sessions.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));

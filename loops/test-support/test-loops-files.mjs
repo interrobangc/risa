@@ -268,6 +268,15 @@ export function copyLoopsFolders(dest, root = ROOT) {
       mkdirSync(dirname(join(dest, e.name, f)), { recursive: true });
       copyFileSync(join(from, e.name, f), join(dest, e.name, f));
     }
+    // A context's own folders of TypeScript (providers/adapters/) go with it.
+    for (const deep of readdirSync(join(from, e.name), { withFileTypes: true }))
+      if (deep.isDirectory())
+        for (const f of readdirSync(join(from, e.name, deep.name)).filter(
+          (n) => n.endsWith(".ts") && loopsCopyFilter(n),
+        )) {
+          mkdirSync(join(dest, e.name, deep.name), { recursive: true });
+          copyFileSync(join(from, e.name, deep.name, f), join(dest, e.name, deep.name, f));
+        }
     if (files.some((f) => `${e.name}/${f}` === HOST))
       for (const f of settingsFiles(from)) copyFileSync(join(from, f), join(dest, f));
     done.push(e.name);

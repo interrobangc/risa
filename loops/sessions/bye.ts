@@ -73,11 +73,11 @@ import { isMain } from "../shared/is-main.mjs";
 import { awaitsAnswer, fromHere, listAsks } from "../asks/asks.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import { listNotices } from "../asks/notices.ts";
+import { processTable } from "../shared/processes.ts";
 import {
   ancestorClaude,
   claudeName,
   defaultDir,
-  processTable,
   readRecords,
   recordOfClaude,
   takenBy,

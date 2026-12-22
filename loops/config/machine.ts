@@ -68,8 +68,8 @@
 // `agents` (optional, top level): `{ "<role>": { "cli": "claude" | "codex", "model": "<name>", "effort": "<effort>" } }`,
 // the CLI and model a role (AGENT_ROLES: the one-shots skeptic, review, planner, the slice builder, and the
 // orchestrator and topic planner sessions, which then run headless) runs on; a `codex`
-// entry needs a model, and may name its reasoning effort (CODEX_EFFORTS; medium without it: agent-cli.ts
-// effortArgs; RISA-4428). sessions/agent-cli.ts's agentFor reads it; a role it doesn't name runs on
+// entry needs a model, and may name its reasoning effort (CODEX_EFFORTS; medium without it;
+// RISA-4428). sessions/agent-cli.ts's agentFor reads it; a role it doesn't name runs on
 // Claude. The same caveat as hub's.
 // `codexReview` (optional, top level; RISA-4567): `{ "topic": false, "fixTopic": true, "hotfix": true }`,
 // which PR types ask for a Codex review, each on when left out; a project's own `codexReview`

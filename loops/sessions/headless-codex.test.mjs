@@ -19,7 +19,8 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
-import { codexPreface } from "./agent-cli.ts";
+import { codexPreface } from "../providers/adapters/codex.ts";
+import { LONG_RUN_TURN_LINE } from "./agent-cli.ts";
 import { heartbeatDirOf, recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
 import { liveState } from "./sessions.ts";
 import { standIn } from "../test-support/stand-in.ts";
@@ -257,7 +258,7 @@ describe("session.sh --headless --cli codex", () => {
     );
     // The first turn's prompt, led by the Codex preface.
     const text = sent("turn/start")[0]?.params.input[0].text;
-    expect(text.startsWith(codexPreface("long"))).toBe(true);
+    expect(text.startsWith(codexPreface(LONG_RUN_TURN_LINE))).toBe(true);
     expect(text.endsWith("a prompt")).toBe(true);
   });
 

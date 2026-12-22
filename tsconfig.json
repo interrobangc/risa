@@ -45,6 +45,7 @@
     "jobs",
     "landing",
     "prompts",
+    "providers",
     "queueing",
     "roles",
     "sessions",

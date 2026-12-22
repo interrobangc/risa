@@ -1,35 +1,51 @@
-// The Codex adapter of the runner seam (split out of runner.ts, RISA-4156): one detached driver
-// process (codex-driver.ts) a session, holding its `codex app-server` and thread
-// (offload-codex-app-server-1). Launch writes the driver's spec file (the caller's DriverSpec, the
-// only copy) and waits for the driver's state file to name the thread; the record's pid is the
-// driver's, its sessionId the thread's. Stop asks the driver on its control socket (interrupt the
-// turn, then exit), and signals its process tree only past a grace or with no socket. Resume gives
-// a live driver the prompt as input (a steer, or a turn on an idle thread), and replaces a dead
-// one with a driver from the same spec resuming the record's thread. It has nothing to attach to.
+// The Codex adapter: one detached driver process (codex-driver.ts) a session, holding its `codex
+// app-server` and thread. Launch writes the driver's spec file (the only copy) and waits for the
+// driver's state file to name the thread; the record's pid is the driver's, its sessionId the
+// thread's. Send gives a live driver a text (a steer, or a turn on an idle thread). Stop asks the
+// driver on its control socket (interrupt the turn, then exit), and signals its process tree only
+// past a grace or with no socket. Resume replaces a dead driver with one from the same spec,
+// resuming the record's thread. There is nothing to attach to.
 //
-// runner.ts and this module import each other: both use the other only at run time, never at
-// module load (runnerFor reads codexRunner, this reads runner.ts's helpers inside its functions).
-// sessions.ts (which imports runner.ts) gives `state` its processOf, likewise at run time only.
+// The driver and its helpers are still in loops/sessions/, until they move here (RISA-4804, Part
+// 3): this file alone may import them.
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { CODEX } from "../config/host.ts";
-import { loginRefusal } from "../config/login.ts";
-import { SOCKET_PATH_MAX, codexFileOf, readDriverState, type DriverSpec } from "./codex-driver-files.ts";
 import {
-  Refusal,
-  firstLine,
-  sleep,
-  startOf,
-  terminateTree,
-  waitDeadline,
-  type CodexLaunch,
-  type Launched,
-  type Runner,
-} from "./runner.ts";
-import { processOf } from "./sessions.ts";
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { CODEX } from "../../config/host.ts";
+import { loginRefusal } from "../../config/login.ts";
+import type { CodexEffort } from "../../config/machine.ts";
+import {
+  SOCKET_PATH_MAX,
+  codexFileOf,
+  effortArgs,
+  readDriverState,
+  type DriverSpec,
+} from "../../sessions/codex-driver-files.ts";
+import { codexHooks } from "../../sessions/codex-hooks.ts";
+import { processOf, sleep, startOf, terminateTree, waitDeadline } from "../../shared/processes.ts";
+import { Refusal } from "../adapter.ts";
+import type { Adapter, Launched, RunnerRecord } from "../adapter.ts";
+
+/** What the caller still builds for a Codex launch (`Launch.built`): its hooks' commands, and the variables a replacement driver has to be given again. */
+export type CodexBuilt = { hook: string; stop: string[]; kept: Record<string, string> };
+
+/** The first line of OUT that says something. */
+const firstLine = (out: string): string =>
+  out
+    .split("\n")
+    .map((l) => l.trim())
+    .find(Boolean) ?? "";
 
 /**
  * SIGTERM to a Codex driver PID's process tree and its process group (the runner starts it as
@@ -67,8 +83,41 @@ function liveInGroup(pgid: number): boolean {
     });
 }
 
+/**
+ * What goes before a Codex prompt: the Claude tools the prompts name, and their stand-ins; TURNLINE,
+ * the caller's, says what ending a turn means for this run.
+ */
+export const codexPreface = (turnLine: string) =>
+  [
+    "You are running on the Codex CLI, not Claude Code. The prompt below may name Claude tools you don't have:",
+    "- AskUserQuestion, PushNotification, SendMessage and the Agent tool are not available.",
+    "- Put a question to the user with `risa ask`.",
+    "- Send a message to another session with `risa message`.",
+    "- Where the prompt asks for a subagent, do its work yourself, in place.",
+    "- Background runs (`run_in_background`) and Monitor are not available: a command the prompt runs in the background runs in the foreground, and its wait is that run.",
+    turnLine,
+  ].join("\n");
+
+/**
+ * The git folder of the worktree CWD is in, when its `.git` is a pointer file (`gitdir: <path>`),
+ * else null (a main checkout, or no checkout). Codex's workspace-write sandbox makes a writable
+ * root's pointed-to gitdir read-only, even under a writable `.git` (RISA-4381): only the gitdir
+ * named as a root of its own takes commits, so a run in a worktree lists it.
+ */
+export function worktreeGitdir(cwd: string): string | null {
+  for (let dir = resolve(cwd); ; dir = dirname(dir)) {
+    const dotGit = join(dir, ".git");
+    if (existsSync(dotGit)) {
+      if (!statSync(dotGit).isFile()) return null;
+      const m = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(dotGit, "utf8"));
+      return m ? resolve(dir, m[1] as string) : null;
+    }
+    if (dirname(dir) === dir) return null;
+  }
+}
+
 /** The driver script a Codex session runs (`node codex-driver.ts <spec file>`). */
-const DRIVER = fileURLToPath(new URL("./codex-driver.ts", import.meta.url));
+const DRIVER = fileURLToPath(new URL("../../sessions/codex-driver.ts", import.meta.url));
 
 /** How long a stop waits for the driver's answer and then its exit before signalling its tree. */
 const STOP_ANSWER_MS = 20_000;
@@ -111,13 +160,17 @@ function askDriver(
   return { error: r.status === 0 ? null : firstLine(r.stderr ?? "") || `exit ${r.status}` };
 }
 
-/** Whether PID runs and isn't a zombie (`ps -o stat=`): a driver this process started and lost stays one. */
-function running(pid: number): boolean {
-  const r = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], {
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "ignore"],
-  });
-  return r.status === 0 && !!r.stdout.trim() && !r.stdout.trim().startsWith("Z");
+/** Whether PID runs and isn't a zombie: a driver this process started and lost stays one. */
+const running = (pid: number): boolean => processOf(pid) !== null;
+
+/** The driver's spec in the file RECORD's launch wrote; throws a line saying why it can't be read. */
+function specOf(record: RunnerRecord): DriverSpec {
+  if (typeof record.specFile !== "string") throw new Error("no spec file named");
+  try {
+    return JSON.parse(readFileSync(record.specFile, "utf8")) as DriverSpec;
+  } catch (e) {
+    throw new Error(`its spec ${record.specFile} can't be read: ${(e as Error)?.message ?? e}`, { cause: e });
+  }
 }
 
 /**
@@ -130,7 +183,6 @@ function startDriver(
   spec: DriverSpec,
   specFile: string,
   env: NodeJS.ProcessEnv,
-  isRunning: (pid: number) => boolean,
 ): Launched & { cli: string } {
   mkdirSync(dirname(specFile), { recursive: true });
   mkdirSync(dirname(spec.log), { recursive: true });
@@ -178,7 +230,7 @@ function startDriver(
         configDir: "",
       };
     }
-    if (!isRunning(pid))
+    if (!running(pid))
       throw new Refusal(`${name} didn't start headless: the codex driver ended with no thread${stopped()}`);
     if (Date.now() >= deadline)
       throw new Refusal(`${name} didn't start headless: no thread from codex in time${stopped()}`);
@@ -187,62 +239,82 @@ function startDriver(
 }
 
 /** Codex sessions: one detached driver a session (codex-driver.ts), no daemon. */
-export const codexRunner: Runner = {
-  cli: CODEX,
+export const adapter: Adapter = {
+  id: CODEX,
+  can: {
+    remoteControl: false,
+    liveInput: true,
+    attach: false,
+    skills: false,
+    sandbox: true,
+    ownUsage: true,
+  },
   /**
    * The spec written, the driver started detached in its own process group (its output to the
    * spec's log), until its state file names the thread. A driver that names none in
    * RISA_HEADLESS_WAIT, or ends first, is refused, its process tree signalled.
    */
   launch(launch) {
-    const { name, spec, specFile, env, running } = launch as CodexLaunch;
+    const { name, launchId, cwd, env, prompt = "", model, effort, turnLine = "" } = launch;
+    const { hook, stop, kept } = launch.built as CodexBuilt;
+    // Codex protects a worktree's own gitdir unless it is named, and refuses a missing root (RISA-4381).
+    const gitdir = worktreeGitdir(cwd);
+    const writable = [...(launch.writable ?? []), ...(gitdir ? [gitdir] : [])];
+    for (const d of writable) mkdirSync(d, { recursive: true });
+    const { specFile, ...files } = codexFiles(launch.files, name, launchId);
+    const spec: DriverSpec = {
+      session: name,
+      cwd,
+      env: kept,
+      model,
+      effort: effort as CodexEffort | undefined,
+      prompt: `${codexPreface(turnLine)}\n\n${prompt}`,
+      hookArgs: codexHooks({ hook, stop }).args,
+      writable,
+      ...files,
+    };
     mkdirSync(dirname(spec.log), { recursive: true });
     // A fresh log; the driver appends to it itself.
     writeFileSync(spec.log, "");
-    return startDriver(name, spec, specFile, env, running);
+    return startDriver(name, spec, specFile, env);
+  },
+  /** TEXT as `input` on the driver's socket: it steers a running turn or starts one on an idle thread. */
+  send(record, text, name = String(record.sessionId)) {
+    let spec: DriverSpec;
+    try {
+      spec = specOf(record);
+    } catch (e) {
+      throw new Refusal(`${name}: ${(e as Error).message}`);
+    }
+    // Two requests at most (a refused steer, then a turn), each under the driver's deadline.
+    const ms = 2 * (spec.requestMs ?? 60_000) + 5_000;
+    const r = askDriver(spec.socket, { op: "input", text }, ms);
+    if (r.error !== null)
+      throw new Refusal(`${name}'s codex driver (pid ${record.pid}) took no input: ${r.error}`);
   },
   /**
-   * A live driver (the record's `codexLive`) gets PROMPT as `input` on its socket (it steers a running turn or
-   * starts one on an idle thread) and the record's pid, started and sessionId come back as they
-   * are. A dead one is replaced: the spec (the record's `codexSpec`) rewritten with only the thread
-   * to resume (the record's sessionId) and the prompt changed, its env (RISA_SESSION_ID the
-   * record's launchId) kept, and a new driver started from it as `launch` does, the log appended to.
+   * A new driver in place of a dead one: the spec rewritten with only the thread to resume (the
+   * record's sessionId) and the prompt changed, its env (RISA_SESSION_ID the record's launchId)
+   * kept, started as `launch` does, the log appended to. Whether the old one is dead is the
+   * caller's to know (its pid and start), as a dead driver's pid may be another process's by now.
    */
   resume(record, prompt, name = String(record.sessionId)) {
     if (!record.sessionId) throw new Refusal(`${name} has no Codex thread to resume`);
-    if (typeof record.codexSpec !== "string") throw new Refusal(`${name}: no Codex spec file named`);
     let spec: DriverSpec;
     try {
-      spec = JSON.parse(readFileSync(record.codexSpec, "utf8")) as DriverSpec;
+      spec = specOf(record);
     } catch (e) {
-      throw new Refusal(`${name}: its spec ${record.codexSpec} can't be read: ${(e as Error)?.message ?? e}`);
+      throw new Refusal(`${name}: ${(e as Error).message}`);
     }
-    const pid = record.pid;
-    // Live by the caller's liveState (pid and its start against the record's), never by the pid alone:
-    // a dead driver's pid taken by another process is replaced, not sent input.
-    if (record.codexLive && pid) {
-      // Two requests at most (a refused steer, then a turn), each under the driver's deadline.
-      const ms = 2 * (spec.requestMs ?? 60_000) + 5_000;
-      const r = askDriver(spec.socket, { op: "input", text: prompt }, ms);
-      if (r.error !== null)
-        throw new Refusal(`${name}'s codex driver (pid ${pid}) took no input: ${r.error}`);
-      return {
-        pid,
-        started: String(record.started ?? ""),
-        sessionId: record.sessionId,
-        bgId: "",
-        configDir: "",
-      };
-    }
-    const next: DriverSpec = { ...spec, threadId: record.sessionId, prompt };
     const env = { ...process.env, ...(spec.env ?? {}) };
     // The login of the Codex home the driver runs on, the spec's (RISA-4269).
     const out = loginRefusal(CODEX, { env });
     if (out) throw new Refusal(out);
-    return startDriver(name, next, record.codexSpec, env, running);
+    const next: DriverSpec = { ...spec, threadId: record.sessionId, prompt };
+    return startDriver(name, next, record.specFile as string, env);
   },
   /**
-   * `stop` on the driver's socket (the record's `codexSpec` names its spec file), then its exit
+   * `stop` on the driver's socket (the record's `specFile` names its spec), then its exit
    * waited for; past that, or with no socket, SIGTERM to its process tree and group. A stop that
    * fell back to the signal says why in `said`, ok or not: the turn may never have been interrupted.
    * The socket (read from the spec once) is removed only once the driver is confirmed gone; a
@@ -252,13 +324,12 @@ export const codexRunner: Runner = {
     const pid = record.pid as number;
     let socket = "";
     const why = ((): string => {
-      if (typeof record.codexSpec !== "string") return "no spec file named";
       try {
-        socket = String((JSON.parse(readFileSync(record.codexSpec, "utf8")) as DriverSpec).socket ?? "");
+        socket = String(specOf(record).socket ?? "");
       } catch (e) {
-        return `its spec ${record.codexSpec} can't be read: ${(e as Error)?.message ?? e}`;
+        return (e as Error).message;
       }
-      if (!socket) return `its spec ${record.codexSpec} names no socket`;
+      if (!socket) return `its spec ${record.specFile} names no socket`;
       if (!existsSync(socket)) return `no socket at ${socket}`;
       const refused = askDriver(socket, { op: "stop" }, STOP_ANSWER_MS).error;
       if (refused) return refused;
@@ -283,15 +354,63 @@ export const codexRunner: Runner = {
     if (!running(pid)) gone();
     return { ok: true, said: fell };
   },
-  /** By the driver's pid alone (no daemon): live while it runs, a zombie gone (sessions.ts processOf, RISA-4091). */
+  /** By the driver's pid alone (no daemon): live while it runs, a zombie gone (RISA-4091). */
   state(record) {
     if (!record?.pid) return { state: "gone" };
     return processOf(record.pid) === null ? { state: "gone" } : { state: "live", pid: record.pid };
+  },
+  /** Nothing to remove: no list of its own keeps an ended one. */
+  remove() {
+    return { ok: true, said: "" };
   },
   attachLine() {
     return null;
   },
   rows() {
     return [];
+  },
+  /** `codex exec`, which writes its last message to a file. The hooks go in its arguments: no file is written. */
+  oneShot({
+    prompt,
+    cwd,
+    model,
+    effort,
+    turnLine,
+    sandbox,
+    lastMessage,
+    hook,
+    homeFolders = [],
+    writable = [],
+  }) {
+    if (!model) throw new Error("oneShot: a codex run needs a model");
+    const bound = sandbox === "workspace-write";
+    // In a worktree whose gitdir is under a WRITABLE folder (the main `.git`), that gitdir as a root of its
+    // own, which Codex protects otherwise: commits work only then (RISA-4373, RISA-4378).
+    const own = bound ? worktreeGitdir(cwd) : null;
+    const gitdir = own && writable.some((dir) => own.startsWith(`${resolve(dir)}/`)) ? own : null;
+    const writes = bound
+      ? [
+          "-c",
+          "sandbox_workspace_write.network_access=true",
+          ...[...homeFolders, ...writable, ...(gitdir ? [gitdir] : [])].flatMap((dir) => ["--add-dir", dir]),
+        ]
+      : [];
+    return [
+      CODEX,
+      "exec",
+      "-m",
+      model,
+      "--sandbox",
+      sandbox,
+      "-C",
+      cwd,
+      "--skip-git-repo-check",
+      "--output-last-message",
+      lastMessage,
+      ...writes,
+      ...effortArgs(effort as CodexEffort | undefined),
+      ...codexHooks({ hook }).args,
+      `${codexPreface(turnLine)}\n\n${prompt}`,
+    ];
   },
 };

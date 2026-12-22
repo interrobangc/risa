@@ -80,6 +80,11 @@
       "modules": ["loops/prompt.sh"]
     },
     {
+      "name": "providers",
+      "purpose": "The agent programs: one adapter each behind one interface, to launch, find, stop and read a session, and the accounts they run on (loops/providers/PAGE.md).",
+      "modules": []
+    },
+    {
       "name": "queueing",
       "purpose": "Who goes next at a limited resource: the core that orders, yields and waits, and the landing line on it, behind one door (loops/queueing/PAGE.md).",
       "modules": []

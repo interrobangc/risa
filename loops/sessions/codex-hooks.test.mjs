@@ -8,7 +8,8 @@ import { describe, expect, it } from "vitest";
 import { runGroup, runShort, testTempDir } from "../test-support/test-temp.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 import { codexHooks, CODEX_HOOK_EVENTS, CONTEXT_LINK } from "./codex-hooks.ts";
-import { DEFAULT_HOOK, oneShot } from "./agent-cli.ts";
+import { adapterFor } from "../providers/door.ts";
+import { DEFAULT_HOOK, homeFolders } from "./agent-cli.ts";
 import { runHook } from "./context.ts";
 
 const SKEPTIC = fileURLToPath(new URL("../asks/skeptic.ts", import.meta.url));
@@ -99,14 +100,16 @@ describe("a one-shot run's hooks", () => {
 
   it("a Codex oneShot (a job's) writes nothing beside its last message: no file the job list would read", () => {
     const jobs = testTempDir("codex-hooks-jobs-");
-    oneShot({
-      cli: "codex",
+    adapterFor("codex").oneShot({
       model: "gpt-test",
       prompt: "Do it.",
       cwd: jobs,
       sandbox: "workspace-write",
       lastMessage: join(jobs, "a1.last.md"),
-      env: { HOME: jobs },
+      homeFolders: homeFolders({ HOME: jobs }),
+      turnLine: "",
+      permissionMode: "auto",
+      hook: DEFAULT_HOOK,
     });
     expect(readdirSync(jobs)).toEqual([]);
   });
@@ -120,14 +123,15 @@ describe("a one-shot run's hooks", () => {
   it("a Claude oneShot (a job's line) is today's", () => {
     const dir = testTempDir("codex-hooks-claude-");
     const lastMessage = join(dir, "last");
-    const argv = oneShot({
-      cli: "claude",
+    const argv = adapterFor("claude").oneShot({
       prompt: "Do it.",
       cwd: dir,
       sandbox: "workspace-write",
       lastMessage,
       env: { HOME: dir },
-      machine: { repos: [], sessions: { permissionMode: "auto" } },
+      turnLine: "",
+      permissionMode: "auto",
+      hook: DEFAULT_HOOK,
     });
     expect(argv).toEqual(["claude", "-p", "--permission-mode", "auto", "Do it."]);
   });
