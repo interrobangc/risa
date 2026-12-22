@@ -20,12 +20,18 @@ import type { LogFile } from "../transcripts.ts";
 
 const AGENT = /^agent-[^/\\]*\.jsonl$/;
 
-/** DIR's names, sorted; none when it can't be read. */
+/** Says that DOING PATH failed with E, unless there is nothing there (yet, or any more). */
+const unlessGone = (e: unknown, doing: string, path: string) => {
+  if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+    console.error(`claude logs: ${doing} ${path} failed: ${(e as Error).message}`);
+};
+
+/** DIR's names, sorted; none when there is no such folder, or it can't be read (said on stderr). */
 const list = (dir: string): string[] => {
   try {
     return readdirSync(dir).sort();
-  } catch {
-    // fallback: no such folder (yet, or any more) holds no logs
+  } catch (e) {
+    unlessGone(e, "listing", dir);
     return [];
   }
 };
@@ -44,8 +50,8 @@ const writtenSince = (path: string, since: number) => {
   if (!since) return true;
   try {
     return statSync(path).mtimeMs >= since;
-  } catch {
-    // fallback: a file gone since it was listed has nothing to read
+  } catch (e) {
+    unlessGone(e, "reading", path);
     return false;
   }
 };
@@ -121,9 +127,7 @@ export function under(dir: string, since = 0): string[] {
   try {
     entries = readdirSync(dir, { withFileTypes: true });
   } catch (e) {
-    // fallback: no folder is no logs; any other failure is said and the rest goes on
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-      console.error(`claude logs: listing ${dir} failed: ${(e as Error).message}`);
+    unlessGone(e, "listing", dir);
     return [];
   }
   return entries.flatMap((e: { name: string; isDirectory(): boolean }): string[] => {

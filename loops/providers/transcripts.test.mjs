@@ -1,8 +1,8 @@
 // What the programs wrote, through the door: a log's size, its newest event, a subagent's log, where
 // the logs are, what they say of their use, and a hook's input. All text is fictional.
-import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { adapterFor, hookInput } from "./door.ts";
 
@@ -160,6 +160,21 @@ describe("where the logs are", () => {
       utimesSync(file, new Date(msAgo(min)), new Date(msAgo(min)));
     expect(wrote.logs(folder, { since: msAgo(30) }).map((l) => l.path)).toEqual([helper]);
     expect(wrote.under(root, msAgo(30))).toEqual([helper]);
+  });
+
+  it("says which folder it couldn't list, and says nothing of one that isn't there", () => {
+    const root = testTempDir("transcripts-shut-");
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(wrote.folders(join(root, "none"), "/w/fern/.loops")).toEqual([]);
+      expect(said).not.toHaveBeenCalled();
+      chmodSync(root, 0o300);
+      expect(wrote.folders(root, "/w/fern/.loops")).toEqual([]);
+      expect(said).toHaveBeenCalledWith(expect.stringContaining(root));
+    } finally {
+      chmodSync(root, 0o700);
+      said.mockRestore();
+    }
   });
 
   it("Codex's are in none: each says where it ran, in a first line longer than the head too", () => {

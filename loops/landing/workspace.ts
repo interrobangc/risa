@@ -671,11 +671,10 @@ function migrateMain({
   }
   for (const r of results) {
     if (!r.home) continue;
-    const projects = join(r.home, "projects");
     for (const n of r.leftBehind ?? [])
-      out(`  ${join(projects, n)}: left behind (the new folder already had these files); merge or remove it`);
+      out(`  ${n}: left behind (the new folder already had these files); merge or remove it`);
     for (const n of r.notMoved ?? [])
-      out(`  ${join(projects, n)}: not moved (another folder of the checkout); yours to keep or remove`);
+      out(`  ${n}: not moved (another folder of the checkout); yours to keep or remove`);
   }
   for (const f of otherMentions(plan, env)) out(`  ${f} still names an old path: yours to edit`);
   out(`  Claude asks once to trust ${plan.root} the first time you open it there.`);

@@ -113,7 +113,7 @@ function claudeEntries(projects: string, { from, to }: { from: string; to: strin
       pairs.some(([f]) => name.startsWith(`${projectFolder(f)}-`)) &&
       !ownedBy(name, [...others, ...pairs.flat()])
     )
-      notMoved.push(name);
+      notMoved.push(join(projects, name));
   }
   return { moves, notMoved };
 }
@@ -148,7 +148,7 @@ function move(step: CheckoutMove) {
       renameSync(join(oldDir, child), join(newDir, child));
       changed++;
     }
-    if (readdirSync(oldDir).length) leftBehind.push(m.old);
+    if (readdirSync(oldDir).length) leftBehind.push(oldDir);
     else {
       rmdirSync(oldDir);
       changed++;

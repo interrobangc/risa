@@ -52,6 +52,7 @@ import { sessionPidFor } from "../sessions/heartbeat.ts";
 import { readRecord } from "../sessions/sessions.ts";
 import { hookInput } from "../providers/door.ts";
 import type { CodexLimits, InputWindow } from "../providers/door.ts";
+import { finite } from "../shared/finite.ts";
 import { timeOf } from "../shared/time-of.ts";
 import { REFUSALS, noteLogin } from "./login-refusals.ts";
 
@@ -127,11 +128,6 @@ type Merged = {
 export const staleMsOf = (env = process.env) => {
   const n = Number(env.RISA_USAGE_STALE_MIN);
   return (env.RISA_USAGE_STALE_MIN && Number.isFinite(n) && n > 0 ? n : 15) * MIN_MS;
-};
-
-const finite = (v: unknown): number | null => {
-  const n = typeof v === "string" && v.trim() !== "" ? Number(v) : v;
-  return typeof n === "number" && Number.isFinite(n) ? n : null;
 };
 
 /**

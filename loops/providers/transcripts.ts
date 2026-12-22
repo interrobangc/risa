@@ -102,9 +102,9 @@ export type Follow = {
   }): string[];
   /** An account folder's state file. */
   state(home: string, env: Record<string, string | undefined>): string;
-  /** The entries of HOME that look like the checkout's and are left as they are. */
+  /** The folders in HOME (full paths) that look like the checkout's and are left as they are. */
   left(home: string, move: { from: string; to: string }, others: string[]): string[];
-  /** Renames what is the checkout's in the account's folder: how much changed, and what was left. */
+  /** Renames what is the checkout's in the account's folder: how much changed, and the folders left (full paths). */
   move(move: CheckoutMove): { changed: number; notMoved: string[]; leftBehind: string[] };
   /** What gives a log's path after the move; one that isn't the checkout's as it was. */
   paths(move: { from: string; to: string }): (file: string) => string;

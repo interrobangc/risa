@@ -107,7 +107,7 @@ export type Step =
 /**
  * HOME: the Claude config folder; STATE: its state file; HOMES: every home (a memory link
  * may point into any); OTHERS: the other projects' paths, old and new; NOTMOVED,
- * LEFTBEHIND: projects/ entries, by name
+ * LEFTBEHIND: folders in the home, by full path
  */
 export type ClaudeStep = {
   id: string;
@@ -401,8 +401,8 @@ export function migratePlan({
         notMoved,
         leftBehind: [],
         line:
-          `rename ${r.name}'s Claude folders in ${join(home, "projects")} and its trusted folders in ${state}` +
-          (notMoved.length ? ` (left: ${notMoved.join(", ")})` : ""),
+          `rename ${r.name}'s Claude folders in ${home} and its trusted folders in ${state}` +
+          (notMoved.length ? ` (left: ${notMoved.map((d) => basename(d)).join(", ")})` : ""),
       });
     }
   if (job) {

@@ -1,6 +1,7 @@
 // What a program hands a hook or a status line, in our words. One shape for every program: the
 // programs here hand the same fields, and an adapter whose program hands others has its hooks'
 // command put them so.
+import { finite } from "../shared/finite.ts";
 import { timeOf } from "../shared/time-of.ts";
 
 /** The status line's windows: the program's key, and ours. */
@@ -19,12 +20,6 @@ export type InputWindow = {
   usedUsd?: number;
   limitUsd?: number;
   period?: string;
-};
-
-/** A number, or a string that is one; else null. */
-const finite = (v: unknown): number | null => {
-  const n = typeof v === "string" && v.trim() !== "" ? Number(v) : v;
-  return typeof n === "number" && Number.isFinite(n) ? n : null;
 };
 
 /** One window as the input has it, or null without a percent. */

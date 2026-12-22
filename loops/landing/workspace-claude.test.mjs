@@ -144,8 +144,8 @@ describe("Claude's folders", () => {
   it("leaves acme-console's folders, and lists another subfolder of acme as not moved", () => {
     const f = fixture();
     const results = run(f).filter((r) => r.id.startsWith("claude:"));
-    const docs = projectFolder(join(f.from, "docs"));
-    for (const r of results) expect(r.notMoved).toContain(docs);
+    for (const r of results)
+      expect(r.notMoved).toContain(f.entry(/** @type {string} */ (r.home), join(f.from, "docs")));
     for (const home of [f.main, f.backup]) {
       expect(existsSync(join(f.entry(home, join(f.from, "docs")), "d1.jsonl"))).toBe(true);
       expect(adapterFor("claude").wrote.has(join(home, "projects"), f.console)).toBe(true);
@@ -156,14 +156,16 @@ describe("Claude's folders", () => {
     // With acme-console configured, its folders are its own: not listed.
     const g = fixture({ consoleConfigured: true });
     const step = g.plan().steps.find((s) => s.id === `claude:acme:${g.main}`);
-    expect(step && "notMoved" in step ? step.notMoved : null).toEqual([projectFolder(join(g.from, "docs"))]);
+    expect(step && "notMoved" in step ? step.notMoved : null).toEqual([
+      g.entry(g.main, join(g.from, "docs")),
+    ]);
   });
 
   it("moves into an existing new folder what it lacks, and leaves the clash behind", () => {
     const f = fixture();
     write(join(f.entry(f.main, f.to), "s1.jsonl"), "theirs\n");
     const result = run(f).find((r) => r.id === `claude:acme:${f.main}`);
-    expect(result?.leftBehind).toEqual([projectFolder(f.from)]);
+    expect(result?.leftBehind).toEqual([f.entry(f.main, f.from)]);
     expect(readFileSync(join(f.entry(f.main, f.to), "s1.jsonl"), "utf8")).toBe("theirs\n");
     expect(readdirSync(f.entry(f.main, f.from))).toEqual(["s1.jsonl"]);
     expect(readFileSync(join(f.entry(f.main, f.to), "memory", "note.md"), "utf8")).toBe("a note\n");
