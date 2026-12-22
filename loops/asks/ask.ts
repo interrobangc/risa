@@ -238,6 +238,7 @@ import { headOf } from "../shared/is-main.mjs";
 import { SkepticError, getRecord, questionHash, recordVerdict, useRecord } from "./skeptics.ts";
 import type { Wanted } from "./skeptics.ts";
 import { waitCommand } from "../sessions/wait-words.ts";
+import { kindOfName } from "../roles/door.ts";
 
 /** What `ask` prints under a queued ask's id (asks-queue.ts). */
 const QUEUED_LINE =
@@ -306,16 +307,6 @@ async function tell(ask: { id: string; kind: string; topic: string; text: string
   }
 }
 
-/** A session's kind from its name, as session.sh reads it. */
-const KIND_OF_NAME: [RegExp, string][] = [
-  [/^prd-/, "prd"],
-  [/^plan-/, "plan"],
-  [/^hotfix-/, "hotfix"],
-  [/^backlog(-|$)/, "backlog"],
-  [/^inbox$/, "inbox"],
-  [/^recover$/, "recovery"],
-];
-
 /**
  * The asking session's label for the push (`Captain Sisko · `): from its record
  * name (RISA_SESSION_NAME) and record, under the machine's flavor; "" under none,
@@ -330,7 +321,7 @@ function pushLabel(session: string | null) {
   } catch {
     // No records folder to read: the label from the name alone.
   }
-  const kind = record?.kind || KIND_OF_NAME.find(([re]) => re.test(name))?.[1];
+  const kind = record?.kind || kindOfName(name);
   if (!kind) return "";
   const lab = sessionLabel(
     { name, kind, remote: record?.remote ?? null, by: record?.by ?? null, role: record?.role ?? null },
@@ -1035,7 +1026,7 @@ function askerLabel(dir: string, session: string | null) {
   } catch {
     // not a session name, or no records folder
   }
-  const kind = record?.kind || KIND_OF_NAME.find(([re]) => re.test(session))?.[1];
+  const kind = record?.kind || kindOfName(session);
   if (!kind) return "";
   const lab = sessionLabel(
     {
@@ -1073,7 +1064,7 @@ async function move(dir: string) {
 
 /** The caller's role from its session name: "coordinator", "backlog", else null (unknown). */
 const callerRole = (name: string | undefined) =>
-  name === COORDINATOR ? "coordinator" : name && /^backlog(-|$)/.test(name) ? "backlog" : null;
+  name === COORDINATOR ? "coordinator" : name && kindOfName(name) === "backlog" ? "backlog" : null;
 
 /**
  * `answer <id> <option…> [--settled]`: --settled is a triager's settle (asks.ts answerAsk's

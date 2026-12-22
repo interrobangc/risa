@@ -242,6 +242,7 @@ import { isHeadless, restartLine } from "../sessions/headless.ts";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
 import { waitCommand } from "../sessions/wait-words.ts";
 import { readRecord as readJob } from "../jobs/door.ts";
+import { nameOf, readName, topicOfName } from "../roles/door.ts";
 
 type Config = Record<string, any>;
 type Store = ReturnType<typeof storeFor>;
@@ -528,7 +529,7 @@ export function resolveTo(
     unread = e;
   }
   if (to === name && registered.has(name)) return `prd-${name}`;
-  const topic = /^(?:prd|plan)-(.+)$/.exec(name)?.[1];
+  const topic = topicOfName(name, "prd") ?? topicOfName(name, "plan");
   if (topic && registered.has(topic)) return name;
   let noClaims: unknown = null;
   try {
@@ -589,9 +590,9 @@ export function addressFacts(main: string, own: boolean, env: Env) {
   const live = new Set(records.filter((r) => r.live).map(({ name }) => name));
   const headlessSlice = (name: string, live: boolean) => {
     const r = records.find((x) => x.name === name && x.live === live);
-    const m = /^slice-(.+)-(\d+)$/.exec(name);
-    return r && isHeadless(r.record) && m
-      ? { record: r.record, restart: restartLine(r.record.topic || m[1], m[2]) }
+    const slice = readName(name);
+    return r && isHeadless(r.record) && slice?.kind === "slice"
+      ? { record: r.record, restart: restartLine(r.record.topic || (slice.topic ?? ""), slice.n ?? "") }
       : null;
   };
   const ended = (name: string) => headlessSlice(name, false)?.restart ?? null;
@@ -1365,7 +1366,7 @@ export type ConsoleTarget =
 
 /** A topic's name from a record's (its `topic`, else the name's: `prd-x`, `plan-x`, `slice-x-2`). */
 const topicOf = (name: string, record: { topic?: string } | null): string | null =>
-  record?.topic || (/^(?:prd|plan)-(.+)$/.exec(name)?.[1] ?? /^slice-(.+)-\d+$/.exec(name)?.[1] ?? null);
+  record?.topic || (topicOfName(name, "prd") ?? topicOfName(name, "plan") ?? topicOfName(name, "slice"));
 
 /**
  * Where a console message to the session TO goes. Pure over this machine's records
@@ -1391,11 +1392,11 @@ export function consoleTarget(
     if (topic && claimed(topic)) return { kind: "queue" };
     return { kind: "refused", why: `${to} has ended on this machine, and no other machine runs it` };
   }
-  const slice = /^slice-(.+)-\d+$/.exec(to);
-  if (slice && records.get(`prd-${slice[1]}`)?.live)
+  const slice = topicOfName(to, "slice");
+  if (slice && records.get(nameOf("prd", slice))?.live)
     return {
       kind: "refused",
-      why: `${to} has no record while prd-${slice[1]} runs here: it is prd-${slice[1]}'s subagent and can't be addressed; send it to prd-${slice[1]}`,
+      why: `${to} has no record while ${nameOf("prd", slice)} runs here: it is ${nameOf("prd", slice)}'s subagent and can't be addressed; send it to ${nameOf("prd", slice)}`,
     };
   const topic = topicOf(to, null);
   if (topic && !claimed(topic))

@@ -34,6 +34,11 @@ const SPECIFIER = /\b(?:from|import)\s*\(?\s*(["'])(\.{1,2}\/[^"'\s]+\.(?:mjs|ts
 /** The relative .mjs and .ts specifiers FILE's source names. @param {string} file */
 export const relativeImports = (file) => [...readFileSync(file, "utf8").matchAll(SPECIFIER)].map((m) => m[2]);
 
+/** The module that reads each area's names.json by listing the folders, so no import names one. */
+const NAMES = "loops/config/names.ts";
+const namesFiles = (/** @type {string} */ root) =>
+  readdirSync(join(root, "loops")).map((d) => join(root, "loops", d, "names.json"));
+
 /** The module that loads each agent program's file from the folder beside it, naming none. */
 const REGISTRY = join("loops", "providers", "registry.ts");
 
@@ -63,6 +68,7 @@ export function reachable(roots, root = ROOT, imports = relativeImports) {
     const file = /** @type {string} */ (todo.pop());
     if (seen.has(file) || !existsSync(file)) continue;
     seen.add(file);
+    if (file === resolve(root, NAMES)) todo.push(...namesFiles(root));
     todo.push(...loadedByFolder(file));
     for (const spec of imports(file)) {
       const next = resolve(dirname(file), spec);

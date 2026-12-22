@@ -1,8 +1,8 @@
 // The context watch: how large a recorded session has grown, and the reminders
 // past its soft and hard limits.
 //
-// session.sh gives `prd`, `plan`, `backlog` and inbox sessions their settings file (host.ts
-// settingsFor; claude --settings), and a side agent its settings' hooks (host.ts
+// session.sh gives `prd`, `plan`, `backlog` and inbox sessions their settings file and a side
+// agent its hooks (session-settings.ts; claude --settings;
 // sessionSettings), hooks that run `context.ts hook`
 // on PreToolUse, PostToolUse, PostToolUseFailure, SubagentStop, Stop,
 // UserPromptSubmit and Notification. Every event
@@ -64,7 +64,7 @@
 // planner, backlog or inbox session whose own account (host.ts claudeAccount) isn't the
 // folder it would open on now, the current account's (claudeChoiceFor; a repo's own pin
 // or RISA_CLAUDE_CONFIG_DIR is never a swap), is told once per swap how to hand off
-// (account.ts handOffLine; a hand-opened planner, with no managed record, is told it
+// (handoff-line.ts; a hand-opened planner, with no managed record, is told it
 // carries on here or reopens with `plan --open` on the new account), whatever its size; the record keeps the swap's `at` it told
 // (swapToldAt). A session whose record names its own `account` (the lane's, account.ts
 // laneAccountStep) compares with that one instead and is told once per `accountAt`. Its
@@ -119,7 +119,6 @@ import {
   claudeAccount,
   claudeChoiceFor,
   claudeInput,
-  roleOfKind,
 } from "../config/host.ts";
 import {
   defaultDir,
@@ -139,6 +138,7 @@ import { hookStartWatch } from "../asks/watch-start.ts";
 import { machineFlavor } from "./captain.ts";
 import { reportGoneCompanion } from "./companion-gone.ts";
 import { sessionLabel } from "./session-names.ts";
+import { countsAs, describe, isRole, topicOfName } from "../roles/door.ts";
 
 const require = createRequire(import.meta.url);
 /** This module's folder (loops/): the kill guard beside it. */
@@ -148,8 +148,10 @@ const MIN_MS = 60_000;
 const TAIL_BYTES = 256 * 1024;
 const LOCK_WAIT_MS = 1000;
 const LOCK_STALE_MS = 5000;
-const LOOP_SOFT = 175_000;
-const LOOP_HARD = 300_000;
+// A subagent is held to a side agent's limits.
+const SIDE_LIMITS = describe("side", { when: "open" }).limits;
+export const LOOP_SOFT = SIDE_LIMITS.soft;
+export const LOOP_HARD = SIDE_LIMITS.urgent;
 const LOOP_REPEAT = 25_000;
 /** How much further a session grows between two soft reminders. */
 const SOFT_REPEAT = 25_000;
@@ -157,29 +159,6 @@ const SOFT_REPEAT = 25_000;
 const positive = (value: string | undefined, fallback: number) => {
   const n = Number(value);
   return value && Number.isFinite(n) && n > 0 ? n : fallback;
-};
-/**
- * The default limits by session kind: an orchestrator (`prd`) rotates early. A backlog or
- * inbox session has no hard limit (its `hard` here is unread); the tender's urgent is its
- * hard (it has no urgent step).
- */
-const LIMITS = {
-  prd: { soft: 120_000, urgent: 175_000, hard: 225_000 },
-  plan: { soft: 160_000, urgent: 200_000, hard: 250_000 },
-  inbox: { soft: 90_000, urgent: 125_000, hard: 225_000 },
-  backlog: { soft: 90_000, urgent: 125_000, hard: 225_000 },
-  tender: { soft: 60_000, urgent: 90_000, hard: 90_000 },
-  coordinator: { soft: 60_000, urgent: 90_000, hard: 110_000 },
-  side: { soft: LOOP_SOFT, urgent: LOOP_HARD, hard: LOOP_HARD },
-};
-/** The role name risa.json uses for a session kind (`roles.<role>.context`). */
-const ROLE_OF = {
-  prd: "orchestrator",
-  plan: "planner",
-  inbox: "inbox",
-  backlog: "backlog",
-  tender: "tender",
-  coordinator: "coordinator",
 };
 /** The project's config, or null when it doesn't load: the hook never fails on it. */
 const configOrNull = (env: NodeJS.ProcessEnv) => {
@@ -191,7 +170,7 @@ const configOrNull = (env: NodeJS.ProcessEnv) => {
   }
 };
 /**
- * A session kind's limits: the defaults, then the project's `roles.<role>.context`, then
+ * A session kind's limits: agent roles' (describe), then the project's `roles.<role>.context`, then
  * the env variables (above) for every kind. Hard never below soft; urgent between the two.
  * `config` unset: the project's, read now (null: none).
  */
@@ -199,14 +178,14 @@ export function limitsFor(
   kind: string | undefined,
   { env = process.env, config }: { env?: NodeJS.ProcessEnv; config?: Record<string, any> | null } = {},
 ): { soft: number; urgent: number; hard: number | null } {
-  const role = ROLE_OF[kind as keyof typeof ROLE_OF];
-  const base = LIMITS[kind as keyof typeof LIMITS] ?? LIMITS.plan;
-  const set = role ? ((config === undefined ? configOrNull(env) : config)?.roles?.[role]?.context ?? {}) : {};
+  const { as, limits: base, limitsSet } = describe(isRole(kind) ? kind : "unknown", { when: "open" });
+  const set = limitsSet
+    ? ((config === undefined ? configOrNull(env) : config)?.roles?.[as.project]?.context ?? {})
+    : {};
   const pick = (k: "soft" | "urgent" | "hard", name: string) =>
-    positive(env[name], Number.isInteger(set[k]) && set[k] > 0 ? set[k] : base[k]);
+    positive(env[name], Number.isInteger(set[k]) && set[k] > 0 ? set[k] : (base[k] ?? 0));
   const soft = pick("soft", "RISA_CONTEXT_LIMIT");
-  const hard =
-    kind === "backlog" || kind === "inbox" ? null : Math.max(pick("hard", "RISA_CONTEXT_HARD_LIMIT"), soft);
+  const hard = base.hard === null ? null : Math.max(pick("hard", "RISA_CONTEXT_HARD_LIMIT"), soft);
   const urgent = Math.min(Math.max(pick("urgent", "RISA_CONTEXT_URGENT_LIMIT"), soft), hard ?? Infinity);
   return { soft, urgent, hard };
 }
@@ -1285,9 +1264,9 @@ function sizeReminder(
   const tender = session.kind === "tender";
   const coordinator = session.kind === "coordinator";
   // A side agent's job id: its session's name, side-<id>.
-  const side = session.kind === "side" ? name.replace(/^side-/, "") : "";
+  const side = session.kind === "side" ? (topicOfName(name, "side") ?? name) : "";
   if (loop && (backlog || inbox || tender || coordinator)) return { message: null, reason: null };
-  const planTopic = session.topic || name.replace(/^plan-/, "");
+  const planTopic = session.topic || topicOfName(name, "plan") || name;
   const plan = session.kind === "plan" ? { topic: planTopic, store: () => storeTopic(planTopic, env) } : null;
   const builder =
     !loop && session.builder === true
@@ -1417,9 +1396,9 @@ export function swapNotice(
     const {
       accountStatePath,
       currentAccountOf,
-      handOffLine,
       readAccountState,
     }: typeof import("../config/account.ts") = require("../config/account.ts");
+    const { handOffLine }: typeof import("./handoff-line.ts") = require("./handoff-line.ts");
     const {
       accountsOf,
       loadMachineConfig,
@@ -1435,7 +1414,7 @@ export function swapNotice(
     const main = dirname(dirname(sessions));
     const choice = claudeChoiceFor({
       main,
-      role: roleOfKind(session.kind),
+      role: countsAs(session.kind).project,
       session: lane ? name : undefined,
       env,
     });
@@ -1446,7 +1425,7 @@ export function swapNotice(
     const of = (key: string | null) =>
       accounts.find((a) => accountKey(a.dir, env) === key)?.name ?? key ?? "Claude Code's default folder";
     const at = lane ? String(session.accountAt ?? "") : (readAccountState(accountStatePath(env))?.at ?? "");
-    const topic = session.topic || name.replace(/^(prd|plan)-/, "");
+    const topic = session.topic || topicOfName(name, session.kind) || name;
     // A hand-opened planner (no managed record) is never ended with no replacement. A
     // planner's line is made only when it is told (storeTopic runs a child node).
     if (session.kind === "plan") {

@@ -15,6 +15,7 @@
 //     run crossing midnight split at it), and the total. SINCE/UNTIL (UTC days, inclusive)
 //     clip each run to the range and drop one left outside it (RISA-2248): the caller
 //     passes rows from a wider range, so a run crossing the edge is joined whole first.
+import { kindOfName } from "../roles/door.ts";
 
 /** The classes, in report order. */
 export const LANE_CLASSES = ["feature", "design", "fix", "hotfix"] as const;
@@ -28,7 +29,7 @@ const DAY = 24 * HOUR;
 
 /** ROW's lane, or null. */
 export function laneOf(row: LaneRow) {
-  if (row.kind === "hotfix") return row.line && /^hotfix-/.test(row.line) ? row.line : null;
+  if (row.kind === "hotfix") return row.line && kindOfName(row.line) === "hotfix" ? row.line : null;
   if (row.kind) return null;
   return row.topic || null;
 }

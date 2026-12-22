@@ -81,6 +81,7 @@ import { dropStale, letGo, listLeases } from "../queueing/door.ts";
 import type { Lease as HeldLease } from "../queueing/door.ts";
 import { defaultDir, readRecords, recordOfClaude, takenBy, writeRecord } from "./sessions.ts";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
+import { nameOf, topicOfName } from "../roles/door.ts";
 
 /**
  * A shell running the session's context hook: one naming Risa's hook scripts
@@ -420,8 +421,10 @@ export function goneBranch(name: string, has: (b: string) => boolean) {
   const k = branchKinds();
   const slice = /^(.+)-(\d+)$/.exec(name);
   if (slice && has(k.branch("slice", slice[1], slice[2]))) return k.branch("slice", slice[1], slice[2]);
-  if (name.startsWith("plan-")) return k.branch("plan", name.slice(5));
-  if (name.startsWith("hotfix-")) return k.branch("hotfix", name.slice(7));
+  for (const kind of ["plan", "hotfix"] as const) {
+    const topic = topicOfName(name, kind);
+    if (topic) return k.branch(kind, topic);
+  }
   return k.branch("prd", name);
 }
 
@@ -535,15 +538,18 @@ export async function gather({
 
   // Worktrees and unmerged branches still out, beyond the role's own worktree (counted above).
   const left = { worktrees: [] as string[], branches: [] as string[] };
-  const patterns = {
-    prd: [
-      new RegExp(`^${escape(topic)}(?:-\\d+)?$`),
-      [branchKinds().branch("prd", topic), branchKinds().branch("slice", topic, "*")],
-    ],
-    plan: [new RegExp(`^plan-${escape(topic)}$`), [branchKinds().branch("plan", topic)]],
-    hotfix: [new RegExp(`^hotfix-${escape(topic)}$`), [branchKinds().branch("hotfix", topic)]],
-  }[role];
-  if (patterns && topic) {
+  // A session with no topic (backlog, coordinator) has none of these.
+  const patterns =
+    topic &&
+    {
+      prd: [
+        new RegExp(`^${escape(topic)}(?:-\\d+)?$`),
+        [branchKinds().branch("prd", topic), branchKinds().branch("slice", topic, "*")],
+      ],
+      plan: [new RegExp(`^${escape(nameOf("plan", topic))}$`), [branchKinds().branch("plan", topic)]],
+      hotfix: [new RegExp(`^${escape(nameOf("hotfix", topic))}$`), [branchKinds().branch("hotfix", topic)]],
+    }[role];
+  if (patterns) {
     const [re, refs] = patterns as [RegExp, string[]];
     left.worktrees = worktrees.filter((p: string) => dirname(p) === loops && re.test(basename(p)));
     // A branch checked out in one of them is counted with its worktree.

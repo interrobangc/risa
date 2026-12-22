@@ -1,5 +1,5 @@
 // A model is named in one place (loops/roles/PAGE.md, RISA-4803): this check fails a model's name
-// in quotes, after `--model`, or given to a shell variable, in a module or script outside the role
+// in quotes, after `--model`, or given to a shell variable or as its default, in a module or script outside the role
 // table. Tests, comments and the files of ALLOWED are left alone.
 //   node loops/checks/model-names.ts
 //     Each hit as `<file>:<line>: <text>`, then what to do; exit 1 on one, 2 when git fails.
@@ -30,7 +30,14 @@ const TEST = /\.test\.(mjs|ts)$|-fixture\.(mjs|ts)$|^loops\/test-support\//;
 
 const NAME = String.raw`(?:(?:claude-)?(?:opus|sonnet|haiku|fable)(?:-[\w.-]+)?|gpt-[\w.-]+)`;
 const NAMED = new RegExp(
-  [`(["'\`])${NAME}\\1`, `--model[= ]["']?${NAME}\\b`, `\\b\\w*model\\w*=${NAME}\\b`].join("|"),
+  [
+    `(["'\`])${NAME}\\1`,
+    `--model[= ]["']?${NAME}\\b`,
+    `\\b\\w*model\\w*=["']?${NAME}\\b`,
+    // A shell default: `${model:-opus}`.
+    `\\$\\{\\w+:?[-=]["']?${NAME}["']?\\}`,
+  ].join("|"),
+  "i",
 );
 
 /** FILE's lines of TEXT that name a model outside a comment, as `<file>:<line>: <text>`. */

@@ -4,7 +4,7 @@
 import { dirname, join } from "node:path";
 import { frontDoor } from "../commands/launch.ts";
 import { loadMachineConfig } from "../config/machine.ts";
-import { agentFor, agentRoleOfKind } from "../sessions/agent-cli.ts";
+import { agentFor } from "../sessions/agent-cli.ts";
 import { REPORT_DAYS, createAsk, getAsk } from "../asks/asks.ts";
 import { moveNote } from "../asks/asks-import.ts";
 import { asksProjectOf, drainQueue } from "../asks/asks-store.ts";
@@ -38,6 +38,7 @@ import type { Watcher } from "./watcher.ts";
 import type { Pick as DispatchPick } from "./dispatch-pick.ts";
 import type { Claims } from "../fleet/fleet-claims.ts";
 import type { check as outageCheck } from "../store/hub-outage.ts";
+import { countsAs } from "../roles/door.ts";
 
 // ---- the move's notices and a down hub (fleet-state-3) ----------------------------
 
@@ -309,7 +310,7 @@ export function limitsOf(
   } catch (e) {
     out(`drain: loading the machine config failed: ${e instanceof Error ? e.message : String(e)}`);
   }
-  facts.codexKinds = ["prd", "plan"].filter((k) => agentFor(agentRoleOfKind(k), machine).cli === "codex");
+  facts.codexKinds = ["prd", "plan"].filter((k) => agentFor(countsAs(k).machine, machine).cli === "codex");
   // The account swap (drain-core.ts swapActions): a managed session still on the old account holds
   // the pick as draining (no start, plan or reopen; no allowance past it).
   let swap: ReturnType<typeof swapOf> = null;

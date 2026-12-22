@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { brokenSeals } from "../checks/context-report.ts";
-import { AGENT_ROLES, ALL_HEADLESS_KINDS } from "../config/machine.ts";
+import { namesOf } from "../config/names.ts";
 import * as door from "./door.ts";
 
 const HERE = import.meta.dirname;
@@ -21,7 +21,7 @@ const PLAIN = ["slice", "side", "helper", "plan", "review"];
 
 /** What a role or a kind of session is called, where mail goes, and what scheduling places: whole words, plural or not. */
 const NEVER = new Set(
-  [...ALL_HEADLESS_KINDS, ...AGENT_ROLES, "builder", "researcher", "mailbox", "topic", "lane", "budget"]
+  [...namesOf("kinds"), ...namesOf("agents"), "builder", "researcher", "mailbox", "topic", "lane", "budget"]
     .flatMap((name) => name.split("-"))
     .filter((w) => !PLAIN.includes(w)),
 );

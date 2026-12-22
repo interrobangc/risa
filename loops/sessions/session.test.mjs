@@ -646,7 +646,7 @@ describe("session.sh's trust and allow list (RISA-2675, RISA-2678)", () => {
       /startIn\(start, dir, "sessions\/session\.sh", \[\.\.\.sessionArgs, "--remote-control", "inbox"/,
     );
     expect(read("sessions/session.sh")).toMatch(
-      /--claude-session "\$host_kind" "\$\{main:-\$\(pwd -P\)\}" "\$name" "\$\(pwd -P\)"/,
+      /--claude-session "\$kind" "\$\{main:-\$\(pwd -P\)\}" "\$name" "\$\(pwd -P\)"/,
     );
   });
 });

@@ -1,0 +1,17 @@
+{
+  "kinds": [
+    "backlog",
+    "inbox",
+    "coordinator",
+    "tender",
+    "recovery",
+    "hotfix",
+    "plan",
+    "prd",
+    "slice",
+    "side",
+    "helper"
+  ],
+  "headless": ["plan", "prd", "slice", "side"],
+  "agents": ["skeptic", "review", "planner", "slice", "orchestrator", "topic-planner"]
+}

@@ -23,6 +23,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { processTable } from "../shared/processes.ts";
 import { callerRecord, defaultDir, isHeadless, liveRecord, readRecord, writeRecord } from "./sessions.ts";
 import type { SessionRecord } from "./sessions.ts";
+import { topicOfName } from "../roles/door.ts";
 
 type Facts = { found: string; name: string; pid: number | null; headless: boolean };
 
@@ -46,7 +47,8 @@ function quiet<T>(fn: () => T): T | null {
  * backlog_run would give it, in a process of its own: one that fails or exits costs the ids alone.
  */
 async function endItems(main: string, name: string): Promise<string> {
-  if (!name.startsWith("prd-")) return "";
+  const topic = topicOfName(name, "prd");
+  if (!topic) return "";
   try {
     const { backlogConfig } = await import("../commands/backlog-config.ts");
     const env = { ...process.env };
@@ -64,7 +66,7 @@ async function endItems(main: string, name: string): Promise<string> {
       maxBuffer: 64 * 1024 * 1024,
     });
     if (r.status !== 0) return "";
-    const row = JSON.parse(r.stdout).find((x: { topic?: string }) => x.topic === name.slice("prd-".length));
+    const row = JSON.parse(r.stdout).find((x: { topic?: string }) => x.topic === topic);
     return Array.isArray(row?.waitingIds) ? JSON.stringify(row.waitingIds) : "";
   } catch {
     // fallback: no ids read, so the mark goes without them (the dispatcher takes its own look)

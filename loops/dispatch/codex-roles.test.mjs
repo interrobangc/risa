@@ -16,7 +16,8 @@ import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { sessionLine } from "./base.ts";
 import { machineProblems } from "../config/machine.ts";
-import { agentFor, agentRoleOfKind, headlessHere } from "../sessions/agent-cli.ts";
+import { countsAs } from "../roles/door.ts";
+import { agentFor, headlessHere } from "../sessions/agent-cli.ts";
 import { HEADLESS_KINDS } from "../sessions/headless.ts";
 import {
   HERE,
@@ -56,12 +57,6 @@ describe("the machine config's orchestrator and topic-planner roles", () => {
 });
 
 describe("the adapter's kinds", () => {
-  it("maps a topic planner to topic-planner, an orchestrator and a slice to their own", () => {
-    expect(agentRoleOfKind("plan")).toBe("topic-planner");
-    expect(agentRoleOfKind("prd")).toBe("orchestrator");
-    expect(agentRoleOfKind("slice")).toBe("slice");
-  });
-
   it("headlessHere answers every kind, whichever role runs on Codex and whatever headless lists", () => {
     expect(headlessHere({ ...machine(CODEX_ORCH), headless: [] })).toEqual([...HEADLESS_KINDS]);
   });
@@ -82,7 +77,7 @@ describe("sessionLine on Codex", () => {
 
   it("with no agents entry, the line is as without an agent, for both kinds", () => {
     for (const kind of /** @type {const} */ (["prd", "plan"])) {
-      const agent = agentFor(agentRoleOfKind(kind), machine(undefined));
+      const agent = agentFor(countsAs(kind).machine, machine(undefined));
       for (const headless of [false, true]) {
         const line = sessionLine({ ...s, kind, headless, agent });
         expect(line).toBe(sessionLine({ ...s, kind, headless }));
