@@ -9,6 +9,7 @@ import { MachineConfigError, loadMachineConfig, permissionModeOf, type Machine }
 import { adapterFor } from "../providers/door.ts";
 import { DEFAULT_HOOK, ONE_SHOT_TURN_LINE, agentFor } from "../sessions/agent-cli.ts";
 import { skepticAgents, type SkepticAgentName } from "./skeptic-agents.ts";
+import { describe } from "../roles/door.ts";
 import { SkepticError } from "./skeptics.ts";
 
 /** The brief's closing line: a read-only run can't reach the hub. */
@@ -154,7 +155,7 @@ const waited = (ms: number) =>
  * Run the BRIEF file's text as the skeptic in CWD and return its answer, writing it to OUT
  * when given. A failed run or an empty answer is a SkepticError.
  * @param agent the skeptic agent (skeptic-agents.ts) a Claude run is, whose tools it is held to
- * @param model a Claude run's model where the machine config names none (default: opus)
+ * @param model a Claude run's model where the machine config names none (default: the skeptic's own, roles/table.ts)
  * @param timeLimit ms: past it the skeptic's whole process group ends, and so does this, with a
  *   SkepticError. With an agent or a time limit, interrupting this process ends that group too.
  */
@@ -164,7 +165,7 @@ export async function runSkeptic({
   cwd,
   machine = machineHere(),
   agent,
-  model: wanted = "opus",
+  model: asked,
   timeLimit,
 }: {
   brief: string;
@@ -182,7 +183,9 @@ export async function runSkeptic({
   } catch {
     throw new SkepticError(`can't read the brief file ${brief}`);
   }
-  const { cli, model = cli === CLAUDE ? wanted : undefined, effort } = agentFor("skeptic", machine);
+  const { cli, effort, ...entry } = agentFor("skeptic", machine);
+  const facts = { when: "job" as const, asked: cli === CLAUDE ? asked : null, machine: { cli, ...entry } };
+  const model = describe("skeptic", facts).model[cli];
   const dir = mkdtempSync(join(tmpdir(), "risa-skeptic-"));
   try {
     const lastMessage = join(dir, "last-message");

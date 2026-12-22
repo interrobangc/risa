@@ -57,7 +57,7 @@
 // whatever mode its tab or Claude Code's settings would give it. Its `inboxModel`
 // (RISA-1823): the model the inbox session opens on (`prd.sh inbox`, a reopen and a
 // rotation alike; a hand start's --model wins), an alias (`sonnet`, `opus`) or a full
-// model id; inboxModelOf reads it, INBOX_MODEL (`sonnet`) without it. The same caveat as
+// model id; without it, agent roles' own (roles/table.ts). The same caveat as
 // hub's. Its `landerModel` (RISA-1884): the machine-wide model of a lander topic's
 // orchestrator (dispatch/lander-model.ts; a project's `lander.model` wins), checked as `inboxModel`;
 // landerModelOf reads it, undefined without it. Its `tenderTools` (lean-start, RISA-2215): the
@@ -110,8 +110,6 @@
 //                                           one line, when a checkout has both forms
 //   node machine.ts permission-mode        prints the sessions' permission mode
 //                                           (permissionModeOf); exit 2 on a bad file
-//   node machine.ts inbox-model            prints the inbox session's model
-//                                           (inboxModelOf); exit 2 on a bad file
 //   node machine.ts work --main <m> [--who <cmd>]   exit 0 when the switch is on;
 //                                           off: one line naming the switch and the
 //                                           variable on stderr, exit 3
@@ -303,8 +301,6 @@ export const PERMISSION_MODES = [
   "plan",
 ] as const;
 export const DEFAULT_PERMISSION_MODE = "auto";
-/** The model the inbox session opens on without `sessions.inboxModel`. */
-export const INBOX_MODEL = "sonnet";
 /** A model name: an alias (`sonnet`) or a full model id (`claude-sonnet-5-5`). */
 const MODEL_NAME = /^[A-Za-z0-9._:-]+$/;
 /** A tool list: comma-separated Claude Code tool names (`Bash,Read,Grep`). */
@@ -663,12 +659,6 @@ export const permissionModeOf = (machine: Machine | null | undefined): string =>
   machine?.sessions?.permissionMode ?? DEFAULT_PERMISSION_MODE;
 
 /**
- * The model the inbox session opens on (`sessions.inboxModel`), INBOX_MODEL without one.
- */
-export const inboxModelOf = (machine: Machine | null | undefined): string =>
-  machine?.sessions?.inboxModel ?? INBOX_MODEL;
-
-/**
  * The machine-wide model of a lander topic's orchestrator (`sessions.landerModel`), undefined
  * without one (dispatch/lander-model.ts gives the default).
  */
@@ -851,7 +841,7 @@ export function main(argv: string[]): void {
   };
   const usage = (): never => {
     console.error(
-      "usage: machine.mjs check | repo --cwd <dir> | permission-mode | inbox-model | work --main <main> [--who <cmd>]",
+      "usage: machine.mjs check | repo --cwd <dir> | permission-mode | work --main <main> [--who <cmd>]",
     );
     return process.exit(2) as never;
   };
@@ -884,8 +874,6 @@ export function main(argv: string[]): void {
     }
   } else if (verb === "permission-mode") {
     console.log(permissionModeOf(loadOrExit()));
-  } else if (verb === "inbox-model") {
-    console.log(inboxModelOf(loadOrExit()));
   } else if (verb === "work") {
     const main = opt("--main") ?? usage();
     const m = loadOrExit();

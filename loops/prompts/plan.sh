@@ -15,12 +15,12 @@ done
 if [[ -n $prefs_doc ]]; then
   [[ $(config_get inbox.planning 2>/dev/null || true) != true ]] || switch preferences-saved
 fi
-# The plan's one review pass (skeptic-placement, PRD _The planner's flow_): on Fable for a
-# row flagged plan-skeptic-fable, skeptic-fable or design-fable (RISA-2677), else Opus, the row read as the orchestrator prompt
+# The plan's one review pass (skeptic-placement, PRD _The planner's flow_): on the
+# model roles/table.ts gives for its row's flags, the row read as the orchestrator prompt
 # reads it; a read that fails counts as no flag.
 plan_row=$(cd "$main" && backlog_run prd show "$topic" --json 2>/dev/null) || plan_row=""
-plan_model=opus plan_model_name=Opus
-[[ ! $plan_row =~ \"flags\":\[[^]]*\"(plan-skeptic-fable|skeptic-fable|design-fable)\" ]] || { plan_model=fable plan_model_name=Fable; }
+plan_model=$(row_model skeptic "$plan_row")
+plan_model_name=$(tr '[:lower:]' '[:upper:]' <<<"${plan_model:0:1}")${plan_model:1}
 builder_row=""
 [[ $(builder_topic) != true ]] || builder_row=--builder
 # The plan skeptic's checklist, before the planner writes (RISA-1661): the brief's own text

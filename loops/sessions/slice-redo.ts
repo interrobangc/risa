@@ -43,6 +43,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { weightedTokens } from "../cost/token-price.ts";
+import { describe } from "../roles/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 
 /** The reasons a rerun is recorded for. */
@@ -106,16 +107,19 @@ export async function recordRedo(
     throw new RedoRefusal(`slice ${slice} of ${topic} has already rerun on opus: no second rerun`);
   const attributed = rows ?? (await import("../cost/cost.ts")).transcriptRows(main, topic, env).rows;
   const tokens = sonnetTokens(attributed, slice);
-  const redo: Redo = { slice, from: "sonnet", to: "opus", why, tokens, at: new Date().toISOString() };
+  const redo: Redo = { slice, from: "sonnet", to: rerunModel(), why, tokens, at: new Date().toISOString() };
   const file = redoPath(main, topic, env);
   mkdirSync(dirname(file), { recursive: true });
   appendFileSync(file, `${JSON.stringify(redo)}\n`);
   return redo;
 }
 
-/** Slice N's rerun model: "opus" once its rerun is recorded, else null. */
+/** The model a slice reruns on. */
+const rerunModel = () => describe("slice", { when: "reopen" }).model.claude ?? "";
+
+/** Slice N's rerun model: that, once its rerun is recorded, else null. */
 export const redoModel = (main: string, topic: string, n: number | string, env: Env = process.env) =>
-  readRedos(main, topic, env).some((r) => r.slice === Number(n)) ? "opus" : null;
+  readRedos(main, topic, env).some((r) => r.slice === Number(n)) ? rerunModel() : null;
 
 /** How many of the topic's slices have rerun. */
 export const redoCount = (main: string, topic: string, env: Env = process.env) =>

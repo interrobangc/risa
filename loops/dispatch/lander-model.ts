@@ -4,15 +4,16 @@
 //   orchestratorModel({ row, config, machine, record }) -> string
 //
 // In this order: a session record with `landerBack` set (a wave handed back, set by the
-// lander's tick, cleared by `risa lander start`) gives `opus`, whatever the row and the keys
+// lander's tick, cleared by `risa lander start`) gives the usual one, whatever the row and the keys
 // say; else, for a row with the `lander` flag, the project's `lander.model`, else the
-// machine's `sessions.landerModel`, else `opus`; for any other row, or none, the record's
-// model, else `opus` (today's answer). A row or a config that can't be read is passed as
+// machine's `sessions.landerModel`, else the usual one; for any other row, or none, the record's
+// model, else the usual one. The model is agent roles' (roles/table.ts): this turns a row, a
+// record and the two keys into its facts. A row or a config that can't be read is passed as
 // null and gives today's answer.
 import { landerModelOf } from "../config/machine.ts";
-
-/** The model an orchestrator opens on with nothing else to go by. */
-export const ORCHESTRATOR_MODEL = "opus";
+import { CLAUDE } from "../config/host.ts";
+import { describe } from "../roles/door.ts";
+import type { RoleFacts } from "../roles/door.ts";
 
 /** A model name as a key holds one: a non-empty string, else undefined. */
 const nameOr = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
@@ -39,10 +40,14 @@ export function orchestratorModel({
   machine?: import("../config/machine.ts").Machine | null;
   record?: { model?: string; landerBack?: number } | null;
 }): string {
-  if (record?.landerBack != null) return ORCHESTRATOR_MODEL;
-  if (flagged(row)) {
-    const lander = config && typeof config === "object" ? (config as any).lander : undefined;
-    return nameOr(lander?.model) ?? nameOr(landerModelOf(machine)) ?? ORCHESTRATOR_MODEL;
-  }
-  return nameOr(record?.model) ?? ORCHESTRATOR_MODEL;
+  const lander = config && typeof config === "object" ? (config as any).lander : undefined;
+  const facts: Omit<RoleFacts, "when"> =
+    record?.landerBack != null
+      ? {}
+      : {
+          flags: flagged(row) ? ["lander"] : [],
+          configured: nameOr(lander?.model) ?? nameOr(landerModelOf(machine)),
+          recorded: { provider: CLAUDE, model: nameOr(record?.model) },
+        };
+  return describe("prd", { when: "reopen", ...facts }).model.claude ?? "";
 }

@@ -10,7 +10,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { OUTBOX } from "../asks/outbox.ts";
-import { CLAUDE, CODEX, roleOfKind } from "../config/host.ts";
+import { CLAUDE, roleOfKind } from "../config/host.ts";
 import {
   AGENT_ROLES,
   MACHINE_DIR,
@@ -49,20 +49,6 @@ export function agentFor(
 export const agentRoleOfKind = (kind: string): string => {
   const role = roleOfKind(kind);
   return role === "planner" ? "topic-planner" : role;
-};
-
-/**
- * The model a session of KIND starts on when it runs on Codex: its role's `agents` entry's
- * on MACHINE (default this machine's config), else FALLBACK (a Codex record's own model, when
- * the machine no longer names Codex for it).
- */
-export const codexModelOfKind = (
-  kind: string,
-  machine: Machine | null = loadMachineConfig(),
-  fallback?: string,
-): string | undefined => {
-  const agent = agentFor(agentRoleOfKind(kind), machine);
-  return (agent.cli === CODEX ? agent.model : undefined) ?? fallback;
 };
 
 /** The session kinds that run headless on MACHINE: every kind (the `headless` list is ignored). */
