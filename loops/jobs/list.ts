@@ -7,6 +7,7 @@ import { callerOwner, checkoutOf, mainCheckout } from "../shared/checkout.ts";
 import {
   JobRefusal,
   JobUsageError,
+  OWN_RECORD_FIELDS,
   ageOf,
   inCheckout,
   jobsDir,
@@ -19,18 +20,14 @@ import {
 } from "./record.ts";
 import type { JobRecord } from "./record.ts";
 
-/** The words of `risa job list` and `risa job show`; dispatch/job.ts builds the whole usage from them. */
+/** The words of `risa job list` and `risa job show`. */
 export const LIST_USAGE = "list [--mine] [--all] [--json [--tail <n>]] [--id <id>…]";
 export const SHOW_USAGE = "show <id>";
 /** The version of a `list --json` row's shape, on each row: raised when a field a reader has changes. */
 const LIST_FORMAT = 1;
 
-/** The fields jobs itself writes or prints: a caller's `data` never gives one of these. */
-const OWN_FIELDS = new Set([
-  ...["id", "kind", "label", "cmd", "cwd", "checkout", "owner", "head", "started", "ended", "state", "at"],
-  ...["runnerPid", "runnerCmd", "pid", "exit", "signal", "commandExit", "then", "watch", "about", "shown"],
-  ...["rearm", "rearmed", "rearmedAt", "reported", "data", "format", "tail", "log"],
-]);
+/** The fields jobs itself writes, and those it only prints: a caller's `data` never gives one of these. */
+const OWN_FIELDS = new Set([...OWN_RECORD_FIELDS, "commandExit", "format", "tail", "log"]);
 
 /** The fields of `watch` jobs itself writes: a caller's `data.watch` never gives one of these. */
 const OWN_WATCH = new Set(["condition", "stopAsked", "reapAt"]);

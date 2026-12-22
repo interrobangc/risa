@@ -10,7 +10,7 @@ import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { commandUsage, shortList, summaries, usage } from "./usage.ts";
-import { LIST_USAGE, SHOW_USAGE } from "../jobs/door.ts";
+import { JOB_USAGE } from "../jobs/door.ts";
 
 // `<command> --help` and an unknown command (RISA-1902), in a temp copy of this checkout
 // whose account, lease and doc files are stubs that log their arguments to $STUB_LOG.
@@ -282,7 +282,7 @@ describe("the short list", () => {
 
   it("gives the ten commands moving onto the help text every subcommand and flag their files print", () => {
     const sources = {
-      job: `${usageIn("loops/dispatch/job.ts")} | ${LIST_USAGE} | ${SHOW_USAGE}`,
+      job: `${usageIn("loops/dispatch/job.ts")} | ${JOB_USAGE}`,
       research: usageIn("loops/sessions/research.ts"),
       types: usageIn("loops/config/types-link.ts"),
       report: usageIn("loops/asks/report.ts"),

@@ -8,8 +8,16 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { groupLive, newRecord, readRecord, readRecords, runnerAlive, writeRecord } from "../jobs/door.ts";
-import { spawnRunner, stop } from "./job.ts";
+import {
+  groupLive,
+  newRecord,
+  readRecord,
+  readRecords,
+  runnerAlive,
+  spawnRunner,
+  stopJob,
+  writeRecord,
+} from "../jobs/door.ts";
 import { tick, tickActions } from "./job-tick.ts";
 import { declare } from "./job-watch.ts";
 import { workAlive } from "./job-agent.ts";
@@ -17,7 +25,7 @@ import { listMessages, sessionMailbox } from "../asks/messages.ts";
 import { alive, removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 
-const CLI = new URL("./job.ts", import.meta.url).pathname;
+const CLI = new URL("../commands/job-front.ts", import.meta.url).pathname;
 
 /** @type {string} */ let root;
 /** @type {string} */ let main;
@@ -158,7 +166,10 @@ describe("job stop on a wait", () => {
     const first = readRecord(dir, id);
     /** @type {any} */ let second = null;
     let text = "";
-    stop([id], env, main, (s) => (text += s), {
+    stopJob(id, {
+      env,
+      cwd: main,
+      out: (s) => (text += s),
       afterSignal: () => {
         // The re-arm comes once the first runner has ended: a runner still ending reads the
         // record before the re-arm's write and writes it back after (RISA-3182).

@@ -19,18 +19,12 @@ const mapOf = (byName) => ({
  * @param {import("../context-map.ts").ContextMap} map
  * @param {Record<string, string>} files
  * @param {Record<string, number> | string[] | null} [pairs] `allowed`, written at PAIRS_PATH; null writes none
- * @param {object} [sealed] `sealed`, beside it
  */
-const repoWith = (
-  map,
-  files,
-  pairs = { "a -> b": 2, "a -> store": 1, "shared -> b": 1 },
-  sealed = undefined,
-) => {
+const repoWith = (map, files, pairs = { "a -> b": 2, "a -> store": 1, "shared -> b": 1 }) => {
   const repo = testTempDir("risa-context-report-");
   const r = runGroup("git", ["-C", repo, "init", "-q"], { encoding: "utf8", limit: 30 });
   if (r.status !== 0) throw new Error(`git init: ${String(r.stderr)}`);
-  const listed = pairs ? { [PAIRS_PATH]: JSON.stringify({ allowed: pairs, sealed }) } : {};
+  const listed = pairs ? { [PAIRS_PATH]: JSON.stringify({ allowed: pairs }) } : {};
   for (const [path, text] of Object.entries({ ...files, ...listed, [MAP_PATH]: JSON.stringify(map) })) {
     mkdirSync(dirname(join(repo, path)), { recursive: true });
     writeFileSync(join(repo, path), text);
@@ -276,6 +270,7 @@ describe("the command", () => {
       "loops/asks/a.ts": "",
       "loops/config/c.ts": "",
       "loops/shared/s.ts": "",
+      "loops/jobs/seal.json": JSON.stringify({ door: "loops/jobs/door.ts", imports: ["config"] }),
     };
     const map = mapOf({ asks: [], config: [], dispatch: [], jobs: [], shared: [] });
     const to = source.split("/")[1];
@@ -283,8 +278,7 @@ describe("the command", () => {
       "dispatch -> jobs": 1,
       ...(to === "shared" || asRequire ? {} : { [`jobs -> ${to}`]: 1 }),
     };
-    const sealed = { jobs: { door: "loops/jobs/door.ts", imports: ["config"] } };
-    const { code, lines } = run(repoWith(map, files, pairs, sealed));
+    const { code, lines } = run(repoWith(map, files, pairs));
     return { code, tail: afterTotal(lines) };
   };
 
@@ -309,12 +303,11 @@ describe("the command", () => {
     expect(sealedRun("door.ts", "../config/c.ts", true)).toEqual({ code: 0, tail: [] });
   });
 
-  it("exits 1 on a seal whose door isn't there", () => {
+  it("exits 1 on a seal whose door isn't there, naming its file", () => {
     const { "loops/new.mjs": _, ...files } = FILES;
-    const { code, lines } = run(
-      repoWith(MAP, files, undefined, { b: { door: "loops/gone.ts", imports: [] } }),
-    );
+    const seal = { "loops/b/seal.json": JSON.stringify({ door: "loops/gone.ts", imports: [] }) };
+    const { code, lines } = run(repoWith(MAP, { ...files, ...seal }));
     expect(code).toBe(1);
-    expect(lines.join("\n")).toContain(PAIRS_PATH);
+    expect(lines.join("\n")).toContain("loops/b/seal.json");
   });
 });

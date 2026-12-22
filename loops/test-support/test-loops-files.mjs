@@ -31,7 +31,8 @@
 //   -fixture.ts in a folder that qualifies is still copied: fixtures may import it.
 // - Any of these copies that takes prompts/prompt-text.ts takes prompts/code-read/*.md too: the
 //   words it reads when code calls codeRead, which no import names; one that takes
-//   config/host.ts takes the loops/*-settings.json files it reads too.
+//   config/host.ts takes the loops/*-settings.json files it reads too, and one that takes
+//   config/settings.ts each area's settings.json (RISA-4773).
 // - copyLoops(repo, opts): copies them into REPO/loops/ (each folder made if missing), and the
 //   ci/ modules the same imports reach into REPO/ci/ (RISA-2873), and the backlog/ ones into
 //   REPO/backlog/ (RISA-3767), each of these only where REPO has no file of that path, so a
@@ -43,13 +44,14 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { ROOT, reachable, underDir } from "./test-backlog-files.mjs";
 
 /**
- * The dispatcher's entry points: dispatch.mjs, asks/ask.ts and dispatch/lander.ts (which it spawns) and
+ * The dispatcher's entry points: dispatch.mjs, asks/ask.ts, dispatch/lander.ts and dispatch/job.ts (which it spawns) and
  * sessions/bye.ts (which its fixtures run).
  */
 export const DISPATCH_ROOTS = [
   "loops/dispatch.mjs",
   "loops/asks/ask.ts",
   "loops/dispatch/lander.ts",
+  "loops/dispatch/job.ts",
   "loops/sessions/bye.ts",
 ];
 
@@ -124,6 +126,7 @@ function reach({ roots = DISPATCH_ROOTS, extra = [], root = ROOT, shell: follow 
   const files = [...underDir(reached, loops), ...scripts, ...shell];
   if (files.includes(FILLER)) files.push(...codeReadFiles(join(root, "loops")));
   if (files.includes(HOST)) files.push(...settingsFiles(join(root, "loops")));
+  if (files.includes(SETTINGS)) files.push(...areaSettings(join(root, "loops")));
   return {
     loops: [...new Set(files)].sort(),
     ci: underDir(reached, join(root, "ci")),
@@ -162,6 +165,16 @@ const FILLER = "prompts/prompt-text.ts";
 // The host layer reads the session settings files (offload-last-hop-4: sessionSettings' inbox
 // hook takes its command from context-settings.json), which no import names.
 const HOST = "config/host.ts";
+
+/** The settings each area declares, which config/settings.ts reads by listing the folders. */
+const SETTINGS = "config/settings.ts";
+
+/** The settings.json of each folder of LOOPS that has one (paths from it). */
+function areaSettings(/** @type {string} */ loops) {
+  return readdirSync(loops)
+    .map((d) => `${d}/settings.json`)
+    .filter((f) => existsSync(join(loops, f)));
+}
 
 /** The session settings files at LOOPS' top (`*-settings.json`, names), none where there are none. */
 function settingsFiles(/** @type {string} */ loops) {
@@ -256,6 +269,7 @@ export function copyLoopsFolders(dest, root = ROOT) {
       .filter((f) => f.isFile() && loopsCopyFilter(f.name))
       .map((f) => f.name);
     if (e.name !== "shared" && !files.some((f) => f.endsWith(".ts") && !/-fixture\.ts$/.test(f))) continue;
+    if (existsSync(join(from, e.name, "settings.json"))) files.push("settings.json");
     if (files.some((f) => `${e.name}/${f}` === FILLER)) files.push(...codeReadFiles(from).map(inFolder));
     for (const f of files) {
       mkdirSync(dirname(join(dest, e.name, f)), { recursive: true });

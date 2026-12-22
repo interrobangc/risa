@@ -308,7 +308,7 @@ describe("the risa command a process line runs", () => {
     expect(commandLineArgs("node /h/loops/asks/message.mjs messages --wait --main /m")).toBe(
       "messages --wait --main /m",
     );
-    expect(commandLineArgs("node /h/loops/dispatch/job.ts run --label x")).toBe("job run --label x");
+    expect(commandLineArgs("node /h/loops/commands/job-front.ts run --label x")).toBe("job run --label x");
     expect(commandLineArgs("node /h/backlog/backlog.mjs set RISA-1 status=done")).toBe(
       "backlog set RISA-1 status=done",
     );

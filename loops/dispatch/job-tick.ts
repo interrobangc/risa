@@ -44,7 +44,6 @@
 // calls signalReport in-process there and prints its outcome. A missing signal.ts
 // (the job modules alone, as dispatch-fixture.mjs copies them) reads `not sent`.
 //
-// `--at` reads `HH:MM` (today, else tomorrow once past), an ISO time, or `+<n>m`.
 //
 // The cleanup: `oldJobs` picks the ended jobs (`done`, `failed`, `stopped`, `lost`)
 // whose end is past the keep; `oldJobFiles` keeps those still named (by a live job's
@@ -74,12 +73,15 @@ import {
   logPath,
   exitPath,
   readRecord,
+  jobFolder,
   readRecords,
+  rerunWords,
   runnerAlive,
+  spawnRunner,
   STATES,
   writeRecord,
 } from "../jobs/door.ts";
-import { lostNext, spawnRunner } from "./job.ts";
+import { lostNext } from "./job.ts";
 import { mainCheckout } from "../shared/checkout.ts";
 import { agentOnCodex, lastMessagePath, stopLostAgent, workAlive } from "./job-agent.ts";
 import { resultOf, untold } from "./job-watch-rules.ts";
@@ -112,28 +114,6 @@ export const TELL_TRIES = 3;
  */
 export const due = (record: { state: string; at?: string }, now: number) =>
   record.state === "waiting" && Date.parse(record.at ?? "") <= now;
-
-/**
- * `--at`'s time as an ISO string: `HH:MM` today (tomorrow when already past), an ISO
- * time, or `+<n>m` from NOW; null when unreadable.
- */
-export function parseAt(text: string, now: Date) {
-  const t = String(text ?? "").trim();
-  const rel = /^\+(\d+)m$/.exec(t);
-  if (rel) return new Date(now.getTime() + Number(rel[1]) * 60_000).toISOString();
-  const clock = /^(\d{1,2}):(\d{2})$/.exec(t);
-  if (clock) {
-    const [h, m] = [Number(clock[1]), Number(clock[2])];
-    if (h > 23 || m > 59) return null;
-    const at = new Date(now);
-    at.setHours(h, m, 0, 0);
-    if (at.getTime() < now.getTime()) at.setDate(at.getDate() + 1);
-    return at.toISOString();
-  }
-  if (!/^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/.test(t)) return null;
-  const ms = Date.parse(t);
-  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
-}
 
 /**
  * A failed record's signal-worthy end, or null: its command couldn't start (exit 127) or
@@ -347,7 +327,7 @@ const landerDirOf = (env: Record<string, string | undefined>, cwd: string) => {
 /**
  * The ended jobs in DIR past their state's keep (JOB_KEEP_DAYS, or RISA_JOB_KEEP_DAYS for
  * every state), less any still named (`namingText`), oldest first, each with its files
- * (result, a last message left over, log, record: the record last, the job's handle). RECORDS default to DIR's.
+ * (result, a last message left over, log, its caller's folder, record: the record last, the job's handle). RECORDS default to DIR's.
  * ACTING (ids this tick acts on) are kept, with the jobs they name.
  */
 export function oldJobFiles(
@@ -395,6 +375,7 @@ export function oldJobFiles(
         lastMessagePath(dir, j.id),
         logPath(dir, j.id),
         exitPath(dir, j.id),
+        jobFolder(dir, j.id),
         join(dir, `${j.id}.json`),
       ],
     }));
@@ -404,7 +385,7 @@ export function oldJobFiles(
 
 /** A lost job's report. */
 const lostText = (record: any, why: string) =>
-  `Job ${record.id} (${record.label}, owner ${record.owner}) is ${why}; its end can't be told, so ${lostNext(record)}; see \`risa job show ${record.id}\`.`;
+  `Job ${record.id} (${record.label}, owner ${record.owner}) is ${why}; its end can't be told, so ${lostNext(record) ?? rerunWords(record)}; see \`risa job show ${record.id}\`.`;
 
 /**
  * Files TEXT as a report under the `jobs` topic; returns null, or why it couldn't.
@@ -667,7 +648,7 @@ export function tick(
   });
   if (dry && old.length) out(`job tick: would prune ${old.length} ended job${old.length === 1 ? "" : "s"}\n`);
   else if (old.length) {
-    for (const j of old) for (const p of j.paths) rmSync(p, { force: true });
+    for (const j of old) for (const p of j.paths) rmSync(p, { recursive: true, force: true });
     out(`job tick: pruned ${old.length} ended job${old.length === 1 ? "" : "s"}\n`);
   }
   for (const a of actions) {
@@ -769,7 +750,9 @@ export function tick(
       rearmedAt: new Date().toISOString(),
     });
     try {
-      spawnRunner(dir, a.id, env, r.cwd && existsSync(r.cwd) ? r.cwd : cwd);
+      // An agent job's runner is dispatch/job.ts's own.
+      const entry = r.kind === "agent" ? join(HERE, "job.ts") : undefined;
+      spawnRunner(dir, a.id, env, r.cwd && existsSync(r.cwd) ? r.cwd : cwd, { entry });
       out(`job tick: re-armed ${a.id}: ${a.why}\n`);
     } catch (e) {
       out(`job tick: couldn't re-arm ${a.id}: ${e instanceof Error ? e.message : e}\n`);

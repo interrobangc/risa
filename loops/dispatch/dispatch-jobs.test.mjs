@@ -17,7 +17,7 @@ useDispatchRepo();
 
 /** The repo's own job CLI, on the temp folder. */
 const job = (/** @type {string[]} */ args) => {
-  const r = spawnSync("node", [join(HERE, "job.ts"), ...args], {
+  const r = spawnSync("node", [join(HERE, "../commands/job-front.ts"), ...args], {
     encoding: "utf8",
     env: { ...process.env, ...extra },
   });

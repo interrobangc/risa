@@ -174,7 +174,7 @@ function jobs({ unheard }: Scan, dir: string, owner: string, checkout: string | 
       kind: "job" as const,
       ids: [r.id],
       title: `job ${r.id}${r.label ? ` (${r.label})` : ""}`,
-      args: ["dispatch/job.ts", "wait", r.id],
+      args: ["commands/job-front.ts", "wait", r.id],
       at: ms(r.started),
       over: over || lost !== null,
     }));

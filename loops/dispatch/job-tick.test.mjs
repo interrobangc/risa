@@ -16,13 +16,14 @@ import { alive, removeTemp, spawnGroup, tempDir } from "../test-support/test-tem
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { groupLive, readRecord, readRecords, runnerAlive, writeRecord } from "../jobs/door.ts";
+import { lostNext } from "./job.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
-import { SIGNALS_SINCE, due, jobKey, parseAt, tick, tickActions } from "./job-tick.ts";
+import { SIGNALS_SINCE, due, jobKey, tick, tickActions } from "./job-tick.ts";
 import { readRunLog } from "../asks/report.ts";
 import { foldLabel } from "../asks/signal.ts";
 import { processOf } from "../sessions/sessions.ts";
 
-const CLI = new URL("./job.ts", import.meta.url).pathname;
+const CLI = new URL("../commands/job-front.ts", import.meta.url).pathname;
 
 /** @type {string} */ let root;
 /** @type {string} */ let dir;
@@ -94,23 +95,43 @@ afterEach(() => {
   removeTemp(root);
 });
 
-describe("parseAt", () => {
+describe("due and lostNext", () => {
   const now = new Date(2026, 5, 1, 12, 30, 0);
-  it("reads +<n>m, HH:MM today or tomorrow, and an ISO time", () => {
-    expect(parseAt("+0m", now)).toBe(now.toISOString());
-    expect(parseAt("+15m", now)).toBe(new Date(2026, 5, 1, 12, 45).toISOString());
-    expect(parseAt("13:05", now)).toBe(new Date(2026, 5, 1, 13, 5).toISOString());
-    expect(parseAt("9:00", now)).toBe(new Date(2026, 5, 2, 9, 0).toISOString());
-    expect(parseAt("2026-06-03T08:00:00Z", now)).toBe("2026-06-03T08:00:00.000Z");
-  });
-  it("is null for junk", () => {
-    for (const junk of ["", "soon", "+5", "+5h", "25:00", "12:61", "tomorrow", "2026-13-40T99:00"])
-      expect(parseAt(junk, now)).toBeNull();
+  it("lostNext resumes a landing only when it is the command itself, as typed (RISA-4512)", () => {
+    expect(lostNext({ cmd: ["risa", "land", "fixes-bug"] })).toBe("risa land --resume");
+    expect(lostNext({ cmd: ["node", "x"], shown: ["risa", "land", "fixes-bug"] })).toBe("risa land --resume");
+    for (const cmd of [
+      ["risa", "check"],
+      ["echo", "risa", "land"],
+    ])
+      expect(lostNext({ cmd })).toBeNull();
   });
   it("due reads a waiting record whose time has come", () => {
     expect(due({ state: "waiting", at: now.toISOString() }, now.getTime())).toBe(true);
     expect(due({ state: "waiting", at: now.toISOString() }, now.getTime() - 1)).toBe(false);
     expect(due({ state: "running", at: now.toISOString() }, now.getTime())).toBe(false);
+  });
+});
+
+describe("the tick", () => {
+  it("the tick neither re-arms nor reports a job whose command wrote its exit (RISA-4407)", () => {
+    const dead = { now: 0, alive: () => false, groupAlive: () => false };
+    const rec = (/** @type {object} */ o) => ({ id: "j", kind: "command", state: "running", pid: 42, ...o });
+    for (const commandExit of [0, 2]) {
+      expect(tickActions([rec({ rearm: true, commandExit })], dead)).toEqual([]);
+      expect(tickActions([rec({ commandExit })], dead)).toEqual([]);
+    }
+    expect(tickActions([rec({ rearm: true })], dead).map((a) => a.type)).toEqual(["rearm"]);
+    expect(tickActions([rec({})], dead).map((a) => a.type)).toEqual(["report"]);
+    // Through the tick itself: the exit file on disk keeps a --rearm job from running again.
+    const id = "sample-cut-off";
+    writeRecord(dir, { ...rec({ id, rearm: true, cmd: ["true"], started: new Date().toISOString() }) });
+    writeFileSync(join(dir, `${id}.exit`), "0\n");
+    const lines = [];
+    tick([], env, dir, (s) => lines.push(s), { alive: () => false, groupAlive: () => false, bootAt: null });
+    expect(lines.some((l) => l.includes(id))).toBe(false);
+    expect(readRecord(dir, id)).toMatchObject({ state: "running", commandExit: 0 });
+    expect(readRecord(dir, id).rearmed).toBeUndefined();
   });
 });
 

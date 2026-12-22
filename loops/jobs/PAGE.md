@@ -21,16 +21,30 @@ Every special case a caller wants is a command the caller hands in. When a build
 
 ## Modules
 
-Record and door, runner, waits, tick, services. Agent jobs leave for sessions. They move into this folder one at a time (RISA-4773); until each has, its code is in `loops/dispatch/` or `loops/config/`. Here now: `door.ts` (all others import), `record.ts` (a record's files, state and exit), `list.ts` (`list` and `show`).
+Record and door, runner, waits, tick, services. Agent jobs leave for sessions. They move into this folder one at a time (RISA-4773); until each has, its code is in `loops/dispatch/` or `loops/config/`. Here now:
+
+- `door.ts`: all others import.
+- `record.ts`: a record's fields, files, state and exit. `list.ts`: `list` and `show`.
+- `runner.ts`: the detached process that runs the command, writes its end and runs the follow-up. `control.ts`: starting, waiting on and stopping a job.
+- `command.ts`: `risa job`'s own commands; `job.ts` runs them, and the runner, as a process.
+
+`risa job` itself is `loops/commands/job-front.ts`, which sends each command to the area that has it.
 
 ## Extension points
 
 By the patterns in `docs/extension-patterns.md`:
 
-- **Settings:** keep-days, kill grace, start grace, the service restart policy (today's numbers as defaults).
-- **Hooks:** a lost job; a service's health, needs and preflight.
+- **Settings** (`settings.json`): the kill grace and the start grace; to come, keep-days and the service restart policy (today's numbers as defaults).
+- **Hooks:** a lost job (its caller's own clean-up, `onLost`, runs when it is stopped; the tick's to come); a service's health, needs and preflight.
 - **Env contract:** as in the door.
 
 ## Imports
 
-Jobs imports only the base: the config context and the shared helpers. Other code imports only its door. `pnpm contexts` fails on either (`sealed` in `loops/checks/context-pairs.json`).
+Jobs imports only the base: the config context and the shared helpers. Other code imports only its door. `pnpm contexts` fails on either, by `seal.json` in this folder.
+
+## What keeps this page true
+
+`page.test.mjs`, on what `seal.json` lists:
+
+- **The door's names:** it may export only the ones under `exports`, and the ones under `temporary`, each kept until the part of RISA-4773 it names.
+- **The words:** no module here names an agent, a session, a role or a model.

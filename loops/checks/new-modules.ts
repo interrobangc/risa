@@ -24,10 +24,6 @@ export const DOORS: Readonly<Record<string, { kind: "node_modules" | "release"; 
     "loops/project-check.mjs": { kind: "node_modules", why: "a module CT runs from node_modules reaches it" },
     "loops/time-gate.mjs": { kind: "node_modules", why: "a module CT runs from node_modules reaches it" },
     "loops/docs-budget.mjs": { kind: "node_modules", why: "CT runs it from node_modules" },
-    "loops/tooling-record.mjs": {
-      kind: "node_modules",
-      why: "ci/ci-runs.mjs, a package export CT imports, reaches it through loops/dispatch/job.ts",
-    },
     "ci/ci-runs.mjs": {
       kind: "node_modules",
       why: "a package export CT imports; it loads the hook before its other imports",

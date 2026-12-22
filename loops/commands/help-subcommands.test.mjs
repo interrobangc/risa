@@ -219,7 +219,7 @@ describe("--help after a subcommand prints its lines", () => {
       expect(rank.status, rank.err).toBe(0);
       expect(rank.out).toBe(commandUsage(NAMES, "fleet"));
       expect(run.out).toBe("");
-      expect(logOf(f)).toEqual(["started loops/dispatch/job.ts"]);
+      expect(logOf(f)).toEqual(["started loops/commands/job-front.ts"]);
     },
     scaledWait(60_000),
   );

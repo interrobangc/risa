@@ -1,5 +1,5 @@
 // tooling-record.ts: a tooling run's record, by the tree it ran on (RISA-2374,
-// RISA-2426). A job (`risa job run`, dispatch/job.ts) whose command is the project's tooling
+// RISA-2426). A job (`risa job run`, through checks/tooling-job.ts) whose command is the project's tooling
 // tests (commands.toolingTests, else its check, as landing/land.sh's tier-none tooling gate
 // picks it), bare or after the project's datastore start (`<commands.datastoreStart> &&`,
 // RISA-4624), writes, as it ends, one line to its worktree's git dir
@@ -13,7 +13,7 @@
 // reads only a `pass` on its tip's tree. Only a run from the worktree's top is recorded
 // (land reads from the top). A config that won't load or a record that won't write
 // costs the record, never the run, and says so in one line (RISA-2432).
-//   node loops/tooling-record.mjs tree [<dir>]   the worktree's tree, as a run records it
+//   node loops/tooling-record.ts tree [<dir>]   the worktree's tree, as a run records it
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -29,7 +29,7 @@ export type ToolingRun = { command: string; tree: string; file: string; dir: str
 const git = (dir: string, args: string[], env: Env = process.env) =>
   spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", env: { ...env } });
 
-/** One line to stderr (a job's runner passes its log instead). */
+/** One line to stderr. */
 const toStderr = (line: string) => void process.stderr.write(`${line}\n`);
 /** An error's first line. */
 const firstLine = (e: unknown) => String(e instanceof Error ? e.message : e).split("\n")[0];
@@ -54,22 +54,28 @@ export function worktreeTree(dir: string): string | null {
   }
 }
 
+/** RUN's record written with STATE; one that won't write is said through WARN. */
+function writeState(run: ToolingRun, state: string, warn: (line: string) => void): void {
+  try {
+    writeFileSync(run.file, `${run.tree} ${state} ${run.command}\n`);
+  } catch (e) {
+    warn(`tooling record: not written to ${run.file}: ${firstLine(e)}`);
+  }
+}
+
 /**
- * The tooling run a job's CMD in CWD starts, or null when it isn't one: the project's
- * tooling command (commands.toolingTests, else commands.check) given whole (`pnpm
- * test:tooling` as its words, or `bash -c '<command>'`, there also as
- * `<commands.datastoreStart> && <command>`, as a check hook starts its test database
- * first: exit 0 is still the command's own; RISA-4624), from a git worktree's top (a
- * subfolder's run isn't the top's), with a config to read (one there that won't load
- * is said through WARN). Its tree is read now; `capped` is the file a capping step
- * touches, in a temp dir toolingRunEnd removes.
+ * The project's tooling command (commands.toolingTests, else commands.check), and the project's
+ * NAME, when CMD in CWD is it given whole (`pnpm test:tooling` as its words, or `bash -c
+ * '<command>'`, there also as `<commands.datastoreStart> && <command>`, as a check hook starts its
+ * test database first: exit 0 is still the command's own; RISA-4624), with a config to read (one
+ * there that won't load is said through WARN); else null.
  */
-export function toolingRunStart(
+export function toolingCommand(
   cmd: string[],
   cwd: string,
   env: Env,
   warn: (line: string) => void = toStderr,
-): ToolingRun | null {
+): { command: string; name: string } | null {
   const path = configPath(env, cwd);
   if (!existsSync(path)) return null;
   let config;
@@ -85,7 +91,22 @@ export function toolingRunStart(
   const given = (shell ? cmd[2] : cmd.join(" ")).trim();
   const start = config.commands?.datastoreStart;
   const started = shell && typeof start === "string" && given === `${start.trim()} && ${command.trim()}`;
-  if (given !== command.trim() && !started) return null;
+  return given === command.trim() || started ? { command, name: config.name } : null;
+}
+
+/**
+ * The tooling run a job's CMD in CWD starts, or null when it isn't one: its tooling command
+ * (toolingCommand) from a git worktree's top (a subfolder's run isn't the top's). Its tree is read
+ * now, and its record reads `fail` until its end; `capped` is the file a capping step touches, in a temp dir toolingRunEnd removes.
+ */
+export function toolingRunStart(
+  cmd: string[],
+  cwd: string,
+  env: Env,
+  warn: (line: string) => void = toStderr,
+): ToolingRun | null {
+  const known = toolingCommand(cmd, cwd, env, warn);
+  if (!known) return null;
   const gitDir = git(cwd, ["rev-parse", "--absolute-git-dir"]);
   const top = git(cwd, ["rev-parse", "--show-toplevel"]);
   const prefix = git(cwd, ["rev-parse", "--show-prefix"]);
@@ -93,9 +114,12 @@ export function toolingRunStart(
   const dir = top.stdout.trim();
   const tree = worktreeTree(dir);
   if (!tree) return null;
-  const file = join(gitDir.stdout.trim(), `${config.name}-tooling-run`);
+  const file = join(gitDir.stdout.trim(), `${known.name}-tooling-run`);
   const capped = join(mkdtempSync(join(tmpdir(), "risa-tooling-capped-")), "capped");
-  return { command, tree, file, dir, capped };
+  const run = { command: known.command, tree, file, dir, capped };
+  // Until its end says otherwise: one killed before it can write leaves no older pass standing.
+  writeState(run, "fail", warn);
+  return run;
 }
 
 /**
@@ -113,11 +137,7 @@ export function toolingRunEnd(
   rmSync(join(run.capped, ".."), { recursive: true, force: true });
   const state =
     code !== 0 ? "fail" : capped ? "capped" : worktreeTree(run.dir) !== run.tree ? "stale" : "pass";
-  try {
-    writeFileSync(run.file, `${run.tree} ${state} ${run.command}\n`);
-  } catch (e) {
-    warn(`tooling record: not written to ${run.file}: ${firstLine(e)}`);
-  }
+  writeState(run, state, warn);
   return state;
 }
 
@@ -125,7 +145,7 @@ export function toolingRunEnd(
 export function main(args: string[]): void {
   const [sub, dir = process.cwd()] = args;
   if (sub !== "tree") {
-    console.error("usage: node loops/tooling-record.mjs tree [<dir>]");
+    console.error("usage: node loops/tooling-record.ts tree [<dir>]");
     process.exit(2);
   }
   const tree = worktreeTree(dir);

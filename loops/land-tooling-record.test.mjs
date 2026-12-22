@@ -10,7 +10,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, it } from "vitest";
+import { describe, it, vi } from "vitest";
 
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { GH_CI, useLandCases } from "./test-support/land-fixture.mjs";
@@ -37,7 +37,7 @@ echo "$(git rev-parse HEAD)" >> "$TOOLING_LOG"
 [[ -z $TOOLING_FAIL ]]
 `;
 
-const JOB = fileURLToPath(new URL("./dispatch/job.ts", import.meta.url));
+const JOB = fileURLToPath(new URL("./commands/job-front.ts", import.meta.url));
 const lines = (f) => (existsSync(f) ? readFileSync(f, "utf8").trim().split("\n").filter(Boolean) : []);
 const out = (r) => r.stdout + r.stderr;
 /** Sets COMMANDS in CONFIG's commands (undefined: the key goes). */
@@ -138,8 +138,15 @@ function tooling(context) {
      * log emptied, so `ran()` counts only the landing's runs. Its result.
      * @param {Record<string, string>} [extra]
      */
-    toolingJob: async (extra = {}, { cwd = wt, cmd = ["bash", "-c", 'bash "$TOOLING_SH"'] } = {}) => {
-      const r = await c.run(process.execPath, [JOB, "run", "--timeout", "60", "--", ...cmd], {
+    toolingJob: async (
+      extra = {},
+      {
+        cwd = wt,
+        cmd = ["bash", "-c", 'bash "$TOOLING_SH"'],
+        args = ["run", "--timeout", "60", "--", ...cmd],
+      } = {},
+    ) => {
+      const r = await c.run(process.execPath, [JOB, ...args], {
         cwd,
         env: env({ RISA_JOBS_DIR: join(root, "jobs"), ...extra }),
       });
@@ -299,6 +306,26 @@ describe.concurrent(
       expect(r.status, out(r)).toBe(0);
       expect(ran(), out(r)).toEqual([c.tip()]);
       expect(git("rev-parse", `${ran()[0]}^1`)).toBe(tip);
+    });
+
+    it("a run stopped halfway, even killed, leaves no pass to read, an older one on the same tree included", async (context) => {
+      const { expect } = context;
+      const c = tooling(context);
+      const { root, config, toolingJob, runFile } = c;
+      const up = join(root, "up");
+      const command = `[ -z "$HOLD" ] && exit 0; trap "" TERM; touch "${up}"; until [ -e "${root}/never" ] || [ ! -d "${root}" ]; do sleep 0.05; done`;
+      setTooling(config, command);
+      const jobs = { RISA_JOBS_DIR: join(root, "jobs"), RISA_JOB_POLL_MS: "50", RISA_JOB_KILL_GRACE: "1" };
+      expect((await toolingJob(jobs, { cmd: ["bash", "-c", command] })).status).toBe(0);
+      expect(lines(runFile()).join()).toContain(" pass ");
+      const running = toolingJob({ ...jobs, HOLD: "1" }, { cmd: ["bash", "-c", command] });
+      await vi.waitUntil(() => existsSync(up), { timeout: scaledWait(30_000), interval: 50 });
+      const ids = readdirSync(jobs.RISA_JOBS_DIR).flatMap((f) => /^(\w.*)\.json$/.exec(f)?.[1] ?? []);
+      const id = ids.find((i) => !existsSync(join(jobs.RISA_JOBS_DIR, `${i}.exit`)));
+      const stopped = await toolingJob(jobs, { args: ["stop", String(id)] });
+      expect(stopped.status, out(stopped)).toBe(0);
+      expect((await running).status).not.toBe(0);
+      expect(lines(runFile()).join()).not.toContain(" pass ");
     });
 
     it.for([

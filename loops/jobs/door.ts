@@ -1,9 +1,9 @@
 // Jobs' door (RISA-4773): the only module of loops/jobs/ another context imports
-// (loops/checks/context-pairs.json `sealed`); what jobs is and must never know is in PAGE.md.
+// (seal.json, which also lists what it may export); what jobs is and must never know is in PAGE.md.
 //
 // It and what it imports load with require() too, so with no top-level await:
-// sessions/context.ts requires modules that import it. It imports no module with a command line
-// of its own.
+// others require modules that import it. It never imports job.ts, the one module here that runs as
+// a process.
 export {
   JobRefusal,
   JobUsageError,
@@ -15,7 +15,7 @@ export {
   exitPath,
   groupLive,
   inCheckout,
-  isTwin,
+  jobFolder,
   jobState,
   jobsDir,
   liveWait,
@@ -25,13 +25,13 @@ export {
   readRecord,
   readRecords,
   runnerAlive,
-  runnerCmdOf,
-  runnerRead,
   settledOf,
-  startLimit,
   tailLines,
   waitExitOf,
   writeRecord,
 } from "./record.ts";
 export type { JobRecord } from "./record.ts";
 export { LIST_USAGE, SHOW_USAGE, list, show } from "./list.ts";
+export { JOB_USAGE, jobCommand, runToExit, unknownOption } from "./command.ts";
+export { parseAt, rerunWords, startJob, stopJob, waitJob } from "./control.ts";
+export { claimRecord, finishJob, spawnRunner } from "./runner.ts";

@@ -670,6 +670,8 @@ describe("a hung background command (RISA-4641)", () => {
     const loops = "/fixture/releases/v1.0.0/loops";
     for (const command of [
       `node ${loops}/dispatch/job.ts wait topic-4-x`,
+      `node ${loops}/jobs/job.ts wait topic-4-x`,
+      `node ${loops}/commands/job-front.ts wait topic-4-x`,
       `node ${loops}/dispatch/job-watch.ts poll --for time:x`,
       `node ${loops}/asks/message.ts messages --wait --main /fixture`,
       `node ${loops}/asks/ask.ts ask --wait a1`,

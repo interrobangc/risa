@@ -34,11 +34,12 @@
 // repo run from a release), and the tool's own only outside one.
 //
 // The shape is SHAPE below, one line per key, so two slices never edit the same
-// line. A key ending in `?` is optional: the slice that builds what reads it
+// line, and the settings each area declares beside its code (settings.ts). A key ending in `?` is optional: the slice that builds what reads it
 // sets it in risa.json. An unknown key is an error, so a typo can't hide.
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { SETTINGS, SETTING_GROUPS, nearestSetting } from "./settings.ts";
 
 /** A valid config: the parsed file, its values typed by SHAPE when it loads, not here. */
 type Config = Record<string, any>;
@@ -353,6 +354,8 @@ export const SHAPE: [string, string][] = [
   ["services.*.needs", "command[]?"],
   ["services.*.env", "text[]?"],
   ["services.*.preflight", "command?"],
+  // The settings each area declares in its own settings.json (settings.ts): never listed here.
+  ...SETTINGS.map((s): [string, string] => [s.key, `${s.type}?`]),
 ];
 
 /** A problem with the config: `problems` has one line per field. */
@@ -399,6 +402,23 @@ const isGroup = (key: string): boolean => {
   );
 };
 
+/** The words refusing KEY: in an area's settings, with the nearest known one. */
+const unknownKey = (key: string): string => {
+  const nearest = SETTING_GROUPS.includes(key.split(".")[0] ?? "") ? nearestSetting(key) : undefined;
+  return `${key}: unknown key${nearest ? ` (did you mean ${nearest}?)` : ""}`;
+};
+
+/** The problems with GROUPS, an object of settings a machine sets (`{ jobs: { … } }`), one line per field. */
+export function machineSettingProblems(groups: Record<string, unknown>): string[] {
+  return leaves(groups).flatMap(([key, value]) => {
+    const setting = SETTINGS.find((s) => s.key === key);
+    if (!setting) return [isGroup(key) ? `${key}: must be a group of keys` : unknownKey(key)];
+    if (!setting.machine) return [`${key}: a project's setting: set it in the project's config`];
+    const { type } = parseType(setting.type);
+    return type.ok(value) ? [] : [`${key}: must be ${type.want}`];
+  });
+}
+
 /** Every value in the parsed file as [key, value], groups walked, lists kept whole. */
 function leaves(raw: unknown, prefix = ""): [string, unknown][] {
   if (!isObject(raw)) return [[prefix, raw]];
@@ -441,7 +461,7 @@ export function configProblems(raw: unknown): string[] {
   for (const [key, value] of found) {
     const line = shapeOf(key);
     if (!line) {
-      problems.push(isGroup(key) ? `${key}: must be a group of keys` : `${key}: unknown key`);
+      problems.push(isGroup(key) ? `${key}: must be a group of keys` : unknownKey(key));
       continue;
     }
     const { list, type } = parseType(line[1]);

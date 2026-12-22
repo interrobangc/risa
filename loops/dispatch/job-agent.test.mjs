@@ -16,7 +16,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { alive, removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -44,7 +44,7 @@ const HERE = new URL(".", import.meta.url).pathname;
 // scripts and settings they read.
 const SCRIPTS = {
   roots: [
-    "loops/dispatch/job.ts",
+    "loops/commands/job-front.ts",
     "loops/dispatch/job-agent-prompt.ts",
     "loops/sessions/headless.ts",
     "loops/sessions/session-names.ts",
@@ -213,46 +213,6 @@ describe("parseAgentArgs", () => {
 
   it("refuses another planner kind, naming card and prd", () => {
     expect(() => model(["--planner", "other"])).toThrow(/card or prd/);
-  });
-});
-
-describe("the job modules alone", () => {
-  it("load and run with only jobs' own modules and their shared/ helpers beside them", () => {
-    const dir = realpathSync(tempDir("job-agent-alone-"));
-    try {
-      for (const f of [
-        "dispatch/job.ts",
-        "dispatch/job-tick.ts",
-        "dispatch/job-agent.ts",
-        "dispatch/job-watch-rules.ts",
-        "jobs/door.ts",
-        "jobs/list.ts",
-        "jobs/record.ts",
-        "shared/checkout.ts",
-        "shared/is-main.mjs",
-        "shared/load.ts",
-        "shared/tick-memo.ts",
-        "shared/ts-hook-args.ts",
-      ]) {
-        mkdirSync(dirname(join(dir, f)), { recursive: true });
-        copyFileSync(join(HERE, "..", f), join(dir, f));
-      }
-      const jobs = join(dir, "job-files");
-      mkdirSync(jobs);
-      writeFileSync(join(jobs, "x-1.result.json"), JSON.stringify({ at: "2026-01-02T03:04:05Z", text: "t" }));
-      for (const args of [["list", "--all"], ["tick"]]) {
-        const r = runGroup("node", [join(dir, "dispatch/job.ts"), ...args], {
-          cwd: dir,
-          encoding: "utf8",
-          env: { ...process.env, RISA_JOBS_DIR: jobs },
-        });
-        expect(r.stderr).toBe("");
-        expect(r.status).toBe(0);
-        expect(r.stdout).toBe("");
-      }
-    } finally {
-      removeTemp(dir);
-    }
   });
 });
 
@@ -445,7 +405,7 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
       ...extra,
     };
     const cli = async (/** @type {string[]} */ args) => {
-      const r = await runAsync("node", [join(at, "loops/dispatch/job.ts"), ...args], {
+      const r = await runAsync("node", [join(at, "loops/commands/job-front.ts"), ...args], {
         cwd: project,
         env,
         onFinished: fin,

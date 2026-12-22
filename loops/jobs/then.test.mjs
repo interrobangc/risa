@@ -1,11 +1,11 @@
 // `risa job --then`: the follow-up the runner runs once the command ends, against a
-// temp RISA_JOBS_DIR with short shell commands as jobs (no Claude session).
+// temp RISA_JOBS_DIR with short shell commands as jobs.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { newRecord, readRecord, readRecords, settledOf } from "../jobs/door.ts";
+import { newRecord, readRecord, readRecords, settledOf } from "./record.ts";
 
 const CLI = new URL("./job.ts", import.meta.url).pathname;
 

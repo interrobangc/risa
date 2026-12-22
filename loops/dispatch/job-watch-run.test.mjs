@@ -20,7 +20,7 @@ import { workAlive } from "./job-agent.ts";
 import { listMessages, sessionMailbox } from "../asks/messages.ts";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
-const CLI = new URL("./job.ts", import.meta.url).pathname;
+const CLI = new URL("../commands/job-front.ts", import.meta.url).pathname;
 const BOUND = `const o=${process.pid};setInterval(()=>{try{process.kill(o,0)}catch(e){if(e.code==="ESRCH")process.kill(process.pid,"SIGKILL")}},200).unref();`;
 const BOUND_IMPORT = `--import=data:text/javascript,${encodeURIComponent(BOUND)}`;
 
