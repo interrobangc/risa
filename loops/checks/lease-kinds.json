@@ -3,12 +3,17 @@
     "slots": 2,
     "dirEnv": "RISA_BROWSER_LEASES",
     "oldDir": ".browser",
-    "oldDirEnv": "RISA_BROWSER_OLD_LEASES"
+    "oldDirEnv": "RISA_BROWSER_OLD_LEASES",
+    "mark": ["lease-results.ts", "mark", "browser"],
+    "results": ["lease-results.ts", "results", "browser"]
   },
   "check": {
     "slots": 2,
     "slotsMax": 4,
     "slotsMaxEnv": "RISA_CHECK_SLOTS_MAX",
-    "shortSlots": 1
+    "shortSlots": 1,
+    "mark": ["lease-results.ts", "mark", "check"],
+    "results": ["lease-results.ts", "results", "check"],
+    "usual": ["lease-results.ts", "usual", "check"]
   }
 }

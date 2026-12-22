@@ -145,7 +145,8 @@ export function prdOf(run: Pick<Run, "branch" | "worktree">): string {
   return branchKinds().topicOf(run.branch) || run.worktree || "(unknown)";
 }
 
-const median = (xs: number[]): number => {
+/** The middle of XS, of which there is at least one. */
+export const median = (xs: number[]): number => {
   const s = [...xs].sort((a, b) => a - b);
   const mid = s.length >> 1;
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;

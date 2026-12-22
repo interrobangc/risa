@@ -6,6 +6,9 @@ import { dirname, join } from "node:path";
 
 type Env = Record<string, string | undefined>;
 
+/** A command of the owner's: a module beside its declaration, and its first arguments. */
+export type OwnerCommand = [module: string, ...args: string[]];
+
 /** One kind's declaration. */
 export type Kind = {
   /** the shared slots; 1 when it doesn't say */
@@ -20,6 +23,12 @@ export type Kind = {
   /** a folder its leases used to live in, beside the lease root, and the variable that moves it */
   oldDir?: string;
   oldDirEnv?: string;
+  /** prints where a run's results start, asked as a hold begins */
+  mark?: OwnerCommand;
+  /** prints what a worktree's runs recorded (`--worktree W`, `--since MARK` or `--last`); exit 0 recorded, 1 it failed, 3 nothing recorded */
+  results?: OwnerCommand;
+  /** prints the usual seconds of a hold with each LABEL it is given, a line each, empty when it knows none */
+  usual?: OwnerCommand;
 };
 /** The declared kinds, in the order they are listed. */
 export type Kinds = Record<string, Kind>;
@@ -42,6 +51,15 @@ export function kindDirs(
   return { dir: moved || join(root, name), oldDir: oldMoved || oldHere };
 }
 
+/** The variable of NAME alone that ends in SUFFIX: RISA_<KIND>_<SUFFIX>. */
+const ownVar = (name: string, suffix: string) => `RISA_${name.toUpperCase().replaceAll("-", "_")}_${suffix}`;
+
+/** The time between two looks of one waiting for NAME. */
+export function kindPollMs(name: string, env: Env = process.env): number {
+  const secs = env[ownVar(name, "POLL")] || env.RISA_LEASE_POLL || "";
+  return /^(\d+\.?\d*|\.\d+)$/.test(secs) ? Number(secs) * 1000 : 5000;
+}
+
 const whole = (value: string | undefined, otherwise: number): number =>
   value && /^\d+$/.test(value) ? Number(value) : otherwise;
 
@@ -54,7 +72,7 @@ export function kindSlots(
   kind: Kind = {},
   env: Env = process.env,
 ): { shared: number; extra: number; short: number } {
-  const own = (suffix: string) => env[`RISA_${name.toUpperCase().replaceAll("-", "_")}_${suffix}`];
+  const own = (suffix: string) => env[ownVar(name, suffix)];
   const shared = whole(own("SLOTS"), kind.slots ?? 1);
   const max = kind.slotsMax ? whole(env[kind.slotsMaxEnv ?? ""], kind.slotsMax) : 0;
   const noLoad = env.RISA_LEASE_ROOT && !env.RISA_LEASE_LOAD;
@@ -64,3 +82,7 @@ export function kindSlots(
     short: whole(own("SHORT_SLOTS"), kind.shortSlots ?? 0),
   };
 }
+
+/** What a waiter for NAME that records no expected time counts as in the queue, in seconds. */
+export const kindExpect = (name: string, env: Env = process.env): number =>
+  whole(env[ownVar(name, "EXPECT")], 600);

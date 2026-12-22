@@ -5,11 +5,38 @@ import type { Lease } from "./leases.ts";
 
 type Slots = ReturnType<typeof kindSlots>;
 
+/** The holders of LEASES, one kind's, in its own folder. */
+const heldNow = (leases: Lease[]) => leases.filter((l) => l.role === "holder" && !l.old);
+
+/** A line for each held slot of LEASES, one kind's: "  lease N: …". */
+export function slotLines(leases: Lease[], { shared, extra, short }: Slots): string[] {
+  return heldNow(leases)
+    .filter((h) => h.slot! <= shared + extra + short)
+    .map((l) => {
+      const own =
+        l.slot! > shared + extra ? " (short checks' own)" : l.slot! > shared ? " (load-free extra)" : "";
+      const joined = leases.filter((j) => j.role === "joiner" && j.slot === l.slot && j.alive).length;
+      const line = leaseLine(l);
+      const says = !l.alive
+        ? `stale, ${line} isn't running (the next taker takes it over)`
+        : joined
+          ? `${line}, with ${joined} more taker(s) of its worktree joined`
+          : line;
+      return `  lease ${l.slot}${own}: ${says}`;
+    });
+}
+
+/** A line for each live holder of LEASES in the kind's old folder. */
+export const oldHolderLines = (leases: Lease[]): string[] =>
+  leases
+    .filter((l) => l.role === "holder" && l.old && l.alive)
+    .map((l) => `  old path (${l.path}): ${leaseLine(l)}, counted until that worktree syncs`);
+
 /** KIND's lines: how many of each sort of slot are held, then a line a lease. */
-function kindLines(kind: string, { shared, extra, short }: Slots, leases: Lease[]): string[] {
-  const holders = leases.filter((l) => l.role === "holder");
-  const [old, held] = [holders.filter((l) => l.old), holders.filter((l) => !l.old)];
-  const within = (from: number, to: number) => held.filter((l) => l.slot! > from && l.slot! <= to).length;
+function kindLines(kind: string, slots: Slots, leases: Lease[]): string[] {
+  const { shared, extra, short } = slots;
+  const within = (from: number, to: number) =>
+    heldNow(leases).filter((l) => l.slot! > from && l.slot! <= to).length;
   const lines = [`${kind} leases: ${within(0, shared)} of ${shared} held`];
   const extras = within(shared, shared + extra);
   if (extras)
@@ -18,21 +45,7 @@ function kindLines(kind: string, { shared, extra, short }: Slots, leases: Lease[
     );
   const shorts = within(shared + extra, Infinity);
   if (shorts) lines.push(`${kind} leases for short checks: ${shorts} of ${short} held`);
-  for (const l of held.filter((h) => h.slot! <= shared + extra + short)) {
-    const own =
-      l.slot! > shared + extra ? " (short checks' own)" : l.slot! > shared ? " (load-free extra)" : "";
-    const joined = leases.filter((j) => j.role === "joiner" && j.slot === l.slot && j.alive).length;
-    const line = leaseLine(l);
-    const says = !l.alive
-      ? `stale, ${line} isn't running (the next taker takes it over)`
-      : joined
-        ? `${line}, with ${joined} more taker(s) of its worktree joined`
-        : line;
-    lines.push(`  lease ${l.slot}${own}: ${says}`);
-  }
-  for (const l of old.filter((o) => o.alive))
-    lines.push(`  old path (${l.path}): ${leaseLine(l)}, counted until that worktree syncs`);
-  return lines;
+  return [...lines, ...slotLines(leases, slots), ...oldHolderLines(leases)];
 }
 
 /** Each kind's count under ROOT, then a line for each of its leases. KINDS: the file declaring the kinds; ONLY: those to print (default: every kind). */

@@ -1,7 +1,7 @@
 // The one reader of lease files (RISA-4798): who holds, joined or waits for each kind of lease,
-// whether they are alive, and letting go of a lease. The files are those loops/lease.sh writes,
+// or runs without one, whether they are alive, and letting go of a lease. The files are those loops/lease.sh writes,
 // and an older release's: `<kind>/<N>/name` (key=value lines), `<N>/joined/<pid>/name`,
-// `.waiting/<pid>/name`, and the mutex folders `.takeover` and `.group-<group>`.
+// `.waiting/<pid>/name`, `.unleased/<pid>/name`, and the mutex folders `.takeover` and `.group-<group>`.
 //
 // The liveness rule is lease.sh's lease_alive, which takes still use until they move here.
 import { spawnSync } from "node:child_process";
@@ -17,17 +17,18 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { minSecs } from "../shared/age.ts";
 import { processLive } from "../shared/live.ts";
 import { dropDead } from "./core.ts";
 import { isKindName, kindDirs, readKinds } from "./kinds.ts";
 
 type Env = Record<string, string | undefined>;
 
-/** One who holds a lease, joined another's, or waits for one. */
+/** One who holds a lease, joined another's, waits for one, or runs without one. */
 export type Lease = {
-  role: "holder" | "joiner" | "waiter";
+  role: "holder" | "joiner" | "waiter" | "unleased";
   kind: string;
-  /** the slot held or joined; null for a waiter */
+  /** the slot held or joined; null for the others */
   slot: number | null;
   /** its own folder */
   path: string;
@@ -42,6 +43,16 @@ export type Lease = {
   started: number | null;
   expect: number | null;
   group: string | null;
+  /** the mark its kind's owner gave as the hold began, from which its results count */
+  from: number | null;
+  /** a waiter's queue key, as seconds and nanoseconds */
+  order: [secs: number, nanos: number] | null;
+  /** a landing's, ahead of every other waiter */
+  priority: boolean;
+  /** still in its first try, so not in the queue yet */
+  taking: boolean;
+  /** a load run's */
+  loadRun: boolean;
   alive: boolean;
 };
 
@@ -97,6 +108,12 @@ const readFields = (dir: string): Fields | null => {
 
 const numberOf = (value: string | undefined): number | null =>
   value && /^\d+$/.test(value) && Number(value) > 0 ? Number(value) : null;
+
+/** A waiter's queue key: its order, or, in a mark from before orders, the time it began. */
+function orderOf(f: Fields): Lease["order"] {
+  if (/^\d+$/.test(f.order ?? "")) return [Number(f.order!.slice(0, -9)), Number(f.order!.slice(-9))];
+  return /^\d+$/.test(f.started ?? "") ? [Number(f.started), 0] : null;
+}
 
 /** What ps says of PIDS, by pid; null when ps couldn't run, which says nothing of who is alive. */
 function processTable(pids: number[]): Map<number, { start: string; command: string }> | null {
@@ -158,11 +175,17 @@ export const kindsUnder = (root: string, declared: string[]): string[] => [
 /**
  * Everyone on a lease under ROOT (`<main checkout>/.loops/.lease`), kind by kind: its holders by
  * slot, each followed by those that joined it, the old folder's holders, then the waiters. KINDS:
- * the file declaring the kinds; ONLY: the kinds to read (default: all). One ps for the whole list.
+ * the file declaring the kinds; ONLY: the kinds to read (default: all); UNLEASED: those running
+ * without a lease too, last. One ps for the whole list.
  */
 export function listLeases(
   root: string,
-  { kinds, only, env = process.env }: { kinds: string; only?: string[]; env?: Env },
+  {
+    kinds,
+    only,
+    unleased = false,
+    env = process.env,
+  }: { kinds: string; only?: string[]; unleased?: boolean; env?: Env },
 ): Lease[] {
   const declared = readKinds(kinds);
   const found: { lease: Omit<Lease, "alive">; fields: Fields | null }[] = [];
@@ -181,6 +204,11 @@ export function listLeases(
         started: numberOf(f.started),
         expect: numberOf(f.expect),
         group: f.group || null,
+        from: /^\d+$/.test(f.from ?? "") ? Number(f.from) : null,
+        order: role === "waiter" ? orderOf(f) : null,
+        priority: f.priority === "1",
+        taking: f.taking === "1",
+        loadRun: f.load === "1",
       },
     });
   };
@@ -193,6 +221,8 @@ export function listLeases(
     }
     if (oldDir) for (const n of slotsIn(oldDir)) add("holder", kind, Number(n), join(oldDir, n), true);
     for (const w of namesIn(join(dir, ".waiting"))) add("waiter", kind, null, join(dir, ".waiting", w));
+    if (unleased)
+      for (const u of namesIn(join(dir, ".unleased"))) add("unleased", kind, null, join(dir, ".unleased", u));
   }
   const runs = livenessOf(found.flatMap((l) => (l.fields ? [l.fields] : [])));
   return found.flatMap(({ lease, fields }) => {
@@ -205,8 +235,14 @@ export function listLeases(
 export function leaseLine(lease: Lease, now = Date.now()): string {
   if (!lease.recorded) return "(being taken)";
   const secs = lease.started ? Math.floor(now / 1000) - lease.started : 0;
-  const time = `${Math.trunc(secs / 60)}m${String(secs % 60).padStart(2, "0")}s`;
-  return `${lease.worktree}: ${lease.label} (pid ${lease.pid ?? ""}, ${time})`;
+  return `${lease.worktree}: ${lease.label} (pid ${lease.pid ?? ""}, ${minSecs(secs)})`;
+}
+
+/** Removes the marks of the dead among LEASES that hold no slot: a killed waiter's, or one's that ran without a lease. */
+export function dropDeadMarks(leases: Lease[]): void {
+  for (const l of leases)
+    if (!l.alive && (l.role === "waiter" || l.role === "unleased"))
+      rmSync(l.path, { recursive: true, force: true });
 }
 
 /** Makes folder DIR, or answers false when it is there. */
@@ -242,18 +278,18 @@ const pause = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(
  * meanwhile. Without it one could join a lease just before it goes, so when it can't be had the
  * lease is kept, which is said: once its holder is dead, the next taker takes it over.
  */
-function underGroup(dir: string, work: () => LetGo): LetGo {
+function underGroup(dir: string, waitMs: number, work: () => LetGo): LetGo {
   const group = (readFields(dir) ?? fieldsOf(linesOf(join(dir, ASIDE)) ?? [])).group;
   if (!group) return work();
   const mutex = join(dirname(dir), `.group-${group.replace(/[^A-Za-z0-9._-]/g, "_")}`);
-  const end = Date.now() + GROUP_WAIT_MS;
+  const end = Date.now() + waitMs;
   let held = takeMutex(mutex);
   while (!held && Date.now() < end) {
     pause(50);
     held = takeMutex(mutex);
   }
   if (!held) {
-    console.error(`leases: left ${dir} as it is: another held ${mutex} for ${GROUP_WAIT_MS / 1000} s`);
+    console.error(`leases: left ${dir} as it is: another held ${mutex} for ${waitMs / 1000} s`);
     return "kept";
   }
   try {
@@ -306,15 +342,16 @@ const remove = (dir: string): LetGo => {
 /**
  * Frees the lease in slot folder PATH if its holder is dead, read again now under the kind's
  * take-over mutex: a live joiner gets it first. Kept when its holder runs or another is at it.
+ * GROUPWAITMS: how long to wait for its group's mutex.
  */
-export function dropStale(path: string): LetGo {
+export function dropStale(path: string, { groupWaitMs = GROUP_WAIT_MS } = {}): LetGo {
   if (!/^\d+$/.test(basename(path))) throw new Error(`${path} isn't a lease (<root>/<kind>/<N>)`);
   if (!existsSync(path)) return "removed";
   const mutex = join(dirname(path), ".takeover");
   if (!takeMutex(mutex)) return "kept";
   try {
     if (holderAlive(path)) return "kept";
-    return underGroup(path, () => {
+    return underGroup(path, groupWaitMs, () => {
       // Again under the group's mutex: a release may have handed it on meanwhile.
       if (!existsSync(path)) return "removed";
       if (holderAlive(path)) return "kept";
@@ -327,9 +364,12 @@ export function dropStale(path: string): LetGo {
   }
 }
 
-/** Lets go of LEASE, a holder's as listLeases read it: a live joiner gets it first. Kept when another has taken it since. */
-export function letGo({ path, pid }: Pick<Lease, "path" | "pid">): LetGo {
-  return underGroup(path, () => {
+/** Lets go of LEASE, a holder's as listLeases read it: a live joiner gets it first. Kept when another has taken it since, or holds its group's mutex past GROUPWAITMS. */
+export function letGo(
+  { path, pid }: Pick<Lease, "path" | "pid">,
+  { groupWaitMs = GROUP_WAIT_MS } = {},
+): LetGo {
+  return underGroup(path, groupWaitMs, () => {
     const fields = readFields(path);
     if (!fields || numberOf(fields.pid) !== pid) return existsSync(path) ? "kept" : "removed";
     if (existsSync(join(path, "joined"))) {
