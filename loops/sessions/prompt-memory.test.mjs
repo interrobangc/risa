@@ -3,7 +3,7 @@
 // project with a temp bare repo as its private store. The clones are the test's own
 // (RISA_INBOX_STORE), never ~/.risa.
 import { createHash } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BRANCH } from "../store/private-store-read.ts";
@@ -120,38 +120,40 @@ describe("the memory guide", () => {
   });
 });
 
-// The auto memory line's node starts (RISA-3624): a `node` on PATH that logs each call
-// and answers `memory notice` itself, else runs the real one.
-describe("the node starts of the auto memory line", () => {
-  /** A render with RISA_CONFIG set on the sample config plus EXTRA: its sections and node calls. */
-  const renderLogged = (/** @type {string} */ name, /** @type {Record<string, unknown>} */ extra) => {
-    const bin = join(root, name);
-    mkdirSync(bin);
-    const log = join(bin, "calls");
+// When the auto memory line is asked for at all (RISA-3624): an install whose `risa backlog` only
+// logs its call and answers.
+describe("the asking for the auto memory line", () => {
+  /** A render on the sample config plus EXTRA: its sections, and the calls the install's command got. */
+  const renderLogged = (/** @type {Record<string, unknown>} */ extra) => {
+    const tool = join(root, "tool");
+    const log = join(tool, "calls");
+    mkdirSync(join(tool, "loops/commands"), { recursive: true });
+    writeFileSync(log, "");
     writeFileSync(
-      join(bin, "node"),
-      `#!/bin/sh\necho "$*" >>"${log}"\ncase "$*" in *"memory notice") echo "auto memory: stub"; exit 0 ;; esac\nexec "${process.execPath}" "$@"\n`,
+      join(tool, "loops/commands/backlog-front.ts"),
+      `import { appendFileSync } from "node:fs";
+appendFileSync(${JSON.stringify(log)}, process.argv.slice(2).join(" ") + "\\n");
+console.log("- auto memory: stub");
+`,
     );
-    chmodSync(join(bin, "node"), 0o755);
-    const config = join(bin, "risa.json");
+    const config = join(tool, "risa.json");
     writeFileSync(config, JSON.stringify({ ...JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8")), ...extra }));
     const [r] = renderSections(config, {
       cases: [["backlog"]],
-      env: childEnv({ RISA_CONFIG: config, PATH: `${bin}:${process.env.PATH}` }),
+      env: childEnv({ RISA_CONFIG: config, RISA_TOOL_DIR: tool }),
     });
     return { sections: r?.sections, calls: readFileSync(log, "utf8") };
   };
 
-  it("starts no node for it with no store, and no `config.ts where` with RISA_CONFIG set", () => {
-    const { sections, calls } = renderLogged("no-store", {});
-    expect(calls).not.toMatch(/config\.ts where/);
-    expect(calls).not.toContain("memory notice");
+  it("starts no process for it with no store", () => {
+    const { sections, calls } = renderLogged({});
+    expect(calls).toBe("");
     expect(sections).not.toContain("memory-notice");
   });
 
-  it("still renders the line when the project has a store", () => {
-    const { sections, calls } = renderLogged("store", { inbox: { repo: join(root, "no-store.git") } });
-    expect(calls).not.toMatch(/config\.ts where/);
+  it("asks once and prints the line when the project has a store", () => {
+    const { sections, calls } = renderLogged({ inbox: { repo: join(root, "no-store.git") } });
+    expect(calls).toBe("memory notice\n");
     expect(sections).toContain("memory-notice");
   });
 });
