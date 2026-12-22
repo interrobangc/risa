@@ -13,7 +13,7 @@ import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readCard, sectionOf } from "../asks/card-section.ts";
 import { isFixTopic, planChecklist } from "../asks/skeptic-briefs.ts";
-import { SkepticError, readRules } from "../asks/skeptics.ts";
+import { readRules } from "../asks/skeptics.ts";
 import { backlogIds, configPath, loadConfig, planningStore } from "../config/config.ts";
 import { sh } from "../dispatch/base.ts";
 import { hasMarker } from "../dispatch/lander-store.ts";
@@ -118,8 +118,8 @@ function checklist({ env, project }: Gathering, builder: boolean): string | null
     readRules(root, config, { env });
     return planChecklist(builder);
   } catch (e) {
-    if (!(e instanceof SkepticError)) throw e;
-    console.error(`prompt: the plan's checklist is left out: ${e.message}`);
+    // fallback: any fault, an unreachable store's too, costs the checklist alone, never the planner's session.
+    console.error(`prompt: the plan's checklist is left out: ${said(e)}`);
     return null;
   }
 }

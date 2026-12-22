@@ -252,4 +252,14 @@ describe("a topic whose plan is kept in the store", () => {
     expect(plan("kept", store.on).text).toContain("backlog prefs save -m");
     expect(plan("kept", store.off).text).not.toContain("backlog prefs");
   });
+
+  it("opens its planner without the checklist while the store can't be reached and has no copy here", () => {
+    const gone = repo.configured("planning-gone", (c) => {
+      c.inbox = { ...c.inbox, repo: join(repo.root, "gone.git"), planning: true };
+    });
+    const { sections } = plan("T", { ...store.on, ...gone });
+    expect(sections).toContain("plan");
+    expect(sections).not.toContain("checklist");
+    expect(said).toContainEqual(expect.stringMatching(/^prompt: the plan's checklist is left out: \S/));
+  });
 });
