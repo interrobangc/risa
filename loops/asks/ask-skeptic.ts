@@ -13,8 +13,9 @@ import { backlogIds, loadConfig } from "../config/config.ts";
 import { briefParts, joinParts } from "./skeptic-briefs.ts";
 import { runSkeptic } from "./skeptic-run.ts";
 import { SkepticError, getRecord, readRules, recordVerdict } from "./skeptics.ts";
+import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
-const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
+const BACKLOG = join(import.meta.dirname, "../commands/backlog-front.ts");
 
 /** How long an ask's skeptic may take, in minutes. */
 const LIMIT_MIN = 10;
@@ -74,7 +75,7 @@ function itemsNamed(text: string, config: Record<string, any>): string[] {
   const { lookupPattern, normalize } = backlogIds(config as Parameters<typeof backlogIds>[0]);
   const ids = new Set((text.match(new RegExp(`\\b${lookupPattern}\\b`, "g")) ?? []).map(normalize));
   return [...ids].map((id) => {
-    const r = spawnSync(process.execPath, [BACKLOG, "show", id], {
+    const r = spawnSync(process.execPath, [...TS_HOOK_ARGS, BACKLOG, "show", id], {
       encoding: "utf8",
       maxBuffer: 64 * 1024 * 1024,
     });

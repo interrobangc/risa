@@ -19,7 +19,11 @@ const TOOL_DIR = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/,
 /** @type {Record<string, string>} */ let env;
 
 const backlog = (/** @type {string[]} */ ...args) =>
-  runGroup("node", [join(main, "backlog/backlog.mjs"), ...args], { cwd: main, encoding: "utf8", env });
+  runGroup("node", [join(main, "loops/commands/backlog-front.ts"), ...args], {
+    cwd: main,
+    encoding: "utf8",
+    env,
+  });
 /** The sections prompt.sh's render of ARGS chose. */
 const sections = (/** @type {string[]} */ ...args) => {
   const file = join(root, "sections");

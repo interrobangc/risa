@@ -357,7 +357,7 @@ describe("the lander flag", () => {
       git(["add", "."]);
       git(["commit", "-q", "-m", "init"]);
       const cli = (/** @type {string[]} */ a) =>
-        run(process.execPath, [join(HERE, "../../backlog/backlog.mjs"), ...a], {
+        run(process.execPath, [join(HERE, "../commands/backlog-front.ts"), ...a], {
           cwd: root,
           env: { ...process.env, BACKLOG_BY: "", GIT_AUTHOR_NAME: "Baker", GIT_COMMITTER_NAME: "Baker" },
         });

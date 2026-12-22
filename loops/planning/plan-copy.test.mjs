@@ -6,15 +6,15 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
+import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
-import { parse, render } from "./format.ts";
-import { BRANCH } from "../loops/store/private-store-read.ts";
-import { storeFor } from "../loops/store/private-store-write.ts";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { parse, render } from "../../backlog/format.ts";
+import { BRANCH } from "../store/private-store-read.ts";
+import { storeFor } from "../store/private-store-write.ts";
 import { planAnswer } from "./plan-copy.ts";
 
-const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
+const BACKLOG = new URL("../commands/backlog-front.ts", import.meta.url).pathname;
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",
   GIT_AUTHOR_EMAIL: "t@example.com",

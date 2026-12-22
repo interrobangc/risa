@@ -3,10 +3,10 @@
 // commit. Modelled on the plan's pulled copy (plan-copy.ts), with its own small helpers.
 //
 // `pull` writes the store's copy to `<dir>/<paths.preferences>`, adds
-// `/<paths.preferences>` to the repo's `info/exclude` (once), and records the base, the
+// `/<paths.preferences>` to the repo's `info/exclude` (once), and keeps the base, the
 // store blob or "-", in the worktree's git dir (`risa-prefs.base`). A local copy that
 // differs from its base is unsaved: `pull` refuses over it, `save` writes it (one store
-// commit), refusing when the store's copy is no longer its base, and records the new
+// commit), refusing when the store's copy is no longer its base, and keeps the new
 // base. With the repo home (no `inbox.planning`, or a store without the doc) the doc is
 // the branch's file: `pull` writes nothing and `save` says to commit it on the branch.
 // `show` prints the doc by its home. A blob is git's id of the text, so no git runs in
@@ -15,15 +15,22 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { planningStore } from "../loops/config/config.ts";
-import { BacklogError } from "./format.ts";
+import { planningStore } from "../config/config.ts";
 import { prefsHome, prefsPath, prefsText } from "./prefs-home.ts";
-import { storeFor } from "../loops/store/private-store-write.ts";
+import { storeFor } from "../store/private-store-write.ts";
 
 type Opts = { env?: Record<string, string | undefined>; log?: (line: string) => void };
 /** What a command prints, and its exit code. */
 type Result = { code: number; lines: string[] };
 type Config = Record<string, any>;
+
+/** A command on the preferences' copy refused: its message is the line to print. */
+export class PrefsError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PrefsError";
+  }
+}
 
 /** git's blob id of TEXT. */
 const blob = (text: string) => {
@@ -40,7 +47,7 @@ const rel = (config: Config) => config.paths.preferences as string;
 const localPath = (config: Config, dir: string) => join(dir, rel(config));
 const basePath = (dir: string) => resolve(dir, git(dir, ["rev-parse", "--git-path", "risa-prefs.base"]));
 
-/** The recorded base (a blob, "-": none), or null when the worktree never pulled. */
+/** The base kept (a blob, "-": none), or null when the worktree never pulled. */
 function readBase(dir: string) {
   const text = readLocal(basePath(dir));
   return text === null ? null : text.trim() || "-";
@@ -73,7 +80,7 @@ function tracked(config: Config, dir: string) {
 
 /**
  * The store's copy of the doc into `<dir>/<paths.preferences>`, excluded from git, its
- * base recorded. With the repo home, nothing. Refuses over a local copy that differs from
+ * base kept. With the repo home, nothing. Refuses over a local copy that differs from
  * its base (and from the store's), and over a branch that tracks the doc.
  * CONFIG: a valid config; DIR: the worktree.
  */
@@ -81,14 +88,14 @@ export function pull(config: Config, dir: string, { env = process.env }: Opts = 
   if (prefsHome(config, { env }) === "repo")
     return { code: 0, lines: [`nothing to pull: the repo holds the preferences (${rel(config)})`] };
   if (tracked(config, dir))
-    throw new BacklogError(
+    throw new PrefsError(
       `this branch tracks ${rel(config)}, and the store holds the preferences: finish the move (backlog to-store) before pulling`,
     );
   const text = prefsText(config, dir, { env, fetch: false }) as string;
   const path = localPath(config, dir);
   const mine = readLocal(path);
   if (mine !== null && mine !== text && blob(mine) !== (readBase(dir) ?? "-"))
-    throw new BacklogError(`${rel(config)} differs from the pull: save it (prefs save) or remove it first`);
+    throw new PrefsError(`${rel(config)} differs from the pull: save it (prefs save) or remove it first`);
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, text);
   exclude(config, dir);
@@ -98,7 +105,7 @@ export function pull(config: Config, dir: string, { env = process.env }: Opts = 
 
 /**
  * The local copy, when it differs from its base, as one store commit; refuses when the
- * store's copy is no longer the base. Records the new base. With the repo home (and no
+ * store's copy is no longer the base. Keeps the new base. With the repo home (and no
  * pull), says to commit the doc on the branch.
  * CONFIG: a valid config; DIR: the worktree; MESSAGE: the commit message.
  */
@@ -114,7 +121,7 @@ export function save(
       code: 0,
       lines: [`the preferences are in the repo: commit ${rel(config)} on the branch`],
     };
-  if (base === null) throw new BacklogError("this worktree hasn't pulled the preferences: prefs pull first");
+  if (base === null) throw new PrefsError("this worktree hasn't pulled the preferences: prefs pull first");
   const text = readLocal(localPath(config, dir));
   if (text === null || blob(text) === base)
     return { code: 0, lines: ["nothing to save: the preferences are saved"] };
@@ -123,7 +130,7 @@ export function save(
     prefsPath(config) as string,
     (now) => {
       if ((now === null ? "-" : blob(now)) !== base)
-        throw new BacklogError("the store's preferences changed since the pull: pull again and redo");
+        throw new PrefsError("the store's preferences changed since the pull: pull again and redo");
       return text;
     },
     message || "docs(preferences): save the preferences",

@@ -10,7 +10,7 @@ import { send } from "../loops/asks/message.ts";
 import { tickRead } from "./tick-read.ts";
 import { configPath } from "../loops/config/config.ts";
 
-const CLI = new URL("./backlog.mjs", import.meta.url).pathname;
+const CLI = new URL("../loops/commands/backlog-front.ts", import.meta.url).pathname;
 const env = { ...process.env, BACKLOG_BY: "", GIT_AUTHOR_NAME: "Test", GIT_COMMITTER_NAME: "Test" };
 /** A child in its own process group (loops/test-support/test-temp.mjs), so nothing outlives a killed test. */
 const run = (cmd, args, cwd) => runGroup(cmd, args, { cwd, encoding: "utf8", env });

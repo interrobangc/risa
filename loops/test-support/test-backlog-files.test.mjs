@@ -23,7 +23,7 @@ describe("backlogFiles", () => {
     expect(files).toEqual(
       expect.arrayContaining([
         "backlog.mjs",
-        "plan-sync.ts",
+        "tick-read.ts",
         "backlog-home.ts",
         "inbox-commands.ts",
         "format.ts",
@@ -66,15 +66,16 @@ describe("backlogFiles", () => {
 
   it("copies them into a repo's backlog/, leaving a stubbed command alone with cli false", () => {
     const repo = testTempDir("backlog-files-repo-");
-    mkdirSync(join(repo, "backlog"));
-    writeFileSync(join(repo, "backlog/backlog.mjs"), "// stub\n");
+    const command = join(repo, "loops/commands/backlog-front.ts");
     const copied = copyBacklog(repo, { cli: false });
-    expect(copied).not.toContain("backlog.mjs");
-    expect(readdirSync(join(repo, "backlog")).sort()).toEqual([...copied, "backlog.mjs"].sort());
-    expect(readFileSync(join(repo, "backlog/backlog.mjs"), "utf8")).toBe("// stub\n");
+    expect(existsSync(command)).toBe(false);
+    expect(readdirSync(join(repo, "backlog")).sort()).toEqual(copied);
+    writeFileSync(command, "// stub\n");
+    copyBacklog(repo, { cli: false });
+    expect(readFileSync(command, "utf8")).toBe("// stub\n");
     expect(copyBacklog(repo)).toEqual(backlogFiles());
-    expect(readFileSync(join(repo, "backlog/backlog.mjs"), "utf8")).toBe(
-      readFileSync(join(ROOT, "backlog/backlog.mjs"), "utf8"),
+    expect(readFileSync(command, "utf8")).toBe(
+      readFileSync(join(ROOT, "loops/commands/backlog-front.ts"), "utf8"),
     );
   });
 });

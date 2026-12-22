@@ -5,12 +5,11 @@
 // `memoryNotice` is the backlog prompt's one line: entries still to move, or entries
 // that reached the store (or changed there) after the retirement.
 import { createHash } from "node:crypto";
-import { machineName } from "../loops/fleet/home.ts";
+import { machineName } from "../config/machine-name.ts";
 import { INDEX, copiesIn, memoryDir, parseStore, readLocal, safeOnly, storeOf, sync } from "./memory-copy.ts";
 import type { Files, Result as SyncResult } from "./memory-copy.ts";
 import { MARKER, liveMarker, markerAt, memoryRetired } from "./memory-retired.ts";
-import { prefsHome } from "./prefs-home.ts";
-import { storeFor } from "../loops/store/private-store-write.ts";
+import { storeFor } from "../store/private-store-write.ts";
 
 export { MARKER };
 
@@ -58,6 +57,9 @@ const refused = (why: string) => ({
   lines: [`memory not retired: ${why}`],
 });
 
+/** Where the preferences live, asked of the caller: they take what the memory held, so they go first. */
+type PrefsHome = (opts: { env?: Env; fetch?: boolean }) => "store" | "repo";
+
 /** An error's own text. */
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -76,23 +78,25 @@ export function retire(
   {
     env = process.env,
     configDir,
+    prefsHome,
     now = () => new Date(),
     log,
     sleep,
   }: {
     env?: Env;
     configDir?: string;
+    prefsHome: PrefsHome;
     now?: () => Date;
     log?: (line: string) => void;
     sleep?: (ms: number) => void;
-  } = {},
+  },
 ): Result {
   const marker = markerAt(config);
   const memory = storeOf(config);
   if (!marker || !memory) return refused("no store: auto memory stays as it is");
-  let home: ReturnType<typeof prefsHome>;
+  let home: ReturnType<PrefsHome>;
   try {
-    home = prefsHome(config, { env });
+    home = prefsHome({ env });
   } catch (e) {
     return refused(`the store can't be reached: ${errorText(e)}`);
   }
@@ -204,7 +208,10 @@ export function undo(
  * retired, each name whose text isn't the marker's. Never throws.
  * CONFIG: a valid config.
  */
-export function memoryNotice(config: Config, { env = process.env }: { env?: Env } = {}): string | null {
+export function memoryNotice(
+  config: Config,
+  { env = process.env, prefsHome }: { env?: Env; prefsHome: PrefsHome },
+): string | null {
   try {
     const at = storeOf(config);
     if (!at) return null;
@@ -223,7 +230,7 @@ export function memoryNotice(config: Config, { env = process.env }: { env?: Env 
     const what = entries.length
       ? `${entries.length} ${entries.length === 1 ? "entry" : "entries"}`
       : "the index";
-    if (prefsHome(config, { env, fetch: false }) !== "store")
+    if (prefsHome({ env, fetch: false }) !== "store")
       return `auto memory: ${what} to move once the preferences are in the private store (they come first); then follow the guide (${GUIDE_COMMAND}) and run ${RETIRE_COMMAND}`;
     return `auto memory: ${what} to move: follow the guide (${GUIDE_COMMAND}), then run ${RETIRE_COMMAND}`;
   } catch (e) {

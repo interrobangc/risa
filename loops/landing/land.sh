@@ -24,7 +24,7 @@
 # started (prd.sh hotfix --by), its own session otherwise; a prd/ branch takes
 # --local only as the fallback when the PR path fails, on the user's word.
 #
-# A store topic (inbox.planning, its plan in the inbox store: backlog/plan-home.ts):
+# A store topic (inbox.planning, its plan in the inbox store: loops/planning/plan-home.ts):
 # the title and the done mark read the store's plan (`plans show`); a prd/ or plan/
 # branch whose worktree's pulled copy is unsaved refuses, naming `plans save`; a
 # plan/ branch with it saved and nothing committed has nothing to land and exits 0.
@@ -488,7 +488,7 @@ read_queue_live() {
   fi
 }
 
-# A store topic's planning (inbox.planning; backlog/plan-home.ts, asked through
+# A store topic's planning (inbox.planning; loops/planning/plan-home.ts, asked through
 # `plans show|status`): with the setting off, or for a repo topic, the repo's files.
 planning=""
 [[ $(config_get inbox.planning 2>/dev/null || true) != true ]] || planning=1
@@ -1676,7 +1676,7 @@ file_splits() {
         source "$loops_lib_dir/backlog-config.sh" &&
         backlog_config "$loops_lib_dir/.." &&
         node "$land_here/../checks/line-limit.ts" file-splits --repo "$main" --base "$merge^1" --head "$merge" \
-          --topic "$topic" --backlog "$loops_lib_dir/../backlog/backlog.mjs"
+          --topic "$topic" --backlog "$loops_lib_dir/commands/backlog-front.ts"
     ) || rc=$?
     ((rc == 0)) && return 0
     why="checks/line-limit.ts file-splits exited $rc (above)"
@@ -1896,7 +1896,7 @@ try_lines() {
     tests=$(config_get commands.toolingTests 2>/dev/null) || tests=""
     echo "Only docs and tooling changed: no app screen to open. Try the commands the commits above name, in $main."
     ! grep -q '^loops/' <<< "$changed" || echo "The PRD tooling: \`$prd help\` lists its commands."
-    ! grep -q '^backlog/' <<< "$changed" || echo "The backlog: \`$backlog\` lists it; its commands are at the top of backlog/backlog.mjs."
+    ! grep -q '^backlog/' <<< "$changed" || echo "The backlog: \`$backlog\` lists it; \`$backlog help\` its commands."
     [[ -z $tests ]] || echo "Its tests: \`$tests\`."
     return 0
   fi

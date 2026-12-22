@@ -108,7 +108,7 @@ export const contextQuestion = (session: string, size: number, kind: string | un
     : `${session} is at ${kilo(size)} context and hasn't rotated`;
 
 const PRD_COMMAND =
-  /(?:\bpnpm(?:\.c?js)?\s+(?:run\s+)?(?:prd|backlog)\b|backlog\/backlog\.mjs\b|(?:^|[\s;&|('"\x60])(?:\S*\/bin\/)?risa(?=\s))([^;&|]*)/g;
+  /(?:\bpnpm(?:\.c?js)?\s+(?:run\s+)?(?:prd|backlog)\b|(?:backlog\/backlog\.mjs|commands\/backlog-front\.ts)\b|(?:^|[\s;&|('"\x60])(?:\S*\/bin\/)?risa(?=\s))([^;&|]*)/g;
 
 /** Whether a command's arguments ("watch x --wait") are a wait a rotation may cut. */
 const isWait = (rest: string) =>

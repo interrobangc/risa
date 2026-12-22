@@ -13,9 +13,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { lockHolder, mainCheckout, pathsOf, readState } from "./index.ts";
+import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const BACKLOG = join(HERE, "../../backlog/backlog.mjs");
+const BACKLOG = join(HERE, "../commands/backlog-front.ts");
 
 /** The line queue prints, from whether a dispatcher runs (its pid) and whether it is paused. */
 export function queueLine(
@@ -34,7 +35,10 @@ export function queueLine(
 }
 
 const backlog = (args: string[]) => {
-  const r = spawnSync("node", [BACKLOG, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  const r = spawnSync("node", [...TS_HOOK_ARGS, BACKLOG, ...args], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
   return { ok: r.status === 0, out: (r.stdout ?? "").trim(), err: (r.stderr ?? "").trim() };
 };
 

@@ -212,7 +212,7 @@ describe("commands/new.sh slice and slice-session.ts", { timeout: scaledWait(60_
     const backlogRoots = readdirSync(join(HERE, "../backlog"))
       .filter((f) => f.endsWith(".mjs") && !f.endsWith(".test.mjs"))
       .map((f) => `backlog/${f}`);
-    copyBacklog(main, { roots: [...backlogRoots, "backlog/start-read.ts"] });
+    copyBacklog(main, { roots: [...backlogRoots, "loops/commands/start-read.ts"] });
     env.RISA_CONFIG = stubHookConfig(main);
     writeFileSync(join(main, ".gitignore"), ".loops/\n.env\n.env.*\n.postgres/\n");
     mkdirSync(join(main, "plans"));
@@ -563,7 +563,7 @@ describe("commands/new.sh slice and slice-session.ts", { timeout: scaledWait(60_
       `#!/bin/sh\ncase "$*" in *clones/*" fetch "*) echo fetch >> '${log}' ;; esac\nexec '${realGit}' "$@"\n`,
     );
     chmodSync(join(bin, "git"), 0o755);
-    const cli = join(main, "backlog/backlog.mjs");
+    const cli = join(main, "loops/commands/backlog-front.ts");
     const real = readFileSync(cli, "utf8");
     writeFileSync(
       cli,

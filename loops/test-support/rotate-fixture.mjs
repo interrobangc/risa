@@ -302,7 +302,7 @@ const helpersOn = (at, onFinished = undefined) => {
       }),
     runAsync,
     backlog: (...args) =>
-      execFileSync("node", [join(at().main, "backlog/backlog.mjs"), ...args], {
+      execFileSync("node", [join(at().main, "loops/commands/backlog-front.ts"), ...args], {
         cwd: at().main,
         encoding: "utf8",
         env: at().env,

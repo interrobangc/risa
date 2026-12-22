@@ -8,8 +8,8 @@
 // (a StoreError naming the store), never an empty store.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { planningStore } from "../loops/config/config.ts";
-import { storeFor } from "../loops/store/private-store-write.ts";
+import { planningStore } from "../config/config.ts";
+import { storeFor } from "../store/private-store-write.ts";
 
 /** The doc's name in the planning store's folder. */
 export const PREFS_FILE = "preferences.md";

@@ -20,7 +20,7 @@ import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { BRANCH } from "./store/private-store-read.ts";
 import { storeFor } from "./store/private-store-write.ts";
-import { sync } from "../backlog/memory-copy.ts";
+import { sync } from "./providers/memory-copy.ts";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { projectFolder } from "./test-support/transcripts.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
@@ -249,7 +249,7 @@ const pgids = both.map((p) => Number(execFileSync("ps", ["-o", "pgid=", "-p", St
 fs.writeFileSync(${JSON.stringify(pids)}, JSON.stringify({ both, pgids }));
 setInterval(() => {}, 1 << 30);`;
       writeFileSync(
-        join(held, "backlog/backlog.mjs"),
+        join(held, "loops/commands/backlog-front.ts"),
         `import { spawn } from "node:child_process";\nspawn(process.execPath, ["-e", ${JSON.stringify(child)}], { stdio: "ignore" });\nsetInterval(() => {}, 1 << 30);\n`,
       );
       const running = (/** @type {number} */ pid) => {

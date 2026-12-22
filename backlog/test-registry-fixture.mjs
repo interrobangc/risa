@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 
-export const CLI = new URL("./backlog.mjs", import.meta.url).pathname;
+export const CLI = new URL("../loops/commands/backlog-front.ts", import.meta.url).pathname;
 export const env = {
   ...process.env,
   BACKLOG_BY: "",

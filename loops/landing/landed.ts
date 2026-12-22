@@ -108,7 +108,7 @@ import { tickForget, tickRead, withTickMemo } from "../shared/tick-memo.ts";
 export { withTickMemo };
 
 const require = createRequire(import.meta.url);
-const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
+const BACKLOG = join(import.meta.dirname, "../commands/backlog-front.ts");
 
 /** A topic's backlog item, as `backlog list --json` gives it. */
 export type Item = { id: string; status: string };

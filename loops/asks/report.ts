@@ -40,7 +40,7 @@ import {
   loadConfig,
   toolCmd,
 } from "../config/config.ts";
-import { machineName } from "../fleet/home.ts";
+import { machineName } from "../config/machine-name.ts";
 import { MachineConfigError, configFor, loadMachineConfig, mainOf } from "../config/machine.ts";
 import { send } from "./message.ts";
 import { MessageError, hubFailed } from "./messages.ts";

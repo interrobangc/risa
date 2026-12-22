@@ -12,6 +12,7 @@ The page accepted by rewrite-review on 2026-12-22 under the user's delegation (R
 - **A one-off run.**
 - **What a program wrote** (`adapter.wrote`): a session's turns and last lines, its size, its usage, its login signs, whether it ends on a notification, a subagent's run and the commands refused in it; where its logs are; and how its files follow a moved checkout. The caller names the session or the folder; the adapter knows the file. **A hook's input** has one shape for every program.
 - **Accounts:** the current one and its state file; the folder a session gets, from the repo's pin, the account its record names (the caller hands it in) and the current one, and the environment it starts under; an account's links and set-up; a login the API refused. Each program answers for its own (`adapter.account`): whether one is logged in, the line that logs it in, why a start on it is refused, its plan.
+- **Claude's memory of a project:** made one with its store's copy, what that would do, retired, turned back, and the line that says what is left to move.
 - **The command,** the same answers for shell callers, and whether the default program answers.
 
 It never exports a test for one program's name. `risa account` stays a word: a front runs it.
@@ -41,9 +42,9 @@ A session's driver has mail to take in and things to tell, and knows neither a m
 
 A companion that dies is started again, and is told the notes not settled and how far each text came: it gives back what the driver never took. One that keeps dying is logged and given up, and its starter hears of it: the driver's state says so. The session goes on without it. When its idle thread is next due, the driver tries the companion once more, and wakes by itself if that dies too, a few times at most: each turn is paid for, and nobody can say whether the session is over. After that it only keeps trying the companion. A driver that dies after its CLI took a text and before it said so gives the claim back, so a resumed session may see that text twice.
 
-## Receiving from backlog
+## Claude's memory
 
-Claude's memory: its copy to the private store, its retirement, and the check that keeps retired memory off, for the Claude adapter (`backlog/PAGE.md`, RISA-4799). Not here yet. `risa backlog memory` stays a word: a front runs it. These files alone may import the store.
+It came from backlog (`backlog/PAGE.md`, RISA-4799): its copy to the private store, its retirement, and the check that keeps retired memory off, which a launch runs by path. `risa backlog memory` stays a word: `loops/commands/backlog-front.ts` runs it, and says where the preferences live. These files alone may import the store, and may name the config's `inbox` group and that command.
 
 ## Kept for sessions already running
 
@@ -76,6 +77,7 @@ A session outlives a release: the next one still finds, stops and resumes it, on
 - `accounts.ts`: the current account and its state file, the folder a session gets, the environment it starts under.
 - `login.ts`: what is asked of a program's accounts, and how long an answer is kept; `login-refusals.ts` keeps the logins the API refused.
 - `transcripts.ts`: what is asked of what a program wrote; `log-lines.ts` reads a log as it grows, for each of them; `hook-input.ts` reads a hook's input.
+- `memory-copy.ts`, `memory-retire.ts`, `memory-retired.ts`: Claude's memory in the store, its retirement, and whether it is retired.
 - `processes.ts`: whose process a command line is, over every program: the lists, the walk up, the caller's own background job, a launch left running.
 - `command.ts`: the door's answers for shell callers.
 - `registry.ts`: which programs there are, by the folder's file names, each loaded when first asked for.
@@ -84,7 +86,7 @@ Still to come (RISA-4804): the launch, until then in `loops/sessions/` and `loop
 
 ## Imports
 
-Providers imports only the base: the config context and the shared helpers. Other code imports only its door.
+Providers imports only the base: the config context, the shared helpers and, for the memory, access to the private store. Other code imports only its door.
 
 ## What keeps this page true
 

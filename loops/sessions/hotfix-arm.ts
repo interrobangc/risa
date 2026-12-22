@@ -37,6 +37,7 @@ import { MachineConfigError, loadMachineConfig, permissionModeOf } from "../conf
 import type { SessionRecord } from "./sessions.ts";
 import { handOver } from "./hand-over.ts";
 import { shellWord } from "./start-arms.ts";
+import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
 /** A bash exit (`die`, errexit): the code the command ends with. */
 class Exit {
@@ -590,10 +591,10 @@ function backlogRunner(h: Here, env: Env) {
     given.RISA_CONFIG = config;
     delete given.RISA_CONFIG_FOUND;
   }
-  const file = join(LOOPS_DIR, "..", "backlog", "backlog.mjs");
+  const file = join(LOOPS_DIR, "commands/backlog-front.ts");
   return (words: string[], stdout: "pipe" | "inherit" = "pipe"): { status: number; out: string } => {
     if (!own) return libChild("backlog_run", words, h.main, env, { read: true }, { stdout });
-    const r = spawnSync("node", [file, ...words], {
+    const r = spawnSync("node", [...TS_HOOK_ARGS, file, ...words], {
       cwd: h.main,
       env: given,
       stdio: ["inherit", stdout, "inherit"],

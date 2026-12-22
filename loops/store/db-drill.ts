@@ -53,7 +53,7 @@ import type { Machine } from "../config/machine.ts";
 import { worktreesOf } from "../dispatch.mjs";
 import { laneStep, runningHere } from "../fleet/fleet-claims.ts";
 import { targetOf } from "../fleet/fleet-digest.ts";
-import { machineName } from "../fleet/home.ts";
+import { machineName } from "../config/machine-name.ts";
 import { connect as connectHub, migrate, redact, schemaOf } from "./hub-db.ts";
 import { OPS } from "./hub-ops.ts";
 import { MARKER_FILE, parseMarker } from "./live-backend.ts";
@@ -61,13 +61,14 @@ import { configFor, loadMachineConfig } from "../config/machine.ts";
 import { entries, outboxDir } from "../asks/outbox.ts";
 import { findPgTools, socketEnv, urlParts } from "./pg-tools.ts";
 import { TTL_SEC, tenderFacts } from "../fleet/state-tender.ts";
+import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
 /** Every scratch database's name begins so; nothing else is ever dropped. */
 export const DRILL_PREFIX = "fleet_drill_";
 /** The steps run whatever the marker lists, after its kinds'. */
 export const ALWAYS = ["facts", "dump"] as const;
 /** The backlog script a checkout's PRD rows come from, run under node. */
-const BACKLOG_SCRIPT = fileURLToPath(new URL("../../backlog/backlog.mjs", import.meta.url));
+const BACKLOG_SCRIPT = fileURLToPath(new URL("../commands/backlog-front.ts", import.meta.url));
 
 export type Db = Awaited<ReturnType<typeof connectHub>>;
 export type Checkout = {
@@ -217,7 +218,10 @@ export function markerKinds(checkouts: Checkout[]) {
 const rowsVia = (run: Run, env: Record<string, string | undefined>) => (main: string) => {
   const child = { ...env };
   delete child.RISA_CONFIG;
-  const r = run(process.execPath, [BACKLOG_SCRIPT, "prd", "list", "--json"], { env: child, cwd: main });
+  const r = run(process.execPath, [...TS_HOOK_ARGS, BACKLOG_SCRIPT, "prd", "list", "--json"], {
+    env: child,
+    cwd: main,
+  });
   if (r.status !== 0) throw new Error(`backlog prd list in ${main}: ${toolLine(r)}`);
   return JSON.parse(r.out);
 };

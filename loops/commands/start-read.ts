@@ -14,79 +14,40 @@
 //       `plans pull` into the new worktree from the copy `read` fetched: no fetch of its own.
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { configPath, inboxStore, loadConfig, planningStore } from "../loops/config/config.ts";
-import { send } from "../loops/asks/message.ts";
-import { isMain } from "../loops/shared/is-main.mjs";
-import { heldHub } from "../loops/store/hub-worker.ts";
-import { newRun } from "./backlog-context.ts";
-import { fileWaiting } from "./backlog-filing-queue.ts";
-import * as home from "./backlog-home.ts";
-import * as queueing from "./backlog-queue.ts";
-import { listedItems } from "./backlog-read.ts";
-import { listRows } from "./backlog-topics.ts";
-import * as inboxCommands from "./inbox-commands.ts";
-import * as storeRead from "../loops/store/private-store-read.ts";
-import * as storeWrite from "../loops/store/private-store-write.ts";
-import { pull } from "./plan-copy.ts";
-import * as planHome from "./plan-home.ts";
+import { sliceRead } from "../../backlog/door.ts";
+import { send } from "../asks/message.ts";
+import { configPath, loadConfig, planningStore } from "../config/config.ts";
+import { pull } from "../planning/plan-copy.ts";
+import { planHome, planText, storeTopics } from "../planning/plan-home.ts";
+import { isMain } from "../shared/is-main.mjs";
 
 /** What a start reads; null: couldn't be read (for `plan`, also not a store topic). */
-export interface StartRead {
-  rows: ReturnType<typeof listRows>["rows"] | null;
-  plan: string | null;
-  items: ReturnType<typeof listedItems> | null;
-}
+export type StartRead = ReturnType<typeof sliceRead> & { plan: string | null };
 
-/** FN's answer, or null when it fails: the caller goes on as when that backlog command failed. */
-function orNull<T>(fn: () => T): T | null {
+/** TOPIC's plan in the store, fetched first; null: a repo topic, or one that couldn't be read. */
+function storePlan(
+  config: Record<string, any>,
+  main: string,
+  topic: string,
+  env: NodeJS.ProcessEnv,
+): string | null {
+  if (planningStore(config) === null) return null;
   try {
-    return fn();
+    return planHome(config, topic, { env }) === "store"
+      ? planText(config, main, topic, "plan", { env, fetch: false })
+      : null;
   } catch {
-    // fallback: each read is best effort, as the command it replaces was for its caller
+    // fallback: best effort, as the command it replaces was for its caller
     return null;
   }
 }
 
 /** TOPIC's start reads in the main checkout MAIN, from one fetch of the store. */
 export function startRead(main: string, topic: string, env: NodeJS.ProcessEnv = process.env): StartRead {
-  const { config, path: configFile } = loadConfig({ path: configPath(env, main), env });
-  const planning = planningStore(config) !== null;
-  const held = heldHub();
-  try {
-    // The one fetch: the plan's home asks first, and every later read takes that copy.
-    const plan = planning
-      ? orNull(() =>
-          planHome.planHome(config, topic, { env }) === "store"
-            ? planHome.planText(config, main, topic, "plan", { env, fetch: false })
-            : null,
-        )
-      : null;
-    const run = newRun(config, env, {
-      configFile,
-      here: main,
-      warn: () => {},
-      loaded: {
-        store: inboxStore(config) ? { ...inboxCommands, ...storeRead, ...storeWrite } : null,
-        home: planning ? home : null,
-        planHome: planning ? planHome : null,
-        queueing: planning ? queueing : null,
-        frozen: null,
-      },
-    });
-    if (planning) {
-      run.storeFetched = true;
-      let call: typeof run.hub;
-      run.hub = (op, args) => (call ??= home.hubOf(config, env, undefined, held.call))(op, args);
-    }
-    orNull(() => fileWaiting(run, { send, landed: null }));
-    return {
-      plan,
-      rows: orNull(() => listRows(run).rows),
-      items: orNull(() => listedItems(run, { prd: topic })),
-    };
-  } finally {
-    held.drop();
-  }
+  const { config } = loadConfig({ path: configPath(env, main), env });
+  // The one fetch: the plan's home asks first, and every later read takes that copy.
+  const plan = storePlan(config, main, topic, env);
+  return { plan, ...sliceRead(main, topic, { env, send, planned: storeTopics }) };
 }
 
 if (isMain(import.meta.url)) {

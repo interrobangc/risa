@@ -74,7 +74,7 @@ const box = (/** @type {Context} */ { onTestFinished }) => {
   const run = (/** @type {string} */ script, /** @type {string[]} */ args, extra = {}) =>
     node("bash", [join(main, "loops", script), ...args], extra);
   const backlog = async (/** @type {string[]} */ ...args) => {
-    const r = await node("node", [join(main, "backlog/backlog.mjs"), ...args]);
+    const r = await node("node", [join(main, "loops/commands/backlog-front.ts"), ...args]);
     expect(r.status, r.stderr).toBe(0);
     return r.stdout.trim();
   };
@@ -914,7 +914,7 @@ describe.concurrent("rm's Node starts and lsof scans", () => {
     expect(existsSync(join(main, ".loops/fin"))).toBe(false);
     const starts = readFileSync(log, "utf8").trim().split("\n");
     const step = starts.filter((l) =>
-      /rm-checks|landed\.ts|backlog\.mjs|rotate\.ts|cross\.ts|hub-check/.test(l),
+      /rm-checks|landed\.ts|backlog-front\.ts|rotate\.ts|cross\.ts|hub-check/.test(l),
     );
     expect(step.length, starts.join("\n")).toBeGreaterThan(0);
     expect(step.length, starts.join("\n")).toBeLessThanOrEqual(3);

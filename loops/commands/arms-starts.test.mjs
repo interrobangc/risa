@@ -30,7 +30,7 @@ const NODE_STUBS = [
   "loops/sessions/wait-any.ts",
   "loops/sessions/watch.ts",
   "loops/dispatch/queue.ts",
-  "loops/store/status-trim.ts",
+  "loops/planning/status-trim.ts",
 ];
 const SCRIPT_STUBS = ["loops/lease.sh", "loops/commands/new.sh"];
 const RELEASE = ".risa/releases/v9.9.9";
@@ -370,7 +370,7 @@ const PROGRAM = {
   notice: "asks/notice.ts",
   notices: "asks/notice.ts",
   watch: "sessions/watch.ts",
-  "status-trim": "store/status-trim.ts",
+  "status-trim": "planning/status-trim.ts",
   anchors: "checks/anchors.ts",
   metrics: "cost/metrics.ts",
   wait: "lease.sh",

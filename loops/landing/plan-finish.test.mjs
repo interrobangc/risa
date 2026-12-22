@@ -20,7 +20,7 @@ import { REFUSAL_CODE_PREFIX, finishPlan } from "./plan-finish.ts";
 import { markPlanStart, questionHash, recordVerdict, useRecord } from "../asks/skeptics.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
-const REAL_BACKLOG = new URL("../../backlog/backlog.mjs", import.meta.url).pathname;
+const REAL_BACKLOG = new URL("../commands/backlog-front.ts", import.meta.url).pathname;
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",
   GIT_AUTHOR_EMAIL: "t@example.com",
@@ -80,7 +80,10 @@ const verdict = (v, ago) =>
 /** What each landing starts from, made once: the stub backlog committed, and store.git holding the plan. */
 const prepare = () => {
   Object.assign(process.env, IDENTITY);
-  commit({ ".gitignore": ".loops/\nto-test/\n", "backlog/backlog.mjs": STUB }, "the stub backlog");
+  commit(
+    { ".gitignore": ".loops/\nto-test/\n", "loops/commands/backlog-front.ts": STUB },
+    "the stub backlog",
+  );
   const store = join(root, "store.git");
   const clones = join(root, "clones-seed");
   spawnSync("git", ["init", "-q", "--bare", "--template=", store]);

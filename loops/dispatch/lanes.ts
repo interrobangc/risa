@@ -24,6 +24,7 @@ import type { AccountsNow } from "./drain.ts";
 import type { Pick as DispatchPick } from "./dispatch-pick.ts";
 import type { Claims, Offer } from "../fleet/fleet-claims.ts";
 import type { MachineAccount } from "../config/machine.ts";
+import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
 // ---- the digest ------------------------------------------------------------------
 
@@ -159,7 +160,14 @@ export function unblockStep(
   if (!dryRun) updateState(p.state, (s) => void (s.lastUnblock = now));
   const r = run(
     "node",
-    [join(HERE, "../backlog/backlog.mjs"), "unblock", "--tell", "--json", ...(dryRun ? ["--dry-run"] : [])],
+    [
+      ...TS_HOOK_ARGS,
+      join(HERE, "commands/backlog-front.ts"),
+      "unblock",
+      "--tell",
+      "--json",
+      ...(dryRun ? ["--dry-run"] : []),
+    ],
     { cwd: p.main, env },
   );
   const last = (t: string) => t.split("\n").filter(Boolean).pop() ?? "";
@@ -389,7 +397,16 @@ export function publishedPlan(main: string, topic: string, env: NodeJS.ProcessEn
     if (config.inbox?.planning === true)
       return execFileSync(
         process.execPath,
-        [join(HERE, "../backlog/backlog.mjs"), "plans", "show", topic, "plan", "--ref", trunk],
+        [
+          ...TS_HOOK_ARGS,
+          join(HERE, "commands/backlog-front.ts"),
+          "plans",
+          "show",
+          topic,
+          "plan",
+          "--ref",
+          trunk,
+        ],
         { ...opts, cwd: main, env },
       );
     return execFileSync("git", ["-C", main, "show", `${trunk}:${config.paths.plans}/${topic}-plan.md`], opts);

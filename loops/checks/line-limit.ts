@@ -8,17 +8,19 @@
 //   node loops/checks/line-limit.ts follow-ups --base <sha> --head <sha> [--repo <dir>]
 //     the paths past the limit between BASE and HEAD (new or pushed), one a line.
 //   node loops/checks/line-limit.ts file-splits --base <sha> --head <sha> --topic <topic>
-//       [--repo <dir>] [--backlog <backlog.mjs>]
+//       [--repo <dir>] [--backlog <the command's file>]
 //     the landing's step (landing/land.sh splits): one `Split <path>` chore per path past the
 //     limit, through the backlog command on the inherited RISA_CONFIG; a path an open
 //     item already names for a split is skipped. Nothing in a repo with no lines:check
 //     script. Exit 1 when the backlog couldn't list or file.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { configIn, lineLimit, loadConfigOrExit } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { firstRef } from "./git-refs.ts";
+import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
 const CODE = /\.(mjs|cjs|js|mts|cts|ts|tsx|sh)$/;
 
@@ -95,9 +97,6 @@ export const runsLineCheck = (repo: string) => {
   }
 };
 
-/** A backlog status past which an item is no longer open (format.ts's FINISHED). */
-const FINISHED = new Set(["landed", "staging", "live", "dropped"]);
-
 export type BacklogRunner = (args: string[]) => {
   status: number | null;
   stdout: string;
@@ -147,7 +146,13 @@ export function fileSplits({
       status: listed.status,
     });
   }
-  const open = items.filter((i) => !FINISHED.has(String(i.status))).map((i) => String(i.title ?? ""));
+  // Loaded here: the line check runs in projects too, and only a landing files splits.
+  const { isFinished }: typeof import("../../backlog/door.ts") = createRequire(import.meta.url)(
+    "../../backlog/door.ts",
+  );
+  const open = items
+    .filter((i) => !isFinished({ status: String(i.status) }))
+    .map((i) => String(i.title ?? ""));
   for (const { path, lines } of pushed) {
     const split = new RegExp(`Split ${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=[:\\s]|$)`);
     if (open.some((t) => split.test(t))) {
@@ -275,17 +280,16 @@ const runFileSplits = (argv: string[]) => {
   const topic = opts["--topic"];
   if (!base || !head || !topic) {
     console.error(
-      "usage: line-limit.ts file-splits --base <sha> --head <sha> --topic <topic> [--repo <dir>] [--backlog <backlog.mjs>]",
+      "usage: line-limit.ts file-splits --base <sha> --head <sha> --topic <topic> [--repo <dir>] [--backlog <the command's file>]",
     );
     return 2;
   }
   const repo = resolve(opts["--repo"] || process.cwd());
   if (!runsLineCheck(repo)) return 0;
   const backlog =
-    opts["--backlog"] ||
-    join(dirname(new URL(import.meta.url).pathname), "..", "..", "backlog", "backlog.mjs");
+    opts["--backlog"] || join(dirname(new URL(import.meta.url).pathname), "../commands/backlog-front.ts");
   const run: BacklogRunner = (args) => {
-    const r = spawnSync("node", [backlog, ...args], { cwd: repo, encoding: "utf8" });
+    const r = spawnSync("node", [...TS_HOOK_ARGS, backlog, ...args], { cwd: repo, encoding: "utf8" });
     return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? String(r.error ?? "") };
   };
   const limit = lineLimit(loadConfigOrExit("lines check", { path: configIn(repo) ?? undefined })!.config);

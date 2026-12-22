@@ -14,6 +14,7 @@ import { gh } from "../loops/config/host.ts";
 import { flakeTopicFor } from "./blame.mjs";
 import { createNotice, listNotices, withdrawNotice } from "../loops/asks/notices.ts";
 import { appendEvent, runLogPath } from "../loops/landing/run-log.ts";
+import { TS_HOOK_ARGS } from "../loops/shared/ts-hook-args.ts";
 
 /** The workflow's name. Runs are filtered by it: `gh run list --workflow` 404s until ci.yml is on the default branch. */
 export const WORKFLOW_NAME = "CI";
@@ -173,8 +174,8 @@ function noticeBoard() {
 
 /** The backlog's locked write (`backlog ci-file`). */
 function fileFindings(/** @type {any[]} */ findings, /** @type {boolean} */ push) {
-  const cli = join(dirname(fileURLToPath(import.meta.url)), "..", "backlog", "backlog.mjs");
-  const r = spawnSync(process.execPath, [cli, "ci-file", ...(push ? ["--push"] : [])], {
+  const cli = join(dirname(fileURLToPath(import.meta.url)), "..", "loops/commands/backlog-front.ts");
+  const r = spawnSync(process.execPath, [...TS_HOOK_ARGS, cli, "ci-file", ...(push ? ["--push"] : [])], {
     encoding: "utf8",
     input: JSON.stringify({ findings }),
     // A new quarantine entry runs the project's stale-entry check on a scratch tree first.
@@ -195,8 +196,8 @@ function fileFindings(/** @type {any[]} */ findings, /** @type {boolean} */ push
 function flakeTopic() {
   const key = loadConfig().config.backlog?.flakeTopic;
   if (key) return key;
-  const cli = join(dirname(fileURLToPath(import.meta.url)), "..", "backlog", "backlog.mjs");
-  const r = spawnSync(process.execPath, [cli, "prd", "list", "--json"], {
+  const cli = join(dirname(fileURLToPath(import.meta.url)), "..", "loops/commands/backlog-front.ts");
+  const r = spawnSync(process.execPath, [...TS_HOOK_ARGS, cli, "prd", "list", "--json"], {
     encoding: "utf8",
     timeout: 60_000,
   });
@@ -212,8 +213,8 @@ function flakeTopic() {
 
 /** Every item, archived ones too, as the backlog lists them (`backlog list --all --json`); null when it can't be read. */
 function backlogItems() {
-  const cli = join(dirname(fileURLToPath(import.meta.url)), "..", "backlog", "backlog.mjs");
-  const r = spawnSync(process.execPath, [cli, "list", "--all", "--json"], {
+  const cli = join(dirname(fileURLToPath(import.meta.url)), "..", "loops/commands/backlog-front.ts");
+  const r = spawnSync(process.execPath, [...TS_HOOK_ARGS, cli, "list", "--all", "--json"], {
     encoding: "utf8",
     timeout: 60_000,
   });

@@ -4,7 +4,7 @@
 // The one reader, `memoryRetired`, reads the store's last fetched copy and never throws.
 //
 // The launchers ask it as a child process (the store module's top-level await keeps the
-// host module's synchronous loader from importing it): `node backlog/memory-retired.ts
+// host module's synchronous loader from importing it): `node loops/providers/memory-retired.ts
 // <main>` exits 0 when <main>'s project is retired and 2 when not, printing nothing
 // itself (a config load may still warn), and 3 on a failure it caught, its message on
 // stderr. 1 is never an answer: Node exits 1 on an uncaught error (a transitive import
@@ -12,8 +12,8 @@
 // (RISA-3626).
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { configIn, inboxStore, loadConfig } from "../loops/config/config.ts";
-import { storeFor } from "../loops/store/private-store-write.ts";
+import { configIn, inboxStore, loadConfig } from "../config/config.ts";
+import { storeFor } from "../store/private-store-write.ts";
 
 /** The marker's name in the project's store folder. */
 export const MARKER = "memory-retired.json";

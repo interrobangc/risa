@@ -34,7 +34,8 @@ import { parseQuarantine } from "../ci/ci-lists.mjs";
 import { CheckPlanRulesError, checkPlanFor, checkPlanRulesProblems } from "./check-plan.ts";
 import { CONFIG_NAME, backlogIds, configIn, loadConfigOrExit, sharedNames } from "./config/config.ts";
 import { validateDocs } from "./roles/door.ts";
-import { SkepticError, readRules, storeModule } from "./asks/skeptics.ts";
+import { prefsText } from "./roles/door.ts";
+import { SkepticError, readRules } from "./asks/skeptics.ts";
 import { StoreError } from "./store/private-store-read.ts";
 import { timeGate } from "./time-gate.ts";
 
@@ -130,13 +131,12 @@ export function projectProblems({
   // last fetched copy, read with no fetch (prefs-home.ts). One there counts as present
   // and gets the brief's check; none there, or a store that can't be read, skips the
   // doc's checks (CI has no fetched copy).
-  // The door is null without backlog/ beside loops/ (skeptics.ts's optional).
   const planning = config.inbox?.planning === true;
   const prefsInRepo = !!paths.preferences && exists(paths.preferences);
   let prefsInStore = false;
   if (planning && !prefsInRepo && paths.preferences) {
     try {
-      prefsInStore = !!storeModule?.prefsText(config, root, { fetch: false, env });
+      prefsInStore = !!prefsText(config, root, { fetch: false, env });
     } catch (e) {
       if (!(e instanceof StoreError)) throw e;
     }

@@ -93,6 +93,7 @@ import { goText, spendGo } from "../dispatch/wave-min.ts";
 import type { Pick, PickFacts, PickRow } from "../dispatch/dispatch-pick.ts";
 import type { WaveGo } from "../dispatch/wave-min.ts";
 import type { SessionRecord } from "./sessions.ts";
+import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
 // The plan and registry reads commands/rm.sh and landing/land.sh share live in landing/landed.ts (B-431).
 export { doneFlags, sliceStates, slicesLeft } from "../landing/landed.ts";
@@ -279,7 +280,8 @@ export function claimedItems(main: string, topic: string) {
   const out = execFileSync(
     "node",
     [
-      join(dirname(fileURLToPath(import.meta.url)), "../../backlog/backlog.mjs"),
+      ...TS_HOOK_ARGS,
+      join(dirname(fileURLToPath(import.meta.url)), "../commands/backlog-front.ts"),
       "list",
       "--all",
       "--prd",

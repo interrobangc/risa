@@ -13,7 +13,7 @@ import { gather, tendPaths } from "./tend.ts";
 import { inboxPending } from "./tend-inbox.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
-const BACKLOG = new URL("../../backlog/backlog.mjs", import.meta.url).pathname;
+const BACKLOG = new URL("../commands/backlog-front.ts", import.meta.url).pathname;
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",
   GIT_AUTHOR_EMAIL: "t@example.com",

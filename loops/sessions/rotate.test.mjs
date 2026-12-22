@@ -539,7 +539,7 @@ describe("pnpm prd rotate", { timeout: scaledWait(60_000) }, () => {
     const swt = join(loops, "s");
     git(main, "worktree", "add", "-q", "-b", "prd/s", swt, "dev");
     const plans = (...args) =>
-      spawnSync("node", [join(main, "backlog/backlog.mjs"), "plans", ...args], {
+      spawnSync("node", [join(main, "loops/commands/backlog-front.ts"), "plans", ...args], {
         cwd: swt,
         encoding: "utf8",
         env: { ...env, ...storeEnv },

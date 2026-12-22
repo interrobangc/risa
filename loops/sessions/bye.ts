@@ -81,6 +81,7 @@ import { dropStale, letGo, listLeases } from "../queueing/door.ts";
 import type { Lease as HeldLease } from "../queueing/door.ts";
 import { defaultDir, readRecords, recordOfClaude, takenBy, writeRecord } from "./sessions.ts";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
+import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { nameOf, topicOfName } from "../roles/door.ts";
 
 /**
@@ -568,7 +569,7 @@ export async function gather({
   const planUnsaved = planUnsavedOf(role, topic, worktree ? (own ?? null) : null, (t, dir) =>
     spawnSync(
       process.execPath,
-      [join(here, "../../backlog/backlog.mjs"), "plans", "status", t, "--dir", dir],
+      [...TS_HOOK_ARGS, join(here, "../commands/backlog-front.ts"), "plans", "status", t, "--dir", dir],
       {
         cwd: main,
         env,

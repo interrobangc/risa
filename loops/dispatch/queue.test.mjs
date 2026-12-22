@@ -74,7 +74,7 @@ const queue = (...args) => {
 };
 const order = () =>
   JSON.parse(
-    execFileSync("node", [join(main, "backlog/backlog.mjs"), "prd", "list", "--json"], {
+    execFileSync("node", [join(main, "loops/commands/backlog-front.ts"), "prd", "list", "--json"], {
       cwd: main,
       encoding: "utf8",
       env,

@@ -179,7 +179,7 @@ else console.log(process.env.ITEMS ?? "[]");
   const landedItem = { id: "B-1", status: "landed" };
 
   it("marks it done when no slice is left and every item is landed, keeping its other flags", () => {
-    commit({ "backlog/backlog.mjs": STUB }, "stub");
+    commit({ "loops/commands/backlog-front.ts": STUB }, "stub");
     branch({ "lib/b.ts": "2", "plans/throwaway-x-plan.md": PLAN(DONE) });
     const { r, set } = landLocal([landedItem, { id: "B-2", status: "dropped" }]);
     expect(r.status, r.stderr + r.stdout).toBe(0);
@@ -188,7 +188,7 @@ else console.log(process.env.ITEMS ?? "[]");
   });
 
   it("leaves it while a slice is left, or an item isn't landed", () => {
-    commit({ "backlog/backlog.mjs": STUB }, "stub");
+    commit({ "loops/commands/backlog-front.ts": STUB }, "stub");
     branch({ "lib/b.ts": "2", "plans/throwaway-x-plan.md": PLAN(`${DONE}\n| 2 | 2 | not started | |`) });
     let { r, set } = landLocal([landedItem]);
     expect(r.status, r.stderr + r.stdout).toBe(0);
