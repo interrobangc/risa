@@ -106,7 +106,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { scriptLoops } from "./release-script.ts";
 import { isCodex, isHeadless } from "./headless.ts";
 import { codexModelOfKind } from "./agent-cli.ts";
-import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
+import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { CAPTAIN_SESSION, pickCaptain } from "./captain.ts";
 import { plannerModelFor } from "./planner-model.ts";
 import { orchestratorModel } from "../dispatch/lander-model.ts";
@@ -203,14 +203,14 @@ export function inboxUntrusted(
  * The first message of a continued prd or plan session: after a usage limit
  * (--carry-on, the default), else after any other reopen (a restart, a crash, a
  * stop), which also names whatever it was waiting on as stale. The words are
- * prompts/code-read/lines.md's, read when called.
+ * words.md's, read when called.
  */
 export function carryOnPrompt(
   kind: "prd" | "plan" | "hotfix",
   topic: string,
   { usageLimit = true }: { usageLimit?: boolean } = {},
 ) {
-  return fragmentText("carry-on", codeRead("lines"), {
+  return fragmentText("carry-on", wordsAt(new URL("./words.md", import.meta.url)), {
     values: new Map([
       ["topic", topic],
       ["prd", toolCmd.prd],

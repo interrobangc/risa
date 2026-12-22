@@ -1,6 +1,6 @@
 // The lander's exception list (fix-lander, PRD _The exception list_): every case that calls a
 // model, as one data table. No other file names a case's policy; changing the list is an edit
-// to this table, its brief in loops/prompts/code-read/dispatch.md, and its test
+// to this table, its brief in loops/dispatch/words.md, and its test
 // (loops/dispatch/lander-plan.test.mjs).
 //
 //   EXCEPTIONS                      { [name]: { name, raised, before, again? } }
@@ -8,7 +8,7 @@
 //   landRefusal({ cause, exit, tries })   "again" (run the landing once more, no model) or "wake"
 //
 // The limits the steps (loops/dispatch/lander-plan.ts) count against are here too.
-import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
+import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 
 /** A wake's tries per exception: a third asks for a hand-back. */
 export const WAKE_TRIES = 2;
@@ -80,10 +80,14 @@ export const EXCEPTIONS: Record<string, { name: string; raised: string; before: 
 
 /** The lines a wake is given for the case NAME, read when called. */
 export const exceptionBrief = (name: string): string =>
-  fragmentText(`exception-${Object.hasOwn(EXCEPTIONS, name) ? name : "unrecognised"}`, codeRead("dispatch"), {
-    values: new Map(),
-    on: new Set(),
-  });
+  fragmentText(
+    `exception-${Object.hasOwn(EXCEPTIONS, name) ? name : "unrecognised"}`,
+    wordsAt(new URL("./words.md", import.meta.url)),
+    {
+      values: new Map(),
+      on: new Set(),
+    },
+  );
 
 /**
  * What a refused landing does next: "again" (run once more, no model) or "wake".

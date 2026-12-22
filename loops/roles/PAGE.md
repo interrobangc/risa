@@ -67,7 +67,12 @@ Kept as they are, each answer in the table under the occasion that tells them ap
 
 ## Modules
 
-The role table, prompts, docs and persona. They move into this folder one at a time (RISA-4803); until then the code is in `loops/prompts/` and at the sites that decide by role.
+- `door.ts`: what others import.
+- `docs.ts`: a role's or a skill's doc, and the check of a project's own.
+- `doc.ts`: the `risa doc` process, on the config it loads.
+- `persona.md`: the words of the persona's line.
+
+The role table, the prompts and the persona's code come next (RISA-4803); until then they are in `loops/prompts/` and at the sites that decide by role.
 
 `loops/docs/` and `loops/plugin/skills/` are this area's too. They stay where they are: sessions, the size budget and the projects' configs name those paths.
 
@@ -77,7 +82,7 @@ Agent roles imports only the base: the config context and the shared helpers. Ot
 
 ## What keeps this page true
 
-`seal.json` and `page.test.mjs` in this folder, which come with the door:
+`seal.json` and `page.test.mjs` in this folder:
 
 - **The door's names:** it exports only the listed ones, and temporary ones, each kept until the part it names.
 - **The imports:** none but the base, and none past the door.

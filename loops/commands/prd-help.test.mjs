@@ -17,7 +17,7 @@ import { JOB_USAGE } from "../jobs/door.ts";
 const HERE = fileURLToPath(new URL("../..", import.meta.url));
 const STUBS = {
   "loops/config/account.ts": `import { appendFileSync } from "node:fs";\nappendFileSync(process.env.STUB_LOG, "account " + process.argv.slice(2).join(" ") + "\\n");\n`,
-  "loops/prompts/doc.ts": `import { appendFileSync } from "node:fs";\nappendFileSync(process.env.STUB_LOG, "doc " + process.argv.slice(2).join(" ") + "\\n");\n`,
+  "loops/roles/doc.ts": `import { appendFileSync } from "node:fs";\nappendFileSync(process.env.STUB_LOG, "doc " + process.argv.slice(2).join(" ") + "\\n");\n`,
   "loops/lease-run.sh": `#!/usr/bin/env bash\nprintf 'lease %s\\n' "$*" >>"$STUB_LOG"\n`,
 };
 

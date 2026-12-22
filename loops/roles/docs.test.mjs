@@ -9,6 +9,7 @@
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -28,12 +29,11 @@ import {
   additionsSection,
   dropPointer,
   fillNames,
-  headingsOf,
   knownRoles,
-  mergeAdditions,
   roleDoc,
-  sectionOf,
-} from "./doc.ts";
+  validateDocs,
+} from "./docs.ts";
+import { headingsOf, mergeAdditions, sectionOf } from "../shared/headings.ts";
 import { SAMPLE_CONFIG, makeRepo } from "../sample-project/repo.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 
@@ -67,7 +67,7 @@ const sampleDocs = join(repo, "loops/docs");
 const doc = (/** @type {string[]} */ ...args) => {
   const env = { ...process.env };
   delete env.RISA_CONFIG;
-  return spawnSync(process.execPath, [join(repo, "loops/prompts/doc.ts"), ...args], {
+  return spawnSync(process.execPath, [join(repo, "loops/roles/doc.ts"), ...args], {
     encoding: "utf8",
     env,
   });
@@ -224,7 +224,7 @@ describe("prd doc on the sample project", () => {
     const run = (/** @type {string[]} */ ...args) => {
       const env = { ...process.env };
       delete env.RISA_CONFIG;
-      return spawnSync(process.execPath, [join(renamed, "loops/prompts/doc.ts"), ...args], {
+      return spawnSync(process.execPath, [join(renamed, "loops/roles/doc.ts"), ...args], {
         encoding: "utf8",
         env,
       });
@@ -382,6 +382,25 @@ describe("the fixture project's roles", () => {
   });
 });
 
+describe("validateDocs", () => {
+  it("names an entry's missing file, a doc that can't be put together, and a doc no role names", () => {
+    const root = join(tmp, "docs-check");
+    mkdirSync(join(root, "handbook"), { recursive: true });
+    for (const f of ["taste.md", "planner.md", "stray.md"])
+      writeFileSync(join(root, "handbook", f), "## Harbour\n\nSeals.\n");
+    const planner = { additions: "handbook/planner.md" };
+    const preferences = "handbook/taste.md";
+    const lines = (/** @type {any} */ roles, /** @type {string | undefined} */ prefs) =>
+      validateDocs({ config: { roles }, root, preferences: prefs }).map((l) => l.split(":")[0]);
+    expect(lines({ planner }, undefined)).toEqual([]);
+    expect(lines({ planner }, preferences)).toEqual(["handbook/stray.md"]);
+    expect(lines({ planner: { additions: "gone.md" } }, undefined)).toEqual(["gone.md"]);
+    expect(lines({ check: { replacement: "handbook/planner.md" } }, undefined)).toEqual([
+      "handbook/planner.md",
+    ]);
+  });
+});
+
 describe("the principles doc", () => {
   const RISA = fileURLToPath(new URL("../..", import.meta.url));
   const generic = readFileSync(join(GENERIC_DIR, "principles.md"), "utf8");
@@ -473,7 +492,7 @@ describe("the slice rules doc, append-only (RISA-2117)", () => {
 
 describe("the coordinator doc (RISA-2111)", () => {
   const RISA = fileURLToPath(new URL("../..", import.meta.url));
-  const PROMPTS = fileURLToPath(new URL(".", import.meta.url));
+  const PROMPTS = fileURLToPath(new URL("../prompts", import.meta.url));
   const names = { tool: { prd: "risa", backlog: "risa backlog" } };
 
   it("prints with every placeholder filled, and a project's additions merge into it", () => {

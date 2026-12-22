@@ -26,7 +26,7 @@
 //
 //   mark: { project, version, from, machine, at }, and `refusedAt` on one a release before
 //   RISA-3587 wrote for a refused session request (none is written now)
-import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
+import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { compareVersions } from "./link-check.ts";
 import { newestRelease, safeReleases } from "./releases.ts";
 import type { Release } from "./releases.ts";
@@ -109,7 +109,7 @@ export const newestSafe = (project: string, releases: Release[]) =>
  */
 export function pinBumpBrief(newest: string, pin: string) {
   const values = new Map(Object.entries({ to: bare(newest), from: bare(pin) }));
-  return fragmentText("pin-bump", codeRead("landing"), { values, on: new Set() });
+  return fragmentText("pin-bump", wordsAt(new URL("./words.md", import.meta.url)), { values, on: new Set() });
 }
 
 /** A mailbox message, as far as the notice's reading needs it. */

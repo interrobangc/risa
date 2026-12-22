@@ -67,7 +67,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkoutRoot, loadConfig, toolCmd } from "../config/config.ts";
-import { DocError, roleDoc } from "../prompts/doc.ts";
+import { DocError, roleDoc } from "../roles/door.ts";
 import { hotfixOf, hotfixRecord } from "../landing/land-target.ts";
 import { runningTopics } from "./card-gate.ts";
 import { cardGoals, parseGoals } from "./card-goals.ts";

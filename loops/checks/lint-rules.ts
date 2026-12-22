@@ -449,7 +449,7 @@ export const KNOWN_EXCEPTIONS: Record<"run-group" | "fixture-copy" | "fixed-time
     "loops/dispatch/queue.test.mjs",
     "loops/dispatch/ready.test.mjs",
     "loops/dispatch/watchdog.test.mjs",
-    "loops/prompts/doc.test.mjs",
+    "loops/roles/docs.test.mjs",
     "loops/checks/docs-headings.test.mjs",
     "loops/dispatch/drain-core.test.mjs",
     "loops/exports.test.mjs",

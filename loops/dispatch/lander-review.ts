@@ -24,7 +24,7 @@ import { fileURLToPath } from "node:url";
 import { branchKinds, configPath, loadConfig } from "../config/config.ts";
 import { skepticDir } from "../asks/card-section.ts";
 import { codeGo } from "../landing/land-skeptic.ts";
-import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
+import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { LINES_KEPT } from "./lander-plan.ts";
 import { LockBusy, OtherMachine, ownWave, readBack, readWave, withLock, writeWave } from "./lander-store.ts";
@@ -119,7 +119,7 @@ export function reviewPrompt({
     values.set("criteria", criteria);
     on.add("criteria");
   }
-  return fragmentText("review", codeRead("dispatch"), { values, on });
+  return fragmentText("review", wordsAt(new URL("./words.md", import.meta.url)), { values, on });
 }
 
 /** The item's note lines from `risa backlog show <id>` (its `- ` lines), at most 20. */
