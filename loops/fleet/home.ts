@@ -1,7 +1,7 @@
 // Home machines: which machine runs a project's backlog, so two machines never run one
 // (RISA-1007). The claims are one file in the inbox store, `homes.json`, one entry a
 // name: a project as `--project` names it (its store file's stem) or `inbox` (the one
-// inbox session). The store module (backlog/inbox-store-read.ts and inbox-store-write.ts) does every read and write.
+// inbox session). The store module (loops/store/private-store-read.ts and private-store-write.ts) does every read and write.
 //
 //   { "risa": { "machine": "mac-a", "since": "2026-11-28T10:00:00Z" }, "inbox": { … } }
 //
@@ -28,7 +28,8 @@ import { hostname } from "node:os";
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { StoreError, findStoreRepo, storeFor, storeProjectList, storeProjects } from "../../backlog/door.ts";
+import { StoreError } from "../store/private-store-read.ts";
+import { findStoreRepo, storeFor, storeProjectList, storeProjects } from "../store/private-store-write.ts";
 import { inboxStore, loadConfig, toolCmd } from "../config/config.ts";
 import { MachineConfigError, WORK_VAR, loadMachineConfig, workSwitch } from "../config/machine.ts";
 

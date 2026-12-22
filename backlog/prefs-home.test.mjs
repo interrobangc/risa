@@ -8,8 +8,8 @@ import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadConfig } from "../loops/config/config.ts";
 import { SAMPLE_CONFIG } from "../loops/sample-project/repo.mjs";
-import { BRANCH, StoreError } from "./inbox-store-read.ts";
-import { storeFor } from "./inbox-store-write.ts";
+import { BRANCH, StoreError } from "../loops/store/private-store-read.ts";
+import { storeFor } from "../loops/store/private-store-write.ts";
 import { prefsHome, prefsPath, prefsText, writePrefs } from "./prefs-home.ts";
 
 const IDENTITY = {

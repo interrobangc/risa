@@ -8,7 +8,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { storeFor } from "../../backlog/inbox-store-write.ts";
+import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { publicKeyOf, signEnvelope, verifyEnvelope } from "./envelope.ts";
 import { HubDown, connect, migrate } from "../store/hub-db.ts";

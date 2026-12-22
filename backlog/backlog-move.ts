@@ -22,7 +22,7 @@ import { join } from "node:path";
 import * as amend from "./amend.ts";
 import * as fmt from "./format.ts";
 import { ghTarget } from "./inbox-move.ts";
-import { storeFor } from "./inbox-store-write.ts";
+import { storeFor } from "../loops/store/private-store-write.ts";
 import { pushBacklogAhead } from "./origin.ts";
 import { planningStore } from "../loops/config/config.ts";
 import { gh } from "../loops/config/host.ts";

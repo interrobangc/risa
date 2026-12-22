@@ -78,7 +78,7 @@ export const outboxFolder = (env: Record<string, string | undefined> = process.e
 /**
  * The folders under Risa's home a workspace-write Codex run may write (RISA-4381): the outbox,
  * the inbox-store clones `risa message`, `risa report` and the backlog commands write
- * (inbox-store-write.ts storeRoot, not imported: its graph has a top-level await), and the
+ * (private-store-write.ts storeRoot, not imported: its graph has a top-level await), and the
  * test-worker registry `risa check` claims from (worker-share.ts workersDir: RISA_WORKERS_DIR, else
  * the home's `workers`; os.homedir() there reads the run's HOME, as ENV's here). The installed releases and the
  * machine config and key stay outside the sandbox, as outboxFolder says.

@@ -2,7 +2,7 @@
 // live. Without `inbox.planning` they are the main checkout's files (paths.backlog,
 // paths.archive); with it they are the inbox store's `<store>/backlog.md` and
 // `<store>/backlog-archive.md` (config.ts's planningStore), read and written through
-// the store module (inbox-store-write.ts), which alone runs git there. Every reader outside
+// the store module (private-store-write.ts), which alone runs git there. Every reader outside
 // backlog.mjs asks it.
 //
 // The third home (fleet-backlog): with the switch file `<folder>/backlog-on-hub.json` in
@@ -22,9 +22,9 @@ import { HUB_VAR } from "../loops/config/machine.ts";
 import { MoveRefused, confirmMove, rowsOf, snapshotOf } from "./backlog-confirm.ts";
 import type { Hub } from "./backlog-confirm.ts";
 import type { Rows } from "./backlog-rows.ts";
-import type { EditedText } from "./inbox-store-read.ts";
-import { StoreError, TRIES, backoffMs } from "./inbox-store-read.ts";
-import { storeFor } from "./inbox-store-write.ts";
+import type { EditedText } from "../loops/store/private-store-read.ts";
+import { StoreError, TRIES, backoffMs } from "../loops/store/private-store-read.ts";
+import { storeFor } from "../loops/store/private-store-write.ts";
 
 export { rowsOf, snapshotOf };
 export type { Hub };
@@ -250,7 +250,7 @@ type Edit = (texts: { backlog: string | null; archive: string | null; inbox?: st
  * `queue` (a filing queue's entry, backlog-queue.ts): the hub stores its number once; a replay
  * it had stored before sets `queue.already`. `stopOnSwitch`: a switch found on the store's tip
  * throws SwitchFound, no hub call made; `input` (the caller's own text): printed whole when a
- * failed store write has no edit to keep (inbox-store-write.ts).
+ * failed store write has no edit to keep (private-store-write.ts).
  */
 type WriteOpts = {
   log?: (line: string) => void;

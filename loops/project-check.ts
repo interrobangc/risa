@@ -35,6 +35,7 @@ import { CheckPlanRulesError, checkPlanFor, checkPlanRulesProblems } from "./che
 import { CONFIG_NAME, backlogIds, configIn, loadConfigOrExit, sharedNames } from "./config/config.ts";
 import { validateDocs } from "./roles/door.ts";
 import { SkepticError, readRules, storeModule } from "./asks/skeptics.ts";
+import { StoreError } from "./store/private-store-read.ts";
 import { timeGate } from "./time-gate.ts";
 
 const COMMENT = /^\s*(#|$)/;
@@ -129,16 +130,15 @@ export function projectProblems({
   // last fetched copy, read with no fetch (prefs-home.ts). One there counts as present
   // and gets the brief's check; none there, or a store that can't be read, skips the
   // doc's checks (CI has no fetched copy).
-  // The store's modules: null without backlog/ beside loops/ (skeptics.ts's optional).
+  // The door is null without backlog/ beside loops/ (skeptics.ts's optional).
   const planning = config.inbox?.planning === true;
   const prefsInRepo = !!paths.preferences && exists(paths.preferences);
-  const isStoreError = (e: unknown) => !!storeModule && e instanceof storeModule.StoreError;
   let prefsInStore = false;
   if (planning && !prefsInRepo && paths.preferences) {
     try {
       prefsInStore = !!storeModule?.prefsText(config, root, { fetch: false, env });
     } catch (e) {
-      if (!isStoreError(e)) throw e;
+      if (!(e instanceof StoreError)) throw e;
     }
   }
 
@@ -228,7 +228,7 @@ export function projectProblems({
         problems.push(
           `${paths.preferences ?? "paths.preferences"}: the skeptic brief: ${fromRoot(e.message)}`,
         );
-      else if (!isStoreError(e)) throw e;
+      else if (!(e instanceof StoreError)) throw e;
     }
   }
 

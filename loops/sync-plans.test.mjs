@@ -7,8 +7,8 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { BRANCH } from "../backlog/inbox-store-read.ts";
-import { storeFor } from "../backlog/inbox-store-write.ts";
+import { BRANCH } from "./store/private-store-read.ts";
+import { storeFor } from "./store/private-store-write.ts";
 import { root, repo, git, commit, branch, useLandRepo } from "./test-support/land-fixture.mjs";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";

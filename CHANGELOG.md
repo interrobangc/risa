@@ -4,6 +4,14 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.35.9
+
+## v0.35.8
+
+### Other changes
+
+- **Codex driver moved behind the door:** its mail and readings now go through a companion; a gone companion's failed report is logged and tried at a later turn, and it gives back its claims. The driver tries a given-up companion once more when its idle thread is due and keeps each usage window's last reading, a claim is looked at again until the mailbox can be read, and a watcher ends a test session's driver when its worker is killed. (RISA-4804)
+
 ## v0.35.7
 
 ## v0.35.6

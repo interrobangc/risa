@@ -1,5 +1,5 @@
 // The inbox commands on an inbox store: `backlog inbox …` for a project with an `inbox`
-// group, and the store CLI (inbox-store-write.ts run directly) from a folder outside any repo.
+// group, and the store CLI (inbox-store-cli.ts) from a folder outside any repo.
 // A temp bare repo stands in for the private store; the clones, the machine config and
 // the projects are the test's own, never ~/.risa or this checkout's config.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -11,7 +11,7 @@ import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
 import { keyNote, lineKey, newInboxEntries } from "./inbox-format.ts";
 
 const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
-const STORE_CLI = new URL("./inbox-store-write.ts", import.meta.url).pathname;
+const STORE_CLI = new URL("./inbox-store-cli.ts", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8" }).trim();
 
 /** @type {string} */ let root;

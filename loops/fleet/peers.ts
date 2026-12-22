@@ -26,7 +26,8 @@
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { StoreError, findStoreRepo, storeFor, storeProjects } from "../../backlog/door.ts";
+import { StoreError } from "../store/private-store-read.ts";
+import { findStoreRepo, storeFor, storeProjects } from "../store/private-store-write.ts";
 import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, storeNameOf } from "../config/config.ts";
 import { HOMES_FILE, INBOX_HOME, homesOf } from "./home.ts";
 import { MachineConfigError, loadMachineConfig, repoEntry } from "../config/machine.ts";

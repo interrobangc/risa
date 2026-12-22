@@ -40,7 +40,8 @@
 // saying nothing was filed, exit 1, and a hub's refusal (AnswerRefused) is the refusal.
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { StoreError, storeFor } from "../../backlog/door.ts";
+import { StoreError } from "../store/private-store-read.ts";
+import { storeFor } from "../store/private-store-write.ts";
 import { span } from "../asks/asks.ts";
 import { ConfigError, toolCmd, toolCommands } from "../config/config.ts";
 import {

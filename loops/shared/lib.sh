@@ -1743,7 +1743,7 @@ _lock_older() {
 # it re-checks LOCK (another waiter may have taken it fresh since) and replaces
 # it only while still stale. A guard held by another taker means waiting; one
 # whose owner file is older than 10 s is a crashed taker's and is removed
-# (_clear_stale_guard). The same rules as backlog/lock.ts.
+# (_clear_stale_guard). The same rules as loops/shared/lock.ts.
 _take_stale_lock() {
   local lock=$1 guard=$1.takeover taken=1 owner
   if ! owner=$(_take_guard "$guard"); then

@@ -723,7 +723,7 @@ Which PRDs exist.
     });
     git(main, "branch", "prd/s");
     git(main, "checkout", "-q", "prd/s");
-    const { storeFor } = await import("../../backlog/inbox-store-write.ts");
+    const { storeFor } = await import("../store/private-store-write.ts");
     const prev = Object.fromEntries(Object.keys(identity).map((k) => [k, process.env[k]]));
     Object.assign(process.env, identity);
     try {

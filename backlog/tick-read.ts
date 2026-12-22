@@ -7,8 +7,8 @@
 import * as home from "./backlog-home.ts";
 import * as frozen from "./backlog-frozen.ts";
 import * as inboxCommands from "./inbox-commands.ts";
-import * as storeRead from "./inbox-store-read.ts";
-import * as storeWrite from "./inbox-store-write.ts";
+import * as storeRead from "../loops/store/private-store-read.ts";
+import * as storeWrite from "../loops/store/private-store-write.ts";
 import * as planHome from "./plan-home.ts";
 import * as queueing from "./backlog-queue.ts";
 import { configPath, inboxStore, loadConfig, planningStore } from "../loops/config/config.ts";
