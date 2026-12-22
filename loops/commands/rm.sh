@@ -107,6 +107,9 @@ if ((${#names[@]} > 1)); then
 fi
 # shellcheck source=stack-lib.sh
 source "$(dirname "$0")/stack-lib.sh"
+bin=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=../sessions/end-own.sh
+source "$bin/sessions/end-own.sh"
 
 name=${1:?name}; shift
 force="" keep="" registry=1 replan=""
@@ -574,5 +577,6 @@ if [[ -z $end_self && -n ${row_left:-} ]]; then
 fi
 if [[ -n $end_self ]]; then
   echo "Ending $record (pid $end_self): its worktree is gone, so this was its last step."
-  end_pid "$end_self" "$record"
+  # A background session through its job, never a signal (end-own.sh, RISA-4340).
+  end_own_pid "$end_self" "$record"
 fi

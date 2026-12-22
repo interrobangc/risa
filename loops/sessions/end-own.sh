@@ -1,5 +1,6 @@
 # Ending the CLI of the session this shell runs in. Sourced after shared/lib.sh, whose end_pid it
-# falls back on and whose caller set `bin` (loops/), by end-session.sh and rotate.sh.
+# falls back on and whose caller set `bin` (loops/), by end-session.sh, rotate.sh and
+# commands/rm.sh.
 
 # own_job [PID] → "<id> <program>" of the background session this shell runs in (whose process is
 # PID, when given); else fails (RISA-4249).

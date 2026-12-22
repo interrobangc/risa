@@ -47,10 +47,6 @@
 //   restartLine(topic, n, tool)   a headless slice's restart command, `<tool> slice
 //       <topic> <n> --restart` (TOOL: toolCmd.prd by default)
 //
-// In-process (runs `agents --json`; sessions.ts's, re-exported):
-//       under now (a daemon restart resumes its sessions under new pids, RISA-3321):
-//       live with it, gone (no row), or unknown (the call failed)
-//
 // CLI (RISA_SESSIONS_DIR: the records' folder, as sessions.ts; RISA_CLAUDE_BIN:
 // the claude to run; RISA_HEADLESS_WAIT: seconds to wait for the row, default 30):
 //   node headless.ts launch <name> <kind> --display <d> -- <claude args…>
