@@ -15,7 +15,7 @@ import {
   pickCaptain,
   wornBy,
 } from "./captain.ts";
-import { namesOf, personaFor } from "../prompts/flavor.ts";
+import { namesOf, personaFor } from "../roles/persona.ts";
 import { startName } from "./session-names.ts";
 import { processOf } from "../shared/processes.ts";
 import { readRecord, writeRecord } from "./sessions.ts";

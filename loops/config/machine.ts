@@ -21,7 +21,7 @@
 // and `claudeConfigDir` (the Claude Code config folder its sessions use: one
 // absolute path, or one per role). Unknown keys are errors, so a typo can't hide.
 // `flavor` (optional, top level): the flavor pack the machine's sessions wear,
-// one of flavor.ts's FLAVORS (`starfleet`, the default, or `none`).
+// one of the `flavors` an area's names.json declares (`starfleet`, the default, or `none`).
 // `accounts` (optional, top level): the Claude accounts sessions may open on, at least
 // two `{ name, dir }` (names unique, `[A-Za-z0-9_-]+`; `dir` a Claude Code config folder,
 // absolute or `~/…`); the first is the main one. account.ts keeps which is current.
@@ -128,7 +128,6 @@ import {
   type CodexReviewType,
 } from "./config.ts";
 import { SETTING_GROUPS } from "./settings.ts";
-import { FLAVORS } from "../prompts/flavor.ts";
 import { namesOf } from "./names.ts";
 
 type Env = Record<string, string | undefined>;
@@ -309,6 +308,8 @@ const TOOL_LIST = /^[A-Za-z0-9_]+(,[A-Za-z0-9_]+)*$/;
 
 /** The roles `agents` may name. */
 const AGENT_ROLES = namesOf("agents");
+/** The flavors `flavor` may name. */
+const FLAVORS = namesOf("flavors");
 const AGENT_CLIS = ["claude", "codex"] as const;
 /** The reasoning efforts a Codex role may name: those its models take. */
 export const CODEX_EFFORTS = ["low", "medium", "high", "xhigh", "max", "ultra"] as const;

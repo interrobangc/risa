@@ -452,7 +452,7 @@ export const KNOWN_EXCEPTIONS: Record<"run-group" | "fixture-copy" | "fixed-time
     "loops/landing/finish.test.mjs",
     "loops/fix-topics-prompt.test.mjs",
     "loops/prompts/flavor-prompts.test.mjs",
-    "loops/prompts/flavor.test.mjs",
+    "loops/roles/persona.test.mjs",
     "loops/fleet/fleet-asks.test.mjs",
     "loops/fleet/fleet-away.test.mjs",
     "loops/fleet/fleet-brief.test.mjs",

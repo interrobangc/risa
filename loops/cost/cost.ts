@@ -71,7 +71,7 @@
 // to planning, a slice, orchestration or the builder by that folder as a Claude folder's rows are.
 //
 // A builder topic's one session (RISA-4690) is told by how its first prompt opens
-// (BUILDER_OPENING): its line is `builder`, with its subagents and the reviewers started after it
+// (agent roles' roleOfPrompt): its line is `builder`, with its subagents and the reviewers started after it
 // in the topic's worktree (builderSessions).
 //
 // The pure parts (parseTranscript, attribute, mergeRows, summarise) take what the
@@ -105,6 +105,7 @@ import { backfillNamed, sweepStanding } from "./cost-standing.ts";
 import { costProjects, costRows, costTopics, putCostRows } from "./hub-cost.ts";
 import { hubEnv } from "../store/live-backend.ts";
 import { HUB_VAR, MachineConfigError, accountsOf, loadMachineConfig } from "../config/machine.ts";
+import { roleOfPrompt } from "../roles/door.ts";
 import { tokensOf, unpricedModels } from "./token-price.ts";
 import { codexLogs, parseCodexLog } from "../providers/door.ts";
 
@@ -137,17 +138,6 @@ export type Session = { session: string; prompt: string; start: string };
 export type HubFn = (op: string, args?: any) => any;
 export type Flags = ReturnType<typeof parseArgs>["flags"];
 export type Summary = ReturnType<typeof summarise>;
-
-/** How a builder's first prompt opens (prompts/builder.md), and an orchestrator's (prompts/orchestrator.md): what tells them apart. */
-export const BUILDER_OPENING = 'You are the builder for "';
-export const ORCHESTRATOR_OPENING = 'You are the PRD orchestrator for "';
-
-/** Who a session's first PROMPT says it is: by a line opening so, as a hand-over brief can stand before it. */
-function roleOf(prompt: string | undefined) {
-  const lines = (prompt ?? "").split("\n");
-  if (lines.some((l) => l.startsWith(BUILDER_OPENING))) return "builder";
-  return lines.some((l) => l.startsWith(ORCHESTRATOR_OPENING)) ? "orchestrator" : null;
-}
 
 /** A CI or sync command in a Bash command: risa's (or prd.sh's) ci run, ci gate, ci status, sync or land. */
 export const CI_COMMAND = /\b(?:risa|prd\.sh)\s+(?:ci\s+(?:run|gate|status)|sync|land)\b/;
@@ -263,7 +253,7 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
  */
 function builderSessions(sessions: Session[]) {
   const led = sessions
-    .map((s) => ({ ...s, role: roleOf(s.prompt) }))
+    .map((s) => ({ ...s, role: roleOfPrompt(s.prompt) }))
     .sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
   const before = (s: Session) =>
     s.start ? led.filter((l) => l.role && l.start && l.start <= s.start).at(-1)?.role : null;
@@ -931,7 +921,7 @@ export function codexRows(
   }
   // A session in the range with no role of its own may follow a builder whose log is older: those
   // logs of TOPIC's own worktree give their prompt and start, never a row.
-  if (from && sessions.some((s) => !roleOf(s.prompt))) {
+  if (from && sessions.some((s) => !roleOfPrompt(s.prompt))) {
     const read = new Set(files);
     for (const file of codexLogs({ home }).filter((f) => !read.has(f))) {
       try {

@@ -28,17 +28,18 @@
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { CAPTAIN_SESSION, keptPersona, machineFlavor, machinePersona } from "./captain.ts";
+import { defaultDir, readRecord } from "./sessions.ts";
 import {
   DEFAULT_FLAVOR,
-  ROLES,
+  describe,
+  isRole,
   label,
   personaOfLabel,
+  roleOfSession,
   sessionPersona,
   shortLabel,
-} from "../prompts/flavor.ts";
-import type { Persona } from "../prompts/flavor.ts";
-import { defaultDir, readRecord } from "./sessions.ts";
-import { describe, isRole, roleOfSession } from "../roles/door.ts";
+} from "../roles/door.ts";
+import type { Persona } from "../roles/door.ts";
 
 /** Whether NAME, KIND is the main backlog session (its record name and kind). */
 const isMainBacklog = (name: string, kind: string) => name === CAPTAIN_SESSION && kind === "backlog";
@@ -104,7 +105,7 @@ export function personaOf(
     return sessionPersona("backlog", remote, flavor);
   }
   // The role's hashed one, stepped past names other live sessions on the machine wear (RISA-1063).
-  return ROLES.includes(kind) ? machinePersona(kind, name, flavor) : null;
+  return machinePersona(kind, name, flavor);
 }
 
 /** The session's label (`Captain Sisko`), or "". */
@@ -146,8 +147,7 @@ export function startName(
 ): { display: string; persona: string } {
   const tag = ` (${project})`;
   const worn = personaRole(kind, role);
-  const keep = (p: Persona | null | undefined) =>
-    ROLES.includes(worn) ? (keptPersona(worn, name, p, flavor) ?? "") : "";
+  const keep = (p: Persona | null | undefined) => keptPersona(worn, name, p, flavor) ?? "";
   // The new order ends with the project; the old one carries it before ` · `.
   if (remote.endsWith(tag) || remote.includes(`${tag} · `))
     return { display: remote, persona: keep(readDisplayName(remote, flavor)?.persona) };

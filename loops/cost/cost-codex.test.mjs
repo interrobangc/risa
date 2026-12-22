@@ -5,7 +5,7 @@
 import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { BUILDER_OPENING, collect, summarise } from "./cost.ts";
+import { collect, summarise } from "./cost.ts";
 import { BASE_MODEL, PRICES, unpricedModels, weightedTokens } from "./token-price.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
@@ -159,7 +159,7 @@ describe("the cost report on Codex logs", () => {
         "gpt-5.3-codex",
         [[70, 0, 1, 0]],
         "prd/lamp",
-        `${BUILDER_OPENING}lamp": go.`,
+        'You are the builder for "lamp": go.',
       ),
     );
     const { rows } = collect(main, "p", { topic: "lamp", env, hub });
@@ -174,7 +174,11 @@ describe("the cost report on Codex logs", () => {
         log(id, at, "gpt-5.3-codex", [[input, 0, 1, 0]], "prd/wick", prompt),
       );
     // As long as a real log's opening: the prompt is past the head cost.ts reads first.
-    const old = own("w1", 500, `${"Codex's instructions. ".repeat(5000)}\n${BUILDER_OPENING}wick": go.`);
+    const old = own(
+      "w1",
+      500,
+      `${"Codex's instructions. ".repeat(5000)}\nYou are the builder for "wick": go.`,
+    );
     utimesSync(old, new Date("2026-11-30T12:00:00Z"), new Date("2026-11-30T12:00:00Z"));
     own("w2", 60, "You are a skeptic.");
     const { rows } = collect(main, "p", { topic: "wick", since: "2026-12-01", env, hub });
