@@ -4,6 +4,18 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.35.6
+
+### Changes a project may need to act on
+
+- **A project's own backlog paths count in more places:** they now count in bye's unsaved files and in what a landing sets aside. A project does nothing. (RISA-4799)
+- **Unparseable archive reported:** a backlog archive that can't be parsed is now said on stderr. A project does nothing. (RISA-4799)
+- **`risa job` starts without `backlog/`:** it now starts where no `backlog/` is beside `loops/`. A project does nothing. (RISA-4799)
+
+### Other changes
+
+- **One door to the backlog:** all other code now imports `backlog/door.ts` and reads the backlog as parsed items and topics. (RISA-4799)
+
 ## v0.35.5
 
 ### Other changes
