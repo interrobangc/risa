@@ -593,7 +593,7 @@ describe("tidy --yes", () => {
   });
 });
 
-describe("tidy removes a dead lease only through lease.sh's takeover", () => {
+describe("tidy removes a dead lease only once its holder is read again", () => {
   const second = () => join(leases, "browser", "2");
   const take = (pid) => {
     mkdirSync(second(), { recursive: true });
@@ -608,14 +608,14 @@ describe("tidy removes a dead lease only through lease.sh's takeover", () => {
     expect(listed()).toBe(true);
     // Retaken in between, by a running process (this one, which has no cmd= to match).
     take(process.pid);
-    expect(removeLease(second(), { env })).toBe("kept");
+    expect(removeLease(second())).toBe("kept");
     expect(readFileSync(join(second(), "name"), "utf8")).toMatch(`pid=${process.pid}`);
   });
 
   it("removes one still dead at the delete, and leaves no takeover mutex", () => {
     take(999999);
     expect(listed()).toBe(true);
-    expect(removeLease(second(), { env })).toBe("removed");
+    expect(removeLease(second())).toBe("removed");
     expect(existsSync(second())).toBe(false);
     expect(existsSync(join(leases, "browser", ".takeover"))).toBe(false);
   });
@@ -624,7 +624,7 @@ describe("tidy removes a dead lease only through lease.sh's takeover", () => {
     take(999999);
     mkdirSync(join(leases, "browser", ".takeover"));
     try {
-      expect(removeLease(second(), { env })).toBe("kept");
+      expect(removeLease(second())).toBe("kept");
       expect(existsSync(second())).toBe(true);
     } finally {
       rmSync(join(leases, "browser", ".takeover"), { recursive: true, force: true });

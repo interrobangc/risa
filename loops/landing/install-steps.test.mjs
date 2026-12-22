@@ -9,6 +9,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readlinkSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { checkLease } from "./check-lease-fixture.ts";
 
 import { autostartScript, BUSY_EXIT, install, reinstallAutostart } from "./install.ts";
 import { isLandCommand, machineBusy, pgrepFullLineFlags } from "./machine-busy.ts";
@@ -181,18 +182,17 @@ describe("the autostart installer lookup", () => {
 });
 
 describe("machineBusy", () => {
-  const idleHolders = () => "check leases: 0 of 2 held\n";
+  const idleHolders = () => [];
 
   it("names a live check lease holder", () => {
-    const holders = () => "check leases: 1 of 2 held\n  lease 1: fixture-3: pnpm check (pid 4242, 0m10s)\n";
-    expect(machineBusy({ env: {}, holders, procs: () => [] })).toBe(
-      "a check runs: fixture-3: pnpm check (pid 4242, 0m10s)",
+    const holders = () => [checkLease({ started: Math.floor(Date.now() / 1000) - 10 })];
+    expect(machineBusy({ env: {}, holders, procs: () => [] })).toMatch(
+      /^a check runs: fixture-3: pnpm check \(pid 4242, 0m1\ds\)$/,
     );
   });
 
   it("leaves a stale lease out", () => {
-    const holders = () =>
-      "check leases: 1 of 2 held\n  lease 1: stale, fixture-3: pnpm check (pid 4242, 9m0s) isn't running (the next taker takes it over)\n";
+    const holders = () => [checkLease({ alive: false })];
     expect(machineBusy({ env: {}, holders, procs: () => [] })).toBeNull();
   });
 

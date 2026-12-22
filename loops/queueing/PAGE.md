@@ -6,8 +6,13 @@ The page accepted by rewrite-review on 2026-12-22 under the user's delegation (R
 
 **Its door** (the only thing other code or projects may use):
 
-- **Leases:** take, release and give; list (holders and waiters, as records) and drop-stale; wait, for a worktree's turn to end.
-- **The landing line:** enter, hold, place, commit, keep, leave and list, with its hub operations.
+- **Leases:** take, release and give; wait, for a worktree's turn to end; and, there now:
+  - `listLeases`: everyone who holds, joined or waits, as records, each alive or not; `leaseLine` says one in a line, `holderLines` each kind's count and holders, as `lease holders` prints them;
+  - `dropStale`: frees a dead holder's lease; `letGo`: a caller's own. Either hands it to a live joiner first.
+- **The landing line:** `enter`, `hold`, `place`, `commit`, `keepPlace`, `leave` and `list`, which answer where a landing stands or throw `QueueDown` (the store can't be reached) or `QueueRefused`; and what its callers need beside them:
+  - `lineOps`: the hub's operations on the line, for the store to serve; `fileCall`: the same over one file, for tests;
+  - `holderName`: how an entry's holder is named in a message; `pollMs`: the time between two looks at the line;
+  - `LINE_LEASE_MS`: how long a place lasts unrenewed; `LINE_KINDS`: the kinds an entry may have, which landing is to hand in (RISA-4798).
 - **The load gate:** busy, and the wait for it.
 - **The lease commands,** the same door for other processes: `risa lease` and `loops/lease.sh`, whose path, words and `lease <N> <dir>` line projects rely on.
 - **Exit 75** on a refused turn, and on nothing else.
@@ -76,9 +81,13 @@ These names stay as they are: projects, CI and scripts set them.
 
 - `door.ts`: the names others may use.
 - `core.ts`: order, who is ahead, dropping the dead, giving a turn back, the wait.
+- `kinds.ts`: a kind's declaration read: its folders and slots.
+- `leases.ts`: the one reader of lease files, the liveness rule, dropping and letting go.
+- `holder-lines.ts`: the lines of `lease holders`.
+- `lease.ts`: the lease commands' process, which `loops/lease.sh` starts and the door never imports.
 - The landing line: `line.ts` (its rules), `line-wait.ts` (joining, holding, committing), `line-hub.ts` (the hub's operations), `line-file.ts` (the same over one file, for tests).
 
-Leases and the load gate move in one at a time (RISA-4798). Until then leases are in `loops/lease.sh` and `loops/lease-run.sh`, the load gate in `loops/dispatch/load-gate.ts` and `loops/shared/lib.sh`.
+Leases and the load gate move in one at a time (RISA-4798). Until then taking, releasing and waiting are in `loops/lease.sh` and `loops/lease-run.sh`, with a copy of the liveness rule and of the slot counts, the load gate in `loops/dispatch/load-gate.ts` and `loops/shared/lib.sh`.
 
 ## Imports
 

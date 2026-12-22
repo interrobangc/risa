@@ -6,7 +6,7 @@
 //   running    the commands under way: each unfinished call, and each live process
 //              whose working directory is in the worktree (a background command;
 //              never this reader's own ancestors, a claude process or a login shell)
-//   leases     the machine leases it holds or queues for (lease.sh's name files)
+//   leases     the machine leases it holds or queues for (queueing's listLeases)
 //   progress   its last commit and its tracked or unignored changed files (git
 //              status, untracked included, ignored ones never): a change to an
 //              ignored file (a cache, a log) is not progress
@@ -28,7 +28,9 @@ import { existsSync, readdirSync, readFileSync, readlinkSync, statSync } from "n
 import { dirname, join } from "node:path";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
 import { parseEtime } from "../sessions/sessions.ts";
+import { LEASE_KINDS } from "../checks/lease-kinds.ts";
 import { branchKinds } from "../config/config.ts";
+import { listLeases } from "../queueing/door.ts";
 import { isHeadless } from "../sessions/slice-session.ts";
 
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -37,80 +39,23 @@ const latest = (times: (string | null | undefined)[]) => {
   return ms.length ? iso(Math.max(...ms)) : null;
 };
 
-/** A lease's name file (key=value lines), or null. */
-function leaseFields(file: string) {
-  try {
-    const f: Record<string, string> = {};
-    for (const line of readFileSync(file, "utf8").split("\n")) {
-      const i = line.indexOf("=");
-      if (i > 0) f[line.slice(0, i)] = line.slice(i + 1);
-    }
-    return f;
-  } catch {
-    return null;
-  }
-}
-
-const pidAlive = (pid: number) => {
-  if (!pid) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "EPERM";
-  }
-};
-
 /**
- * Every lease held or queued for, of every kind under ROOT (each kind's own folder,
- * `browserRoot` for the browser kind when it's moved): { kind, n (null while
- * waiting), waiting, worktree, what, pid, started (ISO), live }.
+ * Every lease held or queued for, of every kind under ROOT (queueing's listLeases): { kind, n
+ * (null while waiting), waiting, worktree, what, pid, started (ISO), live }.
  */
-export function readLeases(
-  root: string,
-  { browserRoot, alive = pidAlive }: { browserRoot?: string; alive?: (pid: number) => boolean } = {},
-) {
-  const kinds: [string, string][] = [];
-  try {
-    for (const d of readdirSync(root, { withFileTypes: true }))
-      if (d.isDirectory() && !d.name.startsWith(".") && !(browserRoot && d.name === "browser"))
-        kinds.push([d.name, join(root, d.name)]);
-  } catch {
-    /* no leases yet */
-  }
-  if (browserRoot) kinds.push(["browser", browserRoot]);
-  const out = [];
-  for (const [kind, dir] of kinds) {
-    const slots: [string, string, boolean][] = [];
-    try {
-      for (const n of readdirSync(dir)) if (/^\d+$/.test(n)) slots.push([n, join(dir, n, "name"), false]);
-    } catch {
-      continue;
-    }
-    try {
-      for (const p of readdirSync(join(dir, ".waiting")))
-        slots.push([p, join(dir, ".waiting", p, "name"), true]);
-    } catch {
-      /* nobody waiting */
-    }
-    for (const [n, file, waiting] of slots) {
-      const f = leaseFields(file);
-      if (!f) continue;
-      const pid = Number(f.pid) || 0;
-      const started = Number(f.started);
-      out.push({
-        kind: f.kind || kind,
-        n: waiting ? null : Number(n),
-        waiting,
-        worktree: f.worktree || "?",
-        what: (f.check || "").replace(/ \(waiting for a lease\)$/, ""),
-        pid,
-        started: Number.isFinite(started) && started > 0 ? iso(started * 1000) : null,
-        live: alive(pid),
-      });
-    }
-  }
-  return out;
+export function readLeases(root: string, env: NodeJS.ProcessEnv = process.env) {
+  return listLeases(root, { kinds: LEASE_KINDS, env })
+    .filter((l) => l.role !== "joiner" && l.recorded)
+    .map((l) => ({
+      kind: l.kind,
+      n: l.slot,
+      waiting: l.role === "waiter",
+      worktree: l.worktree || "?",
+      what: l.label.replace(/ \(waiting for a lease\)$/, ""),
+      pid: l.pid ?? 0,
+      started: l.started ? iso(l.started * 1000) : null,
+      live: l.alive,
+    }));
 }
 
 const git = (dir: string, args: string[]) =>
@@ -443,7 +388,7 @@ export function workerFacts({
   loops,
   sessionsDir,
   leaseRoot = join(loops, ".lease"),
-  browserRoot,
+  env,
   live,
   processes,
   records = [],
@@ -456,7 +401,7 @@ export function workerFacts({
   loops: string;
   sessionsDir: string;
   leaseRoot?: string;
-  browserRoot?: string;
+  env?: NodeJS.ProcessEnv;
   live?: (session: string, pid: number) => boolean;
   processes?: ReturnType<typeof processCwds>;
   records?: { name: string; record: Record<string, any>; live: boolean; rotating?: boolean }[];
@@ -487,7 +432,7 @@ export function workerFacts({
   return factsOf({
     worktrees,
     heartbeats: readHeartbeats(heartbeatDirOf(sessionsDir), live, { sessions }),
-    leases: readLeases(leaseRoot, { browserRoot }),
+    leases: readLeases(leaseRoot, env),
     processes: procs,
     self: selfOf(process.pid, procs),
     records,

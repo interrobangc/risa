@@ -21,3 +21,6 @@ export {
   pollMs,
 } from "./line-wait.ts";
 export type { QueueOpts } from "./line-wait.ts";
+export { holderLines } from "./holder-lines.ts";
+export { dropStale, leaseLine, letGo, listLeases } from "./leases.ts";
+export type { Lease } from "./leases.ts";

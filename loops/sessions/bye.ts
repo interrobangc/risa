@@ -66,7 +66,7 @@
 // RISA_NOTICES_DIR, RISA_LEASE_ROOT (default the main checkout's
 // .loops/…), RISA_CLAUDE_BIN (tests).
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, existsSync, openSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -74,6 +74,9 @@ import { isMain } from "../shared/is-main.mjs";
 import { awaitsAnswer, fromHere, listAsks } from "../asks/asks.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import { listNotices } from "../asks/notices.ts";
+import { LEASE_KINDS } from "../checks/lease-kinds.ts";
+import { dropStale, letGo, listLeases } from "../queueing/door.ts";
+import type { Lease as HeldLease } from "../queueing/door.ts";
 import {
   ancestorClaude,
   claudeName,
@@ -132,15 +135,7 @@ const SESSION_WATCHER = new RegExp(
 /** Exit code when something is open. */
 export const OPEN = 3;
 
-type Lease = {
-  kind: string;
-  n: string;
-  path: string;
-  worktree: string;
-  check: string;
-  pid: number;
-  alive: boolean;
-};
+type Lease = Pick<HeldLease, "kind" | "path" | "worktree" | "label" | "pid" | "alive">;
 export type Facts = {
   role: string;
   name: string;
@@ -258,7 +253,7 @@ export function byeVerdict(f: Facts) {
     if (l.alive && l.pid !== f.sessionPid)
       open.push({
         what: `a ${l.kind} lease held`,
-        detail: `${l.worktree}: ${l.check || "?"} (pid ${l.pid})`,
+        detail: `${l.worktree}: ${l.label || "?"} (pid ${l.pid})`,
         clear: `let it finish (${toolCmd.prd} wait ${l.kind}) or stop it`,
       });
     else release.push(l);
@@ -336,63 +331,6 @@ function envFile(file: string) {
     // No file: nothing set.
     if ((e as NodeJS.ErrnoException).code !== "ENOENT")
       console.error(`bye: reading ${file}: ${(e as Error).message}`);
-  }
-  return out;
-}
-
-/**
- * Whether pid runs as the lease's holder (lease.sh's lease_alive): with the start time it
- * recorded (pstart) and its command line string (cmd), a reused pid isn't it (RISA-1558).
- */
-function holderAlive(pid: number, cmd: string, pstart: string) {
-  if (!pid) return false;
-  try {
-    process.kill(pid, 0);
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "EPERM") return false;
-  }
-  if (!cmd && !pstart) return true;
-  const r = spawnSync("ps", ["-p", String(pid), "-o", "lstart=", "-o", "command="], {
-    encoding: "utf8",
-    env: { ...process.env, LC_ALL: "C" },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  if (r.status !== 0) return false;
-  // read -r a b c d e rest: five words of lstart, then the command line as it is.
-  const m = /^\s*(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s*(.*)$/s.exec(r.stdout.trimEnd()) ?? [];
-  if (pstart && m.slice(1, 6).join(" ") !== pstart) return false;
-  return !cmd || (m[6] ?? "").includes(cmd);
-}
-
-/** Every lease under the root, live or not. */
-function readLeases(root: string) {
-  const out: Lease[] = [];
-  if (!existsSync(root)) return out;
-  for (const kind of readdirSync(root)) {
-    if (!/^[a-z][a-z0-9-]*$/.test(kind)) continue;
-    const dir = join(root, kind);
-    let ns;
-    try {
-      ns = readdirSync(dir).filter((n: string) => /^\d+$/.test(n));
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-        console.error(`bye: reading the ${kind} leases: ${(e as Error).message}`);
-      continue;
-    }
-    for (const n of ns) {
-      const path = join(dir, n);
-      const e = envFile(join(path, "name"));
-      const pid = Number(e.pid) || 0;
-      out.push({
-        kind,
-        n,
-        path,
-        worktree: e.worktree ?? "",
-        check: e.check ?? "",
-        pid,
-        alive: holderAlive(pid, e.cmd ?? "", e.pstart ?? ""),
-      });
-    }
   }
   return out;
 }
@@ -650,10 +588,11 @@ export async function gather({
   // Leases: the worktree's (by name), and any held under the session's claude.
   const under = sessionPid && role !== "slice" ? descendants(sessionPid, table) : new Set();
   const wtName = own && topic ? basename(own) : null;
-  const leases = readLeases(env.RISA_LEASE_ROOT || join(loops, ".lease")).filter(
+  const leases = listLeases(env.RISA_LEASE_ROOT || join(loops, ".lease"), { kinds: LEASE_KINDS, env }).filter(
     (l) =>
-      (wtName && l.worktree === wtName) ||
-      (role !== "slice" && l.pid && (l.pid === sessionPid || under.has(l.pid))),
+      l.role === "holder" &&
+      ((wtName && l.worktree === wtName) ||
+        (role !== "slice" && l.pid && (l.pid === sessionPid || under.has(l.pid)))),
   );
 
   // Background jobs: shells directly under the session's claude, not this command's own chain.
@@ -805,7 +744,11 @@ if (isMain(import.meta.url)) {
   else for (const line of byeLines(facts, verdict, { dryRun })) console.log(line);
   if (!verdict.clean) process.exit(OPEN);
   if (dryRun || json || facts.role === "slice") process.exit(0);
-  for (const l of verdict.release) rmSync(l.path, { recursive: true, force: true });
+  for (const l of verdict.release) {
+    const went = l.alive ? letGo(l) : dropStale(l.path);
+    if (went === "handed") console.log(`bye: a live taker that had joined it has the lease ${l.path} now.`);
+    if (went === "kept") console.log(`bye: the lease ${l.path} was not released: another process is at it.`);
+  }
   if (!facts.sessionPid && !facts.recorded) {
     console.error("bye: no session to end: this shell isn't under a claude process.");
     process.exit(1);
