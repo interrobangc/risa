@@ -108,7 +108,7 @@ describe("the inbox prompt with an inbox store", () => {
     expect(commands.map((m) => m[2])).toEqual(["add", "edit", "move", "remove", "list"]);
     for (const [, cli] of commands) {
       expect(isAbsolute(cli), cli).toBe(true);
-      expect(cli.endsWith("/backlog/inbox-store-cli.ts"), cli).toBe(true);
+      expect(cli.endsWith("/backlog/inbox/inbox-store-cli.ts"), cli).toBe(true);
       expect(existsSync(cli), cli).toBe(true);
     }
     expect(out).not.toContain("backlog inbox add");

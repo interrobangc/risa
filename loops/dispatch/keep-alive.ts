@@ -234,7 +234,7 @@ export function keepAliveDecision({
 }
 
 export type KeepOpenFacts = {
-  /** The account state file's `at` (account.ts). */
+  /** The account state file's `at`. */
   accountAt: string | number | null | undefined;
 };
 

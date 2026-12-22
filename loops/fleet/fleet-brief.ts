@@ -16,7 +16,7 @@
 // runs the writer once and writes the record in one store write. The dispatcher never
 // calls it.
 //
-// runClaude: one print run of the Claude CLI (host.ts claudeBin, so RISA_CLAUDE_BIN), on
+// runClaude: one print run of the Claude CLI (claudeBin, so RISA_CLAUDE_BIN), on
 // the account a new backlog session here would open on (claudeChoiceFor, claudeEnv), with
 // the prompt on stdin and a 5-minute timeout. Its flags, as the installed CLI's --help
 // names them: `-p` (--print: print the reply and exit), `--model sonnet` (its `model`
@@ -41,7 +41,8 @@ import { askTextOf } from "./fleet-digest.ts";
 import type { Digest } from "./fleet-digest.ts";
 import type { Fleet } from "./peers.ts";
 import { machineName } from "../config/machine-name.ts";
-import { claudeAccount, claudeBin, claudeChoiceFor, claudeEnv, dropsFor } from "../config/host.ts";
+import { dropsFor } from "../config/host.ts";
+import { claudeAccount, claudeBin, claudeChoiceFor, claudeEnv, claudeHome } from "../providers/door.ts";
 import { hubUrlOf, loadMachineConfig } from "../config/machine.ts";
 import { listHubRecords, putHubRecord } from "../store/hub-kinds.ts";
 import { readUsage, staleMsOf } from "../cost/usage.mjs";
@@ -73,7 +74,7 @@ export const CLAUDE_ARGS = [
 export function writerArgs(env: Record<string, string | undefined>, model = MODEL) {
   const args = CLAUDE_ARGS.map((a, i) => (CLAUDE_ARGS[i - 1] === "--model" ? model : a));
   const { drops: names } = describe("fleet-brief", { when: "job", roles: projectRoles(env) });
-  const drops = dropsFor(names, env);
+  const drops = dropsFor(names, claudeHome(env as NodeJS.ProcessEnv));
   return drops ? [...args, "--settings", JSON.stringify(drops)] : args;
 }
 /** The print run's timeout. */

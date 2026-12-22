@@ -36,7 +36,6 @@ const LOOPS_COPY = {
     "loops/commands/prompt-front.ts",
     "loops/sessions/session-names.ts",
     "loops/config/machine.ts",
-    "loops/config/account.ts",
   ],
   extra: ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"],
 };

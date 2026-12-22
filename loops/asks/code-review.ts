@@ -23,9 +23,9 @@ import { type CheckAnswer, type CheckFinding, notRun, writeAnswer } from "../lan
 import { ciListPaths } from "../landing/codex-review.ts";
 import { rowFlags } from "../sessions/builder-topic.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { isGoalLine } from "./card-goals.ts";
 import { SKEPTIC_DIR_VAR, skepticDir } from "./card-section.ts";
 import { fixDiff, gitOut, trunkRef } from "./code-diff.ts";
+import { isWhy, lastAnswer, verdictOf } from "./last-answer.ts";
 import { runSkeptic } from "./skeptic-run.ts";
 import {
   FIX_FIRST,
@@ -59,7 +59,8 @@ const split = (findings: Finding[]) => ({
 
 /**
  * A reviewer's final message read: the verdict on its first line, the why on its second, then its
- * findings. Anything else throws a SkepticError: the verdict is never guessed. Its goal lines are
+ * findings; of an answer given twice, the last (lastAnswer). Anything else throws a SkepticError:
+ * the verdict is never guessed. Its goal lines are
  * the skeptic's `record` to read, which knows the card's goals.
  */
 export function readCodeAnswer(text: string): {
@@ -67,13 +68,13 @@ export function readCodeAnswer(text: string): {
   why: string;
   findings: Finding[];
 } {
-  const [first = "", second = "", ...rest] = text.split("\n").filter((l) => l.trim());
-  // The marks a model puts round a word are no other word.
-  const verdict = first.replace(/[\s*`]/g, "");
-  if (verdict !== "go" && verdict !== "blockers")
+  const [first = "", second = "", ...rest] = lastAnswer(text)
+    .split("\n")
+    .filter((l) => l.trim());
+  const verdict = verdictOf(first);
+  if (!verdict)
     throw new SkepticError(`its first line is no verdict (go or blockers): ${first.trim()}`, "verdict-line");
-  if (!second || isGoalLine(second) || parseFindings(`${verdict}\n\n${second}`).length)
-    throw new SkepticError("it has no why on its second line", "why-line");
+  if (!isWhy(verdict, second)) throw new SkepticError("it has no why on its second line", "why-line");
   return { verdict, why: second.trim(), findings: parseFindings([verdict, second, ...rest].join("\n")) };
 }
 

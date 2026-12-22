@@ -107,6 +107,24 @@ describe.concurrent("landing/land.sh on an unsynced tip", () => {
       synced(expect, c);
     });
 
+    // RISA-4819: two topics moving imports conflict in the context pairs' counts, which sync adds up.
+    it("syncs over a conflict only in the context pairs' counts, and lands", async (context) => {
+      const { expect } = context;
+      const c = unsynced(context);
+      const FILE = "loops/checks/context-pairs.json";
+      const pairs = (/** @type {number} */ n) => `${JSON.stringify({ allowed: { "a -> b": n } }, null, 2)}\n`;
+      c.commit({ "CHANGELOG.md": LOG, [FILE]: pairs(5) }, "pairs");
+      c.git("push", "-q", "origin", "dev");
+      c.started({ [FILE]: pairs(6), "web/b.ts": "2", [OWN]: "own" });
+      c.toDev({ [FILE]: pairs(8) });
+      ciGreen(c);
+      const r = await c.go({ PR_HEAD_REMOTE: "1" });
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(r.stdout).toContain("land syncs prd/throwaway-x");
+      expect(c.git("show", `prd/throwaway-x:${FILE}`)).toBe(pairs(9).trim());
+      synced(expect, c);
+    });
+
     it("stops the gate when dev moves onto a shared file under it, cancels the run, syncs and lands", async (context) => {
       const { expect } = context;
       const c = unsynced(context);

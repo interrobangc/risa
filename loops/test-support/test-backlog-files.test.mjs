@@ -2,7 +2,7 @@
 // graph, not from a list each fixture keeps (RISA-1304). The graph tests run on a
 // throwaway tree of fictional modules in the OS temp dir.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 
@@ -25,7 +25,7 @@ describe("backlogFiles", () => {
         "backlog.mjs",
         "tick-read.ts",
         "backlog-home.ts",
-        "inbox-commands.ts",
+        "inbox/inbox-commands.ts",
         "format.ts",
       ]),
     );
@@ -34,7 +34,7 @@ describe("backlogFiles", () => {
     const backlog = join(ROOT, "backlog");
     for (const f of files)
       for (const spec of relativeImports(join(backlog, f))) {
-        const rel = relative(backlog, join(backlog, spec));
+        const rel = relative(backlog, join(backlog, dirname(f), spec));
         if (!rel.startsWith("..") && existsSync(join(backlog, rel)))
           expect(files, `${f} imports ${rel}`).toContain(rel);
       }
@@ -56,6 +56,9 @@ describe("backlogFiles", () => {
       "backlog.mjs",
       "c.mjs",
     ]);
+    // A subfolder's file is named with its folder.
+    tree(root, { "backlog/c.mjs": 'import "./in/e.mjs";\n', "backlog/in/e.mjs": "export const e = 6;\n" });
+    expect(backlogFiles({ root, roots: ["backlog/backlog.mjs"] })).toContain("in/e.mjs");
     // A new import inside backlog/ is copied with no edit here or in any fixture.
     tree(root, {
       "backlog/b.mjs": 'export { d } from "./d.mjs";\n',
@@ -69,7 +72,8 @@ describe("backlogFiles", () => {
     const command = join(repo, "loops/commands/backlog-front.ts");
     const copied = copyBacklog(repo, { cli: false });
     expect(existsSync(command)).toBe(false);
-    expect(readdirSync(join(repo, "backlog")).sort()).toEqual(copied);
+    const there = readdirSync(join(repo, "backlog"), { recursive: true }).map(String);
+    expect(there.filter((f) => /\.\w+$/.test(f)).sort()).toEqual(copied);
     writeFileSync(command, "// stub\n");
     copyBacklog(repo, { cli: false });
     expect(readFileSync(command, "utf8")).toBe("// stub\n");
@@ -120,7 +124,7 @@ describe("copyBacklog's loops/ modules", () => {
     const loops = join(ROOT, "loops");
     for (const f of backlogFiles())
       for (const spec of relativeImports(join(ROOT, "backlog", f))) {
-        const rel = relative(loops, join(ROOT, "backlog", spec));
+        const rel = relative(loops, join(ROOT, "backlog", dirname(f), spec));
         if (!rel.startsWith("..") && existsSync(join(loops, rel)))
           expect(existsSync(join(repo, "loops", rel)), `${f} imports loops/${rel}`).toBe(true);
       }
@@ -133,9 +137,10 @@ const isModule = (/** @type {string} */ f) =>
 
 /** The files under ROOT's loops/ and ci/ that keep a hand-written list of backlog/ modules. */
 const handWrittenLists = (/** @type {string} */ root) => {
-  const names = readdirSync(join(root, "backlog"))
+  const names = readdirSync(join(root, "backlog"), { recursive: true })
+    .map(String)
     .filter(isModule)
-    .map((f) => f.replace(".", "\\."));
+    .map((f) => `(?:${dirname(f)}/)?${basename(f)}`.replaceAll(".", "\\."));
   // A bare module name in an array, or a copy of one backlog/ file by its path.
   const listed = new RegExp(`\\[[^\\]]*["'\`](?:${names.join("|")})["'\`][^\\]]*\\]`);
   const copied = new RegExp(`(?:copyFileSync|cpSync)\\([^;]*backlog/(?:${names.join("|")})`);
@@ -164,7 +169,7 @@ describe("the fixtures", () => {
   });
 
   it("sees a hand-written list of a .ts backlog/ module as well as a .mjs one (RISA-3993)", () => {
-    for (const mod of ["plan-sync.ts", "backlog.mjs"]) {
+    for (const mod of ["plan-sync.ts", "backlog.mjs", "inbox/line.ts"]) {
       const root = testTempDir("backlog-files-guard-");
       tree(root, {
         [`backlog/${mod}`]: "export const x = 1;\n",

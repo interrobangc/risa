@@ -23,7 +23,7 @@ import {
 import { basename, dirname, join } from "node:path";
 import { inboxStore } from "../config/config.ts";
 import { machineName } from "../config/machine-name.ts";
-import { claudeProjects, projectFolder } from "../config/host.ts";
+import { claudeProjects, projectFolder } from "./claude/home.ts";
 import { storeFor } from "../store/private-store-write.ts";
 
 /** The index Claude loads, merged line by line. */

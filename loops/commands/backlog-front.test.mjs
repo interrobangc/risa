@@ -66,6 +66,29 @@ describe("a word of another area", () => {
     }
   });
 
+  it("reaches its owner in every form the usage lists", async () => {
+    plan("garden");
+    writePrefs(config(), "# Preferences\n", "taste", elsewhere());
+    const claude = ["--config-dir", join(side.root, "claude")];
+    for (const [args, status, says] of /** @type {[string[], number, string][]} */ ([
+      [["plans", "pull", "garden"], 0, "garden"],
+      [["plans", "status", "garden"], 0, "saved"],
+      [["plans", "save", "garden", "-m", "no edit"], 0, ""],
+      [["prefs", "pull"], 0, ""],
+      [["prefs", "save", "-m", "no edit"], 0, ""],
+      [["memory", "sync", ...claude], 0, ""],
+      [["memory", "sync", "--when", "end", "--quiet", ...claude], 0, ""],
+      [["memory", "notice"], 0, ""],
+      [["memory", "retire", ...claude], 0, ""],
+      [["memory", "retire", "--undo", ...claude], 0, ""],
+    ])) {
+      const r = await backlog(args);
+      expect(r.status, `${args.join(" ")}: ${r.err}`).toBe(status);
+      expect(r.out).toContain(says);
+      expect(r.err).not.toMatch(/^\s+at /m);
+    }
+  });
+
   it("refuses in one line with its exit code: 2 for a wrong command line, else 1", async () => {
     for (const [args, status, says] of /** @type {[string[], number, string][]} */ ([
       [["plans", "mend"], 2, 'unknown plans command "mend"'],

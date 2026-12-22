@@ -31,7 +31,7 @@ import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
-// The tool's loops/: the job command and what the background start runs (session.sh, end-session.sh, host.ts, session-names.ts, account.ts), with the
+// The tool's loops/: the job command and what the background start runs (session.sh, end-session.sh, host.ts, session-names.ts), with the
 // scripts and settings they read.
 const SCRIPTS = {
   roots: [
@@ -41,7 +41,6 @@ const SCRIPTS = {
     "loops/asks/job-lost.ts",
     "loops/sessions/headless.ts",
     "loops/sessions/session-names.ts",
-    "loops/config/account.ts",
     "loops/config/machine.ts",
     "loops/asks/message-pickup.ts",
   ],

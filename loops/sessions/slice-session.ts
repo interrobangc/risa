@@ -16,7 +16,7 @@
 //       between the orchestrator and the slice), else CLAUDE_CONFIG_DIR (or
 //       undefined: Claude Code's default)
 //   stampAccount(sessions, topic, n, { continuing, configDir, env })  the slice's record
-//       stamped with its orchestrator's account (account.ts sliceAccount: the prd-<topic>
+//       stamped with its orchestrator's account (account-choice.ts sliceAccount: the prd-<topic>
 //       record's account, else the one whose folder is configDirFor's; RISA-2733), so session.sh's
 //       claude-session opens it, and each --continue and --restart of it, on that folder
 //   handoffPath(main, topic, n)  <main>/.loops/.handoffs/<topic>/<n>.json
@@ -106,8 +106,8 @@ import { describe } from "../roles/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { sliceFields } from "../build/slice-fields.ts";
 import { isHeadless } from "./headless.ts";
-import { sliceAccount } from "../config/account.ts";
-import { accountKey } from "../config/host.ts";
+import { accountKey } from "../providers/door.ts";
+import { sliceAccount } from "../scheduling/account-choice.ts";
 import { branchKinds, configPath, loadConfig, toolCommands } from "../config/config.ts";
 import { accountsOf, loadMachineConfig } from "../config/machine.ts";
 import { agentFor, headlessHere } from "./agent-cli.ts";
@@ -177,7 +177,7 @@ export function configDirFor(
 /**
  * Stamps slice N of TOPIC's record in SESSIONS with its orchestrator's account (RISA-2733:
  * sliceAccount over the machine config's `accounts`, the prd-<topic> record and CONFIGDIR,
- * the folder configDirFor chose, by default over SESSIONS' records and ENV), so session.sh's claude-session (host.ts claudeChoiceFor, the
+ * the folder configDirFor chose, by default over SESSIONS' records and ENV), so session.sh's claude-session (claudeChoiceFor, the
  * record's `account`) opens it, and every --continue and --restart of it, on that account,
  * not the current one. A fresh start (not CONTINUING) whose orchestrator names none drops
  * an old stamp; a --continue keeps it. A machine config that doesn't load stamps nothing.

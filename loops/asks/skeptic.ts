@@ -69,6 +69,7 @@ import { hotfixOf, hotfixRecord } from "../landing/land-target.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { runningTopics } from "./card-gate.ts";
 import { cardGoals, parseGoals } from "./card-goals.ts";
+import { lastAnswer } from "./last-answer.ts";
 import { readCard } from "./card-section.ts";
 import { fixDiff, gitOut, trunkRef } from "./code-diff.ts";
 import {
@@ -203,7 +204,8 @@ function record(argv: string[]) {
   if (opts.findings != null && opts.kind !== "code") fail("--findings is a code verdict's");
   if (opts.kind === "code" && (opts.verdict === "go" || opts.verdict === "blockers") && opts.findings == null)
     fail("a code go or blockers records the skeptic's whole answer: --findings <its file>; nothing recorded");
-  const answer = opts.findings == null ? null : readAnswer(opts.findings);
+  // Of an answer given twice, the last (RISA-4789).
+  const answer = opts.findings == null ? null : lastAnswer(readAnswer(opts.findings));
   const findings = answer === null ? null : parseFindings(answer);
   // The slices the code brief listed, each with its model: a blocker names one (RISA-2117).
   const { shown: listed, parts } =

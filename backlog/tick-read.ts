@@ -7,7 +7,7 @@
 // the hub's limit, on one connection closed as the read ends.
 import * as home from "./backlog-home.ts";
 import * as frozen from "./backlog-frozen.ts";
-import * as inboxCommands from "./inbox-commands.ts";
+import * as inboxCommands from "./inbox/inbox-commands.ts";
 import * as storeRead from "../loops/store/private-store-read.ts";
 import * as storeWrite from "../loops/store/private-store-write.ts";
 import * as queueing from "./backlog-queue.ts";

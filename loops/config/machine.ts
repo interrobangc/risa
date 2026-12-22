@@ -24,7 +24,7 @@
 // one of the `flavors` an area's names.json declares (`starfleet`, the default, or `none`).
 // `accounts` (optional, top level): the Claude accounts sessions may open on, at least
 // two `{ name, dir }` (names unique, `[A-Za-z0-9_-]+`; `dir` a Claude Code config folder,
-// absolute or `~/…`); the first is the main one. account.ts keeps which is current.
+// absolute or `~/…`); the first is the main one. providers keeps which is current.
 // `headless` (optional, top level; RISA-438): the session kinds the dispatcher starts as
 // Claude Code background sessions instead of in a tab, a list of `plan`, `prd`,
 // `slice` and `side` (`["plan"]` tries it on planners first; `slice`, RISA-912: `risa slice`
@@ -95,13 +95,9 @@
 // install's last step) and the Vitest global setup (test-global-setup.mjs) refuse an
 // older git with gitFloorLine's one line; risa's other commands don't check.
 //
-//   node machine.ts check                   the git floor, then loads it, then each
-//                                           backup account's links (account-links.ts:
-//                                           missing links and skips are problems, unknown
-//                                           entries notes); prints each problem; exit 2 on
-//                                           a git or config problem, 3 on link problems
-//                                           only (ACCOUNT_LINKS_EXIT: the machine's account
-//                                           folders, which a release's smoke only notes)
+//   node machine.ts check                   the git floor, then loads it; prints each problem;
+//                                           exit 2 on one. loops/machine.mjs check, the
+//                                           whole machine's, adds the accounts' links
 //   node machine.ts repo --cwd <dir>        the main checkout of DIR's repo when the
 //                                           file lists it, then its project config's
 //                                           path (configFor: DIR's checkout's own
@@ -142,7 +138,7 @@ export const WORK_VAR = "RISA_WORK_SELF";
 export const GIT_FLOOR = "2.28";
 
 /**
- * `machine.ts check`'s exit when its only problems are a backup account's links (a
+ * `loops/machine.mjs check`'s exit when its only problems are a backup account's links (a
  * skip, a missing link, a missing folder): the machine's own folders, which landing/install.ts
  * passes on and a release's smoke notes without failing (RISA-1521).
  */
@@ -822,15 +818,7 @@ export function main(argv: string[]): void {
       console.error(git);
       process.exit(2);
     }
-    const m = loadOrExit();
-    // A backup account's links (account-links.ts, loaded here: it imports this module).
-    if (accountsOf(m).length)
-      void import("./account-links.ts").then(({ linkProblems }) => {
-        const { problems, notes } = linkProblems(m);
-        for (const n of notes) console.log(`note: ${n}`);
-        for (const p of problems) console.error(p);
-        if (problems.length) process.exit(ACCOUNT_LINKS_EXIT);
-      });
+    loadOrExit();
   } else if (verb === "repo") {
     const cwd = opt("--cwd") ?? usage();
     const m = loadOrExit();

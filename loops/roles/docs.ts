@@ -41,7 +41,7 @@ type DocConfig = {
  * whose command fails is dropped whole. A session with no skills reads the same text,
  * its additions after it, with `doc <name>`.
  */
-export const SKILLS = ["landing", "check", "handoff", "asking", "filing", "sessions", "release"];
+export const SKILLS = ["landing", "check", "handoff", "asking", "filing", "sessions", "release", "helpers"];
 
 /**
  * The roles a project only appends to: a `replacement` for one is refused, never

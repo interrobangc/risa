@@ -1,0 +1,48 @@
+// Whether Codex is logged in: `codex login status` for the home an environment names, asked again
+// when its auth.json changes. It has the one account, its home's, so no folder is asked for.
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
+import { CODEX, shWord } from "../../config/host.ts";
+import { LOGIN_LIMIT_MS, keptLogin, loginCheckOff } from "../login.ts";
+import type { AccountFacts, LoginRun } from "../login.ts";
+import { codexHome } from "./home.ts";
+
+/** `codex login status`'s outcome: true logged in, false logged out, null neither (no codex, an odd answer). Pure. */
+export function parseCodexLogin({ status, out }: { status: number | null; out: string }): boolean | null {
+  if (/^not logged in/im.test(out)) return false;
+  return status === 0 && /^logged in/im.test(out) ? true : null;
+}
+
+/** The real one (it answers on stderr). */
+const run: LoginRun = ({ env, limitMs }) => {
+  const r = spawnSync(CODEX, ["login", "status"], {
+    env: env as NodeJS.ProcessEnv,
+    encoding: "utf8",
+    timeout: limitMs,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  return { status: r.error ? null : r.status, out: `${r.stdout ?? ""}\n${r.stderr ?? ""}` };
+};
+
+export const account: AccountFacts = {
+  login(_dir, { env = process.env, run: ask = run, ...kept } = {}) {
+    const home = codexHome(env as NodeJS.ProcessEnv);
+    return keptLogin(
+      home,
+      join(home, "auth.json"),
+      () => {
+        const loggedIn = parseCodexLogin(ask({ env, limitMs: LOGIN_LIMIT_MS }));
+        return loggedIn === null ? null : { loggedIn, fingerprint: null, plan: null };
+      },
+      kept,
+    );
+  },
+  loginLine: (_dir, env = process.env) =>
+    `${env.CODEX_HOME ? `CODEX_HOME=${shWord(env.CODEX_HOME)} ` : ""}codex login`,
+  refusal(dir, ask = {}) {
+    const { env = process.env } = ask;
+    if (loginCheckOff(env) || account.login(dir, ask).loggedIn !== false) return null;
+    return `Codex is logged out, nothing started; log in: ${account.loginLine(dir, env)}`;
+  },
+  plan: () => null,
+};

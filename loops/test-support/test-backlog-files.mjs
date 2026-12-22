@@ -82,24 +82,13 @@ export function reachable(roots, root = ROOT, imports = relativeImports) {
 }
 
 /**
- * The backlog/ files (names, sorted) reachable from opts.roots, paths from opts.root (this checkout).
+ * The backlog/ files (paths from backlog/, sorted) reachable from opts.roots, paths from opts.root (this checkout).
  * @param {{ roots?: string[], root?: string }} [opts]
  * @returns {string[]}
  */
 export function backlogFiles({ roots = ENTRY_POINTS, root = ROOT } = {}) {
-  return inDir(reachable(roots, root), join(root, "backlog"));
+  return underDir(reachable(roots, root), join(root, "backlog"));
 }
-
-/**
- * The names (sorted) of FILES (absolute paths) directly in DIR.
- * @param {Iterable<string>} files
- * @param {string} dir
- */
-const inDir = (files, dir) =>
-  [...files]
-    .filter((f) => f.startsWith(dir + sep) && !f.slice(dir.length + 1).includes(sep))
-    .map((f) => relative(dir, f))
-    .sort();
 
 /**
  * The paths (from DIR, sorted) of FILES (absolute paths) in DIR or any subfolder of it,
@@ -127,13 +116,16 @@ export const underDir = (files, dir) =>
  * but the command's file.
  * @param {string} repo
  * @param {{ roots?: string[], root?: string, cli?: boolean }} [opts]
- * @returns {string[]} the backlog/ names copied
+ * @returns {string[]} the backlog/ files copied, paths from backlog/
  */
 export function copyBacklog(repo, { cli = true, roots = ENTRY_POINTS, root = ROOT } = {}) {
   const reached = reachable(roots, root);
   mkdirSync(join(repo, "backlog"), { recursive: true });
-  const files = inDir(reached, join(root, "backlog"));
-  for (const f of files) copyFileSync(join(root, "backlog", f), join(repo, "backlog", f));
+  const files = underDir(reached, join(root, "backlog"));
+  for (const f of files) {
+    mkdirSync(dirname(join(repo, "backlog", f)), { recursive: true });
+    copyFileSync(join(root, "backlog", f), join(repo, "backlog", f));
+  }
   const loops = underDir(reached, join(root, "loops")).filter((f) =>
     join("loops", f) === COMMAND ? cli : !existsSync(join(repo, "loops", f)),
   );

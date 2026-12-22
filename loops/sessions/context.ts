@@ -60,13 +60,13 @@
 // the soft one a reminder asks it to judge, again every further 25k; past the
 // hard one it is told to hand off, on every tool call.
 //
-// An account swap (account.ts swap; the machine config's `accounts`): an orchestrator,
-// planner, backlog or inbox session whose own account (host.ts claudeAccount) isn't the
+// An account swap (`risa account swap`; the machine config's `accounts`): an orchestrator,
+// planner, backlog or inbox session whose own account (claudeAccount) isn't the
 // folder it would open on now, the current account's (claudeChoiceFor; a repo's own pin
 // or RISA_CLAUDE_CONFIG_DIR is never a swap), is told once per swap how to hand off
 // (handoff-line.ts; a hand-opened planner, with no managed record, is told it
 // carries on here or reopens with `plan --open` on the new account), whatever its size; the record keeps the swap's `at` it told
-// (swapToldAt). A session whose record names its own `account` (the lane's, account.ts
+// (swapToldAt). A session whose record names its own `account` (the lane's, account-choice.ts
 // laneAccountStep) compares with that one instead and is told once per `accountAt`. Its
 // subagents are never told.
 //
@@ -95,13 +95,23 @@
 // backlog, inbox, tender and coordinator sessions; a subagent's limits are constants.
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { mkdirSync, readFileSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { readRecordFile, updateRecord } from "../shared/update-record.ts";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
-import { CODEX, INBOX_EVENTS, accountKey, claudeAccount, claudeChoiceFor } from "../config/host.ts";
-import { adapterFor, hookInput } from "../providers/door.ts";
+import { CODEX, INBOX_EVENTS } from "../config/host.ts";
+import {
+  accountKey,
+  accountStatePath,
+  adapterFor,
+  claudeAccount,
+  claudeChoiceFor,
+  currentAccountOf,
+  hookInput,
+  readAccountState,
+} from "../providers/door.ts";
 import {
   defaultDir,
   readRecord,
@@ -126,8 +136,6 @@ const require = createRequire(import.meta.url);
 /** This module's folder (loops/): the kill guard beside it. */
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MIN_MS = 60_000;
-const LOCK_WAIT_MS = 1000;
-const LOCK_STALE_MS = 5000;
 // A subagent is held to a side agent's limits.
 const SIDE_LIMITS = describe("side", { when: "open" }).limits;
 export const LOOP_SOFT = SIDE_LIMITS.soft;
@@ -206,7 +214,7 @@ export function writeCodexSize(sessions: string, name: string, { pid, size }: { 
 
 /** Codex session NAME's live size (writeCodexSize) while it is the session PID's, else null. */
 export function codexSize(sessions: string, name: string, pid: number): number | null {
-  const r = readJson(codexSizeFile(contextDirOf(sessions), name));
+  const r = readRecordFile(codexSizeFile(contextDirOf(sessions), name));
   return r?.pid === pid && typeof r.size === "number" && Number.isFinite(r.size) ? r.size : null;
 }
 
@@ -650,49 +658,9 @@ function sizeDecision(
   return say("hard", hard);
 }
 
-const readJson = (file: string) => {
-  try {
-    return JSON.parse(readFileSync(file, "utf8"));
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT") say(`${file} wasn't read`, e);
-    return null;
-  }
-};
-
-/** Read, change and write FILE under a short lock: the hook, `--keep` and the dispatcher all write it. */
-export function updateRecord(file: string, change: (r: any) => any) {
-  mkdirSync(dirname(file), { recursive: true });
-  const lock = `${file}.lock`;
-  const deadline = Date.now() + LOCK_WAIT_MS;
-  for (;;) {
-    try {
-      mkdirSync(lock);
-      break;
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
-      try {
-        if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) rmdirSync(lock);
-      } catch {
-        // fallback: its holder just let go
-      }
-      if (Date.now() > deadline) throw new Error(`${file} is locked`, { cause: e });
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
-    }
-  }
-  try {
-    const next = change(readJson(file));
-    const tmp = `${file}.${process.pid}.tmp`;
-    writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`);
-    renameSync(tmp, file);
-    return next;
-  } finally {
-    rmdirSync(lock);
-  }
-}
-
 /** NAME's size record while it is the session PID's, else null (stale). */
 export function sizeRecord(dir: string, name: string, pid: number) {
-  const record = readJson(join(dir, `${name}.json`));
+  const record = readRecordFile(join(dir, `${name}.json`));
   return record?.pid === pid ? record : null;
 }
 
@@ -1031,7 +999,7 @@ export function hookTurn(
   reportGoneCompanion(hookInput(input)?.event ?? null, session, { sessions, name, env });
   try {
     // An orchestrator's subagent slice ending: its hand-off file (RISA-1352). Loaded
-    // when first used, as account.ts is: a copy of the scripts without it has none.
+    // when first used: a copy of the scripts without it has none.
     if (input?.hook_event_name === "SubagentStop") {
       const { runSubagentHandoff }: typeof import("./slice-handoff.ts") = require("./slice-handoff.ts");
       runSubagentHandoff(input, session, name, sessions, now);
@@ -1307,11 +1275,6 @@ export function swapNotice(
   try {
     // Loaded when first used, as host.ts does: a copy of the scripts without them (a
     // test's) has no accounts.
-    const {
-      accountStatePath,
-      currentAccountOf,
-      readAccountState,
-    }: typeof import("../config/account.ts") = require("../config/account.ts");
     const { handOffLine }: typeof import("./handoff-line.ts") = require("./handoff-line.ts");
     const {
       accountsOf,
@@ -1329,7 +1292,7 @@ export function swapNotice(
     const choice = claudeChoiceFor({
       main,
       role: countsAs(session.kind).project,
-      session: lane ? name : undefined,
+      account: lane?.name,
       env,
     });
     const to = accountKey(current.dir, env);

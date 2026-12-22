@@ -2,7 +2,7 @@
 // file, and Codex's own log (log.ts), which is in no folder of its working folder's: the log's
 // first lines name that.
 import { readFileSync } from "node:fs";
-import { codexHome } from "../../config/host.ts";
+import { codexHome } from "./home.ts";
 import { clean, headOf, linesAfter } from "../log-lines.ts";
 import type { RunTurn, UsageLog, Written } from "../transcripts.ts";
 import {

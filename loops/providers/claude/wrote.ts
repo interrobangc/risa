@@ -1,6 +1,6 @@
 // What Claude Code wrote of a session, by how it is asked for (../transcripts.ts).
 import { readFileSync } from "node:fs";
-import { claudeProjects, projectFolder } from "../../config/host.ts";
+import { claudeProjects, projectFolder } from "./home.ts";
 import type { Written } from "../transcripts.ts";
 import { agentRunOf, refusedIn } from "./agent-run.ts";
 import {

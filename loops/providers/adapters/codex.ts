@@ -21,7 +21,6 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CODEX } from "../../config/host.ts";
-import { loginRefusal } from "../../config/login.ts";
 import type { CodexEffort } from "../../config/machine.ts";
 import {
   SOCKET_PATH_MAX,
@@ -32,6 +31,7 @@ import {
   type DriverSpec,
 } from "../codex/files.ts";
 import { codexHooks } from "../codex/hooks.ts";
+import { account } from "../codex/login.ts";
 import { wrote } from "../codex/wrote.ts";
 import { processOf, sleep, startOf, terminateTree, waitDeadline } from "../../shared/processes.ts";
 import { Refusal } from "../adapter.ts";
@@ -278,6 +278,7 @@ function startDriver(
 export const adapter: Adapter = {
   id: CODEX,
   wrote,
+  account,
   can: {
     remoteControl: false,
     liveInput: true,
@@ -351,7 +352,7 @@ export const adapter: Adapter = {
     }
     const env = { ...process.env, ...(spec.env ?? {}) };
     // The login of the Codex home the driver runs on, the spec's (RISA-4269).
-    const out = loginRefusal(CODEX, { env });
+    const out = account.refusal(null, { env });
     if (out) throw new Refusal(out);
     const next: DriverSpec = {
       ...spec,

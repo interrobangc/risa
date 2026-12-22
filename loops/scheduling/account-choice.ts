@@ -1,0 +1,510 @@
+// Which account a start opens on, a lane moves to and an automatic swap takes (RISA-4804: moved here,
+// no line of the choosing changed). What an account is, and which is current, providers says.
+//
+// The automatic swap (autoSwapDecision, pure; the dispatcher acts): the current account's
+// 5-hour or weekly window at RISA_USAGE_SWAP (99%) or more, or a rate-limit stall on it whose
+// reset is ahead (its percents go stale once its sessions stop), and a usable target (usableTarget:
+// under its own drain line or unknown, no rate-limit stall holding, and not left by an
+// automatic swap before its reset) swaps, the state (autoSwapState) written with `auto: true`,
+// the old account's reset as `resetsAt`, and every account an automatic swap left, with its
+// reset, in `left`.
+//
+// The account a start opens on (headroomAccount, pure; the dispatcher writes it to the session
+// record's `account`, and every launch of that session opens on it): the usable account with the
+// lowest reading, another machine's record counting when newer.
+// The lane's account (laneAccountStep, pure; the dispatcher writes `account` and `accountAt`
+// each tick): a lane whose record account is at the swap line or stalled moves to the
+// headroomAccount pick among the others, and the context hook tells it once to hand off.
+//
+// A swap or `use` unpins the lanes (clearLaneAccounts, RISA-1508): a session record stamped with
+// another account before it loses `account` and `accountAt`, so its reopen takes the new current
+// account rather than the stamp.
+import { existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { mergeReadings } from "../cost/usage.ts";
+import type { Budgets } from "../fleet/fleet-budget.ts";
+import type { MachineRecord } from "../fleet/fleet-machine.ts";
+import { accountKey } from "../providers/door.ts";
+import type { Account, AccountState } from "../providers/door.ts";
+
+type Env = Record<string, string | undefined>;
+
+/** An account's merged usage reading (usage.ts mergeReadings). */
+export type AccountReading = ReturnType<typeof mergeReadings>;
+
+type Readings = Record<string, AccountReading | null | undefined>;
+
+/**
+ * After a swap or `use` made ACCOUNT current at AT (RISA-1508): drop `account` and `accountAt`
+ * from each session record in DIR (this repo's `.loops/.sessions`) stamped with another
+ * account, unless its `accountAt` is newer than AT (the lane moved after the swap). Without
+ * this a record's account outranks the current one, and the lane
+ * reopens on the old account. Each record rewritten atomically. AT is an ISO time. The names
+ * cleared.
+ */
+export function clearLaneAccounts(dir: string | null, account: string, at: string): string[] {
+  if (!dir || !existsSync(dir)) return [];
+  const swapAt = Date.parse(at);
+  const cleared: string[] = [];
+  for (const f of readdirSync(dir).sort()) {
+    if (!f.endsWith(".json") || f.startsWith(".")) continue;
+    const file = join(dir, f);
+    let rec;
+    try {
+      rec = JSON.parse(readFileSync(file, "utf8"));
+    } catch {
+      continue;
+    }
+    if (!rec || typeof rec !== "object" || typeof rec.account !== "string" || rec.account === account)
+      continue;
+    const stamped = typeof rec.accountAt === "string" ? Date.parse(rec.accountAt) : NaN;
+    if (Number.isFinite(stamped) && Number.isFinite(swapAt) && stamped > swapAt) continue;
+    delete rec.account;
+    delete rec.accountAt;
+    const tmp = `${file}.${process.pid}.tmp`;
+    writeFileSync(tmp, `${JSON.stringify(rec, null, 2)}\n`);
+    renameSync(tmp, file);
+    cleared.push(f.slice(0, -5));
+  }
+  return cleared;
+}
+
+/**
+ * The account a headless slice opens on (RISA-2733): its orchestrator's. The orchestrator's
+ * record (PRD, prd-<topic>'s) `account` when ACCOUNTS lists it, else the listed account whose
+ * folder is DIR, the folder the slice runs under (sessions/slice-session.ts configDirFor, the one
+ * place that chooses it); null when neither names a listed one (the slice opens as any
+ * session does). Folders compare through accountKey.
+ */
+export function sliceAccount({
+  accounts,
+  prd,
+  dir,
+  env = process.env,
+}: {
+  accounts: Account[];
+  prd?: Record<string, unknown> | null;
+  dir?: string | null;
+  env?: Env;
+}): Account | null {
+  if (!accounts.length) return null;
+  const named = typeof prd?.account === "string" ? accounts.find((a) => a.name === prd.account) : undefined;
+  if (named) return named;
+  if (typeof dir !== "string" || !dir) return null;
+  const key = accountKey(dir, env);
+  return accounts.find((a) => accountKey(a.dir, env) === key) ?? null;
+}
+
+/**
+ * How used READING (an account's merged usage, usage.mjs mergeReadings) is: its fullest
+ * plan window that hasn't reset by NOW, in percent; null when nothing is known.
+ */
+export function readingPercent(reading: AccountReading | null | undefined, now: number): number | null {
+  const percents = [reading?.fiveHour, reading?.sevenDay].flatMap((w) =>
+    w && typeof w.percent === "number" && !(w.resetsAt != null && w.resetsAt <= now) ? [w.percent] : [],
+  );
+  return percents.length ? Math.max(...percents) : null;
+}
+
+/**
+ * The account a swap moves to. Pure. NAME given: that account, when listed and not the
+ * current one. No name: the other account with the lowest reading (readingPercent); an
+ * account with none counts as usable, as if unused (0), and a tie keeps the list's order.
+ * READINGS: each account's merged reading, by name.
+ */
+export function swapTarget(
+  accounts: Account[],
+  current: Account | null,
+  readings: Readings,
+  { name = null, now }: { name?: string | null; now: number },
+): { account: Account } | { error: string } {
+  if (!accounts.length) return { error: "the machine config names no accounts" };
+  if (name) {
+    const named = accounts.find((a) => a.name === name);
+    if (!named) return { error: `no account named ${name} (${accounts.map((a) => a.name).join(", ")})` };
+    if (named.name === current?.name) return { error: `${name} is already the current account` };
+    return { account: named };
+  }
+  const others = accounts
+    .filter((a) => a.name !== current?.name)
+    .map((a, i) => ({ a, i, p: readingPercent(readings[a.name], now) ?? 0 }))
+    .sort((x, y) => x.p - y.p || x.i - y.i);
+  return others.length ? { account: others[0].a } : { error: "no other account to swap to" };
+}
+
+/** The automatic swap's line: the current account's 5-hour or weekly window at this percent or more. */
+export const SWAP_PERCENT = 99;
+
+/** The swap line from ENV (RISA_USAGE_SWAP), else SWAP_PERCENT. */
+export function swapPercent(env: Env = process.env): number {
+  const n = Number(env.RISA_USAGE_SWAP);
+  return env.RISA_USAGE_SWAP && Number.isFinite(n) && n > 0 ? n : SWAP_PERCENT;
+}
+
+/**
+ * An account's merged reading (usage.mjs mergeReadings, read through accountKey) and
+ * its own drain line (dispatch/drain-core.ts drainSettings)
+ */
+export type AccountDrain = { usage: AccountReading | null | undefined; line: number };
+
+/** A time the state file holds (an ISO string or ms), in ms; null when none. */
+const msOf = (t: unknown): number | null => {
+  const n = typeof t === "number" ? t : typeof t === "string" ? Date.parse(t) : NaN;
+  return Number.isFinite(n) ? n : null;
+};
+
+/**
+ * The accounts automatic swaps left whose reset is still ahead at NOW, by name, with that
+ * reset (ms): STATE's `left`, and its older form (`from` and `resetsAt` with `auto`). Pure.
+ */
+export function leftAccounts(state: AccountState | null, now: number): Record<string, number> {
+  const out: Record<string, number> = {};
+  const add = (name: string, t: unknown) => {
+    const ms = msOf(t);
+    if (ms !== null && now < ms) out[name] = Math.max(out[name] ?? ms, ms);
+  };
+  const left = state?.left;
+  if (left && typeof left === "object") for (const [name, t] of Object.entries(left)) add(name, t);
+  if (state?.auto && state.from) add(state.from, state.resetsAt);
+  return out;
+}
+
+/** What an automatic swap is judged on. */
+type SwapFacts = {
+  accounts: Account[];
+  current: Account | null;
+  drains: Record<string, AccountDrain | undefined>;
+  state: AccountState | null;
+  now: number;
+  /** The accounts logged out, by name (dispatch/login-check.ts): never moved to. */
+  loggedOut?: ReadonlySet<string>;
+};
+
+/** The stall error an account swap's end writes (dispatch/drain-core.ts SWAP_ERROR): no limit of its own. */
+const SWAP_STALL = "swap";
+
+/**
+ * The account an automatic swap may move to: swapTarget's rule (the other account with the
+ * lowest reading, one with none counting as unused) over the usable ones only: its reading
+ * under its own drain line, or unknown, with no rate-limit stall holding in it (whatever its
+ * percent), not logged out, and not one an automatic swap left (leftAccounts) before its reset. Null when
+ * none is usable. Pure.
+ */
+export function usableTarget({
+  accounts,
+  current,
+  drains,
+  state,
+  now,
+  loggedOut,
+}: SwapFacts): Account | null {
+  const left = leftAccounts(state, now);
+  const usable = accounts.filter((a) => {
+    if (a.name === current?.name) return false;
+    if (Object.hasOwn(left, a.name) || loggedOut?.has(a.name)) return false;
+    const d = drains[a.name];
+    const stalls = Array.isArray(d?.usage?.stalled) ? d.usage.stalled : [];
+    if (stalls.some((s) => s?.error !== SWAP_STALL)) return false;
+    const p = readingPercent(d?.usage, now);
+    return p === null || !d || p < d.line;
+  });
+  const r = swapTarget(
+    usable,
+    current,
+    Object.fromEntries(usable.map((a) => [a.name, drains[a.name]?.usage])),
+    {
+      now,
+    },
+  );
+  return "account" in r ? r.account : null;
+}
+
+/**
+ * One account's reading for headroomAccount: the local merged reading (READING), or the
+ * newest machine record's entry for NAME in FLEET when that record is newer than the local
+ * reading (or the local one knows nothing) and its reset hasn't passed. `from`: the machine
+ * whose record gave it, null for the local reading. Pure.
+ */
+function headroomReading(
+  name: string,
+  reading: AccountReading | null | undefined,
+  fleet: Record<string, MachineRecord>,
+  now: number,
+): { percent: number | null; stalled: boolean; from: string | null } {
+  const localAt = reading?.known ? msOf(reading.at) : null;
+  let best: { at: number; machine: string; entry: MachineRecord["accounts"][number] } | null = null;
+  for (const [machine, r] of Object.entries(fleet ?? {})) {
+    const entry = (r?.accounts ?? []).find((a) => a?.name === name);
+    const at = msOf(r?.at);
+    if (!entry || at === null) continue;
+    const resets = msOf(entry.resetsAt);
+    if (resets !== null && resets <= now) continue;
+    if (localAt !== null && at <= localAt) continue;
+    if (!best || at > best.at) best = { at, machine, entry };
+  }
+  if (best) {
+    const ps = [best.entry.fiveHour, best.entry.sevenDay].filter((p) => typeof p === "number");
+    return {
+      percent: ps.length ? Math.max(...ps) : null,
+      stalled: best.entry.stalled === true,
+      from: best.machine,
+    };
+  }
+  const stalls = Array.isArray(reading?.stalled) ? reading.stalled : [];
+  return {
+    percent: readingPercent(reading, now),
+    stalled: stalls.some((s) => s?.error !== SWAP_STALL),
+    from: null,
+  };
+}
+
+/** What headroomAccount reads of each account, by name. */
+type HeadroomFacts = {
+  accounts: Account[];
+  readings?: Readings;
+  fleet?: Record<string, MachineRecord>;
+  budgets?: Budgets | null;
+  lanesByAccount?: Record<string, number>;
+  drains?: Record<string, number | AccountDrain | undefined>;
+  /** The accounts logged out, by name (dispatch/login-check.ts). */
+  loggedOut?: ReadonlySet<string>;
+  now: number;
+};
+
+/**
+ * The account a new start opens on: the one with the most headroom. Pure. Among ACCOUNTS
+ * (the machine config's, in its order), those logged out (LOGGEDOUT), stalled, at or over their drain line (DRAINS,
+ * by name: the line in percent, or an AccountDrain's `line`), or with as many lanes
+ * (LANESBYACCOUNT) as their fleet budget (BUDGETS, fleet-budget.ts) allows are passed
+ * over; of the rest, the lowest of each one's highest window percent (readingPercent),
+ * a reading in any machine's record (FLEET, machinesNow's, by account name) counting over
+ * the local one (READINGS: each account's merged reading, by name) when newer. An account
+ * with no reading sorts after every known one; a tie keeps the config's order. Null with
+ * no accounts, or when every one is passed over.
+ */
+export function headroomAccount({
+  accounts,
+  readings = {},
+  fleet = {},
+  budgets = null,
+  lanesByAccount = {},
+  drains = {},
+  loggedOut,
+  now,
+}: HeadroomFacts): { account: Account; why: string } | null {
+  if (!accounts?.length) return null;
+  const passed: string[] = [];
+  const usable = [];
+  for (const [i, a] of accounts.entries()) {
+    const r = headroomReading(a.name, readings[a.name], fleet, now);
+    const d = drains[a.name];
+    const line = typeof d === "number" ? d : typeof d?.line === "number" ? d.line : null;
+    const budget = budgets?.budgets?.find((b) => b.account === a.name);
+    const lanes = lanesByAccount[a.name] ?? 0;
+    if (loggedOut?.has(a.name)) passed.push(`${a.name} logged out`);
+    else if (r.stalled) passed.push(`${a.name} stalled`);
+    else if (line !== null && r.percent !== null && r.percent >= line)
+      passed.push(`${a.name} at ${Math.round(r.percent)}%, at or over its drain line ${line}%`);
+    else if (budget && lanes >= budget.lanes)
+      passed.push(`${a.name} at its budget's ${budget.lanes} lane${budget.lanes === 1 ? "" : "s"}`);
+    else usable.push({ a, i, r });
+  }
+  if (!usable.length) return null;
+  usable.sort(
+    (x, y) =>
+      (x.r.percent === null ? 1 : 0) - (y.r.percent === null ? 1 : 0) ||
+      (x.r.percent ?? 0) - (y.r.percent ?? 0) ||
+      x.i - y.i,
+  );
+  const { a, r } = usable[0];
+  const reading =
+    r.percent === null
+      ? "no reading"
+      : `${Math.round(r.percent)}% used${r.from ? ` (${r.from}'s record, newer)` : ""}`;
+  const head = usable.length > 1 ? `the most headroom, ${reading}` : `the one usable, ${reading}`;
+  return { account: a, why: `${head}${passed.length ? `; passed over ${passed.join(", ")}` : ""}` };
+}
+
+/** A lane's move: its session, the account it leaves and the one it takes, and when (ISO). */
+type LaneChange = { name: string; from: string; account: string; accountAt: string };
+
+/**
+ * The lane's account (fleet-placement, RISA-1194): each live managed lane in LANES (its
+ * session's name and its record's `account`) whose account, listed in ACCOUNTS, is at or
+ * over SWAPLINE on a window not yet reset, logged out (LOGGEDOUT), or stalled (headroomReading: the local reading in
+ * READINGS, another machine's record in FLEET counting when newer), moves to the
+ * headroomAccount pick among the other accounts (DRAINS, BUDGETS and the lanes on each:
+ * LANESBYACCOUNT, else LANES' own count, each move counted); none moves with no usable
+ * other. ONTO (an account name; the machine-locked mode's default account) restricts the
+ * targets to that one: a lane on it already, or with it unusable, stays. Unset, as above. A
+ * lane with no record account, or one not listed, is left as it is. Pure.
+ */
+export function laneAccountStep({
+  lanes,
+  accounts,
+  readings = {},
+  fleet = {},
+  budgets = null,
+  lanesByAccount,
+  drains = {},
+  loggedOut,
+  swapLine,
+  now,
+  onto,
+}: HeadroomFacts & {
+  lanes: { name: string; account?: unknown }[];
+  swapLine: number;
+  onto?: string;
+}): { changes: LaneChange[]; lines: string[] } {
+  const changes: LaneChange[] = [];
+  const lines: string[] = [];
+  if (!accounts?.length) return { changes, lines };
+  const count: Record<string, number> = { ...(lanesByAccount ?? {}) };
+  if (!lanesByAccount)
+    for (const l of lanes) if (typeof l.account === "string") count[l.account] = (count[l.account] ?? 0) + 1;
+  for (const lane of lanes) {
+    const from = accounts.find((a) => a.name === lane.account);
+    if (!from) continue;
+    const r = headroomReading(from.name, readings[from.name], fleet, now);
+    const over = r.percent !== null && r.percent >= swapLine;
+    const out = loggedOut?.has(from.name) === true;
+    if (!over && !r.stalled && !out) continue;
+    const pick = headroomAccount({
+      accounts: accounts.filter((a) => a.name !== from.name && (onto === undefined || a.name === onto)),
+      readings,
+      fleet,
+      budgets,
+      lanesByAccount: count,
+      drains,
+      loggedOut,
+      now,
+    });
+    if (!pick) continue;
+    const to = pick.account.name;
+    count[from.name] = Math.max(0, (count[from.name] ?? 0) - 1);
+    count[to] = (count[to] ?? 0) + 1;
+    changes.push({ name: lane.name, from: from.name, account: to, accountAt: new Date(now).toISOString() });
+    const why = out
+      ? `${from.name} logged out`
+      : r.stalled
+        ? `${from.name} stalled`
+        : `${from.name} at ${Math.round(r.percent as number)}%, at or over the swap line ${swapLine}%`;
+    lines.push(`${lane.name}: account ${from.name} -> ${to} (${why}; ${to} ${pick.why})`);
+  }
+  return { changes, lines };
+}
+
+/**
+ * The automatic swap's decision: the account moved to, the one left, and that one's reset (ms).
+ * `window` and `percent`: null when a rate-limit stall alone decided it.
+ */
+type SwapDecision = {
+  swap: Account;
+  from: string;
+  why: string;
+  window: string | null;
+  percent: number | null;
+  resetsAt: number | null;
+};
+
+/**
+ * The automatic swap. Pure. The current account's reading (DRAINS' entry for it: its own
+ * account's, never the dispatcher's environment's) at or over SWAPLINE on its 5-hour or weekly
+ * window (not yet reset), or a rate-limit stall on it (never a swap's own) whose reset is ahead,
+ * its percents often unknown by then (RISA-4655), and a usable target (usableTarget): the swap,
+ * its `why`, and the old account's reset (the latest of the windows over the line and the stalls;
+ * null unknown), which keeps an automatic swap from moving back to it before then. Else null.
+ */
+export function autoSwapDecision({
+  accounts,
+  current,
+  drains,
+  state,
+  now,
+  swapLine,
+  loggedOut,
+}: SwapFacts & { swapLine: number }): SwapDecision | null {
+  if (!current || accounts.length < 2) return null;
+  const usage = drains[current.name]?.usage;
+  const windows = [
+    { label: "5h", w: usage?.fiveHour },
+    { label: "7d", w: usage?.sevenDay },
+  ];
+  const over = windows.flatMap(({ label, w }) =>
+    w != null &&
+    typeof w.percent === "number" &&
+    w.percent >= swapLine &&
+    !(w.resetsAt != null && w.resetsAt <= now)
+      ? [{ label, w }]
+      : [],
+  );
+  const stalls = (Array.isArray(usage?.stalled) ? usage.stalled : []).flatMap((s) =>
+    s.error !== SWAP_STALL && s.resetsAt !== null && s.resetsAt > now ? [s.resetsAt] : [],
+  );
+  if (!over.length && !stalls.length) return null;
+  const target = usableTarget({ accounts, current, drains, state, now, loggedOut });
+  if (!target) return null;
+  const resets = [...over.map((o) => o.w.resetsAt).filter((t) => typeof t === "number"), ...stalls];
+  if (!over.length)
+    return {
+      swap: target,
+      from: current.name,
+      why: `${current.name} stopped on a rate limit (automatic)`,
+      window: null,
+      percent: null,
+      resetsAt: Math.max(...resets),
+    };
+  const { label: window, w } = over.reduce((a, b) => (b.w.percent > a.w.percent ? b : a));
+  const percent = Math.round(w.percent);
+  return {
+    swap: target,
+    from: current.name,
+    why: `${current.name}'s ${window} window at ${percent}%, at or over the swap line ${swapLine}% (automatic)`,
+    window,
+    percent,
+    resetsAt: resets.length ? Math.max(...resets) : null,
+  };
+}
+
+/**
+ * The state an automatic swap writes (DECISION, autoSwapDecision's, at NOW): the new account,
+ * `from`, `at`, `why`, `auto: true`, the old account's reset as `resetsAt`, and `left`: every
+ * account an automatic swap left whose reset is still ahead (STATE's, leftAccounts), the old one
+ * added with its reset (none known: not held back) and the new one dropped. Pure.
+ */
+export function autoSwapState(state: AccountState | null, decision: SwapDecision, now: number): AccountState {
+  const resetsAt = decision.resetsAt === null ? null : new Date(decision.resetsAt).toISOString();
+  const left: Record<string, string> = {};
+  for (const [name, ms] of Object.entries(leftAccounts(state, now)))
+    if (name !== decision.swap.name) left[name] = new Date(ms).toISOString();
+  if (resetsAt !== null && decision.from !== decision.swap.name) left[decision.from] = resetsAt;
+  return {
+    account: decision.swap.name,
+    from: decision.from,
+    at: new Date(now).toISOString(),
+    why: decision.why,
+    auto: true,
+    resetsAt,
+    left,
+  };
+}
+
+/**
+ * `swap`'s lines: the move, and what follows it. GRACEMIN: the dispatcher's grace
+ * (dispatch/drain-core.ts swapGraceMs), in minutes. Pure.
+ */
+export function swapText(
+  from: Account,
+  to: Account,
+  why: string,
+  { graceMin = 15 }: { graceMin?: number } = {},
+): string {
+  return [
+    `Swapped to ${to.name} (${to.dir}) from ${from.name}: ${why}.`,
+    `New sessions, and each rotation, open on ${to.name}'s folder (a repo's own claudeConfigDir still wins).`,
+    `Each orchestrator, planner, backlog and inbox session still on ${from.name} is told at its next tool call, once, how to hand off.`,
+    `While an orchestrator or planner the dispatcher started is still on ${from.name}, nothing new starts, is planned or reopens; one still there ${graceMin} minutes after the swap (RISA_SWAP_GRACE_MIN) is ended at a safe point (a landing first finishes) and reopened fresh on ${to.name}.`,
+    `A backlog, inbox or hand-opened session is never ended: one still on ${from.name} then is named in one report.`,
+    "",
+  ].join("\n");
+}

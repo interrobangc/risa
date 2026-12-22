@@ -1,6 +1,6 @@
 # Scheduling
 
-A stub (RISA-4784): what this area is and what it must never know, written before it receives code from backlog. Its own round writes its door and its modules. Code that arrives before then is a move, said to be one, and is read against this page.
+A stub (RISA-4784): what this area is and what it must never know, written before its own round. Its own round writes its door and its modules. Code that arrives before then is a move, said to be one, and is read against this page.
 
 **What it is:** scheduling decides what runs next, and where: what can start, which goes first, how many lanes there are, and which machine and account a lane gets.
 
@@ -16,4 +16,4 @@ A stub (RISA-4784): what this area is and what it must never know, written befor
 
 ## Receiving from providers
 
-The choice of an account for a lane, in `loops/config/account.ts` until it arrives (RISA-4804, its Part 6): a move, no line of the choosing changed. It asks providers what an account is.
+The choice of an account, in `account-choice.ts` (RISA-4804): which one a start opens on, a slice, a lane and an automatic swap take, and the lanes a swap unpins. A move: no line of the choosing changed. It asks providers' door what an account is, and is handed the readings, the drain lines and the budgets.
