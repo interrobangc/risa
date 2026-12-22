@@ -4,6 +4,14 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **A failed read says why:** when a standing prompt's read fails, the reason now goes to stderr, including for the fleet's lines, the memory notice, a peer left out and an unreadable brief. A project does nothing. (RISA-4803)
+
+### Other changes
+
+- **Standing roles' prompts composed in one place:** `prompt(kind, facts)` in `loops/roles` now composes the standing roles' prompts from facts that sessions gathers, with their words moved unchanged to `loops/roles/words/`. `loops/prompt.sh` runs `loops/commands/prompt-front.ts` for them, and a closed stdout is a failure rather than a lost prompt. (RISA-4803)
+
 ## v0.36.1
 
 ### Changes a project may need to act on
