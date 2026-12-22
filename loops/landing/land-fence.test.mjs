@@ -17,7 +17,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { storeFor } from "../../backlog/inbox-store-write.ts";
+import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { loadConfig } from "../config/config.ts";
 import { CLAIMS_CACHE, HUB_STATE, MARKER_FILE, markerText } from "../store/live-backend.ts";

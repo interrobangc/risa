@@ -1,4 +1,4 @@
-// The inbox store's writing half (inbox-store-read.ts has the clone and the reads): a write
+// The private store's writing half (private-store-read.ts has the clone and the reads): a write
 // builds a commit on the tracking ref's tip from a temporary index, changing only its file,
 // and pushes it without force. A write can remove a file: its edit gives REMOVE in place of
 // text, and a file at the tip is deleted in the commit (one absent is unchanged). A refused
@@ -6,7 +6,7 @@
 // BACKOFF_CAP_MS; RISA_INBOX_STORE_BACKOFF_MS sets the first wait, 0 none) and is fetched
 // and rebuilt on the new tip, TRIES times in all; then it fails, naming git's last push
 // error, and nothing was written. A write holds a lock folder in the clone (`write.lock`,
-// backlog/lock.ts's withLock) across its fetch, edit and push, so this machine's writers
+// loops/shared/lock.ts's withLock) across its fetch, edit and push, so this machine's writers
 // queue instead of racing each other (RISA-1295); a wait on it past 5 s is logged, and at 20 s
 // it fails naming the lock (RISA-4556). A write that fails once its edit ran
 // saves the edited files under storeRoot's `unwritten/` and its error names that folder,
@@ -20,22 +20,18 @@
 // written: it never fails or holds up a write by more than that, and a missed one is only a
 // later fetch. `storeFor`'s `hub` option injects the call.
 //
-// Also here: storeFor (the reads and these writes on one clone), finding the store, and the
-// store CLI (the inbox session's entry point), run by path; under node_modules the ts hook
-// in NODE_OPTIONS (bin/risa, loops/shared/lib.sh) lets Node run it. Its main runs unawaited.
+// Also here: storeFor (the reads and these writes on one clone) and finding the store.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, userInfo } from "node:os";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { configIn, inboxStore, loadConfig } from "../loops/config/config.ts";
-import { HUB_VAR, MACHINE_DIR, MachineConfigError, loadMachineConfig } from "../loops/config/machine.ts";
-import { isMain } from "../loops/shared/is-main.mjs";
-import { withLock } from "./lock.ts";
+import { configIn, inboxStore, loadConfig } from "../config/config.ts";
+import { HUB_VAR, MACHINE_DIR, loadMachineConfig } from "../config/machine.ts";
+import { withLock } from "../shared/lock.ts";
 import {
   BACKOFF_MS,
   BRANCH,
   MOVED_TIMEOUT_MS,
-  NAME,
   REMOTE,
   REMOVE,
   StoreError,
@@ -54,8 +50,8 @@ import {
   sleepSync,
   storeIdOf,
   wakeUp,
-} from "./inbox-store-read.ts";
-import type { Clone, EditedText, Env, Exec, HubFn } from "./inbox-store-read.ts";
+} from "./private-store-read.ts";
+import type { Clone, EditedText, Env, Exec, HubFn } from "./private-store-read.ts";
 
 /** A write's seams and the caller's own input (a note's text), printed whole when a failed write has no edit to keep. */
 export interface WriteOpts {
@@ -462,112 +458,3 @@ export function findStoreRepo({ env = process.env }: { env?: Env } = {}): string
     `no inbox store: no repo in the machine config has an inbox group, and ${root} holds no clone`,
   );
 }
-
-// ---- CLI ---------------------------------------------------------------------
-//
-//   node <tool>/backlog/inbox-store-write.ts <add|edit|move|remove|list> --project <name> …
-//   node <tool>/backlog/inbox-store-write.ts projects [--no-fetch]
-//
-// `projects` prints storeProjectList's, one a line: the name `--project` takes, its
-// config's name and its main checkout, tab-separated (the last two empty for a store
-// file with no repo on this machine): the inbox session's prompt lists them, and
-// `prd inbox` opens the session from home.ts's inbox keeper's checkout. `--no-fetch` reads the
-// clone's last copy.
-// The inbox commands (backlog/inbox-commands.ts) on the store file `<name>.md`, from
-// any folder, inside a repo or not: it needs no project config. The store is
-// findStoreRepo's. When a machine config repo's inbox file is that one, its config is
-// the one read (the ids' form) and its backlog (backlog-home.ts: the store's copy
-// with inbox.planning, else its main checkout's) joins the look-alikes;
-// else the tool's own config is read and only the store's lines are compared.
-// Arguments after the verb are `backlog inbox`'s; exit 3 on a look-alike, 1 on a refusal.
-//
-// backlog-home.ts imports this module, so its `main` runs unawaited at the last line: an
-// awaited top-level call would wait on this module's own loading. backlog-home.ts is loaded
-// by import() once the command runs (a static import here would close a cycle).
-
-async function cli(argv: string[]): Promise<void> {
-  // Loaded first, as the static import was: before RISA_CONFIG names a project's config.
-  const { archiveText, backlogText } = await import("./backlog-home.ts");
-  const [verb, ...rest] = argv;
-  if (verb === "projects") {
-    const bad = rest.find((a) => a !== "--no-fetch");
-    if (bad) throw new StoreError(`${bad}: unknown option (projects [--no-fetch])`);
-    for (const p of storeProjectList(findStoreRepo(), { fetch: !rest.includes("--no-fetch") }))
-      console.log([p.project, p.name ?? "", p.main ?? ""].join("\t"));
-    return;
-  }
-  const pos: string[] = [];
-  const opts: Record<string, string | boolean | undefined> = {};
-  for (let i = 0; i < rest.length; i++) {
-    const a = rest[i];
-    if (!a.startsWith("--")) {
-      pos.push(a);
-      continue;
-    }
-    const key = a.slice(2);
-    if (key === "anyway") opts.anyway = true;
-    else if (["project", "details", "to"].includes(key) && rest[i + 1] !== undefined) opts[key] = rest[++i];
-    else
-      throw new StoreError(
-        `${a}: ${["project", "details", "to"].includes(key) ? "needs a value" : "unknown option"}`,
-      );
-  }
-  const verbs = ["add", "edit", "move", "remove", "list"];
-  if (!verbs.includes(verb) || typeof opts.project !== "string")
-    throw new StoreError(
-      `usage: inbox-store-write.ts <${verbs.join("|")}> --project <name> [arguments…] | projects [--no-fetch]`,
-    );
-  const file = `${opts.project}.md`;
-  if (!NAME.test(file)) throw new StoreError(`${file}: not an inbox file (a name like risa.md)`);
-  const repo = findStoreRepo();
-  const project = storeProjects().find((p) => p.repo === repo && p.file === file) ?? null;
-  // format.ts reads a project config as it loads: the project's own when it is here.
-  if (project) process.env.RISA_CONFIG = project.configPath;
-  const fmt = await import("./format.ts");
-  const { storeInbox } = await import("./inbox-commands.ts");
-  const { LookAlikeStop, lookAlikeLine } = await import("./inbox-edit.ts");
-  /** The project's backlog and archive items, from where its backlog lives (backlog-home.ts). */
-  const pool = () => {
-    if (!project) return [];
-    const items = (text: string | null) => (text === null ? [] : fmt.parse(text, { lenient: true }).items);
-    return [
-      ...items(backlogText(project.config, project.main)),
-      ...items(archiveText(project.config, project.main)).map((i) => ({ ...i, archived: true })),
-    ];
-  };
-  const by = process.env.BACKLOG_BY || userInfo().username || "unknown";
-  try {
-    for (const line of storeInbox(
-      { store: storeFor(repo), file, by, pool },
-      verb === "list" ? undefined : verb,
-      pos,
-      opts,
-    ))
-      console.log(line);
-  } catch (e) {
-    if (e instanceof LookAlikeStop) {
-      console.error("inbox-store: this looks like what's already filed or in the inbox; nothing was added:");
-      for (const m of e.matches) console.error(`  ${lookAlikeLine(m)}`);
-      console.error("Rerun with --anyway to add it all the same.");
-      process.exit(3);
-    }
-    if (e instanceof fmt.BacklogError) {
-      console.error(`inbox-store: ${e.message}`);
-      process.exit(1);
-    }
-    throw e;
-  }
-}
-
-/** The store CLI on ARGV (run directly): a store or machine config fault prints and exits 1. */
-export async function main(argv: string[]): Promise<void> {
-  try {
-    await cli(argv);
-  } catch (e) {
-    if (!(e instanceof StoreError || e instanceof MachineConfigError)) throw e;
-    console.error(`inbox-store: ${e.message.replace(/\n/g, "; ")}`);
-    process.exit(1);
-  }
-}
-
-if (isMain(import.meta.url)) main(process.argv.slice(2));

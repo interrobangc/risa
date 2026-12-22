@@ -1,15 +1,29 @@
 // The inbox store's clone, finding the store and the store's projects: a temp bare repo
-// stands in for the private one (test-inbox-store-fixture.mjs). Writes are in
-// inbox-store-write.test.mjs, a folder of notes in inbox-store-notes.test.mjs.
+// stands in for the private one (private-store-fixture.mjs). Writes are in
+// private-store-write.test.mjs, a folder of notes in private-store-notes.test.mjs.
 import { execFile } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
-import { SAMPLE_CONFIG } from "../loops/sample-project/repo.mjs";
-import { StoreError, cloneName } from "./inbox-store-read.ts";
-import { findStoreRepo, storeFor, storeProjectList, storeProjects, storeRoot } from "./inbox-store-write.ts";
-import { FILE, HEAD, add, remote, root, store, useStoreFixture } from "./test-inbox-store-fixture.mjs";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { StoreError, cloneName } from "./private-store-read.ts";
+import {
+  findStoreRepo,
+  storeFor,
+  storeProjectList,
+  storeProjects,
+  storeRoot,
+} from "./private-store-write.ts";
+import {
+  FILE,
+  HEAD,
+  add,
+  remote,
+  root,
+  store,
+  useStoreFixture,
+} from "../test-support/private-store-fixture.mjs";
 
 useStoreFixture();
 
@@ -44,7 +58,7 @@ describe("the store's clone", () => {
 
   it("ends on one clone when processes make it at once: each loser uses the winner's", async () => {
     const clones = join(root, "clones-race");
-    const url = new URL("./inbox-store-write.ts", import.meta.url).href;
+    const url = new URL("./private-store-write.ts", import.meta.url).href;
     const script = `const m = await import(${JSON.stringify(url)}); console.log(String(m.storeFor(process.argv[1]).read(${JSON.stringify(FILE)})));`;
     store("seed").write(FILE, add("seen"), "m");
     const outs = await Promise.all(

@@ -13,7 +13,7 @@
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { configIn, inboxStore, loadConfig } from "../loops/config/config.ts";
-import { storeFor } from "./inbox-store-write.ts";
+import { storeFor } from "../loops/store/private-store-write.ts";
 
 /** The marker's name in the project's store folder. */
 export const MARKER = "memory-retired.json";

@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { aside } from "../backlog/plan-sync.ts";
-import { storeFor } from "../backlog/inbox-store-write.ts";
+import { storeFor } from "./store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { loadConfig } from "./config/config.ts";
 import { testTempDir } from "./test-support/test-temp.mjs";

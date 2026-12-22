@@ -3,7 +3,7 @@
   "entries": [
     "backlog/backlog.mjs",
     "backlog/inbox-merge.ts",
-    "backlog/inbox-store-write.ts",
+    "backlog/inbox-store-cli.ts",
     "backlog/memory-retired.ts",
     "backlog/plan-home.ts",
     "backlog/plan-sync.ts",
@@ -15,7 +15,9 @@
     "loops/store/hub-records.ts",
     "loops/store/hub-worker.ts",
     "loops/store/hub.ts",
-    "loops/store/live-backend.ts"
+    "loops/store/live-backend.ts",
+    "loops/store/private-store-read.ts",
+    "loops/store/private-store-write.ts"
   ],
   "leaving": {
     "ci/filing.mjs": "Part 8",
@@ -50,13 +52,6 @@
     "unfiledEntries"
   ],
   "temporary": {
-    "REMOVE": "Part 3",
-    "StoreError": "Part 3",
-    "findStoreRepo": "Part 3",
-    "storeFor": "Part 3",
-    "storeIdOf": "Part 3",
-    "storeProjectList": "Part 3",
-    "storeProjects": "Part 3",
     "LandingRefusal": "Part 4",
     "PLAN_KINDS": "Part 4",
     "appendLanding": "Part 4",

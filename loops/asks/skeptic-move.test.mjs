@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { storeFor } from "../../backlog/inbox-store-write.ts";
+import { storeFor } from "../store/private-store-write.ts";
 import { readSkepticRates } from "../cost/skeptic-rates.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { MARKER_FILE, defaultHub, markerText } from "../store/live-backend.ts";

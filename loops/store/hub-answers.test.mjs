@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFi
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { storeFor } from "../../backlog/inbox-store-write.ts";
+import { storeFor } from "./private-store-write.ts";
 import { createAsk, getAsk, listAsks } from "../asks/asks.ts";
 import { KEEP_MS, answersFileFor, answersStep, parseAnswers } from "../fleet/fleet-asks.ts";
 import { digestOf, digestText, statusFileFor } from "../fleet/fleet-digest.ts";

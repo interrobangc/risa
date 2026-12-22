@@ -24,9 +24,9 @@ describe("backlogFiles", () => {
       expect.arrayContaining([
         "backlog.mjs",
         "plan-sync.ts",
-        "inbox-store-read.ts",
-        "inbox-store-write.ts",
-        "lock.ts",
+        "backlog-home.ts",
+        "inbox-commands.ts",
+        "format.ts",
       ]),
     );
     expect(files.some((f) => f.includes(".test."))).toBe(false);

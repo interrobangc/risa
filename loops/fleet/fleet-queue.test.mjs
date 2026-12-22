@@ -8,7 +8,7 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
-import { storeFor } from "../../backlog/inbox-store-write.ts";
+import { storeFor } from "../store/private-store-write.ts";
 import { CLAIMS_FILE, renderClaims } from "./fleet-claims.ts";
 import { machineFileFor, machineText } from "./fleet-machine.ts";
 import { DIGEST_STALE_MS, dispatcherHere, firstRunnable, fleetQueue, runnableHere } from "./fleet-queue.ts";

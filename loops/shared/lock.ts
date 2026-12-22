@@ -1,6 +1,6 @@
-// The backlog lock: a directory in the git common dir, made atomically. It agrees
-// with lib.sh's with_backlog_lock on every rule, so a shell writer and this one
-// share it safely:
+// A lock on this machine: a directory its caller names, made atomically. It agrees
+// with lib.sh's shell copy on every rule, so a shell writer and this one
+// share one safely:
 //
 //   - a lock older than 30 s is from a crashed writer and is taken over;
 //   - the takeover is made under a guard (`<lock>.takeover`, also a directory):
@@ -153,7 +153,7 @@ export interface LockOpts {
   onStale?: () => void;
   onGuardStale?: () => void;
   onTaking?: () => void;
-  /** What the lock guards, as the timeout's error names it (default: backlog). */
+  /** What the lock guards, as the timeout's error names it (default: it). */
   what?: string;
   /** How long a waiter waits before it gives up (default WAIT_MS). */
   waitMs?: number;
@@ -217,7 +217,7 @@ export function withLock<T>(lockDir: string, fn: () => T, opts: LockOpts = {}): 
       told = true;
       opts.onWait?.();
     }
-    if (waited > waitMs) throw lockedError(opts.Error ?? Error, lockDir, opts.what ?? "backlog");
+    if (waited > waitMs) throw lockedError(opts.Error ?? Error, lockDir, opts.what ?? "it");
     sleep(150);
   }
   try {

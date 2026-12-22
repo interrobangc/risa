@@ -178,7 +178,9 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import "../config/config-or-exit.ts";
-import { StoreError, findStoreRepo, readBacklog, storeFor, storeProjects } from "../../backlog/door.ts";
+import { readBacklog } from "../../backlog/door.ts";
+import { StoreError } from "../store/private-store-read.ts";
+import { findStoreRepo, storeFor, storeProjects } from "../store/private-store-write.ts";
 import { age, tenderLive } from "./asks.ts";
 import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, toolCmd } from "../config/config.ts";
 import { HOMES_FILE, INBOX_HOME, homesOf, machineName } from "../fleet/home.ts";
@@ -412,7 +414,7 @@ const hasBacklog = (main: string) =>
   readRecords(join(main, ".loops", ".sessions")).some(({ record }) => record?.kind === "backlog");
 
 /**
- * The store's part of a send's facts, from one view of it (inbox-store-read.ts view: three git
+ * The store's part of a send's facts, from one view of it (private-store-read.ts view: three git
  * calls, the fetch first when FETCH): the homes and the store's project names (null: no store).
  */
 function storeFacts(

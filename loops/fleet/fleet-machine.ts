@@ -2,7 +2,7 @@
 // placement and the user both see the fleet's room. One inbox-store file a machine,
 // `<machine>.machine.json` (`<machine>` home.ts's machineName), written only by that
 // machine's inbox keeper's dispatcher (home.ts inboxKeeper). The store module
-// (backlog/inbox-store-read.ts and inbox-store-write.ts) does every git step.
+// (loops/store/private-store-read.ts and private-store-write.ts) does every git step.
 //
 // machineRecordOf (pure) builds it from the facts the tick gathered:
 //

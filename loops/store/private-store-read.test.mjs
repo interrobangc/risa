@@ -1,11 +1,11 @@
 // The inbox store's reads from a clone the process can't write (RISA-4373): a planner's or a
 // Codex session's sandbox may read the store but not write it, and a read still lists. The
-// fixture's temp bare repo and clone folders (test-inbox-store-fixture.mjs), never ~/.risa.
-// Tests ./inbox-store-read.ts
+// fixture's temp bare repo and clone folders (private-store-fixture.mjs), never ~/.risa.
+// Tests ./private-store-read.ts
 import { chmodSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { add, FILE, fast, root, store, useStoreFixture } from "./test-inbox-store-fixture.mjs";
+import { add, FILE, fast, root, store, useStoreFixture } from "../test-support/private-store-fixture.mjs";
 
 useStoreFixture();
 

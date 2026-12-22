@@ -1,6 +1,6 @@
 // The store-moved wake-up and the end of the 30 s fetch (fleet-state-2-2 slice 5): the
 // watcher's pure step (hubWatchStep's `moved` and `quiet`), the store's identity
-// (storeIdOf), the store write's `store.moved` call (backlog/inbox-store-write.ts, its hub call
+// (storeIdOf), the store write's `store.moved` call (loops/store/private-store-write.ts, its hub call
 // injected) and the hub-mode watcher fetching on a notification naming its store, on the
 // file's one hub (test-support/hub-mailbox-fixture.ts), its ops called in this process; the
 // watcher's checkout has its mailboxes there too, so its pickups take the moved checkout's path. Temp bare repos stand in for the inbox store; each test
@@ -10,8 +10,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { storeIdOf } from "../../backlog/inbox-store-read.ts";
-import { storeFor } from "../../backlog/inbox-store-write.ts";
+import { storeIdOf } from "../store/private-store-read.ts";
+import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { HubDown, connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";

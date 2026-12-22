@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, wr
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { storeFor } from "../backlog/inbox-store-write.ts";
+import { storeFor } from "../loops/store/private-store-write.ts";
 import { HOMES_FILE } from "../loops/fleet/home.ts";
 import { MAX_QUEUED } from "../loops/asks/messages.ts";
 import { entries, outboxDir, put } from "../loops/asks/outbox.ts";

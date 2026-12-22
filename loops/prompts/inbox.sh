@@ -6,7 +6,7 @@
 # AGENTS.md and the project's memory never load, and it reads no doc.
 # With an inbox store (the config's inbox group) it is the one inbox session for
 # every project on this machine (prd.sh inbox opens it once): it lists the store's
-# projects (inbox-store-write.ts projects: the machine config's repos with inbox, then
+# projects (inbox-store-cli.ts projects: the machine config's repos with inbox, then
 # the store's other files), routes each idea to one, and writes through the store
 # CLI, run by its absolute path in this tool's install: RISA_TOOL_DIR when set
 # (prompts/prompt-render.ts runs a copy of loops/ in a throwaway repo with no backlog/,
@@ -18,7 +18,7 @@ fill report_cmd "$(in_main prd)"
 if store_repo=$(config_get inbox.repo 2>/dev/null); then
   section store
   fill store_repo "$store_repo"
-  store_cli=${RISA_TOOL_DIR:-${loops_lib_dir%/*}}/backlog/inbox-store-write.ts
+  store_cli=${RISA_TOOL_DIR:-${loops_lib_dir%/*}}/backlog/inbox-store-cli.ts
   fill store_cmd "node $(printf %q "$store_cli")"
   listed=$(node "$store_cli" projects) || die "prompt: inbox couldn't list the inbox store's projects"
   projects=""

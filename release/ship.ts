@@ -131,7 +131,7 @@ import { DEFAULT_WAIT_MIN, EXIT, realIo } from "../ci/ci-io.mjs";
 import { commitRuns, listRuns, requestRun } from "../ci/ci-runs.mjs";
 import { ciTiers } from "../ci/tier-data.mjs";
 import { ConfigError, configIn, loadConfig } from "../loops/config/config.ts";
-import { StoreError } from "../backlog/door.ts";
+import { StoreError } from "../loops/store/private-store-read.ts";
 import { isMain } from "../loops/shared/is-main.mjs";
 import { maskUrl, storePins } from "../loops/store/db-cli.ts";
 import { connect, migrate, migrationFiles, schemaOf } from "../loops/store/hub-db.ts";

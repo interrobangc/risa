@@ -1,6 +1,7 @@
 // Backlog against its page (PAGE.md, RISA-4799): the door exports what seal.json lists and no more,
 // and loads with require(); no module here names what backlog must never know; and no other code
-// names a backlog file by hand, reads its text, or runs a module of it but those listed below.
+// names a backlog file by hand, reads its text, or runs a module of it but those listed below and in
+// seal.json's `entries`.
 import { readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -44,19 +45,22 @@ const MODULE_PATH = /\bbacklog\/(?!door\.ts|backlog\.mjs)[\w-]+\.(?:ts|mjs)\b|\b
 /** @param {string} text */
 const outsideWords = (text) => [BY_HAND, TEXT_READ, MODULE_PATH].flatMap((re) => code(text).match(re) ?? []);
 
-/** Who may name one: what, and why or until which part. @type {Record<string, [string[], string]>} */
-const OUTSIDE = {
+/** Who names a backlog file by hand: which, and why. @type {Record<string, [string[], string]>} */
+const BY_NAME = {
   "loops/config/setup.ts": [
     ["plans/backlog-archive.md", "plans/backlog.md", "plans/inbox.md"],
     "it writes a new project's first files",
   ],
   "loops/config/config.ts": [["backlog-archive.md"], "it declares the paths"],
-  "loops/config/host.ts": [["backlog/memory-retired.ts"], "Part 4"],
-  "loops/importer-tests.ts": [["backlog.mjs"], "it maps the tests' copy helper to what that copies"],
-  "loops/commands/arms-checkout.ts": [["backlog/plan-sync.ts"], "Part 4"],
-  "loops/commands/new.sh": [["backlog/plan-home.ts", "backlog/start-read.ts"], "Part 4"],
-  "loops/prompts/inbox.sh": [["backlog/inbox-store-write.ts"], "Part 3"],
-  "loops/shared/lib.sh": [["backlog.mjs", "backlog/inbox-merge.ts"], "Parts 4 and 5"],
+};
+/** Who names a module here but the door (those seal.json's `entries` lists): why, or until which part. @type {Record<string, string>} */
+const OUTSIDE = {
+  "loops/config/host.ts": "Part 4",
+  "loops/importer-tests.ts": "it maps the tests' copy helper to what that copies",
+  "loops/commands/arms-checkout.ts": "Part 4",
+  "loops/commands/new.sh": "Part 4",
+  "loops/prompts/inbox.sh": "it runs the store's own command",
+  "loops/shared/lib.sh": "Parts 4 and 5",
   ...Object.fromEntries(
     [
       "ci/ci-io.mjs",
@@ -85,7 +89,7 @@ const OUTSIDE = {
       "loops/sessions/session-end.ts",
       "loops/store/checkpoint-due.ts",
       "loops/store/db-drill.ts",
-    ].map((f) => [f, [["backlog.mjs"], "Part 4"]]),
+    ].map((f) => [f, "Part 4"]),
   ),
 };
 
@@ -107,14 +111,6 @@ describe("backlog's page", () => {
   it("lists every name the door exports, and none it doesn't", () => {
     const listed = [...seal.exports, ...Object.keys(seal.temporary)];
     expect(Object.keys(door).sort()).toEqual(listed.sort());
-  });
-
-  it("names the files others run by path, each here, and no other", () => {
-    const files = readdirSync(HERE).map((f) => `backlog/${f}`);
-    const run = Object.values(OUTSIDE).flatMap(([names]) =>
-      names.map((n) => (n === "backlog.mjs" ? `backlog/${n}` : n)).filter((n) => files.includes(n)),
-    );
-    expect([...new Set(run)].sort()).toEqual(seal.entries);
   });
 
   it("the door loads with require(), and so does what it loads on a call", () => {
@@ -145,12 +141,19 @@ describe("backlog's page", () => {
   });
 
   it("is kept by all other code: none names its files or modules, but those listed with a reason", () => {
-    const found = Object.fromEntries(
-      outside().flatMap((f) => {
-        const words = [...new Set(outsideWords(readFileSync(join(ROOT, f), "utf8")))].sort();
-        return words.length ? [[f, words]] : [];
-      }),
-    );
-    expect(found).toEqual(Object.fromEntries(Object.entries(OUTSIDE).map(([f, [words]]) => [f, words])));
+    /** @type {Record<string, string[]>} */
+    const byName = {};
+    /** @type {Record<string, string[]>} */
+    const byModule = {};
+    for (const f of outside()) {
+      const words = [...new Set(outsideWords(readFileSync(join(ROOT, f), "utf8")))].sort();
+      const modules = words.filter((w) => /\.(ts|mjs)$/.test(w));
+      const names = words.filter((w) => !modules.includes(w));
+      if (modules.length) byModule[f] = modules.map((m) => (m === "backlog.mjs" ? `backlog/${m}` : m));
+      if (names.length) byName[f] = names;
+    }
+    expect(byName).toEqual(Object.fromEntries(Object.entries(BY_NAME).map(([f, [names]]) => [f, names])));
+    expect(Object.keys(byModule).sort()).toEqual(Object.keys(OUTSIDE).sort());
+    expect([...new Set(Object.values(byModule).flat())].sort()).toEqual(seal.entries);
   });
 });
