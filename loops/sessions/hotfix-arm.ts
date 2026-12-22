@@ -427,20 +427,28 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
     if (who && who !== "user") {
       let title = fix.split("\n")[0] ?? "";
       if ([...title].length > 100) title = `${[...title].slice(0, 99).join("")}…`;
-      const add = backlog([
-        "add",
-        "bug",
-        title || `${session}, started by ${who}`,
-        "--prd",
-        "fixes-urgent",
-        "--status",
-        "in-progress",
-        "--note",
-        `Hotfix ${session} opened by ${who}`,
-        "--anyway",
-      ]);
+      const file = (topic: string[]) =>
+        backlog([
+          "add",
+          "bug",
+          title || `${session}, started by ${who}`,
+          ...topic,
+          "--status",
+          "in-progress",
+          "--note",
+          `Hotfix ${session} opened by ${who}`,
+          "--anyway",
+        ]);
+      let add = file(["--prd", "fixes-urgent"]);
+      // A project with no fixes-urgent row refuses it there (RISA-3127). The item is this hotfix's
+      // from the start, so no topic has to pick it up: it is filed with none. Any other failure
+      // meets the second filing too, and refuses.
+      const untopiced = add.status !== 0;
+      if (untopiced) add = file([]);
       if (add.status !== 0)
-        die(`hotfix: ${session} is made, but its urgent item wasn't filed: ${lastLine(add.out)}`);
+        die(
+          `hotfix: ${session} is made, but no session is opened: its item wasn't filed${add.out ? ` (${lastLine(add.out)})` : ""}. File it (${backlogCmd} add bug "<the fault>" --prd <a fix topic>), then run this again with --item <its id>`,
+        );
       queued = lastMatch(add.out, /^queued (f[0-9]*):.*/);
       if (queued) {
         if (!record([`filing=${queued}`]))
@@ -454,7 +462,10 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
       filed = true;
       item = itemId;
       claimed = true;
-      put(1, `Filed ${itemId}, an urgent item for ${session}: cite it in every commit subject.\n`);
+      put(
+        1,
+        `Filed ${itemId}, an urgent item for ${session}${untopiced ? ", with no topic (fixes-urgent can't take it here)" : ""}: cite it in every commit subject.\n`,
+      );
       if (fix) fix = `${itemId}: ${fix}`;
     }
   }
@@ -619,7 +630,7 @@ function stillQueued(filing: string, main: string): boolean {
 }
 
 /**
- * The item a drained FILING made for SESSION: the `fixes-urgent` item whose notes carry its
+ * The item a drained FILING made for SESSION, in fixes-urgent or with no topic: the one whose notes carry its
  * claim note (`Hotfix <session> opened by`) and is in progress. None (or a failed list) refuses,
  * naming the filing; two or more refuse, naming their ids, for the user to pick with --item.
  */
@@ -628,8 +639,8 @@ function filedItem(
   session: string,
   backlog: (words: string[]) => { status: number; out: string },
 ): string {
-  const none = `hotfix: ${session}'s urgent item was queued (${filing}) and the queue has drained, but no fixes-urgent item carries its claim note: find it and rerun with --item <its id>`;
-  const r = backlog(["list", "--prd", "fixes-urgent", "--json", "--notes"]);
+  const none = `hotfix: ${session}'s urgent item was queued (${filing}) and the queue has drained, but no in-progress item carries its claim note: find it and rerun with --item <its id>`;
+  const r = backlog(["list", "--json", "--notes"]);
   if (r.status !== 0) die(none);
   let rows: { id?: string; status?: string; notes?: string }[];
   try {
@@ -647,7 +658,7 @@ function filedItem(
     .filter(Boolean);
   if (found.length > 1)
     die(
-      `hotfix: ${session}'s urgent item was queued (${filing}) and the queue has drained, but ${found.length} in-progress fixes-urgent items carry its claim note (${found.join(", ")}): rerun with --item <its id>`,
+      `hotfix: ${session}'s urgent item was queued (${filing}) and the queue has drained, but ${found.length} in-progress items carry its claim note (${found.join(", ")}): rerun with --item <its id>`,
     );
   return found[0] || die(none);
 }

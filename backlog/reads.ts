@@ -21,7 +21,7 @@ const require = createRequire(import.meta.url);
 const formatModule = (): typeof import("./format.ts") => require("./format.ts");
 const registryModule = (): typeof import("./registry.ts") => require("./registry.ts");
 const checksModule = (): typeof import("./registry-checks.ts") => require("./registry-checks.ts");
-const inboxModule = (): typeof import("./inbox-format.ts") => require("./inbox-format.ts");
+const inboxModule = (): typeof import("./inbox/inbox-format.ts") => require("./inbox/inbox-format.ts");
 const parseConfig = (): typeof import("./parse-config.ts") => require("./parse-config.ts");
 
 /** FN with the parsers on CONFIG. */

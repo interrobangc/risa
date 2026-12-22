@@ -2,15 +2,15 @@
 // visibility; temp bare repos stand in for the private store and the project's origin;
 // the clones and the project are the test's own, never ~/.risa or this checkout's config.
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
+import { removeTemp, tempDir } from "../../loops/test-support/test-temp.mjs";
 import * as prettier from "prettier";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../../loops/test-support/config-fixture.mjs";
 import { withPlanning } from "./backlog-move.ts";
 
-const BACKLOG = new URL("../loops/commands/backlog-front.ts", import.meta.url).pathname;
+const BACKLOG = new URL("../../loops/commands/backlog-front.ts", import.meta.url).pathname;
 const BACKLOG_REL = "plans/backlog.md";
 const ARCHIVE_REL = "plans/backlog-archive.md";
 const IDENTITY = {
@@ -61,8 +61,8 @@ const showRaw = (cwd, rev, rel) =>
 /** @type {Record<string, string | undefined>} */ let env;
 
 /** `backlog …` in the checkout AT (the project's), gh answering VISIBILITY, from its own clones folder. */
-const backlog = (args, { at = dir, visibility = "PRIVATE", clones = "clones" } = {}) => {
-  const r = spawnSync("node", [BACKLOG, ...args], {
+const backlog = (args, { at = dir, visibility = "PRIVATE", clones = "clones", cli = BACKLOG } = {}) => {
+  const r = spawnSync("node", [cli, ...args], {
     cwd: at,
     encoding: "utf8",
     env: {
@@ -97,6 +97,26 @@ const pushConfig = (at, config) => {
   writeFileSync(join(at, "risa.json"), `${JSON.stringify(config, null, 2)}\n`);
   git(at, "commit", "-q", "-am", "config");
   git(at, "push", "-q", "origin", "dev");
+};
+/** Each topic's plan, committed and pushed. */
+const commitPlans = (...topics) => {
+  for (const t of topics) writeFileSync(join(dir, `plans/${t}-plan.md`), `# ${t}'s plan\n`);
+  git(dir, "add", ".");
+  git(dir, "commit", "-q", "-m", "plans");
+  git(dir, "push", "-q", "origin", "dev");
+};
+/** The store's files at their texts, one commit. */
+const seedStore = (files) => {
+  const seed = join(root, "seed");
+  execFileSync("git", ["clone", "-q", store, seed], { stdio: "pipe" });
+  configure(seed);
+  for (const [f, text] of Object.entries(files)) {
+    mkdirSync(join(seed, f, ".."), { recursive: true });
+    writeFileSync(join(seed, f), text);
+  }
+  git(seed, "add", ".");
+  git(seed, "commit", "-q", "-m", "seed");
+  git(seed, "push", "-q", "origin", "HEAD:main");
 };
 const projectConfig = () => JSON.parse(readFileSync(join(dir, "risa.json"), "utf8"));
 
@@ -192,10 +212,7 @@ describe("backlog to-store", () => {
   });
 
   it("moves the plans with the backlog, leaving a topic with a worktree for a rerun once it's gone", () => {
-    for (const t of ["a", "b"]) writeFileSync(join(dir, `plans/${t}-plan.md`), `# ${t}'s plan\n`);
-    git(dir, "add", ".");
-    git(dir, "commit", "-q", "-m", "plans");
-    git(dir, "push", "-q", "origin", "dev");
+    commitPlans("a", "b");
     git(dir, "branch", "prd/a"); // a leftover branch: no worktree, not busy
     const wt = join(root, "sample-b");
     git(dir, "worktree", "add", "-q", "-b", "prd/b", wt);
@@ -236,6 +253,53 @@ describe("backlog to-store", () => {
     const done = backlog(["to-store"]);
     expect(done.status).toBe(0);
     expect(done.out).toBe(NOTHING_TO_MOVE);
+  });
+
+  it("finishes on a second run when it stopped between the backlog and the plans", () => {
+    commitPlans("a");
+    // Origin takes the backlog's commit and refuses the plans'.
+    const hook = join(origin, "hooks/pre-receive");
+    writeFileSync(
+      hook,
+      [
+        "#!/bin/sh",
+        "while read old new ref; do",
+        '  git diff --name-only --diff-filter=D "$old" "$new" | grep -q "a-plan" && exit 1',
+        "done",
+        "exit 0",
+      ].join("\n"),
+    );
+    chmodSync(hook, 0o755);
+    const r = backlog(["to-store"]);
+    expect(r.status).toBe(1);
+    expect(r.err).toMatch(
+      /backlog: the backlog moved, the plans didn't: .*; a rerun of to-store moves the plans$/,
+    );
+    expect(git(origin, "ls-tree", "--name-only", "dev", "plans/")).toBe("plans/a-plan.md");
+
+    rmSync(hook);
+    git(dir, "pull", "-q", "--ff-only", "origin", "dev");
+    const again = backlog(["to-store"]);
+    expect(again.err).toBe("");
+    expect(again.status).toBe(0);
+    expect(git(origin, "ls-tree", "--name-only", "dev", "plans/")).toBe("");
+    expect(showRaw(store, "main", "sample/a-plan.md")).toBe("# a's plan\n");
+    expect(showRaw(store, "main", "sample/backlog.md")).toBe(TRACKER);
+  });
+
+  it("leaves the plans of a topic another machine claims", () => {
+    commitPlans("a", "b");
+    const at = "2026-11-01T00:00:00.000Z";
+    const claim = { project: "sample", topic: "b", machine: "barn-mac", account: null, at, renewedAt: at };
+    seedStore({
+      "fleet-claims.json": JSON.stringify({ v: 1, claims: [{ ...claim, state: "running" }] }),
+    });
+    const r = backlog(["to-store"]);
+    expect(r.status, r.err).toBe(0);
+    expect(r.out.split("\n")).toContain(
+      "left b's plans on dev: running on barn-mac; a rerun moves them once it lands",
+    );
+    expect(git(origin, "ls-tree", "--name-only", "dev", "plans/")).toBe("plans/b-plan.md");
   });
 
   describe("refuses, writing nothing to the store or the trunk", () => {
@@ -295,14 +359,24 @@ describe("backlog to-store", () => {
       expect(showRaw(origin, "dev", BACKLOG_REL)).toBe(TRACKER);
     });
 
+    it("from the backlog's own command, which can't move the plans", () => {
+      const alone = new URL("../backlog.mjs", import.meta.url).pathname;
+      const r = backlog(["to-store"], { cli: alone });
+      expect(r.err).toContain("wasn't handed in");
+      expect(r.status).toBe(1);
+      expect(storeCommits()).toBe(0);
+    });
+
+    it("over fleet claims it can't read", () => {
+      seedStore({ "fleet-claims.json": "{" });
+      const r = backlog(["to-store"]);
+      expect(r.err).toMatch(/^backlog: couldn't read the store's fleet claims \(.*\); nothing was written$/);
+      expect(r.status).toBe(1);
+      expect(storeCommits()).toBe(1);
+    });
+
     it("when the store already holds a backlog", () => {
-      const seed = join(root, "seed");
-      execFileSync("git", ["clone", "-q", store, seed], { stdio: "pipe" });
-      mkdirSync(join(seed, "sample"));
-      writeFileSync(join(seed, "sample/backlog.md"), "# Backlog\n");
-      git(seed, "add", ".");
-      git(seed, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "-m", "seed");
-      git(seed, "push", "-q", "origin", "HEAD:main");
+      seedStore({ "sample/backlog.md": "# Backlog\n" });
       const storeTip = git(store, "rev-parse", "main");
       refused(
         backlog(["to-store"]),

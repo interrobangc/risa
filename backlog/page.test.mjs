@@ -40,7 +40,7 @@ const BY_HAND =
 const TEXT_READ =
   /\b(?:backlogTexts?|archiveText|parseRegistry|archivedRowsOf|parseInbox|newInboxEntries)\s*\(/g;
 /** A backlog module's path, the door's own apart, or its command's file however its path is built. */
-const MODULE_PATH = /\bbacklog\/(?!door\.ts|backlog\.mjs)[\w-]+\.(?:ts|mjs)\b|\bbacklog\.mjs\b/g;
+const MODULE_PATH = /\bbacklog\/(?!door\.ts|backlog\.mjs)[\w/-]+\.(?:ts|mjs)\b|\bbacklog\.mjs\b/g;
 /** @param {string} text */
 const outsideWords = (text) => [BY_HAND, TEXT_READ, MODULE_PATH].flatMap((re) => code(text).match(re) ?? []);
 
@@ -54,8 +54,11 @@ const BY_NAME = {
 };
 /** Who names a module here but the door: which, and why, or until which part. @type {Record<string, [string[], string]>} */
 const OUTSIDE = {
-  "loops/sessions/standing-prompt.ts": [["backlog/inbox-store-cli.ts"], "it runs the store's own command"],
-  "loops/shared/lib.sh": [["backlog/inbox-merge.ts"], "a sync merges the trunk's inbox: Part 5 moves it"],
+  "loops/sessions/standing-prompt.ts": [
+    ["backlog/inbox/inbox-store-cli.ts"],
+    "it runs the store's own command",
+  ],
+  "loops/shared/lib.sh": [["backlog/inbox/inbox-merge.ts"], "a sync merges the trunk's inbox"],
 };
 
 /** The code files outside backlog/, no test nor a test's helper. */
@@ -81,7 +84,7 @@ describe("backlog's page", () => {
   it("the door loads with require(), and so does what it loads on a call", () => {
     const require = createRequire(import.meta.url);
     expect(Object.keys(require("./door.ts")).sort()).toEqual(Object.keys(door).sort());
-    for (const m of ["./tick-read.ts", "./inbox-format.ts"]) expect(() => require(m), m).not.toThrow();
+    for (const m of ["./tick-read.ts", "./inbox/inbox-format.ts"]) expect(() => require(m), m).not.toThrow();
   });
 
   it("finds a forbidden word in code, and none in a comment or inside another word", () => {
@@ -91,9 +94,11 @@ describe("backlog's page", () => {
   });
 
   it("is kept by every module: none names what backlog must never know, but those still to leave", () => {
-    const modules = readdirSync(HERE).filter((f) => /\.(ts|mjs)$/.test(f) && !/\.test\.mjs$|^test-/.test(f));
+    const modules = readdirSync(HERE, { recursive: true })
+      .map(String)
+      .filter((f) => /\.(ts|mjs)$/.test(f) && !/\.test\.mjs$|(^|\/)test-/.test(f));
     const found = modules.filter((f) => neverWords(readFileSync(join(HERE, f), "utf8")).length);
-    expect(modules).toContain("door.ts");
+    expect(modules).toEqual(expect.arrayContaining(["door.ts", "inbox/origin.ts", "moves/backlog-moves.ts"]));
     expect(found.sort()).toEqual(Object.keys(STILL).sort());
   });
 
@@ -101,6 +106,7 @@ describe("backlog's page", () => {
     expect(outsideWords('const F = "plans/backlog.md";')).toEqual(["plans/backlog.md"]);
     expect(outsideWords("parseRegistry(text)")).toHaveLength(1);
     expect(outsideWords('join(HERE, "../../backlog/backlog.mjs")')).toEqual(["backlog.mjs"]);
+    expect(outsideWords("node backlog/inbox/inbox-merge.ts")).toEqual(["backlog/inbox/inbox-merge.ts"]);
     expect(outsideWords('from "../../backlog/door.ts"; // backlog/format.ts')).toEqual([]);
   });
 

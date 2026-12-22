@@ -285,6 +285,17 @@ Ask a7 · answered: "Build it as carded"
     expect(given("-brief.md")).toContain("IT-IS-WRONG");
   });
 
+  // RISA-4789: a reviewer answers, its own test run ends, and it answers again.
+  it("given twice with one verdict records the last answer alone", () => {
+    const again = "go\nstill holds up\nfollow-up src/total.txt:1 a long name\n";
+    const text = `go\nholds up\nfollow-up src/total.txt:1 a long name\n${GOALS}${again}${GOALS}`;
+    expect(review(text)).toMatchObject({ result: "passed", note: expect.stringContaining("still holds up") });
+    expect(records()).toHaveLength(1);
+    expect(records()[0]).toMatchObject({ verdict: "go", why: "still holds up" });
+    expect(records()[0].goals).toHaveLength(2);
+    expect(records()[0].findings).toHaveLength(1);
+  });
+
   it("that skips a goal records nothing and names the file", () => {
     const a = review("go\nholds up\ngoal 1 met: src/total.txt:1\n");
     expect(a.result).toBe("not-run");
@@ -361,6 +372,18 @@ describe("a reviewer that gives no verdict", () => {
     expect(a).toMatchObject({ result: "not-run", note: expect.stringMatching(/it was ended/) });
     expect(records()).toEqual([]);
   });
+});
+
+it("the answer reader takes the last of an answer given twice, and refuses two verdicts", () => {
+  expect(readCodeAnswer(`${BLOCKED}\n**blockers**\nstill wrong\nblocker src/a.txt:1 x\n`)).toMatchObject({
+    verdict: "blockers",
+    why: "still wrong",
+    findings: [{ where: "src/a.txt:1" }],
+  });
+  expect(() => readCodeAnswer(`${BLOCKED}go\nfine after all\n`)).toThrow(/different verdicts/);
+  expect(() => readCodeAnswer(`go\nfine\n${BLOCKED}`)).toThrow(/different verdicts/);
+  // A lone word further down opens no answer.
+  expect(readCodeAnswer("go\nfine\nfollow-up src/a.txt:1 x\ngo\n")).toMatchObject({ why: "fine" });
 });
 
 it("the answer reader takes a marked-up verdict, and refuses one with no why", () => {

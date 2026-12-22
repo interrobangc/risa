@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { queueLine } from "./queue.ts";
 import "../test-support/config-fixture.mjs";
+import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
 import { DEFAULT_NAMES, usage } from "../commands/usage.ts";
@@ -48,12 +49,12 @@ beforeAll(() => {
     ["commit.gpgsign", "false"],
   ])
     git(main, "config", k, v);
-  for (const d of ["loops", "backlog"]) {
-    mkdirSync(join(main, d), { recursive: true });
-    const from = join(HERE, "../..", d);
-    for (const f of readdirSync(from).filter(loopsCopyFilter)) copyFileSync(join(from, f), join(main, d, f));
-    if (d === "loops") copyLoopsFolders(join(main, d));
-  }
+  mkdirSync(join(main, "loops"));
+  const from = join(HERE, "..");
+  for (const f of readdirSync(from).filter(loopsCopyFilter))
+    copyFileSync(join(from, f), join(main, "loops", f));
+  copyLoopsFolders(join(main, "loops"));
+  copyBacklog(main);
   mkdirSync(join(main, "plans"));
   writeFileSync(join(main, "plans/backlog.md"), BACKLOG);
   writeFileSync(join(main, ".gitignore"), ".loops/\n");

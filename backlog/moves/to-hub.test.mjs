@@ -3,21 +3,22 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
-import { HubDown, HubOld } from "../loops/store/hub-db.ts";
-import { scaledWait } from "../loops/test-support/test-limits.mjs";
-import { frozenDrift, hashOf } from "./backlog-frozen.ts";
-import { ON_HUB, archiveText, backlogText, snapshotOf, writeBacklog } from "./backlog-home.ts";
-import { toRows } from "./backlog-rows.ts";
+import { FIXTURE_CONFIG } from "../../loops/test-support/config-fixture.mjs";
+import { HubDown, HubOld } from "../../loops/store/hub-db.ts";
+import { scaledWait } from "../../loops/test-support/test-limits.mjs";
+import { frozenDrift, hashOf } from "../backlog-frozen.ts";
+import { ON_HUB, archiveText, backlogText, snapshotOf, writeBacklog } from "../backlog-home.ts";
+import { toRows } from "../backlog-rows.ts";
 import { moveToHub } from "./backlog-to-hub.ts";
-import * as fmt from "./format.ts";
-import { storeFor } from "../loops/store/private-store-write.ts";
+import * as fmt from "../format.ts";
+import { storeFor } from "../../loops/store/private-store-write.ts";
 import {
   ITEM,
   BACKLOG_FILE,
   ARCHIVE_FILE,
   SWITCH,
   OK,
+  releasesOf,
   git,
   texts,
   side,
@@ -82,7 +83,11 @@ describe("moveToHub", () => {
       };
       /** @type {[string, () => any, RegExp][]} */
       const cases = [
-        ["no planning store", () => moveToHub(unplanned, { ...OK, env: envOf() }), /to-store/],
+        [
+          "no planning store",
+          () => moveToHub(unplanned, { releases: releasesOf(), env: envOf() }),
+          /to-store/,
+        ],
         ["no hub", () => move({}, { RISA_HUB_URL: "" }), /no hub configured/],
         ["a hub down", () => move({ hub: down }), /the hub is down/],
         ["a hub without the tables", () => move({ hub: old }), /risa db migrate/],

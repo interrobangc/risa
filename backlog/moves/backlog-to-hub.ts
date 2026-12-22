@@ -28,23 +28,18 @@
 //
 // refreeze writes the frozen files' new hashes into the switch file, after the user has
 // applied by hand what an older release wrote there. It copies nothing.
-import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { planningStore, storeNameOf } from "../loops/config/config.ts";
-import { digestsNow } from "../loops/fleet/fleet-budget.ts";
-import { MACHINE_SUFFIX } from "../loops/fleet/fleet-machine.ts";
-import { versionBelow } from "../loops/store/hub-db.ts";
-import { listRecords } from "../loops/store/hub-records.ts";
-import { runningRelease } from "../loops/landing/pin.ts";
-import { MoveRefused as Refused, confirmMove, importChecked, type Hub } from "./backlog-confirm.ts";
-import { hashOf } from "./backlog-frozen.ts";
-import { hubOf, snapshotOf, switchPath } from "./backlog-home.ts";
-import { normal, type Texts } from "./backlog-rows.ts";
-import { storeFor } from "../loops/store/private-store-write.ts";
+import { planningStore, storeNameOf } from "../../loops/config/config.ts";
+import { versionBelow } from "../../loops/store/hub-db.ts";
+import { MoveRefused as Refused, confirmMove, importChecked, type Hub } from "../backlog-confirm.ts";
+import { hashOf } from "../backlog-frozen.ts";
+import { hubOf, snapshotOf, switchPath } from "../backlog-home.ts";
+import { normal, type Texts } from "../backlog-rows.ts";
+import { storeFor } from "../../loops/store/private-store-write.ts";
 
 /** The tool's folder: an installed release's, or a checkout. */
-const TOOL_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const TOOL_ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 
 type Counts = { items: number; archived: number; topics: number };
 export type MoveResult = { moved: Counts; unchecked: string[] } | { already: true } | { refused: string };
@@ -85,43 +80,25 @@ function releaseRefusal(running: string | null, digest: Record<string, any> | un
   return null;
 }
 
-/**
- * The machines the hub knows (its machine records; the store's files while they live in
- * git), by name.
- */
-function knownMachines(store: ReturnType<typeof storeFor>, env: Record<string, string | undefined>) {
-  const listed = listRecords({
-    store,
-    markerKind: "machines",
-    kind: "machine",
-    env: env as NodeJS.ProcessEnv,
-  });
-  if ("rows" in listed) return listed.rows.map((r) => r.key);
-  return store
-    .names({ fetch: false })
-    .filter((n) => n.endsWith(MACHINE_SUFFIX))
-    .map((n) => n.slice(0, -MACHINE_SUFFIX.length));
+/** What the move asks of other areas, each asked once it is needed (a HubDown from one is the move's refusal). */
+export interface Releases {
+  /** The release this command runs from; null: a checkout. */
+  running(): string | null;
+  /** The projects' digests by name: the machine each project's dispatcher is on, and the release it runs. */
+  digests(): Record<string, any>;
+  /** The names of the machines the hub knows. */
+  machines(): string[];
 }
 
 /**
- * Move CONFIG's (a valid config's) backlog to the hub. Synchronous. `hub` injects the hub
- * (default: hubCall with this machine's hub URL); `running` this command's release (default:
- * landing/pin.ts runningRelease of the tool's folder); `digests` by project (default:
- * fleet-budget.ts digestsNow); `machines` the names the hub knows (default: its machine
- * records).
+ * Move CONFIG's (a valid config's) backlog to the hub. Synchronous. `releases` is what other
+ * areas know; `hub` injects the hub (default: hubCall with this machine's hub URL).
  */
 export function moveToHub(
   config: Record<string, any>,
-  opts: {
-    env?: Record<string, string | undefined>;
-    hub?: Hub;
-    running?: string | null;
-    digests?: Record<string, any>;
-    machines?: string[];
-    now?: number;
-  } = {},
+  opts: { releases: Releases; env?: Record<string, string | undefined>; hub?: Hub; now?: number },
 ): MoveResult {
-  const { env = process.env, now = Date.now() } = opts;
+  const { releases, env = process.env, now = Date.now() } = opts;
   const planning = planningStore(config);
   if (!planning)
     return { refused: "the backlog is not in the inbox store (risa backlog to-store moves it there)" };
@@ -149,12 +126,12 @@ export function moveToHub(
     }
     // HubDown or HubOld before anything else is read.
     call("backlog.state", { project });
-    const running =
-      opts.running === undefined ? runningRelease(TOOL_ROOT, env.HOME || homedir()) : opts.running;
-    const digest = (opts.digests ?? digestsNow({ store, env: env as NodeJS.ProcessEnv }))[project];
+    const running = releases.running();
+    const digest = releases.digests()[project];
     const why = releaseRefusal(running, digest, project);
     if (why) return { refused: why };
-    const unchecked = (opts.machines ?? knownMachines(store, env))
+    const unchecked = releases
+      .machines()
       .filter((m) => m !== digest?.machine)
       .sort();
     let moved: Counts | null = null;

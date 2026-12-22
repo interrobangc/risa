@@ -38,6 +38,7 @@ describe("the plist", () => {
     expect(text).toMatch(/<key>RunAtLoad<\/key>\s*<true\/>/);
     expect(text).toMatch(/<key>StartInterval<\/key>\s*<integer>300<\/integer>/);
     expect(text).toMatch(/<key>LimitLoadToSessionType<\/key>\s*<string>Aqua<\/string>/);
+    expect(text).toMatch(/<key>ProcessType<\/key>\s*<string>Standard<\/string>/);
     expect(text).toMatch(/<key>WorkingDirectory<\/key>\s*<string>\/Users\/someone\/repo<\/string>/);
     expect(pathOf(text)).toBe("/n/bin:/t/bin:/usr/bin");
   });

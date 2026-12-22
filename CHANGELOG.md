@@ -4,6 +4,23 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.36.4
+
+### Other changes
+
+- **Launch agents run at normal priority:** the daemon and its sessions now do too; the `Background` process type had held them at priority 4, 9 to 13 times slower in wall time in a measured loop under load, while `Standard` gives priority 20 and full speed; systemd units set no priority, so Linux needs no change (RISA-4889, RISA-4891)
+- **Backlog inbox and one-time moves reorganized:** they now have folders of their own, `plans-move.ts` moved to planning, and the backlog no longer imports fleet, landing, planning or agent roles modules for them (RISA-4799)
+
+## v0.36.3
+
+### Changes a project may need to act on
+
+- **One rule for Claude's folder:** an older record's session is now seen to resume, and an unreadable record is now reported; A project does nothing. (RISA-4804, RISA-4876)
+
+### Other changes
+
+- **Accounts and logins moved behind providers:** the current account, session folders, links, logins and refusals now belong to providers, the choice of account to scheduling and the front of `risa account` to commands, with no behaviour change; config no longer imports cost, fleet, dispatch or sessions. (RISA-4804)
+
 ## v0.36.2
 
 ### Changes a project may need to act on

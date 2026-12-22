@@ -30,12 +30,19 @@
 // trunk's (a key either side added kept, one a side dropped dropped), each ceiling the
 // lower of the two sides, and stages it. `resolves … ci/test-times.json` exits 0 when
 // both sides' tables parse.
+//
+// `apply` settles loops/checks/context-pairs.json too (RISA-4819, pairs-merge.ts): two topics
+// moving imports conflict there, or merge cleanly to one side's number where both moved a
+// pair. When both sides changed that file, apply writes each pair's number with both sides'
+// changes added up, and stages it. `resolves … loops/checks/context-pairs.json` exits 0 when
+// they add up.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { gitMissingPath, isMain } from "../shared/is-main.mjs";
+import { PAIRS_FILE, rebuildPairs } from "./pairs-merge.ts";
 
 const UNRELEASED = "## Unreleased";
 
@@ -466,6 +473,38 @@ export function timesResolveInMerge(repo: string, trunk: string, branch: string,
   return !!sides && rebuildTimes(sides) !== null;
 }
 
+/**
+ * Mid-merge in DIR: when both sides changed the context pairs and rebuildPairs settles them,
+ * write them and stage them, conflicted or not. Returns whether it did.
+ */
+export function applyPairsInMerge(dir: string, file: string = PAIRS_FILE) {
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-C", dir, ...args], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  try {
+    // Most projects have no such file: asked quietly, before any side is read.
+    if (!git("ls-tree", "--name-only", "MERGE_HEAD", "--", file)) return false;
+    const sides = sidesAt(dir, "MERGE_HEAD", "HEAD", file);
+    if (!sides || sides.branch === sides.base || sides.trunk === sides.base) return false;
+    const text = rebuildPairs(sides);
+    if (text === null) return false;
+    writeFileSync(join(dir, file), text);
+    git("add", "--", file);
+    return true;
+  } catch (e) {
+    console.error(`sync-changelog: settling ${file} failed: ${(e as Error).message}`);
+    return false;
+  }
+}
+
+/** Whether applyPairsInMerge would settle FILE in a merge of TRUNK into BRANCH (revs in REPO). */
+export function pairsResolveInMerge(repo: string, trunk: string, branch: string, file: string = PAIRS_FILE) {
+  const sides = sidesAt(repo, trunk, branch, file);
+  return !!sides && rebuildPairs(sides) !== null;
+}
+
 if (isMain(import.meta.url)) {
   const [cmd, dir, trunk, branch, file] = process.argv.slice(2);
   if (cmd === "resolves" && dir && trunk && branch) {
@@ -474,16 +513,20 @@ if (isMain(import.meta.url)) {
         ? budgetsResolveInMerge(dir, trunk, branch)
         : file === TIMES_FILE
           ? timesResolveInMerge(dir, trunk, branch)
-          : resolvesInMerge(dir, trunk, branch);
+          : file === PAIRS_FILE
+            ? pairsResolveInMerge(dir, trunk, branch)
+            : resolvesInMerge(dir, trunk, branch);
     process.exit(ok ? 0 : 1);
   }
   if (cmd !== "apply" || !dir) {
     console.error(
-      `usage: sync-changelog.ts apply <dir> | resolves <repo> <trunk> <branch> [CHANGELOG.md|${BUDGETS_FILE}|${TIMES_FILE}]`,
+      `usage: sync-changelog.ts apply <dir> | resolves <repo> <trunk> <branch> [CHANGELOG.md|${BUDGETS_FILE}|${TIMES_FILE}|${PAIRS_FILE}]`,
     );
     process.exit(2);
   }
   if (applyInMerge(dir)) console.log("CHANGELOG.md: kept the branch's Unreleased lines under Unreleased");
   if (applyBudgetsInMerge(dir)) console.log(`${BUDGETS_FILE}: kept each doc's higher budget from both sides`);
   if (applyTimesInMerge(dir)) console.log(`${TIMES_FILE}: kept both sides' rows and the lower ceilings`);
+  if (applyPairsInMerge(dir))
+    console.log(`${PAIRS_FILE}: added up both sides' changes to each pair's number`);
 }

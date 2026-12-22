@@ -5,12 +5,13 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
+import { removeTemp, tempDir } from "../../loops/test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
-import { ghTarget, withInbox, withoutTrunkInbox } from "./inbox-move.ts";
+import { FIXTURE_CONFIG } from "../../loops/test-support/config-fixture.mjs";
+import { ghTarget } from "../../loops/config/repo-visibility.ts";
+import { withInbox, withoutTrunkInbox } from "./inbox-move.ts";
 
-const BACKLOG = new URL("../loops/commands/backlog-front.ts", import.meta.url).pathname;
+const BACKLOG = new URL("../../loops/commands/backlog-front.ts", import.meta.url).pathname;
 const INBOX_REL = "plans/inbox.md";
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",

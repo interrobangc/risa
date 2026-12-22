@@ -15,7 +15,7 @@ The page accepted by rewrite-review on 2026-12-22 under the user's delegation (R
 - **Notices** a caller must send, each with an id, and the word that they were told.
 - **Questions of a row, an item or a path:** is it finished, is it held and why, is it a checkpoint, its flags, the ids in a commit's subject, whether a path is one of the backlog's, which home a project is on.
 - **The reads a caller makes in its own process,** as the command would: the dispatcher tick's, a slice start's, the topics' rows, and a close-out's with its sweep.
-- **The command,** the same door for other processes: `risa backlog`, with `--json`. A front runs it, `loops/commands/backlog-front.ts`, and hands in which topics have a plan and the words of other areas.
+- **The command,** the same door for other processes: `risa backlog`, with `--json`. A front runs it, `loops/commands/backlog-front.ts`, and hands in which topics have a plan, which release each machine runs (for `to-hub`) and the words of other areas. `to-store` is such a word: the backlog gives it its own half of the move, and it moves the plans too.
 
 Other code gets parsed items and rows, never the text. Every call is handed its config. `door.ts` loads with `require()`, so nothing it reaches has a top-level await, and what is large or reads the project's config as it loads is loaded on a call.
 
@@ -33,7 +33,7 @@ Each rule prevents a mistake already made once.
 
 ## How to abstract here
 
-A fact of another area is a value the caller hands in: the states of what is waited for, the topics that have a plan, the area map, who claims a project. A command that needs one and wasn't given it refuses; it never guesses: `backlog.mjs` run by itself gives no topic's state where the plans are in the store. When a builder feels the urge to read another area, that's the signal to add a value to hand in instead.
+A fact of another area is a value the caller hands in: the states of what is waited for, the topics that have a plan, the area map, who claims a topic, which release a machine runs. A command that needs one and wasn't given it refuses; it never guesses: `backlog.mjs` run by itself gives no topic's state where the plans are in the store. When a builder feels the urge to read another area, that's the signal to add a value to hand in instead.
 
 ## Three homes, one write path
 
@@ -56,7 +56,7 @@ A project's backlog is in the hub, in the private git store, or in files on its 
 
 ## Modules
 
-`door.ts` is what others import; `reads.ts`, the parsed reads; `questions.ts`, what is asked of a row or an item with no config. Then the command, items, topics, inbox, storage (the homes, the write path, the filing queue), the hub module and the moves. They are rebuilt one at a time (RISA-4799); until then this folder also holds what the section above gives to others.
+`door.ts` is what others import; `reads.ts`, the parsed reads; `questions.ts`, what is asked of a row or an item with no config. `inbox/` holds the inbox: its format, its edits, the merge a sync runs, the writer to the trunk and the store's own command. `moves/` holds the one-time moves. Then the command, items, topics, storage (the homes, the write path, the filing queue) and the hub module. They are rebuilt one at a time (RISA-4799); until then this folder also holds what the section above gives to others.
 
 ## Imports
 

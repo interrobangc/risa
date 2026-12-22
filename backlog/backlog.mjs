@@ -48,9 +48,9 @@
 //   backlog inbox to-repo <git url>     move the trunk inbox to a private inbox store (gh must say
 //                                            private): its unfiled lines into <name>.md there, then
 //                                            one commit on origin/dev sets `inbox` and removes the
-//                                            trunk inbox (backlog/inbox-move.ts); refused once set
+//                                            trunk inbox (backlog/moves/inbox-move.ts); refused once set
 //
-// The inbox commands write through the origin writer (backlog/origin.ts):
+// The inbox commands write through the origin writer (backlog/inbox/origin.ts):
 // a commit built on origin/dev's tip, changing only the inbox, pushed without
 // force (retried on a new tip, five tries), touching no working tree, index or
 // HEAD; unpushed backlog commits of local dev go first. Then the pickup, best
@@ -58,7 +58,7 @@
 // skips the pickup (tests).
 //
 // With the config's `inbox` group (an inbox store, loops/store/private-store-write.ts), the inbox
-// commands and the list act on the project's store file instead (backlog/inbox-commands.ts):
+// commands and the list act on the project's store file instead (backlog/inbox/inbox-commands.ts):
 // same arguments, refusals and look-alike stop, one store commit each ("on <repo> <file>
 // as <sha>"), no trunk commit and no pickup. `ingest` files the store file's new lines
 // (each item's inbox note ends with the line's key, `(inbox key <hex>)`; a key already
@@ -91,13 +91,13 @@
 //   backlog to-store                   move the trunk's backlog, archive and plans to the inbox store
 //                                            (gh must say private; the store holds neither yet):
 //                                            one store commit, then one commit on origin/dev sets
-//                                            inbox.planning and removes both (backlog/backlog-move.ts);
+//                                            inbox.planning and removes both (backlog/moves/backlog-move.ts);
 //                                            then the plans of every topic not running or being
-//                                            planned (backlog/plans-move.ts), one store and one trunk
+//                                            planned (loops/planning/plans-move.ts), one store and one trunk
 //                                            commit. With inbox.planning already set, the plans only.
 //   backlog to-hub [--refreeze]        move the store's backlog and archive to the hub, once per project:
 //                                            copied, read back and compared byte for byte, then the switch
-//                                            file beside them (backlog/backlog-to-hub.ts); the git files
+//                                            file beside them (backlog/moves/backlog-to-hub.ts); the git files
 //                                            stay, frozen. Refused (exit 1) without a hub, the hub down or
 //                                            old, from a checkout, or while the project's dispatcher runs an
 //                                            older release; --refreeze records the frozen files' new hashes

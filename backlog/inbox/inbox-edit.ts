@@ -6,7 +6,7 @@
 // with no section gets one at the end of the file. A bullet is found by its
 // words: the folded words are a part of its text (tag left out), and when
 // several bullets hold them, the one whose whole text they are wins.
-import { BacklogError, IDS, checkType } from "./format.ts";
+import { BacklogError, IDS, checkType } from "../format.ts";
 import { parseInbox, similarLine, typeForHeading } from "./inbox-format.ts";
 import type { similarItems } from "./inbox-format.ts";
 

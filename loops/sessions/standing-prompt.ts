@@ -173,7 +173,7 @@ async function inboxFacts(g: Gathering): Promise<PromptFacts["inbox"]["inbox"]> 
   const { env, main, project } = g;
   const store: string | undefined = project.config.inbox?.repo;
   if (!store) return { command: inMain(project.config.tool.backlog, main) };
-  const script = join(toolDir(env), "backlog/inbox-store-cli.ts");
+  const script = join(toolDir(env), "backlog/inbox/inbox-store-cli.ts");
   const listed = await outputOf("the inbox store", script, ["projects"], { env, says: true });
   if (listed === null) throw new PromptRefusal("inbox couldn't list the inbox store's projects");
   const projects = listed.split("\n").flatMap((line) => {

@@ -19,13 +19,13 @@
 import { execFileSync } from "node:child_process";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import * as amend from "./amend.ts";
-import * as fmt from "./format.ts";
-import * as inboxFmt from "./inbox-format.ts";
-import * as edits from "./inbox-edit.ts";
-import { pushBacklogAhead } from "./origin.ts";
-import { storeFor } from "../loops/store/private-store-write.ts";
-import { gh } from "../loops/config/host.ts";
+import * as amend from "../amend.ts";
+import * as fmt from "../format.ts";
+import * as inboxFmt from "../inbox/inbox-format.ts";
+import * as edits from "../inbox/inbox-edit.ts";
+import { pushBacklogAhead } from "../inbox/origin.ts";
+import { storeFor } from "../../loops/store/private-store-write.ts";
+import { notPrivate } from "../../loops/config/repo-visibility.ts";
 
 /** Pushes tried before the move gives up. */
 export const TRIES = 5;
@@ -54,16 +54,6 @@ type Move = {
 };
 
 /**
- * What gh is asked about: an SSH URL as its https form, an https one without its
- * .git, else the URL as given.
- */
-export const ghTarget = (url: string) => {
-  const ssh = /^(?:ssh:\/\/)?[^@/]+@([^:/]+)[:/](.+?)(?:\.git)?\/?$/.exec(url);
-  if (ssh) return `https://${ssh[1]}/${ssh[2]}`;
-  return /^https?:\/\//.test(url) ? url.replace(/\.git\/?$/, "") : url;
-};
-
-/**
  * Move the project's trunk inbox to the store at URL. Returns the lines to print;
  * a refusal throws a BacklogError, having written nothing.
  */
@@ -72,18 +62,8 @@ export function moveToRepo(url: string, o: Move): string[] {
   if (!url?.trim()) throw new fmt.BacklogError("usage: inbox to-repo <git url>");
   if (o.hasInbox)
     throw new fmt.BacklogError(`${o.configRel} already has an inbox group: its inbox is in a store`);
-  const view = gh(["repo", "view", ghTarget(url), "--json", "visibility"]);
-  if (!view.ok) throw new fmt.BacklogError(`gh can't find ${url} (or isn't signed in); nothing was written`);
-  let visibility = "";
-  try {
-    visibility = String(JSON.parse(view.out).visibility ?? "");
-  } catch {
-    // an answer gh never gives: not private
-  }
-  if (visibility.toUpperCase() !== "PRIVATE")
-    throw new fmt.BacklogError(
-      `${url} is ${visibility.toLowerCase() || "not known to be private"}: an inbox store must be a private repo; nothing was written`,
-    );
+  const why = notPrivate(url, "an inbox store");
+  if (why) throw new fmt.BacklogError(why);
 
   const git = (args: string[], x: { input?: string; env?: Record<string, string> } = {}) =>
     execFileSync("git", ["-C", o.main, ...args], {

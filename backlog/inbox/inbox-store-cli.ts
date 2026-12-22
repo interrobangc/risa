@@ -1,8 +1,8 @@
 // The store CLI (the inbox session's entry point), run by path; under node_modules the ts hook
 // in NODE_OPTIONS (bin/risa, loops/shared/lib.sh) lets Node run it.
 //
-//   node <tool>/backlog/inbox-store-cli.ts <add|edit|move|remove|list> --project <name> …
-//   node <tool>/backlog/inbox-store-cli.ts projects [--no-fetch]
+//   node <tool>/backlog/inbox/inbox-store-cli.ts <add|edit|move|remove|list> --project <name> …
+//   node <tool>/backlog/inbox/inbox-store-cli.ts projects [--no-fetch]
 //
 // `projects` prints storeProjectList's, one a line: the name `--project` takes, its
 // config's name and its main checkout, tab-separated (the last two empty for a store
@@ -17,19 +17,19 @@
 // else the tool's own config is read and only the store's lines are compared.
 // Arguments after the verb are `backlog inbox`'s; exit 3 on a look-alike, 1 on a refusal.
 import { userInfo } from "node:os";
-import { MachineConfigError } from "../loops/config/machine.ts";
-import { isMain } from "../loops/shared/is-main.mjs";
-import { NAME, StoreError } from "../loops/store/private-store-read.ts";
+import { MachineConfigError } from "../../loops/config/machine.ts";
+import { isMain } from "../../loops/shared/is-main.mjs";
+import { NAME, StoreError } from "../../loops/store/private-store-read.ts";
 import {
   findStoreRepo,
   storeFor,
   storeProjectList,
   storeProjects,
-} from "../loops/store/private-store-write.ts";
+} from "../../loops/store/private-store-write.ts";
 
 async function cli(argv: string[]): Promise<void> {
   // Loaded first, as the static import was: before RISA_CONFIG names a project's config.
-  const { archiveText, backlogText } = await import("./backlog-home.ts");
+  const { archiveText, backlogText } = await import("../backlog-home.ts");
   const [verb, ...rest] = argv;
   if (verb === "projects") {
     const bad = rest.find((a) => a !== "--no-fetch");
@@ -65,7 +65,7 @@ async function cli(argv: string[]): Promise<void> {
   const project = storeProjects().find((p) => p.repo === repo && p.file === file) ?? null;
   // format.ts reads a project config as it loads: the project's own when it is here.
   if (project) process.env.RISA_CONFIG = project.configPath;
-  const fmt = await import("./format.ts");
+  const fmt = await import("../format.ts");
   const { storeInbox } = await import("./inbox-commands.ts");
   const { LookAlikeStop, lookAlikeLine } = await import("./inbox-edit.ts");
   /** The project's backlog and archive items, from where its backlog lives (backlog-home.ts). */

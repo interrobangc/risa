@@ -17,4 +17,4 @@ Plans (`backlog/PAGE.md`, RISA-4799), moved as they were:
 - `plan-home.ts`: a plan's home, the private store or the repo, and which topics have one there. `plan-copy.ts`: its copy in a worktree. `plan-sync.ts`: a branch's plan files through a sync, run by path.
 - `status-trim.ts`: the trim of a plan's _Status_, which reads the same columns.
 - `risa backlog plans` stays a word: `loops/commands/backlog-front.ts` runs it.
-- Still to come: the plans' half of the one-time move to the store.
+- `plans-move.ts`: the plans' half of the one-time move to the store (`risa backlog to-store`), and which topics are too busy to move. `loops/commands/backlog-moves.ts` joins it to the backlog's half and hands in who claims a topic. It goes when every project is on the hub.
