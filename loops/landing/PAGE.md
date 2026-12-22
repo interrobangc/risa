@@ -13,3 +13,12 @@ A stub (RISA-4782): what this area is and what it must never know, written befor
 ## Receiving from jobs
 
 The `commit:` and `review:` wait conditions, as check commands landing owns. Arrived: `wait-check.ts`, their readers moved as they were.
+
+## Receiving from queueing
+
+What queueing must never know about a landing (`loops/queueing/PAGE.md`, RISA-4798). Not here yet; each arrives as queueing lets go of it:
+
+- The landing line's command, and which project it is for.
+- Whether the line is live, and how its store is called.
+- Who may ask for a hot place.
+- The words of the note when an entry overstays or drops out, and who gets it: a writer landing hands in, which runs in the line's own hub transaction.

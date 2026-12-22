@@ -12,3 +12,13 @@ A stub (RISA-4782): what this area is and what it must never know, written befor
 ## Receiving from jobs
 
 The `ci:` wait condition, as a check command: reading a CI run's result is evidence. Arrived: `ci/wait-check.ts`, its reader moved as it was.
+
+## Receiving from queueing
+
+What queueing must never know about a test or a check (`loops/queueing/PAGE.md`, RISA-4798). Not here yet; each arrives as queueing lets go of it:
+
+- What a run recorded for a worktree, and a hold's usual seconds, as commands queueing runs: reading the result logs is testing's.
+- The small-check rule and the durations table it reads, so that a caller of the load gate hands in "small" and "expected".
+- The test workers' share of the machine.
+- A check's own gate: when it asks the load gate, and what it records of the wait.
+- The declaration of the kinds `check` and `browser`: their slots, waiting times and usual holds, in a data file beside its code.

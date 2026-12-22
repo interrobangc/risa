@@ -1,0 +1,89 @@
+# Queueing
+
+The page accepted by rewrite-review on 2026-12-22 under the user's delegation (RISA-4798). Every change here is read against it.
+
+**What it is:** queueing gives each taker its turn at a limited resource the caller declares, and knows nothing of what is done in the turn. It keeps who holds, who waits and in what order, and takes a turn back from a dead holder.
+
+**Its door** (the only thing other code or projects may use):
+
+- **Leases:** take, release and give; list (holders and waiters, as records) and drop-stale; wait, for a worktree's turn to end.
+- **The landing line:** enter, hold, place, commit, keep, leave and list, with its hub operations.
+- **The load gate:** busy, and the wait for it.
+- **The lease commands,** the same door for other processes: `risa lease` and `loops/lease.sh`, whose path, words and `lease <N> <dir>` line projects rely on.
+- **Exit 75** on a refused turn, and on nothing else.
+- **The env contract,** below.
+
+## What it must never know
+
+Each rule prevents a mistake already made once.
+
+- What a test, a suite or a check costs or is: the caller hands in "expected" and "small". _Mistake: the gate called a check with no test files small though it still ran lint and types (RISA-2762)._
+- Another domain's result logs. _Mistakes: a typecheck with no time in the check log made every wait behind it unknown (RISA-4218); `lease wait` printed an older browser run's result (RISA-2000)._
+- What a kind is for: no `kind == check` in the core; per-kind numbers are declared by the kind's owner.
+- Who is told when the line changes; which project is which (fleet's).
+
+**Others must never:** read queue files. _Mistakes: machine-busy missed slots 4 and 5 (RISA-1873); `bye` kept its own copy of the liveness rule (RISA-1558)._
+
+## How to abstract here
+
+Leases and the landing line are two declarations on one core. A declaration says:
+
+- who may have a turn now, given the holders;
+- the key the waiters are ordered by;
+- how a holder is known to be alive;
+- where the state is kept: leases in folders on disk, the line in the hub;
+- whether a place can still be lost until it is committed;
+- what happens at the time limit: refuse, or go ahead.
+
+When a builder feels the urge to teach the core about a new resource, that's the signal to add to its declaration instead.
+
+## Extension points
+
+By the patterns in `docs/extension-patterns.md`:
+
+- **Data file:** a kind of lease is declared in a file its owner keeps, which the lease command names to queueing: slots, extra slots and when they open, waiting time, usual hold, old folder and folder override. An undeclared kind has 1 slot and waits up to 1200 s.
+- **Command hooks:** a kind may name commands of its owner's: what a run recorded, the usual seconds of a hold, and the mark a later reading starts from. Queueing runs them and passes on their words and exit.
+- **Handed in by landing:** the project, whether the line is live, how to call the store, who may ask for a hot place, and the writer of the note, which runs in the line's own hub transaction, so no note is lost.
+
+## Env contract
+
+These names stay as they are: projects, CI and scripts set them.
+
+- **Any lease:** `RISA_LEASES` (`off` takes nothing), `RISA_LEASE_ROOT`, `RISA_LEASE_POLL`, `RISA_LEASE_PRIORITY`, `RISA_LEASE_EXPECT`, `RISA_LEASE_NO_TESTS`, `RISA_LEASE_SHORT`, `RISA_LEASE_PASS`, `RISA_LEASE_REESTIMATE`, `RISA_LEASE_KILL_WAIT`.
+- **One kind:** `RISA_<KIND>_SLOTS`, `RISA_<KIND>_SHORT_SLOTS`, `RISA_<KIND>_WAIT`, `RISA_<KIND>_POLL` and `RISA_<KIND>_EXPECT`, which beat its declaration; and those only one kind has, which its declaration names: `RISA_CHECK_SLOTS_MAX`, `RISA_BROWSER_LEASES`, `RISA_BROWSER_OLD_LEASES`.
+- **A quiet run:** `RISA_LEASE_QUIET_LOAD`, `RISA_LEASE_QUIET_NEAR`, `RISA_LEASE_QUIET_MAX`, `RISA_LEASE_QUIET_LOOK`, `RISA_LEASE_QUIET_RUN`.
+- **Handed to the command that has the turn:** `RISA_LEASE_HELD`, `RISA_LEASE_QUEUED`, `RISA_FREE_CORES`, and in a quiet run `RISA_QUIET` and `RISA_QUIET_LOAD`.
+- **The load gate:** `RISA_LOAD_GATE`, `RISA_LOAD_BUSY`, `RISA_LOAD_LANE`, `RISA_LOAD_WAIT`, `RISA_LOAD_POLL`, `RISA_LOAD_TREND`.
+- **The landing line:** `RISA_LAND_QUEUE_CAP`, `RISA_LAND_QUEUE_KEEP`, `RISA_LAND_QUEUE_POLL`.
+- **Tests only:** `RISA_LEASE_LOAD`, `RISA_LEASE_LOAD_FILE`, `RISA_LEASE_CORES`, `RISA_LEASE_TEST_PAUSE`, `RISA_LOAD_FILE`, `RISA_LAND_QUEUE_FILE`.
+- **Read by the thin `loops/lease.sh` alone:** `RISA_CHECK_STATE`, from which it works out the file a waiter beats to. The core knows only a file.
+
+## Kept on purpose
+
+- Leases reach one repo's worktrees, not the machine. Changing that is the user's.
+- A lease's files keep their format, folder names, mutex names and 30 s rule: a worktree on an older release shares them, and Caretook writes one by hand.
+- Node runs only while a take waits, or for one short act, never while a command runs: a waiting Node holds 40 to 70 MB.
+
+## Not queueing's
+
+- Stack slots: build's.
+- The slice budget: scheduling's.
+- The load reading itself: the shared helpers'.
+- The check log, the small-check rule, the test workers' share and a check's own gate: testing's.
+- The line's command, the note's words and who gets it: landing's.
+
+## Modules
+
+The core, leases, the landing line and the load gate. They move into this folder one at a time (RISA-4798). None is here yet: leases are in `loops/lease.sh` and `loops/lease-run.sh`, the line in `loops/landing/land-queue*.ts` and `loops/store/hub-ops.ts`, the load gate in `loops/dispatch/load-gate.ts` and `loops/shared/lib.sh`.
+
+## Imports
+
+Queueing imports only the base: the shared helpers, and the store's database module. Other code imports only its door.
+
+## What keeps this page true
+
+`seal.json` and `page.test.mjs` in this folder, which come with the door:
+
+- **The door's names:** it exports only the listed ones.
+- **The imports:** none but the base, and none past the door.
+- **The words:** no module names a kind as a value, a result log, or who is told.
