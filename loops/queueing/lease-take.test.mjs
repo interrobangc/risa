@@ -36,6 +36,9 @@ const left = (kind) => {
   return inside.flatMap((n) => (n.startsWith(".") ? readdirSync(join(at, n)).map((m) => `${n}/${m}`) : [n]));
 };
 
+/** The process taking for holder PID. @param {number | undefined} pid */
+const takerOf = (pid) => Number(runGroup("pgrep", ["-P", String(pid)], { encoding: "utf8" }).stdout.trim());
+
 describe("a take that waits", SLOW, () => {
   /** @type {string} */
   let shims;
@@ -107,9 +110,6 @@ describe("a take that waits", SLOW, () => {
     expect(left("cost")).toEqual([]);
   });
 
-  /** The process taking for holder PID. @param {number | undefined} pid */
-  const takerOf = (pid) => Number(runGroup("pgrep", ["-P", String(pid)], { encoding: "utf8" }).stdout.trim());
-
   it("leaves no mark and no process when its caller is stopped, or killed outright", async () => {
     const h = await hold("ended", "holder");
     for (const [signal, exit] of /** @type {const} */ ([
@@ -157,6 +157,51 @@ describe("a take that waits", SLOW, () => {
   });
 });
 
+describe("a take whose Node was killed", SLOW, () => {
+  it("leaves its holder nothing it had since it began, and all from before", async () => {
+    const h = await hold("killed", "holder");
+    const w = start(["take", "killed", "--pid", String(process.pid)]);
+    await until(() => w.err.includes("waiting"));
+    // The slot its Node had when it was killed, before it could say so; and one the process had already.
+    const now = Math.floor(Date.now() / 1000);
+    for (const [n, started] of [
+      ["2", now + 1],
+      ["3", now - 600],
+    ]) {
+      mkdirSync(dir("killed", Number(n)));
+      const record = `kind=killed\nworktree=w\ncheck=c\npid=${process.pid}\nstarted=${started}\n`;
+      writeFileSync(join(dir("killed", Number(n)), "name"), record);
+    }
+    process.kill(takerOf(w.child.pid), "SIGKILL");
+    expect(await w.exit).toBe(1);
+    expect(left("killed").sort()).toEqual(["1", "3"]);
+    h.child.stdin.end();
+    await h.exit;
+  });
+
+  it("keeps a lease whose label can't be written, and says nothing of another taker", () => {
+    const broken = join(root, "broken-label");
+    mkdirSync(broken);
+    writeFileSync(join(broken, "node"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    const script = `source "$1"; lease_say=echo; lease_take label one || exit; was=$PATH
+      PATH=$2:$PATH; lease_write two; echo "rc $? path $lease_path"; PATH=$was; lease_release`;
+    const sh = new URL("../lease.sh", import.meta.url).pathname;
+    const r = runGroup("bash", ["-c", script, "label", sh, broken], { env, encoding: "utf8" });
+    expect(r.stdout).toContain(`rc 0 path ${dir("label", 1)}\nReleased label lease 1.`);
+    expect(left("label")).toEqual([]);
+  });
+
+  it("has a quiet run's wait end with the shell that waits for it", async () => {
+    const run = new URL("../lease-run.sh", import.meta.url).pathname;
+    const w = start(["run", "--quiet", "--", "true"], { RISA_LEASE_LOAD: "50" }, run);
+    await until(() => existsSync(join(dir("check", 1), "name")));
+    const node = takerOf(w.child.pid);
+    w.child.kill("SIGKILL");
+    await until(() => !alive(node));
+    expect(left("check")).toEqual([]);
+  });
+});
+
 describe("a kind's numbers", SLOW, () => {
   it("are its owner's, by a declaration of its own; one nobody declared has a slot", () => {
     const own = join(root, "own");
@@ -183,6 +228,13 @@ describe("a kind's numbers", SLOW, () => {
     };
     expect([take("mill"), take("mill"), take("mill")].map((r) => r.status)).toEqual([0, 0, 75]);
     expect(readFileSync(join(own, "leases/mill/1/name"), "utf8")).toMatch(/^from=41$/m);
+    // A command of the owner's that breaks costs a wait its estimate, not its turn.
+    writeFileSync(join(own, "breaks.mjs"), 'process.kill(process.pid, "SIGKILL");\n');
+    writeFileSync(kinds, JSON.stringify({ mill: { slots: 2, usual: ["breaks.mjs"] } }));
+    const waited = take("mill", "--wait", "1");
+    expect(waited.status).toBe(75);
+    expect(waited.stderr).toMatch(/the usual times aren't known: .*ended by SIGKILL/);
+    expect(waited.stderr).toContain("Expected wait: unknown");
     expect([take("loom"), take("loom", "--wait", "0")].map((r) => r.status)).toEqual([0, 75]);
   });
 

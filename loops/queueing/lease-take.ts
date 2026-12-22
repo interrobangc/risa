@@ -309,7 +309,7 @@ export async function takeLease(
         ...{ passSecs: want.passSecs, expectSecs: taker.expectSecs },
         ...{ loadFull: loadRunsFull(leases, slots.shared), now: Date.now() },
       },
-      usual: (unsaid) => usualSecs(kinds, declared, unsaid),
+      usual: (unsaid) => usualSecs(kinds, declared, unsaid, say),
     });
     say([...lines, line].join("\n"));
     estimated = secs;

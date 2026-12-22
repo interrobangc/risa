@@ -294,9 +294,6 @@ cleanup() {
   # trap with neither recorded, and the check would outlive it with its output
   # filter (B-704).
   for c in $(pgrep -P $$ 2>/dev/null); do kill_tree "$c" TERM; done
-  # The start's record first: left, lease_release reads it as a lease given away and
-  # keeps one a signal caught mid-take, before its name file (RISA-2000).
-  lease_unleased_drop
   lease_release
 }
 # done_with RC → release the lease, then exit with RC.
@@ -312,7 +309,7 @@ lease_say=vsay
 write_lease() { lease_write "$1"; }
 acquire() {
   lease_worktree=$here
-  lease_take browser "$1" "$wait_max" || exit 75
+  lease_take browser "$1" "$wait_max" || exit # 75 refused, 1 a take that broke
   lease_unleased_drop # only now: the worktree is covered at every moment (RISA-2000)
 }
 

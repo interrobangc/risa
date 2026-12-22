@@ -36,11 +36,21 @@ export function markNow(kinds: string, mark: OwnerCommand): number {
   return Number(out);
 }
 
-/** What the owner of KINDS' KIND says the usual seconds of each of LEASES are, by its label; null for one it doesn't know. */
-export function usualSecs(kinds: string, kind: Kind, leases: Lease[]): (number | null)[] {
+/** What the owner of KINDS' KIND says the usual seconds of each of LEASES are, by its label; null for one it doesn't know, and for all when its command broke, which SAY is told: a wait goes on without its estimate. */
+export function usualSecs(
+  kinds: string,
+  kind: Kind,
+  leases: Lease[],
+  say: (line: string) => void,
+): (number | null)[] {
   if (!kind.usual) return leases.map(() => null);
   // "--": a label is the taker's own words, and never an option.
-  const { out, code } = askOwner(kinds, kind.usual, ["--", ...leases.map((l) => l.label)]);
-  const lines = code === 0 ? out.split("\n") : [];
+  let lines: string[] = [];
+  try {
+    const { out, code } = askOwner(kinds, kind.usual, ["--", ...leases.map((l) => l.label)]);
+    if (code === 0) lines = out.split("\n");
+  } catch (e) {
+    say(`lease: the usual times aren't known: ${(e as Error).message}`);
+  }
   return leases.map((_, i) => (/^\d+$/.test(lines[i] ?? "") ? Number(lines[i]) : null));
 }

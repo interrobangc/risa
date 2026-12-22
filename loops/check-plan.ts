@@ -169,6 +169,9 @@ const CORE_HARNESS = [
   "loops/shared/lib.sh",
   "loops/lease.sh",
   "loops/queueing/core.ts",
+  "loops/queueing/estimate.ts",
+  "loops/queueing/holder-lines.ts",
+  "loops/queueing/kinds.ts",
   "loops/queueing/lease-admit.ts",
   "loops/queueing/lease-files.ts",
   "loops/queueing/lease-marks.ts",
@@ -179,6 +182,7 @@ const CORE_HARNESS = [
   "loops/queueing/load-gate.sh",
   "loops/queueing/load-gate.ts",
   "loops/queueing/load-reading.ts",
+  "loops/queueing/owner-command.ts",
 ];
 
 /** Where a changed file no import reaches (a shell script, data) is found by its tests' text. */

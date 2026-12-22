@@ -8,13 +8,13 @@
 //   node loops/queueing/lease.ts quiet KIND <who> <take>
 //     the same for a quiet run: its mark first, then the take, then the wait for a quiet machine; adds
 //     load (what it starts at) and quiet=1 or 0. --off: no lease, the wait alone
-//   node loops/queueing/lease.ts release KIND [N] --pid P [--marks]
-//     lets go of P's lease N, or of all it has or joined; --marks: and its marks beside them.
+//   node loops/queueing/lease.ts release KIND [N] --pid P [--since MS] [--marks]
+//     lets go of P's lease N, or of all it has or joined (since MS); --marks: and its marks beside them.
 //     Prints a line for each it let go of
 //   node loops/queueing/lease.ts give KIND N --pid P
 //     lets go of P's lease N while P runs on, recorded as running without one. Exit 1: not P's
 //   node loops/queueing/lease.ts mark KIND <who> --why W      P runs without a lease; prints the mark's folder
-//   node loops/queueing/lease.ts label KIND N <who>           P's lease N is for LABEL now. Exit 1: not P's
+//   node loops/queueing/lease.ts label KIND N <who>           P's lease N is for LABEL now. Exit 3: not P's
 //   node loops/queueing/lease.ts slots KIND                   how many shared slots it has
 //   node loops/queueing/lease.ts holders [KIND…]
 //     each kind's count, then who holds each of its leases (default: every kind)
@@ -29,6 +29,7 @@ import { join } from "node:path";
 import { setTimeout as sleepFor } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { isMain } from "../shared/is-main.mjs";
+import { processLive } from "../shared/live.ts";
 import { holderLines } from "./holder-lines.ts";
 import { kindDirs, kindPollMs, kindSlots, readKinds } from "./kinds.ts";
 import { freeCores, readMachine } from "./lease-admit.ts";
@@ -116,8 +117,9 @@ async function main(args: string[]): Promise<number> {
   /** Lets go of the lease in slot N, saying what came of it; it goes even if its group's mutex can't be had. */
   const release = (n: string) => {
     const path = join(dir, n);
-    const joined = readFields(join(path, "joined", String(pid))) !== null;
-    if (!joined && numberOf(readFields(path)?.pid) !== pid) return;
+    const held = readFields(path);
+    const own = numberOf(held?.pid) === pid ? held : readFields(join(path, "joined", String(pid)));
+    if (!own || (o.since && Number(own.started) < Math.floor(Number(o.since) / 1000))) return;
     const went = letGo({ path, pid }, { busy: "go" });
     if (went === "handed") console.log(`Handed ${kind} lease ${n} to a taker that joined it.`);
     else if (went === "removed") console.log(`Released ${kind} lease ${n}.`);
@@ -147,7 +149,7 @@ async function main(args: string[]): Promise<number> {
     const path = join(dir, slot ?? "");
     const was = readFields(path);
     if (!slot || o.label === undefined) throw new Error(USAGE);
-    return was && writeHolder(path, pid, recordText({ ...was, check: o.label })) ? 0 : 1;
+    return was && writeHolder(path, pid, recordText({ ...was, check: o.label })) ? 0 : 3;
   }
 
   if (!o.worktree || o.label === undefined) throw new Error(USAGE);
@@ -169,6 +171,7 @@ async function main(args: string[]): Promise<number> {
     const bounds = command === "quiet" ? quietBounds(env, readMachine(env).cores) : null;
     if (bounds) want.quiet = markQuiet({ ...who, root, kinds, kind }, bounds.near);
     let path = "";
+    let ready = false; // its mark stays for its command, and goes with any other end
     try {
       const taken = o.off ? null : await takeLease(want, stopped);
       if (!taken && !o.off) return REFUSED;
@@ -185,17 +188,21 @@ async function main(args: string[]): Promise<number> {
         ...{ kind, bounds, cores: readMachine(env).cores, since: want.since, pollMs: kindPollMs(kind) },
         readLoad: () => readMachine(env).load,
         holders: () => otherHolders(root, kinds, path),
-        sleep: (ms) => sleepFor(ms, undefined, { signal: stopped }),
+        sleep: async (ms) => {
+          await sleepFor(ms, undefined, { signal: stopped });
+          if (!processLive(want.parent)) throw new Error("the process the take was for is gone");
+        },
       });
       // From here to its end its hold stands whatever the load: its own work raises it.
       writeFileSync(join(want.quiet!, "running"), "");
       answer({ load, quiet: quiet ? 1 : 0, cores: freeCores(readMachine(env)) });
+      ready = true;
       return 0;
     } catch (e) {
       if (path) letGo({ path, pid }, { busy: "go" });
       throw e;
     } finally {
-      if (want.quiet && !path && !o.off) rmSync(want.quiet, { recursive: true, force: true });
+      if (want.quiet && !ready) rmSync(want.quiet, { recursive: true, force: true });
     }
   });
 }

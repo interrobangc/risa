@@ -43,7 +43,7 @@ const running = (pid) => {
   return stat !== "" && !stat.startsWith("Z");
 };
 
-const SLOW = { timeout: 30_000 };
+const SLOW = { timeout: scaledWait(30_000) };
 
 describe("risa lease run", SLOW, () => {
   it("runs the script under a check lease with the free cores, then releases it", () => {

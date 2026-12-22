@@ -80,9 +80,10 @@ lease_unleased=""
 # lease-run.sh's: 1 for a load run, and 1 for a quiet one; what its take answers.
 lease_load_run="" lease_quiet="" lease_cores="" lease_quiet_load="" lease_quiet_ok=""
 
-# queueing's process: the one a take waits on, 1 when one ended without tidying up, and
-# the folder of a newer Node than the PATH's, once one was needed.
-lease_child="" lease_left="" lease_node_dir=""
+# queueing's process: the one a take waits on, 1 from its start until its answer is read or
+# its turn refused, 1 while its answer is open to read, when the take began, and the folder of a
+# newer Node than the PATH's, once one was needed.
+lease_child="" lease_left="" lease_answering="" lease_since="" lease_node_dir=""
 # Imports the module only on a Node that strips types: an older one ends with
 # $ts_node_old and says nothing, and is never taken for a refused turn or a failed one.
 lease_node_code='import { pathToFileURL as at } from "node:url";
@@ -201,6 +202,7 @@ lease_take() {
   # need a reader, and bash runs no trap while it reads.
   f=$(mktemp "${TMPDIR:-/tmp}/lease-take.XXXXXX") || return 1
   exec 8> "$f" 9< "$f"
+  lease_answering=1 lease_left=1 lease_since=$t0
   rm -f "$f"
   while :; do
     rc=0
@@ -211,16 +213,16 @@ lease_take() {
   done
   lease_child=""
   lease_answer
-  ((rc != 0)) || return 0
-  ((rc != 75)) || return 75
+  ((rc != 0 && rc != 75)) || { lease_left=""; return "$rc"; }
   # Killed, or broken: never a refused turn. What it left goes with lease_release.
   ((rc == 1 || rc == ts_node_old)) || echo "lease: the take of a $kind lease ended by itself (exit $rc)" >&2
-  lease_left=1
   return 1
 }
-# lease_answer → reads what a take answered into the lease_ variables.
+# lease_answer → reads what a take answered into the lease_ variables, once; a read a signal
+# cut short goes on where it stopped.
 lease_answer() {
   local k v
+  [[ -n $lease_answering ]] || return 0
   while IFS='=' read -r k v; do
     case $k in
       n) lease_n=$v ;;
@@ -233,6 +235,7 @@ lease_answer() {
       quiet) lease_quiet_ok=$v ;;
     esac
   done <&9
+  lease_answering=""
   exec 8>&- 9<&-
 }
 
@@ -243,11 +246,14 @@ lease_slots() {
 }
 
 # lease_write LABEL → our lease is for LABEL now. False when it is another's: it is
-# dropped here then, its folder left to its holder (B-867).
+# dropped here then, its folder left to its holder (B-867). One that can't be asked of
+# stays ours, with its old label.
 lease_write() {
   [[ -n $lease_path && -z $lease_joined ]] || return 0 # a joiner's label stays its own
+  local rc=0
   lease_who "$1"
-  lease_node label "$lease_kind" "$lease_n" "${lease_args[@]}" && return 0
+  lease_node label "$lease_kind" "$lease_n" "${lease_args[@]}" || rc=$?
+  ((rc == 3)) || return 0
   ${lease_say:-:} "Lost $lease_kind lease $lease_n to another taker."
   lease_path="" lease_n=""
   return 1
@@ -276,15 +282,15 @@ lease_release() {
   if [[ -n $lease_child ]]; then
     kill -TERM "$lease_child" 2>/dev/null || true
     lease_reap || true
-    lease_child="" lease_left=1
-    lease_answer # it may have had the lease already
+    lease_child=""
   fi
+  lease_answer # it may have had the lease already
   [[ -n $lease_path$lease_unleased$lease_quiet$lease_left ]] || return 0
-  local -a slot=()
-  [[ -z $lease_path ]] || slot=("$lease_n")
-  # With no lease of ours, only our marks: slot 0 is nobody's.
+  # Our lease; else all that a take which never answered had since it began; else our marks alone.
+  local -a which=(0) # nobody's slot
+  if [[ -n $lease_path ]]; then which=("$lease_n"); elif [[ -n $lease_left ]]; then which=(--since "$lease_since"); fi
   while IFS= read -r line; do ${lease_say:-:} "$line"; done < <(
-    lease_node release "$lease_kind" "${slot[0]:-0}" --pid "${lease_pid:-$$}" --marks
+    lease_node release "$lease_kind" "${which[@]}" --pid "${lease_pid:-$$}" --marks
   )
   lease_path="" lease_n="" lease_joined="" lease_unleased="" lease_quiet="" lease_left=""
   return 0

@@ -1,6 +1,6 @@
 // lease.sh's short, load-free and browser slots, and what a take costs.
 // The set-up they share, and its throwaway lease root: test-support/lease-fixture.ts.
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runGroup, spawnGroup } from "./test-support/test-temp.mjs";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -318,6 +318,31 @@ describe("browser leases and the old path", SLOW, () => {
     expect(second.status).toBe(0);
     expect(existsSync(join(old, "2"))).toBe(true); // the old path is left as it was
     cli(["release", "browser", "--pid", pid], extra);
+  });
+
+  // The last place beside an old-path holder is counted and claimed under one mutex, .take.
+  it("gives the last place beside an old-path holder to one of two takes at once", async () => {
+    const [old, own] = [join(root, "old-race"), join(root, "own-race")];
+    const extra = { RISA_BROWSER_OLD_LEASES: old, RISA_BROWSER_LEASES: own, RISA_BROWSER_SLOTS: "2" };
+    mkdirSync(join(old, "1"), { recursive: true });
+    writeFileSync(
+      join(old, "1", "name"),
+      `kind=browser\nworktree=other-prd\ncheck=old\npid=${process.pid}\n`,
+    );
+    const mutex = join(own, ".take");
+    mkdirSync(mutex, { recursive: true });
+    const both = ["a", "b"].map((l) => start(["hold", "browser", "--label", l], extra));
+    const marks = () => (existsSync(join(own, ".waiting")) ? readdirSync(join(own, ".waiting")).length : 0);
+    await until(() => marks() === 2);
+    await sleep(POLLS);
+    expect(both.map(holdLine)).toEqual([null, null]); // another has the mutex
+    rmSync(mutex, { recursive: true });
+    await until(() => both.some(holdLine) && both.some((p) => p.err.includes("waiting")));
+    await sleep(POLLS);
+    expect(both.filter(holdLine)).toHaveLength(1);
+    expect(readdirSync(own).filter((n) => /^\d+$/.test(n))).toHaveLength(1);
+    for (const p of both) p.child.kill("SIGTERM");
+    await Promise.all(both.map((p) => p.exit));
   });
 
   it("keeps a holder whose program name differs from its process name (Linux's comm)", () => {
