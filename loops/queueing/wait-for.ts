@@ -11,6 +11,8 @@ import { askOwner } from "./owner-command.ts";
 
 /** The exits of an owner's `results` command: recorded, recorded and failed, nothing recorded. */
 const [RECORDED, FAILED, NONE] = [0, 1, 3];
+/** What printResults answers for a command that broke. */
+const BROKEN = -1;
 /** The exit of a wait given up. */
 const REFUSED = 75;
 
@@ -34,6 +36,19 @@ function markNow(kinds: string, mark: OwnerCommand): number {
   if (code !== 0 || !/^\d+$/.test(out))
     throw new Error(`${mark.join(" ")} gave no mark (exit ${code}): "${out}"`);
   return Number(out);
+}
+
+/** Prints what the kind's RESULTS command says with ARGS, and answers its exit; a command that broke says so, never a failed run's. */
+function printResults({ kinds, kind }: WaitFor, results: OwnerCommand, args: string[]): number {
+  const { out, code } = askOwner(kinds, results, args);
+  if (out) console.log(out);
+  // Node ends a module that throws with FAILED's exit: a failed run always has words.
+  const known = code === RECORDED || code === NONE || (code === FAILED && out);
+  if (known) return code;
+  console.error(
+    `can't tell what the ${kind} recorded: its owner's command, ${results.join(" ")}, failed (exit ${code})`,
+  );
+  return BROKEN;
 }
 
 /** WORKTREE's live holds and waits of the kind. A hold whose holder was killed is its while a taker that joined it runs (RISA-1784). */
@@ -69,9 +84,7 @@ export async function waitFor(want: WaitFor): Promise<number> {
   if (!mine.length) {
     console.log(`${worktree} holds no ${kind} lease.`);
     if (!results) return 0;
-    const { out, code } = askOwner(kinds, results, ["--worktree", worktree, "--last"]);
-    if (out) console.log(out);
-    return [RECORDED, NONE].includes(code) || (code === FAILED && out) ? 0 : 1;
+    return printResults(want, results, ["--worktree", worktree, "--last"]) === BROKEN ? 1 : 0;
   }
 
   // From where its results count: what its leases recorded, else (only a waiter, or a lease from
@@ -104,8 +117,7 @@ export async function waitFor(want: WaitFor): Promise<number> {
   }
   console.log(`${worktree}'s ${kind} is done (waited ${waited()}).`);
   if (!results) return 0;
-  const { out, code } = askOwner(kinds, results, ["--worktree", worktree, "--since", String(from ?? start)]);
-  if (out) console.log(out);
+  const code = printResults(want, results, ["--worktree", worktree, "--since", String(from ?? start)]);
   if (code === NONE) console.error(`the ${kind} ended with no result recorded: rerun it`);
   return code === RECORDED ? 0 : 1;
 }

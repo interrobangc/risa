@@ -374,4 +374,18 @@ console.log(process.argv[2] === "mark" ? 5 : "its result " + process.argv.at(-1)
     expect(r.stderr).toContain("own.mjs mark gave no mark (exit 9)");
     expect(r.stdout).toBe("");
   });
+
+  it("says the owner's results command failed, never that the run did", () => {
+    const ended = `import { rmSync } from "node:fs";
+if (process.argv[2] === "mark") { rmSync(process.env.QUEUED, { recursive: true }); console.log(5); }
+else `;
+    for (const [name, broken, exit] of [
+      ["results-broken", "process.exit(9);", 9],
+      ["results-thrown", 'throw new Error("no log");', 1],
+    ]) {
+      const r = ovenWait(String(name), ended + broken);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain(`its owner's command, own.mjs results, failed (exit ${exit})`);
+    }
+  });
 });

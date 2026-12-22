@@ -249,7 +249,13 @@ describe("a short check goes ahead of long ones short of the age bound (RISA-151
     );
     for (const p of [slice, land]) p.child.kill("SIGTERM");
     h.child.stdin.end();
-    await Promise.all([h, land, slice].map((p) => p.exit));
+    // A CI run once stood here to the case's limit: say which didn't end, and what it had printed.
+    const left = () => Object.entries({ h, land, slice }).filter(([, p]) => p.child.exitCode === null && p.child.signalCode === null); // prettier-ignore
+    await until(
+      () => left().length === 0,
+      10_000,
+      () => left().map(([name, p]) => `${name} still runs: ${p.out}${p.err}`).join("\n"), // prettier-ignore
+    );
   });
 
   it("queues a longer check behind a shorter one queued first, counting it in the wait and naming its place (RISA-4040)", async () => {

@@ -76,7 +76,7 @@ import {
 } from "./check-plan.ts";
 import { isPromptText } from "./package-diff.ts";
 import { loadConfig } from "./config/config.ts";
-import { readTableFiles, TABLE_FILE } from "./dispatch/load-gate.ts";
+import { readTableFiles, TABLE_FILE } from "./checks/test-table.ts";
 import { boundTests, importerTests, movedChanges, repoMoves } from "./importer-tests.ts";
 import { isMain } from "./shared/is-main.mjs";
 import { ROUTE_FILES, USAGE_TS, repoOptionChanges, repoUsageChange } from "./prd-commands.ts";

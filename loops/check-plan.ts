@@ -168,6 +168,9 @@ const CORE_HARNESS = [
   "loops/commands/browser.test.mjs",
   "loops/shared/lib.sh",
   "loops/lease.sh",
+  "loops/queueing/load-gate.sh",
+  "loops/queueing/load-gate.ts",
+  "loops/queueing/load-reading.ts",
 ];
 
 /** Where a changed file no import reaches (a shell script, data) is found by its tests' text. */

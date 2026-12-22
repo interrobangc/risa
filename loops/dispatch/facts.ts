@@ -24,7 +24,7 @@ import {
 } from "../landing/landed.ts";
 import { URGENT_TOPIC, claimedBy } from "./urgent-hotfix.ts";
 import { readGoes, waveMinOf } from "./wave-min.ts";
-import { readLoadGate } from "./load-gate.ts";
+import { readLoadGate } from "../queueing/door.ts";
 import { claudeName } from "../config/host.ts";
 import { isHeadless } from "../sessions/headless.ts";
 import { archivedRowsOf } from "../../backlog/registry-checks.ts";

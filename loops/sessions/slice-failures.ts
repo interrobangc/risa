@@ -100,7 +100,7 @@ type Run = {
   loadGate: string;
 };
 
-/** The load gate's limit, in seconds (lib.sh load_gate_wait). */
+/** The load gate's limit, in seconds (queueing/load-gate.sh load_gate_wait). */
 const loadLimit = (env: Env) => {
   const v = Number(env.RISA_LOAD_WAIT);
   return env.RISA_LOAD_WAIT && Number.isFinite(v) && v >= 0 ? v : 600;

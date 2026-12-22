@@ -13,7 +13,9 @@ The page accepted by rewrite-review on 2026-12-22 under the user's delegation (R
   - `lineOps`: the hub's operations on the line, for the store to serve; `fileCall`: the same over one file, for tests;
   - `holderName`: how an entry's holder is named in a message; `pollMs`: the time between two looks at the line;
   - `LINE_LEASE_MS`: how long a place lasts unrenewed; `LINE_KINDS`: the kinds an entry may have, which landing is to hand in (RISA-4798).
-- **The load gate:** busy, and the wait for it.
+- **The load gate:** is the machine too busy to start more work. The caller hands in whether its work is small and the seconds it is expected to take:
+  - `readLoadGate`: the reading; `sayGate` says it in a line for people, `gateLine` in one for scripts;
+  - `loops/queueing/load-gate.sh`, the same for shell scripts, which source it: `load_gate` prints the reading, `load_gate_wait` waits for it. A caller whose work may be small names in `load_gate_module` a module of its own that says so.
 - **The lease commands,** the same door for other processes: `risa lease` and `loops/lease.sh`, whose path, words and `lease <N> <dir>` line projects rely on.
 - **Exit 75** on a refused turn, and on nothing else.
 - **The env contract,** below.
@@ -49,7 +51,7 @@ By the patterns in `docs/extension-patterns.md`:
 - **Data file:** a kind of lease is declared in a file its owner keeps, which the lease command names to queueing: slots, extra slots and when they open, waiting time, usual hold, old folder and folder override. An undeclared kind has 1 slot and waits up to 1200 s.
 - **Command hooks:** a kind may name commands of its owner's, each a module beside the declaration and its first arguments. Queueing runs them and passes on their words and exit:
   - `mark`: prints the point a run's results start from, a whole number;
-  - `results`, given `--worktree W` and `--since <mark>` or `--last`: prints what the worktree's runs recorded; exit 0 for recorded, 1 for recorded and failed, 3 for nothing recorded;
+  - `results`, given `--worktree W` and `--since <mark>` or `--last`: prints what the worktree's runs recorded; exit 0 for recorded, 1 with its words for recorded and failed, 3 for nothing recorded; any other end is the command's own failure, said as that;
   - `usual`, given labels: prints a line for each, a hold's usual seconds or nothing.
 - **Handed in by landing:** the project, whether the line is live, how to call the store, who may ask for a hot place, and the writer of the note, which runs in the line's own hub transaction, so no note is lost.
 
@@ -57,14 +59,14 @@ By the patterns in `docs/extension-patterns.md`:
 
 These names stay as they are: projects, CI and scripts set them.
 
-- **Any lease:** `RISA_LEASES` (`off` takes nothing), `RISA_LEASE_ROOT`, `RISA_LEASE_POLL`, `RISA_LEASE_PRIORITY`, `RISA_LEASE_EXPECT`, `RISA_LEASE_NO_TESTS`, `RISA_LEASE_SHORT`, `RISA_LEASE_PASS`, `RISA_LEASE_REESTIMATE`, `RISA_LEASE_KILL_WAIT`.
+- **Any lease:** `RISA_LEASES` (`off` takes nothing), `RISA_LEASE_ROOT`, `RISA_LEASE_POLL`, `RISA_LEASE_PRIORITY`, `RISA_LEASE_REESTIMATE`, `RISA_LEASE_KILL_WAIT`.
 - **One kind:** `RISA_<KIND>_SLOTS`, `RISA_<KIND>_SHORT_SLOTS`, `RISA_<KIND>_WAIT`, `RISA_<KIND>_POLL` and `RISA_<KIND>_EXPECT`, which beat its declaration; and those only one kind has, which its declaration names: `RISA_CHECK_SLOTS_MAX`, `RISA_BROWSER_LEASES`, `RISA_BROWSER_OLD_LEASES`.
 - **A quiet run:** `RISA_LEASE_QUIET_LOAD`, `RISA_LEASE_QUIET_NEAR`, `RISA_LEASE_QUIET_MAX`, `RISA_LEASE_QUIET_LOOK`, `RISA_LEASE_QUIET_RUN`.
 - **Handed to the command that has the turn:** `RISA_LEASE_HELD`, `RISA_LEASE_QUEUED`, `RISA_FREE_CORES`, and in a quiet run `RISA_QUIET` and `RISA_QUIET_LOAD`.
 - **The load gate:** `RISA_LOAD_GATE`, `RISA_LOAD_BUSY`, `RISA_LOAD_LANE`, `RISA_LOAD_WAIT`, `RISA_LOAD_POLL`, `RISA_LOAD_TREND`.
 - **The landing line:** `RISA_LAND_QUEUE_CAP`, `RISA_LAND_QUEUE_KEEP`, `RISA_LAND_QUEUE_POLL`.
 - **Tests only:** `RISA_LEASE_LOAD`, `RISA_LEASE_LOAD_FILE`, `RISA_LEASE_CORES`, `RISA_LEASE_TEST_PAUSE`, `RISA_LOAD_FILE`, `RISA_LAND_QUEUE_FILE`.
-- **Read by the thin `loops/lease.sh` alone:** `RISA_CHECK_STATE`, from which it works out the file a waiter beats to. The core knows only a file.
+- **Read by `loops/lease.sh` alone:** `RISA_LEASE_EXPECT`, `RISA_LEASE_NO_TESTS`, `RISA_LEASE_SHORT` and `RISA_LEASE_PASS`, which it turns into what the core is told, as "small" and "expected"; no module here names them. And `RISA_CHECK_STATE`, from which it works out the file a waiter beats to. The core knows only a file.
 
 ## Kept on purpose
 
@@ -91,9 +93,10 @@ These names stay as they are: projects, CI and scripts set them.
 - `wait-for.ts`: `lease wait`, until a worktree's turn has ended.
 - `holder-lines.ts`: the lines of `lease holders`.
 - `lease.ts`: the lease commands' process, which `loops/lease.sh` starts and the door never imports.
+- `load-gate.ts`: the load gate's decision and words. `load-reading.ts`: its process, for `load-gate.sh`, which holds the wait: its poll starts no Node (RISA-4594).
 - The landing line: `line.ts` (its rules), `line-wait.ts` (joining, holding, committing), `line-hub.ts` (the hub's operations), `line-file.ts` (the same over one file, for tests).
 
-Leases and the load gate move in one at a time (RISA-4798). Until then taking and releasing are in `loops/lease.sh` and `loops/lease-run.sh`, with a copy of the liveness rule, of the waiters' order, of the slot counts and of where the result logs are, the load gate in `loops/dispatch/load-gate.ts` and `loops/shared/lib.sh`.
+Taking a lease moves in last (RISA-4798). Until then taking and releasing are in `loops/lease.sh` and `loops/lease-run.sh`, with a copy of the liveness rule, of the waiters' order, of the slot counts and of where the result logs are.
 
 ## Imports
 
@@ -105,5 +108,5 @@ Queueing imports only the base: the shared helpers, and of the store the one mod
 
 - **The door's names:** it exports only the listed ones.
 - **The imports:** none but the base, and none past the door.
-- **The words:** no module names a kind as a value, a result log or its variable, or who is told.
-- **The entry:** `lease.ts` is the one module that runs as a process, and the door doesn't import it.
+- **The words:** no module names a kind as a value, a result log or its variable, a setting that says what a check costs, or who is told.
+- **The entries:** `lease.ts` and `load-reading.ts` alone run as processes, and the door imports neither.

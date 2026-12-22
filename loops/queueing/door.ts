@@ -24,3 +24,5 @@ export type { QueueOpts } from "./line-wait.ts";
 export { holderLines } from "./holder-lines.ts";
 export { dropStale, leaseLine, letGo, listLeases } from "./leases.ts";
 export type { Lease } from "./leases.ts";
+export { gateLine, readLoadGate, sayGate } from "./load-gate.ts";
+export type { Gate } from "./load-gate.ts";

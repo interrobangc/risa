@@ -76,7 +76,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { CI_LIST_KEYS, DRIFT_SKIP_KEYS, getValue, loadConfig } from "../config/config.ts";
-import { TABLE_FILE } from "../dispatch/load-gate.ts";
+import { TABLE_FILE } from "../checks/test-table.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { DEFAULT_MIGRATIONS } from "./land-migrations.ts";
 import { numberOf, renumbered, type Rename } from "./renumbered.ts";
@@ -565,7 +565,7 @@ export function verdict(json: unknown): Verdict {
   return { state: "clean", findings, ...base };
 }
 
-/** The CI durations table (load-gate.ts names it, RISA-2781): a refresh of it alone carries a review like docs (RISA-2392, RISA-2427). */
+/** The CI durations table (test-table.ts names it, RISA-2781): a refresh of it alone carries a review like docs (RISA-2392, RISA-2427). */
 export const TEST_TIMES = TABLE_FILE;
 
 /**
