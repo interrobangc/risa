@@ -660,8 +660,8 @@ describe("prd ship", () => {
     const dir = mkdtempSync(join(root, "behind-"));
     const main = join(dir, "main");
     const origin = join(dir, "origin.git");
-    execFileSync("git", ["init", "-q", "--bare", "-b", trunk, origin]);
-    execFileSync("git", ["init", "-q", "-b", trunk, main]);
+    git(dir, "init", "-q", "--bare", "-b", trunk, origin);
+    git(dir, "init", "-q", "-b", trunk, main);
     const g = (/** @type {string[]} */ ...a) =>
       git(
         main,
