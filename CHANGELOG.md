@@ -4,6 +4,13 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Other changes
+
+- **Hotfixes without a `fixes-urgent` row:** a hotfix now opens in a project with no `fixes-urgent` row, filing its item with no topic, and a rerun finds the item that a queued filing made with no topic (RISA-3127)
+- **Context pair counts on sync:** a sync now adds up both sides' context pair counts, and a finished review carries over that merge (RISA-4819)
+- **Repeated code review answers:** when a code review is answered twice with one verdict, the last answer is now recorded (RISA-4789)
+- **Helpers skill:** a new skill covers how to hand reading to a helper agent (RISA-2126)
+
 ## v0.36.4
 
 ### Other changes
