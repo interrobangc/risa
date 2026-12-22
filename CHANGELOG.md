@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.36.5
+
 ### Other changes
 
 - **Hotfixes without a `fixes-urgent` row:** a hotfix now opens in a project with no `fixes-urgent` row, filing its item with no topic, and a rerun finds the item that a queued filing made with no topic (RISA-3127)
