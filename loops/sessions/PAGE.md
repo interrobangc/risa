@@ -25,3 +25,11 @@ Not here yet (RISA-4803).
 - The facts for the standing roles' prompts (backlog, inbox, recovery, tidy, tender, coordinator, researcher, task, hotfix): sessions gathers them, then asks agent roles for the text. `risa prompt` stays a word: a front runs it.
 - The names live sessions already wear, read off its records and handed to agent roles for a persona.
 - The words of a hand-off when a session moves to another account, chosen by what agent roles says of how the kind hands off.
+
+## Receiving from providers
+
+Not here yet (RISA-4804).
+
+- The Codex companion: the command a Codex session's driver starts and talks with (`loops/providers/PAGE.md`). It reads the session's mail and its record, and passes on what the driver tells: a reading, a size, a draft, a denial.
+- Whether a record is live. Providers says whether the program runs, and gives the fields it knows; sessions writes them in the record and judges it.
+- A session's context size: providers reads it, sessions keeps it.

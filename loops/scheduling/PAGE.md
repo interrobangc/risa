@@ -14,6 +14,6 @@ A stub (RISA-4784): what this area is and what it must never know, written befor
 
 - The rank overlay, which applies the ranks to the facts of the pick, and the lane cap (`backlog/PAGE.md`, RISA-4799). Not here yet. The rank records are backlog's.
 
-## Receiving later
+## Receiving from providers
 
-- The choice of an account for a lane, in `loops/config/account.ts` until then.
+The choice of an account for a lane, in `loops/config/account.ts` until it arrives (RISA-4804, its Part 6): a move, no line of the choosing changed. It asks providers what an account is.
