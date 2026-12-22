@@ -1,7 +1,7 @@
 // The inbox session's prompt (prompt.sh inbox, prompts/inbox.md) with an inbox store:
 // one session for every project, listing the store's projects, routing each idea to
 // one and writing through the store CLI by its absolute path. Without a store it is
-// the trunk inbox's prompt: its sections (prompts/prompt-render.ts's renderSections), not the
+// the trunk inbox's prompt: its sections (test-support/prompt-render.ts's renderSections), not the
 // store's. A temp bare repo stands in
 // for the private store; the clones, the machine config and the projects are the
 // test's own, never ~/.risa or this checkout's config.
@@ -13,7 +13,7 @@ import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "./store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
-import { renderSections } from "./prompts/prompt-render.ts";
+import { renderSections } from "./test-support/prompt-render.ts";
 import { makeRepo, SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { childEnv } from "./test-support/test-env.mjs";
 

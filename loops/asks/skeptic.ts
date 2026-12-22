@@ -69,6 +69,7 @@ import { join } from "node:path";
 import { checkoutRoot, loadConfig, toolCmd } from "../config/config.ts";
 import { DocError, roleDoc } from "../roles/door.ts";
 import { hotfixOf, hotfixRecord } from "../landing/land-target.ts";
+import { isMain } from "../shared/is-main.mjs";
 import { runningTopics } from "./card-gate.ts";
 import { cardGoals, parseGoals } from "./card-goals.ts";
 import { readCard } from "./card-section.ts";
@@ -583,18 +584,23 @@ function checklist(argv: string[]) {
   process.stdout.write(`${planChecklist(Boolean(opts.builder))}\n`);
 }
 
-const [cmd, ...argv] = process.argv.slice(2);
-try {
-  if (cmd === "record") record(argv);
-  else if (cmd === "brief") await brief(argv);
-  else if (cmd === "run") await run(argv);
-  else if (cmd === "list") list(argv);
-  else if (cmd === "move") move(argv);
-  else if (cmd === "gate") gate(argv);
-  else if (cmd === "checklist") checklist(argv);
-  else if (cmd === "goals") goals(argv);
-  else list(process.argv.slice(2));
-} catch (e) {
-  if (e instanceof SkepticError) fail(e.message);
-  throw e;
+/** The command on WORDS; a fault it knows is one line and exit 1. */
+export async function skepticCommand(words: string[]): Promise<void> {
+  const [cmd, ...argv] = words;
+  try {
+    if (cmd === "record") record(argv);
+    else if (cmd === "brief") await brief(argv);
+    else if (cmd === "run") await run(argv);
+    else if (cmd === "list") list(argv);
+    else if (cmd === "move") move(argv);
+    else if (cmd === "gate") gate(argv);
+    else if (cmd === "checklist") checklist(argv);
+    else if (cmd === "goals") goals(argv);
+    else list(words);
+  } catch (e) {
+    if (e instanceof SkepticError) fail(e.message);
+    throw e;
+  }
 }
+
+if (isMain(import.meta.url)) await skepticCommand(process.argv.slice(2));

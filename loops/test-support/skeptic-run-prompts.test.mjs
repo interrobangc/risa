@@ -5,9 +5,9 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { renderSections } from "./prompt-render.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { useCompileCache } from "../test-support/compile-cache.ts";
-import { scaledWait } from "../test-support/test-limits.mjs";
-import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
+import { useCompileCache } from "./compile-cache.ts";
+import { scaledWait } from "./test-limits.mjs";
+import { tempDir, removeTemp } from "./test-temp.mjs";
 
 const root = tempDir("skeptic-run-");
 afterAll(() => removeTemp(root));

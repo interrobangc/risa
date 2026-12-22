@@ -259,10 +259,10 @@ describe("Risa's own rules", () => {
   });
 
   it("a prompt's words ask for the tier its script does (RISA-2659)", () => {
-    const { tier } = risa.proposeTier(["loops/prompts/tidy.sh"]);
+    const { tier } = risa.proposeTier(["loops/prompts/plan.sh"]);
     expect(tier).toBe("unit");
-    expect(risa.proposeTier(["loops/prompts/tidy.md"]).tier).toBe(tier);
-    expect(risa.keepsVerdict(["loops/prompts/tidy.md"])).toBe(false);
+    expect(risa.proposeTier(["loops/roles/words/tidy.md"]).tier).toBe(tier);
+    expect(risa.keepsVerdict(["loops/roles/words/tidy.md"])).toBe(false);
     for (const doc of ["loops/docs/planner.md", "plans/x-plan.md", "docs/context-map.json"])
       expect(risa.proposeTier([doc]).tier).toBe("none");
   });
@@ -893,7 +893,7 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
     expect(ALWAYS).toHaveLength(7);
     expect(guardTests(["README.md"], tracked)).toEqual(ALWAYS);
     expect(guardTests(["loops/sample-project/x.md", "web/run.sh"], tracked)).toEqual(ALWAYS);
-    expect(guardTests(["loops/prompts/inbox.md"], tracked)).toContain("loops/prompt.test.mjs");
+    expect(guardTests(["loops/roles/words/inbox.md"], tracked)).toContain("loops/prompt.test.mjs");
     expect(guardTests(["README.md"], tracked)).not.toContain("loops/prompt.test.mjs");
     expect(guardTests([], tracked)).toEqual([]);
     const names = GUARD_TESTS.map((g) => g.test);

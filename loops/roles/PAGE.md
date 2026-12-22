@@ -24,7 +24,7 @@ Each rule prevents a mistake already made once.
 - Which CLI can run a model, or how a CLI is told anything: it names what a role wants per provider as data; providers refuses what it cannot run. _Mistake: an `opus` default reached Codex (RISA-4044)._
 - Whether a session starts, or anything live: slots, leases, waits, records, pids. _Mistakes: `prompt slice --continue` claims and waits for a slice slot inside prompt composing; an empty prompt opened a session with no orders (RISA-3557)._
 - Where a fact comes from: rows, plans, hotfix records, peers, ranks, live waits, side-repo names are handed in by the caller. No read of backlog, sessions, jobs, fleet or landing.
-- Which names other live sessions wear: the caller hands in the held names. _Mistake: `flavor-line.ts` imports `sessions/captain.ts`._
+- Which names other live sessions wear: the caller hands in the held names. _Mistake: the prompts' `flavor-line.ts` imported `sessions/captain.ts`._
 - Jobs and sandboxes. _Mistake: a planner job's role rule lived in `job-agent.ts` (RISA-3754)._
 
 **Others must never:** decide by a role's name. A model, a limit, a tool list, "tender and coordinator count as backlog", a name's prefix: each is asked of describe. _Mistakes: model tables copied into five areas; a test for `plan-` scattered through dispatch and `bye.ts`._ Nor compose a role's prompt themselves, nor tell a session's role by its prompt's opening words. And the base never imports this area: the role and flavor names are data it collects.
@@ -77,11 +77,15 @@ Kept as they are, each answer in the table under the occasion that tells them ap
 - `describe.ts`: what a role gets, what it counts as, and a session's name read and made, from the table and the facts handed in.
 - `role.ts`: the same as a process, for shell callers: every fact by argument, or a session's name.
 - `persona.ts`: the flavor packs, who a session is given the names already worn, its label, and its line, whose words are `persona.md`.
+- `prompt.ts`: a kind's prompt from its facts, for the standing roles (backlog and its guide, inbox, recovery, tidy, tender, coordinator, researcher, task, hotfix).
+- `compose.ts`: how a prompt is put together: its values, the sections it chose, and the rules several share.
+- `kinds/`: each kind's facts and the sections they turn on.
+- `words/`: each kind's words, and `shared.md`, the rules several print.
 - `opening.ts`: which role a prompt's text belongs to, by how that role's own words open.
 
 `seal.json` names the files run by path, `doc.ts` and `role.ts`, as `entries`.
 
-The prompts come next (RISA-4803); until then they are in `loops/prompts/`, where `opening.ts` reads the builder's and the orchestrator's.
+The topic roles' prompts come next (RISA-4803); until then they are in `loops/prompts/`, where `opening.ts` reads the builder's and the orchestrator's, and their scripts read `words/shared.md`.
 
 **Names still written out elsewhere, on purpose:** a line that shows a person a command or makes a name from a topic it already holds (`prd-<topic>`); `rm.sh` and `rotate.sh`, shell that would pay a process start for one prefix; and `session.sh`'s hotfix conversation id and orchestrator's builder field, which are what a session's record holds, not what a role gets. A step a session or a job takes by its kind stays with that step: what `bye` checks, what a request needs, which folders a planner's job may write.
 

@@ -625,7 +625,7 @@ export const GUARD_TESTS: GuardTest[] = [
   // Each generic doc's pinned last heading, and the section references in the docs and prompts.
   {
     test: "loops/roles/doc-sections.test.mjs",
-    reads: /^(loops\/docs\/[^/]+\.md|(docs|loops\/prompts)\/[^/]+\.(md|sh))$/,
+    reads: /^(loops\/docs\/[^/]+\.md|(docs|loops\/prompts|loops\/roles\/words)\/[^/]+\.(md|sh))$/,
   },
   // The generic docs' command placeholders.
   { test: "loops/roles/docs.test.mjs", reads: /^loops\/docs\/[^/]+\.md$/ },
@@ -636,12 +636,18 @@ export const GUARD_TESTS: GuardTest[] = [
   // prompt.test.mjs reads planner.md's headings too.
   {
     test: "loops/prompt.test.mjs",
-    reads: /^loops\/(prompts\/[^/]+\.(md|sh)|prompt\.sh|docs\/planner\.md)$/,
+    reads: /^loops\/((prompts|roles\/words)\/[^/]+\.(md|sh)|prompt\.sh|docs\/planner\.md)$/,
   },
+  // The standing prompts, composed from their words: no import names a Markdown file.
+  { test: "loops/roles/prompt.test.mjs", reads: /^loops\/roles\/(words\/[^/]+|persona)\.md$/ },
+  { test: "loops/commands/prompt-front.test.mjs", reads: /^loops\/roles\/words\/[^/]+\.md$/ },
   // The marks in each prompt's words, and their names against the scripts that switch them (RISA-2659).
-  { test: "loops/shared/prompt-text.test.mjs", reads: /^loops\/prompts\/[^/]+\.(md|sh)$/ },
+  { test: "loops/shared/prompt-text.test.mjs", reads: /^loops\/(prompts|roles\/words)\/[^/]+\.(md|sh)$/ },
   // The sentences two prompts share (it reads the docs too, whose changes leave it to CI).
-  { test: "loops/prompts/duplicate-rules.test.mjs", reads: /^loops\/prompts\/[^/]+\.(md|sh)$/ },
+  {
+    test: "loops/prompts/duplicate-rules.test.mjs",
+    reads: /^loops\/(prompts|roles\/words)\/[^/]+\.(md|sh)$/,
+  },
   // silent-catches.json names only files that exist, sorted: a move or rename of a module it
   // can name (loops/ or backlog/, .mjs or .ts, not a test) leaves a key stale or out of order (RISA-2131).
   {

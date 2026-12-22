@@ -95,10 +95,10 @@ const PROMPTS = [
 
 describe("importerTests on prompt files (RISA-3617)", () => {
   it("picks the prompt tests naming a changed prompt file or rendering its kind, and none other", () => {
-    expect(importerTests(["loops/prompts/coordinator.md"], PROMPTS)).toEqual([
+    expect(importerTests(["loops/roles/words/coordinator.md"], PROMPTS)).toEqual([
       "loops/coordinator-prompt.test.mjs",
     ]);
-    expect(importerTests(["loops/prompts/shared.md"], PROMPTS)).toEqual([
+    expect(importerTests(["loops/roles/words/shared.md"], PROMPTS)).toEqual([
       "loops/shared/prompt-text.test.mjs",
     ]);
     expect(importerTests(["loops/prompts/backlog.sh"], PROMPTS)).toEqual([]);

@@ -59,7 +59,6 @@ const OUTSIDE = {
   "loops/importer-tests.ts": "it maps the tests' copy helper to what that copies",
   "loops/commands/arms-checkout.ts": "Part 4",
   "loops/commands/new.sh": "Part 4",
-  "loops/prompts/inbox.sh": "it runs the store's own command",
   "loops/shared/lib.sh": "Parts 4 and 5",
   ...Object.fromEntries(
     [
@@ -83,10 +82,10 @@ const OUTSIDE = {
       "loops/landing/land.sh",
       "loops/landing/landed.ts",
       "loops/landing/plan-finish.ts",
-      "loops/prompts/backlog.sh",
       "loops/sessions/bye.ts",
       "loops/sessions/rotate.ts",
       "loops/sessions/session-end.ts",
+      "loops/sessions/standing-prompt.ts",
       "loops/store/checkpoint-due.ts",
       "loops/store/db-drill.ts",
     ].map((f) => [f, "Part 4"]),

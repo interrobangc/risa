@@ -4,11 +4,11 @@
     "hash": "877b395113"
   },
   {
-    "sources": ["loops/docs/coordinator.md", "loops/prompts/coordinator.md"],
+    "sources": ["loops/docs/coordinator.md", "loops/roles/words/coordinator.md"],
     "hash": "1c391f19b0"
   },
   {
-    "sources": ["loops/docs/coordinator.md", "loops/prompts/coordinator.md"],
+    "sources": ["loops/docs/coordinator.md", "loops/roles/words/coordinator.md"],
     "hash": "86e0af7c00"
   }
 ]

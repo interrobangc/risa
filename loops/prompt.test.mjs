@@ -1,5 +1,5 @@
-// The session prompts (prompt.sh) against a throwaway repo with the scripts
-// copied in: the plain prompts, the resume and continue variants, and the
+// The topic roles' prompts (prompt.sh) against a throwaway repo with the scripts
+// copied in (the standing roles' are roles/prompt.test.mjs's): the plain prompts, the resume and continue variants, and the
 // every-step _Status_ rule. Nothing here starts a session.
 import { execFileSync } from "node:child_process";
 import {
@@ -141,8 +141,6 @@ if (a === "list") {
 if (a !== "prd" || b !== "show" || mode === undefined) process.exit(1);
 console.log(JSON.stringify({ topic, flags: mode ? mode.split(",") : [], state: "idle" }));
 `;
-// The backlog guide's task parts (RISA-1321).
-const GUIDE_TASKS = ["prd", "run", "issue", "directive"];
 
 beforeAll(() => {
   root = realpathSync(tempDir("prompt-test-"));
@@ -303,7 +301,6 @@ const PLAN_OPUS_ROW = { FAKE_PRD_SHOW: "design,code-skeptic-fable" };
 // The plan prompt most cases read, attended and unattended.
 const PLAN_ARGS = ["plan", "T", "B-1", "B-2"];
 const PLAN_AUTO_ARGS = ["plan", "T", "B-1", "--auto"];
-const HOTFIX_ARGS = ["hotfix", "trim", "Trim the day summary"];
 
 describe("orchestrator", () => {
   beforeAll(() =>
@@ -804,41 +801,19 @@ describe("sending failures back", () => {
   });
 });
 
-describe("plan and backlog", () => {
+describe("plan", () => {
   // No preferences doc beside the config: the checklist verb fails.
   const noChecklistEnv = () => configEnv("no-checklist", () => {});
   const formerPrefixEnv = () =>
     configEnv("former-prefix", (c) =>
       Object.assign(c.backlog, { idPrefix: "RISA", formerIdPrefix: "B", zoneOverflowItem: "RISA-750" }),
     );
-  /** The backlog prompt's brief file NAME, holding TEXT. */
-  const brief = (/** @type {string} */ name, /** @type {string} */ text) => {
-    const file = join(root, `${name}-brief.md`);
-    writeFileSync(file, text);
-    return file;
-  };
-  const quotedLine = '- 2026-01-05: "File the fictional export bug, then write its PRD."';
-  const BRIEFS = {
-    quoted: `## From the user\n\n${quotedLine}\n\nIn hand: a fictional label tidy.\n`,
-    // A brief written before the heading was renamed still counts.
-    legacy: "In hand: a tidy.\n\n## Directives\n\n- File the fictional bug.\n",
-    plain: "In hand: a fictional label tidy.\n\n## Next\n\n- Review a plan.\n",
-    // An empty brief is refused.
-    empty: "\n",
-  };
-  /** The backlog prompt's arguments with brief KIND. */
-  const briefArgs = (/** @type {keyof typeof BRIEFS} */ kind) => [
-    "backlog",
-    "--brief",
-    brief(kind, BRIEFS[kind]),
-  ];
 
   beforeAll(() =>
     warm([
       ...[PLAN_ARGS, PLAN_AUTO_ARGS, ["plan", "T", "--auto", "B-1"], ["plan", "T", "--resume"]].map((a) =>
         want(a),
       ),
-      want(["backlog"]),
       want(PLAN_ARGS, noChecklistEnv()),
       want(["plan", "T", "B-1", "RISA-2"], formerPrefixEnv()),
       want(["plan", "T", "C-1"], formerPrefixEnv()),
@@ -848,23 +823,15 @@ describe("plan and backlog", () => {
         want(["plan", "T"], { FAKE_PRD_SHOW: row }),
       ),
       want(["orchestrator", "fixes-ui"]),
-      want(["backlog", "--guide"]),
-      ...GUIDE_TASKS.map((t) => want(["backlog", "--guide", t])),
-      want(["backlog", "--guide", "bogus"]),
-      want(["backlog", "--guide", "prd", "run"]),
-      ...Object.keys(BRIEFS).map((kind) => want(briefArgs(/** @type {keyof typeof BRIEFS} */ (kind)))),
     ]),
   );
 
-  it("plan: its ids by value, attended and fresh; the backlog opening is the backlog's", () => {
+  it("plan: its ids by value, attended and fresh", () => {
     const { out, sections } = rendered(PLAN_ARGS);
     expect(sections[0]).toBe("plan");
     expect(sections).not.toContain("run-through");
     expect(sections).not.toContain("resume");
     expect(out).toContain("B-1 B-2");
-    const backlog = rendered(["backlog"]).sections;
-    expect(backlog[0]).toBe("backlog");
-    expect(backlog).not.toContain("guide");
   });
 
   it("plan --auto runs through, in either argument order; --resume is refused", () => {
@@ -926,115 +893,22 @@ describe("plan and backlog", () => {
     expect(out).toContain("prd set fixes-ui hot=");
     expect(rendered(["orchestrator", "T"]).sections).not.toContain("fixes-topic");
   });
-
-  it("the backlog guide reads the dispatcher only while its lock's pid is live", async () => {
-    // With no lock the guide and its parts are the same renders the task parts' case reads.
-    const guides = [
-      ["backlog", "--guide"],
-      ["backlog", "--guide", "prd"],
-      ["backlog", "--guide", "run"],
-    ];
-    for (const args of guides) expect(rendered(args).sections).not.toContain("dispatcher");
-    const lock = join(loops, ".dispatch.lock");
-    mkdirSync(loops, { recursive: true });
-    writeFileSync(lock, `${process.pid}\n`);
-    try {
-      // At once, as the warm renders are: nothing else runs while the lock is there.
-      const [guide, ...parts] = (await Promise.all(guides.map((args) => sectionedLater(args, {})))).map(ok);
-      for (const { sections } of [guide, ...parts]) expect(sections).toContain("dispatcher");
-      expect(guide.out).toContain(`pid ${process.pid}`);
-    } finally {
-      rmSync(lock);
-    }
-    // A lock whose pid is gone is no running dispatcher.
-    writeFileSync(lock, "999999\n");
-    try {
-      expect(renderedNow(["backlog", "--guide"]).sections).not.toContain("dispatcher");
-    } finally {
-      rmSync(lock);
-    }
-  });
-
-  it("a brief quoting the user (either heading) carries its lines in place of the poll; a plain brief keeps the poll", () => {
-    const withQuoted = rendered(briefArgs("quoted"));
-    expect(withQuoted.sections).toEqual(expect.arrayContaining(["brief", "from-the-user"]));
-    expect(withQuoted.out).toContain(quotedLine);
-    expect(rendered(briefArgs("legacy")).sections).toContain("from-the-user");
-    const withPlain = rendered(briefArgs("plain"));
-    expect(withPlain.sections).toContain("brief");
-    expect(withPlain.sections).not.toContain("from-the-user");
-    expect(withPlain.out).toContain("In hand: a fictional label tidy.");
-    const none = rendered(["backlog"]).sections;
-    expect(none).not.toContain("brief");
-    expect(none).not.toContain("from-the-user");
-    const r = sectioned(briefArgs("empty"));
-    expect(r.code).not.toBe(0);
-    expect(r.out).toBe("");
-  });
-
-  // RISA-1321: the guide every start reads holds only the standing rules and the
-  // catch-up's reads; each task's rules are its own part.
-  it("backlog's --guide; each task's part is its own; a bad task is refused", () => {
-    const core = rendered(["backlog", "--guide"]);
-    expect(core.sections).toContain("guide");
-    for (const t of GUIDE_TASKS) {
-      const part = rendered(["backlog", "--guide", t]);
-      expect(part.sections).toContain(`guide-${t}`);
-      expect(part.out).not.toBe(core.out);
-      expect(core.out).toContain(`\`${t}\``);
-    }
-    // Two guides became skills (RISA-4692): a session opened before that is told the command.
-    for (const [t, skill] of [
-      ["handoff", "handoff"],
-      ["session", "sessions"],
-    ]) {
-      const gone = prompt("backlog", "--guide", t);
-      expect(gone.code).not.toBe(0);
-      expect(gone.err).toContain(`doc ${skill}`);
-    }
-    const bogus = prompt("backlog", "--guide", "bogus");
-    expect(bogus.code).not.toBe(0);
-    expect(bogus.err).toContain("bogus");
-    expect(prompt("backlog", "--guide", "prd", "run").code).not.toBe(0);
-  });
 });
 
 // From here on the same rule (RISA-2879): which blocks a prompt chose, and the data it
 // carries by value (paths, branches, the commands a session runs), never its words.
-describe("inbox", () => {
-  beforeAll(() => warm([want(["inbox"]), want(["inbox", "T"])]));
-
-  it("runs its commands on the main checkout, carries no optional block", () => {
-    const { out, sections } = rendered(["inbox"]);
-    expect(sections).toEqual(["inbox"]);
-    for (const cmd of ["backlog inbox add", "prd report", "prd bye"])
-      expect(out, cmd).toContain(`pnpm -s -C ${main} ${cmd}`);
-  });
-
-  it("refuses a topic", () => {
-    const r = sectioned(["inbox", "T"]);
-    expect(r.code).not.toBe(0);
-    expect(r.out).toBe("");
-  });
-});
-
 describe("bye", () => {
   const noRolesEnv = () => configEnv("no-roles", (c) => delete c.roles);
   beforeAll(() =>
     warm([
-      ...[["orchestrator", "T"], PLAN_ARGS, HOTFIX_ARGS, ["backlog"], ["recover"], ["tidy"]].map((a) =>
-        want(a),
-      ),
-      ...[["orchestrator", "T"], HOTFIX_ARGS].map((a) => want(a, noRolesEnv())),
+      ...[["orchestrator", "T"], PLAN_ARGS].map((a) => want(a)),
+      want(["orchestrator", "T"], noRolesEnv()),
     ]),
   );
 
   it.each([
     [["orchestrator", "T"], "orchestrator"],
     [PLAN_ARGS, "planner"],
-    [HOTFIX_ARGS, "hotfix"],
-    [["backlog"], "backlog"],
-    [["recover"], "recovery"],
   ])("%j carries the bye block once, with its role's doc command", (args, role) => {
     const { out, sections } = rendered(args);
     expect(sections.filter((s) => s === "bye")).toHaveLength(1);
@@ -1042,18 +916,12 @@ describe("bye", () => {
   });
 
   it.each([
-    // The two kinds that read the config's roles besides the doc command: the hotfix names its
-    // role's file, the orchestrator the project's own fix topics.
+    // It reads the config's roles for the project's own fix topics too.
     [["orchestrator", "T"], "orchestrator"],
-    [HOTFIX_ARGS, "hotfix"],
   ])("%j: a role the config names no doc for still carries it, with the doc command", (args, role) => {
     const { out, sections } = rendered(args, noRolesEnv());
     expect(sections).toContain("bye");
     expect(out).toContain(`\`pnpm prd doc ${role}\``);
-  });
-
-  it("the briefs that aren't a role get none", () => {
-    expect(rendered(["tidy"]).sections).not.toContain("bye");
   });
 });
 
@@ -1062,106 +930,22 @@ describe("the report rule (RISA-1289)", () => {
   const reports = (/** @type {string} */ out, /** @type {string} */ cmd) =>
     out.split(`\`${cmd} report "`).length - 1;
 
-  /** @type {[string[], string | null][]} */
+  /** @type {[string[], string][]} */
   const CASES = [
     [PLAN_ARGS, "pnpm prd"],
     [["orchestrator", "T"], "pnpm prd"],
     [["slice", "T", "1"], "pnpm prd"],
-    [HOTFIX_ARGS, "pnpm prd"],
-    [["inbox"], null],
-    [["tender"], "pnpm prd"],
-    [["recover"], "pnpm prd"],
-    [["tidy"], "pnpm prd"],
   ];
   beforeAll(() => warm(CASES.map(([args]) => want(args))));
 
-  it.each(CASES)("%j names the report command, the inbox's on the main checkout", (args, cmd) => {
-    expect(reports(rendered(args).out, cmd ?? `pnpm -s -C ${main} prd`)).toBeGreaterThan(0);
+  it.each(CASES)("%j names the report command", (args, cmd) => {
+    expect(reports(rendered(args).out, cmd)).toBeGreaterThan(0);
   });
 });
 
-describe("recover and tidy", () => {
-  beforeAll(() => warm([want(["recover"]), want(["recover", "ignored"]), want(["tidy"])]));
-
-  it("the recovery agent runs in the main checkout, reads the inventory and ignores a topic", () => {
-    for (const args of [["recover"], ["recover", "ignored"]]) {
-      const { out, sections } = rendered(args);
-      expect(sections).toEqual(["recover", "bye"]);
-      expect(out).toContain(`(${main})`);
-      expect(out).toContain("`pnpm prd recover --dry-run --json`");
-    }
-  });
-
-  it("the cleanup agent runs tidy --yes in the main checkout", () => {
-    const { out, sections } = rendered(["tidy"]);
-    expect(sections).toEqual(["tidy"]);
-    expect(out).toContain(`(${main})`);
-    expect(out).toContain("`pnpm prd tidy --yes`");
-  });
-});
-
-/** The environment of the hotfix a `by` started: its record (prd.sh hotfix --by, --item) in a records' folder of its own. */
-const startedEnv = (/** @type {string} */ by, /** @type {Record<string, string>} */ extra = {}) => {
-  const dir = join(root, ["sessions", by, ...Object.values(extra)].join("-"));
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(
-    join(dir, "hotfix-trim.json"),
-    JSON.stringify({ kind: "hotfix", topic: "trim", by, ...extra }),
-  );
-  return { RISA_SESSIONS_DIR: dir };
-};
-const started = (/** @type {string} */ by, /** @type {Record<string, string>} */ extra = {}) =>
-  rendered(HOTFIX_ARGS, startedEnv(by, extra));
-
-describe("hotfix", () => {
-  beforeAll(() =>
-    warm([
-      ...["user", "coordinator", "orchestrator"].map((by) => want(HOTFIX_ARGS, startedEnv(by))),
-      want(HOTFIX_ARGS, startedEnv("coordinator", { item: "RISA-77" })),
-      want(HOTFIX_ARGS),
-      want(["hotfix", "trim"]),
-      want(["hotfix"]),
-    ]),
-  );
-
-  it("the user's, or one with no record, asks first, in its own worktree and branch, with the fix", () => {
-    for (const { out, sections } of [started("user"), rendered(HOTFIX_ARGS)]) {
-      expect(sections).toContain("ask-first");
-      for (const s of ["run-through", "to-orchestrator", "close"]) expect(sections).not.toContain(s);
-      expect(sections).toContain("fix");
-      expect(out).toContain(`${loops}/hotfix-trim`);
-      expect(out).toContain("hotfix/trim");
-      expect(out).toContain("Trim the day summary");
-    }
-  });
-
-  // RISA-1562, RISA-2167, RISA-2841: anyone else's runs through and ends itself; an
-  // orchestrator's sends its questions to that orchestrator.
-  for (const by of ["coordinator", "orchestrator"])
-    it(`one the ${by} started runs through and ends itself`, () => {
-      const { sections } = started(by);
-      expect(sections).toContain("run-through");
-      expect(sections).toContain("close");
-      expect(sections).not.toContain("ask-first");
-      expect(sections.includes("to-orchestrator")).toBe(by === "orchestrator");
-    });
-
-  it("one with an urgent item cites it (RISA-2156)", () => {
-    const { out, sections } = started("coordinator", { item: "RISA-77" });
-    expect(sections).toContain("item");
-    expect(out).toContain("RISA-77");
-    expect(started("coordinator").sections).not.toContain("item");
-  });
-
-  it("leaves the fix out when none is given, and needs a name", () => {
-    expect(rendered(["hotfix", "trim"]).sections).not.toContain("fix");
-    expect(sectioned(["hotfix"]).code).not.toBe(0);
-  });
-
-  it("the doc's branch is the project's hotfix prefix (RISA-1727)", () => {
-    const config = { tool: { prd: "pnpm prd" }, branches: { prefixes: { hotfix: "fix/" } } };
-    const text = roleDoc("hotfix", { config, root });
-    expect(text).toContain("`fix/<name>`");
-    expect(text).not.toMatch(/hotfix\/<name>|\{\{hotfix\}\}/);
-  });
+it("the hotfix doc's branch is the project's hotfix prefix (RISA-1727)", () => {
+  const config = { tool: { prd: "pnpm prd" }, branches: { prefixes: { hotfix: "fix/" } } };
+  const text = roleDoc("hotfix", { config, root });
+  expect(text).toContain("`fix/<name>`");
+  expect(text).not.toMatch(/hotfix\/<name>|\{\{hotfix\}\}/);
 });

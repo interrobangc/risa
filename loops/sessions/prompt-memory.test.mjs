@@ -1,5 +1,5 @@
 // The auto memory line and guide in the backlog prompt (RISA-1957): the sections a
-// render chose and the facts the line carries (prompts/prompt-render.ts), on the sample
+// render chose and the facts the line carries (gathered by ./standing-prompt.ts; test-support/prompt-render.ts), on the sample
 // project with a temp bare repo as its private store. The clones are the test's own
 // (RISA_INBOX_STORE), never ~/.risa.
 import { createHash } from "node:crypto";
@@ -12,7 +12,7 @@ import { storeOf } from "../../backlog/memory-copy.ts";
 import { markerAt } from "../../backlog/memory-retired.ts";
 import { writePrefs } from "../../backlog/prefs-home.ts";
 import { loadConfig } from "../config/config.ts";
-import { renderSections } from "./prompt-render.ts";
+import { renderSections } from "../test-support/prompt-render.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";

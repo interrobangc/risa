@@ -117,6 +117,31 @@ describe("what else a role gets", () => {
       expect(soft < urgent && urgent <= (hard ?? Infinity), kind).toBe(true);
     }
     expect(gets("unknown").limits).toEqual(gets("plan").limits);
+    // What each limit is for, against the others': no number is repeated here (RISA-4856).
+    const steps = (/** @type {string} */ kind) => gets(kind).limits;
+    const [side, plan, prd, talk, coordinator, tender] = [
+      "side",
+      "plan",
+      "prd",
+      "backlog",
+      "coordinator",
+      "tender",
+    ].map(steps);
+    for (const step of /** @type {const} */ (["soft", "urgent"])) {
+      // A side agent holds the most; then a planner, an orchestrator, a session a person talks with.
+      expect([side, plan, prd, talk].map((l) => l[step])).toEqual(
+        [side, plan, prd, talk].map((l) => l[step]).sort((a, b) => b - a),
+      );
+      expect(new Set([side, plan, prd, talk, tender].map((l) => l[step])).size, step).toBe(5);
+      // The standing pair hold the least, and are reminded together; only the hard limits differ.
+      expect(coordinator[step]).toBe(tender[step]);
+      expect(tender[step]).toBeLessThan(talk[step]);
+    }
+    expect(steps("inbox")).toEqual(talk);
+    // The tender and a side agent have no urgent step of their own; the coordinator has.
+    expect([tender, side].map((l) => l.hard === l.urgent)).toEqual([true, true]);
+    expect(coordinator.hard).toBeGreaterThan(coordinator.urgent);
+    for (const kind of ["slice", "hotfix", "recovery", "helper"]) expect(steps(kind), kind).toEqual(plan);
     // A project sets the limits of the roles it may name, not of a slice, a side agent or a hotfix.
     const fixed = namesOf("kinds").filter((k) => !gets(k).limitsSet);
     expect(fixed.sort()).toEqual(["helper", "hotfix", "recovery", "side", "slice"]);

@@ -1,5 +1,5 @@
-// Every prompt kind and flag (prompt.sh, its parts in prompts/ and their words in
-// prompts/*.md), rendered on a project config into one text. A throwaway
+// Every prompt kind and flag (prompt.sh, over roles/words/ and
+// prompts/), rendered on a project config into one text. A throwaway
 // repo on the config (sample-project/repo.mjs's makeRepo), with the plans the cases read,
 // runs each case and the outputs are joined, each under its `===== <args> (exit n)`
 // line. A render is the prompt alone: stdout. What a case writes to stderr (a usage
@@ -14,11 +14,11 @@
 //     FILES (path → text) added to the repo, and COMPILE_CACHE (useCompileCache's function) linking each render's root to one compile cache
 //   renderSections(config, { cases, env })   each case's { text, stderr, sections }:
 //     its part of that text, its stderr (normalized as the text is), and the names of the blocks the prompt chose, in order
-//     (prompts/shared.sh's section, through RISA_PROMPT_SECTIONS; RISA-2879), so a
+//     (through RISA_PROMPT_SECTIONS; RISA-2879), so a
 //     test checks a prompt's structure, never its wording
 //
 // Its users are tests, all on the sample project: the prompt tests that check a kind's
-// text or sections (role-prompts, coordinator-prompt, prompt-rules, prompt-memory,
+// text or sections (role-prompts, prompt-rules, prompt-memory,
 // inbox-prompt, help-named).
 import { spawnSync } from "node:child_process";
 import {

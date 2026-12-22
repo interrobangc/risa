@@ -1,5 +1,5 @@
-// The researcher's and the task's prompts (prompt.sh researcher|task, prompts/researcher.md
-// and task.md; session-roles, RISA-2082), rendered through prompts/prompt-render.ts on the
+// The researcher's and the task's prompts (prompt.sh researcher|task, gathered by
+// ./standing-prompt.ts; session-roles, RISA-2082), rendered through test-support/prompt-render.ts on the
 // sample project: what each must name, the flavor line only on the researcher's, the
 // brief's _From the user_ lines quoted, and the refusals (an empty brief; a task
 // without one).
@@ -9,7 +9,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { addRow, renderTable } from "../../backlog/registry.ts";
 import { cardSection } from "../asks/card-section.ts";
 import { roleOfPrompt } from "../roles/door.ts";
-import { renderPrompts, renderSections } from "./prompt-render.ts";
+import { renderPrompts, renderSections } from "../test-support/prompt-render.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
