@@ -7,7 +7,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { attribute, mergeRows } from "./cost.ts";
-import { projectFolder } from "../test-support/transcripts.mjs";
+import { projectFolder } from "../test-support/transcripts.ts";
 import { parseTranscript } from "./transcript-fixture.mjs";
 import { costRows } from "./hub-cost.ts";
 import { freshHub } from "../test-support/test-hub.ts";

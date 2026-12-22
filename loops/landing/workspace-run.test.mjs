@@ -24,7 +24,7 @@ import { jobMainOf, LABEL, plist } from "../dispatch/autostart.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { folderTrusted } from "../config/host.ts";
 import { adapterFor } from "../providers/door.ts";
-import { projectFolder } from "../test-support/transcripts.mjs";
+import { projectFolder } from "../test-support/transcripts.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import { processTable } from "../shared/processes.ts";
 import { toolChildEnv } from "../test-support/test-env.mjs";

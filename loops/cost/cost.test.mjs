@@ -23,7 +23,7 @@ import {
   writeLedger,
 } from "./cost.ts";
 import { loadConfig } from "../config/config.ts";
-import { projectFolder } from "../test-support/transcripts.mjs";
+import { projectFolder } from "../test-support/transcripts.ts";
 import { parseTranscript } from "./transcript-fixture.mjs";
 import { ceilings, docMeasures, tierMeasures } from "./ceilings.ts";
 import { costKindsSchema, costRows, putCostRows } from "./hub-cost.ts";

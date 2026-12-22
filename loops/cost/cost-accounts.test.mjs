@@ -8,7 +8,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { collect, logRoots, writeLedger } from "./cost.ts";
-import { projectFolder } from "../test-support/transcripts.mjs";
+import { projectFolder } from "../test-support/transcripts.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;

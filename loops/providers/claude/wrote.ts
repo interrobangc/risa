@@ -35,7 +35,7 @@ export const wrote: Written = {
   size: sizeOf,
   loginSigns(file) {
     const home = homeOf(file);
-    return home && { ...loginSignsOf(file), home };
+    return home ? { ...loginSignsOf(file), home } : null;
   },
   notifiedAt: notifiedAtOf,
   agentLog,
