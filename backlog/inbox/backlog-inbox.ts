@@ -5,17 +5,17 @@ import { spawnSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import * as fmt from "./format.ts";
+import * as fmt from "../format.ts";
 import * as inboxFmt from "./inbox-format.ts";
 import * as edits from "./inbox-edit.ts";
 import { LookAlikeStop } from "./inbox-edit.ts";
 import { mergeInbox } from "./inbox-merge.ts";
 import { pushInboxEdit } from "./origin.ts";
-import { toolCmd } from "../loops/config/config.ts";
-import { GIT_TIMEOUT_MS, readText } from "./backlog-context.ts";
-import { read, showAt, withLock } from "./backlog-store-io.ts";
-import { similarPool } from "./backlog-shared.ts";
-import type { BacklogRun } from "./backlog-context.ts";
+import { toolCmd } from "../../loops/config/config.ts";
+import { GIT_TIMEOUT_MS, readText } from "../backlog-context.ts";
+import { read, showAt, withLock } from "../backlog-store-io.ts";
+import { similarPool } from "../backlog-shared.ts";
+import type { BacklogRun } from "../backlog-context.ts";
 
 type InboxEntry = import("./inbox-format.ts").InboxEntry;
 type Opts = Record<string, string | true | undefined>;
@@ -78,7 +78,7 @@ const sameDir = (a: string, b: string): boolean => {
 export function pickup(run: BacklogRun, why: string, pushed?: string): void {
   const { REMOTE, TRUNK, mainCheckout, configFile } = run;
   if (process.env.BACKLOG_PICKUP === "off") return;
-  const lib = fileURLToPath(new URL("../loops/shared/lib.sh", import.meta.url));
+  const lib = fileURLToPath(new URL("../../loops/shared/lib.sh", import.meta.url));
   const skip = (reason: string): void => console.error(`pickup skipped: ${reason}`);
   if (!existsSync(lib)) return skip(`no ${lib}`);
   const configMain = mainOf(run, dirname(configFile));

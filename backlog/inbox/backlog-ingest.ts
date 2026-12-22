@@ -1,12 +1,12 @@
 // `risa backlog ingest` and `similar` (RISA-3903): the new inbox lines filed as items, and
 // the store inbox's filed lines removed once their items are on origin's trunk. Every
 // function takes the run (backlog-context.ts) first.
-import * as amend from "./amend.ts";
-import * as fmt from "./format.ts";
+import * as amend from "../amend.ts";
+import * as fmt from "../format.ts";
 import * as inboxFmt from "./inbox-format.ts";
 import * as edits from "./inbox-edit.ts";
 import { pushBacklogAhead } from "./origin.ts";
-import { toolCmd } from "../loops/config/config.ts";
+import { toolCmd } from "../../loops/config/config.ts";
 import { pickup } from "./backlog-inbox.ts";
 import {
   checkFrozen,
@@ -16,13 +16,13 @@ import {
   readArchive,
   showAt,
   withLock,
-} from "./backlog-store-io.ts";
-import { ingest, similarPool } from "./backlog-shared.ts";
-import { write } from "./backlog-store-commit.ts";
-import { noteWait } from "./wait-note.ts";
-import type { BacklogRun } from "./backlog-context.ts";
+} from "../backlog-store-io.ts";
+import { ingest, similarPool } from "../backlog-shared.ts";
+import { write } from "../backlog-store-commit.ts";
+import { noteWait } from "../wait-note.ts";
+import type { BacklogRun } from "../backlog-context.ts";
 
-type Item = import("./format.ts").Item;
+type Item = import("../format.ts").Item;
 type Filed = ReturnType<typeof ingest>;
 
 /**

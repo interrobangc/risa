@@ -1,6 +1,6 @@
 // Moving a project's backlog and archive off its trunk into its inbox store, the
 // planning store (config.ts's planningStore): `backlog to-store`, the user's one
-// command for it, on the inbox move's model (backlog/inbox-move.ts).
+// command for it, on the inbox move's model (backlog/moves/inbox-move.ts).
 //
 //   1. refuse without an `inbox` group, with `inbox.planning` already set (here or on
 //      origin's trunk), when gh doesn't say the store repo is private, or when the
@@ -19,13 +19,12 @@
 import { execFileSync } from "node:child_process";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import * as amend from "./amend.ts";
-import * as fmt from "./format.ts";
-import { ghTarget } from "./inbox-move.ts";
-import { storeFor } from "../loops/store/private-store-write.ts";
-import { pushBacklogAhead } from "./origin.ts";
-import { planningStore } from "../loops/config/config.ts";
-import { gh } from "../loops/config/host.ts";
+import * as amend from "../amend.ts";
+import * as fmt from "../format.ts";
+import { storeFor } from "../../loops/store/private-store-write.ts";
+import { pushBacklogAhead } from "../inbox/origin.ts";
+import { planningStore } from "../../loops/config/config.ts";
+import { notPrivate } from "../../loops/config/repo-visibility.ts";
 
 /** Pushes tried before the move gives up. */
 export const TRIES = 5;
@@ -140,7 +139,8 @@ export function moveBacklog(o: Move): string[] {
   };
   originConfig(fetch());
 
-  checkPrivate(repo);
+  const why = notPrivate(repo, "the backlog's store");
+  if (why) throw new fmt.BacklogError(why);
 
   const store = storeFor(repo, { env: o.env ?? process.env });
   const held = () => [to.backlog, to.archive].filter((f) => store.read(f, { fetch: false }) !== null);
@@ -229,22 +229,6 @@ export function moveBacklog(o: Move): string[] {
   throw new fmt.BacklogError(
     `${o.remote}/${o.trunk} refused ${TRIES} pushes (it kept moving, or the push fails): ${o.configRel} is unchanged and the backlog stays on ${o.trunk}; the store's copy stays (a rerun writes over it)`,
   );
-}
-
-/** Refuses unless gh says REPO is private. */
-export function checkPrivate(repo: string) {
-  const view = gh(["repo", "view", ghTarget(repo), "--json", "visibility"]);
-  if (!view.ok) throw new fmt.BacklogError(`gh can't find ${repo} (or isn't signed in); nothing was written`);
-  let visibility = "";
-  try {
-    visibility = String(JSON.parse(view.out).visibility ?? "");
-  } catch {
-    // an answer gh never gives: not private
-  }
-  if (visibility.toUpperCase() !== "PRIVATE")
-    throw new fmt.BacklogError(
-      `${repo} is ${visibility.toLowerCase() || "not known to be private"}: the backlog's store must be a private repo; nothing was written`,
-    );
 }
 
 /** The index just past the JSON string that opens at I, or -1 when it never closes. */

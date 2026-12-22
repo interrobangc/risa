@@ -18,7 +18,7 @@ fill report_cmd "$(in_main prd)"
 if store_repo=$(config_get inbox.repo 2>/dev/null); then
   section store
   fill store_repo "$store_repo"
-  store_cli=${RISA_TOOL_DIR:-${loops_lib_dir%/*}}/backlog/inbox-store-cli.ts
+  store_cli=${RISA_TOOL_DIR:-${loops_lib_dir%/*}}/backlog/inbox/inbox-store-cli.ts
   fill store_cmd "node $(printf %q "$store_cli")"
   listed=$(node "$store_cli" projects) || die "prompt: inbox couldn't list the inbox store's projects"
   projects=""

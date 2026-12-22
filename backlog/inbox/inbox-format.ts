@@ -1,8 +1,8 @@
 // The inbox file's parts (plans/inbox.md), split from format.ts: the heading types, the
 // bullet parser, the inbox keys, the entry titles and removal, and the similar-items search.
 import { createHash } from "node:crypto";
-import { IDS } from "./format.ts";
-import type { Item } from "./format.ts";
+import { IDS } from "../format.ts";
+import type { Item } from "../format.ts";
 
 // ---- the inbox (plans/inbox.md): the user's plain list ----------------------
 //

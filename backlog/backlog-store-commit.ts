@@ -3,7 +3,7 @@
 // commit (or the hub's write). Every function takes the run (backlog-context.ts) first.
 import * as amend from "./amend.ts";
 import * as fmt from "./format.ts";
-import * as inboxFmt from "./inbox-format.ts";
+import * as inboxFmt from "./inbox/inbox-format.ts";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Checked, FiledEarlier, SIX, readText } from "./backlog-context.ts";

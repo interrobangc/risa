@@ -38,7 +38,7 @@ type Env = Record<string, string | undefined>;
 const require = createRequire(import.meta.url);
 const rowsModule = (): typeof import("./backlog-rows.ts") => require("./backlog-rows.ts");
 const fmtModule = (): typeof import("./format.ts") => require("./format.ts");
-const inboxFmtModule = (): typeof import("./inbox-format.ts") => require("./inbox-format.ts");
+const inboxFmtModule = (): typeof import("./inbox/inbox-format.ts") => require("./inbox/inbox-format.ts");
 
 /** The switch file's name, in the project's folder of the store. */
 export const ON_HUB = "backlog-on-hub.json";
@@ -358,7 +358,7 @@ const sleepSync = (ms: number) => {
   if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 };
 
-const editsModule = (): typeof import("./inbox-edit.ts") => require("./inbox-edit.ts");
+const editsModule = (): typeof import("./inbox/inbox-edit.ts") => require("./inbox/inbox-edit.ts");
 
 /**
  * The keys (inbox-format.ts lineKey) of the store inbox entries EDIT took out of BEFORE (AFTER

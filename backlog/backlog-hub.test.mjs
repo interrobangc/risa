@@ -28,8 +28,8 @@ import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.m
 import { ON_HUB, writeBacklog } from "./backlog-home.ts";
 import { toRows } from "./backlog-rows.ts";
 import * as fmt from "./format.ts";
-import * as inboxFmt from "./inbox-format.ts";
-import { HUB_DOWN_LINE } from "./inbox-commands.ts";
+import * as inboxFmt from "./inbox/inbox-format.ts";
+import { HUB_DOWN_LINE } from "./inbox/inbox-commands.ts";
 import { BRANCH } from "../loops/store/private-store-read.ts";
 import { storeFor } from "../loops/store/private-store-write.ts";
 import { send } from "../loops/asks/message.ts";
@@ -42,7 +42,7 @@ import { scaledWait } from "../loops/test-support/test-limits.mjs";
 /** @type {typeof import("./test-backlog-inproc.mjs")} */
 const { runInProc } = createRequire(import.meta.url)("./test-backlog-inproc.mjs");
 const BACKLOG = new URL("../loops/commands/backlog-front.ts", import.meta.url).pathname;
-const STORE_CLI = new URL("./inbox-store-cli.ts", import.meta.url).pathname;
+const STORE_CLI = new URL("./inbox/inbox-store-cli.ts", import.meta.url).pathname;
 const STORE_BACKLOG = "sample/backlog.md";
 const STORE_ARCHIVE = "sample/backlog-archive.md";
 const STORE_INBOX = "sample.md";

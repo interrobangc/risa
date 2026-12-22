@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as fmt from "./format.ts";
-import * as inboxFmt from "./inbox-format.ts";
+import * as inboxFmt from "./inbox/inbox-format.ts";
 
 const DOC = `# Backlog
 

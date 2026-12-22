@@ -2,7 +2,7 @@
 // fails and never writes conflict markers. `dev-sync` (loops/
 // lib.sh) runs it as a command:
 //
-//   node backlog/inbox-merge.ts <base-file> <ours-file> <theirs-file>
+//   node backlog/inbox/inbox-merge.ts <base-file> <ours-file> <theirs-file>
 //
 // which prints the merged text on stdout and its notes on stderr.
 //
@@ -20,7 +20,7 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { IDS } from "./format.ts";
+import { IDS } from "../format.ts";
 import { parseInbox } from "./inbox-format.ts";
 
 const TAG = new RegExp(`\\s\\(${IDS.lookupPattern}\\)\\s*$`);

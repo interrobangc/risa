@@ -6,11 +6,11 @@
 // This runs no git: it asks the store it is given. A pool that finds a moved backlog's
 // hub down (HubDown, HubOld, NoHub) is empty: the line is filed in git all the same, and
 // HUB_DOWN_LINE is added to what the command prints.
-import * as fmt from "./format.ts";
+import * as fmt from "../format.ts";
 import * as inboxFmt from "./inbox-format.ts";
 import * as edits from "./inbox-edit.ts";
 import { LookAlikeStop } from "./inbox-edit.ts";
-import { toolCmd } from "../loops/config/config.ts";
+import { toolCmd } from "../../loops/config/config.ts";
 
 type PoolItem = {
   id: string;
@@ -23,7 +23,7 @@ type PoolItem = {
 /** The store, the project's file there, who writes, and the backlog's items
  * to compare a new line with (none when the backlog isn't on this machine). */
 type StoreAt = {
-  store: ReturnType<typeof import("../loops/store/private-store-write.ts").storeFor>;
+  store: ReturnType<typeof import("../../loops/store/private-store-write.ts").storeFor>;
   file: string;
   by: string;
   pool: () => PoolItem[];

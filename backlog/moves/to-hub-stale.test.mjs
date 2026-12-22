@@ -2,11 +2,11 @@
 // interrupted move, is never made live (test-to-hub-fixture.mjs).
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { scaledWait } from "../loops/test-support/test-limits.mjs";
-import { hashOf } from "./backlog-frozen.ts";
-import { snapshotOf, writeBacklog } from "./backlog-home.ts";
-import { toRows } from "./backlog-rows.ts";
-import * as fmt from "./format.ts";
+import { scaledWait } from "../../loops/test-support/test-limits.mjs";
+import { hashOf } from "../backlog-frozen.ts";
+import { snapshotOf, writeBacklog } from "../backlog-home.ts";
+import { toRows } from "../backlog-rows.ts";
+import * as fmt from "../format.ts";
 import {
   BACKLOG_FILE,
   texts,

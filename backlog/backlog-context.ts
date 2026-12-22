@@ -19,7 +19,7 @@ export type Config = NonNullable<ReturnType<typeof loadConfigOrExit>>["config"];
 export interface Loaded {
   /** The inbox store's commands and store (only with a config `inbox` group). */
   store:
-    | (typeof import("./inbox-commands.ts") &
+    | (typeof import("./inbox/inbox-commands.ts") &
         typeof import("../loops/store/private-store-read.ts") &
         typeof import("../loops/store/private-store-write.ts"))
     | null;
