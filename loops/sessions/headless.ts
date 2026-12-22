@@ -121,7 +121,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { toolCmd } from "../config/config.ts";
 import { ALL_HEADLESS_KINDS, accountsOf, loadMachineConfig } from "../config/machine.ts";
 import { LONG_RUN_TURN_LINE, agentFor, agentRoleOfKind, homeFolders } from "./agent-cli.ts";
-import { codexFileOf } from "./codex-driver-files.ts";
+import { launchFiles } from "./codex-driver-files.ts";
 import {
   CLAUDE,
   CODEX,
@@ -373,7 +373,7 @@ export function codexArgs(args: string[]): { model: string; prompt: string } {
 /** A headless Codex session NAME's driver spec file, beside its log. */
 export const codexSpecFile = (dir: string, name: string): string => {
   if (!isSessionName(name)) throw new Error(`not a session name: ${name}`);
-  return codexFileOf(join(dir, ".headless"), name, "spec.json");
+  return launchFiles(join(dir, ".headless"), name).specFile;
 };
 
 /** Refuses a launch on a logged-out account (config/login.ts, RISA-4269): its session could make no call. */

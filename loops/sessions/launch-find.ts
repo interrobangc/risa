@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { CLAUDE, CODEX, defaultHome } from "../config/host.ts";
 import { type AgentRow, adapterFor, recordFields } from "../providers/door.ts";
 import { processOf, processTable } from "../shared/processes.ts";
-import { type DriverSpec, type DriverState, codexFileOf } from "./codex-driver-files.ts";
+import { type DriverSpec, type DriverState, launchFiles } from "./codex-driver-files.ts";
 import { accountDirs, headlessSettingsFile, stopDirs } from "./headless.ts";
 import { claudeName, liveScan } from "./sessions.ts";
 
@@ -37,9 +37,7 @@ export function findLaunched(sessions: string, name: string, dir: string): Launc
   try {
     const table = processTable();
     // A Codex session is its driver, whose command line names the spec the launch wrote.
-    const [specFile, state] = ["spec.json", "state.json"].map((ext) =>
-      codexFileOf(join(sessions, ".headless"), name, ext),
-    ) as [string, string];
+    const { specFile, state } = launchFiles(join(sessions, ".headless"), name);
     const driver = [...table].find(([, p]) => p.args.trim().endsWith(` ${specFile}`))?.[0];
     if (driver) {
       const proc = processOf(driver);

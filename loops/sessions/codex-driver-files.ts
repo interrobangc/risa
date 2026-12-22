@@ -93,6 +93,13 @@ export function codexFileOf(dir: string, name: string, ext: string): string {
   return join(dir, `${name}.codex.${ext}`);
 }
 
+/** The files a launch writes for the session NAME in DIR, but for its socket: the one place that names them. */
+export const launchFiles = (dir: string, name: string) => ({
+  log: codexFileOf(dir, name, "log"),
+  specFile: codexFileOf(dir, name, "spec.json"),
+  state: codexFileOf(dir, name, "state.json"),
+});
+
 /** The session's turns file (offload-hub-turns-2): one JSON line per completed user or agent message. */
 export function codexTurnsFile(dir: string, name: string): string {
   return codexFileOf(dir, name, "turns.jsonl");

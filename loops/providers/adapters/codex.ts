@@ -29,6 +29,7 @@ import {
   SOCKET_PATH_MAX,
   codexFileOf,
   effortArgs,
+  launchFiles,
   readDriverState,
   type DriverSpec,
 } from "../../sessions/codex-driver-files.ts";
@@ -129,13 +130,12 @@ const STOP_EXIT_MS = 5_000;
  * SOCKET_PATH_MAX, else under the temp folder, else /tmp, named by LAUNCHID. Pure but for tmpdir.
  */
 export function codexFiles(dir: string, name: string, launchId: string) {
-  const at = (ext: string) => codexFileOf(dir, name, ext);
   const short = `risa-${launchId.slice(0, 8)}.sock`;
   const socket =
-    [at("sock"), join(tmpdir(), short), join("/tmp", short)].find(
+    [codexFileOf(dir, name, "sock"), join(tmpdir(), short), join("/tmp", short)].find(
       (p) => Buffer.byteLength(p) <= SOCKET_PATH_MAX,
     ) ?? join("/tmp", short);
-  return { log: at("log"), specFile: at("spec.json"), state: at("state.json"), socket };
+  return { ...launchFiles(dir, name), socket };
 }
 
 /**

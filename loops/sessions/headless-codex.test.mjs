@@ -130,9 +130,9 @@ const groupAlive = (pid) => {
   try {
     process.kill(-pid, 0);
     return true;
-  } catch {
-    // fallback: no such group: every process of it is gone
-    return false;
+  } catch (e) {
+    // No such group: every process of it is gone. EPERM is a killed one still exiting, which ps lists for a moment more.
+    return /** @type {NodeJS.ErrnoException} */ (e).code === "EPERM";
   }
 };
 const ended = async (pid) => {

@@ -5,6 +5,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { brokenSeals } from "../checks/context-report.ts";
+import { AGENT_ROLES, ALL_HEADLESS_KINDS } from "../config/machine.ts";
 import { relativeImports } from "../test-support/test-backlog-files.mjs";
 import * as door from "./door.ts";
 
@@ -18,12 +19,14 @@ const modules = readdirSync(HERE, { recursive: true, encoding: "utf8" }).filter(
   (f) => /\.(ts|mjs)$/.test(f) && !/\.test\.mjs$|-fixture\.ts$/.test(f),
 );
 
+/** Kinds and roles whose name is also a plain word of code or English here (`.slice(`, an account's plan). */
+const PLAIN = ["slice", "side", "helper", "plan", "review"];
+
 /** What a role or a kind of session is called, where mail goes, and what scheduling places: whole words, plural or not. */
 const NEVER = new Set(
-  (
-    "planner builder orchestrator coordinator skeptic backlog hotfix inbox researcher tender " +
-    "mailbox topic lane budget"
-  ).split(" "),
+  [...ALL_HEADLESS_KINDS, ...AGENT_ROLES, "builder", "researcher", "mailbox", "topic", "lane", "budget"]
+    .flatMap((name) => name.split("-"))
+    .filter((w) => !PLAIN.includes(w)),
 );
 
 /** The words of NEVER in TEXT, each part of a camel-case or joined name read as a word. @param {string} text */
@@ -54,7 +57,12 @@ describe("providers' page", () => {
   });
 
   it("finds a forbidden word inside a name, and not inside another word", () => {
-    expect(neverWords("mailboxOf RISA_LANE_COUNT")).toEqual(["mailbox", "lane"]);
+    expect(neverWords("mailboxOf RISA_LANE_COUNT recoveryPrd")).toEqual([
+      "mailbox",
+      "lane",
+      "recovery",
+      "prd",
+    ]);
     expect(neverWords("two skeptics, budgeted planes, extended")).toEqual(["skeptics"]);
   });
 

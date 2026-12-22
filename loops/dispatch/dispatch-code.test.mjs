@@ -108,6 +108,13 @@ describe("the code check between ticks (B-809)", () => {
       expect(codeHash(r)).toBe(h);
       writeFileSync(join(r, "backlog/b.mjs"), "22");
       expect(codeHash(r)).not.toBe(h);
+      // An agent program's adapter, in a folder inside a code folder (RISA-4804).
+      mkdirSync(join(r, "loops/providers/adapters"), { recursive: true });
+      writeFileSync(join(r, "loops/providers/door.ts"), "4");
+      writeFileSync(join(r, "loops/providers/adapters/parrot.ts"), "5");
+      const nested = codeHash(r);
+      writeFileSync(join(r, "loops/providers/adapters/parrot.ts"), "55");
+      expect(codeHash(r)).not.toBe(nested);
     } finally {
       rmSync(r, { recursive: true, force: true });
     }
