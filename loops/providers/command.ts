@@ -8,7 +8,8 @@
 //       program's service (RISA-4382, RISA-4340). Exit 1, saying why, when the stop fails.
 //   node command.ts answers <folder>
 //       asks the default program one word, on the account a session of the repo at FOLDER gets: its
-//       exit, 0 once it answers (127: it can't start; 2: the account can't be told).
+//       exit, 0 once it answers (127: it can't start; 2: the account can't be told, never the program's
+//       own 2, which reads 1).
 import { spawnSync } from "node:child_process";
 import { isMain } from "../shared/is-main.mjs";
 import { processTable } from "../shared/processes.ts";
@@ -39,7 +40,8 @@ function answers(main: string): number {
   }
   const r = spawnSync(claudeBin(), ["-p", "ok"], { stdio: "inherit", env });
   if (r.error) console.error(`providers: ${r.error.message}`);
-  return r.error ? 127 : (r.status ?? 1);
+  if (r.error) return 127;
+  return r.status === 2 ? 1 : (r.status ?? 1);
 }
 
 if (isMain(import.meta.url)) {

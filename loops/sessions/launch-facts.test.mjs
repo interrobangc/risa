@@ -125,13 +125,13 @@ describe("a session's launch", () => {
   });
 
   it("one of the machine's errands gets no skills, agents, tools or trust of a session's", () => {
-    expect(gather("helper", { background: true, errand: true })).toMatchObject({
+    expect(gather("helper", { background: true })).toMatchObject({
       agents: undefined,
       plugin: undefined,
       tools: { allowed: undefined },
       trusted: false,
     });
-    expect(gather("helper", { background: true })).toMatchObject({ agents: skepticAgents(), trusted: true });
+    expect(gather("plan", { background: true })).toMatchObject({ agents: skepticAgents(), trusted: true });
   });
 });
 
@@ -150,6 +150,15 @@ describe("the words a session is opened with", () => {
     expect(launchWords(["--resume", "abc"]).conversation).toEqual({ resume: "abc" });
     expect(launchWords(["--continue", "--fork-session"])).toMatchObject({
       others: ["--fork-session"],
+      prompt: undefined,
+    });
+  });
+
+  it("leaves a resume with no conversation named to the program, which asks for one", () => {
+    expect(launchWords(["--resume"])).toMatchObject({ conversation: undefined, others: ["--resume"] });
+    expect(launchWords(["-r", "--fork-session"])).toMatchObject({
+      conversation: undefined,
+      others: ["-r", "--fork-session"],
       prompt: undefined,
     });
   });

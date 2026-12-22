@@ -175,6 +175,28 @@ describe("the dispatcher's background launches", () => {
     expect(existsSync(join(state, "open.calls"))).toBe(false);
   });
 
+  it("starts the push helper from a pinned older release, with no option that one refuses", () => {
+    // What v0.34.0's headless.ts takes for a fresh launch: the kind, --display and its name, then the words.
+    const bin = join(root, "older/loops");
+    mkdirSync(join(bin, "sessions"), { recursive: true });
+    writeFileSync(
+      join(bin, "sessions/headless.ts"),
+      `const [cmd, name, ...rest] = process.argv.slice(2);
+const opts = rest.slice(0, rest.indexOf("--"));
+if (cmd !== "launch" || opts.length !== 3 || opts[1] !== "--display") {
+  console.error("usage");
+  process.exit(1);
+}
+console.log("pid=1");
+`,
+    );
+    const r = inProject(() =>
+      base.launchHelper({ main: project, sessions, line: "fictional push line", env, run: runMod.run, bin }),
+    );
+    expect(r.err).toBe("");
+    expect(r.ok).toBe(true);
+  });
+
   it("removes an ended push helper under the account it was launched under", () => {
     inProject(() => {
       base.launchHelper({ main: project, sessions, line: "fictional push line", env, run: runMod.run });

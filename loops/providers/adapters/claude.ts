@@ -112,13 +112,15 @@ function trust(
 
 /**
  * LAUNCH's words after its settings. A list goes in one word (`--tools=a,b`), so it never takes the
- * prompt after it; the agents come after the prompt.
+ * prompt after it; a person's own words come first, so a list of theirs ends at the next flag; the
+ * agents come after the prompt.
  */
 function wordsOf(launch: Launch, id?: string): string[] {
   const { plugin, tools, permissionMode, model, remote, display, conversation: c, agents, prompt } = launch;
   const flag = (name: string, value: string | undefined) => (value ? [name, value] : []);
   const list = (name: string, of: readonly string[] | undefined) => (of ? [`${name}=${of.join(",")}`] : []);
   return [
+    ...(launch.words ?? []),
     ...flag("--plugin-dir", plugin),
     ...list("--allowedTools", tools?.allowed),
     ...list("--tools", tools?.only),
@@ -129,7 +131,6 @@ function wordsOf(launch: Launch, id?: string): string[] {
     ...flag("--name", display),
     ...(c && "last" in c ? ["--continue"] : []),
     ...flag("--resume", c && "resume" in c ? c.resume : undefined),
-    ...(launch.words ?? []),
     ...(prompt ? [prompt] : []),
     ...(agents ? ["--agents", JSON.stringify(agents)] : []),
   ];

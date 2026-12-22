@@ -566,6 +566,8 @@ describe("command.ts answers", () => {
     const said = run({ [CONFIG_DIR_VAR]: "/acct/lantern" });
     expect([said.status, said.stdout]).toEqual([0, "-p ok on /acct/lantern\n"]);
     expect(run({ FAIL: "4" }).status).toBe(4);
+    // Its own 2 is no "account can't be told".
+    expect(run({ FAIL: "2" }).status).toBe(1);
     expect(run({ RISA_CLAUDE_BIN: join(root, "none") }).status).toBe(127);
     expect(run({ [CONFIG_DIR_VAR]: "relative" }).status).toBe(2);
     rmSync(root, { recursive: true, force: true });

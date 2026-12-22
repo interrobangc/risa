@@ -23,7 +23,7 @@
 // option, sonnet by default), `--tools ""` (no
 // built-in tools), `--strict-mcp-config` (no MCP servers: none are given) and
 // `--no-session-persistence` (no session saved to disk), then `--settings` with what the
-// tender drops (host.ts dropsFor: claude.ai connectors, plugins, skills). It runs in the temp folder, so no
+// tender drops (roles/table.ts: claude.ai connectors, plugins, skills). It runs in the temp folder, so no
 // project's CLAUDE.md is read.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";

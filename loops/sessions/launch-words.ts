@@ -43,6 +43,8 @@ export function launchWords(words: readonly string[]): LaunchWords {
     const flag = eq < 0 ? word : word.slice(0, eq);
     const key = Object.hasOwn(VALUED, flag) ? VALUED[flag] : undefined;
     if (word === "--continue" || word === "-c") last = true;
+    // A resume that names no conversation: the program asks which.
+    else if (key === "resume" && eq < 0 && (words[i + 1] ?? "-").startsWith("-")) others.push(word);
     else if (!key) others.push(word);
     else {
       const value = eq < 0 ? words[++i] : word.slice(eq + 1);

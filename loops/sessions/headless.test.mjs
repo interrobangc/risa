@@ -432,6 +432,13 @@ describe("headless.ts stop and attach-line", () => {
   });
 });
 
+it("refuses to launch a kind that doesn't run headless, starting nothing", () => {
+  const r = headless(["launch", "odd", "bogus", "--display", "odd", "--", "the work"]);
+  expect(r.status).toBe(1);
+  expect(r.stderr).toMatch(/sessions run headless, not bogus/);
+  expect(calls()).toEqual([]);
+});
+
 describe("a launch on a logged-out account (RISA-4269)", () => {
   const start = (/** @type {Record<string, string>} */ extra) => {
     rmSync(state, { recursive: true, force: true });

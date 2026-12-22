@@ -115,8 +115,6 @@ export type LaunchAsk = {
   main: string | null;
   cwd: string;
   env: NodeJS.ProcessEnv;
-  /** One of the machine's own errands (the push helper's): no skills, agents, tools or trust of a session's. */
-  errand?: boolean;
 };
 
 /** What the background's own service must start the session with, from ENV: Risa's variables, and where commands are. */
@@ -131,7 +129,9 @@ function keptOf(env: NodeJS.ProcessEnv): Record<string, string> {
 
 /** ASK's launch. Throws on a machine config that doesn't load, or a role agent roles don't know. */
 export function launchOf(ask: LaunchAsk): Launch {
-  const { name, kind, background, words, display, launchId, sessions, main, cwd, errand } = ask;
+  const { name, kind, background, words, display, launchId, sessions, main, cwd } = ask;
+  // The push helper is an errand of the machine's own: no skills, agents, tools or trust of a session's.
+  const errand = kind === "helper";
   const program = adapterFor(ask.cli);
   const gets = describe(kind, { when: "open", roles: projectRoles(ask.env) });
   const tools = describe(roleOfSession(kind, ask.role), { when: "open" }).tools[program.id as "claude"];
@@ -196,5 +196,8 @@ export function launchOf(ask: LaunchAsk): Launch {
   };
 }
 
-/** The command of a session's companion, for a program that takes one (codex-companion.ts). */
-export const COMPANION = [process.execPath, join(HERE, "codex-companion.ts")];
+/**
+ * The command of a session's companion, for a program that takes one (codex-companion.ts). Its path is
+ * a literal URL: the fixtures that copy loops/ find a spawned module by one (test-loops-files.mjs).
+ */
+export const COMPANION = [process.execPath, fileURLToPath(new URL("./codex-companion.ts", import.meta.url))];

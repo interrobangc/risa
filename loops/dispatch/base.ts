@@ -170,16 +170,8 @@ export function launchHelper({
     HELPER_SESSION,
     helperPrompt(line),
   ];
-  const launch = [
-    "launch",
-    HELPER_SESSION,
-    "helper",
-    "--display",
-    HELPER_SESSION,
-    "--errand",
-    "--",
-    ...words,
-  ];
+  // BIN may be an older release's: only the options every release takes.
+  const launch = ["launch", HELPER_SESSION, "helper", "--display", HELPER_SESSION, "--", ...words];
   const r = run("node", [join(bin, "sessions", "headless.ts"), ...launch], {
     cwd: main,
     env: { ...env, RISA_SESSIONS_DIR: sessions },

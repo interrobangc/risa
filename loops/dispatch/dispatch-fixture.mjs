@@ -302,7 +302,7 @@ export function useDispatchRepo() {
       git(main, "config", k, v);
     mkdirSync(join(main, "loops"), { recursive: true });
     mkdirSync(join(main, "backlog"), { recursive: true });
-    // The settings a headless launch reads its hook command from (headless.ts withInboxHook).
+    // The settings a headless launch reads its hook command from (launch-facts.ts launchOf).
     copyLoops(main, { extra: ["context-settings.json"] });
     writeFileSync(scripts("commands/new.sh"), NEW_SH);
     writeFileSync(scripts("sessions/open-session.sh"), OPEN_SH);

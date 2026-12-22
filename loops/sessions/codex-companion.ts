@@ -378,7 +378,7 @@ export function companion({
       "--evidence",
       `${t.line}\nCommand: ${t.command}\nThread: ${t.thread}, log: ${t.log}`,
       "--workaround",
-      "none inside the session: name the folder in its writable roots (agent-cli.ts homeFolders, headless.ts launchCodex) and restart it",
+      "none inside the session: name the folder in its writable roots (agent-cli.ts homeFolders, launch-facts.ts launchOf) and restart it",
     ];
     const done = (event: string, data: Record<string, unknown>) => {
       log(event, data);

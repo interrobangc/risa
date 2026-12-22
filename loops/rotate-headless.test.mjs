@@ -195,7 +195,7 @@ describe("an orchestrator's rotation", () => {
     expect(r.stdout).toContain("prd-w rotated into a fresh headless session.");
     expect(calls().find((a) => a[0] === "stop")).toEqual(["stop", bgId]);
     const launch = launches()[0] ?? [];
-    expect(launch.slice(1, 3)).toEqual(["--name", shown("prd-w", "prd", "prd-w")]);
+    expect(launch[launch.indexOf("--name") + 1]).toBe(shown("prd-w", "prd", "prd-w"));
     expect(launch).not.toContain("--continue");
     const prompt = promptOf(launch);
     expect(prompt).toContain("**You're taking over after an interruption**");

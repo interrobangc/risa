@@ -80,12 +80,8 @@ describe("deaths and the reopen ask", () => {
     // The helper starts in the background (the stub claude's --bg launch), not through the opener.
     expect(openCalls()).toHaveLength(2);
     const [helper] = helperStarts();
-    expect(helper.slice(helper.indexOf("--model"), -1)).toEqual([
-      "--model",
-      "haiku",
-      "--remote-control",
-      HELPER_SESSION,
-    ]);
+    expect(helper[helper.indexOf("--model") + 1]).toBe("haiku");
+    expect(helper[helper.indexOf("--remote-control") + 1]).toBe(HELPER_SESSION);
     expect(helper.at(-1)).toContain("a: prd-a (a) died again after 2 reopens");
     expect(dstate().asked).toEqual({ "prd-a": { id: "a1", topic: "a" } });
     // While it's open: no fourth reopen and no second ask.
