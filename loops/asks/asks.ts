@@ -1041,9 +1041,7 @@ export async function tidyFacts(
     } catch {
       // no items section: none waiting
     }
-    const idle = rows.filter(
-      (r) => topicState(config, r, { plans: new Set(), worktrees, waiting }) === "idle",
-    );
+    const idle = rows.filter((r) => topicState(r, { plans: new Set(), worktrees, waiting }) === "idle");
     return { doneTopics, settledTopics: new Set([...doneTopics, ...idle.map((r) => r.topic)]), landed };
   } catch {
     return { doneTopics: new Set<string>(), settledTopics: new Set<string>(), landed }; // no backlog (or no backlog/ beside loops/)

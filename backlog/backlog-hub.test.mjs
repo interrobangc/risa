@@ -27,7 +27,7 @@ import { freshHub } from "../loops/test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 import { ON_HUB, writeBacklog } from "./backlog-home.ts";
 import { toRows } from "./backlog-rows.ts";
-import * as fmt from "./format.ts";
+import * as fmt from "./items.ts";
 import * as inboxFmt from "./inbox/inbox-format.ts";
 import { HUB_DOWN_LINE } from "./inbox/inbox-commands.ts";
 import { BRANCH } from "../loops/store/private-store-read.ts";
@@ -37,6 +37,7 @@ import { tickRead } from "./tick-read.ts";
 import { hubHookEnv, hubInProcEnv } from "./test-hub-hook.mjs";
 import { inProcHub } from "./test-hub-inproc.mjs";
 import { scaledWait } from "../loops/test-support/test-limits.mjs";
+import { FORM } from "./test-form.mjs";
 
 // Node's own require: the runner must load the CLI outside Vitest's module runner.
 /** @type {typeof import("./test-backlog-inproc.mjs")} */
@@ -248,7 +249,7 @@ beforeAll(async () => {
   });
   // The texts: the seed with one item and one done row archived by the git-form commands.
   const made = makeSide(join(root, "template"), "made");
-  seed(made, { [STORE_BACKLOG]: fmt.render(fmt.parse(SEED)), [STORE_INBOX]: INBOX });
+  seed(made, { [STORE_BACKLOG]: fmt.render(FORM, fmt.parse(FORM, SEED)), [STORE_INBOX]: INBOX });
   for (const args of [
     ["set", "B-3", "status=dropped"],
     ["archive", "B-3"],
@@ -291,7 +292,7 @@ beforeEach(async () => {
   ({ url: hubUrl, drop: dropHub } = await freshHub(join(caseBase, "hub")));
   const db = await connect(hubUrl);
   try {
-    await OPS["backlog.import"](db, { project: "sample", ...toRows(texts) });
+    await OPS["backlog.import"](db, { project: "sample", ...toRows(FORM, texts) });
     await OPS["backlog.confirm"](db, { project: "sample" });
   } finally {
     await db.end();
@@ -420,7 +421,7 @@ describe("a git-form write's git children (RISA-3645)", () => {
       expect(starts.filter((e) => !e.sid.includes("/")).length).toBeLessThanOrEqual(16);
       expect(starts.filter((e) => e.argv.includes("maintenance") || e.argv.includes("gc")).length).toBe(0);
       const item = fmt
-        .parse(/** @type {string} */ (elsewhere(gitForm).read(STORE_BACKLOG)))
+        .parse(FORM, /** @type {string} */ (elsewhere(gitForm).read(STORE_BACKLOG)))
         .items.find((i) => i.id === "B-1");
       expect(item?.prd).toBe("garden");
     },
@@ -434,11 +435,11 @@ describe("the hub write", () => {
   const adding =
     (/** @type {string} */ title) =>
     (/** @type {{ backlog: string | null, archive: string | null }} */ t) => {
-      const b = fmt.parse(/** @type {string} */ (t.backlog));
-      b.reserved = t.archive ? fmt.parse(t.archive).items.map((i) => i.id) : [];
-      fmt.add(b, { type: "bug", title, prd: "garden", ...by });
-      fmt.addNote(fmt.find(b, "B-1"), { text: `seen with ${title}`, ...by });
-      return { backlog: fmt.render(b), archive: null };
+      const b = fmt.parse(FORM, /** @type {string} */ (t.backlog));
+      b.reserved = t.archive ? fmt.parse(FORM, t.archive).items.map((i) => i.id) : [];
+      fmt.add(FORM, b, { type: "bug", title, prd: "garden", ...by });
+      fmt.addNote(fmt.find(FORM, b, "B-1"), { text: `seen with ${title}`, ...by });
+      return { backlog: fmt.render(FORM, b), archive: null };
     };
 
   it(
@@ -502,7 +503,7 @@ describe("the hub write", () => {
           thrown = e;
         }
         expect(edited).not.toBe(texts.backlog);
-        // By its class's name: the home loads format.ts with require, and Vitest's runner has its own copy.
+        // By its class's name: the home loads items.ts with require, and Vitest's runner has its own copy.
         expect(thrown?.constructor.name).toBe("BacklogError");
         expect(thrown?.message).toMatch(new RegExp(`\\b${c.first}\\b`));
       }
@@ -540,7 +541,7 @@ describe("ingest on a moved project", () => {
       expect(r.status, r.err).toBe(0);
       expect(r.out).toMatch(/filed 2$/);
       expect(hubIds()).toEqual(expect.arrayContaining(["B-5", "B-6"]));
-      expect(inboxFmt.newInboxEntries(elsewhere(hubSide).read(STORE_INBOX) ?? "")).toEqual([]);
+      expect(inboxFmt.newInboxEntries(FORM, elsewhere(hubSide).read(STORE_INBOX) ?? "")).toEqual([]);
       frozen();
     },
     scaledWait(120_000),
@@ -567,9 +568,9 @@ describe("ingest on a moved project", () => {
       writeBacklog(
         hubConfig(),
         (t) => {
-          const b = fmt.parse(/** @type {string} */ (t.backlog));
-          for (const e of inboxFmt.newInboxEntries(/** @type {string} */ (t.inbox))) {
-            const it = fmt.add(b, {
+          const b = fmt.parse(FORM, /** @type {string} */ (t.backlog));
+          for (const e of inboxFmt.newInboxEntries(FORM, /** @type {string} */ (t.inbox))) {
+            const it = fmt.add(FORM, b, {
               type: e.type,
               title: e.text,
               status: "inbox",
@@ -582,12 +583,12 @@ describe("ingest on a moved project", () => {
               date: "2026-12-03",
             });
           }
-          return { backlog: fmt.render(b), archive: null, inbox: "# Inbox\n\n## Bugs\n\n" };
+          return { backlog: fmt.render(FORM, b), archive: null, inbox: "# Inbox\n\n## Bugs\n\n" };
         },
         "ingest",
         { env, hub, inbox: true },
       );
-      const left = inboxFmt.newInboxEntries(elsewhere(hubSide).read(STORE_INBOX) ?? "");
+      const left = inboxFmt.newInboxEntries(FORM, elsewhere(hubSide).read(STORE_INBOX) ?? "");
       expect(left.map((e) => [e.text, e.details])).toEqual([["Bird bath leaks", "since the rain"]]);
       expect(elsewhere(hubSide).read(STORE_INBOX)).not.toMatch(/## Bugs\n\n\s+since the rain/);
     },
@@ -612,17 +613,17 @@ describe("ingest on a moved project", () => {
       writeBacklog(
         hubConfig(),
         (t) => {
-          const b = fmt.parse(/** @type {string} */ (t.backlog));
-          for (const e of inboxFmt.newInboxEntries(/** @type {string} */ (t.inbox)))
-            fmt.add(b, { type: e.type, title: e.text, status: "inbox", by: "k", date: "2026-12-03" });
-          return { backlog: fmt.render(b), archive: null, inbox: "# Inbox\n\n## Bugs\n\n" };
+          const b = fmt.parse(FORM, /** @type {string} */ (t.backlog));
+          for (const e of inboxFmt.newInboxEntries(FORM, /** @type {string} */ (t.inbox)))
+            fmt.add(FORM, b, { type: e.type, title: e.text, status: "inbox", by: "k", date: "2026-12-03" });
+          return { backlog: fmt.render(FORM, b), archive: null, inbox: "# Inbox\n\n## Bugs\n\n" };
         },
         "ingest",
         { env, hub, inbox: true },
       );
-      expect(inboxFmt.newInboxEntries(elsewhere(hubSide).read(STORE_INBOX) ?? "").map((e) => e.text)).toEqual(
-        ["New unfiled report"],
-      );
+      expect(
+        inboxFmt.newInboxEntries(FORM, elsewhere(hubSide).read(STORE_INBOX) ?? "").map((e) => e.text),
+      ).toEqual(["New unfiled report"]);
     },
     scaledWait(120_000),
   );
@@ -636,12 +637,12 @@ describe("ingest on a moved project", () => {
       const failed = await backlog(hubSide, ["ingest"]);
       expect(failed.status).toBe(1);
       expect(hubIds()).toEqual(expect.arrayContaining(["B-5", "B-6"]));
-      expect(inboxFmt.newInboxEntries(elsewhere(hubSide).read(STORE_INBOX) ?? "")).toHaveLength(2);
+      expect(inboxFmt.newInboxEntries(FORM, elsewhere(hubSide).read(STORE_INBOX) ?? "")).toHaveLength(2);
       rmSync(hook);
       const again = await backlog(hubSide, ["ingest"]);
       expect(again).toMatchObject({ status: 0, out: "nothing new in the inbox" });
       expect(hubIds().filter((id) => /^B-\d+$/.test(id))).not.toContain("B-7");
-      expect(inboxFmt.newInboxEntries(elsewhere(hubSide).read(STORE_INBOX) ?? "")).toEqual([]);
+      expect(inboxFmt.newInboxEntries(FORM, elsewhere(hubSide).read(STORE_INBOX) ?? "")).toEqual([]);
     },
     scaledWait(120_000),
   );
@@ -844,7 +845,9 @@ describe("a moved project without its hub", () => {
       expect(c.status, String(c.stderr)).toBe(0);
       expect(String(c.stdout).trim().split("\n").at(-1)).toBe(HUB_DOWN_LINE);
       expect(String(c.stderr)).not.toMatch(/\n\s+at /);
-      const lines = inboxFmt.newInboxEntries(elsewhere(hubSide).read(STORE_INBOX) ?? "").map((e) => e.text);
+      const lines = inboxFmt
+        .newInboxEntries(FORM, elsewhere(hubSide).read(STORE_INBOX) ?? "")
+        .map((e) => e.text);
       expect(lines).toEqual(expect.arrayContaining(["Gate creaks in the wind", "Hose reel jams"]));
     },
     scaledWait(120_000),

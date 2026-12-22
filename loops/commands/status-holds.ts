@@ -11,7 +11,7 @@ const META = /^(?:[^,:]+, \d{4}-\d{2}-\d{2}|follows \S+)(?: \([^)]*\))?:\s+(?=\S
 
 /**
  * The held topics of ROWS under a `Holds` heading, one line each with its hold's date and
- * reason when it has one (HELDTEXT, registry.ts's); "" with none. SHORT (RISA-1956): holds
+ * reason when it has one (HELDTEXT, the backlog's); "" with none. SHORT (RISA-1956): holds
  * whose reason is the same once META is dropped print as one line, `<reason>, <n>: <topic>,
  * <topic>…`; any other keeps its line, cut to about 100 characters. Pure.
  */
@@ -53,7 +53,10 @@ export async function holdsPart(env: NodeJS.ProcessEnv, short = false): Promise<
     }
     const { heldText, prdRows } = await import("../../backlog/door.ts");
     const { storeTopics } = await import("../planning/plan-home.ts");
-    return holdsText(await prdRows(storeTopics), heldText, short);
+    const { areasIn } = await import("../context-map.ts");
+    const { loadConfig } = await import("../config/config.ts");
+    const rows = await prdRows(loadConfig(), { planned: storeTopics, areas: areasIn });
+    return holdsText(rows, heldText, short);
   } finally {
     process.chdir(cwd);
     if (RISA_CONFIG !== undefined) process.env.RISA_CONFIG = RISA_CONFIG;

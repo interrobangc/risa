@@ -6,8 +6,7 @@
 // whose key is among the inbox keys of the backlog and its archive (backlog-home.ts), as
 // the backlog command's doctor (storeFindings) tells them.
 //
-// format.ts loads the process's project config at import and exits when it can't, so
-// it and the store modules are imported inside the function: inboxPending never throws
+// The backlog's door and the store modules are imported inside the function: inboxPending never throws
 // or exits, and answers 0 for a project with no inbox store, a store that can't be read
 // or, fetching, can't be reached. The item ids it parses are the process's config's (the
 // project's own, as `risa tend` runs in it).

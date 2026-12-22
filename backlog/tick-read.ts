@@ -16,28 +16,27 @@ import { newRun } from "./backlog-context.ts";
 import { fileWaiting } from "./backlog-filing-queue.ts";
 import { listedItems } from "./backlog-read.ts";
 import { hubErrorLine } from "./backlog-store-io.ts";
-import { withParseConfig } from "./parse-config.ts";
 import { heldHub } from "../loops/store/hub-worker.ts";
 import { listItems, listRows } from "./backlog-topics.ts";
-import type { BacklogRun, Planned } from "./backlog-context.ts";
+import type { BacklogRun, Handed as Facts } from "./backlog-context.ts";
 
 /** How the caller sends a line to a role. */
 type Send = (m: { main: string; project: string; text: string; session: string }) => string;
 
 /**
  * What each read is handed: SEND carries the word of a refused entry or a drifted frozen file,
- * PLANNED says which topics have a plan in the store.
+ * the rest what the backlog can't know (backlog-context.ts).
  */
-type Handed = { env?: NodeJS.ProcessEnv; send: Send; planned: Planned };
+type Handed = Facts & { env?: NodeJS.ProcessEnv; send: Send };
 
 /**
  * FN on a run of MAIN's own config, as the command run there finds it, not that of the folder the
- * caller started in; the parsers on it too (RISA-4578). A read's warnings are dropped, as a
+ * caller started in (RISA-4578). A read's warnings are dropped, as a
  * caller dropped a successful child's stderr. DRIFT: a fetch checks the frozen files.
  */
 function reading<T>(
   main: string,
-  { env = process.env, send, planned, drift = false }: Handed & { drift?: boolean },
+  { env = process.env, send, planned, areas, drift = false }: Handed & { drift?: boolean },
   fn: (run: BacklogRun) => T,
 ): T {
   const { config, path: configFile } = loadConfig({ path: configPath(env, main), env });
@@ -49,6 +48,7 @@ function reading<T>(
       here: main,
       warn: () => {},
       planned,
+      areas,
       loaded: {
         store: inboxStore(config) ? { ...inboxCommands, ...storeRead, ...storeWrite } : null,
         home: planning ? home : null,
@@ -61,7 +61,7 @@ function reading<T>(
       let call: typeof run.hub;
       run.hub = (op, args) => (call ??= home.hubOf(config, env, undefined, held.call))(op, args);
     }
-    return withParseConfig(config, () => fn(run));
+    return fn(run);
   } catch (e) {
     const line = hubErrorLine(e, config);
     if (line) throw Object.assign(new Error(line, { cause: e }), { name: "HubDown", backlog: true });

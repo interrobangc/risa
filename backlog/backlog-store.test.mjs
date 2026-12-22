@@ -9,10 +9,11 @@ import { join } from "node:path";
 import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
-import { parse, render } from "./format.ts";
+import { parse, render } from "./items.ts";
 import { newInboxEntries } from "./inbox/inbox-format.ts";
 import { BRANCH } from "../loops/store/private-store-read.ts";
 import { storeFor } from "../loops/store/private-store-write.ts";
+import { FORM } from "./test-form.mjs";
 
 const BACKLOG = new URL("../loops/commands/backlog-front.ts", import.meta.url).pathname;
 const STORE_BACKLOG = "sample/backlog.md";
@@ -108,7 +109,7 @@ beforeEach(() => {
   git(dir, "push", "-q", "origin", "dev");
   elsewhere().writeFiles(
     [STORE_BACKLOG, STORE_INBOX],
-    () => ({ [STORE_BACKLOG]: render(parse(BASE_BACKLOG)), [STORE_INBOX]: INBOX }),
+    () => ({ [STORE_BACKLOG]: render(FORM, parse(FORM, BASE_BACKLOG)), [STORE_INBOX]: INBOX }),
     "seed",
     { log: () => {} },
   );
@@ -127,7 +128,7 @@ describe("the backlog command with inbox.planning", () => {
 
     const text = storeFile(STORE_BACKLOG);
     expect(ids(text)).toEqual(["B-1", "B-2"]);
-    expect(parse(text).items.find((i) => i.id === "B-2")?.status).toBe("triaged");
+    expect(parse(FORM, text).items.find((i) => i.id === "B-2")?.status).toBe("triaged");
     expect(text).toMatch(/^\| `t` \|/m);
     const message = git(storeRemote, "log", "-1", "--format=%B", BRANCH);
     expect(message).toMatch(/^chore\(backlog\): prd add t\n\nBy: /);
@@ -164,7 +165,7 @@ describe("the backlog command with inbox.planning", () => {
     expect(r).toMatchObject({ status: 0, out: "B-2  bug       The export button does nothing\nfiled 1" });
     expect(storeCommits()).toBe(commits + 1);
     expect(storeTouched()).toEqual([STORE_INBOX, STORE_BACKLOG].sort());
-    expect(newInboxEntries(storeFile(STORE_INBOX))).toEqual([]);
+    expect(newInboxEntries(FORM, storeFile(STORE_INBOX))).toEqual([]);
     expect(storeFile(STORE_BACKLOG)).toMatch(/From the inbox \(inbox key [0-9a-f]{12}\)/);
     expect(backlog(["ingest"]).out).toBe("nothing new in the inbox");
     expect(storeCommits()).toBe(commits + 1);
@@ -192,7 +193,7 @@ describe("the backlog command with inbox.planning", () => {
     expect(fixed.out).toContain("backlog ok");
     expect(storeCommits()).toBe(commits + 1);
     expect(storeTouched()).toEqual([STORE_INBOX]);
-    expect(newInboxEntries(storeFile(STORE_INBOX))).toEqual([]);
+    expect(newInboxEntries(FORM, storeFile(STORE_INBOX))).toEqual([]);
   });
 
   it("prd show finds an archived row in the store's archive", () => {

@@ -255,7 +255,7 @@
 // to this project's asks and marks them in the store (`fleet:` lines with the home lines);
 // the pick then sees the answered asks.
 //
-// The ranks (fleet-overlay.ts, loaded with it): while this machine holds the home, the
+// The ranks (scheduling/rank-overlay.ts, loaded with it): while this machine holds the home, the
 // project's ranks in the store's last fetched copy apply to the pick's facts (order,
 // holds, a lower lane cap); a dry run prints each effect as a `fleet:` line, an unreadable
 // ranks file is one line and nothing applied, RISA_FLEET_RANKS=off applies nothing.

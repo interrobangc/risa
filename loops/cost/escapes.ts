@@ -23,7 +23,7 @@
 //   - readLandings(repo, trunk, since): the trunk's first-parent merges (since a date,
 //     when given), newest first: sha, date (ISO, the committer's), the backlog ids in
 //     the subject, the files the merge changed against its first parent.
-//   - bugsOf(items, ids): backlog items (format.ts parse) as escape candidates: each
+//   - bugsOf(items, ids): backlog items (its door's) as escape candidates: each
 //     bug with its filing date (its first note's), the ids that note names, its reopen
 //     notes' dates and its commits; any other item only when reopened, by its reopens.
 //   - readBugs(main, config): bugsOf the backlog and the archive (backlog-home.ts),

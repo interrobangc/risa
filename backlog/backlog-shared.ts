@@ -1,16 +1,16 @@
 // What several of `risa backlog`'s command groups call (RISA-3903): the statuses from git,
 // the look-alike pool and the inbox's filing, the archive's PRD rows, and the findings the
 // doctor and the store code share. Every function takes the run (backlog-context.ts) first.
-import * as fmt from "./format.ts";
+import * as fmt from "./items.ts";
 import * as inboxFmt from "./inbox/inbox-format.ts";
-import * as checks from "./registry-checks.ts";
+import * as checks from "./topic-checks.ts";
 import { isAbsolute, relative } from "node:path";
 import { isBacklogOnly } from "./inbox/origin.ts";
 import { projectStore, read, readArchive, showAt } from "./backlog-store-io.ts";
 import type { BacklogRun } from "./backlog-context.ts";
 
-type Item = import("./format.ts").Item;
-type Backlog = import("./format.ts").Backlog;
+type Item = import("./items.ts").Item;
+type Backlog = import("./items.ts").Backlog;
 type Branch = "dev" | "staging" | "main";
 /** A doctor's finding. */
 export interface Finding {
@@ -138,7 +138,7 @@ export function hotfixNamed(run: BacklogRun, tip: string): Map<string, string> {
   const log = run.gitRaw(mainCheckout, ["log", "--format=%h%x09%s", line[0] ?? "", `^${line[1]}`, "--"]);
   for (const row of log.split("\n").filter(Boolean)) {
     const [sha = "", ...subject] = row.split("\t");
-    for (const id of fmt.subjectIds(subject.join("\t"))) if (!named.has(id)) named.set(id, sha);
+    for (const id of fmt.subjectIds(run.form, subject.join("\t"))) if (!named.has(id)) named.set(id, sha);
   }
   return named;
 }
@@ -200,15 +200,15 @@ export function ingest(
     ? inboxFmt.inboxKeys([...b.items, ...(readArchive(run, { lenient: true })?.items ?? [])])
     : null;
   // In file order. Tagging only appends to a line, so line numbers never shift.
-  for (const e of inboxFmt.newInboxEntries(text)) {
+  for (const e of inboxFmt.newInboxEntries(run.form, text)) {
     const key = known ? inboxFmt.lineKey(e) : null;
     if (key && known?.has(key)) continue;
     const title = inboxFmt.titleFromBullet(e.text);
     const asked = [title !== e.text.replace(/\s+/g, " ").trim() ? e.text : "", e.details]
       .filter(Boolean)
       .join("\n");
-    const similar = inboxFmt.similarItems(e.text, pool);
-    const it = fmt.add(b, { type: e.type, title, status: "inbox", ...ctx });
+    const similar = inboxFmt.similarItems(run.form, e.text, pool);
+    const it = fmt.add(run.form, b, { type: e.type, title, status: "inbox", ...ctx });
     const from = asked ? `From the inbox: ${asked.replace(/\n/g, " / ")}` : key ? "From the inbox" : "";
     if (from) fmt.addNote(it, { text: key ? `${from} ${inboxFmt.keyNote(key)}` : from, ...ctx });
     if (similar.length) fmt.addNote(it, { text: looksLikeNote(similar), ...ctx });
@@ -225,7 +225,7 @@ export function ingest(
 /** The archive's PRD rows (none without an archive or its table). */
 export const archivedRows = (run: BacklogRun) => {
   const a = readArchive(run, { lenient: true });
-  return a ? checks.archivedRowsOf(a.preamble) : [];
+  return a ? checks.archivedRowsOf(run.form, a.preamble) : [];
 };
 
 /** Store lines filed (their key in an item's note here) but still in the store: the doctor's. */
@@ -235,7 +235,7 @@ export function storeFindings(run: BacklogRun): Finding[] {
   if (text === null) return [];
   const archived = readArchive(run, { lenient: true })?.items ?? [];
   const keys = inboxFmt.inboxKeys([...read(run, { lenient: true }).items, ...archived]);
-  return inboxFmt.newInboxEntries(text).flatMap((e) => {
+  return inboxFmt.newInboxEntries(run.form, text).flatMap((e) => {
     const id = keys.get(inboxFmt.lineKey(e));
     return id
       ? [

@@ -202,7 +202,10 @@ async function registryStep(
     rowsTried = true;
     if (configFault) throw configFault;
     const { storeTopics } = await import("../planning/plan-home.ts");
-    close = await (await import("../../backlog/door.ts")).closeOut(storeTopics);
+    const { areasIn } = await import("../context-map.ts");
+    const { loadConfig } = await import("../config/config.ts");
+    const handed = { planned: storeTopics, areas: areasIn };
+    close = await (await import("../../backlog/door.ts")).closeOut(loadConfig(), handed);
     return (rows = await close.rows());
   };
 

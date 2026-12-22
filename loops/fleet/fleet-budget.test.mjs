@@ -20,7 +20,8 @@ import {
   sharesOf,
 } from "./fleet-budget.ts";
 import { digestOf, digestText } from "./fleet-digest.ts";
-import { FleetError, MAX_LANES, parseLedger, parseRanks, setRank } from "./fleet-records.ts";
+import { FleetError, MAX_LANES } from "./fleet-records.ts";
+import { parseRanks, setRank } from "../../backlog/door.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { toolChildEnv } from "../test-support/test-env.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
@@ -151,7 +152,7 @@ describe("the budgets codec", () => {
       cellar: digest("cellar", undefined),
     };
     expect(accountsOf(digests)).toEqual(["default", "personal"]);
-    const ranks = setRank(parseRanks(null), parseLedger(null), {
+    const ranks = setRank(parseRanks(null), {
       project: "bakery",
       lanes: 2,
       why: "w",

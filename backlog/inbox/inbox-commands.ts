@@ -6,11 +6,11 @@
 // This runs no git: it asks the store it is given. A pool that finds a moved backlog's
 // hub down (HubDown, HubOld, NoHub) is empty: the line is filed in git all the same, and
 // HUB_DOWN_LINE is added to what the command prints.
-import * as fmt from "../format.ts";
+import * as fmt from "../items.ts";
 import * as inboxFmt from "./inbox-format.ts";
+import type { Form } from "../form.ts";
 import * as edits from "./inbox-edit.ts";
 import { LookAlikeStop } from "./inbox-edit.ts";
-import { toolCmd } from "../../loops/config/config.ts";
 
 type PoolItem = {
   id: string;
@@ -23,6 +23,8 @@ type PoolItem = {
 /** The store, the project's file there, who writes, and the backlog's items
  * to compare a new line with (none when the backlog isn't on this machine). */
 type StoreAt = {
+  /** The ids' form. */
+  form: Form;
   store: ReturnType<typeof import("../../loops/store/private-store-write.ts").storeFor>;
   file: string;
   by: string;
@@ -31,10 +33,12 @@ type StoreAt = {
 type Opts = Record<string, string | boolean | undefined>;
 
 /** The bullets of `text` not filed yet, as pool items. */
-const unfiledPool = (text: string | null) =>
+const unfiledPool = (form: Form, text: string | null) =>
   text === null
     ? []
-    : inboxFmt.newInboxEntries(text).map((e) => ({ id: "inbox", status: "unfiled", prd: "", title: e.text }));
+    : inboxFmt
+        .newInboxEntries(form, text)
+        .map((e) => ({ id: "inbox", status: "unfiled", prd: "", title: e.text }));
 
 /**
  * One inbox command on the store's file; the lines to print. A refusal throws a
@@ -79,7 +83,7 @@ function storeInboxLines(at: StoreAt, sub: string | undefined, args: string[], o
     words: string,
     filed: (e: inboxFmt.InboxEntry, id: string) => Error,
   ) => {
-    const hits = edits.findEntries(t ?? "", words);
+    const hits = edits.findEntries(at.form, t ?? "", words);
     if (!hits.length) throw new fmt.BacklogError(`no inbox line in ${store.repo} ${file} has "${words}"`);
     if (hits.length > 1)
       throw new fmt.BacklogError(
@@ -97,11 +101,11 @@ function storeInboxLines(at: StoreAt, sub: string | undefined, args: string[], o
 
   switch (sub) {
     case undefined: {
-      const entries = inboxFmt.newInboxEntries(store.read(file) ?? "");
+      const entries = inboxFmt.newInboxEntries(at.form, store.read(file) ?? "");
       return [
         ...entries.map((e) => `${e.type.padEnd(8)}  ${e.text}`),
         entries.length
-          ? `${entries.length} not filed yet (${toolCmd.backlog} ingest)`
+          ? `${entries.length} not filed yet (${at.form.tool.backlog} ingest)`
           : "nothing new in the inbox",
       ];
     }
@@ -112,16 +116,16 @@ function storeInboxLines(at: StoreAt, sub: string | undefined, args: string[], o
         throw new fmt.BacklogError("usage: inbox add <type> <text…> [--details TEXT]");
       fmt.checkType(type);
       const details = typeof opts.details === "string" ? opts.details : "";
-      edits.addEntry("", type, text, details); // a bad line fails here, before any network
+      edits.addEntry(at.form, "", type, text, details); // a bad line fails here, before any network
       let items: PoolItem[] | null = null;
       let after = "";
       const sha = write(`inbox: add (${type}) ${inboxFmt.titleFromBullet(text)}`, (t) => {
         if (!opts.anyway) {
           items ??= at.pool();
-          const matches = inboxFmt.similarItems(text, [...items, ...unfiledPool(t)]);
+          const matches = inboxFmt.similarItems(at.form, text, [...items, ...unfiledPool(at.form, t)]);
           if (matches.length) throw new LookAlikeStop(matches);
         }
-        after = edits.addEntry(t ?? "# Inbox\n", type, text, details);
+        after = edits.addEntry(at.form, t ?? "# Inbox\n", type, text, details);
         return after;
       });
       if (!sha) return ["nothing changed"];
@@ -138,7 +142,7 @@ function storeInboxLines(at: StoreAt, sub: string | undefined, args: string[], o
       const sha = write(`inbox: move "${inboxFmt.titleFromBullet(words)}" to ${type}`, (t) => {
         moved = null;
         const e = findUnfiled(t, words, (x, id) =>
-          filedAs(x, id, `change the item instead: ${toolCmd.backlog} set ${id} type=${type}`),
+          filedAs(x, id, `change the item instead: ${at.form.tool.backlog} set ${id} type=${type}`),
         );
         if (e.type === type) return t;
         const after = edits.moveEntry(t as string, e.line, type);
@@ -155,14 +159,14 @@ function storeInboxLines(at: StoreAt, sub: string | undefined, args: string[], o
       const details = typeof opts.details === "string" ? opts.details : undefined;
       if (!words.trim() || (to === undefined && details === undefined))
         throw new fmt.BacklogError("usage: inbox edit <words…> --to TEXT [--details TEXT]");
-      if (to !== undefined) edits.addEntry("", "bug", to); // a bad line fails here, before any network
+      if (to !== undefined) edits.addEntry(at.form, "", "bug", to); // a bad line fails here, before any network
       let changed: { was: string; now: string } | null = null;
       const sha = write(`inbox: edit "${inboxFmt.titleFromBullet(words)}"`, (t) => {
         changed = null;
         const e = findUnfiled(t, words, (x, id) =>
           filedAs(x, id, "change the item instead, in the backlog session"),
         );
-        const out = edits.rewordEntry(t as string, e.line, to ?? e.text, details);
+        const out = edits.rewordEntry(at.form, t as string, e.line, to ?? e.text, details);
         if (out !== t)
           changed = { was: e.text, now: to === undefined ? e.text : to.replace(/\s+/g, " ").trim() };
         return out;

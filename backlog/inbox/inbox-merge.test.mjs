@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { parseInbox } from "./inbox-format.ts";
 import { mergeInbox } from "./inbox-merge.ts";
+import { FORM } from "../test-form.mjs";
 
 const doc = (bugs = [], features = []) =>
   [
@@ -19,11 +20,11 @@ const doc = (bugs = [], features = []) =>
 
 /** The merge, checked for what must hold of every result. */
 function merged(base, ours, theirs) {
-  const { text, notes } = mergeInbox(base, ours, theirs);
+  const { text, notes } = mergeInbox(FORM, base, ours, theirs);
   expect(text).not.toMatch(/^(<{7}|={7}|>{7})/m);
-  const keys = parseInbox(text).map((e) => `${e.text}|${e.id}`);
+  const keys = parseInbox(FORM, text).map((e) => `${e.text}|${e.id}`);
   expect(new Set(keys).size).toBe(keys.length);
-  return { text, notes, entries: parseInbox(text) };
+  return { text, notes, entries: parseInbox(FORM, text) };
 }
 const texts = (r) => r.entries.map((e) => e.text);
 
@@ -173,8 +174,8 @@ describe("mergeInbox", () => {
 
   it("returns the changed side when only one side changed", () => {
     const changed = doc(["- Whatever (B-1)"]);
-    expect(mergeInbox(base, base, changed).text).toBe(changed);
-    expect(mergeInbox(base, changed, base).text).toBe(changed);
-    expect(mergeInbox(base, changed, changed).text).toBe(changed);
+    expect(mergeInbox(FORM, base, base, changed).text).toBe(changed);
+    expect(mergeInbox(FORM, base, changed, base).text).toBe(changed);
+    expect(mergeInbox(FORM, base, changed, changed).text).toBe(changed);
   });
 });

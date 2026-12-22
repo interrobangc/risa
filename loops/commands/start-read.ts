@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { sliceRead } from "../../backlog/door.ts";
 import { send } from "../asks/message.ts";
 import { configPath, loadConfig, planningStore } from "../config/config.ts";
+import { areasIn } from "../context-map.ts";
 import { pull } from "../planning/plan-copy.ts";
 import { planHome, planText, storeTopics } from "../planning/plan-home.ts";
 import { isMain } from "../shared/is-main.mjs";
@@ -47,7 +48,7 @@ export function startRead(main: string, topic: string, env: NodeJS.ProcessEnv = 
   const { config } = loadConfig({ path: configPath(env, main), env });
   // The one fetch: the plan's home asks first, and every later read takes that copy.
   const plan = storePlan(config, main, topic, env);
-  return { plan, ...sliceRead(main, topic, { env, send, planned: storeTopics }) };
+  return { plan, ...sliceRead(main, topic, { env, send, planned: storeTopics, areas: areasIn }) };
 }
 
 if (isMain(import.meta.url)) {

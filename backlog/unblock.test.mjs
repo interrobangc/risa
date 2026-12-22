@@ -13,9 +13,10 @@ import { entries, outboxDir } from "../loops/asks/outbox.ts";
 import { answerAsk, createAsk } from "../loops/asks/asks.ts";
 import { createMessage, markDone } from "../loops/asks/messages.ts";
 import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
-import * as fmt from "./format.ts";
+import * as fmt from "./items.ts";
 import { pick } from "../loops/dispatch/dispatch-pick.ts";
 import { crossProject, messagesById, unblockPlan, waitState } from "./unblock.ts";
+import { FORM } from "./test-form.mjs";
 
 /** A fixture digest for project RC: open rows LIST, COUNTS, highest id MAX. */
 const digest = ({ list = [], counts = null, max = 20, cut = [], prefix = "RC" } = {}) => {
@@ -281,7 +282,7 @@ describe("backlog unblock", () => {
     return r;
   };
   const item = (/** @type {string} */ id) =>
-    fmt.parse(readFileSync(join(main, "plans/backlog.md"), "utf8")).items.find((i) => i.id === id);
+    fmt.parse(FORM, readFileSync(join(main, "plans/backlog.md"), "utf8")).items.find((i) => i.id === id);
   const commits = () => Number(git("rev-list", "--count", "HEAD"));
   /** The config with its inbox store at REPO. */
   const configWith = (/** @type {string} */ repo, /** @type {string} */ name) => {

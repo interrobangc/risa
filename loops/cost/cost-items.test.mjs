@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { SECTION, rowsOf } from "../../backlog/registry.ts";
+import { SECTION, rowsOf } from "../test-support/backlog-text.ts";
 import { backlogIds } from "../config/config.ts";
 import { costPerItem, formatItems, itemTopics, landedByDay, topicKinds, weighted } from "./cost-items.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";

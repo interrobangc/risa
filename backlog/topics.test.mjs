@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { BacklogError } from "./format.ts";
-import * as reg from "./registry.ts";
-import * as checks from "./registry-checks.ts";
+import { BacklogError } from "./items.ts";
+import * as reg from "./topics.ts";
+import * as checks from "./topic-checks.ts";
+import { hotPaths, unknownAreas } from "./topic-rows.ts";
 import { checkpointWhy } from "./questions.ts";
 import { dueCheckpoints } from "../loops/store/checkpoint-due.ts";
 import { hotCollision } from "../loops/dispatch/dispatch-pick.ts";
 import { MAP_PATH as mapPath } from "../loops/context-map.ts";
 import { MAP_PATH, NEVER_HOT } from "../loops/config/config.ts";
+import { FORM } from "./test-form.mjs";
 
 // The table before the registry (fictional rows), which the tooling refuses.
 const OLD = [
@@ -46,18 +48,20 @@ const topics = (rows) => rows.map((r) => r.topic);
 
 describe("parseRegistry", () => {
   it("reads the old prose table as old (and refuses its rows), and no table as none", () => {
-    const r = reg.parseRegistry(OLD);
+    const r = reg.parseRegistry(FORM, OLD);
     expect(r.format).toBe("old");
     expect(r.format === "old" && r.rows.map((o) => o.topic)).toEqual(["alpha", "beta", "gamma", "delta"]);
     expect(r.format === "old" && r.rows[2].hot).toBe("`loops/`, the a|b form");
-    expect(reg.parseRegistry("# Backlog\n\nNo table.").format).toBe("none");
-    expect(() => reg.rowsOf(OLD)).toThrow(
+    expect(reg.parseRegistry(FORM, "# Backlog\n\nNo table.").format).toBe("none");
+    expect(() => reg.rowsOf(FORM, OLD)).toThrow(
       /old prose form \(PRD \| Doc \| Depends on \| Hot files\); the tooling reads only the registry's columns \(PRD \| Flags \| After \| Hot files \| Doc and notes\)/,
     );
   });
 
   it("refuses a header it doesn't know", () => {
-    expect(() => reg.parseRegistry("## PRDs\n\n| Name | What |\n| - | - |\n| a | b |")).toThrow(BacklogError);
+    expect(() => reg.parseRegistry(FORM, "## PRDs\n\n| Name | What |\n| - | - |\n| a | b |")).toThrow(
+      BacklogError,
+    );
   });
 });
 
@@ -67,11 +71,11 @@ describe("the table round trip", () => {
     row("two", { after: ["one"], notes: "[plan](two-plan.md)" }),
     row("three"),
   ];
-  const preamble = reg.withRows(NEW, rows);
+  const preamble = reg.withRows(FORM, NEW, rows);
 
   it("writes and reads back the same rows in the same order", () => {
-    expect(reg.rowsOf(preamble)).toEqual(rows);
-    expect(reg.withRows(preamble, reg.rowsOf(preamble))).toBe(preamble);
+    expect(reg.rowsOf(FORM, preamble)).toEqual(rows);
+    expect(reg.withRows(FORM, preamble, reg.rowsOf(FORM, preamble))).toBe(preamble);
   });
 
   it("writes — for empty cells and code spans for topics and paths", () => {
@@ -84,37 +88,42 @@ describe("edits", () => {
   const rows = [row("a"), row("b"), row("c")];
 
   it("adds at the end, or where it's told", () => {
-    expect(topics(reg.addRow(rows, "d", []))).toEqual(["a", "b", "c", "d"]);
-    expect(topics(reg.addRow(rows, "d", [], { first: true }))).toEqual(["d", "a", "b", "c"]);
-    expect(topics(reg.addRow(rows, "d", [], { before: "b" }))).toEqual(["a", "d", "b", "c"]);
-    expect(topics(reg.addRow(rows, "d", [], { after: "b" }))).toEqual(["a", "b", "d", "c"]);
-    expect(reg.addRow(rows, "d", ["flags=standing,hold", "notes=waits"])[3]).toEqual(
+    expect(topics(reg.addRow(FORM, rows, "d", []))).toEqual(["a", "b", "c", "d"]);
+    expect(topics(reg.addRow(FORM, rows, "d", [], { first: true }))).toEqual(["d", "a", "b", "c"]);
+    expect(topics(reg.addRow(FORM, rows, "d", [], { before: "b" }))).toEqual(["a", "d", "b", "c"]);
+    expect(topics(reg.addRow(FORM, rows, "d", [], { after: "b" }))).toEqual(["a", "b", "d", "c"]);
+    expect(reg.addRow(FORM, rows, "d", ["flags=standing,hold", "notes=waits"])[3]).toEqual(
       row("d", { flags: ["standing", "hold"], notes: "waits" }),
     );
-    expect(() => reg.addRow(rows, "a", [])).toThrow(/already a PRD row/);
-    expect(() => reg.addRow(rows, "Bad topic", [])).toThrow(/isn't a topic/);
-    expect(() => reg.addRow(rows, "d", [], { after: "zz" })).toThrow(/no PRD row "zz"/);
+    expect(() => reg.addRow(FORM, rows, "a", [])).toThrow(/already a PRD row/);
+    expect(() => reg.addRow(FORM, rows, "Bad topic", [])).toThrow(/isn't a topic/);
+    expect(() => reg.addRow(FORM, rows, "d", [], { after: "zz" })).toThrow(/no PRD row "zz"/);
   });
 
   it("sets flags, after, hot and notes, and — clears", () => {
-    const [, b] = reg.updateRow(rows, "b", ["flags=hold", "after=a, c", "hot=`x/`,y.ts", "notes=hi there"]);
+    const [, b] = reg.updateRow(FORM, rows, "b", [
+      "flags=hold",
+      "after=a, c",
+      "hot=`x/`,y.ts",
+      "notes=hi there",
+    ]);
     expect(b).toEqual(
       row("b", { flags: ["hold"], after: ["a", "c"], hot: ["x/", "y.ts"], notes: "hi there" }),
     );
-    const cleared = reg.setRow(b, ["flags=—", "after=", "hot=—", "notes=—"]);
+    const cleared = reg.setRow(FORM, b, ["flags=—", "after=", "hot=—", "notes=—"]);
     expect(cleared).toEqual(row("b"));
-    expect(() => reg.updateRow(rows, "b", ["flags=paused"])).toThrow(/unknown flag paused/);
-    expect(() => reg.updateRow(rows, "b", ["after=b"])).toThrow(/after itself/);
-    expect(() => reg.updateRow(rows, "b", ["owner=me"])).toThrow(/can't set "owner"/);
-    expect(() => reg.updateRow(rows, "b", ["oops"])).toThrow(/isn't key=value/);
-    expect(() => reg.updateRow(rows, "zz", ["flags=hold"])).toThrow(/no PRD row/);
-    expect(() => reg.updateRow(rows, "b", [])).toThrow(/usage/);
+    expect(() => reg.updateRow(FORM, rows, "b", ["flags=paused"])).toThrow(/unknown flag paused/);
+    expect(() => reg.updateRow(FORM, rows, "b", ["after=b"])).toThrow(/after itself/);
+    expect(() => reg.updateRow(FORM, rows, "b", ["owner=me"])).toThrow(/can't set "owner"/);
+    expect(() => reg.updateRow(FORM, rows, "b", ["oops"])).toThrow(/isn't key=value/);
+    expect(() => reg.updateRow(FORM, rows, "zz", ["flags=hold"])).toThrow(/no PRD row/);
+    expect(() => reg.updateRow(FORM, rows, "b", [])).toThrow(/usage/);
   });
 
   it("never holds docs/context-map.json: dropped on write, no overlap on an old row (RISA-2806)", () => {
     expect(mapPath).toBe(MAP_PATH); // one spelling (RISA-2827): context-map.ts re-exports config.ts's
     expect(NEVER_HOT).toContain(MAP_PATH);
-    const set = reg.setRow(row("b"), ["hot=loops/,docs/context-map.json"]);
+    const set = reg.setRow(FORM, row("b"), ["hot=loops/,docs/context-map.json"]);
     expect(set.hot).toEqual(["loops/"]);
     const old = row("a", { hot: ["docs/context-map.json", "web/"] });
     expect(hotCollision(old.hot, ["docs/"])).toBeNull();
@@ -124,27 +133,30 @@ describe("edits", () => {
 
   it("flags+= and flags-= add and remove flags, keeping the others", () => {
     const standing = row("s", { flags: ["standing"], notes: "kept" });
-    const held = reg.setRow(standing, ["flags+=hold"]);
+    const held = reg.setRow(FORM, standing, ["flags+=hold"]);
     expect(held).toEqual(row("s", { flags: ["standing", "hold"], notes: "kept" }));
-    expect(reg.setRow(held, ["flags-=hold"])).toEqual(standing);
+    expect(reg.setRow(FORM, held, ["flags-=hold"])).toEqual(standing);
     // A present flag added, or an absent one removed, changes nothing.
-    expect(reg.setRow(held, ["flags+=hold"])).toEqual(held);
-    expect(reg.setRow(standing, ["flags-=hold"])).toEqual(standing);
-    expect(reg.setRow(row("s"), ["flags+=alone,skeptic-fable"]).flags).toEqual(["alone", "skeptic-fable"]);
+    expect(reg.setRow(FORM, held, ["flags+=hold"])).toEqual(held);
+    expect(reg.setRow(FORM, standing, ["flags-=hold"])).toEqual(standing);
+    expect(reg.setRow(FORM, row("s"), ["flags+=alone,skeptic-fable"]).flags).toEqual([
+      "alone",
+      "skeptic-fable",
+    ]);
     // Plain flags= still replaces.
-    expect(reg.setRow(held, ["flags=hold"]).flags).toEqual(["hold"]);
-    expect(() => reg.setRow(standing, ["flags+=paused"])).toThrow(/unknown flag paused/);
-    expect(() => reg.setRow(standing, ["hot+=x/"])).toThrow(/only flags takes \+= or -=/);
+    expect(reg.setRow(FORM, held, ["flags=hold"]).flags).toEqual(["hold"]);
+    expect(() => reg.setRow(FORM, standing, ["flags+=paused"])).toThrow(/unknown flag paused/);
+    expect(() => reg.setRow(FORM, standing, ["hot+=x/"])).toThrow(/only flags takes \+= or -=/);
   });
 
   it("moves in all four forms", () => {
-    expect(topics(reg.moveRow(rows, "c", { first: true }))).toEqual(["c", "a", "b"]);
-    expect(topics(reg.moveRow(rows, "a", { last: true }))).toEqual(["b", "c", "a"]);
-    expect(topics(reg.moveRow(rows, "c", { before: "b" }))).toEqual(["a", "c", "b"]);
-    expect(topics(reg.moveRow(rows, "a", { after: "b" }))).toEqual(["b", "a", "c"]);
-    expect(() => reg.moveRow(rows, "a", { after: "a" })).toThrow(/next to itself/);
-    expect(() => reg.moveRow(rows, "a", { before: "zz" })).toThrow(/no PRD row "zz"/);
-    expect(() => reg.moveRow(rows, "zz", { first: true })).toThrow(/no PRD row "zz"/);
+    expect(topics(reg.moveRow(FORM, rows, "c", { first: true }))).toEqual(["c", "a", "b"]);
+    expect(topics(reg.moveRow(FORM, rows, "a", { last: true }))).toEqual(["b", "c", "a"]);
+    expect(topics(reg.moveRow(FORM, rows, "c", { before: "b" }))).toEqual(["a", "c", "b"]);
+    expect(topics(reg.moveRow(FORM, rows, "a", { after: "b" }))).toEqual(["b", "a", "c"]);
+    expect(() => reg.moveRow(FORM, rows, "a", { after: "a" })).toThrow(/next to itself/);
+    expect(() => reg.moveRow(FORM, rows, "a", { before: "zz" })).toThrow(/no PRD row "zz"/);
+    expect(() => reg.moveRow(FORM, rows, "zz", { first: true })).toThrow(/no PRD row "zz"/);
   });
 });
 
@@ -153,6 +165,7 @@ describe("a hold's reason", () => {
 
   it("is set with the hold and the date, written in the Flags cell, and read back", () => {
     const held = reg.setRow(
+      FORM,
       row("s", { flags: ["standing"] }),
       ["flags+=hold", "why=waits on (the user), for now"],
       {
@@ -163,7 +176,7 @@ describe("a hold's reason", () => {
       row("s", { flags: ["standing", "hold"], held: { date: today, why: "waits on (the user), for now" } }),
     );
     expect(reg.heldText(held)).toBe("2026-11-21: waits on (the user), for now");
-    const preamble = reg.withRows(NEW, [
+    const preamble = reg.withRows(FORM, NEW, [
       held,
       row("t", { flags: ["hold", "design"], held: { date: today, why: "a|b" } }),
     ]);
@@ -171,36 +184,39 @@ describe("a hold's reason", () => {
       "| `s` | standing, hold (2026-11-21: waits on (the user), for now) | — | — | — |",
     );
     expect(preamble).toContain("| `t` | hold (2026-11-21: a\\|b), design | — | — | — |");
-    const back = reg.rowsOf(preamble);
+    const back = reg.rowsOf(FORM, preamble);
     expect(back[0]).toEqual(held);
     expect(back[1].flags).toEqual(["hold", "design"]);
     expect(back[1].held).toEqual({ date: today, why: "a|b" });
-    expect(reg.withRows(preamble, back)).toBe(preamble);
+    expect(reg.withRows(FORM, preamble, back)).toBe(preamble);
   });
 
   it("stays while the hold does, and goes when it's cleared", () => {
-    const held = reg.setRow(row("s"), ["flags=hold", "why=later"], { today });
-    expect(reg.setRow(held, ["flags+=standing", "notes=x"]).held).toEqual({ date: today, why: "later" });
-    expect(reg.setRow(held, ["flags-=hold"])).toEqual(row("s"));
-    expect(reg.setRow(held, ["flags=—"])).toEqual(row("s"));
-    expect(reg.setRow(held, ["why=—"])).toEqual(row("s", { flags: ["hold"] }));
-    expect(reg.setRow(held, ["why=sooner"], { today: "2026-11-22" }).held).toEqual({
+    const held = reg.setRow(FORM, row("s"), ["flags=hold", "why=later"], { today });
+    expect(reg.setRow(FORM, held, ["flags+=standing", "notes=x"]).held).toEqual({
+      date: today,
+      why: "later",
+    });
+    expect(reg.setRow(FORM, held, ["flags-=hold"])).toEqual(row("s"));
+    expect(reg.setRow(FORM, held, ["flags=—"])).toEqual(row("s"));
+    expect(reg.setRow(FORM, held, ["why=—"])).toEqual(row("s", { flags: ["hold"] }));
+    expect(reg.setRow(FORM, held, ["why=sooner"], { today: "2026-11-22" }).held).toEqual({
       date: "2026-11-22",
       why: "sooner",
     });
-    expect(() => reg.setRow(row("s"), ["why=no hold"])).toThrow(/isn't held/);
+    expect(() => reg.setRow(FORM, row("s"), ["why=no hold"])).toThrow(/isn't held/);
   });
 
   it("takes why= on a lift as the lift's word, kept off the row (RISA-1876)", () => {
-    const held = reg.setRow(row("s"), ["flags=hold", "why=later"], { today });
-    expect(reg.setRow(held, ["flags-=hold", "why=user: go"])).toEqual(row("s"));
+    const held = reg.setRow(FORM, row("s"), ["flags=hold", "why=later"], { today });
+    expect(reg.setRow(FORM, held, ["flags-=hold", "why=user: go"])).toEqual(row("s"));
     expect(checks.liftWord(held, row("s"), ["flags-=hold", "why=user: go"])).toBe("user: go");
     expect(checks.liftWord(held, row("s"), ["flags-=hold"])).toBe("");
-    expect(() => reg.setRow(row("s"), ["flags-=hold", "why=user: go"])).toThrow(/isn't held/);
+    expect(() => reg.setRow(FORM, row("s"), ["flags-=hold", "why=user: go"])).toThrow(/isn't held/);
   });
 
   it("is absent from an old row's bare hold, which still parses", () => {
-    const [r] = reg.rowsOf(NEW.replace("| `x` | — |", "| `x` | standing, hold |"));
+    const [r] = reg.rowsOf(FORM, NEW.replace("| `x` | — |", "| `x` | standing, hold |"));
     expect(r).toEqual(row("x", { flags: ["standing", "hold"] }));
     expect("held" in r).toBe(false);
     expect(reg.heldText(r)).toBe("");
@@ -215,23 +231,24 @@ describe("a design review's go (RISA-1412)", () => {
   const PLAN = "# Plan\n\n## Slice 1\n";
   const go = { verdict: "go", id: "s12" };
   const today = "2026-12-01";
-  const record = (r, rec, text = PLAN) => reg.updateRow([r], r.topic, [reg.reviewPair(rec, text, today)])[0];
+  const record = (r, rec, text = PLAN) =>
+    reg.updateRow(FORM, [r], r.topic, [reg.reviewPair(rec, text, today)])[0];
 
   it("a go sets the review with the plan's hash, kept on the row's notes cell and read back", () => {
     const set = record(row("d", { flags: ["design"], notes: "the notes" }), go);
     expect(set.review).toEqual({ hash: reg.planHash(PLAN), id: "s12", date: today });
     expect(reg.planHash(PLAN)).toMatch(/^[0-9a-f]{12}$/);
-    const preamble = reg.withRows(NEW, [set, record(row("e"), go)]);
+    const preamble = reg.withRows(FORM, NEW, [set, record(row("e"), go)]);
     expect(preamble).toContain(
       `| \`d\` | design | — | — | the notes [review ${reg.planHash(PLAN)} s12 ${today}] |`,
     );
     expect(preamble).toContain(`| \`e\` | — | — | — | [review ${reg.planHash(PLAN)} s12 ${today}] |`);
-    const back = reg.rowsOf(preamble);
+    const back = reg.rowsOf(FORM, preamble);
     expect(back[0]).toEqual(set);
     expect(back[1]).toEqual(row("e", { review: set.review }));
-    expect(reg.withRows(preamble, back)).toBe(preamble);
+    expect(reg.withRows(FORM, preamble, back)).toBe(preamble);
     // notes= leaves the review alone
-    expect(reg.setRow(set, ["notes=other"]).review).toEqual(set.review);
+    expect(reg.setRow(FORM, set, ["notes=other"]).review).toEqual(set.review);
   });
 
   it("findings or conflict clears it", () => {
@@ -242,7 +259,7 @@ describe("a design review's go (RISA-1412)", () => {
       expect(cleared).toEqual(row("d", { flags: ["design"] }));
     }
     expect(() => reg.reviewPair(go, null, today)).toThrow(/plan text/);
-    expect(() => reg.setRow(row("d"), ["review=abc s1 2026-12-01"])).toThrow(/a review is/);
+    expect(() => reg.setRow(FORM, row("d"), ["review=abc s1 2026-12-01"])).toThrow(/a review is/);
   });
 
   it("designReview is ok only for a go whose hash matches the current plan", () => {
@@ -293,7 +310,8 @@ describe("stateOf", () => {
 });
 
 describe("findings", () => {
-  const problems = (rows, items = []) => checks.findings(rows, items).map((f) => `${f.id}: ${f.problem}`);
+  const problems = (rows, items = []) =>
+    checks.findings(FORM, rows, items).map((f) => `${f.id}: ${f.problem}`);
 
   it("finds nothing in a sound table", () => {
     expect(
@@ -304,38 +322,38 @@ describe("findings", () => {
   it("finds a leftover design flag, which flags-= still clears (RISA-2677)", () => {
     const set = row("a", { flags: ["design", "hold"] });
     expect(problems([set])).toEqual([expect.stringContaining('a: has an unknown flag "design"')]);
-    expect(reg.setRow(set, ["flags-=design"]).flags).toEqual(["hold"]);
-    expect(() => reg.setRow(set, ["flags-=desing"])).toThrow(/unknown flag desing/);
+    expect(reg.setRow(FORM, set, ["flags-=design"]).flags).toEqual(["hold"]);
+    expect(() => reg.setRow(FORM, set, ["flags-=desing"])).toThrow(/unknown flag desing/);
   });
 
   it("takes the flags that change a model; design is retired (RISA-2677)", () => {
     for (const f of ["design-fable", "plan-skeptic-fable", "code-skeptic-fable", "skeptic-fable"]) {
-      const s = reg.setRow(row("a"), [`flags+=${f}`]);
+      const s = reg.setRow(FORM, row("a"), [`flags+=${f}`]);
       expect(s.flags).toEqual([f]);
       expect(problems([s])).toEqual([]);
     }
-    expect(() => reg.setRow(row("a"), ["flags+=design"])).toThrow(/unknown flag design/);
+    expect(() => reg.setRow(FORM, row("a"), ["flags+=design"])).toThrow(/unknown flag design/);
   });
 
   it("accepts the replan flag: added and removed alone, round-tripped, and no finding", () => {
     const base = row("a", { flags: ["standing", "alone"], notes: "kept" });
-    const set = reg.setRow(base, ["flags+=replan"]);
+    const set = reg.setRow(FORM, base, ["flags+=replan"]);
     expect(set).toEqual(row("a", { flags: ["standing", "alone", "replan"], notes: "kept" }));
-    expect(reg.setRow(set, ["flags-=replan"])).toEqual(base);
-    const preamble = reg.withRows(NEW, [set]);
+    expect(reg.setRow(FORM, set, ["flags-=replan"])).toEqual(base);
+    const preamble = reg.withRows(FORM, NEW, [set]);
     expect(preamble).toContain("| `a` | standing, alone, replan | — | — | kept |");
-    expect(reg.rowsOf(preamble)).toEqual([set]);
-    expect(reg.withRows(preamble, reg.rowsOf(preamble))).toBe(preamble);
-    expect(problems([set, reg.setRow(row("b"), ["flags=replan"])])).toEqual([]);
+    expect(reg.rowsOf(FORM, preamble)).toEqual([set]);
+    expect(reg.withRows(FORM, preamble, reg.rowsOf(FORM, preamble))).toBe(preamble);
+    expect(problems([set, reg.setRow(FORM, row("b"), ["flags=replan"])])).toEqual([]);
     expect(reg.STATES).toContain("replan");
   });
 
   it("accepts the draft flag: added and removed alone, round-tripped, and no finding", () => {
     const base = row("a", { notes: "kept" });
-    const set = reg.setRow(base, ["flags+=draft"]);
+    const set = reg.setRow(FORM, base, ["flags+=draft"]);
     expect(set).toEqual(row("a", { flags: ["draft"], notes: "kept" }));
-    expect(reg.setRow(set, ["flags-=draft"])).toEqual(base);
-    expect(reg.rowsOf(reg.withRows(NEW, [set]))).toEqual([set]);
+    expect(reg.setRow(FORM, set, ["flags-=draft"])).toEqual(base);
+    expect(reg.rowsOf(FORM, reg.withRows(FORM, NEW, [set]))).toEqual([set]);
     expect(problems([set])).toEqual([]);
     expect(reg.STATES).toContain("draft");
   });
@@ -380,7 +398,9 @@ describe("findings", () => {
   });
 
   it("is never fixable", () => {
-    expect(checks.findings([row("a", { after: ["x"] })], []).every((f) => f.fixable === false)).toBe(true);
+    expect(checks.findings(FORM, [row("a", { after: ["x"] })], []).every((f) => f.fixable === false)).toBe(
+      true,
+    );
   });
 });
 
@@ -426,27 +446,27 @@ describe("the archive's rows", () => {
   });
 
   it("adds the table to an archive without one, then appends to it, and reads it back", () => {
-    expect(checks.archivedRowsOf(ARCHIVE)).toEqual([]);
-    const once = checks.withArchivedRows(ARCHIVE, [rows[0]]);
-    expect(once).toContain(`## PRDs\n\n${checks.ARCHIVE_INTRO}\n\n| PRD | Flags |`);
-    expect(checks.archivedRowsOf(once)).toEqual([rows[0]]);
-    const twice = checks.withArchivedRows(once, [rows[0], rows[2]]);
-    expect(checks.archivedRowsOf(twice)).toEqual([rows[0], rows[2]]);
+    expect(checks.archivedRowsOf(FORM, ARCHIVE)).toEqual([]);
+    const once = checks.withArchivedRows(FORM, ARCHIVE, [rows[0]]);
+    expect(once).toContain(`## PRDs\n\n${checks.archiveIntro(FORM)}\n\n| PRD | Flags |`);
+    expect(checks.archivedRowsOf(FORM, once)).toEqual([rows[0]]);
+    const twice = checks.withArchivedRows(FORM, once, [rows[0], rows[2]]);
+    expect(checks.archivedRowsOf(FORM, twice)).toEqual([rows[0], rows[2]]);
     expect(twice.match(/## PRDs/g)).toHaveLength(1);
-    expect(() => checks.withArchivedRows(`${ARCHIVE}\n\n## PRDs\n\nNo table.`, [])).toThrow(
+    expect(() => checks.withArchivedRows(FORM, `${ARCHIVE}\n\n## PRDs\n\nNo table.`, [])).toThrow(
       /no table under it/,
     );
   });
 
   it("takes an archived topic's name", () => {
-    expect(() => reg.addRow([row("b")], "a", [], { last: true }, { archived: ["a"] })).toThrow(
+    expect(() => reg.addRow(FORM, [row("b")], "a", [], { last: true }, { archived: ["a"] })).toThrow(
       /already a PRD row "a" \(archived in plans\/backlog-archive\.md\)/,
     );
   });
 
   it("counts an archived topic as known and done in the findings", () => {
     const found = (live, items, archived) =>
-      checks.findings(live, items, archived).map((f) => `${f.id}: ${f.problem}`);
+      checks.findings(FORM, live, items, archived).map((f) => `${f.id}: ${f.problem}`);
     expect(found([row("b", { after: ["a"] })], [], [rows[0]])).toEqual([]);
     expect(found([row("b")], [{ id: "B-1", status: "triaged", prd: "a" }], [rows[0]])).toEqual([
       "B-1: is triaged, but its topic a is done",
@@ -462,39 +482,62 @@ describe("the archive's rows", () => {
     expect(read.map((r) => r.after)).toEqual([["d"], [], ["d"]]);
     expect(read[1]).toBe(live[1]);
     expect(live[0].after).toEqual(["a", "d"]);
-    expect(checks.findings(live, [], [rows[0]])).toEqual([]);
+    expect(checks.findings(FORM, live, [], [rows[0]])).toEqual([]);
   });
 });
 
 describe("the builder flag (RISA-4686)", () => {
   it("sets and clears, on a standing row too (RISA-4689)", () => {
     const plain = row("lamp", { flags: ["alone"] });
-    const marked = reg.setRow(plain, ["flags+=builder"]);
+    const marked = reg.setRow(FORM, plain, ["flags+=builder"]);
     expect(marked.flags).toEqual(["alone", "builder"]);
-    expect(reg.setRow(marked, ["flags-=builder"])).toEqual(plain);
+    expect(reg.setRow(FORM, marked, ["flags-=builder"])).toEqual(plain);
     const standing = row("fixes-lamp", { flags: ["standing"] });
-    const fixes = reg.setRow(standing, ["flags+=builder"]);
+    const fixes = reg.setRow(FORM, standing, ["flags+=builder"]);
     expect(fixes.flags).toEqual(["standing", "builder"]);
-    expect(reg.setRow(fixes, ["flags-=builder"])).toEqual(standing);
+    expect(reg.setRow(FORM, fixes, ["flags-=builder"])).toEqual(standing);
   });
 
   it("is refused beside lander, whichever comes second, and takes its place in one call", () => {
     const lander = row("fixes-lamp", { flags: ["standing", "lander"] });
-    expect(() => reg.setRow(lander, ["flags+=builder"])).toThrow(reg.BUILDER_LANDER);
+    expect(() => reg.setRow(FORM, lander, ["flags+=builder"])).toThrow(reg.BUILDER_LANDER);
     const fixes = row("fixes-lamp", { flags: ["standing", "builder"] });
-    expect(() => reg.setRow(fixes, ["flags+=lander"])).toThrow(reg.BUILDER_LANDER);
-    expect(reg.setRow(lander, ["flags-=lander", "flags+=builder"]).flags).toEqual(["standing", "builder"]);
+    expect(() => reg.setRow(FORM, fixes, ["flags+=lander"])).toThrow(reg.BUILDER_LANDER);
+    expect(reg.setRow(FORM, lander, ["flags-=lander", "flags+=builder"]).flags).toEqual([
+      "standing",
+      "builder",
+    ]);
   });
 });
 
 describe("the slices flag (RISA-4691)", () => {
   it("is refused beside builder, whichever comes second, and swaps with it in one call", () => {
-    const sliced = reg.setRow(row("lamp", { flags: [] }), ["flags+=slices"]);
+    const sliced = reg.setRow(FORM, row("lamp", { flags: [] }), ["flags+=slices"]);
     expect(sliced.flags).toEqual(["slices"]);
-    expect(() => reg.setRow(sliced, ["flags+=builder"])).toThrow(reg.BUILDER_SLICES);
+    expect(() => reg.setRow(FORM, sliced, ["flags+=builder"])).toThrow(reg.BUILDER_SLICES);
     const built = row("lamp", { flags: ["builder"] });
-    expect(() => reg.setRow(built, ["flags+=slices"])).toThrow(reg.BUILDER_SLICES);
-    expect(reg.setRow(built, ["flags-=builder", "flags+=slices"]).flags).toEqual(["slices"]);
-    expect(reg.setRow(sliced, ["flags+=builder", "flags-=slices"]).flags).toEqual(["builder"]);
+    expect(() => reg.setRow(FORM, built, ["flags+=slices"])).toThrow(reg.BUILDER_SLICES);
+    expect(reg.setRow(FORM, built, ["flags-=builder", "flags+=slices"]).flags).toEqual(["slices"]);
+    expect(reg.setRow(FORM, sliced, ["flags+=builder", "flags-=slices"]).flags).toEqual(["builder"]);
+  });
+});
+
+describe("the areas a hot file claims", () => {
+  /** @type {import("./topic-rows.ts").Areas} */
+  const areas = {
+    names: ["store"],
+    paths: (name) => (name === "store" ? ["loops/store/", "loops/s.ts"] : undefined),
+  };
+
+  it("names a claim the repo's areas don't have, and every claim with no map", () => {
+    const hot = ["context:gone", "context:store", "loops/a.mjs"];
+    expect(unknownAreas(hot, areas)).toEqual(["context:gone"]);
+    expect(unknownAreas(hot, null)).toEqual(["context:gone", "context:store"]);
+    expect(unknownAreas(["loops/a.mjs"], null)).toEqual([]);
+  });
+
+  it("gives a claimed area as its paths, and nothing for a claim with no map", () => {
+    expect(hotPaths(["context:store", "web/"], areas)).toEqual(["loops/store/", "loops/s.ts", "web/"]);
+    expect(hotPaths(["context:store", "web/", "web/"], null)).toEqual(["web/"]);
   });
 });

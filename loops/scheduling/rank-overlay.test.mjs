@@ -1,15 +1,19 @@
-// The overlay (fleet-overlay.ts, RISA-794) and the account budget (fleet-budget.ts
+// The overlay (rank-overlay.ts, RISA-794) and the account budget (fleet-budget.ts
 // applyBudget, RISA-1170): applyRanks and applyBudget as unit cases, each also run through
 // the real pick to show the start it changes (prior art: dispatch/dispatch-pick.test.mjs); ranksNow
 // on a stand-in store; and the tick's call in this process with a stand-in home and fleet
 // module (as fleet-asks.test.mjs runs the answers step). All projects, topics and machines
 // are fictional; nothing touches a real store or a real Claude.
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { pick } from "../dispatch/dispatch-pick.ts";
-import { BUDGET_FILE, applyBudget, budgetsNow, digestsNow } from "./fleet-budget.ts";
-import { applyRanks, ranksNow } from "./fleet-overlay.ts";
-import { RANKS_FILE } from "./fleet-records.ts";
+import { BUDGET_FILE, applyBudget, budgetsNow, digestsNow } from "../fleet/fleet-budget.ts";
+import { applyRanks, ranksNow } from "./rank-overlay.ts";
+import { RANKS_FILE } from "../../backlog/door.ts";
 import { nowOf } from "../dispatch/watchdog.ts";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 import {
   env as fixtureEnv,
   main as fixtureMain,
@@ -503,5 +507,20 @@ describe("the tick's overlay", () => {
     expect(lines.filter((l) => l.startsWith("fleet:"))).toEqual([
       expect.stringMatching(/^fleet: fleet-ranks\.json: not JSON .*; no rank applied$/),
     ]);
+  });
+
+  it("is what a gated project's tick loads: a held rank stops the start with the loader's own modules", async () => {
+    const config = join(testTempDir("rank-overlay-"), "risa.json");
+    const own = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
+    writeFileSync(config, JSON.stringify({ ...own, inbox: { repo: "git@example.invalid:store.git" } }));
+    const { loadHome } = await import(scripts("dispatch/run.ts"));
+    await loadHome({ ...fixtureEnv, RISA_CONFIG: config });
+    const loaded = (await import(scripts("dispatch/run.ts"))).fleetModule;
+    const { targetOf, charterOf, digestOf, digestStep } = fleetOf(holdRank);
+    const { applyRanks: apply, ranksNow: read } = loaded;
+    const fleet = { targetOf, charterOf, digestOf, digestStep, applyRanks: apply, ranksNow: read };
+    const lines = await dryTick({ home: homeOf(), fleet });
+    expect(lines[0]).toBe("start beta: planned, and nothing stops it");
+    expect(lines).toContain("fleet: rank r4 (opus) holds alpha: waits on the oven");
   });
 });

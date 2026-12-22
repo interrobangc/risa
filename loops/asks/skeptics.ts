@@ -81,7 +81,7 @@ import { defaultHub, thisMachine, unserved } from "../store/live-backend.ts";
 import type { Goal } from "./card-goals.ts";
 import { SKEPTIC_DIR_VAR, SKEPTIC_FOLDER } from "./card-section.ts";
 
-/** The hash a design go is bound to (registry.ts's planHash, without loading the config it reads). */
+/** The hash a design go is bound to (backlog's topics.ts has the same). */
 export const planHash = (text: string): string =>
   createHash("sha256").update(text).digest("hex").slice(0, 12);
 
