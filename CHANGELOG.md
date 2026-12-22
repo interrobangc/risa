@@ -4,6 +4,14 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **Waits take a time or a command:** CI, commit and review conditions are now check commands of testing's and landing's, telling a role is the wait's follow-up, and the tick runs a failed follow-up again (three tries) before reporting it. A project stops and declares again any wait declared before this release, because its role and note aren't kept where this release reads them. (RISA-4773, RISA-4777, RISA-4779, RISA-4788, RISA-4790)
+
+### Other changes
+
+- **Check errors are logged and hung follow-ups end whole:** what a check says on stderr now goes to the wait's log when it changes, so a broken check or an unreadable review count is no longer silent. A follow-up the tick runs again is ended with its process group, and the door gives `resultOf`, one reader for a wait's result, beside the poll that prints the line. (RISA-4773)
+
 ## v0.34.2
 
 ### Changes a project may need to act on
