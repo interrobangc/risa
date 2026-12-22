@@ -4,6 +4,11 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Other changes
+
+- **Launch agents run at normal priority:** the daemon and its sessions now do too; the `Background` process type had held them at priority 4, 9 to 13 times slower in wall time in a measured loop under load, while `Standard` gives priority 20 and full speed; systemd units set no priority, so Linux needs no change (RISA-4889, RISA-4891)
+- **Backlog inbox and one-time moves reorganized:** they now have folders of their own, `plans-move.ts` moved to planning, and the backlog no longer imports fleet, landing, planning or agent roles modules for them (RISA-4799)
+
 ## v0.36.3
 
 ### Changes a project may need to act on
