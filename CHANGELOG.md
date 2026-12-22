@@ -4,6 +4,17 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.34.2
+
+### Changes a project may need to act on
+
+- **Job stop and clean-up fixes:** A project does nothing; a job killed past its grace now runs its caller's clean-up, a killed tooling run leaves no old pass, a stop sent while the tooling run reads its tree is heard before the command starts, the digest shows the command as typed, and the help check reads jobs' own usage again. (RISA-4773)
+- **Job runner moved, with first settings for jobs:** A project does nothing; starting, running, waiting on and stopping a job move to `loops/jobs/`, jobs gets its first settings, `risa job` runs `commands/job-front.ts` (which sends agent jobs, waits and the tick to `dispatch/job.ts`), and a wrapper of checks', not the runner, records the project's own tooling tests. (RISA-4773, RISA-4778)
+
+### Other changes
+
+- **Seal moved into jobs' folder:** The seal now sits in jobs' own folder, with checks on the door's names and on what jobs must never know. (RISA-4780, RISA-4781, RISA-4782)
+
 ## v0.34.1
 
 ### Changes a project may need to act on
