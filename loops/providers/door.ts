@@ -1,6 +1,9 @@
 // Providers' door (RISA-4804): the only module of loops/providers/ another context imports
 // (seal.json, which also lists what it may export); what providers is and must never know is in
-// PAGE.md. It loads with require() too, so with no top-level await.
+// PAGE.md. It loads with require() too, so with no top-level await. The memory's modules load on a
+// call: few callers need them, and every hook loads this file.
+import { createRequire } from "node:module";
+
 export { Refusal } from "./adapter.ts";
 export type {
   Adapter,
@@ -42,4 +45,17 @@ export type {
   Turn,
   UsageLog,
 } from "./transcripts.ts";
+
+const require = createRequire(import.meta.url);
+type Copy = typeof import("./memory-copy.ts");
+type Retire = typeof import("./memory-retire.ts");
+const copy = (): Copy => require("./memory-copy.ts");
+const retiring = (): Retire => require("./memory-retire.ts");
+/** A project's Claude memory and its store's copy: made one, and what that would do. */
+export const syncMemory: Copy["sync"] = (...a) => copy().sync(...a);
+export const memoryStatus: Copy["status"] = (...a) => copy().status(...a);
+/** That memory retired for every machine, turned back, and the line that says what is left to move. */
+export const retireMemory: Retire["retire"] = (...a) => retiring().retire(...a);
+export const restoreMemory: Retire["undo"] = (...a) => retiring().undo(...a);
+export const memoryNotice: Retire["memoryNotice"] = (...a) => retiring().memoryNotice(...a);
 export type { DriverSpec, DriverState } from "./codex/files.ts";

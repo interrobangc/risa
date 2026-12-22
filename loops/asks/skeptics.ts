@@ -74,7 +74,8 @@ import {
   storeNameOf,
   toolCmd,
 } from "../config/config.ts";
-import { DocError, roleDoc } from "../roles/door.ts";
+import { DocError, prefsText, roleDoc } from "../roles/door.ts";
+import type { PrefsReadOpts } from "../roles/door.ts";
 import { type RetryOpts, withRetry } from "../store/hub-db.ts";
 import { defaultHub, thisMachine, unserved } from "../store/live-backend.ts";
 import type { Goal } from "./card-goals.ts";
@@ -1223,37 +1224,19 @@ const section = (
   }
 };
 
-/**
- * A backlog/ module, or null when backlog/ isn't beside loops/: the CLIs that load this
- * module also run from a copy of loops/ alone (the tests' temp repos), with no
- * `inbox.planning`.
- */
+/** The module at SPEC, or null when it isn't here: a test's repo may hold a few of loops/' modules. */
 const optional = <T>(spec: string): Promise<T | null> =>
   import(spec).catch((e: { code?: string; message?: unknown }) => {
     if (e?.code === "ERR_MODULE_NOT_FOUND" && String(e.message).includes(spec.slice(6))) return null;
     throw e;
   });
-/** Backlog's door (the preferences' text), or null without backlog/. */
-export const storeModule = await optional<typeof import("../../backlog/door.ts")>("../../backlog/door.ts");
 
 /**
- * The module telling a hub-backed project (servedFromHub), or null without it or backlog/, which it reads the
- * store through. Never a static import: vitest.config.mjs reaches this module (through
+ * The module telling a hub-backed project (servedFromHub), or null without it. Never a static import: vitest.config.mjs reaches this module (through
  * check-budget.ts), Vite bundles that graph, and a top-level await there, as this module's own, can
  * wait on its own chunk for good: vitest exits 0 with no test run.
  */
-const servedModule =
-  storeModule && (await optional<typeof import("../store/served.ts")>("../store/served.ts"));
-
-/** The preferences home, refused when backlog/ isn't beside loops/. */
-const prefsHome = (): typeof import("../../backlog/door.ts") => {
-  if (!storeModule)
-    throw new SkepticError(
-      "the brief needs the preferences home (backlog/door.ts), and it's missing",
-      "doc-missing",
-    );
-  return storeModule;
-};
+const servedModule = await optional<typeof import("../store/served.ts")>("../store/served.ts");
 
 const readDoc = (root: string, file: string): string => {
   try {
@@ -1268,9 +1251,9 @@ const readDoc = (root: string, file: string): string => {
 /**
  * The rules a skeptic judges by, as the docs have them today. A doc that lost
  * its rule is refused: a brief without the never list must not go out. The
- * preferences doc is read by its home (backlog/prefs-home.ts: the planning store's
+ * preferences doc is read by its home (loops/roles/prefs-home.ts: the planning store's
  * copy, fetching first, else the checkout's `paths.preferences`); a store it can't
- * read throws its StoreError. Without backlog/ beside loops/, only a project with no `inbox.planning` reads.
+ * read throws its StoreError.
  * @param root the checkout whose docs to read
  * @param config its project config (by default, the one in ROOT
  *   in either form: configIn; none there, or both, is the loader's ConfigError)
@@ -1280,15 +1263,13 @@ const readDoc = (root: string, file: string): string => {
 export function readRules(
   root: string,
   config: Record<string, any> = loadConfig({ path: configIn(root) ?? root }).config,
-  opts: import("../../backlog/door.ts").PrefsReadOpts = {},
+  opts: PrefsReadOpts = {},
 ): { preferences: string; neverList: string; whatToAsk: string; fixesRules: string; sliceRules: string } {
   const prefsPath = config.paths?.preferences;
   if (!prefsPath)
     throw new SkepticError("the brief needs the preferences doc, and the config names none", "doc-unnamed");
   // Without inbox.planning the home is the checkout's file (prefs-home.ts says so too).
-  const preferences = planningStore(config)
-    ? prefsHome().prefsText(config, root, opts)
-    : readDoc(root, prefsPath);
+  const preferences = planningStore(config) ? prefsText(config, root, opts) : readDoc(root, prefsPath);
   if (preferences === null)
     throw new SkepticError(`the brief needs ${prefsPath}, and it's missing`, "doc-missing");
   const fixes = readDoc(root, join(config.paths.plans, "fixes-rules.md"));

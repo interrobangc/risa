@@ -312,7 +312,7 @@ export function useDispatchRepo() {
     writeFileSync(scripts("commands/rm.sh"), RM_SH);
     writeFileSync(scripts("commands/tidy-cli.ts"), TIDY);
     writeFileSync(scripts("commands/cli.ts"), CLI_TS);
-    writeFileSync(join(main, "backlog/backlog.mjs"), BACKLOG);
+    writeFileSync(join(main, "loops/commands/backlog-front.ts"), BACKLOG);
     copyBacklog(main, { cli: false });
     stubBacklogRead(main);
     writeFileSync(join(main, ".gitignore"), ".loops/\n");

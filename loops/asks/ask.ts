@@ -981,7 +981,7 @@ async function toCoordinator(dir: string, id: string) {
   // Loaded here alone: peers.ts and home.ts read the inbox store's module (backlog/), which
   // filing an ask never needs (a fixture copying loops/ alone, or a list of it, has none).
   const { storeNameOf } = await import("../fleet/peers.ts");
-  const { machineName } = await import("../fleet/home.ts");
+  const { machineName } = await import("../config/machine-name.ts");
   const { MAX_TEXT, ownMailbox } = await import("./messages.ts");
   const { deliverLocal } = await import("./message.ts");
   const project = storeNameOf(loadConfig().config);

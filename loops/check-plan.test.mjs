@@ -1883,7 +1883,7 @@ describe("planRules and --plan before the skeptic", () => {
 
     writeFileSync(file, budgetPlan([noBlock, hot, over].join("\n")));
     writeFileSync(cleanFile, budgetPlan(slice(1, " · Blocked by: none · Check: web/1.test.js")));
-    const copy = nodeModulesCopy(["loops/check-plan.mjs", "backlog/backlog.mjs"]);
+    const copy = nodeModulesCopy(["loops/check-plan.mjs", "loops/commands/backlog-front.ts"]);
     const [r, door, clean] = await Promise.all([
       run(),
       run(join(copy, "loops/check-plan.mjs")),

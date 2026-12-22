@@ -97,7 +97,7 @@ beforeAll(async () => {
     roots: ["loops/sessions/sessions.ts", "loops/sessions/headless.ts", "loops/asks/message-pickup.ts"],
     extra: ["shared/lib.sh", "backlog-config.sh", "sessions/end-session.sh"],
   });
-  writeFileSync(join(main, "backlog/backlog.mjs"), BACKLOG);
+  writeFileSync(join(main, "loops/commands/backlog-front.ts"), BACKLOG);
   env = {
     ...process.env,
     ...compileCache(root),

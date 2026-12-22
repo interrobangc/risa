@@ -69,7 +69,7 @@ describe("the front door's hotfix: the name check and --item", () => {
     return { status: r.status, out: `${r.stdout}${r.stderr}` };
   };
   const show = (id) =>
-    execFileSync("node", [join(main, "backlog/backlog.mjs"), "show", id], {
+    execFileSync("node", [join(main, "loops/commands/backlog-front.ts"), "show", id], {
       cwd: main,
       encoding: "utf8",
       env,

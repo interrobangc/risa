@@ -55,6 +55,7 @@ import {
   startNode,
   startScript,
 } from "./arms-base.ts";
+import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
 /** The topic argument: the first one unless empty or a flag, else the worktree's; null when neither. */
 function topicArg(args: string[], h: Here): { topic: string; rest: string[] } | null {
@@ -122,7 +123,7 @@ const watch = topical("watch", (topic, rest, h, env, start) => {
 });
 
 const statusTrim = topical("status-trim", (topic, rest, _h, env, start) =>
-  startNode(start, "store/status-trim.ts", [topic, ...rest], env),
+  startNode(start, "planning/status-trim.ts", [topic, ...rest], env),
 );
 
 const anchors = topical("anchors", (topic, rest, h, env, start) => {
@@ -410,7 +411,7 @@ function proposeArgs(h: Here, env: Env, base: string, tip: string, branch: strin
         benv &&
         child(
           "node",
-          [join(LOOPS_DIR, "../backlog/backlog.mjs"), "prd", "list", "--json"],
+          [...TS_HOOK_ARGS, join(LOOPS_DIR, "commands/backlog-front.ts"), "prd", "list", "--json"],
           h.main,
           benv,
           "ignore",

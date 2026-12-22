@@ -21,14 +21,22 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { inboxStore } from "../loops/config/config.ts";
-import { machineName } from "../loops/fleet/home.ts";
-import { claudeProjects, projectFolder } from "../loops/config/host.ts";
-import { BacklogError } from "./format.ts";
-import { storeFor } from "../loops/store/private-store-write.ts";
+import { inboxStore } from "../config/config.ts";
+import { machineName } from "../config/machine-name.ts";
+import { claudeProjects, projectFolder } from "../config/host.ts";
+import { storeFor } from "../store/private-store-write.ts";
 
 /** The index Claude loads, merged line by line. */
 export const INDEX = "MEMORY.md";
+
+/** A sync refused: its message is the line to print. */
+export class MemoryError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "MemoryError";
+  }
+}
+
 /** A live holder's lock is waited on this long, then the sync is skipped (`busy`). */
 export const LOCK_WAIT_MS = 5_000;
 /** A session start skips the store when the base's read is younger than this and nothing changed. */
@@ -123,7 +131,7 @@ function readOne(dir: string, name: string) {
 
 /** The error for a memory file or folder that exists but can't be read. */
 const unreadable = (path: string, e: unknown) =>
-  new BacklogError(
+  new MemoryError(
     `couldn't read ${path} (${(e as NodeJS.ErrnoException).code ?? String(e)}): nothing was synced`,
   );
 
@@ -292,7 +300,7 @@ export function parseStore(text: string | null): Files {
     raw = null;
   }
   if (!raw || typeof raw !== "object" || (raw.files && typeof raw.files !== "object"))
-    throw new BacklogError("the store's memory.json is not a memory file: nothing was synced");
+    throw new MemoryError("the store's memory.json is not a memory file: nothing was synced");
   return { ...((raw.files ?? {}) as Files) };
 }
 /** The store file's text for FILES, keys sorted. */

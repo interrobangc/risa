@@ -22,7 +22,7 @@ import { hubInProcEnv } from "./test-hub-hook.mjs";
 import { inProcHub } from "./test-hub-inproc.mjs";
 
 export const ROOT = new URL("..", import.meta.url).pathname;
-const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
+const BACKLOG = new URL("../loops/commands/backlog-front.ts", import.meta.url).pathname;
 export const ITEM = (
   /** @type {number} */ n,
   /** @type {string} */ title,

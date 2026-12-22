@@ -56,7 +56,7 @@ const pr = (env, ...args) =>
 
 /** The stub backlog answers `prd show throwaway-x --json` with FLAGS on the row. */
 const rowFlags = (flags) => {
-  const file = join(repo, "backlog", "backlog.mjs");
+  const file = join(repo, "loops/commands/backlog-front.ts");
   const stub = readFileSync(file, "utf8");
   const show = `if (process.argv[2] === "prd" && process.argv[3] === "show") {
   process.stdout.write(JSON.stringify({ topic: process.argv[4], flags: ${JSON.stringify(flags)} }));
@@ -64,7 +64,7 @@ const rowFlags = (flags) => {
 }
 `;
   const at = stub.indexOf("if (process.argv[2]");
-  commit({ "backlog/backlog.mjs": stub.slice(0, at) + show + stub.slice(at) }, "a row");
+  commit({ "loops/commands/backlog-front.ts": stub.slice(0, at) + show + stub.slice(at) }, "a row");
   git("push", "-q", "origin", "dev");
 };
 const NO_ASK = "no Codex review: turned off by codexReview";

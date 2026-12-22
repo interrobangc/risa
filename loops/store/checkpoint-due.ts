@@ -23,6 +23,7 @@ import { join } from "node:path";
 import "../config/config-or-exit.ts";
 import { isCheckpoint } from "../../backlog/door.ts";
 import { isMain } from "../shared/is-main.mjs";
+import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
 export type Row = {
   topic: string;
@@ -63,9 +64,12 @@ export const dueLine = (r: Row) =>
     ? ` — NO ITEMS: file the parts it follows up (the card's "Later, if you want it") into ${r.topic} before its checkpoint; lifting its hold is refused until then`
     : "");
 
-const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
+const BACKLOG = join(import.meta.dirname, "../commands/backlog-front.ts");
 const backlog = (args: string[]) =>
-  spawnSync(process.execPath, [BACKLOG, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  spawnSync(process.execPath, [...TS_HOOK_ARGS, BACKLOG, ...args], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
 
 if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);

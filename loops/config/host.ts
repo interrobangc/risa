@@ -987,8 +987,8 @@ function relayGh(args: string[], env: NodeJS.ProcessEnv) {
 /** The settings that turn Claude Code's auto memory off when OFF, else null. Pure. */
 export const memoryOffSettings = (off: boolean) => (off ? { autoMemoryEnabled: false } : null);
 
-/** The memory reader (backlog/memory-retired.ts), two folders above this module's own. */
-const RETIRED_SCRIPT = join(HERE, "../../backlog/memory-retired.ts");
+/** The memory reader, providers' (loops/providers/memory-retired.ts): run, never imported. */
+const RETIRED_SCRIPT = join(HERE, "../providers/memory-retired.ts");
 /** How long the reader may take before the launch counts memory as on. */
 export const MEMORY_OFF_MS = 5_000;
 /** The reader's wait: ENV's RISA_MEMORY_OFF_MS when a positive whole number, else MEMORY_OFF_MS. Pure. */
@@ -1000,7 +1000,7 @@ export function memoryOffMs(env: Env = process.env) {
 /**
  * Whether MAIN's project retired its Claude auto memory (RISA-1957): the reader asked as
  * a child process (its store module's top-level await keeps it from `sibling`), true only
- * on its exit 0. No MAIN, a missing script (a host layer with no backlog/ beside it), a
+ * on its exit 0. No MAIN, a missing script (a host layer without it), a
  * timeout, a signal or any other exit: false, and the launch goes on as before.
  * SCRIPT and TIMEOUTMS: the reader and its wait (tests), the wait memoryOffMs's unless given.
  */

@@ -10,8 +10,8 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { planningStore } from "../loops/config/config.ts";
-import { storeFor } from "../loops/store/private-store-write.ts";
+import { planningStore } from "../config/config.ts";
+import { storeFor } from "../store/private-store-write.ts";
 
 /** A topic's plan files, in the order writePlans names them. */
 export const PLAN_KINDS = ["prd", "plan", "history"] as const;

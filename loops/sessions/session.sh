@@ -723,7 +723,7 @@ fi
 # managed session drops of Claude Code's unused load (host.ts dropsFor, RISA-1323).
 if [[ -n $settings ]] && ! $headless; then set -- --settings "$settings" "$@"; fi
 
-# The project's Claude memory through its store (backlog/memory-copy.ts, `backlog memory
+# The project's Claude memory through its store (loops/providers/memory-copy.ts, `backlog memory
 # sync`), in the config folder settled above: before every launch, tab or headless, and
 # after a tab session ends. --when lets it skip the store when nothing changed (at a
 # start, only while its last read is under ten minutes old). A failure (no network, a

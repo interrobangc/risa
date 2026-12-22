@@ -566,7 +566,7 @@ describe("the tick", () => {
     writeFileSync(scripts("sessions/open-session.sh"), OPEN_SH);
     writeFileSync(scripts("sessions/rotate.sh"), ROTATE_SH);
     writeFileSync(scripts("sessions/rotate-into.sh"), ROTATE_INTO_SH);
-    writeFileSync(join(main, "backlog/backlog.mjs"), BACKLOG);
+    writeFileSync(join(main, "loops/commands/backlog-front.ts"), BACKLOG);
     copyBacklog(main, { cli: false });
     stubBacklogRead(main);
     writeFileSync(join(root, "load"), "1 1 1");

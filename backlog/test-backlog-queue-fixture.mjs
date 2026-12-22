@@ -41,7 +41,7 @@ import { storeFor } from "../loops/store/private-store-write.ts";
 import { hubInProcEnv } from "./test-hub-hook.mjs";
 import { inProcHub } from "./test-hub-inproc.mjs";
 
-export const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
+export const BACKLOG = new URL("../loops/commands/backlog-front.ts", import.meta.url).pathname;
 export const QUEUE_MODULE = new URL("./backlog-queue.ts", import.meta.url).href;
 export const DEAD_HUB = "postgres://fleet:none@127.0.0.1:9/fleet";
 export const DAY = 86_400;

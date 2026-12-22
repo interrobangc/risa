@@ -49,7 +49,7 @@
 // With no readable ci/test-times.json it says so once, and keeps the first by name.
 //
 // Fixture copies (RISA-3085): a test whose fixture copies modules at runtime imports them
-// too. A copyBacklog call counts as importing backlog/backlog.mjs, and a copyBacklog or
+// too. A copyBacklog call counts as importing the backlog command (loops/commands/backlog-front.ts), and a copyBacklog or
 // copyLoops call as importing each repo path its arguments name literally (the roots:
 // "loops/landing/pin.ts"); a computed root (a constant, copyLoops' default ones) counts as none.
 //
@@ -146,14 +146,14 @@ export function importsOf(file: string, text: string): string[] {
 }
 
 /**
- * The modules TEXT's fixture copies bring in (RISA-3085): backlog/backlog.mjs for each
+ * The modules TEXT's fixture copies bring in (RISA-3085): the backlog command for each
  * copyBacklog call, and the repo paths each copyBacklog or copyLoops call names literally.
  */
 export function copiedModules(text: string): string[] {
   const out: string[] = [];
   for (const m of text.matchAll(COPY_CALL)) {
     if (/\bfunction\s*$/.test(text.slice(Math.max(0, (m.index ?? 0) - 20), m.index))) continue;
-    if (m[1] === "copyBacklog") out.push("backlog/backlog.mjs");
+    if (m[1] === "copyBacklog") out.push("loops/commands/backlog-front.ts");
     const args = callArgs(text, (m.index ?? 0) + m[0].length);
     for (const l of args.matchAll(MODULE_LITERAL)) out.push(posix.normalize(l[1] as string));
   }

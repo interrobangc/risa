@@ -147,7 +147,7 @@ describe("prd finish", () => {
 
 // RISA-1293: a done topic's in-progress items land (rm's close-out sweep, prd sweep).
 describe("the close-out sweep", () => {
-  const backlog = (...args) => node("backlog/backlog.mjs", args);
+  const backlog = (...args) => node("loops/commands/backlog-front.ts", args);
   const item = (id) => tracker().items.find((i) => i.id === id);
   const ids = {};
 

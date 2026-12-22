@@ -2,7 +2,7 @@
 // project's unchanged `prettier --check .` passes them (RISA-1343).
 //
 // Why: a worktree's store plan copies (`plans/<topic>-plan.md`, `-prd.md`,
-// `-history.md`; backlog/plan-copy.ts) are untracked and listed in the common git dir's
+// `-history.md`; loops/planning/plan-copy.ts) are untracked and listed in the common git dir's
 // `info/exclude`, which Prettier never reads (checks/format-check.ts says why it can't be handed
 // one). Risa's own format step lists git's files instead (checks/format-check.ts, RISA-1246),
 // but a project whose check runs `prettier --check .` (Caretook) failed a hand-off on a
@@ -27,10 +27,11 @@ import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import "./config/config-or-exit.ts";
-import { PLAN_KINDS, reformat } from "../backlog/door.ts";
+import { reformat } from "./planning/plan-copy.ts";
+import { PLAN_KINDS } from "./planning/plan-home.ts";
 import { isMain } from "./shared/is-main.mjs";
 
-/** Prettier's calls used here and in store/status-trim.ts. */
+/** Prettier's calls used here and in planning/status-trim.ts. */
 type Prettier = {
   format: (text: string, options: Record<string, unknown>) => string | Promise<string>;
   getFileInfo: (

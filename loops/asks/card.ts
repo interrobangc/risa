@@ -55,6 +55,7 @@ import {
 } from "./card-section.ts";
 import { fileLater, laterOf } from "./card-later.ts";
 import { isMain } from "../shared/is-main.mjs";
+import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
 // The section's text is card-section.ts's (the skeptic's brief reads it there too).
 export { HEADING, NO_CARD_WAIT, cardSection, readCard, sectionOf, withCard };
@@ -64,7 +65,7 @@ export { asksDir, isGo, stampCard, verifyCard };
 export const findCard = (dir: string, topic: string, opts: { id?: string | null } = {}): Ask | null =>
   findAsk(dir, topic, opts);
 
-const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
+const BACKLOG = join(import.meta.dirname, "../commands/backlog-front.ts");
 
 /**
  * The argv of each unfiled entry in the backlog's filing queue, in the main checkout (the
@@ -304,7 +305,10 @@ export function cardCommand(args: string[], opts: CommandOpts = {}): number {
     const run =
       opts.backlog ??
       ((a: string[]) => {
-        const r = spawnSync(process.execPath, [BACKLOG, ...a], { cwd: root, encoding: "utf8" });
+        const r = spawnSync(process.execPath, [...TS_HOOK_ARGS, BACKLOG, ...a], {
+          cwd: root,
+          encoding: "utf8",
+        });
         return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? r.error?.message ?? "" };
       });
     const queued = opts.queued ?? (() => queuedArgv(root, err));
