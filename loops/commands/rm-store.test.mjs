@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { parse, render } from "../../backlog/format.ts";
+import { parse, render } from "../test-support/backlog-text.mjs";
 import { storeFor } from "../store/private-store-write.ts";
 import { landedTopics } from "../landing/landed.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";

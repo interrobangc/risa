@@ -1,17 +1,20 @@
 // The topic table of `risa backlog` (RISA-3933): the PRD registry's commands. Every function
 // takes the run (backlog-context.ts) first.
 import * as amend from "./amend.ts";
-import * as fmt from "./format.ts";
-import * as reg from "./registry.ts";
-import * as checks from "./registry-checks.ts";
-import { liveHot, neverHot, storeNameOf, toolCmd } from "../loops/config/config.ts";
-import { MAP_PATH, hasContextClaim, hotPrefixes, loadMapOrNull, unknownAreas } from "../loops/context-map.ts";
+import * as fmt from "./items.ts";
+import * as reg from "./topics.ts";
+import * as checks from "./topic-checks.ts";
+import * as listing from "./topic-rows.ts";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { MAP_PATH, storeNameOf } from "../loops/config/config.ts";
 import { archivedRows, containment } from "./backlog-shared.ts";
 import { checkFrozen, hotText, onHubNow, projectStore, read, readArchive } from "./backlog-store-io.ts";
 import { write } from "./backlog-store-commit.ts";
 import type { BacklogRun } from "./backlog-context.ts";
+import type { Areas } from "./topic-rows.ts";
 
-type Item = import("./format.ts").Item;
+type Item = import("./items.ts").Item;
 /** A command's `--` options, as parseArgs gives them. */
 type Opts = Record<string, string | true | undefined>;
 
@@ -25,7 +28,7 @@ export function registryFacts(
   run: BacklogRun,
   items: Item[],
   fetchPlans = !run.storeFetched,
-): import("./registry.ts").Facts {
+): import("./topics.ts").Facts {
   const { config, mainCheckout, TRUNK, PLANNING } = run;
   const PLANS = `${config.paths.plans}/`;
   const plans = new Set(
@@ -35,17 +38,13 @@ export function registryFacts(
       .flatMap((t) => (t ? [t] : [])),
   );
   const worktrees = prdWorktrees(run);
-  const waiting = new Map<string, number>();
-  const blocked = new Map<string, number>();
-  for (const i of items) {
-    if (i.prd && i.status === "triaged") waiting.set(i.prd, (waiting.get(i.prd) ?? 0) + 1);
-    if (i.prd && i.status === "blocked") blocked.set(i.prd, (blocked.get(i.prd) ?? 0) + 1);
-  }
+  const waiting = listing.countByTopic(items, "triaged");
+  const blocked = listing.countByTopic(items, "blocked");
   // With the setting, a topic whose plan is only in the store is planned too.
   if (PLANNING) {
     if (!run.planned)
       throw new fmt.BacklogError(
-        `${storeNameOf(config)}'s plans are in the private store, and which topics have one wasn't handed in: run ${toolCmd.backlog}, not this file`,
+        `${storeNameOf(config)}'s plans are in the private store, and which topics have one wasn't handed in: run ${run.form.tool.backlog}, not this file`,
       );
     for (const t of run.planned(config, { fetch: fetchPlans })) plans.add(t);
   }
@@ -61,72 +60,25 @@ const prdWorktrees = ({ worktreeList, PREFIX }: BacklogRun) =>
       .map((b) => b.slice((PREFIX.prd ?? "").length)),
   );
 
-/** Unfinished items (triaged or in-progress) per topic: the pick's spent-row rule reads them (RISA-1166). */
-const openItems = (items: Item[]) => {
-  const open = new Map<string, number>();
-  for (const i of items)
-    if (i.prd && (i.status === "triaged" || i.status === "in-progress"))
-      open.set(i.prd, (open.get(i.prd) ?? 0) + 1);
-  return open;
-};
-
-/** "--first", "--last", "--before T", "--after T" → a position (or `fallback`). */
-function position(opts: Opts, fallback: import("./registry.ts").Position | null) {
-  const given = [
-    opts.first && { first: true as const },
-    opts.last && { last: true as const },
-    opts.before !== undefined && { before: opts.before as string },
-    opts.after !== undefined && { after: opts.after as string },
-  ].flatMap((p) => (p ? [p] : []));
-  if (given.length > 1) throw new fmt.BacklogError("give one of --first, --last, --before, --after");
-  if (!given.length && !fallback)
-    throw new fmt.BacklogError("where to? --first, --last, --before T or --after T");
-  return given[0] ?? (fallback as import("./registry.ts").Position);
-}
-
 /**
  * Refuse filing waiting ITEMS into a topic that can't take them (checks.filingRefusal, RISA-1623):
  * checked only against a registry in the new form (a backlog with none has nothing to check).
  */
 export function refuseFiling(run: BacklogRun, preamble: string, items: Item[]): void {
-  if (reg.parseRegistry(preamble).format !== "new") return;
-  const rows = reg.rowsOf(preamble);
+  if (reg.parseRegistry(run.form, preamble).format !== "new") return;
+  const rows = reg.rowsOf(run.form, preamble);
   const archived = archivedRows(run);
   for (const it of items) {
     if (!it.prd || !reg.WAITING.includes(it.status)) continue;
     // A topic the project redirects: add and ci-file follow it; a set names it (RISA-4346).
-    const to = redirectedTopic(run.config, it.prd);
+    const to = listing.redirectedTopic(run.config, it.prd);
     if (to !== it.prd)
       throw new fmt.BacklogError(
         `${it.id}: the project files ${it.prd}'s waiting items in ${to} (backlog.redirects); set prd=${to}`,
       );
-    const why = checks.filingRefusal(rows, archived, it.prd);
+    const why = checks.filingRefusal(run.form, rows, archived, it.prd);
     if (why) throw new fmt.BacklogError(why);
   }
-}
-
-/**
- * The topic a waiting item filed into PRD lands in: the project's `backlog.redirects` followed
- * (RISA-4346), PRD itself when none names it. A loop of redirects stops where it would repeat.
- */
-export function redirectedTopic(config: BacklogRun["config"], prd: string): string {
-  const redirects = (config.backlog?.redirects ?? {}) as Record<string, string | undefined>;
-  const seen = new Set([prd]);
-  let topic = prd;
-  for (let next = redirects[topic]; next && !seen.has(next); next = redirects[topic]) {
-    seen.add(next);
-    topic = next;
-  }
-  return topic;
-}
-
-/** A waiting ITEM filed into a redirected topic moved to its target; the target, or null when it stays. */
-export function followRedirect(run: BacklogRun, item: Item): string | null {
-  if (!item.prd || !reg.WAITING.includes(item.status)) return null;
-  const to = redirectedTopic(run.config, item.prd);
-  if (to === item.prd) return null;
-  item.prd = to;
-  return to;
 }
 
 /**
@@ -134,14 +86,22 @@ export function followRedirect(run: BacklogRun, item: Item): string | null {
  * the new form (none at all too) refuses nothing.
  */
 export function topicRefusal(run: BacklogRun, preamble: string, topic: string): string | null {
-  if (reg.parseRegistry(preamble).format !== "new") return null;
-  return checks.filingRefusal(reg.rowsOf(preamble), archivedRows(run), topic);
+  if (reg.parseRegistry(run.form, preamble).format !== "new") return null;
+  return checks.filingRefusal(run.form, reg.rowsOf(run.form, preamble), archivedRows(run), topic);
 }
 
-export const repoMap = (run: BacklogRun) =>
-  (run.contextMap === undefined
-    ? (run.contextMap = loadMapOrNull(run.mainCheckout))
-    : run.contextMap) as ReturnType<typeof loadMapOrNull>;
+/**
+ * The repo's areas, read once by what the caller handed in; null with no map. Where there is a map
+ * and nothing was handed in to read it, a refusal: never a claim read as no paths.
+ */
+export function areasOf(run: BacklogRun): Areas | null {
+  if (run.areasRead !== undefined) return run.areasRead;
+  if (!run.areas && existsSync(join(run.mainCheckout, MAP_PATH)))
+    throw new fmt.BacklogError(
+      `a topic claims an area of this repo (${MAP_PATH}), and what the areas are wasn't handed in: run ${run.form.tool.backlog}, not this file`,
+    );
+  return (run.areasRead = run.areas?.(run.mainCheckout) ?? null);
+}
 
 /**
  * Refuses PAIRS' hot= claims naming a context the repo's map doesn't define (RISA-1908),
@@ -149,11 +109,11 @@ export const repoMap = (run: BacklogRun) =>
  */
 function refuseUnknownAreas(run: BacklogRun, pairs: string[]): void {
   const hot = pairs.filter((p) => p.startsWith("hot=")).flatMap((p) => reg.parseList(p.slice(4)));
-  if (!hasContextClaim(hot)) return;
-  const map = repoMap(run);
-  const bad = unknownAreas(hot, map);
+  if (!listing.claimsArea(hot)) return;
+  const areas = areasOf(run);
+  const bad = listing.unknownAreas(hot, areas);
   if (!bad.length) return;
-  const names = map ? `its contexts: ${map.contexts.map((c) => c.name).join(", ")}` : "this repo has none";
+  const names = areas ? `its contexts: ${areas.names.join(", ")}` : "this repo has none";
   throw new fmt.BacklogError(
     `hot=${bad.join(",")}: ${bad.length === 1 ? "names a context" : "name contexts"} ${MAP_PATH} doesn't define (${names})`,
   );
@@ -164,10 +124,10 @@ function writeRegistry(
   run: BacklogRun,
   tool: string,
   text: string,
-  edit: (rows: import("./registry.ts").Row[]) => import("./registry.ts").Row[],
+  edit: (rows: import("./topics.ts").Row[]) => import("./topics.ts").Row[],
 ): void {
   write(run, tool, { ids: [], text }, (b) => {
-    b.preamble = reg.withRows(b.preamble, edit(reg.rowsOf(b.preamble)));
+    b.preamble = reg.withRows(run.form, b.preamble, edit(reg.rowsOf(run.form, b.preamble)));
   });
 }
 
@@ -191,31 +151,13 @@ export function listRows(
   }
   const b = read(run);
   // An After naming an archived (done) topic is met: the dispatcher reads this list.
-  const rows = checks.withoutAfter(reg.rowsOf(b.preamble), new Set(archivedRows(run).map((r) => r.topic)));
+  const live = checks.withoutAfter(
+    reg.rowsOf(run.form, b.preamble),
+    new Set(archivedRows(run).map((r) => r.topic)),
+  );
   const facts = registryFacts(run, b.items, fetchPlans && !run.storeFetched);
-  const open = openItems(b.items);
-  // The waiting items' ids: the dispatcher's memory of a parked standing topic reads them (RISA-1569).
-  const all = rows.map((r) => ({
-    ...r,
-    // A row written before RISA-2806 may still hold a path no topic holds: left out (the
-    // project's own `hot.never` too, RISA-3325).
-    hot: liveHot(r.hot, neverHot(config)),
-    // The claims as paths (RISA-1908): a context:<name> as its folder and listed modules.
-    hotPaths: liveHot(hotPrefixes(r.hot, hasContextClaim(r.hot) ? repoMap(run) : null), neverHot(config)),
-    state: reg.stateOf(r, facts),
-    waiting: facts.waiting.get(r.topic) ?? 0,
-    waitingIds: b.items.filter((i) => i.prd === r.topic && i.status === "triaged").map((i) => i.id),
-    // The waiting features: no fix a slice cuts, so the wave minimum leaves them out (RISA-2285).
-    featureIds: b.items
-      .filter((i) => i.prd === r.topic && i.status === "triaged" && i.type === "feature")
-      .map((i) => i.id),
-    open: open.get(r.topic) ?? 0,
-    blocked: facts.blocked?.get(r.topic) ?? 0,
-    // Where the project files this topic's waiting items (backlog.redirects): the dispatcher
-    // doesn't count the ones still here (RISA-4233).
-    ...(redirectedTopic(config, r.topic) === r.topic ? {} : { redirect: redirectedTopic(config, r.topic) }),
-  }));
-  return { b, rows: all };
+  const given = { form: run.form, config, areas: () => areasOf(run) };
+  return { b, rows: listing.listed(given, live, b.items, facts) };
 }
 
 /**
@@ -227,7 +169,7 @@ export function listRows(
  */
 export function listItems(
   run: BacklogRun,
-  b: import("./format.ts").Backlog,
+  b: import("./items.ts").Backlog,
   { digest = false }: { digest?: boolean } = {},
 ) {
   const status = containment(run, false);
@@ -317,30 +259,32 @@ export function prd(run: BacklogRun, pos: string[], opts: Opts): void {
       if (all.length > out.length)
         console.log(
           opts.pending
-            ? `${all.length - out.length} done or held: ${toolCmd.backlog} prd list --all lists them`
-            : `${all.length - out.length} done: ${toolCmd.backlog} prd list --all lists them`,
+            ? `${all.length - out.length} done or held: ${run.form.tool.backlog} prd list --all lists them`
+            : `${all.length - out.length} done: ${run.form.tool.backlog} prd list --all lists them`,
         );
       return;
     }
     case "add": {
-      const p = position(opts, { last: true });
+      const p = listing.position(opts, { last: true });
       refuseUnknownAreas(run, pairs);
       const reopened = write(
         run,
         "prd add",
         (back) => ({ ids: [], text: `prd add ${topic}${back ? " (reopened from the archive)" : ""}` }),
         (b, c) => {
-          const rows = reg.rowsOf(b.preamble);
+          const rows = reg.rowsOf(run.form, b.preamble);
           const archived = archivedRows(run);
-          const back = reg.reopenRow(rows, archived, topic, pairs, p, { today: run.today() });
+          const back = reg.reopenRow(run.form, rows, archived, topic, pairs, p, { today: run.today() });
           const taken = archived.map((r) => r.topic);
           b.preamble = reg.withRows(
+            run.form,
             b.preamble,
-            back?.rows ?? reg.addRow(rows, topic, pairs, p, { today: run.today(), archived: taken }),
+            back?.rows ??
+              reg.addRow(run.form, rows, topic, pairs, p, { today: run.today(), archived: taken }),
           );
           if (back) {
             const a = c.archive();
-            a.preamble = checks.withArchivedRows(a.preamble, back.archived);
+            a.preamble = checks.withArchivedRows(run.form, a.preamble, back.archived);
           }
           return back !== null;
         },
@@ -348,11 +292,11 @@ export function prd(run: BacklogRun, pos: string[], opts: Opts): void {
       return console.log(`${reopened ? "reopened" : "added"} ${topic}`);
     }
     case "show": {
-      if (!topic) throw new fmt.BacklogError(`usage: ${toolCmd.backlog} prd show <topic> [--json]`);
+      if (!topic) throw new fmt.BacklogError(`usage: ${run.form.tool.backlog} prd show <topic> [--json]`);
       const b = read(run);
-      const live = reg.rowsOf(b.preamble).find((r) => r.topic === topic);
+      const live = reg.rowsOf(run.form, b.preamble).find((r) => r.topic === topic);
       const r = live ?? archivedRows(run).find((a) => a.topic === topic);
-      if (!r) throw new fmt.BacklogError(`no PRD row "${topic}" (${toolCmd.backlog} prd list --all)`);
+      if (!r) throw new fmt.BacklogError(`no PRD row "${topic}" (${run.form.tool.backlog} prd list --all)`);
       const facts = registryFacts(run, b.items);
       const out = {
         ...r,
@@ -373,7 +317,7 @@ export function prd(run: BacklogRun, pos: string[], opts: Opts): void {
     }
     case "archive": {
       if (topic)
-        throw new fmt.BacklogError(`usage: ${toolCmd.backlog} prd archive (it moves every done row)`);
+        throw new fmt.BacklogError(`usage: ${run.form.tool.backlog} prd archive (it moves every done row)`);
       const res = write(
         run,
         "prd archive",
@@ -382,12 +326,12 @@ export function prd(run: BacklogRun, pos: string[], opts: Opts): void {
           text: `prd archive ${x.moved.length} done row${x.moved.length === 1 ? "" : "s"}: ${x.moved.map((r) => r.topic).join(", ")}`,
         }),
         (b, c) => {
-          const x = checks.archiveDone(reg.rowsOf(b.preamble), prdWorktrees(run));
+          const x = checks.archiveDone(reg.rowsOf(run.form, b.preamble), prdWorktrees(run));
           if (!x.moved.length) return x;
-          b.preamble = reg.withRows(b.preamble, x.rows);
+          b.preamble = reg.withRows(run.form, b.preamble, x.rows);
           const a = c.archive();
-          a.preamble = checks.withArchivedRows(a.preamble, [
-            ...checks.archivedRowsOf(a.preamble),
+          a.preamble = checks.withArchivedRows(run.form, a.preamble, [
+            ...checks.archivedRowsOf(run.form, a.preamble),
             ...x.moved,
           ]);
           return x;
@@ -402,7 +346,7 @@ export function prd(run: BacklogRun, pos: string[], opts: Opts): void {
       return;
     }
     case "set":
-      if (!topic) throw new fmt.BacklogError(`usage: ${toolCmd.backlog} prd set <topic> key=value…`);
+      if (!topic) throw new fmt.BacklogError(`usage: ${run.form.tool.backlog} prd set <topic> key=value…`);
       refuseUnknownAreas(run, pairs);
       // A lift with why= carries the lift's word in the commit, never on the row (RISA-1876).
       write(
@@ -413,17 +357,17 @@ export function prd(run: BacklogRun, pos: string[], opts: Opts): void {
           text: `prd set ${topic}: ${x?.lifted ? `hold lifted: ${x.lifted}; ` : ""}${pairs.join(", ")}`,
         }),
         (b) => {
-          const rows = reg.rowsOf(b.preamble);
+          const rows = reg.rowsOf(run.form, b.preamble);
           // The archive is read only for a missing row, to name the way back.
           const archived = rows.some((r) => r.topic === topic) ? [] : archivedRows(run);
-          const next = reg.updateRow(rows, topic, pairs, { today: run.today(), archived });
+          const next = reg.updateRow(run.form, rows, topic, pairs, { today: run.today(), archived });
           // A follow-on released empty starts with nothing to build (RISA-2333).
           const left = b.items.filter((i) => i.prd === topic && !fmt.FINISHED.includes(i.status)).length;
-          const row = (r: import("./registry.ts").Row[]) =>
-            r.find((x) => x.topic === topic) as import("./registry.ts").Row;
-          const why = checks.liftRefusal(row(rows), row(next), left);
+          const row = (r: import("./topics.ts").Row[]) =>
+            r.find((x) => x.topic === topic) as import("./topics.ts").Row;
+          const why = checks.liftRefusal(run.form, row(rows), row(next), left);
           if (why) throw new fmt.BacklogError(why);
-          b.preamble = reg.withRows(b.preamble, next);
+          b.preamble = reg.withRows(run.form, b.preamble, next);
           return { lifted: checks.liftWord(row(rows), row(next), pairs) };
         },
       );
@@ -431,9 +375,9 @@ export function prd(run: BacklogRun, pos: string[], opts: Opts): void {
     case "move": {
       if (!topic)
         throw new fmt.BacklogError(
-          `usage: ${toolCmd.backlog} prd move <topic> --first|--last|--before T|--after T`,
+          `usage: ${run.form.tool.backlog} prd move <topic> --first|--last|--before T|--after T`,
         );
-      const p = position(opts, null);
+      const p = listing.position(opts, null);
       const where =
         "first" in p
           ? "first"
@@ -442,12 +386,15 @@ export function prd(run: BacklogRun, pos: string[], opts: Opts): void {
             : "before" in p
               ? `before ${p.before}`
               : `after ${p.after}`;
-      writeRegistry(run, "prd move", `prd move ${topic} ${where}`, (rows) => reg.moveRow(rows, topic, p));
+      writeRegistry(run, "prd move", `prd move ${topic} ${where}`, (rows) =>
+        reg.moveRow(run.form, rows, topic, p),
+      );
       return console.log(`moved ${topic} ${where}`);
     }
     case "sweep": {
       // The close-out (RISA-1293): a done topic's in-progress items land.
-      if (!topic || pairs.length) throw new fmt.BacklogError(`usage: ${toolCmd.backlog} prd sweep <topic>`);
+      if (!topic || pairs.length)
+        throw new fmt.BacklogError(`usage: ${run.form.tool.backlog} prd sweep <topic>`);
       const swept = sweep(run, topic);
       return console.log(`swept: ${swept.length ? swept.join(", ") : "none"}`);
     }

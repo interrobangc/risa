@@ -16,7 +16,7 @@
 // later steps add a verb and its lines there. `brief`: the fleet brief (fleet-brief.ts).
 // `answer`: an answer to a project's ask, through the store (fleet-asks.ts); the view
 // shows each one not yet applied and each refused one under its project. `rank`,
-// `ranks`, `prefer`, `prefs`: the records (fleet-records.ts), each write one store write;
+// `ranks`, `prefer`, `prefs`: the ledger (fleet-records.ts) and the backlog's ranks, each write one store write;
 // the view shows each project's ranks beside its rows and a **Decided for you** section.
 // `budget`: the account budgets (fleet-budget.ts), each write one store write; the view
 // shows each project's account budget line, and model-set budgets under Decided for you.
@@ -80,23 +80,29 @@ import {
 import { DigestError, STATUS_SUFFIX, askTextOf, parseDigest, statusFileFor } from "./fleet-digest.ts";
 import {
   LEDGER_FILE,
-  RANKS_FILE,
   FleetError as RecordError,
   addPref,
+  checkCites,
+  checkLanes,
   checkTarget,
   closedIn,
   decidedForYou,
   dropPref,
-  dropRank,
   parseLedger,
+  renderLedger,
+  settingsOf,
+} from "./fleet-records.ts";
+import {
+  BacklogError,
+  RANKS_FILE,
+  checkRank,
+  dropRank,
   parseRanks,
   placeOf,
   ranksFor,
-  renderLedger,
   renderRanks,
   setRank,
-  settingsOf,
-} from "./fleet-records.ts";
+} from "../../backlog/door.ts";
 import {
   MACHINE_SUFFIX,
   STALE_MS as MACHINE_STALE_MS,
@@ -131,7 +137,8 @@ import type { Answers, By, Entry } from "./fleet-asks.ts";
 import type { Claims } from "./fleet-claims.ts";
 import type { Digest } from "./fleet-digest.ts";
 import type { MachineRecord } from "./fleet-machine.ts";
-import type { Ledger, Marked } from "./fleet-records.ts";
+import type { Ledger } from "./fleet-records.ts";
+import type { MarkedRank } from "../../backlog/door.ts";
 import type { Fleet } from "./peers.ts";
 
 /** A digest older than this is marked stale (and left out of the queue). */
@@ -240,7 +247,7 @@ function block(
   now: number,
   full = false,
   answers: Answers | undefined = undefined,
-  ranks: Marked[] = [],
+  ranks: MarkedRank[] = [],
   budget: string | null = null,
 ) {
   const age = ago(d.at, now);
@@ -343,7 +350,7 @@ function block(
 }
 
 /** A rank's line: "r2 bakery-2: order 1 (opus): why [cites p1] (closed)". */
-function rankLine(r: Marked, withProject = true) {
+function rankLine(r: MarkedRank, withProject = true) {
   const place = withProject ? placeOf(r) : (r.topic ?? "(project)");
   const cites = r.cites?.length ? ` [cites ${r.cites.join(", ")}]` : "";
   return `${r.id} ${place}: ${settingsOf(r)} (${r.source}): ${r.why}${cites}${r.closed ? " (closed)" : ""}`;
@@ -353,7 +360,7 @@ function rankLine(r: Marked, withProject = true) {
 function ranksByProject(fleet: Fleet) {
   if (!fleet.ranks) return {};
   const marked = new Map(closedIn(fleet.ranks, fleet.projects).map((r) => [r.id, r]));
-  const out: Record<string, Marked[]> = {};
+  const out: Record<string, MarkedRank[]> = {};
   for (const name of new Set(fleet.ranks.ranks.map((r) => r.project)))
     out[name] = ranksFor(fleet.ranks, name).map((r) => marked.get(r.id) as any);
   return out;
@@ -698,7 +705,8 @@ function recordWrite(
   try {
     store.write(file, edit, message, { log: () => {} });
   } catch (e) {
-    if (e instanceof RecordError) throw new FleetError(`not recorded: ${e.message}`);
+    if (e instanceof RecordError || e instanceof BacklogError)
+      throw new FleetError(`not recorded: ${e.message}`);
     throw e;
   }
 }
@@ -806,7 +814,11 @@ function rank({ main, args, env }: Ctx) {
     store,
     RANKS_FILE,
     (t) => {
-      got = setRank(parseRanks(t, RANKS_FILE), ledger, { ...row, by, now: Date.now() });
+      const tip = parseRanks(t, RANKS_FILE);
+      checkLanes(row);
+      checkRank(row);
+      checkCites(ledger, row);
+      got = setRank(tip, { ...row, by, now: Date.now() });
       return renderRanks(got.ranks);
     },
     `fleet: rank ${placeOf(row)} (${row.source}) from ${by.machine}`,
@@ -815,7 +827,7 @@ function rank({ main, args, env }: Ctx) {
   console.log(
     `${got.replaced ? "replaced" : "set"} ${r.id} ${placeOf(r)}: ${settingsOf(r)} (${r.source}, ${byText(by)}): ${r.why}`,
   );
-  // A rank's lanes only lower the dispatcher's cap (fleet-overlay's applyRanks), RISA-2040.
+  // A rank's lanes only lower the dispatcher's cap (scheduling's applyRanks), RISA-2040.
   if (row.lanes !== null)
     console.log("the dispatcher's cap still applies: lanes above it change nothing (dispatch --cap)");
 }
@@ -1455,7 +1467,8 @@ function queue({ main, args, env }: Ctx) {
   try {
     got = queueNow({ store, env, now, log: hubLog });
   } catch (e) {
-    if (e instanceof ClaimsError || e instanceof RecordError) throw new FleetError(e.message);
+    if (e instanceof ClaimsError || e instanceof RecordError || e instanceof BacklogError)
+      throw new FleetError(e.message);
     throw e;
   }
   const rows = verdictsHere(got.queue, {

@@ -1,35 +1,23 @@
 // The backlog read for other areas (door.ts): parsed items and topics, never the text, on the
-// config the caller hands in, from whichever home the project is on (backlog-home.ts). The parsers
-// load at the first parse: they read the starting process's config as they load, and exit on a
-// broken one (parse-config.ts), so a caller that only imports the door never meets that.
-import { createRequire } from "node:module";
+// config the caller hands in, from whichever home the project is on (backlog-home.ts).
 import { join } from "node:path";
 import { inboxStore } from "../loops/config/config.ts";
 import * as home from "./backlog-home.ts";
 import { hasEntries, queueDir, refused, unfiled } from "./backlog-queue.ts";
 import { storeFor } from "../loops/store/private-store-write.ts";
-import type { Item } from "./format.ts";
-import type { Facts, Row } from "./registry.ts";
+import { formOf } from "./form.ts";
+import { inboxKeys, lineKey, newInboxEntries } from "./inbox/inbox-format.ts";
+import { parse, subjectIds as idsIn } from "./items.ts";
+import { archivedRowsOf, openRowsOf } from "./topic-checks.ts";
+import { parseRegistry, stateOf } from "./topics.ts";
+import type { Item } from "./items.ts";
+import type { Facts, Row } from "./topics.ts";
 
 type Config = Record<string, any>;
 type Env = Record<string, string | undefined>;
 
 export type { Item };
 export type Topic = Row;
-
-const require = createRequire(import.meta.url);
-const formatModule = (): typeof import("./format.ts") => require("./format.ts");
-const registryModule = (): typeof import("./registry.ts") => require("./registry.ts");
-const checksModule = (): typeof import("./registry-checks.ts") => require("./registry-checks.ts");
-const inboxModule = (): typeof import("./inbox/inbox-format.ts") => require("./inbox/inbox-format.ts");
-const parseConfig = (): typeof import("./parse-config.ts") => require("./parse-config.ts");
-
-/** FN with the parsers on CONFIG. */
-const parsing = <T>(config: Config, fn: () => T): T =>
-  parseConfig().withParseConfig(
-    config as Parameters<typeof import("./parse-config.ts").withParseConfig>[0],
-    fn,
-  );
 
 /**
  * `fetch: false` reads the last fetched copy, with no network; `env` finds the store's clones and
@@ -65,12 +53,9 @@ export function readBacklog(config: Config, main: string, opts: ReadOpts = {}): 
       : archived
         ? home.backlogTexts(config, main, read)
         : { backlog: home.backlogText(config, main, read), archive: null };
-  const table = () =>
-    texts.backlog === null
-      ? null
-      : parsing(config, () => registryModule().parseRegistry(texts.backlog as string));
-  const items = (text: string | null) =>
-    text === null ? [] : parsing(config, () => formatModule().parse(text, { lenient: true }).items);
+  const form = formOf(config);
+  const table = () => (texts.backlog === null ? null : parseRegistry(form, texts.backlog));
+  const items = (text: string | null) => (text === null ? [] : parse(form, text, { lenient: true }).items);
   return {
     topics: () => {
       const t = table();
@@ -80,7 +65,7 @@ export function readBacklog(config: Config, main: string, opts: ReadOpts = {}): 
     items: () => items(texts.backlog),
     archivedTopics: () => {
       const { archive } = texts;
-      return archive === null ? [] : parsing(config, () => checksModule().archivedRowsOf(archive));
+      return archive === null ? [] : archivedRowsOf(form, archive);
     },
     archivedItems: () => items(texts.archive),
   };
@@ -107,16 +92,14 @@ export function openTopics(
       `the archive can't be parsed, so no topic counts as archived: ${e instanceof Error ? e.message : e}`,
     );
   }
-  return checksModule().openRowsOf(rows, archived);
+  return openRowsOf(rows, archived);
 }
 
 /** A topic's worked-out state (`to-write`, `planned`, `running`, `idle`, …), given FACTS it doesn't store. */
-export const topicState = (config: Config, row: Topic, facts: Facts): string =>
-  parsing(config, () => registryModule().stateOf(row, facts));
+export const topicState = (row: Topic, facts: Facts): string => stateOf(row, facts);
 
 /** The ids a commit's subject names, by CONFIG's id form (a former prefix's too). */
-export const subjectIds = (config: Config, subject: string): string[] =>
-  parsing(config, () => formatModule().subjectIds(subject));
+export const subjectIds = (config: Config, subject: string): string[] => idsIn(formOf(config), subject);
 
 /** Whether MAIN's project keeps its backlog on the hub, by the store's clone (`fetch: false`: as last fetched). */
 export const onHub = (config: Config, opts: { fetch?: boolean; env?: Env } = {}): boolean =>
@@ -134,15 +117,12 @@ export function newInboxLines(
     fetch: opts.fetch,
   });
   if (text === null) return 0;
-  const inbox = inboxModule();
-  const entries = parsing(config, () => inbox.newInboxEntries(text));
+  const entries = newInboxEntries(formOf(config), text);
   if (!entries.length) return 0;
   const read = readBacklog(config, main, { ...opts, archived: true });
   const items = [...read.items(), ...read.archivedItems()];
-  return parsing(config, () => {
-    const keys = inbox.inboxKeys(items);
-    return entries.filter((e) => !keys.has(inbox.lineKey(e))).length;
-  });
+  const keys = inboxKeys(items);
+  return entries.filter((e) => !keys.has(lineKey(e))).length;
 }
 
 /** An entry of the filing queue not filed yet: its name (`f<n>`), its file, and its command, or why that can't be read. */

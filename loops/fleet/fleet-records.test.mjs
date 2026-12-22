@@ -1,4 +1,4 @@
-// The records (fleet-records.ts, RISA-794): the ranks and ledger codecs and their refusals
+// The records (fleet-records.ts, RISA-794): the ledger and what a rank is checked against
 // as unit cases; `risa fleet rank`, `ranks`, `prefer` and `prefs` run as the fleet CLI
 // from two fictional machines (mac-a and mac-b) against a temp bare repo standing in for
 // the inbox store, holding two fictional projects' digests. Temp machine configs and clone
@@ -18,20 +18,17 @@ import {
   FleetError,
   LEDGER_FILE,
   MAX_LANES,
-  RANKS_FILE,
   addPref,
+  checkCites,
+  checkLanes,
   checkTarget,
   closedIn,
   decidedForYou,
   dropPref,
-  dropRank,
   parseLedger,
-  parseRanks,
-  ranksFor,
   renderLedger,
-  renderRanks,
-  setRank,
 } from "./fleet-records.ts";
+import { RANKS_FILE, parseRanks, setRank } from "../../backlog/door.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 
 const NOW = Date.parse("2026-11-29T12:00:00Z");
@@ -65,28 +62,12 @@ const { ledger: oneLedger } = addPref(noLedger, {
   now: NOW,
 });
 /** setRank with the defaults: an opus rank from mac-b at NOW. */
-const set = (/** @type {any} */ ranks, /** @type {Record<string, any>} */ row, ledger = oneLedger) =>
-  setRank(ranks, ledger, { project: "bakery", why: "a reason", source: "opus", by: BY, now: NOW, ...row });
+const set = (/** @type {any} */ ranks, /** @type {Record<string, any>} */ row) =>
+  setRank(ranks, { project: "bakery", why: "a reason", source: "opus", by: BY, now: NOW, ...row });
 
-describe("the records codecs", () => {
-  it("reads absent files as the empty values and round-trips both", () => {
-    expect(noRanks).toEqual({ v: 1, seq: 0, ranks: [] });
+describe("the ledger and what a rank is checked against", () => {
+  it("reads an absent ledger as an empty one, and gives a written one back", () => {
     expect(noLedger).toEqual({ v: 1, seq: 0, prefs: [] });
-    const { ranks } = set(noRanks, { topic: "bakery-2", order: 1, hold: true, cites: ["p1"] });
-    expect(parseRanks(renderRanks(ranks))).toEqual(ranks);
-    expect(ranks.ranks[0]).toEqual({
-      id: "r1",
-      project: "bakery",
-      topic: "bakery-2",
-      order: 1,
-      hold: true,
-      lanes: null,
-      why: "a reason",
-      cites: ["p1"],
-      source: "opus",
-      by: BY,
-      at: new Date(NOW).toISOString(),
-    });
     expect(parseLedger(renderLedger(oneLedger))).toEqual(oneLedger);
     expect(oneLedger.prefs[0]).toEqual({
       id: "p1",
@@ -101,46 +82,24 @@ describe("the records codecs", () => {
   });
 
   it("refuses another version and a file that isn't JSON, naming the file", () => {
-    expect(() => parseRanks('{"v":2,"seq":0,"ranks":[]}')).toThrow(
-      /^fleet-ranks\.json: version 2, and this release reads v: 1$/,
-    );
     expect(() => parseLedger('{"v":9,"seq":0,"prefs":[]}')).toThrow(/^fleet-ledger\.json: version 9/);
-    expect(() => parseRanks("{")).toThrow(/^fleet-ranks\.json: not JSON/);
+    expect(() => parseLedger("{")).toThrow(/^fleet-ledger\.json: not JSON/);
     expect(() => parseLedger('{"v":1,"seq":0}')).toThrow(/^fleet-ledger\.json: its prefs must be a list$/);
   });
 
   it("refuses each case with one line", () => {
-    expect(refused(() => set(noRanks, { topic: "bakery-2", lanes: 2 }))).toBe(
-      "bakery/bakery-2: lanes go on a project row (bakery), not a topic row",
-    );
-    expect(refused(() => set(noRanks, { order: 1 }))).toBe(
-      "bakery: order goes on a topic row (bakery/<topic>), not a project row",
-    );
-    expect(refused(() => set(noRanks, { topic: "bakery-2" }))).toBe(
-      "bakery/bakery-2: a rank sets at least one of order, hold and lanes",
-    );
-    expect(refused(() => set(noRanks, { lanes: MAX_LANES + 1 }))).toMatch(
+    const row = { project: "bakery", why: "a reason", source: "opus" };
+    expect(refused(() => checkLanes({ ...row, lanes: MAX_LANES + 1 }))).toMatch(
       /lanes is a whole number from 0 to 19/,
     );
-    expect(refused(() => set(noRanks, { hold: true, why: "  " }))).toBe("bakery: a rank needs a why");
-    expect(refused(() => set(noRanks, { hold: true, source: "haiku" }))).toBe(
-      'unknown source "haiku": a rank\'s source is user, opus, fable',
-    );
-    expect(refused(() => set(noRanks, { hold: true, cites: ["p7"] }))).toBe(
+    expect(() => checkLanes({ ...row, lanes: MAX_LANES })).not.toThrow();
+    expect(refused(() => checkCites(oneLedger, { ...row, cites: ["p7"] }))).toBe(
       "bakery: cites p7, and the ledger has no such entry (it has p1)",
     );
     const dropped = dropPref(oneLedger, "p1", NOW).ledger;
-    expect(refused(() => set(noRanks, { hold: true, cites: ["p1"] }, dropped))).toMatch(
+    expect(refused(() => checkCites(dropped, { ...row, cites: ["p1"] }))).toMatch(
       /^bakery: cites p1, dropped at /,
     );
-    const user = set(noRanks, { topic: "bakery-2", order: 1, source: "user" }).ranks;
-    expect(refused(() => set(user, { topic: "bakery-2", hold: true, source: "opus" }))).toBe(
-      "r1 (bakery/bakery-2) was set by the user: a opus write can't replace it (the user changes or drops it)",
-    );
-    expect(refused(() => dropRank(user, "r1", "fable"))).toBe(
-      "r1 (bakery/bakery-2) was set by the user: a fable drop can't remove it (the user changes or drops it)",
-    );
-    expect(refused(() => dropRank(user, "r9", "user"))).toBe("no rank r9 (there are r1)");
     expect(refused(() => dropPref(oneLedger, "p9"))).toBe("no preference p9 (there are p1)");
     expect(refused(() => dropPref(dropped, "p1"))).toMatch(/^p1 was dropped already/);
     expect(refused(() => addPref(noLedger, { text: " ", by: BY }))).toBe(
@@ -158,33 +117,6 @@ describe("the records codecs", () => {
     expect(refused(() => checkTarget(digests, "bakery", "bakery-9"))).toBe(
       "bakery's digest lists no open row bakery-9 (it lists bakery-1, bakery-2)",
     );
-  });
-
-  it("takes a row with no cite from every source", () => {
-    for (const source of ["user", "opus", "fable"])
-      expect(set(noRanks, { hold: true, source }).rank).toMatchObject({ source, cites: [] });
-  });
-
-  it("a set of order shifts the project's other ordered rows; a replaced row keeps its id", () => {
-    let r = set(noRanks, { topic: "a", order: 1 }).ranks; // r1
-    r = set(r, { topic: "b", order: 2 }).ranks; // r2
-    r = set(r, { topic: "c", order: 1 }).ranks; // r3, before a and b
-    r = set(r, { project: "orchard", topic: "x", order: 1 }).ranks; // another project's row
-    const order = () => ranksFor(r, "bakery").map((x) => `${x.topic}:${x.order}`);
-    expect(order()).toEqual(["c:1", "a:2", "b:3"]);
-    const moved = set(r, { topic: "a", order: 3, why: "after b now" });
-    expect(moved.rank.id).toBe("r1");
-    expect(moved.replaced?.id).toBe("r1");
-    expect(moved.ranks.seq).toBe(4);
-    r = moved.ranks;
-    expect(order()).toEqual(["c:1", "b:2", "a:3"]);
-    expect(ranksFor(r, "orchard").map((x) => x.order)).toEqual([1]);
-    r = set(r, { lanes: 2 }).ranks; // the project row comes first
-    r = set(r, { topic: "d", hold: true }).ranks; // unordered rows last
-    expect(ranksFor(r, "bakery").map((x) => x.topic)).toEqual([null, "c", "b", "a", "d"]);
-    r = dropRank(r, "r3", "opus").ranks; // c drops; the rest close up
-    expect(order()).toEqual(["null:null", "b:1", "a:2", "d:null"]);
-    expect(r.ranks.map((x) => x.id)).not.toContain("r3");
   });
 
   it("closedIn marks a row whose topic the digest no longer lists", () => {

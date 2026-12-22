@@ -17,7 +17,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { parse } from "../../backlog/format.ts";
+import { parse } from "../test-support/backlog-text.mjs";
 import { backlogIds, loadConfig } from "../config/config.ts";
 import { FIXTURE_CONFIG, stubHookConfig } from "../test-support/config-fixture.mjs";
 import { itemsBetween } from "./releases.ts";

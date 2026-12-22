@@ -3,7 +3,7 @@
 // function takes the run (backlog-context.ts) first; backlog-cli.ts loads this module only for
 // these commands and the filing queue (backlog-filing-queue.ts), which replays the six.
 import * as amend from "./amend.ts";
-import * as fmt from "./format.ts";
+import * as fmt from "./items.ts";
 import * as inboxFmt from "./inbox/inbox-format.ts";
 import { LookAlikeStop } from "./inbox/inbox-edit.ts";
 import { toolCmd } from "../loops/config/config.ts";
@@ -11,12 +11,13 @@ import { UsageError } from "./backlog-context.ts";
 import { onHubNow, read, ids } from "./backlog-store-io.ts";
 import { containment, hotfixNamed, looksLikeNote, refreshStatuses, similarPool } from "./backlog-shared.ts";
 import { write } from "./backlog-store-commit.ts";
-import { followRedirect, refuseFiling } from "./backlog-topics.ts";
+import { refuseFiling } from "./backlog-topics.ts";
+import { followRedirect } from "./topic-rows.ts";
 import type { BacklogRun } from "./backlog-context.ts";
 import type { Describe, WriteContext } from "./backlog-store-commit.ts";
 
-type Item = import("./format.ts").Item;
-type Backlog = import("./format.ts").Backlog;
+type Item = import("./items.ts").Item;
+type Backlog = import("./items.ts").Backlog;
 /** A command's `--` options, as parseArgs gives them. */
 export type Opts = Record<string, string | true | undefined>;
 /** main's commits naming items (landed-names.ts), loaded only for a claim. */
@@ -27,10 +28,10 @@ export type LandedNames = typeof import("./landed-names.ts").landedNames;
  * (changed in place there; it stays archived). Without the flag an archived
  * id is refused, naming the flag.
  */
-const target = (b: Backlog, ctx: WriteContext, id: string, archived: unknown): Item =>
-  archived && b.archived?.includes(fmt.normId(id))
-    ? fmt.find(ctx.archive(), id)
-    : fmt.find(b, id, { archivedFlag: true });
+const target = (run: BacklogRun, b: Backlog, ctx: WriteContext, id: string, archived: unknown): Item =>
+  archived && b.archived?.includes(fmt.normId(run.form, id))
+    ? fmt.find(run.form, ctx.archive(), id)
+    : fmt.find(run.form, b, id, { archivedFlag: true });
 
 /** Who writes, and the day: a queued entry's when one is run. */
 export const by = (run: BacklogRun): { by: string; date: string } => ({ by: run.who(), date: run.today() });
@@ -74,9 +75,11 @@ export function six(
           // named in a note, as ingest names them.
           const later = !!run.replaying && !run.replaying.own;
           const matches =
-            opts.anyway && !later ? [] : inboxFmt.similarItems(words.join(" "), similarPool(run, b.items));
+            opts.anyway && !later
+              ? []
+              : inboxFmt.similarItems(run.form, words.join(" "), similarPool(run, b.items));
           if (matches.length && !later) throw new LookAlikeStop(matches);
-          const item = fmt.add(b, {
+          const item = fmt.add(run.form, b, {
             type,
             title: words.join(" "),
             prd: opts.prd as string | undefined,
@@ -84,10 +87,10 @@ export function six(
             note,
             ...ctx(),
           });
-          if (opts.notify) fmt.setField(item, "notify+", String(opts.notify));
+          if (opts.notify) fmt.setField(run.form, item, "notify+", String(opts.notify));
           if (matches.length) fmt.addNote(item, { text: looksLikeNote(matches), ...ctx() });
           const asked = item.prd;
-          const to = followRedirect(run, item);
+          const to = followRedirect(run.config, item);
           if (to) redirected.push({ from: asked, to });
           refuseFiling(run, b.preamble, [item]);
           return item;
@@ -99,9 +102,9 @@ export function six(
     }
     case "set": {
       const at = pos.findIndex((p) => p.includes("="));
-      const list = ids(at < 0 ? pos : pos.slice(0, at));
+      const list = ids(run, at < 0 ? pos : pos.slice(0, at));
       const given = at < 0 ? [] : pos.slice(at);
-      const usage = `usage: set ${fmt.IDS.prefix}n… key=value… [--note TEXT] (or note=TEXT)`;
+      const usage = `usage: set ${run.form.ids.prefix}n… key=value… [--note TEXT] (or note=TEXT)`;
       // A `note=<text>` pair is `--note` (alone too).
       const notePairs = given.filter((p) => p.startsWith("note="));
       if (notePairs.length > 1 || (notePairs.length && opts.note !== undefined))
@@ -131,14 +134,14 @@ export function six(
       write(run, "set", about(list, what), (b, c) => {
         const changed: Item[] = [];
         for (const id of list) {
-          const it = target(b, c, id, opts.archived);
+          const it = target(run, b, c, id, opts.archived);
           for (const p of pairs) {
             const eq = p.indexOf("=");
             if (eq < 1) throw new fmt.BacklogError(`"${p}" isn't key=value`);
-            fmt.setField(it, p.slice(0, eq), p.slice(eq + 1));
+            fmt.setField(run.form, it, p.slice(0, eq), p.slice(eq + 1));
           }
           // An own-project wait must be an item (archived counts), and not this one.
-          if (waits && it.waits && fmt.IDS.is(it.waits)) {
+          if (waits && it.waits && run.form.ids.is(it.waits)) {
             if (it.waits === it.id) throw new fmt.BacklogError(`${it.id} can't wait on itself`);
             if (!b.items.some((i) => i.id === it.waits) && !b.archived?.includes(it.waits))
               throw new fmt.BacklogError(`${it.id}: no item ${it.waits} to wait on`);
@@ -162,17 +165,17 @@ export function six(
     case "note": {
       // The first word is the id; more ids follow only in the B-n form, so a note can start with a number.
       let n = 1;
-      while (n < pos.length && fmt.IDS.is(pos[n] ?? "")) n++;
-      const list = ids(pos.slice(0, n));
+      while (n < pos.length && run.form.ids.is(pos[n] ?? "")) n++;
+      const list = ids(run, pos.slice(0, n));
       const text = pos.slice(n).join(" ");
       if (!text.trim())
-        throw new fmt.BacklogError(`usage: note ${fmt.IDS.prefix}n [${fmt.IDS.prefix}n…] <text…>`);
+        throw new fmt.BacklogError(`usage: note ${run.form.ids.prefix}n [${run.form.ids.prefix}n…] <text…>`);
       write(
         run,
         "note",
         about(list, "note"),
         (b, c) => {
-          for (const id of list) fmt.addNote(target(b, c, id, opts.archived), { text, ...ctx() });
+          for (const id of list) fmt.addNote(target(run, b, c, id, opts.archived), { text, ...ctx() });
         },
         { input: text },
       );
@@ -185,9 +188,9 @@ export function six(
         throw new fmt.BacklogError(
           `claim from your ${PREFIX.prd} or ${PREFIX.plan} branch, or pass --as OWNER`,
         );
-      const list = ids(pos);
+      const list = ids(run, pos);
       write(run, "claim", about(list, `claimed by ${owner}`), (b) => {
-        const items = list.map((id) => fmt.find(b, id));
+        const items = list.map((id) => fmt.find(run.form, b, id));
         // All or nothing: name every conflict before changing anything.
         const taken = items.filter((it) => it.owner && it.owner !== owner && !opts.force);
         if (taken.length)
@@ -207,9 +210,9 @@ export function six(
       return undefined;
     }
     case "release": {
-      const list = ids(pos);
+      const list = ids(run, pos);
       write(run, "release", about(list, "released"), (b) => {
-        for (const id of list) fmt.release(fmt.find(b, id));
+        for (const id of list) fmt.release(fmt.find(run.form, b, id));
       });
       return undefined;
     }
@@ -220,7 +223,7 @@ export function six(
         git(here, "rev-parse", `${(opts.commit as string | undefined) ?? "HEAD"}^{commit}`);
       run.doneCommit = full;
       const sha = git(here, "rev-parse", "--short", full);
-      const list = ids(pos);
+      const list = ids(run, pos);
       // Given or defaulted: read from the arguments, which a queued entry keeps (its `commit`
       // is set either way).
       const given = opts.commit !== undefined;
@@ -238,7 +241,7 @@ export function six(
           };
         },
         (b, c) => {
-          const items = list.map((id) => target(b, c, id, opts.archived));
+          const items = list.map((id) => target(run, b, c, id, opts.archived));
           // An item already landed (`land` recorded its commit) keeps that commit: the default
           // is only this worktree's HEAD (RISA-3701). Git says so, whatever status is stored.
           const asReady = items.map((it) => ({ ...it, status: "ready" }));
@@ -265,13 +268,13 @@ export function six(
 
 /** `reopen B-n --why <text>`: a finished item (archived too: moved back) to triaged. */
 export function reopen(run: BacklogRun, pos: string[], opts: Opts): void {
-  const usage = `usage: reopen ${fmt.IDS.prefix}n --why <text>`;
+  const usage = `usage: reopen ${run.form.ids.prefix}n --why <text>`;
   const why = opts.why;
   if (pos.length !== 1 || typeof why !== "string" || !why.trim()) throw new fmt.BacklogError(usage);
-  const [id = ""] = ids(pos);
+  const [id = ""] = ids(run, pos);
   write(run, "reopen", about([id], "reopen"), (b, c) => {
-    if (b.archived?.includes(id)) fmt.unarchive(b, c.archive(), id);
-    fmt.reopen(b, id, { why, ...by(run) });
+    if (b.archived?.includes(id)) fmt.unarchive(run.form, b, c.archive(), id);
+    fmt.reopen(run.form, b, id, { why, ...by(run) });
   });
   console.log(`reopened ${id}`);
 }

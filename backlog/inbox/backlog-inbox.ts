@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import * as fmt from "../format.ts";
+import * as fmt from "../items.ts";
 import * as inboxFmt from "./inbox-format.ts";
 import * as edits from "./inbox-edit.ts";
 import { LookAlikeStop } from "./inbox-edit.ts";
@@ -139,7 +139,7 @@ function mergedInbox(
   if (working === null) return theirs;
   const base = tryGit(mainCheckout, "merge-base", `refs/heads/${TRUNK}`, at?.tip ?? tracking);
   const baseText = base && (base === at?.tip ? theirs : showAt(run, base, INBOX_REL));
-  return mergeInbox(baseText ?? "", working, theirs).text;
+  return mergeInbox(run.form, baseText ?? "", working, theirs).text;
 }
 
 /** The writer's fixed parts, for one inbox command. */
@@ -164,7 +164,7 @@ function inboxAdd(run: BacklogRun, args: string[], opts: Opts): void {
   if (!type || !text.trim()) throw new fmt.BacklogError("usage: inbox add <type> <text…> [--details TEXT]");
   fmt.checkType(type);
   const details = typeof opts.details === "string" ? opts.details : "";
-  edits.addEntry("", type, text, details); // a bad line fails here, before any network
+  edits.addEntry(run.form, "", type, text, details); // a bad line fails here, before any network
   const { commit, text: pushed } = pushInboxEdit({
     ...originWrite(run),
     message: {
@@ -176,15 +176,15 @@ function inboxAdd(run: BacklogRun, args: string[], opts: Opts): void {
     precheck: (tip, tipText) => {
       if (opts.anyway) return;
       const merged = mergedInbox(run, false, { tip, text: tipText });
-      const lines = merged === null ? [] : inboxFmt.newInboxEntries(merged);
+      const lines = merged === null ? [] : inboxFmt.newInboxEntries(run.form, merged);
       const pool = [
         ...similarPool(run, read(run, { lenient: true }).items),
         ...lines.map((e) => ({ id: "inbox", status: "unfiled", prd: "", title: e.text })),
       ];
-      const matches = inboxFmt.similarItems(text, pool);
+      const matches = inboxFmt.similarItems(run.form, text, pool);
       if (matches.length) throw new LookAlikeStop(matches);
     },
-    edit: (t: string) => edits.addEntry(t, type, text, details),
+    edit: (t: string) => edits.addEntry(run.form, t, type, text, details),
   });
   if (!commit) return console.log("nothing changed");
   const heading = edits.headingFor(pushed ?? "", type);
@@ -205,14 +205,14 @@ function findUnfiled(
   filed: (e: InboxEntry, id: string) => Error,
 ): InboxEntry {
   const key = (s: string): string => s.replace(/\s+/g, " ").trim().toLowerCase();
-  const local = localText === null ? [] : inboxFmt.parseInbox(localText);
-  const hits = edits.findEntries(t, words);
+  const local = localText === null ? [] : inboxFmt.parseInbox(run.form, localText);
+  const hits = edits.findEntries(run.form, t, words);
   if (!hits.length) {
-    const there = localText === null ? [] : edits.findEntries(localText, words).filter((e) => e.id);
+    const there = localText === null ? [] : edits.findEntries(run.form, localText, words).filter((e) => e.id);
     const [only] = there;
     if (there.length === 1 && only) throw filed(only, only.id as string);
     const work = readText(run.inboxFile);
-    if (work !== null && edits.findEntries(work, words).length)
+    if (work !== null && edits.findEntries(run.form, work, words).length)
       throw new fmt.BacklogError(
         `"${words}" is only in your uncommitted ${run.INBOX_REL}, not on ${run.REMOTE}/${run.TRUNK}: change it there by hand`,
       );
@@ -272,7 +272,7 @@ function inboxEdit(run: BacklogRun, args: string[], opts: Opts): void {
   const details = typeof opts.details === "string" ? opts.details : undefined;
   if (!words.trim() || (to === undefined && details === undefined))
     throw new fmt.BacklogError("usage: inbox edit <words…> --to TEXT [--details TEXT]");
-  if (to !== undefined) edits.addEntry("", "bug", to); // a bad line fails here, before any network
+  if (to !== undefined) edits.addEntry(run.form, "", "bug", to); // a bad line fails here, before any network
   let changed: { was: string; now: string } | null = null;
   const { commit } = pushInboxEdit({
     ...originWrite(run),
@@ -287,7 +287,7 @@ function inboxEdit(run: BacklogRun, args: string[], opts: Opts): void {
       const e = findUnfiled(run, t, localText, words, (x, id) =>
         filedAs(x, id, "change the item instead, in the backlog session"),
       );
-      const out = edits.rewordEntry(t, e.line, to ?? e.text, details);
+      const out = edits.rewordEntry(run.form, t, e.line, to ?? e.text, details);
       if (out !== t)
         changed = { was: e.text, now: to === undefined ? e.text : to.replace(/\s+/g, " ").trim() };
       return out;
@@ -334,6 +334,7 @@ export function inboxCommand(run: BacklogRun, sub: string | undefined, args: str
   const { STORE, store } = run;
   if (STORE && store) {
     const at = {
+      form: run.form,
       store: store.storeFor(STORE.repo),
       file: STORE.file,
       by: run.who(),
@@ -349,7 +350,7 @@ export function inboxCommand(run: BacklogRun, sub: string | undefined, args: str
   if (sub !== undefined)
     throw new fmt.BacklogError(`unknown inbox command "${sub}" (add, move, edit, remove)`);
   const merged = mergedInbox(run, true);
-  const pending = merged === null ? [] : inboxFmt.newInboxEntries(merged);
+  const pending = merged === null ? [] : inboxFmt.newInboxEntries(run.form, merged);
   for (const e of pending) console.log(`${e.type.padEnd(8)}  ${e.text}`);
   console.log(
     pending.length

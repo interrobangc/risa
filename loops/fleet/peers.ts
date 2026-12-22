@@ -37,14 +37,10 @@ import { BUDGET_FILE, parseBudgets } from "./fleet-budget.ts";
 import type { Budgets } from "./fleet-budget.ts";
 import { DigestError, STATUS_SUFFIX, digestsFromRows, parseDigest } from "./fleet-digest.ts";
 import type { Digest } from "./fleet-digest.ts";
-import {
-  LEDGER_FILE,
-  RANKS_FILE,
-  FleetError as RecordError,
-  parseLedger,
-  parseRanks,
-} from "./fleet-records.ts";
-import type { Ledger, Ranks } from "./fleet-records.ts";
+import { LEDGER_FILE, FleetError as RecordError, parseLedger } from "./fleet-records.ts";
+import { BacklogError, RANKS_FILE, parseRanks } from "../../backlog/door.ts";
+import type { Ledger } from "./fleet-records.ts";
+import type { Ranks } from "../../backlog/door.ts";
 import { HubDown, HubOld } from "../store/hub-db.ts";
 import { listRecords } from "../store/hub-records.ts";
 import { liveBackend } from "../store/live-backend.ts";
@@ -361,7 +357,7 @@ export function fleetOf({
       else if (file === BUDGET_FILE) records.budgets = parseBudgets(text, file);
       else records.ledger = parseLedger(text, file);
     } catch (e) {
-      if (!(e instanceof RecordError)) throw e;
+      if (!(e instanceof RecordError || e instanceof BacklogError)) throw e;
       problems.push(e.message);
     }
   }

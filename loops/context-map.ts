@@ -185,15 +185,12 @@ export function hotPrefixes(hot: string[], map: ContextMap | null): string[] {
 }
 
 /**
- * The `context:<name>` entries of HOT whose name the map doesn't define: all of them
- * with a null map. Pure.
+ * ROOT's areas as the backlog is handed them (backlog/topic-rows.ts Areas): their names, and a hot
+ * list's claims as paths; null with no map. A broken map throws, as loadMapOrNull does.
  */
-export function unknownAreas(hot: string[], map: ContextMap | null): string[] {
-  const defined = new Set(map?.contexts.map((c) => c.name) ?? []);
-  return hot.filter((e) => {
-    const name = claimedContext(e);
-    return name !== undefined && !defined.has(name);
-  });
+export function areasIn(root: string): { names: string[]; paths: (hot: string[]) => string[] } | null {
+  const map = loadMapOrNull(root);
+  return map && { names: map.contexts.map((c) => c.name), paths: (hot) => hotPrefixes(hot, map) };
 }
 
 /**

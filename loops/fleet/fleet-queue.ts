@@ -9,7 +9,7 @@
 //
 //   { project, topic, at, needs, share, running }
 //
-// `share`: the project's rank row `lanes` (fleet-records.ts), else 1; `running`: the
+// `share`: the project's rank row `lanes` (the backlog's), else 1; `running`: the
 // digest's `lanes.running` topics and the project's running claims, counted once each (a
 // lane placed on another machine is a claim the home's digest doesn't list). Ordered by
 // `running / share` ascending (a share of 0 sorts last), then the offer's `at`, then the
@@ -53,10 +53,10 @@ import { claimOf, claimsNow } from "./fleet-claims.ts";
 import type { Claims } from "./fleet-claims.ts";
 import type { Digest } from "./fleet-digest.ts";
 import type { MachineRecord } from "./fleet-machine.ts";
-import type { Ranks } from "./fleet-records.ts";
+import type { Ranks } from "../../backlog/door.ts";
 import type { PickFacts } from "../dispatch/dispatch-pick.ts";
 import { machinesNow, runningLanes } from "./fleet-machine.ts";
-import { ranksNow } from "./fleet-overlay.ts";
+import { ranksNow } from "../scheduling/rank-overlay.ts";
 import { HOMES_FILE, homesOf } from "./home.ts";
 import { readLoadGate } from "../queueing/door.ts";
 import { laneCapOf, tagsOf } from "../config/machine.ts";

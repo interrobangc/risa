@@ -17,6 +17,7 @@
 // else the tool's own config is read and only the store's lines are compared.
 // Arguments after the verb are `backlog inbox`'s; exit 3 on a look-alike, 1 on a refusal.
 import { userInfo } from "node:os";
+import { commandName, loadConfigOrExit } from "../../loops/config/config.ts";
 import { MachineConfigError } from "../../loops/config/machine.ts";
 import { isMain } from "../../loops/shared/is-main.mjs";
 import { NAME, StoreError } from "../../loops/store/private-store-read.ts";
@@ -26,10 +27,13 @@ import {
   storeProjectList,
   storeProjects,
 } from "../../loops/store/private-store-write.ts";
+import { archiveText, backlogText } from "../backlog-home.ts";
+import { formOf } from "../form.ts";
+import { BacklogError, parse } from "../items.ts";
+import { storeInbox } from "./inbox-commands.ts";
+import { LookAlikeStop, lookAlikeLine } from "./inbox-edit.ts";
 
 async function cli(argv: string[]): Promise<void> {
-  // Loaded first, as the static import was: before RISA_CONFIG names a project's config.
-  const { archiveText, backlogText } = await import("../backlog-home.ts");
   const [verb, ...rest] = argv;
   if (verb === "projects") {
     const bad = rest.find((a) => a !== "--no-fetch");
@@ -63,15 +67,12 @@ async function cli(argv: string[]): Promise<void> {
   if (!NAME.test(file)) throw new StoreError(`${file}: not an inbox file (a name like risa.md)`);
   const repo = findStoreRepo();
   const project = storeProjects().find((p) => p.repo === repo && p.file === file) ?? null;
-  // format.ts reads a project config as it loads: the project's own when it is here.
-  if (project) process.env.RISA_CONFIG = project.configPath;
-  const fmt = await import("../format.ts");
-  const { storeInbox } = await import("./inbox-commands.ts");
-  const { LookAlikeStop, lookAlikeLine } = await import("./inbox-edit.ts");
+  // The ids' form: the project's own when it is here, else the tool's.
+  const form = formOf(project?.config ?? loadConfigOrExit(commandName("backlog")).config);
   /** The project's backlog and archive items, from where its backlog lives (backlog-home.ts). */
   const pool = () => {
     if (!project) return [];
-    const items = (text: string | null) => (text === null ? [] : fmt.parse(text, { lenient: true }).items);
+    const items = (text: string | null) => (text === null ? [] : parse(form, text, { lenient: true }).items);
     return [
       ...items(backlogText(project.config, project.main)),
       ...items(archiveText(project.config, project.main)).map((i) => ({ ...i, archived: true })),
@@ -80,7 +81,7 @@ async function cli(argv: string[]): Promise<void> {
   const by = process.env.BACKLOG_BY || userInfo().username || "unknown";
   try {
     for (const line of storeInbox(
-      { store: storeFor(repo), file, by, pool },
+      { form, store: storeFor(repo), file, by, pool },
       verb === "list" ? undefined : verb,
       pos,
       opts,
@@ -93,7 +94,7 @@ async function cli(argv: string[]): Promise<void> {
       console.error("Rerun with --anyway to add it all the same.");
       process.exit(3);
     }
-    if (e instanceof fmt.BacklogError) {
+    if (e instanceof BacklogError) {
       console.error(`inbox-store: ${e.message}`);
       process.exit(1);
     }

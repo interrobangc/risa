@@ -20,8 +20,9 @@ import { execFileSync } from "node:child_process";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import * as amend from "../amend.ts";
-import * as fmt from "../format.ts";
+import * as fmt from "../items.ts";
 import * as inboxFmt from "../inbox/inbox-format.ts";
+import type { Form } from "../form.ts";
 import * as edits from "../inbox/inbox-edit.ts";
 import { pushBacklogAhead } from "../inbox/origin.ts";
 import { storeFor } from "../../loops/store/private-store-write.ts";
@@ -32,6 +33,8 @@ export const TRIES = 5;
 const GIT_TIMEOUT_MS = 120_000;
 
 type Move = {
+  /** the ids' form */
+  form: Form;
   /** the main checkout */
   main: string;
   /** its git dir, for the temporary index */
@@ -115,7 +118,7 @@ export function moveToRepo(url: string, o: Move): string[] {
    */
   const localTagged = new Set(
     inboxFmt
-      .parseInbox(show(`refs/heads/${o.trunk}`, o.inboxRel) ?? "")
+      .parseInbox(o.form, show(`refs/heads/${o.trunk}`, o.inboxRel) ?? "")
       .filter((e) => e.id)
       .map(inboxFmt.lineKey),
   );
@@ -143,7 +146,7 @@ export function moveToRepo(url: string, o: Move): string[] {
         );
       const inboxText = show(tip, o.inboxRel);
       const lines = inboxFmt
-        .newInboxEntries(inboxText ?? "")
+        .newInboxEntries(o.form, inboxText ?? "")
         .filter((e) => !localTagged.has(inboxFmt.lineKey(e)));
 
       // The lines earlier tries copied that this tip's trunk inbox has since filed
@@ -152,7 +155,7 @@ export function moveToRepo(url: string, o: Move): string[] {
       // does, so no store ingest files them again.
       const filedHere = new Set(
         inboxFmt
-          .parseInbox(inboxText ?? "")
+          .parseInbox(o.form, inboxText ?? "")
           .filter((e) => e.id)
           .map(inboxFmt.lineKey),
       );
@@ -167,17 +170,17 @@ export function moveToRepo(url: string, o: Move): string[] {
             droppedKeys = [];
             if (t === null && !lines.length) return t;
             const drop = inboxFmt
-              .newInboxEntries(t ?? "")
+              .newInboxEntries(o.form, t ?? "")
               .filter((e) => copied.has(inboxFmt.lineKey(e)) && filedHere.has(inboxFmt.lineKey(e)));
             droppedKeys = drop.map(inboxFmt.lineKey);
             // Bottom up: a removal never moves the lines above it.
             let out = drop.reduceRight((acc, e) => edits.removeEntry(acc, e.line), t ?? "");
             if (!lines.length) return out;
-            const have = new Set(inboxFmt.newInboxEntries(out).map(inboxFmt.lineKey));
+            const have = new Set(inboxFmt.newInboxEntries(o.form, out).map(inboxFmt.lineKey));
             if (t === null) out = "# Inbox\n";
             for (const e of lines) {
               if (have.has(inboxFmt.lineKey(e))) continue;
-              out = edits.addEntry(out, e.type, e.text, e.details);
+              out = edits.addEntry(o.form, out, e.type, e.text, e.details);
               have.add(inboxFmt.lineKey(e));
               addedKeys.push(inboxFmt.lineKey(e));
             }

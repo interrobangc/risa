@@ -5,8 +5,7 @@
 import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { add, parse, render } from "../../backlog/format.ts";
-import { addRow, rowsOf, withRows } from "../../backlog/registry.ts";
+import { add, addRow, parse, render, rowsOf, withRows } from "../test-support/backlog-text.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import {
   PLAN,

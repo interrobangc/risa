@@ -36,10 +36,11 @@ import { removeTemp, runGroup, spawnGroup, tempDir } from "../loops/test-support
 import { ON_HUB } from "./backlog-home.ts";
 import { queueDir } from "./backlog-queue.ts";
 import { toRows } from "./backlog-rows.ts";
-import * as fmt from "./format.ts";
+import * as fmt from "./items.ts";
 import { storeFor } from "../loops/store/private-store-write.ts";
 import { hubInProcEnv } from "./test-hub-hook.mjs";
 import { inProcHub } from "./test-hub-inproc.mjs";
+import { FORM } from "./test-form.mjs";
 
 export const BACKLOG = new URL("../loops/commands/backlog-front.ts", import.meta.url).pathname;
 export const QUEUE_MODULE = new URL("./backlog-queue.ts", import.meta.url).href;
@@ -213,7 +214,10 @@ async function makeHub(url, texts) {
   const db = await connect(url);
   try {
     await migrate(db);
-    await OPS["backlog.import"](db, { project: "sample", ...toRows({ backlog: texts, archive: null }) });
+    await OPS["backlog.import"](db, {
+      project: "sample",
+      ...toRows(FORM, { backlog: texts, archive: null }),
+    });
     await OPS["backlog.confirm"](db, { project: "sample" });
   } finally {
     await db.end();
@@ -272,7 +276,7 @@ export function useQueueFixture(/** @type {string} */ prefix) {
     const root = realpathSync(tempDir(prefix));
     side.root = root;
     const base = join(root, "t");
-    const texts = fmt.render(fmt.parse(SEED));
+    const texts = fmt.render(FORM, fmt.parse(FORM, SEED));
     template = await freshHub(join(root, "template-hub"), PG, { migrate: false });
     await makeHub(template.url, texts);
     makeProject(base, texts);

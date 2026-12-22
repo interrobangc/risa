@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import * as reg from "../backlog/registry.ts";
+import * as reg from "./test-support/backlog-text.mjs";
 import { CONFIG_NAME, configProblems } from "./config/config.ts";
 
 const FIXTURE = join(dirname(fileURLToPath(import.meta.url)), "fixture-project", CONFIG_NAME);

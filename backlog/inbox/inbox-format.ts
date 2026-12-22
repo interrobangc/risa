@@ -1,8 +1,8 @@
-// The inbox file's parts (plans/inbox.md), split from format.ts: the heading types, the
+// The inbox file's parts (plans/inbox.md), split from the items' (items.ts): the heading types, the
 // bullet parser, the inbox keys, the entry titles and removal, and the similar-items search.
 import { createHash } from "node:crypto";
-import { IDS } from "../format.ts";
-import type { Item } from "../format.ts";
+import type { Form } from "../form.ts";
+import type { Item } from "../items.ts";
 
 // ---- the inbox (plans/inbox.md): the user's plain list ----------------------
 //
@@ -27,7 +27,7 @@ const HEADING_TYPES: [RegExp, string][] = [
 ];
 const BULLET = /^[-*+] +(.*\S)\s*$/;
 /** A line's tag: its id, a former one too (read as its own: normalize). */
-const tagRe = () => new RegExp(`\\s\\((${IDS.lookupPattern})\\)\\s*$`);
+const tagRe = ({ ids }: Form) => new RegExp(`\\s\\((${ids.lookupPattern})\\)\\s*$`);
 const TITLE_MAX = 100;
 
 export const typeForHeading = (heading: string) =>
@@ -36,10 +36,10 @@ export const typeForHeading = (heading: string) =>
 export type InboxEntry = { line: number; type: string; text: string; details: string; id: string | null };
 
 /** Every top-level bullet under a "##" heading. */
-export function parseInbox(text: string): InboxEntry[] {
+export function parseInbox(form: Form, text: string): InboxEntry[] {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
   const entries: InboxEntry[] = [];
-  const tagAtEnd = tagRe();
+  const tagAtEnd = tagRe(form);
   let type = null as string | null;
   let cur = null as InboxEntry | null;
   let fence = false;
@@ -64,7 +64,7 @@ export function parseInbox(text: string): InboxEntry[] {
         type: type as string,
         text: tag ? (b[1] as string).slice(0, tag.index).trim() : (b[1] as string),
         details: "",
-        id: tag?.[1] ? IDS.normalize(tag[1]) : null,
+        id: tag?.[1] ? form.ids.normalize(tag[1]) : null,
       };
       entries.push(cur);
       return;
@@ -76,7 +76,8 @@ export function parseInbox(text: string): InboxEntry[] {
 }
 
 /** The new (untagged, non-empty) bullets. */
-export const newInboxEntries = (text: string) => parseInbox(text).filter((e) => !e.id && e.text.trim());
+export const newInboxEntries = (form: Form, text: string) =>
+  parseInbox(form, text).filter((e) => !e.id && e.text.trim());
 
 /**
  * An inbox store line's key: a short hash of its text and details (whitespace folded),
@@ -120,11 +121,11 @@ export function titleFromBullet(text: string) {
 /**
  * Remove the bullets tagged with any of `ids`, with their indented detail lines.
  */
-export function removeInboxEntries(text: string, ids: string[]) {
+export function removeInboxEntries(form: Form, text: string, ids: string[]) {
   const want = new Set(ids);
   const lines = text.split("\n");
   const drop = new Set<number>();
-  for (const e of parseInbox(text)) {
+  for (const e of parseInbox(form, text)) {
     if (!e.id || !want.has(e.id)) continue;
     drop.add(e.line);
     // Details: indented lines, and blank lines between them.
@@ -231,6 +232,7 @@ const SIGNAL_TAG = /\[signal ([^\]\s]+)\]/;
  * The sure matches come first, and none of them is ever cut.
  */
 export function similarItems(
+  { ids }: Form,
   text: string,
   items: (Pick<Item, "id" | "status" | "prd" | "title"> & { notes?: string; archived?: boolean })[],
 ): {
@@ -269,7 +271,7 @@ export function similarItems(
       };
     })
     .filter((m) => m.score >= SIMILAR_THRESHOLD)
-    .sort((a, b) => Number(!a.exact) - Number(!b.exact) || b.score - a.score || IDS.num(a.id) - IDS.num(b.id))
+    .sort((a, b) => Number(!a.exact) - Number(!b.exact) || b.score - a.score || ids.num(a.id) - ids.num(b.id))
     .filter((m, i) => m.exact || i < SIMILAR_MAX);
 }
 

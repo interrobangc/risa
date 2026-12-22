@@ -1,10 +1,10 @@
 // `risa backlog`'s read commands (RISA-3903): list, show, the archive of finished items,
 // the findings and the doctor that fixes them. Every function takes the run
 // (backlog-context.ts) first.
-import * as fmt from "./format.ts";
+import * as fmt from "./items.ts";
 import * as inboxFmt from "./inbox/inbox-format.ts";
-import * as reg from "./registry.ts";
-import * as checks from "./registry-checks.ts";
+import * as reg from "./topics.ts";
+import * as checks from "./topic-checks.ts";
 import { toolCmd } from "../loops/config/config.ts";
 import { archiveNow, backlogNow, checkFrozen, driftNow, read, readArchive } from "./backlog-store-io.ts";
 import {
@@ -19,8 +19,8 @@ import { write, type WriteContext } from "./backlog-store-commit.ts";
 import { dropFiled, settleStore } from "./inbox/backlog-ingest.ts";
 import { readText, type BacklogRun } from "./backlog-context.ts";
 
-type Item = import("./format.ts").Item;
-type Backlog = import("./format.ts").Backlog;
+type Item = import("./items.ts").Item;
+type Backlog = import("./items.ts").Backlog;
 /** The command line's flags (parseArgs). */
 type Opts = Record<string, string | true | undefined>;
 
@@ -74,11 +74,11 @@ export function show(run: BacklogRun, id: string): void {
   let it: Item;
   let archived = false;
   try {
-    it = fmt.find(read(run), id);
+    it = fmt.find(run.form, read(run), id);
   } catch (e) {
     const archive = readArchive(run);
-    if (!archive || !archive.items.some((i) => i.id === fmt.normId(id))) throw e;
-    it = fmt.find(archive, id);
+    if (!archive || !archive.items.some((i) => i.id === fmt.normId(run.form, id))) throw e;
+    it = fmt.find(run.form, archive, id);
     archived = true;
   }
   const status = containment(run, false)(it);
@@ -103,7 +103,7 @@ export function archiveFinished(
   wanted: string[] = [],
 ): Item[] {
   refreshStatuses(run, b);
-  const named = wanted.map((id) => fmt.find(b, id));
+  const named = wanted.map((id) => fmt.find(run.form, b, id));
   const open = named.filter((i) => !fmt.FINISHED.includes(i.status));
   if (open.length)
     throw new fmt.BacklogError(
@@ -121,7 +121,7 @@ export function archiveFinished(
   }
   b.items = b.items.filter((i) => !done.includes(i));
   const gone = done.map((i) => i.id);
-  ctx.inbox.edit = (text: string) => inboxFmt.removeInboxEntries(text, gone);
+  ctx.inbox.edit = (text: string) => inboxFmt.removeInboxEntries(run.form, text, gone);
   return done;
 }
 
@@ -134,9 +134,9 @@ export function findings(run: BacklogRun): Finding[] {
     run;
   const out: Finding[] = [];
   const text = backlogNow(run);
-  const b = fmt.parse(text, { lenient: true });
+  const b = fmt.parse(run.form, text, { lenient: true });
   const archiveText = archiveNow(run);
-  const archive = archiveText === null ? null : fmt.parse(archiveText, { lenient: true });
+  const archive = archiveText === null ? null : fmt.parse(run.form, archiveText, { lenient: true });
   const archived = archive?.items ?? [];
 
   for (const id of fmt.duplicateIds(b.items))
@@ -154,7 +154,7 @@ export function findings(run: BacklogRun): Finding[] {
   if (inboxText !== null) {
     const all = [...b.items, ...archived];
     const tagged = new Map();
-    for (const e of inboxFmt.parseInbox(inboxText)) {
+    for (const e of inboxFmt.parseInbox(run.form, inboxText)) {
       if (!e.id) continue;
       const where = `inbox line ${e.line + 1} ("${inboxFmt.titleFromBullet(e.text).slice(0, 60)}")`;
       if (tagged.has(e.id))
@@ -199,7 +199,7 @@ export function findings(run: BacklogRun): Finding[] {
   }
 
   // The summary against the items (as written: stale statuses are reported above).
-  const rows = fmt.summaryRows(text);
+  const rows = fmt.summaryRows(run.form, text);
   const rowIds = new Set(rows.map((r) => r.id));
   const itemIds = new Set(b.items.map((i) => i.id));
   for (const r of rows)
@@ -207,7 +207,7 @@ export function findings(run: BacklogRun): Finding[] {
       out.push({ id: r.id, problem: "is in the summary but has no item", fixable: true });
   for (const it of b.items)
     if (!rowIds.has(it.id)) out.push({ id: it.id, problem: "has no row in the summary", fixable: true });
-  const expected = new Map(fmt.expectedSummaryRows(b).map((r) => [r.id, r.row]));
+  const expected = new Map(fmt.expectedSummaryRows(run.form, b).map((r) => [r.id, r.row]));
   const differ = rows.filter((r) => expected.has(r.id) && expected.get(r.id) !== r.row).map((r) => r.id);
   if (differ.length)
     out.push({
@@ -217,8 +217,9 @@ export function findings(run: BacklogRun): Finding[] {
     });
 
   // The PRD registry (an old prose table is no one's to check).
-  const registry = reg.parseRegistry(b.preamble);
-  if (registry.format === "new") out.push(...checks.findings(registry.rows, b.items, archivedRows(run)));
+  const registry = reg.parseRegistry(run.form, b.preamble);
+  if (registry.format === "new")
+    out.push(...checks.findings(run.form, registry.rows, b.items, archivedRows(run)));
   if (STORE) out.push(...storeFindings(run));
   if (STORE && !PLANNING) out.push(...strandedFindings(run));
   // After storeFindings' fetch: the store commits that wrote the frozen files after the move.
@@ -250,7 +251,7 @@ export function doctor(run: BacklogRun, fix: boolean): void {
       { ids: [], text: `doctor: fix ${n} finding${n === 1 ? "" : "s"} (statuses, summary)` },
       (b, c) => {
         if (!PLANNING || !c.storeInbox) return 0;
-        const dropped = dropFiled(c.storeInbox.text, [
+        const dropped = dropFiled(run.form, c.storeInbox.text, [
           ...b.items,
           ...(readArchive(run, { lenient: true })?.items ?? []),
         ]);

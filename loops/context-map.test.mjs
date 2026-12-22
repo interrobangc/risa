@@ -15,7 +15,6 @@ import {
   mapProblems,
   moduleFiles,
   routeContextProblems,
-  unknownAreas,
 } from "./context-map.ts";
 import { hotCollision } from "./dispatch/dispatch-pick.ts";
 import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
@@ -205,16 +204,11 @@ describe("a context claimed as hot (RISA-1908)", () => {
     );
   });
 
-  it("names an unknown context, which expands to nothing", () => {
-    expect(unknownAreas(["context:gone", "context:store", "loops/a.mjs"], map)).toEqual(["context:gone"]);
+  it("expands an unknown context to nothing", () => {
     expect(hotPrefixes(["context:gone", "loops/a.mjs"], map)).toEqual(["loops/a.mjs"]);
   });
 
-  it("names every claim with no map, and keeps only the paths", () => {
-    expect(unknownAreas(["context:store", "loops/a.mjs", "context:landing"], null)).toEqual([
-      "context:store",
-      "context:landing",
-    ]);
+  it("keeps only the paths with no map", () => {
     expect(hotPrefixes(["context:store", "loops/a.mjs"], null)).toEqual(["loops/a.mjs"]);
   });
 

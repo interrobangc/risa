@@ -34,6 +34,7 @@ import { planningStore, storeNameOf } from "../../loops/config/config.ts";
 import { versionBelow } from "../../loops/store/hub-db.ts";
 import { MoveRefused as Refused, confirmMove, importChecked, type Hub } from "../backlog-confirm.ts";
 import { hashOf } from "../backlog-frozen.ts";
+import { formOf } from "../form.ts";
 import { hubOf, snapshotOf, switchPath } from "../backlog-home.ts";
 import { normal, type Texts } from "../backlog-rows.ts";
 import { storeFor } from "../../loops/store/private-store-write.ts";
@@ -103,6 +104,7 @@ export function moveToHub(
   if (!planning)
     return { refused: "the backlog is not in the inbox store (risa backlog to-store moves it there)" };
   const project = storeNameOf(config);
+  const form = formOf(config);
   let call: Hub;
   try {
     call = hubOf(config, env, opts.hub);
@@ -121,7 +123,7 @@ export function moveToHub(
     // A fetched tip: the switch, the digests and the files are read from it.
     const onTip = store.read(sw, { fetch: true });
     if (onTip !== null) {
-      confirmMove(call, project, snapshotOf(switchValue(onTip)), frozen);
+      confirmMove(form, call, project, snapshotOf(switchValue(onTip)), frozen);
       return { already: true };
     }
     // HubDown or HubOld before anything else is read.
@@ -151,14 +153,14 @@ export function moveToHub(
         }
         const texts = { backlog: tip[planning.backlog], archive: tip[planning.archive] ?? null };
         if (texts.backlog == null) throw new Refused(`the inbox store holds no ${planning.backlog}`);
-        const form = normal(texts as Texts);
-        if (form !== true)
+        const ok = normal(form, texts as Texts);
+        if (ok !== true)
           throw new Refused(
-            `${planning.backlog} or its archive is not in normal form (first at ${form.first}): run risa backlog doctor`,
+            `${planning.backlog} or its archive is not in normal form (first at ${ok.first}): run risa backlog doctor`,
           );
         const hashes = { backlog: hashOf(texts.backlog), archive: hashOf(texts.archive) };
         snapshot = snapshotOf(hashes);
-        moved = importChecked(call, project, texts as Texts, snapshot);
+        moved = importChecked(form, call, project, texts as Texts, snapshot);
         return {
           [sw]: switchText({
             v: 1,
@@ -173,7 +175,7 @@ export function moveToHub(
       `backlog: ${project} moved to the hub; these files stay, frozen`,
       { log: () => {} },
     );
-    confirmMove(call, project, snapshot, () => tipTexts);
+    confirmMove(form, call, project, snapshot, () => tipTexts);
     if (already || !moved) return { already: true };
     return { moved, unchecked };
   } catch (e) {

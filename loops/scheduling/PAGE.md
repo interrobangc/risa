@@ -12,7 +12,7 @@ A stub (RISA-4784): what this area is and what it must never know, written befor
 
 ## Receiving from backlog
 
-- The rank overlay, which applies the ranks to the facts of the pick, and the lane cap (`backlog/PAGE.md`, RISA-4799). Not here yet. The rank records are backlog's.
+The rank overlay, in `rank-overlay.ts` (RISA-4799): it applies a project's ranks to the facts of the pick, the order, the holds and a lower lane cap. A move: no line of the applying changed. The rank records are backlog's, read through its door; the highest cap stays with fleet and dispatch until this area's round.
 
 ## Receiving from providers
 

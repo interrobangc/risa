@@ -2,7 +2,7 @@
 // (backlog-filing.ts) go through it, an entry first, then the queue filed in number order
 // (backlog-queue.ts holds the entries). Every function takes the run (backlog-context.ts)
 // first; backlog-cli.ts loads this module only with `inbox.planning`.
-import * as fmt from "./format.ts";
+import * as fmt from "./items.ts";
 import { LookAlikeStop } from "./inbox/inbox-edit.ts";
 import { storeNameOf } from "../loops/config/config.ts";
 import { Checked, FiledEarlier } from "./backlog-context.ts";

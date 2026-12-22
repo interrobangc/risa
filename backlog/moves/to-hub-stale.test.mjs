@@ -6,7 +6,7 @@ import { scaledWait } from "../../loops/test-support/test-limits.mjs";
 import { hashOf } from "../backlog-frozen.ts";
 import { snapshotOf, writeBacklog } from "../backlog-home.ts";
 import { toRows } from "../backlog-rows.ts";
-import * as fmt from "../format.ts";
+import * as fmt from "../items.ts";
 import {
   BACKLOG_FILE,
   texts,
@@ -25,6 +25,7 @@ import {
   backlog,
   useToHubFixture,
 } from "./test-to-hub-fixture.mjs";
+import { FORM } from "../test-form.mjs";
 
 useToHubFixture();
 
@@ -128,7 +129,7 @@ describe("moveToHub, an older import", () => {
       // Another machine's older import lands after it.
       real("backlog.import", {
         project: "sample",
-        ...toRows(texts),
+        ...toRows(FORM, texts),
         snapshot: snapshotOf({ backlog: hashOf(texts.backlog), archive: hashOf(texts.archive) }),
       });
       // A claim reads that older import; before its write lands a rerun's confirm imports the
@@ -146,9 +147,9 @@ describe("moveToHub, an older import", () => {
       writeBacklog(
         config(),
         (t) => {
-          const b = fmt.parse(/** @type {string} */ (t.backlog));
-          fmt.setField(/** @type {any} */ (b.items.find((x) => x.id === "B-2")), "owner", "keeper");
-          return { backlog: fmt.render(b) };
+          const b = fmt.parse(FORM, /** @type {string} */ (t.backlog));
+          fmt.setField(FORM, /** @type {any} */ (b.items.find((x) => x.id === "B-2")), "owner", "keeper");
+          return { backlog: fmt.render(FORM, b) };
         },
         "claim",
         { env: envOf(), hub },
@@ -174,7 +175,7 @@ describe("moveToHub, an older import", () => {
       expect(() => move({ hub: paused })).toThrow("paused");
       real("backlog.import", {
         project: "sample",
-        ...toRows(texts),
+        ...toRows(FORM, texts),
         snapshot: snapshotOf({ backlog: hashOf(texts.backlog), archive: hashOf(texts.archive) }),
       });
       // The child loads no mover: the stale answer's repair loads with the backlog's home.

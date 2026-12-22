@@ -18,10 +18,11 @@ import { inProcHub } from "./test-hub-inproc.mjs";
 import { frozenDrift, hashOf } from "./backlog-frozen.ts";
 import { ON_HUB } from "./backlog-home.ts";
 import { toRows } from "./backlog-rows.ts";
-import * as fmt from "./format.ts";
+import * as fmt from "./items.ts";
 import { BRANCH, TRACKING } from "../loops/store/private-store-read.ts";
 import { storeFor } from "../loops/store/private-store-write.ts";
 import { scaledWait } from "../loops/test-support/test-limits.mjs";
+import { FORM } from "./test-form.mjs";
 
 const BACKLOG = new URL("../loops/commands/backlog-front.ts", import.meta.url).pathname;
 const DEAD_HUB = "postgres://fleet:none@127.0.0.1:9/fleet";
@@ -165,7 +166,7 @@ function olderWrites(n) {
 beforeAll(() => {
   ownHub = inProcHub();
   root = realpathSync(tempDir("backlog-frozen-"));
-  texts = fmt.render(fmt.parse(SEED));
+  texts = fmt.render(FORM, fmt.parse(FORM, SEED));
 });
 afterAll(() => {
   ownHub?.();
@@ -178,7 +179,10 @@ beforeEach(async () => {
   ({ url: hubUrl, drop: dropHub } = await freshHub(join(base, "hub")));
   const db = await connect(hubUrl);
   try {
-    await OPS["backlog.import"](db, { project: "sample", ...toRows({ backlog: texts, archive: null }) });
+    await OPS["backlog.import"](db, {
+      project: "sample",
+      ...toRows(FORM, { backlog: texts, archive: null }),
+    });
     await OPS["backlog.confirm"](db, { project: "sample" });
   } finally {
     await db.end();

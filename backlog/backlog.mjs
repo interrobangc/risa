@@ -156,7 +156,7 @@
 //   backlog ci-file [--push]            `ci`'s filing: JSON findings on stdin, one
 //                                            commit with scripts/ci/quarantine.txt (ci/filing.mjs)
 //
-// The PRD registry (the "## PRDs" table; row order is the priority; backlog/registry.ts):
+// The PRD registry (the "## PRDs" table; row order is the priority; backlog/topics.ts):
 //   backlog prd list [--json] [--fetch] [--pending|--all]   each topic with its worked-out state (not
 //                                            the archived ones), from the store's last fetched copy (--fetch:
 //                                            fetch it first); the done rows left out, then their count

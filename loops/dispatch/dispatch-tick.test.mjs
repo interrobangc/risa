@@ -2,7 +2,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { createRequire, syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
-import { toRows } from "../../backlog/backlog-rows.ts";
+import { toRows } from "../test-support/backlog-text.mjs";
 import { storeFor } from "../store/private-store-write.ts";
 import { tickRead as readTick } from "../../backlog/door.ts";
 import { storeTopics } from "../planning/plan-home.ts";
@@ -17,7 +17,7 @@ import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { pidAlive } from "./dispatch-tick.ts";
 import { digestBuilds, digestOf, digestStep } from "../fleet/fleet-digest.ts";
-import { applyRanks } from "../fleet/fleet-overlay.ts";
+import { applyRanks } from "../scheduling/rank-overlay.ts";
 import {
   T0,
   calls,

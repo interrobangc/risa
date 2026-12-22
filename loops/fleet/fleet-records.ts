@@ -1,30 +1,22 @@
-// The records (RISA-794): the fleet's ranks and the user's ledger, two store files written
-// from any configured checkout (`risa fleet rank`, `prefer`, …). Pure: the command reads
-// the store and runs these on the tip's copy in one store write.
+// The fleet's records (RISA-794): the user's ledger, a store file written from any configured checkout
+// (`risa fleet prefer`), and what fleet asks of a rank before it is set. The rank records themselves
+// are the backlog's (backlog/ranks.ts, through its door). Pure: the command reads the store and runs
+// these on the tip's copy in one store write.
 //
-//   fleet-ranks.json:  { v: 1, seq, ranks: [{ id, project, topic, order, hold, lanes, why,
-//                        cites, source, by: { machine, project, session }, at }] }
 //   fleet-ledger.json: { v: 1, seq, prefs: [{ id, text, scope, at, by, droppedAt }] }
 //
-// A rank's `topic` null is a project row. One row per project and topic: a set replaces
-// it and keeps its id. `lanes` only on a project row, `order` only on a topic row, `hold`
-// on either, and at least one of the three. `source` is `user`, `opus` or `fable`; `why`
-// is never empty; `cites` (a list, maybe empty) names ledger entries that exist. A model
-// source never replaces or drops a `user` row. Setting `order` shifts that project's
-// other ordered rows (the order is kept 1, 2, 3, … as risa-next-3's rank table kept it).
-// A rank whose topic its project's digest no longer lists is closed (closedIn): listed
-// with `(closed)`, skipped by the overlay. A pref's `scope` is a project's name or `all`;
-// a dropped pref keeps its entry, with droppedAt set.
+// A pref's `scope` is a project's name or `all`; a dropped pref keeps its entry, with droppedAt set.
 
+import { closedRanks, placeOf } from "../../backlog/door.ts";
+import { parseListFile } from "../shared/list-file.ts";
+import type { MarkedRank, NewRank, Rank, Ranks } from "../../backlog/door.ts";
 import type { By } from "./fleet-asks.ts";
 
-/** The ranks file's store name. */
-export const RANKS_FILE = "fleet-ranks.json";
 /** The ledger's store name. */
 export const LEDGER_FILE = "fleet-ledger.json";
 /** The files' format version. */
 export const RECORDS_V = 1;
-/** The sources a rank may name. */
+/** The sources a budget may name. */
 export const SOURCES = ["user", "opus", "fable"];
 /** The most lanes a project row may give: the dispatcher's highest --cap (dispatch.mjs MAX_CAP). */
 export const MAX_LANES = 19;
@@ -37,93 +29,26 @@ export class FleetError extends Error {
   }
 }
 
-export type Rank = {
-  id: string;
-  project: string;
-  topic: string | null;
-  order: number | null;
-  hold: boolean | null;
-  lanes: number | null;
-  why: string;
-  cites: string[];
-  source: "user" | "opus" | "fable";
-  by: By;
-  at: string;
-};
-export type Ranks = { v: 1; seq: number; ranks: Rank[] };
 export type Pref = { id: string; text: string; scope: string; at: string; by: By; droppedAt: string | null };
 export type Ledger = { v: 1; seq: number; prefs: Pref[] };
-export type Marked = Rank & { closed: boolean };
 type Digests = Record<string, Record<string, any>>;
 
 const iso = (now: number | undefined) => new Date(now ?? Date.now()).toISOString();
 
-/** FILE's JSON object with `v` checked and LIST a list; null text is null. */
-function parseFile(text: string | null | undefined, file: string, list: string) {
-  if (text === null || text === undefined) return null;
-  let raw;
-  try {
-    raw = JSON.parse(text);
-  } catch (e) {
-    throw new FleetError(`${file}: not JSON (${e instanceof Error ? e.message : e})`);
-  }
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw))
-    throw new FleetError(`${file}: must hold one JSON object`);
-  if (raw.v !== RECORDS_V)
-    throw new FleetError(`${file}: version ${JSON.stringify(raw.v)}, and this release reads v: ${RECORDS_V}`);
-  if (!Array.isArray(raw[list])) throw new FleetError(`${file}: its ${list} must be a list`);
-  return raw;
-}
-
-/**
- * The ranks file's value; an absent file (null) is the empty one. Throws a FleetError
- * naming FILE when the text isn't one JSON object or carries another `v`.
- */
-export function parseRanks(text: string | null | undefined, file: string = RANKS_FILE): Ranks {
-  const raw = parseFile(text, file, "ranks");
-  if (!raw) return { v: RECORDS_V, seq: 0, ranks: [] };
-  return { v: RECORDS_V, seq: Number(raw.seq) || 0, ranks: raw.ranks };
-}
-
-/** The ranks file's text. */
-export const renderRanks = (ranks: Ranks) => `${JSON.stringify(ranks, null, 2)}\n`;
-
-/** The ledger's value; an absent file (null) is the empty one. Throws as parseRanks does. */
+/** The ledger's value; an absent file (null) is the empty one. A bad file is refused, naming FILE. */
 export function parseLedger(text: string | null | undefined, file: string = LEDGER_FILE): Ledger {
-  const raw = parseFile(text, file, "prefs");
+  const raw = parseListFile(text, {
+    file,
+    v: RECORDS_V,
+    list: "prefs",
+    refuse: (why) => new FleetError(why),
+  });
   if (!raw) return { v: RECORDS_V, seq: 0, prefs: [] };
   return { v: RECORDS_V, seq: Number(raw.seq) || 0, prefs: raw.prefs };
 }
 
 /** The ledger's text. */
 export const renderLedger = (ledger: Ledger) => `${JSON.stringify(ledger, null, 2)}\n`;
-
-/** A rank's place: "bakery" or "bakery/bakery-2". */
-export const placeOf = (r: { project: string; topic: string | null }) =>
-  r.topic ? `${r.project}/${r.topic}` : r.project;
-
-const isModel = (source: string) => source !== "user";
-
-function checkSource(source: unknown) {
-  if (typeof source !== "string" || !SOURCES.includes(source))
-    throw new FleetError(
-      `unknown source ${JSON.stringify(source ?? null)}: a rank's source is ${SOURCES.join(", ")}`,
-    );
-}
-
-/** RANKS with PROJECT's ordered topic rows numbered 1, 2, 3, … in LIST's order. */
-function renumber(ranks: Rank[], list: Rank[]) {
-  const at = new Map(list.map((r, i) => [r.id, i + 1]));
-  return ranks.map((r) =>
-    at.has(r.id) && r.order !== at.get(r.id) ? { ...r, order: at.get(r.id) ?? null } : r,
-  );
-}
-
-/** PROJECT's ordered topic rows, by order. */
-const orderedOf = (ranks: Rank[], project: string) =>
-  ranks
-    .filter((r) => r.project === project && r.topic !== null && typeof r.order === "number")
-    .sort((a, b) => (a.order as number) - (b.order as number));
 
 /**
  * The PRD's refusal when PROJECT (and TOPIC) isn't a target the DIGESTS know: no digest
@@ -145,46 +70,18 @@ export function checkTarget(digests: Digests, project: string, topic: string | n
     );
 }
 
-/**
- * RANKS with ROW set: a new row, or the project and topic's row replaced (its id kept).
- * Pure; the project and topic are checked against the digests by checkTarget first.
- * Throws a FleetError with one line for each refusal: lanes on a topic row (or outside 0
- * to MAX_LANES), order on a project row (or not a whole number from 1), none of order,
- * hold and lanes, an empty why, an unknown source, a cite naming no live ledger entry, a
- * model source over a `user` row.
- */
-export function setRank(
-  ranks: Ranks,
-  ledger: Ledger,
-  row: {
-    project: string;
-    topic?: string | null;
-    order?: number | null;
-    hold?: boolean | null;
-    lanes?: number | null;
-    why: string;
-    cites?: string[];
-    source: string;
-    by: By;
-    now?: number;
-  },
-): { ranks: Ranks; rank: Rank; replaced: Rank | null } {
-  const { project, topic = null, order = null, hold = null, lanes = null, cites = [], source, by, now } = row;
+/** Refuses ROW's lanes outside 0 to MAX_LANES, on a project row (the backlog refuses the rest). Pure. */
+export function checkLanes({ project, topic = null, order = null, lanes = null }: NewRank) {
+  if (topic !== null || order !== null || lanes === null) return;
+  if (!(Number.isInteger(lanes) && lanes >= 0 && lanes <= MAX_LANES))
+    throw new FleetError(
+      `${placeOf({ project, topic })}: lanes is a whole number from 0 to ${MAX_LANES}, not ${lanes}`,
+    );
+}
+
+/** Refuses a cite of ROW's that names no live entry of LEDGER. Pure. */
+export function checkCites(ledger: Ledger, { project, topic = null, cites = [] }: NewRank) {
   const place = placeOf({ project, topic });
-  if (!project) throw new FleetError("a rank needs a project");
-  if (topic !== null && lanes !== null)
-    throw new FleetError(`${place}: lanes go on a project row (${project}), not a topic row`);
-  if (topic === null && order !== null)
-    throw new FleetError(`${place}: order goes on a topic row (${project}/<topic>), not a project row`);
-  if (order === null && hold === null && lanes === null)
-    throw new FleetError(`${place}: a rank sets at least one of order, hold and lanes`);
-  if (order !== null && !(Number.isInteger(order) && order >= 1))
-    throw new FleetError(`${place}: order is a whole number from 1, not ${order}`);
-  if (lanes !== null && !(Number.isInteger(lanes) && lanes >= 0 && lanes <= MAX_LANES))
-    throw new FleetError(`${place}: lanes is a whole number from 0 to ${MAX_LANES}, not ${lanes}`);
-  const why = String(row.why ?? "").trim();
-  if (!why) throw new FleetError(`${place}: a rank needs a why`);
-  checkSource(source);
   for (const id of cites) {
     const p = ledger.prefs.find((e) => e.id === id);
     if (!p)
@@ -193,88 +90,18 @@ export function setRank(
       );
     if (p.droppedAt) throw new FleetError(`${place}: cites ${id}, dropped at ${p.droppedAt}`);
   }
-  const old = ranks.ranks.find((r) => r.project === project && (r.topic ?? null) === topic) ?? null;
-  if (old && old.source === "user" && isModel(source))
-    throw new FleetError(
-      `${old.id} (${place}) was set by the user: a ${source} write can't replace it (the user changes or drops it)`,
-    );
-  const seq = old ? ranks.seq : ranks.seq + 1;
-  const rank: Rank = {
-    id: old ? old.id : `r${seq}`,
-    project,
-    topic,
-    order,
-    hold,
-    lanes,
-    why,
-    cites: [...cites],
-    source: source as Rank["source"],
-    by,
-    at: iso(now),
-  };
-  let list = old ? ranks.ranks.map((r) => (r === old ? rank : r)) : [...ranks.ranks, rank];
-  if (topic !== null) {
-    const others = orderedOf(list, project).filter((r) => r.id !== rank.id);
-    if (order !== null) others.splice(Math.min(order - 1, others.length), 0, rank);
-    list = renumber(list, others);
-  }
-  return {
-    ranks: { v: RECORDS_V, seq, ranks: list },
-    rank: list.find((r) => r.id === rank.id) as Rank,
-    replaced: old,
-  };
 }
 
-/**
- * RANKS without rank ID, the project's other ordered rows closed up. Pure. Refused: no
- * such rank, an unknown source, a model source dropping a `user` row.
- */
-export function dropRank(ranks: Ranks, id: string, source: string): { ranks: Ranks; dropped: Rank } {
-  checkSource(source);
-  const old = ranks.ranks.find((r) => r.id === id);
-  if (!old)
-    throw new FleetError(
-      `no rank ${id}${ranks.ranks.length ? ` (there are ${ranks.ranks.map((r) => r.id).join(", ")})` : " (there are none)"}`,
-    );
-  if (old.source === "user" && isModel(source))
-    throw new FleetError(
-      `${id} (${placeOf(old)}) was set by the user: a ${source} drop can't remove it (the user changes or drops it)`,
-    );
-  const rest = ranks.ranks.filter((r) => r !== old);
-  return {
-    ranks: { ...ranks, ranks: renumber(rest, orderedOf(rest, old.project)) },
-    dropped: old,
-  };
-}
-
-/**
- * PROJECT's rows: its project row first, then its ordered topic rows by order, then the
- * rest by when they were set. Pure.
- */
-export function ranksFor(ranks: Ranks, project: string): Rank[] {
-  const mine = ranks.ranks.filter((r) => r.project === project);
-  const key = (r: Rank) => (r.topic === null ? 0 : typeof r.order === "number" ? 1 : 2);
-  return [...mine].sort(
-    (a, b) =>
-      key(a) - key(b) ||
-      (key(a) === 1 ? (a.order as number) - (b.order as number) : 0) ||
-      String(a.at).localeCompare(String(b.at)),
+/** Every rank, marked `closed` when its project's digest is there and lists no open row for its topic. Pure. */
+export const closedIn = (ranks: Ranks, digests: Digests): MarkedRank[] =>
+  closedRanks(
+    ranks,
+    Object.fromEntries(
+      Object.entries(digests)
+        .filter(([, d]) => Boolean(d))
+        .map(([project, d]) => [project, ((d.rows ?? []) as { topic: string }[]).map((r) => r.topic)]),
+    ),
   );
-}
-
-/**
- * Every rank, each marked `closed` when its project's digest is there and lists no open
- * row for its topic (a project row, or a project with no digest read, is never closed).
- * Pure.
- */
-export function closedIn(ranks: Ranks, digests: Digests): Marked[] {
-  return ranks.ranks.map((r) => {
-    const d = digests[r.project];
-    const closed =
-      r.topic !== null && Boolean(d) && !(d.rows ?? []).some((row: any) => row.topic === r.topic);
-    return { ...r, closed };
-  });
-}
 
 /**
  * **Decided for you:** every live rank a model set, newest first, each with the ledger
@@ -284,9 +111,9 @@ export function decidedForYou(
   ranks: Ranks,
   ledger: Ledger,
   digests: Digests,
-): { rank: Marked; cites: Pref[] }[] {
+): { rank: MarkedRank; cites: Pref[] }[] {
   return closedIn(ranks, digests)
-    .filter((r) => !r.closed && isModel(r.source))
+    .filter((r) => !r.closed && r.source !== "user")
     .sort((a, b) => String(b.at).localeCompare(String(a.at)))
     .map((rank) => ({
       rank,
