@@ -2,7 +2,7 @@
 // held follow-on row through a fake backlog command that records each call.
 import { describe, expect, it } from "vitest";
 
-import { CHECKPOINT_MARKER } from "../../backlog/registry-checks.ts";
+import { checkpointWhy } from "../../backlog/door.ts";
 import { fileLater, followOnRow, laterOf } from "./card-later.ts";
 
 // The shape of a real card (fictional topic and items).
@@ -176,7 +176,7 @@ describe("fileLater", () => {
       "lamp-rules-3",
       "after=lamp-rules-2",
       "flags=hold",
-      `why=follows lamp-rules-2 (card a16's later parts); ${CHECKPOINT_MARKER}`,
+      `why=${checkpointWhy("follows lamp-rules-2 (card a16's later parts)")}`,
     ]);
     expect(f.items["RISA-24"].prd).toBe("lamp-rules-3");
     expect(f.items["RISA-28"].prd).toBe("lamp-rules-3");

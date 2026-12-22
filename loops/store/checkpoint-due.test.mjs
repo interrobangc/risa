@@ -3,7 +3,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { CHECKPOINT_MARKER, dueCheckpoints, dueLine } from "./checkpoint-due.ts";
+import { dueCheckpoints, dueLine } from "./checkpoint-due.ts";
+import { checkpointWhy } from "../../backlog/door.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const CLI = new URL("./checkpoint-due.ts", import.meta.url).pathname;
@@ -22,7 +23,7 @@ const follow = (topic, after, extra = {}) =>
   row(topic, {
     after,
     hold: true,
-    why: `the backlog planner: follows ${after[0]}; ${CHECKPOINT_MARKER}`,
+    why: checkpointWhy(`the backlog planner: follows ${after[0]}`),
     ...extra,
   });
 const due = (rows, archived = [], opts) => dueCheckpoints(rows, archived, opts).map((r) => r.topic);
@@ -45,7 +46,7 @@ describe("dueCheckpoints", () => {
       row("alpha", { state: "done" }),
       row("alpha-later", { after: ["alpha"], hold: true, why: "the user's later list" }),
       row("alpha-bare", { after: ["alpha"], hold: true }),
-      row("alpha-free", { after: ["alpha"], why: CHECKPOINT_MARKER }),
+      row("alpha-free", { after: ["alpha"], why: checkpointWhy("") }),
     ];
     expect(due(rows)).toEqual([]);
   });
@@ -133,9 +134,9 @@ describe("node checkpoint-due.ts", () => {
     const dir = repo([
       "| `alpha` | done | — | — | — |",
       "| `beta` | — | — | — | — |",
-      held("alpha-more", ["alpha"], `follows alpha; ${CHECKPOINT_MARKER}`),
-      held("omega-more", ["omega", "alpha"], `follows omega; ${CHECKPOINT_MARKER}`),
-      held("beta-more", ["beta"], `follows beta; ${CHECKPOINT_MARKER}`),
+      held("alpha-more", ["alpha"], checkpointWhy("follows alpha")),
+      held("omega-more", ["omega", "alpha"], checkpointWhy("follows omega")),
+      held("beta-more", ["beta"], checkpointWhy("follows beta")),
       held("alpha-later", ["alpha"], "the user's later list"),
     ]);
     expect(run(dir).trim().split("\n")).toEqual([
@@ -150,7 +151,7 @@ describe("node checkpoint-due.ts", () => {
   it("prints nothing when none is due", () => {
     const dir = repo([
       "| `beta` | — | — | — | — |",
-      held("beta-more", ["beta"], `follows beta; ${CHECKPOINT_MARKER}`),
+      held("beta-more", ["beta"], checkpointWhy("follows beta")),
     ]);
     expect(run(dir)).toBe("");
     expect(run(dir, "--followed", "beta")).toBe("");

@@ -95,6 +95,7 @@
 //                                      (exit 1), or nothing (exit 0)
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { isMarkdownDoc } from "../package-diff.ts";
 import { gitMissingPath, isMain } from "../shared/is-main.mjs";
@@ -106,6 +107,7 @@ import { tickForget, tickRead, withTickMemo } from "../shared/tick-memo.ts";
 
 export { withTickMemo };
 
+const require = createRequire(import.meta.url);
 const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
 
 /** A topic's backlog item, as `backlog list --json` gives it. */
@@ -172,9 +174,6 @@ export function doneFlags(rows: RegistryRow[], topic: string): { flags: string[]
   if (row.flags.includes("done")) return { skip: `${topic} is already done` };
   return { flags: [...row.flags.filter((f) => f !== "hold" && f !== "replan"), "done"] };
 }
-
-/** The backlog statuses that need no more work (backlog/format.ts FINISHED). */
-const ITEM_FINISHED = ["landed", "staging", "live", "dropped"];
 
 const git = (repo: string, args: string[]): string =>
   execFileSync("git", ["-C", repo, ...args], {
@@ -530,7 +529,9 @@ export function landedTopics(
 
 /** The ids of the items not finished. */
 export function itemsLeft(items: Item[]): string[] {
-  return items.filter((i) => !ITEM_FINISHED.includes(i.status)).map((i) => i.id);
+  // Loaded here: project-check.ts reads this module in a copy of loops/ with no backlog/ beside it.
+  const { isFinished }: typeof import("../../backlog/door.ts") = require("../../backlog/door.ts");
+  return items.filter((i) => !isFinished(i)).map((i) => i.id);
 }
 
 /** The ids of the in-progress items. */

@@ -8,17 +8,16 @@
 // CLI: node builder-topic.ts <topic> <main checkout>   prints `true` or `false`
 import { isMain } from "../shared/is-main.mjs";
 import { branchKinds, loadConfig, planningStore } from "../config/config.ts";
-import { backlogText } from "../../backlog/backlog-home.ts";
-import { parseRegistry } from "../../backlog/registry.ts";
+import "../config/config-or-exit.ts";
+import { readBacklog } from "../../backlog/door.ts";
 import { planAt } from "../landing/landed.ts";
 import { planKind } from "../prompts/slice-fields.ts";
 
 /** TOPIC's row flags from MAIN's live registry, [] with no such row or no registry. Throws when it can't be read. */
 export function rowFlags(topic: string, main: string, env: NodeJS.ProcessEnv): string[] {
-  const text = backlogText(loadConfig({ env }).config, main, { env });
-  const registry = text === null ? null : parseRegistry(text);
-  if (registry?.format === "old") throw new Error("the PRD table is in the old prose form");
-  return registry?.format === "new" ? (registry.rows.find((r) => r.topic === topic)?.flags ?? []) : [];
+  const read = readBacklog(loadConfig({ env }).config, main, { env });
+  if (read.oldTable()) throw new Error("the PRD table is in the old prose form");
+  return read.topics().find((r) => r.topic === topic)?.flags ?? [];
 }
 
 /** Whether TOPIC is a builder topic, by its row in MAIN's registry, else by its plan's shape. */

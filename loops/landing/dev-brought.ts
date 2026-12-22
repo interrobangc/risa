@@ -22,10 +22,9 @@
 import { execFileSync } from "node:child_process";
 import { checkPlan, GUARD_TESTS, guardCrossings, isDocsFile } from "../check-plan.ts";
 import type { CheckPlan } from "../check-plan.ts";
+import { backlogFiles } from "../../backlog/door.ts";
+import { loadConfig } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
-
-/** backlog commits these onto dev; two branches sharing them means nothing. */
-const BACKLOG = new Set(["plans/backlog.md", "plans/inbox.md", "plans/backlog-archive.md"]);
 
 const andMore = (items: unknown[]) => (items.length > 1 ? ` and ${items.length - 1} more` : "");
 
@@ -50,7 +49,8 @@ export type Answered = {
 /**
  * repo: a checkout that has both refs; devRef: dev's ref there; tipRef: the branch's tip;
  * opts: the check plan whose rules say what is risky (default: this repo's), and the guard tests
- *   (default: GUARD_TESTS)
+ *   (default: GUARD_TESTS), and the backlog's files (default: this repo's config's): the backlog
+ *   commits these onto dev, so two branches sharing them means nothing
  */
 export function devBrought(
   repo: string,
@@ -59,7 +59,8 @@ export function devBrought(
   {
     plan = checkPlan(),
     guards = GUARD_TESTS,
-  }: { plan?: CheckPlan; guards?: { test: string; reads: RegExp }[] } = {},
+    backlog = backlogFiles(loadConfig().config),
+  }: { plan?: CheckPlan; guards?: { test: string; reads: RegExp }[]; backlog?: string[] } = {},
 ): Answered | Unanswered {
   const git = (...args: string[]): string =>
     execFileSync("git", ["-C", repo, ...args], {
@@ -114,9 +115,9 @@ export function devBrought(
       return devs.some((c) => blob(c, f) === mine);
     };
     const shared = devFiles.filter(
-      (f) => own.has(f) && !BACKLOG.has(f) && !isDocsFile(f) && !(plan.isCiList(f) && taken(f)),
+      (f) => own.has(f) && !backlog.includes(f) && !isDocsFile(f) && !(plan.isCiList(f) && taken(f)),
     );
-    const sharedMarkdown = devFiles.filter((f) => own.has(f) && !BACKLOG.has(f) && isDocsFile(f));
+    const sharedMarkdown = devFiles.filter((f) => own.has(f) && !backlog.includes(f) && isDocsFile(f));
     const risky: { file: string; kind: string }[] = [];
     // the risky files a lint doesn't vouch for
     const blocking: { file: string; kind: string }[] = [];
@@ -129,7 +130,7 @@ export function devBrought(
     // Guard crossings: one side changed a guard test, the other a file it reads.
     const crossed = guardCrossings(branchFiles, devFiles, guards);
     const lint = !shared.length && risky.length > 0 && !blocking.length && !crossed.length;
-    const drift = devFiles.some((f) => !BACKLOG.has(f) && !plan.isCiList(f));
+    const drift = devFiles.some((f) => !backlog.includes(f) && !plan.isCiList(f));
 
     let refusal = null;
     if (shared.length) refusal = `${devRef} changed ${shared[0]}${andMore(shared)}, which the branch touches`;

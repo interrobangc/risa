@@ -17,8 +17,7 @@
 // exits 1; for a write, saying nothing was written.
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { StoreError } from "../../backlog/inbox-store-read.ts";
-import { findStoreRepo, storeFor } from "../../backlog/inbox-store-write.ts";
+import { StoreError, findStoreRepo, storeFor } from "../../backlog/door.ts";
 import { checkoutRoot, loadConfig } from "../config/config.ts";
 import { machineName } from "../fleet/home.ts";
 import { MachineConfigError, configFor, mainOf } from "../config/machine.ts";

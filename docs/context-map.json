@@ -6,6 +6,11 @@
       "modules": []
     },
     {
+      "name": "backlog",
+      "purpose": "Future and historical work, as items and topics, and the order of that work: the door others import (backlog/door.ts), the homes, the filing queue and the command.",
+      "modules": ["backlog/"]
+    },
+    {
       "name": "checks",
       "purpose": "What a hand-off and landing check runs: the check plan and runner, its digests and budgets, leases, format and doc checks, the tooling tests and CI's parts.",
       "modules": [
@@ -125,6 +130,7 @@
       "name": "shared",
       "purpose": "Small helpers every context uses: lib.sh and the main guard.",
       "modules": [
+        "loops/commands/ts-hook.mjs",
         "loops/shared/is-main.mjs",
         "loops/shared/lib.sh",
         "loops/shared/run-group.ts",
@@ -133,8 +139,8 @@
     },
     {
       "name": "store",
-      "purpose": "The records: the backlog and PRD registry (backlog/), the hub's database and its operations, the console types a project imports (types/: the hub's read views, its test migrator), the git or hub backend switch, briefs and plan housekeeping.",
-      "modules": ["backlog/", "types/"]
+      "purpose": "The records: the hub's database and its operations, the console types a project imports (types/: the hub's read views, its test migrator), the git or hub backend switch, briefs and plan housekeeping.",
+      "modules": ["types/"]
     },
     {
       "name": "test-support",

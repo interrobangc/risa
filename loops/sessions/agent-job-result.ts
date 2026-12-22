@@ -23,6 +23,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { jobFolder, readRecord } from "../jobs/door.ts";
 import type { Jobs } from "../jobs/door.ts";
@@ -130,9 +131,6 @@ export const signal = (pid: number, sig: NodeJS.Signals) => {
   }
 };
 
-/** The backlog queue's folder in a main checkout's `.loops`: matches backlog-queue.ts queueDir. */
-const BACKLOG_QUEUE = ".backlog-queue";
-
 /**
  * The folders JOB's sandboxed run writes outside its cwd, read from the job's cwd: for a
  * planner the main checkout's `.loops` (its asks and plan worktree) and `.git` (it commits
@@ -154,9 +152,12 @@ const writableFor = (job: AgentJob) => {
     return [];
   }
   const loops = join(main, ".loops");
-  return job.role === "planner"
-    ? [loops, join(main, ".git")]
-    : [join(loops, ".lander"), join(loops, BACKLOG_QUEUE)];
+  if (job.role === "planner") return [loops, join(main, ".git")];
+  // Loaded here: `risa job` starts through this module where no backlog/ is beside loops/.
+  const { queueFolder }: typeof import("../../backlog/door.ts") = createRequire(import.meta.url)(
+    "../../backlog/door.ts",
+  );
+  return [join(loops, ".lander"), queueFolder(main)];
 };
 
 /**
