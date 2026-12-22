@@ -36,8 +36,12 @@ export class PromptRefusal extends Error {}
 const toolDir = (env: Env) =>
   env.RISA_TOOL_DIR || fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 
-/** SCRIPT's output without its last newlines; null when it failed. SAYS: its stderr is this command's. */
+/**
+ * SCRIPT's output without its last newlines; null when it failed, which is said on stderr as WHAT.
+ * SAYS: all the script says there is this command's too.
+ */
 const outputOf = (
+  what: string,
   script: string,
   args: string[],
   { env, cwd, says }: { env: Env; cwd?: string; says?: boolean },
@@ -50,6 +54,10 @@ const outputOf = (
       options,
       (error: Error | null, stdout: string, stderr: string) => {
         if (says) process.stderr.write(stderr);
+        else if (error) {
+          const why = stderr.trim().split("\n").at(-1) || error.message.split("\n")[0];
+          console.error(`prompt: ${what} can't be read: ${why}`);
+        }
         done(error ? null : stdout.replace(/\n+$/, ""));
       },
     );
@@ -61,8 +69,8 @@ function briefAt(file: string | undefined): string {
   let text: string;
   try {
     text = readFileSync(file, "utf8").replace(/\n+$/, "");
-  } catch {
-    throw new PromptRefusal(`can't read the brief ${file}`);
+  } catch (e) {
+    throw new PromptRefusal(`can't read the brief ${file} (${e instanceof Error ? e.message : String(e)})`);
   }
   if (!text.trim()) throw new PromptRefusal(`the brief ${file} is empty`);
   return text;
@@ -81,10 +89,10 @@ function dispatcherPid({ main }: Gathering): string | null {
   }
 }
 
-/** The other projects a backlog session can reach (RISA-984); one left out is `risa peers`' to say. */
+/** The other projects a backlog session can reach (RISA-984), and a line on stderr for one that can't be read whole. */
 function peersHere({ main, env }: Gathering) {
   try {
-    return peersOf(main, env, () => {});
+    return peersOf(main, env);
   } catch (e) {
     console.error(`prompt: the peers can't be read: ${e instanceof Error ? e.message : String(e)}`);
     return [];
@@ -94,6 +102,7 @@ function peersHere({ main, env }: Gathering) {
 /** The fleet's rule and this project's ranks, from the store's last fetched copy (RISA-794). */
 const fleetLine = async ({ main, env }: Gathering) =>
   (await outputOf(
+    "the fleet",
     fileURLToPath(new URL("../fleet/fleet.ts", import.meta.url)),
     ["prompt-lines", "--main", main],
     { env },
@@ -116,7 +125,10 @@ async function memoryLine({ main, env, project }: Gathering): Promise<string> {
   if (same && !project.config.inbox?.repo) return "";
   const script = join(toolDir(env), "loops/commands/backlog-front.ts");
   return (
-    (await outputOf(script, ["memory", "notice"], { env: { ...env, RISA_CONFIG: config }, cwd: main })) ?? ""
+    (await outputOf("the memory notice", script, ["memory", "notice"], {
+      env: { ...env, RISA_CONFIG: config },
+      cwd: main,
+    })) ?? ""
   );
 }
 
@@ -162,7 +174,7 @@ async function inboxFacts(g: Gathering): Promise<PromptFacts["inbox"]["inbox"]> 
   const store: string | undefined = project.config.inbox?.repo;
   if (!store) return { command: inMain(project.config.tool.backlog, main) };
   const script = join(toolDir(env), "backlog/inbox-store-cli.ts");
-  const listed = await outputOf(script, ["projects"], { env, says: true });
+  const listed = await outputOf("the inbox store", script, ["projects"], { env, says: true });
   if (listed === null) throw new PromptRefusal("inbox couldn't list the inbox store's projects");
   const projects = listed.split("\n").flatMap((line) => {
     const [name, own, at] = line.split("\t");

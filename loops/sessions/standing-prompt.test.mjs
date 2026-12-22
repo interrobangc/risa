@@ -8,6 +8,7 @@ import { flavorLine, personaFor } from "../roles/door.ts";
 import { makeRepo, SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { processOf } from "../shared/processes.ts";
 import { writeRecord as writeJob } from "../test-support/job-record.ts";
+import { childEnv } from "../test-support/test-env.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { writeRecord } from "./sessions.ts";
 import { standingPrompt } from "./standing-prompt.ts";
@@ -23,15 +24,16 @@ beforeAll(() => {
 afterAll(() => removeTemp(root));
 afterEach(() => vi.unstubAllEnvs());
 
-const env = (extra = {}) => ({
-  PATH: process.env.PATH,
-  HOME: join(root, "home"),
-  RISA_MAIN: main,
-  RISA_CONFIG: join(main, "risa.json"),
-  RISA_MACHINE_CONFIG: "",
-  RISA_JOBS_DIR: join(root, "jobs"),
-  ...extra,
-});
+const env = (extra = {}) =>
+  childEnv({
+    PATH: process.env.PATH,
+    HOME: join(root, "home"),
+    RISA_MAIN: main,
+    RISA_CONFIG: join(main, "risa.json"),
+    RISA_MACHINE_CONFIG: "",
+    RISA_JOBS_DIR: join(root, "jobs"),
+    ...extra,
+  });
 const ask = (/** @type {any} */ kind, /** @type {string[]} */ args = [], extra = {}) =>
   standingPrompt(kind, args, env(extra));
 const file = (/** @type {string} */ name, /** @type {string} */ text) => {
@@ -139,6 +141,21 @@ describe("the live waits", () => {
   });
 });
 
+describe("the peers", () => {
+  it("leave out one whose config doesn't load, and say so", async () => {
+    const broken = join(root, "broken");
+    mkdirSync(broken);
+    writeFileSync(join(broken, "risa.json"), "{");
+    const machine = file("peers.json", JSON.stringify({ repos: [{ path: broken }] }));
+    const said = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const { sections } = await ask("backlog", [], { RISA_MACHINE_CONFIG: machine });
+    const lines = said.mock.calls.map(([line]) => String(line)).join("");
+    said.mockRestore();
+    expect(sections).not.toContain("peers");
+    expect(lines).toContain(`peers: ${broken} left out`);
+  });
+});
+
 describe("the config and the session's program", () => {
   it("read the trunk, the program and the skeptic's program", async () => {
     expect((await ask("recover", [], { TRUNK: "other" })).text).toContain("other");
@@ -169,7 +186,7 @@ describe("what a kind refuses", () => {
     ["backlog", () => ["--bogus"], /takes only/],
     ["backlog", () => ["--brief"], /--brief <file>/],
     ["backlog", () => ["--brief", empty()], /is empty/],
-    ["backlog", () => ["--brief", join(root, "nowhere.md")], /can't read the brief/],
+    ["backlog", () => ["--brief", join(root, "nowhere.md")], /can't read the brief .*ENOENT/],
     ["backlog", () => ["--guide", "bogus"], /not bogus/],
     ["backlog", () => ["--guide", "prd", "run"], /at most one task/],
     ["backlog", () => ["--guide", "handoff"], /doc handoff/],

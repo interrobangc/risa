@@ -114,7 +114,7 @@ describe("the backlog's reads of the fleet", () => {
     return { ...r, sections: readFileSync(file, "utf8").split("\n").filter(Boolean) };
   };
 
-  it("carries what `prompt-lines` prints for the main checkout, and goes on without it when it fails", () => {
+  it("carries what `prompt-lines` prints for the main checkout, and says so and goes on without it when it fails", () => {
     const said = withFleet(
       'console.log(`- **The fleet:** ${process.argv.slice(2).join(" ")}\\n`);',
       "fleet-on",
@@ -122,8 +122,11 @@ describe("the backlog's reads of the fleet", () => {
     expect(said).toMatchObject({ code: 0, err: "" });
     expect(said.sections).toContain("fleet");
     expect(said.out).toContain("- **The fleet:** prompt-lines --main ");
-    const failed = withFleet('console.log("half"); process.exit(3);', "fleet-off");
-    expect(failed).toMatchObject({ code: 0, err: "" });
+    const failed = withFleet(
+      'console.error("the hub is down"); console.log("half"); process.exit(3);',
+      "fleet-off",
+    );
+    expect(failed).toMatchObject({ code: 0, err: "prompt: the fleet can't be read: the hub is down\n" });
     expect(failed.sections).not.toContain("fleet");
     expect(failed.out).not.toContain("half");
   });

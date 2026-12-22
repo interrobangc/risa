@@ -35,6 +35,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "../config/config.ts";
 import { makeRepo } from "../sample-project/repo.mjs";
+import { childEnv } from "./test-env.mjs";
 
 /** This tool's install: the folder above loops/. */
 const TOOL_DIR = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
@@ -169,7 +170,7 @@ function renderCases(
   // backlog's drawn admiral fixed (its flavor line).
   const home = join(root, "home");
   mkdirSync(home);
-  const env = {
+  const env = childEnv({
     PATH: process.env.PATH,
     HOME: home,
     RISA_MACHINE_CONFIG: "",
@@ -177,7 +178,7 @@ function renderCases(
     RISA_TOOL_DIR: TOOL_DIR,
     ...extra,
     ...compileCache?.(root),
-  };
+  });
   try {
     const main = join(root, "main");
     const { paths, backlog } = loadConfig({ path: config }).config;

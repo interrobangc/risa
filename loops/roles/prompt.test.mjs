@@ -96,6 +96,15 @@ describe("every standing kind", () => {
     expect(LEAST.inbox().text).toContain("bake -C /srv/bakery list inbox add");
   });
 
+  it("names the commands that are a kind's whole work", () => {
+    expect(LEAST.recover().text).toContain("`bake recover --dry-run --json`");
+    expect(LEAST.tidy().text).toContain("`bake tidy --yes`");
+    const tender = LEAST.tender().text;
+    expect(tender).toContain("`bake tend --mark <key> <mark>`");
+    // The marks `tend` takes for what the tender did (sessions/tend.ts).
+    for (const mark of ["nudged", "answered", "restarted", "handed"]) expect(tender).toContain(`\`${mark}\``);
+  });
+
   it("names its role's doc for the bye checks by the command, whatever the config says of the role", () => {
     for (const [kind, role] of [
       ["backlog", "backlog"],
