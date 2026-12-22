@@ -8,7 +8,7 @@
 // folder of the machine), never by a signal; this guard catches what still slips through. The
 // context hook (context.ts) asks it first on every call of a session with a record:
 //
-//   - a headless Claude record (not Codex) and the hook input's session_id;
+//   - a record its program's own service runs (sessions.ts isHosted: Claude's) and the hook input's session_id;
 //   - no start of NAME in flight (sessions.ts pendingPid: session.sh's start claim, which a reopen
 //     of Risa's own holds until it writes the record);
 //   - the conversation is the record's (its sessionId, launchId or claudeTagged), the record is
@@ -17,19 +17,19 @@
 //     hook's claude: its role has a live successor.
 //
 // Either way it stands down: the call is refused (a PreToolUse's deny, a UserPromptSubmit's
-// block), its own job is stopped (`claude stop <id>`: CLAUDE_JOB_DIR's name, only when
-// CLAUDE_PID, if set, is the claude the walk found: never a process found by a pattern) and one
+// block), its own job is stopped (the providers' `stop-job`: the job the environment names, only when
+// the process it names, if any, is the claude the walk found: never one found by a pattern) and one
 // report is filed per conversation (`risa report`, its mark in <sessions>/<name>.stood-down).
-// The walk to this hook's claude (sessions.ts ancestorClaude, a background session's versioned
+// The walk to this hook's claude (the providers' oursAbove, a background session's versioned
 // binary counted) runs only once the record already says retired or another's: a session's own
 // hooks pay one record read. With no claude found, it stays: never a guess.
 import { spawn } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { claudeBin } from "../config/host.ts";
+import { oursAbove, ownJob } from "../providers/door.ts";
 import { processOf, processTable } from "../shared/processes.ts";
-import { ancestorClaude, claudeName, isLive, pendingPid } from "./sessions.ts";
+import { isHosted, isLive, pendingPid } from "./sessions.ts";
 import type { SessionRecord } from "./sessions.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -47,8 +47,6 @@ export type StandDownFacts = {
   pending: () => boolean;
 };
 
-const truthy = (v: unknown) => v === true || v === "true";
-
 /** Why this conversation stands down, or null when it carries on. */
 export function standDownWhy({
   record,
@@ -57,7 +55,7 @@ export function standDownWhy({
   recordLive,
   pending,
 }: StandDownFacts): string | null {
-  if (!record || !truthy(record.headless) || record.cli === "codex" || !sessionId) return null;
+  if (!record || !sessionId || !isHosted(record)) return null;
   const ids = [record.sessionId, record.launchId, record.claudeTagged].filter(Boolean);
   const same = ids.includes(sessionId);
   const retired = Boolean(record.ended || record.bye);
@@ -73,12 +71,10 @@ export function standDownWhy({
   return null;
 }
 
-/** The job id to stop for this hook's claude OWNPID: CLAUDE_JOB_DIR's name, when CLAUDE_PID (if set) is OWNPID. */
-export function ownJob(env: NodeJS.ProcessEnv, ownPid: number | null): string | null {
-  const dir = (env.CLAUDE_JOB_DIR ?? "").replace(/\/+$/, "");
-  if (!dir || !ownPid) return null;
-  if (env.CLAUDE_PID && Number(env.CLAUDE_PID) !== ownPid) return null;
-  return basename(dir) || null;
+/** The background job to stop for this hook's claude OWNPID: ENV's, unless ENV names another process as its own. */
+export function jobOf(env: NodeJS.ProcessEnv, ownPid: number | null): { id: string; cli: string } | null {
+  const job = ownPid ? ownJob(env) : null;
+  return job && (job.pid === null || job.pid === ownPid) ? job : null;
 }
 
 /** The hook's answer refusing EVENT's call for WHY: a PreToolUse's deny, a prompt's block, else nothing. */
@@ -119,7 +115,7 @@ export type StandDownActs = {
   ownPid: () => number | null;
   recordLive: (record: SessionRecord) => boolean;
   pending: (dir: string, name: string) => boolean;
-  stop: (job: string, env: NodeJS.ProcessEnv) => void;
+  stop: (id: string, env: NodeJS.ProcessEnv, cli: string) => void;
   report: (what: string, evidence: string, env: NodeJS.ProcessEnv) => void;
 };
 
@@ -133,10 +129,11 @@ const detached = (cmd: string, args: string[], env: NodeJS.ProcessEnv) => {
 };
 
 export const liveActs = (): StandDownActs => ({
-  ownPid: () => ancestorClaude(process.pid, processTable(), claudeName(), { background: true }),
+  ownPid: () => oursAbove(process.pid, processTable(), { background: true }),
   recordLive: (record) => isLive(record, processOf(Number(record.pid))),
   pending: (dir, name) => pendingPid(dir, name) !== null,
-  stop: (job, e) => detached(claudeBin(e), ["stop", job], e),
+  stop: (id, e, cli) =>
+    detached(process.execPath, [join(HERE, "../providers/command.ts"), "stop-job", cli, id], e),
   report: (what, evidence, e) =>
     detached(
       process.execPath,
@@ -176,13 +173,13 @@ export function standDown(
     pending: () => acts.pending(dir, name),
   });
   if (!why) return null;
-  const job = ownJob(env, ownPid());
+  const job = jobOf(env, ownPid());
   if (!markOnce(dir, name, sessionId))
     acts.report(
       `A resumed ${name} conversation stood down: ${why}`,
-      `conversation ${sessionId}, pid ${ownPid()}, job ${job ?? "unknown"}; record pid ${record?.pid}`,
+      `conversation ${sessionId}, pid ${ownPid()}, job ${job?.id ?? "unknown"}; record pid ${record?.pid}`,
       env,
     );
-  if (job) acts.stop(job, env);
+  if (job) acts.stop(job.id, env, job.cli);
   return standDownOutput(input?.hook_event_name, why);
 }

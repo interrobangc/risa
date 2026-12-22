@@ -29,9 +29,9 @@
 # the caller's own) is never signalled: `headless.ts stop <name>` stops it
 # through Claude Code (`claude stop <bgId>` under its config folder) and records
 # its end. A dead one isn't running. So is a background session with no record
-# (CLAUDE_JOB_DIR, its CLAUDE_PID an ancestor: the dispatcher's push helper): `claude stop
-# <job id>`, since a TERM to it took the daemon and every background session down (RISA-4249).
-# Claude Code's daemon is never taken for a session (sessions.ts ancestorClaude).
+# (end-own.sh own_job: the dispatcher's push helper): its job's own stop, since a TERM to it took
+# the daemon and every background session down (RISA-4249).
+# Claude Code's daemon is never taken for a session (the providers' oursAbove).
 #
 # An ended session's mailbox folder (.loops/.messages-to/<name>) goes once empty (RISA-2726).
 #
@@ -44,6 +44,8 @@ set -euo pipefail
 bin=$(cd "$(dirname "$0")/.." && pwd)
 # shellcheck source=../shared/lib.sh
 source "$bin/shared/lib.sh"
+# shellcheck source=end-own.sh
+source "$bin/sessions/end-own.sh"
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
 wait_secs=${RISA_END_WAIT:-10}
 
@@ -158,10 +160,10 @@ else
     # signalled either: Claude Code stops it by its job's id, whatever the ancestor walk found. A
     # TERM to its claude, or to the daemon above a restarted one, took the background daemon down,
     # and every background session on the machine with it (RISA-4249).
-    if job=$(bg_job); then
+    if job=$(own_job); then
       # Say it first: stopping the caller's own session may take this output with it.
-      echo "Ending this shell's claude (background session $job, through claude stop)."
-      "${RISA_CLAUDE_BIN:-claude}" stop "$job" > /dev/null || die "end: claude stop $job failed"
+      echo "Ending this shell's session (background session ${job%% *}, through ${job#* } stop)."
+      stop_job "$job" || die "end: stopping background session ${job%% *} failed"
       exit 0
     fi
     [[ -n $end_found ]] ||
@@ -173,7 +175,7 @@ fi
 
 # Say it first: ending the caller's own session may take this output with it.
 echo "Ending $name (pid $pid, from $how)."
-# The caller's own background session through its job, never a signal (lib.sh end_own_pid, RISA-4340).
+# The caller's own background session through its job, never a signal (end-own.sh, RISA-4340).
 end_own_pid "$pid" "$name" "$wait_secs"
 # Its mailbox folder, when empty (an ancestor with no record has none of its own).
 [[ $name == "this shell's claude" ]] || drop_mailbox "$name"

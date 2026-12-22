@@ -52,7 +52,7 @@ import type {
   TurnCompletedNotification,
 } from "./rpc.ts";
 import { turnsOf } from "./turns.ts";
-import { CARRY_ON_TEXT, WAKE_MS, wakeTimer } from "./wake.ts";
+import { CARRY_ON_TEXT, MAX_BLIND_WAKES, WAKE_MS, wakeTimer } from "./wake.ts";
 
 /** A line of a command's output saying the OS refused a write: the sandbox's denial (RISA-4381). */
 const DENIED = /Operation not permitted|EPERM/;
@@ -185,6 +185,8 @@ export async function drive(spec: DriverSpec): Promise<void> {
         wake.set();
       }
     });
+  /** The carry-on turns started since the companion was given up. */
+  let blindWakes = 0;
   companion = spec.companion?.length
     ? companionOf({
         command: spec.companion,
@@ -213,16 +215,27 @@ export async function drive(spec: DriverSpec): Promise<void> {
         },
         gone() {
           save({ companion: "gone" });
-          if (wake.due()) carryOn();
+          if (!wake.due()) return;
+          if (blindWakes < MAX_BLIND_WAKES) {
+            blindWakes++;
+            return carryOn();
+          }
+          // Nobody can say whether the session is over: no more turns, only another try of the companion later.
+          log("not woken", { why: "no companion", wakes: blindWakes });
+          wake.set();
         },
-        back: () => save({ companion: undefined }),
+        back() {
+          blindWakes = 0;
+          save({ companion: undefined });
+        },
       })
     : null;
   const wakeMs = Number(env.RISA_CODEX_WAKE_MS) > 0 ? Number(env.RISA_CODEX_WAKE_MS) : WAKE_MS;
   const wake = wakeTimer(wakeMs, () => {
     // One given up gets a fresh try, which ends in its say or in `gone`: it may hold claims to give back.
-    if (state.companion === "gone") companion?.retry();
-    else companion?.tell({ tell: "idle", due: true });
+    if (state.companion === "gone" && companion?.retry()) return;
+    // One that runs again but hasn't said a word yet is told like any other (RISA-4847).
+    companion?.tell({ tell: "idle", due: true });
   });
 
   const turns = turnsOf({ spec, state, save, log, onDraft: () => companion?.tell({ tell: "draft" }) });

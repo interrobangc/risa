@@ -8,7 +8,7 @@ import { AGENT_ROLES, ALL_HEADLESS_KINDS } from "../config/machine.ts";
 import * as door from "./door.ts";
 
 const HERE = import.meta.dirname;
-/** @type {{ door: string, imports: string[], exports: string[], temporary: Record<string, string> }} */
+/** @type {{ door: string, entries: string[], imports: string[], exports: string[], temporary: Record<string, string> }} */
 const seal = JSON.parse(readFileSync(join(HERE, "seal.json"), "utf8"));
 
 /** This folder's modules (paths from it), its own folders' too. */

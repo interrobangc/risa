@@ -10,10 +10,8 @@
 //   - isLive(record, proc, now): a record is live while it has no `ended`, its
 //     pid exists and that process started when the record says (within
 //     START_SLACK_MS), so a reused pid isn't taken for the session.
-//   - ancestorClaude(pid, table, name): walking parent pids up from PID, the
-//     first claude process (isClaudeProcess: its command, or its script for
-//     `bash <stub>`, is NAME, or, for a walk that only reads records, Claude Code's versioned binary):
-//     the calling shell's own claude, for a session started before the wrapper.
+//   - Which processes are an agent program's, and the calling shell's own, are the providers'
+//     door's to say (oursAbove, isOurs): here a session's name is read off session.sh's line.
 //   - endTarget(name, record, facts): the claude process `end <name>`
 //     may end (B-810): the record's pid only while it is a claude process of
 //     that session (under `session.sh <name>`, or running in the record's dir),
@@ -33,13 +31,8 @@
 //     puts the new pid in the record (RISA-4608).
 //   - liveState(record, opts) / recordLive(record, opts): whether a record's
 //     session runs now, by its pid or, for a headless record whose pid is
-//     gone, the daemon's row (RISA-3329): the reader status, `message --to`
+//     gone, its program's word (RISA-3329): the reader status, `message --to`
 //     and `messages --wait` share.
-//   - liveScan(dir, { table, claude }): the live claude pids whose working
-//     directory is DIR or under it, recorded or not, a background session's
-//     versioned claude among them (RISA-4463), and the unread ones, whose folder
-//     couldn't be read, from one lsof (cwdsOf, RISA-4588; landing/finish.ts).
-//     liveIn: its live pids alone (tidy).
 //
 // CLI (RISA_SESSIONS_DIR: the records' folder, default .loops/.sessions of
 // the main checkout):
@@ -124,19 +117,10 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
-import { CODEX, claudeName as hostClaudeName } from "../config/host.ts";
-import { adapterFor } from "../providers/door.ts";
-import type { AgentRow } from "../providers/door.ts";
-import {
-  cwdOf,
-  cwdsOf,
-  isGone,
-  processOf,
-  processProbe,
-  processTable,
-  processesOf,
-} from "../shared/processes.ts";
-import type { CwdsRead, Proc, ProcTable, ProcessState } from "../shared/processes.ts";
+import { adapterFor, isOurs, oursAbove } from "../providers/door.ts";
+import type { StateOpts } from "../providers/door.ts";
+import { cwdOf, isGone, processOf, processProbe, processTable, processesOf } from "../shared/processes.ts";
+import type { Proc, ProcTable, ProcessState } from "../shared/processes.ts";
 
 /** How far a process's start may be from the record's `started`. */
 export const START_SLACK_MS = 60_000;
@@ -194,59 +178,6 @@ export function isLive(
   return Math.abs(proc.startedMs - started) <= START_SLACK_MS;
 }
 
-/** Whether a ps command line runs NAME: as the command, or as the script of an interpreter. */
-export function runs(args: string, name: string): boolean {
-  const words = (args ?? "").trim().split(/\s+/).slice(0, 2);
-  return words.some((w) => basename(w) === name);
-}
-
-/**
- * Whether a ps command line is Claude Code's background service rather than a session: its
- * daemon (`claude daemon run`) or a session's terminal host (`claude bg-pty-host`). Ending one
- * takes down every background session it hosts (RISA-4249).
- */
-export function isClaudeService(args: string): boolean {
-  const words = (args ?? "").trim().split(/\s+/);
-  return words[1] === "daemon" || words.some((w) => w === "bg-pty-host" || w === "--bg-pty-host");
-}
-
-/**
- * Whether a ps command line is a claude process: one that runs NAME (runs), or, with BACKGROUND,
- * Claude Code's versioned binary (`…/claude/versions/<v> --resume …`: a background session's
- * claude, whose argv[0] names no `claude`, RISA-4366). The one test the ancestor walks share.
- * Without BACKGROUND that binary isn't one: a walk whose answer gets signalled (end, rotate's
- * ancestor) never finds it, as a TERM to it took the background daemon down (RISA-4249); a walk
- * that only reads records (caller: rotate --self, --brief-path, bye, the asks) passes it.
- */
-export function isClaudeProcess(args: string, name: string, background = false): boolean {
-  if (runs(args, name)) return true;
-  const first = (args ?? "").trim().split(/\s+/)[0] ?? "";
-  return background && /(?:^|\/)claude\/versions\/[^/]+$/.test(first);
-}
-
-/**
- * The first claude above PID (where the walk starts, not itself a candidate) in TABLE, every
- * process (isClaudeProcess, BACKGROUND as there). The walk ends, with none, at Claude Code's
- * background service (isClaudeService): above it nothing is the calling shell's session (RISA-4249).
- */
-export function ancestorClaude(
-  pid: number,
-  table: ProcTable,
-  name: string,
-  { background = false }: { background?: boolean } = {},
-): number | null {
-  const seen = new Set<number>();
-  let p = table.get(pid)?.ppid;
-  while (p && p > 1 && !seen.has(p)) {
-    seen.add(p);
-    const row = table.get(p);
-    if (!row || isClaudeService(row.args)) return null;
-    if (isClaudeProcess(row.args, name, background)) return p;
-    p = row.ppid;
-  }
-  return null;
-}
-
 /** The session name a `session.sh <name> …` command line runs (as the command or bash's script), or null. */
 export function wrapperName(args: string): string | null {
   const words = (args ?? "").trim().split(/\s+/);
@@ -264,7 +195,7 @@ export function wrapperName(args: string): string | null {
  * The name of the session.sh nearest above PID, or null when there is none or
  * another claude comes first (PID is then a process inside some session, not its claude).
  */
-export function wrappedAs(pid: number, table: ProcTable, claude: string): string | null {
+export function wrappedAs(pid: number, table: ProcTable, env?: NodeJS.ProcessEnv): string | null {
   const seen = new Set<number>();
   let p = table.get(pid)?.ppid;
   while (p && p > 1 && !seen.has(p)) {
@@ -273,7 +204,7 @@ export function wrappedAs(pid: number, table: ProcTable, claude: string): string
     if (!row) return null;
     const w = wrapperName(row.args);
     if (w) return w;
-    if (isClaudeProcess(row.args, claude, true)) return null;
+    if (isOurs(row.args, { env, background: true })) return null;
     p = row.ppid;
   }
   return null;
@@ -306,35 +237,36 @@ export function endTarget(
   {
     live,
     table,
-    claude,
+    env,
     cwdOf,
     caller = null,
     twins = false,
   }: {
     live: boolean;
     table: ProcTable;
-    claude: string;
+    /** Where the program's command is looked up. */
+    env?: NodeJS.ProcessEnv;
     cwdOf: (pid: number) => string | null;
     caller?: number | null;
     twins?: boolean;
   },
 ): { pid: number; how: "record" | "reopened"; twins?: number[] } | { ended: true } | { refuse: string } {
   const dir = record?.dir;
-  const isClaude = (pid: number) => isClaudeProcess(table.get(pid)?.args ?? "", claude);
+  const isClaude = (pid: number) => isOurs(table.get(pid)?.args ?? "", { env });
   const inDir = (pid: number) => !!dir && cwdOf(pid) === dir;
   const ofSession = (pid: number) =>
-    isClaude(pid) && (pid === caller || wrappedAs(pid, table, claude) === name || inDir(pid));
+    isClaude(pid) && (pid === caller || wrappedAs(pid, table, env) === name || inDir(pid));
   const pid = record?.pid ?? 0;
   if (record?.plain) {
     if (!live) return { ended: true };
-    if (wrappedAs(pid, table, claude) === name || inDir(pid)) return { pid, how: "record" };
+    if (wrappedAs(pid, table, env) === name || inDir(pid)) return { pid, how: "record" };
     return {
       refuse: `pid ${pid} in ${name}'s record is neither under session.sh ${name} nor in ${dir ?? "its record's dir"}: refusing to end it`,
     };
   }
   const recordOk = live && pid > 0 && ofSession(pid);
   const wrapped = [...table.keys()].filter(
-    (p) => isClaude(p) && wrappedAs(p, table, claude) === name && (!dir || inDir(p)),
+    (p) => isClaude(p) && wrappedAs(p, table, env) === name && (!dir || inDir(p)),
   );
   const others = wrapped.filter((p) => p !== pid);
   if (recordOk && !others.length) return { pid, how: "record" };
@@ -497,141 +429,48 @@ export function retakeRecord(
   name: string,
   record: SessionRecord,
   sessionId: unknown,
-  ownPid = () => ancestorClaude(process.pid, processTable(), claudeName(), { background: true }),
+  ownPid = () => oursAbove(process.pid, processTable(), { background: true }),
 ): number | undefined {
   const old = record.pid;
-  if (!old || record.ended || record.bye || record.rotating || !isHeadless(record) || record.cli === CODEX)
-    return old;
+  if (!old || record.ended || record.bye || record.rotating || !isHosted(record)) return old;
   if (!sessionId || record.sessionId !== sessionId || !isGone(old)) return old;
   const pid = ownPid();
   if (!pid || pid === old) return old;
   return writeRecord(dir, name, takenBy(pid), { ifPid: old }) ? pid : old;
 }
 
-/** The pids of TABLE's claude sessions: a background one's versioned claude counts, Claude Code's own services don't. */
-export const claudePids = (table: ProcTable, claude: string): number[] =>
-  [...table]
-    .filter(([, p]) => isClaudeProcess(p.args, claude, true) && !isClaudeService(p.args))
-    .map(([pid]) => pid);
-
-/**
- * The live claude processes working in DIR (a real path; their cwd is DIR or under it), by pid, and
- * UNREAD, those whose folder couldn't be read: they may work in DIR, so a caller removes nothing on
- * them. One read (cwdsOf) serves every claude (RISA-4588).
- * A background session's versioned claude counts (isClaudeProcess with BACKGROUND, RISA-4463): its
- * readers (finish's unrecorded claude, tidy's claudes) only report it, never signal it. Claude
- * Code's own daemon and terminal host (isClaudeService) are no session: never counted (RISA-4491).
- */
-export function liveScan(
-  dir: string,
-  { table, claude, read = cwdsOf }: { table: ProcTable; claude: string; read?: CwdsRead },
-): { live: number[]; unread: number[] } {
-  const root = dir.replace(/\/+$/, "");
-  const out: { live: number[]; unread: number[] } = { live: [], unread: [] };
-  if (!root) return out;
-  for (const [pid, cwd] of read(claudePids(table, claude))) {
-    if (cwd === null) out.unread.push(pid);
-    else if (cwd === root || cwd.startsWith(`${root}/`)) out.live.push(pid);
-  }
-  return out;
-}
-
-/** liveScan's live pids alone, for a caller that only lists them. CWDOF: a stand-in, asked per pid. */
-export function liveIn(
-  dir: string,
-  { table, cwdOf, claude }: { table: ProcTable; cwdOf?: (pid: number) => string | null; claude: string },
-): number[] {
-  const read = cwdOf && ((pids: number[]) => new Map(pids.map((pid) => [pid, cwdOf(pid)])));
-  return liveScan(dir, { table, claude, read }).live;
-}
-
-// Claude Code's daemon (RISA-3329): the Claude adapter runs its commands and keeps its rows a pass;
-// daemonPid here is liveState's read of them (headless.ts imports this file, not the reverse).
-
 /** Whether RECORD is a headless session's (session.sh --headless writes the string "true"). Pure. */
 export const isHeadless = (record: Record<string, any> | null | undefined): boolean =>
   record?.headless === true || record?.headless === "true";
 
-/**
- * Where Claude Code's daemon runs RECORD's background session now (RISA-3321): the daemon
- * restarts its sessions under new pids (a daemon restart resumes each), so a live headless
- * session's record may name a pid long gone. `live` with the pid of the `agents --json` row
- * of its bgId (else its sessionId), run under the record's configDir; `gone` for a record
- * that isn't headless or has no bgId, or no such row; `unknown` when the call fails or
- * doesn't parse. ROWS runs the call (tests): the parsed output, or throws; by default
- * the adapter's `rows`, whose one call per config folder serves a whole pass over the
- * records, each fresh read's rows of a gone pid made pidless (runningRows).
- * SINCE (a Date.now() time) refuses a kept read made before it: liveState's second, fresh read
- * (RISA-3341).
- */
-export function daemonPid(
-  record: Record<string, any> | null | undefined,
-  {
-    rows,
-    since,
-  }: { rows?: (env: NodeJS.ProcessEnv, since?: number, pass?: number) => unknown; since?: number } = {},
-): DaemonState {
-  if (!isHeadless(record) || !record?.bgId) return { state: "gone" };
-  const s = adapterFor(record).state(record, { since, pass: passOf.get(record), rows, filter: runningRows });
-  return s.state === "live" ? { state: "live", pid: s.pid } : s;
-}
+/** Whether RECORD is a background session of its program's own service, which may move it to another process. */
+export const isHosted = (record: SessionRecord): boolean =>
+  isHeadless(record) && adapterFor(record).can.hosted;
 
 /** When readRecords read each record it gave: the start of that record's pass. */
 const passOf = new WeakMap<object, number>();
 
-/**
- * The SINCE that a read deciding RECORD has no row must meet (RISA-3341, RISA-3500): its pass's
- * start, so one read made after the records were read serves every dead one of them; now for a
- * record read alone.
- */
-export const freshSince = (record: object | null | undefined): number =>
-  (record && passOf.get(record)) ?? Date.now();
-
-/**
- * ROWS with no pid on those whose process is gone now, by one ps: such a row can't make a later
- * record of the pass ask again, while a pid that goes after the read still does. As given when ps fails.
- */
-function runningRows(rows: unknown): unknown {
-  if (!Array.isArray(rows)) return rows;
-  const procs = processesOf(rows.map((r: AgentRow | null | undefined) => r?.pid as number));
-  if (!procs) return rows;
-  return rows.map((r: AgentRow | null | undefined) =>
-    r?.pid && !procs.has(r.pid) ? { ...r, pid: undefined } : r,
-  );
-}
-
 export type LiveState =
   { state: "live"; pid: number; startedMs: number } | { state: "dead" } | { state: "unknown"; cause: string };
 
-/** The daemon's answer for a record: the pid it runs it under, none, or a failed read. */
-type DaemonState = { state: "live"; pid: number } | { state: "gone" } | { state: "unknown"; cause: string };
-
-/** liveState's options: NOW, STARTLESS, and PROBE and DAEMON standing in for ps and the daemon (tests). */
-type LiveOpts = {
+/** liveState's options: NOW, STARTLESS, and PROBE and DAEMON standing in for ps and one read of the program's service (tests). */
+export type LiveOpts = {
   now?: number;
   startless?: boolean;
   probe?: (pid: number, now: number) => ProcessState;
-  daemon?: (record: any, opts?: { since?: number }) => DaemonState;
+  daemon?: StateOpts["read"];
 };
 
 /**
  * Whether RECORD's session runs now, the one reader for every caller that probes (RISA-3329).
  * A record is live by isLive on its pid's process; with STARTLESS, a record with no `started`
- * is live while its pid runs. A headless record with a bgId whose pid runs is dead when the
- * daemon has no row of it, on a second, fresh read too (RISA-3458): a session the daemon dropped
- * can leave its pid running under a child that outlived it; a failed read keeps the pid's answer.
- * A headless record (headless.ts isHeadless) whose pid is gone
- * asks Claude Code's daemon (headless.ts daemonPid): a daemon restart resumes its sessions
- * under new pids, so a running pid in the daemon's row keeps it live, returned with that
- * pid's start (a caller may read it again with that pid). No row: dead, but only on a fresh
- * read: the daemon's rows are kept a moment (daemonPid), and a session it moved twice within
- * that time has a kept row naming a pid already gone, so a kept read without a running pid is
- * read once more past the keep (RISA-3341): a row naming a gone pid asks for a read made from
- * now on, no row for one made since RECORD's pass began (freshSince), so a pass over many dead
- * records makes one call, not one each (RISA-3500). A ps or daemon call that fails is `unknown` with
- * its cause, never dead. An ended record is never probed. PROBE and DAEMON stand in for ps
- * and the daemon (tests); DAEMON's second argument, `{ since }`, asks for a read made since then.
- * A headless Codex record (cli codex) has no daemon: it is live by its pid and start alone.
+ * is live while its pid runs. A record its program's service runs (isHosted) is the program's to
+ * say (its adapter's `state`): one whose pid runs is dead when the service has dropped it
+ * (RISA-3458), and one whose pid is gone lives on under the pid the service moved it to, returned with
+ * that pid's start (a caller may read it again with that pid). The records of one readRecords
+ * share one read of the service. A ps or a read of the service that fails is `unknown` with its cause,
+ * never dead; for a running pid it keeps the pid's answer. An ended record is never probed. A
+ * program with no service is judged by the record's pid and start alone.
  */
 export function liveState(
   record: SessionRecord | null | undefined,
@@ -640,37 +479,22 @@ export function liveState(
   if (!record || record.ended || !record.pid) return { state: "dead" };
   const p = probe(record.pid, now);
   if (p.state === "unknown") return p;
-  const ask = daemon ?? daemonPid;
-  if (record.cli === CODEX)
-    return p.state === "running" && isLive(record, p.proc, now)
-      ? { state: "live", pid: record.pid, startedMs: p.proc.startedMs }
-      : { state: "dead" };
-  if (p.state === "running" && ((startless && !record.started) || isLive(record, p.proc, now))) {
-    // A husk (RISA-3458): the daemon dropped the session, its pid kept by a child it left.
-    if (
-      isHeadless(record) &&
-      record.bgId &&
-      ask(record).state === "gone" &&
-      ask(record, { since: freshSince(record) }).state === "gone"
-    )
-      return { state: "dead" };
-    return { state: "live", pid: record.pid, startedMs: p.proc.startedMs };
-  }
-  if (!isHeadless(record)) return { state: "dead" };
-  // A read this call makes itself is fresh, so the second one reads again only past a kept read.
-  const start = Date.now();
-  let row = ask(record);
-  for (let again = true; ; again = false) {
-    if (row.state === "unknown") return row;
-    if (row.state === "live") {
-      const q = probe(row.pid, now);
-      if (q.state === "unknown") return q;
-      if (q.state === "running") return { state: "live", pid: row.pid, startedMs: q.proc.startedMs };
-    }
-    if (!again) break;
-    row = ask(record, { since: row.state === "live" ? start : Math.min(start, freshSince(record)) });
-  }
-  return { state: "dead" };
+  const adapter = adapterFor(record);
+  const proc = p.state === "running" ? p.proc : null;
+  const held = !!proc && ((adapter.can.hosted && startless && !record.started) || isLive(record, proc, now));
+  const own: LiveState = held
+    ? { state: "live", pid: record.pid, startedMs: proc.startedMs }
+    : { state: "dead" };
+  if (!isHosted(record)) return own;
+  const s = adapter.state(record, {
+    pass: passOf.get(record),
+    held,
+    probe: (pid) => probe(pid, now),
+    read: daemon,
+  });
+  if (held) return s.state === "gone" ? { state: "dead" } : own;
+  if (s.state === "live") return { state: "live", pid: s.pid, startedMs: s.startedMs as number };
+  return s.state === "unknown" ? s : { state: "dead" };
 }
 
 /**
@@ -733,9 +557,6 @@ export function passProbe(
     return proc ? { state: "running", proc } : { state: "gone" };
   };
 }
-
-/** The name claude's processes show (the host layer's). */
-export const claudeName = () => hostClaudeName();
 
 /** The records' folder of the checkout whose main worktree is MAIN. */
 export const sessionsDirOf = (main: string): string => join(main, ".loops", ".sessions");
@@ -1029,7 +850,7 @@ export function releasePending(dir: string, name: string, pid: number): boolean 
   }
 }
 
-/** Every record in DIR, by name: one pass, whose records share one daemon read (freshSince). */
+/** Every record in DIR, by name: one pass, whose records share one read of their program's service. */
 export function readRecords(dir: string): { name: string; record: SessionRecord }[] {
   if (!existsSync(dir)) return [];
   const found: { name: string; record: SessionRecord }[] = readdirSync(dir)
@@ -1146,7 +967,7 @@ export function liveRecord(dir: string, name: string): SessionRecord | null {
 export function callerRecord(
   dir: string,
 ): { name: string; record: SessionRecord; pid: number } | { refuse: string } {
-  const p = ancestorClaude(process.pid, processTable(), claudeName(), { background: true });
+  const p = oursAbove(process.pid, processTable(), { background: true });
   if (!p) return { refuse: "this shell isn't under a claude process" };
   const proc = processOf(p);
   const records = readRecords(dir);
@@ -1171,7 +992,7 @@ if (isMain(import.meta.url)) {
   }) as (msg: string, code?: number) => never;
   try {
     const dir = defaultDir();
-    const ancestor = (from: number) => ancestorClaude(from, processTable(), claudeName());
+    const ancestor = (from: number) => oursAbove(from, processTable());
     switch (cmd) {
       case "set": {
         const [name, ...rest] = args;
@@ -1275,9 +1096,8 @@ if (isMain(import.meta.url)) {
         const t = endTarget(name as string, r, {
           live,
           table,
-          claude: claudeName(),
           cwdOf,
-          caller: ancestorClaude(process.pid, table, claudeName()),
+          caller: oursAbove(process.pid, table),
           twins,
         });
         if ("ended" in t) fail("", 4);

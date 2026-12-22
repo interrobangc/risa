@@ -10,7 +10,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { adapterFor, launchFiles } from "../providers/door.ts";
+import { adapterFor } from "../providers/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import type { SessionRecord } from "./sessions.ts";
 
@@ -40,15 +40,14 @@ export function reportGoneCompanion(
   if (!record.headless || !record.pid || !event || !EVENTS.has(event)) return false;
   try {
     const dir = join(sessions, ".headless");
-    const files = launchFiles(dir, name);
-    // Its launch wrote none: a program run with no driver has no companion to lose.
-    if (!existsSync(files.specFile)) return false;
+    const adapter = adapterFor(record);
+    if (!adapter.can.companion) return false;
     const mark = join(dir, `${name}.companion-gone`);
     if (marked(mark, record.pid)) return false;
-    const now = adapterFor(record).state({ ...record, specFile: files.specFile });
-    if (now.state !== "live" || now.companion !== "gone") return false;
+    const now = adapter.state({ ...record, name, files: dir });
+    if (now.state !== "live" || now.companion !== "gone" || !now.log) return false;
     writeFileSync(mark, `${record.pid} trying\n`);
-    const args = [fileURLToPath(import.meta.url), name, String(record.pid), mark, files.log];
+    const args = [fileURLToPath(import.meta.url), name, String(record.pid), mark, now.log];
     const child = spawn(process.execPath, args, { env, stdio: "ignore", detached: true });
     child.on("error", () => {}); // no pid, said below
     child.unref();

@@ -26,7 +26,7 @@ import {
 import { URGENT_TOPIC, claimedBy } from "./urgent-hotfix.ts";
 import { readGoes, waveMinOf } from "./wave-min.ts";
 import { readLoadGate } from "../queueing/door.ts";
-import { claudeName } from "../config/host.ts";
+import { isOurs, isService } from "../providers/door.ts";
 import { isHeadless } from "../sessions/headless.ts";
 import "../config/config-or-exit.ts";
 import { readBacklog, tickRead } from "../../backlog/door.ts";
@@ -37,8 +37,6 @@ import {
   pendingPid,
   readRecord,
   readRecords,
-  isClaudeProcess,
-  isClaudeService,
   wrappedAs,
   writeRecord,
 } from "../sessions/sessions.ts";
@@ -92,8 +90,8 @@ export const staleProcesses = (processes: () => ProcessTable) =>
  * worktrees within), so another project's session of the same name is never ended
  * (RISA-1506). One running a call (landing/finish.ts idleOf) is `busy`: never ended mid-call, the
  * launch waits a tick. The scan's ends are signalled, so it never takes a background session's
- * versioned claude (isClaudeProcess without BACKGROUND, RISA-4249), nor Claude Code's own service
- * (isClaudeService, RISA-4491); a live record's own pid, such a
+ * claude (isOurs without `background`, RISA-4249), nor the program's own service
+ * (isService, RISA-4491); a live record's own pid, such a
  * claude included, is taken by the record (a headless one through `headless.ts stop`, RISA-4463). Pure.
  */
 export function supersededOf(
@@ -102,7 +100,7 @@ export function supersededOf(
     record,
     live,
     table,
-    claude,
+    env,
     cwdOf,
     main,
     heartbeats,
@@ -110,7 +108,8 @@ export function supersededOf(
     record: Record<string, any> | null;
     live: boolean;
     table: Map<number, { ppid: number; args: string }>;
-    claude: string;
+    /** Where the program's command is looked up. */
+    env?: NodeJS.ProcessEnv;
     cwdOf: (pid: number) => string | null;
     main: string;
     heartbeats: { session: string; pid: number; running?: Record<string, { tool?: string }> }[];
@@ -128,9 +127,9 @@ export function supersededOf(
   };
   for (const pid of table.keys())
     if (
-      isClaudeProcess(table.get(pid)?.args ?? "", claude) &&
-      !isClaudeService(table.get(pid)?.args ?? "") &&
-      wrappedAs(pid, table, claude) === session &&
+      isOurs(table.get(pid)?.args ?? "", { env }) &&
+      !isService(table.get(pid)?.args ?? "") &&
+      wrappedAs(pid, table, env) === session &&
       ours(pid)
     )
       pids.add(pid);
@@ -182,7 +181,7 @@ export function endSuperseded(
     record,
     live,
     table,
-    claude: claudeName(env),
+    env,
     cwdOf,
     main,
     heartbeats,

@@ -18,18 +18,10 @@
 // right before it: sessions.ts target (the pid is the session's claude), sessions.ts live.
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { oursAbove } from "../providers/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { processTable } from "../shared/processes.ts";
-import {
-  ancestorClaude,
-  callerRecord,
-  claudeName,
-  defaultDir,
-  isHeadless,
-  liveRecord,
-  readRecord,
-  writeRecord,
-} from "./sessions.ts";
+import { callerRecord, defaultDir, isHeadless, liveRecord, readRecord, writeRecord } from "./sessions.ts";
 import type { SessionRecord } from "./sessions.ts";
 
 type Facts = { found: string; name: string; pid: number | null; headless: boolean };
@@ -95,7 +87,7 @@ async function named(main: string, name: string, twins: boolean): Promise<Facts>
   const record = quiet(() => readRecord(dir, name));
   if (!record) return { found: "", name, pid: null, headless: false };
   if (!twins) {
-    const own = quiet(() => ancestorClaude(process.pid, processTable(), claudeName()));
+    const own = quiet(() => oursAbove(process.pid, processTable()));
     if (own && own === record.pid) await markSelf(main, dir, name);
   }
   return { found: "1", name, pid: null, headless: isHeadless(record) };
@@ -111,7 +103,7 @@ async function own(main: string, session: string): Promise<Facts> {
   }
   let pid: number | null = null;
   try {
-    pid = ancestorClaude(process.pid, processTable(), claudeName());
+    pid = oursAbove(process.pid, processTable());
   } catch (e) {
     console.error(e instanceof Error ? e.message : String(e));
   }

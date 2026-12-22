@@ -22,12 +22,10 @@ import { namesOf } from "../prompts/flavor.ts";
 import { displayName } from "./session-names.ts";
 import { parseEtime, processOf, processProbe, processesOf } from "../shared/processes.ts";
 import {
-  ancestorClaude,
   claimPending,
   endTarget,
   isLive,
   liveDirRefusal,
-  liveIn,
   parseFields,
   pendingPid,
   processLookup,
@@ -35,14 +33,12 @@ import {
   readRecord,
   readRecords,
   releasePending,
-  runs,
   START_SLACK_MS,
   wrappedAs,
   wrapperName,
   writeRecord,
 } from "./sessions.ts";
 import "../test-support/config-fixture.mjs";
-import { supersededOf } from "../dispatch/facts.ts";
 
 /** session.sh's --settings: one line of JSON, with what a managed session drops (host.ts dropsFor, RISA-1323). */
 const SETTINGS = expect.stringMatching(/^\{.*"disableClaudeAiConnectors":true.*\}$/);
@@ -205,92 +201,6 @@ describe("the pure part", () => {
     }
   });
 
-  it("finds the nearest ancestor running claude, as a command or an interpreter's script", () => {
-    expect(runs("/Users/x/.local/bin/claude --remote-control prd-t", "claude")).toBe(true);
-    expect(runs("bash /tmp/bin/claude-stub --remote-control prd-t", "claude-stub")).toBe(true);
-    expect(runs("node /x/vitest.mjs claude", "claude")).toBe(false);
-    const table = new Map([
-      [100, { ppid: 1, args: "/sbin/launchd-ish" }],
-      [200, { ppid: 100, args: "/usr/local/bin/claude --continue" }],
-      [300, { ppid: 200, args: "/bin/zsh -c pnpm prd end" }],
-      [400, { ppid: 300, args: "bash loops/end-session.sh" }],
-      [500, { ppid: 400, args: "node sessions.ts self" }],
-    ]);
-    expect(ancestorClaude(500, table, "claude")).toBe(200);
-    // The starting process itself isn't a candidate; nothing above 200 runs claude.
-    expect(ancestorClaude(200, table, "claude")).toBeNull();
-    expect(ancestorClaude(500, table, "claude-stub")).toBeNull();
-    // Claude Code's background service is never a session: the walk ends there (RISA-4249).
-    const bg = new Map([
-      [10, { ppid: 1, args: "/Users/x/.local/bin/claude daemon run --origin transient" }],
-      [20, { ppid: 10, args: "claude bg-pty-host --bg-pty-host /x/pty.sock 200 50 -- /x/claude" }],
-      [30, { ppid: 20, args: "claude bg-spare --bg-spare /x/claim.sock" }],
-      [40, { ppid: 30, args: "/bin/bash -c risa end" }],
-      [50, { ppid: 20, args: "/Users/x/.local/share/claude/versions/2.1.351 --resume s" }],
-      [60, { ppid: 50, args: "/bin/bash -c risa end" }],
-    ]);
-    expect(ancestorClaude(40, bg, "claude")).toBe(30);
-    expect(ancestorClaude(60, bg, "claude")).toBeNull();
-    expect(ancestorClaude(20, bg, "claude")).toBeNull();
-    // A loop in the table ends the walk.
-    expect(
-      ancestorClaude(
-        2,
-        new Map([
-          [2, { ppid: 3, args: "a" }],
-          [3, { ppid: 2, args: "b" }],
-        ]),
-        "c",
-      ),
-    ).toBeNull();
-  });
-
-  it("counts a background session's versioned claude live in liveIn and the dispatch facts, never another process (RISA-4463)", () => {
-    // Pid 50: a claude --bg session (the daemon's versioned binary); pid 51: a plain process at work there.
-    const versioned = "/Users/x/.local/share/claude/versions/2.1.351 --resume s";
-    const table = (args) =>
-      new Map([
-        [10, { ppid: 1, args: "/Users/x/.local/bin/claude daemon run --origin transient" }],
-        [20, { ppid: 10, args: "claude bg-pty-host --bg-pty-host /x/pty.sock 200 50 -- /x/claude" }],
-        [50, { ppid: 20, args }],
-        [51, { ppid: 50, args: "node /x/vitest.mjs" }],
-      ]);
-    const cwdOf = (pid) => (pid >= 50 ? "/x/.loops/a" : "/Users/x");
-    expect(liveIn("/x/.loops/a", { table: table(versioned), cwdOf, claude: "claude" })).toEqual([50]);
-    expect(liveIn("/x/.loops/a", { table: table("node /x/server.mjs"), cwdOf, claude: "claude" })).toEqual(
-      [],
-    );
-    const facts = (args, record) => ({
-      record,
-      live: !!record,
-      table: table(args),
-      claude: "claude",
-      cwdOf,
-      main: "/x",
-      heartbeats: [],
-    });
-    // A live headless record of it is ended through the record (headless stop, never a signal).
-    expect(supersededOf("prd-a", facts(versioned, { pid: 50, headless: true }))).toEqual({
-      end: [{ pid: 50, headless: true }],
-      busy: [],
-    });
-    // The scan's ends are signalled: it never takes the versioned binary, nor a plain process (RISA-4249).
-    expect(supersededOf("prd-a", facts(versioned, null))).toEqual({ end: [], busy: [] });
-    expect(supersededOf("prd-a", facts("node /x/server.mjs", null))).toEqual({ end: [], busy: [] });
-  });
-
-  it("never counts Claude Code's daemon or terminal host live in liveIn, a resumed session there still (RISA-4491)", () => {
-    const table = new Map([
-      [10, { ppid: 1, args: "/Users/x/.local/bin/claude daemon run --origin transient" }],
-      [20, { ppid: 10, args: "claude bg-pty-host --bg-pty-host /x/pty.sock 200 50 -- /x/claude" }],
-      [30, { ppid: 1, args: "claude --resume s" }],
-    ]);
-    const all = () => "/x/.loops/a";
-    const services = new Map([...table].filter(([pid]) => pid !== 30));
-    expect(liveIn("/x/.loops/a", { table: services, cwdOf: all, claude: "claude" })).toEqual([]);
-    expect(liveIn("/x/.loops/a", { table, cwdOf: all, claude: "claude" })).toEqual([30]);
-  });
-
   it("merges fields into a record and removes empty ones", () => {
     const dir = testTempDir("sessions-unit-");
     expect(
@@ -374,6 +284,7 @@ describe("the pure part", () => {
 });
 
 describe("which process pnpm prd end ends (B-810)", () => {
+  const STUB = { RISA_CLAUDE_BIN: "claude-stub" };
   // 10: launchd-ish; 20: session.sh prd-t; 21: its claude; 22: a shell in it; 23: a claude under that shell;
   // 30: session.sh prd-t (a reopen); 31: its claude; 40: a stray claude; 50: sleep.
   const table = new Map([
@@ -391,7 +302,7 @@ describe("which process pnpm prd end ends (B-810)", () => {
   const facts = (/** @type {number[]} */ drop = [], live = true, cwd = cwds) => ({
     live,
     table: new Map([...table].filter(([p]) => !drop.includes(p))),
-    claude: "claude-stub",
+    env: STUB,
     cwdOf: (/** @type {number} */ p) => /** @type {Record<number, string>} */ (cwd)[p] ?? null,
   });
   const rec = (pid) => ({ pid, dir: "/w", started: "2026-11-26T00:00:00Z" });
@@ -400,10 +311,10 @@ describe("which process pnpm prd end ends (B-810)", () => {
     expect(wrapperName("bash /r/loops/sessions/session.sh prd-t -- x")).toBe("prd-t");
     expect(wrapperName("/r/loops/sessions/session.sh plan-v")).toBe("plan-v");
     expect(wrapperName("claude-stub session.sh prd-t")).toBeNull();
-    expect(wrappedAs(21, table, "claude-stub")).toBe("prd-t");
+    expect(wrappedAs(21, table, STUB)).toBe("prd-t");
     // A claude inside a session's shell isn't that session's claude.
-    expect(wrappedAs(23, table, "claude-stub")).toBeNull();
-    expect(wrappedAs(40, table, "claude-stub")).toBeNull();
+    expect(wrappedAs(23, table, STUB)).toBeNull();
+    expect(wrappedAs(40, table, STUB)).toBeNull();
   });
 
   it("ends the record's pid when it is the session's claude", () => {

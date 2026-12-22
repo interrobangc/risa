@@ -67,8 +67,8 @@ export interface Companion {
   /** Starts it; what is told before then is told at its start, where it still matters. */
   start(): void;
   tell(t: Exclude<DriverTell, { tell: "hello" | "taken" | "refused" }>): void;
-  /** Starts one given up once more: `back` once it says a word, else `gone` again. */
-  retry(): void;
+  /** Starts one given up once more: `back` once it says a word, else `gone` again. False, starting none, when one runs or is about to. */
+  retry(): boolean;
   /** Closes its stdin: it ends by itself. */
   end(): void;
 }
@@ -213,7 +213,9 @@ export function companionOf(opts: CompanionOpts): Companion {
       write(t);
     },
     retry() {
-      if (!child && !timer) start();
+      if (child || timer) return false;
+      start();
+      return true;
     },
     end() {
       ended = true;

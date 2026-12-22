@@ -34,7 +34,7 @@ import {
 import { codexHooks } from "../codex/hooks.ts";
 import { processOf, sleep, startOf, terminateTree, waitDeadline } from "../../shared/processes.ts";
 import { Refusal } from "../adapter.ts";
-import type { Adapter, Launched, RunnerRecord } from "../adapter.ts";
+import type { Adapter, LaunchFound, Launched, LeftLaunch, RunnerRecord } from "../adapter.ts";
 
 /** What the caller still builds for a Codex launch (`Launch.built`): its hooks' commands, its driver's companion, and the variables a replacement driver has to be given again. */
 export type CodexBuilt = {
@@ -170,14 +170,42 @@ function askDriver(
 /** Whether PID runs and isn't a zombie: a driver this process started and lost stays one. */
 const running = (pid: number): boolean => processOf(pid) !== null;
 
+/** The files RECORD's launch wrote, by the name and the folder the caller adds; null without them. */
+const filesOf = ({ name, files }: RunnerRecord) => (name && files ? launchFiles(files, name) : null);
+
 /** The driver's spec in the file RECORD's launch wrote; throws a line saying why it can't be read. */
 function specOf(record: RunnerRecord): DriverSpec {
-  if (typeof record.specFile !== "string") throw new Error("no spec file named");
+  const file = filesOf(record)?.specFile;
+  if (!file) throw new Error("its launch's folder isn't named");
   try {
-    return JSON.parse(readFileSync(record.specFile, "utf8")) as DriverSpec;
+    return JSON.parse(readFileSync(file, "utf8")) as DriverSpec;
   } catch (e) {
-    throw new Error(`its spec ${record.specFile} can't be read: ${(e as Error)?.message ?? e}`, { cause: e });
+    throw new Error(`its spec ${file} can't be read: ${(e as Error)?.message ?? e}`, { cause: e });
   }
+}
+
+/** The driver a launch left running, whose command line names the spec the launch wrote. */
+function find({ name, files, table }: LeftLaunch): LaunchFound {
+  const { specFile, state } = launchFiles(files, name);
+  const pid = [...table].find(([, p]) => p.args.trim().endsWith(` ${specFile}`))?.[0];
+  if (!pid) return { state: "none" };
+  const proc = processOf(pid);
+  const thread = readDriverState(state);
+  if (!proc || thread?.pid !== pid || !thread.threadId)
+    return { state: "unknown", cause: `its Codex driver (pid ${pid}) has no thread yet` };
+  const spec = specOf({ name, files });
+  return {
+    state: "live",
+    pid,
+    fields: {
+      pid,
+      started: new Date(proc.startedMs).toISOString(),
+      sessionId: thread.threadId,
+      launchId: spec.env?.RISA_SESSION_ID,
+      cli: CODEX,
+      model: spec.model,
+    },
+  };
 }
 
 /**
@@ -255,6 +283,8 @@ export const adapter: Adapter = {
     skills: false,
     sandbox: true,
     ownUsage: true,
+    hosted: false,
+    companion: true,
   },
   /**
    * The spec written, the driver started detached in its own process group (its output to the
@@ -287,7 +317,8 @@ export const adapter: Adapter = {
     return startDriver(name, spec, specFile, env);
   },
   /** TEXT as `input` on the driver's socket: it steers a running turn or starts one on an idle thread. */
-  send(record, text, name = String(record.sessionId)) {
+  send(record, text) {
+    const name = record.name ?? String(record.sessionId);
     let spec: DriverSpec;
     try {
       spec = specOf(record);
@@ -307,7 +338,8 @@ export const adapter: Adapter = {
    * `launch` does, the log appended to. Whether the old one is dead is the
    * caller's to know (its pid and start), as a dead driver's pid may be another process's by now.
    */
-  resume(record, prompt, name = String(record.sessionId)) {
+  resume(record, prompt) {
+    const name = record.name ?? String(record.sessionId);
     if (!record.sessionId) throw new Refusal(`${name} has no Codex thread to resume`);
     let spec: DriverSpec;
     try {
@@ -325,10 +357,10 @@ export const adapter: Adapter = {
       prompt,
       companion: record.companion ?? spec.companion,
     };
-    return startDriver(name, next, record.specFile as string, env);
+    return startDriver(name, next, launchFiles(record.files as string, name).specFile, env);
   },
   /**
-   * `stop` on the driver's socket (the record's `specFile` names its spec), then its exit
+   * `stop` on the driver's socket (its spec names it), then its exit
    * waited for; past that, or with no socket, SIGTERM to its process tree and group. A stop that
    * fell back to the signal says why in `said`, ok or not: the turn may never have been interrupted.
    * The socket (read from the spec once) is removed only once the driver is confirmed gone; a
@@ -343,7 +375,7 @@ export const adapter: Adapter = {
       } catch (e) {
         return (e as Error).message;
       }
-      if (!socket) return `its spec ${record.specFile} names no socket`;
+      if (!socket) return `its spec ${filesOf(record)?.specFile} names no socket`;
       if (!existsSync(socket)) return `no socket at ${socket}`;
       const refused = askDriver(socket, { op: "stop" }, STOP_ANSWER_MS).error;
       if (refused) return refused;
@@ -369,15 +401,33 @@ export const adapter: Adapter = {
     return { ok: true, said: fell };
   },
   /**
-   * By the driver's pid alone (no daemon): live while it runs, a zombie gone (RISA-4091). With the
-   * record's `specFile`, whether its companion is gone too, by the driver's own state.
+   * By the driver's pid alone (no service): live while it runs, a zombie gone (RISA-4091). With the
+   * launch's folder named, whether its companion is gone too, by the driver's own state.
    */
   state(record) {
     if (!record?.pid || processOf(record.pid) === null) return { state: "gone" };
     const live = { state: "live" as const, pid: record.pid };
-    if (!record.specFile) return live;
+    const files = filesOf(record);
+    // Its launch wrote none: run with no driver, it has no companion to lose.
+    if (!files || !existsSync(files.specFile)) return live;
     const driver = readDriverState(specOf(record).state);
-    return driver?.pid === record.pid && driver.companion === "gone" ? { ...live, companion: "gone" } : live;
+    return driver?.pid === record.pid && driver.companion === "gone"
+      ? { ...live, companion: "gone", log: files.log }
+      : live;
+  },
+  /** None by its command line: a session is its driver, a node process judged by its pid and start. */
+  ours() {
+    return false;
+  },
+  service() {
+    return false;
+  },
+  find,
+  ownJob() {
+    return null;
+  },
+  stopJob(id) {
+    return { ok: false, said: `codex has no background session ${id}: it has no service` };
   },
   /** Nothing to remove: no list of its own keeps an ended one. */
   remove() {
@@ -385,9 +435,6 @@ export const adapter: Adapter = {
   },
   attachLine() {
     return null;
-  },
-  rows() {
-    return [];
   },
   /** `codex exec`, which writes its last message to a file. The hooks go in its arguments: no file is written. */
   oneShot({

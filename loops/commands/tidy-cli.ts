@@ -30,7 +30,7 @@
 // (an ended job older than its state's keep is safe: done 1 day; failed, stopped
 // and lost 3; this sets one for all; jobs/prune.ts). The landed topics come from landing/landed.ts and
 // landing/finish.ts (landedTopics, landedWithCode), the live claudes from `ps` and
-// each process's cwd (sessions.ts liveIn), the dispatcher from its lock; under
+// each process's cwd (the providers' sessionPids), the dispatcher from its lock; under
 // `inbox.planning`, the branches whose tree still carries plans/ files
 // (collectPlanningLeaks). The asks folder (RISA_ASKS_DIR, else the main checkout's
 // .loops/.asks) is sorted by clearableAsks, which reads no hub. The release folders
@@ -50,6 +50,7 @@ import {
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { oursIn, sessionPids } from "../providers/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { sweepMain } from "../sessions/tabs.ts";
 import { quarantineLines } from "../../ci/ci-lists.mjs";
@@ -59,10 +60,7 @@ import { landedWithCode } from "../landing/finish.ts";
 import { landedTopics } from "../landing/landed.ts";
 import { type CwdsRead, cwdsOf, processTable, unreadName } from "../shared/processes.ts";
 import {
-  claudeName,
-  claudePids,
   isHeadless,
-  liveIn,
   liveState,
   passProbe,
   isSessionName,
@@ -914,7 +912,6 @@ export function collectTidyFacts({
   base = collectFacts({ main, env, now }),
   table = undefined,
   readCwds = cwdsOf,
-  claude = undefined,
 }: {
   main?: string;
   env?: NodeJS.ProcessEnv;
@@ -924,7 +921,6 @@ export function collectTidyFacts({
   base?: ReturnType<typeof collectFacts>;
   table?: Map<number, { ppid: number; args: string }>;
   readCwds?: CwdsRead;
-  claude?: string;
 } = {}) {
   const loops = join(main, ".loops");
   let procs: Map<number, { ppid: number; args: string }> | null = table ?? null;
@@ -934,11 +930,10 @@ export function collectTidyFacts({
     } catch {
       procs = null;
     }
-  const name = claude ?? claudeName();
   // The claudes' folders: from the lsof sweep above, then one more read for those it left out
   // (one started since, one it couldn't read, or all of them when it failed).
   const folders: Map<number, string | null> = new Map(processCwds(lsof)?.map((c) => [c.pid, c.cwd]));
-  const missed = procs ? claudePids(procs, name).filter((pid) => !folders.has(pid)) : [];
+  const missed = procs ? sessionPids(procs, env).filter((pid) => !folders.has(pid)) : [];
   const claudeCwds = missed.length ? readCwds(missed) : new Map<number, string | null>();
   for (const [pid, cwd] of claudeCwds) folders.set(pid, cwd);
   const { worktrees, cwds } = worktreeFacts({ main, base, env, lsof, claudes: claudeCwds, outstanding });
@@ -1118,6 +1113,7 @@ export function collectTidyFacts({
       const c = folders.get(pid);
       return c ? realOf(c) : null;
     };
+    const folderOf: CwdsRead = (pids) => new Map(pids.map((pid) => [pid, cwdFor(pid)]));
     for (const w of worktrees) {
       const topic = kinds.nameOf(w.branch, "prd") ?? kinds.sliceOf(w.branch)?.topic;
       if (!topic) continue;
@@ -1127,7 +1123,7 @@ export function collectTidyFacts({
       } catch {
         continue;
       }
-      for (const pid of liveIn(dir, { table: procs, cwdOf: cwdFor, claude: name }))
+      for (const pid of oursIn(dir, { table: procs, env, read: folderOf }).live)
         claudes.push({ topic, pid, worktree: w.name });
     }
   }

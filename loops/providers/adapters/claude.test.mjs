@@ -109,7 +109,7 @@ describe("the Claude adapter", () => {
   it("resumes with --bg --resume <sessionId> and the prompt alone, under the record's config folder", () => {
     const dir = configDir();
     const sessionId = "abcdef01-2345-4678-9abc-def012345678";
-    const fields = claude.resume({ sessionId, configDir: dir }, "wake up", "plan-T");
+    const fields = claude.resume({ name: "plan-T", sessionId, configDir: dir }, "wake up");
     expect(calls().find((c) => c.args[0] === "--bg")).toEqual({
       args: ["--bg", "--resume", sessionId, "wake up"],
       configDir: dir,
@@ -126,16 +126,13 @@ describe("the Claude adapter", () => {
   it("answers live with the row's pid and status, gone with no row, unknown when the call fails", () => {
     const dir = configDir();
     const { bgId, sessionId } = claude.launch(launchSpec(dir));
-    expect(claude.state({ bgId, sessionId, configDir: dir }, { since: Date.now() })).toEqual({
+    expect(claude.state({ bgId, sessionId, configDir: dir })).toMatchObject({
       state: "live",
       pid: sleeperPid,
       status: "idle",
       waitingFor: "input",
     });
-    claude.stop({ bgId, configDir: dir });
-    expect(claude.state({ bgId, sessionId, configDir: dir }, { since: Date.now() })).toEqual({
-      state: "gone",
-    });
+    expect(claude.state({ bgId, sessionId, configDir: configDir() })).toEqual({ state: "gone" });
     vi.stubEnv("STUB_AGENTS", "fail");
     const failed = claude.state({ bgId, configDir: configDir() });
     expect(failed.state).toBe("unknown");
@@ -146,22 +143,8 @@ describe("the Claude adapter", () => {
     const [a, b] = [configDir(), configDir()];
     const pass = Date.now();
     for (const dir of [a, a, b, a, b]) claude.state({ bgId: "d4c3b2a1", configDir: dir }, { pass });
-    claude.rows(a, { pass });
     const reads = calls().filter((c) => c.args[0] === "agents");
     expect(reads.map((c) => c.configDir).sort()).toEqual([a, b].sort());
-  });
-
-  it("keeps a filtered read apart from an unfiltered one of the same config folder (RISA-4090)", () => {
-    const dir = configDir();
-    const { bgId, sessionId } = claude.launch(launchSpec(dir));
-    const pass = Date.now();
-    // The gone-pid filter's stand-in: every row's pid reads gone.
-    const goneFilter = (rows) => rows.map((r) => ({ ...r, pid: undefined }));
-    expect(claude.rows(dir, { pass })[0].pid).toBe(sleeperPid);
-    expect(claude.rows(dir, { pass, filter: goneFilter })[0].pid).toBeUndefined();
-    expect(claude.state({ bgId, sessionId, configDir: dir }, { pass, filter: goneFilter })).toEqual({
-      state: "gone",
-    });
   });
 
   it("gives the attach line under the record's config folder", () => {

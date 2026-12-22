@@ -70,6 +70,7 @@ import { closeSync, existsSync, openSync, readFileSync, realpathSync } from "nod
 import { createRequire } from "node:module";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { oursAbove } from "../providers/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { awaitsAnswer, fromHere, listAsks } from "../asks/asks.ts";
 import { thisMachine } from "../store/live-backend.ts";
@@ -78,15 +79,7 @@ import { processTable } from "../shared/processes.ts";
 import { LEASE_KINDS } from "../checks/lease-kinds.ts";
 import { dropStale, letGo, listLeases } from "../queueing/door.ts";
 import type { Lease as HeldLease } from "../queueing/door.ts";
-import {
-  ancestorClaude,
-  claudeName,
-  defaultDir,
-  readRecords,
-  recordOfClaude,
-  takenBy,
-  writeRecord,
-} from "./sessions.ts";
+import { defaultDir, readRecords, recordOfClaude, takenBy, writeRecord } from "./sessions.ts";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
 
 /**
@@ -481,7 +474,7 @@ export async function gather({
       ? (git(top, "branch", "--show-current") ?? "")
       : "";
   const table = processTable();
-  const sessionPid = ancestorClaude(process.pid, table, claudeName(), { background: true });
+  const sessionPid = oursAbove(process.pid, table, { background: true });
   const sessionsDir = env.RISA_SESSIONS_DIR || join(loops, ".sessions");
   const rec = sessionPid
     ? recordOfClaude(sessionPid, readRecords(sessionsDir), { args: table.get(sessionPid)?.args ?? "", env })

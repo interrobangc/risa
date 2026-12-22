@@ -109,6 +109,7 @@
         "loops/sessions/context.ts",
         "loops/sessions/coordinator-live.ts",
         "loops/sessions/coordinator.ts",
+        "loops/sessions/end-own.sh",
         "loops/sessions/end-session.sh",
         "loops/sessions/headless.ts",
         "loops/sessions/heartbeat.ts",
