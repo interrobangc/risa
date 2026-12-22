@@ -33,7 +33,9 @@
 //      (with --docs, none of its files that aren't docs).
 // loops/checks/context-pairs.json is the exception to 1-3 where the head's copy
 // differs from the reviewed one only in its pairs' counts (no pair added or
-// removed): `pnpm contexts` judges those, so it carries, named (RISA-3672).
+// removed), or is the reviewed one's change and the trunk's added up, a pair added or
+// removed included (pairs-merge.ts, RISA-4819): `pnpm contexts` judges those, so it
+// carries, named (RISA-3672).
 // A merge that only gave the branch's own migration the next number, its SQL the same
 // bytes, is the other (renumbered.ts, RISA-4659): the migration's files leave 2 and 3, and the
 // line names both numbers; a code file of the PR that names the old number still refuses.
@@ -80,6 +82,7 @@ import { TABLE_FILE } from "../checks/test-table.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { DEFAULT_MIGRATIONS } from "./land-migrations.ts";
 import { numberOf, renumbered, type Rename } from "./renumbered.ts";
+import { PAIRS_FILE, pairsAddUp } from "./pairs-merge.ts";
 import { rebuildChangelog } from "./sync-changelog.ts";
 
 /** Codex's GitHub login (GraphQL's author.login; reactions add "[bot]"). */
@@ -581,7 +584,7 @@ export const CONTEXT_MAP = "docs/context-map.json";
  * Risa's allowed context pairs (context-report.ts's PAIRS_PATH, not imported, as CONTEXT_MAP isn't):
  * nearly every topic bumps a count there, which `pnpm contexts` judges (RISA-3672).
  */
-export const CONTEXT_PAIRS = "loops/checks/context-pairs.json";
+export const CONTEXT_PAIRS = PAIRS_FILE;
 
 /** A CONTEXT_PAIRS text without its counts, or null when it isn't one. */
 function pairsShape(text: string): string | null {
@@ -737,7 +740,7 @@ export function carryReport(
  * A file CODE says isn't code (the docs rule) may differ too, CHANGELOG.md apart (its
  * rebuild below): a conflict resolved only in docs is plain (RISA-3308); one resolved
  * in a code file still isn't. So may CONTEXT_PAIRS, where it differs from each side's
- * only in counts (countsOnly). So may the files SETTLED names, asked only when a file differs:
+ * only in counts (countsOnly) or is both sides' changes added up (addedUp). So may the files SETTLED names, asked only when a file differs:
  * a renumbered migration's (renumbered.ts).
  */
 function plainMerge(
@@ -750,6 +753,7 @@ function plainMerge(
   free: Set<string>,
   code: (file: string) => boolean,
   countsOnly: (from: string, to: string) => boolean,
+  addedUp: (ours: string, theirs: string, sha: string) => boolean,
   settled: (files: string[]) => Set<string>,
 ): boolean {
   let tree: string;
@@ -777,7 +781,10 @@ function plainMerge(
         file &&
         (code(file) || file === CHANGELOG) &&
         !free.has(file) &&
-        !(file === CONTEXT_PAIRS && countsOnly(ours, sha) && countsOnly(theirs, sha)) &&
+        !(
+          file === CONTEXT_PAIRS &&
+          ((countsOnly(ours, sha) && countsOnly(theirs, sha)) || addedUp(ours, theirs, sha))
+        ) &&
         !(lists.has(file) && blob(sha, file) === blob(theirs, file)),
     );
   if (!differ.length) return true;
@@ -906,6 +913,12 @@ function carryCheck(
     );
     return was !== null && was === now;
   };
+  /** CONTEXT_PAIRS at SHA is OURS's with what THEIRS changed since their merge base added up (pairs-merge.ts). */
+  const addedUp = (ours: string, theirs: string, sha: string): boolean => {
+    const text = (rev: string) => (blob(rev, CONTEXT_PAIRS) ? run(["show", `${rev}:${CONTEXT_PAIRS}`]) : "");
+    const base = git("merge-base", ours, theirs);
+    return pairsAddUp({ branch: text(ours), trunk: text(theirs), base: text(base) }, text(sha));
+  };
   const some = (files: string[]): string =>
     `${files[0]}${files.length > 1 ? ` and ${files.length - 1} more` : ""}`;
   try {
@@ -995,7 +1008,7 @@ function carryCheck(
       if (parents.length !== 2 || !ok("merge-base", "--is-ancestor", second, trunk))
         return refuse(`${short(sha)} isn't a merge of ${trunk}`);
       const settled = settle(sha, first, second);
-      if (!plainMerge(git, run, sha, first, second, listSet, free, code, countsOnly, settled))
+      if (!plainMerge(git, run, sha, first, second, listSet, free, code, countsOnly, addedUp, settled))
         return refuse(
           `${short(sha)} isn't a plain merge of ${trunk} (a conflict resolved, or changes added)`,
         );
@@ -1018,8 +1031,13 @@ function carryCheck(
     const madeByTrunk = new Set(
       ownWas.filter((f) => !nowSet.has(f) && blob(headSha, f) === blob(reviewedSha, f)),
     );
-    // A PR's context pairs whose counts alone moved since the review leave rules 2 and 3 (RISA-3672).
-    const bumped = own.has(CONTEXT_PAIRS) && countsOnly(reviewedSha, headSha);
+    // A PR's context pairs whose counts alone moved since the review, or that are the reviewed
+    // ones with the trunk's changes added up, leave rules 2 and 3 (RISA-3672, RISA-4819).
+    const bumped =
+      own.has(CONTEXT_PAIRS) &&
+      (countsOnly(reviewedSha, headSha) ||
+        (blob(reviewedSha, CONTEXT_PAIRS) !== blob(headSha, CONTEXT_PAIRS) &&
+          addedUp(reviewedSha, baseNow, headSha)));
     const aside = new Set([...madeByTrunk, ...(bumped ? [CONTEXT_PAIRS] : []), ...settledFiles]);
     const left = [...own].filter((f) => !aside.has(f));
     // A renumbered migration's old number, named in the PR's other code or its SQL, is stale there.

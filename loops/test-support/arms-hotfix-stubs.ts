@@ -37,7 +37,7 @@ fs.appendFileSync(env.STUB_LOG, \`\${lines.join("\\n")}\\n\`);`;
 /**
  * The backlog command: show answers ID's item with STUB_ITEM's status (open: triaged; done: ready;
  * claimed, mine: in progress with hotfix-other's, or hotfix-x's, claim note; fail: exit 1), add
- * answers STUB_ADD's way (added SAM-90; queued f3; fail), list (--json --notes) answers STUB_LIST's
+ * answers STUB_ADD's way (added SAM-90; queued f3; fail; no-row: fail with a --prd, else added), list (--json --notes) answers STUB_LIST's
  * way, each row in progress unless named (filed: SAM-90 with hotfix-x's claim note beside another
  * item; older: filed's after a ready SAM-5 carrying the note; past: the ready SAM-5 and a landed
  * SAM-6 carrying it, beside the other; two: filed's and an in-progress SAM-8 carrying it; none: only
@@ -64,6 +64,7 @@ if (cmd === "show") {
   console.log(JSON.stringify(rows));
 } else if (cmd === "add") {
   const add = env.STUB_ADD ?? "added";
+  if (add === "no-row" && process.argv.includes("--prd")) { console.error("backlog stub: no such row"); process.exit(1); }
   if (add === "fail") { console.log("backlog stub: the backlog is locked"); process.exit(1); }
   console.log(add === "queued" ? "queued f3: the hub has it" : "added SAM-90");
 }
