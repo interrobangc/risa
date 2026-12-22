@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.35.0
+
 ### Changes a project may need to act on
 
 - **Restart policy is a setting:** the restart policy for services is now set in settings; a project uses the config key `jobs.serviceRestart` (RISA-4773, RISA-4791, RISA-4810)
