@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.34.1
+
 ### Changes a project may need to act on
 
 - **`list --json` and caller data:** `list --json` rows now carry `format: 1`, a caller's own data prints as fields, and that data can't stand in for a field of `watch` that jobs writes. A project does nothing. (RISA-4773)
