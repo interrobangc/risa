@@ -2,7 +2,8 @@
 // store's `sample/backlog.md` and `sample/backlog-archive.md`, so every write is a store
 // commit and the project's trunk gets none (but ci-file's quarantine list). Temp bare
 // repos stand in for the private store and the project's origin; the clones, the
-// machine config and the project are the test's own, never ~/.risa or this checkout's.
+// machine config and the project are the test's own, never ~/.risa or this checkout's. Tests ./store-home.ts
+// through the command.
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

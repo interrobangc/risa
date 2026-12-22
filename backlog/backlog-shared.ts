@@ -6,7 +6,9 @@ import * as inboxFmt from "./inbox/inbox-format.ts";
 import * as checks from "./topic-checks.ts";
 import { isAbsolute, relative } from "node:path";
 import { isBacklogOnly } from "./inbox/origin.ts";
-import { projectStore, read, readArchive, showAt } from "./backlog-store-io.ts";
+import { projectStore } from "./storage/homes.ts";
+import { showAt } from "./storage/trunk-home.ts";
+import type { Copy } from "./storage/homes.ts";
 import type { BacklogRun } from "./backlog-context.ts";
 
 type Item = import("./items.ts").Item;
@@ -162,9 +164,9 @@ export function refreshStatuses(run: BacklogRun, b: Backlog, fetch = false): str
 /** An item in the look-alike pool, with its status from git. */
 type Pooled = Item & { archived?: boolean };
 
-/** Open and archived items to compare a new line with, each with its status from git. */
-export function similarPool(run: BacklogRun, items: Item[]): Pooled[] {
-  const archived = readArchive(run, { lenient: true })?.items ?? [];
+/** ITEMS and COPY's archived ones to compare a new line with, each with its status from git. */
+export function similarPool(run: BacklogRun, items: Item[], copy: Copy): Pooled[] {
+  const archived = copy.archived()?.items ?? [];
   const status = containment(run, false);
   status.prime([...items, ...archived]);
   return [
@@ -182,12 +184,13 @@ export const looksLikeNote = (similar: ReturnType<typeof inboxFmt.similarItems>)
  * its id. A line is always filed; one with look-alikes gets a note naming them.
  * With `storeText` (the project's inbox store file) its lines are filed instead,
  * untagged: each item's inbox note ends with the line's key, and a line whose key
- * an item (or an archived one) already holds is not filed again.
+ * an item (or an archived one, COPY's) already holds is not filed again.
  */
 export function ingest(
   run: BacklogRun,
   b: Backlog,
   inbox: { text: string | null },
+  copy: Copy,
   storeText?: string | null,
 ): { item: Item; similar: ReturnType<typeof inboxFmt.similarItems> }[] {
   const filed: { item: Item; similar: ReturnType<typeof inboxFmt.similarItems> }[] = [];
@@ -195,10 +198,8 @@ export function ingest(
   const text = fromStore ? storeText : inbox.text;
   if (text === null) return filed;
   const ctx = { by: run.who(), date: run.today() };
-  const pool = similarPool(run, b.items);
-  const known = fromStore
-    ? inboxFmt.inboxKeys([...b.items, ...(readArchive(run, { lenient: true })?.items ?? [])])
-    : null;
+  const pool = similarPool(run, b.items, copy);
+  const known = fromStore ? inboxFmt.inboxKeys([...b.items, ...(copy.archived()?.items ?? [])]) : null;
   // In file order. Tagging only appends to a line, so line numbers never shift.
   for (const e of inboxFmt.newInboxEntries(run.form, text)) {
     const key = known ? inboxFmt.lineKey(e) : null;
@@ -222,19 +223,19 @@ export function ingest(
 
 // ---- the registry's archived rows and the doctor's shared findings --------
 
-/** The archive's PRD rows (none without an archive or its table). */
-export const archivedRows = (run: BacklogRun) => {
-  const a = readArchive(run, { lenient: true });
+/** The PRD rows of COPY's archive (none without an archive or its table). */
+export const archivedRows = (run: BacklogRun, copy: Copy) => {
+  const a = copy.archived();
   return a ? checks.archivedRowsOf(run.form, a.preamble) : [];
 };
 
-/** Store lines filed (their key in an item's note here) but still in the store: the doctor's. */
-export function storeFindings(run: BacklogRun): Finding[] {
+/** Store lines filed (their key in an item's note of COPY) but still in the store: the doctor's. */
+export function storeFindings(run: BacklogRun, copy: Copy): Finding[] {
   const st = run.STORE as { repo: string; file: string };
   const text = projectStore(run).read(st.file);
   if (text === null) return [];
-  const archived = readArchive(run, { lenient: true })?.items ?? [];
-  const keys = inboxFmt.inboxKeys([...read(run, { lenient: true }).items, ...archived]);
+  const archived = copy.archived()?.items ?? [];
+  const keys = inboxFmt.inboxKeys([...copy.backlog({ lenient: true }).items, ...archived]);
   return inboxFmt.newInboxEntries(run.form, text).flatMap((e) => {
     const id = keys.get(inboxFmt.lineKey(e));
     return id

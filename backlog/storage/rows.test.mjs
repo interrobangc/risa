@@ -1,14 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { toolCmd } from "../../loops/config/config.ts";
-import {
-  ITEM_COLUMNS,
-  TOPIC_COLUMNS,
-  changes,
-  editedRows,
-  normal,
-  toRows,
-  toTexts,
-} from "../backlog-rows.ts";
+import { ITEM_COLUMNS, TOPIC_COLUMNS, changes, editedRows, normal, toRows, toTexts } from "./rows.ts";
 import * as fmt from "../items.ts";
 import * as reg from "../topics.ts";
 import * as checks from "../topic-checks.ts";

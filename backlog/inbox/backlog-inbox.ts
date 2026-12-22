@@ -13,7 +13,10 @@ import { mergeInbox } from "./inbox-merge.ts";
 import { pushInboxEdit } from "./origin.ts";
 import { toolCmd } from "../../loops/config/config.ts";
 import { GIT_TIMEOUT_MS, readText } from "../backlog-context.ts";
-import { read, showAt, withLock } from "../backlog-store-io.ts";
+import { current } from "../storage/homes.ts";
+import { showAt, withLock } from "../storage/trunk-home.ts";
+import { storeFor } from "../../loops/store/private-store-write.ts";
+import { storeInbox } from "./inbox-commands.ts";
 import { similarPool } from "../backlog-shared.ts";
 import type { BacklogRun } from "../backlog-context.ts";
 
@@ -157,6 +160,12 @@ const originWrite = (run: BacklogRun) => ({
 const sayPushed = (run: BacklogRun, commit: string): string =>
   `on ${run.REMOTE}/${run.TRUNK} as ${commit.slice(0, 7)}`;
 
+/** The items a new line is compared with, archived ones too. */
+const openPool = (run: BacklogRun) => {
+  const copy = current(run);
+  return similarPool(run, copy.backlog({ lenient: true }).items, copy);
+};
+
 /** `inbox add <type> <text…> [--details TEXT] [--anyway]`. */
 function inboxAdd(run: BacklogRun, args: string[], opts: Opts): void {
   const [type, ...words] = args;
@@ -178,7 +187,7 @@ function inboxAdd(run: BacklogRun, args: string[], opts: Opts): void {
       const merged = mergedInbox(run, false, { tip, text: tipText });
       const lines = merged === null ? [] : inboxFmt.newInboxEntries(run.form, merged);
       const pool = [
-        ...similarPool(run, read(run, { lenient: true }).items),
+        ...openPool(run),
         ...lines.map((e) => ({ id: "inbox", status: "unfiled", prd: "", title: e.text })),
       ];
       const matches = inboxFmt.similarItems(run.form, text, pool);
@@ -331,16 +340,16 @@ function inboxRemove(run: BacklogRun, args: string[]): void {
 
 /** `inbox [add|move|edit|remove] …` (but `to-repo`: backlog-moves.ts). */
 export function inboxCommand(run: BacklogRun, sub: string | undefined, args: string[], opts: Opts): void {
-  const { STORE, store } = run;
-  if (STORE && store) {
+  const { STORE } = run;
+  if (STORE) {
     const at = {
       form: run.form,
-      store: store.storeFor(STORE.repo),
+      store: storeFor(STORE.repo),
       file: STORE.file,
       by: run.who(),
-      pool: () => similarPool(run, read(run, { lenient: true }).items),
+      pool: () => openPool(run),
     };
-    for (const line of store.storeInbox(at, sub, args, opts)) console.log(line);
+    for (const line of storeInbox(at, sub, args, opts)) console.log(line);
     return;
   }
   if (sub === "add") return inboxAdd(run, args, opts);

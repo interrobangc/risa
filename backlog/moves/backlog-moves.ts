@@ -2,13 +2,14 @@
 // the backlog's half of `to-store` (backlog-move.ts), whose word is its caller's, since the plans
 // move with it. Loaded only for them. Every function takes the run (backlog-context.ts) first.
 import { isAbsolute, relative } from "node:path";
-import * as amend from "../amend.ts";
+import * as amend from "../storage/amend.ts";
 import * as fmt from "../items.ts";
 import * as reg from "../topics.ts";
 import * as inboxMover from "./inbox-move.ts";
 import * as backlogMove from "./backlog-move.ts";
 import { pickup } from "../inbox/backlog-inbox.ts";
-import { read, withLock } from "../backlog-store-io.ts";
+import { current } from "../storage/homes.ts";
+import { withLock } from "../storage/trunk-home.ts";
 import type { BacklogRun } from "../backlog-context.ts";
 import type { Row } from "../topics.ts";
 
@@ -83,7 +84,7 @@ export function storeMove(run: BacklogRun): StoreMove {
     trunk: run.TRUNK,
     by: run.who(),
     topics: () => {
-      const registry = reg.parseRegistry(run.form, read(run, { lenient: true }).preamble);
+      const registry = reg.parseRegistry(run.form, current(run).backlog({ lenient: true }).preamble);
       return registry.format === "new" ? registry.rows : [];
     },
     message: (text, lines) => amend.writeMessage({ tool: "to-store", ids: [], text, lines }),

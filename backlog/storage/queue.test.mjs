@@ -1,12 +1,12 @@
 // The filing queue (fleet-backlog slice 4), with the hub up or down: a fictional moved
 // project on a PGlite hub (test-backlog-queue-fixture.mjs). The hub's faults (slow, lossy,
-// stale, old) are backlog-queue-faults.test.mjs's.
+// stale, old) are queue-faults.test.mjs's.
 import { mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { scaledWait } from "../../loops/test-support/test-limits.mjs";
 import { runGroup, spawnGroup } from "../../loops/test-support/test-temp.mjs";
-import { markRefused, put, putResult, refused } from "../backlog-queue.ts";
+import { markRefused, put, putResult, refused } from "./queue.ts";
 import {
   DAY,
   QUEUE_MODULE,

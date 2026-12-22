@@ -1717,26 +1717,16 @@ pr_seam() {
   echo "RISA_PR_THROWAWAY: $trunk is never pushed; $1 is measured against $drift_ref"
 }
 
-# with_backlog_lock CMD… → run CMD in a subshell under backlog's lock (the
-# same directory, taken over after 30 s as backlog.mjs does), so no backlog
-# write moves or amends dev meanwhile. CMD's failures (die) end the subshell
-# and the lock is still dropped. A stale lock is taken over under a guard
-# (`<lock>.takeover`, made atomically, _take_stale_lock): only the guard's
-# holder re-checks the lock and replaces a still-stale one, so of two waiters on
-# one stale lock exactly one takes it and the other waits again (RISA-367).
+# with_backlog_lock CMD… → run CMD in a subshell under the backlog's lock, the one its own
+# writes take (shared/lock.ts, which holds the rules), so no backlog write moves or amends dev
+# meanwhile. CMD's failures (die) end the subshell and the lock is still dropped; a drop that
+# fails says so itself and changes no status, the lock being another's to take after 30 s.
 with_backlog_lock() {
-  local lock deadline=$((SECONDS + 20)) status
+  local lock said status
   lock="$(cd "$main" && cd "$(git rev-parse --git-common-dir)" && pwd)/$project_name-backlog.lock"
-  until _mkdir_excl "$lock"; do
-    if _lock_older "$lock" 30; then
-      _backlog_lock_seen_stale
-      if _take_stale_lock "$lock"; then break; fi
-    fi
-    ((SECONDS < deadline)) || die "the backlog is locked ($lock); try again"
-    sleep 0.2
-  done
+  said=$(ts_node "$loops_lib_dir/shared/lock.ts" take "$lock" "the backlog" 2>&1) || die "$said"
   if ("$@"); then status=0; else status=$?; fi
-  rm -rf "$lock"
+  ts_node "$loops_lib_dir/shared/lock.ts" release "$lock" || true
   return "$status"
 }
 # _lock_older PATH SECONDS [PROBE_AT] → true when PATH exists and is older than
@@ -1750,25 +1740,6 @@ _lock_older() {
   if touch "$probe" 2>/dev/null && now=$(file_mtime "$probe"); then :; else now=$(date +%s); fi
   rm -f "$probe"
   ((now - t > $2))
-}
-# _take_stale_lock LOCK → true when this caller now holds LOCK: under the guard
-# it re-checks LOCK (another waiter may have taken it fresh since) and replaces
-# it only while still stale. A guard held by another taker means waiting; one
-# whose owner file is older than 10 s is a crashed taker's and is removed
-# (_clear_stale_guard). The same rules as loops/shared/lock.ts.
-_take_stale_lock() {
-  local lock=$1 guard=$1.takeover taken=1 owner
-  if ! owner=$(_take_guard "$guard"); then
-    _clear_stale_guard "$guard"
-    return 1
-  fi
-  if _lock_older "$lock" 30; then
-    _backlog_lock_taking
-    rm -rf "$lock"
-    if _mkdir_excl "$lock"; then taken=0; fi
-  fi
-  _drop_guard "$guard" "$owner"
-  return "$taken"
 }
 # _take_guard GUARD → prints the owner file's name when this caller now holds
 # GUARD. The guard is made whole, never empty: a fresh directory holding one
@@ -1810,17 +1781,10 @@ _clear_stale_guard() {
     _drop_guard "$1" "${f##*/}"
   done
 }
-# _backlog_lock_seen_stale → a seam: runs when a waiter has judged the lock
-# stale, before its takeover (a test redefines it to line two waiters up).
-_backlog_lock_seen_stale() { :; }
 # _backlog_lock_guard_stale → a seam: runs when a waiter has judged a guard a
 # crashed taker's, just before it removes it (a test redefines it to let another
 # waiter replace the guard there).
 _backlog_lock_guard_stale() { :; }
-# _backlog_lock_taking → a seam: runs when a taker has judged the lock still
-# stale under the guard, just before it replaces it (a test redefines it to let a
-# second taker in there, which only a takeover without the guard does).
-_backlog_lock_taking() { :; }
 
 # with_typegen_lock DIR CMD… → run CMD under DIR's typegen lock, so two runs of
 # the project's typegen in one worktree (serve_stack's serve hook beside a
@@ -1828,8 +1792,8 @@ _backlog_lock_taking() { :; }
 # react-router typegen dies ENOTEMPTY on a types folder the other is rewriting
 # (RISA-1328). The lock is a directory in DIR's git dir holding its holder's pid
 # and start time; the holder drops it when CMD ends, and a waiter takes over one
-# whose holder is gone (killed, or a reused pid) under the backlog lock's guard
-# (_take_guard), so of two waiters exactly one takes it. A waiter says so once.
+# whose holder is gone (killed, or a reused pid) under a guard
+# made as lock.ts makes its own (_take_guard), so of two waiters exactly one takes it. A waiter says so once.
 # The lock is made with _mkdir_excl, never the mkdir command (RISA-1430).
 with_typegen_lock() {
   local dir=$1 lock me said="" status holder

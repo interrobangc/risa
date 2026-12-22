@@ -1,6 +1,6 @@
 // The lock (lock.ts): a stale lock is taken over under its guard, so of
 // two waiters on one stale lock exactly one takes it and the other waits for it
-// (RISA-989, as lib.sh's with_backlog_lock does since RISA-367). Each waiter is
+// (RISA-989, RISA-367). Each waiter is
 // its own node process; the lock is in a throwaway dir in the OS temp dir. Ages
 // are on the file clock, so a system clock ahead of it lets no second taker in
 // (RISA-1210). A crashed taker's guard is removed by its owner file's name, so a
@@ -35,7 +35,10 @@ beforeEach(() => {
 afterEach(() => removeTemp(root));
 
 // A waiter: once it judges the lock stale it waits until every waiter in `all`
-// has too, so their takeovers race; under the lock it logs its stay. With `skew`,
+// has too, so their takeovers race; about to replace the lock, it waits (a second at most) for
+// every waiter to get there too, which only a takeover without the guard lets happen, and there
+// "b" goes second, so it would replace the lock "a" has just made (RISA-1173). Under the lock it
+// logs its stay. With `skew`,
 // its Date.now runs that many ms ahead of the file clock. With `race`, the two
 // waiters meet at a crashed guard: both judge it stale, "a" removes it first and
 // takes a fresh guard, and only then "b" goes on to remove the stale one, while
@@ -54,6 +57,12 @@ const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0,
 const onStale = () => {
   writeFileSync(B + "/seen-" + ID, "");
   while (!ALL.split(",").every((w) => existsSync(B + "/seen-" + w))) nap(20);
+};
+const onMeet = () => {
+  writeFileSync(B + "/taking-" + ID, "");
+  const end = realNow() + 1000;
+  while (!ALL.split(",").every((w) => existsSync(B + "/taking-" + w)) && realNow() < end) nap(20);
+  if (ID === "b") nap(200);
 };
 const waitFor = (f) => { while (!existsSync(B + "/" + f)) nap(20); };
 const onGuardStale = () => {
@@ -74,7 +83,7 @@ withLock(LOCK, () => {
 }, RACE ? { onStale, onGuardStale, onTaking } : LIVE ? {
   onStale: () => appendFileSync(B + "/tries-" + ID, "."),
   onGuardStale: () => appendFileSync(B + "/log", "guard judged crashed\\n"),
-} : { onStale });
+} : { onStale, onTaking: onMeet });
 `;
     const child = spawn(process.execPath, ["--input-type=module", "-e", script], {
       env: {

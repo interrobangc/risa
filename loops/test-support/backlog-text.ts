@@ -2,7 +2,7 @@
 // the config the tests run on. No code but a test's imports them past the door (backlog/PAGE.md).
 import { loadConfig } from "../config/config.ts";
 import { formOf } from "../../backlog/form.ts";
-import * as hub from "../../backlog/backlog-rows.ts";
+import * as hub from "../../backlog/storage/rows.ts";
 import * as items from "../../backlog/items.ts";
 import * as topics from "../../backlog/topics.ts";
 

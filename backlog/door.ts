@@ -7,7 +7,7 @@ import type { Given } from "./backlog-cli.ts";
 import type { LoadedConfig } from "./backlog-cli.ts";
 import type { Handed } from "./backlog-context.ts";
 
-export { backlogFiles } from "./amend.ts";
+export { backlogFiles } from "./storage/amend.ts";
 export { checkpointWhy, heldText, isCheckpoint, isFinished } from "./questions.ts";
 export {
   newInboxLines,

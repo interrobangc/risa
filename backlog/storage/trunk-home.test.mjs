@@ -1,23 +1,27 @@
 // A backlog on the trunk's files: a write is one commit, or folds into dev's HEAD when amend.ts
 // says so. The CLI end to end, against a throwaway repo: a "main checkout" on dev plus a prd/
-// worktree, like the real layout.
-import { execFileSync } from "node:child_process";
-import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+// worktree, like the real layout. Tests ./trunk-home.ts and ./amend.ts through the command.
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "../../loops/test-support/test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "../../loops/test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const CLI = new URL("../../loops/commands/backlog-front.ts", import.meta.url).pathname;
-const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8" }).trim();
 const env = { ...process.env, BACKLOG_BY: "", GIT_AUTHOR_NAME: "Test", GIT_COMMITTER_NAME: "Test" };
-const cli = (cwd, ...a) => execFileSync("node", [CLI, ...a], { cwd, encoding: "utf8", env }).trim();
+const run = (file, args, cwd, over = {}) => {
+  const r = runGroup(file, args, { cwd, encoding: "utf8", env: { ...env, ...over } });
+  return { status: r.status, out: String(r.stdout).trim(), err: String(r.stderr) };
+};
+const ok = (r) => {
+  if (r.status !== 0) throw new Error(`exit ${r.status}: ${r.err}`);
+  return r.out;
+};
+const git = (cwd, ...a) => ok(run("git", ["-C", cwd, ...a]));
+const cli = (cwd, ...a) => ok(run("node", [CLI, ...a], cwd));
 const cliFails = (cwd, ...a) => {
-  try {
-    execFileSync("node", [CLI, ...a], { cwd, encoding: "utf8", env, stdio: "pipe" });
-  } catch (e) {
-    return String(e.stderr);
-  }
-  throw new Error("expected the command to fail");
+  const r = run("node", [CLI, ...a], cwd);
+  if (r.status === 0) throw new Error("expected the command to fail");
+  return r.err;
 };
 
 /** Items as the CLI writes them, for fixtures written straight to disk (B-754). */
@@ -52,11 +56,11 @@ describe("backlog CLI: multi-id writes and amending", () => {
     r3 = realpathSync(tempDir("backlog-test-"));
     m3 = join(r3, "repo");
     p3 = join(r3, "prd-z");
-    execFileSync("git", ["init", "-q", "-b", "dev", m3]);
+    ok(run("git", ["init", "-q", "-b", "dev", m3]));
     git(m3, "config", "user.email", "test@example.com");
     git(m3, "config", "user.name", "Test");
     git(m3, "config", "commit.gpgsign", "false");
-    execFileSync("mkdir", ["-p", join(m3, "plans")]);
+    mkdirSync(join(m3, "plans"), { recursive: true });
     const four = ["One", "Two", "Three", "Four"].map((t, i) => [`B-${i + 1}`, "feature", t]);
     writeFileSync(join(m3, "plans/backlog.md"), `# Backlog\n\n## Items\n${items(...four)}`);
     git(m3, "add", ".");
@@ -184,11 +188,7 @@ describe("backlog CLI: multi-id writes and amending", () => {
   it("a write when HEAD is over 10 minutes old makes a new commit", () => {
     handCommit();
     const old = `@${Math.floor(Date.now() / 1000) - 11 * 60} +0000`;
-    execFileSync("node", [CLI, "note", "B-1", "old"], {
-      cwd: m3,
-      encoding: "utf8",
-      env: { ...env, GIT_COMMITTER_DATE: old, GIT_AUTHOR_DATE: old },
-    });
+    ok(run("node", [CLI, "note", "B-1", "old"], m3, { GIT_COMMITTER_DATE: old, GIT_AUTHOR_DATE: old }));
     const stale = head();
     cli(m3, "note", "B-2", "new");
     expect(git(m3, "rev-parse", "HEAD^")).toBe(stale);

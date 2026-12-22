@@ -1,7 +1,7 @@
 // `risa backlog ingest` and `similar` (RISA-3903): the new inbox lines filed as items, and
 // the store inbox's filed lines removed once their items are on origin's trunk. Every
 // function takes the run (backlog-context.ts) first.
-import * as amend from "../amend.ts";
+import * as amend from "../storage/amend.ts";
 import * as fmt from "../items.ts";
 import * as inboxFmt from "./inbox-format.ts";
 import type { Form } from "../form.ts";
@@ -9,17 +9,10 @@ import * as edits from "./inbox-edit.ts";
 import { pushBacklogAhead } from "./origin.ts";
 import { toolCmd } from "../../loops/config/config.ts";
 import { pickup } from "./backlog-inbox.ts";
-import {
-  checkFrozen,
-  onHubNow,
-  projectStore,
-  read,
-  readArchive,
-  showAt,
-  withLock,
-} from "../backlog-store-io.ts";
+import { checkFrozen, current, onHubNow, projectStore } from "../storage/homes.ts";
+import { showAt, withLock } from "../storage/trunk-home.ts";
 import { ingest, similarPool } from "../backlog-shared.ts";
-import { write } from "../backlog-store-commit.ts";
+import { write } from "../storage/write.ts";
 import { noteWait } from "../wait-note.ts";
 import type { BacklogRun } from "../backlog-context.ts";
 
@@ -121,13 +114,11 @@ function ingestToStore(run: BacklogRun): void {
     },
     (b, c) => {
       const st = c.storeInbox as { text: string | null };
-      const out = ingest(run, b, c.inbox, st.text);
-      st.text = dropFiled(run.form, st.text, [
-        ...b.items,
-        ...(readArchive(run, { lenient: true })?.items ?? []),
-      ]).text;
+      const out = ingest(run, b, c.inbox, c.copy, st.text);
+      st.text = dropFiled(run.form, st.text, [...b.items, ...(c.copy.archived()?.items ?? [])]).text;
       return out;
     },
+    { storeInbox: true },
   );
   sayFiled(filed);
 }
@@ -152,7 +143,6 @@ export function ingestCommand(run: BacklogRun): void {
   const storeText = STORE
     ? noteWait("a fetch of the inbox store", () => projectStore(run).read(STORE.file))
     : undefined;
-  if (STORE) run.storeFetched = true; // the guard reads that fetch's copy
   const filed = write(
     run,
     "ingest",
@@ -160,7 +150,8 @@ export function ingestCommand(run: BacklogRun): void {
       const list = items.map((f) => f.item.id);
       return { ids: list, text: `file ${amend.idList(list)} from the inbox` };
     },
-    (b, ctx) => ingest(run, b, ctx.inbox, storeText),
+    (b, c) => ingest(run, b, c.inbox, c.copy, storeText),
+    { storeRead: !!STORE }, // the guard reads that fetch's copy
   );
   sayFiled(filed);
   if (!STORE) return;
@@ -177,7 +168,8 @@ export function ingestCommand(run: BacklogRun): void {
 export function similarCommand(run: BacklogRun, pos: string[], opts: { json?: unknown } = {}): void {
   const text = pos.join(" ");
   if (!text.trim()) throw new fmt.BacklogError("usage: similar <text…> [--json]");
-  const pool = similarPool(run, read(run, { lenient: true }).items);
+  const copy = current(run);
+  const pool = similarPool(run, copy.backlog({ lenient: true }).items, copy);
   const matches = inboxFmt.similarItems(run.form, text, pool);
   if (opts.json) {
     const commits = new Map(pool.map((i) => [i.id, i.commit]));

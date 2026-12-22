@@ -11,6 +11,8 @@
 //   T_HUB_STALE     set: each backlog.write answers a stale rev ({ ok: false }), nothing stored
 //   T_HUB_LOSE      a file: the first backlog.write (the file absent) is stored, then its
 //                   answer is lost as a timeout (HubDown); the file marks it done
+//   T_HUB_KILL      `<op>`: the command's process is killed (SIGKILL) as it asks for that
+//                   operation, or with `<op>:done` once the hub has done it, unanswered
 //   T_HUB_ON_WRITE  a shell command run before each backlog.write
 //   T_HUB_INPROC    set, with no order above but T_HUB_LOG: each call on a test hub (a PGlite
 //                   one or freshHub's Postgres database) runs in this process
@@ -38,6 +40,10 @@ const sleep = (/** @type {number} */ ms) => Atomics.wait(new Int32Array(new Shar
 const E = process.env;
 const timedOut = () => Object.assign(new Error("timed out"), { signal: "SIGKILL", stdout: "", stderr: "" });
 const ORDERS = ["T_HUB_DELAY_MS", "T_HUB_DOWN", "T_HUB_OLD", "T_HUB_STALE", "T_HUB_LOSE", "T_HUB_ON_WRITE"];
+/** The point T_HUB_KILL names. */
+const killAt = (/** @type {string} */ at) => {
+  if (E.T_HUB_KILL === at) process.kill(process.pid, "SIGKILL");
+};
 const inProc = (/** @type {any} */ opts) =>
   E.T_HUB_INPROC && !ORDERS.some((k) => E[k]) && inProcUrl((opts?.env ?? E).RISA_HUB_URL);
 
@@ -75,6 +81,7 @@ class Worker extends wt.Worker {
     };
     const down = { ok: false, error: { name: "HubDown", message: `the hub call ${op} took over 10 s` } };
     if (E.T_HUB_LOG) appendFileSync(E.T_HUB_LOG, `${process.pid} ${op}\n`);
+    killAt(op);
     if (E.T_HUB_DELAY_MS) sleep(Number(E.T_HUB_DELAY_MS));
     if (E.T_HUB_DOWN) return answer(down);
     if (E.T_HUB_OLD) return answer({ ok: false, error: { name: "HubOld", schema: 1, lowest: 99 } });
@@ -89,6 +96,13 @@ class Worker extends wt.Worker {
         writeFileSync(E.T_HUB_LOSE, "");
         return answer(down);
       }
+    }
+    if (E.T_HUB_KILL === `${op}:done`) {
+      const { port2 } = new MessageChannel();
+      const flag = new Int32Array(new SharedArrayBuffer(4));
+      super.postMessage({ ask: msg.ask, port: port2, flag }, [port2]);
+      Atomics.wait(flag, 0, 0);
+      killAt(`${op}:done`);
     }
     super.postMessage(msg, transfer);
   }

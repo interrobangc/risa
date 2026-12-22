@@ -12,7 +12,7 @@ import { connect } from "../../loops/store/hub-db.ts";
 import { heldHub } from "../../loops/store/hub-worker.ts";
 import { freshHub } from "../../loops/test-support/test-hub.ts";
 import { scaledWait } from "../../loops/test-support/test-limits.mjs";
-import { archiveText, backlogText, backlogTextsOrNoArchive, writeBacklog } from "../backlog-home.ts";
+import { archiveText, backlogText, backlogTextsOrNoArchive, writeBacklog } from "./homes.ts";
 import { BRANCH } from "../../loops/store/private-store-read.ts";
 import { storeFor } from "../../loops/store/private-store-write.ts";
 import { BACKLOG, backlog, hubItems, useQueueFixture } from "../test-backlog-queue-fixture.mjs";

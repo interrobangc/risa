@@ -1,6 +1,6 @@
 // The topic table of `risa backlog` (RISA-3933): the PRD registry's commands. Every function
 // takes the run (backlog-context.ts) first.
-import * as amend from "./amend.ts";
+import * as amend from "./storage/amend.ts";
 import * as fmt from "./items.ts";
 import * as reg from "./topics.ts";
 import * as checks from "./topic-checks.ts";
@@ -10,14 +10,16 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { MAP_PATH, storeNameOf } from "../loops/config/config.ts";
 import { archivedRows, containment } from "./backlog-shared.ts";
-import { checkFrozen, hotText, onHubNow, projectStore, read, readArchive } from "./backlog-store-io.ts";
-import { write } from "./backlog-store-commit.ts";
+import { hotText } from "./arguments.ts";
+import { checkFrozen, current, onHubNow, projectStore } from "./storage/homes.ts";
+import { switchPath } from "./storage/store-home.ts";
+import type { Opts } from "./arguments.ts";
+import type { Copy } from "./storage/homes.ts";
+import { write } from "./storage/write.ts";
 import type { BacklogRun } from "./backlog-context.ts";
 import type { Areas } from "./topic-rows.ts";
 
 type Item = import("./items.ts").Item;
-/** A command's `--` options, as parseArgs gives them. */
-type Opts = Record<string, string | true | undefined>;
 
 /** A hotfix's claim in an item's notes (prd.sh hotfix --item's note; urgent-hotfix.ts claimedBy). */
 const HOTFIX_CLAIM = /Hotfix hotfix-[a-z0-9-]+ opened by /;
@@ -28,7 +30,7 @@ const HOTFIX_CLAIM = /Hotfix hotfix-[a-z0-9-]+ opened by /;
 export function registryFacts(
   run: BacklogRun,
   items: Item[],
-  fetchPlans = !run.storeFetched,
+  fetchPlans: boolean,
 ): import("./topics.ts").Facts {
   const { config, mainCheckout, TRUNK, PLANNING } = run;
   const PLANS = `${config.paths.plans}/`;
@@ -64,11 +66,12 @@ const prdWorktrees = ({ worktreeList, PREFIX }: BacklogRun) =>
 /**
  * Refuse filing waiting ITEMS into a topic that can't take them (checks.filingRefusal, RISA-1623):
  * checked only against a registry in the new form (a backlog with none has nothing to check).
+ * COPY: the one being edited, for its archived topics.
  */
-export function refuseFiling(run: BacklogRun, preamble: string, items: Item[]): void {
+export function refuseFiling(run: BacklogRun, preamble: string, items: Item[], copy: Copy): void {
   if (reg.parseRegistry(run.form, preamble).format !== "new") return;
   const rows = reg.rowsOf(run.form, preamble);
-  const archived = archivedRows(run);
+  const archived = archivedRows(run, copy);
   for (const it of items) {
     if (!it.prd || !reg.WAITING.includes(it.status)) continue;
     // A topic the project redirects: add and ci-file follow it; a set names it (RISA-4346).
@@ -86,9 +89,9 @@ export function refuseFiling(run: BacklogRun, preamble: string, items: Item[]): 
  * Why waiting work can't be filed into TOPIC (checks.filingRefusal), or null: a registry not in
  * the new form (none at all too) refuses nothing.
  */
-export function topicRefusal(run: BacklogRun, preamble: string, topic: string): string | null {
+export function topicRefusal(run: BacklogRun, preamble: string, topic: string, copy: Copy): string | null {
   if (reg.parseRegistry(run.form, preamble).format !== "new") return null;
-  return checks.filingRefusal(run.form, reg.rowsOf(run.form, preamble), archivedRows(run), topic);
+  return checks.filingRefusal(run.form, reg.rowsOf(run.form, preamble), archivedRows(run, copy), topic);
 }
 
 /**
@@ -135,34 +138,39 @@ function writeRegistry(
 /**
  * `prd list`'s rows, each with its worked-out state, and the backlog they came from. FETCH: the
  * store fetched first, else its last fetched copy. FETCHPLANS false: its plans from that copy too
- * (status, which reads no row's planned state; RISA-4593).
+ * (status, which reads no row's planned state; RISA-4593). COPY: the backlog, where the caller has
+ * read it.
  */
 export function listRows(
   run: BacklogRun,
-  { fetch = false, fetchPlans = true }: { fetch?: boolean; fetchPlans?: boolean } = {},
+  {
+    fetch = false,
+    fetchPlans = true,
+    copy: given,
+  }: { fetch?: boolean; fetchPlans?: boolean; copy?: Copy } = {},
 ) {
   const { config } = run;
   // No fetch of the store unless asked (RISA-1250): writers fetch, and the dispatcher's tick passes --fetch.
-  if (!fetch) run.storeCached = true;
   // A moved backlog is read from the hub, never fetched; --fetch still fetches the store.
-  else if (onHubNow(run)) {
-    projectStore(run).read(run.home?.switchPath(config) as string);
-    run.storeFetched = true; // registryFacts lists the store's plans from this copy (RISA-4562)
+  if (fetch && onHubNow(run)) {
+    projectStore(run).read(switchPath(config) as string);
     checkFrozen(run);
   }
-  const b = read(run);
+  const copy = given ?? current(run, { fetch: fetch || "if-missing" });
+  const b = copy.backlog();
   // An After naming an archived (done) topic is met: the dispatcher reads this list.
   const live = checks.withoutAfter(
     reg.rowsOf(run.form, b.preamble),
-    new Set(archivedRows(run).map((r) => r.topic)),
+    new Set(archivedRows(run, copy).map((r) => r.topic)),
   );
-  const facts = registryFacts(run, b.items, fetchPlans && !run.storeFetched);
-  const given = { form: run.form, config, areas: () => areasOf(run) };
-  return { b, rows: listing.listed(given, live, b.items, facts) };
+  // The plans are listed from the copy of the store this read just fetched (RISA-4562).
+  const facts = registryFacts(run, b.items, fetchPlans && !fetch && !copy.storeRead);
+  const project = { form: run.form, config, areas: () => areasOf(run) };
+  return { b, copy, rows: listing.listed(project, live, b.items, facts) };
 }
 
 /**
- * The backlog B's items for the dispatcher's tick, read with its rows (RISA-3725): the open
+ * The backlog B's items (COPY's, parsed) for the dispatcher's tick, read with its rows (RISA-3725): the open
  * items as `list --json` has them (id, status, prd), an in-progress one with its notes (a
  * hotfix's claim), a done one with them only when they hold a claim (its hotfix's worktree
  * keeps its lane until `risa rm`, RISA-1746), and the count `unblock` would look at (its
@@ -171,6 +179,7 @@ export function listRows(
 export function listItems(
   run: BacklogRun,
   b: import("./items.ts").Backlog,
+  copy: Copy,
   { digest = false }: { digest?: boolean } = {},
 ) {
   const status = containment(run, false);
@@ -191,16 +200,15 @@ export function listItems(
   // takes the highest of (RISA-1763): the archive's items stay out, over half the list.
   const open = new Set(items.map((i) => i.id));
   const closed = digest
-    ? [...b.items, ...(readArchive(run, { lenient: true })?.items ?? [])]
-        .map((i) => i.id)
-        .filter((id) => !open.has(id))
+    ? [...b.items, ...(copy.archived()?.items ?? [])].map((i) => i.id).filter((id) => !open.has(id))
     : undefined;
   return { items, blocked, closed };
 }
 
 /** `prd sweep`: TOPIC's in-progress items to landed in one commit, and their ids. None: no write. */
 export function sweep(run: BacklogRun, topic: string): string[] {
-  if (!read(run).items.some((it) => it.prd === topic && it.status === "in-progress")) return [];
+  const open = current(run).backlog().items;
+  if (!open.some((it) => it.prd === topic && it.status === "in-progress")) return [];
   return write(
     run,
     "prd sweep",
@@ -215,7 +223,7 @@ export function prd(run: BacklogRun, pos: string[], opts: Opts): void {
   switch (sub) {
     case "list":
     case undefined: {
-      const { b, rows: all } = listRows(run, { fetch: !!opts.fetch });
+      const { b, copy, rows: all } = listRows(run, { fetch: !!opts.fetch });
       // --pending: the rows still to run, for a reader that acts only on those (RISA-1969).
       // The text leaves the done rows out unless --all (RISA-1999: a fresh session's read
       // grew with every topic finished); --json keeps them, for its readers' state checks.
@@ -224,7 +232,9 @@ export function prd(run: BacklogRun, pos: string[], opts: Opts): void {
       // --items: the items with the rows, in one read (the dispatcher's tick makes the same one
       // in its own process, tick-read.ts).
       if (opts.json && opts.items)
-        return console.log(JSON.stringify({ rows: out, ...listItems(run, b, { digest: !!opts.digest }) }));
+        return console.log(
+          JSON.stringify({ rows: out, ...listItems(run, b, copy, { digest: !!opts.digest }) }),
+        );
       if (opts.json) return console.log(JSON.stringify(out));
       // A held row's reason goes on its own line under it: the columns stay narrow.
       const show = out.map((r) => ({
@@ -274,7 +284,7 @@ export function prd(run: BacklogRun, pos: string[], opts: Opts): void {
         (back) => ({ ids: [], text: `prd add ${topic}${back ? " (reopened from the archive)" : ""}` }),
         (b, c) => {
           const rows = reg.rowsOf(run.form, b.preamble);
-          const archived = archivedRows(run);
+          const archived = archivedRows(run, c.copy);
           const back = reg.reopenRow(run.form, rows, archived, topic, pairs, p, { today: run.today() });
           const taken = archived.map((r) => r.topic);
           b.preamble = reg.withRows(
@@ -294,11 +304,12 @@ export function prd(run: BacklogRun, pos: string[], opts: Opts): void {
     }
     case "show": {
       if (!topic) throw new fmt.BacklogError(`usage: ${run.form.tool.backlog} prd show <topic> [--json]`);
-      const b = read(run);
+      const copy = current(run);
+      const b = copy.backlog();
       const live = reg.rowsOf(run.form, b.preamble).find((r) => r.topic === topic);
-      const r = live ?? archivedRows(run).find((a) => a.topic === topic);
+      const r = live ?? archivedRows(run, copy).find((a) => a.topic === topic);
       if (!r) throw new fmt.BacklogError(`no PRD row "${topic}" (${run.form.tool.backlog} prd list --all)`);
-      const facts = registryFacts(run, b.items);
+      const facts = registryFacts(run, b.items, !copy.storeRead);
       const out = {
         ...r,
         state: reg.stateOf(r, facts),
@@ -357,10 +368,10 @@ export function prd(run: BacklogRun, pos: string[], opts: Opts): void {
           ids: [],
           text: `prd set ${topic}: ${x?.lifted ? `hold lifted: ${x.lifted}; ` : ""}${pairs.join(", ")}`,
         }),
-        (b) => {
+        (b, c) => {
           const rows = reg.rowsOf(run.form, b.preamble);
           // The archive is read only for a missing row, to name the way back.
-          const archived = rows.some((r) => r.topic === topic) ? [] : archivedRows(run);
+          const archived = rows.some((r) => r.topic === topic) ? [] : archivedRows(run, c.copy);
           const next = reg.updateRow(run.form, rows, topic, pairs, { today: run.today(), archived });
           // A follow-on released empty starts with nothing to build (RISA-2333).
           const left = b.items.filter((i) => i.prd === topic && !fmt.FINISHED.includes(i.status)).length;
