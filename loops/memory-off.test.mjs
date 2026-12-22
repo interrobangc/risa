@@ -122,10 +122,11 @@ const calls = () => {
     return [];
   }
 };
-/** A launch's env: the stub's pid, and a wait for its row (it ends as the row shows) that follows the load. */
+/** A launch's env: the stub's pid, a config for its roles (the reader finds its project's by folder), and a wait for its row (it ends as the row shows) that follows the load. */
 const launchEnv = () => ({
   ...seamEnv(),
   STUB_PID: String(bg.pid),
+  RISA_CONFIG: FIXTURE_CONFIG,
   RISA_HEADLESS_WAIT: String(rowSecs),
 });
 /** A headless launch of KIND run from CWD: the settings file it wrote, parsed. */

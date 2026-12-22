@@ -31,12 +31,16 @@ type Settings = Record<string, any>;
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-/** The project's `roles` for a start with ENV, or null: no config here, or one that doesn't load. */
+/** The project's `roles` for a start with ENV, or null: no config here, or one that doesn't load, said aloud. */
 export function projectRoles(env: Env = process.env): RoleFacts["roles"] {
   try {
     return loadConfig({ env }).config.roles ?? null;
-  } catch {
+  } catch (e) {
     // fallback: with no config to read, a role keeps nothing of what it drops
+    if ((e as { code?: string }).code !== "ENOENT")
+      console.error(
+        `session-settings: the project's config didn't load, so its roles' session.keep doesn't count: ${e instanceof Error ? e.message : String(e)}`,
+      );
     return null;
   }
 }
