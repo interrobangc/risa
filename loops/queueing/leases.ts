@@ -49,7 +49,7 @@ export type Lease = {
 const TAKING_MS = 60_000;
 /** A mutex older than this was left by a killed process. */
 const MUTEX_STALE_MS = 30_000;
-/** How long a hand-over waits for a group's mutex before it goes on without it. */
+/** How long letting go waits for a group's mutex before it leaves the lease as it is. */
 const GROUP_WAIT_MS = 5_000;
 const PS_LIMIT_MS = 10_000;
 
@@ -74,6 +74,8 @@ const slotsIn = (dir: string): string[] =>
     .sort((a, b) => Number(a) - Number(b));
 
 const nameFile = (dir: string) => join(dir, "name");
+/** Where a record waits while its lease is handed on. */
+const ASIDE = "name.released";
 const linesOf = (file: string): string[] | null =>
   unlessGone(() => readFileSync(file, "utf8").split("\n"), null);
 
@@ -235,9 +237,13 @@ function takeMutex(dir: string): boolean {
 
 const pause = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-/** Runs WORK under the mutex of the group lease DIR names, so none of the group joins or releases meanwhile. */
-function underGroup<T>(dir: string, work: () => T): T {
-  const group = (readFields(dir) ?? fieldsOf(linesOf(join(dir, "name.released")) ?? [])).group;
+/**
+ * Runs WORK under the mutex of the group lease DIR names, so none of the group joins or releases
+ * meanwhile. Without it one could join a lease just before it goes, so when it can't be had the
+ * lease is kept, which is said: once its holder is dead, the next taker takes it over.
+ */
+function underGroup(dir: string, work: () => LetGo): LetGo {
+  const group = (readFields(dir) ?? fieldsOf(linesOf(join(dir, ASIDE)) ?? [])).group;
   if (!group) return work();
   const mutex = join(dirname(dir), `.group-${group.replace(/[^A-Za-z0-9._-]/g, "_")}`);
   const end = Date.now() + GROUP_WAIT_MS;
@@ -246,10 +252,14 @@ function underGroup<T>(dir: string, work: () => T): T {
     pause(50);
     held = takeMutex(mutex);
   }
+  if (!held) {
+    console.error(`leases: left ${dir} as it is: another held ${mutex} for ${GROUP_WAIT_MS / 1000} s`);
+    return "kept";
+  }
   try {
     return work();
   } finally {
-    if (held) dropMutex(mutex);
+    dropMutex(mutex);
   }
 }
 
@@ -308,7 +318,9 @@ export function dropStale(path: string): LetGo {
       // Again under the group's mutex: a release may have handed it on meanwhile.
       if (!existsSync(path)) return "removed";
       if (holderAlive(path)) return "kept";
-      return handOver(path, nameFile(path)) ? "handed" : remove(path);
+      // One killed while it handed the lease on left the record moved aside.
+      const src = [nameFile(path), join(path, ASIDE)].find((f) => existsSync(f));
+      return src && handOver(path, src) ? "handed" : remove(path);
     });
   } finally {
     dropMutex(mutex);
@@ -322,7 +334,7 @@ export function letGo({ path, pid }: Pick<Lease, "path" | "pid">): LetGo {
     if (!fields || numberOf(fields.pid) !== pid) return existsSync(path) ? "kept" : "removed";
     if (existsSync(join(path, "joined"))) {
       // Moved aside first: one joining from now on finds no holder and takes its own way.
-      const aside = join(path, "name.released");
+      const aside = join(path, ASIDE);
       const moved = unlessGone(() => (renameSync(nameFile(path), aside), true), false);
       if (moved && handOver(path, aside)) return "handed";
     }

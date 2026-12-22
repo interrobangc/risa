@@ -40,7 +40,8 @@
 // `--into DIR` (RISA-4483, the full `status`) runs the parts ls.sh once started a Node each for in
 // the same child, and writes each text to its file in DIR (INTO_FILES) for ls.sh to print in its
 // place: the holds, the parts above (`extra`), the usage, the notices, the CI verdicts
-// (RISA_STATUS_BRANCHES's, one a line) and the load gate. ls.sh starts it
+// (RISA_STATUS_BRANCHES's, one a line), the load gate and the lease holders (under
+// RISA_LEASE_ROOT, else RISA_STATUS_LEASES). ls.sh starts it
 // before its worktree table (RISA-4558): TABLE_PARTS wait, unbounded, for the line `go` on stdin, which
 // says the table is read; stdin ended without it (ls.sh is gone) ends the child with them unrun.
 //
@@ -862,7 +863,8 @@ export const FULL_PARTS: Record<string, Part> = {
   },
   "lease holders": async (env) => {
     const { holderLines } = await import("../queueing/door.ts");
-    const root = env.RISA_LEASE_ROOT || join(dirname(env.RISA_SESSIONS_DIR as string), ".lease");
+    const root = env.RISA_LEASE_ROOT || env.RISA_STATUS_LEASES;
+    if (!root) return "";
     return `${holderLines(root, { kinds: LEASE_KINDS }).join("\n")}\n`;
   },
 };

@@ -1,9 +1,18 @@
 // queueing's one reader of lease files, over real files and processes in a temp folder: who counts
 // as alive, what a list holds, and who gets a lease its holder lets go of.
-import { existsSync, mkdirSync, readFileSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { runShort, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { dropStale, letGo, listLeases } from "./leases.ts";
 
 let root, loops, kinds;
@@ -142,6 +151,29 @@ describe("letting go", () => {
       { slot: 2, pid: process.pid },
       { slot: 3, pid: process.pid },
     ]);
+  });
+
+  it(
+    "leaves a lease while another of its group holds the group's mutex",
+    { timeout: scaledWait(20_000) },
+    () => {
+      record(slot(1), { pid: deadPid(), group: "bakery" });
+      record(slot(2), { pid: process.pid, group: "bakery" });
+      mkdirSync(join(root, "oven", ".group-bakery"));
+      expect(dropStale(slot(1))).toBe("kept");
+      expect(letGo({ path: slot(2), pid: process.pid })).toBe("kept");
+      expect(read().map((l) => l.slot)).toEqual([1, 2]);
+    },
+  );
+
+  it("finishes a hand-over its holder was killed in, with the lease's whole record", () => {
+    const dir = record(slot(1), { pid: deadPid(), group: "bakery", started: 1000 });
+    joined(dir, { pid: process.pid });
+    renameSync(join(dir, "name"), join(dir, "name.released"));
+    const past = new Date(Date.now() - 90_000);
+    utimesSync(dir, past, past);
+    expect(dropStale(dir)).toBe("handed");
+    expect(read()).toMatchObject([{ pid: process.pid, worktree: "bakery", group: "bakery", started: 1000 }]);
   });
 
   it("leaves a dead lease another is taking over, but not behind a mutex a killed one left", () => {

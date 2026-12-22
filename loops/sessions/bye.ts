@@ -74,7 +74,7 @@ import { awaitsAnswer, fromHere, listAsks } from "../asks/asks.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import { listNotices } from "../asks/notices.ts";
 import { LEASE_KINDS } from "../checks/lease-kinds.ts";
-import { letGo, listLeases } from "../queueing/door.ts";
+import { dropStale, letGo, listLeases } from "../queueing/door.ts";
 import type { Lease as HeldLease } from "../queueing/door.ts";
 import {
   ancestorClaude,
@@ -749,7 +749,11 @@ if (isMain(import.meta.url)) {
   else for (const line of byeLines(facts, verdict, { dryRun })) console.log(line);
   if (!verdict.clean) process.exit(OPEN);
   if (dryRun || json || facts.role === "slice") process.exit(0);
-  for (const l of verdict.release) letGo(l);
+  for (const l of verdict.release) {
+    const went = l.alive ? letGo(l) : dropStale(l.path);
+    if (went === "handed") console.log(`bye: a live taker that had joined it has the lease ${l.path} now.`);
+    if (went === "kept") console.log(`bye: the lease ${l.path} was not released: another process is at it.`);
+  }
   if (!facts.sessionPid && !facts.recorded) {
     console.error("bye: no session to end: this shell isn't under a claude process.");
     process.exit(1);
