@@ -4,7 +4,6 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { ON_HUB, createMessage, listMessages, markDelivered, sessionMailbox } from "../asks/messages.ts";
-import { launchFiles } from "../providers/door.ts";
 import { standIn } from "../test-support/stand-in.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
@@ -237,7 +236,8 @@ describe("a companion gone for good", CASE, () => {
       { mode: 0o755 },
     );
     const pid = /** @type {number} */ (standIn().pid);
-    const files = launchFiles(join(sessions, ".headless"), NAME);
+    const file = (/** @type {string} */ ext) => join(sessions, ".headless", `${NAME}.codex.${ext}`);
+    const files = { log: file("log"), specFile: file("spec.json"), state: file("state.json") };
     writeFileSync(files.specFile, JSON.stringify({ state: files.state }));
     writeFileSync(files.log, "");
     const driver = { pid, threadId: "t", turnId: null, status: "idle" };

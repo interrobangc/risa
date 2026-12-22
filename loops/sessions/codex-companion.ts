@@ -341,7 +341,10 @@ export function companion({
   const startLook = () => {
     if (looking || ended || !driver || !sessions) return;
     looking = true;
-    look = lookOnce().finally(() => (looking = false));
+    look = lookOnce()
+      // A later look tries again; thrown on, it would end the companion.
+      .catch((e: unknown) => log("look failed", { error: errorOf(e) }))
+      .finally(() => (looking = false));
   };
   let timer: NodeJS.Timeout | null = null;
   let recovered: Promise<unknown> = Promise.resolve();

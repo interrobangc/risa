@@ -81,18 +81,15 @@ import { CAPTAINS, CAPTAIN_SESSION } from "./captain.ts";
 import { COORDINATOR } from "./coordinator-live.ts";
 import { MACHINE_TAG, PERSONA_TAG, START_GRACE_MS, workOffWhy } from "../dispatch/keep-alive.ts";
 import { MAX_TEXT, oneLine, raiseSeq, readSeq } from "../asks/notices.ts";
-import { CLAUDE } from "../config/host.ts";
+import { isOurs, oursAbove } from "../providers/door.ts";
 import { processTable } from "../shared/processes.ts";
 import {
-  ancestorClaude,
-  claudeName,
   ROTATING_GRACE_MS,
   START_CONFIRM_MS,
   readRecord,
   readRecords,
   recordLive,
   recordOfClaude,
-  runs,
 } from "./sessions.ts";
 import type { SessionRecord } from "./sessions.ts";
 import { sessionStart } from "./start-reading.ts";
@@ -904,8 +901,8 @@ export function coordinatorText(
  * The session name behind a claude process's backlog Remote Control name, or
  * null. A captain's name (captain.ts) is the main session's: `backlog`.
  */
-export function backlogRemoteOf(args: string, claude: string = CLAUDE) {
-  if (!runs(args, claude)) return null;
+export function backlogRemoteOf(args: string, env?: NodeJS.ProcessEnv) {
+  if (!isOurs(args, { env })) return null;
   if (
     CAPTAINS.some((c) =>
       new RegExp(`(?:^|\\s)--remote-control[ =](?:${MACHINE_TAG})?${c}(?=\\s|$)`).test(args),
@@ -920,10 +917,10 @@ export function backlogRemoteOf(args: string, claude: string = CLAUDE) {
 }
 
 /** The backlog names a live record or a running process holds: sessions up now, not just starting or rotating. */
-function upBacklog(sessions: RequestSession[], processes: string[], claude: string) {
+function upBacklog(sessions: RequestSession[], processes: string[], env?: NodeJS.ProcessEnv) {
   const up = new Set(sessions.filter((s) => s.kind === "backlog" && s.live).map((s) => s.name));
   for (const args of processes) {
-    const name = backlogRemoteOf(args, claude);
+    const name = backlogRemoteOf(args, env);
     if (name) up.add(name);
   }
   return up;
@@ -935,13 +932,13 @@ function liveBacklog({
   processes,
   starting,
   now,
-  claude,
+  env,
 }: {
   sessions: RequestSession[];
   processes: string[];
   starting: string[];
   now: number;
-  claude: string;
+  env?: NodeJS.ProcessEnv;
 }) {
   const held: Map<string, number> = new Map();
   for (const s of sessions) {
@@ -953,7 +950,7 @@ function liveBacklog({
   }
   const running: Map<string, number> = new Map();
   for (const args of processes) {
-    const name = backlogRemoteOf(args, claude);
+    const name = backlogRemoteOf(args, env);
     if (name) running.set(name, (running.get(name) ?? 0) + 1);
   }
   for (const [name, n] of running) held.set(name, Math.max(held.get(name) ?? 0, n));
@@ -974,7 +971,7 @@ export function requestDecision({
   starting = [],
   max = DEFAULT_MAX_BACKLOG_SESSIONS,
   now,
-  claude = CLAUDE,
+  env,
   work = null,
 }: {
   requests?: SessionRequest[];
@@ -983,7 +980,7 @@ export function requestDecision({
   starting?: string[];
   max?: number;
   now: number;
-  claude?: string;
+  env?: NodeJS.ProcessEnv;
   work?: { on: boolean; why: string } | null;
 }):
   | { action: "none"; why: string }
@@ -1000,8 +997,8 @@ export function requestDecision({
   const opened = requests
     .filter((r) => r.state === "opened" && now - Date.parse(r.doneAt ?? "") < START_GRACE_MS)
     .map((r) => r.session);
-  const held = liveBacklog({ sessions, processes, starting: [...starting, ...opened], now, claude });
-  if (upBacklog(sessions, processes, claude).has(request.session))
+  const held = liveBacklog({ sessions, processes, starting: [...starting, ...opened], now, env });
+  if (upBacklog(sessions, processes, env).has(request.session))
     return { action: "serve", request, why: `served by the live \`${request.remote}\`` };
   if (held.has(request.session))
     return { action: "refuse", request, why: `\`${request.remote}\` is already live` };
@@ -1399,7 +1396,7 @@ function callerName(sessionsDir: string | undefined) {
   if (!sessionsDir) return null;
   try {
     const table = processTable();
-    const pid = ancestorClaude(process.pid, table, claudeName(), { background: true });
+    const pid = oursAbove(process.pid, table, { background: true });
     if (!pid) return null;
     return recordOfClaude(pid, readRecords(sessionsDir), { args: table.get(pid)?.args ?? "" })?.name ?? null;
   } catch {

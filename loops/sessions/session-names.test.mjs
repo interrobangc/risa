@@ -30,6 +30,7 @@ import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PROJECT = loadConfig().config.name;
 const CLAUDE = "claude-stub";
+const ENV = { RISA_CLAUDE_BIN: CLAUDE };
 
 // Records its args, one per line, and exits.
 const STUB = `#!/usr/bin/env bash
@@ -381,10 +382,10 @@ describe("a display name read back (RISA-1039)", () => {
   it("the matchers find each kind under either order", () => {
     for (const remote of ["Adm Ross · backlog (caretook)", "backlog (caretook) · Admiral Ross"]) {
       const ps = psLine(["--remote-control", remote, "x"]);
-      expect(backlogRemoteOf(ps, CLAUDE), remote).toBe("backlog");
+      expect(backlogRemoteOf(ps, ENV), remote).toBe("backlog");
     }
     const req = psLine(["--remote-control", "backlog - triage (caretook)", "x"]);
-    expect(backlogRemoteOf(req, CLAUDE)).toBe("backlog-triage");
+    expect(backlogRemoteOf(req, ENV)).toBe("backlog-triage");
   });
 });
 
@@ -393,19 +394,19 @@ describe("the matchers on the new process args, unchanged", () => {
     const { args } = wrap("backlog", ["--remote-control", "Ross", "x"]);
     const ps = psLine(args);
     expect(ps).toContain(`--remote-control Adm Ross · backlog (${PROJECT})`);
-    expect(backlogRemoteOf(ps, CLAUDE)).toBe("backlog");
+    expect(backlogRemoteOf(ps, ENV)).toBe("backlog");
     // The bare admiral, as it ran before: neither matcher knows it.
-    expect(backlogRemoteOf(psLine(["--remote-control", "Ross", "x"]), CLAUDE)).toBeNull();
+    expect(backlogRemoteOf(psLine(["--remote-control", "Ross", "x"]), ENV)).toBeNull();
   });
 
   it("a request session is its own name, never the main backlog", () => {
     const ps = psLine(wrapShared(...TRIAGE_START).args);
-    expect(backlogRemoteOf(ps, CLAUDE)).toBe("backlog-triage");
+    expect(backlogRemoteOf(ps, ENV)).toBe("backlog-triage");
   });
 
   it("an orchestrator is no backlog session", () => {
     const prd = psLine(wrapShared(...PRD_START).args);
-    expect(backlogRemoteOf(prd, CLAUDE)).toBeNull();
+    expect(backlogRemoteOf(prd, ENV)).toBeNull();
   });
 });
 

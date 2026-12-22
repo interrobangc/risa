@@ -31,6 +31,8 @@ describe("rm run by the topic's own session from inside its worktree", () => {
   const SELF_STUB = `#!/usr/bin/env bash
 trap 'echo ended >> "$STUB_STATE/log"; exit 143' TERM
 mkdir -p "$STUB_STATE"
+if [[ \${1:-} == stop ]]; then echo "$*" >> "$STUB_STATE/log"; exit 0; fi
+if [[ -n \${BG_JOB:-} ]]; then export CLAUDE_JOB_DIR="/jobs/$BG_JOB" CLAUDE_PID=$$; fi
 bash "$RM_SH" "$RM_NAME" \${RM_ARGS:-} > "$STUB_STATE/rm.out" 2> "$STUB_STATE/rm.err" &
 wait $!
 echo "rm $?" >> "$STUB_STATE/log"
@@ -46,6 +48,7 @@ echo "rm $?" >> "$STUB_STATE/log"
 | \`int\` | — | — | — | landed, a triaged follow-up left |
 | \`inw\` | — | — | — | a slice left, a triaged follow-up |
 | \`inf\` | — | — | — | landed, its stack down fails |
+| \`inb\` | — | — | — | landed, its session a background one |
 
 ## Items
 
@@ -103,6 +106,7 @@ echo "rm $?" >> "$STUB_STATE/log"
       "plans/int-plan.md": plan(MERGED),
       "plans/inw-plan.md": plan(`${MERGED}\n| 3 | 2 | not started | |`),
       "plans/inf-plan.md": plan(MERGED),
+      "plans/inb-plan.md": plan(MERGED),
     }))
       writeFileSync(join(main, f), text);
     git(main, "add", "-A");
@@ -112,7 +116,10 @@ echo "rm $?" >> "$STUB_STATE/log"
       "info/exclude",
     );
     mkdirSync(join(exclude, ".."), { recursive: true });
-    writeFileSync(exclude, ["ins", "inl", "int", "inw", "inf"].map((t) => `plans/${t}-*.md\n`).join(""));
+    writeFileSync(
+      exclude,
+      ["ins", "inl", "int", "inw", "inf", "inb"].map((t) => `plans/${t}-*.md\n`).join(""),
+    );
   }, scaledWait(60_000));
 
   /** The stub stack hook's calls (config-fixture.mjs), each " (record)" while MARK was there. */
@@ -130,6 +137,15 @@ echo "rm $?" >> "$STUB_STATE/log"
     expect(flagsOf("ins")).toContain("done");
     expect(r.log).toContain("ended");
     expect(stackCalls()).toContain("stack down ins (record)");
+  });
+
+  // RISA-4340: a signalled background session is resumed by its service, or takes the service down.
+  it("ends a background session through its job's own stop, never a signal", () => {
+    const dir = landed("inb");
+    const r = rmFromInside("inb", "", { BG_JOB: "c50cd7df" });
+    expect(existsSync(dir)).toBe(false);
+    expect(flagsOf("inb")).toContain("done");
+    expect(r.log).toBe("stop c50cd7df\nrm 0\n");
   });
 
   // RISA-4081: a stack down that fails stops rm non-zero, the worktree and the session kept.

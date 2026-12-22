@@ -10,7 +10,7 @@ import { driverRequest } from "./control.ts";
 import { sandboxDenial } from "./driver.ts";
 import { SOCKET_PATH_MAX, codexDraftFile, codexFileOf, codexTurnsFile, readDriverState } from "./files.ts";
 import { codexFiles } from "../adapters/codex.ts";
-import { CARRY_ON_TEXT } from "./wake.ts";
+import { CARRY_ON_TEXT, MAX_BLIND_WAKES } from "./wake.ts";
 
 const DRIVER = fileURLToPath(new URL("./driver.ts", import.meta.url));
 
@@ -742,6 +742,42 @@ describe("codex-driver companion", CASE, () => {
     appendFileSync(said, `${JSON.stringify({ say: "wake" })}\n`);
     await wait(() => d.sent("turn/start").length > turns, "a carry-on turn");
     expect(d.state().companion).toBeUndefined();
+  });
+
+  it("starts no more than a few carry-on turns with nobody to say the session is over, still trying its companion (RISA-4848)", async () => {
+    const ends = Array.from({ length: 40 }, (_, i) => completed(`turn-${i + 1}`));
+    const d = start([{ on: "turn/start", send: ends }], {
+      companion: ["false"],
+      companionRestartMs: 20,
+      env: { RISA_CODEX_WAKE_MS: "50" },
+    });
+    const count = (/** @type {string} */ event) => d.logged().filter((l) => l.event === event).length;
+    await wait(() => count("not woken") >= 3, "the thread left alone, due again and again");
+    const carried = texts(d.sent("turn/start")).filter((t) => t === CARRY_ON_TEXT);
+    expect(carried).toHaveLength(MAX_BLIND_WAKES);
+    expect(count("companion gone")).toBeGreaterThan(MAX_BLIND_WAKES + 2);
+    expect(await d.ask({ op: "input", text: "go" })).toMatchObject({ ok: true });
+  });
+
+  it("tells one that runs again without a word yet when the thread is due after another turn (RISA-4847)", async () => {
+    const dir = testTempDir("cq-");
+    const [told, said, at, repaired] = ["told", "say", "at", "repaired"].map((f) => join(dir, f));
+    const body = `if (!require("node:fs").existsSync(process.argv[4])) process.exit(1);${STAND_IN}`;
+    const ends = Array.from({ length: 40 }, (_, i) => completed(`turn-${i + 1}`));
+    const d = start([{ on: "turn/start", send: ends }], {
+      companion: [process.execPath, "-e", body, told, said, at, repaired],
+      companionRestartMs: 20,
+      env: { RISA_CODEX_WAKE_MS: "1500" },
+    });
+    await wait(() => d.state()?.companion === "gone", "the companion given up");
+    writeFileSync(repaired, "");
+    await wait(() => fakeRecord(told).some((l) => l.tell === "hello"), "the companion's hello");
+    await d.ask({ op: "input", text: "go" });
+    await wait(
+      () => fakeRecord(told).some((l) => l.tell === "idle" && l.due),
+      "the companion told it is due",
+    );
+    expect(d.state().companion).toBe("gone");
   });
 
   it("tells a companion started later each usage window's last reading, though the last snapshot names one alone", async () => {

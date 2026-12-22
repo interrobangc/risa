@@ -42,7 +42,7 @@
 //     the trunk and with code past it (landed.ts's tailOf `code`): { [topic]:
 //     { sha } }. The caller leaves standing topics out, as for landedTopics.
 //   - gatherFinish(topic, opts): the facts, from git, the registry, the session
-//     records, the process table (sessions.ts liveScan), the heartbeat folder and
+//     records, the process table (the providers' oursIn), the heartbeat folder and
 //     the landing journals.
 //
 // CLI: node landing/finish.ts <topic> [--dry-run] [--json]   (prd finish)
@@ -89,7 +89,8 @@ import {
   workItemsLeft,
 } from "./landed.ts";
 import { type CwdsRead, processTable } from "../shared/processes.ts";
-import { claudeName, liveScan, readRecords, recordLive } from "../sessions/sessions.ts";
+import { oursIn } from "../providers/door.ts";
+import { readRecords, recordLive } from "../sessions/sessions.ts";
 
 const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -452,7 +453,6 @@ export function gatherFinish(
     table?: Map<number, { ppid: number; args: string }>;
     /** reads the claudes' folders; default sessions.ts cwdsOf */
     cwds?: CwdsRead;
-    claude?: string;
     rows?: { topic: string; flags: string[] }[] | null;
     items?: (topic: string) => { id: string; status: string }[] | null;
     live?: Parameters<typeof recordLive>[1];
@@ -551,11 +551,7 @@ export function gatherFinish(
   }));
   const pids = new Set(sessions.map((s) => s.pid));
   const scan = dir
-    ? liveScan(dir, {
-        table: opts.table ?? processTable(),
-        claude: opts.claude ?? claudeName(),
-        read: opts.cwds,
-      })
+    ? oursIn(dir, { table: opts.table ?? processTable(), env, read: opts.cwds })
     : { live: [], unread: [] };
   const unrecorded = scan.live.filter((p) => !pids.has(p));
   const unread = scan.unread.filter((p) => !pids.has(p));

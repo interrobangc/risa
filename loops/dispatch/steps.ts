@@ -30,7 +30,6 @@ import { briefProblem } from "../sessions/rotate.ts";
 import { ownCall } from "../sessions/hand-over.ts";
 import { START_GRACE_MS, TENDER_KIND, COORDINATOR_KIND, keepAnswerAction } from "./keep-alive.ts";
 import { createNotice } from "../asks/notices.ts";
-import { claudeName } from "../config/host.ts";
 import {
   DEFAULT_MAX_BACKLOG_SESSIONS,
   applyWatch,
@@ -956,7 +955,7 @@ export function requestStep(
       starting: [...starting, ...opening].filter((k) => k !== TENDER_KIND && k !== COORDINATOR_KIND),
       max: positive(env.RISA_MAX_BACKLOG_SESSIONS, DEFAULT_MAX_BACKLOG_SESSIONS),
       now,
-      claude: claudeName(env),
+      env,
       work: g.facts.work,
     });
   let d = decide(null);

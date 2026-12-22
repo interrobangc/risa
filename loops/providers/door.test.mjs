@@ -12,7 +12,7 @@ import { adapterFor } from "./door.ts";
 const PARROT = `import { spawn } from "node:child_process";
 import { appendFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { processOf, startOf, terminateTree } from "../../shared/processes.ts";
+import { processOf, runs, startOf, terminateTree } from "../../shared/processes.ts";
 import type { Adapter } from "../adapter.ts";
 
 const start = (cwd: string) => {
@@ -24,21 +24,28 @@ const start = (cwd: string) => {
 
 export const adapter: Adapter = {
   id: "parrot",
-  can: { remoteControl: false, liveInput: true, attach: false, skills: false, sandbox: false, ownUsage: true },
+  can: { remoteControl: false, liveInput: true, attach: false, skills: false, sandbox: false, ownUsage: true, hosted: false, companion: false },
   launch({ name, cwd, files, prompt }) {
     writeFileSync(join(files, name), prompt + "\\n");
-    return { ...start(cwd), sessionId: "parrot-" + name, specFile: join(files, name) };
+    return { ...start(cwd), sessionId: "parrot-" + name };
   },
   resume: (record, prompt) => {
-    appendFileSync(record.specFile as string, prompt + "\\n");
+    appendFileSync(join(record.files as string, record.name as string), prompt + "\\n");
     return { ...start("/"), sessionId: record.sessionId };
   },
-  send: (record, text) => appendFileSync(record.specFile as string, text + "\\n"),
+  send: (record, text) => appendFileSync(join(record.files as string, record.name as string), text + "\\n"),
   stop: (record) => ({ ok: terminateTree(record.pid as number) === null, said: "" }),
   remove: () => ({ ok: true, said: "" }),
   state: (record) =>
     processOf(record.pid as number) ? { state: "live", pid: record.pid as number } : { state: "gone" },
-  rows: () => [],
+  ours: (args) => runs(args, "parrot"),
+  service: (args) => runs(args, "parrot-roost"),
+  find: ({ name, table }) => {
+    const pid = [...table].find(([, p]) => p.args === "parrot " + name)?.[0];
+    return pid ? { state: "live", pid, fields: { pid, cli: "parrot" } } : { state: "none" };
+  },
+  ownJob: (env) => (env.PARROT_JOB ? { id: env.PARROT_JOB, pid: null } : null),
+  stopJob: () => ({ ok: true, said: "" }),
   attachLine: () => null,
   oneShot: ({ prompt }) => ["parrot", prompt],
 };
@@ -47,11 +54,12 @@ export const adapter: Adapter = {
 /** One session of it from launch to resume, by another module's hand: each answer, as JSON. */
 const LIFE = (/** @type {string} */ door) => `
 import { readFileSync } from "node:fs";
-import { adapterFor } from ${JSON.stringify(door)};
+import { join } from "node:path";
+import { adapterFor, findLaunch, oursAbove, ownJob, sessionPids } from ${JSON.stringify(door)};
 const [files] = process.argv.slice(1);
 const parrot = adapterFor({ cli: "parrot" });
 const said = { can: parrot.can, oneShot: parrot.oneShot({ prompt: "hi" }) };
-const record = { cli: "parrot", ...parrot.launch({ name: "polly", cwd: files, files, env: process.env, prompt: "one" }) };
+const record = { cli: "parrot", name: "polly", files, ...parrot.launch({ name: "polly", cwd: files, files, env: process.env, prompt: "one" }) };
 said.live = parrot.state(record).state;
 parrot.send(record, "two");
 said.stopped = parrot.stop(record);
@@ -61,7 +69,11 @@ said.after = parrot.state(record).state;
 const again = { ...record, ...parrot.resume(record, "three") };
 said.resumed = [parrot.state(again).state, again.sessionId];
 parrot.stop(again);
-said.heard = readFileSync(record.specFile, "utf8").trim().split("\\n");
+said.heard = readFileSync(join(files, "polly"), "utf8").trim().split("\\n");
+const table = new Map([[5, { ppid: 1, args: "parrot-roost" }], [6, { ppid: 5, args: "parrot polly" }], [7, { ppid: 6, args: "sh" }]]);
+said.pids = [sessionPids(table), oursAbove(7, table), oursAbove(6, table)];
+said.left = findLaunch({ name: "polly", cwd: files, files, settingsFile: "", homes: [], table });
+said.job = ownJob({ PARROT_JOB: "j1" });
 console.log(JSON.stringify(said));
 `;
 
@@ -90,6 +102,12 @@ describe("a third agent program", () => {
     expect(said.after).toBe("gone");
     expect(said.resumed).toEqual(["live", "parrot-polly"]);
     expect(said.heard).toEqual(["one", "two", "three"]);
+  });
+
+  it("has its processes, a launch it left running and its background job found", () => {
+    expect(said.pids).toEqual([[6], 6, null]);
+    expect(said.left).toMatchObject({ state: "live", pid: 6, fields: { cli: "parrot" } });
+    expect(said.job).toMatchObject({ id: "j1", cli: "parrot" });
   });
 
   it("answers what it can do and gives its one-off line", () => {

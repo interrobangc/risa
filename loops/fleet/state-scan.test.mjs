@@ -4,7 +4,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { claudeProcesses, envFromPs, scanSessions } from "./state-scan.ts";
+import { envFromPs, scanSessions } from "./state-scan.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-11-22T12:00:00Z");
@@ -68,16 +68,10 @@ function scan(/** @type {ReturnType<typeof world>} */ w, /** @type {Record<strin
     proc: procs(),
     now: NOW,
     home: w.home,
-    claude: "claude",
+    own: {},
     ...over,
   });
 }
-
-describe("claudeProcesses", () => {
-  it("gives the claudes with no claude ancestor", () => {
-    expect(claudeProcesses(table(), "claude")).toEqual([A, B]);
-  });
-});
 
 describe("scanSessions", () => {
   it("gives one fact per top-level claude, every field present", () => {

@@ -4,28 +4,38 @@
 export { Refusal } from "./adapter.ts";
 export type {
   Adapter,
-  AgentRow,
   Capabilities,
   Launch,
+  LaunchFound,
   Launched,
+  LeftLaunch,
   OneShot,
-  RowsOpts,
+  ProcessAsk,
   RunnerRecord,
   RunnerState,
+  StateOpts,
   Stopped,
 } from "./adapter.ts";
 export type { CompanionSay, DriverTell, HandedText } from "./codex/companion.ts";
 export type { CodexLimits } from "./codex/log.ts";
+export {
+  findLaunch,
+  isOurs,
+  isService,
+  oursAbove,
+  oursIn,
+  ownJob,
+  sessionPids,
+  topPids,
+} from "./processes.ts";
 export { adapterFor } from "./registry.ts";
 // Temporary (seal.json says until when).
-export { recordFields } from "./adapters/claude.ts";
 export {
   codexAsideFile,
   codexAsideSession,
   codexDraftFile,
   codexTurnsFile,
   codexTurnsSession,
-  launchFiles,
 } from "./codex/files.ts";
 export type { DriverSpec, DriverState } from "./codex/files.ts";
 export { codexLogs, parseCodexLog } from "./codex/log.ts";
