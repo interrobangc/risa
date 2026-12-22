@@ -78,17 +78,8 @@ describe("the starfleet pack", () => {
 
   it("is the default, and the machine config's flavor picks one", () => {
     expect(DEFAULT_FLAVOR).toBe("starfleet");
-    expect([...FLAVORS].sort()).toEqual([
-      "dune",
-      "empire",
-      "galactica",
-      "jedi",
-      "middle-earth",
-      "none",
-      "rebel",
-      "starfleet",
-      "starwars",
-    ]);
+    // names.json lists the flavors a machine may name; the packs are theirs, one each.
+    expect([...FLAVORS].sort()).toEqual(Object.keys(PACKS).sort());
     expect(flavorOf(null)).toBe("starfleet");
     expect(flavorOf({})).toBe("starfleet");
     expect(flavorOf({ flavor: "none" })).toBe("none");

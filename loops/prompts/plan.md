@@ -10,9 +10,9 @@ You are the planning agent for "{{topic}}".
 - Your worktree is {{loops_dir}}/plan-{{topic}}, {{#store-topic}}detached at {{trunk}} (no branch){{/store-topic}}{{^store-topic}}on branch {{plan_prefix}}{{topic}} (from {{trunk}}){{/store-topic}}, with no Docker stack. Work only there; never in the main checkout ({{main}}). {{> worktree}}
 - {{> in-context}}; follow it. First {{> start-reading}}; your handbook and the items behind "{{topic}}" are there{{#ids}} (you were opened for {{items}}: read any it left out with `{{backlog}} show <id>`){{/ids}}. Then read the area docs the topic touches (_Area index_).
 {{> one-wait}}
-{{#codex}}
+{{#no-agent-tool}}
 - {{> codex}}
-{{/codex}}
+{{/no-agent-tool}}
 {{#run-through}}
 - **Decide, then report: no interview, and nobody is watching this terminal** (the dispatcher opened you). Explore the code.{{#preferences-saved}} A rule you write in {{prefs_doc}} is kept with `{{backlog}} prefs save -m "<subject>"`, never a commit.{{/preferences-saved}} Ask only what the handbook's _What to ask_ names (scope, who can see or change what, existing data, compliance, a new dependency, product direction you can't pick with confidence: what the product does, never how it looks), and never in this terminal: each goes through `{{prd}} ask`. {{> asking-cue}} Keep exploring and writing what doesn't depend on the answer; you're woken when it comes. **Never put your own recommendation in place of an answer:** wait until your one wait prints one (the user's, or the default the tool took), and land nothing before it does. With nothing to ask, say so and carry on. Decide everything else yourself: the module sketch, the test choices and the {{#builder}}parts{{/builder}}{{^builder}}slice breakdown{{/builder}} need no approval. **Never ask about a UX or UI detail** (layout, where a control sits, icons or text, wording, colours, defaults, empty states): pick the smallest version that fits the item's words and the existing screens, and record it as assumed in the _Decisions_ table, where the user vetoes.
 {{/run-through}}

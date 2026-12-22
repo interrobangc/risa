@@ -528,7 +528,7 @@ changed_files() {
   # renders it, which no import or script cap reaches; bounded per file as importers are.
   prompts=()
   for f in "${changed[@]}"; do
-    [[ ! $f =~ ^loops/prompts/[^/]+\.(sh|md)$ || ! -e $top/$f ]] || prompts+=("$f")
+    [[ ! $f =~ ^loops/(prompts|roles/words)/[^/]+\.(sh|md)$ || ! -e $top/$f ]] || prompts+=("$f")
   done
   ((${#gone[@]} + ${#prompts[@]})) || return 0
   importers=$(printf '%s\n' ${gone[@]+"${gone[@]}"} ${prompts[@]+"${prompts[@]}"} | node "$here/importer-tests.ts" --repo "$top") || {

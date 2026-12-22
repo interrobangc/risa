@@ -35,7 +35,7 @@ const SCRIPT_ROOTS = [
   "loops/config/host.ts",
   "loops/shared/is-main.mjs",
   "loops/sessions/captain.ts",
-  "loops/sessions/persona-line.ts",
+  "loops/commands/prompt-front.ts",
   "loops/sessions/session-names.ts",
   "loops/config/machine.ts",
   "loops/sessions/headless.ts",

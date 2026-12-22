@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { backlogIds } from "../config/config.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { renderSections } from "./prompt-render.ts";
+import { renderSections } from "../test-support/prompt-render.ts";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 

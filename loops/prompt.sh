@@ -36,68 +36,50 @@
 #   prompt.sh skeptic plan --topic <t> --evidence <file> [--earlier <file>]   the one plan pass (Fable for a design row, else Opus)
 #   prompt.sh skeptic code --topic <t> --tip <sha> --round 1|2 --evidence <file>   a topic wave's code review
 #
-# Where each part lives: the words are Markdown, prompts/<kind>.md (skeptic's aside), filled by
-# shared/prompt-text.ts, whose header documents the {{…}} marks. This file only picks the
-# kind's script and sources it, which works out the values and the sections and nothing else,
-# so open the .md to read or change what a prompt says.
-#   prompts/shared.md        the rules several prompts print, each written once
-#   prompts/shared.sh        fill, switch, section, print_prompt and fragment (how a script
-#                            fills and prints its words), the values every prompt may print,
-#                            why each shared rule exists, and the waits at the end of a prompt
-#   prompts/backlog.sh       backlog (backlog.md) and its --guide (backlog-guide.md)
-#   prompts/inbox.sh         inbox
-#   prompts/recover.sh       recover
-#   prompts/tidy.sh          tidy
-#   prompts/tender.sh        tender
-#   prompts/coordinator.sh   coordinator
-#   prompts/hotfix.sh        hotfix
-#   prompts/researcher.sh    researcher
-#   prompts/task.sh          task
-#   prompts/topic.sh         this worktree's top, whether the topic has a PRD, and whether it is a
-#                            store topic (orchestrator, plan, slice)
-#   prompts/orchestrator.sh  orchestrator, with --auto and --resume
-#   prompts/builder.sh       orchestrator's, for a builder topic (the row flag builder, RISA-4686)
-#   prompts/plan.sh          plan, with --auto and B-n ids
-#   prompts/slice.sh         slice, with --continue
-#   asks/skeptic.ts          skeptic (its brief)
-# The parts are sourced, not run: they share this shell's arguments and
-# variables, and a part that exits ends the script.
-# The flavor line (sessions/persona-line.ts, RISA-914) ends each prompt the user talks
-# to (RISA-1688): backlog (its admiral, RISA_CAPTAIN), inbox, a researcher
-# (backlog-<name>), and a hotfix the user started (its record's by: user, or none),
-# each for its session's name. It goes
-# through this script's exit path, so no part prints it: only on exit 0, and
-# nothing under the `none` flavor or when it doesn't render. Orchestrator, plan,
-# recover, an agent-started hotfix, slice, tidy, tender, coordinator, task, skeptic
-# and the backlog's --guide get none.
-# Before it, on the same path, the live waits that will tell the prompt's session
-# (shared.sh watches_line, RISA-1708): `backlog` for the backlog (not its --guide) and
-# the coordinator (both may read the project's mailbox), prd-<topic> for the
-# orchestrator, plan-<topic> for the planner; no other kind lists any.
-# The prompt tests check each kind's sections (prompts/prompt-render.ts's renderSections), not its bytes.
+# Where each part lives: the words are Markdown, filled by shared/prompt-text.ts, whose header
+# documents the {{…}} marks.
+#   roles/words/<kind>.md    a standing role's words, and roles/words/shared.md, the rules several
+#                            prompts print. What each turns on is roles/kinds/, composed by
+#                            roles/compose.ts; its facts are gathered by sessions/standing-prompt.ts,
+#                            behind commands/prompt-front.ts.
+#   asks/skeptic.ts          skeptic (its brief), behind the same front
+#   prompts/<kind>.md        a topic kind's words, until they move there too (RISA-4803), each with its
+#                            script, prompts/<kind>.sh, which works out the values and the sections:
+#     prompts/shared.sh        fill, switch, section, print_prompt and fragment, and the values and
+#                              the waits every prompt may print
+#     prompts/topic.sh         this worktree's top, whether the topic has a PRD, and whether it is a
+#                              store topic
+#     prompts/orchestrator.sh  orchestrator, with --auto and --resume
+#     prompts/builder.sh       orchestrator's, for a builder topic (the row flag builder, RISA-4686)
+#     prompts/plan.sh          plan, with --auto and B-n ids
+#     prompts/slice.sh         slice, with --continue
+# The scripts are sourced, not run: they share this shell's arguments and variables, and one that
+# exits ends the script.
+# The persona's line (RISA-914) ends each prompt the user talks to (RISA-1688): backlog (its admiral,
+# RISA_CAPTAIN), inbox, a researcher, and a hotfix the user started; none under the `none` flavor.
+# Before it, the live waits that will tell the prompt's session (RISA-1708): `backlog` for the
+# backlog (not its --guide) and the coordinator (both may read the project's mailbox), prd-<topic>
+# for the orchestrator, plan-<topic> for the planner; no other kind lists any.
+# The prompt tests check each kind's sections (test-support/prompt-render.ts's renderSections), not its bytes.
 set -euo pipefail
 # shellcheck source=shared/lib.sh
 source "$(dirname "$0")/shared/lib.sh"
 
 kind=${1:?kind: orchestrator, plan, slice, hotfix, backlog, researcher, task, inbox, recover, tidy, tender, coordinator or skeptic}
-flavor_role="" flavor_name=""
+# The standing roles' prompts and a skeptic's brief are composed in Node (commands/prompt-front.ts).
 case $kind in
-  backlog) [[ ${2:-} == --guide ]] || flavor_role=backlog flavor_name=${RISA_CAPTAIN:-} ;;
-  hotfix)
-    flavor_by=$(node "$(dirname "$0")/sessions/sessions.ts" get "hotfix-${2:-}" by 2>/dev/null) || flavor_by=""
-    [[ -n $flavor_by && $flavor_by != user ]] || flavor_role=hotfix flavor_name=hotfix-${2:-}
+  backlog | inbox | recover | tidy | tender | coordinator | researcher | task | hotfix | skeptic)
+    # Node opens /dev/null in a closed stdout's place, and the prompt would be lost with exit 0.
+    : 3>&1
+    exec node "$loops_lib_dir/commands/prompt-front.ts" "$@"
     ;;
-  inbox) flavor_role=inbox flavor_name=inbox ;;
-  researcher) [[ -z ${2:-} ]] || flavor_role=researcher flavor_name=backlog-$2 ;;
 esac
 watch_session=""
 case $kind in
-  backlog) [[ ${2:-} == --guide ]] || watch_session=backlog ;;
-  coordinator) watch_session=backlog ;;
   orchestrator) watch_session=prd-${2:-} ;;
   plan) watch_session=plan-${2:-} ;;
 esac
-# What the parts print is held until flavor_end has checked for a fault (prompts/shared.sh
+# What the parts print is held until print_end has checked for a fault (prompts/shared.sh
 # prompt_text writes one to descriptor 5), so a prompt missing a rule never reaches stdout:
 # the openers pass "$(prompt.sh …)" as an argument, where bash drops the exit code. On a
 # fault stdout stays empty and the exit code is 1; a refusal keeps what it printed and its
@@ -115,15 +97,11 @@ no_fault() {
   local first=""
   { printf . >&5; } 2>/dev/null && IFS= read -r -n 1 -u 5 first && [[ $first == . ]]
 }
-flavor_end() {
-  local rc=$? line=""
+print_end() {
+  local rc=$?
   no_fault || exit 1
   if ((rc == 0)) && [[ -n $watch_session ]] && declare -F watches_line >/dev/null; then
     watches_line "$watch_session" || true
-  fi
-  if ((rc == 0)) && [[ -n $flavor_role && -n $flavor_name ]]; then
-    line=$(node "$(dirname "$0")/sessions/persona-line.ts" "$flavor_role" "$flavor_name" 2>/dev/null) || line=""
-    [[ -z $line ]] || { section flavor; printf '%s\n' "$line"; }
   fi
   exec >&3
   # Read again: the lines above print shared rules too.
@@ -131,19 +109,11 @@ flavor_end() {
   cat <&4
   exit "$rc"
 }
-trap flavor_end EXIT
+trap print_end EXIT
 prompts=$(dirname "$0")/prompts
 # shellcheck source=prompts/shared.sh
 source "$prompts/shared.sh"
 section "$kind"
-case $kind in
-  backlog | inbox | recover | tidy | tender | coordinator | researcher | task)
-    # shellcheck disable=SC1090
-    source "$prompts/$kind.sh"
-    ;;
-  # exec skips the exit path, so the brief goes to the real stdout itself.
-  skeptic) exec node "$(dirname "$0")/asks/skeptic.ts" brief "${@:2}" >&3 3>&- 4<&- 5>&- ;;
-esac
 topic=${2:?topic}
 items=${*:3}
 # A headless slice is its own session: a second agent on its worktree would fight it (RISA-912).
@@ -152,10 +122,6 @@ items=${*:3}
 if [[ $kind == slice && -z ${RISA_SLICE_HEADLESS:-} && ${3:-} =~ ^[0-9]+$ ]] && node "$(dirname "$0")/sessions/slice-session.ts" live "$topic" "$3" 2>/dev/null; then
   echo "slice $3 runs headless as slice-$topic-$3: spawn no agent; its hand-off comes through risa watch" >&2
   exit 1
-fi
-if [[ $kind == hotfix ]]; then
-  # shellcheck source=prompts/hotfix.sh
-  source "$prompts/hotfix.sh"
 fi
 # shellcheck source=prompts/topic.sh
 source "$prompts/topic.sh"
