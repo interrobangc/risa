@@ -6,10 +6,6 @@
 //   withTickMemo(fn)        FN with a memo open (a call inside an open one shares it)
 //   tickRead(key, read)     READ's result, once per KEY while a memo is open
 //   tickForget(key)         drops KEY's result, so the next tickRead reads again
-//   gitCommonDir(cwd)       CWD's git common dir, absolute (resolved against CWD), or null
-//                           outside a repo; a tickRead per CWD
-import { spawnSync } from "node:child_process";
-import { isAbsolute, resolve } from "node:path";
 
 /** The open tick's reads by key; null: none open. */
 let memo: Map<string, unknown> | null = null;
@@ -40,21 +36,4 @@ export function tickRead<T>(key: string, read: () => T): T {
 /** Drops KEY's read, so a caller that must see the repo as it is now reads it again. */
 export function tickForget(key: string) {
   memo?.delete(key);
-}
-
-/**
- * CWD's git common dir (`git rev-parse --git-common-dir`, resolved against CWD), or null
- * outside a repo: job.ts's mainCheckout and the lander folder share one read a tick.
- */
-export function gitCommonDir(cwd: string = process.cwd()): string | null {
-  return tickRead(`common-dir\0${cwd}`, () => {
-    const r = spawnSync("git", ["rev-parse", "--git-common-dir"], {
-      cwd,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    });
-    if (r.status !== 0) return null;
-    const common = r.stdout.trim();
-    return isAbsolute(common) ? common : resolve(cwd, common);
-  });
 }

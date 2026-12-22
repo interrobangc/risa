@@ -3,7 +3,8 @@
 // Fictional records built through declare and newRecord; no runner, no real session.
 import { describe, expect, it } from "vitest";
 import { liveJobs, sliceJob, stallOf, topicJob } from "./dispatch-stuck.ts";
-import { idNameOf, newId, newRecord, ownerOf } from "./job.ts";
+import { idNameOf, ownerOf } from "../shared/checkout.ts";
+import { newId, newRecord } from "../jobs/door.ts";
 import { declare } from "./job-watch.ts";
 import { decide, settingsFrom, watchFacts } from "../sessions/watch.ts";
 
@@ -38,8 +39,8 @@ const wait = ({ tell, dir = MAIN, branch = null, session = "", label, hex }, fie
       then: d.then,
       rearm: d.rearm,
       watch: d.watch,
-      topic: d.topic ?? null,
     }),
+    ...(d.topic ? { topic: d.topic } : {}),
     ...fields,
   };
 };

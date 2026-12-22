@@ -10,7 +10,7 @@ import { ON_HUB } from "../asks/asks-store.ts";
 import { answerAsk, createAsk, dismissAsk, getAsk } from "../asks/asks.ts";
 import { backlogMailbox, createMessage, ownMailbox, sessionMailbox } from "../asks/messages.ts";
 import { recordVerdict } from "../asks/skeptics.ts";
-import { writeRecord } from "../dispatch/job.ts";
+import { writeRecord } from "../jobs/door.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { liveProcess } from "../test-support/mailbox-fixture.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";

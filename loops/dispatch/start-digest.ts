@@ -15,8 +15,9 @@ import { anchorsRun } from "../checks/anchors.ts";
 import { loadConfig } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { isFieldsLine, mergedSlices, sliceSections } from "../prompts/slice-fields.ts";
-import { ageOf, inCheckout, jobState, jobsDir, mainCheckout, readRecords, runnerAlive } from "./job.ts";
-import type { JobRecord } from "./job.ts";
+import { ageOf, inCheckout, jobState, jobsDir, readRecords, runnerAlive } from "../jobs/door.ts";
+import { mainCheckout } from "../shared/checkout.ts";
+import type { JobRecord } from "../jobs/door.ts";
 
 /** The anchors run as the digest prints it. */
 export type DigestAnchors = { summary?: string; misses: string[]; warnings: string[] };

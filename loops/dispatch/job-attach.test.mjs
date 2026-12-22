@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { removeTemp, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { describe, expect, it } from "vitest";
-import { isTwin, readRecord, readRecords } from "./job.ts";
+import { isTwin, readRecord, readRecords } from "../jobs/door.ts";
 import { CLI, cli, dir, env, held, letGo, seconds, startJob, until, useJobs } from "./job-fixture.ts";
 
 useJobs();

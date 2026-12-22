@@ -8,7 +8,7 @@
 // agent, each with its age, its usual time (metrics.ts) and its state. The sessions,
 // asks and workers parts print nothing, heading included, when they have nothing to
 // show; the dispatcher's always prints. After the workers, the waits part (watchesPart,
-// RISA-1708): one line per live wait (dispatch/job-watch.ts's `live`) in the jobs folder: id,
+// RISA-1708): one line per live wait (jobs/record.ts's `liveWait`) in the jobs folder: id,
 // condition, role, age, and "restarting" on one whose runner is gone; nothing, heading
 // included, when there is none. Last, the link part (landing/link-check.ts's linkPart):
 // a flag while an installed release is newer than the one the `risa` link runs, and the
@@ -87,8 +87,7 @@ import { branchKind, readData, usualTime } from "../cost/metrics.ts";
 import { pendingPart } from "../sessions/session-requests.ts";
 import { type LiveState, liveState, passProbe, readRecords } from "../sessions/sessions.ts";
 import { linkPart } from "../landing/link-check.ts";
-import { jobState, readRecords as readJobs, runnerAlive } from "../dispatch/job.ts";
-import { live as liveWait } from "../dispatch/job-watch.ts";
+import { jobState, readRecords as readJobs, runnerAlive, liveWait } from "../jobs/door.ts";
 import { commandLineArgs } from "./route.ts";
 import {
   ancestorsOf,
@@ -678,7 +677,7 @@ export function sessionRows(
 
 /**
  * The waits part (RISA-1708): one line per live wait among RECORDS (job records; STATEOF
- * reads one's state, dispatch/job.ts jobState): id, condition, role, age, and "restarting" on
+ * reads one's state, jobs/record.ts jobState): id, condition, role, age, and "restarting" on
  * one reading `lost` (the tick is about to re-arm it). "" when none is live.
  */
 export function watchesPart({

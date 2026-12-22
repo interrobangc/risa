@@ -21,7 +21,7 @@ Every special case a caller wants is a command the caller hands in. When a build
 
 ## Modules
 
-Record and door, runner, waits, tick, services. Agent jobs leave for sessions. They move into this folder one at a time (RISA-4773); until each has, its code is in `loops/dispatch/` or `loops/config/`.
+Record and door, runner, waits, tick, services. Agent jobs leave for sessions. They move into this folder one at a time (RISA-4773); until each has, its code is in `loops/dispatch/` or `loops/config/`. Here now: `door.ts` (all others import), `record.ts` (a record's files, state and exit), `list.ts` (`list` and `show`).
 
 ## Extension points
 
@@ -33,4 +33,4 @@ By the patterns in `docs/extension-patterns.md`:
 
 ## Imports
 
-Jobs imports only the base: the config context and the shared helpers. Other code imports only its door.
+Jobs imports only the base: the config context and the shared helpers. Other code imports only its door. `pnpm contexts` fails on either (`sealed` in `loops/checks/context-pairs.json`).

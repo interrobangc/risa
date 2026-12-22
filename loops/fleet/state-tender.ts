@@ -87,7 +87,7 @@ import { isCodex } from "../sessions/headless.ts";
 import { accountKey } from "../config/host.ts";
 import { noteLogin } from "../cost/login-refusals.ts";
 import { readPending, readRecords as readSessionRecords, sessionsDirOf } from "../sessions/sessions.ts";
-import { readRecords as readJobRecords } from "../dispatch/job.ts";
+import { readRecords as readJobRecords } from "../jobs/door.ts";
 import { wakeFile, wakeSleep } from "./tender-wake.ts";
 import { presenceFacts } from "./presence-facts.ts";
 import { publishTurns } from "./turn-publish.ts";

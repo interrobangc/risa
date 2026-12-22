@@ -4,10 +4,9 @@
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { newRecord, readRecord, writeRecord } from "./job.ts";
+import { newRecord, readRecord, writeRecord, liveWait as live } from "../jobs/door.ts";
 import {
   declare,
-  live,
   main,
   parseCondition,
   poll,

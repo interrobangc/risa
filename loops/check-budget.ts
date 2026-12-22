@@ -55,7 +55,7 @@ import { existsSync, readFileSync } from "node:fs";
 
 import { parseLog, prdOf, type Run } from "./check-times.ts";
 import { branchKind } from "./cost/metrics.ts";
-import { loadScale, MAX_LOAD_SCALE, REF_LOAD } from "./dispatch/load-gate.ts";
+import { loadScale, MAX_LOAD_SCALE, REF_LOAD } from "./shared/load.ts";
 import { testSeconds } from "./importer-tests.ts";
 import { isMain } from "./shared/is-main.mjs";
 import { gatesFrom, measureForMode, type Gates } from "./time-gate.ts";

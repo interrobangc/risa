@@ -1,5 +1,5 @@
 // Jobs' triggers (RISA-1202): a job that waits for a time, and the tick that starts
-// again what a reboot (or a crash) left without a runner. `job.ts` owns the records;
+// again what a reboot (or a crash) left without a runner. `jobs/record.ts` owns the records;
 // this module reads and writes them through its reader and writer.
 //
 //   job.ts tick [--drain <state>] [--codex-drain <state>] [--dry-run]
@@ -66,21 +66,21 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   JobRefusal,
+  comesBack,
   exitOf,
   groupLive,
   jobState,
   jobsDir,
   logPath,
   exitPath,
-  lostNext,
-  mainCheckout,
   readRecord,
   readRecords,
   runnerAlive,
   STATES,
-  spawnRunner,
   writeRecord,
-} from "./job.ts";
+} from "../jobs/door.ts";
+import { lostNext, spawnRunner } from "./job.ts";
+import { mainCheckout } from "../shared/checkout.ts";
 import { agentOnCodex, lastMessagePath, stopLostAgent, workAlive } from "./job-agent.ts";
 import { resultOf, untold } from "./job-watch-rules.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
@@ -161,22 +161,6 @@ export const jobKey = (
   record: { label?: string; cmd?: string[] },
   fold: (text: string) => string,
 ) => `job-${what}:${fold(labelOf(record))}`;
-
-/**
- * Whether the tick starts R again under its id once its runner is lost (and its command's
- * group dead): a waiting job, a wait not asked to stop, or a `rearm` command not yet
- * re-armed. The one rule, the one wait's too (sessions/wait-any.ts).
- */
-export function comesBack(r: {
-  state?: string;
-  watch?: { stopAsked?: unknown } | null;
-  kind?: string;
-  rearm?: boolean;
-  rearmed?: unknown;
-}): boolean {
-  if (r.watch) return !r.watch.stopAsked;
-  return r.state === "waiting" || Boolean(r.kind !== "agent" && r.rearm && !r.rearmed);
-}
 
 /**
  * What the tick does, one action a job: `rearm` a waiting job whose runner is gone; a

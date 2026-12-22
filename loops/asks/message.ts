@@ -240,6 +240,7 @@ import { backlogLiveIn, coordinatorLiveIn } from "../sessions/coordinator.ts";
 import { daemonPid, isHeadless, restartLine } from "../sessions/headless.ts";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
 import { waitCommand } from "../sessions/wait-words.ts";
+import { readRecord as readJob } from "../jobs/door.ts";
 
 type Config = Record<string, any>;
 type Store = ReturnType<typeof storeFor>;
@@ -689,21 +690,14 @@ function toBacklog(main: string, env: Env): boolean {
 
 /**
  * Whether the sender belongs to the backlog session (RISA-2211): it runs in a job
- * (RISA_JOB_ID, its record in RISA_JOBS_DIR) whose owner is `backlog` (dispatch/job.ts
+ * (RISA_JOB_ID, its record in RISA_JOBS_DIR) whose owner is `backlog` (shared/checkout.ts
  * callerOwner: a side session the backlog session started, or one of its jobs), or it is
  * a backlog task session (its record in SESSIONS of kind backlog with role task, the
  * session a `session request task` opens).
  */
 function backlogOwned(sessions: string, env: Env): boolean {
   if (env.RISA_JOB_ID && env.RISA_JOBS_DIR) {
-    try {
-      const job = JSON.parse(
-        readFileSync(join(resolve(env.RISA_JOBS_DIR), `${env.RISA_JOB_ID}.json`), "utf8"),
-      );
-      if (job?.owner === "backlog") return true;
-    } catch {
-      /* no readable record: not the backlog's */
-    }
+    if (readJob(resolve(env.RISA_JOBS_DIR), env.RISA_JOB_ID)?.owner === "backlog") return true;
   }
   const name = env.RISA_SESSION_NAME;
   if (!name || name === "backlog" || !isSessionName(name)) return false;

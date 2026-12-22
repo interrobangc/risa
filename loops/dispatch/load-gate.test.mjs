@@ -30,13 +30,13 @@ import {
   claimWorkers,
   estimateSeconds,
   loadGate,
-  parseLoad,
   readLoadGate,
   sayGate,
   stateOf,
   workerBudget,
   workersInUse,
 } from "./load-gate.ts";
+import { parseLoad } from "../shared/load.ts";
 import { countLiveSlices, readSlices } from "./slice-budget.ts";
 import { TABLE_FILE as CI_TABLE_FILE } from "../../ci/test-times.mjs";
 import { TEST_TIMES } from "../landing/codex-review.ts";

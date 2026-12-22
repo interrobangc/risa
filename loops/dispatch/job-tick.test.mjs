@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { alive, removeTemp, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { groupLive, readRecord, readRecords, runnerAlive, writeRecord } from "./job.ts";
+import { groupLive, readRecord, readRecords, runnerAlive, writeRecord } from "../jobs/door.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { SIGNALS_SINCE, due, jobKey, parseAt, tick, tickActions } from "./job-tick.ts";
 import { readRunLog } from "../asks/report.ts";

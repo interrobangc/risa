@@ -19,12 +19,18 @@ const mapOf = (byName) => ({
  * @param {import("../context-map.ts").ContextMap} map
  * @param {Record<string, string>} files
  * @param {Record<string, number> | string[] | null} [pairs] `allowed`, written at PAIRS_PATH; null writes none
+ * @param {object} [sealed] `sealed`, beside it
  */
-const repoWith = (map, files, pairs = { "a -> b": 2, "a -> store": 1, "shared -> b": 1 }) => {
+const repoWith = (
+  map,
+  files,
+  pairs = { "a -> b": 2, "a -> store": 1, "shared -> b": 1 },
+  sealed = undefined,
+) => {
   const repo = testTempDir("risa-context-report-");
   const r = runGroup("git", ["-C", repo, "init", "-q"], { encoding: "utf8", limit: 30 });
   if (r.status !== 0) throw new Error(`git init: ${String(r.stderr)}`);
-  const listed = pairs ? { [PAIRS_PATH]: JSON.stringify({ allowed: pairs }) } : {};
+  const listed = pairs ? { [PAIRS_PATH]: JSON.stringify({ allowed: pairs, sealed }) } : {};
   for (const [path, text] of Object.entries({ ...files, ...listed, [MAP_PATH]: JSON.stringify(map) })) {
     mkdirSync(dirname(join(repo, path)), { recursive: true });
     writeFileSync(join(repo, path), text);
@@ -257,5 +263,58 @@ describe("the command", () => {
     const tail = afterTotal(lines).join("\n");
     expect(tail).toMatch(/frob.*"gone"/);
     expect(tail).toContain("unlisted pair a -> b");
+  });
+
+  /** Dispatch importing jobs' TARGET, and jobs importing SOURCE, every pair allowed. @param {string} target @param {string} source @param {boolean} [asRequire] */
+  const sealedRun = (target, source, asRequire = false) => {
+    const files = {
+      "loops/dispatch/d.ts": `import { x } from "../jobs/${target}";`,
+      "loops/jobs/door.ts": 'export { x } from "./record.ts";',
+      "loops/jobs/record.ts": asRequire
+        ? `const { y } = require("${source}");`
+        : `import { y } from "${source}";`,
+      "loops/asks/a.ts": "",
+      "loops/config/c.ts": "",
+      "loops/shared/s.ts": "",
+    };
+    const map = mapOf({ asks: [], config: [], dispatch: [], jobs: [], shared: [] });
+    const to = source.split("/")[1];
+    const pairs = {
+      "dispatch -> jobs": 1,
+      ...(to === "shared" || asRequire ? {} : { [`jobs -> ${to}`]: 1 }),
+    };
+    const sealed = { jobs: { door: "loops/jobs/door.ts", imports: ["config"] } };
+    const { code, lines } = run(repoWith(map, files, pairs, sealed));
+    return { code, tail: afterTotal(lines) };
+  };
+
+  it("passes a sealed context reached by its door, importing what its seal lists or shared (RISA-4773)", () => {
+    expect(sealedRun("door.ts", "../config/c.ts")).toEqual({ code: 0, tail: [] });
+    expect(sealedRun("door.ts", "../shared/s.ts")).toEqual({ code: 0, tail: [] });
+  });
+
+  it("exits 1 on an import past a sealed context's door, or out of it, though the pair is allowed (RISA-4773)", () => {
+    const past = sealedRun("record.ts", "../config/c.ts");
+    expect(past.code).toBe(1);
+    expect(past.tail.join("\n")).toMatch(/dispatch\/d\.ts -> loops\/jobs\/record\.ts.*loops\/jobs\/door\.ts/);
+    const out = sealedRun("door.ts", "../asks/a.ts");
+    expect(out.code).toBe(1);
+    expect(out.tail.join("\n")).toMatch(/jobs\/record\.ts -> loops\/asks\/a\.ts.*sealed/);
+  });
+
+  it("reads a require() out of a sealed context as an import, and counts it in no pair (RISA-4773)", () => {
+    const out = sealedRun("door.ts", "../asks/a.ts", true);
+    expect(out.code).toBe(1);
+    expect(out.tail).toEqual([expect.stringMatching(/record\.ts -> loops\/asks\/a\.ts.*sealed/)]);
+    expect(sealedRun("door.ts", "../config/c.ts", true)).toEqual({ code: 0, tail: [] });
+  });
+
+  it("exits 1 on a seal whose door isn't there", () => {
+    const { "loops/new.mjs": _, ...files } = FILES;
+    const { code, lines } = run(
+      repoWith(MAP, files, undefined, { b: { door: "loops/gone.ts", imports: [] } }),
+    );
+    expect(code).toBe(1);
+    expect(lines.join("\n")).toContain(PAIRS_PATH);
   });
 });

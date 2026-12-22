@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { readRecord } from "./job.ts";
+import { readRecord } from "../jobs/door.ts";
 import { HERE, loops, ok, T0, until, useDispatchRepo } from "./dispatch-fixture.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
 

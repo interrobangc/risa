@@ -1,10 +1,10 @@
 // Waits (RISA-1708): a job that checks a condition until it is met, then tells a role.
-// A wait is a job record (job.ts) with a `watch` field; its command is this module's
+// A wait is a job record (jobs/record.ts) with a `watch` field; its command is this module's
 // `poll`, its follow-up this module's `tell`, and it is re-armed by the job tick
 // (job-tick.ts) whenever its runner is found gone. All pure but `poll`'s loop, the
 // condition readers and `tell`'s write.
 //
-// The pure rules (declare, the role table, live, sameWatch, untold, told, the message
+// The pure rules (declare, the role table, sameWatch, untold, told, the message
 // text) are job-watch-rules.ts's, re-exported here.
 //
 //   job-watch.ts poll [--since <sha>] [--cwd <dir>] --for <condition> [-- <command…>]
@@ -47,10 +47,9 @@ import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { branchKinds, loadConfig, storeNameOf } from "../config/config.ts";
 import { machineName } from "../fleet/home.ts";
-import { JobRefusal, exitOf, jobsDir, logPath, readRecord, readRecords, writeRecord } from "./job.ts";
+import { JobRefusal, exitOf, jobsDir, logPath, readRecord, readRecords, writeRecord } from "../jobs/door.ts";
 import {
   RESULT_PREFIX,
-  live,
   parseCondition,
   resultOf,
   sameWatch,
@@ -75,18 +74,7 @@ export const CHECK_LIMIT_MS = 5 * 60_000;
 const MAX_RESULT = 300;
 const MAX_NOTE = 1000;
 
-export {
-  RESULT_PREFIX,
-  declare,
-  live,
-  parseCondition,
-  resultOf,
-  sameWatch,
-  sessionOf,
-  told,
-  untold,
-  waitMessage,
-};
+export { RESULT_PREFIX, declare, parseCondition, resultOf, sameWatch, sessionOf, told, untold, waitMessage };
 
 // ---- the poll ------------------------------------------------------------------
 

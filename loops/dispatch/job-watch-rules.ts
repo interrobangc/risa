@@ -1,10 +1,10 @@
 // The pure rules of a wait (RISA-1708), apart from job-watch.ts so the job modules
 // (job.ts, job-tick.ts) can import them and still run alone: this module imports only
-// those two and shared/ts-hook-args.ts (job-agent.test.mjs). job-watch.ts re-exports it.
-// It reads `declare`'s arguments, the role table, the live, twin and untold rules and
+// job-tick.ts, jobs' door and shared/ts-hook-args.ts (job-agent.test.mjs). job-watch.ts
+// re-exports it. It reads `declare`'s arguments, the role table, the twin and untold rules and
 // the result line; see job-watch.ts for the record's fields and the message text.
 import { fileURLToPath } from "node:url";
-import { JobRefusal, jobState, runnerAlive, settledOf } from "./job.ts";
+import { JobRefusal, jobState, liveWait, runnerAlive, settledOf } from "../jobs/door.ts";
 import { parseAt } from "./job-tick.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
@@ -148,14 +148,6 @@ export function declare(
 }
 
 /**
- * Whether a record is a live wait: a watch record reading `running`, or `lost` (its
- * runner is gone and the tick is about to re-arm it), with no `watch.stopAsked`. STATE
- * is the record's read state (job.ts jobState). The one rule for which waits are live.
- */
-export const live = (record: any, state: string) =>
-  Boolean(record?.watch) && !record.watch.stopAsked && (state === "running" || state === "lost");
-
-/**
  * Whether RECORD is a twin of DECLARED (declare's output): a live wait with the same
  * condition, role and note, declared in the same checkout (`watch.checkout`, absent equal to
  * absent): a twin from another worktree is its own wait (RISA-2418).
@@ -165,7 +157,7 @@ export const sameWatch = (
   state: string,
   declared: { watch: { condition: string; tell: string; note?: string; checkout?: string } },
 ) =>
-  live(record, state) &&
+  liveWait(record, state) &&
   record.watch.condition === declared.watch.condition &&
   record.watch.tell === declared.watch.tell &&
   (record.watch.note ?? "") === (declared.watch.note ?? "") &&
@@ -203,7 +195,7 @@ export const told = (
   records: any[],
   session: string,
   stateOf: (record: any) => string = (r) => jobState(r, runnerAlive(r)),
-) => records.filter((r) => r?.watch && sessionOrNull(r.watch.tell) === session && live(r, stateOf(r)));
+) => records.filter((r) => r?.watch && sessionOrNull(r.watch.tell) === session && liveWait(r, stateOf(r)));
 
 /** The result a poll printed in its log, or null. */
 export function resultOf(log: string) {

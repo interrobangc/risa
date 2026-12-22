@@ -1,0 +1,69 @@
+// The record's reader: the state of a live record whose runner is gone, which files are records,
+// and the door loading as sessions/context.ts loads it.
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { comesBack, jobState, newRecord, readRecord, readRecords, runnerAlive, writeRecord } from "./door.ts";
+
+const DOOR = new URL("./door.ts", import.meta.url).pathname;
+
+/** A pid whose process has ended. */
+const goneRunner = () => {
+  const r = runGroup("node", ["-p", "process.pid"], { encoding: "utf8" });
+  return Number(String(r.stdout).trim());
+};
+
+/** Writes a running record in DIR whose runner is gone. @param {string} dir @param {string} id */
+const cutOff = (dir, id) => {
+  const base = { id, label: id, cmd: ["true"], cwd: dir, owner: "loaf", now: new Date() };
+  writeRecord(dir, { ...newRecord(base), runnerPid: goneRunner(), runnerCmd: `job.ts supervise ${id}` });
+};
+
+/** @param {string} dir @param {string} id */
+const stateIn = (dir, id) => {
+  const r = readRecord(dir, id);
+  return jobState(r, runnerAlive(r));
+};
+
+describe("a record whose runner is gone", () => {
+  it.each([
+    ["0\n", "done"],
+    ["3\n", "failed"],
+    [null, "lost"],
+  ])("with exit file %j reads %s", (exit, state) => {
+    const dir = testTempDir("risa-job-record-");
+    cutOff(dir, "loaf-1");
+    if (exit !== null) writeFileSync(join(dir, "loaf-1.exit"), exit);
+    expect(stateIn(dir, "loaf-1")).toBe(state);
+  });
+
+  it("comes back when it waited, or asked for one re-arm not yet used; a wait until it is stopped", () => {
+    expect(comesBack({ state: "waiting" })).toBe(true);
+    expect(comesBack({ state: "running" })).toBe(false);
+    expect(comesBack({ state: "running", rearm: true })).toBe(true);
+    expect(comesBack({ state: "running", rearm: true, rearmed: true })).toBe(false);
+    expect(comesBack({ state: "running", watch: {}, rearmed: true })).toBe(true);
+    expect(comesBack({ state: "running", watch: { stopAsked: "x" } })).toBe(false);
+  });
+});
+
+describe("the folder", () => {
+  it("holds a record only where a file's id is its name: a caller's own JSON is none", () => {
+    const dir = testTempDir("risa-job-record-");
+    cutOff(dir, "loaf-1");
+    writeFileSync(join(dir, "loaf-1.result.json"), JSON.stringify({ at: "x", text: "t" }));
+    writeFileSync(join(dir, "broken.json"), "{");
+    mkdirSync(join(dir, "loaf-1.d"));
+    expect(readRecords(dir).map((/** @type {{ id: string }} */ r) => r.id)).toEqual(["loaf-1"]);
+  });
+});
+
+describe("the door", () => {
+  it("loads with require(), so nothing it imports awaits at the top", () => {
+    const code = `console.log(typeof require(${JSON.stringify(DOOR)}).readRecord)`;
+    const r = runGroup("node", ["--input-type=commonjs", "-e", code], { encoding: "utf8" });
+    expect(String(r.stderr)).not.toContain("ERR_REQUIRE");
+    expect(String(r.stdout).trim()).toBe("function");
+  });
+});

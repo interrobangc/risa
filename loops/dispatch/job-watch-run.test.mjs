@@ -13,7 +13,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { groupLive, newRecord, readRecord, readRecords, runnerAlive, writeRecord } from "./job.ts";
+import { groupLive, newRecord, readRecord, readRecords, runnerAlive, writeRecord } from "../jobs/door.ts";
 import { tick, tickActions } from "./job-tick.ts";
 import { declare, parseCondition, poll } from "./job-watch.ts";
 import { workAlive } from "./job-agent.ts";
@@ -107,8 +107,8 @@ const endedWatch = (/** @type {string} */ id, /** @type {object} */ fields = {})
       then: d.then,
       rearm: true,
       watch: { ...d.watch, result: "flag found" },
-      topic: d.topic,
     }),
+    ...(d.topic ? { topic: d.topic } : {}),
     state: "done",
     exit: 0,
     signal: null,

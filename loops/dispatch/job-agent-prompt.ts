@@ -9,7 +9,7 @@
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { resultLine } from "./job-agent.ts";
-import { readRecord } from "./job.ts";
+import { readRecord } from "../jobs/door.ts";
 
 /** The prompt the side session gets: PROMPT, then the addendum on how its result is read. */
 export const agentPrompt = (prompt: string, id: string): string => {
