@@ -452,7 +452,7 @@ describe("session.sh's start steps (RISA-1963)", () => {
     expect(readFileSync(join(state, "args"), "utf8")).toContain("quay (project)");
     const log = readFileSync(join(project, ".loops/.sessions/prd-quay.log"), "utf8");
     expect(log).toMatch(/start: session-names gave no answer/);
-    for (const step of ["lib.sh", "answers", "claim", "permission-mode", "claude-session", "record"])
+    for (const step of ["lib.sh", "answers", "claim", "permission-mode", "launch", "record"])
       expect(log).toMatch(new RegExp(`start: ${step.replace(".", "\\.")} \\d+ms$`, "m"));
     expect(log).toMatch(/start: exec \d+ms since begun$/m);
   });
@@ -639,7 +639,7 @@ describe("session.sh's trust and allow list (RISA-2675, RISA-2678)", () => {
     }
   });
 
-  it("every launcher reaches session.sh, whose claude-session step gets the session's folder", () => {
+  it("every launcher reaches session.sh, whose one start answers what it opens with", () => {
     const read = (/** @type {string} */ f) => readFileSync(join(HERE, "..", f), "utf8");
     // open-session.ts's lines (and so the dispatcher's reopens through open-session.sh).
     expect(read("sessions/open-session.ts")).toMatch(/new URL\("\.\/session\.sh"/);
@@ -661,9 +661,7 @@ describe("session.sh's trust and allow list (RISA-2675, RISA-2678)", () => {
     expect(plan).toMatch(
       /startIn\(start, dir, "sessions\/session\.sh", \[\.\.\.sessionArgs, "--remote-control", "inbox"/,
     );
-    expect(read("sessions/session.sh")).toMatch(
-      /--claude-session "\$kind" "\$\{main:-\$\(pwd -P\)\}" "\$name" "\$\(pwd -P\)"/,
-    );
+    expect(read("sessions/session.sh")).toMatch(/session-start\.ts" "\$\{ask\[@\]\}" -- "\$@"/);
   });
 });
 
@@ -686,8 +684,8 @@ describe("session.sh's skeptic agents and Claude Code version (RISA-2324)", () =
     expect(JSON.parse(given[given.indexOf("--agents") + 1])).toEqual(skepticAgents());
     for (const own of [["--agents", '{"mine":{}}'], ['--agents={"mine":{}}']]) {
       expect(start([...own, "a prompt"]).status).toBe(0);
-      expect(args().filter((a) => a === "--agents" || a.startsWith("--agents="))).toEqual([own[0]]);
-      expect(args()).toEqual(expect.arrayContaining(own));
+      expect(args().slice(-3)).toEqual(["a prompt", "--agents", '{"mine":{}}']);
+      expect(args().filter((a) => a.startsWith("--agents"))).toHaveLength(1);
     }
   });
 

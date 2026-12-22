@@ -51,3 +51,10 @@ export function adapterFor(of: Named): Adapter {
   loaded.set(id, adapter);
   return adapter;
 }
+
+/** ENV without what any program gives the shells of a session: what one started from there must not take for its own. */
+export function withoutSession(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const out = { ...env };
+  for (const { sessionVars } of adapters()) for (const name of sessionVars) delete out[name];
+  return out;
+}

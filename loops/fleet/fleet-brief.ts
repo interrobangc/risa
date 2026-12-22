@@ -35,14 +35,14 @@ import { span } from "../asks/asks.ts";
 import { toolCmd } from "../config/config.ts";
 import { drainDecision, drainSettings, planOf, probeAllowed } from "../dispatch/drain-core.ts";
 import { describe } from "../roles/door.ts";
-import { projectRoles } from "../sessions/session-settings.ts";
+import { DEFAULT_HOOK, CONTEXT_LINK, ONE_SHOT_TURN_LINE } from "../sessions/agent-cli.ts";
+import { projectRoles } from "../sessions/launch-facts.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { askTextOf } from "./fleet-digest.ts";
 import type { Digest } from "./fleet-digest.ts";
 import type { Fleet } from "./peers.ts";
 import { machineName } from "../config/machine-name.ts";
-import { dropsFor } from "../config/host.ts";
-import { claudeAccount, claudeBin, claudeChoiceFor, claudeEnv, claudeHome } from "../providers/door.ts";
+import { adapterFor, claudeAccount, claudeChoiceFor, claudeEnv } from "../providers/door.ts";
 import { hubUrlOf, loadMachineConfig } from "../config/machine.ts";
 import { listHubRecords, putHubRecord } from "../store/hub-kinds.ts";
 import { readUsage, staleMsOf } from "../cost/usage.mjs";
@@ -56,27 +56,25 @@ export const BRIEF_V = 1;
 const GETS = describe("fleet-brief", { when: "job" });
 /** The writer's model (a print run's default). */
 export const MODEL = GETS.model.claude ?? "";
-/** The print run's flags on MODEL (the prompt goes on stdin). */
-export const CLAUDE_ARGS = [
-  "-p",
-  "--model",
-  MODEL,
-  "--tools",
-  (GETS.tools.claude?.only ?? []).join(","),
-  "--strict-mcp-config",
-  "--no-session-persistence",
-];
 /**
- * The print run's args for a claude with ENV on MODEL: CLAUDE_ARGS (MODEL after
- * `--model`), then the settings that drop the tender's share of Claude Code's unused
- * load (host.ts dropsFor, RISA-1323).
+ * The writer's command line on MODEL ("": the account's own default), under its ENV: one run that reads
+ * the prompt on its stdin, has the tools its role names and no server, leaves no conversation behind, and
+ * drops what its role does.
  */
-export function writerArgs(env: Record<string, string | undefined>, model = MODEL) {
-  const args = CLAUDE_ARGS.map((a, i) => (CLAUDE_ARGS[i - 1] === "--model" ? model : a));
-  const { drops: names } = describe("fleet-brief", { when: "job", roles: projectRoles(env) });
-  const drops = dropsFor(names, claudeHome(env as NodeJS.ProcessEnv));
-  return drops ? [...args, "--settings", JSON.stringify(drops)] : args;
-}
+export const writerLine = (env: Record<string, string | undefined>, model = MODEL) =>
+  adapterFor(null).oneShot({
+    prompt: null,
+    cwd: tmpdir(),
+    model,
+    turnLine: ONE_SHOT_TURN_LINE,
+    sandbox: "read-only",
+    only: GETS.tools.claude?.only ?? undefined,
+    drops: describe("fleet-brief", { when: "job", roles: projectRoles(env) }).drops,
+    alone: true,
+    hook: DEFAULT_HOOK,
+    hookLink: CONTEXT_LINK,
+    env: env as NodeJS.ProcessEnv,
+  });
 /** The print run's timeout. */
 export const RUN_TIMEOUT_MS = 5 * 60_000;
 /** Each project's item list in the prompt: its first this many. */
@@ -342,7 +340,8 @@ export function runClaude(
   }: { env?: Record<string, string | undefined>; main: string; model?: string },
 ) {
   const run = writerEnv(main, env);
-  const r = spawnSync(claudeBin(env), writerArgs(run, model), {
+  const [bin = "", ...args] = writerLine(run, model);
+  const r = spawnSync(bin, args, {
     input: prompt,
     encoding: "utf8",
     env: run,
@@ -356,10 +355,10 @@ export function runClaude(
     const code = (r.error as NodeJS.ErrnoException).code;
     throw new Error(code === "ETIMEDOUT" ? `timed out after ${span(RUN_TIMEOUT_MS)}` : r.error.message);
   }
-  if (r.signal) throw new Error(`${claudeBin(env)} was killed (${r.signal})`);
+  if (r.signal) throw new Error(`${bin} was killed (${r.signal})`);
   if (r.status !== 0) {
     const why = (r.stderr || r.stdout || "").trim().split("\n")[0];
-    throw new Error(`${claudeBin(env)} exited ${r.status}${why ? `: ${why}` : ""}`);
+    throw new Error(`${bin} exited ${r.status}${why ? `: ${why}` : ""}`);
   }
   return r.stdout;
 }

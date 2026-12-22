@@ -207,7 +207,11 @@ export async function drive(spec: DriverSpec): Promise<void> {
             if (finishing || stopping) throw new Error("the session is stopping");
             return input(text);
           }),
-        wake: carryOn,
+        wake() {
+          // Its own word that the session isn't over: only that opens the bound on blind wakes again.
+          blindWakes = 0;
+          return carryOn();
+        },
         over(why) {
           if (state.status !== "idle" || finishing || stopping) return;
           log("woke to an end", { why });
@@ -225,7 +229,6 @@ export async function drive(spec: DriverSpec): Promise<void> {
           wake.set();
         },
         back() {
-          blindWakes = 0;
           save({ companion: undefined });
         },
       })

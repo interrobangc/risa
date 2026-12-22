@@ -18,7 +18,6 @@ import { describe, expect, it } from "vitest";
 import { branchKinds } from "../config/config.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { topicFolders } from "../cost/cost.ts";
-import { folderTrusted } from "../providers/door.ts";
 import { adapterFor } from "../providers/door.ts";
 import { projectFolder } from "../test-support/transcripts.ts";
 import { loadMachineConfig } from "../config/machine.ts";
@@ -175,12 +174,13 @@ describe("Claude's folders", () => {
   it("renames trust entries, keeping a key the new path had and the rest of the file", () => {
     const f = fixture();
     const before = json(join(f.h, ".claude.json"));
-    const wasTrusted = folderTrusted(f.from, join(f.h, ".claude.json"));
+    const trusts = (dir, file) => adapterFor("claude").account.trusts(dir, { RISA_CLAUDE_CONFIG: file });
+    const wasTrusted = trusts(f.from, join(f.h, ".claude.json"));
     run(f);
     const state = join(f.h, ".claude.json");
     expect(wasTrusted).toBe(true);
-    expect(folderTrusted(f.to, state)).toBe(true);
-    expect(folderTrusted(f.to, join(f.backup, ".claude.json"))).toBe(true);
+    expect(trusts(f.to, state)).toBe(true);
+    expect(trusts(f.to, join(f.backup, ".claude.json"))).toBe(true);
     const after = json(state);
     expect({ ...after, projects: null }).toEqual({ ...before, projects: null });
     expect(after.projects).toEqual({

@@ -18,7 +18,6 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { settingsFor } from "./headless.ts";
 import { sessionPidFor } from "./heartbeat.ts";
 import { processOf } from "../shared/processes.ts";
 import { isLive, writeRecord } from "./sessions.ts";
@@ -174,65 +173,6 @@ beforeEach(() => {
   rmSync(state, { recursive: true, force: true });
   mkdirSync(state);
   rmSync(join(project, ".loops"), { recursive: true, force: true });
-});
-
-describe("settingsFor", () => {
-  const base = JSON.parse(readFileSync(join(HERE, "context-settings.json"), "utf8"));
-  // The session env the settings are built from: data, no child's env.
-  const SESSION = {
-    PATH: "/usr/bin:/bin",
-    HOME: "/home/fictional",
-    CLAUDE_CONFIG_DIR: "/acct/project",
-    RISA_SESSION_NAME: "plan-T",
-    RISA_SESSIONS_DIR: "/tmp/s",
-    RISA_CONTEXT_HOOK: "/tool/loops/sessions/context.ts",
-    RISA_SESSION_ID: SESSION_ID,
-    RISA_SESSION_PID: "4242",
-    RISA_FLEET_NOTE: "kept",
-    RISA_SESSION_TMP: "/home/fictional/.risa/tmp/plan-T",
-    TMPDIR: "/var/inherited",
-    NODE_COMPILE_CACHE: "/home/fictional/.risa/tmp/plan-T/node-compile-cache",
-  };
-
-  it("keeps the kind's hooks and status line and carries the env block and its temp folder (RISA-2522), its pid emptied", () => {
-    const s = settingsFor("plan", base, SESSION);
-    expect(s.hooks).toEqual(base.hooks);
-    expect(s.statusLine).toEqual(base.statusLine);
-    expect(s.env).toEqual({
-      PATH: "/usr/bin:/bin",
-      RISA_SESSION_NAME: "plan-T",
-      RISA_SESSIONS_DIR: "/tmp/s",
-      RISA_CONTEXT_HOOK: "/tool/loops/sessions/context.ts",
-      RISA_SESSION_ID: SESSION_ID,
-      RISA_SESSION_PID: "",
-      RISA_FLEET_NOTE: "kept",
-      RISA_SESSION_TMP: "/home/fictional/.risa/tmp/plan-T",
-      TMPDIR: "/home/fictional/.risa/tmp/plan-T",
-      CLAUDE_CODE_TMPDIR: "/home/fictional/.risa/tmp/plan-T",
-      NODE_COMPILE_CACHE: "/home/fictional/.risa/tmp/plan-T/node-compile-cache",
-    });
-    expect(settingsFor("prd", base, SESSION).env.RISA_SESSION_PID).toBe("");
-  });
-
-  it("refuses a kind outside the list", () => {
-    expect(() => settingsFor("bogus", base, SESSION)).toThrow(/sessions run headless, not bogus/);
-  });
-});
-
-describe("settingsFor's worktree isolation", () => {
-  it("sets bgIsolation none", () => {
-    expect(settingsFor("plan", null, {}).worktree).toEqual({ bgIsolation: "none" });
-  });
-});
-
-describe("settingsFor's inbound messages (offload-last-hop-3)", () => {
-  it("accepts posted messages with or without its own Stop hook, over a base's hold", () => {
-    expect(settingsFor("plan", null, {}).crossSessionInbound).toBe("accept");
-    expect(settingsFor("slice", null, {}).crossSessionInbound).toBe("accept");
-    const hold = { crossSessionInbound: "hold" };
-    expect(settingsFor("plan", hold, {}).crossSessionInbound).toBe("accept");
-    expect(settingsFor("side", hold, {}).crossSessionInbound).toBe("accept");
-  });
 });
 
 describe("session.sh --headless", () => {

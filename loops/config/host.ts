@@ -18,11 +18,6 @@
 //                  jobs/service.ts's
 //   the CLIs       CLAUDE, CODEX, GH (their names), gh: one gh command's { ok, out }
 //   Node           nvmNode: the bin folder of nvm's newest Node of a version
-//   Claude Code's files  the session settings' parts (sessions/session-settings.ts
-//                  puts them together: the settings files, settingsFile, what a managed
-//                  session drops, dropsFor, auto memory off for a
-//                  project that retired it, memoryOff, and ready to take posted mail,
-//                  acceptingInbox)
 //   hostTools      the host's own commands a background job needs on its PATH
 //                  (osascript, when it is there)
 //
@@ -47,12 +42,10 @@
 // RISA_SERVICES_DIR (default ~/.risa/services: a launchd service's plist when it
 // doesn't start at login; required under Vitest on launchd).
 import { spawn, spawnSync } from "node:child_process";
-import { accessSync, constants, existsSync, readdirSync, readFileSync } from "node:fs";
+import { accessSync, constants, existsSync } from "node:fs";
 import { constants as osConstants, homedir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { delimiter, join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
-import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { nvmNode } from "./host.mjs";
 
 /** An environment, whole or a test's few variables. */
@@ -520,121 +513,9 @@ export function serviceHost(env = process.env, platform: string = process.platfo
   };
 }
 
-// ---- Claude Code's files ---------------------------------------------------------
-
 /** A word safe in a shell line as is, else single-quoted. */
 export const shWord = (s: string) =>
   /^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
-
-const HERE = dirname(fileURLToPath(import.meta.url));
-/** The session settings file NAME (claude --settings): `context` or `inbox`, by agent roles' own words. */
-export const settingsFile = (name: string) => join(HERE, `../${name}-settings.json`);
-
-// ---- Claude Code's unused load (RISA-1323) ------------------------------------------
-//
-// A managed session (the roles whose table entry drops anything, loops/roles/table.ts) starts
-// without Claude Code's fixed load it never uses, about 39k tokens a session:
-//   connectors  the claude.ai connectors (disableClaudeAiConnectors and
-//               ENABLE_CLAUDEAI_MCP_SERVERS=false) and the Artifact tool that comes
-//               with them (enableArtifact false, CLAUDE_CODE_DISABLE_ARTIFACT)
-//   plugins     the built-in plugins that add tools or skills (easel's chart tool,
-//               plugin-authoring, mermaid) and every plugin the account's own
-//               settings.json turns on, each `false` in enabledPlugins
-//   skills      Claude Code's bundled skills (disableBundledSkills,
-//               CLAUDE_CODE_DISABLE_BUNDLED_SKILLS) and the account's own and
-//               claude.ai-synced skills (<config folder>/skills), each "off" in
-//               skillOverrides
-// The project's own MCP servers (.mcp.json), plugins and skills (.claude/) and the
-// built-in tools stay. risa.json's `roles.<role>.session.keep` lists the ones a role keeps.
-
-/** The built-in plugins with a tool or skill of their own (`<name>@builtin`). */
-const LOADED_BUILTINS = ["cc-plugin-easel", "cc-plugin-plugin-authoring", "cc-plugin-mermaid"];
-
-/** FILE's JSON, or null. */
-const jsonOr = (file: string) => {
-  try {
-    return JSON.parse(readFileSync(file, "utf8"));
-  } catch {
-    return null;
-  }
-};
-
-/** An account's own plugins (their ids) and skills (their names). */
-interface AccountLoad {
-  plugins: string[];
-  skills: string[];
-}
-
-/**
- * The plugins and skills a config folder HOME brings every session: the plugin ids its
- * settings.json turns on, and the names of its own skills (skills/<name>/SKILL.md) and
- * its claude.ai-synced ones (skills/synced/<bucket>/manifest.json). Only read.
- */
-export function accountLoad(home: string): AccountLoad {
-  const on = jsonOr(join(home, "settings.json"))?.enabledPlugins;
-  const plugins =
-    on && typeof on === "object" ? Object.keys(on).filter((id) => on[id] === true && id !== "__proto__") : [];
-  const skills = new Set<string>();
-  const dirs = (dir: string) => {
-    try {
-      return readdirSync(dir, { withFileTypes: true }).filter(
-        (d: { name: string; isDirectory: () => boolean }) => d.isDirectory() && !d.name.startsWith("."),
-      );
-    } catch {
-      return [];
-    }
-  };
-  const own = join(home, "skills");
-  for (const d of dirs(own))
-    if (d.name !== "synced" && existsSync(join(own, d.name, "SKILL.md"))) skills.add(d.name);
-  for (const b of dirs(join(own, "synced"))) {
-    const listed = jsonOr(join(own, "synced", b.name, "manifest.json"))?.skills;
-    if (Array.isArray(listed))
-      for (const s of listed) if (s && typeof s.name === "string" && s.name) skills.add(s.name);
-  }
-  return { plugins, skills: [...skills].sort() };
-}
-
-/**
- * The settings that drop DROPS (some of the three above), LOAD the account's own plugins
- * and skills (accountLoad); null when DROPS is empty. Pure.
- */
-export function dropSettings(
-  drops: readonly string[],
-  load: AccountLoad = { plugins: [], skills: [] },
-): Settings | null {
-  if (!drops.length) return null;
-  const out: Settings = {};
-  const env: Record<string, string> = {};
-  if (drops.includes("connectors")) {
-    out.disableClaudeAiConnectors = true;
-    out.enableArtifact = false;
-    env.ENABLE_CLAUDEAI_MCP_SERVERS = "false";
-    env.CLAUDE_CODE_DISABLE_ARTIFACT = "1";
-  }
-  if (drops.includes("plugins"))
-    out.enabledPlugins = Object.fromEntries(
-      [...LOADED_BUILTINS.map((p) => `${p}@builtin`), ...load.plugins].map((id) => [id, false]),
-    );
-  if (drops.includes("skills")) {
-    out.disableBundledSkills = true;
-    env.CLAUDE_CODE_DISABLE_BUNDLED_SKILLS = "1";
-    if (load.skills.length) out.skillOverrides = Object.fromEntries(load.skills.map((s) => [s, "off"]));
-  }
-  out.env = env;
-  return out;
-}
-
-/** BASE (a settings object, or null) with EXTRA's keys over it, the env blocks merged. Pure. */
-export function withSettings(base: Settings | null, extra: Settings | null) {
-  if (!extra) return base;
-  if (!base) return extra;
-  return { ...base, ...extra, env: { ...(base.env ?? {}), ...(extra.env ?? {}) } };
-}
-
-/** The settings a claude on the account's folder HOME leaves out DROPS with; null when there are none. */
-export const dropsFor = (drops: readonly string[], home: string) =>
-  drops.length ? dropSettings(drops, accountLoad(home)) : null;
 
 // ---- the command line ------------------------------------------------------------
 
@@ -682,65 +563,6 @@ function relayGh(args: string[], env: NodeJS.ProcessEnv) {
   });
 }
 
-/** The settings that turn Claude Code's auto memory off when OFF, else null. Pure. */
-export const memoryOffSettings = (off: boolean) => (off ? { autoMemoryEnabled: false } : null);
-
-/** The memory reader, providers' (loops/providers/memory-retired.ts): run, never imported. */
-const RETIRED_SCRIPT = join(HERE, "../providers/memory-retired.ts");
-/** How long the reader may take before the launch counts memory as on. */
-export const MEMORY_OFF_MS = 5_000;
-/** The reader's wait: ENV's RISA_MEMORY_OFF_MS when a positive whole number, else MEMORY_OFF_MS. Pure. */
-export function memoryOffMs(env: Env = process.env) {
-  const asked = Number(env.RISA_MEMORY_OFF_MS);
-  return Number.isSafeInteger(asked) && asked > 0 ? asked : MEMORY_OFF_MS;
-}
-
-/**
- * Whether MAIN's project retired its Claude auto memory (RISA-1957): the reader asked as
- * a child process (its store module's top-level await keeps it from a require()), true only
- * on its exit 0. No MAIN, a missing script (a host layer without it), a
- * timeout, a signal or any other exit: false, and the launch goes on as before.
- * SCRIPT and TIMEOUTMS: the reader and its wait (tests), the wait memoryOffMs's unless given.
- */
-export function memoryOff(
-  main: string | null | undefined,
-  env: Env = process.env,
-  { script = RETIRED_SCRIPT, timeoutMs = memoryOffMs(env) }: { script?: string; timeoutMs?: number } = {},
-): boolean {
-  if (!main || !existsSync(script)) return false;
-  const r = spawnSync(process.execPath, [...TS_HOOK_ARGS, script, main], {
-    env,
-    encoding: "utf8",
-    stdio: ["ignore", "ignore", "pipe"],
-    timeout: timeoutMs,
-  });
-  // The reader answers by exit code: 0 retired, 2 not retired whatever stderr holds (its
-  // config load may warn). 3 is a failure it caught and 1 an uncaught one (Node's own
-  // exit): those and any other status are a broken reader (RISA-3626).
-  const said = lastLine(r.stderr);
-  if (!r.error && r.signal === null && (r.status === 0 || r.status === 2)) return r.status === 0;
-  // A reader that broke reads as "not retired", said in one line: never silently.
-  const err = r.error as NodeJS.ErrnoException | undefined;
-  const cause =
-    err?.code === "ETIMEDOUT"
-      ? `no answer in ${timeoutMs} ms`
-      : err
-        ? err.message
-        : r.signal
-          ? `killed by ${r.signal}`
-          : `exit ${r.status}${said ? `: ${said}` : ""}`;
-  console.error(`host: the memory reader ${script} failed (${cause}); auto memory stays on`);
-  return false;
-}
-
-/** TEXT's last line that says something, or "". */
-const lastLine = (text: string | null | undefined) =>
-  (text ?? "")
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean)
-    .at(-1) ?? "";
-
 /** The main checkout of DIR's repo (its first worktree), or null outside one. */
 export function mainOf(dir: string) {
   const r = spawnSync("git", ["-C", dir, "worktree", "list", "--porcelain"], {
@@ -748,44 +570,6 @@ export function mainOf(dir: string) {
     stdio: ["ignore", "pipe", "ignore"],
   });
   return r.status === 0 ? r.stdout.split("\n")[0]?.replace(/^worktree /, "") || null : null;
-}
-
-/** The env mark of a Claude session Risa started accepting posts (offload-last-hop-4): only its hook records its inbox socket (context.ts recordInbox). */
-export const INBOX_MARK = "RISA_INBOX_ACCEPT";
-
-/** The hook events that record the inbox socket (context.ts recordInbox): a turn's start, each finished call, its end. */
-export const INBOX_EVENTS: readonly string[] = ["UserPromptSubmit", "PostToolUse", "Stop"];
-
-/** The command context-settings.json's hooks run: `$RISA_CONTEXT_HOOK hook` through context-link.sh. */
-const contextHookCommand = (): string =>
-  JSON.parse(readFileSync(join(HERE, "../context-settings.json"), "utf8")).hooks.UserPromptSubmit[0].hooks[0]
-    .command;
-
-/**
- * SETTINGS with a hook that records the inbox socket, for a kind whose settings carry no hooks:
- * UserPromptSubmit,
- * PostToolUse and Stop run context-settings.json's command, and the env's RISA_CONTEXT_HOOK names
- * the recorder (sessions/inbox-record.ts), which does nothing else. Settings with hooks are
- * returned as they are: their own hook records it. A new object; pure but for reading
- * context-settings.json.
- */
-export function withInboxHook(settings: Record<string, unknown>): Record<string, unknown> {
-  const hooks = settings.hooks;
-  if (hooks && typeof hooks === "object" && Object.keys(hooks).length) return settings;
-  const command = contextHookCommand();
-  const entry = { hooks: [{ type: "command", command, timeout: 10 }] };
-  const env = typeof settings.env === "object" && settings.env ? settings.env : {};
-  return {
-    ...settings,
-    hooks: Object.fromEntries(INBOX_EVENTS.map((e) => [e, [entry]])),
-    env: { ...env, RISA_CONTEXT_HOOK: join(HERE, "../sessions/inbox-record.ts") },
-  };
-}
-
-/** SETTINGS ready to take posts: `crossSessionInbound: "accept"`, the env's INBOX_MARK and withInboxHook's hook. */
-export function acceptingInbox(settings: Record<string, unknown>): Record<string, unknown> {
-  const env = typeof settings.env === "object" && settings.env ? settings.env : {};
-  return withInboxHook({ ...settings, crossSessionInbound: "accept", env: { ...env, [INBOX_MARK]: "1" } });
 }
 
 if (isMain(import.meta.url)) {

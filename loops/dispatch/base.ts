@@ -11,7 +11,6 @@ import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { REOPEN_OPTIONS } from "./dispatch-pick.ts";
 import { MACHINE_DIR, type AgentCli } from "../config/machine.ts";
-import { claudeChoiceFor, claudeEnv } from "../providers/door.ts";
 import { pinTarget } from "../landing/pin.ts";
 import { describe } from "../roles/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
@@ -118,9 +117,9 @@ export function sessionLine(s: {
   const prompt = `${codex ? "RISA_AGENT_CLI=codex " : ""}${sh(join(scriptLoops(s.wrapper), "prompt.sh"))}`;
   const role = s.kind === "plan" ? `plan ${sh(s.topic)}` : `orchestrator ${sh(s.topic)}`;
   const model =
-    (codex ? s.agent?.model : undefined) ?? s.model ?? describe(s.kind, { when: "open" }).model.claude ?? "";
+    (codex ? s.agent?.model : undefined) ?? s.model ?? describe(s.kind, { when: "open" }).model.claude;
   const remote = codex ? "" : `--remote-control ${name} `;
-  return `${head}--model ${sh(model)} ${remote}"$(${prompt} ${role} --auto)"`;
+  return `${head}${model ? `--model ${sh(model)} ` : ""}${remote}"$(${prompt} ${role} --auto)"`;
 }
 
 /** The helper's whole prompt: push LINE, then end. */
@@ -143,8 +142,8 @@ type Run = (
 /**
  * Starts the push helper (offload-runner-0): a background session of the helper kind,
  * `headless.ts launch dispatch-push helper` (claude --bg) in MAIN, on its own model (roles/table.ts) under its Remote
- * Control name, its prompt pushing LINE. Its claude's config folder is the helper role's for
- * MAIN (claudeChoiceFor), its settings file under SESSIONS (the records' folder); no
+ * Control name, its prompt pushing LINE. Its account is the helper role's for
+ * MAIN, chosen as any launch's; its settings file is under SESSIONS (the records' folder); no
  * record is written: it ends itself once pushed, and its job is kept (push-helpers.ts) for a
  * later tick to remove from Claude Code's list (RISA-3266). BIN: the loops folder it runs from (launchBin's).
  * The one call the steps make; RUN's outcome back.
@@ -164,13 +163,26 @@ export function launchHelper({
   run: Run;
   bin?: string;
 }) {
-  const { claude: model = "" } = describe("helper", { when: "open" }).model;
-  const args = ["--model", model, "--remote-control", HELPER_SESSION, helperPrompt(line)];
-  const launch = ["launch", HELPER_SESSION, "helper", "--display", HELPER_SESSION, "--", ...args];
-  const choice = claudeChoiceFor({ main, role: "helper", env });
+  const { claude: model } = describe("helper", { when: "open" }).model;
+  const words = [
+    ...(model ? ["--model", model] : []),
+    "--remote-control",
+    HELPER_SESSION,
+    helperPrompt(line),
+  ];
+  const launch = [
+    "launch",
+    HELPER_SESSION,
+    "helper",
+    "--display",
+    HELPER_SESSION,
+    "--errand",
+    "--",
+    ...words,
+  ];
   const r = run("node", [join(bin, "sessions", "headless.ts"), ...launch], {
     cwd: main,
-    env: { ...claudeEnv(env, choice), RISA_SESSIONS_DIR: sessions },
+    env: { ...env, RISA_SESSIONS_DIR: sessions },
   });
   if (r.ok) recordHelper(sessions, r.out);
   return r;

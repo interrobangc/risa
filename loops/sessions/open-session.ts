@@ -105,14 +105,7 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { scriptLoops } from "./release-script.ts";
 import { isCodex, isHeadless } from "./headless.ts";
-import {
-  adapterFor,
-  claudeChoiceFor,
-  claudeEnv,
-  claudeHome,
-  claudeState,
-  folderTrusted,
-} from "../providers/door.ts";
+import { adapterFor, claudeChoiceFor, claudeEnv } from "../providers/door.ts";
 import { agentFor } from "./agent-cli.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { CAPTAIN_SESSION, pickCaptain } from "./captain.ts";
@@ -181,7 +174,7 @@ export function inboxUntrusted(
   dir: string,
   {
     projects = logs().root(claudeEnvOf("inbox", ownMain())),
-    config = claudeState(claudeEnvOf("inbox", ownMain())),
+    trusts = (real: string) => adapterFor(null).account.trusts(real, claudeEnvOf("inbox", ownMain())),
   } = {},
 ) {
   const ask = `run \`${toolCmd.prd} inbox\` once by hand and accept the folder`;
@@ -191,7 +184,7 @@ export function inboxUntrusted(
   } catch {
     return `its directory ${dir} doesn't exist yet: ${ask}`;
   }
-  if (logs().has(projects, real) || folderTrusted(real, config)) return null;
+  if (logs().has(projects, real) || trusts(real)) return null;
   return `its directory ${real} isn't trusted yet: ${ask}`;
 }
 
@@ -633,7 +626,7 @@ function headlessFacts(
       : undefined;
   const id = record?.sessionId;
   const transcript = !!id && logs().has(projects ?? logs().root(env), record?.dir || dir, id);
-  return { live, configDir: claudeHome(env), transcript, attachLine };
+  return { live, configDir: adapterFor(null).account.home(env), transcript, attachLine };
 }
 
 /**

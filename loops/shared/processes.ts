@@ -280,9 +280,3 @@ export function terminateTree(
 }
 
 export const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-
-/** The deadline RISA_HEADLESS_WAIT sets from now. */
-export const waitDeadline = (): number => {
-  const secs = Number(process.env.RISA_HEADLESS_WAIT ?? 30);
-  return Date.now() + (Number.isFinite(secs) && secs >= 0 ? secs : 30) * 1000;
-};

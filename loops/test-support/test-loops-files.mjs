@@ -129,7 +129,7 @@ function reach({ roots = DISPATCH_ROOTS, extra = [], root = ROOT, shell: follow 
     }
   }
   const files = [...underDir(reached, loops), ...scripts, ...shell];
-  if (files.includes(HOST)) files.push(...settingsFiles(join(root, "loops")));
+  if (files.includes(POSTS)) files.push(...settingsFiles(join(root, "loops")));
   if (files.includes("config/settings.ts")) files.push(...areaSettings(join(root, "loops")));
   if (files.includes(KINDS) || files.includes("lease.sh")) files.push(KINDS_DATA);
   return {
@@ -165,9 +165,9 @@ function spawnedBy(reached, root) {
   return [...out];
 }
 
-// The host layer reads the session settings files (offload-last-hop-4: sessionSettings' inbox
-// hook takes its command from context-settings.json), which no import names.
-const HOST = "config/host.ts";
+// A launch hands its program the session settings files, and takes its recorder's command from
+// context-settings.json (offload-last-hop-4), which no import names.
+const POSTS = "sessions/posts.ts";
 
 /** The data files each area declares, which config/settings.ts and config/names.ts read by listing the folders. */
 const AREA_DATA = ["settings.json", "names.json"];
@@ -291,7 +291,7 @@ export function copyLoopsFolders(dest, root = ROOT) {
           mkdirSync(join(dest, e.name, deep.name), { recursive: true });
           copyFileSync(join(from, e.name, deep.name, f), join(dest, e.name, deep.name, f));
         }
-    if (files.some((f) => `${e.name}/${f}` === HOST))
+    if (files.some((f) => `${e.name}/${f}` === POSTS))
       for (const f of settingsFiles(from)) copyFileSync(join(from, f), join(dest, f));
     done.push(e.name);
   }

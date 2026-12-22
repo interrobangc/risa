@@ -166,7 +166,8 @@ describe("the dispatcher's background launches", () => {
     expect(call.configDir).toBe("/acct/project");
     const args = call.args;
     expect(args[args.indexOf("--name") + 1]).toBe(HELPER_SESSION);
-    expect(args.slice(-5, -1)).toEqual(["--model", "haiku", "--remote-control", HELPER_SESSION]);
+    expect(args[args.indexOf("--model") + 1]).toBe("haiku");
+    expect(args[args.indexOf("--remote-control") + 1]).toBe(HELPER_SESSION);
     expect(args.at(-1)).toContain("fictional push line");
     // Its settings carry the helper kind's env: its own session name.
     const settings = JSON.parse(readFileSync(args[args.indexOf("--settings") + 1], "utf8"));

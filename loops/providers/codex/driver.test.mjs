@@ -759,6 +759,20 @@ describe("codex-driver companion", CASE, () => {
     expect(await d.ask({ op: "input", text: "go" })).toMatchObject({ ok: true });
   });
 
+  it("stays bound when its companion says a word at each try and dies before it can say whether to go on", async () => {
+    const ends = Array.from({ length: 40 }, (_, i) => completed(`turn-${i + 1}`));
+    const d = start([{ on: "turn/start", send: ends }], {
+      companion: ["sh", "-c", `echo '{"say":"reported"}'; exit 1`],
+      companionRestartMs: 20,
+      env: { RISA_CODEX_WAKE_MS: "50" },
+    });
+    const count = (/** @type {string} */ event) => d.logged().filter((l) => l.event === event).length;
+    await wait(() => count("companion back") >= MAX_BLIND_WAKES + 2, "the companion heard again and again");
+    expect(texts(d.sent("turn/start")).filter((t) => t === CARRY_ON_TEXT).length).toBeLessThanOrEqual(
+      MAX_BLIND_WAKES,
+    );
+  });
+
   it("tells one that runs again without a word yet when the thread is due after another turn (RISA-4847)", async () => {
     const dir = testTempDir("cq-");
     const [told, said, at, repaired] = ["told", "say", "at", "repaired"].map((f) => join(dir, f));

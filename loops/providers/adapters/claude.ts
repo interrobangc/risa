@@ -9,8 +9,8 @@
 // RISA_CLAUDE_BIN (claudeBin) is the claude it runs; RISA_HEADLESS_WAIT the seconds a
 // launch waits for its session (default 30).
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { basename } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { CLAUDE, shWord } from "../../config/host.ts";
 import {
   processOf,
@@ -19,14 +19,32 @@ import {
   runs,
   sleep,
   startOf,
-  waitDeadline,
   workingIn,
 } from "../../shared/processes.ts";
-import { Refusal } from "../adapter.ts";
-import { claudeBin, claudeEnv, claudeEnvPrefix, claudeName, defaultHome } from "../claude/home.ts";
+import { Refusal, waitDeadline } from "../adapter.ts";
+import {
+  CLAUDE_DIR,
+  claudeBin,
+  claudeEnv,
+  claudeEnvPrefix,
+  claudeHome,
+  claudeName,
+  claudeState,
+  defaultHome,
+  trustFolder,
+} from "../claude/home.ts";
 import { account } from "../claude/login.ts";
+import { dropSettings, launchSettings, markForPosts } from "../claude/settings.ts";
 import { wrote } from "../claude/wrote.ts";
-import type { Adapter, LaunchFound, Launched, LeftLaunch, RunnerRecord, RunnerState } from "../adapter.ts";
+import type {
+  Adapter,
+  Launch,
+  LaunchFound,
+  Launched,
+  LeftLaunch,
+  RunnerRecord,
+  RunnerState,
+} from "../adapter.ts";
 
 /** A row of `agents --json`. */
 export type AgentRow = {
@@ -45,8 +63,77 @@ export type AgentRow = {
 /** Which row a caller wants: by `--bg`'s printed id, else the session's id, else its name. */
 export type Want = { bgId?: string | null; sessionId?: string; name?: string };
 
-/** What the caller still builds for a Claude launch (`Launch.built`): its settings file and its arguments. */
-export type ClaudeBuilt = { settingsFile: string; args: string[] };
+/**
+ * What Claude Code gives the shells of a session (RISA-1187), and clears itself when it starts a fresh
+ * one: a claude started with them takes itself for that session's subprocess, its parent's child in its
+ * lineage, its transcript saving off or not one --continue picks. The account (CLAUDE_CONFIG_DIR) and
+ * the settings variables (CLAUDE_CODE_USE_BEDROCK, …) are none of them.
+ */
+const SESSION_VARS: readonly string[] = [
+  "CLAUDECODE",
+  "CLAUDE_PID",
+  "CLAUDE_EFFORT",
+  "AI_AGENT",
+  "TRACEPARENT",
+  ...[
+    "SESSION_ID",
+    "CHILD_SESSION",
+    "SESSION_ATTENDED",
+    "CHILD_NOTES_DIR",
+    "LAUNCHED_BY_SESSION_IDS",
+    "BRIDGE_SESSION_ID",
+    "BRIDGE_CHILD_HELD_TO_AUTO",
+    "MESSAGING_SOCKET",
+    "MESSAGING_TOKEN",
+    "STARTER_MAY_HOLD_CONNECTOR_FILE",
+    "CHROME_MCP_ORG_DENIED",
+    "EVAL_INTERVIEW_SESSION",
+    "HOST_WORKTREE",
+    "HOST_WORKTREE_FENCE",
+  ].map((name) => `CLAUDE_CODE_${name}`),
+];
+
+/** The settings file a background session NAME is launched with, among its FILES. */
+const settingsFileOf = (files: string, name: string) => join(files, `${name}.settings.json`);
+
+/** The environment LAUNCH's claude runs under: its own, on its account. */
+const envOf = ({ env, account: on }: Launch): NodeJS.ProcessEnv =>
+  claudeEnv(env, on ? { dir: on.dir, from: "" } : null);
+
+/** Has LAUNCH's folder trusted by the account it runs on, ENV's, said aloud when it can't be: the start goes on. */
+function trust(
+  { cwd, project, trusted }: Pick<Launch, "cwd" | "project" | "trusted">,
+  env: NodeJS.ProcessEnv,
+) {
+  const failed = trusted ? trustFolder(cwd, { main: project, state: claudeState(env) }) : null;
+  if (failed)
+    console.error(`providers: ${failed}; the session starts, and may stop on Claude Code's trust dialog`);
+}
+
+/**
+ * LAUNCH's words after its settings. A list goes in one word (`--tools=a,b`), so it never takes the
+ * prompt after it; the agents come after the prompt.
+ */
+function wordsOf(launch: Launch, id?: string): string[] {
+  const { plugin, tools, permissionMode, model, remote, display, conversation: c, agents, prompt } = launch;
+  const flag = (name: string, value: string | undefined) => (value ? [name, value] : []);
+  const list = (name: string, of: readonly string[] | undefined) => (of ? [`${name}=${of.join(",")}`] : []);
+  return [
+    ...flag("--plugin-dir", plugin),
+    ...list("--allowedTools", tools?.allowed),
+    ...list("--tools", tools?.only),
+    ...flag("--session-id", id ?? (c && "id" in c ? c.id : undefined)),
+    ...flag("--permission-mode", permissionMode),
+    ...flag("--model", model),
+    ...flag("--remote-control", remote),
+    ...flag("--name", display),
+    ...(c && "last" in c ? ["--continue"] : []),
+    ...flag("--resume", c && "resume" in c ? c.resume : undefined),
+    ...(launch.words ?? []),
+    ...(prompt ? [prompt] : []),
+    ...(agents ? ["--agents", JSON.stringify(agents)] : []),
+  ];
+}
 
 /** The choice for a recorded config folder: the default unsets the variable. */
 const choiceOf = (dir: string | undefined) =>
@@ -250,7 +337,8 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
  * The background session working in the launch's folder. The daemon that runs it says which session
  * it is, and its account is whichever of HOMES has its row; the launch's id is in its settings file.
  */
-function find({ cwd, settingsFile, homes, table }: LeftLaunch): LaunchFound {
+function find({ name, cwd, files, homes, table }: LeftLaunch): LaunchFound {
+  const settingsFile = settingsFileOf(files, name);
   const mine = [...table]
     .filter(([, p]) => adapter.ours(p.args, { background: true }) && !adapter.service(p.args))
     .map(([pid]) => pid);
@@ -299,6 +387,7 @@ export const adapter: Adapter = {
   id: CLAUDE,
   wrote,
   account,
+  sessionVars: SESSION_VARS,
   can: {
     remoteControl: true,
     // A post reaches a running session through a socket of its own, not through here.
@@ -310,26 +399,41 @@ export const adapter: Adapter = {
     hosted: true,
     companion: false,
   },
-  /** `claude --bg --name <d> --session-id <launchId> --settings <file> <args…>`, then its row. */
-  launch({ name, display, launchId, env, built }) {
-    const { settingsFile, args: rest } = built as ClaudeBuilt;
-    const named = rest.some((a) => a === "--name" || a === "-n" || a.startsWith("--name="));
-    // --session-id: ignored by --bg since 2.1.340 (RISA-3012) and read by nothing here.
-    const args = [
-      "--bg",
-      ...(named ? [] : ["--name", display]),
-      "--session-id",
-      launchId,
-      "--settings",
-      settingsFile,
-      ...rest,
-    ];
-    return start(name, args, { name: named ? undefined : display }, env);
+  /** `claude --settings <json> …`, on the launch's account. */
+  terminal(launch) {
+    const env = envOf(launch);
+    for (const name of SESSION_VARS) delete env[name];
+    trust(launch, env);
+    const settings = JSON.stringify(launchSettings(launch, env, { background: false }));
+    return { args: [claudeBin(env), "--settings", settings, ...wordsOf(launch)], env };
   },
-  /** `claude --bg --resume <sessionId> "<prompt>"` only, under the record's config folder. */
+  /** `claude --bg --settings <file> …`, then its row. The file is the launch's own, written among its files. */
+  launch(launch) {
+    const { name, display, launchId, files } = launch;
+    const env = envOf(launch);
+    const out = account.refusal(env[CLAUDE_DIR] ?? null);
+    if (out) throw new Refusal(out);
+    trust(launch, env);
+    const settingsFile = settingsFileOf(files, name);
+    const settings = launchSettings(launch, env, { background: true });
+    mkdirSync(files, { recursive: true });
+    writeFileSync(settingsFile, `${JSON.stringify(settings, null, 2)}\n`);
+    // --session-id: ignored by --bg since 2.1.340 (RISA-3012) and read by nothing here.
+    const args = ["--bg", "--settings", settingsFile, ...wordsOf(launch, launchId)];
+    return { ...start(name, args, { name: display }, env), settingsFile };
+  },
+  /**
+   * `claude --bg --resume <sessionId> "<prompt>"` only, under the record's config folder: any other flag
+   * starts a copy without the session's saved options. Its settings file is made to take posts first.
+   */
   resume(record, prompt) {
     const name = record.name ?? String(record.sessionId);
     if (!record.sessionId) throw new Refusal(`${name} has no session to resume`);
+    const out = account.refusal(record.configDir || null);
+    if (out) throw new Refusal(out);
+    const { cwd, project } = record;
+    if (cwd) trust({ cwd, project, trusted: true }, envFor(record.configDir));
+    if (record.settingsFile && record.posts) markForPosts(record.settingsFile, record.posts);
     return start(
       name,
       ["--bg", "--resume", record.sessionId, prompt],
@@ -397,6 +501,19 @@ export const adapter: Adapter = {
     const first = (args ?? "").trim().split(/\s+/)[0] ?? "";
     return background && /(?:^|\/)claude\/versions\/[^/]+$/.test(first);
   },
+  /**
+   * `--resume <id>` (`-r`, `--session-id`, or `=<id>`; the id, or its transcript's path `…/<id>.jsonl`,
+   * RISA-4608), as the daemon resumes a session (RISA-4166); else CLAUDE_CODE_SESSION_ID.
+   */
+  conversationOf(args, env) {
+    const words = (args ?? "").trim().split(/\s+/);
+    for (let i = 0; i < words.length; i++) {
+      const m = /^(--resume|-r|--session-id)(?:=(.+))?$/.exec(words[i] as string);
+      const id = m ? basename(m[2] ?? words[i + 1] ?? "", ".jsonl") : undefined;
+      if (id && /^[0-9a-f][0-9a-f-]{7,}$/i.test(id)) return id;
+    }
+    return env.CLAUDE_CODE_SESSION_ID || null;
+  },
   /** The daemon (`claude daemon run`) or a session's terminal host (`claude bg-pty-host`). */
   service(args) {
     const words = (args ?? "").trim().split(/\s+/);
@@ -432,15 +549,18 @@ export const adapter: Adapter = {
       : { ok: false, said: firstLine(r.out) || `claude rm exited ${r.code}` };
   },
   /** `claude -p`, whose answer is its stdout. The sandbox and the folders don't bind it. */
-  oneShot({ prompt, model, agents, agent, permissionMode, env = process.env }) {
+  oneShot({ prompt, model, agents, agent, permissionMode, only, drops = [], alone, env = process.env }) {
+    const dropped = dropSettings(drops, claudeHome(env));
     return [
       claudeBin(env),
       "-p",
       ...(model ? ["--model", model] : []),
+      ...(only ? [`--tools=${only.join(",")}`] : []),
+      ...(alone ? ["--strict-mcp-config", "--no-session-persistence"] : []),
+      ...(dropped ? ["--settings", JSON.stringify(dropped)] : []),
       ...(agent ? ["--agents", JSON.stringify(agents), "--agent", agent] : []),
-      "--permission-mode",
-      permissionMode,
-      prompt,
+      ...(permissionMode ? ["--permission-mode", permissionMode] : []),
+      ...(prompt === null ? [] : [prompt]),
     ];
   },
 };

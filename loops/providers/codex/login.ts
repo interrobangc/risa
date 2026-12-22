@@ -25,6 +25,9 @@ const run: LoginRun = ({ env, limitMs }) => {
 };
 
 export const account: AccountFacts = {
+  home: (env = process.env) => codexHome(env as NodeJS.ProcessEnv),
+  // It asks no such question of a run with a sandbox.
+  trusts: () => true,
   login(_dir, { env = process.env, run: ask = run, ...kept } = {}) {
     const home = codexHome(env as NodeJS.ProcessEnv);
     return keptLogin(

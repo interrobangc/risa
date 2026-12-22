@@ -26,6 +26,10 @@ export type LoginAsk = { env?: Env; now?: number; cache?: LoginCache; run?: Logi
 
 /** What is asked of a program's accounts. DIR is an account's folder; null, the one a start with nothing chosen gets. */
 export type AccountFacts = {
+  /** The folder an environment names; with none named, the program's own default. */
+  home(env?: Env): string;
+  /** Whether a session under ENV starts in DIR without asking whether to trust it. Only read. */
+  trusts(dir: string, env?: Env): boolean;
   /** The account's login, and when it was asked (ms). */
   login(dir: string | null, ask?: LoginAsk): Login & { at: number };
   /** The shell line that logs it in. */

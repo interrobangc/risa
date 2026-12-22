@@ -107,18 +107,14 @@ export function startSession({
       files,
       prompt: "build the slice",
       model: "gpt-fake",
-      built: {
-        hook: "/hook",
-        link: "/link.sh",
-        stop: [],
-        companion: [
-          ...companion,
-          "--poll-ms",
-          "50",
-          ...(slackMs === undefined ? [] : ["--slack-ms", String(slackMs)]),
-        ],
-        kept: env,
-      },
+      hooks: { file: null, script: "/hook", link: "/link.sh", stop: [] },
+      companion: [
+        ...companion,
+        "--poll-ms",
+        "50",
+        ...(slackMs === undefined ? [] : ["--slack-ms", String(slackMs)]),
+      ],
+      kept: env,
     });
   } finally {
     if (before === undefined) delete process.env.RISA_HEADLESS_WAIT;

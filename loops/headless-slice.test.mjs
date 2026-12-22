@@ -17,7 +17,7 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG, stubHookConfig } from "./test-support/config-fixture.mjs";
-import { HEADLESS_KINDS, isHeadless, restartLine, settingsFor } from "./sessions/headless.ts";
+import { isHeadless, restartLine } from "./sessions/headless.ts";
 import { machineProblems } from "./config/machine.ts";
 import { recordVerdict } from "./asks/skeptics.ts";
 import { startHolder, writeRecord } from "./sessions/sessions.ts";
@@ -66,41 +66,8 @@ if (a[0] === "--bg") {
 `;
 
 const base = JSON.parse(readFileSync(join(HERE, "context-settings.json"), "utf8"));
-/** The session env the settings are built from: data, no child's env. */
-const SESSION = {
-  PATH: "/usr/bin:/bin",
-  RISA_SESSION_NAME: "slice-T-2",
-  RISA_SESSIONS_DIR: "/tmp/s",
-  RISA_CONTEXT_HOOK: "/tool/loops/sessions/context.ts",
-  RISA_SESSION_ID: "cefb5bdd-937a-4c2e-9b1d-5f0a7e3c2d18",
-};
 const handoffHook = (/** @type {any} */ entry) =>
   entry.hooks.some((/** @type {any} */ h) => /slice-handoff\.ts/.test(h.command));
-
-describe("settingsFor a slice", () => {
-  it("keeps the prd base's hooks and status line, adds the hand-off Stop hook beside the base's", () => {
-    expect(HEADLESS_KINDS).toContain("slice");
-    const s = settingsFor("slice", base, SESSION);
-    expect(s.statusLine).toEqual(base.statusLine);
-    for (const [event, entries] of Object.entries(base.hooks))
-      if (event !== "Stop") expect(s.hooks[event]).toEqual(entries);
-    expect(s.hooks.Stop).toHaveLength(base.hooks.Stop.length + 1);
-    expect(s.hooks.Stop.slice(0, -1)).toEqual(base.hooks.Stop);
-    const added = s.hooks.Stop.at(-1);
-    expect(handoffHook(added)).toBe(true);
-    expect(added.hooks[0].command).toMatch(/^node ".*\/slice-handoff\.ts" .*\|\| true$/);
-    expect(s.env.RISA_CONTEXT_HOOK).toBe(join(HERE, "sessions", "slice-context.ts"));
-    expect(s.env).toMatchObject({ RISA_SESSION_NAME: "slice-T-2", RISA_SESSION_PID: "" });
-    // The base itself is left as it was.
-    expect(base.hooks.Stop.some(handoffHook)).toBe(false);
-  });
-
-  it("gives a prd neither", () => {
-    const s = settingsFor("prd", base, SESSION);
-    expect(s.hooks).toEqual(base.hooks);
-    expect(s.env.RISA_CONTEXT_HOOK).toBe("/tool/loops/sessions/context.ts");
-  });
-});
 
 describe("isHeadless and restartLine, the one copy (RISA-3103)", () => {
   it("reads session.sh's string and a boolean as headless, anything else as not", () => {

@@ -41,8 +41,14 @@ export type RunnerRecord = {
   /** Added by the caller, never a record's: the session's name, and the folder its launch kept its files in (`Launch.files`). */
   name?: string;
   files?: string;
-  /** Added by the caller: the companion's command a resumed session gets. */
+  /** Added by the caller: the companion's command and what posts need, for a resumed session. */
   companion?: string[];
+  posts?: Posts;
+  /** The settings file its launch wrote. */
+  settingsFile?: string;
+  /** Added by the caller for a resume: where it runs, and the project's main checkout (`Launch.project`). */
+  cwd?: string;
+  project?: string | null;
 };
 
 /** A launch or a resume's answer: the record's fields the program knows. */
@@ -103,8 +109,6 @@ export type LeftLaunch = {
   /** Its folder's real path, and the folder its files went to (`Launch.files`). */
   cwd: string;
   files: string;
-  /** The settings file the caller wrote for it, if any. */
-  settingsFile: string;
   /** The accounts' folders it may run under. */
   homes: string[];
   table: ProcTable;
@@ -119,34 +123,88 @@ export type LaunchFound =
 /** A background session of a program's service: its id there, and its process (null: not said, NaN: unreadable). */
 export type OwnJob = { id: string; pid: number | null };
 
-/** A launch, one shape for every program. */
+/**
+ * What a session that takes text posted to it unattended needs: VARS in its environment say it does,
+ * and HOOK, for one whose settings carry no hooks, runs COMMAND at each of EVENTS under ENV, which
+ * notes where posts reach it.
+ */
+export type Posts = {
+  vars: Record<string, string>;
+  hook: { events: readonly string[]; command: string; env: Record<string, string> };
+};
+
+/** The commands a session's hooks run. */
+export type Hooks = {
+  /** A settings file in the program's own form that names them, for a program that reads one; null: none. */
+  file: string | null;
+  /** Take FILE's hooks and status line alone, not what it permits. */
+  hooksOnly?: boolean;
+  /** The same for a program that is given its hooks: the script they run, and the shell script it runs through. */
+  script: string;
+  link: string;
+  /** Further commands at a turn's end. */
+  stop: string[];
+};
+
+/** The conversation a launch goes on with, in place of a fresh one. */
+export type Conversation = { last: true } | { resume: string } | { id: string };
+
+/** A launch, one shape for every program: an adapter makes it its own arguments, or refuses what it can't run. */
 export type Launch = {
   name: string;
-  /** The name a person sees. */
+  /** The name a person sees; "" leaves it to the program. */
   display: string;
   launchId: string;
   cwd: string;
-  /** The whole environment it runs under. */
+  /** The whole environment it runs under, but for the account's. */
   env: NodeJS.ProcessEnv;
+  /** Of it, what the session must have whoever's service starts it, or starts it again. */
+  kept: Record<string, string>;
+  /** Its temp folder; none: the one it inherits. */
+  tmp?: string;
+  /** The account it runs on (accounts.ts); null leaves what the environment names. */
+  account?: { dir: string | null } | null;
   /** The folder a program may keep the session's own files in. */
   files: string;
   prompt?: string;
+  /** None: the account's own default. */
   model?: string;
   effort?: string;
+  permissionMode?: string;
+  /** The tools it uses without asking, and the only ones it has (none: every tool). */
+  tools?: { allowed?: readonly string[]; only?: readonly string[] };
+  /** The agents it may start, by name. */
+  agents?: Record<string, unknown>;
+  /** A plugin folder whose skills it gets. */
+  plugin?: string;
+  /** What it starts without, by name: `connectors`, `plugins`, `skills`. */
+  drops?: readonly string[];
+  hooks?: Hooks;
+  posts?: Posts;
+  /** Its name in a remote-control client; none: it shows in none. */
+  remote?: string;
+  conversation?: Conversation;
+  /** Further words a person gave this program, as they are. */
+  words?: string[];
+  /** The project's main checkout, by which a program knows its own files of the project; null: none. */
+  project?: string | null;
+  /** CWD is a checkout of PROJECT's made for this session: the program is told to trust it. */
+  trusted?: boolean;
   /** What ending a turn means for this run, told to a program that has to be told. */
   turnLine?: string;
   /** Folders it may write beside CWD, for a program with a sandbox. */
   writable?: string[];
-  /**
-   * TEMPORARY, until the launch is rebuilt (RISA-4804, Part 7): what the caller still builds for
-   * the one program it launches, which that program's adapter names.
-   */
-  built?: unknown;
+  /** The companion's command (PAGE.md), for a program that takes one. */
+  companion?: string[];
 };
+
+/** A launch in the caller's terminal, for the caller to run: the command line, and the whole environment. */
+export type TerminalLaunch = { args: string[]; env: NodeJS.ProcessEnv };
 
 /** A run of one prompt that ends with its answer. */
 export type OneShot = {
-  prompt: string;
+  /** null: the caller puts it on the run's stdin. */
+  prompt: string | null;
   cwd: string;
   model?: string;
   effort?: string;
@@ -154,11 +212,16 @@ export type OneShot = {
   turnLine: string;
   sandbox: "read-only" | "workspace-write";
   /** The file its last message goes to, where the program writes one; else the answer is its stdout. */
-  lastMessage: string;
+  lastMessage?: string;
+  /** The only tools it has (none: every tool), and what it starts without (`Launch.drops`). */
+  only?: readonly string[];
+  drops?: readonly string[];
+  /** It takes no server from the machine or the project, and leaves no conversation behind. */
+  alone?: boolean;
   /** The agents it may run as, by name, and the one it is. */
   agents?: Record<string, unknown>;
   agent?: string;
-  permissionMode: string;
+  permissionMode?: string;
   /** The hook script its hooks run. */
   hook: string;
   /** The shell script a hook runs that one through, for a program that is given its hooks. */
@@ -177,6 +240,11 @@ export interface Adapter {
   readonly wrote: Written;
   /** Its accounts: their logins and plans (login.ts). */
   readonly account: AccountFacts;
+  /** The variables it gives the shells of a session: a session started from one must have none of them. */
+  readonly sessionVars: readonly string[];
+  /** The command line and the environment of a launch in the caller's terminal. */
+  terminal(launch: Launch): TerminalLaunch;
+  /** A session started in the background. */
   launch(launch: Launch): Launched & Record<string, unknown>;
   /** A session that has ended, started again on its conversation with PROMPT. */
   resume(record: RunnerRecord, prompt: string): Launched & Record<string, unknown>;
@@ -189,6 +257,8 @@ export interface Adapter {
   state(record: RunnerRecord, opts?: StateOpts): RunnerState;
   /** Whether a process's command line (ps's) is the program's. */
   ours(args: string, ask?: ProcessAsk): boolean;
+  /** The conversation a process of the program's runs, by its command line, else by the ENV its shells have; null: neither says. */
+  conversationOf(args: string, env: NodeJS.ProcessEnv): string | null;
   /** Whether it is the program's service, which runs its background sessions: no session, and ending it ends them all. */
   service(args: string): boolean;
   /** The session a launch left running. */
@@ -205,3 +275,9 @@ export interface Adapter {
 
 /** A launch, resume or send an adapter refuses: its message is the one line said. */
 export class Refusal extends Error {}
+
+/** The deadline RISA_HEADLESS_WAIT (seconds, default 30) gives a launch to show its session, from now. */
+export const waitDeadline = (): number => {
+  const secs = Number(process.env.RISA_HEADLESS_WAIT ?? 30);
+  return Date.now() + (Number.isFinite(secs) && secs >= 0 ? secs : 30) * 1000;
+};
