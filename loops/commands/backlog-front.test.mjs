@@ -94,18 +94,26 @@ describe("a word of another area", () => {
 });
 
 describe("a topic planned only in the store", () => {
-  it("is planned through the front, the shell's backlog_run, the tick's read and a start's", async () => {
+  it("is planned through the front, in the list and on its own", async () => {
     expect(stateOf(JSON.parse((await backlog(["prd", "list", "--json"])).out))).toBe("to-write");
     plan("garden");
     const list = await backlog(["prd", "list", "--json"]);
     expect(stateOf(JSON.parse(list.out))).toBe("planned");
     expect(JSON.parse((await backlog(["prd", "show", "garden", "--json"])).out).state).toBe("planned");
+  });
+
+  it("is planned through the shell's backlog_run", () => {
+    plan("garden");
     const sh = runGroup(
       "bash",
       ["-c", 'source "$1"; find_repo >/dev/null 2>&1; backlog_run prd list --json', "x", LIB],
       { cwd: side.dir, encoding: "utf8", env: envOf() },
     );
     expect(stateOf(JSON.parse(String(sh.stdout))), String(sh.stderr)).toBe("planned");
+  });
+
+  it("is planned in the tick's read and a start's", () => {
+    plan("garden");
     const send = () => "";
     const tick = onSide(() => tickRead(side.dir, { fetch: true, send, planned: storeTopics }));
     expect(stateOf(tick.rows)).toBe("planned");
