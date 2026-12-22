@@ -21,6 +21,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, posix, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { MAP_PATH } from "./config/config.ts";
+import { hotAsPaths } from "./shared/area-claim.ts";
 import { isMain } from "./shared/is-main.mjs";
 import { relativeImports } from "./test-support/test-backlog-files.mjs";
 
@@ -143,16 +144,6 @@ export function contextOf(map: ContextMap, path: string): string | undefined {
   return best;
 }
 
-/** A hot-list entry claiming a whole context: `context:<name>` (RISA-1908). */
-const CONTEXT_CLAIM = "context:";
-
-/** The context a hot-list entry claims, or undefined for a path. */
-const claimedContext = (entry: string) =>
-  entry.startsWith(CONTEXT_CLAIM) ? entry.slice(CONTEXT_CLAIM.length) : undefined;
-
-/** Whether HOT claims any context, so its reader needs the map. Pure. */
-export const hasContextClaim = (hot: string[]) => hot.some((e) => claimedContext(e) !== undefined);
-
 /**
  * The map in ROOT, or null when the repo has no map (a project other than Risa); a map
  * that's there but broken still throws ContextMapError.
@@ -168,32 +159,24 @@ export function loadMapOrNull(root: string): ContextMap | null {
  * An unknown name, or any claim with a null map, gives nothing. A module another context
  * lists stays under its folder's prefix too: an over-claim, the safe direction. Pure.
  */
-export function hotPrefixes(hot: string[], map: ContextMap | null): string[] {
-  const out = new Set<string>();
-  for (const entry of hot) {
-    const name = claimedContext(entry);
-    if (name === undefined) {
-      out.add(entry);
-      continue;
-    }
-    const c = map?.contexts.find((x) => x.name === name);
-    if (!c) continue;
-    out.add(contextFolder(c.name));
-    for (const m of c.modules) out.add(m);
-  }
-  return [...out];
+export const hotPrefixes = (hot: string[], map: ContextMap | null): string[] =>
+  hotAsPaths(hot, (area) => (map ? pathsOf(map, area) : undefined));
+
+/** The paths of the context NAME, or undefined where MAP doesn't define it. */
+function pathsOf(map: ContextMap, name: string): string[] | undefined {
+  const c = map.contexts.find((x) => x.name === name);
+  return c && [contextFolder(c.name), ...c.modules];
 }
 
 /**
- * The `context:<name>` entries of HOT whose name the map doesn't define: all of them
- * with a null map. Pure.
+ * ROOT's areas as the backlog is handed them (backlog/topic-rows.ts Areas): their names, and each
+ * one's paths; null with no map. A broken map throws, as loadMapOrNull does.
  */
-export function unknownAreas(hot: string[], map: ContextMap | null): string[] {
-  const defined = new Set(map?.contexts.map((c) => c.name) ?? []);
-  return hot.filter((e) => {
-    const name = claimedContext(e);
-    return name !== undefined && !defined.has(name);
-  });
+export function areasIn(
+  root: string,
+): { names: string[]; paths: (name: string) => string[] | undefined } | null {
+  const map = loadMapOrNull(root);
+  return map && { names: map.contexts.map((c) => c.name), paths: (name) => pathsOf(map, name) };
 }
 
 /**

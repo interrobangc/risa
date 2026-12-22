@@ -4,20 +4,21 @@
 // without ci/.
 import { readFileSync } from "node:fs";
 import * as amend from "./amend.ts";
-import * as fmt from "./format.ts";
-import * as reg from "./registry.ts";
-import { branchKinds, liveHot, neverHot } from "../loops/config/config.ts";
+import * as fmt from "./items.ts";
+import * as reg from "./topics.ts";
+import { branchKinds, liveHot } from "../loops/config/config.ts";
 import { quarantineCheckHook } from "../loops/config/hooks.ts";
-import { hasContextClaim, hotPrefixes } from "../loops/context-map.ts";
+import { claimsArea } from "../loops/shared/area-claim.ts";
+import { followRedirect, hotPaths } from "./topic-rows.ts";
 import { refreshStatuses } from "./backlog-shared.ts";
 import { write } from "./backlog-store-commit.ts";
-import { followRedirect, registryFacts, repoMap, topicRefusal } from "./backlog-topics.ts";
+import { areasOf, registryFacts, topicRefusal } from "./backlog-topics.ts";
 import { by } from "./backlog-filing.ts";
 import type { BacklogRun } from "./backlog-context.ts";
 import type { Opts } from "./backlog-filing.ts";
 
-type Item = import("./format.ts").Item;
-type Backlog = import("./format.ts").Backlog;
+type Item = import("./items.ts").Item;
+type Backlog = import("./items.ts").Backlog;
 
 /** `ci-file`: the findings filed, the quarantine list tidied, one commit; its JSON summary on stdout. */
 export async function ciFile(run: BacklogRun, opts: Opts): Promise<void> {
@@ -48,13 +49,13 @@ export async function ciFile(run: BacklogRun, opts: Opts): Promise<void> {
    */
   const holder = (b: Backlog) => {
     // A backlog with no PRD table has no running topic.
-    const registry = reg.parseRegistry(b.preamble);
+    const registry = reg.parseRegistry(run.form, b.preamble);
     const facts = registryFacts(run, b.items);
     // Only a running topic holds (RISA-3735): an idle row's leftover hot files hold nothing.
     const rows = (registry.format === "new" ? registry.rows : []).map((r) => ({
       topic: r.topic,
       state: reg.stateOf(r, facts),
-      hot: liveHot(hotPrefixes(r.hot, hasContextClaim(r.hot) ? repoMap(run) : null), neverHot(config)),
+      hot: liveHot(hotPaths(r.hot, claimsArea(r.hot) ? areasOf(run) : null), run.form.never),
     }));
     const kinds = branchKinds(config);
     return (it: Parameters<typeof filing.heldBy>[0]) =>
@@ -64,7 +65,7 @@ export async function ciFile(run: BacklogRun, opts: Opts): Promise<void> {
   const applyCi = (b: Backlog) =>
     filing.applyFindings(b, headText(QUARANTINE_REL), findings, {
       add: (f) => {
-        const item = fmt.add(b, {
+        const item = fmt.add(run.form, b, {
           type: "bug",
           title: f.title,
           prd: f.prd,
@@ -73,7 +74,7 @@ export async function ciFile(run: BacklogRun, opts: Opts): Promise<void> {
           ...ctx(),
         });
         // A flake or failure into a topic the project redirects lands in its target (RISA-4346).
-        const to = followRedirect(run, item);
+        const to = followRedirect(run.config, item);
         // A target that takes no work (finished, or no row): the find is kept in the inbox (RISA-4535).
         const why = to && topicRefusal(run, b.preamble, to);
         if (why) {
@@ -86,7 +87,7 @@ export async function ciFile(run: BacklogRun, opts: Opts): Promise<void> {
         }
         return item;
       },
-      // ci/filing.mjs's items are the backlog's (format.ts), seen through the fields it reads.
+      // ci/filing.mjs's items are the backlog's (items.ts), seen through the fields it reads.
       note: (it, text) => fmt.addNote(it as Item, { text, ...ctx() }),
       hasFix: (it, commit) =>
         tryGit(mainCheckout, "merge-base", "--is-ancestor", `${it.commit}^{commit}`, `${commit}^{commit}`) !==

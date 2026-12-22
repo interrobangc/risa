@@ -26,7 +26,7 @@ describe("backlogFiles", () => {
         "tick-read.ts",
         "backlog-home.ts",
         "inbox/inbox-commands.ts",
-        "format.ts",
+        "items.ts",
       ]),
     );
     expect(files.some((f) => f.includes(".test."))).toBe(false);

@@ -1,4 +1,4 @@
-// The overlay (RISA-794): a project's ranks (fleet-ranks.json, fleet-records.ts) applied
+// The overlay (RISA-794): a project's ranks (the backlog's records) applied
 // to the facts the dispatcher's pick reads, on the machine that holds the project's home.
 // The pick itself is not changed: only its facts are.
 //
@@ -15,8 +15,8 @@
 
 import { DEFAULT_CAPS, worktreeKind } from "../dispatch/dispatch-pick.ts";
 import type { PickFacts } from "../dispatch/dispatch-pick.ts";
-import { RANKS_FILE, parseRanks } from "./fleet-records.ts";
-import type { Rank, Ranks } from "./fleet-records.ts";
+import { RANKS_FILE, parseRanks } from "../../backlog/door.ts";
+import type { Rank, Ranks } from "../../backlog/door.ts";
 
 /** The states a hold rank turns into `hold`: the ones a pick could start or plan. */
 const HOLDABLE = new Set(["planned", "to-write", "replan"]);
@@ -90,7 +90,7 @@ export function applyRanks<F extends PickFacts>(
 
 /**
  * The ranks from the store's last fetched copy (no fetch); null with RISA_FLEET_RANKS=off
- * or no ranks file. Throws a FleetError naming the file when it can't be read.
+ * or no ranks file. Throws a BacklogError naming the file when it can't be read.
  */
 export function ranksNow({
   store,

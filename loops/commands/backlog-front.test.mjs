@@ -2,6 +2,7 @@
 // plans, preferences and memory in a private store. What the words of other areas do is their own
 // tests'; here, that each reaches its owner with the backlog's waiting entries filed first, its
 // refusals and exit codes, and that a topic planned only in the store is planned for every reader.
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -161,5 +162,34 @@ describe("a topic planned only in the store", () => {
     }
     // What needs no state still runs.
     expect(alone("list", "--json").status).toBe(0);
+  });
+});
+
+describe("a topic that claims an area of the repo's map", () => {
+  it("has its paths through the front, and is refused by the backlog's own command, handed no areas", async () => {
+    plan("garden");
+    const map = join(side.dir, "docs/context-map.json");
+    const context = { name: "shop", purpose: "The till.", modules: ["shop/"] };
+    mkdirSync(join(side.dir, "docs"), { recursive: true });
+    writeFileSync(map, JSON.stringify({ contexts: [context] }));
+    try {
+      const set = await backlog(["prd", "set", "garden", "hot=context:shop"]);
+      expect([set.status, set.err]).toEqual([0, ""]);
+      const rows = JSON.parse((await backlog(["prd", "list", "--json"])).out);
+      const row = rows.find((/** @type {{ topic: string }} */ r) => r.topic === "garden");
+      expect(row.hotPaths).toEqual(["loops/shop/", "shop/"]);
+      const wrong = await backlog(["prd", "set", "garden", "hot=context:barn"]);
+      expect(wrong.status).toBe(1);
+      expect(wrong.err).toContain("doesn't define (its contexts: shop)");
+      const alone = runGroup("node", [ALONE, "prd", "set", "garden", "hot=context:shop"], {
+        cwd: side.dir,
+        encoding: "utf8",
+        env: envOf(),
+      });
+      expect([alone.status, String(alone.stdout)]).toEqual([1, ""]);
+      expect(String(alone.stderr)).toContain("what the areas are wasn't handed in");
+    } finally {
+      rmSync(map);
+    }
   });
 });

@@ -106,7 +106,7 @@
     },
     {
       "name": "scheduling",
-      "purpose": "What runs next, and where: for now which account a start opens on, a lane moves to and a swap takes (loops/scheduling/PAGE.md).",
+      "purpose": "What runs next, and where: for now the ranks applied to the pick, and which account a start opens on, a lane moves to and a swap takes (loops/scheduling/PAGE.md).",
       "modules": []
     },
     {

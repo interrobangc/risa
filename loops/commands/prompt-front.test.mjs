@@ -17,6 +17,7 @@ beforeAll(() => {
   root = tempDir("prompt-front-");
   main = join(root, "main");
   makeRepo(main);
+  copyBacklog(main); // as an install has it: the fleet's command reads the ranks through its door
 });
 afterAll(() => removeTemp(root));
 

@@ -2,7 +2,7 @@
 // archive and the store's texts, the hub switch, the frozen files' check, the lock and the
 // guards a write runs first. backlog-store-commit.ts writes; backlog-shared.ts holds what
 // several command groups call. Every function takes the run (backlog-context.ts) first.
-import * as fmt from "./format.ts";
+import * as fmt from "./items.ts";
 import { withLock as withLockAt } from "../loops/shared/lock.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -10,7 +10,7 @@ import { planningStore, storeNameOf, toolCmd } from "../loops/config/config.ts";
 import { readText } from "./backlog-context.ts";
 import type { BacklogRun } from "./backlog-context.ts";
 
-type Backlog = import("./format.ts").Backlog;
+type Backlog = import("./items.ts").Backlog;
 
 // ---- arguments ------------------------------------------------------------
 
@@ -73,9 +73,9 @@ export function parseArgs(argv: string[]): {
 }
 
 /** The items a command names (each once, normalised); none named: which item? */
-export const ids = (pos: string[]): string[] => {
-  if (!pos.length) throw new fmt.BacklogError(`which item? (${fmt.IDS.prefix}n)`);
-  return [...new Set(pos.map(fmt.normId))];
+export const ids = (run: BacklogRun, pos: string[]): string[] => {
+  if (!pos.length) throw new fmt.BacklogError(`which item? (${run.form.ids.prefix}n)`);
+  return [...new Set(pos.map((id) => fmt.normId(run.form, id)))];
 };
 
 // ---- reading ----------------------------------------------------------------
@@ -153,12 +153,12 @@ export const archiveNow = (run: BacklogRun): string | null =>
 
 /** The backlog, parsed. */
 export const read = (run: BacklogRun, opts?: { lenient?: boolean }): Backlog =>
-  fmt.parse(backlogNow(run), opts);
+  fmt.parse(run.form, backlogNow(run), opts);
 
 /** The archive, or null when there's none yet. */
 export const readArchive = (run: BacklogRun, opts?: { lenient?: boolean }): Backlog | null => {
   const text = archiveNow(run);
-  return text === null ? null : fmt.parse(text, opts);
+  return text === null ? null : fmt.parse(run.form, text, opts);
 };
 
 /** A file at a revision of the main checkout, or null. */

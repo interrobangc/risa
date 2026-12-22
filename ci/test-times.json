@@ -19,7 +19,6 @@
     "backlog/backlog-store.test.mjs": 7.6,
     "backlog/backlog.test.mjs": 23.5,
     "backlog/blocked.test.mjs": 5.6,
-    "backlog/format.test.mjs": 0,
     "backlog/inbox/inbox-edit.test.mjs": 0,
     "backlog/inbox/inbox-ingest.test.mjs": 7,
     "backlog/inbox/inbox-merge.test.mjs": 0,
@@ -38,7 +37,6 @@
     "backlog/registry-archive.cli.test.mjs": 3.7,
     "backlog/registry-store.cli.test.mjs": 1.4,
     "backlog/registry.cli.test.mjs": 9.5,
-    "backlog/registry.test.mjs": 0,
     "backlog/reopen.test.mjs": 0.6,
     "backlog/set-topic-row.test.mjs": 0.8,
     "backlog/unblock.test.mjs": 4.4,
@@ -394,7 +392,6 @@
     "loops/fleet/fleet-home.test.mjs": 0,
     "loops/fleet/fleet-machine.test.mjs": 3,
     "loops/fleet/fleet-outage-start.test.mjs": 1.9,
-    "loops/fleet/fleet-overlay.test.mjs": 4.5,
     "loops/fleet/fleet-prompt.test.mjs": 8.1,
     "loops/fleet/fleet-queue.test.mjs": 0.6,
     "loops/fleet/fleet-reclaim.test.mjs": 0,
@@ -786,6 +783,10 @@
     "release/ship-resume.test.mjs": 1.4,
     "release/ship-smoke.test.mjs": 15.5,
     "release/ship-stamp.test.mjs": 0,
-    "release/ship.test.mjs": 18.1
+    "release/ship.test.mjs": 18.1,
+    "backlog/items.test.mjs": 0,
+    "backlog/ranks.test.mjs": 0,
+    "backlog/topics.test.mjs": 0,
+    "loops/scheduling/rank-overlay.test.mjs": 2.3
   }
 }

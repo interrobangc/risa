@@ -23,6 +23,7 @@ import {
   unfiledEntries,
 } from "./door.ts";
 import { storeFor } from "../loops/store/private-store-write.ts";
+import { FORM } from "./test-form.mjs";
 
 const table = (/** @type {string[]} */ ...rows) =>
   [
@@ -163,7 +164,7 @@ describe("readBacklog", () => {
     try {
       await OPS["backlog.import"](db, {
         project: "sample",
-        ...toRows({ backlog: BACKLOG, archive: ARCHIVE }),
+        ...toRows(FORM, { backlog: BACKLOG, archive: ARCHIVE }),
       });
       await OPS["backlog.confirm"](db, { project: "sample" });
     } finally {
@@ -240,8 +241,8 @@ describe("topicState", () => {
   it("works a topic's state out from the facts given", () => {
     const row = { topic: "pond", flags: [], after: [], hot: [], notes: "" };
     const facts = { plans: new Set(["pond"]), worktrees: new Set(), waiting: new Map() };
-    expect(topicState(trunk(), row, facts)).toBe("planned");
-    expect(topicState(trunk(), row, { ...facts, worktrees: new Set(["pond"]) })).toBe("running");
+    expect(topicState(row, facts)).toBe("planned");
+    expect(topicState(row, { ...facts, worktrees: new Set(["pond"]) })).toBe("running");
   });
 });
 

@@ -5,10 +5,11 @@ import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "no
 import { join } from "node:path";
 import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import * as fmt from "./format.ts";
+import * as fmt from "./items.ts";
 import { send } from "../loops/asks/message.ts";
 import { tickRead } from "./tick-read.ts";
 import { configPath } from "../loops/config/config.ts";
+import { FORM } from "./test-form.mjs";
 
 const CLI = new URL("../loops/commands/backlog-front.ts", import.meta.url).pathname;
 const env = { ...process.env, BACKLOG_BY: "", GIT_AUTHOR_NAME: "Test", GIT_COMMITTER_NAME: "Test" };
@@ -78,7 +79,7 @@ beforeAll(() => {
 afterAll(() => removeTemp(root));
 
 const file = () => readFileSync(join(main, "plans/backlog.md"), "utf8");
-const item = (id) => fmt.parse(file()).items.find((i) => i.id === id);
+const item = (id) => fmt.parse(FORM, file()).items.find((i) => i.id === id);
 const commits = () => Number(git(main, "rev-list", "--count", "HEAD"));
 /** A commit that isn't the backlog's, so the next write adds one instead of amending HEAD (amend.ts). */
 const handCommit = () => git(main, "commit", "-q", "--allow-empty", "-m", "hand commit");
@@ -303,15 +304,15 @@ describe("the waits line in the file", () => {
 
   it("round-trips through render", () => {
     const text = `${head}- status: blocked\n- prd: alpha\n- owner:\n- commit:\n- waits: RC-11\n\nA note.\n`;
-    const b = fmt.parse(text);
+    const b = fmt.parse(FORM, text);
     expect(b.items[0]).toMatchObject({ status: "blocked", waits: "RC-11", notes: "A note." });
-    expect(fmt.parse(fmt.render(b)).items[0]).toEqual(b.items[0]);
-    expect(fmt.render(b)).toContain("- commit:\n- waits: RC-11\n\nA note.");
+    expect(fmt.parse(FORM, fmt.render(FORM, b)).items[0]).toEqual(b.items[0]);
+    expect(fmt.render(FORM, b)).toContain("- commit:\n- waits: RC-11\n\nA note.");
   });
 
   it("reads a waits line after a blank line (an older release's rewrite) as the field", () => {
     const text = `${head}- status: blocked\n- prd: alpha\n- owner:\n- commit:\n\n- waits: RC-11\n- 2026-12-01 (x): a note\n`;
-    expect(fmt.parse(text).items[0]).toMatchObject({
+    expect(fmt.parse(FORM, text).items[0]).toMatchObject({
       status: "blocked",
       waits: "RC-11",
       notes: "- 2026-12-01 (x): a note",
@@ -320,9 +321,9 @@ describe("the waits line in the file", () => {
 
   it("drops a waits line on an item that isn't blocked, and the next write leaves it out", () => {
     const text = `${head}- status: triaged\n- prd: alpha\n- owner:\n- commit:\n\n- waits: RC-11\n- 2026-12-01 (x): a note\n`;
-    const b = fmt.parse(text);
+    const b = fmt.parse(FORM, text);
     expect(b.items[0].status).toBe("triaged");
     expect(b.items[0].waits).toBeUndefined();
-    expect(fmt.render(b)).not.toContain("waits");
+    expect(fmt.render(FORM, b)).not.toContain("waits");
   });
 });

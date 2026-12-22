@@ -7,15 +7,16 @@ The page accepted by rewrite-review on 2026-12-22 under the user's delegation (R
 **Its door** (the only thing other code or projects may use):
 
 - **Items:** list, show, add, set, note, claim, release, done and reopen.
-- **Topics:** rows with their items, show, set, sweep, archive, the hold text and the rank records.
+- **Topics:** rows with their items, show, set, sweep, archive, the hold text.
+- **Ranks:** the order, holds and lane counts set across the fleet: read, checked, set, dropped, written back, and which are closed, given the open topics by project (`ranks.ts`). The caller reads and writes the store's file.
 - **Inbox:** add, list, move, edit, remove, and the count of new lines.
-- **The filing queue:** its unfiled entries.
+- **The filing queue:** its unfiled entries, whether one is still queued (`stillQueued`), and its folder (`queueFolder`).
 - **Unblock,** given the states of what is waited for.
 - **A report's filing,** given what the report says and what names it.
 - **Notices** a caller must send, each with an id, and the word that they were told.
 - **Questions of a row, an item or a path:** is it finished, is it held and why, is it a checkpoint, its flags, the ids in a commit's subject, whether a path is one of the backlog's, which home a project is on.
-- **The reads a caller makes in its own process,** as the command would: the dispatcher tick's, a slice start's, the topics' rows, and a close-out's with its sweep.
-- **The command,** the same door for other processes: `risa backlog`, with `--json`. A front runs it, `loops/commands/backlog-front.ts`, and hands in which topics have a plan, which release each machine runs (for `to-hub`) and the words of other areas. `to-store` is such a word: the backlog gives it its own half of the move, and it moves the plans too.
+- **The reads a caller makes in its own process,** as the command would: the dispatcher tick's (`tickRead`), a slice start's (`sliceRead`), the topics' rows (`prdRows`), and a close-out's with its sweep (`closeOut`).
+- **The command,** the same door for other processes: `risa backlog`, with `--json`. A front runs it, `loops/commands/backlog-front.ts`, and hands in which topics have a plan, the area map, which release each machine runs (for `to-hub`) and the words of other areas. `to-store` is such a word: the backlog gives it its own half of the move, and it moves the plans too.
 
 Other code gets parsed items and rows, never the text. Every call is handed its config. `door.ts` loads with `require()`, so nothing it reaches has a top-level await, and what is large or reads the project's config as it loads is loaded on a call.
 
@@ -33,7 +34,7 @@ Each rule prevents a mistake already made once.
 
 ## How to abstract here
 
-A fact of another area is a value the caller hands in: the states of what is waited for, the topics that have a plan, the area map, who claims a topic, which release a machine runs. A command that needs one and wasn't given it refuses; it never guesses: `backlog.mjs` run by itself gives no topic's state where the plans are in the store. When a builder feels the urge to read another area, that's the signal to add a value to hand in instead.
+A fact of another area is a value the caller hands in: the states of what is waited for, the topics that have a plan, the area map, who claims a topic, which release a machine runs. A command that needs one and wasn't given it refuses; it never guesses: `backlog.mjs` run by itself gives no topic's state where the plans are in the store, nor the hot paths of a topic that claims an area where the repo has a map. When a builder feels the urge to read another area, that's the signal to add a value to hand in instead.
 
 ## Three homes, one write path
 
@@ -42,7 +43,7 @@ A project's backlog is in the hub, in the private git store, or in files on its 
 ## Kept on purpose
 
 - The one-time moves (`to-store`, `to-hub`, `inbox to-repo`) are kept until every project is on the hub, then deleted.
-- A rank's `lanes` is a number backlog keeps and never reads: its caller checks it.
+- A rank's `lanes` is a number backlog keeps and never reads: its caller checks it, and that what a rank cites exists.
 - The lock keeps its folder, its guard and both its ages: a worktree on an older release shares it.
 
 ## Not backlog's
@@ -56,7 +57,7 @@ A project's backlog is in the hub, in the private git store, or in files on its 
 
 ## Modules
 
-`door.ts` is what others import; `reads.ts`, the parsed reads; `questions.ts`, what is asked of a row or an item with no config. `inbox/` holds the inbox: its format, its edits, the merge a sync runs, the writer to the trunk and the store's own command. `moves/` holds the one-time moves. Then the command, items, topics, storage (the homes, the write path, the filing queue) and the hub module. They are rebuilt one at a time (RISA-4799); until then this folder also holds what the section above gives to others.
+`door.ts` is what others import; `reads.ts`, the parsed reads; `questions.ts`, what is asked of a row or an item with no config. `items.ts`, `topics.ts` with `topic-checks.ts` and `topic-rows.ts`, and `ranks.ts` hold the items, the topics and the ranks: pure, each function handed what it needs of the project's config as a `Form` (`form.ts`), so two projects are read in one process. `inbox/` holds the inbox: its format, its edits, the merge a sync runs, the writer to the trunk and the store's own command. `moves/` holds the one-time moves. Then the command, storage (the homes, the write path, the filing queue) and the hub module. They are rebuilt one at a time (RISA-4799); until then this folder also holds what the section above gives to others.
 
 ## Imports
 
@@ -68,5 +69,5 @@ Backlog imports only the base: the config context, the modules of `loops/store/`
 
 - **The door's names:** it exports only the listed ones, and temporary ones, each kept until the part it names.
 - **The imports:** none but the base and what `leaving` lists, each kept until the part it names; and none past the door. `pnpm contexts` fails on either.
-- **The words:** no module names an ask's, a message's or a mailbox's module, a lane or the pick.
-- **Outside:** no other code names a backlog file by hand, calls a backlog parser or names a module here but the door; `page.test.mjs` lists the few that still do, each with its reason or its part.
+- **The words:** no module names an ask's, a message's or a mailbox's module, a lane or the pick, but `ranks.ts` its `lanes`.
+- **Outside:** no other code names a backlog file by hand, calls a backlog parser or names a module here but the door; `page.test.mjs` lists the few that still do, each with its reason or its part, and a check that only lists one by path.

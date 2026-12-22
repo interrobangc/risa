@@ -10,16 +10,8 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
 import { digestOf, digestText } from "./fleet-digest.ts";
-import {
-  LEDGER_FILE,
-  RANKS_FILE,
-  addPref,
-  parseLedger,
-  parseRanks,
-  renderLedger,
-  renderRanks,
-  setRank,
-} from "./fleet-records.ts";
+import { LEDGER_FILE, addPref, parseLedger, renderLedger } from "./fleet-records.ts";
+import { RANKS_FILE, parseRanks, renderRanks, setRank } from "../../backlog/door.ts";
 import { SAMPLE_CONFIG, makeRepo } from "../sample-project/repo.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
@@ -72,7 +64,7 @@ const { ledger } = addPref(parseLedger(null), {
 });
 store.write(LEDGER_FILE, () => renderLedger(ledger), "ledger", quiet);
 let ranks = parseRanks(null);
-ranks = setRank(ranks, ledger, {
+ranks = setRank(ranks, {
   project: "bakery",
   topic: "bakery-2",
   order: 1,
@@ -81,7 +73,7 @@ ranks = setRank(ranks, ledger, {
   source: "opus",
   by: BY,
 }).ranks;
-ranks = setRank(ranks, ledger, {
+ranks = setRank(ranks, {
   project: "bakery",
   topic: null,
   lanes: 2,
@@ -90,7 +82,7 @@ ranks = setRank(ranks, ledger, {
   by: { machine: "mac-a", project: "bakery", session: "backlog" },
 }).ranks;
 // A rank on a topic bakery's digest no longer lists: closed, so not in the line.
-ranks = setRank(ranks, ledger, {
+ranks = setRank(ranks, {
   project: "bakery",
   topic: "bakery-0",
   hold: true,
@@ -270,7 +262,7 @@ describe("the backlog prompt's fleet block", () => {
       RANKS_FILE,
       (t) =>
         renderRanks(
-          setRank(parseRanks(t), ledger, {
+          setRank(parseRanks(t), {
             project: "bakery",
             topic: "bakery-1",
             hold: true,

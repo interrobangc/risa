@@ -4,7 +4,8 @@
 // it loads, or is large, loads on a call.
 import { createRequire } from "node:module";
 import type { Given } from "./backlog-cli.ts";
-import type { Planned } from "./backlog-context.ts";
+import type { LoadedConfig } from "./backlog-cli.ts";
+import type { Handed } from "./backlog-context.ts";
 
 export { backlogFiles } from "./amend.ts";
 export { checkpointWhy, heldText, isCheckpoint, isFinished } from "./questions.ts";
@@ -19,8 +20,22 @@ export {
   topicState,
   unfiledEntries,
 } from "./reads.ts";
+export {
+  RANKS_FILE,
+  checkRank,
+  closedRanks,
+  dropRank,
+  parseRanks,
+  placeOf,
+  ranksFor,
+  renderRanks,
+  setRank,
+} from "./ranks.ts";
+export { BacklogError } from "./items.ts";
+export type { Marked as MarkedRank, NewRank, Rank, Ranks } from "./ranks.ts";
 export type { Given, WordRun } from "./backlog-cli.ts";
 export type { Releases } from "./moves/backlog-to-hub.ts";
+export type { Areas } from "./topic-rows.ts";
 export type { BacklogRead, Item, QueuedEntry, ReadOpts, Topic } from "./reads.ts";
 
 const require = createRequire(import.meta.url);
@@ -32,10 +47,12 @@ const processReads = (): typeof import("./tick-read.ts") => require("./tick-read
 export const tickRead: typeof import("./tick-read.ts").tickRead = (...a) => processReads().tickRead(...a);
 /** A slice start's reads, from the store's copy its caller fetched (tick-read.ts). */
 export const sliceRead: typeof import("./tick-read.ts").sliceRead = (...a) => processReads().sliceRead(...a);
-/** `prd list --json`'s rows (backlog-cli.ts prdRows). */
-export const prdRows = async (planned: Planned) => (await import("./backlog-cli.ts")).prdRows(planned);
-/** The close-out's reads and its sweep (backlog-cli.ts closeOut). */
-export const closeOut = async (planned: Planned) => (await import("./backlog-cli.ts")).closeOut(planned);
+/** `prd list --json`'s rows, by CONFIG (backlog-cli.ts prdRows). */
+export const prdRows = async (config: LoadedConfig, handed: Handed) =>
+  (await import("./backlog-cli.ts")).prdRows(config, handed);
+/** The close-out's reads and its sweep, by CONFIG (backlog-cli.ts closeOut). */
+export const closeOut = async (config: LoadedConfig, handed: Handed) =>
+  (await import("./backlog-cli.ts")).closeOut(config, handed);
 
 /** The command: `risa backlog` on this process's arguments, with what its caller hands in. */
 export const runBacklog = async (given: Given) => (await import("./backlog-cli.ts")).runBacklog(given);

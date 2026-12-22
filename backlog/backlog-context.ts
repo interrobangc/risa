@@ -8,7 +8,10 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import * as amend from "./amend.ts";
-import * as fmt from "./format.ts";
+import { formOf } from "./form.ts";
+import type { Areas } from "./topic-rows.ts";
+import type { Form } from "./form.ts";
+import * as fmt from "./items.ts";
 import { inboxStore, planningStore } from "../loops/config/config.ts";
 import type { loadConfigOrExit } from "../loops/config/config.ts";
 
@@ -41,6 +44,15 @@ export interface Loaded {
  */
 export type Planned = (config: Config, opts: { fetch: boolean }) => Iterable<string>;
 
+/** The areas of the repo at MAIN (topic-rows.ts), or null where it has no map. */
+export type ReadAreas = (main: string) => Areas | null;
+
+/** What a read or the command is handed of other areas: which topics have a plan, and the repo's areas. */
+export interface Handed {
+  planned: Planned;
+  areas: ReadAreas;
+}
+
 /** A queued entry being run (drainQueue): its name, date, branch and commit stand in for this session's. */
 export interface Replaying {
   n: number;
@@ -64,7 +76,11 @@ type GitRaw = (
 export interface BacklogRun extends Loaded {
   /** Which topics have a plan in the store; null: not handed in, and a state that needs it refuses. */
   planned: Planned | null;
+  /** Reads the repo's areas; null: not handed in, and a claim of one refuses where there is a map. */
+  areas: ReadAreas | null;
   config: Config;
+  /** What the parsers need of it (form.ts). */
+  form: Form;
   /** The config file this run loaded. */
   configFile: string;
   TRUNK: string;
@@ -137,8 +153,8 @@ export interface BacklogRun extends Loaded {
   movedSeen: boolean;
   /** frozenDrift's answer, once a command: undefined until asked. */
   drift: import("./backlog-frozen.ts").Drift | null | undefined;
-  /** The repo's context map (context-map.ts), read once when first asked; null with none (RISA-1908). */
-  contextMap: unknown;
+  /** The repo's areas, read once when first asked; null with no map (RISA-1908). */
+  areasRead: Areas | null | undefined;
   /** The commit a `done` resolved (its first run, which only checks its arguments). */
   doneCommit: string | null;
   /** This checkout's branch and git user, each read once per command (RISA-3645). */
@@ -192,12 +208,14 @@ export function newRun(
     configFile,
     loaded,
     planned = null,
+    areas = null,
     here = process.cwd(),
     warn = (line) => console.error(line),
   }: {
     configFile: string;
     loaded: Loaded;
     planned?: Planned | null;
+    areas?: ReadAreas | null;
     here?: string;
     warn?: (line: string) => void;
   },
@@ -228,7 +246,9 @@ export function newRun(
   const run: BacklogRun = {
     ...loaded,
     planned,
+    areas,
     config,
+    form: formOf(config),
     configFile,
     TRUNK: env.BACKLOG_BRANCH ?? config.branches.trunk,
     REMOTE: env.BACKLOG_REMOTE ?? "origin",
@@ -295,7 +315,7 @@ export function newRun(
     hub: undefined,
     movedSeen: false,
     drift: undefined,
-    contextMap: undefined,
+    areasRead: undefined,
     doneCommit: null,
     own: {},
   };

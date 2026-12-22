@@ -34,6 +34,9 @@ const STILL = {
   "unblock.ts": "Part 8",
 };
 
+/** The one module that may name lanes, for good: a rank keeps the number and never reads it (PAGE.md). */
+const KEPT = "ranks.ts";
+
 /** A backlog file named by hand, or its text read. */
 const BY_HAND =
   /plans\/(?:backlog|inbox|backlog-archive)\.md|\bbacklog-archive\.md|\bbacklog-on-hub\.json|\.backlog-queue\b/g;
@@ -59,6 +62,11 @@ const OUTSIDE = {
     "it runs the store's own command",
   ],
   "loops/shared/lib.sh": [["backlog/inbox/inbox-merge.ts"], "a sync merges the trunk's inbox"],
+};
+
+/** A check that lists a module here by path and never runs it. @type {Record<string, [string[], string]>} */
+const LISTED = {
+  "loops/checks/model-names.ts": [["backlog/ranks.ts"], "it lists the files that may name a model"],
 };
 
 /** The code files outside backlog/, no test nor a test's helper. */
@@ -99,7 +107,8 @@ describe("backlog's page", () => {
       .filter((f) => /\.(ts|mjs)$/.test(f) && !/\.test\.mjs$|(^|\/)test-/.test(f));
     const found = modules.filter((f) => neverWords(readFileSync(join(HERE, f), "utf8")).length);
     expect(modules).toEqual(expect.arrayContaining(["door.ts", "inbox/origin.ts", "moves/backlog-moves.ts"]));
-    expect(found.sort()).toEqual(Object.keys(STILL).sort());
+    expect(found.sort()).toEqual([...Object.keys(STILL), KEPT].sort());
+    expect(new Set(neverWords(readFileSync(join(HERE, KEPT), "utf8")))).toEqual(new Set(["lanes"]));
   });
 
   it("finds a backlog file named by hand, a text read and a module's path, and not the door's", () => {
@@ -107,7 +116,7 @@ describe("backlog's page", () => {
     expect(outsideWords("parseRegistry(text)")).toHaveLength(1);
     expect(outsideWords('join(HERE, "../../backlog/backlog.mjs")')).toEqual(["backlog.mjs"]);
     expect(outsideWords("node backlog/inbox/inbox-merge.ts")).toEqual(["backlog/inbox/inbox-merge.ts"]);
-    expect(outsideWords('from "../../backlog/door.ts"; // backlog/format.ts')).toEqual([]);
+    expect(outsideWords('from "../../backlog/door.ts"; // backlog/items.ts')).toEqual([]);
   });
 
   it("is kept by all other code: none names its files or modules, but those listed with a reason", () => {
@@ -125,7 +134,7 @@ describe("backlog's page", () => {
     const listed = (/** @type {Record<string, [string[], string]>} */ list) =>
       Object.fromEntries(Object.entries(list).map(([f, [words]]) => [f, words]));
     expect(byName).toEqual(listed(BY_NAME));
-    expect(byModule).toEqual(listed(OUTSIDE));
-    expect([...new Set(Object.values(byModule).flat())].sort()).toEqual(seal.entries);
+    expect(byModule).toEqual(listed({ ...OUTSIDE, ...LISTED }));
+    expect([...new Set(Object.values(listed(OUTSIDE)).flat())].sort()).toEqual(seal.entries);
   });
 });
