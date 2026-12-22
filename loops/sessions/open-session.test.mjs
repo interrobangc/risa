@@ -19,7 +19,7 @@ import {
 } from "./open-session.ts";
 import { projectFolder } from "../test-support/transcripts.ts";
 import { machineProblems } from "../config/machine.ts";
-import { namesOf } from "../prompts/flavor.ts";
+import { namesOf } from "../roles/persona.ts";
 import { shellWord } from "./start-arms.ts";
 import { sweepTabs } from "./tabs.ts";
 import "../test-support/config-fixture.mjs";
@@ -28,7 +28,7 @@ import { SESSION_SH as SESSION_FILES, copyLoops } from "../test-support/test-loo
 import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { bgClaudeStub } from "../test-support/bg-claude-stub.ts";
 
-/** The main backlog session's pool: the starfleet admirals (flavor.ts). */
+/** The main backlog session's pool: the starfleet admirals (roles/persona.ts). */
 const ADMIRALS = namesOf("backlog");
 
 const SESSION_SH = "/o/loops/sessions/session.sh";

@@ -37,7 +37,7 @@ import { toolCmd } from "../config/config.ts";
 import { handOffLine } from "./handoff-line.ts";
 import { processOf } from "../shared/processes.ts";
 import { recordLive, retakeRecord } from "./sessions.ts";
-import { label, personaFor } from "../prompts/flavor.ts";
+import { label, personaFor } from "../roles/persona.ts";
 import { childEnv, hermeticEnv } from "../test-support/test-env.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";

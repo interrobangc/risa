@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readFileSync, writeFileSync } from "node:fs";
 import { addRow, renderTable } from "../../backlog/registry.ts";
 import { cardSection } from "../asks/card-section.ts";
-import { BUILDER_OPENING, ORCHESTRATOR_OPENING } from "../cost/cost.ts";
+import { roleOfPrompt } from "../roles/door.ts";
 import { renderPrompts, renderSections } from "./prompt-render.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
@@ -269,8 +269,8 @@ describe("a builder topic's prompt", () => {
 
   it("opens as `risa cost` tells a builder's session from an orchestrator's (RISA-4690)", () => {
     const [start, resume, , other] = rows;
-    for (const r of [start, resume]) expect(`\n${r.text}`).toContain(`\n${BUILDER_OPENING}lamp"`);
-    expect(`\n${other.text}`).toContain(`\n${ORCHESTRATOR_OPENING}other"`);
+    for (const r of [start, resume]) expect(roleOfPrompt(r.text)).toBe("builder");
+    expect(roleOfPrompt(other.text)).toBe("orchestrator");
   });
 
   it("holds the card whole, and without it is under half the orchestrator's", () => {

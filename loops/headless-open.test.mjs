@@ -151,7 +151,7 @@ const LOOPS_COPY = {
     "loops/config/host.ts",
     "loops/shared/is-main.mjs",
     "loops/sessions/captain.ts",
-    "loops/prompts/flavor-line.ts",
+    "loops/sessions/persona-line.ts",
     "loops/sessions/session-names.ts",
     "loops/config/machine.ts",
     "loops/sessions/open-session.ts",
