@@ -1,33 +1,56 @@
 // A ship's place in the landing line, kept by a process of its own (landing-queue-2, RISA-4851).
 //
-// - startHold(id, { project, env }): the hold child (land-queue-cli.ts hold) renewing entry ID for as
-//   long as this process lives: a process of its own, since a caller's synchronous git calls would
+// - startHold(id, { project, env, ship }): the hold child (land-queue-cli.ts hold) renewing entry ID
+//   for as long as this process lives, and with SHIP ({ dir, version }) for as long after as a hook of
+//   that ship does, which its lock in DIR names: a process of its own, since a caller's synchronous git calls would
 //   starve a timer here. It leads a process group, so a stop that kills it kills its hub call too.
 // - running(child): whether CHILD has not ended, as far as this process has heard; turn() first lets
 //   an exit that synchronous calls held back be heard.
 // - stopHold(child): ends it and waits for its end; it never leaves the line for its entry.
-// - holdLine({ project, branch, call, env, log, warn }): the line held for a whole ship. Waits to be
-//   the head, then commits, so not even a hot landing passes it, and starts the hold child. A line
-//   that can't be taken throws QueueDown or QueueRefused. Answers:
+// - holdLine({ project, branch, ship, settled, call, env, log, warn }): the line held for a whole ship.
+//   Waits to be the head, then commits, so not even a hot landing passes it, starts the hold child, and
+//   awaits SETTLED (ship-settle.ts), each time it takes the line. A line that can't be taken throws
+//   QueueDown or QueueRefused. Answers:
 //     id()     the entry's id
 //     again()  between two phases: an entry lost since (this machine slept past its lease) is taken
-//              again; a hub that can't answer is a WARN line, never a stop
+//              again; failing that is a WARN line, never a stop
 //     end()    stops the child and leaves the line
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { thisMachine } from "../store/live-backend.ts";
 import { withRetry } from "./hub-retry.ts";
-import { QueueDown, commit, defaultCall, enter, leave, place } from "./land-line.ts";
+import { QueueDown, QueueRefused, commit, defaultCall, enter, leave, place } from "./land-line.ts";
 
 type Child = ReturnType<typeof spawn>;
+
+/** A ship's folder of records, whose lock names it and its running hook, and its version. */
+type Ship = { dir: string; version: string };
+
+/** How often a ship takes the line again after losing its head before it could begin. */
+const RETAKES = 5;
+
+/** Whether PID is a live process (one we may not signal is live too). */
+export const pidAlive = (pid: number) => {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+};
 
 const HOLD_CLI = fileURLToPath(new URL("./land-queue-cli.ts", import.meta.url));
 
 /** The hold child for entry ID. */
-export function startHold(id: number, { project, env }: { project: string; env: NodeJS.ProcessEnv }): Child {
+export function startHold(
+  id: number,
+  { project, env, ship }: { project: string; env: NodeJS.ProcessEnv; ship?: Ship },
+): Child {
+  const orphan = ship ? ["--ships", ship.dir, "--version", ship.version] : [];
   const child = spawn(
     process.execPath,
-    [HOLD_CLI, "hold", "--id", String(id), "--pid", String(process.pid), "--project", project],
+    [HOLD_CLI, "hold", "--id", String(id), "--pid", String(process.pid), "--project", project, ...orphan],
     { env, stdio: ["ignore", "ignore", "inherit"], detached: true },
   );
   child.on("error", (e: Error) => console.error(`ship: the landing line's hold didn't start: ${e.message}`));
@@ -70,6 +93,8 @@ export async function stopHold(child: Child | null) {
 export async function holdLine({
   project,
   branch,
+  ship,
+  settled = async () => {},
   env = process.env,
   call = defaultCall(env),
   log = (line: string) => void process.stdout.write(`${line}\n`),
@@ -77,6 +102,8 @@ export async function holdLine({
 }: {
   project: string;
   branch: string;
+  ship?: Ship;
+  settled?: () => Promise<void>;
   env?: NodeJS.ProcessEnv;
   call?: Function;
   log?: (line: string) => void;
@@ -90,7 +117,7 @@ export async function holdLine({
   let id = 0;
   let child: Child | null = null;
   const take = async () => {
-    for (;;) {
+    for (let tries = 0; tries < RETAKES; tries++) {
       const got = await enter({
         ...base,
         branch,
@@ -103,12 +130,13 @@ export async function holdLine({
       if (got.id !== id || !running(child)) {
         await stopHold(child);
         id = got.id as number;
-        child = startHold(id, { project, env });
+        child = startHold(id, { project, env, ...(ship ? { ship } : {}) });
       }
       const r = await commit({ ...base, id });
-      if (r.ok) return;
+      if (r.ok) return settled();
       log(`ship: ${branch} lost the landing line's head (${r.refused}): waiting for it again`);
     }
+    throw new QueueRefused(`${branch} lost the landing line's head ${RETAKES} times`);
   };
   const end = async () => {
     await stopHold(child);
@@ -132,8 +160,8 @@ export async function holdLine({
         log(`ship: ${branch} lost its place in the landing line: taking it again`);
         await take();
       } catch (e) {
-        if (!(e instanceof QueueDown)) throw e;
-        warn(`ship: the landing line can't be asked, the ship goes on: ${e.message}`);
+        if (!(e instanceof QueueDown || e instanceof QueueRefused)) throw e;
+        warn(`ship: the landing line can't be held again, the ship goes on: ${e.message}`);
       }
     },
     end,

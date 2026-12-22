@@ -75,9 +75,12 @@
 //                                it is held as release/v<version> from before the first
 //                                phase until the ship ends, passed or failed (line-hold.ts,
 //                                RISA-4851): a landing waits its turn, since one would
-//                                rewrite the main checkout the hooks run from. Every hook
-//                                gets the entry's id as RISA_SHIP_LINE_ID. A line that
-//                                can't be taken refuses the ship.
+//                                rewrite the main checkout the hooks run from; one already
+//                                merged is let finish first, and the checkout synced
+//                                (ship-settle.ts). Every hook gets the entry's id as
+//                                RISA_SHIP_LINE_ID. A line that can't be taken refuses the
+//                                ship; a hub too old for the line goes on without it, for
+//                                the ship hook to migrate.
 //                                A ship that ends tagged tells the coordinator itself
 //                                (ship-end-notice.ts shipEndNotice, RISA-3394).
 //                                The CI wait (RISA-1499, ship-ci-wait.ts): a hook phase
@@ -108,9 +111,10 @@ import { backlogIds, isVersion, loadConfigOrExit, storeNameOf, toolCmd } from ".
 import { startHook } from "../config/hooks.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { QueueDown, QueueRefused, queueLive } from "./land-line.ts";
-import { holdLine } from "./line-hold.ts";
+import { holdLine, pidAlive } from "./line-hold.ts";
 import { compareVersions } from "./link-check.ts";
 import { itemsBetween, notices, putRelease } from "./releases.ts";
+import { settle } from "./ship-settle.ts";
 import { DEFAULT_CI_WAIT_MIN, ciPending, waitForCi } from "./ship-ci-wait.ts";
 import { STARTERS, backlogSession, starterProblem } from "./ship-starter.ts";
 import { coordinatorLiveIn } from "../sessions/coordinator-live.ts";
@@ -204,16 +208,6 @@ export function writeRecord(dir: string, record: ShipRecord) {
   writeFileSync(tmp, JSON.stringify(record, null, 2) + "\n");
   renameSync(tmp, recordPath(dir, record.version));
 }
-
-const pidAlive = (pid: number) => {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "EPERM";
-  }
-};
 
 /**
  * Creates FILE with TEXT only when it doesn't exist; false when it does. The file
@@ -743,12 +737,16 @@ export async function runShip(
         line = await holdLine({
           project: storeNameOf(config),
           branch: `release/v${version}`,
+          ship: { dir, version },
+          settled: () => settle({ config, main: mainCheckout(), log: say, warn }),
           log: say,
           warn,
         });
       } catch (e) {
         if (!(e instanceof QueueDown || e instanceof QueueRefused)) throw e;
-        return refuse(`the landing line can't be taken, so nothing ran: ${e.message}`);
+        if ((e.cause as Error | undefined)?.name !== "HubOld")
+          return refuse(`the landing line can't be taken, so nothing ran: ${e.message}`);
+        warn(`ship: the landing line isn't held, the hub is too old for it: ${e.message}`);
       }
     const rec: ShipRecord = {
       version,

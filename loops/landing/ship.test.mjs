@@ -624,7 +624,12 @@ describe("prd ship", () => {
     const raw = JSON.parse(readFileSync(join(repo, "risa.json"), "utf8"));
     for (const h of Object.keys(raw.hooks)) raw.hooks[h] = `bash ${join(root, "line.sh")} ${h}`;
     writeFileSync(join(repo, "risa.json"), JSON.stringify(raw, null, 2));
-    const extra = { RISA_LAND_QUEUE_FILE: file, RISA_LAND_QUEUE_POLL: "0.05" };
+    const extra = {
+      RISA_LAND_QUEUE_FILE: file,
+      RISA_LAND_QUEUE_POLL: "0.05",
+      RISA_MAIN: repo,
+      RISA_LANDING_DIR: join(root, "landing"),
+    };
     const left = () => JSON.parse(readFileSync(file, "utf8")).entries;
 
     const r = ship(["1.2.3"], extra);

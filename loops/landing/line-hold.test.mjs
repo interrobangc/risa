@@ -1,16 +1,21 @@
 // A ship's hold on the landing line (line-hold.ts), its hold child included, on the file seam
 // (RISA_LAND_QUEUE_FILE). Projects, branches and machines are fictional.
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { HubDown } from "../store/hub-db.ts";
 import { childEnv } from "../test-support/test-env.mjs";
+import { standIn } from "../test-support/stand-in.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { lineInFile } from "./land-line.ts";
+import { main as lineCommand } from "./land-queue-cli.ts";
 import { holdLine } from "./line-hold.ts";
+import { settle } from "./ship-settle.ts";
 
 const PROJECT = "galley";
 const BRANCH = "release/v1.2.3";
+/** A pid above every platform's highest: never alive. */
+const DEAD = 2 ** 30;
 let file = "";
 /** @type {any} */
 let line = null;
@@ -82,4 +87,60 @@ it("goes on when the hub can't answer between two phases", async () => {
   down = false;
   expect(said).toHaveLength(1);
   expect(branches()).toEqual([BRANCH]);
+});
+
+it("stops, naming the reason, when it keeps losing the head before it can begin", async () => {
+  const refusing = (/** @type {string} */ op, /** @type {any} */ args) =>
+    args?.edit === "commit" ? { refused: "a hot landing is" } : lineInFile(file)(op, args);
+  await expect(hold({ call: refusing })).rejects.toThrow(/lost the landing line's head/);
+  expect(branches()).toEqual([]);
+});
+
+it("keeps a dead ship's place for as long as its hook lives", async () => {
+  const dir = testTempDir("line-hold-ships-");
+  const lock = join(dir, ".lock");
+  writeFileSync(lock, `${DEAD} 1.2.3 hook=${standIn().pid}\n`);
+  const { id } = edit("join", { branch: BRANCH, kind: "ship", machine: "galley-mac" });
+  const ended = lineCommand(
+    ["hold", "--id", String(id), "--pid", String(DEAD), "--ships", dir, "--version", "1.2.3"].concat([
+      "--project",
+      PROJECT,
+    ]),
+    { env: { RISA_LAND_QUEUE_FILE: file, RISA_LAND_QUEUE_POLL: "0.02" } },
+  );
+  const early = await Promise.race([ended, new Promise((r) => setTimeout(r, 200, "held"))]);
+  expect(early).toBe("held");
+  expect(branches()).toEqual([BRANCH]);
+  rmSync(lock);
+  expect(await ended).toBe(0);
+  expect(branches()).toEqual([]);
+});
+
+const settling = (/** @type {any} */ o) =>
+  settle({ config: {}, main: "/nowhere", log: () => {}, warn: () => {}, sleep: async () => {}, ...o });
+
+it("lets a landing already merged finish in the main checkout, then syncs it, before a ship begins", async () => {
+  const done = { branch: "prd/old", step: "end", pid: DEAD };
+  const live = { branch: "prd/sample", step: "dev-sync", pid: standIn().pid };
+  const looks = [[done, live], [done, live], [done]];
+  /** @type {string[]} */
+  const order = [];
+  await settling({
+    list: () => {
+      order.push("look");
+      return looks.shift();
+    },
+    sync: () => {
+      order.push("sync");
+      return { ok: true, line: "" };
+    },
+  });
+  expect(order).toEqual(["look", "look", "look", "sync"]);
+});
+
+it("refuses rather than wait for ever on a landing that doesn't finish", async () => {
+  let t = 0;
+  const live = { branch: "prd/sample", step: "dev-sync", pid: standIn().pid };
+  const ship = settling({ list: () => [live], sync: () => expect.fail("synced"), now: () => (t += 600_000) });
+  await expect(ship).rejects.toThrow(/prd\/sample is still finishing/);
 });
