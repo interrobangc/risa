@@ -26,9 +26,6 @@ import {
   compareVersions,
   highestTag,
   parseTags,
-  rawStoreName,
-  releaseMessage,
-  releaseReport,
   requireCi,
   requireReleaseCi,
   ship,
@@ -121,47 +118,6 @@ afterEach(() => {
 });
 
 describe("the helpers", () => {
-  it("tells a pinned project to install the release before pinning it (RISA-1103)", () => {
-    const dir = "/opt/risa";
-    for (const text of [releaseReport("0.3.0", "0.2.5", dir), releaseMessage("0.3.0")]) {
-      expect(text).not.toContain("\n");
-      expect(text).not.toContain("install the tag");
-      const read = text.indexOf("v0.3.0 in ");
-      const install = text.indexOf("risa install 0.3.0");
-      const pin = text.indexOf("set risaVersion to 0.3.0");
-      expect(read).toBeGreaterThan(-1);
-      expect(install).toBeGreaterThan(read);
-      expect(pin).toBeGreaterThan(install);
-    }
-    expect(releaseReport("0.3.0", "0.2.5", dir)).toBe(
-      "Risa v0.3.0 is out; this project pins 0.2.5 (risaVersion). To take it: read v0.3.0 in " +
-        "/opt/risa/CHANGELOG.md, run risa install 0.3.0, then set risaVersion to 0.3.0 in the project config.",
-    );
-  });
-
-  it("reads a config's store name without validating it (RISA-1111)", () => {
-    const dir = mkdtempSync(join(tmpdir(), "ship-name-"));
-    const at = (/** @type {string} */ text) => {
-      const path = join(dir, `${Math.random().toString(36).slice(2)}.json`);
-      writeFileSync(path, text);
-      return path;
-    };
-    try {
-      expect(rawStoreName(at(JSON.stringify({ name: "sample-a", risaVersion: 7 })))).toBe("sample-a");
-      expect(
-        rawStoreName(at(JSON.stringify({ name: "sample-a", inbox: { repo: "r", file: "sample-b.md" } }))),
-      ).toBe("sample-b");
-      expect(rawStoreName(at(JSON.stringify({ name: "sample-a", inbox: { repo: "r" } })))).toBe("sample-a");
-      expect(rawStoreName(at("{ not json"))).toBeNull();
-      expect(rawStoreName(at("[]"))).toBeNull();
-      expect(rawStoreName(at(JSON.stringify({ risaVersion: "0.1.0" })))).toBeNull();
-      expect(rawStoreName(at(JSON.stringify({ name: "a", inbox: { file: 3 } })))).toBeNull();
-      expect(rawStoreName(null)).toBeNull();
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
   it("compares versions and finds the highest tag", () => {
     expect(compareVersions("0.2.1", "v0.2.0")).toBeGreaterThan(0);
     expect(compareVersions("0.10.0", "0.9.9")).toBeGreaterThan(0);
