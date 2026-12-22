@@ -252,13 +252,13 @@ describe("claudeChoiceFor with a session's account", () => {
   });
 
   it("gives session.sh the record's account through the CLI's third argument", () => {
-    const host = new URL("./host.ts", import.meta.url).pathname;
-    const r = spawnSync(process.execPath, [host, "claude-session", "prd", join(root, "free"), "prd-dawn"], {
+    const start = new URL("../sessions/session-settings.ts", import.meta.url).pathname;
+    const r = spawnSync(process.execPath, [start, "prd", join(root, "free"), "prd-dawn"], {
       encoding: "utf8",
       env,
     });
     expect([r.stderr, r.stdout.split("\n")[0]]).toEqual(["", "CLAUDE_CONFIG_DIR=/acct/lantern"]);
-    const bare = spawnSync(process.execPath, [host, "claude-session", "prd", join(root, "free")], {
+    const bare = spawnSync(process.execPath, [start, "prd", join(root, "free")], {
       encoding: "utf8",
       env,
     });

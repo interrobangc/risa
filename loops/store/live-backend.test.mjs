@@ -265,6 +265,8 @@ describe("without node_modules", () => {
         copy(resolve(dirname(file), m[1]));
     };
     copy(join(repo, "loops/fleet/fleet-claims.ts"));
+    // The names config/names.ts reads by listing the folders.
+    copy(join(repo, "loops/roles/names.json"));
     expect([...seen].map((f) => relative(repo, f))).toContain("loops/store/live-backend.ts");
     const claims = JSON.stringify({ v: 1, claims: [{ ...OVEN, machine: "galley", state: "running" }] });
     const code = `

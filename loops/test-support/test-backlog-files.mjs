@@ -16,7 +16,7 @@
 //   that path, so a loops/ stub a fixture wrote first stays.
 //   opts.cli false leaves REPO's backlog/backlog.mjs alone: a fixture that stubs the
 //   command writes its own before or after.
-import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 
 /** This checkout's root. */
@@ -34,6 +34,11 @@ const SPECIFIER = /\b(?:from|import)\s*\(?\s*(["'])(\.{1,2}\/[^"'\s]+\.(?:mjs|ts
 /** The relative .mjs and .ts specifiers FILE's source names. @param {string} file */
 export const relativeImports = (file) => [...readFileSync(file, "utf8").matchAll(SPECIFIER)].map((m) => m[2]);
 
+/** The module that reads each area's names.json by listing the folders, so no import names one. */
+const NAMES = "loops/config/names.ts";
+const namesFiles = (/** @type {string} */ root) =>
+  readdirSync(join(root, "loops")).map((d) => join(root, "loops", d, "names.json"));
+
 /**
  * Every file under ROOT (absolute paths) reachable from ROOTS (paths from ROOT) through
  * relative imports; test-loops-files.mjs walks the same graph for loops/. IMPORTS gives a
@@ -50,6 +55,7 @@ export function reachable(roots, root = ROOT, imports = relativeImports) {
     const file = /** @type {string} */ (todo.pop());
     if (seen.has(file) || !existsSync(file)) continue;
     seen.add(file);
+    if (file === resolve(root, NAMES)) todo.push(...namesFiles(root));
     for (const spec of imports(file)) {
       const next = resolve(dirname(file), spec);
       if (next.startsWith(root + sep)) todo.push(next);

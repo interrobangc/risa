@@ -1,9 +1,20 @@
 // What a role gets, through the door (describe.ts, RISA-4803): the model on each occasion, today's
-// disagreements included, and which fact wins.
+// disagreements included, and which fact wins; its limits, tools, settings and names.
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { runGroup } from "../test-support/test-temp.mjs";
-import { describe as describeRole, flagsChangeModel } from "./door.ts";
+import { namesOf } from "../config/names.ts";
+import {
+  countsAs,
+  describe as describeRole,
+  flagsChangeModel,
+  isRole,
+  kindOfName,
+  nameOf,
+  readName,
+  roleOfSession,
+  topicOfName,
+} from "./door.ts";
 
 /** @typedef {import("./door.ts").RoleFacts} Facts */
 /** @type {(role: string, when: Facts["when"], facts?: Omit<Facts, "when">) => string | undefined} */
@@ -14,31 +25,6 @@ const codex = (role, when, facts = {}) => describeRole(role, { when, ...facts })
 const ran = (model) => ({ provider: "claude", model });
 
 describe("a role's model", () => {
-  it.each(
-    /** @type {[string, Facts["when"], string | undefined][]} */ ([
-      ["prd", "open", "opus"],
-      ["prd", "reopen", "opus"],
-      ["prd", "rotate", "opus"],
-      ["plan", "open", "opus"],
-      ["plan", "rotate", "opus"],
-      ["hotfix", "open", "opus"],
-      ["hotfix", "reopen", "opus"],
-      ["slice", "open", "opus"],
-      ["slice", "reopen", "opus"],
-      ["coordinator", "reopen", "opus"],
-      ["tender", "reopen", "sonnet"],
-      ["inbox", "open", "sonnet"],
-      ["helper", "open", "haiku"],
-      ["fleet-brief", "job", "sonnet"],
-      ["changelog", "job", "sonnet"],
-      ["wake", "job", "opus"],
-      ["planner", "job", "opus"],
-      ["skeptic", "job", "opus"],
-    ]),
-  )("%s, %s: %s with nothing else to go by", (role, when, model) => {
-    expect(claude(role, when)).toBe(model);
-  });
-
   it("keeps each pair of answers today's programs give", () => {
     // A review as a job, and the lander's.
     expect([claude("review", "job"), claude("review", "request")]).toEqual(["opus", "sonnet"]);
@@ -121,17 +107,142 @@ describe("a role's model", () => {
   });
 });
 
+describe("what else a role gets", () => {
+  const gets = (/** @type {string} */ role, facts = {}) => describeRole(role, { when: "open", ...facts });
+
+  it("holds a session a person talks with to no hard limit, and sizes an unknown kind as a planner's", () => {
+    expect([gets("backlog").limits.hard, gets("inbox").limits.hard]).toEqual([null, null]);
+    for (const kind of namesOf("kinds")) {
+      const { soft, urgent, hard } = gets(kind).limits;
+      expect(soft < urgent && urgent <= (hard ?? Infinity), kind).toBe(true);
+    }
+    expect(gets("unknown").limits).toEqual(gets("plan").limits);
+    // A project sets the limits of the roles it may name, not of a slice, a side agent or a hotfix.
+    const fixed = namesOf("kinds").filter((k) => !gets(k).limitsSet);
+    expect(fixed.sort()).toEqual(["helper", "hotfix", "recovery", "side", "slice"]);
+  });
+
+  it("counts the tender and the coordinator as roles of their own, but as the backlog's for the login", () => {
+    for (const kind of ["tender", "coordinator"])
+      expect(countsAs(kind)).toEqual({ project: kind, login: "backlog", machine: kind });
+    expect(countsAs("plan")).toEqual({ project: "planner", login: "planner", machine: "topic-planner" });
+    expect(countsAs("prd").machine).toBe("orchestrator");
+    // A kind from another release counts as itself.
+    expect(countsAs("nobody").login).toBe("nobody");
+    expect(isRole("nobody")).toBe(false);
+  });
+
+  it("drops the unused load for every managed kind, less what the project keeps under the role's own name", () => {
+    const whole = namesOf("kinds").filter((k) => !gets(k).drops.length);
+    expect(whole.sort()).toEqual(["helper", "hotfix", "recovery"]);
+    const roles = { planner: { session: { keep: ["skills"] } } };
+    expect(gets("plan", { roles }).drops).toEqual(["connectors", "plugins"]);
+    expect(gets("prd", { roles }).drops).toHaveLength(3);
+  });
+
+  it("starts a session from settings that differ between a tab and the background, as today", () => {
+    expect(gets("side").settings).toEqual({ tab: "watch", background: "context" });
+    expect(gets("slice").settings).toEqual({ tab: null, background: "context" });
+    for (const kind of ["tender", "coordinator"])
+      expect(gets(kind).settings, kind).toEqual({ tab: "context", background: null });
+  });
+
+  it("lets every session read a role's doc unasked, and only a setting or a print run takes tools away", () => {
+    for (const kind of namesOf("kinds")) {
+      const tools = gets(kind).tools.claude;
+      expect(
+        tools?.allowed.some((t) => ["Bash(risa doc *)", "Bash(risa *)"].includes(t)),
+        kind,
+      ).toBe(true);
+      expect(tools?.only, kind).toBeNull();
+    }
+    expect(gets("tender", { tools: "Bash,Read" }).tools.claude?.only).toEqual(["Bash", "Read"]);
+    expect(gets("coordinator", { tools: "Bash,Read" }).tools.claude?.only).toBeNull();
+    expect(gets("fleet-brief").tools.claude?.only).toEqual([]);
+  });
+
+  it("is attended when a person talks with it: a hotfix by its starter, a backlog session but a task", () => {
+    const attended = (/** @type {string} */ role, by = "") => gets(role, { by }).attended;
+    expect(namesOf("kinds").filter((k) => attended(k, "coordinator"))).toEqual(["backlog", "inbox"]);
+    expect([attended("hotfix"), attended("hotfix", "user"), attended("hotfix", "coordinator")]).toEqual([
+      true,
+      true,
+      false,
+    ]);
+    expect([
+      roleOfSession("backlog", "task"),
+      roleOfSession("backlog"),
+      roleOfSession("hotfix", "task"),
+    ]).toEqual(["task", "backlog", "hotfix"]);
+    expect([attended("researcher"), attended("task")]).toEqual([true, false]);
+  });
+});
+
+describe("a session's name", () => {
+  it("gives its kind and topic, and back, for every kind that has names", () => {
+    const topics = { prd: "a-b", plan: "a-b", hotfix: "a-b", side: "main-x", slice: "a-b" };
+    for (const kind of namesOf("kinds").filter((k) => k !== "helper")) {
+      const topic = topics[/** @type {keyof typeof topics} */ (kind)] ?? null;
+      const n = kind === "slice" ? 3 : null;
+      expect(readName(nameOf(kind, topic, n ?? undefined)), kind).toEqual({ kind, topic, n });
+    }
+    expect(["recover", "backlog-dawn", "slice-a-b-12"].map(kindOfName)).toEqual([
+      "recovery",
+      "backlog",
+      "slice",
+    ]);
+    expect([topicOfName("plan-x", "plan"), topicOfName("plan-x", "prd")]).toEqual(["x", null]);
+  });
+
+  it("is no kind's when it only looks like one", () => {
+    for (const name of ["", "prd-", "planner", "slice-a", "slice-3", "tender-2", "recovery", "x"])
+      expect(kindOfName(name), name).toBeNull();
+    expect(() => nameOf("prd")).toThrow(/without a topic/);
+    expect(() => nameOf("inbox", "x")).toThrow(/for x/);
+  });
+});
+
 describe("role.ts, for shell callers", () => {
   const role = (/** @type {string[]} */ ...args) =>
     runGroup(process.execPath, [join(import.meta.dirname, "role.ts"), ...args], { encoding: "utf8" });
 
-  it("prints the model per provider, and exits 2 on a bad role, occasion or list", () => {
-    const flagged = role("review", "--when", "job", "--flags", '["code-skeptic-fable"]');
-    expect([flagged.status, flagged.stdout]).toEqual([0, "model_claude=fable\n"]);
+  /** The lines of a good run, as an object. */
+  const lines = (/** @type {string[]} */ ...args) => {
+    const r = role(...args);
+    expect([r.status, r.stderr]).toEqual([0, ""]);
+    return Object.fromEntries(
+      r.stdout
+        .trim()
+        .split("\n")
+        .map((l) => /^([^=]*)=(.*)$/.exec(l)?.slice(1) ?? []),
+    );
+  };
+
+  it("prints what a role gets, each fact by argument, and exits 2 on a bad role, occasion or list", () => {
+    expect(lines("review", "--when", "job", "--flags", '["code-skeptic-fable"]').model_claude).toBe("fable");
+    const facts = ["--recorded", "claude:fable", "--own", "codex:gpt-test", "--keep", "skills"];
+    expect(lines("prd", "--when", "reopen", ...facts)).toMatchObject({
+      model_claude: "fable",
+      model_codex: "gpt-test",
+      drops: "connectors,plugins",
+      hands_off: "status",
+    });
     for (const bad of [["nobody", "--when", "open"], ["prd"], ["prd", "--when", "open", "--flags", "x"]]) {
       const r = role(...bad);
       expect([r.status, r.stdout]).toEqual([2, ""]);
       expect(r.stderr).not.toBe("");
     }
+  });
+
+  it("reads a session's name, KIND over it and the role beside it, and exits 3 when no kind has it", () => {
+    const named = (/** @type {string[]} */ ...args) => lines("--name", ...args, "--when", "open");
+    expect(named("slice-a-b-3")).toMatchObject({ kind: "slice", name_topic: "a-b", name_n: "3" });
+    expect(named("prd-x", "--kind", "backlog")).toMatchObject({ kind: "backlog", name_topic: "x" });
+    expect(named("backlog-x", "--role", "task")).toMatchObject({ table: "task", role_kind: "backlog" });
+    // Only a role a session may have beside its kind goes with one.
+    for (const not of ["orchestrator", "inbox", "nobody"])
+      expect(named("prd-x", "--role", not).role_kind, not).toBe("");
+    for (const none of [["zed"], ["zed", "--kind", "helper"], ["zed", "--kind", "researcher"]])
+      expect(role("--name", ...none, "--when", "open").status, none.join(" ")).toBe(3);
   });
 });

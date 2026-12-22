@@ -28,8 +28,11 @@ export function plannerFlags(
     const registry = text === null ? null : parseRegistry(text);
     if (registry?.format !== "new") return [];
     return registry.rows.find((r) => r.topic === topic)?.flags ?? [];
-  } catch {
-    // fallback: an unread row has no flags, so the planner's usual model
+  } catch (e) {
+    // fallback: an unread row has no flags, so the planner's usual model, said aloud
+    console.error(
+      `planner-model: ${topic}'s row didn't read, so its flags don't count: ${e instanceof Error ? e.message : String(e)}`,
+    );
     return [];
   }
 }

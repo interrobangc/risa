@@ -1,10 +1,25 @@
 // What a role gets, from the table (table.ts) and the facts handed in (PAGE.md). It reads nothing:
 // a fact the answer depends on comes from the caller, and a role the table lacks is a fault.
 import type { AgentCli } from "../config/machine.ts";
-import { ROLES } from "./table.ts";
-import type { ModelRule, Occasion, Role, RoleName, Source } from "./table.ts";
+import { AGENTS, ROLES } from "./table.ts";
+import type {
+  Agent,
+  AgentName,
+  As,
+  Drop,
+  HandOff,
+  Limits,
+  ModelRule,
+  Naming,
+  Occasion,
+  Role,
+  RoleName,
+  SettingsName,
+  Source,
+  Tools,
+} from "./table.ts";
 
-export type { Occasion, RoleName };
+export type { AgentName, Limits, Occasion, RoleName, SettingsName };
 
 export type RoleFacts = {
   when: Occasion;
@@ -18,10 +33,33 @@ export type RoleFacts = {
   recorded?: { provider: AgentCli; model?: string | null } | null;
   /** The machine's `agents` entry for the role. */
   machine?: { cli: AgentCli; model?: string } | null;
+  /** The setting that names the only tools this role has: the tender's, comma-separated. */
+  tools?: string | null;
+  /** The project's `roles`: what a role keeps of what it would drop. */
+  roles?: Record<string, { session?: { keep?: unknown } }> | null;
+  /** Who started it, as its session was told. */
+  by?: string | null;
 };
 
 /** The model wanted of each provider; one left out: the account's own default there. */
 export type WantedModels = Partial<Record<AgentCli, string>>;
+
+/** What a role gets. A session's settings depend on where it runs: a tab or the background. */
+export type RoleGets = {
+  model: WantedModels;
+  /** The session kind it runs as, or null: it is no session. */
+  kind: string | null;
+  as: As;
+  limits: Limits;
+  /** Whether a project's `roles.<role>.context` sets its limits. */
+  limitsSet: boolean;
+  tools: Partial<Record<AgentCli, Tools>>;
+  agents: Readonly<Record<AgentName, Agent>>;
+  drops: Drop[];
+  settings: Role["settings"];
+  attended: boolean;
+  handsOff: HandOff | null;
+};
 
 const roleOf = (name: string): Role => {
   if (!Object.hasOwn(ROLES, name)) throw new Error(`agent roles: no role or kind "${name}"`);
@@ -40,15 +78,16 @@ const ANSWERS: Record<
     return flag === undefined ? undefined : rule.flags?.[flag];
   },
   configured: (f) => f.configured,
-  lander: (f, rule) =>
-    f.flags?.some((flag) => /^lander\b/.test(flag)) ? f.configured || rule.usual : undefined,
+  // A row's flag may carry words after its name.
+  flagged: (f, rule) =>
+    f.flags?.some((flag) => flag.split(/\W/, 1)[0] === rule.flag) ? f.configured || rule.usual : undefined,
   recorded: (f, _rule, provider) => (f.recorded?.provider === provider ? f.recorded.model : undefined),
 };
 
-/** What ROLE (a role or a session kind) gets, given FACTS. Throws on a role the table lacks. */
-export function describe(role: string, facts: RoleFacts): { model: WantedModels } {
+/** The model wanted of each provider for ROLE, given FACTS. */
+function modelsOf(role: Role, facts: RoleFacts): WantedModels {
   const model: WantedModels = {};
-  for (const [provider, rules] of Object.entries(roleOf(role).models)) {
+  for (const [provider, rules] of Object.entries(role.models)) {
     const rule = rules[facts.when] ?? rules.otherwise;
     if (!rule) continue;
     let wanted = rule.usual;
@@ -60,7 +99,90 @@ export function describe(role: string, facts: RoleFacts): { model: WantedModels 
     }
     if (wanted) model[provider as AgentCli] = wanted;
   }
-  return { model };
+  return model;
+}
+
+/** ROLE's tools per provider; SETTING: the only ones it has, where its entry leaves that to a setting. */
+const toolsOf = (role: Role, setting: string | null | undefined): RoleGets["tools"] =>
+  Object.fromEntries(
+    Object.entries(role.tools).map(([provider, { allowed, only }]) => [
+      provider,
+      { allowed, only: only === "none" ? [] : only === "setting" && setting ? setting.split(",") : null },
+    ]),
+  );
+
+/** What ROLE (a role or a session kind) gets, given FACTS. Throws on a role the table lacks. */
+export function describe(role: string, facts: RoleFacts): RoleGets {
+  const entry = roleOf(role);
+  const { kind = null, as, limits, limitsSet, settings, attended, handsOff } = entry;
+  const kept = facts.roles?.[as.project]?.session?.keep;
+  return {
+    model: modelsOf(entry, facts),
+    kind,
+    as,
+    limits,
+    limitsSet,
+    tools: toolsOf(entry, facts.tools),
+    agents: AGENTS,
+    drops: entry.drops.filter((d) => !(Array.isArray(kept) && kept.includes(d))),
+    settings,
+    attended: attended === "starter" ? !facts.by || facts.by === "user" : attended,
+    handsOff,
+  };
+}
+
+/** Whether the table has NAME. A session may hold a kind it lacks: another release's, or none. */
+export const isRole = (name: string | null | undefined): name is RoleName =>
+  typeof name === "string" && Object.hasOwn(ROLES, name);
+
+/** The role KIND counts as in each place (table.ts As); a kind the table lacks counts as itself. */
+export const countsAs = (kind: string): As =>
+  isRole(kind) ? ROLES[kind].as : { project: kind, login: kind, machine: kind };
+
+/**
+ * The table's name for a session of KIND with ROLE, as its session holds them: a backlog session's
+ * role is its own entry, any other's its kind.
+ */
+export const roleOfSession = (kind: string, role?: string | null): string =>
+  role && isRole(role) && ROLES[role].kind === kind ? role : kind;
+
+/** What a session's name says: its kind, the topic (or job, or label) after the lead, and a slice's number. */
+export type NameParts = { kind: string; topic: string | null; n: number | null };
+
+/** Each session kind with names, once. */
+const NAMED: [string, Naming][] = Object.entries(ROLES as Record<string, Role>).flatMap(([name, r]) =>
+  r.names && r.kind === name ? [[name, r.names] as [string, Naming]] : [],
+);
+
+/** What NAME says of its session, or null: no kind has names like it. */
+export function readName(name: string): NameParts | null {
+  for (const [kind, { own, lead, numbered }] of NAMED) {
+    if (name === own) return { kind, topic: null, n: null };
+    if (!lead || !name.startsWith(lead) || name.length === lead.length) continue;
+    const topic = name.slice(lead.length);
+    if (!numbered) return { kind, topic, n: null };
+    const m = /^(.+)-(\d+)$/.exec(topic);
+    if (m) return { kind, topic: m[1] as string, n: Number(m[2]) };
+  }
+  return null;
+}
+
+/** NAME's session kind, or null. */
+export const kindOfName = (name: string): string | null => readName(name)?.kind ?? null;
+
+/** The topic (or job, or label) in NAME when it is a session's of KIND, else null. */
+export const topicOfName = (name: string, kind: string): string | null => {
+  const parts = readName(name);
+  return parts?.kind === kind ? parts.topic : null;
+};
+
+/** The name of KIND's session on TOPIC (a slice's: with N); with no topic, its whole name. */
+export function nameOf(kind: string, topic?: string | null, n?: string | number): string {
+  const { own, lead } = roleOf(kind).names ?? {};
+  const name = topic ? lead && `${lead}${topic}${n === undefined ? "" : `-${n}`}` : own;
+  if (!name)
+    throw new Error(`agent roles: ${kind} has no name ${topic ? `for ${topic}` : "without a topic"}`);
+  return name;
 }
 
 /** Whether FLAGS put any role on another model than its usual one. */

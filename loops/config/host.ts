@@ -23,8 +23,9 @@
 //   Claude Code's files  where it keeps its own: the config folder (which one a
 //                  claude gets: claudeChoiceFor, claudeEnv), the project
 //                  transcripts and the trusted folders (hasConversation,
-//                  folderTrusted), the session settings (settingsFor, sessionSettings: with
-//                  what a managed session drops, dropsFor, auto memory off for a
+//                  folderTrusted), the session settings' parts (sessions/session-settings.ts
+//                  puts them together: the settings files, settingsFile, what a managed
+//                  session drops, dropsFor, auto memory off for a
 //                  project that retired it, memoryOff, and ready to take posted mail,
 //                  acceptingInbox), and
 //                  the shape it hands a hook or status line (claudeInput)
@@ -36,19 +37,6 @@
 //       this process's stdin, stdout and stderr; exits with its exit (127: not found).
 //   node host.ts node-dir <version>        prints the bin folder of nvm's newest
 //       Node <version> (24, 24.22 or 24.22.3); exit 1 when nvm has none.
-//   node host.ts claude-session <kind> <main> [<session> [<dir>]]   for session.sh: three lines, the
-//       variable that gives the session's claude its config folder (`NAME=<dir>`:
-//       export it; a bare `NAME`: unset it, for Claude Code's default; empty:
-//       nothing names one, leave it as it is), then the settings its kind runs with
-//       as one line of JSON (sessionSettings, a side's with its job result Stop hook and
-//       the context settings' hooks and status line, `autoMemoryEnabled: false` when
-//       MAIN's project retired its memory: memoryOff,
-//       and acceptingInbox's keys), then `hooks` when they
-//       carry Risa's hooks (settingsFor; empty: not). SESSION: the session's name, whose record's `account`
-//       (a listed one) comes before the current account. DIR: where the session runs, which
-//       it first records trusted in that account's .claude.json (trustFolder, RISA-2675), a
-//       failure one stderr line and the lines still printed. Exit 2 on a machine config
-//       that doesn't load or a bad RISA_CLAUDE_CONFIG_DIR.
 //
 // Env: RISA_CLAUDE_BIN (the claude to run; default claude: tests give a
 // stub); NVM_DIR (default ~/.nvm); RISA_NOTIFY_SEND (the notify-send to run;
@@ -575,11 +563,7 @@ export function serviceHost(env = process.env, platform: string = process.platfo
 /** The variable that names the folder for every claude started here. */
 export const CONFIG_DIR_VAR = "RISA_CLAUDE_CONFIG_DIR";
 /** Claude Code's own variable for it. */
-const CLAUDE_DIR = "CLAUDE_CONFIG_DIR";
-
-/** The role a session kind runs as (the machine config's per-role keys). */
-export const roleOfKind = (kind: string) =>
-  kind === "prd" ? "orchestrator" : kind === "plan" ? "planner" : kind;
+export const CLAUDE_DIR = "CLAUDE_CONFIG_DIR";
 
 /** A folder value: absolute, or `~/…` from the home; else null. */
 const folderOf = (v: unknown, env = process.env) => {
@@ -825,20 +809,12 @@ export function trustFolder(
 }
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-/**
- * The settings file a session of KIND runs with (claude --settings), or null: the
- * context hook and the usage status line for orchestrators, planners and backlog sessions,
- * and the inbox session's own (one --settings: its effort and fast mode as well).
- */
-export function settingsFor(kind: string) {
-  if (kind === "prd" || kind === "plan" || kind === "backlog") return join(HERE, "../context-settings.json");
-  if (kind === "inbox") return join(HERE, "../inbox-settings.json");
-  return null;
-}
+/** The session settings file NAME (claude --settings): `context` or `inbox`, by agent roles' own words. */
+export const settingsFile = (name: string) => join(HERE, `../${name}-settings.json`);
 
 // ---- Claude Code's unused load (RISA-1323) ------------------------------------------
 //
-// A managed session (orchestrator, planner, slice, side, backlog, inbox, tender, coordinator) starts
+// A managed session (the roles whose table entry drops anything, loops/roles/table.ts) starts
 // without Claude Code's fixed load it never uses, about 39k tokens a session:
 //   connectors  the claude.ai connectors (disableClaudeAiConnectors and
 //               ENABLE_CLAUDEAI_MCP_SERVERS=false) and the Artifact tool that comes
@@ -853,19 +829,6 @@ export function settingsFor(kind: string) {
 // The project's own MCP servers (.mcp.json), plugins and skills (.claude/) and the
 // built-in tools stay. risa.json's `roles.<role>.session.keep` lists the ones a role keeps.
 
-/** What a managed session drops. */
-export const SESSION_DROPS = ["connectors", "plugins", "skills"] as const;
-/** The roles that drop it (roleOfKind's names). */
-const DROPPING_ROLES = new Set([
-  "orchestrator",
-  "planner",
-  "slice",
-  "side",
-  "backlog",
-  "inbox",
-  "tender",
-  "coordinator",
-]);
 /** The built-in plugins with a tool or skill of their own (`<name>@builtin`). */
 const LOADED_BUILTINS = ["cc-plugin-easel", "cc-plugin-plugin-authoring", "cc-plugin-mermaid"];
 
@@ -915,7 +878,7 @@ export function accountLoad(home: string): AccountLoad {
 }
 
 /**
- * The settings that drop DROPS (some of SESSION_DROPS), LOAD the account's own plugins
+ * The settings that drop DROPS (some of the three above), LOAD the account's own plugins
  * and skills (accountLoad); null when DROPS is empty. Pure.
  */
 export function dropSettings(
@@ -951,40 +914,9 @@ export function withSettings(base: Settings | null, extra: Settings | null) {
   return { ...base, ...extra, env: { ...(base.env ?? {}), ...(extra.env ?? {}) } };
 }
 
-/** The role a session KIND named SESSION drops for: the tender and the coordinator run as the kind backlog. */
-export const dropRoleOf = (kind: string, session: string | null = null) =>
-  kind === "backlog" && session === "tender"
-    ? "tender"
-    : kind === "backlog" && session === "coordinator"
-      ? "coordinator"
-      : roleOfKind(kind);
-
-/** risa.json's `roles.<ROLE>.session.keep`, or none (no config here: none). */
-function keepOf(role: string, env = process.env) {
-  try {
-    const keep = sibling("./config.ts")?.loadConfig({ env }).config.roles?.[role]?.session?.keep;
-    return Array.isArray(keep) ? keep : [];
-  } catch {
-    return [];
-  }
-}
-
-/**
- * The settings a ROLE's claude with ENV (its config folder set) drops its unused load
- * with; null for a role that drops none, or one that keeps it all. KEEP: what it keeps
- * (default: risa.json's `roles.<role>.session.keep`).
- */
-export function dropsFor(
-  role: string,
-  { env = process.env, keep }: { env?: Env; keep?: readonly string[] } = {},
-) {
-  if (!DROPPING_ROLES.has(role)) return null;
-  const kept = keep ?? keepOf(role, env);
-  return dropSettings(
-    SESSION_DROPS.filter((d) => !kept.includes(d)),
-    accountLoad(claudeHome(env)),
-  );
-}
+/** The settings a claude with ENV (its config folder set) leaves out DROPS with; null when there are none. */
+export const dropsFor = (drops: readonly string[], env: Env = process.env) =>
+  drops.length ? dropSettings(drops, accountLoad(claudeHome(env))) : null;
 
 /** The status line's windows: Claude Code's key, and ours. */
 const RATE_WINDOWS = [
@@ -1215,8 +1147,8 @@ const contextHookCommand = (): string =>
     .command;
 
 /**
- * SETTINGS with a hook that records the inbox socket, for a kind whose settings carry no hooks
- * (hotfix, recovery, coordinator, tender: settingsFor gives them none): UserPromptSubmit,
+ * SETTINGS with a hook that records the inbox socket, for a kind whose settings carry no hooks:
+ * UserPromptSubmit,
  * PostToolUse and Stop run context-settings.json's command, and the env's RISA_CONTEXT_HOOK names
  * the recorder (sessions/inbox-record.ts), which does nothing else. Settings with hooks are
  * returned as they are: their own hook records it. A new object; pure but for reading
@@ -1241,80 +1173,10 @@ export function acceptingInbox(settings: Record<string, unknown>): Record<string
   return withInboxHook({ ...settings, crossSessionInbound: "accept", env: { ...env, [INBOX_MARK]: "1" } });
 }
 
-/**
- * The settings a session of KIND named SESSION runs with, as one line of JSON (claude
- * --settings takes it as is): its kind's settings file (settingsFor) with what its
- * role drops (dropsFor) on its claude's ENV, auto memory off when MEMORYOFF, and ready to
- * take posted mail (acceptingInbox, offload-last-hop-4: a session opened in a terminal too).
- */
-export function sessionSettings(
-  kind: string,
-  env = process.env,
-  session: string | null = null,
-  { memoryOff: off = false }: { memoryOff?: boolean } = {},
-) {
-  const file = settingsFor(kind);
-  let settings = withSettings(file ? jsonOr(file) : null, dropsFor(dropRoleOf(kind, session), { env }));
-  // A side agent (RISA-1926) carries its job's result writer, as a headless one
-  // does, and the context settings' hooks and status line: the context watch (context.ts,
-  // with a side's limits, RISA-1928) and the usage readers, so the drain reads its own
-  // account's usage. Not their permissions: a side agent lands, rotates and ends nothing.
-  if (kind === "side") {
-    const watch = jsonOr(join(HERE, "../context-settings.json")) ?? {};
-    const hooks: Record<string, unknown[]> = { ...settings?.hooks };
-    for (const [event, list] of Object.entries(watch.hooks ?? {}))
-      if (Array.isArray(list)) hooks[event] = [...(hooks[event] ?? []), ...list];
-    settings = {
-      ...settings,
-      ...(watch.statusLine ? { statusLine: watch.statusLine } : {}),
-      hooks: { ...hooks, Stop: [...(hooks.Stop ?? []), JOB_RESULT_HOOK] },
-    };
-  }
-  settings = withSettings(settings, memoryOffSettings(off));
-  return JSON.stringify(acceptingInbox(settings ?? {}));
-}
-
-/** A side session's Stop hook (RISA-1202): the job's result writer, which never fails the hook. */
-export const JOB_RESULT_HOOK = Object.freeze({
-  hooks: [
-    {
-      type: "command",
-      command: `node ${JSON.stringify(join(HERE, "../sessions/agent-job-result.ts"))} stop-hook 2>/dev/null || true`,
-      timeout: 10,
-    },
-  ],
-});
-
-/**
- * session.sh's three lines for a session of KIND in MAIN's repo, named SESSION (the CLI's
- * claude-session); DIR, where it runs, recorded trusted first (trustFolder).
- */
-export function sessionLines(
-  kind: string,
-  main: string,
-  env = process.env,
-  session: string | null = null,
-  dir: string | null = null,
-) {
-  const choice = claudeChoiceFor({ main, role: roleOfKind(kind), session, env });
-  // Trusted under the account the session runs under (the choice), not the caller's (RISA-2675).
-  const failed = dir ? trustFolder(dir, { main, state: claudeState(claudeEnv(env, choice)) }) : null;
-  if (failed)
-    console.error(`host: ${failed}; the session starts, and may stop on Claude Code's trust dialog`);
-  const set = !choice ? "" : choice.dir ? `${CLAUDE_DIR}=${choice.dir}` : CLAUDE_DIR;
-  // Auto memory off for a project that retired it (RISA-1957): the settings key, never the variable.
-  const settings = sessionSettings(kind, claudeEnv(env, choice), session, {
-    memoryOff: memoryOff(main, env),
-  });
-  return `${set}\n${settings}\n${settingsFor(kind) ? "hooks" : ""}\n`;
-}
-
 if (isMain(import.meta.url)) {
-  const [cmd, line, title, background, ...rest] = process.argv.slice(2);
+  const [cmd, line, title] = process.argv.slice(2);
   const usage = () => {
-    console.error(
-      "usage: host.ts claude|codex|gh <arg>… | node-dir <version> | claude-session <kind> <main> [<session> [<dir>]]",
-    );
+    console.error("usage: host.ts claude|codex|gh <arg>… | node-dir <version>");
     process.exit(2);
   };
   if (cmd && CLIS.includes(cmd)) {
@@ -1322,17 +1184,6 @@ if (isMain(import.meta.url)) {
     // exitCode, not exit, for gh: its relayed stderr reaches a pipe before the process ends.
     if (typeof code === "number") process.exit(code);
     else code.then((c) => (process.exitCode = c));
-  } else if (cmd === "claude-session") {
-    if (!line || !title || rest.length > 1) usage();
-    try {
-      // exitCode, not exit: the lines reach a pipe before the process ends.
-      process.stdout.write(
-        sessionLines(line as string, title as string, process.env, background || null, rest[0] || null),
-      );
-    } catch (e) {
-      console.error(`host: ${e instanceof Error ? e.message : String(e)}`);
-      process.exitCode = 2;
-    }
   } else if (cmd === "node-dir") {
     if (!line || title !== undefined) usage();
     const dir = nvmNode(line as string);

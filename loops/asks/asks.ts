@@ -115,6 +115,7 @@ import { AskError, ARCHIVE, LOCK_WAIT_MS, storeFor, withAskLock } from "./asks-s
 import type { Stored } from "./asks-store.ts";
 import { headOf } from "../shared/is-main.mjs";
 import { thisMachine } from "../store/live-backend.ts";
+import { kindOfName } from "../roles/door.ts";
 
 export { AskError, ARCHIVE, LOCK_WAIT_MS, withAskLock };
 
@@ -675,7 +676,7 @@ export const isExpired = (
 
 /** A landing report: an orchestrator's (a `prd-` session's) report that its wave landed. Pure. */
 export const isLandingReport = (ask: Ask): boolean =>
-  ask.kind === "report" && /^prd-/.test(ask.session ?? "") && /\blanded\b/i.test(ask.text ?? "");
+  ask.kind === "report" && kindOfName(ask.session ?? "") === "prd" && /\blanded\b/i.test(ask.text ?? "");
 
 /**
  * The landing commit a landing report names: the first hash (7 to 40 hex digits, at least one

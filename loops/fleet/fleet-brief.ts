@@ -35,6 +35,7 @@ import { span } from "../asks/asks.ts";
 import { toolCmd } from "../config/config.ts";
 import { drainDecision, drainSettings, planOf, probeAllowed } from "../dispatch/drain-core.ts";
 import { describe } from "../roles/door.ts";
+import { projectRoles } from "../sessions/session-settings.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { askTextOf } from "./fleet-digest.ts";
 import type { Digest } from "./fleet-digest.ts";
@@ -51,15 +52,16 @@ export const BRIEF_FILE = "fleet-brief.json";
 export const RANKS_FILE = "fleet-ranks.json";
 export const LEDGER_FILE = "fleet-ledger.json";
 export const BRIEF_V = 1;
+const GETS = describe("fleet-brief", { when: "job" });
 /** The writer's model (a print run's default). */
-export const MODEL = describe("fleet-brief", { when: "job" }).model.claude ?? "";
+export const MODEL = GETS.model.claude ?? "";
 /** The print run's flags on MODEL (the prompt goes on stdin). */
 export const CLAUDE_ARGS = [
   "-p",
   "--model",
   MODEL,
   "--tools",
-  "",
+  (GETS.tools.claude?.only ?? []).join(","),
   "--strict-mcp-config",
   "--no-session-persistence",
 ];
@@ -70,7 +72,8 @@ export const CLAUDE_ARGS = [
  */
 export function writerArgs(env: Record<string, string | undefined>, model = MODEL) {
   const args = CLAUDE_ARGS.map((a, i) => (CLAUDE_ARGS[i - 1] === "--model" ? model : a));
-  const drops = dropsFor("tender", { env });
+  const { drops: names } = describe("fleet-brief", { when: "job", roles: projectRoles(env) });
+  const drops = dropsFor(names, env);
   return drops ? [...args, "--settings", JSON.stringify(drops)] : args;
 }
 /** The print run's timeout. */
@@ -313,7 +316,7 @@ const usageDirFor = (main: string, env: Record<string, string | undefined>) =>
 
 /** The env a claude started for a new backlog session in MAIN gets. */
 const writerEnv = (main: string, env: Record<string, string | undefined>) =>
-  claudeEnv(env, claudeChoiceFor({ main, role: "backlog", env }));
+  claudeEnv(env, claudeChoiceFor({ main, role: GETS.as.login, env }));
 
 /** The drain state of the account a new backlog session in MAIN opens on, as the tick reads it. */
 export function writerDrain(main: string, env: Record<string, string | undefined>, now: number) {

@@ -19,6 +19,7 @@
 //     pick counts each as a running urgent session, in the lanes and in the fixes share.
 
 import { branchKinds } from "../config/config.ts";
+import { topicOfName } from "../roles/door.ts";
 
 /** The fixes topic that goes before all other work (dispatch-pick.ts rule 5, which re-exports it). */
 export const URGENT_TOPIC = "fixes-urgent";
@@ -74,7 +75,7 @@ const strandedTest = (facts: UrgentFacts) => {
 export function hotfixLanes(facts: UrgentFacts): string[] {
   const names = (facts.worktrees ?? [])
     .map((w) => w.name)
-    .filter((n) => n.startsWith(`hotfix-${URGENT_HOTFIX}`));
+    .filter((n) => topicOfName(n, "hotfix")?.startsWith(URGENT_HOTFIX));
   if (!facts.urgentItems) return names;
   const opened = new Set(
     facts.urgentItems

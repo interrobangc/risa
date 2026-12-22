@@ -63,7 +63,7 @@
 // the claude to run; RISA_HEADLESS_WAIT: seconds to wait for the row, default 30):
 //   node headless.ts launch <name> <kind> --display <d> -- <claude args…>
 //       makes the launch's UUID (launchId), writes its settings file (a slice's and a
-//       side's from the host layer's prd settings; with what its role drops, host.ts dropsFor)
+//       side's the orchestrator's; with what its role drops: session-settings.ts)
 //       and auto memory off when the main checkout of the folder it runs in retired it,
 //       host.ts memoryOff, RISA-1957)
 //       (<sessions dir>/.headless/<name>.settings.json: not beside the records,
@@ -126,25 +126,24 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { toolCmd } from "../config/config.ts";
-import { ALL_HEADLESS_KINDS, accountsOf, loadMachineConfig } from "../config/machine.ts";
-import { agentFor, agentRoleOfKind, codexPreface, homeFolders, worktreeGitdir } from "./agent-cli.ts";
+import { accountsOf, headlessKinds, loadMachineConfig } from "../config/machine.ts";
+import { agentFor, codexPreface, homeFolders, worktreeGitdir } from "./agent-cli.ts";
 import { codexHooks } from "./codex-hooks.ts";
 import {
   CLAUDE,
   CODEX,
   INBOX_MARK,
   acceptingInbox,
-  dropsFor,
   mainOf,
   memoryOff,
   memoryOffSettings,
-  roleOfKind,
-  settingsFor as hostSettingsFor,
   withInboxHook,
   withSettings,
 } from "../config/host.ts";
 import { loginRefusal } from "../config/login.ts";
 import { startEnv } from "../config/account.ts";
+import { countsAs } from "../roles/door.ts";
+import { backgroundSettings, ownStopHook } from "./session-settings.ts";
 import {
   daemonPid,
   defaultDir,
@@ -167,8 +166,8 @@ export { daemonPid, isHeadless, parseBg, recordFields, rowFor, terminateTree };
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-/** The kinds that run headless: every kind Risa opens (machine.ts holds the one list). */
-export const HEADLESS_KINDS = ALL_HEADLESS_KINDS;
+/** The kinds that run headless: every kind Risa opens. */
+export const HEADLESS_KINDS: readonly string[] = headlessKinds();
 
 /**
  * A headless session NAME's settings file (launch): in `.headless/` under DIR, the records'
@@ -184,28 +183,6 @@ export const headlessSettingsFile = (dir: string, name: string): string => {
 export const kindsWords = (kinds: readonly string[] = HEADLESS_KINDS): string =>
   kinds.length < 2 ? kinds.join("") : `${kinds.slice(0, -1).join(", ")} and ${kinds.at(-1)}`;
 
-/** The host layer's kind whose settings file a headless KIND starts from: a slice and a side take the orchestrator's. */
-export const baseKindOf = (kind: string): string => (kind === "slice" || kind === "side" ? "prd" : kind);
-
-/** A Stop hook running `node <loops>/<script> <args…>`, which never fails the hook. */
-const stopHook = (script: string, args: string[] = []) => ({
-  hooks: [
-    {
-      type: "command",
-      command: `node ${[JSON.stringify(join(HERE, script)), ...args].join(" ")} 2>/dev/null || true`,
-      timeout: 10,
-    },
-  ],
-});
-
-/** A kind's own Stop hook: a slice's hand-off writer (RISA-912), a side's job result writer (RISA-1202). */
-const ownStopHook = (kind: string) =>
-  kind === "slice"
-    ? stopHook("slice-handoff.ts")
-    : kind === "side"
-      ? stopHook("agent-job-result.ts", ["stop-hook"])
-      : null;
-
 /**
  * The settings a headless session of KIND runs with: BASE's (hooks, status line)
  * plus the env block its hooks read, since the daemon's environment wins over the
@@ -216,7 +193,7 @@ export function settingsFor(
   base: Record<string, unknown> | null,
   env: Record<string, string | undefined>,
 ): Record<string, unknown> {
-  if (!(HEADLESS_KINDS as readonly string[]).includes(kind))
+  if (!HEADLESS_KINDS.includes(kind))
     throw new Error(`only ${kindsWords()} sessions run headless, not ${kind || "none"}`);
   const block: Record<string, string> = {};
   for (const [k, v] of Object.entries(env))
@@ -311,7 +288,7 @@ function launch(name: string, kind: string, display: string, rest: string[]) {
   // The account's folder chosen again here, for every start (RISA-4379): session.sh's choice
   // when it came through there, and never one inherited by a launch that didn't (the
   // dispatcher's helper), which a daemon under that folder would serve from its spares.
-  const role = roleOfKind(kind === "tender" || kind === "coordinator" ? "backlog" : kind);
+  const role = countsAs(kind).login;
   const start = startEnv(process.env, { main: mainOf(process.cwd()), role, session: name });
   refuseLoggedOut(CLAUDE, start.CLAUDE_CONFIG_DIR ?? null);
   const dir = defaultDir();
@@ -325,13 +302,9 @@ function launch(name: string, kind: string, display: string, rest: string[]) {
     RISA_CONTEXT_LINK: contextLink(join(HERE, ".."), process.env.PATH),
     RISA_SESSION_ID: launchId,
   };
-  const basePath = hostSettingsFor(baseKindOf(kind));
   // With what a managed session drops of Claude Code's unused load (RISA-1323).
   const base = withSettings(
-    withSettings(
-      basePath ? JSON.parse(readFileSync(basePath, "utf8")) : null,
-      dropsFor(roleOfKind(kind), { env: process.env }),
-    ),
+    backgroundSettings(kind),
     // Auto memory off for a project that retired it (RISA-1957): the main checkout of the
     // folder the launch runs in (a worktree's by its main), the settings key, never the variable.
     memoryOffSettings(memoryOff(mainOf(process.cwd()), process.env)),
@@ -424,7 +397,7 @@ function launchCodex(name: string, kind: string, rest: string[]) {
       // The session env, and the Codex home it runs under: a replacement driver has only the spec.
       env: { ...own, ...(process.env.CODEX_HOME ? { CODEX_HOME: process.env.CODEX_HOME } : {}) },
       model,
-      effort: agentFor(agentRoleOfKind(kind), loadMachineConfig()).effort,
+      effort: agentFor(countsAs(kind).machine, loadMachineConfig()).effort,
       prompt: `${codexPreface("long")}\n\n${prompt}`,
       hookArgs: codexHooks({ hook: own.RISA_CONTEXT_HOOK as string, stop }).args,
       writable,
@@ -577,7 +550,7 @@ if (isMain(import.meta.url)) {
         const [kind, flag, display, cliFlag, cli] = opts;
         if (!kind || flag !== "--display" || !display) throw new Refusal(usage);
         if (opts.length === 5 && cliFlag === "--cli" && cli === CODEX) {
-          if (!(HEADLESS_KINDS as readonly string[]).includes(kind))
+          if (!HEADLESS_KINDS.includes(kind))
             throw new Refusal(`only ${kindsWords()} sessions run headless, not ${kind}`);
           fields = launchCodex(name, kind, claudeArgs);
         } else if (opts.length === 3 || (opts.length === 5 && cliFlag === "--cli" && cli === "claude"))

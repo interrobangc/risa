@@ -21,19 +21,13 @@ import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { accountStatePath } from "../config/account.ts";
 import { codexHome } from "../cost/codex-log.ts";
-import {
-  CODEX,
-  CONFIG_DIR_VAR,
-  accountKey,
-  claudeAccount,
-  claudeChoiceFor,
-  roleOfKind,
-} from "../config/host.ts";
+import { CODEX, CONFIG_DIR_VAR, accountKey, claudeAccount, claudeChoiceFor } from "../config/host.ts";
 import { claudeLoginLine, codexLoginLine, codexLoginOf, loginCheckOff, loginOf } from "../config/login.ts";
 import { accountsOf, loadMachineConfig } from "../config/machine.ts";
 import { dismissAsk, getAsk } from "../asks/asks.ts";
 import { noteLogin, refusalOf } from "../cost/login-refusals.ts";
 import type { CodexRun, Run as ClaudeRun } from "../config/login.ts";
+import { countsAs } from "../roles/door.ts";
 
 /** The asker of the login questions (asks.ts DISPATCHER_SESSIONS). */
 export const LOGIN_SESSION = "dispatch-login";
@@ -69,10 +63,6 @@ export type Logins = {
 };
 /** The kinds the dispatcher opens, each checked on its own role's account. */
 const KINDS = ["prd", "plan", "hotfix", "backlog", "inbox", "tender", "coordinator", "helper"];
-/** The role a kind launches as: the tender and the coordinator go as the backlog's (session.sh's host_kind). */
-const launchRole = (kind: string) =>
-  kind === "tender" || kind === "coordinator" ? "backlog" : roleOfKind(kind);
-
 // The answers, kept for the dispatcher's life.
 type CacheOf<T extends { cache?: unknown } | undefined> = NonNullable<NonNullable<T>["cache"]>;
 const claudeCache: CacheOf<Parameters<typeof loginOf>[1]> = new Map();
@@ -94,7 +84,7 @@ export function loginsOf(
   const accounts: { name: string; dir: string | null }[] = [...accountsOf(machine)];
   const opens = new Map<string, { name: string; follows: boolean }>();
   for (const kind of KINDS) {
-    const choice = claudeChoiceFor({ main, role: launchRole(kind), env });
+    const choice = claudeChoiceFor({ main, role: countsAs(kind).login, env });
     const key = choice ? choice.dir : claudeAccount(env);
     let own = accounts.find((a) => accountKey(a.dir, env) === key);
     if (!own) accounts.push((own = { name: key ?? "default", dir: key }));

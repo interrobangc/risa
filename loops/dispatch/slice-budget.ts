@@ -68,6 +68,7 @@ import {
   slicePath,
   type Starts,
 } from "./slice-claims.ts";
+import { readName } from "../roles/door.ts";
 
 /** Slices per check slot. */
 export const SLICES_PER_CHECK = 3;
@@ -408,9 +409,12 @@ export function sliceStarts({ slices, records, heartbeats }: SliceArgs): Record<
     if (t !== null && !(out[name] >= t)) out[name] = t;
   };
   const names = new Set(slices);
-  for (const r of records)
-    if (r.name.startsWith("slice-") && names.has(r.name.slice(6)))
-      later(r.name.slice(6), at(r.record?.started));
+  for (const r of records) {
+    // A slice's worktree is its topic and number.
+    const slice = readName(r.name);
+    const worktree = slice?.kind === "slice" ? `${slice.topic}-${slice.n}` : "";
+    if (names.has(worktree)) later(worktree, at(r.record?.started));
+  }
   for (const h of heartbeats)
     if (h.agent && h.worktree && names.has(h.worktree)) later(h.worktree, at(h.firstAt));
   return out;

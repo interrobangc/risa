@@ -12,21 +12,21 @@ import { isMain } from "../shared/is-main.mjs";
 import { OUTBOX } from "../asks/outbox.ts";
 import { skepticAgents, type SkepticAgentName } from "../asks/skeptic-agents.ts";
 import { codexHooks } from "./codex-hooks.ts";
-import { CLAUDE, CODEX, claudeBin, roleOfKind } from "../config/host.ts";
+import { CLAUDE, CODEX, claudeBin } from "../config/host.ts";
 import {
-  AGENT_ROLES,
   MACHINE_DIR,
   MachineConfigError,
   headlessKinds,
   loadMachineConfig,
   permissionModeOf,
   type AgentCli,
-  type AgentRole,
   type CodexEffort,
   type Machine,
 } from "../config/machine.ts";
+import { namesOf } from "../config/names.ts";
 
-export { AGENT_ROLES };
+/** The roles the machine config's `agents` may name (loops/roles/names.json). */
+export const AGENT_ROLES = namesOf("agents");
 export type { CodexEffort };
 
 /** The hook a one-shot Codex run's hooks run by default: the context watch, its kill guard and heartbeat. */
@@ -37,7 +37,7 @@ export function agentFor(
   role: string,
   machine: Machine | null | undefined,
 ): { cli: AgentCli; model?: string; effort?: CodexEffort } {
-  const entry = machine?.agents?.[role as AgentRole];
+  const entry = machine?.agents?.[role];
   if (!entry) return { cli: CLAUDE };
   return {
     cli: entry.cli,
@@ -57,15 +57,6 @@ export const effortArgs = (effort: CodexEffort = DEFAULT_EFFORT): string[] => [
   "-c",
   `model_reasoning_effort=${effort}`,
 ];
-
-/**
- * The agent role a session of KIND runs as: host.ts's roleOfKind, but for a topic planner
- * (`plan`), whose role here is `topic-planner`: `planner` names the one-shot planner job.
- */
-export const agentRoleOfKind = (kind: string): string => {
-  const role = roleOfKind(kind);
-  return role === "planner" ? "topic-planner" : role;
-};
 
 /** The session kinds that run headless on MACHINE: every kind (the `headless` list is ignored). */
 export function headlessHere(machine: Machine | null | undefined): string[] {
@@ -224,7 +215,7 @@ export function oneShot({
 
 if (isMain(import.meta.url)) {
   const [verb, role] = process.argv.slice(2);
-  if (verb !== "cli" || !(AGENT_ROLES as readonly string[]).includes(role ?? "")) {
+  if (verb !== "cli" || !AGENT_ROLES.includes(role ?? "")) {
     console.error(`usage: agent-cli.ts cli <${AGENT_ROLES.join("|")}>`);
     process.exit(2);
   }

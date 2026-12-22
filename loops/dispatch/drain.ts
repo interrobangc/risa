@@ -24,7 +24,7 @@ import { holdLifts } from "./dispatch-hold.ts";
 import { liftPause, projectOf } from "./dispatch-pause.ts";
 import type { HubOpts } from "./dispatch-pause.ts";
 import { hubConfigured } from "../store/hub-outage.ts";
-import { CONFIG_DIR_VAR, accountKey, claudeAccount, claudeChoiceFor, roleOfKind } from "../config/host.ts";
+import { CONFIG_DIR_VAR, accountKey, claudeAccount, claudeChoiceFor } from "../config/host.ts";
 import { codexAccount, markStalled, readReadings, readUsage, staleMsOf } from "../cost/usage.ts";
 import { toolCmd } from "../config/config.ts";
 import { HERE, HOLD_SESSION } from "./base.ts";
@@ -40,6 +40,7 @@ import type { Release } from "../landing/releases.ts";
 import type * as AccountModule from "../config/account.ts";
 import type { AccountDrain } from "../config/account.ts";
 import type { Logins } from "./login-check.ts";
+import { countsAs, kindOfName } from "../roles/door.ts";
 
 // ---- the drain -------------------------------------------------------------------
 
@@ -165,7 +166,7 @@ export function autoSwapOf(
   const byRole: Map<string, boolean> = new Map();
   for (const r of g.records) {
     if (!r.live) continue;
-    const role = roleOfKind(r.record.kind ?? r.name.replace(/-.*$/, ""));
+    const role = countsAs(r.record.kind ?? kindOfName(r.name) ?? r.name).project;
     // A record naming its own account (RISA-1194) is judged alone: its own choice.
     const own = typeof r.record.account === "string";
     const key = own ? `session:${r.name}` : role;
@@ -293,7 +294,7 @@ export function swapOf(
   const byRole: Map<string, string | null> = new Map();
   for (const s of sessions) {
     if (!s.live) continue;
-    const role = roleOfKind(s.kind ?? s.name.replace(/-.*$/, ""));
+    const role = countsAs(s.kind ?? kindOfName(s.name) ?? s.name).project;
     // A record naming its own account (RISA-1194) expects that one, not the machine's.
     const own = typeof g.records.find((r) => r.name === s.name)?.record.account === "string";
     const by = own ? `session:${s.name}` : role;

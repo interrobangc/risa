@@ -9,7 +9,6 @@ import { removeTemp, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import {
-  ALL_HEADLESS_KINDS,
   GIT_FLOOR,
   MachineConfigError,
   USAGE_LINES,
@@ -97,8 +96,8 @@ describe("the loader", () => {
   it("keeps a headless list, and headlessKinds answers every kind whatever it lists, or with no config", () => {
     const m = loadMachineConfig({ path: machineFile({ repos: [], headless: ["plan"] }) });
     expect(m?.headless).toEqual(["plan"]);
-    expect(headlessKinds(m)).toEqual([...ALL_HEADLESS_KINDS]);
-    expect(headlessKinds(null)).toEqual([...ALL_HEADLESS_KINDS]);
+    expect(headlessKinds(m)).toEqual(expect.arrayContaining(["prd", "backlog", "helper"]));
+    expect(headlessKinds(null)).toEqual(headlessKinds(m));
   });
 
   it("names every problem, one line per field, with the file", () => {

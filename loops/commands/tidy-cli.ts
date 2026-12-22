@@ -101,6 +101,7 @@ import { binLink, machineRepos, releasesDir } from "../landing/link-check.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import { pinIn } from "../landing/pin.ts";
 import { jobToolOf, where } from "../dispatch/autostart.ts";
+import { kindOfName, topicOfName } from "../roles/door.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -414,11 +415,11 @@ export function worktreeFacts({
     // A store topic's planner checkout, detached at the trunk (RISA-1280): its plan copy's
     // state (`plans status`'s first line: saved, unsaved: <kinds>; a new store topic with no
     // files yet reads saved), null when unread.
-    const detached = !w.branch && w.name.startsWith("plan-");
+    const plan = w.branch ? null : topicOfName(w.name, "plan");
     return {
       name: w.name,
       branch: w.branch,
-      ...(detached ? { detached, plans: planStatus(w.name.slice("plan-".length), dir) } : {}),
+      ...(plan ? { detached: true, plans: planStatus(plan, dir) } : {}),
       merged: !!w.merged,
       landed: !!t && landedTips.has(t),
       level: !!t && inTrunk(t),
@@ -968,8 +969,10 @@ export function collectTidyFacts({
     now,
   );
   const sessions = records.map(({ name, record }: ReturnType<typeof readRecords>[number]) => {
-    const m = /^(prd|plan|hotfix)-(.+)$/.exec(name);
-    const worktree = m ? (m[1] === "prd" ? m[2] : `${m[1]}-${m[2]}`) : null;
+    // An orchestrator's worktree is its topic's, a planner's and a hotfix's their session's name.
+    const kind = kindOfName(name);
+    const worktree =
+      kind === "prd" ? topicOfName(name, kind) : kind === "plan" || kind === "hotfix" ? name : null;
     const w = worktree ? byName.get(worktree) : undefined;
     const path = join(sessionsDir, `${name}.json`);
     const state = liveState(record, { now, probe }).state;

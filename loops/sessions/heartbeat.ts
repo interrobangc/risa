@@ -87,6 +87,7 @@ import { updateRecord } from "./context.ts";
 import { claudeInput } from "../config/host.ts";
 import { appendEvent, holds, makeEvent, runLogPath } from "../landing/run-log.ts";
 import { writeRecord } from "./sessions.ts";
+import { kindOfName } from "../roles/door.ts";
 
 /** What a hook input stands for (heartbeatEvent). */
 export type HeartbeatEvent = {
@@ -438,8 +439,7 @@ export function claudeTag(
   const c = claudeInput(input);
   if (!c || c.agent || !c.sessionId || !c.transcript) return null;
   if (c.sessionId === record.claudeTagged) return null;
-  const sessionKind =
-    record.kind === "backlog" && (name === "tender" || name === "coordinator") ? name : record.kind;
+  const sessionKind = record.kind === "backlog" ? (kindOfName(name) ?? record.kind) : record.kind;
   return { sessionKind, name, id: c.sessionId, transcript: c.transcript };
 }
 
