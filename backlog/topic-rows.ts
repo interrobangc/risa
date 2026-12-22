@@ -1,6 +1,7 @@
 // The topics as `prd list` gives them, worked out from what the commands gathered: a row's counts
 // and state, its hot files as paths, where its waiting items are filed. Pure, as topics.ts is.
 import { liveHot } from "../loops/config/config.ts";
+import { claimedArea, claimsArea, hotAsPaths } from "../loops/shared/area-claim.ts";
 import { BacklogError } from "./items.ts";
 import { WAITING, stateOf } from "./topics.ts";
 import type { Form } from "./form.ts";
@@ -15,22 +16,20 @@ import type { Facts, Position, Row } from "./topics.ts";
  */
 export interface Areas {
   names: string[];
-  /** HOT with each claimed area as its paths. */
-  paths: (hot: string[]) => string[];
+  /** The area NAME's paths; undefined for one the map doesn't name. */
+  paths: (name: string) => string[] | undefined;
 }
-
-const AREA = "context:";
-const claims = (hot: string[]) => hot.filter((h) => h.startsWith(AREA));
-/** Whether HOT claims an area, so its reader needs the map. */
-export const claimsArea = (hot: string[]): boolean => claims(hot).length > 0;
 
 /** HOT's claims that AREAS doesn't name: all of them with no map. */
 export const unknownAreas = (hot: string[], areas: Areas | null): string[] =>
-  claims(hot).filter((h) => !areas?.names.includes(h.slice(AREA.length)));
+  hot.filter((h) => {
+    const area = claimedArea(h);
+    return area !== undefined && !areas?.names.includes(area);
+  });
 
 /** HOT as paths, each once: a claimed area as its own, a claim with no map as none. */
 export const hotPaths = (hot: string[], areas: Areas | null): string[] =>
-  areas && claimsArea(hot) ? areas.paths(hot) : [...new Set(hot.filter((h) => !h.startsWith(AREA)))];
+  hotAsPaths(hot, (area) => areas?.paths(area));
 
 // ---- redirects --------------------------------------------------------------
 

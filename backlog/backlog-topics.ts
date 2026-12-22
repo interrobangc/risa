@@ -5,6 +5,7 @@ import * as fmt from "./items.ts";
 import * as reg from "./topics.ts";
 import * as checks from "./topic-checks.ts";
 import * as listing from "./topic-rows.ts";
+import { claimsArea } from "../loops/shared/area-claim.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { MAP_PATH, storeNameOf } from "../loops/config/config.ts";
@@ -109,7 +110,7 @@ export function areasOf(run: BacklogRun): Areas | null {
  */
 function refuseUnknownAreas(run: BacklogRun, pairs: string[]): void {
   const hot = pairs.filter((p) => p.startsWith("hot=")).flatMap((p) => reg.parseList(p.slice(4)));
-  if (!listing.claimsArea(hot)) return;
+  if (!claimsArea(hot)) return;
   const areas = areasOf(run);
   const bad = listing.unknownAreas(hot, areas);
   if (!bad.length) return;

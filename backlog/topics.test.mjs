@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { BacklogError } from "./items.ts";
 import * as reg from "./topics.ts";
 import * as checks from "./topic-checks.ts";
-import { claimsArea, hotPaths, unknownAreas } from "./topic-rows.ts";
+import { hotPaths, unknownAreas } from "./topic-rows.ts";
 import { checkpointWhy } from "./questions.ts";
 import { dueCheckpoints } from "../loops/store/checkpoint-due.ts";
 import { hotCollision } from "../loops/dispatch/dispatch-pick.ts";
@@ -526,7 +526,7 @@ describe("the areas a hot file claims", () => {
   /** @type {import("./topic-rows.ts").Areas} */
   const areas = {
     names: ["store"],
-    paths: (hot) => hot.flatMap((h) => (h === "context:store" ? ["loops/store/", "loops/s.ts"] : [h])),
+    paths: (name) => (name === "store" ? ["loops/store/", "loops/s.ts"] : undefined),
   };
 
   it("names a claim the repo's areas don't have, and every claim with no map", () => {
@@ -539,6 +539,5 @@ describe("the areas a hot file claims", () => {
   it("gives a claimed area as its paths, and nothing for a claim with no map", () => {
     expect(hotPaths(["context:store", "web/"], areas)).toEqual(["loops/store/", "loops/s.ts", "web/"]);
     expect(hotPaths(["context:store", "web/", "web/"], null)).toEqual(["web/"]);
-    expect(claimsArea(["docs/context.md"])).toBe(false);
   });
 });

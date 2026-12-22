@@ -8,7 +8,6 @@ import {
   MAP_PATH,
   contextOf,
   draftMap,
-  hasContextClaim,
   hotPrefixes,
   loadMap,
   loadMapOrNull,
@@ -210,11 +209,6 @@ describe("a context claimed as hot (RISA-1908)", () => {
 
   it("keeps only the paths with no map", () => {
     expect(hotPrefixes(["context:store", "loops/a.mjs"], null)).toEqual(["loops/a.mjs"]);
-  });
-
-  it("tells a list claiming a context from one of paths only", () => {
-    expect(hasContextClaim(["loops/a.mjs", "context:gone"])).toBe(true);
-    expect(hasContextClaim(["loops/a.mjs", "docs/context.md"])).toBe(false);
   });
 
   it("makes two rows claiming one context collide", () => {
