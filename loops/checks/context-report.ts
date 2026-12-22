@@ -12,7 +12,8 @@
 // or with more or fewer than its number (judgePairs); imports into `shared` stay exempt.
 // `sealed` in the same file names contexts with one door (RISA-4773): `{ "<context>": { "door": <path>,
 // "imports": [<context>, …] } }`. An import from one into a context not in `imports` fails, and so
-// does one into it past its door, whatever `allowed` says; `shared` is always open to it.
+// does one into it past its door, whatever `allowed` says; `shared` is always open to it. A
+// require() counts for a seal, though not for a pair's number.
 // It exits 0 on crossings alone and 1 on a problem: a module the map leaves out, a
 // listed path with no file (each a `contexts:` line, last), a map that can't be read,
 // a path listed twice, a context the map doesn't define, or a route in
@@ -45,6 +46,9 @@ const PROBLEM_CAP = 15;
 /** The allowed pairs' list, from the root. */
 export const PAIRS_PATH = "loops/checks/context-pairs.json";
 
+/** A require() of a relative path, which relativeImports doesn't read. */
+const REQUIRED = /\brequire\(\s*(["'`])(\.\.?\/[^"'`]+)\1\s*\)/g;
+
 /** True for a test file. */
 const isTest = (path: string) => /\.test\.(mjs|ts)$/.test(path);
 
@@ -52,6 +56,7 @@ export type Edge = { from: string; to: string; fromContext: string; toContext: s
 export type CrossResult = {
   edges: Edge[];
   fromShared: Edge[];
+  required: Edge[];
   unmapped: string[];
   missing: string[];
   twice: string[];
@@ -75,7 +80,7 @@ function folderModules(root: string, dirs: string[]): string[] {
 /**
  * The imports among ROOT's mapped modules that cross contexts. `edges`, those whose
  * two contexts differ, neither being `shared`; `fromShared`, those from a `shared`
- * module into another context; `unmapped` and `missing`, mapProblems' lists (an
+ * module into another context; `required`, those of either kind made by a require() alone; `unmapped` and `missing`, mapProblems' lists (an
  * unmapped module's imports aren't read); `twice` and `unknownContext` too. An import
  * of a test file, of a path no context holds or of a file that isn't there is skipped.
  * Each list sorted by from, then to.
@@ -95,19 +100,23 @@ export function crossImports(map: ContextMap, root: string): CrossResult {
   ]);
   const edges: Edge[] = [];
   const fromShared: Edge[] = [];
+  const required: Edge[] = [];
   for (const from of [...sources].sort()) {
     const fromContext = contextOf(map, from);
     if (fromContext === undefined) continue;
-    const targets = new Set(relativeImports(join(root, from)).map((s) => posix.join(posix.dirname(from), s)));
-    for (const to of [...targets].sort()) {
+    const at = (s: string) => posix.join(posix.dirname(from), s);
+    const imported = new Set(relativeImports(join(root, from)).map(at));
+    const requires = [...readFileSync(join(root, from), "utf8").matchAll(REQUIRED)].map((m) => at(m[2]));
+    for (const to of [...new Set([...imported, ...requires])].sort()) {
       if (isTest(to) || to.startsWith("../") || !existsSync(join(root, to))) continue;
       const toContext = contextOf(map, to);
       if (toContext === undefined || toContext === fromContext || toContext === "shared") continue;
       const edge = { from, to, fromContext, toContext };
-      (fromContext === "shared" ? fromShared : edges).push(edge);
+      if (!imported.has(to)) required.push(edge);
+      else (fromContext === "shared" ? fromShared : edges).push(edge);
     }
   }
-  return { edges, fromShared, ...problems };
+  return { edges, fromShared, required, ...problems };
 }
 
 /**
@@ -185,7 +194,7 @@ export type Seal = { door: string; imports: string[] };
 /** RESULT's imports that break a seal in SEALED: out of one into a context not listed, or into one past its door. */
 export function brokenSeals(result: CrossResult, sealed: Record<string, Seal>): string[] {
   const own = (name: string) => (Object.hasOwn(sealed, name) ? sealed[name] : null);
-  return [...result.edges, ...result.fromShared].flatMap((e) => {
+  return [...result.edges, ...result.fromShared, ...result.required].flatMap((e) => {
     const [from, to] = [own(e.fromContext), own(e.toContext)];
     const lines = [];
     if (from && !from.imports.includes(e.toContext))

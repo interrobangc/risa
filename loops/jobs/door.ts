@@ -34,4 +34,4 @@ export {
   writeRecord,
 } from "./record.ts";
 export type { JobRecord } from "./record.ts";
-export { list, show } from "./list.ts";
+export { LIST_USAGE, SHOW_USAGE, list, show } from "./list.ts";

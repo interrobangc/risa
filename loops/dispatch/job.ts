@@ -125,7 +125,9 @@ import { declare, sameWatch, told } from "./job-watch-rules.ts";
 import {
   JobRefusal,
   JobUsageError,
+  LIST_USAGE,
   LIVE_STATES,
+  SHOW_USAGE,
   exitOf,
   exitPath,
   groupLive,
@@ -164,8 +166,7 @@ const toolingRecordModule = (): typeof import("../tooling-record.mjs") | null =>
 };
 
 const SELF = fileURLToPath(import.meta.url);
-const USAGE =
-  'usage: risa job start [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…> | run [--label L] [--then "<cmd>"] [--at <time>] [--rearm] [--timeout S] -- <cmd…> | wait <id> [--timeout S] | list [--mine] [--all] [--json [--tail <n>]] [--id <id>…] | show <id> | stop <id> | watch --for <condition> --tell <role> [--label L] [--note "<text>"] [-- <command…>] | watch --stop-for <session> | watch --stop-from <worktree> | tick [--drain <state>] [--codex-drain <state>] [--dry-run] | agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"';
+const USAGE = `usage: risa job start [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…> | run [--label L] [--then "<cmd>"] [--at <time>] [--rearm] [--timeout S] -- <cmd…> | wait <id> [--timeout S] | ${LIST_USAGE} | ${SHOW_USAGE} | stop <id> | watch --for <condition> --tell <role> [--label L] [--note "<text>"] [-- <command…>] | watch --stop-for <session> | watch --stop-from <worktree> | tick [--drain <state>] [--codex-drain <state>] [--dry-run] | agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"`;
 /** `wait`'s exit when its timeout passes first. */
 export const TIMEOUT_EXIT = 75;
 

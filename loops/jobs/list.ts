@@ -19,8 +19,9 @@ import {
 } from "./record.ts";
 import type { JobRecord } from "./record.ts";
 
-const LIST_USAGE = "usage: risa job list [--mine] [--all] [--json [--tail <n>]] [--id <id>…]";
-const SHOW_USAGE = "usage: risa job show <id>";
+/** The words of `risa job list` and `risa job show`; dispatch/job.ts builds the whole usage from them. */
+export const LIST_USAGE = "list [--mine] [--all] [--json [--tail <n>]] [--id <id>…]";
+export const SHOW_USAGE = "show <id>";
 /** The version of a `list --json` row's shape, on each row: raised when a field a reader has changes. */
 const LIST_FORMAT = 1;
 
@@ -30,6 +31,9 @@ const OWN_FIELDS = new Set([
   ...["runnerPid", "runnerCmd", "pid", "exit", "signal", "commandExit", "then", "watch", "about", "shown"],
   ...["rearm", "rearmed", "rearmedAt", "reported", "data", "format", "tail", "log"],
 ]);
+
+/** The fields of `watch` jobs itself writes: a caller's `data.watch` never gives one of these. */
+const OWN_WATCH = new Set(["condition", "stopAsked", "reapAt"]);
 
 const isFields = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -42,7 +46,8 @@ export function withData(record: JobRecord): JobRecord {
   const { data, ...own } = record;
   if (!isFields(data)) return record;
   const theirs = Object.entries(data).filter(([k]) => !OWN_FIELDS.has(k) && !Object.hasOwn(own, k));
-  const watch = isFields(own.watch) && isFields(data.watch) ? { ...data.watch, ...own.watch } : own.watch;
+  const watched = isFields(data.watch) ? Object.entries(data.watch).filter(([k]) => !OWN_WATCH.has(k)) : [];
+  const watch = isFields(own.watch) ? { ...Object.fromEntries(watched), ...own.watch } : own.watch;
   return { ...(own as JobRecord), ...(watch ? { watch } : {}), ...Object.fromEntries(theirs) };
 }
 
@@ -67,12 +72,13 @@ export function list(
     else if (a === "--tail") {
       const n = args[++i] ?? "";
       if (!/^[1-9][0-9]*$/.test(n))
-        throw new JobUsageError(`--tail ${n}: give a positive integer; ${LIST_USAGE}`);
+        throw new JobUsageError(`--tail ${n}: give a positive integer; usage: risa job ${LIST_USAGE}`);
       tail = Number(n);
     } else if (["--mine", "--all", "--json"].includes(a)) flags.add(a);
-    else throw new JobRefusal(`unknown option ${a}; ${LIST_USAGE}`);
+    else throw new JobRefusal(`unknown option ${a}; usage: risa job ${LIST_USAGE}`);
   }
-  if (tail !== null && !flags.has("--json")) throw new JobUsageError(`--tail needs --json; ${LIST_USAGE}`);
+  if (tail !== null && !flags.has("--json"))
+    throw new JobUsageError(`--tail needs --json; usage: risa job ${LIST_USAGE}`);
   const dir = jobsDir(env, cwd);
   const mine = flags.has("--mine");
   const owner = mine ? callerOwner(env, cwd) : null;
@@ -119,7 +125,7 @@ export function show(
   out: (s: string) => void,
 ) {
   const id = args[0];
-  if (!id || args.length > 1) throw new JobRefusal(SHOW_USAGE);
+  if (!id || args.length > 1) throw new JobRefusal(`usage: risa job ${SHOW_USAGE}`);
   const dir = jobsDir(env, cwd);
   const record = readRecord(dir, id);
   if (!record) throw new JobRefusal(`no job ${id} in ${dir}`);

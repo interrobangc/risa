@@ -265,19 +265,24 @@ describe("the command", () => {
     expect(tail).toContain("unlisted pair a -> b");
   });
 
-  /** Dispatch importing jobs' TARGET, and jobs importing SOURCE, every pair allowed. @param {string} target @param {string} source */
-  const sealedRun = (target, source) => {
+  /** Dispatch importing jobs' TARGET, and jobs importing SOURCE, every pair allowed. @param {string} target @param {string} source @param {boolean} [asRequire] */
+  const sealedRun = (target, source, asRequire = false) => {
     const files = {
       "loops/dispatch/d.ts": `import { x } from "../jobs/${target}";`,
       "loops/jobs/door.ts": 'export { x } from "./record.ts";',
-      "loops/jobs/record.ts": `import { y } from "${source}";`,
+      "loops/jobs/record.ts": asRequire
+        ? `const { y } = require("${source}");`
+        : `import { y } from "${source}";`,
       "loops/asks/a.ts": "",
       "loops/config/c.ts": "",
       "loops/shared/s.ts": "",
     };
     const map = mapOf({ asks: [], config: [], dispatch: [], jobs: [], shared: [] });
     const to = source.split("/")[1];
-    const pairs = { "dispatch -> jobs": 1, ...(to === "shared" ? {} : { [`jobs -> ${to}`]: 1 }) };
+    const pairs = {
+      "dispatch -> jobs": 1,
+      ...(to === "shared" || asRequire ? {} : { [`jobs -> ${to}`]: 1 }),
+    };
     const sealed = { jobs: { door: "loops/jobs/door.ts", imports: ["config"] } };
     const { code, lines } = run(repoWith(map, files, pairs, sealed));
     return { code, tail: afterTotal(lines) };
@@ -295,6 +300,13 @@ describe("the command", () => {
     const out = sealedRun("door.ts", "../asks/a.ts");
     expect(out.code).toBe(1);
     expect(out.tail.join("\n")).toMatch(/jobs\/record\.ts -> loops\/asks\/a\.ts.*sealed/);
+  });
+
+  it("reads a require() out of a sealed context as an import, and counts it in no pair (RISA-4773)", () => {
+    const out = sealedRun("door.ts", "../asks/a.ts", true);
+    expect(out.code).toBe(1);
+    expect(out.tail).toEqual([expect.stringMatching(/record\.ts -> loops\/asks\/a\.ts.*sealed/)]);
+    expect(sealedRun("door.ts", "../config/c.ts", true)).toEqual({ code: 0, tail: [] });
   });
 
   it("exits 1 on a seal whose door isn't there", () => {

@@ -186,7 +186,7 @@ describe("a caller's data (RISA-4773)", () => {
     prompt: "bake",
     state: "burnt",
     exit: 9,
-    watch: { tell: "backlog", note: "rise", condition: "never" },
+    watch: { tell: "backlog", note: "rise", condition: "never", stopAsked: "x" },
   };
   const id = "loaf-1-20261204-090000-cccc";
   const waiting = () =>
@@ -223,6 +223,7 @@ describe("a caller's data (RISA-4773)", () => {
     expect(row).toHaveProperty("started");
     expect(row).not.toHaveProperty("data");
     expect(row).not.toHaveProperty("exit");
+    expect(row.watch).not.toHaveProperty("stopAsked");
     const shown = cli(["show", id]).out.split("\n");
     for (const l of ["state: stopped", "topic: loaf", "watch.tell: backlog", "watch.condition: time:x"])
       expect(shown).toContain(l);
