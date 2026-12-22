@@ -4,6 +4,18 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.34.1
+
+### Changes a project may need to act on
+
+- **`list --json` and caller data:** `list --json` rows now carry `format: 1`, a caller's own data prints as fields, and that data can't stand in for a field of `watch` that jobs writes. A project does nothing. (RISA-4773)
+- **Usage text for `list` and `show`:** the two commands now have one usage text. A project does nothing. (RISA-4773)
+
+### Other changes
+
+- **Job record behind one door:** a job's record, its reader, `list` and `show` moved to `loops/jobs/`, other contexts read them through `door.ts`, and `pnpm contexts` fails on an import past it or out of jobs, with the seal now reading `require()` too. (RISA-4773)
+- **Jobs documentation:** added the six extension patterns and a page for jobs. (RISA-4773)
+
 ## v0.34.0
 
 ### Changes a project may need to act on
