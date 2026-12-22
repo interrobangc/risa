@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.34.3
+
 ### Changes a project may need to act on
 
 - **Waits take a time or a command:** CI, commit and review conditions are now check commands of testing's and landing's, telling a role is the wait's follow-up, and the tick runs a failed follow-up again (three tries) before reporting it. A project stops and declares again any wait declared before this release, because its role and note aren't kept where this release reads them. (RISA-4773, RISA-4777, RISA-4779, RISA-4788, RISA-4790)
