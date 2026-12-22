@@ -9,7 +9,7 @@ import { brokenSeals } from "../checks/context-report.ts";
 import * as door from "./door.ts";
 
 const HERE = import.meta.dirname;
-/** @type {{ door: string, imports: string[], exports: string[], temporary: Record<string, string> }} */
+/** @type {{ door: string, entry: string, imports: string[], exports: string[], temporary: Record<string, string> }} */
 const seal = JSON.parse(readFileSync(join(HERE, "seal.json"), "utf8"));
 
 /** A kind named as a value, another domain's result log, or who is told when the line changes. */
@@ -18,6 +18,8 @@ const NEVER = [
   /[=!]=+ *(?:check|browser)\b/g,
   /\bcheck-times\b/g,
   /\brun-log\b/g,
+  /\bRISA_(?:CHECK|RUN)_LOG\b/g,
+  /\.jsonl\b/g,
   /\bcoordinators?\b/gi,
   /\bvitest\b/gi,
 ];
@@ -34,6 +36,13 @@ describe("queueing's page", () => {
   it("has a door that loads with require()", () => {
     const required = createRequire(import.meta.url)("./door.ts");
     expect(Object.keys(required)).toEqual(expect.arrayContaining(seal.exports));
+  });
+
+  it("names its door and the one module that runs as a process, neither the other", () => {
+    expect(seal.entry).toBe("loops/queueing/lease.ts");
+    expect(readFileSync(join(HERE, "door.ts"), "utf8")).not.toMatch(/from "\.\/lease\.ts"/);
+    const run = readdirSync(HERE).filter((f) => f.endsWith(".ts") && /\bisMain\(/.test(readFileSync(join(HERE, f), "utf8"))); // prettier-ignore
+    expect(run.map((f) => `loops/queueing/${f}`)).toEqual([seal.entry]);
   });
 
   it("refuses an import of landing, or of a store module that isn't the base", () => {
@@ -58,7 +67,8 @@ describe("queueing's page", () => {
 
   it("finds a kind named as a value, a result log and who is told, and not the plain words", () => {
     expect(neverWords('if [[ $kind == check ]]; kind === "browser"')).toEqual(['"browser"', "== check"]);
-    expect(neverWords(".check-times.jsonl, the Coordinator's note")).toEqual(["check-times", "Coordinator"]);
+    expect(neverWords(".check-times.log, the Coordinator's note")).toEqual(["check-times", "Coordinator"]);
+    expect(neverWords("${RISA_CHECK_LOG:-a.jsonl}")).toEqual(["RISA_CHECK_LOG", ".jsonl"]);
     expect(neverWords("a check in the browser waits its turn")).toEqual([]);
   });
 

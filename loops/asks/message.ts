@@ -222,12 +222,12 @@ import { nextPassSec, pickupPass, watcherLive } from "./message-pickup.ts";
 import { drain, entries, outboxDir, publishKey, put } from "./outbox.ts";
 import type { DrainResult } from "./outbox.ts";
 import { repoPeers, storeNameOf } from "../fleet/peers.ts";
+import { processProbe } from "../shared/processes.ts";
 import {
   SESSION_NAME_RULE,
   liveState,
   recordLive,
   isSessionName,
-  processProbe,
   readRecord,
   readRecordStrict,
   readRecords,

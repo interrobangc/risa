@@ -19,7 +19,7 @@ import { ON_HUB, mailboxDir, writeNote } from "../asks/messages.ts";
 import { HUB_DOWN_LINE } from "../dispatch/tick-steps.ts";
 import { asks, env, loops, main, scripts, setRows, useDispatchRepo } from "../dispatch/dispatch-fixture.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { processOf } from "../sessions/sessions.ts";
+import { processOf } from "../shared/processes.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";

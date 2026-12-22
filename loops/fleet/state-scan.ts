@@ -38,15 +38,13 @@ import { activityOf } from "../sessions/activity.ts";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
 import { accountsOf } from "../config/machine.ts";
 import type { Machine, MachineAccount } from "../config/machine.ts";
+import { cwdOf, processOf, processTable } from "../shared/processes.ts";
 import {
   ancestorClaude,
   claudeName,
-  cwdOf,
   isHeadless,
   isLive,
   liveState,
-  processOf,
-  processTable,
   readRecords,
   runs,
 } from "../sessions/sessions.ts";

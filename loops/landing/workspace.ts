@@ -51,7 +51,8 @@ import { isMain } from "../shared/is-main.mjs";
 import { machineBusy } from "./machine-busy.ts";
 import { loadMachineConfig, machineConfigPath, MachineConfigError } from "../config/machine.ts";
 import { runningServices, servicesPath } from "../jobs/door.ts";
-import { cwdOf as sessionCwdOf, processTable, runs } from "../sessions/sessions.ts";
+import { cwdOf as sessionCwdOf, processTable } from "../shared/processes.ts";
+import { runs } from "../sessions/sessions.ts";
 import type { Plan, StepResult } from "./workspace-steps.ts";
 import {
   autostartState,

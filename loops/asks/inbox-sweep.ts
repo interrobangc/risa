@@ -63,14 +63,8 @@ import {
 import { coordinatorLiveIn } from "../sessions/coordinator-live.ts";
 import { inboxText, postToInbox } from "../sessions/inbox-post.ts";
 import type { MailBox, PostResult } from "../sessions/inbox-post.ts";
-import {
-  liveState,
-  passProbe,
-  processProbe,
-  readRecord,
-  readRecords,
-  writeRecord,
-} from "../sessions/sessions.ts";
+import { processProbe } from "../shared/processes.ts";
+import { liveState, passProbe, readRecord, readRecords, writeRecord } from "../sessions/sessions.ts";
 
 type Env = Record<string, string | undefined>;
 type Out = (line: string) => void;

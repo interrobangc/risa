@@ -231,14 +231,8 @@ import { COORDINATOR, coordinatorLiveIn } from "../sessions/coordinator-live.ts"
 import { notify, runBounded } from "../config/host.ts";
 import { machineFlavor } from "../sessions/captain.ts";
 import { sessionLabel } from "../sessions/session-names.ts";
-import {
-  defaultDir,
-  processTable,
-  readRecord,
-  readRecords,
-  recordLive,
-  passProbe,
-} from "../sessions/sessions.ts";
+import { processTable } from "../shared/processes.ts";
+import { defaultDir, readRecord, readRecords, recordLive, passProbe } from "../sessions/sessions.ts";
 import { lastPrompt, readHeartbeats } from "../sessions/heartbeat.ts";
 import { headOf } from "../shared/is-main.mjs";
 import { SkepticError, getRecord, questionHash, recordVerdict, useRecord } from "./skeptics.ts";

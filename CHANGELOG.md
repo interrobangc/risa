@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.35.3
+
 ## v0.35.2
 
 ### Changes a project may need to act on

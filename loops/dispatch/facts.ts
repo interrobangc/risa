@@ -30,13 +30,11 @@ import { claudeName } from "../config/host.ts";
 import { isHeadless } from "../sessions/headless.ts";
 import "../config/config-or-exit.ts";
 import { readBacklog, tickRead } from "../../backlog/door.ts";
+import { cwdOf, processOf, processTable } from "../shared/processes.ts";
 import {
-  cwdOf,
   isSessionName,
   liveState,
   pendingPid,
-  processOf,
-  processTable,
   readRecord,
   readRecords,
   isClaudeProcess,

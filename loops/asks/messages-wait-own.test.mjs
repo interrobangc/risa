@@ -23,7 +23,7 @@ import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { readerOf, waitForMessages, waitedSessionLive } from "./message.ts";
 import { backlogMailbox, mailboxDir, markShown, sessionMailbox } from "./messages.ts";
 import { fileHere, hereCall, hubMailbox, listHere, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
-import { processOf } from "../sessions/sessions.ts";
+import { processOf } from "../shared/processes.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { childEnv } from "../test-support/test-env.mjs";

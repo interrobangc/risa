@@ -1,5 +1,5 @@
 // codex-driver.ts's wake of an idle thread (the timer, its record's end, mail in the start's slack; other mail: codex-driver.test.mjs) against the fake app-server as `codex`
-// on PATH; and the two Codex prefaces' turn line (agent-cli.ts codexPreface).
+// on PATH.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,7 +8,6 @@ import { scaledWait } from "../test-support/test-limits.mjs";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { createMessage, sessionMailbox } from "../asks/messages.ts";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
-import { ONE_SHOT_TURN_LINE, codexPreface } from "./agent-cli.ts";
 import { CARRY_ON_TEXT } from "./codex-driver.ts";
 import { readDriverState } from "./codex-driver-files.ts";
 import { START_SLACK_MS } from "./sessions.ts";
@@ -177,12 +176,5 @@ describe("codex-driver wake", CASE, () => {
     d.mail("the lander is waiting");
     expect(await d.exited).toBe(0);
     expect(d.turns()).toHaveLength(1);
-  });
-});
-
-describe("codexPreface", () => {
-  it("drops the never-end-your-turn line from the long-run preface; the one-shot preface keeps it", () => {
-    expect(codexPreface("long")).not.toContain(ONE_SHOT_TURN_LINE);
-    expect(codexPreface("one-shot")).toContain(ONE_SHOT_TURN_LINE);
   });
 });

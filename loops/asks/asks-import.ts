@@ -54,7 +54,8 @@ import { inboxStore, storeNameOf, toolCmd } from "../config/config.ts";
 import { homeOf } from "../fleet/home.ts";
 import { defaultHub, hubEnv, thisMachine } from "../store/live-backend.ts";
 import { HUB_VAR } from "../config/machine.ts";
-import { liveState, processTable, readRecords, passProbe } from "../sessions/sessions.ts";
+import { processTable } from "../shared/processes.ts";
+import { liveState, readRecords, passProbe } from "../sessions/sessions.ts";
 
 /** This release's loops folder: a script elsewhere is another release's. */
 const LOOPS = join(dirname(fileURLToPath(import.meta.url)), "..");

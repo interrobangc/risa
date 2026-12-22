@@ -9,7 +9,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { gather } from "./facts.ts";
 import { pathsOf } from "./state.ts";
 import { heartbeatDirOf } from "../sessions/heartbeat.ts";
-import { processOf, writeRecord } from "../sessions/sessions.ts";
+import { processOf } from "../shared/processes.ts";
+import { writeRecord } from "../sessions/sessions.ts";
 import { waitingSessions } from "../sessions/tend-waiting.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 

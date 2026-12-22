@@ -33,7 +33,8 @@
 //   (`new URL("./words.md", import.meta.url)`: the texts code fills); one that takes
 //   config/host.ts takes the loops/*-settings.json files it reads too, and one that takes
 //   config/settings.ts each area's settings.json (RISA-4773), and one that takes
-//   checks/lease-kinds.ts or lease.sh the lease-kinds.json it names.
+//   checks/lease-kinds.ts or lease.sh the lease-kinds.json it names; and one that takes
+//   lease.sh the module of the commands named in that file, which lease.sh's Node runs.
 // - copyLoops(repo, opts): copies them into REPO/loops/ (each folder made if missing), and the
 //   ci/ modules the same imports reach into REPO/ci/ (RISA-2873), and the backlog/ ones into
 //   REPO/backlog/ (RISA-3767), each of these only where REPO has no file of that path, so a
@@ -113,6 +114,8 @@ function reach({ roots = DISPATCH_ROOTS, extra = [], root = ROOT, shell: follow 
     grew = false;
     shell = follow ? shellReach(scripts, root) : [];
     for (const f of shell) if (!f.endsWith(".sh")) starts.add(`loops/${f}`);
+    if ([...scripts, ...shell].includes("lease.sh") && existsSync(join(loops, KINDS_COMMANDS)))
+      starts.add(`loops/${KINDS_COMMANDS}`);
     reached = reachable([...starts], root);
     for (const f of spawnedBy(reached, root)) {
       const script = relative(loops, f);
@@ -183,6 +186,7 @@ function settingsFiles(/** @type {string} */ loops) {
 /** The kinds of lease, a data file: this module and lease.sh name it by its path alone. */
 const KINDS = "checks/lease-kinds.ts";
 const KINDS_DATA = "checks/lease-kinds.json";
+const KINDS_COMMANDS = "checks/lease-results.ts";
 
 /** A loops/ path a shell line names after a `$var/`, `${var}/` or `$(dirname …)/` prefix. */
 const SHELL_PATH = /\$(?:\{?\w+\}?|\(dirname "\$(?:0|\{BASH_SOURCE\[0\]\})"\))\/([\w./-]+\.(?:mjs|ts|sh))\b/g;
@@ -274,6 +278,15 @@ export function copyLoopsFolders(dest, root = ROOT) {
       mkdirSync(dirname(join(dest, e.name, f)), { recursive: true });
       copyFileSync(join(from, e.name, f), join(dest, e.name, f));
     }
+    // A context's own folders of TypeScript (providers/adapters/) go with it.
+    for (const deep of readdirSync(join(from, e.name), { withFileTypes: true }))
+      if (deep.isDirectory())
+        for (const f of readdirSync(join(from, e.name, deep.name)).filter(
+          (n) => n.endsWith(".ts") && loopsCopyFilter(n),
+        )) {
+          mkdirSync(join(dest, e.name, deep.name), { recursive: true });
+          copyFileSync(join(from, e.name, deep.name, f), join(dest, e.name, deep.name, f));
+        }
     if (files.some((f) => `${e.name}/${f}` === HOST))
       for (const f of settingsFiles(from)) copyFileSync(join(from, f), join(dest, f));
     done.push(e.name);

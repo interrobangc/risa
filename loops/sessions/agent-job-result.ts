@@ -161,7 +161,7 @@ const writableFor = (job: AgentJob) => {
 };
 
 /**
- * `codex-run`: job ID's prompt as a one-shot run of its role's CLI (agent-cli.ts oneShot),
+ * `codex-run`: job ID's prompt as a one-shot run of its role's CLI (its adapter's oneShot),
  * this process's child in a process group of its own, then its result (codexResult), a
  * failed one with the end of the child's stderr, which also goes on to this step's. A stop
  * signal goes on to the whole group (KILL after CHILD_KILL_MS), so this process always
@@ -188,8 +188,9 @@ async function codexRun(id: string, env: Env = process.env): Promise<number> {
     // Only here: the Stop hook and the context watch load this module for its words alone, and the
     // prompt's module imports it.
     const { agentPrompt } = await import("./agent-job-prompt.ts");
-    const { agentFor, homeFolders, oneShot } = await import("./agent-cli.ts");
-    const { loadMachineConfig } = await import("../config/machine.ts");
+    const { DEFAULT_HOOK, ONE_SHOT_TURN_LINE, agentFor, homeFolders } = await import("./agent-cli.ts");
+    const { loadMachineConfig, permissionModeOf } = await import("../config/machine.ts");
+    const { adapterFor } = await import("../providers/door.ts");
     const machine = loadMachineConfig({ env });
     const lastMessage = lastMessagePath(jobs, id);
     rmSync(lastMessage, { force: true });
@@ -199,15 +200,20 @@ async function codexRun(id: string, env: Env = process.env): Promise<number> {
     // Nor the main checkout's folders, as a backlog queue no add has made yet.
     const writable = writableFor(job);
     for (const dir of writable) mkdirSync(dir, { recursive: true });
-    const [cmd, ...args] = oneShot({
-      ...agentFor(job.role ?? "", machine),
+    const { cli, model, effort } = agentFor(job.role ?? "", machine);
+    const [cmd, ...args] = adapterFor(cli).oneShot({
+      model,
+      effort,
       prompt: agentPrompt(job.prompt, id),
       cwd: job.cwd,
       sandbox: "workspace-write",
       lastMessage,
+      homeFolders: homeFolders(env),
       writable,
       env,
-      machine,
+      permissionMode: permissionModeOf(machine),
+      hook: DEFAULT_HOOK,
+      turnLine: ONE_SHOT_TURN_LINE,
     });
     if (stopped) return "";
     const child = spawn(cmd, args, {
