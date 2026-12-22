@@ -1,6 +1,6 @@
 // machineBusy (RISA-1672, RISA-1489): whether this machine is busy, so that nothing
-// relinks `risa` under running work. Busy is a live check lease holder (`lease.sh
-// holders check`, in each machine repo) or a running landing (a process whose script is
+// relinks `risa` under running work. Busy is a live check lease holder (queueing's
+// listLeases, in each machine repo) or a running landing (a process whose script is
 // `land.sh`: `pgrep -f` finds the candidates, isLandCommand keeps those running it, not
 // merely naming it as an argument, RISA-1983): a landing holds a check lease only around
 // its checks, so its process counts on its own. A test fixture running `land.sh` itself
@@ -8,57 +8,34 @@
 // the machine move. Both readers are injectable; a reader that fails counts as idle,
 // never as a reason to wait forever.
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { LEASE_KINDS } from "../checks/lease-kinds.ts";
+import { leaseLine, listLeases } from "../queueing/door.ts";
+import type { Lease } from "../queueing/door.ts";
 import { machineRepos } from "./link-check.ts";
-
-const HERE = dirname(fileURLToPath(import.meta.url));
 
 /** An environment: process.env or a test's. */
 type Env = Record<string, string | undefined>;
 
-/** The highest numbered check slot folder under ROOT, or 0. */
-const topSlot = (root: string): number => {
-  try {
-    return Math.max(
-      0,
-      ...readdirSync(join(root, "check"))
-        .filter((n: string) => /^\d+$/.test(n))
-        .map(Number),
-    );
-  } catch {
-    // fallback: no check slot folder yet
-    return 0;
-  }
-};
-
 /**
- * `lease.sh holders check`'s output for each lease root: RISA_LEASE_ROOT when set, else
- * each machine repo's (link-check.ts machineRepos: a repo's leases live in its main
- * checkout's .loops/.lease); "" for a root it can't read. With RISA_LEASE_ROOT set,
- * lease.sh counts no load-free slots (its test mode), so it would list only the shared
- * and short ones and miss a check in slot 4 or 5 (RISA-1873): RISA_CHECK_SLOTS is raised
- * to the highest slot folder there, so every slot that exists is listed.
+ * The live check leases, held under RISA_LEASE_ROOT when set, else in each machine repo's root
+ * (link-check.ts machineRepos: a repo's leases live in its main checkout's .loops/.lease). A root
+ * that can't be read has none, said on stderr.
  */
-const leaseHolders = (env: Env): string => {
+const checkLeases = (env: Env): Lease[] => {
   let roots = env.RISA_LEASE_ROOT ? [env.RISA_LEASE_ROOT] : [];
   if (!roots.length) roots = [...new Set(machineRepos(env))].map((repo) => join(repo, ".loops", ".lease"));
-  return roots
-    .map((root: string) => {
-      const r = spawnSync("bash", [join(HERE, "..", "lease.sh"), "holders", "check"], {
-        env: {
-          ...env,
-          RISA_LEASE_ROOT: root,
-          RISA_CHECK_SLOTS: String(Math.max(topSlot(root), Number(env.RISA_CHECK_SLOTS) || 2)),
-        } as NodeJS.ProcessEnv,
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-        timeout: 10_000,
-      });
-      return r.status === 0 ? (r.stdout ?? "") : "";
-    })
-    .join("\n");
+  return roots.flatMap((root) => {
+    try {
+      return listLeases(root, { kinds: LEASE_KINDS, only: ["check"], env }).filter(
+        (l) => l.role === "holder",
+      );
+    } catch (e) {
+      console.error(`machine-busy: couldn't read the leases in ${root}: ${(e as Error).message}`);
+      return [];
+    }
+  });
 };
 
 /**
@@ -104,27 +81,21 @@ const landProcs = (): string[] => {
 
 /**
  * Null when the machine is idle, else why it is busy: `a check runs: <holder>` for the
- * first live holder HOLDERS lists (its `lease N:` or old path lines; a stale one is
- * left out: the next taker takes it over), else `a landing runs: <process>` for the
+ * first live holder HOLDERS lists (a stale one is left out: the next taker takes it over), else `a landing runs: <process>` for the
  * first process PROCS names.
  */
 export function machineBusy({
   env = process.env,
-  holders = leaseHolders,
+  holders = checkLeases,
   procs = landProcs,
-}: { env?: Env; holders?: (env: Env) => string; procs?: (env: Env) => string[] } = {}): string | null {
-  let text: string;
+}: { env?: Env; holders?: (env: Env) => Lease[]; procs?: (env: Env) => string[] } = {}): string | null {
+  let held: Lease | undefined;
   try {
-    text = holders(env) ?? "";
+    held = holders(env).find((l) => l.alive);
   } catch (e) {
-    console.error(`machine-busy: couldn't read the check lease holders: ${(e as Error).message}`);
-    text = "";
+    console.error(`machine-busy: couldn't read the check leases: ${(e as Error).message}`);
   }
-  const held = text
-    .split("\n")
-    .map((l) => /^\s+((?:lease \d+|old path)[^:]*):\s*(.*)$/.exec(l))
-    .find((m) => m && !/^stale\b/.test(m[2]));
-  if (held) return `a check runs: ${held[2].trim()}`;
+  if (held) return `a check runs: ${leaseLine(held)}`;
   let landings: string[];
   try {
     landings = procs(env) ?? [];

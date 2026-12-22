@@ -40,7 +40,8 @@
 // `--into DIR` (RISA-4483, the full `status`) runs the parts ls.sh once started a Node each for in
 // the same child, and writes each text to its file in DIR (INTO_FILES) for ls.sh to print in its
 // place: the holds, the parts above (`extra`), the usage, the notices, the CI verdicts
-// (RISA_STATUS_BRANCHES's, one a line) and the load gate. ls.sh starts it
+// (RISA_STATUS_BRANCHES's, one a line), the load gate and the lease holders (under
+// RISA_LEASE_ROOT, else RISA_STATUS_LEASES). ls.sh starts it
 // before its worktree table (RISA-4558): TABLE_PARTS wait, unbounded, for the line `go` on stdin, which
 // says the table is read; stdin ended without it (ls.sh is gone) ends the child with them unrun.
 //
@@ -87,6 +88,7 @@ import { branchKind, readData, usualTime } from "../cost/metrics.ts";
 import { pendingPart } from "../sessions/session-requests.ts";
 import { type LiveState, liveState, passProbe, readRecords } from "../sessions/sessions.ts";
 import { linkPart } from "../landing/link-check.ts";
+import { LEASE_KINDS } from "../checks/lease-kinds.ts";
 import { toldOf } from "../asks/wait-rules.ts";
 import { jobState, readRecords as readJobs, liveWait, serviceLines } from "../jobs/door.ts";
 import type { JobRecord } from "../jobs/door.ts";
@@ -594,7 +596,6 @@ function gatherWorkerInput(
   });
   for (const { name, pid, live: up } of records) if (up && pid) live.set(pid, name);
   const leaseRoot = env.RISA_LEASE_ROOT || join(loops, ".lease");
-  const browserRoot = env.RISA_BROWSER_LEASES || undefined;
   const names = new Set(live.values());
   // The process table only when it's needed: commands need a live session, workerFacts a worktree.
   const table = live.size ? processCwds({ want: checksOnly ? () => false : mayBeCommand }) : undefined;
@@ -605,7 +606,7 @@ function gatherWorkerInput(
     loops,
     sessionsDir,
     leaseRoot,
-    browserRoot,
+    env,
     processes: table ?? (checksOnly ? [] : undefined),
     live: (session, pid) => live.get(pid) === session,
     sessions: (name) => names.has(name),
@@ -623,7 +624,7 @@ function gatherWorkerInput(
           .sort()
           .at(-1) ?? null;
     }
-  const leases = readLeases(leaseRoot, { browserRoot }).filter((l) => l.live);
+  const leases = readLeases(leaseRoot, env).filter((l) => l.live);
   const commands = table ? prdCommands(table, live) : [];
   if (!leases.length && !commands.length && !facts.some((f) => branchKinds().is(f.branch, "slice")))
     return null;
@@ -860,6 +861,12 @@ export const FULL_PARTS: Record<string, Part> = {
     const { readLoadGate, sayGate } = await import("../dispatch/load-gate.ts");
     return `${sayGate(readLoadGate(env), env)}\n`;
   },
+  "lease holders": async (env) => {
+    const { holderLines } = await import("../queueing/door.ts");
+    const root = env.RISA_LEASE_ROOT || env.RISA_STATUS_LEASES;
+    if (!root) return "";
+    return `${holderLines(root, { kinds: LEASE_KINDS }).join("\n")}\n`;
+  },
 };
 
 /** `--into`'s files, each with the parts whose texts it holds. */
@@ -870,6 +877,7 @@ export const INTO_FILES: Record<string, string[]> = {
   notices: ["notices"],
   ci: ["CI"],
   gate: ["load gate"],
+  leases: ["lease holders"],
 };
 
 /** The parts `--into` runs last, once ls.sh's table is read: the workers, and the sessions, whose read they share. */

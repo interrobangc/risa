@@ -1168,7 +1168,7 @@ export function reading({
     loops,
     sessionsDir,
     leaseRoot: env.RISA_LEASE_ROOT || join(loops, ".lease"),
-    browserRoot: env.RISA_BROWSER_LEASES || undefined,
+    env,
     live: (session, pid) => live.get(pid) === session,
     records,
     now,
