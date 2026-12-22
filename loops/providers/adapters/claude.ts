@@ -1,127 +1,27 @@
-// The runner seam (offload-runner-0): the one module that launches, resumes, stops and
-// checks a session through its CLI. One adapter a CLI, picked by runnerFor(record | cli):
+// The Claude adapter: Claude Code's background sessions. It owns every spawn of `claude --bg`,
+// `claude --bg --resume`, `claude stop`, `claude rm` and `claude agents --json`, the `claude
+// attach` line and the one-off `claude -p` line. The facts it relies on: `--bg` prints
+// `backgrounded · <id> · <name>` and picks the session's UUID itself; `agents --json` is one array
+// of the config folder's live sessions; one daemon per config folder, so every command runs under
+// the folder the session was started in (the record's configDir); a resume is `--bg --resume
+// <sessionId> "<prompt>"` and nothing else.
 //
-//   - Claude: Claude Code's background sessions. It owns every spawn of `claude --bg`,
-//     `claude --bg --resume`, `claude stop`, `claude rm` and `claude agents --json`, and the `claude
-//     attach` line. The facts it relies on are headless.ts's (the spike's): `--bg` prints
-//     `backgrounded · <id> · <name>` and picks the session's UUID itself; `agents --json` is
-//     one array of the config folder's live sessions; one daemon per config folder, so every
-//     command runs under the folder the session was started in (the record's configDir); a
-//     resume is `--bg --resume <sessionId> "<prompt>"` and nothing else.
-//   - Codex: one detached driver process a session; its adapter is codex-runner.ts.
-//
-// The policy (settings files, records, refusals of a live or a non-headless record) stays in
-// headless.ts, which calls this; sessions.ts's liveness reads `state` and `rows` here. This
-// module imports neither of them. RISA_CLAUDE_BIN (host.ts claudeBin) is the claude it runs;
-// RISA_HEADLESS_WAIT the seconds a launch waits for its session (default 30).
-import { execFileSync, spawnSync } from "node:child_process";
-import { homedir } from "node:os";
-import { join } from "node:path";
-import { CODEX, claudeBin, claudeEnv, claudeEnvPrefix } from "../config/host.ts";
-import { codexRunner } from "./codex-runner.ts";
-import type { DriverSpec } from "./codex-driver-files.ts";
-
-/** A row of `claude agents --json`. */
-export type AgentRow = {
-  pid?: number;
-  id?: string;
-  sessionId?: string;
-  name?: string;
-  kind?: string;
-  startedAt?: number;
-  status?: string | null;
-  waitingFor?: unknown;
-  state?: string;
-  cwd?: string;
-};
+// RISA_CLAUDE_BIN (host.ts claudeBin) is the claude it runs; RISA_HEADLESS_WAIT the seconds a
+// launch waits for its session (default 30).
+import { spawnSync } from "node:child_process";
+import { CLAUDE, claudeBin, claudeEnv, claudeEnvPrefix, defaultHome, shWord } from "../../config/host.ts";
+import { sleep, startOf, waitDeadline } from "../../shared/processes.ts";
+import { Refusal } from "../adapter.ts";
+import type { Adapter, AgentRow, Launched, RunnerRecord, Stopped } from "../adapter.ts";
 
 /** Which row a caller wants: by `--bg`'s printed id, else the session's id, else its name. */
 export type Want = { bgId?: string | null; sessionId?: string; name?: string };
 
-/** A process table: pid to its parent and command line. */
-export type ProcTable = Map<number, { ppid: number; args: string }>;
-
-/** The record fields the runner reads. */
-export type RunnerRecord = {
-  cli?: unknown;
-  pid?: number;
-  bgId?: string;
-  sessionId?: string;
-  configDir?: string;
-  /** A Codex session's spec file (headless.ts gives it a stop and a resume; never a record's field). */
-  codexSpec?: string;
-  /** Whether a Codex session is live (headless.ts gives a resume its liveState's answer; never a record's field). */
-  codexLive?: boolean;
-  [key: string]: unknown;
-};
-
-/** A launch or a resume's answer: the record's fields. */
-export type Launched = {
-  pid: number;
-  started: string;
-  sessionId: string | undefined;
-  bgId: string | undefined;
-  configDir: string;
-};
-
-/** A session's state by its CLI: live under a pid, gone (no row), or unknown (the read failed). */
-export type RunnerState =
-  | { state: "live"; pid: number; status?: string | null; waitingFor?: unknown }
-  | { state: "gone" }
-  | { state: "unknown"; cause: string };
-
-/** How a stop went: ok, or not with what the CLI said ("" when ok). */
-export type Stopped = { ok: boolean; said: string };
-
-/** `state`'s and `rows`' options: a read made before SINCE isn't used; PASS is the record's pass's start. */
-export type RowsOpts = {
-  since?: number;
-  pass?: number;
-  /** Applied to a fresh read before it is kept (sessions.ts: a gone pid's row made pidless). */
-  filter?: (rows: unknown) => unknown;
-  /** Stands in for the cached read (tests): the parsed output, or throws. */
-  rows?: (env: NodeJS.ProcessEnv, since?: number, pass?: number) => unknown;
-};
-
-/** A Claude launch: the `--bg` session's name, settings and args under ENV (its config folder). */
-export type ClaudeLaunch = {
-  name: string;
-  display: string;
-  launchId: string;
-  settingsFile: string;
-  args: string[];
-  env: NodeJS.ProcessEnv;
-};
-
-/** A Codex launch: the driver's spec (its log, state file and socket among it), its file and the driver's env. */
-export type CodexLaunch = {
-  name: string;
-  spec: DriverSpec;
-  /** Where the spec is written, beside the session's log: kept for the session's life. */
-  specFile: string;
-  env: NodeJS.ProcessEnv;
-  /** Whether the driver's pid still runs (sessions.ts processOf; a zombie is gone). */
-  running: (pid: number) => boolean;
-};
-
-export interface Runner {
-  readonly cli: string;
-  launch(spec: ClaudeLaunch | CodexLaunch): Launched & Record<string, unknown>;
-  resume(record: RunnerRecord, prompt: string, name?: string): Launched;
-  stop(record: RunnerRecord): Stopped;
-  state(record: RunnerRecord, opts?: RowsOpts): RunnerState;
-  attachLine(record: RunnerRecord): string | null;
-  rows(configDir: string | undefined, opts?: RowsOpts): unknown;
-}
-
-/** A launch, resume or stop the runner refuses: its message is the one line said. */
-export class Refusal extends Error {}
-
-/** Claude Code's default config folder. */
-export const defaultHome = (env = process.env) => join(env.HOME || homedir(), ".claude");
+/** What the caller still builds for a Claude launch (`Launch.built`): its settings file and its arguments. */
+export type ClaudeBuilt = { settingsFile: string; args: string[] };
 
 /** The host layer's choice for a recorded config folder: the default unsets the variable. */
-export const choiceOf = (dir: string | undefined) =>
+const choiceOf = (dir: string | undefined) =>
   !dir || dir === defaultHome() ? { dir: null, from: "record" } : { dir, from: "record" };
 
 /** The env a claude runs under for a record's config folder. */
@@ -178,7 +78,7 @@ function claude(args: string[], env: NodeJS.ProcessEnv, timeout?: number): { cod
 }
 
 /** The first line of OUT that says something. */
-export const firstLine = (out: string): string =>
+const firstLine = (out: string): string =>
   out
     .split("\n")
     .map((l: string) => l.trim())
@@ -259,30 +159,6 @@ function agentsCached(
   return hit.rows;
 }
 
-/** PID's start in epoch ms (`ps -o lstart=`), or null. */
-export function startOf(pid: number): number | null {
-  const r = spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], {
-    encoding: "utf8",
-    env: { ...process.env, LC_ALL: "C", TZ: process.env.TZ },
-    stdio: ["ignore", "pipe", "ignore"],
-  });
-  if (r.status !== 0) return null;
-  const ms = Date.parse(r.stdout.trim());
-  return Number.isNaN(ms) ? null : ms;
-}
-
-/** A word safe in a shell line as is, else single-quoted. */
-const shWord = (s: string): string =>
-  /^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
-
-export const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-
-/** The deadline RISA_HEADLESS_WAIT sets from now. */
-export const waitDeadline = (): number => {
-  const secs = Number(process.env.RISA_HEADLESS_WAIT ?? 30);
-  return Date.now() + (Number.isFinite(secs) && secs >= 0 ? secs : 30) * 1000;
-};
-
 /** Polls `agents --json` every second for the row, up to RISA_HEADLESS_WAIT seconds. */
 function waitRow(want: Want, env: NodeJS.ProcessEnv): AgentRow | null {
   const deadline = waitDeadline();
@@ -324,57 +200,21 @@ function start(name: string, args: string[], want: Want, env: NodeJS.ProcessEnv)
   return recordFields({ ...row, id: row.id ?? bgId ?? undefined }, startedMs, configDirOf(env));
 }
 
-/** ps -A's pid, ppid and command lines. */
-export function processTable(): ProcTable {
-  const out = execFileSync("ps", ["-A", "-o", "pid=", "-o", "ppid=", "-o", "args="], {
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  const table: ProcTable = new Map();
-  for (const line of out.split("\n")) {
-    const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
-    if (m) table.set(Number(m[1]), { ppid: Number(m[2]), args: m[3] as string });
-  }
-  return table;
-}
-
-/**
- * SIGNAL (SIGTERM by default) to PID and its descendants, from one process table walked down the
- * ppid chain, never by pattern. Null when sent, else what failed. TABLE stands in for ps (tests).
- */
-export function terminateTree(
-  pid: number,
-  table: () => Map<number, { ppid: number }> = processTable,
-  signal: NodeJS.Signals = "SIGTERM",
-): string | null {
-  let rows;
-  try {
-    rows = table();
-  } catch (e) {
-    return `reading the process table failed: ${(e as Error)?.message ?? e}`;
-  }
-  const children = new Map<number, number[]>();
-  for (const [p, { ppid }] of rows) children.set(ppid, [...(children.get(ppid) ?? []), p]);
-  const tree = [pid];
-  for (let i = 0; i < tree.length; i++)
-    for (const c of children.get(tree[i] as number) ?? []) if (!tree.includes(c)) tree.push(c);
-  for (const p of tree)
-    try {
-      process.kill(p, signal);
-    } catch (e) {
-      // A process gone meanwhile is stopped; any other failure is said.
-      if ((e as NodeJS.ErrnoException).code !== "ESRCH")
-        return `signalling pid ${p} failed: ${(e as Error).message}`;
-    }
-  return null;
-}
-
 /** Claude Code's background sessions. */
-export const claudeRunner: Runner = {
-  cli: "claude",
+export const adapter: Adapter = {
+  id: CLAUDE,
+  can: {
+    remoteControl: true,
+    // A post reaches a running session through a socket of its own, not through here.
+    liveInput: false,
+    attach: true,
+    skills: true,
+    sandbox: false,
+    ownUsage: true,
+  },
   /** `claude --bg --name <d> --session-id <launchId> --settings <file> <args…>`, then its row. */
-  launch(spec) {
-    const { name, display, launchId, settingsFile, args: rest, env } = spec as ClaudeLaunch;
+  launch({ name, display, launchId, env, built }) {
+    const { settingsFile, args: rest } = built as ClaudeBuilt;
     const named = rest.some((a) => a === "--name" || a === "-n" || a.startsWith("--name="));
     // --session-id: ignored by --bg since 2.1.340 (RISA-3012) and read by nothing here.
     const args = [
@@ -397,6 +237,9 @@ export const claudeRunner: Runner = {
       { sessionId: record.sessionId },
       envFor(record.configDir),
     );
+  },
+  send(record, _text, name = String(record.sessionId)) {
+    throw new Refusal(`${name}: a Claude session takes no input here`);
   },
   /** `claude stop <bgId>` under the record's config folder. */
   stop(record) {
@@ -429,20 +272,27 @@ export const claudeRunner: Runner = {
   rows(configDir, { since, pass, filter } = {}) {
     return agentsCached(envFor(configDir), since, pass, filter);
   },
+  /**
+   * `claude rm <bgId>` under the record's config folder: an ended background session leaves the
+   * list, its conversation kept. Never with a flag that forces or discards: what claude finds
+   * unsafe to remove stays (RISA-3266).
+   */
+  remove(record) {
+    const r = claude(["rm", String(record.bgId)], envFor(record.configDir), 15_000);
+    return r.code === 0
+      ? { ok: true, said: "" }
+      : { ok: false, said: firstLine(r.out) || `claude rm exited ${r.code}` };
+  },
+  /** `claude -p`, whose answer is its stdout. The sandbox and the folders don't bind it. */
+  oneShot({ prompt, model, agents, agent, permissionMode, env = process.env }) {
+    return [
+      claudeBin(env),
+      "-p",
+      ...(model ? ["--model", model] : []),
+      ...(agent ? ["--agents", JSON.stringify(agents), "--agent", agent] : []),
+      "--permission-mode",
+      permissionMode,
+      prompt,
+    ];
+  },
 };
-
-/**
- * `claude rm <bgId>` under the record's config folder: an ended background session leaves the
- * list, its conversation kept. Never with a flag that forces or discards: what claude finds
- * unsafe to remove stays (RISA-3266).
- */
-export function removeBackground(record: { bgId: string; configDir?: string }): Stopped {
-  const r = claude(["rm", record.bgId], envFor(record.configDir), 15_000);
-  return r.code === 0
-    ? { ok: true, said: "" }
-    : { ok: false, said: firstLine(r.out) || `claude rm exited ${r.code}` };
-}
-
-/** The runner of a record (by its `cli`) or of a CLI's name: Codex's for codex, else Claude's. */
-export const runnerFor = (of: RunnerRecord | string | null | undefined): Runner =>
-  (typeof of === "string" ? of : of?.cli) === CODEX ? codexRunner : claudeRunner;

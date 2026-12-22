@@ -25,9 +25,9 @@
 // `<project>/backlog.md` and `<project>/backlog-archive.md`, read through
 // backlog-home.ts. `files` lists the root only, so neither is read as a project's inbox.
 //
-// The wake-up's modules (loops/store/hub.ts, loops/store/live-backend.ts) load at the top,
-// optionally: a test's temp repo that copies the store's files but not those gets no
-// wake-up, not an import error.
+// The wake-up's modules (loops/store/hub.ts, loops/store/live-backend.ts) load at their first
+// use, optionally: a test's temp repo that copies the store's files but not those gets no
+// wake-up, not an import error. Never a top-level await: require() loads this module (backlog's door).
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -40,6 +40,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -82,16 +83,23 @@ export type Exec = typeof execFileSync;
 /** The store-moved wake-up's hub call. */
 export type HubFn = (op: string, args?: unknown) => unknown;
 
-/** A missing module is no wake-up; any other failure to load is thrown. */
-const absent = (e: unknown): null => {
-  if ((e as NodeJS.ErrnoException | null)?.code === "ERR_MODULE_NOT_FOUND") return null;
-  throw e;
+const require = createRequire(import.meta.url);
+type WakeUp = typeof import("../loops/store/live-backend.ts") &
+  Pick<typeof import("../loops/store/hub.ts"), "hubCall">;
+let loaded: WakeUp | null | undefined;
+/** The wake-up's modules, or null where they aren't (a test's partial copy); any other failure to load is thrown. */
+export const wakeUp = (): WakeUp | null => {
+  if (loaded !== undefined) return loaded;
+  try {
+    const live: typeof import("../loops/store/live-backend.ts") = require("../loops/store/live-backend.ts");
+    const { hubCall }: typeof import("../loops/store/hub.ts") = require("../loops/store/hub.ts");
+    return (loaded = { ...live, hubCall });
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException | null)?.code;
+    if (code !== "ERR_MODULE_NOT_FOUND" && code !== "MODULE_NOT_FOUND") throw e;
+    return (loaded = null);
+  }
 };
-/** The wake-up's modules, or null where they aren't (a test's partial copy). */
-export const wakeUp = await Promise.all([
-  import("../loops/store/live-backend.ts"),
-  import("../loops/store/hub.ts"),
-]).then(([live, hub]) => ({ ...live, hubCall: hub.hubCall }), absent);
 
 /** A store that can't be cloned, fetched for a write, or pushed to. */
 export class StoreError extends Error {
@@ -417,7 +425,7 @@ export function cloneOf(
     });
     if (!todo.length) return texts;
     // The wake-up's marker rides along, unasked, for a write's wake-up to find (moved).
-    const marker = wakeUp?.MARKER_FILE;
+    const marker = wakeUp()?.MARKER_FILE;
     const markerKey = marker && !files.includes(marker) ? blobKey(rev, marker) : null;
     const batch = markerKey && !BLOBS.has(markerKey) ? [...todo, marker as string] : todo;
     const out = runRaw(["cat-file", "--batch"], { input: batch.map((f) => `${rev}:${f}\n`).join("") });

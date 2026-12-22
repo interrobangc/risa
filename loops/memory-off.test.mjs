@@ -390,6 +390,8 @@ describe("either config form, and the reader's failures", () => {
       roots: ["loops/sessions/session-settings.ts", "loops/config/config.ts", "loops/config/machine.ts"],
       extra: ["context-settings.json", "inbox-settings.json"],
     });
+    // The copy brings the backlog's door, which the asks load on a call: this layer has none.
+    rmSync(join(tool, "backlog"), { recursive: true, force: true });
     const out = sh(process.execPath, [join(tool, "loops/sessions/session-settings.ts"), "backlog", project], {
       cwd: project,
       env: seamEnv(),

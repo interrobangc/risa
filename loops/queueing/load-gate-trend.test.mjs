@@ -1,4 +1,4 @@
-// ./lib.sh's load_gate_wait trend rule (RISA_LOAD_TREND, RISA-3314): a wait ends once a
+// ./load-gate.sh's load_gate_wait trend rule (RISA_LOAD_TREND, RISA-3314): a wait ends once a
 // trend window shows the load isn't falling, or sooner once four polls in a row show it
 // rising (RISA-2714) or two show the 1-minute load under the limit, and keeps waiting while
 // the load falls. It comes from RISA_LOAD_FILE (load-gate.ts's stand-in), rewritten on each
@@ -10,7 +10,9 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
-const LIB = new URL("./lib.sh", import.meta.url).pathname;
+const LIB = new URL("../shared/lib.sh", import.meta.url).pathname;
+// It sources ./load-gate.sh, and adds check_gate, a check's use of it.
+const GATE = new URL("../checks/check-gate.sh", import.meta.url).pathname;
 const CACHE = tempDir("load-trend-cache");
 afterAll(() => removeTemp(CACHE));
 
@@ -19,7 +21,7 @@ afterAll(() => removeTemp(CACHE));
  * from poll UNREAD on (when given), the file holds no load. ENV adds to the wait's env.
  * With START, check_gate runs instead, a light-lane check whose gate read START as it
  * started (check-run.sh's RISA_CHECK_GATE_START), its state in STATE. SETUP runs in the
- * shell once lib.sh is sourced.
+ * shell once they are sourced.
  */
 function wait(next, one, { unread, env: more = {}, start, setup = "" } = {}) {
   const dir = testTempDir("load-trend");
@@ -34,6 +36,7 @@ function wait(next, one, { unread, env: more = {}, start, setup = "" } = {}) {
   const loads = one ? `$(( ${one("$i")} )) $(( ${next("$i")} )) 1` : `$(( ${next("$i")} ))`;
   const script = `
     source "${LIB}"
+    source "${GATE}"
     clock=1000 i=0
     date() { echo "$clock"; }
     sleep() { clock=$((clock + $1)); }

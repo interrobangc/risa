@@ -16,7 +16,7 @@ import { jobFolder, readRecord, readRecords } from "../jobs/door.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { jobsIn, writeRecord } from "../test-support/job-record.ts";
 import { alive, removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
-import { processOf } from "./sessions.ts";
+import { processOf } from "../shared/processes.ts";
 
 const CLI = new URL("../commands/job-front.ts", import.meta.url).pathname;
 const AGENT_JOB = new URL("./agent-job.ts", import.meta.url).pathname;

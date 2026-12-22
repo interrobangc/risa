@@ -2,9 +2,11 @@ import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
-import { oneShot } from "../sessions/agent-cli.ts";
+import { adapterFor } from "../providers/door.ts";
+import { CONTEXT_LINK, DEFAULT_HOOK, ONE_SHOT_TURN_LINE } from "../sessions/agent-cli.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runShort, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { skepticAgents } from "./skeptic-agents.ts";
 
 const SKEPTIC = fileURLToPath(new URL("./skeptic.ts", import.meta.url));
 const ASK = fileURLToPath(new URL("./ask.ts", import.meta.url));
@@ -73,6 +75,7 @@ describe("risa skeptic run", () => {
     expect(after("-m")).toBe("gpt-test");
     const prompt = argv().at(-1);
     expect(prompt).toContain("Judge this question.");
+    expect(prompt).toContain(ONE_SHOT_TURN_LINE);
     expect(prompt.trimEnd().split("\n").at(-1)).toMatch(/reads of the hub aren't available/);
   });
 
@@ -138,9 +141,10 @@ describe("risa skeptic run", () => {
 
 describe("runSkeptic given an agent", () => {
   it("gives claude the agent and its definition, whose tools edit nothing", () => {
-    const argv = oneShot({
-      ...{ cli: "claude", prompt: "Judge.", cwd: "/t", sandbox: "read-only", lastMessage: "/t/last" },
-      ...{ agent: "risa-code-skeptic", machine: null },
+    const argv = adapterFor("claude").oneShot({
+      ...{ prompt: "Judge.", cwd: "/t", sandbox: "read-only", lastMessage: "/t/last" },
+      ...{ agents: skepticAgents(), agent: "risa-code-skeptic" },
+      ...{ turnLine: ONE_SHOT_TURN_LINE, permissionMode: "auto", hook: DEFAULT_HOOK, hookLink: CONTEXT_LINK },
     });
     expect(argv[argv.indexOf("--agent") + 1]).toBe("risa-code-skeptic");
     const { tools } = JSON.parse(argv[argv.indexOf("--agents") + 1])["risa-code-skeptic"];

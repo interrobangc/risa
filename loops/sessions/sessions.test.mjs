@@ -20,6 +20,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { loadConfig } from "../config/config.ts";
 import { namesOf } from "../prompts/flavor.ts";
 import { displayName } from "./session-names.ts";
+import { parseEtime, processOf, processProbe, processesOf } from "../shared/processes.ts";
 import {
   ancestorClaude,
   claimPending,
@@ -27,13 +28,9 @@ import {
   isLive,
   liveDirRefusal,
   liveIn,
-  parseEtime,
   parseFields,
   pendingPid,
   processLookup,
-  processOf,
-  processProbe,
-  processesOf,
   readPending,
   readRecord,
   readRecords,

@@ -16,6 +16,7 @@ import "../test-support/config-fixture.mjs";
 import { standIn } from "../test-support/stand-in.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
 import { alive, removeTemp, runShort, tempDir } from "../test-support/test-temp.mjs";
 
@@ -785,5 +786,24 @@ describe("pnpm prd bye", () => {
     expect(dirty.code).toBe("3");
     expect(dirty.out).toContain(`uncommitted work: 1 file in ${main} (plans/backlog.md)`);
     git(main, "checkout", "--", "plans/backlog.md", "notes.md");
+  });
+
+  it("a backlog session counts a project's own backlog path, and no file at the default one (RISA-4799)", async () => {
+    const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    config.paths.backlog = "work/tasks.md";
+    const own = join(root, "own-paths.json");
+    writeFileSync(own, JSON.stringify(config));
+    const session = { STUB_NAME: "backlog", STUB_KIND: "backlog", RISA_CONFIG: own, STUB_ARGS: "--dry-run" };
+    writeFileSync(join(main, "plans/backlog.md"), "# not the backlog here\n");
+    const clean = await bye(session);
+    expect(clean.code, clean.out).toBe("0");
+    mkdirSync(join(main, "work"));
+    writeFileSync(join(main, "work/tasks.md"), "# Backlog\n");
+    rmSync(state, { recursive: true, force: true });
+    const dirty = await bye(session);
+    expect(dirty.code, dirty.out).toBe("3");
+    expect(dirty.out).toContain("(work/tasks.md)");
+    rmSync(join(main, "work"), { recursive: true });
+    git(main, "checkout", "--", "plans/backlog.md");
   });
 });

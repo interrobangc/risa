@@ -30,23 +30,11 @@ export async function inboxPending(
     const { inboxStore, loadConfig } = await import("../config/config.ts");
     const { configFor } = await import("../config/machine.ts");
     const { config } = loadConfig({ path: configFor({ top: main, main }) });
-    const store = inboxStore(config);
-    if (!store) return 0;
-    // format.ts's own load would exit on a broken process config: try it first.
+    if (!inboxStore(config)) return 0;
+    // The backlog's parsers' own load would exit on a broken process config: try it first.
     loadConfig();
-    const { storeFor } = await import("../../backlog/inbox-store-write.ts");
-    const text = storeFor(store.repo).read(store.file, { fetch });
-    if (text === null) return 0;
-    const fmt = await import("../../backlog/format.ts");
-    const inboxFmt = await import("../../backlog/inbox-format.ts");
-    const entries = inboxFmt.newInboxEntries(text);
-    if (!entries.length) return 0;
-    const { archiveText, backlogText } = await import("../../backlog/backlog-home.ts");
-    const items = [backlogText(config, main, { fetch }), archiveText(config, main, { fetch })].flatMap((t) =>
-      t === null ? [] : fmt.parse(t, { lenient: true }).items,
-    );
-    const keys = inboxFmt.inboxKeys(items);
-    return entries.filter((e) => !keys.has(inboxFmt.lineKey(e))).length;
+    const { newInboxLines } = await import("../../backlog/door.ts");
+    return newInboxLines(config, main, { fetch });
   } catch (e) {
     // A file that isn't there (a missing config is a ConfigError with code ENOENT) is
     // normal; any other failure prints once per distinct message in this process, never on

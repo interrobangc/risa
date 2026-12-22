@@ -1,13 +1,11 @@
 // The model a topic's planner opens on: what agent roles says for its registry row's flags
-// (roles/table.ts). `plan` and the opener ask here. The registry is read through the backlog's
-// home (backlog/backlog-home.ts): the inbox store's copy with `inbox.planning`, else the main
-// checkout's file.
+// (roles/table.ts). `plan` and the opener ask here. The registry is read through the backlog's door.
 //
 // CLI: node planner-model.ts <topic> <main checkout>   prints the model
 import { isMain } from "../shared/is-main.mjs";
 import { loadConfig } from "../config/config.ts";
-import { backlogText } from "../../backlog/backlog-home.ts";
-import { parseRegistry } from "../../backlog/registry.ts";
+import "../config/config-or-exit.ts";
+import { readBacklog } from "../../backlog/door.ts";
 import { describe } from "../roles/door.ts";
 
 /**
@@ -24,10 +22,8 @@ export function plannerFlags(
   }: { config?: Record<string, any>; env?: Record<string, string | undefined> } = {},
 ): string[] {
   try {
-    const text = backlogText(config ?? loadConfig({ env }).config, main, { env });
-    const registry = text === null ? null : parseRegistry(text);
-    if (registry?.format !== "new") return [];
-    return registry.rows.find((r) => r.topic === topic)?.flags ?? [];
+    const rows = readBacklog(config ?? loadConfig({ env }).config, main, { env }).topics();
+    return rows.find((r) => r.topic === topic)?.flags ?? [];
   } catch (e) {
     // fallback: an unread row has no flags, so the planner's usual model, said aloud
     console.error(

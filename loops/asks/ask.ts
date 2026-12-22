@@ -231,14 +231,8 @@ import { COORDINATOR, coordinatorLiveIn } from "../sessions/coordinator-live.ts"
 import { notify, runBounded } from "../config/host.ts";
 import { machineFlavor } from "../sessions/captain.ts";
 import { sessionLabel } from "../sessions/session-names.ts";
-import {
-  defaultDir,
-  processTable,
-  readRecord,
-  readRecords,
-  recordLive,
-  passProbe,
-} from "../sessions/sessions.ts";
+import { processTable } from "../shared/processes.ts";
+import { defaultDir, readRecord, readRecords, recordLive, passProbe } from "../sessions/sessions.ts";
 import { lastPrompt, readHeartbeats } from "../sessions/heartbeat.ts";
 import { headOf } from "../shared/is-main.mjs";
 import { SkepticError, getRecord, questionHash, recordVerdict, useRecord } from "./skeptics.ts";
@@ -762,30 +756,13 @@ async function gatherFacts(dir: string): Promise<AskFacts> {
 }
 
 /**
- * MAIN's open registry rows (not done), each its topic and `after` less the archived
- * topics (`openRowsOf`; the archive read with the backlog, one hub call: backlogTexts), read through the
- * backlog's home (the inbox store's copy with `inbox.planning`, else the main checkout's
- * file); none for a missing backlog or an old-format one. Both modules load lazily (see
- * gatherFacts). MAIN is the project's main checkout.
+ * MAIN's open registry rows (not done), each its topic and `after` less the archived topics
+ * (backlog's openTopics: one read, on the hub one call, RISA-2985); none for a missing backlog.
+ * Backlog loads lazily (see gatherFacts). MAIN is the project's main checkout.
  */
 async function openRows(main: string): Promise<{ topic: string; after?: string[] }[]> {
-  const { parseRegistry } = await import("../../backlog/registry.ts");
-  const { archivedRowsOf, openRowsOf } = await import("../../backlog/registry-checks.ts");
-  const { backlogTextsOrNoArchive } = await import("../../backlog/backlog-home.ts");
-  const { config } = loadConfig();
-  // Both texts in one read: on the hub one call, not two (RISA-2985: the console's relay poll
-  // spent three hub-ops processes a run). An unreadable archive: no topic read as archived (a
-  // row may then rank as blocked), said on stderr.
-  const { backlog: text, archive: a } = backlogTextsOrNoArchive(config, main);
-  const reg = text === null ? null : parseRegistry(text);
-  if (reg?.format !== "new") return [];
-  let archived: string[] = [];
-  try {
-    archived = a === null ? [] : archivedRowsOf(a).map((r) => r.topic);
-  } catch {
-    // An unparseable archive: no topic read as archived (a row may then rank as blocked).
-  }
-  return openRowsOf(reg.rows, archived);
+  const { openTopics } = await import("../../backlog/door.ts");
+  return openTopics(loadConfig().config, main);
 }
 
 async function asks(argv: string[]) {

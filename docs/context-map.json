@@ -6,6 +6,11 @@
       "modules": []
     },
     {
+      "name": "backlog",
+      "purpose": "Future and historical work, as items and topics, and the order of that work: the door others import (backlog/door.ts), the homes, the filing queue and the command.",
+      "modules": ["backlog/"]
+    },
+    {
       "name": "checks",
       "purpose": "What a hand-off and landing check runs: the check plan and runner, its digests and budgets, leases, format and doc checks, the tooling tests and CI's parts.",
       "modules": [
@@ -56,7 +61,7 @@
     },
     {
       "name": "dispatch",
-      "purpose": "The dispatcher and what runs unattended: its pick, keep-alive, drain, holds, stuck follow-ups, the load gate, and the watchdog.",
+      "purpose": "The dispatcher and what runs unattended: its pick, keep-alive, drain, holds, stuck follow-ups, and the watchdog.",
       "modules": ["loops/dispatch.mjs", "loops/dispatch/drain-core.ts"]
     },
     {
@@ -80,8 +85,13 @@
       "modules": ["loops/prompt.sh"]
     },
     {
+      "name": "providers",
+      "purpose": "The agent programs: one adapter each behind one interface, to launch, find, stop and read a session, and the accounts they run on (loops/providers/PAGE.md).",
+      "modules": []
+    },
+    {
       "name": "queueing",
-      "purpose": "Who goes next at a limited resource: the core that orders, yields and waits, and the landing line on it, behind one door (loops/queueing/PAGE.md).",
+      "purpose": "Who goes next at a limited resource: the core that orders, yields and waits, the landing line on it, leases and the load gate, behind one door (loops/queueing/PAGE.md).",
       "modules": []
     },
     {
@@ -120,6 +130,7 @@
       "name": "shared",
       "purpose": "Small helpers every context uses: lib.sh and the main guard.",
       "modules": [
+        "loops/commands/ts-hook.mjs",
         "loops/shared/is-main.mjs",
         "loops/shared/lib.sh",
         "loops/shared/run-group.ts",
@@ -128,8 +139,8 @@
     },
     {
       "name": "store",
-      "purpose": "The records: the backlog and PRD registry (backlog/), the hub's database and its operations, the console types a project imports (types/: the hub's read views, its test migrator), the git or hub backend switch, briefs and plan housekeeping.",
-      "modules": ["backlog/", "types/"]
+      "purpose": "The records: the hub's database and its operations, the console types a project imports (types/: the hub's read views, its test migrator), the git or hub backend switch, briefs and plan housekeeping.",
+      "modules": ["types/"]
     },
     {
       "name": "test-support",

@@ -1,15 +1,6 @@
 // `lease.sh`: one worktree's takers share a lease and a place in the queue.
 // The set-up they share, and its throwaway lease root: test-support/lease-fixture.ts.
-import {
-  appendFileSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  utimesSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runGroup, spawnGroup } from "./test-support/test-temp.mjs";
 import { describe, expect, it } from "vitest";
@@ -107,18 +98,6 @@ describe("one worktree's takers share a lease and a place in the queue (RISA-178
     h.child.stdin.end();
     await h.exit;
     expect(existsSync(join(extra.RISA_BROWSER_LEASES, String(h.n)))).toBe(false);
-  });
-
-  it("counts a live joiner of a killed holder as the worktree's in wait", async () => {
-    const h = start(["hold", "joinwait", "--worktree", "wt-kill", "--label", "suite"]);
-    await until(() => holdLine(h));
-    const j = start(["hold", "joinwait", "--worktree", "wt-kill", "--label", "retry"]);
-    await until(() => holdLine(j));
-    h.child.kill("SIGKILL");
-    await h.exit;
-    expect(cli(["wait", "joinwait", "--worktree", "wt-kill", "--timeout", "1"]).status).toBe(75);
-    j.child.stdin.end();
-    await j.exit;
   });
 
   it("lets no taker of a group slip past another's claim between its key and its mark", async () => {
@@ -411,31 +390,5 @@ describe("one worktree's takers share a lease and a place in the queue (RISA-178
     expect(await x.exit, x.err).toBe(0);
     expect(await y.exit, y.err).toBe(0);
     expect(lockDirs(extra.RISA_BROWSER_LEASES)).toEqual([]);
-  });
-
-  it("reads the results since a killed holder's lease was taken while a joiner runs on", async () => {
-    const log = join(root, "join-run-log.jsonl");
-    const extra = { RISA_BROWSER_LEASES: join(root, "join-from"), RISA_RUN_LOG: log };
-    const event = (check, result) =>
-      JSON.stringify({ time: "2026-11-28T10:00:00Z", kind: "browser", check, result, worktree: "wt-from" }) +
-      "\n";
-    writeFileSync(log, event("before", "fail"));
-    const a = await holdIn("wt-from", "suite", extra);
-    appendFileSync(log, event("signup", "fail"));
-    const b = await holdIn("wt-from", "retry", extra);
-    a.child.kill("SIGKILL");
-    await a.exit;
-    appendFileSync(log, event("login", "pass"));
-    const w = start(["wait", "browser", "--worktree", "wt-from", "--timeout", "30"], extra);
-    await until(
-      () => w.out.includes("for wt-from's browser:"),
-      10_000,
-      () => w.out + w.err,
-    );
-    b.child.stdin.end();
-    await b.exit;
-    expect(await w.exit).toBe(1);
-    expect(w.out).toContain("  signup: fail\n");
-    expect(w.out).not.toContain('"check":"before"');
   });
 });

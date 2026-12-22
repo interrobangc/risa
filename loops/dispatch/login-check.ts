@@ -20,8 +20,14 @@
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { accountStatePath } from "../config/account.ts";
-import { codexHome } from "../cost/codex-log.ts";
-import { CODEX, CONFIG_DIR_VAR, accountKey, claudeAccount, claudeChoiceFor } from "../config/host.ts";
+import {
+  CODEX,
+  CONFIG_DIR_VAR,
+  accountKey,
+  claudeAccount,
+  claudeChoiceFor,
+  codexHome,
+} from "../config/host.ts";
 import { claudeLoginLine, codexLoginLine, codexLoginOf, loginCheckOff, loginOf } from "../config/login.ts";
 import { accountsOf, loadMachineConfig } from "../config/machine.ts";
 import { dismissAsk, getAsk } from "../asks/asks.ts";

@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, utimesSync, writeFile
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { LIGHT_BUSY_PER_CORE } from "./dispatch/load-gate.ts";
+import { LIGHT_BUSY_PER_CORE } from "./queueing/load-gate.ts";
 import { scaledWait } from "./test-support/test-limits.mjs";
 import { alive, runGroup, spawnGroup, testTempDir } from "./test-support/test-temp.mjs";
 

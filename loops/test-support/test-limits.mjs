@@ -22,7 +22,7 @@
 // 5-minute alone lags a second check starting beside this one, so a run at a
 // 1-minute load near 50 got the idle limits). From RISA_TEST_LOAD when set
 // (tests, one shell, or the check's tooling rerun: check-tooling.ts), else
-// RISA_LOAD_FILE (as the load gate reads it, dispatch/load-gate.ts), else the OS.
+// RISA_LOAD_FILE (as the load gate reads it, shared/load.ts), else the OS.
 //
 // The CPU's speed (RISA-3885): a hot Mac throttles its CPU while its load stays low, so
 // on macOS the limits also grow with what the CPU has lost: `CPU_Speed_Limit` in
@@ -51,7 +51,7 @@
 // dozen. Vitest's own count (null) only at 1 slot and a load of 15 or under.
 import { availableParallelism } from "node:os";
 import { loadScale } from "../check-budget.ts";
-import { MIN_WORKERS, workerBudget } from "../dispatch/load-gate.ts";
+import { MIN_WORKERS, workerBudget } from "../checks/worker-share.ts";
 import { testCores, testLoad, testScale, testSpeed } from "./test-load.ts";
 
 // The limits, the load and the speed live in the leaf test-load.ts, which the setup step imports.

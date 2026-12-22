@@ -65,7 +65,7 @@
 # with its time left by its usual time, and the waiters ahead), its place in
 # the queue and the expected
 # wait, counting usual times slowed a little by a load over the cores (RISA-1844,
-# RISA-3877; lease_slow_x100_to). `run`
+# RISA-3877; slowedBy in queueing/estimate.ts). `run`
 # drops the variable for its command, as the priority one.
 # A long wait re-estimates itself (RISA-3508): once a waiter has waited its
 # expected wait plus 60 s (at most RISA_LEASE_REESTIMATE), and then every
@@ -446,11 +446,11 @@ lease_x100_to() {
 }
 # lease_light_x100_to OUT → the light load gate's limit in hundredths (RISA-3923):
 # RISA_LOAD_BUSY when set, else the cores times LIGHT_BUSY_PER_CORE, read from its
-# line in dispatch/load-gate.ts by bash, once a process (a poll starts no node);
+# line in queueing/load-gate.ts by bash, once a process (a poll starts no node);
 # nothing, said once, when that line can't be read.
 lease_light_per_core="" lease_light_read=""
 lease_light_x100_to() {
-  local _lx _lline _lgate=$loops_lib_dir/dispatch/load-gate.ts
+  local _lx _lline _lgate=$loops_lib_dir/queueing/load-gate.ts
   lease_x100_to _lx "${RISA_LOAD_BUSY:-}"
   if [[ -n $_lx ]] && ((_lx > 0)); then printf -v "$1" '%d' "$_lx"; return 0; fi
   if [[ -z $lease_light_read ]]; then
@@ -725,46 +725,6 @@ lease_line() {
   local v
   lease_line_to v "$1"
   printf '%s' "$v"
-}
-
-# lease_list KIND → one line per held lease of KIND: "  lease N: …".
-lease_list() {
-  local dir n d slots after all what line j joined
-  lease_dir_to dir "$1"
-  lease_slots_to slots "$1"
-  lease_short_after_to after "$1"
-  lease_all_slots_to all "$1"
-  for ((n = 1; n <= all; n++)); do
-    d=$dir/$n
-    [[ -d $d ]] || continue
-    what="lease $n"
-    if ((n > after)); then what+=" (short checks' own)"; elif ((n > slots)); then what+=" (load-free extra)"; fi
-    lease_line_to line "$d"
-    if lease_alive "$d" "$1"; then
-      joined=0 # (RISA-1784)
-      for j in "$d"/joined/*/; do
-        [[ -f $j/name ]] && lease_alive "${j%/}" "$1" && joined=$((joined + 1))
-      done
-      if ((joined == 0)); then echo "  $what: $line"; else echo "  $what: $line, with $joined more taker(s) of its worktree joined"; fi
-    else
-      echo "  $what: stale, $line isn't running (the next taker takes it over)"
-    fi
-  done
-}
-
-# lease_list_old KIND → the old directory's live holders (see the top), if any.
-lease_list_old() {
-  local dir d line
-  lease_old_dir_to dir "$1"
-  [[ -n $dir && -d $dir ]] || return 0
-  for d in "$dir"/*/; do
-    d=${d%/}
-    [[ -d $d && ${d##*/} =~ ^[0-9]+$ ]] || continue
-    lease_alive "$d" "$1" || continue
-    lease_line_to line "$d"
-    echo "  old path ($dir/${d##*/}): $line, counted until that worktree syncs"
-  done
-  return 0
 }
 
 # lease_write LABEL → (re)write our lease's name file atomically, each writer
@@ -1316,168 +1276,39 @@ lease_short_ok() {
   lease_old_live_to old "$1"
   ((old == 0)) && lease_is_short
 }
-# lease_slow_x100_to VAR LOAD CORES → how many times its usual time a holder
-# takes at this 1-minute load, in hundredths; LOAD is in hundredths too. 1 up to
-# the cores, then a tenth of each further multiple of them, at most 2. Measured
-# (RISA-3877) on 2010 passing slice checks, each against the time its lease would
-# have expected: the median ran 1.0 times it at up to 1.5 times the cores, 1.1 at
-# 2 to 4 times and 1.7 past 6 times (upper quartile 2.2). A usual time already
-# holds the usual load, and a check waits on more than the cores. The load over
-# the cores itself told a waiter 135 minutes for a wait of 14.
-lease_slow_x100_to() {
-  local _sl=$((100 + ($2 / $3 - 100) / 10))
-  ((_sl >= 100)) || _sl=100
-  ((_sl <= 200)) || _sl=200
-  printf -v "$1" '%d' "$_sl"
+# lease_node COMMAND ARG… → queueing's own process (queueing/lease.ts) on these leases and
+# the kinds testing declares: its output and its exit, or 1 with the reason when this
+# machine's Node is too old.
+lease_node() {
+  local rc=0
+  ts_node "$loops_lib_dir/queueing/lease.ts" "$@" --root "${RISA_LEASE_ROOT:-$loops/.lease}" \
+    --kinds "$loops_lib_dir/checks/lease-kinds.json" || rc=$?
+  ((rc != ts_node_old)) || { old_node_line; rc=1; }
+  return "$rc"
 }
-# lease_behind KIND → one line saying what this waiter waits behind: each
-# holder (its worktree, and its time left by its usual time, expect=), the
-# waiters ahead of it, any longer ones it went ahead of, and the expected wait:
-# the waiters ahead, in rank order, each take the slot that frees first, and
-# this one the next (RISA-1516), and its place in the queue: 1 + the waiters
-# ahead, of all live waiters (RISA-4040). A holder or a waiter ahead that records
-# no usual time counts recent checks' (lease_usual_to, RISA-4218); with none
-# recorded, the wait is unknown. Under load (RISA-1844): with the 1-minute
-# load over the cores, each usual time counts as longer by lease_slow_x100_to (a
-# holder past its usual time still has its slowed time left), and the line says
-# so. A holder past its slowed usual time counts the longer of 60 s and half
-# the time it has run, never none (RISA-1824). A queued check meets no load gate after its turn (RISA-2611). The wait
-# is kept in lease_behind_wait, in seconds (empty when unknown; RISA-3508).
+# lease_behind WHEN KIND → say who holds KIND's leases and, but at the END, what this waiter
+# waits behind (queueing/estimate.ts); WHEN: first, again or end. The expected wait is kept in
+# lease_behind_wait, in seconds (empty when unknown; RISA-3508). It starts a Node, so never on
+# a poll; one that fails says so, and the take waits on.
 lease_behind_wait=""
-# lease_usual_to OUT KIND DIR → the usual seconds, from the check log, of a holder
-# or a waiter (DIR) that records none of its own (RISA-4218: a landing's typecheck or
-# a load run made every wait behind it unknown): the median of the last 20
-# passing checks, or of their static steps for a typecheck. Nothing, and
-# false, for another kind or with none recorded.
-lease_usual_to() {
-  local _ll _lw="" _lv=""
-  printf -v "$1" '%s' ""
-  [[ $2 == check ]] || return 1
-  lease_result_log_to _ll "$2"
-  [[ -f $_ll ]] || return 1
-  lease_field_to _lw "$3" check
-  [[ $_lw == *typecheck* ]] && _lw=1 || _lw=""
-  _lv=$(tail -n 1000 "$_ll" | awk -F '\t' -v static="$_lw" '
-    $9 == "0" && $6 ~ /^[0-9]+(\.[0-9]+)?$/ {
-      s = $6
-      if (static) {
-        if (!match($18, /(^|,)static:[0-9.]+/)) next
-        s = substr($18, RSTART, RLENGTH); sub(/.*:/, "", s)
-      }
-      t[n++ % 20] = s + 0
-    }
-    END {
-      if (n > 20) n = 20
-      if (!n) exit
-      for (i = 1; i < n; i++) { v = t[i]; for (j = i - 1; j >= 0 && t[j] > v; j--) t[j + 1] = t[j]; t[j + 1] = v }
-      m = n % 2 ? t[(n - 1) / 2] : (t[n / 2 - 1] + t[n / 2]) / 2
-      printf "%d", (m < 1 ? 1 : m + 0.5)
-    }') || _lv=""
-  [[ $_lv =~ ^[0-9]+$ ]] || return 1
-  printf -v "$1" '%s' "$_lv"
-}
 lease_behind() {
-  local kind=$1 dir now d n e s left held="" ahead="" passed=0 behind=0 known=1 k mine rank i best wait slots after nums ns
-  local slow=100 l1 c note="" all w v1 v2 src
-  local -a free=() queue=()
-  local over="" # a load run over the limit waits for a load run's slot alone (RISA-2611)
-  ! lease_load_over "$kind" || over=1
+  local l1 v
+  local -a args=(--say "$1")
   lease_behind_wait=""
-  lease_clock
-  now=$lease_now
-  lease_dir_to dir "$kind"
-  lease_slots_to slots "$kind"
-  lease_short_after_to after "$kind"
-  lease_load_x100_to l1
-  l1=${l1%% *}
-  if [[ -n ${l1:-} ]]; then
-    lease_cores_to c
-    lease_slow_x100_to slow "$l1" "$c"
+  if [[ $1 != end ]]; then
+    lease_pass_max_to v
+    args+=(--pid "${lease_pid:-$$}" --pass "$v")
+    lease_load_x100_to l1
+    l1=${l1%% *}
+    [[ -z $l1 ]] || { lease_cores_to v; args+=(--load "$l1" --cores "$v"); }
+    lease_stand_ins_to v "$2"
+    args+=(--open "$v")
+    [[ -z $lease_quiet ]] || args+=(--quiet)
+    ! lease_load_over "$2" || args+=(--over)
+    ! lease_short_ok "$2" || args+=(--short)
   fi
-  all=$after # a load-free slot counts only while held (the load may keep it shut) or open to a stand-in
-  lease_stand_ins_to n "$kind"
-  for ((; n > 0; n--)); do free+=(0); done
-  ! lease_short_ok "$kind" || lease_all_slots_to all "$kind" # a short check waits for its own slot too
-  for ((n = 1; n <= all; n++)); do
-    d=$dir/$n
-    if [[ ! -d $d ]]; then [[ -n $over ]] || ((n > slots && n <= after)) || free+=(0); continue; fi
-    lease_field_to v1 "$d" load
-    if [[ -n $over && $v1 != 1 ]] && ((n <= slots)); then continue; fi
-    lease_field_to e "$d" expect
-    lease_field_to s "$d" started
-    lease_field_to w "$d" worktree
-    src=""
-    [[ $e =~ ^[0-9]+$ ]] || { lease_usual_to e "$kind" "$d" && src=" by recent checks"; }
-    [[ $s =~ ^[0-9]+$ ]] || s=$now
-    if [[ $e =~ ^[0-9]+$ ]]; then
-      left=$((10#$e * slow / 100 - (now - s)))
-      # Past its slowed usual time, its time left is unknown, not none: one that has run T
-      # counts the longer of 60 s and T/2 more (RISA-1824).
-      if ((left <= 0)); then
-        left=$(((now - s) / 2))
-        ((left >= 60)) || left=60
-      fi
-      free+=("$left")
-      v1=$(fmt_secs "$e") v2=$(fmt_secs "$left")
-      if ((now - s > 10#$e)); then
-        held+="; lease $n, $w (over its usual $v1$src, $v2 left at this load)"
-      else
-        held+="; lease $n, $w ($v2 left of its usual $v1$src)"
-      fi
-    else
-      known="" free+=(0)
-      held+="; lease $n, $w (usual time unknown)"
-    fi
-  done
-  mine=${lease_waiting_key:-0}
-  lease_now_ns_to ns
-  for d in "$dir"/.waiting/*/; do
-    d=${d%/}
-    [[ -f $d/name && $d != "$lease_waiting" ]] || continue
-    lease_field_to e "$d" expect
-    if lease_waiter_ahead "$kind" "$d"; then
-      lease_key_to k "$d"
-      lease_rank_to rank "$kind" "$k" "$e" "$ns" # by its own record, as the queue goes
-      src=""
-      [[ $e =~ ^[0-9]+$ ]] || { lease_usual_to e "$kind" "$d" && src=" by recent checks"; } || known=""
-      queue+=("$rank $k ${e:-0}")
-      lease_field_to w "$d" worktree
-      ahead+=", $w"
-      [[ ! $e =~ ^[0-9]+$ ]] || ahead+=" (usual $(fmt_secs "$e")$src)"
-    else
-      lease_field_to v1 "$d" priority
-      lease_field_to v2 "$d" taking
-      if [[ $v2 != 1 ]] && lease_alive "$d" "$kind"; then
-        behind=$((behind + 1))
-        if [[ $v1 != 1 ]] && ! lease_priority; then
-          lease_key_to k "$d"
-          if [[ -n $k ]] && ((k < mine)); then passed=$((passed + 1)); fi
-        fi
-      fi
-    fi
-  done
-  if [[ -n $known ]]; then
-    while read -r _ _ e; do
-      [[ -n ${e:-} ]] || continue
-      best=0
-      for i in "${!free[@]}"; do if ((free[i] < free[best])); then best=$i; fi; done
-      free[best]=$((free[best] + e * slow / 100))
-    done < <(printf '%s\n' ${queue[@]+"${queue[@]}"} | sort -k1,1n -k2,2n)
-    wait=${free[0]:-0}
-    for i in "${free[@]}"; do if ((i < wait)); then wait=$i; fi; done
-    lease_behind_wait=$wait
-    ((slow == 100)) || note=", usual times at $((slow / 100)).$(printf '%02d' $((slow % 100)))x for the 1-minute load $((l1 / 100)).$(printf '%02d' $((l1 % 100))) on $c cores"
-  fi
-  printf 'Waiting behind %s' "${held:+${held#; }}"
-  [[ -n $held ]] || printf 'no holder'
-  [[ -z $ahead ]] || printf '; then %d waiter(s) ahead: %s' "${#queue[@]}" "${ahead#, }"
-  ((passed == 0)) || printf '; ahead of %d longer waiter(s) queued before it (shortest expected first)' "$passed"
-  printf '; place %d of %d in the queue' "$((${#queue[@]} + 1))" "$((${#queue[@]} + 1 + behind))"
-  if [[ -n $known ]]; then
-    printf '. Expected wait: about %s%s.\n' "$(fmt_secs "$wait")" "${note:+ (${note#, })}"
-  else
-    printf '. Expected wait: unknown (a holder or a waiter ahead records no usual time).\n'
-  fi
+  v=$(lease_node behind "$2" "${args[@]}") || v=""
+  [[ ! $v =~ ^[0-9]+$ ]] || lease_behind_wait=$v
 }
 # lease_group_lease KIND → a live lease of KIND this take's group (lease_group)
 # holds, as its directory; nothing (and false) when none does (RISA-1784). One
@@ -1687,44 +1518,6 @@ lease_other_unlock() {
   lease_group_other=""
 }
 
-# lease_mine KIND WORKTREE → the live holders and waiters of KIND that are
-# WORKTREE's, one lease_line each (nothing when there are none).
-lease_mine_to() {
-  local _ldir _ld _lw _ll _lout=""
-  lease_dir_to _ldir "$2"
-  for _ld in "$_ldir"/*/ "$_ldir"/.waiting/*/ "$_ldir"/.unleased/*/; do
-    _ld=${_ld%/}
-    [[ -d $_ld && -f $_ld/name ]] || continue
-    if ! lease_live "$_ld" "$2"; then
-      [[ $_ld != */.waiting/* && $_ld != */.unleased/* ]] || rm -rf "$_ld" # a waiter or lease-less check that was killed
-      continue
-    fi
-    lease_field_to _lw "$_ld" worktree
-    [[ $_lw == "$3" ]] || continue
-    lease_line_to _ll "$_ld"
-    _lout+=${_lout:+$'\n'}"  $_ll"
-  done
-  printf -v "$1" '%s' "$_lout"
-}
-
-# lease_mine_from KIND WORKTREE → the smallest result-log offset (from) recorded
-# by WORKTREE's live leases of KIND and lease-less checks (not its waiters), or
-# nothing when none records one (a lease taken before leases recorded it).
-lease_mine_from_to() {
-  local _ldir _ld _lf _lw _lmin=""
-  lease_dir_to _ldir "$2"
-  for _ld in "$_ldir"/*/ "$_ldir"/.unleased/*/; do
-    _ld=${_ld%/}
-    [[ -f $_ld/name ]] && lease_live "$_ld" "$2" || continue # a killed holder's lease a joiner still runs counts (RISA-1784)
-    lease_field_to _lw "$_ld" worktree
-    [[ $_lw == "$3" ]] || continue
-    lease_field_to _lf "$_ld" from
-    [[ $_lf =~ ^[0-9]+$ ]] || continue
-    [[ -n $_lmin ]] && ((_lmin <= _lf)) || _lmin=$_lf
-  done
-  printf -v "$1" '%s' "$_lmin"
-}
-
 # lease_result_log KIND → the file a finished run of KIND records its result in:
 # the check log (check-run.sh) for check, the run log (commands/browser.sh) for browser,
 # nothing for any other kind.
@@ -1736,109 +1529,12 @@ lease_result_log_to() {
   esac
 }
 
-# lease_bytes FILE → its size in bytes, or 0.
+# lease_bytes_to OUT FILE → its size in bytes, or 0.
 lease_bytes_to() {
   local _lb=0
   [[ ! -f $2 ]] || _lb=$(wc -c < "$2") || _lb=0
   printf -v "$1" '%d' "$((_lb))"
 }
-lease_bytes() {
-  local v
-  lease_bytes_to v "$1"
-  echo "$v"
-}
-
-# lease_results KIND WORKTREE LOG FROM → the results of WORKTREE's runs of KIND
-# that LOG gained past byte FROM (all of it if it's shorter now), each as its
-# outcome and then its line; FROM "last" gives the last one recorded at all.
-lease_results() {
-  local kind=$1 wt=$2 log=$3 from=$4 lines size
-  [[ -f $log ]] || return 0
-  lease_bytes_to size "$log"
-  if [[ $from == last ]]; then lines=$(tail -n 2000 "$log")
-  elif ((size < from)); then lines=$(cat "$log")
-  else lines=$(tail -c +"$((from + 1))" "$log"); fi
-  case $kind in
-    check)
-      lines=$(awk -F '\t' -v wt="$wt" -v m="$(basename "$main")" '$2 == wt || (wt == "main" && $2 == m)' <<< "$lines")
-      [[ $from == last ]] && lines=$(tail -n 1 <<< "$lines")
-      [[ -n $lines ]] || return 0
-      awk -F '\t' '{
-        if ($9 == 0) o = "passed"
-        else if ($9 == 124) o = "stopped at its " ($16 == "" ? "limit" : $16) " (a hang)"
-        else if ($9 == 125) o = "a time breach (its tests passed)"
-        else o = "failed (exit " $9 ")"
-        o = o ": the " $4 " check \"" $5 "\", " $6 " s, started " $1
-        if ($13 != "") o = o "; step " $13
-        if ($14 != "") o = o "; failed: " $14
-        if ($15 != "") o = o "; flaky: " $15
-        line = $0; gsub(/\t/, " | ", line)
-        print "  " o; print "    " line
-      }' <<< "$lines"
-      ;;
-    browser)
-      lines=$(grep -F '"kind":"browser"' <<< "$lines" | grep -F "\"worktree\":\"$wt\"")
-      [[ $from == last ]] && lines=$(tail -n 1 <<< "$lines")
-      [[ -n $lines ]] || return 0
-      while IFS= read -r line; do
-        printf '  %s: %s\n    %s\n' "$(sed -n 's/.*"check":"\([^"]*\)".*/\1/p' <<< "$line")" \
-          "$(sed -n 's/.*"result":"\([^"]*\)".*/\1/p' <<< "$line")" "$line"
-      done <<< "$lines"
-      ;;
-  esac
-}
-
-# lease_wait KIND WORKTREE TIMEOUT → return once no live holder or waiter of
-# KIND is WORKTREE's (0), or 75 after TIMEOUT seconds while one still is.
-# For check and browser, a wait that saw the run and outlived it prints the
-# results the run recorded since its lease was taken (the lease's from; since
-# the wait began when no lease records one), so a wait begun or restarted
-# mid-suite still sees the suite's earlier checks (RISA-1042), and the turn it
-# wakes has something to act on; or says none was recorded and returns 1: the
-# run died before recording one, so rerun it (RISA-1034). A browser wait whose
-# results hold a failure (fail, timeout) returns 1 too. With no run to wait
-# for, it prints the last result recorded, if any, and returns 0.
-lease_wait() {
-  local kind=$1 wt=$2 timeout=$3 poll waited=0 mine announced="" log from=0 leased="" results t0
-  lease_poll_to poll "$kind" # (waited: wall milliseconds since t0, lease_poll_sleep)
-  lease_start_ms
-  lease_result_log_to log "$kind"
-  [[ -z $log ]] || lease_bytes_to from "$log"
-  while :; do
-    lease_ps_clear
-    lease_mine_to mine "$kind" "$wt"
-    if [[ -z $mine ]]; then
-      if [[ -z $announced ]]; then
-        echo "$wt holds no $kind lease."
-        [[ -z $log ]] || results=$(lease_results "$kind" "$wt" "$log" last)
-        [[ -z ${results:-} ]] || printf '%s\n%s\n' "Its last $kind result, in $log:" "$results"
-        return 0
-      fi
-      echo "$wt's $kind is done (waited $(fmt_secs $((waited / 1000))))."
-      [[ -n $log ]] || return 0
-      results=$(lease_results "$kind" "$wt" "$log" "${leased:-$from}")
-      if [[ -z $results ]]; then
-        echo "the $kind ended with no result recorded: rerun it" >&2
-        return 1
-      fi
-      printf '%s\n%s\n' "Its result, in $log:" "$results"
-      if [[ $kind == browser ]] && grep -Eq '^  [^ ].*: (fail|timeout)$' <<< "$results"; then return 1; fi
-      return 0
-    fi
-    [[ -n $leased || -z $log ]] || lease_mine_from_to leased "$kind" "$wt"
-    # Each heading goes out with its holders in one write, so a reader never
-    # sees the heading without them (RISA-1026).
-    if [[ -z $announced ]]; then
-      printf '%s\n%s\n' "Waiting (up to $(fmt_secs "$timeout")) for $wt's $kind:" "$mine"
-      announced=1
-    fi
-    if ! lease_poll_sleep "$poll" $((timeout * 1000)) "$t0"; then
-      printf '%s\n%s\n' "Gave up after $(fmt_secs $((waited / 1000))): $wt's $kind is still running:" "$mine" >&2
-      return 75
-    fi
-  done
-}
-
 # lease_take KIND LABEL [WAIT] → hold a lease of KIND, waiting while all are
 # taken (up to WAIT seconds, else the kind's default). Returns 75 on giving up.
 # The caller releases it (lease_release, from an EXIT trap). Waiters take in
@@ -2057,9 +1753,7 @@ lease_take() {
       else
         echo "All $slots $kind leases are taken; waiting (up to $(fmt_secs "$wait_max")):" >&2
       fi
-      lease_list "$kind" >&2
-      lease_list_old "$kind" >&2
-      lease_behind "$kind" >&2
+      lease_behind first "$kind"
       announced=1 lease_queued=1
       # A long wait re-estimates itself (RISA-3508): first past the estimate
       # plus a grace (60 s, at most the period), then every period.
@@ -2088,14 +1782,13 @@ lease_take() {
       v=unknown
       [[ -z $est ]] || v="about $(fmt_secs "$est")"
       echo "Still waiting after $(fmt_secs $((waited / 1000))) (the last estimate: $v):" >&2
-      lease_list "$kind" >&2
-      lease_behind "$kind" >&2
+      lease_behind again "$kind"
       est=$lease_behind_wait
       reest_at=$((waited + reest * 1000))
     fi
     if ((waited >= wait_max * 1000)); then
       echo "Gave up after $(fmt_secs $((waited / 1000))) waiting for a $kind lease (the limit: --wait, else $(lease_var "$kind" WAIT)). Holders:" >&2
-      lease_list "$kind" >&2
+      lease_behind end "$kind"
       lease_waiting_clear
       return 75
     fi
@@ -2144,7 +1837,7 @@ lease_wait_beat() {
 
 # lease_unleased_mark KIND LABEL [WHY] → a lease-less take's record (RISA-2949): a
 # holder's name file in <dir>/.unleased/<pid>/, with the result log's size as
-# its from, for `lease wait` (lease_mine, lease_mine_from); lease_release clears it.
+# its from, for `lease wait` (queueing/wait-for.ts); lease_release clears it.
 # WHY (default "no lease: no test files") follows the label in the holder line.
 lease_unleased=""
 lease_unleased_mark() {
@@ -2245,7 +1938,7 @@ lease_usage() { sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
 lease_main() {
   set -euo pipefail
-  local cmd=${1:-help} kind="" wait="" label="" pid="" watch="" num="" child="" rc worktree="" timeout=160
+  local cmd=${1:-help} kind="" wait="" label="" pid="" watch="" num="" child="" rc worktree="" timeout=160 t0
   (($#)) && shift
   case $cmd in
     take | release | give | run | hold | wait)
@@ -2323,7 +2016,7 @@ lease_main() {
       lease_take "$kind" "${label:-$*}" "$wait" || exit
       unset RISA_LEASE_PRIORITY RISA_LEASE_EXPECT RISA_LEASE_NO_TESTS # the command's own leases take no priority, nor its time, nor its no-tests pass
       # A check's load gate passes one expected under the short take's bound with no
-      # durations table (load-gate.ts, RISA-3322): the bound, read here alone.
+      # durations table (checks/check-gate.ts, RISA-3322): the bound, read here alone.
       if [[ $kind == check ]]; then lease_short_max_to short_max; export RISA_LOAD_CHECK_SHORT=$short_max; fi
       # A take that queued: its command (check-run.sh) skips the load gate (RISA-2611).
       if [[ -n ${lease_queued:-} ]]; then export RISA_LEASE_QUEUED=1; else unset RISA_LEASE_QUEUED; fi
@@ -2357,17 +2050,18 @@ lease_main() {
       done
       ;;
     holders)
-      ts_node "$loops_lib_dir/queueing/lease.ts" holders --root "${RISA_LEASE_ROOT:-$loops/.lease}" \
-        --kinds "$loops_lib_dir/checks/lease-kinds.json" "$@" || {
-        rc=$?
-        ((rc != ts_node_old)) || old_node_line
-        exit "$rc"
-      }
+      lease_node holders "$@" || exit
       ;;
     wait)
       (($# == 0)) || die "lease wait: unexpected $1"
       [[ -n $worktree ]] || lease_here_to worktree
-      lease_wait "$kind" "$worktree" "$timeout" || exit
+      lease_start_ms
+      # In the background, so that a TERM or an INT ends the wait's Node with this shell.
+      trap '[[ -n $child ]] && lease_kill_tree "$child"; exit 143' TERM
+      trap '[[ -n $child ]] && lease_kill_tree "$child"; exit 130' INT
+      lease_node wait "$kind" --worktree "$worktree" --timeout "$timeout" --since "$t0" &
+      child=$!
+      wait "$child" || exit
       ;;
     help | -h | --help) lease_usage ;;
     *) lease_usage >&2; exit 64 ;;

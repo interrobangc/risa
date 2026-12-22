@@ -1,0 +1,16 @@
+{
+  "door": "loops/providers/door.ts",
+  "imports": ["config"],
+  "exports": ["Refusal", "adapterFor"],
+  "temporary": {
+    "recordFields": "Part 4: the finding of a launch is the adapters'",
+    "launchFiles": "Part 4: the finding of a launch is the adapters'",
+    "codexAsideFile": "Part 5: a session's turns are read through the door",
+    "codexAsideSession": "Part 5: a session's turns are read through the door",
+    "codexDraftFile": "Part 5: a session's turns are read through the door",
+    "codexTurnsFile": "Part 5: a session's turns are read through the door",
+    "codexTurnsSession": "Part 5: a session's turns are read through the door",
+    "codexLogs": "Part 5: a session's usage is read through the door",
+    "parseCodexLog": "Part 5: a session's usage is read through the door"
+  }
+}

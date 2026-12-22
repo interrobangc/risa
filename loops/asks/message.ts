@@ -177,10 +177,8 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, watch } from "node
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
-import { StoreError } from "../../backlog/inbox-store-read.ts";
-import { findStoreRepo, storeFor, storeProjects } from "../../backlog/inbox-store-write.ts";
-import { backlogText } from "../../backlog/backlog-home.ts";
-import { parseRegistry } from "../../backlog/registry.ts";
+import "../config/config-or-exit.ts";
+import { StoreError, findStoreRepo, readBacklog, storeFor, storeProjects } from "../../backlog/door.ts";
 import { age, tenderLive } from "./asks.ts";
 import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, toolCmd } from "../config/config.ts";
 import { HOMES_FILE, INBOX_HOME, homesOf, machineName } from "../fleet/home.ts";
@@ -224,12 +222,12 @@ import { nextPassSec, pickupPass, watcherLive } from "./message-pickup.ts";
 import { drain, entries, outboxDir, publishKey, put } from "./outbox.ts";
 import type { DrainResult } from "./outbox.ts";
 import { repoPeers, storeNameOf } from "../fleet/peers.ts";
+import { processProbe } from "../shared/processes.ts";
 import {
   SESSION_NAME_RULE,
   liveState,
   recordLive,
   isSessionName,
-  processProbe,
   readRecord,
   readRecordStrict,
   readRecords,
@@ -605,9 +603,11 @@ export function addressFacts(main: string, own: boolean, env: Env) {
   };
   const topics = () => {
     const { config } = loadConfig({ path: configIn(main) ?? join(main, CONFIG_NAME), env });
-    const text = backlogText(config, main, { env });
-    const reg = text === null ? null : parseRegistry(text);
-    return new Set<string>(reg?.format === "new" ? reg.rows.map((r: { topic: string }) => r.topic) : []);
+    return new Set<string>(
+      readBacklog(config, main, { env })
+        .topics()
+        .map((r) => r.topic),
+    );
   };
   return { live, topics, ended, idle };
 }

@@ -28,7 +28,7 @@ import {
 } from "./messages.ts";
 import { pickupPass } from "./message-pickup.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
-import { processOf } from "../sessions/sessions.ts";
+import { processOf } from "../shared/processes.ts";
 import { readUnreadMail } from "../sessions/watch.ts";
 import { HubDown, HubOld } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";

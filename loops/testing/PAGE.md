@@ -15,13 +15,19 @@ The `ci:` wait condition, as a check command: reading a CI run's result is evide
 
 ## Receiving from queueing
 
-What queueing must never know about a test or a check (`loops/queueing/PAGE.md`, RISA-4798). Not here yet; each arrives as queueing lets go of it:
+What queueing must never know about a test or a check (`loops/queueing/PAGE.md`, RISA-4798). Each arrives as queueing lets go of it.
 
-- What a run recorded for a worktree, and a hold's usual seconds, as commands queueing runs: reading the result logs is testing's.
-- The small-check rule and the durations table it reads, so that a caller of the load gate hands in "small" and "expected".
-- The test workers' share of the machine.
-- A check's own gate: when it asks the load gate, and what it records of the wait.
-- The declaration of the kinds `check` and `browser`: their slots, waiting times and usual holds, in a data file beside its code.
+Arrived:
+
+- What a run recorded for a worktree, and a hold's usual seconds, as commands queueing runs: reading the result logs is testing's (`loops/checks/lease-results.ts`, rebuilt from the shell's `lease_results` and `lease_usual_to`).
+- The declaration of the kinds `check` and `browser` (`loops/checks/lease-kinds.json`), in part: their folders, slots and commands.
+- The small-check rule and the durations table it reads (`loops/checks/test-table.ts`, moved), so that a caller of the load gate hands in "small" and "expected".
+- A check's own gate: when it asks the load gate, and what it records of the wait (`loops/checks/check-gate.sh`, moved; `loops/checks/check-gate.ts` works out "small" and "expected").
+- The test workers' share of the machine (`loops/checks/worker-share.ts`, moved).
+
+Not here yet:
+
+- The rest of that declaration: the kinds' waiting times and usual holds.
 
 ## Receiving from backlog
 

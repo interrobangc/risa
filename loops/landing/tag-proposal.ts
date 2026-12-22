@@ -80,8 +80,8 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { dirname, join } from "node:path";
-import { archiveText, backlogText } from "../../backlog/backlog-home.ts";
-import { parse } from "../../backlog/format.ts";
+import "../config/config-or-exit.ts";
+import { readBacklog } from "../../backlog/door.ts";
 import {
   type Ask,
   decidedForYou,
@@ -233,9 +233,8 @@ export function tagHere(env: NodeJS.ProcessEnv = process.env) {
 
 /** The project's backlog items, the archive's too, as `risa ship` reads them. */
 export function backlogItems(config: Record<string, any>, main: string): BacklogItem[] {
-  return [backlogText(config, main), archiveText(config, main)].flatMap((t) =>
-    t === null ? [] : parse(t, { lenient: true }).items,
-  );
+  const read = readBacklog(config, main, { archived: true });
+  return [...read.items(), ...read.archivedItems()];
 }
 
 /**

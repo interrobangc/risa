@@ -57,23 +57,20 @@ import { describeRun, isTopicRun, outstandingRuns } from "../../ci/outstanding.m
 import { collectFacts, parentOf } from "./inventory-facts.ts";
 import { landedWithCode } from "../landing/finish.ts";
 import { landedTopics } from "../landing/landed.ts";
+import { type CwdsRead, cwdsOf, processTable, unreadName } from "../shared/processes.ts";
 import {
   claudeName,
   claudePids,
-  type CwdsRead,
-  cwdsOf,
   isHeadless,
   liveIn,
   liveState,
   passProbe,
-  processTable,
   isSessionName,
   readPending,
   readRecord,
   readRecordStrict,
   readRecords,
   recordLive,
-  unreadName,
   writeRecord,
 } from "../sessions/sessions.ts";
 import {

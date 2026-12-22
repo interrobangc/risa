@@ -1,0 +1,35 @@
+// Which programs there are: the files directly in adapters/ named `<id>.ts`. No list names them,
+// so a new program is one new file. Each is loaded when first asked for, with require(): others
+// require modules that import the door, so nothing here may await.
+import { readdirSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { CLAUDE } from "../config/host.ts";
+import type { Adapter } from "./adapter.ts";
+
+const ADAPTERS = join(dirname(fileURLToPath(import.meta.url)), "adapters");
+const require = createRequire(import.meta.url);
+
+let ids: string[] | undefined;
+const loaded = new Map<string, Adapter>();
+
+/** The programs' ids, sorted. */
+const adapterIds = (): string[] =>
+  (ids ??= readdirSync(ADAPTERS)
+    .map((f: string) => /^([a-z][a-z0-9-]*)\.ts$/.exec(f)?.[1])
+    .filter((id: string | undefined): id is string => id !== undefined)
+    .sort());
+
+/** The adapter of a program's id or of a record (by its `cli`; one that names none is Claude's). An unknown id throws, named. */
+export function adapterFor(of: { cli?: unknown } | string | null | undefined): Adapter {
+  const id = String((typeof of === "string" ? of : of?.cli) || CLAUDE);
+  const known = loaded.get(id);
+  if (known) return known;
+  if (!adapterIds().includes(id))
+    throw new Error(`no agent program "${id}" (there are: ${adapterIds().join(", ")})`);
+  const { adapter } = require(join(ADAPTERS, `${id}.ts`)) as { adapter: Adapter };
+  if (adapter?.id !== id) throw new Error(`adapters/${id}.ts exports no adapter of the id "${id}"`);
+  loaded.set(id, adapter);
+  return adapter;
+}

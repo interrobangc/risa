@@ -12,7 +12,7 @@ import { clearLaneAccounts, laneAccountStep, unpinFolders } from "./config/accou
 import { handOffLine } from "./sessions/handoff-line.ts";
 import { hookDecision, swapNotice } from "./sessions/context.ts";
 import { claudeChoiceFor } from "./config/host.ts";
-import { processOf } from "./sessions/sessions.ts";
+import { processOf } from "./shared/processes.ts";
 import { childEnv } from "./test-support/test-env.mjs";
 
 const NOW = Date.parse("2026-03-04T12:00:00Z");

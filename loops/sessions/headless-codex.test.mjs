@@ -19,7 +19,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
-import { codexPreface } from "./agent-cli.ts";
+import { LONG_RUN_TURN_LINE } from "./agent-cli.ts";
 import { heartbeatDirOf, recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
 import { liveState } from "./sessions.ts";
 import { standIn } from "../test-support/stand-in.ts";
@@ -129,9 +129,9 @@ const groupAlive = (pid) => {
   try {
     process.kill(-pid, 0);
     return true;
-  } catch {
-    // fallback: no such group: every process of it is gone
-    return false;
+  } catch (e) {
+    // No such group: every process of it is gone. EPERM is a killed one still exiting, which ps lists for a moment more.
+    return /** @type {NodeJS.ErrnoException} */ (e).code === "EPERM";
   }
 };
 const ended = async (pid) => {
@@ -257,7 +257,8 @@ describe("session.sh --headless --cli codex", () => {
     );
     // The first turn's prompt, led by the Codex preface.
     const text = sent("turn/start")[0]?.params.input[0].text;
-    expect(text.startsWith(codexPreface("long"))).toBe(true);
+    expect(text.startsWith("You are running on the Codex CLI")).toBe(true);
+    expect(text).toContain(LONG_RUN_TURN_LINE);
     expect(text.endsWith("a prompt")).toBe(true);
   });
 

@@ -3,7 +3,7 @@
 # append one tab-separated line to the check log, pass or fail, then exit with
 # COMMAND's status. prd.sh check runs it inside the check lease, so the seconds
 # leave out the wait for a lease. COMMAND (check-hook.sh) waits while the machine
-# is busy (the load gate: lib.sh's check_gate, load_gate_wait, at most
+# is busy (the load gate: checks/check-gate.sh's check_gate, load_gate_wait, at most
 # RISA_LOAD_WAIT, 600 s, less once the load isn't falling (RISA_LOAD_TREND), then
 # it goes ahead and says so) after its static step and before its tests
 # (RISA-3445), so a static failure ends the check without a wait: this script
@@ -134,6 +134,8 @@ set -uo pipefail
 here=$(dirname "${BASH_SOURCE[0]}")
 # shellcheck source=shared/lib.sh
 source "$here/shared/lib.sh"
+# shellcheck source=checks/check-gate.sh
+source "$here/checks/check-gate.sh"
 
 mode=${1:?mode}; why=${2:-}; shift 2
 [[ ${1:-} == -- ]] && shift
@@ -200,7 +202,7 @@ worked() {
 # Quick and slice checks are short: they wait only above the light limit (load-gate.ts's
 # LIGHT_BUSY_PER_CORE times the cores; RISA-3331).
 # A check whose test files' ci/test-times.json seconds are small doesn't wait
-# at all (load-gate.ts, RISA_LOAD_CHECK_LIST; RISA-2714), nor, with no table, one
+# at all (check-gate.ts, RISA_LOAD_CHECK_LIST; RISA-2714), nor, with no table, one
 # expected to be short (RISA_LOAD_CHECK_EXPECT under lease.sh's RISA_LOAD_CHECK_SHORT; RISA-3322).
 # The gate itself waits in COMMAND, after its static step (RISA-3445; check_gate).
 unset RISA_CHECK_GATE RISA_CHECK_GATE_LIST
@@ -212,7 +214,7 @@ if [[ -n ${RISA_CHECK_GATE:-} && -n ${RISA_CHECK_FILES_LIST:-} && -f $RISA_CHECK
 fi
 unset RISA_LEASE_QUEUED RISA_CHECK_GATE_START
 # The gate as the check starts: under the limit here, the gate after the static step
-# doesn't wait, whatever the load climbed to meanwhile (lib.sh's check_gate, RISA-2714).
+# doesn't wait, whatever the load climbed to meanwhile (checks/check-gate.sh's check_gate, RISA-2714).
 [[ -z ${RISA_CHECK_GATE:-} ]] || export RISA_CHECK_GATE_START="$(check_gate_start)"
 load_waited=0 load_gated="" end5="" end1="" end_rising="" load_on=""
 start=$(date -u +%Y-%m-%dT%H:%M:%SZ); l0=$(load5)

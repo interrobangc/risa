@@ -1,11 +1,11 @@
-// Codex's own limits (codex-log.ts limitsOf) read from a fictional log, and written as a
+// Codex's own limits (log.ts limitsOf) read from a fictional log, and written as a
 // usage reading under Codex's account (usage.ts writeCodexReading). Every log is made up.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { limitsOf } from "./codex-log.ts";
-import { codexAccount, readUsage, writeCodexReading } from "./usage.ts";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { limitsOf } from "./log.ts";
+import { codexAccount, readUsage, writeCodexReading } from "../../cost/usage.ts";
+import { testTempDir } from "../../test-support/test-temp.mjs";
 
 const jsonl = (rows) => rows.map((r) => JSON.stringify(r)).join("\n") + "\n";
 const win = (percent, minutes, resetsAt) => ({

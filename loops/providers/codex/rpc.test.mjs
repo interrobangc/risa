@@ -1,10 +1,10 @@
-// codex-rpc.ts against the fake app-server (loops/test-support/fake-codex-app-server.ts) as `codex` on PATH.
+// rpc.ts against the fake app-server (loops/test-support/fake-codex-app-server.ts) as `codex` on PATH.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
-import { RPC_FAULT, connect } from "./codex-rpc.ts";
+import { spawnGroup, testTempDir } from "../../test-support/test-temp.mjs";
+import { codexShim, fakeRecord } from "../../test-support/fake-codex-app-server.ts";
+import { RPC_FAULT, connect } from "./rpc.ts";
 
 /** A fake app-server child with CUES (the script file's lines); its record file. */
 function start(cues = []) {

@@ -31,7 +31,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
-import { queueDir, unfiled } from "../../backlog/backlog-queue.ts";
+import { unfiledEntries } from "../../backlog/door.ts";
 
 import { answerAsk, awaitsAnswer, createAsk, getAsk } from "./asks.ts";
 import {
@@ -75,12 +75,11 @@ const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
 const queuedArgv = (repo: string, warn: (s: string) => void): string[][] => {
   const r = spawnSync("git", ["worktree", "list", "--porcelain"], { cwd: repo, encoding: "utf8" });
   const main = r.status === 0 ? r.stdout.split("\n")[0].replace(/^worktree /, "") : "";
-  const dir = main && queueDir(main);
-  if (!dir || !existsSync(dir)) return [];
-  return unfiled(dir).flatMap((e: { n: number; argv?: unknown; unreadable?: string }) => {
-    if (Array.isArray(e.argv)) return [e.argv as string[]];
+  if (!main) return [];
+  return unfiledEntries(main).flatMap((e) => {
+    if (e.argv) return [e.argv];
     warn(
-      `card: skipped the filing-queue entry ${join(dir, `f${e.n}.json`)}: it can't be read (${e.unreadable ?? "no argv"}); a rerun may file its part twice`,
+      `card: skipped the filing-queue entry ${e.file}: it can't be read (${e.unreadable ?? "no argv"}); a rerun may file its part twice`,
     );
     return [];
   });

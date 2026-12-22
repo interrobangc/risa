@@ -37,8 +37,8 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { listRecords, mirrorLines, putRecord } from "../store/hub-records.ts";
-import { processProbe, readRecords, recordLive } from "../sessions/sessions.ts";
-import type { ProcessState } from "../sessions/sessions.ts";
+import { readRecords, recordLive } from "../sessions/sessions.ts";
+import { processProbe, type ProcessState } from "../shared/processes.ts";
 import type { Machine } from "../config/machine.ts";
 
 /** The record's format version. */
@@ -89,7 +89,7 @@ export type MachineRecord = {
 };
 
 /**
- * The record from the tick's facts. Pure. load: the load gate (dispatch/load-gate.ts
+ * The record from the tick's facts. Pure. load: the load gate (queueing/load-gate.ts
  * readLoadGate); accounts: each account's merged reading (usage.mjs mergeReadings; null:
  * none); projects: readyAll's readings.
  */

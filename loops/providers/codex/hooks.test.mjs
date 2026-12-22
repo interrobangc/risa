@@ -1,17 +1,18 @@
-// Risa's hooks on a Codex run (codex-hooks.ts, RISA-3750): the `-c hooks=` table, the run's
+// Risa's hooks on a Codex run (hooks.ts, RISA-3750): the `-c hooks=` table, the run's
 // argv through the adapter, and Codex-shaped hook input through the guard and the
 // heartbeat. No live Codex: a fake `codex` (and `claude`) first on PATH.
 import { chmodSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { runGroup, runShort, testTempDir } from "../test-support/test-temp.mjs";
-import { childEnv } from "../test-support/test-env.mjs";
-import { codexHooks, CODEX_HOOK_EVENTS, CONTEXT_LINK } from "./codex-hooks.ts";
-import { DEFAULT_HOOK, oneShot } from "./agent-cli.ts";
-import { runHook } from "./context.ts";
+import { runGroup, runShort, testTempDir } from "../../test-support/test-temp.mjs";
+import { childEnv } from "../../test-support/test-env.mjs";
+import { codexHooks, CODEX_HOOK_EVENTS } from "./hooks.ts";
+import { adapterFor } from "../door.ts";
+import { CONTEXT_LINK, DEFAULT_HOOK, homeFolders } from "../../sessions/agent-cli.ts";
+import { runHook } from "../../sessions/context.ts";
 
-const SKEPTIC = fileURLToPath(new URL("../asks/skeptic.ts", import.meta.url));
+const SKEPTIC = fileURLToPath(new URL("../../asks/skeptic.ts", import.meta.url));
 const PID = 99_999_998;
 
 /** Codex 0.177.4's tool-hook input (its pre-tool-use.command.input schema): Claude's fields and a few of its own. */
@@ -42,7 +43,11 @@ function commandsOf(args, event) {
 
 describe("codexHooks", () => {
   it("gives the five events, each running context-link.sh with the hook, Stop's commands after, with the trust bypass", () => {
-    const { args } = codexHooks({ hook: "/r/loops/sessions/context.ts", stop: ["node /r/handoff.ts"] });
+    const { args } = codexHooks({
+      hook: "/r/loops/sessions/context.ts",
+      link: CONTEXT_LINK,
+      stop: ["node /r/handoff.ts"],
+    });
     expect(args).toContain("--dangerously-bypass-hook-trust");
     const link = `sh ${CONTEXT_LINK} /r/loops/sessions/context.ts hook`;
     for (const event of ["PreToolUse", "PostToolUse", "SubagentStop", "UserPromptSubmit"])
@@ -99,14 +104,17 @@ describe("a one-shot run's hooks", () => {
 
   it("a Codex oneShot (a job's) writes nothing beside its last message: no file the job list would read", () => {
     const jobs = testTempDir("codex-hooks-jobs-");
-    oneShot({
-      cli: "codex",
+    adapterFor("codex").oneShot({
       model: "gpt-test",
       prompt: "Do it.",
       cwd: jobs,
       sandbox: "workspace-write",
       lastMessage: join(jobs, "a1.last.md"),
-      env: { HOME: jobs },
+      homeFolders: homeFolders({ HOME: jobs }),
+      turnLine: "",
+      permissionMode: "auto",
+      hook: DEFAULT_HOOK,
+      hookLink: CONTEXT_LINK,
     });
     expect(readdirSync(jobs)).toEqual([]);
   });
@@ -120,14 +128,16 @@ describe("a one-shot run's hooks", () => {
   it("a Claude oneShot (a job's line) is today's", () => {
     const dir = testTempDir("codex-hooks-claude-");
     const lastMessage = join(dir, "last");
-    const argv = oneShot({
-      cli: "claude",
+    const argv = adapterFor("claude").oneShot({
       prompt: "Do it.",
       cwd: dir,
       sandbox: "workspace-write",
       lastMessage,
       env: { HOME: dir },
-      machine: { repos: [], sessions: { permissionMode: "auto" } },
+      turnLine: "",
+      permissionMode: "auto",
+      hook: DEFAULT_HOOK,
+      hookLink: CONTEXT_LINK,
     });
     expect(argv).toEqual(["claude", "-p", "--permission-mode", "auto", "Do it."]);
   });
@@ -152,7 +162,7 @@ describe("Codex hook input", () => {
       join(sessions, "job-a1.json"),
       JSON.stringify({ pid: PID, started: new Date().toISOString() }),
     );
-    const [command] = commandsOf(codexHooks({ hook: DEFAULT_HOOK }).args, "PostToolUse");
+    const [command] = commandsOf(codexHooks({ hook: DEFAULT_HOOK, link: CONTEXT_LINK }).args, "PostToolUse");
     const input = codexInput("PostToolUse", "ls", { cwd: join(loops, "topic"), tool_response: "ok" });
     const r = runGroup("sh", ["-c", command], {
       input: JSON.stringify(input),

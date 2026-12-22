@@ -37,7 +37,8 @@ import {
 import { markSettingsFile, withInboxHook } from "./headless.ts";
 import { toolCmd } from "../config/config.ts";
 import { handOffLine } from "./handoff-line.ts";
-import { processOf, recordLive, retakeRecord } from "./sessions.ts";
+import { processOf } from "../shared/processes.ts";
+import { recordLive, retakeRecord } from "./sessions.ts";
 import { label, personaFor } from "../prompts/flavor.ts";
 import { childEnv, hermeticEnv } from "../test-support/test-env.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";

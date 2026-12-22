@@ -23,6 +23,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { jobFolder, readRecord } from "../jobs/door.ts";
 import type { Jobs } from "../jobs/door.ts";
@@ -130,9 +131,6 @@ export const signal = (pid: number, sig: NodeJS.Signals) => {
   }
 };
 
-/** The backlog queue's folder in a main checkout's `.loops`: matches backlog-queue.ts queueDir. */
-const BACKLOG_QUEUE = ".backlog-queue";
-
 /**
  * The folders JOB's sandboxed run writes outside its cwd, read from the job's cwd: for a
  * planner the main checkout's `.loops` (its asks and plan worktree) and `.git` (it commits
@@ -154,13 +152,16 @@ const writableFor = (job: AgentJob) => {
     return [];
   }
   const loops = join(main, ".loops");
-  return job.role === "planner"
-    ? [loops, join(main, ".git")]
-    : [join(loops, ".lander"), join(loops, BACKLOG_QUEUE)];
+  if (job.role === "planner") return [loops, join(main, ".git")];
+  // Loaded here: `risa job` starts through this module where no backlog/ is beside loops/.
+  const { queueFolder }: typeof import("../../backlog/door.ts") = createRequire(import.meta.url)(
+    "../../backlog/door.ts",
+  );
+  return [join(loops, ".lander"), queueFolder(main)];
 };
 
 /**
- * `codex-run`: job ID's prompt as a one-shot run of its role's CLI (agent-cli.ts oneShot),
+ * `codex-run`: job ID's prompt as a one-shot run of its role's CLI (its adapter's oneShot),
  * this process's child in a process group of its own, then its result (codexResult), a
  * failed one with the end of the child's stderr, which also goes on to this step's. A stop
  * signal goes on to the whole group (KILL after CHILD_KILL_MS), so this process always
@@ -187,8 +188,10 @@ async function codexRun(id: string, env: Env = process.env): Promise<number> {
     // Only here: the Stop hook and the context watch load this module for its words alone, and the
     // prompt's module imports it.
     const { agentPrompt } = await import("./agent-job-prompt.ts");
-    const { agentFor, homeFolders, oneShot } = await import("./agent-cli.ts");
-    const { loadMachineConfig } = await import("../config/machine.ts");
+    const { CONTEXT_LINK, DEFAULT_HOOK, ONE_SHOT_TURN_LINE, agentFor, homeFolders } =
+      await import("./agent-cli.ts");
+    const { loadMachineConfig, permissionModeOf } = await import("../config/machine.ts");
+    const { adapterFor } = await import("../providers/door.ts");
     const machine = loadMachineConfig({ env });
     const lastMessage = lastMessagePath(jobs, id);
     rmSync(lastMessage, { force: true });
@@ -198,15 +201,21 @@ async function codexRun(id: string, env: Env = process.env): Promise<number> {
     // Nor the main checkout's folders, as a backlog queue no add has made yet.
     const writable = writableFor(job);
     for (const dir of writable) mkdirSync(dir, { recursive: true });
-    const [cmd, ...args] = oneShot({
-      ...agentFor(job.role ?? "", machine),
+    const { cli, model, effort } = agentFor(job.role ?? "", machine);
+    const [cmd, ...args] = adapterFor(cli).oneShot({
+      model,
+      effort,
       prompt: agentPrompt(job.prompt, id),
       cwd: job.cwd,
       sandbox: "workspace-write",
       lastMessage,
+      homeFolders: homeFolders(env),
       writable,
       env,
-      machine,
+      permissionMode: permissionModeOf(machine),
+      hook: DEFAULT_HOOK,
+      hookLink: CONTEXT_LINK,
+      turnLine: ONE_SHOT_TURN_LINE,
     });
     if (stopped) return "";
     const child = spawn(cmd, args, {

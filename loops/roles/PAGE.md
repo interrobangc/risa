@@ -82,7 +82,7 @@ Kept as they are, each answer in the table under the occasion that tells them ap
 
 The prompts and the persona's code come next (RISA-4803); until then they are in `loops/prompts/` and `loops/sessions/`.
 
-**Names still written out elsewhere, on purpose:** a line that shows a person a command or makes a name from a topic it already holds (`prd-<topic>`); `rm.sh` and `rotate.sh`, shell that would pay a process start for one prefix; and `session.sh`'s hotfix conversation id and orchestrator's builder field, which are what a session's record holds, not what a role gets.
+**Names still written out elsewhere, on purpose:** a line that shows a person a command or makes a name from a topic it already holds (`prd-<topic>`); `rm.sh` and `rotate.sh`, shell that would pay a process start for one prefix; and `session.sh`'s hotfix conversation id and orchestrator's builder field, which are what a session's record holds, not what a role gets. A step a session or a job takes by its kind stays with that step: what `bye` checks, what a request needs, which folders a planner's job may write.
 
 `loops/docs/` and `loops/plugin/skills/` are this area's too. They stay where they are: sessions, the size budget and the projects' configs name those paths.
 

@@ -11,7 +11,6 @@ import * as storeRead from "./inbox-store-read.ts";
 import * as storeWrite from "./inbox-store-write.ts";
 import * as planHome from "./plan-home.ts";
 import * as queueing from "./backlog-queue.ts";
-import { send } from "../loops/asks/message.ts";
 import { configPath, inboxStore, loadConfig, planningStore } from "../loops/config/config.ts";
 import { newRun } from "./backlog-context.ts";
 import { fileWaiting } from "./backlog-filing-queue.ts";
@@ -20,11 +19,15 @@ import { withParseConfig } from "./parse-config.ts";
 import { heldHub } from "../loops/store/hub-worker.ts";
 import { listItems, listRows } from "./backlog-topics.ts";
 
+/** How the caller sends a line to a role. */
+type Send = (m: { main: string; project: string; text: string; session: string }) => string;
+
 /**
  * MAIN's registry rows, open items and blocked count; with DIGEST the digest's fields and the
  * closed ids too; with FETCH the store fetched first. A moved project whose hub is down, too
  * old or not configured throws HubDown, its message the command's line, `backlog` set. A
- * read's warnings are dropped, as the tick dropped a successful child's stderr.
+ * read's warnings are dropped, as the tick dropped a successful child's stderr. SEND carries the
+ * word of a refused entry or a drifted frozen file.
  */
 export function tickRead(
   main: string,
@@ -32,7 +35,8 @@ export function tickRead(
     digest = false,
     fetch = false,
     env = process.env,
-  }: { digest?: boolean; fetch?: boolean; env?: NodeJS.ProcessEnv } = {},
+    send,
+  }: { digest?: boolean; fetch?: boolean; env?: NodeJS.ProcessEnv; send: Send },
 ) {
   // MAIN's config, as the command run there finds it, not that of the folder the tick started in.
   const { config, path: configFile } = loadConfig({ path: configPath(env, main), env });

@@ -31,8 +31,7 @@
 import { realpathSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { StoreError } from "../../backlog/inbox-store-read.ts";
-import { storeFor as inboxStoreFor } from "../../backlog/inbox-store-write.ts";
+import { StoreError, storeFor as inboxStoreFor } from "../../backlog/door.ts";
 import {
   AskError,
   MOVE_WAIT_MS,
@@ -55,7 +54,8 @@ import { inboxStore, storeNameOf, toolCmd } from "../config/config.ts";
 import { homeOf } from "../fleet/home.ts";
 import { defaultHub, hubEnv, thisMachine } from "../store/live-backend.ts";
 import { HUB_VAR } from "../config/machine.ts";
-import { liveState, processTable, readRecords, passProbe } from "../sessions/sessions.ts";
+import { processTable } from "../shared/processes.ts";
+import { liveState, readRecords, passProbe } from "../sessions/sessions.ts";
 
 /** This release's loops folder: a script elsewhere is another release's. */
 const LOOPS = join(dirname(fileURLToPath(import.meta.url)), "..");

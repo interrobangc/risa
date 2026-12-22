@@ -68,8 +68,9 @@ import {
   signal,
 } from "./agent-job-result.ts";
 import type { AgentData, AgentJob } from "./agent-job-result.ts";
+import { processTable } from "../shared/processes.ts";
+import { START_CONFIRM_MS, pendingPid, readRecord, recordLive } from "./sessions.ts";
 import type { RoleFacts } from "../roles/door.ts";
-import { START_CONFIRM_MS, pendingPid, processTable, readRecord, recordLive } from "./sessions.ts";
 import { CLEAN_END_WAIT, OPENER_EXIT_MS, sessionsDirOf, stopSide, waitFor } from "./side-session.ts";
 
 type Env = Record<string, string | undefined>;

@@ -986,7 +986,7 @@ export function tidyAsks(
 /**
  * What `asks --tidy` retires reports on, from MAIN: doneTopics (asks.ts doneTopicsOf: the
  * registry rows flagged done and the archive's rows), settledTopics (those and the rows the
- * registry's stateOf calls idle: standing, no prd worktree, no triaged item) and landed (a
+ * backlog's topicState calls idle: standing, no prd worktree, no triaged item) and landed (a
  * commit is an ancestor of the local trunk or its origin copy). The backlog is read
  * in-process through its home with no fetch, as the bye check reads it; a missing or
  * unreadable backlog gives no topics, and a commit git can't place is not landed.
@@ -1018,17 +1018,10 @@ export async function tidyFacts(
     return seen.get(sha) === true;
   };
   try {
-    const reg = await import("../../backlog/registry.ts");
-    const { parse: parseBacklog } = await import("../../backlog/format.ts");
-    const checks = await import("../../backlog/registry-checks.ts");
-    const { backlogText, archiveText } = await import("../../backlog/backlog-home.ts");
-    const text = backlogText(config, main, { fetch: false });
-    const parsed = text === null ? null : reg.parseRegistry(text);
-    const rows = parsed?.format === "new" ? parsed.rows : [];
-    const doneTopics = doneTopicsOf(
-      rows,
-      checks.archivedRowsOf(archiveText(config, main, { fetch: false }) ?? ""),
-    );
+    const { readBacklog, topicState } = await import("../../backlog/door.ts");
+    const read = readBacklog(config, main, { fetch: false, archived: true });
+    const rows = read.topics();
+    const doneTopics = doneTopicsOf(rows, read.archivedTopics());
     const prd = config.branches.prefixes.prd;
     let worktrees = new Set<string>();
     try {
@@ -1043,12 +1036,14 @@ export async function tidyFacts(
     }
     const waiting = new Map<string, number>();
     try {
-      for (const i of parseBacklog(text ?? "", { lenient: true }).items)
+      for (const i of read.items())
         if (i.prd && i.status === "triaged") waiting.set(i.prd, (waiting.get(i.prd) ?? 0) + 1);
     } catch {
       // no items section: none waiting
     }
-    const idle = rows.filter((r) => reg.stateOf(r, { plans: new Set(), worktrees, waiting }) === "idle");
+    const idle = rows.filter(
+      (r) => topicState(config, r, { plans: new Set(), worktrees, waiting }) === "idle",
+    );
     return { doneTopics, settledTopics: new Set([...doneTopics, ...idle.map((r) => r.topic)]), landed };
   } catch {
     return { doneTopics: new Set<string>(), settledTopics: new Set<string>(), landed }; // no backlog (or no backlog/ beside loops/)

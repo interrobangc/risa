@@ -66,7 +66,7 @@
 // counts its `ci run` and `land` calls; --ci prices them per topic.
 //
 // Codex runs count too (codexRows): each Codex log under Codex's home (RISA_CODEX_HOME, else
-// CODEX_HOME, else ~/.codex; cost/codex-log.ts reads them) whose working folder is one of the
+// CODEX_HOME, else ~/.codex; providers/codex/log.ts reads them) whose working folder is one of the
 // topic's worktrees gives a row per turn, keyed by the log's path and the turn's index, tied
 // to planning, a slice, orchestration or the builder by that folder as a Claude folder's rows are.
 //
@@ -85,9 +85,8 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
-import { parseRegistry } from "../../backlog/registry.ts";
-import { archiveText, backlogText } from "../../backlog/backlog-home.ts";
-import { parse as parseBacklog } from "../../backlog/format.ts";
+import "../config/config-or-exit.ts";
+import { readBacklog } from "../../backlog/door.ts";
 import { backlogIds, branchKinds, configIn, loadConfig, loadConfigOrExit } from "../config/config.ts";
 import {
   costPerItem,
@@ -101,13 +100,13 @@ import {
 import { churnByTopic } from "./cost-churn.ts";
 import { runLogPath } from "../landing/run-log.ts";
 import { laneHours } from "./lane-hours.ts";
-import { claudeProjects, projectFolder } from "../config/host.ts";
+import { claudeProjects, codexHome, projectFolder } from "../config/host.ts";
 import { backfillNamed, sweepStanding } from "./cost-standing.ts";
 import { costProjects, costRows, costTopics, putCostRows } from "./hub-cost.ts";
 import { hubEnv } from "../store/live-backend.ts";
 import { HUB_VAR, MachineConfigError, accountsOf, loadMachineConfig } from "../config/machine.ts";
 import { tokensOf, unpricedModels } from "./token-price.ts";
-import { codexHome, codexLogs, parseCodexLog } from "./codex-log.ts";
+import { codexLogs, parseCodexLog } from "../providers/door.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -648,15 +647,17 @@ export function folderTopic(main: string, folder: string, kinds = branchKinds())
 }
 
 /**
- * MAIN's registry topics (the store's copy with inbox.planning: backlogText, parsed), else
+ * MAIN's registry topics (backlog's readBacklog), else
  * an empty set. Reading it takes about half a second, so a caller asking of many
  * topics reads it once (registryOnce). Never throws: an unreadable registry is empty.
  */
 export function registryTopics(main: string): Set<string> {
   try {
-    const text = backlogText(loadConfig().config, main);
-    const reg = text === null ? null : parseRegistry(text);
-    return new Set(reg?.format === "new" ? reg.rows.map((r) => r.topic) : []);
+    return new Set(
+      readBacklog(loadConfig().config, main)
+        .topics()
+        .map((r) => r.topic),
+    );
   } catch {
     return new Set();
   }
@@ -1317,13 +1318,10 @@ function reportBody(
   const range = { since: f.since, until: f.until };
   if (f.items) {
     const { config } = loadConfig();
-    const texts = [
-      backlogText(config, mainDir, { fetch: false }),
-      archiveText(config, mainDir, { fetch: false }),
-    ];
+    const read = readBacklog(config, mainDir, { fetch: false, archived: true });
     const ids = backlogIds(config);
-    const items = texts.flatMap((t) => (t === null ? [] : parseBacklog(t, { lenient: true }).items));
-    const kinds = topicKinds(...texts);
+    const items = [...read.items(), ...read.archivedItems()];
+    const kinds = topicKinds([...read.topics(), ...read.archivedTopics()]);
     const result = costPerItem({
       rows,
       landed: landedByDay(mainDir, branchKinds().trunk, { ...range, ids }),

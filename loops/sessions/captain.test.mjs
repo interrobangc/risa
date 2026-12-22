@@ -17,7 +17,8 @@ import {
 } from "./captain.ts";
 import { namesOf, personaFor } from "../prompts/flavor.ts";
 import { startName } from "./session-names.ts";
-import { processOf, readRecord, writeRecord } from "./sessions.ts";
+import { processOf } from "../shared/processes.ts";
+import { readRecord, writeRecord } from "./sessions.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;

@@ -859,7 +859,7 @@ export const FULL_PARTS: Record<string, Part> = {
     return lines.map((l) => `${l}\n`).join("");
   },
   "load gate": async (env) => {
-    const { readLoadGate, sayGate } = await import("../dispatch/load-gate.ts");
+    const { readLoadGate, sayGate } = await import("../queueing/door.ts");
     return `${sayGate(readLoadGate(env), env)}\n`;
   },
   "lease holders": async (env) => {

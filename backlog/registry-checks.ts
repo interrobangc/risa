@@ -4,6 +4,7 @@
 
 import { toolCmd } from "../loops/config/config.ts";
 import { BacklogError } from "./format.ts";
+import { isCheckpoint } from "./questions.ts";
 import {
   ARCHIVE,
   BACKLOG,
@@ -119,13 +120,6 @@ export function filingRefusal(rows: Row[], archived: Row[], topic: string): stri
   return null;
 }
 
-/** The words a follow-on topic's hold reason carries (`risa doc backlog "Follow-on topics"`). */
-export const CHECKPOINT_MARKER = "waits for the user's pick at its checkpoint";
-
-/** Whether ROW is a held follow-on: held, its reason carrying CHECKPOINT_MARKER. */
-export const isFollowOn = (row: Row): boolean =>
-  row.flags.includes("hold") && (row.held?.why ?? "").includes(CHECKPOINT_MARKER);
-
 /**
  * The word a lift carries: `why=`'s text when `pairs` take a held row off hold
  * (and not to done), else "" (RISA-1876).
@@ -148,7 +142,7 @@ export function liftWord(before: Row, after: Row, pairs: string[]): string {
  * ITEMS: its unfinished items' count.
  */
 export function liftRefusal(before: Row, after: Row, items: number): string | null {
-  if (!isFollowOn(before) || items > 0) return null;
+  if (!isCheckpoint(before) || items > 0) return null;
   if (after.flags.includes("hold") || after.flags.includes("done")) return null;
   return `${before.topic} is a follow-on with no items: file the parts it follows up (its topic's card, "Later, if you want it") with \`${toolCmd.backlog} add <type> <title> --prd ${before.topic} --status triaged\` or move them in with \`${toolCmd.backlog} set <id> prd=${before.topic}\`, then lift its hold; or close it with \`${toolCmd.backlog} prd set ${before.topic} flags=done\``;
 }

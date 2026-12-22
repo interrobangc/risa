@@ -12,4 +12,4 @@ A stub (RISA-4784): what this area is and what it must never know, written befor
 
 ## Receiving from backlog
 
-Nothing new to move: `risa report` and signal are attention's, and are in `loops/asks/` already. Filing a report and telling of it is one act, and attention's: it calls backlog to file and messaging to tell (RISA-4693). What an ask's answer means for work that waits on it comes here with unblock (RISA-4799).
+Nothing new to move: `risa report` and signal are attention's, and are in `loops/asks/` already. Filing a report and telling of it is one act, and attention's: it calls backlog to file and messaging to tell (RISA-4693). With unblock comes the reading of an ask's state, answered or dismissed, as a value (RISA-4799): dispatch gathers the states, and backlog judges what waits on them.

@@ -1,5 +1,6 @@
 {
   "door": "loops/queueing/door.ts",
+  "entries": ["loops/queueing/lease.ts", "loops/queueing/load-reading.ts"],
   "imports": ["loops/store/hub-db.ts"],
   "exports": [
     "LINE_KINDS",
@@ -10,6 +11,7 @@
     "dropStale",
     "enter",
     "fileCall",
+    "gateLine",
     "hold",
     "holderLines",
     "holderName",
@@ -21,7 +23,9 @@
     "list",
     "listLeases",
     "place",
-    "pollMs"
+    "pollMs",
+    "readLoadGate",
+    "sayGate"
   ],
   "temporary": {}
 }
