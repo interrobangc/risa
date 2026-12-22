@@ -150,8 +150,8 @@ const LOCK_WAIT_MS = 1000;
 const LOCK_STALE_MS = 5000;
 // A subagent is held to a side agent's limits.
 const SIDE_LIMITS = describe("side", { when: "open" }).limits;
-const LOOP_SOFT = SIDE_LIMITS.soft;
-const LOOP_HARD = SIDE_LIMITS.urgent;
+export const LOOP_SOFT = SIDE_LIMITS.soft;
+export const LOOP_HARD = SIDE_LIMITS.urgent;
 const LOOP_REPEAT = 25_000;
 /** How much further a session grows between two soft reminders. */
 const SOFT_REPEAT = 25_000;

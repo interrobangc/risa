@@ -11,6 +11,7 @@ import { CONFIG_DIR_VAR, claudeChoiceFor } from "./host.ts";
 import { mergeReadings } from "../cost/usage.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 
 const NOW = Date.parse("2026-03-04T12:00:00Z");
 const HOUR = 3_600_000;
@@ -229,6 +230,7 @@ describe("claudeChoiceFor with a session's account", () => {
       HOME: home,
       RISA_MACHINE_CONFIG: machine,
       RISA_ACCOUNT_STATE: state,
+      RISA_CONFIG: FIXTURE_CONFIG,
       RISA_SESSIONS_DIR: sessions,
     });
   });
