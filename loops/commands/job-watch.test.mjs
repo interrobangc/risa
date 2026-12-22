@@ -1,7 +1,6 @@
 // `risa job watch` (commands/job-watch.ts, RISA-1708): its words read into a wait, and the command
 // itself in a temp git repo (the fictional project `sample`), its `cmd` condition a flag file. The
 // wait's own life is jobs/waits.test.mjs's, the telling asks/wait-tell.test.mjs's.
-import { execFileSync } from "node:child_process";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -131,12 +130,11 @@ const cli = (/** @type {string[]} */ args, cwd = main) => {
   const r = runGroup("node", [CLI, ...args], { cwd, env, encoding: "utf8", limit: 60 });
   return { status: r.status, out: String(r.stdout), err: String(r.stderr).trim() };
 };
-const git = (/** @type {string[]} */ args, cwd = main) =>
-  execFileSync("git", ["-c", "user.name=Sample", "-c", "user.email=sample@example.test", ...args], {
-    cwd,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+const git = (/** @type {string[]} */ args, cwd = main) => {
+  const who = ["-c", "user.name=Sample", "-c", "user.email=sample@example.test"];
+  const r = runGroup("git", [...who, ...args], { cwd, encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+};
 const WATCH = (/** @type {string} */ file) => [
   "watch",
   "--for",

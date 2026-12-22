@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { NO_REVIEW_CHECKS, OUT_CAP, WAIT_REF, commitMet, reviewMet, runner, seenBy } from "./wait-check.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const WAIT_CHECK = join(import.meta.dirname, "wait-check.ts");
 
@@ -223,7 +223,7 @@ describe("commitMet", () => {
     writeFileSync(file, JSON.stringify({ ...config, branches }));
     const env = { ...process.env, RISA_CONFIG: file };
     const check = (/** @type {string} */ text) => {
-      const run = spawnSync("node", [WAIT_CHECK, "commit", text, since], {
+      const run = runGroup("node", [WAIT_CHECK, "commit", text, since], {
         cwd: r.repo,
         env,
         encoding: "utf8",

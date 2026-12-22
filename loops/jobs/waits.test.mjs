@@ -6,13 +6,12 @@
 // The runners and polls these tests start are detached groups outside runGroup's watchdog, so a
 // killed worker's afterEach never ends them (RISA-1870). Each node process they start loads BOUND
 // (NODE_OPTIONS): it SIGKILLs itself within ~200 ms of this worker being gone.
-import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { tick, tickActions } from "../dispatch/job-tick.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
-import { alive, removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { alive, removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { stopJob, waitJob } from "./control.ts";
 import { groupLive, logPath, readRecord, readRecords, runnerAlive, writeRecord } from "./record.ts";
 import { spawnRunner } from "./runner.ts";
@@ -26,12 +25,11 @@ const BOUND_IMPORT = `--import=data:text/javascript,${encodeURIComponent(BOUND)}
 /** @type {string} */ let dir;
 /** @type {Record<string, string | undefined>} */ let env;
 
-const git = (/** @type {string[]} */ args, cwd = main) =>
-  execFileSync("git", ["-c", "user.name=Sample", "-c", "user.email=sample@example.test", ...args], {
-    cwd,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+const git = (/** @type {string[]} */ args, cwd = main) => {
+  const who = ["-c", "user.name=Sample", "-c", "user.email=sample@example.test"];
+  const r = runGroup("git", [...who, ...args], { cwd, encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+};
 const flag = () => join(root, "flag");
 const followed = () => join(root, "followed");
 /** Starts a wait on the flag file, its follow-up noting the exit it was given, with FIELDS over it. */
