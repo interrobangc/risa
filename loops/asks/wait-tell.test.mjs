@@ -9,7 +9,7 @@ import { readRecord, readRecords, waitJob } from "../jobs/door.ts";
 import { ON_HUB, backlogMailbox, listMessages, mailboxDir, markDone, sessionMailbox } from "./messages.ts";
 import { connect } from "../store/hub-db.ts";
 import { freshHub } from "../test-support/test-hub.ts";
-import { tickNow as tickIn, writeRecord } from "../test-support/job-record.ts";
+import { jobsIn, tickNow as tickIn, writeRecord } from "../test-support/job-record.ts";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { waitRecord } from "../test-support/wait-record.ts";
 import { sessionOf, told, waitMessage } from "./wait-rules.ts";
@@ -42,7 +42,7 @@ describe("tell", () => {
     writeFileSync(join(dir, "w1.log"), "wait met: ok\n--- then: tell\n");
     return { main, dir };
   };
-  const opts = (/** @type {string} */ dir) => ({ jobs: dir, project: "sample", machine: "box" });
+  const opts = (/** @type {string} */ dir) => ({ jobs: jobsIn(dir), project: "sample", machine: "box" });
   const texts = (/** @type {string} */ box) => listMessages(box).map((m) => m.text);
 
   it("writes one message to the role's session mailbox, and none on a second try", () => {
@@ -75,7 +75,7 @@ describe("tell", () => {
     ]);
     expect(tell("w1", opts(setup(CMD, "stopped").dir))).toBeNull();
     const asked = setup(CMD);
-    const r = readRecord(asked.dir, "w1");
+    const r = readRecord(jobsIn(asked.dir), "w1");
     writeRecord(asked.dir, { ...r, watch: { ...r.watch, stopAsked: "x" } });
     expect(tell("w1", opts(asked.dir))).toBeNull();
   });
@@ -84,7 +84,7 @@ describe("tell", () => {
     const { main, dir } = setup(CMD);
     tell("w1", opts(dir));
     const [m] = listMessages(join(main, ".loops", ".messages-to", "prd-sample"));
-    const read = (/** @type {string} */ id) => readRecord(dir, id);
+    const read = (/** @type {string} */ id) => readRecord(jobsIn(dir), id);
     expect(waitMessage(m, read)).toBe(true);
     for (const over of [
       { storeId: "wait:w9:abcd" },
@@ -168,7 +168,7 @@ describe("tell in a moved checkout", () => {
       RISA_MACHINE_KEY: join(root, "box.key"),
       RISA_HUB_URL: url,
     };
-    return { main, dir, opts: { jobs: dir, project, machine: "box", env } };
+    return { main, dir, opts: { jobs: jobsIn(dir), project, machine: "box", env } };
   };
 
   it("run twice leaves one hub row for its session, and no file", async () => {
@@ -260,7 +260,7 @@ describe("a real wait on a command, and its telling", () => {
         .map((f) => readFileSync(join(asks, f), "utf8"))
         .filter((s) => s.includes('"report"'));
     const box = sessionMailbox(main, "prd-sample", {});
-    const then = () => /** @type {any} */ (readRecord(dir, id)).then;
+    const then = () => /** @type {any} */ (readRecord(jobsIn(dir), id)).then;
     return { id, main, dir, box, finish, tickNow, reports, then };
   };
 
@@ -276,7 +276,7 @@ describe("a real wait on a command, and its telling", () => {
   it("writes no second one when the tick runs again a telling that wrote it and then died", () => {
     const s = setup();
     s.finish();
-    const [r] = readRecords(s.dir);
+    const [r] = readRecords(jobsIn(s.dir));
     writeRecord(s.dir, { ...r, then: { cmd: r.then.cmd }, runnerPid: 999_999 });
     expect(s.tickNow()).toMatch(new RegExp(`ran ${s.id}'s follow-up again: done`));
     expect(s.then().exit).toBe(0);
@@ -285,12 +285,12 @@ describe("a real wait on a command, and its telling", () => {
 
   it("is told by the tick's own copy once the declarer's is gone, nothing reported (RISA-4793)", () => {
     const s = setup();
-    const [r] = readRecords(s.dir);
+    const [r] = readRecords(jobsIn(s.dir));
     const gone = r.then.cmd.replace("/loops/asks/", "/gone/loops/asks/");
     expect(gone).not.toBe(r.then.cmd);
     s.finish();
     rmSync(s.box, { recursive: true, force: true });
-    writeRecord(s.dir, { ...readRecords(s.dir)[0], then: { cmd: gone, exit: 1, tries: 2 } });
+    writeRecord(s.dir, { ...readRecords(jobsIn(s.dir))[0], then: { cmd: gone, exit: 1, tries: 2 } });
     expect(s.tickNow()).toMatch(new RegExp(`gave up on ${s.id}'s follow-up .*told orchestrator:sample`));
     expect(listMessages(s.box).map((m) => m.text)).toEqual([`wait ${s.id} (cmd) ended: exit 0. then land`]);
     expect(s.reports()).toEqual([]);

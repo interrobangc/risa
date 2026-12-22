@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# A service's program: what its launchd plist or systemd unit runs (config/service.ts
+# A service's program: what its launchd plist or systemd unit runs (service.ts
 # unitFor), so every start (a restart, a crash, a login) checks its needs first.
 #
 #   bash service-run.sh <dir> <name> [--need <cmd>]... -- <command>
 #
 # <dir> is where the service runs and keeps its state: the main checkout for a main
-# service, the worktree for a copy (config/service.ts argsOf: `svc.dir ?? svc.main`).
+# service, the worktree for a copy (service.ts argsOf: `svc.dir ?? svc.main`).
 #
 # 1. Under <dir>/.loops/.services/ it moves <name>.log to <name>.log.1 when the log
 #    is over 5 MB, then sends its own output to <name>.log.
 # 2. It records this start in <name>.json's `starts` (service-backoff.ts, with the
-#    unit's node) and, at 5 or more starts in 5 minutes, logs and sleeps the backoff
-#    first (RISA_SERVICE_BACKOFF_SLEEP=0 logs it without sleeping).
+#    unit's node) and, at repeated starts (the jobs.serviceRestart settings), logs and
+#    sleeps the backoff first (RISA_SERVICE_BACKOFF_SLEEP=0 logs it without sleeping).
 # 3. It runs each --need command (bash -c, in this folder) with a 10 s bound. On the
 #    first failure it writes <name>.json as { "waitingOn": <cmd>, "at": <ISO>, "starts" }
 #    and exits 1: the host starts it again after its throttle (10 s).
@@ -99,7 +99,7 @@ bounded() {
 # later writes keep `starts` and drop `backoffUntil`. With no node, no backoff.
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 starts='[]'
-if backoff=$(node "$here/config/service-backoff.ts" record "$state" 2> /dev/null); then
+if backoff=$(node "$here/service-backoff.ts" record "$state" "$run_dir"); then
   delay=$(printf '%s\n' "$backoff" | sed -n 1p)
   starts=$(printf '%s\n' "$backoff" | sed -n 2p)
   [ -n "$starts" ] || starts='[]'

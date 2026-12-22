@@ -359,7 +359,7 @@ export function recordFacts(
     log(`session records of ${project} (${path}) failed to read, left out: ${message(e)}`);
   }
   try {
-    for (const record of readJobs(join(path, ".loops", ".jobs"))) {
+    for (const record of readJobs({ main: path })) {
       facts.push({ kind: "job", key: `${project}/${record.id}`, fact: { ...record, project } });
     }
   } catch (e) {

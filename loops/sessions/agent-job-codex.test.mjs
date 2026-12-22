@@ -13,6 +13,7 @@ import {
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
+import { jobsIn } from "../test-support/job-record.ts";
 import { bgCalls, bgClaudeStub } from "../test-support/bg-claude-stub.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runGroup, runShort, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
@@ -129,7 +130,7 @@ describe("codex-run", () => {
       FAKE_STATE: root,
       ...fake,
     };
-    const result = () => JSON.parse(readFileSync(resultPath(jobs, ID), "utf8")).text;
+    const result = () => JSON.parse(readFileSync(resultPath(jobsIn(jobs), ID), "utf8")).text;
     const args = () => readFileSync(join(root, "args"), "utf8").split("\0").slice(0, -1);
     return { root, cwd, env, result, record, args };
   };

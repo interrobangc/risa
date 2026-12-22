@@ -95,8 +95,16 @@ export type OwnWatch = { condition: string; stopAsked?: string; reapAt?: string 
 const WATCH: Record<keyof Required<OwnWatch>, true> = { condition: true, stopAsked: true, reapAt: true };
 export const OWN_WATCH_FIELDS = Object.keys(WATCH);
 
+/**
+ * The version of a record's shape, on each one written and on each `list --json` row: raised when a
+ * field a reader has changes its meaning or goes.
+ */
+export const RECORD_FORMAT = 1;
+
 /** A record's own fields: what jobs writes, and the caller's it only keeps and prints. The one list of them (RISA-4778). */
 export type OwnRecord = {
+  /** Missing on a record from before it was kept. */
+  format?: number;
   id: string;
   /** The caller's word for it (`command` unless it gives one). */
   kind: string;
@@ -130,6 +138,8 @@ export type OwnRecord = {
    * writes is the clean-up's doing, so it is lost whatever its exit file says from then on.
    */
   lostAt?: string;
+  /** Why it is lost, as first told: a tick that must tell it again says the same (RISA-4810). */
+  lostWhy?: string;
   /** Someone was told of its loss or failure. */
   reported?: unknown;
   /** The caller's clean-up, run when the job is lost. */
@@ -145,7 +155,16 @@ const OWN: Record<keyof Required<OwnRecord>, true> = {
   ...{ id: true, kind: true, label: true, cmd: true, cwd: true, checkout: true, owner: true, head: true },
   ...{ started: true, ended: true, state: true, at: true, runnerPid: true, runnerCmd: true, pid: true },
   ...{ exit: true, signal: true, then: true, watch: true, rearm: true, rearmed: true, rearmedAt: true },
-  ...{ lostAt: true, reported: true, onLost: true, about: true, shown: true, data: true },
+  ...{
+    format: true,
+    lostAt: true,
+    lostWhy: true,
+    reported: true,
+    onLost: true,
+    about: true,
+    shown: true,
+    data: true,
+  },
 };
 export const OWN_RECORD_FIELDS = Object.keys(OWN);
 
@@ -178,6 +197,7 @@ export const newRecord = ({
     watch?: OwnRecord["watch"] | null;
   }): OwnRecord =>
   given<OwnRecord>({
+    format: RECORD_FORMAT,
     id,
     kind,
     label: rest.label,
@@ -272,8 +292,8 @@ export function comesBack(r: {
  * runner is gone and the tick is about to re-arm it), with no `watch.stopAsked`. STATE
  * is the record's read state (jobState). The one rule for which waits are live.
  */
-export const liveWait = (record: any, state: string) =>
-  Boolean(record?.watch) && !record.watch.stopAsked && (state === "running" || state === "lost");
+export const liveWait = (record: { watch?: { stopAsked?: unknown } } | null | undefined, state: string) =>
+  Boolean(record?.watch) && !record?.watch?.stopAsked && (state === "running" || state === "lost");
 
 /**
  * Whether RECORD is a twin of a new job: one of the same owner, checkout,
@@ -346,28 +366,18 @@ export const exitPath = (dir: string, id: string) => join(dir, `${id}.exit`);
 export const jobFolder = (dir: string, id: string) => join(dir, `${id}.d`);
 
 /**
- * A record as read back: the JSON `start` or a runner wrote (`newRecord`'s fields, the
- * runner's own), so any other field may be there.
+ * A record as read back: its own fields, and `commandExit`, the exit its command wrote when its
+ * runner is gone. A caller's facts are under its `data`; no other field is known.
  */
-export type JobRecord = {
-  id: string;
-  state: string;
-  started: string;
-  checkout?: string | null;
-  cwd: string;
-  exit?: number | null;
-  signal?: string | null;
-  commandExit?: number;
-  kind?: string;
-  label?: string;
-  owner?: string;
-  shown?: string[];
-  [field: string]: any;
-};
+export type JobRecord = OwnRecord & { commandExit?: number };
 
 /** A record, or null when it is missing or unreadable (UNREAD hears why it couldn't be read). */
-export function readRecord(dir: string, id: string, unread: (why: unknown) => void = () => {}) {
-  let record;
+export function readRecord(
+  dir: string,
+  id: string,
+  unread: (why: unknown) => void = () => {},
+): JobRecord | null {
+  let record: JobRecord | null;
   try {
     record = JSON.parse(readFileSync(recordPath(dir, id), "utf8"));
   } catch (e) {
@@ -396,26 +406,22 @@ export function writeRecord(dir: string, record: { id: string; [key: string]: un
   renameSync(tmp, recordPath(dir, record.id));
 }
 
-/** A record as written, and the exit read with it. */
-type Written = OwnRecord & { commandExit?: number };
-
 /** Job ID's record read again and written with FIELDS over it; what was written. */
-export function patchRecord(dir: string, id: string, fields: Partial<OwnRecord>): Written {
-  const record = { ...readRecord(dir, id), ...fields };
+export function patchRecord(dir: string, id: string, fields: Partial<OwnRecord>): JobRecord {
+  const record = { ...readRecord(dir, id), ...fields } as JobRecord;
   writeRecord(dir, record);
   return record;
 }
 
 /** Every record in the folder, oldest first: a file whose `id` isn't its name (a caller's own) is none. */
-export function readRecords(dir: string) {
+export function readRecords(dir: string): JobRecord[] {
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
     .filter((f: string) => f.endsWith(".json") && !f.startsWith("."))
-    .map((f: string) => {
+    .flatMap((f: string) => {
       const record = readRecord(dir, f.slice(0, -5));
-      return record?.id === f.slice(0, -5) ? record : null;
+      return record?.id === f.slice(0, -5) ? [record] : [];
     })
-    .filter(Boolean)
     .sort((a: JobRecord, b: JobRecord) => String(a.started).localeCompare(String(b.started)));
 }
 

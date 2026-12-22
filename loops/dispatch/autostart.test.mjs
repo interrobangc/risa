@@ -7,7 +7,6 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   jobMainOf,
-  jobPath,
   jobToolOf,
   LABEL,
   otherRelease,
@@ -18,6 +17,7 @@ import {
   unitPathOf,
   units,
 } from "./autostart.ts";
+import { jobPath } from "../config/unit-path.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
 const escaped = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 

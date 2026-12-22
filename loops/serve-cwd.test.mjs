@@ -48,7 +48,7 @@ beforeAll(() => {
     join(bin, "risa"),
     `#!/usr/bin/env bash
 if [[ \${1:-} == job ]]; then shift; exec node ${join(main, "loops/commands/job-front.ts")} "$@"; fi
-if [[ \${1:-} == service ]]; then shift; exec node ${join(main, "loops/config/service-cli.ts")} "$@"; fi
+if [[ \${1:-} == service ]]; then shift; exec node ${join(main, "loops/jobs/service-cli.ts")} "$@"; fi
 exec ${process.execPath} ${join(main, "loops/commands/cli.ts")} "$@"
 `,
     { mode: 0o755 },

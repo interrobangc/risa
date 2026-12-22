@@ -9,7 +9,8 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, w
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { ServiceCliError, runService, servicesHere } from "./service-cli.ts";
+import { runService } from "./service-cli.ts";
+import { ServiceCliError, servicesHere } from "./services-here.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const CLI = new URL("./service-cli.ts", import.meta.url).pathname;

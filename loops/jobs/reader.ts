@@ -9,16 +9,15 @@ type Env = Record<string, string | undefined>;
 
 /**
  * Whose jobs: those of the checkout a command runs in (CWD), or of a MAIN checkout already known
- * (git isn't asked). RISA_JOBS_DIR in ENV wins over both. Or the records' folder itself.
+ * (git isn't asked). RISA_JOBS_DIR in ENV wins over both.
  */
-export type Jobs = string | { env?: Env; cwd: string } | { env?: Env; main: string };
+export type Jobs = { env?: Env; cwd: string } | { env?: Env; main: string };
 
 /** A record as read here: `log`, its log's path; `checkout`, its folder's own when it was kept without one. */
 export type ReadJob = JobRecord & { log: string };
 
 /** The records' folder of JOBS; throws a JobRefusal outside a repo. */
 export function folderOf(jobs: Jobs): string {
-  if (typeof jobs === "string") return jobs;
   const env = jobs.env ?? {};
   if ("main" in jobs && !env.RISA_JOBS_DIR) return join(jobs.main, ".loops", ".jobs");
   return records.jobsDir(env, "main" in jobs ? jobs.main : jobs.cwd);
@@ -49,7 +48,7 @@ export function readRecord(jobs: Jobs, id: string, unread?: (why: unknown) => vo
 /** Every record, oldest first. */
 export function readRecords(jobs: Jobs): ReadJob[] {
   const dir = folderOf(jobs);
-  return records.readRecords(dir).map((r: JobRecord) => readIn(dir, r));
+  return records.readRecords(dir).map((r) => readIn(dir, r));
 }
 
 /** The folder of job ID its caller may keep files in: jobs never reads it, and prunes it with the job. */

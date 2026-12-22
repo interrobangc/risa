@@ -8,24 +8,24 @@
 // In the main checkout it acts on the services themselves:
 //
 //   risa service restart <name>          its needs, then its unit, (re)loaded on the
-//                                        current code (config/service.ts restart)
+//                                        current code (service.ts restart)
 //   risa service stop <name> --user      unloads it; only the user stops a service, so
 //                                        under CLAUDECODE it refuses without --user
 //   risa service status [<name>] [--json]
 //                                        each file problem on its own line, then one
-//                                        line per service (config/service-state.ts
+//                                        line per service (service-state.ts
 //                                        serviceLine); --json: the stateOf records (the
 //                                        problems go to stderr). Under each line, its
-//                                        serve warnings (config/service-serve.ts), or once
+//                                        serve warnings (service-serve.ts), or once
 //                                        `serve: unknown (...)`. Exit 1 when any listed
 //                                        service is down, waiting or unhealthy; serve
 //                                        warnings never fail it. Under a service whose
-//                                        unit file no longer fits it (config/service.ts
+//                                        unit file no longer fits it (service.ts
 //                                        unitDrift: a moved checkout, a removed
 //                                        release), `unit stale: <reason>: risa service
 //                                        restart <name>`, and exit 1 (--json: `drift`,
 //                                        the reason or null; RISA-2321). Then each worktree
-//                                        copy (config/service-ports.ts copies):
+//                                        copy (service-ports.ts copies):
 //                                        `<name>@<wt>  port <n>  <worktree path>` and
 //                                        its state, or `worktree gone`, and under a live
 //                                        one its serve warning (funnel to its port); a
@@ -36,10 +36,10 @@
 // worktree's copies (the services-3 PRD, _The command_), of a service with a
 // `worktreePorts` range:
 //
-//   risa service restart <name>          the copy's port (config/service-ports.ts portFor,
+//   risa service restart <name>          the copy's port (service-ports.ts portFor,
 //                                        reaping gone worktrees' copies through
-//                                        config/service.ts remove), its record
-//                                        (config/service-config.ts copyOf), its unit restarted;
+//                                        service.ts remove), its record
+//                                        (service-config.ts copyOf), its unit restarted;
 //                                        with no range, the main checkout's service,
 //                                        restarted as in the main checkout (a hotfix lands,
 //                                        then restarts it on the landed code; RISA-3770),
@@ -61,25 +61,16 @@
 // restart of a restartOnLand service with no range in a worktree (the landing restarts
 // it; RISA-2741). Exit 1: a failed restart (a need failed, the host refused, no free port)
 // or a failing status.
-import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { join } from "node:path";
-import {
-  CONFIG_NAME,
-  ConfigError,
-  checkoutRoot,
-  configIn,
-  configPath,
-  loadConfig,
-  sharedNames,
-} from "./config.ts";
-import { serviceHost } from "./host.ts";
+import { existsSync, readFileSync } from "node:fs";
+import { CONFIG_NAME } from "../config/config.ts";
+import { serviceHost } from "../config/host.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { mainOf } from "./machine.ts";
-import { copyOf, loadServicesFile, servicesFor } from "./service-config.ts";
+import { copyOf } from "./service-config.ts";
 import { copies, portFor } from "./service-ports.ts";
 import { SERVE_UNKNOWN, serveCheck } from "./service-serve.ts";
 import { isFailing, serviceLine, stateOf } from "./service-state.ts";
 import { remove, restart, stop, unitDrift } from "./service.ts";
+import { ServiceCliError, servicesHere } from "./services-here.ts";
 
 export const USAGE = `usage: risa service restart <name>
        risa service stop <name> --user
@@ -92,15 +83,6 @@ worktreePorts range, and stop needs no --user; a service with no range has no co
 restart restarts the main checkout's service (unless it sets restartOnLand: the landing
 restarts it) and stop refuses. In the main checkout status also lists every worktree
 copy.`;
-
-/** A refusal or failure: its message and exit code. */
-export class ServiceCliError extends Error {
-  code: number;
-  constructor(message: string, code = 2) {
-    super(message);
-    this.code = code;
-  }
-}
 
 /**
  * The arguments: the verb, the name, and the flags.
@@ -126,41 +108,6 @@ export function parseArgs(argv: string[]) {
   if (json && verb !== "status") throw new ServiceCliError(`risa service: --json is for status\n${USAGE}`);
   if (user && verb !== "stop") throw new ServiceCliError(`risa service: --user is for stop\n${USAGE}`);
   return { verb, name, json, user };
-}
-
-const real = (p: string) => {
-  try {
-    return realpathSync(p);
-  } catch {
-    return p;
-  }
-};
-
-/**
- * This machine's services for the project CWD is in, and the problems with them;
- * worktree: the checkout root when it is not the main checkout, else null; labelOf: a
- * declared name's unit label.
- */
-export function servicesHere({ env, cwd }: { env: NodeJS.ProcessEnv; cwd: string }) {
-  const top = checkoutRoot(cwd);
-  if (!top) throw new ServiceCliError("risa service: not in a project's checkout: run it from one");
-  const main = real(mainOf(top) ?? top);
-  const here = real(top);
-  const worktree = here === main ? null : here;
-  // A found RISA_CONFIG naming another or a removed checkout gives way to CWD's
-  // checkout's (configPath); a pin stays (RISA-1917).
-  const path = env.RISA_CONFIG ? configPath(env, cwd) : configIn(main) || join(main, CONFIG_NAME);
-  let config;
-  try {
-    ({ config } = loadConfig({ path, env }));
-  } catch (e) {
-    if (e instanceof ConfigError) throw new ServiceCliError(`risa service: ${e.problems.join("; ")}`);
-    throw e;
-  }
-  const file = loadServicesFile({ env });
-  const { services, problems } = servicesFor({ config, file, main });
-  const { serviceLabel } = sharedNames(config);
-  return { main, worktree, services, labelOf: serviceLabel, problems: [...file.problems, ...problems] };
 }
 
 /**
@@ -338,7 +285,7 @@ async function inWorktree(
   const ranged = (name: string) => {
     const svc = pick(services, name);
     // A service the landing restarts (restartOnLand, service-landed.ts) needs no hand
-    // restart: the refusal says so, so an orchestrator lands and waits (RISA-2741).
+    // restart: the refusal says so, so its reader lands and waits (RISA-2741).
     // A stop of one it doesn't names the main checkout: there is no copy to stop.
     if (!svc.worktreePorts)
       throw new ServiceCliError(
