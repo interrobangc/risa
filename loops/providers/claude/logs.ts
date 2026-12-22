@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { claudeProjects, projectFolder } from "../../config/host.ts";
+import { claudeProjects, projectFolder } from "./home.ts";
 import { accountsOf, loadMachineConfig } from "../../config/machine.ts";
 import { HEAD_BYTES, headOf } from "../log-lines.ts";
 import type { LogFile } from "../transcripts.ts";

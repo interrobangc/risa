@@ -42,6 +42,13 @@ export const defaultHome = (env = process.env) => join(env.HOME || homedir(), ".
 /** The config folder a claude with ENV uses. */
 export const claudeHome = (env = process.env) => env[CLAUDE_DIR] || join(homedir(), ".claude");
 
+/** Where a claude with ENV keeps its project transcripts. */
+export const claudeProjects = (env: Env = process.env): string =>
+  env.RISA_CLAUDE_PROJECTS || join(claudeHome(env), "projects");
+
+/** Claude Code's projects folder name for a working directory. */
+export const projectFolder = (dir: string) => dir.replace(/[^A-Za-z0-9]/g, "-");
+
 /**
  * The account a claude with ENV reads and spends: its config folder when it isn't
  * Claude Code's default, else null (the default account).

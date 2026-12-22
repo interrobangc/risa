@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
-import { projectFolder } from "../../config/host.ts";
+import { projectFolder } from "./home.ts";
 import { accountsOf } from "../../config/machine.ts";
 import { editJsonFile, isInside, realish } from "../../shared/paths.ts";
 import type { CheckoutMove, Follow } from "../transcripts.ts";

@@ -526,15 +526,6 @@ export function serviceHost(env = process.env, platform: string = process.platfo
 export const shWord = (s: string) =>
   /^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
 
-// The two below are providers' (loops/providers/claude/logs.ts): they are here until the memory files of backlog/,
-// which may not import providers, move there.
-/** Where a claude with ENV keeps its project transcripts. */
-export const claudeProjects = (env: NodeJS.ProcessEnv = process.env): string =>
-  env.RISA_CLAUDE_PROJECTS || join(env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "projects");
-
-/** Claude Code's projects folder name for a working directory. */
-export const projectFolder = (dir: string) => dir.replace(/[^A-Za-z0-9]/g, "-");
-
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** The session settings file NAME (claude --settings): `context` or `inbox`, by agent roles' own words. */
 export const settingsFile = (name: string) => join(HERE, `../${name}-settings.json`);

@@ -106,7 +106,7 @@
     "planning -> prompts": 1,
     "planning -> store": 2,
     "prompts -> config": 2,
-    "providers -> config": 22,
+    "providers -> config": 18,
     "providers -> store": 3,
     "queueing -> store": 2,
     "roles -> config": 8,

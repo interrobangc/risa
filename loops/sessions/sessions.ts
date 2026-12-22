@@ -605,22 +605,17 @@ export function readRecord(dir: string, name: string): SessionRecord | null {
 
 /**
  * The account NAME's record names (in RISA_SESSIONS_DIR, else MAIN's `.loops/.sessions`); null when
- * it names none, or there is no such record. What a start opens on is read from it.
+ * it names none, or there is no such record (an unreadable one is said). What a start opens on is read from it.
  */
 export function recordedAccount(
   main: string | null | undefined,
   name: string | null | undefined,
   env: Record<string, string | undefined> = process.env,
 ): string | null {
-  const dir = env.RISA_SESSIONS_DIR || (main ? join(main, ".loops", ".sessions") : null);
+  const dir = env.RISA_SESSIONS_DIR || (main ? sessionsDirOf(main) : null);
   if (!dir || !isSessionName(name)) return null;
-  try {
-    const account: unknown = JSON.parse(readFileSync(fileOf(dir, name), "utf8"))?.account;
-    return typeof account === "string" ? account : null;
-  } catch {
-    // fallback: no record yet, or one cut short: it names none
-    return null;
-  }
+  const account: unknown = readRecord(dir, name)?.account;
+  return typeof account === "string" ? account : null;
 }
 
 /**

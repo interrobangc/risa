@@ -538,6 +538,52 @@ describe("what the release before wrote", () => {
     expect(refusalOf(env, "/acct/harbor")).toEqual({ at: 5, lastAt: 9, error: "billing_error" });
   });
 
+  it("resumes that session on its own folder, not the current account's or the one its starter carries", () => {
+    const { root, sessions, env } = world();
+    const SID = "0b5e2f6a-1111-4222-8333-444455556666";
+    const dead = runGroup("true").pid;
+    const older = {
+      kind: "prd",
+      topic: "dawn",
+      account: "quarry",
+      accountAt: "2026-03-04T11:00:00.000Z",
+      headless: "true",
+      pid: dead,
+      started: "2026-03-04T11:00:00Z",
+      sessionId: SID,
+      bgId: "0b5e2f6a",
+      configDir: "/acct/quarry",
+      model: "opus",
+    };
+    writeFileSync(join(sessions, "prd-dawn.json"), JSON.stringify(older));
+    const calls = join(root, "calls");
+    const row = { pid: process.pid, id: "0b5e2f6a", cwd: root, kind: "background", sessionId: SID };
+    const rows = JSON.stringify([{ ...row, startedAt: Date.now(), name: "prd-dawn", state: "working" }]);
+    const claude = join(root, "claude-stub");
+    writeFileSync(
+      claude,
+      `#!/bin/sh\necho "$CLAUDE_CONFIG_DIR $*" >> "${calls}"\n[ "$1" = agents ] && if grep -q -- --bg "${calls}"; then echo '${rows}'; else echo '[]'; fi\n[ "$1" = --bg ] && echo "backgrounded · 0b5e2f6a · prd-dawn"\nexit 0\n`,
+      { mode: 0o755 },
+    );
+    const headless = new URL("../sessions/headless.ts", import.meta.url).pathname;
+    const r = runGroup(process.execPath, [headless, "launch", "prd-dawn", "--resume", "--", "carry on"], {
+      encoding: "utf8",
+      cwd: root,
+      env: {
+        ...env,
+        PATH: process.env.PATH,
+        RISA_CONFIG: FIXTURE_CONFIG,
+        RISA_SESSIONS_DIR: sessions,
+        RISA_CLAUDE_BIN: claude,
+        RISA_LOGIN_CHECK: "off",
+      },
+    });
+    expect([r.status, r.stderr]).toEqual([0, ""]);
+    const said = readFileSync(calls, "utf8").trim().split("\n");
+    expect(said).toContain(`/acct/quarry --bg --resume ${SID} carry on`);
+    expect(said.every((l) => l.startsWith("/acct/quarry "))).toBe(true);
+  });
+
   it("lets a swap made since outrank the account a record was stamped with (RISA-1508)", () => {
     const { root, sessions, env } = world();
     clearLaneAccounts(sessions, "lantern", "2026-03-04T11:30:00.000Z");

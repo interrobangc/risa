@@ -5,7 +5,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
-import { removeTemp, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, spawnGroup, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import {
@@ -693,6 +693,23 @@ describe("the git floor", () => {
       expect(module.status).toBe(status);
       expect(door).toEqual(module);
     }
+  });
+
+  it("loops/machine.mjs check exits 3 for bad account links alone, naming the set-up that mends them", () => {
+    const root = tempDir("risa-door-");
+    const [main, work] = ["main", "work"].map((name) => ({ name, dir: join(root, name) }));
+    for (const { dir } of [main, work]) mkdirSync(dir);
+    writeFileSync(join(main.dir, "settings.json"), "{}");
+    const config = join(root, "machine.json");
+    writeFileSync(config, JSON.stringify({ repos: [], accounts: [main, work] }));
+    const r = runGroup(process.execPath, [join(HERE, "machine.mjs"), "check"], {
+      encoding: "utf8",
+      env: { ...process.env, RISA_MACHINE_CONFIG: config },
+    });
+    expect(r.status).toBe(3);
+    expect(r.stderr).toMatch(
+      /^accounts: work: .*settings\.json isn't linked .*\(risa account setup work\)$/m,
+    );
   });
 
   it("the test run's global setup throws the one line on an old git and returns on 2.28", () => {
