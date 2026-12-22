@@ -26,6 +26,10 @@ const NEVER = new Set(
     .filter((w) => !PLAIN.includes(w)),
 );
 
+/** The memory's files name the project's store by its config key, and the command that runs them. */
+const MEMORY = /^memory-[\w-]+\.ts$/;
+const memoryMay = ["inbox", "backlog"];
+
 /** The words of NEVER in TEXT, each part of a camel-case or joined name read as a word. @param {string} text */
 const neverWords = (text) =>
   text
@@ -52,7 +56,9 @@ describe("providers' page", () => {
 
   it("is kept by every module: none names what providers must never know", () => {
     const found = modules.flatMap((f) =>
-      neverWords(readFileSync(join(HERE, f), "utf8")).map((w) => `${f}: ${w}`),
+      neverWords(readFileSync(join(HERE, f), "utf8"))
+        .filter((w) => !(MEMORY.test(f) && memoryMay.includes(w)))
+        .map((w) => `${f}: ${w}`),
     );
     expect(modules).toContain("codex/driver.ts");
     expect(found).toEqual([]);
@@ -75,6 +81,9 @@ describe("providers' page", () => {
       ["loops/cost/usage.ts", "cost"],
     ])
       expect(broken("loops/providers/codex/driver.ts", "providers", to, context)).toHaveLength(1);
+    // The store is the memory's alone.
+    const store = modules.filter((f) => /private-store-/.test(readFileSync(join(HERE, f), "utf8")));
+    expect(store.filter((f) => !MEMORY.test(f))).toEqual([]);
     expect(broken("loops/fleet/x.ts", "fleet", "loops/providers/registry.ts", "providers")).toHaveLength(1);
     expect(broken("loops/fleet/x.ts", "fleet", seal.door, "providers")).toEqual([]);
   });

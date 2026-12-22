@@ -119,7 +119,7 @@ fi
 # The go-between (asks-relay): every other session's question reaches the user through the
 # main backlog session, which relays it here (asks/ask.ts: --relay, --watch, --relayed) by the
 # asking skill's steps.
-# With inbox.planning on the store may hold them (backlog/prefs-home.ts): name the
+# With inbox.planning on the store may hold them (loops/roles/prefs-home.ts): name the
 # command that prints them wherever they live, and how a stated rule is written there.
 [[ -z $prefs_doc ]] || switch prefs-doc
 [[ $(config_get inbox.planning 2>/dev/null || true) != true ]] || section prefs-store
@@ -140,7 +140,7 @@ memory_config=${RISA_CONFIG:-$(node "$loops_lib_dir/config/config.ts" where "$ma
 # asked only where this shell's config_get reads the file the CLI would.
 memory_line=""
 if [[ -z ${RISA_CONFIG:-} && $memory_config != "$config_at" ]] || config_get inbox.repo >/dev/null 2>&1; then
-  memory_line=$(cd "$main" && RISA_CONFIG=$memory_config node "${RISA_TOOL_DIR:-${loops_lib_dir%/*}}/backlog/backlog.mjs" memory notice 2>/dev/null || true)
+  memory_line=$(cd "$main" && RISA_CONFIG=$memory_config node "${RISA_TOOL_DIR:-${loops_lib_dir%/*}}/loops/commands/backlog-front.ts" memory notice 2>/dev/null || true)
 fi
 [[ -z $memory_line ]] || {
   section memory-notice

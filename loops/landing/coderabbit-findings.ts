@@ -15,6 +15,7 @@
 // are passed in, so the test reads fictional JSON with no network.
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
+import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
 export const FINDINGS_USAGE = "usage: risa coderabbit findings [--pr <n>] [--last <n>] [--file]";
 export const STATS_USAGE = "usage: risa coderabbit stats [--since <yyyy-mm-dd>]";
@@ -28,7 +29,7 @@ const DEFAULT_DAYS = 14;
 const TOPIC = "fixes-bug-later";
 /** The dedupe key in a filed item's note: the comment's id. */
 const MARK = "coderabbit-comment:";
-const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
+const BACKLOG = join(import.meta.dirname, "../commands/backlog-front.ts");
 
 type Author = { login?: string } | null | undefined;
 /** CodeRabbit's login, as GitHub's GraphQL (gh) or its REST API gives it. */
@@ -180,7 +181,10 @@ type Backlog = (args: string[]) => { status: number | null; stdout: string; stde
 export type Io = { run: Gh; backlog?: Backlog; today?: () => Date };
 
 const backlogCli: Backlog = (args) => {
-  const r = spawnSync(process.execPath, [BACKLOG, ...args], { encoding: "utf8", maxBuffer: 1 << 28 });
+  const r = spawnSync(process.execPath, [...TS_HOOK_ARGS, BACKLOG, ...args], {
+    encoding: "utf8",
+    maxBuffer: 1 << 28,
+  });
   return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? r.error?.message ?? "" };
 };
 

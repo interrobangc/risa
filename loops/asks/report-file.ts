@@ -33,8 +33,9 @@ import {
   reporter,
   runReport,
 } from "./report.ts";
+import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
-const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
+const BACKLOG = join(import.meta.dirname, "../commands/backlog-front.ts");
 
 type Env = Record<string, string | undefined>;
 type Found = {
@@ -152,7 +153,9 @@ export async function runReportFile(
   /** The backlog command's stdout; a failure is a ReportError with what it said. */
   const backlog = async (...a: string[]): Promise<string> => {
     try {
-      return (await promisify(execFile)(process.execPath, [BACKLOG, ...a], opts)).stdout.trim();
+      return (
+        await promisify(execFile)(process.execPath, [...TS_HOOK_ARGS, BACKLOG, ...a], opts)
+      ).stdout.trim();
     } catch (e) {
       const { stderr, stdout, message } = e as { stderr?: string; stdout?: string; message: string };
       const said = (stderr || stdout || message).trim();

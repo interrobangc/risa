@@ -671,7 +671,7 @@ describe.concurrent("land.sh on an empty new store topic's plan/ branch", () => 
   it("refuses with nothing to land", async (context) => {
     const c = setup(context);
     const { expect, git, commit, repo, config, landWith } = c;
-    const stub = join(repo, "backlog/backlog.mjs");
+    const stub = join(repo, "loops/commands/backlog-front.ts");
     writeFileSync(
       stub,
       `if (process.argv[2] === "plans" && process.argv[3] === "status") {

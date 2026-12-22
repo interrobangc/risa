@@ -12,9 +12,9 @@ A stub (RISA-4784): what this area is and what it must never know, written befor
 
 ## Receiving from backlog
 
-Plans (`backlog/PAGE.md`, RISA-4799). Not here yet:
+Plans (`backlog/PAGE.md`, RISA-4799), moved as they were:
 
-- A plan's home in the private store, its copy in a worktree, and the two kept in step.
-- The trim of a plan's _Status_, which reads the same columns.
-- The plans' half of the one-time move to the store.
-- `risa backlog plans` stays a word: a front runs it.
+- `plan-home.ts`: a plan's home, the private store or the repo, and which topics have one there. `plan-copy.ts`: its copy in a worktree. `plan-sync.ts`: a branch's plan files through a sync, run by path.
+- `status-trim.ts`: the trim of a plan's _Status_, which reads the same columns.
+- `risa backlog plans` stays a word: `loops/commands/backlog-front.ts` runs it.
+- Still to come: the plans' half of the one-time move to the store.

@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
 import { ghTarget, withInbox, withoutTrunkInbox } from "./inbox-move.ts";
 
-const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
+const BACKLOG = new URL("../loops/commands/backlog-front.ts", import.meta.url).pathname;
 const INBOX_REL = "plans/inbox.md";
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",

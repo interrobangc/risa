@@ -66,7 +66,7 @@ describe("the front door's <command> --help and an unknown command", () => {
       (f) => !f.startsWith(".git"),
     );
     expect(files.filter((f) => f.includes(".test."))).toEqual([]);
-    expect(files).toEqual(expect.arrayContaining(["bin/risa", "backlog/backlog.mjs"]));
+    expect(files).toEqual(expect.arrayContaining(["bin/risa", "loops/commands/backlog-front.ts"]));
   });
 
   it("account --help and lease --help print their usage lines and start nothing; doc gets --help itself", () => {

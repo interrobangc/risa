@@ -45,15 +45,17 @@ import { NO_CARD_WAIT, sectionOf } from "../asks/card-section.ts";
 import { loadConfig, planningStore, toolCmd } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import "../config/config-or-exit.ts";
-import { formatted, localPath, planHome, planPath, planText as savedPlanText } from "../../backlog/door.ts";
+import { formatted, localPath } from "../planning/plan-copy.ts";
+import { planHome, planPath, planText as savedPlanText } from "../planning/plan-home.ts";
 import {
   SkepticError,
   markPlanStart,
   planVerdict,
   skepticDir as defaultSkepticDir,
 } from "../asks/skeptics.ts";
+import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
-const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
+const BACKLOG = join(import.meta.dirname, "../commands/backlog-front.ts");
 
 /** The CLI's exit code for a card refusal (land.sh records it under the cause `card`). */
 export const CARD_EXIT = 3;
@@ -63,7 +65,7 @@ const hubFailed = (e: unknown) => e instanceof Error && (e.name === "HubDown" ||
 
 /** Run the backlog in REPO; its stdout, or throws with its stderr. */
 const backlog = (repo: string, args: string[]) => {
-  const r = spawnSync(process.execPath, [BACKLOG, ...args], {
+  const r = spawnSync(process.execPath, [...TS_HOOK_ARGS, BACKLOG, ...args], {
     cwd: repo,
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,

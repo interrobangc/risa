@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
 import { keyNote, lineKey, newInboxEntries } from "./inbox-format.ts";
 
-const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
+const BACKLOG = new URL("../loops/commands/backlog-front.ts", import.meta.url).pathname;
 const STORE_CLI = new URL("./inbox-store-cli.ts", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8" }).trim();
 

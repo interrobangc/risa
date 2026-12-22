@@ -46,7 +46,7 @@ import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { landedTopics } from "../landing/landed.ts";
 import { oneWaiter } from "../sessions/wait-words.ts";
 
-const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
+const BACKLOG = join(import.meta.dirname, "../commands/backlog-front.ts");
 
 /**
  * The wait to name for ASK's answer: the one wait only for a question the caller's covers;

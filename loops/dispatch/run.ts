@@ -8,6 +8,7 @@ import { configPath, inboxStore, loadConfig } from "../config/config.ts";
 import { isHeadless } from "../sessions/headless.ts";
 import { HERE, RUN_TIMEOUT_MS } from "./base.ts";
 import type { pathsOf } from "./state.ts";
+import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
 /** The end hook a running dispatcher sets (RISA-1037): main's own rejection reaches it too. */
 let onEnd: ((why: string) => void) | null = null;
@@ -229,7 +230,7 @@ export const run = (cmd: string, args: string[], opts: Record<string, any> = {})
 };
 
 export const backlog = (main: string, args: string[]) =>
-  run("node", [join(HERE, "../backlog/backlog.mjs"), ...args], { cwd: main });
+  run("node", [...TS_HOOK_ARGS, join(HERE, "commands/backlog-front.ts"), ...args], { cwd: main });
 
 /** The names of G's headless records (session.sh --headless writes `headless`, RISA-438). */
 export const headlessNames = (g: { records: { name: string; record: Record<string, any> }[] }) =>

@@ -180,7 +180,7 @@ if [[ -z $gone && -z $force && -n $record && -f $loops/.sessions/$record.json ]]
     echo "rm: an earlier removal of $name was cut off; finishing it ($(wc -l <<<"$changes" | tr -d ' ') file(s) it had deleted put back first)"
   fi
 fi
-# With inbox.planning (the plan's home, backlog/plan-home.ts), the worktree's topic and
+# With inbox.planning (the plan's home, loops/planning/plan-home.ts), the worktree's topic and
 # its pulled copy's state (`plans status`: saved, unsaved: <kinds>, or in the repo).
 planning="" plan_topic="" plan_status=""
 [[ $(config_get inbox.planning 2>/dev/null || true) != true ]] || planning=1

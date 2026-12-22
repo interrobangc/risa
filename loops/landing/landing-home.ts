@@ -9,9 +9,9 @@
 // reads the last fetched copy; a store it can't fetch and has no fetched copy of is an
 // error (a StoreError naming the store), never an empty folder. Each write is one
 // store commit.
-import { planningStore } from "../loops/config/config.ts";
-import { StoreError } from "../loops/store/private-store-read.ts";
-import { storeFor } from "../loops/store/private-store-write.ts";
+import { planningStore } from "../config/config.ts";
+import { StoreError } from "../store/private-store-read.ts";
+import { storeFor } from "../store/private-store-write.ts";
 
 /** A report's name (no `.md`): `<YYYY-MM-DD>-<HHMM>-<topic slug>`, the slug maybe `-<n>`. */
 export const LANDING_NAME = /^(\d{4}-\d{2}-\d{2})-(\d{2})(\d{2})-([\w][\w.-]*)$/;

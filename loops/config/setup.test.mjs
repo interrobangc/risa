@@ -25,7 +25,7 @@ import { tempDir } from "../test-support/test-temp.mjs";
 const HERE = new URL(".", import.meta.url).pathname;
 const RISA = join(HERE, "../../bin/risa");
 const CONFIG_CLI = join(HERE, "config.ts");
-const BACKLOG = join(HERE, "../../backlog/backlog.mjs");
+const BACKLOG = join(HERE, "../commands/backlog-front.ts");
 const CHECK_PLAN = join(HERE, "../check-plan.mjs");
 const CHECK_HOOK = join(HERE, "../check-hook.sh");
 const PROJECT_CHECK = join(HERE, "../project-check.mjs");

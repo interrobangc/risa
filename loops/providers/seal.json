@@ -1,7 +1,7 @@
 {
   "door": "loops/providers/door.ts",
-  "entries": ["loops/providers/command.ts"],
-  "imports": ["config"],
+  "entries": ["loops/providers/command.ts", "loops/providers/memory-retired.ts"],
+  "imports": ["config", "loops/store/private-store-write.ts"],
   "exports": [
     "Refusal",
     "adapterFor",
@@ -10,10 +10,15 @@
     "hookInput",
     "isOurs",
     "isService",
+    "memoryNotice",
+    "memoryStatus",
     "oursAbove",
     "oursIn",
     "ownJob",
+    "restoreMemory",
+    "retireMemory",
     "sessionPids",
+    "syncMemory",
     "topPids"
   ],
   "temporary": {}

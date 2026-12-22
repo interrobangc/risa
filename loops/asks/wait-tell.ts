@@ -16,7 +16,7 @@
 import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { loadConfig, storeNameOf } from "../config/config.ts";
-import { machineName } from "../fleet/home.ts";
+import { machineName } from "../config/machine-name.ts";
 import { JobRefusal, readRecord, readRecords, resultOf, runToExit, waitExitOf } from "../jobs/door.ts";
 import type { JobRecord, Jobs } from "../jobs/door.ts";
 import { backlogLiveIn } from "../sessions/coordinator-live.ts";

@@ -10,7 +10,7 @@ import { fixtureTierData, stubHookConfig } from "../test-support/config-fixture.
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const CLI = new URL("./tidy-cli.ts", import.meta.url).pathname;
-const BACKLOG_CLI = new URL("../../backlog/backlog.mjs", import.meta.url).pathname;
+const BACKLOG_CLI = new URL("./backlog-front.ts", import.meta.url).pathname;
 
 describe("the sorter and done registry rows", () => {
   const row = { flags: [], state: "planned", waiting: 2, notes: "" };

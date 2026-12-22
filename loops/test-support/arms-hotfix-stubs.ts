@@ -95,5 +95,5 @@ export function stubTool(tool: string): void {
   stub("loops/sessions/session.sh", SESSION_SH);
   stub("loops/prompt.sh", PROMPT_SH);
   stub("loops/sessions/sessions.ts", SESSIONS_STUB);
-  stub("backlog/backlog.mjs", BACKLOG_STUB);
+  stub("loops/commands/backlog-front.ts", BACKLOG_STUB);
 }

@@ -128,7 +128,7 @@ beforeAll(() => {
   chmodSync(join(main, "loops/prompt.sh"), 0o755);
   mkdirSync(join(main, "backlog"), { recursive: true });
   copyBacklog(main);
-  writeFileSync(join(main, "backlog/backlog.mjs"), BACKLOG_STUB);
+  writeFileSync(join(main, "loops/commands/backlog-front.ts"), BACKLOG_STUB);
   mkdirSync(join(main, "plans"));
   writeFileSync(join(main, "plans/backlog.md"), "# Backlog\n\n## Items\n");
   writeFileSync(join(main, ".gitignore"), ".loops/\n");

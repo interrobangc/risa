@@ -477,7 +477,7 @@ export function merged(args: string[], dir: string, env: Env): string {
   }
 }
 
-const PLAN_SYNC = join(LOOPS_DIR, "../backlog/plan-sync.ts");
+const PLAN_SYNC = join(LOOPS_DIR, "planning/plan-sync.ts");
 const shown: Io = { stdout: "inherit" };
 
 /**

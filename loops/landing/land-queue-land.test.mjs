@@ -574,10 +574,10 @@ describe("landing/land.sh in the landing queue: local landings", () => {
     spawnSync("git", ["init", "-q", "--bare", store]);
     const cfg = JSON.parse(readFileSync(config, "utf8"));
     writeFileSync(config, JSON.stringify({ ...cfg, inbox: { repo: store, planning: true } }, null, 2));
-    const REAL = new URL("../../backlog/backlog.mjs", import.meta.url).pathname;
+    const REAL = new URL("../commands/backlog-front.ts", import.meta.url).pathname;
     commit(
       {
-        "backlog/backlog.mjs": `import { spawnSync } from "node:child_process";
+        "loops/commands/backlog-front.ts": `import { spawnSync } from "node:child_process";
 const a = process.argv.slice(2);
 if (a[0] === "plans" && a[1] === "status") console.log("saved");
 else if (a[0] === "plans") process.exit(spawnSync("node", [${JSON.stringify(REAL)}, ...a], { stdio: "inherit" }).status ?? 1);

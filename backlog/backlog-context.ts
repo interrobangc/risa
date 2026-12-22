@@ -25,8 +25,6 @@ export interface Loaded {
     | null;
   /** The backlog's home (backlog-home.ts), only with `inbox.planning`. */
   home: typeof import("./backlog-home.ts") | null;
-  /** The plan's home (plan-home.ts), only with `inbox.planning`. */
-  planHome: typeof import("./plan-home.ts") | null;
   /** The filing queue (backlog-queue.ts), only with `inbox.planning`. */
   queueing: typeof import("./backlog-queue.ts") | null;
   /** The frozen files' check and the sender, for the commands that fetch the store (prd, ingest, doctor). */
@@ -36,6 +34,12 @@ export interface Loaded {
       })
     | null;
 }
+
+/**
+ * The topics with a plan in CONFIG's private store, asked of the caller, who knows where plans
+ * live: FETCH the store first, or its last fetched copy. Asked only when a topic's state is.
+ */
+export type Planned = (config: Config, opts: { fetch: boolean }) => Iterable<string>;
 
 /** A queued entry being run (drainQueue): its name, date, branch and commit stand in for this session's. */
 export interface Replaying {
@@ -58,6 +62,8 @@ type GitRaw = (
 ) => string;
 
 export interface BacklogRun extends Loaded {
+  /** Which topics have a plan in the store; null: not handed in, and a state that needs it refuses. */
+  planned: Planned | null;
   config: Config;
   /** The config file this run loaded. */
   configFile: string;
@@ -185,9 +191,16 @@ export function newRun(
   {
     configFile,
     loaded,
+    planned = null,
     here = process.cwd(),
     warn = (line) => console.error(line),
-  }: { configFile: string; loaded: Loaded; here?: string; warn?: (line: string) => void },
+  }: {
+    configFile: string;
+    loaded: Loaded;
+    planned?: Planned | null;
+    here?: string;
+    warn?: (line: string) => void;
+  },
 ): BacklogRun {
   const REL: string = config.paths.backlog;
   const INBOX_REL: string = config.paths.inbox;
@@ -214,6 +227,7 @@ export function newRun(
     });
   const run: BacklogRun = {
     ...loaded,
+    planned,
     config,
     configFile,
     TRUNK: env.BACKLOG_BRANCH ?? config.branches.trunk,

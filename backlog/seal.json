@@ -1,14 +1,6 @@
 {
   "door": "backlog/door.ts",
-  "entries": [
-    "backlog/backlog.mjs",
-    "backlog/inbox-merge.ts",
-    "backlog/inbox-store-cli.ts",
-    "backlog/memory-retired.ts",
-    "backlog/plan-home.ts",
-    "backlog/plan-sync.ts",
-    "backlog/start-read.ts"
-  ],
+  "entries": ["backlog/inbox-merge.ts", "backlog/inbox-store-cli.ts"],
   "imports": [
     "config",
     "loops/store/hub-db.ts",
@@ -28,9 +20,10 @@
     "loops/fleet/fleet-budget.ts": "Part 5",
     "loops/fleet/fleet-claims.ts": "Part 5",
     "loops/fleet/fleet-machine.ts": "Part 5",
-    "loops/fleet/home.ts": "Part 5",
     "loops/fleet/peers.ts": "Part 8",
-    "loops/landing/pin.ts": "Part 5"
+    "loops/landing/pin.ts": "Part 5",
+    "loops/planning/plan-home.ts": "Part 5",
+    "loops/roles/door.ts": "Part 5"
   },
   "exports": [
     "backlogFiles",
@@ -45,28 +38,13 @@
     "prdRows",
     "queueFolder",
     "readBacklog",
+    "runBacklog",
+    "sliceRead",
     "stillQueued",
     "subjectIds",
     "tickRead",
     "topicState",
     "unfiledEntries"
   ],
-  "temporary": {
-    "LandingRefusal": "Part 4",
-    "PLAN_KINDS": "Part 4",
-    "appendLanding": "Part 4",
-    "fixesColumns": "Part 4",
-    "formatted": "Part 4",
-    "landingText": "Part 4",
-    "landingsPath": "Part 4",
-    "listLandings": "Part 4",
-    "localPath": "Part 4",
-    "planAnswer": "Part 4",
-    "planHome": "Part 4",
-    "planPath": "Part 4",
-    "planText": "Part 4",
-    "prefsText": "Part 4",
-    "reformat": "Part 4",
-    "writeLanding": "Part 4"
-  }
+  "temporary": {}
 }

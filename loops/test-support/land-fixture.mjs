@@ -466,7 +466,7 @@ const TEMPLATE_DIRS = ["loops", "ci", "db"];
 const TEMPLATE_FILES = ["bin/risa"];
 // landing/land.sh runs loops/landing/landings.ts too (a store topic's landing report).
 const TEMPLATE_ROOTS = [...ENTRY_POINTS, "loops/landing/landings.ts"];
-const TEMPLATE_BACKLOG = backlogFiles({ roots: TEMPLATE_ROOTS }).filter((f) => f !== "backlog.mjs");
+const TEMPLATE_BACKLOG = backlogFiles({ roots: TEMPLATE_ROOTS });
 const copied = (src) => !src.endsWith(".test.mjs");
 const TEMPLATE_NAME = /^land-template-[0-9a-f]{16}$/;
 // A template no run has used for a day is an older checkout's: the next build removes it.
@@ -582,7 +582,7 @@ function buildTemplate(dir) {
       "README.md": "r",
       // A CI workflow, so the CI gate runs: a project with none lands without one (RISA-3192).
       ".github/workflows/ci.yml": "name: CI\n",
-      "backlog/backlog.mjs": BACKLOG(items),
+      "loops/commands/backlog-front.ts": BACKLOG(items),
     },
     "base",
   );

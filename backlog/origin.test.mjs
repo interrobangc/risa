@@ -83,7 +83,7 @@ const remote = (edit, msg = "chore: from elsewhere") => {
 };
 /** The fixture project's config, as copied into the checkout. */
 const repoConfig = () => join(repo, "loops/fixture-project/risa.json");
-const cli = (args, env = {}, script = join(repo, "backlog/backlog.mjs")) => {
+const cli = (args, env = {}, script = join(repo, "loops/commands/backlog-front.ts")) => {
   const r = spawnSync("node", [script, ...args], {
     cwd: repo,
     encoding: "utf8",
@@ -490,7 +490,7 @@ describe("the pickup and the listing", () => {
     rmSync(join(repo, "loops/shared/lib.sh")); // the project's own copy can't be the one that runs
 
     remote((t) => ({ [INBOX]: t.replace("## Questions\n", "## Questions\n\n- Pushed from the phone\n") }));
-    const script = join(rel, "backlog/backlog.mjs");
+    const script = join(rel, "loops/commands/backlog-front.ts");
     const r = cli(["ingest"], {}, script);
     expect(r.status, r.err).toBe(0);
     expect(r.err).not.toMatch(/pickup skipped/);

@@ -273,7 +273,7 @@ describe("backlog unblock", () => {
     if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
     return String(r.stdout).trim();
   };
-  const CLI = new URL("./backlog.mjs", import.meta.url).pathname;
+  const CLI = new URL("../loops/commands/backlog-front.ts", import.meta.url).pathname;
   const cli = (/** @type {string[]} */ ...a) => run("node", [CLI, ...a]);
   const ok = (/** @type {string[]} */ ...a) => {
     const r = cli(...a);

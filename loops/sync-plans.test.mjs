@@ -1,5 +1,5 @@
 // prd.sh sync on a branch that still tracks plan files the trunk moved to the store
-// (backlog to-store; backlog/plan-sync.ts, RISA-1229). test-support/land-fixture.mjs's throwaway repo,
+// (backlog to-store; loops/planning/plan-sync.ts, RISA-1229). test-support/land-fixture.mjs's throwaway repo,
 // with `inbox.planning` on a temp bare store and the clones folders under the test's root.
 // Tests ./commands/cli.ts sync (through ./commands/arms-checkout.ts).
 import { execFileSync } from "node:child_process";

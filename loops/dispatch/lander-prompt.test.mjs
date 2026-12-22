@@ -37,7 +37,7 @@ beforeAll(() => {
       [`${paths.plans}/T-plan.md`]:
         "# Plan: T\n\n## Status\n\n## Slice 1: A fix\n\nStack: no · Reads: none · Tests: unit\n",
       [`${paths.plans}/T-prd.md`]: "# PRD: T\n",
-      "backlog/backlog.mjs": FAKE_BACKLOG,
+      "loops/commands/backlog-front.ts": FAKE_BACKLOG,
     },
   });
   worktree = join(main, ".loops/T");

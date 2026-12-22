@@ -169,7 +169,9 @@ describe("BacklogRow", () => {
     writeFileSync(join(repo, "plans/backlog.md"), BACKLOG);
     writeFileSync(join(repo, "plans/backlog-archive.md"), ARCHIVE);
     copyBacklog(repo);
-    const rows = JSON.parse(run("node", [join(repo, "backlog/backlog.mjs"), "list", "--all", "--json"]));
+    const rows = JSON.parse(
+      run("node", [join(repo, "loops/commands/backlog-front.ts"), "list", "--all", "--json"]),
+    );
     expect(rows.map((/** @type {any} */ r) => r.id)).toEqual(["B-1", "B-2", "B-3"]);
     expect(rows[0].notify).toBe("other");
     expect(rows[1].waits).toBe("OTHER-4");

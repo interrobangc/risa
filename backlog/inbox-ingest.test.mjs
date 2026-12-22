@@ -21,7 +21,7 @@ import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
 import { newInboxEntries } from "./inbox-format.ts";
 import { storeFor } from "../loops/store/private-store-write.ts";
 
-const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
+const BACKLOG = new URL("../loops/commands/backlog-front.ts", import.meta.url).pathname;
 const BACKLOG_REL = "plans/backlog.md";
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",
