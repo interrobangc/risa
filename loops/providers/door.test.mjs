@@ -14,7 +14,16 @@ import { appendFileSync, readFileSync, readdirSync, writeFileSync } from "node:f
 import { basename, dirname, join } from "node:path";
 import { processOf, runs, startOf, terminateTree } from "../../shared/processes.ts";
 import type { Adapter } from "../adapter.ts";
+import type { AccountFacts } from "../login.ts";
 import type { Written } from "../transcripts.ts";
+
+/** Its one account: logged in while its perch is there. */
+const account: AccountFacts = {
+  login: (_dir, { env = process.env, now = Date.now() } = {}) => ({ loggedIn: !!env.PARROT_HOME, fingerprint: null, plan: null, at: now }),
+  loginLine: () => "parrot perch",
+  refusal: (dir, ask) => (account.login(dir, ask).loggedIn ? null : "the parrot flew off; log in: parrot perch"),
+  plan: () => "seed",
+};
 
 /** Its log is the session's own file: a line a text it was sent, each answered with one word. */
 const lines = (log: string) => readFileSync(log, "utf8").trim().split("\\n");
@@ -65,6 +74,7 @@ const start = (cwd: string) => {
 export const adapter: Adapter = {
   id: "parrot",
   wrote,
+  account,
   can: { remoteControl: false, liveInput: true, attach: false, skills: false, sandbox: false, ownUsage: true, hosted: false, companion: false },
   launch({ name, cwd, files, prompt }) {
     writeFileSync(join(files, name), prompt + "\\n");
@@ -118,6 +128,8 @@ said.job = ownJob({ PARROT_JOB: "j1" });
 const { wrote } = parrot;
 const log = wrote.turnsFile(record);
 said.wrote = { turns: wrote.turns(log).turns, tail: wrote.tail(log), size: wrote.size(log), signs: wrote.loginSigns(log).goodAt };
+const { account } = parrot;
+said.account = [account.plan(null), account.login(null, { env: { PARROT_HOME: files } }).loggedIn, account.refusal(null, { env: {} })];
 said.used = adapters().flatMap((a) => (a.id === "parrot" ? a.wrote.roots({ PARROT_HOME: files }) : []).flatMap((root) => a.wrote.loose(root).map((l) => [a.wrote.place(l).cwd === files, a.wrote.usage(l).replies.length])));
 console.log(JSON.stringify(said));
 `;
@@ -163,6 +175,10 @@ describe("a third agent program", () => {
     ]);
     expect(said.wrote).toMatchObject({ tail: [{ text: "three" }], size: 3, signs: 1 });
     expect(said.used).toEqual([[true, 3]]);
+  });
+
+  it("has its account's plan and login told, and a start on a lost login refused", () => {
+    expect(said.account).toEqual(["seed", true, "the parrot flew off; log in: parrot perch"]);
   });
 
   it("answers what it can do and gives its one-off line", () => {

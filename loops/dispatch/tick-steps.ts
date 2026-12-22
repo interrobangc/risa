@@ -289,7 +289,7 @@ export function limitsOf(
   } catch (e) {
     out(`login: ${e instanceof Error ? e.message : String(e)}`);
   }
-  // The automatic swap (account.ts autoSwapDecision): a usable backup makes the stop line drain.
+  // The automatic swap (autoSwapDecision): a usable backup makes the stop line drain.
   let auto: ReturnType<typeof autoSwapOf> = null;
   try {
     auto = autoSwapOf(p, g, env, acct);
@@ -635,7 +635,7 @@ export function resumeActStep(
 }
 
 /**
- * The lanes' accounts (account.ts laneAccountStep: a lane whose own account runs dry moves)
+ * The lanes' accounts (laneAccountStep: a lane whose own account runs dry moves)
  * and the lane step (fleet-claims.ts laneStep), home or not: this machine's lanes' claims.
  * Each failure is one line.
  */

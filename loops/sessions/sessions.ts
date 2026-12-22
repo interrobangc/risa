@@ -604,6 +604,21 @@ export function readRecord(dir: string, name: string): SessionRecord | null {
 }
 
 /**
+ * The account NAME's record names (in RISA_SESSIONS_DIR, else MAIN's `.loops/.sessions`); null when
+ * it names none, or there is no such record (an unreadable one is said). What a start opens on is read from it.
+ */
+export function recordedAccount(
+  main: string | null | undefined,
+  name: string | null | undefined,
+  env: Record<string, string | undefined> = process.env,
+): string | null {
+  const dir = env.RISA_SESSIONS_DIR || (main ? sessionsDirOf(main) : null);
+  if (!dir || !isSessionName(name)) return null;
+  const account: unknown = readRecord(dir, name)?.account;
+  return typeof account === "string" ? account : null;
+}
+
+/**
  * The start claim (RISA-1961): `<name>.pending` beside the record, {pid, started}, written by
  * session.sh's wrapper as it begins and dropped once its claude's record is written (just
  * before the exec). Between the two the wrapper may stall for minutes (2026-12-03: ~8), and

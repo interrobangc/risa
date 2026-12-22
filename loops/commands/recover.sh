@@ -180,7 +180,7 @@ wait_for_claude() {
   local every=${RISA_RECOVER_PROBE_SECS:-600} n=1
   [[ $every =~ ^[0-9]+$ ]] && ((every > 0)) || die "recover: RISA_RECOVER_PROBE_SECS must be a whole number of seconds"
   echo "Waiting for Claude to answer (a claude -p probe every $(fmt_wait "$every")), then recovering. Ctrl-C to stop."
-  until host_cli claude -p ok </dev/null >/dev/null 2>&1; do
+  until node "$loops_lib_dir/providers/command.ts" answers "$main" </dev/null >/dev/null 2>&1; do
     echo "  probe $n: no answer yet (usage limit?); next at $(date -r $(($(now_secs) + every)) +%H:%M 2>/dev/null || echo "+$(fmt_secs "$every")")"
     n=$((n + 1))
     sleep "$every"

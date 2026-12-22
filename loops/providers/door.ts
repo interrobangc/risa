@@ -31,6 +31,34 @@ export {
   sessionPids,
   topPids,
 } from "./processes.ts";
+export {
+  CONFIG_DIR_VAR,
+  accountStatePath,
+  claudeChoiceFor,
+  currentAccount,
+  currentAccountOf,
+  readAccountState,
+  startEnv,
+  writeAccountState,
+} from "./accounts.ts";
+export type { Account, AccountState } from "./accounts.ts";
+export {
+  CLAUDE_DIR,
+  accountKey,
+  claudeAccount,
+  claudeBin,
+  claudeEnv,
+  claudeHome,
+  claudeState,
+  defaultHome,
+  folderTrusted,
+  trustFolder,
+} from "./claude/home.ts";
+export { linkProblems, setUpAccount } from "./claude/links.ts";
+export { codexHome } from "./codex/home.ts";
+export { loginCheckOff } from "./login.ts";
+export type { AccountFacts, Login, LoginCache, LoginRun } from "./login.ts";
+export { REFUSALS, noteLogin, refusalOf } from "./login-refusals.ts";
 export { hookInput } from "./hook-input.ts";
 export type { InputWindow } from "./hook-input.ts";
 export { adapterFor, adapters } from "./registry.ts";

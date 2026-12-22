@@ -27,8 +27,8 @@ import {
   recordInbox,
   sessionSize,
   sizeRecord,
-  updateRecord,
 } from "./context.ts";
+import { updateRecord } from "../shared/update-record.ts";
 import { recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
 import { hookInput } from "../providers/door.ts";
 import { isHeadless } from "./headless.ts";

@@ -83,7 +83,7 @@
 // subagent's call tags nothing; a failed append leaves the record, so the next retries.
 import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { updateRecord } from "./context.ts";
+import { updateRecord } from "../shared/update-record.ts";
 import { hookInput } from "../providers/door.ts";
 import { appendEvent, holds, makeEvent, runLogPath } from "../landing/run-log.ts";
 import { writeRecord } from "./sessions.ts";

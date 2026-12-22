@@ -1,7 +1,5 @@
-// The Claude accounts a machine's sessions open on: the machine config's `accounts`
-// (machine.ts: at least two `{ name, dir }`, the first the main one) and which one is
-// current. The host layer's folder choice (host.ts claudeChoiceFor) takes the current
-// account's folder after a repo's own pin; with no `accounts` nothing here applies.
+// Which account a start opens on, a lane moves to and an automatic swap takes (RISA-4804: moved here,
+// no line of the choosing changed). What an account is, and which is current, providers says.
 //
 // The automatic swap (autoSwapDecision, pure; the dispatcher acts): the current account's
 // 5-hour or weekly window at RISA_USAGE_SWAP (99%) or more, or a rate-limit stall on it whose
@@ -12,126 +10,35 @@
 // reset, in `left`.
 //
 // The account a start opens on (headroomAccount, pure; the dispatcher writes it to the session
-// record's `account`, and host.ts claudeChoiceFor opens every launch of that session on it):
-// the usable account with the lowest reading, another machine's record counting when newer.
+// record's `account`, and every launch of that session opens on it): the usable account with the
+// lowest reading, another machine's record counting when newer.
 // The lane's account (laneAccountStep, pure; the dispatcher writes `account` and `accountAt`
 // each tick): a lane whose record account is at the swap line or stalled moves to the
 // headroomAccount pick among the others, and the context hook tells it once to hand off.
 //
-// A swap or `use` (the CLI) unpins the lanes of this repo and of every repo the machine config
-// lists but one pinned by its own claudeConfigDir (clearLaneAccounts, RISA-1508; unpinFolders,
-// RISA-1639): a session record stamped with another account before it loses `account` and
-// `accountAt`, so its reopen takes the new current account rather than the stamp.
-//
-// The current account: the state file ~/.risa/account.json (RISA_ACCOUNT_STATE; empty:
-// none) holds { account, from, at, why, auto, resetsAt?, left? }, written atomically (a temp
-// file renamed in). Missing, or naming an account no longer listed: the first account.
-//
-// An account's folder goes through host.ts accountKey: Claude Code's default folder
-// (~/.claude) is the default account (CLAUDE_CONFIG_DIR unset, readings with no
-// `account`).
-//
-// host.ts requires this module (synchronously) while it may itself be running as the
-// CLI, so nothing here imports host.ts, or a module that does, at load: `hostLayer`
-// requires it when first used, and the CLI imports the rest (dispatch/drain-core.ts's planOf and
-// drainSettings among them, injected into accountStatus).
-//
-//   node account.ts [status] [--json]   each account (the current one marked), its plan
-//                                        and drain line, its merged usage reading, and each
-//                                        repo pinned by its own claudeConfigDir
-//   node account.ts setup <name>        link backup account NAME's folder to the main
-//                                        one's shared entries (account-links.ts); prints
-//                                        every row that isn't already linked
-//   node account.ts use <name>          make NAME current with no swap step (no `from`): the
-//                                        running sessions stay where they are
-//   node account.ts swap [<name>] [--why <text>]
-//                                        make NAME current (no name: the other account with
-//                                        the lowest reading, swapTarget); the sessions still
-//                                        on the old one are told to hand off by the context
-//                                        hook (sessions/handoff-line.ts), and a rotation or a
-//                                        new start opens on the new one
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  realpathSync,
-  renameSync,
-  writeFileSync,
-} from "node:fs";
-import { createRequire } from "node:module";
-import { homedir, tmpdir } from "node:os";
-import { dirname, join, resolve, sep } from "node:path";
-import { toolCmd } from "./config.ts";
-import { isMain } from "../shared/is-main.mjs";
-import { MACHINE_DIR, MachineConfigError, accountsOf, loadMachineConfig } from "./machine.ts";
-import type { Machine, MachineAccount } from "./machine.ts";
+// A swap or `use` unpins the lanes (clearLaneAccounts, RISA-1508): a session record stamped with
+// another account before it loses `account` and `accountAt`, so its reopen takes the new current
+// account rather than the stamp.
+import { existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { mergeReadings } from "../cost/usage.ts";
 import type { Budgets } from "../fleet/fleet-budget.ts";
 import type { MachineRecord } from "../fleet/fleet-machine.ts";
-
-const require = createRequire(import.meta.url);
-/** The host layer, loaded when first used. */
-const hostLayer = (): typeof import("./host.ts") => require("./host.ts");
-
-/** The state file's name, beside the machine config. */
-export const ACCOUNT_STATE_NAME = "account.json";
+import { accountKey } from "../providers/door.ts";
+import type { Account, AccountState } from "../providers/door.ts";
 
 type Env = Record<string, string | undefined>;
-export type Account = MachineAccount;
-/** left: each account an automatic swap left, by name, with its reset (autoSwapState) */
-export type AccountState = {
-  account: string;
-  from?: string | null;
-  at?: string;
-  why?: string;
-  auto?: boolean;
-  resetsAt?: string | number | null;
-  left?: Record<string, string | number | null>;
-};
+
 /** An account's merged usage reading (usage.ts mergeReadings). */
 export type AccountReading = ReturnType<typeof mergeReadings>;
+
 type Readings = Record<string, AccountReading | null | undefined>;
-/** An account's plan (dispatch/drain-core.ts planOf). */
-type Plan = { key: string; label: string };
-
-/**
- * Where the state file is, or null when RISA_ACCOUNT_STATE is set empty (none).
- */
-export function accountStatePath(env: Env = process.env): string | null {
-  if (env.RISA_ACCOUNT_STATE !== undefined)
-    return env.RISA_ACCOUNT_STATE ? resolve(env.RISA_ACCOUNT_STATE) : null;
-  return join(env.HOME || homedir(), MACHINE_DIR, ACCOUNT_STATE_NAME);
-}
-
-/**
- * The state file's contents, or null when there is none or it isn't a state.
- */
-export function readAccountState(file: string | null): AccountState | null {
-  if (!file) return null;
-  try {
-    const s = JSON.parse(readFileSync(file, "utf8"));
-    return s && typeof s === "object" && typeof s.account === "string" ? s : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Write STATE to FILE: a temp file beside it, renamed in.
- */
-export function writeAccountState(file: string, state: AccountState): void {
-  mkdirSync(dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`);
-  renameSync(tmp, file);
-}
 
 /**
  * After a swap or `use` made ACCOUNT current at AT (RISA-1508): drop `account` and `accountAt`
  * from each session record in DIR (this repo's `.loops/.sessions`) stamped with another
  * account, unless its `accountAt` is newer than AT (the lane moved after the swap). Without
- * this a record's account outranks the current one (host.ts claudeChoiceFor), and the lane
+ * this a record's account outranks the current one, and the lane
  * reopens on the old account. Each record rewritten atomically. AT is an ISO time. The names
  * cleared.
  */
@@ -167,7 +74,7 @@ export function clearLaneAccounts(dir: string | null, account: string, at: strin
  * record (PRD, prd-<topic>'s) `account` when ACCOUNTS lists it, else the listed account whose
  * folder is DIR, the folder the slice runs under (sessions/slice-session.ts configDirFor, the one
  * place that chooses it); null when neither names a listed one (the slice opens as any
- * session does). Folders compare through host.ts accountKey.
+ * session does). Folders compare through accountKey.
  */
 export function sliceAccount({
   accounts,
@@ -184,41 +91,8 @@ export function sliceAccount({
   const named = typeof prd?.account === "string" ? accounts.find((a) => a.name === prd.account) : undefined;
   if (named) return named;
   if (typeof dir !== "string" || !dir) return null;
-  const { accountKey } = hostLayer();
   const key = accountKey(dir, env);
   return accounts.find((a) => accountKey(a.dir, env) === key) ?? null;
-}
-
-/**
- * The current account: the state's when ACCOUNTS lists it, else the first; null with no
- * accounts. Pure.
- */
-export const currentAccount = (accounts: Account[], state: AccountState | null): Account | null =>
-  accounts.find((a) => a.name === state?.account) ?? accounts[0] ?? null;
-
-/**
- * The current account of MACHINE, its state file read now (host.ts claudeChoiceFor's).
- */
-export const currentAccountOf = (machine: Machine | null, env: Env = process.env): Account | null =>
-  currentAccount(accountsOf(machine), readAccountState(accountStatePath(env)));
-
-/**
- * The env a fresh background session (`claude --bg`) starts under (RISA-4379): ENV with
- * CLAUDE_CONFIG_DIR set from host.ts claudeChoiceFor for MAIN's repo, ROLE and SESSION (a
- * repo's pin, the session record's account, else the current account), never the folder ENV
- * carries from whoever started it: Claude Code runs one daemon per folder, and an inherited
- * folder hands the start a spare from that folder's daemon, on its account. ENV as it is when
- * nothing names a folder (no `accounts`, no pin). No MAIN (a launch whose cwd is outside every
- * repo, an inbox's): ENV's RISA_MAIN, so the repo's pin still holds. Throws on a machine config
- * that doesn't load.
- */
-export function startEnv<E extends Env>(
-  env: E,
-  { main, role, session }: { main?: string | null; role?: string; session?: string | null } = {},
-): E {
-  const host = hostLayer();
-  const repo = main || env.RISA_MAIN || null;
-  return host.claudeEnv(env, host.claudeChoiceFor({ main: repo, role, session, env })) as E;
 }
 
 /**
@@ -268,7 +142,7 @@ export function swapPercent(env: Env = process.env): number {
 }
 
 /**
- * An account's merged reading (usage.mjs mergeReadings, read through host.ts accountKey) and
+ * An account's merged reading (usage.mjs mergeReadings, read through accountKey) and
  * its own drain line (dispatch/drain-core.ts drainSettings)
  */
 export type AccountDrain = { usage: AccountReading | null | undefined; line: number };
@@ -616,115 +490,6 @@ export function autoSwapState(state: AccountState | null, decision: SwapDecision
 }
 
 /**
- * `status`'s facts: each account, the current one, and the repos pinned to a folder. An
- * account's drain line is the one the gates enforce (DRAINSETTINGS with ENV and its plan:
- * RISA_USAGE_DRAIN over the plan's, capped at the stop line), and `drainWhy` names it.
- * USAGE: an account's merged reading (usage.mjs readUsage); PLANOF and DRAINSETTINGS:
- * dispatch/drain-core.ts's (the CLI loads them).
- */
-export function accountStatus({
-  machine,
-  env = process.env,
-  usage,
-  planOf,
-  drainSettings,
-}: {
-  machine: Machine | null;
-  env?: Env;
-  usage: (account: string | null) => AccountReading;
-  planOf: (account: string | null) => Plan | null;
-  drainSettings: (env: Env, plan: Plan | null) => { drain: number; line: string | null };
-}) {
-  const accounts = accountsOf(machine);
-  const file = accountStatePath(env);
-  const state = readAccountState(file);
-  const current = currentAccount(accounts, state);
-  return {
-    machine: machine?.path ?? null,
-    stateFile: file,
-    state,
-    current: current?.name ?? null,
-    accounts: accounts.map((a) => {
-      const key = hostLayer().accountKey(a.dir, env);
-      const plan = planOf(key);
-      const { drain, line } = drainSettings(env, plan);
-      return {
-        name: a.name,
-        dir: a.dir,
-        account: key,
-        current: a.name === current?.name,
-        plan,
-        drainLine: drain,
-        drainWhy: line,
-        usage: usage(key),
-      };
-    }),
-    pinned: (machine?.repos ?? [])
-      .filter((r) => r.claudeConfigDir)
-      .map((r) => ({ path: r.path, claudeConfigDir: r.claudeConfigDir })),
-  };
-}
-
-/**
- * `status`'s lines, USAGELINE giving an account's merged reading in words. Pure.
- */
-export function statusText(
-  s: ReturnType<typeof accountStatus>,
-  usageLine: (u: AccountReading) => string,
-): string {
-  if (!s.accounts.length)
-    return `No accounts: ${s.machine ?? "the machine config"} names none (its "accounts" key), so sessions open on the folder each repo or risa.json names.\n`;
-  const lines = [`Accounts (current: ${s.current}; ${s.stateFile ?? "no state file"}):`];
-  for (const a of s.accounts) {
-    // "Max 5x: drain line 95%"; an override or an unknown plan after the plan's name.
-    const label = a.plan?.label ?? "plan unknown";
-    const why = a.drainWhy ?? `drain line ${a.drainLine}%`;
-    const plan = why.startsWith(`${label}:`) ? why : `${label}, ${why}`;
-    lines.push(`${a.current ? "*" : " "} ${a.name}  ${a.dir}  ${plan}`, `    ${usageLine(a.usage)}`);
-  }
-  if (s.pinned.length) {
-    lines.push("Pinned repos (their own claudeConfigDir, above the current account):");
-    for (const p of s.pinned) {
-      const c = p.claudeConfigDir;
-      const dirs =
-        typeof c === "string"
-          ? c
-          : Object.entries(c ?? {})
-              .map(([r, d]) => `${r}: ${d}`)
-              .join(", ");
-      lines.push(`  ${p.path}  ${dirs}`);
-    }
-  }
-  return `${lines.join("\n")}\n`;
-}
-
-/**
- * `setup <name>`: link the backup's missing shared entries and print every row that
- * isn't already linked; exit 2 on a refusal (no accounts, an unknown name, the main
- * account, a backup folder that isn't there).
- */
-async function setupAccount(machine: Machine | null, name: string): Promise<void> {
-  const { applyLinks, backupPlan, rowLine } = await import("./account-links.ts");
-  const p = backupPlan(machine, name);
-  if ("error" in p) {
-    console.error(`account setup: ${p.error}`);
-    return process.exit(2);
-  }
-  if (!existsSync(p.backup)) {
-    console.error(
-      `account setup: ${name}'s folder ${p.backup} isn't there; sign in on it first (CLAUDE_CONFIG_DIR=${p.backup} claude)`,
-    );
-    return process.exit(2);
-  }
-  applyLinks(p.plan);
-  const shown = p.plan.filter((r) => r.action !== "linked");
-  const linked = p.plan.length - shown.length;
-  const lines = [`${name}: ${p.backup}, shared with the main account's ${p.main}`, ...shown.map(rowLine)];
-  if (linked) lines.push(`(${linked} already linked)`);
-  process.stdout.write(`${lines.join("\n")}\n`);
-}
-
-/**
  * `swap`'s lines: the move, and what follows it. GRACEMIN: the dispatcher's grace
  * (dispatch/drain-core.ts swapGraceMs), in minutes. Pure.
  */
@@ -743,213 +508,3 @@ export function swapText(
     "",
   ].join("\n");
 }
-
-/**
- * `use <name>`'s state: NAME current, `auto: false` and no `from`, so no swap step runs (the
- * running sessions stay where they are). Refused: no accounts, an unknown name, the current
- * one. Pure.
- */
-export function useState(
-  accounts: Account[],
-  current: Account | null,
-  name: string,
-  now: number,
-): { account: Account; state: AccountState & { at: string } } | { error: string } {
-  const r = swapTarget(accounts, current, {}, { name, now });
-  if ("error" in r) return r;
-  return {
-    account: r.account,
-    state: { account: r.account.name, at: new Date(now).toISOString(), why: "use", auto: false },
-  };
-}
-
-/**
- * `use`'s lines: the move, how to verify it, and what it leaves. Pure but for the configured names.
- */
-export function useText(from: Account | null, to: Account): string {
-  const prd = toolCmd.prd;
-  return [
-    `Now using ${to.name} (${to.dir})${from ? ` instead of ${from.name}` : ""}: new sessions, and each rotation, open on its folder (a repo's own claudeConfigDir still wins).`,
-    `Verify one new session before more: \`${prd} account status\` marks ${to.name} current, and a fresh session's /status shows ${to.name}'s login and the folder ${to.dir}.`,
-    `Running sessions stay where they are${from ? `, on ${from.name}` : ""}: nothing tells them to hand off and nothing is ended (\`${prd} account swap\` does that).`,
-    "Sessions on different accounts can't message each other: rotate the backlog session with the inbox, together, then the rest as they rotate.",
-    "",
-  ].join("\n");
-}
-
-/** A records' folder, and the repo the machine config lists it under (null: it lists none). */
-type UnpinFolder = { repo: string | null; dir: string };
-
-/**
- * The records' folders a swap or `use` unpins (RISA-1639): this repo's (DIR, sessions.ts
- * defaultDir) first, then each repo the machine config lists (its main checkout's
- * `.loops/.sessions`, sessions.ts sessionsDirOf), the account being machine-wide. A repo
- * whose own claudeConfigDir pins it doesn't follow the swap, and one with no records' folder
- * has nothing to unpin: both skipped. Under Vitest (ENV.VITEST, the signal sessions.ts
- * liveDirRefusal reads) only a listed repo inside its temp dir (RISA_TEST_TEMP, else the OS one) joins; RISA_SESSIONS_DIR,
- * which every Risa session exports (session.sh), changes nothing here. Each `{ repo, dir }`, REPO the listed path (null for this
- * repo's folder when the machine config doesn't list it). Pure but for the folders' existence.
- */
-export function unpinFolders({
-  dir,
-  machine,
-  dirOf,
-  env = process.env,
-  tmp = env.RISA_TEST_TEMP || tmpdir(),
-}: {
-  dir: string;
-  machine: Machine | null;
-  dirOf: (main: string) => string;
-  env?: Env;
-  tmp?: string;
-}): UnpinFolder[] {
-  const key = (d: string): string => {
-    try {
-      return realpathSync(d);
-    } catch {
-      return resolve(d);
-    }
-  };
-  const t = key(tmp);
-  const inTemp = (d: string) => key(d).startsWith(t.endsWith(sep) ? t : t + sep);
-  const out: UnpinFolder[] = [{ repo: null, dir }];
-  for (const r of machine?.repos ?? []) {
-    const d = dirOf(r.path);
-    if (key(d) === key(dir)) {
-      out[0].repo = r.path;
-      continue;
-    }
-    if (r.claudeConfigDir || !existsSync(d)) continue;
-    if (env.VITEST && !inTemp(d)) continue;
-    if (out.some((o) => key(o.dir) === key(d))) continue;
-    out.push({ repo: r.path, dir: d });
-  }
-  return out;
-}
-
-/**
- * The CLI's clearLaneAccounts over each folder unpinFolders names, and a line per repo naming
- * the lanes it unpinned. No records' folder: nothing. Under Vitest a real checkout's
- * `.loops/.sessions` (sessions.ts liveDirRefusal) is refused, each folder checked before any
- * is cleared: nothing is cleared, the refusal goes to stderr and the exit is 1, so a test that
- * forgets RISA_SESSIONS_DIR fails rather than unpinning live lanes.
- */
-async function unpinLanes(account: string, at: string, machine: Machine | null): Promise<void> {
-  let folders: UnpinFolder[];
-  let refusals: string[];
-  try {
-    const sessions = await import("../sessions/sessions.ts");
-    folders = unpinFolders({ dir: sessions.defaultDir(), machine, dirOf: sessions.sessionsDirOf });
-    refusals = folders.flatMap((f) => sessions.liveDirRefusal(f.dir) || []);
-  } catch {
-    return;
-  }
-  if (refusals.length) {
-    process.stderr.write(`${refusals.join("\n")}\n`);
-    process.exitCode = 1;
-    return;
-  }
-  for (const { repo, dir } of folders) {
-    const names = clearLaneAccounts(dir, account, at);
-    if (names.length)
-      process.stdout.write(
-        `Lanes unpinned from their old account, to reopen on ${account}${repo ? ` (${repo})` : ""}: ${names.join(", ")}.\n`,
-      );
-  }
-}
-
-/** The CLI: `status` (the default), as text or --json; `setup <name>`; `use <name>`; `swap [<name>] [--why <text>]`. */
-async function main(): Promise<void> {
-  const args: string[] = process.argv.slice(2);
-  const verb = args[0] && !args[0].startsWith("--") ? args[0] : "status";
-  const usage = () => {
-    console.error(
-      `usage: ${toolCmd.prd} account [status] [--json] | account setup <name> | account use <name> | account swap [<name>] [--why <text>]`,
-    );
-    process.exit(2);
-  };
-  const swap: { name: string | null; why: string | null } = { name: null, why: null };
-  if (verb === "swap") {
-    for (let i = 1; i < args.length; i++) {
-      if (args[i] === "--why") {
-        const why = args[++i]?.trim();
-        if (!why) usage();
-        swap.why = why ?? null;
-      } else if (!args[i].startsWith("--") && !swap.name) swap.name = args[i];
-      else usage();
-    }
-  } else if (verb === "setup" || verb === "use") {
-    if (args.length !== 2 || args[1].startsWith("--")) usage();
-  } else if (verb !== "status" || args.some((a) => !["status", "--json"].includes(a))) usage();
-  let machine: Machine | null;
-  try {
-    machine = loadMachineConfig();
-  } catch (e) {
-    if (!(e instanceof MachineConfigError)) throw e;
-    console.error(`machine config: ${e.problems.join("; ")}`);
-    return process.exit(2);
-  }
-  if (verb === "setup") return setupAccount(machine, args[1]);
-  if (verb === "use") {
-    const accounts = accountsOf(machine);
-    const file = accountStatePath();
-    if (!file) {
-      console.error("account use: RISA_ACCOUNT_STATE is set empty, so there is no state file to write");
-      return process.exit(1);
-    }
-    const current = currentAccount(accounts, readAccountState(file));
-    const r = useState(accounts, current, args[1], Date.now());
-    if ("error" in r) {
-      console.error(`account use: ${r.error}`);
-      return process.exit(1);
-    }
-    writeAccountState(file, r.state);
-    process.stdout.write(useText(current, r.account));
-    await unpinLanes(r.account.name, r.state.at, machine);
-    return;
-  }
-  const { readUsage, statusLine, staleMsOf, usageDirOf } = await import("../cost/usage.mjs");
-  const now = Date.now();
-  const dir = usageDirOf();
-  if (verb === "swap") {
-    const accounts = accountsOf(machine);
-    const file = accountStatePath();
-    if (!accounts.length || !file) {
-      console.error(
-        !file
-          ? "account swap: RISA_ACCOUNT_STATE is set empty, so there is no state file to write"
-          : `account swap: ${machine?.path ?? "the machine config"} names no accounts (its "accounts" key)`,
-      );
-      return process.exit(1);
-    }
-    const current = currentAccount(accounts, readAccountState(file)) as Account;
-    const { accountKey } = hostLayer();
-    const readings = Object.fromEntries(
-      accounts.map((a) => [a.name, readUsage(dir, { now, account: accountKey(a.dir) })]),
-    );
-    const r = swapTarget(accounts, current, readings, { name: swap.name, now });
-    if ("error" in r) {
-      console.error(`account swap: ${r.error}`);
-      return process.exit(1);
-    }
-    const why = swap.why ?? "by hand";
-    const at = new Date(now).toISOString();
-    writeAccountState(file, { account: r.account.name, from: current.name, at, why, auto: false });
-    const { swapGraceMs } = await import("../dispatch/drain-core.ts");
-    process.stdout.write(swapText(current, r.account, why, { graceMin: swapGraceMs() / 60_000 }));
-    await unpinLanes(r.account.name, at, machine);
-    return;
-  }
-  const { planOf, drainSettings } = await import("../dispatch/drain-core.ts");
-  const s = accountStatus({
-    machine,
-    usage: (account) => readUsage(dir, { now, account }),
-    planOf: (account) => planOf(account, process.env),
-    drainSettings,
-  });
-  if (args.includes("--json")) process.stdout.write(`${JSON.stringify(s, null, 2)}\n`);
-  else process.stdout.write(statusText(s, (u) => statusLine(u, { now, staleMs: staleMsOf() })));
-}
-
-// No top-level await: host.ts loads this module with require.
-if (isMain(import.meta.url)) void main();

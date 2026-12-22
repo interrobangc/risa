@@ -5,8 +5,8 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { answerAsk, createAsk, getAsk } from "../asks/asks.ts";
-import { headroomAccount, laneAccountStep, usableTarget } from "../config/account.ts";
-import { noteLogin } from "../cost/login-refusals.ts";
+import { headroomAccount, laneAccountStep, usableTarget } from "../scheduling/account-choice.ts";
+import { noteLogin } from "../providers/door.ts";
 import { runStopFailure } from "../cost/usage.ts";
 import { tenderFacts } from "../fleet/state-tender.ts";
 import { pick } from "./dispatch-pick.ts";
@@ -77,7 +77,10 @@ function world(/** @type {Record<string, any>} */ config = {}) {
     const r = loginsOf(main, {
       env,
       now,
-      run: ({ env: e }) => JSON.stringify({ loggedIn: logins[e.CLAUDE_CONFIG_DIR ?? ""] }),
+      run: ({ env: e }) => ({
+        status: 0,
+        out: JSON.stringify({ loggedIn: logins[e.CLAUDE_CONFIG_DIR ?? ""] }),
+      }),
       runCodex: () => codex,
     });
     if (!r) throw new Error("the check is off");
@@ -111,7 +114,7 @@ describe("the logins of a tick", () => {
 
   it("checks the default account of a machine that names none, and nothing when off", () => {
     const w = world({ accounts: undefined });
-    const run = () => JSON.stringify({ loggedIn: false });
+    const run = () => ({ status: 0, out: JSON.stringify({ loggedIn: false }) });
     forgetLogins();
     const r = loginsOf(w.main, { env: w.env, now: NOW, run });
     expect(r?.of("prd")).toEqual({ name: "default", out: true, follows: false });

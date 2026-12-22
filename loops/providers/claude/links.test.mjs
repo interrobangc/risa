@@ -1,5 +1,5 @@
-// Linking a backup account's Claude config folder to the main one (account-links.ts),
-// `risa account setup` and `machine.ts check`'s links. Every folder and machine config
+// Linking a backup account's Claude config folder to the main one (links.ts),
+// `risa account setup` and `loops/machine.mjs check`'s links. Every folder and machine config
 // here is a temp one; none is the machine's own.
 import { spawnSync } from "node:child_process";
 import {
@@ -15,10 +15,10 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { applyLinks, linkPlan, linkProblems, readEntries } from "./account-links.ts";
-import { tempDir } from "../test-support/test-temp.mjs";
+import { applyLinks, linkPlan, linkProblems, readEntries } from "./links.ts";
+import { tempDir } from "../../test-support/test-temp.mjs";
 
-const HERE = new URL(".", import.meta.url).pathname;
+const LOOPS = new URL("../../", import.meta.url).pathname;
 
 let tmp = "";
 beforeAll(() => {
@@ -161,13 +161,13 @@ describe("risa account setup and machine check", () => {
       RISA_ACCOUNT_STATE: "",
     };
     const run = (/** @type {string} */ script, /** @type {string[]} */ args) =>
-      spawnSync(process.execPath, [join(HERE, script), ...args], { encoding: "utf8", env });
+      spawnSync(process.execPath, [join(LOOPS, script), ...args], { encoding: "utf8", env });
 
-    const before = run("machine.ts", ["check"]);
+    const before = run("machine.mjs", ["check"]);
     expect(before.status).toBe(3);
     expect(before.stderr).toMatch(/work: .*settings\.json isn't linked/);
 
-    const setup = run("account.ts", ["setup", "work"]);
+    const setup = run("commands/account-front.ts", ["setup", "work"]);
     expect([setup.status, setup.stderr]).toEqual([0, ""]);
     expect(setup.stdout).toMatch(/^link {2}.*\/settings\.json -> /m);
     expect(setup.stdout).toMatch(/^link {2}.*\/projects\/-x\/memory -> /m);
@@ -178,18 +178,18 @@ describe("risa account setup and machine check", () => {
 
     // The skipped skills folder moved aside: check is clean, the stray file a note.
     rmSync(join(f.backup, "skills"), { recursive: true });
-    expect(run("account.ts", ["setup", "work"]).status).toBe(0);
-    const clean = run("machine.ts", ["check"]);
+    expect(run("commands/account-front.ts", ["setup", "work"]).status).toBe(0);
+    const clean = run("machine.mjs", ["check"]);
     expect([clean.status, clean.stderr]).toEqual([0, ""]);
     expect(clean.stdout).toMatch(/^note: accounts: work: unknown {2}.*\/foo\.txt/m);
 
     unlinkSync(join(f.backup, "settings.json"));
-    const broken = run("machine.ts", ["check"]);
+    const broken = run("machine.mjs", ["check"]);
     expect(broken.status).toBe(3);
     expect(broken.stderr).toMatch(/work: .*settings\.json isn't linked to .*\(risa account setup work\)/);
 
-    expect(run("account.ts", ["setup", "main"]).stderr).toMatch(/main account/);
-    const unknown = run("account.ts", ["setup", "nobody"]);
+    expect(run("commands/account-front.ts", ["setup", "main"]).stderr).toMatch(/main account/);
+    const unknown = run("commands/account-front.ts", ["setup", "nobody"]);
     expect([unknown.status, unknown.stderr]).toEqual([2, expect.stringMatching(/no account named nobody/)]);
   });
 });

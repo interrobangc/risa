@@ -3,7 +3,7 @@
 import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { codexHome } from "../../config/host.ts";
+import { codexHome } from "./home.ts";
 import { codexLogs, findCodexLog, isCodexLog, parseCodexLog } from "./log.ts";
 import { testTempDir } from "../../test-support/test-temp.mjs";
 

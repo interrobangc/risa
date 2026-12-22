@@ -1,7 +1,6 @@
 // The dispatcher's drain (moved from loops/dispatch.mjs): the account it judges by, the
 // automatic swap, the drain and the swap steps, and the pause until an item ships.
 import { join } from "node:path";
-import { createRequire } from "node:module";
 import { span } from "../asks/asks.ts";
 import {
   LIMITED_ERROR,
@@ -24,7 +23,18 @@ import { holdLifts } from "./dispatch-hold.ts";
 import { liftPause, projectOf } from "./dispatch-pause.ts";
 import type { HubOpts } from "./dispatch-pause.ts";
 import { hubConfigured } from "../store/hub-outage.ts";
-import { CONFIG_DIR_VAR, accountKey, claudeAccount, claudeChoiceFor } from "../config/host.ts";
+import {
+  CONFIG_DIR_VAR,
+  accountKey,
+  accountStatePath,
+  claudeAccount,
+  claudeChoiceFor,
+  currentAccount,
+  readAccountState,
+  writeAccountState,
+} from "../providers/door.ts";
+import { autoSwapDecision, autoSwapState, swapPercent, usableTarget } from "../scheduling/account-choice.ts";
+import type { AccountDrain } from "../scheduling/account-choice.ts";
 import { codexAccount, markStalled, readReadings, readUsage, staleMsOf } from "../cost/usage.ts";
 import { toolCmd } from "../config/config.ts";
 import { HERE, HOLD_SESSION } from "./base.ts";
@@ -37,8 +47,6 @@ import type { gather } from "./facts.ts";
 import type { Drain, SwapState } from "./drain-core.ts";
 import type { MachineAccount } from "../config/machine.ts";
 import type { Release } from "../landing/releases.ts";
-import type * as AccountModule from "../config/account.ts";
-import type { AccountDrain } from "../config/account.ts";
 import type { Logins } from "./login-check.ts";
 import { countsAs, kindOfName } from "../roles/door.ts";
 
@@ -46,8 +54,6 @@ import { countsAs, kindOfName } from "../roles/door.ts";
 
 /** The `session` of the drain's own reports. */
 export const DRAIN_SESSION = "dispatch-usage";
-
-export const requireHere = createRequire(join(HERE, "dispatch.mjs"));
 
 /**
  * account: the account the dispatcher judges by; swap: the state file's swap, while its
@@ -62,7 +68,6 @@ export type AccountsNow = {
     current: MachineAccount;
     state: any;
     file: string;
-    mod: typeof AccountModule;
   } | null;
   /** The logins read this tick (login-check.ts loginsOf); none: unread. */
   logins?: Logins | null;
@@ -70,12 +75,12 @@ export type AccountsNow = {
 
 /**
  * The account the dispatcher's drain judges by: with the machine config's `accounts`, the
- * current one (account.ts currentAccountOf, through host.ts accountKey), the one new
+ * current one (currentAccountOf, through accountKey), the one new
  * sessions open on; else its own environment's (claudeAccount). And the swap the state file
- * names, if any. account.ts is loaded when first used (a copy of loops/ without it: none).
+ * names, if any.
  */
 export function accountsNow(env: NodeJS.ProcessEnv): AccountsNow {
-  // RISA_CLAUDE_CONFIG_DIR: the folder every claude opens on (host.ts claudeChoiceFor), so
+  // RISA_CLAUDE_CONFIG_DIR: the folder every claude opens on (claudeChoiceFor), so
   // the drain judges it, and no automatic swap moves anything (RISA-1148).
   const forced = env[CONFIG_DIR_VAR] ? accountKey(env[CONFIG_DIR_VAR], env) : undefined;
   const own = { account: forced === undefined ? claudeAccount(env) : forced, swap: null, auto: null };
@@ -88,18 +93,9 @@ export function accountsNow(env: NodeJS.ProcessEnv): AccountsNow {
   }
   const accounts = accountsOf(machine);
   if (!accounts.length) return own;
-  let mod: typeof AccountModule;
-  try {
-    mod = requireHere("./config/account.ts");
-  } catch (e) {
-    // fallback: a copy of loops/ without account.ts has no accounts
-    if ((e as NodeJS.ErrnoException).code !== "MODULE_NOT_FOUND")
-      console.error(`drain: loading account.ts failed: ${(e as Error).message}`);
-    return own;
-  }
-  const file = mod.accountStatePath(env);
-  const state = mod.readAccountState(file);
-  const current = mod.currentAccount(accounts, state) as MachineAccount;
+  const file = accountStatePath(env);
+  const state = readAccountState(file);
+  const current = currentAccount(accounts, state) as MachineAccount;
   const swap =
     state && state.account === current.name && state.from && state.from !== state.account
       ? { account: state.account, from: state.from, at: state.at ?? null }
@@ -108,33 +104,25 @@ export function accountsNow(env: NodeJS.ProcessEnv): AccountsNow {
   return {
     account: accountKey(current.dir, env),
     swap,
-    auto: file ? { accounts, current, state, file, mod } : null,
+    auto: file ? { accounts, current, state, file } : null,
   };
 }
 
 /**
- * The account state file's `at` (account.ts), read now: null with none, or no account.ts. The
+ * The account state file's `at`, read now: null with none. The
  * keep-alive compares it before an open (keep-alive.ts keepOpenStale, RISA-2574).
  */
 export function accountStateAt(env: NodeJS.ProcessEnv): string | number | null {
-  try {
-    const mod: typeof AccountModule = requireHere("./config/account.ts");
-    return mod.readAccountState(mod.accountStatePath(env))?.at ?? null;
-  } catch (e) {
-    // fallback: a copy of loops/ without account.ts has no state
-    if ((e as NodeJS.ErrnoException).code !== "MODULE_NOT_FOUND")
-      console.error(`drain: reading the account state failed: ${(e as Error).message}`);
-    return null;
-  }
+  return readAccountState(accountStatePath(env))?.at ?? null;
 }
 
 /**
- * The automatic swap's facts and decision (account.ts autoSwapDecision): each account's
- * merged reading (through host.ts accountKey) and its own plan's drain line; null without
+ * The automatic swap's facts and decision (autoSwapDecision): each account's
+ * merged reading (through accountKey) and its own plan's drain line; null without
  * ACCT's `auto` or with the usage watch off. `backup`: the account keys with a usable backup
  * (drain-core.ts drainDecision's `backup`): the current one when a target is usable, and the one a
  * swap in progress left (its sessions move to the current one). `moving`: the live sessions
- * whose folder choice follows the current account (host.ts claudeChoiceFor), so a swap moves
+ * whose folder choice follows the current account (claudeChoiceFor), so a swap moves
  * them; only these take the backup (RISA-1155): one pinned to a folder stops at the stop line.
  */
 export function autoSwapOf(
@@ -156,8 +144,8 @@ export function autoSwapOf(
   }
   const loggedOut = acct.logins?.loggedOut;
   const facts = { accounts: a.accounts, current: a.current, drains, state: a.state, now, loggedOut };
-  const target = a.mod.usableTarget(facts);
-  const decision = a.mod.autoSwapDecision({ ...facts, swapLine: a.mod.swapPercent(env) });
+  const target = usableTarget(facts);
+  const decision = autoSwapDecision({ ...facts, swapLine: swapPercent(env) });
   const backup: Set<string | null> = new Set();
   if (target) backup.add(acct.account);
   const from = acct.swap?.from ? a.accounts.find((x) => x.name === acct.swap?.from) : null;
@@ -173,7 +161,12 @@ export function autoSwapOf(
     if (!byRole.has(key)) {
       let follows = true;
       try {
-        const choice = claudeChoiceFor({ main: p.main, role, session: own ? r.name : undefined, env });
+        const choice = claudeChoiceFor({
+          main: p.main,
+          role,
+          account: own ? r.record.account : undefined,
+          env,
+        });
         follows = !choice || choice.from.startsWith("the current account");
       } catch (e) {
         // the current account's, as swapOf takes it
@@ -289,19 +282,20 @@ export function swapOf(
   const prev = readState(p.state).swap;
   const reported: string[] = prev && prev.at === acct.swap.at ? (prev.reported ?? []) : [];
   // Each live session's expected account: the one its own folder choice picks now (a repo's or
-  // role's pin first, host.ts claudeChoiceFor), so a pinned session is never on the old one.
+  // role's pin first, claudeChoiceFor), so a pinned session is never on the old one.
   const expected: Record<string, string | null> = {};
   const byRole: Map<string, string | null> = new Map();
   for (const s of sessions) {
     if (!s.live) continue;
     const role = countsAs(s.kind ?? kindOfName(s.name) ?? s.name).project;
     // A record naming its own account (RISA-1194) expects that one, not the machine's.
-    const own = typeof g.records.find((r) => r.name === s.name)?.record.account === "string";
+    const account = g.records.find((r) => r.name === s.name)?.record.account;
+    const own = typeof account === "string";
     const by = own ? `session:${s.name}` : role;
     if (!byRole.has(by)) {
       let key = acct.account;
       try {
-        const choice = claudeChoiceFor({ main: p.main, role, session: own ? s.name : undefined, env });
+        const choice = claudeChoiceFor({ main: p.main, role, account: own ? account : undefined, env });
         if (choice) key = accountKey(choice.dir, env);
       } catch (e) {
         // the current account
@@ -387,7 +381,7 @@ export function drainStep(
     if (dryRun) out(`account swap: would swap to ${d.swap.name} from ${from.name}: ${d.why}`);
     else {
       // Every unexpired exclusion kept, by account (RISA-1154).
-      auto.auto.mod.writeAccountState(auto.auto.file, auto.auto.mod.autoSwapState(auto.auto.state, d, now));
+      writeAccountState(auto.auto.file, autoSwapState(auto.auto.state, d, now));
       swappedNow = true;
       acted = true;
       out(`account swap: swapped to ${d.swap.name} from ${from.name}: ${d.why}`);

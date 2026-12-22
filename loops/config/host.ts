@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // The host layer: the core's one door to the machine it runs on (a Mac
-// or a Linux host; launchd or systemd; nvm, and the claude, codex
-// and gh CLIs). No other core file calls osascript, notify-send, launchctl or
-// systemctl, or runs claude,
-// codex or gh (the boundary lint's host-call rule), so another host is this one file.
+// or a Linux host; launchd or systemd; nvm, and the gh CLI). No other
+// core file calls osascript, notify-send, launchctl or systemctl, or runs gh (the boundary
+// lint's host-call rule), so another host is this one file. The agent programs are run
+// by loops/providers/.
 //
 //   notifications  notify: a desktop notification (osascript, else notify-send),
 //                  the asks'
@@ -16,13 +16,9 @@
 //   services       serviceHost: a long-running service's unit by label, where it
 //                  lives (at login or not), loaded, unloaded, forgotten and its pid,
 //                  jobs/service.ts's
-//   the CLIs       CLAUDE, CODEX, GH (their names), claudeBin and claudeName (the
-//                  claude to run, and the name its processes show), gh: one gh
-//                  command's { ok, out }
+//   the CLIs       CLAUDE, CODEX, GH (their names), gh: one gh command's { ok, out }
 //   Node           nvmNode: the bin folder of nvm's newest Node of a version
-//   Claude Code's files  where it keeps its own: the config folder (which one a
-//                  claude gets: claudeChoiceFor, claudeEnv), the trusted folders
-//                  (folderTrusted), the session settings' parts (sessions/session-settings.ts
+//   Claude Code's files  the session settings' parts (sessions/session-settings.ts
 //                  puts them together: the settings files, settingsFile, what a managed
 //                  session drops, dropsFor, auto memory off for a
 //                  project that retired it, memoryOff, and ready to take posted mail,
@@ -31,20 +27,16 @@
 //                  (osascript, when it is there)
 //
 // CLI (the shell callers'):
-//   node host.ts claude|codex|gh <arg>…    runs that CLI (claude: claudeBin) with
-//       this process's stdin, stdout and stderr; exits with its exit (127: not found).
+//   node host.ts gh <arg>…                runs gh with this process's stdin, stdout
+//       and stderr; exits with its exit (127: not found).
 //   node host.ts node-dir <version>        prints the bin folder of nvm's newest
 //       Node <version> (24, 24.22 or 24.22.3); exit 1 when nvm has none.
 //
-// Env: RISA_CLAUDE_BIN (the claude to run; default claude: tests give a
-// stub); NVM_DIR (default ~/.nvm); RISA_NOTIFY_SEND (the notify-send to run;
+// Env: NVM_DIR (default ~/.nvm); RISA_NOTIFY_SEND (the notify-send to run;
 // default notify-send on the PATH); RISA_OSASCRIPT and RISA_PS (the tab sweep's osascript
 // and ps; default on the PATH). Under Vitest notify-send and the tab sweep's are only ever
-// the variables' (a test's stubs), never one on the PATH; RISA_CLAUDE_CONFIG_DIR (the Claude config folder every claude
-// started here gets, above the machine config's and risa.json's);
-// RISA_CLAUDE_PROJECTS and RISA_CLAUDE_CONFIG (tests: in place of the
-// folder's projects and its .claude.json; trustFolder its one writer, and never to a file
-// that isn't there); RISA_LAUNCH_AGENTS_DIR (~/Library/LaunchAgents) and
+// the variables' (a test's stubs), never one on the PATH; RISA_CLAUDE_PROJECTS (tests: in
+// place of the folder's projects); RISA_LAUNCH_AGENTS_DIR (~/Library/LaunchAgents) and
 // RISA_LAUNCHCTL (launchctl), both required under Vitest, so no test
 // reaches the real folder or launchd; RISA_LAUNCHD_SETTLE_MS (tests: in place of
 // LAUNCHD_SETTLE_MS, so a busy bootstrap's window ends at once); RISA_MEMORY_OFF_MS (tests: in
@@ -55,26 +47,13 @@
 // RISA_SERVICES_DIR (default ~/.risa/services: a launchd service's plist when it
 // doesn't start at login; required under Vitest on launchd).
 import { spawn, spawnSync } from "node:child_process";
-import {
-  accessSync,
-  constants,
-  existsSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
-import { createRequire } from "node:module";
+import { accessSync, constants, existsSync, readdirSync, readFileSync } from "node:fs";
 import { constants as osConstants, homedir } from "node:os";
-import { basename, delimiter, dirname, isAbsolute, join, resolve } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { nvmNode } from "./host.mjs";
-import type { MachineAccount } from "./machine.ts";
 
 /** An environment, whole or a test's few variables. */
 type Env = Record<string, string | undefined>;
@@ -133,12 +112,6 @@ export const runBounded = (cmd: string, args: string[], seconds: number): Promis
 export const CLAUDE = "claude";
 export const CODEX = "codex";
 export const GH = "gh";
-const CLIS = [CLAUDE, CODEX, GH];
-
-/** The claude to run: a test's stub (Env, above), else claude. */
-export const claudeBin = (env = process.env) => env.RISA_CLAUDE_BIN || CLAUDE;
-/** The name claude's processes show: claudeBin's last part. */
-export const claudeName = (env = process.env) => basename(claudeBin(env));
 
 /**
  * One gh command, its stdin INPUT (else none), bounded by TIMEOUT ms: ok (exit
@@ -548,265 +521,10 @@ export function serviceHost(env = process.env, platform: string = process.platfo
 }
 
 // ---- Claude Code's files ---------------------------------------------------------
-//
-// Which config folder a claude gets, first found wins: RISA_CLAUDE_CONFIG_DIR, the
-// machine config's entry for the repo (machine.ts: one folder, or one per role with
-// an optional `default`; a pin), the current account's folder (the machine config's
-// `accounts`, account.ts), risa.json's `claude.configDir`, else Claude Code's own
-// default (~/.claude). Any source whose folder is the default one gives dir null. A source that names folders only for other roles gives this
-// role the default, so CLAUDE_CONFIG_DIR is unset rather than inherited; with no
-// source at all the environment is left as it is. The folder holds the account, its
-// transcripts and its .claude.json, so the usage and context readings follow it.
-
-/** The variable that names the folder for every claude started here. */
-export const CONFIG_DIR_VAR = "RISA_CLAUDE_CONFIG_DIR";
-/** Claude Code's own variable for it. */
-export const CLAUDE_DIR = "CLAUDE_CONFIG_DIR";
-
-/** A folder value: absolute, or `~/…` from the home; else null. */
-const folderOf = (v: unknown, env = process.env) => {
-  if (typeof v !== "string" || !v.trim()) return null;
-  const p = v.startsWith("~/") ? join(env.HOME || homedir(), v.slice(2)) : v;
-  return isAbsolute(p) && !/[\n\r\t]/.test(p) ? resolve(p) : null;
-};
-
-/**
- * The account a config folder value names: null for Claude Code's default folder
- * (~/.claude, with or without a trailing slash, from ENV's HOME) or no folder, else the
- * folder resolved (`~/…` from the home). The one rule every account comparison uses.
- */
-export function accountKey(dir: string | null | undefined, env: Env = process.env) {
-  if (!dir) return null;
-  const home = env.HOME || homedir();
-  const p = resolve(dir.startsWith("~/") ? join(home, dir.slice(2)) : dir);
-  return p === join(home, ".claude") ? null : p;
-}
-
-/** The folder a claude gets: `dir` null is Claude Code's default; `from` is which source decided, in words. */
-export interface ClaudeChoice {
-  dir: string | null;
-  from: string;
-}
-
-/**
- * The config folder from its sources, first found wins. Null when none names one.
- * Pure. Throws on a RISA_CLAUDE_CONFIG_DIR that isn't an absolute path.
- */
-export function claudeConfigDir({
-  env = process.env,
-  machine,
-  session,
-  account,
-  project,
-}: {
-  env?: Env;
-  /** The machine config's folder for this repo and role (claudeConfigDirOf): null when it names folders only for other roles, undefined when it names none. */
-  machine?: string | null;
-  /** The account the session's record names (a listed one). */
-  session?: MachineAccount | null;
-  /** The current account (none without the machine config's `accounts`). */
-  account?: MachineAccount | null;
-  /** risa.json's claude.configDir. */
-  project?: unknown;
-} = {}): ClaudeChoice | null {
-  const set = env[CONFIG_DIR_VAR];
-  if (set) {
-    const dir = folderOf(set, env);
-    if (!dir) throw new Error(`${CONFIG_DIR_VAR} must be an absolute path (it is ${set})`);
-    // Claude Code's default folder is the default from every source: CLAUDE_CONFIG_DIR unset.
-    return { dir: accountKey(dir, env), from: CONFIG_DIR_VAR };
-  }
-  // A pin naming Claude Code's default folder is the default: CLAUDE_CONFIG_DIR unset.
-  if (machine !== undefined) return { dir: accountKey(machine, env), from: "the machine config" };
-  if (session) return { dir: accountKey(session.dir, env), from: `the session's account (${session.name})` };
-  if (account) return { dir: accountKey(account.dir, env), from: `the current account (${account.name})` };
-  const dir = folderOf(project, env);
-  return dir ? { dir, from: "risa.json's claude.configDir" } : null;
-}
-
-const require = createRequire(import.meta.url);
-/** A sibling module, synchronously; null when this copy of the host layer has none beside it. */
-function sibling(name: "./machine.ts"): typeof import("./machine.ts") | null;
-function sibling(name: "./account.ts"): typeof import("./account.ts") | null;
-function sibling(name: "./config.ts"): typeof import("./config.ts") | null;
-function sibling(name: string): unknown {
-  try {
-    return require(name);
-  } catch (e) {
-    const code = (e as NodeJS.ErrnoException).code;
-    if (code === "MODULE_NOT_FOUND" || code === "ERR_MODULE_NOT_FOUND") return null;
-    throw e;
-  }
-}
-
-/**
- * The account NAME's session record (in MAIN's `.loops/.sessions`, RISA_SESSIONS_DIR's when
- * set) names in its `account`, when ACCOUNTS lists it; else null.
- */
-function sessionAccount(
-  main: string | null | undefined,
-  name: string | null | undefined,
-  accounts: MachineAccount[],
-  env: Env = process.env,
-): MachineAccount | null {
-  if (!name || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name) || !accounts.length) return null;
-  const dir = env.RISA_SESSIONS_DIR || (main ? join(main, ".loops", ".sessions") : null);
-  if (!dir) return null;
-  let account;
-  try {
-    account = JSON.parse(readFileSync(join(dir, `${name}.json`), "utf8"))?.account;
-  } catch {
-    return null;
-  }
-  return typeof account === "string" ? (accounts.find((a) => a.name === account) ?? null) : null;
-}
-
-/**
- * The config folder for a claude started for MAIN's repo as ROLE, its sources read
- * now: SESSION (a session's name) puts its record's `account` after a repo's pin and
- * before the current account. Throws on a machine config that doesn't load.
- */
-export function claudeChoiceFor({
-  main,
-  role,
-  session,
-  env = process.env,
-}: { main?: string | null; role?: string; session?: string | null; env?: Env } = {}): ClaudeChoice | null {
-  if (env[CONFIG_DIR_VAR]) return claudeConfigDir({ env });
-  const machineMod = sibling("./machine.ts");
-  const machine = machineMod ? machineMod.loadMachineConfig({ env }) : null;
-  const entry = main && machineMod ? machineMod.repoEntry(machine, main) : null;
-  const account = machine ? sibling("./account.ts")?.currentAccountOf(machine, env) : null;
-  const own =
-    machine && machineMod && session
-      ? sessionAccount(main, session, machineMod.accountsOf(machine), env)
-      : null;
-  let project;
-  try {
-    project = sibling("./config.ts")?.loadConfig({ env }).config.claude?.configDir;
-  } catch {
-    /* no project config here: it names none */
-  }
-  return claudeConfigDir({
-    env,
-    machine: machineMod && entry?.claudeConfigDir ? machineMod.claudeConfigDirOf(entry, role) : undefined,
-    session: own,
-    account,
-    project,
-  });
-}
-
-/**
- * ENV for a claude given CHOICE: CLAUDE_CONFIG_DIR set to its folder, unset for
- * Claude Code's default, and left as it is when nothing names one.
- */
-export function claudeEnv(env: Env, choice: ClaudeChoice | null): Env {
-  const out = { ...env };
-  if (!choice) return out;
-  if (choice.dir) out[CLAUDE_DIR] = choice.dir;
-  else delete out[CLAUDE_DIR];
-  return out;
-}
-
-/** The same as the start of a shell command line (`CLAUDE_CONFIG_DIR=… `, `env -u … `, or ""). */
-export const claudeEnvPrefix = (choice: ClaudeChoice | null) =>
-  !choice ? "" : choice.dir ? `${CLAUDE_DIR}=${shWord(choice.dir)} ` : `env -u ${CLAUDE_DIR} `;
 
 /** A word safe in a shell line as is, else single-quoted. */
 export const shWord = (s: string) =>
   /^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
-
-/** Claude Code's default config folder. */
-export const defaultHome = (env = process.env) => join(env.HOME || homedir(), ".claude");
-
-/** The config folder a claude with ENV uses. */
-export const claudeHome = (env = process.env) => env[CLAUDE_DIR] || join(homedir(), ".claude");
-
-/** Codex's home folder: CODEX_HOME, else ~/.codex. */
-export const codexHome = (env: NodeJS.ProcessEnv = process.env): string =>
-  env.CODEX_HOME || join(env.HOME || homedir(), ".codex");
-
-/**
- * The account a claude with ENV reads and spends: its config folder when it isn't
- * Claude Code's default, else null (the default account).
- */
-export const claudeAccount = (env = process.env) => accountKey(env[CLAUDE_DIR], env);
-
-// The two below are providers' (loops/providers/claude/logs.ts): they are here until the memory files of backlog/,
-// which may not import providers, move there.
-/** Where a claude with ENV keeps its project transcripts. */
-export const claudeProjects = (env: NodeJS.ProcessEnv = process.env): string =>
-  env.RISA_CLAUDE_PROJECTS || join(claudeHome(env), "projects");
-
-/** Claude Code's projects folder name for a working directory. */
-export const projectFolder = (dir: string) => dir.replace(/[^A-Za-z0-9]/g, "-");
-
-/**
- * The global state file (.claude.json: trusted folders, the login) of a claude with ENV:
- * the config folder's, else the default account's in ENV's HOME (the process's when unset).
- */
-export const claudeState = (env = process.env) =>
-  env.RISA_CLAUDE_CONFIG ||
-  (env[CLAUDE_DIR] ? join(env[CLAUDE_DIR], ".claude.json") : join(env.HOME || homedir(), ".claude.json"));
-
-/** Whether STATE (a .claude.json) marks DIR, or a folder above it, trusted. Only read. */
-export function folderTrusted(dir: string, state = claudeState()) {
-  let known: Record<string, { hasTrustDialogAccepted?: boolean }>;
-  try {
-    known = JSON.parse(readFileSync(state, "utf8")).projects ?? {};
-  } catch {
-    return false;
-  }
-  for (let d = dir; ; d = dirname(d)) {
-    if (known[d]?.hasTrustDialogAccepted === true) return true;
-    if (dirname(d) === d) return false;
-  }
-}
-
-/**
- * Records DIR trusted in STATE (the .claude.json of the account the session runs under,
- * RISA-2675) before a launch there: Claude Code asks whether to trust a folder it hasn't
- * seen, and a git worktree isn't covered by a folder above it, so a session opened in a new
- * worktree sat on that dialog for hours. Only for a Risa checkout of a configured project:
- * MAIN itself or a folder in MAIN's .loops, MAIN holding a project config. Sets
- * projects[<dir>].hasTrustDialogAccepted, every other key kept; writes beside STATE and
- * renames it over (atomic, its mode kept); never makes STATE (no file: no account logged in
- * there, nothing to trust in). Returns null when it wrote or had nothing to do, else the
- * failure in words (the file and the cause), for the caller to say aloud.
- */
-export function trustFolder(
-  dir: string,
-  { main, state }: { main: string | null | undefined; state: string },
-): string | null {
-  if (!main) return null;
-  let real, root;
-  try {
-    real = realpathSync(dir);
-    root = realpathSync(main);
-    if (!sibling("./config.ts")?.configIn(root)) return null;
-  } catch (e) {
-    // configIn answers null for an unconfigured repo: only a real fault lands here (two project
-    // configs, a folder that can't be resolved), said aloud as a failed write is.
-    return `couldn't record ${real ?? dir} trusted in ${state}: ${e instanceof Error ? e.message : String(e)}`;
-  }
-  if (real !== root && dirname(real) !== join(root, ".loops")) return null;
-  if (!existsSync(state)) return null;
-  const tmp = `${state}.risa-${process.pid}.tmp`;
-  try {
-    const mode = statSync(state).mode & 0o777;
-    const data = JSON.parse(readFileSync(state, "utf8"));
-    if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("not a JSON object");
-    const projects = data.projects && typeof data.projects === "object" ? data.projects : {};
-    if (projects[real]?.hasTrustDialogAccepted === true) return null;
-    data.projects = { ...projects, [real]: { ...projects[real], hasTrustDialogAccepted: true } };
-    writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, { mode });
-    renameSync(tmp, state);
-    return null;
-  } catch (e) {
-    rmSync(tmp, { force: true });
-    return `couldn't record ${real} trusted in ${state}: ${e instanceof Error ? e.message : String(e)}`;
-  }
-}
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** The session settings file NAME (claude --settings): `context` or `inbox`, by agent roles' own words. */
@@ -914,9 +632,9 @@ export function withSettings(base: Settings | null, extra: Settings | null) {
   return { ...base, ...extra, env: { ...(base.env ?? {}), ...(extra.env ?? {}) } };
 }
 
-/** The settings a claude with ENV (its config folder set) leaves out DROPS with; null when there are none. */
-export const dropsFor = (drops: readonly string[], env: Env = process.env) =>
-  drops.length ? dropSettings(drops, accountLoad(claudeHome(env))) : null;
+/** The settings a claude on the account's folder HOME leaves out DROPS with; null when there are none. */
+export const dropsFor = (drops: readonly string[], home: string) =>
+  drops.length ? dropSettings(drops, accountLoad(home)) : null;
 
 // ---- the command line ------------------------------------------------------------
 
@@ -925,34 +643,14 @@ export function ghNoiseLine(line: string) {
   return /Event subscriptions are in preview/i.test(line);
 }
 
-/** The exit of a child that ended with CODE or SIGNAL, as runCli gives it. */
+/** The exit of a child that ended with CODE or SIGNAL. */
 const exitOf = (code: number | null, signal: string | null) =>
   signal ? 128 + (osConstants.signals[signal as NodeJS.Signals] ?? 0) : (code ?? 1);
 
 /**
- * CLI ARGS run with this process's stdio: its exit, 127 when it can't start,
- * 128 + the signal's number when one ended it. gh's stderr is relayed line by line
- * as it comes, its noise (ghNoiseLine) dropped, so its exit comes as a promise.
- * CLI: claude, codex or gh.
+ * gh ARGS with stdin and stdout inherited: its exit, 127 when it can't start, 128 + the signal's
+ * number when one ended it. Its stderr is relayed whole lines at a time, its noise dropped.
  */
-function runCli(cli: string, args: string[], env: Env = process.env): number | Promise<number> {
-  let run = env;
-  try {
-    if (cli === CLAUDE) run = claudeEnv(env, claudeChoiceFor({ main: mainOf(process.cwd()), env }));
-  } catch (e) {
-    console.error(`host: ${e instanceof Error ? e.message : String(e)}`);
-    return 2;
-  }
-  if (cli === GH) return relayGh(args, run);
-  const r = spawnSync(cli === CLAUDE ? claudeBin(env) : cli, args, { stdio: "inherit", env: run });
-  if (r.error) {
-    console.error(`host: ${cli}: ${r.error.message}`);
-    return 127;
-  }
-  return exitOf(r.status, r.signal);
-}
-
-/** gh ARGS with stdin and stdout inherited and its stderr relayed whole lines at a time, its noise dropped. */
 function relayGh(args: string[], env: NodeJS.ProcessEnv) {
   return new Promise<number>((resolve) => {
     let rest = "";
@@ -999,7 +697,7 @@ export function memoryOffMs(env: Env = process.env) {
 
 /**
  * Whether MAIN's project retired its Claude auto memory (RISA-1957): the reader asked as
- * a child process (its store module's top-level await keeps it from `sibling`), true only
+ * a child process (its store module's top-level await keeps it from a require()), true only
  * on its exit 0. No MAIN, a missing script (a host layer without it), a
  * timeout, a signal or any other exit: false, and the launch goes on as before.
  * SCRIPT and TIMEOUTMS: the reader and its wait (tests), the wait memoryOffMs's unless given.
@@ -1093,14 +791,12 @@ export function acceptingInbox(settings: Record<string, unknown>): Record<string
 if (isMain(import.meta.url)) {
   const [cmd, line, title] = process.argv.slice(2);
   const usage = () => {
-    console.error("usage: host.ts claude|codex|gh <arg>… | node-dir <version>");
+    console.error("usage: host.ts gh <arg>… | node-dir <version>");
     process.exit(2);
   };
-  if (cmd && CLIS.includes(cmd)) {
-    const code = runCli(cmd, process.argv.slice(3));
-    // exitCode, not exit, for gh: its relayed stderr reaches a pipe before the process ends.
-    if (typeof code === "number") process.exit(code);
-    else code.then((c) => (process.exitCode = c));
+  if (cmd === GH) {
+    // exitCode, not exit: gh's relayed stderr reaches a pipe before the process ends.
+    void relayGh(process.argv.slice(3), process.env).then((c) => (process.exitCode = c));
   } else if (cmd === "node-dir") {
     if (!line || title !== undefined) usage();
     const dir = nvmNode(line as string);

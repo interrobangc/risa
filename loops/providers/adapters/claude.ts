@@ -6,20 +6,12 @@
 // the folder the session was started in (the record's configDir); a resume is `--bg --resume
 // <sessionId> "<prompt>"` and nothing else.
 //
-// RISA_CLAUDE_BIN (host.ts claudeBin) is the claude it runs; RISA_HEADLESS_WAIT the seconds a
+// RISA_CLAUDE_BIN (claudeBin) is the claude it runs; RISA_HEADLESS_WAIT the seconds a
 // launch waits for its session (default 30).
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
-import {
-  CLAUDE,
-  claudeBin,
-  claudeEnv,
-  claudeEnvPrefix,
-  claudeName,
-  defaultHome,
-  shWord,
-} from "../../config/host.ts";
+import { CLAUDE, shWord } from "../../config/host.ts";
 import {
   processOf,
   processProbe,
@@ -31,6 +23,8 @@ import {
   workingIn,
 } from "../../shared/processes.ts";
 import { Refusal } from "../adapter.ts";
+import { claudeBin, claudeEnv, claudeEnvPrefix, claudeName, defaultHome } from "../claude/home.ts";
+import { account } from "../claude/login.ts";
 import { wrote } from "../claude/wrote.ts";
 import type { Adapter, LaunchFound, Launched, LeftLaunch, RunnerRecord, RunnerState } from "../adapter.ts";
 
@@ -54,7 +48,7 @@ export type Want = { bgId?: string | null; sessionId?: string; name?: string };
 /** What the caller still builds for a Claude launch (`Launch.built`): its settings file and its arguments. */
 export type ClaudeBuilt = { settingsFile: string; args: string[] };
 
-/** The host layer's choice for a recorded config folder: the default unsets the variable. */
+/** The choice for a recorded config folder: the default unsets the variable. */
 const choiceOf = (dir: string | undefined) =>
   !dir || dir === defaultHome() ? { dir: null, from: "record" } : { dir, from: "record" };
 
@@ -304,6 +298,7 @@ function find({ cwd, settingsFile, homes, table }: LeftLaunch): LaunchFound {
 export const adapter: Adapter = {
   id: CLAUDE,
   wrote,
+  account,
   can: {
     remoteControl: true,
     // A post reaches a running session through a socket of its own, not through here.

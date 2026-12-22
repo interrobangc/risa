@@ -1,6 +1,6 @@
 // The dispatcher's login check (RISA-4269): each tick reads whether every Claude account of this
-// machine, and Codex when a role runs on it, is logged in (config/login.ts, cached
-// LOGIN_TTL_MS), and
+// machine, and Codex when a role runs on it, is logged in (its program's own
+// status, kept a few minutes), and
 //   - loginsOf's facts pass a logged-out account over: a start or plan opens on another
 //     (lanes.ts startAccountOf), and the lanes on it, dead or live, move (laneAccountsTick),
 //     so a reopen or rotation leaves it. With no other account startHeld holds the kinds whose
@@ -10,7 +10,7 @@
 //     line that logs it in, and tells the coordinator's mailbox. It closes the question itself
 //     once the account is logged in.
 // An account whose login was refused, or whose billing failed, counts as logged out whatever its
-// status reads (cost/login-refusals.ts, RISA-4275), until the user answers that they logged in
+// status reads (refusalOf, RISA-4275), until the user answers that they logged in
 // or a later turn on it succeeds.
 //
 // One question a machine, however many projects' dispatchers run: the one that writes
@@ -19,20 +19,21 @@
 // An unknown login (a failed or slow status call) changes nothing. RISA_LOGIN_CHECK=off: none.
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { accountStatePath } from "../config/account.ts";
-import {
-  CODEX,
-  CONFIG_DIR_VAR,
-  accountKey,
-  claudeAccount,
-  claudeChoiceFor,
-  codexHome,
-} from "../config/host.ts";
-import { claudeLoginLine, codexLoginLine, codexLoginOf, loginCheckOff, loginOf } from "../config/login.ts";
+import { CODEX } from "../config/host.ts";
 import { accountsOf, loadMachineConfig } from "../config/machine.ts";
 import { dismissAsk, getAsk } from "../asks/asks.ts";
-import { noteLogin, refusalOf } from "../cost/login-refusals.ts";
-import type { CodexRun, Run as ClaudeRun } from "../config/login.ts";
+import {
+  CONFIG_DIR_VAR,
+  accountKey,
+  accountStatePath,
+  adapterFor,
+  claudeAccount,
+  claudeChoiceFor,
+  loginCheckOff,
+  noteLogin,
+  refusalOf,
+} from "../providers/door.ts";
+import type { LoginCache, LoginRun } from "../providers/door.ts";
 import { countsAs } from "../roles/door.ts";
 
 /** The asker of the login questions (asks.ts DISPATCHER_SESSIONS). */
@@ -70,9 +71,8 @@ export type Logins = {
 /** The kinds the dispatcher opens, each checked on its own role's account. */
 const KINDS = ["prd", "plan", "hotfix", "backlog", "inbox", "tender", "coordinator", "helper"];
 // The answers, kept for the dispatcher's life.
-type CacheOf<T extends { cache?: unknown } | undefined> = NonNullable<NonNullable<T>["cache"]>;
-const claudeCache: CacheOf<Parameters<typeof loginOf>[1]> = new Map();
-const codexCache: CacheOf<Parameters<typeof codexLoginOf>[0]> = new Map();
+const claudeCache: LoginCache = new Map();
+const codexCache: LoginCache = new Map();
 
 /** Every login asked again at its next read. */
 export function forgetLogins() {
@@ -83,7 +83,7 @@ export function forgetLogins() {
 /** The logins this machine's sessions of MAIN's project may open on, read now; null when the check is off. */
 export function loginsOf(
   main: string,
-  { env, now, run, runCodex }: { env: NodeJS.ProcessEnv; now: number; run?: ClaudeRun; runCodex?: CodexRun },
+  { env, now, run, runCodex }: { env: NodeJS.ProcessEnv; now: number; run?: LoginRun; runCodex?: LoginRun },
 ): Logins | null {
   if (loginCheckOff(env)) return null;
   const machine = loadMachineConfig({ env });
@@ -96,12 +96,11 @@ export function loginsOf(
     if (!own) accounts.push((own = { name: key ?? "default", dir: key }));
     opens.set(kind, { name: own.name, follows: choice?.from.startsWith("the current account") ?? false });
   }
+  const claude = adapterFor(null).account;
   const all = accounts.map((a): Login => {
-    const account = { name: a.name, dir: a.dir ?? "~/.claude" };
-    const { loggedIn } = loginOf(account, { run, cache: claudeCache, now, env });
+    const { loggedIn, at } = claude.login(a.dir, { run, cache: claudeCache, now, env });
     const dir = accountKey(a.dir, env);
-    const at = claudeCache.get(dir ?? "~/.claude")?.at ?? now;
-    const line = claudeLoginLine(a.dir, env);
+    const line = claude.loginLine(a.dir, env);
     const refused = refusalOf(env, dir)?.error;
     return refused
       ? { name: a.name, dir, loggedIn: false, at, line, refused }
@@ -109,13 +108,9 @@ export function loginsOf(
   });
   const loggedOut = new Set(all.filter((l) => l.loggedIn === false).map((l) => l.name));
   if (Object.values(machine?.agents ?? {}).some((a) => a?.cli === CODEX)) {
-    const loggedIn = codexLoginOf({ run: runCodex, cache: codexCache, now, env });
-    all.push({
-      name: CODEX_NAME,
-      loggedIn,
-      at: codexCache.get(codexHome(env))?.at ?? now,
-      line: codexLoginLine(env),
-    });
+    const codex = adapterFor(CODEX).account;
+    const { loggedIn, at } = codex.login(null, { run: runCodex, cache: codexCache, now, env });
+    all.push({ name: CODEX_NAME, loggedIn, at, line: codex.loginLine(null, env) });
   }
   return {
     all,
