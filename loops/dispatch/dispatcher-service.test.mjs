@@ -46,7 +46,8 @@ describe("render", () => {
     expect(text).toMatch(/<key>KeepAlive<\/key>\s*<dict>\s*<key>SuccessfulExit<\/key>\s*<false\/>/);
     expect(text).toMatch(/<key>ThrottleInterval<\/key>\s*<integer>30<\/integer>/);
     expect(stringOf(text, "LimitLoadToSessionType")).toBe("Aqua");
-    expect(stringOf(text, "ProcessType")).toBe("Background");
+    // Background would hold the claude daemon and every session under it at priority 4 (RISA-4891)
+    expect(stringOf(text, "ProcessType")).toBe("Standard");
     expect(stringOf(text, "StandardOutPath")).toBe("/home/x/repo/.loops/.dispatch.log");
     expect(stringOf(text, "StandardErrorPath")).toBe("/home/x/repo/.loops/.dispatch.log");
     expect(everyOf(text)).toBe(60);
