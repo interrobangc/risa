@@ -176,6 +176,12 @@ export const topicOfName = (name: string, kind: string): string | null => {
   return parts?.kind === kind ? parts.topic : null;
 };
 
+/** The topic a session called NAME works on, or null: a job's or a label after its kind's lead is none. */
+export const topicWorkedOn = (name: string): string | null => {
+  const parts = readName(name);
+  return parts && roleOf(parts.kind).names?.topic ? parts.topic : null;
+};
+
 /** The name of KIND's session on TOPIC (a slice's: with N); with no topic, its whole name. */
 export function nameOf(kind: string, topic?: string | null, n?: string | number): string {
   const { own, lead } = roleOf(kind).names ?? {};
