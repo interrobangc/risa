@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.35.10
+
 ### Changes a project may need to act on
 
 - **`rm` on background sessions:** `rm` now ends a background session by its job's own stop, never a signal. A project does nothing. (RISA-4804)
