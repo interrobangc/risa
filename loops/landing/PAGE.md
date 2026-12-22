@@ -22,3 +22,7 @@ What queueing must never know about a landing (`loops/queueing/PAGE.md`, RISA-47
 - Whether the line is live, and how its store is called.
 - Who may ask for a hot place.
 - The words of the note when an entry overstays or drops out, and who gets it: a writer landing hands in, which runs in the line's own hub transaction.
+
+## Receiving from backlog
+
+Landing reports: their home in the private store (`backlog/PAGE.md`, RISA-4799). Not here yet.
