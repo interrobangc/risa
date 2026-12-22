@@ -160,7 +160,7 @@ mkfifo "$kept/go"
 RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions} RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} \
   RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} RISA_NOTICES_DIR=${RISA_NOTICES_DIR:-$loops/.notices} \
   RISA_STATUS_ENDED=$ended RISA_STATUS_WORKTREES=$kept/worktrees RISA_STATUS_BRANCHES=$ci_branches \
-  RISA_STATUS_LEASES=$loops/.lease \
+  RISA_STATUS_MAIN=$main \
   RISA_STATUS_WHOLE=$(whole_left) node "$(dirname "$0")/status-extra.ts" --into "$kept" <"$kept/go" >/dev/null 2>&1 &
 parts_pid=$!
 exec 8>"$kept/go"

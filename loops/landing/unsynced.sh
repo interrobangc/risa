@@ -316,8 +316,8 @@ unsynced_typecheck() {
 
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
   set -uo pipefail
-  # shellcheck source=lease.sh
-  source "$(dirname "$0")/../lease.sh"
+  # shellcheck source=../shared/lib.sh
+  source "$(dirname "$0")/../shared/lib.sh"
   [[ ${1:-} == typecheck && ($# == 4 || ($# == 5 && $5 == lint)) ]] || die "usage: unsynced.sh typecheck DIR TIP DEV [lint]"
   shift
   unsynced_typecheck "$@"

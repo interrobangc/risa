@@ -5,11 +5,14 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, utimesSync, writeFile
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { LIGHT_BUSY_PER_CORE } from "./queueing/load-gate.ts";
+import { readLoadGate } from "./queueing/door.ts";
 import { scaledWait } from "./test-support/test-limits.mjs";
 import { alive, runGroup, spawnGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const RUN_SH = new URL("./lease-run.sh", import.meta.url).pathname;
+/** The load per core under which a load run may be stood in for: the light load gate's. */
+const { light, cores } = readLoadGate({});
+const LIGHT_PER_CORE = light / cores;
 const LEASE_SH = new URL("./lease.sh", import.meta.url).pathname;
 const FRONT = new URL("./commands/cli.ts", import.meta.url).pathname;
 
@@ -175,8 +178,8 @@ describe("load runs and the shared check slots", SLOW, () => {
   describe("with the load over half the cores", () => {
     const CORES = 8;
     const at = (l) => ({ RISA_LEASE_CORES: String(CORES), RISA_LEASE_LOAD: `${l}.00`, RISA_LOAD_BUSY: "" });
-    const LIGHT = at(LIGHT_BUSY_PER_CORE * CORES - 1);
-    const OVER = at(LIGHT_BUSY_PER_CORE * CORES + 1);
+    const LIGHT = at(LIGHT_PER_CORE * CORES - 1);
+    const OVER = at(LIGHT_PER_CORE * CORES + 1);
     const STANDS_IN = /took load-free check slot 3, standing in for the load run/;
     const queued = (p) => soon(() => p.err.includes("Expected wait"));
     const endAll = async (...all) => {

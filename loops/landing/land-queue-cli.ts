@@ -44,8 +44,7 @@ import { ConfigError, loadConfig } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { thisMachine, unserved } from "../store/live-backend.ts";
 import { storeNameOf } from "../fleet/peers.ts";
-import { LINE_KINDS as KINDS } from "../queueing/door.ts";
-import { HOT_BY } from "./land-note.ts";
+import { HOT_BY, LINE_KINDS as KINDS } from "./land-note.ts";
 import { type RetryOpts, withRetry } from "./hub-retry.ts";
 import {
   QueueDown,

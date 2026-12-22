@@ -31,6 +31,7 @@ import { parseEtime } from "../shared/processes.ts";
 import { LEASE_KINDS } from "../checks/lease-kinds.ts";
 import { branchKinds } from "../config/config.ts";
 import { listLeases } from "../queueing/door.ts";
+import type { Place } from "../queueing/door.ts";
 import { isHeadless } from "../sessions/slice-session.ts";
 
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -40,11 +41,11 @@ const latest = (times: (string | null | undefined)[]) => {
 };
 
 /**
- * Every lease held or queued for, of every kind under ROOT (queueing's listLeases): { kind, n
+ * Every lease held or queued for, of every kind at PLACE (queueing's listLeases): { kind, n
  * (null while waiting), waiting, worktree, what, pid, started (ISO), live }.
  */
-export function readLeases(root: string, env: NodeJS.ProcessEnv = process.env) {
-  return listLeases(root, { kinds: LEASE_KINDS, env })
+export function readLeases(place: Place, env: NodeJS.ProcessEnv = process.env) {
+  return listLeases(place, { kinds: LEASE_KINDS, env })
     .filter((l) => l.role !== "joiner" && l.recorded)
     .map((l) => ({
       kind: l.kind,
@@ -387,7 +388,6 @@ export function selfOf(pid: number, table: { pid: number; ppid: number }[]) {
 export function workerFacts({
   loops,
   sessionsDir,
-  leaseRoot = join(loops, ".lease"),
   env,
   live,
   processes,
@@ -400,7 +400,6 @@ export function workerFacts({
 }: {
   loops: string;
   sessionsDir: string;
-  leaseRoot?: string;
   env?: NodeJS.ProcessEnv;
   live?: (session: string, pid: number) => boolean;
   processes?: ReturnType<typeof processCwds>;
@@ -432,7 +431,7 @@ export function workerFacts({
   return factsOf({
     worktrees,
     heartbeats: readHeartbeats(heartbeatDirOf(sessionsDir), live, { sessions }),
-    leases: readLeases(leaseRoot, env),
+    leases: readLeases({ main: dirname(loops) }, env),
     processes: procs,
     self: selfOf(process.pid, procs),
     records,

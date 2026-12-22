@@ -2,7 +2,8 @@
 // their words and exit, and never knows what they read.
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
-import type { OwnerCommand } from "./kinds.ts";
+import type { Kind, OwnerCommand } from "./kinds.ts";
+import type { Lease } from "./leases.ts";
 
 const LIMIT_MS = 60_000;
 
@@ -22,4 +23,24 @@ export function askOwner(
   if (r.error || r.status === null)
     throw new Error(`${file} ${own.join(" ")} didn't run: ${r.error?.message ?? `ended by ${r.signal}`}`);
   return { out: r.stdout.trimEnd(), code: r.status };
+}
+
+/**
+ * Where the kind's results end now, by its owner's MARK command. A failed one is never read as 0:
+ * an older run's result would pass for this one's (RISA-2000).
+ */
+export function markNow(kinds: string, mark: OwnerCommand): number {
+  const { out, code } = askOwner(kinds, mark, []);
+  if (code !== 0 || !/^\d+$/.test(out))
+    throw new Error(`${mark.join(" ")} gave no mark (exit ${code}): "${out}"`);
+  return Number(out);
+}
+
+/** What the owner of KINDS' KIND says the usual seconds of each of LEASES are, by its label; null for one it doesn't know. */
+export function usualSecs(kinds: string, kind: Kind, leases: Lease[]): (number | null)[] {
+  if (!kind.usual) return leases.map(() => null);
+  // "--": a label is the taker's own words, and never an option.
+  const { out, code } = askOwner(kinds, kind.usual, ["--", ...leases.map((l) => l.label)]);
+  const lines = code === 0 ? out.split("\n") : [];
+  return leases.map((_, i) => (/^\d+$/.test(lines[i] ?? "") ? Number(lines[i]) : null));
 }

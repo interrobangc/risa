@@ -83,8 +83,9 @@ export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // start(args, extra) → a running lease.sh, with its output so far and its exit. It runs
 // in a process group of its own (spawnGroup), killed when the test finishes: a run's
 // command (a poller waiting on a go-file) dies with it, never left behind (RISA-3501).
-export const start = (args: string[], extra: Env = {}): Lease => {
-  const child: Child = spawnGroup("bash", [LEASE_SH, ...args], {
+// SCRIPT: another lease.sh than this one's (an older release's, an installed copy).
+export const start = (args: string[], extra: Env = {}, script = LEASE_SH): Lease => {
+  const child: Child = spawnGroup("bash", [script, ...args], {
     env: { ...env, ...extra },
     stdio: ["pipe", "pipe", "pipe"],
   });
@@ -107,8 +108,8 @@ export const until = async (cond: () => unknown, ms = 10_000, state?: () => stri
   }
 };
 export const holdLine = (p: { out: string }) => /^lease (\d+) (.+)$/m.exec(p.out);
-export const hold = async (kind: string, label: string, extra?: Env) => {
-  const p = start(["hold", kind, "--label", label], extra);
+export const hold = async (kind: string, label: string, extra?: Env, script?: string) => {
+  const p = start(["hold", kind, "--label", label], extra, script);
   await until(() => holdLine(p));
   const [, n, path] = holdLine(p)!;
   return { ...p, n: Number(n), path: path! };

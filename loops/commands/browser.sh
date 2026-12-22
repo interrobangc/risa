@@ -316,15 +316,16 @@ acquire() {
   lease_unleased_drop # only now: the worktree is covered at every moment (RISA-2000)
 }
 
+# Node 24 from .nvmrc, and the worktree's ports.
+cd "$top"
+use_node || exit 1
+
 # The run's record from here to its take (RISA-2000): the server's start, the
 # --changed diff and the load gate leave none, so `lease wait browser` would
 # find no run and print an earlier run's result. cleanup's lease_release drops it.
 lease_worktree=$here
 lease_unleased_mark browser "starting" "no lease yet"
 
-# Node 24 from .nvmrc, and the worktree's ports.
-cd "$top"
-use_node || exit 1
 if [[ -f .env.loop ]]; then
   set -a
   # shellcheck disable=SC1091

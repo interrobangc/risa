@@ -588,7 +588,7 @@ export async function gather({
   // Leases: the worktree's (by name), and any held under the session's claude.
   const under = sessionPid && role !== "slice" ? descendants(sessionPid, table) : new Set();
   const wtName = own && topic ? basename(own) : null;
-  const leases = listLeases(env.RISA_LEASE_ROOT || join(loops, ".lease"), { kinds: LEASE_KINDS, env }).filter(
+  const leases = listLeases({ main }, { kinds: LEASE_KINDS, env }).filter(
     (l) =>
       l.role === "holder" &&
       ((wtName && l.worktree === wtName) ||

@@ -385,35 +385,6 @@ describe("a take, a release and a poll start few processes (RISA-3575)", SLOW, (
     expect(started("ps").length).toBeLessThanOrEqual(1);
     expect(started("sysctl")).toEqual([]);
   });
-
-  it("reads the cores once over a waiter's polls", async () => {
-    // One shared slot and one load-free (the load leaves cores free), both held: a check waits.
-    const extra = {
-      [ROOT_VAR]: join(root, "forks-wait", "leases"),
-      RISA_CHECK_SLOTS: "1",
-      RISA_CHECK_SLOTS_MAX: "2",
-      RISA_CHECK_SHORT_SLOTS: "0",
-      RISA_LEASE_LOAD: "0.5",
-    };
-    const one = await hold("check", "one", { ...extra, RISA_LEASE_CORES: "8" });
-    const two = await hold("check", "two", { ...extra, RISA_LEASE_CORES: "8" });
-    expect([one.n, two.n]).toEqual([1, 2]);
-    rmSync(log, { force: true });
-    // The waiter polls until five sleeps have started, not for a fixed --wait: under
-    // load a round slows and a 2 s wait saw one poll (RISA-3961, slice 245).
-    const w = start(["take", "check", "--wait", "600", "--pid", String(process.pid)], shimmed(extra));
-    await until(
-      () => started("sleep").length >= 5,
-      20_000,
-      () => readFileSync(log, "utf8") + w.err,
-    );
-    w.child.kill("SIGTERM");
-    await w.exit;
-    expect(holdLine(w)).toBeNull();
-    expect(started("sysctl").filter((l) => l === "sysctl -n hw.ncpu")).toHaveLength(1);
-    for (const h of [one, two]) h.child.stdin.end();
-    await Promise.all([one.exit, two.exit]);
-  });
 });
 
 describe("a take and a release start few subshells (RISA-3616)", SLOW, () => {

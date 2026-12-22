@@ -1,16 +1,8 @@
 // `lease.sh` and checks/lease.ts: taking, waiting and releasing.
 // The set-up they share, and its throwaway lease root: test-support/lease-fixture.ts.
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { runGroup, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
+import { runGroup, spawnGroup } from "./test-support/test-temp.mjs";
 import { scaledWait } from "./test-support/test-limits.mjs";
 import { CHECK_VARS } from "./test-support/test-env.mjs";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -351,19 +343,6 @@ describe("releasing", SLOW, () => {
     }, 3000);
     expect(err).not.toMatch(/Terminated/);
   });
-
-  // RISA-1389: a waiter's folder going before the read prints no error.
-  it("lease_field reads a name file that is gone as nothing, with nothing on stderr", () => {
-    const dir = realpathSync(tempDir("lease-field-"));
-    const r = runGroup(
-      "bash",
-      ["-c", 'source "$1"; lease_field "$2" pid; lease_field "$2/gone" pid', "field", LEASE_SH, dir],
-      { env, encoding: "utf8" },
-    );
-    expect(r.status).toBe(0);
-    expect(r.stdout).toBe("");
-    expect(r.stderr).toBe("");
-  });
 });
 
 describe("an outer check's state (RISA-3610)", SLOW, () => {
@@ -517,8 +496,8 @@ describe("takeLease (Node)", SLOW, () => {
 });
 
 // On CI's ubuntu-26.04 the mkdir command (Rust coreutils) isn't exclusive: two takers
-// at once both "made" one lease or mutex. Each is made with _mkdir_excl (RISA-1593).
-describe("takes where the mkdir command isn't exclusive (RISA-1593)", SLOW, () => {
+// at once both "made" one mutex. The shell's are made with _mkdir_excl (RISA-1593), a lease's by Node.
+describe("a mutex where the mkdir command isn't exclusive (RISA-1593)", SLOW, () => {
   const MKDIR = runGroup("bash", ["-c", "command -v mkdir"], { encoding: "utf8" }).stdout.trim();
   let bin;
   beforeAll(() => {
@@ -533,23 +512,15 @@ describe("takes where the mkdir command isn't exclusive (RISA-1593)", SLOW, () =
     );
   });
 
-  /** Two shells that source lease.sh with the shim first on PATH, meet at a barrier,
-   * then run TAKE at once (EXTRA added to their env), printing "took" when it succeeds;
-   * how many did, or with LINES the "won " lines TAKE printed. */
-  const twoAtOnce = async (
-    /** @type {string} */ name,
-    /** @type {string} */ take,
-    /** @type {Record<string, string>} */ extra = {},
-    /** @type {boolean} */ lines = false,
-  ) => {
-    const meet = join(root, `meet-${name}`);
+  /** Two shells that source lease.sh with the shim first on PATH, meet at a barrier, then run
+   * TAKE at once: the "won " lines it printed. */
+  const wonAtOnce = async (/** @type {string} */ take, /** @type {string} */ path) => {
+    const meet = join(root, "meet-race");
     mkdirSync(meet);
-    const script =
-      'source "$1"; touch "$2/$3"; until [[ -e $2/a && -e $2/b ]]; do sleep 0.01; done; ' +
-      `if ${take}; then echo took; fi`;
+    const script = `source "$1"; touch "$2/$3"; until [[ -e $2/a && -e $2/b ]]; do sleep 0.01; done; ${take}`;
     const runs = ["a", "b"].map((id) => {
       const child = spawnGroup("bash", ["-c", script, "excl", LEASE_SH, meet, id], {
-        env: { ...env, PATH: `${bin}:${env.PATH}`, ...extra },
+        env: { ...env, PATH: path },
         stdio: ["ignore", "pipe", "pipe"],
       });
       children.push(child);
@@ -559,8 +530,7 @@ describe("takes where the mkdir command isn't exclusive (RISA-1593)", SLOW, () =
     });
     const results = await Promise.all(runs);
     expect(results.map((r) => r.code)).toEqual([0, 0]);
-    if (lines) return results.flatMap((r) => r.out.split("\n").filter((l) => l.startsWith("won ")));
-    return results.filter((r) => r.out.includes("took")).length;
+    return results.flatMap((r) => r.out.split("\n").filter((l) => l.startsWith("won ")));
   };
 
   // RISA-2254: _mkdir_excl makes the folder through perl's mkdir(2), not Node's; with
@@ -572,18 +542,7 @@ describe("takes where the mkdir command isn't exclusive (RISA-1593)", SLOW, () =
     const locks = join(root, "excl-race");
     mkdirSync(locks);
     const take = `for i in $(seq 20); do _mkdir_excl "${locks}/$i" && echo "won $i"; done; true`;
-    const won = await twoAtOnce("race", take, { PATH: `${nodeless}:${bin}:${env.PATH}` }, true);
+    const won = await wonAtOnce(take, `${nodeless}:${bin}:${env.PATH}`);
     expect(won.sort()).toEqual([...Array(20).keys()].map((i) => `won ${i + 1}`).sort());
-  });
-
-  it("two lease_claims of one slot: only one takes it", async () => {
-    const leases = join(env[ROOT_VAR], "exclclaim");
-    mkdirSync(leases, { recursive: true });
-    expect(await twoAtOnce("claim", `lease_claim exclclaim "${leases}" 1`)).toBe(1);
-  });
-
-  it("two lease_take_counted calls on one slot: only one takes it", async () => {
-    mkdirSync(join(env[ROOT_VAR], "exclcounted"), { recursive: true });
-    expect(await twoAtOnce("counted", "lease_take_counted exclcounted t 1 0")).toBe(1);
   });
 });

@@ -9,7 +9,6 @@
 // never as a reason to wait forever.
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { join } from "node:path";
 import { LEASE_KINDS } from "../checks/lease-kinds.ts";
 import { leaseLine, listLeases } from "../queueing/door.ts";
 import type { Lease } from "../queueing/door.ts";
@@ -19,20 +18,20 @@ import { machineRepos } from "./link-check.ts";
 type Env = Record<string, string | undefined>;
 
 /**
- * The live check leases, held under RISA_LEASE_ROOT when set, else in each machine repo's root
- * (link-check.ts machineRepos: a repo's leases live in its main checkout's .loops/.lease). A root
- * that can't be read has none, said on stderr.
+ * The live check leases of each machine repo (link-check.ts machineRepos), or of the one folder
+ * RISA_LEASE_ROOT names for them all. A repo whose leases can't be read has none, said on stderr.
  */
 const checkLeases = (env: Env): Lease[] => {
-  let roots = env.RISA_LEASE_ROOT ? [env.RISA_LEASE_ROOT] : [];
-  if (!roots.length) roots = [...new Set(machineRepos(env))].map((repo) => join(repo, ".loops", ".lease"));
-  return roots.flatMap((root) => {
+  const repos = env.RISA_LEASE_ROOT ? [""] : [...new Set(machineRepos(env))];
+  return repos.flatMap((main) => {
     try {
-      return listLeases(root, { kinds: LEASE_KINDS, only: ["check"], env }).filter(
+      return listLeases({ main }, { kinds: LEASE_KINDS, only: ["check"], env }).filter(
         (l) => l.role === "holder",
       );
     } catch (e) {
-      console.error(`machine-busy: couldn't read the leases in ${root}: ${(e as Error).message}`);
+      console.error(
+        `machine-busy: couldn't read the leases of ${main || env.RISA_LEASE_ROOT}: ${(e as Error).message}`,
+      );
       return [];
     }
   });

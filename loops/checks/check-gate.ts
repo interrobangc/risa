@@ -5,10 +5,10 @@
 //
 // RISA_LOAD_CHECK_LIST names the check's test files (check-run.sh passes check-hook.sh's list),
 // their seconds summed from the checkout's durations table (test-table.ts); a file the table lacks,
-// no table, or an empty list (a check with no test files still runs eslint and the type check,
+// no table (one that can't be read says so), or an empty list (a check with no test files still runs eslint and the type check,
 // RISA-2762) gives no estimate. RISA_LOAD_CHECK_EXPECT is the check's expected seconds, its lease's
-// own (arms-checkout.ts), and RISA_LOAD_CHECK_SHORT the short slot's bound (lease.sh's
-// lease_short_max, which `lease.sh run` hands a check); RISA_LOAD_SMALL_SECS replaces SMALL_CHECK_SECS.
+// own (arms-checkout.ts), and RISA_LOAD_CHECK_SHORT the short slot's bound (which
+// `lease.sh run` hands a check); RISA_LOAD_SMALL_SECS replaces SMALL_CHECK_SECS.
 import { readFileSync } from "node:fs";
 import { gateLine, readLoadGate } from "../queueing/door.ts";
 import type { Gate } from "../queueing/door.ts";
@@ -27,8 +27,11 @@ function checkEstimate(env: Env, dir: string): number | null {
       .map((l: string) => l.trim())
       .filter(Boolean);
     return estimateSeconds(paths, readTableFiles(dir));
-  } catch {
-    return null; // fallback: no list or no table to read is no estimate
+  } catch (e) {
+    // A project may keep no table; any other failure is a fault, said, and still no estimate.
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`check gate: no estimate of this check's seconds: ${(e as Error).message}`);
+    return null;
   }
 }
 

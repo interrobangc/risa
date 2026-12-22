@@ -2,7 +2,7 @@
 // own reading of the load gate by them (./check-gate.ts), on a stubbed load.
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { TABLE_FILE as CI_TABLE_FILE } from "../../ci/test-times.mjs";
 import { TEST_TIMES } from "../landing/codex-review.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
@@ -62,6 +62,23 @@ describe("a check's own gate", () => {
       expected: null,
     });
     expect(checkGate({ ...env, RISA_LOAD_CHECK_LIST: join(dir, "small") }, dir).busy).toBe(true);
+  });
+
+  it("says that a table it can't read gives no estimate, and nothing of one a project hasn't (RISA-4845)", () => {
+    const dir = testTempDir("check-gate");
+    writeFileSync(join(dir, "list"), "s.test.mjs\n");
+    const env = { RISA_LOAD_CHECK_LIST: join(dir, "list") };
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(checkGate(env, dir).expected).toBeNull();
+      expect(said).not.toHaveBeenCalled();
+      mkdirSync(join(dir, "ci"));
+      writeFileSync(join(dir, TABLE_FILE), "{ cut off");
+      expect(checkGate(env, dir).expected).toBeNull();
+      expect(said).toHaveBeenCalledWith(expect.stringContaining("no estimate of this check's seconds"));
+    } finally {
+      said.mockRestore();
+    }
   });
 
   it("takes the check's expected seconds and bounds from its settings, and prints the gate's line", () => {
