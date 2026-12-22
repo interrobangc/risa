@@ -54,7 +54,10 @@ const BY_NAME = {
 };
 /** Who names a module here but the door: which, and why, or until which part. @type {Record<string, [string[], string]>} */
 const OUTSIDE = {
-  "loops/prompts/inbox.sh": [["backlog/inbox/inbox-store-cli.ts"], "it runs the store's own command"],
+  "loops/sessions/standing-prompt.ts": [
+    ["backlog/inbox/inbox-store-cli.ts"],
+    "it runs the store's own command",
+  ],
   "loops/shared/lib.sh": [["backlog/inbox/inbox-merge.ts"], "a sync merges the trunk's inbox"],
 };
 

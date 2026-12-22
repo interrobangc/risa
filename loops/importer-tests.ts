@@ -103,8 +103,8 @@ const COPY_CALL = /\b(copyBacklog|copyLoops)\s*\(/g;
 /** A string literal naming a repo path to a module: "loops/landing/pin.ts". */
 const MODULE_LITERAL = /["'`]((?:[\w.@-]+\/)+[\w.@-]+\.[cm]?[jt]sx?)["'`]/g;
 
-/** A prompt file: a .sh or .md right under loops/prompts/, its kind the name. */
-const PROMPT_FILE = /^loops\/prompts\/([\w-]+)\.(?:sh|md)$/;
+/** A prompt file: a .sh or .md right under loops/prompts/ or loops/roles/words/, its kind the name. */
+const PROMPT_FILE = /^loops\/(?:prompts|roles\/words)\/([\w-]+)\.(?:sh|md)$/;
 /** A prompt test: one named for prompts, or one beside them. */
 const PROMPT_TEST = /(^|\/)[^/]*prompt[^/]*\.test\.mjs$|^loops\/prompts\/[^/]+\.test\.mjs$/;
 

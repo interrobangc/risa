@@ -1,0 +1,59 @@
+// The prompts of the standing roles that turn on little: the tender, the coordinator, the recovery
+// agent, the cleanup agent, a researcher and a task.
+//
+// The tender and the coordinator have no role doc: their rules are their prompt's. Neither talks to
+// the user, so neither wears a persona; neither rotates, so neither has a brief: past its limit it
+// ends, and a fresh one is opened. The tender is the coordinator's peer below it (RISA-1429).
+import type { CommonFacts, Composer, PersonaFacts, Prompt, Wait } from "../compose.ts";
+
+const COORDINATOR = new URL("../words/coordinator.md", import.meta.url);
+const RECOVER = new URL("../words/recover.md", import.meta.url);
+const RESEARCHER = new URL("../words/researcher.md", import.meta.url);
+const TASK = new URL("../words/task.md", import.meta.url);
+const TENDER = new URL("../words/tender.md", import.meta.url);
+const TIDY = new URL("../words/tidy.md", import.meta.url);
+
+export type CoordinatorFacts = CommonFacts & { waits: readonly Wait[] };
+/** BRIEF: what the session that asked for this one wrote; null: none. */
+export type ResearcherFacts = CommonFacts & {
+  name: string;
+  brief: string | null;
+  persona: PersonaFacts | null;
+};
+/** A task is its brief, so it always has one. */
+export type TaskFacts = CommonFacts & { name: string; brief: string };
+
+export function coordinator(c: Composer, facts: CoordinatorFacts): Prompt {
+  // The project's own additions, which it reads first.
+  const additions = facts.roleDocs.config.roles?.coordinator?.additions;
+  if (additions) {
+    c.choose("additions");
+    c.fill({ additions_file: additions });
+  }
+  c.prefsRead();
+  return c.print(COORDINATOR, { waits: facts.waits });
+}
+
+export function tender(c: Composer): Prompt {
+  c.prefsRead();
+  return c.print(TENDER);
+}
+
+export function recover(c: Composer): Prompt {
+  c.bye("recovery");
+  return c.print(RECOVER);
+}
+
+export const tidy = (c: Composer): Prompt => c.print(TIDY);
+
+export function researcher(c: Composer, { name, brief, persona }: ResearcherFacts): Prompt {
+  if (brief !== null) c.brief("researcher", brief);
+  c.fill({ name });
+  return c.print(RESEARCHER, persona ? { persona: { role: "researcher", ...persona } } : {});
+}
+
+export function task(c: Composer, { name, brief }: TaskFacts): Prompt {
+  c.brief("task", brief);
+  c.fill({ name });
+  return c.print(TASK);
+}

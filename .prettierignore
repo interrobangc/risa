@@ -6,6 +6,7 @@ plans/backlog.md
 plans/backlog-archive.md
 # A session reads these as they are (RISA-2659): the formatter would rewrap lists round their {{#…}} marks and change its words.
 loops/prompts/*.md
+loops/roles/words/*.md
 loops/roles/persona.md
 loops/*/words.md
 release/words.md

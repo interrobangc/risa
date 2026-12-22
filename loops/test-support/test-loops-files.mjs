@@ -266,8 +266,12 @@ export function copyLoopsFolders(dest, root = ROOT) {
     if (e.name !== "shared" && !files.some((f) => f.endsWith(".ts") && !/-fixture\.ts$/.test(f))) continue;
     for (const name of AREA_DATA) if (existsSync(join(from, e.name, name))) files.push(name);
     if (files.some((f) => `${e.name}/${f}` === KINDS)) files.push(basename(KINDS_DATA));
+    const deeper = readdirSync(join(from, e.name), { withFileTypes: true })
+      .filter((d) => d.isDirectory())
+      .flatMap((d) => readdirSync(join(from, e.name, d.name)).map((f) => join(d.name, f)))
+      .filter((f) => f.endsWith(".ts"));
     const words = spawnedBy(
-      files.map((f) => join(from, e.name, f)),
+      [...files, ...deeper].map((f) => join(from, e.name, f)),
       root,
     ).filter((f) => f.endsWith(".md") && f.startsWith(from + sep));
     for (const f of words) {
