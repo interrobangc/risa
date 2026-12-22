@@ -1,28 +1,13 @@
-// Starting and stopping a job from this process: the time words, a command made from the job's id, and
+// Starting and stopping a job from this process: a command made from the job's id, and
 // the caller's clean-up of a job whose runner can't.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { dir, env, live, until, useJobs } from "../dispatch/job-fixture.ts";
-import { parseAt, startJob, stopJob } from "./control.ts";
+import { startJob, stopJob } from "./control.ts";
 import { readRecord, runnerAlive } from "./record.ts";
 
 useJobs();
-
-describe("parseAt", () => {
-  const now = new Date(2026, 5, 1, 12, 30, 0);
-  it("reads +<n>m, HH:MM today or tomorrow, and an ISO time", () => {
-    expect(parseAt("+0m", now)).toBe(now.toISOString());
-    expect(parseAt("+15m", now)).toBe(new Date(2026, 5, 1, 12, 45).toISOString());
-    expect(parseAt("13:05", now)).toBe(new Date(2026, 5, 1, 13, 5).toISOString());
-    expect(parseAt("9:00", now)).toBe(new Date(2026, 5, 2, 9, 0).toISOString());
-    expect(parseAt("2026-06-03T08:00:00Z", now)).toBe("2026-06-03T08:00:00.000Z");
-  });
-  it("is null for junk", () => {
-    for (const junk of ["", "soon", "+5", "+5h", "25:00", "12:61", "tomorrow", "2026-13-40T99:00"])
-      expect(parseAt(junk, now)).toBeNull();
-  });
-});
 
 describe("a caller's clean-up (onLost)", () => {
   /** A job sleeping, started with a clean-up that adds a line to `cleaned`; its id. @param {string} [more] */

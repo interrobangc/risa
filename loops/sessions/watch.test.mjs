@@ -672,7 +672,7 @@ describe("a hung background command (RISA-4641)", () => {
       `node ${loops}/dispatch/job.ts wait topic-4-x`,
       `node ${loops}/jobs/job.ts wait topic-4-x`,
       `node ${loops}/commands/job-front.ts wait topic-4-x`,
-      `node ${loops}/dispatch/job-watch.ts poll --for time:x`,
+      `node ${loops}/jobs/job.ts poll --at x`,
       `node ${loops}/asks/message.ts messages --wait --main /fixture`,
       `node ${loops}/asks/ask.ts ask --wait a1`,
       `node ${loops}/sessions/watch.ts topic --wait`,

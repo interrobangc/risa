@@ -443,7 +443,7 @@ if [[ -z $gone ]]; then
   release_slot "$name"
 fi
 # The steps after the removal, in one Node (commands/rm-steps.ts, RISA-4430; each was its own
-# start), none failing rm. Its waits (job-watch, RISA-1708): a topic's or planner's worktree
+# start), none failing rm. Its waits (commands/job-watch.ts, RISA-1708): a topic's or planner's worktree
 # stops the live waits that would tell its session, a slice's those declared from it, so none
 # ends into a mailbox nobody reads or keeps a stall check quiet for a slice that is gone. Its
 # service copies released. A parked topic's fleet claim (RISA-1769): a topic closed with only

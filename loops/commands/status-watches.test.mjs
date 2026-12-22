@@ -9,12 +9,13 @@ import { testTempDir } from "../test-support/test-temp.mjs";
 const NOW = Date.parse("2026-06-01T12:00:00Z");
 const ago = (/** @type {number} */ min) => new Date(NOW - min * 60_000).toISOString();
 
-/** A fictional wait record. @param {string} id @param {string} state @param {object} [watch] */
-const wait = (id, state, watch = {}) => ({
+/** A fictional wait record. @param {string} id @param {string} state @param {any} [watch] */
+const wait = (id, state, { tell = "orchestrator:alpha", ...watch } = {}) => ({
   id,
   state,
   started: ago(42),
-  watch: { condition: "commit:SAMPLE-12", tell: "orchestrator:alpha", note: "", since: "abc123", ...watch },
+  watch: { condition: "commit:SAMPLE-12", ...watch },
+  data: { watch: { tell, note: "", since: "abc123" } },
 });
 
 describe("the waits part", () => {

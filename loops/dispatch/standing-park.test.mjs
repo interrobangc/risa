@@ -71,7 +71,7 @@ describe("a standing topic parked with nothing runnable (RISA-2630)", () => {
 
 describe("a commit: wait's ids are the work awaited, not a waiting item (RISA-2569)", () => {
   const commitWait = { id: "j1", watch: { condition: "commit:RISA-2560" } };
-  const cmdWait = (note) => ({ id: "j2", watch: { condition: "cmd -- ./x.sh", note } });
+  const cmdWait = (note) => ({ id: "j2", watch: { condition: "cmd -- ./x.sh" }, data: { watch: { note } } });
 
   it("a commit:RISA-n condition names no item, so the row's startable count is unchanged", () => {
     const waited = waitedItems([commitWait]);
@@ -80,9 +80,7 @@ describe("a commit: wait's ids are the work awaited, not a waiting item (RISA-25
   });
 
   it("its note still names items, and a cmd wait's note still does (RISA-1972)", () => {
-    const noted = waitedItems([
-      { ...commitWait, watch: { ...commitWait.watch, note: "RISA-2561: needs it" } },
-    ]);
+    const noted = waitedItems([{ ...commitWait, data: { watch: { note: "RISA-2561: needs it" } } }]);
     expect(Object.keys(noted)).toEqual(["RISA-2561"]);
     expect(Object.keys(waitedItems([cmdWait("RISA-2560")]))).toEqual(["RISA-2560"]);
   });

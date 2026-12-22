@@ -2,7 +2,7 @@
 // (RISA-4430: each was its own Node start, about two seconds apiece on a loaded Mac). In
 // order, each as it ran on its own, none failing rm:
 //
-// - --stop-for SESSION / --stop-from WORKTREE: its waits stopped (dispatch/job.ts
+// - --stop-for SESSION / --stop-from WORKTREE: its waits stopped (job-watch.ts
 //   stopWatches, from MAIN), a line each; one that fails prints
 //   `rm: couldn't stop <name>'s waits (<why>)` on stderr.
 // - its service copies released (config/service-release.ts releaseWorktree), a line each.
@@ -57,7 +57,7 @@ export async function runSteps(
       : null;
   if (waits) {
     try {
-      const { stopWatches } = await import("../dispatch/job.ts");
+      const { stopWatches } = await import("./job-watch.ts");
       let said = "";
       stopWatches(waits, env, main, (s: string) => void (said += s));
       if (said) out(said.replace(/\n$/, ""));

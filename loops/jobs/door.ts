@@ -21,7 +21,6 @@ export {
   liveWait,
   logPath,
   newId,
-  newRecord,
   readRecord,
   readRecords,
   runnerAlive,
@@ -33,5 +32,7 @@ export {
 export type { JobRecord } from "./record.ts";
 export { LIST_USAGE, SHOW_USAGE, list, show } from "./list.ts";
 export { JOB_USAGE, jobCommand, runToExit, unknownOption } from "./command.ts";
-export { parseAt, rerunWords, startJob, stopJob, waitJob } from "./control.ts";
+export { rerunWords, startJob, stopJob, waitJob } from "./control.ts";
 export { claimRecord, finishJob, spawnRunner } from "./runner.ts";
+export { startWait } from "./waits.ts";
+export type { NewWait } from "./waits.ts";

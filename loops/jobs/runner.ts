@@ -47,6 +47,23 @@ const ENTRY = fileURLToPath(new URL("./job.ts", import.meta.url));
 /** Blocks for MS. */
 export const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
+/** Sends SIG to PID (a group: a negative one), quietly. */
+export const kill = (pid: number, sig: NodeJS.Signals) => {
+  try {
+    process.kill(pid, sig);
+  } catch {
+    // fallback: it is gone already
+  }
+};
+
+/** A record's end as stopped, now. */
+export const stopped = (signal: string | null = null): Partial<OwnRecord> => ({
+  state: "stopped",
+  ended: new Date().toISOString(),
+  exit: null,
+  signal,
+});
+
 /** A positive number from V, else FALLBACK. */
 const numberOr = (v: string | undefined, fallback: () => number) => {
   const n = Number(v);
@@ -206,10 +223,9 @@ export function spawnRunner(
 function refuseStart(dir: string, id: string, runnerPid: number | null) {
   const r = readRecord(dir, id);
   if (!r || r.runnerPid) return;
-  const ended = { state: "stopped", ended: new Date().toISOString(), exit: null, signal: null };
   patchRecord(dir, id, {
     ...(runnerPid ? { runnerPid, runnerCmd: runnerCmdOf(id) } : {}),
-    ...(r.rearmedAt ? {} : ended),
+    ...(r.rearmedAt ? {} : stopped()),
   });
 }
 
@@ -225,8 +241,7 @@ export function claimRecord(dir: string, id: string): JobRecord | null {
     if (r.runnerPid || !LIVE_STATES.includes(r.state)) return null;
     const mine = { runnerPid: process.pid, runnerCmd: runnerCmdOf(id) };
     // A wait being stopped (`stop` stamped it) runs nothing, also when a re-arm started it.
-    const stopped = { state: "stopped", ended: new Date().toISOString(), exit: null, signal: null };
-    return patchRecord(dir, id, r.watch?.stopAsked ? { ...mine, ...stopped } : mine);
+    return patchRecord(dir, id, r.watch?.stopAsked ? { ...mine, ...stopped() } : mine);
   } finally {
     dropClaim(dir, id, process.pid);
   }
@@ -257,7 +272,7 @@ export function supervise(id: string, env: Env) {
   process.on("SIGTERM", () => {
     if (waiting) {
       waiting = false;
-      patchRecord(dir, id, { state: "stopped", ended: new Date().toISOString(), exit: null, signal: null });
+      patchRecord(dir, id, stopped());
       return close();
     }
     onTerm?.();

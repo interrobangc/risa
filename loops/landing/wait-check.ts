@@ -1,28 +1,26 @@
-// The readers of a wait's world conditions (RISA-1708): `commit:<text>`, `ci:<sha>` and
-// `review:<topic>`. Each takes its reader as an argument (a git runner, the CI lookups,
-// the review runner), so tests stub them; job-watch.ts's READERS hands in the real ones
-// (`runner`, `reviewRunner`, ci/ci-runs.mjs over ci-io's realIo). Each returns its result
-// line when met, else null; a reader that fails is not met.
+// Whether a commit has landed, or Codex has reviewed a topic's PR: the checks of a wait declared
+// `--for commit:<text>` or `--for review:<topic>`, run again and again by the wait (jobs/waits.ts),
+// which ends one that hangs. Each prints its result and exits 0 once met; else, or when it can't
+// read what it needs, it exits 1.
 //
-//   commitMet  origin's trunk tip by `git ls-remote`; only when it differs from WAIT_REF
-//              is it fetched, into WAIT_REF (never origin/<trunk>: no opportunistic
-//              remote-tracking update, no FETCH_HEAD), so it can't race a landing's or a
-//              sync's fetch. Met by a commit on WAIT_REF whose full SHA starts with the
-//              text (7 to 40 hex characters; a SHA needs no `since`, so one already on
-//              the trunk is met at the first check, RISA-2109), or by one not in `since`
-//              whose subject or body holds the text as a whole word (RISA-2108,
-//              RISA-3253): a boundary is
-//              needed only at an end of the text that is a letter, digit or `-`, so
-//              `(fixes-perf)` is met by `feat(fixes-perf): …` (RISA-3663). The log is read
-//              in pages that stay under the runner's OUT_CAP, newest first.
-//   ciMet      a requested run's verdict, else the trunk's own run's, else a completed
-//              run that is neither cancelled nor skipped (its conclusion), only once no
-//              run on the sha is still pending (RISA-2015).
-//   reviewMet  one plain call of the review script (no --wait, never --again): its exit
-//              and line, with a count in SEEN of the same "no review under way" line.
+//   node loops/landing/wait-check.ts commit <text> [<since>]
+//       origin's trunk tip by `git ls-remote`; only when it differs from WAIT_REF is it fetched,
+//       into WAIT_REF (never origin/<trunk>: no opportunistic remote-tracking update, no
+//       FETCH_HEAD), so it can't race a landing's or a sync's fetch. Met by a commit on WAIT_REF
+//       whose full SHA starts with the text (7 to 40 hex characters; a SHA needs no SINCE, so one
+//       already on the trunk is met at the first check, RISA-2109), or by one not in SINCE, the
+//       declarer's commit, whose subject or body holds the text as a whole word (RISA-2108,
+//       RISA-3253): a boundary is needed only at an end of the text that is a letter, digit or
+//       `-`, so `(fixes-perf)` is met by `feat(fixes-perf): …` (RISA-3663). The log is read in
+//       pages that stay under OUT_CAP, newest first.
+//   node loops/landing/wait-check.ts review <topic> <seen file>
+//       one plain call of the review script (no --wait, never --again): its exit and line, with a
+//       count in the seen file of the same "no review under way" line.
 import { spawn } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { branchKinds } from "../config/config.ts";
+import { isMain } from "../shared/is-main.mjs";
 
 /** The local ref the commit condition fetches the trunk into; nothing else reads it. */
 export const WAIT_REF = "refs/risa/wait-trunk";
@@ -34,12 +32,13 @@ const MAX_COMMITS = 500;
 const PAGE = 50;
 /** The output a `runner` keeps: its tail, this many characters; more is cut from the head. */
 export const OUT_CAP = 65_536;
-const REVIEW_SH = join(dirname(fileURLToPath(import.meta.url)), "../landing/review.sh");
+const REVIEW_SH = join(import.meta.dirname, "review.sh");
 
+/** The last line that said no review is under way, and how often in a row. */
+type Seen = { line?: string; count?: number };
 export type Ran = { code: number | null; out: string };
 export type Git = (args: string[]) => Promise<Ran> | Ran;
 
-const short = (sha: string) => String(sha ?? "").slice(0, 8);
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const WORDISH = /[A-Za-z0-9-]/;
@@ -144,56 +143,15 @@ export async function commitMet(
 }
 
 /**
- * `ci:<sha>`: a finished CI run for SHA. READERS are ci-runs.mjs's lookups bound to an
- * Io: `findVerdict` (a requested run), `findTrunkVerdict` (the trunk's own) and
- * `commitRuns` (every run on the commit). The result is the verdict, or the newest
- * completed run's conclusion that is neither cancelled nor skipped (a skipped run says
- * nothing of the commit's checks), and only when no run on the sha is still pending
- * (RISA-2015); null while none is, while one is pending, or GitHub can't be read.
- */
-export function ciMet(
-  sha: string,
-  {
-    findVerdict,
-    findTrunkVerdict,
-    commitRuns,
-  }: {
-    findVerdict: (r: { sha: string }) => { verdict: any; run: any } | null;
-    findTrunkVerdict: (r: { sha: string }) => { verdict: any; run: any } | null;
-    commitRuns: (sha: string) => any[] | null;
-  },
-) {
-  const verdictOf = (found: { verdict: any; run: any }, whose: string) =>
-    `${found.verdict.kind} (${found.verdict.tier}, ${whose}) on ${short(sha)}${found.run?.url ? ` ${found.run.url}` : ""}`;
-  const requested = findVerdict({ sha });
-  if (requested === null) return null;
-  if (requested.verdict) return verdictOf(requested, "requested run");
-  const trunk = findTrunkVerdict({ sha });
-  if (trunk === null) return null;
-  if (trunk.verdict) return verdictOf(trunk, "trunk run");
-  const runs = (commitRuns(sha) ?? []).filter((r) => r.headSha === sha);
-  if (runs.some((r) => r.status !== "completed")) return null;
-  const run = runs
-    .filter((r) => r.status === "completed" && r.conclusion !== "cancelled" && r.conclusion !== "skipped")
-    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0];
-  if (!run) return null;
-  return `run ${run.conclusion || "completed"} on ${short(sha)}, no verdict${run.url ? ` ${run.url}` : ""}`;
-}
-
-/**
  * `review:<topic>`: one plain call of the review script (RUN, returning its exit and its
  * stdout and stderr together). Met on 0 (clean), 1 (findings), 4 (out of credits), and 3
  * when its output says there is no open PR or the review is too long; 3 for any other
  * reason is not. Exit 2 with a `codex: reviewing` line clears SEEN; with any other line
  * (stale, waiting: no review under way) it counts the line in SEEN, a different line
  * starting at 1, and ends the wait at NO_REVIEW_CHECKS in a row: "no review coming".
- * SEEN is the running poll's own object; nothing stores it.
+ * The caller keeps SEEN from one check to the next (`seenBy`).
  */
-export async function reviewMet(
-  topic: string,
-  run: (topic: string) => Promise<Ran> | Ran,
-  seen: { line?: string; count?: number },
-) {
+export async function reviewMet(topic: string, run: (topic: string) => Promise<Ran> | Ran, seen: Seen) {
   const { code, out } = await run(topic);
   const lines = String(out ?? "")
     .split("\n")
@@ -222,41 +180,54 @@ export async function reviewMet(
   return `no review coming: ${line}; ask with \`risa review ${topic} --again\`, then declare the wait again`;
 }
 
-/**
- * A command run in its own process group in CWD: its exit code and its stdout and stderr
- * together (the last OUT_CAP characters). An abort of SIGNAL ends the group and reads as
- * exit null.
- */
-export const runner = (
-  bin: string,
-  args: string[],
-  { cwd, signal }: { cwd: string; signal: AbortSignal },
-): Promise<Ran> =>
+/** A command run here: its exit code and its stdout and stderr together (the last OUT_CAP characters). */
+export const runner = (bin: string, args: string[], cwd: string = process.cwd()): Promise<Ran> =>
   new Promise((resolve) => {
     let out = "";
-    const child = spawn(bin, args, { cwd, detached: true, stdio: ["ignore", "pipe", "pipe"] });
-    const kill = () => {
-      try {
-        if (child.pid) process.kill(-child.pid, "SIGKILL");
-      } catch {
-        // fallback: the group is gone
-      }
-      resolve({ code: null, out });
-    };
-    if (signal.aborted) return kill();
-    signal.addEventListener("abort", kill, { once: true });
+    const child = spawn(bin, args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
     const take = (d: Uint8Array) => {
       out = (out + d).slice(-OUT_CAP);
     };
-    child.stdout?.on("data", take);
-    child.stderr?.on("data", take);
+    child.stdout.on("data", take);
+    child.stderr.on("data", take);
     child.on("error", () => resolve({ code: null, out }));
-    child.on("close", (code: number | null) => {
-      signal.removeEventListener("abort", kill);
-      resolve({ code, out });
-    });
+    child.on("close", (code: number | null) => resolve({ code, out }));
   });
 
-/** The review script, run plainly on a topic in CWD. */
-export const reviewRunner = (o: { cwd: string; signal: AbortSignal }) => (topic: string) =>
-  runner("bash", [REVIEW_SH, topic], o);
+/**
+ * CHECK given what the checks before it saw, kept in FILE between them. Only those of the same RUN of
+ * the wait (the process that started this one) count: one brought back after a reboot starts again.
+ */
+export async function seenBy<T>(file: string, run: number, check: (seen: Seen) => Promise<T>): Promise<T> {
+  let kept: { run?: number; seen?: Seen } = {};
+  try {
+    kept = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    // fallback: nothing seen yet
+  }
+  const seen = kept.run === run ? (kept.seen ?? {}) : {};
+  const result = await check(seen);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify({ run, seen }));
+  return result;
+}
+
+async function check([kind, value = "", extra = ""]: string[]): Promise<string | null> {
+  if (kind === "commit")
+    return commitMet(value, {
+      git: (args) => runner("git", args),
+      trunk: branchKinds().trunk,
+      since: extra || null,
+    });
+  if (kind === "review")
+    return seenBy(extra, process.ppid, (seen) =>
+      reviewMet(value, (topic) => runner("bash", [REVIEW_SH, topic]), seen),
+    );
+  throw new Error("usage: wait-check.ts commit <text> [<since>] | review <topic> <seen file>");
+}
+
+if (isMain(import.meta.url)) {
+  const met = await check(process.argv.slice(2));
+  if (met) console.log(met);
+  process.exitCode = met ? 0 : 1;
+}

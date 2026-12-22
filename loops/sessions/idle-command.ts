@@ -24,7 +24,7 @@ const WAITS = [
   // A job's wait, and a declared wait's poller.
   new RegExp(`${NODE}loops/(?:(?:dispatch|jobs)/)?job\\.(?:ts|mjs)\\s+wait\\b`),
   new RegExp(`${NODE}loops/commands/job-front\\.ts\\s+wait\\b`),
-  new RegExp(`${NODE}loops/(?:dispatch/)?job-watch\\.(?:ts|mjs)\\s+poll\\b`),
+  new RegExp(`${NODE}loops/jobs/job\\.ts\\s+poll\\b`),
   // messages --wait, ask --wait, asks --watch, watch --wait, tend --watch.
   new RegExp(
     `${NODE}loops/(?:asks/|sessions/)?(?:message|ask|watch|tend)\\.(?:ts|mjs)\\s(?:.*\\s)?--(?:wait|watch)\\b`,

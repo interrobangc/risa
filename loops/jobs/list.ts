@@ -8,6 +8,7 @@ import {
   JobRefusal,
   JobUsageError,
   OWN_RECORD_FIELDS,
+  OWN_WATCH_FIELDS,
   ageOf,
   inCheckout,
   jobsDir,
@@ -30,7 +31,7 @@ const LIST_FORMAT = 1;
 const OWN_FIELDS = new Set([...OWN_RECORD_FIELDS, "commandExit", "format", "tail", "log"]);
 
 /** The fields of `watch` jobs itself writes: a caller's `data.watch` never gives one of these. */
-const OWN_WATCH = new Set(["condition", "stopAsked", "reapAt"]);
+const OWN_WATCH = new Set(OWN_WATCH_FIELDS);
 
 const isFields = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);

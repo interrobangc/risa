@@ -22,9 +22,9 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { unnoticed } from "../test-support/hub-notice.ts";
 import { callerSession } from "../sessions/caller-session.ts";
 import { sendResultHere } from "./message.ts";
-import { tell } from "../dispatch/job-watch.ts";
-import { newRecord, writeRecord } from "../jobs/door.ts";
-import { declare } from "../dispatch/job-watch-rules.ts";
+import { tell } from "./wait-tell.ts";
+import { writeRecord } from "../jobs/door.ts";
+import { waitRecord } from "../test-support/wait-record.ts";
 import { backlogMailbox, mailboxDir } from "./messages.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -165,15 +165,9 @@ function sendAs(s, env, name, text) {
 function wakeFrom(s, owner) {
   const dir = join(s.root, ".loops", ".jobs");
   mkdirSync(dir, { recursive: true });
-  const now = new Date();
-  const d = declare(["--for", "time:+1m", "--tell", "backlog"], { main: s.root, now });
   const id = `${owner}-wait`;
-  writeRecord(dir, {
-    ...newRecord({ id, label: d.label, cmd: d.cmd, cwd: d.cwd, owner, now, then: d.then, rearm: true }),
-    watch: d.watch,
-    state: "done",
-    exit: 0,
-  });
+  const words = ["--for", "time:+1m", "--tell", "backlog"];
+  writeRecord(dir, waitRecord(words, { id, main: s.root, owner }, { state: "done", exit: 0 }));
   writeFileSync(join(dir, `${id}.log`), "wait met: the tide turned\n");
   return tell(id, { dir, project: "lighthouse", machine: "test-machine" });
 }

@@ -11,4 +11,4 @@ A stub (RISA-4782): what this area is and what it must never know, written befor
 
 ## Receiving from jobs
 
-Nothing but the address of a role (`backlog`, `orchestrator:<topic>`, `planner:<topic>`), which is messaging's to resolve.
+Nothing but the address of a role (`backlog`, `orchestrator:<topic>`, `planner:<topic>`), which is messaging's to resolve. Arrived, in `loops/asks/` until messaging's own round: `wait-rules.ts` (the roles) and `wait-tell.ts` (the follow-up that tells one).

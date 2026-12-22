@@ -8,7 +8,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { messagesNote, sessionNote } from "./sessions/context.ts";
 import { flavorLine } from "./prompts/flavor-line.ts";
 import { writeRecord } from "./jobs/door.ts";
-import { waitMessage } from "./dispatch/job-watch.ts";
+import { waitMessage } from "./asks/wait-rules.ts";
 import { makeRepo } from "./sample-project/repo.mjs";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
 import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
@@ -23,7 +23,7 @@ makeRepo(main, {
   files: { "work/plans/sample-plan.md": PLAN, "work/plans/sample-prd.md": "# PRD: sample\n" },
 });
 // The backlog/ modules the watch module reaches (home.ts's store).
-copyBacklog(main, { cli: false, roots: ["loops/dispatch/job-watch.ts", "loops/sessions/context.ts"] });
+copyBacklog(main, { cli: false, roots: ["loops/asks/wait-tell.ts", "loops/sessions/context.ts"] });
 const jobs = join(root, "jobs");
 const NOW = Date.parse("2026-11-22T12:00:00Z");
 
@@ -36,7 +36,8 @@ const wait = (/** @type {string} */ id, /** @type {string} */ tellRole, extra = 
     runnerPid: process.pid,
     started: new Date().toISOString(),
     cwd: main,
-    watch: { condition: "time:2026-12-01T10:00:00.000Z", tell: tellRole, note: "land slice 3", since: null },
+    watch: { condition: "time:2026-12-01T10:00:00.000Z" },
+    data: { watch: { tell: tellRole, note: "land slice 3", since: null } },
     ...extra,
   });
 
@@ -89,7 +90,7 @@ describe("the waits in a prompt", () => {
 
   it("leaves out a wait that is stopped or ended", () => {
     wait("w-stop", "orchestrator:sample", {
-      watch: { condition: "time:x", tell: "orchestrator:sample", stopAsked: "now" },
+      watch: { condition: "time:x", stopAsked: "now" },
     });
     wait("w-done", "orchestrator:sample", { state: "done" });
     const out = prompt(["orchestrator", "sample"]).stdout;
@@ -100,7 +101,7 @@ describe("the waits in a prompt", () => {
 
 describe("a wait's message in the hook's note", () => {
   const records = /** @type {Record<string, any>} */ ({
-    "w-1": { id: "w-1", watch: { tellKey: "abc123" } },
+    "w-1": { id: "w-1", watch: { condition: "time:x" }, data: { watch: { tellKey: "abc123" } } },
   });
   const isWait = (/** @type {any} */ m) => waitMessage(m, (id) => records[id] ?? null);
   const msg = (/** @type {any} */ over) => ({

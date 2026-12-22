@@ -87,6 +87,7 @@ import { branchKind, readData, usualTime } from "../cost/metrics.ts";
 import { pendingPart } from "../sessions/session-requests.ts";
 import { type LiveState, liveState, passProbe, readRecords } from "../sessions/sessions.ts";
 import { linkPart } from "../landing/link-check.ts";
+import { toldOf } from "../asks/wait-rules.ts";
 import { jobState, readRecords as readJobs, runnerAlive, liveWait } from "../jobs/door.ts";
 import { commandLineArgs } from "./route.ts";
 import {
@@ -696,7 +697,7 @@ export function watchesPart({
     rows.push([
       String(r.id),
       String(r.watch.condition),
-      String(r.watch.tell),
+      toldOf(r).tell ?? "?",
       Number.isNaN(Date.parse(r.started ?? "")) ? "?" : age(r.started, now),
       state === "lost" ? "restarting" : "",
     ]);

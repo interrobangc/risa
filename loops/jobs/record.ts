@@ -84,6 +84,11 @@ export function newId(owner: string, now: Date, hex: string = randomBytes(2).toS
   return `${owner.replace(/[^A-Za-z0-9._-]/g, "-")}-${day}-${time}-${hex}`;
 }
 
+/** A wait's own fields: its condition in its caller's words, when a stop was asked, when its lost runner's poll was ended. */
+export type OwnWatch = { condition: string; stopAsked?: string; reapAt?: string };
+const WATCH: Record<keyof Required<OwnWatch>, true> = { condition: true, stopAsked: true, reapAt: true };
+export const OWN_WATCH_FIELDS = Object.keys(WATCH);
+
 /** A record's own fields: what jobs writes, and the caller's it only keeps and prints. The one list of them (RISA-4778). */
 export type OwnRecord = {
   id: string;
@@ -107,8 +112,9 @@ export type OwnRecord = {
   pid: number | null;
   exit?: number | null;
   signal?: string | null;
-  then?: { cmd: string; exit?: number };
-  watch?: { condition?: string; stopAsked?: string; reapAt?: string; [theirs: string]: unknown };
+  /** The follow-up and its exit; a wait's failed one is run again: how often, and when that was given up. */
+  then?: { cmd: string; exit?: number; tries?: number; gaveUp?: string };
+  watch?: OwnWatch;
   /** The tick may start it again, once; whether and when it did. */
   rearm?: boolean;
   rearmed?: boolean;
@@ -339,16 +345,20 @@ export type JobRecord = {
   started: string;
   checkout?: string | null;
   cwd: string;
+  exit?: number | null;
+  signal?: string | null;
+  commandExit?: number;
   [field: string]: any;
 };
 
-/** A record, or null when it is missing or unreadable. */
-export function readRecord(dir: string, id: string) {
+/** A record, or null when it is missing or unreadable (UNREAD hears why it couldn't be read). */
+export function readRecord(dir: string, id: string, unread: (why: unknown) => void = () => {}) {
   let record;
   try {
     record = JSON.parse(readFileSync(recordPath(dir, id), "utf8"));
-  } catch {
+  } catch (e) {
     // fallback: no record, as the caller is told
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") unread(e);
     return null;
   }
   if (!record || !LIVE_STATES.includes(record.state)) return record;

@@ -1,0 +1,252 @@
+// Waits (RISA-4773): a job that looks again and again until its check passes, then ends, its caller's
+// follow-up run as any job's. A check is a time, or a command: exit 0 is met, its last line of output
+// the result; anything else is not met yet. What is waited for, and who hears of it, is the caller's.
+//
+//   job.ts poll --at <ISO time>
+//   job.ts poll [--cwd <dir>] -- <cmd…>
+//       the wait's own command: checks every POLL_MS (RISA_WATCH_POLL_MS in tests), prints
+//       `wait met: <result>` once met, in the wait's log for its follow-up to read, and exits 0. A check
+//       still running after CHECK_LIMIT_MS is ended with its process group, and not met
+//
+// The record's `watch` holds the condition in the caller's words, and jobs' own stamps. A wait
+// comes back however often its runner is lost. It ends `stopped` only through `stopWait`, which
+// stamps it `watch.stopAsked` first, and stamps and signals it again while a re-arm slipped in
+// under the stop: a poll ended by a signal with no stamp (a shutdown) stays for the tick (RISA-1708).
+import { spawn } from "node:child_process";
+import { existsSync, realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { callerIdName, callerOwner, checkoutOf, headCommit, mainCheckout } from "../shared/checkout.ts";
+import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
+import type { Place } from "./control.ts";
+import {
+  JobRefusal,
+  LIVE_STATES,
+  groupLive,
+  jobFolder,
+  jobsDir,
+  newId,
+  newRecord,
+  patchRecord,
+  readRecord,
+  runnerAlive,
+  runnerRead,
+  writeRecord,
+} from "./record.ts";
+import { kill, sleep, spawnRunner, stopped } from "./runner.ts";
+
+const ENTRY = fileURLToPath(new URL("./job.ts", import.meta.url));
+/** How often a wait checks. */
+const POLL_MS = 60_000;
+/** How long one check may run. */
+const CHECK_LIMIT_MS = 5 * 60_000;
+/** The output of a check that is kept: its tail, this many characters. */
+const OUT_CAP = 65_536;
+
+/** What a wait checks: an ISO time, or a command in CWD (else the main checkout), which may be made from the job's folder for its caller's files. */
+export type Check = { at: string } | { cmd: string[] | ((folder: string) => string[]); cwd?: string | null };
+
+/** What a caller may hand in: the check, the condition in its own words, and what any job takes. */
+export type NewWait = {
+  check: Check;
+  condition: string;
+  /** The follow-up, a shell line. */
+  then?: string;
+  label: string;
+  /** The caller's own, kept and printed but never acted on (newRecord). */
+  about?: string;
+  data?: Record<string, unknown>;
+};
+
+/**
+ * Starts a wait: named, and owned, by where it is called from, but run from the main checkout, so
+ * it outlives the caller's worktree. Returns its id once its runner has started.
+ */
+export function startWait({ check, ...wait }: NewWait, { env, cwd }: Place): string {
+  const top = mainCheckout(cwd);
+  if (!top) throw new JobRefusal("a wait needs a git repo to run from");
+  const main = realpathSync(top);
+  const dir = jobsDir(env, cwd);
+  const now = new Date();
+  const id = newId(callerIdName(env, cwd), now);
+  const words =
+    "at" in check
+      ? ["--at", check.at]
+      : [
+          ...(check.cwd ? ["--cwd", check.cwd] : []),
+          "--",
+          ...(typeof check.cmd === "function" ? check.cmd(jobFolder(dir, id)) : check.cmd),
+        ];
+  writeRecord(
+    dir,
+    newRecord({
+      id,
+      label: wait.label,
+      cmd: [process.execPath, ...TS_HOOK_ARGS, ENTRY, "poll", ...words],
+      cwd: main,
+      checkout: checkoutOf(cwd),
+      owner: callerOwner(env, cwd),
+      now,
+      then: wait.then,
+      rearm: true,
+      head: headCommit(cwd),
+      watch: { condition: wait.condition },
+      about: wait.about,
+      data: wait.data,
+    }),
+  );
+  spawnRunner(dir, id, env, main);
+  return id;
+}
+
+// ---- the poll ------------------------------------------------------------------
+
+/**
+ * One run of CMD in a process group of its own: its last line of output (`exit 0` with none) when it
+ * exits 0, else null. LIMITMS, or calling what RUNNING is given, ends the group. A CWD that is gone
+ * (a removed worktree) runs it here instead.
+ */
+const passed = (
+  cmd: string[],
+  cwd: string,
+  limitMs: number,
+  running: (end: () => void) => void,
+): Promise<string | null> =>
+  new Promise((resolve) => {
+    let out = "";
+    let over = false;
+    const child = spawn(cmd[0], cmd.slice(1), {
+      cwd: existsSync(cwd) ? cwd : process.cwd(),
+      detached: true,
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    const done = (result: string | null) => {
+      if (over) return;
+      over = true;
+      clearTimeout(timer);
+      running(() => {});
+      resolve(result);
+    };
+    const end = () => {
+      if (child.pid) kill(-child.pid, "SIGKILL");
+      done(null);
+    };
+    const timer = setTimeout(end, limitMs);
+    running(end);
+    child.stdout.on("data", (d: Uint8Array) => {
+      out = (out + d).slice(-OUT_CAP);
+    });
+    child.on("error", () => done(null));
+    child.on("close", (code: number | null) => {
+      const lines = out.split("\n").filter((l) => l.trim());
+      done(code === 0 ? (lines.at(-1) ?? "exit 0") : null);
+    });
+  });
+
+/** Checks CHECK every INTERVALMS until it is met, then prints the result's line. ONCHECK is handed each check's end. */
+export async function poll(
+  check: { at: string } | { cmd: string[]; cwd?: string },
+  {
+    intervalMs = POLL_MS,
+    limitMs = CHECK_LIMIT_MS,
+    onCheck = () => {},
+    out = (s: string) => void process.stdout.write(s),
+  }: {
+    intervalMs?: number;
+    limitMs?: number;
+    onCheck?: (end: () => void) => void;
+    out?: (s: string) => void;
+  } = {},
+): Promise<void> {
+  const look = async () =>
+    "at" in check
+      ? Date.now() >= Date.parse(check.at)
+        ? check.at
+        : null
+      : passed(check.cmd, check.cwd ?? process.cwd(), limitMs, onCheck);
+  let result = await look();
+  for (; result === null; result = await look()) await new Promise((r) => setTimeout(r, intervalMs));
+  out(`wait met: ${result.replace(/\s+/g, " ").trim()}\n`);
+}
+
+/** `poll`, as a process: a signal ends the running check's group, then this. */
+export async function pollCommand(args: string[], env: Place["env"] = process.env): Promise<void> {
+  const usage = "usage: job.ts poll --at <ISO time> | poll [--cwd <dir>] -- <cmd…>";
+  const [cwd, rest] = args[0] === "--cwd" ? [args[1], args.slice(2)] : [undefined, args];
+  const [word, ...cmd] = rest;
+  if (!cmd.length || (word !== "--" && word !== "--at")) throw new JobRefusal(usage);
+  let end = () => {};
+  for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const)
+    process.once(sig, () => {
+      end();
+      process.kill(process.pid, sig);
+    });
+  const every = Number(env.RISA_WATCH_POLL_MS);
+  await poll(word === "--at" ? { at: cmd[0] } : { cmd, cwd }, {
+    onCheck: (e) => (end = e),
+    ...(every > 0 ? { intervalMs: every } : {}),
+  });
+}
+
+// ---- the stop --------------------------------------------------------------------
+
+/** How long a wait being stopped must read quiet (no runner, no group) before `stop` ends it itself. */
+const QUIET_MS = 500;
+
+/**
+ * A wait's stop (RISA-1708): stamps `watch.stopAsked`, then TERMs its runner (a lost
+ * one's group). Records have no lock, so a re-arm can slip in and write over the stamp:
+ * each pass rereads the record, stamps it again when the stamp is gone, and TERMs each
+ * runner (else group) not yet signalled, until it reads ended with no runner or group
+ * alive. Past the grace (or with nothing alive for QUIET_MS) it KILLs what is left and
+ * writes it stopped itself.
+ */
+export function stopWait(
+  dir: string,
+  id: string,
+  grace: number,
+  out: (s: string) => void,
+  hooks: { afterSignal?: () => void },
+) {
+  const at = new Date().toISOString();
+  const runners: Set<number> = new Set();
+  const groups: Set<number> = new Set();
+  const signalled: Set<number> = new Set();
+  let hooked = false;
+  let quietSince: number | null = null;
+  const deadline = Date.now() + grace;
+  for (;;) {
+    let r = readRecord(dir, id);
+    if (!r) break;
+    if (!r.watch?.stopAsked) {
+      r = patchRecord(dir, id, { watch: { ...r.watch, stopAsked: at } });
+    }
+    if (r.pid) groups.add(r.pid);
+    const runner = r.runnerPid ? runnerRead(r) : "gone";
+    const runnerUp = runner !== "gone";
+    if (runner === "alive") runners.add(r.runnerPid);
+    const groupUp = [...groups].some((g) => groupLive(g));
+    if (!LIVE_STATES.includes(r.state) && !runnerUp && !groupUp) return out(`job ${id}: ${r.state}\n`);
+    if (runner === "alive" && !signalled.has(r.runnerPid)) {
+      signalled.add(r.runnerPid);
+      kill(r.runnerPid, "SIGTERM");
+    } else if (!runnerUp && r.pid && groupLive(r.pid) && !signalled.has(-r.pid)) {
+      signalled.add(-r.pid);
+      kill(-r.pid, "SIGTERM");
+    }
+    if (signalled.size && !hooked) {
+      hooked = true;
+      hooks.afterSignal?.();
+    }
+    const quiet = !runnerUp && !groupUp && !(r.runnerPid === null && runnerAlive(r));
+    quietSince = quiet ? (quietSince ?? Date.now()) : null;
+    if (Date.now() >= deadline || (quietSince !== null && Date.now() - quietSince >= QUIET_MS)) break;
+    sleep(50);
+  }
+  for (const g of groups) if (groupLive(g)) kill(-g, "SIGKILL");
+  for (const p of runners) kill(p, "SIGKILL");
+  const r = readRecord(dir, id);
+  if (r && LIVE_STATES.includes(r.state)) {
+    patchRecord(dir, id, { ...stopped(), watch: { ...r.watch, stopAsked: r.watch?.stopAsked ?? at } });
+  } else if (r && !r.watch?.stopAsked) patchRecord(dir, id, { watch: { ...r.watch, stopAsked: at } });
+  out(`job ${id}: stopped\n`);
+}

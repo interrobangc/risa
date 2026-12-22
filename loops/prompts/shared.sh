@@ -210,11 +210,11 @@ role_brief() {
   fill brief_role "$1"
   fill brief_text "$text"
 }
-# watches_line SESSION → the live waits that will tell SESSION (dispatch/job-watch.ts told,
+# watches_line SESSION → the live waits that will tell SESSION (asks/wait-tell.ts told,
 # RISA-1708): one bullet naming each; nothing with none, or when they can't be read. prompt.sh prints it at its exit.
 watches_line() {
   local waits id cond note
-  waits=$(node "$loops_lib_dir/dispatch/job-watch.ts" told "$1" 2>/dev/null) || return 0
+  waits=$(node "$loops_lib_dir/asks/wait-tell.ts" told "$1" 2>/dev/null) || return 0
   [[ -n $waits ]] || return 0
   section watches
   fragment waits-head

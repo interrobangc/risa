@@ -1,14 +1,11 @@
 // Starting, waiting on and stopping a job (RISA-4773), for callers in this process; command.ts gives
 // the same to a shell. runner.ts runs the command.
 //
-// A wait (`watch`) ends `stopped` only through `stopJob`, which stamps it `watch.stopAsked` first,
-// and stamps and signals it again while a re-arm slipped in under the stop (RISA-1708).
-//
 // `onLost`, a command the caller hands in, cleans up what a job leaves when its runner can't: run
 // here when a stopped job was lost, or was killed past the grace.
 import { spawnSync } from "node:child_process";
 import { closeSync, existsSync, fstatSync, openSync, readSync } from "node:fs";
-import { callerIdName, callerOwner, checkoutOf } from "../shared/checkout.ts";
+import { callerIdName, callerOwner, checkoutOf, headCommit } from "../shared/checkout.ts";
 import {
   JobRefusal,
   LIVE_STATES,
@@ -29,7 +26,8 @@ import {
   writeRecord,
 } from "./record.ts";
 import type { JobRecord, OwnRecord } from "./record.ts";
-import { killGrace, pollMs, sleep, spawnRunner } from "./runner.ts";
+import { kill, killGrace, pollMs, sleep, spawnRunner, stopped } from "./runner.ts";
+import { stopWait } from "./waits.ts";
 
 /** Where a call is made from. */
 export type Place = { env: Record<string, string | undefined>; cwd: string };
@@ -49,34 +47,6 @@ const shellWord = (w: string) => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(w) ? w : `'${w
 export function rerunWords(record: { cmd?: string[]; shown?: string[] }) {
   const words = (record.shown ?? record.cmd ?? []).map(shellWord).join(" ");
   return words ? `rerun it (risa job run -- ${words})` : "rerun it";
-}
-
-/** The commit CWD's checkout has checked out (`HEAD`), or null outside a repo. */
-function headOf(cwd: string) {
-  const r = spawnSync("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" });
-  return r.status === 0 ? r.stdout.trim() : null;
-}
-
-/**
- * `--at`'s time as an ISO string: `HH:MM` today (tomorrow when already past), an ISO
- * time, or `+<n>m` from NOW; null when unreadable.
- */
-export function parseAt(text: string, now: Date) {
-  const t = String(text ?? "").trim();
-  const rel = /^\+(\d+)m$/.exec(t);
-  if (rel) return new Date(now.getTime() + Number(rel[1]) * 60_000).toISOString();
-  const clock = /^(\d{1,2}):(\d{2})$/.exec(t);
-  if (clock) {
-    const [h, m] = [Number(clock[1]), Number(clock[2])];
-    if (h > 23 || m > 59) return null;
-    const at = new Date(now);
-    at.setHours(h, m, 0, 0);
-    if (at.getTime() < now.getTime()) at.setDate(at.getDate() + 1);
-    return at.toISOString();
-  }
-  if (!/^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/.test(t)) return null;
-  const ms = Date.parse(t);
-  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
 }
 
 /** What a caller may hand in; CMD and ONLOST may be made from the new job's id. */
@@ -111,7 +81,7 @@ export function startJob(job: NewJob, { env, cwd }: Place): { id: string; attach
   const cmd = made(job.cmd);
   const owner = callerOwner(env, cwd);
   const checkout = checkoutOf(cwd);
-  const head = headOf(cwd);
+  const head = headCommit(cwd);
   if (!at && !rearm) {
     const twin = readRecords(dir)
       .filter((r: JobRecord) => isTwin(r, { owner, checkout, cwd, cmd, then, head }))
@@ -261,23 +231,6 @@ export function waitJob(
   }
 }
 
-/** Sends SIG to PID (a group: a negative one), quietly. */
-const kill = (pid: number, sig: NodeJS.Signals) => {
-  try {
-    process.kill(pid, sig);
-  } catch {
-    // fallback: it is gone already
-  }
-};
-
-/** A record's end as stopped, now. */
-const stopped = (signal: string | null): Partial<OwnRecord> => ({
-  state: "stopped",
-  ended: new Date().toISOString(),
-  exit: null,
-  signal,
-});
-
 /**
  * Stops job ID: TERM to the runner (which passes it to the job's group), KILL to the group after
  * the grace; a lost job's group is signalled here and its record written. A wait goes through
@@ -330,67 +283,5 @@ export function stopJob(
   if (state !== "lost") clean();
   const r = readRecord(dir, id);
   if (r && LIVE_STATES.includes(r.state)) patchRecord(dir, id, stopped("SIGKILL"));
-  out(`job ${id}: stopped\n`);
-}
-
-/** How long a wait being stopped must read quiet (no runner, no group) before `stop` ends it itself. */
-const QUIET_MS = 500;
-
-/**
- * A wait's stop (RISA-1708): stamps `watch.stopAsked`, then TERMs its runner (a lost
- * one's group). Records have no lock, so a re-arm can slip in and write over the stamp:
- * each pass rereads the record, stamps it again when the stamp is gone, and TERMs each
- * runner (else group) not yet signalled, until it reads ended with no runner or group
- * alive. Past the grace (or with nothing alive for QUIET_MS) it KILLs what is left and
- * writes it stopped itself.
- */
-function stopWait(
-  dir: string,
-  id: string,
-  grace: number,
-  out: (s: string) => void,
-  hooks: { afterSignal?: () => void },
-) {
-  const at = new Date().toISOString();
-  const runners: Set<number> = new Set();
-  const groups: Set<number> = new Set();
-  const signalled: Set<number> = new Set();
-  let hooked = false;
-  let quietSince: number | null = null;
-  const deadline = Date.now() + grace;
-  for (;;) {
-    let r = readRecord(dir, id);
-    if (!r) break;
-    if (!r.watch?.stopAsked) {
-      r = patchRecord(dir, id, { watch: { ...r.watch, stopAsked: at } });
-    }
-    if (r.pid) groups.add(r.pid);
-    const runner = r.runnerPid ? runnerRead(r) : "gone";
-    const runnerUp = runner !== "gone";
-    if (runner === "alive") runners.add(r.runnerPid);
-    const groupUp = [...groups].some((g) => groupLive(g));
-    if (!LIVE_STATES.includes(r.state) && !runnerUp && !groupUp) return out(`job ${id}: ${r.state}\n`);
-    if (runner === "alive" && !signalled.has(r.runnerPid)) {
-      signalled.add(r.runnerPid);
-      kill(r.runnerPid, "SIGTERM");
-    } else if (!runnerUp && r.pid && groupLive(r.pid) && !signalled.has(-r.pid)) {
-      signalled.add(-r.pid);
-      kill(-r.pid, "SIGTERM");
-    }
-    if (signalled.size && !hooked) {
-      hooked = true;
-      hooks.afterSignal?.();
-    }
-    const quiet = !runnerUp && !groupUp && !(r.runnerPid === null && runnerAlive(r));
-    quietSince = quiet ? (quietSince ?? Date.now()) : null;
-    if (Date.now() >= deadline || (quietSince !== null && Date.now() - quietSince >= QUIET_MS)) break;
-    sleep(50);
-  }
-  for (const g of groups) if (groupLive(g)) kill(-g, "SIGKILL");
-  for (const p of runners) kill(p, "SIGKILL");
-  const r = readRecord(dir, id);
-  if (r && LIVE_STATES.includes(r.state)) {
-    patchRecord(dir, id, { ...stopped(null), watch: { ...r.watch, stopAsked: r.watch?.stopAsked ?? at } });
-  } else if (r && !r.watch?.stopAsked) patchRecord(dir, id, { watch: { ...r.watch, stopAsked: at } });
   out(`job ${id}: stopped\n`);
 }

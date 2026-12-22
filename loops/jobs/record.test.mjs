@@ -4,7 +4,15 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { comesBack, jobState, newRecord, readRecord, readRecords, runnerAlive, writeRecord } from "./door.ts";
+import {
+  comesBack,
+  jobState,
+  newRecord,
+  readRecord,
+  readRecords,
+  runnerAlive,
+  writeRecord,
+} from "./record.ts";
 
 const DOOR = new URL("./door.ts", import.meta.url).pathname;
 

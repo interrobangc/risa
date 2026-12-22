@@ -136,7 +136,7 @@ describe("digestLines: jobs, anchors, preferences", () => {
   });
   const now = Date.parse("2026-12-15T10:05:00.000Z");
   const jobs = [
-    rec("j-topic", { topic: "gizmo" }),
+    rec("j-topic", { data: { topic: "gizmo" } }),
     rec("j-owner", { owner: "prd-gizmo" }),
     rec("j-checkout", { checkout: "/repo/.loops/gizmo" }),
     rec("j-other", { topic: "widget", owner: "prd-widget", checkout: "/repo/.loops/widget" }),

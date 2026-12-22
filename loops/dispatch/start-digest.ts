@@ -108,7 +108,7 @@ function readStatus(status: string[]) {
  * CHECKOUT, the topic's worktree (`inCheckout`: its checkout, else its cwd), RISA-4021.
  */
 const isTopicJob = (r: JobRecord, topic: string, checkout: string | null) =>
-  r.topic === topic || r.owner === `prd-${topic}` || inCheckout(r, checkout);
+  r.data?.topic === topic || r.owner === `prd-${topic}` || inCheckout(r, checkout);
 
 /** The digest's lines, in the PRD's order. */
 export function digestLines({

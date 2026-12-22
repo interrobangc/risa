@@ -6,6 +6,10 @@ The page the user accepted on 2026-12-21. Every change here is read against it.
 
 **Its door** (the only thing other code or projects may use): start, run, stop, list, show, wait; the record reader and `list --json` (versioned format); the env it hands a command: `RISA_JOB_ID`, `RISA_JOB_EXIT`, `RISA_JOB_LOG`; `risa service` restart, stop and status.
 
+The record reader is `readRecord` and `readRecords`, and what a caller asks of a record they give: `jobState` (with `STATES` and `LIVE_STATES`), `liveWait` (is it a wait still looking), `comesBack` (will the tick start it again), `settledOf` (has its follow-up run), `waitExitOf` (its exit), `tailLines` (its log's last lines) and `jobFolder` (its caller's files).
+
+A met wait's log holds the line `wait met: <result>`, which its follow-up reads through `RISA_JOB_LOG`.
+
 ## What it must never know
 
 Each rule prevents a mistake already made once.
@@ -26,9 +30,10 @@ Record and door, runner, waits, tick, services. Agent jobs leave for sessions. T
 - `door.ts`: all others import.
 - `record.ts`: a record's fields, files, state and exit. `list.ts`: `list` and `show`.
 - `runner.ts`: the detached process that runs the command, writes its end and runs the follow-up. `control.ts`: starting, waiting on and stopping a job.
-- `command.ts`: `risa job`'s own commands; `job.ts` runs them, and the runner, as a process.
+- `waits.ts`: a wait, which checks a time or a command until it passes: its start, its poll and its stop.
+- `command.ts`: `risa job`'s own commands; `job.ts` runs them, the runner and a wait's poll, as a process.
 
-`risa job` itself is `loops/commands/job-front.ts`, which sends each command to the area that has it.
+`risa job` itself is `loops/commands/job-front.ts`, which sends each command to the area that has it. `risa job watch` is `loops/commands/job-watch.ts`: it hands jobs the check for a condition (`ci/wait-check.ts`, `loops/landing/wait-check.ts`) and the follow-up that tells a role (`loops/asks/wait-tell.ts`).
 
 ## Extension points
 
@@ -47,4 +52,4 @@ Jobs imports only the base: the config context and the shared helpers. Other cod
 `page.test.mjs`, on what `seal.json` lists:
 
 - **The door's names:** it may export only the ones under `exports`, and the ones under `temporary`, each kept until the part of RISA-4773 it names.
-- **The words:** no module here names an agent, a session, a role or a model.
+- **The words:** no module here names an agent, a session, a role or a model; CI, a PR or a review; or a mailbox or `risa message`.

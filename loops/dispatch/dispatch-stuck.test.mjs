@@ -258,7 +258,7 @@ describe("a running job of the topic (RISA-1469)", () => {
       topicJob(s, read([record({ owner: "main", id: "z-1", label: "", ...extra })]));
     expect(job({})).toBeNull();
     expect(job({ owner: "prd-x" })).not.toBeNull();
-    expect(job({ topic: "x" })).not.toBeNull();
+    expect(job({ data: { topic: "x" } })).not.toBeNull();
     expect(job({ id: "x-20270115-114000-ab12" })).not.toBeNull();
     expect(job({ id: "x-3-20270115-114000-ab12" })).not.toBeNull();
     expect(job({ label: "x slice 3 check" })).not.toBeNull();
