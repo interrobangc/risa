@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.36.4
+
 ### Other changes
 
 - **Launch agents run at normal priority:** the daemon and its sessions now do too; the `Background` process type had held them at priority 4, 9 to 13 times slower in wall time in a measured loop under load, while `Standard` gives priority 20 and full speed; systemd units set no priority, so Linux needs no change (RISA-4889, RISA-4891)
