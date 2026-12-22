@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.34.2
+
 ### Changes a project may need to act on
 
 - **Job stop and clean-up fixes:** A project does nothing; a job killed past its grace now runs its caller's clean-up, a killed tooling run leaves no old pass, a stop sent while the tooling run reads its tree is heard before the command starts, the digest shows the command as typed, and the help check reads jobs' own usage again. (RISA-4773)
