@@ -128,18 +128,19 @@
     },
     {
       "name": "shared",
-      "purpose": "Small helpers every context uses: lib.sh and the main guard.",
+      "purpose": "Small helpers every context uses: lib.sh, the main guard and the lock.",
       "modules": [
         "loops/commands/ts-hook.mjs",
         "loops/shared/is-main.mjs",
         "loops/shared/lib.sh",
+        "loops/shared/lock.ts",
         "loops/shared/run-group.ts",
         "loops/shared/ts-hook-args.ts"
       ]
     },
     {
       "name": "store",
-      "purpose": "The records: the hub's database and its operations, the console types a project imports (types/: the hub's read views, its test migrator), the git or hub backend switch, briefs and plan housekeeping.",
+      "purpose": "The records: the hub's database and its operations, the console types a project imports (types/: the hub's read views, its test migrator), the git or hub backend switch, access to the private store, briefs and plan housekeeping.",
       "modules": ["types/"]
     },
     {

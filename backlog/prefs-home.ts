@@ -2,14 +2,14 @@
 // lives. Without `inbox.planning`, or with it and no doc in the store, the doc is the
 // checkout's `paths.preferences` file; with it and the store holding
 // `<folder>/preferences.md` (config.ts's planningStore), it is the store's copy, read
-// and written through the store module (inbox-store-write.ts), which alone runs git there.
+// and written through the store module (private-store-write.ts), which alone runs git there.
 // Modelled on the plan's home (plan-home.ts): a store read fetches first, else reads
 // the last fetched copy; a store it can't fetch and has no fetched copy of is an error
 // (a StoreError naming the store), never an empty store.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { planningStore } from "../loops/config/config.ts";
-import { storeFor } from "./inbox-store-write.ts";
+import { storeFor } from "../loops/store/private-store-write.ts";
 
 /** The doc's name in the planning store's folder. */
 export const PREFS_FILE = "preferences.md";

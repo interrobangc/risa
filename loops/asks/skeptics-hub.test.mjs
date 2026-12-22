@@ -5,7 +5,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { storeFor } from "../../backlog/inbox-store-write.ts";
+import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { loadConfig, storeNameOf } from "../config/config.ts";
 import { HubDown, connect } from "../store/hub-db.ts";

@@ -19,7 +19,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { storeFor } from "../../backlog/inbox-store-write.ts";
+import { storeFor } from "../store/private-store-write.ts";
 import { stubHookConfig } from "../test-support/config-fixture.mjs";
 import { claimSlot, readClaims, slicePath } from "../dispatch/slice-claims.ts";
 import { configDirFor, handoffMarker, handoffPath, headlessPrompt, recordName } from "./slice-session.ts";

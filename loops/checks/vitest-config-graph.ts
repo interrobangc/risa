@@ -1,5 +1,5 @@
 // loops/checks/vitest-config-graph.ts: no top-level await in the Vitest config's static import
-// graph (RISA-4280). Vite bundles the config, and once it chunked backlog/inbox-store-read.ts,
+// graph (RISA-4280). Vite bundles the config, and once it chunked loops/store/private-store-read.ts,
 // whose top-level await then never settled, `vitest run <file>` printed nothing and exited 0,
 // even on broken code (config → test-limits.mjs → … → landing/land-line.ts). The walk
 // follows the config's relative static imports and re-exports (`.mjs`, `.js` and `.ts`; type-only

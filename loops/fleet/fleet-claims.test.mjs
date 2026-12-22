@@ -8,7 +8,7 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
-import { storeFor } from "../../backlog/inbox-store-write.ts";
+import { storeFor } from "../store/private-store-write.ts";
 import {
   CLAIMS_FILE,
   ClaimsError,
@@ -198,7 +198,7 @@ describe("applyClaims", () => {
 
 const FLEET = fileURLToPath(new URL("./fleet.ts", import.meta.url));
 const CLAIMS = fileURLToPath(new URL("./fleet-claims.ts", import.meta.url));
-const STORE = fileURLToPath(new URL("../../backlog/inbox-store-write.ts", import.meta.url));
+const STORE = fileURLToPath(new URL("../store/private-store-write.ts", import.meta.url));
 const root = realpathSync(tempDir("fleet-claims-"));
 afterAll(() => removeTemp(root));
 const remote = join(root, "store.git");

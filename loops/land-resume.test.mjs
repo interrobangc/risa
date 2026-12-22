@@ -15,7 +15,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { storeFor } from "../backlog/inbox-store-write.ts";
+import { storeFor } from "./store/private-store-write.ts";
 import { loadConfig } from "./config/config.ts";
 import { journalOf } from "./landing/journal-store.ts";
 import { MARKER_FILE, markerText } from "./store/live-backend.ts";

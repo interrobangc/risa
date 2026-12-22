@@ -11,7 +11,7 @@ import { ON_HUB, archiveText, backlogText, snapshotOf, writeBacklog } from "./ba
 import { toRows } from "./backlog-rows.ts";
 import { moveToHub } from "./backlog-to-hub.ts";
 import * as fmt from "./format.ts";
-import { storeFor } from "./inbox-store-write.ts";
+import { storeFor } from "../loops/store/private-store-write.ts";
 import {
   ITEM,
   BACKLOG_FILE,

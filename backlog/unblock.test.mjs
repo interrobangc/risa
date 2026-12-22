@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { storeFor } from "./inbox-store-write.ts";
+import { storeFor } from "../loops/store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
 import { DIGEST_V } from "../loops/fleet/fleet-digest.ts";
 import { entries, outboxDir } from "../loops/asks/outbox.ts";

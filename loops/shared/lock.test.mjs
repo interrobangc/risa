@@ -1,4 +1,4 @@
-// The backlog lock (lock.ts): a stale lock is taken over under its guard, so of
+// The lock (lock.ts): a stale lock is taken over under its guard, so of
 // two waiters on one stale lock exactly one takes it and the other waits for it
 // (RISA-989, as lib.sh's with_backlog_lock does since RISA-367). Each waiter is
 // its own node process; the lock is in a throwaway dir in the OS temp dir. Ages
@@ -18,7 +18,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
+import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const LOCK_MJS = new URL("./lock.ts", import.meta.url).href;

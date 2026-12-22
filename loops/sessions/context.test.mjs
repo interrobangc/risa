@@ -44,7 +44,7 @@ import { childEnv, hermeticEnv } from "../test-support/test-env.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { storeFor } from "../../backlog/inbox-store-write.ts";
+import { storeFor } from "../store/private-store-write.ts";
 
 const CONTEXT = new URL("./context.ts", import.meta.url).pathname;
 const RECORDER = new URL("./inbox-record.ts", import.meta.url).pathname;

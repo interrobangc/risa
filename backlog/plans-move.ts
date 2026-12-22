@@ -37,7 +37,7 @@ import type { Claims } from "../loops/fleet/fleet-claims.ts";
 import * as amend from "./amend.ts";
 import { checkPrivate, TRIES } from "./backlog-move.ts";
 import * as fmt from "./format.ts";
-import { storeFor } from "./inbox-store-write.ts";
+import { storeFor } from "../loops/store/private-store-write.ts";
 import { PLAN_KINDS, type PlanKind } from "./plan-home.ts";
 import { PREFS_FILE } from "./prefs-home.ts";
 import type { Row } from "./registry.ts";

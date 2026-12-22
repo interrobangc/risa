@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { inboxStore } from "../loops/config/config.ts";
 import * as home from "./backlog-home.ts";
 import { hasEntries, queueDir, refused, unfiled } from "./backlog-queue.ts";
-import { storeFor } from "./inbox-store-write.ts";
+import { storeFor } from "../loops/store/private-store-write.ts";
 import type { Item } from "./format.ts";
 import type { Facts, Row } from "./registry.ts";
 

@@ -1,10 +1,10 @@
 // The inbox store's folder of notes (research): reads, writes, lists and batches, on a temp
-// bare repo standing in for the private one (test-inbox-store-fixture.mjs).
+// bare repo standing in for the private one (private-store-fixture.mjs).
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { storeFor } from "./inbox-store-write.ts";
+import { storeFor } from "./private-store-write.ts";
 import {
   FILE,
   HEAD,
@@ -15,7 +15,7 @@ import {
   root,
   store,
   useStoreFixture,
-} from "./test-inbox-store-fixture.mjs";
+} from "../test-support/private-store-fixture.mjs";
 
 useStoreFixture();
 

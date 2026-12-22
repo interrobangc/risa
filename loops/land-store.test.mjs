@@ -10,8 +10,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFile
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { cloneName } from "../backlog/inbox-store-read.ts";
-import { storeFor } from "../backlog/inbox-store-write.ts";
+import { cloneName } from "./store/private-store-read.ts";
+import { storeFor } from "./store/private-store-write.ts";
 import { root, repo, config, git, commit, useLandRepo } from "./test-support/land-fixture.mjs";
 
 useLandRepo();

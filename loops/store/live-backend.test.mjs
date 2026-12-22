@@ -13,7 +13,7 @@ import { copyFileSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { storeFor } from "../../backlog/inbox-store-write.ts";
+import { storeFor } from "./private-store-write.ts";
 import { CLAIMS_FILE, claimIn, claimsNow, dropIn, landIn, renewIn } from "../fleet/fleet-claims.ts";
 import { HubDown, connect } from "./hub-db.ts";
 import { OPS } from "./hub-ops.ts";

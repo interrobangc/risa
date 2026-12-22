@@ -11,8 +11,8 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { planningStore } from "../loops/config/config.ts";
 import { onHub, switchPath } from "./backlog-home.ts";
-import { TRACKING } from "./inbox-store-read.ts";
-import { storeFor } from "./inbox-store-write.ts";
+import { TRACKING } from "../loops/store/private-store-read.ts";
+import { storeFor } from "../loops/store/private-store-write.ts";
 
 /** The sha256 of TEXT (hex), null for no file. */
 export const hashOf = (text: string | null) =>

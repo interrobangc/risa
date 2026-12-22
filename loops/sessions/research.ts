@@ -1,6 +1,6 @@
 // Research notes: what a session worked out, kept in the inbox store's `research/`
 // folder (`research/<topic>.md`), so it outlives the session without landing in a
-// project's repo. The store module (backlog/inbox-store-read.ts and inbox-store-write.ts) runs every git command;
+// project's repo. The store module (loops/store/private-store-read.ts and private-store-write.ts) runs every git command;
 // this module only asks it (`read`, `write`, `notes`). It works from any folder, in a
 // repo or not, on the store findStoreRepo finds.
 //
@@ -17,7 +17,8 @@
 // exits 1; for a write, saying nothing was written.
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { StoreError, findStoreRepo, storeFor } from "../../backlog/door.ts";
+import { StoreError } from "../store/private-store-read.ts";
+import { findStoreRepo, storeFor } from "../store/private-store-write.ts";
 import { checkoutRoot, loadConfig } from "../config/config.ts";
 import { machineName } from "../fleet/home.ts";
 import { MachineConfigError, configFor, mainOf } from "../config/machine.ts";

@@ -24,7 +24,7 @@ import {
   verifyConsole,
 } from "./messages.ts";
 import { EXPIRY, KEEP_MS, drain, entries, outboxDir, put } from "./outbox.ts";
-import { storeFor } from "../../backlog/inbox-store-write.ts";
+import { storeFor } from "../store/private-store-write.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
 import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";

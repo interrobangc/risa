@@ -46,7 +46,7 @@ import { send } from "./message.ts";
 import { MessageError, hubFailed } from "./messages.ts";
 import { storeNameOf } from "../fleet/peers.ts";
 import { appendEvent } from "../landing/run-log.ts";
-import { StoreError } from "../../backlog/door.ts";
+import { StoreError } from "../store/private-store-read.ts";
 
 /** The report kinds; the first is the default. */
 export const KINDS = ["fault", "inefficiency"];
