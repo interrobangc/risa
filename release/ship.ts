@@ -144,7 +144,7 @@ import {
   leave,
   place,
   queueLive,
-} from "../loops/landing/land-queue-wait.ts";
+} from "../loops/landing/land-line.ts";
 import { thisMachine } from "../loops/store/live-backend.ts";
 import { MachineConfigError, hubUrlOf, loadMachineConfig } from "../loops/config/machine.ts";
 import { gather, send } from "../loops/asks/message.ts";

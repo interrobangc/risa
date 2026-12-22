@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadConfig } from "./config/config.ts";
-import { fileCall } from "./landing/land-queue-file.ts";
+import { lineInFile } from "./landing/land-line.ts";
 import { storeNameOf } from "./fleet/peers.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { runGroup } from "./test-support/test-temp.mjs";
@@ -116,7 +116,7 @@ const drops = () => {
 const listOnOrigin = () => git("show", `origin/dev:${quarantine()}`);
 /** Join the queue as another landing would (a fresh lease), from another machine. */
 const joinAs = (branch) =>
-  fileCall(queueFile)("landing.edit", {
+  lineInFile(queueFile)("landing.edit", {
     project: project(),
     edit: "join",
     args: { branch, kind: "land", machine: "other-machine", session: null, hot: false, hotBy: null },
@@ -124,7 +124,7 @@ const joinAs = (branch) =>
 /** Empty the queue (a killed landing's entry stays until its lease ends). */
 const emptyQueue = () => {
   for (const e of entries())
-    fileCall(queueFile)("landing.edit", { project: project(), edit: "leave", args: { id: e.id } });
+    lineInFile(queueFile)("landing.edit", { project: project(), edit: "leave", args: { id: e.id } });
 };
 const env = (extra = {}) => ({
   ...process.env,

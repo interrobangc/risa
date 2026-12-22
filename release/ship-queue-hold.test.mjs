@@ -10,8 +10,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { MIGRATIONS_DIR } from "../loops/store/hub-db.ts";
-import { LEASE_MS } from "../loops/landing/land-queue.ts";
-import { fileCall } from "../loops/landing/land-queue-file.ts";
+import { LINE_LEASE_MS as LEASE_MS } from "../loops/queueing/door.ts";
+import { lineInFile } from "../loops/landing/land-line.ts";
 import { childEnv } from "../loops/test-support/test-env.mjs";
 import { scaledWait } from "../loops/test-support/test-limits.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../loops/test-support/test-temp.mjs";
@@ -115,7 +115,7 @@ const envOf = () =>
  * @param {(c: { edit?: string, args?: any }, queue: (edit: string, args: any) => any) => void} [before]
  */
 const recorder = (before = () => {}) => {
-  const raw = fileCall(file);
+  const raw = lineInFile(file);
   const queue = (/** @type {string} */ edit, /** @type {any} */ args) =>
     raw("landing.edit", { project: PROJECT, edit, args, now: clock() });
   /** @type {any[]} */

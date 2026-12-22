@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The landing queue's command (landing-queue), for land.sh: the wait
-// (land-queue-wait.ts) a verb at a time. The project is the config's (RISA_CONFIG)
+// (land-line.ts) a verb at a time. The project is the config's (RISA_CONFIG)
 // store name, as landing/land-fence.ts and coordinator.ts read it; the machine
 // live-backend.ts thisMachine; the session RISA_SESSION_NAME.
 //
@@ -9,7 +9,7 @@
 //                     stderr; not live: prints nothing. Exit 0; 1 refused. F, when it
 //                     exists and names B, is the place a keep left: asked for on the join,
 //                     the file removed once the entry is the head.
-//   keep --id N --file F  the entry's kept place (RISA-2274; landing/land-queue-wait.ts keepPlace)
+//   keep --id N --file F  the entry's kept place (RISA-2274; queueing/line-wait.ts keepPlace)
 //                         written to F ({ branch, since, until }); prints the refusal's
 //                         clause naming it and until when; gone or not live: nothing
 //   hold --id N --pid P   renews while P lives, then leaves: exit 0, or 1 when the entry is gone;
@@ -21,7 +21,7 @@
 //                         and the command that removes it once the hub answers
 //
 // commit, and an enter given --wait (a landing that goes back to the queue), wait for a hub
-// that doesn't answer (landing/land-queue-wait.ts waitOut: 20 minutes, RISA_LAND_HUB_WAIT).
+// that doesn't answer (landing/land-line.ts waitOut: 20 minutes, RISA_LAND_HUB_WAIT).
 // Any other enter, place and leave try a hub call that fails to connect again a few times,
 // about two minutes (landing/hub-retry.ts, RISA-3412, RISA-3413): each edit is safe to repeat
 // (a join hands the same branch its own entry back, a renew only stamps, a commit keeps its
@@ -42,9 +42,10 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ConfigError, loadConfig } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { thisMachine } from "../store/live-backend.ts";
+import { thisMachine, unserved } from "../store/live-backend.ts";
 import { storeNameOf } from "../fleet/peers.ts";
-import { HOT_BY, KINDS } from "./land-queue.ts";
+import { LINE_KINDS as KINDS } from "../queueing/door.ts";
+import { HOT_BY } from "./land-note.ts";
 import { type RetryOpts, withRetry } from "./hub-retry.ts";
 import {
   QueueDown,
@@ -59,9 +60,8 @@ import {
   list,
   place,
   queueLive,
-  unserved,
   waitOut,
-} from "./land-queue-wait.ts";
+} from "./land-line.ts";
 
 /** The exit code for a hub that can't answer (EX_TEMPFAIL). */
 export const DOWN_EXIT = 75;
