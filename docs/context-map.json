@@ -81,7 +81,7 @@
     },
     {
       "name": "prompts",
-      "purpose": "What a session reads first: the prompt scripts, their render, a slice's brief and fields, and the flavor packs. It empties into roles and build (RISA-4803).",
+      "purpose": "What a session reads first: the prompt scripts, their render, and a slice's brief and fields. It empties into roles and build (RISA-4803).",
       "modules": ["loops/prompt.sh"]
     },
     {
@@ -96,7 +96,7 @@
     },
     {
       "name": "roles",
-      "purpose": "What each kind of agent is: its docs, and next its model, limits, tools, prompt and persona, behind one door (loops/roles/PAGE.md).",
+      "purpose": "What each kind of agent is: its docs, model, limits, tools and persona, and next its prompt, behind one door (loops/roles/PAGE.md).",
       "modules": []
     },
     {

@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { loadConfig } from "../config/config.ts";
 import { keptPersona, machineHeld, machinePersona, wornBy } from "./captain.ts";
-import { label, personaFor, poolOf, shortLabel } from "../prompts/flavor.ts";
+import { label, personaFor, poolOf, shortLabel } from "../roles/persona.ts";
 import { backlogRemoteOf } from "./session-requests.ts";
 import { displayName, personaOf, readDisplayName, sessionLabel, startName } from "./session-names.ts";
 import { skepticAgents } from "../asks/skeptic-agents.ts";

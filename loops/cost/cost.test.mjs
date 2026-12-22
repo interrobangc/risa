@@ -9,9 +9,7 @@ import { copyFileSync, existsSync, mkdirSync, rmSync, utimesSync, writeFileSync 
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
-  BUILDER_OPENING,
   CI_COMMAND,
-  ORCHESTRATOR_OPENING,
   attribute,
   collect,
   findTopics,
@@ -633,8 +631,8 @@ describe("one folder with two topics' sessions (RISA-4712)", () => {
 });
 
 describe("the builder line (RISA-4690)", () => {
-  const builder = `${BUILDER_OPENING}demo": one session builds it.`;
-  const orchestrator = `${ORCHESTRATOR_OPENING}demo".`;
+  const builder = 'You are the builder for "demo": one session builds it.';
+  const orchestrator = 'You are the PRD orchestrator for "demo".';
   /** A session of demo's on PROMPT that starts at HOUR, its one message INPUT tokens. */
   const session = (prompt, hour, input) =>
     jsonl(

@@ -20,11 +20,14 @@ Agent jobs. An agent run as a job is a session that sessions starts and hands to
 
 ## Receiving from agent roles
 
-Not here yet (RISA-4803).
+Arrived (RISA-4803):
+
+- The names live sessions already wear, read off its records and handed to agent roles for a persona: `captain.ts`, and `persona-line.ts`, the process `loops/prompt.sh` runs for the line.
+- The words of a hand-off when a session moves to another account, chosen by what agent roles says of how the kind hands off: `handoff-line.ts`.
+
+Not here yet:
 
 - The facts for the standing roles' prompts (backlog, inbox, recovery, tidy, tender, coordinator, researcher, task, hotfix): sessions gathers them, then asks agent roles for the text. `risa prompt` stays a word: a front runs it.
-- The names live sessions already wear, read off its records and handed to agent roles for a persona.
-- The words of a hand-off when a session moves to another account, chosen by what agent roles says of how the kind hands off.
 
 ## Receiving from providers
 
