@@ -1,9 +1,21 @@
 // A Codex session's driver files (offload-codex-app-server-1): the spec it starts from, the state file it writes
-// and the control socket's path limit. Node built-ins only, so the runner (runner.ts) reads them without loading the
+// and the control socket's path limit. Node built-ins only, so the adapter (loops/providers/adapters/codex.ts) reads them without loading the
 // driver (codex-driver.ts) and what it imports.
 import { appendFileSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { CodexEffort } from "./agent-cli.ts";
+import type { CodexEffort } from "../config/machine.ts";
+
+/** The reasoning effort of a Codex run whose role names none (the user's pick, RISA-4428). */
+export const DEFAULT_EFFORT: CodexEffort = "medium";
+
+/**
+ * The arguments that set a Codex run's reasoning effort: every Codex run Risa starts passes them, since
+ * the CLI's own default may be none. Both `codex exec` and `codex app-server` take them after the subcommand.
+ */
+export const effortArgs = (effort: CodexEffort = DEFAULT_EFFORT): string[] => [
+  "-c",
+  `model_reasoning_effort=${effort}`,
+];
 
 export interface DriverSpec {
   /** The session's name (its record's): the log, and the session its size and usage readings are under. */
@@ -16,7 +28,7 @@ export interface DriverSpec {
   env?: Record<string, string>;
   /** The model; "" or none leaves Codex its own default. */
   model?: string;
-  /** The reasoning effort; none is agent-cli.ts's DEFAULT_EFFORT. */
+  /** The reasoning effort; none is DEFAULT_EFFORT. */
   effort?: CodexEffort;
   /** The first turn's text; none leaves the thread idle. */
   prompt?: string;
@@ -80,6 +92,13 @@ export function readDriverState(file: string): DriverState | null {
 export function codexFileOf(dir: string, name: string, ext: string): string {
   return join(dir, `${name}.codex.${ext}`);
 }
+
+/** The files a launch writes for the session NAME in DIR, but for its socket: the one place that names them. */
+export const launchFiles = (dir: string, name: string) => ({
+  log: codexFileOf(dir, name, "log"),
+  specFile: codexFileOf(dir, name, "spec.json"),
+  state: codexFileOf(dir, name, "state.json"),
+});
 
 /** The session's turns file (offload-hub-turns-2): one JSON line per completed user or agent message. */
 export function codexTurnsFile(dir: string, name: string): string {

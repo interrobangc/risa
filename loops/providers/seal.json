@@ -1,0 +1,8 @@
+{
+  "door": "loops/providers/door.ts",
+  "imports": ["config", "sessions"],
+  "exports": ["Refusal", "adapterFor"],
+  "temporary": {
+    "recordFields": "Part 4: the finding of a launch is the adapters'"
+  }
+}

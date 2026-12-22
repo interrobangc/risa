@@ -22,8 +22,7 @@
 import { spawn } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { StoreError } from "../../backlog/inbox-store-read.ts";
-import { storeFor } from "../../backlog/inbox-store-write.ts";
+import { StoreError, storeFor } from "../../backlog/door.ts";
 import { ConfigError, inboxStore, loadConfig } from "../config/config.ts";
 import { machineName } from "../fleet/home.ts";
 import { isMain } from "../shared/is-main.mjs";

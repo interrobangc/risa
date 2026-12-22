@@ -5,6 +5,7 @@ import { readdirSync, realpathSync, statSync } from "node:fs";
 import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { TENDER_LINE, doneTopicsOf, listAsks } from "../asks/asks.ts";
+import { send } from "../asks/message.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import { selfEndMemory, standingMemory, waitedItems } from "./dispatch-pick.ts";
 import { jobState, readRecords as readJobRecords, liveWait } from "../jobs/door.ts";
@@ -27,16 +28,13 @@ import { readGoes, waveMinOf } from "./wave-min.ts";
 import { readLoadGate } from "../queueing/door.ts";
 import { claudeName } from "../config/host.ts";
 import { isHeadless } from "../sessions/headless.ts";
-import { archivedRowsOf } from "../../backlog/registry-checks.ts";
-import { archiveText } from "../../backlog/backlog-home.ts";
-import { tickRead } from "../../backlog/tick-read.ts";
+import "../config/config-or-exit.ts";
+import { readBacklog, tickRead } from "../../backlog/door.ts";
+import { cwdOf, processOf, processTable } from "../shared/processes.ts";
 import {
-  cwdOf,
   isSessionName,
   liveState,
   pendingPid,
-  processOf,
-  processTable,
   readRecord,
   readRecords,
   isClaudeProcess,
@@ -301,7 +299,8 @@ export function doneTopicsFor(
 ) {
   let archived: { topic: string }[] = [];
   try {
-    archived = archivedRowsOf(archiveText(loadConfig({ env }).config, main, { fetch: false, env }) ?? "");
+    const { config } = loadConfig({ env });
+    archived = readBacklog(config, main, { fetch: false, env, archived: true }).archivedTopics();
   } catch (e) {
     console.error(`warning: facts: reading the backlog archive failed: ${(e as Error).message}`);
   }
@@ -367,7 +366,7 @@ export type BacklogRead = { rows: any[]; items?: TickItem[]; blocked?: number; c
  */
 export function readBacklogOf(main: string, { digest = false, fetch = false } = {}): BacklogRead {
   try {
-    return tickRead(main, { digest, fetch });
+    return tickRead(main, { digest, fetch, send });
   } catch (e) {
     if ((e as { backlog?: unknown } | null)?.backlog === true) throw e;
     const { stderr, message } = (e ?? {}) as { stderr?: unknown; message?: string };

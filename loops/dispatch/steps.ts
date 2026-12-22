@@ -46,15 +46,8 @@ import {
   stampRequest,
   watchDecision,
 } from "../sessions/session-requests.ts";
-import {
-  liveState,
-  processOf,
-  processTable,
-  readPending,
-  readRecord,
-  readRecords,
-  recordLive,
-} from "../sessions/sessions.ts";
+import { processOf, processTable } from "../shared/processes.ts";
+import { liveState, readPending, readRecord, readRecords, recordLive } from "../sessions/sessions.ts";
 import { landerWork } from "./lander-store.ts";
 import { branchKinds, configIn, loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
 import { send } from "../asks/message.ts";

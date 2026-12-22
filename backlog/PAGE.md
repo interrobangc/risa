@@ -16,7 +16,7 @@ The page accepted by rewrite-review on 2026-12-22 under the user's delegation (R
 - **Questions of a row, an item or a path:** is it finished, is it held and why, is it a checkpoint, its flags, the ids in a commit's subject, whether a path is one of the backlog's, which home a project is on.
 - **The command,** the same door for other processes: `risa backlog`, with `--json`.
 
-Other code gets parsed items and rows, never the text. Every call is handed its config.
+Other code gets parsed items and rows, never the text. Every call is handed its config. `door.ts` loads with `require()`, so nothing it reaches has a top-level await, and what is large or reads the project's config as it loads is loaded on a call.
 
 ## What it must never know
 
@@ -55,17 +55,17 @@ A project's backlog is in the hub, in the private git store, or in files on its 
 
 ## Modules
 
-The command, items, topics, inbox, storage (the homes, the write path, the filing queue), the hub module and the moves. They are rebuilt one at a time (RISA-4799); until then this folder also holds what the section above gives to others.
+`door.ts` is what others import; `reads.ts`, the parsed reads; `questions.ts`, what is asked of a row or an item with no config. Then the command, items, topics, inbox, storage (the homes, the write path, the filing queue), the hub module and the moves. They are rebuilt one at a time (RISA-4799); until then this folder also holds what the section above gives to others.
 
 ## Imports
 
-Backlog imports only the base: the config context, the store's modules and the shared helpers. Other code imports only its door.
+Backlog imports only the base: the config context, the modules of `loops/store/` that `seal.json` names (the hub's SQL and the way to it; access to the private store and the lock once they are there) and the shared helpers. Other code imports only its door.
 
 ## What keeps this page true
 
-`seal.json` and `page.test.mjs` in this folder, which come with the door:
+`seal.json` (`entries` in it names the files run by path) and `page.test.mjs` in this folder, which come with the door:
 
 - **The door's names:** it exports only the listed ones, and temporary ones, each kept until the part it names.
-- **The imports:** none but the base, and none past the door.
+- **The imports:** none but the base and what `leaving` lists, each kept until the part it names; and none past the door. `pnpm contexts` fails on either.
 - **The words:** no module names an ask's, a message's or a mailbox's module, a lane or the pick.
-- **Outside:** no other code names a backlog file by hand, or calls a backlog parser.
+- **Outside:** no other code names a backlog file by hand, calls a backlog parser or names a module here but the door; `page.test.mjs` lists the few that still do, each with its reason or its part.

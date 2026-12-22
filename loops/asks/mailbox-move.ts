@@ -35,7 +35,8 @@ import {
 import { mailboxDir, movedBox, readNote, undoneFiles, writeMarker } from "./messages.ts";
 import { WATCHER_ARGS, startWatch } from "./watch-start.ts";
 import { releaseOf } from "../sessions/release-cycle.ts";
-import { liveState, processTable, readRecords, passProbe } from "../sessions/sessions.ts";
+import { processTable } from "../shared/processes.ts";
+import { liveState, readRecords, passProbe } from "../sessions/sessions.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { cacheDir, defaultHub, hubEnv, viaHub } from "../store/live-backend.ts";
 

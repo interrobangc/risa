@@ -8,7 +8,8 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { isLive, processOf, readRecords } from "../sessions/sessions.ts";
+import { processOf } from "../shared/processes.ts";
+import { isLive, readRecords } from "../sessions/sessions.ts";
 import {
   CLAUDE,
   calls,

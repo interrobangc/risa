@@ -28,8 +28,7 @@ import { hostname } from "node:os";
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { StoreError } from "../../backlog/inbox-store-read.ts";
-import { findStoreRepo, storeFor, storeProjectList, storeProjects } from "../../backlog/inbox-store-write.ts";
+import { StoreError, findStoreRepo, storeFor, storeProjectList, storeProjects } from "../../backlog/door.ts";
 import { inboxStore, loadConfig, toolCmd } from "../config/config.ts";
 import { MachineConfigError, WORK_VAR, loadMachineConfig, workSwitch } from "../config/machine.ts";
 

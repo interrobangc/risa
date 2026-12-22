@@ -19,6 +19,7 @@
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
+import { processTable } from "../shared/processes.ts";
 import {
   ancestorClaude,
   callerRecord,
@@ -26,7 +27,6 @@ import {
   defaultDir,
   isHeadless,
   liveRecord,
-  processTable,
   readRecord,
   writeRecord,
 } from "./sessions.ts";

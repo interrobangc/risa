@@ -16,6 +16,7 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import "../config/config-or-exit.ts";
 import { describe } from "../roles/door.ts";
 import { loadConfig } from "../config/config.ts";
 import { type CheckAnswer, type CheckFinding, notRun, writeAnswer } from "../landing/check-answer.ts";

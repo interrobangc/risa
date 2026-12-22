@@ -4,6 +4,22 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.35.5
+
+### Other changes
+
+- **Provider code reorganized:** there is now a door with one adapter a program, process helpers moved to the base, one place names a Codex session's files, and the page's words come from the kinds and roles (RISA-4804)
+
+## v0.35.4
+
+### Changes a project may need to act on
+
+- **Lease wait mark:** A project does nothing; lease wait now takes its mark before it looks for the run, and a failed mark fails the wait (RISA-4798)
+
+### Other changes
+
+- **Lease wait and waiter's estimate moved out of the shell:** both are rebuilt in `loops/queueing/`, queueing reads no result log, and the shell's `lease_wait`, `lease_results`, `lease_usual_to`, `lease_behind` and the lists they printed are deleted (RISA-4798, RISA-4828)
+
 ## v0.35.3
 
 ## v0.35.2

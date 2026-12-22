@@ -39,8 +39,7 @@ export const FIELDS = ["status", "prd", "owner", "commit", "waits"];
 export const OPTIONAL_FIELDS = ["notify"];
 /** Statuses worked out from git once an item has a commit. */
 export const DERIVED = ["ready", "landed", "staging", "live"];
-/** Finished: `archive` moves these to the archive. */
-export const FINISHED = ["landed", "staging", "live", "dropped"];
+export { FINISHED } from "./questions.ts";
 
 /** The archive's preamble, when `archive` creates it. */
 export const ARCHIVE_PREAMBLE = [

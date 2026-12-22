@@ -70,7 +70,8 @@
 // Pure parts (trimStatus, nextSlice, statusBytes) take text; the CLI reads and
 // writes the files and asks git. `pnpm docs:budget` (doc-budget.mjs) warns
 // when a running topic's _Status_ passes STATUS_WARN_BYTES.
-import { fixesColumns } from "../../backlog/plan-copy.ts";
+import "../config/config-or-exit.ts";
+import { fixesColumns } from "../../backlog/door.ts";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";

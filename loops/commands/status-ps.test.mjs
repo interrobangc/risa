@@ -6,7 +6,7 @@ import { delimiter, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { boundedTexts, sessionsPart } from "./status-extra.ts";
 import { ciStatus } from "../../ci/ci.mjs";
-import { processOf } from "../sessions/sessions.ts";
+import { processOf } from "../shared/processes.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
 

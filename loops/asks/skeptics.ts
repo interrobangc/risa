@@ -1226,39 +1226,33 @@ const section = (
 /**
  * A backlog/ module, or null when backlog/ isn't beside loops/: the CLIs that load this
  * module also run from a copy of loops/ alone (the tests' temp repos), with no
- * `inbox.planning`. Imported, not required: the store module's graph has a top-level await.
+ * `inbox.planning`.
  */
 const optional = <T>(spec: string): Promise<T | null> =>
   import(spec).catch((e: { code?: string; message?: unknown }) => {
     if (e?.code === "ERR_MODULE_NOT_FOUND" && String(e.message).includes(spec.slice(6))) return null;
     throw e;
   });
-/** The preferences home, or null without backlog/. */
-export const prefsHomeModule = await optional<typeof import("../../backlog/prefs-home.ts")>(
-  "../../backlog/prefs-home.ts",
-);
-/** The store module (its StoreError), or null without backlog/. */
-export const storeModule = await optional<typeof import("../../backlog/inbox-store-read.ts")>(
-  "../../backlog/inbox-store-read.ts",
-);
+/** Backlog's door (the preferences' text and the store's StoreError), or null without backlog/. */
+export const storeModule = await optional<typeof import("../../backlog/door.ts")>("../../backlog/door.ts");
 
 /**
  * The module telling a hub-backed project (servedFromHub), or null without it or backlog/, which it reads the
  * store through. Never a static import: vitest.config.mjs reaches this module (through
- * check-budget.ts), Vite bundles that graph, and inbox-store-read.ts's top-level await then waits
- * on its own chunk for good: vitest exits 0 with no test run.
+ * check-budget.ts), Vite bundles that graph, and a top-level await there, as this module's own, can
+ * wait on its own chunk for good: vitest exits 0 with no test run.
  */
 const servedModule =
   storeModule && (await optional<typeof import("../store/served.ts")>("../store/served.ts"));
 
 /** The preferences home, refused when backlog/ isn't beside loops/. */
-const prefsHome = (): typeof import("../../backlog/prefs-home.ts") => {
-  if (!prefsHomeModule)
+const prefsHome = (): typeof import("../../backlog/door.ts") => {
+  if (!storeModule)
     throw new SkepticError(
-      "the brief needs the preferences home (backlog/prefs-home.ts), and it's missing",
+      "the brief needs the preferences home (backlog/door.ts), and it's missing",
       "doc-missing",
     );
-  return prefsHomeModule;
+  return storeModule;
 };
 
 const readDoc = (root: string, file: string): string => {
@@ -1286,7 +1280,7 @@ const readDoc = (root: string, file: string): string => {
 export function readRules(
   root: string,
   config: Record<string, any> = loadConfig({ path: configIn(root) ?? root }).config,
-  opts: import("../../backlog/prefs-home.ts").ReadOpts = {},
+  opts: import("../../backlog/door.ts").PrefsReadOpts = {},
 ): { preferences: string; neverList: string; whatToAsk: string; fixesRules: string; sliceRules: string } {
   const prefsPath = config.paths?.preferences;
   if (!prefsPath)

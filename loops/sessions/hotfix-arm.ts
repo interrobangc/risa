@@ -611,15 +611,10 @@ const require = createRequire(import.meta.url);
 type SessionsModule = typeof import("./sessions.ts");
 /** @returns the session records' module, loaded by a hotfix alone: every command loads this file */
 const sessionsModule = (): SessionsModule => require("./sessions.ts");
-/** @returns the filing queue's module (backlog/backlog-queue.ts) */
-const queueModule = (): typeof import("../../backlog/backlog-queue.ts") =>
-  require("../../backlog/backlog-queue.ts");
-
 /** Whether the hub's queue in MAIN still holds FILING (`f<n>`): waiting, or refused and kept. */
 function stillQueued(filing: string, main: string): boolean {
-  const { queueDir, refused, unfiled } = queueModule();
-  const dir = queueDir(main);
-  return [...unfiled(dir), ...refused(dir)].some((e) => `f${e.n}` === filing);
+  const door: typeof import("../../backlog/door.ts") = require("../../backlog/door.ts");
+  return door.stillQueued(main, filing);
 }
 
 /**

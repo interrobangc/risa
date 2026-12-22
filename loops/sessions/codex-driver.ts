@@ -13,7 +13,7 @@
 // a running turn, waits for its end up to a grace, closes app-server, removes the socket and exits; `state` answers
 // the state. SIGTERM and SIGINT stop it the same way, interrupting a running turn first; one that comes
 // while a stop is under way is logged and dropped. App-server that won't
-// close in 2 s is SIGKILLed with its process tree, walked by ppid (runner.ts terminateTree), so tool processes in
+// close in 2 s is SIGKILLed with its process tree, walked by ppid (shared/processes.ts terminateTree), so tool processes in
 // groups of their own go too. App-server exiting under it ends it, the state file saying so. Every request it
 // sends has a deadline: one past it fails loudly, never waits forever.
 //
@@ -76,14 +76,14 @@ import { isMain } from "../shared/is-main.mjs";
 import { CODEX } from "../config/host.ts";
 import { snapshotLimits } from "../cost/codex-log.ts";
 import { usageDirOf, writeCodexReading } from "../cost/usage.ts";
-import { effortArgs } from "./agent-cli.ts";
 import { HOOK_TRUST_BYPASS } from "./codex-hooks.ts";
 import { writeCodexSize } from "./context.ts";
 import { inboxText } from "./inbox-post.ts";
 import { START_SLACK_MS, readRecordStrict } from "./sessions.ts";
-import { terminateTree } from "./runner.ts";
+import { terminateTree } from "../shared/processes.ts";
 import { wakeTender } from "../fleet/tender-wake.ts";
 import {
+  effortArgs,
   SOCKET_PATH_MAX,
   appendTurn,
   codexDraftFile,

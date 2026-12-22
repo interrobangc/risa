@@ -6,16 +6,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { liveSessions } from "../commands/status-extra.ts";
-import {
-  daemonPid,
-  liveState,
-  passProbe,
-  processOf,
-  processProbe,
-  readRecords,
-  recordLive,
-  writeRecord,
-} from "./sessions.ts";
+import { processOf, processProbe } from "../shared/processes.ts";
+import { daemonPid, liveState, passProbe, readRecords, recordLive, writeRecord } from "./sessions.ts";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 /** A pid that has exited. */

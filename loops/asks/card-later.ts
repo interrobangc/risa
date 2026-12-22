@@ -29,8 +29,8 @@
 //     by hand, retitled: RISA-2619); an add or move the backlog queued (`queued f<n>: …`, exit 0) is said to be
 //     queued, never filed. Returns { row, lines, failed }: what it did, one line each, and
 //     what it couldn't, which the caller reports loudly (exit 1).
-import { FINISHED } from "../../backlog/format.ts";
-import { CHECKPOINT_MARKER } from "../../backlog/registry-checks.ts";
+import "../config/config-or-exit.ts";
+import { checkpointWhy, isFinished } from "../../backlog/door.ts";
 import { NEXT, splitOutside } from "./card-section.ts";
 
 const FIELD =
@@ -162,7 +162,7 @@ export function fileLater({
   const err = (r: { stdout: string; stderr: string }) => `${r.stderr || r.stdout}`.trim().split("\n")[0];
   const existing = rows.find((r) => r.topic === row);
   if (!existing) {
-    const why = `follows ${topic} (card ${askId}'s later parts); ${CHECKPOINT_MARKER}`;
+    const why = checkpointWhy(`follows ${topic} (card ${askId}'s later parts)`);
     const r = run(["prd", "add", row, `after=${topic}`, "flags=hold", `why=${why}`]);
     if (r.status !== 0) return { row, lines, failed: [`couldn't add the held row ${row}: ${err(r)}`] };
     lines.push(`added ${row}, held for the user's pick at its checkpoint`);
@@ -204,7 +204,7 @@ export function fileLater({
         const s = run(["show", id]);
         const item = s.status === 0 ? shown(s.stdout) : null;
         if (!item) failed.push(`${id} (${part.text}): couldn't read it: ${err(s)}`);
-        else if (FINISHED.includes(item.status)) lines.push(`${id} is ${item.status}: left where it is`);
+        else if (isFinished(item)) lines.push(`${id} is ${item.status}: left where it is`);
         else if (item.status === "in-progress" && item.prd && item.prd !== row)
           // Moving it would pull the work out from under a running topic (RISA-2346).
           lines.push(`${id} is in progress in ${item.prd}: left where it is`);

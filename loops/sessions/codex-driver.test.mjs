@@ -15,7 +15,7 @@ import {
   codexTurnsFile,
   readDriverState,
 } from "./codex-driver-files.ts";
-import { codexFiles } from "./codex-runner.ts";
+import { codexFiles } from "../providers/adapters/codex.ts";
 
 const DRIVER = fileURLToPath(new URL("./codex-driver.ts", import.meta.url));
 

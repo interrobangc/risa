@@ -3,12 +3,12 @@
 // looks for one working in the launch's folder, and gives the fields that put it in its record.
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
-import { CODEX } from "../config/host.ts";
-import { codexFiles } from "./codex-runner.ts";
-import type { DriverSpec, DriverState } from "./codex-driver-files.ts";
+import { CLAUDE, CODEX, defaultHome } from "../config/host.ts";
+import { type AgentRow, adapterFor, recordFields } from "../providers/door.ts";
+import { processOf, processTable } from "../shared/processes.ts";
+import { type DriverSpec, type DriverState, launchFiles } from "./codex-driver-files.ts";
 import { accountDirs, headlessSettingsFile, stopDirs } from "./headless.ts";
-import { type AgentRow, claudeRunner, defaultHome, recordFields } from "./runner.ts";
-import { claudeName, liveScan, processOf, processTable } from "./sessions.ts";
+import { claudeName, liveScan } from "./sessions.ts";
 
 /** live: FIELDS are its record's; unknown: something may run there, so nothing may be removed. */
 export type LaunchFound =
@@ -37,7 +37,7 @@ export function findLaunched(sessions: string, name: string, dir: string): Launc
   try {
     const table = processTable();
     // A Codex session is its driver, whose command line names the spec the launch wrote.
-    const { specFile, state } = codexFiles(join(sessions, ".headless"), name, "");
+    const { specFile, state } = launchFiles(join(sessions, ".headless"), name);
     const driver = [...table].find(([, p]) => p.args.trim().endsWith(` ${specFile}`))?.[0];
     if (driver) {
       const proc = processOf(driver);
@@ -73,7 +73,7 @@ export function findLaunched(sessions: string, name: string, dir: string): Launc
     for (const home of stopDirs(process.env.CLAUDE_CONFIG_DIR, accountDirs(), defaultHome())) {
       let rows: AgentRow[];
       try {
-        const read = claudeRunner.rows(home, { since: Date.now() });
+        const read = adapterFor(CLAUDE).rows(home, { since: Date.now() });
         rows = Array.isArray(read) ? (read as AgentRow[]) : [];
       } catch (e) {
         // Another account may have the row; said in the cause when none does.

@@ -734,6 +734,9 @@ export const claudeEnvPrefix = (choice: ClaudeChoice | null) =>
 export const shWord = (s: string) =>
   /^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
 
+/** Claude Code's default config folder. */
+export const defaultHome = (env = process.env) => join(env.HOME || homedir(), ".claude");
+
 /** The config folder a claude with ENV uses. */
 export const claudeHome = (env = process.env) => env[CLAUDE_DIR] || join(homedir(), ".claude");
 

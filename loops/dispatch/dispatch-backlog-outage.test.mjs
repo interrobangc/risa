@@ -39,8 +39,7 @@ vi.mock("../../backlog/backlog-home.ts", async (load) => {
   };
   return {
     ...real,
-    backlogText: (/** @type {any[]} */ ...a) => (home.down ? down() : real.backlogText(...a)),
-    archiveText: (/** @type {any[]} */ ...a) => (home.down ? down() : real.archiveText(...a)),
+    backlogTexts: (/** @type {any[]} */ ...a) => (home.down ? down() : real.backlogTexts(...a)),
   };
 });
 
