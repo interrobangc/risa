@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.35.4
+
 ### Changes a project may need to act on
 
 - **Lease wait mark:** A project does nothing; lease wait now takes its mark before it looks for the run, and a failed mark fails the wait (RISA-4798)
