@@ -5,7 +5,7 @@ import { readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { describe, expect, it } from "vitest";
-import { readRecord, readRecords } from "./job.ts";
+import { readRecord, readRecords } from "../jobs/door.ts";
 import { RISA, cli, dir, env, held, letGo, seconds, startJob, useJobs } from "./job-fixture.ts";
 
 useJobs();

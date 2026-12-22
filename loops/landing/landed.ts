@@ -102,7 +102,7 @@ import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { branchKinds, loadConfig, planningStore } from "../config/config.ts";
 import { mergedSlices, revertedSlices } from "../asks/skeptics.ts";
 import { planKind, sliceSections } from "../prompts/slice-fields.ts";
-import { tickForget, tickRead, withTickMemo } from "../dispatch/tick-reads.ts";
+import { tickForget, tickRead, withTickMemo } from "../shared/tick-memo.ts";
 
 export { withTickMemo };
 

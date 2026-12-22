@@ -34,7 +34,7 @@ import {
   outsideName,
   OUTSIDE_NAME_MAX,
 } from "./job-agent.ts";
-import { readRecords } from "./job.ts";
+import { readRecords } from "../jobs/door.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
@@ -217,9 +217,7 @@ describe("parseAgentArgs", () => {
 });
 
 describe("the job modules alone", () => {
-  // tick-reads.ts (the tick's shared reads, RISA-4427) imports nothing but node's own modules;
-  // load-gate.ts (the load a runner's start limit grows with, RISA-4395) only shared/is-main.mjs.
-  it("load and run with only tick-reads.ts, load-gate.ts and their shared/ helpers beside them", () => {
+  it("load and run with only jobs' own modules and their shared/ helpers beside them", () => {
     const dir = realpathSync(tempDir("job-agent-alone-"));
     try {
       for (const f of [
@@ -227,15 +225,19 @@ describe("the job modules alone", () => {
         "dispatch/job-tick.ts",
         "dispatch/job-agent.ts",
         "dispatch/job-watch-rules.ts",
-        "dispatch/load-gate.ts",
-        "dispatch/tick-reads.ts",
+        "jobs/door.ts",
+        "jobs/list.ts",
+        "jobs/record.ts",
+        "shared/checkout.ts",
         "shared/is-main.mjs",
+        "shared/load.ts",
+        "shared/tick-memo.ts",
         "shared/ts-hook-args.ts",
       ]) {
         mkdirSync(dirname(join(dir, f)), { recursive: true });
         copyFileSync(join(HERE, "..", f), join(dir, f));
       }
-      const jobs = join(dir, "jobs");
+      const jobs = join(dir, "job-files");
       mkdirSync(jobs);
       writeFileSync(join(jobs, "x-1.result.json"), JSON.stringify({ at: "2026-01-02T03:04:05Z", text: "t" }));
       for (const args of [["list", "--all"], ["tick"]]) {

@@ -3,7 +3,7 @@
 // keep the wait on the one thing.
 import { basename, dirname } from "node:path";
 import { checkoutRoot, toolCmd } from "../config/config.ts";
-import { gitCommonDir } from "../dispatch/tick-reads.ts";
+import { gitCommonDir } from "../shared/checkout.ts";
 import { callerSession } from "./caller-session.ts";
 import { isSessionName, readRecord, sessionsDirOf } from "./sessions.ts";
 

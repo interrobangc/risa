@@ -8,16 +8,8 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  groupLive,
-  newRecord,
-  readRecord,
-  readRecords,
-  runnerAlive,
-  spawnRunner,
-  stop,
-  writeRecord,
-} from "./job.ts";
+import { groupLive, newRecord, readRecord, readRecords, runnerAlive, writeRecord } from "../jobs/door.ts";
+import { spawnRunner, stop } from "./job.ts";
 import { tick, tickActions } from "./job-tick.ts";
 import { declare } from "./job-watch.ts";
 import { workAlive } from "./job-agent.ts";
@@ -108,8 +100,8 @@ const handWatch = (/** @type {string} */ id, /** @type {any} */ fields = {}) => 
       then: d.then,
       rearm: true,
       watch: d.watch,
-      topic: d.topic,
     }),
+    ...(d.topic ? { topic: d.topic } : {}),
     ...fields,
   });
 };

@@ -23,7 +23,7 @@ import {
   transcriptNotifiedAt,
 } from "./dispatch-stuck.ts";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
-import { jobsDir as jobsDirOf, readRecords as readJobRecords, runnerAlive } from "./job.ts";
+import { jobsDir as jobsDirOf, readRecords as readJobRecords, runnerAlive } from "../jobs/door.ts";
 import { standingIdleWhy } from "../landing/land-idle.ts";
 import { briefProblem } from "../sessions/rotate.ts";
 import { ownCall } from "../sessions/hand-over.ts";

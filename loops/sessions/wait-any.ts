@@ -28,9 +28,8 @@ import { listStored } from "../asks/asks-store.ts";
 import { getAsk, inOneWait, shorten } from "../asks/asks.ts";
 import { WAIT_ENDED_EXIT, orphanTest } from "../asks/message.ts";
 import { toolCmd } from "../config/config.ts";
+import { callerOwner, checkoutOf } from "../shared/checkout.ts";
 import {
-  callerOwner,
-  checkoutOf,
   inCheckout,
   jobState,
   jobsDir,
@@ -41,9 +40,9 @@ import {
   settledOf,
   tailLines,
   waitExitOf,
-} from "../dispatch/job.ts";
-import type { JobRecord } from "../dispatch/job.ts";
-import { comesBack } from "../dispatch/job-tick.ts";
+  comesBack,
+} from "../jobs/door.ts";
+import type { JobRecord } from "../jobs/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { callerSession } from "./caller-session.ts";
 import { isSessionName, readRecord, sessionsDirOf } from "./sessions.ts";

@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadConfig, toolCmd } from "../config/config.ts";
-import { mainCheckout } from "../dispatch/job.ts";
+import { mainCheckout } from "../shared/checkout.ts";
 import { callerSession } from "./caller-session.ts";
 import { isSessionName, readRecord, sessionsDirOf } from "./sessions.ts";
 

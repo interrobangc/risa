@@ -6,7 +6,7 @@
 import { chmodSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { readRecord, readRecords, writeRecord } from "./job.ts";
+import { readRecord, readRecords, writeRecord } from "../jobs/door.ts";
 import { tick } from "./job-tick.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 

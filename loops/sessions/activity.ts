@@ -2,7 +2,7 @@
 // for the console's agent list and chat page, cheap enough to poll every few seconds.
 // It reads, and never writes: the session records (sessions.ts), each session's own
 // heartbeat record (heartbeat.ts, `.heartbeat/<name>/session.json`, written by the
-// context hook) and the session's own `risa job` records (dispatch/job.ts).
+// context hook) and the session's own `risa job` records (jobs/door.ts).
 //
 //   - activityOf(record, { now }): one heartbeat record's { state, since, commands,
 //     subagents }. Pure. State, in order: `waiting-on-user` (an AskUserQuestion call
@@ -24,14 +24,14 @@
 //     null when absent). A heartbeat record under another pid is an earlier session's: none.
 //
 // CLI (RISA_SESSIONS_DIR: the records' folder, as sessions.ts; RISA_JOBS_DIR as
-// dispatch/job.ts):
+// jobs/door.ts):
 //   node activity.ts [--json] [--session <name>]
 //     --json: the rows as a JSON array (--session: that session's row alone, [] when
 //     it isn't live); without it, one line a session: `<name> <state> <since>`
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { contextDirOf, recordLimits, sizeNote, sizeRecord } from "./context.ts";
-import { jobState, jobsDir as jobsDirOf, readRecords as readJobs, runnerAlive } from "../dispatch/job.ts";
+import { jobState, jobsDir as jobsDirOf, readRecords as readJobs, runnerAlive } from "../jobs/door.ts";
 import { machineFlavor } from "./captain.ts";
 import { sessionLabel } from "./session-names.ts";
 import { defaultDir, readRecords, recordLive } from "./sessions.ts";

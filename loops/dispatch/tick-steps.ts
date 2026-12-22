@@ -18,7 +18,7 @@ import { lockHolder, pause, readState, updateState } from "./state.ts";
 import { headlessNames, nowOf, run, setOnRun } from "./run.ts";
 import { gather } from "./facts.ts";
 import { jobStep } from "./steps.ts";
-import { jobsDir, readRecords as readJobRecords } from "./job.ts";
+import { jobsDir, readRecords as readJobRecords } from "../jobs/door.ts";
 import { accountsNow, autoSwapOf, drainOf, drainStep, swapOf } from "./drain.ts";
 import { resumeActs, resumePrep } from "./resume.ts";
 import {
@@ -743,7 +743,7 @@ export function drainJobsStep(
 
 /**
  * Whether the job tick has a job to look at (RISA-3725): with none in the jobs folder
- * (job.ts readRecords) it acts on nothing and prints nothing, so no child starts, as the
+ * (jobs/record.ts readRecords) it acts on nothing and prints nothing, so no child starts, as the
  * lander's (RISA-3006). A folder that can't be read is true: the child runs and says what failed.
  */
 export function jobsToTick(p: ReturnType<typeof pathsOf>, env: NodeJS.ProcessEnv) {

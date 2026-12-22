@@ -23,7 +23,7 @@ import { unnoticed } from "../test-support/hub-notice.ts";
 import { callerSession } from "../sessions/caller-session.ts";
 import { sendResultHere } from "./message.ts";
 import { tell } from "../dispatch/job-watch.ts";
-import { newRecord, writeRecord } from "../dispatch/job.ts";
+import { newRecord, writeRecord } from "../jobs/door.ts";
 import { declare } from "../dispatch/job-watch-rules.ts";
 import { backlogMailbox, mailboxDir } from "./messages.ts";
 import { childEnv } from "../test-support/test-env.mjs";

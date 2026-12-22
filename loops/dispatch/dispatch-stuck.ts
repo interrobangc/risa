@@ -91,8 +91,7 @@
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { awaitsAnswer, holdsTopic } from "../asks/asks.ts";
 import { rotationGate, runsPrdCommand } from "./dispatch-context.ts";
-import { jobState } from "./job.ts";
-import { live } from "./job-watch-rules.ts";
+import { jobState, liveWait as live } from "../jobs/door.ts";
 import type { RotationGates } from "./dispatch-context.ts";
 
 /** The `session` of the stuck questions and reports: apart from the reopen and context ones. */
@@ -239,7 +238,7 @@ export function backgroundSessions(
 }
 
 /**
- * Job records (job.ts) with their state read: a `waiting` or `running` one whose runner
+ * Job records (jobs/record.ts) with their state read: a `waiting` or `running` one whose runner
  * ALIVE says is gone reads `lost` (jobState). A wait (job-watch.ts, RISA-1708) carries its
  * `watch` (condition and role) and reads `running` while it is live (job-watch-rules.ts
  * `live`), also `lost` between its runner's death and the tick's re-arm; one stamped

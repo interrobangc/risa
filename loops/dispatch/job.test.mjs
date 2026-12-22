@@ -9,19 +9,17 @@ import { describe, expect, it, vi } from "vitest";
 import {
   JobRefusal,
   exitOf,
-  idNameOf,
   jobState,
-  lostRerun,
   newId,
-  ownerOf,
   readRecord,
   runnerAlive,
   runnerCmdOf,
   runnerRead,
-  spawnRunner,
   startLimit,
   writeRecord,
-} from "./job.ts";
+} from "../jobs/door.ts";
+import { idNameOf, ownerOf } from "../shared/checkout.ts";
+import { lostRerun, spawnRunner } from "./job.ts";
 import { tick, tickActions } from "./job-tick.ts";
 import { CLI, cli, dir, env, held, letGo, live, startJob, until, useJobs } from "./job-fixture.ts";
 

@@ -8,7 +8,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { codexAccount } from "../cost/usage.ts";
 import { pick } from "./dispatch-pick.ts";
 import { drainOf } from "./drain.ts";
-import { JobRefusal, writeRecord } from "./job.ts";
+import { JobRefusal, writeRecord } from "../jobs/door.ts";
 import { tick } from "./job-tick.ts";
 import { resumeDecision } from "./resume-decision.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";

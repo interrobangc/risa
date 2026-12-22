@@ -42,6 +42,7 @@
     "cost",
     "dispatch",
     "fleet",
+    "jobs",
     "landing",
     "prompts",
     "sessions",

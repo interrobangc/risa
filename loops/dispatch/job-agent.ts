@@ -68,23 +68,10 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import {
-  JobRefusal,
-  callerIdName,
-  callerOwner,
-  checkoutOf,
-  finishJob,
-  groupLive,
-  jobsDir,
-  logPath,
-  mainCheckout,
-  newId,
-  readRecord,
-  spawnRunner,
-  unknownOption,
-  writeRecord,
-} from "./job.ts";
-import type { JobRecord } from "./job.ts";
+import { JobRefusal, groupLive, jobsDir, logPath, newId, readRecord, writeRecord } from "../jobs/door.ts";
+import { callerIdName, callerOwner, checkoutOf, mainCheckout } from "../shared/checkout.ts";
+import { finishJob, spawnRunner, unknownOption } from "./job.ts";
+import type { JobRecord } from "../jobs/door.ts";
 
 // machine.ts and sessions.ts (and what they import) load only when a function here
 // needs them: job.ts imports this module, and the tick (dispatch/job-tick.ts) runs where only

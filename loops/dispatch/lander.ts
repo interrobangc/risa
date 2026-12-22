@@ -51,7 +51,7 @@ import {
 import { thisMachine } from "../store/live-backend.ts";
 import { readRecord, readRecords, recordLive, writeRecord } from "../sessions/sessions.ts";
 import { lockHolder, stopText } from "./state.ts";
-import { gitCommonDir } from "./tick-reads.ts";
+import { gitCommonDir } from "../shared/checkout.ts";
 import { isStuck, staleLimitS, tickAgeS } from "./dispatch-tick.ts";
 import { readHandoff } from "../sessions/slice-handoff.ts";
 import { readReadings, stallHolds, usageDirOf } from "../cost/usage.ts";

@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { describe, expect, it } from "vitest";
 import { scaledWait } from "../test-support/test-limits.mjs";
-import { readRecord, tailLines, writeRecord } from "./job.ts";
-import { CLI, cli, dir, env, startJob, until, useJobs } from "./job-fixture.ts";
+import { newRecord, readRecord, tailLines, writeRecord } from "./door.ts";
+import { CLI, cli, dir, env, startJob, until, useJobs } from "../dispatch/job-fixture.ts";
 
 useJobs();
 
@@ -153,7 +153,7 @@ describe("job list --id (RISA-2159)", () => {
   it(
     "the lander reads only the jobs its wave names through it, and records them for the prune",
     async () => {
-      const { defaultDeps, namedJobIds } = await import("./lander.ts");
+      const { defaultDeps, namedJobIds } = await import("../dispatch/lander.ts");
       const ids = ended(400);
       const lander = join(dir, "lander");
       const at = { mainDir: dir, env: { ...env, RISA_CONFIG: "", RISA_LANDER_DIR: lander } };
@@ -178,6 +178,61 @@ describe("job list --id (RISA-2159)", () => {
     },
     scaledWait(30_000),
   );
+});
+
+describe("a caller's data (RISA-4773)", () => {
+  const data = {
+    topic: "loaf",
+    prompt: "bake",
+    state: "burnt",
+    exit: 9,
+    watch: { tell: "backlog", note: "rise", condition: "never" },
+  };
+  const id = "loaf-1-20261204-090000-cccc";
+  const waiting = () =>
+    writeRecord(dir, {
+      ...newRecord({
+        id,
+        label: "a wait",
+        cmd: ["true"],
+        cwd: dir,
+        owner: "loaf-1",
+        now: new Date(),
+        watch: { condition: "time:x" },
+        about: "for time:x, tell backlog",
+        data,
+      }),
+      state: "stopped",
+    });
+
+  it("prints as fields of the row and of show, never over a field of jobs' own", () => {
+    waiting();
+    const [row] = JSON.parse(cli(["list", "--json", "--all", "--tail", "1"]).out);
+    expect(row).toMatchObject({
+      format: 1,
+      id,
+      label: "a wait",
+      owner: "loaf-1",
+      kind: "command",
+      state: "stopped",
+      watch: { condition: "time:x", tell: "backlog", note: "rise" },
+      topic: "loaf",
+      prompt: "bake",
+      tail: [],
+    });
+    expect(row).toHaveProperty("started");
+    expect(row).not.toHaveProperty("data");
+    expect(row).not.toHaveProperty("exit");
+    const shown = cli(["show", id]).out.split("\n");
+    for (const l of ["state: stopped", "topic: loaf", "watch.tell: backlog", "watch.condition: time:x"])
+      expect(shown).toContain(l);
+    expect(shown.some((l) => /^(data|exit):/.test(l))).toBe(false);
+  });
+
+  it("the list's parentheses are the caller's shown text", () => {
+    waiting();
+    expect(cli(["list", "--all"]).out).toMatch(/a wait {2}\(for time:x, tell backlog\)\n/);
+  });
 });
 
 describe("job list --json --tail (RISA-2369)", () => {
