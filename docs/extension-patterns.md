@@ -13,9 +13,9 @@ The six ways a project customises Risa, settled with the user on 2026-12-21. Eac
 
 ## Command hook
 
-- **Rule:** Risa runs a command the project names. Exit 0 is fine, 1 is refused (a gate), anything else means it didn't run. It may print `key=value` facts.
+- **Rule:** Risa runs a command the project names. Exit 0 is fine. Any other exit is a failure (a gate refuses), except the reserved codes, 124 to 127 and 128 and up, which mean it didn't run. It may print `key=value` facts.
 - **Declared by:** the domain that runs it.
-- **Today:** `hooks.quarantineCheck` in `risa.json` follows the exit rule. `hooks.*` and `commands.*` are still two shapes, and other hooks read any non-zero exit as a failure.
+- **Today:** `hooks.*` and `commands.*` are still two shapes. `hooks.quarantineCheck` and `hooks.docBudget` read 1 as refused and any other non-zero exit as didn't run; other hooks read any non-zero exit as a failure.
 - **Not built:** the one shape, dropping the keys nothing reads, and moving the projects' configs in step (RISA-4775).
 
 ## Declared process

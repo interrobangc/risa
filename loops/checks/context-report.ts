@@ -10,10 +10,11 @@
 // loops/checks/context-pairs.json gives each allowed pair its number of crossing imports.
 // A crossing in a pair not listed there fails, and so does a listed pair with no crossing,
 // or with more or fewer than its number (judgePairs); imports into `shared` stay exempt.
-// `sealed` in the same file names contexts with one door (RISA-4773): `{ "<context>": { "door": <path>,
-// "imports": [<context>, …] } }`. An import from one into a context not in `imports` fails, and so
-// does one into it past its door, whatever `allowed` says; `shared` is always open to it. A
-// require() counts for a seal, though not for a pair's number.
+// A context with one door is sealed by a file in its own folder, `loops/<context>/seal.json`
+// (RISA-4773, RISA-4780): `{ "door": <path>, "imports": [<context>, …] }`, and what else its own
+// tests keep there. An import from it into a context not in `imports` fails, and so does one into
+// it past its door, whatever `allowed` says; `shared` is always open to it. A require() counts for
+// a seal, though not for a pair's number.
 // It exits 0 on crossings alone and 1 on a problem: a module the map leaves out, a
 // listed path with no file (each a `contexts:` line, last), a map that can't be read,
 // a path listed twice, a context the map doesn't define, or a route in
@@ -207,12 +208,10 @@ export function brokenSeals(result: CrossResult, sealed: Record<string, Seal>): 
   });
 }
 
-/** The allowed pairs' numbers, and the seals, in ROOT's list; throws a message naming the file when it can't be read. */
-function loadPairs(root: string): { allowed: Record<string, number>; sealed: Record<string, Seal> } {
+/** The allowed pairs' numbers in ROOT's list; throws a message naming the file when it can't be read. */
+function loadPairs(root: string): Record<string, number> {
   try {
-    const file = JSON.parse(readFileSync(join(root, PAIRS_PATH), "utf8"));
-    const allowed = file?.allowed;
-    const sealed = file?.sealed ?? {};
+    const allowed = JSON.parse(readFileSync(join(root, PAIRS_PATH), "utf8"))?.allowed;
     if (
       typeof allowed !== "object" ||
       allowed === null ||
@@ -220,19 +219,33 @@ function loadPairs(root: string): { allowed: Record<string, number>; sealed: Rec
       Object.values(allowed).some((n) => !Number.isInteger(n) || (n as number) < 1)
     )
       throw new Error('expected { "allowed": { "<from> -> <to>": <count>, … } }');
-    const isSeal = (s: any) =>
-      typeof s?.door === "string" &&
-      existsSync(join(root, s.door)) &&
-      Array.isArray(s.imports) &&
-      s.imports.every((c: unknown) => typeof c === "string");
-    if (typeof sealed !== "object" || Array.isArray(sealed) || !Object.values(sealed).every(isSeal))
-      throw new Error(
-        'expected "sealed": { "<context>": { "door": <a file there>, "imports": [<context>, …] } }',
-      );
-    return { allowed, sealed };
+    return allowed;
   } catch (err) {
     throw new Error(`contexts: can't read ${PAIRS_PATH}: ${(err as Error).message}`, { cause: err });
   }
+}
+
+/** Each of MAP's contexts sealed in ROOT, by its folder's seal.json; throws a message naming a file that can't be read. */
+function loadSeals(map: ContextMap, root: string): Record<string, Seal> {
+  const sealed: Record<string, Seal> = {};
+  for (const { name } of map.contexts) {
+    const path = `loops/${name}/seal.json`;
+    if (!existsSync(join(root, path))) continue;
+    try {
+      const { door, imports } = JSON.parse(readFileSync(join(root, path), "utf8"));
+      if (
+        typeof door !== "string" ||
+        !existsSync(join(root, door)) ||
+        !Array.isArray(imports) ||
+        !imports.every((c: unknown) => typeof c === "string")
+      )
+        throw new Error('expected { "door": <a file there>, "imports": [<context>, …] }');
+      sealed[name] = { door, imports };
+    } catch (err) {
+      throw new Error(`contexts: can't read ${path}: ${(err as Error).message}`, { cause: err });
+    }
+  }
+  return sealed;
 }
 
 /**
@@ -252,9 +265,11 @@ export function main(
   } catch (err) {
     return { lines: [(err as Error).message], code: 1 };
   }
-  let pairs;
+  let allowed;
+  let sealed;
   try {
-    pairs = loadPairs(root);
+    allowed = loadPairs(root);
+    sealed = loadSeals(map, root);
   } catch (err) {
     return { lines: [(err as Error).message], code: 1 };
   }
@@ -269,8 +284,8 @@ export function main(
   const lines = reportLines(result, { all: argv.includes("--all") });
   const badRoutes = routeContextProblems(map, routes);
   lines.push(...badRoutes);
-  const { unlisted, empty, over, under } = judgePairs(result, pairs.allowed);
-  const seals = brokenSeals(result, pairs.sealed);
+  const { unlisted, empty, over, under } = judgePairs(result, allowed);
+  const seals = brokenSeals(result, sealed);
   lines.push(
     ...seals,
     ...unlisted.map(

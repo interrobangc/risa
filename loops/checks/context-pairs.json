@@ -103,8 +103,5 @@
     "test-support -> prompts": 1,
     "test-support -> sessions": 5,
     "test-support -> store": 2
-  },
-  "sealed": {
-    "jobs": { "door": "loops/jobs/door.ts", "imports": ["config"] }
   }
 }

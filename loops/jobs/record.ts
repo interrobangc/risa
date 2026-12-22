@@ -65,7 +65,7 @@ export const jobState = (record: { state: string; commandExit?: number }, runner
 /**
  * A live record's end once its runner is gone: `done` or `failed` by the exit its command
  * wrote itself (`commandExit`, the `<id>.exit` file readRecord folds in), so a runner cut
- * off with its opener's session doesn't make finished work read lost (RISA-4407); else
+ * off with what opened it doesn't make finished work read lost (RISA-4407); else
  * `lost`.
  */
 const endOf = (record: { commandExit?: number }) =>

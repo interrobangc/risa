@@ -33,4 +33,11 @@ By the patterns in `docs/extension-patterns.md`:
 
 ## Imports
 
-Jobs imports only the base: the config context and the shared helpers. Other code imports only its door. `pnpm contexts` fails on either (`sealed` in `loops/checks/context-pairs.json`).
+Jobs imports only the base: the config context and the shared helpers. Other code imports only its door. `pnpm contexts` fails on either, by `seal.json` in this folder.
+
+## What keeps this page true
+
+`page.test.mjs`, on what `seal.json` lists:
+
+- **The door's names:** it may export only the ones under `exports`, and the ones under `temporary`, each kept until the part of RISA-4773 it names.
+- **The words:** no module here names an agent, a session, a role or a model.
