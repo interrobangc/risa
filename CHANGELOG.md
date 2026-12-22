@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **Safer lease handling:** a lease is now let go only under its group's mutex, and is kept, and reported, when the mutex can't be had; a hand-over whose holder was killed is finished with the lease's whole record; `bye` says which leases it kept or handed on; `status` reads the repo's own leases, and its lease lines no longer depend on where the sessions folder is; the workers' and status' reader, `bye`, the inventory, tidy, an install's busy check and `lease holders` now share one lease reader, though until the lease core moves, the liveness rule and slot counts are also still in `loops/lease.sh`, which takes still use. A project does nothing (RISA-4798)
+
 ## v0.35.1
 
 ## v0.35.0
