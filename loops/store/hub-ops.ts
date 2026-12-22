@@ -179,7 +179,16 @@ import { fileURLToPath } from "node:url";
 import { CLAIMS_V, ClaimsError, claimTopic, drop, land, renew } from "../fleet/fleet-claims.ts";
 import type { Claim, Claims, Edit } from "../fleet/fleet-claims.ts";
 import { COST_OPS } from "../cost/hub-cost.ts";
-import { HubDown, HubOld, LOWEST_SCHEMA, connect, migrationFiles, schemaOf } from "./hub-db.ts";
+import {
+  HubDown,
+  HubOld,
+  LOWEST_SCHEMA,
+  connect,
+  iso,
+  isoOrNull,
+  migrationFiles,
+  schemaOf,
+} from "./hub-db.ts";
 import type { Db, Tx } from "./hub-db.ts";
 import { MAILBOX_OPS, mailboxSchema } from "./hub-mailbox.ts";
 import { REQUEST_OPS } from "./hub-requests.ts";
@@ -195,9 +204,6 @@ const CLAIMS_LOCK = 1325;
 const EDITS: Record<string, (claims: Claims, args: any) => Edit> = { claim: claimTopic, renew, land, drop };
 
 const COLUMNS = `project, topic, machine, account, at, renewed_at, state, fence`;
-
-const iso = (v: any) => (v instanceof Date ? v.toISOString() : new Date(v).toISOString());
-const isoOrNull = (v: unknown) => (v == null ? null : iso(v));
 
 type Fenced = Claim & { fence: number };
 

@@ -9,7 +9,7 @@
 // - landing.list({ project, now? }): PROJECT's entries in queue order after a sweep at NOW
 //   that writes nothing.
 //   Both answer HubOld on a hub below the landing-queue migration.
-import { HubOld, migrationFiles, schemaOf } from "../store/hub-db.ts";
+import { HubOld, iso, isoOrNull, migrationFiles, schemaOf } from "../store/hub-db.ts";
 import type { Db, Tx } from "../store/hub-db.ts";
 import { EDITS, capMs, order, sweep } from "./line.ts";
 import type { LineNote, LineRules, QueueEntry } from "./line.ts";
@@ -22,9 +22,6 @@ const LANDING_LOCK = 1325_0008;
 
 const QUEUE_COLUMNS = `id, project, branch, kind, machine, session, hot, hot_by, enqueued_at, renewed_at,
   head_at, merging_at, noted_at`;
-
-const iso = (v: any) => (v instanceof Date ? v.toISOString() : new Date(v).toISOString());
-const isoOrNull = (v: unknown) => (v == null ? null : iso(v));
 
 /** A landing_queue row as an entry. */
 const toEntry = (r: any): QueueEntry => ({

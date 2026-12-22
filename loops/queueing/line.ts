@@ -183,7 +183,8 @@ function settle(entries: QueueEntry[], entry: QueueEntry | null, stamp: string) 
   return { entries: heads(ordered, stamp), place: ahead ? ahead.length : -1 };
 }
 
-const holderName = (e: QueueEntry) => `${e.machine}${e.session ? ` (${e.session})` : ""}`;
+/** Who holds an entry, as every message names them. */
+export const holderName = (e: QueueEntry) => `${e.machine}${e.session ? ` (${e.session})` : ""}`;
 
 /** Add an entry, or give back the one this machine has for the branch. */
 export function join(
