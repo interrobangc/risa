@@ -4,6 +4,12 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.35.5
+
+### Other changes
+
+- **Provider code reorganized:** there is now a door with one adapter a program, process helpers moved to the base, one place names a Codex session's files, and the page's words come from the kinds and roles (RISA-4804)
+
 ## v0.35.4
 
 ### Changes a project may need to act on
