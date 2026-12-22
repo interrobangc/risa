@@ -14,7 +14,7 @@ export type LaunchWords = {
   agents?: Record<string, unknown>;
   conversation?: Conversation;
   prompt?: string;
-  /** The rest, in their order. */
+  /** The rest, in their order; the prompt too, where one of them may take it as its value. */
   others: string[];
 };
 
@@ -37,23 +37,36 @@ export function launchWords(words: readonly string[]): LaunchWords {
   const got: Record<string, string> = {};
   const others: string[] = [];
   let last = false;
+  /** Where in OTHERS its last words given side by side start: a known flag ends a run. */
+  let run = 0;
+  let ended = false;
+  const other = (word: string) => {
+    if (ended) run = others.length;
+    ended = false;
+    others.push(word);
+  };
   for (let i = 0; i < words.length; i++) {
     const word = words[i] as string;
     const eq = word.startsWith("--") ? word.indexOf("=") : -1;
     const flag = eq < 0 ? word : word.slice(0, eq);
     const key = Object.hasOwn(VALUED, flag) ? VALUED[flag] : undefined;
-    if (word === "--continue" || word === "-c") last = true;
+    if (word === "--continue" || word === "-c") {
+      last = true;
+      ended = true;
+    }
     // A resume that names no conversation: the program asks which.
-    else if (key === "resume" && eq < 0 && (words[i + 1] ?? "-").startsWith("-")) others.push(word);
-    else if (!key) others.push(word);
+    else if (key === "resume" && eq < 0 && (words[i + 1] ?? "-").startsWith("-")) other(word);
+    else if (!key) other(word);
     else {
       const value = eq < 0 ? words[++i] : word.slice(eq + 1);
       if (!value) throw new Error(`${flag} needs a value`);
       got[key] ??= value;
+      ended = true;
     }
   }
-  // The prompt is the last word, unless that is a flag. One before it may be another flag's value, so it stays.
-  const prompt = others.at(-1)?.startsWith("-") ? undefined : others.pop();
+  // The prompt is the last word, unless a flag not known here comes before it with no known one between: it
+  // may be that flag's value (`--effort high`), so those words stay side by side.
+  const prompt = others.slice(run).some((w) => w.startsWith("-")) ? undefined : others.pop();
   const conversation: Conversation | undefined = got.resume
     ? { resume: got.resume }
     : got.id

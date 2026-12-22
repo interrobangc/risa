@@ -138,7 +138,7 @@ describe("a session's launch", () => {
 describe("the words a session is opened with", () => {
   it("reads each flag in either form and the prompt last, the rest kept in order", () => {
     expect(
-      launchWords(["--model=opus", "--remote-control", "quay", "-n", "Quay", "--effort", "high", "the work"]),
+      launchWords(["--effort", "high", "--model=opus", "--remote-control", "quay", "-n", "Quay", "the work"]),
     ).toMatchObject({
       model: "opus",
       remote: "quay",
@@ -152,6 +152,22 @@ describe("the words a session is opened with", () => {
       others: ["--fork-session"],
       prompt: undefined,
     });
+  });
+
+  it("keeps a flag it doesn't know beside what may be its value, a prompt or not", () => {
+    for (const others of [
+      ["--effort", "high"],
+      ["the work", "--add-dir", "/quay"],
+      ["--effort", "high", "the work"],
+    ])
+      for (const words of [
+        ["--model", "opus", ...others],
+        [...others, "--model", "opus"],
+      ])
+        expect(launchWords(words)).toMatchObject({ others, prompt: undefined });
+    expect(launchWords(["the work", "--model", "opus"])).toMatchObject({ others: [], prompt: "the work" });
+    const { args } = adapterFor(null).terminal(gather("prd", { words: launchWords(["--effort", "high"]) }));
+    expect(args[args.indexOf("--effort") + 1]).toBe("high");
   });
 
   it("leaves a resume with no conversation named to the program, which asks for one", () => {
