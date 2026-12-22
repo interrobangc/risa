@@ -630,7 +630,7 @@ function stillQueued(filing: string, main: string): boolean {
 }
 
 /**
- * The item a drained FILING made for SESSION: the `fixes-urgent` item whose notes carry its
+ * The item a drained FILING made for SESSION, in fixes-urgent or with no topic: the one whose notes carry its
  * claim note (`Hotfix <session> opened by`) and is in progress. None (or a failed list) refuses,
  * naming the filing; two or more refuse, naming their ids, for the user to pick with --item.
  */
@@ -639,8 +639,8 @@ function filedItem(
   session: string,
   backlog: (words: string[]) => { status: number; out: string },
 ): string {
-  const none = `hotfix: ${session}'s urgent item was queued (${filing}) and the queue has drained, but no fixes-urgent item carries its claim note: find it and rerun with --item <its id>`;
-  const r = backlog(["list", "--prd", "fixes-urgent", "--json", "--notes"]);
+  const none = `hotfix: ${session}'s urgent item was queued (${filing}) and the queue has drained, but no in-progress item carries its claim note: find it and rerun with --item <its id>`;
+  const r = backlog(["list", "--json", "--notes"]);
   if (r.status !== 0) die(none);
   let rows: { id?: string; status?: string; notes?: string }[];
   try {
@@ -658,7 +658,7 @@ function filedItem(
     .filter(Boolean);
   if (found.length > 1)
     die(
-      `hotfix: ${session}'s urgent item was queued (${filing}) and the queue has drained, but ${found.length} in-progress fixes-urgent items carry its claim note (${found.join(", ")}): rerun with --item <its id>`,
+      `hotfix: ${session}'s urgent item was queued (${filing}) and the queue has drained, but ${found.length} in-progress items carry its claim note (${found.join(", ")}): rerun with --item <its id>`,
     );
   return found[0] || die(none);
 }
