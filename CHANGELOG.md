@@ -4,6 +4,14 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **One rule for Claude's folder:** an older record's session is now seen to resume, and an unreadable record is now reported; A project does nothing. (RISA-4804, RISA-4876)
+
+### Other changes
+
+- **Accounts and logins moved behind providers:** the current account, session folders, links, logins and refusals now belong to providers, the choice of account to scheduling and the front of `risa account` to commands, with no behaviour change; config no longer imports cost, fleet, dispatch or sessions. (RISA-4804)
+
 ## v0.36.2
 
 ### Changes a project may need to act on
