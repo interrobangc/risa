@@ -91,7 +91,7 @@ beforeAll(() => {
   copyLoops(main);
   writeFileSync(join(root, "holder.mjs"), HOLDER);
   // The backlog: an empty registry, so every tick does nothing.
-  writeFileSync(join(main, "backlog/backlog.mjs"), 'console.log("[]");\n');
+  writeFileSync(join(main, "loops/commands/backlog-front.ts"), 'console.log("[]");\n');
   copyBacklog(main, { cli: false });
   stubBacklogRead(main);
   writeFileSync(join(main, ".gitignore"), ".loops/\n");
@@ -412,7 +412,7 @@ describe("the dispatcher logs why it exits (RISA-1037)", () => {
 describe("the cleanup ends what a test leaves running (RISA-1075)", () => {
   /** @type {{ pid: number, child: number } | null} */
   let left = null;
-  const HANG = `if (process.argv[1]?.endsWith("/backlog/backlog.mjs")) setInterval(() => {}, 1000);\n`;
+  const HANG = `if (process.argv[1]?.endsWith("/backlog-front.ts")) setInterval(() => {}, 1000);\n`;
 
   it(
     "a dispatcher blocked on a hung child outlives a TERM",
@@ -431,7 +431,7 @@ describe("the cleanup ends what a test leaves running (RISA-1075)", () => {
       const end = Date.now() + 20_000;
       /** @type {{ pid: number } | undefined} */
       let child;
-      while (!(child = table().find((r) => r.ppid === pid && r.args.includes("/backlog/backlog.mjs")))) {
+      while (!(child = table().find((r) => r.ppid === pid && r.args.includes("/backlog-front.ts")))) {
         if (Date.now() > end) throw new Error("the dispatcher never ran its backlog");
         await new Promise((r) => setTimeout(r, 50));
       }

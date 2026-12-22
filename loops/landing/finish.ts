@@ -90,6 +90,7 @@ import {
 } from "./landed.ts";
 import { type CwdsRead, processTable } from "../shared/processes.ts";
 import { claudeName, liveScan, readRecords, recordLive } from "../sessions/sessions.ts";
+import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
 const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -472,11 +473,15 @@ export function gatherFinish(
   let reg: Partial<FinishFacts> = {};
   let rows = opts.rows;
   if (rows === undefined) {
-    const r = spawnSync(process.execPath, [join(HERE, "../backlog/backlog.mjs"), "prd", "list", "--json"], {
-      cwd: main,
-      env,
-      encoding: "utf8",
-    });
+    const r = spawnSync(
+      process.execPath,
+      [...TS_HOOK_ARGS, join(HERE, "commands/backlog-front.ts"), "prd", "list", "--json"],
+      {
+        cwd: main,
+        env,
+        encoding: "utf8",
+      },
+    );
     try {
       rows = r.status === 0 ? JSON.parse(r.stdout) : null;
     } catch (e) {

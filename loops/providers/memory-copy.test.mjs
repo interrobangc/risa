@@ -14,10 +14,10 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
-import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
-import { BRANCH } from "../loops/store/private-store-read.ts";
-import { storeFor } from "../loops/store/private-store-write.ts";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { BRANCH } from "../store/private-store-read.ts";
+import { storeFor } from "../store/private-store-write.ts";
 import {
   INDEX,
   basePath,
@@ -31,7 +31,7 @@ import {
 } from "./memory-copy.ts";
 
 const MODULE = new URL("./memory-copy.ts", import.meta.url).pathname;
-const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
+const BACKLOG = new URL("../commands/backlog-front.ts", import.meta.url).pathname;
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",
   GIT_AUTHOR_EMAIL: "t@example.com",

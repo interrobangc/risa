@@ -74,7 +74,7 @@ beforeEach(() => {
   commit(
     {
       ".gitignore": ".loops/\nto-test/\n",
-      "backlog/backlog.mjs": STUB,
+      "loops/commands/backlog-front.ts": STUB,
       "package.json": JSON.stringify({ scripts: { "lines:check": "node loops/line-limit.mjs" } }),
       "web/big.ts": lines(4),
     },

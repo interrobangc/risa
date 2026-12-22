@@ -6,12 +6,12 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
+import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
-import { loadConfig } from "../loops/config/config.ts";
-import { BRANCH } from "../loops/store/private-store-read.ts";
-import { storeFor } from "../loops/store/private-store-write.ts";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { loadConfig } from "../config/config.ts";
+import { BRANCH } from "../store/private-store-read.ts";
+import { storeFor } from "../store/private-store-write.ts";
 import { aside, restore, retry } from "./plan-sync.ts";
 
 const IDENTITY = {

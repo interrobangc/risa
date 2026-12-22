@@ -52,7 +52,8 @@ export async function holdsPart(env: NodeJS.ProcessEnv, short = false): Promise<
       delete process.env.RISA_CONFIG_FOUND;
     }
     const { heldText, prdRows } = await import("../../backlog/door.ts");
-    return holdsText(await prdRows(), heldText, short);
+    const { storeTopics } = await import("../planning/plan-home.ts");
+    return holdsText(await prdRows(storeTopics), heldText, short);
   } finally {
     process.chdir(cwd);
     if (RISA_CONFIG !== undefined) process.env.RISA_CONFIG = RISA_CONFIG;

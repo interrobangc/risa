@@ -31,6 +31,7 @@ import {
   writeRecord,
 } from "./sessions.ts";
 import type { SessionRecord } from "./sessions.ts";
+import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
 type Facts = { found: string; name: string; pid: number | null; headless: boolean };
 
@@ -63,8 +64,8 @@ async function endItems(main: string, name: string): Promise<string> {
       env.RISA_CONFIG = config;
       delete env.RISA_CONFIG_FOUND;
     }
-    const backlog = fileURLToPath(new URL("../../backlog/backlog.mjs", import.meta.url));
-    const r = spawnSync(process.execPath, [backlog, "prd", "list", "--json"], {
+    const backlog = fileURLToPath(new URL("../commands/backlog-front.ts", import.meta.url));
+    const r = spawnSync(process.execPath, [...TS_HOOK_ARGS, backlog, "prd", "list", "--json"], {
       cwd: main,
       env,
       encoding: "utf8",

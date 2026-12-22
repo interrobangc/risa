@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import * as inboxFmt from "./inbox-format.ts";
 import { runGroup, testTempDir } from "../loops/test-support/test-temp.mjs";
 
-const CLI = new URL("./backlog.mjs", import.meta.url).pathname;
+const CLI = new URL("../loops/commands/backlog-front.ts", import.meta.url).pathname;
 const it_ = (id, title, extra = {}) => ({ id, title, status: "triaged", prd: "topic", notes: "", ...extra });
 
 describe("similarItems with a signal tag", () => {

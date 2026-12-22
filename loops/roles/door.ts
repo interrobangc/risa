@@ -6,4 +6,7 @@
 // doc.ts or role.ts, which run as processes.
 export { describe, flagsChangeModel } from "./describe.ts";
 export { DocError, roleDoc, validateDocs } from "./docs.ts";
+export { pull as pullPrefs, save as savePrefs, show as showPrefs } from "./prefs-copy.ts";
+export { PREFS_FILE, prefsHome, prefsText } from "./prefs-home.ts";
+export type { ReadOpts as PrefsReadOpts } from "./prefs-home.ts";
 export type { Occasion, RoleFacts, WantedModels } from "./describe.ts";

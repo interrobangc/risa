@@ -45,7 +45,7 @@ import { ConfigError, branchKinds, loadConfig } from "../config/config.ts";
 import { configFor } from "../config/machine.ts";
 import { CrossError, markerFor, projectNamed, sideNames, sideRepos, sliceRepos } from "./cross.ts";
 import { lastLanding, sliceStates, slicesAfter } from "./landed.ts";
-import { planText as planOf } from "../../backlog/door.ts";
+import { planText as planOf } from "../planning/plan-home.ts";
 
 /** git in REPO: its trimmed output, or null when it fails (said on stderr, past exit 1 and a missing path). */
 const git = (repo: string, args: string[]): string | null => {

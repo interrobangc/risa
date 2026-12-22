@@ -4,7 +4,7 @@
 // lock.ts failed about 40 test files).
 //
 // - backlogFiles(opts): the backlog/ files reachable from opts.roots (paths from the
-//   repo root; default the entry points, backlog/backlog.mjs, the plan sync
+//   repo root; default the entry points, the backlog command, the plan sync
 //   prd.sh runs, the dispatcher tick's read and a slice start's) through relative imports (of a .mjs or a .ts file, `import type`
 //   too): static, side-effect and dynamic ones with a string literal, followed through loops/ too, since a loops/ module the backlog
 //   imports may import another backlog/ module. A file named in a comment's
@@ -14,19 +14,22 @@
 //   module importing loops/store/hub.ts failed about 11 fixtures), a subfolder's file into
 //   the same subfolder (loops/dispatch/base.ts), each only where REPO has no file of
 //   that path, so a loops/ stub a fixture wrote first stays.
-//   opts.cli false leaves REPO's backlog/backlog.mjs alone: a fixture that stubs the
-//   command writes its own before or after.
+//   opts.cli false copies no loops/commands/backlog-front.ts, the command: a fixture that
+//   stubs it writes its own before or after.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 
 /** This checkout's root. */
 export const ROOT = resolve(import.meta.dirname, "../..");
+/** What `risa backlog` runs. */
+const COMMAND = "loops/commands/backlog-front.ts";
 /** The entry points: the backlog command, the plan sync prd.sh runs, the tick's read and a slice start's. */
 export const ENTRY_POINTS = [
+  COMMAND,
   "backlog/backlog.mjs",
-  "backlog/plan-sync.ts",
+  "loops/planning/plan-sync.ts",
   "backlog/tick-read.ts",
-  "backlog/start-read.ts",
+  "loops/commands/start-read.ts",
 ];
 
 const SPECIFIER = /\b(?:from|import)\s*\(?\s*(["'])(\.{1,2}\/[^"'\s]+\.(?:mjs|ts))\1/g;
@@ -113,8 +116,9 @@ export const underDir = (files, dir) =>
     .sort();
 
 /**
- * Copies backlogFiles(opts) into REPO/backlog/; with opts.cli false, all but backlog.mjs.
- * The loops/ modules the walk reaches go into REPO/loops/, each only if REPO lacks it.
+ * Copies backlogFiles(opts) into REPO/backlog/; and the
+ * loops/ modules the walk reaches into REPO/loops/, each only if REPO lacks it; with opts.cli false, all
+ * but the command's file.
  * @param {string} repo
  * @param {{ roots?: string[], root?: string, cli?: boolean }} [opts]
  * @returns {string[]} the backlog/ names copied
@@ -122,9 +126,11 @@ export const underDir = (files, dir) =>
 export function copyBacklog(repo, { cli = true, roots = ENTRY_POINTS, root = ROOT } = {}) {
   const reached = reachable(roots, root);
   mkdirSync(join(repo, "backlog"), { recursive: true });
-  const files = inDir(reached, join(root, "backlog")).filter((f) => cli || f !== "backlog.mjs");
+  const files = inDir(reached, join(root, "backlog"));
   for (const f of files) copyFileSync(join(root, "backlog", f), join(repo, "backlog", f));
-  const loops = underDir(reached, join(root, "loops")).filter((f) => !existsSync(join(repo, "loops", f)));
+  const loops = underDir(reached, join(root, "loops")).filter(
+    (f) => !existsSync(join(repo, "loops", f)) && (cli || join("loops", f) !== COMMAND),
+  );
   for (const f of loops) {
     mkdirSync(dirname(join(repo, "loops", f)), { recursive: true });
     copyFileSync(join(root, "loops", f), join(repo, "loops", f));

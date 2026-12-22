@@ -88,6 +88,7 @@ import {
   writeRecord,
 } from "./sessions.ts";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
+import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
 /**
  * A shell running the session's context hook: one naming Risa's hook scripts
@@ -569,7 +570,7 @@ export async function gather({
   const planUnsaved = planUnsavedOf(role, topic, worktree ? (own ?? null) : null, (t, dir) =>
     spawnSync(
       process.execPath,
-      [join(here, "../../backlog/backlog.mjs"), "plans", "status", t, "--dir", dir],
+      [...TS_HOOK_ARGS, join(here, "../commands/backlog-front.ts"), "plans", "status", t, "--dir", dir],
       {
         cwd: main,
         env,

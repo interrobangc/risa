@@ -1,7 +1,15 @@
 {
   "door": "loops/providers/door.ts",
-  "imports": ["config"],
-  "exports": ["Refusal", "adapterFor"],
+  "imports": ["config", "loops/store/private-store-write.ts"],
+  "exports": [
+    "Refusal",
+    "adapterFor",
+    "memoryNotice",
+    "memoryStatus",
+    "restoreMemory",
+    "retireMemory",
+    "syncMemory"
+  ],
   "temporary": {
     "recordFields": "Part 4: the finding of a launch is the adapters'",
     "launchFiles": "Part 4: the finding of a launch is the adapters'",

@@ -39,7 +39,7 @@ import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { askTextOf } from "./fleet-digest.ts";
 import type { Digest } from "./fleet-digest.ts";
 import type { Fleet } from "./peers.ts";
-import { machineName } from "./home.ts";
+import { machineName } from "../config/machine-name.ts";
 import { claudeAccount, claudeBin, claudeChoiceFor, claudeEnv, dropsFor } from "../config/host.ts";
 import { hubUrlOf, loadMachineConfig } from "../config/machine.ts";
 import { listHubRecords, putHubRecord } from "../store/hub-kinds.ts";

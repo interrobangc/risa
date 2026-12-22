@@ -60,7 +60,7 @@ let repoConfig;
 
 /** `backlog …` from the main checkout on the store config. */
 const backlog = (...args) =>
-  execFileSync("node", [join(main, "backlog/backlog.mjs"), ...args], {
+  execFileSync("node", [join(main, "loops/commands/backlog-front.ts"), ...args], {
     cwd: main,
     encoding: "utf8",
     env: storeEnv,

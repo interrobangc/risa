@@ -16,7 +16,7 @@ const toolAt = (/** @type {string} */ dir, /** @type {string} */ body) => {
   cpSync(launcher, dir, { recursive: true });
   // The stubs go last, over any real file the launcher's imports reach.
   writeFileSync(join(dir, "loops", "dispatch.mjs"), `// ${body}\n`);
-  writeFileSync(join(dir, "backlog", "backlog.mjs"), "// backlog\n");
+  writeFileSync(join(dir, "loops/commands/backlog-front.ts"), "// backlog\n");
   return dir;
 };
 const link = (/** @type {string} */ to) => {

@@ -1,5 +1,5 @@
 // Auto memory off at launch (RISA-1957): a project that retired its memory (the marker in
-// its store folder, backlog/memory-retired.ts) gets `autoMemoryEnabled: false` in the
+// its store folder, loops/providers/memory-retired.ts) gets `autoMemoryEnabled: false` in the
 // settings each seam hands its claude: session.sh's (host.ts sessionLines) and a headless
 // launch's settings file (headless.ts). A temp bare repo is the store, a fixture project
 // with one worktree and one in the `.risa/config.json` form are the projects, and a stub
@@ -362,7 +362,7 @@ describe("either config form, and the reader's failures", () => {
       false,
     );
     expect(memoryOff(project, env, { script: join(stubs, "gone.mjs"), timeoutMs })).toBe(false);
-    // Not retired, missing (a host layer with no backlog/) or answered: silent.
+    // Not retired, missing (a host layer without the reader) or answered: silent.
     expect(said).not.toHaveBeenCalled();
     expect(
       memoryOff(project, env, { script: reader("boom.mjs", "throw new Error('x');\n"), timeoutMs }),
@@ -387,7 +387,7 @@ describe("either config form, and the reader's failures", () => {
     said.mockRestore();
   });
 
-  it("a host layer with no backlog/ beside it: the tab seam as today", () => {
+  it("a host layer without the reader: the tab seam as today", () => {
     retire();
     fetchHere();
     const tool = join(root, "tool");
@@ -395,8 +395,7 @@ describe("either config form, and the reader's failures", () => {
       roots: ["loops/config/host.ts", "loops/config/config.ts", "loops/config/machine.ts"],
       extra: ["context-settings.json", "inbox-settings.json"],
     });
-    // The copy brings the backlog's door, which the asks load on a call: this layer has none.
-    rmSync(join(tool, "backlog"), { recursive: true, force: true });
+    rmSync(join(tool, "loops/providers/memory-retired.ts"), { force: true });
     const out = sh(
       process.execPath,
       [join(tool, "loops/config/host.ts"), "claude-session", "backlog", project],

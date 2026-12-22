@@ -16,7 +16,7 @@ const unlisted = machine((f) => {
 const broken = machine(() => "{ this is not json\n");
 
 /** The backlog's row list, read from the main checkout. */
-const rows = (env = {}) => ["backlog/backlog.mjs", "repo", "prd", "list", "--json", env];
+const rows = (env = {}) => ["loops/commands/backlog-front.ts", "repo", "prd", "list", "--json", env];
 /** The plan checker asked for a tier from FROM against BASE, then REST (the branch, --standing). */
 const propose = (/** @type {string} */ from, /** @type {string} */ base, /** @type {any[]} */ ...rest) => [
   "loops/check-plan.mjs",

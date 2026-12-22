@@ -798,11 +798,11 @@ Which PRDs exist.
     expect(plan).toContain("| Slice | Wave | Item | Model | State | Merge into `prd/fixes-n` |");
     expect(plan).toMatch(/^\| -+ \| -+ \| -+ \| -+ \| -+ \| -+ \|$/m);
     expect(git(wt, "status", "--porcelain")).toBe("");
-    const status = inWt(wt, "backlog/backlog.mjs", "plans", "status", "fixes-n");
+    const status = inWt(wt, "loops/commands/backlog-front.ts", "plans", "status", "fixes-n");
     expect(status.stdout.trim(), status.stderr).toBe("saved");
-    const show = inWt(main, "backlog/backlog.mjs", "plans", "show", "fixes-n", "plan");
+    const show = inWt(main, "loops/commands/backlog-front.ts", "plans", "show", "fixes-n", "plan");
     expect(show.stdout, show.stderr).toBe(plan);
-    const next = inWt(wt, "loops/store/status-trim.ts", "fixes-n", "--next");
+    const next = inWt(wt, "loops/planning/status-trim.ts", "fixes-n", "--next");
     expect(next.status, `${next.stdout}${next.stderr}`).toBe(0);
     expect(next.stdout.trim()).toBe("1");
   });
@@ -816,7 +816,13 @@ Which PRDs exist.
     expect(readFileSync(join(loops, "fixes-r/plans/fixes-r-plan.md"), "utf8")).toBe(
       "# Plan: fixes-r (the repo's)\n",
     );
-    const status = inWt(join(loops, "fixes-r"), "backlog/backlog.mjs", "plans", "status", "fixes-r");
+    const status = inWt(
+      join(loops, "fixes-r"),
+      "loops/commands/backlog-front.ts",
+      "plans",
+      "status",
+      "fixes-r",
+    );
     expect(status.stdout.trim()).toBe("in the repo");
 
     const store = newSh(["--no-stack", "prd", "fixes-s"]);
@@ -843,7 +849,7 @@ Which PRDs exist.
     const own = () => ({ RISA_SKEPTIC_DIR: skeptic(), RISA_HUB_URL: "" });
     const rmSh = (name) => runNewSh(main, { ...env, ...own() }, [name], "loops/commands/rm.sh");
     const row = (topic) => {
-      const r = inWt(main, "backlog/backlog.mjs", "prd", "show", topic, "--json");
+      const r = inWt(main, "loops/commands/backlog-front.ts", "prd", "show", topic, "--json");
       expect(r.status, r.stderr).toBe(0);
       return JSON.parse(r.stdout);
     };
@@ -908,7 +914,7 @@ Which PRDs exist.
     });
 
     it("starts a topic in neither place as an empty store copy, the preferences the repo's, a standing row's flags left as they are", () => {
-      const add = inWt(main, "backlog/backlog.mjs", "prd", "add", "steady", "flags=standing");
+      const add = inWt(main, "loops/commands/backlog-front.ts", "prd", "add", "steady", "flags=standing");
       expect(add.status, add.stderr).toBe(0);
       const r = newSh(["plan", "steady"], own());
       expect(r.status, r.out).toBe(0);
@@ -916,7 +922,13 @@ Which PRDs exist.
       // The store holds no preferences here: the repo home, nothing pulled.
       expect(r.out).toContain("nothing to pull: the repo holds the preferences");
       expect(r.out).not.toContain("Warning: prefs pull");
-      const status = inWt(join(loops, "plan-steady"), "backlog/backlog.mjs", "plans", "status", "steady");
+      const status = inWt(
+        join(loops, "plan-steady"),
+        "loops/commands/backlog-front.ts",
+        "plans",
+        "status",
+        "steady",
+      );
       expect(status.status, `${status.stdout}${status.stderr}`).toBe(0);
       // No file anywhere yet: not saved, the first save named (RISA-1643).
       expect(status.stdout.trim()).not.toBe("saved");
@@ -954,12 +966,12 @@ Which PRDs exist.
   });
 
   const setRows = (...args) => {
-    const r = inWt(main, "backlog/backlog.mjs", "prd", ...args);
+    const r = inWt(main, "loops/commands/backlog-front.ts", "prd", ...args);
     expect(r.status, r.stderr).toBe(0);
   };
 
   const flagsOf = (topic) =>
-    JSON.parse(inWt(main, "backlog/backlog.mjs", "prd", "show", topic, "--json").stdout).flags;
+    JSON.parse(inWt(main, "loops/commands/backlog-front.ts", "prd", "show", topic, "--json").stdout).flags;
 
   it("marks a standing topic's row builder as its worktree opens (RISA-4691)", () => {
     setRows("add", "fixes-lamp", "flags=standing");

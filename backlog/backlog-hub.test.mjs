@@ -41,7 +41,7 @@ import { scaledWait } from "../loops/test-support/test-limits.mjs";
 // Node's own require: the runner must load the CLI outside Vitest's module runner.
 /** @type {typeof import("./test-backlog-inproc.mjs")} */
 const { runInProc } = createRequire(import.meta.url)("./test-backlog-inproc.mjs");
-const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
+const BACKLOG = new URL("../loops/commands/backlog-front.ts", import.meta.url).pathname;
 const STORE_CLI = new URL("./inbox-store-cli.ts", import.meta.url).pathname;
 const STORE_BACKLOG = "sample/backlog.md";
 const STORE_ARCHIVE = "sample/backlog-archive.md";

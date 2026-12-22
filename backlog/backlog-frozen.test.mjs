@@ -23,7 +23,7 @@ import { BRANCH, TRACKING } from "../loops/store/private-store-read.ts";
 import { storeFor } from "../loops/store/private-store-write.ts";
 import { scaledWait } from "../loops/test-support/test-limits.mjs";
 
-const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
+const BACKLOG = new URL("../loops/commands/backlog-front.ts", import.meta.url).pathname;
 const DEAD_HUB = "postgres://fleet:none@127.0.0.1:9/fleet";
 const SEED = `# Backlog
 

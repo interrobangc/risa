@@ -104,7 +104,7 @@ import {
   machineFileFor,
   parseMachineRecord,
 } from "./fleet-machine.ts";
-import { machineName } from "./home.ts";
+import { machineName } from "../config/machine-name.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { DIGEST_STALE_MS, formatQueue, queueNow, verdictsHere } from "./fleet-queue.ts";
 import { isMain } from "../shared/is-main.mjs";

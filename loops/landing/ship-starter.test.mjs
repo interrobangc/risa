@@ -303,7 +303,11 @@ describe("an agent-started hotfix with no item (RISA-2156)", () => {
   const subject = (/** @type {string} */ branch) =>
     bash("-c", 'source "$1/loops/shared/lib.sh" && land_subject "$2"', "_", main, branch).stdout.trim();
   const backlog = (/** @type {string[]} */ ...args) =>
-    execFileSync("node", [join(main, "backlog/backlog.mjs"), ...args], { cwd: main, encoding: "utf8", env });
+    execFileSync("node", [join(main, "loops/commands/backlog-front.ts"), ...args], {
+      cwd: main,
+      encoding: "utf8",
+      env,
+    });
   /** The backlog file's items, their statuses as written (the CLI's list derives them from git). */
   const items = () => parse(readFileSync(join(main, "plans/backlog.md"), "utf8")).items;
   /** The hotfix's branch with one commit naming no item, landed as land.sh merges it. */
@@ -431,7 +435,7 @@ describe("an agent-started hotfix with no item (RISA-2156)", () => {
   });
 
   it("a filing the hub queued is recorded, and no retry files another", () => {
-    const real = join(main, "backlog/backlog.mjs");
+    const real = join(main, "loops/commands/backlog-front.ts");
     const saved = readFileSync(real, "utf8");
     const before = items().length;
     try {

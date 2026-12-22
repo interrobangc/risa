@@ -69,7 +69,7 @@ else console.log(JSON.stringify([{ id: "B-1", status: "landed" }]));
     commit(
       {
         ".gitignore": ".loops/\n",
-        "backlog/backlog.mjs": STUB,
+        "loops/commands/backlog-front.ts": STUB,
         "plans/backlog.md": REGISTRY,
         "plans/throwaway-x-plan.md": PLAN,
         "plans/throwaway-y-plan.md": PLAN,

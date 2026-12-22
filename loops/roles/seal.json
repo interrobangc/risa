@@ -1,7 +1,19 @@
 {
   "door": "loops/roles/door.ts",
   "entries": ["loops/roles/doc.ts", "loops/roles/role.ts"],
-  "imports": ["config"],
-  "exports": ["DocError", "describe", "flagsChangeModel", "roleDoc", "validateDocs"],
+  "imports": ["config", "loops/store/private-store-write.ts"],
+  "exports": [
+    "DocError",
+    "PREFS_FILE",
+    "describe",
+    "flagsChangeModel",
+    "prefsHome",
+    "prefsText",
+    "pullPrefs",
+    "roleDoc",
+    "savePrefs",
+    "showPrefs",
+    "validateDocs"
+  ],
   "temporary": {}
 }

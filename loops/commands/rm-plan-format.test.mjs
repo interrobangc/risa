@@ -1,5 +1,5 @@
 // `rm` on a slice worktree with a pulled store plan copy (inbox.planning,
-// backlog/plan-copy.ts). A copy only reformatted, as a slice's format step leaves it
+// loops/planning/plan-copy.ts). A copy only reformatted, as a slice's format step leaves it
 // (RISA-1348), is no unsaved edit. A merged slice's copy isn't read at all (RISA-2185): the
 // plan is saved from the integration worktree, so a stale or edited copy goes with the
 // worktree. An unmerged slice's edited copy, and a prd/ worktree's, still refuse with the save hint. test-support/rotate-fixture.mjs's throwaway repo, with Risa's own
@@ -44,7 +44,7 @@ const FORMATTED =
 
 let storeEnv;
 const backlog = (...args) =>
-  execFileSync("node", [join(main, "backlog/backlog.mjs"), ...args], {
+  execFileSync("node", [join(main, "loops/commands/backlog-front.ts"), ...args], {
     cwd: main,
     encoding: "utf8",
     env: storeEnv,

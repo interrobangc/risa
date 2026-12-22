@@ -108,7 +108,7 @@ describe("a tick's node children (RISA-3725)", () => {
     const out = ok(["--once"]);
     expect(out).not.toContain("couldn't gather");
     expect(calls("new")).toEqual(["plan jam"]);
-    expect(calls("node").filter((f) => f.endsWith("/backlog.mjs"))).toEqual([]);
+    expect(calls("node").filter((f) => f.endsWith("/backlog-front.ts"))).toEqual([]);
   });
 
   it("with a hotfix's claim pending, reads the backlog once in its own process and starts at most two", () => {
@@ -135,7 +135,7 @@ describe("a tick's node children (RISA-3725)", () => {
     // Before: prd list, the urgent list, a show for the claim's notes, unblock, the job tick
     // and the hotfix's open (6); now the open, the backlog read in the tick's process (RISA-4473).
     expect(children.length).toBeLessThanOrEqual(2);
-    expect(children.filter((f) => f.endsWith("/backlog.mjs"))).toEqual([]);
+    expect(children.filter((f) => f.endsWith("/backlog-front.ts"))).toEqual([]);
     expect(calls("backlog-reads")).toEqual(["fetch"]);
   });
 });

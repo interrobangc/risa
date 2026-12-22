@@ -1,0 +1,134 @@
+// `risa backlog` through its front (backlog-front.ts), both sides real: the backlog on a test hub,
+// plans, preferences and memory in a private store. What the words of other areas do is their own
+// tests'; here, that each reaches its owner with the backlog's waiting entries filed first, its
+// refusals and exit codes, and that a topic planned only in the store is planned for every reader.
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  T0,
+  backlog,
+  down,
+  entryFiles,
+  envOf,
+  notesOf,
+  setClock,
+  side,
+  useQueueFixture,
+} from "../../backlog/test-backlog-queue-fixture.mjs";
+import { tickRead } from "../../backlog/door.ts";
+import { storeTopics, writePlans } from "../planning/plan-home.ts";
+import { writePrefs } from "../roles/prefs-home.ts";
+import { runGroup } from "../test-support/test-temp.mjs";
+import { startRead } from "./start-read.ts";
+
+useQueueFixture("backlog-front-");
+
+const LIB = new URL("../shared/lib.sh", import.meta.url).pathname;
+const ALONE = new URL("../../backlog/backlog.mjs", import.meta.url).pathname;
+const config = () => ({ name: "sample", inbox: { repo: side.remote, planning: true } });
+/** Another machine's write to the store. */
+const elsewhere = () => ({ env: { RISA_INBOX_STORE: join(side.root, "t/other-clones") }, log: () => {} });
+const plan = (/** @type {string} */ topic) =>
+  writePlans(config(), topic, () => ({ plan: `# ${topic}\n` }), "a plan", elsewhere());
+/** FN with this process on the side's environment. @template T @param {() => T} fn @returns {T} */
+const onSide = (fn) => {
+  const saved = { ...process.env };
+  Object.assign(process.env, envOf());
+  try {
+    return fn();
+  } finally {
+    for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+    Object.assign(process.env, saved);
+  }
+};
+const stateOf = (/** @type {{ topic: string, state: string }[]} */ rows) =>
+  rows.find((r) => r.topic === "garden")?.state;
+
+describe("a word of another area", () => {
+  it("runs with the backlog's waiting entries filed first", async () => {
+    plan("garden");
+    writePrefs(config(), "# Preferences\n", "taste", elsewhere());
+    let now = T0;
+    for (const [args, says] of /** @type {[string[], string][]} */ ([
+      [["plans", "show", "garden", "plan"], "# garden"],
+      [["prefs", "show"], "# Preferences"],
+      [["memory", "status", "--config-dir", join(side.root, "claude")], ""],
+    ])) {
+      const note = `waited for ${args[0]}`;
+      expect((await backlog(["note", "B-1", note], { env: down })).out).toMatch(/^queued f\d+/);
+      // Past the quiet a dead hub leaves.
+      setClock((now += 60));
+      const r = await backlog(args);
+      expect(r.status, r.err).toBe(0);
+      expect(r.out).toContain(says);
+      expect(entryFiles()).toEqual([]);
+      expect(notesOf("B-1")).toContain(note);
+    }
+  });
+
+  it("refuses in one line with its exit code: 2 for a wrong command line, else 1", async () => {
+    for (const [args, status, says] of /** @type {[string[], number, string][]} */ ([
+      [["plans", "mend"], 2, 'unknown plans command "mend"'],
+      [["plans", "show", "plan", "garden"], 2, "looks swapped"],
+      [["plans", "show", "garden", "plan"], 1, "garden-plan.md"],
+      [["plans", "save", "garden"], 1, "garden"],
+      [["plans", "status", "Garden!"], 1, "isn't a topic"],
+      [["prefs", "mend"], 1, 'unknown prefs command "mend"'],
+      [["memory", "mend"], 1, 'unknown memory command "mend"'],
+      [["memory", "retire"], 2, "preferences"],
+    ])) {
+      const r = await backlog(args);
+      expect(r.status, `${args.join(" ")}: ${r.err}`).toBe(status);
+      expect(r.err).toContain(says);
+      expect(r.err).not.toMatch(/^\s+at /m);
+    }
+  });
+
+  it("is in the usage, alone and among them all", async () => {
+    const [own, all] = [await backlog(["plans", "--help"]), await backlog(["help"])];
+    expect(own.out).toContain("backlog plans save");
+    expect(own.out).not.toContain("backlog prefs");
+    for (const cmd of ["add", "plans pull", "prefs show", "memory sync", "prd list"])
+      expect(all.out).toContain(`backlog ${cmd}`);
+  });
+});
+
+describe("a topic planned only in the store", () => {
+  it("is planned through the front, the shell's backlog_run, the tick's read and a start's", async () => {
+    expect(stateOf(JSON.parse((await backlog(["prd", "list", "--json"])).out))).toBe("to-write");
+    plan("garden");
+    const list = await backlog(["prd", "list", "--json"]);
+    expect(stateOf(JSON.parse(list.out))).toBe("planned");
+    expect(JSON.parse((await backlog(["prd", "show", "garden", "--json"])).out).state).toBe("planned");
+    const sh = runGroup(
+      "bash",
+      ["-c", 'source "$1"; find_repo >/dev/null 2>&1; backlog_run prd list --json', "x", LIB],
+      { cwd: side.dir, encoding: "utf8", env: envOf() },
+    );
+    expect(stateOf(JSON.parse(String(sh.stdout))), String(sh.stderr)).toBe("planned");
+    const send = () => "";
+    const tick = onSide(() => tickRead(side.dir, { fetch: true, send, planned: storeTopics }));
+    expect(stateOf(tick.rows)).toBe("planned");
+    const start = onSide(() => startRead(side.dir, "garden"));
+    expect(stateOf(start.rows ?? [])).toBe("planned");
+    expect(start.plan).toBe("# garden\n");
+    expect(start.items?.map((i) => i.id)).toEqual(["B-2", "B-3"]);
+  });
+
+  it("has no state from the backlog's own command, which was told no plans: it refuses", () => {
+    const alone = (/** @type {string[]} */ ...args) => {
+      const r = runGroup("node", [ALONE, ...args], { cwd: side.dir, encoding: "utf8", env: envOf() });
+      return { status: r.status, out: String(r.stdout), err: String(r.stderr) };
+    };
+    for (const args of [
+      ["prd", "list"],
+      ["prd", "show", "garden"],
+    ]) {
+      const r = alone(...args);
+      expect([r.status, r.out]).toEqual([1, ""]);
+      expect(r.err).toContain("wasn't handed in");
+    }
+    // What needs no state still runs.
+    expect(alone("list", "--json").status).toBe(0);
+  });
+});

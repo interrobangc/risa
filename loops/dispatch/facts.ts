@@ -30,6 +30,7 @@ import { claudeName } from "../config/host.ts";
 import { isHeadless } from "../sessions/headless.ts";
 import "../config/config-or-exit.ts";
 import { readBacklog, tickRead } from "../../backlog/door.ts";
+import { storeTopics } from "../planning/plan-home.ts";
 import { cwdOf, processOf, processTable } from "../shared/processes.ts";
 import {
   isSessionName,
@@ -366,7 +367,7 @@ export type BacklogRead = { rows: any[]; items?: TickItem[]; blocked?: number; c
  */
 export function readBacklogOf(main: string, { digest = false, fetch = false } = {}): BacklogRead {
   try {
-    return tickRead(main, { digest, fetch, send });
+    return tickRead(main, { digest, fetch, send, planned: storeTopics });
   } catch (e) {
     if ((e as { backlog?: unknown } | null)?.backlog === true) throw e;
     const { stderr, message } = (e ?? {}) as { stderr?: unknown; message?: string };

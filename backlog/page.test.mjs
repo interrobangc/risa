@@ -31,7 +31,6 @@ const neverWords = (text) => NEVER.flatMap((re) => code(text).match(re) ?? []);
 const STILL = {
   "backlog-cli.ts": "Part 8",
   "backlog-unblock.ts": "Part 8",
-  "start-read.ts": "Part 4",
   "unblock.ts": "Part 8",
 };
 
@@ -53,44 +52,10 @@ const BY_NAME = {
   ],
   "loops/config/config.ts": [["backlog-archive.md"], "it declares the paths"],
 };
-/** Who names a module here but the door (those seal.json's `entries` lists): why, or until which part. @type {Record<string, string>} */
+/** Who names a module here but the door: which, and why, or until which part. @type {Record<string, [string[], string]>} */
 const OUTSIDE = {
-  "loops/config/host.ts": "Part 4",
-  "loops/importer-tests.ts": "it maps the tests' copy helper to what that copies",
-  "loops/commands/arms-checkout.ts": "Part 4",
-  "loops/commands/new.sh": "Part 4",
-  "loops/prompts/inbox.sh": "it runs the store's own command",
-  "loops/shared/lib.sh": "Parts 4 and 5",
-  ...Object.fromEntries(
-    [
-      "ci/ci-io.mjs",
-      "loops/asks/ask-skeptic.ts",
-      "loops/checks/line-limit.ts",
-      "loops/sessions/hotfix-arm.ts",
-      "loops/asks/card-gate.ts",
-      "loops/asks/card.ts",
-      "loops/asks/report-file.ts",
-      "loops/asks/skeptic.ts",
-      "loops/commands/arms.ts",
-      "loops/commands/routes.ts",
-      "loops/commands/tidy-cli.ts",
-      "loops/dispatch/lanes.ts",
-      "loops/dispatch/queue.ts",
-      "loops/dispatch/run.ts",
-      "loops/fleet/fleet-queue.ts",
-      "loops/landing/coderabbit-findings.ts",
-      "loops/landing/finish.ts",
-      "loops/landing/land.sh",
-      "loops/landing/landed.ts",
-      "loops/landing/plan-finish.ts",
-      "loops/prompts/backlog.sh",
-      "loops/sessions/bye.ts",
-      "loops/sessions/rotate.ts",
-      "loops/sessions/session-end.ts",
-      "loops/store/checkpoint-due.ts",
-      "loops/store/db-drill.ts",
-    ].map((f) => [f, "Part 4"]),
-  ),
+  "loops/prompts/inbox.sh": [["backlog/inbox-store-cli.ts"], "it runs the store's own command"],
+  "loops/shared/lib.sh": [["backlog/inbox-merge.ts"], "a sync merges the trunk's inbox: Part 5 moves it"],
 };
 
 /** The code files outside backlog/, no test nor a test's helper. */
@@ -116,8 +81,7 @@ describe("backlog's page", () => {
   it("the door loads with require(), and so does what it loads on a call", () => {
     const require = createRequire(import.meta.url);
     expect(Object.keys(require("./door.ts")).sort()).toEqual(Object.keys(door).sort());
-    for (const m of ["./tick-read.ts", "./plan-copy.ts", "./inbox-format.ts"])
-      expect(() => require(m), m).not.toThrow();
+    for (const m of ["./tick-read.ts", "./inbox-format.ts"]) expect(() => require(m), m).not.toThrow();
   });
 
   it("finds a forbidden word in code, and none in a comment or inside another word", () => {
@@ -152,8 +116,10 @@ describe("backlog's page", () => {
       if (modules.length) byModule[f] = modules.map((m) => (m === "backlog.mjs" ? `backlog/${m}` : m));
       if (names.length) byName[f] = names;
     }
-    expect(byName).toEqual(Object.fromEntries(Object.entries(BY_NAME).map(([f, [names]]) => [f, names])));
-    expect(Object.keys(byModule).sort()).toEqual(Object.keys(OUTSIDE).sort());
+    const listed = (/** @type {Record<string, [string[], string]>} */ list) =>
+      Object.fromEntries(Object.entries(list).map(([f, [words]]) => [f, words]));
+    expect(byName).toEqual(listed(BY_NAME));
+    expect(byModule).toEqual(listed(OUTSIDE));
     expect([...new Set(Object.values(byModule).flat())].sort()).toEqual(seal.entries);
   });
 });

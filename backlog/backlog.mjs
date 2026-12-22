@@ -156,44 +156,6 @@
 //   backlog ci-file [--push]            `ci`'s filing: JSON findings on stdin, one
 //                                            commit with scripts/ci/quarantine.txt (ci/filing.mjs)
 //
-// A topic's plan in the inbox store (with `inbox.planning`; backlog/plan-copy.ts): the
-// pulled copy is the files under <dir>/<paths.plans>, excluded from git, their store
-// blobs recorded in the worktree's git dir as the base. A repo topic reads as today.
-//   backlog plans pull <topic> [--dir D]   the store's copies into D (default: this worktree);
-//                                            refuses over a copy that differs from its base; --new:
-//                                            a topic in neither the store nor the repo gets an empty base
-//                                            (a fixes-* one an unsaved plan skeleton);
-//                                            --keep: a copy that differs stays, an unsaved edit over the store's
-//   backlog plans save <topic> [-m M|--message M] [--dir D] [--drop]   the changed files, one store commit;
-//                                            refuses when the store's copy changed since the pull, or when
-//                                            a heading of the store's copies is in none of the files after
-//                                            it (a dropped section; --drop: meant to go)
-//   backlog plans status <topic> [--dir D]   saved, unsaved: <kinds> (exit 1) or in the repo
-//   backlog plans show <topic> <prd|plan|history> [--ref R]   the text (exit 1: missing)
-//
-// The preferences (paths.preferences; their home is backlog/prefs-home.ts, the pulled
-// copy backlog/prefs-copy.ts): with the store home, the doc's copy in a worktree.
-//   backlog prefs pull [--dir D]   the store's copy into D's paths.preferences, excluded from git;
-//                                            refuses over an unsaved copy; the repo home: nothing
-//   backlog prefs save [-m M|--message M] [--dir D]   the changed copy, one store commit; refuses when
-//                                            the store's copy changed since the pull; the repo home:
-//                                            commit it on the branch
-//   backlog prefs show [--dir D]   the doc by its home: the store's, else D's file (exit 1: none)
-//
-// The project's Claude memory through its store (backlog/memory-copy.ts): the memory
-// folder of the main checkout, as one file in the store; RISA_MEMORY_SYNC=off: nothing.
-//   backlog memory sync [--config-dir D] [--when start|end] [--quiet]   both ways under a lock: the
-//                                            store's file in one commit, then the local files, then
-//                                            the base; --when (session.sh): no store read when the
-//                                            files match the base (start: and it was read under ten
-//                                            minutes ago); --quiet prints only a failure
-//   backlog memory status [--config-dir D]   what a sync would do, and the conflict copies open
-//   backlog memory retire [--config-dir D] [--undo]   retires the project's auto memory for every
-//                                            machine (backlog/memory-retire.ts): a full sync, then
-//                                            the marker in the store; --undo turns it back; exit 2:
-//                                            refused, nothing written
-//   backlog memory notice   the backlog prompt's line (entries to move, or late ones) or nothing; exit 0
-//
 // The PRD registry (the "## PRDs" table; row order is the priority; backlog/registry.ts):
 //   backlog prd list [--json] [--fetch] [--pending|--all]   each topic with its worked-out state (not
 //                                            the archived ones), from the store's last fetched copy (--fetch:
@@ -233,6 +195,10 @@
 // BACKLOG_BRANCH (default the config's trunk), BACKLOG_REMOTE (default origin).
 //
 // The code is in strict TypeScript modules (RISA-3903): backlog-cli.ts is the entry.
+//
+// Nothing outside this folder runs this file: `risa backlog` is loops/commands/backlog-front.ts,
+// which adds the words `plans`, `prefs` and `memory` and hands in which topics have a plan.
+// Run by itself, this file refuses a topic's state where the plans are in the store.
 
 // Started from a project's node_modules with no ts hook (CI's filing, check-plan), Node strips
 // no types: the hook first, then the .ts (a static import would be linked before it).

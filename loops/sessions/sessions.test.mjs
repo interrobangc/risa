@@ -737,7 +737,7 @@ async function setup({ onTestFinished }) {
     seeded,
     /** prompt.sh prints its arguments: half a dozen node starts a case that reads no prompt saves. */
     stubPrompt: () => writeFileSync(scripts("prompt.sh"), '#!/usr/bin/env bash\necho "prompt.sh $*"\n'),
-    stubBacklog: () => writeFileSync(join(main, "backlog", "backlog.mjs"), BACKLOG_STUB),
+    stubBacklog: () => writeFileSync(join(main, "loops/commands/backlog-front.ts"), BACKLOG_STUB),
     state,
     stub,
     env,

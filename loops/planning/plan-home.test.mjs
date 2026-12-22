@@ -4,12 +4,12 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
+import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { loadConfig, planningStore } from "../loops/config/config.ts";
-import { SAMPLE_CONFIG } from "../loops/sample-project/repo.mjs";
-import { BRANCH, WRITE_LOCK } from "../loops/store/private-store-read.ts";
-import { storeFor } from "../loops/store/private-store-write.ts";
+import { loadConfig, planningStore } from "../config/config.ts";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { BRANCH, WRITE_LOCK } from "../store/private-store-read.ts";
+import { storeFor } from "../store/private-store-write.ts";
 import { planHome, planPath, planText, storeTopics, writePlans } from "./plan-home.ts";
 
 const IDENTITY = {

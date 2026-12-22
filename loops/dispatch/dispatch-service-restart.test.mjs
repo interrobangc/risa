@@ -117,7 +117,7 @@ beforeAll(() => {
   copyLoops(main);
   writeFileSync(join(root, "holder.mjs"), HOLDER);
   // The backlog: an empty registry, so every tick does nothing.
-  writeFileSync(join(main, "backlog/backlog.mjs"), 'console.log("[]");\n');
+  writeFileSync(join(main, "loops/commands/backlog-front.ts"), 'console.log("[]");\n');
   copyBacklog(main, { cli: false });
   stubBacklogRead(main);
   writeFileSync(join(main, ".gitignore"), ".loops/\n");
