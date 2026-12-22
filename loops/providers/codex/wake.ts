@@ -4,6 +4,9 @@
 /** How long an idle thread waits before it is due a carry-on turn, ms (RISA_CODEX_WAKE_MS overrides). */
 export const WAKE_MS = 15 * 60_000;
 
+/** The most carry-on turns in a row with nobody to say whether the session is over (RISA-4848): each is paid for. */
+export const MAX_BLIND_WAKES = 3;
+
 /** A timer wake's turn. */
 export const CARRY_ON_TEXT =
   "No new messages arrived while you waited. Carry on with your work where you left off; if you are still waiting on something, check it, then end your turn again to wait.";

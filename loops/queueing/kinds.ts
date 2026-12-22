@@ -18,6 +18,10 @@ export type Kind = {
   slotsMaxEnv?: string;
   /** the slots after those, for short takes alone */
   shortSlots?: number;
+  /** how long a take waits before it gives up; 1200 when it doesn't say */
+  waitSecs?: number;
+  /** what a waiter that records no expected time counts as in the queue; 600 when it doesn't say */
+  expectSecs?: number;
   /** the variable that moves this kind's folder alone */
   dirEnv?: string;
   /** a folder its leases used to live in, beside the lease root, and the variable that moves it */
@@ -84,5 +88,11 @@ export function kindSlots(
 }
 
 /** What a waiter for NAME that records no expected time counts as in the queue, in seconds. */
-export const kindExpect = (name: string, env: Env = process.env): number =>
-  whole(env[ownVar(name, "EXPECT")], 600);
+export const kindExpect = (name: string, kind: Kind = {}, env: Env = process.env): number =>
+  whole(env[ownVar(name, "EXPECT")], kind.expectSecs ?? 600);
+
+/** The variable that says how long a take of NAME waits. */
+export const waitVar = (name: string): string => ownVar(name, "WAIT");
+/** How long a take of NAME waits before it gives up, in seconds. */
+export const kindWait = (name: string, kind: Kind = {}, env: Env = process.env): number =>
+  whole(env[waitVar(name)], kind.waitSecs ?? 1200);

@@ -95,6 +95,7 @@ import { rotationGate, runsPrdCommand } from "./dispatch-context.ts";
 import { jobState, liveWait as live } from "../jobs/door.ts";
 import type { JobRecord } from "../jobs/door.ts";
 import type { RotationGates } from "./dispatch-context.ts";
+import { topicOfName } from "../roles/door.ts";
 
 /** The `session` of the stuck questions and reports: apart from the reopen and context ones. */
 export const STUCK_SESSION = "dispatch-stuck";
@@ -223,7 +224,7 @@ export function backgroundSessions(
   table: Map<number, { ppid: number; args: string }> | null,
 ) {
   const topics = watched.map((s) => s.topic).filter((t): t is string => !!t);
-  const slice = (n: string) => topics.some((t) => new RegExp(`^slice-${escapeRe(t)}-\\d+$`).test(n));
+  const slice = (n: string) => topics.includes(topicOfName(n, "slice") ?? "");
   const candidates = [...watched, ...all.filter((s) => s.live && slice(s.name))];
   const out = new Set<string>();
   for (const s of candidates)
@@ -666,11 +667,10 @@ export function stuckDecision({
     const planner = s.kind === "plan";
     // A live headless slice session of the topic: its own heartbeat is its agent's
     // (RISA-1496), and its agents' (its code skeptic, a rework agent) are its too (RISA-2643).
-    const sliceName = new RegExp(`^slice-${escapeRe(topic)}-\\d+$`);
     const slices = heartbeats.filter(
       (h) =>
         !planner &&
-        sliceName.test(String(h.session ?? "")) &&
+        topicOfName(String(h.session ?? ""), "slice") === topic &&
         sessions.some((x) => x.live && x.name === h.session && x.pid === h.pid),
     );
     const sliceActive = !planner && sliceAtWork(slices, background, eff, now, limitMs);

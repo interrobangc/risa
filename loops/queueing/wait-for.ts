@@ -7,7 +7,7 @@ import { kindPollMs, readKinds } from "./kinds.ts";
 import type { OwnerCommand } from "./kinds.ts";
 import { dropDeadMarks, leaseLine, listLeases } from "./leases.ts";
 import type { Lease } from "./leases.ts";
-import { askOwner } from "./owner-command.ts";
+import { askOwner, markNow } from "./owner-command.ts";
 
 /** The exits of an owner's `results` command: recorded, recorded and failed, nothing recorded. */
 const [RECORDED, FAILED, NONE] = [0, 1, 3];
@@ -26,17 +26,6 @@ export type WaitFor = {
   /** when the caller began, epoch ms: the timeout counts from here */
   since?: number;
 };
-
-/**
- * Where the kind's results end now, by its owner's MARK command. A failed one is never read as 0:
- * an older run's result would pass for this one's (RISA-2000).
- */
-function markNow(kinds: string, mark: OwnerCommand): number {
-  const { out, code } = askOwner(kinds, mark, []);
-  if (code !== 0 || !/^\d+$/.test(out))
-    throw new Error(`${mark.join(" ")} gave no mark (exit ${code}): "${out}"`);
-  return Number(out);
-}
 
 /** Prints what the kind's RESULTS command says with ARGS, and answers its exit; a command that broke says so, never a failed run's. */
 function printResults({ kinds, kind }: WaitFor, results: OwnerCommand, args: string[]): number {

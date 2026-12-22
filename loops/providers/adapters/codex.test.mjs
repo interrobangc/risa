@@ -51,11 +51,11 @@ describe("the Codex adapter's stale sockets (RISA-4148)", () => {
   it("leaves no socket after a stop that signalled a driver with no answer", () => {
     const dir = realpathSync(tempDir("runner-sock-"));
     const spec = driverSpec(dir);
-    const specFile = join(dir, "x.spec.json");
+    const specFile = join(dir, "x.codex.spec.json");
     writeFileSync(specFile, JSON.stringify(spec));
     writeFileSync(spec.socket, "");
     const driver = spawnGroup("sleep", ["600"], { stdio: "ignore", limit: 600 });
-    const said = codex.stop({ pid: driver.pid, specFile });
+    const said = codex.stop({ pid: driver.pid, name: "x", files: dir });
     expect(said.ok).toBe(true);
     // Removed because the driver is gone: no `ps` stat, or a zombie not yet reaped.
     const stat = runGroup("ps", ["-o", "stat=", "-p", String(driver.pid)], { encoding: "utf8" });
@@ -67,7 +67,7 @@ describe("the Codex adapter's stale sockets (RISA-4148)", () => {
   it("stops a driver whose group holds only its unreaped zombie (RISA-4264)", () => {
     const dir = realpathSync(tempDir("runner-sock-"));
     const spec = driverSpec(dir);
-    const specFile = join(dir, "x.spec.json");
+    const specFile = join(dir, "x.codex.spec.json");
     writeFileSync(specFile, JSON.stringify(spec));
     writeFileSync(spec.socket, "");
     // The race under load made certain: the driver dies before the group's signal, unreaped (this
@@ -79,7 +79,7 @@ describe("the Codex adapter's stale sockets (RISA-4148)", () => {
     const until = Date.now() + 10_000;
     while (!stat().startsWith("Z") && Date.now() < until)
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
-    const said = codex.stop({ pid: driver.pid, specFile });
+    const said = codex.stop({ pid: driver.pid, name: "x", files: dir });
     expect(said).toMatchObject({ ok: true });
     expect(existsSync(spec.socket)).toBe(false);
     removeTemp(dir);
@@ -88,7 +88,7 @@ describe("the Codex adapter's stale sockets (RISA-4148)", () => {
   it("leaves the socket to a driver still running after the signal", () => {
     const dir = realpathSync(tempDir("runner-sock-"));
     const spec = driverSpec(dir);
-    const specFile = join(dir, "x.spec.json");
+    const specFile = join(dir, "x.codex.spec.json");
     writeFileSync(specFile, JSON.stringify(spec));
     writeFileSync(spec.socket, "");
     // A driver that ignores SIGTERM outlives the stop's wait: its socket isn't the stop's to remove.
@@ -101,7 +101,7 @@ describe("the Codex adapter's stale sockets (RISA-4148)", () => {
     const until = Date.now() + 10_000;
     while (!existsSync(ready) && Date.now() < until)
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
-    const said = codex.stop({ pid: driver.pid, specFile });
+    const said = codex.stop({ pid: driver.pid, name: "x", files: dir });
     expect(said.ok).toBe(true);
     expect(existsSync(spec.socket)).toBe(true);
     driver.stopGroup();
@@ -135,10 +135,10 @@ describe("codex.resume on a logged-out Codex home (RISA-4269)", () => {
       `#!/bin/sh\n[ "$CODEX_HOME" = "${home}" ] && echo "Not logged in" && exit 1\necho "Logged in"\n`,
     );
     chmodSync(join(dir, "codex"), 0o755);
-    const specFile = join(dir, "spec.json");
+    const specFile = join(dir, "prd-dawn.codex.spec.json");
     const env = childEnv({ PATH: `${dir}:${process.env.PATH}`, CODEX_HOME: home, RISA_LOGIN_CHECK: "" });
     writeFileSync(specFile, JSON.stringify({ env }));
-    expect(() => codex.resume({ specFile, sessionId: "t-1" }, "go on", "prd-dawn")).toThrow(
+    expect(() => codex.resume({ name: "prd-dawn", files: dir, sessionId: "t-1" }, "go on")).toThrow(
       `CODEX_HOME=${home} codex login`,
     );
   });

@@ -1,23 +1,16 @@
-// The waiters' order (./lease-queue.ts) against its second copy, loops/lease.sh's lease_waiter_ahead, which decides
-// the takes until the lease core is rebuilt here (RISA-4798): both read the same marks, for the same taker.
+// The waiters' order (./lease-queue.ts), over the marks the waiters write.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { LEASE_SH } from "../checks/lease.ts";
 import { runShort, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { loadRunsFull, waitersAhead } from "./lease-queue.ts";
 import { listLeases } from "./leases.ts";
 
 const SLOTS = 2;
-const SOURCED = `source "$1"
-lease_waiting=$2/me lease_waiting_key=$3 lease_pid=$4 lease_load_run=$5
-shift 5
-for d in "$@"; do ! lease_waiter_ahead oven "$d" || echo "\${d##*/}"; done`;
-
 /** What a queue key says, SECS from now. @param {number} secs */
 const at = (secs) => `${Math.floor(Date.now() / 1000) + secs}000000005`;
 
-it("puts the same waiters ahead of a taker as lease.sh does", () => {
+it("puts waiters ahead of a taker by priority, age, how short they are, then their turn", () => {
   const root = testTempDir("lease-queue-");
   const waiting = join(root, "oven", ".waiting");
   const kinds = join(root, "kinds.json");
@@ -57,23 +50,7 @@ it("puts the same waiters ahead of a taker as lease.sh does", () => {
     const my = leases.find((l) => l.path === join(waiting, "me"));
     if (!my) throw new Error("the taker's own mark isn't listed");
     const rule = { passSecs: 600, expectSecs: 600, loadFull: loadRunsFull(leases, SLOTS), now: Date.now() };
-    const here = waitersAhead(leases, my, rule).map((l) => l.path.slice(waiting.length + 1)).sort(); // prettier-ignore
-    const dirs = Object.keys(waiters).map((w) => join(waiting, w));
-    const args = [LEASE_SH, waiting, me.order, String(me.pid), me.load ? "1" : "", ...dirs];
-    const shell = runShort("bash", ["-c", SOURCED, "ahead", ...args], {
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        RISA_LEASE_ROOT: root,
-        RISA_MACHINE_CONFIG: "",
-        RISA_OVEN_SLOTS: String(SLOTS),
-        RISA_LEASE_EXPECT: String(me.expect),
-        RISA_LEASE_PRIORITY: me.priority ? "1" : "",
-      },
-    });
-    expect(shell.stderr).toBe("");
-    expect(shell.stdout.split("\n").filter(Boolean).sort()).toEqual(here);
-    return here;
+    return waitersAhead(leases, my, rule).map((l) => l.path.slice(waiting.length + 1)).sort(); // prettier-ignore
   };
 
   expect(ahead({})).toEqual(["aged", "landing", "load", "short", "tie"]);

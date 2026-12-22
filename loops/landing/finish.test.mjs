@@ -1,4 +1,4 @@
-// finish.ts's pure decision, sessions.ts's liveIn on a stub process table,
+// finish.ts's pure decision, the providers' oursIn on a stub process table,
 // and landedWithCode on a throwaway repo.
 import { execFileSync } from "node:child_process";
 import { realpathSync, writeFileSync } from "node:fs";
@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { finishDecision, journalFacts, landedWithCode, reportKey } from "./finish.ts";
 import { JournalDown } from "./journal-store.ts";
 import { planLeft, slicesLeft } from "./landed.ts";
-import { liveIn } from "../sessions/sessions.ts";
+import { oursIn } from "../providers/door.ts";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-03-01T12:00:00Z");
@@ -274,7 +274,7 @@ describe("slicesLeft", () => {
   });
 });
 
-describe("liveIn", () => {
+describe("oursIn", () => {
   it("names the claudes in the worktree and under it, never one elsewhere or a non-claude", () => {
     const table = new Map([
       [1, { ppid: 0, args: "/usr/bin/claude --model x" }],
@@ -284,7 +284,9 @@ describe("liveIn", () => {
       [5, { ppid: 0, args: "claude" }],
     ]);
     const cwds = { 1: "/r/.loops/t", 2: "/r/.loops/t/web", 3: "/r/.loops/t-2", 4: "/r/.loops/t", 5: null };
-    expect(liveIn("/r/.loops/t", { table, cwdOf: (p) => cwds[p], claude: "claude" })).toEqual([1, 2]);
+    expect(
+      oursIn("/r/.loops/t", { table, read: (pids) => new Map(pids.map((p) => [p, cwds[p]])), env: {} }).live,
+    ).toEqual([1, 2]);
   });
 });
 

@@ -27,6 +27,7 @@ import {
 import { nvmNode, onPath } from "../config/host.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { MachineConfigError, configFor, loadMachineConfig, mainOf, repoEntry } from "../config/machine.ts";
+import { kindOfName } from "../roles/door.ts";
 
 /** An environment: process.env's shape. */
 export type Env = Record<string, string | undefined>;
@@ -350,7 +351,7 @@ export function hereSession(
   if (env.RISA_SESSION) return env.RISA_SESSION;
   const h = hereName(dir, loops, top);
   if (!h) return null;
-  if (h.startsWith("plan-")) return h;
+  if (kindOfName(h) === "plan") return h;
   // A worktree nested deeper is not the folder topicOf reads: its branch isn't that one's.
   return `prd-${topicOf(h, loops, prefixes, top === `${loops}/${h}` ? branch : undefined)}`;
 }

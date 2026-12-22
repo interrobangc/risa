@@ -29,6 +29,7 @@ import { listHubRecords, putHubRecord } from "../store/hub-kinds.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import { lockHolder, releaseLock, takeLock } from "../fleet/state-tender.ts";
 import { gitCommonDir } from "../shared/checkout.ts";
+import { kindOfName } from "../roles/door.ts";
 
 export const KIND = "lander";
 
@@ -212,7 +213,7 @@ export function namedJobs(opts: DirOpts = {}): string[] {
 
 /** A session record the lander tick keeps: prd-<topic> marked `running` (lander.ts lostMarks). */
 export const runningMark = (name: string, record: Record<string, any> | null | undefined) =>
-  name.startsWith("prd-") && record?.lander === "running";
+  kindOfName(name) === "prd" && record?.lander === "running";
 
 /**
  * Whether the lander tick has work (lander.ts tickAll, and the dispatcher's landerStep before it

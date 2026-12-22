@@ -294,9 +294,6 @@ cleanup() {
   # trap with neither recorded, and the check would outlive it with its output
   # filter (B-704).
   for c in $(pgrep -P $$ 2>/dev/null); do kill_tree "$c" TERM; done
-  # The start's record first: left, lease_release reads it as a lease given away and
-  # keeps one a signal caught mid-take, before its name file (RISA-2000).
-  lease_unleased_drop
   lease_release
 }
 # done_with RC → release the lease, then exit with RC.
@@ -312,9 +309,13 @@ lease_say=vsay
 write_lease() { lease_write "$1"; }
 acquire() {
   lease_worktree=$here
-  lease_take browser "$1" "$wait_max" || exit 75
+  lease_take browser "$1" "$wait_max" || exit # 75 refused, 1 a take that broke
   lease_unleased_drop # only now: the worktree is covered at every moment (RISA-2000)
 }
+
+# Node 24 from .nvmrc, and the worktree's ports.
+cd "$top"
+use_node || exit 1
 
 # The run's record from here to its take (RISA-2000): the server's start, the
 # --changed diff and the load gate leave none, so `lease wait browser` would
@@ -322,9 +323,6 @@ acquire() {
 lease_worktree=$here
 lease_unleased_mark browser "starting" "no lease yet"
 
-# Node 24 from .nvmrc, and the worktree's ports.
-cd "$top"
-use_node || exit 1
 if [[ -f .env.loop ]]; then
   set -a
   # shellcheck disable=SC1091

@@ -494,6 +494,18 @@ pid_tree() {
   for c in $(pgrep -P "$1" 2>/dev/null || true); do pid_tree "$c"; done
 }
 
+# lease_kill_tree PID → TERM PID and everything under it: its children listed
+# first, PID signalled next, then each listed child's tree. Children first let a
+# shell in the tree reap its killed foreground child before its own TERM came,
+# and print "Terminated: 15" on stderr under load (RISA-1222, as RISA-1221 in
+# commands/browser.sh).
+lease_kill_tree() {
+  local c kids
+  kids=$(pgrep -P "$1" 2>/dev/null || true)
+  kill -TERM "$1" 2>/dev/null || true
+  for c in $kids; do lease_kill_tree "$c"; done
+}
+
 [[ -z ${lib_base_only:-} ]] || return 0
 
 # work_switch WHO → returns when the machine config lets work start in $main (the
@@ -914,34 +926,6 @@ end_pid() {
   done
   kill -KILL "$pid" 2>/dev/null || true
   echo "$label ignored TERM for ${wait_secs}s: killed it."
-}
-
-# bg_job → the job id of the background session (claude --bg) this shell runs under: its
-# CLAUDE_JOB_DIR's name, when its CLAUDE_PID is an ancestor of this shell (RISA-4249); else fails.
-bg_job() {
-  local p=$$ job=${CLAUDE_JOB_DIR%/}
-  [[ -n $job && ${CLAUDE_PID:-} =~ ^[0-9]+$ ]] || return 1
-  while [[ -n $p ]] && ((p > 1)); do
-    if [[ $p == "$CLAUDE_PID" ]]; then
-      echo "${job##*/}"
-      return 0
-    fi
-    p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')
-  done
-  return 1
-}
-
-# end_own_pid PID LABEL [SECS] → end_pid, unless PID is the claude of the background session this
-# shell runs under (CLAUDE_PID, bg_job): that one is stopped through its job, `claude stop <id>`,
-# since Claude Code's job host resumes a signalled one (RISA-4382, RISA-4340). A stop that fails
-# says so and signals as before.
-end_own_pid() {
-  local job
-  if [[ ${CLAUDE_PID:-} == "$1" ]] && job=$(bg_job); then
-    "${RISA_CLAUDE_BIN:-claude}" stop "$job" >/dev/null && return 0
-    echo "warning: claude stop $job failed: ending $2 (pid $1) by signal" >&2
-  fi
-  end_pid "$@"
 }
 
 # run_log [--once <field,…>] KIND [key=value|key:=json]… → one event in the run log

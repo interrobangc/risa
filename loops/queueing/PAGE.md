@@ -7,14 +7,14 @@ The page accepted by rewrite-review on 2026-12-22 under the user's delegation (R
 **Its door** (the only thing other code or projects may use):
 
 - **Leases:** take, release and give; wait, for a worktree's turn to end; and, there now:
-  - `listLeases`: everyone who holds, joined or waits, as records, each alive or not; `leaseLine` says one in a line, `holderLines` each kind's count and holders, as `lease holders` prints them;
+  - `listLeases`: everyone at a main checkout who holds, joined or waits, as records, each alive or not; `leaseLine` says one in a line, `holderLines` each kind's count and holders, as `lease holders` prints them;
   - `dropStale`: frees a dead holder's lease; `letGo`: a caller's own. Either hands it to a live joiner first.
 - **The landing line:** `enter`, `hold`, `place`, `commit`, `keepPlace`, `leave` and `list`, which answer where a landing stands or throw `QueueDown` (the store can't be reached) or `QueueRefused`; and what its callers need beside them:
   - `lineOps`: the hub's operations on the line, for the store to serve; `fileCall`: the same over one file, for tests;
   - `holderName`: how an entry's holder is named in a message; `pollMs`: the time between two looks at the line;
-  - `LINE_LEASE_MS`: how long a place lasts unrenewed; `LINE_KINDS`: the kinds an entry may have, which landing is to hand in (RISA-4798).
+  - `LINE_LEASE_MS`: how long a place lasts unrenewed.
 - **The load gate:** is the machine too busy to start more work. The caller hands in whether its work is small and the seconds it is expected to take:
-  - `readLoadGate`: the reading; `sayGate` says it in a line for people, `gateLine` in one for scripts;
+  - `readLoadGate`: the reading; `sayGate` says it in a line for people, with the caller's words for what waits, `gateLine` in one for scripts;
   - `loops/queueing/load-gate.sh`, the same for shell scripts, which source it: `load_gate` prints the reading, `load_gate_wait` waits for it. A caller whose work may be small names in `load_gate_module` a module of its own that says so.
 - **The lease commands,** the same door for other processes: `risa lease` and `loops/lease.sh`, whose path, words and `lease <N> <dir>` line projects rely on.
 - **Exit 75** on a refused turn, and on nothing else.
@@ -48,30 +48,31 @@ When a builder feels the urge to teach the core about a new resource, that's the
 
 By the patterns in `docs/extension-patterns.md`:
 
-- **Data file:** a kind of lease is declared in a file its owner keeps, which the lease command names to queueing: slots, extra slots and when they open, waiting time, usual hold, old folder and folder override. An undeclared kind has 1 slot and waits up to 1200 s.
+- **Data file:** a kind of lease is declared in a file its owner keeps, which the lease command names to queueing: slots, extra slots and when they open, waiting time, hold expected of a take that says none, old folder and folder override. An undeclared kind has 1 slot and waits up to 1200 s.
 - **Command hooks:** a kind may name commands of its owner's, each a module beside the declaration and its first arguments. Queueing runs them and passes on their words and exit:
   - `mark`: prints the point a run's results start from, a whole number;
   - `results`, given `--worktree W` and `--since <mark>` or `--last`: prints what the worktree's runs recorded; exit 0 for recorded, 1 with its words for recorded and failed, 3 for nothing recorded; any other end is the command's own failure, said as that;
   - `usual`, given labels: prints a line for each, a hold's usual seconds or nothing.
-- **Handed in by landing:** the project, whether the line is live, how to call the store, who may ask for a hot place, and the writer of the note, which runs in the line's own hub transaction, so no note is lost.
+- **Handed in by landing:** the project, whether the line is live, how to call the store, the kinds of entry, who may ask for a hot place, and the writer of the note, which runs in the line's own hub transaction, so no note is lost.
 
 ## Env contract
 
 These names stay as they are: projects, CI and scripts set them.
 
-- **Any lease:** `RISA_LEASES` (`off` takes nothing), `RISA_LEASE_ROOT`, `RISA_LEASE_POLL`, `RISA_LEASE_PRIORITY`, `RISA_LEASE_REESTIMATE`, `RISA_LEASE_KILL_WAIT`.
+- **Any lease:** `RISA_LEASES` (`off` takes nothing), `RISA_LEASE_ROOT`, `RISA_LEASE_POLL`, `RISA_LEASE_REESTIMATE`, `RISA_LEASE_KILL_WAIT`.
 - **One kind:** `RISA_<KIND>_SLOTS`, `RISA_<KIND>_SHORT_SLOTS`, `RISA_<KIND>_WAIT`, `RISA_<KIND>_POLL` and `RISA_<KIND>_EXPECT`, which beat its declaration; and those only one kind has, which its declaration names: `RISA_CHECK_SLOTS_MAX`, `RISA_BROWSER_LEASES`, `RISA_BROWSER_OLD_LEASES`.
 - **A quiet run:** `RISA_LEASE_QUIET_LOAD`, `RISA_LEASE_QUIET_NEAR`, `RISA_LEASE_QUIET_MAX`, `RISA_LEASE_QUIET_LOOK`, `RISA_LEASE_QUIET_RUN`.
 - **Handed to the command that has the turn:** `RISA_LEASE_HELD`, `RISA_LEASE_QUEUED`, `RISA_FREE_CORES`, and in a quiet run `RISA_QUIET` and `RISA_QUIET_LOAD`.
 - **The load gate:** `RISA_LOAD_GATE`, `RISA_LOAD_BUSY`, `RISA_LOAD_LANE`, `RISA_LOAD_WAIT`, `RISA_LOAD_POLL`, `RISA_LOAD_TREND`.
 - **The landing line:** `RISA_LAND_QUEUE_CAP`, `RISA_LAND_QUEUE_KEEP`, `RISA_LAND_QUEUE_POLL`.
 - **Tests only:** `RISA_LEASE_LOAD`, `RISA_LEASE_LOAD_FILE`, `RISA_LEASE_CORES`, `RISA_LEASE_TEST_PAUSE`, `RISA_LOAD_FILE`, `RISA_LAND_QUEUE_FILE`.
-- **Read by `loops/lease.sh` alone:** `RISA_LEASE_EXPECT`, `RISA_LEASE_NO_TESTS`, `RISA_LEASE_SHORT` and `RISA_LEASE_PASS`, which it turns into what the core is told, as "small" and "expected"; no module here names them. And `RISA_CHECK_STATE`, from which it works out the file a waiter beats to. The core knows only a file.
+- **Read by `loops/lease.sh` alone:** `RISA_LEASE_PRIORITY`, `RISA_LEASE_EXPECT`, `RISA_LEASE_NO_TESTS`, `RISA_LEASE_SHORT` and `RISA_LEASE_PASS`, which it turns into what the core is told, as "first", "small" and "expected"; no module here names them. And `RISA_CHECK_STATE`, from which it works out the file a waiter beats to. The core knows only a file.
 
 ## Kept on purpose
 
 - Leases reach one repo's worktrees, not the machine. Changing that is the user's.
 - A lease's files keep their format, folder names, mutex names and 30 s rule: a worktree on an older release shares them, and Caretook writes one by hand.
+- The load has a say in a lease in two places, whatever the kind: a hold is taken to last longer while the machine is loaded, and a take whose caller calls it a load run leaves a slot to the others. Neither asks what the work is.
 - Node runs only while a take waits, or for one short act, never while a command runs: a waiting Node holds 40 to 70 MB.
 
 ## Not queueing's
@@ -87,7 +88,8 @@ These names stay as they are: projects, CI and scripts set them.
 - `door.ts`: the names others may use.
 - `core.ts`: order, who is ahead, dropping the dead, giving a turn back, the wait.
 - `kinds.ts`: a kind's declaration read: its folders, slots, poll and usual hold. `owner-command.ts`: a command it names, run.
-- `leases.ts`: the one reader of lease files, the liveness rule, dropping and letting go.
+- `lease-files.ts`: a lease's record on disk, its mutexes and the liveness rule, one `ps` for all it asks of. `leases.ts`: the one reader of who holds and waits, dropping and letting go.
+- `lease-marks.ts`: what a process writes of itself, and the marks of those with no lease. `lease-take.ts`: a take: its place in the queue, its wait and its claim. `lease-admit.ts`: which slots are open to it. `quiet.ts`: a quiet run's wait for its machine.
 - `lease-queue.ts`: the order of the waiters for a lease, on the core.
 - `estimate.ts`: what a waiter waits behind, and for how long.
 - `wait-for.ts`: `lease wait`, until a worktree's turn has ended.
@@ -96,7 +98,7 @@ These names stay as they are: projects, CI and scripts set them.
 - `load-gate.ts`: the load gate's decision and words. `load-reading.ts`: its process, for `load-gate.sh`, which holds the wait: its poll starts no Node (RISA-4594).
 - The landing line: `line.ts` (its rules), `line-wait.ts` (joining, holding, committing), `line-hub.ts` (the hub's operations), `line-file.ts` (the same over one file, for tests).
 
-Taking a lease moves in last (RISA-4798). Until then taking and releasing are in `loops/lease.sh` and `loops/lease-run.sh`, with a copy of the liveness rule, of the waiters' order, of the slot counts and of where the result logs are.
+`loops/lease.sh` and `loops/lease-run.sh` are testing's thin faces of `lease.ts`: they read the arguments and the caller's environment, hold the lease while a command runs and let go of it. They start `lease.ts` and decide nothing of whose turn it is.
 
 ## Imports
 

@@ -11,6 +11,7 @@ import { CONFIG_DIR_VAR, claudeChoiceFor } from "./host.ts";
 import { mergeReadings } from "../cost/usage.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 
 const NOW = Date.parse("2026-03-04T12:00:00Z");
 const HOUR = 3_600_000;
@@ -229,6 +230,7 @@ describe("claudeChoiceFor with a session's account", () => {
       HOME: home,
       RISA_MACHINE_CONFIG: machine,
       RISA_ACCOUNT_STATE: state,
+      RISA_CONFIG: FIXTURE_CONFIG,
       RISA_SESSIONS_DIR: sessions,
     });
   });
@@ -252,13 +254,13 @@ describe("claudeChoiceFor with a session's account", () => {
   });
 
   it("gives session.sh the record's account through the CLI's third argument", () => {
-    const host = new URL("./host.ts", import.meta.url).pathname;
-    const r = spawnSync(process.execPath, [host, "claude-session", "prd", join(root, "free"), "prd-dawn"], {
+    const start = new URL("../sessions/session-settings.ts", import.meta.url).pathname;
+    const r = spawnSync(process.execPath, [start, "prd", join(root, "free"), "prd-dawn"], {
       encoding: "utf8",
       env,
     });
     expect([r.stderr, r.stdout.split("\n")[0]]).toEqual(["", "CLAUDE_CONFIG_DIR=/acct/lantern"]);
-    const bare = spawnSync(process.execPath, [host, "claude-session", "prd", join(root, "free")], {
+    const bare = spawnSync(process.execPath, [start, "prd", join(root, "free")], {
       encoding: "utf8",
       env,
     });

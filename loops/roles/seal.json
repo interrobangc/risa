@@ -5,14 +5,21 @@
   "exports": [
     "DocError",
     "PREFS_FILE",
+    "countsAs",
     "describe",
     "flagsChangeModel",
+    "isRole",
+    "kindOfName",
+    "nameOf",
     "prefsHome",
     "prefsText",
     "pullPrefs",
+    "readName",
     "roleDoc",
+    "roleOfSession",
     "savePrefs",
     "showPrefs",
+    "topicOfName",
     "validateDocs"
   ],
   "temporary": {}

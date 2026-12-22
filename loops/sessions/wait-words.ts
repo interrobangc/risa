@@ -6,9 +6,10 @@ import { checkoutRoot, toolCmd } from "../config/config.ts";
 import { gitCommonDir } from "../shared/checkout.ts";
 import { callerSession } from "./caller-session.ts";
 import { isSessionName, readRecord, sessionsDirOf } from "./sessions.ts";
+import { kindOfName, topicOfName } from "../roles/door.ts";
 
 /** The sessions whose prompts have them keep the one wait; a task's record tells it from a backlog session. */
-const KEEPS_ONE = /^(?:coordinator|backlog(?:-.+)?|(?:hotfix|plan|prd)-.+)$/;
+const KEEPS_ONE = ["coordinator", "backlog", "hotfix", "plan", "prd"];
 
 /** The caller's session name when it keeps the one wait, else null. */
 export function oneWaiter(env: NodeJS.ProcessEnv = process.env, cwd: string = process.cwd()): string | null {
@@ -16,10 +17,11 @@ export function oneWaiter(env: NodeJS.ProcessEnv = process.env, cwd: string = pr
   if (!common) return null;
   const main = dirname(common);
   const session = callerSession(main, env, cwd);
-  if (!isSessionName(session) || !KEEPS_ONE.test(session)) return null;
+  if (!isSessionName(session) || !KEEPS_ONE.includes(kindOfName(session) ?? "")) return null;
   // A slice's agent runs in its own worktree, under its orchestrator's session name.
   const top = checkoutRoot(cwd);
-  if (session.startsWith("prd-") && top && basename(top).startsWith(`${session.slice(4)}-`)) return null;
+  const topic = topicOfName(session, "prd");
+  if (topic && top && basename(top).startsWith(`${topic}-`)) return null;
   const task = readRecord(env.RISA_SESSIONS_DIR || sessionsDirOf(main), session)?.role === "task";
   return task ? null : session;
 }

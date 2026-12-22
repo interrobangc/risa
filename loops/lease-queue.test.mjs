@@ -1,10 +1,9 @@
 // The order of `lease.sh`'s queue: a landing's check first, then arrival and expected time.
 // The set-up they share, and its throwaway lease root: test-support/lease-fixture.ts.
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
+import { spawnGroup } from "./test-support/test-temp.mjs";
 import { describe, expect, it } from "vitest";
-import { LEASE_SH } from "./checks/lease.ts";
 import {
   ROOT_VAR,
   PAUSE_VAR,
@@ -143,24 +142,6 @@ describe("waiters take leases in queue order (RISA-1449)", SLOW, () => {
     expect(b.err).not.toContain("Yielding");
     b.child.stdin.end();
     await Promise.all([h.exit, b.exit]);
-  });
-
-  it("keys waiters by seconds and a counter where the time has no nanoseconds", () => {
-    const here = realpathSync(tempDir("lease-order-"));
-    const mark = join(here, "leases", "k", ".waiting", "7");
-    mkdirSync(mark, { recursive: true });
-    const script = [
-      'source "$1"; unset EPOCHREALTIME',
-      'date() { case $1 in +%s%N) echo 1800000000N ;; +%s) echo 1800000000 ;; *) command date "$@" ;; esac; }',
-      'lease_order_key k; printf "order=1800000000000000005\\n" > "$2/name"; lease_order_key k',
-    ].join("\n");
-    const r = runGroup("bash", ["-c", script, "order", LEASE_SH, mark], {
-      env: { ...env, [ROOT_VAR]: join(here, "leases") },
-      encoding: "utf8",
-    });
-    expect(r.stderr).toBe("");
-    expect(r.stdout).toBe("1800000000000000000\n1800000000000000006\n");
-    removeTemp(here);
   });
 });
 

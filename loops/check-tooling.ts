@@ -315,8 +315,8 @@ const CI_WAIT_MIN = 30;
 /** The milliseconds between two beats of the CI wait (ciWaitBeat). */
 const CI_BEAT_MS = 15_000;
 /**
- * One beat of the CI wait in a check (STATE, check-run.sh's state directory), as lease.sh's
- * lease_wait_beat writes a queued take's: "<pid> ci <seconds waited>" to its lease-wait file,
+ * One beat of the CI wait in a check (STATE, check-run.sh's state directory), as
+ * lease.sh's take writes a queued one's: "<pid> ci <seconds waited>" to its lease-wait file,
  * so the wait is neither silence nor budget (RISA-1209, RISA-3066). No state, none.
  */
 function ciWaitBeat(state: string, seconds: number) {

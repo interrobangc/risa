@@ -10,9 +10,8 @@
 //   - envFromPs(line): the NAME=value words of a `ps eww` line. Each value runs to the
 //     next ` NAME=` or the line's end (so a value may hold spaces), and a later word
 //     wins over an earlier one: the environment follows the command's arguments.
-//   - claudeProcesses(table, name): the pids of processTable()'s rows that run claude
-//     (sessions.ts runs) with no claude ancestor: a session, not its subprocesses.
-//   - scanSessions({ machine, repos, … }): one session fact per such process, the
+//   - scanSessions({ machine, repos, … }): one session fact per process of an agent program with
+//     none above it (the providers' topPids): a session, not its subprocesses. The
 //     PRD's shape { pid, startedAt, account, project, name, kind, topic, dir, state,
 //     since, risa } (every field present, null when unknown). Pure over its readers:
 //       account  the name in accountsOf(machine) whose folder (`~/…` against HOME) is
@@ -39,15 +38,8 @@ import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
 import { accountsOf } from "../config/machine.ts";
 import type { Machine, MachineAccount } from "../config/machine.ts";
 import { cwdOf, processOf, processTable } from "../shared/processes.ts";
-import {
-  ancestorClaude,
-  claudeName,
-  isHeadless,
-  isLive,
-  liveState,
-  readRecords,
-  runs,
-} from "../sessions/sessions.ts";
+import { topPids } from "../providers/door.ts";
+import { isHeadless, isLive, liveState, readRecords } from "../sessions/sessions.ts";
 import type { SessionRecord } from "../sessions/sessions.ts";
 
 export type SessionFact = {
@@ -109,19 +101,6 @@ export function envOf(pid: number): Record<string, string> {
   }
 }
 
-/**
- * The pids of the claude processes in TABLE with no claude ancestor, in pid order.
- * NAME is the claude command's name.
- */
-export function claudeProcesses(
-  table: Map<number, { ppid: number; args: string }>,
-  name: string = claudeName(),
-) {
-  return [...table.keys()]
-    .filter((pid) => runs(table.get(pid)?.args ?? "", name) && ancestorClaude(pid, table, name) === null)
-    .sort((a, b) => a - b);
-}
-
 /** P with its symlinks resolved when it exists, else made absolute. */
 const real = (p: string) => {
   try {
@@ -158,7 +137,7 @@ export function scanSessions({
   proc = processOf,
   now = Date.now(),
   home = homedir(),
-  claude = claudeName(),
+  own = process.env,
 }: {
   machine: Machine | null;
   repos: Record<string, string> | Map<string, string>;
@@ -170,13 +149,14 @@ export function scanSessions({
   proc?: (pid: number, now: number) => { startedMs: number } | null;
   now?: number;
   home?: string;
-  claude?: string;
+  /** This process's environment: where the program's command is looked up. */
+  own?: NodeJS.ProcessEnv;
 }): SessionFact[] {
   const accounts = accountsOf(machine);
   const projects = [...(repos instanceof Map ? repos.entries() : Object.entries(repos ?? {}))].map(
     ([project, main]) => ({ project, sessions: join(main, ".loops", ".sessions") }),
   );
-  const pids = claudeProcesses(table, claude);
+  const pids = topPids(table, own);
   const all = pids.length
     ? projects.flatMap(({ project, sessions }) =>
         records(sessions).map(({ name, record }) => ({ project, sessions, name, record })),

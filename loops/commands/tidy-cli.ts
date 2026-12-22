@@ -30,7 +30,7 @@
 // (an ended job older than its state's keep is safe: done 1 day; failed, stopped
 // and lost 3; this sets one for all; jobs/prune.ts). The landed topics come from landing/landed.ts and
 // landing/finish.ts (landedTopics, landedWithCode), the live claudes from `ps` and
-// each process's cwd (sessions.ts liveIn), the dispatcher from its lock; under
+// each process's cwd (the providers' sessionPids), the dispatcher from its lock; under
 // `inbox.planning`, the branches whose tree still carries plans/ files
 // (collectPlanningLeaks). The asks folder (RISA_ASKS_DIR, else the main checkout's
 // .loops/.asks) is sorted by clearableAsks, which reads no hub. The release folders
@@ -50,6 +50,7 @@ import {
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { oursIn, sessionPids } from "../providers/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { sweepMain } from "../sessions/tabs.ts";
 import { quarantineLines } from "../../ci/ci-lists.mjs";
@@ -59,10 +60,7 @@ import { landedWithCode } from "../landing/finish.ts";
 import { landedTopics } from "../landing/landed.ts";
 import { type CwdsRead, cwdsOf, processTable, unreadName } from "../shared/processes.ts";
 import {
-  claudeName,
-  claudePids,
   isHeadless,
-  liveIn,
   liveState,
   passProbe,
   isSessionName,
@@ -100,6 +98,7 @@ import { loadMachineConfig } from "../config/machine.ts";
 import { pinIn } from "../landing/pin.ts";
 import { jobToolOf, where } from "../dispatch/autostart.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
+import { kindOfName, topicOfName } from "../roles/door.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -415,11 +414,11 @@ export function worktreeFacts({
     // A store topic's planner checkout, detached at the trunk (RISA-1280): its plan copy's
     // state (`plans status`'s first line: saved, unsaved: <kinds>; a new store topic with no
     // files yet reads saved), null when unread.
-    const detached = !w.branch && w.name.startsWith("plan-");
+    const plan = w.branch ? null : topicOfName(w.name, "plan");
     return {
       name: w.name,
       branch: w.branch,
-      ...(detached ? { detached, plans: planStatus(w.name.slice("plan-".length), dir) } : {}),
+      ...(plan ? { detached: true, plans: planStatus(plan, dir) } : {}),
       merged: !!w.merged,
       landed: !!t && landedTips.has(t),
       level: !!t && inTrunk(t),
@@ -918,7 +917,6 @@ export function collectTidyFacts({
   base = collectFacts({ main, env, now }),
   table = undefined,
   readCwds = cwdsOf,
-  claude = undefined,
 }: {
   main?: string;
   env?: NodeJS.ProcessEnv;
@@ -928,7 +926,6 @@ export function collectTidyFacts({
   base?: ReturnType<typeof collectFacts>;
   table?: Map<number, { ppid: number; args: string }>;
   readCwds?: CwdsRead;
-  claude?: string;
 } = {}) {
   const loops = join(main, ".loops");
   let procs: Map<number, { ppid: number; args: string }> | null = table ?? null;
@@ -938,11 +935,10 @@ export function collectTidyFacts({
     } catch {
       procs = null;
     }
-  const name = claude ?? claudeName();
   // The claudes' folders: from the lsof sweep above, then one more read for those it left out
   // (one started since, one it couldn't read, or all of them when it failed).
   const folders: Map<number, string | null> = new Map(processCwds(lsof)?.map((c) => [c.pid, c.cwd]));
-  const missed = procs ? claudePids(procs, name).filter((pid) => !folders.has(pid)) : [];
+  const missed = procs ? sessionPids(procs, env).filter((pid) => !folders.has(pid)) : [];
   const claudeCwds = missed.length ? readCwds(missed) : new Map<number, string | null>();
   for (const [pid, cwd] of claudeCwds) folders.set(pid, cwd);
   const { worktrees, cwds } = worktreeFacts({ main, base, env, lsof, claudes: claudeCwds, outstanding });
@@ -969,8 +965,10 @@ export function collectTidyFacts({
     now,
   );
   const sessions = records.map(({ name, record }: ReturnType<typeof readRecords>[number]) => {
-    const m = /^(prd|plan|hotfix)-(.+)$/.exec(name);
-    const worktree = m ? (m[1] === "prd" ? m[2] : `${m[1]}-${m[2]}`) : null;
+    // An orchestrator's worktree is its topic's, a planner's and a hotfix's their session's name.
+    const kind = kindOfName(name);
+    const worktree =
+      kind === "prd" ? topicOfName(name, kind) : kind === "plan" || kind === "hotfix" ? name : null;
     const w = worktree ? byName.get(worktree) : undefined;
     const path = join(sessionsDir, `${name}.json`);
     const state = liveState(record, { now, probe }).state;
@@ -1122,6 +1120,7 @@ export function collectTidyFacts({
       const c = folders.get(pid);
       return c ? realOf(c) : null;
     };
+    const folderOf: CwdsRead = (pids) => new Map(pids.map((pid) => [pid, cwdFor(pid)]));
     for (const w of worktrees) {
       const topic = kinds.nameOf(w.branch, "prd") ?? kinds.sliceOf(w.branch)?.topic;
       if (!topic) continue;
@@ -1131,7 +1130,7 @@ export function collectTidyFacts({
       } catch {
         continue;
       }
-      for (const pid of liveIn(dir, { table: procs, cwdOf: cwdFor, claude: name }))
+      for (const pid of oursIn(dir, { table: procs, env, read: folderOf }).live)
         claudes.push({ topic, pid, worktree: w.name });
     }
   }

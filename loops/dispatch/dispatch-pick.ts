@@ -131,6 +131,7 @@ import type { JobRecord } from "../jobs/door.ts";
 import type { UrgentItem } from "./urgent-hotfix.ts";
 import type { WaveGo } from "./wave-min.ts";
 import { ROTATING_GRACE_MS } from "../sessions/sessions.ts";
+import { kindOfName, topicOfName } from "../roles/door.ts";
 
 export { ROTATING_GRACE_MS, URGENT_TOPIC };
 
@@ -310,7 +311,7 @@ export function worktreeKind(branch: string): { kind: "prd" | "plan"; topic: str
  */
 export function worktreeOf(w: PickWorktree): { kind: "prd" | "plan"; topic: string } | null {
   if (!w.detached) return worktreeKind(w.branch);
-  const topic = w.name.startsWith("plan-") ? w.name.slice(5) : "";
+  const topic = topicOfName(w.name, "plan");
   return topic && !topic.includes("/") ? { kind: "plan" as const, topic } : null;
 }
 
@@ -565,7 +566,7 @@ export function selfEndMemory(ends: Record<string, SelfEnd> = {}, facts: PickFac
   const waited = facts.waited ?? {};
   const out: Record<string, SelfEnd> = {};
   for (const s of facts.sessions ?? []) {
-    if (!s.selfEnded || !s.name.startsWith("prd-")) continue;
+    if (!s.selfEnded || kindOfName(s.name) !== "prd") continue;
     const topic = s.name.slice(4);
     const row = rows.find((r) => r.topic === topic);
     if (!row?.flags?.includes("standing")) continue;

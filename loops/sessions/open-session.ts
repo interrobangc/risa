@@ -105,13 +105,13 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { scriptLoops } from "./release-script.ts";
 import { isCodex, isHeadless } from "./headless.ts";
-import { agentFor, agentRoleOfKind } from "./agent-cli.ts";
+import { agentFor } from "./agent-cli.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { CAPTAIN_SESSION, pickCaptain } from "./captain.ts";
 import { plannerModelFor } from "./planner-model.ts";
 import { orchestratorModel } from "../dispatch/lander-model.ts";
 import "../config/config-or-exit.ts";
-import { describe } from "../roles/door.ts";
+import { countsAs, describe, topicOfName } from "../roles/door.ts";
 import { readBacklog } from "../../backlog/door.ts";
 import { pendingPid, readRecord, recordLive } from "./sessions.ts";
 import { runThrough } from "./rotate-facts.ts";
@@ -136,14 +136,13 @@ import {
   folderTrusted,
   hasConversation,
   projectFolder,
-  roleOfKind,
 } from "../config/host.ts";
 
 export { projectFolder };
 
 /** The environment the claude of a session of KIND in MAIN's repo runs with (its config folder). */
 const claudeEnvOf = (kind: string, main: string | null) =>
-  claudeEnv(process.env, claudeChoiceFor({ main, role: roleOfKind(kind) }));
+  claudeEnv(process.env, claudeChoiceFor({ main, role: countsAs(kind).project }));
 
 // Whether a plan's _Status_ records run-through: rotate-facts.ts's, light for rotate-into.sh (RISA-3719).
 export { runThrough };
@@ -437,11 +436,14 @@ export function chooseMainCommand({
     };
   const tender = kind === "tender";
   const coordinator = kind === COORDINATOR;
-  const model = describe(kind, {
+  const gets = describe(kind, {
     when: "reopen",
+    tools: tenderTools,
     configured: tender ? env.RISA_TENDER_MODEL : null,
     recorded: { provider: CLAUDE, model: record.model },
-  }).model.claude;
+  });
+  const model = gets.model.claude;
+  const only = gets.tools.claude?.only;
   const captained = kind === "backlog" && name === CAPTAIN_SESSION;
   const remote = tender
     ? TENDER
@@ -461,7 +463,7 @@ export function chooseMainCommand({
     headless: true as const,
     command:
       `cd ${sh(main)} && ${sh(wrapper)} ${sh(name)} --kind ${kind}${managed ? " --managed" : ""}${tender || coordinator ? " --alone start" : ""} --headless -- ` +
-      `${model ? `--model ${sh(model)} ` : ""}--permission-mode ${sh(permissionMode)} ${tender && tenderTools ? `--tools ${sh(tenderTools)} ` : ""}--remote-control ${sh(remote)} "$(${captained ? `RISA_CAPTAIN=${sh(remote)} ` : ""}${sh(join(scriptLoops(wrapper), "prompt.sh"))} ${role})"`,
+      `${model ? `--model ${sh(model)} ` : ""}--permission-mode ${sh(permissionMode)} ${only ? `--tools ${sh(only.join(","))} ` : ""}--remote-control ${sh(remote)} "$(${captained ? `RISA_CAPTAIN=${sh(remote)} ` : ""}${sh(join(scriptLoops(wrapper), "prompt.sh"))} ${role})"`,
   };
 }
 
@@ -562,7 +564,7 @@ export function orchestratorModelFor(
     env?: NodeJS.ProcessEnv;
   } = {},
 ) {
-  if (record?.landerBack != null) return orchestratorModel({ record });
+  if (record?.landerBack != null) return orchestratorModel({ when: "reopen", record });
   const cfg = config === undefined ? configOrNull(main, env) : config;
   let mach = machine;
   if (mach === undefined)
@@ -574,7 +576,7 @@ export function orchestratorModelFor(
       );
       mach = null;
     }
-  if (!cfg?.lander?.model && !landerModelOf(mach)) return orchestratorModel({ record });
+  if (!cfg?.lander?.model && !landerModelOf(mach)) return orchestratorModel({ when: "reopen", record });
   let row = null;
   try {
     if (cfg) row = readRow(topic, main, { config: cfg, env });
@@ -584,7 +586,7 @@ export function orchestratorModelFor(
     );
     row = null;
   }
-  return orchestratorModel({ row, config: cfg, machine: mach, record });
+  return orchestratorModel({ when: "reopen", row, config: cfg, machine: mach, record });
 }
 
 /** The main checkout of DIR's repository: its first worktree. */
@@ -646,7 +648,7 @@ function headlessFacts(
 export function sessionBranch(dir: string, branch: string) {
   if (branch) return branch;
   const name = basename(dir);
-  const topic = basename(dirname(dir)) === ".loops" && name.startsWith("plan-") ? name.slice(5) : "";
+  const topic = basename(dirname(dir)) === ".loops" ? topicOfName(name, "plan") : null;
   return topic ? branchKinds().branch("plan", topic) : "";
 }
 
@@ -654,7 +656,7 @@ export function sessionBranch(dir: string, branch: string) {
 const codexModelOf = (kind: string, machine: Machine | null, recorded: string | undefined) =>
   describe(kind, {
     when: "reopen",
-    machine: agentFor(agentRoleOfKind(kind), machine),
+    machine: agentFor(countsAs(kind).machine, machine),
     recorded: { provider: CODEX, model: recorded },
   }).model.codex;
 

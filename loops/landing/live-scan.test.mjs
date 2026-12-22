@@ -1,14 +1,14 @@
-// liveScan, liveIn and cwdsOf on a stub lsof, and what finish and tidy keep when it can't read a
+// The providers' oursIn and cwdsOf on a stub lsof, and what finish and tidy keep when it can't read a
 // claude's folder (RISA-4588). Nothing here reads a real session.
 import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { processCwds, worktreeFacts } from "../commands/tidy-cli.ts";
-import { finishDecision, gatherFinish } from "../landing/finish.ts";
+import { finishDecision, gatherFinish } from "./finish.ts";
 import { gitInit } from "../test-support/git-init.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { cwdsOf } from "../shared/processes.ts";
-import { liveIn, liveScan } from "./sessions.ts";
+import { oursIn } from "../providers/door.ts";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -35,19 +35,19 @@ const says = (cwds) =>
     .join("\n");
 
 describe("one lsof for every claude", () => {
-  it("liveIn over three claudes starts one, and none starts none", () => {
+  it("oursIn over three claudes starts one, and none starts none", () => {
     const calls = stubLsof(says({ [A]: "/r/.loops/t", [B]: "/r/.loops/t/web", [C]: "/r/.loops/t-2" }));
-    expect(liveIn("/r/.loops/t", { table: claudes(A, B, C), claude: "claude" })).toEqual([A, B]);
+    expect(oursIn("/r/.loops/t", { table: claudes(A, B, C), env: {} }).live).toEqual([A, B]);
     expect(calls()).toHaveLength(1);
     expect(calls()[0]).toContain(`-p ${A},${B},${C} `);
     // lsof with an empty -p lists every process.
-    expect(liveIn("/r/.loops/t", { table: new Map(), claude: "claude" })).toEqual([]);
+    expect(oursIn("/r/.loops/t", { table: new Map(), env: {} }).live).toEqual([]);
     expect(calls()).toHaveLength(1);
   });
 
   it("keeps what an exit 1 printed: a gone pid is left out, a live one it omits is unread", () => {
     stubLsof(`${says({ [A]: "/r/.loops/t" })}\nexit 1`);
-    expect(liveScan("/r/.loops/t", { table: claudes(A, B, process.pid), claude: "claude" })).toEqual(
+    expect(oursIn("/r/.loops/t", { table: claudes(A, B, process.pid), env: {} })).toEqual(
       // Linux reads this process's folder from /proc, without lsof.
       { live: [A], unread: process.platform === "linux" ? [] : [process.pid] },
     );
@@ -70,11 +70,15 @@ describe("a claude whose folder can't be read", () => {
       finishDecision({
         ...gatherFinish("sample", {
           main,
-          env: { ...process.env, TRUNK: "main", RISA_SESSIONS_DIR: join(main, ".loops/.sessions") },
+          env: {
+            ...process.env,
+            TRUNK: "main",
+            RISA_SESSIONS_DIR: join(main, ".loops/.sessions"),
+            RISA_CLAUDE_BIN: "",
+          },
           rows: [],
           items: () => [],
           table: claudes(process.pid),
-          claude: "claude",
           journal: /** @type {any} */ ({ list: () => [] }),
           cwds,
         }),

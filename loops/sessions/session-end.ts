@@ -18,20 +18,13 @@
 // right before it: sessions.ts target (the pid is the session's claude), sessions.ts live.
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { oursAbove } from "../providers/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { processTable } from "../shared/processes.ts";
-import {
-  ancestorClaude,
-  callerRecord,
-  claudeName,
-  defaultDir,
-  isHeadless,
-  liveRecord,
-  readRecord,
-  writeRecord,
-} from "./sessions.ts";
+import { callerRecord, defaultDir, isHeadless, liveRecord, readRecord, writeRecord } from "./sessions.ts";
 import type { SessionRecord } from "./sessions.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
+import { topicOfName } from "../roles/door.ts";
 
 type Facts = { found: string; name: string; pid: number | null; headless: boolean };
 
@@ -55,7 +48,8 @@ function quiet<T>(fn: () => T): T | null {
  * backlog_run would give it, in a process of its own: one that fails or exits costs the ids alone.
  */
 async function endItems(main: string, name: string): Promise<string> {
-  if (!name.startsWith("prd-")) return "";
+  const topic = topicOfName(name, "prd");
+  if (!topic) return "";
   try {
     const { backlogConfig } = await import("../commands/backlog-config.ts");
     const env = { ...process.env };
@@ -73,7 +67,7 @@ async function endItems(main: string, name: string): Promise<string> {
       maxBuffer: 64 * 1024 * 1024,
     });
     if (r.status !== 0) return "";
-    const row = JSON.parse(r.stdout).find((x: { topic?: string }) => x.topic === name.slice("prd-".length));
+    const row = JSON.parse(r.stdout).find((x: { topic?: string }) => x.topic === topic);
     return Array.isArray(row?.waitingIds) ? JSON.stringify(row.waitingIds) : "";
   } catch {
     // fallback: no ids read, so the mark goes without them (the dispatcher takes its own look)
@@ -96,7 +90,7 @@ async function named(main: string, name: string, twins: boolean): Promise<Facts>
   const record = quiet(() => readRecord(dir, name));
   if (!record) return { found: "", name, pid: null, headless: false };
   if (!twins) {
-    const own = quiet(() => ancestorClaude(process.pid, processTable(), claudeName()));
+    const own = quiet(() => oursAbove(process.pid, processTable()));
     if (own && own === record.pid) await markSelf(main, dir, name);
   }
   return { found: "1", name, pid: null, headless: isHeadless(record) };
@@ -112,7 +106,7 @@ async function own(main: string, session: string): Promise<Facts> {
   }
   let pid: number | null = null;
   try {
-    pid = ancestorClaude(process.pid, processTable(), claudeName());
+    pid = oursAbove(process.pid, processTable());
   } catch (e) {
     console.error(e instanceof Error ? e.message : String(e));
   }

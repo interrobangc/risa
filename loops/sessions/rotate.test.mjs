@@ -20,7 +20,8 @@ import {
   handOverGo,
   standingClose,
 } from "./rotate.ts";
-import { ancestorClaude, claudeSessionId, namedTarget, resumedRecord } from "./sessions.ts";
+import { oursAbove } from "../providers/door.ts";
+import { claudeSessionId, namedTarget, resumedRecord } from "./sessions.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { readGoes, spendGo, writeGo } from "../dispatch/wave-min.ts";
 import { pick } from "../dispatch/dispatch-pick.ts";
@@ -656,11 +657,11 @@ describe("which claude rotate ends (RISA-4268, RISA-4366)", () => {
       [100, { ppid: 50, args: "/Users/x/.local/share/claude/versions/2.1.90 --resume 0d5c.jsonl" }],
       [50, { ppid: 1, args: "/Users/x/.local/share/claude/versions/2.1.90 daemon run" }],
     ]);
-    expect(ancestorClaude(300, table, "claude", { background: true })).toBe(100);
+    expect(oursAbove(300, table, { env: {}, background: true })).toBe(100);
     // A walk whose answer is signalled never takes it (RISA-4249).
-    expect(ancestorClaude(300, table, "claude")).toBeNull();
+    expect(oursAbove(300, table, { env: {} })).toBeNull();
     table.set(200, { ppid: 50, args: "/bin/zsh -c risa rotate --self" });
-    expect(ancestorClaude(300, table, "claude", { background: true })).toBeNull();
+    expect(oursAbove(300, table, { env: {}, background: true })).toBeNull();
   });
 });
 

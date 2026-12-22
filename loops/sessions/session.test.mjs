@@ -146,6 +146,25 @@ describe("session.sh by a relative path with CDPATH set (RISA-1052)", () => {
   });
 });
 
+describe("the topic in a session's record (RISA-4803)", () => {
+  it.each([
+    ["plan-quay", "quay"],
+    ["hotfix-quay", "quay"],
+    ["slice-quay-2", "quay"],
+    ["backlog-quay", undefined],
+    ["side-quay", undefined],
+  ])("%s works on %s: a label or a job named as a topic is not that topic's session", (name, topic) => {
+    const r = runGroup("bash", [join(tool, "loops/sessions/session.sh"), name, "--", "a prompt"], {
+      cwd: project,
+      encoding: "utf8",
+      env,
+    });
+    expect(r.status, r.stderr).toBe(0);
+    const rec = JSON.parse(readFileSync(join(project, ".loops/.sessions", `${name}.json`), "utf8"));
+    expect(rec.topic || undefined).toBe(topic);
+  });
+});
+
 describe("session.sh's first record (RISA-1064)", () => {
   it("a user-started hotfix carries the persona its display name wears when stepped off its hash; one on its hash keeps none", () => {
     const name = "hotfix-harbor-docks";
@@ -646,7 +665,7 @@ describe("session.sh's trust and allow list (RISA-2675, RISA-2678)", () => {
       /startIn\(start, dir, "sessions\/session\.sh", \[\.\.\.sessionArgs, "--remote-control", "inbox"/,
     );
     expect(read("sessions/session.sh")).toMatch(
-      /--claude-session "\$host_kind" "\$\{main:-\$\(pwd -P\)\}" "\$name" "\$\(pwd -P\)"/,
+      /--claude-session "\$kind" "\$\{main:-\$\(pwd -P\)\}" "\$name" "\$\(pwd -P\)"/,
     );
   });
 });

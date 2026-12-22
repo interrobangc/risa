@@ -66,7 +66,7 @@
 // tool) without it. No other session reads it. Set any of these keys only once every
 // project on the machine pins a release that reads it, as an older one refuses the unknown key.
 // `agents` (optional, top level): `{ "<role>": { "cli": "claude" | "codex", "model": "<name>", "effort": "<effort>" } }`,
-// the CLI and model a role (AGENT_ROLES: the one-shots skeptic, review, planner, the slice builder, and the
+// the CLI and model a role (loops/roles/names.json `agents`: the one-shots skeptic, review, planner, the slice builder, and the
 // orchestrator and topic planner sessions, which then run headless) runs on; a `codex`
 // entry needs a model, and may name its reasoning effort (CODEX_EFFORTS; medium without it;
 // RISA-4428). sessions/agent-cli.ts's agentFor reads it; a role it doesn't name runs on
@@ -129,6 +129,7 @@ import {
 } from "./config.ts";
 import { SETTING_GROUPS } from "./settings.ts";
 import { FLAVORS } from "../prompts/flavor.ts";
+import { namesOf } from "./names.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -192,8 +193,8 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
 const absPath = (v: unknown): boolean => typeof v === "string" && isAbsolute(v) && !/[\n\r\t]/.test(v);
 const ROLE = /^[a-z][a-z0-9-]*$/;
 
-/** The kinds `headless` may list: planners, orchestrators, slices and side agents (headless.ts HEADLESS_KINDS). */
-const HEADLESS_KINDS = ["plan", "prd", "slice", "side"] as const;
+/** The kinds `headless` may list: planners, orchestrators, slices and side agents (loops/roles/names.json). */
+const HEADLESS_KINDS = namesOf("headless");
 
 /** The highest machine-wide lane cap `lanes` may set. */
 export const MAX_LANES = 12;
@@ -306,21 +307,12 @@ const MODEL_NAME = /^[A-Za-z0-9._:-]+$/;
 /** A tool list: comma-separated Claude Code tool names (`Bash,Read,Grep`). */
 const TOOL_LIST = /^[A-Za-z0-9_]+(,[A-Za-z0-9_]+)*$/;
 
-/** The roles `agents` may name: here so this context imports nothing from sessions. */
-/** `planner` is the one-shot planner job; `topic-planner` the topic planner session (kind `plan`). */
-export const AGENT_ROLES = [
-  "skeptic",
-  "review",
-  "planner",
-  "slice",
-  "orchestrator",
-  "topic-planner",
-] as const;
+/** The roles `agents` may name. */
+const AGENT_ROLES = namesOf("agents");
 const AGENT_CLIS = ["claude", "codex"] as const;
 /** The reasoning efforts a Codex role may name: those its models take. */
 export const CODEX_EFFORTS = ["low", "medium", "high", "xhigh", "max", "ultra"] as const;
 
-export type AgentRole = (typeof AGENT_ROLES)[number];
 export type AgentCli = (typeof AGENT_CLIS)[number];
 export type CodexEffort = (typeof CODEX_EFFORTS)[number];
 
@@ -331,7 +323,7 @@ function agentsProblems(v: unknown): string[] {
   const problems: string[] = [];
   for (const [role, a] of Object.entries(v)) {
     const at = `agents.${role}`;
-    if (!(AGENT_ROLES as readonly string[]).includes(role)) {
+    if (!AGENT_ROLES.includes(role)) {
       problems.push(`${at}: unknown role (one of ${AGENT_ROLES.join(", ")})`);
       continue;
     }
@@ -480,10 +472,7 @@ export function machineProblems(top: unknown): string[] {
   if ("builder" in top) problems.push(...builderProblems(top.builder));
   if (
     "headless" in top &&
-    !(
-      Array.isArray(top.headless) &&
-      top.headless.every((k) => (HEADLESS_KINDS as readonly unknown[]).includes(k))
-    )
+    !(Array.isArray(top.headless) && top.headless.every((k) => HEADLESS_KINDS.includes(k)))
   )
     problems.push(
       `headless: must be a list of ${HEADLESS_KINDS.slice(0, -1).join(", ")} and ${HEADLESS_KINDS.at(-1)} (the kinds started headless)`,
@@ -535,32 +524,13 @@ export type MachineRepo = {
   claudeConfigDir?: string | Record<string, string>;
 };
 export type MachineAccount = { name: string; dir: string };
-export type HeadlessKind = (typeof HEADLESS_KINDS)[number];
 
-/**
- * Every kind Risa opens, each run headless (session.sh's kinds, and the dispatcher's push helper
- * under its own kind, `helper`); the one list, which headless.ts reads as its HEADLESS_KINDS. The
- * `headless` key is ignored.
- */
-export const ALL_HEADLESS_KINDS = [
-  "backlog",
-  "inbox",
-  "coordinator",
-  "tender",
-  "recovery",
-  "hotfix",
-  "plan",
-  "prd",
-  "slice",
-  "side",
-  "helper",
-] as const;
 export type Machine = {
   repos: MachineRepo[];
   path: string;
   flavor?: string;
   accounts?: MachineAccount[];
-  headless?: HeadlessKind[];
+  headless?: string[];
   lanes?: number;
   tags?: string[];
   hub?: { url: string };
@@ -569,7 +539,7 @@ export type Machine = {
   accountMode?: "balanced" | "machine-locked";
   install?: string[];
   sessions?: { permissionMode?: string; inboxModel?: string; landerModel?: string; tenderTools?: string };
-  agents?: Partial<Record<AgentRole, { cli: AgentCli; model?: string; effort?: CodexEffort }>>;
+  agents?: Partial<Record<string, { cli: AgentCli; model?: string; effort?: CodexEffort }>>;
   codexReview?: Partial<Record<CodexReviewType, boolean>>;
   builder?: { default?: boolean };
   /** The settings areas declare (settings.ts), by area; setting.ts reads one. */
@@ -637,10 +607,10 @@ export function accountModeOf(machine: Machine | null): "balanced" | "machine-lo
 export const accountsOf = (machine: Machine | null): MachineAccount[] => machine?.accounts ?? [];
 
 /**
- * The kinds the dispatcher starts headless: every kind, whatever the machine says (`headless` is
- * accepted and ignored).
+ * The kinds that start headless: every session kind Risa opens (loops/roles/names.json), whatever the
+ * machine says (`headless` is accepted and ignored).
  */
-export const headlessKinds = (_machine?: Machine | null): string[] => [...ALL_HEADLESS_KINDS];
+export const headlessKinds = (_machine?: Machine | null): string[] => [...namesOf("kinds")];
 
 /**
  * The machine-wide cap on running orchestrator lanes (`lanes`); null without one: no cap.

@@ -4,13 +4,14 @@
 // purpose: open-session.ts and rotate.ts re-export runThrough and briefProblem from here.
 //
 // CLI:
-//   node rotate-facts.ts facts <name> <old pid> <kind> [--plan <file>] [--brief <file>]
-//                        [--planner <topic> <main checkout>]
-//       prints shell assignments for rotate-into.sh's eval: rec_found (1 when NAME has a
+//   node rotate-facts.ts facts <main checkout> <.loops folder> <rotate-into.sh's arguments…>
+//       prints shell assignments for rotate-into.sh's eval: kind, topic and slice_n (what the
+//       session's name says), hands_off (how that kind hands off, roles/door.ts; empty: it doesn't,
+//       or no kind has such a name, and nothing else is read); rec_found (1 when NAME has a
 //       record) and rec_<field> for auto kind role managed headless pid ended dir model
 //       remote cli (a field absent: empty); live_pid (the live session's pid, sessions.ts
-//       live's: read only when the script asks for it, else empty); plan_auto (1 when
-//       --plan's _Status_ says run-through); brief_why (why --brief can't lead a prompt);
+//       live's: read only when the script asks for it, else empty); plan_auto (1 when an
+//       orchestrator's plan's _Status_ says run-through); brief_why (why --brief can't lead a prompt);
 //       model (what an orchestrator, a planner or a backlog session goes on with, on the
 //       record's CLI: roles/door.ts; empty: that CLI's own default).
 //   node rotate-facts.ts start <cwd> <rotate-into.sh's arguments…>
@@ -37,6 +38,7 @@ import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { defaultDir, isHeadless, liveState, readRecord, recordLive } from "./sessions.ts";
 import type { SessionRecord } from "./sessions.ts";
+import { countsAs, describe, readName } from "../roles/door.ts";
 
 /** Whether a plan's _Status_ records the run-through landing mode. */
 export function runThrough(planText: string) {
@@ -144,16 +146,27 @@ const quoted = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 /** Shell assignments for an eval, one a line. */
 const assignments = (vars: [string, string][]) => vars.map(([k, v]) => `${k}=${quoted(v)}`).join("\n");
 
-/** What `facts` prints for NAME, KIND, its old pid OLD: the assignments the header lists. */
-async function factsText(
-  name: string,
-  old: string,
-  kind: string,
-  { plan, brief, planner }: { plan?: string; brief?: string; planner?: [topic: string, main: string] },
-) {
+/** What `facts` prints for rotate-into.sh's ARGS in MAIN, whose .loops folder is LOOPS: the assignments the header lists. */
+async function factsText(main: string, loops: string, args: readonly string[]) {
+  const [name = "", old = "", ...opts] = args;
+  const { kind = "", topic, n } = readName(name) ?? {};
+  const handsOff = kind ? describe(kind, { when: "rotate" }).handsOff : null;
+  const named: [string, string][] = [
+    ["kind", kind],
+    ["topic", topic ?? ""],
+    ["slice_n", String(n ?? "")],
+    ["hands_off", handsOff ?? ""],
+  ];
+  if (!handsOff) return assignments(named);
+  let brief: string | undefined;
+  // Every option but --no-brief takes a value.
+  for (let i = 0; i < opts.length; i += opts[i] === "--no-brief" ? 1 : 2)
+    if (opts[i] === "--brief") brief = opts[i + 1];
+  const plan = handsOff === "status" ? join(loops, topic ?? "", "plans", `${topic}-plan.md`) : undefined;
+  const planner: [string, string] | undefined = handsOff === "plan" ? [topic ?? "", main] : undefined;
   const dir = defaultDir();
   const record = readRecord(dir, name) as Record<string, unknown> | null;
-  const out: [string, string][] = [["rec_found", record ? "1" : ""]];
+  const out: [string, string][] = [...named, ["rec_found", record ? "1" : ""]];
   for (const k of FACT_FIELDS) out.push([`rec_${k}`, fieldText(record, k)]);
   let live = "";
   if (needsLive(record, old, kind)) {
@@ -197,20 +210,15 @@ async function modelText(
     }
   if (codex)
     try {
-      const { agentFor, agentRoleOfKind } = await import("./agent-cli.ts");
+      const { agentFor } = await import("./agent-cli.ts");
       const { loadMachineConfig } = await import("../config/machine.ts");
-      machine = agentFor(agentRoleOfKind(kind), loadMachineConfig());
+      machine = agentFor(countsAs(kind).machine, loadMachineConfig());
     } catch (e) {
       console.error(`rotate: the Codex model didn't read: ${e instanceof Error ? e.message : String(e)}`);
     }
-  const { describe } = await import("../roles/door.ts");
   const facts = { when: "rotate" as const, flags, recorded: { provider, model: recorded } as const, machine };
   return describe(kind, facts).model[provider] ?? "";
 }
-
-/** NAME's kind as rotate-into.sh tells it. */
-const kindOfName = (name: string) =>
-  name === "inbox" ? "inbox" : (/^(slice|plan|prd)-/.exec(name)?.[1] ?? "backlog");
 
 /**
  * What `start` prints: lib.sh read_ahead's assignments for CWD, then the facts of rotate-into.sh's
@@ -234,18 +242,7 @@ async function startText(cwd: string, args: string[]) {
     const dump = dumpText(loadConfig());
     if (readFileSync(file, "utf8") === text)
       out.push(["ahead_config_at", file], ["ahead_config_text", text], ["ahead_config", dump]);
-    const [name = "", old = "", ...opts] = args;
-    const kind = kindOfName(name);
-    const topic = name.replace(/^(plan|prd)-/, "");
-    let brief: string | undefined;
-    // Every option but --no-brief takes a value.
-    for (let i = 0; i < opts.length; i += opts[i] === "--no-brief" ? 1 : 2)
-      if (opts[i] === "--brief") brief = opts[i + 1];
-    const facts = await factsText(name, old, kind, {
-      brief,
-      plan: kind === "prd" ? `${repo.loops}/${topic}/plans/${topic}-plan.md` : undefined,
-      planner: kind === "plan" ? [topic, repo.main] : undefined,
-    });
+    const facts = await factsText(repo.main, repo.loops, args);
     out.push(["ahead_facts_at", `${repo.main}\n${defaultDir()}`], ["ahead_facts", facts]);
   } catch {
     // fallback: what was read stands; lib.sh's or the script's own start of the rest names the fault
@@ -369,20 +366,9 @@ if (isMain(import.meta.url)) {
     const out = await waitHandoff(defaultDir(), name, Number(rest[0]), Number(rest[1]) || 0);
     if (out.why) console.log(out.why);
     process.exit(out.state === "started" ? 0 : out.state === "refused" ? 1 : 2);
-  } else if (cmd === "facts" && name && rest.length >= 2) {
-    const [old, kind, ...opts] = rest;
-    const opt = (f: string) => {
-      const i = opts.indexOf(f);
-      return i < 0 ? undefined : opts[i + 1];
-    };
-    const p = opts.indexOf("--planner");
-    console.log(
-      await factsText(name, old, kind, {
-        plan: opt("--plan"),
-        brief: opt("--brief"),
-        planner: p < 0 ? undefined : [opts[p + 1] ?? "", opts[p + 2] ?? ""],
-      }),
-    );
+  } else if (cmd === "facts" && name && rest.length >= 3) {
+    const [loops = "", ...args] = rest;
+    console.log(await factsText(name, loops, args));
   } else if (cmd === "start" && name) {
     console.log(await startText(name, rest));
   } else if (cmd === "rotation") {
@@ -413,7 +399,7 @@ if (isMain(import.meta.url)) {
     }
   } else {
     console.error(
-      "usage: rotate-facts.ts facts <name> <old pid> <kind> [--plan <file>] [--brief <file>] [--planner <topic> <main>] | start <cwd> <args…> | ended-wait <name> <secs> | after-end <name> <old pid> <secs> | rotation <topic> <plan> <name> <project> <dir|-> [<n>...]",
+      "usage: rotate-facts.ts facts <main> <loops> <args…> | start <cwd> <args…> | ended-wait <name> <secs> | after-end <name> <old pid> <secs> | rotation <topic> <plan> <name> <project> <dir|-> [<n>...]",
     );
     process.exit(2);
   }

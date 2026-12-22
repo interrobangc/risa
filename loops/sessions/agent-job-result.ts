@@ -2,7 +2,7 @@
 // what writes that file from inside the side session. agent-job.ts, which runs the session, reads it.
 //
 //   node agent-job-result.ts stop-hook
-//       the side session's Stop hook (host.ts sessionSettings adds it for the kind side):
+//       the side session's Stop hook (session-settings.ts adds it for the kind side):
 //       writes `result.json` ({ at, text }, atomically) in the job's folder when
 //       RISA_SESSION_NAME is that job's session and the turn's message opens with
 //       `Job result: <id>` alone on its first line; else nothing. Never fails the hook.

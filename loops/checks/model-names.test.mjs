@@ -13,7 +13,13 @@ describe("modelNames", () => {
       '["--model", "haiku"]',
     ])
       expect(modelNames(at, line), line).toHaveLength(1);
-    for (const line of ["model=opus", '  echo "session.sh prd-x -- --model opus"', "code_model=fable"])
+    for (const line of [
+      "model=opus",
+      '  echo "session.sh prd-x -- --model opus"',
+      "code_model=fable",
+      "MODEL=opus",
+      'args+=(--model "${model:-opus}")',
+    ])
       expect(modelNames("loops/commands/planted.sh", line), line).toHaveLength(1);
   });
 

@@ -7,18 +7,30 @@ import { createRequire } from "node:module";
 export { Refusal } from "./adapter.ts";
 export type {
   Adapter,
-  AgentRow,
   Capabilities,
   Launch,
+  LaunchFound,
   Launched,
+  LeftLaunch,
   OneShot,
-  RowsOpts,
+  ProcessAsk,
   RunnerRecord,
   RunnerState,
+  StateOpts,
   Stopped,
 } from "./adapter.ts";
 export type { CompanionSay, DriverTell, HandedText } from "./codex/companion.ts";
 export type { CodexLimits } from "./codex/log.ts";
+export {
+  findLaunch,
+  isOurs,
+  isService,
+  oursAbove,
+  oursIn,
+  ownJob,
+  sessionPids,
+  topPids,
+} from "./processes.ts";
 export { adapterFor } from "./registry.ts";
 
 const require = createRequire(import.meta.url);
@@ -35,14 +47,12 @@ export const restoreMemory: Retire["undo"] = (...a) => retiring().undo(...a);
 export const memoryNotice: Retire["memoryNotice"] = (...a) => retiring().memoryNotice(...a);
 
 // Temporary (seal.json says until when).
-export { recordFields } from "./adapters/claude.ts";
 export {
   codexAsideFile,
   codexAsideSession,
   codexDraftFile,
   codexTurnsFile,
   codexTurnsSession,
-  launchFiles,
 } from "./codex/files.ts";
 export type { DriverSpec, DriverState } from "./codex/files.ts";
 export { codexLogs, parseCodexLog } from "./codex/log.ts";

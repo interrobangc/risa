@@ -1,45 +1,36 @@
 // skeptic-agents.ts: Risa's own skeptic agents (RISA-2324), the object Claude Code's
-// --agents flag takes. A definition holds a skeptic's standing role and tools; the closed
-// list it judges by stays in the brief each kind prints. No model: the spawn line passes
+// --agents flag takes. What each one is told and may use is agent roles' (loops/roles/table.ts); the
+// closed list it judges by stays in the brief each kind prints. No model: the spawn line passes
 // it. omitClaudeMd keeps the project's instructions out, and needs Claude Code MIN_CLAUDE.
 //   node loops/skeptic-agents.ts json              print the definitions as JSON
 //   node loops/skeptic-agents.ts version "<line>"  exit 0 when a `claude --version` line
 //     is MIN_CLAUDE or later, else 1; exit 2 on any other usage
 import { isMain } from "../shared/is-main.mjs";
+import { describe } from "../roles/door.ts";
+import type { AgentName } from "../roles/door.ts";
+
+export type SkepticAgentName = AgentName;
 
 export type SkepticAgent = {
   description: string;
   prompt: string;
   tools: string[];
-  omitClaudeMd: true;
+  omitClaudeMd?: true;
 };
 
 export const MIN_CLAUDE = "2.1.271";
 
-const STANDING = [
-  "You are a fresh skeptic with no stake in the work you are given.",
-  "Change nothing: no edits, commits, landings or asks. Use Bash only for read-only commands (reading items, lists and git objects).",
-  "Judge only by the closed list the brief prints.",
-  "Answer in the brief's format.",
-];
-
-const agent = (description: string, extra: string[] = []): SkepticAgent => ({
-  description,
-  prompt: [...STANDING, ...extra].join("\n"),
-  tools: ["Read", "Grep", "Glob", "Bash"],
-  omitClaudeMd: true,
-});
-
-/** The three definitions by agent name, new on each call. */
-export const skepticAgents = () => ({
-  "risa-plan-skeptic": agent("Fresh skeptic that reviews a plan against the brief's closed list."),
-  "risa-skeptic": agent("Fresh skeptic that checks a question, a landing or a stall against the brief."),
-  "risa-code-skeptic": agent("Fresh skeptic that reviews code against the brief's closed list.", [
-    "Run only a test file a finding names, never the whole suite.",
-  ]),
-});
-
-export type SkepticAgentName = keyof ReturnType<typeof skepticAgents>;
+/**
+ * ROLE's agent definitions by name, new on each call: agent roles' (describe), in Claude Code's
+ * own shape. Every session gets the same ones; the skeptic's run is the usual asker.
+ */
+export const skepticAgents = (role = "skeptic"): Record<SkepticAgentName, SkepticAgent> =>
+  Object.fromEntries(
+    Object.entries(describe(role, { when: "open" }).agents).map(([name, { bare, tools, ...agent }]) => [
+      name,
+      { ...agent, tools: [...tools], ...(bare ? { omitClaudeMd: true as const } : {}) },
+    ]),
+  ) as Record<SkepticAgentName, SkepticAgent>;
 
 /** The first x.y.z in LINE as numbers, else null. */
 const versionIn = (line: string): number[] | null => {

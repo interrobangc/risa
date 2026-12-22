@@ -4,6 +4,27 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.35.10
+
+### Changes a project may need to act on
+
+- **`rm` on background sessions:** `rm` now ends a background session by its job's own stop, never a signal. A project does nothing. (RISA-4804)
+- **`end-own.sh` folder:** `end-own.sh` finds its own folder, so its callers set none. A project does nothing. (RISA-4804)
+- **Unread config is reported:** a session start whose project config doesn't load now says so before going on without the roles' `session.keep`, and an unread planner row is also said aloud. A project does nothing. (RISA-4803)
+- **Thread due notice:** a driver that runs again without a word yet is told when the thread is due. A project does nothing. (RISA-4804)
+
+### Other changes
+
+- **Session liveness behind the provider door:** each adapter now says which processes are its program's, whether a session runs and under which process, and which launch was left running. A session ends its own CLI by the door's command, and a record handed to an adapter names its session and its files' folder in place of a driver's spec file. (RISA-4804)
+- **Carry-on turn limit:** a driver whose companion stays gone takes three carry-on turns at most. (RISA-4804)
+- **One role table:** each role's limits, tools, settings, drops, agent definitions, hand-off and names now come from the role table, and the context watch reads a subagent's limits from it too. (RISA-4803)
+- **Slice reminder limits:** a slice's reminder now reads the side agent's limits too. (RISA-4803)
+- **Session records without a topic:** the record of a side job or a labelled backlog session names no topic again. (RISA-4803)
+- **Model check:** the check now also reads a shell default and an upper-case variable. (RISA-4803)
+- **Headless backlog resume:** a backlog session resumed headless no longer gets a second argument that `headless.ts` refuses. (RISA-4803)
+
+## v0.35.9
+
 ## v0.35.8
 
 ### Other changes

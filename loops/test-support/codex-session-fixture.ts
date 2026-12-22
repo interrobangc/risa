@@ -7,7 +7,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createMessage, listMessages, sessionMailbox } from "../asks/messages.ts";
-import { adapterFor, launchFiles, type DriverState } from "../providers/door.ts";
+import { adapterFor, type DriverState } from "../providers/door.ts";
 import { codexShim, fakeRecord } from "./fake-codex-app-server.ts";
 import { scaledWait } from "./test-limits.mjs";
 import { spawnGroup, testTempDir } from "./test-temp.mjs";
@@ -130,7 +130,11 @@ export function startSession({
   const watch =
     'while kill -0 "$1" && kill -0 "$2"; do sleep 1; done 2>/dev/null; kill -9 -- "-$2" 2>/dev/null';
   spawnGroup("sh", ["-c", watch, "sh", String(process.pid), String(pid)], { stdio: "ignore", limit: 600 });
-  const { log, state: stateFile, specFile } = launchFiles(files, NAME);
+  const [log, stateFile] = ["log", "state.json"].map((ext) => join(files, `${NAME}.codex.${ext}`)) as [
+    string,
+    string,
+  ];
+  const launched = { pid, name: NAME, files };
   const state = () => JSON.parse(readFileSync(stateFile, "utf8")) as DriverState;
   const box = sessionMailbox(main, NAME);
   return {
@@ -170,8 +174,8 @@ export function startSession({
         session: NAME,
       }),
     message: (id: string) => listMessages(box).find((m) => m.id === id),
-    send: (text: string) => adapterFor("codex").send({ pid, specFile }, text, NAME),
-    stop: () => adapterFor("codex").stop({ pid, specFile }),
+    send: (text: string) => adapterFor("codex").send(launched, text),
+    stop: () => adapterFor("codex").stop(launched),
     gone: () => adapterFor("codex").state({ pid }).state === "gone",
     hasRisaCalls: () => existsSync(risaCalls),
   };

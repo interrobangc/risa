@@ -21,6 +21,9 @@ const adapterIds = (): string[] =>
     .filter((id: string | undefined): id is string => id !== undefined)
     .sort());
 
+/** Every program's adapter, by id. */
+export const adapters = (): Adapter[] => adapterIds().map((id) => adapterFor(id));
+
 /** The adapter of a program's id or of a record (by its `cli`; one that names none is Claude's). An unknown id throws, named. */
 export function adapterFor(of: { cli?: unknown } | string | null | undefined): Adapter {
   const id = String((typeof of === "string" ? of : of?.cli) || CLAUDE);

@@ -70,6 +70,7 @@ import { closeSync, existsSync, openSync, readFileSync, realpathSync } from "nod
 import { createRequire } from "node:module";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { oursAbove } from "../providers/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { awaitsAnswer, fromHere, listAsks } from "../asks/asks.ts";
 import { thisMachine } from "../store/live-backend.ts";
@@ -78,17 +79,10 @@ import { processTable } from "../shared/processes.ts";
 import { LEASE_KINDS } from "../checks/lease-kinds.ts";
 import { dropStale, letGo, listLeases } from "../queueing/door.ts";
 import type { Lease as HeldLease } from "../queueing/door.ts";
-import {
-  ancestorClaude,
-  claudeName,
-  defaultDir,
-  readRecords,
-  recordOfClaude,
-  takenBy,
-  writeRecord,
-} from "./sessions.ts";
+import { defaultDir, readRecords, recordOfClaude, takenBy, writeRecord } from "./sessions.ts";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
+import { nameOf, topicOfName } from "../roles/door.ts";
 
 /**
  * A shell running the session's context hook: one naming Risa's hook scripts
@@ -428,8 +422,10 @@ export function goneBranch(name: string, has: (b: string) => boolean) {
   const k = branchKinds();
   const slice = /^(.+)-(\d+)$/.exec(name);
   if (slice && has(k.branch("slice", slice[1], slice[2]))) return k.branch("slice", slice[1], slice[2]);
-  if (name.startsWith("plan-")) return k.branch("plan", name.slice(5));
-  if (name.startsWith("hotfix-")) return k.branch("hotfix", name.slice(7));
+  for (const kind of ["plan", "hotfix"] as const) {
+    const topic = topicOfName(name, kind);
+    if (topic) return k.branch(kind, topic);
+  }
   return k.branch("prd", name);
 }
 
@@ -482,7 +478,7 @@ export async function gather({
       ? (git(top, "branch", "--show-current") ?? "")
       : "";
   const table = processTable();
-  const sessionPid = ancestorClaude(process.pid, table, claudeName(), { background: true });
+  const sessionPid = oursAbove(process.pid, table, { background: true });
   const sessionsDir = env.RISA_SESSIONS_DIR || join(loops, ".sessions");
   const rec = sessionPid
     ? recordOfClaude(sessionPid, readRecords(sessionsDir), { args: table.get(sessionPid)?.args ?? "", env })
@@ -543,15 +539,18 @@ export async function gather({
 
   // Worktrees and unmerged branches still out, beyond the role's own worktree (counted above).
   const left = { worktrees: [] as string[], branches: [] as string[] };
-  const patterns = {
-    prd: [
-      new RegExp(`^${escape(topic)}(?:-\\d+)?$`),
-      [branchKinds().branch("prd", topic), branchKinds().branch("slice", topic, "*")],
-    ],
-    plan: [new RegExp(`^plan-${escape(topic)}$`), [branchKinds().branch("plan", topic)]],
-    hotfix: [new RegExp(`^hotfix-${escape(topic)}$`), [branchKinds().branch("hotfix", topic)]],
-  }[role];
-  if (patterns && topic) {
+  // A session with no topic (backlog, coordinator) has none of these.
+  const patterns =
+    topic &&
+    {
+      prd: [
+        new RegExp(`^${escape(topic)}(?:-\\d+)?$`),
+        [branchKinds().branch("prd", topic), branchKinds().branch("slice", topic, "*")],
+      ],
+      plan: [new RegExp(`^${escape(nameOf("plan", topic))}$`), [branchKinds().branch("plan", topic)]],
+      hotfix: [new RegExp(`^${escape(nameOf("hotfix", topic))}$`), [branchKinds().branch("hotfix", topic)]],
+    }[role];
+  if (patterns) {
     const [re, refs] = patterns as [RegExp, string[]];
     left.worktrees = worktrees.filter((p: string) => dirname(p) === loops && re.test(basename(p)));
     // A branch checked out in one of them is counted with its worktree.
@@ -589,7 +588,7 @@ export async function gather({
   // Leases: the worktree's (by name), and any held under the session's claude.
   const under = sessionPid && role !== "slice" ? descendants(sessionPid, table) : new Set();
   const wtName = own && topic ? basename(own) : null;
-  const leases = listLeases(env.RISA_LEASE_ROOT || join(loops, ".lease"), { kinds: LEASE_KINDS, env }).filter(
+  const leases = listLeases({ main }, { kinds: LEASE_KINDS, env }).filter(
     (l) =>
       l.role === "holder" &&
       ((wtName && l.worktree === wtName) ||

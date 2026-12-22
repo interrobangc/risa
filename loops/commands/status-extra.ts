@@ -41,7 +41,7 @@
 // the same child, and writes each text to its file in DIR (INTO_FILES) for ls.sh to print in its
 // place: the holds, the parts above (`extra`), the usage, the notices, the CI verdicts
 // (RISA_STATUS_BRANCHES's, one a line), the load gate and the lease holders (under
-// RISA_LEASE_ROOT, else RISA_STATUS_LEASES). ls.sh starts it
+// RISA_LEASE_ROOT, else the checkout RISA_STATUS_MAIN's). ls.sh starts it
 // before its worktree table (RISA-4558): TABLE_PARTS wait, unbounded, for the line `go` on stdin, which
 // says the table is read; stdin ended without it (ls.sh is gone) ends the child with them unrun.
 //
@@ -92,6 +92,8 @@ import { LEASE_KINDS } from "../checks/lease-kinds.ts";
 import { toldOf } from "../asks/wait-rules.ts";
 import { jobState, readRecords as readJobs, liveWait, serviceLines } from "../jobs/door.ts";
 import type { JobRecord } from "../jobs/door.ts";
+import type { Gate } from "../queueing/door.ts";
+import { positive } from "../shared/load.ts";
 import { commandLineArgs } from "./route.ts";
 import {
   ancestorsOf,
@@ -104,6 +106,7 @@ import {
   workerFacts,
 } from "./workers.ts";
 import { branchKinds, toolCmd } from "../config/config.ts";
+import { readName } from "../roles/door.ts";
 
 /** A session record as readRecords names it. */
 type Recorded = { name: string; record: Record<string, any> };
@@ -595,7 +598,6 @@ function gatherWorkerInput(
     return { name, record, live: s.state !== "dead", pid: s.state === "live" ? s.pid : record.pid };
   });
   for (const { name, pid, live: up } of records) if (up && pid) live.set(pid, name);
-  const leaseRoot = env.RISA_LEASE_ROOT || join(loops, ".lease");
   const names = new Set(live.values());
   // The process table only when it's needed: commands need a live session, workerFacts a worktree.
   const table = live.size ? processCwds({ want: checksOnly ? () => false : mayBeCommand }) : undefined;
@@ -605,7 +607,6 @@ function gatherWorkerInput(
   const facts = workerFacts({
     loops,
     sessionsDir,
-    leaseRoot,
     env,
     processes: table ?? (checksOnly ? [] : undefined),
     live: (session, pid) => live.get(pid) === session,
@@ -624,7 +625,7 @@ function gatherWorkerInput(
           .sort()
           .at(-1) ?? null;
     }
-  const leases = readLeases(leaseRoot, env).filter((l) => l.live);
+  const leases = readLeases({ main: dirname(loops) }, env).filter((l) => l.live);
   const commands = table ? prdCommands(table, live) : [];
   if (!leases.length && !commands.length && !facts.some((f) => branchKinds().is(f.branch, "slice")))
     return null;
@@ -660,12 +661,12 @@ export function sessionRows(
     (s: ReturnType<typeof liveSizes>[number]) => {
       const record = records.get(s.name) ?? {};
       const kind = record.kind ?? null;
-      const n = kind === "slice" ? /^slice-.+-(\d+)$/.exec(s.name)?.[1] : undefined;
+      const n = kind === "slice" ? readName(s.name)?.n : undefined;
       return {
         name: s.name,
         kind,
         topic: record.topic ?? null,
-        slice: n === undefined ? null : Number(n),
+        slice: n ?? null,
         pid: s.pid ?? null,
         model: s.model,
         context: { size: s.size, limit: s.limit, hard: s.hard, over: s.over, overHard: s.overHard },
@@ -859,15 +860,27 @@ export const FULL_PARTS: Record<string, Part> = {
   },
   "load gate": async (env) => {
     const { readLoadGate, sayGate } = await import("../queueing/door.ts");
-    return `${sayGate(readLoadGate(env), env)}\n`;
+    const gate = readLoadGate(env);
+    return `${sayGate(gate, whoWaits(gate, env))}\n`;
   },
   "lease holders": async (env) => {
     const { holderLines } = await import("../queueing/door.ts");
-    const root = env.RISA_LEASE_ROOT || env.RISA_STATUS_LEASES;
-    if (!root) return "";
-    return `${holderLines(root, { kinds: LEASE_KINDS }).join("\n")}\n`;
+    const main = env.RISA_STATUS_MAIN;
+    if (!main) return "";
+    return `${holderLines({ main }, { kinds: LEASE_KINDS, env }).join("\n")}\n`;
   },
 };
+
+/**
+ * What waits while the load gate G is busy, and for how long: a check up to RISA_LOAD_WAIT
+ * (checks/check-gate.sh), a slice's start for RISA_SLICE_LOAD_WAIT, when that is set (new.sh, RISA-4052).
+ */
+export function whoWaits(g: Pick<Gate, "setting" | "light">, env: NodeJS.ProcessEnv = {}): string {
+  const wait = positive(env.RISA_LOAD_WAIT) ?? 600;
+  const start = Math.min(wait, positive(env.RISA_LOAD_TREND) || 150, positive(env.RISA_SLICE_LOAD_WAIT) ?? 0);
+  const checks = g.setting ? "checks wait" : `full checks wait (quick checks and slices above ${g.light})`;
+  return `${checks} up to ${wait}s, ${start ? `slice starts up to ${start}s` : "slice starts don't wait"}`;
+}
 
 /** `--into`'s files, each with the parts whose texts it holds. */
 export const INTO_FILES: Record<string, string[]> = {

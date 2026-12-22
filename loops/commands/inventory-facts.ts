@@ -271,8 +271,7 @@ export function collectFacts({
   }
   // Machine-wide leases (queueing's): reported; a dead holder is taken over by the next taker.
   // The old browser folder's are left out: no taker takes one over, so there is nothing to clear.
-  const leaseRoot = env.RISA_LEASE_ROOT || join(loops, ".lease");
-  for (const l of listLeases(leaseRoot, { kinds: LEASE_KINDS, env })) {
+  for (const l of listLeases({ main: dirname(loops) }, { kinds: LEASE_KINDS, env })) {
     if (l.role !== "holder" || l.old) continue;
     locks.push({
       kind: "lease",

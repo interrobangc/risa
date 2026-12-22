@@ -51,10 +51,12 @@ Kept as they are, each answer in the table under the occasion that tells them ap
 - **A planner's recorded model:** wins when it is rotated; opened again, its row's model wins.
 - **A backlog session with no recorded model:** Opus when opened again; the account's default when rotated. A recovery session's is the account's default too.
 - **A machine's `agents` entry for Claude:** its model counts for a one-shot job; a session opened, rotated or started by the dispatcher ignores it. A Codex entry's counts for both.
-- **The tender and the coordinator:** roles of their own for limits and drops; the backlog's for the account and the login.
+- **The tender and the coordinator:** roles of their own for limits and drops; the backlog's for the login and for the account a start opens on. A running one whose account is looked up, or a closed one opened again, counts as its own role.
 - **A side session's settings:** headless, it gets the orchestrator's settings file, permissions included; in a tab, only that file's hooks and status line.
+- **A slice's, the tender's and the coordinator's settings:** a slice gets the settings file headless and none in a tab; the tender and the coordinator get it in a tab and none headless.
 - **A planner's role:** `planner` for limits, drops and the login; `topic-planner` in the machine's `agents`, where `planner` is the one-shot job.
 - **A session's kind from its name:** a start knows every kind; a rotation knows the planner, orchestrator, slice, inbox and backlog, and refuses the rest.
+- **A model the lander's row sets:** wins over the recorded one when an orchestrator is opened again; a rotation never reads it.
 
 ## Not agent roles'
 
@@ -72,14 +74,17 @@ Kept as they are, each answer in the table under the occasion that tells them ap
 - `docs.ts`: a role's or a skill's doc, and the check of a project's own.
 - `doc.ts`: the `risa doc` process, on the config it loads.
 - `table.ts`: the role table, data alone: each role's and session kind's models, by provider and occasion.
-- `describe.ts`: what a role gets, from the table and the facts handed in.
-- `role.ts`: the same as a process, for shell callers.
+- `names.json`: the kinds, the headless ones and the machine's agent roles, collected by the base (`config/names.ts`), which names no role itself.
+- `describe.ts`: what a role gets, what it counts as, and a session's name read and made, from the table and the facts handed in.
+- `role.ts`: the same as a process, for shell callers: every fact by argument, or a session's name.
 - `prefs-home.ts`, `prefs-copy.ts`: where the preferences doc lives, and its copy in a worktree.
 - `persona.md`: the words of the persona's line.
 
 `seal.json` names the files run by path, `doc.ts` and `role.ts`, as `entries`.
 
-The rest of the table, the prompts and the persona's code come next (RISA-4803); until then they are in `loops/prompts/` and at the sites that decide by role.
+The prompts and the persona's code come next (RISA-4803); until then they are in `loops/prompts/` and `loops/sessions/`.
+
+**Names still written out elsewhere, on purpose:** a line that shows a person a command or makes a name from a topic it already holds (`prd-<topic>`); `rm.sh` and `rotate.sh`, shell that would pay a process start for one prefix; and `session.sh`'s hotfix conversation id and orchestrator's builder field, which are what a session's record holds, not what a role gets. A step a session or a job takes by its kind stays with that step: what `bye` checks, what a request needs, which folders a planner's job may write.
 
 `loops/docs/` and `loops/plugin/skills/` are this area's too. They stay where they are: sessions, the size budget and the projects' configs name those paths.
 

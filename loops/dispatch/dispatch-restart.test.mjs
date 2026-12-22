@@ -467,7 +467,7 @@ describe("supersededOf: the earlier sessions a launch ends (RISA-1249)", () => {
     record: null,
     live: false,
     table,
-    claude: "claude",
+    env: {},
     cwdOf: (/** @type {number} */ pid) => (pid === 11 ? "/x/.loops/a" : "/x"),
     main: "/x",
     heartbeats: [],
@@ -486,6 +486,18 @@ describe("supersededOf: the earlier sessions a launch ends (RISA-1249)", () => {
     });
     // A dead record's pid is no session to end.
     expect(supersededOf("prd-c", facts({ record: { pid: 77 }, live: false }))).toEqual({ end: [], busy: [] });
+  });
+
+  it("never takes a background session's process or a program's service, but through the record (RISA-4249, RISA-4491)", () => {
+    const versioned = "/Users/x/.local/share/claude/versions/2.1.351 --resume s";
+    for (const args of [versioned, "claude daemon run --origin transient", "node /x/server.mjs"]) {
+      const hosted = facts({ table: new Map(table).set(11, { ppid: 10, args }) });
+      expect(supersededOf("prd-a", hosted)).toEqual({ end: [], busy: [] });
+      expect(supersededOf("prd-a", { ...hosted, record: { pid: 11, headless: true }, live: true })).toEqual({
+        end: [{ pid: 11, headless: true }],
+        busy: [],
+      });
+    }
   });
 
   it("a claude under session.sh <name> in another project is not ended (RISA-1506)", () => {
