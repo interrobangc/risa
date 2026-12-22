@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { mainCheckout } from "../shared/checkout.ts";
-import { sessionOf } from "./agent-job-result.ts";
+import { sessionOf, signal } from "./agent-job-result.ts";
 import type { AgentJob } from "./agent-job-result.ts";
 import { pendingPid, processOf, processTable, readRecord, recordLive, wrapperName } from "./sessions.ts";
 
@@ -67,15 +67,6 @@ export function waitFor(ok: () => boolean, ms: number) {
     if (Date.now() >= until) return false;
   }
 }
-
-/** Signals PID with SIG, ignoring a gone process. */
-export const signal = (pid: number, sig: NodeJS.Signals) => {
-  try {
-    process.kill(pid, sig);
-  } catch {
-    // fallback: it is gone already
-  }
-};
 
 /**
  * Whether ps ARGS run NAME's launcher (`bash <sessions>/<name>.<n>.launch`, its pid the

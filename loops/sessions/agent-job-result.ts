@@ -121,7 +121,7 @@ export function codexResult(id: string, jobs: string, why?: string, said?: strin
 }
 
 /** Signals PID (a group: a negative one) with SIG, ignoring a gone process. */
-const signal = (pid: number, sig: NodeJS.Signals) => {
+export const signal = (pid: number, sig: NodeJS.Signals) => {
   try {
     process.kill(pid, sig);
   } catch {

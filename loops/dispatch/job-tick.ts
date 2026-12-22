@@ -679,6 +679,8 @@ export function tick(
       continue;
     }
     if (a.type === "report") {
+      // Stamped first: what the clean-up ends writes an exit, and the job is still to be reported.
+      if (r.onLost) writeRecord(dir, { ...r, lostAt: r.lostAt ?? new Date().toISOString() });
       const { lines, again } = cleanOnce(dir, r, env);
       const did = lines.length ? `; ${lines.join("; ")}` : "";
       if (again) {
@@ -708,6 +710,7 @@ export function tick(
       runnerCmd: null,
       pid: null,
       ...(r.state === "running" ? { rearmed: true } : {}),
+      lostAt: undefined,
       ...(r.watch ? { watch: { ...r.watch, reapAt: undefined } } : {}),
       rearmedAt: new Date().toISOString(),
     });

@@ -25,6 +25,7 @@
     "startWait",
     "stopJob",
     "tailLines",
+    "unknownOption",
     "waitExitOf",
     "waitJob"
   ],

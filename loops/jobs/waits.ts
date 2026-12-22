@@ -32,9 +32,10 @@ import {
   readRecord,
   runnerAlive,
   runnerRead,
+  sleep,
   writeRecord,
 } from "./record.ts";
-import { kill, sleep, spawnRunner, stopped } from "./runner.ts";
+import { kill, spawnRunner, stopped } from "./runner.ts";
 
 const ENTRY = fileURLToPath(new URL("./job.ts", import.meta.url));
 /** How often a wait checks. */

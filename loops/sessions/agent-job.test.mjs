@@ -872,6 +872,36 @@ sleep 1; echo "opener: failing"; exit 1`,
     expect((await c.cli(["tick"])).out).toBe("");
   });
 
+  it("its runner killed alone: ticks end the command and the session, and report the loss once", async ({
+    onTestFinished,
+  }) => {
+    // A session slow to end, so the first tick finds the command still at it.
+    const c = setup(onTestFinished, {}, { STUB_TERM_MS: "4000", RISA_END_WAIT: "6" });
+    c.env.RISA_ASKS_DIR = join(c.jobs, "..", "asks");
+    const id = await c.startAgent();
+    const pid = c.session(id).pid;
+    const { runnerPid, pid: group } = c.job(id);
+    kill(runnerPid);
+    await until(() => !alive(runnerPid));
+    await c.cli(["tick"]);
+    await until(() => ![pid, group].some(alive));
+    await c.cli(["tick"]);
+    expect(c.job(id)).toMatchObject({ reported: true });
+    expect((await c.cli(["wait", id])).err).toMatch(/lost/);
+    const filed = readdirSync(String(c.env.RISA_ASKS_DIR), { recursive: true });
+    expect(filed.filter((f) => String(f).endsWith(".json"))).toHaveLength(1);
+    expect((await c.cli(["tick"])).out).toBe("");
+  });
+
+  it("its command killed alone: the job fails and its session is ended", async ({ onTestFinished }) => {
+    const c = setup(onTestFinished);
+    const id = await c.startAgent();
+    const pid = c.session(id).pid;
+    kill(-c.job(id).pid);
+    await until(() => c.job(id).state === "failed");
+    await until(() => !alive(pid));
+  });
+
   it("its runner killed alone: stop ends the command, which ends the session", async ({ onTestFinished }) => {
     const c = setup(onTestFinished);
     const id = await c.startAgent();

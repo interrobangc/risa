@@ -452,6 +452,9 @@ describe("risa job --at and tick", () => {
     expect(cli(["tick"]).out).toBe("job tick: cleaning up after crumbs; left for the next tick\n");
     expect(readRecord(dir, "crumbs").reported).toBeUndefined();
     writeFileSync(`${ran}.go`, "");
+    // What the clean-up ended wrote its exit meanwhile: the job was lost all the same.
+    writeFileSync(join(dir, "crumbs.exit"), "143\n");
+    expect(cli(["list", "--id", "crumbs"]).out).toMatch(/^crumbs {2}lost /);
     expect(cli(["tick"]).out).toMatch(/^job tick: reported crumbs: .*swept the crumbs\n$/);
     expect(readFileSync(ran, "utf8")).toBe("crumbs\ncrumbs\n");
     expect(reports()).toHaveLength(1);

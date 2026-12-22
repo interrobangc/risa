@@ -1,10 +1,7 @@
 // Starting, waiting on and stopping a job (RISA-4773), for callers in this process; command.ts gives
 // the same to a shell. runner.ts runs the command.
-//
-// `onLost`, a command the caller hands in, cleans up what a job leaves when its runner can't: run
-// here when a stopped job was lost, or was killed past the grace, and by the tick for a lost one.
-import { spawnSync } from "node:child_process";
-import { closeSync, existsSync, fstatSync, openSync, readSync } from "node:fs";
+import { closeSync, fstatSync, openSync, readSync } from "node:fs";
+import { cleanUp } from "./clean-up.ts";
 import { callerIdName, callerOwner, checkoutOf, headCommit } from "../shared/checkout.ts";
 import {
   JobRefusal,
@@ -21,12 +18,13 @@ import {
   readRecords,
   runnerAlive,
   runnerRead,
+  sleep,
   settledOf,
   waitExitOf,
   writeRecord,
 } from "./record.ts";
 import type { JobRecord, OwnRecord } from "./record.ts";
-import { kill, killGrace, pollMs, sleep, spawnRunner, stopped } from "./runner.ts";
+import { kill, killGrace, pollMs, spawnRunner, stopped } from "./runner.ts";
 import { stopWait } from "./waits.ts";
 
 /** Where a call is made from. */
@@ -36,9 +34,6 @@ export type LostWords = (record: { cmd?: string[]; shown?: string[] }) => string
 
 /** `waitJob`'s exit when its timeout passes first. */
 export const TIMEOUT_EXIT = 75;
-/** How long one run of a clean-up may take, and its exit when its work isn't done yet: run it again. */
-const CLEAN_LIMIT_MS = 30_000;
-const CLEAN_AGAIN = 75;
 
 /** A word as the shell reads it back: bare when plain, else single-quoted. */
 const shellWord = (w: string) => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, `'\\''`)}'`);
@@ -116,42 +111,6 @@ export function startJob(job: NewJob, { env, cwd }: Place): { id: string; attach
   );
   spawnRunner(dir, id, env, cwd);
   return { id, attached: false };
-}
-
-/**
- * One run of RECORD's `onLost` in its folder (else here), its id, log and jobs folder in the
- * environment, for LIMITMS at most: the lines it printed, with one saying so when it failed, and
- * whether it asks to be run AGAIN. Nothing to run is done, with no line.
- */
-export function cleanOnce(dir: string, record: JobRecord, env: Place["env"], limitMs = CLEAN_LIMIT_MS) {
-  const [file, ...args] = record.onLost ?? [];
-  if (!file) return { lines: [], again: false };
-  const r = spawnSync(file, args, {
-    cwd: existsSync(record.cwd) ? record.cwd : process.cwd(),
-    env: { ...env, RISA_JOBS_DIR: dir, RISA_JOB_ID: record.id, RISA_JOB_LOG: logPath(dir, record.id) },
-    encoding: "utf8",
-    timeout: limitMs,
-  });
-  const lines = `${r.stdout ?? ""}${r.stderr ?? ""}`.split("\n").filter((l) => l.trim());
-  const again = r.status === CLEAN_AGAIN;
-  if (r.status !== 0 && !again) {
-    const how = r.error?.message ?? (r.status === null ? `ended by ${r.signal}` : `exit ${r.status}`);
-    lines.push(`its clean-up didn't finish (${how})`);
-  }
-  return { lines, again };
-}
-
-/** `cleanOnce` again while it asks for it, a second apart, for CLEAN_LIMIT_MS in all; every line. */
-function cleanUp(dir: string, record: JobRecord, env: Place["env"]): string[] {
-  const lines: string[] = [];
-  const until = Date.now() + CLEAN_LIMIT_MS;
-  for (;;) {
-    const ran = cleanOnce(dir, record, env, Math.max(1000, until - Date.now()));
-    lines.push(...ran.lines);
-    if (!ran.again) return lines;
-    if (Date.now() + 1000 >= until) return [...lines, `its clean-up didn't finish (exit ${CLEAN_AGAIN})`];
-    sleep(1000);
-  }
 }
 
 /**

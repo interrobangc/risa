@@ -30,6 +30,7 @@ Record and door, runner, waits, tick, services. They move into this folder one a
 - `door.ts`: all others import.
 - `record.ts`: a record's fields, files, state and exit. `list.ts`: `list` and `show`.
 - `runner.ts`: the detached process that runs the command, writes its end and runs the follow-up. `control.ts`: starting, waiting on and stopping a job.
+- `clean-up.ts`: the run of a caller's clean-up (`onLost`).
 - `waits.ts`: a wait, which checks a time or a command until it passes: its start, its poll and its stop.
 - `command.ts`: `risa job`'s own commands; `job.ts` runs them, the runner and a wait's poll, as a process.
 
@@ -40,7 +41,7 @@ Record and door, runner, waits, tick, services. They move into this folder one a
 By the patterns in `docs/extension-patterns.md`:
 
 - **Settings** (`settings.json`): the kill grace and the start grace; to come, keep-days and the service restart policy (today's numbers as defaults).
-- **Hooks:** a lost job (its caller's own clean-up, `onLost`, runs when the job is stopped, and in the tick before its loss is reported; exit 75 asks to be run again); a service's health, needs and preflight.
+- **Hooks:** a lost job (its caller's own clean-up, `onLost`, runs when a lost or killed job is stopped, when its command dies on a signal, and in the tick before its loss is reported; exit 75 asks to be run again); a service's health, needs and preflight.
 - **Env contract:** as in the door.
 
 ## Imports

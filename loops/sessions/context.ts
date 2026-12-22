@@ -36,7 +36,7 @@
 // the notes. A side agent (kind `side`: a job agent's session, `risa job agent`, in a tab or
 // headless; RISA-1928) never rotates and has no urgent step: past soft it heads for its result,
 // starting no new exploring; past hard it stops and writes its result at once, its second
-// line `Job failed: …` naming the limit, so its runner fails the job (dispatch/job-agent.ts
+// line `Job failed: …` naming the limit, so its runner fails the job (agent-job-result.ts
 // failedLine). The dispatcher's follow-up starts at the hard limit (the orchestrator's, for a
 // session with none of its own). A planner (kind
 // `plan`: `plan <topic> --open`, the dispatcher's), in a planner's words: past soft, head

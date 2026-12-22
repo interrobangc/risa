@@ -48,16 +48,24 @@ import { fileURLToPath } from "node:url";
 import { CLAUDE } from "../config/host.ts";
 import { AGENT_ROLES, loadMachineConfig } from "../config/machine.ts";
 import type { Machine } from "../config/machine.ts";
-import { JobRefusal, jobFolder, jobsDir, startJob } from "../jobs/door.ts";
+import { JobRefusal, jobFolder, jobsDir, startJob, unknownOption } from "../jobs/door.ts";
 import { checkoutOf, mainCheckout } from "../shared/checkout.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { agentFor } from "./agent-cli.ts";
 import { agentPrompt } from "./agent-job-prompt.ts";
-import { AGENT, agentJob, isFailedResult, resultLine, resultPath, sessionOf } from "./agent-job-result.ts";
+import {
+  AGENT,
+  agentJob,
+  isFailedResult,
+  resultLine,
+  resultPath,
+  sessionOf,
+  signal,
+} from "./agent-job-result.ts";
 import type { AgentData, AgentJob } from "./agent-job-result.ts";
 import { START_CONFIRM_MS, pendingPid, processTable, readRecord, recordLive } from "./sessions.ts";
-import { CLEAN_END_WAIT, OPENER_EXIT_MS, sessionsDirOf, signal, stopSide, waitFor } from "./side-session.ts";
+import { CLEAN_END_WAIT, OPENER_EXIT_MS, sessionsDirOf, stopSide, waitFor } from "./side-session.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -182,8 +190,13 @@ const there = (pid: number) => {
 type Pids = { run: number; opener?: number };
 const pidsPath = (jobs: string, id: string) => join(jobFolder(jobs, id), "pids.json");
 const writePids = (jobs: string, id: string, pids: Pids) => {
-  mkdirSync(jobFolder(jobs, id), { recursive: true });
-  writeFileSync(pidsPath(jobs, id), JSON.stringify(pids));
+  try {
+    mkdirSync(jobFolder(jobs, id), { recursive: true });
+    writeFileSync(pidsPath(jobs, id), JSON.stringify(pids));
+  } catch (e) {
+    // A full disk, say: only a loss needs them, and dying here would leave the opener running.
+    console.log(`job: its pids weren't kept: ${e instanceof Error ? e.message : String(e)}`);
+  }
 };
 function readPids(jobs: string, id: string): Partial<Pids> {
   try {
@@ -251,12 +264,7 @@ export function parseAgentArgs(args: string[]): {
       if (!roles.includes(role))
         throw new JobRefusal(`--role takes one of ${roles.join(", ")}, not ${role}; ${AGENT_USAGE}`);
     } else if (args[i] === "--then" && i + 1 < args.length) then = args[++i];
-    else
-      throw new JobRefusal(
-        args[i] === "--timeout"
-          ? "unknown option --timeout: --timeout belongs to job run and job wait <id>"
-          : `unknown option ${args[i]}; ${AGENT_USAGE}`,
-      );
+    else throw new JobRefusal(unknownOption(args[i], AGENT_USAGE));
   }
   const prompt = args
     .slice(i + 1)
