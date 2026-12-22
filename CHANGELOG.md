@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.34.5
+
 ### Changes a project may need to act on
 
 - **The tick belongs to jobs:** the tick moved into `loops/jobs/` and takes the command that hears of a lost, failed or given-up job (`--on-lost`) and the ids to keep (`--keep`) from its caller; `asks/job-lost.ts` files the report, sends the signal and tells a wait's role from its own copy when the follow-up can't; the door's record reader finds the folder itself, so no temporary export is left; a project can set how many days an ended job is kept with `jobs.keepDays` (RISA-4773, RISA-4793, RISA-4800, RISA-4801, RISA-4802)
