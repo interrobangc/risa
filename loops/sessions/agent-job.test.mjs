@@ -492,7 +492,7 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
     expect(call).toMatchObject({
       pid: rec.pid,
       name: `side-${id}`,
-      jobs: jobsIn(c.jobs),
+      jobs: c.jobs,
       machine: c.env.RISA_MACHINE_CONFIG,
     });
     expect(call.args[0]).toBe("--bg");
