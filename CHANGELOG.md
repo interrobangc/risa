@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.36.0
+
 ### Changes a project may need to act on
 
 - **Lease taking moved to a Node core:** A project does nothing: the files on disk, the commands, their words and exit 75 stay, and a worktree on an older release shares the leases. `status` says who waits for the load gate, and a durations table that can't be read says so. A waiting take uses less CPU than the shell's did, while an uncontended one costs one more Node start. (RISA-4798, RISA-4826, RISA-4834, RISA-4843, RISA-4845)
