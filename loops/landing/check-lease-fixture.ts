@@ -14,6 +14,11 @@ export const checkLease = (over: Partial<Lease> = {}): Lease => ({
   started: 1,
   expect: null,
   group: null,
+  from: null,
+  order: null,
+  priority: false,
+  taking: false,
+  loadRun: false,
   alive: true,
   ...over,
 });

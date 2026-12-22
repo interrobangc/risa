@@ -1,5 +1,6 @@
 {
   "door": "loops/queueing/door.ts",
+  "entry": "loops/queueing/lease.ts",
   "imports": ["loops/store/hub-db.ts"],
   "exports": [
     "LINE_KINDS",
