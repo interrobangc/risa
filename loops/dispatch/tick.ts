@@ -53,7 +53,7 @@ import { isHeadless } from "../sessions/headless.ts";
 import { agentFor, agentRoleOfKind } from "../sessions/agent-cli.ts";
 import { topicFolder } from "../commands/topic-folder.ts";
 import { inboxDirOf, inboxUntrusted } from "../sessions/open-session.ts";
-import { plannerModel } from "../sessions/planner-model.ts";
+import { describe } from "../roles/door.ts";
 import { orchestratorModel } from "./lander-model.ts";
 import { heldText } from "../../backlog/registry.ts";
 import { readRecord, recordLive, writeRecord } from "../sessions/sessions.ts";
@@ -1379,7 +1379,7 @@ function tickOnce(
       // (RISA-1884); an unflagged row keeps today's opus, so only the record's `landerBack` goes in.
       const model =
         kind === "plan"
-          ? plannerModel(row)
+          ? (describe("plan", { when: "open", flags: row?.flags }).model.claude ?? "")
           : orchestratorModel({
               row,
               config: configOrNull(env),

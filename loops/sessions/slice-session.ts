@@ -102,6 +102,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
+import { describe } from "../roles/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { sliceFields } from "../prompts/slice-fields.ts";
 import { isHeadless } from "./headless.ts";
@@ -280,6 +281,9 @@ function plansFolder(dir: string): string {
   }
 }
 
+/** The model a slice runs on with no plan to name one. */
+const sliceModel = () => describe("slice", { when: "open" }).model.claude ?? "";
+
 /** The slice's model from DIR's plan: opus with no plan; a bad Model fails. */
 function planModel(worktree: string, topic: string, n: string) {
   return planFileModel(join(worktree, plansFolder(worktree), `${topic}-plan.md`), n);
@@ -287,7 +291,7 @@ function planModel(worktree: string, topic: string, n: string) {
 
 /** Slice N's model from the plan file PLAN: opus with no file; a bad Model fails. */
 function planFileModel(plan: string, n: string) {
-  if (!existsSync(plan)) return "opus";
+  if (!existsSync(plan)) return sliceModel();
   let fields: ReturnType<typeof sliceFields>;
   try {
     fields = sliceFields(readFileSync(plan, "utf8"), n);
@@ -561,7 +565,7 @@ function prdPlanModel(w: ReturnType<typeof where>, prd: string, topic: string, n
   const dir = existsSync(w.worktree) ? w.worktree : checkedOutAt(w.main, prd);
   if (dir) return planModel(dir, topic, n);
   const text = gitOr(w.main, "show", `${prd}:${plansFolder(w.main)}/${topic}-plan.md`);
-  if (text === null) return "opus";
+  if (text === null) return sliceModel();
   const tmp = mkdtempSync(join(tmpdir(), "risa-redo-plan-"));
   try {
     const plan = join(tmp, "plan.md");
