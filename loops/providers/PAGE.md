@@ -10,7 +10,7 @@ The page accepted by rewrite-review on 2026-12-22 under the user's delegation (R
 - **Launch, resume, stop, remove, attach, send.** A launch has one shape for every program: names, folder, prompt, model, effort, permission mode, tools, drops, agent definitions, plugin folder, hooks, environment, extra writable folders, account, and whether it has a terminal. It takes no kind and no role. An adapter turns it into its own arguments, or refuses what it can't run.
 - **Alive:** whether a session runs, and under which process now; which processes are ours, and which of ours another runs under; the background job a shell runs in, and its stop; the finding of a launch whose caller died.
 - **A one-off run.**
-- **What a program wrote:** a hook's input, a session's turns and last lines, its size, its usage, its login signs. The caller names the session or the folder; the adapter knows the file.
+- **What a program wrote** (`adapter.wrote`): a session's turns and last lines, its size, its usage, its login signs, whether it ends on a notification, a subagent's run and the commands refused in it; where its logs are; and how its files follow a moved checkout. The caller names the session or the folder; the adapter knows the file. **A hook's input** has one shape for every program.
 - **Accounts:** the list, the current one, an account's folder, plan and environment, its links, set-up and login, and a refused login.
 - **The command,** the same answers for shell callers.
 
@@ -69,12 +69,14 @@ A session outlives a release: the next one still finds, stops and resumes it, on
 
 - `adapter.ts`: the one interface.
 - `adapters/<id>.ts`: one file a program, `claude.ts` and `codex.ts`. No list names them.
-- `codex/`: the Codex adapter's driver, a process a session. `driver.ts` runs the thread; `app-server.ts` and `rpc.ts` talk to the CLI, `control.ts` answers its socket, `companion.ts` runs the companion, `wake.ts` times an idle thread, `turns.ts` keeps its turns and draft, `files.ts` names its files, `hooks.ts` writes its hooks, `log.ts` reads the CLI's log and limits.
+- `codex/`: the Codex adapter's driver, a process a session. `driver.ts` runs the thread; `app-server.ts` and `rpc.ts` talk to the CLI, `control.ts` answers its socket, `companion.ts` runs the companion, `wake.ts` times an idle thread, `turns.ts` keeps its turns and draft, `files.ts` names its files, `hooks.ts` writes its hooks, `log.ts` reads the CLI's log and limits, `wrote.ts` answers what is asked of them.
+- `claude/`: what Claude Code wrote. `logs.ts` finds its logs, `turns.ts`, `usage.ts` and `agent-run.ts` read one, `move.ts` renames what names a moved checkout, `wrote.ts` answers with them.
+- `transcripts.ts`: what is asked of what a program wrote; `log-lines.ts` reads a log as it grows, for each of them; `hook-input.ts` reads a hook's input.
 - `processes.ts`: whose process a command line is, over every program: the lists, the walk up, the caller's own background job, a launch left running.
 - `command.ts`: the door's answers for shell callers.
 - `registry.ts`: which programs there are, by the folder's file names, each loaded when first asked for.
 
-Still to come, a part at a time (RISA-4804): transcripts, accounts and the launch. Until then that code is in `loops/sessions/`, `loops/config/` and `loops/cost/`.
+Still to come, a part at a time (RISA-4804): accounts and the launch. Until then that code is in `loops/sessions/` and `loops/config/`.
 
 ## Imports
 

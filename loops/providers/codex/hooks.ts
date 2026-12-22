@@ -19,7 +19,7 @@
 // - Hooks are on by default (feature `hooks`, stable); a hook's timeout is in seconds.
 // - A hook's command runs through the shell with the run's env (less Codex's auth vars), its input on stdin as
 //   Claude's (session_id, transcript_path, cwd, hook_event_name, tool_name, tool_input,
-//   tool_use_id, …; host.ts claudeInput reads it).
+//   tool_use_id, …; ../hook-input.ts reads it).
 
 /** The Codex events that run the hook: the guard, the heartbeat, the size watch and the hand-off. */
 export const CODEX_HOOK_EVENTS = [

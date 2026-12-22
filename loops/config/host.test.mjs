@@ -7,7 +7,6 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { agentTranscript } from "../sessions/context.ts";
 import {
   CONFIG_DIR_VAR,
   accountKey,
@@ -16,13 +15,10 @@ import {
   claudeConfigDir,
   claudeEnv,
   claudeEnvPrefix,
-  claudeInput,
-  claudeProjects,
   claudeState,
   acceptingInbox,
   accountLoad,
   dropsFor,
-  hasConversation,
   MEMORY_OFF_MS,
   memoryOff,
   memoryOffMs,
@@ -661,41 +657,12 @@ describe("Claude Code's files", () => {
     expect(JSON.parse(readFileSync(state, "utf8"))).toEqual({ userID: "u-1" });
   });
 
-  it("reads the transcripts and the trusted folders from the folder in use", () => {
-    expect(claudeProjects({ CLAUDE_CONFIG_DIR: "/acct" })).toBe("/acct/projects");
+  it("reads the trusted folders from the folder in use", () => {
     expect(claudeState({ CLAUDE_CONFIG_DIR: "/acct" })).toBe("/acct/.claude.json");
     expect(claudeState({ HOME: "/home/sam" })).toBe("/home/sam/.claude.json");
     expect(claudeState({ HOME: "/home/sam", CLAUDE_CONFIG_DIR: "/acct" })).toBe("/acct/.claude.json");
     expect(claudeState({ HOME: "/home/sam", RISA_CLAUDE_CONFIG: "/c.json" })).toBe("/c.json");
     expect(claudeState({})).toBe(join(homedir(), ".claude.json"));
-    expect(claudeProjects({})).toMatch(/\/\.claude\/projects$/);
-    const projects = claudeProjects({ CLAUDE_CONFIG_DIR: join(root, "acct") });
-    mkdirSync(join(projects, "-w"), { recursive: true });
-    writeFileSync(join(projects, "-w", "s.jsonl"), "{}\n");
-    expect([hasConversation("/w", projects), hasConversation("/w", join(root, "other"))]).toEqual([
-      true,
-      false,
-    ]);
-    // The context watch sizes the transcript Claude Code names, so it follows the folder too.
-    const transcript = join(root, "acct/projects/-w/s.jsonl");
-    expect(agentTranscript({ agent_id: "a1", transcript_path: transcript })).toBe(
-      join(root, "acct/projects/-w/s/subagents/agent-a1.jsonl"),
-    );
-  });
-
-  it("reads Claude Code's input in one place", () => {
-    const c = claudeInput(
-      JSON.stringify({
-        hook_event_name: "StopFailure",
-        session_id: "s",
-        error: "rate_limit",
-        agent_id: "agent-x",
-        rate_limits: { five_hour: { used_percentage: 40, resets_at: 9 } },
-      }),
-    );
-    expect(c).toMatchObject({ event: "StopFailure", sessionId: "s", error: "rate_limit", agent: "x" });
-    expect(c?.windows.fiveHour).toMatchObject({ percent: 40, resetsAt: 9 });
-    expect([claudeInput("nope"), claudeInput("[]")]).toEqual([null, null]);
   });
 
   it("keeps each account's usage apart; with no folder set, one usage as before", () => {

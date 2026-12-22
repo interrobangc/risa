@@ -21,14 +21,12 @@
 //                  command's { ok, out }
 //   Node           nvmNode: the bin folder of nvm's newest Node of a version
 //   Claude Code's files  where it keeps its own: the config folder (which one a
-//                  claude gets: claudeChoiceFor, claudeEnv), the project
-//                  transcripts and the trusted folders (hasConversation,
-//                  folderTrusted), the session settings' parts (sessions/session-settings.ts
+//                  claude gets: claudeChoiceFor, claudeEnv), the trusted folders
+//                  (folderTrusted), the session settings' parts (sessions/session-settings.ts
 //                  puts them together: the settings files, settingsFile, what a managed
 //                  session drops, dropsFor, auto memory off for a
 //                  project that retired it, memoryOff, and ready to take posted mail,
-//                  acceptingInbox), and
-//                  the shape it hands a hook or status line (claudeInput)
+//                  acceptingInbox)
 //   hostTools      the host's own commands a background job needs on its PATH
 //                  (osascript, when it is there)
 //
@@ -734,9 +732,14 @@ export const codexHome = (env: NodeJS.ProcessEnv = process.env): string =>
  */
 export const claudeAccount = (env = process.env) => accountKey(env[CLAUDE_DIR], env);
 
+// The two below are providers' (loops/providers/claude/logs.ts): they are here until the memory files of backlog/,
+// which may not import providers, move there.
 /** Where a claude with ENV keeps its project transcripts. */
-export const claudeProjects = (env = process.env) =>
+export const claudeProjects = (env: NodeJS.ProcessEnv = process.env): string =>
   env.RISA_CLAUDE_PROJECTS || join(claudeHome(env), "projects");
+
+/** Claude Code's projects folder name for a working directory. */
+export const projectFolder = (dir: string) => dir.replace(/[^A-Za-z0-9]/g, "-");
 
 /**
  * The global state file (.claude.json: trusted folders, the login) of a claude with ENV:
@@ -745,16 +748,6 @@ export const claudeProjects = (env = process.env) =>
 export const claudeState = (env = process.env) =>
   env.RISA_CLAUDE_CONFIG ||
   (env[CLAUDE_DIR] ? join(env[CLAUDE_DIR], ".claude.json") : join(env.HOME || homedir(), ".claude.json"));
-
-/** Claude Code's projects folder name for a working directory. */
-export const projectFolder = (dir: string) => dir.replace(/[^A-Za-z0-9]/g, "-");
-
-/** Whether DIR has a saved Claude conversation under PROJECTS. */
-export function hasConversation(dir: string, projects = claudeProjects()) {
-  const folder = join(projects, projectFolder(dir));
-  if (!existsSync(folder)) return false;
-  return readdirSync(folder).some((f: string) => f.endsWith(".jsonl"));
-}
 
 /** Whether STATE (a .claude.json) marks DIR, or a folder above it, trusted. Only read. */
 export function folderTrusted(dir: string, state = claudeState()) {
@@ -924,89 +917,6 @@ export function withSettings(base: Settings | null, extra: Settings | null) {
 /** The settings a claude with ENV (its config folder set) leaves out DROPS with; null when there are none. */
 export const dropsFor = (drops: readonly string[], env: Env = process.env) =>
   drops.length ? dropSettings(drops, accountLoad(claudeHome(env))) : null;
-
-/** The status line's windows: Claude Code's key, and ours. */
-const RATE_WINDOWS = [
-  ["five_hour", "fiveHour"],
-  ["seven_day", "sevenDay"],
-  ["spend_limit", "spend"],
-] as const;
-
-/**
- * A hook's or status line's input as Claude Code hands it, in our words; null for
- * anything that isn't a JSON object. Fields it lacks are null (windows: those it has,
- * their values as given). Pure. The shapes, confirmed against Claude Code 2.1.331:
- *   every hook   session_id, transcript_path, cwd, hook_event_name; a subagent's call
- *                agent_id, agent_type, agent_transcript_path?
- *   tool hooks   tool_name, tool_input, tool_use_id
- *   UserPromptSubmit  prompt (its text only: nothing marks a task notification or
- *                another session's message apart from a typed prompt), permission_mode
- *   Notification  notification_type (permission_prompt, idle_prompt, auth_success,
- *                elicitation_dialog, …), message
- *   StopFailure  error (authentication_failed, billing_error, rate_limit, overloaded,
- *                server_error, unknown, …), error_details?: no reset time of its own
- *   status line  session_id, transcript_path, cwd, model, …, rate_limits?: { five_hour?:
- *                { used_percentage, resets_at }, seven_day?, spend_limit?: { …, used_usd?,
- *                limit_usd?, period? } }, resets_at in Unix seconds; only for a subscriber
- *                (or a gateway with a spend limit), after the first API response
- * Codex's hook input (Codex 0.177.4: its embedded *.command.input schemas and its source,
- * codex-rs/core/src/tools/hook_names.rs) has the same field names, plus turn_id and model;
- * its shell tool is already `Bash`, its command one string in tool_input.command, so a
- * Codex run's kill guard and heartbeat read it here as Claude's (providers/codex/hooks.ts).
- * INPUT: the raw text or the parsed value.
- */
-export function claudeInput(input: unknown) {
-  let v = input;
-  if (typeof v === "string") {
-    try {
-      v = JSON.parse(v);
-    } catch {
-      return null;
-    }
-  }
-  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
-  const o = v as any;
-  const str = (x: unknown) => (typeof x === "string" ? x : null);
-  const rl = o.rate_limits && typeof o.rate_limits === "object" ? o.rate_limits : null;
-  const windows: Record<
-    string,
-    { percent: unknown; resetsAt: unknown; usedUsd: unknown; limitUsd: unknown; period: unknown }
-  > = {};
-  for (const [key, name] of RATE_WINDOWS) {
-    const w = rl?.[key];
-    if (w && typeof w === "object")
-      windows[name] = {
-        percent: w.used_percentage,
-        resetsAt: w.resets_at,
-        usedUsd: w.used_usd,
-        limitUsd: w.limit_usd,
-        period: w.period,
-      };
-  }
-  return {
-    event: str(o.hook_event_name),
-    sessionId: str(o.session_id),
-    cwd: str(o.cwd),
-    transcript: str(o.transcript_path),
-    /** The subagent's id, its `agent-` cut off; "" for the session itself. */
-    agent: o.agent_id == null ? "" : String(o.agent_id).replace(/^agent-/, ""),
-    agentType: str(o.agent_type) || null,
-    agentTranscript: str(o.agent_transcript_path),
-    tool: str(o.tool_name),
-    toolInput: o.tool_input,
-    toolUseId: str(o.tool_use_id) || null,
-    /** A UserPromptSubmit's prompt text. */
-    prompt: str(o.prompt),
-    /** A Notification's kind (`notification_type`) and its message. */
-    notificationType: str(o.notification_type),
-    message: str(o.message),
-    error: str(o.error),
-    errorDetails: str(o.error_details),
-    /** Reset times a StopFailure may carry, as given (no documented one). */
-    resets: [o.resets_at, rl?.resets_at],
-    windows,
-  };
-}
 
 // ---- the command line ------------------------------------------------------------
 

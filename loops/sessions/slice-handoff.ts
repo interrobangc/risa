@@ -25,14 +25,14 @@
 // SubagentStop also fires on each interim stop (a turn ended to wait on its own
 // background work), and the stops of every other subagent: a stall skeptic's or a
 // helper's brief names the slice's worktree too. The agent's slice comes from its
-// transcript (subagentSlice: the generated prompt, a hand-written one naming `slice <n>
+// run (providers' door; subagentSlice: the generated prompt, a hand-written one naming `slice <n>
 // of the <topic> PRD` or its worktree, or the brief file it points at and the agent
 // reads), else from its report's own `Hand-off: slice <n>` line when its prompt names the
 // topic (handoffSlice; RISA-3186). Its report (reportOf) is its SubagentHandback call's
 // `message` when that ended the run (`via: "handback"`), else the input's
 // `last_assistant_message`, else its last assistant text (`via: "text"`).
 // One rule marks it `final` (RISA-1484): the report carries its own hand-off line
-// (isFinal), and a text report has no background work still out (backgroundOut: a
+// (isFinal), and a text report has no background work still out (`waiting`: a
 // background command, a Monitor or an async agent with no task notification yet;
 // RISA-1411). No commit, check result or SubagentHandback makes a report final without it:
 // a skeptic's verdict, a helper's audit, a proposal or an interim stop is none.
@@ -48,6 +48,8 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
+import { adapterFor, hookInput } from "../providers/door.ts";
+import type { AgentRun } from "../providers/door.ts";
 import { readRecord } from "./sessions.ts";
 import { readName, topicOfName } from "../roles/door.ts";
 
@@ -132,35 +134,8 @@ export function sliceOfName(name: string, record: any = null) {
   };
 }
 
-/** The text of a transcript entry's content: a string, or its text blocks joined. Pure. */
-const textOf = (content: unknown) =>
-  typeof content === "string"
-    ? content
-    : Array.isArray(content)
-      ? content
-          .filter((b: any) => b && b.type === "text" && typeof b.text === "string")
-          .map((b: any) => b.text)
-          .join("\n")
-      : "";
-
 /**
- * A subagent transcript's (JSONL TEXT) entries, unreadable lines and the API request
- * records (`api-request…`: copies of messages sent, not new ones) skipped. Pure.
- */
-const entriesOf = (text: string): any[] =>
-  text.split("\n").flatMap((line): any[] => {
-    if (!line.trim()) return [];
-    try {
-      const v = JSON.parse(line);
-      return v && typeof v === "object" && !String(v.type ?? "").startsWith("api-request") ? [v] : [];
-    } catch {
-      // fallback: a torn or foreign transcript line is skipped
-      return [];
-    }
-  });
-
-/**
- * The slice number of topic TOPIC a subagent transcript (JSONL TEXT) is the agent of, or
+ * The slice number of topic TOPIC a subagent's RUN is the agent of, or
  * null: its first user message is the slice prompt (`You are the agent for slice <n> of
  * the "<topic>" PRD`, `Your worktree is …/.loops/<topic>-<n>`) or names it (`prompt slice
  * <topic> <n>`; a hand-written `agent for slice <n> of the <topic> PRD (worktree
@@ -168,31 +143,25 @@ const entriesOf = (text: string): any[] =>
  * file (`Your full brief is in the file /tmp/x.txt`, RISA-1352's m281) is matched by the
  * agent's Read of that file: its result holds the slice prompt. Pure.
  */
-export function subagentSlice(text: string, topic: string) {
-  return promptSlice(text, topic, true);
+export function subagentSlice(run: AgentRun, topic: string) {
+  return promptSlice(run, topic, true);
 }
 
 /**
- * The slice number of topic TOPIC whose own agent a subagent transcript (JSONL TEXT) is,
+ * The slice number of topic TOPIC whose own agent a subagent's RUN is,
  * or null: as subagentSlice, but by the slice prompt or `prompt slice <topic> <n>` only,
  * never by a worktree alone, which a skeptic's or a helper's brief names too (RISA-1484).
  * Pure.
  */
-export function ownSlice(text: string, topic: string) {
-  return promptSlice(text, topic, false);
+export function ownSlice(run: AgentRun, topic: string) {
+  return promptSlice(run, topic, false);
 }
-
-/** The first user message of a subagent transcript's ENTRIES, as text. Pure. */
-const firstPrompt = (entries: any[]) =>
-  textOf(entries.find((e) => e.type === "user" || e.message?.role === "user")?.message?.content);
 
 /** TOPIC escaped for a RegExp. Pure. */
 const escaped = (topic: string) => topic.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** subagentSlice (WORKTREE) or ownSlice (not). Pure. */
-function promptSlice(text: string, topic: string, worktree: boolean) {
-  const entries = entriesOf(text);
-  const prompt = firstPrompt(entries);
+function promptSlice({ prompt, briefs }: AgentRun, topic: string, worktree: boolean) {
   if (!prompt || !topic) return null;
   const t = escaped(topic);
   const res = [
@@ -200,132 +169,26 @@ function promptSlice(text: string, topic: string, worktree: boolean) {
     ...(worktree ? [new RegExp(`[Ww]orktree(?: is|:)? \\S*/\\.loops/${t}-(\\d+)\\b`)] : []),
     new RegExp(`\\bprompt slice ${t} (\\d+)\\b`),
   ];
-  const match = (s: string) => {
+  for (const said of [prompt, ...briefs])
     for (const re of res) {
-      const m = re.exec(s);
+      const m = re.exec(said);
       if (m) return Number(m[1]);
     }
-    return null;
-  };
-  return match(prompt) ?? briefSlice(entries, prompt, match);
-}
-
-/**
- * The slice the brief file a subagent's PROMPT points at names (MATCH), from the result
- * of the agent's first Read of a path the prompt names, or null. Pure.
- */
-function briefSlice(entries: any[], prompt: string, match: (s: string) => number | null) {
-  const reads = new Set<string>();
-  for (const e of entries) {
-    const blocks = Array.isArray(e.message?.content) ? e.message.content : [];
-    if (e.message?.role === "assistant") {
-      for (const b of blocks) {
-        const path = b?.type === "tool_use" && b.name === "Read" ? b.input?.file_path : null;
-        if (typeof path === "string" && path && prompt.includes(path) && typeof b.id === "string")
-          reads.add(b.id);
-      }
-      continue;
-    }
-    for (const b of blocks)
-      if (b?.type === "tool_result" && reads.has(b.tool_use_id)) {
-        const n = match(resultText(b));
-        if (n !== null) return n;
-      }
-  }
   return null;
 }
 
 /**
- * A subagent's report from its transcript (JSONL TEXT), or null: the `message` of its
- * SubagentHandback call when that ended the run, no assistant work after it (`via:
- * "handback"`; one followed by more work, a resumed agent's, is stale), else LAST (the
- * hook's last_assistant_message) or its last assistant text (`via: "text"`). Pure.
+ * A subagent's report from its RUN, or null: the message it handed back when that ended the run
+ * (`via: "handback"`), else LAST (the hook's last_assistant_message) or its last text (`via:
+ * "text"`). Pure.
  */
 export function reportOf(
-  text: string,
+  { handedBack, lastText }: AgentRun,
   last: unknown = "",
 ): { text: string; via: "handback" | "text" } | null {
-  const assistant = entriesOf(text).filter((e) => e.message?.role === "assistant");
-  const blocksOf = (e: any) => (Array.isArray(e.message.content) ? e.message.content : []);
-  for (let i = assistant.length - 1; i >= 0; i--) {
-    const call = [...blocksOf(assistant[i])]
-      .reverse()
-      .find(
-        (b: any) =>
-          b?.type === "tool_use" && b.name === "SubagentHandback" && typeof b.input?.message === "string",
-      );
-    if (!call) continue;
-    const after = assistant
-      .slice(i + 1)
-      .some(
-        (e) =>
-          textOf(e.message.content).trim() !== "" || blocksOf(e).some((b: any) => b?.type === "tool_use"),
-      );
-    if (!after) return { text: call.input.message, via: "handback" };
-    break;
-  }
+  if (handedBack !== null) return { text: handedBack, via: "handback" };
   if (typeof last === "string" && last.trim()) return { text: last, via: "text" };
-  for (const e of [...assistant].reverse()) {
-    const t = textOf(e.message.content);
-    if (t.trim()) return { text: t, via: "text" };
-  }
-  return null;
-}
-
-/** A tool result's text: a string, or its text blocks joined. Pure. */
-const resultText = (b: any) => textOf(b?.content);
-
-/** The background task a tool result's text starts, or null. Pure. */
-const startedTask = (t: string) =>
-  /^Command running in background with ID: ([\w-]+)/.exec(t)?.[1] ??
-  /^Command was moved to the background \(ID: ([\w-]+)\)/.exec(t)?.[1] ??
-  /^Monitor started \(task ([\w-]+)/.exec(t)?.[1] ??
-  /^Async agent launched[\s\S]*?\bagentId: ([\w-]+)/.exec(t)?.[1] ??
-  null;
-
-/**
- * The background work a subagent transcript (JSONL TEXT) still has out at its end (RISA-1411):
- * the ids of each background command, Monitor or async agent a tool result started (`Command
- * running in background with ID: …`, `… moved to the background (ID: …)`, `Monitor started
- * (task …`, `Async agent launched … agentId: …`) with no task notification since that ends
- * it (`<task-id>…</task-id>` with a `<status>`, in a user message or a queued command's
- * attachment) and no TaskStop of it. Pure.
- */
-export function backgroundOut(text: string) {
-  const out = new Set<string>();
-  for (const e of entriesOf(text)) {
-    const role = e.message?.role ?? (e.type === "attachment" ? "user" : e.type);
-    const content = e.message?.content;
-    const blocks = Array.isArray(content) ? content : [];
-    if (role === "assistant") {
-      for (const b of blocks)
-        if (b?.type === "tool_use" && b.name === "TaskStop") {
-          const id = b.input?.task_id ?? b.input?.shell_id;
-          if (typeof id === "string") out.delete(id);
-        }
-      continue;
-    }
-    if (role !== "user") continue;
-    for (const b of blocks)
-      if (b?.type === "tool_result") {
-        const id = startedTask(resultText(b));
-        if (id) out.add(id);
-      }
-    // A notification: a user message of its own (a string or text blocks), never a tool
-    // result, or a queued command's attachment.
-    const said =
-      typeof e.attachment?.prompt === "string"
-        ? e.attachment.prompt
-        : typeof content === "string"
-          ? content
-          : textOf(blocks);
-    for (const m of said.matchAll(/<task-notification>([\s\S]*?)<\/task-notification>/g)) {
-      const id = /<task-id>([\w-]+)<\/task-id>/.exec(m[1])?.[1];
-      const status = /<status>\s*([\w-]+)\s*<\/status>/.exec(m[1])?.[1];
-      if (id && status && status !== "running") out.delete(id);
-    }
-  }
-  return [...out];
+  return lastText === null ? null : { text: lastText, via: "text" };
 }
 
 /** Writes BODY to FILE atomically (a temp file, then rename). */
@@ -354,39 +217,33 @@ export function runSubagentHandoff(
   const topic = typeof record.topic === "string" && record.topic ? record.topic : topicOfName(name, "prd");
   const agent = typeof input.agent_id === "string" ? input.agent_id.replace(/^agent-/, "") : "";
   if (!topic || !/^[\w-]+$/.test(agent)) return null;
-  const transcript =
-    typeof input.agent_transcript_path === "string" && input.agent_transcript_path
-      ? input.agent_transcript_path
-      : typeof input.transcript_path === "string"
-        ? join(input.transcript_path.replace(/\.jsonl$/, ""), "subagents", `agent-${agent}.jsonl`)
-        : null;
+  const { wrote } = adapterFor(record);
+  const transcript = wrote.agentLog(hookInput(input) as NonNullable<ReturnType<typeof hookInput>>);
   if (!transcript) return null;
-  let text: string;
+  let run: AgentRun;
   try {
-    text = readFileSync(transcript, "utf8");
+    run = wrote.agentRun(transcript);
   } catch (e) {
     if ((e as any)?.code !== "ENOENT")
       console.error(`slice-handoff: can't read ${transcript}: ${e instanceof Error ? e.message : String(e)}`);
     return null;
   }
-  const report = reportOf(text, input.last_assistant_message);
+  const report = reportOf(run, input.last_assistant_message);
   if (!report) return null;
   // RISA-3186: a hand-written prompt the regexes miss still names the topic; its report's
   // own hand-off line names the slice.
   const t = escaped(topic);
   const n =
-    subagentSlice(text, topic) ??
-    (new RegExp(`\\.loops/${t}-\\d|"${t}" PRD`).test(firstPrompt(entriesOf(text)))
-      ? handoffSlice(report.text)
-      : null);
+    subagentSlice(run, topic) ??
+    (new RegExp(`\\.loops/${t}-\\d|"${t}" PRD`).test(run.prompt) ? handoffSlice(report.text) : null);
   if (n === null) return null;
   const mainDir = dirname(dirname(sessions));
   const tree = join(mainDir, ".loops", `${topic}-${n}`);
   const file = handoffPath(mainDir, topic, n);
   // RISA-1484: only the report's own hand-off line makes it final.
-  const final = isFinal(report.text, n) && (report.via === "handback" || backgroundOut(text).length === 0);
+  const final = isFinal(report.text, n) && (report.via === "handback" || run.waiting.length === 0);
   // A non-final report is the slice's own agent's last turn, never a skeptic's or a helper's.
-  if (!final && (ownSlice(text, topic) !== n || !staleFinal(mainDir, topic, n, tree))) return null;
+  if (!final && (ownSlice(run, topic) !== n || !staleFinal(mainDir, topic, n, tree))) return null;
   const at = new Date(now).toISOString();
   const old = readHandoff(mainDir, topic, n);
   const head = git(tree, ["rev-parse", "HEAD"]);

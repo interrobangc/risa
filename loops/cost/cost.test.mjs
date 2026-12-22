@@ -17,12 +17,12 @@ import {
   formatCi,
   isTopic,
   mergeRows,
-  parseTranscript,
   summarise,
   writeLedger,
 } from "./cost.ts";
 import { loadConfig } from "../config/config.ts";
-import { projectFolder } from "../config/host.ts";
+import { projectFolder } from "../test-support/transcripts.ts";
+import { parseTranscript } from "./transcript-fixture.ts";
 import { ceilings, docMeasures, tierMeasures } from "./ceilings.ts";
 import { costKindsSchema, costRows, putCostRows } from "./hub-cost.ts";
 import { makeRepo, sampleData } from "../sample-project/repo.mjs";
@@ -108,16 +108,17 @@ describe("parseTranscript", () => {
     expect(p.rows.map((r) => r.id)).toEqual(["m1", "m2"]);
   });
 
-  it("keeps the first prompt and branch, and leaves out synthetic replies", () => {
+  it("keeps the first prompt, and leaves out synthetic replies", () => {
     const p = parseTranscript(
       jsonl(user("go", "prd/t"), reply("m1", { model: "<synthetic>" }), reply("m2")),
       {
         file: "f",
         worktree: "t",
-        meta: { description: "t slice 3" },
+        agent: true,
+        description: "t slice 3",
       },
     );
-    expect(p).toMatchObject({ prompt: "go", branch: "prd/t" });
+    expect(p).toMatchObject({ prompt: "go" });
     expect(p.rows).toEqual([
       expect.objectContaining({
         id: "m2",
@@ -228,17 +229,18 @@ describe("attribute", () => {
   it("goes by description, then prompt, else orchestration; plan- is planning", () => {
     const out = attribute(
       [
-        ...rows(jsonl(reply("a")), { worktree: "t", meta: { description: "t slice 2" } }),
-        ...rows(jsonl(user("worktree /x/.loops/t-4 is yours"), reply("b")), { worktree: "t", meta: {} }),
+        ...rows(jsonl(reply("a")), { worktree: "t", agent: true, description: "t slice 2" }),
+        ...rows(jsonl(user("worktree /x/.loops/t-4 is yours"), reply("b")), { worktree: "t", agent: true }),
         ...rows(jsonl(user("review the diff"), reply("c")), {
           worktree: "t",
-          meta: { description: "review" },
+          agent: true,
+          description: "review",
         }),
         ...rows(jsonl(reply("d")), { worktree: "t" }),
-        ...rows(jsonl(reply("e")), { worktree: "plan-t", meta: { description: "slice 1" } }),
+        ...rows(jsonl(reply("e")), { worktree: "plan-t", agent: true, description: "slice 1" }),
         ...rows(jsonl(reply("f")), { worktree: "t-5" }),
         // Another topic's worktree named in a prompt isn't a slice of this one.
-        ...rows(jsonl(user("see .loops/t-2-1"), reply("g")), { worktree: "t", meta: {} }),
+        ...rows(jsonl(user("see .loops/t-2-1"), reply("g")), { worktree: "t", agent: true }),
       ],
       "t",
     );
@@ -260,8 +262,8 @@ describe("attribute", () => {
     const out = attribute(
       [
         ...rows(jsonl(user("orchestrate"), reply("s1")), { worktree: "t" }),
-        ...rows(jsonl(reply("a1")), { worktree: "t", meta: { description: "t slice 3" } }),
-        ...rows(jsonl(reply("h1")), { worktree: "t", meta: { description: "explore" } }),
+        ...rows(jsonl(reply("a1")), { worktree: "t", agent: true, description: "t slice 3" }),
+        ...rows(jsonl(reply("h1")), { worktree: "t", agent: true, description: "explore" }),
         ...rows(jsonl(reply("w1")), { worktree: "t-2" }),
       ],
       "t",
@@ -593,8 +595,10 @@ describe("one folder with two topics' sessions (RISA-4712)", () => {
     const s = shared(slice, own);
     expect(s.tokens("demo")).toEqual({ orchestration: 10_000, "slice 3": 11 });
     expect(s.tokens("demo-3")).toEqual({ orchestration: 1100 });
-    expect(findTopics(s.main, s.projects)).toEqual(["demo", "demo-3"]);
-    expect(folderTopic(s.main, s.folderOf("demo-3"))).toBe(slice === "a" ? "demo" : "demo-3");
+    expect(findTopics(s.main, [{ cli: "claude", dir: s.projects }])).toEqual(["demo", "demo-3"]);
+    expect(folderTopic(s.main, { cli: "claude", folder: s.folderOf("demo-3") })).toBe(
+      slice === "a" ? "demo" : "demo-3",
+    );
   });
 
   it("leaves out a row stored under the wrong topic while its log is there, writing nothing to the hub", () => {

@@ -22,7 +22,7 @@ import { BRANCH } from "./store/private-store-read.ts";
 import { storeFor } from "./store/private-store-write.ts";
 import { sync } from "../backlog/memory-copy.ts";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
-import { projectFolder } from "./config/host.ts";
+import { projectFolder } from "./test-support/transcripts.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
 import { SESSION_SH, copyLoops } from "./test-support/test-loops-files.mjs";

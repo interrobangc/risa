@@ -22,7 +22,7 @@ One Postgres the machines share. No hub or marker: git.
 
 One per machine (`fleet/state-tender.ts`, from the watchdog) scans every 5 s, or ≤ 1/s on a session hook's wake file (`fleet/tender-wake.ts`), publishing `tender`, `session`, `account`, `tail` (30 turns), `presence`, every kept `session-record` and `job` to `machine_facts` in one insert, on a change and every 20 s (60 s life), and new turns each connected round (`fleet/turn-publish.ts`). `RISA_STATE_TENDER=off`: none; `risa db state [--json]` reads them.
 
-- **Turns:** a Codex turns file or a transcript (named by its Claude run, `claudeRunOf`), numbered per run from `turns.last`; the cursor moves after a good `turns.append`; one attempt per project folder; a file written in or after the rows' second waits a round.
+- **Turns:** a Codex turns file or a transcript (named by its program's run, `loops/providers/transcripts.ts`), numbered per run from `turns.last`; the cursor moves after a good `turns.append`; one attempt per project folder; a file written in or after the rows' second waits a round.
 - **Gone:** a gone or unseen Codex turns file is set aside before any hub call, then sent, its draft cleared unless a live Codex session holds the name. A failed project scan keeps its sessions; a repo off the config ends them.
 - **Drafts:** sent in their own attempt (`draft of …`); a restarted tender clears once (`text: null`) each session with no draft file (`HubOld`: done); an unparsable draft file reads as none, logged once.
 

@@ -20,7 +20,8 @@ import { drainLineFor, planOf } from "../dispatch/drain-core.ts";
 import { accountKey } from "../config/host.ts";
 import { loginOf, runClaude, type Account, type Run } from "../config/login.ts";
 import { accountsOf } from "../config/machine.ts";
-import { STALL_NO_RESET_MS, mergeReadings, readReadings, staleMsOf, timeOf } from "../cost/usage.ts";
+import { STALL_NO_RESET_MS, mergeReadings, readReadings, staleMsOf } from "../cost/usage.ts";
+import { timeOf } from "../shared/time-of.ts";
 
 const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
 

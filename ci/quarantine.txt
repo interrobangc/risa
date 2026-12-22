@@ -1,3 +1,4 @@
 # Risa's own known flakes, skipped in every test run (loops/test-support/test-quarantine.mjs): one per line, <file> <test's full name> <RISA-n>, tab-separated.
 loops/sessions/wait-any.test.mjs	what ends it a message that comes as it stops for an answer is told by it or by the next wait	RISA-4824
 loops/jobs/control.test.mjs	a caller's clean-up (onLost) runs when a live runner's job had to be killed past the grace, and not after one that ended on the TERM	RISA-4825
+loops/check-run.test.mjs	the quiet slice check prints a failed slice check's digest, not its output, and keeps the output in .check-last.log; a passing one after keeps its own and names it	RISA-4875

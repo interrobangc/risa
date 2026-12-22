@@ -10,10 +10,50 @@ import { adapterFor } from "./door.ts";
 
 /** The program: a process that sleeps, its id kept in the session's folder with what it was sent. */
 const PARROT = `import { spawn } from "node:child_process";
-import { appendFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { appendFileSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { processOf, runs, startOf, terminateTree } from "../../shared/processes.ts";
 import type { Adapter } from "../adapter.ts";
+import type { Written } from "../transcripts.ts";
+
+/** Its log is the session's own file: a line a text it was sent, each answered with one word. */
+const lines = (log: string) => readFileSync(log, "utf8").trim().split("\\n");
+const wrote: Written = {
+  run: ({ name }) => name ?? null,
+  turnsFile: ({ name, files }) => (name && files ? join(files, name) : null),
+  turnFiles: null,
+  turns: (log, { from = 0 } = {}) => ({
+    turns: from ? [] : lines(log).map((text) => ({ run: basename(log), role: "user", text, at: null })),
+    end: readFileSync(log).length,
+  }),
+  tail: (log, { turns = 1 } = {}) => lines(log).slice(-turns).map((text) => ({ role: "user", text, at: null })),
+  size: (log) => lines(log).length,
+  loginSigns: (log) => ({ home: dirname(log), refusedAt: null, goodAt: 1 }),
+  notifiedAt: () => null,
+  agentLog: () => null,
+  agentRun: (log) => ({ prompt: lines(log)[0], briefs: [], handedBack: null, lastText: null, waiting: [] }),
+  refused: () => [],
+  root: (env = process.env) => env.PARROT_HOME ?? "",
+  roots: (env = process.env) => [env.PARROT_HOME ?? ""],
+  folderName: (dir) => dir,
+  folders: () => [],
+  logs: () => [],
+  loose: (root) => readdirSync(root).filter((f) => f.startsWith("polly")).map((f) => join(root, f)),
+  under: (dir) => wrote.loose(dir),
+  agentLogs: () => [],
+  has: (root) => wrote.loose(root).length > 0,
+  place: (log) => ({ cwd: dirname(log), branch: null }),
+  opening: (log) => ({ prompt: lines(log)[0], start: "" }),
+  usage: (log) => ({
+    replies: lines(log).map((_, i) => ({ id: log + i, model: "squawk", input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cacheWrite5m: 0, cacheWrite1h: 0, at: null, begun: i, commands: [] })),
+    malformed: 0,
+    prompt: lines(log)[0],
+    start: "",
+  }),
+  described: () => undefined,
+  title: () => null,
+  follow: null,
+};
 
 const start = (cwd: string) => {
   const child = spawn("sleep", ["60"], { cwd, detached: true, stdio: "ignore" });
@@ -24,6 +64,7 @@ const start = (cwd: string) => {
 
 export const adapter: Adapter = {
   id: "parrot",
+  wrote,
   can: { remoteControl: false, liveInput: true, attach: false, skills: false, sandbox: false, ownUsage: true, hosted: false, companion: false },
   launch({ name, cwd, files, prompt }) {
     writeFileSync(join(files, name), prompt + "\\n");
@@ -55,7 +96,7 @@ export const adapter: Adapter = {
 const LIFE = (/** @type {string} */ door) => `
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { adapterFor, findLaunch, oursAbove, ownJob, sessionPids } from ${JSON.stringify(door)};
+import { adapterFor, adapters, findLaunch, oursAbove, ownJob, sessionPids } from ${JSON.stringify(door)};
 const [files] = process.argv.slice(1);
 const parrot = adapterFor({ cli: "parrot" });
 const said = { can: parrot.can, oneShot: parrot.oneShot({ prompt: "hi" }) };
@@ -74,6 +115,10 @@ const table = new Map([[5, { ppid: 1, args: "parrot-roost" }], [6, { ppid: 5, ar
 said.pids = [sessionPids(table), oursAbove(7, table), oursAbove(6, table)];
 said.left = findLaunch({ name: "polly", cwd: files, files, settingsFile: "", homes: [], table });
 said.job = ownJob({ PARROT_JOB: "j1" });
+const { wrote } = parrot;
+const log = wrote.turnsFile(record);
+said.wrote = { turns: wrote.turns(log).turns, tail: wrote.tail(log), size: wrote.size(log), signs: wrote.loginSigns(log).goodAt };
+said.used = adapters().flatMap((a) => (a.id === "parrot" ? a.wrote.roots({ PARROT_HOME: files }) : []).flatMap((root) => a.wrote.loose(root).map((l) => [a.wrote.place(l).cwd === files, a.wrote.usage(l).replies.length])));
 console.log(JSON.stringify(said));
 `;
 
@@ -108,6 +153,16 @@ describe("a third agent program", () => {
     expect(said.pids).toEqual([[6], 6, null]);
     expect(said.left).toMatchObject({ state: "live", pid: 6, fields: { cli: "parrot" } });
     expect(said.job).toMatchObject({ id: "j1", cli: "parrot" });
+  });
+
+  it("has what it wrote read: its turns, size, login and use", () => {
+    expect(said.wrote.turns.map((/** @type {any} */ t) => [t.run, t.text])).toEqual([
+      ["polly", "one"],
+      ["polly", "two"],
+      ["polly", "three"],
+    ]);
+    expect(said.wrote).toMatchObject({ tail: [{ text: "three" }], size: 3, signs: 1 });
+    expect(said.used).toEqual([[true, 3]]);
   });
 
   it("answers what it can do and gives its one-off line", () => {

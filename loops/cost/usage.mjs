@@ -4,6 +4,6 @@ import { isMain } from "../shared/is-main.mjs";
 
 if (import.meta.url.includes("/node_modules/")) await import("../commands/ts-hook.mjs");
 const m = await import("./usage.ts");
-export const { clock, mergeReadings, readUsage, stallHolds, staleMsOf, statusLine, timeOf, usageDirOf } = m;
+export const { clock, mergeReadings, readUsage, stallHolds, staleMsOf, statusLine, usageDirOf } = m;
 
 if (isMain(import.meta.url)) m.main(process.argv.slice(2));
