@@ -107,9 +107,8 @@ if ((${#names[@]} > 1)); then
 fi
 # shellcheck source=stack-lib.sh
 source "$(dirname "$0")/stack-lib.sh"
-bin=$(cd "$(dirname "$0")/.." && pwd)
 # shellcheck source=../sessions/end-own.sh
-source "$bin/sessions/end-own.sh"
+source "$(dirname "$0")/../sessions/end-own.sh"
 
 name=${1:?name}; shift
 force="" keep="" registry=1 replan=""

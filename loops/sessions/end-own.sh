@@ -1,13 +1,15 @@
 # Ending the CLI of the session this shell runs in. Sourced after shared/lib.sh, whose end_pid it
-# falls back on and whose caller set `bin` (loops/), by end-session.sh, rotate.sh and
-# commands/rm.sh.
+# falls back on, by end-session.sh, rotate.sh and commands/rm.sh.
+
+# loops/, absolute from the start: a caller may change its folder (rm.sh).
+end_own_loops=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
 # own_job [PID] → "<id> <program>" of the background session this shell runs in (whose process is
 # PID, when given); else fails (RISA-4249).
-own_job() { node "$bin/providers/command.ts" own-job "$@"; }
+own_job() { node "$end_own_loops/providers/command.ts" own-job "$@"; }
 
 # stop_job "<id> <program>" → ends it by the program's own stop; fails, saying why, when that does.
-stop_job() { node "$bin/providers/command.ts" stop-job "${1#* }" "${1%% *}"; }
+stop_job() { node "$end_own_loops/providers/command.ts" stop-job "${1#* }" "${1%% *}"; }
 
 # end_own_pid PID LABEL [SECS] → end_pid, unless PID is the background session this shell runs in:
 # that one is stopped through its job, since its program's service resumes a signalled one
