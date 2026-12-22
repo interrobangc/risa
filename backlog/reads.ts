@@ -101,8 +101,11 @@ export function openTopics(
   let archived: string[] = [];
   try {
     archived = read.archivedTopics().map((r) => r.topic);
-  } catch {
+  } catch (e) {
     // fallback: an archive that can't be parsed archives no topic (one may then read as waiting on it)
+    opts.warn?.(
+      `the archive can't be parsed, so no topic counts as archived: ${e instanceof Error ? e.message : e}`,
+    );
   }
   return checksModule().openRowsOf(rows, archived);
 }

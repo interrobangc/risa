@@ -60,9 +60,16 @@ const TIMES_LOG = ["--log", "repo/.loops/.check-times.log"];
 const full = { mode: "full", base: "<trunk>" };
 const quick = { mode: "quick", base: "<trunk>", why: "a why" };
 const slice = { mode: "slice", base: "<topic>", why: "slice hand-off", wt: "t-1" };
+/** The real module ROOT and what it imports, copied into REPO; the plan checker there stays the stub. */
+const copyReal = (/** @type {string} */ repo, /** @type {string} */ root) => {
+  const plan = join(repo, "loops/check-plan.mjs");
+  const stub = readFileSync(plan, "utf8");
+  copyLoops(repo, { roots: [root] });
+  writeFileSync(plan, stub);
+};
 /** The real rerun guard (sessions/slice-failures.ts) in the tool; DUE: slice t/1's rerun-due file written. */
 const rerunScript = (/** @type {boolean} */ due) => (/** @type {Project} */ f) => {
-  copyLoops(f.repo, { roots: ["loops/sessions/slice-failures.ts"] });
+  copyReal(f.repo, "loops/sessions/slice-failures.ts");
   if (!due) return;
   const file = join(f.repo, ".loops", ".watch", "t", "rerun-due-1");
   mkdirSync(dirname(file), { recursive: true });
@@ -74,7 +81,7 @@ const rerunScript = (/** @type {boolean} */ due) => (/** @type {Project} */ f) =
  * workflow on the trunk when CI.
  */
 const registry = (/** @type {string} */ flags, /** @type {boolean} */ ci) => (/** @type {string} */ repo) => {
-  copyLoops(repo, { roots: ["loops/sessions/builder-topic.ts"] });
+  copyReal(repo, "loops/sessions/builder-topic.ts");
   writeFileSync(
     join(repo, BACKLOG),
     `# Backlog\n\n${SAMPLE.backlog.prdsHeading}\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n| \`t\` | ${flags} | — | — | notes |\n\n## Items\n`,

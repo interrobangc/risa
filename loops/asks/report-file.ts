@@ -81,9 +81,8 @@ function parseArgs(argv: string[]) {
   return { ...opts, id, what: ref };
 }
 
-/** Finished; a `dropped` one was somebody's decision, so only --on reopens it. */
-
-/** The one match the report surely is, or null. An open one wins; two finished ones are nobody's to pick here. */
+/** The one match the report surely is, or null. An open one wins; two finished ones are nobody's to pick
+ * here, and a `dropped` one was somebody's decision, so only --on reopens it. */
 export function sureMatch(matches: Found[]): Found | null {
   const sure = matches.filter((m) => m.exact);
   const open = sure.find((m) => !isFinished(m));

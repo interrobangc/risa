@@ -1239,8 +1239,8 @@ export const storeModule = await optional<typeof import("../../backlog/door.ts")
 /**
  * The module telling a hub-backed project (servedFromHub), or null without it or backlog/, which it reads the
  * store through. Never a static import: vitest.config.mjs reaches this module (through
- * check-budget.ts), Vite bundles that graph, and inbox-store-read.ts's top-level await then waits
- * on its own chunk for good: vitest exits 0 with no test run.
+ * check-budget.ts), Vite bundles that graph, and a top-level await there, as this module's own, can
+ * wait on its own chunk for good: vitest exits 0 with no test run.
  */
 const servedModule =
   storeModule && (await optional<typeof import("../store/served.ts")>("../store/served.ts"));

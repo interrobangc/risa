@@ -208,6 +208,15 @@ describe("openTopics", () => {
     expect(open[0]).toEqual({ topic: "garden", after: ["shed"] });
     expect(said).toEqual([expect.stringContaining("archive can't be read")]);
   });
+
+  it("marks no topic archived when the archive can't be parsed, and says why", () => {
+    onTrunk(BACKLOG, "## PRDs\n\n| Not | A topic table |\n| - | - |\n| shed | x |\n");
+    /** @type {string[]} */
+    const said = [];
+    const open = openTopics(trunk(), main, { warn: (l) => said.push(l) });
+    expect(open[0]).toEqual({ topic: "garden", after: ["shed"] });
+    expect(said).toEqual([expect.stringContaining("archive can't be parsed")]);
+  });
 });
 
 describe("the config handed in", () => {

@@ -23,10 +23,10 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { jobFolder, readRecord } from "../jobs/door.ts";
 import type { Jobs } from "../jobs/door.ts";
-import { queueFolder } from "../../backlog/door.ts";
 import { mainCheckout } from "../shared/checkout.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { readRecord as readSession } from "./sessions.ts";
@@ -152,7 +152,12 @@ const writableFor = (job: AgentJob) => {
     return [];
   }
   const loops = join(main, ".loops");
-  return job.role === "planner" ? [loops, join(main, ".git")] : [join(loops, ".lander"), queueFolder(main)];
+  if (job.role === "planner") return [loops, join(main, ".git")];
+  // Loaded here: `risa job` starts through this module where no backlog/ is beside loops/.
+  const { queueFolder }: typeof import("../../backlog/door.ts") = createRequire(import.meta.url)(
+    "../../backlog/door.ts",
+  );
+  return [join(loops, ".lander"), queueFolder(main)];
 };
 
 /**
