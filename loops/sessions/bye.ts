@@ -73,6 +73,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { awaitsAnswer, fromHere, listAsks } from "../asks/asks.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import { listNotices } from "../asks/notices.ts";
+import { processTable } from "../shared/processes.ts";
 import { LEASE_KINDS } from "../checks/lease-kinds.ts";
 import { dropStale, letGo, listLeases } from "../queueing/door.ts";
 import type { Lease as HeldLease } from "../queueing/door.ts";
@@ -80,7 +81,6 @@ import {
   ancestorClaude,
   claudeName,
   defaultDir,
-  processTable,
   readRecords,
   recordOfClaude,
   takenBy,

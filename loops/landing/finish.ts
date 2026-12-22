@@ -88,14 +88,8 @@ import {
   trunkFactsAt,
   workItemsLeft,
 } from "./landed.ts";
-import {
-  claudeName,
-  type CwdsRead,
-  liveScan,
-  processTable,
-  readRecords,
-  recordLive,
-} from "../sessions/sessions.ts";
+import { type CwdsRead, processTable } from "../shared/processes.ts";
+import { claudeName, liveScan, readRecords, recordLive } from "../sessions/sessions.ts";
 
 const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
 

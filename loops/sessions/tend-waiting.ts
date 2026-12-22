@@ -23,7 +23,8 @@
 //     tender stopped on a prompt runs no tend, so its `to-user` item here is never the path.
 import { COORDINATOR } from "./coordinator-live.ts";
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.ts";
-import { liveState, processOf, readRecords } from "./sessions.ts";
+import { processOf } from "../shared/processes.ts";
+import { liveState, readRecords } from "./sessions.ts";
 
 /** Minutes a session waits on the user before the tender raises it (RISA_TEND_WAIT_MIN). */
 export const WAIT_MIN = 5;

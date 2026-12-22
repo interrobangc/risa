@@ -15,7 +15,7 @@ import { ON_HUB, backlogMailbox, mailboxDir, sessionMailbox, writeNote } from ".
 import { entries, outboxDir } from "./outbox.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { HUB_STATE, cacheDir } from "../store/live-backend.ts";
-import { processOf } from "../sessions/sessions.ts";
+import { processOf } from "../shared/processes.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { hereCall } from "../test-support/hub-mailbox-fixture.ts";

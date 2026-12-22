@@ -30,13 +30,11 @@ import { isHeadless } from "../sessions/headless.ts";
 import { archivedRowsOf } from "../../backlog/registry-checks.ts";
 import { archiveText } from "../../backlog/backlog-home.ts";
 import { tickRead } from "../../backlog/tick-read.ts";
+import { cwdOf, processOf, processTable } from "../shared/processes.ts";
 import {
-  cwdOf,
   isSessionName,
   liveState,
   pendingPid,
-  processOf,
-  processTable,
   readRecord,
   readRecords,
   isClaudeProcess,

@@ -82,12 +82,12 @@ import { COORDINATOR } from "./coordinator-live.ts";
 import { MACHINE_TAG, PERSONA_TAG, START_GRACE_MS, workOffWhy } from "../dispatch/keep-alive.ts";
 import { MAX_TEXT, oneLine, raiseSeq, readSeq } from "../asks/notices.ts";
 import { CLAUDE } from "../config/host.ts";
+import { processTable } from "../shared/processes.ts";
 import {
   ancestorClaude,
   claudeName,
   ROTATING_GRACE_MS,
   START_CONFIRM_MS,
-  processTable,
   readRecord,
   readRecords,
   recordLive,

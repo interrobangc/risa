@@ -18,9 +18,10 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { parseBg, recordFields, rowFor, settingsFor } from "./headless.ts";
+import { settingsFor } from "./headless.ts";
 import { sessionPidFor } from "./heartbeat.ts";
-import { isLive, processOf, writeRecord } from "./sessions.ts";
+import { processOf } from "../shared/processes.ts";
+import { isLive, writeRecord } from "./sessions.ts";
 import { skepticAgents } from "../asks/skeptic-agents.ts";
 import { standIn } from "../test-support/stand-in.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
@@ -231,75 +232,6 @@ describe("settingsFor's inbound messages (offload-last-hop-3)", () => {
     const hold = { crossSessionInbound: "hold" };
     expect(settingsFor("plan", hold, {}).crossSessionInbound).toBe("accept");
     expect(settingsFor("side", hold, {}).crossSessionInbound).toBe("accept");
-  });
-});
-
-describe("parseBg", () => {
-  it("reads the spike's line, and returns null on others", () => {
-    const out = [
-      "Starting background service…",
-      "backgrounded · cefb5bdd · conversation recall check",
-      "  claude agents   list",
-      "  claude attach cefb5bdd",
-    ].join("\n");
-    expect(parseBg(out)).toBe("cefb5bdd");
-    expect(parseBg("backgrounded · a027ba87 · spike-two\n")).toBe("a027ba87");
-    expect(parseBg("stopped cefb5bdd")).toBeNull();
-    expect(
-      parseBg("Workspace not trusted. Run `claude` in /x once and accept the trust prompt, then retry."),
-    ).toBeNull();
-    expect(parseBg("")).toBeNull();
-  });
-});
-
-describe("rowFor", () => {
-  const bg = {
-    pid: 501,
-    id: "cefb5bdd",
-    sessionId: SESSION_ID,
-    name: "plan-T (project)",
-    kind: "background",
-  };
-  const other = {
-    pid: 502,
-    id: "a027ba87",
-    sessionId: "a027ba87-0000-4000-8000-000000000000",
-    name: "x",
-    kind: "background",
-  };
-  const interactive = {
-    pid: 503,
-    sessionId: "0f0e0d0c-0000-4000-8000-000000000000",
-    name: "x",
-    kind: "interactive",
-  };
-
-  it("prefers the background id, then the session id, then the name; ignores interactive rows", () => {
-    expect(rowFor([other, bg], { bgId: "cefb5bdd", sessionId: other.sessionId, name: "x" })).toBe(bg);
-    expect(rowFor([interactive, other, bg], { sessionId: SESSION_ID, name: "x" })).toBe(bg);
-    expect(rowFor([interactive, other], { sessionId: SESSION_ID, name: "x" })).toBe(other);
-    expect(rowFor([interactive], { sessionId: interactive.sessionId, name: "x" })).toBeNull();
-    expect(rowFor([bg], { sessionId: "nope" })).toBeNull();
-    expect(rowFor(null, { sessionId: SESSION_ID })).toBeNull();
-  });
-});
-
-describe("recordFields", () => {
-  it("takes the row's pid, ids and the ps start", () => {
-    const row = {
-      pid: 501,
-      id: "cefb5bdd",
-      sessionId: SESSION_ID,
-      kind: "background",
-      startedAt: 1_800_000_059_000,
-    };
-    expect(recordFields(row, 1_800_000_000_000, "/acct/project")).toEqual({
-      pid: 501,
-      started: new Date(1_800_000_000_000).toISOString(),
-      sessionId: SESSION_ID,
-      bgId: "cefb5bdd",
-      configDir: "/acct/project",
-    });
   });
 });
 

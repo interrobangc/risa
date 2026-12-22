@@ -9,7 +9,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { collectSessionTmp } from "../commands/tidy-cli.ts";
 import { runningLanes } from "../fleet/fleet-machine.ts";
 import { liveSessions } from "../asks/message-pickup.ts";
-import { processOf, writeRecord } from "./sessions.ts";
+import { processOf } from "../shared/processes.ts";
+import { writeRecord } from "./sessions.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 afterEach(() => vi.unstubAllEnvs());
