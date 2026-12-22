@@ -308,17 +308,20 @@ describe.concurrent(
       expect(git("rev-parse", `${ran()[0]}^1`)).toBe(tip);
     });
 
-    it("a run stopped halfway leaves no pass to read", async (context) => {
+    it("a run stopped halfway, even killed, leaves no pass to read, an older one on the same tree included", async (context) => {
       const { expect } = context;
       const c = tooling(context);
       const { root, config, toolingJob, runFile } = c;
       const up = join(root, "up");
-      const command = `touch "${up}"; until [ -e "${root}/never" ] || [ ! -d "${root}" ]; do sleep 0.05; done`;
+      const command = `[ -z "$HOLD" ] && exit 0; trap "" TERM; touch "${up}"; until [ -e "${root}/never" ] || [ ! -d "${root}" ]; do sleep 0.05; done`;
       setTooling(config, command);
-      const jobs = { RISA_JOBS_DIR: join(root, "jobs"), RISA_JOB_POLL_MS: "50" };
-      const running = toolingJob(jobs, { cmd: ["bash", "-c", command] });
+      const jobs = { RISA_JOBS_DIR: join(root, "jobs"), RISA_JOB_POLL_MS: "50", RISA_JOB_KILL_GRACE: "1" };
+      expect((await toolingJob(jobs, { cmd: ["bash", "-c", command] })).status).toBe(0);
+      expect(lines(runFile()).join()).toContain(" pass ");
+      const running = toolingJob({ ...jobs, HOLD: "1" }, { cmd: ["bash", "-c", command] });
       await vi.waitUntil(() => existsSync(up), { timeout: scaledWait(30_000), interval: 50 });
-      const [id] = readdirSync(jobs.RISA_JOBS_DIR).flatMap((f) => /^(\w.*)\.json$/.exec(f)?.[1] ?? []);
+      const ids = readdirSync(jobs.RISA_JOBS_DIR).flatMap((f) => /^(\w.*)\.json$/.exec(f)?.[1] ?? []);
+      const id = ids.find((i) => !existsSync(join(jobs.RISA_JOBS_DIR, `${i}.exit`)));
       const stopped = await toolingJob(jobs, { args: ["stop", String(id)] });
       expect(stopped.status, out(stopped)).toBe(0);
       expect((await running).status).not.toBe(0);

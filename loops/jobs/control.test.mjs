@@ -55,6 +55,18 @@ describe("a caller's clean-up (onLost)", () => {
     expect(live(-record.pid)).toBe(false);
   });
 
+  it("runs when a live runner's job had to be killed past the grace, and not after one that ended on the TERM", async () => {
+    const id = started();
+    await until(() => readFileSync(join(dir, `${id}.log`), "utf8").includes(id));
+    expect(stop(id, { RISA_JOB_KILL_GRACE: "1" })).toBe(`job ${id}: swept\njob ${id}: stopped\n`);
+    const quick = startJob(
+      { cmd: ["sleep", "30"], onLost: ["touch", join(dir, "swept-quick")] },
+      { env, cwd: dir },
+    );
+    expect(stop(quick.id)).toBe(`job ${quick.id}: stopped\n`);
+    expect(existsSync(join(dir, "swept-quick"))).toBe(false);
+  });
+
   it("runs again while it exits 75, and says so when it fails", async () => {
     const id = started(`[ "$(wc -l < "${join(dir, "cleaned")}")" -ge 2 ] || exit 75; exit 3`);
     const record = readRecord(dir, id);

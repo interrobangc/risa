@@ -307,16 +307,24 @@ export function stopJob(
     const r = readRecord(dir, id);
     return r && !LIVE_STATES.includes(r.state) && !groupLive(record.pid) ? r : null;
   };
+  let killed = false;
   for (const [ms, then] of [
     [grace, "SIGKILL"],
     [2000, null],
   ] as const) {
     for (const until = Date.now() + ms; Date.now() < until; sleep(50)) {
       const r = settled();
-      if (r) return out(`job ${id}: ${r.state}\n`);
+      if (r) {
+        // Its runner may have sent the KILL first, at the same grace.
+        if (state !== "lost" && (killed || r.signal === "SIGKILL")) clean();
+        return out(`job ${id}: ${r.state}\n`);
+      }
       if (state === "lost" && !groupLive(record.pid)) break;
     }
-    if (then && record.pid) kill(-record.pid, then);
+    if (then && record.pid) {
+      kill(-record.pid, then);
+      killed = true;
+    }
   }
   if (record.runnerPid && runnerRead(record) === "alive") kill(record.runnerPid, "SIGKILL");
   if (state !== "lost") clean();

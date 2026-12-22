@@ -178,7 +178,8 @@ export function digestLines({
     .filter((r) => ["waiting", "running"].includes(jobState(r, alive(r))))
     .map((r) => {
       const state = jobState(r, alive(r));
-      const cmd = Array.isArray(r.cmd) ? r.cmd.join(" ") : String(r.cmd ?? r.command ?? "");
+      const typed = r.shown ?? r.cmd;
+      const cmd = Array.isArray(typed) ? typed.join(" ") : String(typed ?? r.command ?? "");
       return `${r.id} ${state} ${ageOf(now - Date.parse(r.started))} ${cmd}`;
     });
   part("Jobs", live.length ? live : ["none"]);

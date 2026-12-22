@@ -3,8 +3,9 @@
 // the stop of an agent job. What jobs can't know is added here: the usage of them all, the session's
 // one wait, a lost landing's way on, and the record of a project's own tooling tests.
 import { wrapTooling } from "../checks/tooling-job.ts";
-import { USAGE, job, lostNext, oneWait } from "../dispatch/job.ts";
+import { USAGE, job, lostNext } from "../dispatch/job.ts";
 import { jobCommand, jobsDir, readRecord, runToExit } from "../jobs/door.ts";
+import { keepsOneWait } from "../sessions/wait-words.ts";
 import { isMain } from "../shared/is-main.mjs";
 
 /** Whether dispatch/job.ts has the command ARGV. */
@@ -21,7 +22,7 @@ function main(argv: string[]): number {
     lostWords: lostNext,
     wrap: (cmd) => wrapTooling(cmd, env, cwd),
   });
-  if (argv[0] === "start" && oneWait(env, cwd)) console.error("run `risa wait any` in the background");
+  if (argv[0] === "start" && keepsOneWait(env, cwd)) console.error("run `risa wait any` in the background");
   return code;
 }
 

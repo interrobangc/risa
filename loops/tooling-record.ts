@@ -54,6 +54,15 @@ export function worktreeTree(dir: string): string | null {
   }
 }
 
+/** RUN's record written with STATE; one that won't write is said through WARN. */
+function writeState(run: ToolingRun, state: string, warn: (line: string) => void): void {
+  try {
+    writeFileSync(run.file, `${run.tree} ${state} ${run.command}\n`);
+  } catch (e) {
+    warn(`tooling record: not written to ${run.file}: ${firstLine(e)}`);
+  }
+}
+
 /**
  * The project's tooling command (commands.toolingTests, else commands.check), and the project's
  * NAME, when CMD in CWD is it given whole (`pnpm test:tooling` as its words, or `bash -c
@@ -88,7 +97,7 @@ export function toolingCommand(
 /**
  * The tooling run a job's CMD in CWD starts, or null when it isn't one: its tooling command
  * (toolingCommand) from a git worktree's top (a subfolder's run isn't the top's). Its tree is read
- * now; `capped` is the file a capping step touches, in a temp dir toolingRunEnd removes.
+ * now, and its record reads `fail` until its end; `capped` is the file a capping step touches, in a temp dir toolingRunEnd removes.
  */
 export function toolingRunStart(
   cmd: string[],
@@ -107,7 +116,10 @@ export function toolingRunStart(
   if (!tree) return null;
   const file = join(gitDir.stdout.trim(), `${known.name}-tooling-run`);
   const capped = join(mkdtempSync(join(tmpdir(), "risa-tooling-capped-")), "capped");
-  return { command: known.command, tree, file, dir, capped };
+  const run = { command: known.command, tree, file, dir, capped };
+  // Until its end says otherwise: one killed before it can write leaves no older pass standing.
+  writeState(run, "fail", warn);
+  return run;
 }
 
 /**
@@ -125,11 +137,7 @@ export function toolingRunEnd(
   rmSync(join(run.capped, ".."), { recursive: true, force: true });
   const state =
     code !== 0 ? "fail" : capped ? "capped" : worktreeTree(run.dir) !== run.tree ? "stale" : "pass";
-  try {
-    writeFileSync(run.file, `${run.tree} ${state} ${run.command}\n`);
-  } catch (e) {
-    warn(`tooling record: not written to ${run.file}: ${firstLine(e)}`);
-  }
+  writeState(run, state, warn);
   return state;
 }
 

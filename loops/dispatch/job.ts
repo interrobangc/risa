@@ -33,8 +33,7 @@
 // An agent job runs under a runner of this file's (`job.ts supervise <id>`), every other job, a
 // wait included, under jobs' own of the same name.
 import { spawnSync } from "node:child_process";
-import { createRequire } from "node:module";
-import { existsSync, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startAgent, stopLostAgent, stopSide, superviseAgent } from "./job-agent.ts";
@@ -58,8 +57,8 @@ import {
   writeRecord,
 } from "../jobs/door.ts";
 import type { JobRecord } from "../jobs/door.ts";
+import { keepsOneWait } from "../sessions/wait-words.ts";
 import { callerIdName, callerOwner, checkoutOf, mainCheckout } from "../shared/checkout.ts";
-const require = createRequire(import.meta.url);
 
 const SELF = fileURLToPath(import.meta.url);
 export const USAGE = `usage: risa job ${JOB_USAGE} | watch --for <condition> --tell <role> [--label L] [--note "<text>"] [-- <command…>] | watch --stop-for <session> | watch --stop-from <worktree> | tick [--drain <state>] [--codex-drain <state>] [--dry-run] | agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"`;
@@ -157,13 +156,6 @@ export function stopWatches(
   for (const r of picked) stopJob(r.id, { env, cwd, out });
 }
 
-/** Whether the caller keeps the one wait (sessions/wait-words.ts); never where only the job modules are copied. */
-export function oneWait(env: Record<string, string | undefined>, cwd: string): boolean {
-  const file = fileURLToPath(new URL("../sessions/wait-words.ts", import.meta.url));
-  if (!existsSync(file)) return false;
-  return (require(file) as typeof import("../sessions/wait-words.ts")).keepsOneWait(env, cwd);
-}
-
 /** `stop` of the agent job ID: its side session is stopped too, at whatever stage (RISA-2178). */
 function stopAgent(
   id: string,
@@ -202,7 +194,9 @@ export function job(
       }
       const { id, attached } = startWatch(args, env, cwd);
       if (attached) console.error(`job ${id} (already running: attached)`);
-      out(`${id}\nrun \`risa ${oneWait(env, cwd) ? "wait any" : `job wait ${id}`}\` in the background\n`);
+      out(
+        `${id}\nrun \`risa ${keepsOneWait(env, cwd) ? "wait any" : `job wait ${id}`}\` in the background\n`,
+      );
       return 0;
     }
     case "stop":

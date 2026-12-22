@@ -750,7 +750,9 @@ export function tick(
       rearmedAt: new Date().toISOString(),
     });
     try {
-      spawnRunner(dir, a.id, env, r.cwd && existsSync(r.cwd) ? r.cwd : cwd);
+      // An agent job's runner is dispatch/job.ts's own.
+      const entry = r.kind === "agent" ? join(HERE, "job.ts") : undefined;
+      spawnRunner(dir, a.id, env, r.cwd && existsSync(r.cwd) ? r.cwd : cwd, { entry });
       out(`job tick: re-armed ${a.id}: ${a.why}\n`);
     } catch (e) {
       out(`job tick: couldn't re-arm ${a.id}: ${e instanceof Error ? e.message : e}\n`);
