@@ -204,6 +204,12 @@ describe("prd ship", () => {
       encoding: "utf8",
       env: env(extra),
     });
+  /** A machine config listing DIR alone, so the command and the dev-sync it runs take DIR as the repo, never this checkout. */
+  const listing = (/** @type {string} */ dir) => {
+    const file = join(mkdtempSync(join(root, "machine-")), "machine.json");
+    writeFileSync(file, JSON.stringify({ repos: [{ path: dir }] }));
+    return { RISA_MACHINE_CONFIG: file, RISA_MAIN: dir };
+  };
   const calls = () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean) : []);
   const reports = () =>
     existsSync(asks)
@@ -627,7 +633,7 @@ describe("prd ship", () => {
     const extra = {
       RISA_LAND_QUEUE_FILE: file,
       RISA_LAND_QUEUE_POLL: "0.05",
-      RISA_MAIN: repo,
+      ...listing(repo),
       RISA_LANDING_DIR: join(root, "landing"),
     };
     const left = () => JSON.parse(readFileSync(file, "utf8")).entries;
@@ -647,6 +653,49 @@ describe("prd ship", () => {
 
     expect(ship(["1.2.4"], extra).status).toBe(1);
     expect(left()).toEqual([]);
+  });
+
+  it("brings the main checkout up to origin before the first hook runs from it (RISA-4851)", () => {
+    const trunk = loadConfig({ path: join(repo, "risa.json") }).config.branches?.trunk ?? "dev";
+    const dir = mkdtempSync(join(root, "behind-"));
+    const main = join(dir, "main");
+    const origin = join(dir, "origin.git");
+    execFileSync("git", ["init", "-q", "--bare", "-b", trunk, origin]);
+    execFileSync("git", ["init", "-q", "-b", trunk, main]);
+    const g = (/** @type {string[]} */ ...a) =>
+      git(
+        main,
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.com",
+        "-c",
+        "core.hooksPath=/dev/null",
+        ...a,
+      );
+    g("remote", "add", "origin", origin);
+    g("commit", "-q", "--allow-empty", "-m", "chore: start");
+    writeFileSync(join(main, "landed.txt"), "landed\n");
+    g("add", "landed.txt");
+    g("commit", "-q", "-m", "feat: landed elsewhere");
+    g("push", "-q", "origin", trunk);
+    g("reset", "-q", "--hard", "HEAD~1");
+    const seen = join(dir, "seen");
+    const raw = JSON.parse(readFileSync(join(repo, "risa.json"), "utf8"));
+    raw.hooks.shipCheck = `ls ${JSON.stringify(main)} > ${JSON.stringify(seen)}; true`;
+    writeFileSync(join(main, "risa.json"), JSON.stringify(raw, null, 2));
+    const r = ship(
+      ["1.2.3"],
+      {
+        RISA_CONFIG: join(main, "risa.json"),
+        RISA_LAND_QUEUE_FILE: join(dir, "line.json"),
+        ...listing(main),
+        RISA_LANDING_DIR: join(dir, "landing"),
+      },
+      main,
+    );
+    expect(r.status, r.stderr).toBe(0);
+    expect(readFileSync(seen, "utf8"), r.stderr + r.stdout).toContain("landed.txt");
   });
 
   it("takes over a dead ship's lock whose hook is gone too", () => {

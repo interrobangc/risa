@@ -111,7 +111,7 @@ import { backlogIds, isVersion, loadConfigOrExit, storeNameOf, toolCmd } from ".
 import { startHook } from "../config/hooks.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { QueueDown, QueueRefused, queueLive } from "./land-line.ts";
-import { holdLine, pidAlive } from "./line-hold.ts";
+import { holdLine, hubTooOld, pidAlive } from "./line-hold.ts";
 import { compareVersions } from "./link-check.ts";
 import { itemsBetween, notices, putRelease } from "./releases.ts";
 import { settle } from "./ship-settle.ts";
@@ -738,14 +738,14 @@ export async function runShip(
           project: storeNameOf(config),
           branch: `release/v${version}`,
           ship: { dir, version },
-          settled: () => settle({ config, main: mainCheckout(), log: say, warn }),
+          settled: () =>
+            settle({ config, project: storeNameOf(config), main: mainCheckout(), log: say, warn }),
           log: say,
           warn,
         });
       } catch (e) {
         if (!(e instanceof QueueDown || e instanceof QueueRefused)) throw e;
-        if ((e.cause as Error | undefined)?.name !== "HubOld")
-          return refuse(`the landing line can't be taken, so nothing ran: ${e.message}`);
+        if (!hubTooOld(e)) return refuse(`the landing line can't be taken, so nothing ran: ${e.message}`);
         warn(`ship: the landing line isn't held, the hub is too old for it: ${e.message}`);
       }
     const rec: ShipRecord = {

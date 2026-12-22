@@ -3,17 +3,18 @@
 // brings the main checkout up to date, and one made on another machine reaches this checkout only
 // by the dispatcher's next pickup. Either would rewrite the files under the ship's hooks.
 //
-//   settle({ config, main, log, warn, … })  waits for each live landing on this machine to end (its
-//     journal, dropped after its last step), at most SETTLE_MINUTES, then runs `risa dev-sync`, so a
+//   settle({ config, project, main, log, warn, … })  waits for each live landing on this machine to end (its
+//     journal, dropped after its last step), but not one queued behind the ship (a resume that owes
+//     a quarantine commit), which waits for the ship and moves nothing till then; at most SETTLE_MINUTES, then runs `risa dev-sync`, so a
 //     later pickup finds nothing to move. A landing still running past the limit throws
 //     QueueRefused, a journal that can't be read QueueDown. A dev-sync that refuses is a WARN line:
-//     whatever stopped it stops the pickup too. LIST, SYNC, SLEEP and NOW are the tests'.
+//     whatever stopped it stops the pickup too. LIST, QUEUED, SYNC, SLEEP and NOW are the tests'.
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { JournalRecord } from "./journal-files.ts";
 import { JournalDown, journalOf, landingPids } from "./journal-store.ts";
-import { QueueDown, QueueRefused } from "./land-line.ts";
+import { QueueDown, QueueRefused, list as lineOf } from "./land-line.ts";
 import { pidAlive } from "./line-hold.ts";
 
 /** How long a ship waits for a merged landing's last steps. */
@@ -32,19 +33,23 @@ function devSync(main: string) {
 /** Wait out the landings under way here, then bring MAIN up to origin's trunk. */
 export async function settle({
   config,
+  project,
   main,
   log,
   warn,
   list = () => journalOf({ config, root: join(main, ".loops") }).list(),
+  queued = async () => (await lineOf({ project, config, live: true })).map((e) => e.branch),
   sync = () => devSync(main),
   sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
   now = Date.now,
 }: {
   config: Record<string, any>;
+  project: string;
   main: string;
   log: (line: string) => void;
   warn: (line: string) => void;
   list?: () => JournalRecord[];
+  queued?: () => Promise<unknown[]>;
   sync?: () => { ok: boolean; line: string };
   sleep?: (ms: number) => Promise<unknown>;
   now?: () => number;
@@ -58,6 +63,10 @@ export async function settle({
     } catch (e) {
       if (e instanceof JournalDown) throw new QueueDown(e.message, { cause: e });
       throw e;
+    }
+    if (live.length) {
+      const behind = await queued();
+      live = live.filter((r) => !behind.includes(r.branch));
     }
     if (!live.length) break;
     const names = live.map((r) => r.branch ?? "?").join(", ");

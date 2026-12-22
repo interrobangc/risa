@@ -89,6 +89,12 @@ export async function stopHold(child: Child | null) {
   }
 }
 
+/** Whether E, or a cause under it, is a hub older than this release needs: its migration is the ship's own work. */
+export function hubTooOld(e: unknown): boolean {
+  for (let at = e; at instanceof Error; at = at.cause) if (at.name === "HubOld") return true;
+  return false;
+}
+
 /** Take PROJECT's landing line for BRANCH's ship and hold it. */
 export async function holdLine({
   project,

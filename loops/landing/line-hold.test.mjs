@@ -3,13 +3,14 @@
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { HubDown } from "../store/hub-db.ts";
+import { HubDown, HubOld } from "../store/hub-db.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { standIn } from "../test-support/stand-in.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
+import { JournalDown } from "./journal-store.ts";
 import { lineInFile } from "./land-line.ts";
 import { main as lineCommand } from "./land-queue-cli.ts";
-import { holdLine } from "./line-hold.ts";
+import { holdLine, hubTooOld } from "./line-hold.ts";
 import { settle } from "./ship-settle.ts";
 
 const PROJECT = "galley";
@@ -117,7 +118,16 @@ it("keeps a dead ship's place for as long as its hook lives", async () => {
 });
 
 const settling = (/** @type {any} */ o) =>
-  settle({ config: {}, main: "/nowhere", log: () => {}, warn: () => {}, sleep: async () => {}, ...o });
+  settle({
+    config: {},
+    project: PROJECT,
+    main: "/nowhere",
+    log: () => {},
+    warn: () => {},
+    sleep: async () => {},
+    queued: async () => [BRANCH],
+    ...o,
+  });
 
 it("lets a landing already merged finish in the main checkout, then syncs it, before a ship begins", async () => {
   const done = { branch: "prd/old", step: "end", pid: DEAD };
@@ -136,6 +146,34 @@ it("lets a landing already merged finish in the main checkout, then syncs it, be
     },
   });
   expect(order).toEqual(["look", "look", "look", "sync"]);
+});
+
+it("doesn't wait for a resumed landing that waits behind the ship itself", async () => {
+  const live = { branch: "prd/sample", step: "dev-sync", pid: standIn().pid };
+  let synced = 0;
+  await settling({
+    list: () => [live],
+    queued: async () => [BRANCH, "prd/sample"],
+    sync: () => ({ ok: Boolean(++synced), line: "" }),
+  });
+  expect(synced).toBe(1);
+});
+
+it("tells a hub too old for the line or for the journal from one that is down", async () => {
+  const caught = (/** @type {Promise<unknown>} */ p) =>
+    p.then(
+      () => expect.fail("passed"),
+      (e) => e,
+    );
+  const failing = (/** @type {Error} */ e) => () => {
+    throw e;
+  };
+  const old = new HubOld(1, 2);
+  expect(hubTooOld(await caught(hold({ call: failing(old) })))).toBe(true);
+  const journal = new JournalDown("the journal can't be asked", { cause: old });
+  expect(hubTooOld(await caught(settling({ list: failing(journal) })))).toBe(true);
+  const down = new HubDown("the hub has no such database");
+  expect(hubTooOld(await caught(hold({ call: failing(down) })))).toBe(false);
 });
 
 it("refuses rather than wait for ever on a landing that doesn't finish", async () => {
