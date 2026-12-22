@@ -1,4 +1,4 @@
-// `lease wait`, both sides real: a hold taken through loops/lease.sh, a wait for it, and what the
+// `lease wait` (./wait-for.ts), both sides real: a hold taken through loops/lease.sh, a wait for it, and what the
 // run recorded in its log, as testing's commands print it.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
