@@ -389,7 +389,7 @@ case $kind in
         plan_ref="inbox store: $topic-plan.md" plan_text=$store_text plan_from_store=1
       fi
     fi
-    planned=no model=opus
+    planned=no model=""
     # The start's read-only probes in one node start (sessions/slice-start-probe.ts, RISA-4060):
     # the plan's fields (with --fields, the plan on stdin), the rerun model, the slice's CLI, the
     # drain and whether slices start headless here. Each is acted on at its own step below, with
@@ -406,6 +406,7 @@ case $kind in
       headless=no headless_warn=""
       while IFS= read -r line; do
         case $line in
+          "usual "*) model=${line#usual } ;;
           "fields-error "*) fields_errs+=${line#fields-error }$'\n' ;;
           "field "*) fields+=${line#field }$'\n' ;;
           "rerun-failed "*) rerun_failed=${line#rerun-failed } ;;
@@ -866,5 +867,6 @@ fi
 if [[ $kind == prd && -z ${RISA_CROSS_HOME:-} ]]; then
   echo
   echo "Start its orchestrator in a new terminal:"
-  echo "  cd $dir && $loops_lib_dir/sessions/session.sh prd-$topic -- --model opus --remote-control prd-$topic \"\$($loops_lib_dir/prompt.sh orchestrator $topic)\""
+  model=$(node "$loops_lib_dir/roles/role.ts" prd --when open) || die "couldn't read an orchestrator's model (roles/role.ts)"
+  echo "  cd $dir && $loops_lib_dir/sessions/session.sh prd-$topic -- --model $(fact model_claude "$model") --remote-control prd-$topic \"\$($loops_lib_dir/prompt.sh orchestrator $topic)\""
 fi

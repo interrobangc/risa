@@ -11,8 +11,8 @@
 //       remote cli (a field absent: empty); live_pid (the live session's pid, sessions.ts
 //       live's: read only when the script asks for it, else empty); plan_auto (1 when
 //       --plan's _Status_ says run-through); brief_why (why --brief can't lead a prompt);
-//       planner_model (--planner's model, only when the record names none); codex_model (a
-//       Codex record's: its role's model on Codex, sessions/agent-cli.ts, else the record's).
+//       model (what an orchestrator, a planner or a backlog session goes on with, on the
+//       record's CLI: roles/door.ts; empty: that CLI's own default).
 //   node rotate-facts.ts start <cwd> <rotate-into.sh's arguments…>
 //       lib.sh read_ahead's start (RISA-4615): machine.ts repo's answer for CWD, config.ts dump's and
 //       `facts`'s, in one process, as assignments (ahead_*) that name the folder and files each is for.
@@ -171,29 +171,41 @@ async function factsText(
     }
   out.push(["plan_auto", plan && runThrough(planText) ? "1" : ""]);
   out.push(["brief_why", (brief && briefProblem(brief)) || ""]);
-  let plannerModel = "";
-  if (planner && !fieldText(record, "model")) {
-    // None read: the script's opus.
+  out.push(["model", await modelText(record, kind, planner)]);
+  return assignments(out);
+}
+
+/** The model RECORD's session of KIND goes on with, or "": its CLI's own default, or a kind whose start picks its own. */
+async function modelText(
+  record: Record<string, unknown> | null,
+  kind: string,
+  planner: [topic: string, main: string] | undefined,
+): Promise<string> {
+  if (kind !== "prd" && kind !== "plan" && kind !== "backlog") return "";
+  const recorded = fieldText(record, "model");
+  const codex = kind !== "backlog" && fieldText(record, "cli") === "codex";
+  const provider = codex ? "codex" : "claude";
+  let flags: string[] = [];
+  let machine;
+  // Each loaded only where the answer turns on it: a rotation's start stays light.
+  if (planner && !recorded && !codex)
     try {
-      const { plannerModelFor } = await import("./planner-model.ts");
-      plannerModel = plannerModelFor(...planner);
+      const { plannerFlags } = await import("./planner-model.ts");
+      flags = plannerFlags(...planner);
     } catch (e) {
       console.error(`rotate: the planner's model didn't read: ${e instanceof Error ? e.message : String(e)}`);
     }
-  }
-  out.push(["planner_model", plannerModel]);
-  let codex = "";
-  if (fieldText(record, "cli") === "codex")
+  if (codex)
     try {
-      // Loaded only for a Codex record: the adapter (and the machine config), off a Claude rotation's start.
-      const { codexModelOfKind } = await import("./agent-cli.ts");
-      codex = codexModelOfKind(kind, undefined, fieldText(record, "model") || undefined) ?? "";
+      const { agentFor, agentRoleOfKind } = await import("./agent-cli.ts");
+      const { loadMachineConfig } = await import("../config/machine.ts");
+      machine = agentFor(agentRoleOfKind(kind), loadMachineConfig());
     } catch (e) {
       console.error(`rotate: the Codex model didn't read: ${e instanceof Error ? e.message : String(e)}`);
-      codex = fieldText(record, "model");
     }
-  out.push(["codex_model", codex]);
-  return assignments(out);
+  const { describe } = await import("../roles/door.ts");
+  const facts = { when: "rotate" as const, flags, recorded: { provider, model: recorded } as const, machine };
+  return describe(kind, facts).model[provider] ?? "";
 }
 
 /** NAME's kind as rotate-into.sh tells it. */

@@ -2,7 +2,7 @@
 // loops/dispatch/lander.ts runs. It decides nothing (loops/dispatch/lander-plan.ts `nextSteps` does); it
 // starts what a step says, and its commands build the `resolve` and `hand-back` steps.
 //
-//   steps.wake                 one `risa job agent --model opus` in the topic's worktree, under
+//   steps.wake                 one `risa job agent --model <the wake's>` in the topic's worktree, under
 //                              the machine's current account's folder, this release's bin first
 //                              on its PATH, with wakePrompt's prompt; reports { agent }; a live
 //                              wake the wave doesn't name is reported, not doubled (unnamedWake)
@@ -34,6 +34,7 @@ import {
   writeWave,
 } from "./lander-store.ts";
 import { loadMachineConfig } from "../config/machine.ts";
+import { describe } from "../roles/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { planAnswer } from "../../backlog/plan-copy.ts";
 
@@ -148,7 +149,7 @@ export const steps = {
     const prompt = wakePrompt(topic, { id: step.exception, ...step });
     const agent = (deps.agent ?? startAgent)({
       label: `wake-${topic}-${step.exception}`,
-      model: "opus",
+      model: describe("wake", { when: "job" }).model.claude ?? "",
       cwd: deps.topicDir(topic),
       env: wakeEnv(deps),
       prompt,

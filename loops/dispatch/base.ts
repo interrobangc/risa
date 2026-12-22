@@ -13,6 +13,7 @@ import { REOPEN_OPTIONS } from "./dispatch-pick.ts";
 import { MACHINE_DIR, type AgentCli } from "../config/machine.ts";
 import { claudeChoiceFor, claudeEnv } from "../config/host.ts";
 import { pinTarget } from "../landing/pin.ts";
+import { describe } from "../roles/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { toolCmd } from "../config/config.ts";
 import { scriptLoops } from "../sessions/release-script.ts";
@@ -95,7 +96,7 @@ export const sh = (s: string) => (/^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.
 
 /**
  * The command a new managed, run-through session's tab runs; HEADLESS: the tick runs it (--headless).
- * MODEL: the planner's (sessions/planner-model.ts) or the orchestrator's (dispatch/lander-model.ts), else opus.
+ * MODEL: the planner's (sessions/planner-model.ts) or the orchestrator's (dispatch/lander-model.ts), else its kind's own (roles/table.ts).
  * AGENT: the role's CLI and model (sessions/agent-cli.ts agentFor). On Codex the line is always
  * headless, `--cli codex` with the role's model, no Claude-only `--remote-control`, and the prompt
  * rendered with RISA_AGENT_CLI=codex (its Codex section).
@@ -116,7 +117,8 @@ export function sessionLine(s: {
   // The prompt script in the wrapper's loops folder: the tool's own, which the project doesn't have.
   const prompt = `${codex ? "RISA_AGENT_CLI=codex " : ""}${sh(join(scriptLoops(s.wrapper), "prompt.sh"))}`;
   const role = s.kind === "plan" ? `plan ${sh(s.topic)}` : `orchestrator ${sh(s.topic)}`;
-  const model = (codex ? s.agent?.model : undefined) ?? s.model ?? "opus";
+  const model =
+    (codex ? s.agent?.model : undefined) ?? s.model ?? describe(s.kind, { when: "open" }).model.claude ?? "";
   const remote = codex ? "" : `--remote-control ${name} `;
   return `${head}--model ${sh(model)} ${remote}"$(${prompt} ${role} --auto)"`;
 }
@@ -140,7 +142,7 @@ type Run = (
 
 /**
  * Starts the push helper (offload-runner-0): a background session of the helper kind,
- * `headless.ts launch dispatch-push helper` (claude --bg) in MAIN, on haiku under its Remote
+ * `headless.ts launch dispatch-push helper` (claude --bg) in MAIN, on its own model (roles/table.ts) under its Remote
  * Control name, its prompt pushing LINE. Its claude's config folder is the helper role's for
  * MAIN (host.ts claudeChoiceFor), its settings file under SESSIONS (the records' folder); no
  * record is written: it ends itself once pushed, and its job is kept (push-helpers.ts) for a
@@ -162,7 +164,8 @@ export function launchHelper({
   run: Run;
   bin?: string;
 }) {
-  const args = ["--model", "haiku", "--remote-control", HELPER_SESSION, helperPrompt(line)];
+  const { claude: model = "" } = describe("helper", { when: "open" }).model;
+  const args = ["--model", model, "--remote-control", HELPER_SESSION, helperPrompt(line)];
   const launch = ["launch", HELPER_SESSION, "helper", "--display", HELPER_SESSION, "--", ...args];
   const choice = claudeChoiceFor({ main, role: "helper", env });
   const r = run("node", [join(bin, "sessions", "headless.ts"), ...launch], {

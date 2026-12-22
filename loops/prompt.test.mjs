@@ -157,6 +157,7 @@ beforeAll(() => {
       "loops/asks/skeptic.ts",
       "loops/dispatch/slice-budget.ts",
       "loops/sessions/builder-topic.ts",
+      "loops/roles/role.ts",
     ],
     extra: ["prompt.sh", "shared/lib.sh", "backlog-config.sh"],
   });

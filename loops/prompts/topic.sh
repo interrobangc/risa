@@ -28,3 +28,11 @@ fi
 builder_topic() {
   RISA_CONFIG=$config_at node "${RISA_TOOL_DIR:-${loops_lib_dir%/*}}/loops/sessions/builder-topic.ts" "$topic" "$main"
 }
+# row_model <role> <row's JSON> → the model that role's one-shot run takes for the row's flags
+# (roles/role.ts, from the install builder_topic's is); a row that didn't read has none.
+row_model() {
+  local flags="[]" told
+  [[ ! $2 =~ \"flags\":(\[[^]]*\]) ]] || flags=${BASH_REMATCH[1]}
+  told=$(node "${RISA_TOOL_DIR:-${loops_lib_dir%/*}}/loops/roles/role.ts" "$1" --when job --flags "$flags") || return 1
+  fact model_claude "$told"
+}

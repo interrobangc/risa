@@ -3,7 +3,7 @@
 // own steps are TypeScript; the bash library's functions they call (work_switch,
 // backlog_id_normalize) run through the library runner (commands/arms-checkout.ts), never copied. The
 // helpers whose answer they read (the planner's model, the captain, the prompt, the inbox
-// keeper's home, the inbox model) run as children, as the arms ran them.
+// keeper's home) run as children, as the arms ran them.
 //
 // loops/commands/arms-plan.test.mjs holds what each starts (the session, its folder and model, the
 // helpers run) to what the bash arm did.
@@ -16,7 +16,8 @@ import type { Env, Here } from "../commands/here.ts";
 import { getValue } from "../config/config.ts";
 import { child, handedOn, nodeChild, put, refuse } from "../commands/arms-base.ts";
 import { codeOf, libChild } from "../commands/arms-checkout.ts";
-import { AGENT_MODEL } from "../commands/arms.ts";
+import { MachineConfigError, loadMachineConfig } from "../config/machine.ts";
+import { describe } from "../roles/door.ts";
 
 /** TEXT as one word, as bash's `printf %q` writes it. */
 export function shellWord(text: string): string {
@@ -98,7 +99,9 @@ const plan: Command = (_word, args, h, start) => {
     const planner = nodeChild("sessions/planner-model.ts", [first, h.main], h.dir, env, "ignore");
     model = planner.status === 0 ? planner.out : "";
   }
-  model ||= AGENT_MODEL;
+  // A row that can't be read has no flags; with no topic it is the backlog session's.
+  model ||=
+    describe(first === "" || first === "--open" ? "backlog" : "plan", { when: "open" }).model.claude ?? "";
   if (first === "" || first === "--open") {
     if (rest.length > 1) return refuse("plan: give a topic before other arguments");
     // Its display name is a captain's (captain.ts), unlike the last; the record stays backlog.
@@ -243,9 +246,16 @@ const inbox: Command = (_word, args, h, start) => {
       return refuse(`inbox: unknown argument ${a} (--model <m>, --dir <d>, --managed, --headless, --check)`);
   }
   if (model === "") {
-    const inboxModel = nodeChild("config/machine.ts", ["inbox-model"], h.dir, env);
-    if (inboxModel.status !== 0) return refuse("inbox: the machine config didn't load");
-    model = inboxModel.out;
+    let machine;
+    try {
+      machine = loadMachineConfig({ env });
+    } catch (e) {
+      if (!(e instanceof MachineConfigError)) throw e;
+      put(2, `machine config: ${e.problems.join("; ")}\n`);
+      return refuse("inbox: the machine config didn't load");
+    }
+    const configured = machine?.sessions?.inboxModel;
+    model = describe("inbox", { when: "open", configured }).model.claude ?? "";
   }
   let fresh = false;
   const at = resolve(h.dir, dir);

@@ -16,7 +16,7 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { CODE_SKEPTIC_FABLE } from "../../backlog/registry.ts";
+import { describe } from "../roles/door.ts";
 import { loadConfig } from "../config/config.ts";
 import { type CheckAnswer, type CheckFinding, notRun, writeAnswer } from "../landing/check-answer.ts";
 import { ciListPaths } from "../landing/codex-review.ts";
@@ -122,16 +122,17 @@ export function unfixed(
     .every(([sha, prepared]) => !!prepared || takesLists(repo, trunk, sha!, lists));
 }
 
-/** The reviewer's model for TOPIC: Fable where its row in MAIN's registry is flagged so, else Opus. */
+/** The reviewer's model for TOPIC, by its row's flags in MAIN's registry (roles/table.ts). */
 export function codeReviewModel(topic: string, main: string, env: NodeJS.ProcessEnv = process.env): string {
+  let flags: string[] = [];
   try {
-    return rowFlags(topic, main, env).some((f) => CODE_SKEPTIC_FABLE.includes(f)) ? "fable" : "opus";
+    flags = rowFlags(topic, main, env);
   } catch (e) {
     console.error(
-      `code-review: ${topic}'s row can't be read (${e instanceof Error ? e.message : e}), so the review runs on Opus`,
+      `code-review: ${topic}'s row can't be read (${e instanceof Error ? e.message : e}), so the review runs on its usual model`,
     );
-    return "opus";
   }
+  return describe("review", { when: "job", flags }).model.claude ?? "";
 }
 
 /** A child's stdout, or a SkepticError with its stderr: one step of the review through the skeptic's own command. */

@@ -163,6 +163,7 @@ import { probeAllowed } from "../loops/dispatch/drain-core.ts";
 import { runClaude, writerDrain } from "../loops/fleet/fleet-brief.ts";
 import { MAX_WRITE_PASSES, prettierFormat } from "../loops/checks/format-check.ts";
 import { applyInMerge, splitChangelog } from "../loops/landing/sync-changelog.ts";
+import { describe } from "../loops/roles/door.ts";
 import { fragmentText, wordsAt } from "../loops/shared/prompt-text.ts";
 
 export { compareVersions };
@@ -594,7 +595,7 @@ const commitsIn = (range: string, cwd: string) =>
 
 /**
  * The default draft (RISA-1800): refuses while the account a new session in MAIN opens on
- * is usage-limited (writerDrain), else one Sonnet print run on PROMPT; its reply.
+ * is usage-limited (writerDrain), else one print run on PROMPT; its reply.
  */
 function claudeDraft(prompt: string, { main }: { main: string }) {
   const d = writerDrain(main, process.env, Date.now());
@@ -602,7 +603,7 @@ function claudeDraft(prompt: string, { main }: { main: string }) {
     const at = d.resetsAt ? new Date(d.resetsAt).toISOString() : "the limit resets";
     refuse(`usage-limited: rerun after ${at} (${d.why})`);
   }
-  return runClaude(prompt, { main, model: "sonnet" });
+  return runClaude(prompt, { main, model: describe("changelog", { when: "job" }).model.claude });
 }
 
 /** The Markdown checks a drafted CHANGELOG.md passes, each script from the worktree's own loops/. */
