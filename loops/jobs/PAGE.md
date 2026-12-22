@@ -1,0 +1,36 @@
+# Jobs
+
+The page the user accepted on 2026-12-21. Every change here is read against it.
+
+**What it is:** jobs runs a command so its caller doesn't have to stay alive for it: it keeps the command's record and log, waits on it, brings it back after a reboot, and runs the caller's follow-up when it ends. It also keeps a project's services running.
+
+**Its door** (the only thing other code or projects may use): start, run, stop, list, show, wait; the record reader and `list --json` (versioned format); the env it hands a command: `RISA_JOB_ID`, `RISA_JOB_EXIT`, `RISA_JOB_LOG`; `risa service` restart, stop and status.
+
+## What it must never know
+
+Each rule prevents a mistake already made once.
+
+- What an agent, a session, a role or a model is. _Mistake: agent jobs grew session starting, model tables and a Claude stop hook inside jobs._
+- What it's waiting for: it knows time and "a command succeeded", nothing else. _Mistake: waits that read CI, reviews and commits themselves._
+- Who is told when it ends: the caller's `--then` does that. _Mistake: a wait that delivers messages to mailboxes._
+- Any other domain's files on disk. _Mistake: the lander reads job records and session files off disk instead of through a door._
+
+## How to abstract here
+
+Every special case a caller wants is a command the caller hands in. When a builder feels the urge to teach jobs about something new, that's the signal to add a hook instead.
+
+## Modules
+
+Record and door, runner, waits, tick, services. Agent jobs leave for sessions. They move into this folder one at a time (RISA-4773); until each has, its code is in `loops/dispatch/` or `loops/config/`.
+
+## Extension points
+
+By the patterns in `docs/extension-patterns.md`:
+
+- **Settings:** keep-days, kill grace, start grace, the service restart policy (today's numbers as defaults).
+- **Hooks:** a lost job; a service's health, needs and preflight.
+- **Env contract:** as in the door.
+
+## Imports
+
+Jobs imports only the base: the config context and the shared helpers. Other code imports only its door.
