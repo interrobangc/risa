@@ -57,9 +57,9 @@ const sessionOrNull = (role: string) => {
  * The live waits whose role resolves to SESSION. STATEOF reads a record's state.
  */
 export const told = (
-  records: any[],
+  records: JobRecord[],
   session: string,
-  stateOf: (record: any) => string = (r) => jobState(r),
+  stateOf: (record: JobRecord) => string = (r) => jobState(r),
 ) =>
   records.filter(
     (r) => r?.watch && sessionOrNull(toldOf(r).tell ?? "") === session && liveWait(r, stateOf(r)),
@@ -73,10 +73,10 @@ const STORE_ID = /^wait:([A-Za-z0-9][A-Za-z0-9._-]*):([0-9a-f]+)$/;
  * naming a wait READRECORD finds whose data has that key. Another project's
  * message can't know a local key.
  */
-export function waitMessage(message: any, readRecordOf: (id: string) => any) {
+export function waitMessage(message: any, readRecordOf: (id: string) => JobRecord | null) {
   if (message?.via !== "wait") return false;
   const m = STORE_ID.exec(String(message.storeId ?? ""));
   if (!m) return false;
   const record = readRecordOf(m[1]);
-  return Boolean(record?.watch) && toldOf(record).tellKey === m[2];
+  return Boolean(record?.watch) && record !== null && toldOf(record).tellKey === m[2];
 }

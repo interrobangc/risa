@@ -17,3 +17,19 @@ Agent jobs. An agent run as a job is a session that sessions starts and hands to
 - `agent-job.ts`: starts the job, and is its command (`run`) and its clean-up (`lost`).
 - `agent-job-result.ts`: the result's words and file, and what writes it from inside the session (the Stop hook, `codex-run`). `agent-job-prompt.ts`: the prompt with its addendum.
 - `side-session.ts`: whether a job's side session runs, and its stop.
+
+## Receiving from agent roles
+
+Not here yet (RISA-4803).
+
+- The facts for the standing roles' prompts (backlog, inbox, recovery, tidy, tender, coordinator, researcher, task, hotfix): sessions gathers them, then asks agent roles for the text. `risa prompt` stays a word: a front runs it.
+- The names live sessions already wear, read off its records and handed to agent roles for a persona.
+- The words of a hand-off when a session moves to another account, chosen by what agent roles says of how the kind hands off.
+
+## Receiving from providers
+
+Not here yet (RISA-4804).
+
+- The Codex companion: the command a Codex session's driver starts and talks with (`loops/providers/PAGE.md`). It reads the session's mail and its record, and passes on what the driver tells: a reading, a size, a draft, a denial.
+- Whether a record is live. Providers says whether the program runs, and gives the fields it knows; sessions writes them in the record and judges it.
+- A session's context size: providers reads it, sessions keeps it.

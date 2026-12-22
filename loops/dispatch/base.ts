@@ -13,7 +13,7 @@ import { REOPEN_OPTIONS } from "./dispatch-pick.ts";
 import { MACHINE_DIR, type AgentCli } from "../config/machine.ts";
 import { claudeChoiceFor, claudeEnv } from "../config/host.ts";
 import { pinTarget } from "../landing/pin.ts";
-import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
+import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { toolCmd } from "../config/config.ts";
 import { scriptLoops } from "../sessions/release-script.ts";
 import { recordHelper } from "./push-helpers.ts";
@@ -123,7 +123,7 @@ export function sessionLine(s: {
 
 /** The helper's whole prompt: push LINE, then end. */
 export const helperPrompt = (line: string) =>
-  fragmentText("helper", codeRead("dispatch"), {
+  fragmentText("helper", wordsAt(new URL("./words.md", import.meta.url)), {
     values: new Map([
       ["line", JSON.stringify(line)],
       ["prd", toolCmd.prd],

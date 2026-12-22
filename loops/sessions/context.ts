@@ -902,7 +902,7 @@ const waitLines = (waits: any[], now: number): string[] =>
  */
 export function localWaitOf(main: string, env: NodeJS.ProcessEnv): (m: any) => boolean {
   let rules: typeof import("../asks/wait-rules.ts");
-  let read: (id: string) => any;
+  let read: Parameters<typeof rules.waitMessage>[1];
   try {
     rules = require("../asks/wait-rules.ts");
     const jobs: typeof import("../jobs/door.ts") = require("../jobs/door.ts");
@@ -1371,17 +1371,17 @@ export function planCarryOnLine(topic: string, from: string, to: string, store =
   // Loaded only now, by URL: a literal import of a .ts fails the node_modules guard.
   if (import.meta.url.includes("/node_modules/")) require("../commands/ts-hook.mjs");
   const {
-    codeRead,
     fragmentText,
+    wordsAt,
   }: {
-    codeRead: (name: string) => { file: string; text: string };
     fragmentText: (
       name: string,
       shared: { file: string; text: string },
       filling: { values: Map<string, string>; on: Set<string> },
     ) => string;
+    wordsAt: (at: URL) => { file: string; text: string };
   } = require(
-    fileURLToPath(new URL("../prompts/prompt-text.ts", import.meta.url)), // hooked above: ts-hook.mjs
+    fileURLToPath(new URL("../shared/prompt-text.ts", import.meta.url)), // hooked above: ts-hook.mjs
   );
   const values = new Map([
     ["from", from],
@@ -1389,7 +1389,10 @@ export function planCarryOnLine(topic: string, from: string, to: string, store =
     ["save", planSaveStep(topic, store, "")],
     ["rotate", plannerRotate()],
   ]);
-  return fragmentText("plan-carry-on", codeRead("lines"), { values, on: new Set() });
+  return fragmentText("plan-carry-on", wordsAt(new URL("./words.md", import.meta.url)), {
+    values,
+    on: new Set(),
+  });
 }
 
 /**

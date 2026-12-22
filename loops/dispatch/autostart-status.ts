@@ -7,10 +7,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { toolCmd } from "../config/config.ts";
+import { TOOLS, which } from "../config/unit-path.ts";
 import * as dispatcherService from "./dispatcher-service.ts";
 // lock-holder.ts, not state.ts: state.ts reaches the whole dispatcher and the front door (RISA-4173)
 import { pathsOf, readStateFile } from "./lock-holder.ts";
-import { HERE, LABEL, TOOLS, jobOf, pathOf, runsRelease, unitPathOf, where, which } from "./autostart.ts";
+import { HERE, LABEL, jobOf, pathOf, runsRelease, unitPathOf, where } from "./autostart.ts";
 
 const readObject = (p: string) => {
   try {

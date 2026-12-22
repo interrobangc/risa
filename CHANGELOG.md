@@ -4,6 +4,22 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.35.0
+
+### Changes a project may need to act on
+
+- **Restart policy is a setting:** the restart policy for services is now set in settings; a project uses the config key `jobs.serviceRestart` (RISA-4773, RISA-4791, RISA-4810)
+- **Job records are closed and versioned:** a record declares its fields and carries `format`, and nobody outside hands the reader a folder; a project puts a caller's facts under `data` alone (RISA-4773, RISA-4791, RISA-4810)
+- **Unread back-off settings are reported:** the tool now says when back-off settings are unread; a project does nothing (RISA-4773)
+- **Consistent wording for repeated losses:** a loss told twice is told in the same words, so its report is filed once; a project does nothing (RISA-4773, RISA-4791, RISA-4810)
+
+### Other changes
+
+- **Release requested at restart time:** a restart now asks for its release when it restarts (RISA-4773)
+- **Services belong to jobs:** the service modules move from `loops/config/` to `loops/jobs/` and import only the base, others read services through jobs' door, a landing names the release to run from and the command that posts a notice, and the unit's PATH helpers are config's (RISA-4773, RISA-4791, RISA-4810)
+
+## v0.34.6
+
 ## v0.34.5
 
 ### Changes a project may need to act on

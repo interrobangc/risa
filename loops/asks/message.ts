@@ -697,7 +697,7 @@ function toBacklog(main: string, env: Env): boolean {
  */
 function backlogOwned(sessions: string, env: Env): boolean {
   if (env.RISA_JOB_ID && env.RISA_JOBS_DIR) {
-    if (readJob(resolve(env.RISA_JOBS_DIR), env.RISA_JOB_ID)?.owner === "backlog") return true;
+    if (readJob({ env, cwd: process.cwd() }, env.RISA_JOB_ID)?.owner === "backlog") return true;
   }
   const name = env.RISA_SESSION_NAME;
   if (!name || name === "backlog" || !isSessionName(name)) return false;

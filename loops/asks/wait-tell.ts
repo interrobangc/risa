@@ -146,7 +146,7 @@ function main([sub, value]: string[]): number {
     return 0;
   }
   for (const r of told(readRecords(jobs), value))
-    console.log([r.id, r.watch.condition, toldOf(r).note ?? ""].join("\t"));
+    console.log([r.id, r.watch?.condition, toldOf(r).note ?? ""].join("\t"));
   return 0;
 }
 

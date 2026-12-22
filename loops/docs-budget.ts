@@ -2,7 +2,7 @@
 // doc is the generic half of a split role; a project's additions take the rest of
 // the role's budget (15 KB for most). Run as a script it prints a line for each doc over
 // its budget: a warning (RISA-2885), except for a doc the tests enforce (ENFORCED,
-// loops/prompts/doc.test.mjs), whose line names that test and exits 1 (RISA-3694); else
+// loops/roles/docs.test.mjs), whose line names that test and exits 1 (RISA-3694); else
 // exit 0. Imported (`risa/loops/docs-budget.mjs`, its door) it only exports BUDGETS, ENFORCED
 // and overBudget, so a project can check its role halves add up.
 //   node loops/docs-budget.mjs
@@ -43,7 +43,7 @@ export const BUDGETS = {
   "slice-rules.md": 2 * KB + 256,
 };
 
-/** The docs whose budget loops/prompts/doc.test.mjs enforces: an overrun fails the check. */
+/** The docs whose budget loops/roles/docs.test.mjs enforces: an overrun fails the check. */
 export const ENFORCED = ["loop.md", "orchestrator.md"];
 
 /** A role doc's bytes against its budget. */
@@ -179,7 +179,7 @@ export async function main(argv: string[]): Promise<void> {
   const over = overBudget(DOCS, "loops/docs");
   const enforced = (line: string) => ENFORCED.some((name) => line.startsWith(`loops/docs/${name}:`));
   for (const line of over)
-    console.log(`${line} (${enforced(line) ? "fails loops/prompts/doc.test.mjs" : "a warning"})`);
+    console.log(`${line} (${enforced(line) ? "fails loops/roles/docs.test.mjs" : "a warning"})`);
   if (!over.length) console.log("docs budget: every generic role doc is within its budget");
   if (over.some(enforced)) process.exitCode = 1;
 }

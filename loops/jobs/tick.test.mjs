@@ -4,7 +4,7 @@
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { groupLive, jobState, readRecord, readRecords, runnerAlive, writeRecord } from "./record.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
@@ -375,6 +375,31 @@ describe("risa job --at and tick", () => {
     expect(filed[0]).toContain(`risa job show ${id}`);
     expect(filed[0]).toContain("watch");
     expect(cli(["tick"]).out).toBe("");
+  });
+
+  it("tells a loss again in the words it was first told in, whatever its clean-up says since (RISA-4810)", () => {
+    const [heard, runs] = [join(root, "heard"), join(root, "runs")];
+    writeRecord(dir, {
+      id: "crumbs",
+      kind: "side",
+      label: "crumbs",
+      owner: "test",
+      state: "running",
+      started: new Date(Date.now() - 60_000).toISOString(),
+      runnerPid: 999999,
+      runnerCmd: null,
+      pid: 999998,
+      onLost: ["bash", "-c", `echo x >> ${runs}; echo "swept $(grep -c x ${runs})"`],
+    });
+    // The first telling is heard, then fails, as one whose tick ended before its stamp.
+    const onLost = `echo "$RISA_JOB_WHY" >> ${heard}; [ "$(grep -c . ${heard})" -gt 1 ]`;
+    const jobs = join(import.meta.dirname, "job.ts");
+    const once = () => runGroup("node", [jobs, "tick", "--on-lost", onLost], { encoding: "utf8", env });
+    expect(once().stdout).toMatch(/couldn't report crumbs/);
+    expect(once().stdout).toMatch(/reported crumbs/);
+    const [first, second] = readFileSync(heard, "utf8").trim().split("\n");
+    expect(first).toMatch(/swept 1$/);
+    expect(second).toBe(first);
   });
 
   it("runs a lost job's own clean-up before its report, which says what it did, again next tick while it asks", () => {

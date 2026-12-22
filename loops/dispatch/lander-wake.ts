@@ -34,7 +34,7 @@ import {
   writeWave,
 } from "./lander-store.ts";
 import { loadMachineConfig } from "../config/machine.ts";
-import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
+import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import "../config/config-or-exit.ts";
 import { planAnswer } from "../../backlog/door.ts";
 
@@ -81,7 +81,7 @@ export function wakePrompt(
     values.set("answer", answer);
     on.add("answer");
   }
-  return fragmentText("wake", codeRead("dispatch"), { values, on });
+  return fragmentText("wake", wordsAt(new URL("./words.md", import.meta.url)), { values, on });
 }
 
 /**

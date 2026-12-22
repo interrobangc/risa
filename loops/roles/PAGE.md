@@ -1,10 +1,25 @@
 # Agent roles
 
-A stub (RISA-4784): what this area is and what it must never know, written before it receives code from backlog. Its own round writes its door and its modules. Code that arrives before then is a move, said to be one, and is read against this page.
+The page accepted by rewrite-review on 2026-12-22 under the user's delegation (RISA-4803). Every change here is read against it.
 
 **What it is:** agent roles says what each kind of agent is: what it gets (model, limits, tools, settings to drop, agent definitions, whether a person attends it), its prompt text from facts handed in, its docs, and its persona. It is text and tables: it gathers nothing, starts nothing and acts on nothing.
 
+**Its door** (the only thing other code or projects may use):
+
+- **Describe a role,** given the facts it depends on: the occasion (opened, reopened, rotated, requested, run as a job), the row's flags, the model already recorded, the project's and the machine's settings. It answers the model wanted per provider, the context limits, the tools allowed and refused, what is dropped, the agent definitions, whether a person attends it, how it hands off, which role the kind counts as on each occasion, and the prefix of its name; and, from a name, its kind.
+- **A kind's prompt,** given that kind's facts: the whole text, or a fault and nothing, never half a prompt.
+- **A role's or a skill's doc,** whole or one section, with a project's additions, and the check of a project's own role docs.
+- **Persona and label,** given the names already worn.
+- **Which role a prompt's text belongs to.**
+- **The command,** the same answers for shell callers.
+
+The words `risa doc <role> [section]` and `--extras`, the skill names `risa:*` and the section headings a project merges into are part of the door. It reads these keys of a config handed to it: `roles.<role>` (`additions`, `replacement`, `context`, `session.keep`) and `builder.default`.
+
+No model named for a provider means the account's own default there.
+
 ## What it must never know
+
+Each rule prevents a mistake already made once.
 
 - Which CLI can run a model, or how a CLI is told anything: it names what a role wants per provider as data; providers refuses what it cannot run. _Mistake: an `opus` default reached Codex (RISA-4044)._
 - Whether a session starts, or anything live: slots, leases, waits, records, pids. _Mistakes: `prompt slice --continue` claims and waits for a slice slot inside prompt composing; an empty prompt opened a session with no orders (RISA-3557)._
@@ -12,6 +27,64 @@ A stub (RISA-4784): what this area is and what it must never know, written befor
 - Which names other live sessions wear: the caller hands in the held names. _Mistake: `flavor-line.ts` imports `sessions/captain.ts`._
 - Jobs and sandboxes. _Mistake: a planner job's role rule lived in `job-agent.ts` (RISA-3754)._
 
+**Others must never:** decide by a role's name. A model, a limit, a tool list, "tender and coordinator count as backlog", a name's prefix: each is asked of describe. _Mistakes: model tables copied into five areas; a test for `plan-` scattered through dispatch and `bye.ts`._ Nor compose a role's prompt themselves, nor tell a session's role by its prompt's opening words. And the base never imports this area: the role and flavor names are data it collects.
+
+## How to abstract here
+
+A fact a role's answer or prompt depends on is a value the caller hands in, and a missing one is a fault. A function here that takes facts and then reads one itself has failed this page. A new special case for a role is an entry in the table or a section chosen from a fact, never a test of a role's name elsewhere.
+
+It reads its own Markdown, and the additions named in the config it is handed. **One exception:** the preferences doc, below.
+
 ## Receiving from backlog
 
-The preferences doc's home in the private store, and its copy (`backlog/PAGE.md`, RISA-4799). Not here yet. `risa backlog prefs` stays a word: a front runs it.
+The preferences doc's home in the private store, and its copy (`backlog/PAGE.md`, RISA-4799). Not here yet. `risa backlog prefs` stays a word: a front runs it. These files alone may import the store.
+
+## Where today's programs disagree
+
+Kept as they are, each answer in the table under the occasion that tells them apart. Settling one is RISA-4812's, held for the user's pick.
+
+- **A review's model:** Opus as an agent job; Sonnet for the lander's review.
+- **No role or recorded model:** an agent job gets Sonnet; a session opened again gets Opus.
+- **A task:** starts on Sonnet, reopens on Opus when its record names no model.
+- **A recorded model:** wins for an orchestrator, a backlog session and a hotfix opened again; a tender's, a coordinator's and an inbox's never count.
+- **A planner's recorded model:** wins when it is rotated; opened again, its row's model wins.
+- **A backlog session with no recorded model:** Opus when opened again; the account's default when rotated. A recovery session's is the account's default too.
+- **A machine's `agents` entry for Claude:** its model counts for a one-shot job; a session opened, rotated or started by the dispatcher ignores it. A Codex entry's counts for both.
+- **The tender and the coordinator:** roles of their own for limits and drops; the backlog's for the account and the login.
+- **A side session's settings:** headless, it gets the orchestrator's settings file, permissions included; in a tab, only that file's hooks and status line.
+- **A planner's role:** `planner` for limits, drops and the login; `topic-planner` in the machine's `agents`, where `planner` is the one-shot job.
+- **A session's kind from its name:** a start knows every kind; a rotation knows the planner, orchestrator, slice, inbox and backlog, and refuses the rest.
+
+## Not agent roles'
+
+- `risa prompt <kind>` as a command: it stays a word. The area that starts the kind gathers the facts, does any act first, then asks for the text: sessions for the standing roles, build for the topic roles. The skeptic's brief is review's.
+- Filling a text's marks and reading its headings: the base's.
+- The short texts code fills for one job (the lander's review, a version bump): they are orders for a job, and belong to the area that owns it.
+- Which kinds are kept alive, watched or counted: dispatch's, sessions' and cost's. That is a session's life, not what a role is.
+- Session names and start reading: sessions'. The slice's brief and fields: build's.
+- Which CLI runs a role: the machine's setting, read by the caller.
+- Writing settings files and start commands: providers'.
+
+## Modules
+
+- `door.ts`: what others import.
+- `docs.ts`: a role's or a skill's doc, and the check of a project's own.
+- `doc.ts`: the `risa doc` process, on the config it loads.
+- `persona.md`: the words of the persona's line.
+
+The role table, the prompts and the persona's code come next (RISA-4803); until then they are in `loops/prompts/` and at the sites that decide by role.
+
+`loops/docs/` and `loops/plugin/skills/` are this area's too. They stay where they are: sessions, the size budget and the projects' configs name those paths.
+
+## Imports
+
+Agent roles imports only the base: the config context and the shared helpers. Other code imports only its door.
+
+## What keeps this page true
+
+`seal.json` and `page.test.mjs` in this folder:
+
+- **The door's names:** it exports only the listed ones, and temporary ones, each kept until the part it names.
+- **The imports:** none but the base, and none past the door.
+- **The words:** no module names a lease, a slot, a pid, a record, a mailbox, `risa backlog`, a provider's program or a flag of one. Two things pass: TypeScript's `Record<` type, and a provider's id as a key of the role table's data. The check reads the modules and not the Markdown: a prompt's words name commands.
+- **A model's name** in quotes outside the table and providers fails the build, but for a short written list (prices, checks of a typed model). It comes with the table.

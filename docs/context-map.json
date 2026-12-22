@@ -51,8 +51,8 @@
     },
     {
       "name": "config",
-      "purpose": "What a project and a machine declare: the project config, the machine config and its accounts, setup, hooks, the host layer and services.",
-      "modules": ["loops/backlog-config.sh", "loops/machine.mjs", "loops/service-run.sh"]
+      "purpose": "What a project and a machine declare: the project config, the machine config and its accounts, setup, hooks and the host layer.",
+      "modules": ["loops/backlog-config.sh", "loops/machine.mjs"]
     },
     {
       "name": "cost",
@@ -71,18 +71,28 @@
     },
     {
       "name": "jobs",
-      "purpose": "Commands that outlive their caller: a job's record, log and runner, starting, waiting on and stopping one, and the tick that brings one back, behind one door (loops/jobs/PAGE.md).",
+      "purpose": "Commands that outlive their caller: a job's record, log and runner, starting, waiting on and stopping one, the tick that brings one back, and a project's services, behind one door (loops/jobs/PAGE.md).",
       "modules": []
     },
     {
       "name": "landing",
-      "purpose": "Landing a branch and shipping a release: landing/land.sh and its gates, the landing queue and journal, PRs and Codex review, ships, pins, releases and installs.",
+      "purpose": "Landing a branch and shipping a release: landing/land.sh and its gates, the landing line's command, the landing journal, PRs and Codex review, ships, pins, releases and installs.",
       "modules": ["release/"]
     },
     {
       "name": "prompts",
-      "purpose": "What a session reads first: the prompt scripts, their render, the role docs' reader, a slice's brief and fields, and the flavor packs.",
+      "purpose": "What a session reads first: the prompt scripts, their render, a slice's brief and fields, and the flavor packs. It empties into roles and build (RISA-4803).",
       "modules": ["loops/prompt.sh"]
+    },
+    {
+      "name": "queueing",
+      "purpose": "Who goes next at a limited resource: the core that orders, yields and waits, and the landing line on it, behind one door (loops/queueing/PAGE.md).",
+      "modules": []
+    },
+    {
+      "name": "roles",
+      "purpose": "What each kind of agent is: its docs, and next its model, limits, tools, prompt and persona, behind one door (loops/roles/PAGE.md).",
+      "modules": []
     },
     {
       "name": "sessions",

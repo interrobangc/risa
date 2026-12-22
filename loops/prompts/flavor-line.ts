@@ -1,5 +1,5 @@
 // The flavor line (RISA-914): the one prompt line a persona's session reads, its words
-// in code-read/lines.md, and the flavor CLI. Apart from flavor.ts, which holds only
+// in loops/roles/persona.md, and the flavor CLI. Apart from flavor.ts, which holds only
 // the packs (config/machine.ts reads FLAVORS).
 //
 // CLI (the machine's flavor, from the machine config; a config that doesn't load
@@ -14,7 +14,7 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_FLAVOR, ROLES, label, packOf } from "./flavor.ts";
 import type { Pack, Persona } from "./flavor.ts";
-import { codeRead, fragmentText } from "./prompt-text.ts";
+import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 
 /**
  * The one prompt line for ROLE's PERSONA: who the session is, the light touch in
@@ -28,7 +28,7 @@ export const flavorLine = (role: string, persona: Persona | null | undefined, fl
 /** flavorLine's line under PACK itself (tests pass a pack the table doesn't hold). */
 export function packLine(pack: Pack, role: string, persona: Persona | null | undefined) {
   if (!persona || !Object.hasOwn(pack.roles, role)) return "";
-  return fragmentText("persona", codeRead("lines"), {
+  return fragmentText("persona", wordsAt(new URL("../roles/persona.md", import.meta.url)), {
     values: new Map([
       ["who", label(persona)],
       ["log", pack.log ?? ""],

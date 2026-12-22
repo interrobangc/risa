@@ -104,7 +104,7 @@ import {
   parseMachineRecord,
 } from "./fleet-machine.ts";
 import { machineName } from "./home.ts";
-import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
+import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { DIGEST_STALE_MS, formatQueue, queueNow, verdictsHere } from "./fleet-queue.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { HubDown, HubOld } from "../store/hub-db.ts";
@@ -931,7 +931,10 @@ function prefs({ main, args, env }: Ctx) {
 export function promptLines(fleet: Fleet, project: string, cmd: string): string {
   if (!Object.keys(fleet.projects).length) return "";
   const part = (name: string, values: [string, string][]) =>
-    fragmentText(name, codeRead("fleet"), { values: new Map(values), on: new Set() });
+    fragmentText(name, wordsAt(new URL("./words.md", import.meta.url)), {
+      values: new Map(values),
+      on: new Set(),
+    });
   const lines = [part("rules", [["cmd", cmd]])];
   if (fleet.ranks) {
     const live = closedIn(fleet.ranks, fleet.projects).filter((r) => r.project === project && !r.closed);

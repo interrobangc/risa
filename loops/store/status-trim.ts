@@ -77,7 +77,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
-import { headingsOf } from "../prompts/doc.ts";
+import { headingsOf } from "../shared/headings.ts";
 import { mergedSlices } from "../prompts/slice-fields.ts";
 import { docBudgetHook } from "../config/hooks.ts";
 import { loadPrettier } from "../check-plan-format.ts";

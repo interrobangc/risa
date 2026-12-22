@@ -101,6 +101,15 @@ export class HubOld extends Error {
   }
 }
 
+/** Whether E says the hub can't serve: HubDown or HubOld. */
+export const unserved = (e: unknown) =>
+  e instanceof HubDown || e instanceof HubOld || ["HubDown", "HubOld"].includes((e as any)?.name);
+
+/** A timestamp column's value as an ISO string. */
+export const iso = (v: any) => (v instanceof Date ? v.toISOString() : new Date(v).toISOString());
+/** The same, null when unset. */
+export const isoOrNull = (v: unknown) => (v == null ? null : iso(v));
+
 /** The waits between a connect retry's tries, in seconds. */
 export const RETRY_DELAYS = [5, 10, 20, 40];
 /** The whole connect retry's bound, in ms: no try starts past it. */

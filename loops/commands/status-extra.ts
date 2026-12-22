@@ -15,7 +15,7 @@
 // configured repos pinned below it (RISA-1316). Then the services part (servicesPart):
 // `Services:` and one line per service this machine runs for the main checkout
 // (~/.risa/services.json), after a `services: <problem>` line per problem. Its serve
-// warnings (config/service-serve.ts) go under each service's line, or `serve: unknown (...)`
+// warnings (jobs/service-serve.ts) go under each service's line, or `serve: unknown (...)`
 // once at the end; nothing when it runs none. Their health checks share SERVICES_HEALTH_MS.
 // Ended sessions older than a day are left out to keep the list short; under
 // RISA_STATUS_ENDED=count (`status`, unless `--ended`) the day's are one count line. The parts of
@@ -88,7 +88,8 @@ import { pendingPart } from "../sessions/session-requests.ts";
 import { type LiveState, liveState, passProbe, readRecords } from "../sessions/sessions.ts";
 import { linkPart } from "../landing/link-check.ts";
 import { toldOf } from "../asks/wait-rules.ts";
-import { jobState, readRecords as readJobs, liveWait } from "../jobs/door.ts";
+import { jobState, readRecords as readJobs, liveWait, serviceLines } from "../jobs/door.ts";
+import type { JobRecord } from "../jobs/door.ts";
 import { commandLineArgs } from "./route.ts";
 import {
   ancestorsOf,
@@ -100,11 +101,7 @@ import {
   readProgress,
   workerFacts,
 } from "./workers.ts";
-import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
-import { serviceHost } from "../config/host.ts";
-import { loadServicesFile, servicesFor } from "../config/service-config.ts";
-import { SERVE_UNKNOWN, serveCheck } from "../config/service-serve.ts";
-import { serviceLine, stateOf } from "../config/service-state.ts";
+import { branchKinds, toolCmd } from "../config/config.ts";
 
 /** A session record as readRecords names it. */
 type Recorded = { name: string; record: Record<string, any> };
@@ -686,8 +683,8 @@ export function watchesPart({
   stateOf,
   now = Date.now(),
 }: {
-  records: any[];
-  stateOf: (record: any) => string;
+  records: JobRecord[];
+  stateOf: (record: JobRecord) => string;
   now?: number;
 }) {
   const rows: string[][] = [];
@@ -696,7 +693,7 @@ export function watchesPart({
     if (!liveWait(r, state)) continue;
     rows.push([
       String(r.id),
-      String(r.watch.condition),
+      String(r.watch?.condition),
       toldOf(r).tell ?? "?",
       Number.isNaN(Date.parse(r.started ?? "")) ? "?" : age(r.started, now),
       state === "lost" ? "restarting" : "",
@@ -739,7 +736,7 @@ export const SERVICES_HEALTH_MS = 8000;
 
 /**
  * The machine's services for MAIN (the services PRD, _Status_): `Services:` and one
- * serviceLine each, after a `services: <problem>` line per problem in the machine's
+ * line each (jobs' serviceLines), after a `services: <problem>` line per problem in the machine's
  * services file or its entries. "" when the machine runs none for MAIN and has no
  * problem to report.
  */
@@ -752,21 +749,9 @@ export function servicesPart({
   env?: NodeJS.ProcessEnv;
   now?: number;
 }) {
-  const file = loadServicesFile({ env });
-  const { services, problems } = servicesFor({ config: loadConfig({ env }).config, file, main });
-  const lines = [...file.problems, ...problems].map((p) => `services: ${p}`);
-  if (services.length) {
-    const host = serviceHost(env);
-    const boundMs = Math.floor(SERVICES_HEALTH_MS / services.length);
-    lines.push("Services:");
-    const states = services.map((svc) => stateOf(svc, { host, env, boundMs }));
-    const serve = serveCheck(services, { env });
-    services.forEach((svc, i) => {
-      lines.push(serviceLine(svc, states[i], now));
-      for (const w of serve.warnings.get(svc.name) ?? []) lines.push(`  ${w}`);
-    });
-    if (serve.unknown) lines.push(SERVE_UNKNOWN);
-  }
+  const read = serviceLines({ main, env, now, healthMs: SERVICES_HEALTH_MS });
+  const lines = read.problems.map((p) => `services: ${p}`);
+  if (read.lines.length) lines.push("Services:", ...read.lines);
   return lines.length ? `${lines.join("\n")}\n\n` : "";
 }
 

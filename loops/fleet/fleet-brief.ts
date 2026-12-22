@@ -33,7 +33,7 @@ import { REMOVE, storeFor } from "../../backlog/door.ts";
 import { span } from "../asks/asks.ts";
 import { toolCmd } from "../config/config.ts";
 import { drainDecision, drainSettings, planOf, probeAllowed } from "../dispatch/drain-core.ts";
-import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
+import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { askTextOf } from "./fleet-digest.ts";
 import type { Digest } from "./fleet-digest.ts";
 import type { Fleet } from "./peers.ts";
@@ -178,11 +178,11 @@ export function briefDue(
 const bytes = (s: string) => Buffer.byteLength(s);
 
 /**
- * A part of the fleet brief's prompt (loops/prompts/code-read/fleet.md), read when called: VALUES
+ * A part of the fleet brief's prompt (loops/fleet/words.md), read when called: VALUES
  * filled in, the sections named in ON printed.
  */
 const part = (name: string, values: Record<string, string | number> = {}, on: string[] = []) =>
-  fragmentText(name, codeRead("fleet"), {
+  fragmentText(name, wordsAt(new URL("./words.md", import.meta.url)), {
     values: new Map(Object.entries(values).map(([k, v]) => [k, String(v)])),
     on: new Set(on),
   });

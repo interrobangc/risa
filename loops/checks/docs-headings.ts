@@ -24,7 +24,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { headingsOf } from "../prompts/doc.ts";
+import { headingsOf } from "../shared/headings.ts";
 
 const DOCS = "loops/docs";
 

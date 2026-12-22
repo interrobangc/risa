@@ -575,7 +575,7 @@ export function selfEndItemsOf(record: { selfEndItems?: unknown }): { selfEndIte
  */
 function waitedOf(main: string, env: NodeJS.ProcessEnv) {
   try {
-    const waits = readJobRecords({ env, main }).filter((r: any) => liveWait(r, jobState(r)));
+    const waits = readJobRecords({ env, main }).filter((r) => liveWait(r, jobState(r)));
     let normalize: ((id: string) => string) | undefined;
     try {
       normalize = backlogIds(loadConfig({ env }).config).normalize;

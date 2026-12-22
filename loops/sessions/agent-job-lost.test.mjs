@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { jobFolder, readRecord, readRecords } from "../jobs/door.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
-import { writeRecord } from "../test-support/job-record.ts";
+import { jobsIn, writeRecord } from "../test-support/job-record.ts";
 import { alive, removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { processOf } from "./sessions.ts";
 
@@ -78,7 +78,7 @@ beforeEach(() => {
   for (const k of ["RISA_SESSION_NAME", "RISA_SESSION", "RISA_ASK_NOTIFY"]) delete env[k];
 });
 afterEach(() => {
-  for (const r of readRecords(dir)) {
+  for (const r of readRecords(jobsIn(dir))) {
     if (r.pid) kill(-r.pid);
     if (r.runnerPid) kill(r.runnerPid);
   }
@@ -154,8 +154,8 @@ describe("a lost agent job (RISA-1223, RISA-2178)", () => {
       data: { session: name, prompt: "Count the fixtures.", model: "sonnet", configDir: null },
     });
     if (opener) {
-      mkdirSync(jobFolder(dir, id));
-      writeFileSync(join(jobFolder(dir, id), "pids.json"), JSON.stringify({ run: 999997, opener }));
+      mkdirSync(jobFolder(jobsIn(dir), id));
+      writeFileSync(join(jobFolder(jobsIn(dir), id), "pids.json"), JSON.stringify({ run: 999997, opener }));
     }
     writeFileSync(join(dir, `${id}.log`), "");
     if (side === "none") return { id, wrapper: 0, claude: 0 };
@@ -185,7 +185,7 @@ describe("a lost agent job (RISA-1223, RISA-2178)", () => {
     expect(t.status, t.err).toBe(0);
     expect(t.out).toMatch(new RegExp(`^job tick: reported ${id}: lost: its runner is gone; .*side-${id}`));
     await waitUntil(() => !alive(claude));
-    expect(readRecord(dir, id)).toMatchObject({ reported: true });
+    expect(readRecord(jobsIn(dir), id)).toMatchObject({ reported: true });
     expect(reports()).toHaveLength(1);
     expect(cli(["tick"]).out).toBe("");
   });
@@ -195,13 +195,13 @@ describe("a lost agent job (RISA-1223, RISA-2178)", () => {
     const t = cli(["tick"]);
     expect(t.out).toMatch(new RegExp(`^job tick: reported ${id}: .*starting wrapper`));
     expect(alive(wrapper)).toBe(false);
-    expect(readRecord(dir, id)).toMatchObject({ reported: true });
+    expect(readRecord(jobsIn(dir), id)).toMatchObject({ reported: true });
   });
 
   it("reports one with nothing running, having nothing to stop", async () => {
     const { id } = await lostAgent("none");
     expect(cli(["tick"]).out).toBe(`job tick: reported ${id}: lost: its runner is gone\n`);
-    expect(readRecord(dir, id)).toMatchObject({ reported: true });
+    expect(readRecord(jobsIn(dir), id)).toMatchObject({ reported: true });
   });
 
   it("stops a still-waiting opener (its launcher revoked) and reports only on the tick after it is gone", async () => {
@@ -224,10 +224,10 @@ describe("a lost agent job (RISA-1223, RISA-2178)", () => {
     );
     expect(existsSync(launcher)).toBe(false);
     expect(existsSync(`${launcher}.revoked`)).toBe(true);
-    expect(readRecord(dir, id).reported).toBeUndefined();
+    expect(readRecord(jobsIn(dir), id).reported).toBeUndefined();
     await waitUntil(() => groupGone(opener));
     expect(cli(["tick"]).out).toMatch(new RegExp(`^job tick: reported ${id}: `));
-    expect(readRecord(dir, id)).toMatchObject({ reported: true });
+    expect(readRecord(jobsIn(dir), id)).toMatchObject({ reported: true });
   });
 
   it("risa job stop on it stops its running side session", async () => {
@@ -235,13 +235,13 @@ describe("a lost agent job (RISA-1223, RISA-2178)", () => {
     const r = cli(["stop", id]);
     expect(r.status, r.err).toBe(0);
     await waitUntil(() => !alive(claude));
-    expect(readRecord(dir, id).state).toBe("stopped");
+    expect(readRecord(jobsIn(dir), id).state).toBe("stopped");
   });
 
   it("--dry-run says it would stop it and stops nothing", async () => {
     const { id, claude } = await lostAgent("live");
     expect(cli(["tick", "--dry-run"]).out).toMatch(new RegExp(`^job tick: would report ${id}: `));
     expect(alive(claude)).toBe(true);
-    expect(readRecord(dir, id).reported).toBeUndefined();
+    expect(readRecord(jobsIn(dir), id).reported).toBeUndefined();
   });
 });

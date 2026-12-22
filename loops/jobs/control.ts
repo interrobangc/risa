@@ -152,7 +152,7 @@ export function waitJob(
     const record = readRecord(dir, id);
     const state = record ? jobState(record) : "lost";
     drain();
-    if (state === "lost") {
+    if (!record || state === "lost") {
       // A last look: the runner may have written its result, or its command its exit,
       // as it went (RISA-4512).
       const again = readRecord(dir, id);

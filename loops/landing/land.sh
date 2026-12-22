@@ -82,7 +82,7 @@
 # and reads the gate once more; a second refusal stands, a watcher's sync doesn't
 # reset the count, and the report says so. Infra isn't rerun here: the CI wait has, or
 # the gate, which reruns one it finds on the tip once (RISA-4199).
-# The landing queue (landing-queue; landing/land-queue-cli.ts, landing/land-queue-wait.ts): live
+# The landing queue (landing-queue; landing/land-queue-cli.ts, landing/land-line.ts): live
 # wherever the landing check asks the hub (the project's claims are on the hub). After
 # the last refusal that tests nothing (on the PR path, after the PR and Codex's
 # verdict), the landing joins the project's queue (`enter`) and waits to be its head,
@@ -112,7 +112,7 @@
 # and the report says so. Not live, it pushes the same way, with no queue note
 # (RISA-1563); a `publish it with` line is printed only when the merge stayed local.
 # Once the gate is green a hub that stops answering is waited for (RISA-4339;
-# landing/land-queue-wait.ts waitOut: RISA_LAND_HUB_WAIT minutes, 20): at the landing check,
+# landing/land-line.ts waitOut: RISA_LAND_HUB_WAIT minutes, 20): at the landing check,
 # the queue's go, a re-entry and the journal's steps before the merge. After it the go is
 # asked for again (hub_held past the journal's start) and the tip must be the one gated.
 # Past the bound, or before the gate, the hub can't answer: the landing exits 75 with the fence's line, unless --force
@@ -195,7 +195,7 @@
 # files; otherwise, or when the install fails, it says why and posts a notice
 # for the dev keeper (lib.sh, main_install). Under the same test, it asks for
 # the restart of this machine's services that opt in (restartOnLand,
-# config/service-landed.ts); otherwise, when one does, a notice says why.
+# jobs/service-landed.ts); otherwise, when one does, a notice says why.
 #
 # The quarantine (paths.quarantine): the lines naming the items the landing closes
 # (the topic's done items, read before the merge) leave the trunk with it, in the
@@ -464,7 +464,7 @@ journal_has() {
 # folder, from its one source (card-section.ts's skepticDir, RISA-3128); the run log's
 # land-start line; the branch's retry signal (land-retry.ts: two or more failed attempts
 # since its last landing report land-retry:<step>; a signal never fails or stops a
-# landing); and whether the landing queue is live (land-queue-wait.ts queueLive, no queue
+# landing); and whether the landing queue is live (land-line.ts queueLive, no queue
 # call), read unless this is a resume.
 start_out=$(node "$land_here/land-start.ts" --main "$main" --branch "$branch" --path "$path" \
   --log "${RISA_RUN_LOG:-$loops/.run-log.jsonl}" ${resume:+--resume} </dev/null 2>/dev/null) ||
@@ -478,12 +478,12 @@ trap land_log_end EXIT
 land_signal() {
   RISA_RUN_LOG=${RISA_RUN_LOG:-$loops/.run-log.jsonl} node "$land_here/land-retry.ts" "$@" </dev/null 2>/dev/null || true
 }
-# read_queue_live → whether the landing queue is live (landing/land-queue-wait.ts queueLive;
+# read_queue_live → whether the landing queue is live (landing/land-line.ts queueLive;
 # no queue call), in queue_live. A resume reads it only for a quarantine commit still
 # owed (finish_from's dev-sync), and makes no other queue call.
 read_queue_live() {
   if node --input-type=module -e 'const { queueLive } = await import(process.argv[1]); process.exit(queueLive() ? 0 : 1)' \
-    "$land_here/land-queue-wait.ts" 2>/dev/null; then
+    "$land_here/land-line.ts" 2>/dev/null; then
     queue_live=1
   fi
 }
@@ -2094,20 +2094,24 @@ install_main() {
   return 0
 }
 # restart_services → after a landing, the restart of this machine's services that
-# opt in (restartOnLand; config/service-landed.ts request): asked for when the main
+# opt in (restartOnLand; jobs/service-landed.ts request): asked for when the main
 # checkout is on the trunk and holds the landed commit (main_install's test), else
 # a notice naming why, posted only when some service opts in. Never fails the
 # landing; a resume asks again, and the later request replaces the first.
 restart_services() {
-  local sha=$landed_at off=""
+  local sha=$landed_at off="" root_from notify
   [[ -n $sha ]] || { echo "warning: no landed commit to restart services on (ignored)" >&2; return 0; }
   if [[ $head_ref != "refs/heads/$trunk" ]]; then
     off="isn't on $trunk"
   elif [[ $sha != "$head_at" ]] && ! git -C "$main" merge-base --is-ancestor "$sha" HEAD 2>/dev/null; then
     off="isn't at the landed tip ${sha:0:7}"
   fi
-  RISA_NOTICES_DIR=${RISA_NOTICES_DIR:-$loops/.notices} node "$(dirname "$0")/../config/service-landed.ts" request \
-    --main "$main" --sha "$sha" ${off:+--skip "the main checkout $off"} 2>&1 ||
+  # Commands for the waiter, which runs them long after this landing: one prints the release to
+  # restart from, one posts the notice piped to it.
+  printf -v root_from 'node %q %q' "$land_here/service-root.ts" "$main"
+  printf -v notify 'env -u RISA_SESSION node %q notice "$(cat)" --for 360' "${land_here%/*}/asks/notice.ts"
+  RISA_NOTICES_DIR=${RISA_NOTICES_DIR:-$loops/.notices} node "$land_here/../jobs/service-landed.ts" request \
+    --main "$main" --sha "$sha" --root-from "$root_from" --notify "$notify" ${off:+--skip "the main checkout $off"} 2>&1 ||
     echo "warning: couldn't ask for the services' restart (ignored)" >&2
   return 0
 }

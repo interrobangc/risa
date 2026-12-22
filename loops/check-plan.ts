@@ -609,11 +609,11 @@ export const GUARD_TESTS: GuardTest[] = [
   { test: "loops/test-support/test-loops-files.test.mjs", reads: /^loops\/.+\.test\.mjs$/, always: true },
   // Each generic doc's pinned last heading, and the section references in the docs and prompts.
   {
-    test: "loops/prompts/doc-sections.test.mjs",
+    test: "loops/roles/doc-sections.test.mjs",
     reads: /^(loops\/docs\/[^/]+\.md|(docs|loops\/prompts)\/[^/]+\.(md|sh))$/,
   },
   // The generic docs' command placeholders.
-  { test: "loops/prompts/doc.test.mjs", reads: /^loops\/docs\/[^/]+\.md$/ },
+  { test: "loops/roles/docs.test.mjs", reads: /^loops\/docs\/[^/]+\.md$/ },
   // The generic docs' byte budgets.
   { test: "loops/exports.test.mjs", reads: /^loops\/docs\/[^/]+\.md$/ },
   // The prompts' text, size limits and guide size: prompt.sh sources prompts/*.sh, which
@@ -624,7 +624,7 @@ export const GUARD_TESTS: GuardTest[] = [
     reads: /^loops\/(prompts\/[^/]+\.(md|sh)|prompt\.sh|docs\/planner\.md)$/,
   },
   // The marks in each prompt's words, and their names against the scripts that switch them (RISA-2659).
-  { test: "loops/prompts/prompt-text.test.mjs", reads: /^loops\/prompts\/[^/]+\.(md|sh)$/ },
+  { test: "loops/shared/prompt-text.test.mjs", reads: /^loops\/prompts\/[^/]+\.(md|sh)$/ },
   // The sentences two prompts share (it reads the docs too, whose changes leave it to CI).
   { test: "loops/prompts/duplicate-rules.test.mjs", reads: /^loops\/prompts\/[^/]+\.(md|sh)$/ },
   // silent-catches.json names only files that exist, sorted: a move or rename of a module it

@@ -26,14 +26,14 @@
 // config that doesn't load or an unknown argument. `pnpm test:tooling` and the check's tooling step run it
 // first (tooling-tests.mjs, check-tooling.mjs).
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tierDataProblems, tiersFrom } from "../ci/tier-data.mjs";
 import { parseQuarantine } from "../ci/ci-lists.mjs";
 import { CheckPlanRulesError, checkPlanFor, checkPlanRulesProblems } from "./check-plan.ts";
 import { CONFIG_NAME, backlogIds, configIn, loadConfigOrExit, sharedNames } from "./config/config.ts";
-import { DocError, roleDoc } from "./prompts/doc.ts";
+import { validateDocs } from "./roles/door.ts";
 import { SkepticError, readRules, storeModule } from "./asks/skeptics.ts";
 import { timeGate } from "./time-gate.ts";
 
@@ -215,33 +215,8 @@ export function projectProblems({
         problems.push(`${paths.brakeList}:${n}: not one glob or check:<name>: ${line.trim()}`);
 
   // The role docs: every entry's file, and every doc beside the preferences one is a role's.
-  const roleFiles: string[] = [];
-  type RoleEntry = { replacement?: string; additions?: string };
-  for (const [role, entry] of Object.entries<RoleEntry>(config.roles ?? {})) {
-    const kind = entry.replacement ? "replacement" : "additions";
-    const file = entry[kind];
-    if (!file) continue;
-    roleFiles.push(file);
-    if (!exists(file)) {
-      problems.push(`${file}: missing (roles.${role}.${kind})`);
-      continue;
-    }
-    try {
-      roleDoc(role, { config, root });
-    } catch (e) {
-      if (!(e instanceof DocError)) throw e;
-      problems.push(`${file}: ${fromRoot(e.message)} (roles.${role})`);
-    }
-  }
-  if (prefsInRepo) {
-    const folder = dirname(paths.preferences as string);
-    const docs = readdirSync(join(root, folder)).filter((f: string) => f.endsWith(".md"));
-    for (const f of docs) {
-      const file = folder === "." ? f : `${folder}/${f}`;
-      if (file !== paths.preferences && !roleFiles.includes(file))
-        problems.push(`${file}: no role names it (roles.<role>.additions or replacement)`);
-    }
-  }
+  const preferences = prefsInRepo ? (paths.preferences as string) : undefined;
+  problems.push(...validateDocs({ config, root, preferences }));
 
   // The skeptic brief's rules: the never list, the fixes rules, the planner's sections,
   // on the doc's home as last fetched (a StoreError skips them: never thrown out).

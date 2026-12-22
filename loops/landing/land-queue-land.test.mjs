@@ -14,7 +14,7 @@ import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadConfig } from "../config/config.ts";
-import { fileCall } from "./land-queue-file.ts";
+import { lineInFile } from "./land-line.ts";
 import { storeNameOf } from "../fleet/peers.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { recordVerdict } from "../asks/skeptics.ts";
@@ -180,7 +180,7 @@ const inDev = (ref, at = "dev") =>
   spawnSync("git", ["-C", repo, "merge-base", "--is-ancestor", ref, at]).status === 0;
 /** Join the queue as another landing would (a fresh lease), from another machine. */
 const joinAs = (branch) =>
-  fileCall(queueFile)("landing.edit", {
+  lineInFile(queueFile)("landing.edit", {
     project: project(),
     edit: "join",
     args: { branch, kind: "land", machine: "other-machine", session: null, hot: false, hotBy: null },
@@ -348,7 +348,7 @@ describe("landing/land.sh in the landing queue: the hub stops answering after th
   const asks = () => lines(join(root, "commit-asks.log"));
   /** The queue file's calls, the first DOWN asks for the merge's go failing to connect. */
   const downFor = (down) => {
-    const file = "loops/landing/land-queue-file.ts";
+    const file = "loops/queueing/line-file.ts";
     const real = readFileSync(join(repo, file), "utf8");
     expect(real).toContain("export function fileCall(");
     commit(
@@ -356,13 +356,13 @@ describe("landing/land.sh in the landing queue: the hub stops answering after th
         [file]: `${real.replace("export function fileCall(", "function realCall(")}
 import { appendFileSync } from "node:fs";
 import { HubDown } from "../store/hub-db.ts";
-export const fileCall = (file: string) => (op: string, args?: any) => {
+export const fileCall = (file: string, rules: any) => (op: string, args?: any) => {
   if (args?.edit === "commit") {
     const log = ${JSON.stringify(join(root, "commit-asks.log"))};
     appendFileSync(log, "ask\\n");
     if (readFileSync(log, "utf8").split("\\n").length - 1 <= ${down}) throw new HubDown("CONNECT_TIMEOUT");
   }
-  return realCall(file)(op, args);
+  return realCall(file, rules)(op, args);
 };
 `,
       },
@@ -434,8 +434,8 @@ describe("landing/land.sh in the landing queue: a conflict at the head keeps its
 ${until(`grep -q "throwaway-x joined" "$R/x.out" 2>/dev/null`)}
 git -C "$R/elsewhere" push -q origin HEAD:dev
 node --input-type=module -e '
-const { fileCall } = await import(process.cwd() + "/loops/landing/land-queue-file.ts");
-fileCall(process.env.RISA_LAND_QUEUE_FILE)("landing.edit", { project: process.env.P, edit: "leave", args: { id: Number(process.env.Q) } });
+const { lineInFile } = await import(process.cwd() + "/loops/landing/land-line.ts");
+lineInFile(process.env.RISA_LAND_QUEUE_FILE)("landing.edit", { project: process.env.P, edit: "leave", args: { id: Number(process.env.Q) } });
 '
 wait`,
       { P: project(), Q: String(q.id), ...(keep ? { RISA_LAND_QUEUE_KEEP: keep } : {}) },
@@ -458,9 +458,9 @@ wait`,
       `(${prd("throwaway-x")}) &
 ${until(`grep -q "throwaway-x joined" "$R/x.out" 2>/dev/null`)}
 node --input-type=module -e '
-const { fileCall } = await import(process.cwd() + "/loops/landing/land-queue-file.ts");
+const { lineInFile } = await import(process.cwd() + "/loops/landing/land-line.ts");
 const { writeFileSync } = await import("node:fs");
-const c = fileCall(process.env.RISA_LAND_QUEUE_FILE), project = process.env.P;
+const c = lineInFile(process.env.RISA_LAND_QUEUE_FILE), project = process.env.P;
 const all = c("landing.list", { project });
 writeFileSync(process.env.R + "/order.json", JSON.stringify(all.map((e) => e.branch.slice(-1))));
 for (const e of all) if (!e.branch.endsWith("-x")) c("landing.edit", { project, edit: "leave", args: { id: e.id } });
@@ -659,7 +659,7 @@ cd "${clone}" && unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && git pull -q origi
     expect(listed[0]).toMatch(/^0 {2}prd\/throwaway-a {2}land {2}other-machine {2}holding \d+ min$/);
     expect(listed[1]).toMatch(/^1 {2}prd\/throwaway-b {2}land {2}other-machine {2}waiting \d+ min$/);
     for (const e of entries())
-      fileCall(queueFile)("landing.edit", { project: project(), edit: "leave", args: { id: e.id } });
+      lineInFile(queueFile)("landing.edit", { project: project(), edit: "leave", args: { id: e.id } });
     expect(a.id).toBeGreaterThan(0);
     r = land(["--queue"]);
     expect(r.stdout.trim()).toBe("the landing queue is empty (this project lands through it)");

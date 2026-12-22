@@ -93,7 +93,7 @@ import {
 import { backlogIds, loadConfig, storeNameOf } from "../config/config.ts";
 import { coordinatorLiveIn } from "../sessions/coordinator-live.ts";
 import { DISPATCH_SESSION } from "../dispatch/dispatch-pick.ts";
-import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
+import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { START_GRACE_MS } from "../dispatch/keep-alive.ts";
 import { compareVersions, versionParts } from "./link-check.ts";
 import { pinName } from "./pin-bump.ts";
@@ -463,7 +463,7 @@ export const shipTaskYes = (session: string | null | undefined, version: string,
 export function shipBrief(version: string, ids: string[], answered: string | null = null) {
   const day = answered ? String(answered).slice(0, 10) : null;
   const values = new Map(Object.entries({ version, topic: TAG_TOPIC, ids: ids.join(", "), day: day ?? "" }));
-  const text = fragmentText("ship-brief", codeRead("landing"), {
+  const text = fragmentText("ship-brief", wordsAt(new URL("./words.md", import.meta.url)), {
     values,
     on: new Set(day ? ["answered"] : []),
   });

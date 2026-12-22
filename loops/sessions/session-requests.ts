@@ -44,7 +44,7 @@
 // is a session asked for by name, not topic work (RISA-2547); the usage limit
 // and another machine's home still do (the tick's own gates).
 //
-// On the hub (fleet-state-4, RISA-1532): a hub-backed project (land-queue-wait.ts servedFromHub,
+// On the hub (fleet-state-4, RISA-1532): a hub-backed project (store/served.ts servedFromHub,
 // its config the one of the checkout holding DIR, `<main>/.loops/.requests`, else the loaded
 // config when RISA_REQUESTS_DIR names DIR) keeps its requests as hub rows (store/hub-requests.ts),
 // never files: each carries the machine that filed it, ids come from the hub's sequence, and the
@@ -71,8 +71,8 @@ import {
 import { randomBytes } from "node:crypto";
 import { basename, dirname, join, resolve } from "node:path";
 import { type RetryOpts, connectFailure, withRetry } from "../landing/hub-retry.ts";
-import { servedFromHub, unserved } from "../landing/land-queue-wait.ts";
-import { defaultHub, thisMachine } from "../store/live-backend.ts";
+import { defaultHub, thisMachine, unserved } from "../store/live-backend.ts";
+import { servedFromHub } from "../store/served.ts";
 import type { RequestRow } from "../store/hub-requests.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { scriptLoops } from "./release-script.ts";

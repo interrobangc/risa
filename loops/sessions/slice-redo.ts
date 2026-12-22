@@ -43,7 +43,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { weightedTokens } from "../cost/token-price.ts";
-import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
+import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 
 /** The reasons a rerun is recorded for. */
 export const REDO_WHYS = ["check-failed-twice", "code-blocker", "stepped-up"] as const;
@@ -131,9 +131,9 @@ export const rerunDuePath = (main: string, topic: string, n: number | string, en
 
 type Finding = { level: string; where: string; what: string; slice?: number };
 
-/** A part of the rerun brief (loops/prompts/code-read/lines.md), read when called. */
+/** A part of the rerun brief (loops/sessions/words.md), read when called. */
 const part = (name: string, values: Record<string, unknown>, on: string[] = []) =>
-  fragmentText(name, codeRead("lines"), {
+  fragmentText(name, wordsAt(new URL("./words.md", import.meta.url)), {
     values: new Map(Object.entries(values).map(([k, v]) => [k, String(v)])),
     on: new Set(on),
   });

@@ -53,7 +53,7 @@ describe("a slice check's importer bound, per file, through the hook (RISA-2640)
   const GUARDS = [
     "loops/prompt.test.mjs",
     "loops/prompts/duplicate-rules.test.mjs",
-    "loops/prompts/prompt-text.test.mjs",
+    "loops/shared/prompt-text.test.mjs",
   ];
   let dir, base;
   const git = (...a) => runShort("git", ["-C", dir, ...a], { encoding: "utf8" });

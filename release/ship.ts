@@ -144,7 +144,7 @@ import {
   leave,
   place,
   queueLive,
-} from "../loops/landing/land-queue-wait.ts";
+} from "../loops/landing/land-line.ts";
 import { thisMachine } from "../loops/store/live-backend.ts";
 import { MachineConfigError, hubUrlOf, loadMachineConfig } from "../loops/config/machine.ts";
 import { gather, send } from "../loops/asks/message.ts";
@@ -163,7 +163,7 @@ import { probeAllowed } from "../loops/dispatch/drain-core.ts";
 import { runClaude, writerDrain } from "../loops/fleet/fleet-brief.ts";
 import { MAX_WRITE_PASSES, prettierFormat } from "../loops/checks/format-check.ts";
 import { applyInMerge, splitChangelog } from "../loops/landing/sync-changelog.ts";
-import { codeRead, fragmentText } from "../loops/prompts/prompt-text.ts";
+import { fragmentText, wordsAt } from "../loops/shared/prompt-text.ts";
 
 export { compareVersions };
 
@@ -497,7 +497,7 @@ const LIST_LINE = /^\s*(?:[-*+]|\d+\.)\s+\S/;
  * or command-changing commits), then the others, each from its commit's own text. Pure.
  */
 export function draftPrompt(commits: { subject: string; body?: string }[], since: string) {
-  const source = codeRead("release");
+  const source = wordsAt(new URL("./words.md", import.meta.url));
   const listed = commits
     .map((c, i) => {
       const body = (c.body ?? "").trim();

@@ -46,6 +46,8 @@
     "jobs",
     "landing",
     "prompts",
+    "queueing",
+    "roles",
     "sessions",
     "shared",
     "store",

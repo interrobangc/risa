@@ -44,7 +44,7 @@ export function keepDays(env: Env, cwd: string): Record<string, number> {
  * file), else its `ended` or `started`.
  */
 export function pastKeep(
-  records: any[],
+  records: (JobRecord & { written?: number })[],
   now: number,
   keep: Record<string, number>,
   { alive, groupAlive }: Probes,

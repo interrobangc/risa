@@ -238,6 +238,24 @@ describe("the modules a shell script runs (RISA-2875)", () => {
 });
 
 describe("the modules a module spawns by a literal path (RISA-1817)", () => {
+  it("takes the Markdown a module reads its words from, in both kinds of copy (RISA-4803)", () => {
+    const root = testTempDir("loops-files-words-");
+    tree(root, {
+      "loops/dispatch.mjs": 'import "./sub/a.ts";\n',
+      "loops/sub/a.ts": 'export const at = new URL("../other/words.md", import.meta.url);\n',
+      "loops/other/words.md": "Words.\n",
+      "loops/other/unread.md": "Unread.\n",
+    });
+    expect(loopsFiles({ root, roots: ["loops/dispatch.mjs"] })).toEqual([
+      "dispatch.mjs",
+      "other/words.md",
+      "sub/a.ts",
+    ]);
+    const dest = testTempDir("loops-files-words-copy-");
+    copyLoopsFolders(dest, root);
+    expect(listing(dest)).toEqual(["other/words.md", "sub/a.ts"]);
+  });
+
   it("copyLoops brings a module another spawns by its own URL, that module's imports and a script it names", () => {
     const root = testTempDir("loops-files-spawn-");
     tree(root, {

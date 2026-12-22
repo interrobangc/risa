@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { listMessages, sessionMailbox } from "../asks/messages.ts";
 import { jobState, readRecord, readRecords } from "../jobs/door.ts";
 import { processLive } from "../shared/live.ts";
-import { tickNow } from "../test-support/job-record.ts";
+import { jobsIn, tickNow } from "../test-support/job-record.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { waitRecord } from "../test-support/wait-record.ts";
@@ -171,7 +171,7 @@ const until = async (/** @type {() => boolean} */ ok, ms = scaledWait(10_000)) =
 const mailbox = () => listMessages(sessionMailbox(main, "prd-sample", {}));
 /** Kills a record's runner and its poll's group: a lost wait. */
 const lose = (/** @type {string} */ id) => {
-  const { runnerPid, pid } = readRecord(dir, id);
+  const { runnerPid, pid } = readRecord(jobsIn(dir), id);
   kill(runnerPid);
   kill(-pid);
 };
@@ -199,7 +199,7 @@ beforeEach(() => {
     delete env[k];
 });
 afterEach(() => {
-  for (const r of readRecords(dir)) {
+  for (const r of readRecords(jobsIn(dir))) {
     if (r.pid) kill(-r.pid);
     if (r.runnerPid) kill(r.runnerPid);
   }
@@ -209,10 +209,10 @@ afterEach(() => {
 describe("risa job watch", () => {
   it("declares a wait that ends once the flag exists and tells the role's mailbox once", () => {
     const id = declareJob();
-    expect(readRecord(dir, id).state).toBe("running");
+    expect(readRecord(jobsIn(dir), id).state).toBe("running");
     writeFileSync(flag, "");
     expect(cli(["wait", id]).status).toBe(0);
-    expect(readRecord(dir, id)).toMatchObject({ state: "done", then: { exit: 0 } });
+    expect(readRecord(jobsIn(dir), id)).toMatchObject({ state: "done", then: { exit: 0 } });
     const box = mailbox();
     expect(box).toHaveLength(1);
     expect(box[0].text).toContain("then land");
@@ -223,7 +223,7 @@ describe("risa job watch", () => {
     expect(declareJob()).toBe(id);
     lose(id);
     expect(declareJob()).toBe(id);
-    expect(readRecords(dir)).toHaveLength(1);
+    expect(readRecords(jobsIn(dir))).toHaveLength(1);
   });
 
   it("list and show print a wait's condition and role", () => {
@@ -236,7 +236,7 @@ describe("risa job watch", () => {
 });
 
 /** Job ID's state, its runner looked at. */
-const stateOf = (/** @type {string} */ id) => jobState(/** @type {any} */ (readRecord(dir, id)));
+const stateOf = (/** @type {string} */ id) => jobState(/** @type {any} */ (readRecord(jobsIn(dir), id)));
 
 describe("job wait on a wait", () => {
   it("waits through a lost runner until the tick re-arms it and the condition is met", async () => {
@@ -277,7 +277,7 @@ describe("job watch --stop-for and --stop-from", () => {
     const running = declareFor("orchestrator:sample", "a");
     const lost = declareFor("orchestrator:sample", "b");
     const planner = declareFor("planner:sample", "c");
-    const { pid } = readRecord(dir, lost);
+    const { pid } = readRecord(jobsIn(dir), lost);
     lose(lost);
     await until(() => stateOf(lost) === "lost" && !processLive(-pid));
     const r = cli(["watch", "--stop-for", "prd-sample"]);
@@ -286,11 +286,11 @@ describe("job watch --stop-for and --stop-from", () => {
     expect(r.out).toContain(lost);
     expect(r.out).not.toContain(planner);
     for (const id of [running, lost])
-      expect(readRecord(dir, id)).toMatchObject({
+      expect(readRecord(jobsIn(dir), id)).toMatchObject({
         state: "stopped",
         watch: { stopAsked: expect.any(String) },
       });
-    expect(readRecord(dir, planner).state).toBe("running");
+    expect(readRecord(jobsIn(dir), planner).state).toBe("running");
     expect(stateOf(planner)).toBe("running");
   });
 
@@ -306,7 +306,7 @@ describe("job watch --stop-for and --stop-from", () => {
     const r = cli(["watch", "--stop-from", "sample-3"], root);
     expect(r.status, r.err).toBe(0);
     expect(r.out).toContain(three);
-    expect(readRecord(dir, three).state).toBe("stopped");
-    for (const id of [thirty, topic]) expect(readRecord(dir, id).state).toBe("running");
+    expect(readRecord(jobsIn(dir), three).state).toBe("stopped");
+    for (const id of [thirty, topic]) expect(readRecord(jobsIn(dir), id).state).toBe("running");
   });
 });

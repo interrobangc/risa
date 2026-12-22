@@ -87,7 +87,7 @@ describe("importerTests on fixture copies (RISA-3085)", () => {
 // Prompt tests rendering prompts through the shell (RISA-3617), and tests naming a prompt that aren't prompt tests.
 const PROMPTS = [
   { file: "loops/coordinator-prompt.test.mjs", text: 'run(["loops/prompt.sh", "coordinator"]);\n' },
-  { file: "loops/prompts/prompt-text.test.mjs", text: 'readFileSync(join(dir, "shared.md"));\n' },
+  { file: "loops/shared/prompt-text.test.mjs", text: 'readFileSync(join(dir, "shared.md"));\n' },
   { file: "loops/tender-prompt.test.mjs", text: 'run(["loops/prompt.sh", "tender"]); // the coordinator\n' },
   { file: "loops/prompt-store.test.mjs", text: 'import { s } from "./store.mjs";\nrun("backlog-x.md");\n' },
   { file: "loops/coordinator.test.mjs", text: 'run(["loops/prompt.sh", "coordinator"]);\n' },
@@ -99,7 +99,7 @@ describe("importerTests on prompt files (RISA-3617)", () => {
       "loops/coordinator-prompt.test.mjs",
     ]);
     expect(importerTests(["loops/prompts/shared.md"], PROMPTS)).toEqual([
-      "loops/prompts/prompt-text.test.mjs",
+      "loops/shared/prompt-text.test.mjs",
     ]);
     expect(importerTests(["loops/prompts/backlog.sh"], PROMPTS)).toEqual([]);
   });

@@ -345,8 +345,8 @@ export const SHAPE: [string, string][] = [
   // Whether new topics and fix topics get a builder (RISA-4691): on unless set here or in the
   // machine config's `builder.default` (this one wins; sessions/builder-default.ts).
   ["builder.default", "flag?"],
-  // A service the project runs on a machine that opts in (config/service-config.ts, ~/.risa/services.json):
-  // its command (required in a declared service, which config/service-config.ts checks), its health
+  // A service the project runs on a machine that opts in (jobs/service-config.ts, ~/.risa/services.json):
+  // its command (required in a declared service, which jobs/service-config.ts checks), its health
   // check, the prechecks it waits on, its env lines (`NAME=template`, with {port}, {origin},
   // {main} and {name}) and the preflight a landing's restart runs first.
   ["services.*.command", "command?"],
@@ -1109,7 +1109,7 @@ export function sharedNames(config: Config = loadConfig().config) {
     launchdLabel: `com.${name}.prd-watchdog`,
     /** the dispatcher's launchd job or systemd unit (dispatch/dispatcher-service.ts) */
     dispatcherLabel: `com.${name}.dispatcher`,
-    /** a service's launchd job or systemd unit (config/service-config.ts) */
+    /** a service's launchd job or systemd unit (jobs/service-config.ts) */
     serviceLabel: (service: string): string => `com.${name}.service-${service}`,
     /** the commit status a CI verdict is posted under (`<context>/<tier>`) */
     ciContext: `${name}-ci`,

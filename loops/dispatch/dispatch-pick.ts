@@ -389,11 +389,12 @@ export function waitedItems(
 ): Record<string, string> {
   const out: Record<string, string> = {};
   for (const w of waits) {
-    const condition = w.watch.condition.startsWith("commit:") ? "" : w.watch.condition;
+    const waited = w.watch?.condition ?? "";
+    const condition = waited.startsWith("commit:") ? "" : waited;
     for (const [id] of `${toldOf(w).note ?? ""} ${condition} ${w.label ?? ""}`.matchAll(
       /\b[A-Z][A-Z0-9]*-\d+\b/g,
     ))
-      out[normalize(id)] ??= `wait ${w.id} (${w.watch.condition})`;
+      out[normalize(id)] ??= `wait ${w.id} (${waited})`;
   }
   return out;
 }

@@ -1,9 +1,9 @@
-// The skeptics' briefs: each part's words in prompts/code-read/skeptic.md, filled in here
+// The skeptics' briefs: each part's words in words.md, filled in here
 // with what code works out (the rules, the evidence, the card, the slices). Apart from the
 // records (skeptics.ts). asks/skeptic.ts is the command line.
 import { liveHot, toolCmd } from "../config/config.ts";
-import { sectionOf } from "../prompts/doc.ts";
-import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
+import { sectionOf } from "../shared/headings.ts";
+import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { planKind, sliceFields, sliceRows, sliceSections } from "../prompts/slice-fields.ts";
 import type { RunningHot } from "./card-gate.ts";
 import { GOAL_LINE, type Goal } from "./card-goals.ts";
@@ -73,11 +73,11 @@ const sliceRule = (sliceRules: string, heading: string) => {
 };
 
 /**
- * A part of the skeptics' briefs (loops/prompts/code-read/skeptic.md), read when called: VALUES
+ * A part of the skeptics' briefs (loops/asks/words.md), read when called: VALUES
  * filled in (every part may use `prd` and `max_hints`), the sections named in ON printed.
  */
 const brief = (name: string, values: Record<string, string | number> = {}, on: string[] = []) =>
-  fragmentText(name, codeRead("skeptic"), {
+  fragmentText(name, wordsAt(new URL("./words.md", import.meta.url)), {
     values: new Map(
       Object.entries({ prd: toolCmd.prd, max_hints: MAX_HINTS, ...values }).map(([k, v]) => [k, String(v)]),
     ),

@@ -18,7 +18,7 @@ import { GIT_IDENTITY } from "./git-init.mjs";
 export const NO_CLAUDE_STATE = join(dirname(FIXTURE_CONFIG), "no-claude-state", ".claude.json");
 
 /**
- * The tailscale binary every test runs in place of the machine's (config/service-serve.ts, as
+ * The tailscale binary every test runs in place of the machine's (jobs/service-serve.ts, as
  * RISA_TAILSCALE): a path that never exists, so a services status reads no real serve
  * config. A test that needs one sets its own stub.
  */
@@ -225,7 +225,7 @@ function gitConfigIn(home, identity) {
  * fixture project's unless RISA_TEST_CONFIG names another, never an inherited one; no
  * machine config; no Claude state file (NO_CLAUDE_STATE), so no account's plan; no `risa`
  * link (landing/link-check.ts's RISA_BIN_LINK empty), never the machine's ~/.local/bin; no
- * services file (config/service-config.ts's RISA_SERVICES_CONFIG empty), never the machine's
+ * services file (jobs/service-config.ts's RISA_SERVICES_CONFIG empty), never the machine's
  * ~/.risa/services.json, whatever the shell held: a test that needs one passes its own
  * path in its child's env (RISA-1364); no hub (machine.ts hubUrlOf's RISA_HUB_URL empty:
  * none), never the machine's, so a fixture's ledger rows reach no real hub: a test that needs
