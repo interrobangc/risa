@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.35.6
+
 ### Changes a project may need to act on
 
 - **A project's own backlog paths count in more places:** they now count in bye's unsaved files and in what a landing sets aside. A project does nothing. (RISA-4799)
