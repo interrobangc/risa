@@ -7,7 +7,6 @@
 // With RISA_PROMPT_SECTIONS naming a file, the names of the sections the prompt chose are added to
 // it, one a line, so a test reads which blocks it has without reading its words (RISA-2879).
 import { appendFileSync } from "node:fs";
-import { skepticCommand } from "../asks/skeptic.ts";
 import { ConfigError } from "../config/config.ts";
 import type { Prompt } from "../roles/door.ts";
 import { PromptRefusal } from "../sessions/prompt-facts.ts";
@@ -31,7 +30,8 @@ async function promptOf(kind: string | undefined, args: string[], env: NodeJS.Pr
 }
 
 async function main([kind, ...args]: string[], env: NodeJS.ProcessEnv): Promise<void> {
-  if (kind === "skeptic") return skepticCommand(["brief", ...args]);
+  // Loaded alone too: it brings in the landing's modules, which no other kind's prompt needs.
+  if (kind === "skeptic") return (await import("../asks/skeptic.ts")).skepticCommand(["brief", ...args]);
   const { text, sections, notes } = await promptOf(kind, args, env);
   for (const note of notes) console.error(`prompt: ${note}`);
   if (env.RISA_PROMPT_SECTIONS) appendFileSync(env.RISA_PROMPT_SECTIONS, `${sections.join("\n")}\n`);

@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { flavorLine, personaFor } from "../roles/door.ts";
 import { makeRepo } from "../sample-project/repo.mjs";
+import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 
@@ -19,6 +20,8 @@ afterAll(() => removeTemp(root));
 const main = join(root, "main");
 const PLAN = "# Plan: T\n\n## Slice 1: One\n\nStack: no · Reads: none · Tests: unit\n";
 makeRepo(main, { files: { "work/plans/T-plan.md": PLAN, "work/plans/T-prd.md": "# PRD: T\n" } });
+// A topic's prompt reads its row through the backlog.
+copyBacklog(main, { cli: false });
 const NONE = join(root, "machine-none.json");
 writeFileSync(NONE, JSON.stringify({ flavor: "none", repos: [] }));
 // A hotfix an agent started (its record's by, prd.sh hotfix --by).
