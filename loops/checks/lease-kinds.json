@@ -1,0 +1,14 @@
+{
+  "browser": {
+    "slots": 2,
+    "dirEnv": "RISA_BROWSER_LEASES",
+    "oldDir": ".browser",
+    "oldDirEnv": "RISA_BROWSER_OLD_LEASES"
+  },
+  "check": {
+    "slots": 2,
+    "slotsMax": 4,
+    "slotsMaxEnv": "RISA_CHECK_SLOTS_MAX",
+    "shortSlots": 1
+  }
+}

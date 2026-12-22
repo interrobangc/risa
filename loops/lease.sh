@@ -189,7 +189,7 @@
 # every worktree has run `sync`. Drop this once nothing uses the old path.
 #
 # Source it for the functions (commands/browser.sh does): lease_take, lease_write,
-# lease_release, lease_holders. Node callers in the core use checks/lease.ts
+# lease_release. Node callers in the core use checks/lease.ts
 # (takeLease). A project's code runs `lease.sh hold` through the config's lease
 # command (hooks.lease: `<command> <kind> [--wait S] [--label L] [--watch P]`,
 # "lease <N> <dir>" once held, 75 on giving up): keep that CLI stable.
@@ -278,20 +278,13 @@ lease_env() {
 
 lease_root() { echo "${RISA_LEASE_ROOT:-$loops/.lease}"; }
 
-# lease_dir KIND → the directory its leases live in.
-# tidy's removeLease redefines lease_dir before its lease_take_over, which reads
-# it so; every other path reads lease_dir_to.
+# lease_dir_to OUT KIND → the directory its leases live in.
 lease_dir_to() {
   if [[ $2 == browser && -n ${RISA_BROWSER_LEASES:-} ]]; then
     printf -v "$1" '%s' "$RISA_BROWSER_LEASES"
   else
     printf -v "$1" '%s/%s' "${RISA_LEASE_ROOT:-$loops/.lease}" "$2"
   fi
-}
-lease_dir() {
-  local v
-  lease_dir_to v "$1"
-  echo "$v"
 }
 
 # lease_old_dir KIND → the browser kind's old directory (.loops/.browser), whose
@@ -774,39 +767,6 @@ lease_list_old() {
   return 0
 }
 
-# lease_holders [KIND…] → each kind's count, then its held leases.
-lease_holders() {
-  local kinds=("$@") kind d k held extra n slots after dir v
-  if ((${#kinds[@]} == 0)); then
-    kinds=(browser check)
-    for d in "${RISA_LEASE_ROOT:-$loops/.lease}"/*/; do
-      [[ -d $d ]] || continue
-      k=${d%/} k=${k##*/}
-      lease_valid_kind "$k" && [[ " ${kinds[*]} " != *" $k "* ]] && kinds+=("$k")
-    done
-  fi
-  for kind in "${kinds[@]}"; do
-    lease_ps_clear
-    lease_held_to held "$kind"
-    lease_slots_to slots "$kind"
-    lease_short_after_to after "$kind"
-    lease_dir_to dir "$kind"
-    echo "$kind leases: $held of $slots held"
-    held=0 extra=0
-    for d in "$dir"/*/; do
-      n=${d%/} n=${n##*/}
-      [[ -d $d && $n =~ ^[0-9]+$ ]] || continue
-      if ((n > after)); then held=$((held + 1)); elif ((n > slots)); then extra=$((extra + 1)); fi
-    done
-    lease_extra_slots_to v "$kind"
-    ((extra == 0)) || echo "$kind leases taken while the load left cores free (load-free extras): $extra of $v held"
-    lease_short_slots_to v "$kind"
-    ((held == 0)) || echo "$kind leases for short checks: $held of $v held"
-    lease_list "$kind"
-    lease_list_old "$kind"
-  done
-}
-
 # lease_write LABEL → (re)write our lease's name file atomically, each writer
 # through its own temp file (name.tmp.<pid>). The first write links it in as
 # `name`, which fails when another taker's name is already there; a rewrite
@@ -905,7 +865,8 @@ lease_test_pause() {
 # one whose age can't be read is left, never taken for stale (RISA-1841).
 lease_take_over() {
   local dir d mutex t line
-  dir=$(lease_dir "$1") d=$dir/$2 mutex=$dir/.takeover
+  lease_dir_to dir "$1"
+  d=$dir/$2 mutex=$dir/.takeover
   lease_ps_clear
   if ! _mkdir_excl "$mutex"; then
     lease_clock
@@ -1625,7 +1586,7 @@ lease_release_lock() {
   [[ -n $g || ! -f $1/name.released ]] || g=$(grep -m1 '^group=' "$1/name.released" 2>/dev/null) g=${g#group=}
   [[ -n $g ]] || return 0
   if [[ -n $lease_group_held ]]; then
-    lease_group_mutex_to m "${1%/*}" "$g" # the lease's kind directory, wherever lease_dir puts it
+    lease_group_mutex_to m "${1%/*}" "$g" # the lease's kind directory, wherever lease_dir_to puts it
     [[ $m != "$lease_group_held" && -z $lease_group_other ]] || return 0
     for ((i = 0; i < 100; i++)); do
       lease_mutex_take "$m" && lease_group_other=$m && break
@@ -2395,7 +2356,14 @@ lease_main() {
         ((rc > 128)) || break # EOF: whoever started us is gone or done
       done
       ;;
-    holders) lease_holders "$@" ;;
+    holders)
+      ts_node "$loops_lib_dir/queueing/lease.ts" holders --root "${RISA_LEASE_ROOT:-$loops/.lease}" \
+        --kinds "$loops_lib_dir/checks/lease-kinds.json" "$@" || {
+        rc=$?
+        ((rc != ts_node_old)) || old_node_line
+        exit "$rc"
+      }
+      ;;
     wait)
       (($# == 0)) || die "lease wait: unexpected $1"
       [[ -n $worktree ]] || lease_here_to worktree

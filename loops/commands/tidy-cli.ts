@@ -15,7 +15,7 @@
 //            `.exit`, `.d` in the jobs dir), backlog archive for finished items, a moved
 //            asks folder's sent ask files the hub holds (asks/asks-import.ts clearSentAsks: a
 //            running move or a hub that can't be read leaves them, not a failure); a dead
-//            lease only through lease.sh's takeover, which keeps one retaken since; an
+//            lease only through queueing's dropStale, which keeps one retaken since; an
 //            unused release: removeRelease; a loose .loops/ file a week untouched), then
 //            file the ask list with `ask --report --unless-same` (none when it's empty;
 //            none while this machine's newest standing tidy report has the same text)
@@ -90,6 +90,7 @@ import { factList, runHook } from "../config/hooks.ts";
 import { branchKinds, configIn, loadConfig, planningStore, toolCmd } from "../config/config.ts";
 import { gh as hostGh } from "../config/host.ts";
 import { oldJobs } from "../jobs/door.ts";
+import { dropStale } from "../queueing/door.ts";
 import { ageOf } from "../shared/age.ts";
 import { namedJobs } from "../dispatch/lander-store.ts";
 import { clearSentAsks, clearableAsks } from "../asks/asks-import.ts";
@@ -1264,40 +1265,18 @@ export function collectBranches({
 }
 
 /**
- * Removes the machine-wide lease at PATH (<root>/<kind>/<N>) only through
- * lease.sh's takeover (lease_take_over): under the kind's `.takeover` mutex and
- * after a fresh liveness check, so a lease taken again since tidy's snapshot
- * stays. "removed" when it's gone, "kept" when it's still there (its holder is
- * running, or another taker holds the mutex), "failed" when lease.sh failed.
+ * Removes the machine-wide lease at PATH (<root>/<kind>/<N>) through queueing's dropStale, which
+ * reads its holder again, so a lease taken again since tidy's snapshot stays. "removed" when it's
+ * gone, "kept" when it's still there (its holder runs, a live taker that joined it has it now, or
+ * another is taking it over), "failed" when it couldn't be.
  */
-export function removeLease(path: string, { env = process.env } = {}) {
-  const n = basename(path);
-  const kindDir = dirname(path);
-  const kind = basename(kindDir);
-  if (!/^\d+$/.test(n) || !/^[a-z][a-z0-9-]*$/.test(kind)) {
-    console.error(`tidy: ${path} isn't a lease (<root>/<kind>/<N>)`);
+export function removeLease(path: string) {
+  try {
+    return dropStale(path) === "removed" ? "removed" : "kept";
+  } catch (e) {
+    console.error(`tidy: letting go of the lease ${path} failed: ${(e as Error).message}`);
     return "failed";
   }
-  // lease_dir answers with this lease's own directory, wherever the kind's
-  // leases were moved to: the takeover acts on exactly the path tidy found.
-  const r = spawnSync(
-    "bash",
-    [
-      "-c",
-      'source "$1" && tidy_kind_dir=$4 && lease_dir() { echo "$tidy_kind_dir"; } && lease_take_over "$2" "$3"',
-      "tidy",
-      join(HERE, "../lease.sh"),
-      kind,
-      n,
-      kindDir,
-    ],
-    { env, encoding: "utf8", stdio: ["ignore", "ignore", "pipe"] },
-  );
-  if (r.status !== 0) {
-    console.error(`tidy: lease.sh's takeover of ${path} failed${r.stderr ? `:\n${r.stderr.trim()}` : ""}`);
-    return "failed";
-  }
-  return existsSync(path) ? "kept" : "removed";
 }
 
 /**
@@ -1426,7 +1405,7 @@ export function act(
         step(label, () => hook("stackLeftovers", ["remove", "volume", f.target]));
         break;
       case "lease": {
-        // Through lease.sh's takeover, never from the snapshot: a lease retaken
+        // Through queueing's dropStale, never from the snapshot: a lease retaken
         // since it was read is live again and stays (B-442).
         const r = removeLease(f.target);
         if (r === "kept")

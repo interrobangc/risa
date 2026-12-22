@@ -32,14 +32,15 @@
 // - Any of these copies takes the Markdown a copied module reads by a literal path too
 //   (`new URL("./words.md", import.meta.url)`: the texts code fills); one that takes
 //   config/host.ts takes the loops/*-settings.json files it reads too, and one that takes
-//   config/settings.ts each area's settings.json (RISA-4773).
+//   config/settings.ts each area's settings.json (RISA-4773), and one that takes
+//   checks/lease-kinds.ts or lease.sh the lease-kinds.json it names.
 // - copyLoops(repo, opts): copies them into REPO/loops/ (each folder made if missing), and the
 //   ci/ modules the same imports reach into REPO/ci/ (RISA-2873), and the backlog/ ones into
 //   REPO/backlog/ (RISA-3767), each of these only where REPO has no file of that path, so a
 //   backlog/ stub a fixture wrote first stays, as copyBacklog leaves a loops/ one. A fixture
 //   that stubs a loops/ file (sessions/open-session.sh) writes its stub after.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
 import { ROOT, reachable, underDir } from "./test-backlog-files.mjs";
 
@@ -127,6 +128,7 @@ function reach({ roots = DISPATCH_ROOTS, extra = [], root = ROOT, shell: follow 
   const files = [...underDir(reached, loops), ...scripts, ...shell];
   if (files.includes(HOST)) files.push(...settingsFiles(join(root, "loops")));
   if (files.includes(SETTINGS)) files.push(...areaSettings(join(root, "loops")));
+  if (files.includes(KINDS) || files.includes("lease.sh")) files.push(KINDS_DATA);
   return {
     loops: [...new Set(files)].sort(),
     ci: underDir(reached, join(root, "ci")),
@@ -178,6 +180,9 @@ function areaSettings(/** @type {string} */ loops) {
 function settingsFiles(/** @type {string} */ loops) {
   return readdirSync(loops).filter((f) => f.endsWith("-settings.json"));
 }
+/** The kinds of lease, a data file: this module and lease.sh name it by its path alone. */
+const KINDS = "checks/lease-kinds.ts";
+const KINDS_DATA = "checks/lease-kinds.json";
 
 /** A loops/ path a shell line names after a `$var/`, `${var}/` or `$(dirname …)/` prefix. */
 const SHELL_PATH = /\$(?:\{?\w+\}?|\(dirname "\$(?:0|\{BASH_SOURCE\[0\]\})"\))\/([\w./-]+\.(?:mjs|ts|sh))\b/g;
@@ -256,6 +261,7 @@ export function copyLoopsFolders(dest, root = ROOT) {
       .map((f) => f.name);
     if (e.name !== "shared" && !files.some((f) => f.endsWith(".ts") && !/-fixture\.ts$/.test(f))) continue;
     if (existsSync(join(from, e.name, "settings.json"))) files.push("settings.json");
+    if (files.some((f) => `${e.name}/${f}` === KINDS)) files.push(basename(KINDS_DATA));
     const words = spawnedBy(
       files.map((f) => join(from, e.name, f)),
       root,

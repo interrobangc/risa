@@ -4,6 +4,7 @@
 import { existsSync, mkdirSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { checkLease } from "./check-lease-fixture.ts";
 import { machineBusy } from "./machine-busy.ts";
 import { LOCK_STALE_MS, moveDue, moveStep, readMoveState, runMove, takeMoveLock } from "./machine-move.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
@@ -37,8 +38,8 @@ describe("moveDue", () => {
   });
 
   it("skips a busy machine: a check holder, a landing process", () => {
-    const holder = machineBusy({ holders: () => "check:\n  lease 1: pid 4242 fict check", procs: () => [] });
-    const landing = machineBusy({ holders: () => "", procs: () => ["4343 bash loops/land.sh slice/x/1"] });
+    const holder = machineBusy({ holders: () => [checkLease()], procs: () => [] });
+    const landing = machineBusy({ holders: () => [], procs: () => ["4343 bash loops/land.sh slice/x/1"] });
     expect(holder).toBeTruthy();
     expect(landing).toBeTruthy();
     expect(moveDue({ ...base, busy: holder })).toHaveProperty("skip");
