@@ -74,15 +74,19 @@ These names stay as they are: projects, CI and scripts set them.
 
 ## Modules
 
-The core, leases, the landing line and the load gate. They move into this folder one at a time (RISA-4798). None is here yet: leases are in `loops/lease.sh` and `loops/lease-run.sh`, the line in `loops/landing/land-queue*.ts` and `loops/store/hub-ops.ts`, the load gate in `loops/dispatch/load-gate.ts` and `loops/shared/lib.sh`.
+- `door.ts`: the names others may use.
+- `core.ts`: order, who is ahead, dropping the dead, giving a turn back, the wait.
+- The landing line: `line.ts` (its rules), `line-wait.ts` (joining, holding, committing), `line-hub.ts` (the hub's operations), `line-file.ts` (the same over one file, for tests).
+
+Leases and the load gate move in one at a time (RISA-4798). Until then leases are in `loops/lease.sh` and `loops/lease-run.sh`, the load gate in `loops/dispatch/load-gate.ts` and `loops/shared/lib.sh`.
 
 ## Imports
 
-Queueing imports only the base: the shared helpers, and the store's database module. Other code imports only its door.
+Queueing imports only the base: the shared helpers, and of the store the one module `loops/store/hub-db.ts`. Other code imports only its door.
 
 ## What keeps this page true
 
-`seal.json` and `page.test.mjs` in this folder, which come with the door:
+`seal.json` and `page.test.mjs` in this folder:
 
 - **The door's names:** it exports only the listed ones.
 - **The imports:** none but the base, and none past the door.

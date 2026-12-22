@@ -71,13 +71,18 @@
     },
     {
       "name": "landing",
-      "purpose": "Landing a branch and shipping a release: landing/land.sh and its gates, the landing queue and journal, PRs and Codex review, ships, pins, releases and installs.",
+      "purpose": "Landing a branch and shipping a release: landing/land.sh and its gates, the landing line's command, the landing journal, PRs and Codex review, ships, pins, releases and installs.",
       "modules": ["release/"]
     },
     {
       "name": "prompts",
       "purpose": "What a session reads first: the prompt scripts, their render, the role docs' reader, a slice's brief and fields, and the flavor packs.",
       "modules": ["loops/prompt.sh"]
+    },
+    {
+      "name": "queueing",
+      "purpose": "Who goes next at a limited resource: the core that orders, yields and waits, and the landing line on it, behind one door (loops/queueing/PAGE.md).",
+      "modules": []
     },
     {
       "name": "sessions",

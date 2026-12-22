@@ -1,17 +1,15 @@
-// The landing queue over one JSON file (landing-queue): the test seam of the wait
-// (loops/landing/land-queue-wait.ts), for tests that start landings as processes, where a PGlite
-// folder is one process's. Never a fallback: only RISA_LAND_QUEUE_FILE selects it, and no
-// doc, prompt or config names it.
+// The landing line over one JSON file: the test seam of the wait (line-wait.ts), for tests that
+// start landings as processes, where a PGlite folder is one process's. Never a fallback: only a
+// caller that names a file gets it.
 //
-//   fileCall(file) → (op, args) answers as hubCall does for landing.edit, landing.list and
-//   notes.add, running loops/landing/land-queue.ts's sweep and edits as loops/store/hub-ops.ts does,
+//   fileCall(file, { hotBy, note }) → (op, args) answers as the hub does for landing.edit,
+//   landing.list and notes.add, running line.ts's sweep and edits as line-hub.ts does,
 //   synchronously, under a lock directory beside FILE (`<file>.lock`). The file:
-//   { seq, entries, notes }: ids from SEQ, each sweep note and notes.add appended to NOTES
-//   ({ id, project, text, at }). A missing file is an empty queue.
+//   { seq, entries, notes }: ids from SEQ, each notes.add and each sweep note, in NOTE's words,
+//   appended to NOTES ({ id, project, text, at }). A missing file is an empty queue.
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { NOTE_MAX } from "../store/hub-ops.ts";
-import { EDITS, capMs, noteText, order, sweep } from "./land-queue.ts";
-import type { QueueEntry } from "./land-queue.ts";
+import { EDITS, capMs, order, sweep } from "./line.ts";
+import type { LineNote, LineRules, QueueEntry } from "./line.ts";
 
 /** The file: ids from SEQ, the entries, the notes. */
 type QueueFile = {
@@ -82,8 +80,11 @@ const addNote = (state: QueueFile, project: string, text: string, at: number): n
   return id;
 };
 
-/** A call with hubCall's shape over FILE. */
-export function fileCall(file: string): (op: string, args?: any) => any {
+/** A call with the hub's shape over FILE, by its owner's RULES and NOTE, the words of a sweep's note. */
+export function fileCall(
+  file: string,
+  { note, ...rules }: LineRules & { note: (facts: LineNote) => string },
+): (op: string, args?: any) => any {
   return (op: string, args?: any) => {
     if (op === "landing.list") {
       const project = projectOf(op, args);
@@ -97,7 +98,7 @@ export function fileCall(file: string): (op: string, args?: any) => any {
       if (!text) throw new Error("notes.add: a note needs a text");
       return locked(file, () => {
         const state = load(file);
-        const id = addNote(state, project, text.slice(0, NOTE_MAX), Date.now());
+        const id = addNote(state, project, text, Date.now());
         save(file, state);
         return id;
       });
@@ -116,7 +117,7 @@ export function fileCall(file: string): (op: string, args?: any) => any {
         now,
         { cap: capMs() },
       );
-      const { entries, result } = fn(swept.entries, { ...args.args, project }, now);
+      const { entries, result } = fn(swept.entries, { ...args.args, project }, now, rules);
       let id = result?.id ?? null;
       const mine = entries.map((e) => {
         if (e.id != null) return e;
@@ -124,8 +125,7 @@ export function fileCall(file: string): (op: string, args?: any) => any {
         return { ...e, id };
       });
       const next = order(swept.entries)[0] ?? null;
-      for (const n of swept.notes)
-        addNote(state, project, noteText({ entry: n.entry, why: n.why, next, max: NOTE_MAX }), now);
+      for (const n of swept.notes) addNote(state, project, note({ ...n, next }), now);
       state.entries = [...others, ...mine];
       save(file, state);
       return result && "id" in result ? { ...result, id } : result;

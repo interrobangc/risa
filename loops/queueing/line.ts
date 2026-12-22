@@ -1,10 +1,9 @@
-// The landing queue's rules (landing-queue): pure edits on one project's list of entries and
-// a clock, as loops/fleet/fleet-claims.ts is for claims. The hub's landing.edit and landing.list
-// (loops/store/hub-ops.ts) lock, load, run them and write what changed; nothing here touches
-// the hub.
+// The landing line's rules: pure edits on one project's list of entries and a clock, declared on
+// core.ts. line-hub.ts (the hub) and line-file.ts (one file) lock, load, run them and write what
+// changed; nothing here touches either.
 //
 // An entry: { id, project, branch, kind: "land" | "ship", machine, session, hot,
-// hotBy: "user" | "coordinator" | null, enqueuedAt, renewedAt, headAt, mergingAt, notedAt },
+// hotBy (a name its owner's list allows, or null), enqueuedAt, renewedAt, headAt, mergingAt, notedAt },
 // times as ISO strings (null when unset). A new entry has no id (null) until the hub
 // inserts it; the id is the order of arrival and the entry's fence: every later edit names
 // it, and one that is gone is never revived.
@@ -15,17 +14,18 @@
 // - sweep(entries, now, { cap }): drops each entry not renewed for LEASE_MS (`expired`), then
 //   sets headAt on the entry now first and clears it on the others. A renewed head is never
 //   dropped for the cap. Answers { entries, dropped, notes }: dropped [{ entry, why }];
-//   notes [{ entry, why }] for the coordinator: an entry that expired while merging
+//   notes [{ entry, why }] for whoever its owner tells: an entry that expired while merging
 //   (`expired`), a head longer than CAP as head without mergingAt (`kept`, again each CAP
 //   while it stays), a head past the cap while merging (`merging`, once). The last two
 //   stamp the head's notedAt.
-// - The edits, each (entries, args, now) → { entries, result }, never changing their input
-//   and re-stamping the head as the sweep does:
+// - The edits, each (entries, args, now, rules) → { entries, result }, never changing their
+//   input and re-stamping the head as the sweep does. RULES are the owner's: { hotBy }, who may
+//   ask for a hot place (nobody when left out):
 //   join({ project, branch, kind?, machine, session?, hot?, hotBy? }) adds an entry
 //     (hot: among the hot ones, ahead of a head that has not begun its merge); the same
 //     branch again from the same machine gets its entry back, renewed; from another machine
 //     it is refused, naming the holder. Result { id, place } (id null for a new entry) or
-//     { refused, holder }. A kept place (RISA-2274; land-queue-wait.ts keepPlace): with
+//     { refused, holder }. A kept place (RISA-2274; line-wait.ts keepPlace): with
 //     since (the enqueuedAt of an entry that left the head on a conflict) and keptUntil,
 //     both ISO, since before NOW and NOW not past keptUntil, the new entry's enqueuedAt is
 //     since, but never before the earliest entry not hot (the head, or the head a hot
@@ -35,16 +35,15 @@
 //   commit({ id }) by the head stamps mergingAt, clearing notedAt when the merge starts:
 //     { id, place: 0 }; anyone else, or an id that is gone, is refused: { refused } (with gone: true for a gone id).
 //   leave({ id }) removes the entry: { left: true }, or { left: false } when it was gone.
-// - noteText({ entry, why, next, max }): the coordinator's line, cut to MAX characters.
+
+import { aheadOf, dropDead, inOrder, mustYield } from "./core.ts";
 
 /** An entry not renewed this long is dropped. */
 export const LEASE_MS = 120_000;
-/** The default cap on a head's hold of main, past which the coordinator hears of it. */
+/** The default cap on a head's hold of main, past which a sweep notes it. */
 export const CAP_MINUTES = 30;
 /** The entry kinds. */
 export const KINDS = ["land", "ship"];
-/** Who may send an entry to the front. */
-export const HOT_BY = ["user", "coordinator"];
 /** The default time a landing that left the head on a conflict keeps its place. */
 export const KEEP_MINUTES = 60;
 
@@ -101,11 +100,18 @@ export type QueueResult = {
   left?: boolean;
 };
 
+/** What the line's owner decides of an edit: who may ask for a hot place. */
+export type LineRules = { hotBy?: readonly string[] };
+
+/** What a sweep notes of an entry: which, why, and the head once it is over. */
+export type LineNote = { entry: QueueEntry; why: string; next: QueueEntry | null };
+
 /** One edit of the queue. */
 export type QueueEdit = (
   entries: QueueEntry[],
   args: QueueArgs | undefined,
   now: Now,
+  rules?: LineRules,
 ) => { entries: QueueEntry[]; result: QueueResult };
 
 /** A clock reading. */
@@ -133,8 +139,7 @@ const timeKey = (e: QueueEntry) => {
 };
 
 /** The entries in queue order; the first is the head. */
-export const order = (entries: QueueEntry[]) =>
-  [...entries].sort((a, b) => group(a) - group(b) || timeKey(a) - timeKey(b) || idKey(a) - idKey(b));
+export const order = (entries: QueueEntry[]) => inOrder(entries, (e) => [group(e), timeKey(e), idKey(e)]);
 
 /** Stamp headAt on the first of ORDERED (when unset) and clear it on the others. */
 function heads(ordered: QueueEntry[], stamp: string): QueueEntry[] {
@@ -150,16 +155,10 @@ function heads(ordered: QueueEntry[], stamp: string): QueueEntry[] {
 export function sweep(entries: QueueEntry[], now: Now, { cap = capMs() }: { cap?: number } = {}) {
   const t = ms(now);
   const stamp = isoOf(t);
-  const dropped = [];
-  const notes = [];
-  let live: QueueEntry[] = [];
-  for (const e of order(entries)) {
-    if (t - ms(e.renewedAt) > LEASE_MS) {
-      dropped.push({ entry: e, why: "expired" });
-      if (e.mergingAt) notes.push({ entry: e, why: "expired" });
-    } else live.push(e);
-  }
-  live = heads(live, stamp);
+  const { live: kept, dead } = dropDead(order(entries), (e) => t - ms(e.renewedAt) <= LEASE_MS);
+  const dropped = dead.map((entry) => ({ entry, why: "expired" }));
+  const notes = dropped.filter((d) => d.entry.mergingAt);
+  const live = heads(kept, stamp);
   const head = live[0];
   if (head && t - ms(head.headAt!) > cap) {
     // A merging head is noted once; one that has not begun, again each cap interval.
@@ -180,13 +179,20 @@ const text = (v: unknown, name: string, edit: string) => {
 /** ENTRIES ordered, the head stamped, and ENTRY's place in them (-1 when absent). */
 function settle(entries: QueueEntry[], entry: QueueEntry | null, stamp: string) {
   const ordered = order(entries);
-  return { entries: heads(ordered, stamp), place: entry ? ordered.indexOf(entry) : -1 };
+  const ahead = entry && aheadOf(ordered, (e) => e === entry);
+  return { entries: heads(ordered, stamp), place: ahead ? ahead.length : -1 };
 }
 
-const holderName = (e: QueueEntry) => `${e.machine}${e.session ? ` (${e.session})` : ""}`;
+/** Who holds an entry, as every message names them. */
+export const holderName = (e: QueueEntry) => `${e.machine}${e.session ? ` (${e.session})` : ""}`;
 
 /** Add an entry, or give back the one this machine has for the branch. */
-export function join(entries: QueueEntry[], args: QueueArgs | undefined, now: Now) {
+export function join(
+  entries: QueueEntry[],
+  args: QueueArgs | undefined,
+  now: Now,
+  { hotBy = [] }: LineRules = {},
+) {
   const a: QueueArgs = args ?? {};
   const project = text(a.project, "project", "join");
   const branch = text(a.branch, "branch", "join");
@@ -195,8 +201,8 @@ export function join(entries: QueueEntry[], args: QueueArgs | undefined, now: No
   if (!KINDS.includes(kind))
     throw new QueueError(`join: no kind ${JSON.stringify(kind)} (${KINDS.join(", ")})`);
   const hot = Boolean(a.hot);
-  if (hot && !HOT_BY.includes(a.hotBy as string))
-    throw new QueueError(`join: a hot entry needs hotBy (${HOT_BY.join(", ")})`);
+  if (hot && !hotBy.includes(a.hotBy as string))
+    throw new QueueError(`join: a hot entry needs hotBy (${hotBy.join(", ")})`);
   const t = ms(now);
   const stamp = isoOf(t);
   const have = entries.find((e) => e.branch === branch);
@@ -265,8 +271,8 @@ export function commit(entries: QueueEntry[], args: QueueArgs | undefined, now: 
   if (!entry) return { entries, result: { refused: `entry ${id} is no longer in the queue`, gone: true } };
   const stamp = isoOf(ms(now));
   const ordered = order(entries);
-  const place = ordered.indexOf(entry);
-  if (place !== 0)
+  const place = aheadOf(ordered, (e) => e === entry)!.length;
+  if (mustYield(place, { committed: Boolean(entry.mergingAt) }))
     return {
       entries,
       result: { refused: `${entry.branch} is not the head (place ${place}; ${ordered[0].branch} is)` },
@@ -300,32 +306,3 @@ export function leave(entries: QueueEntry[], args: QueueArgs | undefined, now: N
 
 /** The edits landing.edit runs, by name. */
 export const EDITS: Record<"join" | "renew" | "commit" | "leave", QueueEdit> = { join, renew, commit, leave };
-
-const REASON: Record<string, string> = {
-  kept:
-    "is past the cap as head and has not begun its merge: it stays head until the holder " +
-    "leaves, or until its lease lapses once the holder is gone",
-  expired: "stopped renewing while merging and was dropped: main may be half landed",
-  merging: "is past the cap as head and still merging",
-};
-
-/**
- * The coordinator's note for a sweep's note, cut to MAX characters.
- */
-export function noteText({
-  entry,
-  why,
-  next,
-  max,
-}: {
-  entry: QueueEntry;
-  why: string;
-  next?: QueueEntry | null;
-  max: number;
-}) {
-  const line =
-    `landing queue: ${entry.project}'s ${entry.branch} (${entry.kind ?? "land"}) on ${holderName(entry)} ` +
-    `${REASON[why] ?? why}` +
-    (why === "expired" ? `; head now: ${next && next.id !== entry.id ? next.branch : "none"}` : "");
-  return line.length > max ? `${line.slice(0, Math.max(0, max - 1))}…` : line;
-}

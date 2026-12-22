@@ -23,7 +23,7 @@ const treeOf = (/** @type {Record<string, string>} */ files) => {
 // The modules with a top-level await this checkout's config reaches today, each an awaited
 // import() or a main, which load: which await hangs turns on how Vite chunks the bundle, so a
 // new one fails, naming its chain, and the list only shrinks. With skeptics.ts importing
-// land-queue-wait.ts statically, backlog/inbox-store-read.ts and loops/store/hub-ops.ts joined
+// a hub-reading module statically, backlog/inbox-store-read.ts and loops/store/hub-ops.ts joined
 // them, and Vitest ran nothing (RISA-4280).
 const KNOWN = [
   "ci/test-times.mjs",

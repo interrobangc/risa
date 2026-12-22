@@ -1,23 +1,13 @@
-// The landing queue: its pure rules (loops/landing/land-queue.ts) directly, and the hub's
-// landing.edit and landing.list (loops/store/hub-ops.ts) on a PGlite migrated from the real
-// folder.
+// The landing line: its pure rules (line.ts) directly, and the hub's landing.edit and
+// landing.list (line-hub.ts, as loops/store/hub-ops.ts serves them) on a PGlite migrated from the
+// real folder.
 import { copyFileSync } from "node:fs";
 import { join as joinPath } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.ts";
-import { NOTE_MAX, OPS, landingSchema } from "../store/hub-ops.ts";
-import {
-  KEEP_MINUTES,
-  LEASE_MS,
-  capMs,
-  join,
-  keepMs,
-  leave,
-  noteText,
-  order,
-  renew,
-  sweep,
-} from "./land-queue.ts";
+import { OPS } from "../store/hub-ops.ts";
+import { KEEP_MINUTES, LEASE_MS, capMs, join, keepMs, leave, order, renew, sweep } from "./line.ts";
+import { landingSchema, lineOps } from "./line-hub.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const T0 = Date.parse("2026-12-01T09:00:00.000Z");
@@ -67,7 +57,8 @@ describe("the queue's rules", () => {
     let ids = 0;
     /** @param {any[]} list @param {string} branch @param {object} more @param {number} t */
     const add = (list, branch, more, t) => {
-      const r = join(list, { project: "bakery", branch: `prd/${branch}`, machine: "galley", ...more }, t);
+      const args = { project: "bakery", branch: `prd/${branch}`, machine: "galley", ...more };
+      const r = join(list, args, t, { hotBy: ["user"] });
       const entries = r.entries.map((e) => (e.id == null ? { ...e, id: ++ids } : e));
       return { entries, id: r.result.id ?? ids };
     };
@@ -94,11 +85,11 @@ describe("the queue's rules", () => {
     expect(late.result.place).toBe(3);
   });
 
-  it("cuts a note to its max, naming the branch, machine and why", () => {
-    const entry = { id: 3, project: "bakery", branch: "prd/rye", kind: "land", machine: "galley" };
-    const t = noteText({ entry, why: "expired", next: { id: 4, branch: "prd/spelt" }, max: NOTE_MAX });
-    expect(t).toMatch(/bakery's prd\/rye .*galley.*merging.*prd\/spelt/);
-    expect(noteText({ entry, why: "expired", next: null, max: 20 })).toHaveLength(20);
+  it("gives a hot place only to those its owner lists, and to nobody without a list", () => {
+    const ask = { project: "bakery", branch: "hotfix/oven", machine: "galley", hot: true, hotBy: "baker" };
+    expect(join([], ask, T0, { hotBy: ["baker"] }).entries[0]).toMatchObject({ hot: true, hotBy: "baker" });
+    expect(() => join([], ask, T0, { hotBy: ["miller"] })).toThrow(/needs hotBy \(miller\)/);
+    expect(() => join([], ask, T0)).toThrow(/needs hotBy/);
   });
 });
 
@@ -260,6 +251,26 @@ describe("landing.edit and landing.list on PGlite", () => {
     expect(n[0].text).toMatch(/prd\/rye.*merging.*head now: prd\/spelt/);
   });
 
+  it("undoes an edit, and its note, when the note's writer fails: both are one transaction", async () => {
+    const a = await enter("prd/rye");
+    await edit("bakery", "commit", { id: a.id });
+    const failing = lineOps({
+      note: async (tx, project, { why }) => {
+        await tx.query("insert into coordinator_notes (project, text) values ($1, $2)", [project, why]);
+        throw new Error("no ink");
+      },
+    });
+    const join = { project: "bakery", edit: "join", args: { branch: "prd/spelt", machine: "galley" } };
+    await expect(failing["landing.edit"](db, { ...join, now: at(LEASE_MS + 1000) })).rejects.toThrow(
+      "no ink",
+    );
+    expect(await rows()).toEqual(["prd/rye"]);
+    expect(await notes()).toEqual([]);
+    await OPS["landing.edit"](db, { ...join, now: at(LEASE_MS + 1000) });
+    expect(await rows()).toEqual(["prd/spelt"]);
+    expect(await notes()).toHaveLength(1);
+  });
+
   it("lists without writing; leave deletes the row", async () => {
     const a = await enter("prd/rye");
     await enter("prd/spelt", LEASE_MS);
@@ -280,7 +291,7 @@ describe("landing.edit and landing.list on PGlite", () => {
 
 describe("the landing operations on a hub below the landing-queue migration", () => {
   it("answer HubOld, and notes.add still works", async () => {
-    const dir = testTempDir("land-queue-old-");
+    const dir = testTempDir("line-old-");
     for (const f of migrationFiles())
       if (f.n < landingSchema()) copyFileSync(joinPath(MIGRATIONS_DIR, f.file), joinPath(dir, f.file));
     const db = await connect("pglite:");
