@@ -103,7 +103,7 @@ export function openTopics(
     archived = read.archivedTopics().map((r) => r.topic);
   } catch (e) {
     // fallback: an archive that can't be parsed archives no topic (one may then read as waiting on it)
-    opts.warn?.(
+    (opts.warn ?? console.error)(
       `the archive can't be parsed, so no topic counts as archived: ${e instanceof Error ? e.message : e}`,
     );
   }
