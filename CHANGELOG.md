@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.36.1
+
 ### Changes a project may need to act on
 
 - **Backlog runs behind one front:** `risa backlog` now runs a front that handles `plans`, `prefs` and `memory` and tells the backlog which topics have a plan. Plans, preferences, Claude's memory, landing reports and a slice start's read moved to their owners, and the topic check is now a single one. A project runs `risa backlog`, because the backlog's own command, run alone, refuses a topic's state where the plans are in the store. (RISA-4799, RISA-4838, RISA-4850)
