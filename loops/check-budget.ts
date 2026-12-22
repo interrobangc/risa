@@ -60,7 +60,7 @@ import { testSeconds } from "./importer-tests.ts";
 import { isMain } from "./shared/is-main.mjs";
 import { gatesFrom, measureForMode, type Gates } from "./time-gate.ts";
 
-// Lives in the light load-gate.ts, which the job runner reads too (RISA-4395).
+// Lives in the light shared/load.ts, which the job runner reads too (RISA-4395).
 export { loadScale };
 
 export const DEFAULTS = Object.freeze({

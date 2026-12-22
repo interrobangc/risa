@@ -61,7 +61,7 @@
     },
     {
       "name": "dispatch",
-      "purpose": "The dispatcher and what runs unattended: its pick, keep-alive, drain, holds, stuck follow-ups, the load gate, and the watchdog.",
+      "purpose": "The dispatcher and what runs unattended: its pick, keep-alive, drain, holds, stuck follow-ups, and the watchdog.",
       "modules": ["loops/dispatch.mjs", "loops/dispatch/drain-core.ts"]
     },
     {
@@ -91,7 +91,7 @@
     },
     {
       "name": "queueing",
-      "purpose": "Who goes next at a limited resource: the core that orders, yields and waits, and the landing line on it, behind one door (loops/queueing/PAGE.md).",
+      "purpose": "Who goes next at a limited resource: the core that orders, yields and waits, the landing line on it, leases and the load gate, behind one door (loops/queueing/PAGE.md).",
       "modules": []
     },
     {

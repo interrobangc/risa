@@ -89,7 +89,7 @@ export type MachineRecord = {
 };
 
 /**
- * The record from the tick's facts. Pure. load: the load gate (dispatch/load-gate.ts
+ * The record from the tick's facts. Pure. load: the load gate (queueing/load-gate.ts
  * readLoadGate); accounts: each account's merged reading (usage.mjs mergeReadings; null:
  * none); projects: readyAll's readings.
  */

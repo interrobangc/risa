@@ -304,7 +304,8 @@ describe("a quiet run gets a quiet machine (RISA-4065)", SLOW, () => {
 describe("a check that queued for its lease meets no load gate (RISA-2611)", SLOW, () => {
   const CHECK_RUN = new URL("./check-run.sh", import.meta.url).pathname;
   const LIB = new URL("./shared/lib.sh", import.meta.url).pathname;
-  // A busy machine: the gate check-run.sh hands its command (lib.sh's check_gate, which
+  const GATE = new URL("./checks/check-gate.sh", import.meta.url).pathname;
+  // A busy machine: the gate check-run.sh hands its command (check-gate.sh's check_gate, which
   // check-hook.sh calls after its static step; on here, vitest's config turns it off) waits RISA_LOAD_WAIT.
   const setup = (name) => {
     const at = join(root, name);
@@ -339,7 +340,7 @@ describe("a check that queued for its lease meets no load gate (RISA-2611)", SLO
         "--",
         "bash",
         "-c",
-        `source "${LIB}"; check_gate; echo "${label}" >> "${order}"`,
+        `source "${LIB}"; source "${GATE}"; check_gate; echo "${label}" >> "${order}"`,
       ],
       extra,
     );

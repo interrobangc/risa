@@ -446,11 +446,11 @@ lease_x100_to() {
 }
 # lease_light_x100_to OUT → the light load gate's limit in hundredths (RISA-3923):
 # RISA_LOAD_BUSY when set, else the cores times LIGHT_BUSY_PER_CORE, read from its
-# line in dispatch/load-gate.ts by bash, once a process (a poll starts no node);
+# line in queueing/load-gate.ts by bash, once a process (a poll starts no node);
 # nothing, said once, when that line can't be read.
 lease_light_per_core="" lease_light_read=""
 lease_light_x100_to() {
-  local _lx _lline _lgate=$loops_lib_dir/dispatch/load-gate.ts
+  local _lx _lline _lgate=$loops_lib_dir/queueing/load-gate.ts
   lease_x100_to _lx "${RISA_LOAD_BUSY:-}"
   if [[ -n $_lx ]] && ((_lx > 0)); then printf -v "$1" '%d' "$_lx"; return 0; fi
   if [[ -z $lease_light_read ]]; then
@@ -2016,7 +2016,7 @@ lease_main() {
       lease_take "$kind" "${label:-$*}" "$wait" || exit
       unset RISA_LEASE_PRIORITY RISA_LEASE_EXPECT RISA_LEASE_NO_TESTS # the command's own leases take no priority, nor its time, nor its no-tests pass
       # A check's load gate passes one expected under the short take's bound with no
-      # durations table (load-gate.ts, RISA-3322): the bound, read here alone.
+      # durations table (checks/check-gate.ts, RISA-3322): the bound, read here alone.
       if [[ $kind == check ]]; then lease_short_max_to short_max; export RISA_LOAD_CHECK_SHORT=$short_max; fi
       # A take that queued: its command (check-run.sh) skips the load gate (RISA-2611).
       if [[ -n ${lease_queued:-} ]]; then export RISA_LEASE_QUEUED=1; else unset RISA_LEASE_QUEUED; fi
