@@ -47,7 +47,10 @@ When a builder feels the urge to teach the core about a new resource, that's the
 By the patterns in `docs/extension-patterns.md`:
 
 - **Data file:** a kind of lease is declared in a file its owner keeps, which the lease command names to queueing: slots, extra slots and when they open, waiting time, usual hold, old folder and folder override. An undeclared kind has 1 slot and waits up to 1200 s.
-- **Command hooks:** a kind may name commands of its owner's: what a run recorded, the usual seconds of a hold, and the mark a later reading starts from. Queueing runs them and passes on their words and exit.
+- **Command hooks:** a kind may name commands of its owner's, each a module beside the declaration and its first arguments. Queueing runs them and passes on their words and exit:
+  - `mark`: prints the point a run's results start from, a whole number;
+  - `results`, given `--worktree W` and `--since <mark>` or `--last`: prints what the worktree's runs recorded; exit 0 for recorded, 1 for recorded and failed, 3 for nothing recorded;
+  - `usual`, given labels: prints a line for each, a hold's usual seconds or nothing.
 - **Handed in by landing:** the project, whether the line is live, how to call the store, who may ask for a hot place, and the writer of the note, which runs in the line's own hub transaction, so no note is lost.
 
 ## Env contract
@@ -81,13 +84,16 @@ These names stay as they are: projects, CI and scripts set them.
 
 - `door.ts`: the names others may use.
 - `core.ts`: order, who is ahead, dropping the dead, giving a turn back, the wait.
-- `kinds.ts`: a kind's declaration read: its folders and slots.
+- `kinds.ts`: a kind's declaration read: its folders, slots, poll and usual hold. `owner-command.ts`: a command it names, run.
 - `leases.ts`: the one reader of lease files, the liveness rule, dropping and letting go.
+- `lease-queue.ts`: the order of the waiters for a lease, on the core.
+- `estimate.ts`: what a waiter waits behind, and for how long.
+- `wait-for.ts`: `lease wait`, until a worktree's turn has ended.
 - `holder-lines.ts`: the lines of `lease holders`.
 - `lease.ts`: the lease commands' process, which `loops/lease.sh` starts and the door never imports.
 - The landing line: `line.ts` (its rules), `line-wait.ts` (joining, holding, committing), `line-hub.ts` (the hub's operations), `line-file.ts` (the same over one file, for tests).
 
-Leases and the load gate move in one at a time (RISA-4798). Until then taking, releasing and waiting are in `loops/lease.sh` and `loops/lease-run.sh`, with a copy of the liveness rule and of the slot counts, the load gate in `loops/dispatch/load-gate.ts` and `loops/shared/lib.sh`.
+Leases and the load gate move in one at a time (RISA-4798). Until then taking and releasing are in `loops/lease.sh` and `loops/lease-run.sh`, with a copy of the liveness rule, of the waiters' order, of the slot counts and of where the result logs are, the load gate in `loops/dispatch/load-gate.ts` and `loops/shared/lib.sh`.
 
 ## Imports
 
@@ -99,4 +105,5 @@ Queueing imports only the base: the shared helpers, and of the store the one mod
 
 - **The door's names:** it exports only the listed ones.
 - **The imports:** none but the base, and none past the door.
-- **The words:** no module names a kind as a value, a result log, or who is told.
+- **The words:** no module names a kind as a value, a result log or its variable, or who is told.
+- **The entry:** `lease.ts` is the one module that runs as a process, and the door doesn't import it.

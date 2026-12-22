@@ -6,3 +6,6 @@ export function ageOf(ms: number) {
   if (s < 48 * 3600) return `${Math.floor(s / 3600)}h`;
   return `${Math.floor(s / 86400)}d`;
 }
+
+/** Whole seconds S as 3m05s. */
+export const minSecs = (s: number): string => `${Math.trunc(s / 60)}m${String(s % 60).padStart(2, "0")}s`;

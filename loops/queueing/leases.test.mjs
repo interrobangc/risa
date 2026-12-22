@@ -12,8 +12,8 @@ import {
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { runShort, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { scaledWait } from "../test-support/test-limits.mjs";
-import { dropStale, letGo, listLeases } from "./leases.ts";
+import { LEASE_SH } from "../checks/lease.ts";
+import { dropDeadMarks, dropStale, letGo, listLeases } from "./leases.ts";
 
 let root, loops, kinds;
 const ENV = {};
@@ -84,6 +84,33 @@ describe("who is alive", () => {
   });
 });
 
+describe("the liveness rule's second copy", () => {
+  // loops/lease.sh's takes keep lease_alive until the lease core is rebuilt here (RISA-4798).
+  it("answers as lease.sh's lease_alive does, over the same files", () => {
+    const live = running();
+    const past = new Date(Date.now() - 90_000);
+    record(slot(1), live);
+    record(slot(2), { pid: deadPid(), cmd: "cat", pstart: live.pstart });
+    record(slot(3), { ...live, pstart: "Mon Jan 1 00:00:00 2001" });
+    record(slot(4), { ...live, cmd: "another-program" });
+    record(slot(5), { pid: live.pid });
+    record(slot(6), { cmd: "cat" });
+    mkdirSync(slot(7));
+    mkdirSync(slot(8));
+    utimesSync(slot(8), past, past);
+    const script =
+      'source "$1"; for n in 1 2 3 4 5 6 7 8; do lease_alive "$2/$n" oven && echo true || echo false; done';
+    const shell = runShort("bash", ["-c", script, "alive", LEASE_SH, join(root, "oven")], {
+      encoding: "utf8",
+      env: { ...process.env, RISA_LEASE_ROOT: root, RISA_MACHINE_CONFIG: "" },
+    });
+    expect(shell.stderr).toBe("");
+    const answers = read().map((l) => String(l.alive));
+    expect(answers).toEqual(["true", "false", "false", "false", "true", "false", "true", "false"]);
+    expect(shell.stdout.trim().split("\n")).toEqual(answers);
+  });
+});
+
 describe("the list", () => {
   it("holds holders, joiners and waiters of every kind, each with what it recorded", () => {
     const pid = process.pid;
@@ -99,6 +126,27 @@ describe("the list", () => {
       { role: "holder", kind: "stand", slot: 1 },
     ]);
     expect(read({ only: ["stand"] })).toHaveLength(1);
+  });
+
+  it("reads those running without a lease when asked, and drops the marks of the dead alone", () => {
+    const mark = (folder, pid, fields) => record(join(root, "oven", folder, String(pid)), { pid, ...fields });
+    const gone = deadPid();
+    const order = "1800000000000000005";
+    mark(".unleased", process.pid, { from: 0 });
+    mark(".waiting", process.pid, { order, priority: 1, taking: 1, load: 1 });
+    mark(".unleased", gone, { from: 7 });
+    mark(".waiting", gone, { started: 1000 });
+    record(slot(1), { pid: gone, from: 42 });
+    expect(read().filter((l) => l.role === "unleased")).toEqual([]);
+    const all = read({ unleased: true });
+    expect(all.find((l) => l.role === "waiter" && l.alive)).toMatchObject({ order: [1800000000, 5], priority: true, taking: true, loadRun: true }); // prettier-ignore
+    expect(all.find((l) => l.role === "waiter" && !l.alive)).toMatchObject({ order: [1000, 0], priority: false, taking: false }); // prettier-ignore
+    dropDeadMarks(all);
+    expect(read({ unleased: true }).map((l) => [l.role, l.from, l.alive])).toEqual([
+      ["holder", 42, false],
+      ["waiter", null, true],
+      ["unleased", 0, true],
+    ]);
   });
 
   it("reads the old folder's holders, unless the leases were moved", () => {
@@ -153,18 +201,14 @@ describe("letting go", () => {
     ]);
   });
 
-  it(
-    "leaves a lease while another of its group holds the group's mutex",
-    { timeout: scaledWait(20_000) },
-    () => {
-      record(slot(1), { pid: deadPid(), group: "bakery" });
-      record(slot(2), { pid: process.pid, group: "bakery" });
-      mkdirSync(join(root, "oven", ".group-bakery"));
-      expect(dropStale(slot(1))).toBe("kept");
-      expect(letGo({ path: slot(2), pid: process.pid })).toBe("kept");
-      expect(read().map((l) => l.slot)).toEqual([1, 2]);
-    },
-  );
+  it("leaves a lease, dead or live, while another of its group holds the group's mutex", () => {
+    record(slot(1), { pid: deadPid(), group: "bakery" });
+    record(slot(2), { pid: process.pid, group: "bakery" });
+    mkdirSync(join(root, "oven", ".group-bakery"));
+    expect(dropStale(slot(1), { groupWaitMs: 100 })).toBe("kept");
+    expect(letGo({ path: slot(2), pid: process.pid }, { groupWaitMs: 100 })).toBe("kept");
+    expect(read().map((l) => l.slot)).toEqual([1, 2]);
+  });
 
   it("finishes a hand-over its holder was killed in, with the lease's whole record", () => {
     const dir = record(slot(1), { pid: deadPid(), group: "bakery", started: 1000 });
