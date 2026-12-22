@@ -32,7 +32,8 @@
 // - Any of these copies that takes prompts/prompt-text.ts takes prompts/code-read/*.md too: the
 //   words it reads when code calls codeRead, which no import names; one that takes
 //   config/host.ts takes the loops/*-settings.json files it reads too, and one that takes
-//   config/settings.ts each area's settings.json (RISA-4773).
+//   config/settings.ts each area's settings.json (RISA-4773), and one that takes
+//   checks/lease-kinds.ts or lease.sh the lease-kinds.json it names.
 // - copyLoops(repo, opts): copies them into REPO/loops/ (each folder made if missing), and the
 //   ci/ modules the same imports reach into REPO/ci/ (RISA-2873), and the backlog/ ones into
 //   REPO/backlog/ (RISA-3767), each of these only where REPO has no file of that path, so a
@@ -128,6 +129,7 @@ function reach({ roots = DISPATCH_ROOTS, extra = [], root = ROOT, shell: follow 
   if (files.includes(FILLER)) files.push(...codeReadFiles(join(root, "loops")));
   if (files.includes(HOST)) files.push(...settingsFiles(join(root, "loops")));
   if (files.includes(SETTINGS)) files.push(...areaSettings(join(root, "loops")));
+  if (files.includes(KINDS) || files.includes("lease.sh")) files.push(KINDS_DATA);
   return {
     loops: [...new Set(files)].sort(),
     ci: underDir(reached, join(root, "ci")),
@@ -181,6 +183,10 @@ function areaSettings(/** @type {string} */ loops) {
 function settingsFiles(/** @type {string} */ loops) {
   return readdirSync(loops).filter((f) => f.endsWith("-settings.json"));
 }
+/** The kinds of lease, a data file: this module and lease.sh name it by its path alone. */
+const KINDS = "checks/lease-kinds.ts";
+const KINDS_DATA = "checks/lease-kinds.json";
+
 const CODE_READ = "prompts/code-read";
 
 /** The code-read Markdown under LOOPS (paths from it); none in a tree without the folder. */
@@ -272,6 +278,7 @@ export function copyLoopsFolders(dest, root = ROOT) {
     if (e.name !== "shared" && !files.some((f) => f.endsWith(".ts") && !/-fixture\.ts$/.test(f))) continue;
     if (existsSync(join(from, e.name, "settings.json"))) files.push("settings.json");
     if (files.some((f) => `${e.name}/${f}` === FILLER)) files.push(...codeReadFiles(from).map(inFolder));
+    if (files.some((f) => `${e.name}/${f}` === KINDS)) files.push(inFolder(KINDS_DATA));
     for (const f of files) {
       mkdirSync(dirname(join(dest, e.name, f)), { recursive: true });
       copyFileSync(join(from, e.name, f), join(dest, e.name, f));

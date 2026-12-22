@@ -26,6 +26,8 @@ import type { Facts, LockFacts } from "./inventory.ts";
 import { type Journal, JournalDown, journalOf } from "../landing/journal-store.ts";
 import { branchKinds, sharedNames, toolCmd } from "../config/config.ts";
 import { fact, runHook } from "../config/hooks.ts";
+import { LEASE_KINDS } from "../checks/lease-kinds.ts";
+import { listLeases } from "../queueing/door.ts";
 
 /** The backlog lock is stale after this long (backlog.mjs takes it over then too). */
 export const BACKLOG_LOCK_STALE_MS = 30_000;
@@ -148,16 +150,6 @@ export function freeGb(dir: string, env: NodeJS.ProcessEnv = process.env) {
   return r.ok && Number.isFinite(kb) ? Math.round((kb / 1024 / 1024) * 10) / 10 : null;
 }
 
-/** The pid=, worktree= and check= lines of a lease.sh `name` file. */
-function leaseInfo(file: string) {
-  const kv: Record<string, string> = {};
-  for (const l of lines(readOr(file))) {
-    const i = l.indexOf("=");
-    if (i > 0) kv[l.slice(0, i)] = l.slice(i + 1);
-  }
-  return kv;
-}
-
 export function collectFacts({
   main,
   env = process.env,
@@ -277,25 +269,20 @@ export function collectFacts({
       });
     }
   }
-  // Machine-wide leases (lease.sh): reported; a dead holder is taken over by the next taker.
-  // Only <kind>/<N> is a lease: the kind's dot directories are lease.sh's own
-  // (.waiting holds queued takers, which lease.sh clears itself once their pid
-  // is gone; .take and .takeover are mutexes), never a lease to report or remove.
+  // Machine-wide leases (queueing's): reported; a dead holder is taken over by the next taker.
+  // The old browser folder's are left out: no taker takes one over, so there is nothing to clear.
   const leaseRoot = env.RISA_LEASE_ROOT || join(loops, ".lease");
-  for (const kind of dirs(leaseRoot))
-    for (const n of dirs(join(leaseRoot, kind)).filter((d) => /^\d+$/.test(d))) {
-      const info = leaseInfo(join(leaseRoot, kind, n, "name"));
-      const pid = Number(info.pid) || null;
-      const alive = pidAlive(pid);
-      locks.push({
-        kind: "lease",
-        path: join(leaseRoot, kind, n),
-        holder: [info.worktree, info.check].filter(Boolean).join(": ") || kind,
-        pid,
-        alive,
-        why: `${kind} lease, pid ${pid ?? "?"} ${alive ? "running" : "gone"}`,
-      });
-    }
+  for (const l of listLeases(leaseRoot, { kinds: LEASE_KINDS, env })) {
+    if (l.role !== "holder" || l.old) continue;
+    locks.push({
+      kind: "lease",
+      path: l.path,
+      holder: [l.worktree, l.label].filter(Boolean).join(": ") || l.kind,
+      pid: l.pid,
+      alive: l.alive,
+      why: `${l.kind} lease, pid ${l.pid ?? "?"} ${l.alive ? "running" : "gone"}`,
+    });
+  }
 
   const downRecordPath = join(loops, ".down.json");
   let downRecord = null;

@@ -6,7 +6,7 @@
 # machine's load averages, any stale slot lease, the shared test Postgres,
 # leftovers for `gc` (merged slice worktrees and stacks stopped for over
 # a day), and who holds the machine-wide leases (browser checks and prd
-# check: lease.sh holders), and after the worktree table the dispatcher (running,
+# check: queueing's holderLines), and after the worktree table the dispatcher (running,
 # paused and why, or stopped; its last log entry), the recorded sessions (managed
 # or by hand), the open asks, the workers (status-extra.ts: every lease, prd
 # command and slice agent with its age, usual time and state), the usage limits (usage.mjs) and the live notices. (status, and status-watch)
@@ -14,11 +14,11 @@
 # With --short, only the counts, the holds, the dispatcher's line and what's stuck (below);
 # with --json, the live sessions and workers as one JSON object.
 # Its own slow steps (each worktree's git status and stackReady hook, the testDb hook,
-# lease.sh holders and df) are bounded as status-extra.ts's parts are:
+# and df) are bounded as status-extra.ts's parts are:
 # one still running at RISA_STATUS_BOUND seconds (15 by default) is killed and prints
 # `status: <part> skipped after <n>s` in its place (RISA-1129). They and the parts in Node share
 # one bound too, RISA_STATUS_WHOLE seconds (75 by default): past it nothing more is waited for
-# (RISA-4361). Every part in Node (the holds, usage, notices, CI and load gate too) comes from status-extra.ts (RISA-4483): one child, started beside the table.
+# (RISA-4361). Every part in Node (the holds, usage, notices, CI, load gate and lease holders too) comes from status-extra.ts (RISA-4483): one child, started beside the table.
 set -euo pipefail
 SECONDS=0 # this run's clock, never one the environment carries
 # shellcheck source=stack-lib.sh
@@ -246,8 +246,6 @@ for dir in ${slice_dirs[@]+"${slice_dirs[@]}"}; do
 done
 db="" db_rc=0 db_s=0
 if has_hook testDb; then bounded db stack_hook testDb status 2>/dev/null; db_rc=$bounded_rc db_s=$bounded_s; fi
-bounded holders "$(dirname "$0")/../lease.sh" holders
-holders_rc=$bounded_rc holders_s=$bounded_s
 bounded disk disk_line
 disk_rc=$bounded_rc disk_s=$bounded_s
 
@@ -295,8 +293,8 @@ else
 fi
 
 echo
+holders=$(part leases)
 [[ -z $holders ]] || printf '%s\n' "$holders"
-((holders_rc != 124)) || skipped "lease holders" "$holders_s"
 
 echo
 # The load, against the cores and the 1-minute load browser checks treat as busy.
