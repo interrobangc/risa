@@ -34,6 +34,10 @@ export function roleOfPrompt(text: string | undefined): OpeningRole | null {
 /** TEXT for a RegExp. */
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+/** Whether TEXT, a prompt written by hand, names TOPIC's work: its PRD, or one of its slices' worktrees (RISA-3186). */
+export const namesTopic = (text: string, topic: string) =>
+  text.includes(`"${topic}" PRD`) || new RegExp(`\\.loops/${escaped(topic)}-\\d`).test(text);
+
 /**
  * The number of the slice of TOPIC that TEXT is the prompt of, or null: by how a slice's prompt opens
  * (`You are the agent for slice <n> of the "<topic>" PRD`), one written by hand to it included, or by

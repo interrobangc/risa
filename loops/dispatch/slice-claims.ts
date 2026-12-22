@@ -27,6 +27,7 @@ import {
   writeSync,
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { machineConfigPath } from "../config/machine.ts";
 
 /** How long a claim holds a slot past its last sign of progress (RISA-2779, RISA-2913). */
 export const CLAIM_MS = 15 * 60_000;
@@ -43,6 +44,13 @@ export type Claim = { path: string; at: number; ms: number; since?: number; unti
  * record's `started` or its subagent's first heartbeat, live or ended.
  */
 export type Starts = Record<string, number>;
+
+/**
+ * The claims' folder: RISA_SLICE_QUEUE, else beside the machine config, else in the project's LOOPS
+ * folder. commands/new.sh and sessions/rotate-into.sh work out the same one.
+ */
+export const sliceQueue = (env: NodeJS.ProcessEnv, loops: string) =>
+  env.RISA_SLICE_QUEUE || join(dirname(machineConfigPath(env) ?? join(loops, "x")), ".slice-queue");
 
 /** Whether C is spent (RISA-2987): its slice started since C was first taken. Pure. */
 export const spent = (c: Claim, starts: Starts = {}) => {

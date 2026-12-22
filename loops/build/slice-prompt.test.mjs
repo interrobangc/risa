@@ -5,6 +5,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { readClaims, slicePath } from "../dispatch/slice-claims.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { promptRepo } from "./prompt-fixture.ts";
@@ -437,6 +438,14 @@ describe("a slice in a side project", () => {
     ])
       expect(text).toContain(said);
     for (const home of ["prd/T", "pnpm prd"]) expect(text).not.toContain(home);
+  });
+
+  it("continued, takes its slot on the side's worktree, not the home's (RISA-2912)", async () => {
+    const queue = join(repo.root, "queue-side");
+    // The tests turn the load gate off, and with it the budget: on again here.
+    const budget = { RISA_LOAD_GATE: "", RISA_MAX_SLICES: "1", RISA_SLICE_QUEUE: queue };
+    expect((await slice("T 5 --continue", { ...env, ...budget })).sections).toContain("continue");
+    expect(readClaims(queue).map((c) => c.path)).toEqual([slicePath(join(side, ".loops/fixture-T-5"))]);
   });
 
   it("leaves a home slice of the same plan in the home", async () => {

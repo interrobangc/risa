@@ -7,10 +7,9 @@
 // claims' folder, commands/new.sh's. A signal ends the wait at once: it claims nothing while it waits.
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { machineConfigPath } from "../config/machine.ts";
+import { sliceQueue } from "../dispatch/slice-claims.ts";
 import { PromptRefusal } from "../sessions/prompt-facts.ts";
 import type { Env } from "../sessions/prompt-facts.ts";
 
@@ -38,10 +37,9 @@ export async function waitForSlot({ slice, worktree, main, loops }: Waiting, env
     throw new PromptRefusal(
       `slice ${slice}: --continue can't take a slice slot: ${BUDGET} is missing (reinstall Risa)`,
     );
-  const queue =
-    env.RISA_SLICE_QUEUE || join(dirname(machineConfigPath(env) ?? join(loops, "x")), ".slice-queue");
+  const queue = sliceQueue(env as NodeJS.ProcessEnv, loops);
   const max = /^\d+$/.test(env.RISA_SLICE_WAIT ?? "") ? Number(env.RISA_SLICE_WAIT) : 1800;
-  const poll = Number(env.RISA_LOAD_POLL || 15) * 1000;
+  const poll = (/^\d+(\.\d+)?$/.test(env.RISA_LOAD_POLL ?? "") ? Number(env.RISA_LOAD_POLL) : 15) * 1000;
   const start = Date.now();
   const waited = () => Math.floor((Date.now() - start) / 1000);
   const args = ["--main", main, "--claim", worktree, "--keep", worktree, "--state", queue];

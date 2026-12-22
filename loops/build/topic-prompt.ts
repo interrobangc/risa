@@ -12,10 +12,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readCard, sectionOf } from "../asks/card-section.ts";
-import { planChecklist } from "../asks/skeptic-briefs.ts";
+import { isFixTopic, planChecklist } from "../asks/skeptic-briefs.ts";
 import { SkepticError, readRules } from "../asks/skeptics.ts";
 import { backlogIds, configPath, loadConfig, planningStore } from "../config/config.ts";
 import { sh } from "../dispatch/base.ts";
+import { hasMarker } from "../dispatch/lander-store.ts";
 import { planAnswer, status } from "../planning/plan-copy.ts";
 import { describe, prompt } from "../roles/door.ts";
 import type { Prompt, PromptFacts } from "../roles/door.ts";
@@ -66,9 +67,6 @@ function storeTopic(g: Gathering, here: string, topic: string): boolean {
 const reviewModel = (role: "review" | "skeptic", flags: string[]) =>
   describe(role, { when: "job", flags }).model.claude ?? "";
 
-/** Whether TOPIC is a standing fix topic, by its name. */
-export const isFixes = (topic: string) => topic.startsWith("fixes-");
-
 /** The card in PRD, word for word. */
 function cardIn(prd: string | null, topic: string): PromptFacts["builder"]["card"] {
   const card = prd === null ? null : readCard(prd);
@@ -90,7 +88,7 @@ function topicSession(topic: string, args: string[], g: Gathering): Prompt {
     topic,
     hasPrd: prd !== null,
     storeTopic: storeTopic(g, here, topic),
-    fixes: isFixes(topic),
+    fixes: isFixTopic(topic),
     auto: args.includes("--auto"),
     resume: args.includes("--resume"),
     waits: waitsFor(`prd-${topic}`, g),
@@ -98,7 +96,7 @@ function topicSession(topic: string, args: string[], g: Gathering): Prompt {
   if (builder) return prompt("builder", { ...facts, card: cardIn(prd, topic) });
   // Code runs a lander topic's waves (dispatch/lander-store.ts): its row says so, or this machine
   // holds its marker while the row doesn't, or can't be read.
-  const marked = existsSync(join(env.RISA_LANDER_DIR || join(main, ".loops", ".lander"), `${topic}.json`));
+  const marked = hasMarker(topic, { env: env as NodeJS.ProcessEnv, cwd: main });
   return prompt("orchestrator", {
     ...facts,
     // As Claude Code names a session: lowercased, each other character a dash.

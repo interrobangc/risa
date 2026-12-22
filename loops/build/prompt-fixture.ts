@@ -1,9 +1,9 @@
 // What the tests of build's prompts share: a throwaway repo on the fixture project's config, and the
 // environment prompt.sh leaves a prompt's gatherers, which run in the test's own process.
-import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { runShort } from "../test-support/test-temp.mjs";
 
 const IDENTITY = ["-c", "user.name=t", "-c", "user.email=t@t"];
 
@@ -34,8 +34,11 @@ export function promptRepo(
     mkdirSync(dirname(join(main, path)), { recursive: true });
     writeFileSync(join(main, path), text);
   }
-  const git = (...args: string[]) =>
-    execFileSync("git", ["-C", main, ...IDENTITY, ...args], { encoding: "utf8", stdio: "pipe" }).trim();
+  const git = (...args: string[]) => {
+    const r = runShort("git", ["-C", main, ...IDENTITY, ...args], { encoding: "utf8" });
+    if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.error?.message ?? r.stderr}`);
+    return String(r.stdout).trim();
+  };
   git("init", "-q", "-b", "dev");
   git("add", ".");
   git("commit", "-q", "--no-verify", "-m", "chore: init");

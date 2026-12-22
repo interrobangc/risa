@@ -51,7 +51,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { adapterFor, hookInput } from "../providers/door.ts";
 import type { AgentRun } from "../providers/door.ts";
 import { readRecord } from "./sessions.ts";
-import { readName, sliceOfPrompt, topicOfName } from "../roles/door.ts";
+import { namesTopic, readName, sliceOfPrompt, topicOfName } from "../roles/door.ts";
 
 /** How many non-blank lines isFinal reads for the hand-off line (RISA-2464). */
 const HEADER_LINES = 5;
@@ -222,13 +222,7 @@ export function runSubagentHandoff(
   if (!report) return null;
   // RISA-3186: a hand-written prompt the regexes miss still names the topic; its report's
   // own hand-off line names the slice.
-  const names =
-    run.prompt.includes(`"${topic}" PRD`) ||
-    run.prompt
-      .split(`.loops/${topic}-`)
-      .slice(1)
-      .some((after) => /^\d/.test(after));
-  const n = subagentSlice(run, topic) ?? (names ? handoffSlice(report.text) : null);
+  const n = subagentSlice(run, topic) ?? (namesTopic(run.prompt, topic) ? handoffSlice(report.text) : null);
   if (n === null) return null;
   const mainDir = dirname(dirname(sessions));
   const tree = join(mainDir, ".loops", `${topic}-${n}`);

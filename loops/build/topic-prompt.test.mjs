@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { CITATION, NOT_HANDBOOK, sectionHeadings } from "../checks/docs-headings.ts";
 import { loadConfig } from "../config/config.ts";
-import { writeMarker } from "../dispatch/lander-store.ts";
+import { landerDir, writeMarker } from "../dispatch/lander-store.ts";
 import { pull } from "../planning/plan-copy.ts";
 import { writePlans } from "../planning/plan-home.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -131,6 +131,9 @@ describe("the orchestrator", () => {
     mark("run");
     mark("steady");
     expect(waves("run")).toEqual(["lander", "standing"]);
+    expect(waves("steady")).toEqual(["lander-hold"]);
+    // A marker that can't be read holds them all the same.
+    writeFileSync(join(landerDir({ cwd: repo.main, env: {} }), "steady.json"), "{");
     expect(waves("steady")).toEqual(["lander-hold"]);
     expect(waves("T")).toEqual(["code-review"]);
   });

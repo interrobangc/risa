@@ -6,6 +6,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isFixTopic } from "../asks/skeptic-briefs.ts";
 import { backlogIds, planningStore } from "../config/config.ts";
 import { projectNamed, sideNames } from "../landing/cross.ts";
 import { planText } from "../planning/plan-home.ts";
@@ -20,7 +21,7 @@ import type { ListedItems } from "./slice-brief.ts";
 import { formatFields, sliceFields } from "./slice-fields.ts";
 import type { SliceFields } from "./slice-fields.ts";
 import { waitForSlot } from "./slot-wait.ts";
-import { checkoutHere, isFixes, planningConfig, prdAt } from "./topic-prompt.ts";
+import { checkoutHere, planningConfig, prdAt } from "./topic-prompt.ts";
 
 const BACKLOG = fileURLToPath(new URL("../commands/backlog-front.ts", import.meta.url));
 
@@ -59,7 +60,7 @@ function planOf(g: Gathering, here: string, topic: string, branch: string): stri
 function fieldsOf(plan: string, topic: string, n: number, plans: string): SliceFields {
   const fields = sliceFields(plan, n);
   // A fix topic's landed slices move to its history (RISA-2546), and none is ever started again.
-  if (isFixes(topic) && plan && !fields.found)
+  if (isFixTopic(topic) && plan && !fields.found)
     throw new PromptRefusal(
       `slice ${n} is not in ${plans}/${topic}-plan.md: a landed slice is in ${plans}/${topic}-history.md (status-trim), and is never restarted`,
     );

@@ -1,7 +1,7 @@
 // Which role a prompt's text belongs to (opening.ts), on the words transcripts already hold: a
 // prompt that opens otherwise one day must not lose the sessions before it.
 import { expect, it } from "vitest";
-import { roleOfPrompt, sliceOfPrompt } from "./opening.ts";
+import { namesTopic, roleOfPrompt, sliceOfPrompt } from "./opening.ts";
 
 it("tells a builder's prompt from an orchestrator's, a brief before it or not, and no other", () => {
   const builder = 'You are the builder for "lamp": one session builds it.';
@@ -20,4 +20,10 @@ it("tells which slice of a topic a prompt is for, by its worktree only when aske
   const helper = "Review it. Your worktree is /srv/shop/.loops/lamp-4, read only.";
   expect(sliceOfPrompt(helper, "lamp")).toBeNull();
   expect(sliceOfPrompt(helper, "lamp", true)).toBe(4);
+});
+
+it("tells whether a prompt written by hand names a topic's work, and not a longer-named topic's (RISA-3186)", () => {
+  expect(namesTopic('Finish the "lamp" PRD\'s second part.', "lamp")).toBe(true);
+  expect(namesTopic("Work in /srv/shop/.loops/lamp-4.", "lamp")).toBe(true);
+  expect(namesTopic("Work in /srv/shop/.loops/lamp-post-4.", "lamp")).toBe(false);
 });

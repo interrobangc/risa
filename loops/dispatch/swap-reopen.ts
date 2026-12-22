@@ -15,7 +15,6 @@ import { basename, dirname, join } from "node:path";
 import { frontDoor } from "../commands/launch.ts";
 import { toolCmd } from "../config/config.ts";
 import { accountKey } from "../providers/door.ts";
-import { machineConfigPath } from "../config/machine.ts";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
 import { readRecord, recordLive } from "../sessions/sessions.ts";
 import { readHandoff, sliceOfName } from "../sessions/slice-handoff.ts";
@@ -23,6 +22,7 @@ import { HERE, launchBin } from "./base.ts";
 import { drainHolds } from "./drain-core.ts";
 import { run } from "./run.ts";
 import { isIdle, isMergedSlice } from "./slice-budget.ts";
+import { sliceQueue } from "./slice-claims.ts";
 import { readState, updateState } from "./state.ts";
 import type { Drain } from "./drain-core.ts";
 import type { pathsOf } from "./state.ts";
@@ -123,8 +123,7 @@ export type SwapDeps = {
 /** The real ones: this release's slice-budget.ts and front door, from the main checkout. */
 export function swapDeps(p: ReturnType<typeof pathsOf>, env: NodeJS.ProcessEnv): SwapDeps {
   // commands/new.sh's slot-queue folder: the claim taken here is the one its restart finds held.
-  const queue =
-    env.RISA_SLICE_QUEUE || join(dirname(machineConfigPath(env) ?? join(p.loops, "x")), ".slice-queue");
+  const queue = sliceQueue(env, p.loops);
   const opts = { cwd: p.main, env: { ...env, RISA_SESSIONS_DIR: p.sessions } };
   const budget = (...args: string[]) =>
     run("node", [join(HERE, "dispatch", "slice-budget.ts"), ...args, "--state", queue], opts);
