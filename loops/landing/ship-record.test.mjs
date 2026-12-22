@@ -3,7 +3,7 @@
 // and the field's parse, set and render. Every project, item and title is fictional.
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
-import * as fmt from "../test-support/backlog-text.mjs";
+import * as fmt from "../test-support/backlog-text.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { PHASES, nextPhases, noticeText, previousTag, recordPhase, reportText } from "./ship.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";

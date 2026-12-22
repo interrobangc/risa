@@ -2,7 +2,7 @@
 // ordering, the fixes rule, no hold, and the reasons. Pure: facts in, one
 // action and its reasons out.
 import { describe, expect, it } from "vitest";
-import { stateOf } from "../test-support/backlog-text.mjs";
+import { stateOf } from "../test-support/backlog-text.ts";
 import {
   DEFAULT_CAPS,
   DISPATCH_SESSION,
