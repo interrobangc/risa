@@ -9,6 +9,7 @@ import { removeTemp, tempDir } from "../../loops/test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../../loops/test-support/config-fixture.mjs";
 import { keyNote, lineKey, newInboxEntries } from "./inbox-format.ts";
+import { FORM } from "../test-form.mjs";
 
 const BACKLOG = new URL("../../loops/commands/backlog-front.ts", import.meta.url).pathname;
 const STORE_CLI = new URL("./inbox-store-cli.ts", import.meta.url).pathname;
@@ -150,7 +151,7 @@ describe("backlog inbox with an inbox store", () => {
 
   it("refuses edit, move and remove of a line whose key an item holds (filed, its removal pending)", () => {
     backlog("inbox", "add", "change", "Reports load the whole year at once");
-    const line = newInboxEntries(onStore("sample.md")).find((e) => e.text.startsWith("Reports load"));
+    const line = newInboxEntries(FORM, onStore("sample.md")).find((e) => e.text.startsWith("Reports load"));
     expect(
       backlog("note", "B-1", `From the inbox ${keyNote(lineKey(/** @type {any} */ (line)))}`).status,
     ).toBe(0);

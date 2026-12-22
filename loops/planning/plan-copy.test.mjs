@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { parse, render } from "../../backlog/format.ts";
+import { parse, render } from "../test-support/backlog-text.ts";
 import { BRANCH } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { planAnswer } from "./plan-copy.ts";

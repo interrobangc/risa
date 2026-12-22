@@ -20,6 +20,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../../loops/test-support/config-fixture.mjs";
 import { newInboxEntries } from "./inbox-format.ts";
 import { storeFor } from "../../loops/store/private-store-write.ts";
+import { FORM } from "../test-form.mjs";
 
 const BACKLOG = new URL("../../loops/commands/backlog-front.ts", import.meta.url).pathname;
 const BACKLOG_REL = "plans/backlog.md";
@@ -73,7 +74,7 @@ const backlog = (dir, ...args) => {
 };
 /** The store as another machine sees it (its own clone). */
 const elsewhere = () => storeFor(storeRemote, { env: { RISA_INBOX_STORE: join(root, "clones-other") } });
-const storeLines = () => newInboxEntries(elsewhere().read("sample.md") ?? "").map((e) => e.text);
+const storeLines = () => newInboxEntries(FORM, elsewhere().read("sample.md") ?? "").map((e) => e.text);
 const ids = (text) => [...text.matchAll(/^### (B-\d+) /gm)].map((m) => m[1]);
 /** A pre-receive hook on the store that refuses every push (on: true), or none. */
 const refuseStorePushes = (on) => {

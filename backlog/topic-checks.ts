@@ -1,16 +1,12 @@
-// The PRD registry's archive rows and checks (split from registry.ts, RISA-2586): the rows
+// The topic table's archive rows and checks (split from topics.ts, RISA-2586): the rows
 // `prd archive` moves, and the refusals, cycles and findings `prd` and doctor run on the
-// table. Pure, as registry.ts is; this module imports from it, never the reverse.
+// table. Pure, as topics.ts is; this module imports from it, never the reverse.
 
-import { toolCmd } from "../loops/config/config.ts";
-import { BacklogError } from "./format.ts";
+import { BacklogError } from "./items.ts";
 import { isCheckpoint } from "./questions.ts";
 import {
-  ARCHIVE,
-  BACKLOG,
   FLAGS,
   NONE,
-  SECTION,
   WAITING,
   canReopen,
   parseRegistry,
@@ -18,26 +14,28 @@ import {
   rowsOf,
   withRows,
   type Row,
-} from "./registry.ts";
+} from "./topics.ts";
+import type { Form } from "./form.ts";
 
 // ---- the archive's rows ---------------------------------------------------------
 
 /** The archive's text under its PRD table's heading, when `prd archive` adds the table. */
-export const ARCHIVE_INTRO = `Done PRDs, moved here from the registry in ${BACKLOG} by \`${toolCmd.backlog} prd archive\`. \`${toolCmd.backlog} prd show <topic>\` still finds them; \`prd list\` leaves them out. Don't edit it by hand.`;
+export const archiveIntro = ({ backlog, tool }: Form) =>
+  `Done PRDs, moved here from the registry in ${backlog} by \`${tool.backlog} prd archive\`. \`${tool.backlog} prd show <topic>\` still finds them; \`prd list\` leaves them out. Don't edit it by hand.`;
 
 /** The archived rows in the archive's preamble; none when it has no PRD table yet. */
-export const archivedRowsOf = (preamble: string): Row[] =>
-  parseRegistry(preamble).format === "none" ? [] : rowsOf(preamble);
+export const archivedRowsOf = (form: Form, preamble: string): Row[] =>
+  parseRegistry(form, preamble).format === "none" ? [] : rowsOf(form, preamble);
 
 /**
  * The archive's preamble with `rows` as its PRD table: the section is added
  * at the preamble's end when it has none.
  */
-export function withArchivedRows(preamble: string, rows: Row[]): string {
-  if (parseRegistry(preamble).format !== "none") return withRows(preamble, rows);
-  if (preamble.split("\n").some((l) => l.trim() === SECTION))
-    throw new BacklogError(`${ARCHIVE} has a "${SECTION}" heading but no table under it`);
-  return [preamble.trimEnd(), "", SECTION, "", ARCHIVE_INTRO, "", ...renderTable(rows)].join("\n");
+export function withArchivedRows(form: Form, preamble: string, rows: Row[]): string {
+  if (parseRegistry(form, preamble).format !== "none") return withRows(form, preamble, rows);
+  if (preamble.split("\n").some((l) => l.trim() === form.heading))
+    throw new BacklogError(`${form.archive} has a "${form.heading}" heading but no table under it`);
+  return [preamble.trimEnd(), "", form.heading, "", archiveIntro(form), "", ...renderTable(rows)].join("\n");
 }
 
 /**
@@ -95,13 +93,13 @@ export const openRowsOf = (rows: Row[], archived: Iterable<string>): { topic: st
  * standing topic's also names `prd add`, which brings it back (RISA-3593).
  * ARCHIVED: the archive's rows.
  */
-export function filingRefusal(rows: Row[], archived: Row[], topic: string): string | null {
-  const where = `file into another topic (the fix topics: ${toolCmd.prd} doc backlog)`;
+export function filingRefusal(form: Form, rows: Row[], archived: Row[], topic: string): string | null {
+  const where = `file into another topic (the fix topics: ${form.tool.prd} doc backlog)`;
   const row = rows.find((r) => r.topic === topic);
   if (row?.flags.includes("done") || (!row && archived.some((r) => r.topic === topic)))
     return `${topic} is done or retired: ${where}${
       !row && canReopen(archived, topic)
-        ? `, or bring it back first (${toolCmd.backlog} prd add ${topic})`
+        ? `, or bring it back first (${form.tool.backlog} prd add ${topic})`
         : ""
     }`;
   if (!row) {
@@ -115,7 +113,7 @@ export function filingRefusal(rows: Row[], archived: Row[], topic: string): stri
       : fixes.length
         ? `; this project's fix topics: ${fixes.join(", ")}`
         : "; this project has no fix topic";
-    return `${topic} has no PRD row, so nothing would pick the item up: ${where}${own}, or add its row first (${toolCmd.backlog} prd add ${topic})`;
+    return `${topic} has no PRD row, so nothing would pick the item up: ${where}${own}, or add its row first (${form.tool.backlog} prd add ${topic})`;
   }
   return null;
 }
@@ -141,10 +139,10 @@ export function liftWord(before: Row, after: Row, pairs: string[]): string {
  * card's later parts lost. One set done is closed, not started, so it may go (RISA-3485).
  * ITEMS: its unfinished items' count.
  */
-export function liftRefusal(before: Row, after: Row, items: number): string | null {
+export function liftRefusal(form: Form, before: Row, after: Row, items: number): string | null {
   if (!isCheckpoint(before) || items > 0) return null;
   if (after.flags.includes("hold") || after.flags.includes("done")) return null;
-  return `${before.topic} is a follow-on with no items: file the parts it follows up (its topic's card, "Later, if you want it") with \`${toolCmd.backlog} add <type> <title> --prd ${before.topic} --status triaged\` or move them in with \`${toolCmd.backlog} set <id> prd=${before.topic}\`, then lift its hold; or close it with \`${toolCmd.backlog} prd set ${before.topic} flags=done\``;
+  return `${before.topic} is a follow-on with no items: file the parts it follows up (its topic's card, "Later, if you want it") with \`${form.tool.backlog} add <type> <title> --prd ${before.topic} --status triaged\` or move them in with \`${form.tool.backlog} set <id> prd=${before.topic}\`, then lift its hold; or close it with \`${form.tool.backlog} prd set ${before.topic} flags=done\``;
 }
 
 // ---- doctor -------------------------------------------------------------------------
@@ -189,6 +187,7 @@ export function cycles(rows: Row[]): string[] {
  * known, done topic; one in both tables is a finding.
  */
 export function findings(
+  form: Form,
   rows: Row[],
   items: { id: string; status: string; prd: string }[],
   archived: Row[] = [],
@@ -200,7 +199,7 @@ export function findings(
   const seen = new Set<string>();
   for (const r of rows) {
     if (seen.has(r.topic)) add(r.topic, "has more than one row in the PRD table");
-    else if (inArchive.has(r.topic)) add(r.topic, `has a row in the PRD table and in ${ARCHIVE}`);
+    else if (inArchive.has(r.topic)) add(r.topic, `has a row in the PRD table and in ${form.archive}`);
     seen.add(r.topic);
     for (const f of r.flags)
       if (!FLAGS.includes(f)) add(r.topic, `has an unknown flag "${f}" (flags: ${FLAGS.join(", ")})`);

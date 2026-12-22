@@ -3,14 +3,14 @@
 // move with it. Loaded only for them. Every function takes the run (backlog-context.ts) first.
 import { isAbsolute, relative } from "node:path";
 import * as amend from "../amend.ts";
-import * as fmt from "../format.ts";
-import * as reg from "../registry.ts";
+import * as fmt from "../items.ts";
+import * as reg from "../topics.ts";
 import * as inboxMover from "./inbox-move.ts";
 import * as backlogMove from "./backlog-move.ts";
 import { pickup } from "../inbox/backlog-inbox.ts";
 import { read, withLock } from "../backlog-store-io.ts";
 import type { BacklogRun } from "../backlog-context.ts";
-import type { Row } from "../registry.ts";
+import type { Row } from "../topics.ts";
 
 /** The config's path in the main checkout; refused when it isn't in it. */
 function configRelOf(run: BacklogRun): string {
@@ -28,6 +28,7 @@ export function inboxToRepo(run: BacklogRun, args: string[]): void {
   if (url === undefined || more.length) throw new fmt.BacklogError("usage: inbox to-repo <git url>");
   const configRel = configRelOf(run);
   const lines = inboxMover.moveToRepo(url, {
+    form: run.form,
     main: run.mainCheckout,
     gitDir: run.gitDir,
     name: run.NAME,
@@ -82,7 +83,7 @@ export function storeMove(run: BacklogRun): StoreMove {
     trunk: run.TRUNK,
     by: run.who(),
     topics: () => {
-      const registry = reg.parseRegistry(read(run, { lenient: true }).preamble);
+      const registry = reg.parseRegistry(run.form, read(run, { lenient: true }).preamble);
       return registry.format === "new" ? registry.rows : [];
     },
     message: (text, lines) => amend.writeMessage({ tool: "to-store", ids: [], text, lines }),

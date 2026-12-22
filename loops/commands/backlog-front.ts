@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // What `risa backlog` runs (RISA-4799), and what every other program runs for it: each command
 // goes to the area that has it. The backlog's own command runs its words, handed what it can't
-// know: which topics have a plan in the store, and which release each machine runs. The words of other
+// know: which topics have a plan in the store, the repo's areas, and which release each machine runs. The words of other
 // areas are added here: `plans` (planning's), `prefs` (agent roles') and `memory` (providers'),
 // and `to-store`, half the backlog's and half planning's (backlog-moves.ts); each is run once the
 // backlog's waiting entries are filed. The usage of the first three is below; the rest is
@@ -11,6 +11,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { runBacklog } from "../../backlog/door.ts";
 import { loadConfigOrExit } from "../config/config.ts";
+import { areasIn } from "../context-map.ts";
 import { PLAN_KINDS, storeTopics } from "../planning/plan-home.ts";
 import type { WordRun } from "../../backlog/door.ts";
 
@@ -211,6 +212,7 @@ const moves = () => import("./backlog-moves.ts");
 loadConfigOrExit("backlog");
 await runBacklog({
   planned: storeTopics,
+  areas: areasIn,
   words: {
     plans: word(plans),
     prefs: word(prefs),

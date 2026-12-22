@@ -48,7 +48,7 @@ export type FleetDigest = Pick<
 > & { answersStep?: typeof import("../fleet/fleet-asks.ts").answersStep } & Partial<
     Pick<typeof import("../fleet/fleet-digest.ts"), "digestBuilds">
   > &
-  Partial<Pick<typeof import("../fleet/fleet-overlay.ts"), "applyRanks" | "ranksNow">> &
+  Partial<Pick<typeof import("../scheduling/rank-overlay.ts"), "applyRanks" | "ranksNow">> &
   Partial<Pick<typeof import("../fleet/fleet-budget.ts"), "applyBudget" | "budgetsNow" | "digestsNow">> &
   Partial<
     Pick<
@@ -143,7 +143,7 @@ async function loadFleet() {
   const digest = await optionalImport(() => import("../fleet/fleet-digest.ts"), "fleet-digest.ts");
   if (!digest) return null;
   const answers = await optionalImport(() => import("../fleet/fleet-asks.ts"), "fleet-asks.ts");
-  const overlay = await optionalImport(() => import("../fleet/fleet-overlay.ts"), "fleet-overlay.ts");
+  const overlay = await optionalImport(() => import("../scheduling/rank-overlay.ts"), "rank-overlay.ts");
   const budget = await optionalImport(() => import("../fleet/fleet-budget.ts"), "fleet-budget.ts");
   const machine = await optionalImport(() => import("../fleet/fleet-machine.ts"), "fleet-machine.ts");
   const ready = machine ? await optionalImport(() => import("./ready.ts"), "ready.ts") : null;

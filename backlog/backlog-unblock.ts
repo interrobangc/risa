@@ -5,7 +5,7 @@
 // digest reader, the asks and messages readers and the message sender.
 import * as amend from "./amend.ts";
 import { join } from "node:path";
-import * as fmt from "./format.ts";
+import * as fmt from "./items.ts";
 import { containment } from "./backlog-shared.ts";
 import { read, readArchive } from "./backlog-store-io.ts";
 import { write } from "./backlog-store-commit.ts";
@@ -13,7 +13,7 @@ import { by } from "./backlog-filing.ts";
 import type { BacklogRun } from "./backlog-context.ts";
 import type { Opts } from "./backlog-filing.ts";
 
-type Item = import("./format.ts").Item;
+type Item = import("./items.ts").Item;
 
 /** The pass, the fleet's digest reader and the message sender, loaded for unblock. */
 interface Unblocking {
@@ -45,7 +45,7 @@ function fleetDigests(
   const prefixes = [
     ...new Set(
       items
-        .filter((i) => i.status === "blocked" && i.waits && u.crossProject(i.waits, fmt.IDS.prefix))
+        .filter((i) => i.status === "blocked" && i.waits && u.crossProject(i.waits, run.form.ids.prefix))
         .map((i) => String(i.waits).replace(/-\d+$/, "")),
     ),
   ];
@@ -157,7 +157,7 @@ export async function unblock(run: BacklogRun, opts: Opts): Promise<void> {
     u.unblockPlan(items, {
       own: ownWithStatuses(run, items),
       digests,
-      prefix: fmt.IDS.prefix,
+      prefix: run.form.ids.prefix,
       asks,
       messages,
     });
@@ -175,9 +175,9 @@ export async function unblock(run: BacklogRun, opts: Opts): Promise<void> {
         const p = planOf(b.items);
         const { by: who, date } = by(run);
         for (const f of p.flips) {
-          const it = fmt.find(b, f.id);
-          fmt.setField(it, "status", f.to as string);
-          if (f.to === "inbox") fmt.setField(it, "prd", "");
+          const it = fmt.find(run.form, b, f.id);
+          fmt.setField(run.form, it, "status", f.to as string);
+          if (f.to === "inbox") fmt.setField(run.form, it, "prd", "");
           fmt.addNote(it, { text: f.note as string, by: who, date });
         }
         return p;

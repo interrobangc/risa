@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { parse, render } from "../../backlog/format.ts";
+import { parse, render } from "../test-support/backlog-text.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { env, git, loops, main, root, run, useRotateRepo } from "../test-support/rotate-fixture.mjs";

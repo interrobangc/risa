@@ -6,8 +6,9 @@
 // with no section gets one at the end of the file. A bullet is found by its
 // words: the folded words are a part of its text (tag left out), and when
 // several bullets hold them, the one whose whole text they are wins.
-import { BacklogError, IDS, checkType } from "../format.ts";
+import { BacklogError, checkType } from "../items.ts";
 import { parseInbox, similarLine, typeForHeading } from "./inbox-format.ts";
+import type { Form } from "../form.ts";
 import type { similarItems } from "./inbox-format.ts";
 
 /** The heading a new section gets, by type. */
@@ -19,7 +20,7 @@ const HEADING_FOR = {
   question: "Questions",
   chore: "Chores",
 };
-const tagAtEnd = () => new RegExp(`\\(${IDS.lookupPattern}\\)\\s*$`);
+const tagAtEnd = ({ ids }: Form) => new RegExp(`\\(${ids.lookupPattern}\\)\\s*$`);
 
 const fold = (s: string) => s.replace(/\s+/g, " ").trim();
 const key = (s: string) => fold(s).toLowerCase();
@@ -79,21 +80,22 @@ const detailLines = (details: string) =>
 /**
  * A new bullet for `type`, with optional details (one line each).
  */
-export function addEntry(text: string, type: string, bullet: string, details = "") {
+export function addEntry(form: Form, text: string, type: string, bullet: string, details = "") {
   checkType(type);
   const b = fold(bullet);
   if (!b) throw new BacklogError("what should the line say?");
-  if (tagAtEnd().test(b)) throw new BacklogError(`a new line has no id: leave out the (${IDS.prefix}n)`);
+  if (tagAtEnd(form).test(b))
+    throw new BacklogError(`a new line has no id: leave out the (${form.ids.prefix}n)`);
   return insert(text, type, [`- ${b}`, ...detailLines(details)]);
 }
 
 /**
  * The bullets `words` find (see the header).
  */
-export function findEntries(text: string, words: string) {
+export function findEntries(form: Form, text: string, words: string) {
   const want = key(words);
   if (!want) return [];
-  const hits = parseInbox(text).filter((e) => key(e.text).includes(want));
+  const hits = parseInbox(form, text).filter((e) => key(e.text).includes(want));
   const exact = hits.filter((e) => key(e.text) === want);
   return exact.length === 1 ? exact : hits;
 }
@@ -135,10 +137,10 @@ export function moveEntry(text: string, line: number, type: string) {
  * The bullet at line `line` reworded to `bullet`, in place; `details`, when
  * given, replace its detail lines ("" drops them), else they stay.
  */
-export function rewordEntry(text: string, line: number, bullet: string, details?: string) {
+export function rewordEntry(form: Form, text: string, line: number, bullet: string, details?: string) {
   const b = fold(bullet);
   if (!b) throw new BacklogError("what should the line say?");
-  if (tagAtEnd().test(b)) throw new BacklogError(`a line has no id: leave out the (${IDS.prefix}n)`);
+  if (tagAtEnd(form).test(b)) throw new BacklogError(`a line has no id: leave out the (${form.ids.prefix}n)`);
   const lines = text.split("\n");
   const last = span(lines, line);
   const more = details === undefined ? lines.slice(line + 1, last + 1) : detailLines(details);

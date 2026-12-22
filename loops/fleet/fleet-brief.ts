@@ -41,6 +41,7 @@ import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { askTextOf } from "./fleet-digest.ts";
 import type { Digest } from "./fleet-digest.ts";
 import type { Fleet } from "./peers.ts";
+import { RANKS_FILE } from "../../backlog/door.ts";
 import { machineName } from "../config/machine-name.ts";
 import { adapterFor, claudeAccount, claudeChoiceFor, claudeEnv } from "../providers/door.ts";
 import { hubUrlOf, loadMachineConfig } from "../config/machine.ts";
@@ -50,7 +51,7 @@ import { readUsage, staleMsOf } from "../cost/usage.mjs";
 /** The old stored brief's file: now only deleted from the store, once, on a hub write. */
 export const BRIEF_FILE = "fleet-brief.json";
 /** The records the brief weighs (their files arrive with the ranks and the ledger). */
-export const RANKS_FILE = "fleet-ranks.json";
+export { RANKS_FILE };
 export const LEDGER_FILE = "fleet-ledger.json";
 export const BRIEF_V = 1;
 const GETS = describe("fleet-brief", { when: "job" });

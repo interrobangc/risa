@@ -16,10 +16,11 @@ import { hashOf } from "../backlog-frozen.ts";
 import { ON_HUB, rowsOf } from "../backlog-home.ts";
 import { normal, toTexts } from "../backlog-rows.ts";
 import { moveToHub } from "./backlog-to-hub.ts";
-import * as fmt from "../format.ts";
+import * as fmt from "../items.ts";
 import { storeFor } from "../../loops/store/private-store-write.ts";
 import { hubInProcEnv } from "../test-hub-hook.mjs";
 import { inProcHub } from "../test-hub-inproc.mjs";
+import { FORM } from "../test-form.mjs";
 
 export const ROOT = new URL("../..", import.meta.url).pathname;
 const BACKLOG = new URL("../../loops/commands/backlog-front.ts", import.meta.url).pathname;
@@ -126,13 +127,13 @@ export function hubIsSwitch() {
     backlog: hashOf(files.backlog),
     archive: hashOf(files.archive),
   });
-  expect(toTexts(rowsOf(real("backlog.read", { project: "sample", archived: true })))).toEqual(files);
+  expect(toTexts(FORM, rowsOf(real("backlog.read", { project: "sample", archived: true })))).toEqual(files);
 }
 /** A newer backlog on the store's tip: B-4 added. */
 export const pushNewer = () =>
   elsewhere().write(
     BACKLOG_FILE,
-    (t) => fmt.render(fmt.parse(`${t}\n${ITEM(4, "Moles under the lawn")}`)),
+    (t) => fmt.render(FORM, fmt.parse(FORM, `${t}\n${ITEM(4, "Moles under the lawn")}`)),
     "newer",
     quiet,
   );
@@ -162,12 +163,13 @@ export function useToHubFixture() {
   beforeAll(() => {
     ownHub = inProcHub();
     root = realpathSync(tempDir("backlog-to-hub-"));
-    const b = fmt.parse(SEED);
+    const b = fmt.parse(FORM, SEED);
     const a = fmt.parse(
-      `${fmt.ARCHIVE_PREAMBLE}\n\n## Items\n\n${ITEM(3, "Rake the gravel path", "landed")}`,
+      FORM,
+      `${fmt.archivePreamble(FORM)}\n\n## Items\n\n${ITEM(3, "Rake the gravel path", "landed")}`,
     );
-    texts = { backlog: fmt.render(b), archive: fmt.render(a) };
-    expect(normal(texts)).toBe(true);
+    texts = { backlog: fmt.render(FORM, b), archive: fmt.render(FORM, a) };
+    expect(normal(FORM, texts)).toBe(true);
   });
   afterAll(() => {
     ownHub?.();

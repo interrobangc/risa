@@ -2,8 +2,9 @@
 // the store inbox's filed lines removed once their items are on origin's trunk. Every
 // function takes the run (backlog-context.ts) first.
 import * as amend from "../amend.ts";
-import * as fmt from "../format.ts";
+import * as fmt from "../items.ts";
 import * as inboxFmt from "./inbox-format.ts";
+import type { Form } from "../form.ts";
 import * as edits from "./inbox-edit.ts";
 import { pushBacklogAhead } from "./origin.ts";
 import { toolCmd } from "../../loops/config/config.ts";
@@ -22,7 +23,7 @@ import { write } from "../backlog-store-commit.ts";
 import { noteWait } from "../wait-note.ts";
 import type { BacklogRun } from "../backlog-context.ts";
 
-type Item = import("../format.ts").Item;
+type Item = import("../items.ts").Item;
 type Filed = ReturnType<typeof ingest>;
 
 /**
@@ -54,7 +55,7 @@ export function settleStore(run: BacklogRun): string[] {
   if (pushed === "refused") console.error(`${REMOTE}/${TRUNK} refused the push of the backlog commits`);
   const onOrigin = [run.REL, run.ARCHIVE_REL].flatMap((rel) => {
     const t = showAt(run, tracking, rel);
-    return t === null ? [] : fmt.parse(t, { lenient: true }).items;
+    return t === null ? [] : fmt.parse(run.form, t, { lenient: true }).items;
   });
   let gone = 0;
   let sha: string | null | undefined;
@@ -62,7 +63,7 @@ export function settleStore(run: BacklogRun): string[] {
     sha = projectStore(run).write(
       st.file,
       (t: string | null) => {
-        const dropped = dropFiled(t, onOrigin);
+        const dropped = dropFiled(run.form, t, onOrigin);
         gone = dropped.gone;
         return dropped.text;
       },
@@ -82,10 +83,14 @@ export function settleStore(run: BacklogRun): string[] {
  * TEXT (a store inbox file) without its lines whose key one of ITEMS holds, and how many
  * went; null stays null.
  */
-export function dropFiled(text: string | null, items: Item[]): { text: string | null; gone: number } {
+export function dropFiled(
+  form: Form,
+  text: string | null,
+  items: Item[],
+): { text: string | null; gone: number } {
   if (text === null) return { text, gone: 0 };
   const keys = inboxFmt.inboxKeys(items);
-  const drop = inboxFmt.newInboxEntries(text).filter((e) => keys.has(inboxFmt.lineKey(e)));
+  const drop = inboxFmt.newInboxEntries(form, text).filter((e) => keys.has(inboxFmt.lineKey(e)));
   // Bottom up: a removal never moves the lines above it.
   return { text: drop.reduceRight((acc, e) => edits.removeEntry(acc, e.line), text), gone: drop.length };
 }
@@ -117,7 +122,10 @@ function ingestToStore(run: BacklogRun): void {
     (b, c) => {
       const st = c.storeInbox as { text: string | null };
       const out = ingest(run, b, c.inbox, st.text);
-      st.text = dropFiled(st.text, [...b.items, ...(readArchive(run, { lenient: true })?.items ?? [])]).text;
+      st.text = dropFiled(run.form, st.text, [
+        ...b.items,
+        ...(readArchive(run, { lenient: true })?.items ?? []),
+      ]).text;
       return out;
     },
   );
@@ -170,7 +178,7 @@ export function similarCommand(run: BacklogRun, pos: string[], opts: { json?: un
   const text = pos.join(" ");
   if (!text.trim()) throw new fmt.BacklogError("usage: similar <text…> [--json]");
   const pool = similarPool(run, read(run, { lenient: true }).items);
-  const matches = inboxFmt.similarItems(text, pool);
+  const matches = inboxFmt.similarItems(run.form, text, pool);
   if (opts.json) {
     const commits = new Map(pool.map((i) => [i.id, i.commit]));
     return console.log(JSON.stringify(matches.map((m) => ({ ...m, commit: commits.get(m.id) ?? "" }))));

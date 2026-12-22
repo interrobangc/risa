@@ -1,6 +1,6 @@
-// The PRD registry: the "## PRDs" table in the backlog's preamble (the heading
-// and the backlog's path are the project config's, parse-config.ts).
-// Pure: no git, no other file system (backlog.mjs gathers the facts and writes).
+// The topics: the "## PRDs" table in the backlog's preamble (the heading and the backlog's path
+// are the project's, in the Form each function takes: form.ts). Pure: no git, no file system and
+// no config of its own (the commands gather the facts and write).
 //
 //   | PRD     | Flags          | After           | Hot files               | Doc and notes |
 //   | ------- | -------------- | --------------- | ----------------------- | ------------- |
@@ -31,12 +31,11 @@
 // once, by hand-run tooling since removed).
 
 import { createHash } from "node:crypto";
-import { liveHot, neverHot, toolCmd } from "../loops/config/config.ts";
-import { BacklogError } from "./format.ts";
-import { ARCHIVE, BACKLOG, SECTION, config } from "./parse-config.ts";
+import { liveHot } from "../loops/config/config.ts";
+import { BacklogError } from "./items.ts";
 import { heldText } from "./questions.ts";
+import type { Form } from "./form.ts";
 
-export { ARCHIVE, BACKLOG, SECTION };
 export { heldText };
 
 /**
@@ -217,9 +216,10 @@ export const renderTable = (rows: Row[]): string[] => [
 
 /** Where the section and its table sit in the preamble's lines. */
 function locate(
+  form: Form,
   lines: string[],
 ): { start: number; end: number; tableStart: number; tableEnd: number } | null {
-  const start = lines.findIndex((l) => l.trim() === SECTION);
+  const start = lines.findIndex((l) => l.trim() === form.heading);
   if (start < 0) return null;
   let end = lines.findIndex((l, i) => i > start && /^##? /.test(l));
   if (end < 0) end = lines.length;
@@ -230,9 +230,9 @@ function locate(
   return { start, end, tableStart, tableEnd };
 }
 
-export function parseRegistry(preamble: string): Registry {
+export function parseRegistry(form: Form, preamble: string): Registry {
   const lines = preamble.replace(/\r\n/g, "\n").split("\n");
-  const at = locate(lines);
+  const at = locate(form, lines);
   if (!at || at.tableStart < 0) return { format: "none" };
   const [head, ...body] = lines.slice(at.tableStart, at.tableEnd);
   const header = cells(head);
@@ -258,17 +258,17 @@ export function parseRegistry(preamble: string): Registry {
         hot,
       })),
     };
-  throw new BacklogError(`the "${SECTION}" table's header isn't one this tool knows: ${head.trim()}`);
+  throw new BacklogError(`the "${form.heading}" table's header isn't one this tool knows: ${head.trim()}`);
 }
 
 /**
  * The preamble with the section's table replaced by `rows` (and, with
  * `intro`, the text between the heading and the table replaced by it).
  */
-export function withRows(preamble: string, rows: Row[], opts: { intro?: string } = {}): string {
+export function withRows(form: Form, preamble: string, rows: Row[], opts: { intro?: string } = {}): string {
   const lines = preamble.replace(/\r\n/g, "\n").split("\n");
-  const at = locate(lines);
-  if (!at || at.tableStart < 0) throw new BacklogError(`${BACKLOG} has no "${SECTION}" table`);
+  const at = locate(form, lines);
+  if (!at || at.tableStart < 0) throw new BacklogError(`${form.backlog} has no "${form.heading}" table`);
   const before =
     opts.intro === undefined
       ? lines.slice(0, at.tableStart)
@@ -277,14 +277,14 @@ export function withRows(preamble: string, rows: Row[], opts: { intro?: string }
 }
 
 /** The registry's rows, or an error for the old prose table or none. */
-export function rowsOf(preamble: string): Row[] {
-  const reg = parseRegistry(preamble);
+export function rowsOf(form: Form, preamble: string): Row[] {
+  const reg = parseRegistry(form, preamble);
   if (reg.format === "new") return reg.rows;
   if (reg.format === "old")
     throw new BacklogError(
       `the PRD table is in the old prose form (PRD | Doc | Depends on | Hot files); the tooling reads only the registry's columns (${HEADER.join(" | ")})`,
     );
-  throw new BacklogError(`${BACKLOG} has no "${SECTION}" table`);
+  throw new BacklogError(`${form.backlog} has no "${form.heading}" table`);
 }
 
 // ---- the worked-out state --------------------------------------------------------
@@ -328,21 +328,21 @@ export function checkTopic(t: string): void {
   if (!isTopic(t)) throw new BacklogError(`"${t ?? ""}" isn't a topic (lowercase letters, digits, -)`);
 }
 
-const indexOf = (rows: Row[], topic: string): number => {
+const indexOf = (form: Form, rows: Row[], topic: string): number => {
   const i = rows.findIndex((r) => r.topic === topic);
-  if (i < 0) throw new BacklogError(`no PRD row "${topic}" (${toolCmd.backlog} prd list --all)`);
+  if (i < 0) throw new BacklogError(`no PRD row "${topic}" (${form.tool.backlog} prd list --all)`);
   return i;
 };
 
 export type Position = { first: true } | { last: true } | { before: string } | { after: string };
 
 /** `row` put into `rows` at `pos`; a new array. */
-function insert(rows: Row[], row: Row, pos: Position): Row[] {
+function insert(form: Form, rows: Row[], row: Row, pos: Position): Row[] {
   const out = [...rows];
   if ("first" in pos) out.unshift(row);
   else if ("last" in pos) out.push(row);
-  else if ("before" in pos) out.splice(indexOf(out, pos.before), 0, row);
-  else out.splice(indexOf(out, pos.after) + 1, 0, row);
+  else if ("before" in pos) out.splice(indexOf(form, out, pos.before), 0, row);
+  else out.splice(indexOf(form, out, pos.after) + 1, 0, row);
   return out;
 }
 
@@ -360,7 +360,7 @@ const localDate = (d = new Date()): string =>
  * clearing the hold clears it. `lander` needs `standing` once the pairs are applied,
  * and `builder` refuses `lander` and `slices`.
  */
-export function setRow(row: Row, pairs: string[], opts: { today?: string } = {}): Row {
+export function setRow(form: Form, row: Row, pairs: string[], opts: { today?: string } = {}): Row {
   const r = { ...row };
   let why: string | undefined;
   for (const p of pairs) {
@@ -390,7 +390,7 @@ export function setRow(row: Row, pairs: string[], opts: { today?: string } = {})
       if (after.includes(r.topic)) throw new BacklogError(`${r.topic} can't come after itself`);
       r.after = after;
     } else if (key === "hot")
-      r.hot = liveHot([...new Set(parseList(value))], neverHot(config)); // never a never-hot path (RISA-2806, RISA-3325)
+      r.hot = liveHot([...new Set(parseList(value))], form.never); // never a never-hot path (RISA-2806, RISA-3325)
     else if (key === "review") {
       const v = value.trim();
       if (!v || v === NONE) delete r.review;
@@ -425,6 +425,7 @@ export function setRow(row: Row, pairs: string[], opts: { today?: string } = {})
  * A new row. A topic in `opts.archived` (the archive's rows) is taken too.
  */
 export function addRow(
+  form: Form,
   rows: Row[],
   topic: string,
   pairs: string[],
@@ -435,9 +436,14 @@ export function addRow(
   if (rows.some((r) => r.topic === topic)) throw new BacklogError(`there's already a PRD row "${topic}"`);
   if (opts.archived?.includes(topic))
     throw new BacklogError(
-      `there's already a PRD row "${topic}" (archived in ${ARCHIVE}): use a new topic name`,
+      `there's already a PRD row "${topic}" (archived in ${form.archive}): use a new topic name`,
     );
-  return insert(rows, setRow({ topic, flags: [], after: [], hot: [], notes: "" }, pairs, opts), pos);
+  return insert(
+    form,
+    rows,
+    setRow(form, { topic, flags: [], after: [], hot: [], notes: "" }, pairs, opts),
+    pos,
+  );
 }
 
 /** Whether TOPIC is an archived standing one, which `prd add` brings back. */
@@ -450,6 +456,7 @@ export const canReopen = (archived: Row[], topic: string): boolean =>
  * Null when the topic isn't one to bring back (addRow then adds or refuses it).
  */
 export function reopenRow(
+  form: Form,
   rows: Row[],
   archived: Row[],
   topic: string,
@@ -459,8 +466,8 @@ export function reopenRow(
 ): { rows: Row[]; archived: Row[] } | null {
   if (rows.some((r) => r.topic === topic) || !canReopen(archived, topic)) return null;
   const old = archived.find((r) => r.topic === topic) as Row;
-  const row = setRow({ ...old, flags: old.flags.filter((f) => f !== "done") }, pairs, opts);
-  return { rows: insert(rows, row, pos), archived: archived.filter((r) => r.topic !== topic) };
+  const row = setRow(form, { ...old, flags: old.flags.filter((f) => f !== "done") }, pairs, opts);
+  return { rows: insert(form, rows, row, pos), archived: archived.filter((r) => r.topic !== topic) };
 }
 
 /**
@@ -468,6 +475,7 @@ export function reopenRow(
  * is refused with the way back.
  */
 export function updateRow(
+  form: Form,
   rows: Row[],
   topic: string,
   pairs: string[],
@@ -475,19 +483,20 @@ export function updateRow(
 ): Row[] {
   if (!rows.some((r) => r.topic === topic) && canReopen(opts.archived ?? [], topic))
     throw new BacklogError(
-      `no PRD row "${topic}": it is archived in ${ARCHIVE}; bring it back first (${toolCmd.backlog} prd add ${topic})`,
+      `no PRD row "${topic}": it is archived in ${form.archive}; bring it back first (${form.tool.backlog} prd add ${topic})`,
     );
-  const i = indexOf(rows, topic);
+  const i = indexOf(form, rows, topic);
   if (!pairs.length) throw new BacklogError("usage: prd set <topic> flags=… after=… hot=… notes=… why=…");
-  return rows.map((r, j) => (j === i ? setRow(r, pairs, opts) : r));
+  return rows.map((r, j) => (j === i ? setRow(form, r, pairs, opts) : r));
 }
 
-export function moveRow(rows: Row[], topic: string, pos: Position): Row[] {
-  const row = rows[indexOf(rows, topic)];
+export function moveRow(form: Form, rows: Row[], topic: string, pos: Position): Row[] {
+  const row = rows[indexOf(form, rows, topic)];
   const anchor = "before" in pos ? pos.before : "after" in pos ? pos.after : null;
   if (anchor === topic) throw new BacklogError(`can't move ${topic} next to itself`);
-  if (anchor !== null) indexOf(rows, anchor);
+  if (anchor !== null) indexOf(form, rows, anchor);
   return insert(
+    form,
     rows.filter((r) => r !== row),
     row,
     pos,

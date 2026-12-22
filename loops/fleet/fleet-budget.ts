@@ -1,7 +1,7 @@
 // The account budgets (RISA-1170): how many lanes one account may run across all its
 // projects, one store file written from any configured checkout (`risa fleet budget`).
 // Pure: the command reads the store and runs these on the tip's copy in one store write,
-// as the ranks do (fleet-records.ts).
+// as the ranks do (the backlog's).
 //
 //   fleet-budget.json: { v: 1, seq, budgets: [{ id, account, lanes, why, source,
 //                        by: { machine, project, session }, at }] }
@@ -23,7 +23,7 @@
 import { DEFAULT_CAPS, worktreeKind } from "../dispatch/dispatch-pick.ts";
 import { DigestError, STATUS_SUFFIX, digestsFromRows, parseDigest } from "./fleet-digest.ts";
 import { FleetError, MAX_LANES, RECORDS_V, SOURCES } from "./fleet-records.ts";
-import type { Ranks } from "./fleet-records.ts";
+import type { Ranks } from "../../backlog/door.ts";
 import type { By } from "./fleet-asks.ts";
 import type { Digest } from "./fleet-digest.ts";
 import type { PickFacts } from "../dispatch/dispatch-pick.ts";

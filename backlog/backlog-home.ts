@@ -19,7 +19,9 @@ import { inboxStore, planningStore, storeNameOf } from "../loops/config/config.t
 import { hubCall } from "../loops/store/hub.ts";
 import { hubEnv } from "../loops/store/live-backend.ts";
 import { HUB_VAR } from "../loops/config/machine.ts";
+import { formOf } from "./form.ts";
 import { MoveRefused, confirmMove, rowsOf, snapshotOf } from "./backlog-confirm.ts";
+import type { Form } from "./form.ts";
 import type { Hub } from "./backlog-confirm.ts";
 import type { Rows } from "./backlog-rows.ts";
 import type { EditedText } from "../loops/store/private-store-read.ts";
@@ -32,12 +34,11 @@ export type { Hub };
 type Config = Record<string, any>;
 type Env = Record<string, string | undefined>;
 
-// format.ts reads the project's config as it loads (and exits without one), so it and
-// backlog-rows.ts load on a moved project's first hub use, never with this module: a
-// reader of a git-form backlog needs neither, and the store CLI names the config first.
+// Loaded on a moved project's first hub use, never with this module: a reader of a git-form
+// backlog needs none of them.
 const require = createRequire(import.meta.url);
 const rowsModule = (): typeof import("./backlog-rows.ts") => require("./backlog-rows.ts");
-const fmtModule = (): typeof import("./format.ts") => require("./format.ts");
+const fmtModule = (): typeof import("./items.ts") => require("./items.ts");
 const inboxFmtModule = (): typeof import("./inbox/inbox-format.ts") => require("./inbox/inbox-format.ts");
 
 /** The switch file's name, in the project's folder of the store. */
@@ -155,6 +156,7 @@ function textOf(
     if (s.value) {
       const project = storeNameOf(config);
       const texts = rowsModule().toTexts(
+        formOf(config),
         rowsOf(hubRead(hubOf(config, env, hub), project, which === "archive")),
       );
       return texts[which];
@@ -192,7 +194,7 @@ function textsOf(
     const s = switchOf(config, { fetch, env });
     if (s.value) {
       const project = storeNameOf(config);
-      return rowsModule().toTexts(rowsOf(hubRead(hubOf(config, env, hub), project, true)));
+      return rowsModule().toTexts(formOf(config), rowsOf(hubRead(hubOf(config, env, hub), project, true)));
     }
   }
   const backlog = textOf(config, main, "backlog", { fetch, env, hub });
@@ -343,7 +345,7 @@ function restoreMove(config: Config, call: Hub, env: Env) {
   const store = storeFor(planning.repo, { env });
   const text = store.read(switchPath(config) as string, { fetch: true });
   try {
-    confirmMove(call, project, snapshotOf(text === null ? null : parseSwitch(text)), () => ({
+    confirmMove(formOf(config), call, project, snapshotOf(text === null ? null : parseSwitch(text)), () => ({
       backlog: store.read(planning.backlog, { fetch: false }),
       archive: store.read(planning.archive, { fetch: false }),
     }));
@@ -364,12 +366,12 @@ const editsModule = (): typeof import("./inbox/inbox-edit.ts") => require("./inb
  * The keys (inbox-format.ts lineKey) of the store inbox entries EDIT took out of BEFORE (AFTER
  * lacks them): what the cleanup drops from the tip.
  */
-function takenKeys(before: string, after: string) {
+function takenKeys(form: Form, before: string, after: string) {
   const fmt = inboxFmtModule();
-  const kept = new Set(fmt.newInboxEntries(after).map(fmt.lineKey));
+  const kept = new Set(fmt.newInboxEntries(form, after).map(fmt.lineKey));
   return new Set(
     fmt
-      .newInboxEntries(before)
+      .newInboxEntries(form, before)
       .map(fmt.lineKey)
       .filter((k) => !kept.has(k)),
   );
@@ -379,13 +381,13 @@ function takenKeys(before: string, after: string) {
  * TEXT (the store inbox's tip) without its whole entries (bullet and details) whose key is
  * in KEYS, as backlog.mjs dropFiled drops them; null stays null.
  */
-function dropKeys(text: string | null, keys: Set<string>) {
+function dropKeys(form: Form, text: string | null, keys: Set<string>) {
   if (text === null) return text;
   const fmt = inboxFmtModule();
   // Parsed again after each removal: removeEntry also collapses blank lines anywhere in the
   // text, so an entry's saved line can move even above the one removed.
   for (let acc = text; ;) {
-    const e = fmt.newInboxEntries(acc).find((x) => keys.has(fmt.lineKey(x)));
+    const e = fmt.newInboxEntries(form, acc).find((x) => keys.has(fmt.lineKey(x)));
     const next = e ? editsModule().removeEntry(acc, e.line) : acc;
     if (next === acc) return acc;
     acc = next;
@@ -401,6 +403,7 @@ function hubWrite(
 ): null {
   const planning = planningStore(config) as NonNullable<ReturnType<typeof planningStore>>;
   const project = storeNameOf(config);
+  const form = formOf(config);
   const call = hubOf(config, env, hub);
   const { changes, editedRows, toTexts } = rowsModule();
   const inboxFile = inbox ? (inboxStore(config) as { file: string }).file : null;
@@ -422,7 +425,7 @@ function hubWrite(
       break;
     }
     const rows = rowsOf(read);
-    const texts = toTexts(rows);
+    const texts = toTexts(form, rows);
     let afterRows: Rows;
     try {
       const next = edit({ ...texts, ...(inboxFile ? { inbox: inboxText } : {}) }) ?? {};
@@ -430,7 +433,7 @@ function hubWrite(
       inboxAfter = next.inbox;
       const after = { backlog: next.backlog ?? texts.backlog, archive: next.archive ?? texts.archive };
       // An edit that never rendered the archive (a set, a note) leaves its rows as read.
-      const ok = editedRows(rows, after, after.archive === texts.archive);
+      const ok = editedRows(form, rows, after, after.archive === texts.archive);
       if ("first" in ok)
         throw new (fmtModule().BacklogError)(
           `the edit holds what the hub's rows don't carry (first at ${ok.first}); nothing was written`,
@@ -439,7 +442,7 @@ function hubWrite(
     } catch (e) {
       // An edit refused on a project not yet live: the rows may be another machine's older
       // import, lacking what only the switch's frozen files hold. Repaired once, edited again.
-      // By name too: a caller's own import of format.ts (a test's) is another class.
+      // By name too: a caller's own import of items.ts (a test's) is another class.
       const refused =
         e instanceof fmtModule().BacklogError ||
         (e as { constructor?: { name?: string } } | null | undefined)?.constructor?.name === "BacklogError";
@@ -480,9 +483,13 @@ function hubWrite(
       );
   }
   if (inboxFile && typeof inboxText === "string" && typeof inboxAfter === "string") {
-    const keys = takenKeys(inboxText, inboxAfter);
+    const keys = takenKeys(form, inboxText, inboxAfter);
     if (keys.size)
-      store.write(inboxFile, (t) => dropKeys(t, keys), typeof message === "function" ? message() : message);
+      store.write(
+        inboxFile,
+        (t) => dropKeys(form, t, keys),
+        typeof message === "function" ? message() : message,
+      );
   }
   return null;
 }

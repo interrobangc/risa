@@ -142,7 +142,7 @@ import type { DispatchState, pathsOf } from "./state.ts";
 import type { FleetDigest } from "./run.ts";
 import type { Watcher } from "./watcher.ts";
 import type { Release } from "../landing/releases.ts";
-import type { Ranks } from "../fleet/fleet-records.ts";
+import type { Ranks } from "../../backlog/door.ts";
 import type { Pick as DispatchPick } from "./dispatch-pick.ts";
 import type { RotationGates } from "./dispatch-context.ts";
 
@@ -581,7 +581,7 @@ function tickOnce(
     } catch (e) {
       homeLines.push(`fleet: ${e instanceof Error ? e.message : String(e)}`);
     }
-  // The ranks (fleet-overlay.ts), only while this machine holds the home: the pick reads
+  // The ranks (scheduling/rank-overlay.ts), only while this machine holds the home: the pick reads
   // the overlay's facts; the digest step still gets the table's own rows (and this pick), with
   // the pick's caps (RISA-2040).
   let pickFacts = facts;

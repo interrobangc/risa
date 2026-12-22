@@ -10,7 +10,7 @@ import { frozenDrift, hashOf } from "../backlog-frozen.ts";
 import { ON_HUB, archiveText, backlogText, snapshotOf, writeBacklog } from "../backlog-home.ts";
 import { toRows } from "../backlog-rows.ts";
 import { moveToHub } from "./backlog-to-hub.ts";
-import * as fmt from "../format.ts";
+import * as fmt from "../items.ts";
 import { storeFor } from "../../loops/store/private-store-write.ts";
 import {
   ITEM,
@@ -37,6 +37,7 @@ import {
   pushNewer,
   useToHubFixture,
 } from "./test-to-hub-fixture.mjs";
+import { FORM } from "../test-form.mjs";
 
 useToHubFixture();
 
@@ -164,7 +165,7 @@ describe("moveToHub", () => {
             pushed = true;
             elsewhere().write(
               BACKLOG_FILE,
-              (t) => fmt.render(fmt.parse(`${t}\n${ITEM(4, "Moles under the lawn")}`)),
+              (t) => fmt.render(FORM, fmt.parse(FORM, `${t}\n${ITEM(4, "Moles under the lawn")}`)),
               "older",
               quiet,
             );
@@ -214,7 +215,9 @@ describe("moveToHub", () => {
       else
         writeBacklog(
           config(),
-          (t) => ({ backlog: fmt.render(fmt.parse(`${t.backlog}\n${ITEM(4, "Moles under the lawn")}`)) }),
+          (t) => ({
+            backlog: fmt.render(FORM, fmt.parse(FORM, `${t.backlog}\n${ITEM(4, "Moles under the lawn")}`)),
+          }),
           "add",
           { env },
         );
@@ -231,7 +234,9 @@ describe("moveToHub", () => {
       expect(move()).toMatchObject({ moved: { items: 2 } });
       writeBacklog(
         config(),
-        (t) => ({ backlog: fmt.render(fmt.parse(`${t.backlog}\n${ITEM(4, "Moles under the lawn")}`)) }),
+        (t) => ({
+          backlog: fmt.render(FORM, fmt.parse(FORM, `${t.backlog}\n${ITEM(4, "Moles under the lawn")}`)),
+        }),
         "add",
         { env: envOf() },
       );
@@ -256,7 +261,7 @@ describe("a write on a moved project whose hub holds an older import", () => {
     expect(() => move({ hub: paused })).toThrow("paused");
     real("backlog.import", {
       project: "sample",
-      ...toRows(texts),
+      ...toRows(FORM, texts),
       snapshot: snapshotOf({ backlog: hashOf(texts.backlog), archive: hashOf(texts.archive) }),
     });
     expect(hubIds()).not.toContain("B-4");
@@ -265,9 +270,9 @@ describe("a write on a moved project whose hub holds an older import", () => {
     writeBacklog(
       config(),
       (t) => {
-        const b = fmt.parse(/** @type {string} */ (t.backlog));
-        fmt.setField(fmt.find(b, id), "owner", "keeper");
-        return { backlog: fmt.render(b) };
+        const b = fmt.parse(FORM, /** @type {string} */ (t.backlog));
+        fmt.setField(FORM, fmt.find(FORM, b, id), "owner", "keeper");
+        return { backlog: fmt.render(FORM, b) };
       },
       "claim",
       { env: envOf(), ...(hub ? { hub } : {}) },

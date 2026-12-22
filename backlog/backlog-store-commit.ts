@@ -2,7 +2,7 @@
 // changed files, amending HEAD when amend.ts says so) or, with `inbox.planning`, one store
 // commit (or the hub's write). Every function takes the run (backlog-context.ts) first.
 import * as amend from "./amend.ts";
-import * as fmt from "./format.ts";
+import * as fmt from "./items.ts";
 import * as inboxFmt from "./inbox/inbox-format.ts";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -11,7 +11,7 @@ import { checkTrunk, guardMoved, noStoreBacklog, onHubNow, read, withLock } from
 import { refreshStatuses } from "./backlog-shared.ts";
 import type { BacklogRun } from "./backlog-context.ts";
 
-type Backlog = import("./format.ts").Backlog;
+type Backlog = import("./items.ts").Backlog;
 
 /** What a write's change may touch beside the backlog. */
 export interface WriteContext {
@@ -217,16 +217,18 @@ export function write<T>(
     const loadArchive = (): Backlog =>
       (archive ??=
         archiveBefore === null
-          ? { preamble: fmt.ARCHIVE_PREAMBLE, items: [] }
-          : fmt.parse(archiveBefore, opts));
+          ? { preamble: fmt.archivePreamble(run.form), items: [] }
+          : fmt.parse(run.form, archiveBefore, opts));
     // Ids that are taken without being items here: archived ones, and inbox tags.
     b.archived =
-      archiveBefore === null ? [] : fmt.parse(archiveBefore, { lenient: true }).items.map((i) => i.id);
+      archiveBefore === null
+        ? []
+        : fmt.parse(run.form, archiveBefore, { lenient: true }).items.map((i) => i.id);
     b.reserved = [
       ...b.archived,
       ...(workingInbox === null
         ? []
-        : inboxFmt.parseInbox(workingInbox).flatMap((e) => (e.id ? [e.id] : []))),
+        : inboxFmt.parseInbox(run.form, workingInbox).flatMap((e) => (e.id ? [e.id] : []))),
     ];
 
     const ctx: WriteContext = { inbox: { text: workingInbox }, archive: loadArchive };
@@ -234,7 +236,7 @@ export function write<T>(
     const refreshed = refreshStatuses(run, b);
 
     /** What to write to disk, and what to commit (they differ only for an inbox edit). */
-    const disk: Record<string, string> = { [REL]: fmt.render(b) };
+    const disk: Record<string, string> = { [REL]: fmt.render(run.form, b) };
     const commit: Record<string, string> = { [REL]: disk[REL] as string };
     if (ctx.inbox.edit) {
       const committed = headText(INBOX_REL);
@@ -246,7 +248,7 @@ export function write<T>(
       commit[INBOX_REL] = workingInbox;
     }
     const archived = archive as Backlog | null;
-    if (archived) disk[ARCHIVE_REL] = commit[ARCHIVE_REL] = fmt.render(archived);
+    if (archived) disk[ARCHIVE_REL] = commit[ARCHIVE_REL] = fmt.render(run.form, archived);
     else if (ctx.commitHandEdits && archiveBefore !== null) commit[ARCHIVE_REL] = archiveBefore;
 
     // Hand edits that go in with this commit: the working copy differed from HEAD.
@@ -335,15 +337,17 @@ function storeWrite<T>(
           // On the hub, reads inside CHANGE see the state it edits.
           if (moved) run.hubTexts = { backlog: texts.backlog, archive: texts.archive };
           if (texts.backlog === null) throw noStoreBacklog(run);
-          const b = fmt.parse(texts.backlog, opts);
+          const b = fmt.parse(run.form, texts.backlog, opts);
           let archive: Backlog | null = null;
           const loadArchive = (): Backlog =>
             (archive ??=
               texts.archive === null
-                ? { preamble: fmt.ARCHIVE_PREAMBLE, items: [] }
-                : fmt.parse(texts.archive, opts));
+                ? { preamble: fmt.archivePreamble(run.form), items: [] }
+                : fmt.parse(run.form, texts.archive, opts));
           b.archived =
-            texts.archive === null ? [] : fmt.parse(texts.archive, { lenient: true }).items.map((i) => i.id);
+            texts.archive === null
+              ? []
+              : fmt.parse(run.form, texts.archive, { lenient: true }).items.map((i) => i.id);
           b.reserved = [...b.archived];
           const ctx: WriteContext = {
             inbox: { text: null },
@@ -354,8 +358,8 @@ function storeWrite<T>(
           last = { result, refreshed: refreshStatuses(run, b), quarantine: ctx.quarantine, b };
           const archived = archive as Backlog | null;
           return {
-            backlog: fmt.render(b),
-            archive: archived ? fmt.render(archived) : null,
+            backlog: fmt.render(run.form, b),
+            archive: archived ? fmt.render(run.form, archived) : null,
             inbox: (ctx.storeInbox as { text: string | null }).text,
           };
         },

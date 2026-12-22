@@ -5,10 +5,10 @@
 // the switch's hashes, then byte for byte) and confirms again.
 //
 // Loaded by backlog-home.ts as it loads, so it imports no module with a top-level await
-// (private-store-write.ts, config.ts) and loads backlog-rows.ts (whose format.ts reads the
-// project's config as it loads) only on first use.
+// (private-store-write.ts, config.ts) and loads backlog-rows.ts only on first use.
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
+import type { Form } from "./form.ts";
 import type { Rows, Texts } from "./backlog-rows.ts";
 
 const require = createRequire(import.meta.url);
@@ -82,6 +82,7 @@ function firstDiffering(copied: Rows, back: Rows) {
  * Returns null when already live.
  */
 export function importChecked(
+  form: Form,
   call: Hub,
   project: string,
   texts: Texts,
@@ -89,7 +90,7 @@ export function importChecked(
   liveOk = false,
 ): { items: number; archived: number; topics: number } | null {
   const { toRows, toTexts } = rowsModule();
-  const copied = toRows(texts);
+  const copied = toRows(form, texts);
   const r = call("backlog.import", { project, ...copied, ...(snapshot ? { snapshot } : {}) });
   if (r?.live) {
     if (liveOk) return null;
@@ -98,7 +99,7 @@ export function importChecked(
   const read = call("backlog.read", { project, archived: true });
   if (!read) throw new MoveRefused(`the hub holds no backlog for ${project} after the import`);
   const back = rowsOf(read);
-  const out = toTexts(back);
+  const out = toTexts(form, back);
   if (out.backlog !== texts.backlog || out.archive !== texts.archive)
     throw new MoveRefused(
       `the hub's copy differs from the store's files (first at ${firstDiffering(copied, back)}); nothing is live`,
@@ -116,6 +117,7 @@ export function importChecked(
  * switch's) again, checked, and confirms again.
  */
 export function confirmMove(
+  form: Form,
   call: Hub,
   project: string,
   snapshot: string | undefined,
@@ -134,6 +136,6 @@ export function confirmMove(
       throw new MoveRefused(
         `the hub's rows for ${project} aren't the switch's and the frozen files changed since the move: apply them by hand, then risa backlog to-hub --refreeze`,
       );
-    importChecked(call, project, texts as Texts, snapshot, true);
+    importChecked(form, call, project, texts as Texts, snapshot, true);
   }
 }

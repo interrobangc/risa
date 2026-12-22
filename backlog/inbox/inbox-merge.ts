@@ -20,10 +20,12 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { IDS } from "../format.ts";
+import { commandName, loadConfigOrExit } from "../../loops/config/config.ts";
+import { formOf } from "../form.ts";
+import type { Form } from "../form.ts";
 import { parseInbox } from "./inbox-format.ts";
 
-const TAG = new RegExp(`\\s\\(${IDS.lookupPattern}\\)\\s*$`);
+const tagRe = ({ ids }: Form) => new RegExp(`\\s\\(${ids.lookupPattern}\\)\\s*$`);
 /** A reworded bullet shares at least this share of its words, and two of them. */
 const REWORD_OVERLAP = 0.5;
 
@@ -45,7 +47,7 @@ type Entry = {
 
 const fold = (s: string) => s.replace(/\s+/g, " ").trim();
 
-function parse(text: string) {
+function parse(form: Form, text: string) {
   const lines = text.split("\n");
   const headingAt: string[] = [];
   let heading = "";
@@ -55,7 +57,8 @@ function parse(text: string) {
     if (!fence && /^## /.test(line)) heading = line.trim();
     headingAt[i] = heading;
   });
-  const entries = parseInbox(text).map((e): Entry => {
+  const tag = tagRe(form);
+  const entries = parseInbox(form, text).map((e): Entry => {
     let last = e.line;
     for (let i = e.line + 1; i < lines.length; i++) {
       if (/^\s+\S/.test(lines[i])) last = i;
@@ -66,7 +69,7 @@ function parse(text: string) {
       end: last + 1,
       key: fold(e.text),
       tag: e.id,
-      bullet: lines[e.line].replace(TAG, "").trimEnd(),
+      bullet: lines[e.line].replace(tag, "").trimEnd(),
       details: lines.slice(e.line + 1, last + 1),
       heading: headingAt[e.line],
     };
@@ -276,11 +279,16 @@ function layOut(doc: ReturnType<typeof parse>, merged: Merged[]): string {
  * Merge three copies of the inbox. Never fails, never writes conflict markers.
  * @param base the common ancestor
  */
-export function mergeInbox(base: string, ours: string, theirs: string): { text: string; notes: string[] } {
+export function mergeInbox(
+  form: Form,
+  base: string,
+  ours: string,
+  theirs: string,
+): { text: string; notes: string[] } {
   const [b, o, t] = [base, ours, theirs].map((s) => s.replace(/\r\n/g, "\n"));
   if (o === t || t === b) return { text: o, notes: [] };
   if (o === b) return { text: t, notes: [] };
-  const [bd, od, td] = [b, o, t].map(parse);
+  const [bd, od, td] = [b, o, t].map((s) => parse(form, s));
   const inOurs = follow(bd.entries, od.entries);
   const inTheirs = follow(bd.entries, td.entries);
   const notes: string[] = [];
@@ -306,6 +314,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     process.exit(2);
   }
   const { text, notes } = mergeInbox(
+    formOf(loadConfigOrExit(commandName("backlog")).config),
     readFileSync(basePath, "utf8"),
     readFileSync(oursPath, "utf8"),
     readFileSync(theirsPath, "utf8"),

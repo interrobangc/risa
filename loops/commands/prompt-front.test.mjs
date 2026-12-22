@@ -6,6 +6,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { makeRepo } from "../sample-project/repo.mjs";
+import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
@@ -15,6 +16,7 @@ beforeAll(() => {
   root = tempDir("prompt-front-");
   main = join(root, "main");
   makeRepo(main);
+  copyBacklog(main); // as an install has it: the fleet's command reads the ranks through its door
 });
 afterAll(() => removeTemp(root));
 
