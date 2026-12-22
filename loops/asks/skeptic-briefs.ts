@@ -1,7 +1,7 @@
 // The skeptics' briefs: each part's words in words.md, filled in here
 // with what code works out (the rules, the evidence, the card, the slices). Apart from the
 // records (skeptics.ts). asks/skeptic.ts is the command line.
-import { liveHot, toolCmd } from "../config/config.ts";
+import { liveHot, loadConfig, toolCmd } from "../config/config.ts";
 import { sectionOf } from "../shared/headings.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { planKind, sliceFields, sliceRows, sliceSections } from "../prompts/slice-fields.ts";
@@ -44,6 +44,12 @@ type CodeInput = {
   goals?: string[];
   earlierGoals?: Goal[];
 };
+
+/** The backlog ids TEXTS name. */
+export async function idsIn(...texts: string[]): Promise<string[]> {
+  const { subjectIds } = await import("../../backlog/door.ts");
+  return texts.flatMap((t) => subjectIds(loadConfig().config, t));
+}
 
 /** A backlog item a part or a hotfix names: its text as `backlog show` prints it, or why it can't be read. */
 export type ItemText = { id: string } & ({ text: string } | { why: string });

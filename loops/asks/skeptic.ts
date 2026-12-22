@@ -88,7 +88,7 @@ import {
   readRules,
   recordVerdict,
 } from "./skeptics.ts";
-import { briefParts, codeParts, codeSlices, joinParts, planChecklist } from "./skeptic-briefs.ts";
+import { briefParts, codeParts, codeSlices, idsIn, joinParts, planChecklist } from "./skeptic-briefs.ts";
 import { formatMove, moveSkeptics } from "./skeptic-move.ts";
 import { runSkeptic } from "./skeptic-run.ts";
 import type { ItemText } from "./skeptic-briefs.ts";
@@ -417,12 +417,6 @@ async function hotfixAim(topic: string, tip: string, trunk: string) {
     items: itemTexts(await idsIn(item, own("%s"))),
     messages: own("%B").trim(),
   };
-}
-
-/** The backlog ids TEXTS name. */
-async function idsIn(...texts: string[]): Promise<string[]> {
-  const { subjectIds } = await import("../../backlog/door.ts");
-  return texts.flatMap((t) => subjectIds(loadConfig().config, t));
 }
 
 /** Each of IDS once, as `backlog show` prints it now, or why it can't be read. */
