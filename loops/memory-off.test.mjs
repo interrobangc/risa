@@ -1,6 +1,6 @@
 // Auto memory off at launch (RISA-1957): a project that retired its memory (the marker in
 // its store folder, backlog/memory-retired.ts) gets `autoMemoryEnabled: false` in the
-// settings each seam hands its claude: session.sh's (host.ts sessionLines) and a headless
+// settings each seam hands its claude: session.sh's (session-settings.ts sessionLines) and a headless
 // launch's settings file (headless.ts). A temp bare repo is the store, a fixture project
 // with one worktree and one in the `.risa/config.json` form are the projects, and a stub
 // claude records its arguments. Nothing reads ~/.claude, ~/.risa or a real store.
@@ -9,13 +9,8 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { BRANCH } from "./store/private-store-read.ts";
 import { storeFor } from "./store/private-store-write.ts";
-import {
-  acceptingInbox,
-  memoryOff,
-  memoryOffSettings,
-  sessionLines,
-  sessionSettings,
-} from "./config/host.ts";
+import { acceptingInbox, memoryOff, memoryOffSettings } from "./config/host.ts";
+import { sessionLines, sessionSettings } from "./sessions/session-settings.ts";
 import { writeRecord } from "./sessions/sessions.ts";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { standIn } from "./test-support/stand-in.ts";
@@ -28,7 +23,7 @@ vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 /** MS as whole seconds, scaled for the load now: a child's limit or a script's wait knob. */
 const scaledSecs = (/** @type {number} */ ms) => Math.ceil(scaledWait(ms) / 1000);
 
-const HOST = new URL("./config/host.ts", import.meta.url).pathname;
+const START = new URL("./sessions/session-settings.ts", import.meta.url).pathname;
 const HEADLESS = new URL("./sessions/headless.ts", import.meta.url).pathname;
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",
@@ -127,10 +122,11 @@ const calls = () => {
     return [];
   }
 };
-/** A launch's env: the stub's pid, and a wait for its row (it ends as the row shows) that follows the load. */
+/** A launch's env: the stub's pid, a config for its roles (the reader finds its project's by folder), and a wait for its row (it ends as the row shows) that follows the load. */
 const launchEnv = () => ({
   ...seamEnv(),
   STUB_PID: String(bg.pid),
+  RISA_CONFIG: FIXTURE_CONFIG,
   RISA_HEADLESS_WAIT: String(rowSecs),
 });
 /** A headless launch of KIND run from CWD: the settings file it wrote, parsed. */
@@ -232,7 +228,7 @@ describe("the tab seam: session.sh's settings line", () => {
   it("the CLI prints the key from the main checkout and from a worktree's folder; without a marker, the line it printed before", () => {
     fetchHere();
     const cli = (/** @type {string} */ cwd) =>
-      sh(process.execPath, [HOST, "claude-session", "backlog", project, "backlog", cwd], {
+      sh(process.execPath, [START, "backlog", project, "backlog", cwd], {
         cwd,
         env: seamEnv(),
       });
@@ -253,10 +249,10 @@ describe("the tab seam: session.sh's settings line", () => {
   it("pure: the key only when off, merged over the settings", () => {
     expect(memoryOffSettings(true)).toEqual({ autoMemoryEnabled: false });
     expect(memoryOffSettings(false)).toBeNull();
-    expect(JSON.parse(sessionSettings("hotfix", env, null, { memoryOff: true }))).toEqual(
+    expect(JSON.parse(sessionSettings("hotfix", env, { memoryOff: true }))).toEqual(
       acceptingInbox({ autoMemoryEnabled: false }),
     );
-    expect(JSON.parse(sessionSettings("hotfix", env, null))).toEqual(acceptingInbox({}));
+    expect(JSON.parse(sessionSettings("hotfix", env))).toEqual(acceptingInbox({}));
   });
 });
 
@@ -392,19 +388,15 @@ describe("either config form, and the reader's failures", () => {
     fetchHere();
     const tool = join(root, "tool");
     copyLoops(tool, {
-      roots: ["loops/config/host.ts", "loops/config/config.ts", "loops/config/machine.ts"],
+      roots: ["loops/sessions/session-settings.ts", "loops/config/config.ts", "loops/config/machine.ts"],
       extra: ["context-settings.json", "inbox-settings.json"],
     });
     // The copy brings the backlog's door, which the asks load on a call: this layer has none.
     rmSync(join(tool, "backlog"), { recursive: true, force: true });
-    const out = sh(
-      process.execPath,
-      [join(tool, "loops/config/host.ts"), "claude-session", "backlog", project],
-      {
-        cwd: project,
-        env: seamEnv(),
-      },
-    );
+    const out = sh(process.execPath, [join(tool, "loops/sessions/session-settings.ts"), "backlog", project], {
+      cwd: project,
+      env: seamEnv(),
+    });
     expect(out.split("\n")[1]).not.toContain("autoMemoryEnabled");
     expect(out.split("\n")[1]).toContain("disableClaudeAiConnectors");
   });

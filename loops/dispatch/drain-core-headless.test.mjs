@@ -1,12 +1,12 @@
 // The drain on headless sessions and side agents (drain-core.ts limitActions and swapActions,
 // resume-decision.ts resumeDecision), pure: a headless slice or a side agent (headless or in a tab)
 // has no managed record, yet the usage kill ends it and the swap holds a slice; the resume
-// only clears a slice's mark. And a tab side's settings (host.ts sessionSettings) carry the
+// only clears a slice's mark. And a tab side's settings (session-settings.ts) carry the
 // context watch. Every session and reading here is made up.
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { END_WAIT_MS, LIMITED_ERROR, SWAP_ERROR, limitActions, swapActions } from "./drain-core.ts";
-import { sessionSettings } from "../config/host.ts";
+import { sessionSettings } from "../sessions/session-settings.ts";
 import { resumeDecision } from "./resume-decision.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
@@ -206,7 +206,7 @@ describe("a tab side session's settings", () => {
     const dir = testTempDir("risa-side-settings-");
     // An empty config folder and no project config: nothing of this checkout's own.
     const env = { CLAUDE_CONFIG_DIR: dir, RISA_CONFIG: join(dir, "risa.json"), HOME: dir };
-    const settings = JSON.parse(sessionSettings("side", env, "side-main-y"));
+    const settings = JSON.parse(sessionSettings("side", env));
     const commands = (/** @type {string} */ event) =>
       (settings.hooks[event] ?? []).flatMap((/** @type {any} */ m) => m.hooks.map((h) => h.command));
     for (const event of ["PreToolUse", "PostToolUse"])

@@ -49,6 +49,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { readRecord } from "./sessions.ts";
+import { readName, topicOfName } from "../roles/door.ts";
 
 /** How many non-blank lines isFinal reads for the hand-off line (RISA-2464). */
 const HEADER_LINES = 5;
@@ -123,9 +124,12 @@ export function readHandoff(mainDir: string, topic: string, n: number | string):
 
 /** The topic and number of a slice record NAME (`slice-<topic>-<n>`), or null. Pure. */
 export function sliceOfName(name: string, record: any = null) {
-  const m = /^slice-(.+)-(\d+)$/.exec(name);
-  if (!m) return null;
-  return { topic: typeof record?.topic === "string" && record.topic ? record.topic : m[1], n: Number(m[2]) };
+  const slice = readName(name);
+  if (slice?.kind !== "slice") return null;
+  return {
+    topic: typeof record?.topic === "string" && record.topic ? record.topic : slice.topic,
+    n: slice.n as number,
+  };
 }
 
 /** The text of a transcript entry's content: a string, or its text blocks joined. Pure. */
@@ -347,8 +351,7 @@ export function runSubagentHandoff(
 ) {
   if (!input || typeof input !== "object" || input.hook_event_name !== "SubagentStop") return null;
   if (!record || record.kind !== "prd") return null;
-  const topic =
-    typeof record.topic === "string" && record.topic ? record.topic : /^prd-(.+)$/.exec(name)?.[1];
+  const topic = typeof record.topic === "string" && record.topic ? record.topic : topicOfName(name, "prd");
   const agent = typeof input.agent_id === "string" ? input.agent_id.replace(/^agent-/, "") : "";
   if (!topic || !/^[\w-]+$/.test(agent)) return null;
   const transcript =

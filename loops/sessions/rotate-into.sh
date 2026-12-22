@@ -98,7 +98,20 @@ wait_secs=${RISA_ROTATE_WAIT:-20}
 
 usage="usage: rotate-into.sh prd-<topic>|plan-<topic>|backlog[-<name>]|inbox|slice-<topic>-<n> <old pid> [--reason <text>] [--brief <file> | --no-brief] [--captain <C>] [--waiter <pid>]"
 name=${1:-} old=${2:-}
-[[ ($name == prd-?* || $name == plan-?* || $name == backlog || $name == backlog-?* || $name == inbox || $name =~ ^slice-[a-z0-9][a-z0-9-]*-[0-9]+$) && $old =~ ^[0-9]+$ ]] || die "$usage"
+[[ $name =~ ^[a-z0-9][A-Za-z0-9._-]*$ && $old =~ ^[0-9]+$ ]] || die "$usage"
+# What the name says (kind, topic, slice_n, and hands_off, empty for a kind that never rotates:
+# agent roles' word), its record, its live pid, run-through, the brief's check and the successor's
+# model, read in one node start (sessions/rotate-facts.ts, RISA-3719): rec_found, rec_<field>,
+# live_pid, plan_auto, brief_why, model. A node start per field cost a rotation seconds. Read ahead
+# with the configs (its start) for this repo and sessions folder: no second start.
+if [[ -n $ahead_facts && $ahead_facts_at == "$main"$'\n'"$RISA_SESSIONS_DIR" ]]; then
+  facts=$ahead_facts
+else
+  facts=$(node "$bin/sessions/rotate-facts.ts" facts "$main" "$loops" "$@") || facts=""
+fi
+kind="" topic="" slice_n="" hands_off=""
+eval "$facts"
+[[ -z $facts || -n $hands_off ]] || die "$usage"
 shift 2
 # A refusal before step 1 is also left where `rotate --self` reads it (sessions/rotate.ts refusalFile):
 # it runs detached, so no one sees this shell's last line (RISA-1082).
@@ -120,46 +133,30 @@ while (($#)); do
   esac
   shift
 done
+[[ -n $facts ]] || die "rotate-into: couldn't read $name's record; nothing was ended"
 [[ -z $waiter || $waiter =~ ^[0-9]+$ ]] || die "rotate-into: --waiter takes a pid ($waiter)"
 [[ -z $brief || -z $no_brief ]] || die "rotate-into: --brief or --no-brief, not both"
 [[ -z $captain || $name == backlog ]] || die "rotate-into: --captain is for the main backlog session, not $name"
 [[ -z $captain || $captain =~ ^[A-Za-z]+$ ]] || die "rotate-into: --captain takes a captain's name ($captain)"
-kind=backlog topic="" dir=$main slice_n=""
-[[ $name != inbox ]] || kind=inbox
-if [[ $name == slice-* ]]; then
-  kind=slice slice_n=${name##*-} topic=${name#slice-}
-  topic=${topic%-*} dir=$loops/$topic-$slice_n
+dir=$main
+if [[ $hands_off == branch ]]; then
+  dir=$loops/$topic-$slice_n
   [[ -z $no_brief ]] || die "rotate-into: --no-brief is for a backlog session"
   [[ -d $dir ]] || die "rotate-into: no worktree $topic-$slice_n in $loops; nothing was ended"
-elif [[ $kind == inbox ]]; then
+elif [[ $hands_off == line ]]; then
   [[ -z $brief && -z $no_brief ]] || die "rotate-into: the inbox session hands off with no brief"
-elif [[ $name == plan-* ]]; then
-  kind=plan topic=${name#plan-} dir=$loops/$name
+elif [[ $hands_off == plan ]]; then
+  dir=$loops/$name
   [[ -z $no_brief ]] || die "rotate-into: --no-brief is for a backlog session"
   [[ -d $dir ]] || die "rotate-into: no worktree $name in $loops; nothing was ended"
-elif [[ $name == prd-* ]]; then
-  kind=prd topic=${name#prd-} dir=$loops/${name#prd-}
+elif [[ $hands_off == status ]]; then
+  dir=$loops/$topic
   [[ -z $brief && -z $no_brief ]] || die "rotate-into: an orchestrator hands over through _Status_, not a brief"
   [[ -d $dir ]] || die "rotate-into: no worktree $topic in $loops"
 fi
 
 sessions() { node "$bin/sessions/sessions.ts" "$@"; }
 
-# The record, its live pid, run-through, the brief's check and the successor's model, read in one
-# node start (sessions/rotate-facts.ts, RISA-3719): rec_found, rec_<field>, live_pid, plan_auto,
-# brief_why, model. A node start per field cost a rotation seconds.
-facts_args=("$name" "$old" "$kind")
-[[ $kind != prd ]] || facts_args+=(--plan "$dir/plans/$topic-plan.md")
-[[ -z $brief ]] || facts_args+=(--brief "$brief")
-[[ $kind != plan ]] || facts_args+=(--planner "$topic" "$main")
-# Read ahead with the configs (rotate-facts.ts start) for this repo and sessions folder: no second start.
-if [[ -n $ahead_facts && $ahead_facts_at == "$main"$'\n'"$RISA_SESSIONS_DIR" ]]; then
-  facts=$ahead_facts
-else
-  facts=$(node "$bin/sessions/rotate-facts.ts" facts "${facts_args[@]}") ||
-    die "rotate-into: couldn't read $name's record; nothing was ended"
-fi
-eval "$facts"
 auto=""
 [[ $rec_auto == true || -n $plan_auto ]] && auto=1
 # A Codex orchestrator or planner: on Codex.

@@ -9,7 +9,7 @@
 //       starts the job (session side-<id>, model: --model, else the
 //       role's as a job (roles/table.ts; --planner implies planner)) and prints its id. The machine
 //       config's `headless` has no say: every kind is a background session. `--role` (one of
-//       machine.ts AGENT_ROLES; `--planner` implies `planner`) is kept with the job: the
+//       loops/roles/names.json's `agents`; `--planner` implies `planner`) is kept with the job: the
 //       machine config's `agents` entry for it picks the CLI and model (agent-cli.ts
 //       agentFor), the entry's model winning over --model; with no entry, or no role,
 //       the job runs on Claude as described here.
@@ -45,7 +45,8 @@ import { dirname, join } from "node:path";
 import { setImmediate } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { CLAUDE } from "../config/host.ts";
-import { AGENT_ROLES, loadMachineConfig } from "../config/machine.ts";
+import { loadMachineConfig } from "../config/machine.ts";
+import { namesOf } from "../config/names.ts";
 import type { Machine } from "../config/machine.ts";
 import { JobRefusal, jobFolder, startJob } from "../jobs/door.ts";
 import type { Jobs } from "../jobs/door.ts";
@@ -247,7 +248,7 @@ export function parseAgentArgs(args: string[]): {
         throw new JobRefusal(`--planner takes card or prd, not ${planner}; ${AGENT_USAGE}`);
     } else if (args[i] === "--role" && i + 1 < args.length) {
       role = args[++i];
-      const roles = AGENT_ROLES as readonly string[];
+      const roles = namesOf("agents");
       if (!roles.includes(role))
         throw new JobRefusal(`--role takes one of ${roles.join(", ")}, not ${role}; ${AGENT_USAGE}`);
     } else if (args[i] === "--then" && i + 1 < args.length) then = args[++i];

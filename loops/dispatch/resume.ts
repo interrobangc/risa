@@ -46,6 +46,7 @@ import type { LandIdleAction } from "../landing/land-idle.ts";
 import type { Release } from "../landing/releases.ts";
 import type { ResumeDecision, ResumeJournal } from "./resume-decision.ts";
 import type { Journal } from "../landing/journal-store.ts";
+import { kindOfName, topicOfName } from "../roles/door.ts";
 
 // ---- the pin bump ---------------------------------------------------------------
 
@@ -62,7 +63,7 @@ export const hubPinMarks: PinMarks = {
 };
 
 /** A pin bump's hotfix session and worktree (`hotfix-pin-v0-2-0`, pinName's form). */
-const PIN_HOTFIX = /^hotfix-pin-v\d/;
+const pinHotfix = (name: string) => /^pin-v\d/.test(topicOfName(name, "hotfix") ?? "");
 
 /** Why the tick's gates hold the pin bump, or null: the urgent hotfix's, less the lane cap. */
 function pinHeldWhy(facts: ReturnType<typeof gather>["facts"]): string | null {
@@ -80,10 +81,10 @@ function pinHeldWhy(facts: ReturnType<typeof gather>["facts"]): string | null {
  * leftover worktree doesn't: its opening reuses it.
  */
 function pinRunningWhy(facts: ReturnType<typeof gather>["facts"], name: string, trunk: string) {
-  const live = facts.sessions.find((s) => PIN_HOTFIX.test(s.name) && (s.live || s.unknown));
+  const live = facts.sessions.find((s) => pinHotfix(s.name) && (s.live || s.unknown));
   if (live) return `${live.name} is live`;
   for (const w of facts.worktrees) {
-    if (!PIN_HOTFIX.test(w.name) || w.name === `hotfix-${name}`) continue;
+    if (!pinHotfix(w.name) || w.name === `hotfix-${name}`) continue;
     const changes = run("git", ["-C", w.dir, "status", "--porcelain"]);
     const ahead = run("git", ["-C", w.dir, "rev-list", "--count", `${trunk}..HEAD`]);
     if (!changes.ok || !ahead.ok)
@@ -563,7 +564,7 @@ export function finishStep(
     ...new Set([
       ...rows.map((r) => r.topic),
       ...[...worktreeOf.keys()].sort(),
-      ...[...slots].filter((n) => n && !n.startsWith("plan-") && !n.includes("/")).sort(),
+      ...[...slots].filter((n) => n && kindOfName(n) !== "plan" && !n.includes("/")).sort(),
     ]),
   ].filter((t) => !standing.has(t) && (worktreeOf.has(t) || slots.has(t) || open(t)));
   const reported = readState(p.state).finish?.reported ?? [];

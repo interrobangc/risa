@@ -1,7 +1,7 @@
 // The model of a topic's orchestrator (fix-lander, PRD _The orchestrator's model_, RISA-1884):
 // one pure answer for both places that open one (the dispatcher's start and its reopen).
 //
-//   orchestratorModel({ row, config, machine, record }) -> string
+//   orchestratorModel({ when, row, config, machine, record }) -> string
 //
 // In this order: a session record with `landerBack` set (a wave handed back, set by the
 // lander's tick, cleared by `risa lander start`) gives the usual one, whatever the row and the keys
@@ -30,11 +30,14 @@ function flagged(row: unknown): boolean {
 }
 
 export function orchestratorModel({
+  when,
   row,
   config,
   machine,
   record,
 }: {
+  /** Whether it is started, or opened again. */
+  when: "open" | "reopen";
   row?: unknown;
   config?: unknown;
   machine?: import("../config/machine.ts").Machine | null;
@@ -49,5 +52,5 @@ export function orchestratorModel({
           configured: nameOr(lander?.model) ?? nameOr(landerModelOf(machine)),
           recorded: { provider: CLAUDE, model: nameOr(record?.model) },
         };
-  return describe("prd", { when: "reopen", ...facts }).model.claude ?? "";
+  return describe("prd", { when, ...facts }).model.claude ?? "";
 }

@@ -17,18 +17,38 @@ const machine = (/** @type {string} */ landerModel) => ({ repos: [], path: "", s
 describe("orchestratorModel", () => {
   it("on a flagged row: the project's key, else the machine's, else opus; over the record's model", () => {
     const record = { model: "opus" };
-    expect(orchestratorModel({ row: FLAGGED, config: project("sonnet"), machine: null, record })).toBe(
-      "sonnet",
-    );
     expect(
-      orchestratorModel({ row: FLAGGED, config: project("sonnet"), machine: machine("haiku"), record }),
+      orchestratorModel({ when: "reopen", row: FLAGGED, config: project("sonnet"), machine: null, record }),
     ).toBe("sonnet");
-    expect(orchestratorModel({ row: FLAGGED, config: {}, machine: machine("haiku"), record })).toBe("haiku");
-    expect(orchestratorModel({ row: FLAGGED, config: {}, machine: null, record: { model: "sonnet" } })).toBe(
-      "opus",
-    );
     expect(
-      orchestratorModel({ row: { lander: true }, config: project("sonnet"), machine: null, record: null }),
+      orchestratorModel({
+        when: "reopen",
+        row: FLAGGED,
+        config: project("sonnet"),
+        machine: machine("haiku"),
+        record,
+      }),
+    ).toBe("sonnet");
+    expect(
+      orchestratorModel({ when: "reopen", row: FLAGGED, config: {}, machine: machine("haiku"), record }),
+    ).toBe("haiku");
+    expect(
+      orchestratorModel({
+        when: "reopen",
+        row: FLAGGED,
+        config: {},
+        machine: null,
+        record: { model: "sonnet" },
+      }),
+    ).toBe("opus");
+    expect(
+      orchestratorModel({
+        when: "reopen",
+        row: { lander: true },
+        config: project("sonnet"),
+        machine: null,
+        record: null,
+      }),
     ).toBe("sonnet");
   });
 
@@ -40,11 +60,18 @@ describe("orchestratorModel", () => {
         [{}, machine("sonnet")],
         [project("sonnet"), machine("haiku")],
       ])
-        expect(orchestratorModel({ row, config, machine: /** @type {any} */ (mach), record: back })).toBe(
-          "opus",
-        );
+        expect(
+          orchestratorModel({
+            when: "reopen",
+            row,
+            config,
+            machine: /** @type {any} */ (mach),
+            record: back,
+          }),
+        ).toBe("opus");
     expect(
       orchestratorModel({
+        when: "reopen",
         row: FLAGGED,
         config: project("sonnet"),
         machine: null,
@@ -57,6 +84,7 @@ describe("orchestratorModel", () => {
     for (const row of [PLAIN, null]) {
       expect(
         orchestratorModel({
+          when: "reopen",
           row,
           config: project("sonnet"),
           machine: machine("haiku"),
@@ -64,12 +92,24 @@ describe("orchestratorModel", () => {
         }),
       ).toBe("fable");
       expect(
-        orchestratorModel({ row, config: project("sonnet"), machine: machine("haiku"), record: null }),
+        orchestratorModel({
+          when: "reopen",
+          row,
+          config: project("sonnet"),
+          machine: machine("haiku"),
+          record: null,
+        }),
       ).toBe("opus");
     }
-    expect(orchestratorModel({ row: FLAGGED, config: null, machine: null, record: { model: "fable" } })).toBe(
-      "opus",
-    );
+    expect(
+      orchestratorModel({
+        when: "reopen",
+        row: FLAGGED,
+        config: null,
+        machine: null,
+        record: { model: "fable" },
+      }),
+    ).toBe("opus");
   });
 });
 

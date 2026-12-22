@@ -9,6 +9,7 @@ import { LOOPS_DIR, hereName, nodeDir, nodeVersion, topicOf, wantedNode } from "
 import type { Env, Here } from "./here.ts";
 import { getValue } from "../config/config.ts";
 import { onPath } from "../config/host.ts";
+import { topicOfName } from "../roles/door.ts";
 
 /** Writes TEXT whole to descriptor FD; false when the reader has gone (a closed pipe). */
 export function put(fd: number, text: string): boolean {
@@ -77,7 +78,8 @@ export function startScript(start: Start, file: string, args: string[], env: Env
 export function hereArgs(h: Here): string[] {
   const name = hereName(h.dir, h.loops, h.top);
   if (!name) return [];
-  if (name.startsWith("plan-")) return ["--here-topic", name.slice("plan-".length), "--here-session", name];
+  const plan = topicOfName(name, "plan");
+  if (plan) return ["--here-topic", plan, "--here-session", name];
   const topic = topicOf(name, h.loops, h.prefixes);
   return ["--here-topic", topic, "--here-session", `prd-${topic}`];
 }

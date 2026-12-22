@@ -49,6 +49,7 @@ import { endSession, nowOf, runLimit } from "./run.ts";
 import type { UrgentItem } from "./urgent-hotfix.ts";
 import type { PickSession } from "./dispatch-pick.ts";
 import type { Drain } from "./drain-core.ts";
+import { kindOfName } from "../roles/door.ts";
 
 /** A tick's scope for the landed guard's trunk facts (landed.ts withTickMemo, RISA-3585). */
 export { withTickMemo };
@@ -242,7 +243,7 @@ export function parseWorktrees(
     else if (dirname(dir) !== loops) continue;
     else if (l.startsWith("branch "))
       out.push({ name: basename(dir), branch: l.slice(7).replace(/^refs\/heads\//, ""), dir });
-    else if (l === "detached" && basename(dir).startsWith("plan-"))
+    else if (l === "detached" && kindOfName(basename(dir)) === "plan")
       out.push({ name: basename(dir), branch: "", dir, detached: true });
   }
   return out;

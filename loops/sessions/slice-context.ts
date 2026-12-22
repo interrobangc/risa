@@ -18,6 +18,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import {
+  LOOP_HARD as HARD,
+  LOOP_SOFT as SOFT,
   contextDirOf,
   hookDecision,
   inboxEvent,
@@ -34,10 +36,6 @@ import { reportGoneCompanion } from "./companion-gone.ts";
 import { readRecord, type SessionRecord } from "./sessions.ts";
 import { toolCmd } from "../config/config.ts";
 import { hookStartWatch } from "../asks/watch-start.ts";
-
-// hookDecision's loop limits (context.ts LOOP_SOFT, LOOP_HARD), for the reminder's words.
-const SOFT = 175_000;
-const HARD = 300_000;
 
 /** The headless slice's reminder for SIZE: past hard, rotate now; else judge at the next boundary. Pure. */
 export function sliceReminder(size: number) {

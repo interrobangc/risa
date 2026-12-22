@@ -19,6 +19,7 @@ import { loadConfig, toolCmd } from "../config/config.ts";
 import { mainCheckout } from "../shared/checkout.ts";
 import { callerSession } from "./caller-session.ts";
 import { isSessionName, readRecord, sessionsDirOf } from "./sessions.ts";
+import { topicOfName } from "../roles/door.ts";
 
 const RISA = join(dirname(fileURLToPath(import.meta.url)), "../..", "bin", "risa");
 /** The most it prints, the closing lines aside. */
@@ -71,7 +72,7 @@ export function readsOf(facts: {
   }
   if (kind === "hotfix") return { reads: [messages, jobs, ["doc", "hotfix"], ...standing] };
   if (kind === "plan") {
-    const row = ["backlog", "prd", "show", session.replace(/^plan-/, "")];
+    const row = ["backlog", "prd", "show", topicOfName(session, "plan") ?? session];
     // `backlog show` prints one item.
     const shown = items.map((id) => ["backlog", "show", id]);
     return { reads: [messages, jobs, row, ["doc", "planner"], ...standing, ...shown] };
@@ -150,7 +151,7 @@ export async function sessionStart(env = process.env, cwd = process.cwd()): Prom
       "backlog",
       "list",
       "--prd",
-      String(session).replace(/^plan-/, ""),
+      topicOfName(String(session), "plan") ?? String(session),
       "--json",
     ]);
     if (listed.failed) unread = `the topic's items can't be listed: ${listed.failed}`;
