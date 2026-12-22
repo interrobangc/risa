@@ -64,6 +64,12 @@ export const HERE = dirname(dirname(fileURLToPath(import.meta.url)));
 /** The watchdog's job (launchd's label, systemd's unit name), from the project's name (config.ts's sharedNames). */
 export const LABEL = sharedNames().launchdLabel;
 export const INTERVAL_SECS = 300;
+/**
+ * The launchd ProcessType of both units (RISA-4891). Every process a unit starts inherits its
+ * priority, detached ones included (the claude daemon, its sessions, the jobs), and nothing lifts
+ * it later: Background held them all at priority 4, several times slower on a busy machine.
+ */
+export const PROCESS_TYPE = "Standard";
 /** The host's kind of job. */
 export type Kind = "launchd" | "systemd";
 /** A job's options: tool is the loops/ folder of the release whose bin/risa it runs. */
@@ -110,7 +116,7 @@ export function plist({ main, path, label = LABEL, tool = HERE }: JobOpts): stri
   <key>LimitLoadToSessionType</key>
   ${s("Aqua")}
   <key>ProcessType</key>
-  ${s("Background")}
+  ${s(PROCESS_TYPE)}
   <key>StandardOutPath</key>
   ${s(log)}
   <key>StandardErrorPath</key>

@@ -8,7 +8,17 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { dirname, join } from "node:path";
 import { sharedNames } from "../config/config.ts";
 import { serviceHost } from "../config/host.ts";
-import { HERE, execWord, risaBin, unitText, unitWord, watchdogJobPath, xml, type Kind } from "./autostart.ts";
+import {
+  HERE,
+  PROCESS_TYPE,
+  execWord,
+  risaBin,
+  unitText,
+  unitWord,
+  watchdogJobPath,
+  xml,
+  type Kind,
+} from "./autostart.ts";
 
 /** The dispatcher's job (launchd's label, systemd's unit name). */
 export const label = (): string => sharedNames().dispatcherLabel;
@@ -54,7 +64,7 @@ export function render(kind: Kind, { main, path, tool = HERE, every }: UnitOpts,
   <key>LimitLoadToSessionType</key>
   ${s("Aqua")}
   <key>ProcessType</key>
-  ${s("Background")}
+  ${s(PROCESS_TYPE)}
   <key>StandardOutPath</key>
   ${s(log)}
   <key>StandardErrorPath</key>
