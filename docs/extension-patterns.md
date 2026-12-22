@@ -5,7 +5,7 @@ The six ways a project customises Risa, settled with the user on 2026-12-21. Eac
 | Pattern          | Use it when                                   | Built                                                                                   |
 | ---------------- | --------------------------------------------- | --------------------------------------------------------------------------------------- |
 | Command hook     | the project must do or judge something        | in part: two shapes today, the one shape not yet (RISA-4775)                            |
-| Declared process | something must stay running                   | yes; its restart policy as settings comes with jobs' services                           |
+| Declared process | something must stay running                   | yes                                                                                     |
 | Data file        | the project hands over a list or table        | yes, file by file; a version in each, and the door check, not yet                       |
 | Doc addition     | a role or skill needs the project's own steps | yes                                                                                     |
 | Setting          | a number, name or switch differs              | in part: keys are declared centrally today; jobs is the first domain to declare its own |

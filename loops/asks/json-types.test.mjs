@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { activityRows } from "../sessions/activity.ts";
 import { createAsk, handToCoordinator, listAsks, markPushed, markRelayed, rankAsks } from "./asks.ts";
+import { jobsIn } from "../test-support/job-record.ts";
 import { declaredFields, fieldDrift } from "../test-support/test-type-fields.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
@@ -54,7 +55,7 @@ describe("ActivityRow", () => {
     );
     const rows = activityRows(sessions, {
       heartbeatDir: heartbeat,
-      jobs,
+      jobs: jobsIn(jobs),
       now: NOW,
       flavor: "none",
       proc: (pid) => (pid === LIVE ? { startedMs: Date.parse(at(60)) } : null),

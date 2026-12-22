@@ -54,7 +54,7 @@ export const useJobs = () => {
     delete env.RISA_SESSION_NAME;
   });
   afterEach(() => {
-    for (const r of readRecords(dir))
+    for (const r of readRecords({ env, cwd: dir }))
       for (const pid of [r.pid && -r.pid, r.runnerPid])
         try {
           if (pid) process.kill(pid, "SIGKILL");

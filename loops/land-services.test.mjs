@@ -1,14 +1,15 @@
 // The landing hook (landing/land.sh restart_services): after a landing, the restart of this
-// machine's services that opt in (config/service-landed.ts request). The throwaway repo is
+// machine's services that opt in (jobs/service-landed.ts request). The throwaway repo is
 // test-support/land-fixture.mjs's; RISA_SERVICES_CONFIG is a temp file here (the fixture's default
-// is none) and RISA_SERVICE_LANDED_NO_SPAWN=1 stubs the detached waiter, so nothing
-// restarts and nothing reads the real ~/.risa.
+// is none) and RISA_SERVICE_LANDED_NO_SPAWN=1 stubs the detached waiter but in the last cases, which
+// restart under a stub launchctl; nothing reads the real ~/.risa.
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { commit, config, git, repo, root, useLandRepo } from "./test-support/land-fixture.mjs";
+import { scaledWait } from "./test-support/test-limits.mjs";
 
 useLandRepo();
 
@@ -93,4 +94,32 @@ describe("the landing hook", () => {
       "services not restarted after the landing: the main checkout isn't on dev",
     ]);
   });
+
+  for (const folder of ["loops/jobs", "loops"])
+    it(`restarts the service from the pinned release, its runner in ${folder}, and posts so`, async () => {
+      const c = JSON.parse(readFileSync(config, "utf8"));
+      writeFileSync(config, JSON.stringify({ ...c, risaVersion: "9.8.7" }, null, 2));
+      const runner = join(root, "home", ".risa", "releases", "v9.8.7", folder, "service-run.sh");
+      mkdirSync(join(runner, ".."), { recursive: true });
+      writeFileSync(runner, "");
+      const launchctl = join(root, "launchctl");
+      writeFileSync(launchctl, '#!/bin/bash\n[ "$1" != print ]\n');
+      chmodSync(launchctl, 0o755);
+      optIn(true);
+      const r = run(HOTFIX, {
+        RISA_SERVICE_LANDED_NO_SPAWN: "",
+        RISA_SERVICE_DEBOUNCE_S: "0",
+        RISA_HOST_AUTOSTART: "launchd",
+        RISA_LAUNCHCTL: launchctl,
+        RISA_LAUNCH_AGENTS_DIR: join(root, "agents"),
+        RISA_LAUNCHD_SETTLE_MS: "0",
+        RISA_NODE_BIN: process.execPath,
+      });
+      expect(r.status, r.stderr + r.stdout).toBe(0);
+      const said = () => notices().filter((t) => t.includes("web"));
+      await expect.poll(said, { timeout: scaledWait(20_000) }).not.toEqual([]);
+      expect(said()).toEqual([`restarted web on ${git("rev-parse", "dev").slice(0, 7)}`]);
+      const [unit] = readdirSync(join(root, "services")).filter((f) => f.endsWith(".plist"));
+      expect(readFileSync(join(root, "services", unit), "utf8")).toContain(`<string>${runner}</string>`);
+    });
 });

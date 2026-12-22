@@ -2,13 +2,13 @@
 // The release of a worktree's service copies on `risa rm` (the services-3 PRD, _Release
 // on `risa rm`_): nothing outlives its worktree.
 //
-// - releaseWorktree(worktree, { main, env, host }): drops the worktree's records from
-//   the allocation file (config/service-ports.ts release), then for each copy it held builds
-//   the copy (config/service-config.ts copyOf, from this machine's joined record for MAIN)
-//   and removes its unit (config/service.ts remove). A copy whose service no longer joins (no
+// - releaseServices(worktree, { main, env, host }): drops the worktree's records from
+//   the allocation file (service-ports.ts release), then for each copy it held builds
+//   the copy (service-config.ts copyOf, from this machine's joined record for MAIN)
+//   and removes its unit (service.ts remove). A copy whose service no longer joins (no
 //   longer opted in, or the services file is broken) is removed by its label all the
 //   same, from the project config's name. That config is MAIN's, or a pinned RISA_CONFIG
-//   (config/service-config.ts landingConfig; never a worktree's found one: RISA-2020).
+//   (service-config.ts landingConfig; never a worktree's found one: RISA-2020).
 //   Returns one line per copy; none for a worktree with no copies. MAIN defaults to the worktree's main checkout (or, with
 //   the worktree already gone, its parent's). The worktree is looked up by its path and
 //   by its real path, so a symlinked path finds the copy either way.
@@ -21,12 +21,12 @@
 import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadConfig, sharedNames } from "./config.ts";
-import { mainOf } from "./machine.ts";
+import { loadConfig, sharedNames } from "../config/config.ts";
+import { mainOf } from "../config/machine.ts";
 import { copyOf, landingConfig, loadServicesFile, servicesFor, worktreeName } from "./service-config.ts";
 import { release } from "./service-ports.ts";
 import { remove } from "./service.ts";
-import type { serviceHost } from "./host.ts";
+import type { serviceHost } from "../config/host.ts";
 import type { Service } from "./service-config.ts";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -48,7 +48,7 @@ function realOf(path: string) {
  * Release WORKTREE's service copies: free their ports and remove their units.
  * Returns one line per copy released, and one per failure.
  */
-export function releaseWorktree(
+export function releaseServices(
   worktree: string,
   {
     main,
@@ -113,9 +113,9 @@ export function releaseWorktree(
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [main, worktree] = process.argv.slice(2);
   if (!main || !worktree) {
-    console.log("service release: usage: service-release.mjs <main checkout> <worktree path>");
+    console.log("service release: usage: service-release.ts <main checkout> <worktree path>");
   } else {
-    for (const line of releaseWorktree(worktree, { main })) console.log(line);
+    for (const line of releaseServices(worktree, { main })) console.log(line);
   }
   process.exitCode = 0;
 }

@@ -1,4 +1,4 @@
-// The service runner (config/service.ts, host.ts serviceHost, service-run.sh) against a stub
+// The service runner (jobs/service.ts, host.ts serviceHost, service-run.sh) against a stub
 // launchctl or systemctl that logs each call, a temp HOME, LaunchAgents, services and
 // systemd folders, a stub Node 24 and stub tools, and a temp git repo as the main
 // checkout: nothing here touches the real ~/Library, ~/.risa, launchd or systemd.
@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { serviceHost } from "./host.ts";
+import { serviceHost } from "../config/host.ts";
 import { copyOf } from "./service-config.ts";
 import { ROOT, remove, restart, servicePath, stop, unitDrift, unitFor } from "./service.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
@@ -114,7 +114,7 @@ describe("unitFor", () => {
     const args = [...array.matchAll(/<string>([^<]*)<\/string>/g)].map((m) => m[1]);
     expect(args).toEqual([
       "/bin/bash",
-      "/opt/risa/loops/service-run.sh",
+      "/opt/risa/loops/jobs/service-run.sh",
       main,
       "web",
       "--need",
@@ -138,7 +138,7 @@ describe("unitFor", () => {
       `Environment="PATH=${path}"`,
       'Environment="PORT=5175"',
       'Environment="RISA_SERVICE=web"',
-      `ExecStart="/bin/bash" "/opt/risa/loops/service-run.sh" "${main}" "web" "--need" "test -f $$HOME/x" "--" "pnpm dev"`,
+      `ExecStart="/bin/bash" "/opt/risa/loops/jobs/service-run.sh" "${main}" "web" "--need" "test -f $$HOME/x" "--" "pnpm dev"`,
     ])
       expect(lines).toContain(line);
   });
@@ -153,20 +153,21 @@ describe("unitDrift", () => {
       expect(unitDrift({ ...odd, main: join(root, "moved") }, text)).toContain(odd.main);
       const gone = join(root, "no-release");
       expect(unitDrift(odd, unitFor(odd, { root: gone, path: "/bin", kind }))).toContain(
-        join(gone, "loops", "service-run.sh"),
+        join(gone, "loops", "jobs", "service-run.sh"),
       );
     });
 
   it("run from an installed release, names a unit running another installed release's runner (RISA-3551)", () => {
     const home = join(root, "home");
-    const release = (/** @type {string} */ v) => {
+    const release = (/** @type {string} */ v, /** @type {string[]} */ ...folder) => {
       const dir = join(home, ".risa", "releases", v);
-      mkdirSync(join(dir, "loops"), { recursive: true });
-      writeFileSync(join(dir, "loops", "service-run.sh"), "");
+      mkdirSync(join(dir, "loops", ...folder), { recursive: true });
+      writeFileSync(join(dir, "loops", ...folder, "service-run.sh"), "");
       return dir;
     };
+    // The older one keeps its runner where releases up to v0.34 do.
     const old = release("v0.5.0");
-    const pinned = release("v0.6.0");
+    const pinned = release("v0.6.0", "jobs");
     const e = { HOME: home };
     for (const kind of /** @type {const} */ (["launchd", "systemd"])) {
       const text = unitFor(svc(), { root: old, path: "/bin", kind });
@@ -396,7 +397,7 @@ describe("a worktree copy's unit", () => {
     const unit = unitFor(svc({ dir: wt }), { root: "/opt/risa", path: "/bin", kind: "systemd" }).split("\n");
     expect(unit).toContain(`WorkingDirectory=${wt}`);
     expect(unit).toContain(
-      `ExecStart="/bin/bash" "/opt/risa/loops/service-run.sh" "${wt}" "web" "--" "pnpm dev"`,
+      `ExecStart="/bin/bash" "/opt/risa/loops/jobs/service-run.sh" "${wt}" "web" "--" "pnpm dev"`,
     );
   });
 
@@ -489,7 +490,7 @@ describe("a worktree copy's unit", () => {
 });
 
 describe("service-run.sh", () => {
-  const RUN = join(HERE, "service-run.sh");
+  const RUN = join(HERE, "jobs", "service-run.sh");
   const dir = () => join(main, ".loops", ".services");
   const state = () => JSON.parse(readFileSync(join(dir(), "web.json"), "utf8"));
   const run = (/** @type {string[]} */ args) =>

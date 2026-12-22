@@ -35,6 +35,7 @@ import {
   sleep,
   writeRecord,
 } from "./record.ts";
+import type { JobRecord, OwnWatch } from "./record.ts";
 import { kill, spawnRunner, stopped } from "./runner.ts";
 
 const ENTRY = fileURLToPath(new URL("./job.ts", import.meta.url));
@@ -252,6 +253,8 @@ export function stopWait(
   hooks: { afterSignal?: () => void },
 ) {
   const at = new Date().toISOString();
+  /** R's wait with the stop asked for, when that was first asked. */
+  const stamped = ({ watch }: JobRecord): OwnWatch => ({ condition: "", stopAsked: at, ...watch });
   const runners: Set<number> = new Set();
   const groups: Set<number> = new Set();
   const signalled: Set<number> = new Set();
@@ -261,18 +264,17 @@ export function stopWait(
   for (;;) {
     let r = readRecord(dir, id);
     if (!r) break;
-    if (!r.watch?.stopAsked) {
-      r = patchRecord(dir, id, { watch: { ...r.watch, stopAsked: at } });
-    }
+    if (!r.watch?.stopAsked) r = patchRecord(dir, id, { watch: stamped(r) });
     if (r.pid) groups.add(r.pid);
     const runner = r.runnerPid ? runnerRead(r) : "gone";
     const runnerUp = runner !== "gone";
-    if (runner === "alive") runners.add(r.runnerPid);
+    const alive = runner === "alive" ? r.runnerPid : null;
+    if (alive) runners.add(alive);
     const groupUp = [...groups].some((g) => groupLive(g));
     if (!LIVE_STATES.includes(r.state) && !runnerUp && !groupUp) return out(`job ${id}: ${r.state}\n`);
-    if (runner === "alive" && !signalled.has(r.runnerPid)) {
-      signalled.add(r.runnerPid);
-      kill(r.runnerPid, "SIGTERM");
+    if (alive && !signalled.has(alive)) {
+      signalled.add(alive);
+      kill(alive, "SIGTERM");
     } else if (!runnerUp && r.pid && groupLive(r.pid) && !signalled.has(-r.pid)) {
       signalled.add(-r.pid);
       kill(-r.pid, "SIGTERM");
@@ -290,7 +292,7 @@ export function stopWait(
   for (const p of runners) kill(p, "SIGKILL");
   const r = readRecord(dir, id);
   if (r && LIVE_STATES.includes(r.state)) {
-    patchRecord(dir, id, { ...stopped(), watch: { ...r.watch, stopAsked: r.watch?.stopAsked ?? at } });
-  } else if (r && !r.watch?.stopAsked) patchRecord(dir, id, { watch: { ...r.watch, stopAsked: at } });
+    patchRecord(dir, id, { ...stopped(), watch: stamped(r) });
+  } else if (r && !r.watch?.stopAsked) patchRecord(dir, id, { watch: stamped(r) });
   out(`job ${id}: stopped\n`);
 }

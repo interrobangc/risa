@@ -5,6 +5,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
+import { jobsIn } from "../test-support/job-record.ts";
 import { activityOf, activityRows } from "./activity.ts";
 import { limitsFor } from "./context.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
@@ -187,7 +188,7 @@ describe("activityRows", () => {
   const rows = (/** @type {any} */ opts = {}) =>
     activityRows(f.sessions, {
       heartbeatDir: f.heartbeat,
-      jobs: f.jobs,
+      jobs: jobsIn(f.jobs),
       now: NOW,
       flavor: "none",
       proc: (pid) => (pid === LIVE ? { startedMs: Date.parse(at(60)) } : null),

@@ -33,7 +33,7 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
-import { CONFIG_NAME, configIn, configPath, sharedNames } from "./config.ts";
+import { CONFIG_NAME, configIn, configPath, sharedNames } from "../config/config.ts";
 
 export const SERVICES_DIR = ".risa";
 export const SERVICES_NAME = "services.json";

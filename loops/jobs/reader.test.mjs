@@ -21,7 +21,6 @@ it("finds the folder from a checkout, a known main one or RISA_JOBS_DIR, and giv
   expect(ids({ main })).toEqual(["here"]);
   expect(ids({ cwd: main, env })).toEqual(["there"]);
   expect(ids({ main, env })).toEqual(["there"]);
-  expect(ids(other)).toEqual(["there"]);
   // One kept without its checkout has its folder's own.
   expect(readRecord({ main }, "here")).toMatchObject({ log: join(dir, "here.log"), checkout: main });
   expect(readRecord({ main, env }, "there")?.checkout).toBeNull();

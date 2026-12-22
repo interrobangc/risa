@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import {
+  RECORD_FORMAT,
   comesBack,
   jobState,
   newRecord,
@@ -53,6 +54,18 @@ describe("a record whose runner is gone", () => {
     expect(comesBack({ state: "running", rearm: true, rearmed: true })).toBe(false);
     expect(comesBack({ state: "running", watch: {}, rearmed: true })).toBe(true);
     expect(comesBack({ state: "running", watch: { stopAsked: "x" } })).toBe(false);
+  });
+});
+
+describe("a new record", () => {
+  it("carries its format, and its caller's facts under data alone", () => {
+    const dir = testTempDir("risa-job-record-");
+    const data = { colour: "blue", state: "folded" };
+    const base = { id: "loaf-1", label: "loaf", cmd: ["true"], cwd: dir, owner: "loaf", now: new Date() };
+    writeRecord(dir, newRecord({ ...base, data }));
+    const r = readRecord(dir, "loaf-1");
+    expect(r).toMatchObject({ format: RECORD_FORMAT, state: "running", data });
+    expect(r).not.toHaveProperty("colour");
   });
 });
 

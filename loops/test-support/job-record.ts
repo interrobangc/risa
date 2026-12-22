@@ -4,6 +4,9 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runGroup } from "./test-temp.mjs";
 
+/** The jobs of the folder DIR, as jobs' door takes them. */
+export const jobsIn = (dir: string) => ({ env: { RISA_JOBS_DIR: dir }, cwd: dir });
+
 /** Writes RECORD into the jobs folder DIR. */
 export function writeRecord(dir: string, record: { id: string; [field: string]: unknown }) {
   mkdirSync(dir, { recursive: true });

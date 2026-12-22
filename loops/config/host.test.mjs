@@ -50,7 +50,7 @@ import {
   onPath,
   serviceHost,
 } from "./host.ts";
-import { remove } from "./service.ts";
+import { remove } from "../jobs/service.ts";
 import { stampAccount } from "../sessions/slice-session.ts";
 
 const HOST = new URL("./host.ts", import.meta.url).pathname;

@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { jobsIn } from "../test-support/job-record.ts";
 import { readRecord } from "../jobs/door.ts";
 import { HERE, loops, ok, until, useDispatchRepo } from "./dispatch-fixture.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
@@ -88,7 +89,7 @@ describe("the job tick", () => {
     // bash start), the re-armed run would make it, sleep 30 s and end done with no
     // `second` inside the scaled wait below (RISA-1277).
     await until(() => existsSync(mark));
-    const { runnerPid, pid } = readRecord(jobs, id);
+    const { runnerPid, pid } = readRecord(jobsIn(jobs), id);
     kill(runnerPid);
     kill(-pid);
     // Both gone (reaped), so the tick reads the job lost, not still running.
@@ -96,8 +97,8 @@ describe("the job tick", () => {
 
     const out = ok(["--once"], extra);
     expect(out).toMatch(new RegExp(`jobs: job tick: re-armed ${id}: lost`));
-    await until(() => readRecord(jobs, id)?.state === "done");
-    expect(readRecord(jobs, id)).toMatchObject({ state: "done", rearmed: true });
+    await until(() => readRecord(jobsIn(jobs), id)?.state === "done");
+    expect(readRecord(jobsIn(jobs), id)).toMatchObject({ state: "done", rearmed: true });
     expect(readFileSync(join(jobs, `${id}.log`), "utf8")).toMatch(/--- re-armed: .*\nsecond\n$/);
     // The tick is in the dispatcher's log too.
     expect(readFileSync(join(loops, ".dispatch.log"), "utf8")).toContain(`jobs: job tick: re-armed ${id}`);

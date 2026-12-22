@@ -5,7 +5,7 @@
 // - --stop-for SESSION / --stop-from WORKTREE: its waits stopped (job-watch.ts
 //   stopWatches, from MAIN), a line each; one that fails prints
 //   `rm: couldn't stop <name>'s waits (<why>)` on stderr.
-// - its service copies released (config/service-release.ts releaseWorktree), a line each.
+// - its service copies released (jobs' releaseServices), a line each.
 // - --claim TOPIC: this machine's running fleet claim on a parked topic dropped
 //   (fleet/claim-release.ts releaseClaim).
 // - --slice-end BRANCH --merged true|false: the run log's slice-end event
@@ -66,8 +66,8 @@ export async function runSteps(
     }
   }
   try {
-    const { releaseWorktree } = await import("../config/service-release.ts");
-    for (const line of releaseWorktree(dir, { main, env })) out(line);
+    const { releaseServices } = await import("../jobs/door.ts");
+    for (const line of releaseServices(dir, { main, env })) out(line);
   } catch {
     err(`rm: couldn't release ${name}'s service copies`);
   }
