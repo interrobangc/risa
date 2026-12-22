@@ -126,6 +126,8 @@ import { WORK_VAR } from "../config/machine.ts";
 import { URGENT_TOPIC, hotfixLanes, loneUrgent, strandedClaims, urgentWaiting } from "./urgent-hotfix.ts";
 import { DEFAULT_WAVE_MIN, goText } from "./wave-min.ts";
 import type { Ask } from "../asks/asks.ts";
+import { toldOf } from "../asks/wait-rules.ts";
+import type { JobRecord } from "../jobs/door.ts";
 import type { UrgentItem } from "./urgent-hotfix.ts";
 import type { WaveGo } from "./wave-min.ts";
 import { ROTATING_GRACE_MS } from "../sessions/sessions.ts";
@@ -375,20 +377,20 @@ export function hotHold(row: PickRow, running: PickRow[]): { topic: string; file
 /**
  * The items the live declared waits name (RISA-1972): item id → `wait <job id> (<condition>)`,
  * for each id-shaped word (B-12, RISA-1552) in a wait's note, condition or label. WAITS: the
- * live watch records only (job-watch-rules.ts live); the first wait naming an id wins.
+ * live waits only (jobs' liveWait); the first wait naming an id wins.
  * NORMALIZE (config.ts backlogIds' normalize) keys each id as the backlog row names it, so a
  * wait naming a former id (B-772) matches its row's RISA-772; none: as written. A `commit:`
  * condition's ids are the work awaited, not the waiting item (RISA-2569): the topic holding that
  * item lands the commit, so they're skipped; its note and label still name items.
  */
 export function waitedItems(
-  waits: { id: string; label?: string; watch: { condition: string; note?: string } }[],
+  waits: JobRecord[],
   normalize: (id: string) => string = (id) => id,
 ): Record<string, string> {
   const out: Record<string, string> = {};
   for (const w of waits) {
     const condition = w.watch.condition.startsWith("commit:") ? "" : w.watch.condition;
-    for (const [id] of `${w.watch.note ?? ""} ${condition} ${w.label ?? ""}`.matchAll(
+    for (const [id] of `${toldOf(w).note ?? ""} ${condition} ${w.label ?? ""}`.matchAll(
       /\b[A-Z][A-Z0-9]*-\d+\b/g,
     ))
       out[normalize(id)] ??= `wait ${w.id} (${w.watch.condition})`;

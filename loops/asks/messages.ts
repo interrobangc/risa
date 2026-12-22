@@ -34,7 +34,7 @@
 // (backlogMailbox, and `sessionMailbox(main, "backlog")`), is apart from the project
 // mailbox: a `message --to backlog` files there, and while a backlog session is live, a send to the own project from
 // the live coordinator (message.ts send) and a wait's wake the backlog session declared
-// (dispatch/job-watch.ts tell) file there. Only the backlog session reads it, first,
+// (wait-tell.ts) file there. Only the backlog session reads it, first,
 // never yielding it to the coordinator, and stamps each message done as it is delivered.
 //
 // A report message (isReport: its text opens `Report (<kind>) from `, as report.ts
@@ -712,7 +712,7 @@ export function createMessage(
 
 /**
  * The undone messages, oldest first; deletes the files done over 5 days ago. With `done`,
- * the done ones still kept too (a wake's look across both backlog folders: job-watch.ts tell).
+ * the done ones still kept too (a wake's look across both backlog folders: wait-tell.ts).
  */
 export function listMessages(
   dir: string,

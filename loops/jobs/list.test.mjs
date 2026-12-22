@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { describe, expect, it } from "vitest";
 import { scaledWait } from "../test-support/test-limits.mjs";
-import { newRecord, readRecord, tailLines, writeRecord } from "./door.ts";
+import { newRecord, readRecord, tailLines, writeRecord } from "./record.ts";
 import { CLI, cli, dir, env, startJob, until, useJobs } from "../dispatch/job-fixture.ts";
 
 useJobs();

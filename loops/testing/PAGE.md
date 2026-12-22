@@ -11,4 +11,4 @@ A stub (RISA-4782): what this area is and what it must never know, written befor
 
 ## Receiving from jobs
 
-The `ci:` wait condition, as a check command: reading a CI run's result is evidence.
+The `ci:` wait condition, as a check command: reading a CI run's result is evidence. Arrived: `ci/wait-check.ts`, its reader moved as it was.

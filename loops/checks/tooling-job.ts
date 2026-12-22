@@ -6,6 +6,7 @@
 // executable) for one that can't start. A stop's TERM reaches the command through the job's process
 // group, so it is only held here, until the command has ended; that run is recorded as failed.
 import { spawn } from "node:child_process";
+import { setImmediate } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
@@ -34,7 +35,9 @@ async function run([file = "", ...args]: string[]): Promise<void> {
   const tooling = toolingRunStart([file, ...args], process.cwd(), process.env);
   const end = (code: number | null) => void (tooling && toolingRunEnd(tooling, stopped ? null : code));
   // Reading the tree held up any stop sent meanwhile, before there was a command to get it: heard now.
-  await new Promise((r) => setTimeout(r, 0));
+  // Two turns of the loop: one alone can end before it looks for signals (RISA-4788).
+  await setImmediate();
+  await setImmediate();
   if (stopped) {
     end(null);
     return dieBy(stopped);

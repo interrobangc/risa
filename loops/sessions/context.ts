@@ -108,7 +108,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
@@ -883,7 +883,7 @@ const noWait = (_m: any) => false;
 type ConsoleKey = ReturnType<typeof readConsoleKey>;
 
 /**
- * A local wait's messages (dispatch/job-watch.ts waitMessage: marked `via: "wait"`, its storeId
+ * A local wait's messages (asks/wait-rules.ts waitMessage: marked `via: "wait"`, its storeId
  * naming a local watch record and its key, RISA-1708) under their own line, apart from
  * the console's and other projects'.
  */
@@ -896,28 +896,22 @@ const waitLines = (waits: any[], now: number): string[] =>
     : [];
 
 /**
- * Whether a message is a local wait's: dispatch/job-watch-rules.ts waitMessage over the jobs
- * folder (RISA_JOBS_DIR, else MAIN's .loops/.jobs). Loaded when first used (only with mail
- * waiting); a copy of the scripts without it, or a folder it can't read, has none.
+ * Whether a message is a local wait's: asks/wait-rules.ts waitMessage over MAIN's jobs. Loaded when
+ * first used (only with mail waiting); a copy of the scripts without it, or a folder it can't read,
+ * has none.
  */
 export function localWaitOf(main: string, env: NodeJS.ProcessEnv): (m: any) => boolean {
-  let rules: typeof import("../dispatch/job-watch-rules.ts");
+  let rules: typeof import("../asks/wait-rules.ts");
+  let read: (id: string) => any;
   try {
-    rules = require("../dispatch/job-watch-rules.ts");
+    rules = require("../asks/wait-rules.ts");
+    const jobs: typeof import("../jobs/door.ts") = require("../jobs/door.ts");
+    const dir = jobs.jobsDir(env, main);
+    read = (id) => jobs.readRecord(dir, id, (e) => say(`the job record ${id} wasn't read`, e));
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "MODULE_NOT_FOUND")
-      say("the job watch rules weren't loaded", e);
+    if ((e as NodeJS.ErrnoException).code !== "MODULE_NOT_FOUND") say("a wait's messages aren't known", e);
     return noWait;
   }
-  const dir = env.RISA_JOBS_DIR ? resolve(env.RISA_JOBS_DIR) : join(main, ".loops", ".jobs");
-  const read = (id: string) => {
-    try {
-      return JSON.parse(readFileSync(join(dir, `${id}.json`), "utf8"));
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "ENOENT") say(`the job record ${id} wasn't read`, e);
-      return null;
-    }
-  };
   return (m: any) => {
     try {
       return rules.waitMessage(m, read);

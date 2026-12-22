@@ -56,13 +56,12 @@
     },
     {
       "name": "dispatch",
-      "purpose": "The dispatcher and what runs unattended: its pick, keep-alive, drain, holds, stuck follow-ups, the load gate, agent jobs, waits and the jobs' tick, and the watchdog.",
+      "purpose": "The dispatcher and what runs unattended: its pick, keep-alive, drain, holds, stuck follow-ups, the load gate, agent jobs and the jobs' tick, and the watchdog.",
       "modules": [
         "loops/dispatch.mjs",
         "loops/dispatch/drain-core.ts",
         "loops/dispatch/job-agent.ts",
         "loops/dispatch/job-tick.ts",
-        "loops/dispatch/job-watch-rules.ts",
         "loops/dispatch/job.ts"
       ]
     },
@@ -170,7 +169,8 @@
         "loops/test-support/test-runner.ts",
         "loops/test-support/test-setup.mjs",
         "loops/test-support/test-temp.mjs",
-        "loops/test-support/test-type-fields.mjs"
+        "loops/test-support/test-type-fields.mjs",
+        "loops/test-support/wait-record.ts"
       ]
     }
   ]

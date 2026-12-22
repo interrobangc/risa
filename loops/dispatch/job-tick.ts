@@ -15,15 +15,15 @@
 //       or `reported <id>: … isn't running`), else left for the next tick. A re-arm appends `--- re-armed: <why>` to the log, sets `rearmed`
 //       on a lost one, stamps `rearmedAt` (ISO), and spawns the runner as `start` does. --dry-run prints the
 //       lines and acts on nothing. The dispatcher runs it once a tick in each project.
-//       A wait (a record with `watch`, job-watch.ts) is re-armed whenever its runner
+//       A wait (a record with `watch`, jobs/waits.ts) is re-armed whenever its runner
 //       and group are gone, however often, and is never reported lost nor signalled:
 //       when its runner is gone but its poll's group runs, the tick ends that group
 //       (`reap`: TERM, stamping `watch.reapAt`; KILL when a later tick finds the stamp
 //       and the group still there), and re-arms it once the group is gone. An ended wait
-//       nobody was told of (job-watch.ts `untold`) is told: the tell runs as a child,
-//       limited to TELL_LIMIT_MS (30 s), each failed try counted in `watch.tellTries`;
-//       the third stamps `watch.tellGaveUp` and files one report under `jobs`.
-//       A wait stamped `watch.stopAsked` (job stop) is never re-armed, reaped or told;
+//       whose follow-up failed, or was cut off (`thenFailed`), has it run again, limited to
+//       THEN_LIMIT_MS (30 s), each failed try counted in `then.tries`; the third files one
+//       report under `jobs` and stamps `then.gaveUp`.
+//       A wait stamped `watch.stopAsked` (job stop) is never re-armed or reaped, nor its follow-up run;
 //       one still `running` with its runner gone (a stop that died halfway) is finished
 //       (`finish-stop`: its group ended if one lives, the record written `stopped`). The
 //       record is read again just before each re-arm, and a stamped one skipped.
@@ -75,16 +75,18 @@ import {
   readRecord,
   jobFolder,
   readRecords,
+  resultOf,
   rerunWords,
   runnerAlive,
+  settledOf,
   spawnRunner,
   STATES,
   writeRecord,
 } from "../jobs/door.ts";
 import { lostNext } from "./job.ts";
+import { run } from "./run.ts";
 import { mainCheckout } from "../shared/checkout.ts";
 import { agentOnCodex, lastMessagePath, stopLostAgent, workAlive } from "./job-agent.ts";
-import { resultOf, untold } from "./job-watch-rules.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -102,10 +104,10 @@ export const ENDED = ["done", "failed", "stopped", "lost"];
  * (jobState's `done`/`failed`, RISA-4407): the tick neither reports nor re-arms it.
  */
 const endedByExit = (r: any) => ["done", "failed"].includes(jobState(r, false));
-/** How long one tell of an ended wait may run. */
-export const TELL_LIMIT_MS = 30_000;
-/** How many failed tells the tick tries before it gives up and reports. */
-export const TELL_TRIES = 3;
+/** How long one more run of a wait's follow-up may take. */
+const THEN_LIMIT_MS = 30_000;
+/** How many more runs of it may fail before the tick gives up and reports. */
+const THEN_TRIES = 3;
 
 // ---- pure ----------------------------------------------------------------------
 
@@ -127,6 +129,18 @@ const failedWhy = (r: any) =>
       : r.signal
         ? `failed: its command died on ${r.signal}`
         : null;
+
+/**
+ * Whether R is an ended wait, not asked to stop, whose follow-up failed, or was cut off with its
+ * runner (ALIVE: the runner's liveness; one still running is left alone), and wasn't given up.
+ */
+const thenFailed = (r: any, alive: (r: any) => boolean) =>
+  Boolean(r.watch && r.then) &&
+  (r.state === "done" || r.state === "failed") &&
+  !r.watch.stopAsked &&
+  !r.then.gaveUp &&
+  r.then.exit !== 0 &&
+  (settledOf(r) || !alive(r));
 
 /** The text a job's signal key folds: its label, else its command's first word. */
 const labelOf = (record: { label?: string; cmd?: string[] }) =>
@@ -151,7 +165,7 @@ export const jobKey = (
  * started (its `rearmedAt`, else `started`) before BOOTAT; `signal` a failed job not yet reported that couldn't start (exit 127) or
  * died on a signal, ended after SINCE (the cut-off; none when null). A lost wait (`watch`)
  * is re-armed whenever its group is dead (also one already `rearmed`), else `reap`ed
- * (`hard` once `watch.reapAt` is stamped), never reported; `tell` each `untold` wait. A
+ * (`hard` once `watch.reapAt` is stamped), never reported; `then` for each `thenFailed` one. A
  * wait stamped `watch.stopAsked` gets only `finish-stop`, once its runner is gone.
  */
 export function tickActions(
@@ -236,13 +250,14 @@ export function tickActions(
         : "lost: its runner is gone (not --rearm)";
     actions.push({ type: "report", id: r.id, why, ...(rebooted ? {} : { signal: "lost" }) });
   }
-  for (const r of untold(records, alive))
-    actions.push({ type: "tell", id: r.id, why: "it ended and its role wasn't told" });
+  for (const r of records)
+    if (thenFailed(r, alive))
+      actions.push({ type: "then", id: r.id, why: "it ended and its follow-up failed" });
   return actions;
 }
 
 type TickAction = {
-  type: "rearm" | "report" | "stop-lost" | "signal" | "reap" | "tell" | "finish-stop";
+  type: "rearm" | "report" | "stop-lost" | "signal" | "reap" | "then" | "finish-stop";
   id: string;
   why: string;
   signal?: "lost" | "failed";
@@ -297,7 +312,7 @@ export function namingText(
   for (const r of records) {
     const state = r.state === "waiting" || r.state === "running" ? jobState(r, alive(r)) : r.state;
     if (!ENDED.includes(state) || acting.has(r.id))
-      parts.push(JSON.stringify({ cmd: r.cmd, then: r.then, watch: r.watch }));
+      parts.push(JSON.stringify({ cmd: r.cmd, then: r.then, watch: r.watch, data: r.data }));
     else if (r.then && typeof r.then.exit !== "number" && state !== "stopped") parts.push(String(r.then.cmd));
   }
   let files: string[] = [];
@@ -495,66 +510,63 @@ function sendSignal(
 }
 
 /**
- * One tick's tell of an ended wait: runs `job-watch.ts tell <id>` as a child (its cwd the
- * record's main checkout) within the limit; a try that leaves no `watch.toldAt` counts in
- * `watch.tellTries`, and the TELL_TRIES-th stamps `watch.tellGaveUp` once its report is
- * filed (a report that couldn't be filed is tried again next tick, the tell not).
+ * Runs wait R's failed follow-up once more, as its runner did; past the limit its whole group is
+ * ended. The THEN_TRIES-th failure is reported and the follow-up given up (a report that couldn't be filed is
+ * tried again next tick, the follow-up not).
  */
-function tellOnce(
+function runThen(
   r: any,
   dir: string,
   env: Record<string, string | undefined>,
   cwd: string,
   out: (s: string) => void,
-  probes: { tellCmd?: (id: string) => string[]; tellLimitMs?: number },
+  limitMs: number,
 ) {
-  let tries = r.watch.tellTries ?? 0;
-  if (tries < TELL_TRIES) {
-    const [cmd, ...args] = probes.tellCmd?.(r.id) ?? [
-      process.execPath,
-      ...TS_HOOK_ARGS,
-      join(HERE, "job-watch.ts"),
-      "tell",
-      r.id,
-    ];
-    const limit = probes.tellLimitMs ?? TELL_LIMIT_MS;
-    const run = spawnSync(cmd, args, {
+  let tries = r.then.tries ?? 0;
+  if (tries < THEN_TRIES) {
+    const ran = run("bash", ["-c", r.then.cmd], {
       cwd: r.cwd && existsSync(r.cwd) ? r.cwd : cwd,
-      env: { ...env, RISA_JOBS_DIR: dir },
-      encoding: "utf8",
-      timeout: limit,
-      killSignal: "SIGKILL",
+      env: {
+        ...env,
+        RISA_JOBS_DIR: dir,
+        RISA_JOB_ID: r.id,
+        RISA_JOB_EXIT: String(exitOf(r)),
+        RISA_JOB_LOG: logPath(dir, r.id),
+      },
+      timeout: limitMs,
     });
     const after = readRecord(dir, r.id) ?? r;
-    if (after.watch?.toldAt) return out(`job tick: told ${r.id}'s role (${after.watch.tell})\n`);
-    const why =
-      (run.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT"
-        ? `it ran past ${Math.round(limit / 1000)} s`
-        : (run.stderr || run.stdout || "").trim().split("\n").pop() || `exit ${run.status}`;
+    const exit = ran.code ?? after.then.exit;
+    if (ran.ok) {
+      writeRecord(dir, { ...after, then: { ...after.then, exit } });
+      return out(`job tick: ran ${r.id}'s follow-up again: done\n`);
+    }
+    const why = ran.timedOut
+      ? `it ran past ${Math.round(limitMs / 1000)} s`
+      : (ran.err || ran.out).split("\n").pop() || `exit ${ran.code}`;
     tries += 1;
-    writeRecord(dir, { ...after, watch: { ...after.watch, tellTries: tries } });
-    out(`job tick: couldn't tell ${r.id} (try ${tries} of ${TELL_TRIES}): ${why}\n`);
-    if (tries < TELL_TRIES) return;
+    writeRecord(dir, { ...after, then: { ...after.then, exit, tries } });
+    out(`job tick: ${r.id}'s follow-up failed again (try ${tries} of ${THEN_TRIES}): ${why}\n`);
+    if (tries < THEN_TRIES) return;
   }
   const latest = readRecord(dir, r.id) ?? r;
   const failed = report(waitText(latest, dir), env, cwd);
   if (failed) return out(`job tick: couldn't report ${r.id}: ${failed}\n`);
-  writeRecord(dir, { ...latest, watch: { ...latest.watch, tellGaveUp: new Date().toISOString() } });
-  out(`job tick: gave up telling ${r.id} after ${TELL_TRIES} tries: reported\n`);
+  writeRecord(dir, { ...latest, then: { ...latest.then, gaveUp: new Date().toISOString() } });
+  out(`job tick: gave up on ${r.id}'s follow-up after ${THEN_TRIES} tries: reported\n`);
 }
 
-/** The report on a wait whose tell gave up: the wait, its result, the show line. */
+/** The report on a wait whose follow-up was given up: the wait, its result, the show line. */
 function waitText(r: any, dir: string) {
-  let result = r.watch.result;
-  if (result == null && r.state === "done") {
-    try {
-      result = resultOf(readFileSync(logPath(dir, r.id), "utf8"));
-    } catch {
-      // no log
-    }
+  let result: string | null = null;
+  try {
+    result = resultOf(readFileSync(logPath(dir, r.id), "utf8"));
+  } catch {
+    // no log
   }
   const ended = r.state === "done" ? `ended (${result ?? "no result line"})` : `failed (exit ${exitOf(r)})`;
-  return `Wait ${r.id} (${r.label}, for ${r.watch.condition}) ${ended}, but telling ${r.watch.tell} failed ${TELL_TRIES} times; see \`risa job show ${r.id}\`.`;
+  const whom = r.data?.watch?.tell ? `telling ${r.data.watch.tell}` : "its follow-up";
+  return `Wait ${r.id} (${r.label}, for ${r.watch.condition}) ${ended}, but ${whom} failed ${THEN_TRIES} times; see \`risa job show ${r.id}\`.`;
 }
 
 /**
@@ -600,8 +612,7 @@ export function tick(
     alive?: (r: any) => boolean;
     groupAlive?: (r: any) => boolean;
     bootAt?: number | null;
-    tellCmd?: (id: string) => string[];
-    tellLimitMs?: number;
+    thenLimitMs?: number;
   } = {},
 ) {
   let drain = "";
@@ -652,12 +663,13 @@ export function tick(
     out(`job tick: pruned ${old.length} ended job${old.length === 1 ? "" : "s"}\n`);
   }
   for (const a of actions) {
-    const verb = a.type === "rearm" ? "re-arm" : a.type === "stop-lost" ? "stop" : a.type;
+    const verb =
+      { rearm: "re-arm", "stop-lost": "stop", then: "run the follow-up of" }[a.type as string] ?? a.type;
     const r = readRecord(dir, a.id);
     if (!r) continue;
     const stale =
-      a.type === "tell"
-        ? !untold([r], alive).length
+      a.type === "then"
+        ? !thenFailed(r, alive)
         : r.state !== readIn.get(a.id) ||
           alive(r) ||
           (a.type !== "signal" && endedByExit(r)) ||
@@ -692,8 +704,8 @@ export function tick(
       out(`job tick: ended ${a.id}'s poll (${sig}): ${a.why}\n`);
       continue;
     }
-    if (a.type === "tell") {
-      tellOnce(r, dir, env, cwd, out, probes);
+    if (a.type === "then") {
+      runThen(r, dir, env, cwd, out, probes.thenLimitMs ?? THEN_LIMIT_MS);
       continue;
     }
     if (a.type === "finish-stop") {

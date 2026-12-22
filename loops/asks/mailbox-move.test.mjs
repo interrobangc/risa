@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { tell } from "../dispatch/job-watch.ts";
+import { tell } from "./wait-tell.ts";
 import { moveLines, moveMail } from "./mailbox-move.ts";
 import { pickup, watchLockOf } from "./message-pickup.ts";
 import { consoleTo, send } from "./message.ts";
@@ -188,12 +188,14 @@ describe("risa messages --move", () => {
     });
     const jobs = join(main, ".loops", ".jobs");
     mkdirSync(jobs, { recursive: true });
-    const watch = { tell: "backlog", result: "ok" };
+    const watch = { condition: "time:x" };
+    const data = { watch: { tell: "backlog", tellKey: "abc123" } };
     const job = { id: "w1", label: "the ovens", cmd: ["true"], cwd: main, owner: "backlog", state: "done" };
     writeFileSync(
       join(jobs, "w1.json"),
-      JSON.stringify({ ...job, exit: 0, startedAt: ANNA.started, endedAt: ANNA.started, watch }),
+      JSON.stringify({ ...job, exit: 0, startedAt: ANNA.started, endedAt: ANNA.started, watch, data }),
     );
+    writeFileSync(join(jobs, "w1.log"), "wait met: ok\n");
     expect(tell("w1", { dir: jobs, project, machine: "alpha" })).not.toBeNull();
     send({ main, project, text: "a send", session: "prd-tarts", to: "coordinator" });
     await take();

@@ -90,6 +90,7 @@
 // sessions: { <name>: StuckEntry }, reported: [<key>…] }.
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { awaitsAnswer, holdsTopic } from "../asks/asks.ts";
+import { toldOf } from "../asks/wait-rules.ts";
 import { rotationGate, runsPrdCommand } from "./dispatch-context.ts";
 import { jobState, liveWait as live } from "../jobs/door.ts";
 import type { RotationGates } from "./dispatch-context.ts";
@@ -239,9 +240,9 @@ export function backgroundSessions(
 
 /**
  * Job records (jobs/record.ts) with their state read: a `waiting` or `running` one whose runner
- * ALIVE says is gone reads `lost` (jobState). A wait (job-watch.ts, RISA-1708) carries its
- * `watch` (condition and role) and reads `running` while it is live (job-watch-rules.ts
- * `live`), also `lost` between its runner's death and the tick's re-arm; one stamped
+ * ALIVE says is gone reads `lost` (jobState). A wait (RISA-1708) carries its
+ * `watch` (condition and role) and reads `running` while it is live (jobs'
+ * `liveWait`), also `lost` between its runner's death and the tick's re-arm; one stamped
  * `watch.stopAsked` is dropped. Pure, given ALIVE.
  */
 export const liveJobs = (
@@ -263,9 +264,9 @@ export const liveJobs = (
         id: String(r?.id ?? ""),
         owner: r?.owner,
         label: r?.label,
-        topic: r?.topic,
+        topic: r?.data?.topic,
         state: r?.watch && live(r, state) ? "running" : state,
-        ...(r?.watch ? { watch: { condition: r.watch.condition, tell: r.watch.tell } } : {}),
+        ...(r?.watch ? { watch: { condition: r.watch.condition, tell: toldOf(r).tell ?? "" } } : {}),
       };
     });
 

@@ -1,11 +1,11 @@
 // A declared wait is a known wait (RISA-1708): the dispatcher's stall check and the
-// slice watch read a live wait (job-watch.ts) as a reason to wait, by its topic alone.
-// Fictional records built through declare and newRecord; no runner, no real session.
+// slice watch read a live wait (commands/job-watch.ts) as a reason to wait, by its topic alone.
+// Fictional records built by the wait's own declaration; no runner, no real session.
 import { describe, expect, it } from "vitest";
 import { liveJobs, sliceJob, stallOf, topicJob } from "./dispatch-stuck.ts";
 import { idNameOf, ownerOf } from "../shared/checkout.ts";
-import { newId, newRecord } from "../jobs/door.ts";
-import { declare } from "./job-watch.ts";
+import { newId } from "../jobs/door.ts";
+import { waitRecord } from "../test-support/wait-record.ts";
 import { decide, settingsFrom, watchFacts } from "../sessions/watch.ts";
 
 const NOW = new Date("2026-06-01T10:00:00Z");
@@ -23,26 +23,17 @@ const CMD = ["--for", "cmd", "--tell"];
  */
 const wait = ({ tell, dir = MAIN, branch = null, session = "", label, hex }, fields = {}) => {
   const env = session ? { RISA_SESSION_NAME: session } : {};
-  const d = declare([...CMD, tell, ...(label ? ["--label", label] : []), "--", "true"], {
-    main: MAIN,
-    branch,
-    now: NOW,
-  });
-  return {
-    ...newRecord({
+  return waitRecord(
+    [...CMD, tell, ...(label ? ["--label", label] : []), "--", "true"],
+    {
       id: newId(idNameOf(env, dir, MAIN), NOW, hex),
-      label: d.label,
-      cmd: d.cmd,
-      cwd: d.cwd,
+      main: MAIN,
       owner: ownerOf(env, dir, MAIN),
+      branch,
       now: NOW,
-      then: d.then,
-      rearm: d.rearm,
-      watch: d.watch,
-    }),
-    ...(d.topic ? { topic: d.topic } : {}),
-    ...fields,
-  };
+    },
+    fields,
+  );
 };
 
 // The backlog declares a wait for the sample orchestrator: it carries `topic: sample`.
@@ -77,14 +68,14 @@ const sliceWait = (/** @type {object} */ f = {}) =>
   );
 // A plain job of the slice (its check), not a wait.
 const plainJob = (/** @type {object} */ f = {}) => ({
-  ...newRecord({
-    id: newId(idNameOf({}, SLICE_DIR, MAIN), NOW, "bb01"),
-    label: "slice check",
-    cmd: ["risa", "check"],
-    cwd: SLICE_DIR,
-    owner: "prd-sample",
-    now: NOW,
-  }),
+  id: newId(idNameOf({}, SLICE_DIR, MAIN), NOW, "bb01"),
+  kind: "command",
+  label: "slice check",
+  cmd: ["risa", "check"],
+  cwd: SLICE_DIR,
+  owner: "prd-sample",
+  started: NOW.toISOString(),
+  state: "running",
   ...f,
 });
 
@@ -151,7 +142,7 @@ describe("stallOf: a quiet orchestrator with the wait running", () => {
     expect(stall([forOrch({ watch: { ...forOrch().watch, stopAsked: at(1) } })])).toMatchObject({
       kind: "quiet",
     });
-    expect(stall([plainJob({ runner: GONE, topic: "sample" })])).toMatchObject({ kind: "quiet" });
+    expect(stall([plainJob({ runner: GONE, data: { topic: "sample" } })])).toMatchObject({ kind: "quiet" });
   });
 });
 

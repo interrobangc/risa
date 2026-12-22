@@ -12,4 +12,4 @@ A stub (RISA-4782): what this area is and what it must never know, written befor
 
 ## Receiving from jobs
 
-The `commit:` and `review:` wait conditions, as check commands landing owns.
+The `commit:` and `review:` wait conditions, as check commands landing owns. Arrived: `wait-check.ts`, their readers moved as they were.

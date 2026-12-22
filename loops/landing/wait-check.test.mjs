@@ -1,21 +1,14 @@
-// The commit, CI and review conditions of a wait (job-watch-conditions.ts): the commit
-// reader against a temp repo and bare origin, the CI and review readers with stubs, and
-// the three condition forms parsed.
+// The commit and review checks of a wait (landing/wait-check.ts): the commit reader against a temp
+// repo and bare origin, the review reader with stubs, and the module run as a wait runs it.
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
-import {
-  NO_REVIEW_CHECKS,
-  OUT_CAP,
-  WAIT_REF,
-  ciMet,
-  commitMet,
-  reviewMet,
-  runner,
-} from "./job-watch-conditions.ts";
-import { parseCondition } from "./job-watch.ts";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { describe, expect, it, vi } from "vitest";
+import { NO_REVIEW_CHECKS, OUT_CAP, WAIT_REF, commitMet, reviewMet, runner, seenBy } from "./wait-check.ts";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+
+const WAIT_CHECK = join(import.meta.dirname, "wait-check.ts");
 
 describe("commitMet", () => {
   const sh = (/** @type {string} */ cwd, /** @type {string[]} */ args) => {
@@ -211,14 +204,39 @@ describe("commitMet", () => {
     const full = sh(pusher, ["rev-parse", "HEAD~1"]);
     const all = sh(pusher, ["log", "--format=%H%x1f%h%x1f%s%x1f%b%x1e"]);
     expect(all.length).toBeGreaterThan(OUT_CAP * 2);
-    const signal = new AbortController().signal;
-    const git = (/** @type {string[]} */ args) => runner("git", args, { cwd: r.repo, signal });
+    const git = (/** @type {string[]} */ args) => runner("git", args, r.repo);
     const gadget = /^[0-9a-f]{7,} feat\(sample\): the gadget$/;
     expect(await commitMet(full.slice(0, 8), { git, trunk: "main", since })).toMatch(gadget);
     expect(await commitMet("hotfix-sample-gadget", { git, trunk: "main", since })).toMatch(gadget);
     expect(await commitMet("huge", { git, trunk: "main", since })).toMatch(/ chore\(sample\): the huge one$/);
     expect(await commitMet("filler", { git, trunk: "main", since })).toMatch(/ filler 39$/);
     expect(await commitMet("absent-word", { git, trunk: "main", since })).toBeNull();
+  });
+
+  it("runs as a wait's check: the result and exit 0 once met, else exit 1 and no output", () => {
+    const r = repos();
+    const since = r.head();
+    // The fixture project's config, its trunk this repo's.
+    const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    const file = join(r.repo, "..", "risa.json");
+    const branches = { ...config.branches, trunk: "main", protected: ["dev"] };
+    writeFileSync(file, JSON.stringify({ ...config, branches }));
+    const env = { ...process.env, RISA_CONFIG: file };
+    const check = (/** @type {string} */ text) => {
+      const run = runGroup("node", [WAIT_CHECK, "commit", text, since], {
+        cwd: r.repo,
+        env,
+        encoding: "utf8",
+      });
+      return { status: run.status, out: run.stdout, err: run.stderr };
+    };
+    r.push("feat(sample): the gadget (RISA-150)");
+    expect(check("RISA-150")).toEqual({
+      err: "",
+      status: 0,
+      out: expect.stringMatching(/^[0-9a-f]{7,} feat\(sample\): the gadget \(RISA-150\)\n$/),
+    });
+    expect(check("RISA-15")).toEqual({ status: 1, out: "", err: "" });
   });
 
   it("is not met, and doesn't throw, when the fetch fails", async () => {
@@ -228,63 +246,6 @@ describe("commitMet", () => {
     const git = (/** @type {string[]} */ args) =>
       args[0] === "fetch" ? { code: 128, out: "" } : r.git(args);
     expect(await commitMet("RISA-150", { git, trunk: "main", since })).toBeNull();
-  });
-});
-
-describe("ciMet", () => {
-  const SHA = "a".repeat(40);
-  const none = { verdict: null, run: null };
-  const found = (/** @type {string} */ kind) => ({
-    verdict: { version: 1, commit: SHA, tier: "full", kind },
-    run: { databaseId: 1 },
-  });
-  const run = (/** @type {any} */ o) => ({
-    databaseId: 2,
-    headSha: SHA,
-    createdAt: "2026-06-01T10:00:00Z",
-    ...o,
-  });
-  const readers = (/** @type {any} */ o) => ({
-    findVerdict: () => none,
-    findTrunkVerdict: () => none,
-    commitRuns: () => [],
-    ...o,
-  });
-
-  it("waits on a pending run and on GitHub that can't be read", () => {
-    expect(ciMet(SHA, readers({ commitRuns: () => [run({ status: "in_progress" })] }))).toBeNull();
-    expect(ciMet(SHA, readers({ findVerdict: () => null }))).toBeNull();
-  });
-
-  it("is met by a requested run's verdict, passed or failed, else the trunk's", () => {
-    expect(ciMet(SHA, readers({ findVerdict: () => found("green") }))).toMatch(/green/);
-    expect(ciMet(SHA, readers({ findVerdict: () => found("file") }))).toMatch(/file/);
-    expect(ciMet(SHA, readers({ findTrunkVerdict: () => found("brake") }))).toMatch(/brake/);
-  });
-
-  it("is met by a completed run with no verdict by its conclusion, not by a cancelled one", () => {
-    expect(
-      ciMet(SHA, readers({ commitRuns: () => [run({ status: "completed", conclusion: "failure" })] })),
-    ).toMatch(/failure/);
-    expect(
-      ciMet(SHA, readers({ commitRuns: () => [run({ status: "completed", conclusion: "cancelled" })] })),
-    ).toBeNull();
-  });
-
-  it("is not met by a skipped run, nor while another run on the sha is pending (RISA-2015)", () => {
-    const at = (/** @type {string} */ t, /** @type {any} */ o) =>
-      run({ createdAt: `2026-06-01T${t}:00Z`, ...o });
-    const skipped = at("10:00", { status: "completed", conclusion: "skipped" });
-    const met = (/** @type {any[]} */ runs) => ciMet(SHA, readers({ commitRuns: () => runs }));
-    expect(met([skipped, at("09:00", { status: "in_progress" })])).toBeNull();
-    expect(met([skipped])).toBeNull();
-    expect(met([skipped, at("09:00", { status: "completed", conclusion: "success" })])).toMatch(/success/);
-    const failure = at("09:00", { status: "completed", conclusion: "failure" });
-    expect(met([failure, at("10:00", { status: "queued" })])).toBeNull();
-    expect(met([failure, at("10:00", { status: "completed", conclusion: "success" })])).toMatch(
-      /run success/,
-    );
-    expect(met([failure, at("10:00", { status: "queued", headSha: "b".repeat(40) })])).toMatch(/failure/);
   });
 });
 
@@ -356,11 +317,28 @@ describe("reviewMet", () => {
   });
 });
 
-describe("parseCondition's world conditions", () => {
-  it("reads commit:, ci: and review:, and refuses ci: with no SHA", () => {
-    expect(parseCondition("commit:RISA-150")).toMatchObject({ kind: "commit", value: "RISA-150" });
-    expect(parseCondition(`ci:${"A".repeat(40)}`)).toMatchObject({ kind: "ci", value: "a".repeat(40) });
-    expect(parseCondition("review:sample")).toMatchObject({ kind: "review", value: "sample" });
-    expect(() => parseCondition("ci:")).toThrow(/ci:<sha>/);
+describe("seenBy: a count kept from one check to the next", () => {
+  const stale = () => ({ code: 2, out: "codex: waiting for a review of def5678" });
+
+  it("ends the review wait on the last check of one run, and starts again for another run", async () => {
+    const file = join(testTempDir("watch-seen-"), "w1.d", "review.json");
+    const check = (/** @type {number} */ run) =>
+      seenBy(file, run, (seen) => reviewMet("sample", stale, seen));
+    for (let n = 1; n < NO_REVIEW_CHECKS; n++) expect(await check(1)).toBeNull();
+    expect(await check(2)).toBeNull();
+    for (let n = 1; n < NO_REVIEW_CHECKS; n++) expect(await check(1)).toBeNull();
+    expect(await check(1)).toMatch(/^no review coming/);
+  });
+
+  it("says so when what was kept can't be read, and not on the first check", async () => {
+    const file = join(testTempDir("watch-seen-"), "review.json");
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    const look = () => seenBy(file, 1, (seen) => reviewMet("sample", stale, seen));
+    await look();
+    expect(said).not.toHaveBeenCalled();
+    writeFileSync(file, '{"run":1,"se');
+    expect(await look()).toBeNull();
+    expect(said).toHaveBeenCalledWith(expect.stringMatching(/^couldn't read what the last checks saw: /));
+    said.mockRestore();
   });
 });

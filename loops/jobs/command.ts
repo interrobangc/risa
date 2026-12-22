@@ -23,7 +23,8 @@
 // The owner is the name the caller goes by (shared/checkout.ts ownerOf), else the worktree's name, else `main`. Several worktrees may
 // share an owner, so `--mine` also needs the record's `checkout` to be the caller's (RISA-1327),
 // and an id is named after the worktree its job started in (RISA-1361).
-import { parseAt, startJob, stopJob, waitJob } from "./control.ts";
+import { parseAt } from "../shared/parse-at.ts";
+import { startJob, stopJob, waitJob } from "./control.ts";
 import type { LostWords } from "./control.ts";
 import { LIST_USAGE, SHOW_USAGE, list, show } from "./list.ts";
 import { JobRefusal, JobUsageError } from "./record.ts";

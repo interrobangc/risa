@@ -72,3 +72,9 @@ export function callerIdName(env: Record<string, string | undefined>, cwd: strin
   const main = mainCheckout(cwd);
   return idNameOf(env, top ? realpathSync(top) : "", main ? realpathSync(main) : "");
 }
+
+/** The commit CWD's checkout has checked out (`HEAD`), or null outside a repo. */
+export function headCommit(cwd: string) {
+  const r = spawnSync("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" });
+  return r.status === 0 ? r.stdout.trim() : null;
+}
