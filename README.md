@@ -282,7 +282,7 @@ line, no rate-limit stall, and not one an automatic swap left before its reset.
 - `loops/`: the orchestration: `commands/cli.ts` (the front door, below), the
   sessions, worktrees, leases, landing and the dispatcher; `loops/docs/` holds the
   generic role docs, which a project's own additions extend
-- `backlog/`: the backlog and the PRD registry (`backlog.mjs`)
+- `backlog/`: the backlog and the PRD registry (`risa backlog`, through `loops/commands/backlog-front.ts`)
 - `ci/`: the CI parts a project's workflow calls (gates, verdicts, promotion)
 - `loops/sample-project/`, `loops/fixture-project/`: the configs the tests run on
 - `bin/risa`: the one command. It looks the command up in the route table
