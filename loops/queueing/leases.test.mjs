@@ -12,7 +12,6 @@ import {
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { runShort, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { scaledWait } from "../test-support/test-limits.mjs";
 import { LEASE_SH } from "../checks/lease.ts";
 import { dropDeadMarks, dropStale, letGo, listLeases } from "./leases.ts";
 
@@ -202,16 +201,14 @@ describe("letting go", () => {
     ]);
   });
 
-  it(
-    "leaves a lease while another of its group holds the group's mutex",
-    { timeout: scaledWait(20_000) },
-    () => {
-      record(slot(1), { pid: deadPid(), group: "bakery" });
-      mkdirSync(join(root, "oven", ".group-bakery"));
-      expect(dropStale(slot(1))).toBe("kept");
-      expect(read().map((l) => l.slot)).toEqual([1]);
-    },
-  );
+  it("leaves a lease, dead or live, while another of its group holds the group's mutex", () => {
+    record(slot(1), { pid: deadPid(), group: "bakery" });
+    record(slot(2), { pid: process.pid, group: "bakery" });
+    mkdirSync(join(root, "oven", ".group-bakery"));
+    expect(dropStale(slot(1), { groupWaitMs: 100 })).toBe("kept");
+    expect(letGo({ path: slot(2), pid: process.pid }, { groupWaitMs: 100 })).toBe("kept");
+    expect(read().map((l) => l.slot)).toEqual([1, 2]);
+  });
 
   it("finishes a hand-over its holder was killed in, with the lease's whole record", () => {
     const dir = record(slot(1), { pid: deadPid(), group: "bakery", started: 1000 });

@@ -4,6 +4,7 @@
 import { minSecs } from "../shared/age.ts";
 import { waitTurn } from "./core.ts";
 import { kindPollMs, readKinds } from "./kinds.ts";
+import type { OwnerCommand } from "./kinds.ts";
 import { dropDeadMarks, leaseLine, listLeases } from "./leases.ts";
 import type { Lease } from "./leases.ts";
 import { askOwner } from "./owner-command.ts";
@@ -23,6 +24,17 @@ export type WaitFor = {
   /** when the caller began, epoch ms: the timeout counts from here */
   since?: number;
 };
+
+/**
+ * Where the kind's results end now, by its owner's MARK command. A failed one is never read as 0:
+ * an older run's result would pass for this one's (RISA-2000).
+ */
+function markNow(kinds: string, mark: OwnerCommand): number {
+  const { out, code } = askOwner(kinds, mark, []);
+  if (code !== 0 || !/^\d+$/.test(out))
+    throw new Error(`${mark.join(" ")} gave no mark (exit ${code}): "${out}"`);
+  return Number(out);
+}
 
 /** WORKTREE's live holds and waits of the kind. A hold whose holder was killed is its while a taker that joined it runs (RISA-1784). */
 function mineNow({ root, kinds, kind, worktree }: WaitFor): Lease[] {
@@ -51,6 +63,8 @@ export async function waitFor(want: WaitFor): Promise<number> {
   const waited = () => minSecs(Math.floor((Date.now() - since) / 1000));
   const theirs = (mine: Lease[]) => mine.map((l) => `  ${leaseLine(l)}`).join("\n");
 
+  // Taken before the first look: a queued run could take its turn and record its result between the two.
+  const start = mark ? markNow(kinds, mark) : 0;
   let mine = mineNow(want);
   if (!mine.length) {
     console.log(`${worktree} holds no ${kind} lease.`);
@@ -61,13 +75,12 @@ export async function waitFor(want: WaitFor): Promise<number> {
   }
 
   // From where its results count: what its leases recorded, else (only a waiter, or a lease from
-  // before they recorded it) where they end now.
+  // before they recorded it) where they ended as this wait began.
   const recorded = () => {
     const marks = mine.flatMap((l) => (l.role === "waiter" || l.from === null ? [] : [l.from]));
     return marks.length ? Math.min(...marks) : null;
   };
   let from = recorded();
-  const now = from === null && mark ? Number(askOwner(kinds, mark, []).out) || 0 : 0;
 
   // The heading goes out with the holders in one write, so no reader sees it without them (RISA-1026).
   console.log(
@@ -91,7 +104,7 @@ export async function waitFor(want: WaitFor): Promise<number> {
   }
   console.log(`${worktree}'s ${kind} is done (waited ${waited()}).`);
   if (!results) return 0;
-  const { out, code } = askOwner(kinds, results, ["--worktree", worktree, "--since", String(from ?? now)]);
+  const { out, code } = askOwner(kinds, results, ["--worktree", worktree, "--since", String(from ?? start)]);
   if (out) console.log(out);
   if (code === NONE) console.error(`the ${kind} ended with no result recorded: rerun it`);
   return code === RECORDED ? 0 : 1;

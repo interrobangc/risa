@@ -278,18 +278,18 @@ const pause = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(
  * meanwhile. Without it one could join a lease just before it goes, so when it can't be had the
  * lease is kept, which is said: once its holder is dead, the next taker takes it over.
  */
-function underGroup(dir: string, work: () => LetGo): LetGo {
+function underGroup(dir: string, waitMs: number, work: () => LetGo): LetGo {
   const group = (readFields(dir) ?? fieldsOf(linesOf(join(dir, ASIDE)) ?? [])).group;
   if (!group) return work();
   const mutex = join(dirname(dir), `.group-${group.replace(/[^A-Za-z0-9._-]/g, "_")}`);
-  const end = Date.now() + GROUP_WAIT_MS;
+  const end = Date.now() + waitMs;
   let held = takeMutex(mutex);
   while (!held && Date.now() < end) {
     pause(50);
     held = takeMutex(mutex);
   }
   if (!held) {
-    console.error(`leases: left ${dir} as it is: another held ${mutex} for ${GROUP_WAIT_MS / 1000} s`);
+    console.error(`leases: left ${dir} as it is: another held ${mutex} for ${waitMs / 1000} s`);
     return "kept";
   }
   try {
@@ -342,15 +342,16 @@ const remove = (dir: string): LetGo => {
 /**
  * Frees the lease in slot folder PATH if its holder is dead, read again now under the kind's
  * take-over mutex: a live joiner gets it first. Kept when its holder runs or another is at it.
+ * GROUPWAITMS: how long to wait for its group's mutex.
  */
-export function dropStale(path: string): LetGo {
+export function dropStale(path: string, { groupWaitMs = GROUP_WAIT_MS } = {}): LetGo {
   if (!/^\d+$/.test(basename(path))) throw new Error(`${path} isn't a lease (<root>/<kind>/<N>)`);
   if (!existsSync(path)) return "removed";
   const mutex = join(dirname(path), ".takeover");
   if (!takeMutex(mutex)) return "kept";
   try {
     if (holderAlive(path)) return "kept";
-    return underGroup(path, () => {
+    return underGroup(path, groupWaitMs, () => {
       // Again under the group's mutex: a release may have handed it on meanwhile.
       if (!existsSync(path)) return "removed";
       if (holderAlive(path)) return "kept";
@@ -363,9 +364,12 @@ export function dropStale(path: string): LetGo {
   }
 }
 
-/** Lets go of LEASE, a holder's as listLeases read it: a live joiner gets it first. Kept when another has taken it since. */
-export function letGo({ path, pid }: Pick<Lease, "path" | "pid">): LetGo {
-  return underGroup(path, () => {
+/** Lets go of LEASE, a holder's as listLeases read it: a live joiner gets it first. Kept when another has taken it since, or holds its group's mutex past GROUPWAITMS. */
+export function letGo(
+  { path, pid }: Pick<Lease, "path" | "pid">,
+  { groupWaitMs = GROUP_WAIT_MS } = {},
+): LetGo {
+  return underGroup(path, groupWaitMs, () => {
     const fields = readFields(path);
     if (!fields || numberOf(fields.pid) !== pid) return existsSync(path) ? "kept" : "removed";
     if (existsSync(join(path, "joined"))) {

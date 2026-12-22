@@ -23,6 +23,7 @@ import {
 import { runGroup, spawnGroup } from "../test-support/test-temp.mjs";
 
 const FRONT = new URL("../commands/cli.ts", import.meta.url).pathname;
+const LEASE_TS = new URL("./lease.ts", import.meta.url).pathname;
 useLeaseFixture();
 
 describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", SLOW, () => {
@@ -337,5 +338,40 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
     expect(await w.exit).toBe(1);
     expect(w.out).toContain("  signup: fail\n");
     expect(w.out).not.toContain('"check":"before"');
+  });
+
+  // A wait on a kind of the test's own, whose owner's commands are MODULE, with this process queued for it.
+  const ovenWait = (/** @type {string} */ name, /** @type {string} */ module) => {
+    const here = join(root, name);
+    const queued = join(here, "leases", "oven", ".waiting", String(process.pid));
+    mkdirSync(queued, { recursive: true });
+    writeFileSync(join(queued, "name"), `kind=oven\nworktree=wt-a\ncheck=bake\npid=${process.pid}\n`);
+    writeFileSync(join(here, "own.mjs"), module);
+    const kinds = join(here, "kinds.json");
+    writeFileSync(kinds, JSON.stringify({ oven: { mark: ["own.mjs", "mark"], results: ["own.mjs", "results"] } })); // prettier-ignore
+    const args = ["wait", "oven", "--worktree", "wt-a", "--timeout", "1", "--root", join(here, "leases")];
+    return runGroup(process.execPath, [LEASE_TS, ...args, "--kinds", kinds], {
+      env: { ...env, QUEUED: queued },
+      encoding: "utf8",
+    });
+  };
+
+  it("asks where the results end before it looks for the run, so none recorded in between is missed", () => {
+    // The queued run ends just as the mark is given: the look that follows finds it gone.
+    const r = ovenWait(
+      "mark-first",
+      `import { rmSync } from "node:fs";
+if (process.argv[2] === "mark") rmSync(process.env.QUEUED, { recursive: true });
+console.log(process.argv[2] === "mark" ? 5 : "its result " + process.argv.at(-1));`,
+    );
+    expect(r.stdout).toBe("wt-a holds no oven lease.\nits result --last\n");
+    expect(r.status, r.stderr).toBe(0);
+  });
+
+  it("fails, never passing off an older result, when the owner's mark can't be read", () => {
+    const r = ovenWait("mark-broken", 'process.exit(process.argv[2] === "mark" ? 9 : 0);');
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("own.mjs mark gave no mark (exit 9)");
+    expect(r.stdout).toBe("");
   });
 });
