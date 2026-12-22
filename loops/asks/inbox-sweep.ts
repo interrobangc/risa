@@ -27,7 +27,7 @@
 //
 // A session's socket is `<folder>/<pid>.sock` (CLAUDE_CODE_MESSAGING_SOCKET), recorded only by
 // its own hook. A Claude daemon restart brings a headless session back under a new pid (sessions.ts
-// liveState, daemonPid), and an idle one takes no turn to record its new socket. So when the
+// liveState), and an idle one takes no turn to record its new socket. So when the
 // recorded socket file is gone, or its post fails, and the pid liveState read runs the session
 // now differs from the file name's, `<same folder>/<that pid>.sock` is posted to when it exists,
 // and the record takes it as its `inboxSocket` (writeRecord's ifPid, and only while it still names
@@ -71,7 +71,7 @@ type Out = (line: string) => void;
 /** A hub call: an op and its args, its answer (or a promise of it). */
 type HubCall = (op: string, args?: any) => any;
 type Post = (socket: string, text: string) => Promise<PostResult>;
-/** liveState's daemon read (sessions.ts daemonPid), stood in for by tests. */
+/** liveState's read of a program's service, stood in for by tests. */
 type Daemon = NonNullable<Parameters<typeof liveState>[1]>["daemon"];
 /** Where a session is posted: its recorded socket, and the pid liveState read running it, if any. */
 type Target = { socket: string; pid?: number };

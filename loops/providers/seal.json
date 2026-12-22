@@ -1,10 +1,20 @@
 {
   "door": "loops/providers/door.ts",
+  "entries": ["loops/providers/command.ts"],
   "imports": ["config"],
-  "exports": ["Refusal", "adapterFor"],
+  "exports": [
+    "Refusal",
+    "adapterFor",
+    "findLaunch",
+    "isOurs",
+    "isService",
+    "oursAbove",
+    "oursIn",
+    "ownJob",
+    "sessionPids",
+    "topPids"
+  ],
   "temporary": {
-    "recordFields": "Part 4: the finding of a launch is the adapters'",
-    "launchFiles": "Part 4: the finding of a launch is the adapters'",
     "codexAsideFile": "Part 5: a session's turns are read through the door",
     "codexAsideSession": "Part 5: a session's turns are read through the door",
     "codexDraftFile": "Part 5: a session's turns are read through the door",

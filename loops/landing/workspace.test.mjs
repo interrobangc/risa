@@ -63,7 +63,6 @@ function home(/** @type {{ repos?: (h: string) => string[] }} */ { repos } = {})
 const quiet = {
   table: () => new Map(),
   cwdOf: () => null,
-  claude: "claude-stub",
   busy: () => null,
   dispatcher: () => null,
   services: () => [],
@@ -171,7 +170,13 @@ describe("the blockers", () => {
     const pid = /** @type {number} */ (child.pid);
     const plan = f.plan();
     const named = () =>
-      blockers({ ...quiet, plan, env: f.env, table: processTable, cwdOf: undefined, claude: name });
+      blockers({
+        ...quiet,
+        plan,
+        env: { ...f.env, RISA_CLAUDE_BIN: name },
+        table: processTable,
+        cwdOf: undefined,
+      });
     const until = async (/** @type {() => boolean} */ ok) => {
       for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 50));
     };
@@ -200,7 +205,7 @@ describe("the blockers", () => {
     const lines = blockers({
       ...quiet,
       plan,
-      env: f.env,
+      env: { ...f.env, RISA_CLAUDE_BIN: "claude-stub" },
       table: () => table,
       cwdOf: (pid) => (pid === 101 ? join(f.h, "elsewhere") : pid === 102 ? worktree : null),
       busy: () => "a check runs: lease 1: acme-1",

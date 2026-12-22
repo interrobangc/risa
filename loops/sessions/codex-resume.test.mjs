@@ -1,5 +1,5 @@
-// Resuming a headless Codex session (offload-codex-app-server-1 slice 5): session.sh --headless --cli
-// codex --resume through headless.ts to the Codex runner's resume, against the fake app-server
+// Resuming a headless Codex session (offload-codex-app-server-1 slice 5): ./session.sh --headless --cli
+// codex --resume through ./headless.ts to the Codex runner's resume, against the fake app-server
 // (test-support/fake-codex-app-server.ts) first on PATH as `codex`. A live driver takes the prompt as
 // input (turn/start on an idle thread, turn/steer mid-turn), the record's pid and started untouched;
 // a dead one is replaced by a driver from the kept spec that resumes the record's thread.
@@ -20,7 +20,6 @@ import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts"
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { alive, removeTemp, runShort, tempDir } from "../test-support/test-temp.mjs";
-import { codexSpecFile } from "./headless.ts";
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -207,7 +206,7 @@ describe("session.sh --headless --cli codex --resume", () => {
     expect(sent("thread/start")).toHaveLength(1);
     expect(sent("turn/start").at(-1).params.input[0].text).toBe("carry on");
     // The kept spec: the heartbeat's and hooks' id unchanged.
-    const spec = JSON.parse(readFileSync(codexSpecFile(sessions, NAME), "utf8"));
+    const spec = JSON.parse(readFileSync(headlessFile("spec.json"), "utf8"));
     expect(spec.env.RISA_SESSION_ID).toBe(before.launchId);
     expect(spec.threadId).toBe(THREAD);
   });
@@ -218,7 +217,7 @@ describe("session.sh --headless --cli codex --resume", () => {
     const before = record();
     killGroup(before.pid);
     expect(await ended(before.pid)).toBe(false);
-    const file = codexSpecFile(sessions, NAME);
+    const file = headlessFile("spec.json");
     const { companion: _, ...old } = JSON.parse(readFileSync(file, "utf8"));
     writeFileSync(file, JSON.stringify(old));
 

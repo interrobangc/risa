@@ -227,6 +227,7 @@ import { repoPeers, storeNameOf } from "../fleet/peers.ts";
 import { processProbe } from "../shared/processes.ts";
 import {
   SESSION_NAME_RULE,
+  type LiveOpts,
   liveState,
   recordLive,
   isSessionName,
@@ -237,7 +238,7 @@ import {
 } from "../sessions/sessions.ts";
 import { callerSession } from "../sessions/caller-session.ts";
 import { backlogLiveIn, coordinatorLiveIn } from "../sessions/coordinator.ts";
-import { daemonPid, isHeadless, restartLine } from "../sessions/headless.ts";
+import { isHeadless, restartLine } from "../sessions/headless.ts";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
 import { waitCommand } from "../sessions/wait-words.ts";
 import { readRecord as readJob } from "../jobs/door.ts";
@@ -1703,7 +1704,7 @@ export type LiveCheck = (() => boolean) & { who: () => Who | null };
  * ends the wait, as the bound passed does. Only a record missing, ended,
  * replaced or whose pid ps confirms gone ends it, except a headless record's: Claude Code's
  * daemon resumes its sessions under new pids (a daemon restart), so with its pid gone the
- * daemon's row for it (headless.ts daemonPid) is asked, and a running pid there keeps the
+ * daemon's row for it (its adapter's `state`) is asked, and a running pid there keeps the
  * wait going, that pid then probed on each pass (its start fixed) and the daemon asked again
  * once it goes (RISA-3321), all by the shared reader (sessions.ts liveState, RISA-3329). A record that can't be read, or a ps or daemon call that fails
  * (processProbe's `unknown`), keeps the wait going and says so on stderr once per distinct
@@ -1724,7 +1725,7 @@ export function waitedSessionLive(
     probe?: typeof processProbe;
     warn?: (line: string) => void;
     now?: () => number;
-    daemon?: typeof daemonPid;
+    daemon?: LiveOpts["daemon"];
     huskMs?: number;
     recordMs?: number;
   } = {},
@@ -1740,7 +1741,7 @@ export function waitedSessionLive(
     probe = processProbe,
     warn = (l: string) => console.error(l),
     now: clock = Date.now,
-    daemon = daemonPid,
+    daemon,
     huskMs = msOf("RISA_WAIT_HUSK_SEC", HUSK_MS),
     recordMs = msOf("RISA_WAIT_RECORD_SEC", RECORD_WAIT_MS),
   } = deps;

@@ -1,15 +1,17 @@
 // A headless session after a Claude Code daemon restart (RISA-3329): its record names a pid
 // long gone while the daemon runs it under a new one. The shared reader (sessions.ts
 // recordLive), which status and `message --to` use, asks the daemon's row before reading it dead.
-import { chmodSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { liveSessions } from "../commands/status-extra.ts";
 import { processOf, processProbe } from "../shared/processes.ts";
-import { daemonPid, liveState, passProbe, readRecords, recordLive, writeRecord } from "./sessions.ts";
+import { liveState, passProbe, readRecords, recordLive, writeRecord } from "./sessions.ts";
+import { adapterFor } from "../providers/door.ts";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 
+const HERE = dirname(fileURLToPath(import.meta.url));
 /** A pid that has exited. */
 const gonePid = () => /** @type {number} */ (runGroup(process.execPath, ["-e", ""], { limit: 10 }).pid);
 
@@ -45,6 +47,74 @@ describe("a headless record whose pid the daemon replaced", () => {
     writeRecord(sessions, "slice-demo-2", noRow);
     writeRecord(sessions, "demo", plain);
     expect(liveSessions(sessions)).toBe(1);
+  });
+
+  // The records and files as v0.35.7 wrote them: a session outlives the release that started it.
+  it("finds and stops a terminal's, a background's and a Codex session the last release started", async () => {
+    const dir = testTempDir("headless-last-release-");
+    const sessions = join(dir, ".loops", ".sessions");
+    const files = join(sessions, ".headless");
+    mkdirSync(files, { recursive: true });
+    const configDir = join(dir, "config");
+    const claude = join(dir, "claude");
+    writeFileSync(
+      claude,
+      `#!/bin/sh\necho "$CLAUDE_CONFIG_DIR $*" >> '${dir}/calls'\n[ "$1" = agents ] && cat '${dir}/rows'\nexit 0\n`,
+    );
+    chmodSync(claude, 0o755);
+    vi.stubEnv("RISA_CLAUDE_BIN", claude);
+    const env = { ...process.env, RISA_SESSIONS_DIR: sessions, RISA_MAIN: dir };
+    const kids = [0, 1, 2].map(() => spawnGroup("sleep", ["300"], { stdio: "ignore" }));
+    try {
+      const [terminal, background, codex] = kids.map(({ pid }) => ({
+        pid,
+        started: iso(/** @type {{ startedMs: number }} */ (processOf(/** @type {number} */ (pid))).startedMs),
+        dir,
+        kind: "prd",
+      }));
+      writeFileSync(
+        join(dir, "rows"),
+        JSON.stringify([{ id: "abcd1234", sessionId: "s-1", kind: "background", pid: background.pid }]),
+      );
+      writeRecord(sessions, "prd-terminal", terminal);
+      writeRecord(sessions, "prd-back", {
+        ...background,
+        headless: "true",
+        bgId: "abcd1234",
+        sessionId: "s-1",
+        configDir,
+      });
+      const [spec, state] = ["spec.json", "state.json"].map((x) => join(files, `prd-codex.codex.${x}`));
+      writeFileSync(
+        spec,
+        JSON.stringify({ name: "prd-codex", cwd: dir, state, log: join(files, "prd-codex.codex.log") }),
+      );
+      writeFileSync(state, JSON.stringify({ pid: codex.pid, threadId: "t-1", status: "idle" }));
+      writeRecord(sessions, "prd-codex", { ...codex, headless: "true", cli: "codex", sessionId: "t-1" });
+
+      const all = readRecords(sessions);
+      expect(all.map(({ name, record }) => [name, liveState(record).pid]).sort()).toEqual([
+        ["prd-back", background.pid],
+        ["prd-codex", codex.pid],
+        ["prd-terminal", terminal.pid],
+      ]);
+      const stop = (/** @type {string} */ name) =>
+        runGroup(process.execPath, [join(HERE, "headless.ts"), "stop", name], { encoding: "utf8", env });
+      expect(stop("prd-back")).toMatchObject({ status: 0 });
+      expect(readFileSync(join(dir, "calls"), "utf8")).toContain(`${configDir} stop abcd1234\n`);
+      expect(stop("prd-codex")).toMatchObject({ status: 0 });
+      expect(processOf(/** @type {number} */ (codex.pid))).toBeNull();
+      expect(
+        readRecords(sessions)
+          .filter(({ record }) => record.ended)
+          .map(({ name }) => name)
+          .sort(),
+      ).toEqual(["prd-back", "prd-codex"]);
+      // The background session's own process was never signalled (RISA-4249), nor the terminal's.
+      for (const r of [terminal, background]) expect(processOf(/** @type {number} */ (r.pid))).not.toBeNull();
+    } finally {
+      for (const k of kids) k.stopGroup();
+    }
   });
 
   // RISA-3500: each dead record asked for a fresh read of its own, so a pass took minutes.
@@ -118,7 +188,7 @@ describe("a headless record whose pid the daemon replaced", () => {
     it("never reads dead from a read kept from before the pass, or one whose pid went since", () => {
       // Kept just before the pass, without the session's row.
       const before = passOver([[], [row(process.pid)]]);
-      daemonPid(before.moved);
+      adapterFor(before.moved).state(before.moved);
       expect(liveNames(before.sessions)).toEqual(["slice-moved"]);
       expect(before.calls()).toBe(2);
 
@@ -175,7 +245,7 @@ describe("a headless record whose pid the daemon replaced", () => {
         sessionId: "s-1",
       };
       // The first read, kept: the daemon's row as it was a moment ago.
-      daemonPid(record);
+      adapterFor(record).state(record);
       return { dir, record };
     };
 

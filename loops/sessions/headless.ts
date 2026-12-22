@@ -4,7 +4,7 @@
 // terminal tab. This file is the policy (settings, records, refusals); a program's adapter
 // (loops/providers/) runs claude's background commands (`--bg`, `agents --json`, `stop`,
 // `attach`) and a Codex session's driver (the Codex adapter's), and reads their output; every other file calls this
-// CLI or sessions.ts's daemonPid. The facts it relies on are the spike's
+// CLI or sessions.ts's liveState. The facts it relies on are the spike's
 // (`risa research show self-recovery-4-spike`, Claude Code 2.1.332):
 //
 //   - `claude --bg …` exits at once, printing `backgrounded · <id> · <name>`: the
@@ -46,11 +46,6 @@
 //       .mjs reached from node_modules can't import slice-session.ts
 //   restartLine(topic, n, tool)   a headless slice's restart command, `<tool> slice
 //       <topic> <n> --restart` (TOOL: toolCmd.prd by default)
-//
-// In-process (runs `agents --json`; sessions.ts's, re-exported):
-//   daemonPid(record)             the pid the daemon runs a headless record's session
-//       under now (a daemon restart resumes its sessions under new pids, RISA-3321):
-//       live with it, gone (no row), or unknown (the call failed)
 //
 // CLI (RISA_SESSIONS_DIR: the records' folder, as sessions.ts; RISA_CLAUDE_BIN:
 // the claude to run; RISA_HEADLESS_WAIT: seconds to wait for the row, default 30):
@@ -138,7 +133,6 @@ import { startEnv } from "../config/account.ts";
 import { countsAs } from "../roles/door.ts";
 import { backgroundSettings, ownStopHook } from "./session-settings.ts";
 import {
-  daemonPid,
   defaultDir,
   isHeadless,
   isLive,
@@ -148,12 +142,12 @@ import {
   readRecord,
   writeRecord,
 } from "./sessions.ts";
-import { Refusal, adapterFor, launchFiles } from "../providers/door.ts";
+import { Refusal, adapterFor } from "../providers/door.ts";
 import type { RunnerRecord, Stopped } from "../providers/door.ts";
 import { processOf, terminateTree } from "../shared/processes.ts";
 
-// daemonPid is sessions.ts's (liveState's, RISA-3329); importers keep this path.
-export { daemonPid, isHeadless };
+// isHeadless is sessions.ts's; importers keep this path.
+export { isHeadless };
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -342,11 +336,12 @@ export function codexArgs(args: string[]): { model: string; prompt: string } {
   return { model, prompt: rest[0] as string };
 }
 
-/** A headless Codex session NAME's driver spec file, beside its log. */
-export const codexSpecFile = (dir: string, name: string): string => {
-  if (!isSessionName(name)) throw new Error(`not a session name: ${name}`);
-  return launchFiles(join(dir, ".headless"), name).specFile;
-};
+/** RECORD with what a stop, a send and a resume of NAME ask for: its name, and the folder its launch kept its files in. */
+const asLaunched = (name: string, record: Record<string, any>) => ({
+  ...record,
+  name,
+  files: join(defaultDir(), ".headless"),
+});
 
 /** Refuses a launch on a logged-out account (config/login.ts, RISA-4269): its session could make no call. */
 function refuseLoggedOut(cli: string, dir?: string | null) {
@@ -438,9 +433,9 @@ function resume(name: string, rest: string[]) {
     // kept spec. An unknown state starts nothing: a second driver on the thread is worse.
     const now = liveState(record);
     if (now.state === "unknown") throw new Refusal(`${name}: can't tell whether it is live: ${now.cause}`);
-    const withSpec = { ...record, specFile: codexSpecFile(defaultDir(), name), companion: COMPANION };
+    const launched = { ...asLaunched(name, record), companion: COMPANION };
     if (now.state === "live") {
-      adapterFor(record).send(withSpec, rest[0] as string, name);
+      adapterFor(record).send(launched, rest[0] as string);
       // Input only: no reopen, and the command it runs is the record's (session.sh writes these first).
       // Its marks too: session.sh clears rotating, lander, removing and bye before these, and the
       // flows that set them still run on this driver (RISA-4157).
@@ -456,7 +451,7 @@ function resume(name: string, rest: string[]) {
         bye: record.bye ?? "",
       };
     }
-    return codexFields(record, adapterFor(record).resume(withSpec, rest[0] as string, name));
+    return codexFields(record, adapterFor(record).resume(launched, rest[0] as string));
   } else {
     // Live by its pid, or by the daemon's row after a daemon restart (RISA-3329).
     const now = liveState(record);
@@ -464,7 +459,7 @@ function resume(name: string, rest: string[]) {
     refuseLoggedOut(CLAUDE, record.configDir || null);
     // A session started before the mark takes posts once its settings carry it (offload-last-hop-4).
     if (record.settingsFile) markSettingsFile(record.settingsFile);
-    fields = adapterFor(record).resume(record, rest[0] as string, name);
+    fields = adapterFor(record).resume(asLaunched(name, record), rest[0] as string);
   }
   return {
     pid: fields.pid,
@@ -555,7 +550,7 @@ if (isMain(import.meta.url)) {
       if (isCodex(record)) {
         // No daemon: the driver is its own process tree, in its own group (launchCodex).
         if (isLive(record, processOf(record.pid))) {
-          const r = adapterFor(record).stop({ ...record, specFile: codexSpecFile(defaultDir(), name) });
+          const r = adapterFor(record).stop(asLaunched(name, record));
           if (!r.ok) throw new Refusal(`couldn't stop ${name}: ${r.said}`);
           // Stopped, but by the signal: why the driver's own stop didn't do it.
           if (r.said) console.error(`headless: ${name}: ${r.said}`);

@@ -91,6 +91,8 @@ set -euo pipefail
 bin=$(cd "$(dirname "$0")/.." && pwd)
 # shellcheck source=../commands/stack-lib.sh
 source "$bin/commands/stack-lib.sh"
+# shellcheck source=end-own.sh
+source "$bin/sessions/end-own.sh"
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
 
 # rotate_log OUTCOME [LINE] → the run's one rotate event (landing/run-log.ts), once the topic or the
@@ -139,7 +141,7 @@ detach() {
 
 # end_session PID NAME → ends NAME's session at PID after a close: a background session's record
 # (headless) through headless.ts stop (its job, by its own id), the caller's own background claude
-# through claude stop (lib.sh end_own_pid), else end_pid. Never a signal to a background session
+# through claude stop (end-own.sh end_own_pid), else end_pid. Never a signal to a background session
 # while its job stands: Claude Code's job host resumes it (RISA-4382).
 end_session() {
   if [[ $(node "$bin/sessions/sessions.ts" get "$2" headless 2>/dev/null) == true ]]; then

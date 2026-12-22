@@ -3,6 +3,7 @@
 // (loops/providers/ does).
 import { execFileSync, spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
+import { basename } from "node:path";
 
 /** A process table: pid to its parent and command line. */
 export type ProcTable = Map<number, { ppid: number; args: string }>;
@@ -19,6 +20,12 @@ export function processTable(): ProcTable {
     if (m) table.set(Number(m[1]), { ppid: Number(m[2]), args: m[3] as string });
   }
   return table;
+}
+
+/** Whether a ps command line runs NAME: as the command, or as the script of an interpreter. */
+export function runs(args: string, name: string): boolean {
+  const words = (args ?? "").trim().split(/\s+/).slice(0, 2);
+  return words.some((w) => basename(w) === name);
 }
 
 /** A process's start, as ps gives it. */
@@ -220,6 +227,26 @@ export const unreadName = (name: string): boolean => /^\/proc\/\d+\/cwd(?: \(|$)
 
 /** PID's working directory (its real path), or null when it can't be read. */
 export const cwdOf = (pid: number): string | null => cwdsOf([pid]).get(pid) ?? null;
+
+/**
+ * Those of PIDS working in DIR (a real path; their folder is DIR or under it), by pid, and UNREAD,
+ * those whose folder couldn't be read: they may work in DIR, so a caller removes nothing on them.
+ * One read (READ) serves them all (RISA-4588).
+ */
+export function workingIn(
+  dir: string,
+  pids: number[],
+  read: CwdsRead = cwdsOf,
+): { live: number[]; unread: number[] } {
+  const root = dir.replace(/\/+$/, "");
+  const out: { live: number[]; unread: number[] } = { live: [], unread: [] };
+  if (!root) return out;
+  for (const [pid, cwd] of read(pids)) {
+    if (cwd === null) out.unread.push(pid);
+    else if (cwd === root || cwd.startsWith(`${root}/`)) out.live.push(pid);
+  }
+  return out;
+}
 
 /**
  * SIGNAL (SIGTERM by default) to PID and its descendants, from one process table walked down the

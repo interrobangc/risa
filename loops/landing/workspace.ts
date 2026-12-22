@@ -46,13 +46,12 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { jobToolOf, where } from "../dispatch/autostart.ts";
 import { lockHolder } from "../dispatch.mjs";
-import { claudeName as hostClaudeName } from "../config/host.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { machineBusy } from "./machine-busy.ts";
 import { loadMachineConfig, machineConfigPath, MachineConfigError } from "../config/machine.ts";
 import { runningServices, servicesPath } from "../jobs/door.ts";
-import { cwdOf as sessionCwdOf, processTable } from "../shared/processes.ts";
-import { runs } from "../sessions/sessions.ts";
+import { isOurs } from "../providers/door.ts";
+import { cwdOf as sessionCwdOf, processTable, runs } from "../shared/processes.ts";
 import type { Plan, StepResult } from "./workspace-steps.ts";
 import {
   autostartState,
@@ -135,7 +134,6 @@ export function blockers({
   env = process.env,
   table = processTable,
   cwdOf = sessionCwdOf,
-  claude = hostClaudeName(env as NodeJS.ProcessEnv),
   busy = (e) => machineBusy({ env: e }),
   dispatcher = lockHolder,
   services = loadedServices,
@@ -146,7 +144,6 @@ export function blockers({
   env?: Env;
   table?: () => Map<number, { ppid: number; args: string }>;
   cwdOf?: (pid: number) => string | null;
-  claude?: string;
   busy?: (env: Env) => string | null;
   dispatcher?: (lock: string) => number | null;
   services?: (dir: string, env: Env) => { name: string; pid: number | null }[];
@@ -163,7 +160,7 @@ export function blockers({
   }
   for (const [pid, p] of procs) {
     if (pid === process.pid) continue;
-    if (runs(p.args, claude)) {
+    if (isOurs(p.args, { env: env as NodeJS.ProcessEnv })) {
       let at: string | null;
       try {
         at = cwdOf(pid);
