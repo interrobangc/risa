@@ -2099,18 +2099,19 @@ install_main() {
 # a notice naming why, posted only when some service opts in. Never fails the
 # landing; a resume asks again, and the later request replaces the first.
 restart_services() {
-  local sha=$landed_at off="" root notify
+  local sha=$landed_at off="" root_from notify
   [[ -n $sha ]] || { echo "warning: no landed commit to restart services on (ignored)" >&2; return 0; }
   if [[ $head_ref != "refs/heads/$trunk" ]]; then
     off="isn't on $trunk"
   elif [[ $sha != "$head_at" ]] && ! git -C "$main" merge-base --is-ancestor "$sha" HEAD 2>/dev/null; then
     off="isn't at the landed tip ${sha:0:7}"
   fi
-  root=$(node "$land_here/service-root.ts" "$main") || root=""
-  # What a notice's text is piped to: the waiter runs it too, long after this landing.
-  printf -v notify 'env -u RISA_SESSION node %q notice "$(cat)" --for 360' "$(cd "$land_here/../asks" && pwd)/notice.ts"
+  # Commands for the waiter, which runs them long after this landing: one prints the release to
+  # restart from, one posts the notice piped to it.
+  printf -v root_from 'node %q %q' "$land_here/service-root.ts" "$main"
+  printf -v notify 'env -u RISA_SESSION node %q notice "$(cat)" --for 360' "${land_here%/*}/asks/notice.ts"
   RISA_NOTICES_DIR=${RISA_NOTICES_DIR:-$loops/.notices} node "$land_here/../jobs/service-landed.ts" request \
-    --main "$main" --sha "$sha" ${root:+--root "$root"} --notify "$notify" ${off:+--skip "the main checkout $off"} 2>&1 ||
+    --main "$main" --sha "$sha" --root-from "$root_from" --notify "$notify" ${off:+--skip "the main checkout $off"} 2>&1 ||
     echo "warning: couldn't ask for the services' restart (ignored)" >&2
   return 0
 }

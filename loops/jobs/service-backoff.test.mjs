@@ -34,12 +34,14 @@ describe("nextDelay", () => {
 describe("the settings", () => {
   it("are the defaults where no config sets them, else the project's", () => {
     const dir = testTempDir("service-backoff-policy-");
-    const env = { HOME: dir, RISA_MACHINE_CONFIG: join(dir, "machine.json") };
-    expect(policyOf(env, dir)).toEqual(POLICY);
     const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    const file = join(dir, "risa.json");
+    const env = { HOME: dir, RISA_MACHINE_CONFIG: join(dir, "machine.json"), RISA_CONFIG: file };
+    writeFileSync(file, JSON.stringify(config));
+    expect(policyOf(env, dir)).toEqual(POLICY);
     config.jobs = { serviceRestart: { starts: 2, firstWaitSeconds: 7 } };
-    writeFileSync(join(dir, "risa.json"), JSON.stringify(config));
-    const policy = policyOf({ ...env, RISA_CONFIG: join(dir, "risa.json") }, dir);
+    writeFileSync(file, JSON.stringify(config));
+    const policy = policyOf(env, dir);
     expect(policy).toEqual({ ...POLICY, starts: 2, firstWaitSeconds: 7 });
     expect([1, 2, 3].map((n) => nextDelay(startsOf(n), NOW, policy))).toEqual([0, 7, 14]);
   });
@@ -86,12 +88,12 @@ describe("service-run.sh backoff", () => {
     git(["commit", "-q", "--allow-empty", "-m", "first"]);
     return main;
   };
-  const run = (/** @type {string} */ main, /** @type {string[]} */ args) =>
+  const run = (/** @type {string} */ main, /** @type {string[]} */ args, extra = {}) =>
     runGroup("bash", [RUN, main, "web", ...args], {
       cwd: main,
       encoding: "utf8",
       limit: 30,
-      env: { ...process.env, PORT: "5175", RISA_SERVICE: "web", RISA_SERVICE_BACKOFF_SLEEP: "0" },
+      env: { ...process.env, PORT: "5175", RISA_SERVICE: "web", RISA_SERVICE_BACKOFF_SLEEP: "0", ...extra },
     });
   const dir = (/** @type {string} */ main) => join(main, ".loops", ".services");
   const state = (/** @type {string} */ main) => JSON.parse(readFileSync(join(dir(main), "web.json"), "utf8"));
@@ -106,6 +108,17 @@ describe("service-run.sh backoff", () => {
     const log = readFileSync(join(dir(main), "web.log"), "utf8");
     expect(log).toContain("service-run: web backs off 30 s");
     expect(log).toContain("service-run: web backs off 60 s");
+  });
+
+  it("says in the service's log that its settings weren't read, when the config doesn't load", () => {
+    const main = checkout();
+    const file = join(main, "risa.json");
+    writeFileSync(file, "{ not json");
+    expect(run(main, ["--", "exit 0"], { RISA_CONFIG: file }).status).toBe(0);
+    expect(readFileSync(join(dir(main), "web.log"), "utf8")).toMatch(
+      /jobs\.serviceRestart\.starts: a config didn't load/,
+    );
+    expect(state(main).starts).toHaveLength(1);
   });
 
   it("keeps starts beside waitingOn after a failing precheck", () => {

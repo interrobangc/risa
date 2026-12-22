@@ -47,14 +47,14 @@ Record and door, runner, waits, tick, services:
 
 `risa job` itself is `loops/commands/job-front.ts`, which sends each command to the area that has it. `risa job watch` is `loops/commands/job-watch.ts`: it hands jobs the check for a condition (`ci/wait-check.ts`, `loops/landing/wait-check.ts`) and the follow-up that tells a role (`loops/asks/wait-tell.ts`). `risa job agent` is `loops/sessions/agent-job.ts`: it hands jobs a command that runs the session and the clean-up for when that is lost. The dispatcher runs the tick each time round, and `risa job tick` by hand, both with `loops/asks/job-lost.ts` to hear of a job (a report, a signal, or a wait's role told) and the jobs a lander still names to keep (`loops/dispatch/tick-jobs.ts`).
 
-`risa rm` ends a worktree's service copies, and a landing asks for the restart: it names the release to run from (`loops/landing/service-root.ts`) and the command that posts a notice.
+`risa rm` ends a worktree's service copies, and a landing asks for the restart: it hands in the command that prints the release to run from (`loops/landing/service-root.ts`) and the one that posts a notice.
 
 ## Extension points
 
 By the patterns in `docs/extension-patterns.md`:
 
 - **Settings** (`settings.json`): the kill grace, the start grace, the days an ended job is kept by its end (`keepDays`), and when a service that keeps starting waits, and how long (`serviceRestart`).
-- **Hooks:** a lost job (its caller's own clean-up, `onLost`, runs when a lost or killed job is stopped, when its command dies on a signal, and in the tick before its loss is reported; exit 75 asks to be run again); a job someone must hear of (the tick's `--on-lost`: exit 0 is told, any other is tried again next tick, with the same words); a service's health, needs and preflight; the notice command of a restart (`--notify`: the text on its stdin).
+- **Hooks:** a lost job (its caller's own clean-up, `onLost`, runs when a lost or killed job is stopped, when its command dies on a signal, and in the tick before its loss is reported; exit 75 asks to be run again); a job someone must hear of (the tick's `--on-lost`: exit 0 is told, any other is tried again next tick, with the same words); a service's health, needs and preflight; a restart after a landing (`--root-from` prints the release to run from; `--notify` gets a notice on its stdin).
 - **Env contract:** as in the door. `--on-lost` gets `RISA_JOB_ID`, `RISA_JOB_LOG`, `RISA_JOB_EVENT` (`lost`, `failed`: it couldn't start or died on a signal, `then-failed`: a wait's follow-up, given up), `RISA_JOB_WHY`, and `RISA_JOB_REBOOTED=1` when the machine started since the job did.
 
 ## Imports

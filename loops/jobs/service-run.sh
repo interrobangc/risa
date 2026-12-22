@@ -99,7 +99,7 @@ bounded() {
 # later writes keep `starts` and drop `backoffUntil`. With no node, no backoff.
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 starts='[]'
-if backoff=$(node "$here/service-backoff.ts" record "$state" "$run_dir" 2> /dev/null); then
+if backoff=$(node "$here/service-backoff.ts" record "$state" "$run_dir"); then
   delay=$(printf '%s\n' "$backoff" | sed -n 1p)
   starts=$(printf '%s\n' "$backoff" | sed -n 2p)
   [ -n "$starts" ] || starts='[]'

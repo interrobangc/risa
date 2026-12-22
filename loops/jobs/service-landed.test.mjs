@@ -346,7 +346,7 @@ describe("wait, with the release its landing named (RISA-3551)", () => {
       writeFileSync(join(named, ...folder, "service-run.sh"), "");
       const t = recorder();
       const host = fakeHost();
-      const req = request({ main, sha: head(), root: named, env, ...t });
+      const req = request({ main, sha: head(), rootFrom: `echo "${named}"`, env, ...t });
       const r = await wait({ main, id: /** @type {string} */ (req?.id), env, ...t, host });
       expect(r.restarted).toEqual(["web"]);
       expect(readFileSync(host.fileOf(label), "utf8")).toContain(

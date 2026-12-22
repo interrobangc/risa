@@ -2,14 +2,14 @@
 // The restart after a landing (the services-2 PRD, _The restart after a landing_): a
 // landing asks, a detached waiter acts once the landings stop coming.
 //
-// - request({ main, sha, root, notify, env, spawn, skip, post }): this machine's services for MAIN
+// - request({ main, sha, rootFrom, notify, env, spawn, skip, post }): this machine's services for MAIN
 //   with `restartOnLand`, read from MAIN's config (a pinned RISA_CONFIG stands; a found
 //   one, the worktree the landing ran in, doesn't: RISA-2019). One the services file
 //   opts in that isn't among them (undeclared, a wrong entry, an unreadable config): a
 //   notice naming why. None: nothing, not a word. With SKIP (the landing can't
 //   restart them: the main checkout is off the trunk or lacks the commit): a notice,
 //   "services not restarted after the landing: <skip>". Otherwise it writes
-//   <main>/.loops/.services/landed.json ({ id, sha, at, root, notify }, atomically), starts `wait`
+//   <main>/.loops/.services/landed.json ({ id, sha, at, rootFrom, notify }, atomically), starts `wait`
 //   detached with its output to landed.log there (RISA_SERVICE_LANDED_NO_SPAWN=1: no
 //   spawn) and prints one line. A later request replaces the file: the latest wins.
 // - wait({ main, id, env, sleep, post, host, now }): sleeps the debounce
@@ -30,15 +30,15 @@
 //   bootstrap refused past its window, RISA-3299) is tried once more after the others,
 //   after a fresh unload; only one that fails again posts "<name> not restarted on
 //   <sha7>: <why>". One that fails before the load posts that at once, unloading nothing.
-//   Each unit runs the runner of the request's ROOT, the release its caller names
-//   (RISA-3551), else this release's.
+//   Each unit runs the runner of the release whose folder ROOTFROM, the caller's command,
+//   prints then (RISA-3551), else this release's.
 //
 // A notice is NOTIFY, the caller's command, run with the notice's text on its stdin;
 // with none it is only logged. Nothing here ever fails a landing: request reports a
 // problem and returns.
 //
 // CLI (landing/land.sh's; never through bin/risa):
-//   node service-landed.ts request --main M --sha S [--root R] [--notify CMD] [--skip WHY]
+//   node service-landed.ts request --main M --sha S [--root-from CMD] [--notify CMD] [--skip WHY]
 //   node service-landed.ts wait --main M --id I
 import { spawn as spawnChild, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -64,15 +64,15 @@ export const HEALTH_WAIT_S = 300;
 export const HEALTH_EVERY_S = 2;
 /** Seconds without a unit or a process after which a service is down for good: past the host's throttle, when systemd calls a restarting unit inactive. */
 export const GONE_S = 2 * THROTTLE_SECS;
-/** How long the notice command may take, in ms. */
-const NOTIFY_LIMIT_MS = 10_000;
+/** How long a command its caller handed in may take, in ms. */
+const ASK_LIMIT_MS = 10_000;
 
 /** <main>/.loops/.services: the request, its log and the preflight logs. */
 export const landedDir = (main: string) => join(main, ".loops", ".services");
 const landedFile = (main: string) => join(landedDir(main), "landed.json");
 
-/** A landing's request: its commit, the release to run from and the notice command it named. */
-export type Landed = { id: string; sha: string; at: number; root?: string; notify?: string };
+/** A landing's request: its commit, the commands it handed in: what prints the release to run from, and what posts a notice. */
+export type Landed = { id: string; sha: string; at: number; rootFrom?: string; notify?: string };
 
 /** The request in landed.json, or null. */
 export function readLanded(main: string): Landed | null {
@@ -120,10 +120,19 @@ const noticeBy = (notify: string | undefined, main: string, env: NodeJS.ProcessE
     env,
     input: text,
     encoding: "utf8",
-    timeout: NOTIFY_LIMIT_MS,
+    timeout: ASK_LIMIT_MS,
   });
   if (r.status !== 0) console.error(`service-landed: no notice posted (${(r.stderr || "").trim()}): ${text}`);
 };
+
+/** The folder the command ROOTFROM prints, else this release's; said when it fails. */
+function rootBy(rootFrom: string | undefined, main: string, env: NodeJS.ProcessEnv): string {
+  if (!rootFrom) return ROOT;
+  const r = spawnSync("bash", ["-c", rootFrom], { cwd: main, env, encoding: "utf8", timeout: ASK_LIMIT_MS });
+  if (r.status !== 0)
+    console.error(`service-landed: ${rootFrom} failed (${(r.stderr || "").trim()}): run from ${ROOT}`);
+  return (r.status === 0 && r.stdout.trim()) || ROOT;
+}
 
 /**
  * The default spawn: `wait` detached, its output appended to landed.log.
@@ -144,7 +153,7 @@ function spawnWaiter(args: string[], { env, log }: { env: NodeJS.ProcessEnv; log
 export function request({
   main,
   sha,
-  root,
+  rootFrom,
   notify,
   env = process.env,
   spawn = spawnWaiter,
@@ -155,7 +164,7 @@ export function request({
 }: {
   main: string;
   sha: string;
-  root?: string;
+  rootFrom?: string;
   notify?: string;
   env?: NodeJS.ProcessEnv;
   spawn?: typeof spawnWaiter;
@@ -182,7 +191,10 @@ export function request({
   const dir = landedDir(home);
   mkdirSync(dir, { recursive: true });
   const file = landedFile(home);
-  writeFileSync(`${file}.tmp`, `${JSON.stringify({ id, sha, at: now, root, notify } satisfies Landed)}\n`);
+  writeFileSync(
+    `${file}.tmp`,
+    `${JSON.stringify({ id, sha, at: now, rootFrom, notify } satisfies Landed)}\n`,
+  );
   renameSync(`${file}.tmp`, file);
   if (env.RISA_SERVICE_LANDED_NO_SPAWN !== "1")
     spawn(["wait", "--main", home, "--id", id], {
@@ -295,11 +307,11 @@ export async function wait({
     return { restarted, stopped: true };
   }
   const tell = post ?? noticeBy(asked.notify, home, env);
-  const root = asked.root ?? ROOT;
   const sha7 = String(asked.sha ?? "").slice(0, 7);
   const { services } = optedIn(home, env);
   const h = host ?? (services.length ? serviceHost(env) : null);
   const failed: Service[] = [];
+  const root = services.length ? rootBy(asked.rootFrom, home, env) : ROOT;
   const waitMs = secondsIn(env, "RISA_SERVICE_HEALTH_WAIT_S", HEALTH_WAIT_S) * 1000;
   let superseded = false;
   /** A restarted SVC: its health polled, then its notice. */
@@ -409,9 +421,9 @@ if (isMain(import.meta.url)) {
   const [cmd, ...argv] = process.argv.slice(2);
   try {
     if (cmd === "request") {
-      const o = flags(argv, ["main", "sha", "root", "notify", "skip"]);
+      const o = flags(argv, ["main", "sha", "root-from", "notify", "skip"]);
       if (!o.main || !o.sha) throw new Error("request needs --main and --sha");
-      request({ main: o.main, sha: o.sha, root: o.root, notify: o.notify, skip: o.skip });
+      request({ main: o.main, sha: o.sha, rootFrom: o["root-from"], notify: o.notify, skip: o.skip });
     } else if (cmd === "wait") {
       const o = flags(argv, ["main", "id"]);
       if (!o.main || !o.id) throw new Error("wait needs --main and --id");
