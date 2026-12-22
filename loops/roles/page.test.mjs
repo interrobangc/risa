@@ -1,14 +1,14 @@
 // Agent roles against its page (PAGE.md, RISA-4803): the door exports what seal.json lists and no
 // more, no module here names what agent roles must never know, and the seal stops an import of a
 // context it doesn't list.
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { brokenSeals } from "../checks/context-report.ts";
 import * as door from "./door.ts";
 
 const HERE = import.meta.dirname;
-/** @type {{ door: string, imports: string[], exports: string[], temporary: Record<string, string> }} */
+/** @type {{ door: string, entries: string[], imports: string[], exports: string[], temporary: Record<string, string> }} */
 const seal = JSON.parse(readFileSync(join(HERE, "seal.json"), "utf8"));
 
 /** What is live, where a fact comes from and a provider's program: whole words, plural or not. */
@@ -47,6 +47,14 @@ describe("agent roles' page", () => {
     expect(Object.keys(door).sort()).toEqual(listed.sort());
   });
 
+  it("names the files run by path, and its door exports none of them", () => {
+    const text = readFileSync(join(HERE, "door.ts"), "utf8");
+    for (const entry of seal.entries) {
+      expect(existsSync(join(HERE, "../..", entry)), entry).toBe(true);
+      expect(text).not.toContain(`from "./${entry.split("/").pop()}"`);
+    }
+  });
+
   it("finds a forbidden word inside a name, and not inside another word", () => {
     expect(neverWords("ownerPid RISA_SLICE_SLOT_HELD")).toEqual(["pid", "slot"]);
     expect(neverWords("two leases, a release, rapid recording, Record<string, string>")).toEqual(["leases"]);
@@ -55,9 +63,12 @@ describe("agent roles' page", () => {
 
   it("is kept by every module: none names what agent roles must never know", () => {
     const modules = readdirSync(HERE).filter((f) => !/\.test\.mjs$|\.md$|-fixture\.ts$/.test(f));
-    const found = modules.flatMap((f) =>
-      neverWords(readFileSync(join(HERE, f), "utf8")).map((w) => `${f}: ${w}`),
-    );
+    // A provider's id is a key of the role table's data, and nowhere else.
+    const textOf = (/** @type {string} */ f) => {
+      const text = readFileSync(join(HERE, f), "utf8");
+      return f === "table.ts" ? text.replace(/\b(?:claude|codex): /g, "") : text;
+    };
+    const found = modules.flatMap((f) => neverWords(textOf(f)).map((w) => `${f}: ${w}`));
     expect(modules).toContain("docs.ts");
     expect(found).toEqual([]);
   });

@@ -7,8 +7,7 @@
 //
 //   risa job agent [--label L] [--model M] [--planner card|prd] [--role <role>] [--then "<cmd>"] -- "<prompt>"
 //       starts the job (session side-<id>, model: --model, else the
-//       role's (ROLE_MODELS: planner, skeptic and review opus; --planner implies
-//       planner), else DEFAULT_MODEL, sonnet) and prints its id. The machine
+//       role's as a job (roles/table.ts; --planner implies planner)) and prints its id. The machine
 //       config's `headless` has no say: every kind is a background session. `--role` (one of
 //       machine.ts AGENT_ROLES; `--planner` implies `planner`) is kept with the job: the
 //       machine config's `agents` entry for it picks the CLI and model (agent-cli.ts
@@ -50,6 +49,7 @@ import { AGENT_ROLES, loadMachineConfig } from "../config/machine.ts";
 import type { Machine } from "../config/machine.ts";
 import { JobRefusal, jobFolder, startJob } from "../jobs/door.ts";
 import type { Jobs } from "../jobs/door.ts";
+import { describe } from "../roles/door.ts";
 import { checkoutOf, mainCheckout } from "../shared/checkout.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { processLive } from "../shared/live.ts";
@@ -67,6 +67,7 @@ import {
   signal,
 } from "./agent-job-result.ts";
 import type { AgentData, AgentJob } from "./agent-job-result.ts";
+import type { RoleFacts } from "../roles/door.ts";
 import { START_CONFIRM_MS, pendingPid, processTable, readRecord, recordLive } from "./sessions.ts";
 import { CLEAN_END_WAIT, OPENER_EXIT_MS, sessionsDirOf, stopSide, waitFor } from "./side-session.ts";
 
@@ -79,16 +80,11 @@ const SELF = fileURLToPath(import.meta.url);
 const HERE = dirname(SELF);
 export const AGENT_USAGE =
   'usage: risa job agent [--label L] [--model M] [--planner card|prd] [--role <role>] [--then "<cmd>"] -- "<prompt>"';
-/** The model an agent job runs on with no --model and no role in ROLE_MODELS (RISA-2116). */
-export const DEFAULT_MODEL = "sonnet";
-/** The `--planner` kinds (RISA-1825) and their model: both on Opus (a PRD planner on Fable only for a `design-fable` row, through `plan`). */
-export const PLANNER_MODELS = Object.freeze({ card: "opus", prd: "opus" });
-/** The model a role gives with no --model (RISA-2116): judgment work keeps Opus. */
-export const ROLE_MODELS: Readonly<Record<string, string>> = Object.freeze({
-  planner: "opus",
-  skeptic: "opus",
-  review: "opus",
-});
+/** The `--planner` kinds (RISA-1825). */
+const PLANNERS: readonly string[] = ["card", "prd"];
+/** The Claude model ROLE's job runs on (none: a plain side job), ASKED the --model and MACHINE the role's `agents` entry. */
+const jobModel = (role: string | undefined, facts: Pick<RoleFacts, "asked" | "machine">) =>
+  describe(role ?? "side", { when: "job", ...facts }).model.claude ?? "";
 
 // ---- pure ----------------------------------------------------------------------
 
@@ -165,7 +161,7 @@ export function sessionStart({
       "--headless",
       "--",
       "--model",
-      agent?.model ?? model,
+      jobModel(role, { asked: model, machine: agent }),
       "--remote-control",
       outsideName(label, session),
       prompt,
@@ -226,7 +222,7 @@ export function stopLost(job: AgentJob, jobs: Jobs, env: Env): { stopped: string
 /**
  * `agent`'s options and prompt, parsed; throws a JobRefusal on a bad one. The role: an
  * explicit `--role`, else `planner` with `--planner`, else undefined. The model: an
- * explicit `--model`, else the role's (ROLE_MODELS), else DEFAULT_MODEL.
+ * explicit `--model`, else the role's as a job (roles/table.ts).
  */
 export function parseAgentArgs(args: string[]): {
   label: string;
@@ -246,7 +242,7 @@ export function parseAgentArgs(args: string[]): {
     else if (args[i] === "--model" && i + 1 < args.length) model = args[++i];
     else if (args[i] === "--planner" && i + 1 < args.length) {
       planner = args[++i];
-      if (!Object.hasOwn(PLANNER_MODELS, planner))
+      if (!PLANNERS.includes(planner))
         throw new JobRefusal(`--planner takes card or prd, not ${planner}; ${AGENT_USAGE}`);
     } else if (args[i] === "--role" && i + 1 < args.length) {
       role = args[++i];
@@ -262,10 +258,9 @@ export function parseAgentArgs(args: string[]): {
     .trim();
   if (i >= args.length || !prompt) throw new JobRefusal(`give a prompt after --; ${AGENT_USAGE}`);
   const theRole = role || (planner ? "planner" : undefined);
-  const roleModel = theRole && Object.hasOwn(ROLE_MODELS, theRole) ? ROLE_MODELS[theRole] : "";
   return {
     label,
-    model: model || roleModel || DEFAULT_MODEL,
+    model: jobModel(theRole, { asked: model }),
     role: theRole,
     then,
     prompt,

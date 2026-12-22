@@ -30,7 +30,7 @@ import { LOOPS_DIR } from "../commands/here.ts";
 import type { Env, Here } from "../commands/here.ts";
 import { configText, folder, handedOn, put, refuse } from "../commands/arms-base.ts";
 import { codeOf, libChild } from "../commands/arms-checkout.ts";
-import { AGENT_MODEL } from "../commands/arms.ts";
+import { describe } from "../roles/door.ts";
 import { backlogConfig } from "../commands/backlog-config.ts";
 import { backlogIds } from "../config/config.ts";
 import { MachineConfigError, loadMachineConfig, permissionModeOf } from "../config/machine.ts";
@@ -203,7 +203,7 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   if (name === "") die(`${join(LOOPS_DIR, "prd.sh")}: line 62: 1: usage: ${usage}`);
   let open = false;
   let fix = "";
-  let model = AGENT_MODEL;
+  let model = describe("hotfix", { when: "open" }).model.claude ?? "";
   let by = "";
   let item = "";
   const rest = args.slice(1);

@@ -1,6 +1,7 @@
 {
   "door": "loops/roles/door.ts",
+  "entries": ["loops/roles/doc.ts", "loops/roles/role.ts"],
   "imports": ["config"],
-  "exports": ["DocError", "roleDoc", "validateDocs"],
+  "exports": ["DocError", "describe", "flagsChangeModel", "roleDoc", "validateDocs"],
   "temporary": {}
 }

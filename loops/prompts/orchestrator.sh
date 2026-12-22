@@ -25,11 +25,11 @@ lander_row=$(cd "$main" && backlog_run prd show "$topic" --json 2>/dev/null) || 
 # A topic row (skeptic-placement, PRD _The wave step_): no flag `standing`, read as
 # lander_topic reads the row's flags; a read that fails counts as a topic, as land's
 # code gate does. Its wave's code is reviewed before its tests, and Codex reviews its PR
-# beside that; a `standing` row (a fix topic) has Codex's review alone. The reviewer is Opus; a row flagged
-# code-skeptic-fable, skeptic-fable or design-fable reviews on Fable (RISA-2674, RISA-2677).
-standing_row="" code_model=opus
+# beside that; a `standing` row (a fix topic) has Codex's review alone. The reviewer's
+# model is roles/table.ts's for the row's flags.
+standing_row=""
 [[ ! $lander_row =~ \"flags\":\[[^]]*\"standing\" ]] || standing_row=1
-[[ ! $lander_row =~ \"flags\":\[[^]]*\"(code-skeptic-fable|skeptic-fable|design-fable)\" ]] || code_model=fable
+code_model=$(row_model review "$lander_row")
 # A builder topic (RISA-4686) has its own prompt, with the same flags: one session builds it
 # whole. Switched here, where every start, reopen and rotation of a topic's session renders.
 if [[ $(builder_topic) == true ]]; then

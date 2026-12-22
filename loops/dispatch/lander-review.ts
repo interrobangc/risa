@@ -24,6 +24,7 @@ import { fileURLToPath } from "node:url";
 import { branchKinds, configPath, loadConfig } from "../config/config.ts";
 import { skepticDir } from "../asks/card-section.ts";
 import { codeGo } from "../landing/land-skeptic.ts";
+import { describe } from "../roles/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { LINES_KEPT } from "./lander-plan.ts";
@@ -34,8 +35,6 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 export const BIN = join(HERE, "..", "..", "bin");
 /** `job` is a front command: prd.sh refuses it, so a review agent starts bin/risa itself. */
 export const RISA = join(BIN, "risa");
-/** The review agent's model. */
-export const REVIEW_MODEL = "sonnet";
 /** The longest --why a verdict takes. */
 export const WHY_MAX = 600;
 /** The command's wait for the topic's lock. */
@@ -235,7 +234,7 @@ export const steps = {
     const dir = deps.sliceDir(topic, slice.n);
     const agent = await startAgent(deps, {
       label: `review-${topic}-${slice.n}`,
-      model: REVIEW_MODEL,
+      model: describe("review", { when: "request" }).model.claude ?? "",
       prompt,
       cwd: existsSync(dir) ? dir : deps.topicDir(topic),
       env: await agentEnv(deps.env),

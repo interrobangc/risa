@@ -7,7 +7,8 @@
 //
 // CLI: node slice-start-probe.ts <main> <topic> <n> [--allow <file>] [--fields]
 //   --fields: the plan's text on stdin, its fields read for slice N (slice-fields.ts).
-//   Lines:  fields-error <error: slice n: …>   a bad fields line (each; the start refuses)
+//   Lines:  usual <model>                      what a slice runs on when its plan names none
+//           fields-error <error: slice n: …>   a bad fields line (each; the start refuses)
 //           field <Stack: …|Model: …|Repo: …>  the fields (slice-fields.ts's default output)
 //           rerun [opus]                       the rerun model (slice-redo.ts model), or none
 //           rerun-failed <why>                 the rerun log can't be read (the start stops)
@@ -19,6 +20,7 @@
 import { readFileSync } from "node:fs";
 import { isMain } from "../shared/is-main.mjs";
 import { formatFields, sliceFields } from "../prompts/slice-fields.ts";
+import { describe } from "../roles/door.ts";
 import { redoModel } from "./slice-redo.ts";
 import { agentFor, headlessHere } from "./agent-cli.ts";
 import { MachineConfigError, loadMachineConfig, type Machine } from "../config/machine.ts";
@@ -41,7 +43,7 @@ export function probe({
   plan: string | null;
   allow: string | null;
 }): string[] {
-  const out: string[] = [];
+  const out: string[] = [`usual ${describe("slice", { when: "open" }).model.claude ?? ""}`];
   if (plan !== null) {
     const f = sliceFields(plan, n);
     for (const e of f.errors) out.push(`fields-error error: slice ${n}: ${oneLine(e)}`);

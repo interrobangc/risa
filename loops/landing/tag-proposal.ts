@@ -52,7 +52,7 @@
 //                         `ship-v<x>-<proposal>-<refiles>`, so a step repeated before the state
 //                         write posts once, and a later proposal's yes for the same version
 //                         posts afresh) asking it to run
-//                         `risa session request task ship-v<x-y-z> --brief <file> --model sonnet`;
+//                         `risa session request task ship-v<x-y-z> --brief <file> --model <a task's>`;
 //                         with none, that `task` request filed here (sessions/session-requests.ts
 //                         createRequest). It keeps `ship: { version, proposal, via, brief,
 //                         request, at, refiles }` (`proposal`: the proposal's ask id) (`via`: coordinator or request) until a `v*` tag at or above
@@ -93,6 +93,7 @@ import {
 import { backlogIds, loadConfig, storeNameOf } from "../config/config.ts";
 import { coordinatorLiveIn } from "../sessions/coordinator-live.ts";
 import { DISPATCH_SESSION } from "../dispatch/dispatch-pick.ts";
+import { describe } from "../roles/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { START_GRACE_MS } from "../dispatch/keep-alive.ts";
 import { compareVersions, versionParts } from "./link-check.ts";
@@ -483,6 +484,9 @@ export const shipBriefFile = (state: string, version: string) =>
 export const shipStoreId = (version: string, proposal: string, refiles: number) =>
   `ship-v${version}-${proposal}-${refiles}`;
 
+/** The ship task's model: a requested task's. */
+const shipModel = () => describe("task", { when: "request" }).model.claude ?? "";
+
 /**
  * The message asking the coordinator to open the ship task: the user's yes quoted, the
  * exact request line.
@@ -491,7 +495,7 @@ export function shipMessage(version: string, brief: string, answered: string | n
   const day = answered ? ` (${String(answered).slice(0, 10)})` : "";
   return (
     `The user answered the tag proposal${day}: "Tag v${version}". Open the ship task, ` +
-    `unless one is open: risa session request task ${shipRequestName(version)} --brief ${brief} --model sonnet`
+    `unless one is open: risa session request task ${shipRequestName(version)} --brief ${brief} --model ${shipModel()}`
   );
 }
 
@@ -625,7 +629,7 @@ export function answerStep(
       const r = createRequest(p.requests, {
         name: shipRequestName(version),
         role: "task",
-        model: "sonnet",
+        model: shipModel(),
         brief,
         from: null,
         now,

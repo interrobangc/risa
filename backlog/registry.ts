@@ -232,17 +232,6 @@ function locate(
   return { start, end, tableStart, tableEnd };
 }
 
-/** The model a row's planner runs on: Fable when flagged `design-fable`, else opus. */
-export const plannerModel = (row: { flags?: string[] } | undefined): "fable" | "opus" =>
-  row?.flags?.includes("design-fable") ? "fable" : "opus";
-/** The flags that put a row's plan pass on Fable (RISA-2677). */
-export const PLAN_SKEPTIC_FABLE = ["plan-skeptic-fable", "skeptic-fable", "design-fable"];
-/** The flags that put a row's wave code reviews on Fable (RISA-2677). */
-export const CODE_SKEPTIC_FABLE = ["code-skeptic-fable", "skeptic-fable", "design-fable"];
-/** Has the row any flag that runs one of its sessions on Fable? */
-export const fableRow = (row: { flags?: string[] } | undefined): boolean =>
-  !!row?.flags?.some((f) => [...PLAN_SKEPTIC_FABLE, ...CODE_SKEPTIC_FABLE].includes(f));
-
 export function parseRegistry(preamble: string): Registry {
   const lines = preamble.replace(/\r\n/g, "\n").split("\n");
   const at = locate(lines);

@@ -74,6 +74,7 @@ function project({ own, additions = ADDITIONS, env = {}, rows }) {
     roots: [
       "loops/config/config.ts",
       "loops/sessions/builder-topic.ts",
+      "loops/roles/role.ts",
       "loops/roles/doc.ts",
       "loops/prompts/slice-fields.ts",
       "loops/prompts/slice-brief.ts",

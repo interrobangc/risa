@@ -35,7 +35,7 @@
 # The inbox session (its live record at that pid, too) reopens through the front door's inbox
 # arm (sessions/start-arms.ts, RISA-4100) in its recorded directory, as `inbox --headless --dir
 # <dir>` from this checkout: the hop to the inbox keeper's checkout, the inbox prompt, the inbox's
-# own model (machine.ts inbox-model, never the record's, which may be an older default), no brief.
+# own model (roles/table.ts and the machine's inboxModel, never the record's, which may be an older default), no brief.
 # Before step 1 the arm's --check runs its checks (the folder outside any repository, no
 # CLAUDE.md, CLAUDE.local.md or AGENTS.md at or above it): one failing refuses, nothing ended.
 # The keeper's checkout, the model and the Node version it read go to the start, which runs
@@ -76,12 +76,12 @@
 # its live record of kind plan at that pid. Step 3 is `prd plan <topic> --open`'s
 # session in .loops/plan-<topic>: session.sh plan-<topic> with the planning prompt
 # (prompt.sh plan <topic>, --auto when the record was run-through), --managed when
-# the record is the dispatcher's, on the record's model (none: sessions/planner-model.ts's)
+# the record is the dispatcher's, on the record's model (none: its row's)
 # and Remote Control name: always fresh, never --continue. --brief leads the prompt
 # under "Brief from the session before".
 # A Codex orchestrator or planner (its record's cli codex, codex-adapter-later-2) rotates
 # Codex's way: step 2 is `headless.ts stop` (its run's process tree), step 3
-# `session.sh <name> --headless --cli codex` with the role's model (rotate-facts.ts codex_model:
+# `session.sh <name> --headless --cli codex` with the role's model (rotate-facts.ts model:
 # the machine's `agents` entry, else the record's; neither, no --model: Codex's default,
 # RISA-4044), no Remote Control name (Codex has none) and the prompt rendered with
 # RISA_AGENT_CLI=codex (its Codex section), a planner's brief on top.
@@ -145,9 +145,9 @@ fi
 
 sessions() { node "$bin/sessions/sessions.ts" "$@"; }
 
-# The record, its live pid, run-through, the brief's check and a planner's model, read in one
+# The record, its live pid, run-through, the brief's check and the successor's model, read in one
 # node start (sessions/rotate-facts.ts, RISA-3719): rec_found, rec_<field>, live_pid, plan_auto,
-# brief_why, planner_model. A node start per field cost a rotation seconds.
+# brief_why, model. A node start per field cost a rotation seconds.
 facts_args=("$name" "$old" "$kind")
 [[ $kind != prd ]] || facts_args+=(--plan "$dir/plans/$topic-plan.md")
 [[ -z $brief ]] || facts_args+=(--brief "$brief")
@@ -362,7 +362,7 @@ if [[ $kind == inbox ]]; then
   start_fresh "${inbox_args[@]}"
 fi
 if [[ $kind == backlog ]]; then
-  model=$rec_model remote=$rec_remote
+  remote=$rec_remote
   if [[ $name == backlog ]]; then
     # A new session, a new captain; with none drawn, Remote Control backlog rather than no session.
     remote=${captain:-$(node "$bin/sessions/captain.ts" next 2>/dev/null || echo backlog)}
@@ -393,22 +393,14 @@ if [[ $kind == backlog ]]; then
   args+=(--remote-control "${remote:-$name}" "$prompt")
   start_fresh "$name" --kind backlog ${role:+--role "$role"} ${managed:+--managed} --headless -- "${args[@]}"
 fi
-# The record's model carries over (a by-hand Fable orchestrator stays on Fable); none, opus.
-# A Codex one's: its role's model on Codex, else the record's; none, no --model and Codex's own
-# default (opus is a Claude model Codex can't run, RISA-4044).
-model=$rec_model
-[[ -z $codex ]] || model=${codex_model:-$rec_model}
-# The model flag: Claude's always (none, opus); Codex's only when a model is named.
-model_args() {
-  if [[ -z $codex ]]; then args+=(--model "${model:-opus}"); elif [[ -n $model ]]; then args+=(--model "$model"); fi
-}
+# The model is the facts' (a by-hand Fable orchestrator stays on Fable); none, no --model and the
+# CLI's own default (a Claude model is one Codex can't run, RISA-4044).
+model_args() { [[ -z $model ]] || args+=(--model "$model"); }
 # A Codex session's prompt carries its Codex section (prompts/shared.sh reads RISA_AGENT_CLI).
 agent_env=()
 [[ -z $codex ]] || agent_env=(RISA_AGENT_CLI=codex)
 if [[ $kind == plan ]]; then
   # prd plan <topic> --open's session: the planning prompt, fresh; the brief, if any, on top.
-  # The planner's model is a Claude one: a Codex planner with none takes Codex's default.
-  [[ -n $model || -n $codex ]] || model=$planner_model
   prompt=$(env ${agent_env[@]+"${agent_env[@]}"} "$bin/prompt.sh" plan "$topic" ${auto:+--auto})
   if [[ -n $brief ]]; then
     if text=$(cat "$brief") && [[ -n ${text//[[:space:]]/} ]]; then
