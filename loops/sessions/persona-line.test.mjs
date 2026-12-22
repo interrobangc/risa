@@ -6,6 +6,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { flavorLine, personaFor } from "../roles/door.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { processOf } from "../shared/processes.ts";
 import { writeRecord } from "./sessions.ts";
 
 const root = tempDir("persona-line-");
@@ -49,6 +50,7 @@ describe("persona-line.ts", () => {
       kind: "hotfix",
       persona: worn,
       pid: process.pid,
+      started: new Date(processOf(process.pid)?.startedMs ?? Date.now()).toISOString(),
     });
     const machine = JSON.stringify({ repos: [{ path: repo }] });
     expect(run(["hotfix", "hotfix-login"], machine).stdout).toBe(lineOf("hotfix", "hotfix-login", [worn]));

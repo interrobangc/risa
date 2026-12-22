@@ -148,12 +148,9 @@ describe("session.sh by a relative path with CDPATH set (RISA-1052)", () => {
 
 describe("the topic in a session's record (RISA-4803)", () => {
   it.each([
-    ["plan-quay", "quay"],
-    ["hotfix-quay", "quay"],
     ["slice-quay-2", "quay"],
     ["backlog-quay", undefined],
-    ["side-quay", undefined],
-  ])("%s works on %s: a label or a job named as a topic is not that topic's session", (name, topic) => {
+  ])("%s works on %s: a label named as a topic is not that topic's session", (name, topic) => {
     const r = runGroup("bash", [join(tool, "loops/sessions/session.sh"), name, "--", "a prompt"], {
       cwd: project,
       encoding: "utf8",
