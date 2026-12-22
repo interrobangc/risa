@@ -58,11 +58,13 @@ describe("applyPairsInMerge", () => {
     if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
     return r.stdout;
   };
+  let saves = 0;
   const save = (dir, text, file = PAIRS_FILE) => {
     mkdirSync(dirname(join(dir, file)), { recursive: true });
     writeFileSync(join(dir, file), text);
     git(dir, "add", file);
-    git(dir, "commit", "-qm", "change");
+    // Its own message: two sides' same change in one second would else be one commit.
+    git(dir, "commit", "-qm", `change ${++saves}`);
   };
   /** A repo mid-merge of main into prd/x, each having changed FILE from BASE. */
   const merging = (branch, trunk, file = PAIRS_FILE) => {
