@@ -56,8 +56,11 @@ export type HandOff = "status" | "plan" | "brief" | "line" | "branch";
 /** The role it counts as: in a project's `roles`, for its account and login at a start, in a machine's `agents`. */
 export type As = { project: string; login: string; machine: string };
 
-/** A session kind's names: `own`, a whole name; `lead`, what goes before a topic, a job or a label; `numbered`, then `-<n>`. */
-export type Naming = { own?: string; lead?: string; numbered?: true };
+/**
+ * A session kind's names: `own`, a whole name; `lead`, what goes before a topic, a job or a label;
+ * `topic`, it is a topic, the one the session works on; `numbered`, then `-<n>`.
+ */
+export type Naming = { own?: string; lead?: string; topic?: true; numbered?: true };
 
 export type Role = {
   /** The session kind it runs as; none: it is no session. */
@@ -151,7 +154,7 @@ const role = (name: string, { as, models, ...entry }: Entry = {}): Role => ({
 
 const orchestrator = role("prd", {
   kind: "prd",
-  names: { lead: "prd-" },
+  names: { lead: "prd-", topic: true },
   as: { project: "orchestrator" },
   models: {
     open: { usual: OPUS, from: ["flagged"], flag: "lander" },
@@ -166,7 +169,7 @@ const orchestrator = role("prd", {
 });
 const topicPlanner = role("plan", {
   kind: "plan",
-  names: { lead: "plan-" },
+  names: { lead: "plan-", topic: true },
   as: { project: "planner", machine: "topic-planner" },
   models: {
     rotate: { usual: OPUS, from: ["recorded", "flags"], flags: PLANNER_FLAGS },
@@ -212,13 +215,13 @@ export const ROLES = {
   "topic-planner": topicPlanner,
   hotfix: role("hotfix", {
     kind: "hotfix",
-    names: { lead: "hotfix-" },
+    names: { lead: "hotfix-", topic: true },
     models: { otherwise: { usual: OPUS, from: ["recorded"] } },
     attended: "starter",
   }),
   slice: role("slice", {
     kind: "slice",
-    names: { lead: "slice-", numbered: true },
+    names: { lead: "slice-", topic: true, numbered: true },
     models: { otherwise: { usual: OPUS } },
     drops: EVERYTHING,
     settings: { tab: null, background: "context" },
