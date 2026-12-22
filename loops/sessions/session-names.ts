@@ -38,6 +38,7 @@ import {
 } from "../prompts/flavor.ts";
 import type { Persona } from "../prompts/flavor.ts";
 import { defaultDir, readRecord } from "./sessions.ts";
+import { describe, isRole, roleOfSession } from "../roles/door.ts";
 
 /** Whether NAME, KIND is the main backlog session (its record name and kind). */
 const isMainBacklog = (name: string, kind: string) => name === CAPTAIN_SESSION && kind === "backlog";
@@ -60,19 +61,17 @@ export function readDisplayName(
 }
 
 /**
- * Whether the session of KIND, started by BY (a hotfix's record's by), with ROLE (a
- * backlog session's record's role), is one the user talks to, and so wears a
- * persona (RISA-1688): backlog but a task, inbox, and a hotfix the user started
- * (by user, or none recorded).
+ * Whether the session of KIND with ROLE (a backlog session's own), started by BY (a hotfix's
+ * record's by), is one the user talks to, and so wears a persona (RISA-1688): agent roles' word.
  */
 export const userFacing = (
   kind: string,
   by: string | null | undefined,
   role: string | null | undefined = null,
-) =>
-  (kind === "backlog" && role !== "task") ||
-  kind === "inbox" ||
-  (kind === "hotfix" && (!by || by === "user"));
+): boolean => {
+  const name = roleOfSession(kind, role);
+  return isRole(name) && describe(name, { when: "open", by }).attended;
+};
 
 /** The flavor role whose persona the session of KIND with ROLE wears: a researcher's is its role's. */
 const personaRole = (kind: string, role: string | null | undefined) =>

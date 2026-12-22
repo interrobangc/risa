@@ -296,18 +296,6 @@ unset old_node
 name=${1:-}; (($#)) && shift
 [[ -n $name && $name != -* ]] || die "usage: session.sh <name> [--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator] [--role researcher|task] [--topic <t>] [--auto] [--managed] -- <claude args…>, or --plain -- <command…>"
 kind="" topic="" role="" alone="" auto=false managed=false headless=false resume=false plain=false cli=""
-case $name in
-  prd-*) kind=prd topic=${name#prd-} ;;
-  plan-*) kind=plan topic=${name#plan-} ;;
-  slice-?*-[0-9]*) kind=slice topic=${name#slice-} topic=${topic%-*} ;;
-  side-?*) kind=side ;;
-  hotfix-*) kind=hotfix topic=${name#hotfix-} ;;
-  backlog | backlog-*) kind=backlog ;;
-  inbox) kind=inbox ;;
-  tender) kind=tender ;;
-  coordinator) kind=coordinator ;;
-  recover) kind=recovery ;;
-esac
 while (($#)); do
   case $1 in
     --kind) kind=${2:?--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator}; shift ;;
@@ -325,22 +313,37 @@ while (($#)); do
   esac
   shift
 done
-case $kind in
-  prd | plan | slice | side | backlog | hotfix | recovery | inbox | tender | coordinator) ;;
-  *) die "session.sh: --kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator (${kind:-none from the name $name})" ;;
+# What this session is and gets (roles/role.ts, RISA-4803): its kind (--kind, else the name's), the
+# topic in its name, the kind --role goes with and the tools it uses without asking.
+# One start, before anything turns on them; it reads nothing but its arguments.
+got_kind="" got_name_topic="" got_role_kind="" got_tools_claude=""
+role_rc=0
+bounded role "not starting" node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON "$bin/roles/role.ts" --name "$name" --kind "$kind" --role "$role" --when open || role_rc=$?
+case $role_rc in
+  0)
+    while IFS='=' read -r _k _v; do printf -v "got_$_k" '%s' "$_v"; done <<< "$bounded_out"
+    unset _k _v
+    ;;
+  3) die "session.sh: --kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator (${kind:-none from the name $name})" ;;
+  124) exit 1 ;;
+  *)
+    # A Node too old to load it says so, as below.
+    start_node=$(node -v 2> /dev/null || echo none)
+    [[ $start_node =~ ^v([0-9]+)\. ]] && ((BASH_REMATCH[1] >= 24)) || old_node_stop "$start_node"
+    die "session.sh: couldn't tell what $name is and gets (the line above)"
+    ;;
 esac
-case $role in
-  "" | researcher | task) ;;
-  *) die "session.sh: --role researcher|task, not $role" ;;
-esac
-[[ -z $role || $kind == backlog ]] || die "session.sh: --role goes with a backlog session, not $kind"
+start_step role
+kind=$got_kind
+[[ -n $topic ]] || topic=$got_name_topic
+[[ -z $role || -n $got_role_kind ]] || die "session.sh: --role researcher|task, not $role"
+[[ -z $role || $got_role_kind == "$kind" ]] || die "session.sh: --role goes with a $got_role_kind session, not $kind"
 role_field="role=$role"
 if $plain && $headless; then die "session.sh: --plain doesn't go with --headless: a headless session is claude's own background launch, and --plain runs the command given"; fi
 if $resume && ! $headless; then die "session.sh: --resume goes with --headless"; fi
 case $cli in "" | claude) codex=false ;; codex) codex=true ;; *) die "session.sh: --cli claude|codex, not $cli" ;; esac
 if $codex && ! $headless; then die "session.sh: --cli codex goes with --headless"; fi
 if $headless; then
-  case $kind in prd | plan | slice | side | hotfix | backlog | recovery | inbox | tender | coordinator) ;; *) die "session.sh: only plan, prd, slice, side, hotfix, backlog, recovery, inbox, tender and coordinator sessions run headless, not $kind" ;; esac
   if $resume && (($# != 1)); then die "session.sh: --headless --resume takes one claude arg, the prompt"; fi
 fi
 claude_bin=${RISA_CLAUDE_BIN:-claude}
@@ -393,11 +396,6 @@ for a in "$@"; do
   case $a in --remote-control=*) remote=${a#--remote-control=}; break ;; esac
   prev=$a
 done
-# The host's kind: the tender and the coordinator go as the role backlog (claude-session, below).
-host_kind=$kind
-[[ $kind != tender ]] || host_kind=backlog
-[[ $kind != coordinator ]] || host_kind=backlog
-
 # The start claim and every read-only answer, in one Node start (RISA-3588). The claim
 # (sessions.ts claim, RISA-1961) comes first, before every slow step: from here to the
 # record's write just before the exec the wrapper can stall for minutes, and the record
@@ -412,7 +410,7 @@ host_kind=$kind
 # would reach the session's stderr.
 answers=$(mktemp -d "${TMPDIR:-/tmp}/risa-answers.XXXXXX") || die "session.sh: couldn't make a folder for $name's start answers"
 ask=(--out "$answers" --claim "$name" $$ --begun "$start_t0" ${alone:+--alone "$alone"} --release "$bin/../package.json")
-$plain || ask+=(--claude-session "$host_kind" "${main:-$(pwd -P)}" "$name" "$(pwd -P)")
+$plain || ask+=(--claude-session "$kind" "${main:-$(pwd -P)}" "$name" "$(pwd -P)")
 if ! $resume && ! $plain && ! $codex; then
   # The permission mode, always explicit (RISA-1391): the args' own --permission-mode, else
   # the machine config's sessions.permissionMode (machine.ts, default auto), so a session
@@ -519,7 +517,7 @@ if ! $resume && ! $plain && ! $codex && ! $given_agents; then
   ((ans_code == 0)) || die "session.sh: Risa's skeptic agents didn't load"
   agents_json=$ans_out
 fi
-# Claude Code's side (host.ts claude-session; its uses below), read before the names: it ran
+# Claude Code's side (session-settings.ts; its uses below), read before the names: it ran
 # before them, so a names step that never answered left it answered.
 claude_lines=""
 if ! $plain; then
@@ -648,7 +646,7 @@ now_ms() {
   fi
 }
 
-# Claude Code's side, from the host layer (host.ts claude-session): the config
+# Claude Code's side, from sessions/session-settings.ts: the config
 # folder this claude gets (its variable set, unset for Claude Code's default,
 # or left as it is when nothing names one), the settings its kind runs with
 # (one line of JSON) and whether they carry Risa's hooks; the session's name, so its record's
@@ -686,15 +684,15 @@ unset CLAUDECODE CLAUDE_PID CLAUDE_EFFORT AI_AGENT TRACEPARENT \
   CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN \
   CLAUDE_CODE_STARTER_MAY_HOLD_CONNECTOR_FILE CLAUDE_CODE_CHROME_MCP_ORG_DENIED \
   CLAUDE_CODE_EVAL_INTERVIEW_SESSION CLAUDE_CODE_HOST_WORKTREE CLAUDE_CODE_HOST_WORKTREE_FENCE
-# A side in a tab (RISA-1926) carries no settings file of its own (no `hooks` line), but its
-# context watch, usage hooks and job result Stop hook (host.ts sessionSettings) read these too.
+# A side in a tab (RISA-1926) carries no settings file of its own, but its
+# context watch, usage hooks and job result Stop hook (session-settings.ts) read these too.
 # Every other kind in the foreground (hotfix, recovery, ...: no settings file) gets the inbox
 # recorder's hook from its settings (host.ts withInboxHook, offload-last-hop-4), which reads them.
 if $plain; then
   # Who it is, for risa's own commands; the hooks' variables are claude's.
   export RISA_SESSION_NAME=$name
 elif ! $headless; then
-  if [[ -n $hooks || $kind == side ]]; then
+  if [[ -n $hooks ]]; then
     export RISA_SESSION_NAME=$name RISA_CONTEXT_HOOK=$bin/sessions/context.ts
   else
     export RISA_SESSION_NAME=$name RISA_CONTEXT_HOOK=$bin/sessions/inbox-record.ts
@@ -711,29 +709,19 @@ fi
 # Risa's own skills (loops/plugin, RISA-4683): a Claude Code plugin folder in this release, so
 # claude lists and opens risa:landing and the rest with no file in the project's repo. Each skill
 # runs `risa doc <skill> --extras` as it opens, for the project's added steps (doc.ts), which
-# claude refuses, or leaves unrun, without an allow rule: that one read-only command is allowed
-# for this session alone (the user, 2026-12-19: "Allow risa doc only"), as the backlog's are
-# below (its `risa *` covers it). A background resume keeps the launch's flags and takes none;
+# claude refuses, or leaves unrun, without an allow rule: that one read-only command is among the
+# tools every role uses without asking (the user, 2026-12-19: "Allow risa doc only"), and a backlog
+# session's usual ones among its own (RISA-2678; roles/table.ts). They are allowed for this session
+# alone: a launch flag, one word (--allowedTools=, comma-separated, so the list never takes the
+# prompt after it); no settings file of the user's is written (RISA-1385). A background resume keeps the launch's flags and takes none;
 # a Codex session has no skills and reads the same text with `risa doc <skill>`.
 if ! $plain && ! $resume && ! $codex; then
-  [[ $kind == backlog ]] || set -- "--allowedTools=Bash(risa doc *)" "$@"
-  set -- --plugin-dir "$bin/plugin" "$@"
+  set -- --plugin-dir "$bin/plugin" "--allowedTools=$got_tools_claude" "$@"
 fi
 
 # The settings as JSON (claude --settings takes it as is): the hooks above, and what a
 # managed session drops of Claude Code's unused load (host.ts dropsFor, RISA-1323).
 if [[ -n $settings ]] && ! $headless; then set -- --settings "$settings" "$@"; fi
-
-# A backlog session's usual commands, allowed for this session alone (RISA-2678): Risa's own
-# and read-only git, which stopped it on permission prompts. A launch flag, one word
-# (--allowedTools=, comma-separated, so the list never takes the prompt after it); no
-# settings file of the user's is written (RISA-1385: Risa adds no allow rule).
-if [[ $kind == backlog ]] && ! $plain; then
-  backlog_allowed=("Bash(risa *)" "Bash(git status *)" "Bash(git log *)" "Bash(git diff *)"
-    "Bash(git show *)" "Bash(git rev-parse *)" "Bash(git ls-files *)" "Bash(git merge-base *)"
-    "Bash(git worktree list *)")
-  set -- "--allowedTools=$(IFS=,; echo "${backlog_allowed[*]}")" "$@"
-fi
 
 # The project's Claude memory through its store (backlog/memory-copy.ts, `backlog memory
 # sync`), in the config folder settled above: before every launch, tab or headless, and

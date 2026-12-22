@@ -50,10 +50,10 @@ import { listReleases } from "../landing/releases.ts";
 import { answerStep, tagHere, tagStep } from "../landing/tag-proposal.ts";
 import { moveStep } from "../landing/machine-move.ts";
 import { isHeadless } from "../sessions/headless.ts";
-import { agentFor, agentRoleOfKind } from "../sessions/agent-cli.ts";
+import { agentFor } from "../sessions/agent-cli.ts";
 import { topicFolder } from "../commands/topic-folder.ts";
 import { inboxDirOf, inboxUntrusted } from "../sessions/open-session.ts";
-import { describe } from "../roles/door.ts";
+import { countsAs, describe, topicOfName } from "../roles/door.ts";
 import { orchestratorModel } from "./lander-model.ts";
 import "../config/config-or-exit.ts";
 import { heldText } from "../../backlog/door.ts";
@@ -451,7 +451,7 @@ function tickOnce(
             : `ask ${id} is gone: asking again`,
         );
       // A planner's count is its topic's (rules 2 and 6): the answer resets that too.
-      const planTopic = session.startsWith("plan-") ? session.slice(5) : null;
+      const planTopic = topicOfName(session, "plan");
       updateState(p.state, (s) => {
         delete s.asked?.[session];
         if (what) delete s.reopens?.[session];
@@ -1382,6 +1382,7 @@ function tickOnce(
         kind === "plan"
           ? (describe("plan", { when: "open", flags: row?.flags }).model.claude ?? "")
           : orchestratorModel({
+              when: "open",
               row,
               config: configOrNull(env),
               machine: machineOrNull(env),
@@ -1394,7 +1395,7 @@ function tickOnce(
           updateState(p.state, (s) => countRestart(s, topic));
       };
       // The role's CLI and model (the agent adapter); every kind launches in the background.
-      const agent = agentFor(agentRoleOfKind(kind), machineOrNull(env));
+      const agent = agentFor(countsAs(kind).machine, machineOrNull(env));
       const line = { kind, topic, dir, wrapper: releaseScript(bin, "session.sh"), model, agent };
       const bg = run("bash", ["-c", sessionLine({ ...line, headless: true })], { cwd: p.main });
       if (bg.ok) {
@@ -1476,8 +1477,9 @@ function tickOnce(
       // does, so past MAX_REOPENS the pick asks; one that launched after failed ones clears
       // their count first. A planner's reopen counts against its topic's restarts (shared with
       // rule 6's plan of a draft).
-      const kind = session.startsWith("plan-") ? "plan" : "prd";
-      const topic = kind === "plan" ? session.slice(5) : (choice.topic as string);
+      const planTopic = topicOfName(session, "plan");
+      const kind = planTopic ? "plan" : "prd";
+      const topic = planTopic ?? (choice.topic as string);
       if (planned)
         out(
           `  ${session}: ${r.ok ? result(r) : `its launch failed (${result(r)}); a later tick reopens it`}`,

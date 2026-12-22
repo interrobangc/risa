@@ -75,6 +75,7 @@ import {
   timeOf,
   usageDirOf,
 } from "../cost/usage.ts";
+import { topicOfName } from "../roles/door.ts";
 
 /** Sessions' reading files as usage.ts reads them. */
 type Readings = Parameters<typeof mergeReadings>[0];
@@ -696,7 +697,7 @@ export function swapActions({
     if (isCodexAccount(account)) continue;
     const kind = kindOf(s);
     // A headless slice runs on its orchestrator's account: prd-<topic>'s entry first.
-    const prd = kind === "slice" ? /^slice-(.+)-\d+$/.exec(s.name)?.[1] : undefined;
+    const prd = kind === "slice" ? topicOfName(s.name, "slice") : null;
     const want =
       prd && Object.hasOwn(expected, `prd-${prd}`)
         ? expected[`prd-${prd}`]

@@ -4,6 +4,16 @@
 //
 // It and what it imports load with require() too, so with no top-level await. It never imports
 // doc.ts or role.ts, which run as processes.
-export { describe, flagsChangeModel } from "./describe.ts";
+export {
+  countsAs,
+  describe,
+  flagsChangeModel,
+  isRole,
+  kindOfName,
+  nameOf,
+  readName,
+  roleOfSession,
+  topicOfName,
+} from "./describe.ts";
 export { DocError, roleDoc, validateDocs } from "./docs.ts";
-export type { Occasion, RoleFacts, WantedModels } from "./describe.ts";
+export type { AgentName, Limits, Occasion, RoleFacts, RoleGets, WantedModels } from "./describe.ts";

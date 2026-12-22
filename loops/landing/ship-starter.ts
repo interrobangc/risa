@@ -19,6 +19,7 @@
 //       opened for VERSION (SHIPTASKYES: tag-proposal.ts shipTaskYes, RISA-4560), no other.
 //   STARTERS   the starters `--by` knows
 import { URGENT_TOPIC } from "../dispatch/urgent-hotfix.ts";
+import { kindOfName } from "../roles/door.ts";
 
 /** The starters `risa ship --by` knows. */
 export const STARTERS = Object.freeze(["user", "coordinator"]);
@@ -63,8 +64,7 @@ export type StarterFacts = {
 };
 
 /** Whether SESSION is a backlog-kind session: the main one or a job's `backlog-<stamp>`. */
-export const backlogSession = (session: string | null | undefined) =>
-  session === "backlog" || String(session ?? "").startsWith("backlog-");
+export const backlogSession = (session: string | null | undefined) => kindOfName(session ?? "") === "backlog";
 
 /** Why BY may not start this ship, or null when it may. Pure. */
 export function starterProblem({

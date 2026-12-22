@@ -32,7 +32,7 @@
 // - Any of these copies takes the Markdown a copied module reads by a literal path too
 //   (`new URL("./words.md", import.meta.url)`: the texts code fills); one that takes
 //   config/host.ts takes the loops/*-settings.json files it reads too, and one that takes
-//   config/settings.ts each area's settings.json (RISA-4773), and one that takes
+//   config/settings.ts or config/names.ts each area's settings.json or names.json, and one that takes
 //   checks/lease-kinds.ts or lease.sh the lease-kinds.json it names; and one that takes
 //   lease.sh the module of the commands named in that file, which lease.sh's Node runs.
 // - copyLoops(repo, opts): copies them into REPO/loops/ (each folder made if missing), and the
@@ -130,7 +130,7 @@ function reach({ roots = DISPATCH_ROOTS, extra = [], root = ROOT, shell: follow 
   }
   const files = [...underDir(reached, loops), ...scripts, ...shell];
   if (files.includes(HOST)) files.push(...settingsFiles(join(root, "loops")));
-  if (files.includes(SETTINGS)) files.push(...areaSettings(join(root, "loops")));
+  if (files.includes("config/settings.ts")) files.push(...areaSettings(join(root, "loops")));
   if (files.includes(KINDS) || files.includes("lease.sh")) files.push(KINDS_DATA);
   return {
     loops: [...new Set(files)].sort(),
@@ -169,8 +169,8 @@ function spawnedBy(reached, root) {
 // hook takes its command from context-settings.json), which no import names.
 const HOST = "config/host.ts";
 
-/** The settings each area declares, which config/settings.ts reads by listing the folders. */
-const SETTINGS = "config/settings.ts";
+/** The data files each area declares, which config/settings.ts and config/names.ts read by listing the folders. */
+const AREA_DATA = ["settings.json", "names.json"];
 
 /** The settings.json of each folder of LOOPS that has one (paths from it). */
 function areaSettings(/** @type {string} */ loops) {
@@ -264,7 +264,7 @@ export function copyLoopsFolders(dest, root = ROOT) {
       .filter((f) => f.isFile() && loopsCopyFilter(f.name))
       .map((f) => f.name);
     if (e.name !== "shared" && !files.some((f) => f.endsWith(".ts") && !/-fixture\.ts$/.test(f))) continue;
-    if (existsSync(join(from, e.name, "settings.json"))) files.push("settings.json");
+    for (const name of AREA_DATA) if (existsSync(join(from, e.name, name))) files.push(name);
     if (files.some((f) => `${e.name}/${f}` === KINDS)) files.push(basename(KINDS_DATA));
     const words = spawnedBy(
       files.map((f) => join(from, e.name, f)),

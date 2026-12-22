@@ -488,7 +488,7 @@ export function configProblems(raw: unknown): string[] {
     if (role && has.has(`roles.${role}.replacement`))
       problems.push(`roles.${role}: give additions or a replacement, not both`);
   }
-  // A role keeps only what a managed session drops (host.ts SESSION_DROPS).
+  // A role keeps only what a managed session drops (roles/table.ts).
   for (const [key, value] of found)
     if (/^roles\.[^.]+\.session\.keep$/.test(key) && Array.isArray(value))
       value.forEach((v, i) => {

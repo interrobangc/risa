@@ -29,6 +29,7 @@ import { END_WAIT_MS, SWAP_ERROR, drainHolds } from "./drain-core.ts";
 import { ROTATING_GRACE_MS } from "./dispatch-pick.ts";
 import { stallHolds, timeOf } from "../cost/usage.ts";
 import { branchKinds, toolCmd } from "../config/config.ts";
+import { kindOfName, topicOfName } from "../roles/door.ts";
 
 /** a landing journal: the session its branch belongs to, its start, whether its pid runs */
 export type ResumeJournal = { session: string; branch: string; started: string | null; live: boolean };
@@ -144,7 +145,8 @@ export function resumeDecision({
   const unread = { state: "normal" as const, why: "no Codex reading" };
   const drainOf = (session: string) =>
     records.get(session)?.cli === "codex" ? (codexDrain ?? unread) : drain;
-  const rowOf = (session: string) => rows.find((r) => r.topic === session.replace(/^(prd|plan)-/, ""));
+  const topicOf = (session: string) => topicOfName(session, "prd") ?? topicOfName(session, "plan") ?? session;
+  const rowOf = (session: string) => rows.find((r) => r.topic === topicOf(session));
   const claims: Record<string, Claim> = { ...claimed };
 
   // ---- the marks whose reset has passed ----
@@ -154,7 +156,8 @@ export function resumeDecision({
     // A swap's mark is reset at once: the session moves to the current account.
     if (!m.stalled || (m.stalled.error !== SWAP_ERROR && stallHolds(m.stalled, now))) continue;
     const rec = records.get(m.session);
-    if (claims[m.session] || /^(slice|side)-/.test(m.session)) out.clear.push(m.session);
+    if (claims[m.session] || ["slice", "side"].includes(kindOfName(m.session) ?? ""))
+      out.clear.push(m.session);
     else if (trees.has(m.session) && rec?.managed) {
       const pid = Number(m.stalled.pid);
       const claim = {
@@ -187,7 +190,7 @@ export function resumeDecision({
     else if (started !== null && c.since !== null && started > c.since && !(rec.pid && rec.pid === c.pid))
       out.drop.push({ session, why: "it came back meanwhile (a session started after the stall)" });
     else if (paused) out.waits.push({ session, why: "the dispatcher is paused" });
-    else if (drainHolds(drainOf(session), session.replace(/^(prd|plan)-/, "")))
+    else if (drainHolds(drainOf(session), topicOf(session)))
       out.waits.push({
         session,
         why: `${records.get(session)?.cli === "codex" ? "Codex " : ""}usage is ${drainOf(session).state}`,

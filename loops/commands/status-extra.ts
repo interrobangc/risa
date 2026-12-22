@@ -106,6 +106,7 @@ import {
   workerFacts,
 } from "./workers.ts";
 import { branchKinds, toolCmd } from "../config/config.ts";
+import { readName } from "../roles/door.ts";
 
 /** A session record as readRecords names it. */
 type Recorded = { name: string; record: Record<string, any> };
@@ -660,12 +661,12 @@ export function sessionRows(
     (s: ReturnType<typeof liveSizes>[number]) => {
       const record = records.get(s.name) ?? {};
       const kind = record.kind ?? null;
-      const n = kind === "slice" ? /^slice-.+-(\d+)$/.exec(s.name)?.[1] : undefined;
+      const n = kind === "slice" ? readName(s.name)?.n : undefined;
       return {
         name: s.name,
         kind,
         topic: record.topic ?? null,
-        slice: n === undefined ? null : Number(n),
+        slice: n ?? null,
         pid: s.pid ?? null,
         model: s.model,
         context: { size: s.size, limit: s.limit, hard: s.hard, over: s.over, overHard: s.overHard },
