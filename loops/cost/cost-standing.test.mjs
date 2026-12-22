@@ -29,7 +29,7 @@ import {
 } from "./cost-standing.ts";
 import { writeLedger } from "./cost.ts";
 import { claudeTag } from "../sessions/heartbeat.ts";
-import { projectFolder } from "../config/host.ts";
+import { projectFolder } from "../test-support/transcripts.mjs";
 import { costKindsSchema, costRows } from "./hub-cost.ts";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";
@@ -111,6 +111,7 @@ describe("standingTranscripts", () => {
     // A second hook's event for the same id: the path is read once.
     { kind: "session-claude", sessionKind: "tender", name: "tender", id: "t1", transcript: t },
   ];
+  const agents = new Map([[t, [sub]]]);
   const files = new Map([
     [b, 1000],
     [t, 2000],
@@ -120,7 +121,7 @@ describe("standingTranscripts", () => {
   ]);
 
   it("gives each tagged transcript and its subagents' files, with kinds and marks, one per path", () => {
-    expect(standingTranscripts(events, { since: null, files })).toEqual([
+    expect(standingTranscripts(events, { since: null, files, agents })).toEqual([
       { path: b, kind: "backlog", subagent: false },
       { path: t, kind: "tender", subagent: false },
       { path: sub, kind: "tender", subagent: true },
@@ -128,12 +129,12 @@ describe("standingTranscripts", () => {
   });
 
   it("leaves out files older than since, and files that don't exist", () => {
-    expect(standingTranscripts(events, { since: 5000, files })).toEqual([]);
-    expect(standingTranscripts(events, { since: 2500, files })).toEqual([
+    expect(standingTranscripts(events, { since: 5000, files, agents })).toEqual([]);
+    expect(standingTranscripts(events, { since: 2500, files, agents })).toEqual([
       { path: sub, kind: "tender", subagent: true },
     ]);
     // A file whose mtime equals the stamp is read.
-    expect(standingTranscripts(events, { since: 3000, files })).toEqual([
+    expect(standingTranscripts(events, { since: 3000, files, agents })).toEqual([
       { path: sub, kind: "tender", subagent: true },
     ]);
     expect(standingTranscripts(events, { since: null, files: new Map([[t, 1]]) })).toEqual([

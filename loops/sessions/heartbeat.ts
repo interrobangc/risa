@@ -59,7 +59,7 @@
 //              Both keep at most MAX_RUNNING (the oldest go) and start empty with a
 //              new pid; a failed call adds none.
 //
-// The hook input is read by the host layer (host.ts claudeInput): the event, the
+// The hook input is read by the host layer (providers/door.ts hookInput): the event, the
 // agent and its type, the cwd, the tool, its input and its call's id, the prompt.
 //
 // Whose session a hook runs for (sessionPidFor; the heartbeat, the context watch and
@@ -84,7 +84,7 @@
 import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { updateRecord } from "./context.ts";
-import { claudeInput } from "../config/host.ts";
+import { hookInput } from "../providers/door.ts";
 import { appendEvent, holds, makeEvent, runLogPath } from "../landing/run-log.ts";
 import { writeRecord } from "./sessions.ts";
 import { kindOfName } from "../roles/door.ts";
@@ -214,7 +214,7 @@ function pathsOf(toolInput: any): string {
  */
 export function heartbeatEvent(input: any, loops: string): HeartbeatEvent | null {
   if (!input || typeof input !== "object") return null;
-  const c = claudeInput(input);
+  const c = hookInput(input);
   if (!c) return null;
   let type = (
     {
@@ -412,7 +412,7 @@ export function sessionPidFor(env: NodeJS.ProcessEnv, record: any, input: unknow
   if (!Number.isInteger(pid) || pid <= 0) return null;
   if (env.RISA_SESSION_PID) return Number(env.RISA_SESSION_PID) === pid ? pid : null;
   if (record.headless !== true && record.headless !== "true") return null;
-  const id = claudeInput(input)?.sessionId;
+  const id = hookInput(input)?.sessionId;
   // The launcher's id (launchId) is the env's; Claude Code's --bg may give the session
   // another (the record's sessionId, RISA-2577). Either names it; the env must be its own.
   const own = record.launchId || record.sessionId;
@@ -436,7 +436,7 @@ export function claudeTag(
   input: unknown,
 ): { sessionKind: string; name: string; id: string; transcript: string } | null {
   if (!record || typeof record !== "object" || !TAGGED.has(record.kind)) return null;
-  const c = claudeInput(input);
+  const c = hookInput(input);
   if (!c || c.agent || !c.sessionId || !c.transcript) return null;
   if (c.sessionId === record.claudeTagged) return null;
   const sessionKind = record.kind === "backlog" ? (kindOfName(name) ?? record.kind) : record.kind;

@@ -22,7 +22,9 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { jobMainOf, LABEL, plist } from "../dispatch/autostart.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { folderTrusted, hasConversation, projectFolder } from "../config/host.ts";
+import { folderTrusted } from "../config/host.ts";
+import { adapterFor } from "../providers/door.ts";
+import { projectFolder } from "../test-support/transcripts.mjs";
 import { loadMachineConfig } from "../config/machine.ts";
 import { processTable } from "../shared/processes.ts";
 import { toolChildEnv } from "../test-support/test-env.mjs";
@@ -183,8 +185,8 @@ describe("risa workspace migrate", () => {
     expect(json(join(f.h, ".risa", "services.json")).repos[0].path).toBe(f.to.acme);
     // Claude's history in both homes (the one RISA_CLAUDE_CONFIG_DIR names too), and the trust key.
     for (const dir of [join(f.h, ".claude"), f.pinned]) {
-      expect(hasConversation(f.to.acme, join(dir, "projects"))).toBe(true);
-      expect(hasConversation(f.acme, join(dir, "projects"))).toBe(false);
+      expect(adapterFor("claude").wrote.has(join(dir, "projects"), f.to.acme)).toBe(true);
+      expect(adapterFor("claude").wrote.has(join(dir, "projects"), f.acme)).toBe(false);
     }
     expect(folderTrusted(f.to.acme, join(f.h, ".claude.json"))).toBe(true);
     // The standing session's transcript in the run log names the renamed entry.
@@ -387,7 +389,7 @@ describe("risa workspace migrate", () => {
         f.to.acme,
         f.to.console,
       ]);
-      expect(hasConversation(f.to.acme, join(f.h, ".claude", "projects"))).toBe(true);
+      expect(adapterFor("claude").wrote.has(join(f.h, ".claude", "projects"), f.to.acme)).toBe(true);
       expect(f.jobMain()).toBe(f.to.acme);
       expect(f.isLoaded()).toBe(true);
       expect(existsSync(join(f.root, "CLAUDE.md"))).toBe(true);
@@ -424,7 +426,7 @@ describe("risa workspace migrate", () => {
     mkdirSync(real);
     symlinkSync(real, join(f.h, "fleet-link"));
     expect(f.migrate({ RISA_WORKSPACE: join(f.h, "fleet-link") }), f.lines.join("\n")).toBe(0);
-    expect(hasConversation(join(real, "acme"), join(f.h, ".claude", "projects"))).toBe(true);
+    expect(adapterFor("claude").wrote.has(join(f.h, ".claude", "projects"), join(real, "acme"))).toBe(true);
     expect(folderTrusted(join(real, "acme"), join(f.h, ".claude.json"))).toBe(true);
   });
 });

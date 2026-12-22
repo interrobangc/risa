@@ -17,7 +17,6 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { consoleSig } from "../asks/messages.ts";
 import { gitInit, withOldGit } from "../test-support/git-init.mjs";
 import {
-  agentTranscript,
   backlogUrgentReminder,
   hookDecision,
   hookTurn,
@@ -31,7 +30,6 @@ import {
   recordInbox,
   runHook,
   storeTopic,
-  sizeFromTranscript,
   withInbox,
 } from "./context.ts";
 import { markSettingsFile, withInboxHook } from "./headless.ts";
@@ -67,51 +65,6 @@ const assistant = (input, read = 0, create = 0, extra = {}) =>
     },
     ...extra,
   });
-
-describe("sizeFromTranscript", () => {
-  it("sums input, cache read and cache creation of the last assistant usage", () => {
-    const text = [assistant(1, 2, 3), JSON.stringify({ type: "user" }), assistant(10, 20_000, 300)].join(
-      "\n",
-    );
-    expect(sizeFromTranscript(text)).toBe(20_310);
-  });
-
-  it("gives no size for an empty transcript or lines without usage", () => {
-    expect(sizeFromTranscript("")).toBeNull();
-    expect(
-      sizeFromTranscript(`${JSON.stringify({ type: "user", usage: 1 })}\n{"type":"assistant"}`),
-    ).toBeNull();
-  });
-
-  it("skips a half-written last line, and gives none when it is the only one", () => {
-    const half = '{"type":"assistant","message":{"usage":{"input_tokens":7';
-    expect(sizeFromTranscript(`${assistant(5)}\n${half}`)).toBe(5);
-    expect(sizeFromTranscript(half)).toBeNull();
-  });
-
-  it("skips a client-made all-zero usage, and subagent lines unless reading an agent", () => {
-    expect(sizeFromTranscript(`${assistant(5)}\n${assistant(0)}`)).toBe(5);
-    const side = assistant(9, 0, 0, { isSidechain: true });
-    expect(sizeFromTranscript(`${assistant(5)}\n${side}`)).toBe(5);
-    expect(sizeFromTranscript(side, { agent: true })).toBe(9);
-  });
-});
-
-describe("agentTranscript", () => {
-  it("finds the agent's own file beside the session's transcript", () => {
-    expect(agentTranscript({ agent_id: "abc", transcript_path: "/p/s1.jsonl" })).toBe(
-      "/p/s1/subagents/agent-abc.jsonl",
-    );
-    expect(agentTranscript({ agent_id: "agent-abc", transcript_path: "/p/s1.jsonl" })).toBe(
-      "/p/s1/subagents/agent-abc.jsonl",
-    );
-    expect(agentTranscript({ agent_id: "abc", transcript_path: "/p/s1/subagents/agent-abc.jsonl" })).toBe(
-      "/p/s1/subagents/agent-abc.jsonl",
-    );
-    expect(agentTranscript({ agent_id: "abc", agent_transcript_path: "/x/a.jsonl" })).toBe("/x/a.jsonl");
-    expect(agentTranscript({ agent_id: "../up", transcript_path: "/p/s1.jsonl" })).toBeNull();
-  });
-});
 
 describe("hookDecision", () => {
   const facts = { pid: PID, now: NOW, limit: 160_000, remindMs: 10 * MIN };

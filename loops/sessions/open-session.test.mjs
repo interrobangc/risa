@@ -15,9 +15,9 @@ import {
   inboxDirOf,
   inboxUntrusted,
   orchestratorModelFor,
-  projectFolder,
   runThrough,
 } from "./open-session.ts";
+import { projectFolder } from "../test-support/transcripts.mjs";
 import { machineProblems } from "../config/machine.ts";
 import { namesOf } from "../prompts/flavor.ts";
 import { shellWord } from "./start-arms.ts";

@@ -55,20 +55,19 @@ import { cwdOf as sessionCwdOf, processTable, runs } from "../shared/processes.t
 import type { Plan, StepResult } from "./workspace-steps.ts";
 import {
   autostartState,
-  claudeHomes,
+  programHomes,
   dropJournal,
-  isInside,
   journalPath,
   migratePlan,
   readJournal,
-  realish,
   runSteps,
 } from "./workspace-steps.ts";
+import { editJsonFile, isInside, realish } from "../shared/paths.ts";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { relative } from "node:path";
 import { configIn } from "../config/config.ts";
-import { editJsonFile, projectName, workspaceRoot } from "./workspace-steps.ts";
+import { projectName, workspaceRoot } from "./workspace-steps.ts";
 
 /** This release's root: the folder the running command comes from. */
 const TOOL_ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
@@ -215,7 +214,7 @@ export function blockers({
   return out;
 }
 
-/** The Claude homes (landing/workspace-steps.ts's claudeHomes), with the machine config when it loads. */
+/** The Claude homes (landing/workspace-steps.ts's programHomes), with the machine config when it loads. */
 function claudeHomesOf(env: Env) {
   let machine: any = null;
   try {
@@ -223,7 +222,7 @@ function claudeHomesOf(env: Env) {
   } catch {
     // fallback: no machine config to read: the homes the environment names
   }
-  return claudeHomes({ machine, env });
+  return programHomes({ machine, env });
 }
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

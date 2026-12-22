@@ -17,7 +17,7 @@ import {
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
-import { projectFolder } from "../config/host.ts";
+import { projectFolder } from "../test-support/transcripts.mjs";
 import { landDenials, projectFolders, readDenials } from "../landing/land-denials.ts";
 import { branch as landBranch, commit, git, root, repo, useLandRepo } from "../test-support/land-fixture.mjs";
 import { branchKind, checkName, formatSummary, landings, loadData, summarize, usualTime } from "./metrics.ts";
@@ -407,7 +407,7 @@ const prdBranch = (t) => `prd/${t}`;
 
 describe("landing refusals", () => {
   it("landDenials finds the denied land calls, with their time and branch", () => {
-    expect(landDenials(TRANSCRIPT, { prdBranch }).map(({ time, branch }) => ({ time, branch }))).toEqual([
+    expect(landDenials("", { prdBranch }, TRANSCRIPT).map(({ time, branch }) => ({ time, branch }))).toEqual([
       { time: "2026-03-02T09:00:01Z", branch: "prd/garden" },
       { time: "2026-03-02T09:10:01Z", branch: "hotfix/fence" },
     ]);
@@ -421,10 +421,10 @@ describe("landing refusals", () => {
           return !id || ids.includes(id);
         })
         .join("\n");
-    expect(landDenials(only("t3"), { prdBranch })).toEqual([]);
-    expect(landDenials(only("t4"), { prdBranch })).toEqual([]);
-    expect(landDenials(only("t5", "t6"), { prdBranch })).toEqual([]);
-    expect(landDenials("", { prdBranch })).toEqual([]);
+    expect(landDenials("", { prdBranch }, only("t3"))).toEqual([]);
+    expect(landDenials("", { prdBranch }, only("t4"))).toEqual([]);
+    expect(landDenials("", { prdBranch }, only("t5", "t6"))).toEqual([]);
+    expect(landDenials("", { prdBranch }, "")).toEqual([]);
   });
 
   it("gives the refusal rate and a count per cause; an old event is before causes, a denial permission", () => {
@@ -447,7 +447,7 @@ describe("landing refusals", () => {
       }),
       ev("2026-03-03T08:30:00Z", "land-end", { branch: "prd/garden", exit: 1, landed: false, seconds: 3 }),
     ].join("\n");
-    const t = loadData({ runLog: log, denials: landDenials(TRANSCRIPT, { prdBranch }) });
+    const t = loadData({ runLog: log, denials: landDenials("", { prdBranch }, TRANSCRIPT) });
     expect(landings(t.events).map((l) => [l.cause, l.why])).toEqual([
       [null, null],
       ["drift", "dev has moved since prd/garden last synced"],
@@ -529,22 +529,19 @@ describe("landing refusals", () => {
     writeFileSync(join(own, "a.jsonl"), pick("t1"));
     writeFileSync(join(slice, "agent-b.jsonl"), pick("t2"));
     writeFileSync(join(other, "c.jsonl"), pick("t1"));
-    const folders = projectFolders(projects, main, projectFolder);
+    const folders = projectFolders(projects, main);
     expect(folders.sort()).toEqual(
-      [projectFolder(main), projectFolder("/work/garden/.loops/garden-1")].sort(),
+      [main, "/work/garden/.loops/garden-1"].map((d) => join(projects, projectFolder(d))).sort(),
     );
-    expect(readDenials(projects, folders, { prdBranch }).map((d) => d.branch)).toEqual([
-      "prd/garden",
+    expect(readDenials(folders, { prdBranch }).map((d) => d.branch)).toEqual(["prd/garden", "hotfix/fence"]);
+    expect(readDenials(folders, { since: "2026-03-02T09:05:00Z", prdBranch }).map((d) => d.branch)).toEqual([
       "hotfix/fence",
     ]);
-    expect(
-      readDenials(projects, folders, { since: "2026-03-02T09:05:00Z", prdBranch }).map((d) => d.branch),
-    ).toEqual(["hotfix/fence"]);
     // A transcript last written before --since isn't read.
     const old = new Date("2026-03-01T00:00:00Z");
     utimesSync(join(slice, "agent-b.jsonl"), old, old);
-    expect(readDenials(projects, folders, { since: "2026-03-02", prdBranch })).toHaveLength(1);
-    expect(readDenials(join(projects, "none"), ["x"])).toEqual([]);
+    expect(readDenials(folders, { since: "2026-03-02", prdBranch })).toHaveLength(1);
+    expect(readDenials([join(projects, "none")])).toEqual([]);
   });
 
   it("readDenials counts a denied call a continuation copy repeats in another file once", () => {
@@ -556,7 +553,7 @@ describe("landing refusals", () => {
       .join("\n");
     writeFileSync(join(own, "a.jsonl"), t1);
     writeFileSync(join(own, "b.jsonl"), `${t1}\n${TRANSCRIPT.split("\n")[0]}`);
-    expect(readDenials(projects, [projectFolder("/work/garden")], { prdBranch })).toEqual([
+    expect(readDenials([own], { prdBranch })).toEqual([
       expect.objectContaining({ id: "t1", branch: "prd/garden" }),
     ]);
   });
@@ -564,11 +561,12 @@ describe("landing refusals", () => {
   it("finds land only at a real command start: not in quotes or a heredoc body", () => {
     const denied = (command) =>
       landDenials(
+        "",
+        { prdBranch },
         [
           call("2026-03-02T10:00:00Z", "q1", command),
           result("2026-03-02T10:00:01Z", "q1", CLASSIFIER, { toolDenialKind: "automode-blocked" }),
         ].join("\n"),
-        { prdBranch },
       ).map((d) => d.branch);
     expect(denied("printf '%s' 'try this; risa land garden'")).toEqual([]);
     expect(denied('echo "a | risa land garden && b"')).toEqual([]);
@@ -585,11 +583,12 @@ describe("landing refusals", () => {
   it("a denied risa land --queue, or one naming no branch, is no refused landing", () => {
     const denied = (command) =>
       landDenials(
+        "",
+        { prdBranch },
         [
           call("2026-03-02T10:00:00Z", "q1", command),
           result("2026-03-02T10:00:01Z", "q1", CLASSIFIER, { toolDenialKind: "automode-blocked" }),
         ].join("\n"),
-        { prdBranch },
       );
     expect(denied("risa land --queue")).toEqual([]);
     expect(denied("bash loops/prd.sh land --queue 2>&1")).toEqual([]);

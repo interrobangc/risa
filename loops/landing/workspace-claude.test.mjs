@@ -18,7 +18,9 @@ import { describe, expect, it } from "vitest";
 import { branchKinds } from "../config/config.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { topicFolders } from "../cost/cost.ts";
-import { folderTrusted, hasConversation, projectFolder } from "../config/host.ts";
+import { folderTrusted } from "../config/host.ts";
+import { adapterFor } from "../providers/door.ts";
+import { projectFolder } from "../test-support/transcripts.mjs";
 import { loadMachineConfig } from "../config/machine.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { migratePlan, runSteps } from "./workspace-steps.ts";
@@ -116,15 +118,16 @@ describe("Claude's folders", () => {
     const wt = join(f.to, ".loops", "acme-1");
     for (const home of [f.main, f.backup]) {
       const projects = join(home, "projects");
-      expect(hasConversation(f.to, projects)).toBe(true);
-      expect(hasConversation(wt, projects)).toBe(true);
-      expect(hasConversation(f.from, projects)).toBe(false);
-      expect(hasConversation(join(f.from, ".loops", "acme-1"), projects)).toBe(false);
+      expect(adapterFor("claude").wrote.has(projects, f.to)).toBe(true);
+      expect(adapterFor("claude").wrote.has(projects, wt)).toBe(true);
+      expect(adapterFor("claude").wrote.has(projects, f.from)).toBe(false);
+      expect(adapterFor("claude").wrote.has(projects, join(f.from, ".loops", "acme-1"))).toBe(false);
       const kinds = branchKinds(json(FIXTURE_CONFIG));
-      expect(topicFolders(f.to, "widgets", projects, kinds, false).map((t) => t.worktree)).toEqual([
-        "widgets",
-        "widgets-2",
-      ]);
+      expect(
+        topicFolders(f.to, "widgets", [{ cli: "claude", dir: projects }], kinds, false).map(
+          (t) => t.worktree,
+        ),
+      ).toEqual(["widgets", "widgets-2"]);
     }
     // The memory files are under the new entry, and the backup's link resolves to them.
     expect(readFileSync(join(f.entry(f.main, f.to), "memory", "note.md"), "utf8")).toBe("a note\n");
@@ -145,8 +148,10 @@ describe("Claude's folders", () => {
     for (const r of results) expect(r.notMoved).toContain(docs);
     for (const home of [f.main, f.backup]) {
       expect(existsSync(join(f.entry(home, join(f.from, "docs")), "d1.jsonl"))).toBe(true);
-      expect(hasConversation(f.console, join(home, "projects"))).toBe(true);
-      expect(hasConversation(join(f.console, ".loops", "acme-console-1"), join(home, "projects"))).toBe(true);
+      expect(adapterFor("claude").wrote.has(join(home, "projects"), f.console)).toBe(true);
+      expect(
+        adapterFor("claude").wrote.has(join(home, "projects"), join(f.console, ".loops", "acme-console-1")),
+      ).toBe(true);
     }
     // With acme-console configured, its folders are its own: not listed.
     const g = fixture({ consoleConfigured: true });

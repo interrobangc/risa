@@ -39,20 +39,16 @@
 //   node loops/cost/cost.ts report import               put every ledger file's rows on the hub
 //                                                   (importLedgers), the files left as they are
 //
-// A topic's transcripts are in the projects folders of its worktrees
-// (<main>/.loops/<topic>, plan-<topic>, <topic>-<n>, in Claude Code's encoding:
-// every character but a letter or digit as `-`), each session's .jsonl and the
-// subagents/agent-*.jsonl beside it with its meta.json. A plan-<topic> folder is
+// A topic's transcripts are the logs of its worktrees' sessions (<main>/.loops/<topic>,
+// plan-<topic>, <topic>-<n>) and of their subagents: where a program keeps them and what one
+// says of its use are providers' (loops/providers/transcripts.ts). A plan-<topic> folder is
 // the planning only while no registry row or prd/plan-<topic> branch makes
 // plan-<topic> a topic of its own (isTopic). One folder can hold two topics' sessions
 // (.loops/forms-3 was forms' slice 3, then topic forms-3's own), so each session file is
 // judged by its own branch, its subagents going with it (RISA-4712): transcriptRows gives the
 // message ids it left out as another's, and collect drops a stored row of the topic with one
 // of them, unless the topic's own logs have it; nothing stored is deleted.
-// The projects folders are every Claude
-// account's on the machine (claudeProjectDirs, RISA-1891): RISA_CLAUDE_PROJECTS alone when
-// set, else the machine config's accounts', its repos' claudeConfigDir's and the current
-// one's (host.ts's claudeProjects), each read once. The ledger keeps the rows (by message id: model, the
+// Every account's on the machine are read (logRoots, RISA-1891). The ledger keeps the rows (by message id: model, the
 // four counts, the line) after the transcripts are gone: the hub's cost rows
 // (cost/hub-cost.ts, written by `ledger`, which rm runs) under the project's name. The
 // old ledger files, .loops/.cost/<topic>.json, are read only by `report import` (which
@@ -60,29 +56,27 @@
 // Each assistant message counts once, by its id, across every file and the ledger:
 // the last line of a streamed message wins, a --continue copy adds nothing. A row
 // keeps its message's time (`at`, ISO) and the 1-hour part of its cache write
-// (`cacheWrite1h`, as cost/token-price.ts's tokensOf splits it), for the hub's cost rows.
+// (`cacheWrite1h`), for the hub's cost rows.
 // A message that ran a CI or sync command (CI_COMMAND) and the assistant message
 // after it (reading the result) are the CI turns (`ci`, kept in the ledger); `runs`
 // counts its `ci run` and `land` calls; --ci prices them per topic.
 //
-// Codex runs count too (codexRows): each Codex log under Codex's home (RISA_CODEX_HOME, else
-// CODEX_HOME, else ~/.codex; providers/codex/log.ts reads them) whose working folder is one of the
-// topic's worktrees gives a row per turn, keyed by the log's path and the turn's index, tied
-// to planning, a slice, orchestration or the builder by that folder as a Claude folder's rows are.
+// A program that keeps no folder a worktree counts too (looseRows; Codex): each of its logs whose
+// working folder is one of the topic's worktrees gives a row per reply, tied
+// to planning, a slice, orchestration or the builder by that folder as the others' rows are.
 //
 // A builder topic's one session (RISA-4690) is told by how its first prompt opens
 // (BUILDER_OPENING): its line is `builder`, with its subagents and the reviewers started after it
 // in the topic's worktree (builderSessions).
 //
-// The pure parts (parseTranscript, attribute, mergeRows, summarise) take what the
+// The pure parts (rowsOf, attribute, mergeRows, summarise) take what the
 // CLI read; the CLI only reads, and writes only the hub's cost rows. The hub is
 // RISA_HUB_URL, else the machine config's hub.url (live-backend.ts hubEnv); with
 // neither, no hub is configured (the git-only mode), which isn't a down hub.
 // The main checkout is RISA_MAIN, else the first worktree of this repo.
 import { execFileSync } from "node:child_process";
-import { closeSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
-import { homedir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { readdirSync, readFileSync, realpathSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import "../config/config-or-exit.ts";
@@ -100,13 +94,13 @@ import {
 import { churnByTopic } from "./cost-churn.ts";
 import { runLogPath } from "../landing/run-log.ts";
 import { laneHours } from "./lane-hours.ts";
-import { claudeProjects, codexHome, projectFolder } from "../config/host.ts";
 import { backfillNamed, sweepStanding } from "./cost-standing.ts";
 import { costProjects, costRows, costTopics, putCostRows } from "./hub-cost.ts";
 import { hubEnv } from "../store/live-backend.ts";
-import { HUB_VAR, MachineConfigError, accountsOf, loadMachineConfig } from "../config/machine.ts";
-import { tokensOf, unpricedModels } from "./token-price.ts";
-import { codexLogs, parseCodexLog } from "../providers/door.ts";
+import { HUB_VAR, MachineConfigError, loadMachineConfig } from "../config/machine.ts";
+import { unpricedModels } from "./token-price.ts";
+import { adapterFor, adapters } from "../providers/door.ts";
+import type { LogFile, Reply, UsageLog } from "../providers/door.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -154,105 +148,46 @@ export const CI_COMMAND = /\b(?:risa|prd\.sh)\s+(?:ci\s+(?:run|gate|status)|sync
 /** A call that requests a CI run: ci run or land. */
 const RUN_COMMAND = /\b(?:risa|prd\.sh)\s+(?:ci\s+run|land)\b/g;
 
-/** A message's Bash tool_use blocks, as [block id, command]. */
-const bashCalls = (content: unknown) =>
-  Array.isArray(content)
-    ? content
-        .filter((b) => b?.type === "tool_use" && b.name === "Bash" && typeof b.input?.command === "string")
-        .map((b, i): [string, string] => [String(b.id ?? i), b.input.command as string])
-    : [];
-
-const num = (v: unknown) => (typeof v === "number" && v > 0 ? v : 0);
-
-/** The text of a user message's content: a string, or its text blocks joined. */
-const textOf = (content: unknown) =>
-  typeof content === "string"
-    ? content
-    : Array.isArray(content)
-      ? content
-          .filter((b) => b?.type === "text" && typeof b.text === "string")
-          .map((b) => b.text)
-          .join("\n")
-      : "";
-
 /**
- * One transcript's TEXT (JSONL) as rows, one per assistant message id (the last
- * line of a message wins), each with FILE, WORKTREE (its worktree's name) and,
- * for a subagent (META, its meta.json), the meta's description. Also the first
- * user prompt (on each row too), the first git branch seen, the first timestamp (`start`, else
- * ""), and how many lines weren't JSON. Claude Code's own <synthetic> replies aren't billed and are left out.
+ * A log's use (USED, its program's reading) as rows, one a reply, each with FILE, WORKTREE (its
+ * worktree's name), whether it is a subagent's (AGENT) with what that was described as, and the
+ * log's first prompt. A reply that ran a CI command and the next one (reading the result) are CI turns.
  */
-export function parseTranscript(
-  text: string,
+export function rowsOf(
+  { replies, prompt }: UsageLog,
   {
     file = "",
     worktree = "",
-    meta = null,
-  }: { file?: string; worktree?: string; meta?: { description?: string } | null } = {},
-) {
-  const byId = new Map<string, Row>();
-  let malformed = 0;
-  let prompt = "";
-  let branch = "";
-  let start = "";
-  /** By message id, its CI calls by tool_use id: the runs each requests. */
-  const ciCalls = new Map<string, Map<string, number>>();
-  const order: string[] = []; // message ids by first line
-  const lines = text.split("\n");
-  lines.forEach((line, i) => {
-    if (!line.trim()) return;
-    let entry;
-    try {
-      entry = JSON.parse(line);
-    } catch {
-      malformed++;
-      return;
-    }
-    if (!entry || typeof entry !== "object") {
-      malformed++;
-      return;
-    }
-    if (!start && Number.isFinite(Date.parse(entry.timestamp)))
-      start = new Date(entry.timestamp).toISOString();
-    if (!branch && typeof entry.gitBranch === "string") branch = entry.gitBranch;
-    if (!prompt && entry.type === "user") prompt = textOf(entry.message?.content);
-    const msg = entry.message;
-    if (entry.type !== "assistant" || !msg?.usage || typeof msg.model !== "string") return;
-    if (msg.model.startsWith("<")) return;
-    const id = String(msg.id ?? entry.requestId ?? `${file}:${i + 1}`);
-    const u = msg.usage;
-    const at = Date.parse(entry.timestamp);
-    const cacheWrite1h = tokensOf(u).write1h;
-    if (!byId.has(id)) order.push(id);
-    for (const [callId, command] of bashCalls(msg.content)) {
-      if (!CI_COMMAND.test(command)) continue;
-      if (!ciCalls.has(id)) ciCalls.set(id, new Map());
-      ciCalls.get(id)?.set(callId, command.match(RUN_COMMAND)?.length ?? 0);
-    }
-    byId.delete(id); // re-inserted: the order is each message's last line
-    byId.set(id, {
-      id,
-      model: msg.model,
-      input: num(u.input_tokens),
-      output: num(u.output_tokens),
-      cacheRead: num(u.cache_read_input_tokens),
-      cacheWrite: num(u.cache_creation_input_tokens),
-      ...(cacheWrite1h ? { cacheWrite1h } : {}),
-      ...(Number.isFinite(at) ? { at: new Date(at).toISOString() } : {}),
+    agent = false,
+    description,
+  }: { file?: string; worktree?: string; agent?: boolean; description?: string } = {},
+): Row[] {
+  const order = [...replies].sort((a, b) => a.begun - b.begun);
+  const runsCi = (r: Reply) => r.commands.some((c) => CI_COMMAND.test(c));
+  const ci = new Set(order.flatMap((r, i) => (runsCi(r) ? [r.id, order[i + 1]?.id] : [])));
+  return replies.map((r) => {
+    const runs = r.commands.reduce((n, c) => n + (c.match(RUN_COMMAND)?.length ?? 0), 0);
+    return {
+      id: r.id,
+      model: r.model,
+      input: r.input,
+      output: r.output,
+      cacheRead: r.cacheRead,
+      cacheWrite: r.cacheWrite,
+      ...(r.cacheWrite1h ? { cacheWrite1h: r.cacheWrite1h } : {}),
+      ...(r.at ? { at: r.at } : {}),
       file,
       worktree,
-      subagent: !!meta,
-      ...(meta?.description ? { description: meta.description } : {}),
-    });
+      subagent: agent,
+      ...(description ? { description } : {}),
+      prompt,
+      ...(ci.has(r.id) ? { ci: true } : {}),
+      ...(runs ? { runs } : {}),
+    };
   });
-  // A CI message and the next one (reading the result) are CI turns.
-  const ci = new Set(order.flatMap((id, i) => (ciCalls.has(id) ? [id, order[i + 1]] : [])));
-  const rows = [...byId.values()].map((r) => {
-    const runs = [...(ciCalls.get(r.id)?.values() ?? [])].reduce((a, b) => a + b, 0);
-    return { ...r, prompt, ...(ci.has(r.id) ? { ci: true } : {}), ...(runs ? { runs } : {}) };
-  });
-  return { rows, malformed, prompt, branch, start };
 }
+
+const num = (v: unknown) => (typeof v === "number" && v > 0 ? v : 0);
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -280,8 +215,8 @@ function builderSessions(sessions: Session[]) {
  * already has a line (the ledger's) keeps it. With PLANTOPIC (plan-<topic> is a
  * topic of its own: planTopic), a plan-<topic> worktree's rows are that topic's,
  * not this one's planning, and are left out. Each row out is the ledger's shape:
- * id, model, the four counts, line, subagent (true for a subagents/agent-*.jsonl
- * transcript's row, else false), and cacheWrite1h, ci, runs and at when set.
+ * id, model, the four counts, line, subagent (true for a subagent's
+ * row, else false), and cacheWrite1h, ci, runs and at when set.
  */
 export function attribute(
   rows: Row[],
@@ -436,210 +371,84 @@ const list = (dir: string): string[] => {
     return [];
   }
 };
-const isDir = (p: string) => {
-  try {
-    return statSync(p).isDirectory();
-  } catch {
-    return false;
-  }
-};
-
 /** The start of SINCE's UTC day in ms, else 0 (no range). */
 const startOf = (since: string | undefined) => (since ? Date.parse(`${since}T00:00:00Z`) : 0);
 
-/**
- * Whether the file at PATH may hold a row on or after FROM (ms, from startOf): it was
- * last written then or later. A file last written before FROM holds no row after it.
- * FROM 0 (no range) takes every file.
- */
-const writtenSince = (path: string, from: number) => {
-  if (!from) return true;
-  try {
-    return statSync(path).mtimeMs >= from;
-  } catch {
-    return false;
-  }
-};
+/** A folder the logs of one worktree's sessions are in, and the program that wrote them. */
+export type LogFolder = { cli: string; folder: string };
 
-/** A transcript file, the session file it belongs to (itself, or its subagent's) and a subagent's meta.json. */
-type TranscriptFile = { path: string; session: string; meta?: string };
+/** A folder each program keeps its logs under: every account's. Throws MachineConfigError when the machine config doesn't load. */
+export type LogRoot = { cli: string; dir: string };
+export const logRoots = (env: NodeJS.ProcessEnv = process.env): LogRoot[] =>
+  adapters().flatMap(({ id: cli, wrote }) => wrote.roots(env).map((dir) => ({ cli, dir })));
 
-/**
- * A projects FOLDER's transcript files: each session's .jsonl, and each
- * subagents/agent-*.jsonl with its meta.json's path. With SINCE (YYYY-MM-DD), only
- * the files last written on or after its UTC day's start (writtenSince).
- */
-function transcriptFiles(folder: string, { since }: { since?: string } = {}): TranscriptFile[] {
-  const from = startOf(since);
-  const out: TranscriptFile[] = [];
-  for (const f of list(folder)) {
-    const path = join(folder, f);
-    if (f.endsWith(".jsonl") && writtenSince(path, from)) out.push({ path, session: path });
-    const subs = join(folder, f, "subagents");
-    if (!isDir(subs)) continue;
-    for (const s of list(subs).filter((n) => /^agent-.*\.jsonl$/.test(n)))
-      if (writtenSince(join(subs, s), from))
-        out.push({
-          path: join(subs, s),
-          session: `${path}.jsonl`,
-          meta: join(subs, s.replace(/\.jsonl$/, ".meta.json")),
-        });
-  }
-  return out;
-}
-
-/** FILES (transcriptFiles') parsed, as the worktree named WORKTREE's, each row with its session's file. */
-const readFiles = (files: TranscriptFile[], worktree: string) =>
-  files.map(({ path, session, meta }) => {
-    const parsed = parseTranscript(readFileSync(path, "utf8"), {
-      file: path,
-      worktree,
-      ...(meta ? { meta: readJson(meta) ?? {} } : {}),
-    });
-    return { ...parsed, rows: parsed.rows.map((r) => ({ ...r, session })) };
+/** FILES of program CLI read, as the worktree named WORKTREE's, each row with its session's log. */
+const readFiles = (files: LogFile[], cli: string, worktree: string) =>
+  files.map(({ path, session }) => {
+    const { wrote } = adapterFor(cli);
+    const used = wrote.usage(path);
+    const agent = path !== session;
+    const about = { file: path, worktree, agent, description: agent ? wrote.described(path) : undefined };
+    return { malformed: used.malformed, rows: rowsOf(used, about).map((r) => ({ ...r, session })) };
   });
-
-/** The session file PATH's first prompt and start, from its head; the whole file only when its head holds no prompt. */
-function sessionAt(path: string): Session {
-  const head = headOf(path);
-  let got = parseTranscript(head.text);
-  if (!got.prompt && !head.whole) got = parseTranscript(readFileSync(path, "utf8"));
-  return { session: path, prompt: got.prompt, start: got.start };
-}
 
 /**
  * The transcript files of one of TOPIC's worktree folders (topicFolders'; SLICE as there), split
  * by each session's own branch (theirs), its subagents with it: `own`, TOPIC's, and `others`,
  * another topic's whose worktree had the same name (RISA-4712). A session on no branch is the
  * folder's: judged by the first branch another session there names. With SINCE, a file last
- * written before its day is in neither (transcriptFiles).
+ * written before its day is in neither.
  */
 export function splitFolder(
-  { folder, slice }: { folder: string; slice?: string },
+  { cli, folder, slice }: LogFolder & { slice?: string },
   topic: string,
   { since, kinds = branchKinds() }: { since?: string; kinds?: ReturnType<typeof branchKinds> } = {},
 ) {
   const judged = new Map<string, boolean>();
-  let ofFolder: string | undefined;
+  let ofFolder: string | null | undefined;
   const isOther = (session: string) => {
     let other = judged.get(session);
     if (other === undefined) {
-      const own = branchOf(session);
-      const branch = named(own) ? own : (ofFolder ??= branchesOf(folder).find(named) ?? own);
+      const own = adapterFor(cli).wrote.place(session).branch;
+      const branch = named(own) ? own : (ofFolder ??= branchesOf({ cli, folder }).find(named) ?? own);
       judged.set(session, (other = theirs(branch, slice, topic, kinds)));
     }
     return other;
   };
-  const files = transcriptFiles(folder, { since });
+  const files = adapterFor(cli).wrote.logs(folder, { since: startOf(since) });
   return {
     own: files.filter((f) => !isOther(f.session)),
     others: files.filter((f) => isOther(f.session)),
   };
 }
 
-/** How much of a session file branchOf reads first: its branch is on its first lines. */
-const HEAD_BYTES = 64 * 1024;
-
-/** The first HEAD_BYTES of the file at PATH as text, and whether that is all of it. */
-function headOf(path: string) {
-  const fd = openSync(path, "r");
-  try {
-    const buf = Buffer.alloc(HEAD_BYTES);
-    const n = readSync(fd, buf, 0, HEAD_BYTES, 0);
-    return { text: buf.toString("utf8", 0, n), whole: n < HEAD_BYTES };
-  } finally {
-    closeSync(fd);
-  }
-}
-
-/** The first git branch TEXT's (JSONL) lines name, else "". Only a line that holds the key is parsed. */
-function branchIn(text: string) {
-  for (const line of text.split("\n")) {
-    if (!line.includes('"gitBranch"')) continue;
-    try {
-      const { gitBranch } = JSON.parse(line) ?? {};
-      if (gitBranch && typeof gitBranch === "string") return gitBranch;
-    } catch {
-      // fallback: a cut last line, or a malformed one, names no branch
-    }
-  }
-  return "";
-}
-
-/**
- * The git branch the session file at PATH names first, else "" (a file that is gone, its
- * subagents still there, names none). Its head is read first; the whole file only when its head
- * names none.
- */
-function branchOf(path: string) {
-  try {
-    const head = headOf(path);
-    return branchIn(head.text) || (head.whole ? "" : branchIn(readFileSync(path, "utf8")));
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException)?.code === "ENOENT") return "";
-    throw e;
-  }
-}
-
 /** Whether a session named BRANCH: a detached checkout's HEAD says no more of its topic than none. */
-const named = (branch: string) => !!branch && branch !== "HEAD";
+const named = (branch: string | null): branch is string => !!branch && branch !== "HEAD";
 
-/** Each branch FOLDER's session files name, once, in the files' order. */
-const branchesOf = (folder: string) => [
-  ...new Set(
-    list(folder)
-      .filter((n) => n.endsWith(".jsonl"))
-      .map((n) => branchOf(join(folder, n)))
-      .filter(Boolean),
-  ),
-];
+/** Each branch a folder's sessions name, once, in the logs' order. */
+const branchesOf = ({ cli, folder }: LogFolder): string[] => {
+  const { wrote } = adapterFor(cli);
+  const branches = wrote.logs(folder, { agents: false }).map((l) => wrote.place(l.path).branch);
+  return [...new Set(branches.filter((b) => b !== null))];
+};
 
-/**
- * The Claude projects folders transcripts are read from: RISA_CLAUDE_PROJECTS alone when
- * set; else the `projects` folder of the current account (claudeProjects), of every
- * machine config account (`~` expanded) and of each repo's claudeConfigDir (one path or
- * each role's), the same folder by real path once and a missing one left out. No machine
- * config: the current folder alone. Throws MachineConfigError when the machine config
- * doesn't load.
- */
-export function claudeProjectDirs(env: NodeJS.ProcessEnv = process.env): string[] {
-  if (env.RISA_CLAUDE_PROJECTS) return [env.RISA_CLAUDE_PROJECTS];
-  const machine = loadMachineConfig({ env });
-  const home = env.HOME || homedir();
-  const configDirs = [
-    ...accountsOf(machine).map((a) => a.dir.replace(/^~(?=\/)/, home)),
-    ...(machine?.repos ?? []).flatMap((r) =>
-      typeof r.claudeConfigDir === "string" ? [r.claudeConfigDir] : Object.values(r.claudeConfigDir ?? {}),
-    ),
-  ];
-  const byReal = new Map<string, string>();
-  for (const dir of [claudeProjects(env), ...configDirs.map((d) => join(d, "projects"))]) {
-    let real;
-    try {
-      real = realpathSync(dir);
-    } catch {
-      continue;
-    }
-    if (!byReal.has(real) && isDir(real)) byReal.set(real, dir);
-  }
-  return [...byReal.values()];
-}
-
-/** PROJECTS (one projects folder or several) as a list. */
-const foldersOf = (projects: string | string[]) => (Array.isArray(projects) ? projects : [projects]);
-
-/** The projects folder name's start that MAIN's `.loops/<name>` worktrees share. */
-export const loopsPrefix = (main: string) => `${projectFolder(join(main, ".loops"))}-`;
+/** The log folders of MAIN's `.loops/<name>` worktrees under ROOTS, each with that name as its program spells it. */
+const worktreeFolders = (main: string, roots: LogRoot[]) =>
+  roots.flatMap(({ cli, dir }) =>
+    adapterFor(cli)
+      .wrote.folders(dir, join(main, ".loops"))
+      .map((f) => ({ cli, ...f })),
+  );
 
 /**
- * The topic whose ledger reads the projects folder FOLDER (its sessions on that topic's
+ * The topic whose ledger reads the log folder FOLDER (its sessions on that topic's
  * prd, plan or slice branch, in one of MAIN's `.loops` worktrees, as findTopics and
  * topicFolders map them; the first one a session names), else null: a hotfix worktree's, the main checkout's or another
  * repo's folder is no topic's.
  */
-export function folderTopic(main: string, folder: string, kinds = branchKinds()) {
-  if (!basename(folder).startsWith(loopsPrefix(main))) return null;
-  for (const branch of branchesOf(folder)) {
+export function folderTopic(main: string, { cli, folder }: LogFolder, kinds = branchKinds()) {
+  if (!worktreeFolders(main, [{ cli, dir: dirname(folder) }]).some((f) => f.folder === folder)) return null;
+  for (const branch of branchesOf({ cli, folder })) {
     const topic = kinds.nameOf(branch, "prd") || kinds.nameOf(branch, "plan") || kinds.sliceOf(branch)?.topic;
     if (topic) return topic;
   }
@@ -716,58 +525,50 @@ function theirs(branch: string | null, slice: string | undefined, topic: string,
   return slice ? !!branch && !(s?.topic === topic && s.n === slice) : !!s;
 }
 
+/** Whether a folder has a log last written on or after SINCE's day (every folder, with none given). */
+const writtenOn = ({ cli, folder }: LogFolder, since: string | undefined) =>
+  !since || adapterFor(cli).wrote.logs(folder, { since: startOf(since) }).length > 0;
+
 /**
- * The projects folders of TOPIC's worktrees under PROJECTS (one folder or several), each with its
+ * The log folders of TOPIC's worktrees under ROOTS (logRoots), each with its
  * worktree's name, and its slice for a <topic>-<n> one: by the name alone, so one may hold
  * another topic's sessions (topic <topic>-<n>'s own, say), which splitFolder parts. The
  * plan-<topic> folder is left out when PLANTOPIC (plan-<topic> is a topic of its own). With
- * SINCE, so is a folder with no transcript file written on or after its day.
+ * SINCE, so is a folder with no log written on or after its day.
  */
 export function topicFolders(
   main: string,
   topic: string,
-  projects: string | string[],
+  roots: LogRoot[],
   kinds = branchKinds(),
   planTopic = isTopic(main, `plan-${topic}`, kinds),
   since: string | undefined = undefined,
 ) {
-  const prefix = loopsPrefix(main);
-  const want = projectFolder(topic);
-  const out: { folder: string; worktree: string; slice?: string }[] = [];
-  for (const root of foldersOf(projects))
-    for (const name of list(root)) {
-      if (!name.startsWith(prefix)) continue;
-      const folder = join(root, name);
-      const named = worktreeNamed(name.slice(prefix.length), want, topic, planTopic);
-      if (!named) continue;
-      if (since && !transcriptFiles(folder, { since }).length) continue;
-      out.push({ folder, ...named });
-    }
-  return out;
+  return worktreeFolders(main, roots).flatMap(({ cli, folder, name }) => {
+    const named = worktreeNamed(name, adapterFor(cli).wrote.folderName(topic), topic, planTopic);
+    return named && writtenOn({ cli, folder }, since) ? [{ cli, folder, ...named }] : [];
+  });
 }
 
 /**
- * The topics with transcripts under PROJECTS (one folder or several), by each of their sessions' prd or plan branch.
- * With SINCE (YYYY-MM-DD), only folders with a transcript file written on or after its
+ * The topics with log folders under ROOTS (logRoots), by each of their sessions' prd or plan branch.
+ * With SINCE (YYYY-MM-DD), only folders with a log written on or after its
  * day count: a topic with none left has no row in the range.
  */
 export function findTopics(
   main: string,
-  projects: string | string[],
+  roots: LogRoot[],
   kinds = branchKinds(),
   since: string | undefined = undefined,
 ) {
   const found = new Set<string>();
-  const prefix = loopsPrefix(main);
-  for (const root of foldersOf(projects))
-    for (const name of list(root)) {
-      if (!name.startsWith(prefix)) continue;
-      if (since && !transcriptFiles(join(root, name), { since }).length) continue;
-      for (const branch of branchesOf(join(root, name))) {
-        const topic = kinds.nameOf(branch, "prd") ?? kinds.nameOf(branch, "plan");
-        if (topic) found.add(topic);
-      }
+  for (const f of worktreeFolders(main, roots)) {
+    if (!writtenOn(f, since)) continue;
+    for (const branch of branchesOf(f)) {
+      const topic = kinds.nameOf(branch, "prd") ?? kinds.nameOf(branch, "plan");
+      if (topic) found.add(topic);
     }
+  }
   return [...found].sort();
 }
 
@@ -782,9 +583,9 @@ export function readLedger(main: string, topic: string) {
 
 /**
  * TOPIC's transcript rows (attributed, one per message id, from every account's projects
- * folder: claudeProjectDirs; and one per Codex turn: codexRows), the malformed count, the files read,
+ * folder: logRoots; and the logs in none: looseRows), the malformed count, the files read,
  * and `others`: the ids of the messages in its folders' logs that are another topic's (splitFolder,
- * codexRows) and in none of its own, which a row stored under TOPIC may carry. With SINCE (YYYY-MM-DD), a file last written before its day isn't read.
+ * looseRows) and in none of its own, which a row stored under TOPIC may carry. With SINCE (YYYY-MM-DD), a file last written before its day isn't read.
  * REGISTRY gives the registry's topics (registryOnce shares one read across topics).
  */
 export function transcriptRows(
@@ -796,20 +597,24 @@ export function transcriptRows(
   const kinds = branchKinds();
   const planTopic = isTopic(main, `plan-${topic}`, kinds, registry);
   const others = new Set<string>();
-  const roots = claudeProjectDirs(env);
+  const roots = logRoots(env);
   // The own worktree's sessions in every account, those last written before SINCE too: a reviewer's
   // builder may be one.
   const sessions: Session[] = topicFolders(main, topic, roots, kinds, planTopic)
     .filter((f) => f.worktree === topic)
-    .flatMap((f) => splitFolder(f, topic, { kinds }).own.filter((s) => !s.meta))
-    .map(({ path }) => sessionAt(path));
+    .flatMap((f) =>
+      splitFolder(f, topic, { kinds }).own.flatMap((l) =>
+        l.path === l.session ? [{ ...l, cli: f.cli }] : [],
+      ),
+    )
+    .map(({ cli, path }) => ({ session: path, ...adapterFor(cli).wrote.opening(path) }));
   const parsed = [
     ...topicFolders(main, topic, roots, kinds, planTopic, since).flatMap((f) => {
       const { own, others: left } = splitFolder(f, topic, { since, kinds });
-      for (const p of readFiles(left, f.worktree)) for (const r of p.rows) others.add(r.id);
-      return readFiles(own, f.worktree);
+      for (const p of readFiles(left, f.cli, f.worktree)) for (const r of p.rows) others.add(r.id);
+      return readFiles(own, f.cli, f.worktree);
     }),
-    ...codexRows(main, topic, env, { since, planTopic, kinds, others, sessions }),
+    ...looseRows(main, topic, roots, { since, planTopic, kinds, others, sessions }),
   ];
   const fresh = attribute(
     parsed.flatMap((p) => p.rows),
@@ -825,10 +630,6 @@ export function transcriptRows(
   };
 }
 
-/** Codex's home the report reads: RISA_CODEX_HOME (tests), else codexHome (CODEX_HOME, else ~/.codex). */
-export const reportCodexHome = (env: NodeJS.ProcessEnv = process.env) =>
-  env.RISA_CODEX_HOME || codexHome(env);
-
 /** PATH's real path, else PATH itself (a folder not made yet). */
 const realOr = (path: string) => {
   try {
@@ -839,12 +640,12 @@ const realOr = (path: string) => {
 };
 
 /**
- * The worktree name (TOPIC, plan-<topic> unless PLANTOPIC, <topic>-<n>) of a Codex log's
+ * The worktree name (TOPIC, plan-<topic> unless PLANTOPIC, <topic>-<n>) of a log's
  * working folder CWD among MAIN's `.loops` worktrees (a folder inside one counts as it),
  * else null; `other` when its git BRANCH says the log is another topic's, as splitFolder
  * judges a Claude session (worktreeNamed, theirs).
  */
-export function codexWorktree(
+function cwdWorktree(
   main: string,
   topic: string,
   cwd: string | null,
@@ -862,89 +663,79 @@ export function codexWorktree(
 }
 
 /**
- * TOPIC's Codex runs in MAIN as transcriptRows' parsed shape: per Codex log (codexLogs
- * under ENV's reportCodexHome) whose working folder is one of TOPIC's worktrees,
- * not another kind's by its branch (codexWorktree), a row per turn, its id the log's path and the turn's index: the
- * uncached input as input, the cached input as cache reads, output and reasoning as
- * output, no cache write, the turn's model (else the log's). With SINCE (YYYY-MM-DD), a
- * log last written before its day isn't read. No Codex home: none. The row ids of the logs
+ * TOPIC's logs under ROOTS that are in no worktree's folder (Codex's), as transcriptRows' parsed
+ * shape: each whose working folder is one of TOPIC's worktrees, not another kind's by its branch
+ * (cwdWorktree). With SINCE (YYYY-MM-DD), a
+ * log last written before its day isn't read. The row ids of the logs
  * left out as another topic's go into OTHERS, and each log in TOPIC's own worktree into SESSIONS (one last
  * written before SINCE too, when a session there names no role).
  */
-export function codexRows(
+function looseRows(
   main: string,
   topic: string,
-  env: NodeJS.ProcessEnv = process.env,
+  roots: LogRoot[],
   {
     since,
-    planTopic = false,
-    kinds = branchKinds(),
-    others = new Set(),
-    sessions = [],
+    planTopic,
+    kinds,
+    others,
+    sessions,
   }: {
     since?: string;
-    planTopic?: boolean;
-    kinds?: ReturnType<typeof branchKinds>;
-    others?: Set<string>;
-    sessions?: Session[];
-  } = {},
+    planTopic: boolean;
+    kinds: ReturnType<typeof branchKinds>;
+    others: Set<string>;
+    sessions: Session[];
+  },
 ) {
   const from = startOf(since);
   const out: { rows: Row[]; malformed: number }[] = [];
-  const home = reportCodexHome(env);
-  const files = codexLogs({ home, ...(from ? { since: from } : {}) });
-  for (const file of files) {
-    let log;
+  const loose = (at: number) =>
+    roots.flatMap(({ cli, dir }) =>
+      adapterFor(cli)
+        .wrote.loose(dir, at)
+        .map((log) => ({ cli, log })),
+    );
+  /** WHAT read of a log; null when it is gone since the listing. */
+  const read = <T>(what: () => T): T | null => {
     try {
-      // The working folder is on the log's first lines: the whole log is read only when its
-      // head is cut before it or it is one of TOPIC's.
-      const head = headOf(file);
-      const first = parseCodexLog(head.text);
-      if (first.cwd && !codexWorktree(main, topic, first.cwd, first.branch, kinds, planTopic)) continue;
-      log = head.whole ? parseCodexLog(head.text) : parseCodexLog(readFileSync(file, "utf8"));
+      return what();
     } catch (e) {
-      if ((e as NodeJS.ErrnoException)?.code === "ENOENT") continue; // fallback: a log removed since the listing
+      if ((e as NodeJS.ErrnoException)?.code === "ENOENT") return null; // fallback: a log removed since the listing
       throw e;
     }
-    const at = codexWorktree(main, topic, log.cwd, log.branch, kinds, planTopic);
-    if (!at) continue;
+  };
+  const worktreeOf = ({ cli, log }: { cli: string; log: string }, whole: boolean) => {
+    const place = read(() => adapterFor(cli).wrote.place(log, { whole }));
+    return place && cwdWorktree(main, topic, place.cwd, place.branch, kinds, planTopic);
+  };
+  const files = loose(from);
+  for (const file of files) {
+    const at = worktreeOf(file, true);
+    const used = at && read(() => adapterFor(file.cli).wrote.usage(file.log));
+    if (!used) continue;
     if (at.other) {
-      for (const i of log.turns.keys()) others.add(`${file}#${i}`);
+      for (const r of used.replies) others.add(r.id);
       continue;
     }
     const { worktree } = at;
-    if (worktree === topic) sessions.push({ session: file, prompt: log.prompt, start: log.start ?? "" });
-    const rows = log.turns.map((t, i): Row => ({
-      id: `${file}#${i}`,
-      model: t.model ?? log.model ?? "codex (no model)",
-      input: t.input,
-      output: t.output + t.reasoning,
-      cacheRead: t.cachedInput,
-      cacheWrite: 0,
-      ...(t.at && Number.isFinite(Date.parse(t.at)) ? { at: new Date(t.at).toISOString() } : {}),
-      file,
-      worktree,
-      subagent: false,
-      session: file,
+    if (worktree === topic) sessions.push({ session: file.log, prompt: used.prompt, start: used.start });
+    // A row is its session's: its prompt is in SESSIONS, never on it.
+    const rows = rowsOf(used, { file: file.log, worktree }).map(({ prompt: _, ...r }) => ({
+      ...r,
+      session: file.log,
     }));
-    out.push({ rows, malformed: 0 });
+    out.push({ rows, malformed: used.malformed });
   }
   // A session in the range with no role of its own may follow a builder whose log is older: those
   // logs of TOPIC's own worktree give their prompt and start, never a row.
   if (from && sessions.some((s) => !roleOf(s.prompt))) {
-    const read = new Set(files);
-    for (const file of codexLogs({ home }).filter((f) => !read.has(f))) {
-      try {
-        const head = headOf(file);
-        let log = parseCodexLog(head.text);
-        const at = codexWorktree(main, topic, log.cwd, log.branch, kinds, planTopic);
-        if (!at || at.other || at.worktree !== topic) continue;
-        // Codex's own instructions come first, often longer than the head.
-        if (!head.whole) log = parseCodexLog(readFileSync(file, "utf8"));
-        sessions.push({ session: file, prompt: log.prompt, start: log.start ?? "" });
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException)?.code !== "ENOENT") throw e; // fallback: a log removed since the listing
-      }
+    const seen = new Set(files.map((f) => f.log));
+    for (const file of loose(0).filter((f) => !seen.has(f.log))) {
+      const at = worktreeOf(file, false);
+      if (!at || at.other || at.worktree !== topic) continue;
+      const opening = read(() => adapterFor(file.cli).wrote.opening(file.log));
+      if (opening) sessions.push({ session: file.log, ...opening });
     }
   }
   return out;
@@ -1009,11 +800,7 @@ export function collect(
   let malformed = 0;
   let files = 0;
   const registry = registryOnce(main);
-  const topics = !readLive
-    ? []
-    : topic
-      ? [topic]
-      : findTopics(main, claudeProjectDirs(env), branchKinds(), since);
+  const topics = !readLive ? [] : topic ? [topic] : findTopics(main, logRoots(env), branchKinds(), since);
   const misplaced = new Map<string, Set<string>>();
   const live = topics.flatMap((t) => {
     const got = transcriptRows(main, t, env, { since, registry });
@@ -1110,8 +897,8 @@ export function importLedgers(
   return topics.map((topic) => {
     const planTopic = isTopic(main, `plan-${topic}`, kinds, registry);
     const seen = new Map<string, Row>();
-    for (const f of topicFolders(main, topic, claudeProjectDirs(env), kinds, planTopic))
-      for (const p of readFiles(splitFolder(f, topic, { kinds }).own, f.worktree))
+    for (const f of topicFolders(main, topic, logRoots(env), kinds, planTopic))
+      for (const p of readFiles(splitFolder(f, topic, { kinds }).own, f.cli, f.worktree))
         for (const r of p.rows) seen.set(r.id, r);
     let dated = 0;
     const rows = readLedger(main, topic).map((r: Row) => {
@@ -1140,11 +927,11 @@ export const hubDownLine = (e: unknown, done = "nothing was done") =>
 
 /**
  * Exits 1 naming the problem when the machine config doesn't load: the report and the
- * ledger read every account's folders from it (claudeProjectDirs), never a part of them.
+ * ledger read every account's folders from it (logRoots), never a part of them.
  */
 function projectDirsOrExit(env = process.env) {
   try {
-    claudeProjectDirs(env);
+    logRoots(env);
   } catch (e) {
     if (!(e instanceof MachineConfigError)) throw e;
     console.error(

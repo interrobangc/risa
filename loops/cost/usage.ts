@@ -2,7 +2,7 @@
 // gateway's spend limit) is used, and when each resets, as Claude Code hands it to a
 // status line; and which sessions stopped on a rate limit.
 //
-// The input is Claude Code's, read by the host layer (host.ts claudeInput): the status
+// The input is Claude Code's, read by the host layer (providers/door.ts hookInput): the status
 // line's windows (the 5-hour, weekly and spend limit, each a percent and a reset, only
 // while its reset hasn't passed; no per-model weekly window, and no overage flag), and a
 // StopFailure's error (rate_limit, …) with no reset time of its own.
@@ -47,10 +47,12 @@ import { dirname, join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { span } from "../asks/asks.ts";
 import { updateRecord } from "../sessions/context.ts";
-import { claudeAccount, claudeInput, codexHome } from "../config/host.ts";
+import { claudeAccount, codexHome } from "../config/host.ts";
 import { sessionPidFor } from "../sessions/heartbeat.ts";
 import { readRecord } from "../sessions/sessions.ts";
-import type { CodexLimits } from "../providers/door.ts";
+import { hookInput } from "../providers/door.ts";
+import type { CodexLimits, InputWindow } from "../providers/door.ts";
+import { timeOf } from "../shared/time-of.ts";
 import { REFUSALS, noteLogin } from "./login-refusals.ts";
 
 const MIN_MS = 60_000;
@@ -68,15 +70,6 @@ export const WINDOWS = [
 ] as const;
 
 type WindowName = (typeof WINDOWS)[number][0];
-
-/** A window of the input (claudeInput's), its reset in ms. */
-type InputWindow = {
-  percent: number;
-  resetsAt: number | null;
-  usedUsd?: number;
-  limitUsd?: number;
-  period?: string;
-};
 
 /** A window as a reading file holds it (times as ISO strings). */
 type StoredWindow = {
@@ -136,45 +129,10 @@ export const staleMsOf = (env = process.env) => {
   return (env.RISA_USAGE_STALE_MIN && Number.isFinite(n) && n > 0 ? n : 15) * MIN_MS;
 };
 
-/** A time as ms: Unix seconds, ms (past 1e12), a numeric string or an ISO string; else null. */
-export function timeOf(v: unknown): number | null {
-  if (typeof v === "string" && v.trim() !== "" && !Number.isNaN(Number(v))) v = Number(v);
-  if (typeof v === "number") return Number.isFinite(v) && v > 0 ? (v > 1e12 ? v : v * 1000) : null;
-  if (typeof v === "string") {
-    const ms = Date.parse(v);
-    return Number.isNaN(ms) ? null : ms;
-  }
-  return null;
-}
-
 const finite = (v: unknown): number | null => {
   const n = typeof v === "string" && v.trim() !== "" ? Number(v) : v;
   return typeof n === "number" && Number.isFinite(n) ? n : null;
 };
-
-/**
- * One window of the input (claudeInput's): percent and reset (ms or null), or null without a percent.
- */
-function windowOf(
-  w:
-    | { percent?: unknown; resetsAt?: unknown; usedUsd?: unknown; limitUsd?: unknown; period?: unknown }
-    | null
-    | undefined,
-  name: WindowName,
-): InputWindow | null {
-  if (!w || typeof w !== "object") return null;
-  const percent = finite(w.percent);
-  if (percent === null) return null;
-  const out: InputWindow = { percent: Math.max(0, percent), resetsAt: timeOf(w.resetsAt) };
-  if (name === "spend") {
-    const used = finite(w.usedUsd);
-    const limit = finite(w.limitUsd);
-    if (used !== null) out.usedUsd = used;
-    if (limit !== null) out.limitUsd = limit;
-    if (typeof w.period === "string") out.period = w.period;
-  }
-  return out;
-}
 
 /**
  * The status line's input, parsed: the windows it has (resets in ms), the session id.
@@ -182,14 +140,8 @@ function windowOf(
  * INPUT: the raw text or the parsed value.
  */
 export function parseInput(input: unknown) {
-  const o = claudeInput(input);
-  if (!o) return null;
-  const windows: Partial<Record<WindowName, InputWindow>> = {};
-  for (const [name] of WINDOWS) {
-    const w = windowOf(o.windows[name], name);
-    if (w) windows[name] = w;
-  }
-  return { sessionId: o.sessionId, windows };
+  const o = hookInput(input);
+  return o && { sessionId: o.sessionId, windows: o.windows };
 }
 
 const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
@@ -269,7 +221,7 @@ export function resetFromReadings(readings: readonly (Reading | null)[], now: nu
  * epoch or ISO time in error_details. Only a time ahead counts. Pure.
  */
 export function resetFromInput(input: unknown, now: number) {
-  const o = claudeInput(input);
+  const o = hookInput(input);
   const found = (o?.resets ?? []).map(timeOf);
   const details = o?.errorDetails ?? "";
   for (const m of details.matchAll(/\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)/g))
@@ -563,8 +515,10 @@ export function writeCodexReading(
   if (!NAME_OK.test(session)) throw new Error(`usage: a bad session name ${session}`);
   const windows: Partial<Record<WindowName, InputWindow>> = {};
   for (const name of ["fiveHour", "sevenDay"] as const) {
-    const w = windowOf(limits[name], name);
-    if (w) windows[name] = w;
+    const w = limits[name];
+    const percent = finite(w?.percent);
+    if (w && percent !== null)
+      windows[name] = { percent: Math.max(0, percent), resetsAt: timeOf(w.resetsAt) };
   }
   if (!Object.keys(windows).length) return null;
   const account = codexAccount(env);
@@ -662,7 +616,7 @@ export function runStatusLine(raw: string, env: NodeJS.ProcessEnv = process.env,
  * billing, note it for the session's account (login-refusals.ts). Returns whether it did either.
  */
 export function runStopFailure(raw: string, env: NodeJS.ProcessEnv = process.env, now: number = Date.now()) {
-  const input = claudeInput(raw);
+  const input = hookInput(raw);
   const error = input?.error ?? "";
   const refused = REFUSALS.includes(error);
   if (!input || (error !== "rate_limit" && !refused)) return false;

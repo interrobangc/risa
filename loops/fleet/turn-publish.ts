@@ -2,10 +2,10 @@
 // turn log (store/hub-turns.ts), called by the state tender each scan with the activity rows its
 // facts scan made.
 //
-// - publishTurns({ scanned, dirs, unread, at, machine, cursors, refused, call, read, log }): for each row of each
-//   project in SCANNED ([project, rows][], as the tender's repoRows gives), its turn source: a
-//   Codex row's (its `cli` codex) turns file, codexTurnsFile(join(DIRS's sessions folder of the
-//   project, ".headless"), name), never its transcript; any other row's `transcript`. Each source
+// - publishTurns({ scanned, dirs, unread, at, machine, cursors, refused, call, log }): for each row of each
+//   project in SCANNED ([project, rows][], as the tender's repoRows gives), its turn source: the
+//   file its program says (providers' door `turnsFile`): for one that writes its turns itself (Codex), its turns
+//   file in DIRS's sessions folder of the project, `.headless/`; any other row's `transcript`. Each source
 //   has a cursor in CURSORS, keyed by project, session and file: the byte offset read to and, per
 //   run, the next n (turns numbered from 0 in the file's order within their run). A run first
 //   met asks `turns.last` (CALL, as hub-ops.ts OPS takes it) and skips the turns already stored,
@@ -41,7 +41,7 @@
 //   failed }.
 //
 // - Drafts (offload-hub-turns-3, RISA-4208): each scan, after a live Codex source's turns and in
-//   an attempt of its own (RISA-4308), its draft file (codexDraftFile) is read; a text differing
+//   an attempt of its own (RISA-4308), its draft file (`turnFiles.draft`) is read; a text differing
 //   from the cursor's draft goes to `turns.draft` and is remembered. The cursor's draft is unknown
 //   (undefined: a cursor this tender run made, so the hub may hold one from before a restart),
 //   null (none) or the sent draft; with no draft file, an unknown or sent draft sends one
@@ -53,27 +53,19 @@
 //   the caller keeps as long as CURSORS (RISA-4448). Claude sources send no drafts.
 import { readFileSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
-import {
-  codexAsideFile,
-  codexAsideSession,
-  codexDraftFile,
-  codexTurnsFile,
-  codexTurnsSession,
-} from "../providers/door.ts";
+import { adapterFor, adapters } from "../providers/door.ts";
+import type { RunTurn } from "../providers/door.ts";
 import { HubOld } from "../store/hub-db.ts";
-import { isCodex } from "../sessions/headless.ts";
-import { transcriptTurns } from "../sessions/transcript-tail.ts";
-import type { RunTurn } from "../sessions/transcript-tail.ts";
 
 type Draft = { run: string; n: number; text: string };
 
 /**
- * Where a source's turns are: its file and format, the session they are published for, and its
+ * Where a source's turns are: its file and the program that wrote it, the session they are published for, and its
  * project's sessions folder, which names the repo when its config can't be read.
  */
 export type Source = {
   file: string;
-  format: "claude" | "codex";
+  cli: string;
   project: string;
   session: string;
   sessions?: string;
@@ -99,7 +91,6 @@ type Deps = {
   cursors: Map<string, Cursor>;
   refused: Set<string>;
   call: Call;
-  read: typeof transcriptTurns;
   log: (line: string) => void;
 };
 
@@ -109,35 +100,34 @@ const keyOf = (s: Source) => `${s.project}\u0000${s.session}\u0000${s.file}`;
 function sourceOf(row: any, project: string, sessions: string | undefined): Source | null {
   if (typeof row?.name !== "string") return null;
   const session = row.name;
-  if (isCodex(row)) {
-    if (!sessions) return null;
-    return {
-      file: codexTurnsFile(join(sessions, ".headless"), session),
-      format: "codex",
-      project,
-      session,
-      sessions,
-    };
-  }
-  if (typeof row?.transcript !== "string" || !row.transcript) return null;
-  return { file: row.transcript, format: "claude", project, session, sessions };
+  const { id: cli, wrote } = adapterFor(row);
+  const files = sessions && join(sessions, ".headless");
+  const file = wrote.turnsFile({ name: session, files, transcript: row.transcript });
+  return file ? { file, cli, project, session, sessions } : null;
 }
+
+/** The files a SOURCE's program writes its turns to itself, or null: its turns are in a log of its own. */
+const turnFilesOf = (source: Source) => adapterFor(source).wrote.turnFiles;
+
+/** Those files, of a source that is known to have them. */
+const ownFiles = (source: Source) => turnFilesOf(source) as NonNullable<ReturnType<typeof turnFilesOf>>;
 
 /** One source's new turns sent; its cursor (in CURSORS at its key) moved after each good append. */
 async function publishOne(
   source: Source & { aside?: boolean },
-  { machine, cursors, call, read, log }: Deps,
+  { machine, cursors, call, log }: Deps,
 ): Promise<number> {
-  const { file, format, project, session } = source;
+  const { file, project, session } = source;
+  const { wrote } = adapterFor(source);
   const key = keyOf(source);
   let sent = 0;
   for (;;) {
     let cursor = cursors.get(key) ?? { offset: 0, runs: new Map() };
-    let got = read(file, { from: cursor.offset, format, log });
+    let got = wrote.turns(file, { from: cursor.offset, log });
     if (got.end === cursor.offset && cursor.offset > 0 && shrunk(file, cursor.offset)) {
       // The file was replaced by a shorter one: read it afresh, its stored turns skipped.
       cursor = { offset: 0, runs: new Map() };
-      got = read(file, { from: 0, format, log });
+      got = wrote.turns(file, { from: 0, log });
     }
     const { draft, badDraft } = cursors.get(key) ?? {};
     if (got.end === cursor.offset) {
@@ -244,7 +234,7 @@ async function publishDraft(source: Source, deps: Deps): Promise<void> {
   const { machine, cursors, call, log } = deps;
   const cursor = cursors.get(keyOf(source));
   if (!cursor) return;
-  const now = readDraft(codexDraftFile(dirname(source.file), source.session), cursor, log);
+  const now = readDraft(ownFiles(source).draft(dirname(source.file), source.session), cursor, log);
   const sent = cursor.draft;
   const { project, session } = source;
   if (now) {
@@ -269,10 +259,11 @@ function shrunk(file: string, offset: number): boolean {
 }
 
 /** A path beside FILE no file has yet, for SESSION's turns set aside. */
-function asidePath(file: string, session: string): string {
+function asidePath(source: Source): string {
+  const { file, session } = source;
   const stamp = String(Date.now());
   for (let i = 0; ; i++) {
-    const path = codexAsideFile(dirname(file), session, `${stamp}${i ? `-${i}` : ""}`);
+    const path = ownFiles(source).aside(dirname(file), session, `${stamp}${i ? `-${i}` : ""}`);
     try {
       statSync(path);
     } catch (e) {
@@ -290,7 +281,7 @@ function asidePath(file: string, session: string): string {
  */
 function setAside(key: string, cursor: Cursor, cursors: Map<string, Cursor>): void {
   const source = cursor.source!;
-  const aside = asidePath(source.file, source.session);
+  const aside = asidePath(source);
   let moved = true;
   try {
     renameSync(source.file, aside);
@@ -299,7 +290,7 @@ function setAside(key: string, cursor: Cursor, cursors: Map<string, Cursor>): vo
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
     moved = false;
   }
-  rmSync(codexDraftFile(dirname(source.file), source.session), { force: true });
+  rmSync(ownFiles(source).draft(dirname(source.file), source.session), { force: true });
   cursors.delete(key);
   // With no file, a sent or unknown draft still needs its clear: the cursor names the aside path for the aside pass.
   if (moved || cursor.draft !== null) {
@@ -339,33 +330,29 @@ function discoverTurns(
     throw e;
   }
   for (const name of names.sort()) {
-    const plain = codexTurnsSession(name);
-    if (plain !== null) {
+    const of = programOf(name);
+    if (!of) continue;
+    const source = { file: join(headless, name), cli: of.cli, project, session: of.session, sessions };
+    if (!of.aside) {
       if (!scanned) continue;
-      const source: Source = {
-        file: join(headless, name),
-        format: "codex",
-        project,
-        session: plain,
-        sessions,
-      };
       const key = keyOf(source);
       if (live.has(key) || cursors.has(key) || writtenAfter(source.file, at)) continue;
       cursors.set(key, { offset: 0, runs: new Map(), source });
       continue;
     }
-    const session = codexAsideSession(name);
-    if (session === null) continue;
-    const source = {
-      file: join(headless, name),
-      format: "codex" as const,
-      project,
-      session,
-      sessions,
-      aside: true as const,
-    };
-    found.set(keyOf(source), source);
+    found.set(keyOf(source), { ...source, aside: true });
   }
+}
+
+/** The program whose turns file has the base name NAME, and the session; ASIDE when it was set aside. Null: no turns file. */
+function programOf(name: string): { cli: string; session: string; aside: boolean } | null {
+  for (const { id: cli, wrote } of adapters()) {
+    const plain = wrote.turnFiles?.session(name) ?? null;
+    if (plain !== null) return { cli, session: plain, aside: false };
+    const session = wrote.turnFiles?.asideSession(name) ?? null;
+    if (session !== null) return { cli, session, aside: true };
+  }
+  return null;
 }
 
 /** Whether FILE was written after AT (a missing file was not: it has nothing to read). */
@@ -391,7 +378,6 @@ export async function publishTurns({
   cursors,
   refused = new Set(),
   call,
-  read = transcriptTurns,
   log = (line: string) => console.error(line),
 }: {
   scanned: [string, any[]][];
@@ -404,10 +390,9 @@ export async function publishTurns({
   /** The sessions whose refused draft clear was logged, kept by the caller as CURSORS is. */
   refused?: Set<string>;
   call: Call;
-  read?: typeof transcriptTurns;
   log?: (line: string) => void;
 }): Promise<{ sent: number; failed: number }> {
-  const deps: Deps = { machine, cursors, refused, call, read, log };
+  const deps: Deps = { machine, cursors, refused, call, log };
   let sent = 0;
   let failed = 0;
   /** WHAT run, its failure counted and logged as WHO's, which goes on: `turns of <project>/<session> (<file>)`. */
@@ -462,7 +447,7 @@ export async function publishTurns({
     const source = cursor.source;
     if (source && !settled(source)) continue;
     if (!source) cursors.delete(key);
-    else if (source.format === "claude") gone.push(source);
+    else if (!turnFilesOf(source)) gone.push(source);
     else
       await attempt(async () => {
         setAside(key, cursor, cursors);
@@ -474,8 +459,7 @@ export async function publishTurns({
   // (the hub keeps one draft per session); a failure at either keeps the file and cursor (RISA-4307).
   // Only a live Codex source holds a name: a Claude one sends no drafts (RISA-4371).
   const liveSessions = new Map<string, Source>();
-  for (const s of live.values())
-    if (s.format === "codex") liveSessions.set(`${s.project}\u0000${s.session}`, s);
+  for (const s of live.values()) if (turnFilesOf(s)) liveSessions.set(`${s.project}\u0000${s.session}`, s);
   // Include newly renamed files and asides only a cursor names, after older files on disk.
   for (const [key, cursor] of cursors)
     if (cursor.source?.aside && !asides.has(key)) asides.set(key, { ...cursor.source, aside: true });
@@ -510,13 +494,13 @@ export async function publishTurns({
 
   for (const source of live.values()) {
     await attempt(() => publishOne(source, deps), turnsOf(source));
-    if (source.format === "codex")
+    if (turnFilesOf(source))
       await attempt(
         async () => {
           await publishDraft(source, deps);
           return 0;
         },
-        `draft of ${source.project}/${source.session} (${codexDraftFile(dirname(source.file), source.session)})`,
+        `draft of ${source.project}/${source.session} (${ownFiles(source).draft(dirname(source.file), source.session)})`,
       );
   }
   return { sent, failed };

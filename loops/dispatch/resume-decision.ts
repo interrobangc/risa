@@ -27,7 +27,8 @@
 //     a new journal for the branch (another start) reports again.
 import { END_WAIT_MS, SWAP_ERROR, drainHolds } from "./drain-core.ts";
 import { ROTATING_GRACE_MS } from "./dispatch-pick.ts";
-import { stallHolds, timeOf } from "../cost/usage.ts";
+import { stallHolds } from "../cost/usage.ts";
+import { timeOf } from "../shared/time-of.ts";
 import { branchKinds, toolCmd } from "../config/config.ts";
 import { kindOfName, topicOfName } from "../roles/door.ts";
 
