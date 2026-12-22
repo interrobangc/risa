@@ -15,7 +15,7 @@ import { alive, removeTemp, runGroup, tempDir, testTempDir } from "../test-suppo
 import { stopJob, waitJob } from "./control.ts";
 import { groupLive, logPath, readRecord, readRecords, runnerAlive, writeRecord } from "./record.ts";
 import { spawnRunner } from "./runner.ts";
-import { poll, startWait } from "./waits.ts";
+import { poll, resultOf, startWait } from "./waits.ts";
 
 const BOUND = `const o=${process.pid};setInterval(()=>{try{process.kill(o,0)}catch(e){if(e.code==="ESRCH")process.kill(process.pid,"SIGKILL")}},200).unref();`;
 const BOUND_IMPORT = `--import=data:text/javascript,${encodeURIComponent(BOUND)}`;
@@ -178,6 +178,18 @@ describe("poll", () => {
     expect(runs()).toBe(2);
     expect(out).toHaveBeenCalledWith("wait met: exit 0\n");
     await until(() => !alive(Number(readFileSync(pid, "utf8"))));
+  });
+
+  it("logs what a check says on stderr, or why it couldn't start, once until it changes", async () => {
+    const { cmd } = counted(
+      '[ "$n" -ge 3 ] && echo "wait met: no" >&2 && echo yes || { echo "no sample" >&2; exit 1; }',
+    );
+    const out = vi.fn();
+    await poll({ cmd }, { intervalMs: 1, out });
+    const lines = out.mock.calls.flat();
+    expect(lines).toEqual(["check: no sample\n", "check: wait met: no\n", "wait met: yes\n"]);
+    expect(resultOf(lines.join(""))).toBe("yes");
+    expect(resultOf(lines[0])).toBeNull();
   });
 
   it("runs its command in its folder, and here once that is gone", async () => {
@@ -344,12 +356,14 @@ describe("the tick's rules for waits", () => {
     expect(types({ ...ended, watch: undefined, then: { ...then, exit: 1 } })).toEqual([]);
   });
 
-  it("counts a follow-up that hangs as a failed one", () => {
-    const then = { cmd: "exec sleep 30", exit: 1 };
+  it("counts a follow-up that hangs as a failed one, and ends its whole group", () => {
+    const pid = join(root, "then-pid");
+    const then = { cmd: `sleep 30 & echo $! > "${pid}"; wait`, exit: 1 };
     writeRecord(dir, rec({ id: "sample-w3", label: "x", watch, state: "done", exit: 0, cwd: main, then }));
-    expect(tickNow({ thenLimitMs: 300 })).toMatch(
+    expect(tickNow({ thenLimitMs: scaledWait(500) })).toMatch(
       /sample-w3's follow-up failed again \(try 1 of 3\): it ran past/,
     );
     expect(read("sample-w3").then).toMatchObject({ exit: 1, tries: 1 });
+    expect(alive(Number(readFileSync(pid, "utf8")))).toBe(false);
   });
 });

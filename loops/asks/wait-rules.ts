@@ -20,20 +20,11 @@ export type Told = {
   tellKey: string;
 };
 
-const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+/** What a topic's name may be. */
+export const TOPIC_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 /** Wait RECORD's facts for the telling; none for a record with none. */
 export const toldOf = (record: JobRecord): Partial<Told> => record.data?.watch ?? {};
-
-const MET = "wait met: ";
-/** The result a met wait printed in its LOG (loops/jobs/PAGE.md, the env contract), or null. */
-export function resultOf(log: string): string | null {
-  const line = log
-    .split("\n")
-    .filter((l) => l.startsWith(MET))
-    .at(-1);
-  return line === undefined ? null : line.slice(MET.length).trim();
-}
 
 /** The store id of the message wait ID writes. */
 export const waitStoreId = (id: string, tellKey: string) => `wait:${id}:${tellKey}`;
@@ -46,7 +37,7 @@ export function sessionOf(role: string) {
   const r = String(role ?? "").trim();
   if (r === "backlog") return "backlog";
   const m = /^(orchestrator|planner):(.+)$/.exec(r);
-  if (m && NAME.test(m[2])) return `${m[1] === "orchestrator" ? "prd" : "plan"}-${m[2]}`;
+  if (m && TOPIC_NAME.test(m[2])) return `${m[1] === "orchestrator" ? "prd" : "plan"}-${m[2]}`;
   throw new JobRefusal(
     `unknown role ${r || "(none)"}: give backlog, orchestrator:<topic> or planner:<topic>`,
   );

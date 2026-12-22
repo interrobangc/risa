@@ -3,7 +3,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { NO_REVIEW_CHECKS, OUT_CAP, WAIT_REF, commitMet, reviewMet, runner, seenBy } from "./wait-check.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
@@ -328,5 +328,17 @@ describe("seenBy: a count kept from one check to the next", () => {
     expect(await check(2)).toBeNull();
     for (let n = 1; n < NO_REVIEW_CHECKS; n++) expect(await check(1)).toBeNull();
     expect(await check(1)).toMatch(/^no review coming/);
+  });
+
+  it("says so when what was kept can't be read, and not on the first check", async () => {
+    const file = join(testTempDir("watch-seen-"), "review.json");
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    const look = () => seenBy(file, 1, (seen) => reviewMet("sample", stale, seen));
+    await look();
+    expect(said).not.toHaveBeenCalled();
+    writeFileSync(file, '{"run":1,"se');
+    expect(await look()).toBeNull();
+    expect(said).toHaveBeenCalledWith(expect.stringMatching(/^couldn't read what the last checks saw: /));
+    said.mockRestore();
   });
 });

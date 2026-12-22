@@ -6,9 +6,9 @@ The page the user accepted on 2026-12-21. Every change here is read against it.
 
 **Its door** (the only thing other code or projects may use): start, run, stop, list, show, wait; the record reader and `list --json` (versioned format); the env it hands a command: `RISA_JOB_ID`, `RISA_JOB_EXIT`, `RISA_JOB_LOG`; `risa service` restart, stop and status.
 
-The record reader is `readRecord` and `readRecords`, and what a caller asks of a record they give: `jobState` (with `STATES` and `LIVE_STATES`), `liveWait` (is it a wait still looking), `comesBack` (will the tick start it again), `settledOf` (has its follow-up run), `waitExitOf` (its exit), `tailLines` (its log's last lines) and `jobFolder` (its caller's files).
+The record reader is `readRecord` and `readRecords`, and what a caller asks of a record they give: `jobState` (with `STATES` and `LIVE_STATES`), `liveWait` (is it a wait still looking), `comesBack` (will the tick start it again), `settledOf` (has its follow-up run), `waitExitOf` (its exit), `tailLines` (its log's last lines), `resultOf` (a met wait's result, from its log) and `jobFolder` (its caller's files).
 
-A met wait's log holds the line `wait met: <result>`, which its follow-up reads through `RISA_JOB_LOG`.
+A met wait's log holds the line `wait met: <result>`, which its follow-up reads through `RISA_JOB_LOG` (`resultOf`).
 
 ## What it must never know
 

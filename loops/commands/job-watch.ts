@@ -29,7 +29,7 @@ import {
   stopJob,
 } from "../jobs/door.ts";
 import type { JobRecord, NewWait } from "../jobs/door.ts";
-import { sessionOf, told, toldOf } from "../asks/wait-rules.ts";
+import { TOPIC_NAME, sessionOf, told, toldOf } from "../asks/wait-rules.ts";
 import type { Told } from "../asks/wait-rules.ts";
 import { keepsOneWait } from "../sessions/wait-words.ts";
 import { checkoutOf, headCommit } from "../shared/checkout.ts";
@@ -52,7 +52,6 @@ const FORMS = {
   time: "time:<when>",
   cmd: "cmd -- <command>",
 };
-const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const USAGE =
   'usage: risa job watch --for <condition> --tell backlog|orchestrator:<topic>|planner:<topic> [--label L] [--note "<text>"] [-- <command…>]';
 
@@ -91,7 +90,7 @@ export function parseCondition(
     return { kind, value: value.toLowerCase(), cmd: [], text: `ci:${value.toLowerCase()}` };
   }
   if (kind === "review") {
-    if (!NAME.test(value)) throw new JobRefusal(`--for ${t}: give review:<topic>`);
+    if (!TOPIC_NAME.test(value)) throw new JobRefusal(`--for ${t}: give review:<topic>`);
     return { kind, value, cmd: [], text: `review:${value}` };
   }
   const at = parseAt(value, now);

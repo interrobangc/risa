@@ -6,7 +6,8 @@
 //   job.ts poll [--cwd <dir>] -- <cmd…>
 //       the wait's own command: checks every POLL_MS (RISA_WATCH_POLL_MS in tests), prints
 //       `wait met: <result>` once met, in the wait's log for its follow-up to read, and exits 0. A check
-//       still running after CHECK_LIMIT_MS is ended with its process group, and not met
+//       still running after CHECK_LIMIT_MS is ended with its process group, and not met. What a check
+//       says on stderr, or why it couldn't start, is logged when it changes, `check: ` before each line
 //
 // The record's `watch` holds the condition in the caller's words, and jobs' own stamps. A wait
 // comes back however often its runner is lost. It ends `stopped` only through `stopWait`, which
@@ -41,6 +42,19 @@ const POLL_MS = 60_000;
 const CHECK_LIMIT_MS = 5 * 60_000;
 /** The output of a check that is kept: its tail, this many characters. */
 const OUT_CAP = 65_536;
+/** How many lines of a check's stderr are logged: a crash's message is some way above its last one. */
+const ERR_LINES = 20;
+/** What a met wait's line in its log opens with. */
+const MET = "wait met: ";
+
+/** The result a met wait printed in its LOG, or null. */
+export function resultOf(log: string): string | null {
+  const line = log
+    .split("\n")
+    .filter((l) => l.startsWith(MET))
+    .at(-1);
+  return line === undefined ? null : line.slice(MET.length).trim();
+}
 
 /** What a wait checks: an ISO time, or a command in CWD (else the main checkout), which may be made from the job's folder for its caller's files. */
 export type Check = { at: string } | { cmd: string[] | ((folder: string) => string[]); cwd?: string | null };
@@ -103,27 +117,32 @@ export function startWait({ check, ...wait }: NewWait, { env, cwd }: Place): str
 /**
  * One run of CMD in a process group of its own: its last line of output (`exit 0` with none) when it
  * exits 0, else null. LIMITMS, or calling what RUNNING is given, ends the group. A CWD that is gone
- * (a removed worktree) runs it here instead.
+ * (a removed worktree) runs it here instead. SAID is given its stderr's last lines, or why it
+ * couldn't start.
  */
 const passed = (
   cmd: string[],
   cwd: string,
   limitMs: number,
   running: (end: () => void) => void,
+  said: (lines: string) => void,
 ): Promise<string | null> =>
   new Promise((resolve) => {
     let out = "";
+    let err = "";
     let over = false;
     const child = spawn(cmd[0], cmd.slice(1), {
       cwd: existsSync(cwd) ? cwd : process.cwd(),
       detached: true,
-      stdio: ["ignore", "pipe", "ignore"],
+      stdio: ["ignore", "pipe", "pipe"],
     });
     const done = (result: string | null) => {
       if (over) return;
       over = true;
       clearTimeout(timer);
       running(() => {});
+      const lines = err.trim().split("\n").slice(-ERR_LINES);
+      if (lines[0]) said(lines.map((l) => `check: ${l}\n`).join(""));
       resolve(result);
     };
     const end = () => {
@@ -135,7 +154,13 @@ const passed = (
     child.stdout.on("data", (d: Uint8Array) => {
       out = (out + d).slice(-OUT_CAP);
     });
-    child.on("error", () => done(null));
+    child.stderr.on("data", (d: Uint8Array) => {
+      err = (err + d).slice(-OUT_CAP);
+    });
+    child.on("error", (e: Error) => {
+      err = e.message;
+      done(null);
+    });
     child.on("close", (code: number | null) => {
       const lines = out.split("\n").filter((l) => l.trim());
       done(code === 0 ? (lines.at(-1) ?? "exit 0") : null);
@@ -157,15 +182,20 @@ export async function poll(
     out?: (s: string) => void;
   } = {},
 ): Promise<void> {
+  let told = "";
+  const said = (lines: string) => {
+    if (lines !== told) out(lines);
+    told = lines;
+  };
   const look = async () =>
     "at" in check
       ? Date.now() >= Date.parse(check.at)
         ? check.at
         : null
-      : passed(check.cmd, check.cwd ?? process.cwd(), limitMs, onCheck);
+      : passed(check.cmd, check.cwd ?? process.cwd(), limitMs, onCheck, said);
   let result = await look();
   for (; result === null; result = await look()) await new Promise((r) => setTimeout(r, intervalMs));
-  out(`wait met: ${result.replace(/\s+/g, " ").trim()}\n`);
+  out(`${MET}${result.replace(/\s+/g, " ").trim()}\n`);
 }
 
 /** `poll`, as a process: a signal ends the running check's group, then this. */

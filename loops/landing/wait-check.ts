@@ -202,8 +202,10 @@ export async function seenBy<T>(file: string, run: number, check: (seen: Seen) =
   let kept: { run?: number; seen?: Seen } = {};
   try {
     kept = JSON.parse(readFileSync(file, "utf8"));
-  } catch {
-    // fallback: nothing seen yet
+  } catch (e) {
+    // none yet on the first check; anything else starts the count again, so it is said
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`couldn't read what the last checks saw: ${e instanceof Error ? e.message : e}`);
   }
   const seen = kept.run === run ? (kept.seen ?? {}) : {};
   const result = await check(seen);

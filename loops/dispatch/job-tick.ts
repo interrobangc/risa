@@ -75,6 +75,7 @@ import {
   readRecord,
   jobFolder,
   readRecords,
+  resultOf,
   rerunWords,
   runnerAlive,
   settledOf,
@@ -82,8 +83,8 @@ import {
   STATES,
   writeRecord,
 } from "../jobs/door.ts";
-import { resultOf } from "../asks/wait-rules.ts";
 import { lostNext } from "./job.ts";
+import { run } from "./run.ts";
 import { mainCheckout } from "../shared/checkout.ts";
 import { agentOnCodex, lastMessagePath, stopLostAgent, workAlive } from "./job-agent.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
@@ -509,8 +510,8 @@ function sendSignal(
 }
 
 /**
- * Runs wait R's failed follow-up once more, as its runner did, within the limit. The
- * THEN_TRIES-th failure is reported and the follow-up given up (a report that couldn't be filed is
+ * Runs wait R's failed follow-up once more, as its runner did; past the limit its whole group is
+ * ended. The THEN_TRIES-th failure is reported and the follow-up given up (a report that couldn't be filed is
  * tried again next tick, the follow-up not).
  */
 function runThen(
@@ -523,7 +524,7 @@ function runThen(
 ) {
   let tries = r.then.tries ?? 0;
   if (tries < THEN_TRIES) {
-    const run = spawnSync("bash", ["-c", r.then.cmd], {
+    const ran = run("bash", ["-c", r.then.cmd], {
       cwd: r.cwd && existsSync(r.cwd) ? r.cwd : cwd,
       env: {
         ...env,
@@ -532,20 +533,17 @@ function runThen(
         RISA_JOB_EXIT: String(exitOf(r)),
         RISA_JOB_LOG: logPath(dir, r.id),
       },
-      encoding: "utf8",
       timeout: limitMs,
-      killSignal: "SIGKILL",
     });
     const after = readRecord(dir, r.id) ?? r;
-    const exit = run.status ?? after.then.exit;
-    if (run.status === 0) {
+    const exit = ran.code ?? after.then.exit;
+    if (ran.ok) {
       writeRecord(dir, { ...after, then: { ...after.then, exit } });
       return out(`job tick: ran ${r.id}'s follow-up again: done\n`);
     }
-    const why =
-      (run.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT"
-        ? `it ran past ${Math.round(limitMs / 1000)} s`
-        : (run.stderr || run.stdout || "").trim().split("\n").pop() || `exit ${run.status}`;
+    const why = ran.timedOut
+      ? `it ran past ${Math.round(limitMs / 1000)} s`
+      : (ran.err || ran.out).split("\n").pop() || `exit ${ran.code}`;
     tries += 1;
     writeRecord(dir, { ...after, then: { ...after.then, exit, tries } });
     out(`job tick: ${r.id}'s follow-up failed again (try ${tries} of ${THEN_TRIES}): ${why}\n`);

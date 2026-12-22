@@ -17,6 +17,7 @@
     "liveWait",
     "readRecord",
     "readRecords",
+    "resultOf",
     "runToExit",
     "settledOf",
     "show",
