@@ -9,7 +9,7 @@
 # the trunk, the branch prefixes, backlog_id_prefix and project_name.
 #
 # The words are Markdown: each prompt's in prompts/<name>.md beside its script, the shared
-# rules' in prompts/shared.md, filled by prompt-text.ts, whose header documents the marks
+# rules' in prompts/shared.md, filled by shared/prompt-text.ts, whose header documents the marks
 # (RISA-2659). A script works out what its prompt needs and says so through these, then
 # prints it; each changes this shell, so one called inside `$(…)` is lost to the script:
 #   fill NAME VALUE    gives {{NAME}} its value; a later fill of the same name wins
@@ -42,7 +42,7 @@ section() {
 # substitution after it is gone, for as long as the shell has any other child.
 prompt_text() {
   printf '%s\0' ${prompt_values[@]+"${prompt_values[@]}"} |
-    node "$loops_lib_dir/prompts/prompt-text.ts" "$1" "$2" ${prompt_on[@]+"${prompt_on[@]}"} ||
+    node "$loops_lib_dir/shared/prompt-text.ts" "$1" "$2" ${prompt_on[@]+"${prompt_on[@]}"} ||
     { { printf x >&5; } 2>/dev/null || true; return 1; }
 }
 print_prompt() { prompt_text prompt "$1"; }
@@ -109,7 +109,7 @@ role_file() {
 # doc.ts reads them) has its own, which replace the generic list, so the rule points
 # there instead of naming the generic ones (RISA-1324).
 fix_topics_section() {
-  if RISA_CONFIG=${config_at:-${RISA_CONFIG:-}} node "$loops_lib_dir/prompts/doc.ts" --additions-section backlog "Fix topics" >/dev/null 2>&1; then
+  if RISA_CONFIG=${config_at:-${RISA_CONFIG:-}} node "$loops_lib_dir/roles/doc.ts" --additions-section backlog "Fix topics" >/dev/null 2>&1; then
     section fix-topics-own
   fi
 }

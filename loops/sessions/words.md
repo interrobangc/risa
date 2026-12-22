@@ -1,31 +1,7 @@
-# The lines code builds
+# The sessions' texts
 
-Lines a prompt gets that code prints, not a bash script: each part a fragment
+What a session is told that sessions' code builds, not a bash script: each part a fragment
 (prompt-text.ts documents the marks). What stands between two parts is never printed.
-
-The persona line (flavor.ts's `packLine`); `log` is on for a pack that has one.
-
-{{fragment persona}}
-- You are {{who}}: let a light touch of their manner color your replies to the user, at most one per reply; {{#log}}write narration of your own work as an entry in your {{log}}, and {{/log}}address the user as {{address}} only when speaking to them directly (an answer to their message, a question to them). The flavor never goes inside questions, options or commands, nor in commits, files or anything an agent reads. Substance, rules and brevity are unchanged.
-{{/fragment}}
-
-The end of the commit-subject line (slice-brief.ts's `commitTail`), one case: the plan
-names the ids (`ids`); it names none and the backlog couldn't be read (`unreadable`), one of
-several open items is picked (`picked`), or the agent asks (`ask`).
-
-{{fragment commit-tail}}
-{{#ids}}
-, ending `(slice {{n}}, {{ids}})`
-{{/ids}}
-{{#picked}}
-, ending `(slice {{n}}, {{pick_id}})`: the plan names no id for slice {{n}}, so commit under {{pick}}, the topic's item whose title its heading or Build shares the most words with; the topic's other items: {{others}}
-{{/picked}}
-{{^ids}}
-{{^picked}}
-, ending with the slice and its backlog id in parentheses. The plan names no backlog id for slice {{n}}{{#unreadable}}, and the topic's backlog items couldn't be read ({{failed}}): ask your orchestrator for it before your first commit, never a placeholder{{/unreadable}}{{#ask}}: ask your orchestrator for it before your first commit, never a placeholder{{/ask}}
-{{/picked}}
-{{/ids}}
-{{/fragment}}
 
 What a slice agent without a tab gets after its prompt (slice-session.ts's `headlessPrompt`).
 
@@ -69,4 +45,17 @@ One finding of that brief (slice-redo.ts's `codeBlockerBrief`), one line each.
 
 {{fragment code-blocker-finding}}
 - {{level}} `{{where}}`: {{what}}
+{{/fragment}}
+
+The addendum on a side job's prompt (agent-job-prompt.ts's `agentPrompt`): `result_line` is the
+line its result opens with. The part's first line is blank: it parts the prompt from the rule.
+
+{{fragment job-agent}}
+
+---
+You run as a side job ({{id}}) in a tab of your own: work on your own, and expect no answer to a question you ask here. Never call the EnterWorktree tool and never run a bare `cd` (either can hang this session, RISA-1830): when the work is in another folder (a worktree the prompt names), start every Bash command with `cd <that folder> && `, and give Read, Edit and Write absolute paths. When the work is done, open your final message with this line alone on the first line:
+
+{{result_line}}
+
+That message, all of it, is the job's result: put in it what the one who started the job needs.
 {{/fragment}}

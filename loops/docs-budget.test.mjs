@@ -97,11 +97,11 @@ describe("docs-budget.ts as a script", () => {
   it("fails on an enforced doc over its budget, naming the test, and warns on another (RISA-3694)", () => {
     const loop = script({ "loop.md": "x".repeat(BUDGETS["loop.md"] + 1) });
     expect(loop.status).toBe(1);
-    expect(String(loop.stdout)).toContain("loops/prompts/doc.test.mjs");
+    expect(String(loop.stdout)).toContain("loops/roles/docs.test.mjs");
     expect(flagged(String(loop.stdout))).toEqual(["loops/docs/loop.md"]);
     const hub = script({ "hub.md": "x".repeat(BUDGETS["hub.md"] + 1) });
     expect(hub.status).toBe(0);
-    expect(String(hub.stdout)).not.toContain("loops/prompts/doc.test.mjs");
+    expect(String(hub.stdout)).not.toContain("loops/roles/docs.test.mjs");
     expect(flagged(String(hub.stdout))).toEqual(["loops/docs/hub.md"]);
   });
 

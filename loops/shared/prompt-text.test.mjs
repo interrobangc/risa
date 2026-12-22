@@ -3,10 +3,11 @@
 // repo, and the real prompt files' names against the scripts that switch them.
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { makeRepo } from "../sample-project/repo.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
-import { codeRead, fragmentText, marksOf, promptText } from "./prompt-text.ts";
+import { fragmentText, marksOf, promptText, wordsAt } from "./prompt-text.ts";
 
 const SHARED = `# Rules
 
@@ -28,10 +29,14 @@ const fill = (text, values = {}, on = [], shared = SHARED) =>
     { values: new Map(Object.entries(values)), on: new Set(on) },
   );
 
-describe("codeRead", () => {
-  it("loads the named file of code-read/, and a missing one fails naming its path", () => {
-    expect(marksOf(codeRead("lines")).map((m) => m.name)).toContain("headless");
-    expect(() => codeRead("no-such")).toThrow("loops/prompts/code-read/no-such.md: can't be read");
+describe("wordsAt", () => {
+  it("loads a file by its URL or path, and a missing one fails naming its path from the root", () => {
+    const words = new URL("../sessions/words.md", import.meta.url);
+    expect(marksOf(wordsAt(words)).map((m) => m.name)).toContain("headless");
+    expect(wordsAt(fileURLToPath(words))).toEqual(wordsAt(words));
+    expect(() => wordsAt(new URL("../sessions/no-such.md", import.meta.url))).toThrow(
+      "loops/sessions/no-such.md: can't be read",
+    );
   });
 });
 
@@ -214,11 +219,12 @@ describe("a faulty shared rule makes prompt.sh print nothing and exit 1, though 
 });
 
 describe("the real prompts", () => {
-  const dir = import.meta.dirname;
+  const dir = join(import.meta.dirname, "../prompts");
   const read = (/** @type {string} */ path) => readFileSync(join(dir, path), "utf8");
   const files = readdirSync(dir);
   const marks = files
-    .filter((f) => f.endsWith(".md"))
+    // commit-tail.md: slice-brief.ts's own parts, no prompt's script.
+    .filter((f) => f.endsWith(".md") && f !== "commit-tail.md")
     .flatMap((f) => marksOf({ file: f, text: read(f) }).map((m) => ({ ...m, file: f })));
 
   it("every section is switched by its literal name in a script", () => {

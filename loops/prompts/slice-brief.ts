@@ -37,7 +37,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { isMain } from "../shared/is-main.mjs";
 import { backlogIds } from "../config/config.ts";
-import { codeRead, fragmentText } from "./prompt-text.ts";
+import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 
 type Ids = { pattern: string; lookupPattern?: string; normalize?: (id: string) => string };
 type Heading = { at: number; level: number; text: string };
@@ -465,7 +465,7 @@ export function commitTail(
   sectionText = "",
 ) {
   const tail = (on: string, values: Record<string, string> = {}) =>
-    fragmentText("commit-tail", codeRead("lines"), {
+    fragmentText("commit-tail", wordsAt(new URL("./commit-tail.md", import.meta.url)), {
       values: new Map(Object.entries({ n: String(n), ...values })),
       on: new Set([on]),
     });

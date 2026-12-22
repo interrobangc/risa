@@ -37,7 +37,7 @@
 // `:231`), which go stale on hot files: `lineAnchors` finds them, and
 // `anchors` (checks/anchors.ts) warns on each.
 import { readFileSync } from "node:fs";
-import { headingsOf } from "./doc.ts";
+import { headingsOf } from "../shared/headings.ts";
 import { isMain } from "../shared/is-main.mjs";
 
 export const FIELDS = ["stack", "reads", "tests"];

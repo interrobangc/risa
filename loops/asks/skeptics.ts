@@ -74,7 +74,7 @@ import {
   storeNameOf,
   toolCmd,
 } from "../config/config.ts";
-import { DocError, roleDoc } from "../prompts/doc.ts";
+import { DocError, roleDoc } from "../roles/door.ts";
 import { type RetryOpts, withRetry } from "../store/hub-db.ts";
 import { defaultHub, thisMachine, unserved } from "../store/live-backend.ts";
 import type { Goal } from "./card-goals.ts";

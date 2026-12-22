@@ -102,7 +102,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
-import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
+import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { sliceFields } from "../prompts/slice-fields.ts";
 import { isHeadless } from "./headless.ts";
 import { sliceAccount } from "../config/account.ts";
@@ -146,7 +146,7 @@ export function headlessPrompt({
   brief?: string | null;
   n: number | string;
 }) {
-  const addendum = fragmentText("headless", codeRead("lines"), {
+  const addendum = fragmentText("headless", wordsAt(new URL("./words.md", import.meta.url)), {
     values: new Map([["marker", handoffMarker(n)]]),
     on: new Set(),
   });

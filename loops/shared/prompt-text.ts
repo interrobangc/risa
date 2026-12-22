@@ -10,8 +10,8 @@
 //   {{> name}}                the shared rule of that name, with this prompt's values and sections.
 //   {{fragment name}}…{{/fragment}}   in shared.md only: where a shared rule starts and ends.
 //                             What stands between two rules there is for its readers, never printed.
-//                             A code-read/<name>.md holds its parts the same way: code builds its
-//                             text from them, loading the file with codeRead.
+//                             An area's words.md holds its parts the same way: code builds its
+//                             text from them, loading the file with wordsAt.
 //
 // A section or fragment mark alone on its line leaves no line behind. A {{> name}} alone on its
 // line becomes the rule's text; the rule's last newline is not part of it.
@@ -29,8 +29,9 @@
 // closed or closed by another name; an unknown shared rule, or one that includes itself, even in
 // a section that is off; double braces that are none of the five; a text that can't be written whole.
 import { readFileSync, writeFileSync } from "node:fs";
+import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "../shared/is-main.mjs";
+import { isMain } from "./is-main.mjs";
 
 /** A file's name, as an error gives it, and its text. */
 export type Source = { file: string; text: string };
@@ -204,18 +205,26 @@ export const valuesOf = (input: string): Map<string, string> =>
       }),
   );
 
-/** loops/prompts/<name>.md beside this file. */
-function source(name: string): Source {
-  const file = `loops/prompts/${name}.md`;
+/** The package's root, which an error's file is named from. */
+const ROOT = fileURLToPath(new URL("../..", import.meta.url));
+
+/**
+ * The words at AT, a Markdown file beside the code that reads it (`new URL("./words.md",
+ * import.meta.url)`): a prompt, or the parts of a text code builds. A file that can't be read is
+ * a fault naming its path.
+ */
+export function wordsAt(at: string | URL): Source {
+  const path = typeof at === "string" ? at : fileURLToPath(at);
+  const file = relative(ROOT, path);
   try {
-    return { file, text: readFileSync(fileURLToPath(new URL(`./${name}.md`, import.meta.url)), "utf8") };
+    return { file, text: readFileSync(path, "utf8") };
   } catch (e) {
     throw new PromptTextError(`${file}: can't be read (${e instanceof Error ? e.message : String(e)})`);
   }
 }
 
-/** loops/prompts/code-read/<name>.md beside this file: the parts of a text code builds. */
-export const codeRead = (name: string): Source => source(`code-read/${name}`);
+/** loops/prompts/<name>.md: the command's prompts. */
+const source = (name: string): Source => wordsAt(new URL(`../prompts/${name}.md`, import.meta.url));
 
 /**
  * TEXT to standard output, whole or a fault. Never process.stdout.write: into a file with no

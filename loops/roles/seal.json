@@ -1,0 +1,6 @@
+{
+  "door": "loops/roles/door.ts",
+  "imports": ["config"],
+  "exports": ["DocError", "roleDoc", "validateDocs"],
+  "temporary": {}
+}

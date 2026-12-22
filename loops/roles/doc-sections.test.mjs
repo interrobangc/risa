@@ -1,11 +1,13 @@
 // Each generic role doc ends with a pinned heading: a project's additions continue
-// the generic doc's last section (loops/prompts/doc.ts), so a fold-in must not move it.
+// the generic doc's last section (docs.ts), so a fold-in must not move it.
 import { readdirSync, readFileSync } from "node:fs";
 import { expect, it } from "vitest";
-import { SKILLS, sectionOf } from "./doc.ts";
+import { sectionOf } from "../shared/headings.ts";
+import { SKILLS } from "./docs.ts";
 import { LAST_HEADINGS, lastHeading } from "../checks/docs-headings.ts";
 
 const docs = new URL("../docs/", import.meta.url);
+const prompts = new URL("../prompts/", import.meta.url);
 
 it("pins every generic doc", () => {
   const files = readdirSync(docs)
@@ -42,7 +44,7 @@ const refsIn = (/** @type {URL} */ dir) =>
 const refs = [
   ...refsIn(docs).map((r) => ({ ...r, from: `loops/docs/${r.from}` })),
   ...refsIn(new URL("../../docs/", import.meta.url)).map((r) => ({ ...r, from: `docs/${r.from}` })),
-  ...refsIn(new URL("./", import.meta.url)).map((r) => ({ ...r, from: `loops/prompts/${r.from}` })),
+  ...refsIn(prompts).map((r) => ({ ...r, from: `loops/prompts/${r.from}` })),
 ];
 
 it("finds section references in the generic docs and the prompts", () => {
@@ -75,14 +77,12 @@ it.each(refs)("$from: $role doc's $section section exists", ({ role, section }) 
 const HANDBOOK = { orchestrator: "orchestrator", plan: "planner", slice: "loop" };
 const promptOf = (/** @type {string} */ file) => file.replace(/\.md$/, "");
 const cites = Object.entries(HANDBOOK).flatMap(([prompt, role]) =>
-  readdirSync(new URL("./", import.meta.url))
+  readdirSync(prompts)
     .filter((f) => f.endsWith(".md") && promptOf(f) === prompt)
     .flatMap((file) =>
-      [
-        ...readFileSync(new URL(`./${file}`, import.meta.url), "utf8").matchAll(
-          /\b(?:the|your) handbook's _([^_]+)_/g,
-        ),
-      ].map((m) => ({ file, role, section: m[1] })),
+      [...readFileSync(new URL(file, prompts), "utf8").matchAll(/\b(?:the|your) handbook's _([^_]+)_/g)].map(
+        (m) => ({ file, role, section: m[1] }),
+      ),
     ),
 );
 
@@ -140,7 +140,7 @@ const wholes = [
   ...wholeIn(docs, "loops/docs/", () => true),
   ...wholeIn(new URL("../../docs/", import.meta.url), "docs/", (f) => generic.has(f)),
   ...wholeIn(
-    new URL("./", import.meta.url),
+    prompts,
     "loops/prompts/",
     () => true,
     (name) => OWN_ROLE[/** @type {keyof typeof OWN_ROLE} */ (name)],
