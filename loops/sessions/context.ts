@@ -2,7 +2,7 @@
 // past its soft and hard limits.
 //
 // session.sh gives `prd`, `plan`, `backlog` and inbox sessions their settings file and a side
-// agent its hooks (session-settings.ts; claude --settings;
+// agent its hooks (launch-facts.ts; claude --settings;
 // sessionSettings), hooks that run `context.ts hook`
 // on PreToolUse, PostToolUse, PostToolUseFailure, SubagentStop, Stop,
 // UserPromptSubmit and Notification. Every event
