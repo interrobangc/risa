@@ -9,7 +9,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { runBacklog } from "../../backlog/door.ts";
 import { loadConfigOrExit } from "../config/config.ts";
-import { storeTopics } from "../planning/plan-home.ts";
+import { PLAN_KINDS, storeTopics } from "../planning/plan-home.ts";
 import type { WordRun } from "../../backlog/door.ts";
 
 const USAGE = `
@@ -92,17 +92,16 @@ function print(r: { code: number; lines: string[]; text?: string | null }): void
 }
 
 const PLANS = ["pull", "save", "status", "show"];
-const SHOW_KINDS = ["prd", "plan", "history"];
-const TOPIC = /^[a-z0-9][a-z0-9-]*$/;
+const SHOW_KINDS: readonly string[] = PLAN_KINDS;
 
 /**
  * `plans show`'s kind: one that isn't a plan's is a usage error, and a plan's kind where the topic
  * goes, with a topic-shaped kind, says the two look swapped.
  */
-function checkKind(topic: string, kind: string | undefined): void {
+function checkKind({ isTopic }: WordRun, topic: string, kind: string | undefined): void {
   if (SHOW_KINDS.includes(kind ?? "")) return;
   const shape = `show <topic> <${SHOW_KINDS.join("|")}>`;
-  if (SHOW_KINDS.includes(topic) && TOPIC.test(kind ?? ""))
+  if (SHOW_KINDS.includes(topic) && isTopic(kind))
     throw new Refused(
       `plans ${shape}: "${topic} ${kind}" looks swapped (try plans show ${kind} ${topic})`,
       2,
@@ -123,8 +122,8 @@ async function plans(w: WordRun): Promise<void> {
     process.exitCode = 2;
     return;
   }
-  if (sub === "show") checkKind(topic, kind);
-  if (!TOPIC.test(topic)) throw new Refused(`"${topic}" isn't a topic (lowercase letters, digits, -)`);
+  if (sub === "show") checkKind(w, topic, kind);
+  w.checkTopic(topic);
   const copy = await import("../planning/plan-copy.ts");
   const dir = dirOf(w);
   if (sub === "show") {

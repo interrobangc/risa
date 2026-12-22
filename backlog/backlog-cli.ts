@@ -38,6 +38,9 @@ export interface WordRun {
   opts: Opts;
   /** Its own usage lines. */
   usage: string[];
+  /** Whether a word is shaped as a topic, and the refusal of one that isn't. */
+  isTopic: (topic: string | undefined) => boolean;
+  checkTopic: (topic: string) => void;
 }
 
 /** What the command's caller hands in. */
@@ -206,7 +209,8 @@ async function main(run: BacklogRun, argv: string[], loaded: QueueLoaded, given:
   // On the hub every other command files the queue first.
   if (run.queueing && !SIX.has(cmd)) (await import("./backlog-filing-queue.ts")).fileWaiting(run, loaded);
   const word = given.words && Object.hasOwn(given.words, cmd) ? given.words[cmd] : undefined;
-  if (word)
+  if (word) {
+    const { isTopic, checkTopic } = await import("./registry.ts");
     return word({
       config,
       here: run.here,
@@ -214,7 +218,10 @@ async function main(run: BacklogRun, argv: string[], loaded: QueueLoaded, given:
       pos,
       opts,
       usage: usageLines(cmd, given.usage),
+      isTopic,
+      checkTopic,
     });
+  }
   switch (cmd) {
     case "list":
       return (await import("./backlog-read.ts")).list(run, opts);
