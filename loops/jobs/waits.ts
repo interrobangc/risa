@@ -6,8 +6,9 @@
 //   job.ts poll [--cwd <dir>] -- <cmd…>
 //       the wait's own command: checks every POLL_MS (RISA_WATCH_POLL_MS in tests), prints
 //       `wait met: <result>` once met, in the wait's log for its follow-up to read, and exits 0. A check
-//       still running after CHECK_LIMIT_MS is ended with its process group, and not met. What a check
-//       says on stderr, or why it couldn't start, is logged when it changes, `check: ` before each line
+//       still running after CHECK_LIMIT_MS is ended with its process group, and not met; one that has
+//       exited is read at once, whatever it left running. What a check says on stderr, or why it
+//       couldn't start or was ended, is logged when it changes, `check: ` before each line
 //
 // The record's `watch` holds the condition in the caller's words, and jobs' own stamps. A wait
 // comes back however often its runner is lost. It ends `stopped` only through `stopWait`, which
@@ -40,6 +41,8 @@ const ENTRY = fileURLToPath(new URL("./job.ts", import.meta.url));
 const POLL_MS = 60_000;
 /** How long one check may run. */
 const CHECK_LIMIT_MS = 5 * 60_000;
+/** How long an exited check's output is read on, when something it left running holds it open. */
+const DRAIN_MS = 500;
 /** The output of a check that is kept: its tail, this many characters. */
 const OUT_CAP = 65_536;
 /** How many lines of a check's stderr are logged: a crash's message is some way above its last one. */
@@ -118,7 +121,8 @@ export function startWait({ check, ...wait }: NewWait, { env, cwd }: Place): str
  * One run of CMD in a process group of its own: its last line of output (`exit 0` with none) when it
  * exits 0, else null. LIMITMS, or calling what RUNNING is given, ends the group. A CWD that is gone
  * (a removed worktree) runs it here instead. SAID is given its stderr's last lines, or why it
- * couldn't start.
+ * couldn't start or was ended at the limit. It is over once CMD itself has exited: a process it
+ * left running may hold its output open for good (RISA-4794).
  */
 const passed = (
   cmd: string[],
@@ -141,6 +145,8 @@ const passed = (
       over = true;
       clearTimeout(timer);
       running(() => {});
+      child.stdout.destroy();
+      child.stderr.destroy();
       const lines = err.trim().split("\n").slice(-ERR_LINES);
       if (lines[0]) said(lines.map((l) => `check: ${l}\n`).join(""));
       resolve(result);
@@ -149,7 +155,10 @@ const passed = (
       if (child.pid) kill(-child.pid, "SIGKILL");
       done(null);
     };
-    const timer = setTimeout(end, limitMs);
+    const timer = setTimeout(() => {
+      err += `\nended: it still ran after ${limitMs / 1000} s`;
+      end();
+    }, limitMs);
     running(end);
     child.stdout.on("data", (d: Uint8Array) => {
       out = (out + d).slice(-OUT_CAP);
@@ -161,9 +170,13 @@ const passed = (
       err = e.message;
       done(null);
     });
-    child.on("close", (code: number | null) => {
-      const lines = out.split("\n").filter((l) => l.trim());
-      done(code === 0 ? (lines.at(-1) ?? "exit 0") : null);
+    child.on("exit", (code: number | null) => {
+      const read = () => {
+        const lines = out.split("\n").filter((l) => l.trim());
+        done(code === 0 ? (lines.at(-1) ?? "exit 0") : null);
+      };
+      child.on("close", read);
+      setTimeout(read, DRAIN_MS);
     });
   });
 

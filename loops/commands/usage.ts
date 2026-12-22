@@ -330,9 +330,9 @@ export function usage(n: Names): string {
                               key gives it, winning over --model) in a tab with Remote Control, under a runner; prints the
                               id: its final message reaches the log (job wait <id>). The machine config's
                               headless ignores side
-    job tick [--drain <state>] [--codex-drain <state>] [--dry-run]   re-arm a waiting job whose runner is gone
+    job tick [--dry-run]   re-arm a waiting job whose runner is gone
                               and a lost --rearm one, report a lost one; a line an action (the dispatcher runs it
-                              each tick); an agent job whose role is on Codex is held by --codex-drain, any other by --drain
+                              each tick)
 
   Asks (questions and reports for the dev keeper, in the main checkout's .loops/.asks)
     ask --topic <t> --question <text> --evidence <file> [--option <a>]… [--recommend <a|n> --defaults|--waits]

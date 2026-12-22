@@ -2,7 +2,7 @@
 // the same to a shell. runner.ts runs the command.
 //
 // `onLost`, a command the caller hands in, cleans up what a job leaves when its runner can't: run
-// here when a stopped job was lost, or was killed past the grace.
+// here when a stopped job was lost, or was killed past the grace, and by the tick for a lost one.
 import { spawnSync } from "node:child_process";
 import { closeSync, existsSync, fstatSync, openSync, readSync } from "node:fs";
 import { callerIdName, callerOwner, checkoutOf, headCommit } from "../shared/checkout.ts";
@@ -49,7 +49,7 @@ export function rerunWords(record: { cmd?: string[]; shown?: string[] }) {
   return words ? `rerun it (risa job run -- ${words})` : "rerun it";
 }
 
-/** What a caller may hand in; CMD and ONLOST may be made from the new job's id. */
+/** What a caller may hand in; CMD, ONLOST and DATA may be made from the new job's id. */
 export type NewJob = {
   cmd: string[] | ((id: string) => string[]);
   label?: string;
@@ -65,7 +65,7 @@ export type NewJob = {
   kind?: string;
   about?: string;
   shown?: string[];
-  data?: Record<string, unknown>;
+  data?: Record<string, unknown> | ((id: string) => Record<string, unknown>);
 };
 
 /**
@@ -77,7 +77,7 @@ export function startJob(job: NewJob, { env, cwd }: Place): { id: string; attach
   const { then = "", at = null, rearm = false, shown } = job;
   const dir = jobsDir(env, cwd);
   const id = newId(callerIdName(env, cwd), new Date());
-  const made = (v: string[] | ((id: string) => string[])) => (typeof v === "function" ? v(id) : v);
+  const made = <T extends object>(v: T | ((id: string) => T)): T => (typeof v === "function" ? v(id) : v);
   const cmd = made(job.cmd);
   const owner = callerOwner(env, cwd);
   const checkout = checkoutOf(cwd);
@@ -88,7 +88,8 @@ export function startJob(job: NewJob, { env, cwd }: Place): { id: string; attach
       .find((r: JobRecord) => jobState(r, runnerAlive(r)) === "running");
     if (twin) return { id: twin.id, attached: true };
   }
-  const { kind, about, data } = job;
+  const { kind, about } = job;
+  const data = job.data && made(job.data);
   const label = job.label || (shown ?? cmd).join(" ").slice(0, 60);
   const onLost = job.onLost && made(job.onLost);
   const now = new Date();
@@ -118,29 +119,37 @@ export function startJob(job: NewJob, { env, cwd }: Place): { id: string; attach
 }
 
 /**
- * Runs RECORD's `onLost` in its folder (else here), its id, log and jobs folder in the
- * environment, again while it exits CLEAN_AGAIN, a second apart, for CLEAN_LIMIT_MS in all;
- * the lines it printed, with one saying so when it didn't finish. None with nothing to run.
+ * One run of RECORD's `onLost` in its folder (else here), its id, log and jobs folder in the
+ * environment, for LIMITMS at most: the lines it printed, with one saying so when it failed, and
+ * whether it asks to be run AGAIN. Nothing to run is done, with no line.
  */
-function cleanUp(dir: string, record: JobRecord, env: Place["env"]): string[] {
+export function cleanOnce(dir: string, record: JobRecord, env: Place["env"], limitMs = CLEAN_LIMIT_MS) {
   const [file, ...args] = record.onLost ?? [];
-  if (!file) return [];
-  const cwd = existsSync(record.cwd) ? record.cwd : process.cwd();
+  if (!file) return { lines: [], again: false };
+  const r = spawnSync(file, args, {
+    cwd: existsSync(record.cwd) ? record.cwd : process.cwd(),
+    env: { ...env, RISA_JOBS_DIR: dir, RISA_JOB_ID: record.id, RISA_JOB_LOG: logPath(dir, record.id) },
+    encoding: "utf8",
+    timeout: limitMs,
+  });
+  const lines = `${r.stdout ?? ""}${r.stderr ?? ""}`.split("\n").filter((l) => l.trim());
+  const again = r.status === CLEAN_AGAIN;
+  if (r.status !== 0 && !again) {
+    const how = r.error?.message ?? (r.status === null ? `ended by ${r.signal}` : `exit ${r.status}`);
+    lines.push(`its clean-up didn't finish (${how})`);
+  }
+  return { lines, again };
+}
+
+/** `cleanOnce` again while it asks for it, a second apart, for CLEAN_LIMIT_MS in all; every line. */
+function cleanUp(dir: string, record: JobRecord, env: Place["env"]): string[] {
   const lines: string[] = [];
   const until = Date.now() + CLEAN_LIMIT_MS;
   for (;;) {
-    const r = spawnSync(file, args, {
-      cwd,
-      env: { ...env, RISA_JOBS_DIR: dir, RISA_JOB_ID: record.id, RISA_JOB_LOG: logPath(dir, record.id) },
-      encoding: "utf8",
-      timeout: Math.max(1000, until - Date.now()),
-    });
-    lines.push(...`${r.stdout ?? ""}${r.stderr ?? ""}`.split("\n").filter((l) => l.trim()));
-    if (r.status === 0) return lines;
-    if (r.status !== CLEAN_AGAIN || Date.now() + 1000 >= until) {
-      const how = r.error?.message ?? (r.status === null ? `ended by ${r.signal}` : `exit ${r.status}`);
-      return [...lines, `its clean-up didn't finish (${how})`];
-    }
+    const ran = cleanOnce(dir, record, env, Math.max(1000, until - Date.now()));
+    lines.push(...ran.lines);
+    if (!ran.again) return lines;
+    if (Date.now() + 1000 >= until) return [...lines, `its clean-up didn't finish (exit ${CLEAN_AGAIN})`];
     sleep(1000);
   }
 }

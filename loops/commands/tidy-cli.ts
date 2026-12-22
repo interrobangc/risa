@@ -92,9 +92,8 @@ import type { Finding, TidyBranch, TidyLoose, TidyRelease, TidyReleases } from "
 import { factList, runHook } from "../config/hooks.ts";
 import { branchKinds, configIn, loadConfig, planningStore, toolCmd } from "../config/config.ts";
 import { gh as hostGh } from "../config/host.ts";
-import { ageOf, jobsDir, runnerAlive } from "../jobs/door.ts";
+import { ageOf, groupLive, jobsDir, runnerAlive } from "../jobs/door.ts";
 import { oldJobFiles } from "../dispatch/job-tick.ts";
-import { workAlive } from "../dispatch/job-agent.ts";
 import { clearSentAsks, clearableAsks } from "../asks/asks-import.ts";
 import { binLink, machineRepos, releasesDir } from "../landing/link-check.ts";
 import { loadMachineConfig } from "../config/machine.ts";
@@ -255,7 +254,7 @@ export function collectOldJobs(main: string, env: Record<string, string | undefi
   } catch {
     return [];
   }
-  return oldJobFiles(dir, env, main, now, { alive: runnerAlive, groupAlive: workAlive(env, main) }).map(
+  return oldJobFiles(dir, env, main, now, { alive: runnerAlive, groupAlive: (r) => groupLive(r.pid) }).map(
     (j) => ({
       id: j.id,
       state: j.state,

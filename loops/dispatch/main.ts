@@ -120,10 +120,10 @@
 // (a landing first finishes), marked stalled `swap`, and the resume reopens it at once on
 // the current account; backlog, inbox and hand-opened ones get one report per swap.
 //
-// Then, after the drain's actions, the job tick (job-tick.ts, RISA-1202): `node job.ts tick
-// --drain <the drain's state>` in the main checkout (--dry-run on a dry tick), paused or not:
-// a waiting job whose runner is gone and a lost `--rearm` one are re-armed (an agent job not
-// while draining or limited), another lost one reported once. Each line it prints is logged
+// Then, after the drain's actions, the job tick (job-tick.ts, RISA-1202): `node job.ts tick`
+// in the main checkout (--dry-run on a dry tick), paused or not:
+// a waiting job whose runner is gone and a lost `--rearm` one are re-armed,
+// another lost one reported once. Each line it prints is logged
 // as `jobs: <line>`; a failure is one line, and the tick carries on.
 //
 // Right after it, the lander tick (fix-lander): `node dispatch/lander.ts tick --drain <state>` of this

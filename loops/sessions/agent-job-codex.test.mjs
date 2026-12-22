@@ -1,5 +1,5 @@
 // An agent job whose role the machine config puts on Codex: the tab's line, then
-// `job-agent.ts codex-run` against a fake `codex` first on PATH (no real Codex, no tab), and
+// `agent-job-result.ts codex-run` against a fake `codex` first on PATH (no real Codex, no tab), and
 // a stub claude (bg-claude-stub.ts) for the Claude start (no real claude).
 import {
   chmodSync,
@@ -16,12 +16,13 @@ import { describe, expect, it, vi } from "vitest";
 import { bgCalls, bgClaudeStub } from "../test-support/bg-claude-stub.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runGroup, runShort, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { isFailedResult, isResult, parseAgentArgs, resultPath, sessionStart } from "./job-agent.ts";
-import * as reviewSeam from "./lander-review.ts";
+import * as reviewSeam from "../dispatch/lander-review.ts";
+import { parseAgentArgs, sessionStart } from "./agent-job.ts";
+import { isFailedResult, isResult, resultPath } from "./agent-job-result.ts";
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
-const SCRIPT = fileURLToPath(new URL("./job-agent.ts", import.meta.url));
+const SCRIPT = fileURLToPath(new URL("./agent-job-result.ts", import.meta.url));
 const JOB = fileURLToPath(new URL("../commands/job-front.ts", import.meta.url));
 const CODEX = { cli: "codex", model: "gpt-test" };
 const ID = "j-1";
@@ -75,7 +76,7 @@ describe("sessionStart by role", () => {
   });
 
   it("runs codex-run in session.sh's plain mode for the role on Codex, and for that role only", () => {
-    const plain = ["--plain", "--", "node", "/t/loops/dispatch/job-agent.ts", "codex-run", "j-1"];
+    const plain = ["--plain", "--", "node", "/t/loops/sessions/agent-job-result.ts", "codex-run", "j-1"];
     const machine = { repos: [], agents: { review: CODEX } };
     const card = roleOf(["--planner", "card"]);
     const review = sessionStart({ ...o, role: roleOf(["--role", "review"]), machine });
@@ -107,23 +108,19 @@ describe("--role", () => {
 describe("codex-run", () => {
   /** A job record, its machine config and the fake codex; `run` is the step's command line. */
   const setup = (/** @type {Record<string, string>} */ fake) => {
-    const root = realpathSync(testTempDir("job-agent-codex-"));
+    const root = realpathSync(testTempDir("agent-job-codex-"));
     const [bin, jobs, cwd] = ["bin", "jobs", "work"].map((d) => join(root, d));
     for (const d of [bin, jobs, cwd]) mkdirSync(d);
     writeFileSync(join(bin, "codex"), FAKE);
     chmodSync(join(bin, "codex"), 0o755);
     const machine = join(root, "machine.json");
     writeFileSync(machine, JSON.stringify({ repos: [], agents: { review: CODEX, planner: CODEX } }));
-    const job = {
-      id: ID,
-      kind: "agent",
-      session: "side-j-1",
-      prompt: "Read the slice.",
-      role: "review",
-      cwd,
-    };
-    const record = (/** @type {Record<string, string>} */ extra = {}) =>
-      writeFileSync(join(jobs, `${ID}.json`), JSON.stringify({ ...job, ...extra }));
+    const data = { session: "side-j-1", prompt: "Read the slice.", model: "sonnet", configDir: null };
+    const record = ({ role = "review", at = cwd } = {}) =>
+      writeFileSync(
+        join(jobs, `${ID}.json`),
+        JSON.stringify({ id: ID, kind: "agent", cwd: at, data: { ...data, role } }),
+      );
     record();
     const env = {
       ...process.env,
@@ -173,7 +170,7 @@ describe("codex-run", () => {
     const s = setup({ FAKE_LAST: `Job result: ${ID}` });
     const { main, tree } = repo(s.root);
     const added = (/** @type {string} */ role, /** @type {string} */ cwd) => {
-      s.record({ role, cwd });
+      s.record({ role, at: cwd });
       // Run from elsewhere: the folders come from the job's cwd.
       expect(run(s).status).toBe(0);
       return s.args().filter((_, i, all) => all[i - 1] === "--add-dir");

@@ -156,19 +156,18 @@ const EXIT_LOOK_MS = 250;
  * look, as `runnerRead` does) when the runner hasn't written its start, or as soon as it has
  * exited. A refused runner never runs the command (RISA-4649): the refusal is written
  * under the start's claim, then that runner is killed. A runner that wrote its start by
- * the limit, or holds the claim to write it, has started. ENTRY is the file run with
- * `supervise <id>`: jobs' own, or an older caller's of the same name (Part 5 of RISA-4773 ends it).
+ * the limit, or holds the claim to write it, has started.
  */
 export function spawnRunner(
   dir: string,
   id: string,
   env: Env,
   cwd: string,
-  { entry = ENTRY, limit }: { entry?: string; limit?: () => number } = {},
+  { limit }: { limit?: () => number } = {},
 ) {
   const seconds = startGrace(env, cwd);
   const allowed = limit ?? (() => startLimit(readLoad(), seconds));
-  const runner = spawn(process.execPath, [entry, "supervise", id], {
+  const runner = spawn(process.execPath, [ENTRY, "supervise", id], {
     cwd,
     detached: true,
     stdio: "ignore",

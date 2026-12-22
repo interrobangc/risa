@@ -1279,7 +1279,7 @@ export const JOB_RESULT_HOOK = Object.freeze({
   hooks: [
     {
       type: "command",
-      command: `node ${JSON.stringify(join(HERE, "../dispatch/job-agent.ts"))} stop-hook 2>/dev/null || true`,
+      command: `node ${JSON.stringify(join(HERE, "../sessions/agent-job-result.ts"))} stop-hook 2>/dev/null || true`,
       timeout: 10,
     },
   ],

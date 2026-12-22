@@ -176,8 +176,21 @@ describe("poll", () => {
     const out = vi.fn();
     await poll({ cmd }, { intervalMs: 1, limitMs: scaledWait(500), out });
     expect(runs()).toBe(2);
+    expect(out).toHaveBeenCalledWith(expect.stringMatching(/^check: ended: it still ran after [\d.]+ s\n$/));
     expect(out).toHaveBeenCalledWith("wait met: exit 0\n");
     await until(() => !alive(Number(readFileSync(pid, "utf8"))));
+  });
+
+  it("is met once its command exits, whatever that left running with its stderr (RISA-4794)", async () => {
+    const pidFile = join(root, "left");
+    const cmd = ["bash", "-c", `sleep 60 >/dev/null & echo $! > "${pidFile}"; echo yes`];
+    const limitMs = scaledWait(20_000);
+    const from = Date.now();
+    const out = vi.fn();
+    await poll({ cmd }, { intervalMs: 1, limitMs, out });
+    expect(Date.now() - from).toBeLessThan(limitMs);
+    expect(out.mock.calls).toEqual([["wait met: yes\n"]]);
+    process.kill(Number(readFileSync(pidFile, "utf8")), "SIGKILL");
   });
 
   it("logs what a check says on stderr, or why it couldn't start, once until it changes", async () => {

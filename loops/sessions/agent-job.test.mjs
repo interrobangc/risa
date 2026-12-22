@@ -22,18 +22,10 @@ import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { alive, removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { agentPrompt } from "./job-agent-prompt.ts";
-import {
-  CLEAN_END_WAIT,
-  isResult,
-  parseAgentArgs,
-  resultPath,
-  runsLauncher,
-  stopHook,
-  sessionStart,
-  outsideName,
-  OUTSIDE_NAME_MAX,
-} from "./job-agent.ts";
+import { agentPrompt } from "./agent-job-prompt.ts";
+import { isResult, resultPath, stopHook } from "./agent-job-result.ts";
+import { parseAgentArgs, sessionStart, outsideName, OUTSIDE_NAME_MAX } from "./agent-job.ts";
+import { CLEAN_END_WAIT, runsLauncher } from "./side-session.ts";
 import { readRecords } from "../jobs/door.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 
@@ -45,7 +37,8 @@ const HERE = new URL(".", import.meta.url).pathname;
 const SCRIPTS = {
   roots: [
     "loops/commands/job-front.ts",
-    "loops/dispatch/job-agent-prompt.ts",
+    "loops/sessions/agent-job-result.ts",
+    "loops/asks/ask.ts",
     "loops/sessions/headless.ts",
     "loops/sessions/session-names.ts",
     "loops/config/account.ts",
@@ -252,7 +245,7 @@ describe.concurrent("risa job agent", () => {
   let n = 0;
 
   beforeAll(() => {
-    root = realpathSync(tempDir("job-agent-test-"));
+    root = realpathSync(tempDir("agent-job-test-"));
     tool = join(root, "tool");
     project = join(root, "project");
     fakeTool = join(root, "fake-tool");
@@ -434,6 +427,7 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
   /** Job ID's result left in case C, whole (as the Stop hook writes it): its runner polls for it. */
   const leaveResult = (/** @type {ReturnType<typeof setup>} */ c, /** @type {string} */ id) => {
     const file = resultPath(c.jobs, id);
+    mkdirSync(join(file, ".."), { recursive: true });
     writeFileSync(
       `${file}.tmp`,
       JSON.stringify({ at: "2026-01-02T03:04:05Z", text: `Job result: ${id}\nok` }),
@@ -485,10 +479,7 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
     expect(c.job(id)).toMatchObject({
       kind: "agent",
       label: "count",
-      session: `side-${id}`,
-      model: "sonnet",
-      configDir: null,
-      prompt: "Count the fixtures.",
+      data: { session: `side-${id}`, model: "sonnet", configDir: null, prompt: "Count the fixtures." },
     });
     const rec = c.session(id);
     // The record (found by side-<id>) keeps the label as given; the outside sees the label (RISA-2206).
@@ -509,7 +500,7 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
     expect(arg("--remote-control")).toBe("count (project)");
     // Its settings carry the job's result writer as a Stop hook.
     const settings = JSON.parse(readFileSync(arg("--settings"), "utf8"));
-    expect(JSON.stringify(settings)).toContain('job-agent.ts\\" stop-hook');
+    expect(JSON.stringify(settings)).toContain('agent-job-result.ts\\" stop-hook');
     // And the usage readers (the status line, the StopFailure hook) and the context watch.
     expect(settings.statusLine.command).toContain("cost/usage.mjs");
     expect(settings.worktree).toEqual({ bgIsolation: "none" });
@@ -599,7 +590,7 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
       { CLAUDE_CONFIG_DIR: folder },
     );
     const id = await c.startAgent();
-    expect(c.job(id).configDir).toBe(folder);
+    expect(c.job(id).data.configDir).toBe(folder);
     expect(c.calls().find((x) => x.job === id).dir).toBe(folder);
     expect((await c.cli(["stop", id])).status).toBe(0);
   });
@@ -830,7 +821,7 @@ sleep 1; echo "opener: failing"; exit 1`,
   }) => {
     const c = fakeCase(
       onTestFinished,
-      `printf '{"text":"Job result: %s\\\\nJob failed: no such CLI"}' "$RISA_JOB_ID" > "$RISA_JOBS_DIR/$RISA_JOB_ID.result.json"; echo "opener: ended"; exit 66`,
+      `printf '{"text":"Job result: %s\\\\nJob failed: no such CLI"}' "$RISA_JOB_ID" > "$RISA_JOBS_DIR/$RISA_JOB_ID.d/result.json"; echo "opener: ended"; exit 66`,
     );
     const id = await startFake(c);
     await stateIs(c, id, "failed");
@@ -848,29 +839,39 @@ sleep 1; echo "opener: failing"; exit 1`,
     await until(() => !alive(pid));
   });
 
-  it("stopLostAgent stops a lost job's running side session and says what it stopped", async ({
+  it("its runner and its command killed: the session lives until the next tick, which stops it and reports it once", async ({
     onTestFinished,
   }) => {
     const c = setup(onTestFinished);
+    const asks = join(c.jobs, "..", "asks");
+    c.env.RISA_ASKS_DIR = asks;
     const id = await c.startAgent();
     const pid = c.session(id).pid;
-    process.kill(c.job(id).runnerPid, "SIGKILL");
+    const { run } = JSON.parse(readFileSync(join(c.jobs, `${id}.d`, "pids.json"), "utf8"));
+    const { runnerPid, pid: group } = c.job(id);
+    kill(runnerPid);
+    kill(-group);
+    await until(() => ![runnerPid, run].some(alive));
+    expect(alive(pid)).toBe(true);
+    const t = await c.cli(["tick"]);
+    expect(t.out).toMatch(new RegExp(`^job tick: reported ${id}: lost: its runner is gone; `));
+    await until(() => !alive(pid));
+    const filed = readdirSync(asks, { recursive: true }).filter((f) => String(f).endsWith(".json"));
+    expect(filed).toHaveLength(1);
+    expect((await c.cli(["tick"])).out).toBe("");
+  });
+
+  it("its runner killed alone: stop ends the command, which ends the session", async ({ onTestFinished }) => {
+    const c = setup(onTestFinished);
+    const id = await c.startAgent();
+    const pid = c.session(id).pid;
+    const { run } = JSON.parse(readFileSync(join(c.jobs, `${id}.d`, "pids.json"), "utf8"));
+    kill(c.job(id).runnerPid);
     await until(() => !alive(c.job(id).runnerPid));
-    // In a process of its own: the daemon's rows come from its environment's claude (the stub).
-    const ran = await runAsync(
-      "node",
-      [
-        "--input-type=module",
-        "-e",
-        `import { stopLostAgent } from ${JSON.stringify(join(tool, "loops/dispatch/job-agent.ts"))};
-console.log(JSON.stringify(stopLostAgent(JSON.parse(process.env.LOST_JOB), process.env)));`,
-      ],
-      { cwd: project, env: { ...c.env, LOST_JOB: JSON.stringify(c.job(id)) }, onFinished: onTestFinished },
-    );
-    expect(ran.status, ran.stderr).toBe(0);
-    const r = JSON.parse(ran.stdout);
-    expect(r.openerGone).toBe(true);
-    expect(r.stopped.length).toBeGreaterThan(0);
+    const r = await c.cli(["stop", id]);
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).toContain(`stopped side-${id}'s job (pid ${run})`);
+    expect(alive(run)).toBe(false);
     await until(() => !alive(pid));
   });
 });

@@ -125,7 +125,7 @@ unset CDPATH
 bin=$(cd "$(dirname "$0")/.." && pwd)
 # Run from a node_modules install (RISA-2303), the hook block bin/risa has: every node
 # this script starts, and their children, preloads the hook that strips Risa's own .ts
-# modules (loops/commands/ts-hook.mjs). A session opened in a tab (job-agent's tab line,
+# modules (loops/commands/ts-hook.mjs). A session opened in a tab (agent-job.ts's tab line,
 # open-session.sh) starts from the terminal's environment, not bin/risa's, and its
 # standing sweep starts cost/cost.ts, which reaches the cost folder's TypeScript (RISA-2705).
 # Once per environment, so a start through bin/risa adds no second copy.

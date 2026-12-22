@@ -2,17 +2,15 @@
 // again what a reboot (or a crash) left without a runner. `jobs/record.ts` owns the records;
 // this module reads and writes them through its reader and writer.
 //
-//   job.ts tick [--drain <state>] [--codex-drain <state>] [--dry-run]
+//   job.ts tick [--dry-run]
 //       one line an action: re-arms a `waiting` job whose runner is gone (it ran
 //       nothing, so always), and a `lost` one started with `--rearm`, once, only when
 //       its command's process group is dead (a crashed runner can leave the command
-//       running); never a waiting `agent` job while DRAIN is `draining` or `limited`. Reports
+//       running). Reports
 //       any other `lost` job once (`risa ask --topic jobs --report`), kept as
-//       `reported`. A lost `agent` job (it takes no --rearm) is `stop-lost` instead
-//       (RISA-2178): job-agent.ts `stopLostAgent` stops its still-waiting opener, then its
-//       side session (a live record, a claim's wrapper or a run launcher); once the
-//       opener group is gone it is reported as `report` does (`stopped <id>: … (<what>)`,
-//       or `reported <id>: … isn't running`), else left for the next tick. A re-arm appends `--- re-armed: <why>` to the log, sets `rearmed`
+//       `reported`, its caller's own clean-up (`onLost`) run first: what that did is in the
+//       report, and while it asks to be run again (exit 75) the job is left for the next
+//       tick (RISA-2178). A re-arm appends `--- re-armed: <why>` to the log, sets `rearmed`
 //       on a lost one, stamps `rearmedAt` (ISO), and spawns the runner as `start` does. --dry-run prints the
 //       lines and acts on nothing. The dispatcher runs it once a tick in each project.
 //       A wait (a record with `watch`, jobs/waits.ts) is re-armed whenever its runner
@@ -65,6 +63,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   JobRefusal,
+  cleanOnce,
   comesBack,
   exitOf,
   groupLive,
@@ -86,7 +85,6 @@ import {
 import { lostNext } from "./job.ts";
 import { run } from "./run.ts";
 import { mainCheckout } from "../shared/checkout.ts";
-import { agentOnCodex, lastMessagePath, stopLostAgent, workAlive } from "./job-agent.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -94,9 +92,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 export const SIGNALS_SINCE = ".signals-since";
 /** How many of a job's last log lines a signal's evidence carries. */
 const EVIDENCE_LINES = 5;
-const TICK_USAGE = "usage: risa job tick [--drain <state>] [--codex-drain <state>] [--dry-run]";
-/** The drain states under which no `agent` job is re-armed. */
-const HELD = ["draining", "limited"];
+const TICK_USAGE = "usage: risa job tick [--dry-run]";
 /** The states a job has ended in. */
 export const ENDED = ["done", "failed", "stopped", "lost"];
 /**
@@ -159,8 +155,7 @@ export const jobKey = (
 /**
  * What the tick does, one action a job: `rearm` a waiting job whose runner is gone; a
  * lost (running, runner gone) `rearm` job not yet re-armed whose command's group is
- * dead; `stop-lost` a lost `agent` job not yet reported (whether or not its side session
- * reads live: a start claim doesn't); `report` any other lost job not yet reported; each
+ * dead; `report` any other lost job not yet reported, its `onLost` run first; each
  * with `signal` set unless it was last
  * started (its `rearmedAt`, else `started`) before BOOTAT; `signal` a failed job not yet reported that couldn't start (exit 127) or
  * died on a signal, ended after SINCE (the cut-off; none when null). A lost wait (`watch`)
@@ -173,25 +168,17 @@ export function tickActions(
   {
     alive,
     groupAlive,
-    drain,
-    codexDrain,
-    onCodex = () => false,
     since = null,
     bootAt = null,
   }: {
     now: number;
     alive: (r: any) => boolean;
     groupAlive: (r: any) => boolean;
-    drain?: string;
-    /** Codex's drain state: holds an agent job whose role is on Codex (ONCODEX), in place of DRAIN. */
-    codexDrain?: string;
-    onCodex?: (r: any) => boolean;
     since?: number | null;
     bootAt?: number | null;
   },
 ): TickAction[] {
   const actions: TickAction[] = [];
-  const held = (r: any) => r.kind === "agent" && HELD.includes((onCodex(r) ? codexDrain : drain) ?? "");
   for (const r of records) {
     if (r.state === "failed") {
       const why = failedWhy(r);
@@ -209,8 +196,7 @@ export function tickActions(
       continue;
     }
     if (r.state === "waiting") {
-      if (comesBack(r) && !held(r))
-        actions.push({ type: "rearm", id: r.id, why: "its runner was gone while it waited" });
+      if (comesBack(r)) actions.push({ type: "rearm", id: r.id, why: "its runner was gone while it waited" });
       continue;
     }
     const groupLive = groupAlive(r);
@@ -227,27 +213,18 @@ export function tickActions(
     }
     const started = Date.parse(r.rearmedAt ?? r.started ?? "");
     const rebooted = bootAt !== null && Number.isFinite(started) && started < bootAt;
-    if (r.kind === "agent") {
-      // Its side session may run, or be starting (a claim workAlive can't see): stop it.
-      if (!r.reported)
-        actions.push({
-          type: "stop-lost",
-          id: r.id,
-          why: `its runner is gone; its side session ${r.session ?? "(none named)"}${groupLive ? " runs" : " may be starting"}`,
-          ...(rebooted ? {} : { signal: "lost" }),
-        });
-      continue;
-    }
     if (comesBack(r) && !groupLive) {
       actions.push({ type: "rearm", id: r.id, why: "lost (its runner and command were gone)" });
       continue;
     }
     if (r.reported) continue;
-    const why = groupLive
-      ? `lost: its runner is gone but its command (group ${r.pid}) still runs`
-      : r.rearmed
-        ? "lost again after its re-arm"
-        : "lost: its runner is gone (not --rearm)";
+    const why = r.onLost
+      ? "lost: its runner is gone"
+      : groupLive
+        ? `lost: its runner is gone but its command (group ${r.pid}) still runs`
+        : r.rearmed
+          ? "lost again after its re-arm"
+          : "lost: its runner is gone (not --rearm)";
     actions.push({ type: "report", id: r.id, why, ...(rebooted ? {} : { signal: "lost" }) });
   }
   for (const r of records)
@@ -257,7 +234,7 @@ export function tickActions(
 }
 
 type TickAction = {
-  type: "rearm" | "report" | "stop-lost" | "signal" | "reap" | "then" | "finish-stop";
+  type: "rearm" | "report" | "signal" | "reap" | "then" | "finish-stop";
   id: string;
   why: string;
   signal?: "lost" | "failed";
@@ -267,7 +244,8 @@ type TickAction = {
 /**
  * The ended jobs (`done`, `failed`, `stopped`, `lost`) whose end is more than KEEPMS
  * before NOW, oldest first: never a `running` or `waiting` one (its runner lives), nor
- * a `lost` one whose command's group is live (its record is `stop`'s only handle), nor
+ * a `lost` one whose command's group is live (its record is `stop`'s only handle) or whose
+ * clean-up (`onLost`) the tick hasn't run yet, nor
  * one whose runner lives on running its unsettled `--then` (it writes the exit there). A
  * job's end is its `ended`; a lost one's is its record's last write (`written`, ms,
  * which the caller reads from the file), else its `ended` or `started`.
@@ -283,7 +261,7 @@ export function oldJobs(
     if (!r?.id || !STATES.includes(r.state)) continue;
     const state = r.state === "waiting" || r.state === "running" ? jobState(r, alive(r)) : r.state;
     if (!ENDED.includes(state)) continue;
-    if (state === "lost" && groupAlive(r)) continue;
+    if (state === "lost" && (groupAlive(r) || (r.onLost && !r.reported))) continue;
     if (r.then && typeof r.then.exit !== "number" && alive(r)) continue;
     const endedMs =
       state === "lost" && typeof r.written === "number" ? r.written : Date.parse(r.ended ?? r.started ?? "");
@@ -385,9 +363,10 @@ export function oldJobFiles(
       id: j.id,
       state: j.state,
       ageMs: j.ageMs,
+      // The first two: a side job's from before RISA-4773's fifth part, now in its folder.
       paths: [
         join(dir, `${j.id}.result.json`),
-        lastMessagePath(dir, j.id),
+        join(dir, `${j.id}.last.md`),
         logPath(dir, j.id),
         exitPath(dir, j.id),
         jobFolder(dir, j.id),
@@ -615,13 +594,9 @@ export function tick(
     thenLimitMs?: number;
   } = {},
 ) {
-  let drain = "";
-  let codexDrain = "";
   let dry = false;
   for (let i = 0; i < args.length; i++) {
-    if (args[i] === "--drain" && i + 1 < args.length) drain = args[++i];
-    else if (args[i] === "--codex-drain" && i + 1 < args.length) codexDrain = args[++i];
-    else if (args[i] === "--dry-run") dry = true;
+    if (args[i] === "--dry-run") dry = true;
     else throw new JobRefusal(`unknown option ${args[i]}; ${TICK_USAGE}`);
   }
   const dir = jobsDir(env, cwd);
@@ -630,21 +605,12 @@ export function tick(
   /** Whether signals are on (RISA_SIGNAL=off turns them off: no line, no load). */
   const on = env.RISA_SIGNAL !== "off";
   const records = readRecords(dir);
-  // A role's CLI that can't be known (agentOnCodex: no machine config) is said once a tick.
-  let toldUnknown = false;
-  const cliUnknown = (why: string) => {
-    if (toldUnknown) return;
-    toldUnknown = true;
-    out(`job tick: an agent job's CLI is unknown (${why}); its re-arm is judged by Claude's drain\n`);
-  };
+  const groupAlive = probes.groupAlive ?? ((r: any) => groupLive(r.pid));
   const readIn = new Map(records.map((r: any) => [r.id, r.state]));
   const actions = tickActions(records, {
     now,
     alive,
-    groupAlive: probes.groupAlive ?? workAlive(env, cwd),
-    drain,
-    codexDrain,
-    onCodex: (r) => agentOnCodex(r, env, cliUnknown),
+    groupAlive,
     since: signalsSince(dir, now, dry),
     bootAt: probes.bootAt !== undefined ? probes.bootAt : now - uptime() * 1000,
   });
@@ -653,7 +619,7 @@ export function tick(
   // its record is the action's input, and a re-armed `job wait <id>` reads <id>.
   const old = oldJobFiles(dir, env, cwd, now, {
     alive,
-    groupAlive: probes.groupAlive ?? workAlive(env, cwd),
+    groupAlive,
     records,
     acting: new Set(actions.map((a) => a.id)),
   });
@@ -663,8 +629,7 @@ export function tick(
     out(`job tick: pruned ${old.length} ended job${old.length === 1 ? "" : "s"}\n`);
   }
   for (const a of actions) {
-    const verb =
-      { rearm: "re-arm", "stop-lost": "stop", then: "run the follow-up of" }[a.type as string] ?? a.type;
+    const verb = { rearm: "re-arm", then: "run the follow-up of" }[a.type as string] ?? a.type;
     const r = readRecord(dir, a.id);
     if (!r) continue;
     const stale =
@@ -683,7 +648,7 @@ export function tick(
     }
     if (dry) {
       out(
-        `job tick: would ${verb} ${a.id}: ${a.why}${(a.type === "report" || a.type === "stop-lost") && a.signal && on ? " (and signal)" : ""}\n`,
+        `job tick: would ${verb} ${a.id}: ${a.why}${a.type === "report" && a.signal && on ? " (and signal)" : ""}\n`,
       );
       continue;
     }
@@ -713,37 +678,22 @@ export function tick(
       out(`job tick: stopped ${a.id}: ${a.why}\n`);
       continue;
     }
-    if (a.type === "stop-lost") {
-      const { stopped, openerGone } = stopLostAgent(r, env);
-      const what = stopped.join("; ");
-      if (!openerGone) {
-        out(
-          `job tick: stopping ${a.id}: its opener (group ${r.pid}) still runs${what ? ` (${what})` : ""}; left for the next tick\n`,
-        );
+    if (a.type === "report") {
+      const { lines, again } = cleanOnce(dir, r, env);
+      const did = lines.length ? `; ${lines.join("; ")}` : "";
+      if (again) {
+        out(`job tick: cleaning up after ${a.id}${did}; left for the next tick\n`);
         continue;
       }
-      const why = stopped.length
-        ? `its runner is gone; stopped its side session ${r.session} (${what})`
-        : `its runner is gone; its side session ${r.session} isn't running`;
-      const failed = report(lostText(r, `lost: ${why}`), env, cwd);
+      const why = `${a.why}${did}`;
+      const failed = report(lostText(r, why), env, cwd);
       if (failed) {
         out(`job tick: couldn't report ${a.id}: ${failed}\n`);
         continue;
       }
       writeRecord(dir, { ...(readRecord(dir, a.id) ?? r), reported: true });
       const sent = a.signal && on ? ` (signal ${sendSignal(r, "lost", why, dir, env, cwd)})` : "";
-      out(`job tick: ${stopped.length ? "stopped" : "reported"} ${a.id}: ${why}${sent}\n`);
-      continue;
-    }
-    if (a.type === "report") {
-      const failed = report(lostText(r, a.why), env, cwd);
-      if (failed) {
-        out(`job tick: couldn't report ${a.id}: ${failed}\n`);
-        continue;
-      }
-      writeRecord(dir, { ...r, reported: true });
-      const sent = a.signal && on ? ` (signal ${sendSignal(r, "lost", a.why, dir, env, cwd)})` : "";
-      out(`job tick: reported ${a.id}: ${a.why}${sent}\n`);
+      out(`job tick: reported ${a.id}: ${why}${sent}\n`);
       continue;
     }
     // A stop may have stamped it since: read again just before the re-arm.
@@ -762,9 +712,7 @@ export function tick(
       rearmedAt: new Date().toISOString(),
     });
     try {
-      // An agent job's runner is dispatch/job.ts's own.
-      const entry = r.kind === "agent" ? join(HERE, "job.ts") : undefined;
-      spawnRunner(dir, a.id, env, r.cwd && existsSync(r.cwd) ? r.cwd : cwd, { entry });
+      spawnRunner(dir, a.id, env, r.cwd && existsSync(r.cwd) ? r.cwd : cwd);
       out(`job tick: re-armed ${a.id}: ${a.why}\n`);
     } catch (e) {
       out(`job tick: couldn't re-arm ${a.id}: ${e instanceof Error ? e.message : e}\n`);

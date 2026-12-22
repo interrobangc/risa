@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { readRecord } from "../jobs/door.ts";
-import { HERE, loops, ok, T0, until, useDispatchRepo } from "./dispatch-fixture.mjs";
+import { HERE, loops, ok, until, useDispatchRepo } from "./dispatch-fixture.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
 
 useDispatchRepo();
@@ -111,38 +111,6 @@ describe("the job tick", () => {
     expect(out).toMatch(/jobs: job tick: would re-arm j-plain: lost/);
     expect(readFileSync(join(jobs, "j-plain.json"), "utf8")).toBe(before);
     expect(readFileSync(join(jobs, "j-plain.log"), "utf8")).toBe("");
-  });
-
-  it("a tick while limited passes --drain limited: a waiting agent job waits", () => {
-    // A lost agent job is stopped whatever the drain (RISA-2178); a waiting one is held.
-    lostRecord("j-agent", { kind: "agent", state: "waiting" });
-    lostRecord("j-other");
-    // Normal: the agent job would be re-armed.
-    expect(ok(["--dry-run"], extra)).toMatch(/jobs: job tick: would re-arm j-agent/);
-    // Limited (a current 5-hour reading at 99.7%): it waits; the tick still ran.
-    const usage = join(loops, ".usage");
-    mkdirSync(usage, { recursive: true });
-    writeFileSync(
-      join(usage, "reader.json"),
-      JSON.stringify({
-        session: "reader",
-        windows: {
-          fiveHour: {
-            percent: 99.7,
-            at: new Date(T0 * 1000).toISOString(),
-            resetsAt: new Date((T0 + 3600) * 1000).toISOString(),
-          },
-        },
-      }),
-    );
-    try {
-      const out = ok(["--dry-run"], { ...extra, RISA_USAGE_WATCH: "" });
-      expect(out).toMatch(/usage is limited/);
-      expect(out).toMatch(/jobs: job tick: would report j-other/);
-      expect(out).not.toContain("j-agent");
-    } finally {
-      rmSync(usage, { recursive: true, force: true });
-    }
   });
 
   it("a failing job tick is one line, and the tick carries on", () => {

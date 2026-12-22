@@ -730,7 +730,7 @@ export function drainJobsStep(
   }
   try {
     if (jobsToTick(p, env))
-      jobStep(p, g.facts.drain?.state ?? "normal", g.facts.codexDrain?.state ?? "normal", {
+      jobStep(p, {
         dryRun,
         env,
         out,

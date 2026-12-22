@@ -4,7 +4,6 @@
 import { describe, expect, it } from "vitest";
 import { liveJobs, sliceJob, stallOf, topicJob } from "./dispatch-stuck.ts";
 import { idNameOf, ownerOf } from "../shared/checkout.ts";
-import { newId } from "../jobs/door.ts";
 import { waitRecord } from "../test-support/wait-record.ts";
 import { decide, settingsFrom, watchFacts } from "../sessions/watch.ts";
 
@@ -14,6 +13,8 @@ const SLICE_DIR = `${MAIN}/.loops/sample-2`;
 const ORCH_DIR = `${MAIN}/.loops/sample`;
 const M = 60_000;
 const at = (/** @type {number} */ min) => new Date(NOW.getTime() - min * M).toISOString();
+/** An id as jobs makes one. */
+const newId = (/** @type {string} */ name, /** @type {string} */ hex) => `${name}-20260601-100000-${hex}`;
 const CMD = ["--for", "cmd", "--tell"];
 
 /**
@@ -26,7 +27,7 @@ const wait = ({ tell, dir = MAIN, branch = null, session = "", label, hex }, fie
   return waitRecord(
     [...CMD, tell, ...(label ? ["--label", label] : []), "--", "true"],
     {
-      id: newId(idNameOf(env, dir, MAIN), NOW, hex),
+      id: newId(idNameOf(env, dir, MAIN), hex),
       main: MAIN,
       owner: ownerOf(env, dir, MAIN),
       branch,
@@ -68,7 +69,7 @@ const sliceWait = (/** @type {object} */ f = {}) =>
   );
 // A plain job of the slice (its check), not a wait.
 const plainJob = (/** @type {object} */ f = {}) => ({
-  id: newId(idNameOf({}, SLICE_DIR, MAIN), NOW, "bb01"),
+  id: newId(idNameOf({}, SLICE_DIR, MAIN), "bb01"),
   kind: "command",
   label: "slice check",
   cmd: ["risa", "check"],

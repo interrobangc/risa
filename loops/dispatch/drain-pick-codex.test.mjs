@@ -1,6 +1,6 @@
 // The dispatcher's starts and resumes judged by the CLI they run on: Codex's drain for a kind
-// on Codex (a resume: a record on Codex), Claude's otherwise; the job tick's --codex-drain
-// parsed through to its re-arms; and drainOf's Codex branch, read from fictional readings.
+// on Codex (a resume: a record on Codex), Claude's otherwise;
+// and drainOf's Codex branch, read from fictional readings.
 // Every account, reading and role is made up.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -8,8 +8,6 @@ import { afterAll, describe, expect, it } from "vitest";
 import { codexAccount } from "../cost/usage.ts";
 import { pick } from "./dispatch-pick.ts";
 import { drainOf } from "./drain.ts";
-import { JobRefusal, writeRecord } from "../jobs/door.ts";
-import { tick } from "./job-tick.ts";
 import { resumeDecision } from "./resume-decision.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
@@ -113,38 +111,6 @@ describe("the resume's drain by CLI", () => {
   });
   it("resumes as today with no Codex roles", () => {
     expect(decide({ drain: normal }).claim.map((c) => c.session)).toEqual(["prd-a"]);
-  });
-});
-
-describe("the job tick's --codex-drain, parsed end to end", () => {
-  const temps = [];
-  afterAll(() => temps.forEach(removeTemp));
-  /** Tick's dry-run text over one waiting agent job whose role runs on Codex, given ARGS. */
-  const tickWith = (args) => {
-    const root = tempDir("tick-codex-drain-");
-    temps.push(root);
-    const machine = join(root, "machine.json");
-    writeFileSync(
-      machine,
-      JSON.stringify({ repos: [], agents: { review: { cli: "codex", model: "gpt-x" } } }),
-    );
-    const env = { RISA_JOBS_DIR: join(root, "jobs"), RISA_MACHINE_CONFIG: machine, RISA_SIGNAL: "off" };
-    writeRecord(env.RISA_JOBS_DIR, { id: "j", kind: "agent", state: "waiting", role: "review", rearm: true });
-    let text = "";
-    tick(["--dry-run", ...args], env, root, (s) => (text += s), {
-      alive: () => false,
-      groupAlive: () => false,
-      bootAt: 0,
-    });
-    return text;
-  };
-  it("holds a Codex-role job on --codex-drain's limit, and re-arms it under Claude's", () => {
-    expect(tickWith(["--drain", "normal", "--codex-drain", "limited"])).not.toContain("would re-arm j");
-    expect(tickWith(["--codex-drain", "normal", "--drain", "limited"])).toContain("would re-arm j");
-  });
-  it("refuses an unknown or valueless option", () => {
-    expect(() => tickWith(["--codex-drain"])).toThrow(JobRefusal);
-    expect(() => tickWith(["--codex", "limited"])).toThrow(JobRefusal);
   });
 });
 

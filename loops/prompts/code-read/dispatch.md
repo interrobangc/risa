@@ -109,7 +109,7 @@ notice, quoted.
 You are a one-shot helper for the dispatcher. Do exactly two things and nothing else: call the PushNotification tool once with this text: {{line}}. Then run `{{prd}} end` in Bash (it ends this session).
 {{/fragment}}
 
-The addendum on a side job's prompt (job-agent-prompt.ts's `agentPrompt`): `result_line` is the
+The addendum on a side job's prompt (sessions/agent-job-prompt.ts's `agentPrompt`): `result_line` is the
 line its result opens with. The part's first line is blank: it parts the prompt from the rule.
 
 {{fragment job-agent}}

@@ -40,7 +40,7 @@
 //       under node_modules session.sh's NODE_OPTIONS preloads ts-hook.mjs for it, RISA-2654).
 //       A side (RISA-1202: an agent job's session, side-<job id>) takes the prd
 //       kind's BASE too, plus a Stop hook beside BASE's own (`node
-//       <loops>/dispatch/job-agent.ts stop-hook`, the job's result writer).
+//       <loops>/sessions/agent-job-result.ts stop-hook`, the job's result writer).
 //   parseBg, rowFor, recordFields, terminateTree: runner.ts's, re-exported:
 //   parseBg(text)                 the background id in `--bg`'s output, or null
 //   rowFor(rows, { bgId, sessionId, name })  the background row whose id is BGID
@@ -203,7 +203,7 @@ const ownStopHook = (kind: string) =>
   kind === "slice"
     ? stopHook("slice-handoff.ts")
     : kind === "side"
-      ? stopHook("../dispatch/job-agent.ts", ["stop-hook"])
+      ? stopHook("agent-job-result.ts", ["stop-hook"])
       : null;
 
 /**
@@ -401,7 +401,7 @@ function launchCodex(name: string, kind: string, rest: string[]) {
   const refusal = liveDirRefusal(dir);
   if (refusal) throw new Error(refusal);
   const cwd = process.cwd();
-  // What a Codex planner job writes (job-agent.ts writableFor): the records, heartbeats and
+  // What a Codex planner job writes (agent-job-result.ts writableFor): the records, heartbeats and
   // checks under .loops, and the commits in .git and in the worktree's own gitdir, which Codex
   // protects unless named (RISA-4381); and Risa's home folders. Codex refuses a missing root.
   const main = mainOf(cwd);
