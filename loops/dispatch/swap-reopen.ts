@@ -14,7 +14,7 @@ import { existsSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { frontDoor } from "../commands/launch.ts";
 import { toolCmd } from "../config/config.ts";
-import { accountKey } from "../config/host.ts";
+import { accountKey } from "../providers/door.ts";
 import { machineConfigPath } from "../config/machine.ts";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
 import { readRecord, recordLive } from "../sessions/sessions.ts";

@@ -22,7 +22,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { jobMainOf, LABEL, plist } from "../dispatch/autostart.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { folderTrusted } from "../config/host.ts";
+import { folderTrusted } from "../providers/door.ts";
 import { adapterFor } from "../providers/door.ts";
 import { projectFolder } from "../test-support/transcripts.ts";
 import { loadMachineConfig } from "../config/machine.ts";

@@ -5,7 +5,8 @@ import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { drainLineFor } from "../dispatch/drain-core.ts";
-import { LOGIN_TTL_MS, fingerprintOf, loginOf } from "../config/login.ts";
+import { account as claude, fingerprintOf } from "../providers/claude/login.ts";
+import { LOGIN_TTL_MS } from "../providers/login.ts";
 import { scanAccounts } from "./state-accounts.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
@@ -44,10 +45,16 @@ function stub(/** @type {Record<string, any>} */ answers) {
     calls.push(id);
     const a = answers[id];
     if (a instanceof Error) throw a;
-    return JSON.stringify(a);
+    return { status: 0, out: JSON.stringify(a) };
   };
   return { run, calls };
 }
+
+/** ACCOUNT's login, less when it was asked. */
+const loginOf = (/** @type {{ dir: string }} */ { dir }, /** @type {any} */ ask) => {
+  const { at: _, ...login } = claude.login(dir, ask);
+  return login;
+};
 
 const login = (email, orgId, extra = {}) => ({
   loggedIn: true,
@@ -172,7 +179,9 @@ describe("scanAccounts: logins", () => {
       env: w.env,
     });
     expect(failed).toEqual({ loggedIn: null, fingerprint: null, plan: null });
-    expect(loginOf(w.machine.accounts[1], { run: () => "not json", now: NOW, env: w.env })).toEqual(failed);
+    expect(
+      loginOf(w.machine.accounts[1], { run: () => ({ status: 0, out: "not json" }), now: NOW, env: w.env }),
+    ).toEqual(failed);
   });
 
   it("runs claude with CLAUDE_CONFIG_DIR unset for ~/.claude and set for another folder", () => {

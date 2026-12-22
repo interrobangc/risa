@@ -121,15 +121,12 @@ import {
   CODEX,
   INBOX_MARK,
   acceptingInbox,
-  defaultHome,
   mainOf,
   memoryOff,
   memoryOffSettings,
   withInboxHook,
   withSettings,
 } from "../config/host.ts";
-import { loginRefusal } from "../config/login.ts";
-import { startEnv } from "../config/account.ts";
 import { countsAs } from "../roles/door.ts";
 import { backgroundSettings, ownStopHook } from "./session-settings.ts";
 import {
@@ -140,9 +137,10 @@ import {
   liveDirRefusal,
   liveState,
   readRecord,
+  recordedAccount,
   writeRecord,
 } from "./sessions.ts";
-import { Refusal, adapterFor } from "../providers/door.ts";
+import { Refusal, adapterFor, defaultHome, startEnv } from "../providers/door.ts";
 import type { RunnerRecord, Stopped } from "../providers/door.ts";
 import { processOf, terminateTree } from "../shared/processes.ts";
 
@@ -274,7 +272,9 @@ function launch(name: string, kind: string, display: string, rest: string[]) {
   // when it came through there, and never one inherited by a launch that didn't (the
   // dispatcher's helper), which a daemon under that folder would serve from its spares.
   const role = countsAs(kind).login;
-  const start = startEnv(process.env, { main: mainOf(process.cwd()), role, session: name });
+  const main = mainOf(process.cwd());
+  const account = recordedAccount(main || process.env.RISA_MAIN, name);
+  const start = startEnv(process.env, { main, role, account });
   refuseLoggedOut(CLAUDE, start.CLAUDE_CONFIG_DIR ?? null);
   const dir = defaultDir();
   // The launch's own id (launchId), the env's RISA_SESSION_ID; --bg picks the session's (RISA-3012).
@@ -343,9 +343,9 @@ const asLaunched = (name: string, record: Record<string, any>) => ({
   files: join(defaultDir(), ".headless"),
 });
 
-/** Refuses a launch on a logged-out account (config/login.ts, RISA-4269): its session could make no call. */
-function refuseLoggedOut(cli: string, dir?: string | null) {
-  const why = loginRefusal(cli, dir === undefined ? {} : { dir });
+/** Refuses a launch on a logged-out account (RISA-4269): its session could make no call. */
+function refuseLoggedOut(cli: string, dir: string | null = null) {
+  const why = adapterFor(cli).account.refusal(dir);
   if (why) throw new Refusal(why);
 }
 

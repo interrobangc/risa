@@ -47,12 +47,12 @@
     {
       "name": "commands",
       "purpose": "The risa front door and its worktree commands: new, rm, ls, stacks, status, recovery and cleanup.",
-      "modules": ["loops/commands/launch.ts"]
+      "modules": ["loops/commands/launch.ts", "loops/machine.mjs"]
     },
     {
       "name": "config",
-      "purpose": "What a project and a machine declare: the project config, the machine config and its accounts, setup, hooks and the host layer.",
-      "modules": ["loops/backlog-config.sh", "loops/machine.mjs"]
+      "purpose": "What a project and a machine declare: the project config, the machine config and the accounts it lists, setup, hooks and the host layer.",
+      "modules": ["loops/backlog-config.sh"]
     },
     {
       "name": "cost",
@@ -102,6 +102,11 @@
     {
       "name": "roles",
       "purpose": "What each kind of agent is: its docs, model, limits, tools, persona and prompt, behind one door (loops/roles/PAGE.md).",
+      "modules": []
+    },
+    {
+      "name": "scheduling",
+      "purpose": "What runs next, and where: for now which account a start opens on, a lane moves to and a swap takes (loops/scheduling/PAGE.md).",
       "modules": []
     },
     {

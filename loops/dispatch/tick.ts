@@ -1325,7 +1325,7 @@ function tickOnce(
         if (!made.ok) break;
       }
       // The account it opens on (headroomAccount): every launch of the session, rotations
-      // included, takes the record's (host.ts claudeChoiceFor). None: today's choice.
+      // included, takes the record's (claudeChoiceFor). None: today's choice.
       // A plan takes the current account, unless that one is logged out (RISA-4269).
       if (choice.action === "start" || logins?.of(kind).out) accountOfStart(topic);
       // A standing start is remembered (RISA-1569): closed again with nothing runnable, it is parked.

@@ -19,7 +19,7 @@
 //             sessions (the kept kinds: keep-alive.ts), are never ended: one report names them. Nothing opens a claude while limited (no helper, keep-alive,
 //             session request, rotation or `claude -p` probe: a probe would spend on extra
 //             usage and succeed, so it can't show the limit has reset); resuming goes by the
-//             reading's reset time. With a usable backup account (`backup`: account.ts
+//             reading's reset time. With a usable backup account (`backup`: scheduling's
 //             usableTarget), a window at the stop line under 100% is draining, not limited:
 //             the automatic swap moves the work; a stall or overage still limits, and
 //             so does the stop line for a session pinned to its folder (a swap never moves it);
@@ -37,7 +37,7 @@
 // a `codex:` account, or its record's `cli: "codex"` with no reading) on Codex's (codexAccount).
 // limitActions (pure): what a limited tick does to each live session (a headless slice or a
 // side agent, headless or in a tab, ended as a managed one).
-// swapActions (pure): what a tick does after an account swap (account.ts's state file names
+// swapActions (pure): what a tick does after an account swap (the account state file names
 // one): each managed prd/plan session still on the old account (its live pid's reading names
 // neither the current account nor its expected one, nor Codex's: a swap never moves a Codex
 // run) holds the tick as draining; past RISA_SWAP_GRACE_MIN
@@ -57,11 +57,9 @@
 //                             any error: watching never hurts the work)
 import { timeOf } from "../shared/time-of.ts";
 import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
 import { span } from "../asks/asks.ts";
 import { toolCmd } from "../config/config.ts";
-import { claudeAccount, claudeState } from "../config/host.ts";
+import { adapterFor, claudeAccount } from "../providers/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { COORDINATOR_KIND, KEPT_KINDS, TENDER_KIND } from "./keep-alive.ts";
 import { loadMachineConfig, usageLinesOf } from "../config/machine.ts";
@@ -147,31 +145,15 @@ export const drainLineFor = (_plan?: Plan | null, env: Record<string, string | u
   drainSettings(env).drain;
 
 /**
- * ACCOUNT's plan (a Claude config folder, absolute or `~/…`; null for Claude Code's
- * default), from its `.claude.json` (host.ts claudeState, with CLAUDE_CONFIG_DIR set to
- * the account, unset for the default one: a folder that is `~/.claude` is the default
- * account, so it reads `.claude.json` in ENV's HOME): the rate-limit tier, else the organization type.
- * Null when the file or both fields are missing.
+ * ACCOUNT's plan (its folder, absolute or `~/…`; null for the default one) and its label here.
+ * Null when its program doesn't say.
  */
 export function planOf(
   account: string | null | undefined,
   env: Record<string, string | undefined> = process.env,
 ): Plan | null {
-  const built = { ...env };
-  const dir = account?.startsWith("~/") ? join(env.HOME || homedir(), account.slice(2)) : account;
-  if (dir) built.CLAUDE_CONFIG_DIR = dir;
-  else delete built.CLAUDE_CONFIG_DIR;
-  // The default account (claudeAccount's rule): its state file is .claude.json in ENV's HOME.
-  if (claudeAccount(built) === null) delete built.CLAUDE_CONFIG_DIR;
-  let o;
-  try {
-    o = JSON.parse(readFileSync(claudeState(built), "utf8"))?.oauthAccount;
-  } catch {
-    return null;
-  }
-  const key = [o?.organizationRateLimitTier, o?.organizationType].find((v) => typeof v === "string" && v);
-  if (!key) return null;
-  return { key, label: planLabel(key) };
+  const key = adapterFor(null).account.plan(account, env);
+  return key === null ? null : { key, label: planLabel(key) };
 }
 
 /** A line per plan window, in percent. */
@@ -295,7 +277,7 @@ export type DrainOpts = {
   allow?: string | null;
   /** The drain line named (drainSettings' `line`), in the draining and normal whys. */
   line?: string | null;
-  /** Another account is usable (account.ts usableTarget): the stop line drains. */
+  /** Another account is usable (usableTarget): the stop line drains. */
   backup?: boolean;
 };
 
@@ -442,7 +424,7 @@ export function fallbackAccount(
 /**
  * Each session's drain, from its own account's readings only. A session's account is its
  * reading's (`account`, absent for Claude Code's default); one with no reading takes ACCOUNT
- * (the dispatcher's own: host.ts claudeAccount), or Codex's for one CLIS names `codex` (its
+ * (the dispatcher's own: claudeAccount), or Codex's for one CLIS names `codex` (its
  * record's `cli`: fallbackAccount). With PLANOF, each account's lines are
  * drainSettings' over ENV (the same on every plan since RISA-1402). Pure but for what PLANOF
  * and drainSettings read. READINGS: every session's (usage.ts readReadings); NAMES: the sessions.
@@ -627,7 +609,7 @@ export function limitActions({
 export const swapGraceMs = (env: Record<string, string | undefined> = process.env) =>
   percentOf(env.RISA_SWAP_GRACE_MIN, SWAP_GRACE_MIN) * 60_000;
 
-/** The state file's (account.ts): the account moved to, the one moved from, when. */
+/** The account state file's: the account moved to, the one moved from, when. */
 export type SwapState = { account: string; from?: string | null; at?: string | number | null };
 export type SwapStep = {
   holding: boolean;
