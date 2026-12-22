@@ -5,7 +5,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
-import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import {
@@ -19,7 +19,6 @@ import {
   configFor,
   gitTooOld,
   headlessKinds,
-  inboxModelOf,
   installStepsOf,
   loadMachineConfig,
   machineConfigPath,
@@ -251,7 +250,7 @@ describe("accountMode", () => {
 });
 
 describe("the inbox session's model (RISA-1823)", () => {
-  it("is sessions.inboxModel, a model name, else sonnet; machine.ts inbox-model prints it", () => {
+  it("is sessions.inboxModel, a model name", () => {
     const opus = { repos: [], sessions: { inboxModel: "opus" } };
     expect(machineProblems(opus)).toEqual([]);
     expect(
@@ -261,17 +260,7 @@ describe("the inbox session's model (RISA-1823)", () => {
       expect(machineProblems({ repos: [], sessions: { inboxModel } })).toEqual([
         "sessions.inboxModel: must be a model name (letters, digits, . _ : -)",
       ]);
-    expect(inboxModelOf(loadMachineConfig({ path: machineFile(opus) }))).toBe("opus");
-    expect(inboxModelOf(null)).toBe("sonnet");
-    expect(inboxModelOf(loadMachineConfig({ path: machineFile({ repos: [] }) }))).toBe("sonnet");
-    expect(inboxModelOf(loadMachineConfig({ path: machineFile({ repos: [], sessions: {} }) }))).toBe(
-      "sonnet",
-    );
-    const r = runGroup(process.execPath, [join(HERE, "config/machine.ts"), "inbox-model"], {
-      env: { ...process.env, RISA_MACHINE_CONFIG: machineFile(opus) },
-      encoding: "utf8",
-    });
-    expect([r.status, r.stdout]).toEqual([0, "opus\n"]);
+    expect(loadMachineConfig({ path: machineFile(opus) })?.sessions?.inboxModel).toBe("opus");
   });
 });
 

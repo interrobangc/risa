@@ -74,6 +74,7 @@ import { type RetryOpts, connectFailure, withRetry } from "../landing/hub-retry.
 import { defaultHub, thisMachine, unserved } from "../store/live-backend.ts";
 import { servedFromHub } from "../store/served.ts";
 import type { RequestRow } from "../store/hub-requests.ts";
+import { describe } from "../roles/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { scriptLoops } from "./release-script.ts";
 import { CAPTAINS, CAPTAIN_SESSION } from "./captain.ts";
@@ -97,10 +98,9 @@ import type { SessionRecord } from "./sessions.ts";
 import { sessionStart } from "./start-reading.ts";
 
 export const DEFAULT_MAX_BACKLOG_SESSIONS = 4;
-/** The model a requested session runs on unless --model names another (prd.sh's agent_model). */
-export const DEFAULT_REQUEST_MODEL = "opus";
-/** A task's model unless --model names another: a short known run. */
-export const DEFAULT_TASK_MODEL = "sonnet";
+/** The model a session requested in ROLE (none: a plain backlog session) runs on unless --model names another. */
+export const requestModel = (role: string | null | undefined): string =>
+  describe(role || "backlog", { when: "request" }).model.claude ?? "";
 /** The roles a backlog-kind session can be requested in; none is a plain backlog session. */
 export const ROLES = ["researcher", "task"] as const;
 /** How long an opened request's session has to be confirmed started, from its openingAt (sessions.ts's). */
@@ -390,7 +390,7 @@ export function createRequest(
       session: sessionNameOf(name),
       remote: remoteNameOf(name),
       ...(role ? { role } : {}),
-      model: model || (role === "task" ? DEFAULT_TASK_MODEL : DEFAULT_REQUEST_MODEL),
+      model: model || requestModel(role),
       brief: null,
       ...(brief ? { briefText: readFileSync(brief, "utf8") } : {}),
       from: from || null,
@@ -419,7 +419,7 @@ export function createRequest(
       session: sessionNameOf(name),
       remote: remoteNameOf(name),
       ...(role ? { role: role as "researcher" | "task" } : {}),
-      model: model || (role === "task" ? DEFAULT_TASK_MODEL : DEFAULT_REQUEST_MODEL),
+      model: model || requestModel(role),
       brief: stored,
       from: from || null,
       requestedAt: new Date(now).toISOString(),
@@ -879,7 +879,7 @@ export const fromCoordinator = (r: SessionRequest) => r.from === COORDINATOR;
 
 /** The command that files R again. */
 export const retryCommand = (r: SessionRequest) =>
-  `${toolCmd.prd} session request ${r.role ?? "backlog"} ${r.name}${r.brief ? " --brief <file>" : ""}${r.model !== (r.role === "task" ? DEFAULT_TASK_MODEL : DEFAULT_REQUEST_MODEL) ? ` --model ${r.model}` : ""}`;
+  `${toolCmd.prd} session request ${r.role ?? "backlog"} ${r.name}${r.brief ? " --brief <file>" : ""}${r.model !== requestModel(r.role) ? ` --model ${r.model}` : ""}`;
 
 /**
  * The coordinator's mailbox message on a request it filed: refused (the opener or the

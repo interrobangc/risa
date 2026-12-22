@@ -304,26 +304,16 @@ describe("findings", () => {
   it("finds a leftover design flag, which flags-= still clears (RISA-2677)", () => {
     const set = row("a", { flags: ["design", "hold"] });
     expect(problems([set])).toEqual([expect.stringContaining('a: has an unknown flag "design"')]);
-    expect(reg.plannerModel(set)).toBe("opus");
     expect(reg.setRow(set, ["flags-=design"]).flags).toEqual(["hold"]);
     expect(() => reg.setRow(set, ["flags-=desing"])).toThrow(/unknown flag desing/);
-    expect(reg.plannerModel(row("b"))).toBe("opus");
-    expect(reg.plannerModel(undefined)).toBe("opus");
   });
 
-  it("design-fable alone puts the planner on Fable; the skeptic flags don't; design is retired (RISA-2677)", () => {
-    const set = reg.setRow(row("a"), ["flags+=design-fable"]);
-    expect(set.flags).toEqual(["design-fable"]);
-    expect(problems([set])).toEqual([]);
-    expect(reg.plannerModel(set)).toBe("fable");
-    for (const f of ["plan-skeptic-fable", "code-skeptic-fable", "skeptic-fable"]) {
+  it("takes the flags that change a model; design is retired (RISA-2677)", () => {
+    for (const f of ["design-fable", "plan-skeptic-fable", "code-skeptic-fable", "skeptic-fable"]) {
       const s = reg.setRow(row("a"), [`flags+=${f}`]);
       expect(s.flags).toEqual([f]);
       expect(problems([s])).toEqual([]);
-      expect(reg.plannerModel(s)).toBe("opus");
-      expect(reg.fableRow(s)).toBe(true);
     }
-    expect(reg.fableRow(row("a"))).toBe(false);
     expect(() => reg.setRow(row("a"), ["flags+=design"])).toThrow(/unknown flag design/);
   });
 

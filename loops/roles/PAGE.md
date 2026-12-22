@@ -70,9 +70,14 @@ Kept as they are, each answer in the table under the occasion that tells them ap
 - `door.ts`: what others import.
 - `docs.ts`: a role's or a skill's doc, and the check of a project's own.
 - `doc.ts`: the `risa doc` process, on the config it loads.
+- `table.ts`: the role table, data alone: each role's and session kind's models, by provider and occasion.
+- `describe.ts`: what a role gets, from the table and the facts handed in.
+- `role.ts`: the same as a process, for shell callers.
 - `persona.md`: the words of the persona's line.
 
-The role table, the prompts and the persona's code come next (RISA-4803); until then they are in `loops/prompts/` and at the sites that decide by role.
+`seal.json` names the files run by path, `doc.ts` and `role.ts`, as `entries`.
+
+The rest of the table, the prompts and the persona's code come next (RISA-4803); until then they are in `loops/prompts/` and at the sites that decide by role.
 
 `loops/docs/` and `loops/plugin/skills/` are this area's too. They stay where they are: sessions, the size budget and the projects' configs name those paths.
 
@@ -87,4 +92,4 @@ Agent roles imports only the base: the config context and the shared helpers. Ot
 - **The door's names:** it exports only the listed ones, and temporary ones, each kept until the part it names.
 - **The imports:** none but the base, and none past the door.
 - **The words:** no module names a lease, a slot, a pid, a record, a mailbox, `risa backlog`, a provider's program or a flag of one. Two things pass: TypeScript's `Record<` type, and a provider's id as a key of the role table's data. The check reads the modules and not the Markdown: a prompt's words name commands.
-- **A model's name** in quotes outside the table and providers fails the build, but for a short written list (prices, checks of a typed model). It comes with the table.
+- **A model's name** in quotes outside the table and providers fails the build, but for a short written list (prices, checks of a typed model): `pnpm models:check`, `loops/checks/model-names.ts`.

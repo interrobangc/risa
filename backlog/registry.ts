@@ -38,7 +38,6 @@ import { heldText } from "./questions.ts";
 
 export { ARCHIVE, BACKLOG, SECTION };
 export { heldText };
-export { CODE_SKEPTIC_FABLE, PLAN_SKEPTIC_FABLE, fableRow, plannerModel } from "./questions.ts";
 
 /**
  * hold: waits on the user; done: finished; standing: never finishes, runs while it has waiting items; alone: nothing else runs beside it;

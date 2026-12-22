@@ -86,7 +86,7 @@
 // mark starts fresh):
 //   cd <dir> && <this checkout>/loops/sessions/session.sh <session> --headless --cli codex --resume [--auto] [--managed] -- "<prompt>"
 // Without one, live it is refused; dead, mode `fresh`, headless, on
-// Codex with the role's model (sessions/agent-cli.ts codexModelOfKind, else the record's),
+// Codex with the role's model (its `agents` entry's, else the record's),
 // the prompt rendered for Codex (RISA_AGENT_CLI=codex), the carry-on prompt on top with
 // --carry-on:
 //   cd <dir> && <this checkout>/loops/sessions/session.sh <session> [--auto] [--managed] --headless --cli codex -- --model <m> "$([<carry-on>;] RISA_AGENT_CLI=codex loops/prompt.sh …)"
@@ -105,12 +105,13 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { scriptLoops } from "./release-script.ts";
 import { isCodex, isHeadless } from "./headless.ts";
-import { codexModelOfKind } from "./agent-cli.ts";
+import { agentFor, agentRoleOfKind } from "./agent-cli.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { CAPTAIN_SESSION, pickCaptain } from "./captain.ts";
 import { plannerModelFor } from "./planner-model.ts";
 import { orchestratorModel } from "../dispatch/lander-model.ts";
 import "../config/config-or-exit.ts";
+import { describe } from "../roles/door.ts";
 import { readBacklog } from "../../backlog/door.ts";
 import { pendingPid, readRecord, recordLive } from "./sessions.ts";
 import { runThrough } from "./rotate-facts.ts";
@@ -125,6 +126,8 @@ import {
   tenderToolsOf,
 } from "../config/machine.ts";
 import {
+  CLAUDE,
+  CODEX,
   claudeChoiceFor,
   claudeEnv,
   claudeHome,
@@ -151,8 +154,6 @@ const sh = (s: string) => (/^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.replace
 /** The wrapper beside this file: the opener's own checkout, which every worktree may not have yet. */
 const ownSessionSh = fileURLToPath(new URL("./session.sh", import.meta.url));
 
-/** The model orchestrator, backlog and hotfix sessions start on when none is recorded (prd.sh's agent_model). */
-const DEFAULT_MODEL = "opus";
 /** The recorded sessions with no worktree of their own, and the prompt.sh role each opens with. */
 const MAIN_PROMPTS: Record<string, string> = {
   backlog: "backlog",
@@ -162,12 +163,10 @@ const MAIN_PROMPTS: Record<string, string> = {
   coordinator: "coordinator",
 };
 
-/** The tender's session and Remote Control name, and its model when RISA_TENDER_MODEL names none. */
+/** The tender's session and Remote Control name. */
 const TENDER = "tender";
-const TENDER_MODEL = "sonnet";
-/** The coordinator's session name and model, whatever its record says. */
+/** The coordinator's session name. */
 const COORDINATOR = "coordinator";
-const COORDINATOR_MODEL = "opus";
 
 /** The inbox session's directory: its record's, else RISA_INBOX_DIR, else ~/.risa/inbox (prd.sh's). */
 export function inboxDirOf(record: { dir?: string } | null | undefined, env = process.env) {
@@ -247,14 +246,17 @@ export type Choice = {
   headless?: true;
 };
 
-/** orchestrator: a prd session's model (orchestratorModelFor), else the record's, else opus */
+/**
+ * orchestrator: a prd session's model (orchestratorModelFor), plannerModel: a planner's
+ * (plannerModelFor); neither given, what agent roles says for the record.
+ */
 export function chooseCommand({
   dir,
   branch,
   runThrough: statusAuto,
   record = null,
   wrapper = ownSessionSh,
-  plannerModel = DEFAULT_MODEL,
+  plannerModel = undefined,
   orchestrator = undefined,
   carryOn = false,
   headless = undefined,
@@ -278,12 +280,12 @@ export function chooseCommand({
     pid?: number;
   } | null;
   wrapper?: string;
-  plannerModel?: string;
+  plannerModel?: string | undefined;
   orchestrator?: string | undefined;
   carryOn?: boolean;
   headless?: HeadlessFacts | undefined;
   permissionMode?: string;
-  /** A Codex record's model: its role's (codexModelOfKind), else the record's. */
+  /** A Codex record's model: its role's on the machine, else the record's. */
   codexModel?: string | undefined;
 }): Choice {
   const kindOf = branchKinds().kindOf(branch);
@@ -297,15 +299,12 @@ export function chooseCommand({
   const session = `${kind}-${topic}`;
   const auto = statusAuto || record?.auto === true;
   const managed = record?.managed === true;
-  // A hotfix or orchestrator keeps the model it was started on (prd.sh's default when none
-  // is recorded, so a model-less orchestrator comes back on opus, not the account default).
-  // A planner runs on its row's model, continued or fresh (opus, or Fable for a `design-fable` row).
-  // An orchestrator on orchestratorModelFor's answer when given (a lander topic's keys).
+  // The planner's and the orchestrator's are read with their row, by the caller.
+  const given = { plan: plannerModel, prd: orchestrator, hotfix: undefined }[kind];
   const model =
-    kind === "plan"
-      ? plannerModel
-      : ((kind === "prd" ? orchestrator : undefined) ?? record?.model ?? DEFAULT_MODEL);
-  const modelArg = `--model ${sh(model)} --permission-mode ${sh(permissionMode)} `;
+    given ??
+    describe(kind, { when: "reopen", recorded: { provider: CLAUDE, model: record?.model } }).model.claude;
+  const modelArg = `${model ? `--model ${sh(model)} ` : ""}--permission-mode ${sh(permissionMode)} `;
   // The prompt script beside the wrapper: the tool's own, which the project doesn't have.
   const ps = sh(join(scriptLoops(wrapper), "prompt.sh"));
   const prompt =
@@ -438,11 +437,11 @@ export function chooseMainCommand({
     };
   const tender = kind === "tender";
   const coordinator = kind === COORDINATOR;
-  const model = tender
-    ? env.RISA_TENDER_MODEL || TENDER_MODEL
-    : coordinator
-      ? COORDINATOR_MODEL
-      : (record.model ?? (kind === "recovery" ? null : DEFAULT_MODEL));
+  const model = describe(kind, {
+    when: "reopen",
+    configured: tender ? env.RISA_TENDER_MODEL : null,
+    recorded: { provider: CLAUDE, model: record.model },
+  }).model.claude;
   const captained = kind === "backlog" && name === CAPTAIN_SESSION;
   const remote = tender
     ? TENDER
@@ -651,6 +650,14 @@ export function sessionBranch(dir: string, branch: string) {
   return topic ? branchKinds().branch("plan", topic) : "";
 }
 
+/** The model a Codex session of KIND opens again on: its role's on MACHINE, else the one RECORDED. */
+const codexModelOf = (kind: string, machine: Machine | null, recorded: string | undefined) =>
+  describe(kind, {
+    when: "reopen",
+    machine: agentFor(agentRoleOfKind(kind), machine),
+    recorded: { provider: CODEX, model: recorded },
+  }).model.codex;
+
 /** Reads the worktree's facts (branch, transcript, plan, session record) and chooses. */
 export function chooseFor(
   dir: string,
@@ -679,11 +686,11 @@ export function chooseFor(
     branch,
     runThrough: existsSync(plan) && runThrough(readFileSync(plan, "utf8")),
     record,
-    plannerModel: kind === "plan" ? plannerModelFor(topic, main) : DEFAULT_MODEL,
+    ...(kind === "plan" ? { plannerModel: plannerModelFor(topic, main) } : {}),
     ...(kind === "prd" ? { orchestrator: orchestratorModelFor(topic, main, record) } : {}),
     carryOn,
     permissionMode: permissionModeOf(machine),
-    ...(isCodex(record) ? { codexModel: codexModelOfKind(kind, machine, record?.model) } : {}),
+    ...(isCodex(record) ? { codexModel: codexModelOf(kind, machine, record?.model) } : {}),
     headless: headlessFacts(`${kind}-${topic}`, record, dir, kind, main, sessions, projects),
   });
 }

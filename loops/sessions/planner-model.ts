@@ -1,35 +1,38 @@
-// The model a topic's planner runs on: Fable for a registry row flagged
-// `design-fable`, else opus. `plan`, the opener and the dispatcher all ask here. The
-// registry is read through the backlog's door.
+// The model a topic's planner opens on: what agent roles says for its registry row's flags
+// (roles/table.ts). `plan` and the opener ask here. The registry is read through the backlog's door.
 //
 // CLI: node planner-model.ts <topic> <main checkout>   prints the model
 import { isMain } from "../shared/is-main.mjs";
 import { loadConfig } from "../config/config.ts";
 import "../config/config-or-exit.ts";
-import { plannerModel, readBacklog } from "../../backlog/door.ts";
-
-export { plannerModel };
+import { readBacklog } from "../../backlog/door.ts";
+import { describe } from "../roles/door.ts";
 
 /**
- * The planner's model for TOPIC, from MAIN's live registry; opus when it can't be read.
+ * TOPIC's row's flags in MAIN's live registry; none when it can't be read.
  * @param main the project's main checkout
  * @param opts the config (default: loadConfig's) and the env the store's clones are found by
  */
-export function plannerModelFor(
+export function plannerFlags(
   topic: string,
   main: string,
   {
     config,
     env = process.env,
   }: { config?: Record<string, any>; env?: Record<string, string | undefined> } = {},
-) {
+): string[] {
   try {
     const rows = readBacklog(config ?? loadConfig({ env }).config, main, { env }).topics();
-    return plannerModel(rows.find((r) => r.topic === topic));
+    return rows.find((r) => r.topic === topic)?.flags ?? [];
   } catch {
-    return plannerModel(undefined);
+    // fallback: an unread row has no flags, so the planner's usual model
+    return [];
   }
 }
+
+/** The Claude model TOPIC's planner opens on, fresh or again, from MAIN's live registry. */
+export const plannerModelFor = (...args: Parameters<typeof plannerFlags>): string =>
+  describe("plan", { when: "open", flags: plannerFlags(...args) }).model.claude ?? "";
 
 if (isMain(import.meta.url)) {
   const [topic, main] = process.argv.slice(2);

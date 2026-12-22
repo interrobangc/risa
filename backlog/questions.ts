@@ -20,16 +20,3 @@ export const checkpointWhy = (why: string): string => `${why}; ${CHECKPOINT_MARK
 /** Whether ROW is a held follow-on: held, its reason carrying CHECKPOINT_MARKER. */
 export const isCheckpoint = (row: { flags: string[]; held?: { why: string } }): boolean =>
   row.flags.includes("hold") && (row.held?.why ?? "").includes(CHECKPOINT_MARKER);
-
-// ---- to agent roles (rewrite-agent-roles-3) -------------------------------------------
-
-/** The model a row's planner runs on: Fable when flagged `design-fable`, else opus. */
-export const plannerModel = (row: { flags?: string[] } | undefined): "fable" | "opus" =>
-  row?.flags?.includes("design-fable") ? "fable" : "opus";
-/** The flags that put a row's plan pass on Fable (RISA-2677). */
-export const PLAN_SKEPTIC_FABLE = ["plan-skeptic-fable", "skeptic-fable", "design-fable"];
-/** The flags that put a row's wave code reviews on Fable (RISA-2677). */
-export const CODE_SKEPTIC_FABLE = ["code-skeptic-fable", "skeptic-fable", "design-fable"];
-/** Has the row any flag that runs one of its sessions on Fable? */
-export const fableRow = (row: { flags?: string[] } | undefined): boolean =>
-  !!row?.flags?.some((f) => [...PLAN_SKEPTIC_FABLE, ...CODE_SKEPTIC_FABLE].includes(f));

@@ -8,8 +8,8 @@
 //     subjects on the trunk's first-parent history, each on the UTC day (the committer's)
 //     of the last such commit naming it, with that commit's type (feat or fix); the range
 //     (UTC days, inclusive) keeps the days in it. [{ day, ids, types }] by day.
-//   - topicKinds(...texts): each registry row's kind, from the backlog's and the archive's
-//     registries (rows as backlog gives them): `standing` → fix, a Fable flag (fableRow; an archived row's
+//   - topicKinds(rows): each registry row's kind, from the backlog's and the archive's
+//     registries (rows as backlog gives them): `standing` → fix, a flag that changes a model (roles/door.ts flagsChangeModel; an archived row's
 //     retired `design` too) → design, else feature.
 //   - itemTopics(items): each backlog item's topic (its `prd`), by id.
 //   - costPerItem({ rows, landed, itemTopic, kinds, hours, prices }): pure. Per UTC day
@@ -35,7 +35,7 @@
 import { execFileSync } from "node:child_process";
 
 import "../config/config-or-exit.ts";
-import { fableRow } from "../../backlog/door.ts";
+import { flagsChangeModel } from "../roles/door.ts";
 import { backlogIds } from "../config/config.ts";
 import type { Churn } from "./cost-churn.ts";
 import { BASE_MODEL, PRICES, priceOf, weightedTokens } from "./token-price.ts";
@@ -128,7 +128,7 @@ export function topicKinds(rows: { topic: string; flags: string[] }[]): Record<s
   for (const r of rows)
     kinds[r.topic] = r.flags.includes("standing")
       ? "fix"
-      : fableRow(r) || r.flags.includes("design")
+      : flagsChangeModel(r.flags) || r.flags.includes("design")
         ? "design"
         : "feature";
   return kinds;

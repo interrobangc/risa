@@ -177,7 +177,14 @@ describe("static-all scoped to a diff (RISA-4447)", () => {
 
   it("a one-file test-only diff runs no whole-repo script whose inputs it doesn't touch", () => {
     const { ran, args } = scoped("loops/orchard/grove.test.mjs\n");
-    expect(ran).toEqual(["format:check", "lines:check", "lint:files", "rules:check", "times:missing"]);
+    expect(ran).toEqual([
+      "format:check",
+      "lines:check",
+      "lint:files",
+      "models:check",
+      "rules:check",
+      "times:missing",
+    ]);
     expect(args("lint_files")).toBe("loops/orchard/grove.test.mjs");
     expect(args("format_check")).toBe("loops/orchard/grove.test.mjs");
   });

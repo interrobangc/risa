@@ -33,6 +33,7 @@ import { REMOVE, storeFor } from "../../backlog/door.ts";
 import { span } from "../asks/asks.ts";
 import { toolCmd } from "../config/config.ts";
 import { drainDecision, drainSettings, planOf, probeAllowed } from "../dispatch/drain-core.ts";
+import { describe } from "../roles/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { askTextOf } from "./fleet-digest.ts";
 import type { Digest } from "./fleet-digest.ts";
@@ -50,7 +51,7 @@ export const RANKS_FILE = "fleet-ranks.json";
 export const LEDGER_FILE = "fleet-ledger.json";
 export const BRIEF_V = 1;
 /** The writer's model (a print run's default). */
-export const MODEL = "sonnet";
+export const MODEL = describe("fleet-brief", { when: "job" }).model.claude ?? "";
 /** The print run's flags on MODEL (the prompt goes on stdin). */
 export const CLAUDE_ARGS = [
   "-p",

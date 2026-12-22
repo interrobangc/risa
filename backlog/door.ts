@@ -34,7 +34,6 @@ export {
   listLandings,
   writeLanding,
 } from "./landing-home.ts";
-export { CODE_SKEPTIC_FABLE, fableRow, plannerModel } from "./questions.ts";
 
 const require = createRequire(import.meta.url);
 type Plans = typeof import("./plan-copy.ts");
