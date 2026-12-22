@@ -48,7 +48,8 @@
 //                     merge-back first migrates the hub (migrateForQueue), then runs
 //                     between the queue's enter (kind ship) and leave, commit before the
 //                     push, its entry kept by a hold child (landing/land-queue-cli.ts hold) from
-//                     enter to leave; a place check before the push that finds it passed
+//                     enter to leave (one the runner already holds stays the runner's,
+//                     RISA_SHIP_LINE_ID; RISA-4851); a place check before the push that finds it passed
 //                     (waiting) or dropped (gone) waits or joins again and redoes the
 //                     fetch and merge. Its refusals say to run the ship again and print no push, and
 //                     a conflict is merged by hand on merge-back/v<version>, which the
@@ -69,20 +70,9 @@
 //                     link=<the ln line>; ~/.local/bin is untouched: the install runs
 //                     with --no-link, skipping its machine steps (the busy check, the
 //                     relink, the autostart job), which notify's relink and autostart do.
-//   notify <version>  each other repo in the machine config whose config's risaVersion
-//                     is below the version gets one report (topic risa-release) in its
-//                     own asks, filed by the install's bin/risa run from that repo (with
-//                     RISA_NO_PIN=1, so never the repo's pinned release: RISA-1362)
-//                     without the ship's STRIP_ENV (which would file it in Risa's).
-//                     Prints notified=<name> (<their version>) each. Then each project
-//                     the message store knows with no checkout in the machine config
-//                     (message.ts's gather; never this one) gets one message through
-//                     its send: elsewhere=<name> each, elsewhere=none for no store or
-//                     none such. A failed report or send fails it, after the others.
-//                     A repo here whose config doesn't load is skipped (a line on
-//                     stderr), and so is the store project its config's name (read
-//                     unvalidated) names; with no name to read, one more line says
-//                     its store project may be messaged as well. Last, its steps
+//   notify <version>  finishes the release on this machine and asks no other project to take
+//                     it: the user tells one by hand when it should (RISA-4221; the runner's
+//                     record phase still tells a project an item's `notify` names). Prints steps
 //                     (RISA-1316): step=pinned below v<version>: <name> (v<pin>), …
 //                     naming each repo in the machine config (this one too) pinned below
 //                     it, then the `risa` link (landing/link-check.ts's binLink; RISA-1456):
@@ -110,9 +100,8 @@
 // shipBase (RISA_SHIP_AT's commit, else releaseBase),
 // ciOn (CI's conclusion on a commit, through ci-runs.mjs's commitRuns: the repo's newest
 // runs merged with --commit, RISA-1712; filtered to WORKFLOW_NAME there). Exit 0 done, 1 refused or failed, 2 usage.
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 
-type ChildProcess = ReturnType<typeof spawn>;
 type CiFail = { ok: false; cancelled?: true; why: string };
 type MergeFail = { ok: false; files: string[]; err: string };
 import {
@@ -126,12 +115,11 @@ import {
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import { DEFAULT_WAIT_MIN, EXIT, realIo } from "../ci/ci-io.mjs";
 import { commitRuns, listRuns, requestRun } from "../ci/ci-runs.mjs";
 import { ciTiers } from "../ci/tier-data.mjs";
 import { ConfigError, configIn, loadConfig } from "../loops/config/config.ts";
-import { StoreError } from "../loops/store/private-store-read.ts";
 import { isMain } from "../loops/shared/is-main.mjs";
 import { maskUrl, storePins } from "../loops/store/db-cli.ts";
 import { connect, migrate, migrationFiles, schemaOf } from "../loops/store/hub-db.ts";
@@ -145,11 +133,10 @@ import {
   place,
   queueLive,
 } from "../loops/landing/land-line.ts";
+import { running, startHold, stopHold, turn } from "../loops/landing/line-hold.ts";
 import { thisMachine } from "../loops/store/live-backend.ts";
 import { MachineConfigError, hubUrlOf, loadMachineConfig } from "../loops/config/machine.ts";
-import { gather, send } from "../loops/asks/message.ts";
 import { storeNameOf } from "../loops/fleet/peers.ts";
-import { MessageError } from "../loops/asks/messages.ts";
 import {
   binLink,
   compareVersions,
@@ -878,56 +865,6 @@ export async function migrateForQueue(
 /** How often a merge-back redoes its fetch and merge after losing the head before its push. */
 const REJOINS = 5;
 
-const HOLD_CLI = fileURLToPath(new URL("../loops/landing/land-queue-cli.ts", import.meta.url));
-
-/**
- * The hold child for entry ID (landing-queue-2): landing/land-queue-cli.ts hold renewing it for as
- * long as this process lives, in a process of its own since the merge-back's git calls are
- * synchronous and would starve an in-process timer. It leads a process group of its own, so a
- * stop that kills it kills the hub call it was making too (stopHold).
- */
-function startHold(id: number, q: ReturnType<typeof shipQueue>) {
-  const child = spawn(
-    process.execPath,
-    [HOLD_CLI, "hold", "--id", String(id), "--pid", String(process.pid), "--project", q.project],
-    { env: q.env, stdio: ["ignore", "ignore", "inherit"], detached: true },
-  );
-  child.on("error", () => {});
-  return child;
-}
-
-const sleepMs = (ms: number) =>
-  new Promise((r) => (setTimeout(r, ms) as unknown as { unref(): void }).unref());
-
-/** Whether CHILD has not ended (as far as this process has heard). */
-const running = (child: ChildProcess | null) =>
-  Boolean(child && child.pid && child.exitCode === null && child.signalCode === null);
-
-/**
- * Stop the hold child CHILD and wait for its end: SIGTERM ends it between two renewals; one
- * still renewing 5 s on is killed with its process group, so its hub call (a child of its own,
- * loops/store/hub.ts) never renews after the merge-back's leave: on a PGlite hub that call's
- * close wrote the left entry back (RISA-1745).
- */
-async function stopHold(child: ChildProcess | null) {
-  if (!running(child)) return;
-  const c = child as ChildProcess;
-  const ended = new Promise((r) => c.once("exit", r));
-  c.kill("SIGTERM");
-  const late = await Promise.race([ended.then(() => false), sleepMs(5_000).then(() => true)]);
-  if (late) {
-    try {
-      process.kill(-(c.pid as number), "SIGKILL");
-    } catch {
-      c.kill("SIGKILL");
-    }
-    await ended;
-  }
-}
-
-/** One turn of the event loop: a child's exit the synchronous git calls held back is heard. */
-const turn = () => new Promise((r) => (globalThis as any).setImmediate(r));
-
 /**
  * The merge-back with the queue live (landing-queue): the hub migrated, then fetch,
  * merge and push between enter (kind ship) and leave, commit before the push. From enter
@@ -938,7 +875,8 @@ const turn = () => new Promise((r) => (globalThis as any).setImmediate(r));
  * used in place of its own: origin's trunk merged in when it moved since, its tip pushed,
  * the branch deleted. Its own merge is mergeIntoTrunk's (the CHANGELOG rebuilt, RISA-2182);
  * the hand branch's merge of the trunk is git's. Every refusal says to run the ship again; none prints a push. The
- * local trunk never moves.
+ * local trunk never moves. An entry the ship's runner holds (RISA_SHIP_LINE_ID, RISA-4851) is
+ * the same branch's, so the join hands it back, and it stays the runner's to leave.
  */
 async function queuedMergeBack(
   commit: string,
@@ -957,7 +895,7 @@ async function queuedMergeBack(
       )}): run risa ship ${version} again once the hub answers`,
     );
   let id: number | null = null;
-  let holder: ChildProcess | null = null;
+  let holder: ReturnType<typeof startHold> | null = null;
   /** Wait to be the head; a new entry (or a hold that ended) gets a new hold child. */
   const enterHeld = async () => {
     let got: number | null;
@@ -1061,7 +999,7 @@ async function queuedMergeBack(
     }
   } finally {
     await stopHold(holder);
-    if (id != null) await leave({ ...base, id }).catch(() => {});
+    if (id != null && id !== Number(q.env.RISA_SHIP_LINE_ID)) await leave({ ...base, id }).catch(() => {});
   }
 }
 
@@ -1444,85 +1382,6 @@ export async function smoke(version: string) {
   say(`link=ln -sf ${dir}/bin/risa ~/.local/bin/risa`);
 }
 
-/** The ship's variables a report filed in another repo must not inherit. */
-export const STRIP_ENV = [
-  "RISA_ASKS_DIR",
-  "RISA_SHIPS_DIR",
-  "RISA_SKEPTIC_DIR",
-  "RISA_NOTICES_DIR",
-  "RISA_CONFIG",
-  "RISA_CONFIG_FOUND",
-];
-/** The asks topic of a release's reports. */
-export const NOTIFY_TOPIC = "risa-release";
-
-/** The report a pinned project gets. */
-export const releaseReport = (version: string, theirs: string, dir: string) =>
-  `Risa v${version} is out; this project pins ${theirs} (risaVersion). To take it: read ` +
-  `v${version} in ${dir}/CHANGELOG.md, run risa install ${version}, then set risaVersion to ` +
-  `${version} in the project config.`;
-
-/** The message a project on another machine gets (ship can't read its pin). */
-export const releaseMessage = (version: string) =>
-  `Risa v${version} is out. If this project pins a lower risaVersion, to take it: read ` +
-  `v${version} in Risa's CHANGELOG.md, run risa install ${version}, then set risaVersion to ` +
-  `${version} in the project config.`;
-
-/** The errors a store read or a send refuses with. */
-const sendError = (e: unknown) =>
-  e instanceof MessageError ||
-  e instanceof StoreError ||
-  e instanceof ConfigError ||
-  e instanceof MachineConfigError;
-
-/**
- * Messages each project the store knows with no checkout in the machine config (nor
- * this one), through message.ts's send; pushes each failure's name to FAILED. SKIPPED
- * names the checkouts here whose config doesn't load (gather's peers leave them out):
- * their store projects have a checkout here too, so get no message (RISA-1111).
- */
-function notifyElsewhere(version: string, main: string, failed: string[], skipped: string[] = []) {
-  let facts;
-  try {
-    facts = gather(main, process.env);
-  } catch (e) {
-    if (!sendError(e)) throw e;
-    process.stderr.write(`ship notify: the message store can't be read: ${(e as Error).message}\n`);
-    failed.push("the message store");
-    return;
-  }
-  const here = new Set([...facts.peers.map((p) => p.name), ...skipped]);
-  const away = (facts.storeProjects ?? []).filter((n) => n !== facts.self && !here.has(n)).sort();
-  if (!away.length) say("elsewhere=none");
-  for (const project of away) {
-    try {
-      send({ main, project, text: releaseMessage(version) });
-      say(`elsewhere=${project}`);
-    } catch (e) {
-      if (!sendError(e)) throw e;
-      process.stderr.write(`ship notify: messaging ${project} failed: ${(e as Error).message}\n`);
-      failed.push(project);
-    }
-  }
-}
-
-/**
- * The store name of the repo whose config is at PATH, read without validating it (as
- * peers.ts's storeNameOf derives it from a valid one); null when the file isn't JSON
- * or gives no name.
- */
-export function rawStoreName(path: string | null): string | null {
-  if (!path) return null;
-  try {
-    const raw = JSON.parse(readFileSync(path, "utf8"));
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-    const name = storeNameOf(raw);
-    return typeof name === "string" && name ? name : null;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Notify's link line: the relinked step (landing/link-check.ts's relink), the reason a newer
  * link is left, or nothing when it runs the install; with NO_LINK, or a link relink
@@ -1581,8 +1440,7 @@ async function autostartLine(version: string, dir: string): Promise<string | nul
 /** The notify verb; NO_LINK (--no-link, or RISA_NO_LINK=1) leaves the `risa` link alone. */
 export async function notify(version: string, noLink = process.env.RISA_NO_LINK === "1") {
   const dir = installDir(version);
-  const risa = join(dir, "bin", "risa");
-  if (!existsSync(risa)) refuse(`no install at ${dir} (the smoke phase makes it)`);
+  if (!existsSync(join(dir, "bin", "risa"))) refuse(`no install at ${dir} (the smoke phase makes it)`);
   let machine;
   try {
     machine = loadMachineConfig();
@@ -1595,60 +1453,12 @@ export async function notify(version: string, noLink = process.env.RISA_NO_LINK 
       .split("\n")[0]
       .replace(/^worktree /, ""),
   );
-  const env = { ...process.env };
-  for (const k of STRIP_ENV) delete env[k];
-  // The shipped release files each report, never the peer's pin (RISA-1362): an
-  // older pinned release may refuse this machine's config.
-  env.RISA_NO_PIN = "1";
-  const failed: string[] = [];
-  /** The store names of the repos skipped here. */
-  const skipped: string[] = [];
-  for (const repo of machine?.repos ?? []) {
-    if (real(repo.path) === self) continue;
-    let config;
-    let path: string | null = null;
-    try {
-      path = configIn(repo.path);
-      if (!path) continue;
-      config = loadConfig({ path }).config;
-    } catch (e) {
-      if (!(e instanceof ConfigError)) throw e;
-      process.stderr.write(`ship notify: ${repo.path} skipped: ${e.problems.join("; ")}\n`);
-      const name = rawStoreName(path);
-      if (name) skipped.push(name);
-      else
-        process.stderr.write(
-          `ship notify: ${repo.path}'s name can't be read, so a store project matching it may be messaged as well\n`,
-        );
-      continue;
-    }
-    const theirs = config.risaVersion;
-    if (!theirs || compareVersions(theirs, version) >= 0) continue;
-    const r = spawnSync(
-      risa,
-      ["ask", "--topic", NOTIFY_TOPIC, "--report", releaseReport(version, theirs, dir)],
-      {
-        cwd: repo.path,
-        env,
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "pipe"],
-        timeout: STEP_MS,
-      },
-    );
-    if (r.status === 0) say(`notified=${config.name} (${theirs})`);
-    else {
-      process.stderr.write(`ship notify: filing ${config.name}'s report failed: ${tail(r)}\n`);
-      failed.push(config.name);
-    }
-  }
-  notifyElsewhere(version, self, failed, skipped);
   const pinned = pinnedBelow(version, [self, ...(machine?.repos ?? []).map((r) => r.path)]);
   if (pinned) say(`step=${pinned}`);
   const link = linkLine(version, dir, noLink);
   if (link.line) say(link.line);
   const job = link.relinked ? await autostartLine(version, dir) : null;
   if (job) say(job);
-  if (failed.length) refuse(`no report or message reached ${failed.join(", ")}`);
 }
 
 const USAGE = "usage: release/ship.ts check|ship|smoke|notify <version> (notify: [--no-link])";
