@@ -187,7 +187,7 @@ describe("activityRows", () => {
   const rows = (/** @type {any} */ opts = {}) =>
     activityRows(f.sessions, {
       heartbeatDir: f.heartbeat,
-      jobsDir: f.jobs,
+      jobs: f.jobs,
       now: NOW,
       flavor: "none",
       proc: (pid) => (pid === LIVE ? { startedMs: Date.parse(at(60)) } : null),

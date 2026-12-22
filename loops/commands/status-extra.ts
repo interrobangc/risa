@@ -88,7 +88,7 @@ import { pendingPart } from "../sessions/session-requests.ts";
 import { type LiveState, liveState, passProbe, readRecords } from "../sessions/sessions.ts";
 import { linkPart } from "../landing/link-check.ts";
 import { toldOf } from "../asks/wait-rules.ts";
-import { jobState, readRecords as readJobs, runnerAlive, liveWait } from "../jobs/door.ts";
+import { jobState, readRecords as readJobs, liveWait } from "../jobs/door.ts";
 import { commandLineArgs } from "./route.ts";
 import {
   ancestorsOf,
@@ -714,16 +714,16 @@ export function watchesPart({
 }
 
 /**
- * The waits part, gathered: the job records in the jobs folder (RISA_JOBS_DIR, else
- * `.jobs` beside the sessions folder), each state read from its runner.
+ * The waits part, gathered: the jobs of the checkout whose sessions folder this
+ * is, each state read from its runner.
  */
 export function gatherWatches(
   sessionsDir: string,
   { now = Date.now(), env = process.env }: { now?: number; env?: NodeJS.ProcessEnv } = {},
 ) {
-  const dir = env.RISA_JOBS_DIR || join(dirname(sessionsDir), ".jobs");
-  const records = readJobs(dir).filter((r: { watch?: unknown } | null) => r?.watch);
-  return watchesPart({ records, stateOf: (r) => jobState(r, runnerAlive(r)), now });
+  const main = dirname(dirname(sessionsDir));
+  const records = readJobs({ env, main }).filter((r) => r.watch);
+  return watchesPart({ records, stateOf: (r) => jobState(r), now });
 }
 
 /** How long each part may take before status skips it, in seconds (RISA_STATUS_BOUND; RISA-1031). */

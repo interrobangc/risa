@@ -263,7 +263,7 @@ export function repoActivity(
   { path, now, config, failed = false }: RepoScan,
   rows: typeof activityRows = activityRows,
 ) {
-  const scan = rows(sessionsDirOf(path), { jobsDir: join(path, ".loops", ".jobs"), now, config });
+  const scan = rows(sessionsDirOf(path), { jobs: { main: path }, now, config });
   if (!failed) return scan;
   return scan.map((r: any) => ({
     ...r,

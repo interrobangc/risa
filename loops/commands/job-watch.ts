@@ -18,16 +18,7 @@ import { randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
-import {
-  JobRefusal,
-  jobState,
-  jobsDir,
-  liveWait,
-  readRecords,
-  runnerAlive,
-  startWait,
-  stopJob,
-} from "../jobs/door.ts";
+import { JobRefusal, jobState, liveWait, readRecords, startWait, stopJob } from "../jobs/door.ts";
 import type { JobRecord, NewWait } from "../jobs/door.ts";
 import { TOPIC_NAME, sessionOf, told, toldOf } from "../asks/wait-rules.ts";
 import type { Told } from "../asks/wait-rules.ts";
@@ -195,8 +186,7 @@ export function stopWatches(
 ) {
   const [flag, value] = args;
   if (!value || args.length > 2) throw new JobRefusal(USAGE);
-  const dir = jobsDir(env, cwd);
-  const records = readRecords(dir);
+  const records = readRecords({ env, cwd });
   let picked: JobRecord[];
   if (flag === "--stop-for") picked = told(records, value);
   else {
@@ -206,9 +196,7 @@ export function stopWatches(
     } catch {
       // fallback: gone already, so its path as given
     }
-    picked = records.filter(
-      (r: JobRecord) => r.watch && r.checkout === where && liveWait(r, jobState(r, runnerAlive(r))),
-    );
+    picked = records.filter((r: JobRecord) => r.watch && r.checkout === where && liveWait(r, jobState(r)));
   }
   for (const r of picked) stopJob(r.id, { env, cwd, out });
 }
@@ -220,9 +208,7 @@ export function jobWatch(args: string[], env: Env, cwd: string, out: (s: string)
     return 0;
   }
   const wait = declare(args, { checkout: checkoutOf(cwd), branch: branchOf(cwd), head: headCommit(cwd) });
-  const twin = readRecords(jobsDir(env, cwd)).find((r: JobRecord) =>
-    sameWatch(r, jobState(r, runnerAlive(r)), wait),
-  );
+  const twin = readRecords({ env, cwd }).find((r: JobRecord) => sameWatch(r, jobState(r), wait));
   if (twin) console.error(`job ${twin.id} (already running: attached)`);
   const id = twin?.id ?? startWait(wait, { env, cwd });
   out(`${id}\nrun \`risa ${keepsOneWait(env, cwd) ? "wait any" : `job wait ${id}`}\` in the background\n`);

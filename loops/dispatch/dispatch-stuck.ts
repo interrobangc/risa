@@ -239,15 +239,15 @@ export function backgroundSessions(
 }
 
 /**
- * Job records (jobs/record.ts) with their state read: a `waiting` or `running` one whose runner
- * ALIVE says is gone reads `lost` (jobState). A wait (RISA-1708) carries its
+ * Job records (jobs/door.ts) with their state read: a `waiting` or `running` one whose runner
+ * (ALIVE, tests' stand-in for looking) is gone reads `lost` (jobState). A wait (RISA-1708) carries its
  * `watch` (condition and role) and reads `running` while it is live (jobs'
  * `liveWait`), also `lost` between its runner's death and the tick's re-arm; one stamped
  * `watch.stopAsked` is dropped. Pure, given ALIVE.
  */
 export const liveJobs = (
   records: any[],
-  alive: (record: any) => boolean,
+  alive?: (record: any) => boolean,
 ): {
   id: string;
   owner?: string;
@@ -259,7 +259,7 @@ export const liveJobs = (
   records
     .filter((r) => !r?.watch?.stopAsked)
     .map((r) => {
-      const state = jobState(r, r?.state === "running" || r?.state === "waiting" ? alive(r) : true);
+      const state = jobState(r ?? {}, alive?.(r));
       return {
         id: String(r?.id ?? ""),
         owner: r?.owner,

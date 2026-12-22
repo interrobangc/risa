@@ -1,7 +1,6 @@
 // A wait's record as `risa job watch` writes it, with no runner started: for the tests that read one
 // (the dispatcher, the status, a session's note) or tell its role.
 import { declare } from "../commands/job-watch.ts";
-import type { JobRecord } from "../jobs/door.ts";
 
 type Declared = NonNullable<Parameters<typeof declare>[1]>;
 
@@ -10,7 +9,7 @@ export function waitRecord(
   args: string[],
   { id = "w1", main, owner = "main", ...from }: Declared & { id?: string; main: string; owner?: string },
   fields: Record<string, unknown> = {},
-): JobRecord {
+): { id: string; [field: string]: any } {
   const { condition, label, then, about, data } = declare(args, from);
   return {
     id,

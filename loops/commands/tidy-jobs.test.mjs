@@ -1,245 +1,17 @@
-// `risa tidy` and old ended jobs (RISA-1202): the pure `oldJobs`, then tidy-cli.ts
+// `risa tidy` and old ended jobs (RISA-1202; which are old is jobs/prune.test.mjs's): tidy-cli.ts
 // against a throwaway repo with a temp RISA_JOBS_DIR (stub hooks, a stub lsof; no
 // session, stack or GitHub is touched).
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { oldJobs, tick } from "../dispatch/job-tick.ts";
 import { fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
 
 const CLI = new URL("./tidy-cli.ts", import.meta.url).pathname;
 const DAY = 86400_000;
-const NOW = Date.parse("2026-11-30T12:00:00Z");
-const ago = (/** @type {number} */ days, now = NOW) => new Date(now - days * DAY).toISOString();
-
-describe("oldJobs", () => {
-  const record = (/** @type {string} */ id, /** @type {string} */ state, /** @type {number} */ days) => ({
-    id,
-    state,
-    started: ago(days + 1),
-    ...(["done", "failed", "stopped"].includes(state) ? { ended: ago(days) } : {}),
-    pid: 4242,
-  });
-  const keep = 7 * DAY;
-
-  it("returns the ended jobs past the keep, oldest first, and leaves the newer ones", () => {
-    const records = [
-      record("done-8", "done", 8),
-      record("failed-30", "failed", 30),
-      record("stopped-9", "stopped", 9),
-      record("done-6", "done", 6),
-      record("failed-1", "failed", 1),
-    ];
-    const old = oldJobs(records, NOW, keep, { alive: () => false, groupAlive: () => false });
-    expect(old.map((j) => j.id)).toEqual(["failed-30", "stopped-9", "done-8"]);
-    expect(old[2]).toEqual({ id: "done-8", state: "done", endedMs: NOW - 8 * DAY, ageMs: 8 * DAY });
-  });
-
-  it("never returns a running or waiting job, whatever its age", () => {
-    const records = [record("running-90", "running", 90), record("waiting-90", "waiting", 90)];
-    expect(oldJobs(records, NOW, keep, { alive: () => true, groupAlive: () => true })).toEqual([]);
-    expect(oldJobs(records, NOW, keep, { alive: () => true, groupAlive: () => false })).toEqual([]);
-  });
-
-  it("reads a lost job's end from its record's last write, never one whose group is live", () => {
-    const lost = { ...record("lost-90", "running", 90), written: NOW - 10 * DAY };
-    const recent = { ...record("lost-new", "waiting", 90), written: NOW - 2 * DAY };
-    const both = [lost, recent];
-    expect(oldJobs(both, NOW, keep, { alive: () => false, groupAlive: () => false })).toEqual([
-      { id: "lost-90", state: "lost", endedMs: NOW - 10 * DAY, ageMs: 10 * DAY },
-    ]);
-    expect(oldJobs(both, NOW, keep, { alive: () => false, groupAlive: () => true })).toEqual([]);
-    // A lost record as written, too.
-    const written = { id: "lost-w", state: "lost", started: ago(20), written: NOW - 20 * DAY };
-    expect(oldJobs([written], NOW, keep, { alive: () => true, groupAlive: () => true })).toEqual([]);
-    expect(
-      oldJobs([written], NOW, keep, { alive: () => true, groupAlive: () => false }).map((j) => j.id),
-    ).toEqual(["lost-w"]);
-  });
-
-  it("keeps a done job whose runner still runs its unsettled --then, however old", () => {
-    const busy = { ...record("then-busy", "done", 30), then: { cmd: "risa job wait x" } };
-    const settled = { ...record("then-done", "done", 30), then: { cmd: "true", exit: 0 } };
-    const ids = (/** @type {boolean} */ live) =>
-      oldJobs([busy, settled], NOW, keep, { alive: () => live, groupAlive: () => false }).map((j) => j.id);
-    expect(ids(true)).toEqual(["then-done"]);
-    expect(ids(false)).toEqual(["then-busy", "then-done"]);
-  });
-
-  it("skips what isn't a job record (a result file, a state it doesn't know)", () => {
-    const records = [
-      { id: "x.result", result: "hi" },
-      { ...record("odd", "done", 30), state: "odd" },
-    ];
-    expect(oldJobs(records, NOW, keep, { alive: () => false, groupAlive: () => false })).toEqual([]);
-  });
-});
-
-describe("the job tick prunes old ended jobs (RISA-2159)", () => {
-  /** @type {string} */ let root;
-  afterEach(() => rmSync(root, { recursive: true, force: true }));
-
-  it("removes only the old ended ones, keeping one a live watch or a lander record names", () => {
-    root = realpathSync(tempDir("tick-prune-"));
-    const jobs = join(root, "jobs");
-    const lander = join(root, "lander");
-    for (const d of [jobs, lander]) mkdirSync(d, { recursive: true });
-    const now = Date.now();
-    const job = (/** @type {string} */ id, /** @type {object} */ fields, /** @type {number} */ days) => {
-      const rec = {
-        id,
-        kind: "command",
-        label: id,
-        cmd: ["true"],
-        owner: "loaf",
-        started: ago(days + 1, now),
-        ...fields,
-      };
-      writeFileSync(join(jobs, `${id}.json`), JSON.stringify(rec));
-      writeFileSync(join(jobs, `${id}.log`), "output\n");
-      const at = new Date(now - days * DAY);
-      utimesSync(join(jobs, `${id}.json`), at, at);
-    };
-    const done = (/** @type {number} */ days) => ({ state: "done", exit: 0, ended: ago(days, now) });
-    job("old-done", done(8), 8);
-    job("old-failed", { state: "failed", exit: 1, ended: ago(5, now) }, 5);
-    job("fresh-done", done(0.5), 0.5);
-    job("watched", done(8), 8);
-    job("landed-on", done(8), 8);
-    job("lander-gone", done(8), 8);
-    job(
-      "live-watch",
-      {
-        state: "running",
-        runnerPid: process.pid,
-        cmd: ["risa", "job", "wait", "watched"],
-        watch: { condition: "cmd" },
-      },
-      9,
-    );
-    // The lander's record names landed-on beside its live marker; lander-gone's topic has no marker.
-    writeFileSync(join(lander, "loaf.json"), JSON.stringify({ topic: "loaf", wave: 3 }));
-    writeFileSync(join(lander, "loaf.jobs"), "landed-on\n");
-    writeFileSync(join(lander, "crumb.jobs"), "lander-gone\n");
-    /** @type {string[]} */
-    const lines = [];
-    const env = {
-      ...process.env,
-      RISA_JOBS_DIR: jobs,
-      RISA_LANDER_DIR: lander,
-      RISA_JOB_KEEP_DAYS: "",
-      RISA_SIGNAL: "off",
-    };
-    tick([], env, root, (s) => void lines.push(s), {
-      alive: (r) => r.runnerPid === process.pid,
-      groupAlive: () => false,
-      bootAt: 0,
-    });
-    const left = existsSync(jobs)
-      ? ["old-done", "old-failed", "fresh-done", "watched", "landed-on", "lander-gone", "live-watch"].filter(
-          (id) => existsSync(join(jobs, `${id}.json`)),
-        )
-      : [];
-    expect(left).toEqual(["fresh-done", "watched", "landed-on", "live-watch"]);
-    expect(existsSync(join(jobs, "old-done.log"))).toBe(false);
-    expect(lines.join("")).toMatch(/pruned 3 ended jobs/);
-  });
-});
-
-describe("the job tick keeps an old job it acts on (RISA-2159 review)", () => {
-  /** @type {string} */ let root;
-  afterEach(() => rmSync(root, { recursive: true, force: true }));
-
-  it("re-arms a long-lost --rearm job and a stale waiting one instead of pruning them", () => {
-    root = realpathSync(tempDir("tick-keep-"));
-    const jobs = join(root, "jobs");
-    mkdirSync(jobs, { recursive: true });
-    const now = Date.now();
-    for (const [id, state] of [
-      ["lost-rearm", "running"],
-      ["stale-wait", "waiting"],
-    ]) {
-      const rec = {
-        id,
-        kind: "command",
-        label: id,
-        cmd: ["true"],
-        owner: "loaf",
-        state,
-        rearm: true,
-        started: ago(6, now),
-        runnerPid: 999999,
-        pid: 999999,
-      };
-      writeFileSync(join(jobs, `${id}.json`), JSON.stringify(rec));
-      const at = new Date(now - 5 * DAY);
-      utimesSync(join(jobs, `${id}.json`), at, at);
-    }
-    /** @type {string[]} */
-    const lines = [];
-    const env = {
-      ...process.env,
-      RISA_JOBS_DIR: jobs,
-      RISA_LANDER_DIR: join(root, "lander"),
-      RISA_JOB_KEEP_DAYS: "",
-      RISA_SIGNAL: "off",
-    };
-    tick(["--dry-run"], env, root, (s) => void lines.push(s), {
-      alive: () => false,
-      groupAlive: () => false,
-      bootAt: 0,
-    });
-    const text = lines.join("");
-    expect(text).not.toMatch(/prune/);
-    expect(text).toMatch(/would re-arm lost-rearm/);
-    expect(text).toMatch(/would re-arm stale-wait/);
-  });
-
-  it("keeps an old ended job that a job it re-arms waits on", () => {
-    root = realpathSync(tempDir("tick-keep-"));
-    const jobs = join(root, "jobs");
-    mkdirSync(jobs, { recursive: true });
-    const now = Date.now();
-    const watch = {
-      id: "lost-watch",
-      kind: "command",
-      label: "lost-watch",
-      cmd: ["risa", "job", "wait", "old-done"],
-      owner: "loaf",
-      state: "running",
-      rearm: true,
-      started: ago(6, now),
-      runnerPid: 999999,
-      pid: 999999,
-    };
-    const done = { ...watch, id: "old-done", label: "old-done", cmd: ["true"], state: "done", rearm: false };
-    Object.assign(done, { ended: ago(5, now) });
-    for (const rec of [watch, done]) {
-      writeFileSync(join(jobs, `${rec.id}.json`), JSON.stringify(rec));
-      const at = new Date(now - 5 * DAY);
-      utimesSync(join(jobs, `${rec.id}.json`), at, at);
-    }
-    /** @type {string[]} */
-    const lines = [];
-    const env = {
-      ...process.env,
-      RISA_JOBS_DIR: jobs,
-      RISA_LANDER_DIR: join(root, "lander"),
-      RISA_JOB_KEEP_DAYS: "",
-      RISA_SIGNAL: "off",
-    };
-    tick(["--dry-run"], env, root, (s) => void lines.push(s), {
-      alive: () => false,
-      groupAlive: () => false,
-      bootAt: 0,
-    });
-    const text = lines.join("");
-    expect(text).not.toMatch(/prune/);
-    expect(text).toMatch(/would re-arm lost-watch/);
-  });
-});
+const ago = (/** @type {number} */ days, /** @type {number} */ now) =>
+  new Date(now - days * DAY).toISOString();
 
 describe("tidy-cli.ts and old jobs", () => {
   /** @type {string} */ let root;
@@ -260,7 +32,7 @@ describe("tidy-cli.ts and old jobs", () => {
     JSON.parse(tidy(["--json"], extra))
       .safe.filter((/** @type {{ kind: string }} */ f) => f.kind === "job")
       .map((/** @type {{ target: string, why: string }} */ f) => `${f.target}: ${f.why}`);
-  const files = (/** @type {string} */ id) => [`${id}.json`, `${id}.log`, `${id}.result.json`];
+  const files = (/** @type {string} */ id) => [`${id}.json`, `${id}.log`, `${id}.d`];
   /** Writes a job's three files, its record last written DAYS ago. */
   const job = (/** @type {string} */ id, /** @type {object} */ fields, /** @type {number} */ days) => {
     const now = Date.now();
@@ -269,7 +41,8 @@ describe("tidy-cli.ts and old jobs", () => {
       JSON.stringify({ id, kind: "command", label: id, started: ago(days + 1, now), ...fields }),
     );
     writeFileSync(join(jobs, `${id}.log`), "output\n");
-    writeFileSync(join(jobs, `${id}.result.json`), JSON.stringify({ id: `${id}-result`, message: "hi" }));
+    mkdirSync(join(jobs, `${id}.d`), { recursive: true });
+    writeFileSync(join(jobs, `${id}.d`, "result.json"), JSON.stringify({ message: "hi" }));
     const at = new Date(now - days * DAY);
     utimesSync(join(jobs, `${id}.json`), at, at);
   };
@@ -315,8 +88,12 @@ describe("tidy-cli.ts and old jobs", () => {
     job("new-failed", { state: "failed", ended: ago(2, Date.now()), exit: 1 }, 2);
     // Running for a month under a live runner (this test's own process).
     job("live-running", { state: "running", runnerPid: process.pid, runnerCmd: null, pid: null }, 30);
-    // Lost ten days ago: its runner and its command are gone.
-    job("old-lost", { state: "running", runnerPid: 999999, runnerCmd: null, pid: 999998 }, 10);
+    // Lost ten days ago, and reported: its runner and its command are gone.
+    job(
+      "old-lost",
+      { state: "running", reported: true, runnerPid: 999999, runnerCmd: null, pid: 999998 },
+      10,
+    );
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
 
@@ -329,7 +106,7 @@ describe("tidy-cli.ts and old jobs", () => {
       ])) {
         const fields =
           state === "lost"
-            ? { state: "running", runnerPid: 999999, runnerCmd: null, pid: 999998 }
+            ? { state: "running", reported: true, runnerPid: 999999, runnerCmd: null, pid: 999998 }
             : { state, ended: ago(age, Date.now()) };
         job(`${state}-${side}`, fields, age);
       }
@@ -362,12 +139,15 @@ describe("tidy-cli.ts and old jobs", () => {
       for (const f of files(id)) expect(existsSync(join(jobs, f)), f).toBe(true);
   });
 
-  it("never lists a lost job whose own clean-up hasn't run (RISA-1223)", () => {
-    const lost = { state: "running", runnerPid: 999999, pid: 999998, onLost: ["true"] };
-    job("unswept", lost, 10);
-    job("swept", { ...lost, reported: true }, 10);
-    const listed = safeJobs();
-    expect(listed).toContain("swept: lost, ended 10d ago");
-    expect(listed.some((l) => l.startsWith("unswept"))).toBe(false);
+  it("lists no lost job nobody was told of, nor one a live lander names", () => {
+    const lost = { state: "running", runnerPid: 999999, pid: 999998 };
+    job("untold", lost, 10);
+    job("told", { ...lost, reported: true }, 10);
+    const lander = join(root, "lander");
+    mkdirSync(lander);
+    writeFileSync(join(lander, "loaf.json"), JSON.stringify({ topic: "loaf", wave: 3 }));
+    writeFileSync(join(lander, "loaf.jobs"), "old-done\n");
+    const listed = safeJobs({ RISA_LANDER_DIR: lander }).map((l) => l.split(":")[0]);
+    expect(listed.sort()).toEqual(["old-lost", "told"]);
   });
 });

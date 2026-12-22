@@ -4,7 +4,7 @@
 //
 // sessions/context.ts loads this with require(), so neither it nor what it imports has a top-level
 // await: it never imports message.ts.
-import { JobRefusal, jobState, liveWait, runnerAlive } from "../jobs/door.ts";
+import { JobRefusal, jobState, liveWait } from "../jobs/door.ts";
 import type { JobRecord } from "../jobs/door.ts";
 
 /** What a wait's declarer hands in for the telling: read back by `toldOf`, printed beside `watch`'s own fields. */
@@ -59,7 +59,7 @@ const sessionOrNull = (role: string) => {
 export const told = (
   records: any[],
   session: string,
-  stateOf: (record: any) => string = (r) => jobState(r, runnerAlive(r)),
+  stateOf: (record: any) => string = (r) => jobState(r),
 ) =>
   records.filter(
     (r) => r?.watch && sessionOrNull(toldOf(r).tell ?? "") === session && liveWait(r, stateOf(r)),

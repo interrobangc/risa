@@ -7,7 +7,7 @@ import { basename, dirname, join } from "node:path";
 import { TENDER_LINE, doneTopicsOf, listAsks } from "../asks/asks.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import { selfEndMemory, standingMemory, waitedItems } from "./dispatch-pick.ts";
-import { jobState, jobsDir, readRecords as readJobRecords, runnerAlive, liveWait } from "../jobs/door.ts";
+import { jobState, readRecords as readJobRecords, liveWait } from "../jobs/door.ts";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
 import { workSwitch } from "../config/machine.ts";
 import { idleOf } from "../landing/finish.ts";
@@ -574,9 +574,7 @@ export function selfEndItemsOf(record: { selfEndItems?: unknown }): { selfEndIte
  */
 function waitedOf(main: string, env: NodeJS.ProcessEnv) {
   try {
-    const waits = readJobRecords(jobsDir(env, main)).filter((r: any) =>
-      liveWait(r, jobState(r, runnerAlive(r))),
-    );
+    const waits = readJobRecords({ env, main }).filter((r: any) => liveWait(r, jobState(r)));
     let normalize: ((id: string) => string) | undefined;
     try {
       normalize = backlogIds(loadConfig({ env }).config).normalize;

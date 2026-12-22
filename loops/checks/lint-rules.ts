@@ -490,7 +490,7 @@ export const KNOWN_EXCEPTIONS: Record<"run-group" | "fixture-copy" | "fixed-time
     "loops/shared/is-main.test.mjs",
     "loops/sessions/agent-job.test.mjs",
     "loops/jobs/then.test.mjs",
-    "loops/dispatch/job-tick.test.mjs",
+    "loops/jobs/tick.test.mjs",
     "loops/jobs/attach.test.mjs",
     "loops/jobs/list.test.mjs",
     "loops/jobs/command.test.mjs",

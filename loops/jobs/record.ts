@@ -29,6 +29,7 @@ import { constants } from "node:os";
 import { join, resolve } from "node:path";
 import { settingOf } from "../config/setting.ts";
 import { mainCheckout } from "../shared/checkout.ts";
+import { processLive } from "../shared/live.ts";
 import { loadScale, readLoad } from "../shared/load.ts";
 
 /** The states a record can read. */
@@ -58,10 +59,15 @@ export class JobUsageError extends JobRefusal {
 
 /**
  * A record's state: its own, except a `waiting` or `running` one whose runner is gone
- * (or its pid reused) reads `lost`.
+ * (or its pid reused) reads `lost`. ALIVE: whether its runner is there, looked at when not given.
  */
-export const jobState = (record: { state: string; commandExit?: number }, runnerAlive: boolean) =>
-  LIVE_STATES.includes(record.state) && !runnerAlive ? endOf(record) : record.state;
+export function jobState(
+  record: { state: string; commandExit?: number } & Partial<Parameters<typeof runnerRead>[0]>,
+  alive?: boolean,
+): string {
+  if (!LIVE_STATES.includes(record.state)) return record.state;
+  return (alive ?? runnerAlive({ started: "", ...record })) ? record.state : endOf(record);
+}
 
 /**
  * A live record's end once its runner is gone: `done` or `failed` by the exit its command
@@ -202,6 +208,15 @@ export const newRecord = ({
 export const settledOf = (record: { state: string; then?: { cmd: string; exit?: number } }) =>
   !record.then || record.state === "stopped" || typeof record.then.exit === "number";
 
+/**
+ * Whether nothing of an ended record is left to run: it is settled, or its follow-up was cut off
+ * with its runner. ALIVE: whether the runner is there, looked at when it matters and isn't given.
+ */
+export const followUpOver = (
+  record: Parameters<typeof settledOf>[0] & Parameters<typeof runnerRead>[0],
+  alive?: boolean,
+) => settledOf(record) || !(alive ?? runnerAlive(record));
+
 /** What the runner's command line holds (a reused pid's won't). */
 export const runnerCmdOf = (id: string) => `job.ts supervise ${id}`;
 
@@ -225,15 +240,6 @@ export function exitOf(record: { exit?: number | null; signal?: string | null; c
   return n ? 128 + n : 1;
 }
 
-/** A short age: 42s, 5m, 3h, 2d. */
-export function ageOf(ms: number) {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  if (s < 60) return `${s}s`;
-  if (s < 3600) return `${Math.floor(s / 60)}m`;
-  if (s < 48 * 3600) return `${Math.floor(s / 3600)}h`;
-  return `${Math.floor(s / 86400)}d`;
-}
-
 /**
  * Whether `list` shows a job: every one with ALL, else running, waiting and lost ones
  * (a lost one needs attention) and an ended one whose follow-up still runs (unsettled,
@@ -244,7 +250,7 @@ export function listed(
   all: boolean,
 ) {
   if (all || [...LIVE_STATES, "lost"].includes(job.state)) return true;
-  return !settledOf(job) && runnerAlive(job);
+  return !followUpOver(job);
 }
 
 /**
@@ -270,7 +276,7 @@ export const liveWait = (record: any, state: string) =>
   Boolean(record?.watch) && !record.watch.stopAsked && (state === "running" || state === "lost");
 
 /**
- * Whether RECORD is a twin of a new job: a command job of the same owner, checkout,
+ * Whether RECORD is a twin of a new job: one of the same owner, checkout,
  * cwd and `head` commit (a record from before `head` was kept matches only a job with
  * none: RISA-1488), the same command exactly and the same follow-up, with no `at` or
  * `rearm`. Pure; the caller checks it is still running.
@@ -294,7 +300,6 @@ export function isTwin(
   },
 ) {
   return (
-    record.kind === "command" &&
     record.owner === owner &&
     (record.checkout ?? null) === checkout &&
     (record.head ?? null) === head &&
@@ -353,6 +358,10 @@ export type JobRecord = {
   exit?: number | null;
   signal?: string | null;
   commandExit?: number;
+  kind?: string;
+  label?: string;
+  owner?: string;
+  shown?: string[];
   [field: string]: any;
 };
 
@@ -413,18 +422,8 @@ export function readRecords(dir: string) {
 /** Blocks for MS. */
 export const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-/** Whether PID is a live process. */
-const live = (pid: number) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "EPERM";
-  }
-};
-
 /** Whether process group PGID has a member left. */
-export const groupLive = (pgid: number | null | undefined) => Boolean(pgid && pgid > 0 && live(-pgid));
+export const groupLive = (pgid: number | null | undefined) => Boolean(pgid && pgid > 0 && processLive(-pgid));
 
 /** The seconds a runner has to write its pid on a quiet machine (starts took 5-18 s at loads of 14-35, hence 20). */
 export const startGrace = (env: Record<string, string | undefined>, cwd: string): number =>
@@ -456,14 +455,14 @@ export function runnerRead({
   rearmedAt?: string;
 }): "alive" | "gone" | "unknown" {
   if (!runnerPid) return Date.now() - Date.parse(rearmedAt ?? started) < startLimit() ? "alive" : "gone";
-  if (!live(runnerPid)) return "gone";
+  if (!processLive(runnerPid)) return "gone";
   if (!runnerCmd) return "alive";
   const r = spawnSync("ps", ["-ww", "-p", String(runnerPid), "-o", "stat=", "-o", "command="], {
     encoding: "utf8",
   });
   const [, stat = "", command = ""] = /^\s*(\S+)\s+(\S.*)$/s.exec(r.stdout ?? "") ?? [];
   // Looked at again: ps also fails for a pid that ended since the first look.
-  if (r.status !== 0 || !command) return live(runnerPid) ? "unknown" : "gone";
+  if (r.status !== 0 || !command) return processLive(runnerPid) ? "unknown" : "gone";
   if (command.includes(runnerCmd)) return "alive";
   if (/^Z|E/.test(stat)) return "gone";
   return /^\(.*\)$/.test(command.trim()) ? "unknown" : "gone";
@@ -479,7 +478,7 @@ export const runnerAlive = (record: Parameters<typeof runnerRead>[0]) => runnerR
 /** A record with its state read. */
 export const withState = (record: JobRecord): JobRecord => ({
   ...record,
-  state: jobState(record, runnerAlive(record)),
+  state: jobState(record),
 });
 
 // eslint-disable-next-line no-control-regex -- the escape codes themselves (CSI, OSC, the two-byte ones)

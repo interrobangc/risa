@@ -12,8 +12,9 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { jobFolder, readRecord, readRecords, writeRecord } from "../jobs/door.ts";
+import { jobFolder, readRecord, readRecords } from "../jobs/door.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
+import { writeRecord } from "../test-support/job-record.ts";
 import { alive, removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { processOf } from "./sessions.ts";
 

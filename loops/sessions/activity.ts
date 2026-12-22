@@ -13,7 +13,7 @@
 //     background: false }), then the background ones (`background`; true), oldest
 //     first. `subagents`: the record's live subagents, oldest first ({ label, type,
 //     model, startedAt, background }).
-//   - activityRows(sessions, { heartbeatDir, jobsDir, now, … }): one row per live
+//   - activityRows(sessions, { heartbeatDir, jobs, now, … }): one row per live
 //     session (recordLive), in name order: name, pid, label (sessionLabel, or null),
 //     state, since, userAt (the heartbeat's promptAt), commands, subagents, jobs
 //     (its owner's waiting or running jobs: { id, name, state, startedAt }), context
@@ -31,7 +31,9 @@
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { contextDirOf, recordLimits, sizeNote, sizeRecord } from "./context.ts";
-import { jobState, jobsDir as jobsDirOf, readRecords as readJobs, runnerAlive } from "../jobs/door.ts";
+import { jobState, readRecords as readJobs } from "../jobs/door.ts";
+import type { Jobs } from "../jobs/door.ts";
+import { mainCheckout } from "../shared/checkout.ts";
 import { machineFlavor } from "./captain.ts";
 import { sessionLabel } from "./session-names.ts";
 import { defaultDir, readRecords, recordLive } from "./sessions.ts";
@@ -149,17 +151,17 @@ export function activityRows(
     heartbeatDir = heartbeatDirOf(sessions),
     contextDir = contextDirOf(sessions),
     config = undefined,
-    jobsDir = null,
+    jobs: from = null,
     now = Date.now(),
     flavor = machineFlavor(),
     session = null,
     proc,
-    jobAlive = runnerAlive,
+    jobAlive,
   }: {
     heartbeatDir?: string;
     contextDir?: string;
     config?: Record<string, any> | null;
-    jobsDir?: string | null;
+    jobs?: Jobs | null;
     now?: number;
     flavor?: string;
     session?: string | null;
@@ -188,10 +190,10 @@ export function activityRows(
   for (const r of readHeartbeats(heartbeatDir, (s, pid) => pids.get(s) === Number(pid)))
     if (!r.agent) beats.set(r.session, r);
   const jobs: any[] = [];
-  if (jobsDir)
-    for (const j of readJobs(jobsDir)) {
-      if (!pids.has(j.owner) || !OPEN_JOBS.includes(j.state)) continue;
-      const state = jobState(j, jobAlive(j));
+  if (from)
+    for (const j of readJobs(from)) {
+      if (!j.owner || !pids.has(j.owner) || !OPEN_JOBS.includes(j.state)) continue;
+      const state = jobState(j, jobAlive?.(j));
       if (OPEN_JOBS.includes(state))
         jobs.push({ owner: j.owner, id: j.id, name: j.label ?? null, state, startedAt: j.started ?? null });
     }
@@ -234,13 +236,9 @@ export function cli(args: string[], env = process.env, cwd = process.cwd()) {
       return 2;
     }
   }
-  let jobs: string | null = null;
-  try {
-    jobs = jobsDirOf(env, cwd);
-  } catch {
-    // fallback: no git checkout and no RISA_JOBS_DIR: no jobs
-  }
-  const rows = activityRows(defaultDir(), { jobsDir: jobs, session });
+  // No git checkout and no RISA_JOBS_DIR: no jobs.
+  const jobs = env.RISA_JOBS_DIR || mainCheckout(cwd) ? { env, cwd } : null;
+  const rows = activityRows(defaultDir(), { jobs, session });
   if (json) console.log(JSON.stringify(rows));
   else for (const r of rows) console.log(`${r.name} ${r.state} ${r.since ?? "-"}`);
   return 0;

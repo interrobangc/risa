@@ -3,7 +3,7 @@
 //   wait-tell.ts tell <id>
 //       one message, marked `via: "wait"`, to the mailbox of the role's session in the wait's main
 //       checkout (its record's `cwd`). Exits 0 when it is told, 1 when it couldn't be: the tick then
-//       runs it again. Its key was made with the wait, so a try after one that wrote the message and
+//       runs it again, and in the end tells it from its own copy (job-lost.ts). Its key was made with the wait, so a try after one that wrote the message and
 //       then died writes no second one.
 //   wait-tell.ts told <session>
 //       the live waits that will tell SESSION, one line each: id, condition, note (tabs)
@@ -17,17 +17,8 @@ import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { loadConfig, storeNameOf } from "../config/config.ts";
 import { machineName } from "../fleet/home.ts";
-import {
-  JobRefusal,
-  jobsDir,
-  logPath,
-  readRecord,
-  readRecords,
-  resultOf,
-  runToExit,
-  waitExitOf,
-} from "../jobs/door.ts";
-import type { JobRecord } from "../jobs/door.ts";
+import { JobRefusal, readRecord, readRecords, resultOf, runToExit, waitExitOf } from "../jobs/door.ts";
+import type { JobRecord, Jobs } from "../jobs/door.ts";
 import { backlogLiveIn } from "../sessions/coordinator-live.ts";
 import { headOf, isMain } from "../shared/is-main.mjs";
 import { deliverLocal } from "./message.ts";
@@ -82,10 +73,10 @@ const toldElsewhere = (main: string, session: string, owner: unknown, storeId: s
 /** A text cut to MAX characters, never inside one. */
 const cut = (s: string, max: number) => (s.length > max ? `${headOf(s, max - 1)}…` : s);
 
-/** Wait ID's result line, from its log in DIR. */
-function resultIn(dir: string, id: string): string {
+/** A wait's result line, from its log. */
+function resultIn({ id, log }: JobRecord): string {
   try {
-    return resultOf(readFileSync(logPath(dir, id), "utf8")) ?? "(no result line)";
+    return resultOf(readFileSync(log, "utf8")) ?? "(no result line)";
   } catch (e) {
     console.error(
       `wait-tell.ts: couldn't read the log of ${id}: ${e instanceof Error ? e.message : String(e)}`,
@@ -94,12 +85,12 @@ function resultIn(dir: string, id: string): string {
   }
 }
 
-/** The message for an ended wait in DIR, or null for one that tells nothing (stopped, or still live). */
-function tellText(record: JobRecord, dir: string): string | null {
+/** The message for an ended wait, or null for one that tells nothing (stopped, or still live). */
+function tellText(record: JobRecord): string | null {
   const { note } = toldOf(record);
   const after = note ? ` ${cut(note, MAX_NOTE)}` : "";
   const wait = `wait ${record.id} (${record.label || "wait"})`;
-  if (record.state === "done") return `${wait} ended: ${cut(resultIn(dir, record.id), MAX_RESULT)}.${after}`;
+  if (record.state === "done") return `${wait} ended: ${cut(resultIn(record), MAX_RESULT)}.${after}`;
   if (record.state === "failed")
     return `${wait} failed (exit ${waitExitOf(record, "failed")}): risa job show ${record.id}.${after}`;
   return null;
@@ -109,24 +100,24 @@ function tellText(record: JobRecord, dir: string): string | null {
 export function tell(
   id: string,
   {
-    dir,
+    jobs,
     now = Date.now(),
     project,
     machine,
     env = process.env,
   }: {
-    dir: string;
+    jobs: Jobs;
     now?: number;
     project?: string;
     machine?: string;
     env?: Record<string, string | undefined>;
   },
 ) {
-  const record = readRecord(dir, id);
+  const record = readRecord(jobs, id);
   if (!record) throw new JobRefusal(`no job ${id}`);
   const { tell: role, tellKey } = toldOf(record);
   if (!record.watch || !role || !tellKey) throw new JobRefusal(`job ${id} is no wait that tells a role`);
-  const text = record.watch.stopAsked ? null : tellText(record, dir);
+  const text = record.watch.stopAsked ? null : tellText(record);
   if (!text) return null;
   const main = record.cwd;
   const session = sessionOf(role);
@@ -148,13 +139,13 @@ export function tell(
 function main([sub, value]: string[]): number {
   if (!value || (sub !== "tell" && sub !== "told"))
     throw new JobRefusal("usage: wait-tell.ts tell <id> | told <session>");
-  const dir = jobsDir(process.env, process.cwd());
+  const jobs = { env: process.env, cwd: process.cwd() };
   if (sub === "tell") {
-    const m = tell(value, { dir });
+    const m = tell(value, { jobs });
     console.log(m ? `told ${m.to}: ${m.id}` : `wait ${value}: nothing to tell`);
     return 0;
   }
-  for (const r of told(readRecords(dir), value))
+  for (const r of told(readRecords(jobs), value))
     console.log([r.id, r.watch.condition, toldOf(r).note ?? ""].join("\t"));
   return 0;
 }

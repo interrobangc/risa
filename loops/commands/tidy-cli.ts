@@ -26,9 +26,9 @@
 // `list --json` and the registry's; it writes nothing. The main checkout is
 // the repo this file is in. Env: TRUNK (the configured trunk), RISA_SESSIONS_DIR,
 // RISA_TMP_ROOT (the sessions' temp folders' root, else ~/.risa/tmp; collectSessionTmp),
-// RISA_ASKS_DIR, RISA_LEASE_ROOT, RISA_JOBS_DIR (jobs/record.ts jobsDir), RISA_JOB_KEEP_DAYS
+// RISA_ASKS_DIR, RISA_LEASE_ROOT, RISA_JOBS_DIR (jobs/reader.ts), RISA_JOB_KEEP_DAYS
 // (an ended job older than its state's keep is safe: done 1 day; failed, stopped
-// and lost 3; this sets one for all; dispatch/job-tick.ts oldJobs). The landed topics come from landing/landed.ts and
+// and lost 3; this sets one for all; jobs/prune.ts). The landed topics come from landing/landed.ts and
 // landing/finish.ts (landedTopics, landedWithCode), the live claudes from `ps` and
 // each process's cwd (sessions.ts liveIn), the dispatcher from its lock; under
 // `inbox.planning`, the branches whose tree still carries plans/ files
@@ -92,8 +92,9 @@ import type { Finding, TidyBranch, TidyLoose, TidyRelease, TidyReleases } from "
 import { factList, runHook } from "../config/hooks.ts";
 import { branchKinds, configIn, loadConfig, planningStore, toolCmd } from "../config/config.ts";
 import { gh as hostGh } from "../config/host.ts";
-import { ageOf, groupLive, jobsDir, runnerAlive } from "../jobs/door.ts";
-import { oldJobFiles } from "../dispatch/job-tick.ts";
+import { oldJobs } from "../jobs/door.ts";
+import { ageOf } from "../shared/age.ts";
+import { namedJobs } from "../dispatch/lander-store.ts";
 import { clearSentAsks, clearableAsks } from "../asks/asks-import.ts";
 import { binLink, machineRepos, releasesDir } from "../landing/link-check.ts";
 import { loadMachineConfig } from "../config/machine.ts";
@@ -244,24 +245,16 @@ export function collectQuarantineDone(
 }
 
 /**
- * The ended jobs past their state's keep in the jobs dir, each with its files (dispatch/job-tick.ts
- * oldJobFiles, which each job tick also prunes); none when the folder can't be found.
+ * The ended jobs past their state's keep in the jobs dir, each with its files, less those a
+ * lander names (jobs/prune.ts oldJobs, which each job tick also prunes).
  */
 export function collectOldJobs(main: string, env: Record<string, string | undefined>, now: number) {
-  let dir;
-  try {
-    dir = jobsDir(env, main);
-  } catch {
-    return [];
-  }
-  return oldJobFiles(dir, env, main, now, { alive: runnerAlive, groupAlive: (r) => groupLive(r.pid) }).map(
-    (j) => ({
-      id: j.id,
-      state: j.state,
-      age: ageOf(j.ageMs),
-      paths: j.paths,
-    }),
-  );
+  return oldJobs({ env, main }, { keep: namedJobs({ env, cwd: main }), now }).map((j) => ({
+    id: j.id,
+    state: j.state,
+    age: ageOf(j.ageMs),
+    paths: j.paths,
+  }));
 }
 
 /**

@@ -282,7 +282,7 @@ describe("the short list", () => {
 
   it("gives the ten commands moving onto the help text every subcommand and flag their files print", () => {
     const sources = {
-      job: `${usageIn("loops/dispatch/job.ts")} | ${JOB_USAGE}`,
+      job: `${usageIn("loops/commands/job-front.ts")} | ${JOB_USAGE}`,
       research: usageIn("loops/sessions/research.ts"),
       types: usageIn("loops/config/types-link.ts"),
       report: usageIn("loops/asks/report.ts"),

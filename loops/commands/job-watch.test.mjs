@@ -5,8 +5,9 @@ import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { listMessages, sessionMailbox } from "../asks/messages.ts";
-import { tick } from "../dispatch/job-tick.ts";
-import { groupLive, readRecord, readRecords, runnerAlive } from "../jobs/door.ts";
+import { jobState, readRecord, readRecords } from "../jobs/door.ts";
+import { processLive } from "../shared/live.ts";
+import { tickNow } from "../test-support/job-record.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { waitRecord } from "../test-support/wait-record.ts";
@@ -234,11 +235,14 @@ describe("risa job watch", () => {
   });
 });
 
+/** Job ID's state, its runner looked at. */
+const stateOf = (/** @type {string} */ id) => jobState(/** @type {any} */ (readRecord(dir, id)));
+
 describe("job wait on a wait", () => {
   it("waits through a lost runner until the tick re-arms it and the condition is met", async () => {
     const id = declareJob();
     lose(id);
-    await until(() => !runnerAlive(readRecord(dir, id)));
+    await until(() => stateOf(id) === "lost");
     const waiter = spawnGroup("node", [CLI, "wait", id], {
       cwd: main,
       env,
@@ -252,9 +256,7 @@ describe("job wait on a wait", () => {
     await until(() => err.includes("its runner is gone; the dispatcher restarts it"));
     await pause(300);
     expect(code).toBeNull();
-    let text = "";
-    tick([], env, main, (s) => (text += s));
-    expect(text).toMatch(new RegExp(`re-armed ${id}`));
+    expect(tickNow(env, main)).toMatch(new RegExp(`re-armed ${id}`));
     writeFileSync(flag, "");
     await Promise.race([exited, pause(20_000)]);
     expect(code).toBe(0);
@@ -277,7 +279,7 @@ describe("job watch --stop-for and --stop-from", () => {
     const planner = declareFor("planner:sample", "c");
     const { pid } = readRecord(dir, lost);
     lose(lost);
-    await until(() => !runnerAlive(readRecord(dir, lost)) && !groupLive(pid));
+    await until(() => stateOf(lost) === "lost" && !processLive(-pid));
     const r = cli(["watch", "--stop-for", "prd-sample"]);
     expect(r.status, r.err).toBe(0);
     expect(r.out).toContain(running);
@@ -289,7 +291,7 @@ describe("job watch --stop-for and --stop-from", () => {
         watch: { stopAsked: expect.any(String) },
       });
     expect(readRecord(dir, planner).state).toBe("running");
-    expect(runnerAlive(readRecord(dir, planner))).toBe(true);
+    expect(stateOf(planner)).toBe("running");
   });
 
   it("--stop-from stops the wait declared from that worktree exactly, not one from sample-30", () => {

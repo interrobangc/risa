@@ -17,6 +17,7 @@ import { spawn } from "node:child_process";
 import { writeSync } from "node:fs";
 import { constants } from "node:os";
 import { isMain } from "./is-main.mjs";
+import { processLive } from "./live.ts";
 
 /** The line a timeout ends stderr with; run() reads it (with exit 124) as timed out. */
 export const TIMED_OUT = "run-group: timed out, process group killed";
@@ -35,14 +36,7 @@ export const GATE =
 const GONE_WAIT_MS = 2000;
 
 /** Whether any process of group PGID is left. */
-export const groupAlive = (pgid: number) => {
-  try {
-    process.kill(-pgid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "EPERM";
-  }
-};
+export const groupAlive = (pgid: number) => processLive(-pgid);
 
 /** Sends group PGID a SIGKILL, if any of it is left. */
 export const killGroupNow = (pgid: number) => {

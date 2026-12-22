@@ -3,13 +3,13 @@
 // their own names.
 import { readFileSync, realpathSync } from "node:fs";
 import { basename } from "node:path";
+import { ageOf } from "../shared/age.ts";
 import { callerOwner, checkoutOf, mainCheckout } from "../shared/checkout.ts";
 import {
   JobRefusal,
   JobUsageError,
   OWN_RECORD_FIELDS,
   OWN_WATCH_FIELDS,
-  ageOf,
   inCheckout,
   jobsDir,
   listed,

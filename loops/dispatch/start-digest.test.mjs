@@ -4,6 +4,8 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { readRecords } from "../jobs/door.ts";
+import { writeRecord } from "../test-support/job-record.ts";
 import { runShort, testTempDir } from "../test-support/test-temp.mjs";
 import { digestLines, startDigest } from "./start-digest.ts";
 
@@ -157,9 +159,10 @@ describe("digestLines: jobs, anchors, preferences", () => {
 
   it("counts a record with only a cwd in the topic's checkout (RISA-4021)", () => {
     const dir = realpathSync(testTempDir("start-digest-cwd-"));
-    const cwdOnly = rec("j-cwd", { cwd: dir });
+    const kept = join(dir, "jobs");
+    writeRecord(kept, rec("j-cwd", { cwd: dir }));
     const out = text(
-      digestLines({ ...base, checkout: dir, planText: plan(bare), jobs: [cwdOnly], now, alive }),
+      digestLines({ ...base, checkout: dir, planText: plan(bare), jobs: readRecords(kept), now, alive }),
     );
     expect(out).toContain("j-cwd");
   });

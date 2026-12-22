@@ -3,7 +3,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { dir, env, live, until, useJobs } from "../dispatch/job-fixture.ts";
+import { dir, env, live, until, useJobs } from "./job-fixture.ts";
 import { startJob, stopJob } from "./control.ts";
 import { readRecord, runnerAlive } from "./record.ts";
 

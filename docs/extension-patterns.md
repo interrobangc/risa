@@ -46,4 +46,4 @@ The six ways a project customises Risa, settled with the user on 2026-12-21. Eac
 
 - **Rule:** what Risa hands a child process, and what a project or CI sets for Risa, is part of the domain's public door and changes only in step with the projects. A tuning knob is a setting, not an env name. Test and state-folder overrides stay private.
 - **Declared by:** the domain that starts the child or reads the name.
-- **Today:** jobs gives a follow-up `RISA_JOB_ID`, `RISA_JOB_EXIT` and `RISA_JOB_LOG`.
+- **Today:** jobs gives a follow-up `RISA_JOB_ID`, `RISA_JOB_EXIT` and `RISA_JOB_LOG`, and the command that hears of a lost job the names in its page (`loops/jobs/PAGE.md`).

@@ -1,18 +1,16 @@
 // `risa job tick` against a job that ends between the tick's read and its act
 // (RISA-1282): the runner writes `done` or `failed` and exits after the tick read the
-// record as running. The tick runs in-process against a temp RISA_JOBS_DIR (and
-// RISA_ASKS_DIR, with stub notifiers), its runner probe a stub that, for the race,
+// record as running. The tick runs in-process against a temp RISA_JOBS_DIR, its runner probe a stub that, for the race,
 // writes the record's end the moment the tick probes it.
-import { chmodSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { readRecord, readRecords, writeRecord } from "../jobs/door.ts";
-import { tick } from "./job-tick.ts";
+import { readRecord, readRecords, writeRecord } from "./record.ts";
+import { tick } from "./tick.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 /** @type {string} */ let root;
 /** @type {string} */ let dir;
-/** @type {string} */ let asks;
 /** @type {Record<string, string | undefined>} */ let env;
 
 const kill = (/** @type {number} */ pid) => {
@@ -23,12 +21,10 @@ const kill = (/** @type {number} */ pid) => {
   }
 };
 const sleep = (/** @type {number} */ ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+/** Notes in `told` each job it is told of. */
+const ON_LOST = () => `echo "$RISA_JOB_EVENT $RISA_JOB_ID" >> "${join(root, "told")}"`;
 const reports = () =>
-  readdirSync(asks, { recursive: true })
-    .map(String)
-    .filter((f) => f.endsWith(".json"))
-    .map((f) => readFileSync(join(asks, f), "utf8"))
-    .filter((t) => t.includes('"report"'));
+  existsSync(join(root, "told")) ? readFileSync(join(root, "told"), "utf8").trim().split("\n") : [];
 
 /** Writes a job read as running whose runner and command are gone. @param {object} o */
 const lostJob = (o = {}) => {
@@ -54,7 +50,12 @@ const lostJob = (o = {}) => {
 /** Runs the tick in-process; returns its output. @param {string[]} args @param {(r: any) => boolean} alive */
 const runTick = (args, alive) => {
   let text = "";
-  expect(tick(args, env, root, (s) => (text += s), { alive, groupAlive: () => false })).toBe(0);
+  expect(
+    tick(["--on-lost", ON_LOST(), ...args], env, root, (s) => (text += s), {
+      alive,
+      groupAlive: () => false,
+    }),
+  ).toBe(0);
   return text;
 };
 
@@ -74,24 +75,13 @@ const endsOnProbe = (state) => {
 beforeEach(() => {
   root = testTempDir("risa-jobs-race-");
   dir = join(root, "jobs");
-  asks = join(root, "asks");
-  const stubs = join(root, "bin");
-  for (const d of [dir, asks, join(root, "sessions"), stubs]) mkdirSync(d);
-  for (const name of ["osascript", "notify-send"]) {
-    writeFileSync(join(stubs, name), "#!/bin/sh\nexit 0\n");
-    chmodSync(join(stubs, name), 0o755);
-  }
+  mkdirSync(dir);
   env = {
     ...process.env,
-    PATH: `${stubs}:${process.env.PATH}`,
     RISA_JOBS_DIR: dir,
-    RISA_ASKS_DIR: asks,
-    RISA_SESSIONS_DIR: join(root, "sessions"),
     RISA_JOB_POLL_MS: "50",
     RISA_JOB_KILL_GRACE: "2",
-    RISA_SIGNAL: "off",
   };
-  for (const k of ["RISA_SESSION_NAME", "RISA_SESSION", "RISA_ASK_NOTIFY"]) delete env[k];
 });
 afterEach(() => {
   for (const r of readRecords(dir)) {
@@ -128,7 +118,7 @@ describe("job tick: a job that ends before the tick acts (RISA-1282)", () => {
     const id = lostJob();
     expect(runTick([], () => false)).toMatch(new RegExp(`^job tick: reported ${id}: .*not --rearm`));
     expect(readRecord(dir, id)).toMatchObject({ state: "running", reported: true });
-    expect(reports()).toHaveLength(1);
+    expect(reports()).toEqual([`lost ${id}`]);
   });
 
   it("still re-arms a --rearm job that stays running with its runner gone", () => {

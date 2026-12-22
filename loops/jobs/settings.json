@@ -8,5 +8,25 @@
     "type": "count",
     "default": 20,
     "machine": true
+  },
+  "keepDays.done": {
+    "type": "count",
+    "default": 1,
+    "machine": true
+  },
+  "keepDays.failed": {
+    "type": "count",
+    "default": 3,
+    "machine": true
+  },
+  "keepDays.stopped": {
+    "type": "count",
+    "default": 3,
+    "machine": true
+  },
+  "keepDays.lost": {
+    "type": "count",
+    "default": 3,
+    "machine": true
   }
 }

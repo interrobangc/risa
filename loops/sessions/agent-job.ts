@@ -25,7 +25,7 @@
 // -- --model <m> --remote-control <outside name> "<prompt + addendum>"` in the job's cwd (sessionStart),
 // which starts the background session and returns once its record is live (the
 // outside name: the job's label, cleaned by outsideName, else side-<id>; RISA-2206) with
-// RISA_JOB_ID, RISA_JOBS_DIR, RISA_SESSIONS_DIR, the caller's RISA_MACHINE_CONFIG (when
+// RISA_JOBS_DIR as jobs gave it, RISA_JOB_ID, RISA_SESSIONS_DIR, the caller's RISA_MACHINE_CONFIG (when
 // set, even empty) and RISA_CLAUDE_CONFIG_DIR the job's configDir; then every RISA_JOB_POLL_MS it
 // looks for the result file and at the session's record (sessions.ts isLive). A result whose second
 // line is a failedLine fails the job (the context watch's past its hard limit, context.ts: a side
@@ -48,10 +48,13 @@ import { fileURLToPath } from "node:url";
 import { CLAUDE } from "../config/host.ts";
 import { AGENT_ROLES, loadMachineConfig } from "../config/machine.ts";
 import type { Machine } from "../config/machine.ts";
-import { JobRefusal, jobFolder, jobsDir, startJob, unknownOption } from "../jobs/door.ts";
+import { JobRefusal, jobFolder, startJob } from "../jobs/door.ts";
+import type { Jobs } from "../jobs/door.ts";
 import { checkoutOf, mainCheckout } from "../shared/checkout.ts";
 import { isMain } from "../shared/is-main.mjs";
+import { processLive } from "../shared/live.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
+import { unknownOption } from "../shared/unknown-option.ts";
 import { agentFor } from "./agent-cli.ts";
 import { agentPrompt } from "./agent-job-prompt.ts";
 import {
@@ -121,7 +124,6 @@ export function sessionStart({
   session,
   label,
   model,
-  jobs,
   sessions,
   configDir,
   machineConfig,
@@ -134,7 +136,6 @@ export function sessionStart({
   session: string;
   label?: string;
   model: string;
-  jobs: string;
   sessions: string;
   configDir: string;
   machineConfig?: string;
@@ -144,7 +145,6 @@ export function sessionStart({
 }): { args: string[]; vars: Record<string, string> } {
   const vars: Record<string, string> = {
     RISA_JOB_ID: id,
-    RISA_JOBS_DIR: jobs,
     RISA_SESSIONS_DIR: sessions,
     RISA_CLAUDE_CONFIG_DIR: configDir,
   };
@@ -176,20 +176,10 @@ export function sessionStart({
 
 // ---- the clean-up ---------------------------------------------------------------
 
-/** Whether process PID (a group: a negative one) is there. */
-const there = (pid: number) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "EPERM";
-  }
-};
-
 /** What `run` left in its job's folder to be stopped by: its own pid and its opener's. */
 type Pids = { run: number; opener?: number };
-const pidsPath = (jobs: string, id: string) => join(jobFolder(jobs, id), "pids.json");
-const writePids = (jobs: string, id: string, pids: Pids) => {
+const pidsPath = (jobs: Jobs, id: string) => join(jobFolder(jobs, id), "pids.json");
+const writePids = (jobs: Jobs, id: string, pids: Pids) => {
   try {
     mkdirSync(jobFolder(jobs, id), { recursive: true });
     writeFileSync(pidsPath(jobs, id), JSON.stringify(pids));
@@ -198,7 +188,7 @@ const writePids = (jobs: string, id: string, pids: Pids) => {
     console.log(`job: its pids weren't kept: ${e instanceof Error ? e.message : String(e)}`);
   }
 };
-function readPids(jobs: string, id: string): Partial<Pids> {
+function readPids(jobs: Jobs, id: string): Partial<Pids> {
   try {
     return JSON.parse(readFileSync(pidsPath(jobs, id), "utf8"));
   } catch {
@@ -213,16 +203,16 @@ function readPids(jobs: string, id: string): Partial<Pids> {
  * launcher), each given OPENER_EXIT_MS, then the side session through `stopSide`. The lines of what
  * it stopped, and whether `run` and the opener are gone.
  */
-export function stopLost(job: AgentJob, jobs: string, env: Env): { stopped: string[]; gone: boolean } {
+export function stopLost(job: AgentJob, jobs: Jobs, env: Env): { stopped: string[]; gone: boolean } {
   const stopped: string[] = [];
   const pids = readPids(jobs, job.id);
   const args = processTable();
   /** TERMs TARGET (a pid, or a group) while PID's command line matches IS; whether it is gone. */
   const end = (pid: number | undefined, target: number, is: RegExp, what: string) => {
-    if (!pid || pid <= 1 || !there(target) || !is.test(args.get(pid)?.args ?? "")) return true;
+    if (!pid || pid <= 1 || !processLive(target) || !is.test(args.get(pid)?.args ?? "")) return true;
     signal(target, "SIGTERM");
     stopped.push(`stopped ${job.session}'s ${what} (pid ${pid})`);
-    return waitFor(() => !there(target), OPENER_EXIT_MS);
+    return waitFor(() => !processLive(target), OPENER_EXIT_MS);
   };
   const { run = 0, opener = 0 } = pids;
   const runGone = end(run, run, new RegExp(`agent-job\\.ts run ${job.id}(\\s|$)`), "job");
@@ -326,7 +316,7 @@ export function startAgent(args: string[], env: Env, cwd: string): string {
 
 /** `run`: job ID's agent, from the launch to its result or end, then this process's exit. */
 function runAgent(id: string, env: Env): void {
-  const jobs = jobsDir(env, process.cwd());
+  const jobs = { env, cwd: process.cwd() };
   const job = agentJob(jobs, id);
   const { session, cwd } = job;
   const sessions = sessionsDirOf(env, cwd);
@@ -389,7 +379,6 @@ function runAgent(id: string, env: Env): void {
       session,
       label: job.label,
       model: job.model,
-      jobs,
       sessions,
       configDir: job.configDir || join(env.HOME || homedir(), ".claude"),
       machineConfig: env.RISA_MACHINE_CONFIG,
@@ -460,7 +449,7 @@ if (isMain(import.meta.url)) {
   const [verb, id] = process.argv.slice(2);
   if (verb === "run" && id) runAgent(id, process.env);
   else if (verb === "lost" && id) {
-    const jobs = jobsDir(process.env, process.cwd());
+    const jobs = { env: process.env, cwd: process.cwd() };
     const { stopped, gone } = stopLost(agentJob(jobs, id), jobs, process.env);
     for (const line of stopped) console.log(line);
     process.exitCode = gone ? 0 : AGAIN;

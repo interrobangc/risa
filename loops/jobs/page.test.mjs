@@ -45,7 +45,7 @@ describe("jobs' page", () => {
   });
 
   it("is kept by every module: none names what jobs must never know", () => {
-    const modules = readdirSync(HERE).filter((f) => !/\.test\.mjs$|\.md$/.test(f));
+    const modules = readdirSync(HERE).filter((f) => !/\.test\.mjs$|\.md$|-fixture\.ts$/.test(f));
     const found = modules.flatMap((f) =>
       neverWords(readFileSync(join(HERE, f), "utf8")).map((w) => `${f}: ${w}`),
     );
