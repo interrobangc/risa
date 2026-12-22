@@ -30,7 +30,7 @@ export function startHold(id: number, { project, env }: { project: string; env: 
     [HOLD_CLI, "hold", "--id", String(id), "--pid", String(process.pid), "--project", project],
     { env, stdio: ["ignore", "ignore", "inherit"], detached: true },
   );
-  child.on("error", (e) => console.error(`ship: the landing line's hold didn't start: ${e.message}`));
+  child.on("error", (e: Error) => console.error(`ship: the landing line's hold didn't start: ${e.message}`));
   return child;
 }
 

@@ -83,7 +83,7 @@
     "fleet -> sessions": 15,
     "fleet -> store": 32,
     "jobs -> config": 17,
-    "landing -> asks": 26,
+    "landing -> asks": 24,
     "landing -> backlog": 8,
     "landing -> checks": 18,
     "landing -> config": 54,
