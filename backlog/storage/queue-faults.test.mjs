@@ -4,9 +4,9 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { listMessages } from "../loops/asks/messages.ts";
-import { scaledWait } from "../loops/test-support/test-limits.mjs";
-import { put, refused, unfiled } from "./backlog-queue.ts";
+import { listMessages } from "../../loops/asks/messages.ts";
+import { scaledWait } from "../../loops/test-support/test-limits.mjs";
+import { put, refused, unfiled } from "../backlog-queue.ts";
 import {
   DEAD_HUB,
   T0,
@@ -23,7 +23,7 @@ import {
   side,
   together,
   useQueueFixture,
-} from "./test-backlog-queue-fixture.mjs";
+} from "../test-backlog-queue-fixture.mjs";
 
 useQueueFixture("backlog-queue-faults-");
 

@@ -1,5 +1,5 @@
-// Tests only: the filing queue's fixture (backlog-queue.test.mjs and
-// backlog-queue-faults.test.mjs). A fictional moved project (its store holds the switch file)
+// Tests only: the filing queue's fixture (storage/queue.test.mjs and
+// storage/queue-faults.test.mjs). A fictional moved project (its store holds the switch file)
 // on a PGlite hub, whose six queueing commands go through `<main>/.loops/.backlog-queue`. The
 // hub is taken down by pointing RISA_HUB_URL nowhere and brought back by pointing it at the
 // folder; a slow, lossy, stale or old hub is injected into the command's process

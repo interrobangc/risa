@@ -4,9 +4,9 @@
 import { mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { scaledWait } from "../loops/test-support/test-limits.mjs";
-import { runGroup, spawnGroup } from "../loops/test-support/test-temp.mjs";
-import { markRefused, put, putResult, refused } from "./backlog-queue.ts";
+import { scaledWait } from "../../loops/test-support/test-limits.mjs";
+import { runGroup, spawnGroup } from "../../loops/test-support/test-temp.mjs";
+import { markRefused, put, putResult, refused } from "../backlog-queue.ts";
 import {
   DAY,
   QUEUE_MODULE,
@@ -24,7 +24,7 @@ import {
   toldOnHub,
   together,
   useQueueFixture,
-} from "./test-backlog-queue-fixture.mjs";
+} from "../test-backlog-queue-fixture.mjs";
 
 useQueueFixture("backlog-queue-");
 

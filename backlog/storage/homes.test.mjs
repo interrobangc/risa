@@ -4,18 +4,18 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir, testTempDir } from "../loops/test-support/test-temp.mjs";
+import { removeTemp, tempDir, testTempDir } from "../../loops/test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
-import { ConfigError, loadConfig, planningStore } from "../loops/config/config.ts";
-import { SAMPLE_CONFIG } from "../loops/sample-project/repo.mjs";
-import { connect } from "../loops/store/hub-db.ts";
-import { heldHub } from "../loops/store/hub-worker.ts";
-import { freshHub } from "../loops/test-support/test-hub.ts";
-import { scaledWait } from "../loops/test-support/test-limits.mjs";
-import { archiveText, backlogText, backlogTextsOrNoArchive, writeBacklog } from "./backlog-home.ts";
-import { BRANCH } from "../loops/store/private-store-read.ts";
-import { storeFor } from "../loops/store/private-store-write.ts";
-import { BACKLOG, backlog, hubItems, useQueueFixture } from "./test-backlog-queue-fixture.mjs";
+import { ConfigError, loadConfig, planningStore } from "../../loops/config/config.ts";
+import { SAMPLE_CONFIG } from "../../loops/sample-project/repo.mjs";
+import { connect } from "../../loops/store/hub-db.ts";
+import { heldHub } from "../../loops/store/hub-worker.ts";
+import { freshHub } from "../../loops/test-support/test-hub.ts";
+import { scaledWait } from "../../loops/test-support/test-limits.mjs";
+import { archiveText, backlogText, backlogTextsOrNoArchive, writeBacklog } from "../backlog-home.ts";
+import { BRANCH } from "../../loops/store/private-store-read.ts";
+import { storeFor } from "../../loops/store/private-store-write.ts";
+import { BACKLOG, backlog, hubItems, useQueueFixture } from "../test-backlog-queue-fixture.mjs";
 
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",

@@ -5,10 +5,10 @@
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
+import { removeTemp, tempDir } from "../../loops/test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-const CLI = new URL("./backlog.mjs", import.meta.url).pathname;
+const CLI = new URL("../backlog.mjs", import.meta.url).pathname;
 const env = {
   ...process.env,
   BACKLOG_BY: "",
