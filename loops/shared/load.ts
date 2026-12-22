@@ -13,6 +13,12 @@ export function parseLoad(text: unknown): number | null {
   return nums.length >= 2 ? nums[1] : nums[0];
 }
 
+/** A setting's number above 0, or null for one unset, unreadable or not above 0. */
+export function positive(s: string | undefined): number | null {
+  const n = Number(s);
+  return n > 0 && Number.isFinite(n) ? n : null;
+}
+
 /** The load loadScale starts above, and the most it scales by. */
 export const REF_LOAD = 15;
 export const MAX_LOAD_SCALE = 3;

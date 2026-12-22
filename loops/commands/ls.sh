@@ -302,7 +302,7 @@ echo
 load=$(load_avg) cores=$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo '?')
 busy=${RISA_BROWSER_BUSY:-40} l1=${load%% *}
 echo "load: $load (1, 5, 15 min) on $cores cores$( ((${l1%%.*} > busy)) && echo " · BUSY: over $busy, browser checks will wait before retrying")"
-# The load gate checks and slice starts wait on (dispatch/load-gate.ts).
+# The load gate checks and slice starts wait on (queueing/load-gate.ts).
 gate=$(part gate)
 [[ -z $gate ]] || printf '%s\n' "$gate"
 if ((disk_rc == 124)); then skipped "disk" "$disk_s"; else printf '%s\n' "$disk"; fi

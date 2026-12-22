@@ -1,6 +1,6 @@
 // The slice budget's pure reading (slice-budget.ts): the budget, the full/ok/off state,
 // and which slice worktrees count live, stale or finished (moved from load-gate.test.mjs,
-// RISA-2403). The scripts that wait on it stay in load-gate.test.mjs.
+// RISA-2403). The scripts that wait on it are commands/start-gate.test.mjs's.
 import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { worktreeHeads } from "../sessions/slice-merged.ts";
