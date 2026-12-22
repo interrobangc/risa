@@ -41,7 +41,7 @@
 // listRecords, useRecord, markPlanStart, planStartOf, markLanded and lastLanded: today's folder, or the hub (the skeptic.*
 // operations, store/hub-skeptics.ts: ids from s100000, one row each, use one conditional update two
 // machines race on). Each export's DIR is the folder, or a SkepticPlace. A hub-backed project
-// (landing/land-queue-wait.ts servedFromHub) keeps them on the hub, any other in its folder. The
+// (store/served.ts servedFromHub) keeps them on the hub, any other in its folder. The
 // config is the one given, or else skepticConfig's: the one in the checkout holding the folder
 // (`<main>` of `<main>/.loops/.skeptic`), else the loaded one when RISA_SKEPTIC_DIR names the
 // folder; on the hub, the project is its store name and the machine thisMachine. A hub that can't
@@ -310,13 +310,13 @@ export function hubProject({ dir, config, store, env = process.env }: SkepticPla
   // No inbox store is no hub; with one, never a guess at the folder.
   const inbox = cfg && inboxStore(cfg);
   if (!inbox) return null;
-  if (!queueModule)
+  if (!servedModule)
     throw new SkepticError(
-      `can't tell whether ${storeNameOf(cfg)}'s skeptic records are on the hub: loops/landing/land-queue-wait.ts or backlog/ is missing`,
+      `can't tell whether ${storeNameOf(cfg)}'s skeptic records are on the hub: loops/store/served.ts or backlog/ is missing`,
       "config",
     );
   try {
-    return queueModule.servedFromHub({ config: cfg, store, env, strict: true }) ? storeNameOf(cfg) : null;
+    return servedModule.servedFromHub({ config: cfg, store, env, strict: true }) ? storeNameOf(cfg) : null;
   } catch (e) {
     throw new SkepticError(
       `can't tell whether ${storeNameOf(cfg)}'s skeptic records are on the hub: its store ${inbox.repo} or the marker there can't be read (${
@@ -1243,14 +1243,13 @@ export const storeModule = await optional<typeof import("../../backlog/inbox-sto
 );
 
 /**
- * The landing queue's module (its servedFromHub), or null without it or backlog/, which it reads the
+ * The module telling a hub-backed project (servedFromHub), or null without it or backlog/, which it reads the
  * store through. Never a static import: vitest.config.mjs reaches this module (through
  * check-budget.ts), Vite bundles that graph, and inbox-store-read.ts's top-level await then waits
  * on its own chunk for good: vitest exits 0 with no test run.
  */
-const queueModule =
-  storeModule &&
-  (await optional<typeof import("../landing/land-queue-wait.ts")>("../landing/land-queue-wait.ts"));
+const servedModule =
+  storeModule && (await optional<typeof import("../store/served.ts")>("../store/served.ts"));
 
 /** The preferences home, refused when backlog/ isn't beside loops/. */
 const prefsHome = (): typeof import("../../backlog/prefs-home.ts") => {

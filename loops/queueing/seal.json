@@ -1,0 +1,21 @@
+{
+  "door": "loops/queueing/door.ts",
+  "imports": ["loops/store/hub-db.ts"],
+  "exports": [
+    "LINE_KINDS",
+    "LINE_LEASE_MS",
+    "QueueDown",
+    "QueueRefused",
+    "commit",
+    "enter",
+    "fileCall",
+    "hold",
+    "keepPlace",
+    "leave",
+    "lineOps",
+    "list",
+    "place",
+    "pollMs"
+  ],
+  "temporary": {}
+}

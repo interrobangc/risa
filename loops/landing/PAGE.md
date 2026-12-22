@@ -16,9 +16,8 @@ The `commit:` and `review:` wait conditions, as check commands landing owns. Arr
 
 ## Receiving from queueing
 
-What queueing must never know about a landing (`loops/queueing/PAGE.md`, RISA-4798). Not here yet; each arrives as queueing lets go of it:
+What queueing must never know about a landing (`loops/queueing/PAGE.md`, RISA-4798). Arrived:
 
-- The landing line's command, and which project it is for.
-- Whether the line is live, and how its store is called.
-- Who may ask for a hot place.
-- The words of the note when an entry overstays or drops out, and who gets it: a writer landing hands in, which runs in the line's own hub transaction.
+- The landing line's command, and which project it is for: `land-queue-cli.ts`.
+- Whether the line is live, how its store is called, and the wait for a hub that is down: `land-line.ts`.
+- Who may ask for a hot place, and the words of the note when an entry overstays or drops out: `land-note.ts`. Who gets it: the writer `loops/store/hub-ops.ts` hands in, which runs in the line's own hub transaction.

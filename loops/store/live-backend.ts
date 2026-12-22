@@ -22,7 +22,9 @@
 import { readFileSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { homedir, hostname, userInfo } from "node:os";
 import { join } from "node:path";
-import { HubDown, HubOld } from "./hub-db.ts";
+import { unserved } from "./hub-db.ts";
+
+export { unserved };
 import { hubCall, hubCallHere } from "./hub.ts";
 import { HUB_VAR, MACHINE_DIR, hubUrlOf, loadMachineConfig } from "../config/machine.ts";
 
@@ -212,10 +214,6 @@ const quietState = (state: any, now: number) =>
  */
 export const inQuietPeriod = ({ dir = cacheDir(), now = Date.now() }: { dir?: string; now?: number } = {}) =>
   quietState(readJson(join(dir, HUB_STATE)), now);
-
-/** Whether E says the hub can't serve: HubDown or HubOld. */
-export const unserved = (e: unknown) =>
-  e instanceof HubDown || e instanceof HubOld || ["HubDown", "HubOld"].includes((e as any)?.name);
 
 /** viaHub's line endings, by kind: down, and back. */
 const LINES: Record<string, { down: string; back: string }> = {

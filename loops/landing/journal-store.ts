@@ -4,7 +4,7 @@
 //
 //   journalOf({ config, store, env, root, hub, call, retry, wait }) → { hub, step, note, get, drop, list }
 //     The project's store serving claims from the hub (queueLive's test, without its file
-//     seam: land-queue-wait.ts servedFromHub; CONFIG default the one RISA_CONFIG names): the
+//     seam: store/served.ts servedFromHub; CONFIG default the one RISA_CONFIG names): the
 //     hub ops journal.step, journal.drop and journal.list (store/hub-ops.ts), the project the
 //     config's store name, the machine thisMachine (the one the landing queue's entries
 //     carry). Otherwise today's files: RISA_LANDING_DIR, else ROOT/.landing (ROOT the main
@@ -22,7 +22,7 @@
 // On the hub, a call that can't be served (HubDown or HubOld) throws JournalDown: it never
 // falls back to the folder, and no reader may take it as "no landing". Writes (step, note,
 // drop) ride out a brief outage first (hub-retry.ts withRetry; with WAIT, a landing's
-// before its merge, as long as land-queue-wait.ts waitOut does); get and list try once, for
+// before its merge, as long as land-line.ts waitOut does); get and list try once, for
 // the readers that ask on every tick.
 //
 //   landingPids(records) → the records' pids that can name a live landing (positive integers).
@@ -34,10 +34,11 @@ import { realpathSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { loadConfig } from "../config/config.ts";
 import { storeNameOf } from "../fleet/peers.ts";
-import { defaultHub, thisMachine } from "../store/live-backend.ts";
+import { defaultHub, thisMachine, unserved } from "../store/live-backend.ts";
+import { servedFromHub } from "../store/served.ts";
 import { type RetryOpts, withRetry } from "./hub-retry.ts";
 import { type JournalRecord, listRecords, loadRecord, noteRecord, recordStep } from "./journal-files.ts";
-import { servedFromHub, unserved, waitOut } from "./land-queue-wait.ts";
+import { waitOut } from "./land-line.ts";
 
 /** The journal is on the hub, and the hub can't serve it (down, or below its migration). */
 export class JournalDown extends Error {

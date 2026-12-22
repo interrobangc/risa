@@ -259,8 +259,8 @@ describe("the command", () => {
     expect(tail).toContain("unlisted pair a -> b");
   });
 
-  /** Dispatch importing jobs' TARGET, and jobs importing SOURCE, every pair allowed. @param {string} target @param {string} source @param {boolean} [asRequire] */
-  const sealedRun = (target, source, asRequire = false) => {
+  /** Dispatch importing jobs' TARGET, and jobs importing SOURCE, every pair allowed. @param {string} target @param {string} source @param {boolean} [asRequire] @param {{ imports?: string[] }} [seal] */
+  const sealedRun = (target, source, asRequire = false, { imports = ["config"] } = {}) => {
     const files = {
       "loops/dispatch/d.ts": `import { x } from "../jobs/${target}";`,
       "loops/jobs/door.ts": 'export { x } from "./record.ts";',
@@ -270,7 +270,7 @@ describe("the command", () => {
       "loops/asks/a.ts": "",
       "loops/config/c.ts": "",
       "loops/shared/s.ts": "",
-      "loops/jobs/seal.json": JSON.stringify({ door: "loops/jobs/door.ts", imports: ["config"] }),
+      "loops/jobs/seal.json": JSON.stringify({ door: "loops/jobs/door.ts", imports }),
     };
     const map = mapOf({ asks: [], config: [], dispatch: [], jobs: [], shared: [] });
     const to = source.split("/")[1];
@@ -294,6 +294,14 @@ describe("the command", () => {
     const out = sealedRun("door.ts", "../asks/a.ts");
     expect(out.code).toBe(1);
     expect(out.tail.join("\n")).toMatch(/jobs\/record\.ts -> loops\/asks\/a\.ts.*sealed/);
+  });
+
+  it("lets a seal list one module of a context, and refuses that context's others", () => {
+    const one = { imports: ["loops/config/c.ts"] };
+    expect(sealedRun("door.ts", "../config/c.ts", false, one)).toEqual({ code: 0, tail: [] });
+    const other = sealedRun("door.ts", "../config/c.ts", false, { imports: ["loops/config/other.ts"] });
+    expect(other.code).toBe(1);
+    expect(other.tail.join("\n")).toMatch(/config\/c\.ts.*sealed.*loops\/config\/other\.ts/);
   });
 
   it("reads a require() out of a sealed context as an import, and counts it in no pair (RISA-4773)", () => {

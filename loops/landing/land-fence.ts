@@ -13,7 +13,7 @@
 //       or viaHub: their cache and quiet period would answer for a hub that is down):
 //       a failure to connect is tried again a few times first, about two minutes in all,
 //       one line on stderr a retry (landing/hub-retry.ts), or with WAIT (the call after the
-//       gate) for as long as landing/land-queue-wait.ts waitOut does (RISA-4339); then HubDown, HubOld or any
+//       gate) for as long as landing/land-line.ts waitOut does (RISA-4339); then HubDown, HubOld or any
 //       other failure: not ok, the landing waits for the hub; a
 //       running claim of the topic held by another machine: not ok, the line naming the
 //       holder, the fence, since when and the two ways out; anything else (no row, a
@@ -29,14 +29,9 @@
 import { isMain } from "../shared/is-main.mjs";
 import { ConfigError, branchKinds, loadConfig } from "../config/config.ts";
 import { targetOf } from "../fleet/fleet-digest.ts";
-import { HubDown, HubOld } from "../store/hub-db.ts";
-import { defaultHub, liveBackend, thisMachine } from "../store/live-backend.ts";
+import { defaultHub, liveBackend, thisMachine, unserved } from "../store/live-backend.ts";
 import { type RetryOpts, withRetry } from "./hub-retry.ts";
-import { waitOut } from "./land-queue-wait.ts";
-
-/** Whether E says the hub can't serve: HubDown or HubOld. */
-const unserved = (e: unknown) =>
-  e instanceof HubDown || e instanceof HubOld || ["HubDown", "HubOld"].includes((e as any)?.name);
+import { waitOut } from "./land-line.ts";
 
 /** The landing check: { ok, line }, LINE empty when ok. */
 export function check({

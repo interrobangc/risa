@@ -101,6 +101,10 @@ export class HubOld extends Error {
   }
 }
 
+/** Whether E says the hub can't serve: HubDown or HubOld. */
+export const unserved = (e: unknown) =>
+  e instanceof HubDown || e instanceof HubOld || ["HubDown", "HubOld"].includes((e as any)?.name);
+
 /** The waits between a connect retry's tries, in seconds. */
 export const RETRY_DELAYS = [5, 10, 20, 40];
 /** The whole connect retry's bound, in ms: no try starts past it. */

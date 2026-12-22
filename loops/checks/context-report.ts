@@ -11,8 +11,8 @@
 // A crossing in a pair not listed there fails, and so does a listed pair with no crossing,
 // or with more or fewer than its number (judgePairs); imports into `shared` stay exempt.
 // A context with one door is sealed by a file in its own folder, `loops/<context>/seal.json`
-// (RISA-4773, RISA-4780): `{ "door": <path>, "imports": [<context>, …] }`, and what else its own
-// tests keep there. An import from it into a context not in `imports` fails, and so does one into
+// (RISA-4773, RISA-4780): `{ "door": <path>, "imports": [<context> or <module path>, …] }`, and
+// what else its own tests keep there. An import from it into a context or module not in `imports` fails, and so does one into
 // it past its door, whatever `allowed` says; `shared` is always open to it. A require() counts for
 // a seal, though not for a pair's number.
 // It exits 0 on crossings alone and 1 on a problem: a module the map leaves out, a
@@ -189,7 +189,7 @@ export function judgePairs(
   };
 }
 
-/** A context with one door: the module others import, and the contexts it may import itself. */
+/** A context with one door: the module others import, and the contexts, or single modules by path, it may import itself. */
 export type Seal = { door: string; imports: string[] };
 
 /** RESULT's imports that break a seal in SEALED: out of one into a context not listed, or into one past its door. */
@@ -198,7 +198,7 @@ export function brokenSeals(result: CrossResult, sealed: Record<string, Seal>): 
   return [...result.edges, ...result.fromShared, ...result.required].flatMap((e) => {
     const [from, to] = [own(e.fromContext), own(e.toContext)];
     const lines = [];
-    if (from && !from.imports.includes(e.toContext))
+    if (from && !from.imports.includes(e.toContext) && !from.imports.includes(e.to))
       lines.push(
         `contexts: ${e.from} -> ${e.to}: ${e.fromContext} is sealed and may import only ${["shared", ...from.imports].join(", ")}: take what it needs as an argument or a command`,
       );
@@ -239,7 +239,7 @@ function loadSeals(map: ContextMap, root: string): Record<string, Seal> {
         !Array.isArray(imports) ||
         !imports.every((c: unknown) => typeof c === "string")
       )
-        throw new Error('expected { "door": <a file there>, "imports": [<context>, …] }');
+        throw new Error('expected { "door": <a file there>, "imports": [<context or module path>, …] }');
       sealed[name] = { door, imports };
     } catch (err) {
       throw new Error(`contexts: can't read ${path}: ${(err as Error).message}`, { cause: err });
