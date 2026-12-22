@@ -111,6 +111,7 @@ import {
   currentAccountOf,
   hookInput,
   readAccountState,
+  unknownProgram,
 } from "../providers/door.ts";
 import {
   defaultDir,
@@ -239,7 +240,11 @@ export function sessionSize(
   },
 ): number | null {
   if (session.cli === CODEX && !agent) return codexSize(sessions, name, pid);
-  return typeof transcript === "string" ? adapterFor(session).wrote.size(transcript, { agent }) : null;
+  const odd = unknownProgram(session);
+  if (odd) console.error(`context: ${name}'s size is unknown: ${odd}`);
+  return typeof transcript === "string" && !odd
+    ? adapterFor(session).wrote.size(transcript, { agent })
+    : null;
 }
 
 export function orchestratorSoftReminder(size: number, soft: number, hard: number) {
@@ -1154,7 +1159,7 @@ function sizeReminder(
     !loop && session.builder === true
       ? { conversation: typeof session.sessionId === "string" ? session.sessionId : null }
       : null;
-  const transcript = loop ? adapterFor(session).wrote.agentLog(c) : c.transcript;
+  const transcript = loop && !unknownProgram(session) ? adapterFor(session).wrote.agentLog(c) : c.transcript;
   const size = sessionSize(session, { sessions, name, pid, transcript, agent: loop });
   if (size === null) return { message: null, reason: null };
   const swap = loop ? null : swapNotice(session, name, sessions, env, inbox);

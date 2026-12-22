@@ -33,6 +33,7 @@
     "startEnv",
     "syncMemory",
     "topPids",
+    "unknownProgram",
     "writeAccountState"
   ],
   "temporary": {

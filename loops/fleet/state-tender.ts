@@ -81,7 +81,7 @@ import { scanAccounts } from "./state-accounts.ts";
 import { FACTS_SCHEMA, publishFacts } from "./state-facts.ts";
 import { scanSessions } from "./state-scan.ts";
 import { activityRows } from "../sessions/activity.ts";
-import { accountKey, adapterFor, noteLogin } from "../providers/door.ts";
+import { accountKey, adapterFor, noteLogin, unknownProgram } from "../providers/door.ts";
 import type { LoginSigns, Turn } from "../providers/door.ts";
 import { readPending, readRecords as readSessionRecords, sessionsDirOf } from "../sessions/sessions.ts";
 import { readRecords as readJobRecords } from "../jobs/door.ts";
@@ -407,7 +407,7 @@ function noteSigns(signs: Signs[], env: NodeJS.ProcessEnv, log: (line: string) =
  * unchanged file isn't reread (READ, else the row's program's `tail`); each file's key goes into SEEN, and
  * the caller drops the entries not in it (pruneTails). A Claude row's login signs, cached with
  * its turns, go into SIGNS with its account's folder. A file that can't be stat'ed is read
- * anyway (READ gives [] and logs).
+ * anyway (READ gives [] and logs). A row of a program this release doesn't know has no turns, logged.
  */
 export function tailFacts(
   rows: any[],
@@ -435,8 +435,10 @@ export function tailFacts(
     let login: Signs | null = null;
     if (stamp && hit && hit.size === stamp.size && hit.mtimeMs === stamp.mtimeMs) ({ turns, login } = hit);
     else {
-      turns = (read ?? adapterFor(r).wrote.tail)(r.transcript, { log });
-      if (stamp) login = signsOf(r, log);
+      const odd = unknownProgram(r);
+      if (odd) log(`${project}/${r.name}'s transcript was not read: ${odd}`);
+      turns = odd ? [] : (read ?? adapterFor(r).wrote.tail)(r.transcript, { log });
+      if (stamp && !odd) login = signsOf(r, log);
       if (stamp) cache.set(key, { ...stamp, turns, login });
       else cache.delete(key);
     }

@@ -61,7 +61,7 @@ export type { AccountFacts, Login, LoginCache, LoginRun } from "./login.ts";
 export { REFUSALS, noteLogin, refusalOf } from "./login-refusals.ts";
 export { hookInput } from "./hook-input.ts";
 export type { InputWindow } from "./hook-input.ts";
-export { adapterFor, adapters } from "./registry.ts";
+export { adapterFor, adapters, unknownProgram } from "./registry.ts";
 export type {
   AgentRun,
   CheckoutMove,

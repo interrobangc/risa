@@ -117,7 +117,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
-import { adapterFor, isOurs, oursAbove } from "../providers/door.ts";
+import { adapterFor, isOurs, oursAbove, unknownProgram } from "../providers/door.ts";
 import type { StateOpts } from "../providers/door.ts";
 import { cwdOf, isGone, processOf, processProbe, processTable, processesOf } from "../shared/processes.ts";
 import type { Proc, ProcTable, ProcessState } from "../shared/processes.ts";
@@ -445,7 +445,7 @@ export const isHeadless = (record: Record<string, any> | null | undefined): bool
 
 /** Whether RECORD is a background session of its program's own service, which may move it to another process. */
 export const isHosted = (record: SessionRecord): boolean =>
-  isHeadless(record) && adapterFor(record).can.hosted;
+  isHeadless(record) && !unknownProgram(record) && adapterFor(record).can.hosted;
 
 /** When readRecords read each record it gave: the start of that record's pass. */
 const passOf = new WeakMap<object, number>();
@@ -470,7 +470,7 @@ export type LiveOpts = {
  * that pid's start (a caller may read it again with that pid). The records of one readRecords
  * share one read of the service. A ps or a read of the service that fails is `unknown` with its cause,
  * never dead; for a running pid it keeps the pid's answer. An ended record is never probed. A
- * program with no service is judged by the record's pid and start alone.
+ * program with no service is judged by the record's pid and start alone; one this release doesn't know is `unknown`.
  */
 export function liveState(
   record: SessionRecord | null | undefined,
@@ -479,6 +479,8 @@ export function liveState(
   if (!record || record.ended || !record.pid) return { state: "dead" };
   const p = probe(record.pid, now);
   if (p.state === "unknown") return p;
+  const odd = unknownProgram(record);
+  if (odd) return { state: "unknown", cause: odd };
   const adapter = adapterFor(record);
   const proc = p.state === "running" ? p.proc : null;
   const held = !!proc && ((adapter.can.hosted && startless && !record.started) || isLive(record, proc, now));

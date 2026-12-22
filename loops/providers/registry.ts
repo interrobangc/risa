@@ -24,13 +24,28 @@ const adapterIds = (): string[] =>
 /** Every program's adapter, by id. */
 export const adapters = (): Adapter[] => adapterIds().map((id) => adapterFor(id));
 
-/** The adapter of a program's id or of a record (by its `cli`; one that names none is Claude's). An unknown id throws, named. */
-export function adapterFor(of: { cli?: unknown } | string | null | undefined): Adapter {
-  const id = String((typeof of === "string" ? of : of?.cli) || CLAUDE);
+/** What names a program: its id, or a record by its `cli` (one that names none is Claude's). */
+type Named = { cli?: unknown } | string | null | undefined;
+const idOf = (of: Named) => String((typeof of === "string" ? of : of?.cli) || CLAUDE);
+
+/**
+ * Why OF's program has no adapter, or null when it has one: for a reader of many records, which
+ * says so of the one record and goes on (adapterFor would end its whole pass).
+ */
+export function unknownProgram(of: Named): string | null {
+  const id = idOf(of);
+  return adapterIds().includes(id)
+    ? null
+    : `no agent program "${id}" (there are: ${adapterIds().join(", ")})`;
+}
+
+/** The adapter of a program's id or of a record. An unknown id throws, named. */
+export function adapterFor(of: Named): Adapter {
+  const id = idOf(of);
   const known = loaded.get(id);
   if (known) return known;
-  if (!adapterIds().includes(id))
-    throw new Error(`no agent program "${id}" (there are: ${adapterIds().join(", ")})`);
+  const unknown = unknownProgram(id);
+  if (unknown) throw new Error(unknown);
   const { adapter } = require(join(ADAPTERS, `${id}.ts`)) as { adapter: Adapter };
   if (adapter?.id !== id) throw new Error(`adapters/${id}.ts exports no adapter of the id "${id}"`);
   loaded.set(id, adapter);

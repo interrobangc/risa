@@ -177,10 +177,13 @@ wait_for_time() {
 
 # wait_for_claude → probe with a one-word headless prompt until one exits 0.
 wait_for_claude() {
-  local every=${RISA_RECOVER_PROBE_SECS:-600} n=1
+  local every=${RISA_RECOVER_PROBE_SECS:-600} n=1 said
   [[ $every =~ ^[0-9]+$ ]] && ((every > 0)) || die "recover: RISA_RECOVER_PROBE_SECS must be a whole number of seconds"
   echo "Waiting for Claude to answer (a claude -p probe every $(fmt_wait "$every")), then recovering. Ctrl-C to stop."
-  until node "$loops_lib_dir/providers/command.ts" answers "$main" </dev/null >/dev/null 2>&1; do
+  while :; do
+    said=$(node "$loops_lib_dir/providers/command.ts" answers "$main" </dev/null 2>&1) && break
+    # 2: no account to ask on, which no wait mends.
+    (($? != 2)) || die "recover: Claude can't be asked (its account can't be told): $said"
     echo "  probe $n: no answer yet (usage limit?); next at $(date -r $(($(now_secs) + every)) +%H:%M 2>/dev/null || echo "+$(fmt_secs "$every")")"
     n=$((n + 1))
     sleep "$every"
