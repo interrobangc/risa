@@ -1,10 +1,24 @@
 # Providers
 
-A stub (RISA-4784): what this area is and what it must never know, written before it receives code from backlog. Its own round writes its door and its modules. Code that arrives before then is a move, said to be one, and is read against this page.
+The page accepted by rewrite-review on 2026-12-22 under the user's delegation (RISA-4804). Every change here is read against it.
 
 **What it is:** providers runs an agent CLI for a caller: it launches, resumes, sends to, stops and finds a session of one CLI, reads what that CLI wrote (turns, size, usage, login signs), and knows what an account is and how to log one in. Each CLI is one adapter behind one interface; a third CLI is one new adapter and nothing else.
 
+**Its door** (the only thing other code or projects may use):
+
+- **A program's adapter,** by its id (a record that names none is Claude's), and **what it can do:** remote control, live input, attach, skills, a sandbox, a usage account of its own.
+- **Launch, resume, stop, remove, attach, send.** A launch has one shape for every program: names, folder, prompt, model, effort, permission mode, tools, drops, agent definitions, plugin folder, hooks, environment, extra writable folders, account, and whether it has a terminal. It takes no kind and no role. An adapter turns it into its own arguments, or refuses what it can't run.
+- **Alive:** whether a program runs, which processes are ours, which of ours a process runs under, and the finding of a launch whose caller died.
+- **A one-off run.**
+- **What a program wrote:** a hook's input, a session's turns and last lines, its size, its usage, its login signs. The caller names the session or the folder; the adapter knows the file.
+- **Accounts:** the list, the current one, an account's folder, plan and environment, its links, set-up and login, and a refused login.
+- **The command,** the same answers for shell callers.
+
+It never exports a test for one program's name. `risa account` stays a word: a front runs it.
+
 ## What it must never know
+
+Each rule prevents a mistake already made once.
 
 - What a role is or gets: launch takes the model, tools, drops and agent definitions as lists from the caller (who asked agent roles). _Mistake: the launch arguments choose by kind inside `session.sh`; settings per kind built twice (`host.ts`, `headless.ts`)._
 - Mailboxes, topics, the tender, the hub: an adapter that must take mail into a turn or tell someone at a turn's end runs commands the caller hands in. _Mistake: the Codex driver claims, delivers and releases mail itself and wakes the tender._
@@ -12,6 +26,58 @@ A stub (RISA-4784): what this area is and what it must never know, written befor
 - Lanes, budgets and which account a lane gets: scheduling's placement. Providers knows what an account is, its links, login and env only. _Mistake: a record's account outranked a swap (RISA-1508)._
 - The environment its starter happens to carry. _Mistake: an inherited `CLAUDE_CONFIG_DIR` opened sessions on the wrong account (RISA-4379)._
 
+**Others must never:** branch on a CLI's name, build a launch or resume command, match a CLI's processes, end one by signal, or read a CLI's files. _Mistakes: missed background sessions (RISA-4463, RISA-4491); the job host resumed a session ended by signal (RISA-4382, RISA-4340); five areas read `.claude.json`, transcripts and driver state themselves._ They ask what a program can do, not which one it is.
+
+## How to abstract here
+
+What one program needs and another doesn't is a capability to ask about, or a command the caller hands in. A test of a program's name outside its adapter, or a launch that takes a kind, has failed this page. A made-up third program in the door's tests, one file and no other change, is the proof.
+
+## The companion
+
+A session's driver has mail to take in and things to tell, and knows neither a mailbox nor a record. Its launch names a command, the companion. The driver starts it, talks with it in JSON lines, one object a line, and ends it when it ends itself.
+
+- **The driver tells:** a turn's start and end, idle, a draft stored, a usage reading, a size, a sandbox denial, a text taken or refused.
+- **It is told:** a text to take, with an id, or that the session is over, with why.
+
+A companion that dies is started again, and gives back what it had claimed and not heard about. One that keeps dying is logged, and the session goes on without it.
+
 ## Receiving from backlog
 
-Claude's memory: its copy to the private store, its retirement, and the check that keeps retired memory off, for the Claude adapter (`backlog/PAGE.md`, RISA-4799). Not here yet. `risa backlog memory` stays a word: a front runs it.
+Claude's memory: its copy to the private store, its retirement, and the check that keeps retired memory off, for the Claude adapter (`backlog/PAGE.md`, RISA-4799). Not here yet. `risa backlog memory` stays a word: a front runs it. These files alone may import the store.
+
+## Kept for sessions already running
+
+A session outlives a release: the next one still finds, stops and resumes it, on the same account. So these names and shapes stay:
+
+- `.headless/<name>.*` and what the driver answers on its socket; `account.json`; `login-refusals/`.
+- The record's fields `cli`, `bgId`, `configDir`, `account`, `sessionId`, `pid`, `started`, `launchId` and `settingsFile`. The record is sessions': an adapter hands back the fields it knows and writes none.
+- `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and every `RISA_*` name.
+- The path of each hook script a settings file names.
+
+**A reader outside Risa:** risa-console reads Claude's transcripts, found by the heartbeat's `transcript` field. The field and what it points to stay until the console asks Risa instead.
+
+## Not providers'
+
+- Choosing an account for a lane: scheduling's.
+- A session's record, and whether a record is live: sessions'. Providers answers for the program.
+- A process that is nobody's in particular (the table, a start time, ending a tree): the base's.
+- Which program runs a role: the machine's setting, read by the caller.
+- Prices, a topic's share and the ledgers: cost's. The stored readings: usage's.
+- Codex as the reviewer of a pull request: review's.
+
+## Modules
+
+The interface, the Claude adapter, the Codex adapter with its driver, liveness, transcripts, and accounts. They arrive one part at a time (RISA-4804); until then the code is in `loops/sessions/`, `loops/config/` and `loops/cost/`.
+
+## Imports
+
+Providers imports only the base: the config context and the shared helpers. Other code imports only its door.
+
+## What keeps this page true
+
+`seal.json` and `page.test.mjs` in this folder, which come with the door:
+
+- **The door's names:** it exports only the listed ones, and temporary ones, each kept until the part it names.
+- **The imports:** none but the base, and none past the door. One that is kept for a while is named in the test, with its file.
+- **The words:** no module names a role or a kind, a mailbox, the tender, a topic, a lane or a budget.
+- **A program's id** in quotes outside this folder and a short written list fails the build. It comes with the last part.
