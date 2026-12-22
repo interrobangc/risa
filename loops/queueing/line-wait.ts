@@ -91,7 +91,7 @@ export async function enter(
     keep?: { since: string; until: string } | null;
   },
 ): Promise<{ id: number | null }> {
-  const { project, branch, kind = "land", hot = false, hotBy = null, machine, session = null } = opts;
+  const { project, branch, kind, hot = false, hotBy = null, machine, session = null } = opts;
   const kept = opts.keep ? { since: opts.keep.since, keptUntil: opts.keep.until } : {};
   const { log = stderrLog, sleep = realSleep } = opts;
   const q = setup(opts);

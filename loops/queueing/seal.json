@@ -3,7 +3,6 @@
   "entries": ["loops/queueing/lease.ts", "loops/queueing/load-reading.ts"],
   "imports": ["loops/store/hub-db.ts"],
   "exports": [
-    "LINE_KINDS",
     "LINE_LEASE_MS",
     "QueueDown",
     "QueueRefused",

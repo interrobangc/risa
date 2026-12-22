@@ -194,7 +194,7 @@ import { MAILBOX_OPS, mailboxSchema } from "./hub-mailbox.ts";
 import { REQUEST_OPS } from "./hub-requests.ts";
 import { SKEPTIC_OPS } from "./hub-skeptics.ts";
 import { TURNS_OPS } from "./hub-turns.ts";
-import { HOT_BY, noteText } from "../landing/land-note.ts";
+import { LINE_RULES, noteText } from "../landing/land-note.ts";
 import { lineOps } from "../queueing/door.ts";
 import { listFacts, publishFacts } from "../fleet/state-facts.ts";
 
@@ -1431,7 +1431,7 @@ export const OPS = {
   "answers.import": importAnswers,
   "store.moved": storeMoved,
   ...lineOps({
-    hotBy: HOT_BY,
+    ...LINE_RULES,
     note: async (tx, project, facts) => {
       await tx.query("insert into coordinator_notes (project, text) values ($1, $2)", [
         project,

@@ -1,7 +1,7 @@
 // Who holds each lease, in the lines `lease holders` and `risa status` print (RISA-4798).
 import { kindSlots, readKinds } from "./kinds.ts";
-import { kindsUnder, leaseLine, listLeases } from "./leases.ts";
-import type { Lease } from "./leases.ts";
+import { kindsUnder, leaseLine, listLeases, rootOf } from "./leases.ts";
+import type { Lease, Place } from "./leases.ts";
 
 type Slots = ReturnType<typeof kindSlots>;
 
@@ -48,14 +48,17 @@ function kindLines(kind: string, slots: Slots, leases: Lease[]): string[] {
   return [...lines, ...slotLines(leases, slots), ...oldHolderLines(leases)];
 }
 
-/** Each kind's count under ROOT, then a line for each of its leases. KINDS: the file declaring the kinds; ONLY: those to print (default: every kind). */
-export function holderLines(root: string, { kinds, only }: { kinds: string; only?: string[] }): string[] {
+/** Each kind's count at PLACE, then a line for each of its leases. KINDS: the file declaring the kinds; ONLY: those to print (default: every kind). */
+export function holderLines(
+  place: Place,
+  { kinds, only, env = process.env }: { kinds: string; only?: string[]; env?: NodeJS.ProcessEnv },
+): string[] {
   const declared = readKinds(kinds);
-  const leases = listLeases(root, { kinds, only });
-  return (only ?? kindsUnder(root, Object.keys(declared))).flatMap((k) =>
+  const leases = listLeases(place, { kinds, only, env });
+  return (only ?? kindsUnder(rootOf(place, env), Object.keys(declared))).flatMap((k) =>
     kindLines(
       k,
-      kindSlots(k, declared[k]),
+      kindSlots(k, declared[k], env),
       leases.filter((l) => l.kind === k),
     ),
   );

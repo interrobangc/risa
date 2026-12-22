@@ -2,7 +2,7 @@
 // core.ts. line-hub.ts (the hub) and line-file.ts (one file) lock, load, run them and write what
 // changed; nothing here touches either.
 //
-// An entry: { id, project, branch, kind: "land" | "ship", machine, session, hot,
+// An entry: { id, project, branch, kind (one its owner's list allows), machine, session, hot,
 // hotBy (a name its owner's list allows, or null), enqueuedAt, renewedAt, headAt, mergingAt, notedAt },
 // times as ISO strings (null when unset). A new entry has no id (null) until the hub
 // inserts it; the id is the order of arrival and the entry's fence: every later edit names
@@ -20,7 +20,8 @@
 //   stamp the head's notedAt.
 // - The edits, each (entries, args, now, rules) → { entries, result }, never changing their
 //   input and re-stamping the head as the sweep does. RULES are the owner's: { hotBy }, who may
-//   ask for a hot place (nobody when left out):
+//   ask for a hot place (nobody when left out), and { kinds }, what an entry may be, the first when
+//   it doesn't say (anything when left out):
 //   join({ project, branch, kind?, machine, session?, hot?, hotBy? }) adds an entry
 //     (hot: among the hot ones, ahead of a head that has not begun its merge); the same
 //     branch again from the same machine gets its entry back, renewed; from another machine
@@ -42,8 +43,6 @@ import { aheadOf, dropDead, inOrder, mustYield } from "./core.ts";
 export const LEASE_MS = 120_000;
 /** The default cap on a head's hold of main, past which a sweep notes it. */
 export const CAP_MINUTES = 30;
-/** The entry kinds. */
-export const KINDS = ["land", "ship"];
 /** The default time a landing that left the head on a conflict keeps its place. */
 export const KEEP_MINUTES = 60;
 
@@ -100,8 +99,8 @@ export type QueueResult = {
   left?: boolean;
 };
 
-/** What the line's owner decides of an edit: who may ask for a hot place. */
-export type LineRules = { hotBy?: readonly string[] };
+/** What the line's owner decides of an edit: who may ask for a hot place, and the kinds of entry. */
+export type LineRules = { hotBy?: readonly string[]; kinds?: readonly string[] };
 
 /** What a sweep notes of an entry: which, why, and the head once it is over. */
 export type LineNote = { entry: QueueEntry; why: string; next: QueueEntry | null };
@@ -191,15 +190,15 @@ export function join(
   entries: QueueEntry[],
   args: QueueArgs | undefined,
   now: Now,
-  { hotBy = [] }: LineRules = {},
+  { hotBy = [], kinds }: LineRules = {},
 ) {
   const a: QueueArgs = args ?? {};
   const project = text(a.project, "project", "join");
   const branch = text(a.branch, "branch", "join");
   const machine = text(a.machine, "machine", "join");
-  const kind = a.kind ?? "land";
-  if (!KINDS.includes(kind))
-    throw new QueueError(`join: no kind ${JSON.stringify(kind)} (${KINDS.join(", ")})`);
+  const kind = a.kind ?? kinds?.[0] ?? "";
+  if (kinds && !kinds.includes(kind))
+    throw new QueueError(`join: no kind ${JSON.stringify(kind)} (${kinds.join(", ")})`);
   const hot = Boolean(a.hot);
   if (hot && !hotBy.includes(a.hotBy as string))
     throw new QueueError(`join: a hot entry needs hotBy (${hotBy.join(", ")})`);
