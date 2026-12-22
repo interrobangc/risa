@@ -4,6 +4,18 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.34.4
+
+### Changes a project may need to act on
+
+- **Tick drain options removed:** the tick's drain options are gone, so a project stops passing them to the tick (RISA-4773, RISA-4794)
+
+### Other changes
+
+- **Agent jobs start from sessions:** `risa job agent` now belongs to sessions, which hands jobs an ordinary command to run and a clean-up, and the tick runs that clean-up before it reports a lost job (RISA-4773, RISA-4794)
+- **Wait checks met on exit:** a wait's check is met once it exits, whatever it left running (RISA-4773, RISA-4794)
+- **Lost and killed job clean-up:** a job the tick took for lost stays lost whatever exit its clean-up makes the command write, and a command that died on a signal nobody stopped it with has its clean-up run by its runner (RISA-4773)
+
 ## v0.34.3
 
 ### Changes a project may need to act on
