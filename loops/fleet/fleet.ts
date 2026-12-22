@@ -82,16 +82,13 @@ import {
   LEDGER_FILE,
   FleetError as RecordError,
   addPref,
-  checkCites,
-  checkLanes,
   checkTarget,
-  closedIn,
-  decidedForYou,
   dropPref,
   parseLedger,
   renderLedger,
   settingsOf,
 } from "./fleet-records.ts";
+import { checkCites, checkLanes, closedIn, decidedForYou } from "./rank-checks.ts";
 import {
   BacklogError,
   RANKS_FILE,

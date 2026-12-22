@@ -1,4 +1,4 @@
-// The records (fleet-records.ts, RISA-794): the ledger and what a rank is checked against
+// The records (fleet-records.ts and rank-checks.ts, RISA-794): the ledger and what a rank is checked against
 // as unit cases; `risa fleet rank`, `ranks`, `prefer` and `prefs` run as the fleet CLI
 // from two fictional machines (mac-a and mac-b) against a temp bare repo standing in for
 // the inbox store, holding two fictional projects' digests. Temp machine configs and clone
@@ -19,15 +19,12 @@ import {
   LEDGER_FILE,
   MAX_LANES,
   addPref,
-  checkCites,
-  checkLanes,
   checkTarget,
-  closedIn,
-  decidedForYou,
   dropPref,
   parseLedger,
   renderLedger,
 } from "./fleet-records.ts";
+import { checkCites, checkLanes, closedIn, decidedForYou } from "./rank-checks.ts";
 import { RANKS_FILE, parseRanks, setRank } from "../../backlog/door.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 

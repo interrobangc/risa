@@ -25,6 +25,7 @@
 // node_modules copy can't load (RISA-3573).
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { StoreError } from "../store/private-store-read.ts";
 import { findStoreRepo, storeFor, storeProjects } from "../store/private-store-write.ts";
@@ -38,7 +39,6 @@ import type { Budgets } from "./fleet-budget.ts";
 import { DigestError, STATUS_SUFFIX, digestsFromRows, parseDigest } from "./fleet-digest.ts";
 import type { Digest } from "./fleet-digest.ts";
 import { LEDGER_FILE, FleetError as RecordError, parseLedger } from "./fleet-records.ts";
-import { BacklogError, RANKS_FILE, parseRanks } from "../../backlog/door.ts";
 import type { Ledger } from "./fleet-records.ts";
 import type { Ranks } from "../../backlog/door.ts";
 import { HubDown, HubOld } from "../store/hub-db.ts";
@@ -179,7 +179,10 @@ export const peerLine = (p: Peer) =>
 export class FleetError extends Error {}
 
 /** The records' files, read into the fleet when the store has them (read when called: an import cycle). */
-const recordFiles = () => [RANKS_FILE, LEDGER_FILE, BUDGET_FILE];
+const recordFiles = (ranks: string) => [ranks, LEDGER_FILE, BUDGET_FILE];
+const require = createRequire(import.meta.url);
+/** The backlog's door, loaded on a call: a prompt or a hook asks for peers where no backlog/ is beside loops/. */
+const backlogDoor = (): typeof import("../../backlog/door.ts") => require("../../backlog/door.ts");
 /** An answers file's suffix: `<project>.answers.json` (fleet-asks.ts). */
 export const ANSWERS_SUFFIX = ".answers.json";
 
@@ -350,7 +353,8 @@ export function fleetOf({
     }
   }
   const records: Pick<Fleet, "ranks" | "ledger" | "budgets"> = {};
-  for (const file of recordFiles().filter((n) => names.includes(n))) {
+  const { BacklogError, RANKS_FILE, parseRanks } = backlogDoor();
+  for (const file of recordFiles(RANKS_FILE).filter((n) => names.includes(n))) {
     try {
       const text = store.read(file, { fetch: false });
       if (file === RANKS_FILE) records.ranks = parseRanks(text, file);

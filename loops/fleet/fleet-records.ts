@@ -1,15 +1,14 @@
 // The fleet's records (RISA-794): the user's ledger, a store file written from any configured checkout
-// (`risa fleet prefer`), and what fleet asks of a rank before it is set. The rank records themselves
-// are the backlog's (backlog/ranks.ts, through its door). Pure: the command reads the store and runs
+// (`risa fleet prefer`), and what the ranks' and budgets' records share. What fleet asks of a rank is in
+// rank-checks.ts, and the rank records themselves are the backlog's (backlog/ranks.ts). Pure: the command reads the store and runs
 // these on the tip's copy in one store write.
 //
 //   fleet-ledger.json: { v: 1, seq, prefs: [{ id, text, scope, at, by, droppedAt }] }
 //
 // A pref's `scope` is a project's name or `all`; a dropped pref keeps its entry, with droppedAt set.
 
-import { closedRanks, placeOf } from "../../backlog/door.ts";
 import { parseListFile } from "../shared/list-file.ts";
-import type { MarkedRank, NewRank, Rank, Ranks } from "../../backlog/door.ts";
+import type { Rank } from "../../backlog/door.ts";
 import type { By } from "./fleet-asks.ts";
 
 /** The ledger's store name. */
@@ -31,7 +30,7 @@ export class FleetError extends Error {
 
 export type Pref = { id: string; text: string; scope: string; at: string; by: By; droppedAt: string | null };
 export type Ledger = { v: 1; seq: number; prefs: Pref[] };
-type Digests = Record<string, Record<string, any>>;
+export type Digests = Record<string, Record<string, any>>;
 
 const iso = (now: number | undefined) => new Date(now ?? Date.now()).toISOString();
 
@@ -68,59 +67,6 @@ export function checkTarget(digests: Digests, project: string, topic: string | n
     throw new FleetError(
       `${project}'s digest lists no open row ${topic}${rows.length ? ` (it lists ${rows.map((r) => r.topic).join(", ")})` : " (it lists none)"}`,
     );
-}
-
-/** Refuses ROW's lanes outside 0 to MAX_LANES, on a project row (the backlog refuses the rest). Pure. */
-export function checkLanes({ project, topic = null, order = null, lanes = null }: NewRank) {
-  if (topic !== null || order !== null || lanes === null) return;
-  if (!(Number.isInteger(lanes) && lanes >= 0 && lanes <= MAX_LANES))
-    throw new FleetError(
-      `${placeOf({ project, topic })}: lanes is a whole number from 0 to ${MAX_LANES}, not ${lanes}`,
-    );
-}
-
-/** Refuses a cite of ROW's that names no live entry of LEDGER. Pure. */
-export function checkCites(ledger: Ledger, { project, topic = null, cites = [] }: NewRank) {
-  const place = placeOf({ project, topic });
-  for (const id of cites) {
-    const p = ledger.prefs.find((e) => e.id === id);
-    if (!p)
-      throw new FleetError(
-        `${place}: cites ${id}, and the ledger has no such entry${ledger.prefs.length ? ` (it has ${ledger.prefs.map((e) => e.id).join(", ")})` : ""}`,
-      );
-    if (p.droppedAt) throw new FleetError(`${place}: cites ${id}, dropped at ${p.droppedAt}`);
-  }
-}
-
-/** Every rank, marked `closed` when its project's digest is there and lists no open row for its topic. Pure. */
-export const closedIn = (ranks: Ranks, digests: Digests): MarkedRank[] =>
-  closedRanks(
-    ranks,
-    Object.fromEntries(
-      Object.entries(digests)
-        .filter(([, d]) => Boolean(d))
-        .map(([project, d]) => [project, ((d.rows ?? []) as { topic: string }[]).map((r) => r.topic)]),
-    ),
-  );
-
-/**
- * **Decided for you:** every live rank a model set, newest first, each with the ledger
- * entries it cites (an entry no longer there is left out). Pure.
- */
-export function decidedForYou(
-  ranks: Ranks,
-  ledger: Ledger,
-  digests: Digests,
-): { rank: MarkedRank; cites: Pref[] }[] {
-  return closedIn(ranks, digests)
-    .filter((r) => !r.closed && r.source !== "user")
-    .sort((a, b) => String(b.at).localeCompare(String(a.at)))
-    .map((rank) => ({
-      rank,
-      cites: (rank.cites ?? [])
-        .map((id) => ledger.prefs.find((p) => p.id === id))
-        .filter((p): p is Pref => p !== undefined),
-    }));
 }
 
 /**
