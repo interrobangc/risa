@@ -22,3 +22,7 @@ What queueing must never know about a test or a check (`loops/queueing/PAGE.md`,
 - The test workers' share of the machine.
 - A check's own gate: when it asks the load gate, and what it records of the wait.
 - The declaration of the kinds `check` and `browser`: their slots, waiting times and usual holds, in a data file beside its code.
+
+## Receiving from backlog
+
+CI's filing: which findings of a CI run become items, and which tests are quarantined (`backlog/PAGE.md`, RISA-4799). Not here yet. It hands backlog's door the change; `risa backlog ci-file` stays a word: a front runs it.

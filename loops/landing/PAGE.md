@@ -21,3 +21,7 @@ What queueing must never know about a landing (`loops/queueing/PAGE.md`, RISA-47
 - The landing line's command, and which project it is for: `land-queue-cli.ts`.
 - Whether the line is live, how its store is called, and the wait for a hub that is down: `land-line.ts`.
 - Who may ask for a hot place, and the words of the note when an entry overstays or drops out: `land-note.ts`. Who gets it: the writer `loops/store/hub-ops.ts` hands in, which runs in the line's own hub transaction.
+
+## Receiving from backlog
+
+Landing reports: their home in the private store (`backlog/PAGE.md`, RISA-4799). Not here yet.
