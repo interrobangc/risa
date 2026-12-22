@@ -1,13 +1,12 @@
 // The model a topic's planner runs on: Fable for a registry row flagged
 // `design-fable`, else opus. `plan`, the opener and the dispatcher all ask here. The
-// registry is read through the backlog's home (backlog/backlog-home.ts): the
-// inbox store's copy with `inbox.planning`, else the main checkout's file.
+// registry is read through the backlog's door.
 //
 // CLI: node planner-model.ts <topic> <main checkout>   prints the model
 import { isMain } from "../shared/is-main.mjs";
 import { loadConfig } from "../config/config.ts";
-import { backlogText } from "../../backlog/backlog-home.ts";
-import { parseRegistry, plannerModel } from "../../backlog/registry.ts";
+import "../config/config-or-exit.ts";
+import { plannerModel, readBacklog } from "../../backlog/door.ts";
 
 export { plannerModel };
 
@@ -25,10 +24,8 @@ export function plannerModelFor(
   }: { config?: Record<string, any>; env?: Record<string, string | undefined> } = {},
 ) {
   try {
-    const text = backlogText(config ?? loadConfig({ env }).config, main, { env });
-    const registry = text === null ? null : parseRegistry(text);
-    if (registry?.format !== "new") return plannerModel(undefined);
-    return plannerModel(registry.rows.find((r) => r.topic === topic));
+    const rows = readBacklog(config ?? loadConfig({ env }).config, main, { env }).topics();
+    return plannerModel(rows.find((r) => r.topic === topic));
   } catch {
     return plannerModel(undefined);
   }

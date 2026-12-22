@@ -51,8 +51,7 @@ export async function holdsPart(env: NodeJS.ProcessEnv, short = false): Promise<
       // Chosen, not found from the current folder: config.ts never trades it for another's.
       delete process.env.RISA_CONFIG_FOUND;
     }
-    const { prdRows } = await import("../../backlog/backlog-cli.ts");
-    const { heldText } = await import("../../backlog/registry.ts");
+    const { heldText, prdRows } = await import("../../backlog/door.ts");
     return holdsText(await prdRows(), heldText, short);
   } finally {
     process.chdir(cwd);

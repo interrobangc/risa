@@ -107,7 +107,7 @@ const refusal = (e: unknown): string => {
  * copy may be read already.
  */
 const moved = (clone: Clone, hub: HubFn | undefined, markerAt: string | null) => {
-  const w = wakeUp;
+  const w = wakeUp();
   if (!w) return;
   try {
     if (!w.parseMarker(clone.show(markerAt, w.MARKER_FILE)).kinds.includes("messages")) return;
@@ -264,7 +264,8 @@ const writeLocked = (
         // The push moves the tracking ref itself (the remote's fetch refspec); only a ref it
         // left alone is set here.
         if (!before || refStamp(dir) === before) tryRun(["update-ref", TRACKING, commit]);
-        moved(clone, hub, wakeUp && changed.includes(wakeUp.MARKER_FILE) ? commit : base);
+        const marker = wakeUp()?.MARKER_FILE;
+        moved(clone, hub, marker && changed.includes(marker) ? commit : base);
         return commit;
       } catch (e) {
         pushError = timedOut(e) ?? refusal(e);

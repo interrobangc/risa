@@ -10,7 +10,7 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { prefsText as readPrefs } from "../../backlog/prefs-home.ts";
+import { prefsText as readPrefs } from "../../backlog/door.ts";
 import { anchorsRun } from "../checks/anchors.ts";
 import { loadConfig } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";

@@ -67,6 +67,7 @@
 // .loops/…), RISA_CLAUDE_BIN (tests).
 import { spawn, spawnSync } from "node:child_process";
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
@@ -456,12 +457,14 @@ export function planUnsavedOf(
   return r.status === 1 && /^unsaved:/m.test(r.stdout);
 }
 
-/** The files a backlog session may leave uncommitted in the main checkout. */
-export const BACKLOG_FILES = ["plans/backlog.md", "plans/backlog-archive.md", "plans/inbox.md"];
-
-/** The backlog files uncommitted in MAIN (never the user's other edits there). The dispatcher's idle close reads it too. */
+const require = createRequire(import.meta.url);
+/**
+ * The backlog's files uncommitted in MAIN, by its config (never the user's other edits there): what a
+ * backlog session may leave uncommitted there.
+ */
 export function backlogDirty(main: string) {
-  return (git(main, "status", "--porcelain", "--", ...BACKLOG_FILES) ?? "")
+  const { backlogFiles }: typeof import("../../backlog/door.ts") = require("../../backlog/door.ts");
+  return (git(main, "status", "--porcelain", "--", ...backlogFiles(loadConfig().config)) ?? "")
     .split("\n")
     .filter(Boolean)
     .map((l: string) => l.slice(3));
@@ -510,17 +513,9 @@ async function landingOf(main: string, topic: string, trunk: string): Promise<Fa
   }
   let row: "done" | "open" | "none" = "none";
   try {
-    const { parseRegistry } = await import("../../backlog/registry.ts");
-    const { archivedRowsOf } = await import("../../backlog/registry-checks.ts");
-    const { backlogText, archiveText } = await import("../../backlog/backlog-home.ts");
-    const config = loadConfig().config;
-    const text = backlogText(config, main, { fetch: false });
-    const reg = text === null ? null : parseRegistry(text);
-    const rows = [
-      ...(reg?.format === "new" ? reg.rows : []),
-      ...archivedRowsOf(archiveText(config, main, { fetch: false }) ?? ""),
-    ];
-    const r = rows.find((x) => x.topic === topic);
+    const { readBacklog } = await import("../../backlog/door.ts");
+    const read = readBacklog(loadConfig().config, main, { fetch: false, archived: true });
+    const r = [...read.topics(), ...read.archivedTopics()].find((x) => x.topic === topic);
     if (r) row = r.flags.includes("done") || r.flags.includes("standing") ? "done" : "open";
   } catch (e) {
     console.error(`bye: reading the registry or its archive: ${(e as Error).message}`);

@@ -110,8 +110,8 @@ import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 import { CAPTAIN_SESSION, pickCaptain } from "./captain.ts";
 import { plannerModelFor } from "./planner-model.ts";
 import { orchestratorModel } from "../dispatch/lander-model.ts";
-import { backlogText } from "../../backlog/backlog-home.ts";
-import { parseRegistry } from "../../backlog/registry.ts";
+import "../config/config-or-exit.ts";
+import { readBacklog } from "../../backlog/door.ts";
 import { pendingPid, readRecord, recordLive } from "./sessions.ts";
 import { runThrough } from "./rotate-facts.ts";
 import type { SessionRecord } from "./sessions.ts";
@@ -510,15 +510,17 @@ export function chooseMainFor(
   });
 }
 
-/** The registry row of TOPIC in MAIN's backlog (backlog-home.ts, a hub read time-limited), else null. */
+/** The registry row of TOPIC in MAIN's backlog (a hub read time-limited), else null. */
 function registryRow(
   topic: string,
   main: string,
   { config, env }: { config: Record<string, any>; env: Record<string, string | undefined> },
 ) {
-  const text = backlogText(config, main, { env });
-  const registry = text === null ? null : parseRegistry(text);
-  return registry?.format === "new" ? (registry.rows.find((r) => r.topic === topic) ?? null) : null;
+  return (
+    readBacklog(config, main, { env })
+      .topics()
+      .find((r) => r.topic === topic) ?? null
+  );
 }
 
 /** The project's config in MAIN, else ENV's (loadConfig), else null. */

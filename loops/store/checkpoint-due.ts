@@ -3,9 +3,8 @@
 // finished, so the backlog session sends each its checkpoint (`risa doc backlog
 // "Follow-on topics"`).
 //
-//   - CHECKPOINT_MARKER: the words a follow-on row's hold reason carries (registry.ts's).
 //   - dueCheckpoints(rows, archived, { followed }): the held rows (the `backlog prd
-//     list --json` shape) whose reason carries the marker and whose every `after`
+//     list --json` shape) that backlog calls a checkpoint and whose every `after`
 //     topic is done or archived (`archived`, the archived topics' names); with
 //     `followed`, only those whose `after` names that topic. Pure.
 //   - dueLine(row): its line; a row with no open or blocked item says so loudly (RISA-2333:
@@ -21,10 +20,9 @@
 // messages its lines to the backlog session; catch-up runs it bare for any missed.
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
-import { CHECKPOINT_MARKER } from "../../backlog/registry-checks.ts";
+import "../config/config-or-exit.ts";
+import { isCheckpoint } from "../../backlog/door.ts";
 import { isMain } from "../shared/is-main.mjs";
-
-export { CHECKPOINT_MARKER };
 
 export type Row = {
   topic: string;
@@ -37,10 +35,6 @@ export type Row = {
   blocked?: number;
 };
 
-/** Whether R is a held follow-on: its hold reason carries the marker. */
-export const isFollowOn = (r: Row) =>
-  r.flags.includes("hold") && (r.held?.why ?? "").includes(CHECKPOINT_MARKER);
-
 const isDone = (r: Row) => r.state === "done" || r.flags.includes("done");
 
 /** The held follow-on rows now due their checkpoint; ARCHIVED, the archived topics' names. */
@@ -52,7 +46,7 @@ export function dueCheckpoints(
   const done = new Set([...rows.filter(isDone).map((r) => r.topic), ...archived]);
   return rows.filter(
     (r) =>
-      isFollowOn(r) &&
+      isCheckpoint(r) &&
       r.after.length > 0 &&
       r.after.every((t) => done.has(t)) &&
       (followed === undefined || r.after.includes(followed)),
@@ -101,11 +95,11 @@ if (isMain(import.meta.url)) {
   };
   // prd list drops an archived topic from a row's After (met, for the dispatcher):
   // a follow-on's stored After is prd show's, and its archived topics too.
-  rows = rows.map((r) => (isFollowOn(r) ? { ...r, after: show(r.topic)?.after ?? r.after } : r));
+  rows = rows.map((r) => (isCheckpoint(r) ? { ...r, after: show(r.topic)?.after ?? r.after } : r));
   const known = new Set(rows.map((r) => r.topic));
   const missing = new Set(
     rows
-      .filter(isFollowOn)
+      .filter(isCheckpoint)
       .flatMap((r) => r.after)
       .filter((t) => !known.has(t)),
   );

@@ -44,7 +44,7 @@
 // module is the command, not a caller.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { REMOVE, StoreError } from "../../backlog/inbox-store-read.ts";
+import { REMOVE, StoreError } from "../../backlog/door.ts";
 import { digestsNow } from "../fleet/fleet-budget.ts";
 import type { Claims } from "../fleet/fleet-claims.ts";
 import { CLAIMS_FILE, parseClaims, renderClaims } from "../fleet/fleet-claims.ts";

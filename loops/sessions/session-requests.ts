@@ -548,7 +548,7 @@ export function fileRequest(
 async function configPlanReader(): Promise<PlanReader> {
   try {
     const { loadConfig } = await import("../config/config.ts");
-    const { planText } = await import("../../backlog/plan-home.ts");
+    const { planText } = await import("../../backlog/door.ts");
     const { config } = loadConfig();
     const main = process.env.RISA_MAIN || process.cwd();
     return (topic) => planText(config, main, topic, "plan");

@@ -9,7 +9,7 @@
 //     of the last such commit naming it, with that commit's type (feat or fix); the range
 //     (UTC days, inclusive) keeps the days in it. [{ day, ids, types }] by day.
 //   - topicKinds(...texts): each registry row's kind, from the backlog's and the archive's
-//     registries (parseRegistry): `standing` → fix, a Fable flag (fableRow; an archived row's
+//     registries (rows as backlog gives them): `standing` → fix, a Fable flag (fableRow; an archived row's
 //     retired `design` too) → design, else feature.
 //   - itemTopics(items): each backlog item's topic (its `prd`), by id.
 //   - costPerItem({ rows, landed, itemTopic, kinds, hours, prices }): pure. Per UTC day
@@ -34,7 +34,8 @@
 //   - formatTopicChurn(list): a `by topic` line, then one line per topic; none when empty.
 import { execFileSync } from "node:child_process";
 
-import { fableRow, parseRegistry } from "../../backlog/registry.ts";
+import "../config/config-or-exit.ts";
+import { fableRow } from "../../backlog/door.ts";
 import { backlogIds } from "../config/config.ts";
 import type { Churn } from "./cost-churn.ts";
 import { BASE_MODEL, PRICES, priceOf, weightedTokens } from "./token-price.ts";
@@ -121,24 +122,19 @@ export function landedByDay(
   });
 }
 
-/** Each registry row's kind, from TEXTS (the backlog's, the archive's; a later one's row wins). */
-export function topicKinds(...texts: (string | null | undefined)[]): Record<string, Kind> {
+/** Each registry row's kind, from ROWS (the backlog's, then the archive's; a later row wins). */
+export function topicKinds(rows: { topic: string; flags: string[] }[]): Record<string, Kind> {
   const kinds: Record<string, Kind> = {};
-  for (const text of texts) {
-    if (!text) continue;
-    const reg = parseRegistry(text);
-    if (reg.format !== "new") continue;
-    for (const r of reg.rows)
-      kinds[r.topic] = r.flags.includes("standing")
-        ? "fix"
-        : fableRow(r) || r.flags.includes("design")
-          ? "design"
-          : "feature";
-  }
+  for (const r of rows)
+    kinds[r.topic] = r.flags.includes("standing")
+      ? "fix"
+      : fableRow(r) || r.flags.includes("design")
+        ? "design"
+        : "feature";
   return kinds;
 }
 
-/** Each item's topic by its id (normalized), from backlog ITEMS (format.ts parse). */
+/** Each item's topic by its id (normalized), from backlog ITEMS (as backlog gives them). */
 export function itemTopics(
   items: { id: string; prd?: string }[],
   ids: ReturnType<typeof backlogIds> = backlogIds(),

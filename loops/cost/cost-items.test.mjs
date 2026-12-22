@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { SECTION } from "../../backlog/registry.ts";
+import { SECTION, rowsOf } from "../../backlog/registry.ts";
 import { backlogIds } from "../config/config.ts";
 import { costPerItem, formatItems, itemTopics, landedByDay, topicKinds, weighted } from "./cost-items.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
@@ -299,16 +299,18 @@ describe("costPerItem: the velocity review", () => {
 describe("topicKinds and itemTopics", () => {
   it("reads standing as fix, a Fable flag (an archived row's retired design too) as design and the rest as feature", () => {
     const table = (...rows) =>
-      [
-        "# Backlog",
-        "",
-        SECTION,
-        "",
-        "| PRD | Flags | After | Hot files | Doc and notes |",
-        "| --- | --- | --- | --- | --- |",
-        ...rows,
-        "",
-      ].join("\n");
+      rowsOf(
+        [
+          "# Backlog",
+          "",
+          SECTION,
+          "",
+          "| PRD | Flags | After | Hot files | Doc and notes |",
+          "| --- | --- | --- | --- | --- |",
+          ...rows,
+          "",
+        ].join("\n"),
+      );
     const backlog = table(
       "| weeding | standing | — | — | — |",
       "| arbor | skeptic-fable, hold | — | — | — |",
@@ -318,7 +320,7 @@ describe("topicKinds and itemTopics", () => {
       "| garden | — | — | — | — |",
     );
     const archive = table("| shed | done | — | — | — |", "| pergola | design, done | — | — | — |");
-    expect(topicKinds(backlog, archive, null)).toEqual({
+    expect(topicKinds([...backlog, ...archive])).toEqual({
       weeding: "fix",
       arbor: "design",
       trellis: "design",

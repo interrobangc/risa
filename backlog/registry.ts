@@ -34,8 +34,11 @@ import { createHash } from "node:crypto";
 import { liveHot, neverHot, toolCmd } from "../loops/config/config.ts";
 import { BacklogError } from "./format.ts";
 import { ARCHIVE, BACKLOG, SECTION, config } from "./parse-config.ts";
+import { heldText } from "./questions.ts";
 
 export { ARCHIVE, BACKLOG, SECTION };
+export { heldText };
+export { CODE_SKEPTIC_FABLE, PLAN_SKEPTIC_FABLE, fableRow, plannerModel } from "./questions.ts";
 
 /**
  * hold: waits on the user; done: finished; standing: never finishes, runs while it has waiting items; alone: nothing else runs beside it;
@@ -142,10 +145,6 @@ export function parseFlags(cell: string): { flags: string[]; held?: Held } {
   return { flags: parseList(rest), held: { date: m[2], why: (m[3] ?? "").trim() } };
 }
 
-/** "2026-11-21: why" for a hold with a reason, else "". */
-export const heldText = (r: { held?: Held }): string =>
-  r.held ? `${r.held.date}${r.held.why ? `: ${r.held.why}` : ""}` : "";
-
 const flagsCell = (r: Row) =>
   r.flags.length
     ? r.flags.map((f) => (f === "hold" && r.held ? `hold (${heldText(r)})` : f)).join(", ")
@@ -231,17 +230,6 @@ function locate(
   while (tableEnd < end && lines[tableEnd].trim().startsWith("|")) tableEnd++;
   return { start, end, tableStart, tableEnd };
 }
-
-/** The model a row's planner runs on: Fable when flagged `design-fable`, else opus. */
-export const plannerModel = (row: { flags?: string[] } | undefined): "fable" | "opus" =>
-  row?.flags?.includes("design-fable") ? "fable" : "opus";
-/** The flags that put a row's plan pass on Fable (RISA-2677). */
-export const PLAN_SKEPTIC_FABLE = ["plan-skeptic-fable", "skeptic-fable", "design-fable"];
-/** The flags that put a row's wave code reviews on Fable (RISA-2677). */
-export const CODE_SKEPTIC_FABLE = ["code-skeptic-fable", "skeptic-fable", "design-fable"];
-/** Has the row any flag that runs one of its sessions on Fable? */
-export const fableRow = (row: { flags?: string[] } | undefined): boolean =>
-  !!row?.flags?.some((f) => [...PLAN_SKEPTIC_FABLE, ...CODE_SKEPTIC_FABLE].includes(f));
 
 export function parseRegistry(preamble: string): Registry {
   const lines = preamble.replace(/\r\n/g, "\n").split("\n");

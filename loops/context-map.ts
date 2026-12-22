@@ -397,4 +397,5 @@ async function main(argv: string[], root: string) {
 }
 
 if (isMain(import.meta.url))
-  process.exit(await main(process.argv.slice(2), resolve(dirname(import.meta.dirname))));
+  // No top-level await: backlog's door require()s this module.
+  void main(process.argv.slice(2), resolve(dirname(import.meta.dirname))).then((code) => process.exit(code));

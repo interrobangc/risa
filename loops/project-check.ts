@@ -34,7 +34,7 @@ import { parseQuarantine } from "../ci/ci-lists.mjs";
 import { CheckPlanRulesError, checkPlanFor, checkPlanRulesProblems } from "./check-plan.ts";
 import { CONFIG_NAME, backlogIds, configIn, loadConfigOrExit, sharedNames } from "./config/config.ts";
 import { DocError, roleDoc } from "./prompts/doc.ts";
-import { SkepticError, prefsHomeModule, readRules, storeModule } from "./asks/skeptics.ts";
+import { SkepticError, readRules, storeModule } from "./asks/skeptics.ts";
 import { timeGate } from "./time-gate.ts";
 
 const COMMENT = /^\s*(#|$)/;
@@ -136,7 +136,7 @@ export function projectProblems({
   let prefsInStore = false;
   if (planning && !prefsInRepo && paths.preferences) {
     try {
-      prefsInStore = !!prefsHomeModule?.prefsText(config, root, { fetch: false, env });
+      prefsInStore = !!storeModule?.prefsText(config, root, { fetch: false, env });
     } catch (e) {
       if (!isStoreError(e)) throw e;
     }

@@ -26,6 +26,7 @@ import {
 import { dirname, join } from "node:path";
 import { jobFolder, readRecord } from "../jobs/door.ts";
 import type { Jobs } from "../jobs/door.ts";
+import { queueFolder } from "../../backlog/door.ts";
 import { mainCheckout } from "../shared/checkout.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { readRecord as readSession } from "./sessions.ts";
@@ -130,9 +131,6 @@ export const signal = (pid: number, sig: NodeJS.Signals) => {
   }
 };
 
-/** The backlog queue's folder in a main checkout's `.loops`: matches backlog-queue.ts queueDir. */
-const BACKLOG_QUEUE = ".backlog-queue";
-
 /**
  * The folders JOB's sandboxed run writes outside its cwd, read from the job's cwd: for a
  * planner the main checkout's `.loops` (its asks and plan worktree) and `.git` (it commits
@@ -154,9 +152,7 @@ const writableFor = (job: AgentJob) => {
     return [];
   }
   const loops = join(main, ".loops");
-  return job.role === "planner"
-    ? [loops, join(main, ".git")]
-    : [join(loops, ".lander"), join(loops, BACKLOG_QUEUE)];
+  return job.role === "planner" ? [loops, join(main, ".git")] : [join(loops, ".lander"), queueFolder(main)];
 };
 
 /**

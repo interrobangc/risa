@@ -399,8 +399,7 @@ const briefSlices = (topic: string, tip: string) => {
 async function partItems(plan: string | null): Promise<ItemText[]> {
   const parts = codeParts(plan);
   if (!parts) return [];
-  const { subjectIds } = await import("../../backlog/format.ts");
-  return itemTexts(parts.shown.flatMap((p) => subjectIds(p.heading)));
+  return itemTexts(await idsIn(...parts.shown.map((p) => p.heading)));
 }
 
 /**
@@ -413,9 +412,17 @@ async function hotfixAim(topic: string, tip: string, trunk: string) {
   const own = (format: string) =>
     (base && gitOut(repo, "log", "--reverse", "--no-merges", `--format=${format}`, `${base}..${tip}`)) ??
     fail(`can't read the commits ${trunk}..${tip.slice(0, 7)} in ${repo}`);
-  const { subjectIds } = await import("../../backlog/format.ts");
   const { item } = hotfixRecord(topic, mainOf(repo, topic));
-  return { items: itemTexts([...subjectIds(item), ...subjectIds(own("%s"))]), messages: own("%B").trim() };
+  return {
+    items: itemTexts(await idsIn(item, own("%s"))),
+    messages: own("%B").trim(),
+  };
+}
+
+/** The backlog ids TEXTS name. */
+async function idsIn(...texts: string[]): Promise<string[]> {
+  const { subjectIds } = await import("../../backlog/door.ts");
+  return texts.flatMap((t) => subjectIds(loadConfig().config, t));
 }
 
 /** Each of IDS once, as `backlog show` prints it now, or why it can't be read. */

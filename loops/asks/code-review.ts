@@ -16,7 +16,8 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { CODE_SKEPTIC_FABLE } from "../../backlog/registry.ts";
+import "../config/config-or-exit.ts";
+import { CODE_SKEPTIC_FABLE } from "../../backlog/door.ts";
 import { loadConfig } from "../config/config.ts";
 import { type CheckAnswer, type CheckFinding, notRun, writeAnswer } from "../landing/check-answer.ts";
 import { ciListPaths } from "../landing/codex-review.ts";

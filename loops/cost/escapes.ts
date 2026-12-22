@@ -186,12 +186,9 @@ export async function readBugs(
   main: string,
   config: ReturnType<typeof loadConfig>["config"] = loadConfig().config,
 ): Promise<Bug[]> {
-  const fmt = await import("../../backlog/format.ts");
-  const { archiveText, backlogText } = await import("../../backlog/backlog-home.ts");
-  const items = [backlogText(config, main), archiveText(config, main)].flatMap((t) =>
-    t === null ? [] : fmt.parse(t, { lenient: true }).items,
-  );
-  return bugsOf(items, backlogIds(config));
+  const { readBacklog } = await import("../../backlog/door.ts");
+  const read = readBacklog(config, main, { archived: true });
+  return bugsOf([...read.items(), ...read.archivedItems()], backlogIds(config));
 }
 
 const pct = (r: number | null) => (r === null ? "-" : `${(r * 100).toFixed(1)}%`);

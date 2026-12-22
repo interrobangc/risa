@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { BacklogError } from "./format.ts";
 import * as reg from "./registry.ts";
 import * as checks from "./registry-checks.ts";
+import { checkpointWhy } from "./questions.ts";
 import { dueCheckpoints } from "../loops/store/checkpoint-due.ts";
 import { hotCollision } from "../loops/dispatch/dispatch-pick.ts";
 import { MAP_PATH as mapPath } from "../loops/context-map.ts";
@@ -420,7 +421,7 @@ describe("the archive's rows", () => {
 
   it("still finds a held follow-on of an archived topic due its checkpoint (RISA-2112)", () => {
     const followOn = row("f", { flags: ["hold"], after: ["a"] });
-    followOn.held = { date: "2026-01-02", why: `follows a: ${checks.CHECKPOINT_MARKER}` };
+    followOn.held = { date: "2026-01-02", why: checkpointWhy("follows a") };
     const x = checks.archiveDone([rows[0], followOn, row("g", { after: ["f"] })]);
     expect(topics(x.moved)).toEqual(["a"]);
     expect(dueCheckpoints(x.rows, topics(x.moved)).map((r) => r.topic)).toEqual(["f"]);
