@@ -46,13 +46,11 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { jobToolOf, where } from "../dispatch/autostart.ts";
 import { lockHolder } from "../dispatch.mjs";
-import { claudeName as hostClaudeName, serviceHost } from "../config/host.ts";
+import { claudeName as hostClaudeName } from "../config/host.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { machineBusy } from "./machine-busy.ts";
 import { loadMachineConfig, machineConfigPath, MachineConfigError } from "../config/machine.ts";
-import { servicesHere } from "../config/service-cli.ts";
-import { servicesPath } from "../config/service-config.ts";
-import { stateOf } from "../config/service-state.ts";
+import { runningServices, servicesPath } from "../jobs/door.ts";
 import { cwdOf as sessionCwdOf, processTable, runs } from "../sessions/sessions.ts";
 import type { Plan, StepResult } from "./workspace-steps.ts";
 import {
@@ -119,15 +117,7 @@ function loadedServices(dir: string, env: Env): { name: string; pid: number | nu
   try {
     const own = { ...env } as NodeJS.ProcessEnv;
     delete own.RISA_CONFIG;
-    const { services } = servicesHere({ env: own, cwd: dir });
-    if (!services.length) return [];
-    const host = serviceHost(own);
-    return services
-      .map((svc) => ({
-        name: svc.name,
-        pid: stateOf(svc, { host: host as any, env: own }).pid,
-      }))
-      .filter((s) => s.pid);
+    return runningServices({ env: own, cwd: dir });
   } catch (e) {
     console.error(`workspace: can't list the services of ${dir}: ${e instanceof Error ? e.message : e}`);
     return [];

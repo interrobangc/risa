@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { FOUND_FIXTURE } from "../test-support/test-env.mjs";
 import { copies, portFor } from "./service-ports.ts";
-import { releaseWorktree } from "./service-release.ts";
+import { releaseServices } from "./service-release.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const CLI = new URL("./service-release.ts", import.meta.url).pathname;
@@ -65,11 +65,11 @@ beforeEach(() => {
   env = { ...rest, ...FOUND_FIXTURE, HOME: join(root, "home"), RISA_SERVICES_CONFIG: servicesFile };
 });
 
-describe("releaseWorktree", () => {
+describe("releaseServices", () => {
   it("frees a recorded copy's port, unloads and removes its unit, and prints a line", async () => {
     const unit = await recordCopy();
     const host = fakeHost([`${label}.sample-7`]);
-    expect(releaseWorktree(tree, { main, env, host })).toEqual([
+    expect(releaseServices(tree, { main, env, host })).toEqual([
       "released web@sample-7: unit removed, port 5300 freed",
     ]);
     expect(copies(main)).toEqual([]);
@@ -80,7 +80,7 @@ describe("releaseWorktree", () => {
   it("does the same with the worktree's directory already deleted", async () => {
     const unit = await recordCopy();
     rmSync(tree, { recursive: true });
-    expect(releaseWorktree(tree, { main, env, host: fakeHost() })).toEqual([
+    expect(releaseServices(tree, { main, env, host: fakeHost() })).toEqual([
       "released web@sample-7: unit removed, port 5300 freed",
     ]);
     expect(copies(main)).toEqual([]);
@@ -91,14 +91,14 @@ describe("releaseWorktree", () => {
     await recordCopy();
     const other = join(root, "trees", "sample-8");
     mkdirSync(other);
-    expect(releaseWorktree(other, { main, env, host: fakeHost() })).toEqual([]);
+    expect(releaseServices(other, { main, env, host: fakeHost() })).toEqual([]);
     expect(copies(main).map((c) => c.worktree)).toEqual([tree]);
   });
 
   it("removes the unit by its label when the services file is broken, naming the problem", async () => {
     const unit = await recordCopy();
     writeFileSync(servicesFile, "{ not json");
-    const lines = releaseWorktree(tree, { main, env, host: fakeHost() });
+    const lines = releaseServices(tree, { main, env, host: fakeHost() });
     expect(lines[0]).toMatch(/^service release: .*services\.json: not JSON/);
     expect(lines[1]).toBe("released web@sample-7: unit removed, port 5300 freed");
     expect(existsSync(unit)).toBe(false);
@@ -114,7 +114,7 @@ describe("releaseWorktree", () => {
     mkdirSync(join(main, ".git")); // a checkout: its own config is found there
     const unit = await recordCopy();
     const host = fakeHost([`${label}.sample-7`]);
-    const lines = releaseWorktree(tree, {
+    const lines = releaseServices(tree, {
       main,
       env: { ...env, RISA_CONFIG: found, RISA_CONFIG_FOUND: found },
       host,
@@ -135,7 +135,7 @@ describe("releaseWorktree", () => {
     await recordCopy();
     const pinnedLabel = `com.pinned.service-web.sample-7`;
     const host = fakeHost([`${label}.sample-7`, pinnedLabel]);
-    const lines = releaseWorktree(tree, {
+    const lines = releaseServices(tree, {
       main,
       env: { ...env, RISA_CONFIG: pinned, RISA_CONFIG_FOUND: join(tree, "risa.json") },
       host,

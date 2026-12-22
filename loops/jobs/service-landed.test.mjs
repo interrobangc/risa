@@ -1,6 +1,6 @@
 // The restart after a landing (service-landed.ts) against a temp git repo as the main
 // checkout, a temp services file (RISA_SERVICES_CONFIG), a fake host kept in memory,
-// and sleep, notify and spawn given as arguments: nothing here touches the real
+// and sleep, post and spawn given as arguments: nothing here touches the real
 // ~/.risa, launchd or a notice board, and nothing sleeps for real.
 import { spawnSync } from "node:child_process";
 import {
@@ -20,7 +20,6 @@ import { landedDir, readLanded, request, wait } from "./service-landed.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const CLI = new URL("./service-landed.ts", import.meta.url).pathname;
-const NOTICE = new URL("../asks/notice.ts", import.meta.url).pathname;
 
 /** @type {string} */ let root;
 /** @type {string} */ let main;
@@ -73,7 +72,7 @@ function recorder() {
   return {
     r,
     clock: () => at,
-    notify: (/** @type {string} */ t) => void r.notices.push(t),
+    post: (/** @type {string} */ t) => void r.notices.push(t),
     sleep: async (/** @type {number} */ ms) => {
       r.sleeps.push(ms);
       at += ms;
@@ -116,7 +115,7 @@ describe("request", () => {
     expect(t.r).toEqual({ notices: [], sleeps: [], spawns: [], lines: [] });
   });
 
-  it("writes landed.json, spawns the waiter with RISA_NOTICES_DIR and prints one line", () => {
+  it("writes landed.json, spawns the waiter with the env given and prints one line", () => {
     const t = recorder();
     const sha = head();
     const req = request({ main, sha, env, ...t, now: 1234 });
@@ -125,7 +124,7 @@ describe("request", () => {
     expect(readdirSync(landedDir(main))).toEqual(["landed.json"]);
     expect(t.r.spawns).toHaveLength(1);
     expect(t.r.spawns[0].args).toEqual(["wait", "--main", main, "--id", req?.id]);
-    expect(t.r.spawns[0].env.RISA_NOTICES_DIR).toBe(join(main, ".loops", ".notices"));
+    expect(t.r.spawns[0].env).toEqual(env);
     expect(t.r.spawns[0].log).toBe(join(landedDir(main), "landed.log"));
     expect(t.r.lines).toHaveLength(1);
     expect(t.r.lines[0]).toContain("web");
@@ -336,22 +335,24 @@ describe("wait", () => {
   });
 });
 
-describe("wait, after a landing that moved the pin (RISA-3551)", () => {
-  it("writes a unit whose runner is the main checkout's pinned release's service-run.sh", async () => {
-    const pinned = join(root, "home", ".risa", "releases", "v9.8.7");
-    mkdirSync(join(pinned, "loops"), { recursive: true });
-    writeFileSync(join(pinned, "loops", "service-run.sh"), "");
-    config.risaVersion = "9.8.7";
-    declare({});
-    const t = recorder();
-    const host = fakeHost();
-    const req = request({ main, sha: head(), env, ...t });
-    const r = await wait({ main, id: /** @type {string} */ (req?.id), env, ...t, host });
-    expect(r.restarted).toEqual(["web"]);
-    expect(readFileSync(host.fileOf(label), "utf8")).toContain(
-      `<string>${join(pinned, "loops", "service-run.sh")}</string>`,
-    );
-  });
+describe("wait, with the release its landing named (RISA-3551)", () => {
+  for (const [where, folder] of /** @type {const} */ ([
+    ["beside jobs' code", ["loops", "jobs"]],
+    ["where older releases keep it", ["loops"]],
+  ]))
+    it(`writes a unit whose runner is that release's service-run.sh, ${where}`, async () => {
+      const named = join(root, "releases", "v9.8.7");
+      mkdirSync(join(named, ...folder), { recursive: true });
+      writeFileSync(join(named, ...folder, "service-run.sh"), "");
+      const t = recorder();
+      const host = fakeHost();
+      const req = request({ main, sha: head(), rootFrom: `echo "${named}"`, env, ...t });
+      const r = await wait({ main, id: /** @type {string} */ (req?.id), env, ...t, host });
+      expect(r.restarted).toEqual(["web"]);
+      expect(readFileSync(host.fileOf(label), "utf8")).toContain(
+        `<string>${join(named, ...folder, "service-run.sh")}</string>`,
+      );
+    });
 });
 
 describe("wait, on launchd refusing a bootstrap (RISA-3299)", () => {
@@ -428,27 +429,24 @@ esac
 });
 
 describe("the CLI", () => {
-  it("request writes the request without a spawn, and --skip posts to RISA_NOTICES_DIR", () => {
-    const notices = join(root, "notices");
+  it("request writes the request without a spawn, and --skip pipes its text to --notify's command", () => {
+    const told = join(root, "told");
     const run = (/** @type {string[]} */ args) =>
-      spawnSync("node", [CLI, "request", "--main", main, "--sha", head(), ...args], {
-        encoding: "utf8",
-        env: { ...env, RISA_SERVICE_LANDED_NO_SPAWN: "1", RISA_NOTICES_DIR: notices },
-      });
+      spawnSync(
+        "node",
+        [CLI, "request", "--main", main, "--sha", head(), "--notify", 'cat >> "$TOLD"', ...args],
+        {
+          encoding: "utf8",
+          env: { ...env, RISA_SERVICE_LANDED_NO_SPAWN: "1", TOLD: told },
+        },
+      );
     const a = run([]);
     expect(a.status).toBe(0);
     expect(a.stdout).toContain("web");
-    expect(readLanded(main)?.sha).toBe(head());
+    expect(readLanded(main)).toMatchObject({ sha: head(), notify: 'cat >> "$TOLD"' });
+    expect(existsSync(told)).toBe(false);
     const b = run(["--skip", "off the trunk"]);
     expect(b.status).toBe(0);
-    const listed = spawnSync("node", [NOTICE, "notices", "--json"], {
-      encoding: "utf8",
-      env: { ...env, RISA_NOTICES_DIR: notices },
-    });
-    const posted = JSON.parse(listed.stdout);
-    expect(posted.map((/** @type {{ text: string }} */ n) => n.text)).toEqual([
-      "services not restarted after the landing: off the trunk",
-    ]);
-    expect(posted[0].session ?? null).toBeNull();
+    expect(readFileSync(told, "utf8")).toBe("services not restarted after the landing: off the trunk");
   });
 });

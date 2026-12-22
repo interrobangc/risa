@@ -93,6 +93,7 @@ import { awaitsAnswer, holdsTopic } from "../asks/asks.ts";
 import { toldOf } from "../asks/wait-rules.ts";
 import { rotationGate, runsPrdCommand } from "./dispatch-context.ts";
 import { jobState, liveWait as live } from "../jobs/door.ts";
+import type { JobRecord } from "../jobs/door.ts";
 import type { RotationGates } from "./dispatch-context.ts";
 
 /** The `session` of the stuck questions and reports: apart from the reopen and context ones. */
@@ -246,8 +247,8 @@ export function backgroundSessions(
  * `watch.stopAsked` is dropped. Pure, given ALIVE.
  */
 export const liveJobs = (
-  records: any[],
-  alive?: (record: any) => boolean,
+  records: JobRecord[],
+  alive?: (record: JobRecord) => boolean,
 ): {
   id: string;
   owner?: string;
@@ -257,16 +258,17 @@ export const liveJobs = (
   watch?: { condition: string; tell: string };
 }[] =>
   records
-    .filter((r) => !r?.watch?.stopAsked)
+    .filter((r) => !r.watch?.stopAsked)
     .map((r) => {
-      const state = jobState(r ?? {}, alive?.(r));
+      const state = jobState(r, alive?.(r));
+      const topic = r.data?.topic;
       return {
-        id: String(r?.id ?? ""),
-        owner: r?.owner,
-        label: r?.label,
-        topic: r?.data?.topic,
-        state: r?.watch && live(r, state) ? "running" : state,
-        ...(r?.watch ? { watch: { condition: r.watch.condition, tell: toldOf(r).tell ?? "" } } : {}),
+        id: String(r.id ?? ""),
+        owner: r.owner,
+        label: r.label,
+        topic: typeof topic === "string" ? topic : undefined,
+        state: r.watch && live(r, state) ? "running" : state,
+        ...(r.watch ? { watch: { condition: r.watch.condition, tell: toldOf(r).tell ?? "" } } : {}),
       };
     });
 

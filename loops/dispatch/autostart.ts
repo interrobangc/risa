@@ -48,23 +48,15 @@
 // RISA_HOST_AUTOSTART or the platform, each folder and program with its variable,
 // all required under Vitest). Env: RISA_NODE_BIN (the Node 24 to put first; default
 // this one when it is 24, else nvm's newest v24, which the host layer finds).
-import {
-  accessSync,
-  closeSync,
-  constants,
-  existsSync,
-  openSync,
-  readFileSync,
-  readSync,
-  statSync,
-} from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { pinIn, pinnedConfig, runningRelease } from "../landing/pin.ts";
 import { sharedNames, toolCmd } from "../config/config.ts";
-import { CLAUDE, GH, autostartHost, hostTools, nvmNode } from "../config/host.ts";
+import { autostartHost } from "../config/host.ts";
+import { TOOLS, jobPath, nodeBin, which } from "../config/unit-path.ts";
 
 /** The tool's own loops/ (one up from this file's dispatch/), whose release's bin/risa the job runs. */
 export const HERE = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -72,8 +64,6 @@ export const HERE = dirname(dirname(fileURLToPath(import.meta.url)));
 /** The watchdog's job (launchd's label, systemd's unit name), from the project's name (config.ts's sharedNames). */
 export const LABEL = sharedNames().launchdLabel;
 export const INTERVAL_SECS = 300;
-/** The tools the job runs, besides node. */
-export const TOOLS = (env = process.env) => ["docker", GH, "git", CLAUDE, ...hostTools(env), "pnpm"];
 /** The host's kind of job. */
 export type Kind = "launchd" | "systemd";
 /** A job's options: tool is the loops/ folder of the release whose bin/risa it runs. */
@@ -82,7 +72,6 @@ export type JobOpts = { main: string; path: string; label?: string; tool?: strin
 export type OtherRelease = { file: string; runs: string | null; log: string | null; gone?: boolean };
 /** A job's form: pin-following (`pin`), or fixed to its release (`no-pin`, `prd.sh`). */
 export type JobForm = "pin" | "no-pin" | "prd.sh";
-const SYSTEM_PATH = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"];
 
 export const xml = (s: string) =>
   s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
@@ -187,39 +176,12 @@ export function unitPathOf(text: string): string | null {
   return v.replaceAll("%%", "%");
 }
 
-/** The job's PATH: node's folder first, then each tool's, then the system's, no repeats. Pure. */
-export function jobPath(nodeDir: string, toolDirs: (string | null)[]): string {
-  return [...new Set([nodeDir, ...toolDirs.filter((d) => d !== null), ...SYSTEM_PATH])].join(":");
-}
-
 /** The PATH value in a plist's text, or null. Pure. */
 export function pathOf(text: string): string | null {
   const m = /<key>PATH<\/key>\s*<string>([^<]*)<\/string>/.exec(text);
   return m
     ? m[1].replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&amp;", "&")
     : null;
-}
-
-/** NAME's full path on PATH (an executable file), or null. */
-export function which(name: string, path: string): string | null {
-  for (const dir of path.split(delimiter).filter(Boolean)) {
-    const p = join(dir, name);
-    try {
-      accessSync(p, constants.X_OK);
-      return p;
-    } catch {
-      // fallback: not here, the next folder
-    }
-  }
-  return null;
-}
-
-/** The Node 24 binary to put first, or null. */
-export function nodeBin(env: NodeJS.ProcessEnv = process.env): string | null {
-  if (env.RISA_NODE_BIN) return env.RISA_NODE_BIN;
-  if (process.versions.node.split(".")[0] === "24") return process.execPath;
-  const dir = nvmNode("24", env);
-  return dir ? join(dir, "node") : null;
 }
 
 /** Where things go (the host layer's autostartHost): under Vitest the host, its folder and program must be given. */

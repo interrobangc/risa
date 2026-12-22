@@ -95,7 +95,7 @@ import { configIn, configPath, loadConfig } from "../config/config.ts";
 import { autostartScript } from "./install.ts";
 import { claudeHome, claudeState, projectFolder } from "../config/host.ts";
 import { accountsOf, machineConfigPath } from "../config/machine.ts";
-import { servicesPath } from "../config/service-config.ts";
+import { servicesPath } from "../jobs/door.ts";
 
 /** The fleet folder's place under the home folder when RISA_WORKSPACE is unset. */
 export const DEFAULT_ROOT = join("git", "risa-fleet");

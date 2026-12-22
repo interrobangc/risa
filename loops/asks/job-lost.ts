@@ -100,7 +100,7 @@ function waitText(r: JobRecord, why: string) {
     r.state === "done" ? `ended (${result ?? "no result line"})` : `failed (exit ${waitExitOf(r, r.state)})`;
   const role = toldOf(r).tell;
   const what = role ? why.replace("its follow-up", `telling ${role}`) : why;
-  return `Wait ${r.id} (${r.label}, for ${r.watch.condition}) ${ended}, but ${what}; see \`risa job show ${r.id}\`.`;
+  return `Wait ${r.id} (${r.label}, for ${r.watch?.condition}) ${ended}, but ${what}; see \`risa job show ${r.id}\`.`;
 }
 
 /** Wait RECORD's role told from this copy of the telling: null once it was, else why not ("" with no role). */

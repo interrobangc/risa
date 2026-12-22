@@ -29,6 +29,7 @@ import { HubDown, HubOld } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";
 import { runOp } from "../store/hub-ops.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { jobsIn } from "../test-support/job-record.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -196,7 +197,7 @@ describe("risa messages --move", () => {
       JSON.stringify({ ...job, exit: 0, startedAt: ANNA.started, endedAt: ANNA.started, watch, data }),
     );
     writeFileSync(join(jobs, "w1.log"), "wait met: ok\n");
-    expect(tell("w1", { jobs, project, machine: "alpha" })).not.toBeNull();
+    expect(tell("w1", { jobs: jobsIn(jobs), project, machine: "alpha" })).not.toBeNull();
     send({ main, project, text: "a send", session: "prd-tarts", to: "coordinator" });
     await take();
     const told = "m62 wait w1 (the ovens) ended: ok.";

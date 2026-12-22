@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { readRecords } from "../jobs/door.ts";
-import { writeRecord } from "../test-support/job-record.ts";
+import { jobsIn, writeRecord } from "../test-support/job-record.ts";
 import { runShort, testTempDir } from "../test-support/test-temp.mjs";
 import { digestLines, startDigest } from "./start-digest.ts";
 
@@ -162,7 +162,14 @@ describe("digestLines: jobs, anchors, preferences", () => {
     const kept = join(dir, "jobs");
     writeRecord(kept, rec("j-cwd", { cwd: dir }));
     const out = text(
-      digestLines({ ...base, checkout: dir, planText: plan(bare), jobs: readRecords(kept), now, alive }),
+      digestLines({
+        ...base,
+        checkout: dir,
+        planText: plan(bare),
+        jobs: readRecords(jobsIn(kept)),
+        now,
+        alive,
+      }),
     );
     expect(out).toContain("j-cwd");
   });

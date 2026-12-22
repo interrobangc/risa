@@ -91,12 +91,9 @@ const failedWhy = (r: JobRecord) =>
  * runner (one still running is left alone), and wasn't given up.
  */
 const thenFailed = (r: JobRecord, alive: Probes["alive"]) =>
-  Boolean(r.watch && r.then) &&
   (r.state === "done" || r.state === "failed") &&
-  !r.watch.stopAsked &&
-  !r.then.gaveUp &&
-  r.then.exit !== 0 &&
-  followUpOver(r as any, alive(r));
+  Boolean(r.watch && !r.watch.stopAsked && r.then && !r.then.gaveUp && r.then.exit !== 0) &&
+  followUpOver(r, alive(r));
 
 type TickAction = {
   type: "rearm" | "lost" | "failed" | "reap" | "then" | "finish-stop";
@@ -119,7 +116,7 @@ type TickAction = {
  * is gone.
  */
 export function tickActions(
-  records: any[],
+  records: JobRecord[],
   {
     alive,
     groupAlive,
@@ -267,7 +264,9 @@ function lost(t: Tick, r: JobRecord, a: TickAction) {
   const { lines, again } = cleanOnce(t.dir, r, t.env);
   const did = joined("; ", lines);
   if (again) return t.say(`cleaning up after ${r.id}${did}; left for the next tick`);
-  const why = `${a.why}${did}`;
+  // Kept before it is told: a tick ended between the telling and its stamp comes back with the same words.
+  const why = r.lostWhy ?? `${a.why}${did}`;
+  if (!r.lostWhy) patchRecord(t.dir, r.id, { lostWhy: why });
   const told = tellOf(t, r, "lost", why, a.rebooted);
   if (told === null) return;
   patchRecord(t.dir, r.id, { reported: true });
@@ -288,10 +287,12 @@ function failed(t: Tick, r: JobRecord, a: TickAction) {
  * tried again next tick, the follow-up not).
  */
 function runThen(t: Tick, r: JobRecord, limitMs: number) {
-  const latest = () => (readRecord(t.dir, r.id) ?? r).then;
-  let tries = r.then.tries ?? 0;
+  const asked = r.then;
+  if (!asked) return;
+  const latest = () => readRecord(t.dir, r.id)?.then ?? asked;
+  let tries = asked.tries ?? 0;
   if (tries < THEN_TRIES) {
-    const ran = boundedRun("bash", ["-c", r.then.cmd], {
+    const ran = boundedRun("bash", ["-c", asked.cmd], {
       cwd: r.cwd && existsSync(r.cwd) ? r.cwd : t.cwd,
       env: {
         ...t.env,
@@ -324,7 +325,8 @@ function runThen(t: Tick, r: JobRecord, limitMs: number) {
 function reap(t: Tick, r: JobRecord, a: TickAction) {
   const sig = a.hard ? "SIGKILL" : "SIGTERM";
   if (r.pid) kill(-r.pid, sig);
-  if (!a.hard) patchRecord(t.dir, r.id, { watch: { ...r.watch, reapAt: new Date().toISOString() } });
+  if (!a.hard && r.watch)
+    patchRecord(t.dir, r.id, { watch: { ...r.watch, reapAt: new Date().toISOString() } });
   t.say(`ended ${r.id}'s poll (${sig}): ${a.why}`);
 }
 
@@ -333,10 +335,11 @@ function reap(t: Tick, r: JobRecord, a: TickAction) {
  * second), the record written `stopped`, the stamp kept.
  */
 function finishStop(t: Tick, r: JobRecord, a: TickAction) {
-  if (groupLive(r.pid)) {
-    kill(-r.pid, "SIGTERM");
-    for (const until = Date.now() + 1000; Date.now() < until && groupLive(r.pid);) sleep(50);
-    if (groupLive(r.pid)) kill(-r.pid, "SIGKILL");
+  const { pid } = r;
+  if (pid && groupLive(pid)) {
+    kill(-pid, "SIGTERM");
+    for (const until = Date.now() + 1000; Date.now() < until && groupLive(pid);) sleep(50);
+    if (groupLive(pid)) kill(-pid, "SIGKILL");
   }
   patchRecord(t.dir, r.id, stopped());
   t.say(`stopped ${r.id}: ${a.why}`);

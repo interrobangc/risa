@@ -3,19 +3,19 @@
 // process: it starts it at load (and at login when the service is `atLogin`) and
 // again 10 s after it exits.
 //
-// The unit runs loops/service-run.sh from this release with the directory it runs in
+// The unit runs service-run.sh (serviceRunner) from this release with the directory it runs in
 // (`svc.dir ?? svc.main`: the main checkout for a main service, the worktree for a
 // copy), the name, each `needs` command and the command (see that script: the log, the
 // needs at every start, the state file), in that directory, with PATH (the watchdog's:
-// dispatch/autostart.ts jobPath over Node 24's folder, the risa command's folder and the
-// tools' folders) and the service's env (config/service-config.ts serviceEnv: PORT,
+// config/unit-path.ts jobPath over Node 24's folder, the risa command's folder and the
+// tools' folders) and the service's env (service-config.ts serviceEnv: PORT,
 // RISA_SERVICE and the expanded env lines; a copy's RISA_WORKTREE), taken from the
-// whole record. A copy (`base` set; config/service-config.ts copyOf) is never `atLogin`.
+// whole record. A copy (`base` set; service-config.ts copyOf) is never `atLogin`.
 //
 // A service is the record the services module builds: { name, label, command,
 // health, needs, port, serve, atLogin, env, main, dir, base? }.
 //
-//   unitFor(svc, { root, path })  the unit's text (plist or systemd unit). Pure.
+//   unitFor(svc, { root, path })  the unit's text (plist or systemd unit).
 //   unitDrift(svc, text, opts)    why a written unit no longer fits SVC (it runs in
 //       another directory, its runner is gone, or, run from an installed release, it
 //       runs another installed release's runner: RISA-3551), or null (RISA-2321).
@@ -44,13 +44,20 @@ import {
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { TOOLS, jobPath, nodeBin, which } from "../dispatch/autostart.ts";
-import { serviceHost } from "./host.ts";
+import { serviceHost } from "../config/host.ts";
+import { TOOLS, jobPath, nodeBin, which } from "../config/unit-path.ts";
 import { serviceEnv } from "./service-config.ts";
 import { stateFile } from "./service-state.ts";
 
-/** This release's root: the folder holding loops/service-run.sh. */
+/** This release's root: the folder holding loops/. */
 export const ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
+/** Where a release keeps service-run.sh: here, or beside loops/'s other scripts (up to v0.34.x). */
+const RUNNERS = [join("loops", "jobs", "service-run.sh"), join("loops", "service-run.sh")];
+
+/** The service-run.sh of the release at ROOT, or null when it has none. */
+export const serviceRunner = (root: string): string | null =>
+  RUNNERS.map((r) => join(root, r)).find((p) => existsSync(p)) ?? null;
+
 /** Seconds a `needs` command may take. */
 export const NEED_SECS = 10;
 /** Seconds the host waits before starting an exited service again. */
@@ -87,11 +94,11 @@ const dirOf = (svc: Service) => svc.dir ?? svc.main;
 /** Whether SVC loads at login: never a copy (`base` set). */
 const atLoginOf = (svc: Service) => svc.atLogin === true && !svc.base;
 
-/** The program's arguments: bash, the wrapper, the directory it runs in, the name, the needs, the command. Pure. */
+/** The program's arguments: bash, the wrapper, the directory it runs in, the name, the needs, the command. */
 export function argsOf(svc: Service, root: string = ROOT) {
   return [
     "/bin/bash",
-    join(root, "loops", "service-run.sh"),
+    serviceRunner(root) ?? join(root, RUNNERS[0]),
     dirOf(svc),
     svc.name,
     ...(svc.needs ?? []).flatMap((n) => ["--need", n]),
@@ -100,9 +107,7 @@ export function argsOf(svc: Service, root: string = ROOT) {
   ];
 }
 
-/**
- * The unit's text: a launchd plist, or a systemd service. Pure.
- */
+/** The unit's text: a launchd plist, or a systemd service. */
 export function unitFor(
   svc: Service,
   { root = ROOT, path, kind = "launchd" }: { root?: string; path: string; kind?: "launchd" | "systemd" },
@@ -206,7 +211,8 @@ export function unitDrift(
   if (!existsSync(runner)) return `its runner ${runner} is gone`;
   const releases = realDir(join(env.HOME || homedir(), ".risa", "releases"));
   const own = realDir(root);
-  const runs = realDir(dirname(dirname(runner)));
+  const folder = RUNNERS.find((r) => runner.endsWith(`/${r}`));
+  const runs = realDir(folder ? runner.slice(0, -folder.length - 1) : dirname(runner));
   if (dirname(own) === releases && dirname(runs) === releases && runs !== own)
     return `it runs ${basename(runs)}'s runner, not ${basename(own)}'s`;
   return null;

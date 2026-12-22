@@ -10,6 +10,7 @@ import {
   JobUsageError,
   OWN_RECORD_FIELDS,
   OWN_WATCH_FIELDS,
+  RECORD_FORMAT,
   inCheckout,
   jobsDir,
   listed,
@@ -24,11 +25,8 @@ import type { JobRecord } from "./record.ts";
 /** The words of `risa job list` and `risa job show`. */
 export const LIST_USAGE = "list [--mine] [--all] [--json [--tail <n>]] [--id <id>…]";
 export const SHOW_USAGE = "show <id>";
-/** The version of a `list --json` row's shape, on each row: raised when a field a reader has changes. */
-const LIST_FORMAT = 1;
-
 /** The fields jobs itself writes, and those it only prints: a caller's `data` never gives one of these. */
-const OWN_FIELDS = new Set([...OWN_RECORD_FIELDS, "commandExit", "format", "tail", "log"]);
+const OWN_FIELDS = new Set([...OWN_RECORD_FIELDS, "commandExit", "tail", "log"]);
 
 /** The fields of `watch` jobs itself writes: a caller's `data.watch` never gives one of these. */
 const OWN_WATCH = new Set(OWN_WATCH_FIELDS);
@@ -40,13 +38,13 @@ const isFields = (v: unknown): v is Record<string, unknown> =>
  * A record as printed: its caller's `data` as fields beside jobs' own, one level into a wait's
  * `watch` too, never over a field of jobs' own.
  */
-export function withData(record: JobRecord): JobRecord {
+export function withData(record: JobRecord): Record<string, unknown> {
   const { data, ...own } = record;
   if (!isFields(data)) return record;
   const theirs = Object.entries(data).filter(([k]) => !OWN_FIELDS.has(k) && !Object.hasOwn(own, k));
   const watched = isFields(data.watch) ? Object.entries(data.watch).filter(([k]) => !OWN_WATCH.has(k)) : [];
   const watch = isFields(own.watch) ? { ...Object.fromEntries(watched), ...own.watch } : own.watch;
-  return { ...(own as JobRecord), ...(watch ? { watch } : {}), ...Object.fromEntries(theirs) };
+  return { ...own, ...(watch ? { watch } : {}), ...Object.fromEntries(theirs) };
 }
 
 /**
@@ -86,8 +84,7 @@ export function list(
   const records = ids.length
     ? [...new Set(ids)]
         .filter((id) => /^[A-Za-z0-9._-]+$/.test(id) && !id.startsWith("."))
-        .map((id) => readRecord(dir, id))
-        .filter(Boolean)
+        .flatMap((id) => readRecord(dir, id) ?? [])
     : readRecords(dir);
   const theirs = records
     .map(withState)
@@ -96,8 +93,8 @@ export function list(
   if (flags.has("--json")) {
     const n = tail;
     const rows = jobs.map((j: JobRecord) => ({
-      format: LIST_FORMAT,
       ...withData(j),
+      format: RECORD_FORMAT,
       ...(n === null ? {} : { tail: tailLines(logPath(dir, j.id), n) }),
     }));
     return out(`${JSON.stringify(rows, null, 2)}\n`);
@@ -128,14 +125,15 @@ export function show(
   const record = readRecord(dir, id);
   if (!record) throw new JobRefusal(`no job ${id} in ${dir}`);
   for (const [k, v] of Object.entries(withData(withState(record)))) {
-    if (k === "then") {
-      out(`then: ${v.cmd}\n`);
+    if (k === "then" && record.then) {
+      const { cmd, exit } = record.then;
+      out(`then: ${cmd}\n`);
       out(
-        `then.exit: ${typeof v.exit === "number" ? v.exit : record.state === "stopped" ? "none (stopped)" : "pending"}\n`,
+        `then.exit: ${typeof exit === "number" ? exit : record.state === "stopped" ? "none (stopped)" : "pending"}\n`,
       );
-    } else if (k === "watch" && v && typeof v === "object")
+    } else if (k === "watch" && isFields(v))
       for (const [wk, wv] of Object.entries(v)) out(`watch.${wk}: ${String(wv)}\n`);
-    else out(`${k}: ${Array.isArray(v) ? JSON.stringify(v) : String(v)}\n`);
+    else if (k !== "format") out(`${k}: ${Array.isArray(v) ? JSON.stringify(v) : String(v)}\n`);
   }
   const log = logPath(dir, id);
   out(`log: ${log}\n`);

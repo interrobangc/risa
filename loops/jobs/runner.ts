@@ -306,7 +306,8 @@ export function finishJob(
   close: () => void,
 ): number | null {
   const done = patchRecord(dir, id, { ...result, ended: new Date().toISOString() });
-  if (!done.then?.cmd || done.state === "stopped") {
+  const then = done.then;
+  if (!then?.cmd || done.state === "stopped") {
     close();
     return null;
   }
@@ -314,11 +315,11 @@ export function finishJob(
   const exited = (exit: number) => {
     if (written) return;
     written = true;
-    patchRecord(dir, id, { then: { ...readRecord(dir, id).then, exit } });
+    patchRecord(dir, id, { then: { ...then, ...readRecord(dir, id)?.then, exit } });
     close();
   };
-  writeFileSync(log, `--- then: ${done.then.cmd}\n`, { flag: "a" });
-  const f = spawn("bash", ["-c", done.then.cmd], {
+  writeFileSync(log, `--- then: ${then.cmd}\n`, { flag: "a" });
+  const f = spawn("bash", ["-c", then.cmd], {
     cwd: done.cwd,
     detached: true,
     stdio: ["ignore", log, log],

@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { readRecord } from "../jobs/door.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { tickNow, writeRecord } from "../test-support/job-record.ts";
+import { jobsIn, tickNow, writeRecord } from "../test-support/job-record.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { jobKey } from "./job-lost.ts";
 import { lostNext } from "./lost-next.ts";
@@ -96,7 +96,7 @@ describe("a lost job", () => {
     expect(signals()).toMatchObject([
       { key: "job-lost:sort-pebbles-#", source: "jobs", why: expect.stringContaining("can't be reached") },
     ]);
-    expect(readRecord(dir, "lost-1")).toMatchObject({ reported: true });
+    expect(readRecord(jobsIn(dir), "lost-1")).toMatchObject({ reported: true });
     expect(tick()).toBe("");
     expect(reports()).toHaveLength(1);
   });
@@ -107,7 +107,7 @@ describe("a lost job", () => {
     rmSync(asks, { recursive: true });
     writeFileSync(asks, "not a folder");
     expect(tick()).toMatch(/^job tick: couldn't report lost-1: /);
-    expect(readRecord(dir, "lost-1")?.reported).toBeUndefined();
+    expect(readRecord(jobsIn(dir), "lost-1")?.reported).toBeUndefined();
     rmSync(asks);
     mkdirSync(asks);
     expect(tick()).toMatch(/^job tick: reported lost-1: /);

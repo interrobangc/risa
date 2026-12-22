@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { ConfigError, loadConfig } from "./config.ts";
+import { ConfigError, loadConfig } from "../config/config.ts";
 import {
   copyOf,
   loadServicesFile,

@@ -2,8 +2,8 @@
 // (seal.json, which also lists what it may export); what jobs is and must never know is in PAGE.md.
 //
 // It and what it imports load with require() too, so with no top-level await:
-// others require modules that import it. It never imports job.ts, the one module here that runs as
-// a process.
+// others require modules that import it. It never imports a module with one: job.ts, service-cli.ts
+// and service-landed.ts, which run as processes.
 export {
   JobRefusal,
   JobUsageError,
@@ -24,3 +24,7 @@ export { startJob, stopJob, waitJob } from "./control.ts";
 export { oldJobs } from "./prune.ts";
 export { resultOf, startWait } from "./waits.ts";
 export type { NewWait } from "./waits.ts";
+export { serviceRunner } from "./service.ts";
+export { servicesPath } from "./service-config.ts";
+export { releaseServices } from "./service-release.ts";
+export { runningServices, serviceLines } from "./services-here.ts";

@@ -10,8 +10,8 @@ Long-lived processes under launchd or systemd: a project declares, each machine 
 ## Running
 
 - Label `com.<project>.service-<name>`; launchd `KeepAlive` (plist in `~/Library/LaunchAgents` with `atLogin`, else `~/.risa/services/`), systemd `Restart=always`.
-- `loops/service-run.sh` runs the `needs` on **every** start (failing: `waitingOn`); 5 starts in 5 min back off 30 s, doubling to 10 min; then writes `startedAt`, `sha` to `<dir>/.loops/.services/<name>.json` (`dir` main, or a copy's worktree) and execs. Log `<name>.log` there.
-- **After a landing** (`config/service-landed.ts`): a `restartOnLand` service not on HEAD, after 60 s, runs `needs` and `preflight` (`RISA_PREFLIGHT=1`), restarts, polls health (5 min at most), posts a notice.
+- `loops/jobs/service-run.sh` runs the `needs` on **every** start (failing: `waitingOn`); 5 starts in 5 min back off 30 s, doubling to 10 min (`jobs.serviceRestart`); then writes `startedAt`, `sha` to `<dir>/.loops/.services/<name>.json` (`dir` main, or a copy's worktree) and execs. Log `<name>.log` there.
+- **After a landing** (`jobs/service-landed.ts`): a `restartOnLand` service not on HEAD, after 60 s, runs `needs` and `preflight` (`RISA_PREFLIGHT=1`), restarts from the pinned release, polls health (5 min at most), posts a notice.
 
 ## The command
 
