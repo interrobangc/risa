@@ -672,12 +672,12 @@ describe("tidy archives finished items", () => {
   // The backlog is written as the real CLI leaves it, in one commit, not built
   // with six CLI writes: each is a node start and about twenty git processes
   // (about 0.5 s alone, several seconds at load 40), which pushed this hook past
-  // its 10 s (B-461, B-732). The tests below still run the real backlog.mjs.
+  // its 10 s (B-461, B-732). The tests below still run the real command.
   beforeAll(() => {
     copyBacklog(main);
     const sha = git(main, "rev-parse", "--short", "HEAD");
     writeFileSync(backlogFile(), backlogFixture(sha));
-    git(main, "add", "backlog", "plans/backlog.md");
+    git(main, "add", "backlog", "loops", "plans/backlog.md");
     git(main, "commit", "-q", "-m", "chore: the real backlog");
   });
 

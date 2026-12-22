@@ -117,7 +117,7 @@ export const underDir = (files, dir) =>
 
 /**
  * Copies backlogFiles(opts) into REPO/backlog/; and the
- * loops/ modules the walk reaches into REPO/loops/, each only if REPO lacks it; with opts.cli false, all
+ * loops/ modules the walk reaches into REPO/loops/, each only if REPO lacks it (the command always); with opts.cli false, all
  * but the command's file.
  * @param {string} repo
  * @param {{ roots?: string[], root?: string, cli?: boolean }} [opts]
@@ -128,8 +128,8 @@ export function copyBacklog(repo, { cli = true, roots = ENTRY_POINTS, root = ROO
   mkdirSync(join(repo, "backlog"), { recursive: true });
   const files = inDir(reached, join(root, "backlog"));
   for (const f of files) copyFileSync(join(root, "backlog", f), join(repo, "backlog", f));
-  const loops = underDir(reached, join(root, "loops")).filter(
-    (f) => !existsSync(join(repo, "loops", f)) && (cli || join("loops", f) !== COMMAND),
+  const loops = underDir(reached, join(root, "loops")).filter((f) =>
+    join("loops", f) === COMMAND ? cli : !existsSync(join(repo, "loops", f)),
   );
   for (const f of loops) {
     mkdirSync(dirname(join(repo, "loops", f)), { recursive: true });
