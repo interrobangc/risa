@@ -95,7 +95,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { linkSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { archiveText, backlogText } from "../../backlog/backlog-home.ts";
+import { readBacklog } from "../../backlog/door.ts";
 import { createAsk, listAsks } from "../asks/asks.ts";
 import { backlogIds, isVersion, loadConfigOrExit, storeNameOf, toolCmd } from "../config/config.ts";
 import { startHook } from "../config/hooks.ts";
@@ -421,12 +421,8 @@ async function backlogItems(
     archived?: boolean;
   }[]
 > {
-  const fmt = await import("../../backlog/format.ts");
-  const read = (t: string | null) => (t === null ? [] : fmt.parse(t, { lenient: true }).items);
-  return [
-    ...read(backlogText(config, main)),
-    ...read(archiveText(config, main)).map((i) => ({ ...i, archived: true })),
-  ];
+  const read = readBacklog(config, main, { archived: true });
+  return [...read.items(), ...read.archivedItems().map((i) => ({ ...i, archived: true }))];
 }
 
 /**

@@ -311,6 +311,42 @@ describe("the command", () => {
     expect(sealedRun("door.ts", "../config/c.ts", true)).toEqual({ code: 0, tail: [] });
   });
 
+  /** A context mapped by the folder backlog/, sealed there, importing asks, its seal's `leaving` LEAVING. @param {Record<string, string>} leaving @param {string} [from] */
+  const leavingRun = (leaving, from = "backlog/m.ts", imports = /** @type {string[]} */ ([])) => {
+    const files = {
+      "loops/dispatch/d.ts": 'import { x } from "../../backlog/m.ts";',
+      "backlog/door.ts": "",
+      "backlog/m.ts": "export const x = 1;",
+      [from]: 'import { y } from "../loops/asks/a.ts"; export const x = 1;',
+      "loops/asks/a.ts": "",
+      "backlog/seal.json": JSON.stringify({ door: "backlog/door.ts", imports, leaving }),
+    };
+    const map = mapOf({ asks: [], backlog: ["backlog/"], dispatch: [], shared: [] });
+    const { code, lines } = run(repoWith(map, files, { "dispatch -> backlog": 1, "backlog -> asks": 1 }));
+    return { code, tail: afterTotal(lines) };
+  };
+
+  it("reads a seal in a folder-mapped context's own folder, an import it lists as leaving passed (RISA-4799)", () => {
+    const past = expect.stringMatching(/dispatch\/d\.ts -> backlog\/m\.ts.*backlog\/door\.ts/);
+    expect(leavingRun({ "loops/asks/a.ts": "Part 8" })).toEqual({ code: 1, tail: [past] });
+    expect(leavingRun({}).tail).toEqual([expect.stringMatching(/m\.ts -> loops\/asks.*sealed/), past]);
+  });
+
+  it("passes the one module a seal's imports name, not its context (RISA-4799)", () => {
+    const passed = leavingRun({}, "backlog/m.ts", ["loops/asks/a.ts"]).tail;
+    expect(passed).toEqual([expect.stringMatching(/^contexts: loops\/dispatch/)]);
+    expect(leavingRun({}, "backlog/m.ts", ["loops/asks/b.ts"]).tail).toHaveLength(2);
+  });
+
+  it("exits 1 naming a leaving module nothing imports any more; a test's helper is judged by no seal (RISA-4799)", () => {
+    expect(leavingRun({ "loops/asks/a.ts": "Part 8", "loops/asks/b.ts": "Part 5" }).tail).toContainEqual(
+      expect.stringMatching(/no longer imports loops\/asks\/b\.ts/),
+    );
+    expect(leavingRun({}, "backlog/test-x.mjs").tail).toEqual([
+      expect.stringMatching(/^contexts: loops\/dispatch/),
+    ]);
+  });
+
   it("exits 1 on a seal whose door isn't there, naming its file", () => {
     const { "loops/new.mjs": _, ...files } = FILES;
     const seal = { "loops/b/seal.json": JSON.stringify({ door: "loops/gone.ts", imports: [] }) };

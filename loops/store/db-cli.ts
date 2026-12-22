@@ -56,8 +56,7 @@
 // answer, a refused contract or a failed file. A machine config that doesn't load: 2.
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { StoreError } from "../../backlog/inbox-store-read.ts";
-import { findStoreRepo, storeFor } from "../../backlog/inbox-store-write.ts";
+import { StoreError, findStoreRepo, storeFor } from "../../backlog/door.ts";
 import { configIn, inboxStore, loadConfig } from "../config/config.ts";
 import { dump, dumpsDir, isHubHost, statusLines } from "./db-dump.ts";
 import { digestsNow } from "../fleet/fleet-budget.ts";

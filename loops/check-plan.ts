@@ -168,6 +168,9 @@ const CORE_HARNESS = [
   "loops/commands/browser.test.mjs",
   "loops/shared/lib.sh",
   "loops/lease.sh",
+  "loops/queueing/load-gate.sh",
+  "loops/queueing/load-gate.ts",
+  "loops/queueing/load-reading.ts",
 ];
 
 /** Where a changed file no import reaches (a shell script, data) is found by its tests' text. */
@@ -1920,7 +1923,7 @@ async function capped(
   const git = (...a: string[]) => spawnSync("git", ["-C", repo, ...a], { encoding: "utf8" });
   // The topic's plan at HEAD, or the store's copy for a store topic (the plan's home):
   // imported here, so a checkout carrying loops/ alone still runs every other mode.
-  const { planText } = await import("../backlog/plan-home.ts");
+  const { planText } = await import("../backlog/door.ts");
   const shown = planText(loadConfig().config, repo, topic, "plan", { ref: head });
   const left = shown === null ? null : slicesLeft(shown);
   const last = !left || !left.length;

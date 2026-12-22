@@ -44,8 +44,8 @@ import { asksDir as mainAsksDir, stampCard, verifyCard } from "../asks/card-gate
 import { NO_CARD_WAIT, sectionOf } from "../asks/card-section.ts";
 import { loadConfig, planningStore, toolCmd } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { formatted, localPath } from "../../backlog/plan-copy.ts";
-import { planHome, planPath, planText as savedPlanText } from "../../backlog/plan-home.ts";
+import "../config/config-or-exit.ts";
+import { formatted, localPath, planHome, planPath, planText as savedPlanText } from "../../backlog/door.ts";
 import {
   SkepticError,
   markPlanStart,

@@ -11,7 +11,7 @@ import { asksProjectOf, drainQueue } from "../asks/asks-store.ts";
 import { entries as queueEntries } from "../asks/asks-queue.ts";
 import { defaultHub, thisMachine } from "../store/live-backend.ts";
 import { DISPATCH_SESSION, formatPick } from "./dispatch-pick.ts";
-import { onHub as backlogOnHub } from "../../backlog/backlog-home.ts";
+import { onHub as backlogOnHub } from "../../backlog/door.ts";
 import { inboxStore, loadConfig, toolCmd } from "../config/config.ts";
 import { HERE, HOME_SESSION, PICKUP_TIMEOUT_MS, pickupDue, pickupEvery } from "./base.ts";
 import { lockHolder, pause, readState, updateState } from "./state.ts";
@@ -74,7 +74,7 @@ export const backlogOutageLine = (said: string) =>
  */
 export function backlogOnHubOf(env: NodeJS.ProcessEnv) {
   try {
-    return Boolean(backlogOnHub(loadConfig({ env }).config, { fetch: false, env }));
+    return backlogOnHub(loadConfig({ env }).config, { fetch: false, env });
   } catch (e) {
     console.error(
       `tick-steps: reading whether the backlog is on the hub failed: ${e instanceof Error ? e.message : String(e)}`,

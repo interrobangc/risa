@@ -34,8 +34,10 @@ import { createHash } from "node:crypto";
 import { liveHot, neverHot, toolCmd } from "../loops/config/config.ts";
 import { BacklogError } from "./format.ts";
 import { ARCHIVE, BACKLOG, SECTION, config } from "./parse-config.ts";
+import { heldText } from "./questions.ts";
 
 export { ARCHIVE, BACKLOG, SECTION };
+export { heldText };
 
 /**
  * hold: waits on the user; done: finished; standing: never finishes, runs while it has waiting items; alone: nothing else runs beside it;
@@ -141,10 +143,6 @@ export function parseFlags(cell: string): { flags: string[]; held?: Held } {
   const rest = `${cell.slice(0, m.index)}${m[1]}hold${cell.slice(m.index + m[0].length)}`;
   return { flags: parseList(rest), held: { date: m[2], why: (m[3] ?? "").trim() } };
 }
-
-/** "2026-11-21: why" for a hold with a reason, else "". */
-export const heldText = (r: { held?: Held }): string =>
-  r.held ? `${r.held.date}${r.held.why ? `: ${r.held.why}` : ""}` : "";
 
 const flagsCell = (r: Row) =>
   r.flags.length

@@ -36,7 +36,7 @@ import { backlogConfig } from "./backlog-config.ts";
 type Landed = typeof import("../landing/landed.ts");
 type Tail = ReturnType<Landed["tailOf"]>;
 type Row = import("../landing/landed.ts").RegistryRow;
-type CloseOut = Awaited<ReturnType<typeof import("../../backlog/backlog-cli.ts").closeOut>>;
+type CloseOut = Awaited<ReturnType<typeof import("../../backlog/door.ts").closeOut>>;
 
 /** The flags as given: each `--key value`. */
 export type Asked = Record<string, string | undefined>;
@@ -86,7 +86,7 @@ async function planOf(a: Asked, main: string, topic: string): Promise<string | n
   if (a.plan === "branch") return git(main, "show", `${branch}:plans/${topic}-plan.md`);
   try {
     if (a.plan !== "home") return readFileSync(join(a.dir ?? "", `plans/${topic}-plan.md`), "utf8");
-    const { planText } = await import("../../backlog/plan-home.ts");
+    const { planText } = await import("../../backlog/door.ts");
     const { loadConfig } = await import("../config/config.ts");
     return planText(loadConfig().config, main, topic, "plan", { ref: branch });
   } catch (e) {
@@ -201,7 +201,7 @@ async function registryStep(
   const readRows = async () => {
     rowsTried = true;
     if (configFault) throw configFault;
-    close = await (await import("../../backlog/backlog-cli.ts")).closeOut();
+    close = await (await import("../../backlog/door.ts")).closeOut();
     return (rows = await close.rows());
   };
 

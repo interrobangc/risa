@@ -110,8 +110,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { storeIdOf } from "../../backlog/inbox-store-read.ts";
-import { storeFor } from "../../backlog/inbox-store-write.ts";
+import { storeFor, storeIdOf } from "../../backlog/door.ts";
 import { CONFIG_NAME, configIn, inboxStore, loadConfig } from "../config/config.ts";
 import { verifyEnvelope } from "./envelope.ts";
 import { homeOf, machineName } from "../fleet/home.ts";

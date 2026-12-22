@@ -232,7 +232,7 @@
 //
 // Env: RISA_MAX_PRDS (4; a stored --cap, .loops/.prd-cap, wins over it), RISA_MAX_PLANNERS (1), RISA_FIXES_MIN (3;
 // a stored --wave-min, .loops/.wave-min, wins over it):
-// the pick's caps; RISA_LOAD_* (load-gate.ts); RISA_SESSIONS_DIR,
+// the pick's caps; RISA_LOAD_* (queueing/load-gate.ts); RISA_SESSIONS_DIR,
 // RISA_ASKS_DIR;
 // RISA_CLAUDE_BIN (the helper's claude; its config folder: host.ts); RISA_CLOCK_FILE (tests: epoch
 // seconds standing in for the clock).

@@ -54,7 +54,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { storeFor } from "../../backlog/inbox-store-write.ts";
+import { storeFor } from "../../backlog/door.ts";
 import { inboxStore } from "../config/config.ts";
 import { mirrorLines, putRecord } from "../store/hub-records.ts";
 import { storeNameOf } from "./peers.ts";

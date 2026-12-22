@@ -74,6 +74,8 @@
 set -euo pipefail
 # shellcheck source=stack-lib.sh
 source "$(dirname "$0")/stack-lib.sh"
+# shellcheck source=../queueing/load-gate.sh
+source "$(dirname "$0")/../queueing/load-gate.sh"
 
 slot="" stack="" base="" plan_file="" restart=0 continuing=0 plan_from_store=0 redo=""
 while [[ ${1:-} == --* ]]; do
@@ -576,7 +578,7 @@ fi
 # The slice budget's wait (slice_slot_wait, above): a new slice's, before its worktree.
 [[ $kind != slice ]] || slice_slot_wait
 
-# The load gate (dispatch/load-gate.ts) at a slice start: no wait by default (RISA-4052).
+# The load gate (queueing/load-gate.ts) at a slice start: no wait by default (RISA-4052).
 # What a start does is light: a worktree, an install from the store, a prompt, an agent
 # whose first turns read. The load that matters is its checks', and they wait at their
 # own lease; the slice budget (above) holds the count. A wait here only made each start

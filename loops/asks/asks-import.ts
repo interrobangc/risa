@@ -31,8 +31,7 @@
 import { realpathSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { StoreError } from "../../backlog/inbox-store-read.ts";
-import { storeFor as inboxStoreFor } from "../../backlog/inbox-store-write.ts";
+import { StoreError, storeFor as inboxStoreFor } from "../../backlog/door.ts";
 import {
   AskError,
   MOVE_WAIT_MS,

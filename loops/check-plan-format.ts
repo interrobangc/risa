@@ -26,8 +26,8 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { PLAN_KINDS } from "../backlog/plan-home.ts";
-import { reformat } from "../backlog/plan-copy.ts";
+import "./config/config-or-exit.ts";
+import { PLAN_KINDS, reformat } from "../backlog/door.ts";
 import { isMain } from "./shared/is-main.mjs";
 
 /** Prettier's calls used here and in store/status-trim.ts. */

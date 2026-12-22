@@ -58,7 +58,7 @@ import type { PickFacts } from "../dispatch/dispatch-pick.ts";
 import { machinesNow, runningLanes } from "./fleet-machine.ts";
 import { ranksNow } from "./fleet-overlay.ts";
 import { HOMES_FILE, homesOf } from "./home.ts";
-import { readLoadGate } from "../dispatch/load-gate.ts";
+import { readLoadGate } from "../queueing/door.ts";
 import { laneCapOf, tagsOf } from "../config/machine.ts";
 import type { Machine } from "../config/machine.ts";
 import { storeNameOf } from "./peers.ts";
