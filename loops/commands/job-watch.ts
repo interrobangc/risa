@@ -160,7 +160,7 @@ export function sameWatch(record: JobRecord, state: string, { condition, data }:
   const [ours, theirs] = [data.watch, toldOf(record)];
   return (
     liveWait(record, state) &&
-    record.watch.condition === condition &&
+    record.watch?.condition === condition &&
     theirs.tell === ours.tell &&
     theirs.note === ours.note &&
     theirs.checkout === ours.checkout

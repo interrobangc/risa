@@ -21,6 +21,7 @@ import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { alive, removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { jobsIn } from "../test-support/job-record.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { agentPrompt } from "./agent-job-prompt.ts";
 import { isResult, resultPath, stopHook } from "./agent-job-result.ts";
@@ -346,7 +347,8 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
     };
     for (const state of states) {
       const c = join(state, "..");
-      for (const r of existsSync(join(c, "jobs")) ? readRecords(join(c, "jobs")) : []) kill(r.runnerPid);
+      for (const r of existsSync(join(c, "jobs")) ? readRecords(jobsIn(join(c, "jobs"))) : [])
+        kill(r.runnerPid);
       for (const f of existsSync(join(c, "sessions")) ? readdirSync(join(c, "sessions")) : [])
         if (f.endsWith(".json")) kill(JSON.parse(readFileSync(join(c, "sessions", f), "utf8")).pid);
       for (const call of callsIn(state)) kill(call.pid);
@@ -426,7 +428,7 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
 
   /** Job ID's result left in case C, whole (as the Stop hook writes it): its runner polls for it. */
   const leaveResult = (/** @type {ReturnType<typeof setup>} */ c, /** @type {string} */ id) => {
-    const file = resultPath(c.jobs, id);
+    const file = resultPath(jobsIn(c.jobs), id);
     mkdirSync(join(file, ".."), { recursive: true });
     writeFileSync(
       `${file}.tmp`,
@@ -490,7 +492,7 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
     expect(call).toMatchObject({
       pid: rec.pid,
       name: `side-${id}`,
-      jobs: c.jobs,
+      jobs: jobsIn(c.jobs),
       machine: c.env.RISA_MACHINE_CONFIG,
     });
     expect(call.args[0]).toBe("--bg");
@@ -521,7 +523,7 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
     const text = `Job result: ${id}\n42 fixtures.`;
     expect(stopHook(input("Still counting."), hookEnv)).toBe(null);
     expect(stopHook(input(text), { ...hookEnv, RISA_SESSION_NAME: "side-someone-else" })).toBe(null);
-    expect(existsSync(resultPath(c.jobs, id))).toBe(false);
+    expect(existsSync(resultPath(jobsIn(c.jobs), id))).toBe(false);
     // The hook as the session's settings register it, which would fail silently.
     const { command } = settings.hooks.Stop.flatMap((/** @type {any} */ s) => s.hooks).find(
       (/** @type {any} */ h) => h.command.includes("stop-hook"),
@@ -534,9 +536,9 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
       limit: 20,
     });
     expect(hook.status).toBe(0);
-    expect(JSON.parse(readFileSync(resultPath(c.jobs, id), "utf8")).text).toBe(text);
+    expect(JSON.parse(readFileSync(resultPath(jobsIn(c.jobs), id), "utf8")).text).toBe(text);
     // The result file is no record of its own.
-    expect(readRecords(c.jobs).map((r) => r.id)).toEqual([id]);
+    expect(readRecords(jobsIn(c.jobs)).map((r) => r.id)).toEqual([id]);
 
     const w = await c.cli(["wait", id]);
     expect(w.status, w.err).toBe(0);

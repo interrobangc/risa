@@ -195,7 +195,7 @@
 # files; otherwise, or when the install fails, it says why and posts a notice
 # for the dev keeper (lib.sh, main_install). Under the same test, it asks for
 # the restart of this machine's services that opt in (restartOnLand,
-# config/service-landed.ts); otherwise, when one does, a notice says why.
+# jobs/service-landed.ts); otherwise, when one does, a notice says why.
 #
 # The quarantine (paths.quarantine): the lines naming the items the landing closes
 # (the topic's done items, read before the merge) leave the trunk with it, in the
@@ -2094,20 +2094,23 @@ install_main() {
   return 0
 }
 # restart_services → after a landing, the restart of this machine's services that
-# opt in (restartOnLand; config/service-landed.ts request): asked for when the main
+# opt in (restartOnLand; jobs/service-landed.ts request): asked for when the main
 # checkout is on the trunk and holds the landed commit (main_install's test), else
 # a notice naming why, posted only when some service opts in. Never fails the
 # landing; a resume asks again, and the later request replaces the first.
 restart_services() {
-  local sha=$landed_at off=""
+  local sha=$landed_at off="" root notify
   [[ -n $sha ]] || { echo "warning: no landed commit to restart services on (ignored)" >&2; return 0; }
   if [[ $head_ref != "refs/heads/$trunk" ]]; then
     off="isn't on $trunk"
   elif [[ $sha != "$head_at" ]] && ! git -C "$main" merge-base --is-ancestor "$sha" HEAD 2>/dev/null; then
     off="isn't at the landed tip ${sha:0:7}"
   fi
-  RISA_NOTICES_DIR=${RISA_NOTICES_DIR:-$loops/.notices} node "$(dirname "$0")/../config/service-landed.ts" request \
-    --main "$main" --sha "$sha" ${off:+--skip "the main checkout $off"} 2>&1 ||
+  root=$(node "$land_here/service-root.ts" "$main") || root=""
+  # What a notice's text is piped to: the waiter runs it too, long after this landing.
+  printf -v notify 'env -u RISA_SESSION node %q notice "$(cat)" --for 360' "$(cd "$land_here/../asks" && pwd)/notice.ts"
+  RISA_NOTICES_DIR=${RISA_NOTICES_DIR:-$loops/.notices} node "$land_here/../jobs/service-landed.ts" request \
+    --main "$main" --sha "$sha" ${root:+--root "$root"} --notify "$notify" ${off:+--skip "the main checkout $off"} 2>&1 ||
     echo "warning: couldn't ask for the services' restart (ignored)" >&2
   return 0
 }

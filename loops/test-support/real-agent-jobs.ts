@@ -1,5 +1,6 @@
 // The lander's own agent jobs for real, for one case of its review and one of its wake: `risa job` as
 // this repo runs it, the side session a stub claude's (no Claude session) that stays up until ended.
+import { jobsIn } from "./job-record.ts";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { onTestFinished } from "vitest";
@@ -26,9 +27,9 @@ export function realAgentJobs(deps: any, root: string) {
     RISA_JOB_POLL_MS: "50",
     RISA_SIGNAL: "off",
   };
-  const jobsDir = env.RISA_JOBS_DIR;
+  const jobs = jobsIn(env.RISA_JOBS_DIR);
   onTestFinished(() => {
-    for (const r of readRecords(jobsDir))
+    for (const r of readRecords(jobs))
       for (const pid of [r.pid && -r.pid, r.runnerPid])
         try {
           if (pid) process.kill(pid, "SIGKILL");
@@ -48,9 +49,9 @@ export function realAgentJobs(deps: any, root: string) {
     },
     /** Leaves job ID's result, as its session's Stop hook does. */
     answer(id: string, text: string) {
-      writeFileSync(resultPath(jobsDir, id), JSON.stringify({ text: `Job result: ${id}\n${text}` }));
+      writeFileSync(resultPath(jobs, id), JSON.stringify({ text: `Job result: ${id}\n${text}` }));
     },
-    record: (id: string) => readRecords(jobsDir).find((r: { id: string }) => r.id === id),
+    record: (id: string) => readRecords(jobs).find((r: { id: string }) => r.id === id),
     wait: (id: string) => real.run(["job", "wait", id]),
   };
 }

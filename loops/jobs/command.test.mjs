@@ -3,6 +3,7 @@
 import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { jobsIn } from "../test-support/job-record.ts";
 import { readRecord, readRecords } from "./door.ts";
 import { RISA, cli, dir, env, held, letGo, seconds, startJob, useJobs } from "./job-fixture.ts";
 
@@ -54,7 +55,7 @@ describe("risa job", () => {
     const id = r.err.replace(/^job /, "");
     expect(r.status).toBe(75);
     expect(r.out).toBe(`job ${id}\nstarted\njob ${id} still running: risa job wait ${id} again\n`);
-    expect(readRecord(dir, id)).toMatchObject({ state: "running", label: "slow" });
+    expect(readRecord(jobsIn(dir), id)).toMatchObject({ state: "running", label: "slow" });
     letGo();
     const w = cli(["wait", id]);
     expect(w.status).toBe(6);
@@ -70,7 +71,7 @@ describe("risa job", () => {
   it("run prints its id first on stdout, before the command's output, as well as on stderr (RISA-1629)", () => {
     const r = cli(["run", "--", "bash", "-c", "echo one; echo two; exit 5"]);
     expect(r.status).toBe(5);
-    const [id] = readRecords(dir).map((j) => j.id);
+    const [id] = readRecords(jobsIn(dir)).map((j) => j.id);
     expect(r.out.split("\n")).toEqual([`job ${id}`, "one", "two", ""]);
     expect(r.err).toBe(`job ${id}`);
     expect(cli(["wait", id]).status).toBe(5);

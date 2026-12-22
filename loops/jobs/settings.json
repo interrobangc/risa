@@ -28,5 +28,25 @@
     "type": "count",
     "default": 3,
     "machine": true
+  },
+  "serviceRestart.starts": {
+    "type": "count",
+    "default": 5,
+    "machine": true
+  },
+  "serviceRestart.windowMinutes": {
+    "type": "count",
+    "default": 5,
+    "machine": true
+  },
+  "serviceRestart.firstWaitSeconds": {
+    "type": "count",
+    "default": 30,
+    "machine": true
+  },
+  "serviceRestart.maxWaitSeconds": {
+    "type": "count",
+    "default": 600,
+    "machine": true
   }
 }

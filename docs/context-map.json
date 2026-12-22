@@ -46,8 +46,8 @@
     },
     {
       "name": "config",
-      "purpose": "What a project and a machine declare: the project config, the machine config and its accounts, setup, hooks, the host layer and services.",
-      "modules": ["loops/backlog-config.sh", "loops/machine.mjs", "loops/service-run.sh"]
+      "purpose": "What a project and a machine declare: the project config, the machine config and its accounts, setup, hooks and the host layer.",
+      "modules": ["loops/backlog-config.sh", "loops/machine.mjs"]
     },
     {
       "name": "cost",
@@ -66,7 +66,7 @@
     },
     {
       "name": "jobs",
-      "purpose": "Commands that outlive their caller: a job's record, log and runner, starting, waiting on and stopping one, and the tick that brings one back, behind one door (loops/jobs/PAGE.md).",
+      "purpose": "Commands that outlive their caller: a job's record, log and runner, starting, waiting on and stopping one, the tick that brings one back, and a project's services, behind one door (loops/jobs/PAGE.md).",
       "modules": []
     },
     {

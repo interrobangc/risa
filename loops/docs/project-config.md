@@ -18,7 +18,7 @@
 
 **Codex reviews:** `codexReview.{topic,fixTopic,hotfix}` (`false`: off; default on; over the machine's same key): which PRs ask Codex and wait for it. Off: the code skeptic's go lands it. Set it once the pin reads it.
 
-**Jobs' settings** (`loops/jobs/settings.json`): `jobs.killGraceSeconds` (10), from a stop's TERM to its KILL; `jobs.startGraceSeconds` (20), for a job's runner to start; `jobs.keepDays.{done,failed,stopped,lost}` (1, 3, 3, 3), the days an ended job is kept. A machine may set them too, only once every release it runs reads them; the project's wins.
+**Jobs' settings** (`loops/jobs/settings.json`): `jobs.killGraceSeconds` (10), from a stop's TERM to its KILL; `jobs.startGraceSeconds` (20), for a job's runner to start; `jobs.keepDays.{done,failed,stopped,lost}` (1, 3, 3, 3), the days an ended job is kept; `jobs.serviceRestart.{starts,windowMinutes,firstWaitSeconds,maxWaitSeconds}` (5, 5, 30, 600): so many starts of a service in so many minutes wait first, doubling to the most. A machine may set them too, only once every release it runs reads them; the project's wins.
 
 **Builders:** `builder.default` (`false`: new topics and fix topics get an orchestrator and slices; default on; over the machine's same key). Rows already marked keep their builder. Set it once the pin reads it.
 

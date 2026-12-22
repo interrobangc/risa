@@ -902,7 +902,7 @@ const waitLines = (waits: any[], now: number): string[] =>
  */
 export function localWaitOf(main: string, env: NodeJS.ProcessEnv): (m: any) => boolean {
   let rules: typeof import("../asks/wait-rules.ts");
-  let read: (id: string) => any;
+  let read: Parameters<typeof rules.waitMessage>[1];
   try {
     rules = require("../asks/wait-rules.ts");
     const jobs: typeof import("../jobs/door.ts") = require("../jobs/door.ts");

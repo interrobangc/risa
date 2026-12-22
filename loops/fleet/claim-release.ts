@@ -14,7 +14,7 @@
 //   none is left alone. Returns { out, err }: the release's one line, or one
 //   `rm: couldn't release …` line when the store or hub can't serve.
 //
-// Nothing here throws to its caller (as config/service-release.ts): it never fails rm.
+// Nothing here throws to its caller (as jobs/service-release.ts): it never fails rm.
 //
 // CLI (commands/rm.sh's; never through bin/risa), never exiting non-zero:
 //   node claim-release.ts <main checkout> <topic>

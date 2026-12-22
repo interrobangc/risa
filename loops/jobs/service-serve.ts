@@ -49,7 +49,7 @@ const isObject = (v: unknown): v is Record<string, any> =>
   v !== null && typeof v === "object" && !Array.isArray(v);
 
 /**
- * The serve configs in JSON: the top one and each foreground session's.
+ * The serve configs in JSON: the top one and each foreground run's.
  */
 function configsOf(json: any): any[] {
   if (!isObject(json)) return [];
