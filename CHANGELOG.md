@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.36.3
+
 ### Changes a project may need to act on
 
 - **One rule for Claude's folder:** an older record's session is now seen to resume, and an unreadable record is now reported; A project does nothing. (RISA-4804, RISA-4876)
