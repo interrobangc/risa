@@ -86,13 +86,27 @@ lease_load_run="" lease_quiet="" lease_cores="" lease_quiet_load="" lease_quiet_
 lease_child="" lease_left="" lease_answering="" lease_since="" lease_node_dir=""
 # Imports the module only on a Node that strips types: an older one ends with
 # $ts_node_old and says nothing, and is never taken for a refused turn or a failed one.
-lease_node_code='import { pathToFileURL as at } from "node:url";
-if (process.features.typescript) await import(at(process.argv[1])); else process.exit('$ts_node_old');'
+# Under node_modules, lib.sh's preload would fail on such a Node first: it is loaded here
+# instead, and handed to the processes this one starts.
+lease_node_code='import { pathToFileURL } from "node:url";
+if (!process.features.typescript) process.exit('$ts_node_old');
+const { env } = process, main = pathToFileURL(process.argv[1]);
+if (env.lease_node_options) {
+  env.NODE_OPTIONS = env.lease_node_options;
+  delete env.lease_node_options;
+  await import(new URL("../commands/ts-hook.mjs", main));
+}
+await import(main);'
 
 # lease_exec ARG… → becomes queueing's process, on these leases and the kinds testing
 # declares. Call it in a ( … ) or with an & only.
 lease_exec() {
+  local hook="--import \"$loops_lib_dir/commands/ts-hook.mjs\""
   [[ -z $lease_node_dir ]] || PATH=$lease_node_dir:$PATH
+  if [[ ${NODE_OPTIONS:-} == *"$hook"* ]]; then
+    export lease_node_options=$NODE_OPTIONS
+    NODE_OPTIONS=${NODE_OPTIONS/"$hook"/}
+  fi
   exec node --input-type=module -e "$lease_node_code" "$loops_lib_dir/queueing/lease.ts" "$@" \
     --root "${RISA_LEASE_ROOT:-$loops/.lease}" --kinds "$loops_lib_dir/checks/lease-kinds.json"
 }
@@ -100,7 +114,7 @@ lease_exec() {
 # newer one, which the next lease_exec uses.
 lease_newer_node() {
   (($1 == ts_node_old)) && [[ -z $lease_node_dir ]] || return 1
-  lease_node_dir=$(node "$loops_lib_dir/config/host.mjs" node-dir 24 2>/dev/null) && [[ -n $lease_node_dir ]] ||
+  lease_node_dir=$(NODE_OPTIONS="" node "$loops_lib_dir/config/host.mjs" node-dir 24 2>/dev/null) && [[ -n $lease_node_dir ]] ||
     { old_node_line; return 1; }
 }
 # lease_node ARG… → one short act of queueing's process: its output and its exit (1 with no Node to run it).

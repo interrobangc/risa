@@ -1,15 +1,7 @@
 // What a take starts, tells and leaves behind, whatever ends it, and where a kind's numbers come
 // from. Tests ../lease.sh with ./lease.ts and ./lease-take.ts; who goes next is loops/lease-*.test.mjs.
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  statSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   ROOT_VAR,
@@ -18,13 +10,13 @@ import {
   dir,
   env,
   hold,
-  holdLine,
   holdAll,
   root,
   start,
   until,
   useLeaseFixture,
 } from "../test-support/lease-fixture.ts";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { alive, runGroup } from "../test-support/test-temp.mjs";
 
 useLeaseFixture();
@@ -249,19 +241,39 @@ describe("a kind's numbers", SLOW, () => {
 });
 
 describe("under node_modules", SLOW, () => {
-  it("takes and lets go, where Node strips no types itself", async () => {
-    const at = join(root, "project/node_modules");
-    mkdirSync(at, { recursive: true });
+  /** @type {string} */
+  let installed;
+  beforeAll(() => {
     // Copied, not linked: Node judges a file by its real path.
-    const loops = new URL("..", import.meta.url).pathname;
-    mkdirSync(join(at, "risa"));
-    const copy = runGroup("cp", ["-R", loops, join(at, "risa/loops")]);
-    expect(copy.status).toBe(0);
-    symlinkSync(new URL("../../node_modules", import.meta.url).pathname, join(at, "risa/node_modules"));
-    const h = start(["hold", "installed"], {}, join(at, "risa/loops/lease.sh"));
-    await until(() => holdLine(h));
+    const at = join(root, "project/node_modules/risa");
+    copyLoops(at, { roots: [], extra: ["lease.sh", "commands/ts-hook.mjs"] });
+    installed = join(at, "loops/lease.sh");
+  });
+
+  it("takes and lets go, where Node strips no types itself", async () => {
+    // A kind with a command of its owner's too: a Node that Node starts.
+    const h = await hold("check", "installed", {}, installed);
     h.child.stdin.end();
     expect(await h.exit).toBe(0);
-    expect(left("installed")).toEqual([]);
+    expect(h.err).toBe("");
+    expect(left("check")).toEqual([]);
+  });
+
+  it("runs on the newer Node nvm has when the PATH's is too old for its types", () => {
+    const old = join(root, "old-node");
+    mkdirSync(old);
+    // As Node 20 does: the type-stripping preload fails, and so does the check for types.
+    const script = `#!/bin/sh
+case "$NODE_OPTIONS" in *ts-hook*) echo "no registerHooks" >&2; exit 1 ;; esac
+case "$*" in *node-dir*) echo "${dirname(process.execPath)}" ;; *) exit 86 ;; esac
+`;
+    writeFileSync(join(old, "node"), script, { mode: 0o755 });
+    const PATH = `${old}:${process.env.PATH}`;
+    const r = runGroup("bash", [installed, "run", "aged", "--", "echo", "ran"], {
+      env: { ...env, PATH },
+      encoding: "utf8",
+    });
+    expect([r.status, r.stdout, r.stderr]).toEqual([0, "ran\n", ""]);
+    expect(left("aged")).toEqual([]);
   });
 });
