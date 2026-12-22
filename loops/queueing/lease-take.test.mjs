@@ -183,6 +183,17 @@ describe("a take whose Node was killed", SLOW, () => {
     expect(left("label")).toEqual([]);
   });
 
+  it("has a quiet run with leases off name every holder it runs beside", async () => {
+    const h = await hold("beside", "holder");
+    const run = new URL("../lease-run.sh", import.meta.url).pathname;
+    const extra = { RISA_LEASES: "off", RISA_LEASE_LOAD: "50", RISA_LEASE_QUIET_LOOK: "1" };
+    const r = start(["run", "--quiet", "--", "true"], extra, run);
+    expect(await r.exit).toBe(0);
+    expect(r.err).toMatch(/Leases held: \S+: holder/);
+    h.child.stdin.end();
+    await h.exit;
+  });
+
   it("has a quiet run's wait end with the shell that waits for it", async () => {
     const run = new URL("../lease-run.sh", import.meta.url).pathname;
     const w = start(["run", "--quiet", "--", "true"], { RISA_LEASE_LOAD: "50" }, run);

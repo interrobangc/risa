@@ -207,9 +207,11 @@ async function main(args: string[]): Promise<number> {
   });
 }
 
-/** The live leases of every kind but the one in PATH, a line each. */
+/** The live leases of every kind but the one in PATH (empty: all of them), a line each. */
 function otherHolders(root: string, kinds: string, path: string): string[] {
-  const leases = listLeases(root, { kinds }).filter((l) => l.path !== path && !l.path.startsWith(`${path}/`));
+  const leases = listLeases(root, { kinds }).filter(
+    (l) => !path || (l.path !== path && !l.path.startsWith(`${path}/`)),
+  );
   const joined = (l: { kind: string; slot: number | null }) =>
     leases.some((j) => j.role === "joiner" && j.alive && j.kind === l.kind && j.slot === l.slot);
   return leases
