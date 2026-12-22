@@ -1,0 +1,71 @@
+# Backlog
+
+The page accepted by rewrite-review on 2026-12-22 under the user's delegation (RISA-4799). Every change here is read against it.
+
+**What it is:** backlog holds future and historical work, as items and topics, and the order of that work. It calls nobody: senders call it.
+
+**Its door** (the only thing other code or projects may use):
+
+- **Items:** list, show, add, set, note, claim, release, done and reopen.
+- **Topics:** rows with their items, show, set, sweep, archive, the hold text and the rank records.
+- **Inbox:** add, list, move, edit, remove, and the count of new lines.
+- **The filing queue:** its unfiled entries.
+- **Unblock,** given the states of what is waited for.
+- **A report's filing,** given what the report says and what names it.
+- **Notices** a caller must send, each with an id, and the word that they were told.
+- **Questions of a row, an item or a path:** is it finished, is it held and why, is it a checkpoint, its flags, the ids in a commit's subject, whether a path is one of the backlog's, which home a project is on.
+- **The command,** the same door for other processes: `risa backlog`, with `--json`.
+
+Other code gets parsed items and rows, never the text. Every call is handed its config.
+
+## What it must never know
+
+Each rule prevents a mistake already made once.
+
+- How asks or messages are stored or numbered. _Mistake: unblock's message ids collided across mailboxes (RISA-4462)._
+- What an ask's answer means. _Mistake: a dismissed ask sent its item back into a running topic (RISA-4570)._
+- Who is told of anything: it returns the lines, the caller sends. _Mistake: a filed report's tell and write came apart (RISA-4693); so the caller's file-and-tell is one act._
+- The caller's process config. _Mistake: the tick's in-process read used stale config (RISA-4473, RISA-4578)._
+- What runs next, lanes, or the pick: scheduling's.
+
+**Others must never:** parse backlog text or name its files. _Mistakes: `rm`'s tests listed backlog modules (RISA-4577); about 15 files parsed the text themselves; two named `plans/backlog.md` by hand, so a project's own path was missed._
+
+## How to abstract here
+
+A fact of another area is a value the caller hands in: the states of what is waited for, the topics that have a plan, the area map, who claims a project. A command that needs one and wasn't given it refuses; it never guesses. When a builder feels the urge to read another area, that's the signal to add a value to hand in instead.
+
+## Three homes, one write path
+
+A project's backlog is in the hub, in the private git store, or in files on its trunk. A change is a function from the current copy to the next, which the home runs again on a newer copy. Only the hub queues a write it can't make.
+
+## Kept on purpose
+
+- The one-time moves (`to-store`, `to-hub`, `inbox to-repo`) are kept until every project is on the hub, then deleted.
+- A rank's `lanes` is a number backlog keeps and never reads: its caller checks it.
+- The lock keeps its folder, its guard and both its ages: a worktree on an older release shares it.
+
+## Not backlog's
+
+- Access to the private store, the lock and the hub's SQL: the base's.
+- `risa report` and signal, but for the filing: attention's.
+- Gathering what unblock judges: dispatch's.
+- Plans: planning's. Preferences: agent roles'. Memory: providers'. Landing reports: landing's.
+- The rank overlay and the lane cap: scheduling's.
+- CI's filing: testing's.
+
+## Modules
+
+The command, items, topics, inbox, storage (the homes, the write path, the filing queue), the hub module and the moves. They are rebuilt one at a time (RISA-4799); until then this folder also holds what the section above gives to others.
+
+## Imports
+
+Backlog imports only the base: the config context, the store's modules and the shared helpers. Other code imports only its door.
+
+## What keeps this page true
+
+`seal.json` and `page.test.mjs` in this folder, which come with the door:
+
+- **The door's names:** it exports only the listed ones, and temporary ones, each kept until the part it names.
+- **The imports:** none but the base, and none past the door.
+- **The words:** no module names an ask's, a message's or a mailbox's module, a lane or the pick.
+- **Outside:** no other code names a backlog file by hand, or calls a backlog parser.
