@@ -309,7 +309,7 @@ describe("a real wait on a command, and its telling", () => {
     const filed = s.reports();
     expect(filed).toHaveLength(1);
     expect(filed[0]).toContain(`risa job show ${s.id}`);
-    expect(filed[0]).toContain("telling orchestrator:sample failed 3 times");
+    expect(filed[0]).toMatch(/telling orchestrator:sample failed 3 times \([^)]+\)/);
     expect(s.tickNow()).toBe("");
   });
 });

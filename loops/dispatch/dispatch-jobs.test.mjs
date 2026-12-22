@@ -113,6 +113,19 @@ describe("the job tick", () => {
     expect(readFileSync(join(jobs, "j-plain.log"), "utf8")).toBe("");
   });
 
+  it("a job a live lander names outlives its keep, one no lander names doesn't", () => {
+    const lander = join(root, "lander");
+    mkdirSync(lander);
+    writeFileSync(join(lander, "loaf.json"), JSON.stringify({ topic: "loaf", wave: 3 }));
+    writeFileSync(join(lander, "loaf.jobs"), "j-named\n");
+    const ended = new Date(Date.now() - 30 * 86_400_000).toISOString();
+    for (const id of ["j-named", "j-old"]) lostRecord(id, { state: "done", exit: 0, started: ended, ended });
+    const out = ok(["--once"], { ...extra, RISA_LANDER_DIR: lander });
+    expect(out).toMatch(/jobs: job tick: pruned 1 ended/);
+    expect(existsSync(join(jobs, "j-named.json"))).toBe(true);
+    expect(existsSync(join(jobs, "j-old.json"))).toBe(false);
+  });
+
   it("a failing job tick is one line, and the tick carries on", () => {
     writeFileSync(join(jobs, "x"), "");
     const out = ok(["--once"], { ...extra, RISA_JOBS_DIR: join(jobs, "x") });

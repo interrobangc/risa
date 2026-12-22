@@ -51,10 +51,10 @@ describe("the waits part", () => {
 
   it("comes right after the workers part and reads the jobs folder beside the sessions folder", () => {
     expect(Object.keys(PARTS).indexOf("watches")).toBe(Object.keys(PARTS).indexOf("workers") + 1);
-    const loops = testTempDir("status-watches-");
+    const loops = join(testTempDir("status-watches-"), ".loops");
     const sessions = join(loops, ".sessions");
     const jobs = join(loops, ".jobs");
-    mkdirSync(sessions);
+    mkdirSync(sessions, { recursive: true });
     mkdirSync(jobs);
     // A runner that is this test's own process reads as alive: the wait is running.
     const rec = { ...wait("w-here", "running"), runnerPid: process.pid, started: new Date().toISOString() };

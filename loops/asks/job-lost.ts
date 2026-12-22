@@ -56,7 +56,8 @@ function report(text: string, env: Env, cwd: string) {
   const main = mainCheckout(cwd);
   const asks = env.RISA_ASKS_DIR || (main ? join(main, ".loops", ".asks") : "");
   if (!asks) throw new Error("no asks folder (RISA_ASKS_DIR unset, not in a git repo)");
-  const words = ["ask", "--topic", "jobs", "--report", text];
+  // A tick ended between the report and its stamp comes back with the same text: filed once.
+  const words = ["ask", "--topic", "jobs", "--unless-same", "--report", text];
   const r = runHere("ask.ts", words, { ...env, RISA_ASKS_DIR: asks }, cwd);
   if (r.status !== 0) throw new Error(lastLine(r) || `ask exited ${r.status}`);
 }
@@ -102,16 +103,15 @@ function waitText(r: JobRecord, why: string) {
   return `Wait ${r.id} (${r.label}, for ${r.watch.condition}) ${ended}, but ${what}; see \`risa job show ${r.id}\`.`;
 }
 
-/** Wait RECORD's role told from this copy of the telling; whether it was, saying on stderr why not. */
-function toldFromHere(record: JobRecord, env: Env, cwd: string): boolean {
-  if (!toldOf(record).tell) return false;
+/** Wait RECORD's role told from this copy of the telling: null once it was, else why not ("" with no role). */
+function untoldFromHere(record: JobRecord, env: Env, cwd: string): string | null {
+  if (!toldOf(record).tell) return "";
   try {
     tell(record.id, { jobs: { env, cwd }, env });
     console.log(`told ${toldOf(record).tell}`);
-    return true;
+    return null;
   } catch (e) {
-    console.error(`job-lost.ts: ${record.id}: ${e instanceof Error ? e.message : String(e)}`);
-    return false;
+    return e instanceof Error ? e.message : String(e);
   }
 }
 
@@ -121,7 +121,8 @@ function main(env: Env, cwd: string) {
   if (!record) throw new Error(`no job ${id || "(RISA_JOB_ID unset)"}`);
   if (event === "failed") sendSignal(record, "failed", why, env, cwd);
   else if (event === "then-failed") {
-    if (!toldFromHere(record, env, cwd)) report(waitText(record, why), env, cwd);
+    const untold = untoldFromHere(record, env, cwd);
+    if (untold !== null) report(waitText(record, untold ? `${why} (${untold})` : why), env, cwd);
   } else if (event === "lost") {
     report(lostText(record, why), env, cwd);
     if (env.RISA_JOB_REBOOTED !== "1") sendSignal(record, "lost", why, env, cwd);

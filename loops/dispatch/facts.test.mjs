@@ -28,7 +28,7 @@ import {
 } from "./dispatch-fixture.mjs";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { tickProcesses, urgentItemsOf } from "./facts.ts";
-import { landerWork, writeMarker } from "./lander-store.ts";
+import { landerWork, namedJobs, writeMarker } from "./lander-store.ts";
 
 useDispatchRepo();
 
@@ -173,6 +173,17 @@ describe("the lander's work (landerWork, read by the lander tick and the dispatc
     expect(landerWork([], at)).toBe(true);
   });
 
+  it("a marker that can't be parsed still names its topic's jobs, so they are kept", () => {
+    const dir = join(testTempDir("lander-named-"), "lander");
+    const at = { env: { ...process.env, RISA_LANDER_DIR: dir } };
+    expect(namedJobs(at)).toEqual([]);
+    mkdirSync(dir);
+    writeFileSync(join(dir, "loaf.json"), "{");
+    writeFileSync(join(dir, "loaf.jobs"), "j-1\nj-2\n");
+    writeFileSync(join(dir, "gone.jobs"), "j-3\n");
+    expect(namedJobs(at)).toEqual(["j-1", "j-2"]);
+  });
+
   it("a records folder that can't be read is one line, and the lander child runs as before", async () => {
     writeFileSync(scripts("dispatch/lander.ts"), LANDER_STUB);
     const notDir = join(root, "sessions-file");
@@ -213,8 +224,6 @@ describe("one gather's children (RISA-3585)", () => {
         "rev-list --first-parent",
         "rev-list --first-parent",
         "rev-list --count",
-        // The jobs folder (job.ts jobsDir).
-        "rev-parse --git-common-dir",
       ].toSorted(),
     );
     // The process check (psFailed): one ps, its own pid.

@@ -192,7 +192,13 @@ export const namedJobsFile = (topic: string, opts: DirOpts = {}) => join(landerD
 
 /** The ids of the jobs the waves with a marker name (lander.ts nameJobs), which the job tick keeps. */
 export function namedJobs(opts: DirOpts = {}): string[] {
-  return listMarkers(opts).flatMap(({ topic }: { topic: string }) => {
+  const dir = landerDir(opts);
+  if (!existsSync(dir)) return [];
+  // By the marker's name alone: one that can't be read still keeps its topic's jobs.
+  const topics = readdirSync(dir).flatMap((f: string) =>
+    f.endsWith(".json") ? [f.slice(0, -".json".length)] : [],
+  );
+  return topics.flatMap((topic: string) => {
     try {
       return readFileSync(namedJobsFile(topic, opts), "utf8").split("\n").filter(Boolean);
     } catch (e) {

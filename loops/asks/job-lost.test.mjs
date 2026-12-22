@@ -114,6 +114,16 @@ describe("a lost job", () => {
     expect(reports()).toHaveLength(1);
   });
 
+  it("isn't filed twice when the tick was ended before it stamped the job", () => {
+    env.RISA_SIGNAL = "off";
+    gone("lost-1");
+    tick();
+    const { reported: _, ...record } = JSON.parse(readFileSync(join(dir, "lost-1.json"), "utf8"));
+    writeRecord(dir, record);
+    expect(tick()).toMatch(/^job tick: reported lost-1: /);
+    expect(reports()).toHaveLength(1);
+  });
+
   it("sends no signal when the machine started since", () => {
     gone("lost-1", { started: "2026-01-02T03:04:05Z" });
     expect(tick()).toMatch(/^job tick: reported lost-1: [^(]*\(not --rearm\)\n$/);
