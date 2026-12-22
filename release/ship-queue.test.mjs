@@ -206,6 +206,19 @@ describe("the ship's merge-back with the queue live", () => {
     expect(git("rev-parse", "main")).toBe(before);
   });
 
+  it("merges back in the place the ship's runner holds, and leaves that entry to it (RISA-4851)", async () => {
+    const before = bare("rev-parse", "main");
+    const branch = `release/v${VERSION}`;
+    const held = lineInFile(file)("landing.edit", {
+      project: PROJECT,
+      edit: "join",
+      args: { branch, kind: "ship", machine: "galley-mac" },
+    });
+    await ship(VERSION, depsOf({ env: { ...envOf(), RISA_SHIP_LINE_ID: String(held.id) } }));
+    expect(bare("log", "-1", "--format=%P", "main")).toBe(`${before} ${releaseOn()}`);
+    expect(entries()).toMatchObject([{ id: held.id, branch }]);
+  });
+
   it("stops with the tag kept when the queue can't be entered, then merges back once it answers", async () => {
     const before = bare("rev-parse", "main");
     const down = recorder(() => {

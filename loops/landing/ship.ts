@@ -71,6 +71,16 @@
 //                                (`notice: true`) with `push` as a headless asker's question
 //                                is ("go-between" while one is live, else "dispatcher"), so
 //                                the user is told after.
+//                                Where the landing line is live (land-line.ts queueLive),
+//                                it is held as release/v<version> from before the first
+//                                phase until the ship ends, passed or failed (line-hold.ts,
+//                                RISA-4851): a landing waits its turn, since one would
+//                                rewrite the main checkout the hooks run from; one already
+//                                merged is let finish first, and the checkout synced
+//                                (ship-settle.ts). Every hook gets the entry's id as
+//                                RISA_SHIP_LINE_ID. A line that can't be taken refuses the
+//                                ship; a hub too old for the line goes on without it, for
+//                                the ship hook to migrate.
 //                                A ship that ends tagged tells the coordinator itself
 //                                (ship-end-notice.ts shipEndNotice, RISA-3394).
 //                                The CI wait (RISA-1499, ship-ci-wait.ts): a hook phase
@@ -100,8 +110,11 @@ import { createAsk, listAsks } from "../asks/asks.ts";
 import { backlogIds, isVersion, loadConfigOrExit, storeNameOf, toolCmd } from "../config/config.ts";
 import { startHook } from "../config/hooks.ts";
 import { isMain } from "../shared/is-main.mjs";
+import { QueueDown, QueueRefused, queueLive } from "./land-line.ts";
+import { holdLine, hubTooOld, pidAlive } from "./line-hold.ts";
 import { compareVersions } from "./link-check.ts";
 import { itemsBetween, notices, putRelease } from "./releases.ts";
+import { settle } from "./ship-settle.ts";
 import { DEFAULT_CI_WAIT_MIN, ciPending, waitForCi } from "./ship-ci-wait.ts";
 import { STARTERS, backlogSession, starterProblem } from "./ship-starter.ts";
 import { coordinatorLiveIn } from "../sessions/coordinator-live.ts";
@@ -195,16 +208,6 @@ export function writeRecord(dir: string, record: ShipRecord) {
   writeFileSync(tmp, JSON.stringify(record, null, 2) + "\n");
   renameSync(tmp, recordPath(dir, record.version));
 }
-
-const pidAlive = (pid: number) => {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "EPERM";
-  }
-};
 
 /**
  * Creates FILE with TEXT only when it doesn't exist; false when it does. The file
@@ -595,7 +598,7 @@ export async function recordPhase(
 
 /**
  * Runs one phase's hook and prints it; its result. The lock in DIR names the hook
- * while it runs.
+ * while it runs. LINE: the ship's entry in the landing line, when it holds one.
  */
 async function runPhase(
   phase: { name: string; hook: string },
@@ -603,6 +606,7 @@ async function runPhase(
   config: Record<string, any>,
   dir: string,
   at: string | null = null,
+  line: number | null = null,
 ): Promise<PhaseResult> {
   say(`ship ${version}: ${phase.name} (hooks.${phase.hook})`);
   if (!config.hooks?.[phase.hook]) {
@@ -610,7 +614,12 @@ async function runPhase(
     return { name: phase.name, ok: true, skipped: true, at: nowIso(), facts: [], tail: [] };
   }
   const r = await startHook(phase.hook, [version], {
-    env: { ...process.env, RISA_SHIP_VERSION: version, ...(at ? { RISA_SHIP_AT: at } : {}) },
+    env: {
+      ...process.env,
+      RISA_SHIP_VERSION: version,
+      ...(at ? { RISA_SHIP_AT: at } : {}),
+      ...(line ? { RISA_SHIP_LINE_ID: String(line) } : {}),
+    },
     onStart: (pid) => setLockHook(dir, pid),
   });
   setLockHook(dir, 0);
@@ -708,6 +717,7 @@ export async function runShip(
   }
   const lock = takeLock(dir, version);
   if (!lock.ok) return refuse(`${lock.why}; one ship of ${config.name} at a time`);
+  let line: Awaited<ReturnType<typeof holdLine>> | null = null;
   try {
     const record = readRecord(dir, version);
     if (dryRun) {
@@ -722,6 +732,22 @@ export async function runShip(
     }
     const next = nextPhases(record, { from });
     if ("refused" in next) return refuse(next.refused!);
+    if (queueLive({ config }))
+      try {
+        line = await holdLine({
+          project: storeNameOf(config),
+          branch: `release/v${version}`,
+          ship: { dir, version },
+          settled: () =>
+            settle({ config, project: storeNameOf(config), main: mainCheckout(), log: say, warn }),
+          log: say,
+          warn,
+        });
+      } catch (e) {
+        if (!(e instanceof QueueDown || e instanceof QueueRefused)) throw e;
+        if (!hubTooOld(e)) return refuse(`the landing line can't be taken, so nothing ran: ${e.message}`);
+        warn(`ship: the landing line isn't held, the hub is too old for it: ${e.message}`);
+      }
     const rec: ShipRecord = {
       version,
       startedAt: record?.startedAt ?? nowIso(),
@@ -738,11 +764,13 @@ export async function runShip(
     for (const name of next.run) {
       const phase = PHASES.find((p) => p.name === name) as { name: string; hook: string | null };
       const hook = phase.hook;
+      await line?.again();
       const result = hook
-        ? await withCiWait(() => runPhase({ name, hook }, version, config, dir, at ?? shipAtOf(rec.phases)), {
-            limitMin: ciWait,
-            ...(ci ? { ci } : {}),
-          })
+        ? await withCiWait(
+            () =>
+              runPhase({ name, hook }, version, config, dir, at ?? shipAtOf(rec.phases), line?.id() ?? null),
+            { limitMin: ciWait, ...(ci ? { ci } : {}) },
+          )
         : await runRecord(version, config);
       rec.phases.push(result);
       if (!result.ok) {
@@ -773,6 +801,7 @@ export async function runShip(
     for (const step of stepsOf(rec)) say(step);
     return 0;
   } finally {
+    await line?.end();
     releaseLock(dir);
   }
 }

@@ -10,8 +10,8 @@
 //     branch), one on becoming the head. → { id } (not live: { id: null }). A join
 //     refused (the branch queued from another machine) throws QueueRefused. KEEP (a
 //     keepPlace answer) makes every join ask for that kept place (line.ts join).
-//   hold({ id, pid, sleep }): renews on the same poll for as long as PID lives, whatever
-//     the place; PID gone: leaves and answers { gone: false }; the entry gone: { gone: true }
+//   hold({ id, pid, held, sleep }): renews on the same poll for as long as PID lives (or HELD,
+//     when the caller hands it in, says the turn is still in use), whatever the place; over: leaves and answers { gone: false }; the entry gone: { gone: true }
 //     at once. A hub that can't answer is tried again next poll.
 //   keepPlace({ id, now? }): the place entry ID keeps once it leaves the head on a conflict
 //     (RISA-2274): { branch, since: its enqueuedAt, until: NOW + keepMs } (ISO), or null when the
@@ -144,13 +144,18 @@ const alive = (pid: number) => {
 
 /** Keep entry ID for as long as PID lives; then leave. */
 export async function hold(
-  opts: QueueOpts & { id: number; pid: number; sleep?: (ms: number) => Promise<unknown> },
+  opts: QueueOpts & {
+    id: number;
+    pid: number;
+    held?: () => boolean;
+    sleep?: (ms: number) => Promise<unknown>;
+  },
 ): Promise<{ gone: boolean }> {
-  const { id, pid, sleep = realSleep } = opts;
+  const { id, pid, held = () => alive(pid), sleep = realSleep } = opts;
   const q = setup(opts);
   if (!q.live) return { gone: false };
   for (;;) {
-    if (!alive(pid)) {
+    if (!held()) {
       try {
         await q.edit("leave", { id });
       } catch {
