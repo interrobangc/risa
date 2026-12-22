@@ -63,7 +63,7 @@ Backlog imports only the base: the config context, the modules of `loops/store/`
 
 ## What keeps this page true
 
-`seal.json` and `page.test.mjs` in this folder, which come with the door:
+`seal.json` (`entries` in it names the files run by path) and `page.test.mjs` in this folder, which come with the door:
 
 - **The door's names:** it exports only the listed ones, and temporary ones, each kept until the part it names.
 - **The imports:** none but the base and what `leaving` lists, each kept until the part it names; and none past the door. `pnpm contexts` fails on either.

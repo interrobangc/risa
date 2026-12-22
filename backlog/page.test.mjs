@@ -10,7 +10,7 @@ import * as door from "./door.ts";
 
 const HERE = import.meta.dirname;
 const ROOT = join(HERE, "..");
-/** @type {{ exports: string[], temporary: Record<string, string> }} */
+/** @type {{ entries: string[], exports: string[], temporary: Record<string, string> }} */
 const seal = JSON.parse(readFileSync(join(HERE, "seal.json"), "utf8"));
 
 /** TEXT with its comments blanked: prose may name anything. @param {string} text */
@@ -107,6 +107,14 @@ describe("backlog's page", () => {
   it("lists every name the door exports, and none it doesn't", () => {
     const listed = [...seal.exports, ...Object.keys(seal.temporary)];
     expect(Object.keys(door).sort()).toEqual(listed.sort());
+  });
+
+  it("names the files others run by path, each here, and no other", () => {
+    const files = readdirSync(HERE).map((f) => `backlog/${f}`);
+    const run = Object.values(OUTSIDE).flatMap(([names]) =>
+      names.map((n) => (n === "backlog.mjs" ? `backlog/${n}` : n)).filter((n) => files.includes(n)),
+    );
+    expect([...new Set(run)].sort()).toEqual(seal.entries);
   });
 
   it("the door loads with require(), and so does what it loads on a call", () => {

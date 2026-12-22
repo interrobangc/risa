@@ -1,5 +1,14 @@
 {
   "door": "backlog/door.ts",
+  "entries": [
+    "backlog/backlog.mjs",
+    "backlog/inbox-merge.ts",
+    "backlog/inbox-store-write.ts",
+    "backlog/memory-retired.ts",
+    "backlog/plan-home.ts",
+    "backlog/plan-sync.ts",
+    "backlog/start-read.ts"
+  ],
   "imports": [
     "config",
     "loops/store/hub-db.ts",
