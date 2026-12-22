@@ -1,33 +1,21 @@
-// The flavor packs (RISA-914): per role a rank and a pool of canon single-word
-// names, how to address the user, and the log a session's own narration is written
-// to (RISA-1041). The only code that knows the packs; every
-// other file asks it. `starfleet` is the default; `none` is the empty pack (no
-// persona, no line). The machine config's `flavor` picks one for the machine
-// (machine.ts validates it against FLAVORS).
+// The persona a session wears (RISA-914): the flavor packs, per role a rank and a pool of canon
+// single-word names, how to address the user, and the log a session's own narration is written to
+// (RISA-1041); who a session is, its label, and the one prompt line that says so, its words in
+// persona.md. `starfleet` is the default; `none` is the empty pack (no persona, no line). The
+// machine config's `flavor` picks one, checked against the flavors in names.json.
 //
-// The flavor lives only in replies to the user and in labels: a persona's line
-// keeps it out of questions, options, commands, commits, files and whatever an
-// agent reads, and the session record keeps its bare name.
+// The flavor lives only in replies to the user and in labels: a persona's line keeps it out of
+// questions, options, commands, commits, files and whatever an agent reads.
 //
-// The flavor line and the CLI (persona, label, line) are flavor-line.ts's.
-
-/** The roles a pack names. */
-export const ROLES = Object.freeze([
-  "backlog",
-  "prd",
-  "slice",
-  "inbox",
-  "hotfix",
-  "plan",
-  "recovery",
-  "researcher",
-]);
+// It never knows which names are worn: whoever draws one hands in those held.
+import { namesOf as declared } from "../config/names.ts";
+import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 
 export type Persona = { rank: string; name: string };
 /**
  * A pack: how to address the user, the log a session's narration of its own work reads
  * as (none: a plain report voice), each role's pool, and each rank's short form (the
- * session name's, session-names.ts; written as the name shows it, `Adm`).
+ * session name's, written as the name shows it, `Adm`).
  */
 export type Pack = {
   address: string;
@@ -324,8 +312,12 @@ export const PACKS: Readonly<Record<string, Pack>> = Object.freeze({
   none: Object.freeze({ address: "", roles: Object.freeze({}), short: Object.freeze({}) }),
 });
 
-/** The flavors a machine config may name. */
-export const FLAVORS = Object.freeze(Object.keys(PACKS));
+/** The flavors a machine config may name (names.json); one without a pack is a fault. */
+export const FLAVORS = declared("flavors");
+for (const flavor of FLAVORS)
+  if (!Object.hasOwn(PACKS, flavor))
+    throw new Error(`agent roles: "${flavor}" (names.json) has no flavor pack`);
+
 /** The flavor with no machine config, or one that names none. */
 export const DEFAULT_FLAVOR = "starfleet";
 
@@ -346,6 +338,12 @@ export const poolOf = (role: string, flavor = DEFAULT_FLAVOR) =>
 /** ROLE's names under FLAVOR. */
 export const namesOf = (role: string, flavor = DEFAULT_FLAVOR) => poolOf(role, flavor).map((p) => p.name);
 
+/** ROLE's entry called NAME under FLAVOR, or null: no name of its pool. */
+export const personaNamed = (role: string, name: unknown, flavor = DEFAULT_FLAVOR): Persona | null => {
+  const entry = poolOf(role, flavor).find((p) => p.name === name);
+  return entry ? { rank: entry.rank, name: entry.name } : null;
+};
+
 /** A stable 32-bit hash (FNV-1a) of TEXT. */
 function hash(text: string) {
   let h = 0x811c9dc5;
@@ -358,8 +356,8 @@ function hash(text: string) {
 
 /**
  * The persona for a ROLE session named SESSIONNAME: the role's pool entry a stable
- * hash of the name picks, or, when HELD (names other live sessions on the machine
- * wear, RISA-1063: captain.ts's machineHeld) has it, the next entry after it that
+ * hash of the name picks, or, when HELD (names other sessions on the machine wear,
+ * RISA-1063) has it, the next entry after it that
  * HELD hasn't; the hashed one when HELD has them all. Null under none or for a
  * role the pack doesn't name.
  */
@@ -404,8 +402,8 @@ export function sessionPersona(
 
 /**
  * The main backlog session's name for a new session: an admiral from the pack's
- * backlog pool, never LAST, nor one HELD names (admirals other live sessions on the
- * machine wear, RISA-1063) while one is free; under none (an empty pool), the bare
+ * backlog pool, never LAST, nor one HELD names (admirals other sessions on the machine
+ * wear, RISA-1063) while one is free; under none (an empty pool), the bare
  * `backlog`. RANDOM is a source of numbers in [0, 1) (Math.random; tests pass a fixed one).
  */
 export function drawAdmiral(
@@ -446,4 +444,26 @@ export function personaOfLabel(text: string, flavor = DEFAULT_FLAVOR): Persona |
   const ranks = new Set(Object.values(pack.roles).flatMap((pool) => pool.map((p) => p.rank)));
   const rank = ranks.has(m[1]) ? m[1] : Object.keys(pack.short).find((r) => pack.short[r] === m[1]);
   return rank ? { rank, name: m[2] } : null;
+}
+
+/**
+ * The one prompt line for ROLE's PERSONA: who the session is, the light touch in
+ * replies only, the pack's log its narration of its own work reads as (none without
+ * one), the user's title only when speaking to them, and where the flavor never goes;
+ * "" for no persona or a role the pack doesn't name.
+ */
+export const flavorLine = (role: string, persona: Persona | null | undefined, flavor = DEFAULT_FLAVOR) =>
+  packLine(packOf(flavor), role, persona);
+
+/** flavorLine's line under PACK itself (tests pass a pack the table doesn't hold). */
+export function packLine(pack: Pack, role: string, persona: Persona | null | undefined) {
+  if (!persona || !Object.hasOwn(pack.roles, role)) return "";
+  return fragmentText("persona", wordsAt(new URL("./persona.md", import.meta.url)), {
+    values: new Map([
+      ["who", label(persona)],
+      ["log", pack.log ?? ""],
+      ["address", pack.address],
+    ]),
+    on: new Set(pack.log ? ["log"] : []),
+  });
 }

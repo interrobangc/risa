@@ -1,8 +1,9 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { testTempDir } from "../test-support/test-temp.mjs";
-import { claudeRunOf, transcriptTail, transcriptTurns } from "./transcript-tail.ts";
+import { testTempDir } from "../../test-support/test-temp.mjs";
+import { runOf } from "./logs.ts";
+import { tailOf, turnsAfter } from "./turns.ts";
 
 const at = "2026-01-01T00:00:00.000Z";
 const user = (content, more = {}) => ({ type: "user", timestamp: at, message: { content }, ...more });
@@ -33,7 +34,7 @@ test("keeps typed prompts and assistant text, and nothing else", () => {
     { type: "system", content: "note" },
     assistant("m2", text("answer")),
   ]);
-  expect(transcriptTail(file)).toEqual([
+  expect(tailOf(file)).toEqual([
     { role: "user", text: "typed", at },
     { role: "user", text: "older transcript", at },
     { role: "user", text: "<config>pasted</config>", at },
@@ -50,7 +51,7 @@ test("joins one message's blocks, cuts each text and keeps the last turns", () =
     user([{ type: "tool_result", content: "output" }]),
     assistant("m1", text("defghij")),
   ]);
-  expect(said(transcriptTail(file, { turns: 2, chars: 6 }))).toEqual([
+  expect(said(tailOf(file, { turns: 2, chars: 6 }))).toEqual([
     ["user", "second"],
     ["assistant", "abc\n\nd"],
   ]);
@@ -64,13 +65,13 @@ test("a cut never splits a character, and texts lose what jsonb refuses", () => 
     user("\u0000<command-name>/clear</command-name>"),
     assistant("m1", text("x\ud800y")),
   ]);
-  const turns = said(transcriptTail(file, { chars: 3 }));
+  const turns = said(tailOf(file, { chars: 3 }));
   expect(turns).toEqual([
     ["user", "ab"],
     ["user", "ab"],
     ["assistant", "x\ufffdy"],
   ]);
-  expect(transcriptTail(file, { chars: 4 })[0].text).toBe("ab😀");
+  expect(tailOf(file, { chars: 4 })[0].text).toBe("ab😀");
 });
 
 test("reads across chunk edges: cut lines, cut characters and a message's split blocks", () => {
@@ -82,7 +83,7 @@ test("reads across chunk edges: cut lines, cut characters and a message's split 
   ];
   const file = transcript(lines);
   for (const chunk of [7, 64, 301])
-    expect(said(transcriptTail(file, { turns: 2, chunk }))).toEqual([
+    expect(said(tailOf(file, { turns: 2, chunk }))).toEqual([
       ["user", "é".repeat(100)],
       ["assistant", "ü one\n\ntwo"],
     ]);
@@ -92,9 +93,9 @@ test("a missing file is [] quietly; an unreadable one is [] with a log line", ()
   const dir = testTempDir("transcript-tail-");
   const logged = [];
   const log = (line) => logged.push(line);
-  expect(transcriptTail(join(dir, "none.jsonl"), { log })).toEqual([]);
+  expect(tailOf(join(dir, "none.jsonl"), { log })).toEqual([]);
   expect(logged).toEqual([]);
-  expect(transcriptTail(dir, { log })).toEqual([]);
+  expect(tailOf(dir, { log })).toEqual([]);
   expect(logged).toHaveLength(1);
 });
 
@@ -103,6 +104,6 @@ test("a Claude transcript's run is its file name, whatever its entries' sessionI
   const file = join(dir, "run-aa11.jsonl");
   const entry = { type: "user", sessionId: "other-77", promptSource: "typed", message: { content: "hi" } };
   writeFileSync(file, `${JSON.stringify(entry)}\n`);
-  expect(claudeRunOf(file)).toBe("run-aa11");
-  expect(transcriptTurns(file).turns.map((t) => t.run)).toEqual(["run-aa11"]);
+  expect(runOf(file)).toBe("run-aa11");
+  expect(turnsAfter(file).turns.map((t) => t.run)).toEqual(["run-aa11"]);
 });

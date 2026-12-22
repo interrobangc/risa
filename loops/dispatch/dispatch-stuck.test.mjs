@@ -1,41 +1,22 @@
 // The stuck watch's `notified` stall (RISA-1033): a session whose newest transcript
 // event is a delivered notification and that has taken no turn since. Fixture
 // transcripts and heartbeats only, in the OS temp dir: no real session.
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   STUCK_SESSION,
   backgroundSessions,
   liveJobs,
-  notifiedAtOf,
   stuckDecision,
   stuckSettings,
   topicJob,
-  transcriptNotifiedAt,
 } from "./dispatch-stuck.ts";
 import { applyHeartbeat, heartbeatEvent } from "../sessions/heartbeat.ts";
-import { testTempDir } from "../test-support/test-temp.mjs";
 
 const NOW = Date.parse("2027-01-15T12:00:00Z");
 const LIMIT = 30 * 60_000;
 const NOTIFIED = 10 * 60_000;
 const ago = (/** @type {number} */ min) => new Date(NOW - min * 60_000).toISOString();
 const msAgo = (/** @type {number} */ min) => NOW - min * 60_000;
-
-const line = (/** @type {object} */ o) => JSON.stringify(o);
-const assistant = (/** @type {number} */ min) =>
-  line({
-    type: "assistant",
-    timestamp: ago(min),
-    message: { role: "assistant", content: [{ type: "text", text: "ok" }] },
-  });
-const enqueue = (
-  /** @type {number} */ min,
-  content = "<task-notification>\n<task-id>b1</task-id>\n</task-notification>",
-) => line({ type: "queue-operation", operation: "enqueue", timestamp: ago(min), content });
-const userNote = (/** @type {number} */ min, text = "<task-notification>\n<task-id>b1</task-id>") =>
-  line({ type: "user", timestamp: ago(min), message: { role: "user", content: text } });
 
 const sess = (/** @type {object} */ extra = {}) => ({
   name: "prd-x",
@@ -69,37 +50,6 @@ const decide = (/** @type {object} */ facts = {}) =>
     ...facts,
   });
 const asks = (/** @type {object} */ facts) => decide(facts).filter((a) => a.type === "ask");
-
-describe("notifiedAtOf: the transcript's newest event is a notification", () => {
-  it("gives the notification's time when nothing replied after it", () => {
-    expect(notifiedAtOf([assistant(20), enqueue(11)].join("\n"))).toBe(msAgo(11));
-    // Delivered as a turn's prompt (enqueue, then the user line), still unanswered.
-    expect(notifiedAtOf([assistant(20), enqueue(11), userNote(11)].join("\n"))).toBe(msAgo(11));
-    const message = `Another Claude session sent a message:\n<cross-session-message from="uds:/tmp/x.sock">hi`;
-    expect(notifiedAtOf([assistant(20), userNote(11, message)].join("\n"))).toBe(msAgo(11));
-    expect(notifiedAtOf([assistant(20), enqueue(11, '<agent-message from="a1">done')].join("\n"))).toBe(
-      msAgo(11),
-    );
-  });
-
-  it("is null once a reply follows, or with no notification at all", () => {
-    expect(notifiedAtOf([enqueue(11), assistant(10)].join("\n"))).toBeNull();
-    expect(notifiedAtOf([assistant(20), userNote(15, "a plain prompt")].join("\n"))).toBeNull();
-    expect(notifiedAtOf("")).toBeNull();
-    // A cut first line (the tail read) and junk are skipped.
-    expect(notifiedAtOf(['ype":"assistant"}', "not json", enqueue(11)].join("\n"))).toBe(msAgo(11));
-  });
-
-  it("reads a transcript file's end; a missing file is null", () => {
-    // Removed when the test ends: a hook registered in a test body never runs (RISA-1274).
-    const dir = testTempDir("risa-stuck-");
-    const file = join(dir, "t.jsonl");
-    writeFileSync(file, `${[assistant(20), enqueue(11)].join("\n")}\n`);
-    expect(transcriptNotifiedAt(file)).toBe(msAgo(11));
-    expect(transcriptNotifiedAt(join(dir, "gone.jsonl"))).toBeNull();
-    expect(transcriptNotifiedAt(null)).toBeNull();
-  });
-});
 
 describe("the session heartbeat keeps its transcript", () => {
   it("records the session's transcript path, not an agent's", () => {

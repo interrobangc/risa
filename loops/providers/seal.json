@@ -5,7 +5,9 @@
   "exports": [
     "Refusal",
     "adapterFor",
+    "adapters",
     "findLaunch",
+    "hookInput",
     "isOurs",
     "isService",
     "memoryNotice",
@@ -19,13 +21,5 @@
     "syncMemory",
     "topPids"
   ],
-  "temporary": {
-    "codexAsideFile": "Part 5: a session's turns are read through the door",
-    "codexAsideSession": "Part 5: a session's turns are read through the door",
-    "codexDraftFile": "Part 5: a session's turns are read through the door",
-    "codexTurnsFile": "Part 5: a session's turns are read through the door",
-    "codexTurnsSession": "Part 5: a session's turns are read through the door",
-    "codexLogs": "Part 5: a session's usage is read through the door",
-    "parseCodexLog": "Part 5: a session's usage is read through the door"
-  }
+  "temporary": {}
 }

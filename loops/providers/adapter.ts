@@ -2,6 +2,7 @@
 // `<id>.ts`, exporting `adapter`. What one program needs and another doesn't is a capability
 // (`can`) or an argument the caller hands in, never a test of which program it is.
 import type { ProcTable, ProcessState } from "../shared/processes.ts";
+import type { Written } from "./transcripts.ts";
 
 /** What a program can do: the question to ask in place of its name. */
 export type Capabilities = {
@@ -171,6 +172,8 @@ export interface Adapter {
   /** The program's id: its file's name, and a record's `cli`. */
   readonly id: string;
   readonly can: Capabilities;
+  /** What it wrote of its sessions, and where (transcripts.ts). */
+  readonly wrote: Written;
   launch(launch: Launch): Launched & Record<string, unknown>;
   /** A session that has ended, started again on its conversation with PROMPT. */
   resume(record: RunnerRecord, prompt: string): Launched & Record<string, unknown>;

@@ -20,7 +20,7 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { personaFor } from "../prompts/flavor.ts";
+import { personaFor } from "../roles/persona.ts";
 import { MIN_CLAUDE, skepticAgents } from "../asks/skeptic-agents.ts";
 import { processOf } from "../shared/processes.ts";
 import { writeRecord } from "./sessions.ts";
@@ -148,12 +148,9 @@ describe("session.sh by a relative path with CDPATH set (RISA-1052)", () => {
 
 describe("the topic in a session's record (RISA-4803)", () => {
   it.each([
-    ["plan-quay", "quay"],
-    ["hotfix-quay", "quay"],
     ["slice-quay-2", "quay"],
     ["backlog-quay", undefined],
-    ["side-quay", undefined],
-  ])("%s works on %s: a label or a job named as a topic is not that topic's session", (name, topic) => {
+  ])("%s works on %s: a label named as a topic is not that topic's session", (name, topic) => {
     const r = runGroup("bash", [join(tool, "loops/sessions/session.sh"), name, "--", "a prompt"], {
       cwd: project,
       encoding: "utf8",

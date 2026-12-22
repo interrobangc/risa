@@ -1,32 +1,29 @@
-// The flavor packs (flavor.ts, the line and CLI flavor-line.ts): the pools, the stable persona, the admiral draw,
-// the label and prompt line, the machine config's key, and the CLI.
-import { spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+// The flavor packs (persona.ts): the pools, the stable persona, the admiral draw,
+// the label and prompt line, and the machine config's key.
+import { describe, expect, it } from "vitest";
 import {
   DEFAULT_FLAVOR,
   FLAVORS,
   PACKS,
-  ROLES,
   drawAdmiral,
+  flavorLine,
   flavorOf,
   label,
   namesOf,
+  packLine,
   personaFor,
+  personaNamed,
   personaOfLabel,
   poolOf,
   sessionPersona,
   shortLabel,
   shortRank,
-} from "./flavor.ts";
-import { flavorLine, packLine } from "./flavor-line.ts";
+} from "./persona.ts";
 import { machineProblems } from "../config/machine.ts";
-import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
+import { isRole } from "./describe.ts";
 
-const HERE = new URL(".", import.meta.url).pathname;
-const root = tempDir("flavor-test-");
-afterAll(() => removeTemp(root));
+/** The roles every pack names: the default pack's. */
+const ROLES = Object.keys(PACKS[DEFAULT_FLAVOR].roles);
 
 /** A random source that returns these numbers in turn. */
 const fixed =
@@ -201,6 +198,23 @@ describe("the galactica pack", () => {
   });
 });
 
+describe("the roles a pack names", () => {
+  it("are the role table's, the same in every pack", () => {
+    for (const role of ROLES) expect(isRole(role), role).toBe(true);
+    for (const flavor of FLAVORS.filter((f) => f !== "none"))
+      expect(Object.keys(PACKS[flavor].roles).sort(), flavor).toEqual([...ROLES].sort());
+  });
+});
+
+describe("personaNamed", () => {
+  it("finds a role's entry by its name, with its own rank; null for another role's, or none", () => {
+    expect(personaNamed("inbox", "Rand")).toEqual({ rank: "Yeoman", name: "Rand" });
+    expect(personaNamed("prd", "Rand")).toBeNull();
+    expect(personaNamed("inbox", "Rand", "none")).toBeNull();
+    expect(personaNamed("inbox", undefined)).toBeNull();
+  });
+});
+
 describe("personaFor", () => {
   it("is the same for a name every time, from the role's pool", () => {
     for (const role of ROLES)
@@ -349,42 +363,5 @@ describe("the machine config's flavor", () => {
     expect(machineProblems({ flavor: true, repos: [] })).toEqual([
       "flavor: must be one of starfleet, galactica, rebel, jedi, empire, starwars, dune, middle-earth, none",
     ]);
-  });
-});
-
-describe("the CLI", () => {
-  /** @param {string[]} args @param {string | undefined} [machine] a machine config's JSON */
-  const cli = (args, machine) => {
-    let env = { ...process.env, RISA_MACHINE_CONFIG: "" };
-    if (machine !== undefined) {
-      const file = join(root, `machine-${Math.random().toString(36).slice(2)}.json`);
-      writeFileSync(file, machine);
-      env = { ...env, RISA_MACHINE_CONFIG: file };
-    }
-    return spawnSync("node", [join(HERE, "flavor-line.ts"), ...args], { encoding: "utf8", env });
-  };
-
-  it("prints a persona, a label and a line for a role and session name", () => {
-    const p = /** @type {{ rank: string, name: string }} */ (personaFor("hotfix", "hotfix-login"));
-    expect(cli(["persona", "hotfix", "hotfix-login"])).toMatchObject({
-      status: 0,
-      stdout: `${p.rank}\t${p.name}\n`,
-    });
-    expect(cli(["label", "hotfix", "hotfix-login"]).stdout).toBe(`${label(p)}\n`);
-    expect(cli(["line", "hotfix", "hotfix-login"]).stdout).toBe(`${flavorLine("hotfix", p)}\n`);
-  });
-
-  it("prints nothing under a machine config's none; a config that doesn't load reads as starfleet", () => {
-    const none = JSON.stringify({ flavor: "none", repos: [] });
-    for (const verb of ["persona", "label", "line"])
-      expect(cli([verb, "prd", "prd-x"], none)).toMatchObject({ status: 0, stdout: "" });
-    expect(cli(["label", "prd", "prd-x"], "{ not json").stdout).toBe(
-      `${label(personaFor("prd", "prd-x"))}\n`,
-    );
-  });
-
-  it("refuses a bad verb, an unknown role or no name", () => {
-    for (const args of [[], ["who", "prd", "x"], ["label", "dispatcher", "x"], ["label", "prd"]])
-      expect(cli(args).status).toBe(2);
   });
 });

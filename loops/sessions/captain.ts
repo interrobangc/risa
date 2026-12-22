@@ -5,7 +5,7 @@
 // `backlog`, so every lookup by name still finds it; the record's `remote`
 // field (session.sh writes it at start) is the last captain the next draw reads.
 // `backlog-<name>` request sessions, inbox and every other role keep their names.
-// The pool is the flavor pack's backlog pool (flavor.ts, RISA-914): admirals
+// The pool is the flavor pack's backlog pool (roles/persona.ts, RISA-914): admirals
 // under starfleet, the bare `backlog` under none. CAPTAINS, the pool before the
 // packs, stays for the matchers that recognise sessions named before them.
 //
@@ -27,17 +27,15 @@ import { isMain } from "../shared/is-main.mjs";
 import {
   DEFAULT_FLAVOR,
   FLAVORS,
-  ROLES,
   drawAdmiral,
   flavorOf,
-  namesOf,
   personaFor,
-  poolOf,
+  personaNamed,
   sessionPersona,
-} from "../prompts/flavor.ts";
+} from "../roles/door.ts";
+import type { Persona } from "../roles/door.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import type { Machine } from "../config/machine.ts";
-import type { Persona } from "../prompts/flavor.ts";
 import type { SessionRecord } from "./sessions.ts";
 import { defaultDir, readRecord, readRecords, recordLive, writeRecord } from "./sessions.ts";
 
@@ -70,7 +68,7 @@ export function machineFlavor(): string {
 /** Whether NAME is one the main backlog session has gone by: a backlog name of any pack, or a captain from before the packs. */
 export const isCaptain = (name: unknown): name is string =>
   typeof name === "string" &&
-  (CAPTAINS.includes(name) || FLAVORS.some((f) => namesOf("backlog", f).includes(name)));
+  (CAPTAINS.includes(name) || FLAVORS.some((f) => personaNamed("backlog", name, f)));
 
 /** The machine config, or null when there is none or it doesn't load. */
 function machineOrNull(): Machine | null {
@@ -104,7 +102,7 @@ export function wornBy(name: string, record: SessionRecord, flavor: string = DEF
     return personaFor("researcher", name, flavor)?.name ?? null;
   if (kind === "backlog")
     return name === CAPTAIN_SESSION && isCaptain(record.remote) ? (record.remote as string) : null;
-  return ROLES.includes(kind) ? (personaFor(kind, name, flavor)?.name ?? null) : null;
+  return personaFor(kind, name, flavor)?.name ?? null;
 }
 
 /**
@@ -182,8 +180,9 @@ export function machinePersona(
     record = null;
   }
   const kept = typeof record?.persona === "string" ? record.persona : null;
-  const entry = kept && !held.includes(kept) ? poolOf(role, flavor).find((q) => q.name === kept) : null;
-  const p = entry ? { rank: entry.rank, name: entry.name } : personaFor(role, name, flavor, held);
+  const p =
+    (kept && !held.includes(kept) ? personaNamed(role, kept, flavor) : null) ??
+    personaFor(role, name, flavor, held);
   if (!p) return null;
   const keep = keptPersona(role, name, p, flavor);
   if (record && sessions && keep !== (kept ?? undefined)) {
@@ -212,7 +211,7 @@ export function keptPersona(
 ): string | undefined {
   if (role === "backlog" || !p?.name) return undefined;
   if (p.name === personaFor(role, name, flavor)?.name) return undefined;
-  return poolOf(role, flavor).some((q) => q.name === p.name) ? p.name : undefined;
+  return personaNamed(role, p.name, flavor)?.name;
 }
 
 /**

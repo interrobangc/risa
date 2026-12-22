@@ -16,7 +16,7 @@ import {
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { answerAsk, createAsk, getAsk, listAsks } from "../asks/asks.ts";
-import { namesOf } from "../prompts/flavor.ts";
+import { namesOf } from "../roles/persona.ts";
 import {
   CONTEXT_OPTIONS,
   CONTEXT_SESSION,
@@ -35,7 +35,7 @@ import "../test-support/config-fixture.mjs";
 import { bgClaudeStub, bgLaunches } from "../test-support/bg-claude-stub.ts";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 
-/** The main backlog session's pool: the starfleet admirals (flavor.ts). */
+/** The main backlog session's pool: the starfleet admirals (roles/persona.ts). */
 const ADMIRALS = namesOf("backlog");
 
 const MIN = 60_000;

@@ -1,40 +1,15 @@
-// A session transcript's last turns (session-tail), for the tender to publish to the
-// hub: what the user typed and what the assistant answered, the same conversation the
-// console shows for a local session (risa-console's src/fleet.mjs, `entryOf`).
-//
-//   - transcriptTail(file, { turns, chars, chunk, maxBytes, log }): at most `turns`
-//     entries { role: "user" | "assistant", text, at }, oldest first, each text cut to
-//     `chars` (never inside a character) with no NUL or lone surrogate, which jsonb refuses. It reads the JSONL backwards, `chunk` bytes at a time and no more than
-//     `maxBytes`, so a long transcript costs only its tail. It never throws: a missing
-//     or unreadable file is [], the unreadable one with a line to `log`.
-//   - loginSigns(file): what the last MIB of a Claude transcript says of its account's login,
-//     { refusedAt, goodAt } in ms, each null when unseen: the latest `authentication_failed` API
-//     error line, and the latest prompt or tool result the API answered after it was sent.
-//   - transcriptTurns(file, { from, format, maxBytes, log }) (offload-hub-turns-2): the turns
-//     after byte offset FROM, { turns: [{ run, role, text, at }], end }, END the offset just
-//     past the last whole line read (a half-written last line is left for the next read; FROM
-//     when there is none). `claude`: a transcript, the entries transcriptTail keeps, one per
-//     text block, never joined, RUN the file's name less `.jsonl` (`claudeRunOf`). `codex`: a
-//     turns file (providers/codex/files.ts), one per line, with its line's `n` when it carries a
-//     whole number (offload-hub-turns-3); a line with an empty run is skipped and
-//     told to LOG. At most MAXBYTES are read a call (more when one line is longer); a missing
-//     file is no turns, END FROM. Any other read error throws.
+// Reading a Claude Code log: its turns (what the user typed and the assistant answered, the same
+// conversation the console shows, risa-console's src/fleet.mjs `entryOf`), its size, its login
+// signs and whether it ends on a notification.
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
-import { basename } from "node:path";
+import { clean, cut, linesAfter } from "../log-lines.ts";
+import type { LoginSigns, RunTurn, TailOptions, Turn, TurnsOptions } from "../transcripts.ts";
+import { runOf } from "./logs.ts";
 
 const MIB = 1024 * 1024;
 const NEWLINE = 0x0a;
 
-export type Turn = { role: "user" | "assistant"; text: string; at: string | null };
 type Block = Turn & { id?: string };
-
-export type TailOptions = {
-  turns?: number;
-  chars?: number;
-  chunk?: number;
-  maxBytes?: number;
-  log?: (line: string) => void;
-};
 
 /** A message's text blocks, each its own; [] for a tool result the user's side carries. */
 function textsOf(content: unknown, user: boolean): string[] {
@@ -92,16 +67,6 @@ function blockOf(line: string): Block | null {
   return block;
 }
 
-// A surrogate with no partner: Postgres jsonb refuses one, as it does a NUL.
-const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
-
-/** TEXT cut to CHARS code units, never between a surrogate pair, and fit for jsonb. */
-function cut(text: string, chars: number): string {
-  let kept = text.slice(0, chars);
-  if (/[\uD800-\uDBFF]$/.test(kept)) kept = kept.slice(0, -1);
-  return kept.replace(LONE_SURROGATE, "\uFFFD");
-}
-
 /** BLOCKS as turns: neighbours of one assistant message joined. */
 function merged(blocks: Block[]): Block[] {
   const out: Block[] = [];
@@ -146,7 +111,7 @@ function readTurns(fd: number, turns: number, chunk: number, maxBytes: number): 
 }
 
 /** FILE's last turns, oldest first. */
-export function transcriptTail(
+export function tailOf(
   file: string,
   {
     turns = 30,
@@ -172,10 +137,8 @@ export function transcriptTail(
   }
 }
 
-export type LoginSigns = { refusedAt: number | null; goodAt: number | null };
-
 /** FILE's login signs. Throws when it can't be read. */
-export function loginSigns(file: string): LoginSigns {
+export function loginSignsOf(file: string): LoginSigns {
   const fd = openSync(file, "r");
   let lines: string[];
   try {
@@ -214,30 +177,6 @@ export function loginSigns(file: string): LoginSigns {
   return signs;
 }
 
-/** One turn of transcriptTurns: RUN the tool's own session or thread id. */
-export type RunTurn = {
-  run: string;
-  role: "user" | "assistant";
-  text: string;
-  at: string | null;
-  n?: number;
-};
-
-export type TurnsOptions = {
-  from?: number;
-  format?: "claude" | "codex";
-  maxBytes?: number;
-  log?: (line: string) => void;
-};
-
-/** TEXT fit for jsonb: no NUL, no lone surrogate. */
-const clean = (text: string) => text.replaceAll("\u0000", "").replace(LONE_SURROGATE, "\uFFFD");
-
-/** A Claude transcript's run: its file name less `.jsonl`. */
-export function claudeRunOf(file: string): string {
-  return basename(file).replace(/\.jsonl$/, "");
-}
-
 /** A transcript line's kept text blocks as turns, RUN the transcript's run. */
 function claudeTurns(line: string, run: string): RunTurn[] {
   const value = keptEntry(line);
@@ -250,86 +189,123 @@ function claudeTurns(line: string, run: string): RunTurn[] {
     .map((text) => ({ run, role: value.type, text, at }));
 }
 
-/** A turns file's line as a turn; null, told to LOG, for one that isn't. */
-function codexTurn(line: string, log: (line: string) => void, where: string): RunTurn | null {
-  const skip = (why: string) => {
-    log(`transcript turns: ${where}: ${why}, skipped`);
-    return null;
-  };
-  let v: any;
-  try {
-    v = JSON.parse(line);
-  } catch {
-    // fallback: a whole line that isn't JSON is no turn, and logged
-    return skip("a line that isn't JSON");
+/** FILE's turns after byte FROM, one per text block, never joined; RUN the file's name less `.jsonl`. */
+export const turnsAfter = (file: string, opts: TurnsOptions = {}) => {
+  const run = runOf(file);
+  return linesAfter(file, opts, (line) => claudeTurns(line, run));
+};
+
+/** How much of a log's end is read first for its size; it doubles until a usage is found. */
+const SIZE_BYTES = 256 * 1024;
+
+/**
+ * The context size in transcript text: the last assistant message's input,
+ * cache read and cache creation tokens. Null when no line has a usage. A
+ * session's own size skips subagent lines; `agent` reads an agent's transcript,
+ * where every line is one.
+ */
+export function sizeIn(text: string, { agent = false }: { agent?: boolean } = {}): number | null {
+  const lines = text.split("\n");
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i] as string;
+    if (!line.includes('"usage"')) continue;
+    let row;
+    try {
+      row = JSON.parse(line);
+    } catch {
+      // fallback: a torn or foreign line of the transcript
+      continue;
+    }
+    if (row?.type !== "assistant" || (!agent && row.isSidechain)) continue;
+    const u = row.message?.usage;
+    if (!u) continue;
+    const size =
+      (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
+    // A message the client made itself (an API error's) carries an all-zero usage.
+    if (size > 0) return size;
   }
-  if (!v || typeof v !== "object") return skip("a line that isn't an object");
-  if (v.role !== "user" && v.role !== "assistant") return skip(`a turn with role ${JSON.stringify(v.role)}`);
-  if (typeof v.text !== "string" || !v.text.trim()) return skip("a turn with no text");
-  // An empty run is a line the driver wrote before it had a thread (RISA-4224): never sent.
-  if (typeof v.run !== "string" || !v.run) return skip("a turn with no run");
-  const turn: RunTurn = {
-    run: v.run,
-    role: v.role,
-    text: clean(v.text),
-    at: typeof v.at === "string" ? v.at : null,
-  };
-  // The driver's own number (offload-hub-turns-3); an older line has none and is counted by position.
-  if (Number.isInteger(v.n) && v.n >= 0) turn.n = v.n;
-  return turn;
+  return null;
 }
 
-/** FILE's turns after byte offset FROM, and the offset just past the last whole line read. */
-export function transcriptTurns(
-  file: string,
-  {
-    from = 0,
-    format = "claude",
-    maxBytes = 8 * MIB,
-    log = (line: string) => console.error(line),
-  }: TurnsOptions = {},
-): { turns: RunTurn[]; end: number } {
-  let fd: number;
+/** The text of COUNT bytes of FD from AT. */
+function readText(fd: number, at: number, count: number) {
+  const buf = Buffer.alloc(count);
+  readSync(fd, buf, 0, count, at);
+  return buf.toString("utf8");
+}
+
+/** The size from a log, reading only as much of its end as it takes. */
+export function sizeOf(file: string, opts: { agent?: boolean } = {}) {
+  const fd = openSync(file, "r");
   try {
-    fd = openSync(file, "r");
-  } catch (error: any) {
-    // fallback: no file yet is no turns
-    if (error?.code === "ENOENT") return { turns: [], end: from };
-    throw error;
-  }
-  try {
-    const { size } = fstatSync(fd);
-    if (size <= from) return { turns: [], end: from };
-    // Read up to MAXBYTES, more while no newline is in it and the file goes on.
-    const readFrom = (length: number) => {
-      const buffer = Buffer.alloc(length);
-      return buffer.subarray(0, readSync(fd, buffer, 0, length, from));
-    };
-    let length = Math.min(maxBytes, size - from);
-    let buffer = readFrom(length);
-    let last = buffer.lastIndexOf(NEWLINE);
-    while (last < 0 && from + length < size) {
-      length = Math.min(length * 2, size - from);
-      buffer = readFrom(length);
-      last = buffer.lastIndexOf(NEWLINE);
+    const total = fstatSync(fd).size;
+    for (let want = SIZE_BYTES; ; want *= 2) {
+      const n = Math.min(want, total);
+      const size = sizeIn(readText(fd, total - n, n), opts);
+      if (size !== null || n === total) return size;
     }
-    if (last < 0) return { turns: [], end: from };
-    const where = `${file}@${from}`;
-    const run = claudeRunOf(file);
-    const turns = buffer
-      .subarray(0, last)
-      .toString("utf8")
-      .split("\n")
-      .flatMap((line: string): RunTurn[] => {
-        if (!line.trim()) return [];
-        if (format === "codex") {
-          const t = codexTurn(line, log, where);
-          return t ? [t] : [];
-        }
-        return claudeTurns(line, run);
-      });
-    return { turns, end: from + last + 1 };
   } finally {
     closeSync(fd);
+  }
+}
+
+/** A notification's text: a task notification, or a message from another session or an agent. */
+const NOTE =
+  /^\s*(?:Another Claude session sent a message:\s*)?<(?:task-notification|cross-session-message|agent-message)\b/;
+const partsOf = (c: any) =>
+  typeof c === "string"
+    ? c
+    : Array.isArray(c)
+      ? c.map((p) => (typeof p?.text === "string" ? p.text : "")).join("")
+      : "";
+
+/**
+ * When a transcript's newest event is a delivered notification: its time (ms), or
+ * null when a reply (an assistant line) came after it or there is none. TEXT is the
+ * transcript's JSONL, or its end (a cut first line is skipped). Pure.
+ */
+function notifiedIn(text: string) {
+  let note = null;
+  let turn = null;
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    let e;
+    try {
+      e = JSON.parse(line);
+    } catch {
+      // fallback: a torn line (the tail's cut first, or one mid-write)
+      continue;
+    }
+    const t = Date.parse(e?.timestamp);
+    if (Number.isNaN(t)) continue;
+    if (e.type === "assistant") turn = turn === null ? t : Math.max(turn, t);
+    else if (
+      (e.type === "queue-operation" && e.operation === "enqueue" && NOTE.test(String(e.content ?? ""))) ||
+      (e.type === "user" && NOTE.test(partsOf(e.message?.content)))
+    )
+      note = note === null ? t : Math.max(note, t);
+  }
+  return note !== null && (turn === null || note > turn) ? note : null;
+}
+
+/** How much of a log's end is read for its newest event. */
+const NEWEST_BYTES = 512 * 1024;
+
+/** When a log ends on a notification (notifiedIn its end); null too with no log, or, told on stderr, an unreadable one. */
+export function notifiedAtOf(file: string, text?: string): number | null {
+  if (text !== undefined) return notifiedIn(text);
+  let fd;
+  try {
+    fd = openSync(file, "r");
+    const total = fstatSync(fd).size;
+    const n = Math.min(NEWEST_BYTES, total);
+    return notifiedIn(readText(fd, total - n, n));
+  } catch (e) {
+    // fallback: no log (yet, or any more)
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`claude log: ${file} unreadable: ${(e as Error).message}`);
+    return null;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
   }
 }

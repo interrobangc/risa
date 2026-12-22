@@ -19,4 +19,19 @@ export { DocError, roleDoc, validateDocs } from "./docs.ts";
 export { pull as pullPrefs, save as savePrefs, show as showPrefs } from "./prefs-copy.ts";
 export { PREFS_FILE, prefsHome, prefsText } from "./prefs-home.ts";
 export type { ReadOpts as PrefsReadOpts } from "./prefs-home.ts";
+export {
+  DEFAULT_FLAVOR,
+  FLAVORS,
+  drawAdmiral,
+  flavorLine,
+  flavorOf,
+  label,
+  personaFor,
+  personaNamed,
+  personaOfLabel,
+  sessionPersona,
+  shortLabel,
+} from "./persona.ts";
+export { roleOfPrompt } from "./opening.ts";
 export type { AgentName, Limits, Occasion, RoleFacts, RoleGets, WantedModels } from "./describe.ts";
+export type { Persona } from "./persona.ts";

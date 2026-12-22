@@ -32,6 +32,7 @@ import {
   type DriverSpec,
 } from "../codex/files.ts";
 import { codexHooks } from "../codex/hooks.ts";
+import { wrote } from "../codex/wrote.ts";
 import { processOf, sleep, startOf, terminateTree, waitDeadline } from "../../shared/processes.ts";
 import { Refusal } from "../adapter.ts";
 import type { Adapter, LaunchFound, Launched, LeftLaunch, RunnerRecord } from "../adapter.ts";
@@ -276,6 +277,7 @@ function startDriver(
 /** Codex sessions: one detached driver a session (../codex/driver.ts), no daemon. */
 export const adapter: Adapter = {
   id: CODEX,
+  wrote,
   can: {
     remoteControl: false,
     liveInput: true,

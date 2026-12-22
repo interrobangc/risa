@@ -31,7 +31,20 @@ export {
   sessionPids,
   topPids,
 } from "./processes.ts";
-export { adapterFor } from "./registry.ts";
+export { hookInput } from "./hook-input.ts";
+export type { InputWindow } from "./hook-input.ts";
+export { adapterFor, adapters } from "./registry.ts";
+export type {
+  AgentRun,
+  CheckoutMove,
+  LogFile,
+  LoginSigns,
+  Reply,
+  RunTurn,
+  SessionLog,
+  Turn,
+  UsageLog,
+} from "./transcripts.ts";
 
 const require = createRequire(import.meta.url);
 type Copy = typeof import("./memory-copy.ts");
@@ -45,14 +58,4 @@ export const memoryStatus: Copy["status"] = (...a) => copy().status(...a);
 export const retireMemory: Retire["retire"] = (...a) => retiring().retire(...a);
 export const restoreMemory: Retire["undo"] = (...a) => retiring().undo(...a);
 export const memoryNotice: Retire["memoryNotice"] = (...a) => retiring().memoryNotice(...a);
-
-// Temporary (seal.json says until when).
-export {
-  codexAsideFile,
-  codexAsideSession,
-  codexDraftFile,
-  codexTurnsFile,
-  codexTurnsSession,
-} from "./codex/files.ts";
 export type { DriverSpec, DriverState } from "./codex/files.ts";
-export { codexLogs, parseCodexLog } from "./codex/log.ts";
