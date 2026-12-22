@@ -12,4 +12,8 @@ A stub (RISA-4782): what this area is and what it must never know, written befor
 
 ## Receiving from jobs
 
-Agent jobs. An agent run as a job is a session that sessions starts and hands to jobs as a command; jobs never learns it is an agent. `job-agent.ts` arrives as a move, not a rebuild; its model table and provider branches are marked for agent roles and providers, not grown. Sessions keeps the words `risa job agent`.
+Agent jobs. An agent run as a job is a session that sessions starts and hands to jobs as a command; jobs never learns it is an agent. They arrived as a move, not a rebuild (RISA-4773): the model table and the provider branches are agent roles' and providers' to take, not to grow here. Sessions keeps the words `risa job agent`.
+
+- `agent-job.ts`: starts the job, and is its command (`run`) and its clean-up (`lost`).
+- `agent-job-result.ts`: the result's words and file, and what writes it from inside the session (the Stop hook, `codex-run`). `agent-job-prompt.ts`: the prompt with its addendum.
+- `side-session.ts`: whether a job's side session runs, and its stop.

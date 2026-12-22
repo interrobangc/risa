@@ -25,15 +25,13 @@
     "startWait",
     "stopJob",
     "tailLines",
+    "unknownOption",
     "waitExitOf",
     "waitJob"
   ],
   "temporary": {
-    "claimRecord": "Part 5",
-    "finishJob": "Part 5",
-    "newId": "Part 5",
-    "unknownOption": "Part 5",
     "ageOf": "Part 6",
+    "cleanOnce": "Part 6",
     "exitOf": "Part 6",
     "exitPath": "Part 6",
     "groupLive": "Part 6",

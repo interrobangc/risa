@@ -6,7 +6,6 @@ import { chmodSync, existsSync, mkdirSync, realpathSync, rmSync, utimesSync, wri
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { oldJobs, tick } from "../dispatch/job-tick.ts";
-import { processOf } from "../sessions/sessions.ts";
 import { fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
 
@@ -363,27 +362,12 @@ describe("tidy-cli.ts and old jobs", () => {
       for (const f of files(id)) expect(existsSync(join(jobs, f)), f).toBe(true);
   });
 
-  it("never lists a lost agent job whose side session lives (RISA-1223)", () => {
-    const sessions = join(root, "sessions");
-    mkdirSync(sessions, { recursive: true });
-    const self = processOf(process.pid);
-    expect(self).not.toBeNull();
-    const side = (/** @type {string} */ id, /** @type {boolean} */ live) => {
-      job(id, { kind: "agent", state: "running", runnerPid: 999999, pid: 999998, session: `side-${id}` }, 10);
-      writeFileSync(
-        join(sessions, `side-${id}.json`),
-        JSON.stringify({
-          name: `side-${id}`,
-          pid: process.pid,
-          started: new Date(self?.startedMs ?? 0).toISOString(),
-          ...(live ? {} : { ended: new Date().toISOString() }),
-        }),
-      );
-    };
-    side("agent-live", true);
-    side("agent-dead", false);
+  it("never lists a lost job whose own clean-up hasn't run (RISA-1223)", () => {
+    const lost = { state: "running", runnerPid: 999999, pid: 999998, onLost: ["true"] };
+    job("unswept", lost, 10);
+    job("swept", { ...lost, reported: true }, 10);
     const listed = safeJobs();
-    expect(listed).toContain("agent-dead: lost, ended 10d ago");
-    expect(listed.some((l) => l.startsWith("agent-live"))).toBe(false);
+    expect(listed).toContain("swept: lost, ended 10d ago");
+    expect(listed.some((l) => l.startsWith("unswept"))).toBe(false);
   });
 });

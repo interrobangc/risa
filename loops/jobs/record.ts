@@ -119,6 +119,11 @@ export type OwnRecord = {
   rearm?: boolean;
   rearmed?: boolean;
   rearmedAt?: string;
+  /**
+   * When the tick took it for lost and began its clean-up, which may end the command: the exit that
+   * writes is the clean-up's doing, so it is lost whatever its exit file says from then on.
+   */
+  lostAt?: string;
   /** Someone was told of its loss or failure. */
   reported?: unknown;
   /** The caller's clean-up, run when the job is lost. */
@@ -134,7 +139,7 @@ const OWN: Record<keyof Required<OwnRecord>, true> = {
   ...{ id: true, kind: true, label: true, cmd: true, cwd: true, checkout: true, owner: true, head: true },
   ...{ started: true, ended: true, state: true, at: true, runnerPid: true, runnerCmd: true, pid: true },
   ...{ exit: true, signal: true, then: true, watch: true, rearm: true, rearmed: true, rearmedAt: true },
-  ...{ reported: true, onLost: true, about: true, shown: true, data: true },
+  ...{ lostAt: true, reported: true, onLost: true, about: true, shown: true, data: true },
 };
 export const OWN_RECORD_FIELDS = Object.keys(OWN);
 
@@ -361,7 +366,7 @@ export function readRecord(dir: string, id: string, unread: (why: unknown) => vo
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") unread(e);
     return null;
   }
-  if (!record || !LIVE_STATES.includes(record.state)) return record;
+  if (!record || !LIVE_STATES.includes(record.state) || record.lostAt) return record;
   try {
     const exit = Number.parseInt(readFileSync(exitPath(dir, id), "utf8"), 10);
     if (!Number.isInteger(exit)) return record;
@@ -404,6 +409,9 @@ export function readRecords(dir: string) {
     .filter(Boolean)
     .sort((a: JobRecord, b: JobRecord) => String(a.started).localeCompare(String(b.started)));
 }
+
+/** Blocks for MS. */
+export const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 /** Whether PID is a live process. */
 const live = (pid: number) => {

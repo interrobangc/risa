@@ -23,6 +23,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { settingOf } from "../config/setting.ts";
 import { readLoad } from "../shared/load.ts";
+import { cleanUp } from "./clean-up.ts";
 import {
   JobRefusal,
   LIVE_STATES,
@@ -34,6 +35,7 @@ import {
   readRecord,
   runnerCmdOf,
   runnerRead,
+  sleep,
   startGrace,
   startLimit,
 } from "./record.ts";
@@ -43,9 +45,6 @@ type Env = Record<string, string | undefined>;
 
 /** The command file a runner runs under: `job.ts`, the name `runnerCmdOf` knows a runner by. */
 const ENTRY = fileURLToPath(new URL("./job.ts", import.meta.url));
-
-/** Blocks for MS. */
-export const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 /** Sends SIG to PID (a group: a negative one), quietly. */
 export const kill = (pid: number, sig: NodeJS.Signals) => {
@@ -156,19 +155,18 @@ const EXIT_LOOK_MS = 250;
  * look, as `runnerRead` does) when the runner hasn't written its start, or as soon as it has
  * exited. A refused runner never runs the command (RISA-4649): the refusal is written
  * under the start's claim, then that runner is killed. A runner that wrote its start by
- * the limit, or holds the claim to write it, has started. ENTRY is the file run with
- * `supervise <id>`: jobs' own, or an older caller's of the same name (Part 5 of RISA-4773 ends it).
+ * the limit, or holds the claim to write it, has started.
  */
 export function spawnRunner(
   dir: string,
   id: string,
   env: Env,
   cwd: string,
-  { entry = ENTRY, limit }: { entry?: string; limit?: () => number } = {},
+  { limit }: { limit?: () => number } = {},
 ) {
   const seconds = startGrace(env, cwd);
   const allowed = limit ?? (() => startLimit(readLoad(), seconds));
-  const runner = spawn(process.execPath, [entry, "supervise", id], {
+  const runner = spawn(process.execPath, [ENTRY, "supervise", id], {
     cwd,
     detached: true,
     stdio: "ignore",
@@ -388,6 +386,8 @@ function runCommand(id: string, env: Env, dir: string, log: number, record: JobR
       }
       if (stamped && (stopping || signal)) return end({ state: "stopped", exit: code, signal });
     }
+    // Killed by someone else, it cleaned nothing up itself.
+    if (signal && !stopping) for (const line of cleanUp(dir, record, env)) say(`--- ${line}`);
     end({ state: stopping ? "stopped" : code === 0 ? "done" : "failed", exit: code, signal });
   });
   return () => {

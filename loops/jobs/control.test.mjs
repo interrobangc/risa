@@ -52,6 +52,15 @@ describe("a caller's clean-up (onLost)", () => {
     expect(existsSync(join(dir, "swept-quick"))).toBe(false);
   });
 
+  it("runs once when the command is killed by someone else, its runner alive", async () => {
+    const id = started();
+    const record = readRecord(dir, id);
+    process.kill(-record.pid, "SIGKILL");
+    await until(() => readRecord(dir, id).state === "failed");
+    expect(cleaned()).toBe(`${id} ${id}\n`);
+    expect(readFileSync(join(dir, `${id}.log`), "utf8")).toContain("--- swept\n");
+  });
+
   it("runs again while it exits 75, and says so when it fails", async () => {
     const id = started(`[ "$(wc -l < "${join(dir, "cleaned")}")" -ge 2 ] || exit 75; exit 3`);
     const record = readRecord(dir, id);
