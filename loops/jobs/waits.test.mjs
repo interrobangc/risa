@@ -1,6 +1,6 @@
 // Waits (waits.ts, RISA-1708), alone: started, polled, stopped and brought back in a temp git repo
 // (the fictional project `sample`), a temp jobs folder, their check a flag file. The tick, which
-// brings one back and runs its failed follow-up again, is still dispatch's (RISA-4773). Who a wait
+// brings one back and runs its failed follow-up again, is tick.test.mjs's. Who a wait
 // tells is asks/wait-tell.test.mjs's.
 //
 // The runners and polls these tests start are detached groups outside runGroup's watchdog, so a
@@ -9,12 +9,12 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { tick, tickActions } from "../dispatch/job-tick.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { alive, removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { stopJob, waitJob } from "./control.ts";
 import { groupLive, logPath, readRecord, readRecords, runnerAlive, writeRecord } from "./record.ts";
 import { spawnRunner } from "./runner.ts";
+import { tick, tickActions } from "./tick.ts";
 import { poll, resultOf, startWait } from "./waits.ts";
 
 const BOUND = `const o=${process.pid};setInterval(()=>{try{process.kill(o,0)}catch(e){if(e.code==="ESRCH")process.kill(process.pid,"SIGKILL")}},200).unref();`;
@@ -69,13 +69,11 @@ const untilSync = (/** @type {() => boolean} */ ok, ms = scaledWait(10_000)) => 
     if (ok()) return;
   throw new Error("timed out");
 };
-const dead = { now: 0, alive: () => false, groupAlive: () => false };
+const dead = { alive: () => false, groupAlive: () => false };
 /** A tick in this process; PROBES default to the real ones. */
 const tickNow = (/** @type {object} */ probes = {}) => {
   let text = "";
-  tick([], env, main, (s) => (text += s), {
-    alive: runnerAlive,
-    groupAlive: (r) => groupLive(r.pid),
+  tick(["--on-lost", "true"], env, main, (s) => (text += s), {
     ...probes,
   });
   return text;
@@ -343,7 +341,7 @@ describe("the tick's rules for waits", () => {
   it("re-arms a lost wait however often; a plain --rearm job once", () => {
     expect(types({ watch })).toEqual(["rearm"]);
     expect(types({ watch, rearmed: true })).toEqual(["rearm"]);
-    expect(types({ rearmed: true })).toEqual(["report"]);
+    expect(types({ rearmed: true })).toEqual(["lost"]);
   });
 
   it("reaps a lost wait's live poll, hard once stamped; a plain job is reported", () => {
@@ -352,7 +350,7 @@ describe("the tick's rules for waits", () => {
     expect(tickActions([rec({ watch: { ...watch, reapAt: "x" } })], live)).toEqual([
       { type: "reap", id: "j", why: expect.any(String), hard: true },
     ]);
-    expect(types({}, live)).toEqual(["report"]);
+    expect(types({}, live)).toEqual(["lost"]);
   });
 
   it("runs an ended wait's follow-up again when it failed or was cut off, not when it ran, runs or was given up", () => {

@@ -176,7 +176,7 @@ import { readIdle, readProcesses, type IdleReading } from "./idle-command.ts";
 import { isShownTo, listMessages, mayHold, sessionMailbox } from "../asks/messages.ts";
 import { isFinal, readHandoff } from "./slice-handoff.ts";
 import { workerFacts } from "../commands/workers.ts";
-import { readRecords as readJobRecords, runnerAlive } from "../jobs/door.ts";
+import { readRecords as readJobRecords } from "../jobs/door.ts";
 import { liveJobs } from "../dispatch/dispatch-stuck.ts";
 import { readBranchMerged } from "./slice-merged.ts";
 import { stackDownAtHandoff } from "./handoff-stack.ts";
@@ -1244,7 +1244,7 @@ export function reading({
   // running (RISA-1496); one whose runner is gone reads lost. Unreadable: none.
   let jobs: ReturnType<typeof liveJobs> = [];
   try {
-    jobs = liveJobs(readJobRecords(env.RISA_JOBS_DIR || join(loops, ".jobs")), runnerAlive);
+    jobs = liveJobs(readJobRecords({ env, main: dirname(loops) }));
   } catch (e) {
     // No jobs folder: no jobs.
     if ((e as NodeJS.ErrnoException).code !== "ENOENT")

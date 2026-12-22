@@ -906,8 +906,7 @@ export function localWaitOf(main: string, env: NodeJS.ProcessEnv): (m: any) => b
   try {
     rules = require("../asks/wait-rules.ts");
     const jobs: typeof import("../jobs/door.ts") = require("../jobs/door.ts");
-    const dir = jobs.jobsDir(env, main);
-    read = (id) => jobs.readRecord(dir, id, (e) => say(`the job record ${id} wasn't read`, e));
+    read = (id) => jobs.readRecord({ env, main }, id, (e) => say(`the job record ${id} wasn't read`, e));
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "MODULE_NOT_FOUND") say("a wait's messages aren't known", e);
     return noWait;

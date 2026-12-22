@@ -187,6 +187,29 @@ export function listMarkers(opts: DirOpts = {}) {
     .filter(Boolean);
 }
 
+/** Where a topic's named jobs are kept: `<topic>.jobs` beside its marker, an id a line. */
+export const namedJobsFile = (topic: string, opts: DirOpts = {}) => join(landerDir(opts), `${topic}.jobs`);
+
+/** The ids of the jobs the waves with a marker name (lander.ts nameJobs), which the job tick keeps. */
+export function namedJobs(opts: DirOpts = {}): string[] {
+  const dir = landerDir(opts);
+  if (!existsSync(dir)) return [];
+  // By the marker's name alone: one that can't be read still keeps its topic's jobs.
+  const topics = readdirSync(dir).flatMap((f: string) =>
+    f.endsWith(".json") ? [f.slice(0, -".json".length)] : [],
+  );
+  return topics.flatMap((topic: string) => {
+    try {
+      return readFileSync(namedJobsFile(topic, opts), "utf8").split("\n").filter(Boolean);
+    } catch (e) {
+      // fallback: none named yet
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+        (opts.log ?? console.error)(`lander: ${topic}'s named jobs unreadable: ${(e as Error).message}`);
+      return [];
+    }
+  });
+}
+
 /** A session record the lander tick keeps: prd-<topic> marked `running` (lander.ts lostMarks). */
 export const runningMark = (name: string, record: Record<string, any> | null | undefined) =>
   name.startsWith("prd-") && record?.lander === "running";

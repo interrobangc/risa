@@ -19,9 +19,9 @@ import {
   writeRecord,
 } from "./record.ts";
 import { idNameOf, ownerOf } from "../shared/checkout.ts";
-import { rerunWords } from "./control.ts";
+import { rerunWords } from "../shared/rerun-words.ts";
 import { spawnRunner } from "./runner.ts";
-import { CLI, cli, dir, env, held, letGo, live, startJob, until, useJobs } from "../dispatch/job-fixture.ts";
+import { CLI, cli, dir, env, held, letGo, live, startJob, until, useJobs } from "./job-fixture.ts";
 
 useJobs();
 

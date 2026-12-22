@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { readRecord, readRecords } from "./door.ts";
-import { RISA, cli, dir, env, held, letGo, seconds, startJob, useJobs } from "../dispatch/job-fixture.ts";
+import { RISA, cli, dir, env, held, letGo, seconds, startJob, useJobs } from "./job-fixture.ts";
 
 useJobs();
 

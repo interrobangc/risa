@@ -19,19 +19,23 @@
 //       list.ts. --mine: the caller's owner's jobs, started in the caller's checkout
 //   stop <id>
 //       TERM the job's process group, KILL after the grace; a waiting one ends before it runs
+//   tick
+//       tick.ts
 //
 // The owner is the name the caller goes by (shared/checkout.ts ownerOf), else the worktree's name, else `main`. Several worktrees may
 // share an owner, so `--mine` also needs the record's `checkout` to be the caller's (RISA-1327),
 // and an id is named after the worktree its job started in (RISA-1361).
 import { parseAt } from "../shared/parse-at.ts";
+import { unknownOption } from "../shared/unknown-option.ts";
 import { startJob, stopJob, waitJob } from "./control.ts";
 import type { LostWords } from "./control.ts";
 import { LIST_USAGE, SHOW_USAGE, list, show } from "./list.ts";
 import { JobRefusal, JobUsageError } from "./record.ts";
+import { TICK_USAGE, tick } from "./tick.ts";
 
 /** The words of the commands here. */
 const START = '[--label L] [--then "<cmd>"] [--at <time>] [--rearm]';
-export const JOB_USAGE = `start ${START} -- <cmd…> | run ${START} [--timeout S] -- <cmd…> | wait <id> [--timeout S] | ${LIST_USAGE} | ${SHOW_USAGE} | stop <id>`;
+export const JOB_USAGE = `start ${START} -- <cmd…> | run ${START} [--timeout S] -- <cmd…> | wait <id> [--timeout S] | ${LIST_USAGE} | ${SHOW_USAGE} | stop <id> | ${TICK_USAGE}`;
 
 /** What a front adds to the commands. */
 export type Extras = {
@@ -42,16 +46,6 @@ export type Extras = {
   /** The command to run in place of the one typed (which is kept as `shown`), or null for that one. */
   wrap?: (cmd: string[]) => string[] | null;
 };
-
-/**
- * An unknown option's refusal: `--timeout` names `job run` and `job wait`, the
- * subcommands that take it (RISA-1466); any other gives the usage.
- */
-export function unknownOption(option: string, usage: string) {
-  if (option === "--timeout")
-    return `unknown option --timeout: --timeout belongs to job run and job wait <id>`;
-  return `unknown option ${option}; ${usage}`;
-}
 
 /** The words of `start` and `run` before `--`, and the command after it; TIMEOUT (ms) is `run`'s alone. */
 function startWords(args: string[], run: boolean, usage: string) {
@@ -127,6 +121,8 @@ export function jobCommand(
       if (!args[0] || args.length > 1) throw new JobRefusal(usage);
       stopJob(args[0], { ...place, out });
       return 0;
+    case "tick":
+      return tick(args, env, cwd, out);
     default:
       throw new JobRefusal(sub ? `unknown subcommand ${sub}; ${usage}` : usage);
   }

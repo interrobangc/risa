@@ -15,7 +15,8 @@ import { anchorsRun } from "../checks/anchors.ts";
 import { loadConfig } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { isFieldsLine, mergedSlices, sliceSections } from "../prompts/slice-fields.ts";
-import { ageOf, inCheckout, jobState, jobsDir, readRecords, runnerAlive } from "../jobs/door.ts";
+import { jobState, readRecords } from "../jobs/door.ts";
+import { ageOf } from "../shared/age.ts";
 import { mainCheckout } from "../shared/checkout.ts";
 import type { JobRecord } from "../jobs/door.ts";
 
@@ -105,10 +106,10 @@ function readStatus(status: string[]) {
 
 /**
  * Whether a job record is the topic's: its `topic`, its owner `prd-<topic>`, or started in
- * CHECKOUT, the topic's worktree (`inCheckout`: its checkout, else its cwd), RISA-4021.
+ * CHECKOUT, the topic's worktree, RISA-4021.
  */
 const isTopicJob = (r: JobRecord, topic: string, checkout: string | null) =>
-  r.data?.topic === topic || r.owner === `prd-${topic}` || inCheckout(r, checkout);
+  r.data?.topic === topic || r.owner === `prd-${topic}` || (checkout !== null && r.checkout === checkout);
 
 /** The digest's lines, in the PRD's order. */
 export function digestLines({
@@ -122,7 +123,7 @@ export function digestLines({
   anchors,
   prefsText,
   now = Date.now(),
-  alive = runnerAlive,
+  alive,
 }: {
   topic: string;
   checkout?: string | null;
@@ -175,9 +176,9 @@ export function digestLines({
 
   const live = jobs
     .filter((r) => isTopicJob(r, topic, checkout))
-    .filter((r) => ["waiting", "running"].includes(jobState(r, alive(r))))
+    .filter((r) => ["waiting", "running"].includes(jobState(r, alive?.(r))))
     .map((r) => {
-      const state = jobState(r, alive(r));
+      const state = jobState(r, alive?.(r));
       const typed = r.shown ?? r.cmd;
       const cmd = Array.isArray(typed) ? typed.join(" ") : String(typed ?? r.command ?? "");
       return `${r.id} ${state} ${ageOf(now - Date.parse(r.started))} ${cmd}`;
@@ -229,7 +230,7 @@ export function startDigest({
     misses: run.misses,
     warnings: [...run.stderr, ...run.errors],
   };
-  const jobs = readRecords(jobsDir(env, cwd)) as JobRecord[];
+  const jobs = readRecords({ env, cwd });
   const main = mainCheckout(cwd);
   const worktree = main ? join(main, ".loops", topic) : null;
   const historyFile = join(repo, plans, `${topic}-history.md`);

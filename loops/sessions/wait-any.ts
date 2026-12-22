@@ -30,19 +30,15 @@ import { WAIT_ENDED_EXIT, orphanTest } from "../asks/message.ts";
 import { toolCmd } from "../config/config.ts";
 import { callerOwner, checkoutOf } from "../shared/checkout.ts";
 import {
-  inCheckout,
+  followUpOver,
   jobState,
-  jobsDir,
-  logPath,
   readRecord as readJob,
   readRecords as readJobs,
-  runnerAlive,
-  settledOf,
   tailLines,
   waitExitOf,
   comesBack,
 } from "../jobs/door.ts";
-import type { JobRecord } from "../jobs/door.ts";
+import type { JobRecord, Jobs } from "../jobs/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { callerSession } from "./caller-session.ts";
 import { isSessionName, readRecord, sessionsDirOf } from "./sessions.ts";
@@ -144,9 +140,9 @@ async function questions({ session, asksDir, env, unheard }: Scan, all: boolean)
 
 /** Whether a job is over: ended, its follow-up with it, or lost for good. */
 const jobOver = (r: JobRecord): boolean => {
-  const state = jobState(r, runnerAlive(r));
+  const state = jobState(r);
   if (state === "lost") return !comesBack(r);
-  return !["waiting", "running"].includes(state) && (settledOf(r) || !runnerAlive(r));
+  return !["waiting", "running"].includes(state) && followUpOver(r);
 };
 
 /**
@@ -155,14 +151,12 @@ const jobOver = (r: JobRecord): boolean => {
  * declared wait (`watch`) has none, as its `job wait` goes on through the loss.
  */
 const lostId = (r: JobRecord): string | null =>
-  !r.watch && comesBack(r) && jobState(r, runnerAlive(r)) === "lost"
-    ? `${r.id} lost ${r.rearmedAt ?? r.started}`
-    : null;
+  !r.watch && comesBack(r) && jobState(r) === "lost" ? `${r.id} lost ${r.rearmedAt ?? r.started}` : null;
 
 /** The jobs of OWNER's started in CHECKOUT to wait on. */
-function jobs({ unheard }: Scan, dir: string, owner: string, checkout: string | null): Thing[] {
-  return readJobs(dir)
-    .filter((r: JobRecord) => r.owner === owner && inCheckout(r, checkout))
+function jobs({ unheard }: Scan, from: Jobs, owner: string, checkout: string | null): Thing[] {
+  return readJobs(from)
+    .filter((r: JobRecord) => r.owner === owner && checkout !== null && r.checkout === checkout)
     .map((r: JobRecord) => ({ r, lost: lostId(r), over: jobOver(r) }))
     .filter(({ r, lost, over }: { r: JobRecord; lost: string | null; over: boolean }) =>
       // Told lost already, a later look finds it running again. One lost for good has no end
@@ -215,10 +209,10 @@ async function stop(children: Child[]): Promise<void> {
 }
 
 /** What an ended child told, or null when it told nothing (stopped in time, or failed). */
-function resultOf({ thing, out, code, err }: Child, asksDir: string, jobDir: string | null): Result | null {
+function resultOf({ thing, out, code, err }: Child, asksDir: string, from: Jobs | null): Result | null {
   if (thing.kind === "job") {
     const [id] = thing.ids as [string];
-    const record = jobDir && readJob(jobDir, id);
+    const record = from && readJob(from, id);
     if (!record) return null;
     const lost = lostId(record);
     if (lost)
@@ -228,8 +222,8 @@ function resultOf({ thing, out, code, err }: Child, asksDir: string, jobDir: str
         heard: [lost],
       };
     if (!jobOver(record)) return null;
-    const state = jobState(record, runnerAlive(record));
-    const log = logPath(jobDir, id);
+    const state = jobState(record);
+    const { log } = record;
     return {
       title: `${thing.title} ${state === "lost" ? "is lost" : `ended, exit ${waitExitOf(record, state)}`}`,
       text: [...tailLines(log, TAIL_LINES), ...(err.trim() ? [err.trim()] : []), `log: ${log}`].join("\n"),
@@ -298,7 +292,7 @@ async function waitAny(main: string, timeoutS: number | null): Promise<number> {
     env,
     unheard: (id, end) => !(id in heard) && (!end || end >= Math.max(ms(since), Date.now() - HEARD_MS)),
   };
-  const jobDir = jobsDir(env, process.cwd());
+  const jobDir: Jobs = { env, cwd: process.cwd() };
   const owner = callerOwner(env, process.cwd());
   const checkout = checkoutOf(process.cwd());
 

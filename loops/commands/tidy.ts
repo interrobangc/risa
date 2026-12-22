@@ -19,8 +19,9 @@
 //         - .loops/.browser-hangs logs older than a week;
 //         - ended jobs (done, failed, stopped, lost) whose end is past the keep
 //           (done 1 day; failed, stopped and lost 3 days; RISA_JOB_KEEP_DAYS
-//           sets one for all), never a lost one whose command still runs: their
-//           record, log and result file;
+//           sets one for all), never a lost one whose command still runs or that
+//           nobody was told of, nor one a live lander names: their
+//           record, log and folder;
 //         - ended session records whose worktree is gone;
 //         - a headless session record with no `ended` that the daemon no longer runs
 //           (liveState dead: its pid gone and no daemon row naming a running pid on a

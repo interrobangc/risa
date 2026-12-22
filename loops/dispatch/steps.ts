@@ -23,7 +23,8 @@ import {
   transcriptNotifiedAt,
 } from "./dispatch-stuck.ts";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
-import { jobsDir as jobsDirOf, readRecords as readJobRecords, runnerAlive } from "../jobs/door.ts";
+import { readRecords as readJobRecords } from "../jobs/door.ts";
+import { tickWords } from "./tick-jobs.ts";
 import { standingIdleWhy } from "../landing/land-idle.ts";
 import { briefProblem } from "../sessions/rotate.ts";
 import { ownCall } from "../sessions/hand-over.ts";
@@ -437,12 +438,12 @@ export function stuckStep(
     // Its background commands, and its live slices' (RISA-1641, RISA-2261, RISA-2643).
     background = backgroundSessions(watched, sessions, heartbeats, table);
   }
-  // The jobs (job.ts), each one's state read: a running one of a watched session's topic
+  // The jobs (jobs/door.ts), each one's state read: a running one of a watched session's topic
   // counts as running (RISA-1469); one whose runner is gone reads lost. Unreadable: none.
   let jobs = [] as ReturnType<typeof liveJobs>;
   if (watched.length)
     try {
-      jobs = liveJobs(readJobRecords(jobsDirOf(env, p.main)), runnerAlive);
+      jobs = liveJobs(readJobRecords({ env, main: p.main }));
     } catch (e) {
       // a missing jobs folder reads empty without throwing
       out(`steps: reading the jobs failed: ${e instanceof Error ? e.message : String(e)}`);
@@ -1109,7 +1110,7 @@ export function inboxReportStep(
 // ---- the job tick ----------------------------------------------------------------
 
 /**
- * The job tick (job-tick.ts, RISA-1202): `job.ts tick`
+ * The job tick (jobs/tick.ts, RISA-1202): `job.ts tick` with tick-jobs.ts tickWords
  * (and --dry-run on a dry tick) in the main checkout, each line it prints logged as
  * `jobs: <line>`; one that fails is one line, never the tick's failure.
  */
@@ -1117,7 +1118,12 @@ export function jobStep(
   p: ReturnType<typeof pathsOf>,
   { dryRun, env, out }: { dryRun: boolean; env: NodeJS.ProcessEnv; out: (l: string) => void },
 ) {
-  const args = [join(HERE, "dispatch", "job.ts"), "tick", ...(dryRun ? ["--dry-run"] : [])];
+  const args = [
+    join(HERE, "jobs", "job.ts"),
+    "tick",
+    ...tickWords({ env, cwd: p.main }),
+    ...(dryRun ? ["--dry-run"] : []),
+  ];
   const r = run("node", args, { cwd: p.main, env });
   for (const l of r.out.split("\n")) if (l.trim()) out(`jobs: ${l}`);
   if (!r.ok)

@@ -48,7 +48,6 @@ describe("sessionStart by role", () => {
     id: ID,
     session: "side-j-1",
     model: "opus",
-    jobs: "/p/jobs",
     sessions: "/p/sessions",
     configDir: "/c",
     prompt: "go",
@@ -81,7 +80,6 @@ describe("sessionStart by role", () => {
     const card = roleOf(["--planner", "card"]);
     const review = sessionStart({ ...o, role: roleOf(["--role", "review"]), machine });
     expect(review.args.slice(-plain.length)).toEqual(plain);
-    expect(review.vars.RISA_JOBS_DIR).toBe("/p/jobs");
     expect(sessionStart({ ...o, role: card, machine })).toEqual(sessionStart(o));
     expect(
       sessionStart({ ...o, role: card, machine: { repos: [], agents: { planner: CODEX } } }).args.slice(

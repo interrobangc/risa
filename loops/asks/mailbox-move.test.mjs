@@ -196,7 +196,7 @@ describe("risa messages --move", () => {
       JSON.stringify({ ...job, exit: 0, startedAt: ANNA.started, endedAt: ANNA.started, watch, data }),
     );
     writeFileSync(join(jobs, "w1.log"), "wait met: ok\n");
-    expect(tell("w1", { dir: jobs, project, machine: "alpha" })).not.toBeNull();
+    expect(tell("w1", { jobs, project, machine: "alpha" })).not.toBeNull();
     send({ main, project, text: "a send", session: "prd-tarts", to: "coordinator" });
     await take();
     const told = "m62 wait w1 (the ovens) ended: ok.";

@@ -24,7 +24,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { jobFolder, jobsDir, logPath, readRecord } from "../jobs/door.ts";
+import { jobFolder, readRecord } from "../jobs/door.ts";
+import type { Jobs } from "../jobs/door.ts";
 import { mainCheckout } from "../shared/checkout.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { readRecord as readSession } from "./sessions.ts";
@@ -45,13 +46,13 @@ export type AgentData = {
 };
 
 /** An agent job, as its record holds it. */
-export type AgentJob = AgentData & { id: string; label?: string; cwd: string };
+export type AgentJob = AgentData & { id: string; label?: string; cwd: string; log: string };
 
 /** The agent job ID in JOBS; throws when there is none. */
-export function agentJob(jobs: string, id: string): AgentJob {
+export function agentJob(jobs: Jobs, id: string): AgentJob {
   const record = readRecord(jobs, id);
-  if (record?.kind !== AGENT) throw new Error(`no agent job ${id} in ${jobs}`);
-  return { ...(record.data as AgentData), id, label: record.label, cwd: record.cwd };
+  if (record?.kind !== AGENT) throw new Error(`no agent job ${id}`);
+  return { ...(record.data as AgentData), id, label: record.label, cwd: record.cwd, log: record.log };
 }
 
 /** From a stop's TERM to codexRun's child to the KILL: inside STOP_END_WAIT, after which codexRun itself is killed. */
@@ -83,14 +84,14 @@ export function isResult(text: unknown, id: string) {
 export const sessionOf = (id: string) => `side-${id}`;
 
 /** The result file of job ID. */
-export const resultPath = (dir: string, id: string) => join(jobFolder(dir, id), "result.json");
+export const resultPath = (jobs: Jobs, id: string) => join(jobFolder(jobs, id), "result.json");
 
 /** Where codexRun's child leaves its last message. */
-const lastMessagePath = (dir: string, id: string) => join(jobFolder(dir, id), "last.md");
+const lastMessagePath = (jobs: Jobs, id: string) => join(jobFolder(jobs, id), "last.md");
 
-/** Writes TEXT as job ID's result file in DIR, atomically; returns the file. */
-function writeResult(dir: string, id: string, text: string, now = Date.now()) {
-  const file = resultPath(dir, id);
+/** Writes TEXT as job ID's result file in JOBS, atomically; returns the file. */
+function writeResult(jobs: Jobs, id: string, text: string, now = Date.now()) {
+  const file = resultPath(jobs, id);
   const tmp = `${file}.${process.pid}.tmp`;
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(tmp, `${JSON.stringify({ at: new Date(now).toISOString(), text }, null, 2)}\n`);
@@ -105,7 +106,7 @@ function writeResult(dir: string, id: string, text: string, now = Date.now()) {
  * run's last stderr lines. Writes the result file, drops the message's, and returns the
  * result's text.
  */
-export function codexResult(id: string, jobs: string, why?: string, said?: string) {
+export function codexResult(id: string, jobs: Jobs, why?: string, said?: string) {
   const file = lastMessagePath(jobs, id);
   const message = existsSync(file) ? readFileSync(file, "utf8") : "";
   if (!why && !message.trim()) why = "the run left no last message";
@@ -146,13 +147,10 @@ const BACKLOG_QUEUE = ".backlog-queue";
  * homeFolders: the outbox, the inbox-store clones, the test-worker registry), never the
  * installed releases or the machine config beside them.
  */
-const writableFor = (job: AgentJob, jobs: string) => {
+const writableFor = (job: AgentJob) => {
   const main = mainCheckout(job.cwd);
   if (!main) {
-    appendFileSync(
-      logPath(jobs, job.id),
-      `job: no main checkout found from ${job.cwd}: the run can't write its .loops\n`,
-    );
+    appendFileSync(job.log, `job: no main checkout found from ${job.cwd}: the run can't write its .loops\n`);
     return [];
   }
   const loops = join(main, ".loops");
@@ -169,7 +167,7 @@ const writableFor = (job: AgentJob, jobs: string) => {
  * outlives its child and writes the result. Returns the exit code: 1 for a failed result.
  */
 async function codexRun(id: string, env: Env = process.env): Promise<number> {
-  const jobs = jobsDir(env, process.cwd());
+  const jobs = { env, cwd: process.cwd() };
   const job = agentJob(jobs, id);
   let stopped = "";
   let said = "";
@@ -198,7 +196,7 @@ async function codexRun(id: string, env: Env = process.env): Promise<number> {
     // Codex refuses a missing --add-dir, and a fresh machine has no outbox or worker registry yet.
     for (const dir of homeFolders(env)) mkdirSync(dir, { recursive: true });
     // Nor the main checkout's folders, as a backlog queue no add has made yet.
-    const writable = writableFor(job, jobs);
+    const writable = writableFor(job);
     for (const dir of writable) mkdirSync(dir, { recursive: true });
     const [cmd, ...args] = oneShot({
       ...agentFor(job.role ?? "", machine),
@@ -259,8 +257,8 @@ export function stopHook(input: string | Record<string, unknown>, env: Env = pro
   if (!id || !name || name !== sessionOf(id)) return null;
   const parsed = typeof input === "string" ? JSON.parse(input) : input;
   if (!parsed || typeof parsed !== "object") return null;
-  const dir = jobsDir(env, typeof parsed.cwd === "string" && parsed.cwd ? parsed.cwd : process.cwd());
-  const job = readRecord(dir, id);
+  const jobs = { env, cwd: typeof parsed.cwd === "string" && parsed.cwd ? parsed.cwd : process.cwd() };
+  const job = readRecord(jobs, id);
   if (job?.kind !== AGENT || job.data?.session !== name) return null;
   if (env.RISA_SESSIONS_DIR) {
     const s = readSession(env.RISA_SESSIONS_DIR, name) as any;
@@ -270,7 +268,7 @@ export function stopHook(input: string | Record<string, unknown>, env: Env = pro
   }
   const text = parsed.last_assistant_message;
   if (!isResult(text, id)) return null;
-  return writeResult(dir, id, text, now);
+  return writeResult(jobs, id, text, now);
 }
 
 if (isMain(import.meta.url)) {

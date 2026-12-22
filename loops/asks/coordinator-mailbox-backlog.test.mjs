@@ -19,11 +19,11 @@ import { HOMES_FILE } from "../fleet/home.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { entries, outboxDir } from "./outbox.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { writeRecord } from "../test-support/job-record.ts";
 import { unnoticed } from "../test-support/hub-notice.ts";
 import { callerSession } from "../sessions/caller-session.ts";
 import { sendResultHere } from "./message.ts";
 import { tell } from "./wait-tell.ts";
-import { writeRecord } from "../jobs/door.ts";
 import { waitRecord } from "../test-support/wait-record.ts";
 import { backlogMailbox, mailboxDir } from "./messages.ts";
 import { childEnv } from "../test-support/test-env.mjs";
@@ -169,7 +169,7 @@ function wakeFrom(s, owner) {
   const words = ["--for", "time:+1m", "--tell", "backlog"];
   writeRecord(dir, waitRecord(words, { id, main: s.root, owner }, { state: "done", exit: 0 }));
   writeFileSync(join(dir, `${id}.log`), "wait met: the tide turned\n");
-  return tell(id, { dir, project: "lighthouse", machine: "test-machine" });
+  return tell(id, { jobs: dir, project: "lighthouse", machine: "test-machine" });
 }
 
 /** The env without RISA_MESSAGES_DIR: the project mailbox is the main checkout's, where a wake lands. */

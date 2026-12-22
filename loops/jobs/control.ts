@@ -3,6 +3,7 @@
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { cleanUp } from "./clean-up.ts";
 import { callerIdName, callerOwner, checkoutOf, headCommit } from "../shared/checkout.ts";
+import { rerunWords } from "../shared/rerun-words.ts";
 import {
   JobRefusal,
   LIVE_STATES,
@@ -34,15 +35,6 @@ export type LostWords = (record: { cmd?: string[]; shown?: string[] }) => string
 
 /** `waitJob`'s exit when its timeout passes first. */
 export const TIMEOUT_EXIT = 75;
-
-/** A word as the shell reads it back: bare when plain, else single-quoted. */
-const shellWord = (w: string) => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, `'\\''`)}'`);
-
-/** The words saying to run a lost job's command again, as it was typed. */
-export function rerunWords(record: { cmd?: string[]; shown?: string[] }) {
-  const words = (record.shown ?? record.cmd ?? []).map(shellWord).join(" ");
-  return words ? `rerun it (risa job run -- ${words})` : "rerun it";
-}
 
 /** What a caller may hand in; CMD, ONLOST and DATA may be made from the new job's id. */
 export type NewJob = {
@@ -80,7 +72,7 @@ export function startJob(job: NewJob, { env, cwd }: Place): { id: string; attach
   if (!at && !rearm) {
     const twin = readRecords(dir)
       .filter((r: JobRecord) => isTwin(r, { owner, checkout, cwd, cmd, then, head }))
-      .find((r: JobRecord) => jobState(r, runnerAlive(r)) === "running");
+      .find((r: JobRecord) => jobState(r) === "running");
     if (twin) return { id: twin.id, attached: true };
   }
   const { kind, about } = job;
@@ -158,7 +150,7 @@ export function waitJob(
   };
   for (;;) {
     const record = readRecord(dir, id);
-    const state = record ? jobState(record, runnerAlive(record)) : "lost";
+    const state = record ? jobState(record) : "lost";
     drain();
     if (state === "lost") {
       // A last look: the runner may have written its result, or its command its exit,
