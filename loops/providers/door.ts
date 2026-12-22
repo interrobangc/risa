@@ -14,6 +14,18 @@ export type {
   RunnerState,
   Stopped,
 } from "./adapter.ts";
+export type { CompanionSay, DriverTell, HandedText } from "./codex/companion.ts";
+export type { CodexLimits } from "./codex/log.ts";
 export { adapterFor } from "./registry.ts";
 // Temporary (seal.json says until when).
 export { recordFields } from "./adapters/claude.ts";
+export {
+  codexAsideFile,
+  codexAsideSession,
+  codexDraftFile,
+  codexTurnsFile,
+  codexTurnsSession,
+  launchFiles,
+} from "./codex/files.ts";
+export type { DriverSpec, DriverState } from "./codex/files.ts";
+export { codexLogs, parseCodexLog } from "./codex/log.ts";

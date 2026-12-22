@@ -30,7 +30,8 @@ import {
 import { recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
 import { claudeInput } from "../config/host.ts";
 import { isHeadless } from "./headless.ts";
-import { readRecord } from "./sessions.ts";
+import { reportGoneCompanion } from "./companion-gone.ts";
+import { readRecord, type SessionRecord } from "./sessions.ts";
 import { toolCmd } from "../config/config.ts";
 import { hookStartWatch } from "../asks/watch-start.ts";
 
@@ -78,6 +79,7 @@ export function runSliceHook(raw: string, env: NodeJS.ProcessEnv = process.env, 
     }
   }
   hookStartWatch(input, sessions, env, now);
+  reportGoneCompanion(c.event, session as SessionRecord, { sessions, name, env });
   if (c.event !== null && c.event !== "PostToolUse") return "";
   // A helper's call is the heartbeat's alone; only the slice's own finished call is sized.
   if (c.agent) return "";

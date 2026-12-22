@@ -41,6 +41,8 @@ export type RunnerRecord = {
   configDir?: string;
   /** The file its launch wrote for it, which a stop, a send and a resume read (the caller names it; never a record's field). */
   specFile?: string;
+  /** The companion's command a resumed session gets (the caller names it; never a record's field). */
+  companion?: string[];
   [key: string]: unknown;
 };
 
@@ -55,7 +57,14 @@ export type Launched = {
 
 /** A session's state by its program: live under a pid, gone, or unknown (the read failed). */
 export type RunnerState =
-  | { state: "live"; pid: number; status?: string | null; waitingFor?: unknown }
+  | {
+      state: "live";
+      pid: number;
+      status?: string | null;
+      waitingFor?: unknown;
+      /** Its companion (PAGE.md) kept dying: the session goes on without it. */
+      companion?: "gone";
+    }
   | { state: "gone" }
   | { state: "unknown"; cause: string };
 
@@ -114,6 +123,8 @@ export type OneShot = {
   permissionMode: string;
   /** The hook script its hooks run. */
   hook: string;
+  /** The shell script a hook runs that one through, for a program that is given its hooks. */
+  hookLink: string;
   /** Risa's own folders, and the caller's, that a workspace-write run may write beside CWD. */
   homeFolders?: string[];
   writable?: string[];

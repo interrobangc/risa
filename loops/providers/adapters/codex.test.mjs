@@ -41,7 +41,7 @@ describe("the Codex adapter's stale sockets (RISA-4148)", () => {
         cwd: join(dir, "missing"),
         env: process.env,
         files: dir,
-        built: { hook: "/hook", stop: [], kept: {} },
+        built: { hook: "/hook", link: "/link.sh", stop: [], kept: {} },
       }),
     ).toThrow();
     expect(existsSync(socket)).toBe(false);
@@ -152,6 +152,7 @@ const ONE = {
   turnLine: "- Your run ends with your turn.",
   permissionMode: "auto",
   hook: "/hook.ts",
+  hookLink: "/link.sh",
 };
 
 describe("a one-off run", () => {

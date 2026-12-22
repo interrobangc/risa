@@ -15,7 +15,7 @@
 //     past the last whole line read (a half-written last line is left for the next read; FROM
 //     when there is none). `claude`: a transcript, the entries transcriptTail keeps, one per
 //     text block, never joined, RUN the file's name less `.jsonl` (`claudeRunOf`). `codex`: a
-//     turns file (codex-driver-files.ts), one per line, with its line's `n` when it carries a
+//     turns file (providers/codex/files.ts), one per line, with its line's `n` when it carries a
 //     whole number (offload-hub-turns-3); a line with an empty run is skipped and
 //     told to LOG. At most MAXBYTES are read a call (more when one line is longer); a missing
 //     file is no turns, END FROM. Any other read error throws.

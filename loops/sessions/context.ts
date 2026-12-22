@@ -9,7 +9,7 @@
 // feeds the heartbeat (heartbeat.ts); an orchestrator's SubagentStop writes a subagent
 // slice's hand-off (slice-handoff.ts runSubagentHandoff); only PostToolUse is sized. The hook reads the transcript
 // it is handed (a Codex session's size is its driver's live number instead: sessionSize, writeCodexSize,
-// codex-driver.ts), writes the size record and stays silent under the limit. Over
+// codex-companion.ts), writes the size record and stays silent under the limit. Over
 // it, it adds a reminder to the agent's context. It blocks only a PreToolUse call a
 // guard refuses (guardDenial: a Bash kill by pattern, an Agent or Task prompt that is a
 // `$(…)` or a placeholder), and any error in it is swallowed (exit 0, no output). Whose session the hook
@@ -137,6 +137,7 @@ import { speakerOf } from "../asks/messages.ts";
 import type { readConsoleKey } from "../asks/messages.ts";
 import { hookStartWatch } from "../asks/watch-start.ts";
 import { machineFlavor } from "./captain.ts";
+import { reportGoneCompanion } from "./companion-gone.ts";
 import { sessionLabel } from "./session-names.ts";
 
 const require = createRequire(import.meta.url);
@@ -1134,6 +1135,7 @@ export function hookTurn(
   }
   // No watcher running (a drained dispatcher): this session's turn starts one (offload-last-hop-4).
   hookStartWatch(input, sessions, env, now);
+  reportGoneCompanion(claudeInput(input)?.event ?? null, session, { sessions, name, env });
   try {
     // An orchestrator's subagent slice ending: its hand-off file (RISA-1352). Loaded
     // when first used, as account.ts is: a copy of the scripts without it has none.

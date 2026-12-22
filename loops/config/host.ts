@@ -740,6 +740,10 @@ export const defaultHome = (env = process.env) => join(env.HOME || homedir(), ".
 /** The config folder a claude with ENV uses. */
 export const claudeHome = (env = process.env) => env[CLAUDE_DIR] || join(homedir(), ".claude");
 
+/** Codex's home folder: CODEX_HOME, else ~/.codex. */
+export const codexHome = (env: NodeJS.ProcessEnv = process.env): string =>
+  env.CODEX_HOME || join(env.HOME || homedir(), ".codex");
+
 /**
  * The account a claude with ENV reads and spends: its config folder when it isn't
  * Claude Code's default, else null (the default account).
@@ -1016,7 +1020,7 @@ const RATE_WINDOWS = [
  * Codex's hook input (Codex 0.177.4: its embedded *.command.input schemas and its source,
  * codex-rs/core/src/tools/hook_names.rs) has the same field names, plus turn_id and model;
  * its shell tool is already `Bash`, its command one string in tool_input.command, so a
- * Codex run's kill guard and heartbeat read it here as Claude's (codex-hooks.ts).
+ * Codex run's kill guard and heartbeat read it here as Claude's (providers/codex/hooks.ts).
  * INPUT: the raw text or the parsed value.
  */
 export function claudeInput(input: unknown) {

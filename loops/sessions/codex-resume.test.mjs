@@ -14,6 +14,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMessage, sessionMailbox } from "../asks/messages.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
@@ -209,6 +210,34 @@ describe("session.sh --headless --cli codex --resume", () => {
     const spec = JSON.parse(readFileSync(codexSpecFile(sessions, NAME), "utf8"));
     expect(spec.env.RISA_SESSION_ID).toBe(before.launchId);
     expect(spec.threadId).toBe(THREAD);
+  });
+
+  it("gives a spec the release before wrote, which names no companion, the companion of this one", async () => {
+    cue([TURN_ENDS]);
+    expect(launch().status).toBe(0);
+    const before = record();
+    killGroup(before.pid);
+    expect(await ended(before.pid)).toBe(false);
+    const file = codexSpecFile(sessions, NAME);
+    const { companion: _, ...old } = JSON.parse(readFileSync(file, "utf8"));
+    writeFileSync(file, JSON.stringify(old));
+
+    const r = resume("carry on");
+    expect(r.status, r.stderr).toBe(0);
+    expect(JSON.parse(readFileSync(file, "utf8")).companion).toEqual([
+      process.execPath,
+      join(tool, "loops/sessions/codex-companion.ts"),
+    ]);
+    createMessage(sessionMailbox(project, NAME), {
+      from: { project: "risa", machine: "fake-machine", session: "prd-fable" },
+      to: "risa",
+      text: "the lander is waiting",
+      session: NAME,
+    });
+    const heard = () =>
+      sent("turn/start").some((m) => m.params.input[0].text.includes("the lander is waiting"));
+    for (let i = 0; i < 400 && !heard(); i++) await new Promise((r) => setTimeout(r, 50));
+    expect(heard()).toBe(true);
   });
 
   it("replaces a driver whose pid another process took (its start not the record's)", async () => {
