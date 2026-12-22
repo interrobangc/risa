@@ -12,7 +12,6 @@ import {
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { runShort, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { LEASE_SH } from "../checks/lease.ts";
 import { dropDeadMarks, dropStale, letGo, listLeases } from "./leases.ts";
 
 let root, loops, kinds;
@@ -81,33 +80,6 @@ describe("who is alive", () => {
       { slot: 1, recorded: false, alive: true },
       { slot: 2, recorded: false, alive: false },
     ]);
-  });
-});
-
-describe("the liveness rule's second copy", () => {
-  // loops/lease.sh's takes keep lease_alive until the lease core is rebuilt here (RISA-4798).
-  it("answers as lease.sh's lease_alive does, over the same files", () => {
-    const live = running();
-    const past = new Date(Date.now() - 90_000);
-    record(slot(1), live);
-    record(slot(2), { pid: deadPid(), cmd: "cat", pstart: live.pstart });
-    record(slot(3), { ...live, pstart: "Mon Jan 1 00:00:00 2001" });
-    record(slot(4), { ...live, cmd: "another-program" });
-    record(slot(5), { pid: live.pid });
-    record(slot(6), { cmd: "cat" });
-    mkdirSync(slot(7));
-    mkdirSync(slot(8));
-    utimesSync(slot(8), past, past);
-    const script =
-      'source "$1"; for n in 1 2 3 4 5 6 7 8; do lease_alive "$2/$n" oven && echo true || echo false; done';
-    const shell = runShort("bash", ["-c", script, "alive", LEASE_SH, join(root, "oven")], {
-      encoding: "utf8",
-      env: { ...process.env, RISA_LEASE_ROOT: root, RISA_MACHINE_CONFIG: "" },
-    });
-    expect(shell.stderr).toBe("");
-    const answers = read().map((l) => String(l.alive));
-    expect(answers).toEqual(["true", "false", "false", "false", "true", "false", "true", "false"]);
-    expect(shell.stdout.trim().split("\n")).toEqual(answers);
   });
 });
 

@@ -238,6 +238,9 @@ describe("role.ts, for shell callers", () => {
     const named = (/** @type {string[]} */ ...args) => lines("--name", ...args, "--when", "open");
     expect(named("slice-a-b-3")).toMatchObject({ kind: "slice", name_topic: "a-b", name_n: "3" });
     expect(named("prd-x", "--kind", "backlog")).toMatchObject({ kind: "backlog", name_topic: "x" });
+    // A label or a job after the lead is no topic of its session's.
+    expect([named("backlog-x").name_topic, named("side-main-x").name_topic]).toEqual(["", ""]);
+    expect([named("plan-x").name_topic, named("hotfix-x").name_topic]).toEqual(["x", "x"]);
     expect(named("backlog-x", "--role", "task")).toMatchObject({ table: "task", role_kind: "backlog" });
     // Only a role a session may have beside its kind goes with one.
     for (const not of ["orchestrator", "inbox", "nobody"])

@@ -1167,7 +1167,6 @@ export function reading({
   const facts = workerFacts({
     loops,
     sessionsDir,
-    leaseRoot: env.RISA_LEASE_ROOT || join(loops, ".lease"),
     env,
     live: (session, pid) => live.get(pid) === session,
     records,

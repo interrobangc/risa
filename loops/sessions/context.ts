@@ -1339,7 +1339,7 @@ export function swapNotice(
     const of = (key: string | null) =>
       accounts.find((a) => accountKey(a.dir, env) === key)?.name ?? key ?? "Claude Code's default folder";
     const at = lane ? String(session.accountAt ?? "") : (readAccountState(accountStatePath(env))?.at ?? "");
-    const topic = session.topic || topicOfName(name, session.kind) || name;
+    const topic = session.topic || topicOfName(name, "prd") || topicOfName(name, "plan") || name;
     // A hand-opened planner (no managed record) is never ended with no replacement. A
     // planner's line is made only when it is told (storeTopic runs a child node).
     if (session.kind === "plan") {

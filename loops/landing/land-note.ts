@@ -1,11 +1,15 @@
-// What landing tells the line it queues in (RISA-4798): who may ask for a hot place, and the words
-// of the coordinator's note when an entry overstays or drops out. Alone here, importing
+// What landing tells the line it queues in (RISA-4798): what an entry may be, who may ask for a hot
+// place, and the words of the coordinator's note when an entry overstays or drops out. Alone here, importing
 // only queueing's door, since the hub's operations (loops/store/hub-ops.ts) load both on every call.
 import { holderName } from "../queueing/door.ts";
 import type { LineNote } from "../queueing/door.ts";
 
 /** Who may send an entry to the front. */
 export const HOT_BY = ["user", "coordinator"];
+/** What an entry may be; the first when it doesn't say. */
+export const LINE_KINDS = ["land", "ship"];
+/** What the line is told of its entries, wherever it is kept. */
+export const LINE_RULES = { hotBy: HOT_BY, kinds: LINE_KINDS };
 
 const REASON: Record<string, string> = {
   kept:

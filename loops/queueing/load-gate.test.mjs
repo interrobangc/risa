@@ -84,14 +84,11 @@ describe("readLoadGate and the words", () => {
     expect(sayGate(loadGate({ load: 3.25, cores: 10 }))).toBe(
       "load gate: 5-minute load 3.25 against 20 (twice 10 cores): not busy",
     );
-    expect(sayGate(loadGate({ load: 31, cores: 10, env: { RISA_LOAD_BUSY: "30" } }), {})).toBe(
-      "load gate: 5-minute load 31 over 30 (RISA_LOAD_BUSY): BUSY, checks wait up to 600s, slice starts don't wait",
+    const busy = loadGate({ load: 31, cores: 10, env: { RISA_LOAD_BUSY: "30" } });
+    expect(sayGate(busy, "bakes wait")).toBe(
+      "load gate: 5-minute load 31 over 30 (RISA_LOAD_BUSY): BUSY, bakes wait",
     );
-    expect(
-      sayGate(loadGate({ load: 31, cores: 10, env: { RISA_LOAD_BUSY: "30" } }), {
-        RISA_SLICE_LOAD_WAIT: "60",
-      }),
-    ).toMatch(/slice starts up to 60s$/);
+    expect(sayGate(busy)).toMatch(/: BUSY$/);
     expect(sayGate(loadGate({ load: 1, cores: 2, env: { RISA_LOAD_GATE: "off" } }))).toMatch(/off/);
     expect(sayGate(loadGate({ load: null, cores: 2 }))).toMatch(/can't read the load; not busy/);
   });

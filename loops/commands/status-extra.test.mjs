@@ -58,6 +58,7 @@ import {
   stuckPart,
   targetOf,
   workersPart,
+  whoWaits,
 } from "./status-extra.ts";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -213,7 +214,7 @@ describe("statusParts", () => {
   // One run of the CLI shows the asks, and what it finds beside the sessions folder: a pending
   // request and a live lease holder.
   it("runs as a CLI from the two folders, with the requests and leases beside the sessions folder", () => {
-    const base = join(root, "cli");
+    const base = join(root, "cli", ".loops");
     const own = join(base, "sessions");
     const lease = join(base, ".lease", "check", "1");
     for (const d of [own, lease]) mkdirSync(d, { recursive: true });
@@ -695,6 +696,17 @@ describe("the workers part", () => {
     expect(prdCommands(table, new Map([[100, "prd-topic"]]))).toEqual([
       { session: "prd-topic", pid: 102, args: "check --quick x", ageSeconds: 60 },
     ]);
+  });
+});
+
+describe("the load gate's line", () => {
+  it("names what waits while it is busy, a slice's start only when it is set to", () => {
+    const gate = { setting: false, light: 20 };
+    expect(whoWaits(gate)).toBe(
+      "full checks wait (quick checks and slices above 20) up to 600s, slice starts don't wait",
+    );
+    const set = { RISA_LOAD_WAIT: "300", RISA_SLICE_LOAD_WAIT: "60" };
+    expect(whoWaits({ ...gate, setting: true }, set)).toBe("checks wait up to 300s, slice starts up to 60s");
   });
 });
 

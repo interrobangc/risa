@@ -1,6 +1,6 @@
 // lease.sh's short, load-free and browser slots, and what a take costs.
 // The set-up they share, and its throwaway lease root: test-support/lease-fixture.ts.
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runGroup, spawnGroup } from "./test-support/test-temp.mjs";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -320,6 +320,31 @@ describe("browser leases and the old path", SLOW, () => {
     cli(["release", "browser", "--pid", pid], extra);
   });
 
+  // The last place beside an old-path holder is counted and claimed under one mutex, .take.
+  it("gives the last place beside an old-path holder to one of two takes at once", async () => {
+    const [old, own] = [join(root, "old-race"), join(root, "own-race")];
+    const extra = { RISA_BROWSER_OLD_LEASES: old, RISA_BROWSER_LEASES: own, RISA_BROWSER_SLOTS: "2" };
+    mkdirSync(join(old, "1"), { recursive: true });
+    writeFileSync(
+      join(old, "1", "name"),
+      `kind=browser\nworktree=other-prd\ncheck=old\npid=${process.pid}\n`,
+    );
+    const mutex = join(own, ".take");
+    mkdirSync(mutex, { recursive: true });
+    const both = ["a", "b"].map((l) => start(["hold", "browser", "--label", l], extra));
+    const marks = () => (existsSync(join(own, ".waiting")) ? readdirSync(join(own, ".waiting")).length : 0);
+    await until(() => marks() === 2);
+    await sleep(POLLS);
+    expect(both.map(holdLine)).toEqual([null, null]); // another has the mutex
+    rmSync(mutex, { recursive: true });
+    await until(() => both.some(holdLine) && both.some((p) => p.err.includes("waiting")));
+    await sleep(POLLS);
+    expect(both.filter(holdLine)).toHaveLength(1);
+    expect(readdirSync(own).filter((n) => /^\d+$/.test(n))).toHaveLength(1);
+    for (const p of both) p.child.kill("SIGTERM");
+    await Promise.all(both.map((p) => p.exit));
+  });
+
   it("keeps a holder whose program name differs from its process name (Linux's comm)", () => {
     const holder = spawnGroup("bash", ["-c", "exec -a lease-holder-prog sleep 30"]);
     children.push(holder);
@@ -384,35 +409,6 @@ describe("a take, a release and a poll start few processes (RISA-3575)", SLOW, (
     expect(existsSync(join(extra[ROOT_VAR], "check", "1"))).toBe(false);
     expect(started("ps").length).toBeLessThanOrEqual(1);
     expect(started("sysctl")).toEqual([]);
-  });
-
-  it("reads the cores once over a waiter's polls", async () => {
-    // One shared slot and one load-free (the load leaves cores free), both held: a check waits.
-    const extra = {
-      [ROOT_VAR]: join(root, "forks-wait", "leases"),
-      RISA_CHECK_SLOTS: "1",
-      RISA_CHECK_SLOTS_MAX: "2",
-      RISA_CHECK_SHORT_SLOTS: "0",
-      RISA_LEASE_LOAD: "0.5",
-    };
-    const one = await hold("check", "one", { ...extra, RISA_LEASE_CORES: "8" });
-    const two = await hold("check", "two", { ...extra, RISA_LEASE_CORES: "8" });
-    expect([one.n, two.n]).toEqual([1, 2]);
-    rmSync(log, { force: true });
-    // The waiter polls until five sleeps have started, not for a fixed --wait: under
-    // load a round slows and a 2 s wait saw one poll (RISA-3961, slice 245).
-    const w = start(["take", "check", "--wait", "600", "--pid", String(process.pid)], shimmed(extra));
-    await until(
-      () => started("sleep").length >= 5,
-      20_000,
-      () => readFileSync(log, "utf8") + w.err,
-    );
-    w.child.kill("SIGTERM");
-    await w.exit;
-    expect(holdLine(w)).toBeNull();
-    expect(started("sysctl").filter((l) => l === "sysctl -n hw.ncpu")).toHaveLength(1);
-    for (const h of [one, two]) h.child.stdin.end();
-    await Promise.all([one.exit, two.exit]);
   });
 });
 

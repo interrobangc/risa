@@ -7,16 +7,17 @@
 //       settings_tab, settings_background, drops, attended (yes or empty), hands_off,
 //       model_<provider>, tools_<provider> (used without asking) and only_<provider> (the only ones
 //       it has; no line: every tool).
-//     With --name, the kind is KIND, else the name's, and four lines go first: name_topic, name_n (what
-//     the name says), role_kind (the kind ROLE goes with; empty: no such role) and table (the entry
-//     read). Exit 3 when there is no kind a session is named for.
+//     With --name, the kind is KIND, else the name's, and four lines go first: name_topic (the topic
+//     it works on; none for a side job's or a labelled backlog session's), name_n (a slice's number),
+//     role_kind (the kind ROLE goes with; empty: no such role) and table (the entry read). Exit 3
+//     when there is no kind a session is named for.
 //   The facts: --flags '<JSON list>', --asked <model>, --configured <model>, --recorded
 //     <provider>:<model>, --own <provider>[:<model>] (the machine's entry), --only <tools>, --keep
 //     <drops> (the project's), --by <starter>.
 //     Exit 2 on a bad argument or a role the table lacks.
 import { isMain } from "../shared/is-main.mjs";
 import type { AgentCli } from "../config/machine.ts";
-import { describe, isRole, readName, roleOfSession } from "./describe.ts";
+import { describe, isRole, readName, roleOfSession, topicWorkedOn } from "./describe.ts";
 import type { Occasion, RoleFacts } from "./describe.ts";
 import { ROLES } from "./table.ts";
 import type { Role } from "./table.ts";
@@ -61,7 +62,7 @@ export function roleLines(args: readonly string[]): string[] {
     const kind = opts.kind || parts?.kind;
     if (!kind || entryOf(kind)?.kind !== kind || !entryOf(kind)?.names) throw new NoKind(kind ?? "");
     role = roleOfSession(kind, opts.role);
-    lines.push(["name_topic", parts?.topic], ["name_n", parts?.n]);
+    lines.push(["name_topic", topicWorkedOn(opts.name)], ["name_n", parts?.n]);
     lines.push(["role_kind", kindOfRole(opts.role)], ["table", role]);
   }
   const [recorded, own] = [modelOf(opts.recorded), modelOf(opts.own)];
