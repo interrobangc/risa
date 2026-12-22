@@ -1,13 +1,11 @@
-// The Codex adapter: one detached driver process (codex-driver.ts) a session, holding its `codex
+// The Codex adapter: one detached driver process (../codex/driver.ts) a session, holding its `codex
 // app-server` and thread. Launch writes the driver's spec file (the only copy) and waits for the
 // driver's state file to name the thread; the record's pid is the driver's, its sessionId the
 // thread's. Send gives a live driver a text (a steer, or a turn on an idle thread). Stop asks the
 // driver on its control socket (interrupt the turn, then exit), and signals its process tree only
 // past a grace or with no socket. Resume replaces a dead driver with one from the same spec,
-// resuming the record's thread. There is nothing to attach to.
-//
-// The driver and its helpers are still in loops/sessions/, until they move here (RISA-4804, Part
-// 3): this file alone may import them.
+// resuming the record's thread. There is nothing to attach to. What the driver tells and is told
+// goes through its companion (../codex/companion.ts), a command the caller names.
 import { spawn, spawnSync } from "node:child_process";
 import {
   closeSync,
@@ -21,7 +19,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { CODEX } from "../../config/host.ts";
 import { loginRefusal } from "../../config/login.ts";
 import type { CodexEffort } from "../../config/machine.ts";
@@ -32,14 +30,21 @@ import {
   launchFiles,
   readDriverState,
   type DriverSpec,
-} from "../../sessions/codex-driver-files.ts";
-import { codexHooks } from "../../sessions/codex-hooks.ts";
+} from "../codex/files.ts";
+import { codexHooks } from "../codex/hooks.ts";
 import { processOf, sleep, startOf, terminateTree, waitDeadline } from "../../shared/processes.ts";
 import { Refusal } from "../adapter.ts";
 import type { Adapter, Launched, RunnerRecord } from "../adapter.ts";
 
-/** What the caller still builds for a Codex launch (`Launch.built`): its hooks' commands, and the variables a replacement driver has to be given again. */
-export type CodexBuilt = { hook: string; stop: string[]; kept: Record<string, string> };
+/** What the caller still builds for a Codex launch (`Launch.built`): its hooks' commands, its driver's companion, and the variables a replacement driver has to be given again. */
+export type CodexBuilt = {
+  hook: string;
+  /** The shell script the hooks run HOOK through. */
+  link: string;
+  stop: string[];
+  companion?: string[];
+  kept: Record<string, string>;
+};
 
 /** The first line of OUT that says something. */
 const firstLine = (out: string): string =>
@@ -117,8 +122,10 @@ export function worktreeGitdir(cwd: string): string | null {
   }
 }
 
-/** The driver script a Codex session runs (`node codex-driver.ts <spec file>`). */
-const DRIVER = fileURLToPath(new URL("../../sessions/codex-driver.ts", import.meta.url));
+/** The driver script a Codex session runs (`node driver.ts <spec file>`). */
+const DRIVER = fileURLToPath(new URL("../codex/driver.ts", import.meta.url));
+/** The module that talks to a driver on its socket. */
+const CONTROL = new URL("../codex/control.ts", import.meta.url).href;
 
 /** How long a stop waits for the driver's answer and then its exit before signalling its tree. */
 const STOP_ANSWER_MS = 20_000;
@@ -147,7 +154,7 @@ function askDriver(
   req: { op: "input"; text: string } | { op: "stop" },
   ms: number,
 ): { error: string | null } {
-  const code = `import(${JSON.stringify(pathToFileURL(DRIVER).href)})
+  const code = `import(${JSON.stringify(CONTROL)})
   .then((m) => m.driverRequest(${JSON.stringify(socket)}, ${JSON.stringify(req)}, ${ms}))
   .then((r) => { if (!r?.ok) { console.error(r?.error ?? "the driver refused the ${req.op}"); process.exit(1); } },
     (e) => { console.error(e?.message ?? String(e)); process.exit(1); });`;
@@ -238,7 +245,7 @@ function startDriver(
   }
 }
 
-/** Codex sessions: one detached driver a session (codex-driver.ts), no daemon. */
+/** Codex sessions: one detached driver a session (../codex/driver.ts), no daemon. */
 export const adapter: Adapter = {
   id: CODEX,
   can: {
@@ -256,7 +263,7 @@ export const adapter: Adapter = {
    */
   launch(launch) {
     const { name, launchId, cwd, env, prompt = "", model, effort, turnLine = "" } = launch;
-    const { hook, stop, kept } = launch.built as CodexBuilt;
+    const { hook, link, stop, companion, kept } = launch.built as CodexBuilt;
     // Codex protects a worktree's own gitdir unless it is named, and refuses a missing root (RISA-4381).
     const gitdir = worktreeGitdir(cwd);
     const writable = [...(launch.writable ?? []), ...(gitdir ? [gitdir] : [])];
@@ -269,8 +276,9 @@ export const adapter: Adapter = {
       model,
       effort: effort as CodexEffort | undefined,
       prompt: `${codexPreface(turnLine)}\n\n${prompt}`,
-      hookArgs: codexHooks({ hook, stop }).args,
+      hookArgs: codexHooks({ hook, link, stop }).args,
       writable,
+      companion,
       ...files,
     };
     mkdirSync(dirname(spec.log), { recursive: true });
@@ -295,7 +303,8 @@ export const adapter: Adapter = {
   /**
    * A new driver in place of a dead one: the spec rewritten with only the thread to resume (the
    * record's sessionId) and the prompt changed, its env (RISA_SESSION_ID the record's launchId)
-   * kept, started as `launch` does, the log appended to. Whether the old one is dead is the
+   * kept, and the companion the caller names (a spec an older release wrote has none), started as
+   * `launch` does, the log appended to. Whether the old one is dead is the
    * caller's to know (its pid and start), as a dead driver's pid may be another process's by now.
    */
   resume(record, prompt, name = String(record.sessionId)) {
@@ -310,7 +319,12 @@ export const adapter: Adapter = {
     // The login of the Codex home the driver runs on, the spec's (RISA-4269).
     const out = loginRefusal(CODEX, { env });
     if (out) throw new Refusal(out);
-    const next: DriverSpec = { ...spec, threadId: record.sessionId, prompt };
+    const next: DriverSpec = {
+      ...spec,
+      threadId: record.sessionId,
+      prompt,
+      companion: record.companion ?? spec.companion,
+    };
     return startDriver(name, next, record.specFile as string, env);
   },
   /**
@@ -354,10 +368,16 @@ export const adapter: Adapter = {
     if (!running(pid)) gone();
     return { ok: true, said: fell };
   },
-  /** By the driver's pid alone (no daemon): live while it runs, a zombie gone (RISA-4091). */
+  /**
+   * By the driver's pid alone (no daemon): live while it runs, a zombie gone (RISA-4091). With the
+   * record's `specFile`, whether its companion is gone too, by the driver's own state.
+   */
   state(record) {
-    if (!record?.pid) return { state: "gone" };
-    return processOf(record.pid) === null ? { state: "gone" } : { state: "live", pid: record.pid };
+    if (!record?.pid || processOf(record.pid) === null) return { state: "gone" };
+    const live = { state: "live" as const, pid: record.pid };
+    if (!record.specFile) return live;
+    const driver = readDriverState(specOf(record).state);
+    return driver?.pid === record.pid && driver.companion === "gone" ? { ...live, companion: "gone" } : live;
   },
   /** Nothing to remove: no list of its own keeps an ended one. */
   remove() {
@@ -379,6 +399,7 @@ export const adapter: Adapter = {
     sandbox,
     lastMessage,
     hook,
+    hookLink,
     homeFolders = [],
     writable = [],
   }) {
@@ -409,7 +430,7 @@ export const adapter: Adapter = {
       lastMessage,
       ...writes,
       ...effortArgs(effort as CodexEffort | undefined),
-      ...codexHooks({ hook }).args,
+      ...codexHooks({ hook, link: hookLink }).args,
       `${codexPreface(turnLine)}\n\n${prompt}`,
     ];
   },

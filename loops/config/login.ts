@@ -17,8 +17,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { statSync } from "node:fs";
 import { join } from "node:path";
-import { codexHome } from "../cost/codex-log.ts";
-import { CODEX, accountKey, claudeBin, claudeEnvPrefix, claudeState, shWord } from "./host.ts";
+import { CODEX, accountKey, claudeBin, claudeEnvPrefix, claudeState, codexHome, shWord } from "./host.ts";
 
 /** How long a login answer holds while its `.claude.json` doesn't change. */
 export const LOGIN_TTL_MS = 5 * 60_000;

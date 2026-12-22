@@ -3,7 +3,7 @@
 // background session (`claude --bg`), owned by Claude Code's daemon, with no
 // terminal tab. This file is the policy (settings, records, refusals); a program's adapter
 // (loops/providers/) runs claude's background commands (`--bg`, `agents --json`, `stop`,
-// `attach`) and a Codex session's driver (codex-driver.ts), and reads their output; every other file calls this
+// `attach`) and a Codex session's driver (the Codex adapter's), and reads their output; every other file calls this
 // CLI or sessions.ts's daemonPid. The facts it relies on are the spike's
 // (`risa research show self-recovery-4-spike`, Claude Code 2.1.332):
 //
@@ -74,7 +74,7 @@
 //       inbox recorder (inbox-record.ts) on UserPromptSubmit, PostToolUse and Stop.
 //   node headless.ts launch <name> <kind> --display <d> --cli codex -- --model <m> "<prompt>"
 //       a Codex session (offload-codex-app-server-1): makes the launchId and writes the
-//       driver's spec (codex-driver.ts DriverSpec) to <sessions dir>/.headless/<name>.codex.spec.json,
+//       driver's spec (its DriverSpec) to <sessions dir>/.headless/<name>.codex.spec.json,
 //       the only copy, kept for the session's life: the current folder, the session env
 //       settingsFor gives a Claude launch (RISA_SESSION_ID the launchId), the model, its role's effort, the prompt
 //       led by the Codex adapter's preface, the kind's context hook (a slice's slice-context.ts)
@@ -120,8 +120,7 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { toolCmd } from "../config/config.ts";
 import { ALL_HEADLESS_KINDS, accountsOf, loadMachineConfig } from "../config/machine.ts";
-import { LONG_RUN_TURN_LINE, agentFor, agentRoleOfKind, homeFolders } from "./agent-cli.ts";
-import { launchFiles } from "./codex-driver-files.ts";
+import { CONTEXT_LINK, LONG_RUN_TURN_LINE, agentFor, agentRoleOfKind, homeFolders } from "./agent-cli.ts";
 import {
   CLAUDE,
   CODEX,
@@ -150,7 +149,7 @@ import {
   readRecord,
   writeRecord,
 } from "./sessions.ts";
-import { Refusal, adapterFor } from "../providers/door.ts";
+import { Refusal, adapterFor, launchFiles } from "../providers/door.ts";
 import type { RunnerRecord, Stopped } from "../providers/door.ts";
 import { processOf, terminateTree } from "../shared/processes.ts";
 
@@ -382,6 +381,9 @@ function refuseLoggedOut(cli: string, dir?: string | null) {
   if (why) throw new Refusal(why);
 }
 
+/** The command of a Codex session's companion, which its driver runs (codex-companion.ts). */
+const COMPANION = [process.execPath, fileURLToPath(new URL("./codex-companion.ts", import.meta.url))];
+
 /** A fresh headless Codex session: its driver's spec, the driver started, its thread's id and the record's fields. */
 function launchCodex(name: string, kind: string, rest: string[]) {
   const { model, prompt } = codexArgs(rest);
@@ -420,7 +422,9 @@ function launchCodex(name: string, kind: string, rest: string[]) {
     writable: [...homeFolders(env), ...(main ? [join(main, ".loops"), join(main, ".git")] : [])],
     built: {
       hook: own.RISA_CONTEXT_HOOK as string,
+      link: CONTEXT_LINK,
       stop,
+      companion: COMPANION,
       // The session env, and the Codex home it runs under: a replacement driver has only the spec.
       kept: { ...own, ...(process.env.CODEX_HOME ? { CODEX_HOME: process.env.CODEX_HOME } : {}) },
     },
@@ -461,7 +465,7 @@ function resume(name: string, rest: string[]) {
     // kept spec. An unknown state starts nothing: a second driver on the thread is worse.
     const now = liveState(record);
     if (now.state === "unknown") throw new Refusal(`${name}: can't tell whether it is live: ${now.cause}`);
-    const withSpec = { ...record, specFile: codexSpecFile(defaultDir(), name) };
+    const withSpec = { ...record, specFile: codexSpecFile(defaultDir(), name), companion: COMPANION };
     if (now.state === "live") {
       adapterFor(record).send(withSpec, rest[0] as string, name);
       // Input only: no reopen, and the command it runs is the record's (session.sh writes these first).

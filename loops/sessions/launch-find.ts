@@ -4,9 +4,15 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { CLAUDE, CODEX, defaultHome } from "../config/host.ts";
-import { type AgentRow, adapterFor, recordFields } from "../providers/door.ts";
+import {
+  type AgentRow,
+  type DriverSpec,
+  type DriverState,
+  adapterFor,
+  launchFiles,
+  recordFields,
+} from "../providers/door.ts";
 import { processOf, processTable } from "../shared/processes.ts";
-import { type DriverSpec, type DriverState, launchFiles } from "./codex-driver-files.ts";
 import { accountDirs, headlessSettingsFile, stopDirs } from "./headless.ts";
 import { claudeName, liveScan } from "./sessions.ts";
 

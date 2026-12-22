@@ -28,6 +28,9 @@ export { AGENT_ROLES };
 /** The hook script a one-shot run's hooks run: the context watch, its kill guard and heartbeat. */
 export const DEFAULT_HOOK = join(dirname(fileURLToPath(import.meta.url)), "context.ts");
 
+/** The shell script a Codex run's hooks run through (context-link.sh), as Claude's settings name it. */
+export const CONTEXT_LINK = fileURLToPath(new URL("./context-link.sh", import.meta.url));
+
 /** The CLI, model and Codex reasoning effort ROLE runs on: Claude, with neither, when MACHINE names none. */
 export function agentFor(
   role: string,
@@ -60,7 +63,7 @@ export function headlessHere(machine: Machine | null | undefined): string[] {
 export const ONE_SHOT_TURN_LINE =
   "- Your run ends with your turn: put a question for your orchestrator with `risa message` and go on, never by ending your turn.";
 
-/** The long-run line: a session's driver (codex-driver.ts) wakes its idle thread on new mail or its timer. */
+/** The long-run line: a session's driver wakes its idle thread on new mail (codex-companion.ts) or its timer. */
 export const LONG_RUN_TURN_LINE =
   "- Ending your turn is how you wait: your session sleeps until a message arrives for you (read it with `risa messages`) or a timer wakes you to carry on. Put a question for your orchestrator with `risa message`, go on with what doesn't need its answer, and end your turn when you have nothing left to do but wait.";
 
