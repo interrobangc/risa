@@ -1,6 +1,6 @@
 # The rules several prompts share
 
-Each rule stands between its two fragment marks, and a prompt prints it by name. The marks are explained at the top of `prompt-text.ts`; who prints which rule, and why it exists, is in `shared.sh`. The lines between the rules, like these, are never printed.
+Each rule stands between its two fragment marks, and a prompt prints it by name. The marks are explained at the top of `prompt-text.ts`; who prints which rule, and why it exists, is at the top of `compose.ts`. The lines between the rules, like these, are never printed.
 
 ## Your mail
 
@@ -47,7 +47,7 @@ Clean, it ends this session: say nothing after it. Otherwise ask the user about 
 ## Waits and questions
 
 {{fragment one-wait}}
-- **One wait, never a poll:** while a question of yours is out, a job of yours runs or a message may come, keep one `{{prd}} wait any` running {{^codex}}in the background (`run_in_background`){{/codex}}{{#codex}}in the foreground, with `--timeout 600`{{/codex}}. It ends on the first answer, message or job end, and tells what came while none ran too: act on all it prints, then start it again. No wait per question or job, no `sleep` (but the one `risa:asking` names), no loop of status calls; a turn woken by nothing new starts it again and ends.
+- **One wait, never a poll:** while a question of yours is out, a job of yours runs or a message may come, keep one `{{prd}} wait any` running {{^no-agent-tool}}in the background (`run_in_background`){{/no-agent-tool}}{{#no-agent-tool}}in the foreground, with `--timeout 600`{{/no-agent-tool}}. It ends on the first answer, message or job end, and tells what came while none ran too: act on all it prints, then start it again. No wait per question or job, no `sleep` (but the one `risa:asking` names), no loop of status calls; a turn woken by nothing new starts it again and ends.
 {{/fragment}}
 
 {{fragment start-reading}}

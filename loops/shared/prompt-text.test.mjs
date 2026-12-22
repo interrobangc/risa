@@ -95,10 +95,12 @@ describe("the faults a script never sees apart (the five it does are below)", ()
 describe("from a prompt's script", () => {
   /** @type {string} */ let root;
   /** @type {string} */ let prompts;
+  /** @type {string} */ let shared;
   beforeAll(() => {
     root = tempDir("prompt-text-");
     makeRepo(root);
     prompts = join(root, "loops/prompts");
+    shared = join(root, "loops/roles/words/shared.md");
   });
   afterAll(() => removeTemp(root));
 
@@ -119,8 +121,8 @@ describe("from a prompt's script", () => {
       "{{prd}}: {{order}}|{{^late}}on time{{/late}}{{#late}}late{{/late}}\n{{rows}}\n",
     );
     writeFileSync(
-      join(prompts, "shared.md"),
-      `${readFileSync(join(prompts, "shared.md"), "utf8")}\n{{fragment loaf}}\n- {{loaf}}{{#late}} (late){{/late}}\n{{/fragment}}\n`,
+      shared,
+      `${readFileSync(shared, "utf8")}\n{{fragment loaf}}\n- {{loaf}}{{#late}} (late){{/late}}\n{{/fragment}}\n`,
     );
     const order = 'a=b {{x}} {{#late}} $HOME $& $1 `\\`\n\n  "it\'s" é';
     writeFileSync(join(root, "order"), order);
@@ -148,18 +150,18 @@ describe("from a prompt's script", () => {
       "{{fragment egg}}{{> egg}}{{/fragment}}",
       "shared.md:1: the shared rule egg includes itself (egg > egg)",
     ],
-  ])("%s: exit 1, the file and the name on stderr, nothing on stdout", (_, text, shared, fault) => {
-    const real = readFileSync(join(prompts, "shared.md"), "utf8");
+  ])("%s: exit 1, the file and the name on stderr, nothing on stdout", (_, text, added, fault) => {
+    const real = readFileSync(shared, "utf8");
     writeFileSync(join(prompts, "made.md"), text);
-    writeFileSync(join(prompts, "shared.md"), `${shared}${real}`);
+    writeFileSync(shared, `${added}${real}`);
     try {
       expect(bash("print_prompt made; echo went on")).toEqual({
         code: 1,
         out: "",
-        err: `prompt: loops/prompts/${fault}\n`,
+        err: `prompt: loops/${fault.startsWith("shared.md") ? "roles/words" : "prompts"}/${fault}\n`,
       });
     } finally {
-      writeFileSync(join(prompts, "shared.md"), real);
+      writeFileSync(shared, real);
     }
   });
 });
@@ -174,8 +176,8 @@ describe("a faulty shared rule makes prompt.sh print nothing and exit 1, though 
 
   /** SCRIPT in a kind's place, run by the real prompt.sh with its exit trap. */
   const run = (/** @type {string} */ script) => {
-    writeFileSync(join(root, "loops/prompts/tidy.sh"), script);
-    const r = runGroup("bash", [join(root, "loops/prompt.sh"), "tidy"], {
+    writeFileSync(join(root, "loops/prompts/plan.sh"), script);
+    const r = runGroup("bash", [join(root, "loops/prompt.sh"), "plan", "T"], {
       cwd: root,
       encoding: "utf8",
       env: { ...process.env, RISA_CONFIG: "", RISA_MACHINE_CONFIG: "" },
@@ -203,7 +205,7 @@ describe("a faulty shared rule makes prompt.sh print nothing and exit 1, though 
     expect(run(script)).toEqual({
       code: 1,
       out: "",
-      err: "prompt: loops/prompts/shared.md:1: no shared rule is called cake\n",
+      err: "prompt: loops/roles/words/shared.md:1: no shared rule is called cake\n",
     });
   });
 
@@ -219,16 +221,18 @@ describe("a faulty shared rule makes prompt.sh print nothing and exit 1, though 
 });
 
 describe("the real prompts", () => {
-  const dir = join(import.meta.dirname, "../prompts");
+  const dir = join(import.meta.dirname, "..");
   const read = (/** @type {string} */ path) => readFileSync(join(dir, path), "utf8");
-  const files = readdirSync(dir);
+  const files = ["prompts", "roles/words", "roles/kinds"].flatMap((d) =>
+    readdirSync(join(dir, d)).map((f) => `${d}/${f}`),
+  );
   const marks = files
     // commit-tail.md: slice-brief.ts's own parts, no prompt's script.
-    .filter((f) => f.endsWith(".md") && f !== "commit-tail.md")
+    .filter((f) => f.endsWith(".md") && f !== "prompts/commit-tail.md")
     .flatMap((f) => marksOf({ file: f, text: read(f) }).map((m) => ({ ...m, file: f })));
 
   it("every section is switched by its literal name in a script", () => {
-    const scripts = [...files.filter((f) => f.endsWith(".sh")), "../prompt.sh"]
+    const scripts = [...files.filter((f) => f.endsWith(".sh")), "prompt.sh"]
       .map((f) => read(f).replace(/^\s*#.*$/gm, ""))
       .join("\n");
     const switched = new Set(
@@ -238,6 +242,9 @@ describe("the real prompts", () => {
         ),
       ].map((m) => m[1]),
     );
+    // The standing kinds' modules switch theirs through a Composer, or name them in a row's list.
+    const modules = [...files.filter((f) => f.endsWith(".ts")), "roles/compose.ts"].map(read).join("\n");
+    for (const [, name] of modules.matchAll(/"([a-z0-9-]+)"/g)) switched.add(name);
     expect(switched).toContain("bye");
     const unswitched = marks.filter((m) => /section|opposite/.test(m.kind) && !switched.has(m.name));
     expect(unswitched.map((m) => `${m.file}:${m.line} ${m.name}`)).toEqual([]);

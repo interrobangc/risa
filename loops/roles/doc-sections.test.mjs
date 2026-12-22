@@ -8,6 +8,7 @@ import { LAST_HEADINGS, lastHeading } from "../checks/docs-headings.ts";
 
 const docs = new URL("../docs/", import.meta.url);
 const prompts = new URL("../prompts/", import.meta.url);
+const words = new URL("./words/", import.meta.url);
 
 it("pins every generic doc", () => {
   const files = readdirSync(docs)
@@ -45,10 +46,11 @@ const refs = [
   ...refsIn(docs).map((r) => ({ ...r, from: `loops/docs/${r.from}` })),
   ...refsIn(new URL("../../docs/", import.meta.url)).map((r) => ({ ...r, from: `docs/${r.from}` })),
   ...refsIn(prompts).map((r) => ({ ...r, from: `loops/prompts/${r.from}` })),
+  ...refsIn(words).map((r) => ({ ...r, from: `loops/roles/words/${r.from}` })),
 ];
 
 it("finds section references in the generic docs and the prompts", () => {
-  for (const prefix of ["loops/docs/", "loops/prompts/"])
+  for (const prefix of ["loops/docs/", "loops/prompts/", "loops/roles/words/"])
     expect(refs.filter((r) => r.from.startsWith(prefix)).length, prefix).toBeGreaterThan(0);
 });
 
@@ -142,6 +144,12 @@ const wholes = [
   ...wholeIn(
     prompts,
     "loops/prompts/",
+    () => true,
+    (name) => OWN_ROLE[/** @type {keyof typeof OWN_ROLE} */ (name)],
+  ),
+  ...wholeIn(
+    words,
+    "loops/roles/words/",
     () => true,
     (name) => OWN_ROLE[/** @type {keyof typeof OWN_ROLE} */ (name)],
   ),

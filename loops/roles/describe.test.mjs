@@ -117,9 +117,11 @@ describe("what else a role gets", () => {
       expect(soft < urgent && urgent <= (hard ?? Infinity), kind).toBe(true);
     }
     expect(gets("unknown").limits).toEqual(gets("plan").limits);
-    // A project sets the limits of the roles it may name, not of a slice, a side agent or a hotfix.
-    const fixed = namesOf("kinds").filter((k) => !gets(k).limitsSet);
-    expect(fixed.sort()).toEqual(["helper", "hotfix", "recovery", "side", "slice"]);
+    // Most to least, as each kind needs; no number is repeated here (RISA-4856).
+    for (const step of /** @type {const} */ (["soft", "urgent"])) {
+      const order = ["side", "plan", "prd", "backlog", "tender"].map((kind) => gets(kind).limits[step]);
+      expect(order, step).toEqual([...order].sort((a, b) => b - a));
+    }
   });
 
   it("counts the tender and the coordinator as roles of their own, but as the backlog's for the login", () => {

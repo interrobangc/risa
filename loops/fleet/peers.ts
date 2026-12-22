@@ -18,7 +18,7 @@
 //                               tabs), <store> `store` or `-`; warnings on stderr; exit 0
 //                               (2 on a usage error)
 //
-// The backlog prompt (prompts/backlog.md) renders its peer rule from these lines.
+// The backlog prompt (sessions/standing-prompt.ts) renders its peer rule from peersOf.
 //
 // fleetOf (fleet.ts re-exports it, and documents it) is here too, so backlog unblock
 // reads the fleet without loading fleet.ts, whose brief reaches a .ts module a project's

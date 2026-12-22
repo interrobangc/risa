@@ -9,8 +9,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
 import { renderPrompts, renderSections } from "./prompt-render.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
-import { scaledWait } from "../test-support/test-limits.mjs";
+import { removeTemp, tempDir } from "./test-temp.mjs";
+import { scaledWait } from "./test-limits.mjs";
 
 const IDENT = {
   GIT_AUTHOR_NAME: "T",

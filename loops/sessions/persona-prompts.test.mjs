@@ -1,5 +1,5 @@
-// The flavor line at the end of the prompts the user talks to (prompt.sh's exit
-// path, ./persona-line.ts; RISA-914, RISA-1688): backlog (its drawn admiral),
+// The flavor line at the end of the prompts the user talks to (gathered by
+// ./standing-prompt.ts; RISA-914, RISA-1688): backlog (its drawn admiral),
 // inbox, and a hotfix the user started, each for its session's name; none for
 // orchestrator, plan, recover, an agent-started hotfix, slice and tidy, under the
 // `none` flavor, or on a failed render. On a throwaway sample

@@ -33,7 +33,7 @@ const digestsOn = (opts: HubOpts): Map<string, any> =>
 /** Who gives the command: the calling session, as `risa report` names it. */
 const callerOf = (env: NodeJS.ProcessEnv) => env.RISA_SESSION_NAME || env.RISA_SESSION || BY_HAND;
 
-/** The coordinator's rule for a pause (loops/prompts/coordinator.md _The dispatcher's pause_). */
+/** The coordinator's rule for a pause (loops/roles/words/coordinator.md _The dispatcher's pause_). */
 const COORDINATOR_RULE =
   "never pause or stop the dispatcher on your own reading, only on the user's word given after its last resume, quoted with its date in the `--pause` why";
 
@@ -232,7 +232,7 @@ export function pauseCommand({
     const lacks = coordinatorPauseLacks(pause ?? "", p ? lastResume(p.log) : null);
     if (lacks)
       return refuse(
-        `Dispatcher not paused${forWhom}: the coordinator's why ${lacks}. Its rule (loops/prompts/coordinator.md): ${COORDINATOR_RULE}.`,
+        `Dispatcher not paused${forWhom}: the coordinator's why ${lacks}. Its rule (loops/roles/words/coordinator.md): ${COORDINATOR_RULE}.`,
       );
   }
 

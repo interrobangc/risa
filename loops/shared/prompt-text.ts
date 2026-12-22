@@ -1,5 +1,6 @@
-// The words of a prompt: one Markdown file per prompt (loops/prompts/<name>.md), the rules
-// several prompts share in shared.md, and the few marks code fills in (RISA-2659). This
+// The words of a prompt: one Markdown file per prompt (loops/roles/words/<kind>.md; the topic kinds'
+// in loops/prompts/ until RISA-4803 moves them), the rules several prompts share in shared.md, and
+// the few marks code fills in (RISA-2659). This
 // header is where the marks are documented; there are five, all in double braces:
 //
 //   {{name}}                  a value. Lowercase words joined by `_`. It goes in as it is and
@@ -17,8 +18,9 @@
 // line becomes the rule's text; the rule's last newline is not part of it.
 //
 // There are no loops and no expressions: a list is a one-row shared rule, filled once a row.
-// What a prompt says is here; which values and sections it gets is the bash beside it
-// (prompts/<kind>.sh), through shared.sh's fill, switch, section, print_prompt and fragment:
+// What a prompt says is there; which values and sections it gets is roles/compose.ts's and its kind's
+// module, or for a topic kind the bash beside it (prompts/<kind>.sh), through shared.sh's fill,
+// switch, section, print_prompt and fragment:
 //
 //   prompt-text.ts prompt|fragment <name> [<name that is on> …]   the values on standard input,
 //     NAME=VALUE each ended by a zero byte, the last of a name winning. Prints the text, or one
@@ -223,14 +225,16 @@ export function wordsAt(at: string | URL): Source {
   }
 }
 
-/** loops/prompts/<name>.md: the command's prompts. */
+/** loops/prompts/<name>.md: the topic kinds' prompts, until they are composed in TypeScript (RISA-4803). */
 const source = (name: string): Source => wordsAt(new URL(`../prompts/${name}.md`, import.meta.url));
+/** The rules every prompt shares, which agent roles has. */
+const SHARED = new URL("../roles/words/shared.md", import.meta.url);
 
 /**
  * TEXT to standard output, whole or a fault. Never process.stdout.write: into a file with no
  * room left it drops the rest and says nothing, and the prompt would end there (RISA-3563).
  */
-function print(text: string): void {
+export function printWhole(text: string): void {
   try {
     writeFileSync(1, text);
   } catch (e) {
@@ -242,8 +246,8 @@ function main([what, name, ...on]: string[]): void {
   if ((what !== "prompt" && what !== "fragment") || !name)
     throw new PromptTextError("usage: prompt-text.ts prompt|fragment <name> [<name that is on> …]");
   const filling = { values: valuesOf(readFileSync(0, "utf8")), on: new Set(on) };
-  const shared = source("shared");
-  print(
+  const shared = wordsAt(SHARED);
+  printWhole(
     what === "prompt"
       ? promptText(source(name), shared, filling)
       : `${fragmentText(name, shared, filling)}\n`,

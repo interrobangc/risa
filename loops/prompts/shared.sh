@@ -1,6 +1,8 @@
 # shellcheck shell=bash
-# prompts/shared.sh: the helpers and values several prompts share, sourced by
-# prompt.sh for every kind. The rules they print are in prompts/shared.md.
+# prompts/shared.sh: the helpers and values the topic kinds' prompts share, sourced by
+# prompt.sh for each, until they are composed in TypeScript as the standing roles' are (RISA-4803).
+# The rules they print are in roles/words/shared.md; who prints which, and why each exists, is at
+# the top of roles/compose.ts.
 #
 # The names every prompt prints come from the project config (risa.json), so no
 # prompt names a project's files or commands itself: what the tool's own commands
@@ -9,7 +11,7 @@
 # the trunk, the branch prefixes, backlog_id_prefix and project_name.
 #
 # The words are Markdown: each prompt's in prompts/<name>.md beside its script, the shared
-# rules' in prompts/shared.md, filled by shared/prompt-text.ts, whose header documents the marks
+# rules' in roles/words/shared.md, filled by shared/prompt-text.ts, whose header documents the marks
 # (RISA-2659). A script works out what its prompt needs and says so through these, then
 # prints it; each changes this shell, so one called inside `$(…)` is lost to the script:
 #   fill NAME VALUE    gives {{NAME}} its value; a later fill of the same name wins
@@ -95,15 +97,6 @@ fill hotfix_prefix "$hotfix_prefix"
 role_doc() {
   echo "\`$prd_cmd doc $1\`"
 }
-# role_file ROLE → the project's file for a role's doc, the one a session edits: its
-# replacement, else its additions.
-role_file() {
-  config_get "roles.$1.replacement" 2>/dev/null || config_get "roles.$1.additions" 2>/dev/null ||
-    {
-      fill role "$1"
-      fragment role-file-fallback
-    }
-}
 # fix_topics_section → the section fix-topics-own, for a prompt whose markdown prints the fix
 # topics rule. A project whose backlog additions have a "## Fix topics" section (read as
 # doc.ts reads them) has its own, which replace the generic list, so the rule points
@@ -113,15 +106,6 @@ fix_topics_section() {
     section fix-topics-own
   fi
 }
-# in_main NAME → the tool's command NAME, run on the main checkout from anywhere
-# (the inbox agent works outside the repository): a pnpm script through -C, any
-# other command after a cd.
-in_main() {
-  local c
-  c=$(tool_command "$1")
-  if [[ $c == "pnpm "* ]]; then echo "pnpm -s -C $main ${c#pnpm }"; else echo "cd $main && $c"; fi
-}
-
 # prefs-read, the shared rule: how a prompt names the preferences (the user's standing orders): the
 # doc, or with inbox.planning on the command that prints them (the store may hold
 # them, loops/roles/prefs-home.ts). The tender, the coordinator, the hotfix and the
@@ -130,11 +114,6 @@ prefs_store=""
 [[ $(config_get inbox.planning 2>/dev/null || true) != true ]] || prefs_store=1
 prefs_source=prefs-doc
 [[ -z $prefs_store ]] || prefs_source=prefs-store
-# prefs_read_section → the section prefs-read prints: the one place that picks the command,
-# else the doc, else neither. A prompt whose markdown has {{> prefs-read}} calls it.
-prefs_read_section() {
-  if [[ -n $prefs_store ]]; then switch prefs-store; elif [[ -n $prefs_doc ]]; then switch prefs-doc; fi
-}
 # prefs_section → the sections of the bullet pointing the hotfix and the orchestrator at the
 # preferences (RISA-1679): prefs-line, and prefs-doc, or prefs-store when it names
 # `prefs show`; none with no preferences doc configured.
@@ -148,68 +127,11 @@ prefs_section() {
 skeptic_cli=$(node "$loops_lib_dir/sessions/agent-cli.ts" cli skeptic || true)
 [[ -z $skeptic_cli || $skeptic_cli == claude ]] || section skeptic-run
 # A session the launch runs on Codex (RISA_AGENT_CLI, set in the prompt env) reads the
-# codex section: no Agent tool, foreground waits, skeptics through `skeptic run`.
-[[ ${RISA_AGENT_CLI:-} != codex ]] || section codex
-# Why the rules of shared.md exist, and who prints them. skeptic goes into the builder's
-# prompt alone, which keeps its own copy of the asking steps; every other role's are the
-# asking skill's (RISA-4692). The skeptic's topic is the prompt's own second argument, else
-# <topic>.
+# no-agent-tool section: no Agent tool, foreground waits, skeptics through `skeptic run`.
+[[ ${RISA_AGENT_CLI:-} != codex ]] || section no-agent-tool
+# The skeptic's topic (the builder's prompt alone prints that rule) is the prompt's own second
+# argument, else <topic>.
 fill topic "${2:-<topic>}"
-# A headless session's EnterWorktree call can hang with no output (a 0-byte job log
-# for over an hour), and so can a bare cd (RISA-1830); the plan, slice and orchestrator
-# prompts, which name a worktree, forbid both (worktree).
-# A SendMessage to a project session can fail upstream (HTTP 409 "session is not
-# active" for one ListAgents shows live, RISA-1457): the text goes again through
-# prd message (message.ts), whose mailbox keeps it until that session reads it
-# (message-fallback: the orchestrator's, the coordinator's, the backlog's, the tender's and the
-# hotfix's prompts).
-# mail, the mail an addressed session gets (direct-messaging): the orchestrator's, the
-# hotfix's, the task's, the recovery's and the cleanup's briefs. The backlog, the
-# coordinator and a headless slice (sessions/slice-session.ts) word their own.
-# The other rules several prompts share:
-#   bye            a message of just "bye" (prd bye, sessions/bye.ts): the hand-over check, after
-#                  the role doc's own checks, which the script names in bye_checks and switches
-#                  with section bye (orchestrator, plan, hotfix, backlog, recover)
-#   bye-clean      what 'bye' does once clean (the researcher's, the task's, bye's)
-#   bye-report     the tender's and the coordinator's whole 'bye' line
-#   in-context     the agents doc is loaded already (backlog, hotfix, orchestrator, plan,
-#                  researcher, task)
-#   cd-there       work only in your worktree (hotfix, slice)
-#   inbox-project  one project's row in the inbox's list, filled per row (inbox)
-#   one-wait       the one background wait for answers, messages and jobs (sessions/wait-any.ts,
-#                  RISA-4702; every role that waits but the slice, the task and the tender)
-#   start-reading  the one command that prints a role's first reads (sessions/start-reading.ts,
-#                  RISA-4703; backlog, coordinator, hotfix, plan)
-#   asking-cue, filing-cue, sessions-cue, release-cue   when to open one of those skills, for the
-#                  roles that meet its moment (RISA-4692)
-#   skills         Risa's skills and when to open each (loops/plugin, RISA-4683): the steps of a
-#                  check, a landing and a hand-off live there, not here (hotfix, orchestrator, slice)
-#   to-slice       how a fix request reaches a slice's agent: a subagent has no mailbox, a
-#                  headless slice has (orchestrator)
-#   continue-wait  a --continue prompt takes a slice slot first and waits for one while the
-#                  machine's are full (RISA-2912; orchestrator)
-#   start-resumed  how an orchestrator that took over starts, run-through or attended
-# report and temp-files: every kind's prompt but the backlog's (the receiver) and the
-# skeptic's (a fresh read) says how to report a fault or inefficiency to the backlog (risa
-# report, report.ts; RISA-1289), then the temp files line; the backlog's carries the latter
-# too. Temp files (RISA-2522): session.sh points TMPDIR and Claude Code's scratchpad at the
-# session's own folder under ~/.risa/tmp, the one the Claude settings allow (README,
-# _Session temp files_); a write to /tmp waits on a prompt no one sees, all night.
-# override (session-roles): a session the user tells to do one of the backlog session's jobs
-# talks it over first, so the owner can push back (the researcher's, the task's and both
-# hotfixes' prompts).
-# role_brief ROLE FILE → the researcher's and the task's brief (prompts/researcher.sh,
-# task.sh), which their prompts print first through role-brief: FILE's text under a heading, read as the backlog's --brief is (a
-# `## From the user` heading quotes the user); it dies on an unreadable or empty one.
-role_brief() {
-  local text
-  text=$(cat "$2" 2>/dev/null) || die "prompt: can't read the brief $2"
-  [[ -n ${text//[[:space:]]/} ]] || die "prompt: the brief $2 is empty"
-  section brief
-  ! grep -Eq '^#{2,3} From the user[[:space:]]*$' <<<"$text" || switch brief-quotes-user
-  fill brief_role "$1"
-  fill brief_text "$text"
-}
 # watches_line SESSION → the live waits that will tell SESSION (asks/wait-tell.ts told,
 # RISA-1708): one bullet naming each; nothing with none, or when they can't be read. prompt.sh prints it at its exit.
 watches_line() {

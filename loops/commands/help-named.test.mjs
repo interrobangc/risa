@@ -1,6 +1,6 @@
 // Every command the role prompts and docs name answers `--help` (RISA-1955). The names:
 // each `risa <word> [<word>]` in every prompt case rendered for the sample config
-// (prompts/prompt-render.ts's renderPrompts, the coordinator's among them), loops/docs/*.md, docs/*.md,
+// (test-support/prompt-render.ts's renderPrompts, the coordinator's among them), loops/docs/*.md, docs/*.md,
 // AGENTS.md, README.md and the code-built briefs (test-support/brief-renders.ts's briefRenders)
 // (RISA-1935). Each
 // first word is a route word, a spelling, `install` or a named prose skip; each command and
@@ -16,7 +16,7 @@ import { cpSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, wri
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { renderPrompts } from "../prompts/prompt-render.ts";
+import { renderPrompts } from "../test-support/prompt-render.ts";
 import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { briefRenders, SKIPPED_BRIEFS } from "../test-support/brief-renders.ts";
