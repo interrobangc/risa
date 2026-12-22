@@ -317,7 +317,7 @@ const guardNames = (guard: string) => {
 
 /**
  * Now on the filesystem's clock: a probe's mtime, written beside `path`; the
- * process clock when it can't be written (mirrors backlog/lock.ts's, RISA-1213).
+ * process clock when it can't be written (mirrors loops/shared/lock.ts's, RISA-1213).
  */
 const fsNow = (path: string) => {
   const probe = `${path}.clock.${process.pid}`; // beside path, never in a guard

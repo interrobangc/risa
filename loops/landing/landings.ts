@@ -21,16 +21,14 @@ import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   LandingRefusal,
-  StoreError,
   appendLanding,
-  findStoreRepo,
   landingText,
   landingsPath,
   listLandings,
-  storeFor,
-  storeProjects,
   writeLanding,
 } from "../../backlog/door.ts";
+import { StoreError } from "../store/private-store-read.ts";
+import { findStoreRepo, storeFor, storeProjects } from "../store/private-store-write.ts";
 import { ConfigError, checkoutRoot, configPath, loadConfig, storeNameOf } from "../config/config.ts";
 import { MachineConfigError, configFor, mainOf } from "../config/machine.ts";
 

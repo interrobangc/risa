@@ -38,8 +38,8 @@
 // token_count (a rate-limit update): one whose total_token_usage equals the last
 // counted one's is not a new turn.
 import { readdirSync, statSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
+import { codexHome } from "../../config/host.ts";
 
 /** One turn's usage: its time (ISO), the model it ran on, and its tokens kept apart. */
 export type CodexTurn = {
@@ -187,7 +187,7 @@ export function limitsOf(text: string): CodexLimits {
   return out;
 }
 
-/** The fields snapshotLimits reads of app-server's RateLimitSnapshot (codex-rpc.ts types it whole). */
+/** The fields snapshotLimits reads of app-server's RateLimitSnapshot (rpc.ts types it whole). */
 type Snapshot = {
   limitId?: string | null;
   primary?: { usedPercent?: unknown; windowDurationMins?: unknown; resetsAt?: unknown } | null;
@@ -212,11 +212,6 @@ export function snapshotLimits(snapshot: Snapshot | null | undefined): CodexLimi
     out[name] = { percent: Math.max(0, percent), resetsAt: resetIso(w.resetsAt) };
   }
   return out;
-}
-
-/** Codex's home folder: CODEX_HOME, else ~/.codex. */
-export function codexHome(env: NodeJS.ProcessEnv = process.env): string {
-  return env.CODEX_HOME || join(env.HOME || homedir(), ".codex");
 }
 
 const gone = (e: unknown) => (e as NodeJS.ErrnoException)?.code === "ENOENT";

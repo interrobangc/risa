@@ -25,8 +25,8 @@ import * as queueing from "./backlog-queue.ts";
 import { listedItems } from "./backlog-read.ts";
 import { listRows } from "./backlog-topics.ts";
 import * as inboxCommands from "./inbox-commands.ts";
-import * as storeRead from "./inbox-store-read.ts";
-import * as storeWrite from "./inbox-store-write.ts";
+import * as storeRead from "../loops/store/private-store-read.ts";
+import * as storeWrite from "../loops/store/private-store-write.ts";
 import { pull } from "./plan-copy.ts";
 import * as planHome from "./plan-home.ts";
 

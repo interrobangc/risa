@@ -11,7 +11,7 @@ import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { storeFor } from "../backlog/inbox-store-write.ts";
+import { storeFor } from "./store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { renderSections } from "./prompts/prompt-render.ts";
 import { makeRepo, SAMPLE_CONFIG } from "./sample-project/repo.mjs";
@@ -108,7 +108,7 @@ describe("the inbox prompt with an inbox store", () => {
     expect(commands.map((m) => m[2])).toEqual(["add", "edit", "move", "remove", "list"]);
     for (const [, cli] of commands) {
       expect(isAbsolute(cli), cli).toBe(true);
-      expect(cli.endsWith("/backlog/inbox-store-write.ts"), cli).toBe(true);
+      expect(cli.endsWith("/backlog/inbox-store-cli.ts"), cli).toBe(true);
       expect(existsSync(cli), cli).toBe(true);
     }
     expect(out).not.toContain("backlog inbox add");

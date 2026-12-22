@@ -9,7 +9,7 @@ import { copyFileSync, mkdirSync, readFileSync, realpathSync, renameSync, writeF
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { storeFor } from "../../backlog/inbox-store-write.ts";
+import { storeFor } from "./private-store-write.ts";
 import { FIRST_RECORDS_RELEASE, clear, cutover } from "./db-cutover.ts";
 import { CLAIMS_FILE, parseClaims, renderClaims } from "../fleet/fleet-claims.ts";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.ts";

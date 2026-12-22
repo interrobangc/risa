@@ -1,10 +1,10 @@
-// The inbox store's reading half: a private git repo holding the inbox files (`<project>.md`),
-// in the trunk inbox's format, so format.ts's parsers and inbox-edit.ts serve both. This
-// module and inbox-store-write.ts are the only code that knows the repo's clone and the
+// The private store's reading half: a private git repo each domain keeps files of its own in,
+// their names and formats its own (the config's `inbox.repo` names it). This
+// module and private-store-write.ts are the only code that knows the repo's clone and the
 // only code that runs git in it; every other file asks them. They never touch a project's
 // checkout. This half holds its constants and errors, the clone, git in it, the fetch and
 // its retries, the tip and blob caches, and every read: read, readMany, view, files, notes,
-// names and head. inbox-store-write.ts builds the writes on the same clone and joins both
+// names and head. private-store-write.ts builds the writes on the same clone and joins both
 // into storeFor.
 //
 // The clone is bare, one per repo URL (its folder's name carries a short hash of the
@@ -19,15 +19,12 @@
 // at LOCAL_TIMEOUT_MS. A remote with no branch (emptied, or replaced by an empty repo)
 // clears the ref: nothing to read, and the next write starts the branch.
 //
-// A store file is a root name (an inbox file, `<project>.md`; `homes.json`) or one
-// folder and a name: the research notes are `research/<topic>.md`, listed by `notes`,
-// and a project's planning (config.ts's planningStore, with `inbox.planning`) is
-// `<project>/backlog.md` and `<project>/backlog-archive.md`, read through
-// backlog-home.ts. `files` lists the root only, so neither is read as a project's inbox.
+// A store file is a root name (`<project>.md`, `homes.json`) or one folder and a name
+// (`<folder>/<name>.md`). `files` lists the root only; `notes` lists a folder.
 //
 // The wake-up's modules (loops/store/hub.ts, loops/store/live-backend.ts) load at their first
 // use, optionally: a test's temp repo that copies the store's files but not those gets no
-// wake-up, not an import error. Never a top-level await: require() loads this module (backlog's door).
+// wake-up, not an import error. Never a top-level await: require() loads this module.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -84,15 +81,14 @@ export type Exec = typeof execFileSync;
 export type HubFn = (op: string, args?: unknown) => unknown;
 
 const require = createRequire(import.meta.url);
-type WakeUp = typeof import("../loops/store/live-backend.ts") &
-  Pick<typeof import("../loops/store/hub.ts"), "hubCall">;
+type WakeUp = typeof import("./live-backend.ts") & Pick<typeof import("./hub.ts"), "hubCall">;
 let loaded: WakeUp | null | undefined;
 /** The wake-up's modules, or null where they aren't (a test's partial copy); any other failure to load is thrown. */
 export const wakeUp = (): WakeUp | null => {
   if (loaded !== undefined) return loaded;
   try {
-    const live: typeof import("../loops/store/live-backend.ts") = require("../loops/store/live-backend.ts");
-    const { hubCall }: typeof import("../loops/store/hub.ts") = require("../loops/store/hub.ts");
+    const live: typeof import("./live-backend.ts") = require("./live-backend.ts");
+    const { hubCall }: typeof import("./hub.ts") = require("./hub.ts");
     return (loaded = { ...live, hubCall });
   } catch (e) {
     const code = (e as NodeJS.ErrnoException | null)?.code;
@@ -127,7 +123,7 @@ export const sleepSync = (ms: number): void => {
 
 /**
  * Repeat reads a command makes of one clone, answered without a git child (RISA-3645): a
- * backlog command reads the switch file and the tip many times over. TIPS holds each clone's
+ * command reads the switch file and the tip many times over. TIPS holds each clone's
  * last `rev-parse` of the tracking ref with the stamp of the files git keeps it in (the loose
  * ref and packed-refs: a ref update renames a new file into place), so any update since is
  * read again; a reftable clone isn't stamped. BLOBS holds `show`'s answers by full commit id,
@@ -255,7 +251,7 @@ export interface Clone {
 let inputs = 0;
 
 /**
- * The clone of REPO in ROOT (inbox-store-write.ts's storeRoot), made on first use; EXEC runs
+ * The clone of REPO in ROOT (private-store-write.ts's storeRoot), made on first use; EXEC runs
  * each git command in it.
  */
 export function cloneOf(

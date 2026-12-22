@@ -1,9 +1,9 @@
 // A Codex session's driver files (offload-codex-app-server-1): the spec it starts from, the state file it writes
-// and the control socket's path limit. Node built-ins only, so the adapter (loops/providers/adapters/codex.ts) reads them without loading the
-// driver (codex-driver.ts) and what it imports.
+// and the control socket's path limit. Node built-ins only, so the adapter (adapters/codex.ts) reads them without
+// loading the driver (driver.ts) and what it imports.
 import { appendFileSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { CodexEffort } from "../config/machine.ts";
+import type { CodexEffort } from "../../config/machine.ts";
 
 /** The reasoning effort of a Codex run whose role names none (the user's pick, RISA-4428). */
 export const DEFAULT_EFFORT: CodexEffort = "medium";
@@ -18,12 +18,12 @@ export const effortArgs = (effort: CodexEffort = DEFAULT_EFFORT): string[] => [
 ];
 
 export interface DriverSpec {
-  /** The session's name (its record's): the log, and the session its size and usage readings are under. */
+  /** The session's name: its files', and what its companion knows it by. */
   session: string;
   cwd: string;
   /**
-   * Variables set over the driver's own env for app-server (the session's RISA_SESSION_ID among them); its
-   * RISA_SESSIONS_DIR, RISA_USAGE_DIR and CODEX_HOME place the live readings too.
+   * Variables set over the driver's own env, for app-server and the companion (the session's RISA_SESSION_ID
+   * among them).
    */
   env?: Record<string, string>;
   /** The model; "" or none leaves Codex its own default. */
@@ -45,12 +45,15 @@ export interface DriverSpec {
   requestMs?: number;
   /** The `initialize` handshake's deadline, ms (default requestMs): app-server's spawn counts against it. */
   initializeMs?: number;
-  /** How often an idle driver looks at the session's mailbox, ms (default 5 s). */
-  mailPollMs?: number;
+  /**
+   * The command the session's companion runs (companion.ts), its arguments with it. None (a spec an older
+   * release wrote): the driver tells no one, is handed nothing and never wakes an idle thread.
+   */
+  companion?: string[];
+  /** The wait before a companion that died is started again, ms, doubled at each death in a row (default 1 s). */
+  companionRestartMs?: number;
   /** How long a stop waits for the interrupted turn to end, ms (default 10 s). */
   stopGraceMs?: number;
-  /** How long after its start a record gone or naming another pid doesn't end the driver, ms (default START_SLACK_MS). */
-  startSlackMs?: number;
 }
 
 export type DriverStatus = "starting" | "running" | "idle" | "ended";
@@ -63,6 +66,8 @@ export interface DriverState {
   error?: string;
   /** The next turn number `n` per run (thread id), kept across relaunches; a run with none is seeded from the turns file. */
   nextN?: Record<string, number>;
+  /** The companion kept dying and is given up: the session goes on without it. */
+  companion?: "gone";
 }
 
 /** The longest control socket path both macOS (104 bytes with its NUL) and Linux (108) take. */

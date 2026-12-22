@@ -37,7 +37,7 @@ import { ON_HUB } from "./backlog-home.ts";
 import { queueDir } from "./backlog-queue.ts";
 import { toRows } from "./backlog-rows.ts";
 import * as fmt from "./format.ts";
-import { storeFor } from "./inbox-store-write.ts";
+import { storeFor } from "../loops/store/private-store-write.ts";
 import { hubInProcEnv } from "./test-hub-hook.mjs";
 import { inProcHub } from "./test-hub-inproc.mjs";
 

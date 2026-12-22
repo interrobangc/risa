@@ -44,7 +44,7 @@ import { dirname, join, resolve } from "node:path";
 import { planningStore } from "../loops/config/config.ts";
 import { BacklogError } from "./format.ts";
 import { PLAN_KINDS, planHome, planPath, planText, writePlans } from "./plan-home.ts";
-import { storeFor } from "./inbox-store-write.ts";
+import { storeFor } from "../loops/store/private-store-write.ts";
 import type { PlanKind } from "./plan-home.ts";
 
 type Config = Record<string, any>;

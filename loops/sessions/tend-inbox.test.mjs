@@ -6,7 +6,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { storeFor } from "../../backlog/inbox-store-write.ts";
+import { storeFor } from "../store/private-store-write.ts";
 import { createMessage, markDone, sessionMailbox } from "../asks/messages.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { gather, tendPaths } from "./tend.ts";

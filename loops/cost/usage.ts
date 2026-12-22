@@ -23,7 +23,7 @@
 //     stalled?: { at, error, resetsAt, pid }, account? (the Claude config folder the
 //     session's claude used, when not Claude Code's default: host.ts claudeAccount)
 //   A window the input leaves out keeps its last value and age; a new pid clears a stall.
-//   A Codex run's reading (writeCodexReading: its driver's, from app-server's snapshots, codex-log.ts snapshotLimits)
+//   A Codex run's reading (writeCodexReading: its companion's, from what its driver tells, sessions/codex-companion.ts)
 //   has the same shape under the account `codex:<Codex home>` (codexAccount).
 //   Each account's usage is its own: a reading counts only for its account's merge, and a
 //   reading under another account than the last one's starts afresh (no window or stall kept).
@@ -47,10 +47,10 @@ import { dirname, join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { span } from "../asks/asks.ts";
 import { updateRecord } from "../sessions/context.ts";
-import { claudeAccount, claudeInput } from "../config/host.ts";
+import { claudeAccount, claudeInput, codexHome } from "../config/host.ts";
 import { sessionPidFor } from "../sessions/heartbeat.ts";
 import { readRecord } from "../sessions/sessions.ts";
-import { codexHome, type CodexLimits } from "./codex-log.ts";
+import type { CodexLimits } from "../providers/door.ts";
 import { REFUSALS, noteLogin } from "./login-refusals.ts";
 
 const MIN_MS = 60_000;
@@ -545,7 +545,7 @@ export function isCodexAccount(account: unknown): account is string {
 }
 
 /**
- * Write Codex run SESSION's reading from LIMITS (codex-log.ts limitsOf's) in DIR, as the
+ * Write Codex run SESSION's reading from LIMITS (as the Codex adapter gives them) in DIR, as the
  * status line writes a Claude session's (changedAt kept while a figure is restated), under
  * codexAccount(ENV). Nothing written (null) when LIMITS has no window. Throws on a bad
  * name or an unwritable folder.

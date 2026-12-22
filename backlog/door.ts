@@ -21,8 +21,6 @@ export type { BacklogRead, Item, QueuedEntry, ReadOpts, Topic } from "./reads.ts
 
 // ---- temporary: seal.json names the part each goes with ----
 
-export { REMOVE, StoreError, storeIdOf } from "./inbox-store-read.ts";
-export { findStoreRepo, storeFor, storeProjectList, storeProjects } from "./inbox-store-write.ts";
 export { PLAN_KINDS, planHome, planPath, planText } from "./plan-home.ts";
 export { prefsText } from "./prefs-home.ts";
 export type { ReadOpts as PrefsReadOpts } from "./prefs-home.ts";

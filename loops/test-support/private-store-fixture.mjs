@@ -1,5 +1,5 @@
-// Tests only: the inbox store's fixture (inbox-store.test.mjs, inbox-store-write.test.mjs and
-// inbox-store-notes.test.mjs). A temp bare repo stands in for the private one, and each clone's
+// Tests only: the inbox store's fixture (private-store.test.mjs, private-store-write.test.mjs and
+// private-store-notes.test.mjs). A temp bare repo stands in for the private one, and each clone's
 // folder is the test's own (RISA_INBOX_STORE), never ~/.risa.
 //
 // useStoreFixture() registers the file's hooks: before each test a fresh temp root and bare
@@ -9,9 +9,9 @@ import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach } from "vitest";
-import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
-import { BRANCH } from "./inbox-store-read.ts";
-import { storeFor } from "./inbox-store-write.ts";
+import { removeTemp, tempDir } from "./test-temp.mjs";
+import { BRANCH } from "../store/private-store-read.ts";
+import { storeFor } from "../store/private-store-write.ts";
 
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",

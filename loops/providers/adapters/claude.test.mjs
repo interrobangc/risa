@@ -253,6 +253,7 @@ describe("a one-off run", () => {
       lastMessage: "/last",
       permissionMode: "acceptEdits",
       hook: "/hook.ts",
+      hookLink: "/link.sh",
       env: { HOME: "/home/test" },
       ...extra,
     });

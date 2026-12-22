@@ -20,13 +20,6 @@
 // - A hook's command runs through the shell with the run's env (less Codex's auth vars), its input on stdin as
 //   Claude's (session_id, transcript_path, cwd, hook_event_name, tool_name, tool_input,
 //   tool_use_id, …; host.ts claudeInput reads it).
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-
-const HERE = dirname(fileURLToPath(import.meta.url));
-
-/** The context-link script every hook runs through (context-link.sh). */
-export const CONTEXT_LINK = join(HERE, "context-link.sh");
 
 /** The Codex events that run the hook: the guard, the heartbeat, the size watch and the hand-off. */
 export const CODEX_HOOK_EVENTS = [
@@ -49,12 +42,15 @@ const sh = (s: string) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, 
 type Handler = { type: "command"; command: string; timeout: number };
 export type CodexHooksTable = Record<string, { hooks: Handler[] }[]>;
 
-/** The hooks table for HOOK (a hook script's path) and the extra STOP commands. Pure. */
-export function codexHooksTable({ hook, stop = [] }: { hook: string; stop?: string[] }): CodexHooksTable {
-  // Written literally, never through RISA_CONTEXT_HOOK: a run with no session env (a skeptic) still runs the guard.
+/** What a run's hooks run: HOOK, a hook script's path, through the shell script LINK; STOP, further commands at a turn's end. */
+export type HookCommands = { hook: string; link: string; stop?: string[] };
+
+/** The hooks table for the caller's commands. Pure. */
+export function codexHooksTable({ hook, link: script, stop = [] }: HookCommands): CodexHooksTable {
+  // Written literally, never through RISA_CONTEXT_HOOK: a run with no session env (a one-off) still runs the guard.
   const link: Handler = {
     type: "command",
-    command: `sh ${sh(CONTEXT_LINK)} ${sh(hook)} hook`,
+    command: `sh ${sh(script)} ${sh(hook)} hook`,
     timeout: TIMEOUT,
   };
   const table: CodexHooksTable = {};
@@ -76,10 +72,10 @@ function toml(v: unknown): string {
 
 /**
  * The `args` that give one `codex exec` run Risa's hooks, its trust bypass with them: each of
- * CODEX_HOOK_EVENTS runs `sh context-link.sh HOOK hook`, and Stop also runs each of STOP's
+ * CODEX_HOOK_EVENTS runs `sh LINK HOOK hook`, and Stop also runs each of STOP's
  * commands. Pure.
  */
-export function codexHooks({ hook, stop = [] }: { hook: string; stop?: string[] }): { args: string[] } {
-  const hooks = codexHooksTable({ hook, stop });
+export function codexHooks(commands: HookCommands): { args: string[] } {
+  const hooks = codexHooksTable(commands);
   return { args: ["-c", `hooks=${toml(hooks)}`, HOOK_TRUST_BYPASS] };
 }

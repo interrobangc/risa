@@ -8,8 +8,8 @@ import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadConfig, planningStore } from "../loops/config/config.ts";
 import { SAMPLE_CONFIG } from "../loops/sample-project/repo.mjs";
-import { BRANCH, WRITE_LOCK } from "./inbox-store-read.ts";
-import { storeFor } from "./inbox-store-write.ts";
+import { BRANCH, WRITE_LOCK } from "../loops/store/private-store-read.ts";
+import { storeFor } from "../loops/store/private-store-write.ts";
 import { planHome, planPath, planText, storeTopics, writePlans } from "./plan-home.ts";
 
 const IDENTITY = {
