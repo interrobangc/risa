@@ -48,7 +48,8 @@
 //                     merge-back first migrates the hub (migrateForQueue), then runs
 //                     between the queue's enter (kind ship) and leave, commit before the
 //                     push, its entry kept by a hold child (landing/land-queue-cli.ts hold) from
-//                     enter to leave; a place check before the push that finds it passed
+//                     enter to leave (one the runner already holds stays the runner's,
+//                     RISA_SHIP_LINE_ID; RISA-4851); a place check before the push that finds it passed
 //                     (waiting) or dropped (gone) waits or joins again and redoes the
 //                     fetch and merge. Its refusals say to run the ship again and print no push, and
 //                     a conflict is merged by hand on merge-back/v<version>, which the
@@ -110,9 +111,8 @@
 // shipBase (RISA_SHIP_AT's commit, else releaseBase),
 // ciOn (CI's conclusion on a commit, through ci-runs.mjs's commitRuns: the repo's newest
 // runs merged with --commit, RISA-1712; filtered to WORKFLOW_NAME there). Exit 0 done, 1 refused or failed, 2 usage.
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 
-type ChildProcess = ReturnType<typeof spawn>;
 type CiFail = { ok: false; cancelled?: true; why: string };
 type MergeFail = { ok: false; files: string[]; err: string };
 import {
@@ -126,7 +126,7 @@ import {
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import { DEFAULT_WAIT_MIN, EXIT, realIo } from "../ci/ci-io.mjs";
 import { commitRuns, listRuns, requestRun } from "../ci/ci-runs.mjs";
 import { ciTiers } from "../ci/tier-data.mjs";
@@ -145,6 +145,7 @@ import {
   place,
   queueLive,
 } from "../loops/landing/land-line.ts";
+import { running, startHold, stopHold, turn } from "../loops/landing/line-hold.ts";
 import { thisMachine } from "../loops/store/live-backend.ts";
 import { MachineConfigError, hubUrlOf, loadMachineConfig } from "../loops/config/machine.ts";
 import { gather, send } from "../loops/asks/message.ts";
@@ -878,56 +879,6 @@ export async function migrateForQueue(
 /** How often a merge-back redoes its fetch and merge after losing the head before its push. */
 const REJOINS = 5;
 
-const HOLD_CLI = fileURLToPath(new URL("../loops/landing/land-queue-cli.ts", import.meta.url));
-
-/**
- * The hold child for entry ID (landing-queue-2): landing/land-queue-cli.ts hold renewing it for as
- * long as this process lives, in a process of its own since the merge-back's git calls are
- * synchronous and would starve an in-process timer. It leads a process group of its own, so a
- * stop that kills it kills the hub call it was making too (stopHold).
- */
-function startHold(id: number, q: ReturnType<typeof shipQueue>) {
-  const child = spawn(
-    process.execPath,
-    [HOLD_CLI, "hold", "--id", String(id), "--pid", String(process.pid), "--project", q.project],
-    { env: q.env, stdio: ["ignore", "ignore", "inherit"], detached: true },
-  );
-  child.on("error", () => {});
-  return child;
-}
-
-const sleepMs = (ms: number) =>
-  new Promise((r) => (setTimeout(r, ms) as unknown as { unref(): void }).unref());
-
-/** Whether CHILD has not ended (as far as this process has heard). */
-const running = (child: ChildProcess | null) =>
-  Boolean(child && child.pid && child.exitCode === null && child.signalCode === null);
-
-/**
- * Stop the hold child CHILD and wait for its end: SIGTERM ends it between two renewals; one
- * still renewing 5 s on is killed with its process group, so its hub call (a child of its own,
- * loops/store/hub.ts) never renews after the merge-back's leave: on a PGlite hub that call's
- * close wrote the left entry back (RISA-1745).
- */
-async function stopHold(child: ChildProcess | null) {
-  if (!running(child)) return;
-  const c = child as ChildProcess;
-  const ended = new Promise((r) => c.once("exit", r));
-  c.kill("SIGTERM");
-  const late = await Promise.race([ended.then(() => false), sleepMs(5_000).then(() => true)]);
-  if (late) {
-    try {
-      process.kill(-(c.pid as number), "SIGKILL");
-    } catch {
-      c.kill("SIGKILL");
-    }
-    await ended;
-  }
-}
-
-/** One turn of the event loop: a child's exit the synchronous git calls held back is heard. */
-const turn = () => new Promise((r) => (globalThis as any).setImmediate(r));
-
 /**
  * The merge-back with the queue live (landing-queue): the hub migrated, then fetch,
  * merge and push between enter (kind ship) and leave, commit before the push. From enter
@@ -938,7 +889,8 @@ const turn = () => new Promise((r) => (globalThis as any).setImmediate(r));
  * used in place of its own: origin's trunk merged in when it moved since, its tip pushed,
  * the branch deleted. Its own merge is mergeIntoTrunk's (the CHANGELOG rebuilt, RISA-2182);
  * the hand branch's merge of the trunk is git's. Every refusal says to run the ship again; none prints a push. The
- * local trunk never moves.
+ * local trunk never moves. An entry the ship's runner holds (RISA_SHIP_LINE_ID, RISA-4851) is
+ * the same branch's, so the join hands it back, and it stays the runner's to leave.
  */
 async function queuedMergeBack(
   commit: string,
@@ -957,7 +909,7 @@ async function queuedMergeBack(
       )}): run risa ship ${version} again once the hub answers`,
     );
   let id: number | null = null;
-  let holder: ChildProcess | null = null;
+  let holder: ReturnType<typeof startHold> | null = null;
   /** Wait to be the head; a new entry (or a hold that ended) gets a new hold child. */
   const enterHeld = async () => {
     let got: number | null;
@@ -1061,7 +1013,7 @@ async function queuedMergeBack(
     }
   } finally {
     await stopHold(holder);
-    if (id != null) await leave({ ...base, id }).catch(() => {});
+    if (id != null && id !== Number(q.env.RISA_SHIP_LINE_ID)) await leave({ ...base, id }).catch(() => {});
   }
 }
 

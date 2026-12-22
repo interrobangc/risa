@@ -614,6 +614,36 @@ describe("prd ship", () => {
     expect(existsSync(join(ships, ".lock"))).toBe(false);
   });
 
+  it("holds the landing line through every phase, and leaves it when the ship ends or fails (RISA-4851)", () => {
+    const file = join(root, "line.json");
+    const seen = join(root, "line-seen");
+    writeFileSync(
+      join(root, "line.sh"),
+      `echo "$RISA_SHIP_LINE_ID $(tr -d '\\n' < ${JSON.stringify(file)})" >> ${JSON.stringify(seen)}\n[[ $2 != 1.2.4 ]]\n`,
+    );
+    const raw = JSON.parse(readFileSync(join(repo, "risa.json"), "utf8"));
+    for (const h of Object.keys(raw.hooks)) raw.hooks[h] = `bash ${join(root, "line.sh")} ${h}`;
+    writeFileSync(join(repo, "risa.json"), JSON.stringify(raw, null, 2));
+    const extra = { RISA_LAND_QUEUE_FILE: file, RISA_LAND_QUEUE_POLL: "0.05" };
+    const left = () => JSON.parse(readFileSync(file, "utf8")).entries;
+
+    const r = ship(["1.2.3"], extra);
+    expect(r.status, r.stderr).toBe(0);
+    const during = readFileSync(seen, "utf8").trim().split("\n");
+    expect(during).toHaveLength(4);
+    for (const l of during) {
+      const [, id, line] = /** @type {RegExpExecArray} */ (/^(\d+) (.*)$/.exec(l));
+      const { entries } = JSON.parse(line);
+      expect(entries).toMatchObject([{ id: Number(id), branch: "release/v1.2.3", kind: "ship" }]);
+      // Begun: no hot landing passes it.
+      expect(entries[0].mergingAt).toBeTruthy();
+    }
+    expect(left()).toEqual([]);
+
+    expect(ship(["1.2.4"], extra).status).toBe(1);
+    expect(left()).toEqual([]);
+  });
+
   it("takes over a dead ship's lock whose hook is gone too", () => {
     const dead = () => spawnSync("bash", ["-c", "echo $$"], { encoding: "utf8" }).stdout.trim();
     writeFileSync(join(ships, ".lock"), `${dead()} 1.2.3 hook=${dead()}\n`);
