@@ -17,12 +17,12 @@
 // in a backup folder is lost.
 //
 // linkPlan is pure over two folders' listings (readEntries); applyLinks makes the
-// links; linkProblems is `machine.ts check`'s. account.ts routes `setup <name>` here.
+// links; linkProblems is the machine check's (loops/machine.mjs), setUpAccount `risa account setup`'s.
 import { existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, symlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { accountsOf } from "./machine.ts";
-import type { Machine } from "./machine.ts";
+import { accountsOf } from "../../config/machine.ts";
+import type { Machine } from "../../config/machine.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -207,7 +207,7 @@ export const rowLine = (r: LinkRow): string =>
         : `unknown  ${r.path}: not an entry setup knows; left alone`;
 
 /**
- * `machine.ts check`'s: for every account but the first, its missing links and skips
+ * The machine check's: for every account but the first, its missing links and skips
  * (problems) and its unknown entries (notes), each one line naming the account.
  */
 export function linkProblems(
@@ -234,4 +234,27 @@ export function linkProblems(
     }
   }
   return { problems, notes };
+}
+
+/**
+ * Links the backup account NAME's missing shared entries: every row that wasn't already linked, in
+ * words, or a refusal (no accounts, an unknown name, the main account, a folder that isn't there).
+ */
+export function setUpAccount(
+  machine: Machine | null,
+  name: string,
+  env: Env = process.env,
+): { text: string } | { error: string } {
+  const p = backupPlan(machine, name, env);
+  if ("error" in p) return p;
+  if (!existsSync(p.backup))
+    return {
+      error: `${name}'s folder ${p.backup} isn't there; sign in on it first (CLAUDE_CONFIG_DIR=${p.backup} claude)`,
+    };
+  applyLinks(p.plan);
+  const shown = p.plan.filter((r) => r.action !== "linked");
+  const linked = p.plan.length - shown.length;
+  const lines = [`${name}: ${p.backup}, shared with the main account's ${p.main}`, ...shown.map(rowLine)];
+  if (linked) lines.push(`(${linked} already linked)`);
+  return { text: `${lines.join("\n")}\n` };
 }

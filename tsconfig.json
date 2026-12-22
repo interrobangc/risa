@@ -49,6 +49,7 @@
     "providers",
     "queueing",
     "roles",
+    "scheduling",
     "sessions",
     "shared",
     "store",

@@ -11,7 +11,7 @@ import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { REOPEN_OPTIONS } from "./dispatch-pick.ts";
 import { MACHINE_DIR, type AgentCli } from "../config/machine.ts";
-import { claudeChoiceFor, claudeEnv } from "../config/host.ts";
+import { claudeChoiceFor, claudeEnv } from "../providers/door.ts";
 import { pinTarget } from "../landing/pin.ts";
 import { describe } from "../roles/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
@@ -144,7 +144,7 @@ type Run = (
  * Starts the push helper (offload-runner-0): a background session of the helper kind,
  * `headless.ts launch dispatch-push helper` (claude --bg) in MAIN, on its own model (roles/table.ts) under its Remote
  * Control name, its prompt pushing LINE. Its claude's config folder is the helper role's for
- * MAIN (host.ts claudeChoiceFor), its settings file under SESSIONS (the records' folder); no
+ * MAIN (claudeChoiceFor), its settings file under SESSIONS (the records' folder); no
  * record is written: it ends itself once pushed, and its job is kept (push-helpers.ts) for a
  * later tick to remove from Claude Code's list (RISA-3266). BIN: the loops folder it runs from (launchBin's).
  * The one call the steps make; RUN's outcome back.

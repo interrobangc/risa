@@ -1,7 +1,7 @@
 // The refused logins (RISA-4275, RISA-4276): an account whose login the API refused, or whose
-// billing failed, while `claude auth status` still reads logged in. The StopFailure hook
-// (usage.ts runStopFailure) and the state tender's transcript tail (fleet/state-tender.ts) note
-// one; the dispatcher (dispatch/login-check.ts) reads a refused account as logged out.
+// billing failed, while `claude auth status` still reads logged in. Whoever
+// sees one in a session's hook or its log notes it here; whoever starts sessions reads a refused
+// account as logged out.
 //
 // One file an account and machine, `login-refusals/<account>.json` beside the account state file:
 //   refused?: { at, lastAt, error }  the open incident: its first and latest refusal (ms)
@@ -11,9 +11,9 @@
 // RISA_LOGIN_CHECK=off: none is noted.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { accountStatePath } from "../config/account.ts";
-import { loginCheckOff } from "../config/login.ts";
-import { updateRecord } from "../sessions/context.ts";
+import { updateRecord } from "../shared/update-record.ts";
+import { accountStatePath } from "./accounts.ts";
+import { loginCheckOff } from "./login.ts";
 
 /** The errors that hold an account until its user acts. */
 export const REFUSALS: readonly string[] = ["authentication_failed", "billing_error"];

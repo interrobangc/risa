@@ -1,9 +1,11 @@
-// The login reader's Codex half and the launch's refusal (login.ts, RISA-4269); Claude's login
+// A program's login: Codex's, and the refusal of a start (login.ts, RISA-4269); Claude's login
 // itself is in fleet/state-accounts.test.mjs. Every home is a temp one, every CLI a stub.
 import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { LOGIN_TTL_MS, claudeLoginLine, codexLoginOf, loginRefusal, parseCodexLogin } from "./login.ts";
+import { LOGIN_TTL_MS } from "./login.ts";
+import { account as claudeAccounts } from "./claude/login.ts";
+import { account as codexAccounts, parseCodexLogin } from "./codex/login.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-03-04T12:00:00Z");
@@ -29,7 +31,7 @@ describe("Codex's login", () => {
     let calls = 0;
     const cache = new Map();
     const at = (/** @type {number} */ now) =>
-      codexLoginOf({ run: () => (calls++, answer), cache, now, env: { HOME: home } });
+      codexAccounts.login(null, { run: () => (calls++, answer), cache, now, env: { HOME: home } }).loggedIn;
     expect([at(NOW), at(NOW + 1000), calls]).toEqual([false, false, 1]);
     answer = IN;
     writeFileSync(auth, "{}");
@@ -41,16 +43,19 @@ describe("Codex's login", () => {
   });
 });
 
-describe("loginRefusal", () => {
+describe("a refusal to start", () => {
   const home = "/home/quill";
-  const claude = (/** @type {boolean} */ loggedIn) => () => JSON.stringify({ loggedIn });
+  const claude = (/** @type {boolean} */ loggedIn) => () => ({
+    status: 0,
+    out: JSON.stringify({ loggedIn }),
+  });
 
   it("refuses a logged-out account and names the line that logs it in", () => {
-    const env = { HOME: home, CLAUDE_CONFIG_DIR: "/acct/lantern" };
-    expect(loginRefusal("claude", { env, run: claude(false) })).toContain(
+    const env = { HOME: home };
+    expect(claudeAccounts.refusal("/acct/lantern", { env, run: claude(false) })).toContain(
       "CLAUDE_CONFIG_DIR=/acct/lantern claude auth login",
     );
-    expect(loginRefusal("codex", { env, runCodex: () => OUT })).toContain("codex login");
+    expect(codexAccounts.refusal(null, { env, run: () => OUT })).toContain("codex login");
   });
 
   it("lets a logged-in, an unknown and an unchecked one start", () => {
@@ -58,16 +63,16 @@ describe("loginRefusal", () => {
     const failed = () => {
       throw new Error("no claude");
     };
-    expect(loginRefusal("claude", { env, run: claude(true) })).toBeNull();
-    expect(loginRefusal("claude", { env, run: failed })).toBeNull();
-    expect(loginRefusal("codex", { env, runCodex: () => IN })).toBeNull();
+    expect(claudeAccounts.refusal(null, { env, run: claude(true) })).toBeNull();
+    expect(claudeAccounts.refusal(null, { env, run: failed })).toBeNull();
+    expect(codexAccounts.refusal(null, { env, run: () => IN })).toBeNull();
     expect(
-      loginRefusal("claude", { env: { ...env, RISA_LOGIN_CHECK: "off" }, run: claude(false) }),
+      claudeAccounts.refusal(null, { env: { ...env, RISA_LOGIN_CHECK: "off" }, run: claude(false) }),
     ).toBeNull();
   });
 
   it("unsets the folder for Claude Code's default account, whose status reads logged out with it set", () => {
-    expect(claudeLoginLine(join(home, ".claude"), { HOME: home })).toBe(
+    expect(claudeAccounts.loginLine(join(home, ".claude"), { HOME: home })).toBe(
       "env -u CLAUDE_CONFIG_DIR claude auth login",
     );
   });

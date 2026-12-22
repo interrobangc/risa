@@ -21,7 +21,7 @@
 //     session, pid, at, windows: { fiveHour?, sevenDay?, spend? } (each percent, resetsAt
 //     ISO or null, at: when it was read, changedAt: when its figure last changed, and for spend usedUsd, limitUsd, period),
 //     stalled?: { at, error, resetsAt, pid }, account? (the Claude config folder the
-//     session's claude used, when not Claude Code's default: host.ts claudeAccount)
+//     session's claude used, when not Claude Code's default: claudeAccount)
 //   A window the input leaves out keeps its last value and age; a new pid clears a stall.
 //   A Codex run's reading (writeCodexReading: its companion's, from what its driver tells, sessions/codex-companion.ts)
 //   has the same shape under the account `codex:<Codex home>` (codexAccount).
@@ -46,15 +46,13 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { span } from "../asks/asks.ts";
-import { updateRecord } from "../sessions/context.ts";
-import { claudeAccount, codexHome } from "../config/host.ts";
+import { updateRecord } from "../shared/update-record.ts";
 import { sessionPidFor } from "../sessions/heartbeat.ts";
 import { readRecord } from "../sessions/sessions.ts";
-import { hookInput } from "../providers/door.ts";
+import { REFUSALS, claudeAccount, codexHome, hookInput, noteLogin } from "../providers/door.ts";
 import type { CodexLimits, InputWindow } from "../providers/door.ts";
 import { finite } from "../shared/finite.ts";
 import { timeOf } from "../shared/time-of.ts";
-import { REFUSALS, noteLogin } from "./login-refusals.ts";
 
 const MIN_MS = 60_000;
 /** Two resets this close are the same window (a reading's rounding). */

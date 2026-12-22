@@ -1,0 +1,50 @@
+// A JSON record several processes change: read, changed and written under a short lock.
+import { mkdirSync, readFileSync, renameSync, rmdirSync, statSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+
+const LOCK_WAIT_MS = 1000;
+const LOCK_STALE_MS = 5000;
+
+/** FILE's JSON; null when it isn't there, or can't be read (said on stderr). */
+export const readRecordFile = (file: string) => {
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(
+        `context: ${file} wasn't read: ${String((e as Error)?.message ?? e).replace(/\s+/g, " ")}`,
+      );
+    return null;
+  }
+};
+
+/** Read, change and write FILE under a short lock (a folder beside it): hooks, commands and the dispatcher all write one. What was written. */
+export function updateRecord(file: string, change: (r: any) => any) {
+  mkdirSync(dirname(file), { recursive: true });
+  const lock = `${file}.lock`;
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  for (;;) {
+    try {
+      mkdirSync(lock);
+      break;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      try {
+        if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) rmdirSync(lock);
+      } catch {
+        // fallback: its holder just let go
+      }
+      if (Date.now() > deadline) throw new Error(`${file} is locked`, { cause: e });
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+    }
+  }
+  try {
+    const next = change(readRecordFile(file));
+    const tmp = `${file}.${process.pid}.tmp`;
+    writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`);
+    renameSync(tmp, file);
+    return next;
+  } finally {
+    rmdirSync(lock);
+  }
+}

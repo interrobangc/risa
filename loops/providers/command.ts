@@ -6,9 +6,15 @@
 //   node command.ts stop-job <program> <id>
 //       ends it by its program's own stop, never a signal: a signalled one is resumed by the
 //       program's service (RISA-4382, RISA-4340). Exit 1, saying why, when the stop fails.
+//   node command.ts answers <folder>
+//       asks the default program one word, on the account a session of the repo at FOLDER gets: its
+//       exit, 0 once it answers (127: it can't start; 2: the account can't be told).
+import { spawnSync } from "node:child_process";
 import { isMain } from "../shared/is-main.mjs";
 import { processTable } from "../shared/processes.ts";
 import type { ProcTable } from "../shared/processes.ts";
+import { claudeChoiceFor } from "./accounts.ts";
+import { claudeBin, claudeEnv } from "./claude/home.ts";
 import { ownJob } from "./processes.ts";
 import { adapterFor } from "./registry.ts";
 
@@ -20,6 +26,20 @@ function above(pid: number, from: number, table: ProcTable): boolean {
     seen.add(p);
   }
   return false;
+}
+
+/** `answers`' exit. MAIN: the repo's main checkout. */
+function answers(main: string): number {
+  let env: NodeJS.ProcessEnv;
+  try {
+    env = claudeEnv(process.env, claudeChoiceFor({ main })) as NodeJS.ProcessEnv;
+  } catch (e) {
+    console.error(`providers: ${e instanceof Error ? e.message : String(e)}`);
+    return 2;
+  }
+  const r = spawnSync(claudeBin(), ["-p", "ok"], { stdio: "inherit", env });
+  if (r.error) console.error(`providers: ${r.error.message}`);
+  return r.error ? 127 : (r.status ?? 1);
 }
 
 if (isMain(import.meta.url)) {
@@ -34,8 +54,10 @@ if (isMain(import.meta.url)) {
     } else if (cmd === "stop-job" && a && b) {
       const r = adapterFor(a).stopJob(b, process.env);
       if (!r.ok) throw new Error(r.said);
+    } else if (cmd === "answers" && a) {
+      process.exitCode = answers(a);
     } else {
-      console.error("usage: command.ts own-job [<pid>] | stop-job <program> <id>");
+      console.error("usage: command.ts own-job [<pid>] | stop-job <program> <id> | answers <main checkout>");
       process.exitCode = 2;
     }
   } catch (e) {

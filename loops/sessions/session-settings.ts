@@ -11,20 +11,24 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { loadConfig } from "../config/config.ts";
 import {
-  CLAUDE_DIR,
   acceptingInbox,
-  claudeChoiceFor,
-  claudeEnv,
-  claudeState,
   dropsFor,
   memoryOff,
   memoryOffSettings,
   settingsFile,
-  trustFolder,
   withSettings,
 } from "../config/host.ts";
+import {
+  CLAUDE_DIR,
+  claudeChoiceFor,
+  claudeEnv,
+  claudeHome,
+  claudeState,
+  trustFolder,
+} from "../providers/door.ts";
 import { countsAs, describe } from "../roles/door.ts";
 import type { RoleFacts } from "../roles/door.ts";
+import { recordedAccount } from "./sessions.ts";
 
 type Env = Record<string, string | undefined>;
 type Settings = Record<string, any>;
@@ -74,7 +78,10 @@ const fileSettings = (name: string | null): Settings | null =>
  */
 export function backgroundSettings(kind: string, env: Env = process.env): Settings | null {
   const { settings, drops } = describe(kind, { when: "open", roles: projectRoles(env) });
-  return withSettings(fileSettings(settings.background), dropsFor(drops, env));
+  return withSettings(
+    fileSettings(settings.background),
+    dropsFor(drops, claudeHome(env as NodeJS.ProcessEnv)),
+  );
 }
 
 /**
@@ -89,7 +96,10 @@ export function sessionSettings(
 ): string {
   const gets = describe(kind, { when: "open", roles: projectRoles(env) });
   const watch = gets.settings.tab === "watch";
-  let settings = withSettings(fileSettings(watch ? null : gets.settings.tab), dropsFor(gets.drops, env));
+  let settings = withSettings(
+    fileSettings(watch ? null : gets.settings.tab),
+    dropsFor(gets.drops, claudeHome(env as NodeJS.ProcessEnv)),
+  );
   // `watch` (a side agent's, RISA-1926): the context settings' hooks and status line, so the context
   // watch and the usage readers see it, and its job's result writer. Not their permissions: a side
   // agent lands, rotates and ends nothing.
@@ -124,7 +134,12 @@ export function sessionLines(
   session: string | null = null,
   dir: string | null = null,
 ): string {
-  const choice = claudeChoiceFor({ main, role: countsAs(kind).login, session, env });
+  const choice = claudeChoiceFor({
+    main,
+    role: countsAs(kind).login,
+    account: recordedAccount(main, session, env),
+    env,
+  });
   const own = claudeEnv(env, choice);
   // Trusted under the account the session runs under (the choice), not the caller's.
   const failed = dir ? trustFolder(dir, { main, state: claudeState(own) }) : null;

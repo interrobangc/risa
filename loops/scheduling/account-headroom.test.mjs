@@ -1,17 +1,14 @@
-// The account a start opens on (account.ts headroomAccount) and the host layer's folder
-// choice for a session whose record names one (host.ts claudeChoiceFor). Every machine
-// config, state file, session record and account here is a temp, fictional one.
-import { spawnSync } from "node:child_process";
+// The account a start opens on (account-choice.ts headroomAccount). Every machine config, state file,
+// session record and account here is a temp, fictional one.
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../test-support/config-fixture.mjs";
-import { autoSwapDecision, autoSwapState, headroomAccount, leftAccounts } from "./account.ts";
-import { CONFIG_DIR_VAR, claudeChoiceFor } from "./host.ts";
+import { autoSwapDecision, autoSwapState, headroomAccount, leftAccounts } from "./account-choice.ts";
+import { CONFIG_DIR_VAR } from "../providers/door.ts";
 import { mergeReadings } from "../cost/usage.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
-import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 
 const NOW = Date.parse("2026-03-04T12:00:00Z");
 const HOUR = 3_600_000;
@@ -194,77 +191,6 @@ describe("headroomAccount", () => {
 
   it("gives null with no accounts", () => {
     expect(headroomAccount({ accounts: [], readings: {}, now: NOW })).toBeNull();
-  });
-});
-
-describe("claudeChoiceFor with a session's account", () => {
-  let root, home, machine, sessions, state, env;
-  beforeAll(() => {
-    root = tempDir("headroom-test-");
-    home = join(root, "home");
-    sessions = join(root, "sessions");
-    for (const d of [home, sessions, join(root, "pinned"), join(root, "free")])
-      mkdirSync(d, { recursive: true });
-    machine = join(root, "machine.json");
-    state = join(root, "account.json");
-    writeFileSync(
-      machine,
-      JSON.stringify({
-        repos: [
-          { path: join(root, "pinned"), claudeConfigDir: "/acct/pinned" },
-          { path: join(root, "free") },
-        ],
-        accounts: [
-          { name: "harbor", dir: "/acct/harbor" },
-          { name: "lantern", dir: "/acct/lantern" },
-        ],
-      }),
-    );
-    writeFileSync(state, JSON.stringify({ account: "harbor" }));
-    const rec = (name, fields) => writeFileSync(join(sessions, `${name}.json`), JSON.stringify(fields));
-    rec("prd-dawn", { kind: "prd", topic: "dawn", account: "lantern" });
-    rec("prd-dusk", { kind: "prd", topic: "dusk", account: "nowhere" });
-    rec("prd-noon", { kind: "prd", topic: "noon" });
-    env = childEnv({
-      PATH: process.env.PATH,
-      HOME: home,
-      RISA_MACHINE_CONFIG: machine,
-      RISA_ACCOUNT_STATE: state,
-      RISA_CONFIG: FIXTURE_CONFIG,
-      RISA_SESSIONS_DIR: sessions,
-    });
-  });
-  afterAll(() => rmSync(root, { recursive: true, force: true }));
-
-  const at = (repo, session, extra = {}) =>
-    claudeChoiceFor({ main: join(root, repo), role: "orchestrator", session, env: { ...env, ...extra } });
-
-  it("opens on the record's account, after a pin and RISA_CLAUDE_CONFIG_DIR", () => {
-    expect(at("free", "prd-dawn")).toEqual({ dir: "/acct/lantern", from: "the session's account (lantern)" });
-    expect(at("pinned", "prd-dawn")?.dir).toBe("/acct/pinned");
-    expect(at("free", "prd-dawn", { [CONFIG_DIR_VAR]: "/acct/forced" })?.dir).toBe("/acct/forced");
-  });
-
-  it("falls back to the current account for an unlisted name, no account or no session", () => {
-    const current = { dir: "/acct/harbor", from: "the current account (harbor)" };
-    expect(at("free", "prd-dusk")).toEqual(current);
-    expect(at("free", "prd-noon")).toEqual(current);
-    expect(at("free", "prd-gone")).toEqual(current);
-    expect(at("free", undefined)).toEqual(current);
-  });
-
-  it("gives session.sh the record's account through the CLI's third argument", () => {
-    const start = new URL("../sessions/session-settings.ts", import.meta.url).pathname;
-    const r = spawnSync(process.execPath, [start, "prd", join(root, "free"), "prd-dawn"], {
-      encoding: "utf8",
-      env,
-    });
-    expect([r.stderr, r.stdout.split("\n")[0]]).toEqual(["", "CLAUDE_CONFIG_DIR=/acct/lantern"]);
-    const bare = spawnSync(process.execPath, [start, "prd", join(root, "free")], {
-      encoding: "utf8",
-      env,
-    });
-    expect(bare.stdout.split("\n")[0]).toBe("CLAUDE_CONFIG_DIR=/acct/harbor");
   });
 });
 

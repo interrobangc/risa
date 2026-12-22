@@ -1,0 +1,74 @@
+// Whether a program's account is logged in, what logs it in, and what its plan is (RISA-4269): what
+// every adapter answers of its accounts, and the asking they share.
+//
+// - A program is asked by its own status command, with a 10 s limit. It is asked again when the
+//   file its login is kept in changes, or after LOGIN_TTL_MS; a failed, slow or odd answer keeps
+//   the last one (all nulls with none).
+// - The fingerprint tells one login from another. The email itself is never returned, kept or logged.
+// Only a clear "logged out" is one: null (unknown) never holds or refuses anything.
+//
+// Env: RISA_LOGIN_CHECK=off turns the checks off (the tests' env).
+import { statSync } from "node:fs";
+
+type Env = Record<string, string | undefined>;
+
+/** How long a login answer holds while its file doesn't change. */
+export const LOGIN_TTL_MS = 5 * 60_000;
+/** The time limit on one status command. */
+export const LOGIN_LIMIT_MS = 10_000;
+
+export type Login = { loggedIn: boolean | null; fingerprint: string | null; plan: string | null };
+/** A status command, run: its exit and what it said; a run that failed or was stopped has no status, or throws. */
+export type LoginRun = (opts: { env: Env; limitMs: number }) => { status: number | null; out: string };
+/** The answers a caller keeps, by account. */
+export type LoginCache = Map<string, { login: Login; mtime: number | null; at: number }>;
+export type LoginAsk = { env?: Env; now?: number; cache?: LoginCache; run?: LoginRun };
+
+/** What is asked of a program's accounts. DIR is an account's folder; null, the one a start with nothing chosen gets. */
+export type AccountFacts = {
+  /** The account's login, and when it was asked (ms). */
+  login(dir: string | null, ask?: LoginAsk): Login & { at: number };
+  /** The shell line that logs it in. */
+  loginLine(dir: string | null, env?: Env): string;
+  /** Why no session may start on it, naming that line: it is logged out. Null: logged in, unknown, or the check is off. */
+  refusal(dir: string | null, ask?: LoginAsk): string | null;
+  /** The plan's name as the program gives it; null when unknown. */
+  plan(dir: string | null | undefined, env?: Env): string | null;
+};
+
+const UNKNOWN: Login = Object.freeze({ loggedIn: null, fingerprint: null, plan: null });
+
+/** Whether RISA_LOGIN_CHECK turns the login checks off. */
+export const loginCheckOff = (env: Env) => env.RISA_LOGIN_CHECK === "off";
+
+/** FILE's modification time; null when it is missing. */
+const changed = (file: string) => {
+  try {
+    return statSync(file).mtimeMs;
+  } catch {
+    // fallback: no login file (logged out, or kept elsewhere): the status is asked by age alone
+    return null;
+  }
+};
+
+/** ID's login: CACHE's while FILE is as it was and the answer young, else READ's; one READ can't give keeps the last. */
+export function keptLogin(
+  id: string,
+  file: string,
+  read: () => Login | null,
+  { cache = new Map(), now = Date.now() }: Pick<LoginAsk, "cache" | "now">,
+): Login & { at: number } {
+  const mtime = changed(file);
+  const hit = cache.get(id);
+  if (hit && hit.mtime === mtime && now - hit.at < LOGIN_TTL_MS) return { ...hit.login, at: hit.at };
+  let login: Login | null;
+  try {
+    login = read();
+  } catch {
+    // fallback: a failed or slow call keeps the last answer, or unknown
+    login = null;
+  }
+  const kept = login ?? hit?.login ?? UNKNOWN;
+  cache.set(id, { login: kept, mtime, at: now });
+  return { ...kept, at: now };
+}

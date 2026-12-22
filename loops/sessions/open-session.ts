@@ -105,7 +105,14 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { scriptLoops } from "./release-script.ts";
 import { isCodex, isHeadless } from "./headless.ts";
-import { adapterFor } from "../providers/door.ts";
+import {
+  adapterFor,
+  claudeChoiceFor,
+  claudeEnv,
+  claudeHome,
+  claudeState,
+  folderTrusted,
+} from "../providers/door.ts";
 import { agentFor } from "./agent-cli.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { CAPTAIN_SESSION, pickCaptain } from "./captain.ts";
@@ -126,15 +133,7 @@ import {
   permissionModeOf,
   tenderToolsOf,
 } from "../config/machine.ts";
-import {
-  CLAUDE,
-  CODEX,
-  claudeChoiceFor,
-  claudeEnv,
-  claudeHome,
-  claudeState,
-  folderTrusted,
-} from "../config/host.ts";
+import { CLAUDE, CODEX } from "../config/host.ts";
 
 /** The environment the claude of a session of KIND in MAIN's repo runs with (its config folder). */
 const claudeEnvOf = (kind: string, main: string | null) =>

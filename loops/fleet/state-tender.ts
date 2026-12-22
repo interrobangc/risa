@@ -24,7 +24,7 @@
 //   keeping each file's turns by size and mtime so an unchanged transcript isn't reread; a
 //   file no row of any project names this pass is dropped from it, a removed repo's or a
 //   failed scan's too (RISA-3858). The same reads give each Claude account's login signs
-//   (the program's `loginSigns`), noted in cost/login-refusals.ts each scan: the backstop for
+//   (the program's `loginSigns`), noted each scan (noteLogin): the backstop for
 //   a StopFailure hook that never ran (RISA-4276). ONROWS, when given, is handed the scanned rows
 //   ([project, rows][]), the project to main checkout map and the projects whose config failed
 //   to load (named by their folder), for the turn publisher.
@@ -81,10 +81,8 @@ import { scanAccounts } from "./state-accounts.ts";
 import { FACTS_SCHEMA, publishFacts } from "./state-facts.ts";
 import { scanSessions } from "./state-scan.ts";
 import { activityRows } from "../sessions/activity.ts";
-import { adapterFor } from "../providers/door.ts";
+import { accountKey, adapterFor, noteLogin } from "../providers/door.ts";
 import type { LoginSigns, Turn } from "../providers/door.ts";
-import { accountKey } from "../config/host.ts";
-import { noteLogin } from "../cost/login-refusals.ts";
 import { readPending, readRecords as readSessionRecords, sessionsDirOf } from "../sessions/sessions.ts";
 import { readRecords as readJobRecords } from "../jobs/door.ts";
 import { wakeFile, wakeSleep } from "./tender-wake.ts";

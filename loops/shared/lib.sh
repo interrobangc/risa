@@ -1440,8 +1440,8 @@ use_node() {
   node_is "$want" || { echo "need Node $want (from .nvmrc); got $(node -v 2>/dev/null || echo none)" >&2; return 1; }
 }
 
-# host_cli claude|codex|gh ARG… → that CLI run through the host layer
-# (host.ts): its output and its exit. No other core script runs the three.
+# host_cli gh ARG… → gh run through the host layer
+# (host.ts): its output and its exit. No other core script runs it.
 host_cli() { node "$loops_lib_dir/config/host.ts" "$@"; }
 
 # gh_transient TEXT → true when TEXT (a gh command's stderr) is a transient GitHub

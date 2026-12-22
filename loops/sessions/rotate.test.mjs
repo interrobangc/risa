@@ -615,7 +615,7 @@ describe("pnpm prd rotate", { timeout: scaledWait(60_000) }, () => {
       expect(r.status).toBe(0);
       await rotatedInto("prd-w");
       expect((await s.done).code).toBe(143);
-      // An account swap's hand-off (account.ts handOffLine), of the fresh session.
+      // An account swap's hand-off (handOffLine), of the fresh session.
       const fresh = record("prd-w").pid;
       expect(fresh).not.toBe(pid);
       r = run("commands/cli.ts", ["rotate", "w", "--mid-wave", "--reason", "swap"]);

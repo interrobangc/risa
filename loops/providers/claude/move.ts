@@ -14,11 +14,12 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
-import { folderPath } from "../../config/account-links.ts";
-import { claudeHome, claudeState, projectFolder } from "../../config/host.ts";
+import { projectFolder } from "../../config/host.ts";
 import { accountsOf } from "../../config/machine.ts";
 import { editJsonFile, isInside, realish } from "../../shared/paths.ts";
 import type { CheckoutMove, Follow } from "../transcripts.ts";
+import { claudeHome, claudeState } from "./home.ts";
+import { folderPath } from "./links.ts";
 
 type Env = Record<string, string | undefined>;
 

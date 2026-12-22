@@ -674,7 +674,7 @@ describe("the git floor", () => {
     expect(ok.stderr).toBe("");
   });
 
-  it("the door at loops/machine.mjs exits and prints as the module does, on a good config and a broken one", () => {
+  it("loops/machine.mjs check exits and prints as the module's does, on a good config and a broken one", () => {
     const good = join(tempDir("risa-door-"), "machine.json");
     writeFileSync(good, JSON.stringify({ repos: [] }));
     const broken = join(tempDir("risa-door-"), "machine.json");

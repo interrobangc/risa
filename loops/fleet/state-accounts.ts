@@ -2,7 +2,7 @@
 // lists, for the state tender to publish. Pure over injected readers: the `claude`
 // command (`run`), the clock (`now`), the environment (`env`) and a cache the caller keeps.
 //
-// - The login and its fingerprint: config/login.ts loginOf (cached; a failed call never stops a scan).
+// - The login and its fingerprint: its program's (kept a few minutes; a failed call never stops a scan).
 // - The usage: every configured repo's readings (`<main checkout>/.loops/.usage`), merged
 //   for the account by usage.ts mergeReadings, as the dispatcher merges them. `readAt` is
 //   the newest reading's time for the account even when the merge calls it stale.
@@ -17,8 +17,8 @@
 //   given session facts under the account's name.
 import { join } from "node:path";
 import { drainLineFor, planOf } from "../dispatch/drain-core.ts";
-import { accountKey } from "../config/host.ts";
-import { loginOf, runClaude, type Account, type Run } from "../config/login.ts";
+import { accountKey, adapterFor } from "../providers/door.ts";
+import type { Account, LoginRun } from "../providers/door.ts";
 import { accountsOf } from "../config/machine.ts";
 import { STALL_NO_RESET_MS, mergeReadings, readReadings, staleMsOf } from "../cost/usage.ts";
 import { timeOf } from "../shared/time-of.ts";
@@ -52,7 +52,7 @@ export function scanAccounts({
   repos = machine?.repos ?? [],
   sessions = [],
   now = Date.now(),
-  run = runClaude,
+  run,
   cache = new Map(),
   env = process.env,
   read = readReadings,
@@ -61,7 +61,7 @@ export function scanAccounts({
   repos?: (string | { path: string })[];
   sessions?: any[];
   now?: number;
-  run?: Run;
+  run?: LoginRun;
   cache?: Map<string, any>;
   env?: Record<string, string | undefined>;
   read?: (dir: string) => any[];
@@ -77,7 +77,7 @@ export function scanAccounts({
     const until = stalls.filter((t) => t !== null);
     const percents = [merged.fiveHour, merged.sevenDay].filter((w) => w !== null).map((w) => w.percent);
     const plan = planOf(a.dir, env);
-    const login = loginOf(a, { run, cache, now, env });
+    const login = adapterFor(null).account.login(a.dir, { run, cache, now, env });
     return {
       name: a.name,
       fingerprint: login.fingerprint,

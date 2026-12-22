@@ -39,7 +39,7 @@
 // counted one's is not a new turn.
 import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { codexHome } from "../../config/host.ts";
+import { codexHome } from "./home.ts";
 
 /** One turn's usage: its time (ISO), the model it ran on, and its tokens kept apart. */
 export type CodexTurn = {

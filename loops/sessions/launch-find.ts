@@ -3,8 +3,7 @@
 // the programs look for one (the providers' findLaunch) and adds what its record needs beside.
 import { existsSync, realpathSync } from "node:fs";
 import { join } from "node:path";
-import { defaultHome } from "../config/host.ts";
-import { findLaunch } from "../providers/door.ts";
+import { defaultHome, findLaunch } from "../providers/door.ts";
 import type { LaunchFound } from "../providers/door.ts";
 import { processTable } from "../shared/processes.ts";
 import { accountDirs, headlessSettingsFile, stopDirs } from "./headless.ts";

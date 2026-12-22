@@ -6,7 +6,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { drainSettings, planOf } from "./drain-core.ts";
 import { accountModeOf, accountsOf, laneCapOf, loadMachineConfig, tagsOf } from "../config/machine.ts";
-import { CONFIG_DIR_VAR, accountKey } from "../config/host.ts";
+import { CONFIG_DIR_VAR, accountKey } from "../providers/door.ts";
+import { headroomAccount, laneAccountStep, swapPercent } from "../scheduling/account-choice.ts";
 import { runningRelease } from "../landing/pin.ts";
 import { readRecords, recordLive, writeRecord } from "../sessions/sessions.ts";
 import { isCodexAccount, mergeReadings, readReadings, readUsage, staleMsOf } from "../cost/usage.ts";
@@ -15,7 +16,7 @@ import { HERE, OWN_ROOT, unblockDue } from "./base.ts";
 import { updateState } from "./state.ts";
 import { run } from "./run.ts";
 import { readBacklogOf } from "./facts.ts";
-import { accountsNow, requireHere } from "./drain.ts";
+import { accountsNow } from "./drain.ts";
 import type { pathsOf } from "./state.ts";
 import type { FleetDigest } from "./run.ts";
 import type { gather } from "./facts.ts";
@@ -23,7 +24,6 @@ import type { AccountsNow } from "./drain.ts";
 import type { Pick as DispatchPick } from "./dispatch-pick.ts";
 import type { Claims, Offer } from "../fleet/fleet-claims.ts";
 import type { MachineAccount } from "../config/machine.ts";
-import type * as AccountModule from "../config/account.ts";
 
 // ---- the digest ------------------------------------------------------------------
 
@@ -205,7 +205,6 @@ function accountFactsOf(
   const m = loadMachineConfig({ env });
   const accounts = accountsOf(m);
   if (!accounts.length) return null;
-  const mod: typeof AccountModule = requireHere("./config/account.ts");
   const dirs = [...new Set([p.usage, ...(m?.repos ?? []).map((r) => join(r.path, ".loops", ".usage"))])];
   // A Codex run's reading (a `codex:` account) is never a Claude account's.
   const all = dirs.flatMap((d) => (d ? readReadings(d) : [])).filter((r) => !isCodexAccount(r.account));
@@ -250,7 +249,6 @@ function accountFactsOf(
   if (target && fleet?.machinesNow) fleetRecords = fleet.machinesNow({ store: target.store, now });
   if (target && fleet?.budgetsNow) budgets = fleet.budgetsNow({ store: target.store, env });
   return {
-    mod,
     accounts,
     readings,
     drains,
@@ -265,7 +263,7 @@ function accountFactsOf(
 }
 
 /**
- * The account a start opens on (account.ts headroomAccount, RISA-1194), from the account
+ * The account a start opens on (headroomAccount, RISA-1194), from the account
  * facts (accountFactsOf). Null with none, or no usable account (a logged-out one isn't).
  */
 export function startAccountOf(
@@ -274,18 +272,18 @@ export function startAccountOf(
 ): { account: MachineAccount; why: string } | null {
   const f = accountFactsOf(p, opts);
   if (!f) return null;
-  const { mod, lanes: _lanes, mode, current, ...facts } = f;
+  const { lanes: _lanes, mode, current, ...facts } = f;
   if (mode === "machine-locked") {
     const account = f.accounts.find((a) => a.name === current);
     return account && !f.loggedOut?.has(account.name)
       ? { account, why: "machine-locked: the machine's default account" }
       : null;
   }
-  return mod.headroomAccount({ ...facts, now: opts.now });
+  return headroomAccount({ ...facts, now: opts.now });
 }
 
 /**
- * The lane's account (account.ts laneAccountStep, RISA-1194): each of this repo's live
+ * The lane's account (laneAccountStep, RISA-1194): each of this repo's live
  * managed lanes whose record account is at the swap line, stalled or logged out moves to the best other
  * account; each change is written to its record (`account`, `accountAt`; not on a dry run),
  * and the context hook tells the session to hand off. Its lines.
@@ -299,11 +297,11 @@ export function laneAccountsTick(
 ): string[] {
   const f = accountFactsOf(p, opts);
   if (!f || !f.lanes.length) return [];
-  const { mod, mode, current, ...facts } = f;
-  const step = mod.laneAccountStep({
+  const { mode, current, ...facts } = f;
+  const step = laneAccountStep({
     ...facts,
     ...(mode === "machine-locked" ? { onto: current } : {}),
-    swapLine: mod.swapPercent(opts.env),
+    swapLine: swapPercent(opts.env),
     now: opts.now,
   });
   if (dryRun) return step.lines.map((l) => `would move ${l}`);
