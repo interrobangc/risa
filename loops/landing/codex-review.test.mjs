@@ -1124,11 +1124,40 @@ describe("a clean verdict carried over dev merges", () => {
       expect(() => git("merge", "-q", "--no-ff", "-m", "merge dev", "dev")).toThrow();
       const both = commit({ [CONTEXT_PAIRS]: pairs({ ...base, "a -> b": 8, "k -> l": 2 }) }, "merge dev");
       expect(checkDocs(pr(both, [tip, "completed"]))).toMatchObject({ state: "clean", carriedPairs: true });
-      // A pair line added by main is more than a count.
+      // A pair line added by main, "a -> b" not added up, is more than a count.
       const added = mergeDev({
         [CONTEXT_PAIRS]: pairs({ ...base, "a -> b": 8, "k -> l": 2, "m -> n": 1 }),
       });
       expect(checkDocs(pr(added, [tip, "completed"]))).toMatchObject({ state: "stale" });
+    });
+
+    // RISA-4819: two topics opening or closing pairs cost a new review and a new Codex round each.
+    it("carries over a merge whose context pairs are both sides' changes added up, a new pair included", () => {
+      const pairs = (allowed) => JSON.stringify({ allowed }, null, 2) + "\n";
+      const base = { "a -> b": 5, "c -> d": 1, "k -> l": 1 };
+      mkdirSync(join(repo, "loops/checks"), { recursive: true });
+      git("checkout", "-q", "dev");
+      commit({ [CONTEXT_PAIRS]: pairs(base) }, "the pairs");
+      git("checkout", "-q", "prd/x");
+      git("merge", "-q", "--no-ff", "-m", "merge dev", "dev");
+      const tip = commit({ [CONTEXT_PAIRS]: pairs({ ...base, "a -> b": 6, "b -> c": 1 }) }, "mine");
+      git("checkout", "-q", "dev");
+      commit({ [CONTEXT_PAIRS]: pairs({ "a -> b": 7, "b -> d": 2, "k -> l": 1 }) }, "dev's");
+      git("checkout", "-q", "prd/x");
+      expect(() => git("merge", "-q", "--no-ff", "-m", "merge dev", "dev")).toThrow();
+      const summed = { "a -> b": 8, "b -> c": 1, "b -> d": 2, "k -> l": 1 };
+      const head = commit({ [CONTEXT_PAIRS]: pairs(summed) }, "merge dev");
+      expect(checkDocs(pr(head, [tip, "completed"]))).toMatchObject({
+        state: "clean",
+        carriedFrom: tip,
+        carriedPairs: true,
+      });
+      expect(carryRefusal(repo, "dev", tip, head, withTestTimes(docs), { overlap: true })).toBeNull();
+      // A number that is no sum was set by hand: a new review.
+      git("reset", "-q", "--hard", "HEAD^");
+      expect(() => git("merge", "-q", "--no-ff", "-m", "merge dev", "dev")).toThrow();
+      const wrong = commit({ [CONTEXT_PAIRS]: pairs({ ...summed, "a -> b": 9 }) }, "merge dev");
+      expect(checkDocs(pr(wrong, [tip, "completed"]))).toMatchObject({ state: "stale" });
     });
 
     it("doesn't carry over a context-pairs bump beside another shared file", () => {
