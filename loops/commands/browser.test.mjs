@@ -23,7 +23,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { stubHookConfig } from "../test-support/config-fixture.mjs";
 import { makeRepo, SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
 // The repo's own copy (makeRepo's), so it reads the sample's config.
 let BROWSER;
@@ -869,7 +869,9 @@ describe("a take while every browser lease is held", SLOW, () => {
     holdBoth();
     const r = begin({});
     expect(await until(() => /waiting \(up to /.test(r.out()), 30_000)).toBe(true);
-    const under = execFileSync("ps", ["-A", "-o", "pid=,ppid=,command="], { encoding: "utf8" }).split("\n");
+    const under = runGroup("ps", ["-A", "-o", "pid=,ppid=,command="], { encoding: "utf8" }).stdout.split(
+      "\n",
+    );
     const take = under.find(
       (l) => l.trim().split(/\s+/)[1] === String(r.pid) && l.includes("queueing/lease.ts"),
     );
