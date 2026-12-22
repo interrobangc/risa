@@ -8,7 +8,7 @@
 // settled, with its note and how far it came.
 //
 // One that dies is started again after a wait, doubled at each death in a row; one that has died MAX_DEATHS times
-// in a row is started no more. Each death is logged.
+// in a row is given up: it is started again only when the driver asks (`retry`). Each death is logged.
 import { spawn } from "node:child_process";
 import type { CodexLimits } from "./log.ts";
 
@@ -56,7 +56,7 @@ export type CompanionSay =
   /** The denial is dealt with: it isn't told again. */
   | { say: "reported" };
 
-/** Deaths in a row after which a companion is started no more. */
+/** Deaths in a row after which a companion is given up. */
 export const MAX_DEATHS = 5;
 /** The wait before the first restart, ms. */
 const RESTART_MS = 1_000;
@@ -67,6 +67,8 @@ export interface Companion {
   /** Starts it; what is told before then is told at its start, where it still matters. */
   start(): void;
   tell(t: Exclude<DriverTell, { tell: "hello" | "taken" | "refused" }>): void;
+  /** Starts one given up once more: `back` once it says a word, else `gone` again. */
+  retry(): void;
   /** Closes its stdin: it ends by itself. */
   end(): void;
 }
@@ -84,8 +86,10 @@ export interface CompanionOpts {
   take: (text: string) => Promise<{ via: string }>;
   wake: () => void;
   over: (why: string) => void;
-  /** It is started no more. */
+  /** It is given up. */
   gone: () => void;
+  /** One given up runs again. */
+  back: () => void;
 }
 
 /** The companion of one driver, not yet started. */
@@ -94,10 +98,19 @@ export function companionOf(opts: CompanionOpts): Companion {
   let child: ReturnType<typeof spawn> | null = null;
   let deaths = 0;
   let ended = false;
+  let givenUp = false;
   let timer: NodeJS.Timeout | null = null;
   const texts = new Map<string, HandedText>();
-  /** The last size, usage and denial, told again at each start: one told to a companion that died may be lost. */
+  /** The last size and denial, told again at each start: one told to a companion that died may be lost. */
   const last = new Map<string, DriverTell>();
+  /** Each usage window's last reading, told again so too: a snapshot may name one window alone. */
+  const windows = new Map<string, { at: number; limits: CodexLimits }>();
+  /** The windows' readings, those of one time in one line, oldest first. */
+  const usages = (): DriverTell[] => {
+    const byTime = new Map<number, CodexLimits>();
+    for (const { at, limits } of windows.values()) byTime.set(at, { ...byTime.get(at), ...limits });
+    return [...byTime].sort(([a], [b]) => a - b).map(([at, limits]) => ({ tell: "usage", limits, at }));
+  };
 
   const write = (t: DriverTell) => void child?.stdin?.write(`${JSON.stringify(t)}\n`);
 
@@ -108,6 +121,11 @@ export function companionOf(opts: CompanionOpts): Companion {
   };
 
   const hear = (m: CompanionSay) => {
+    if (givenUp) {
+      givenUp = false;
+      log("companion back");
+      opts.back();
+    }
     switch (m.say) {
       case "hold":
         return void texts.set(m.id, { id: m.id, note: m.note, state: "held" });
@@ -147,7 +165,8 @@ export function companionOf(opts: CompanionOpts): Companion {
       if (Date.now() - startedAt >= STEADY_MS) deaths = 0;
       deaths++;
       if (deaths >= MAX_DEATHS) {
-        log("companion gone", { how, deaths, held: [...texts.keys()] });
+        givenUp = true;
+        log("companion gone", { how, deaths, held: [...texts.values()] });
         return opts.gone();
       }
       const waitMs = (opts.restartMs ?? RESTART_MS) * 2 ** (deaths - 1);
@@ -181,14 +200,20 @@ export function companionOf(opts: CompanionOpts): Companion {
       }
     });
     write({ tell: "hello", ...opts.hello(), texts: [...texts.values()] });
-    for (const t of last.values()) write(t);
+    for (const t of [...last.values(), ...usages()]) write(t);
   };
 
   return {
     start,
     tell(t) {
-      if (t.tell === "size" || t.tell === "usage" || t.tell === "denial") last.set(t.tell, t);
+      if (t.tell === "size" || t.tell === "denial") last.set(t.tell, t);
+      if (t.tell === "usage")
+        for (const [name, window] of Object.entries(t.limits))
+          windows.set(name, { at: t.at, limits: { [name]: window } });
       write(t);
+    },
+    retry() {
+      if (!child && !timer) start();
     },
     end() {
       ended = true;

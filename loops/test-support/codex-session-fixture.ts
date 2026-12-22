@@ -1,6 +1,7 @@
 // A Codex session for a test, both sides real: launched through providers' door on the fake app-server
 // (fake-codex-app-server.ts) as `codex` on PATH, with sessions' own companion (sessions/codex-companion.ts), in
-// a throwaway project's sessions folder. endSessions() ends every one started, for a test's afterEach.
+// a throwaway project's sessions folder. endSessions() ends every one started, for a test's
+// afterEach; a killed worker's are ended by a watcher.
 import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
@@ -9,7 +10,7 @@ import { createMessage, listMessages, sessionMailbox } from "../asks/messages.ts
 import { adapterFor, launchFiles, type DriverState } from "../providers/door.ts";
 import { codexShim, fakeRecord } from "./fake-codex-app-server.ts";
 import { scaledWait } from "./test-limits.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { spawnGroup, testTempDir } from "./test-temp.mjs";
 
 export const NAME = "slice-fable-1";
 export const STARTED = "2026-12-16T00:00:00Z";
@@ -125,6 +126,10 @@ export function startSession({
   }
   const { pid } = run;
   running.push(pid);
+  // The launch detaches the driver, so a killed test worker would leave it: a watcher in a managed group ends it then.
+  const watch =
+    'while kill -0 "$1" && kill -0 "$2"; do sleep 1; done 2>/dev/null; kill -9 -- "-$2" 2>/dev/null';
+  spawnGroup("sh", ["-c", watch, "sh", String(process.pid), String(pid)], { stdio: "ignore", limit: 600 });
   const { log, state: stateFile, specFile } = launchFiles(files, NAME);
   const state = () => JSON.parse(readFileSync(stateFile, "utf8")) as DriverState;
   const box = sessionMailbox(main, NAME);

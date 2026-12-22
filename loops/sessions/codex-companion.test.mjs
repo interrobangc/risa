@@ -1,8 +1,9 @@
 // A Codex session's companion: over the real driver on the fake app-server (codex-session-fixture.ts), killed at
 // each step of a hand-over, and, once gone for good, reported by the session's hook; its rules on their own.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { ON_HUB, createMessage, listMessages, markDelivered, sessionMailbox } from "../asks/messages.ts";
 import { launchFiles } from "../providers/door.ts";
 import { standIn } from "../test-support/stand-in.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
@@ -222,16 +223,23 @@ describe("the companion told", () => {
   });
 });
 
-describe("a companion gone for good", () => {
-  it("is reported by the session's hook at its turn's end, once a driver, and never while it runs", async () => {
+describe("a companion gone for good", CASE, () => {
+  it("is reported by the session's hook at a turn's end, tried again when that failed, and then no more", async () => {
     const dir = testTempDir("cg-");
     const sessions = join(dir, ".loops", ".sessions");
     mkdirSync(join(sessions, ".headless"), { recursive: true });
     const calls = join(dir, "calls");
-    writeFileSync(join(dir, "risa"), `#!/bin/sh\nprintf '%s\\n' "$1 $2" >> '${calls}'\n`, { mode: 0o755 });
+    const down = join(dir, "down");
+    // A stand-in `risa`, which can't reach the backlog while DOWN is there.
+    writeFileSync(
+      join(dir, "risa"),
+      `#!/bin/sh\nif [ -e '${down}' ]; then echo "risa can't be reached" >&2; exit 1; fi\nprintf '%s\\n' "$1 $2" >> '${calls}'\n`,
+      { mode: 0o755 },
+    );
     const pid = /** @type {number} */ (standIn().pid);
     const files = launchFiles(join(sessions, ".headless"), NAME);
     writeFileSync(files.specFile, JSON.stringify({ state: files.state }));
+    writeFileSync(files.log, "");
     const driver = { pid, threadId: "t", turnId: null, status: "idle" };
     const record = { kind: "slice", cli: "codex", headless: true, pid, started: STARTED };
     writeFileSync(join(sessions, `${NAME}.json`), JSON.stringify(record));
@@ -241,14 +249,64 @@ describe("a companion gone for good", () => {
         name: NAME,
         env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
       });
+    const log = () => readFileSync(files.log, "utf8");
     writeFileSync(files.state, JSON.stringify(driver));
     expect(look("Stop")).toBe(false);
     writeFileSync(files.state, JSON.stringify({ ...driver, companion: "gone" }));
     expect(look("PostToolUse")).toBe(false);
+    writeFileSync(down, "");
     expect(look("Stop")).toBe(true);
+    // Not twice at once.
     expect(look("UserPromptSubmit")).toBe(false);
-    await wait(() => existsSync(calls), "the report");
+    await wait(() => log().includes("gone companion not reported"), "the failure logged");
+    expect(log()).toContain("can't be reached");
+    rmSync(down);
+    expect(look("Stop")).toBe(true);
+    await wait(() => log().includes("gone companion reported"), "the report");
     expect(readFileSync(calls, "utf8").trim().split("\n")).toEqual([expect.stringContaining(NAME)]);
+    expect(look("Stop")).toBe(false);
+  });
+});
+
+describe("a claim a companion before this one left", CASE, () => {
+  it("is released once the mailbox can be read, though the first look at it failed", async () => {
+    const main = testTempDir("cr-");
+    const box = sessionMailbox(main, NAME);
+    const { id } = createMessage(box, {
+      from: { project: "risa", machine: "fake-machine", session: "prd-fable" },
+      to: "risa",
+      text: SECRET,
+      session: NAME,
+    });
+    const at = Date.now();
+    markDelivered(box, [id], at);
+    // A marker that can't be read: every read of the mailbox throws.
+    const marker = join(main, ".loops", ".messages", ON_HUB);
+    mkdirSync(dirname(marker), { recursive: true });
+    writeFileSync(marker, "{");
+    /** @type {any[]} */ const said = [];
+    /** @type {string[]} */ const logged = [];
+    const c = companion({
+      env: { RISA_SESSIONS_DIR: join(main, ".loops", ".sessions") },
+      say: (s) => said.push(s),
+      log: (event) => logged.push(event),
+      pollMs: 20,
+    });
+    const text = { id: "t1", note: { ids: [id], at, who: null }, state: /** @type {const} */ ("held") };
+    c.hear({
+      tell: "hello",
+      session: NAME,
+      pid: 1,
+      startedMs: Date.now(),
+      idle: false,
+      due: false,
+      texts: [text],
+    });
+    await wait(() => logged.includes("mail claim not settled"), "the failed look");
+    rmSync(marker);
+    await wait(() => said.some((s) => s.say === "settled"), "the claim settled");
+    expect(listMessages(box)[0].deliveredAt).toBeFalsy();
+    await c.end();
   });
 });
 

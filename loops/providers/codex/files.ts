@@ -66,7 +66,7 @@ export interface DriverState {
   error?: string;
   /** The next turn number `n` per run (thread id), kept across relaunches; a run with none is seeded from the turns file. */
   nextN?: Record<string, number>;
-  /** The companion kept dying and is started no more: the session goes on without it. */
+  /** The companion kept dying and is given up: the session goes on without it. */
   companion?: "gone";
 }
 

@@ -23,7 +23,7 @@
 //
 // A text the companion hands over goes to `input`, in the control requests' order. An idle thread due a carry-on
 // turn (wake.ts) starts one once the companion says so, on a thread still idle with no stop asked; with the
-// companion gone for good, by itself. Told that the session is over, it ends itself, closing app-server (an idle
+// companion given up, it tries that once more, and wakes by itself if it dies again. Told that the session is over, it ends itself, closing app-server (an idle
 // thread only; a running one is left its turn). With no companion nothing wakes.
 import {
   appendFileSync,
@@ -215,11 +215,13 @@ export async function drive(spec: DriverSpec): Promise<void> {
           save({ companion: "gone" });
           if (wake.due()) carryOn();
         },
+        back: () => save({ companion: undefined }),
       })
     : null;
   const wakeMs = Number(env.RISA_CODEX_WAKE_MS) > 0 ? Number(env.RISA_CODEX_WAKE_MS) : WAKE_MS;
   const wake = wakeTimer(wakeMs, () => {
-    if (state.companion === "gone") carryOn();
+    // One given up gets a fresh try, which ends in its say or in `gone`: it may hold claims to give back.
+    if (state.companion === "gone") companion?.retry();
     else companion?.tell({ tell: "idle", due: true });
   });
 

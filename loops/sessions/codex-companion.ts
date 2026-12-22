@@ -98,6 +98,8 @@ class Mail {
   private readonly waiting = new Map<string, (o: Outcome) => void>();
   private unread = "";
   private failures = 0;
+  /** The driver is gone: nothing more is tried again. */
+  private over = false;
   /** When a look may hand over again, ms. */
   againAt = 0;
 
@@ -148,6 +150,7 @@ class Mail {
 
   /** The driver is gone: what it never answered for was not taken. */
   driverGone() {
+    this.over = true;
     for (const id of [...this.waiting.keys()]) this.heard(id, { error: "the driver ended" });
   }
 
@@ -227,15 +230,20 @@ class Mail {
     else if (text.state === "taken") outcome = { via: text.via };
     else outcome = { error: text.state === "refused" ? text.error : "never handed over" };
     const dir = this.box();
-    let claimed: any[];
-    try {
-      // Those this claim stamped: one another reader delivered meanwhile bears another stamp.
-      claimed = listMessages(dir).filter(
-        (m) => ids.includes(String(m.id)) && Date.parse(m.deliveredAt ?? "") === at,
-      );
-    } catch (e) {
-      // Left unsettled: the driver tells the next companion of it again.
-      return this.log("mail claim not settled", { messages: ids, error: errorOf(e) });
+    let claimed: any[] | null = null;
+    for (let failures = 0; !claimed;) {
+      try {
+        // Those this claim stamped: one another reader delivered meanwhile bears another stamp.
+        claimed = listMessages(dir).filter(
+          (m) => ids.includes(String(m.id)) && Date.parse(m.deliveredAt ?? "") === at,
+        );
+      } catch (e) {
+        // Tried again after a hand-over's back-off; one still unsettled at the end, the driver tells the next of.
+        if (!failures++) this.log("mail claim not settled", { messages: ids, error: errorOf(e) });
+        if (this.over) return;
+        await new Promise((r) => setTimeout(r, mailRetryMs(failures, this.pollMs)));
+        if (this.over) return;
+      }
     }
     const mine = claimed.map((m) => String(m.id));
     if ("error" in outcome) {
@@ -420,7 +428,8 @@ export function companion({
       ended = true;
       if (timer) clearInterval(timer);
       mail.driverGone();
-      await Promise.all([look, recovered]);
+      // Not a recovery that waits to try again: the look, and what is settled at once.
+      await Promise.all([look, Promise.race([recovered, new Promise((r) => setTimeout(r, 1_000))])]);
     },
   };
 }

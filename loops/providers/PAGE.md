@@ -39,7 +39,7 @@ A session's driver has mail to take in and things to tell, and knows neither a m
 - **The driver tells:** first whose session it is; then a turn's start and end, idle (and when it has been idle long enough to be woken), a draft stored, a usage reading, a size, a sandbox denial, a text taken or refused.
 - **It is told:** a text to take, with an id; that an idle thread may be woken; or that the session is over, with why. Before a text, a note to hold under its id until that text is settled: what a companion needs to finish or give back its claim if it dies.
 
-A companion that dies is started again, and is told the notes not settled and how far each text came: it gives back what the driver never took. One that keeps dying is logged, the session goes on without it and wakes by itself, and its starter hears of it: the driver's state says so.
+A companion that dies is started again, and is told the notes not settled and how far each text came: it gives back what the driver never took. One that keeps dying is logged and given up, and its starter hears of it: the driver's state says so. The session goes on without it. When its idle thread is next due, the driver tries the companion once more, and wakes by itself if that dies too.
 
 ## Receiving from backlog
 

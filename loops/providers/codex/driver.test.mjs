@@ -716,9 +716,57 @@ describe("codex-driver companion", CASE, () => {
     await wait(() => d.state()?.companion === "gone", "the companion given up");
     expect(await d.ask({ op: "state" })).toMatchObject({ ok: true, state: { companion: "gone" } });
     expect(d.logged().filter((l) => l.event === "companion died")).toHaveLength(4);
-    expect(d.logged().filter((l) => l.event === "companion gone")).toHaveLength(1);
     await wait(() => texts(d.sent("turn/start")).includes(CARRY_ON_TEXT), "a carry-on turn");
     expect(await d.ask({ op: "input", text: "go" })).toMatchObject({ ok: true });
+  });
+
+  it("tries a companion it gave up again when the thread is next due, its held texts told, and takes it back", async () => {
+    // It dies at each start until REPAIRED is there; then it is the stand-in.
+    const dir = testTempDir("cb-");
+    const [told, said, at, repaired] = ["told", "say", "at", "repaired"].map((f) => join(dir, f));
+    const body = `if (!require("node:fs").existsSync(process.argv[4])) process.exit(1);${STAND_IN}`;
+    // Every turn ends at once, so the thread is due again and again.
+    const ends = Array.from({ length: 40 }, (_, i) => completed(`turn-${i + 1}`));
+    const d = start([{ on: "turn/start", send: ends }], {
+      companion: [process.execPath, "-e", body, told, said, at, repaired],
+      companionRestartMs: 20,
+      env: { RISA_CODEX_WAKE_MS: "1500" },
+    });
+    await wait(() => d.state()?.companion === "gone", "the companion given up");
+    writeFileSync(repaired, "");
+    await wait(
+      () => fakeRecord(told).some((l) => l.tell === "hello" && l.due),
+      "the companion told it is due",
+    );
+    const turns = d.sent("turn/start").length;
+    appendFileSync(said, `${JSON.stringify({ say: "wake" })}\n`);
+    await wait(() => d.sent("turn/start").length > turns, "a carry-on turn");
+    expect(d.state().companion).toBeUndefined();
+  });
+
+  it("tells a companion started later each usage window's last reading, though the last snapshot names one alone", async () => {
+    const five = { usedPercent: 42, windowDurationMins: 300, resetsAt: 2_000_000_000 };
+    const d = withCompanion([
+      {
+        on: "turn/steer",
+        send: [
+          {
+            method: "account/rateLimits/updated",
+            params: { rateLimits: { limitId: "codex", primary: five } },
+          },
+        ],
+      },
+    ]);
+    await d.running();
+    await wait(() => d.told("usage").length > 0);
+    await d.ask({ op: "input", text: "go" });
+    await wait(() => d.told("usage").at(-1).limits.fiveHour?.percent === 42);
+    const before = d.told("usage").length;
+    process.kill(d.pids()[0], "SIGKILL");
+    await wait(() => d.told("hello").length === 2 && d.told("usage").length === before + 2);
+    const again = d.told("usage").slice(before);
+    expect(again.find((u) => u.limits.fiveHour)?.limits.fiveHour.percent).toBe(42);
+    expect(again.find((u) => u.limits.sevenDay)?.limits.sevenDay.percent).toBe(20);
   });
 
   it("never wakes with no companion in its spec, as an older release wrote it", async () => {
