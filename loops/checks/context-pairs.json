@@ -72,7 +72,7 @@
     "dispatch -> sessions": 53,
     "dispatch -> store": 25,
     "fleet -> asks": 5,
-    "fleet -> backlog": 6,
+    "fleet -> backlog": 7,
     "fleet -> config": 27,
     "fleet -> cost": 2,
     "fleet -> dispatch": 6,
