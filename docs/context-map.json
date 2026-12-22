@@ -76,12 +76,17 @@
     },
     {
       "name": "prompts",
-      "purpose": "What a session reads first: the prompt scripts, their render, the role docs' reader, a slice's brief and fields, and the flavor packs.",
+      "purpose": "What a session reads first: the prompt scripts, their render, a slice's brief and fields, and the flavor packs. It empties into roles and build (RISA-4803).",
       "modules": ["loops/prompt.sh"]
     },
     {
       "name": "queueing",
       "purpose": "Who goes next at a limited resource: the core that orders, yields and waits, and the landing line on it, behind one door (loops/queueing/PAGE.md).",
+      "modules": []
+    },
+    {
+      "name": "roles",
+      "purpose": "What each kind of agent is: its docs, and next its model, limits, tools, prompt and persona, behind one door (loops/roles/PAGE.md).",
       "modules": []
     },
     {

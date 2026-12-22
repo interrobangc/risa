@@ -29,8 +29,8 @@
 //   a TypeScript module that is not a -fixture file (codeHash's rule, dispatch/base.ts), and
 //   shared/, copied beside them into DEST (the loops folder the site copies into). A
 //   -fixture.ts in a folder that qualifies is still copied: fixtures may import it.
-// - Any of these copies that takes prompts/prompt-text.ts takes prompts/code-read/*.md too: the
-//   words it reads when code calls codeRead, which no import names; one that takes
+// - Any of these copies takes the Markdown a copied module reads by a literal path too
+//   (`new URL("./words.md", import.meta.url)`: the texts code fills); one that takes
 //   config/host.ts takes the loops/*-settings.json files it reads too, and one that takes
 //   config/settings.ts each area's settings.json (RISA-4773), and one that takes
 //   checks/lease-kinds.ts or lease.sh the lease-kinds.json it names.
@@ -40,7 +40,7 @@
 //   backlog/ stub a fixture wrote first stays, as copyBacklog leaves a loops/ one. A fixture
 //   that stubs a loops/ file (sessions/open-session.sh) writes its stub after.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
 import { ROOT, reachable, underDir } from "./test-backlog-files.mjs";
 
@@ -126,7 +126,6 @@ function reach({ roots = DISPATCH_ROOTS, extra = [], root = ROOT, shell: follow 
     }
   }
   const files = [...underDir(reached, loops), ...scripts, ...shell];
-  if (files.includes(FILLER)) files.push(...codeReadFiles(join(root, "loops")));
   if (files.includes(HOST)) files.push(...settingsFiles(join(root, "loops")));
   if (files.includes(SETTINGS)) files.push(...areaSettings(join(root, "loops")));
   if (files.includes(KINDS) || files.includes("lease.sh")) files.push(KINDS_DATA);
@@ -138,11 +137,11 @@ function reach({ roots = DISPATCH_ROOTS, extra = [], root = ROOT, shell: follow 
 }
 
 /** A literal sibling path a module resolves against its own URL: `new URL("./x.mjs", import.meta.url)`. */
-const SPAWN_PATH = /new URL\(\s*(["'])(\.{1,2}\/[^"'\s$]+\.(?:mjs|ts|sh))\1\s*,\s*import\.meta\.url\s*\)/g;
+const SPAWN_PATH = /new URL\(\s*(["'])(\.{1,2}\/[^"'\s$]+\.(?:mjs|ts|sh|md))\1\s*,\s*import\.meta\.url\s*\)/g;
 
 /**
  * The files (absolute paths, under ROOT) the modules in REACHED name by a literal SPAWN_PATH
- * on a non-comment line, when the file is there: the modules they spawn or read as code.
+ * on a non-comment line, when the file is there: the modules they spawn or read as code, and the Markdown they read words from.
  * @param {Iterable<string>} reached
  * @param {string} root
  * @returns {string[]}
@@ -163,8 +162,6 @@ function spawnedBy(reached, root) {
   return [...out];
 }
 
-/** The prompt filler, and the folder of the Markdown it reads when code calls (codeRead). */
-const FILLER = "prompts/prompt-text.ts";
 // The host layer reads the session settings files (offload-last-hop-4: sessionSettings' inbox
 // hook takes its command from context-settings.json), which no import names.
 const HOST = "config/host.ts";
@@ -186,17 +183,6 @@ function settingsFiles(/** @type {string} */ loops) {
 /** The kinds of lease, a data file: this module and lease.sh name it by its path alone. */
 const KINDS = "checks/lease-kinds.ts";
 const KINDS_DATA = "checks/lease-kinds.json";
-
-const CODE_READ = "prompts/code-read";
-
-/** The code-read Markdown under LOOPS (paths from it); none in a tree without the folder. */
-function codeReadFiles(/** @type {string} */ loops) {
-  const dir = join(loops, CODE_READ);
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir)
-    .filter((f) => f.endsWith(".md"))
-    .map((f) => `${CODE_READ}/${f}`);
-}
 
 /** A loops/ path a shell line names after a `$var/`, `${var}/` or `$(dirname …)/` prefix. */
 const SHELL_PATH = /\$(?:\{?\w+\}?|\(dirname "\$(?:0|\{BASH_SOURCE\[0\]\})"\))\/([\w./-]+\.(?:mjs|ts|sh))\b/g;
@@ -267,8 +253,6 @@ export function copyLoops(repo, opts = {}) {
  */
 export function copyLoopsFolders(dest, root = ROOT) {
   const from = join(root, "loops");
-  /** @param {string} f a path from loops/, as one from its own subfolder of it */
-  const inFolder = (f) => f.slice(f.indexOf("/") + 1);
   const done = [];
   for (const e of readdirSync(from, { withFileTypes: true })) {
     if (!e.isDirectory() || e.name === "node_modules") continue;
@@ -277,8 +261,15 @@ export function copyLoopsFolders(dest, root = ROOT) {
       .map((f) => f.name);
     if (e.name !== "shared" && !files.some((f) => f.endsWith(".ts") && !/-fixture\.ts$/.test(f))) continue;
     if (existsSync(join(from, e.name, "settings.json"))) files.push("settings.json");
-    if (files.some((f) => `${e.name}/${f}` === FILLER)) files.push(...codeReadFiles(from).map(inFolder));
-    if (files.some((f) => `${e.name}/${f}` === KINDS)) files.push(inFolder(KINDS_DATA));
+    if (files.some((f) => `${e.name}/${f}` === KINDS)) files.push(basename(KINDS_DATA));
+    const words = spawnedBy(
+      files.map((f) => join(from, e.name, f)),
+      root,
+    ).filter((f) => f.endsWith(".md") && f.startsWith(from + sep));
+    for (const f of words) {
+      mkdirSync(dirname(join(dest, relative(from, f))), { recursive: true });
+      copyFileSync(f, join(dest, relative(from, f)));
+    }
     for (const f of files) {
       mkdirSync(dirname(join(dest, e.name, f)), { recursive: true });
       copyFileSync(join(from, e.name, f), join(dest, e.name, f));

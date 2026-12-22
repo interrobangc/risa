@@ -37,7 +37,7 @@
 #   prompt.sh skeptic code --topic <t> --tip <sha> --round 1|2 --evidence <file>   a topic wave's code review
 #
 # Where each part lives: the words are Markdown, prompts/<kind>.md (skeptic's aside), filled by
-# prompts/prompt-text.ts, whose header documents the {{…}} marks. This file only picks the
+# shared/prompt-text.ts, whose header documents the {{…}} marks. This file only picks the
 # kind's script and sources it, which works out the values and the sections and nothing else,
 # so open the .md to read or change what a prompt says.
 #   prompts/shared.md        the rules several prompts print, each written once

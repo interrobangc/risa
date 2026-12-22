@@ -1,31 +1,23 @@
-#!/usr/bin/env node
-// doc <role> [section]: a role's doc as a session reads it.
+// A role's or a skill's doc (door.ts), from Risa's own Markdown and the additions the config names.
 //
 // Each role (loop, orchestrator, planner, …) has one generic doc, the core's, in
-// docs/<role>.md beside this file. A project changes it through its config's
+// loops/docs/<role>.md. A project changes it through its config's
 // roles group: `roles.<role>.additions` (a file merged into the generic doc) or
 // `roles.<role>.replacement` (a file printed instead of it; refused for an
 // append-only role, APPEND_ONLY_ROLES). An additions section
 // whose ## heading is one of the generic doc's ## headings goes at the end of that
-// section; the rest follow the generic doc's last line (mergeAdditions). One
+// section; the rest follow the generic doc's last line (shared/headings.ts's mergeAdditions). One
 // that opens with an HTML comment (`<!-- … -->`, a pointer for someone reading the
 // file itself) has it left out, and so does a one-line paragraph under its # title
-// that sends the reader to this command for the role (dropPointer). With a section, only that heading's text: the
+// that sends the reader to the doc command for the role (dropPointer). With a section, only that heading's text: the
 // heading line through the line before the next heading of its level or higher,
 // from the merged doc. The tool's own commands are `{{prd}}` and `{{backlog}}` in the
 // generic docs, filled from the config's tool names (the additions may use them too),
 // and `{{hotfix}}` is the hotfix branch prefix (branches.prefixes.hotfix, default hotfix/).
-//
-// `--additions-section <role> <heading>` prints that section of the role's additions
-// file alone (exit 1 when it has none): how a prompt tells a project replaces a part.
-// Exit 2 on an unknown role or section, a named file that is missing, or a role
-// that names both. Every prompt and core file names a role's doc through this
-// command, never by its path.
-import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "../shared/is-main.mjs";
-import { ConfigError, loadConfig, toolCommands } from "../config/config.ts";
+import { mergeAdditions, sectionOf } from "../shared/headings.ts";
 
 /** The core's generic role docs. */
 export const GENERIC_DIR = fileURLToPath(new URL("../docs", import.meta.url));
@@ -40,15 +32,13 @@ type DocConfig = {
   branches?: { prefixes?: { hotfix?: string } };
   tool?: { prd?: string; backlog?: string };
 };
-type Heading = { level: number; text: string };
-type Part = { heading?: string; lines: string[] };
 
 /**
- * The skills (RISA-4683): Risa's steps for one moment of the work, in loops/plugin, a Claude Code
- * plugin folder session.sh gives every Claude session, which opens one as `risa:<name>`. Their
+ * The skills (RISA-4683): Risa's steps for one moment of the work, in loops/plugin, a plugin
+ * folder a session that takes skills is given, which opens one as `risa:<name>`. Their
  * files are the one copy of that text. A skill's last line runs `doc <name> --extras` as it opens,
- * for the project's added steps (roles.<name>.additions); it ends in `|| true`, since claude drops
- * a whole skill whose command fails. A session with no skills (a Codex one) reads the same text,
+ * for the project's added steps (roles.<name>.additions); it ends in `|| true`, since a skill
+ * whose command fails is dropped whole. A session with no skills reads the same text,
  * its additions after it, with `doc <name>`.
  */
 export const SKILLS = ["landing", "check", "handoff", "asking", "filing", "sessions", "release"];
@@ -61,7 +51,7 @@ export const SKILLS = ["landing", "check", "handoff", "asking", "filing", "sessi
 export const APPEND_ONLY_ROLES = ["slice-rules", ...SKILLS];
 
 /** What a skill says where the project adds no steps. */
-const NO_EXTRAS = "This project adds none.\n";
+export const NO_EXTRAS = "This project adds none.\n";
 
 /** An additions file's opening HTML comment, with the blank lines after it. */
 const LEADING_COMMENT = /^<!--[\s\S]*?-->[ \t]*\n(\s*\n)*/;
@@ -100,111 +90,6 @@ export function knownRoles(config: DocConfig, genericDir = GENERIC_DIR) {
     if ((e as { code?: string }).code !== "ENOENT") throw e;
   }
   return [...new Set([...Object.keys(config.roles ?? {}), ...generic, ...SKILLS])].sort();
-}
-
-/**
- * Each line's ATX heading (level and text), or undefined for a line that is none:
- * fenced lines never are. A fence closes only on its own marker (the same
- * character, at least as long, nothing after it); a heading's closing #s don't count.
- */
-export function headingsOf(lines: string[]): (Heading | undefined)[] {
-  /** The open fence's marker. */
-  let fence: string | undefined;
-  return lines.map((l) => {
-    if (fence) {
-      const close = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(l);
-      if (close && close[1][0] === fence[0] && close[1].length >= fence.length) fence = undefined;
-      return undefined;
-    }
-    const open = /^ {0,3}(`{3,}|~{3,})/.exec(l);
-    if (open) {
-      fence = open[1];
-      return undefined;
-    }
-    const m = /^ {0,3}(#{1,6})(?:\s+(.*?))?\s*$/.exec(l);
-    if (!m) return undefined;
-    const text = (m[2] ?? "").replace(/(^|\s+)#+$/, "").trim();
-    return { level: m[1].length, text };
-  });
-}
-
-/**
- * A doc cut at its # and ## headings: the part before the first, then one part
- * per heading, each with its ## heading's text (none for a # part or the first).
- */
-const partsOf = (markdown: string) => {
-  const lines = markdown.split("\n");
-  const heads = headingsOf(lines);
-  const parts: Part[] = [{ lines: [] }];
-  lines.forEach((l, i) => {
-    const h = heads[i];
-    if (h && h.level <= 2) parts.push({ heading: h.level === 2 ? h.text : undefined, lines: [] });
-    parts[parts.length - 1].lines.push(l);
-  });
-  return parts;
-};
-
-/**
- * The generic doc with the additions merged in: an additions ## section whose
- * heading is one of the generic doc's ## headings has its body put at the end of
- * that section; the rest (the part before any heading, the sections matching
- * none) follow the generic doc's last line, in their order.
- */
-export function mergeAdditions(generic: string, additions: string) {
-  const target = partsOf(generic);
-  const byHeading = new Map();
-  for (const p of target)
-    if (p.heading !== undefined && !byHeading.has(p.heading)) byHeading.set(p.heading, p);
-  const rest: string[][] = [];
-  let merged = false;
-  for (const part of partsOf(additions)) {
-    const into = part.heading === undefined ? undefined : byHeading.get(part.heading);
-    if (!into) {
-      rest.push(part.lines);
-      continue;
-    }
-    merged = true;
-    const body = part.lines
-      .slice(1)
-      .join("\n")
-      .replace(/^\s*\n/, "")
-      .replace(/\s*$/, "");
-    if (!body) continue;
-    const text = into.lines.join("\n");
-    const end = text.replace(/\n*$/, "");
-    into.lines = `${end}\n\n${body}${text.slice(end.length)}`.split("\n");
-  }
-  const out = target
-    .map((p) => p.lines)
-    .flat()
-    .join("\n");
-  if (!merged) return `${generic.replace(/\n*$/, "\n")}\n${additions}`;
-  const left = rest
-    .flat()
-    .join("\n")
-    .replace(/^\s*\n/, "");
-  return left.trim() ? `${out.replace(/\n*$/, "\n")}\n${left.replace(/\n*$/, "\n")}` : out;
-}
-
-/**
- * The heading's text in a Markdown doc (ATX headings outside code fences), or
- * undefined when it has none. A fence closes only on its own marker (the same
- * character, at least as long, nothing after it); a heading's closing #s don't
- * count. The first heading with the text wins, at any level, and its section
- * runs to the next heading at that level or above.
- * `heading` is the heading's text, without its #s.
- */
-export function sectionOf(markdown: string, heading: string) {
-  const lines = markdown.split("\n");
-  const heads = headingsOf(lines);
-  const start = heads.findIndex((h) => h?.text === heading.trim());
-  if (start < 0) return undefined;
-  const level = heads[start]!.level;
-  const end = heads.findIndex((h, i) => i > start && h !== undefined && h.level <= level);
-  return lines
-    .slice(start, end < 0 ? undefined : end)
-    .join("\n")
-    .replace(/\n*$/, "\n");
 }
 
 /**
@@ -304,44 +189,44 @@ export function additionsSection(
   return sectionOf(dropPointer(additions.replace(LEADING_COMMENT, ""), role), heading);
 }
 
-/** The doc command, as its errors name it: the config's tool name, or the subcommand alone when the config won't load. */
-const docCommand = () => {
-  try {
-    return `${toolCommands().prd} doc`;
-  } catch {
-    return "doc";
-  }
-};
-
-if (isMain(import.meta.url)) {
-  const [role, ...rest] = process.argv.slice(2);
-  try {
-    const { config, root } = loadConfig();
-    // --additions-section <role> <heading>: that section of the role's additions alone,
-    // exit 1 when there is none (the prompts' fix_topics_section in prompts/shared.sh).
-    if (role === "--additions-section") {
-      const part = additionsSection(rest[0] ?? "", rest.slice(1).join(" "), { config, root });
-      if (part === undefined) process.exit(1);
-      process.stdout.write(part);
-      process.exit(0);
+/**
+ * What is wrong with a project's own role docs, one line each, named from ROOT: an entry whose file
+ * is missing or whose doc can't be put together, and, beside PREFERENCES (the preferences doc's
+ * path, when ROOT has it), a .md no role names.
+ */
+export function validateDocs({
+  config,
+  root,
+  preferences,
+}: {
+  config: DocConfig;
+  root: string;
+  preferences?: string;
+}): string[] {
+  const problems: string[] = [];
+  const files: string[] = [];
+  for (const [role, entry] of Object.entries(config.roles ?? {})) {
+    const kind = entry.replacement ? "replacement" : "additions";
+    const file = entry[kind];
+    if (!file) continue;
+    files.push(file);
+    if (!existsSync(join(root, file))) {
+      problems.push(`${file}: missing (roles.${role}.${kind})`);
+      continue;
     }
-    const asksHelp = role === "help" || role === "--help" || role === "-h";
-    // A help flag first after the role, or last after a section, asks for the usage (RISA-2287).
-    const flagsHelp = (w: string | undefined) => w === "--help" || w === "-h";
-    if (!role || asksHelp || flagsHelp(rest[0]) || flagsHelp(rest.at(-1))) {
-      const usage = `usage: ${toolCommands(config).prd} doc <role> [section]\n       ${toolCommands(config).prd} doc <skill> --extras   (the project's added steps alone: ${SKILLS.join(", ")})\n  the roles: ${knownRoles(config).join(", ")}\n`;
-      // Asked for help: usage on stdout, exit 0. No role at all is a mistake: stderr, exit 2.
-      (role ? process.stdout : process.stderr).write(usage);
-      process.exit(role ? 0 : 2);
+    try {
+      roleDoc(role, { config, root });
+    } catch (e) {
+      if (!(e instanceof DocError)) throw e;
+      problems.push(`${file}: ${e.message.replaceAll(`${root}/`, "")} (roles.${role})`);
     }
-    if (rest.length === 1 && rest[0] === "--extras")
-      process.stdout.write(skillExtras(role, { config, root }) || NO_EXTRAS);
-    else process.stdout.write(roleDoc(role, { config, root, section: rest.join(" ") || undefined }));
-  } catch (e) {
-    if (!(e instanceof DocError || e instanceof ConfigError)) throw e;
-    process.stderr.write(
-      `${docCommand()}: ${e instanceof ConfigError ? e.problems.join("; ") : e.message}\n`,
-    );
-    process.exit(2);
   }
+  if (!preferences) return problems;
+  const folder = dirname(preferences);
+  for (const f of readdirSync(join(root, folder)).filter((f: string) => f.endsWith(".md"))) {
+    const file = folder === "." ? f : `${folder}/${f}`;
+    if (file !== preferences && !files.includes(file))
+      problems.push(`${file}: no role names it (roles.<role>.additions or replacement)`);
+  }
+  return problems;
 }

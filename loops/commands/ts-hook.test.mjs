@@ -47,7 +47,7 @@ describe("ts-hook", () => {
     const root = "file:///p/node_modules/risa/";
     expect(ownsUrl(`${root}loops/commands/route.ts`, root)).toBe(true);
     expect(ownsUrl(`${root}loops/dispatch/base.ts`, root)).toBe(true);
-    expect(ownsUrl(`${root}loops/prompts/doc.mjs`, root)).toBe(false);
+    expect(ownsUrl(`${root}loops/roles/doc.mjs`, root)).toBe(false);
     expect(ownsUrl("file:///p/node_modules/other/x.ts", root)).toBe(false);
   });
 
@@ -110,7 +110,7 @@ describe("ts-hook", () => {
       const runs = readFileSync(log, "utf8").trim().split("\n");
       const after = runs.filter((l) => !l.includes("landing/pin.ts"));
       const ran = after.map((l) => l.split("|")[0]).join("\n");
-      for (const f of ["loops/commands/launch.ts", "loops/commands/cli.ts", "loops/prompts/doc.ts"])
+      for (const f of ["loops/commands/launch.ts", "loops/commands/cli.ts", "loops/roles/doc.ts"])
         expect(ran).toContain(f);
       for (const l of after) expect(l.split("|")[1].match(/ts-hook\.mjs/g)).toHaveLength(1);
     }

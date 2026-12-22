@@ -5,7 +5,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { DocError, SKILLS, SKILLS_DIR, knownRoles, roleDoc, skillExtras } from "./doc.ts";
+import { DocError, SKILLS, SKILLS_DIR, knownRoles, roleDoc, skillExtras } from "./docs.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
@@ -19,7 +19,7 @@ beforeAll(() => {
 });
 afterAll(() => removeTemp(root));
 
-it("the plugin holds exactly the skills doc.ts names, and each is a role", () => {
+it("the plugin holds exactly the skills docs.ts names, and each is a role", () => {
   expect(readdirSync(SKILLS_DIR).sort()).toEqual([...SKILLS].sort());
   expect(knownRoles({})).toEqual(expect.arrayContaining(SKILLS));
 });
