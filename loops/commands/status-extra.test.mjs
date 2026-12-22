@@ -1326,7 +1326,13 @@ describe("status --short (RISA-1322)", () => {
       it("starts at most two Nodes, and reads each worktree's git status once", () => {
         expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
         // Each folded part still prints.
-        for (const line of [/^Holds\n {2}beta: /m, /^DISPATCHER: /m, /^USAGE: /m, /^load gate: /m])
+        for (const line of [
+          /^Holds\n {2}beta: /m,
+          /^DISPATCHER: /m,
+          /^USAGE: /m,
+          /^load gate: /m,
+          /^check leases: 0 of /m,
+        ])
           expect(r.stdout).toMatch(line);
         // lib.sh's own reads of the two configs are cached after a machine's first command.
         const started = readFileSync(nodes, "utf8")

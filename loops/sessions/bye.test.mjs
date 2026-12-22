@@ -54,14 +54,13 @@ describe("the verdict", () => {
   it("is clean with nothing open, and releases the session's own and dead leases", () => {
     const own = {
       kind: "check",
-      n: "1",
       path: "/l/check/1",
       worktree: "w",
-      check: "x",
+      label: "x",
       pid: 100,
       alive: true,
     };
-    const dead = { ...own, n: "2", path: "/l/check/2", pid: 7, alive: false };
+    const dead = { ...own, path: "/l/check/2", pid: 7, alive: false };
     const v = byeVerdict(facts({ worktree: tree(), leases: [own, dead] }));
     expect(v.clean).toBe(true);
     expect(v.open).toEqual([]);
@@ -79,9 +78,7 @@ describe("the verdict", () => {
     const f = facts({
       worktree: tree({ dirty: ["a.ts", "b.ts"], unpushed: 2, stack: true, server: true }),
       left: { worktrees: ["/r/.loops/w-1"], branches: ["slice/w/2"] },
-      leases: [
-        { kind: "browser", n: "1", path: "/l/b/1", worktree: "w", check: "roundtrip", pid: 9, alive: true },
-      ],
+      leases: [{ kind: "browser", path: "/l/b/1", worktree: "w", label: "roundtrip", pid: 9, alive: true }],
       jobs: [{ pid: 12, args: "bash -c sleep 30" }],
       asks: [{ id: "a4", text: "Which one?" }],
     });

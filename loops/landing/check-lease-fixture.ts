@@ -1,0 +1,19 @@
+// A check lease as queueing's listLeases answers one, for the tests that hand machineBusy its holders.
+import type { Lease } from "../queueing/door.ts";
+
+export const checkLease = (over: Partial<Lease> = {}): Lease => ({
+  role: "holder",
+  kind: "check",
+  slot: 1,
+  path: "/l/check/1",
+  old: false,
+  recorded: true,
+  worktree: "fixture-3",
+  label: "pnpm check",
+  pid: 4242,
+  started: 1,
+  expect: null,
+  group: null,
+  alive: true,
+  ...over,
+});
