@@ -19,11 +19,17 @@ const REASON: Record<string, string> = {
   merging: "is past the cap as head and still merging",
 };
 
+/** A ship's entry begins at once and is held for the whole ship, so its words differ (RISA-4851). */
+const SHIP_REASON: Record<string, string> = {
+  expired: "stopped renewing and was dropped: its ship died, or this machine slept; see the ship's record",
+  merging: "has held the line past the cap: landings wait until its ship ends",
+};
+
 /** The coordinator's note for a sweep's note, cut to MAX characters. */
 export function noteText({ entry, why, next, max }: LineNote & { max: number }) {
   const line =
     `landing queue: ${entry.project}'s ${entry.branch} (${entry.kind ?? "land"}) on ${holderName(entry)} ` +
-    `${REASON[why] ?? why}` +
+    `${(entry.kind === "ship" && SHIP_REASON[why]) || (REASON[why] ?? why)}` +
     (why === "expired" ? `; head now: ${next && next.id !== entry.id ? next.branch : "none"}` : "");
   return line.length > max ? `${line.slice(0, Math.max(0, max - 1))}…` : line;
 }

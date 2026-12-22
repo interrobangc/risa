@@ -302,7 +302,7 @@ describe("the link step (RISA-1316)", () => {
       machine(repo, join(root, "current"));
       const r = hook("notify", VERSION, withLink());
       expect(r.status).toBe(0);
-      expect(r.out).toBe("elsewhere=none\n");
+      expect(r.out).toBe("");
       git("worktree", "remove", "--force", dir);
     },
     SHIP_LIMIT,

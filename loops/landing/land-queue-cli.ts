@@ -12,7 +12,9 @@
 //   keep --id N --file F  the entry's kept place (RISA-2274; queueing/line-wait.ts keepPlace)
 //                         written to F ({ branch, since, until }); prints the refusal's
 //                         clause naming it and until when; gone or not live: nothing
-//   hold --id N --pid P   renews while P lives, then leaves: exit 0, or 1 when the entry is gone;
+//   hold --id N --pid P [--ships DIR --version V]
+//                         renews while P lives (or, with DIR, a hook of V's ship whose runner
+//                         died lives on: the ship lock names it), then leaves: exit 0, or 1 when the entry is gone;
 //                         SIGTERM ends it between two renewals (never inside one, which may
 //                         hold the queue file's lock), leaving the entry: exit 143
 //   place --id N          exit 0 head, 1 waiting, 2 gone
@@ -67,7 +69,7 @@ export const DOWN_EXIT = 75;
 
 const USAGE =
   "usage: land-queue-cli.ts enter --branch B [--kind land|ship] [--hot --by user|coordinator]" +
-  " [--keep-file F] [--wait] | keep --id N --file F | hold --id N --pid P | place --id N | commit --id N | leave --id N | note <text…> | list" +
+  " [--keep-file F] [--wait] | keep --id N --file F | hold --id N --pid P [--ships DIR --version V] | place --id N | commit --id N | leave --id N | note <text…> | list" +
   " (any but note: [--project NAME])";
 
 /** One list line for entry E at PLACE, NOW in ms. */
@@ -232,7 +234,12 @@ export async function main(
     if (verb === "hold") {
       const pid = num("pid");
       if (pid == null) return usage("hold needs --pid P");
-      return (await hold({ ...base, id, pid })).gone ? 1 : 0;
+      const { ships, version } = opts;
+      if (typeof ships !== "string") return (await hold({ ...base, id, pid })).gone ? 1 : 0;
+      const { shipHeld } = await import("./tag-proposal.ts");
+      const { pidAlive } = await import("./line-hold.ts");
+      const held = () => pidAlive(pid) || shipHeld(ships)?.version === version;
+      return (await hold({ ...base, id, pid, held })).gone ? 1 : 0;
     }
     if (verb === "keep") {
       const file = typeof opts.file === "string" ? opts.file : "";
