@@ -8,7 +8,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import * as fmt from "./format.ts";
-import { LookAlikeStop, lookAlikeLine } from "./inbox-edit.ts";
+import { LookAlikeStop, lookAlikeLine } from "./inbox/inbox-edit.ts";
 import {
   inboxStore,
   loadConfig,
@@ -22,6 +22,8 @@ import { HUB_EXIT, hubErrorLine, ids, onHubNow, parseArgs } from "./backlog-stor
 import { write } from "./backlog-store-commit.ts";
 import type { BacklogRun, Loaded, Planned } from "./backlog-context.ts";
 import type { Opts } from "./backlog-filing.ts";
+import type { StoreMove } from "./moves/backlog-moves.ts";
+import type { Releases } from "./moves/backlog-to-hub.ts";
 import type { QueueLoaded } from "./backlog-filing-queue.ts";
 
 /** The file whose header comment is the usage. */
@@ -41,6 +43,8 @@ export interface WordRun {
   /** Whether a word is shaped as a topic, and the refusal of one that isn't. */
   isTopic: (topic: string | undefined) => boolean;
   checkTopic: (topic: string) => void;
+  /** The backlog's half of `to-store` (moves/backlog-moves.ts). */
+  storeMove: () => Promise<StoreMove>;
 }
 
 /** What the command's caller hands in. */
@@ -50,6 +54,8 @@ export interface Given {
   words?: Record<string, (word: WordRun) => void | Promise<void>>;
   /** Their usage: each command's lines, listed before the topic table's. */
   usage?: string[][];
+  /** Which release each machine runs, for `to-hub` (moves/backlog-to-hub.ts). */
+  releases?: (config: BacklogRun["config"]) => Promise<Releases>;
 }
 
 // ---- usage -----------------------------------------------------------------
@@ -118,8 +124,8 @@ function refuseUnknownFlags(cmd: string, argv: string[]): void {
  * `to-hub [--refreeze]` (backlog-to-hub.ts): the move, or the frozen files' hashes again.
  * Refused: one line, exit 1.
  */
-async function toHub(run: BacklogRun, opts: Opts): Promise<void> {
-  const m = await import("./backlog-to-hub.ts");
+async function toHub(run: BacklogRun, opts: Opts, releases: Given["releases"]): Promise<void> {
+  const m = await import("./moves/backlog-to-hub.ts");
   const { config, nowMs } = run;
   if (opts.refreeze) {
     const r = m.refreeze(config, { now: nowMs() });
@@ -130,7 +136,11 @@ async function toHub(run: BacklogRun, opts: Opts): Promise<void> {
         : "backlog: the switch file already holds the frozen files' hashes",
     );
   }
-  const r = m.moveToHub(config, { now: nowMs() });
+  if (!releases)
+    throw new fmt.BacklogError(
+      `which release each machine runs wasn't handed in: run ${toolCmd.backlog}, not this file`,
+    );
+  const r = m.moveToHub(config, { releases: await releases(config), now: nowMs() });
   if ("refused" in r) throw new fmt.BacklogError(`not moved: ${r.refused}`);
   if ("already" in r) return console.log("backlog: already on the hub");
   const { items, archived, topics } = r.moved;
@@ -220,6 +230,7 @@ async function main(run: BacklogRun, argv: string[], loaded: QueueLoaded, given:
       usage: usageLines(cmd, given.usage),
       isTopic,
       checkTopic,
+      storeMove: async () => (await import("./moves/backlog-moves.ts")).storeMove(run),
     });
   }
   switch (cmd) {
@@ -235,13 +246,13 @@ async function main(run: BacklogRun, argv: string[], loaded: QueueLoaded, given:
       const [sub, ...args] = pos;
       // The move's module only when the command line's second word names it (as before the split).
       if (sub === "to-repo" && argv[1] === "to-repo")
-        return (await import("./backlog-moves.ts")).inboxToRepo(run, args);
-      return (await import("./backlog-inbox.ts")).inboxCommand(run, sub, args, opts);
+        return (await import("./moves/backlog-moves.ts")).inboxToRepo(run, args);
+      return (await import("./inbox/backlog-inbox.ts")).inboxCommand(run, sub, args, opts);
     }
     case "ingest":
-      return (await import("./backlog-ingest.ts")).ingestCommand(run);
+      return (await import("./inbox/backlog-ingest.ts")).ingestCommand(run);
     case "similar":
-      return (await import("./backlog-ingest.ts")).similarCommand(run, pos, opts);
+      return (await import("./inbox/backlog-ingest.ts")).similarCommand(run, pos, opts);
     case "add":
     case "set":
     case "note":
@@ -262,9 +273,11 @@ async function main(run: BacklogRun, argv: string[], loaded: QueueLoaded, given:
     case "doctor":
       return (await import("./backlog-read.ts")).doctor(run, !!opts.fix);
     case "to-store":
-      return (await import("./backlog-moves.ts")).toStore(run, pos);
+      throw new fmt.BacklogError(
+        `to-store moves the plans too, and how wasn't handed in: run ${toolCmd.backlog}, not this file`,
+      );
     case "to-hub":
-      return toHub(run, opts);
+      return toHub(run, opts, given.releases);
     case "prd":
       return (await import("./backlog-topics.ts")).prd(run, pos, opts);
     case "unblock":
@@ -312,7 +325,7 @@ async function openRun(
   // Loaded only with a store: a trunk-only project loads nothing more than before.
   const store = inboxStore(config)
     ? {
-        ...(await import("./inbox-commands.ts")),
+        ...(await import("./inbox/inbox-commands.ts")),
         ...(await import("../loops/store/private-store-read.ts")),
         ...(await import("../loops/store/private-store-write.ts")),
       }

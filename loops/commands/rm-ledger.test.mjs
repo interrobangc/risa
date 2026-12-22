@@ -26,6 +26,7 @@ import { loadConfig } from "../config/config.ts";
 import { FIXTURE_CONFIG, fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
 import { projectFolder } from "../test-support/transcripts.ts";
 import { costRows } from "../cost/hub-cost.ts";
+import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
@@ -83,12 +84,11 @@ beforeAll(async () => {
     ["commit.gpgsign", "false"],
   ])
     git(main, "config", k, v);
-  for (const d of ["loops", "backlog"]) {
-    mkdirSync(join(main, d), { recursive: true });
-    const from = join(HERE, "..", d);
-    for (const f of readdirSync(from).filter(loopsCopyFilter)) copyFileSync(join(from, f), join(main, d, f));
-    if (d === "loops") copyLoopsFolders(join(main, d));
-  }
+  mkdirSync(join(main, "loops"), { recursive: true });
+  for (const f of readdirSync(HERE).filter(loopsCopyFilter))
+    copyFileSync(join(HERE, f), join(main, "loops", f));
+  copyLoopsFolders(join(main, "loops"));
+  copyBacklog(main);
   cpSync(join(HERE, "../db/migrations"), join(main, "db/migrations"), { recursive: true });
   // The sample config with no stack or testDb hooks: rm skips those steps.
   const config = stubHookConfig(main, { copy: true });

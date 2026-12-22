@@ -55,7 +55,7 @@ type Package = {
 
 /** Test files Risa's own run skips: each names nothing of its own folder. */
 export const RISA_EXCEPTIONS: readonly string[] = [
-  "backlog/origin.test.mjs",
+  "backlog/inbox/origin.test.mjs",
   "loops/commands/arms-hotfix.test.mjs",
   "loops/backlog-lock.test.mjs",
   "loops/commands/bin-risa.test.mjs",

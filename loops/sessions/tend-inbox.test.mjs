@@ -1,6 +1,6 @@
 // inboxPending: the inbox store lines an ingest would still file. A temp bare repo stands
 // in for the private store and another for the project's origin, as
-// backlog/inbox-ingest.test.mjs makes them; the store's clones and the machine config are
+// backlog/inbox/inbox-ingest.test.mjs makes them; the store's clones and the machine config are
 // the test's own, never ~/.risa. Then the tender's own box: `tend --done`, and its read failures.
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";

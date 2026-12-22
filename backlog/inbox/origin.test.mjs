@@ -17,12 +17,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
+import { removeTemp, tempDir } from "../../loops/test-support/test-temp.mjs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
-import { loadConfig } from "../loops/config/config.ts";
-import { ENTRY_POINTS, copyBacklog } from "../loops/test-support/test-backlog-files.mjs";
-import { copyLoops } from "../loops/test-support/test-loops-files.mjs";
+import { FIXTURE_CONFIG } from "../../loops/test-support/config-fixture.mjs";
+import { loadConfig } from "../../loops/config/config.ts";
+import { ENTRY_POINTS, copyBacklog } from "../../loops/test-support/test-backlog-files.mjs";
+import { copyLoops } from "../../loops/test-support/test-loops-files.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const INBOX = "plans/inbox.md";
@@ -52,7 +52,7 @@ const BASE_INBOX = [
 const copyScripts = (dir) => {
   copyBacklog(dir);
   copyLoops(dir, { roots: ENTRY_POINTS, extra: ["shared/lib.sh"] });
-  cpSync(join(HERE, "../loops/fixture-project"), join(dir, "loops/fixture-project"), { recursive: true });
+  cpSync(join(HERE, "../../loops/fixture-project"), join(dir, "loops/fixture-project"), { recursive: true });
 };
 
 /** The copied scripts, git-ignored: the fixtures' commits carry only their own files. */

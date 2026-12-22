@@ -5,13 +5,13 @@
 import { cpSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { copyBacklog } from "../loops/test-support/test-backlog-files.mjs";
-import { copyLoops } from "../loops/test-support/test-loops-files.mjs";
-import { scaledWait } from "../loops/test-support/test-limits.mjs";
-import { frozenDrift, hashOf } from "./backlog-frozen.ts";
-import { writeBacklog } from "./backlog-home.ts";
+import { copyBacklog } from "../../loops/test-support/test-backlog-files.mjs";
+import { copyLoops } from "../../loops/test-support/test-loops-files.mjs";
+import { scaledWait } from "../../loops/test-support/test-limits.mjs";
+import { frozenDrift, hashOf } from "../backlog-frozen.ts";
+import { writeBacklog } from "../backlog-home.ts";
 import { refreeze } from "./backlog-to-hub.ts";
-import { storeFor } from "../loops/store/private-store-write.ts";
+import { storeFor } from "../../loops/store/private-store-write.ts";
 import {
   ROOT,
   BACKLOG_FILE,
@@ -26,6 +26,7 @@ import {
   tipOf,
   quiet,
   move,
+  notMoved,
   fake,
   backlog,
   useToHubFixture,
@@ -89,30 +90,34 @@ describe("backlog to-hub, as a child", () => {
       const home = join(root, "home");
       const rel = join(home, ".risa", "releases", "v9.9.9");
       // The command and what it loads (the move lazily), and the hub child hubCall spawns.
-      copyBacklog(rel, { roots: ["loops/commands/backlog-front.ts", "backlog/backlog-to-hub.ts"] });
+      copyBacklog(rel, { roots: ["loops/commands/backlog-front.ts", "backlog/moves/backlog-to-hub.ts"] });
       copyLoops(rel, { roots: ["loops/store/hub-ops.ts", "loops/store/hub.ts"] });
       cpSync(join(ROOT, "db"), join(rel, "db"), { recursive: true });
       cpSync(join(ROOT, "package.json"), join(rel, "package.json"));
       symlinkSync(join(ROOT, "node_modules"), join(rel, "node_modules"));
       const cli = join(rel, "loops/commands/backlog-front.ts");
+      // The release's own hub child, never this checkout's in-process run.
+      const env = { HOME: home, T_HUB_INPROC: "" };
+      const digest = (/** @type {string} */ running) =>
+        JSON.stringify({ v: 1, project: "sample", machine: "shed-mac", release: "9.9.9", running });
+      elsewhere().write("sample.status.json", () => digest("9.9.8"), "an older dispatcher", quiet);
+      expect(backlog(["to-hub"], env, cli)).toMatchObject({
+        status: 1,
+        err: expect.stringMatching(
+          /^backlog: not moved: the dispatcher on shed-mac runs 9\.9\.8, older than v?9\.9\.9/,
+        ),
+      });
+      notMoved();
       elsewhere().writeFiles(
         ["sample.status.json", "barn-mac.machine.json", "orchard-mac.machine.json"],
         () => ({
-          "sample.status.json": JSON.stringify({
-            v: 1,
-            project: "sample",
-            machine: "shed-mac",
-            release: "9.9.9",
-            running: "9.9.9",
-          }),
+          "sample.status.json": digest("9.9.9"),
           "barn-mac.machine.json": "{}",
           "orchard-mac.machine.json": "{}",
         }),
         "records",
         quiet,
       );
-      // The release's own hub child, never this checkout's in-process run.
-      const env = { HOME: home, T_HUB_INPROC: "" };
       const r = backlog(["to-hub"], env, cli);
       expect({ status: r.status, out: r.out }, r.err).toEqual({
         status: 0,

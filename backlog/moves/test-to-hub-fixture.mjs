@@ -7,22 +7,22 @@
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, expect } from "vitest";
-import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
-import { loadConfig } from "../loops/config/config.ts";
-import { hubCall } from "../loops/store/hub.ts";
-import { freshHub } from "../loops/test-support/test-hub.ts";
-import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
-import { hashOf } from "./backlog-frozen.ts";
-import { ON_HUB, rowsOf } from "./backlog-home.ts";
-import { normal, toTexts } from "./backlog-rows.ts";
+import { FIXTURE_CONFIG } from "../../loops/test-support/config-fixture.mjs";
+import { loadConfig } from "../../loops/config/config.ts";
+import { hubCall } from "../../loops/store/hub.ts";
+import { freshHub } from "../../loops/test-support/test-hub.ts";
+import { removeTemp, runGroup, tempDir } from "../../loops/test-support/test-temp.mjs";
+import { hashOf } from "../backlog-frozen.ts";
+import { ON_HUB, rowsOf } from "../backlog-home.ts";
+import { normal, toTexts } from "../backlog-rows.ts";
 import { moveToHub } from "./backlog-to-hub.ts";
-import * as fmt from "./format.ts";
-import { storeFor } from "../loops/store/private-store-write.ts";
-import { hubInProcEnv } from "./test-hub-hook.mjs";
-import { inProcHub } from "./test-hub-inproc.mjs";
+import * as fmt from "../format.ts";
+import { storeFor } from "../../loops/store/private-store-write.ts";
+import { hubInProcEnv } from "../test-hub-hook.mjs";
+import { inProcHub } from "../test-hub-inproc.mjs";
 
-export const ROOT = new URL("..", import.meta.url).pathname;
-const BACKLOG = new URL("../loops/commands/backlog-front.ts", import.meta.url).pathname;
+export const ROOT = new URL("../..", import.meta.url).pathname;
+const BACKLOG = new URL("../../loops/commands/backlog-front.ts", import.meta.url).pathname;
 export const ITEM = (
   /** @type {number} */ n,
   /** @type {string} */ title,
@@ -103,11 +103,16 @@ export const elsewhere = () =>
   storeFor(side.remote, { env: { RISA_INBOX_STORE: join(side.base, "other-clones") } });
 export const tipOf = (/** @type {string} */ file) => elsewhere().read(file);
 export const quiet = { log: () => {} };
+/** OK's release facts, but OPTS's, as the move is handed them. */
+export const releasesOf = (/** @type {Record<string, any>} */ opts = {}) => {
+  const { running, digests, machines } = { ...OK, ...opts };
+  return { running: () => running, digests: () => digests, machines: () => machines };
+};
 /** moveToHub in this process, OK's release facts unless OPTS says otherwise. */
 export const move = (
   /** @type {Record<string, any>} */ opts = {},
   /** @type {Record<string, string>} */ env = {},
-) => moveToHub(config(), { ...OK, env: envOf(env), ...opts });
+) => moveToHub(config(), { env: envOf(env), ...opts, releases: releasesOf(opts) });
 /** A hub that answers as the real one, but OVERRIDE[op] first. */
 export const fake =
   (/** @type {Record<string, (args: any) => any>} */ override) =>

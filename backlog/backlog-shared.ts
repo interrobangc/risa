@@ -2,10 +2,10 @@
 // the look-alike pool and the inbox's filing, the archive's PRD rows, and the findings the
 // doctor and the store code share. Every function takes the run (backlog-context.ts) first.
 import * as fmt from "./format.ts";
-import * as inboxFmt from "./inbox-format.ts";
+import * as inboxFmt from "./inbox/inbox-format.ts";
 import * as checks from "./registry-checks.ts";
 import { isAbsolute, relative } from "node:path";
-import { isBacklogOnly } from "./origin.ts";
+import { isBacklogOnly } from "./inbox/origin.ts";
 import { projectStore, read, readArchive, showAt } from "./backlog-store-io.ts";
 import type { BacklogRun } from "./backlog-context.ts";
 

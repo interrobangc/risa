@@ -1,6 +1,6 @@
 // Moving a project's PRDs, plans and histories off its trunk into its planning store
 // (config.ts's planningStore): the second half of `backlog to-store`, on the backlog
-// move's model (backlog/backlog-move.ts).
+// move's model (backlog/moves/backlog-move.ts).
 //
 //   1. refuse (checkPlans) without an `inbox` group, when gh doesn't say the store repo
 //      is private, when origin's trunk can't be fetched, or when the main checkout has
@@ -33,15 +33,14 @@
 import { execFileSync } from "node:child_process";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import type { Claims } from "../loops/fleet/fleet-claims.ts";
-import * as amend from "./amend.ts";
-import { checkPrivate, TRIES } from "./backlog-move.ts";
-import * as fmt from "./format.ts";
-import { storeFor } from "../loops/store/private-store-write.ts";
-import { PLAN_KINDS, type PlanKind } from "../loops/planning/plan-home.ts";
-import { PREFS_FILE } from "../loops/roles/door.ts";
-import type { Row } from "./registry.ts";
+import { notPrivate } from "../config/repo-visibility.ts";
+import { storeFor } from "../store/private-store-write.ts";
+import { PlanError } from "./plan-copy.ts";
+import { PLAN_KINDS, type PlanKind } from "./plan-home.ts";
+import { PREFS_FILE } from "../roles/door.ts";
 
+/** Pushes tried before the move gives up. */
+const TRIES = 5;
 const GIT_TIMEOUT_MS = 120_000;
 const TOPIC_FILE = new RegExp(`^(.+)-(${PLAN_KINDS.join("|")})\\.md$`);
 
@@ -78,6 +77,8 @@ interface Move {
   /** The project's name. */
   name: string;
   by: string;
+  /** The trunk commit's message, in the form of the backlog's own: its TEXT and body LINES. */
+  message: (text: string, lines: string[]) => string;
   env?: Record<string, string | undefined>;
   log?: (line: string) => void;
 }
@@ -87,11 +88,11 @@ interface BusyInput {
   worktreeBranches: string[];
   /** The config's branches.prefixes. */
   prefixes: Record<string, string>;
-  /** The store's fleet claims. */
-  claims: Claims | null;
+  /** Who runs which topic (the store's fleet claims). */
+  claims: { claims: { project: string; topic: string; machine: string; state: string }[] } | null;
   project: string;
-  /** The PRD registry's rows. */
-  rows: Row[];
+  /** The open topics. */
+  rows: { topic: string; flags: string[] }[];
 }
 
 /**
@@ -222,9 +223,9 @@ function mover(o: Move) {
   const tracking = `refs/remotes/${o.remote}/${o.trunk}`;
   const fetch = () => {
     if (tryGit(["fetch", "--quiet", o.remote, o.trunk]) === null)
-      throw new fmt.BacklogError(`couldn't fetch ${o.remote}/${o.trunk}; nothing was written`);
+      throw new PlanError(`couldn't fetch ${o.remote}/${o.trunk}; nothing was written`);
     const tip = tryGit(["rev-parse", "--verify", "--quiet", tracking]);
-    if (!tip) throw new fmt.BacklogError(`${o.remote} has no ${o.trunk}; nothing was written`);
+    if (!tip) throw new PlanError(`${o.remote} has no ${o.trunk}; nothing was written`);
     return tip;
   };
   const dir = o.plansRel.replace(/\/+$/, "");
@@ -337,10 +338,11 @@ function mover(o: Move) {
 /** The move's refusals, writing nothing. Returns origin's trunk tip it fetched. */
 export function checkPlans(o: Move): { tip: string } {
   if (!o.store)
-    throw new fmt.BacklogError(
+    throw new PlanError(
       `${o.configRel ?? "the config"} has no inbox group: move the inbox to a store first (inbox to-repo <git url>); nothing was written`,
     );
-  checkPrivate(o.store.repo);
+  const why = notPrivate(o.store.repo, "the backlog's store");
+  if (why) throw new PlanError(why);
   const m = mover(o);
   const tip = m.fetch();
   const { topics } = m.plansAt(tip);
@@ -359,14 +361,14 @@ export function checkPlans(o: Move): { tip: string } {
   }
   const dirty = dirtyFiles(status);
   if (dirty.length)
-    throw new fmt.BacklogError(
+    throw new PlanError(
       `${words(dirty)} ${dirty.length > 1 ? "have" : "has"} uncommitted changes in ${o.main}: commit and push them, or drop them, first; nothing was written`,
     );
   const local = `refs/heads/${o.trunk}`;
   if (m.tryGit(["rev-parse", "--verify", "--quiet", local])) {
     const ahead = m.tryGit(["rev-list", local, "--not", m.tracking, "--", ...files]);
     if (ahead)
-      throw new fmt.BacklogError(
+      throw new PlanError(
         `${o.trunk} has commits not on ${o.remote}/${o.trunk} touching the ${takesPrefs ? "plans or preferences doc" : "plans"} the move would take (${ahead
           .split("\n")
           .map((s) => s.slice(0, 7))
@@ -385,7 +387,7 @@ const dirtyFiles = (out: string) =>
 
 /**
  * Move the trunk's PRDs, plans and histories of every topic not busy to the planning
- * store. Returns the lines to print; a refusal throws a BacklogError, having written
+ * store. Returns the lines to print; a refusal throws a PlanError, having written
  * nothing.
  */
 export function movePlans(o: Move): string[] {
@@ -484,7 +486,7 @@ export function movePlans(o: Move): string[] {
           );
         } catch (e) {
           if (e instanceof Error && e.name === "StoreError")
-            throw new fmt.BacklogError(`${e.message}; ${o.trunk} is unchanged`);
+            throw new PlanError(`${e.message}; ${o.trunk} is unchanged`);
           throw e;
         }
         if (sha) {
@@ -543,12 +545,10 @@ export function movePlans(o: Move): string[] {
       ].join(" and ");
       const commit = m
         .git(["commit-tree", tree, "-p", tip, "-F", "-"], {
-          input: amend.writeMessage({
-            tool: "to-store",
-            ids: [],
-            text: `plans: move ${what} to the planning store`,
-            lines: [`Store: ${store.repo}`, `By: ${o.by}`],
-          }),
+          input: o.message(`plans: move ${what} to the planning store`, [
+            `Store: ${store.repo}`,
+            `By: ${o.by}`,
+          ]),
         })
         .trim();
       if (m.tryGit(["push", "--quiet", o.remote, `${commit}:refs/heads/${o.trunk}`]) !== null) {
@@ -582,7 +582,7 @@ export function movePlans(o: Move): string[] {
   } finally {
     rmSync(tmpIndex, { force: true });
   }
-  throw new fmt.BacklogError(
+  throw new PlanError(
     `${where} refused ${TRIES} pushes (it kept moving, or the push fails): ${what} stay on ${o.trunk} and their store copies stay; a rerun finishes them`,
   );
 }

@@ -20,6 +20,7 @@ export {
   unfiledEntries,
 } from "./reads.ts";
 export type { Given, WordRun } from "./backlog-cli.ts";
+export type { Releases } from "./moves/backlog-to-hub.ts";
 export type { BacklogRead, Item, QueuedEntry, ReadOpts, Topic } from "./reads.ts";
 
 const require = createRequire(import.meta.url);

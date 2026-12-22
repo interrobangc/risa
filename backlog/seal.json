@@ -1,10 +1,9 @@
 {
   "door": "backlog/door.ts",
-  "entries": ["backlog/inbox-merge.ts", "backlog/inbox-store-cli.ts"],
+  "entries": ["backlog/inbox/inbox-merge.ts", "backlog/inbox/inbox-store-cli.ts"],
   "imports": [
     "config",
     "loops/store/hub-db.ts",
-    "loops/store/hub-records.ts",
     "loops/store/hub-worker.ts",
     "loops/store/hub.ts",
     "loops/store/live-backend.ts",
@@ -17,13 +16,7 @@
     "loops/asks/message.ts": "Part 8",
     "loops/asks/messages.ts": "Part 8",
     "loops/context-map.ts": "Part 6",
-    "loops/fleet/fleet-budget.ts": "Part 5",
-    "loops/fleet/fleet-claims.ts": "Part 5",
-    "loops/fleet/fleet-machine.ts": "Part 5",
-    "loops/fleet/peers.ts": "Part 8",
-    "loops/landing/pin.ts": "Part 5",
-    "loops/planning/plan-home.ts": "Part 5",
-    "loops/roles/door.ts": "Part 5"
+    "loops/fleet/peers.ts": "Part 8"
   },
   "exports": [
     "backlogFiles",

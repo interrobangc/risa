@@ -4,9 +4,9 @@
 import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
+import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { busyBranches, busyTopics, checkPlans, movePlans } from "./plans-move.ts";
 
 const IDENTITY = {
@@ -173,6 +173,8 @@ const input = (busy = new Map([["c", "a worktree on prd/c"]])) => ({
   busy,
   name: "sample",
   by: "test",
+  message: (/** @type {string} */ text, /** @type {string[]} */ lines) =>
+    [`chore(backlog): ${text}`, ...lines].join("\n\n"),
   env: { ...process.env, RISA_INBOX_STORE: join(root, "clones") },
   log: () => {},
 });

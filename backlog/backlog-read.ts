@@ -2,7 +2,7 @@
 // the findings and the doctor that fixes them. Every function takes the run
 // (backlog-context.ts) first.
 import * as fmt from "./format.ts";
-import * as inboxFmt from "./inbox-format.ts";
+import * as inboxFmt from "./inbox/inbox-format.ts";
 import * as reg from "./registry.ts";
 import * as checks from "./registry-checks.ts";
 import { toolCmd } from "../loops/config/config.ts";
@@ -16,7 +16,7 @@ import {
   type Finding,
 } from "./backlog-shared.ts";
 import { write, type WriteContext } from "./backlog-store-commit.ts";
-import { dropFiled, settleStore } from "./backlog-ingest.ts";
+import { dropFiled, settleStore } from "./inbox/backlog-ingest.ts";
 import { readText, type BacklogRun } from "./backlog-context.ts";
 
 type Item = import("./format.ts").Item;

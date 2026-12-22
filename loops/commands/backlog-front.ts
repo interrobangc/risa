@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 // What `risa backlog` runs (RISA-4799), and what every other program runs for it: each command
 // goes to the area that has it. The backlog's own command runs its words, handed what it can't
-// know: which topics have a plan in the store. The words of other areas are added here: `plans`
-// (planning's), `prefs` (agent roles') and `memory` (providers'), each run once the backlog's
-// waiting entries are filed. Their usage is below; the backlog's own is backlog/backlog.mjs's.
+// know: which topics have a plan in the store, and which release each machine runs. The words of other
+// areas are added here: `plans` (planning's), `prefs` (agent roles') and `memory` (providers'),
+// and `to-store`, half the backlog's and half planning's (backlog-moves.ts); each is run once the
+// backlog's waiting entries are filed. The usage of the first three is below; the rest is
+// backlog/backlog.mjs's.
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
@@ -72,7 +74,11 @@ const word = (run: (w: WordRun) => void | Promise<void>) => async (w: WordRun) =
 };
 
 const git = (dir: string, ...args: string[]) =>
-  execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  execFileSync("git", ["-C", dir, ...args], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: 120_000,
+  }).trim();
 
 /** `--dir`, else the checkout the command runs in. */
 const dirOf = ({ opts, here }: WordRun) =>
@@ -198,10 +204,19 @@ async function memory({ config, main, pos, opts }: WordRun): Promise<void> {
   for (const line of r.lines) console.log(line);
 }
 
+/** The one-time moves' joins: loaded only for them. */
+const moves = () => import("./backlog-moves.ts");
+
 // A broken config stops here, under the command's name: the parsers would name this file.
 loadConfigOrExit("backlog");
 await runBacklog({
   planned: storeTopics,
-  words: { plans: word(plans), prefs: word(prefs), memory: word(memory) },
+  words: {
+    plans: word(plans),
+    prefs: word(prefs),
+    memory: word(memory),
+    "to-store": word(async (w) => (await moves()).toStore(w)),
+  },
+  releases: async (config) => (await moves()).releases(config),
   usage,
 });
