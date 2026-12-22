@@ -1,6 +1,8 @@
 {
   "browser": {
     "slots": 2,
+    "waitSecs": 1200,
+    "expectSecs": 600,
     "dirEnv": "RISA_BROWSER_LEASES",
     "oldDir": ".browser",
     "oldDirEnv": "RISA_BROWSER_OLD_LEASES",
@@ -12,6 +14,8 @@
     "slotsMax": 4,
     "slotsMaxEnv": "RISA_CHECK_SLOTS_MAX",
     "shortSlots": 1,
+    "waitSecs": 1800,
+    "expectSecs": 600,
     "mark": ["lease-results.ts", "mark", "check"],
     "results": ["lease-results.ts", "results", "check"],
     "usual": ["lease-results.ts", "usual", "check"]

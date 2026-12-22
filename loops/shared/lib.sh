@@ -494,6 +494,18 @@ pid_tree() {
   for c in $(pgrep -P "$1" 2>/dev/null || true); do pid_tree "$c"; done
 }
 
+# lease_kill_tree PID → TERM PID and everything under it: its children listed
+# first, PID signalled next, then each listed child's tree. Children first let a
+# shell in the tree reap its killed foreground child before its own TERM came,
+# and print "Terminated: 15" on stderr under load (RISA-1222, as RISA-1221 in
+# commands/browser.sh).
+lease_kill_tree() {
+  local c kids
+  kids=$(pgrep -P "$1" 2>/dev/null || true)
+  kill -TERM "$1" 2>/dev/null || true
+  for c in $kids; do lease_kill_tree "$c"; done
+}
+
 [[ -z ${lib_base_only:-} ]] || return 0
 
 # work_switch WHO → returns when the machine config lets work start in $main (the

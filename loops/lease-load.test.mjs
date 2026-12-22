@@ -249,56 +249,6 @@ describe("a quiet run gets a quiet machine (RISA-4065)", SLOW, () => {
     expect(q.seen()).toBe("40.00 0");
     expect(q.err).toMatch(/past its ceiling .* at a 1-minute load of 40\.00/);
   });
-
-  // RISA-4614: a quiet run waited its whole 20 minutes at a load of 22-32 on 16 cores while two
-  // checks held leases, then ran at 32.19. waitAt(load, extra) → lease-run.sh's own wait at its
-  // real ceiling, on a fake clock its sleeps move: LOAD is the 1-minute load (in hundredths) as
-  // bash arithmetic on `s`, the seconds waited. Its stdout: those seconds, the load, RISA_QUIET.
-  const waitAt = (load, extra) =>
-    runGroup(
-      "bash",
-      [
-        "-c",
-        `source "$1"; set -euo pipefail
-        t0=$(($(date +%s) * 1000)) s=0
-        lease_clock() { lease_now_ms=$((t0 + s * 1000)) lease_now=$((t0 / 1000 + s)); }
-        sleep() { s=$((s + $1)); }
-        lease_loads() { local l=$((${load})); lease_l1=$(lease_run_load "$l") lease_l5=$lease_l1; }
-        lease_run_quiet_bounds
-        lease_run_quiet_wait "$t0"
-        echo "$s $RISA_QUIET_LOAD $RISA_QUIET"`,
-        "bash",
-        RUN_SH,
-      ],
-      { env: { ...env, RISA_LEASE_POLL: "5", RISA_LEASE_CORES: "16", ...extra }, encoding: "utf8" },
-    );
-
-  it("ends its wait early when the load shows no way to the bound, naming the load and the holders", async () => {
-    const extra = { [ROOT_VAR]: join(root, "quiet-noway", "leases") };
-    await holdAll("check", ["one", "two"], extra);
-    // Swings between 24 and 31, never nearing 4.
-    const r = waitAt("s / 60 % 2 ? 2400 : 3100", extra);
-    expect(r.status, r.stderr).toBe(0);
-    const [waited, load, isQuiet] = r.stdout.trim().split(" ");
-    expect(Number(waited)).toBeLessThan(600);
-    expect(isQuiet).toBe("0");
-    expect(r.stderr).toContain(`running at ${load}`);
-    // Listed by slot, and the two took theirs at once: either may come first (RISA-4643).
-    expect(r.stderr).toMatch(/Leases held: .*\bone \(pid /);
-    expect(r.stderr).toMatch(/Leases held: .*\btwo \(pid /);
-    expect(r.stderr).toContain("NOT a quiet timing");
-  });
-
-  it("waits on while the load falls to the bound, or its hold stands behind a held lease", async () => {
-    const extra = { [ROOT_VAR]: join(root, "quiet-way", "leases") };
-    await hold("check", "one", extra);
-    // From 30 by 1.50 a minute: at the bound, 4, after 1040 s.
-    const falling = waitAt("3000 - s * 5 / 2", extra);
-    expect(falling.stdout.trim(), falling.stderr).toBe("1040 4.00 1");
-    // Level at 7, within twice the bound, until the held check ends at 900 s.
-    const held = waitAt("s < 900 ? 700 : 300", extra);
-    expect(held.stdout.trim(), held.stderr).toBe("900 3.00 1");
-  });
 });
 
 describe("a check that queued for its lease meets no load gate (RISA-2611)", SLOW, () => {

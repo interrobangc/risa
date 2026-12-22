@@ -6,11 +6,11 @@ import { runGroup, spawnGroup } from "./test-support/test-temp.mjs";
 import { describe, expect, it } from "vitest";
 import { LEASE_SH } from "./checks/lease.ts";
 import {
+  env,
   ROOT_VAR,
   PAUSE_VAR,
   POLLS,
   root,
-  env,
   children,
   sleep,
   start,
@@ -291,28 +291,19 @@ describe("one worktree's takers share a lease and a place in the queue (RISA-178
     await a.exit;
     return { n, pid };
   };
-  // overUnderOwn(wt, n, extra) → a bash that sources lease.sh, takes worktree
-  // wt's group lock as a --worktree take does, then takes over lease n.
-  const overUnderOwn = (wt, n, extra, wait = "") => {
-    const script =
-      'source "$1"; lease_group="worktree:$2"; lease_group_lock browser || exit 9; ' +
-      `${wait} lease_take_over browser "$3"; lease_group_unlock`;
-    const child = spawnGroup("bash", ["-c", script, "over-own", LEASE_SH, wt, n], {
-      env: { ...env, ...extra },
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    const p = { child, err: "" };
-    child.stderr.on("data", (d) => (p.err += d));
-    p.exit = new Promise((r) => child.once("exit", (code, signal) => r(code ?? signal)));
-    return p;
-  };
   const lockDirs = (kindDir) => readdirSync(kindDir).filter((f) => /^\.(group-|takeover)/.test(f));
 
-  it("holds the stale lease's group lock through a hand-over by a take holding its own (RISA-2266)", async () => {
+  it("holds the stale lease's group lock through a hand-over by another worktree's take (RISA-2266)", async () => {
     const extra = { RISA_BROWSER_SLOTS: "1", RISA_BROWSER_LEASES: join(root, "over-other") };
     const marker = join(root, "over-other-pause");
     const { n, pid } = await staleWithJoiner("wt-other-b", extra);
-    const t = overUnderOwn("wt-other-a", n, { ...extra, [PAUSE_VAR]: `hand:${marker}` });
+    const t = start(
+      ["take", "browser", "--worktree", "wt-other-a", "--wait", "20", "--pid", String(process.pid)],
+      {
+        ...extra,
+        [PAUSE_VAR]: `hand:${marker}`,
+      },
+    );
     await until(
       () => existsSync(marker),
       10_000,
@@ -324,7 +315,10 @@ describe("one worktree's takers share a lease and a place in the queue (RISA-178
     writeFileSync(`${marker}.go`, "");
     expect(await t.exit, t.err).toBe(0);
     expect(await r.exit).toBe(0);
-    expect(existsSync(join(extra.RISA_BROWSER_LEASES, n))).toBe(false); // no stale owner
+    // No stale owner: the lease the joiner let go of is the take's.
+    expect(readFileSync(join(extra.RISA_BROWSER_LEASES, n, "name"), "utf8")).toMatch(
+      /^worktree=wt-other-a$/m,
+    );
     expect(lockDirs(extra.RISA_BROWSER_LEASES)).toEqual([]);
   });
 
@@ -352,43 +346,34 @@ describe("one worktree's takers share a lease and a place in the queue (RISA-178
     expect(lockDirs(extra.RISA_BROWSER_LEASES)).toEqual([]);
   });
 
-  it("leaves a take-over mutex whose age can't be read, and takes one over 30 s old (RISA-1841)", () => {
-    const kindDir = join(root, "over-unread");
-    const mutex = join(kindDir, ".takeover");
-    // A second waiter's take-over of a lease that isn't there: it takes and drops the mutex, or leaves it.
-    const waiter = (unreadable) =>
-      runGroup(
-        "bash",
-        [
-          "-c",
-          `source "$1"; ${unreadable ? "file_mtime() { return 1; };" : ""} lease_take_over browser 1`,
-          "over-unread",
-          LEASE_SH,
-        ],
-        { env: { ...env, RISA_BROWSER_LEASES: kindDir }, encoding: "utf8" },
-      );
-    mkdirSync(mutex, { recursive: true });
+  it("leaves another's take-over mutex, and takes one over 30 s old (RISA-1841)", async () => {
+    const extra = { RISA_BROWSER_SLOTS: "1", RISA_BROWSER_LEASES: join(root, "over-aged") };
+    const a = start(["hold", "browser", "--label", "suite"], extra);
+    await until(() => holdLine(a));
+    a.child.kill("SIGKILL");
+    await a.exit;
+    const mutex = join(extra.RISA_BROWSER_LEASES, ".takeover");
+    mkdirSync(mutex);
+    const take = () => cli(["take", "browser", "--wait", "0", "--pid", String(process.pid)], extra).status;
+    expect(take()).toBe(75);
+    expect(existsSync(mutex)).toBe(true);
     const old = new Date(Date.now() - 120_000);
     utimesSync(mutex, old, old);
-    const left = waiter(true);
-    expect(left.status, left.stderr).toBe(0);
-    expect(existsSync(mutex)).toBe(true); // a live taker's, as far as anyone can tell
-    const taken = waiter(false);
-    expect(taken.status, taken.stderr).toBe(0);
-    expect(existsSync(mutex)).toBe(false); // removed, taken and dropped in the one call
+    expect(take()).toBe(0);
+    expect(existsSync(mutex)).toBe(false);
   });
 
-  it("finishes two takes that each take over the other's group's stale lease (RISA-2266)", async () => {
+  it("finishes two takes that find each other's group's stale leases, each handed to its joiner (RISA-2266)", async () => {
     const extra = { RISA_BROWSER_SLOTS: "2", RISA_BROWSER_LEASES: join(root, "over-cross") };
-    const a = await staleWithJoiner("wt-cross-a", extra);
-    const b = await staleWithJoiner("wt-cross-b", extra);
-    const meet = join(root, "over-cross-meet");
-    mkdirSync(meet);
-    const wait = `touch "${meet}/$2"; for ((i = 0; i < 1000; i++)); do [[ -e ${meet}/wt-cross-a && -e ${meet}/wt-cross-b ]] && break; sleep 0.01; done; ((i < 1000)) || exit 8;`;
-    const x = overUnderOwn("wt-cross-a", b.n, extra, wait);
-    const y = overUnderOwn("wt-cross-b", a.n, extra, wait);
-    expect(await x.exit, x.err).toBe(0);
-    expect(await y.exit, y.err).toBe(0);
+    const stale = [await staleWithJoiner("wt-cross-a", extra), await staleWithJoiner("wt-cross-b", extra)];
+    const takes = ["wt-cross-c", "wt-cross-d"].map((wt) =>
+      start(["take", "browser", "--worktree", wt, "--wait", "1", "--pid", String(process.pid)], extra),
+    );
+    expect(await Promise.all(takes.map((t) => t.exit))).toEqual([75, 75]);
+    for (const { n, pid } of stale)
+      expect(readFileSync(join(extra.RISA_BROWSER_LEASES, n, "name"), "utf8")).toMatch(
+        new RegExp(`^pid=${pid}$`, "m"),
+      );
     expect(lockDirs(extra.RISA_BROWSER_LEASES)).toEqual([]);
   });
 });

@@ -1,7 +1,6 @@
 // The order of the waiters for a kind of lease (RISA-4798), on the core: a landing's before every
 // other, then those that have waited past the age bound, then the shortest expected first
-// (RISA-1516, RISA-4040). loops/lease.sh has a copy, lease_waiter_ahead, for its takes until they
-// move here; lease-queue.test.mjs compares the two.
+// (RISA-1516, RISA-4040).
 import { aheadOf, inOrder } from "./core.ts";
 import type { OrderKey } from "./core.ts";
 import type { Lease } from "./leases.ts";

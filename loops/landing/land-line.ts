@@ -18,7 +18,7 @@ import { NOTE_MAX } from "../store/hub-ops.ts";
 import { defaultHub } from "../store/live-backend.ts";
 import { servedFromHub } from "../store/served.ts";
 import { type RetryOpts, retryConnect } from "./hub-retry.ts";
-import { HOT_BY, noteText } from "./land-note.ts";
+import { LINE_RULES, noteText } from "./land-note.ts";
 
 export { QueueDown, QueueRefused } from "../queueing/door.ts";
 
@@ -30,7 +30,7 @@ export function queueLive(opts: { config?: Record<string, any>; store?: any; env
 
 /** The line over one JSON FILE, a test seam: only RISA_LAND_QUEUE_FILE selects it, and no doc, prompt or config names it. */
 export const lineInFile = (file: string) =>
-  line.fileCall(file, { hotBy: HOT_BY, note: (facts) => noteText({ ...facts, max: NOTE_MAX }) });
+  line.fileCall(file, { ...LINE_RULES, note: (facts) => noteText({ ...facts, max: NOTE_MAX }) });
 
 /** The call by default: the file seam when RISA_LAND_QUEUE_FILE is set, else the hub. */
 export const defaultCall = (env: NodeJS.ProcessEnv = process.env) =>

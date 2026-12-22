@@ -58,7 +58,7 @@ describe("the queue's rules", () => {
     /** @param {any[]} list @param {string} branch @param {object} more @param {number} t */
     const add = (list, branch, more, t) => {
       const args = { project: "bakery", branch: `prd/${branch}`, machine: "galley", ...more };
-      const r = join(list, args, t, { hotBy: ["user"] });
+      const r = join(list, args, t, { hotBy: ["user"], kinds: ["land"] });
       const entries = r.entries.map((e) => (e.id == null ? { ...e, id: ++ids } : e));
       return { entries, id: r.result.id ?? ids };
     };
@@ -90,6 +90,12 @@ describe("the queue's rules", () => {
     expect(join([], ask, T0, { hotBy: ["baker"] }).entries[0]).toMatchObject({ hot: true, hotBy: "baker" });
     expect(() => join([], ask, T0, { hotBy: ["miller"] })).toThrow(/needs hotBy \(miller\)/);
     expect(() => join([], ask, T0)).toThrow(/needs hotBy/);
+    // What an entry may be is its owner's too, the first when it doesn't say.
+    const kinds = ["bake", "deliver"];
+    expect(join([], { ...ask, hot: false }, T0, { kinds }).entries[0].kind).toBe("bake");
+    expect(() => join([], { ...ask, kind: "mill" }, T0, { kinds })).toThrow(
+      /no kind "mill" \(bake, deliver\)/,
+    );
   });
 });
 
@@ -255,6 +261,7 @@ describe("landing.edit and landing.list on PGlite", () => {
     const a = await enter("prd/rye");
     await edit("bakery", "commit", { id: a.id });
     const failing = lineOps({
+      kinds: ["land"],
       note: async (tx, project, { why }) => {
         await tx.query("insert into coordinator_notes (project, text) values ($1, $2)", [project, why]);
         throw new Error("no ink");

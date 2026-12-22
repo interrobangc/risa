@@ -23,7 +23,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { stubHookConfig } from "../test-support/config-fixture.mjs";
 import { makeRepo, SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
 // The repo's own copy (makeRepo's), so it reads the sample's config.
 let BROWSER;
@@ -845,7 +845,7 @@ describe("a take while every browser lease is held", SLOW, () => {
     r.stdout.setEncoding("utf8").on("data", (d) => (out += d));
     r.stderr.setEncoding("utf8").on("data", (d) => (out += d));
     const done = new Promise((res) => r.once("close", (code, signal) => res(code ?? signal)));
-    return { done, out: () => out };
+    return { done, out: () => out, pid: r.pid };
   };
   const limitOf = async (extra) => {
     holdBoth();
@@ -863,6 +863,20 @@ describe("a take while every browser lease is held", SLOW, () => {
     expect(await limitOf({ RISA_CHECK_STATE: state })).toEqual(["60", "00"]);
     killGroups();
     expect(await limitOf({})).toEqual(["20", "00"]);
+  });
+
+  it("fails, and isn't refused, when its take breaks", async () => {
+    holdBoth();
+    const r = begin({});
+    expect(await until(() => /waiting \(up to /.test(r.out()), 30_000)).toBe(true);
+    const under = runGroup("ps", ["-A", "-o", "pid=,ppid=,command="], { encoding: "utf8" }).stdout.split(
+      "\n",
+    );
+    const take = under.find(
+      (l) => l.trim().split(/\s+/)[1] === String(r.pid) && l.includes("queueing/lease.ts"),
+    );
+    process.kill(Number(take?.trim().split(/\s+/)[0]), "SIGKILL");
+    expect(await r.done).toBe(1);
   });
 
   it.each([
