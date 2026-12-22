@@ -6,7 +6,7 @@ import { mkdirSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { messagesNote, sessionNote } from "./sessions/context.ts";
-import { flavorLine } from "./prompts/flavor-line.ts";
+import { flavorLine } from "./roles/persona.ts";
 import { writeRecord } from "./test-support/job-record.ts";
 import { waitMessage } from "./asks/wait-rules.ts";
 import { makeRepo } from "./sample-project/repo.mjs";

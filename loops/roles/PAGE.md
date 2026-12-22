@@ -73,14 +73,15 @@ Kept as they are, each answer in the table under the occasion that tells them ap
 - `docs.ts`: a role's or a skill's doc, and the check of a project's own.
 - `doc.ts`: the `risa doc` process, on the config it loads.
 - `table.ts`: the role table, data alone: each role's and session kind's models, by provider and occasion.
-- `names.json`: the kinds, the headless ones and the machine's agent roles, collected by the base (`config/names.ts`), which names no role itself.
+- `names.json`: the kinds, the headless ones, the machine's agent roles and the flavors, collected by the base (`config/names.ts`), which names no role itself.
 - `describe.ts`: what a role gets, what it counts as, and a session's name read and made, from the table and the facts handed in.
 - `role.ts`: the same as a process, for shell callers: every fact by argument, or a session's name.
-- `persona.md`: the words of the persona's line.
+- `persona.ts`: the flavor packs, who a session is given the names already worn, its label, and its line, whose words are `persona.md`.
+- `opening.ts`: which role a prompt's text belongs to, by how that role's own words open.
 
 `seal.json` names the files run by path, `doc.ts` and `role.ts`, as `entries`.
 
-The prompts and the persona's code come next (RISA-4803); until then they are in `loops/prompts/` and `loops/sessions/`.
+The prompts come next (RISA-4803); until then they are in `loops/prompts/`, where `opening.ts` reads the builder's and the orchestrator's.
 
 **Names still written out elsewhere, on purpose:** a line that shows a person a command or makes a name from a topic it already holds (`prd-<topic>`); `rm.sh` and `rotate.sh`, shell that would pay a process start for one prefix; and `session.sh`'s hotfix conversation id and orchestrator's builder field, which are what a session's record holds, not what a role gets. A step a session or a job takes by its kind stays with that step: what `bye` checks, what a request needs, which folders a planner's job may write.
 

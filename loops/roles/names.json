@@ -13,5 +13,6 @@
     "helper"
   ],
   "headless": ["plan", "prd", "slice", "side"],
-  "agents": ["skeptic", "review", "planner", "slice", "orchestrator", "topic-planner"]
+  "agents": ["skeptic", "review", "planner", "slice", "orchestrator", "topic-planner"],
+  "flavors": ["starfleet", "galactica", "rebel", "jedi", "empire", "starwars", "dune", "middle-earth", "none"]
 }
