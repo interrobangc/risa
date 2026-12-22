@@ -25,7 +25,7 @@ Every special case a caller wants is a command the caller hands in. When a build
 
 ## Modules
 
-Record and door, runner, waits, tick, services. Agent jobs leave for sessions. They move into this folder one at a time (RISA-4773); until each has, its code is in `loops/dispatch/` or `loops/config/`. Here now:
+Record and door, runner, waits, tick, services. They move into this folder one at a time (RISA-4773); until each has, its code is in `loops/dispatch/` or `loops/config/`. Here now:
 
 - `door.ts`: all others import.
 - `record.ts`: a record's fields, files, state and exit. `list.ts`: `list` and `show`.
@@ -33,14 +33,14 @@ Record and door, runner, waits, tick, services. Agent jobs leave for sessions. T
 - `waits.ts`: a wait, which checks a time or a command until it passes: its start, its poll and its stop.
 - `command.ts`: `risa job`'s own commands; `job.ts` runs them, the runner and a wait's poll, as a process.
 
-`risa job` itself is `loops/commands/job-front.ts`, which sends each command to the area that has it. `risa job watch` is `loops/commands/job-watch.ts`: it hands jobs the check for a condition (`ci/wait-check.ts`, `loops/landing/wait-check.ts`) and the follow-up that tells a role (`loops/asks/wait-tell.ts`).
+`risa job` itself is `loops/commands/job-front.ts`, which sends each command to the area that has it. `risa job watch` is `loops/commands/job-watch.ts`: it hands jobs the check for a condition (`ci/wait-check.ts`, `loops/landing/wait-check.ts`) and the follow-up that tells a role (`loops/asks/wait-tell.ts`). `risa job agent` is `loops/sessions/agent-job.ts`: it hands jobs a command that runs the session and the clean-up for when that is lost.
 
 ## Extension points
 
 By the patterns in `docs/extension-patterns.md`:
 
 - **Settings** (`settings.json`): the kill grace and the start grace; to come, keep-days and the service restart policy (today's numbers as defaults).
-- **Hooks:** a lost job (its caller's own clean-up, `onLost`, runs when it is stopped; the tick's to come); a service's health, needs and preflight.
+- **Hooks:** a lost job (its caller's own clean-up, `onLost`, runs when the job is stopped, and in the tick before its loss is reported; exit 75 asks to be run again); a service's health, needs and preflight.
 - **Env contract:** as in the door.
 
 ## Imports

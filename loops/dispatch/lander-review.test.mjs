@@ -5,16 +5,38 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { applyResult } from "./lander-plan.ts";
+import { realAgentJobs } from "../test-support/real-agent-jobs.ts";
 import { PLAN, PRD_LINE, fixture } from "./lander-review-fixture.ts";
 import * as reviewSeam from "./lander-review.ts";
 import { BIN, commands, sliceCriteria } from "./lander-review.ts";
 import { askBack, writeWave } from "./lander-store.ts";
-import { stepWave } from "./lander.ts";
+import { gatherFacts, stepWave } from "./lander.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 
 const open = (/** @type {any} */ w) => w.exceptions.filter((/** @type {any} */ e) => e.state === "open");
 
 describe("the diff review record", () => {
+  it(
+    "through real jobs: a review agent starts, reads live, and its end is collected (RISA-4773)",
+    async () => {
+      const f = fixture();
+      const real = realAgentJobs(f.deps, join(f.main, ".."));
+      await stepWave("crust", real.deps);
+      const { id } = f.read().slices[0].reviewAgent;
+      expect(real.record(id)).toMatchObject({ state: "running", label: "review-crust-1", cwd: f.sliceDir });
+      const state = async () => (await gatherFacts(f.read(), real.deps)).agents[id]?.state;
+      expect(await state()).toBe("live");
+      await stepWave("crust", real.deps);
+      expect(f.read().slices[0].reviewAgent.id).toBe(id);
+      real.answer(id, "clean");
+      const ended = real.wait(id);
+      expect(ended.stdout).toContain(`Job result: ${id}\nclean`);
+      expect(ended.status, ended.stderr).toBe(0);
+      expect(await state()).toBe("ended");
+    },
+    scaledWait(90_000),
+  );
+
   it(
     "with the Codex mark, a checked slice gets one Sonnet review agent, this release's bin first, no merge; a pass merges it",
     async () => {

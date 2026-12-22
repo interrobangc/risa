@@ -5,11 +5,13 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { sideRuns } from "../sessions/side-session.ts";
+import { realAgentJobs } from "../test-support/real-agent-jobs.ts";
 import { exceptionBrief } from "./lander-exceptions.ts";
 import { applyResult, newWave } from "./lander-plan.ts";
 import { readBack, readWave, writeWave } from "./lander-store.ts";
-import { doJob, FRONT, stepWave } from "./lander.ts";
+import { doJob, FRONT, gatherFacts, stepWave } from "./lander.ts";
 import * as wakeSeam from "./lander-wake.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
@@ -234,6 +236,32 @@ const openCases = (/** @type {any} */ w) =>
   w.exceptions.filter((/** @type {any} */ e) => e.state === "open").map((/** @type {any} */ e) => e.case);
 
 describe("the wake", () => {
+  it(
+    "through real jobs: a wake starts, reads live by its job and its session, and its end is collected (RISA-4773)",
+    async () => {
+      const f = fixture();
+      f.raise("red-check", 1, { exit: 1 });
+      const real = realAgentJobs(f.deps, f.root);
+      await stepWave("crust", real.deps);
+      const [id] = f.read().exceptions[0].wakes;
+      expect(real.record(id)).toMatchObject({ state: "running", cwd: f.topicDir });
+      const live = async () => (await gatherFacts(f.read(), real.deps)).agents[id]?.state;
+      expect(await live()).toBe("live");
+      await vi.waitFor(() => expect(sideRuns(id, real.deps.env, f.main)).toBe(true), {
+        timeout: scaledWait(30_000),
+        interval: 50,
+      });
+      await stepWave("crust", real.deps);
+      expect(f.read().exceptions[0].wakes).toEqual([id]);
+      real.answer(id, "looked");
+      const ended = real.wait(id);
+      expect(ended.status, ended.stderr).toBe(0);
+      expect(sideRuns(id, real.deps.env, f.main)).toBe(false);
+      expect(await live()).toBe("ended");
+    },
+    scaledWait(90_000),
+  );
+
   it(
     "an open exception starts one wake: its brief, the state read, the current account's folder, this release's bin first; none more while it runs",
     async () => {

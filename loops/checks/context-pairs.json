@@ -98,12 +98,12 @@
     "test-support -> checks": 3,
     "test-support -> commands": 3,
     "test-support -> config": 7,
-    "test-support -> dispatch": 12,
+    "test-support -> dispatch": 13,
     "test-support -> fleet": 2,
-    "test-support -> jobs": 2,
+    "test-support -> jobs": 3,
     "test-support -> landing": 4,
     "test-support -> prompts": 1,
-    "test-support -> sessions": 6,
+    "test-support -> sessions": 7,
     "test-support -> store": 2
   }
 }

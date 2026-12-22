@@ -522,7 +522,18 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
     expect(stopHook(input("Still counting."), hookEnv)).toBe(null);
     expect(stopHook(input(text), { ...hookEnv, RISA_SESSION_NAME: "side-someone-else" })).toBe(null);
     expect(existsSync(resultPath(c.jobs, id))).toBe(false);
-    expect(stopHook(JSON.stringify(input(text)), hookEnv)).toBe(resultPath(c.jobs, id));
+    // The hook as the session's settings register it, which would fail silently.
+    const { command } = settings.hooks.Stop.flatMap((/** @type {any} */ s) => s.hooks).find(
+      (/** @type {any} */ h) => h.command.includes("stop-hook"),
+    );
+    const said = join(c.jobs, "..", "hook-input.json");
+    writeFileSync(said, JSON.stringify(input(text)));
+    const hook = runGroup("bash", ["-c", `{ ${command}; } < "${said}"`], {
+      cwd: project,
+      env: { ...c.env, ...hookEnv },
+      limit: 20,
+    });
+    expect(hook.status).toBe(0);
     expect(JSON.parse(readFileSync(resultPath(c.jobs, id), "utf8")).text).toBe(text);
     // The result file is no record of its own.
     expect(readRecords(c.jobs).map((r) => r.id)).toEqual([id]);
