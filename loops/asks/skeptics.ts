@@ -1233,7 +1233,7 @@ const optional = <T>(spec: string): Promise<T | null> =>
     if (e?.code === "ERR_MODULE_NOT_FOUND" && String(e.message).includes(spec.slice(6))) return null;
     throw e;
   });
-/** Backlog's door (the preferences' text and the store's StoreError), or null without backlog/. */
+/** Backlog's door (the preferences' text), or null without backlog/. */
 export const storeModule = await optional<typeof import("../../backlog/door.ts")>("../../backlog/door.ts");
 
 /**

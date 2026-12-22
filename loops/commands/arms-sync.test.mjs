@@ -26,8 +26,8 @@ import { availableParallelism } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { BRANCH as STORE_BRANCH } from "../../backlog/inbox-store-read.ts";
-import { storeFor } from "../../backlog/inbox-store-write.ts";
+import { BRANCH as STORE_BRANCH } from "../store/private-store-read.ts";
+import { storeFor } from "../store/private-store-write.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { ROOT, copyBacklog, reachable, underDir } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
@@ -48,7 +48,7 @@ const RUN_DATE = "2026-06-01T00:00:00Z";
 /** A fixed git identity for every commit, here and in what sync runs: a machine may have none (CI). */
 const IDENTITY = { GIT_AUTHOR_NAME: "Test", GIT_AUTHOR_EMAIL: "test@example.com" };
 Object.assign(IDENTITY, { GIT_COMMITTER_NAME: "Test", GIT_COMMITTER_EMAIL: "test@example.com" });
-// The store's seeding commits in this process (inbox-store-write.ts runs git with process.env).
+// The store's seeding commits in this process (private-store-write.ts runs git with process.env).
 Object.assign(process.env, IDENTITY);
 
 /**

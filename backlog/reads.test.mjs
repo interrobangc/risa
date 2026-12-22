@@ -18,11 +18,11 @@ import {
   openTopics,
   readBacklog,
   stillQueued,
-  storeFor,
   subjectIds,
   topicState,
   unfiledEntries,
 } from "./door.ts";
+import { storeFor } from "../loops/store/private-store-write.ts";
 
 const table = (/** @type {string[]} */ ...rows) =>
   [

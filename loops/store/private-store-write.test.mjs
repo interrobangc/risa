@@ -1,5 +1,5 @@
 // The inbox store's reads and writes: pushes, races, refusals, offline copies and removes, on a
-// temp bare repo standing in for the private one (test-inbox-store-fixture.mjs).
+// temp bare repo standing in for the private one (private-store-fixture.mjs).
 import { execFile, execFileSync } from "node:child_process";
 import { chmodSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -14,8 +14,8 @@ import {
   WRITE_LOCK,
   backoffMs,
   cloneName,
-} from "./inbox-store-read.ts";
-import { storeFor } from "./inbox-store-write.ts";
+} from "./private-store-read.ts";
+import { storeFor } from "./private-store-write.ts";
 import {
   FILE,
   HEAD,
@@ -29,7 +29,7 @@ import {
   root,
   store,
   useStoreFixture,
-} from "./test-inbox-store-fixture.mjs";
+} from "../test-support/private-store-fixture.mjs";
 
 useStoreFixture();
 
@@ -201,7 +201,7 @@ describe("read and write", () => {
   it("queues two writers on one machine under its write lock: both land, neither refused", async () => {
     const clones = join(root, "clones-one");
     store("seed").write(FILE, add("base"), "base");
-    const url = new URL("./inbox-store-write.ts", import.meta.url).href;
+    const url = new URL("./private-store-write.ts", import.meta.url).href;
     // Each edit holds its fetched tip a while: without the lock, one push would be refused.
     const script = `const m = await import(${JSON.stringify(url)});
       m.storeFor(process.argv[1]).write(${JSON.stringify(FILE)}, (t) => {

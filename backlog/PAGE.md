@@ -59,7 +59,7 @@ A project's backlog is in the hub, in the private git store, or in files on its 
 
 ## Imports
 
-Backlog imports only the base: the config context, the modules of `loops/store/` that `seal.json` names (the hub's SQL and the way to it; access to the private store and the lock once they are there) and the shared helpers. Other code imports only its door.
+Backlog imports only the base: the config context, the modules of `loops/store/` that `seal.json` names (the hub's SQL and the way to it; access to the private store) and the shared helpers, the lock among them. Other code imports only its door.
 
 ## What keeps this page true
 

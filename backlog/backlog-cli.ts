@@ -286,8 +286,8 @@ async function openRun(
   const store = inboxStore(config)
     ? {
         ...(await import("./inbox-commands.ts")),
-        ...(await import("./inbox-store-read.ts")),
-        ...(await import("./inbox-store-write.ts")),
+        ...(await import("../loops/store/private-store-read.ts")),
+        ...(await import("../loops/store/private-store-write.ts")),
       }
     : null;
   /** With `inbox.planning` (the store files the backlog and archive are). */

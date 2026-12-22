@@ -5,8 +5,8 @@ import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "n
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { BRANCH, StoreError } from "../../backlog/inbox-store-read.ts";
-import { storeFor } from "../../backlog/inbox-store-write.ts";
+import { BRANCH, StoreError } from "./private-store-read.ts";
+import { storeFor } from "./private-store-write.ts";
 import { MAX_AGE_MS, briefKey, dropBrief, getBrief, putBrief } from "./brief-home.ts";
 import { loadConfig } from "../config/config.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";

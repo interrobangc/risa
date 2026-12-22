@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { hubUrlOf } from "../config/machine.ts";
 import { servicesPath } from "../jobs/door.ts";
-import { storeRoot } from "../../backlog/inbox-store-write.ts";
+import { storeRoot } from "../store/private-store-write.ts";
 import { outboxDir, put } from "../asks/outbox.ts";
 import { outageFile, seenDir } from "../store/hub-outage.ts";
 import {

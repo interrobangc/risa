@@ -6,7 +6,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { storeFor } from "../../backlog/inbox-store-write.ts";
+import { storeFor } from "../store/private-store-write.ts";
 import { entries, outboxDir } from "../asks/outbox.ts";
 import { MAX_TEXT } from "../asks/messages.ts";
 import { HOMES_FILE } from "../fleet/home.ts";

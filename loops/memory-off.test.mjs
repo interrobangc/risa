@@ -7,8 +7,8 @@
 import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { BRANCH } from "../backlog/inbox-store-read.ts";
-import { storeFor } from "../backlog/inbox-store-write.ts";
+import { BRANCH } from "./store/private-store-read.ts";
+import { storeFor } from "./store/private-store-write.ts";
 import {
   acceptingInbox,
   memoryOff,

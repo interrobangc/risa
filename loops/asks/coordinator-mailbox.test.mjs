@@ -42,7 +42,7 @@ const setup = () => {
 afterEach(() => expect(strayStores()).toEqual([]));
 
 const HUB_MAILBOX = new URL("../test-support/hub-mailbox-fixture.ts", import.meta.url).href;
-const STORE = new URL("../../backlog/inbox-store-write.ts", import.meta.url).href;
+const STORE = new URL("../store/private-store-write.ts", import.meta.url).href;
 
 describe("the fixture's env", () => {
   it("keeps a child's inbox store inside the fixture's own root, never the account's (RISA-2184)", () => {

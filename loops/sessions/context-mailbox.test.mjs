@@ -7,7 +7,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { storeFor } from "../../backlog/inbox-store-write.ts";
+import { storeFor } from "../store/private-store-write.ts";
 import { publicKeyOf, signEnvelope } from "../asks/envelope.ts";
 import { liveHolder, watchLockOf } from "../asks/watch-start.ts";
 import { HOMES_FILE } from "../fleet/home.ts";

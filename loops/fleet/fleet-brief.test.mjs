@@ -8,7 +8,7 @@ import { chmodSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFil
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { storeFor } from "../../backlog/inbox-store-write.ts";
+import { storeFor } from "../store/private-store-write.ts";
 import {
   BRIEF_FILE,
   LEDGER_FILE,
