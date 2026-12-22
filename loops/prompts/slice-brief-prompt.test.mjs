@@ -41,7 +41,7 @@ describe("a slice render's node starts (RISA-3619)", () => {
     });
     mkdirSync(join(main, "plans"));
     mkdirSync(join(main, "backlog"), { recursive: true });
-    writeFileSync(join(main, "backlog/backlog.mjs"), 'console.log("[]");\n');
+    writeFileSync(join(main, "loops/commands/backlog-front.ts"), 'console.log("[]");\n');
     writeFileSync(
       join(main, "plans/T-plan.md"),
       `# Plan: T\n\n## Slice 1: A (${backlogIds().prefix}12)\n\nStack: no · Reads: none · Tests: unit\n\nSlice one's text.\n`,

@@ -67,7 +67,7 @@ const repoAt = (/** @type {string} */ dir) => {
   // RISA-4483) with what they import, not the modules the scripts run (shell: false). The env
   // names the test's own folders, so the machine's sessions and workers never reach the output.
   copyLoops(dir, {
-    roots: ["loops/landing/pin.ts", "loops/commands/status-extra.ts", "backlog/backlog.mjs"],
+    roots: ["loops/landing/pin.ts", "loops/commands/status-extra.ts", "loops/commands/backlog-front.ts"],
     extra: [
       ...readdirSync(HERE).filter((f) => f.endsWith(".sh")),
       ...readdirSync(join(HERE, "commands"))

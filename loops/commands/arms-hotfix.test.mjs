@@ -8,7 +8,7 @@
 // (test-support/arms-hotfix-stubs.ts): commands/new.sh (makes only the hotfix's folder),
 // session.sh (exit STUB_SESSION),
 // prompt.sh (answers `prompt <its args>`), the backlog command
-// (backlog/backlog.mjs: `show` answers an item whose status STUB_ITEM picks, `add` answers as
+// (loops/commands/backlog-front.ts: `show` answers an item whose status STUB_ITEM picks, `add` answers as
 // STUB_ADD says, `list` as STUB_LIST says, `set` succeeds) and sessions.ts (the real module, its records in a JSON file, STUB_SESSIONS, a record's `live` and
 // `pending` fields answering for its session and its start claim). Each stub logs what it was given. Each case checks what it did, read from those logs
 // and the files after the run: the exit code; the sessions started (session.sh run here or headless, or the command printed for the user: folder, name,
@@ -503,7 +503,7 @@ function check(/** @type {HotfixCase} */ c, /** @type {Seen} */ seen) {
     `${at}the worktree made`,
   ).toEqual(w.made ? [[["hotfix", "x"], w.at ?? "repo"]] : []);
   expect(
-    ran("backlog/backlog.mjs")
+    ran("loops/commands/backlog-front.ts")
       .filter((s) => !["show", "list"].includes(s.args[0] ?? ""))
       .map((s) => [s.args, rel(s.pwd)]),
     `${at}the backlog written`,

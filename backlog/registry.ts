@@ -322,9 +322,10 @@ export function stateOf(row: Row, facts: Facts): string {
 // ---- edits ----------------------------------------------------------------------
 
 const TOPIC = /^[a-z0-9][a-z0-9-]*$/;
+/** Whether T is shaped as a topic. */
+export const isTopic = (t: string | undefined): boolean => TOPIC.test(t ?? "");
 export function checkTopic(t: string): void {
-  if (!TOPIC.test(t ?? ""))
-    throw new BacklogError(`"${t ?? ""}" isn't a topic (lowercase letters, digits, -)`);
+  if (!isTopic(t)) throw new BacklogError(`"${t ?? ""}" isn't a topic (lowercase letters, digits, -)`);
 }
 
 const indexOf = (rows: Row[], topic: string): number => {

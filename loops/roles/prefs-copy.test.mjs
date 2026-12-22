@@ -5,20 +5,21 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
+import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
-import { BRANCH } from "../loops/store/private-store-read.ts";
-import { storeFor } from "../loops/store/private-store-write.ts";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { BRANCH } from "../store/private-store-read.ts";
+import { storeFor } from "../store/private-store-write.ts";
+import { PREFS_FILE } from "./prefs-home.ts";
 
-const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
+const BACKLOG = new URL("../commands/backlog-front.ts", import.meta.url).pathname;
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",
   GIT_AUTHOR_EMAIL: "t@example.com",
   GIT_COMMITTER_NAME: "T",
   GIT_COMMITTER_EMAIL: "t@example.com",
 };
-const STORE_FILE = "sample/preferences.md";
+const STORE_FILE = `sample/${PREFS_FILE}`;
 const TASTE = "# Preferences\n\n- chose: tabs over spaces\n";
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
 

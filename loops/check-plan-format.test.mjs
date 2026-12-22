@@ -16,11 +16,11 @@ import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { status } from "../backlog/plan-copy.ts";
+import { status } from "./planning/plan-copy.ts";
 import { formatPlanCopies, loadPrettier } from "./check-plan-format.ts";
 import { loadConfig } from "./config/config.ts";
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "./sample-project/repo.mjs";
-import { main } from "./store/status-trim.ts";
+import { main } from "./planning/status-trim.ts";
 import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
 
 const HOOK = fileURLToPath(new URL("./check-hook.sh", import.meta.url));

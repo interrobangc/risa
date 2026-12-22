@@ -94,17 +94,18 @@ import { formatMove, moveSkeptics } from "./skeptic-move.ts";
 import { runSkeptic } from "./skeptic-run.ts";
 import type { ItemText } from "./skeptic-briefs.ts";
 import type { Finding } from "./skeptics.ts";
+import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
 const fail: (msg: string) => never = ((msg: string) => {
   console.error(`${toolCmd.prd}: ${msg}`);
   process.exit(1);
 }) as (msg: string) => never;
 
-const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
+const BACKLOG = join(import.meta.dirname, "../commands/backlog-front.ts");
 
 /** Run the backlog command where this runs; its stdout, or null (with orNull) on a failure. */
 const backlog = (args: string[], { orNull = false } = {}) => {
-  const r = spawnSync(process.execPath, [BACKLOG, ...args], {
+  const r = spawnSync(process.execPath, [...TS_HOOK_ARGS, BACKLOG, ...args], {
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
   });
@@ -423,7 +424,7 @@ async function hotfixAim(topic: string, tip: string, trunk: string) {
 /** Each of IDS once, as `backlog show` prints it now, or why it can't be read. */
 function itemTexts(ids: string[]): ItemText[] {
   return [...new Set(ids)].map((id) => {
-    const r = spawnSync(process.execPath, [BACKLOG, "show", id], {
+    const r = spawnSync(process.execPath, [...TS_HOOK_ARGS, BACKLOG, "show", id], {
       encoding: "utf8",
       maxBuffer: 64 * 1024 * 1024,
     });

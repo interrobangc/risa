@@ -16,7 +16,7 @@ import { root, repo, config, git, commit, useLandRepo } from "./test-support/lan
 
 useLandRepo();
 
-const REAL_BACKLOG = new URL("../backlog/backlog.mjs", import.meta.url).pathname;
+const REAL_BACKLOG = new URL("./commands/backlog-front.ts", import.meta.url).pathname;
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",
   GIT_AUTHOR_EMAIL: "t@example.com",
@@ -84,7 +84,10 @@ const storeTopic = (plan) => {
 beforeEach(() => {
   Object.assign(process.env, IDENTITY);
   env = { ...process.env, ...IDENTITY, BACKLOG_PICKUP: "off", RISA_INBOX_STORE: join(root, "clones") };
-  commit({ ".gitignore": ".loops/\nto-test/\n", "backlog/backlog.mjs": STUB }, "the stub backlog");
+  commit(
+    { ".gitignore": ".loops/\nto-test/\n", "loops/commands/backlog-front.ts": STUB },
+    "the stub backlog",
+  );
 });
 
 describe("landing/land.sh on a store topic", () => {

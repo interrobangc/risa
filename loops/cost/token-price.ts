@@ -1,7 +1,7 @@
 // Token use priced by model and cache kind (RISA-883). Token counts hide cost: cache
 // writes are a few percent of the tokens a session uses but a large share of what it
 // costs. This reads Claude Code's JSONL transcripts (a config folder's `projects/`,
-// as host.ts's claudeProjects finds it) and prices every assistant reply's usage by
+// as providers' door finds and reads it) and prices every assistant reply's usage by
 // its model and by kind (input, output, cache write, cache read), before and after a
 // cutoff date, with the totals and the change.
 //
@@ -17,9 +17,7 @@
 // BASE_MODEL's input price, and `--weights` prints each model's kinds as fractions of
 // it. `risa cost` weighs this way, and any analysis takes its weights from here, never a
 // ratio of its own.
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
-import { claudeProjects } from "../config/host.ts";
+import { adapterFor } from "../providers/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 
 /** One model's prices: US dollars per million tokens, by kind. */
@@ -39,7 +37,11 @@ export type WeightRow = {
 };
 
 /** One assistant reply's use: when, its model and its tokens. */
-export type Use = { at: number; model: string; tokens: ReturnType<typeof tokensOf> };
+export type Use = {
+  at: number;
+  model: string;
+  tokens: { input: number; output: number; write5m: number; write1h: number; read: number };
+};
 
 /** When PRICES was read: Anthropic's published pricing page (platform.claude.com/docs/en/about-claude/pricing). */
 export const PRICES_READ = "2026-12-05";
@@ -187,65 +189,25 @@ export function unpricedModels(rows: Omit<WeightRow, "cacheWrite1h">[], prices: 
 }
 
 /**
- * One reply's usage as tokens: input, output, the two cache writes (an unsplit
- * cache_creation_input_tokens counts as 5-minute, Claude Code's default), cache read.
- */
-export function tokensOf(usage: any) {
-  const n = (v: unknown) => (typeof v === "number" && v > 0 ? v : 0);
-  const split = usage.cache_creation;
-  const write1h = n(split?.ephemeral_1h_input_tokens);
-  const write5m = split ? n(split.ephemeral_5m_input_tokens) : n(usage.cache_creation_input_tokens);
-  return {
-    input: n(usage.input_tokens),
-    output: n(usage.output_tokens),
-    write5m,
-    write1h,
-    read: n(usage.cache_read_input_tokens),
-  };
-}
-
-/** Every .jsonl file under DIR (a session's subagents folder too). */
-function transcripts(dir: string, sinceMs: number) {
-  const out: string[] = [];
-  let entries;
-  try {
-    entries = readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return out;
-  }
-  for (const e of entries) {
-    const path = join(dir, e.name);
-    if (e.isDirectory()) out.push(...transcripts(path, sinceMs));
-    else if (e.name.endsWith(".jsonl") && statSync(path).mtimeMs >= sinceMs) out.push(path);
-  }
-  return out;
-}
-
-/**
  * The assistant replies in the transcripts under DIR from SINCE (ms) on: { at, model,
  * tokens }, one per message id.
  */
 export function readUses(dir: string, { since = 0 } = {}) {
+  const { wrote } = adapterFor(null);
   const uses = new Map<string, Use>();
-  let anon = 0;
-  for (const file of transcripts(dir, since)) {
-    for (const line of readFileSync(file, "utf8").split("\n")) {
-      if (!line.includes('"usage"')) continue;
-      let entry;
-      try {
-        entry = JSON.parse(line);
-      } catch {
-        continue;
-      }
-      const msg = entry?.message;
-      if (entry?.type !== "assistant" || !msg?.usage || typeof msg.model !== "string") continue;
-      if (msg.model.startsWith("<")) continue; // <synthetic>: Claude Code's own, not billed
-      const at = Date.parse(entry.timestamp);
-      if (!Number.isFinite(at) || at < since) continue;
-      const id = msg.id ?? entry.requestId ?? `anon-${anon++}`;
-      uses.set(id, { at, model: msg.model, tokens: tokensOf(msg.usage) });
+  for (const log of wrote.under(dir, since))
+    for (const r of wrote.usage(log).replies) {
+      const at = r.at === null ? NaN : Date.parse(r.at);
+      if (!(at >= since)) continue;
+      const tokens = {
+        input: r.input,
+        output: r.output,
+        write5m: r.cacheWrite5m,
+        write1h: r.cacheWrite1h,
+        read: r.cacheRead,
+      };
+      uses.set(r.id, { at, model: r.model, tokens });
     }
-  }
   return [...uses.values()];
 }
 
@@ -382,7 +344,7 @@ export function parseArgs(
   if (!Number.isFinite(since) || !Number.isFinite(cutoff))
     throw new Error(`token-price: needs two dates\n${usage}`);
   if (cutoff <= since) throw new Error("token-price: the cutoff must be after --since");
-  return { since, cutoff, dir: got.dir || claudeProjects(env) };
+  return { since, cutoff, dir: got.dir || adapterFor(null).wrote.root(env) };
 }
 
 if (isMain(import.meta.url)) {

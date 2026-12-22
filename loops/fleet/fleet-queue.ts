@@ -62,6 +62,7 @@ import { readLoadGate } from "../queueing/door.ts";
 import { laneCapOf, tagsOf } from "../config/machine.ts";
 import type { Machine } from "../config/machine.ts";
 import { storeNameOf } from "./peers.ts";
+import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -361,7 +362,16 @@ export function publishedIn(
     if (config.inbox?.planning === true)
       execFileSync(
         process.execPath,
-        [join(HERE, "../../backlog/backlog.mjs"), "plans", "show", topic, "plan", "--ref", trunk],
+        [
+          ...TS_HOOK_ARGS,
+          join(HERE, "../commands/backlog-front.ts"),
+          "plans",
+          "show",
+          topic,
+          "plan",
+          "--ref",
+          trunk,
+        ],
         { ...opts, cwd: main, env },
       );
     else execFileSync("git", ["-C", main, "show", `${trunk}:${config.paths.plans}/${topic}-plan.md`], opts);

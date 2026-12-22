@@ -140,7 +140,7 @@ slice_start_failed() {
   claim_failed=1
 }
 
-# A slice start's backlog reads, in one process and one store fetch (backlog/start-read.ts,
+# A slice start's backlog reads, in one process and one store fetch (loops/commands/start-read.ts,
 # RISA-4554): the registry's rows, a store topic's plan and the topic's items, as files in
 # sr_dir, each there only when it could be read. Read again after a slot wait (minutes), so the
 # pull and the prompt take the store as it then is. A crash is said and reads as nothing read.
@@ -148,7 +148,7 @@ sr_dir=""
 start_read() {
   [[ -n $sr_dir ]] || sr_dir=$(mktemp -d "${TMPDIR:-/tmp}/risa-slice-start.XXXXXX")
   (cd "$main" && backlog_node start-read.ts read "$topic" --out "$sr_dir") ||
-    echo "slice $topic-$n: couldn't read the backlog and the store's plan (backlog/start-read.ts)" >&2
+    echo "slice $topic-$n: couldn't read the backlog and the store's plan (loops/commands/start-read.ts)" >&2
 }
 start_read_drop() { [[ -z $sr_dir ]] || rm -rf "$sr_dir"; }
 
@@ -645,7 +645,7 @@ if [[ $kind == plan && $(config_get inbox.planning 2>/dev/null || true) == true 
         const { loadConfig } = await import(configMod);
         const { planHome } = await import(homeMod);
         console.log(planHome(loadConfig().config, topic));
-      ' "$topic" "$loops_lib_dir/config/config.ts" "$loops_lib_dir/../backlog/plan-home.ts" 2>/dev/null
+      ' "$topic" "$loops_lib_dir/config/config.ts" "$loops_lib_dir/planning/plan-home.ts" 2>/dev/null
     ) || home=""
     [[ $home != store ]] || plan_detached=1
   fi
@@ -697,7 +697,7 @@ if [[ $kind == prd || $kind == plan ]] && [[ $(config_get inbox.planning 2>/dev/
   [[ $kind == prd && $topic != fixes-* ]] || pull_opts+=(--new)
 fi
 if ((plan_from_store)); then
-  # A slice's pull takes the copy its start's read fetched (backlog/start-read.ts, RISA-4554).
+  # A slice's pull takes the copy its start's read fetched (loops/commands/start-read.ts, RISA-4554).
   pull_cmd=(backlog_run plans pull "$topic" --dir "$dir" ${pull_opts[@]+"${pull_opts[@]}"})
   [[ $kind != slice ]] || pull_cmd=(backlog_node start-read.ts pull "$topic" --dir "$dir")
   if pulled=$("${pull_cmd[@]}"); then

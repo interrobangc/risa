@@ -89,12 +89,12 @@ describe("backlog to-hub, as a child", () => {
       const home = join(root, "home");
       const rel = join(home, ".risa", "releases", "v9.9.9");
       // The command and what it loads (the move lazily), and the hub child hubCall spawns.
-      copyBacklog(rel, { roots: ["backlog/backlog.mjs", "backlog/backlog-to-hub.ts"] });
+      copyBacklog(rel, { roots: ["loops/commands/backlog-front.ts", "backlog/backlog-to-hub.ts"] });
       copyLoops(rel, { roots: ["loops/store/hub-ops.ts", "loops/store/hub.ts"] });
       cpSync(join(ROOT, "db"), join(rel, "db"), { recursive: true });
       cpSync(join(ROOT, "package.json"), join(rel, "package.json"));
       symlinkSync(join(ROOT, "node_modules"), join(rel, "node_modules"));
-      const cli = join(rel, "backlog", "backlog.mjs");
+      const cli = join(rel, "loops/commands/backlog-front.ts");
       elsewhere().writeFiles(
         ["sample.status.json", "barn-mac.machine.json", "orchard-mac.machine.json"],
         () => ({

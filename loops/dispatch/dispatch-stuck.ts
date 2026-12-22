@@ -1,8 +1,7 @@
 // The dispatcher's stuck-orchestrator follow-up (B-408): an orchestrator can't
-// watch itself, so the tick (dispatch.mjs) does. Pure (transcriptNotifiedAt aside:
-// it reads a transcript's end): the tick gathers the session records, heartbeats
-// (heartbeat.ts), the commands under each session, the asks and the watch's files
-// (sessions/watch.ts), and acts.
+// watch itself, so the tick (dispatch.mjs) does. Pure: the tick gathers the
+// session records, how a transcript ends, heartbeats (heartbeat.ts), the
+// commands under each session, the asks and the watch's files (sessions/watch.ts), and acts.
 //
 // A live, managed, run-through (`auto`) orchestrator is stuck when any of:
 //   - notified (RISA-1033): its newest transcript event is a delivered notification
@@ -88,7 +87,6 @@
 //
 // The state is `stuck` in the dispatcher's state: { lastTickAt, clockFrom,
 // sessions: { <name>: StuckEntry }, reported: [<key>…] }.
-import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { awaitsAnswer, holdsTopic } from "../asks/asks.ts";
 import { toldOf } from "../asks/wait-rules.ts";
 import { rotationGate, runsPrdCommand } from "./dispatch-context.ts";
@@ -329,68 +327,6 @@ const latest = (ts: unknown[]) => {
 };
 const iso = (n: number) => new Date(n).toISOString();
 
-/** A notification's text: a task notification, or a message from another session or an agent. */
-const NOTE =
-  /^\s*(?:Another Claude session sent a message:\s*)?<(?:task-notification|cross-session-message|agent-message)\b/;
-const textOf = (c: any) =>
-  typeof c === "string"
-    ? c
-    : Array.isArray(c)
-      ? c.map((p) => (typeof p?.text === "string" ? p.text : "")).join("")
-      : "";
-
-/**
- * When a transcript's newest event is a delivered notification: its time (ms), or
- * null when a reply (an assistant line) came after it or there is none. TEXT is the
- * transcript's JSONL, or its end (a cut first line is skipped). Pure.
- */
-export function notifiedAtOf(text: string) {
-  let note = null;
-  let turn = null;
-  for (const line of String(text ?? "").split("\n")) {
-    if (!line.trim()) continue;
-    let e;
-    try {
-      e = JSON.parse(line);
-    } catch {
-      // fallback: a torn line (the tail's cut first, or one mid-write)
-      continue;
-    }
-    const t = ms(e?.timestamp);
-    if (t === null) continue;
-    if (e.type === "assistant") turn = turn === null ? t : Math.max(turn, t);
-    else if (
-      (e.type === "queue-operation" && e.operation === "enqueue" && NOTE.test(String(e.content ?? ""))) ||
-      (e.type === "user" && NOTE.test(textOf(e.message?.content)))
-    )
-      note = note === null ? t : Math.max(note, t);
-  }
-  return note !== null && (turn === null || note > turn) ? note : null;
-}
-
-/** How much of a transcript's end transcriptNotifiedAt reads. */
-const TAIL_BYTES = 512 * 1024;
-
-/** notifiedAtOf a transcript file's end, or null (no file, or unreadable). */
-export function transcriptNotifiedAt(file: unknown) {
-  if (typeof file !== "string" || !file) return null;
-  let fd;
-  try {
-    fd = openSync(file, "r");
-    const total = fstatSync(fd).size;
-    const n = Math.min(TAIL_BYTES, total);
-    const buf = Buffer.alloc(n);
-    readSync(fd, buf, 0, n, total - n);
-    return notifiedAtOf(buf.toString("utf8"));
-  } catch (e) {
-    // fallback: no transcript (yet, or any more)
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-      console.error(`dispatch-stuck: ${file} unreadable: ${(e as Error).message}`);
-    return null;
-  } finally {
-    if (fd !== undefined) closeSync(fd);
-  }
-}
 const mins = (n: number) => `${Math.max(0, Math.round(n / MIN))}m`;
 
 /** A reopen's flags in a record's command: claude's --continue or --resume (sessions/open-session.ts). */
@@ -424,7 +360,7 @@ export type StuckEntry = {
   gated?: string;
 };
 /**
- * `notifiedAt`: notifiedAtOf its transcript's end; `reopenedAt`: reopenedAtOf its record;
+ * `notifiedAt`: when its transcript ends on a notification, as its program reads it; `reopenedAt`: reopenedAtOf its record;
  * `startedAt`: its record's `started` (ms), or null: no stamp before it is its own (RISA-4122)
  */
 export type StuckSession = {

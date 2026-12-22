@@ -27,7 +27,7 @@ import "../test-support/config-fixture.mjs";
 import { stubBacklogRead } from "../test-support/backlog-read-stub.ts";
 import { bgCalls, bgClaudeStub } from "../test-support/bg-claude-stub.ts";
 import { carryOnPrompt } from "../sessions/open-session.ts";
-import { projectFolder } from "../config/host.ts";
+import { adapterFor } from "../providers/door.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
@@ -228,7 +228,7 @@ export const deadHeadless = (name, extra = {}) => {
   const topic = rest.join("-");
   const sessionId = `${createHash("sha1").update(name).digest("hex").slice(0, 8)}-0000-4000-8000-000000000000`;
   const dir = join(loops, kind === "prd" ? topic : name);
-  const folder = join(root, "projects", projectFolder(dir));
+  const folder = join(root, "projects", adapterFor(null).wrote.folderName(dir));
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, `${sessionId}.jsonl`), '{"type":"user"}\n');
   deadRecord(name, {
@@ -312,7 +312,7 @@ export function useDispatchRepo() {
     writeFileSync(scripts("commands/rm.sh"), RM_SH);
     writeFileSync(scripts("commands/tidy-cli.ts"), TIDY);
     writeFileSync(scripts("commands/cli.ts"), CLI_TS);
-    writeFileSync(join(main, "backlog/backlog.mjs"), BACKLOG);
+    writeFileSync(join(main, "loops/commands/backlog-front.ts"), BACKLOG);
     copyBacklog(main, { cli: false });
     stubBacklogRead(main);
     writeFileSync(join(main, ".gitignore"), ".loops/\n");

@@ -89,7 +89,7 @@ function project(/** @type {(c: any) => void} */ config = () => {}) {
   });
   writeFileSync(join(repo, "loops/check-plan.mjs"), CHECKER_STUB);
   mkdirSync(join(repo, "backlog"), { recursive: true });
-  writeFileSync(join(repo, "backlog/backlog.mjs"), BACKLOG_STUB);
+  writeFileSync(join(repo, "loops/commands/backlog-front.ts"), BACKLOG_STUB);
   const c = structuredClone(SAMPLE);
   config(c);
   writeFileSync(join(repo, "risa.json"), `${JSON.stringify(c, null, 2)}\n`);

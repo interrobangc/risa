@@ -7,7 +7,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { aside } from "../backlog/plan-sync.ts";
+import { aside } from "./planning/plan-sync.ts";
 import { storeFor } from "./store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { loadConfig } from "./config/config.ts";

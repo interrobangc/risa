@@ -90,7 +90,7 @@ echo "rm $?" >> "$STUB_STATE/log"
     mkdirSync(join(exclude, ".."), { recursive: true });
     writeFileSync(exclude, "plans/rlf-*.md\nplans/rlo-*.md\nplans/rmf-*.md\nplans/rmo-*.md\n");
     // The injected fault: the fixture's backlog tool fails `prd set rlf|rmf flags=…`, and only that.
-    tool = join(main, "backlog/backlog.mjs");
+    tool = join(main, "loops/commands/backlog-front.ts");
     original = readFileSync(tool, "utf8");
     const fail = `const __a = process.argv.slice(2);\nif (__a[0] === "prd" && __a[1] === "set" && ["rlf", "rmf"].includes(__a[2]) && __a[3]?.startsWith("flags=")) { console.error("injected: row write fails"); process.exit(1); }\n`;
     writeFileSync(tool, fail + original.replace(/^#!.*\n/, ""));

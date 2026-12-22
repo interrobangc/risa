@@ -55,6 +55,7 @@
 //                             commands/new.sh slice's gate: exit 3 with the reason while draining (unless
 //                             TOPIC is the allowance in ALLOW-FILE) or limited; else 0 (and 0 on
 //                             any error: watching never hurts the work)
+import { timeOf } from "../shared/time-of.ts";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -72,7 +73,6 @@ import {
   readUsage,
   stallHolds,
   staleMsOf,
-  timeOf,
   usageDirOf,
 } from "../cost/usage.ts";
 import { topicOfName } from "../roles/door.ts";

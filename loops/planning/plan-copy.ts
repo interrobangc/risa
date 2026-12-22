@@ -41,10 +41,9 @@ import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
-import { planningStore } from "../loops/config/config.ts";
-import { BacklogError } from "./format.ts";
+import { planningStore } from "../config/config.ts";
 import { PLAN_KINDS, planHome, planPath, planText, writePlans } from "./plan-home.ts";
-import { storeFor } from "../loops/store/private-store-write.ts";
+import { storeFor } from "../store/private-store-write.ts";
 import type { PlanKind } from "./plan-home.ts";
 
 type Config = Record<string, any>;
@@ -56,6 +55,14 @@ type PullOpts = Opts & { fresh?: boolean; keep?: boolean; fetch?: boolean };
 type Result = { code: number; lines: string[] };
 type Base = Record<string, string>;
 type Texts = Record<string, string | null>;
+
+/** A command on a plan's copy refused: its message is the line to print. */
+export class PlanError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PlanError";
+  }
+}
 
 /** git's blob id of TEXT. */
 const blob = (text: string): string => {
@@ -368,7 +375,7 @@ function refuseUnsaved(config: Config, dir: string, topic: string, texts: Texts,
     (kind) => readLocal(localPath(config, dir, topic, kind)) !== texts[kind],
   );
   if (local.length)
-    throw new BacklogError(
+    throw new PlanError(
       `${topic}'s ${local.map((k) => fileName(topic, k)).join(", ")} ${local.length === 1 ? "differs" : "differ"} from the pull: save it (plans save ${topic}) or remove it first`,
     );
 }
@@ -385,7 +392,7 @@ function storeTexts(config: Config, topic: string, env: Env | undefined): Texts 
 
 /**
  * The columns of a standing fixes topic's slice table: the skeleton's, which the trim
- * (loops/store/status-trim.ts) puts back once a builder's parts have left the table.
+ * (loops/planning/status-trim.ts) puts back once a builder's parts have left the table.
  */
 export function fixesColumns(config: Config, topic: string): string[] {
   const merge = `Merge into \`${config.branches?.prefixes?.prd ?? "prd/"}${topic}\``;
@@ -511,13 +518,13 @@ export function save(
 ): Result {
   const base = readBase(dir, topic);
   if (!base && planHome(config, topic, { env }) === "repo")
-    throw new BacklogError(`${topic}'s plan is in the repo: commit it there`);
-  if (!base) throw new BacklogError(`this worktree hasn't pulled ${topic}: plans pull ${topic} first`);
+    throw new PlanError(`${topic}'s plan is in the repo: commit it there`);
+  if (!base) throw new PlanError(`this worktree hasn't pulled ${topic}: plans pull ${topic} first`);
   const found = edits(config, dir, topic, { env });
   if (!found.length) return { code: 0, lines: [`nothing to save: ${topic}'s plan is saved`] };
   // A copy whose base is behind the store's current copy would write over a newer one (RISA-1371).
   const behind = found.filter((e) => e.behind).map((e) => fileName(topic, e.kind));
-  if (behind.length) throw new BacklogError(behindAdvice(topic, behind.join(", ")));
+  if (behind.length) throw new PlanError(behindAdvice(topic, behind.join(", ")));
   const changed = found.map((e) => e.kind);
   const texts: Partial<Record<PlanKind, string>> = {};
   for (const kind of changed) texts[kind] = readLocal(localPath(config, dir, topic, kind)) as string;
@@ -529,11 +536,11 @@ export function save(
       for (const kind of changed) {
         const now = tip[kind];
         if ((now === null ? "-" : blob(now)) !== base[kind])
-          throw new BacklogError(behindAdvice(topic, fileName(topic, kind)));
+          throw new PlanError(behindAdvice(topic, fileName(topic, kind)));
       }
       // A copy cut short (a session's edit that lost the plan's tail) fails loudly, never saved (RISA-4306).
       const dropped = drop ? [] : droppedHeadings(topic, tip, { ...tip, ...texts });
-      if (dropped.length) throw new BacklogError(dropAdvice(topic, dropped));
+      if (dropped.length) throw new PlanError(dropAdvice(topic, dropped));
       return texts;
     },
     message || `docs(${topic}): save ${files}`,
@@ -617,7 +624,7 @@ export function show(
   { ref, env = process.env }: { ref?: string; env?: Env } = {},
 ): Result & { text: string | null } {
   if (!(PLAN_KINDS as readonly string[]).includes(kind))
-    throw new BacklogError(`"${kind ?? ""}" isn't a plan kind (${PLAN_KINDS.join(", ")})`);
+    throw new PlanError(`"${kind ?? ""}" isn't a plan kind (${PLAN_KINDS.join(", ")})`);
   const text = planText(config, main, topic, kind as PlanKind, {
     env,
     ...(ref ? { ref } : {}),

@@ -108,7 +108,7 @@ fix_topics_section() {
 }
 # prefs-read, the shared rule: how a prompt names the preferences (the user's standing orders): the
 # doc, or with inbox.planning on the command that prints them (the store may hold
-# them, backlog/prefs-home.ts). The tender, the coordinator, the hotfix and the
+# them, loops/roles/prefs-home.ts). The tender, the coordinator, the hotfix and the
 # orchestrator use it; the planner and the backlog word theirs their own way.
 prefs_store=""
 [[ $(config_get inbox.planning 2>/dev/null || true) != true ]] || prefs_store=1

@@ -3,7 +3,7 @@
 // history into plans/<topic>-history.md (B-598). An orchestrator runs it after
 // each landing, once the docs are folded, and commits both files.
 //
-//   node loops/store/status-trim.ts <topic> [--dry-run] [--base <ref>] [--repo <dir>] [--date YYYY-MM-DD]
+//   node loops/planning/status-trim.ts <topic> [--dry-run] [--base <ref>] [--repo <dir>] [--date YYYY-MM-DD]
 //       Moves out of plans/<topic>-plan.md's _Status_:
 //         - every hand-off paragraph (its bold lead says hand-off or hand-over)
 //           and, for a fixes-<cat> plan, every paragraph led by "Wave <n>" of
@@ -63,7 +63,7 @@
 //       budget, and a breach or a hook that didn't run adds a warning, so a doc over
 //       its budget shows before the landing queue (RISA-2720). Within budget, or
 //       with no hook: no line.
-//   node loops/store/status-trim.ts <topic> --next [--repo <dir>]
+//   node loops/planning/status-trim.ts <topic> --next [--repo <dir>]
 //       Prints the next slice number: one past the highest in the plan and
 //       its history (headings and table rows), so a trim never reuses one.
 //
@@ -71,7 +71,7 @@
 // writes the files and asks git. `pnpm docs:budget` (doc-budget.mjs) warns
 // when a running topic's _Status_ passes STATUS_WARN_BYTES.
 import "../config/config-or-exit.ts";
-import { fixesColumns } from "../../backlog/door.ts";
+import { fixesColumns } from "./plan-copy.ts";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";

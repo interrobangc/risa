@@ -10,6 +10,7 @@ The page accepted by rewrite-review on 2026-12-22 under the user's delegation (R
 - **A kind's prompt,** given that kind's facts: the whole text, or a fault and nothing, never half a prompt.
 - **A role's or a skill's doc,** whole or one section, with a project's additions, and the check of a project's own role docs.
 - **Persona and label,** given the names already worn.
+- **The preferences doc,** by its home: its text, and its copy pulled, saved and shown.
 - **Which role a prompt's text belongs to.**
 - **The command,** the same answers for shell callers.
 
@@ -35,9 +36,9 @@ A fact a role's answer or prompt depends on is a value the caller hands in, and 
 
 It reads its own Markdown, and the additions named in the config it is handed. **One exception:** the preferences doc, below.
 
-## Receiving from backlog
+## The preferences doc
 
-The preferences doc's home in the private store, and its copy (`backlog/PAGE.md`, RISA-4799). Not here yet. `risa backlog prefs` stays a word: a front runs it. These files alone may import the store.
+It came from backlog (`backlog/PAGE.md`, RISA-4799): its home in the private store or the repo, and its copy in a worktree. `risa backlog prefs` stays a word: `loops/commands/backlog-front.ts` runs it. These two files alone may import the store.
 
 ## Where today's programs disagree
 
@@ -76,6 +77,7 @@ Kept as they are, each answer in the table under the occasion that tells them ap
 - `names.json`: the kinds, the headless ones, the machine's agent roles and the flavors, collected by the base (`config/names.ts`), which names no role itself.
 - `describe.ts`: what a role gets, what it counts as, and a session's name read and made, from the table and the facts handed in.
 - `role.ts`: the same as a process, for shell callers: every fact by argument, or a session's name.
+- `prefs-home.ts`, `prefs-copy.ts`: where the preferences doc lives, and its copy in a worktree.
 - `persona.ts`: the flavor packs, who a session is given the names already worn, its label, and its line, whose words are `persona.md`.
 - `prompt.ts`: a kind's prompt from its facts, for the standing roles (backlog and its guide, inbox, recovery, tidy, tender, coordinator, researcher, task, hotfix).
 - `compose.ts`: how a prompt is put together: its values, the sections it chose, and the rules several share.
@@ -93,7 +95,7 @@ The topic roles' prompts come next (RISA-4803); until then they are in `loops/pr
 
 ## Imports
 
-Agent roles imports only the base: the config context and the shared helpers. Other code imports only its door.
+Agent roles imports only the base: the config context, the shared helpers and, for the preferences doc, access to the private store. Other code imports only its door.
 
 ## What keeps this page true
 

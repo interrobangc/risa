@@ -3,7 +3,7 @@
 // with the sample config, a copy of loops/ and bin/risa, a topic's worktree .loops/t on its
 // branch) in which every program the arms start or read is a stub: the design gate
 // (asks/skeptic.ts), the worktree script (commands/new.sh), the status script (ls.sh), the plan checker
-// (check-plan.mjs), the backlog (backlog/backlog.mjs) and the config's testDb hook
+// (check-plan.mjs), the backlog (loops/commands/backlog-front.ts) and the config's testDb hook
 // (tools/test-db.sh). A stub prints its path, its arguments, its folder, each RISA_* variable and
 // TRUNK, whether CDPATH is set and the folder put first on PATH; one whose output the command
 // reads keeps that output in the shape the command parses and writes those lines to a log. Each
@@ -151,7 +151,7 @@ export function installTool(dir: string) {
   stub("loops/commands/new.sh", NEW_STUB);
   stub("loops/commands/ls.sh", LS_STUB);
   stub("loops/check-plan.mjs", PLAN_STUB);
-  stub("backlog/backlog.mjs", ROWS_STUB);
+  stub("loops/commands/backlog-front.ts", ROWS_STUB);
   // The notice board runs in the front door: silenced, and no part of a block.
   stub("loops/asks/notice-gate.ts", 'export const gateText = () => "";\n');
 }

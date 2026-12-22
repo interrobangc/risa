@@ -20,8 +20,8 @@ import {
   stuckDecision,
   stuckSettings,
   stuckWatched,
-  transcriptNotifiedAt,
 } from "./dispatch-stuck.ts";
+import { adapterFor } from "../providers/door.ts";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
 import { readRecords as readJobRecords } from "../jobs/door.ts";
 import { tickWords } from "./tick-jobs.ts";
@@ -412,7 +412,9 @@ export function stuckStep(
   for (const s of watched) {
     if (s.kind === "plan") continue;
     const own = heartbeats.find((h) => h.session === s.name && h.pid === s.pid && !h.agent);
-    s.notifiedAt = transcriptNotifiedAt(own?.transcript);
+    const program = adapterFor(g.records.find((r: GatherRecord) => r.name === s.name)?.record);
+    s.notifiedAt =
+      typeof own?.transcript === "string" && own.transcript ? program.wrote.notifiedAt(own.transcript) : null;
   }
   // The process table only when a session is watched; unreadable holds every one (busy,
   // and a background command running).

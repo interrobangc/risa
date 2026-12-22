@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "../loops/config/config.ts";
 import * as regFixture from "./test-registry-fixture.mjs";
 
-const CLI = new URL("./backlog.mjs", import.meta.url).pathname;
+const CLI = new URL("../loops/commands/backlog-front.ts", import.meta.url).pathname;
 const run = promisify(execFile);
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8" }).trim();
 const env = { ...process.env, BACKLOG_BY: "", GIT_AUTHOR_NAME: "Test", GIT_COMMITTER_NAME: "Test" };

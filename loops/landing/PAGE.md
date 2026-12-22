@@ -24,4 +24,4 @@ What queueing must never know about a landing (`loops/queueing/PAGE.md`, RISA-47
 
 ## Receiving from backlog
 
-Landing reports: their home in the private store (`backlog/PAGE.md`, RISA-4799). Not here yet.
+Landing reports: their home in the private store, `landing-home.ts` (`backlog/PAGE.md`, RISA-4799), moved as it was.

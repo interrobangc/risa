@@ -38,8 +38,8 @@ import * as amend from "./amend.ts";
 import { checkPrivate, TRIES } from "./backlog-move.ts";
 import * as fmt from "./format.ts";
 import { storeFor } from "../loops/store/private-store-write.ts";
-import { PLAN_KINDS, type PlanKind } from "./plan-home.ts";
-import { PREFS_FILE } from "./prefs-home.ts";
+import { PLAN_KINDS, type PlanKind } from "../loops/planning/plan-home.ts";
+import { PREFS_FILE } from "../loops/roles/door.ts";
 import type { Row } from "./registry.ts";
 
 const GIT_TIMEOUT_MS = 120_000;

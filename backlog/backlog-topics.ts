@@ -1,16 +1,11 @@
-// The topic table of `risa backlog` (RISA-3933): the PRD registry's commands, and the plans,
-// preferences and memory copies. Every function takes the run (backlog-context.ts) first; a
-// command's own module (plan-copy and the rest, loaded by backlog.mjs only when it runs) and
-// backlog.mjs's usage lines come as arguments.
+// The topic table of `risa backlog` (RISA-3933): the PRD registry's commands. Every function
+// takes the run (backlog-context.ts) first.
 import * as amend from "./amend.ts";
 import * as fmt from "./format.ts";
 import * as reg from "./registry.ts";
 import * as checks from "./registry-checks.ts";
-import { existsSync } from "node:fs";
-import { resolve } from "node:path";
-import { liveHot, neverHot, toolCmd } from "../loops/config/config.ts";
+import { liveHot, neverHot, storeNameOf, toolCmd } from "../loops/config/config.ts";
 import { MAP_PATH, hasContextClaim, hotPrefixes, loadMapOrNull, unknownAreas } from "../loops/context-map.ts";
-import { UsageError } from "./backlog-context.ts";
 import { archivedRows, containment } from "./backlog-shared.ts";
 import { checkFrozen, hotText, onHubNow, projectStore, read, readArchive } from "./backlog-store-io.ts";
 import { write } from "./backlog-store-commit.ts";
@@ -31,7 +26,7 @@ export function registryFacts(
   items: Item[],
   fetchPlans = !run.storeFetched,
 ): import("./registry.ts").Facts {
-  const { config, mainCheckout, TRUNK, worktreeList, PREFIX, PLANNING } = run;
+  const { config, mainCheckout, TRUNK, PLANNING } = run;
   const PLANS = `${config.paths.plans}/`;
   const plans = new Set(
     (run.tryGit(mainCheckout, "ls-tree", "--name-only", TRUNK, PLANS) ?? "")
@@ -39,12 +34,7 @@ export function registryFacts(
       .map((f) => (f.startsWith(PLANS) ? /^(.+)-plan\.md$/.exec(f.slice(PLANS.length))?.[1] : undefined))
       .flatMap((t) => (t ? [t] : [])),
   );
-  const worktrees = new Set(
-    [...worktreeList.matchAll(/^branch refs\/heads\/(.+)$/gm)]
-      .map((m) => m[1] ?? "")
-      .filter((b) => b.startsWith(PREFIX.prd ?? ""))
-      .map((b) => b.slice((PREFIX.prd ?? "").length)),
-  );
+  const worktrees = prdWorktrees(run);
   const waiting = new Map<string, number>();
   const blocked = new Map<string, number>();
   for (const i of items) {
@@ -52,9 +42,24 @@ export function registryFacts(
     if (i.prd && i.status === "blocked") blocked.set(i.prd, (blocked.get(i.prd) ?? 0) + 1);
   }
   // With the setting, a topic whose plan is only in the store is planned too.
-  if (PLANNING) for (const t of run.planHome!.storeTopics(config, { fetch: fetchPlans })) plans.add(t);
+  if (PLANNING) {
+    if (!run.planned)
+      throw new fmt.BacklogError(
+        `${storeNameOf(config)}'s plans are in the private store, and which topics have one wasn't handed in: run ${toolCmd.backlog}, not this file`,
+      );
+    for (const t of run.planned(config, { fetch: fetchPlans })) plans.add(t);
+  }
   return { plans, worktrees, waiting, blocked };
 }
+
+/** The topics with a prd/ worktree. */
+const prdWorktrees = ({ worktreeList, PREFIX }: BacklogRun) =>
+  new Set(
+    [...worktreeList.matchAll(/^branch refs\/heads\/(.+)$/gm)]
+      .map((m) => m[1] ?? "")
+      .filter((b) => b.startsWith(PREFIX.prd ?? ""))
+      .map((b) => b.slice((PREFIX.prd ?? "").length)),
+  );
 
 /** Unfinished items (triaged or in-progress) per topic: the pick's spent-row rule reads them (RISA-1166). */
 const openItems = (items: Item[]) => {
@@ -377,7 +382,7 @@ export function prd(run: BacklogRun, pos: string[], opts: Opts): void {
           text: `prd archive ${x.moved.length} done row${x.moved.length === 1 ? "" : "s"}: ${x.moved.map((r) => r.topic).join(", ")}`,
         }),
         (b, c) => {
-          const x = checks.archiveDone(reg.rowsOf(b.preamble), registryFacts(run, b.items).worktrees);
+          const x = checks.archiveDone(reg.rowsOf(b.preamble), prdWorktrees(run));
           if (!x.moved.length) return x;
           b.preamble = reg.withRows(b.preamble, x.rows);
           const a = c.archive();
@@ -449,132 +454,4 @@ export function prd(run: BacklogRun, pos: string[], opts: Opts): void {
     default:
       throw new fmt.BacklogError(`unknown prd command "${sub}" (list, show, add, set, move, archive, sweep)`);
   }
-}
-
-/** A plan's kinds, as `plans show` takes them (plan-copy.ts's PLAN_KINDS). */
-const SHOW_KINDS = ["prd", "plan", "history"];
-
-/**
- * `plans show`'s kind, checked before plan-copy runs: one that isn't a plan kind
- * is a usage error, and a plan kind where the topic goes, with a topic-shaped
- * kind, says the two look swapped.
- */
-function showKindCheck(topic: string, kind: string | undefined): void {
-  if (SHOW_KINDS.includes(kind ?? "")) return;
-  const shape = `show <topic> <${SHOW_KINDS.join("|")}>`;
-  if (SHOW_KINDS.includes(topic) && /^[a-z0-9][a-z0-9-]*$/.test(kind ?? ""))
-    throw new UsageError(
-      `plans ${shape}: "${topic} ${kind}" looks swapped (try plans show ${kind} ${topic})`,
-    );
-  throw new UsageError(`plans ${shape}: "${kind ?? ""}" isn't one of ${SHOW_KINDS.join(", ")}`);
-}
-
-/** `plans pull|save|status|show`: the pulled copy (plan-copy.ts). */
-export function plans(
-  run: BacklogRun,
-  c: typeof import("./plan-copy.ts"),
-  pos: string[],
-  opts: Opts,
-  usageLines: (cmd: string) => string[],
-): void {
-  const { config, here, mainCheckout } = run;
-  // `-m M` (a short flag parseArgs leaves in the positions), as `--message M`.
-  const m = pos.indexOf("-m");
-  const message = (m >= 0 ? pos.splice(m, 2)[1] : opts.message) as string | undefined;
-  const [sub = "", topic = "", kind] = pos;
-  if (!["pull", "save", "status", "show"].includes(sub)) {
-    console.error(
-      pos[0] === undefined ? "backlog: plans needs a command:" : `backlog: unknown plans command "${sub}":`,
-    );
-    for (const line of usageLines("plans")) console.error(line);
-    process.exitCode = 2;
-    return;
-  }
-  if (sub === "show") showKindCheck(topic, kind);
-  reg.checkTopic(topic);
-  const dir = resolve((opts.dir as string | undefined) ?? run.git(here, "rev-parse", "--show-toplevel"));
-  // A `--dir` that isn't a git work tree: one line, not git's stack (RISA-2140).
-  if (sub !== "show") {
-    if (!existsSync(dir)) throw new fmt.BacklogError(`--dir ${dir} doesn't exist`);
-    if (run.tryGit(dir, "rev-parse", "--is-inside-work-tree") !== "true")
-      throw new fmt.BacklogError(
-        `--dir ${dir} is not a git work tree (git init it first, or read the plan from the topic's worktree)`,
-      );
-  }
-  const r =
-    sub === "pull"
-      ? c.pull(config, topic, dir, { fresh: Boolean(opts.new), keep: Boolean(opts.keep) })
-      : sub === "save"
-        ? c.save(config, topic, dir, message, { drop: Boolean(opts.drop) })
-        : sub === "status"
-          ? c.status(config, topic, dir)
-          : sub === "show"
-            ? c.show(config, mainCheckout, topic, kind as string, { ref: opts.ref as string | undefined })
-            : null;
-  if (!r) throw new fmt.BacklogError(`unknown plans command "${sub ?? ""}" (pull, save, status, show)`);
-  // A show that finds no text exits 1 and says so, never silently 0.
-  if (sub === "show" && "text" in r && !r.text && !r.code)
-    Object.assign(r, { code: 1, lines: [...r.lines, `no ${kind} text for ${topic}`] });
-  if ("text" in r && r.text !== null) process.stdout.write(r.text);
-  for (const line of r.lines) ("text" in r ? console.error : console.log)(line);
-  if (r.code) process.exitCode = r.code;
-}
-
-/** `prefs pull|save|show`: the pulled copy of the preferences (prefs-copy.ts). */
-export function prefs(run: BacklogRun, c: typeof import("./prefs-copy.ts"), pos: string[], opts: Opts): void {
-  const { config, here } = run;
-  // `-m M` (a short flag parseArgs leaves in the positions), as `--message M`.
-  const m = pos.indexOf("-m");
-  const message = (m >= 0 ? pos.splice(m, 2)[1] : opts.message) as string | undefined;
-  const [sub] = pos;
-  const dir = resolve((opts.dir as string | undefined) ?? run.git(here, "rev-parse", "--show-toplevel"));
-  const r =
-    sub === "pull"
-      ? c.pull(config, dir)
-      : sub === "save"
-        ? c.save(config, dir, message)
-        : sub === "show"
-          ? c.show(config, dir)
-          : null;
-  if (!r) throw new fmt.BacklogError(`unknown prefs command "${sub ?? ""}" (pull, save, show)`);
-  if ("text" in r && r.text !== null) process.stdout.write(r.text);
-  for (const line of r.lines) ("text" in r ? console.error : console.log)(line);
-  if (r.code) process.exitCode = r.code;
-}
-
-/** `memory sync|status|retire|notice`: the project's Claude memory through its store (memory-copy.ts, memory-retire.ts). */
-export function memory(
-  run: BacklogRun,
-  c: typeof import("./memory-copy.ts"),
-  m: typeof import("./memory-retire.ts"),
-  pos: string[],
-  opts: Opts,
-): void {
-  const { config, mainCheckout } = run;
-  const [sub] = pos;
-  const how = opts["config-dir"] ? { configDir: resolve(opts["config-dir"] as string) } : {};
-  const when = opts.when;
-  if (when !== undefined && when !== "start" && when !== "end")
-    throw new fmt.BacklogError(`--when takes start or end, not "${when}"`);
-  if (sub === "notice") {
-    const line = m.memoryNotice(config);
-    if (line) console.log(line);
-    return;
-  }
-  if (sub === "retire") {
-    const done = opts.undo ? m.undo(config) : m.retire(config, mainCheckout, how);
-    for (const line of done.lines) (done.status === "refused" ? console.error : console.log)(line);
-    if (done.status === "refused") process.exitCode = 2;
-    return;
-  }
-  const r =
-    sub === "sync"
-      ? c.sync(config, mainCheckout, { ...how, ...(when ? { when: when as "start" | "end" } : {}) })
-      : sub === "status"
-        ? c.status(config, mainCheckout, how)
-        : null;
-  if (!r) throw new fmt.BacklogError(`unknown memory command "${sub ?? ""}" (sync, status, retire, notice)`);
-  // A skipped sync (busy) is the one line --quiet still prints.
-  if (opts.quiet && r.status !== "busy") return;
-  for (const line of r.lines) console.log(line);
 }

@@ -20,7 +20,7 @@ import { fileURLToPath } from "node:url";
 import { StoreError } from "../store/private-store-read.ts";
 import { findStoreRepo, storeFor } from "../store/private-store-write.ts";
 import { checkoutRoot, loadConfig } from "../config/config.ts";
-import { machineName } from "../fleet/home.ts";
+import { machineName } from "../config/machine-name.ts";
 import { MachineConfigError, configFor, mainOf } from "../config/machine.ts";
 
 /** The store folder holding the notes. */

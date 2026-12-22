@@ -1,11 +1,11 @@
-// The status trim (loops/store/status-trim.test.mjs): moving finished-wave history out of a
+// The status trim (loops/planning/status-trim.test.mjs): moving finished-wave history out of a
 // plan's _Status_ (B-598).
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { main, nextSlice, splitBlocks, statusBytes, trimStatus } from "./status-trim.ts";
-import { fixesColumns, fixesPlan } from "../../backlog/plan-copy.ts";
+import { fixesColumns, fixesPlan } from "./plan-copy.ts";
 import { loadConfig } from "../config/config.ts";
 import { sampleFoldersConfig } from "../test-support/config-fixture.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";

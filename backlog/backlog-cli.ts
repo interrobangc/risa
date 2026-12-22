@@ -3,7 +3,8 @@
 // the command needs, builds the run (backlog-context.ts newRun), checks the arguments, files
 // the queue first on the hub, runs the command (each command's module loaded only when it
 // runs) and maps an error to its exit code: hub faults 69, a look-alike 3, usage 2, the
-// backlog's and the store's refusals 1. The usage is the door's header comment.
+// backlog's and the store's refusals 1. The usage is backlog.mjs's header comment. What other
+// areas have, its caller hands in (Given): the topics with a plan, and words of its own.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import * as fmt from "./format.ts";
@@ -19,23 +20,48 @@ import {
 import { SIX, UsageError, newRun } from "./backlog-context.ts";
 import { HUB_EXIT, hubErrorLine, ids, onHubNow, parseArgs } from "./backlog-store-io.ts";
 import { write } from "./backlog-store-commit.ts";
-import type { BacklogRun, Loaded } from "./backlog-context.ts";
+import type { BacklogRun, Loaded, Planned } from "./backlog-context.ts";
 import type { Opts } from "./backlog-filing.ts";
 import type { QueueLoaded } from "./backlog-filing-queue.ts";
 
-/** The door, whose header comment is the usage. */
-const DOOR = new URL("./backlog.mjs", import.meta.url);
+/** The file whose header comment is the usage. */
+const ENTRY = new URL("./backlog.mjs", import.meta.url);
+
+/** What a word its caller adds is run with, the queue filed before it. */
+export interface WordRun {
+  config: BacklogRun["config"];
+  /** The folder the command runs in, and the project's main checkout. */
+  here: string;
+  main: string;
+  /** Its words after the first, and its `--` options (a flag true, any other its value). */
+  pos: string[];
+  opts: Opts;
+  /** Its own usage lines. */
+  usage: string[];
+  /** Whether a word is shaped as a topic, and the refusal of one that isn't. */
+  isTopic: (topic: string | undefined) => boolean;
+  checkTopic: (topic: string) => void;
+}
+
+/** What the command's caller hands in. */
+export interface Given {
+  planned?: Planned;
+  /** Commands of other areas, by their first word; each prints, and sets its own exit code. */
+  words?: Record<string, (word: WordRun) => void | Promise<void>>;
+  /** Their usage: each command's lines, listed before the topic table's. */
+  usage?: string[][];
+}
 
 // ---- usage -----------------------------------------------------------------
 
 /**
- * The usage: the command lines of the door's header comment (each `backlog …` line and the
+ * The usage: ADDED, and the command lines of the entry's header comment (each `backlog …` line and the
  * deeper-indented lines that carry it on), read from the file itself so the comment stays
  * the one source (RISA-1346). Each command's lines, without the comment marks.
  */
-function usageEntries(): string[][] {
+function usageEntries(added: string[][] = []): string[][] {
   const header: string[] = [];
-  for (const line of readFileSync(fileURLToPath(DOOR), "utf8").split("\n").slice(1)) {
+  for (const line of readFileSync(fileURLToPath(ENTRY), "utf8").split("\n").slice(1)) {
     if (!line.startsWith("//")) break;
     header.push(line.replace(/^\/\/ ?/, ""));
   }
@@ -48,18 +74,21 @@ function usageEntries(): string[][] {
     } else if (on && /^ {6,}\S/.test(line)) entries[entries.length - 1]?.push(line);
     else on = false;
   }
+  const topics = entries.findIndex((e) => /^ {2}backlog prd /.test(e[0] ?? ""));
+  entries.splice(topics < 0 ? entries.length : topics, 0, ...added);
   return entries;
 }
 
-/** The usage lines of one command (`plans`: every `backlog plans …` entry), or all of them. */
-function usageLines(cmd?: string): string[] {
-  const entries = usageEntries().filter((e) => !cmd || (e[0] ?? "").trim().split(/\s+/)[1] === cmd);
+/** The usage lines of one command (`prd`: every `backlog prd …` entry), or all of them, ADDED's too. */
+function usageLines(cmd?: string, added?: string[][]): string[] {
+  const entries = usageEntries(added).filter((e) => !cmd || (e[0] ?? "").trim().split(/\s+/)[1] === cmd);
   return entries.flat();
 }
 
 /** Prints the usage (one command's, when it has lines) on stdout. */
-function printUsage(cmd: string | undefined): void {
-  const lines = (cmd && usageLines(cmd).length && usageLines(cmd)) || usageLines();
+function printUsage(cmd: string | undefined, added?: string[][]): void {
+  const own = cmd ? usageLines(cmd, added) : [];
+  const lines = own.length ? own : usageLines(undefined, added);
   console.log(`usage: ${toolCmd.backlog} <command> … (${toolCmd.backlog} <command> --help: just its lines)`);
   for (const line of lines) console.log(line);
 }
@@ -168,16 +197,31 @@ async function sixCommand(
 }
 
 /** The command line ARGV (the command first) run on RUN. */
-async function main(run: BacklogRun, argv: string[], loaded: QueueLoaded): Promise<void> {
+async function main(run: BacklogRun, argv: string[], loaded: QueueLoaded, given: Given): Promise<void> {
   const { config, file, inboxFile } = run;
   const [cmd, ...rest] = argv;
   // Help goes before parseArgs, which would take `--help` for an option needing a value.
-  if (cmd === undefined || HELP.includes(cmd)) return printUsage(HELP.includes(rest[0] ?? "") ? "" : rest[0]);
-  if (rest.includes("--help") || rest.includes("-h")) return printUsage(cmd);
+  if (cmd === undefined || HELP.includes(cmd))
+    return printUsage(HELP.includes(rest[0] ?? "") ? "" : rest[0], given.usage);
+  if (rest.includes("--help") || rest.includes("-h")) return printUsage(cmd, given.usage);
   if (FLAGS[cmd]) refuseUnknownFlags(cmd, rest);
   const { pos, opts } = parseArgs(rest);
   // On the hub every other command files the queue first.
   if (run.queueing && !SIX.has(cmd)) (await import("./backlog-filing-queue.ts")).fileWaiting(run, loaded);
+  const word = given.words && Object.hasOwn(given.words, cmd) ? given.words[cmd] : undefined;
+  if (word) {
+    const { isTopic, checkTopic } = await import("./registry.ts");
+    return word({
+      config,
+      here: run.here,
+      main: run.mainCheckout,
+      pos,
+      opts,
+      usage: usageLines(cmd, given.usage),
+      isTopic,
+      checkTopic,
+    });
+  }
   switch (cmd) {
     case "list":
       return (await import("./backlog-read.ts")).list(run, opts);
@@ -223,24 +267,6 @@ async function main(run: BacklogRun, argv: string[], loaded: QueueLoaded): Promi
       return toHub(run, opts);
     case "prd":
       return (await import("./backlog-topics.ts")).prd(run, pos, opts);
-    case "plans":
-      return (await import("./backlog-topics.ts")).plans(
-        run,
-        await import("./plan-copy.ts"),
-        pos,
-        opts,
-        usageLines,
-      );
-    case "prefs":
-      return (await import("./backlog-topics.ts")).prefs(run, await import("./prefs-copy.ts"), pos, opts);
-    case "memory":
-      return (await import("./backlog-topics.ts")).memory(
-        run,
-        await import("./memory-copy.ts"),
-        await import("./memory-retire.ts"),
-        pos,
-        opts,
-      );
     case "unblock":
       return (await import("./backlog-unblock.ts")).unblock(run, opts);
     case "archive":
@@ -281,6 +307,7 @@ function exitFor(e: unknown, config: BacklogRun["config"], store: Loaded["store"
 async function openRun(
   cmd: string | undefined,
   { config, path: configFile }: NonNullable<ReturnType<typeof loadConfigOrExit>>,
+  planned?: Planned,
 ): Promise<{ run: BacklogRun; queueLoaded: QueueLoaded; store: Loaded["store"]; home: Loaded["home"] }> {
   // Loaded only with a store: a trunk-only project loads nothing more than before.
   const store = inboxStore(config)
@@ -301,12 +328,11 @@ async function openRun(
   const loaded: Loaded = {
     store,
     home: planning ? await import("./backlog-home.ts") : null,
-    planHome: planning ? await import("./plan-home.ts") : null,
     queueing: planning ? await import("./backlog-queue.ts") : null,
     frozen,
   };
   // A new context per run: the in-process tests evaluate the door afresh while this module stays loaded.
-  const run = newRun(config, process.env, { configFile, loaded });
+  const run = newRun(config, process.env, { configFile, loaded, planned });
   const queueLoaded: QueueLoaded = {
     // The message sender, to tell refused entries: loaded only when the queue holds an entry.
     send:
@@ -319,13 +345,13 @@ async function openRun(
   return { run, queueLoaded, store, home: loaded.home };
 }
 
-/** One run of `risa backlog`, on process.argv, the environment and the folder it runs in. */
-export async function runBacklog(): Promise<void> {
+/** One run of `risa backlog`, on process.argv, the environment, the folder it runs in and what its caller hands in. */
+export async function runBacklog(given: Given = {}): Promise<void> {
   const argv = process.argv.slice(2);
   // A config that doesn't load has exited (2) inside.
   const loadedConfig = loadConfigOrExit("backlog");
   const { config } = loadedConfig;
-  const { run, queueLoaded, store, home } = await openRun(argv[0], loadedConfig);
+  const { run, queueLoaded, store, home } = await openRun(argv[0], loadedConfig, given.planned);
   // The command's backlog reads and writes on the hub run in this process, on one connection
   // (RISA-4475); to-hub's move keeps hubCall. The URL is looked up at the first call.
   const held = home ? (await import("../loops/store/hub-worker.ts")).heldHub() : null;
@@ -335,7 +361,7 @@ export async function runBacklog(): Promise<void> {
   }
   let failed: { e: unknown } | null = null;
   try {
-    await main(run, argv, queueLoaded);
+    await main(run, argv, queueLoaded, given);
   } catch (e) {
     failed = { e };
   }
@@ -351,12 +377,12 @@ type Hub = NonNullable<BacklogRun["hub"]>;
  * runs in: each `on(cmd, fn)` is FN on a run of its own (what CMD loads, the queue filed first),
  * as the command's own process would be. The hub calls share one connection, which `drop` ends.
  */
-async function inProcess() {
+async function inProcess(planned: Planned) {
   let held: { call: Hub; drop(): void } | null = null;
   return {
     async on<T>(cmd: string, fn: (run: BacklogRun) => T | Promise<T>): Promise<T> {
       const config = loadConfig();
-      const { run, queueLoaded, home } = await openRun(cmd, config);
+      const { run, queueLoaded, home } = await openRun(cmd, config, planned);
       if (home) {
         const { call: hubCall } = (held ??= (await import("../loops/store/hub-worker.ts")).heldHub());
         let call: BacklogRun["hub"];
@@ -375,11 +401,11 @@ const rowsIn = async (run: BacklogRun) =>
   (await import("./backlog-topics.ts")).listRows(run, { fetchPlans: false }).rows;
 
 /**
- * `prd list --json`'s rows for a caller in its own process (status, RISA-4483). Throws where
- * the command would exit.
+ * `prd list --json`'s rows for a caller in its own process (status, RISA-4483), which says which
+ * topics are PLANNED. Throws where the command would exit.
  */
-export async function prdRows() {
-  const backlog = await inProcess();
+export async function prdRows(planned: Planned) {
+  const backlog = await inProcess(planned);
   try {
     return await backlog.on("prd", rowsIn);
   } finally {
@@ -389,12 +415,12 @@ export async function prdRows() {
 
 /**
  * The close-out's backlog for rm's checks in their own process (commands/rm-checks.ts, RISA-4577):
- * the registry's rows, `prd sweep`'s write (the ids swept) and a topic's items with their statuses
+ * PLANNED handed in; the registry's rows, `prd sweep`'s write (the ids swept) and a topic's items with their statuses
  * from git. Each throws the command's own line where it would exit; `drop` ends the hub
  * connection they share.
  */
-export async function closeOut() {
-  const backlog = await inProcess();
+export async function closeOut(planned: Planned) {
+  const backlog = await inProcess(planned);
   const on = async <T>(cmd: string, fn: (run: BacklogRun) => T | Promise<T>): Promise<T> => {
     try {
       return await backlog.on(cmd, fn);

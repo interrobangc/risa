@@ -136,7 +136,7 @@ beforeAll(() => {
   for (const f of ["outstanding.mjs", "tier-data.mjs", "ci-lists.mjs"])
     copyFileSync(join(HERE, "../ci", f), join(main, "ci", f));
   fixtureTierData(main);
-  writeFileSync(join(main, "backlog/backlog.mjs"), FAKE_BACKLOG);
+  writeFileSync(join(main, "loops/commands/backlog-front.ts"), FAKE_BACKLOG);
   writeFileSync(join(main, ".gitignore"), ".loops/\n.env\n.env.*\nnode_modules/\n");
   mkdirSync(join(main, "plans"));
   writeFileSync(join(main, "plans/t-plan.md"), PLAN);
@@ -446,7 +446,7 @@ if (a === "plans" && b === "status") {
   it("is safe to remove with no files, kept with an unsaved one", () => {
     for (const t of ["n", "u"])
       git(main, "worktree", "add", "-q", "--detach", join(loops, `plan-${t}`), "dev");
-    writeFileSync(join(main, "backlog/backlog.mjs"), STATUS);
+    writeFileSync(join(main, "loops/commands/backlog-front.ts"), STATUS);
     try {
       // Through the CLI: the copied tidy-cli.ts reads the fake backlog beside it.
       const { safe, kept } = JSON.parse(ok(["--json"]));
@@ -460,7 +460,7 @@ if (a === "plans" && b === "status") {
         }),
       );
     } finally {
-      writeFileSync(join(main, "backlog/backlog.mjs"), FAKE_BACKLOG);
+      writeFileSync(join(main, "loops/commands/backlog-front.ts"), FAKE_BACKLOG);
       for (const t of ["n", "u"]) git(main, "worktree", "remove", "--force", join(loops, `plan-${t}`));
     }
   });
@@ -663,7 +663,7 @@ describe("tidy archives finished items", () => {
   const backlogFile = () => join(main, "plans/backlog.md");
   const archiveFile = () => join(main, "plans/backlog-archive.md");
   const real = (...a) =>
-    execFileSync(process.execPath, [join(main, "backlog/backlog.mjs"), ...a], {
+    execFileSync(process.execPath, [join(main, "loops/commands/backlog-front.ts"), ...a], {
       cwd: main,
       encoding: "utf8",
       env,
@@ -672,12 +672,12 @@ describe("tidy archives finished items", () => {
   // The backlog is written as the real CLI leaves it, in one commit, not built
   // with six CLI writes: each is a node start and about twenty git processes
   // (about 0.5 s alone, several seconds at load 40), which pushed this hook past
-  // its 10 s (B-461, B-732). The tests below still run the real backlog.mjs.
+  // its 10 s (B-461, B-732). The tests below still run the real command.
   beforeAll(() => {
     copyBacklog(main);
     const sha = git(main, "rev-parse", "--short", "HEAD");
     writeFileSync(backlogFile(), backlogFixture(sha));
-    git(main, "add", "backlog", "plans/backlog.md");
+    git(main, "add", "backlog", "loops", "plans/backlog.md");
     git(main, "commit", "-q", "-m", "chore: the real backlog");
   });
 

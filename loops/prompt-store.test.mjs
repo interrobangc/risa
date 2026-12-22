@@ -15,7 +15,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSyn
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { writePlans } from "../backlog/plan-home.ts";
+import { writePlans } from "./planning/plan-home.ts";
 import { loadConfig } from "./config/config.ts";
 import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
 import { removeTemp, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
@@ -54,7 +54,11 @@ const configure = () => {
   write(CONFIGS.noDoc, true, noDoc);
 };
 const backlog = (/** @type {string[]} */ ...args) =>
-  execFileSync("node", [join(main, "backlog/backlog.mjs"), ...args], { cwd: main, encoding: "utf8", env });
+  execFileSync("node", [join(main, "loops/commands/backlog-front.ts"), ...args], {
+    cwd: main,
+    encoding: "utf8",
+    env,
+  });
 
 /** @typedef {{ out: string, sections: string[] }} Render prompt.sh's output and the sections it chose */
 /** @type {Map<string, Promise<Render>>} */ const renders = new Map();
@@ -154,11 +158,15 @@ afterAll(() => removeTemp(root));
 
 describe("the writers' prompts for a store topic", () => {
   it("carry the save line, on a line of its own, with a pulled store copy, saved or unsaved", async () => {
-    const status = spawnSync("node", [join(main, "backlog/backlog.mjs"), "plans", "status", "u"], {
-      cwd: main,
-      encoding: "utf8",
-      env,
-    });
+    const status = spawnSync(
+      "node",
+      [join(main, "loops/commands/backlog-front.ts"), "plans", "status", "u"],
+      {
+        cwd: main,
+        encoding: "utf8",
+        env,
+      },
+    );
     expect(status.stdout.trim()).toBe("unsaved: plan");
     const [orchestrator, plan, ...unsaved] = await prompts("on", [
       ["orchestrator", "s"],

@@ -174,7 +174,7 @@ beforeAll(() => {
   writeFileSync(join(main, "plans/V-prd.md"), V_PRD);
   writeFileSync(join(main, "plans/fixes-w-plan.md"), FIXES_PLAN);
   mkdirSync(join(main, "backlog"), { recursive: true });
-  writeFileSync(join(main, "backlog/backlog.mjs"), FAKE_BACKLOG);
+  writeFileSync(join(main, "loops/commands/backlog-front.ts"), FAKE_BACKLOG);
   git(root, "init", "-q", "-b", "dev", main);
   git(main, "add", ".");
   git(main, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--no-verify", "-m", "chore: init");

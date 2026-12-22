@@ -35,7 +35,7 @@ import { FAILURE_COLUMNS, failureCounts, parseLog as parseCheckLine, prdOf } fro
 import type { Run } from "../check-times.ts";
 import { branchKinds } from "../config/config.ts";
 import { escapeTotals, escapes, filesIn, formatEscapes, readBugs, readLandings } from "./escapes.ts";
-import { claudeProjects, projectFolder } from "../config/host.ts";
+import { adapterFor } from "../providers/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { projectFolders, readDenials } from "../landing/land-denials.ts";
 import { causeOfWhy } from "../landing/refusal-cause.ts";
@@ -504,7 +504,7 @@ export function readData({
   checkLog,
   flakeLog,
   main,
-  projects = claudeProjects(),
+  projects = adapterFor(null).wrote.root(),
   since,
 }: {
   runLog?: string;
@@ -515,7 +515,7 @@ export function readData({
   since?: string;
 }) {
   const read = (f: string | undefined) => (f && existsSync(f) ? readFileSync(f, "utf8") : "");
-  const denials = main ? readDenials(projects, projectFolders(projects, main, projectFolder), { since }) : [];
+  const denials = main ? readDenials(projectFolders(projects, main), { since }) : [];
   return loadData({ runLog: read(runLog), checkLog: read(checkLog), flakeLog: read(flakeLog), denials });
 }
 

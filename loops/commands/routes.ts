@@ -127,7 +127,7 @@ const skepticDir = def(SKEPTIC_DIR_VAR, SKEPTIC_FOLDER);
 /** Every command, bin/risa's chain first, then prd.sh's case in its order. */
 export const routes: Route[] = [
   // bin/risa's chain
-  front("backlog", "backlog", "backlog/backlog.mjs", { config: true }),
+  front("backlog", "commands", "loops/commands/backlog-front.ts", { config: true }),
   front("init", "config", "loops/config/setup.ts", { passWord: true, help: "lines" }),
   front("config", "config", "loops/config/setup.ts", { passWord: true, help: "lines" }),
   front("research", "sessions", "loops/sessions/research.ts", { help: "lines" }),
@@ -165,7 +165,7 @@ export const routes: Route[] = [
   node("doc", "roles", "loops/roles/doc.ts", { help: "self", gone: true }),
   node("project-check", "checks", "loops/project-check.mjs"),
   ts("queue", "dispatch", "loops/commands/arms.ts"),
-  ts("status-trim", "store", "loops/commands/arms.ts"),
+  ts("status-trim", "planning", "loops/commands/arms.ts"),
   ts("anchors", "checks", "loops/commands/arms.ts"),
   ts("orchestrator", "dispatch", "loops/commands/arms.ts"),
   node("dispatch", "dispatch", "loops/dispatch.mjs", { help: "self" }),

@@ -10,8 +10,9 @@ The page accepted by rewrite-review on 2026-12-22 under the user's delegation (R
 - **Launch, resume, stop, remove, attach, send.** A launch has one shape for every program: names, folder, prompt, model, effort, permission mode, tools, drops, agent definitions, plugin folder, hooks, environment, extra writable folders, account, and whether it has a terminal. It takes no kind and no role. An adapter turns it into its own arguments, or refuses what it can't run.
 - **Alive:** whether a session runs, and under which process now; which processes are ours, and which of ours another runs under; the background job a shell runs in, and its stop; the finding of a launch whose caller died.
 - **A one-off run.**
-- **What a program wrote:** a hook's input, a session's turns and last lines, its size, its usage, its login signs. The caller names the session or the folder; the adapter knows the file.
+- **What a program wrote** (`adapter.wrote`): a session's turns and last lines, its size, its usage, its login signs, whether it ends on a notification, a subagent's run and the commands refused in it; where its logs are; and how its files follow a moved checkout. The caller names the session or the folder; the adapter knows the file. **A hook's input** has one shape for every program.
 - **Accounts:** the list, the current one, an account's folder, plan and environment, its links, set-up and login, and a refused login.
+- **Claude's memory of a project:** made one with its store's copy, what that would do, retired, turned back, and the line that says what is left to move.
 - **The command,** the same answers for shell callers.
 
 It never exports a test for one program's name. `risa account` stays a word: a front runs it.
@@ -41,9 +42,9 @@ A session's driver has mail to take in and things to tell, and knows neither a m
 
 A companion that dies is started again, and is told the notes not settled and how far each text came: it gives back what the driver never took. One that keeps dying is logged and given up, and its starter hears of it: the driver's state says so. The session goes on without it. When its idle thread is next due, the driver tries the companion once more, and wakes by itself if that dies too, a few times at most: each turn is paid for, and nobody can say whether the session is over. After that it only keeps trying the companion. A driver that dies after its CLI took a text and before it said so gives the claim back, so a resumed session may see that text twice.
 
-## Receiving from backlog
+## Claude's memory
 
-Claude's memory: its copy to the private store, its retirement, and the check that keeps retired memory off, for the Claude adapter (`backlog/PAGE.md`, RISA-4799). Not here yet. `risa backlog memory` stays a word: a front runs it. These files alone may import the store.
+It came from backlog (`backlog/PAGE.md`, RISA-4799): its copy to the private store, its retirement, and the check that keeps retired memory off, which a launch runs by path. `risa backlog memory` stays a word: `loops/commands/backlog-front.ts` runs it, and says where the preferences live. These files alone may import the store, and may name the config's `inbox` group and that command.
 
 ## Kept for sessions already running
 
@@ -69,16 +70,19 @@ A session outlives a release: the next one still finds, stops and resumes it, on
 
 - `adapter.ts`: the one interface.
 - `adapters/<id>.ts`: one file a program, `claude.ts` and `codex.ts`. No list names them.
-- `codex/`: the Codex adapter's driver, a process a session. `driver.ts` runs the thread; `app-server.ts` and `rpc.ts` talk to the CLI, `control.ts` answers its socket, `companion.ts` runs the companion, `wake.ts` times an idle thread, `turns.ts` keeps its turns and draft, `files.ts` names its files, `hooks.ts` writes its hooks, `log.ts` reads the CLI's log and limits.
+- `codex/`: the Codex adapter's driver, a process a session. `driver.ts` runs the thread; `app-server.ts` and `rpc.ts` talk to the CLI, `control.ts` answers its socket, `companion.ts` runs the companion, `wake.ts` times an idle thread, `turns.ts` keeps its turns and draft, `files.ts` names its files, `hooks.ts` writes its hooks, `log.ts` reads the CLI's log and limits, `wrote.ts` answers what is asked of them.
+- `claude/`: what Claude Code wrote. `logs.ts` finds its logs, `turns.ts`, `usage.ts` and `agent-run.ts` read one, `move.ts` renames what names a moved checkout, `wrote.ts` answers with them.
+- `transcripts.ts`: what is asked of what a program wrote; `log-lines.ts` reads a log as it grows, for each of them; `hook-input.ts` reads a hook's input.
+- `memory-copy.ts`, `memory-retire.ts`, `memory-retired.ts`: Claude's memory in the store, its retirement, and whether it is retired.
 - `processes.ts`: whose process a command line is, over every program: the lists, the walk up, the caller's own background job, a launch left running.
 - `command.ts`: the door's answers for shell callers.
 - `registry.ts`: which programs there are, by the folder's file names, each loaded when first asked for.
 
-Still to come, a part at a time (RISA-4804): transcripts, accounts and the launch. Until then that code is in `loops/sessions/`, `loops/config/` and `loops/cost/`.
+Still to come, a part at a time (RISA-4804): accounts and the launch. Until then that code is in `loops/sessions/` and `loops/config/`.
 
 ## Imports
 
-Providers imports only the base: the config context and the shared helpers. Other code imports only its door.
+Providers imports only the base: the config context, the shared helpers and, for the memory, access to the private store. Other code imports only its door.
 
 ## What keeps this page true
 

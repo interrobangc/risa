@@ -981,7 +981,7 @@ export const storeNameOf = (config: Config): string => {
  * repo, the project's planning folder there (`folder`, named for the project's store
  * name: its inbox file's stem, as peers.ts's storeNameOf has it) and the backlog's
  * and archive's files in it. A topic's plan files are `<folder>/<topic>-prd.md`,
- * `-plan.md` and `-history.md` (backlog/plan-home.ts).
+ * `-plan.md` and `-history.md` (loops/planning/plan-home.ts).
  */
 export function planningStore(
   config: Config,

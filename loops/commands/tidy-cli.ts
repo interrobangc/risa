@@ -87,6 +87,7 @@ import type { Finding, TidyBranch, TidyLoose, TidyRelease, TidyReleases } from "
 import { factList, runHook } from "../config/hooks.ts";
 import { branchKinds, configIn, loadConfig, planningStore, toolCmd } from "../config/config.ts";
 import { gh as hostGh } from "../config/host.ts";
+import { isFinished } from "../../backlog/door.ts";
 import { oldJobs } from "../jobs/door.ts";
 import { dropStale } from "../queueing/door.ts";
 import { ageOf } from "../shared/age.ts";
@@ -96,6 +97,7 @@ import { binLink, machineRepos, releasesDir } from "../landing/link-check.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import { pinIn } from "../landing/pin.ts";
 import { jobToolOf, where } from "../dispatch/autostart.ts";
+import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { kindOfName, topicOfName } from "../roles/door.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -211,7 +213,7 @@ export function collectQuarantineDone(
     if (items !== undefined) return items;
     const listed = run(
       process.execPath,
-      [join(HERE, "../../backlog/backlog.mjs"), "list", "--all", "--json"],
+      [...TS_HOOK_ARGS, join(HERE, "backlog-front.ts"), "list", "--all", "--json"],
       {
         cwd: main,
         timeout: 15_000,
@@ -228,9 +230,7 @@ export function collectQuarantineDone(
   try {
     // `list --all` includes archived items, each with its worked-out status.
     const finished = new Set(
-      all
-        .filter((i: { status: string }) => ["landed", "staging", "live", "dropped"].includes(i.status))
-        .map((i: { id: string }) => i.id),
+      all.filter((i: { status: string }) => isFinished(i)).map((i: { id: string }) => i.id),
     );
     // The list's lenient reader, which filing's prune and land's drop share.
     return quarantineLines(text.out)
@@ -357,15 +357,19 @@ export function worktreeFacts({
 }) {
   const trunk = env.TRUNK || branchKinds().trunk;
   const loops = join(main, ".loops");
-  const backlog = join(HERE, "../../backlog/backlog.mjs");
+  const backlog = join(HERE, "backlog-front.ts");
   const planStatus = (topic: string, dir: string) => {
     if (!existsSync(backlog)) return null;
-    const r = spawnSync(process.execPath, [backlog, "plans", "status", topic, "--dir", dir], {
-      cwd: main,
-      env,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    });
+    const r = spawnSync(
+      process.execPath,
+      [...TS_HOOK_ARGS, backlog, "plans", "status", topic, "--dir", dir],
+      {
+        cwd: main,
+        env,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      },
+    );
     const first = (r.stdout ?? "").split("\n")[0].trim();
     // A new store topic with no files yet has nothing to lose: saved (RISA-3821).
     if (r.status === 0 && first.startsWith("new store topic")) return "saved";
@@ -1049,10 +1053,10 @@ export function collectTidyFacts({
 
   const looseFiles = collectLooseFiles(loops, listedWorktrees, now);
 
-  const backlog = join(HERE, "../../backlog/backlog.mjs");
+  const backlog = join(HERE, "backlog-front.ts");
   const json = (args: string[]) => {
     if (!existsSync(backlog)) return null;
-    const r = run(process.execPath, [backlog, ...args], { cwd: main, env });
+    const r = run(process.execPath, [...TS_HOOK_ARGS, backlog, ...args], { cwd: main, env });
     try {
       return r.ok ? JSON.parse(r.out) : null;
     } catch {
@@ -1366,7 +1370,7 @@ export function act(
           step(
             "quarantine entries whose item is done",
             () =>
-              spawnSync(process.execPath, [join(HERE, "../../backlog/backlog.mjs"), "ci-file"], {
+              spawnSync(process.execPath, [...TS_HOOK_ARGS, join(HERE, "backlog-front.ts"), "ci-file"], {
                 cwd: main,
                 input: '{"findings":[]}',
                 stdio: ["pipe", "ignore", "inherit"],
@@ -1381,10 +1385,14 @@ export function act(
           () =>
             // No ids would mean "everything finished", which isn't what was sorted.
             !!f.ids?.length &&
-            spawnSync(process.execPath, [join(HERE, "../../backlog/backlog.mjs"), "archive", ...f.ids], {
-              cwd: main,
-              stdio: ["ignore", "inherit", "inherit"],
-            }).status === 0,
+            spawnSync(
+              process.execPath,
+              [...TS_HOOK_ARGS, join(HERE, "backlog-front.ts"), "archive", ...f.ids],
+              {
+                cwd: main,
+                stdio: ["ignore", "inherit", "inherit"],
+              },
+            ).status === 0,
           "archived",
         );
         break;
@@ -1393,7 +1401,7 @@ export function act(
         step(
           f.target,
           () =>
-            spawnSync(process.execPath, [join(HERE, "../../backlog/backlog.mjs"), "prd", "archive"], {
+            spawnSync(process.execPath, [...TS_HOOK_ARGS, join(HERE, "backlog-front.ts"), "prd", "archive"], {
               cwd: main,
               stdio: ["ignore", "inherit", "inherit"],
             }).status === 0,

@@ -20,11 +20,11 @@
 //   One repo's scan failing drops only that repo's rows and logs it (LOG, stderr by default);
 //   its config failing to load logs it and publishes that repo's limits null. Then one `tail`
 //   fact per row with a transcript (tailFacts), after one `presence` fact per row (presence-facts.ts), keyed `<project>/<name>`: { project, session,
-//   turns } (sessions/transcript-tail.ts transcriptTail, at its own limits), CACHE
+//   turns } (providers' door, the program's `tail` at its own limits), CACHE
 //   keeping each file's turns by size and mtime so an unchanged transcript isn't reread; a
 //   file no row of any project names this pass is dropped from it, a removed repo's or a
 //   failed scan's too (RISA-3858). The same reads give each Claude account's login signs
-//   (transcript-tail.ts loginSigns), noted in cost/login-refusals.ts each scan: the backstop for
+//   (the program's `loginSigns`), noted in cost/login-refusals.ts each scan: the backstop for
 //   a StopFailure hook that never ran (RISA-4276). ONROWS, when given, is handed the scanned rows
 //   ([project, rows][]), the project to main checkout map and the projects whose config failed
 //   to load (named by their folder), for the turn publisher.
@@ -72,7 +72,7 @@ import { dumpsDir, isHubHost, nightlyDue, nightlyState, startNightly, writeState
 import { connect as connectHub, redact, schemaOf } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { NEXT_KIND, TENDER_KIND, stageFromHub } from "../store/hub-rotate.ts";
-import { machineName } from "./home.ts";
+import { machineName } from "../config/machine-name.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { hubEnv } from "../store/live-backend.ts";
 import { HUB_VAR, MACHINE_DIR, accountsOf, loadMachineConfig } from "../config/machine.ts";
@@ -81,9 +81,8 @@ import { scanAccounts } from "./state-accounts.ts";
 import { FACTS_SCHEMA, publishFacts } from "./state-facts.ts";
 import { scanSessions } from "./state-scan.ts";
 import { activityRows } from "../sessions/activity.ts";
-import { loginSigns, transcriptTail } from "../sessions/transcript-tail.ts";
-import type { LoginSigns } from "../sessions/transcript-tail.ts";
-import { isCodex } from "../sessions/headless.ts";
+import { adapterFor } from "../providers/door.ts";
+import type { LoginSigns, Turn } from "../providers/door.ts";
 import { accountKey } from "../config/host.ts";
 import { noteLogin } from "../cost/login-refusals.ts";
 import { readPending, readRecords as readSessionRecords, sessionsDirOf } from "../sessions/sessions.ts";
@@ -372,24 +371,24 @@ export function recordFacts(
 const TAIL_PREFIX = "tail\u0000";
 const tailKey = (project: string, file: string) => `${TAIL_PREFIX}${project}\u0000${file}`;
 
-/** The config folder a Claude transcript lies in (`<folder>/projects/<slug>/<id>.jsonl`): its session's account; null for any other file. */
-const transcriptHome = (file: string) => /^(.+)\/projects\/[^/]+\/[^/]+\.jsonl$/.exec(file)?.[1] ?? null;
-
-/** FILE's login signs, or null, LOG told, when it can't be read. */
-function signsOf(file: string, log: (line: string) => void): LoginSigns | null {
+/** What row R's transcript says of its account's login, with that account's folder; null for none, and, LOG told, when it can't be read. */
+function signsOf(r: any, log: (line: string) => void): Signs | null {
+  const file = r.transcript;
   try {
-    return loginSigns(file);
+    return adapterFor(r).wrote.loginSigns(file);
   } catch (e) {
     log(`login signs of ${file} failed to read: ${message(e)}`);
     return null;
   }
 }
 
-/** Notes SIGNS, [config folder, its transcript's signs] pairs, the latest of each account's together. */
-function noteSigns(signs: [string, LoginSigns][], env: NodeJS.ProcessEnv, log: (line: string) => void) {
+type Signs = LoginSigns & { home: string };
+
+/** Notes SIGNS, each a transcript's, the latest of each account's together. */
+function noteSigns(signs: Signs[], env: NodeJS.ProcessEnv, log: (line: string) => void) {
   const seen = new Map<string | null, { refusedAt: number; goodAt: number }>();
-  for (const [dir, { refusedAt, goodAt }] of signs) {
-    const account = accountKey(dir, env);
+  for (const { home, refusedAt, goodAt } of signs) {
+    const account = accountKey(home, env);
     const was = seen.get(account);
     seen.set(account, {
       refusedAt: Math.max(was?.refusedAt ?? 0, refusedAt ?? 0),
@@ -407,7 +406,7 @@ function noteSigns(signs: [string, LoginSigns][], env: NodeJS.ProcessEnv, log: (
 /**
  * One `tail` fact per row of PROJECT's ROWS with a transcript, keyed `<project>/<name>`:
  * { project, session, turns }. CACHE keeps each file's turns by its size and mtime, so an
- * unchanged file isn't reread (READ, transcriptTail); each file's key goes into SEEN, and
+ * unchanged file isn't reread (READ, else the row's program's `tail`); each file's key goes into SEEN, and
  * the caller drops the entries not in it (pruneTails). A Claude row's login signs, cached with
  * its turns, go into SIGNS with its account's folder. A file that can't be stat'ed is read
  * anyway (READ gives [] and logs).
@@ -417,9 +416,9 @@ export function tailFacts(
   project: string,
   cache: Map<string, any>,
   log: (line: string) => void,
-  read: typeof transcriptTail = transcriptTail,
+  read?: (file: string, opts: { log: (line: string) => void }) => Turn[],
   seen: Set<string> = new Set(),
-  signs: [string, LoginSigns][] = [],
+  signs: Signs[] = [],
 ): Fact[] {
   const facts: Fact[] = [];
   for (const r of rows) {
@@ -434,17 +433,16 @@ export function tailFacts(
       // fallback: no stat, no cache: the read says why (a missing file is no turns)
     }
     const hit = cache.get(key);
-    const home = isCodex(r) ? null : transcriptHome(r.transcript);
     let turns;
-    let login: LoginSigns | null = null;
+    let login: Signs | null = null;
     if (stamp && hit && hit.size === stamp.size && hit.mtimeMs === stamp.mtimeMs) ({ turns, login } = hit);
     else {
-      turns = read(r.transcript, { log });
-      if (stamp && home) login = signsOf(r.transcript, log);
+      turns = (read ?? adapterFor(r).wrote.tail)(r.transcript, { log });
+      if (stamp) login = signsOf(r, log);
       if (stamp) cache.set(key, { ...stamp, turns, login });
       else cache.delete(key);
     }
-    if (home && login) signs.push([home, login]);
+    if (login) signs.push(login);
     facts.push({ kind: "tail", key: `${project}/${r.name}`, fact: { project, session: r.name, turns } });
   }
   return facts;
@@ -512,9 +510,9 @@ export function tenderFacts({
       home: env.HOME || homedir(),
     });
   });
-  const signs: [string, LoginSigns][] = [];
+  const signs: Signs[] = [];
   const tails = scanned.flatMap(([project, rows]) =>
-    tailFacts(rows, project, cache, log, transcriptTail, seen, signs),
+    tailFacts(rows, project, cache, log, undefined, seen, signs),
   );
   noteSigns(signs, env as NodeJS.ProcessEnv, log);
   pruneTails(cache, seen);

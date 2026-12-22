@@ -24,13 +24,13 @@
 //   node home.ts take <project|inbox> moves that home to this machine
 //   node home.ts inbox-repo           the inbox keeper's main checkout (else the
 //                                      machine config's first repo with inbox); exit 1: none
-import { hostname } from "node:os";
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { StoreError } from "../store/private-store-read.ts";
 import { findStoreRepo, storeFor, storeProjectList, storeProjects } from "../store/private-store-write.ts";
 import { inboxStore, loadConfig, toolCmd } from "../config/config.ts";
+import { machineName } from "../config/machine-name.ts";
 import { MachineConfigError, WORK_VAR, loadMachineConfig, workSwitch } from "../config/machine.ts";
 
 /** The store file holding the claims. */
@@ -39,10 +39,6 @@ export const HOMES_FILE = "homes.json";
 export const INBOX_HOME = "inbox";
 /** The dispatcher fetches the homes file at most this often. */
 export const REFETCH_MS = 5 * 60_000;
-
-/** This machine's name: RISA_MACHINE_NAME, else the short host name. */
-export const machineName = (env: Env = process.env) =>
-  env.RISA_MACHINE_NAME || hostname().split(".")[0] || "unknown";
 
 type Env = Record<string, string | undefined>;
 /** The claims in the homes file: name to its machine and since when. */

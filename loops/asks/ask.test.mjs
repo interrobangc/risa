@@ -42,7 +42,7 @@ const FRONT = new URL("../commands/cli.ts", import.meta.url).pathname;
 // ask.ts itself: the front door (bash, then commands/cli.ts) adds two process starts a call and
 // only sets the folders these tests set, so only the route's own cases go through it.
 const ASK_MJS = new URL("./ask.ts", import.meta.url).pathname;
-const BACKLOG = new URL("../../backlog/backlog.mjs", import.meta.url).pathname;
+const BACKLOG = new URL("../commands/backlog-front.ts", import.meta.url).pathname;
 /** The notification names the project, capitalized. */
 const PROJECT = loadConfig().config.name.replace(/^./, (c) => c.toUpperCase());
 

@@ -5,16 +5,19 @@ import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "no
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
-import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
-import { BRANCH } from "../loops/store/private-store-read.ts";
-import { storeFor } from "../loops/store/private-store-write.ts";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { BRANCH } from "../store/private-store-read.ts";
+import { storeFor } from "../store/private-store-write.ts";
+import { prefsHome as homeOf } from "../roles/prefs-home.ts";
 import { INDEX, copyLine, memoryDir, readLocal, sync } from "./memory-copy.ts";
 import { memoryNotice, retire, undo } from "./memory-retire.ts";
 import { memoryRetired } from "./memory-retired.ts";
 
+/** Where the preferences live, as the front says it. @param {{ env?: any, fetch?: boolean }} o */
+const prefsHome = (o) => homeOf(config, o);
 const READER = new URL("./memory-retired.ts", import.meta.url).pathname;
-const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
+const BACKLOG = new URL("../commands/backlog-front.ts", import.meta.url).pathname;
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",
   GIT_AUTHOR_EMAIL: "t@example.com",
@@ -55,8 +58,8 @@ const put = (/** @type {string} */ m, /** @type {string} */ name, /** @type {str
 const files = (/** @type {string} */ m) => readLocal(mem(m));
 const syncOn = (/** @type {string} */ m) => sync(config, MAIN, { env: envOf(m), sleep: () => {} });
 const retireOn = (/** @type {string} */ m, opts = {}) =>
-  retire(config, MAIN, { env: envOf(m), sleep: () => {}, ...opts });
-const noticeOn = (/** @type {string} */ m) => memoryNotice(config, { env: envOf(m) });
+  retire(config, MAIN, { env: envOf(m), prefsHome, sleep: () => {}, ...opts });
+const noticeOn = (/** @type {string} */ m) => memoryNotice(config, { env: envOf(m), prefsHome });
 const commits = () => {
   try {
     return Number(git(storeRemote, "rev-list", "--count", BRANCH));
@@ -116,7 +119,7 @@ describe("retire", () => {
   it("refuses with no store, and with the preferences a repo file, writing nothing", () => {
     shared("a");
     const before = commits();
-    expect(retire({ name: "acme" }, MAIN, { env: envOf("alpha") }).status).toBe("refused");
+    expect(retire({ name: "acme" }, MAIN, { env: envOf("alpha"), prefsHome }).status).toBe("refused");
     config = { name: "acme", inbox: { repo: storeRemote } };
     expect(retireOn("alpha").why).toMatch(/preferences/);
     config = { name: "acme", inbox: { repo: storeRemote, planning: true, file: "beta-proj.md" } };

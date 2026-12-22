@@ -101,7 +101,7 @@ const fleetLine = async ({ main, env }: Gathering) =>
 
 /**
  * What is still to move from the project's Claude memory (RISA-1957), asked in the main checkout of
- * the install's backlog command, told the project's config: from another checkout it would read its
+ * the install's `risa backlog`, told the project's config: from another checkout it would read its
  * own. With no inbox store there is nothing to ask (RISA-3624), and no process starts.
  */
 async function memoryLine({ main, env, project }: Gathering): Promise<string> {
@@ -114,7 +114,7 @@ async function memoryLine({ main, env, project }: Gathering): Promise<string> {
     }
   const same = Boolean(env.RISA_CONFIG) || config === project.path;
   if (same && !project.config.inbox?.repo) return "";
-  const script = join(toolDir(env), "backlog/backlog.mjs");
+  const script = join(toolDir(env), "loops/commands/backlog-front.ts");
   return (
     (await outputOf(script, ["memory", "notice"], { env: { ...env, RISA_CONFIG: config }, cwd: main })) ?? ""
   );

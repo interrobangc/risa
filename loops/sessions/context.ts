@@ -95,31 +95,13 @@
 // backlog, inbox, tender and coordinator sessions; a subagent's limits are constants.
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
-import {
-  closeSync,
-  fstatSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  readSync,
-  renameSync,
-  rmSync,
-  rmdirSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { mkdirSync, readFileSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
-import {
-  CODEX,
-  INBOX_EVENTS,
-  accountKey,
-  claudeAccount,
-  claudeChoiceFor,
-  claudeInput,
-} from "../config/host.ts";
+import { CODEX, INBOX_EVENTS, accountKey, claudeAccount, claudeChoiceFor } from "../config/host.ts";
+import { adapterFor, hookInput } from "../providers/door.ts";
 import {
   defaultDir,
   readRecord,
@@ -144,8 +126,6 @@ const require = createRequire(import.meta.url);
 /** This module's folder (loops/): the kill guard beside it. */
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MIN_MS = 60_000;
-/** How much of a transcript's end is read first; it doubles until a usage is found. */
-const TAIL_BYTES = 256 * 1024;
 const LOCK_WAIT_MS = 1000;
 const LOCK_STALE_MS = 5000;
 // A subagent is held to a side agent's limits.
@@ -207,60 +187,6 @@ const keepMsOf = (env = process.env) => positive(env.RISA_CONTEXT_KEEP_MIN, 30) 
 export const contextDirOf = (sessionsDir: string) => join(dirname(sessionsDir), ".context");
 export const kilo = (n: number) => `${Math.round(n / 1000)}k`;
 
-/**
- * The context size in transcript text: the last assistant message's input,
- * cache read and cache creation tokens. Null when no line has a usage. A
- * session's own size skips subagent lines; `agent` reads an agent's transcript,
- * where every line is one.
- */
-export function sizeFromTranscript(text: string, { agent = false }: { agent?: boolean } = {}): number | null {
-  const lines = text.split("\n");
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const line = lines[i] as string;
-    if (!line.includes('"usage"')) continue;
-    let row;
-    try {
-      row = JSON.parse(line);
-    } catch {
-      // fallback: a torn or foreign line of the transcript
-      continue;
-    }
-    if (row?.type !== "assistant" || (!agent && row.isSidechain)) continue;
-    const u = row.message?.usage;
-    if (!u) continue;
-    const size =
-      (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
-    // A message the client made itself (an API error's) carries an all-zero usage.
-    if (size > 0) return size;
-  }
-  return null;
-}
-
-/** The text of COUNT bytes of FD from AT. */
-function readText(fd: number, at: number, count: number) {
-  const buf = Buffer.alloc(count);
-  readSync(fd, buf, 0, count, at);
-  return buf.toString("utf8");
-}
-
-/**
- * The size from a Claude transcript file, reading only as much of its end as it takes. A
- * Codex session's size is the driver's live number (codexSize), never read from a file.
- */
-export function readSize(file: string, opts: { agent?: boolean } = {}) {
-  const fd = openSync(file, "r");
-  try {
-    const total = fstatSync(fd).size;
-    for (let want = TAIL_BYTES; ; want *= 2) {
-      const n = Math.min(want, total);
-      const size = sizeFromTranscript(readText(fd, total - n, n), opts);
-      if (size !== null || n === total) return size;
-    }
-  } finally {
-    closeSync(fd);
-  }
-}
-
 /** Where Codex session NAME's live size is (writeCodexSize), beside its size record in DIR (contextDirOf). */
 const codexSizeFile = (dir: string, name: string) => join(dir, `${name}.codex-size.json`);
 
@@ -286,7 +212,7 @@ export function codexSize(sessions: string, name: string, pid: number): number |
 
 /**
  * A session's size for its hook: a Codex session's (record `cli` codex) is its driver's live
- * number (codexSize); any other's, TRANSCRIPT's (readSize), null when it has none.
+ * number (codexSize); any other's, TRANSCRIPT's as its program reads it, null when it has none.
  */
 export function sessionSize(
   session: { cli?: unknown },
@@ -305,19 +231,7 @@ export function sessionSize(
   },
 ): number | null {
   if (session.cli === CODEX && !agent) return codexSize(sessions, name, pid);
-  return typeof transcript === "string" ? readSize(transcript, { agent }) : null;
-}
-
-/** Where a subagent's own transcript is, or null when its id can't be part of a path. */
-export function agentTranscript(input: any) {
-  const c = claudeInput(input);
-  const id = c?.agent ?? "";
-  if (!c || !/^[\w-]+$/.test(id)) return null;
-  if (c.agentTranscript !== null) return c.agentTranscript;
-  if (c.transcript === null) return null;
-  const file = `agent-${id}.jsonl`;
-  if (basename(c.transcript) === file) return c.transcript;
-  return join(c.transcript.replace(/\.jsonl$/, ""), "subagents", file);
+  return typeof transcript === "string" ? adapterFor(session).wrote.size(transcript, { agent }) : null;
 }
 
 export function orchestratorSoftReminder(size: number, soft: number, hard: number) {
@@ -1114,7 +1028,7 @@ export function hookTurn(
   }
   // No watcher running (a drained dispatcher): this session's turn starts one (offload-last-hop-4).
   hookStartWatch(input, sessions, env, now);
-  reportGoneCompanion(claudeInput(input)?.event ?? null, session, { sessions, name, env });
+  reportGoneCompanion(hookInput(input)?.event ?? null, session, { sessions, name, env });
   try {
     // An orchestrator's subagent slice ending: its hand-off file (RISA-1352). Loaded
     // when first used, as account.ts is: a copy of the scripts without it has none.
@@ -1126,7 +1040,7 @@ export function hookTurn(
     say("the slice hand-off wasn't written", e); // it never hurts the size watch
   }
   // Only a finished call is sized; the other events are the heartbeat's alone.
-  const c = claudeInput(input);
+  const c = hookInput(input);
   if (!c) return quiet;
   if (c.event !== null && c.event !== "PostToolUse") return quiet;
   const size = sizeReminder(input, c, session, name, pid, sessions, env, now);
@@ -1202,7 +1116,7 @@ function guardDenial(raw: string): string {
     if (!guard) return "";
     text = input?.tool_input?.[guard.field];
     guards = guard !== GUARDS.Bash ? [guard] : [guard, STDIN_GUARD, MACHINE_GUARD];
-    if (guard === GUARDS.Bash && claudeInput(input)?.agent) guards.push(SUBAGENT_GUARD);
+    if (guard === GUARDS.Bash && hookInput(input)?.agent) guards.push(SUBAGENT_GUARD);
   } catch {
     // fallback: not this hook's payload: nothing to guard
     return "";
@@ -1272,7 +1186,7 @@ function sizeReminder(
     !loop && session.builder === true
       ? { conversation: typeof session.sessionId === "string" ? session.sessionId : null }
       : null;
-  const transcript = loop ? agentTranscript(input) : c.transcript;
+  const transcript = loop ? adapterFor(session).wrote.agentLog(c) : c.transcript;
   const size = sessionSize(session, { sessions, name, pid, transcript, agent: loop });
   if (size === null) return { message: null, reason: null };
   const swap = loop ? null : swapNotice(session, name, sessions, env, inbox);
@@ -1326,7 +1240,7 @@ export function storeTopic(topic: string, env: NodeJS.ProcessEnv = process.env):
       const { loadConfig } = await import(configMod);
       const { planHome } = await import(homeMod);
       process.stdout.write(planHome(loadConfig().config, topic, { fetch: false }));`;
-    const homeMod = join(here, "..", "..", "backlog", "plan-home.ts");
+    const homeMod = join(here, "..", "planning", "plan-home.ts");
     const home = execFileSync(
       process.execPath,
       [

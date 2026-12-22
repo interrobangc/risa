@@ -14,7 +14,8 @@ The page accepted by rewrite-review on 2026-12-22 under the user's delegation (R
 - **A report's filing,** given what the report says and what names it.
 - **Notices** a caller must send, each with an id, and the word that they were told.
 - **Questions of a row, an item or a path:** is it finished, is it held and why, is it a checkpoint, its flags, the ids in a commit's subject, whether a path is one of the backlog's, which home a project is on.
-- **The command,** the same door for other processes: `risa backlog`, with `--json`.
+- **The reads a caller makes in its own process,** as the command would: the dispatcher tick's, a slice start's, the topics' rows, and a close-out's with its sweep.
+- **The command,** the same door for other processes: `risa backlog`, with `--json`. A front runs it, `loops/commands/backlog-front.ts`, and hands in which topics have a plan and the words of other areas.
 
 Other code gets parsed items and rows, never the text. Every call is handed its config. `door.ts` loads with `require()`, so nothing it reaches has a top-level await, and what is large or reads the project's config as it loads is loaded on a call.
 
@@ -32,7 +33,7 @@ Each rule prevents a mistake already made once.
 
 ## How to abstract here
 
-A fact of another area is a value the caller hands in: the states of what is waited for, the topics that have a plan, the area map, who claims a project. A command that needs one and wasn't given it refuses; it never guesses. When a builder feels the urge to read another area, that's the signal to add a value to hand in instead.
+A fact of another area is a value the caller hands in: the states of what is waited for, the topics that have a plan, the area map, who claims a project. A command that needs one and wasn't given it refuses; it never guesses: `backlog.mjs` run by itself gives no topic's state where the plans are in the store. When a builder feels the urge to read another area, that's the signal to add a value to hand in instead.
 
 ## Three homes, one write path
 
@@ -63,7 +64,7 @@ Backlog imports only the base: the config context, the modules of `loops/store/`
 
 ## What keeps this page true
 
-`seal.json` (`entries` in it names the files run by path) and `page.test.mjs` in this folder, which come with the door:
+`seal.json` (`entries` in it names the files other code runs by path) and `page.test.mjs` in this folder, which come with the door:
 
 - **The door's names:** it exports only the listed ones, and temporary ones, each kept until the part it names.
 - **The imports:** none but the base and what `leaving` lists, each kept until the part it names; and none past the door. `pnpm contexts` fails on either.

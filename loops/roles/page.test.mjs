@@ -79,6 +79,11 @@ describe("agent roles' page", () => {
     const own = /** @type {[string, string]} */ (["loops/roles/docs.ts", "roles"]);
     const other = /** @type {[string, string]} */ (["loops/sessions/captain.ts", "sessions"]);
     expect(imported(own, ["loops/config/config.ts", "config"])).toEqual([]);
+    // The store is the preferences' alone.
+    const store = readdirSync(HERE).filter(
+      (f) => f.endsWith(".ts") && /private-store-/.test(readFileSync(join(HERE, f), "utf8")),
+    );
+    expect(store.sort()).toEqual(["prefs-copy.ts", "prefs-home.ts"]);
     expect(imported(own, other)).toHaveLength(1);
     expect(imported(other, own)).toHaveLength(1);
     expect(imported(other, [seal.door, "roles"])).toEqual([]);

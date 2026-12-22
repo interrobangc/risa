@@ -19,7 +19,8 @@ import { loadMachineConfig } from "../config/machine.ts";
 import { processTable } from "../shared/processes.ts";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { blockers, dryRunLines, main, otherMentions } from "./workspace.ts";
-import { editJsonFile, migratePlan } from "./workspace-steps.ts";
+import { editJsonFile } from "../shared/paths.ts";
+import { migratePlan } from "./workspace-steps.ts";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 

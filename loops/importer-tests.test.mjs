@@ -59,8 +59,10 @@ const FIXTURES = [
 ];
 
 describe("importerTests on fixture copies (RISA-3085)", () => {
-  it("picks a test calling copyBacklog for a change to backlog/backlog.mjs", () => {
-    expect(importerTests(["backlog/backlog.mjs"], FIXTURES)).toEqual(["loops/commands/ls.test.mjs"]);
+  it("picks a test calling copyBacklog for a change to loops/commands/backlog-front.ts", () => {
+    expect(importerTests(["loops/commands/backlog-front.ts"], FIXTURES)).toEqual([
+      "loops/commands/ls.test.mjs",
+    ]);
   });
 
   it("picks a test calling copyLoops for a change to an entry point it names literally", () => {
@@ -80,7 +82,7 @@ describe("importerTests on fixture copies (RISA-3085)", () => {
         text: 'export function copyBacklog(repo, { roots = ["loops/a.mjs"] } = {}) {}\n',
       },
     ];
-    expect(importerTests(["backlog/backlog.mjs", "loops/a.mjs"], def)).toEqual([]);
+    expect(importerTests(["loops/commands/backlog-front.ts", "loops/a.mjs"], def)).toEqual([]);
   });
 });
 
