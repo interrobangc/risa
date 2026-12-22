@@ -40,7 +40,7 @@ The six ways a project customises Risa, settled with the user on 2026-12-21. Eac
 
 - **Rule:** a domain declares each key's name, type and default beside its code, and whether a machine may set it; the central config only collects them. The project's value wins over the machine's, and the machine's over the default. An unknown key is refused with the nearest known name.
 - **Declared by:** the domain that reads it.
-- **Today:** the keys are in `SHAPE` in `loops/config/config.ts`. An unknown one is refused, without a suggestion.
+- **Today:** jobs declares its own in `loops/jobs/settings.json`, which `loops/config/settings.ts` collects and `loops/config/setting.ts` reads. Every other key is still in `SHAPE` in `loops/config/config.ts`, an unknown one refused without a suggestion.
 
 ## Env contract
 

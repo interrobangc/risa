@@ -1,0 +1,12 @@
+{
+  "killGraceSeconds": {
+    "type": "count",
+    "default": 10,
+    "machine": true
+  },
+  "startGraceSeconds": {
+    "type": "count",
+    "default": 20,
+    "machine": true
+  }
+}

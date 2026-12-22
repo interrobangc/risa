@@ -33,7 +33,6 @@
         "loops/time-gate.ts",
         "loops/tooling-lint.mjs",
         "loops/tooling-lint.ts",
-        "loops/tooling-record.mjs",
         "loops/tooling-record.ts",
         "loops/tooling-run.ts",
         "loops/tooling-tests.mjs",
@@ -74,7 +73,7 @@
     },
     {
       "name": "jobs",
-      "purpose": "Commands that outlive their caller: a job's record, log and state, behind one door (loops/jobs/PAGE.md).",
+      "purpose": "Commands that outlive their caller: a job's record, log and runner, starting, waiting on and stopping one, behind one door (loops/jobs/PAGE.md).",
       "modules": []
     },
     {

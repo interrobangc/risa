@@ -8,7 +8,7 @@ import { scaledWait } from "../test-support/test-limits.mjs";
 import { afterEach, beforeEach, expect } from "vitest";
 import { readRecords } from "../jobs/door.ts";
 
-export const CLI = new URL("./job.ts", import.meta.url).pathname;
+export const CLI = new URL("../jobs/job.ts", import.meta.url).pathname;
 export const RISA = new URL("../../bin/risa", import.meta.url).pathname;
 
 export let dir: string;

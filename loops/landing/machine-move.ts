@@ -39,7 +39,7 @@ import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hubConfigured } from "../store/hub-outage.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { start as startJob } from "../dispatch/job.ts";
+import { startJob } from "../jobs/door.ts";
 import { binLink, compareVersions, linkedVersion, releasesDir } from "./link-check.ts";
 import { machineBusy } from "./machine-busy.ts";
 import { loadMachineConfig } from "../config/machine.ts";
@@ -224,7 +224,7 @@ const startDefault = ({
   cmd: string[];
   env: NodeJS.ProcessEnv;
   cwd: string;
-}) => startJob(["--label", label, "--", ...cmd], env, cwd);
+}) => startJob({ label, cmd }, { env, cwd }).id;
 
 /**
  * The dispatcher's move step (see the header). Never throws.

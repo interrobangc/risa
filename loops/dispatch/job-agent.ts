@@ -68,9 +68,19 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { JobRefusal, groupLive, jobsDir, logPath, newId, readRecord, writeRecord } from "../jobs/door.ts";
+import {
+  JobRefusal,
+  finishJob,
+  groupLive,
+  jobsDir,
+  logPath,
+  newId,
+  readRecord,
+  spawnRunner,
+  unknownOption,
+  writeRecord,
+} from "../jobs/door.ts";
 import { callerIdName, callerOwner, checkoutOf, mainCheckout } from "../shared/checkout.ts";
-import { finishJob, spawnRunner, unknownOption } from "./job.ts";
 import type { JobRecord } from "../jobs/door.ts";
 
 // machine.ts and sessions.ts (and what they import) load only when a function here
@@ -609,7 +619,7 @@ export function startAgent(args: string[], env: Record<string, string | undefine
     }),
     checkout: checkoutOf(cwd),
   });
-  spawnRunner(dir, id, env, cwd);
+  spawnRunner(dir, id, env, cwd, { entry: join(HERE, "job.ts") });
   return id;
 }
 

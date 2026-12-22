@@ -22,7 +22,7 @@ import * as reviewSeam from "./lander-review.ts";
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
 const SCRIPT = fileURLToPath(new URL("./job-agent.ts", import.meta.url));
-const JOB = fileURLToPath(new URL("./job.ts", import.meta.url));
+const JOB = fileURLToPath(new URL("../commands/job-front.ts", import.meta.url));
 const CODEX = { cli: "codex", model: "gpt-test" };
 const ID = "j-1";
 // Records its argv and pid, writes FAKE_LAST (when set) as the last message, then holds

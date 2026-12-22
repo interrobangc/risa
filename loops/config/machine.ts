@@ -77,6 +77,8 @@
 // `builder` (optional, top level; RISA-4691): `{ "default": false }`, whether new topics and fix
 // topics get a builder, on when left out; a project's own `builder.default` wins
 // (sessions/builder-default.ts). The same caveat as hub's.
+// An area's own group (`jobs`; RISA-4773): the settings its settings.json marks for a machine
+// (settings.ts, setting.ts); a project's own value wins. The same caveat as hub's.
 //
 // The work switch. No machine config: on everywhere (today's behaviour). With one:
 // the repo's `work`, else off for the tool's own repo (its risa.json says
@@ -124,8 +126,10 @@ import {
   ConfigError,
   configIn,
   loadConfig,
+  machineSettingProblems,
   type CodexReviewType,
 } from "./config.ts";
+import { SETTING_GROUPS } from "./settings.ts";
 import { FLAVORS } from "../prompts/flavor.ts";
 
 type Env = Record<string, string | undefined>;
@@ -420,6 +424,10 @@ function accountProblems(v: unknown): string[] {
   return problems;
 }
 
+/** TOP's groups of settings that areas declare (settings.ts), by area. */
+const settingsOf = (top: Record<string, unknown>): Record<string, unknown> =>
+  Object.fromEntries(SETTING_GROUPS.filter((g) => g in top).map((g) => [g, top[g]]));
+
 /**
  * The problems with a parsed machine config, one line per field; none when valid.
  * TOP is what JSON.parse gave.
@@ -427,8 +435,10 @@ function accountProblems(v: unknown): string[] {
 export function machineProblems(top: unknown): string[] {
   if (!isObject(top)) return ["the file must hold one JSON object"];
   const problems: string[] = [];
+  problems.push(...machineSettingProblems(settingsOf(top)));
   for (const k of Object.keys(top))
     if (
+      !SETTING_GROUPS.includes(k) &&
       ![
         "repos",
         "flavor",
@@ -566,6 +576,8 @@ export type Machine = {
   agents?: Partial<Record<AgentRole, { cli: AgentCli; model?: string; effort?: CodexEffort }>>;
   codexReview?: Partial<Record<CodexReviewType, boolean>>;
   builder?: { default?: boolean };
+  /** The settings areas declare (settings.ts), by area; setting.ts reads one. */
+  settings?: Record<string, unknown>;
 };
 
 /**
@@ -612,6 +624,7 @@ export function loadMachineConfig({
     ...("followReleases" in raw ? { followReleases: raw.followReleases } : {}),
     ...("accountMode" in raw ? { accountMode: raw.accountMode } : {}),
     ...("install" in raw ? { install: raw.install } : {}),
+    ...(SETTING_GROUPS.some((g) => g in raw) ? { settings: settingsOf(raw) } : {}),
   };
 }
 

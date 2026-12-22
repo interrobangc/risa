@@ -199,16 +199,13 @@ describe("the tooling doors from a project's node_modules", () => {
     }
   });
 
-  it("loads ci/ci-runs.mjs and requires the tooling-record door it reaches", () => {
-    const copy = nodeModulesCopy(["ci/ci-runs.mjs", "loops/tooling-record.mjs", "loops/tooling-record.ts"]);
-    // require(), as dispatch/job.ts loads the door
-    const code = `await import("risa/ci/ci-runs.mjs");
-const { createRequire } = await import("node:module");
-console.log(typeof createRequire(process.cwd() + "/x.js")("./node_modules/risa/loops/tooling-record.mjs").toolingRunStart);`;
+  it("loads ci/ci-runs.mjs", () => {
+    const copy = nodeModulesCopy(["ci/ci-runs.mjs"]);
+    const code = `await import("risa/ci/ci-runs.mjs"); console.log("loaded");`;
     const r = runGroup("node", ["--input-type=module", "-e", code], {
       cwd: join(copy, "../.."),
       encoding: "utf8",
     });
-    expect([r.status, r.stdout, r.stderr]).toEqual([0, "function\n", ""]);
+    expect([r.status, r.stdout, r.stderr]).toEqual([0, "loaded\n", ""]);
   });
 });

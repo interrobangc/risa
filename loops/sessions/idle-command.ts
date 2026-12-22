@@ -22,7 +22,8 @@ const SHELL = String.raw`^(?:\S*/)?(?:ba|z)?sh(?:\s+-\S+)*\s+\S*/loops/`;
 /** The processes that only wait, by command line from its start: never words quoted in a longer one. */
 const WAITS = [
   // A job's wait, and a declared wait's poller.
-  new RegExp(`${NODE}loops/(?:dispatch/)?job\\.(?:ts|mjs)\\s+wait\\b`),
+  new RegExp(`${NODE}loops/(?:(?:dispatch|jobs)/)?job\\.(?:ts|mjs)\\s+wait\\b`),
+  new RegExp(`${NODE}loops/commands/job-front\\.ts\\s+wait\\b`),
   new RegExp(`${NODE}loops/(?:dispatch/)?job-watch\\.(?:ts|mjs)\\s+poll\\b`),
   // messages --wait, ask --wait, asks --watch, watch --wait, tend --watch.
   new RegExp(

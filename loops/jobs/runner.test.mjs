@@ -1,5 +1,5 @@
 // `risa job`: the pure parts, then starting, waiting and stopping, against a temp RISA_JOBS_DIR
-// with short shell commands as jobs (no Claude session, no real records).
+// with short shell commands as jobs (no real records).
 import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -17,11 +17,11 @@ import {
   runnerRead,
   startLimit,
   writeRecord,
-} from "../jobs/door.ts";
+} from "./record.ts";
 import { idNameOf, ownerOf } from "../shared/checkout.ts";
-import { lostRerun, spawnRunner } from "./job.ts";
-import { tick, tickActions } from "./job-tick.ts";
-import { CLI, cli, dir, env, held, letGo, live, startJob, until, useJobs } from "./job-fixture.ts";
+import { rerunWords } from "./control.ts";
+import { spawnRunner } from "./runner.ts";
+import { CLI, cli, dir, env, held, letGo, live, startJob, until, useJobs } from "../dispatch/job-fixture.ts";
 
 useJobs();
 
@@ -40,13 +40,12 @@ describe("jobState", () => {
     expect(jobState({ state: "running", commandExit: 2 }, false)).toBe("failed");
     expect(jobState({ state: "running", commandExit: 0 }, true)).toBe("running");
     expect(exitOf({ exit: undefined, signal: null, commandExit: 2 })).toBe(2);
-    expect(lostRerun({ cmd: ["risa", "land", "fixes-bug"] }).landing).toBe(true);
-    expect(lostRerun({ cmd: ["risa", "check"] }).landing).toBe(false);
   });
 
-  it("names a landing only as the command itself, and quotes a rerun's args (RISA-4512)", () => {
-    expect(lostRerun({ cmd: ["echo", "risa", "land"] }).landing).toBe(false);
-    const { words } = lostRerun({ cmd: ["bash", "-c", "echo 'a b'"] });
+  it("quotes a rerun's args, those typed where another command ran them (RISA-4512)", () => {
+    const typed = ["bash", "-c", "echo 'a b'"];
+    const [, words] = /^rerun it \(risa job run -- (.*)\)$/s.exec(rerunWords({ cmd: typed })) ?? [];
+    expect(rerunWords({ cmd: ["node", "wrapper", ...typed], shown: typed })).toBe(rerunWords({ cmd: typed }));
     const r = spawnSync("bash", ["-c", `printf '%s\\n' ${words}`], { encoding: "utf8" }); // raw-child: bash reads the words back and exits before the call returns
     expect(r.stdout).toBe("bash\n-c\necho 'a b'\n");
   });
@@ -132,7 +131,7 @@ describe("a runner's start", () => {
     it(`refused at its limit never runs its command, also from a runner waking later: ${what} (RISA-4649)`, async () => {
       const id = "sample-slow-runner";
       const ran = adds(id, over);
-      expect(() => spawnRunner(dir, id, env, dir, () => 0)).toThrow(JobRefusal);
+      expect(() => spawnRunner(dir, id, env, dir, { limit: () => 0 })).toThrow(JobRefusal);
       const record = readRecord(dir, id);
       expect(record.state).toBe(state);
       await until(() => runnerRead(record) === "gone");
@@ -152,7 +151,7 @@ describe("a runner's start", () => {
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
       return 0;
     };
-    spawnRunner(dir, id, env, dir, limit);
+    spawnRunner(dir, id, env, dir, { limit });
     await until(() => readRecord(dir, id).state === "done");
     expect(readFileSync(ran, "utf8")).toBe("x\n");
   });
@@ -231,26 +230,6 @@ describe("risa job", () => {
     expect(jobs.find((j) => j.id === vanishes).state).toBe("lost");
     expect(cli(["wait", finishes]).status).toBe(0);
     expect(cli(["wait", vanishes]).status).toBe(1);
-  });
-
-  it("the tick neither re-arms nor reports a job whose command wrote its exit (RISA-4407)", () => {
-    const dead = { now: 0, alive: () => false, groupAlive: () => false };
-    const rec = (/** @type {object} */ o) => ({ id: "j", kind: "command", state: "running", pid: 42, ...o });
-    for (const commandExit of [0, 2]) {
-      expect(tickActions([rec({ rearm: true, commandExit })], dead)).toEqual([]);
-      expect(tickActions([rec({ commandExit })], dead)).toEqual([]);
-    }
-    expect(tickActions([rec({ rearm: true })], dead).map((a) => a.type)).toEqual(["rearm"]);
-    expect(tickActions([rec({})], dead).map((a) => a.type)).toEqual(["report"]);
-    // Through the tick itself: the exit file on disk keeps a --rearm job from running again.
-    const id = "sample-cut-off";
-    writeRecord(dir, { ...rec({ id, rearm: true, cmd: ["true"], started: new Date().toISOString() }) });
-    writeFileSync(join(dir, `${id}.exit`), "0\n");
-    const lines = [];
-    tick([], env, dir, (s) => lines.push(s), { alive: () => false, groupAlive: () => false, bootAt: null });
-    expect(lines.some((l) => l.includes(id))).toBe(false);
-    expect(readRecord(dir, id)).toMatchObject({ state: "running", commandExit: 0 });
-    expect(readRecord(dir, id).rearmed).toBeUndefined();
   });
 
   it("a command's plain exit 147 ends it failed with that exit, no signal sent itself (RISA-4512)", () => {

@@ -1,6 +1,6 @@
 // A job's record (RISA-4773): its type, its files, its reader and atomic writer, and what can be
 // told from it: its state, its runner, its exit. The folder is `<main checkout>/.loops/.jobs/`
-// (`RISA_JOBS_DIR` moves it): `<id>.json`, `<id>.log` and `<id>.exit`. Other contexts read it
+// (`RISA_JOBS_DIR` moves it): `<id>.json`, `<id>.log` and `<id>.exit`, and `<id>.d/`, its caller's. Other contexts read it
 // through door.ts.
 //
 // States: waiting (its runner sleeps until `at`), running, done (exit 0), failed, stopped, lost
@@ -27,6 +27,7 @@ import {
 } from "node:fs";
 import { constants } from "node:os";
 import { join, resolve } from "node:path";
+import { settingOf } from "../config/setting.ts";
 import { mainCheckout } from "../shared/checkout.ts";
 import { loadScale, readLoad } from "../shared/load.ts";
 
@@ -83,20 +84,64 @@ export function newId(owner: string, now: Date, hex: string = randomBytes(2).toS
   return `${owner.replace(/[^A-Za-z0-9._-]/g, "-")}-${day}-${time}-${hex}`;
 }
 
+/** A record's own fields: what jobs writes, and the caller's it only keeps and prints. The one list of them (RISA-4778). */
+export type OwnRecord = {
+  id: string;
+  /** The caller's word for it (`command` unless it gives one). */
+  kind: string;
+  label: string;
+  cmd: string[];
+  cwd: string;
+  /** The top of the checkout it was started in, a realpath. */
+  checkout?: string | null;
+  owner: string;
+  /** The checkout's commit at start (null outside a repo): a twin is one made at the same commit (RISA-1488). */
+  head?: string | null;
+  started: string;
+  ended?: string;
+  state: string;
+  /** The ISO time a waiting one starts. */
+  at?: string;
+  runnerPid: number | null;
+  runnerCmd: string | null;
+  pid: number | null;
+  exit?: number | null;
+  signal?: string | null;
+  then?: { cmd: string; exit?: number };
+  watch?: { condition?: string; stopAsked?: string; reapAt?: string; [theirs: string]: unknown };
+  /** The tick may start it again, once; whether and when it did. */
+  rearm?: boolean;
+  rearmed?: boolean;
+  rearmedAt?: string;
+  /** Someone was told of its loss or failure. */
+  reported?: unknown;
+  /** The caller's clean-up, run when the job is lost. */
+  onLost?: string[];
+  /** The caller's: the list's parentheses, the command as typed, any fields. */
+  about?: string;
+  shown?: string[];
+  data?: Record<string, unknown>;
+};
+
+/** Every field of OwnRecord: one missing here fails the type check. */
+const OWN: Record<keyof Required<OwnRecord>, true> = {
+  ...{ id: true, kind: true, label: true, cmd: true, cwd: true, checkout: true, owner: true, head: true },
+  ...{ started: true, ended: true, state: true, at: true, runnerPid: true, runnerCmd: true, pid: true },
+  ...{ exit: true, signal: true, then: true, watch: true, rearm: true, rearmed: true, rearmedAt: true },
+  ...{ reported: true, onLost: true, about: true, shown: true, data: true },
+};
+export const OWN_RECORD_FIELDS = Object.keys(OWN);
+
+/** FIELDS less those not given. */
+const given = <T extends object>(fields: T): T =>
+  Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined)) as T;
+
 /**
  * A new record, before its runner starts; THEN, a follow-up, is kept as `then.cmd`; AT
- * (an ISO time) writes it `waiting` until then; REARM lets `tick` start it again once.
- * HEAD is the checkout's commit at start (null outside a repo), so a twin is one made
- * at the same commit (RISA-1488). WATCH, a wait's, is kept.
- * The caller's own, kept and printed but never acted on: KIND, a word; ABOUT, the list's
- * parentheses; SHOWN, the command as typed; DATA, any fields.
+ * (an ISO time) writes it `waiting` until then; REARM lets the tick start it again once.
  */
 export const newRecord = ({
   id,
-  label,
-  cmd,
-  cwd,
-  owner,
   now,
   then,
   at,
@@ -105,45 +150,39 @@ export const newRecord = ({
   watch,
   kind = "command",
   about,
-  shown,
-  data,
-}: {
-  id: string;
-  label: string;
-  cmd: string[];
-  cwd: string;
-  owner: string;
-  now: Date;
-  then?: string;
-  at?: string | null;
-  rearm?: boolean;
-  head?: string | null;
-  watch?: object | null;
-  kind?: string;
-  about?: string;
-  shown?: string[];
-  data?: Record<string, unknown>;
-}) => ({
-  id,
-  kind,
-  label,
-  cmd,
-  cwd,
-  owner,
-  head,
-  started: now.toISOString(),
-  runnerPid: null,
-  runnerCmd: null,
-  pid: null,
-  state: at ? "waiting" : "running",
-  ...(at ? { at } : {}),
-  ...(rearm ? { rearm: true } : {}),
-  ...(then ? { then: { cmd: then } } : {}),
-  ...(watch ? { watch } : {}),
-  ...(about ? { about } : {}),
-  ...(shown ? { shown } : {}),
-  ...(data ? { data } : {}),
-});
+  onLost,
+  ...rest
+}: Pick<OwnRecord, "id" | "label" | "cmd" | "cwd" | "owner"> &
+  Partial<Pick<OwnRecord, "checkout" | "head" | "kind" | "about" | "shown" | "data" | "onLost">> & {
+    now: Date;
+    then?: string;
+    at?: string | null;
+    rearm?: boolean;
+    watch?: OwnRecord["watch"] | null;
+  }): OwnRecord =>
+  given<OwnRecord>({
+    id,
+    kind,
+    label: rest.label,
+    cmd: rest.cmd,
+    cwd: rest.cwd,
+    checkout: rest.checkout,
+    owner: rest.owner,
+    head,
+    started: now.toISOString(),
+    runnerPid: null,
+    runnerCmd: null,
+    pid: null,
+    state: at ? "waiting" : "running",
+    at: at || undefined,
+    rearm: rearm || undefined,
+    then: then ? { cmd: then } : undefined,
+    watch: watch ?? undefined,
+    onLost,
+    about: about || undefined,
+    shown: rest.shown,
+    data: rest.data,
+  });
 
 /**
  * Whether `wait` is done with an ended record: it has no follow-up, it was stopped (so
@@ -287,6 +326,8 @@ const recordPath = (dir: string, id: string) => join(dir, `${id}.json`);
 export const logPath = (dir: string, id: string) => join(dir, `${id}.log`);
 /** The exit a command job's wrapper writes in its own group, outliving the runner (RISA-4407). */
 export const exitPath = (dir: string, id: string) => join(dir, `${id}.exit`);
+/** The folder of job ID its caller may keep files in: jobs never reads it, and prunes it with the job. */
+export const jobFolder = (dir: string, id: string) => join(dir, `${id}.d`);
 
 /**
  * A record as read back: the JSON `start` or a runner wrote (`newRecord`'s fields, the
@@ -331,6 +372,16 @@ export function writeRecord(dir: string, record: { id: string; [key: string]: un
   renameSync(tmp, recordPath(dir, record.id));
 }
 
+/** A record as written, and the exit read with it. */
+type Written = OwnRecord & { commandExit?: number };
+
+/** Job ID's record read again and written with FIELDS over it; what was written. */
+export function patchRecord(dir: string, id: string, fields: Partial<OwnRecord>): Written {
+  const record = { ...readRecord(dir, id), ...fields };
+  writeRecord(dir, record);
+  return record;
+}
+
 /** Every record in the folder, oldest first: a file whose `id` isn't its name (a caller's own) is none. */
 export function readRecords(dir: string) {
   if (!existsSync(dir)) return [];
@@ -357,11 +408,15 @@ const live = (pid: number) => {
 /** Whether process group PGID has a member left. */
 export const groupLive = (pgid: number | null | undefined) => Boolean(pgid && pgid > 0 && live(-pgid));
 
-/** How long a runner has to write its pid on a quiet machine: starts took 5-18 s at loads of 14-35. */
-const START_MS = 20_000;
+/** The seconds a runner has to write its pid on a quiet machine (starts took 5-18 s at loads of 14-35, hence 20). */
+export const startGrace = (env: Record<string, string | undefined>, cwd: string): number =>
+  settingOf("jobs.startGraceSeconds", env, cwd);
 
-/** How long a runner has to start, grown with the LOAD: `spawnRunner`'s wait and `runnerRead`'s grace (RISA-4395). */
-export const startLimit = (load: number | null = readLoad()) => START_MS * loadScale(load);
+/** How long (ms) a runner has to start, SECONDS grown with the LOAD: `spawnRunner`'s wait and `runnerRead`'s grace (RISA-4395). */
+export const startLimit = (
+  load: number | null = readLoad(),
+  seconds: number = startGrace(process.env, process.cwd()),
+) => seconds * 1000 * loadScale(load);
 
 /**
  * What can be told of a record's runner: `alive`, its pid live with `runnerCmd` in its

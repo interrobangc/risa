@@ -2,6 +2,7 @@
   "door": "loops/jobs/door.ts",
   "imports": ["config"],
   "exports": [
+    "JOB_USAGE",
     "JobRefusal",
     "JobUsageError",
     "LIST_USAGE",
@@ -9,23 +10,29 @@
     "SHOW_USAGE",
     "STATES",
     "comesBack",
+    "jobCommand",
+    "jobFolder",
     "jobState",
     "list",
     "liveWait",
     "readRecord",
     "readRecords",
+    "runToExit",
     "settledOf",
     "show",
+    "startJob",
+    "stopJob",
     "tailLines",
-    "waitExitOf"
+    "waitExitOf",
+    "waitJob"
   ],
   "temporary": {
-    "isTwin": "Part 3",
-    "runnerCmdOf": "Part 3",
-    "runnerRead": "Part 3",
-    "startLimit": "Part 3",
     "newRecord": "Part 4",
+    "parseAt": "Part 4",
+    "claimRecord": "Part 5",
+    "finishJob": "Part 5",
     "newId": "Part 5",
+    "unknownOption": "Part 5",
     "ageOf": "Part 6",
     "exitOf": "Part 6",
     "exitPath": "Part 6",
@@ -33,7 +40,9 @@
     "inCheckout": "Part 6",
     "jobsDir": "Part 6",
     "logPath": "Part 6",
+    "rerunWords": "Part 6",
     "runnerAlive": "Part 6",
+    "spawnRunner": "Part 6",
     "writeRecord": "Part 6"
   }
 }

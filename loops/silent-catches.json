@@ -86,7 +86,7 @@
   "loops/dispatch/job-agent.ts": 10,
   "loops/dispatch/job-tick.ts": 8,
   "loops/dispatch/job-watch-rules.ts": 1,
-  "loops/dispatch/job.ts": 6,
+  "loops/dispatch/job.ts": 2,
   "loops/dispatch/keep-alive.ts": 1,
   "loops/dispatch/load-gate.ts": 1,
   "loops/dispatch/ready.ts": 4,

@@ -1256,7 +1256,7 @@ port_open() { (exec 3<> "/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 # (in the worktree's git dir, so it never shows up as a change).
 checked_file() { echo "$(git -C "$1" rev-parse --absolute-git-dir)/$project_name-checked"; }
 # tooling_record_file DIR → where a job running the project's tooling tests records
-# the tree it ran on and how it ended (tooling-record.mjs; land's tooling gate reads it).
+# the tree it ran on and how it ended (tooling-record.ts; land's tooling gate reads it).
 tooling_record_file() { echo "$(git -C "$1" rev-parse --absolute-git-dir)/$project_name-tooling-run"; }
 
 # check_base DIR ASKED (full|quick|slice) → the commit a check's diff starts from.

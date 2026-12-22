@@ -1351,7 +1351,7 @@ run_gate() {
 # of its own commit.
 # A passing tooling run recorded on the tip's tree (RISA-2374, RISA-2426): a job that ran
 # the same command in the worktree, bare or after the project's datastore start
-# (`<commands.datastoreStart> &&`, RISA-4624; tooling-record.mjs; lib.sh's tooling_record_file)
+# (`<commands.datastoreStart> &&`, RISA-4624; tooling-record.ts; lib.sh's tooling_record_file)
 # on content the tip's tree equals, dirty files then committed unchanged included: read
 # as a full check's record is, on the tip after any sync. A failed, capped or stale
 # run, another tree or another command runs them; a capped one on the tree says so.

@@ -1448,7 +1448,7 @@ export function act(
       case "job":
         // The log and result first: a failure leaves the record, its handle.
         step(label, () => {
-          for (const p of f.paths ?? []) rmSync(p, { force: true });
+          for (const p of f.paths ?? []) rmSync(p, { recursive: true, force: true });
           return true;
         });
         break;

@@ -1,12 +1,10 @@
-// `risa job`'s command line: its usage, `run` and its `--timeout`, `bin/risa`, and the tooling
-// record's module. The other `risa job` cases are in job*.test.mjs beside it.
+// `risa job`'s command line: its usage, `run` and its `--timeout`, and `bin/risa`. The other `risa
+// job` cases are in the tests beside it.
 import { spawnSync } from "node:child_process";
-import { readdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { readRecord, readRecords } from "../jobs/door.ts";
-import { RISA, cli, dir, env, held, letGo, seconds, startJob, useJobs } from "./job-fixture.ts";
+import { readRecord, readRecords } from "./door.ts";
+import { RISA, cli, dir, env, held, letGo, seconds, startJob, useJobs } from "../dispatch/job-fixture.ts";
 
 useJobs();
 
@@ -30,9 +28,9 @@ describe("risa job", () => {
 
   it("refuses --timeout on start and agent, naming job run and job wait, and writes no record (RISA-1466)", () => {
     for (const sub of ["start", "agent"]) {
-      const r = cli([sub, "--timeout", "5", "--", "true"]);
+      const r = spawnSync(RISA, ["job", sub, "--timeout", "5", "--", "true"], { encoding: "utf8", env }); // raw-child: a synchronous CLI call that returns before the case goes on
       expect(r.status).toBe(1);
-      expect(r.err).toMatch(/--timeout belongs to job run and job wait <id>/);
+      expect(r.stderr).toMatch(/--timeout belongs to job run and job wait <id>/);
       expect(readdirSync(dir)).toEqual([]);
     }
     const bad = cli(["run", "--timeout", "soon", "--", "true"]);
@@ -83,20 +81,5 @@ describe("risa job", () => {
     const r = spawnSync(RISA, ["job", "list", "--all"], { encoding: "utf8", env }); // raw-child: a synchronous CLI call that returns before the case goes on
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain(id);
-  });
-});
-
-describe("the tooling record's module (RISA-2432)", () => {
-  it("a broken one fails the job, naming it; a missing one runs the job unrecorded", () => {
-    const repo = join(dir, "copy");
-    copyLoops(repo, { roots: ["loops/dispatch/job.ts"] });
-    const job = join(repo, "loops", "dispatch", "job.ts");
-    writeFileSync(join(repo, "loops", "tooling-record.mjs"), "export const broken = ;\n");
-    const broken = spawnSync("node", [job, "run", "--", "true"], { encoding: "utf8", env }); // raw-child: a synchronous CLI call that returns before the case goes on
-    expect(broken.status, broken.stderr).not.toBe(0);
-    expect(broken.stdout).toContain("tooling-record.mjs didn't load");
-    rmSync(join(repo, "loops", "tooling-record.mjs"));
-    const missing = spawnSync("node", [job, "run", "--", "true"], { encoding: "utf8", env }); // raw-child: a synchronous CLI call that returns before the case goes on
-    expect(missing.status, missing.stdout + missing.stderr).toBe(0);
   });
 });
