@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.34.4
+
 ### Changes a project may need to act on
 
 - **Tick drain options removed:** the tick's drain options are gone, so a project stops passing them to the tick (RISA-4773, RISA-4794)
