@@ -163,7 +163,7 @@ describe.concurrent("landing/land.sh's --force and --no-review", LANDINGS, () =>
       "risa land topic --force --skeptic s1 s2",
       "risa land --force --skeptic s1 s2 topic",
     ])
-      expect(landDenials(transcript(command), { prdBranch }).map((d) => d.branch)).toEqual(["prd/topic"]);
+      expect(landDenials("", { prdBranch }, transcript(command)).map((d) => d.branch)).toEqual(["prd/topic"]);
   });
 
   // A go's tip, topic, action and age: skeptics.test.mjs's checker cases; land's passing

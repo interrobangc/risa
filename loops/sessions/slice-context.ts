@@ -30,7 +30,7 @@ import {
   updateRecord,
 } from "./context.ts";
 import { recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
-import { claudeInput } from "../config/host.ts";
+import { hookInput } from "../providers/door.ts";
 import { isHeadless } from "./headless.ts";
 import { reportGoneCompanion } from "./companion-gone.ts";
 import { readRecord, type SessionRecord } from "./sessions.ts";
@@ -57,7 +57,7 @@ export function runSliceHook(raw: string, env: NodeJS.ProcessEnv = process.env, 
   const session = readRecord(sessions, name);
   if (!isHeadlessSlice(session)) return "";
   const input = JSON.parse(raw);
-  const c = claudeInput(input);
+  const c = hookInput(input);
   if (!c || !c.sessionId || c.sessionId !== (session as any).sessionId) return "";
   const pid = sessionPidFor(env, session, input);
   if (!pid) return "";

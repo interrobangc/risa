@@ -2,7 +2,7 @@
 // tender sessions' spend into the hub's cost rows. Their Claude ids are tagged in the run
 // log by their hooks (heartbeat.ts: `session-claude` { sessionKind, name, id,
 // transcript }); the sweep reads the tagged transcripts, and each one's
-// subagents/agent-*.jsonl, changed since its last run, and puts their rows under topic =
+// subagents', changed since its last run, and puts their rows under topic =
 // the session kind, each with `kind` (the same) and `subagent`, line `orchestration` or
 // `subagent`. Untagged transcripts stay out.
 //
@@ -13,7 +13,7 @@
 // planner's or orchestrator's job agent runs in the caller's cwd) is skipped: that topic's
 // ledger reads it, and stays its one writer (a put by message id overwrites topic and kind).
 //
-// - standingTranscripts(events, { since, files }): pure. FILES maps each path that exists
+// - standingTranscripts(events, { since, files, agents }): pure. FILES maps each path that exists
 //   (an event's transcript and its subagents' files) to its mtime (ms); the transcripts
 //   to read: { path, kind, subagent } for those whose mtime is at or after SINCE (ms; none:
 //   every one), one per path, the first event naming it giving its kind; a hotfix, side or
@@ -44,20 +44,10 @@
 //   STALE_LOCK_MS), then gives { status: "running" }, nothing tagged and the stamp left.
 //   `cost.ts ledger --standing --backfill` runs it before the sweep (and exits 1 on
 //   "running"); nothing runs it at a session's start.
-import {
-  closeSync,
-  mkdirSync,
-  openSync,
-  readdirSync,
-  readFileSync,
-  readSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
-import { basename, dirname, join } from "node:path";
-import { folderTopic, hubConfigured, parseTranscript } from "./cost.ts";
-import { claudeProjects, projectFolder } from "../config/host.ts";
+import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { folderTopic, hubConfigured, rowsOf } from "./cost.ts";
+import { adapterFor } from "../providers/door.ts";
 import { putCostRows } from "./hub-cost.ts";
 import { hubEnv } from "../store/live-backend.ts";
 import { appendEvent, runLogPath } from "../landing/run-log.ts";
@@ -71,18 +61,15 @@ const BACKFILL_RETRY_MS = 1000;
 
 const pause = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-/** The subagents folder beside a session transcript: <dir>/<id>/subagents. */
-const subagentsOf = (transcript: string) =>
-  join(dirname(transcript), basename(transcript).replace(/\.jsonl$/, ""), "subagents");
-
-const AGENT = /^agent-[^/\\]*\.jsonl$/;
+/** The program whose transcripts are swept: an event names none, so it is the default one's, as a record's that names none. */
+const program = () => adapterFor(null);
 
 /** The standing kinds: their rows' line is `orchestration` or `subagent`; any other tagged kind's, its session's name. */
 const STANDING = new Set(["backlog", "inbox", "coordinator", "tender"]);
 
 /**
  * The transcripts the sweep reads: each `session-claude` event's transcript and its
- * subagents' files that FILES holds, with mtime at or after SINCE, one per path.
+ * subagents' (AGENTS, by its path) that FILES holds, with mtime at or after SINCE, one per path.
  * EVENTS: the run log's events.
  */
 export function standingTranscripts(
@@ -90,12 +77,17 @@ export function standingTranscripts(
   {
     since = null,
     files,
+    agents = new Map(),
     skip = () => false,
-  }: { since?: number | null; files: Map<string, number>; skip?: (transcript: string) => boolean },
+  }: {
+    since?: number | null;
+    files: Map<string, number>;
+    agents?: Map<string, string[]>;
+    skip?: (transcript: string) => boolean;
+  },
 ): { path: string; kind: string; subagent: boolean; line?: string }[] {
   const out: { path: string; kind: string; subagent: boolean; line?: string }[] = [];
   const seen = new Set();
-  const paths = [...files.keys()];
   for (const e of events) {
     if (e?.kind !== "session-claude") continue;
     const { transcript, sessionKind: kind } = e;
@@ -103,13 +95,9 @@ export function standingTranscripts(
     const named = !STANDING.has(kind);
     const line = named && typeof e.name === "string" && e.name ? e.name : kind;
     if (named && (seen.has(transcript) || skip(transcript))) continue;
-    const subs = subagentsOf(transcript);
     const candidates = [
       { path: transcript, subagent: false },
-      ...paths
-        .filter((p) => dirname(p) === subs && AGENT.test(basename(p)))
-        .sort()
-        .map((path) => ({ path, subagent: true })),
+      ...(agents.get(transcript) ?? []).map((path) => ({ path, subagent: true })),
     ];
     for (const { path, subagent } of candidates) {
       const mtime = files.get(path);
@@ -145,9 +133,10 @@ function readEvents(log: string) {
   });
 }
 
-/** The mtime (ms) of each tagged transcript and subagent file that exists. */
+/** The mtime (ms) of each tagged transcript and subagent's that exists (FILES), and each transcript's subagents' (AGENTS). */
 function filesOf(events: any[]) {
   const files = new Map<string, number>();
+  const agents = new Map<string, string[]>();
   const mtime = (p: string) => {
     try {
       const s = statSync(p);
@@ -158,18 +147,12 @@ function filesOf(events: any[]) {
   };
   for (const e of events) {
     if (e?.kind !== "session-claude" || typeof e.transcript !== "string" || !e.transcript) continue;
-    if (files.has(e.transcript)) continue;
-    mtime(e.transcript);
-    const subs = subagentsOf(e.transcript);
-    let names;
-    try {
-      names = readdirSync(subs);
-    } catch {
-      continue;
-    }
-    for (const n of names) if (AGENT.test(n)) mtime(join(subs, n));
+    if (agents.has(e.transcript)) continue;
+    const subs = program().wrote.agentLogs(e.transcript);
+    agents.set(e.transcript, subs);
+    for (const path of [e.transcript, ...subs]) mtime(path);
   }
-  return files;
+  return { files, agents };
 }
 
 /** The stamp's time (ms), else null. */
@@ -261,23 +244,23 @@ export function sweepStanding({
     const topical = new Map<string, boolean>();
     const skip = (t: string) => {
       const folder = dirname(t);
-      if (!topical.has(folder)) topical.set(folder, folderTopic(main, folder) !== null);
+      if (!topical.has(folder))
+        topical.set(folder, folderTopic(main, { cli: program().id, folder }) !== null);
       return topical.get(folder) as boolean;
     };
-    const read = standingTranscripts(events, { since: readStamp(stamp), files: filesOf(events), skip });
+    const read = standingTranscripts(events, { since: readStamp(stamp), ...filesOf(events), skip });
     if (!read.length) return { status: "nothing" };
     const byKind = new Map<string, Map<string, any>>();
     for (const { path, kind, subagent, line } of read) {
-      let text;
+      let used;
       try {
-        text = readFileSync(path, "utf8");
+        used = program().wrote.usage(path);
       } catch {
         continue; // gone since it was listed
       }
       if (!byKind.has(kind)) byKind.set(kind, new Map());
       const rows = byKind.get(kind) as Map<string, any>;
-      for (const r of parseTranscript(text, { file: path }).rows)
-        rows.set(r.id, standingRow(r, kind, subagent, line));
+      for (const r of rowsOf(used, { file: path })) rows.set(r.id, standingRow(r, kind, subagent, line));
     }
     let n = 0;
     for (const [kind, rows] of [...byKind].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
@@ -295,47 +278,8 @@ export function sweepStanding({
 /** A named backlog session's custom title: `backlog - <name>`, maybe a `(…)` after. */
 const NAMED_TITLE = /^backlog - ([a-z0-9-]+)( \(.*\))?$/;
 
-/** The first N lines of the file PATH ([] when unreadable), read in chunks. */
-function headLines(path: string, n = 20) {
-  let fd;
-  try {
-    fd = openSync(path, "r");
-  } catch {
-    return [];
-  }
-  try {
-    const buf = Buffer.alloc(64 * 1024);
-    let text = "";
-    for (;;) {
-      const got = readSync(fd, buf, 0, buf.length, null);
-      if (!got) break;
-      text += buf.toString("utf8", 0, got);
-      if (text.split("\n").length > n) break;
-    }
-    return text.split("\n").slice(0, n);
-  } catch {
-    return [];
-  } finally {
-    closeSync(fd);
-  }
-}
-
 /** The name in a transcript's custom title (`backlog - <name>`), else null. */
-function namedBacklog(path: string) {
-  for (const line of headLines(path)) {
-    if (!line.includes('"custom-title"')) continue;
-    let e;
-    try {
-      e = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    if (e?.type !== "custom-title" || typeof e.customTitle !== "string") continue;
-    const m = NAMED_TITLE.exec(e.customTitle);
-    return m ? m[1] : null;
-  }
-  return null;
-}
+const namedBacklog = (path: string) => NAMED_TITLE.exec(program().wrote.title(path) ?? "")?.[1] ?? null;
 
 /**
  * Tags the named backlog sessions' transcripts of the checkout MAIN in its run log, once
@@ -352,7 +296,8 @@ export function backfillNamed(
     pause: wait = pause,
   }: { env?: NodeJS.ProcessEnv; now?: () => number; waitMs?: number; pause?: (ms: number) => void } = {},
 ): { status: "running" } | { status: "tagged"; tagged: number; found: number } {
-  const folder = join(claudeProjects(env), projectFolder(main));
+  const { wrote } = program();
+  const folder = join(wrote.root(env), wrote.folderName(main));
   const { log, stamp, lock } = sweepPaths(main, env);
   const retries = Math.floor(Math.min(waitMs, STALE_LOCK_MS) / BACKFILL_RETRY_MS);
   for (let i = 0; !takeLock(lock, now()); i++) {
@@ -360,26 +305,16 @@ export function backfillNamed(
     wait(BACKFILL_RETRY_MS);
   }
   try {
-    let names = [];
-    try {
-      names = readdirSync(folder, { withFileTypes: true })
-        .filter((d: { name: string; isFile(): boolean }) => d.isFile() && d.name.endsWith(".jsonl"))
-        .map((d: { name: string }) => d.name)
-        .sort();
-    } catch {
-      // no project folder
-    }
     let tagged = 0;
     let found = 0;
-    for (const file of names) {
-      const transcript = join(folder, file);
+    for (const { path: transcript } of wrote.logs(folder, { agents: false })) {
       const name = namedBacklog(transcript);
       if (!name) continue;
       found++;
       const fields = {
         sessionKind: "backlog",
         name: `backlog-${name}`,
-        id: file.replace(/\.jsonl$/, ""),
+        id: wrote.run({ transcript }),
         transcript,
       };
       if (appendEvent(log, "session-claude", fields, { once: ["id"] })) tagged++;

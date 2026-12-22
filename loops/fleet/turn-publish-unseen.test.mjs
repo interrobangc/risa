@@ -1,20 +1,18 @@
-import { existsSync, mkdirSync, readdirSync, utimesSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import {
-  appendTurn,
-  codexAsideFile,
-  codexDraftFile,
-  codexTurnsFile,
-  codexTurnsSession,
-  writeDraft,
-} from "../providers/codex/files.ts";
+import { adapterFor } from "../providers/door.ts";
 import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { publishTurns } from "./turn-publish.ts";
 
+const turnFiles = /** @type {import("../providers/transcripts.ts").TurnFiles} */ (
+  adapterFor("codex").wrote.turnFiles
+);
+const appendTurn = (/** @type {string} */ file, /** @type {object} */ turn) =>
+  appendFileSync(file, `${JSON.stringify(turn)}\n`);
 const machine = "galley";
 const session = "fruit-press";
 const first = {
@@ -45,8 +43,8 @@ function project(/** @type {string} */ name) {
   const sessions = join(dir, name, ".sessions");
   const headless = join(sessions, ".headless");
   mkdirSync(headless, { recursive: true });
-  const turns = codexTurnsFile(headless, session);
-  const draft = codexDraftFile(headless, session);
+  const turns = turnFiles.file(headless, session);
+  const draft = turnFiles.draft(headless, session);
   appendTurn(turns, first);
   return {
     headless,
@@ -73,7 +71,7 @@ it("recovers only the unsent turns of a session that ended while the tender was 
   await call("turns.append", { machine, turns: [{ project: "orchard", session, ...first }] });
   appendTurn(pr.turns, { ...first, n: 1, role: "assistant", text: "Pressing." });
   appendTurn(pr.turns, { ...first, n: 2, role: "assistant", text: "Pressed." });
-  writeDraft(pr.draft, { ...first, n: 3, text: "Bott" });
+  writeFileSync(pr.draft, JSON.stringify({ ...first, n: 3, text: "Bott" }));
   const old = new Date(Date.now() - 5000);
   utimesSync(pr.turns, old, old);
   expect(await pr.scan([])).toEqual({ sent: 2, failed: 0 });
@@ -99,8 +97,8 @@ it("leaves an unseen file alone when the project scan failed", async () => {
 });
 
 it("recognizes only plain Codex turns filenames with a session name", () => {
-  expect(codexTurnsSession(codexTurnsFile("", session))).toBe(session);
-  expect(codexTurnsSession(codexAsideFile("", session, "123"))).toBeNull();
-  expect(codexTurnsSession(codexDraftFile("", session))).toBeNull();
-  expect(codexTurnsSession(".codex.turns.jsonl")).toBeNull();
+  expect(turnFiles.session(turnFiles.file("", session))).toBe(session);
+  expect(turnFiles.session(turnFiles.aside("", session, "123"))).toBeNull();
+  expect(turnFiles.session(turnFiles.draft("", session))).toBeNull();
+  expect(turnFiles.session(".codex.turns.jsonl")).toBeNull();
 });

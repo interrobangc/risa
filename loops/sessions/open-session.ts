@@ -105,6 +105,7 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { scriptLoops } from "./release-script.ts";
 import { isCodex, isHeadless } from "./headless.ts";
+import { adapterFor } from "../providers/door.ts";
 import { agentFor } from "./agent-cli.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { CAPTAIN_SESSION, pickCaptain } from "./captain.ts";
@@ -131,14 +132,9 @@ import {
   claudeChoiceFor,
   claudeEnv,
   claudeHome,
-  claudeProjects,
   claudeState,
   folderTrusted,
-  hasConversation,
-  projectFolder,
 } from "../config/host.ts";
-
-export { projectFolder };
 
 /** The environment the claude of a session of KIND in MAIN's repo runs with (its config folder). */
 const claudeEnvOf = (kind: string, main: string | null) =>
@@ -167,6 +163,9 @@ const TENDER = "tender";
 /** The coordinator's session name. */
 const COORDINATOR = "coordinator";
 
+/** The logs a session's conversation is looked for in: a program with an attach line's, the default one. */
+const logs = () => adapterFor(null).wrote;
+
 /** The inbox session's directory: its record's, else RISA_INBOX_DIR, else ~/.risa/inbox (prd.sh's). */
 export function inboxDirOf(record: { dir?: string } | null | undefined, env = process.env) {
   return record?.dir || env.RISA_INBOX_DIR || join(homedir(), ".risa", "inbox");
@@ -182,7 +181,7 @@ export function inboxDirOf(record: { dir?: string } | null | undefined, env = pr
 export function inboxUntrusted(
   dir: string,
   {
-    projects = claudeProjects(claudeEnvOf("inbox", ownMain())),
+    projects = logs().root(claudeEnvOf("inbox", ownMain())),
     config = claudeState(claudeEnvOf("inbox", ownMain())),
   } = {},
 ) {
@@ -193,7 +192,7 @@ export function inboxUntrusted(
   } catch {
     return `its directory ${dir} doesn't exist yet: ${ask}`;
   }
-  if (hasConversation(real, projects) || folderTrusted(real, config)) return null;
+  if (logs().has(projects, real) || folderTrusted(real, config)) return null;
   return `its directory ${real} isn't trusted yet: ${ask}`;
 }
 
@@ -634,9 +633,7 @@ function headlessFacts(
         ).trim()
       : undefined;
   const id = record?.sessionId;
-  const transcript =
-    !!id &&
-    existsSync(join(projects ?? claudeProjects(env), projectFolder(record?.dir || dir), `${id}.jsonl`));
+  const transcript = !!id && logs().has(projects ?? logs().root(env), record?.dir || dir, id);
   return { live, configDir: claudeHome(env), transcript, attachLine };
 }
 

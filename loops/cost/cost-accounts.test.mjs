@@ -1,4 +1,4 @@
-// cost.ts across every Claude account on the machine (RISA-1891): claudeProjectDirs reads
+// cost.ts across every Claude account on the machine (RISA-1891): logRoots reads
 // a fixture machine.json (RISA_MACHINE_CONFIG) naming two accounts and a repo's
 // claudeConfigDir, the current account a temp CLAUDE_CONFIG_DIR; the hub is an injected
 // call, or a dead port where the CLI must fail before reaching it. Every transcript here
@@ -7,9 +7,8 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { claudeProjectDirs, collect, writeLedger } from "./cost.ts";
-import { projectFolder } from "../config/host.ts";
-import { MachineConfigError } from "../config/machine.ts";
+import { collect, logRoots, writeLedger } from "./cost.ts";
+import { projectFolder } from "../test-support/transcripts.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -105,17 +104,23 @@ describe("every account's transcripts", () => {
 
   afterAll(() => removeTemp(root));
 
+  /** The projects folders read, those of the one program that keeps some. @param {NodeJS.ProcessEnv} e */
+  const foldersOf = (e) =>
+    logRoots(e)
+      .filter((r) => r.cli === "claude")
+      .map((r) => r.dir);
+
   it("reads each account's and the repo's projects folder once, a missing one left out", () => {
     // The current account is the main one: read once; the spare account has no folder.
-    expect(claudeProjectDirs(env)).toEqual([dirs.main, dirs.work, dirs.repo]);
+    expect(foldersOf(env)).toEqual([dirs.main, dirs.work, dirs.repo]);
   });
 
   it("RISA_CLAUDE_PROJECTS reads that folder alone", () => {
-    expect(claudeProjectDirs({ ...env, RISA_CLAUDE_PROJECTS: dirs.work })).toEqual([dirs.work]);
+    expect(foldersOf({ ...env, RISA_CLAUDE_PROJECTS: dirs.work })).toEqual([dirs.work]);
   });
 
   it("no machine config reads the current account's folder alone", () => {
-    expect(claudeProjectDirs({ ...env, RISA_MACHINE_CONFIG: "" })).toEqual([dirs.main]);
+    expect(foldersOf({ ...env, RISA_MACHINE_CONFIG: "" })).toEqual([dirs.main]);
   });
 
   it("the report totals a topic split across accounts, a message on both counting once", () => {
@@ -147,7 +152,10 @@ describe("every account's transcripts", () => {
   it("a broken machine config fails the report and the ledger, naming it", () => {
     const broken = join(root, "broken.json");
     writeFileSync(broken, "{ not json");
-    expect(() => claudeProjectDirs({ ...env, RISA_MACHINE_CONFIG: broken })).toThrow(MachineConfigError);
+    expect(() => logRoots({ ...env, RISA_MACHINE_CONFIG: broken })).toThrow(
+      // Its name, not its class: vitest loads the module once more for the adapters, which node requires.
+      expect.objectContaining({ name: "MachineConfigError" }),
+    );
     const e = { ...env, RISA_MACHINE_CONFIG: broken, RISA_MAIN: main, RISA_HUB_URL: DEAD };
     for (const args of [["report", "demo"], ["report"], ["ledger", "demo"]]) {
       const r = spawnSync(process.execPath, [join(HERE, "cost.ts"), ...args], {

@@ -31,6 +31,7 @@ import {
   workingIn,
 } from "../../shared/processes.ts";
 import { Refusal } from "../adapter.ts";
+import { wrote } from "../claude/wrote.ts";
 import type { Adapter, LaunchFound, Launched, LeftLaunch, RunnerRecord, RunnerState } from "../adapter.ts";
 
 /** A row of `agents --json`. */
@@ -302,6 +303,7 @@ function find({ cwd, settingsFile, homes, table }: LeftLaunch): LaunchFound {
 /** Claude Code's background sessions. */
 export const adapter: Adapter = {
   id: CLAUDE,
+  wrote,
   can: {
     remoteControl: true,
     // A post reaches a running session through a socket of its own, not through here.

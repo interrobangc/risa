@@ -10,8 +10,19 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { runHook } from "./sessions/context.ts";
 import { gitInit } from "./test-support/git-init.mjs";
-import { backgroundOut, readHandoff, reportOf, subagentSlice } from "./sessions/slice-handoff.ts";
+import { adapterFor } from "./providers/door.ts";
+import * as handoff from "./sessions/slice-handoff.ts";
 import { testTempDir } from "./test-support/test-temp.mjs";
+
+const { readHandoff } = handoff;
+/** A subagent's run from its transcript's TEXT. @param {string} text */
+const runOf = (text) => adapterFor("claude").wrote.agentRun("", text);
+/** @param {string} text */
+const backgroundOut = (text) => runOf(text).waiting;
+/** @param {string} text @param {unknown} last */
+const reportOf = (text, last) => handoff.reportOf(runOf(text), last);
+/** @param {string} text @param {string} topic */
+const subagentSlice = (text, topic) => handoff.subagentSlice(runOf(text), topic);
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const REPORT = "Hand-off: slice 2\n\nThe widget sorts by name. Check passed; commit abc1234.";
