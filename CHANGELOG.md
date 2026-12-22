@@ -4,6 +4,19 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.36.1
+
+### Changes a project may need to act on
+
+- **Backlog runs behind one front:** `risa backlog` now runs a front that handles `plans`, `prefs` and `memory` and tells the backlog which topics have a plan. Plans, preferences, Claude's memory, landing reports and a slice start's read moved to their owners, and the topic check is now a single one. A project runs `risa backlog`, because the backlog's own command, run alone, refuses a topic's state where the plans are in the store. (RISA-4799, RISA-4838, RISA-4850)
+- **A ship and the landing line:** a ship now holds the landing line until it ends, so no landing rewrites its checkout. It lets a merged landing finish and syncs the checkout before it begins, waits for no landing queued behind it, and knows an old hub under any wrapper. An orphaned hook keeps its place. A project does nothing. (RISA-4851)
+- **Releases and other projects:** a release no longer asks any other project to take it. A project does nothing. (RISA-4221)
+- **Unlistable log folders are reported:** a log folder that can't be listed is now said, and both readers share one finite. A project does nothing. (RISA-4804)
+
+### Other changes
+
+- **Program output is read by the providers:** each adapter gains `wrote`, covering what a program wrote, such as a session's turns, usage and logs, and a hook's input has one shape for every program. Cost keeps the prices, a topic's share and the ledgers, and the login signs' type is fixed. (RISA-4804)
+
 ## v0.36.0
 
 ### Changes a project may need to act on
