@@ -1,169 +1,43 @@
-// The landing queue's wait (loops/landing/land-queue-wait.ts) and its command
-// (loops/landing/land-queue-cli.ts main) in one process, the queue calls given as the hub's OPS on
-// a migrated hub (freshHub on the test Postgres, else an in-memory PGlite), under a clock running SPEED times fast so a lease
-// passes in about a second; and the command as child processes on the file seam
-// (RISA_LAND_QUEUE_FILE). Projects, branches and machines are fictional.
+// Landing's side of the landing line (land-line.ts, land-note.ts) and its command
+// (land-queue-cli.ts main): what it hands queueing, over fake hub calls and the file seam, and the
+// command as child processes on that seam (RISA_LAND_QUEUE_FILE). Projects, branches and machines
+// are fictional.
 import { readFileSync } from "node:fs";
 import { join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { loadConfig } from "../config/config.ts";
-import { HubDown, connect, migrate } from "../store/hub-db.ts";
-import { OPS } from "../store/hub-ops.ts";
-import { LEASE_MS } from "./land-queue.ts";
+import { HubDown } from "../store/hub-db.ts";
+import { NOTE_MAX } from "../store/hub-ops.ts";
+import { QueueDown, commit, enter, lineInFile, place, queueLive } from "./land-line.ts";
+import { noteText } from "./land-note.ts";
 import { main } from "./land-queue-cli.ts";
-import { QueueDown, commit, enter, hold, leave, place, queueLive } from "./land-queue-wait.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
-import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
-import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const CLI = fileURLToPath(new URL("./land-queue-cli.ts", import.meta.url));
-const SPEED = 100;
-const LEASE_REAL = LEASE_MS / SPEED;
-const POLL = "0.05";
-const START = Date.now();
-const clock = () => new Date(START + (Date.now() - START) * SPEED).toISOString();
-const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const fakeStore = (files) => ({ read: (f) => files[f] ?? null });
 const onHub = fakeStore({ [MARKER_FILE]: markerText(["claims"]) });
 const BASE = loadConfig({ path: FIXTURE_CONFIG, env: {} }).config;
 const withStore = { ...BASE, inbox: { repo: "/nowhere/store.git" } };
 const PROJECT = "fixture";
+const quiet = () => {};
 
-/** Whether PROMISE has settled. */
-const settled = (promise) => {
-  const s = { done: false };
-  promise.then(
-    () => (s.done = true),
-    () => (s.done = true),
-  );
-  return s;
-};
+describe("the coordinator's note", () => {
+  it("cuts a note to its max, naming the branch, machine and why", () => {
+    const entry = { id: 3, project: "bakery", branch: "prd/rye", kind: "land", machine: "galley" };
+    const t = noteText({ entry, why: "expired", next: { id: 4, branch: "prd/spelt" }, max: NOTE_MAX });
+    expect(t).toMatch(/bakery's prd\/rye .*galley.*merging.*prd\/spelt/);
+    expect(noteText({ entry, why: "expired", next: null, max: 20 })).toHaveLength(20);
+  });
+});
 
-describe("the wait on a hub", () => {
-  /** @type {any} */
-  let db;
-  let calls;
-  let dropHub = async () => {};
-  let hubRoot = "";
-  const savedCap = process.env.RISA_LAND_QUEUE_CAP;
-  const env = { RISA_LAND_QUEUE_POLL: POLL, RISA_MACHINE_NAME: "galley", RISA_SESSION_NAME: "loop-1" };
-  const call = (op, args) => {
-    calls.push(op);
-    return OPS[op](db, op.startsWith("landing.") ? { ...args, now: clock() } : args);
-  };
-  const live = { project: PROJECT, env, call, config: withStore, store: onHub };
-  const quiet = () => {};
-  const entering = (branch, more = {}) => enter({ ...live, branch, machine: "galley", log: quiet, ...more });
-  const rows = async () =>
-    (await db.query("select id, branch from landing_queue order by id")).map((r) => ({
-      id: Number(r.id),
-      branch: r.branch,
-    }));
-
-  beforeAll(async () => {
-    process.env.RISA_LAND_QUEUE_CAP = "600";
-    if (process.env.RISA_TEST_PG_URL) {
-      hubRoot = tempDir("land-queue-hub-");
-      let url;
-      ({ url, drop: dropHub } = await freshHub(joinPath(hubRoot, "hub")));
-      db = await connect(url);
-    } else {
-      db = await connect("pglite:", { cache: true });
-      await migrate(db);
-    }
-  });
-  afterAll(async () => {
-    if (savedCap === undefined) delete process.env.RISA_LAND_QUEUE_CAP;
-    else process.env.RISA_LAND_QUEUE_CAP = savedCap;
-    await db?.end();
-    await dropHub();
-    if (hubRoot) removeTemp(hubRoot);
-  });
-  beforeEach(async () => {
-    calls = [];
-    await db.query("delete from landing_queue");
-    await db.query("delete from coordinator_notes");
-  });
-
-  it("answers a first enter at once and a second only after the first leaves", async () => {
-    const a = await entering("prd/rye");
-    const second = entering("prd/spelt");
-    const s = settled(second);
-    await pause(300);
-    expect(s.done).toBe(false);
-    expect(await leave({ ...live, id: a.id })).toEqual({ ok: true, left: true });
-    const b = await second;
-    expect(typeof a.id).toBe("number");
-    expect(b.id).not.toBe(a.id);
-    expect(await rows()).toEqual([{ id: b.id, branch: "prd/spelt" }]);
-  });
-
-  it("joins again when its waiting entry is dropped, and answers once head", async () => {
-    const a = await entering("prd/rye");
-    const lines = [];
-    const second = entering("prd/spelt", { log: (l) => lines.push(l) });
-    await pause(200);
-    const [, first] = await rows();
-    await db.query("delete from landing_queue where id = $1", [first.id]);
-    await pause(300);
-    const [, again] = await rows();
-    expect(again.branch).toBe("prd/spelt");
-    expect(again.id).toBeGreaterThan(first.id);
-    await leave({ ...live, id: a.id });
-    expect(await second).toEqual({ id: again.id });
-    expect(
-      lines.filter((l) => /joined fixture's landing queue at place 1 \(head: prd\/rye\)/.test(l)),
-    ).toHaveLength(2);
-    expect(lines.at(-1)).toMatch(/prd\/spelt is the head/);
-  });
-
-  it("holds while its pid lives, then leaves and ends not gone", async () => {
-    const a = await entering("prd/rye");
-    const child = runGroup("bash", ["-c", "sleep 60 >/dev/null 2>&1 & echo $!"], { hold: true, limit: 60 });
-    const pid = Number(String(child.stdout).trim());
-    expect(pid).toBeGreaterThan(0);
-    const held = hold({ ...live, id: a.id, pid });
-    const s = settled(held);
-    await pause(LEASE_REAL + 300);
-    expect(s.done).toBe(false);
-    expect(await rows()).toEqual([{ id: a.id, branch: "prd/rye" }]);
-    child.stopGroup();
-    expect(await held).toEqual({ gone: false });
-    expect(await rows()).toEqual([]);
-  });
-
-  it("keeps a held head passed by a hot entry second, and gives it back the head", async () => {
-    const a = await entering("prd/rye");
-    const heldA = hold({ ...live, id: a.id, pid: process.pid });
-    const h = await entering("hotfix/oven", { hot: true, hotBy: "user" });
-    const heldH = hold({ ...live, id: h.id, pid: process.pid });
-    expect(await place({ ...live, id: a.id })).toBe("waiting");
-    await pause(LEASE_REAL + 300);
-    expect((await OPS["landing.list"](db, { project: PROJECT, now: clock() })).map((e) => e.id)).toEqual([
-      h.id,
-      a.id,
-    ]);
-    await leave({ ...live, id: h.id });
-    expect(await heldH).toEqual({ gone: true });
-    expect(await place({ ...live, id: a.id })).toBe("head");
-    expect((await commit({ ...live, id: a.id })).ok).toBe(true);
-    await leave({ ...live, id: a.id });
-    expect(await heldA).toEqual({ gone: true });
-  });
-
-  it("ends a hold gone when its row is deleted; place then answers gone", async () => {
-    const a = await entering("prd/rye");
-    const held = hold({ ...live, id: a.id, pid: process.pid });
-    await pause(100);
-    await db.query("delete from landing_queue");
-    expect(await held).toEqual({ gone: true });
-    expect(await place({ ...live, id: a.id })).toBe("gone");
-    expect(await commit({ ...live, id: a.id })).toMatchObject({ ok: false, gone: true });
-  });
+describe("the line as landing asks for it", () => {
+  const env = { RISA_LAND_QUEUE_POLL: "0.05", RISA_MACHINE_NAME: "galley", RISA_SESSION_NAME: "loop-1" };
+  const live = { project: PROJECT, env, config: withStore, store: onHub };
 
   it("a leave the hub never answers retries, then names the entry and the command that removes it", async () => {
     let tries = 0;
@@ -346,6 +220,7 @@ describe("the wait on a hub", () => {
   });
 
   it("lists the entries in order with kind, machine and hot mark; an empty queue; no hub", async () => {
+    const call = lineInFile(joinPath(testTempDir("land-line-"), "queue.json"));
     const run = async (argv, config = withStore, store = onHub) => {
       const out = [];
       const code = await main(argv, { env, call, config, store, out: (l) => out.push(l), err: () => {} });

@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { HubDown, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../loops/store/hub-db.ts";
 import { runOp } from "../loops/store/hub-ops.ts";
-import { fileCall } from "../loops/landing/land-queue-file.ts";
+import { lineInFile } from "../loops/landing/land-line.ts";
 import { childEnv } from "../loops/test-support/test-env.mjs";
 import { freshHub } from "../loops/test-support/test-hub.ts";
 import { scaledWait } from "../loops/test-support/test-limits.mjs";
@@ -170,7 +170,7 @@ afterEach(() => {
 describe("the ship's merge-back with the queue live", () => {
   it("joins as kind ship, waits behind the head, pushes main after it leaves, and leaves the queue empty", async () => {
     const before = bare("rev-parse", "main");
-    const queue = fileCall(file);
+    const queue = lineInFile(file);
     const other = queue("landing.edit", {
       project: PROJECT,
       edit: "join",
@@ -265,7 +265,7 @@ describe("the ship's merge-back with the queue live", () => {
 
   it("rebuilds a CHANGELOG-only clash and pushes the merge under its hold, leaving the queue (RISA-2182)", async () => {
     let moved = "";
-    const rec = recorder(fileCall(file));
+    const rec = recorder(lineInFile(file));
     await ship(
       VERSION,
       depsOf(
@@ -373,7 +373,7 @@ describe("the ship's migrate before the queue", () => {
 
   it("stops before the merge-back when the hub can't be migrated, pushing nothing", async () => {
     const before = bare("rev-parse", "main");
-    const rec = recorder(fileCall(file));
+    const rec = recorder(lineInFile(file));
     const err = await ship(VERSION, depsOf({ env: envOf({ hub: DEAD }), call: rec.call })).catch((e) => e);
     expect(err.message).toContain(`could not be migrated to the landing queue's schema ${QUEUE_MIGRATION}`);
     expect(err.message).toContain(`run risa ship ${VERSION} again`);
