@@ -84,6 +84,9 @@ const ADD = (/** @type {string} */ title, by = "agent") => [
   `Hotfix hotfix-x opened by ${by}`,
   "--anyway",
 ];
+/** The same item filed with no topic, where the project has no fixes-urgent row (RISA-3127). */
+const ADD_BARE = (/** @type {string} */ title, by = "agent") =>
+  ADD(title, by).filter((a) => a !== "--prd" && a !== "fixes-urgent");
 /** The item taken, by BY. */
 const SET = (by = "agent") => ["set", ID, "status=in-progress", "--note", `Hotfix hotfix-x opened by ${by}`];
 const KINDS = { kind: "hotfix", topic: "x" };
@@ -289,11 +292,25 @@ const CASES = [
     env: { STUB_LIST: "two" },
   },
   {
+    name: "--open in a project with no fixes-urgent row: the item has no topic, and the session opens",
+    want: {
+      code: 0,
+      launch: [HEADLESS],
+      prompt: P("SAM-90: Fix it"),
+      made: true,
+      backlog: [ADD("Fix it", "coordinator"), ADD_BARE("Fix it", "coordinator")],
+      sessions: FILED("coordinator"),
+    },
+    args: ["hotfix", "x", "--by", "coordinator", "--open", "Fix it"],
+    env: { STUB_ADD: "no-row" },
+  },
+  {
     name: "the urgent item's filing fails",
     want: {
       code: 1,
+      names: ["--item"],
       made: true,
-      backlog: [ADD("Fix it")],
+      backlog: [ADD("Fix it"), ADD_BARE("Fix it")],
       sessions: { "hotfix-x": { ...KINDS, by: "agent" } },
     },
     args: ["hotfix", "x", "--by", "agent", "Fix it"],
