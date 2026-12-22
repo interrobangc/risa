@@ -47,7 +47,7 @@ describe("moduleFiles", () => {
       ".gitignore": "loops/ignored.mjs\n",
       "loops/a.mjs": "",
       "loops/b.sh": "",
-      "loops/prompts/p.sh": "",
+      "loops/words/p.sh": "",
       "loops/a.test.mjs": "",
       "loops/fixture-project/f.mjs": "",
       "loops/docs/d.sh": "",
@@ -58,7 +58,7 @@ describe("moduleFiles", () => {
     git(repo, "add", "-A");
     write(repo, { "loops/new.mjs": "" });
     unlinkSync(join(repo, "loops/gone.mjs"));
-    expect(moduleFiles(repo)).toEqual(["loops/a.mjs", "loops/b.sh", "loops/new.mjs", "loops/prompts/p.sh"]);
+    expect(moduleFiles(repo)).toEqual(["loops/a.mjs", "loops/b.sh", "loops/new.mjs", "loops/words/p.sh"]);
   });
 });
 

@@ -129,12 +129,12 @@ describe("landedTopics, the dispatcher's guard", () => {
 
   // RISA-3559: the words of a prompt are work, landed or not; a doc beside them isn't.
   it("reads a prompt's Markdown as code, past the landing and in it", () => {
-    const words = { "loops/prompts/tidy.md": "Tidy.\n" };
+    const words = { "loops/roles/words/tidy.md": "Tidy.\n" };
     const noTable = { "plans/worded-plan.md": "# Plan\n\n## Status\n\nAll in.\n" };
     const worded = landed("worded", { ...words, ...noTable });
     onBranch("prd/worded", { "docs/worded.md": "# Worded\n" });
     expect(landedTopics(repo, ["worded"], "dev")).toEqual({ worded: { sha: worded } });
-    onBranch("prd/worded", { "loops/prompts/tidy.md": "Tidy up.\n" }, "fix: words");
+    onBranch("prd/worded", { "loops/roles/words/tidy.md": "Tidy up.\n" }, "fix: words");
     expect(tailOf(repo, "prd/worded", "dev", "worded").kind).toBe("code");
     expect(landedTopics(repo, ["worded"], "dev")).toEqual({});
   });

@@ -32,7 +32,7 @@ export {
   sessionPersona,
   shortLabel,
 } from "./persona.ts";
-export { roleOfPrompt } from "./opening.ts";
+export { roleOfPrompt, sliceOfPrompt } from "./opening.ts";
 export { prompt } from "./prompt.ts";
 export { GUIDE_TASKS } from "./kinds/backlog.ts";
 export type { AgentName, Limits, Occasion, RoleFacts, RoleGets, WantedModels } from "./describe.ts";

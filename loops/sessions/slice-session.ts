@@ -104,7 +104,7 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { describe } from "../roles/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
-import { sliceFields } from "../prompts/slice-fields.ts";
+import { sliceFields } from "../build/slice-fields.ts";
 import { isHeadless } from "./headless.ts";
 import { sliceAccount } from "../config/account.ts";
 import { accountKey } from "../config/host.ts";
@@ -230,8 +230,8 @@ export const withWaits = (line: string, waited: string | undefined) =>
   waited?.trim() ? `${line} (after waiting ${waited.trim()})` : line;
 
 /** The main checkout: RISA_MAIN, else the repo's first worktree from CWD. */
-function mainCheckout(cwd = process.cwd()) {
-  if (process.env.RISA_MAIN) return process.env.RISA_MAIN;
+function mainCheckout(env: NodeJS.ProcessEnv, cwd = process.cwd()) {
+  if (env.RISA_MAIN) return env.RISA_MAIN;
   const r = spawnSync("git", ["-C", cwd, "worktree", "list", "--porcelain"], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
@@ -247,11 +247,11 @@ class Failure extends Error {}
 class Held extends Error {}
 
 /** The facts every verb uses. */
-function where(topic: string, n: string) {
+function where(topic: string, n: string, env: NodeJS.ProcessEnv = process.env) {
   if (!/^[a-z0-9][a-z0-9-]*$/.test(topic ?? "")) throw new Failure(`topic "${topic ?? ""}": not a topic`);
   if (!/^[0-9]+$/.test(n ?? "")) throw new Failure(`slice number "${n ?? ""}": digits`);
-  const main = mainCheckout();
-  const sessions = process.env.RISA_SESSIONS_DIR || join(main, ".loops", ".sessions");
+  const main = mainCheckout(env);
+  const sessions = env.RISA_SESSIONS_DIR || join(main, ".loops", ".sessions");
   return { main, sessions, worktree: join(main, ".loops", `${topic}-${n}`), name: recordName(topic, n) };
 }
 
@@ -259,6 +259,17 @@ function where(topic: string, n: string) {
 function liveHeadless(sessions: string, name: string) {
   const record = readRecord(sessions, name) as Record<string, any> | null;
   return !!record && isHeadless(record) && recordLive(record);
+}
+
+/** Whether slice N of TOPIC runs now as a session of its own; a topic or a number that is none never does. */
+export function sliceRunsAlone(topic: string, n: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  try {
+    const { sessions, name } = where(topic, n, env);
+    return liveHeadless(sessions, name);
+  } catch (e) {
+    if (e instanceof Failure) return false;
+    throw e;
+  }
 }
 
 /** The last line of OUT that says something, without a `headless: ` or `session.sh: ` lead. */

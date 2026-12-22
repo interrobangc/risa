@@ -11,7 +11,7 @@ The page accepted by rewrite-review on 2026-12-22 under the user's delegation (R
 - **A role's or a skill's doc,** whole or one section, with a project's additions, and the check of a project's own role docs.
 - **Persona and label,** given the names already worn.
 - **The preferences doc,** by its home: its text, and its copy pulled, saved and shown.
-- **Which role a prompt's text belongs to.**
+- **Which role a prompt's text belongs to,** and which slice of a topic.
 - **The command,** the same answers for shell callers.
 
 The words `risa doc <role> [section]` and `--extras`, the skill names `risa:*` and the section headings a project merges into are part of the door. It reads these keys of a config handed to it: `roles.<role>` (`additions`, `replacement`, `context`, `session.keep`) and `builder.default`.
@@ -79,15 +79,13 @@ Kept as they are, each answer in the table under the occasion that tells them ap
 - `role.ts`: the same as a process, for shell callers: every fact by argument, or a session's name.
 - `prefs-home.ts`, `prefs-copy.ts`: where the preferences doc lives, and its copy in a worktree.
 - `persona.ts`: the flavor packs, who a session is given the names already worn, its label, and its line, whose words are `persona.md`.
-- `prompt.ts`: a kind's prompt from its facts, for the standing roles (backlog and its guide, inbox, recovery, tidy, tender, coordinator, researcher, task, hotfix).
+- `prompt.ts`: a kind's prompt from its facts: the standing roles' (backlog and its guide, inbox, recovery, tidy, tender, coordinator, researcher, task, hotfix) and the topic roles' (planner, orchestrator, builder, slice).
 - `compose.ts`: how a prompt is put together: its values, the sections it chose, and the rules several share.
 - `kinds/`: each kind's facts and the sections they turn on.
 - `words/`: each kind's words, and `shared.md`, the rules several print.
-- `opening.ts`: which role a prompt's text belongs to, by how that role's own words open.
+- `opening.ts`: which role a prompt's text belongs to, by how that role's own words open, and which slice's agent it was given to.
 
 `seal.json` names the files run by path, `doc.ts` and `role.ts`, as `entries`.
-
-The topic roles' prompts come next (RISA-4803); until then they are in `loops/prompts/`, where `opening.ts` reads the builder's and the orchestrator's, and their scripts read `words/shared.md`.
 
 **Names still written out elsewhere, on purpose:** a line that shows a person a command or makes a name from a topic it already holds (`prd-<topic>`); `rm.sh` and `rotate.sh`, shell that would pay a process start for one prefix; and `session.sh`'s hotfix conversation id and orchestrator's builder field, which are what a session's record holds, not what a role gets. A step a session or a job takes by its kind stays with that step: what `bye` checks, what a request needs, which folders a planner's job may write.
 

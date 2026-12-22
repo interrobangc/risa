@@ -65,6 +65,9 @@ export function newShEnv(root: string, extra: Env = {}): Env {
   };
 }
 
+/** A prompt.sh that has none. */
+const NO_PROMPT = '#!/usr/bin/env bash\necho "prompt: none in this fixture" >&2\nexit 1\n';
+
 /**
  * A repo at DIR on dev with the stub hook config (CONFIG edits its JSON), with TOOL loops/'s
  * modules and backlog/ too, and FILES (path to text), committed; then untracked db/.env and
@@ -94,6 +97,8 @@ export function makeRepo(
     for (const f of readdirSync(LOOPS).filter(loopsCopyFilter))
       copyFileSync(join(LOOPS, f), join(dir, "loops", f));
     copyLoopsFolders(join(dir, "loops"));
+    // No slice's prompt builds here, so a start makes its worktree and opens no session; buildablePrompt lets one.
+    writeFileSync(join(dir, "loops/prompt.sh"), NO_PROMPT);
     // The backlog command, for the registry commands/new.sh slice reads (lib.sh's backlog_run).
     copyBacklog(dir);
   }

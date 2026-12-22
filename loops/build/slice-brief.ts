@@ -1,6 +1,5 @@
-#!/usr/bin/env node
 // What a slice agent reads of its plan and PRD, embedded in its prompt
-// (prompts/slice.md) so it never reads the whole files (B-595):
+// (roles/words/slice.md) so it never reads the whole files (B-595):
 //
 //   - the intro of the wave the slice sits under (a "Wave N" heading above it);
 //   - the plan's _Architectural decisions_, which every slice follows, and any
@@ -18,24 +17,14 @@
 //
 // A plan with no PRD (a fixes topic) gets only the plan's parts.
 //
-//   node slice-brief.ts <n> <topic> [--prd <file>]   (the plan on stdin)
-//     prints the blocks, or nothing (exit 1) when the plan has no such slice
-//   node slice-brief.ts <n> <topic> --commit            (the plan on stdin)
-//     [--brief-out <file> [--prd <file>]] also writes the blocks above to <file> (nothing
-//     for a slice the plan lacks), so slice.sh starts node once for both (RISA-3619)
-//     [--topic-items <json> | --topic-items-error <cause>]  prints what the prompt's
-//     commit-subject line ends with: the slice's backlog ids (the plan's _Status_
-//     "Commit ids per slice", else its heading, its first Item line ("Item: RISA-12."),
-//     its Build label or User stories line, else its _Status_ table row's Item, else
-//     the topic's open items whose notes name the slice, else its one open item, else,
-//     with none open, its one item not dropped (a finished one), from `backlog list
-//     --prd <topic> --json --notes`), else, of several open, the one whose title its
-//     heading or Build shares the most words with, said as the brief's choice; never
-//     an id the slice's text merely mentions; a backlog read that failed, or a topic
-//     with no item to take, is said, never guessed past (RISA-2002, RISA-2394,
-//     RISA-2644, RISA-3256, RISA-2090, RISA-3397, RISA-3447)
-import { readFileSync, writeFileSync } from "node:fs";
-import { isMain } from "../shared/is-main.mjs";
+// How its commit subjects end goes with it: the slice's backlog ids (the plan's _Status_ "Commit ids
+// per slice", else its heading, its first Item line ("Item: RISA-12."), its Build label or User stories
+// line, else its _Status_ table row's Item, else the topic's open items whose notes name the slice, else
+// its one open item, else, with none open, its one item not dropped (a finished one)), else, of several
+// open, the one whose title its heading or Build shares the most words with, said as the brief's choice;
+// never an id the slice's text merely mentions; a backlog read that failed, or a topic with no item to
+// take, is said, never guessed past (RISA-2002, RISA-2394, RISA-2644, RISA-3256, RISA-2090, RISA-3397,
+// RISA-3447).
 import { backlogIds } from "../config/config.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 
@@ -465,7 +454,7 @@ export function commitTail(
   sectionText = "",
 ) {
   const tail = (on: string, values: Record<string, string> = {}) =>
-    fragmentText("commit-tail", wordsAt(new URL("./commit-tail.md", import.meta.url)), {
+    fragmentText("commit-tail", wordsAt(new URL("./words.md", import.meta.url)), {
       values: new Map(Object.entries({ n: String(n), ...values })),
       on: new Set([on]),
     });
@@ -626,17 +615,19 @@ export function citedParts(prdText: string, cites: ReturnType<typeof citations>)
     .map(({ label, text }) => ({ label, text: squeezeTables(text) }));
 }
 
-/** The blocks slice.sh embeds, or null when the plan has no such slice. */
+/** The blocks a slice's prompt embeds, or null when the plan has no such slice. */
 export function sliceBrief({
   planText,
   prdText,
   n,
   topic,
+  ids,
 }: {
   planText: string;
   prdText: string;
   n: number | string;
   topic: string;
+  ids?: Ids;
 }) {
   const s = sliceSection(planText, n);
   if (!s) return null;
@@ -649,84 +640,44 @@ export function sliceBrief({
   add(`${plan}: slice ${n}'s section`, s.text);
   if (prdText) {
     // The section's citations, plus the names the architecture cites for every slice.
-    const cites = citations(s.text);
-    for (const name of citations(s.architecture ?? "").names) cites.names.add(name);
+    const cites = citations(s.text, ids);
+    for (const name of citations(s.architecture ?? "", ids).names) cites.names.add(name);
     for (const p of citedParts(prdText, cites)) add(`plans/${topic}-prd.md: ${p.label}`, p.text);
   }
   out.push("----- end");
   return `${out.join("\n\n")}\n`;
 }
 
-function main(argv: string[]) {
-  const args = [...argv];
-  let prd: string | null = null;
-  const pi = args.indexOf("--prd");
-  if (pi >= 0) {
-    prd = args[pi + 1];
-    args.splice(pi, 2);
-  }
-  const ci = args.indexOf("--commit");
-  if (ci >= 0) args.splice(ci, 1);
-  let briefOut = "";
-  const bi = args.indexOf("--brief-out");
-  if (bi >= 0) {
-    briefOut = args[bi + 1] ?? "";
-    args.splice(bi, 2);
-  }
-  let topicJson = "";
-  const ti = args.indexOf("--topic-items");
-  if (ti >= 0) {
-    topicJson = args[ti + 1] ?? "";
-    args.splice(ti, 2);
-  }
-  let failed = "";
-  const fi = args.indexOf("--topic-items-error");
-  if (fi >= 0) {
-    failed = args[fi + 1] || "backlog list failed";
-    args.splice(fi, 2);
-  }
-  const [n, topic] = args;
-  if (!n || !/^\d+$/.test(n) || !topic) {
-    process.stderr.write(
-      "usage: slice-brief.ts <n> <topic> [--prd <file> | --commit [--brief-out <file>] [--topic-items <json> | --topic-items-error <cause>]]  (the plan on stdin)\n",
-    );
-    return 2;
-  }
-  const planText = readFileSync(0, "utf8");
-  const briefOf = () => {
-    let prdText = "";
-    if (prd) {
-      try {
-        prdText = readFileSync(prd, "utf8");
-      } catch {
-        prdText = "";
-      }
-    }
-    return sliceBrief({ planText, prdText, n, topic });
-  };
-  if (ci >= 0) {
-    // A brief that fails costs only itself, never the commit tail: the agent reads the files.
-    if (briefOut) {
-      try {
-        writeFileSync(briefOut, briefOf() ?? "");
-      } catch {
-        // fallback: the file stays empty and the agent reads the plan and PRD itself
-      }
-    }
-    const topic = topicRows(topicJson, (cause) => {
-      process.stderr.write(`slice-brief: no backlog items for the commit tail: ${cause}\n`);
-      failed ||= `the list ${cause}`;
-    });
-    const ids = topic.map((t) => t.id);
-    const items = commitItems(planText, n, undefined, ids, notedItems(topicJson, n), topicAll(topicJson));
-    const section = sliceSection(planText, n)?.text ?? "";
-    process.stdout.write(`${commitTail(n, items, topic, failed, section)}\n`);
-    return 0;
-  }
-  const brief = briefOf();
-  if (!brief) return 1;
-  process.stdout.write(brief);
-  return 0;
-}
+/** The topic's items as `backlog list --prd <topic> --json --notes` prints them, or why they can't be read. */
+export type ListedItems = { json: string } | { failed: string };
 
-if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+/**
+ * What slice N's prompt carries of its plan and PRD: its brief, null when the plan has no such slice,
+ * and how its commit subjects end. IDS: those of the project whose plan it is (RISA-3202). Items that
+ * can't be read, or whose text isn't a list, are said in the ending, and by WARN.
+ */
+export function briefAndTail(
+  { planText, prdText, n, topic }: { planText: string; prdText: string; n: number; topic: string },
+  items: ListedItems,
+  ids: Ids,
+  warn: (line: string) => void = () => {},
+): { brief: string | null; commitTail: string } {
+  const json = "json" in items ? items.json : "";
+  let failed = "failed" in items ? items.failed : "";
+  const open = topicRows(json, (cause) => {
+    warn(`no backlog items for the commit tail: ${cause}`);
+    failed ||= `the list ${cause}`;
+  });
+  const mine = commitItems(
+    planText,
+    n,
+    ids,
+    open.map((t) => t.id),
+    notedItems(json, n),
+    topicAll(json),
+  );
+  return {
+    brief: sliceBrief({ planText, prdText, n, topic, ids }),
+    commitTail: commitTail(n, mine, open, failed, sliceSection(planText, n)?.text ?? ""),
+  };
+}

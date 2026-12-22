@@ -33,12 +33,6 @@
 //
 // CLI: node slice-redo.ts model <main> <topic> <n>   prints slice N's rerun model
 //     (redoModel), or nothing (commands/new.sh's model line takes it first).
-//   node slice-redo.ts brief <main> <topic> <n>   prints slice N's code-blocker rerun
-//     brief file (redoBriefPath) when one is recorded, or nothing (prompts/slice.md
-//     names it as the first read, RISA-3100).
-//   node slice-redo.ts state <main> <topic> <n>   both in one start (prompts/slice.sh,
-//     RISA-3619): a `brief=<file or nothing>` line, then `model=<model or nothing>`; the
-//     brief line comes first, so an unreadable log still names the brief.
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
@@ -180,16 +174,9 @@ export async function codeBlockerBrief(
 
 if (isMain(import.meta.url)) {
   const [cmd, main, topic, n] = process.argv.slice(2);
-  if ((cmd !== "model" && cmd !== "brief" && cmd !== "state") || !main || !topic || !n) {
-    console.error("usage: slice-redo.ts model|brief|state <main> <topic> <n>");
+  if (cmd !== "model" || !main || !topic || !n) {
+    console.error("usage: slice-redo.ts model <main> <topic> <n>");
     process.exitCode = 1;
-  } else if (cmd === "brief") {
-    const file = redoBriefPath(main, topic, n);
-    if (existsSync(file)) console.log(file);
-  } else if (cmd === "state") {
-    const file = redoBriefPath(main, topic, n);
-    console.log(`brief=${existsSync(file) ? file : ""}`);
-    console.log(`model=${redoModel(main, topic, n) ?? ""}`);
   } else {
     const model = redoModel(main, topic, n);
     if (model) console.log(model);

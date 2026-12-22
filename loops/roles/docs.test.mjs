@@ -492,7 +492,7 @@ describe("the slice rules doc, append-only (RISA-2117)", () => {
 
 describe("the coordinator doc (RISA-2111)", () => {
   const RISA = fileURLToPath(new URL("../..", import.meta.url));
-  const WORDS = ["../prompts", "./words"].map((d) => fileURLToPath(new URL(d, import.meta.url)));
+  const WORDS = fileURLToPath(new URL("./words", import.meta.url));
   const names = { tool: { prd: "risa", backlog: "risa backlog" } };
 
   it("prints with every placeholder filled, and a project's additions merge into it", () => {
@@ -511,9 +511,7 @@ describe("the coordinator doc (RISA-2111)", () => {
 
   it("every role with a prompt that Risa's config or knownRoles names has a generic doc", () => {
     const { config } = loadConfig({ path: join(RISA, "risa.json") });
-    const prompted = knownRoles(config).filter((role) =>
-      WORDS.some((dir) => existsSync(join(dir, `${role}.md`))),
-    );
+    const prompted = knownRoles(config).filter((role) => existsSync(join(WORDS, `${role}.md`)));
     expect(prompted).toContain("coordinator");
     expect(prompted.filter((role) => !existsSync(join(GENERIC_DIR, `${role}.md`)))).toEqual([]);
   });

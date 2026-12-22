@@ -3,10 +3,10 @@
 // first value filled in.
 import { wordsAt } from "../shared/prompt-text.ts";
 
-/** The roles told apart, each by its prompt's words (loops/prompts/ until they move here). */
+/** The roles told apart, each by its prompt's words. */
 const PROMPTS = {
-  builder: new URL("../prompts/builder.md", import.meta.url),
-  orchestrator: new URL("../prompts/orchestrator.md", import.meta.url),
+  builder: new URL("./words/builder.md", import.meta.url),
+  orchestrator: new URL("./words/orchestrator.md", import.meta.url),
 };
 export type OpeningRole = keyof typeof PROMPTS;
 
@@ -29,4 +29,27 @@ export function roleOfPrompt(text: string | undefined): OpeningRole | null {
   const lines = (text ?? "").split("\n");
   const roles = Object.keys(PROMPTS) as OpeningRole[];
   return roles.find((role) => lines.some((l) => l.startsWith(openingOf(role)))) ?? null;
+}
+
+/** TEXT for a RegExp. */
+const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * The number of the slice of TOPIC that TEXT is the prompt of, or null: by how a slice's prompt opens
+ * (`You are the agent for slice <n> of the "<topic>" PRD`), one written by hand to it included, or by
+ * the command that prints it. BY WORKTREE: also by the worktree it names, which a helper's or a
+ * reviewer's brief names too (RISA-1484).
+ */
+export function sliceOfPrompt(text: string, topic: string, byWorktree = false): number | null {
+  const t = escaped(topic);
+  const says = [
+    new RegExp(`agent for slice (\\d+) of the "?${t}"? PRD`),
+    ...(byWorktree ? [new RegExp(`[Ww]orktree(?: is|:)? \\S*/\\.loops/${t}-(\\d+)\\b`)] : []),
+    new RegExp(`\\bprompt slice ${t} (\\d+)\\b`),
+  ];
+  for (const re of says) {
+    const m = re.exec(text);
+    if (m) return Number(m[1]);
+  }
+  return null;
 }

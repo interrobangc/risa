@@ -3,7 +3,7 @@
 // repo-relative path, or a folder ending in `/` (backlog/, ci/, release/, types/) mapped whole.
 // A module in a context's own folder, `loops/<name>/`, needs no entry: only a module
 // outside one, or an exception another context lists exactly, is listed (RISA-2881).
-// Every loops/ module (a non-test .mjs, .ts or .sh, loops/prompts/ included, fixture
+// Every loops/ module (a non-test .mjs, .ts or .sh, a folder's own included, fixture
 // folders, role docs and declaration files not) sits in exactly one context; a test
 // file follows the module it is named after and is never mapped.
 //
@@ -94,7 +94,7 @@ export const isCodeModule = (path: string) =>
 
 /**
  * The module files of the checkout at ROOT, repo-relative and sorted: non-test .mjs,
- * .ts and .sh files under loops/ (loops/prompts/ too), not a declaration file, the
+ * .ts and .sh files under loops/ (its folders too), not a declaration file, the
  * role docs or a fixture folder; tracked, or new and not ignored; a tracked file deleted from the working
  * tree is not one.
  */
@@ -255,7 +255,7 @@ export const CONTEXTS = [
   "dispatch",
   "fleet",
   "landing",
-  "prompts",
+  "roles",
   "sessions",
   "shared",
   "store",
@@ -274,7 +274,7 @@ export const WORDS: Record<string, string> = {
   fleet: "fleet",
   hub: "store",
   land: "landing",
-  prompt: "prompts",
+  prompt: "roles",
   session: "sessions",
   sessions: "sessions",
   test: "test-support",

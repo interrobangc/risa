@@ -11,6 +11,11 @@
       "modules": ["backlog/"]
     },
     {
+      "name": "build",
+      "purpose": "Building a topic from its plan: the prompts of the sessions that carry it and of a slice's agent, a slice's fields and brief, and the slot it waits for (loops/build/PAGE.md).",
+      "modules": []
+    },
+    {
       "name": "checks",
       "purpose": "What a hand-off and landing check runs: the check plan and runner, its digests and budgets, leases, format and doc checks, the tooling tests and CI's parts.",
       "modules": [
@@ -47,7 +52,7 @@
     {
       "name": "commands",
       "purpose": "The risa front door and its worktree commands: new, rm, ls, stacks, status, recovery and cleanup.",
-      "modules": ["loops/commands/launch.ts"]
+      "modules": ["loops/prompt.sh", "loops/commands/launch.ts"]
     },
     {
       "name": "config",
@@ -83,11 +88,6 @@
       "name": "planning",
       "purpose": "A topic's plan: where it lives, its copy in a worktree, the two kept in step, and the trim of its _Status_ (loops/planning/PAGE.md).",
       "modules": []
-    },
-    {
-      "name": "prompts",
-      "purpose": "What a topic's session reads first: the prompt scripts, and a slice's brief and fields. It empties into roles and build (RISA-4803).",
-      "modules": ["loops/prompt.sh"]
     },
     {
       "name": "providers",

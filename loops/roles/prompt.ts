@@ -10,18 +10,26 @@ import { hotfix } from "./kinds/hotfix.ts";
 import type { HotfixFacts } from "./kinds/hotfix.ts";
 import { inbox } from "./kinds/inbox.ts";
 import type { InboxFacts } from "./kinds/inbox.ts";
+import { slice } from "./kinds/slice.ts";
+import type { SliceFacts } from "./kinds/slice.ts";
 import { coordinator, recover, researcher, task, tender, tidy } from "./kinds/standing.ts";
 import type { CoordinatorFacts, ResearcherFacts, TaskFacts } from "./kinds/standing.ts";
+import { builder, orchestrator, plan } from "./kinds/topic.ts";
+import type { BuilderFacts, OrchestratorFacts, PlanFacts } from "./kinds/topic.ts";
 
 /** Each kind's facts. */
 export type PromptFacts = {
   backlog: BacklogFacts;
   "backlog-guide": GuideFacts;
+  builder: BuilderFacts;
   coordinator: CoordinatorFacts;
   hotfix: HotfixFacts;
   inbox: InboxFacts;
+  orchestrator: OrchestratorFacts;
+  plan: PlanFacts;
   recover: CommonFacts;
   researcher: ResearcherFacts;
+  slice: SliceFacts;
   task: TaskFacts;
   tender: CommonFacts;
   tidy: CommonFacts;
@@ -31,11 +39,15 @@ export type PromptKind = keyof PromptFacts;
 const KINDS: { [K in PromptKind]: (c: Composer, facts: PromptFacts[K]) => Prompt } = {
   backlog,
   "backlog-guide": backlogGuide,
+  builder,
   coordinator,
   hotfix,
   inbox,
+  orchestrator,
+  plan,
   recover,
   researcher,
+  slice,
   task,
   tender,
   tidy,

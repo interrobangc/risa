@@ -1,16 +1,7 @@
 // The lander's start and the flag (fix-lander slice 7): `lander.ts start`'s refusals and its
 // writes in order, the registry's `lander` flag, and session.sh clearing the mark. All
 // fictional: a bakery project, topic `crust`, machines oven-a and oven-b.
-import {
-  chmodSync,
-  cpSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import * as reg from "../../backlog/registry.ts";
@@ -392,7 +383,6 @@ describe("session.sh and the mark", () => {
       }
       mkdirSync(join(tool, "loops"));
       copyLoops(tool, SESSION_SH);
-      cpSync(join(HERE, "..", "prompts"), join(tool, "loops/prompts"), { recursive: true });
       const stub = join(root, "claude-stub");
       writeFileSync(stub, "#!/usr/bin/env bash\nexit 0\n");
       chmodSync(stub, 0o755);

@@ -109,8 +109,8 @@ import {
   sliceFields,
   sliceRows,
   sliceSections,
-} from "./prompts/slice-fields.ts";
-import type { UnitKind } from "./prompts/slice-fields.ts";
+} from "./build/slice-fields.ts";
+import type { UnitKind } from "./build/slice-fields.ts";
 import { isMain } from "./shared/is-main.mjs";
 import {
   ROUTES_TS,
@@ -596,7 +596,7 @@ export const isDocsFile = (file: string) => isMarkdownDoc(file) || file === CONT
  * The whole-repo tree scanners (`always`) run on every non-empty diff whatever it touches
  * (RISA-3592): cheap, and a static rule the diff can break from anywhere. Their `reads`
  * stays for guardCrossings and landing/dev-brought.ts. The prompt and doc tests stay
- * picked by `reads` (not static rules; prompt.test.mjs takes over a minute). The module
+ * picked by `reads` (not static rules, and slow). The module
  * walk (ts-modules) and the rule checks are `rules:check`'s now, not guards.
  */
 export const GUARD_TESTS: GuardTest[] = [
@@ -625,28 +625,24 @@ export const GUARD_TESTS: GuardTest[] = [
   // Each generic doc's pinned last heading, and the section references in the docs and prompts.
   {
     test: "loops/roles/doc-sections.test.mjs",
-    reads: /^(loops\/docs\/[^/]+\.md|(docs|loops\/prompts|loops\/roles\/words)\/[^/]+\.(md|sh))$/,
+    reads: /^(loops\/docs\/[^/]+\.md|(docs|loops\/roles\/words)\/[^/]+\.md)$/,
   },
   // The generic docs' command placeholders.
   { test: "loops/roles/docs.test.mjs", reads: /^loops\/docs\/[^/]+\.md$/ },
   // The generic docs' byte budgets.
   { test: "loops/exports.test.mjs", reads: /^loops\/docs\/[^/]+\.md$/ },
-  // The prompts' text, size limits and guide size: prompt.sh sources prompts/*.sh, which
-  // no import or script name reaches (RISA-1404), and they print prompts/*.md (RISA-2659);
-  // prompt.test.mjs reads planner.md's headings too.
-  {
-    test: "loops/prompt.test.mjs",
-    reads: /^loops\/((prompts|roles\/words)\/[^/]+\.(md|sh)|prompt\.sh|docs\/planner\.md)$/,
-  },
-  // The standing prompts, composed from their words: no import names a Markdown file.
+  // The planner's words cite the handbook's headings, which its test reads.
+  { test: "loops/build/topic-prompt.test.mjs", reads: /^loops\/(roles\/words\/[^/]+|docs\/planner)\.md$/ },
+  { test: "loops/build/slice-prompt.test.mjs", reads: /^loops\/roles\/words\/[^/]+\.md$/ },
+  // The prompts, composed from their words: no import names a Markdown file.
   { test: "loops/roles/prompt.test.mjs", reads: /^loops\/roles\/(words\/[^/]+|persona)\.md$/ },
-  { test: "loops/commands/prompt-front.test.mjs", reads: /^loops\/roles\/words\/[^/]+\.md$/ },
-  // The marks in each prompt's words, and their names against the scripts that switch them (RISA-2659).
-  { test: "loops/shared/prompt-text.test.mjs", reads: /^loops\/(prompts|roles\/words)\/[^/]+\.(md|sh)$/ },
+  { test: "loops/commands/prompt-front.test.mjs", reads: /^loops\/(roles\/words\/[^/]+\.md|prompt\.sh)$/ },
+  // The marks in each prompt's words, and their names against the modules that switch them (RISA-2659).
+  { test: "loops/shared/prompt-text.test.mjs", reads: /^loops\/roles\/words\/[^/]+\.md$/ },
   // The sentences two prompts share (it reads the docs too, whose changes leave it to CI).
   {
-    test: "loops/prompts/duplicate-rules.test.mjs",
-    reads: /^loops\/(prompts|roles\/words)\/[^/]+\.(md|sh)$/,
+    test: "loops/checks/duplicate-rules.test.mjs",
+    reads: /^loops\/roles\/words\/[^/]+\.md$/,
   },
   // silent-catches.json names only files that exist, sorted: a move or rename of a module it
   // can name (loops/ or backlog/, .mjs or .ts, not a test) leaves a key stale or out of order (RISA-2131).

@@ -51,7 +51,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { adapterFor, hookInput } from "../providers/door.ts";
 import type { AgentRun } from "../providers/door.ts";
 import { readRecord } from "./sessions.ts";
-import { readName, topicOfName } from "../roles/door.ts";
+import { readName, sliceOfPrompt, topicOfName } from "../roles/door.ts";
 
 /** How many non-blank lines isFinal reads for the hand-off line (RISA-2464). */
 const HEADER_LINES = 5;
@@ -157,23 +157,13 @@ export function ownSlice(run: AgentRun, topic: string) {
   return promptSlice(run, topic, false);
 }
 
-/** TOPIC escaped for a RegExp. Pure. */
-const escaped = (topic: string) => topic.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-/** subagentSlice (WORKTREE) or ownSlice (not). Pure. */
+/** subagentSlice (WORKTREE) or ownSlice (not): agent roles tells whose prompt a text is. Pure. */
 function promptSlice({ prompt, briefs }: AgentRun, topic: string, worktree: boolean) {
   if (!prompt || !topic) return null;
-  const t = escaped(topic);
-  const res = [
-    new RegExp(`agent for slice (\\d+) of the "?${t}"? PRD`),
-    ...(worktree ? [new RegExp(`[Ww]orktree(?: is|:)? \\S*/\\.loops/${t}-(\\d+)\\b`)] : []),
-    new RegExp(`\\bprompt slice ${t} (\\d+)\\b`),
-  ];
-  for (const said of [prompt, ...briefs])
-    for (const re of res) {
-      const m = re.exec(said);
-      if (m) return Number(m[1]);
-    }
+  for (const said of [prompt, ...briefs]) {
+    const n = sliceOfPrompt(said, topic, worktree);
+    if (n !== null) return n;
+  }
   return null;
 }
 
@@ -232,10 +222,13 @@ export function runSubagentHandoff(
   if (!report) return null;
   // RISA-3186: a hand-written prompt the regexes miss still names the topic; its report's
   // own hand-off line names the slice.
-  const t = escaped(topic);
-  const n =
-    subagentSlice(run, topic) ??
-    (new RegExp(`\\.loops/${t}-\\d|"${t}" PRD`).test(run.prompt) ? handoffSlice(report.text) : null);
+  const names =
+    run.prompt.includes(`"${topic}" PRD`) ||
+    run.prompt
+      .split(`.loops/${topic}-`)
+      .slice(1)
+      .some((after) => /^\d/.test(after));
+  const n = subagentSlice(run, topic) ?? (names ? handoffSlice(report.text) : null);
   if (n === null) return null;
   const mainDir = dirname(dirname(sessions));
   const tree = join(mainDir, ".loops", `${topic}-${n}`);

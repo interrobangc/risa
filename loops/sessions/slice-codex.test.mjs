@@ -34,7 +34,7 @@ const SLICE_ROOTS = [
   "sessions/slice-handoff.ts",
   "sessions/slice-context.ts",
   "sessions/agent-cli.ts",
-  "prompts/slice-fields.ts",
+  "build/slice-fields.ts",
   "store/brief-home.ts",
 ].map((f) => `loops/${f}`);
 // Codex's thread id for its first run, then for the restarted one (fictional).
