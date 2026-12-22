@@ -1,23 +1,18 @@
-// codex-driver.ts against the fake app-server (loops/test-support/fake-codex-app-server.ts) as `codex` on PATH.
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+// driver.ts against the fake app-server (loops/test-support/fake-codex-app-server.ts) as `codex` on PATH.
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { scaledWait } from "../test-support/test-limits.mjs";
-import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
-import { createMessage, listMessages, sessionMailbox } from "../asks/messages.ts";
-import { MAIL_RETRY_MAX_MS, driverRequest, mailRetryMs, recordGate, sandboxDenial } from "./codex-driver.ts";
-import {
-  SOCKET_PATH_MAX,
-  codexDraftFile,
-  codexFileOf,
-  codexTurnsFile,
-  readDriverState,
-} from "./codex-driver-files.ts";
-import { codexFiles } from "../providers/adapters/codex.ts";
+import { scaledWait } from "../../test-support/test-limits.mjs";
+import { spawnGroup, testTempDir } from "../../test-support/test-temp.mjs";
+import { codexShim, fakeRecord } from "../../test-support/fake-codex-app-server.ts";
+import { driverRequest } from "./control.ts";
+import { sandboxDenial } from "./driver.ts";
+import { SOCKET_PATH_MAX, codexDraftFile, codexFileOf, codexTurnsFile, readDriverState } from "./files.ts";
+import { codexFiles } from "../adapters/codex.ts";
+import { CARRY_ON_TEXT } from "./wake.ts";
 
-const DRIVER = fileURLToPath(new URL("./codex-driver.ts", import.meta.url));
+const DRIVER = fileURLToPath(new URL("./driver.ts", import.meta.url));
 
 // Sized from solo runs at a load of 12-15 on 16 cores (RISA-4359): a driver's start (node loading the driver, then
 // the fake) takes ~3 s of it, a case with one start 2.5-8 s, the relaunching case three starts, 12 s. A parallel run
@@ -104,35 +99,6 @@ function start(cues = [], spec = {}) {
     return Promise.race([r.exited, late]).finally(() => clearTimeout(timer));
   };
   return { spec: full, dir, record, cue, exit, running, state, sent, ask, child, again: run, logged };
-}
-
-const NAME = "slice-fable-1";
-const STARTED = "2026-12-16T00:00:00Z";
-
-/** A driver on the fake with CUES, its session record and mailbox; mail(text) files a message for it. */
-function mailDriver(cues = []) {
-  const main = join(testTempDir("cm-"), "m");
-  const sessions = join(main, ".loops", ".sessions");
-  mkdirSync(sessions, { recursive: true });
-  const d = start(cues, {
-    mailPollMs: 50,
-    env: { RISA_SESSIONS_DIR: sessions, RISA_CODEX_WAKE_MS: "600000" },
-  });
-  const writeRecord = () =>
-    writeFileSync(
-      join(sessions, `${NAME}.json`),
-      JSON.stringify({ kind: "slice", cli: "codex", pid: d.state().pid, started: STARTED }),
-    );
-  const box = sessionMailbox(main, NAME);
-  const mail = (text) =>
-    createMessage(box, {
-      from: { project: "risa", machine: "fake-machine", session: "prd-fable" },
-      to: "risa",
-      text,
-      session: NAME,
-    });
-  const message = (id) => listMessages(box).find((m) => m.id === id);
-  return { ...d, sessions, writeRecord, mail, message };
 }
 
 /** Polls COND until true, failing past a wait's bound naming WHAT; a COND that throws fails it at once. */
@@ -379,27 +345,6 @@ describe("codex-driver", CASE, () => {
     expect(() => readDriverState(file)).toThrow(`codex driver: bad state file ${file}: `);
   });
 
-  it("logs once that a size isn't stored when the spec names no sessions dir", async () => {
-    const usage = {
-      method: "thread/tokenUsage/updated",
-      params: {
-        threadId: "thread-fake-1",
-        turnId: "turn-1",
-        tokenUsage: { last: { inputTokens: 900, cachedInputTokens: 0 }, total: { inputTokens: 900 } },
-      },
-    };
-    const d = start([{ on: "turn/steer", send: [usage, usage] }]);
-    await d.running();
-    // The fake answers the steer before it sends the usages, so "steered" can come before either is read (RISA-4458):
-    // wait for the line, then steer again, whose answer follows both usages, so every one of them has been read.
-    const sizeLines = () => d.logged().filter((l) => /size not stored/.test(l.event));
-    await d.ask({ op: "input", text: "go" });
-    await wait(() => sizeLines().length > 0, "the size-not-stored line");
-    await d.ask({ op: "input", text: "again" });
-    await wait(() => d.logged().filter((l) => l.event === "steered").length === 2, "the second steer");
-    expect(sizeLines()).toHaveLength(1);
-  });
-
   const item = (item) => ({
     method: "item/completed",
     params: { threadId: "thread-fake-1", turnId: "turn-1", item },
@@ -430,42 +375,6 @@ describe("codex-driver", CASE, () => {
       ["thread-fake-1", "assistant", "on it"],
     ]);
     expect(codexFileOf("/d", "n", "state.json")).toBe("/d/n.codex.state.json");
-  });
-
-  // The slice that stalled (RISA-4381): git's lock refused by the sandbox, the turn ending "completed".
-  const LOCK = "fatal: Unable to create '/r/.git/worktrees/w/index.lock': Operation not permitted";
-  const denied = (id, output, status = "failed") =>
-    item({
-      type: "commandExecution",
-      id,
-      command: "git commit -m x",
-      status,
-      exitCode: 128,
-      aggregatedOutput: output,
-    });
-
-  it("files the first sandbox denial of a run with risa report, once, naming the session and the line", async () => {
-    const d = start([
-      {
-        on: "turn/steer",
-        send: [denied("c1", `warning: x\n${LOCK}\n`), denied("c2", "EPERM: mkdir '/h/.risa/workers'")],
-      },
-    ]);
-    // A stub risa on the driver's PATH, writing its arguments one a line.
-    const calls = join(d.dir, "risa-calls");
-    writeFileSync(join(d.dir, "bin", "risa"), `#!/bin/sh\nprintf '%s\\n' "$@" >> '${calls}'\n`);
-    chmodSync(join(d.dir, "bin", "risa"), 0o755);
-    await d.running();
-    await d.ask({ op: "input", text: "go" });
-    await wait(() => d.logged().some((l) => l.event === "sandbox denial reported"));
-    const args = readFileSync(calls, "utf8").trim().split("\n");
-    expect(args[0]).toBe("report");
-    expect(args[1]).toContain("slice-fable-1");
-    expect(args).toContain("--evidence");
-    expect(args.join("\n")).toContain(LOCK);
-    // One report a run: the second denial is not filed.
-    expect(args.filter((a) => a === "report")).toHaveLength(1);
-    expect(d.logged().filter((l) => l.event === "sandbox denial")).toHaveLength(1);
   });
 
   const interrupt = [{ on: "turn/interrupt", send: [completed("turn-1", "interrupted")] }];
@@ -570,12 +479,10 @@ describe("codex-driver draft", CASE, () => {
       item: { type: "agentMessage", id: "a1", text: "on it" },
     },
   };
-  /** A driver whose first steer sends a user message and two deltas of agent item a1, its home under its dir. */
+  /** A driver whose first steer sends a user message and two deltas of agent item a1. */
   const draftDriver = () => {
-    const home = testTempDir("ch-");
-    mkdirSync(join(home, ".risa"));
-    const d = start([{ on: "turn/steer", send: [user, delta("on "), delta("it")] }], { env: { HOME: home } });
-    return { ...d, home, draft: codexDraftFile(dirname(d.spec.state), d.spec.session) };
+    const d = start([{ on: "turn/steer", send: [user, delta("on "), delta("it")] }]);
+    return { ...d, draft: codexDraftFile(dirname(d.spec.state), d.spec.session) };
   };
   const readDraft = (file) => {
     try {
@@ -591,7 +498,6 @@ describe("codex-driver draft", CASE, () => {
     await d.ask({ op: "input", text: "go" });
     await wait(() => readDraft(d.draft)?.text === "on it");
     expect(readDraft(d.draft)).toMatchObject({ run: "thread-fake-1", n: 1, text: "on it" });
-    expect(existsSync(join(d.home, ".risa", "state-tender.wake"))).toBe(true);
     d.cue([{ on: "turn/steer", send: [done] }]);
     await d.ask({ op: "input", text: "more" });
     await wait(() => turnLines(d).length >= 2);
@@ -616,112 +522,210 @@ describe("codex-driver draft", CASE, () => {
   });
 });
 
-describe("codex-driver mail", CASE, () => {
-  const SECRET = "the orchestrator's private words";
-  const shown = (m) => (m.shownTo ?? []).some((w) => w.session === NAME && w.started === STARTED);
-  const texts = (msgs) => msgs.map((m) => m.params.input[0].text);
+/** A stand-in companion: it keeps what it is told, after its own pid, in TOLD, and says each new line of SAY. */
+const STAND_IN = `
+const fs = require("node:fs");
+const [told, say, at] = process.argv.slice(1);
+const keep = (l) => fs.appendFileSync(told, l + "\\n");
+keep(JSON.stringify({ companion: process.pid }));
+let buf = "";
+process.stdin.on("data", (c) => {
+  buf += c;
+  const lines = buf.split("\\n");
+  buf = lines.pop();
+  lines.forEach(keep);
+});
+process.stdin.on("end", () => process.exit(0));
+setInterval(() => {
+  const said = fs.existsSync(at) ? Number(fs.readFileSync(at, "utf8")) : 0;
+  const lines = fs.existsSync(say) ? fs.readFileSync(say, "utf8").split("\\n").filter(Boolean) : [];
+  if (lines.length === said) return;
+  fs.writeFileSync(at, String(lines.length));
+  for (const l of lines.slice(said)) fs.writeSync(1, l + "\\n");
+}, 20);
+`;
 
-  it("steers a message filed while a turn runs into it, then marks it delivered and shown, once", async () => {
-    const d = mailDriver();
-    await d.running();
-    d.writeRecord();
-    const { id } = d.mail(SECRET);
-    await wait(() => d.sent("turn/steer").length === 1);
-    expect(d.sent("turn/steer")[0].params.expectedTurnId).toBe("turn-1");
-    expect(texts(d.sent("turn/steer"))[0]).toContain(SECRET);
-    await wait(() => shown(d.message(id)));
-    expect(d.message(id).deliveredAt).toBeTruthy();
-    await sleep(300);
-    expect(d.sent("turn/steer")).toHaveLength(1);
-    expect(d.sent("turn/start")).toHaveLength(1);
+/** A driver with the stand-in companion: what it told (`told`, by kind), and `say` to have it say one line. */
+function withCompanion(cues = [], spec = {}) {
+  const dir = testTempDir("cc-");
+  const [told, said, at] = ["told", "say", "at"].map((f) => join(dir, f));
+  const d = start(cues, {
+    companion: [process.execPath, "-e", STAND_IN, told, said, at],
+    companionRestartMs: 20,
+    ...spec,
+  });
+  const lines = () => fakeRecord(told);
+  return {
+    ...d,
+    told: (/** @type {string} */ kind) => lines().filter((l) => l.tell === kind),
+    pids: () => lines().flatMap((l) => (l.companion ? [l.companion] : [])),
+    say: (/** @type {object} */ s) => appendFileSync(said, `${JSON.stringify(s)}\n`),
+  };
+}
+
+describe("codex-driver companion", CASE, () => {
+  const ENDS = [{ on: "turn/start", send: [completed("turn-1")] }];
+  const texts = (msgs) => msgs.map((m) => m.params.input[0].text);
+  /** Past the prompt's turn, which ended at once: idle, its companion up. */
+  const idle = async (d) => {
+    await wait(() => d.state()?.turnId === "turn-1" && d.state().status === "idle", "the prompt's turn over");
+    d.cue([]);
+    await wait(() => d.told("hello").length > 0, "the companion's hello");
+  };
+
+  it("tells whose session it is, a turn's start and end, a size, its limits, a draft and one denial", async () => {
+    const say = (method, params) => ({
+      method,
+      params: { threadId: "thread-fake-1", turnId: "turn-1", ...params },
+    });
+    const refused = (id, line) =>
+      say("item/completed", {
+        item: {
+          type: "commandExecution",
+          id,
+          command: "git commit",
+          status: "failed",
+          aggregatedOutput: line,
+        },
+      });
+    const d = withCompanion([
+      {
+        on: "turn/steer",
+        send: [
+          say("thread/tokenUsage/updated", {
+            tokenUsage: { last: { inputTokens: 100, cachedInputTokens: 170 } },
+          }),
+          { method: "account/rateLimits/updated", params: { rateLimits: { limitId: "other", primary: {} } } },
+          say("item/agentMessage/delta", { itemId: "a1", delta: "on it" }),
+          refused("c1", "fatal: index.lock: Operation not permitted"),
+          refused("c2", "EPERM: mkdir"),
+          completed("turn-1"),
+        ],
+      },
+    ]);
+    await wait(() => d.told("hello").length > 0);
+    const [hello] = d.told("hello");
+    expect(hello).toMatchObject({
+      session: "slice-fable-1",
+      pid: d.state().pid,
+      idle: false,
+      due: false,
+      texts: [],
+    });
+    expect(Math.abs(Date.now() - hello.startedMs)).toBeLessThan(scaledWait(WAIT_MS));
+    // The limits read at the start, which may come before the companion does.
+    await wait(() => d.told("usage").length > 0);
+    await d.ask({ op: "input", text: "go" });
+    await wait(() => d.told("idle").length > 0 && d.told("draft").length > 0);
+    expect(d.told("size").at(-1)).toMatchObject({ size: 170 });
+    // Another meter's snapshot is nothing of the account's.
+    for (const u of d.told("usage")) expect(u.limits.fiveHour).toMatchObject({ percent: 10 });
+    expect(d.told("turn-end")).toMatchObject([{ turnId: "turn-1" }]);
+    expect(d.told("denial")).toHaveLength(1);
+    expect(d.told("denial")[0]).toMatchObject({
+      line: "fatal: index.lock: Operation not permitted",
+      command: "git commit",
+      thread: "thread-fake-1",
+    });
+    await d.ask({ op: "input", text: "more" });
+    await wait(() => d.told("turn-start").some((t) => t.turnId === "turn-2"));
   });
 
-  it.each([
-    ["is ended", (pid) => ({ pid, ended: true })],
-    ["names another pid", (pid) => ({ pid: pid + 1 })],
-  ])(
-    "claims nothing filed once the record %s during a run, its last verdict mine (RISA-4261)",
-    async (_, turned) => {
-      const d = mailDriver();
-      await d.running();
-      d.writeRecord();
-      const first = d.mail(SECRET);
-      // The hand-over read the record: its verdict, mine, is kept for the running thread's looks.
-      await wait(() => shown(d.message(first.id)));
-      writeFileSync(
-        join(d.sessions, `${NAME}.json`),
-        JSON.stringify({ kind: "slice", cli: "codex", started: STARTED, ...turned(d.state().pid) }),
-      );
-      const { id } = d.mail("a later message");
-      await sleep(500);
-      expect(d.message(id).deliveredAt).toBeFalsy();
-      expect(shown(d.message(id))).toBe(false);
-      expect(d.sent("turn/steer")).toHaveLength(1);
-    },
-  );
+  it("takes a text into the running turn, says one it couldn't take, and starts a turn with one when idle", async () => {
+    const d = withCompanion();
+    await d.running();
+    d.say({ say: "take", id: "t1", text: "first" });
+    await wait(() => d.told("taken").length === 1);
+    expect(d.told("taken")[0]).toMatchObject({ id: "t1", via: "steer" });
+    expect(texts(d.sent("turn/steer"))).toEqual(["first"]);
+    d.cue([{ on: "turn/steer", error: { code: -32602, message: "invalid params" } }]);
+    d.say({ say: "take", id: "t2", text: "second" });
+    await wait(() => d.told("refused").length === 1);
+    expect(d.told("refused")[0]).toMatchObject({
+      id: "t2",
+      error: expect.stringContaining("invalid params"),
+    });
+    expect(d.sent("turn/start")).toHaveLength(1);
+    d.cue([{ on: "turn/steer", send: [completed("turn-1")] }]);
+    await d.ask({ op: "input", text: "end it" });
+    await wait(() => d.state().status === "idle");
+    d.say({ say: "take", id: "t3", text: "third" });
+    await wait(() => d.told("taken").length === 2);
+    expect(d.told("taken")[1]).toMatchObject({ id: "t3", via: "start" });
+    expect(texts(d.sent("turn/start"))[1]).toBe("third");
+  });
 
-  it("starts a turn carrying a message filed while idle", async () => {
-    const d = mailDriver([{ on: "turn/start", send: [completed("turn-1")] }]);
-    // Idle once the prompt's turn ended (the thread is idle a moment before it starts).
-    await wait(() => d.state()?.turnId === "turn-1" && d.state().status === "idle");
-    d.cue([]);
-    d.writeRecord();
-    const { id } = d.mail(SECRET);
+  it("tells a companion started after one that died each text not settled, with its note and what became of it", async () => {
+    const d = withCompanion();
+    await d.running();
+    d.say({ say: "hold", id: "held", note: { of: 1 } });
+    d.say({ say: "hold", id: "done", note: { of: 2 } });
+    d.say({ say: "settled", id: "done" });
+    d.say({ say: "hold", id: "given", note: { of: 3 } });
+    d.say({ say: "take", id: "given", text: "mail" });
+    await wait(() => d.told("taken").length === 1);
+    process.kill(d.pids()[0], "SIGKILL");
+    await wait(() => d.told("hello").length === 2);
+    expect(d.told("hello")[1].texts).toEqual([
+      { id: "held", note: { of: 1 }, state: "held" },
+      { id: "given", note: { of: 3 }, state: "taken", via: "steer" },
+    ]);
+    expect(d.logged().filter((l) => l.event === "companion died")).toMatchObject([{ how: "signal SIGKILL" }]);
+    expect(d.sent("turn/steer")).toHaveLength(1);
+    expect(d.state().companion).toBeUndefined();
+  });
+
+  it("starts a carry-on turn on a thread idle for the wake interval once its companion says so, never before", async () => {
+    const d = withCompanion(ENDS, { env: { RISA_CODEX_WAKE_MS: "200" } });
+    await idle(d);
+    await wait(
+      () => d.told("idle").some((t) => t.due) || d.told("hello").some((t) => t.due),
+      "the thread due",
+    );
+    await sleep(300);
+    expect(d.sent("turn/start")).toHaveLength(1);
+    d.say({ say: "wake" });
     await wait(() => d.sent("turn/start").length === 2);
-    expect(texts(d.sent("turn/start"))[1]).toContain(SECRET);
-    await wait(() => shown(d.message(id)));
+    expect(texts(d.sent("turn/start"))[1]).toBe(CARRY_ON_TEXT);
+    // Not due any more: a turn runs.
+    d.say({ say: "wake" });
     await sleep(300);
     expect(d.sent("turn/start")).toHaveLength(2);
-    expect(d.sent("turn/steer")).toHaveLength(0);
   });
 
-  it("starts a turn with the message when its steer is refused", async () => {
-    const d = mailDriver([{ on: "turn/steer", error: { code: -32600, message: "no active turn" } }]);
+  it("ends once told the session is over, but leaves a running turn", async () => {
+    const d = withCompanion();
     await d.running();
-    d.writeRecord();
-    const { id } = d.mail(SECRET);
-    await wait(() => d.sent("turn/start").length === 2);
-    expect(texts(d.sent("turn/start"))[1]).toContain(SECRET);
-    await wait(() => shown(d.message(id)));
-  });
-
-  it("releases a message it failed to hand over, undelivered and unshown, and hands it over on a later look", async () => {
-    const d = mailDriver();
-    await d.running();
-    const refused = { error: { code: -32600, message: "refused" } };
-    // A refusal on a live turn falls back to no start (RISA-4142): the steer alone fails the hand-over.
-    d.cue([{ on: "turn/steer", ...refused }]);
-    d.writeRecord();
-    const { id } = d.mail(SECRET);
-    await wait(() => d.sent("turn/steer").length >= 1);
-    // An unreadable record stops the looks: the released message is left as the hook would find it.
-    writeFileSync(join(d.sessions, `${NAME}.json`), "{");
+    await wait(() => d.told("hello").length > 0);
+    d.say({ say: "over", why: "the record is ended" });
     await sleep(300);
-    expect(d.message(id).deliveredAt).toBeFalsy();
-    expect(shown(d.message(id))).toBe(false);
-    d.cue([]);
-    d.writeRecord();
-    await wait(() => shown(d.message(id)));
-    expect(texts(d.sent("turn/steer")).at(-1)).toContain(SECRET);
+    expect(d.state().status).toBe("running");
+    d.cue([{ on: "turn/steer", send: [completed("turn-1")] }]);
+    await d.ask({ op: "input", text: "end it" });
+    await wait(() => d.state().status === "idle");
+    d.say({ say: "over", why: "the record is ended" });
+    expect(await d.exit()).toBe(0);
+    expect(d.logged().find((l) => l.event === "woke to an end")).toMatchObject({
+      why: "the record is ended",
+    });
+    expect(d.state().status).toBe("ended");
   });
 
-  it("logs a run of failed hand-overs once and backs off between them, doubling up to its cap", async () => {
-    expect([0, 1, 2, 3].map((n) => mailRetryMs(n, 50))).toEqual([0, 50, 100, 200]);
-    expect(mailRetryMs(40, 5_000)).toBe(MAIL_RETRY_MAX_MS);
-    const d = mailDriver();
-    await d.running();
-    const refused = { error: { code: -32600, message: "refused" } };
-    d.cue([
-      { on: "turn/steer", ...refused },
-      { on: "turn/start", ...refused },
-    ]);
-    d.writeRecord();
-    const { id } = d.mail(SECRET);
-    await wait(() => d.sent("turn/steer").length >= 3);
-    const log = () => readFileSync(d.spec.log, "utf8");
-    expect(log().split("mail not handed over").length - 1).toBe(1);
-    d.cue([]);
-    await wait(() => shown(d.message(id)));
+  it("goes on without a companion that keeps dying, its state saying so, and still wakes", async () => {
+    const d = withCompanion(ENDS, { companion: ["false"], env: { RISA_CODEX_WAKE_MS: "100" } });
+    await wait(() => d.state()?.companion === "gone", "the companion given up");
+    expect(await d.ask({ op: "state" })).toMatchObject({ ok: true, state: { companion: "gone" } });
+    expect(d.logged().filter((l) => l.event === "companion died")).toHaveLength(4);
+    expect(d.logged().filter((l) => l.event === "companion gone")).toHaveLength(1);
+    await wait(() => texts(d.sent("turn/start")).includes(CARRY_ON_TEXT), "a carry-on turn");
+    expect(await d.ask({ op: "input", text: "go" })).toMatchObject({ ok: true });
+  });
+
+  it("never wakes with no companion in its spec, as an older release wrote it", async () => {
+    const d = start(ENDS, { env: { RISA_CODEX_WAKE_MS: "50" } });
+    await wait(() => d.state()?.turnId === "turn-1" && d.state().status === "idle");
+    await sleep(400);
+    expect(d.sent("turn/start")).toHaveLength(1);
   });
 });
 
@@ -747,33 +751,5 @@ describe("sandboxDenial", () => {
     ).toBeNull();
     expect(sandboxDenial({ type: "agentMessage", text: out })).toBeNull();
     expect(sandboxDenial(null)).toBeNull();
-  });
-});
-
-describe("recordGate", () => {
-  /** A gate over a record that says RECORD.says, counting its reads, on a clock the test moves. */
-  const gated = () => {
-    const record = { says: { mine: null }, reads: 0, now: 0 };
-    const gate = recordGate(
-      () => (record.reads++, record.says),
-      (says) => says !== "unsure",
-      60_000,
-      () => record.now,
-    );
-    return { record, gate };
-  };
-  it("reads the record at most once over the looks that may not hand mail over", () => {
-    const { record, gate } = gated();
-    for (let i = 0; i < 20; i++, record.now += 50) expect(gate(false)).toEqual({ mine: null });
-    expect(record.reads).toBe(1);
-  });
-  it("sees a session ended during a run on the first look that may hand mail over or wake", () => {
-    const { record, gate } = gated();
-    gate(false);
-    record.says = { end: "the session's record is ended" };
-    record.now += 50;
-    expect(gate(false)).toEqual({ mine: null });
-    record.now += 50;
-    expect(gate(true)).toEqual({ end: "the session's record is ended" });
   });
 });

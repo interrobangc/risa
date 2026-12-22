@@ -28,8 +28,9 @@ Not here yet (RISA-4803).
 
 ## Receiving from providers
 
-Not here yet (RISA-4804).
+Arrived (RISA-4804): the Codex companion, `codex-companion.ts`, the command a Codex session's driver starts and talks with (`loops/providers/PAGE.md`). It reads the session's mail and its record, and passes on what the driver tells: a reading, a size, a draft, a denial. `companion-gone.ts` reports one that kept dying, from the session's hook.
 
-- The Codex companion: the command a Codex session's driver starts and talks with (`loops/providers/PAGE.md`). It reads the session's mail and its record, and passes on what the driver tells: a reading, a size, a draft, a denial.
+Not here yet:
+
 - Whether a record is live. Providers says whether the program runs, and gives the fields it knows; sessions writes them in the record and judges it.
 - A session's context size: providers reads it, sessions keeps it.

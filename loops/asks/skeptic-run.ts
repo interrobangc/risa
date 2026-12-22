@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { CLAUDE } from "../config/host.ts";
 import { MachineConfigError, loadMachineConfig, permissionModeOf, type Machine } from "../config/machine.ts";
 import { adapterFor } from "../providers/door.ts";
-import { DEFAULT_HOOK, ONE_SHOT_TURN_LINE, agentFor } from "../sessions/agent-cli.ts";
+import { CONTEXT_LINK, DEFAULT_HOOK, ONE_SHOT_TURN_LINE, agentFor } from "../sessions/agent-cli.ts";
 import { skepticAgents, type SkepticAgentName } from "./skeptic-agents.ts";
 import { describe } from "../roles/door.ts";
 import { SkepticError } from "./skeptics.ts";
@@ -200,6 +200,7 @@ export async function runSkeptic({
       lastMessage,
       permissionMode: permissionModeOf(machine),
       hook: DEFAULT_HOOK,
+      hookLink: CONTEXT_LINK,
       turnLine: ONE_SHOT_TURN_LINE,
     });
     // The child is no Risa session: its hooks and `risa` calls must not act as the one that runs it.

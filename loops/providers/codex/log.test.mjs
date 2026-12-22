@@ -1,10 +1,11 @@
-// The Codex log reader (codex-log.ts): parsing a fictional Codex log, telling it from a
+// The Codex log reader (log.ts): parsing a fictional Codex log, telling it from a
 // Claude transcript, and finding logs under a throwaway Codex home. Every log is made up.
 import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { codexHome, codexLogs, findCodexLog, isCodexLog, parseCodexLog } from "./codex-log.ts";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { codexHome } from "../../config/host.ts";
+import { codexLogs, findCodexLog, isCodexLog, parseCodexLog } from "./log.ts";
+import { testTempDir } from "../../test-support/test-temp.mjs";
 
 const SID = "0199aaaa-bbbb-7ccc-8ddd-eeeeffff0001";
 const usage = (input, cached, output, reasoning) => ({

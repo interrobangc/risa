@@ -3,7 +3,7 @@ import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { adapterFor } from "../providers/door.ts";
-import { DEFAULT_HOOK, ONE_SHOT_TURN_LINE } from "../sessions/agent-cli.ts";
+import { CONTEXT_LINK, DEFAULT_HOOK, ONE_SHOT_TURN_LINE } from "../sessions/agent-cli.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runShort, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { skepticAgents } from "./skeptic-agents.ts";
@@ -144,7 +144,7 @@ describe("runSkeptic given an agent", () => {
     const argv = adapterFor("claude").oneShot({
       ...{ prompt: "Judge.", cwd: "/t", sandbox: "read-only", lastMessage: "/t/last" },
       ...{ agents: skepticAgents(), agent: "risa-code-skeptic" },
-      ...{ turnLine: ONE_SHOT_TURN_LINE, permissionMode: "auto", hook: DEFAULT_HOOK },
+      ...{ turnLine: ONE_SHOT_TURN_LINE, permissionMode: "auto", hook: DEFAULT_HOOK, hookLink: CONTEXT_LINK },
     });
     expect(argv[argv.indexOf("--agent") + 1]).toBe("risa-code-skeptic");
     const { tools } = JSON.parse(argv[argv.indexOf("--agents") + 1])["risa-code-skeptic"];

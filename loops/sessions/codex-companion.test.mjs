@@ -1,0 +1,288 @@
+// A Codex session's companion: over the real driver on the fake app-server (codex-session-fixture.ts), killed at
+// each step of a hand-over, and, once gone for good, reported by the session's hook; its rules on their own.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { launchFiles } from "../providers/door.ts";
+import { standIn } from "../test-support/stand-in.ts";
+import { scaledWait } from "../test-support/test-limits.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
+import { MAIL_RETRY_MAX_MS, companion, mailRetryMs, recordGate } from "./codex-companion.ts";
+import {
+  NAME,
+  STARTED,
+  completed,
+  endSessions,
+  startSession,
+  wait,
+} from "../test-support/codex-session-fixture.ts";
+import { reportGoneCompanion } from "./companion-gone.ts";
+import { START_SLACK_MS, readRecord } from "./sessions.ts";
+
+const CASE = { timeout: scaledWait(60_000) };
+const SECRET = "the orchestrator's private words";
+const ENDS = [{ on: "turn/start", send: [completed("turn-1")] }];
+const REFUSED = { error: { code: -32600, message: "refused" } };
+const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
+const shown = (/** @type {any} */ m) =>
+  (m.shownTo ?? []).some((/** @type {any} */ w) => w.session === NAME && w.started === STARTED);
+
+afterEach(endSessions);
+
+describe("a Codex session's mail", CASE, () => {
+  it("goes into the running turn, marked delivered and shown, once", async () => {
+    const s = startSession();
+    s.writeRecord();
+    const { id } = s.mail(SECRET);
+    await wait(() => shown(s.message(id)), "the message shown");
+    expect(s.message(id).deliveredAt).toBeTruthy();
+    await sleep(300);
+    expect(s.texts("turn/steer")).toEqual([expect.stringContaining(SECRET)]);
+    expect(s.sent("turn/start")).toHaveLength(1);
+  });
+
+  it.each([
+    ["is ended", (/** @type {number} */ pid) => ({ pid, ended: true })],
+    ["names another pid", (/** @type {number} */ pid) => ({ pid: pid + 1 })],
+  ])(
+    "is left alone once the record %s during a run, its last verdict mine (RISA-4261)",
+    async (_, turned) => {
+      const s = startSession({ slackMs: 1 });
+      s.writeRecord();
+      const first = s.mail(SECRET);
+      // The hand-over read the record: its verdict, mine, is kept for the running thread's looks.
+      await wait(() => shown(s.message(first.id)), "the first message shown");
+      s.writeRecord(turned(s.pid));
+      const { id } = s.mail("a later message");
+      await sleep(500);
+      expect(s.message(id).deliveredAt).toBeFalsy();
+      expect(s.sent("turn/steer")).toHaveLength(1);
+    },
+  );
+
+  it("starts a turn on an idle thread", async () => {
+    const s = startSession({ cues: ENDS });
+    await s.idle();
+    s.cue([]);
+    s.writeRecord();
+    const { id } = s.mail(SECRET);
+    await wait(() => shown(s.message(id)), "the message shown");
+    await sleep(300);
+    expect(s.texts("turn/start").slice(1)).toEqual([expect.stringContaining(SECRET)]);
+    expect(s.sent("turn/steer")).toHaveLength(0);
+  });
+
+  it("is released when refused, logged once a run, and handed over again after the back-off", async () => {
+    const s = startSession({ cues: [{ on: "turn/steer", ...REFUSED }] });
+    s.writeRecord();
+    const { id } = s.mail(SECRET);
+    await wait(() => s.sent("turn/steer").length >= 3, "a third try");
+    expect(s.logged("mail not handed over")).toHaveLength(1);
+    // An unreadable record stops the looks: the message is left as the hook would find it.
+    writeFileSync(join(s.sessions, `${NAME}.json`), "{");
+    await wait(() => !s.message(id).deliveredAt, "the claim released");
+    await sleep(300);
+    expect(s.message(id).deliveredAt).toBeFalsy();
+    expect(shown(s.message(id))).toBe(false);
+    s.cue([]);
+    s.writeRecord();
+    await wait(() => shown(s.message(id)), "the message shown");
+    expect(s.logged("mail handed over")).toMatchObject([{ messages: [id], after: expect.any(Number) }]);
+  });
+
+  it.each([
+    ["names another pid", {}],
+    ["is the ended one of another pid", { ended: "2026-12-16T01:00:00Z" }],
+  ])("waits while the record %s in the start's slack, handed over once it names it", async (_, f) => {
+    const s = startSession({ cues: ENDS, slackMs: scaledWait(START_SLACK_MS) });
+    await s.idle();
+    s.writeRecord({ pid: 999_999, ...f });
+    s.mail(SECRET);
+    await sleep(500);
+    expect(s.sent("turn/start")).toHaveLength(1);
+    expect(s.state().status).toBe("idle");
+    s.writeRecord();
+    await wait(() => s.sent("turn/start").length === 2, "the mail's turn");
+    expect(s.texts("turn/start")[1]).toContain(SECRET);
+  });
+
+  it("stays for the next session when the record names another pid past the slack: this one ends", async () => {
+    const s = startSession({ cues: ENDS, slackMs: 1 });
+    await s.idle();
+    s.writeRecord({ pid: 999_999 });
+    const { id } = s.mail(SECRET);
+    await wait(s.gone, "the driver's end");
+    expect(s.sent("turn/start")).toHaveLength(1);
+    expect(s.message(id).deliveredAt).toBeFalsy();
+  });
+});
+
+describe("a companion killed in a hand-over", CASE, () => {
+  // The real companion, which kills itself once: just before, or just after, it first says STEP.
+  const DYING = `
+import { existsSync, writeFileSync, writeSync } from "node:fs";
+const [module, mark, step, when, ...args] = process.argv.slice(1);
+const { main } = await import(module);
+main(args, (s) => {
+  const die = s.say === step && !existsSync(mark);
+  if (die) writeFileSync(mark, "");
+  if (die && when === "before") process.kill(process.pid, "SIGKILL");
+  writeSync(1, JSON.stringify(s) + "\\n");
+  if (die) process.kill(process.pid, "SIGKILL");
+});
+`;
+  it.each([
+    ["before its claim, held by the driver", "hold", "after"],
+    ["with its claim made, the text not handed over", "take", "before"],
+    ["with the text handed over, its outcome unheard", "take", "after"],
+    ["with the text taken and shown, not settled", "settled", "before"],
+  ])("%s, loses and repeats nothing", async (_, step, when) => {
+    const mark = join(testTempDir("cd-"), "died");
+    const module = new URL("./codex-companion.ts", import.meta.url).href;
+    const s = startSession({
+      companion: [process.execPath, "--input-type=module", "-e", DYING, module, mark, step, when],
+    });
+    s.writeRecord();
+    const { id } = s.mail(SECRET);
+    await wait(() => s.logged("companion died").length === 1, "the companion's death");
+    await wait(() => shown(s.message(id)), "the message shown");
+    await sleep(300);
+    expect(s.texts("turn/steer")).toEqual([expect.stringContaining(SECRET)]);
+    expect(existsSync(mark)).toBe(true);
+  });
+});
+
+describe("a Codex session's idle thread", CASE, () => {
+  it("is woken when due, its record naming it", async () => {
+    const s = startSession({ cues: ENDS, wakeMs: 200 });
+    await s.idle();
+    s.writeRecord();
+    await wait(() => s.sent("turn/start").length === 2, "the carry-on turn");
+    expect(s.texts("turn/start")[1]).toContain("Carry on with your work");
+  });
+
+  it.each([
+    ["ended", { ended: "2026-12-16T01:00:00Z" }],
+    ["naming another pid", { pid: 999_999 }],
+  ])("ends instead when due, its record %s", async (_, fields) => {
+    const s = startSession({ cues: ENDS, wakeMs: 200, slackMs: 1 });
+    s.writeRecord(fields);
+    await wait(s.gone, "the driver's end");
+    expect(s.sent("turn/start")).toHaveLength(1);
+    expect(s.state().status).toBe("ended");
+  });
+});
+
+describe("a sandbox denial", CASE, () => {
+  it("is filed with risa report, once, naming the session and the line", async () => {
+    const line = "fatal: Unable to create '/r/.git/worktrees/w/index.lock': Operation not permitted";
+    const item = {
+      type: "commandExecution",
+      id: "c1",
+      command: "git commit",
+      status: "failed",
+      aggregatedOutput: line,
+    };
+    const denied = { method: "item/completed", params: { threadId: "t", turnId: "turn-1", item } };
+    const s = startSession({ cues: [{ on: "turn/start", send: [denied, denied] }] });
+    await wait(() => s.logged("sandbox denial reported").length > 0, "the report");
+    const args = readFileSync(s.risaCalls, "utf8").trim().split("\n");
+    expect(args[0]).toBe("report");
+    expect(args[1]).toContain(NAME);
+    expect(args.join("\n")).toContain(line);
+    expect(args.filter((a) => a === "report")).toHaveLength(1);
+  });
+});
+
+describe("the companion told", () => {
+  /** A companion with ENV, told its session's hello: what it said and logged. */
+  const told = (/** @type {Record<string, string>} */ env) => {
+    /** @type {any[]} */ const said = [];
+    /** @type {string[]} */ const logged = [];
+    const c = companion({ env, say: (s) => said.push(s), log: (event) => logged.push(event) });
+    c.hear({ tell: "hello", session: NAME, pid: 1, startedMs: 0, idle: false, due: false, texts: [] });
+    return { c, said, logged };
+  };
+
+  it("a size with no sessions folder logs that once", async () => {
+    const { c, logged } = told({});
+    c.hear({ tell: "size", size: 900 });
+    c.hear({ tell: "size", size: 901 });
+    expect(logged).toEqual(["size not stored: no RISA_SESSIONS_DIR"]);
+    await c.end();
+  });
+
+  it("a draft wakes the state tender", async () => {
+    const home = testTempDir("ch-");
+    mkdirSync(join(home, ".risa"));
+    const { c } = told({ HOME: home });
+    c.hear({ tell: "draft" });
+    expect(existsSync(join(home, ".risa", "state-tender.wake"))).toBe(true);
+    await c.end();
+  });
+});
+
+describe("a companion gone for good", () => {
+  it("is reported by the session's hook at its turn's end, once a driver, and never while it runs", async () => {
+    const dir = testTempDir("cg-");
+    const sessions = join(dir, ".loops", ".sessions");
+    mkdirSync(join(sessions, ".headless"), { recursive: true });
+    const calls = join(dir, "calls");
+    writeFileSync(join(dir, "risa"), `#!/bin/sh\nprintf '%s\\n' "$1 $2" >> '${calls}'\n`, { mode: 0o755 });
+    const pid = /** @type {number} */ (standIn().pid);
+    const files = launchFiles(join(sessions, ".headless"), NAME);
+    writeFileSync(files.specFile, JSON.stringify({ state: files.state }));
+    const driver = { pid, threadId: "t", turnId: null, status: "idle" };
+    const record = { kind: "slice", cli: "codex", headless: true, pid, started: STARTED };
+    writeFileSync(join(sessions, `${NAME}.json`), JSON.stringify(record));
+    const look = (/** @type {string} */ event) =>
+      reportGoneCompanion(event, /** @type {any} */ (readRecord(sessions, NAME)), {
+        sessions,
+        name: NAME,
+        env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
+      });
+    writeFileSync(files.state, JSON.stringify(driver));
+    expect(look("Stop")).toBe(false);
+    writeFileSync(files.state, JSON.stringify({ ...driver, companion: "gone" }));
+    expect(look("PostToolUse")).toBe(false);
+    expect(look("Stop")).toBe(true);
+    expect(look("UserPromptSubmit")).toBe(false);
+    await wait(() => existsSync(calls), "the report");
+    expect(readFileSync(calls, "utf8").trim().split("\n")).toEqual([expect.stringContaining(NAME)]);
+  });
+});
+
+describe("mailRetryMs", () => {
+  it("doubles from the poll up to its cap", () => {
+    expect([0, 1, 2, 3].map((n) => mailRetryMs(n, 50))).toEqual([0, 50, 100, 200]);
+    expect(mailRetryMs(40, 5_000)).toBe(MAIL_RETRY_MAX_MS);
+  });
+});
+
+describe("recordGate", () => {
+  /** A gate over a record that says RECORD.says, counting its reads, on a clock the test moves. */
+  const gated = () => {
+    const record = { says: { mine: null }, reads: 0, now: 0 };
+    const gate = recordGate(
+      () => (record.reads++, record.says),
+      (says) => says !== "unsure",
+      60_000,
+      () => record.now,
+    );
+    return { record, gate };
+  };
+  it("reads the record at most once over the looks that may not hand mail over", () => {
+    const { record, gate } = gated();
+    for (let i = 0; i < 20; i++, record.now += 50) expect(gate(false)).toEqual({ mine: null });
+    expect(record.reads).toBe(1);
+  });
+  it("sees a session ended during a run on the first look that may hand mail over or wake", () => {
+    const { record, gate } = gated();
+    gate(false);
+    record.says = { end: "the session's record is ended" };
+    record.now += 50;
+    expect(gate(false)).toEqual({ mine: null });
+    record.now += 50;
+    expect(gate(true)).toEqual({ end: "the session's record is ended" });
+  });
+});

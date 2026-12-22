@@ -66,7 +66,7 @@
 // counts its `ci run` and `land` calls; --ci prices them per topic.
 //
 // Codex runs count too (codexRows): each Codex log under Codex's home (RISA_CODEX_HOME, else
-// CODEX_HOME, else ~/.codex; cost/codex-log.ts reads them) whose working folder is one of the
+// CODEX_HOME, else ~/.codex; providers/codex/log.ts reads them) whose working folder is one of the
 // topic's worktrees gives a row per turn, keyed by the log's path and the turn's index, tied
 // to planning, a slice, orchestration or the builder by that folder as a Claude folder's rows are.
 //
@@ -101,13 +101,13 @@ import {
 import { churnByTopic } from "./cost-churn.ts";
 import { runLogPath } from "../landing/run-log.ts";
 import { laneHours } from "./lane-hours.ts";
-import { claudeProjects, projectFolder } from "../config/host.ts";
+import { claudeProjects, codexHome, projectFolder } from "../config/host.ts";
 import { backfillNamed, sweepStanding } from "./cost-standing.ts";
 import { costProjects, costRows, costTopics, putCostRows } from "./hub-cost.ts";
 import { hubEnv } from "../store/live-backend.ts";
 import { HUB_VAR, MachineConfigError, accountsOf, loadMachineConfig } from "../config/machine.ts";
 import { tokensOf, unpricedModels } from "./token-price.ts";
-import { codexHome, codexLogs, parseCodexLog } from "./codex-log.ts";
+import { codexLogs, parseCodexLog } from "../providers/door.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 

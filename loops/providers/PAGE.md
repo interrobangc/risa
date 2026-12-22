@@ -36,10 +36,10 @@ What one program needs and another doesn't is a capability to ask about, or a co
 
 A session's driver has mail to take in and things to tell, and knows neither a mailbox nor a record. Its launch names a command, the companion. The driver starts it, talks with it in JSON lines, one object a line, and ends it when it ends itself.
 
-- **The driver tells:** a turn's start and end, idle, a draft stored, a usage reading, a size, a sandbox denial, a text taken or refused.
-- **It is told:** a text to take, with an id, or that the session is over, with why.
+- **The driver tells:** first whose session it is; then a turn's start and end, idle (and when it has been idle long enough to be woken), a draft stored, a usage reading, a size, a sandbox denial, a text taken or refused.
+- **It is told:** a text to take, with an id; that an idle thread may be woken; or that the session is over, with why. Before a text, a note to hold under its id until that text is settled: what a companion needs to finish or give back its claim if it dies.
 
-A companion that dies is started again, and gives back what it had claimed and not heard about. One that keeps dying is logged, and the session goes on without it.
+A companion that dies is started again, and is told the notes not settled and how far each text came: it gives back what the driver never took. One that keeps dying is logged, the session goes on without it and wakes by itself, and its starter hears of it: the driver's state says so.
 
 ## Receiving from backlog
 
@@ -69,9 +69,10 @@ A session outlives a release: the next one still finds, stops and resumes it, on
 
 - `adapter.ts`: the one interface.
 - `adapters/<id>.ts`: one file a program, `claude.ts` and `codex.ts`. No list names them.
+- `codex/`: the Codex adapter's driver, a process a session. `driver.ts` runs the thread; `app-server.ts` and `rpc.ts` talk to the CLI, `control.ts` answers its socket, `companion.ts` runs the companion, `wake.ts` times an idle thread, `turns.ts` keeps its turns and draft, `files.ts` names its files, `hooks.ts` writes its hooks, `log.ts` reads the CLI's log and limits.
 - `registry.ts`: which programs there are, by the folder's file names, each loaded when first asked for.
 
-Still to come, a part at a time (RISA-4804): the Codex driver, liveness, transcripts and accounts. Until then that code is in `loops/sessions/`, `loops/config/` and `loops/cost/`.
+Still to come, a part at a time (RISA-4804): liveness, transcripts and accounts. Until then that code is in `loops/sessions/`, `loops/config/` and `loops/cost/`.
 
 ## Imports
 
@@ -82,6 +83,6 @@ Providers imports only the base: the config context and the shared helpers. Othe
 `seal.json` and `page.test.mjs` in this folder, which come with the door:
 
 - **The door's names:** it exports only the listed ones, and temporary ones, each kept until the part it names.
-- **The imports:** none but the base, and none past the door. One that is kept for a while is named in the test, with its file.
+- **The imports:** none but the base, and none past the door.
 - **The words:** no module names a role or a kind, a mailbox, the tender, a topic, a lane or a budget.
 - **A program's id** in quotes outside this folder and a short written list fails the build. It comes with the last part.

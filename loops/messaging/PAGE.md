@@ -15,4 +15,4 @@ Nothing but the address of a role (`backlog`, `orchestrator:<topic>`, `planner:<
 
 ## Receiving from providers
 
-Not here yet (RISA-4804). A Codex session's companion, which is sessions', asks messaging for the marks on a message that the driver makes today: claimed before it is handed over, released when it is refused, shown when it is taken. They stay in `loops/asks/messages.ts` until messaging's own round.
+A Codex session's companion, which is sessions' (`loops/sessions/codex-companion.ts`), asks messaging for the marks on a message: claimed before it is handed over, released when it is refused, shown when it is taken. They stay in `loops/asks/messages.ts` until messaging's own round.
