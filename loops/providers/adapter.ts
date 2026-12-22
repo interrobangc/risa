@@ -146,7 +146,7 @@ export type Hooks = {
   stop: string[];
 };
 
-/** The conversation a launch goes on with, in place of a fresh one. */
+/** The conversation a launch goes on with, in place of a fresh one; `resume` "": the program asks which. */
 export type Conversation = { last: true } | { resume: string } | { id: string };
 
 /** A launch, one shape for every program: an adapter makes it its own arguments, or refuses what it can't run. */

@@ -154,27 +154,46 @@ describe("the words a session is opened with", () => {
     });
   });
 
-  it("keeps a flag it doesn't know beside what may be its value, a prompt or not", () => {
-    for (const others of [
-      ["--effort", "high"],
-      ["the work", "--add-dir", "/quay"],
-      ["--effort", "high", "the work"],
-    ])
-      for (const words of [
-        ["--model", "opus", ...others],
-        [...others, "--model", "opus"],
-      ])
-        expect(launchWords(words)).toMatchObject({ others, prompt: undefined });
-    expect(launchWords(["the work", "--model", "opus"])).toMatchObject({ others: [], prompt: "the work" });
+  it("keeps a flag it doesn't know beside what may be its value, and the prompt apart where nothing may take it", () => {
+    const model = ["--model", "opus"];
+    /** @type {[string[], string[], string | undefined][]} */
+    const cases = [
+      [["--effort", "high"], ["--effort", "high"], undefined],
+      [["--effort", "high", ...model], ["--effort", "high"], undefined],
+      [[...model, "--effort", "high", "the work"], ["--effort", "high", "the work"], undefined],
+      [["the work", ...model], [], "the work"],
+      [["the work", "--add-dir", "/quay"], ["--add-dir", "/quay"], "the work"],
+      [
+        ["--add-dir", "/quay", ...model, "the work", "--effort", "high"],
+        ["--add-dir", "/quay", "--effort", "high"],
+        "the work",
+      ],
+    ];
+    for (const [given, others, prompt] of cases) {
+      const got = launchWords(given);
+      expect([got.others, got.prompt], given.join(" ")).toEqual([others, prompt]);
+    }
     const { args } = adapterFor(null).terminal(gather("prd", { words: launchWords(["--effort", "high"]) }));
     expect(args[args.indexOf("--effort") + 1]).toBe("high");
   });
 
-  it("leaves a resume with no conversation named to the program, which asks for one", () => {
-    expect(launchWords(["--resume"])).toMatchObject({ conversation: undefined, others: ["--resume"] });
+  it("goes on with a resume that names no conversation, and takes a remote control with no name, neither taking what follows", () => {
+    const asks = launchWords(["--resume", "--model", "opus", "the work"]);
+    expect(asks).toMatchObject({ conversation: { resume: "" }, others: [], prompt: "the work" });
+    const { args } = adapterFor(null).terminal(gather("prd", { words: asks }));
+    expect(args[args.indexOf("--resume") + 1]).toMatch(/^--/);
+    expect(args).toContain("the work");
     expect(launchWords(["-r", "--fork-session"])).toMatchObject({
-      conversation: undefined,
-      others: ["-r", "--fork-session"],
+      conversation: { resume: "" },
+      others: ["--fork-session"],
+    });
+    expect(launchWords(["--remote-control"])).toMatchObject({
+      others: ["--remote-control"],
+      remote: undefined,
+    });
+    expect(launchWords(["--remote-control", "--model", "opus"])).toMatchObject({
+      others: ["--remote-control"],
+      model: "opus",
       prompt: undefined,
     });
   });

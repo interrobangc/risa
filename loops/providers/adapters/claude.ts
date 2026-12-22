@@ -121,6 +121,8 @@ function wordsOf(launch: Launch, id?: string): string[] {
   const list = (name: string, of: readonly string[] | undefined) => (of ? [`${name}=${of.join(",")}`] : []);
   return [
     ...(launch.words ?? []),
+    // With no conversation named, it must not take the prompt for one.
+    ...(c && "resume" in c && !c.resume ? ["--resume"] : []),
     ...flag("--plugin-dir", plugin),
     ...list("--allowedTools", tools?.allowed),
     ...list("--tools", tools?.only),

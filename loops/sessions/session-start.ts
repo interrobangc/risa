@@ -125,10 +125,7 @@ function stepsOf({ opts, pid: p, words: given }: ReturnType<typeof parseArgs>): 
         // A fresh hotfix's conversation is given an id, kept so a reopen goes on with that one (RISA-1186). In
         // the background the program picks it, and the record keeps the row's (RISA-3012).
         const fresh =
-          kind === "hotfix" &&
-          how === "terminal" &&
-          !c &&
-          !words.others.some((w) => ["--fork-session", "--resume", "-r"].includes(w));
+          kind === "hotfix" && how === "terminal" && !c && !words.others.includes("--fork-session");
         if (fresh) words.conversation = { id: randomUUID() };
         const now = words.conversation;
         const id =

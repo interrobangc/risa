@@ -47,6 +47,9 @@ it("tailFacts gives the odd row no turns, says why once a file, and reads the go
   expect(tails()).toEqual([0, 1]);
   expect(tails()).toEqual([0, 1]);
   expect(said).toEqual([expect.stringMatching(CAUSE)]);
+  // Its record put right, the same file is read.
+  delete rowsHere[0].cli;
+  expect(tails()).toEqual([1, 1]);
 });
 
 it("presenceFacts lists both, the odd one with its program and no run", () => {
