@@ -1,4 +1,4 @@
-// cost.ts's dated transcript rows and `report import` (cost-measure slice 2): the parser
+// Dated transcript rows and importLedgers (`risa cost import`, cost-measure slice 2): the parser
 // keeps each message's time and 1-hour cache write, and the import puts the ledger files'
 // rows on the file's hub (freshHub: a test Postgres database, else a `pglite:` folder), dated from the transcripts
 // still on disk, leaving the files as they were; a dead port stands in for a down hub.
@@ -6,15 +6,15 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { attribute, mergeRows } from "./cost.ts";
+import { importLedgers } from "./ledger.ts";
+import { attribute, mergeRows } from "./rows.ts";
 import { projectFolder } from "../test-support/transcripts.ts";
-import { parseTranscript } from "./transcript-fixture.ts";
-import { costRows } from "../usage/door.ts";
+import { FACTS, parseTranscript } from "./transcript-fixture.ts";
+import { costRows } from "./door.ts";
 import { freshHub } from "../test-support/test-hub.ts";
-import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 
-const HERE = new URL(".", import.meta.url).pathname;
 const OPUS = "claude-opus-5-5";
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
@@ -61,7 +61,7 @@ describe("a parsed transcript row", () => {
       cacheWrite1h: 6,
       at: "2026-11-28T09:15:00.000Z",
     });
-    const [a] = attribute(rows, "tea");
+    const [a] = attribute(rows, "tea", FACTS);
     expect(a).toMatchObject({ line: "orchestration", cacheWrite1h: 6, at: "2026-11-28T09:15:00.000Z" });
     // A ledger row from before the time was kept doesn't wipe it out, either way round.
     const old = ledgerRow("m1");
@@ -81,7 +81,7 @@ describe("a parsed transcript row", () => {
   });
 });
 
-describe("risa cost import", () => {
+describe("importLedgers", () => {
   const root = tempDir("cost-import-");
   const main = join(root, "main.repo");
   const projects = join(root, "projects");
@@ -93,11 +93,7 @@ describe("risa cost import", () => {
   afterAll(() => dropHub());
   afterAll(() => removeTemp(root));
 
-  const cli = (/** @type {NodeJS.ProcessEnv} */ e) =>
-    runGroup(process.execPath, [join(HERE, "cost.ts"), "report", "import"], {
-      encoding: "utf8",
-      env: e,
-    });
+  const load = (/** @type {NodeJS.ProcessEnv} */ e) => importLedgers(main, "fixture", { ...FACTS, env: e });
   const files = () => ["tea.json", "coffee.json"].map((f) => readFileSync(join(ledgers, f)));
 
   beforeAll(async () => {
@@ -134,14 +130,11 @@ describe("risa cost import", () => {
   });
 
   it(
-    "refuses on a dead hub with the hub-down line, putting nothing",
+    "throws HubDown on a dead hub, putting nothing",
     () => {
       const before = files();
-      const r = cli({ ...env, RISA_HUB_URL: DEAD });
-      expect(r.status).not.toBe(0);
-      expect(r.stdout).toBe("");
-      expect(r.stderr.trim()).toMatch(
-        /^cost: the hub is down, and nothing was imported: the cost rows are kept on it \(.+\)$/,
+      expect(() => load({ ...env, RISA_HUB_URL: DEAD })).toThrow(
+        expect.objectContaining({ name: "HubDown" }),
       );
       expect(files()).toEqual(before);
       expect(costRows("fixture", {}, { env })).toEqual([]);
@@ -153,10 +146,11 @@ describe("risa cost import", () => {
     "puts every row under the project, the topic with transcripts dated; a second run changes nothing",
     () => {
       const before = files();
-      const first = cli(env);
-      expect(first.stderr).toBe("");
-      expect(first.status).toBe(0);
-      expect(first.stdout).toBe("coffee: 2 rows, 0 dated\ntea: 3 rows, 2 dated\n");
+      const first = load(env);
+      expect(first).toEqual([
+        { topic: "coffee", rows: 2, dated: 0 },
+        { topic: "tea", rows: 3, dated: 2 },
+      ]);
       const stored = costRows("fixture", {}, { env });
       expect(stored.map((r) => [r.id, r.topic, r.line, r.at, r.cacheWrite1h])).toEqual([
         ["c1", "coffee", "orchestration", null, 0],
@@ -167,9 +161,7 @@ describe("risa cost import", () => {
       ]);
       expect(costRows("other", {}, { env })).toEqual([]);
 
-      const second = cli(env);
-      expect(second.status).toBe(0);
-      expect(second.stdout).toBe(first.stdout);
+      expect(load(env)).toEqual(first);
       expect(costRows("fixture", {}, { env })).toEqual(stored);
       expect(files()).toEqual(before);
     },

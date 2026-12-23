@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
 import { entries, outboxDir } from "../asks/outbox.ts";
-import { MAX_TEXT } from "../asks/messages.ts";
+import { MAX_TEXT } from "../messaging/messages.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";

@@ -43,7 +43,7 @@ import {
 import { machineName } from "../config/machine-name.ts";
 import { MachineConfigError, configFor, loadMachineConfig, mainOf } from "../config/machine.ts";
 import { send } from "./message.ts";
-import { MessageError, hubFailed } from "./messages.ts";
+import { MessageError, hubFailed } from "../messaging/door.ts";
 import { storeNameOf } from "../fleet/peers.ts";
 import { appendEvent } from "../landing/run-log.ts";
 import { StoreError } from "../store/private-store-read.ts";

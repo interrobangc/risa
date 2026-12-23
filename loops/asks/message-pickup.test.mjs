@@ -20,7 +20,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { BRANCH } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { publicKeyOf, signEnvelope } from "./envelope.ts";
+import { publicKeyOf, signEnvelope } from "../messaging/envelope.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
 import { BACKOFF_FIRST_MS, claimsDirOf, sweepInboxes } from "./inbox-sweep.ts";
 import { readerOf, readerTest, waitForMessages } from "./message.ts";
@@ -34,7 +34,7 @@ import {
   pushReads,
   watchSec,
 } from "./message-pickup.ts";
-import { createMessage, listMessages, mailboxDir, sessionMailbox } from "./messages.ts";
+import { createMessage, listMessages, mailboxDir, sessionMailbox } from "../messaging/messages.ts";
 import { hereCall, hubMailbox, listHere, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";

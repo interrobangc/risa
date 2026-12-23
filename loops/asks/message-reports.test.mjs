@@ -1,5 +1,5 @@
 // A report is left to a live tender (agent-roles-tender slice 3): isReport and leftToTender
-// (messages.ts), and `messages` / `messages --wait` / `messages --done` (message.ts) over a
+// (report-hold.ts), and `messages` / `messages --wait` / `messages --done` (message.ts) over a
 // temp main checkout, mailbox and sessions folder. The live coordinator and tender are
 // sleeping children under records that started with them (as coordinator-mailbox.test.mjs).
 // The mailbox is on the file's one hub (hub-mailbox-fixture.ts, direct-messaging-4).
@@ -7,7 +7,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { isReport, leftToTender, REPORT_MIN } from "./messages.ts";
+import { isReport, leftToTender, REPORT_MIN } from "./report-hold.ts";
 import { reportMessage } from "./report.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { fileHere, hubMailbox, listHere, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
@@ -21,7 +21,7 @@ const compileCache = useCompileCache();
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = join(HERE, "message.ts");
-const MESSAGES = pathToFileURL(join(HERE, "messages.ts")).href;
+const MESSAGES = pathToFileURL(join(HERE, "../messaging/messages.ts")).href;
 const from = { project: "harbor", machine: "test-machine", session: null };
 const REPORT = reportMessage({
   kind: "fault",

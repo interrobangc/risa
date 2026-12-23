@@ -126,7 +126,12 @@ function checkTimes(args: string[], h: Here, env: Env, start: Start): number {
     i++;
   }
   const log = folder(env, "RISA_CHECK_LOG", ".check-times.log", h);
-  return startNode(start, "check-times.ts", ["--log", log, ...(since ? ["--since", since] : [])], env);
+  return startNode(
+    start,
+    "testing/check-times.ts",
+    ["--log", log, ...(since ? ["--since", since] : [])],
+    env,
+  );
 }
 
 /** A temp file's name as mktemp makes it, the file itself gone (the capped mark); "" when none could be made. */

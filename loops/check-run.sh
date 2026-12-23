@@ -112,7 +112,7 @@
 # A pass prints only the budget's line, the time gate's lines, the static step's
 # slowest scripts and the log's path.
 # Quick and full checks print the command's output as it runs.
-# Then its signals (check-times.ts signals: a limit, a slow run, a flake) report
+# Then its signals (commands/check-signals.ts: a limit, a slow run, a flake) report
 # themselves (signal.ts), its own line found by its start and checkout even when
 # another check's line follows it; they never change the exit.
 # A failed `slice hand-off` check then runs sessions/slice-failures.ts after-check: at a
@@ -487,8 +487,8 @@ printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t
   "$(clean "$end5")" "$(clean "$end1")" "$(clean "$end_rising")" "$(clean "$script_times")" >> "$log"
 # The check's signals (a limit, a slow run, a flake) report themselves, judging this run's
 # line by its identity (start, checkout), not the log's last; the exit is unchanged.
-node "$here/check-times.ts" signals --log "$log" --start "$start" --checkout "$(basename "$top")" \
-  > /dev/null 2>&1 || true
+node "$here/commands/check-signals.ts" --log "$log" --start "$start" --checkout "$(basename "$top")" \
+  > /dev/null || true
 # A failed hand-off check of a Sonnet slice: at its second real failure, the last line
 # tells the slice to hand off for its Opus rerun, or as usual when a failure only timed
 # out and passes alone, at most 8 minutes more (sessions/slice-failures.ts; RISA-2117, RISA-3217).

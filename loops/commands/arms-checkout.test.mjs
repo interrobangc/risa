@@ -18,7 +18,7 @@ import { PRD, SAMPLE, TRUNK, git, gitDir, installed, nvmrc, runs } from "../test
 import { staleImports } from "./sync-renamed.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { failureKind, parseLog } from "../check-times.ts";
+import { failureKind, parseLog } from "../testing/check-times.ts";
 import { realFailures } from "../sessions/slice-failures.ts";
 import { fileURLToPath } from "node:url";
 

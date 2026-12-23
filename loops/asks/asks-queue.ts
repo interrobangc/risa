@@ -5,7 +5,7 @@
 // it, { refused, refusedAt }.
 //
 // - The id q<n> comes from a high-water mark that only rises (`.seq.d/<n>`, one empty file
-//   per number, as notices.ts keeps it), so a number is never used twice, even after old
+//   per number, loops/shared/folder-seq.ts), so a number is never used twice, even after old
 //   entries are removed. An entry is taken exclusively (link(2) of a fully written temp file).
 // - The key (the machine's name and a random part) goes with the ask to the hub's create,
 //   which returns the ask already stored under it: filing twice gives one ask.
@@ -27,6 +27,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { raiseSeq, readSeq } from "../shared/folder-seq.ts";
 
 /** The queue folder's name, inside the asks folder. */
 export const QUEUE = ".queue";
@@ -37,7 +38,6 @@ export const KEEP_MS = 7 * 86_400_000;
 /** How long one hub create of a drain may take. */
 export const DRAIN_CALL_MS = 5000;
 
-const SEQ_DIR = ".seq.d";
 const ENTRY_FILE = /^q(\d+)\.json$/;
 
 /** A full queue's refusal. */
@@ -78,15 +78,6 @@ const numbersIn = (folder: string, re: RegExp): number[] => {
     throw e;
   }
 };
-const readSeq = (q: string) => Math.max(0, ...numbersIn(join(q, SEQ_DIR), /^(\d+)$/));
-/** Raise the mark to at least N; never lowers it (each raise deletes only marks below its own). */
-function raiseSeq(q: string, n: number) {
-  const marks = join(q, SEQ_DIR);
-  mkdirSync(marks, { recursive: true });
-  writeFileSync(join(marks, String(n)), "");
-  for (const m of numbersIn(marks, /^(\d+)$/)) if (m < n) gone(join(marks, String(m)));
-}
-
 const readEntry = (q: string, n: number): QueueEntry | null => {
   try {
     return JSON.parse(readFileSync(join(q, `q${n}.json`), "utf8"));

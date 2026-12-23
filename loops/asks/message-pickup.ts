@@ -29,7 +29,7 @@
 // none is dropped.
 //
 // Each row is checked first: an imported one (the cutover's copy
-// from git) is taken unsigned; any other must verify (loops/asks/envelope.ts verifyEnvelope) under
+// from git) is taken unsigned; any other must verify (loops/messaging/envelope.ts verifyEnvelope) under
 // its sender machine's published key, the keys fetched once per pickup (`keys.get`). An
 // unsigned or bad-signature row, or one whose machine has published no key KEY_WAIT_MS after
 // sending (RISA-2435: a send queued before its key was published waits that long), is dropped
@@ -113,7 +113,6 @@ import { dirname, join } from "node:path";
 import { storeIdOf } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { CONFIG_NAME, configIn, inboxStore, loadConfig } from "../config/config.ts";
-import { verifyEnvelope } from "./envelope.ts";
 import { homeOf } from "../fleet/home.ts";
 import { machineName } from "../config/machine-name.ts";
 import { connect as connectHub, withRetry } from "../store/hub-db.ts";
@@ -122,6 +121,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { MARKER_FILE, cacheDir, defaultHub, hubEnv, parseMarker, viaHub } from "../store/live-backend.ts";
 import { HUB_VAR } from "../config/machine.ts";
 import {
+  verifyEnvelope,
   MessageError,
   checkText,
   createMessage,
@@ -139,7 +139,7 @@ import {
   unsentReads,
   writeMarker,
   writeNote,
-} from "./messages.ts";
+} from "../messaging/door.ts";
 import { OUTBOX, drain, queueSigned } from "./outbox.ts";
 import { inboxKey, recordWatchedInbox } from "./watch-record.ts";
 import { readRecords, recordLive, passProbe } from "../sessions/sessions.ts";

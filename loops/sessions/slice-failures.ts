@@ -30,7 +30,7 @@
 // refuses a third hand-off check, and watch.ts --handoff names the redo.
 //
 // Exports:
-//   realFailures(runs, worktree, env)  the check log's runs (check-times.ts parseLog) that
+//   realFailures(runs, worktree, env)  the check log's runs (testing's parseLog) that
 //       are WORKTREE's real hand-off failures (WORKTREE: its path or its name, the log's
 //       second field), those that only timed out among them. Pure.
 //   aloneRunner(worktree, opts)        a function: whether a test file passes alone, each
@@ -81,7 +81,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { branchKinds } from "../config/config.ts";
-import { parseLog } from "../check-times.ts";
+import { parseLog } from "../testing/door.ts";
 import { redoModel, rerunDuePath } from "./slice-redo.ts";
 
 type Env = Record<string, string | undefined>;

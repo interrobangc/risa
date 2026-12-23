@@ -5,7 +5,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseLog } from "../check-times.ts";
+import { parseLog } from "../testing/check-times.ts";
 import { digest } from "./check-digest.ts";
 import { STATIC_SCRIPTS, entriesChanged, scopedSteps } from "./static-all.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";

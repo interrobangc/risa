@@ -201,7 +201,7 @@ function installTool(dir: string): void {
   stub("loops/check-plan.mjs", PLAN_STUB);
   stub("loops/check-hook.sh", CHECK_HOOK);
   stub("loops/check-budget.ts", BUDGET_STUB);
-  stub("loops/check-times.ts", TIMES_STUB);
+  stub("loops/testing/check-times.ts", TIMES_STUB);
   stub("loops/lease.sh", LEASE);
   // The notice board runs in the front door: silenced, and no part of a block.
   stub("loops/asks/notice-gate.ts", 'export const gateText = () => "";\n');

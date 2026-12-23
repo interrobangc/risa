@@ -1,6 +1,6 @@
 // The standing sweep (cost-measure-3, RISA-1546): the backlog, inbox, coordinator and
 // tender sessions' spend into the hub's cost rows. Their Claude ids are tagged in the run
-// log by their hooks (heartbeat.ts: `session-claude` { sessionKind, name, id,
+// log by their hooks (`session-claude` { sessionKind, name, id,
 // transcript }); the sweep reads the tagged transcripts, and each one's
 // subagents', changed since its last run, and puts their rows under topic =
 // the session kind, each with `kind` (the same) and `subagent`, line `orchestration` or
@@ -9,7 +9,7 @@
 // Hotfix, side and recovery sessions (cost-measure-4, RISA-1892..1894) are tagged the same
 // way; their rows go under topic = kind = the session kind, line = the event's session name
 // (`hotfix-<t>`, `side-<id>`, `recover`), subagent rows too (only the mark sets them apart).
-// One whose transcript sits in a topic worktree's projects folder (cost.ts folderTopic: a
+// One whose transcript sits in a topic worktree's projects folder (folderTopic: a
 // planner's or orchestrator's job agent runs in the caller's cwd) is skipped: that topic's
 // ledger reads it, and stays its one writer (a put by message id overwrites topic and kind).
 //
@@ -18,7 +18,7 @@
 //   to read: { path, kind, subagent } for those whose mtime is at or after SINCE (ms; none:
 //   every one), one per path, the first event naming it giving its kind; a hotfix, side or
 //   recovery event's carry `line` (its name), and SKIP(transcript) true leaves one out.
-// - sweepStanding({ main, project, env, hub }): the runner. No hub configured (hubConfigured):
+// - sweepStanding({ main, project, log, env, hub }): the runner. No hub configured (hubConfigured):
 //   { status: "no-hub" }, nothing read. Else it takes the lock (a folder beside the run log,
 //   made by mkdirSync without recursive, so one run holds it; one older than 10 minutes is
 //   stale and taken; a fresh held one: { status: "running" }), notes its start (the earlier of
@@ -29,28 +29,30 @@
 //   or one below cost-kinds throws (HubDown, HubOld) and leaves the stamp, so the next run
 //   reads the same files again (the put is an upsert by message id).
 //
-// The paths, per checkout (sweepPaths): the run log is the hooks' (landing/run-log.ts runLogPath:
-// RISA_RUN_LOG, else beside RISA_SESSIONS_DIR, else <main>/.loops/.run-log.jsonl); the stamp <main>/.loops/.cost-sweep.json;
-// the lock .cost-sweep.lock beside the run log. `cost.ts ledger --standing` runs it, and
+// The paths, per checkout (sweepPaths): the run log is the caller's to name (LOG, where the hooks write);
+// the stamp <main>/.loops/.cost-sweep.json; the lock .cost-sweep.lock beside the run log.
+// `ledger --standing` runs it, and
 // session.sh starts that at each standing session's start.
 //
-// - backfillNamed(main, { env }): the one-time backfill for named backlog sessions
+// - backfillNamed(main, { log, tag, env }): the one-time backfill for named backlog sessions
 //   (`backlog-<name>`) that ran before their hooks tagged them (RISA-1813): each top-level
 //   transcript of MAIN's project folder whose custom title (within its first 20 lines) is
-//   `backlog - <name>[ (…)]` gets its `session-claude` event, once per id, and the stamp
+//   `backlog - <name>[ (…)]` gets its `session-claude` event, once per id (TAG, the caller's writer), and the stamp
 //   goes, so the next sweep reads these older files. It does both under the sweep's lock
 //   (RISA-1845: a sweep in flight would otherwise stamp over the removal): while a fresh
 //   run holds it, it retries every second for up to BACKFILL_WAIT_MS (30 s, never past
 //   STALE_LOCK_MS), then gives { status: "running" }, nothing tagged and the stamp left.
-//   `cost.ts ledger --standing --backfill` runs it before the sweep (and exits 1 on
+//   `ledger --standing --backfill` runs it before the sweep (and exits 1 on
 //   "running"); nothing runs it at a session's start.
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { folderTopic, rowsOf } from "./cost.ts";
 import { accountsProgram } from "../providers/door.ts";
-import { hubConfigured, putCostRows } from "../usage/door.ts";
 import { hubEnv } from "../store/live-backend.ts";
-import { appendEvent, runLogPath } from "../landing/run-log.ts";
+import { folderTopic } from "./collect.ts";
+import { putCostRows } from "./hub-cost.ts";
+import type { HubFn } from "./hub-cost.ts";
+import { hubConfigured } from "./ledger.ts";
+import { rowsOf } from "./rows.ts";
 
 /** A lock older than this is a dead run's. */
 export const STALE_LOCK_MS = 10 * 60 * 1000;
@@ -109,10 +111,9 @@ export function standingTranscripts(
   return out;
 }
 
-/** The sweep's files for the checkout MAIN. */
-export function sweepPaths(main: string, env: NodeJS.ProcessEnv = process.env) {
-  const log = runLogPath(env, main);
-  return { log, stamp: join(main, ".loops/.cost-sweep.json"), lock: join(dirname(log), ".cost-sweep.lock") };
+/** The sweep's files for the checkout MAIN, whose run log is LOG. */
+export function sweepPaths(main: string, log: string) {
+  return { stamp: join(main, ".loops/.cost-sweep.json"), lock: join(dirname(log), ".cost-sweep.lock") };
 }
 
 /** The run log's events, [] when there is none; a line that isn't JSON is skipped. */
@@ -220,18 +221,21 @@ const standingRow = (r: any, kind: string, subagent: boolean, line: string | und
 export function sweepStanding({
   main,
   project,
+  log,
   env = process.env,
   hub,
   now = Date.now,
 }: {
   main: string;
   project: string;
+  /** The run log its sessions are tagged in. */
+  log: string;
   env?: NodeJS.ProcessEnv;
-  hub?: (op: string, args?: any) => any;
+  hub?: HubFn;
   now?: () => number;
 }): { status: "no-hub" | "running" | "nothing" } | { status: "put"; rows: number; files: number } {
   if (!hubConfigured(env)) return { status: "no-hub" };
-  const { log, stamp, lock } = sweepPaths(main, env);
+  const { stamp, lock } = sweepPaths(main, log);
   const taken = now();
   if (!takeLock(lock, taken)) return { status: "running" };
   try {
@@ -285,23 +289,32 @@ const NAMED_TITLE = /^backlog - ([a-z0-9-]+)( \(.*\))?$/;
 const namedBacklog = (path: string) => NAMED_TITLE.exec(program().wrote.title(path) ?? "")?.[1] ?? null;
 
 /**
- * Tags the named backlog sessions' transcripts of the checkout MAIN in its run log, once
- * per id, and removes the sweep's stamp, both under the sweep's lock. FOUND: the named
+ * Tags the named backlog sessions' transcripts of the checkout MAIN in its run log LOG, once
+ * per id (TAG writes one `session-claude` event of its fields: true when it wrote), and removes the sweep's stamp, both under the sweep's lock. FOUND: the named
  * transcripts; TAGGED: the events appended. A fresh run holding the lock past WAITMS
  * (capped at STALE_LOCK_MS; PAUSE between tries): { status: "running" }, nothing done.
  */
 export function backfillNamed(
   main: string,
   {
+    log,
+    tag,
     env = process.env,
     now = Date.now,
     waitMs = BACKFILL_WAIT_MS,
     pause: wait = pause,
-  }: { env?: NodeJS.ProcessEnv; now?: () => number; waitMs?: number; pause?: (ms: number) => void } = {},
+  }: {
+    log: string;
+    tag: (fields: Record<string, unknown>) => boolean;
+    env?: NodeJS.ProcessEnv;
+    now?: () => number;
+    waitMs?: number;
+    pause?: (ms: number) => void;
+  },
 ): { status: "running" } | { status: "tagged"; tagged: number; found: number } {
   const { wrote } = program();
   const folder = join(wrote.root(env), wrote.folderName(main));
-  const { log, stamp, lock } = sweepPaths(main, env);
+  const { stamp, lock } = sweepPaths(main, log);
   const retries = Math.floor(Math.min(waitMs, STALE_LOCK_MS) / BACKFILL_RETRY_MS);
   for (let i = 0; !takeLock(lock, now()); i++) {
     if (i >= retries) return { status: "running" };
@@ -320,7 +333,7 @@ export function backfillNamed(
         id: wrote.run({ transcript }),
         transcript,
       };
-      if (appendEvent(log, "session-claude", fields, { once: ["id"] })) tagged++;
+      if (tag(fields)) tagged++;
     }
     rmSync(stamp, { force: true });
     return { status: "tagged", tagged, found };

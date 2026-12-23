@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { branchKinds } from "../config/config.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { topicFolders } from "../cost/cost.ts";
+import { topicFolders } from "../usage/door.ts";
 import { adapterFor } from "../providers/door.ts";
 import { projectFolder } from "../test-support/transcripts.ts";
 import { loadMachineConfig } from "../config/machine.ts";

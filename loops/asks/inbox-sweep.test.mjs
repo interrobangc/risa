@@ -10,7 +10,7 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { publicKeyOf, signEnvelope } from "./envelope.ts";
+import { publicKeyOf, signEnvelope } from "../messaging/envelope.ts";
 import { BACKOFF_FIRST_MS, claimsDirOf, sweepInboxes } from "./inbox-sweep.ts";
 import { pickup } from "./message-pickup.ts";
 import {
@@ -26,7 +26,7 @@ import {
   ownMailbox,
   sessionMailbox,
   writeNote,
-} from "./messages.ts";
+} from "../messaging/messages.ts";
 import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { freshHub } from "../test-support/test-hub.ts";

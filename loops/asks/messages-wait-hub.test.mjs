@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { formatSent, lastWords, reply, waitForMessages } from "./message.ts";
-import { ON_HUB, backlogMailbox, mailboxDir, sessionMailbox, writeNote } from "./messages.ts";
+import { ON_HUB, backlogMailbox, mailboxDir, sessionMailbox, writeNote } from "../messaging/messages.ts";
 import { entries, outboxDir } from "./outbox.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { HUB_STATE, cacheDir } from "../store/live-backend.ts";

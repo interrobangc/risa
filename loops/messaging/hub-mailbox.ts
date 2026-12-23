@@ -1,9 +1,9 @@
 // A mailbox's state on the hub (direct-messaging-3, RISA-1525): the mailbox.* operations of
-// hub-ops.ts, over the columns and the counter table of db/migrations/NNN-mailbox.sql.
+// the hub, which loops/store/hub-ops.ts serves from messaging's door, over the columns and the counter table of db/migrations/NNN-mailbox.sql.
 //
 // A mailbox is PROJECT, MACHINE (each machine has its own) and BOX: "" the project's,
 // `backlog`, or a session's name. A row is filed once, in one box, under a number that box
-// never gives twice; its record for a session is the mailbox file's (loops/asks/messages.ts),
+// never gives twice; its record for a session is the mailbox file's (messages.ts),
 // id `m<num>`. Open: not done (read_at) and not dropped. NOW is an ISO time, else the clock.
 //
 // - mailbox.file({ project, machine, entries: [{ id, box, verified }], now? }): in one
@@ -35,8 +35,8 @@
 // Each refuses a missing project or machine, and answers HubOld on a hub below the mailbox
 // migration. A transaction locks its message rows first, then its counters, each in one order,
 // so two never wait on each other.
-import { DONE_KEEP_MS, stampGen } from "../asks/messages.ts";
-import { HubOld, migrationFiles, schemaOf } from "./hub-db.ts";
+import { DONE_KEEP_MS, stampGen } from "./messages.ts";
+import { HubOld, migrationFiles, schemaOf } from "../store/hub-db.ts";
 
 /** The mailbox migration's number, from the release's files (renumbered at landing). */
 export const mailboxSchema = () =>
@@ -85,7 +85,7 @@ function mailOf(r: any) {
   return {
     id: `m${r.num}`,
     hubId: r.id,
-    // A wait's wake-up is known by its own store id (asks/wait-rules.ts waitMessage).
+    // A wait's wake-up is known by its own store id (wait-rules.ts waitMessage).
     storeId: via === "wait" && storeId ? storeId : r.id,
     from,
     to,
@@ -362,7 +362,7 @@ async function mailSummary(db: any, a: any) {
 }
 
 /** The mailbox operations, by name (hub-ops.ts OPS): async (db, args) → a JSON value. */
-export const MAILBOX_OPS = {
+export const mailboxOps = {
   "mailbox.file": fileMail,
   "mailbox.list": listMail,
   "mailbox.shown": showMail,

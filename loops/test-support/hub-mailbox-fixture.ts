@@ -6,7 +6,7 @@
 // machine's pickup does. The prior art: asks/messages-hub.test.mjs.
 import { join } from "node:path";
 import { pickup } from "../asks/message-pickup.ts";
-import { localRecord, mailboxDir, movedBox, writeMarker } from "../asks/messages.ts";
+import { localRecord, mailboxDir, movedBox, writeMarker } from "../messaging/messages.ts";
 import { drain, queueSigned } from "../asks/outbox.ts";
 import { hubCall, hubCallHere } from "../store/hub.ts";
 import { freshHub } from "./test-hub.ts";

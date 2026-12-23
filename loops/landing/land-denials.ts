@@ -162,7 +162,7 @@ export function landDenials(
  * The denied land calls in FOLDERS (projectFolders'), oldest first. With SINCE (a
  * date), a transcript last written before it is skipped, and so is an earlier denial.
  * A call a continuation copy repeats in another file counts once, by its tool-use
- * id, as cost/cost.ts counts a message (RISA-1604).
+ * id, as usage/rows.ts counts a message (RISA-1604).
  */
 export function readDenials(
   folders: string[],
