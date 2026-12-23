@@ -18,7 +18,7 @@
   "ci/promote.mjs": 1,
   "ci/release-gate.mjs": 1,
   "ci/write-verdict.mjs": 1,
-  "loops/asks/skeptics.ts": 1,
+  "loops/asks/record-store.ts": 1,
   "loops/attention/answers.ts": 1,
   "loops/attention/asks-import.ts": 2,
   "loops/attention/listen.ts": 2,

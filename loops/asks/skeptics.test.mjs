@@ -25,6 +25,7 @@ import {
   skepticDir,
   useRecord,
 } from "./skeptics.ts";
+import * as skeptics from "./skeptics.ts";
 import { briefParts, planChecklist } from "./skeptic-briefs.ts";
 import { codeGo } from "../landing/land-skeptic.ts";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -48,6 +49,19 @@ beforeAll(() => {
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 beforeEach(() => {
   dir = mkdtempSync(join(root, "store-"));
+});
+
+/**
+ * The types skeptics.ts exported before its cut: one gone fails the typecheck.
+ * @typedef {[import("./skeptics.ts").Finding, import("./skeptics.ts").HubCall, import("./skeptics.ts").SkepticDir, import("./skeptics.ts").SkepticPlace, import("./skeptics.ts").SkepticRecord, import("./skeptics.ts").TopicMark, import("./skeptics.ts").Wanted]} OldTypes
+ */
+
+it("still exports every value it did before its cut into modules", () => {
+  const names =
+    "BACKLOG_ID CODE_ROUNDS DEFAULT_MAX_MIN DESIGN_RETIRED FINDING_LEVELS FINDING_LINE FIX_FIRST FULL_SHA NO_ROUND_4 SkepticError TRIGGERS VERDICTS blockerLines checkFable checkRecord codeBriefBase codeBriefRefusal codeNextRound codeRecordsSince codeReviewedBelow codeRound codeRoundRefusal findingCounts folderContents folderOf formatRecords getRecord holdsRecords hubProject isAncestor lastCodeReview lastLanded listRecords markLanded markPlanStart maxAgeMin mergedSlices parseFindings planHash planStartOf planVerdict questionHash readRules recordVerdict rerunRevertSubject revertedSlices roundError skepticConfig skepticDir useRecord".split(
+      " ",
+    );
+  expect(names.filter((n) => !(n in skeptics))).toEqual([]);
 });
 
 /** The code a call is refused with (a SkepticError's), or null when it isn't refused. */

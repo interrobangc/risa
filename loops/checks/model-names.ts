@@ -17,7 +17,7 @@ export const ALLOWED: Readonly<Record<string, string>> = Object.freeze({
   "loops/sessions/slice-failures.ts": "acts on the plan's own word",
   "loops/sessions/slice-step-up.ts": "acts on the plan's own word",
   "loops/sessions/slice-redo.ts": "acts on the plan's own word",
-  "loops/asks/skeptics.ts": "a filter",
+  "loops/asks/findings.ts": "a filter",
   "backlog/ranks.ts": "who set a rank",
   "loops/fleet/fleet-budget.ts": "who set a budget",
   "loops/fleet/fleet-records.ts": "who set a budget",
