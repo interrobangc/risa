@@ -18,7 +18,7 @@
 // machineStep writes it when one is due (machineDue, pure, the digest's rules without the
 // urgent one): anything but `at` differs from the last write and 5 minutes have passed
 // ("changed"), or 30 minutes have ("heartbeat"). The last write's hash and time are the
-// dispatcher's state (`machine` in .dispatch.json). A dry run prints what it would write;
+// dispatcher's state (its `machine`). A dry run prints what it would write;
 // a store failure is one line and a retry at the next due tick.
 //
 // machinesNow reads every machine's record from the store's last fetched copy; one whose

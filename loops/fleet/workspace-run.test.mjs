@@ -31,7 +31,8 @@ import { loadMachineConfig } from "../config/machine.ts";
 import { processTable } from "../shared/processes.ts";
 import { toolChildEnv } from "../test-support/test-env.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { lockHolder } from "../dispatch/lock-holder.ts";
+import { lockHolder, pathsOf } from "../dispatch/lock-holder.ts";
+import { stayDownMark } from "../dispatch/marks.ts";
 import { FLEET_DOC_MARKER, main } from "./workspace.ts";
 import { autostartState, journalPath, migratePlan } from "./workspace-steps.ts";
 
@@ -141,7 +142,11 @@ esac
     table: () => new Map(),
     cwdOf: () => null,
     busy: () => null,
-    dispatcher: lockHolder,
+    stayDown: stayDownMark,
+    dispatcher: (/** @type {string} */ dir) => {
+      const pid = lockHolder(pathsOf(dir).lock);
+      return pid ? { pid, stop: "risa dispatch --stop" } : null;
+    },
     services: () => [],
   };
   const migrate = (

@@ -1,4 +1,4 @@
-// The watchdog's pure rules (dispatch/watchdog.ts): the decision, the state and the
+// The watchdog's pure rules (dispatch/watchdog-rules.ts): the decision, the state and the
 // limit reading. Nothing here reads the real .loops, sessions or usage readings.
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -10,15 +10,12 @@ import {
   RESTART_IT,
   backoffMs,
   capStep,
-  capTick,
   decide,
-  dropIntent,
-  keepIntent,
   limitedOf,
   nextState,
-  pathsOf,
-  signalIntent,
-} from "./watchdog.ts";
+} from "./watchdog-rules.ts";
+import { dropIntent, keepIntent, signalIntent } from "./marks.ts";
+import { capTick } from "./watchdog-cap.ts";
 import { DEAD_PID, MIN, NOW, iso } from "./watchdog-fixture.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
 
@@ -49,6 +46,48 @@ const rebooted = (over = {}) =>
   });
 
 describe("decide", () => {
+  it("asks in this order: each answer stands over every one after it", () => {
+    const restarts = [50, 30, 20].map((min) => NOW - min * MIN);
+    const since = NOW - 24 * 60 * MIN;
+    // Every reason at once; each step takes away the one that answered.
+    const steps = [
+      [{}, "nothing", /^stay-down: /],
+      [{ stayDown: null }, "nothing", /^a recover is running/],
+      [{ recover: { running: false, pid: null } }, "nothing", /^the dispatcher is paused/],
+      [
+        { dispatcher: { lock: "stale", pid: DEAD_PID, paused: null } },
+        "nothing",
+        /and no reboot since: left down$/,
+      ],
+      [{ downRecord: null }, "nothing", /^limited: /],
+      [{ usage: { limited: false, why: "" } }, "nothing", /^backing off after 2 failed recovers/],
+      [{ state: { since, restarts } }, "capped", /^3 restarts since /],
+      [{ state: { since } }, "recover", /^the dispatcher's pid \d+ is gone; crashed: plan-beta$/],
+      [
+        { dispatcher: { lock: "none", pid: null, paused: null } },
+        "recover",
+        /^the dispatcher's kept intent to reopen/,
+      ],
+      [{ intent: false }, "recover", /^crashed: plan-beta$/],
+      [{ sessions: [] }, "nothing", /^all healthy/],
+    ];
+    let f = rebooted({
+      stayDown: { why: "night off" },
+      recover: { running: true, pid: 777 },
+      dispatcher: { lock: "stale", pid: DEAD_PID, paused: { why: "profiling" } },
+      downRecord: { at: iso(NOW - MIN) },
+      usage: { limited: true, why: "the 5-hour limit is at 99%" },
+      state: { since, restarts, failures: 2, lastAttempt: NOW - 5 * MIN },
+      intent: true,
+    });
+    for (const [less, action, reason] of steps) {
+      f = { ...f, ...less };
+      const d = decide(f);
+      expect(d.reason).toMatch(reason);
+      expect(d.action).toBe(action);
+    }
+  });
+
   it("recovers after a reboot that follows a down record", () => {
     const d = decide(
       facts({
@@ -126,7 +165,7 @@ describe("decide", () => {
   it("a deliberate stop drops an intent an earlier stray signal kept (RISA-3416)", () => {
     const main = tempDir("watchdog-intent-");
     mkdirSync(join(main, ".loops"), { recursive: true });
-    const file = pathsOf(main).intent;
+    const file = join(main, ".loops", ".dispatch-intent.json");
     keepIntent(main, signalIntent("SIGTERM", "", NOW));
     expect(existsSync(file)).toBe(true);
     dropIntent(main);

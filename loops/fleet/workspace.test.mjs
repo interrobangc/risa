@@ -1,6 +1,7 @@
 // The fleet folder's plan, its refusals and the dry run (fleet-workspace slice 1): a temp
 // home with fictional checkouts made by `git init`, each with a config, and a machine
 // config naming them.
+import { stayDownMark } from "../dispatch/marks.ts";
 import { SESSION_STATE } from "../sessions/facts-paths.ts";
 import { renameTranscripts } from "../landing/run-log.ts";
 import { runLogIn } from "../shared/run-log-path.ts";
@@ -71,6 +72,7 @@ const quiet = {
   table: () => new Map(),
   cwdOf: () => null,
   busy: () => null,
+  stayDown: stayDownMark,
   dispatcher: () => null,
   services: () => [],
   toolRoot: "/nowhere/release",
@@ -223,7 +225,7 @@ describe("the blockers", () => {
       table: () => table,
       cwdOf: (pid) => (pid === 101 ? join(f.h, "elsewhere") : pid === 102 ? worktree : null),
       busy: () => "a check runs: lease 1: acme-1",
-      dispatcher: (lock) => (lock === join(f.acme, ".loops", ".dispatch.lock") ? 4242 : null),
+      dispatcher: (dir) => (dir === f.acme ? { pid: 4242, stop: "risa dispatch --stop" } : null),
       services: (dir) => (dir === f.console ? [{ name: "web", pid: 777 }] : []),
     });
     const has = (/** @type {string[]} */ ...parts) => lines.some((l) => parts.every((p) => l.includes(p)));
