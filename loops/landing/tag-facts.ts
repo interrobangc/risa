@@ -2,15 +2,16 @@
 //
 //   shipHeld(dir)         `{ version, pid }` while DIR's ship lock names a live pid, or a dead
 //                         ship's live `hook=<pid>` (pid: the hook's) (an empty or unparsable lock
-//                         too, as ship.ts takeLock treats it), else null
+//                         too, as takeLock treats it), else null
 //   newestOriginTag(git)  origin's newest `v*` tag (the local tags with no `origin`), null, or
 //                         "unknown" when origin can't be read
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { readBacklog } from "../../backlog/door.ts";
 import { type backlogIds } from "../config/config.ts";
 import { compareVersions, versionParts } from "../shared/versions.ts";
+import { pidAlive } from "./line-hold.ts";
+import { lockHolder } from "./ship-record.ts";
 
 /** A git runner: the args, its stdout. */
 export type Git = (args: string[]) => string;
@@ -41,38 +42,20 @@ export function backlogItems(config: Record<string, any>, main: string): Backlog
   return [...read.items(), ...read.archivedItems()];
 }
 
-/** Whether PID names a live process (EPERM: alive, another user's; anything else: dead). */
-const pidLive = (pid: number) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "EPERM";
-  }
-};
-
 /**
- * The running ship in DIR (the ships folder): `{ version, pid }` while its `.lock` (ship.ts
+ * The running ship in DIR (the ships folder): `{ version, pid }` while its `.lock` (ship-record.ts
  * takeLock's `<pid> <version> [hook=<pid>]` line) names a live pid, or names a dead ship whose
  * `hook=<pid>` is live (pid: the hook's; takeLock refuses then too, RISA-1097, RISA-3861); an
  * empty or unparsable lock is held too (pid 0), as takeLock treats it; a missing lock, or one
  * whose pid and hook (if any) are dead, is none.
  */
 export function shipHeld(dir: string): { version: string; pid: number } | null {
-  let text: string;
-  try {
-    text = readFileSync(join(dir, ".lock"), "utf8");
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw e;
-  }
-  const [word = "", version = "?", ...rest] = text.trim().split(/\s+/);
-  const pid = Number(word);
-  if (!Number.isInteger(pid) || pid <= 0) return { version, pid: 0 };
-  if (pidLive(pid)) return { version, pid };
-  // The words after the version, parsed as ship.ts lockHolder does (kept local: no ship.ts import).
-  const hook = Number(/^hook=(\d+)$/.exec(rest.find((w) => w.startsWith("hook=")) ?? "")?.[1] ?? 0);
-  return hook > 0 && pidLive(hook) ? { version, pid: hook } : null;
+  const holder = lockHolder(join(dir, ".lock"));
+  if (!holder) return null;
+  const { pid, version, hook } = holder;
+  if (!holder.valid) return { version, pid: 0 };
+  if (pidAlive(pid)) return { version, pid };
+  return pidAlive(hook) ? { version, pid: hook } : null;
 }
 
 /** The newest `v*` tag merged into REF, or null. */

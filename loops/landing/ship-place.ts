@@ -1,4 +1,4 @@
-// Where a ship's records lie (loops/landing/ship.ts), alone here so the release proposal reads the lock
+// Where a ship's records lie (ship-record.ts), alone here so the release proposal reads the lock
 // without loading a ship.
 import { join } from "node:path";
 

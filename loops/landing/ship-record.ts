@@ -143,7 +143,7 @@ const createExclusive = (file: string, text: string) => {
 };
 
 /** The lock's holder: { pid, version }, or null when there's no lock. */
-const lockHolder = (file: string) => {
+export const lockHolder = (file: string) => {
   let text: string;
   try {
     text = readFileSync(file, "utf8");
