@@ -22,8 +22,10 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { jobsIn, writeRecord } from "../test-support/job-record.ts";
 import { unnoticed } from "../test-support/hub-notice.ts";
 import { callerSession } from "../sessions/caller-session.ts";
-import { sendResultHere } from "../commands/message-send.ts";
-import { tell } from "./wait-tell.ts";
+import { sendResultHere } from "./message-send.ts";
+import { tell } from "../messaging/wait-tell.ts";
+import { nameOf } from "../roles/door.ts";
+import { backlogLiveIn } from "../sessions/coordinator-live.ts";
 import { waitRecord } from "../test-support/wait-record.ts";
 import { backlogMailbox, mailboxDir } from "../messaging/messages.ts";
 import { childEnv } from "../test-support/test-env.mjs";
@@ -169,7 +171,13 @@ function wakeFrom(s, owner) {
   const words = ["--for", "time:+1m", "--tell", "backlog"];
   writeRecord(dir, waitRecord(words, { id, main: s.root, owner }, { state: "done", exit: 0 }));
   writeFileSync(join(dir, `${id}.log`), "wait met: the tide turned\n");
-  return tell(id, { jobs: jobsIn(dir), project: "lighthouse", machine: "test-machine" });
+  return tell(id, {
+    nameOf,
+    backlogLive: (main) => backlogLiveIn(join(main, ".loops", ".sessions")),
+    jobs: jobsIn(dir),
+    project: "lighthouse",
+    machine: "test-machine",
+  });
 }
 
 /** The env without RISA_MESSAGES_DIR: the project mailbox is the main checkout's, where a wake lands. */

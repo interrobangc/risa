@@ -25,8 +25,8 @@ import { publicKeyOf, signEnvelope } from "./envelope.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
 import { sweep as sweepOf } from "../commands/pickup-facts.ts";
 import { BACKOFF_FIRST_MS, claimsDirOf } from "./inbox-sweep.ts";
-import { readerOf } from "../commands/message-facts.ts";
-import { readerTest, waitForMessages } from "../asks/message.ts";
+import { heldOf, readerOf, readerTest } from "../commands/message-facts.ts";
+import { waitForMessages } from "./wait.ts";
 import {
   FIRST_SEEN,
   SESSION_KEEP_MS,
@@ -238,7 +238,13 @@ describe("two parts of one message, picked up and read at the home", () => {
     const lines = [];
     const log = vi.spyOn(console, "log").mockImplementation((l) => void lines.push(String(l)));
     try {
-      await waitForMessages(mailboxDir(main), { RISA_MESSAGES_POLL_MS: "5" }, main, reads, null, who);
+      await waitForMessages({
+        dir: mailboxDir(main),
+        env: { RISA_MESSAGES_POLL_MS: "5" },
+        held: heldOf(main, process.env),
+        reads,
+        who,
+      });
     } finally {
       log.mockRestore();
     }

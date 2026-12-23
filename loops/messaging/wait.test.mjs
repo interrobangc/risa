@@ -10,10 +10,13 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { formatSent, lastWords, waitForMessages } from "./message.ts";
+import { formatSent } from "./message-text.ts";
+import { heldOf } from "../commands/message-facts.ts";
+import { lastWords, noneUnsure } from "./wait-end.ts";
+import { waitForMessages } from "./wait.ts";
 import { reply } from "../commands/message-send.ts";
-import { ON_HUB, backlogMailbox, mailboxDir, sessionMailbox, writeNote } from "../messaging/messages.ts";
-import { entries, outboxDir } from "../messaging/outbox.ts";
+import { ON_HUB, backlogMailbox, mailboxDir, sessionMailbox, writeNote } from "./messages.ts";
+import { entries, outboxDir } from "./outbox.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { HUB_STATE, cacheDir } from "../store/live-backend.ts";
 import { processOf } from "../shared/processes.ts";
@@ -55,7 +58,7 @@ vi.mock("../store/hub.ts", async (original) => {
 const realCall = hereCall(wire.own);
 const compileCache = useCompileCache();
 
-const CLI = fileURLToPath(new URL("./message.ts", import.meta.url));
+const CLI = fileURLToPath(new URL("../commands/message-front.ts", import.meta.url));
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const CAN_T = /the hub is down.* mail can't be read/;
@@ -132,6 +135,9 @@ function live(/** @type {string} */ name, /** @type {string} */ kind) {
   );
 }
 
+/** Nothing held. @param {any[]} shown */
+const none = (shown) => ({ shown, held: [], until: null });
+
 /** The hub answers again, past the quiet period viaHub recorded. */
 const back = () => {
   wire.down = false;
@@ -151,16 +157,15 @@ async function wait(dir, steps, { who = ANNA, reads, own } = {}) {
   /** @type {unknown[]} */ const failed = [];
   /** @type {Promise<void> | void} */ let step;
   const env = { RISA_MESSAGES_POLL_MS: "20", RISA_SESSIONS_DIR: join(main, ".loops", ".sessions") };
-  const how = await waitForMessages(
+  const how = await waitForMessages({
     dir,
     env,
-    main,
-    reads ?? null,
-    own ?? null,
+    held: heldOf(main, env),
+    reads,
+    own,
     who,
-    null,
-    who.session,
-    () => {
+    self: who.session,
+    live: () => {
       if (pending) return true;
       if (failed.length) return false;
       step = steps[++pass]?.();
@@ -170,7 +175,7 @@ async function wait(dir, steps, { who = ANNA, reads, own } = {}) {
       }
       return true;
     },
-  );
+  });
   await step;
   if (failed.length) throw failed[0];
   return how;
@@ -244,20 +249,20 @@ describe("messages --wait in a moved checkout", () => {
   it("ended by a signal while a stamp's answer is lost, prints that mail: no later wait would", async () => {
     await file("prd-tarts", "half shown");
     wire.lose = "mailbox.shown";
-    const unsures = { box: new Map(), own: new Map() };
+    const unsures = noneUnsure();
     const env = { RISA_MESSAGES_POLL_MS: "20" };
     const dir = sessionMailbox(main, TARTS.session, {});
     let pass = 0;
     /** @type {string | null} */ let mail = null;
     const live = () => {
-      if (++pass === 2) mail = lastWords("SIGTERM", TARTS.session, unsures).mail;
+      if (++pass === 2) mail = lastWords("SIGTERM", { session: TARTS.session, again: "" }, unsures).mail;
       return pass < 2;
     };
-    await waitForMessages(dir, env, main, null, null, TARTS, null, TARTS.session, live, null, unsures);
+    await waitForMessages({ dir, env, held: none, who: TARTS, live, unsures });
     expect(mail).toMatch(/half shown$/);
     back();
     expect((await open("prd-tarts"))[0].shownTo).toEqual([TARTS]);
-    expect(lastWords("SIGTERM", "", { box: new Map(), own: new Map() }).mail).toBeNull();
+    expect(lastWords("SIGTERM", { session: "", again: "" }, noneUnsure()).mail).toBeNull();
   });
 
   it("never lists the project's while a coordinator reads it, and takes what it left once it ends", async () => {
@@ -297,6 +302,36 @@ describe("messages --wait in a moved checkout", () => {
     expect(printed).toEqual([expect.stringMatching(/the oven hung$/)]);
   });
 
+  it("takes a held message as its hold ends, long before its next read", async () => {
+    await file("", "for the tender a moment");
+    const until = Date.now() + 300;
+    /** @type {import("./wait.ts").WaitFacts["held"]} */
+    const held = (list, now) => (now < until ? { shown: [], held: list, until } : { ...none(list) });
+    expect(await waitForMessages({ dir: box, env: { RISA_MESSAGES_POLL_MS: "600000" }, held })).toBe("taken");
+    expect(Date.now()).toBeGreaterThanOrEqual(until);
+    expect(printed).toEqual([expect.stringMatching(/for the tender a moment$/)]);
+  });
+
+  it("whose shell is gone, or whose session has ended, takes nothing", async () => {
+    await file("", "for the next wait");
+    const facts = { dir: box, env: {}, held: none };
+    expect(await waitForMessages({ ...facts, orphaned: () => true, live: () => false })).toBe("orphaned");
+    expect(await waitForMessages({ ...facts, live: () => false })).toBe("ended");
+    expect(printed).toEqual([]);
+    expect((await open(""))[0].deliveredAt).toBeFalsy();
+  });
+
+  it("runs its caller's pickup again the seconds later that the last one named", async () => {
+    /** @type {number[]} */ const passes = [];
+    const pass = async () => {
+      passes.push(Date.now());
+      if (passes.length === 3) await file("", "picked up");
+      return 0.02;
+    };
+    await waitForMessages({ dir: box, env: { RISA_MESSAGES_POLL_MS: "20" }, held: none, pass });
+    expect(passes).toHaveLength(3);
+  });
+
   it("lists again once its session's record names it: mail an earlier session was shown is new to it", async () => {
     await file("", "older mail");
     await realCall("mailbox.shown", {
@@ -309,7 +344,7 @@ describe("messages --wait in a moved checkout", () => {
     let pass = 0;
     const live = Object.assign(() => ++pass > 0, { who: () => (pass > 3 ? NEXT : null) });
     const env = { RISA_MESSAGES_POLL_MS: "20" };
-    await waitForMessages(box, env, main, null, null, null, null, null, live);
+    await waitForMessages({ dir: box, env, held: none, live });
     expect(printed).toEqual([expect.stringMatching(/older mail$/)]);
   });
 

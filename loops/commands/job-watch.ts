@@ -1,6 +1,6 @@
 // `risa job watch` (RISA-1708): a wait that tells a role when its condition is met, so nobody polls.
 // jobs keeps the wait (jobs/waits.ts) and knows only its check; here a condition's words become that
-// check, and telling the role (asks/wait-tell.ts) its follow-up.
+// check, and telling the role (./wait-tell.ts) its follow-up.
 //
 //   --for <condition> --tell <role> [--label L] [--note "<text>"] [-- <command…>]
 //       a live twin (same condition, role, note and worktree) starts nothing. Prints the id, then the
@@ -13,15 +13,16 @@
 // Conditions: `time:<when>` (HH:MM, an ISO time or +<n>m, fixed to an ISO time when declared),
 // `cmd -- <command>`, run in the declaring worktree (RISA-2418), `commit:<text>` and
 // `review:<topic>` (landing/wait-check.ts), and `ci:<sha>` (ci/wait-check.ts). Roles:
-// asks/wait-rules.ts.
+// messaging's.
 import { randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { JobRefusal, jobState, liveWait, readRecords, startWait, stopJob } from "../jobs/door.ts";
 import type { JobRecord, NewWait } from "../jobs/door.ts";
-import { TOPIC_NAME, sessionOf, told, toldOf } from "../asks/wait-rules.ts";
-import type { Told } from "../asks/wait-rules.ts";
+import { TOPIC_NAME, sessionOf, told, toldOf } from "../messaging/door.ts";
+import type { Told } from "../messaging/door.ts";
+import { nameOf } from "../roles/door.ts";
 import { keepsOneWait } from "../sessions/wait-words.ts";
 import { checkoutOf, headCommit } from "../shared/checkout.ts";
 import { parseAt } from "../shared/parse-at.ts";
@@ -134,12 +135,12 @@ export function declare(
   if (!opts.for || !opts.tell) throw new JobRefusal(`give --for and --tell; ${USAGE}`);
   const condition = parseCondition(opts.for, args.slice(i + 1), now);
   const role = opts.tell.trim();
-  sessionOf(role);
+  sessionOf(role, nameOf);
   const topic = /^orchestrator:(.+)$/.exec(role)?.[1] ?? /^slice\/(.+)\/\d+$/.exec(branch ?? "")?.[1];
   return {
     check: checkOf(condition, { checkout, head }),
     condition: condition.text,
-    then: `${module("loops/asks/wait-tell.ts").map(shellQuote).join(" ")} tell "$RISA_JOB_ID"`,
+    then: `${module("loops/commands/wait-tell.ts").map(shellQuote).join(" ")} tell "$RISA_JOB_ID"`,
     label: opts.label?.trim() || condition.kind,
     about: `for ${condition.text}, tell ${role}`,
     data: {
@@ -175,7 +176,7 @@ function branchOf(cwd: string) {
 
 /**
  * `watch --stop-for <session>` / `--stop-from <worktree>`: stops each live wait that
- * tells SESSION (wait-rules.ts `told`), or whose record's `checkout` is WORKTREE exactly (a
+ * tells SESSION (messaging's `told`), or whose record's `checkout` is WORKTREE exactly (a
  * realpath when it exists); `stop` prints a line for each.
  */
 export function stopWatches(
@@ -188,7 +189,7 @@ export function stopWatches(
   if (!value || args.length > 2) throw new JobRefusal(USAGE);
   const records = readRecords({ env, cwd });
   let picked: JobRecord[];
-  if (flag === "--stop-for") picked = told(records, value);
+  if (flag === "--stop-for") picked = told(records, value, nameOf);
   else {
     let where = resolve(cwd, value);
     try {

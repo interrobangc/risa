@@ -31,7 +31,7 @@ import { hubCall } from "./hub.ts";
 
 const SERVER = process.env.RISA_TEST_PG_URL ?? "";
 const ASK_TS = fileURLToPath(new URL("../asks/ask.ts", import.meta.url));
-const MESSAGE_TS = fileURLToPath(new URL("../asks/message.ts", import.meta.url));
+const MESSAGE_TS = fileURLToPath(new URL("../commands/message-front.ts", import.meta.url));
 // The drop, standing for the minutes a pulled network lasts; the children's knobs are shortened.
 const DROP_MS = scaledWait(20_000);
 const CASE_MS = scaledWait(240_000);

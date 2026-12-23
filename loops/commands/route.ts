@@ -216,6 +216,9 @@ const FRONT_DOOR =
 /** bash running `bin/risa` before its exec: `[bash ]<path>/bin/risa <word> …`. */
 const BIN_RISA = /^(?:\S*\bbash\s+)?(?:\S*\/)?(?:bin\/)?risa\s+(\S+)(.*)$/;
 
+/** Where an older release has a route's file: a process of its still runs that. */
+const FORMER: Record<string, string> = { "loops/commands/message-front.ts": "loops/asks/message.ts" };
+
 /**
  * The `risa` command a process LINE runs, as `"<name> <rest>"` (trimmed), else null: the front
  * door (its word through findRoute to the route's name, an unknown word kept as typed), a
@@ -230,7 +233,10 @@ export function commandLineArgs(line: string, table: Route[] = routes): string |
   const files = [...new Set(table.filter((r) => r.kind === "front" || r.kind === "pass").map((r) => r.file))];
   for (const file of files) {
     // A `.ts` route file matches its `.mjs` twin too: an older release's processes run that.
-    const path = file.endsWith(".ts") ? `${escaped(file.slice(0, -3))}\\.(?:mjs|ts)` : escaped(file);
+    const path = [file, FORMER[file]]
+      .filter((f) => f !== undefined)
+      .map((f) => (f.endsWith(".ts") ? `${escaped(f.slice(0, -3))}\\.(?:mjs|ts)` : escaped(f)))
+      .join("|");
     const m = new RegExp(`^\\S*node\\s+\\S*/(${path})(?=\\s|$)(.*)$`).exec(text);
     if (!m) continue;
     const own = table.filter((r) => (r.kind === "front" || r.kind === "pass") && r.file === file);

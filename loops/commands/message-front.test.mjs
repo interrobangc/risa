@@ -3,7 +3,16 @@
 // store. The hub is unreachable, so a send is observed as its signed envelope queued in the machine's
 // outbox (under the test's HOME). RISA_MACHINE_NAME, RISA_INBOX_STORE, RISA_MESSAGES_DIR and
 // RISA_MACHINE_KEY are each test's; nothing reads ~/.risa or the real .loops.
-import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
@@ -13,12 +22,19 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { CLAIMS_FILE } from "../fleet/fleet-claims.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
-import { namelessTest } from "./message.ts";
-import { MAX_TEXT, backlogMailbox, mailboxDir, sessionMailbox } from "../messaging/messages.ts";
+import { namelessTest } from "./message-facts.ts";
+import {
+  MAX_TEXT,
+  backlogMailbox,
+  createMessage,
+  mailboxDir,
+  sessionMailbox,
+} from "../messaging/messages.ts";
 import { entries, outboxDir } from "../messaging/outbox.ts";
 import { processOf } from "../shared/processes.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
-import { DEFAULT_NAMES, commandUsage } from "../commands/usage.ts";
+import { DEFAULT_NAMES, commandUsage } from "./usage.ts";
+import { childEnv } from "../test-support/test-env.mjs";
 import { runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import {
   deliverHere,
@@ -60,19 +76,53 @@ const bounded = (cmd, args, opts = {}) => {
     );
   return r;
 };
-/** bounded, failing as well on an exit other than 0. @param {string} cmd @param {string[]} args */
-const must = (cmd, args) => {
-  const r = bounded(cmd, args);
+/** bounded, failing as well on an exit other than 0. @param {string} cmd @param {string[]} args @param {object} [opts] */
+const must = (cmd, args, opts = {}) => {
+  const r = bounded(cmd, args, opts);
   if (r.status !== 0) throw new Error(`${[cmd, ...args].join(" ")} exited ${r.status}: ${r.stderr}`);
   return r.stdout;
 };
 
 const HERE = new URL(".", import.meta.url).pathname;
-const CLI = join(HERE, "message.ts");
+const CLI = join(HERE, "message-front.ts");
 // Nothing listens on port 1.
 const DEAD_HUB = "postgres://fleet:secret@127.0.0.1:1/fleet";
 // N as a number of its own, never digits inside a word or a temp path (RISA-3642).
 const alone = (/** @type {number} */ n) => new RegExp(`(?<![\\w/.-])${n}(?![\\w/.-])`);
+
+/** Each field of ROW with its type. @param {Record<string, unknown>} row */
+const typesOf = (row) =>
+  Object.fromEntries(Object.entries(row).map(([k, v]) => [k, v === null ? "null" : typeof v]));
+const SENT_FIELDS = {
+  id: "string",
+  to: "string",
+  session: "string",
+  inReplyTo: "null",
+  text: "string",
+  sentAt: "string",
+  state: "string",
+  dropReason: "null",
+  note: "null",
+  shownAt: "null",
+};
+
+/** What v0.39.0's `messages --json` gave for a message carrying every field. */
+const LISTED_FIELDS = {
+  id: "string",
+  storeId: "string",
+  from: "object",
+  to: "string",
+  text: "string",
+  sentAt: "string",
+  deliveredAt: "null",
+  doneAt: "null",
+  via: "string",
+  console: "object",
+  session: "string",
+  inReplyTo: "string",
+  hubId: "string",
+  verified: "boolean",
+};
 
 describe("the CLI", () => {
   /** @type {string} */ let root;
@@ -144,6 +194,127 @@ describe("the CLI", () => {
     store.write(MARKER_FILE, () => markerText(["messages"]), "fixture marker", { log: () => {} });
   });
   afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  it("refuses flags that don't go together, an unknown one and a missing value, each in one line", () => {
+    /** Each command line, and what its one line on stderr says. */
+    const refused = /** @type {[string[], RegExp][]} */ ([
+      [["messages", "--stop", "--wait"], /usage: .*--stop \[--orphans\]/],
+      [["messages", "--orphans"], /usage: .*--stop \[--orphans\]/],
+      ...["--move", "--done m1", "--json", "--held", "--dry-run"].map((f) => [
+        ["messages", "--stop", f],
+        /usage: .*--stop \[--orphans\]/,
+      ]),
+      [["messages", "--dry-run"], /usage: .*--move \[--dry-run\]/],
+      ...["--json", "--done m1", "--wait", "--held"].map((f) => [
+        ["messages", "--move", f],
+        /usage: .*--move \[--dry-run\]/,
+      ]),
+      [["messages", "--held", "--wait"], /usage: .*--held \[--json\]/],
+      [["messages", "--held", "--done", "m1"], /usage: .*--held/],
+      [["messages", "--loud"], /unknown option --loud/],
+      [["messages", "--done"], /--done needs a value/],
+      [["message", "plain", "hi", "--to"], /--to needs a value/],
+      [["messages", "extra"], /unexpected extra/],
+      [["message", "--thread", "m1", "extra"], /usage: .*--thread <id>/],
+      [["message", "--sent", "extra"], /usage: .*--sent \[--json\]/],
+      [["message", "--reply", "m1"], /usage: .*--reply <id>/],
+      [["message", "--console", "extra"], /usage: .*--console/],
+      [["message", "plain"], /usage: .*message <project>/],
+    ]);
+    // Side by side, eight at a time, from one shell: a node start each.
+    const lines = refused.map(
+      ([[cmd, ...args]], i) =>
+        `(out=$(node "$CLI" ${cmd} --main "$MAIN" ${args.join(" ")} 2>&1 >/dev/null); echo "$? $out") &${i % 8 === 7 ? "\nwait" : ""}`,
+    );
+    const said = must("bash", ["-c", `${lines.join("\n")}\nwait`], {
+      encoding: "utf8",
+      env: { ...env, RISA_CONFIG: join(sender, "risa.json"), CLI, MAIN: sender },
+    }).trim();
+    const left = said.split("\n");
+    expect(left).toHaveLength(refused.length);
+    for (const [args, says] of refused) {
+      const at = left.findIndex((line) => says.test(line));
+      expect([args.join(" "), said, at]).not.toContain(-1);
+      expect(left.splice(at, 1)[0]).toMatch(/^1 /);
+    }
+  });
+
+  it("--stop stops the caller's own wait, and with --orphans the one whose session is gone", async ({
+    onTestFinished,
+  }) => {
+    // Stand-in waits, by their command line; the stop's `ps` lists them alone, never this machine's.
+    const bin = join(root, "stop-bin");
+    const fake = join(root, "stop", "loops", "commands", "message-front.ts");
+    for (const dir of [bin, join(fake, "..")]) mkdirSync(dir, { recursive: true });
+    writeFileSync(fake, 'process.stdout.write("ready\\n"); setInterval(() => {}, 1 << 30);\n');
+    /** A stand-in wait of the session process OWNER, once it runs. */
+    const waiting = async (/** @type {number} */ owner) => {
+      const child = spawnGroup(process.execPath, [fake, "messages", "--wait"], {
+        env: childEnv({ PATH: process.env.PATH, CLAUDE_PID: String(owner) }),
+        stdio: ["ignore", "pipe", "ignore"],
+        onFinished: onTestFinished,
+      });
+      const ended = new Promise((done) => child.on("exit", (_code, signal) => done(signal)));
+      await new Promise((ready) => child.stdout?.once("data", ready));
+      return { pid: Number(child.pid), ended };
+    };
+    const [mine, orphan] = await Promise.all([waiting(process.pid), waiting(Number(runGroup("true").pid))]);
+    const ps = must("bash", ["-c", "command -v ps"]).trim();
+    writeFileSync(
+      join(bin, "ps"),
+      `#!/bin/bash\n[[ $1 == -axo ]] || exec ${ps} "$@"\n${ps} -o "$2" -p ${mine.pid},${orphan.pid} || true\n`,
+      { mode: 0o755 },
+    );
+    const stop = (/** @type {string[]} */ flags, extra = {}) =>
+      run(sender, ["messages", "--stop", ...flags], { PATH: `${bin}:${process.env.PATH}`, ...extra });
+
+    const orphans = stop(["--orphans"], { CLAUDE_PID: "", RISA_SESSION_NAME: "" });
+    expect([orphans.status, orphans.stderr]).toEqual([0, ""]);
+    expect(await orphan.ended).toBe("SIGTERM");
+    expect(orphans.stdout).toContain(`stopped ${orphan.pid}`);
+    expect(orphans.stdout).not.toContain(`stopped ${mine.pid}`);
+
+    const own = stop([], { CLAUDE_PID: String(process.pid), RISA_SESSION_NAME: "" });
+    expect([own.status, own.stderr]).toEqual([0, ""]);
+    expect(await mine.ended).toBe("SIGTERM");
+    expect(own.stdout).toContain(`stopped ${mine.pid}`);
+  });
+
+  it("--move with --dry-run says what it would move, and without it that it can't, the hub down", () => {
+    const main = project("moving", { repo: remote });
+    const box = join(main, ".loops", ".messages");
+    createMessage(box, { from: { project: "plain", machine: "mac-b" }, to: "moving", text: "one", now: 1 });
+    const move = (/** @type {string[]} */ ...flags) =>
+      run(main, ["messages", "--move", ...flags], { RISA_MESSAGES_DIR: "" });
+    const [dry, real] = [move("--dry-run"), move()];
+    expect(dry.stdout).toContain("would move 1 open messages");
+    expect(real.stdout).not.toContain("would move");
+    for (const r of [dry, real]) {
+      expect(r.status, r.stderr).toBe(1);
+      expect(r.stdout).toContain("not moved: the hub is down");
+    }
+    expect(readdirSync(box).filter((f) => f.endsWith(".json"))).toEqual(["m1.json"]);
+    expect(existsSync(join(box, ".on-hub"))).toBe(false);
+  });
+
+  it("gives --sent --json with the fields of the last release", () => {
+    expect(run(sender, ["message", "plain", "the dough has risen"]).status).toBe(0);
+    const rows = JSON.parse(run(sender, ["message", "--sent", "--json"]).stdout);
+    const row = rows.find((/** @type {any} */ r) => r.text === "the dough has risen");
+    expect(typesOf(row)).toEqual(SENT_FIELDS);
+  });
+
+  it("gives --json with the fields of the last release", () => {
+    const box = join(root, "listed-box");
+    const from = { project: "plain", machine: "mac-b", session: "backlog" };
+    const signed = { id: "c1", to: "backlog", sentAt: "2026-11-30T09:00:00Z", sig: "00" };
+    const rest = { via: "console", console: signed, session: "prd-t1", inReplyTo: "p1" };
+    const message = { from, to: "sender", text: "All fields", storeId: "s1", hubId: "h1", ...rest };
+    createMessage(box, { ...message, verified: true });
+    const r = run(sender, ["messages", "--json"], { RISA_MESSAGES_DIR: box });
+    expect(r.status, r.stderr).toBe(0);
+    expect(JSON.parse(r.stdout).map(typesOf)).toEqual([LISTED_FIELDS]);
+  });
 
   it("a send to a peer on this machine is one envelope for it in the outbox, its session the --to", () => {
     const r = run(sender, ["message", "plain", "the fixture api moved to v2", "--to", "coordinator"]);

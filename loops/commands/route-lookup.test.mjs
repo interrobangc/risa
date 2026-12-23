@@ -317,8 +317,9 @@ describe("the risa command a process line runs", () => {
     expect(commandLineArgs("bash -c ls /x/risa-fleet/risa")).toBeNull();
   });
 
-  it("reads a .ts route file's line and an older release's .mjs twin alike", () => {
+  it("reads a .ts route file's line, and an older release's old path and .mjs twin, alike", () => {
     const args = "messages --wait --main /m";
+    expect(commandLineArgs(`node /h/loops/commands/message-front.ts ${args}`)).toBe(args);
     expect(commandLineArgs(`node /h/loops/asks/message.ts ${args}`)).toBe(args);
     expect(commandLineArgs(`node /h/.risa/releases/v0.22.1/loops/asks/message.mjs ${args}`)).toBe(args);
   });

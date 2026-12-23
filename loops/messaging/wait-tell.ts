@@ -1,36 +1,27 @@
-// Telling a role that its wait ended (RISA-1708): the follow-up of every `risa job watch`.
+// Telling a role that its wait ended (RISA-1708): one message, marked `via: "wait"`, to the mailbox of the
+// role's session in the wait's main checkout (its record's `cwd`). Its key was made with the wait, so a try
+// after one that wrote the message and then died writes no second one.
 //
-//   wait-tell.ts tell <id>
-//       one message, marked `via: "wait"`, to the mailbox of the role's session in the wait's main
-//       checkout (its record's `cwd`). Exits 0 when it is told, 1 when it couldn't be: the tick then
-//       runs it again, and in the end tells it from its own copy (job-lost.ts). Its key was made with the wait, so a try after one that wrote the message and
-//       then died writes no second one.
-//   wait-tell.ts told <session>
-//       the live waits that will tell SESSION, one line each: id, condition, note (tabs)
-//
-// `tell` reads neither RISA_SESSION_NAME nor RISA_MESSAGES_DIR: it works from the record, so a wait
-// the dispatcher brought back tells whom its declarer asked for. `backlog` is the project's mailbox,
-// which the coordinator reads while one is live, else the backlog session; a wait the main backlog
-// session declared (its record's owner) wakes that session's own folder instead while it is live
-// (messages.ts backlogMailbox, RISA-1761).
+// It reads neither RISA_SESSION_NAME nor RISA_MESSAGES_DIR: it works from the record, so a wait the
+// dispatcher brought back tells whom its declarer asked for. `backlog` is the project's mailbox, which the
+// coordinator reads while one is live, else the backlog session; a wait the main backlog session declared
+// (its record's owner) wakes that session's own folder instead while it is live (messages.ts
+// backlogMailbox, RISA-1761).
 import { readFileSync } from "node:fs";
-import { basename, join } from "node:path";
-import "../config/config-or-exit.ts";
+import { basename } from "node:path";
 import { loadConfig, storeNameOf } from "../config/config.ts";
 import { machineName } from "../config/machine-name.ts";
-import { JobRefusal, readRecord, readRecords, resultOf, runToExit, waitExitOf } from "../jobs/door.ts";
+import { JobRefusal, readRecord, resultOf, waitExitOf } from "../jobs/door.ts";
 import type { JobRecord, Jobs } from "../jobs/door.ts";
-import { backlogLiveIn } from "../sessions/coordinator-live.ts";
-import { headOf, isMain } from "../shared/is-main.mjs";
-import {
-  backlogMailbox,
-  deliverLocal,
-  listMessages,
-  mailboxDir,
-  movedBox,
-  sessionMailbox,
-} from "../messaging/door.ts";
-import { sessionOf, told, toldOf, waitStoreId } from "./wait-rules.ts";
+import { headOf } from "../shared/is-main.mjs";
+import { backlogMailbox, listMessages, mailboxDir, movedBox, sessionMailbox } from "./messages.ts";
+import { deliverLocal } from "./send.ts";
+import { toldOf, waitStoreId } from "./wait-message.ts";
+import { sessionOf } from "./wait-rules.ts";
+import type { NameOf } from "./wait-rules.ts";
+
+/** What the telling needs that isn't messaging's: whether MAIN's backlog session is live, and the roles' names. */
+export type TellFacts = { backlogLive: (main: string) => boolean; nameOf: NameOf };
 
 /** The longest result and note a message carries. */
 const MAX_RESULT = 300;
@@ -53,8 +44,8 @@ const projectOf = (main: string, env: Record<string, string | undefined>) => {
  * `backlog` wait the main backlog session declared (its record's owner `backlog`) the
  * backlog session's own folder while that session is live (RISA-1761).
  */
-const tellBox = (main: string, session: string, owner: unknown) =>
-  session === "backlog" && owner === "backlog" && backlogLiveIn(join(main, ".loops", ".sessions"))
+const tellBox = (main: string, session: string, owner: unknown, backlogLive: TellFacts["backlogLive"]) =>
+  session === "backlog" && owner === "backlog" && backlogLive(main)
     ? backlogMailbox(main)
     : roleBox(main, session);
 
@@ -112,7 +103,9 @@ export function tell(
     project,
     machine,
     env = process.env,
-  }: {
+    backlogLive,
+    nameOf,
+  }: TellFacts & {
     jobs: Jobs;
     now?: number;
     project?: string;
@@ -127,7 +120,7 @@ export function tell(
   const text = record.watch.stopAsked ? null : tellText(record);
   if (!text) return null;
   const main = record.cwd;
-  const session = sessionOf(role);
+  const session = sessionOf(role, nameOf);
   const storeId = waitStoreId(id, tellKey);
   if (toldElsewhere(main, session, record.owner, storeId, now)) return null;
   const from = {
@@ -136,25 +129,9 @@ export function tell(
     session: "wait",
   };
   const message = deliverLocal(
-    tellBox(main, session, record.owner),
+    tellBox(main, session, record.owner, backlogLive),
     { from, to: session, text, storeId, via: "wait", now },
     { env },
   );
   return message && { to: session, ...message };
 }
-
-function main([sub, value]: string[]): number {
-  if (!value || (sub !== "tell" && sub !== "told"))
-    throw new JobRefusal("usage: wait-tell.ts tell <id> | told <session>");
-  const jobs = { env: process.env, cwd: process.cwd() };
-  if (sub === "tell") {
-    const m = tell(value, { jobs });
-    console.log(m ? `told ${m.to}: ${m.id}` : `wait ${value}: nothing to tell`);
-    return 0;
-  }
-  for (const r of told(readRecords(jobs), value))
-    console.log([r.id, r.watch?.condition, toldOf(r).note ?? ""].join("\t"));
-  return 0;
-}
-
-if (isMain(import.meta.url)) runToExit(() => main(process.argv.slice(2)));

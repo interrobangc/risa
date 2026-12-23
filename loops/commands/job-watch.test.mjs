@@ -1,6 +1,6 @@
 // `risa job watch` (commands/job-watch.ts, RISA-1708): its words read into a wait, and the command
 // itself in a temp git repo (the fictional project `sample`), its `cmd` condition a flag file. The
-// wait's own life is jobs/waits.test.mjs's, the telling asks/wait-tell.test.mjs's.
+// wait's own life is jobs/waits.test.mjs's, the telling messaging/wait-tell.test.mjs's.
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";

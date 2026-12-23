@@ -1,10 +1,10 @@
 // The hold on a report message, and the limit on one left undone: what a message means, so not
-// messaging's (loops/messaging/PAGE.md). It imports nothing of message.ts, which imports it.
+// messaging's (loops/messaging/PAGE.md).
 //
 // A report message (isReport: its text opens `Report (<kind>) from `, as report.ts
 // reportMessage writes it) is left to the tender (agent-roles-tender) while both a
 // coordinator and a tender are live and it is under REPORT_MIN minutes old (leftToTender):
-// the mailbox's listing and `messages --wait` (message.ts) leave it out, marking it
+// the mailbox's listing and `messages --wait` (commands/message-front.ts) leave it out, marking it
 // neither delivered nor done; past the window it is the coordinator's. Its age is from
 // `sentAt`, the time createMessage stamps or, for a report from another machine, the
 // sender's clock: one picked up late may so be the coordinator's at once. One owner at a
@@ -20,7 +20,7 @@ import { readRecord, recordLive } from "../sessions/sessions.ts";
 import { idOf } from "../shared/folder-seq.ts";
 import { tenderLive } from "./asks.ts";
 
-/** The records folder the hold and message.ts read: RISA_SESSIONS_DIR, else the main checkout's. */
+/** The records folder the hold and the message commands read: RISA_SESSIONS_DIR, else the main checkout's. */
 export const sessionsDirOf = (main: string, env: NodeJS.ProcessEnv): string =>
   env.RISA_SESSIONS_DIR || join(main, ".loops", ".sessions");
 

@@ -21,14 +21,14 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { createMessage, listMessages, mailboxDir, sessionMailbox } from "../messaging/messages.ts";
 import { hubFile, hubMailbox, hubStage, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
-import { WATCH_SETTLE_MS, WATCH_SETTLE_POLL_MS } from "./message.ts";
+import { WATCH_SETTLE_MS, WATCH_SETTLE_POLL_MS } from "../messaging/wait.ts";
 import { sliceIdle } from "../sessions/slice-idle.ts";
 import { PICKUP_SEC } from "../messaging/pickup.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const CLI = join(HERE, "message.ts");
+const CLI = join(HERE, "message-front.ts");
 
 /** The waiters' interval (RISA_MESSAGES_POLL_MS), except the interval fallback case's. */
 const INTERVAL_MS = 60_000;

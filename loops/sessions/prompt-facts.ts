@@ -6,10 +6,10 @@ import { execFile } from "node:child_process";
 import { MachineConfigError, loadMachineConfig } from "../config/machine.ts";
 import type { Machine } from "../config/machine.ts";
 import { loadConfig } from "../config/config.ts";
-import { DEFAULT_FLAVOR, flavorOf } from "../roles/door.ts";
+import { DEFAULT_FLAVOR, flavorOf, nameOf } from "../roles/door.ts";
 import type { CommonFacts, PersonaFacts, Wait } from "../roles/door.ts";
 import { readRecords } from "../jobs/door.ts";
-import { told, toldOf } from "../asks/wait-rules.ts";
+import { told, toldOf } from "../messaging/door.ts";
 import { can } from "../providers/door.ts";
 import { AGENT_CLI_VAR, agentFor } from "./agent-cli.ts";
 import { machinePersona } from "./captain.ts";
@@ -115,7 +115,7 @@ export function commonFacts({ env, project, main, machine }: Gathering): CommonF
 /** The live waits that will tell SESSION (RISA-1708); none when they can't be read. */
 export function waitsFor(session: string, { env }: Gathering): Wait[] {
   try {
-    return told(readRecords({ env, cwd: process.cwd() }), session).map((r) => {
+    return told(readRecords({ env, cwd: process.cwd() }), session, nameOf).map((r) => {
       const { note } = toldOf(r);
       return { id: r.id, condition: r.watch?.condition ?? "", ...(note ? { note } : {}) };
     });

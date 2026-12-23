@@ -1,6 +1,6 @@
 // A preload for a `messages --wait` child whose test acts once the wait is idle: no read of the
 // mailbox is due until its next full poll. A watch that gives no event isn't enough: until the
-// first one the wait reads every 250 ms for 2 s (message.ts WATCH_SETTLE_MS), so mail filed
+// first one the wait reads every 250 ms for 2 s (messaging's wait.ts WATCH_SETTLE_MS), so mail filed
 // "after the first pass" could still be taken (RISA-3778).
 
 /** Below the 60 s polls these tests set, and far above any settle read's. */

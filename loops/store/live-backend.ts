@@ -287,7 +287,7 @@ export function viaHub<T>(
 
 /**
  * In viaHub's quiet period, one real call to the hub, limited to ASK_MS, for a command a session
- * runs itself (message.ts `messages`, `--done`, `--reply`; RISA-4183, RISA-4196): an answer clears
+ * runs itself (commands/message-front.ts `messages`, `--done`, `--reply`; RISA-4183, RISA-4196): an answer clears
  * the down state for every kind, so the command's own calls go through. No answer: the state stays,
  * and they say the hub is down. Outside a quiet period: no call. Background passes and hooks never
  * ask. The call is a read of no keys, which checks the connection and the hub's protocol.

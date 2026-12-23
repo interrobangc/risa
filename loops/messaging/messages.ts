@@ -13,7 +13,7 @@
 // `deliveredAt` and `doneAt`; done files are pruned 5 days after `doneAt`. A hub-borne one
 // (direct-messaging) also keeps `hubId` and `verified`, and `readSent` once its done mark is
 // on the hub as read (unsentReads, markReadSent: the pickup pushes them). A watch
-// (message.ts waitForMessages) also stamps `shownTo`, the sessions (record name and
+// (wait.ts waitForMessages) also stamps `shownTo`, the sessions (record name and
 // start) it has printed the message to: a later session is shown an undone one again.
 // Each stamp counts up `shown` and is a claim (stampListed, RISA-2424): of readers that
 // listed a message at one stamp, only one stamps and prints it.

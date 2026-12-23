@@ -30,13 +30,12 @@ import {
   ownMailbox,
   readConsoleKey,
   verifyConsole,
-} from "../messaging/messages.ts";
-import { UNDONE_MIN, staleUndone, undoneMinOf } from "./report-hold.ts";
+} from "./messages.ts";
 import { age } from "../shared/age.ts";
-import { RECORD_WAIT_MS, formatMessages, waitForMessages, waitedSessionLive } from "./message.ts";
-import { fileConsole } from "../messaging/console-send.ts";
+import { formatMessages } from "./message-text.ts";
+import { fileConsole } from "./console-send.ts";
 import { recordOf } from "../commands/message-wait-stop.ts";
-import { readEnv, runStop } from "../messaging/wait-stop.ts";
+import { readEnv, runStop } from "./wait-stop.ts";
 import { alive, runGroup, runShort, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { childEnv, toolChildEnv } from "../test-support/test-env.mjs";
 
@@ -214,30 +213,6 @@ describe("the mailbox", () => {
   });
 });
 
-describe("staleUndone", () => {
-  const T = Date.parse("2026-11-29T03:00:00Z");
-  const at = (minsAgo) => new Date(T - minsAgo * 60_000).toISOString();
-  it("returns an undone message past the limit, oldest first, and not a done or a younger one", () => {
-    const msgs = [
-      { id: "m1", sentAt: at(31), doneAt: null },
-      { id: "m2", sentAt: at(90), doneAt: at(1) },
-      { id: "m3", sentAt: at(29), doneAt: null },
-      { id: "m4", sentAt: at(45) },
-    ];
-    expect(staleUndone(msgs, T, UNDONE_MIN).map((m) => m.id)).toEqual(["m4", "m1"]);
-    expect(staleUndone(msgs, T, 60)).toEqual([]);
-    expect(staleUndone(msgs, T, 0).map((m) => m.id)).toEqual(["m4", "m1", "m3"]);
-  });
-
-  it("the limit is RISA_UNDONE_MIN, else UNDONE_MIN (30)", () => {
-    expect(UNDONE_MIN).toBe(30);
-    expect(undoneMinOf({})).toBe(30);
-    expect(undoneMinOf({ RISA_UNDONE_MIN: "5" })).toBe(5);
-    expect(undoneMinOf({ RISA_UNDONE_MIN: "0" })).toBe(0);
-    expect(undoneMinOf({ RISA_UNDONE_MIN: "soon" })).toBe(30);
-  });
-});
-
 // ---- console messages (web-console): the PRD's shared test vector ----
 describe("console messages", () => {
   const KEY_HEX = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
@@ -356,7 +331,7 @@ describe("console messages", () => {
     for (const input of [JSON.stringify({ ...VECTOR, to: "in box" }), "{ not json", ""]) {
       const r = spawnSync(
         process.execPath,
-        [join(HERE, "message.ts"), "message", "--console", "--main", root],
+        [join(HERE, "../commands/message-front.ts"), "message", "--console", "--main", root],
         {
           input,
           encoding: "utf8",
@@ -368,169 +343,6 @@ describe("console messages", () => {
       expect(r.stderr).toContain("not filed");
     }
     expect(existsSync(mail)).toBe(false);
-  });
-});
-
-// ---- a wait stops with its session (RISA-2744) ----
-describe("a wait whose session has ended", () => {
-  const STARTED = new Date(Date.now() - Math.round(process.uptime() * 1000)).toISOString();
-  const who = { session: "slice-sample-7", started: STARTED };
-  const setup = (record) => {
-    const main = fresh();
-    const sessions = join(main, ".loops", ".sessions");
-    mkdirSync(sessions, { recursive: true });
-    writeFileSync(join(sessions, `${who.session}.json`), JSON.stringify(record));
-    const env = { RISA_MESSAGES_POLL_MS: "20", RISA_SESSIONS_DIR: sessions };
-    return { main, env, sessions, box: join(main, "box") };
-  };
-  const wait = ({ main, env, box }) =>
-    waitForMessages(box, env, main, null, null, who, null, null, waitedSessionLive(main, env, who));
-
-  it("exits, taking nothing, when its record is marked ended", async () => {
-    const t = setup({ pid: process.pid, started: STARTED, ended: new Date().toISOString() });
-    createMessage(t.box, { ...local("for the ended slice"), now: Date.now() });
-    expect(await wait(t)).toBe("ended");
-    expect(listMessages(t.box).map((m) => m.deliveredAt)).toEqual([null]);
-  });
-
-  it("exits when its pid is gone or its record is gone or replaced", async () => {
-    expect(await wait(setup({ pid: 999999, started: STARTED }))).toBe("ended");
-    const t = setup({ pid: process.pid, started: new Date(Date.now() + 1000).toISOString() });
-    expect(await wait(t)).toBe("ended");
-    expect(waitedSessionLive(fresh(), {}, null)).toBeNull();
-  });
-
-  it("a live one keeps waiting, then takes a message and ends its wait once its record ends", async () => {
-    const t = setup({ pid: process.pid, started: STARTED });
-    let settled = null;
-    const first = wait(t).then((how) => (settled = how));
-    await new Promise((r) => setTimeout(r, 200));
-    expect(settled).toBeNull();
-    createMessage(t.box, { ...local("for the slice"), now: Date.now() });
-    expect(await first).toBe("taken");
-    const second = wait(t);
-    writeFileSync(
-      join(t.sessions, `${who.session}.json`),
-      JSON.stringify({ pid: process.pid, started: STARTED, ended: new Date().toISOString() }),
-    );
-    expect(await second).toBe("ended");
-    expect(listMessages(t.box).filter((m) => !isShownTo(m, who))).toEqual([]);
-  });
-
-  // RISA-2788: a name with no `started` had no live check, so its wait never stopped.
-  it("a named caller whose record lacks started stops once that record is marked ended", async () => {
-    const t = setup({ pid: process.pid });
-    const named = { session: who.session };
-    let settled = null;
-    const w = waitForMessages(
-      t.box,
-      t.env,
-      t.main,
-      null,
-      null,
-      null,
-      null,
-      null,
-      waitedSessionLive(t.main, t.env, named),
-    );
-    w.then((how) => (settled = how));
-    await new Promise((r) => setTimeout(r, 200));
-    expect(settled).toBeNull();
-    writeFileSync(
-      join(t.sessions, `${who.session}.json`),
-      JSON.stringify({ pid: process.pid, ended: new Date().toISOString() }),
-    );
-    expect(await w).toBe("ended");
-  });
-
-  // RISA-3063: session.sh writes a headless session's record only once its agents row shows, so
-  // the session's own first wait, started before that, was refused as if it had no session.
-  describe("a headless session's first wait, before its record", () => {
-    const LAUNCH = "6a1f0c2e-4b3d-4e5f-8a7b-9c0d1e2f3a4b";
-    const unrecorded = () => {
-      const t = setup({});
-      rmSync(join(t.sessions, `${who.session}.json`));
-      const env = { ...t.env, RISA_SESSION_ID: LAUNCH };
-      const live = waitedSessionLive(t.main, env, { session: who.session });
-      const landed = (launchId) => {
-        writeFileSync(
-          join(t.sessions, `${who.session}.json`),
-          JSON.stringify({ pid: process.pid, started: STARTED, launchId }),
-        );
-        createMessage(t.box, { ...local("your first task"), now: Date.now() });
-      };
-      return {
-        ...t,
-        env,
-        landed,
-        wait: () => waitForMessages(t.box, env, t.main, null, null, null, null, null, live),
-      };
-    };
-
-    it("waits with no record yet, then takes its mail once the record shows", async () => {
-      const t = unrecorded();
-      let settled = null;
-      const w = t.wait().then((how) => (settled = how));
-      await new Promise((r) => setTimeout(r, 150));
-      expect(settled).toBeNull();
-      t.landed(LAUNCH);
-      expect(await w).toBe("taken");
-      expect(listMessages(t.box).map((m) => !!m.deliveredAt)).toEqual([true]);
-    });
-
-    // RISA-3073: each mailbox change ran a pass, and 40 passes ended the wait in seconds.
-    it("bounds the wait by time, not passes: many passes go on, the deadline ends it, a record is adopted", () => {
-      const t = unrecorded();
-      let clock = 1_000;
-      const now = () => clock;
-      const live = waitedSessionLive(t.main, t.env, { session: who.session }, { now });
-      for (let i = 0; i < 200; i++) expect(live()).toBe(true);
-      clock += RECORD_WAIT_MS;
-      expect(live()).toBe(false);
-
-      clock = 1_000;
-      const adopts = waitedSessionLive(t.main, t.env, { session: who.session }, { now });
-      for (let i = 0; i < 200; i++) expect(adopts()).toBe(true);
-      t.landed(LAUNCH);
-      clock += RECORD_WAIT_MS;
-      expect(adopts()).toBe(true);
-    });
-
-    it("never adopts a record another launch wrote", async () => {
-      const t = unrecorded();
-      const w = t.wait();
-      await new Promise((r) => setTimeout(r, 150));
-      t.landed("0b9e8d7c-6f5a-4b3c-9d2e-1f0a9b8c7d6e");
-      expect(await w).toBe("ended");
-      expect(listMessages(t.box).map((m) => m.deliveredAt)).toEqual([null]);
-    });
-  });
-
-  // RISA-2803: a failed record read or ps call read as "ended" and stopped a live session's wait.
-  it("a record read that throws and a failed process read keep the wait going, each said once", async () => {
-    const t = setup({ pid: process.pid, started: STARTED });
-    /** @type {string[]} */
-    const lines = [];
-    let fault = "read";
-    const read = (dir, name) => {
-      if (fault === "read") throw new Error("EIO: the disk hiccupped");
-      return JSON.parse(readFileSync(join(dir, `${name}.json`), "utf8"));
-    };
-    const probe = () =>
-      fault === "ps" ? { state: "unknown", cause: "ps failed (EAGAIN)" } : { state: "gone" };
-    const live = waitedSessionLive(t.main, t.env, who, { read, probe, warn: (l) => lines.push(l) });
-    let settled = null;
-    const w = waitForMessages(t.box, t.env, t.main, null, null, who, null, null, live);
-    w.then((how) => (settled = how));
-    await new Promise((r) => setTimeout(r, 150));
-    fault = "ps";
-    await new Promise((r) => setTimeout(r, 150));
-    expect(settled).toBeNull();
-    expect(lines).toHaveLength(2);
-    expect(lines[0]).toContain("EIO");
-    expect(lines[1]).toContain("EAGAIN");
-    fault = "none";
-    expect(await w).toBe("ended");
   });
 });
 
