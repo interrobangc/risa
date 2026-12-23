@@ -27,7 +27,6 @@
         "loops/check-plan.mjs",
         "loops/check-plan.ts",
         "loops/check-run.sh",
-        "loops/check-times.ts",
         "loops/check-tooling.ts",
         "loops/context-map.ts",
         "loops/docs-budget.mjs",

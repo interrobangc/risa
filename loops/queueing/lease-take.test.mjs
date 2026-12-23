@@ -257,7 +257,7 @@ describe("under node_modules", SLOW, () => {
   beforeAll(() => {
     // Copied, not linked: Node judges a file by its real path.
     const at = join(root, "project/node_modules/risa");
-    copyLoops(at, { roots: [], extra: ["lease.sh", "commands/ts-hook.mjs"] });
+    copyLoops(at, { roots: [], extra: ["lease.sh", "shared/lib.sh", "commands/ts-hook.mjs"] });
     installed = join(at, "loops/lease.sh");
   });
 
