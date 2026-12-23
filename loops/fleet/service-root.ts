@@ -7,7 +7,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { serviceRunner } from "../jobs/door.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { pinIn, pinnedConfig } from "./pin.ts";
+import { pinIn, pinnedConfig } from "../config/project-pin.ts";
 
 /** MAIN's pinned release's folder when it is installed and can run a service, else null. */
 export function serviceRoot(main: string, env: NodeJS.ProcessEnv = process.env): string | null {

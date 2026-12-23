@@ -1,5 +1,5 @@
 // The pin bump (chore-automation slice 7, RISA-1500; risa-upgrade slice 2, RISA-1671,
-// RISA-1607, RISA-1608; RISA-3587): the pure pinBumpDue, newestSafe and pinName, and a dispatcher
+// RISA-1607, RISA-1608; RISA-3587): the pure pinBumpDue and pinName, and a dispatcher
 // tick in this process over dispatch/dispatch-fixture.mjs's repo, its front door stubbed, with an
 // injected release listing, pin-bump marks and home. Projects and releases are fictional.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { sampleFoldersConfig } from "../test-support/config-fixture.mjs";
 import { HubDown } from "../store/hub-db.ts";
-import { newestSafe, pinBumpBrief, pinBumpDue, pinName } from "./pin-bump.ts";
+import { pinBumpBrief, pinBumpDue, pinName } from "./pin-bump.ts";
 import { createMessage, listMessages, ownMailbox } from "../messaging/messages.ts";
 import {
   T0,
@@ -70,28 +70,6 @@ describe("pinBumpDue", () => {
 
   it("is the version again for a 7-day-old mark with no refusal", () => {
     expect(pinBumpDue({ ...facts, marks: [mark("0.2.0", { at: ago(7 * 24 * HOUR + 1000) })] })).toBe("0.2.0");
-  });
-});
-
-describe("newestSafe", () => {
-  const safe = { at: "2026-03-01T00:00:00Z", by: "backlog" };
-  const r = (/** @type {string} */ version, extra = {}) => ({
-    project: "risa",
-    version,
-    commit: "c0ffee",
-    items: [],
-    ...extra,
-  });
-
-  it("skips a newer unmarked release", () => {
-    const releases = [
-      r("0.2.0", { safe }),
-      r("0.3.0"),
-      r("0.1.0", { safe }),
-      r("0.9.0", { project: "pantry", safe }),
-    ];
-    expect(newestSafe("risa", releases)?.version).toBe("0.2.0");
-    expect(newestSafe("risa", [r("0.3.0")])).toBeNull();
   });
 });
 

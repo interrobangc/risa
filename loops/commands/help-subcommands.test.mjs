@@ -70,7 +70,7 @@ function fixture() {
     roots: [
       ...files.filter((f) => /\.(mjs|ts)$/.test(f)),
       "loops/landing/install.ts",
-      "loops/landing/pin.ts",
+      "loops/fleet/pin.ts",
       "loops/commands/cli.ts",
       "loops/commands/launch.ts",
     ],

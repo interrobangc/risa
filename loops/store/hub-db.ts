@@ -20,7 +20,7 @@
 //   that instance's listeners), so a test that needs the wake-up shares one process.
 //   Both packages are imported here, inside connect, never at the top: a release without
 //   node_modules loads this module and every module importing it. A client that can't be
-//   loaded (HubDown names `risa install <this release's version>`, then landing/install.ts's npm
+//   loaded (HubDown names `risa install <this release's version>`, then shared/optional-peers.ts's npm
 //   command for it, the one `risa install` runs; RISA-1678), or a
 //   server that doesn't answer within CONNECT_SECONDS, rejects with HubDown.
 //   connect(url, { open, env }): OPEN (tests' seam) opens a `postgres:` URL, the client by
@@ -67,6 +67,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { peerRepairLine } from "../shared/optional-peers.ts";
 import { promote, sameServer, stagedUrl } from "./hub-rotate.ts";
 
 /** The release's own migration files. */
@@ -330,9 +331,6 @@ async function hubCall<T>(url: string, secs: number, call: () => Promise<T>): Pr
 
 /** Open a `postgres:` URL with the client; the driver's error as it threw it. */
 async function openPostgres(url: string, env: Env = process.env): Promise<Db> {
-  // Loaded here, not at the top: landing/install.ts's own run imports modules that reach this one
-  // (release-cycle.ts, through the asks module), and a static import back would never settle.
-  const { peerRepairLine } = await import("../landing/install.ts");
   const { default: postgres } = await load("postgres", peerRepairLine(RELEASE_DIR, "postgres"));
   const secs = querySeconds(env);
   const sql = postgres(url, {

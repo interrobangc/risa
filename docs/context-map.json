@@ -88,7 +88,7 @@
     },
     {
       "name": "landing",
-      "purpose": "Landing a branch and shipping a release: landing/land.sh and its gates, the landing line's command, the landing journal, PRs and Codex review, ships, pins, releases and installs.",
+      "purpose": "Landing a branch and shipping a release: landing/land.sh and its gates, the landing line's command, the landing journal, PRs and Codex review, ships and releases; the fronts of the install and the upgrade.",
       "modules": ["release/"]
     },
     {

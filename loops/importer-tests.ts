@@ -51,7 +51,7 @@
 // Fixture copies (RISA-3085): a test whose fixture copies modules at runtime imports them
 // too. A copyBacklog call counts as importing the backlog command (loops/commands/backlog-front.ts), and a copyBacklog or
 // copyLoops call as importing each repo path its arguments name literally (the roots:
-// "loops/landing/pin.ts"); a computed root (a constant, copyLoops' default ones) counts as none.
+// "loops/fleet/pin.ts"); a computed root (a constant, copyLoops' default ones) counts as none.
 //
 // Prompt files (RISA-3617): prompt tests render prompts through the shell, which no import
 // reaches, so a changed file under loops/roles/words/ counts as imported by each
@@ -100,7 +100,7 @@ const SPECIFIER = /(?:\bfrom|\bimport)\s*\(?\s*["']([^"'\n]+)["']/g;
 const EXTENSIONS = ["", ".mjs", ".js", ".cjs", ".ts", ".mts", ".tsx", ".jsx"];
 /** A fixture copy's call: copyBacklog or copyLoops, its arguments after. */
 const COPY_CALL = /\b(copyBacklog|copyLoops)\s*\(/g;
-/** A string literal naming a repo path to a module: "loops/landing/pin.ts". */
+/** A string literal naming a repo path to a module: "loops/fleet/pin.ts". */
 const MODULE_LITERAL = /["'`]((?:[\w.@-]+\/)+[\w.@-]+\.[cm]?[jt]sx?)["'`]/g;
 
 /** A prompt file: its words, right under loops/roles/words/, its kind the name. */

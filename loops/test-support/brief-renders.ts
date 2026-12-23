@@ -11,7 +11,7 @@ import { promptLines } from "../fleet/fleet.ts";
 import { EXCEPTIONS } from "../dispatch/lander-exceptions.ts";
 import { wakePrompt } from "../dispatch/lander-wake.ts";
 import { reviewPrompt } from "../dispatch/lander-review.ts";
-import { pinBumpBrief } from "../landing/pin-bump.ts";
+import { pinBumpBrief } from "../fleet/pin-bump.ts";
 import { headlessPrompt } from "../sessions/slice-session.ts";
 import { carryOnPrompt } from "../sessions/open-session.ts";
 import { agentPrompt } from "../sessions/agent-job-prompt.ts";

@@ -11,7 +11,7 @@ import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { REOPEN_OPTIONS } from "./dispatch-pick.ts";
 import { MACHINE_DIR, type AgentCli } from "../config/machine.ts";
-import { pinTarget } from "../landing/pin.ts";
+import { pinTarget } from "../fleet/door.ts";
 import { describe } from "../roles/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { toolCmd } from "../config/config.ts";
@@ -294,7 +294,7 @@ export const OWN_ROOT = join(HERE, "..");
 /**
  * The loops folder a launch (a start, plan, reopen, resume, keep-alive, requested
  * session or rotate) runs its scripts from, read at launch time (RISA-1125): the release
- * the project at MAIN pins now (landing/pin.ts pinTarget, bin/risa's reading of the pin) when
+ * the project at MAIN pins now (fleet/pin.ts pinTarget, bin/risa's reading of the pin) when
  * this dispatcher runs from another release and the pinned one is installed, else its
  * own (OWN's). The staleness check re-execs only between ticks, and only when the code
  * hash moved, so a pin moved by this tick's pickup or landing, or a release whose .mjs

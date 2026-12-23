@@ -47,7 +47,7 @@ Record and door, runner, waits, tick, services:
 
 `risa job` itself is `loops/commands/job-front.ts`, which sends each command to the area that has it. `risa job watch` is `loops/commands/job-watch.ts`: it hands jobs the check for a condition (`ci/wait-check.ts`, `loops/landing/wait-check.ts`) and the follow-up that tells a role (`loops/commands/wait-tell.ts`). `risa job agent` is `loops/sessions/agent-job.ts`: it hands jobs a command that runs the session and the clean-up for when that is lost. The dispatcher runs the tick each time round, and `risa job tick` by hand, both with `loops/asks/job-lost.ts` to hear of a job (a report, a signal, or a wait's role told) and the jobs a lander still names to keep (`loops/dispatch/tick-jobs.ts`).
 
-`risa rm` ends a worktree's service copies, and a landing asks for the restart: it hands in the command that prints the release to run from (`loops/landing/service-root.ts`) and the one that posts a notice.
+`risa rm` ends a worktree's service copies, and a landing asks for the restart: it hands in the command that prints the release to run from (`loops/fleet/service-root.ts`) and the one that posts a notice.
 
 ## Extension points
 

@@ -1,4 +1,7 @@
-// A release's version, read and ordered as semver does. Imports nothing.
+// A release's version: its shape, its order (semver's), and a project's newest. Imports nothing.
+
+/** Whether V is a release version: 1.2.3, with an optional pre-release or build part. */
+export const isReleaseVersion = (v: string): boolean => /^\d+\.\d+\.\d+([-+][\w.-]+)?$/.test(v);
 
 /** A version's parts: [major, minor, patch, pre] (pre "" for a release), or null. */
 export const versionParts = (v: string) => {
@@ -16,6 +19,19 @@ export function compareVersions(a: string, b: string): number {
   if (!ra) return 1;
   if (!rb) return -1;
   return comparePre(ra.split("."), rb.split("."));
+}
+
+/** PROJECT's highest-versioned release among RELEASES that PASSES lets through (each, by default), or null. */
+export function newestOf<R extends { project: string; version: string }>(
+  project: string,
+  releases: R[],
+  passes: (release: R) => boolean = () => true,
+): R | null {
+  let found: R | null = null;
+  for (const r of releases)
+    if (r.project === project && passes(r) && (!found || compareVersions(found.version, r.version) < 0))
+      found = r;
+  return found;
 }
 
 /** Semver's pre-release order: identifier by identifier, numbers as numbers and below words, a shorter list below. */

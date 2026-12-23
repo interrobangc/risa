@@ -75,7 +75,7 @@
 //                     record phase still tells a project an item's `notify` names). Prints steps
 //                     (RISA-1316): step=pinned below v<version>: <name> (v<pin>), …
 //                     naming each repo in the machine config (this one too) pinned below
-//                     it, then the `risa` link (landing/link-check.ts's binLink; RISA-1456):
+//                     it, then the `risa` link (fleet/link-check.ts's binLink; RISA-1456):
 //                     missing or running an older installed release, it is relinked to
 //                     the install (relink), step=relinked ~/.local/bin/risa: v<x> → v<version>;
 //                     a newer one is left, link=left …: <why>; any other link (a dev
@@ -136,9 +136,9 @@ import {
 import { running, startHold, stopHold, turn } from "../loops/landing/line-hold.ts";
 import { thisMachine } from "../loops/store/live-backend.ts";
 import { MachineConfigError, hubUrlOf, loadMachineConfig } from "../loops/config/machine.ts";
-import { binLink, linkStep, pinnedBelow, relink } from "../loops/landing/link-check.ts";
+import { autostartScript, binLink, linkStep, pinnedBelow, relink } from "../loops/fleet/door.ts";
 import { compareVersions, versionParts } from "../loops/shared/versions.ts";
-import { autostartScript, optionalPeers } from "../loops/landing/install.ts";
+import { optionalPeers } from "../loops/shared/optional-peers.ts";
 import { probeAllowed } from "../loops/dispatch/drain-core.ts";
 import { runClaude, writerDrain } from "../loops/fleet/fleet-brief.ts";
 import { MAX_WRITE_PASSES, prettierFormat } from "../loops/checks/format-check.ts";
@@ -1376,7 +1376,7 @@ export async function smoke(version: string) {
 }
 
 /**
- * Notify's link line: the relinked step (landing/link-check.ts's relink), the reason a newer
+ * Notify's link line: the relinked step (fleet/link-check.ts's relink), the reason a newer
  * link is left, or nothing when it runs the install; with NO_LINK, or a link relink
  * leaves for any other reason (a dev checkout's), linkStep's ask, or null.
  */
