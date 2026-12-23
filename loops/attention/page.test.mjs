@@ -72,17 +72,17 @@ describe("attention's page", () => {
     // Loaded on a call: the reports bring backlog's and messaging's doors, and no hub call needs the rest.
     const atOnce = Array.from(loadedModules(join(HERE, "door.ts")));
     for (const f of [
-      "report.ts",
-      "report-file.ts",
-      "signal.ts",
-      "listen.ts",
-      "notices.ts",
-      "notice-gate.ts",
-      "report-hold.ts",
-      "wait-states.ts",
+      "report",
+      "report-file",
+      "signal",
+      "listen",
+      "notices",
+      "notice-gate",
+      "report-hold",
+      "wait-states",
     ]) {
-      expect(all).toContain(join(HERE, f));
-      expect(atOnce).not.toContain(join(HERE, f));
+      expect(all).toContain(join(HERE, `${f}.ts`));
+      expect(atOnce).not.toContain(join(HERE, `${f}.ts`));
     }
     expect(atOnce.filter((f) => /\/(?:backlog|messaging)\//.test(f))).toEqual([]);
     expect(all).not.toContain(resolve(HERE, "../store/hub-ops.ts"));

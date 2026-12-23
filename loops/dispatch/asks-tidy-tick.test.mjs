@@ -11,7 +11,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createAsk, dismissAsk, getAsk, doneTopicsOf, tidyAsks } from "../attention/door.ts";
+import { changeAsk, createAsk, dismissAsk, getAsk, doneTopicsOf, tidyAsks } from "../attention/door.ts";
 import { fromOrchestrator } from "../commands/ask-facts.ts";
 import {
   T0,
@@ -81,6 +81,35 @@ describe("the tick tidies the asks", () => {
     const out = tick();
     expect(out).toContain("asks: 1 reports expired, 0 archived");
     expect(askFile("a1")).toMatchObject({ expired: true, doneAt: new Date(T0 * 1000).toISOString() });
+  });
+
+  it("a landing report a later one supersedes expires at once, an orchestrator's alone", () => {
+    const landed = (/** @type {string} */ session, /** @type {number} */ hoursAgo) =>
+      createAsk(asks, {
+        kind: "report",
+        topic: "x",
+        text: `x wave ${5 - hoursAgo} landed in main through PR #${20 - hoursAgo}.`,
+        session,
+        now: (T0 - hoursAgo * 3600) * 1000,
+      }).id;
+    const [first, slices, last] = [landed("prd-x", 3), landed("slice-x-1", 2), landed("prd-x", 1)];
+    expect(tick()).toContain("asks: 1 reports expired, 0 archived");
+    expect(askFile(first)).toMatchObject({ expired: true, doneAt: new Date(T0 * 1000).toISOString() });
+    expect([askFile(slices).doneAt, askFile(last).doneAt]).toEqual([null, null]);
+  });
+
+  it("a late card stays out of the archive, while an ask answered as long ago goes", () => {
+    const old = { kind: "question", topic: "x", options: ["Go", "Steer"], now: (T0 - 3 * DAY_S) * 1000 };
+    const card = createAsk(asks, { ...old, text: "**Build:** a lamp.", card: true, unwaited: true });
+    const plain = createAsk(asks, { ...old, text: "Split slice 2 in two?" });
+    changeAsk(asks, card.id, (a) => ({ ...a, planned: { at: new Date(old.now).toISOString() } }));
+    setClock(T0 - 2 * DAY_S);
+    answer(card.id, "Steer");
+    answer(plain.id, "Go");
+    setClock(T0);
+    expect(tick()).toContain("asks: 0 reports expired, 1 archived");
+    expect(files(asks)).toEqual([`${card.id}.json`]);
+    expect(archived(plain.id)).toMatchObject({ answer: "Go" });
   });
 
   it("an answered ask 2 days old moves to the archive", () => {

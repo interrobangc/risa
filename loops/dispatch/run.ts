@@ -121,7 +121,7 @@ export async function loadHome(env = process.env) {
   homeFailTold = undefined;
   homeSeen = seen;
   homeModule = gated ? await import("../fleet/door.ts") : null;
-  // A copy of loops/ without the answers' module runs without the answers step.
+  // A copy of loops/ without one of the modules loadFleet asks for runs without that one's step.
   fleetModule = homeModule ? await loadFleet(homeModule) : null;
   return homeModule;
 }

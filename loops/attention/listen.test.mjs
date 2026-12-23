@@ -4,11 +4,24 @@
 // waiter, store form and clock. The projects (sample, other) are fictional.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { HubDown, connect, migrate } from "../store/hub-db.ts";
 import { SAFETY_SEC, asksWaiter, waitAsk, watchAsks } from "./listen.ts";
 import { answerAsk, createAsk } from "./door.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
+
+/** While `down` is set, a read of the asks finds no hub. */
+const hub = vi.hoisted(() => ({ down: false }));
+vi.mock("./asks.ts", async (real) => {
+  const m = /** @type {typeof import("./asks.ts")} */ (await real());
+  const up =
+    (/** @type {(...a: any[]) => any} */ read) =>
+    (/** @type {any[]} */ ...args) => {
+      if (hub.down) throw new HubDown("the hub doesn't answer");
+      return read(...args);
+    };
+  return { ...m, getAsk: up(m.getAsk), awaitingAsks: up(m.awaitingAsks) };
+});
 
 const NOBODY = { goBetween: false, tender: false, coordinator: false };
 
@@ -267,9 +280,85 @@ describe("waitAsk", () => {
     expect(w.calls[1]).toBe(2000);
     expect(w.closed).toBe(true);
   });
+
+  it("returns 76 with the push and the wait to start again once no relay came in time", async () => {
+    const { dir, id } = folder({ t0: Date.now() - 60_000, push: "go-between" });
+    /** @type {string[]} */ const out = [];
+    const wait = (/** @type {boolean} */ headless, /** @type {any} */ w) =>
+      waitAsk(dir, id, {
+        timeout: 0,
+        fail,
+        print: (l) => out.push(l),
+        headless: () => headless,
+        label: () => "sample",
+        waitLine: (a) => `ask --wait ${a.id}`,
+        windows: { relayMin: 1 },
+        waiter: w,
+        store: onHubForm,
+      });
+    // A headless asker is told nothing: the dispatcher pushes for it.
+    await expect(wait(true, scripted([]))).rejects.toMatchObject({ code: 75 });
+    expect(out).toEqual([]);
+    expect(await wait(false, scripted([]))).toBe(76);
+    expect(out[0]).toContain("Which colour for the proofer?");
+    expect(out[1]).toBe(`Then start your wait again: ask --wait ${id}`);
+  });
+
+  it("rides out a hub that is down, and prints the answer once it is back", async () => {
+    const { dir, id } = folder();
+    /** @type {string[]} */ const out = [];
+    const w = scripted([
+      () => ((hub.down = true), "notified"),
+      () => {
+        hub.down = false;
+        answerAsk(dir, id, "2");
+        return "notified";
+      },
+    ]);
+    const code = await waitAsk(dir, id, {
+      fail,
+      print: (l) => out.push(l),
+      headless: () => true,
+      label: () => "",
+      waitLine: (a) => `ask --wait ${a.id}`,
+      waiter: w,
+      store: onHubForm,
+    });
+    expect([code, out]).toEqual([0, ["blue"]]);
+    expect(w.calls).toHaveLength(2);
+  });
 });
 
 describe("watchAsks", () => {
+  it("rides out a hub that is down at the start and later, and wakes on an ask filed since", async () => {
+    const { dir } = folder();
+    /** @type {string[]} */ const out = [];
+    /** @type {string | null} */ let made = null;
+    hub.down = true;
+    const w = scripted([
+      () => ((hub.down = false), "listening"),
+      () => ((hub.down = true), "notified"),
+      () => {
+        hub.down = false;
+        made = createAsk(dir, {
+          kind: "question",
+          topic: "sample-topic",
+          text: "Ship?",
+          options: ["yes"],
+        }).id;
+        return "notified";
+      },
+    ]);
+    const code = await watchAsks(dir, {
+      print: (l) => out.push(l),
+      live: () => NOBODY,
+      waiter: w,
+      store: onHubForm,
+    });
+    expect([code, out]).toEqual([0, [made]]);
+    expect(w.calls).toHaveLength(3);
+  });
+
   it("prints an ask created at the next wake, not one there at the start", async () => {
     const { dir, id: before } = folder();
     /** @type {string[]} */ const out = [];
