@@ -77,7 +77,19 @@ import {
   parseClaims,
   stale as staleClaim,
 } from "./fleet-claims.ts";
-import { DigestError, STATUS_SUFFIX, askTextOf, parseDigest, statusFileFor } from "./fleet-digest.ts";
+import {
+  DigestError,
+  MACHINE_STALE_MS,
+  MACHINE_SUFFIX,
+  MachineRecordError,
+  STATUS_SUFFIX,
+  askTextOf,
+  machineFileFor,
+  parseDigest,
+  parseMachineRecord,
+  readyCli,
+  statusFileFor,
+} from "./door.ts";
 import {
   LEDGER_FILE,
   FleetError as RecordError,
@@ -100,14 +112,6 @@ import {
   renderRanks,
   setRank,
 } from "../../backlog/door.ts";
-import {
-  MACHINE_STALE_MS,
-  MACHINE_SUFFIX,
-  MachineRecordError,
-  machineFileFor,
-  parseMachineRecord,
-  readyCli,
-} from "./door.ts";
 import { machineName } from "../config/machine-name.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { DIGEST_STALE_MS, formatQueue, queueNow, verdictsHere } from "./fleet-queue.ts";
@@ -131,8 +135,7 @@ import { checkFable, getRecord } from "../asks/skeptics.ts";
 import type { SkepticRecord } from "../asks/skeptics.ts";
 import type { Answers, By, Entry } from "./fleet-asks.ts";
 import type { Claims } from "./fleet-claims.ts";
-import type { Digest } from "./fleet-digest.ts";
-import type { MachineRecord } from "./door.ts";
+import type { Digest, MachineRecord } from "./door.ts";
 import type { Ledger } from "./fleet-records.ts";
 import type { MarkedRank } from "../../backlog/door.ts";
 import type { Fleet } from "./fleet-view.ts";

@@ -23,7 +23,7 @@ import { fileURLToPath } from "node:url";
 import { CONFIG_NAME, configIn, loadConfig } from "../config/config.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import { claimsNow, dropIn } from "./fleet-claims.ts";
-import { targetOf } from "./fleet-digest.ts";
+import { targetOf } from "./door.ts";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 

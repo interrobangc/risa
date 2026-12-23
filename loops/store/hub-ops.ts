@@ -21,8 +21,7 @@
 // - turns.append, turns.last, turns.draft: the turn log of every session's turns and a reply's
 //   text so far (loops/messaging/hub-turns.ts turnsOps), each answering HubOld on a hub below its
 //   migration (session-turns; turns.draft session-drafts).
-// - facts.publish, facts.list: the machines' facts (loops/fleet/state-facts.ts publishFacts,
-//   listFacts).
+// - facts.publish, facts.list: the machines' facts (fleet's factOps, loops/fleet/state-facts.ts).
 // - notes.add({ project, text }): files one coordinator note (agent-roles: loops/sessions/coordinator.ts)
 //   and returns its id; refuses an empty text or one over NOTE_MAX characters.
 // - notes.list({ project }): PROJECT's notes, oldest first: [{ id, text, at }].
@@ -154,7 +153,7 @@ import { mailOps, turnsOps } from "../messaging/door.ts";
 import { LINE_RULES, noteText } from "../landing/land-note.ts";
 import { lineOps } from "../queueing/door.ts";
 import { costOps } from "../usage/door.ts";
-import { listFacts, publishFacts } from "../fleet/state-facts.ts";
+import { factOps } from "../fleet/door.ts";
 
 // pg_advisory_xact_lock's first key for claims.edit; the second is the project's hash.
 const CLAIMS_LOCK = 1325;
@@ -1071,8 +1070,7 @@ export const OPS = {
   "claims.export": exportClaims,
   ...mailOps,
   ...turnsOps,
-  "facts.publish": publishFacts,
-  "facts.list": listFacts,
+  ...factOps,
   "notes.add": addNote,
   "notes.list": listNotes,
   "notes.done": doneNotes,

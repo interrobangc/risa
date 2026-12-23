@@ -45,12 +45,17 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { REMOVE, StoreError } from "./private-store-read.ts";
-import { digestsNow } from "../fleet/fleet-budget.ts";
+import {
+  MACHINE_SUFFIX,
+  STATUS_SUFFIX,
+  digestsNow,
+  machinesNow,
+  parseDigest,
+  parseMachineRecord,
+} from "../fleet/door.ts";
 import type { Claims } from "../fleet/fleet-claims.ts";
 import { CLAIMS_FILE, parseClaims, renderClaims } from "../fleet/fleet-claims.ts";
 import { parseAnswers } from "../fleet/fleet-asks.ts";
-import { STATUS_SUFFIX, parseDigest } from "../fleet/fleet-digest.ts";
-import { MACHINE_SUFFIX, machinesNow, parseMachineRecord } from "../fleet/door.ts";
 import { ANSWERS_SUFFIX } from "../fleet/fleet.ts";
 import { HubDown, HubOld, LOWEST_SCHEMA, migrationFiles, redact, schemaOf, versionBelow } from "./hub-db.ts";
 import { OPS } from "./hub-ops.ts";
