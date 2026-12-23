@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { drainSettings, planOf } from "./drain-core.ts";
 import { accountModeOf, accountsOf, laneCapOf, loadMachineConfig, tagsOf } from "../config/machine.ts";
 import { CONFIG_DIR_VAR, accountKey } from "../providers/door.ts";
-import { headroomAccount, laneAccountStep, swapPercent } from "../scheduling/account-choice.ts";
+import { headroomAccount, laneAccountStep, swapPercent } from "../scheduling/door.ts";
 import { runningRelease } from "../fleet/door.ts";
 import { readRecords, recordLive, runningLanes, sessionsDirOf, writeRecord } from "../sessions/door.ts";
 import { readAccounts, readUsage, staleMsOf, usageFolder } from "../usage/door.ts";

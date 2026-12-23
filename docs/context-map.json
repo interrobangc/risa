@@ -148,7 +148,7 @@
     },
     {
       "name": "scheduling",
-      "purpose": "What runs next, and where: for now the ranks applied to the pick, and which account a start opens on, a lane moves to and a swap takes (loops/scheduling/PAGE.md).",
+      "purpose": "What runs next, and where: which account a start, a lane or a swap takes, a project's ranks on the pick, the follow-ons due, who holds a topic, each account's lanes and what is offered to other machines, behind one door (loops/scheduling/PAGE.md).",
       "modules": [
         "loops/fleet/claim-release.ts",
         "loops/fleet/fleet-budget.ts",
