@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { authorize } from "./land-authorize.ts";
 import { fenceAnswer, finishAnswer, firstPreconditions, lastPreconditions } from "./land-preconditions.ts";
+import { CARD_EXIT, IDLE_LINE } from "./plan-finish.ts";
 
 const landing = (over = {}) => ({
   branch: `${{ prd: "prd", plan: "plan", hotfix: "hotfix" }[over.kind ?? "prd"]}/x`,
@@ -62,7 +63,13 @@ describe("before the drift is judged", () => {
       "skeptic",
       "no go",
     ],
-    ["no card", { kind: "plan" }, { finishPlan: () => ({ code: 3, out: "no card" }) }, "card", "no card"],
+    [
+      "no card",
+      { kind: "plan" },
+      { finishPlan: () => ({ code: CARD_EXIT, out: "no card" }) },
+      "card",
+      "no card",
+    ],
     ["a doc over its budget", {}, { budget: budget(1) }, "docs-budget", "prd/x grows a doc"],
     ["a budget hook that didn't run", {}, { budget: budget(3) }, "docs-budget", "failed to run (exit 3)"],
     [
@@ -118,6 +125,16 @@ describe("before the drift is judged", () => {
     expect(first({}, { ...saved, commits: () => 0 }).cause).toBe("precondition");
   });
 
+  it("commits that can't be counted are never none: the plan isn't finished, and the landing is refused", () => {
+    const f = firstFacts({ storePlans: true, planSaved: () => "saved", commits: () => null });
+    expect(firstPreconditions(landing({ kind: "plan" }), f)).toMatchObject({
+      outcome: "refuse",
+      cause: "precondition",
+      why: expect.stringContaining("nothing to land"),
+    });
+    expect(f.finishPlan).not.toHaveBeenCalled();
+  });
+
   it("an unsynced tip's budget is read on its merge with the trunk, the tip where none can be built", () => {
     const run = vi.fn(() => 0);
     first({ base: "origin/main" }, { budget: { synced: () => false, merge: () => "abc", run } });
@@ -137,10 +154,10 @@ describe("before the drift is judged", () => {
 });
 
 it("a plan's check that found nothing to change needs no finish", () => {
-  expect(finishAnswer({ code: 0, out: "judged\nfinish: nothing to change" }).values).toEqual({
+  expect(finishAnswer({ code: 0, out: `judged\n${IDLE_LINE}` }).values).toEqual({
     plan_idle: "1",
   });
-  expect(finishAnswer({ code: 0, out: "finish: nothing to change\nmore" }).values).toEqual({ plan_idle: "" });
+  expect(finishAnswer({ code: 0, out: `${IDLE_LINE}\nmore` }).values).toEqual({ plan_idle: "" });
 });
 
 describe("after the drift is judged", () => {

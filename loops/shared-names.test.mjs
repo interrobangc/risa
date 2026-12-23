@@ -18,6 +18,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const TODAY = {
   backlogLock: "fixture-backlog.lock",
   checked: "fixture-checked",
+  toolingRun: "fixture-tooling-run",
   inboxMerged: "fixture-inbox-merged",
   unsyncedMerge: "fixture-unsynced-merge",
   launchdLabel: "com.fixture.prd-watchdog",

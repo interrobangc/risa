@@ -7,6 +7,7 @@
 //
 // Each fact is a function, read where it is first needed. The program is land-preconditions-acts.ts.
 import type { Cause, PhaseResult, Values } from "./phase-result.ts";
+import { CARD_EXIT, IDLE_LINE } from "./plan-finish.ts";
 
 const refuse = (cause: Cause, why: string): PhaseResult => ({ outcome: "refuse", cause, why, exit: 1 });
 const go = (values: Values = {}): PhaseResult => ({ outcome: "go", values });
@@ -33,14 +34,10 @@ export type Landing = {
 };
 
 export type Finish = { code: number; out: string };
-/** plan-finish-front.ts's exit on the card gate's refusal (plan-finish.ts's CARD_EXIT). */
-const CARD_EXIT = 3;
-/** The last line of a plan's check that found nothing to change (plan-finish.ts's IDLE_LINE). */
-const IDLE = "finish: nothing to change";
 
 /** The plan's finish, or its check: a refusal is the card gate's or the skeptic's verdict. */
 export function finishAnswer({ code, out }: Finish): PhaseResult {
-  if (code === 0) return go({ plan_idle: out.split("\n").at(-1) === IDLE ? "1" : "" });
+  if (code === 0) return go({ plan_idle: out.split("\n").at(-1) === IDLE_LINE ? "1" : "" });
   const why = out || `commands/plan-finish-front.ts failed (exit ${code})`;
   return code === CARD_EXIT ? refuse("card", why) : refuse("skeptic", why);
 }
@@ -56,8 +53,8 @@ export type FirstFacts = {
   storePlans: boolean;
   /** the pulled plan in the worktree: `unsaved: <files>`, `saved`, or anything else */
   planSaved(): string;
-  /** the branch's commits that the trunk lacks */
-  commits(): number;
+  /** the branch's commits that the trunk lacks; null when they can't be counted, which is never none */
+  commits(): number | null;
   /** the plan's finish; with `check` it only judges, and prints nothing */
   finishPlan(how: { branch: boolean; check: boolean }): Finish;
   /** the project's doc budget, or null with none */
@@ -133,7 +130,7 @@ export function firstPreconditions(l: Landing, f: FirstFacts): PhaseResult {
       return ended();
     }
   }
-  if (f.commits() === 0)
+  if (!f.commits())
     return refuse("precondition", `nothing to land: ${l.branch} has no commits that ${l.base} lacks`);
   // The finish refuses early; it clears the row's draft just before the merge.
   const planned = plan ? finish({ branch: true, check: true }) : go();

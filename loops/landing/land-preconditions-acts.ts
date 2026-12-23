@@ -41,7 +41,6 @@ import { type PhaseResult, writePhase } from "./phase-result.ts";
 
 const HERE = import.meta.dirname;
 const LOOPS = join(HERE, "..");
-const MARKDOWN = "\\.md$";
 
 type Options = {
   branch: string;
@@ -122,7 +121,7 @@ ${body}`;
       ask() {
         const words = ["--dir", o.skepticDir, "--topic", topic, "--tip", tip, "--action", action];
         // A no-review go carries over a sync (land-skeptic.ts landCarriedGo; RISA-2534).
-        if (action === "no-review") words.push("--trunk", o.base, "--repo", o.main, "--docs", MARKDOWN);
+        if (action === "no-review") words.push("--trunk", o.base, "--repo", o.main);
         const ids = o.skeptics.flatMap((id) => ["--id", id]);
         const r = spawnSync("node", [join(HERE, "land-skeptic.ts"), "check", ...words, ...ids], {
           encoding: "utf8",
@@ -207,7 +206,10 @@ cd "$main" && exec node "$loops_lib_dir/commands/plan-finish-front.ts" "$@" 2>&1
     storePlans: config.inbox?.planning === true,
     planSaved: () =>
       lib('cd "$main" && backlog_run plans status "$1" --dir "$2" 2> /dev/null', topic, o.worktree).out,
-    commits: once(() => Number(git("rev-list", "--count", `${o.base}..${o.branch}`) ?? 0)),
+    commits: once(() => {
+      const count = git("rev-list", "--count", `${o.base}..${o.branch}`);
+      return count === null ? null : Number(count);
+    }),
     finishPlan,
     budget: hook
       ? {

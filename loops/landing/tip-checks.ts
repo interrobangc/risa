@@ -21,7 +21,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 import { checkPlanFor, isDocsFile } from "../check-plan.ts";
-import { MAP_PATH, loadConfig } from "../config/config.ts";
+import { MAP_PATH, loadConfig, sharedNames } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { runLogIn } from "../shared/run-log-path.ts";
 import { type Cause, type PhaseResult, writePhase } from "./phase-result.ts";
@@ -307,8 +307,9 @@ async function runTooling(o: Options): Promise<PhaseResult> {
       return null;
     }
   };
+  const names = sharedNames(config);
   const inGitDir = (name: string) => () => {
-    const file = join(gitIn(o.worktree)("rev-parse", "--absolute-git-dir") ?? "", `${config.name}-${name}`);
+    const file = join(gitIn(o.worktree)("rev-parse", "--absolute-git-dir") ?? "", name);
     return existsSync(file) ? (readFileSync(file, "utf8").split("\n")[0] ?? "") : "";
   };
   const commit = (ref: string) => git("rev-parse", "-q", "--verify", `${ref}^{commit}`);
@@ -331,8 +332,8 @@ async function runTooling(o: Options): Promise<PhaseResult> {
       mergedSince: () =>
         Boolean(git("rev-list", "--first-parent", "--merges", "-n", "1", o.tip, "--not", o.base)),
     },
-    checkedLine: inGitDir("checked"),
-    ranLine: inGitDir("tooling-run"),
+    checkedLine: inGitDir(names.checked),
+    ranLine: inGitDir(names.toolingRun),
     tree,
     run: (command) => runTests(o, command),
     log: (exit, seconds, record) =>
