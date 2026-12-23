@@ -29,9 +29,9 @@
   "imports": [
     "attention",
     "backlog/door.ts",
-    "build",
     "config",
     "jobs",
+    "loops/build/door.ts",
     "loops/fleet/door.ts",
     "loops/landing/run-log.ts",
     "loops/review/skeptic-agents.ts",

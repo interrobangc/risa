@@ -16,7 +16,7 @@ Accepted by rewrite-review under the user's delegation, not by the user (RISA-50
 - **A subagent slice's hand-off:** `runSubagentHandoff`, written in an orchestrator's context hook at the subagent's stop.
 - **Prompts:** `topicPrompt` and `slicePrompt`, on what `loops/commands/prompt-sources.ts` hands them of landing and the dispatcher; `headlessPrompt`.
 
-The reading, the prompts, the start, the hand-off's writer and the stack load on their first call, since the lander and the slot count load the door on every pass; all but the stack answer with a promise.
+The reading, the prompts, the start, the hand-off's writer and the stack load on their first call, since the lander and the slot count load the door on every pass; all but the writer and the stack answer with a promise.
 
 **Run by path,** the seal's `entries`: `redo-log.ts` (`new.sh` and review's front ask a slice's rerun model), `check-failures.ts` (a slice's check, before and after it), `step-up.ts` (`risa step-up`), `handoff-hook.ts` (a slice's Stop hook), and `loops/sessions/slice-context.ts` (a slice's context hook, at the path `RISA_CONTEXT_HOOK` names). **Build starts by path:** `loops/store/brief-home.ts`, `loops/prompt.sh`, `loops/commands/stack.sh`, `loops/commands/backlog-front.ts`, `loops/scheduling/slice-budget.ts`.
 
