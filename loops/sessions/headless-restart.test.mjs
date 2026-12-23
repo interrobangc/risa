@@ -117,6 +117,57 @@ describe("a headless record whose pid the daemon replaced", () => {
     }
   });
 
+  // A record from before launchId's: its launch's id is its sessionId.
+  it("resumes a background session the last release started, on its account, its first id the launch's", () => {
+    const dir = testTempDir("headless-last-resume-");
+    const sessions = join(dir, ".loops", ".sessions");
+    const configDir = join(dir, "config");
+    const id = "11112222-3333-4444-8555-666677778888";
+    const claude = join(dir, "claude");
+    const row = { id: "abcd1234", sessionId: id, kind: "background", pid: process.pid };
+    // The row is there once it is resumed.
+    writeFileSync(
+      claude,
+      `#!/bin/sh\necho "$CLAUDE_CONFIG_DIR $*" >> '${dir}/calls'\n` +
+        `case $1 in\n  agents) if [ -f '${dir}/up' ]; then echo '${JSON.stringify([row])}'; else echo '[]'; fi ;;\n` +
+        `  --bg) touch '${dir}/up'; echo 'backgrounded · abcd1234' ;;\nesac\n`,
+    );
+    chmodSync(claude, 0o755);
+    writeRecord(sessions, "prd-back", {
+      pid: gonePid(),
+      started: "2026-12-01T08:00:00Z",
+      dir,
+      kind: "prd",
+      headless: "true",
+      bgId: "ffff0000",
+      sessionId: id,
+      configDir,
+    });
+    const env = {
+      ...process.env,
+      RISA_CLAUDE_BIN: claude,
+      RISA_SESSIONS_DIR: sessions,
+      RISA_MAIN: dir,
+      RISA_LOGIN_CHECK: "off",
+    };
+    const r = runGroup(
+      process.execPath,
+      [join(HERE, "headless.ts"), "launch", "prd-back", "--resume", "--", "carry on"],
+      { encoding: "utf8", env, cwd: dir },
+    );
+    expect(r, String(r.stderr)).toMatchObject({ status: 0 });
+    expect(String(r.stdout).split("\n")).toEqual(
+      expect.arrayContaining([
+        `pid=${process.pid}`,
+        `sessionId=${id}`,
+        `launchId=${id}`,
+        "bgId=abcd1234",
+        `configDir=${configDir}`,
+      ]),
+    );
+    expect(readFileSync(join(dir, "calls"), "utf8")).toContain(`${configDir} --bg --resume ${id} carry on\n`);
+  });
+
   // RISA-3500: each dead record asked for a fresh read of its own, so a pass took minutes.
   describe("a pass over many dead records", () => {
     const DEAD = 40;

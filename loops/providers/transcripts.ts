@@ -92,14 +92,8 @@ export type CheckoutMove = {
 
 /** How a program's files follow a moved checkout. */
 export type Follow = {
-  /** The accounts' folders MACHINE uses that are there, one per real path. */
-  homes(ask: {
-    machine: {
-      repos: { claudeConfigDir?: string | Record<string, string> }[];
-      accounts?: { name: string; dir: string }[];
-    } | null;
-    env: Record<string, string | undefined>;
-  }): string[];
+  /** The accounts' folders that are there, one per real path: the default one, those ENV names, and NAMED, the machine config's (absolute or `~/…`). */
+  homes(ask: { named: string[]; env: Record<string, string | undefined> }): string[];
   /** An account folder's state file. */
   state(home: string, env: Record<string, string | undefined>): string;
   /** The folders in HOME (full paths) that look like the checkout's and are left as they are. */

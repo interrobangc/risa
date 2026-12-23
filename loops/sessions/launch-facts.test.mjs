@@ -1,5 +1,4 @@
-// A session's launch gathered from its role, the machine and the project (launch-facts.ts), and the words
-// it is opened with (launch-words.ts). Every config and folder is a temp one; nothing is started.
+// A session's launch gathered from its role, the machine and the project (launch-facts.ts). Every config and folder is a temp one; nothing is started.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -8,8 +7,8 @@ import { adapterFor } from "../providers/door.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
+import { inboxEvent } from "./context.ts";
 import { launchOf } from "./launch-facts.ts";
-import { launchWords } from "./launch-words.ts";
 
 /** @type {string} */ let root;
 /** @type {Record<string, string | undefined>} */ let env;
@@ -52,7 +51,7 @@ const gather = (/** @type {string} */ kind, over = {}) =>
     name: kind,
     kind,
     background: false,
-    words: launchWords(["the work"]),
+    words: adapterFor(null).words(["the work"]),
     display: "shown",
     launchId: "l1",
     sessions: root,
@@ -78,12 +77,37 @@ describe("a session's launch", () => {
     expect(gather("hotfix").drops).toEqual([]);
   });
 
+  it("hands its program those drops as settings, over its own hooks and environment", () => {
+    for (const kind of ["prd", "plan", "slice", "side", "backlog", "inbox", "tender"]) {
+      const s = settings(kind);
+      expect(s, kind).toMatchObject({
+        disableClaudeAiConnectors: true,
+        enabledPlugins: { "cc-plugin-easel@builtin": false },
+        env: { ENABLE_CLAUDEAI_MCP_SERVERS: "false" },
+      });
+      // The project's config keeps the planner's skills.
+      expect(s.disableBundledSkills, kind).toBe(kind === "plan" ? undefined : true);
+    }
+    const hotfix = settings("hotfix");
+    for (const key of ["disableClaudeAiConnectors", "enabledPlugins", "disableBundledSkills"])
+      expect(hotfix).not.toHaveProperty(key);
+  });
+
   it("runs the context hook where its role has settings, else the recorder; a background slice its own", () => {
     const hook = (/** @type {any} */ l) => l.env.RISA_CONTEXT_HOOK.split("/").at(-1);
     expect(hook(gather("prd"))).toBe("context.ts");
     expect(hook(gather("hotfix"))).toBe("inbox-record.ts");
     expect(hook(gather("hotfix", { background: true }))).toBe("context.ts");
     expect(hook(gather("slice", { background: true }))).toBe("slice-context.ts");
+  });
+
+  it("where it has no hooks of its own, each it is given notes the session's socket", () => {
+    const events = Object.keys(settings("hotfix").hooks);
+    expect(events).toContain("UserPromptSubmit");
+    for (const hook_event_name of events)
+      expect(inboxEvent({ hook_event_name }, {}), hook_event_name).toBe(true);
+    expect(inboxEvent({ hook_event_name: "PreToolUse" }, {})).toBe(false);
+    expect(inboxEvent({ hook_event_name: "Stop" }, { cli: "codex" })).toBe(false);
   });
 
   it("a side agent in a terminal has the context hook beside its job result writer, and no permissions", () => {
@@ -132,105 +156,5 @@ describe("a session's launch", () => {
       trusted: false,
     });
     expect(gather("plan", { background: true })).toMatchObject({ agents: skepticAgents(), trusted: true });
-  });
-});
-
-describe("the words a session is opened with", () => {
-  it("reads each flag in either form and the prompt last, the rest kept in order", () => {
-    expect(
-      launchWords(["--effort", "high", "--model=opus", "--remote-control", "quay", "-n", "Quay", "the work"]),
-    ).toMatchObject({
-      model: "opus",
-      remote: "quay",
-      name: "Quay",
-      others: ["--effort", "high"],
-      prompt: "the work",
-    });
-    expect(launchWords(["-c", "go on"])).toMatchObject({ conversation: { last: true }, prompt: "go on" });
-    expect(launchWords(["--resume", "abc"]).conversation).toEqual({ resume: "abc" });
-    expect(launchWords(["--continue", "--fork-session"])).toMatchObject({
-      others: ["--fork-session"],
-      prompt: undefined,
-    });
-  });
-
-  it("keeps a flag it doesn't know beside what may be its value, and the prompt apart where nothing may take it", () => {
-    const model = ["--model", "opus"];
-    /** @type {[string[], string[], string | undefined][]} */
-    const cases = [
-      [["--effort", "high"], ["--effort", "high"], undefined],
-      [["--effort", "high", ...model], ["--effort", "high"], undefined],
-      [[...model, "--effort", "high", "the work"], ["--effort", "high", "the work"], undefined],
-      [["the work", ...model], [], "the work"],
-      [["the work", "--add-dir", "/quay"], ["--add-dir", "/quay"], "the work"],
-      [
-        ["--add-dir", "/quay", ...model, "the work", "--effort", "high"],
-        ["--add-dir", "/quay", "--effort", "high"],
-        "the work",
-      ],
-    ];
-    for (const [given, others, prompt] of cases) {
-      const got = launchWords(given);
-      expect([got.others, got.prompt], given.join(" ")).toEqual([others, prompt]);
-    }
-    const { args } = adapterFor(null).terminal(gather("prd", { words: launchWords(["--effort", "high"]) }));
-    expect(args[args.indexOf("--effort") + 1]).toBe("high");
-  });
-
-  it("goes on with a resume that names no conversation, and takes a remote control with no name, neither taking what follows", () => {
-    const asks = launchWords(["--resume", "--model", "opus", "the work"]);
-    expect(asks).toMatchObject({ conversation: { resume: "" }, others: [], prompt: "the work" });
-    const { args } = adapterFor(null).terminal(gather("prd", { words: asks }));
-    expect(args[args.indexOf("--resume") + 1]).toMatch(/^--/);
-    expect(args).toContain("the work");
-    expect(launchWords(["-r", "--fork-session"])).toMatchObject({
-      conversation: { resume: "" },
-      others: ["--fork-session"],
-    });
-    expect(launchWords(["--remote-control"])).toMatchObject({
-      others: ["--remote-control"],
-      remote: undefined,
-    });
-    expect(launchWords(["--remote-control", "--model", "opus"])).toMatchObject({
-      others: ["--remote-control"],
-      model: "opus",
-      prompt: undefined,
-    });
-  });
-
-  it("keeps the id given for a copy of the conversation gone on with", () => {
-    for (const [flag, conversation] of /** @type {const} */ ([
-      ["--continue", { last: true }],
-      ["--resume", { resume: "" }],
-      ["--resume=abc", { resume: "abc" }],
-    ]))
-      expect(launchWords([flag, "--session-id", "x1", "--fork-session"]), flag).toMatchObject({
-        conversation,
-        id: "x1",
-        others: ["--session-id", "x1", "--fork-session"],
-      });
-    expect(launchWords(["--session-id", "x1"])).toMatchObject({ conversation: { id: "x1" }, others: [] });
-  });
-
-  it("takes an empty list of tools for none, leaves one of several words as given, and the last of a flag given twice", () => {
-    const none = launchWords(["--tools=", "the work"]);
-    expect(none).toMatchObject({ only: [], prompt: "the work" });
-    expect(adapterFor(null).terminal(gather("prd", { words: none })).args).toContain("--tools=");
-    expect(launchWords(["--tools", "Read,Bash", "--model", "opus", "the work"])).toMatchObject({
-      only: ["Read", "Bash"],
-      prompt: "the work",
-    });
-    expect(launchWords(["--tools", "Read", "Bash", "--model", "opus"])).toMatchObject({
-      only: undefined,
-      others: ["--tools", "Read", "Bash"],
-      prompt: undefined,
-    });
-    expect(launchWords(["--model", "haiku", "--model=opus"]).model).toBe("opus");
-  });
-
-  it("refuses a flag with no value and agents that are no object", () => {
-    expect(() => launchWords(["--model"])).toThrow(/--model needs a value/);
-    expect(() => launchWords(["--agents", "[]"])).toThrow(/no JSON object/);
-    expect(() => launchWords(["--agents", "{"])).toThrow(/no JSON/);
   });
 });

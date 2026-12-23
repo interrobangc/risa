@@ -27,7 +27,7 @@ const HOOKS = {
 };
 const POSTS = {
   vars: { TAKES_POSTS: "1" },
-  hook: { events: ["UserPromptSubmit", "Stop"], command: "note", env: { HOOK: "/fictional/recorder.ts" } },
+  hook: { file: "", env: { HOOK: "/fictional/recorder.ts" } },
 };
 beforeAll(() => {
   root = tempDir("launch-test-");
@@ -44,6 +44,7 @@ beforeAll(() => {
     JSON.stringify({ enabledPlugins: { "lint@tools": true, "off@tools": false } }),
   );
   hooksFile = join(root, "hooks.json");
+  POSTS.hook.file = hooksFile;
   writeFileSync(
     hooksFile,
     JSON.stringify({
@@ -121,7 +122,7 @@ describe("a launch's settings", () => {
 describe("a session that takes posts", () => {
   it("with no hooks of its own gets the recorder alone; with some, they are left be", () => {
     const bare = takingPosts({ model: "opus", env: { HOOK: "/own" } }, POSTS);
-    expect(Object.keys(bare.hooks)).toEqual(["UserPromptSubmit", "Stop"]);
+    expect(Object.keys(bare.hooks)).toEqual(["UserPromptSubmit", "PostToolUse", "Stop"]);
     expect(bare).toMatchObject({
       model: "opus",
       crossSessionInbound: "accept",

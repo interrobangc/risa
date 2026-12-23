@@ -8,7 +8,7 @@
 // waits for its session to show, default 30). A launch prints the record's fields, key=value lines, for
 // session.sh to write; exit 1 with one line on stderr, and nothing left running, when it fails:
 //   node headless.ts launch <name> <kind> --display <d> [--role <r>] [--cli <program>] -- <words…>
-//       a fresh session. The words are session.sh's (launch-words.ts). It makes the launch's own id (launchId,
+//       a fresh session. The words are session.sh's (its program reads them). It makes the launch's own id (launchId,
 //       the session's RISA_SESSION_ID, which the heartbeat keys on, RISA-2577); the program picks the session's
 //       (sessionId, bgId). The files a launch writes go in <sessions dir>/.headless: not beside the records,
 //       which every *.json there is taken for.
@@ -28,7 +28,8 @@ import { dirname, join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { toolCmd } from "../config/config.ts";
 import { accountsOf, headlessKinds, loadMachineConfig } from "../config/machine.ts";
-import { CODEX, mainOf } from "../config/host.ts";
+import { mainOf } from "../config/host.ts";
+import { DEFAULT_PROGRAM } from "../config/names.ts";
 import {
   defaultDir,
   isHeadless,
@@ -39,10 +40,9 @@ import {
   readRecord,
   writeRecord,
 } from "./sessions.ts";
-import { Refusal, adapterFor } from "../providers/door.ts";
+import { Refusal, accountsProgram, adapterFor } from "../providers/door.ts";
 import type { RunnerRecord, Stopped } from "../providers/door.ts";
-import { COMPANION, launchOf } from "./launch-facts.ts";
-import { launchWords } from "./launch-words.ts";
+import { companionOf, launchOf } from "./launch-facts.ts";
 import { takesPosts } from "./posts.ts";
 import { processOf, terminateTree } from "../shared/processes.ts";
 
@@ -77,13 +77,14 @@ function launch(
   const launchId = randomUUID();
   const cwd = process.cwd();
   const main = mainOf(cwd);
+  const program = adapterFor(cli);
   const asked = launchOf({
     name,
     kind,
     role,
     cli,
     background: true,
-    words: launchWords(words),
+    words: program.words(words),
     display,
     launchId,
     sessions: dir,
@@ -92,11 +93,9 @@ function launch(
     env: process.env,
   });
   // A program that writes no settings file clears the one a former record of the name has.
-  return { settingsFile: "", ...adapterFor(cli).launch(asked), launchId };
+  const other = program.id === DEFAULT_PROGRAM ? {} : { cli: program.id };
+  return { settingsFile: "", ...program.launch(asked), ...other, launchId };
 }
-
-/** Whether RECORD is a Codex session's (headless.ts's Codex launch). Pure. */
-export const isCodex = (record: { cli?: unknown } | null | undefined): boolean => record?.cli === CODEX;
 
 /** RECORD with what a stop, a send and a resume of NAME ask for: its name, and the folder its launch kept its files in. */
 const asLaunched = (name: string, record: Record<string, any>) => ({
@@ -115,7 +114,7 @@ function resume(name: string, words: string[]) {
   const cwd = process.cwd();
   const launched = {
     ...asLaunched(name, record),
-    companion: COMPANION,
+    companion: companionOf(program.id),
     posts: takesPosts(),
     cwd,
     project: mainOf(cwd) || process.env.RISA_MAIN,
@@ -168,8 +167,8 @@ export function stopDirs(recordDir: string | undefined, accountDirs: string[], h
   return [...new Set([recordDir || home, ...accountDirs, home].filter(Boolean))];
 }
 
-/** The default program's own folder, with none named. */
-export const defaultHome = () => adapterFor(null).account.home({});
+/** The folder of the account nothing names, of those a machine lists. */
+export const defaultHome = () => accountsProgram().account.home({});
 
 /** The machine config's account folders (`~/…` under HOME); none without a machine config (or one that doesn't read). */
 export function accountDirs(): string[] {
@@ -198,10 +197,10 @@ export function stopAnywhere(
   return first ?? stop(record);
 }
 
-/** The record of a headless session NAME (a Codex one by its pid, a Claude one by its bgId), or a refusal. */
+/** The record of a headless session NAME (by its service's id for it, else, with no service, its pid), or a refusal. */
 function headlessRecord(name: string): Record<string, any> {
   const record = readRecord(defaultDir(), name) as Record<string, any> | null;
-  if (!record?.headless || !(isCodex(record) ? record.pid : record.bgId))
+  if (!record?.headless || !(adapterFor(record).can.hosted ? record.bgId : record.pid))
     throw new Refusal(`${name} has no headless record`);
   return record;
 }
@@ -209,7 +208,7 @@ function headlessRecord(name: string): Record<string, any> {
 if (isMain(import.meta.url)) {
   const [cmd, name, ...rest] = process.argv.slice(2);
   const usage =
-    "usage: headless.ts launch <name> <kind> --display <d> [--role <r>] [--cli claude|codex] -- <claude args…> | launch <name> --resume -- <prompt> | stop <name> | attach-line <name>";
+    "usage: headless.ts launch <name> <kind> --display <d> [--role <r>] [--cli <program>] -- <its words…> | launch <name> --resume -- <prompt> | stop <name> | attach-line <name>";
   try {
     if (!name) throw new Refusal(usage);
     if (cmd === "launch") {
@@ -231,22 +230,23 @@ if (isMain(import.meta.url)) {
         if (v !== undefined && v !== null) console.log(`${k}=${v}`);
     } else if (cmd === "stop") {
       const record = headlessRecord(name);
-      if (isCodex(record)) {
-        // No daemon: the driver is its own process tree, in its own group (the Codex adapter's launch).
+      const program = adapterFor(record);
+      if (!program.can.hosted) {
+        // No service of the program's: the session is its own process tree, judged by its pid and start.
         if (isLive(record, processOf(record.pid))) {
-          const r = adapterFor(record).stop(asLaunched(name, record));
+          const r = program.stop(asLaunched(name, record));
           if (!r.ok) throw new Refusal(`couldn't stop ${name}: ${r.said}`);
-          // Stopped, but by the signal: why the driver's own stop didn't do it.
+          // Stopped, but by the signal: why its own stop didn't do it.
           if (r.said) console.error(`headless: ${name}: ${r.said}`);
         }
         writeRecord(defaultDir(), name, { ended: new Date().toISOString() }, { ifPid: record.pid });
-        console.log(`stopped ${name} (codex ${record.sessionId ?? record.pid})`);
+        console.log(`stopped ${name} (${program.id} ${record.sessionId ?? record.pid})`);
       } else {
         // By the job's own id, under every config folder it may run under, before any signal: a
         // signalled background session is resumed by Claude Code's job host (RISA-4382).
         const r = stopAnywhere(
           record,
-          (rec) => adapterFor(rec).stop(rec),
+          (rec) => program.stop(rec),
           stopDirs(record.configDir, accountDirs(), defaultHome()),
         );
         // A husk (RISA-3458): the daemon has dropped the session, its pid kept by a child it left.
@@ -260,8 +260,10 @@ if (isMain(import.meta.url)) {
       }
     } else if (cmd === "attach-line") {
       const record = headlessRecord(name);
-      const line = adapterFor(record).attachLine(record);
-      if (line === null) throw new Refusal(`${name} is a Codex session: there is nothing to attach to`);
+      const program = adapterFor(record);
+      const line = program.attachLine(record);
+      if (line === null)
+        throw new Refusal(`${name} is a ${program.label} session: there is nothing to attach to`);
       console.log(line);
     } else throw new Refusal(usage);
   } catch (e) {

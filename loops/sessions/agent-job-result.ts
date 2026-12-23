@@ -6,18 +6,20 @@
 //       writes `result.json` ({ at, text }, atomically) in the job's folder when
 //       RISA_SESSION_NAME is that job's session and the turn's message opens with
 //       `Job result: <id>` alone on its first line; else nothing. Never fails the hook.
-//   node agent-job-result.ts codex-run <id>
-//       what the session runs (under `session.sh --plain`) for a role that isn't on Claude, which
-//       has no Stop hook: the CLI's one-shot on the job's prompt as this step's child, in a
+//   node agent-job-result.ts one-shot <id>
+//       what the session runs (under `session.sh --plain`) for a role on a program whose sessions
+//       can't be attached to: the CLI's one-shot on the job's prompt as this step's child, in a
 //       process group of its own, then the same result file from the last message it left, or
-//       a failed result (codexRun, codexResult). A TERM, HUP or INT ends the child first.
+//       a failed result (oneShotRun, oneShotResult). A TERM, HUP or INT ends the child first.
 //
 // It loads with require() too (context.ts), so with no top-level await.
 import { spawn } from "node:child_process";
 import {
   appendFileSync,
+  closeSync,
   existsSync,
   mkdirSync,
+  openSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -56,9 +58,9 @@ export function agentJob(jobs: Jobs, id: string): AgentJob {
   return { ...(record.data as AgentData), id, label: record.label, cwd: record.cwd, log: record.log };
 }
 
-/** From a stop's TERM to codexRun's child to the KILL: inside STOP_END_WAIT, after which codexRun itself is killed. */
+/** From a stop's TERM to oneShotRun's child to the KILL: inside STOP_END_WAIT, after which oneShotRun itself is killed. */
 const CHILD_KILL_MS = 1000;
-/** How long codexRun reads on after its child's exit, for stderr something it left running holds open. */
+/** How long oneShotRun reads on after its child's exit, for stderr something it left running holds open. */
 const STDERR_DRAIN_MS = 500;
 /** How much of the child's stderr a failed result keeps: its last lines, and at most this many characters. */
 const STDERR_LINES = 10;
@@ -87,7 +89,7 @@ export const sessionOf = (id: string) => `side-${id}`;
 /** The result file of job ID. */
 export const resultPath = (jobs: Jobs, id: string) => join(jobFolder(jobs, id), "result.json");
 
-/** Where codexRun's child leaves its last message. */
+/** Where oneShotRun's child leaves its last message, or its stdout goes when that is its answer. */
 const lastMessagePath = (jobs: Jobs, id: string) => join(jobFolder(jobs, id), "last.md");
 
 /** Writes TEXT as job ID's result file in JOBS, atomically; returns the file. */
@@ -107,7 +109,7 @@ function writeResult(jobs: Jobs, id: string, text: string, now = Date.now()) {
  * run's last stderr lines. Writes the result file, drops the message's, and returns the
  * result's text.
  */
-export function codexResult(id: string, jobs: Jobs, why?: string, said?: string) {
+export function oneShotResult(id: string, jobs: Jobs, why?: string, said?: string) {
   const file = lastMessagePath(jobs, id);
   const message = existsSync(file) ? readFileSync(file, "utf8") : "";
   if (!why && !message.trim()) why = "the run left no last message";
@@ -161,13 +163,13 @@ const writableFor = (job: AgentJob) => {
 };
 
 /**
- * `codex-run`: job ID's prompt as a one-shot run of its role's CLI (its adapter's oneShot),
- * this process's child in a process group of its own, then its result (codexResult), a
+ * `one-shot`: job ID's prompt as a one-shot run of its role's CLI (its adapter's oneShot),
+ * this process's child in a process group of its own, then its result (oneShotResult), a
  * failed one with the end of the child's stderr, which also goes on to this step's. A stop
  * signal goes on to the whole group (KILL after CHILD_KILL_MS), so this process always
  * outlives its child and writes the result. Returns the exit code: 1 for a failed result.
  */
-async function codexRun(id: string, env: Env = process.env): Promise<number> {
+async function oneShotRun(id: string, env: Env = process.env): Promise<number> {
   const jobs = { env, cwd: process.cwd() };
   const job = agentJob(jobs, id);
   let stopped = "";
@@ -202,7 +204,8 @@ async function codexRun(id: string, env: Env = process.env): Promise<number> {
     const writable = writableFor(job);
     for (const dir of writable) mkdirSync(dir, { recursive: true });
     const { cli, model, effort } = agentFor(job.role ?? "", machine);
-    const [cmd, ...args] = adapterFor(cli).oneShot({
+    const program = adapterFor(cli);
+    const [cmd, ...args] = program.oneShot({
       model,
       effort,
       prompt: agentPrompt(job.prompt, id),
@@ -218,12 +221,14 @@ async function codexRun(id: string, env: Env = process.env): Promise<number> {
       turnLine: ONE_SHOT_TURN_LINE,
     });
     if (stopped) return "";
+    const out = program.can.lastMessage ? null : openSync(lastMessage, "w");
     const child = spawn(cmd, args, {
       cwd: job.cwd,
       env,
       detached: true,
-      stdio: ["ignore", "inherit", "pipe"],
+      stdio: ["ignore", out ?? "inherit", "pipe"],
     });
+    if (out !== null) closeSync(out);
     group = child.pid;
     child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
       process.stderr.write(chunk);
@@ -245,7 +250,7 @@ async function codexRun(id: string, env: Env = process.env): Promise<number> {
     // What the child started and left behind.
     if (group) signal(-group, "SIGKILL");
   }
-  const text = codexResult(
+  const text = oneShotResult(
     id,
     jobs,
     why || undefined,
@@ -291,8 +296,8 @@ if (isMain(import.meta.url)) {
     }
     process.exit(0);
   }
-  if (cmd === "codex-run" && id) {
-    codexRun(id).then(
+  if (cmd === "one-shot" && id) {
+    oneShotRun(id).then(
       (code) => process.exit(code),
       (e) => {
         console.error(`agent-job: ${e instanceof Error ? e.message : String(e)}`);
@@ -300,7 +305,7 @@ if (isMain(import.meta.url)) {
       },
     );
   } else {
-    console.error("usage: agent-job-result.ts stop-hook | codex-run <id>");
+    console.error("usage: agent-job-result.ts stop-hook | one-shot <id>");
     process.exit(1);
   }
 }

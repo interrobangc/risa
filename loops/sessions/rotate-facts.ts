@@ -9,7 +9,9 @@
 //       session's name says), hands_off (how that kind hands off, roles/door.ts; empty: it doesn't,
 //       or no kind has such a name, and nothing else is read); rec_found (1 when NAME has a
 //       record) and rec_<field> for auto kind role managed headless pid ended dir model
-//       remote cli (a field absent: empty); live_pid (the live session's pid, sessions.ts
+//       remote cli (a field absent: empty); agent_cli, agent_label and agent_remote (the program an
+//       orchestrator or a planner goes on with, when not the default one: its id and its name; 1 when it
+//       takes a Remote Control name, which any default one's session does); live_pid (the live session's pid, sessions.ts
 //       live's: read only when the script asks for it, else empty); plan_auto (1 when an
 //       orchestrator's plan's _Status_ says run-through); brief_why (why --brief can't lead a prompt);
 //       model (what an orchestrator, a planner or a backlog session goes on with, on the
@@ -38,6 +40,7 @@ import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { defaultDir, isHeadless, liveState, readRecord, recordLive } from "./sessions.ts";
 import type { SessionRecord } from "./sessions.ts";
+import { DEFAULT_PROGRAM } from "../config/names.ts";
 import { countsAs, describe, readName } from "../roles/door.ts";
 
 /** Whether a plan's _Status_ records the run-through landing mode. */
@@ -168,6 +171,13 @@ async function factsText(main: string, loops: string, args: readonly string[]) {
   const record = readRecord(dir, name) as Record<string, unknown> | null;
   const out: [string, string][] = [...named, ["rec_found", record ? "1" : ""]];
   for (const k of FACT_FIELDS) out.push([`rec_${k}`, fieldText(record, k)]);
+  const cli = programKept(record, kind);
+  const program = cli === DEFAULT_PROGRAM ? null : (await import("../providers/door.ts")).adapterFor(cli);
+  out.push(
+    ["agent_cli", program?.id ?? ""],
+    ["agent_label", program?.label ?? ""],
+    ["agent_remote", !program || program.can.remoteControl ? "1" : ""],
+  );
   let live = "";
   if (needsLive(record, old, kind)) {
     const s = liveState(record);
@@ -188,6 +198,10 @@ async function factsText(main: string, loops: string, args: readonly string[]) {
   return assignments(out);
 }
 
+/** The program RECORD's session of KIND goes on with: an orchestrator or a planner keeps its own. */
+const programKept = (record: Record<string, unknown> | null, kind: string): string =>
+  ((kind === "prd" || kind === "plan") && fieldText(record, "cli")) || DEFAULT_PROGRAM;
+
 /** The model RECORD's session of KIND goes on with, or "": its CLI's own default, or a kind whose start picks its own. */
 async function modelText(
   record: Record<string, unknown> | null,
@@ -196,25 +210,27 @@ async function modelText(
 ): Promise<string> {
   if (kind !== "prd" && kind !== "plan" && kind !== "backlog") return "";
   const recorded = fieldText(record, "model");
-  const codex = kind !== "backlog" && fieldText(record, "cli") === "codex";
-  const provider = codex ? "codex" : "claude";
+  const provider = programKept(record, kind);
+  const named = provider !== DEFAULT_PROGRAM;
   let flags: string[] = [];
   let machine;
   // Each loaded only where the answer turns on it: a rotation's start stays light.
-  if (planner && !recorded && !codex)
+  if (planner && !recorded && !named)
     try {
       const { plannerFlags } = await import("./planner-model.ts");
       flags = plannerFlags(...planner);
     } catch (e) {
       console.error(`rotate: the planner's model didn't read: ${e instanceof Error ? e.message : String(e)}`);
     }
-  if (codex)
+  if (named)
     try {
       const { agentFor } = await import("./agent-cli.ts");
       const { loadMachineConfig } = await import("../config/machine.ts");
       machine = agentFor(countsAs(kind).machine, loadMachineConfig());
     } catch (e) {
-      console.error(`rotate: the Codex model didn't read: ${e instanceof Error ? e.message : String(e)}`);
+      console.error(
+        `rotate: the ${provider} model didn't read: ${e instanceof Error ? e.message : String(e)}`,
+      );
     }
   const facts = { when: "rotate" as const, flags, recorded: { provider, model: recorded } as const, machine };
   return describe(kind, facts).model[provider] ?? "";

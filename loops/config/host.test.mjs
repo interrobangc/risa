@@ -7,9 +7,6 @@ import { join } from "node:path";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
-  CLAUDE,
-  CODEX,
-  GH,
   gh,
   ghNoiseLine,
   hostTools,
@@ -270,10 +267,6 @@ describe("the CLIs", () => {
   beforeEach(() => {
     // Its name and arguments to the log, stdin to stdout, $FAIL its exit.
     stub("gh", `echo "gh $*" >> "${log}"\ncat\nexit \${FAIL:-0}`);
-  });
-
-  it("name claude, codex and gh", () => {
-    expect([CLAUDE, CODEX, GH]).toEqual(["claude", "codex", "gh"]);
   });
 
   it("run gh for its exit and trimmed stdout, stdin given or none", () => {

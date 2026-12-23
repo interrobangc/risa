@@ -27,10 +27,11 @@
 //     a new journal for the branch (another start) reports again.
 import { END_WAIT_MS, SWAP_ERROR, drainHolds } from "./drain-core.ts";
 import { ROTATING_GRACE_MS } from "./dispatch-pick.ts";
-import { stallHolds } from "../cost/usage.ts";
+import { stallHolds, usageWord } from "../cost/usage.ts";
 import { timeOf } from "../shared/time-of.ts";
 import { branchKinds, toolCmd } from "../config/config.ts";
 import { kindOfName, topicOfName } from "../roles/door.ts";
+import { onOwnAccount } from "../providers/door.ts";
 
 /** a landing journal: the session its branch belongs to, its start, whether its pid runs */
 export type ResumeJournal = { session: string; branch: string; started: string | null; live: boolean };
@@ -51,7 +52,7 @@ export type ResumeSession = {
   started?: string | null;
   rotating?: boolean;
   rotatingAt?: number | string | null;
-  /** The CLI its record runs on (sessions.ts `cli`): `codex` is resumed by Codex's drain. */
+  /** The CLI its record runs on (sessions.ts `cli`): one with its own account is resumed by its own drain. */
   cli?: string | null;
 };
 /**
@@ -105,7 +106,7 @@ export function resumeDecision({
   journals = [],
   commands = new Set(),
   drain,
-  codexDrain,
+  ownDrains,
   paused = false,
   now,
   endWaitMs = END_WAIT_MS,
@@ -119,8 +120,11 @@ export function resumeDecision({
   journals?: ResumeJournal[];
   commands?: Set<string> | null;
   drain: { state: "normal" | "draining" | "limited"; why: string; allow?: string | null };
-  /** Codex's drain: a session whose record runs on Codex is resumed by it (none: unknown, never holds). */
-  codexDrain?: { state: "normal" | "draining" | "limited"; why: string; allow?: string | null };
+  /** The drain of each program with an account of its own, by its id: its sessions are resumed by it (none: unknown, never holds). */
+  ownDrains?: Record<
+    string,
+    { state: "normal" | "draining" | "limited"; why: string; allow?: string | null }
+  >;
   paused?: boolean;
   now: number;
   endWaitMs?: number;
@@ -143,9 +147,11 @@ export function resumeDecision({
   }
   // The drain a session is resumed by: its record's CLI's, as open-session.ts reopens it by that
   // CLI (not the machine config's, which may have changed since it started).
-  const unread = { state: "normal" as const, why: "no Codex reading" };
-  const drainOf = (session: string) =>
-    records.get(session)?.cli === "codex" ? (codexDrain ?? unread) : drain;
+  const drainOf = (session: string) => {
+    const own = onOwnAccount(records.get(session)?.cli);
+    if (!own) return drain;
+    return ownDrains?.[own.id] ?? { state: "normal" as const, why: `no ${own.label} reading` };
+  };
   const topicOf = (session: string) => topicOfName(session, "prd") ?? topicOfName(session, "plan") ?? session;
   const rowOf = (session: string) => rows.find((r) => r.topic === topicOf(session));
   const claims: Record<string, Claim> = { ...claimed };
@@ -194,7 +200,7 @@ export function resumeDecision({
     else if (drainHolds(drainOf(session), topicOf(session)))
       out.waits.push({
         session,
-        why: `${records.get(session)?.cli === "codex" ? "Codex " : ""}usage is ${drainOf(session).state}`,
+        why: `${usageWord(records.get(session)?.cli)} is ${drainOf(session).state}`,
       });
     else if (row?.flags?.includes("hold")) out.waits.push({ session, why: "its topic is on hold" });
     else if (landing.has(session) || journals.some((j) => j.session === session)) {

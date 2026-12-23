@@ -145,6 +145,8 @@ import type { Release } from "../landing/releases.ts";
 import type { Ranks } from "../../backlog/door.ts";
 import type { Pick as DispatchPick } from "./dispatch-pick.ts";
 import type { RotationGates } from "./dispatch-context.ts";
+import { onOwnAccount, adapterFor } from "../providers/door.ts";
+import { DEFAULT_PROGRAM } from "../config/names.ts";
 
 /** The project's config, or null when it doesn't load (the orchestrator's model: today's). */
 function configOrNull(env: NodeJS.ProcessEnv) {
@@ -505,7 +507,7 @@ function tickOnce(
   try {
     const other = () => startAccountOf(p, { fleet, env, now, acct });
     for (const kind of ["prd", "plan", "hotfix"]) {
-      if (facts.codexKinds.includes(kind)) continue;
+      if (facts.ownKinds[kind]) continue;
       const why = startHeld(logins, kind, kind === "hotfix" ? undefined : other);
       if (why) facts.loginHeld = { ...facts.loginHeld, [kind]: why };
     }
@@ -515,7 +517,7 @@ function tickOnce(
         const r = records.find((x) => x.name === s.name)?.record;
         const kind = r?.kind;
         if (s.live || (kind !== "prd" && kind !== "plan")) continue;
-        s.loginHeld = r?.cli === "codex" ? null : startHeld(logins, kind, other, r?.account);
+        s.loginHeld = onOwnAccount(r?.cli) ? null : startHeld(logins, kind, other, r?.account);
       }
     if (logins && !dryRun)
       loginAsks(logins, {
@@ -526,8 +528,8 @@ function tickOnce(
         sessions: (l) =>
           records
             .filter(({ name, live, record: r }) => {
-              if (!live || (r.cli === "codex") !== (l.dir === undefined)) return false;
-              if (l.dir === undefined) return true;
+              if (!live || onOwnAccount(r.cli)?.id !== l.own) return false;
+              if (l.own) return true;
               const opens = logins.of(r.kind ?? name.replace(/-.*$/, ""));
               return ((opens.follows && r.account) || opens.name) === l.name;
             })
@@ -1325,7 +1327,7 @@ function tickOnce(
         if (!made.ok) break;
       }
       // The account it opens on (headroomAccount): every launch of the session, rotations
-      // included, takes the record's (claudeChoiceFor). None: today's choice.
+      // included, takes the record's (accountChoice). None: today's choice.
       // A plan takes the current account, unless that one is logged out (RISA-4269).
       if (choice.action === "start" || logins?.of(kind).out) accountOfStart(topic);
       // A standing start is remembered (RISA-1569): closed again with nothing runnable, it is parked.
@@ -1420,13 +1422,16 @@ function tickOnce(
         restarted();
         break;
       }
-      // A failed launch, Claude's (no record in time, an untrusted folder; RISA-4112) or Codex's,
+      // A failed launch, whatever its program (no record in time, an untrusted folder; RISA-4112),
       // counts as the death check's deaths do (RISA-4035): a prd session's reopens, a planner's
       // restarts; at MAX_REOPENS the pick asks to start it once more or hold the topic, so no
       // tick makes and removes its worktree again.
       const count = countFailed(session, kind, topic, why);
+      const { label } = adapterFor(agent.cli);
       const failed =
-        agent.cli === "codex" ? `its Codex launch failed (${why})` : `its launch failed (${result(bg)})`;
+        agent.cli === DEFAULT_PROGRAM
+          ? `its launch failed (${result(bg)})`
+          : `its ${label} launch failed (${why})`;
       out(
         `  ${session}: ${failed}, so nothing started (failure ${count} of ${MAX_REOPENS}${count >= MAX_REOPENS ? ": not started again until an ask's answer" : "; a later tick retries"})${fresh && left === "none" ? undo(false) : ""}${left === "none" ? unplace() : ""}`,
       );

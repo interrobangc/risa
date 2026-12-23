@@ -17,7 +17,7 @@
 // calls it.
 //
 // runClaude: one print run of the Claude CLI (claudeBin, so RISA_CLAUDE_BIN), on
-// the account a new backlog session here would open on (claudeChoiceFor, claudeEnv), with
+// the account a new backlog session here would open on (accountChoice), with
 // the prompt on stdin and a 5-minute timeout. Its flags, as the installed CLI's --help
 // names them: `-p` (--print: print the reply and exit), `--model sonnet` (its `model`
 // option, sonnet by default), `--tools ""` (no
@@ -43,10 +43,10 @@ import type { Digest } from "./fleet-digest.ts";
 import type { Fleet } from "./peers.ts";
 import { RANKS_FILE } from "../../backlog/door.ts";
 import { machineName } from "../config/machine-name.ts";
-import { adapterFor, claudeAccount, claudeChoiceFor, claudeEnv } from "../providers/door.ts";
+import { accountChoice, accountEnv, accountsProgram } from "../providers/door.ts";
 import { hubUrlOf, loadMachineConfig } from "../config/machine.ts";
 import { listHubRecords, putHubRecord } from "../store/hub-kinds.ts";
-import { readUsage, staleMsOf } from "../cost/usage.mjs";
+import { envAccount, readUsage, staleMsOf } from "../cost/usage.mjs";
 
 /** The old stored brief's file: now only deleted from the store, once, on a hub write. */
 export const BRIEF_FILE = "fleet-brief.json";
@@ -63,7 +63,7 @@ export const MODEL = GETS.model.claude ?? "";
  * drops what its role does.
  */
 export const writerLine = (env: Record<string, string | undefined>, model = MODEL) =>
-  adapterFor(null).oneShot({
+  accountsProgram().oneShot({
     prompt: null,
     cwd: tmpdir(),
     model,
@@ -316,11 +316,11 @@ const usageDirFor = (main: string, env: Record<string, string | undefined>) =>
 
 /** The env a claude started for a new backlog session in MAIN gets. */
 const writerEnv = (main: string, env: Record<string, string | undefined>) =>
-  claudeEnv(env, claudeChoiceFor({ main, role: GETS.as.login, env }));
+  accountEnv(env, accountChoice({ main, pin: GETS.as.login, env })?.dir);
 
 /** The drain state of the account a new backlog session in MAIN opens on, as the tick reads it. */
 export function writerDrain(main: string, env: Record<string, string | undefined>, now: number) {
-  const account = claudeAccount(writerEnv(main, env));
+  const account = envAccount(writerEnv(main, env));
   return drainDecision(readUsage(usageDirFor(main, env), { now, env, account }), {
     ...drainSettings(env, planOf(account, env)),
     now,

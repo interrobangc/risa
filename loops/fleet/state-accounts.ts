@@ -17,7 +17,7 @@
 //   given session facts under the account's name.
 import { join } from "node:path";
 import { drainLineFor, planOf } from "../dispatch/drain-core.ts";
-import { accountKey, adapterFor } from "../providers/door.ts";
+import { accountKey, accountsProgram } from "../providers/door.ts";
 import type { Account, LoginRun } from "../providers/door.ts";
 import { accountsOf } from "../config/machine.ts";
 import { STALL_NO_RESET_MS, mergeReadings, readReadings, staleMsOf } from "../cost/usage.ts";
@@ -77,7 +77,7 @@ export function scanAccounts({
     const until = stalls.filter((t) => t !== null);
     const percents = [merged.fiveHour, merged.sevenDay].filter((w) => w !== null).map((w) => w.percent);
     const plan = planOf(a.dir, env);
-    const login = adapterFor(null).account.login(a.dir, { run, cache, now, env });
+    const login = accountsProgram().account.login(a.dir, { run, cache, now, env });
     return {
       name: a.name,
       fingerprint: login.fingerprint,

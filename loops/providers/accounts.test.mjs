@@ -16,7 +16,7 @@ import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 import {
   CONFIG_DIR_VAR,
   accountStatePath,
-  claudeChoiceFor,
+  accountChoice,
   claudeConfigDir,
   currentAccount,
   readAccountState,
@@ -127,7 +127,7 @@ describe("a background session's start", () => {
   });
 });
 
-describe("claudeChoiceFor with a session's account", () => {
+describe("accountChoice with a session's account", () => {
   /** @type {string} */
   let root;
   /** @type {Record<string, string | undefined>} */
@@ -173,9 +173,9 @@ describe("claudeChoiceFor with a session's account", () => {
   const at = (/** @type {string} */ repo, /** @type {string | undefined} */ session, extra = {}) => {
     const main = join(root, repo);
     const e = { ...env, ...extra };
-    return claudeChoiceFor({
+    return accountChoice({
       main,
-      role: "orchestrator",
+      pin: "orchestrator",
       account: recordedAccount(main, session, e),
       env: e,
     });
@@ -245,7 +245,7 @@ describe("Claude Code's files", () => {
       const e = { HOME: home, [CONFIG_DIR_VAR]: set };
       const choice = claudeConfigDir({ env: e, machine: "/b" });
       expect(choice).toEqual({ dir: null, from: CONFIG_DIR_VAR });
-      expect(claudeChoiceFor({ main: join(root, "one"), env: e })).toEqual(choice);
+      expect(accountChoice({ main: join(root, "one"), env: e })).toEqual(choice);
       expect(claudeEnv({ CLAUDE_CONFIG_DIR: "/inherited", X: "1" }, choice)).toEqual({ X: "1" });
       expect(claudeEnvPrefix(choice)).toBe("env -u CLAUDE_CONFIG_DIR ");
     }
@@ -258,14 +258,12 @@ describe("Claude Code's files", () => {
   it("reads the machine config's entry for the repo, per role", () => {
     const e = { ...env, RISA_MACHINE_CONFIG: machine };
     const at = (/** @type {string} */ repo, /** @type {string} */ role) =>
-      claudeChoiceFor({ main: join(root, repo), role, env: e });
+      accountChoice({ main: join(root, repo), pin: role, env: e });
     expect(at("per-role", "orchestrator")?.dir).toBe("/acct/work");
     expect(at("per-role", "backlog")).toEqual({ dir: null, from: "the machine config" });
     expect(at("one", "backlog")?.dir).toBe("/acct/one");
     expect(at("elsewhere", "orchestrator")).toBeNull();
-    expect(claudeChoiceFor({ main: join(root, "one"), env: { ...e, [CONFIG_DIR_VAR]: "/v" } })?.dir).toBe(
-      "/v",
-    );
+    expect(accountChoice({ main: join(root, "one"), env: { ...e, [CONFIG_DIR_VAR]: "/v" } })?.dir).toBe("/v");
   });
 
   it("takes the current account's folder after the repo's pin, the default folder as none", () => {
@@ -290,7 +288,7 @@ describe("Claude Code's files", () => {
     ]);
     const e = { ...env, HOME: home, RISA_MACHINE_CONFIG: accounts, RISA_ACCOUNT_STATE: state };
     const at = (/** @type {string} */ repo, extra = {}) =>
-      claudeChoiceFor({ main: join(root, repo), role: "orchestrator", env: { ...e, ...extra } });
+      accountChoice({ main: join(root, repo), pin: "orchestrator", env: { ...e, ...extra } });
     writeFileSync(state, JSON.stringify({ account: "work" }));
     expect(at("per-role")).toEqual({ dir: "/acct/work2", from: "the current account (work)" });
     expect(at("one")?.dir).toBe("/acct/one");
@@ -340,9 +338,9 @@ describe("Claude Code's files", () => {
     };
     for (const k of ["CLAUDE_CONFIG_DIR", CONFIG_DIR_VAR]) delete e[k];
     const launch = (/** @type {string} */ name) =>
-      claudeChoiceFor({
+      accountChoice({
         main: join(root, "per-role"),
-        role: "slice",
+        pin: "slice",
         account: recordedAccount(join(root, "per-role"), name, e),
         env: e,
       })?.dir;
@@ -384,7 +382,7 @@ describe("Claude Code's files", () => {
     mkdirSync(join(root, "other"), { recursive: true });
     const e = { ...env, HOME: home, RISA_MACHINE_CONFIG: pins };
     const at = (/** @type {string} */ repo) =>
-      claudeChoiceFor({ main: join(root, repo), role: "orchestrator", env: e });
+      accountChoice({ main: join(root, repo), pin: "orchestrator", env: e });
     for (const repo of ["one", "per-role"]) {
       expect(at(repo)).toEqual({ dir: null, from: "the machine config" });
       expect(claudeEnv({ CLAUDE_CONFIG_DIR: join(home, ".claude"), X: "1" }, at(repo))).toEqual({ X: "1" });
@@ -565,6 +563,10 @@ describe("command.ts answers", () => {
       });
     const said = run({ [CONFIG_DIR_VAR]: "/acct/lantern" });
     expect([said.status, said.stdout]).toEqual([0, "-p ok on /acct/lantern\n"]);
+    // The folder's own pin in the machine config.
+    const pins = join(root, "pins.json");
+    writeFileSync(pins, JSON.stringify({ repos: [{ path: root, claudeConfigDir: "/acct/harbor" }] }));
+    expect(run({ RISA_MACHINE_CONFIG: pins }).stdout).toBe("-p ok on /acct/harbor\n");
     expect(run({ FAIL: "4" }).status).toBe(4);
     // Its own 2 is no "account can't be told".
     expect(run({ FAIL: "2" }).status).toBe(1);

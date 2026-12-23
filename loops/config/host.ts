@@ -16,7 +16,7 @@
 //   services       serviceHost: a long-running service's unit by label, where it
 //                  lives (at login or not), loaded, unloaded, forgotten and its pid,
 //                  jobs/service.ts's
-//   the CLIs       CLAUDE, CODEX, GH (their names), gh: one gh command's { ok, out }
+//   the CLI        GH (its name), gh: one gh command's { ok, out }
 //   Node           nvmNode: the bin folder of nvm's newest Node of a version
 //   hostTools      the host's own commands a background job needs on its PATH
 //                  (osascript, when it is there)
@@ -101,9 +101,7 @@ export const runBounded = (cmd: string, args: string[], seconds: number): Promis
 
 // ---- the CLIs --------------------------------------------------------------------
 
-/** The CLIs' names, as a PATH lookup or a process list sees them. */
-export const CLAUDE = "claude";
-export const CODEX = "codex";
+/** GitHub's CLI, as a PATH lookup sees it. */
 export const GH = "gh";
 
 /**

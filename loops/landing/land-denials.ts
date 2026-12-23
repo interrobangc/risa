@@ -9,7 +9,7 @@
 import { join } from "node:path";
 
 import { branchKinds } from "../config/config.ts";
-import { adapterFor } from "../providers/door.ts";
+import { accountsProgram } from "../providers/door.ts";
 
 /** A denied land call: its tool-use id, the time of its denial, the branch it named and the command. */
 export type LandDenial = { id: string; time: string; branch: string; command: string };
@@ -153,7 +153,7 @@ export function landDenials(
 ): LandDenial[] {
   const branchOf = (command: string) => landCall(command, prdBranch);
   const ask = { wanted: (command: string) => branchOf(command) !== "", hint: " land" };
-  return adapterFor(null)
+  return accountsProgram()
     .wrote.refused(log, ask, text)
     .map((r) => ({ ...r, branch: branchOf(r.command) }));
 }
@@ -168,7 +168,7 @@ export function readDenials(
   folders: string[],
   { since, prdBranch }: { since?: string; prdBranch?: (topic: string) => string } = {},
 ): LandDenial[] {
-  const { wrote } = adapterFor(null);
+  const { wrote } = accountsProgram();
   const cutoff = since ? Date.parse(since) : -Infinity;
   const out = new Map<string, LandDenial>();
   for (const log of folders.flatMap((folder) => wrote.under(folder, since ? cutoff : 0))) {
@@ -187,7 +187,7 @@ export function readDenials(
 
 /** The transcript folders under ROOT of the main checkout MAIN and of each of its worktrees under .loops/. */
 export function projectFolders(root: string, main: string): string[] {
-  const { wrote } = adapterFor(null);
+  const { wrote } = accountsProgram();
   return [
     join(root, wrote.folderName(main)),
     ...wrote.folders(root, join(main, ".loops")).map((f) => f.folder),

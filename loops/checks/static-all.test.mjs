@@ -182,6 +182,7 @@ describe("static-all scoped to a diff (RISA-4447)", () => {
       "lines:check",
       "lint:files",
       "models:check",
+      "providers:check",
       "rules:check",
       "times:missing",
     ]);

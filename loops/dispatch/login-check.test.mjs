@@ -77,11 +77,13 @@ function world(/** @type {Record<string, any>} */ config = {}) {
     const r = loginsOf(main, {
       env,
       now,
-      run: ({ env: e }) => ({
-        status: 0,
-        out: JSON.stringify({ loggedIn: logins[e.CLAUDE_CONFIG_DIR ?? ""] }),
-      }),
-      runCodex: () => codex,
+      runs: {
+        claude: ({ env: e }) => ({
+          status: 0,
+          out: JSON.stringify({ loggedIn: logins[e.CLAUDE_CONFIG_DIR ?? ""] }),
+        }),
+        codex: () => codex,
+      },
     });
     if (!r) throw new Error("the check is off");
     return r;
@@ -93,12 +95,16 @@ function world(/** @type {Record<string, any>} */ config = {}) {
   return { root, main, p, env, logins, codex, read, record, accountOf };
 }
 
+/** Whether a program's own account is logged out. */
+const ownOut = (/** @type {any} */ r) =>
+  r.all.some((/** @type {any} */ l) => l.own === "codex" && l.loggedIn === false);
+
 describe("the logins of a tick", () => {
   it("says which accounts are out, the one sessions open on, and Codex's only when a role runs on it", () => {
     const w = world();
     w.logins["/acct/harbor"] = false;
     const r = w.read();
-    expect([[...r.loggedOut], r.of("prd").name, r.of("prd").out, r.of("prd").follows, r.codexOut]).toEqual([
+    expect([[...r.loggedOut], r.of("prd").name, r.of("prd").out, r.of("prd").follows, ownOut(r)]).toEqual([
       ["harbor"],
       "harbor",
       true,
@@ -109,16 +115,18 @@ describe("the logins of a tick", () => {
 
     const c = world({ agents: { orchestrator: { cli: "codex", model: "gpt-test" } } });
     Object.assign(c.codex, { out: "Not logged in", status: 1 });
-    expect([c.read().codexOut, c.read().of("prd").out]).toEqual([true, false]);
+    expect([ownOut(c.read()), c.read().of("prd").out]).toEqual([true, false]);
   });
 
   it("checks the default account of a machine that names none, and nothing when off", () => {
     const w = world({ accounts: undefined });
     const run = () => ({ status: 0, out: JSON.stringify({ loggedIn: false }) });
     forgetLogins();
-    const r = loginsOf(w.main, { env: w.env, now: NOW, run });
+    const r = loginsOf(w.main, { env: w.env, now: NOW, runs: { claude: run } });
     expect(r?.of("prd")).toEqual({ name: "default", out: true, follows: false });
-    expect(loginsOf(w.main, { env: { ...w.env, RISA_LOGIN_CHECK: "off" }, now: NOW, run })).toBeNull();
+    expect(
+      loginsOf(w.main, { env: { ...w.env, RISA_LOGIN_CHECK: "off" }, now: NOW, runs: { claude: run } }),
+    ).toBeNull();
   });
 
   it("opens a start on the logged-in account, and holds it when there is none", () => {

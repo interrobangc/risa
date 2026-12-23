@@ -21,10 +21,10 @@
 //     session, pid, at, windows: { fiveHour?, sevenDay?, spend? } (each percent, resetsAt
 //     ISO or null, at: when it was read, changedAt: when its figure last changed, and for spend usedUsd, limitUsd, period),
 //     stalled?: { at, error, resetsAt, pid }, account? (the Claude config folder the
-//     session's claude used, when not Claude Code's default: claudeAccount)
+//     session's claude used, when not Claude Code's default: envAccount)
 //   A window the input leaves out keeps its last value and age; a new pid clears a stall.
-//   A Codex run's reading (writeCodexReading: its companion's, from what its driver tells, sessions/codex-companion.ts)
-//   has the same shape under the account `codex:<Codex home>` (codexAccount).
+//   A Codex run's reading (writeReading: its companion's, from what its driver tells, sessions/codex-companion.ts)
+//   has the same shape under the account `codex:<Codex home>` (its `account.key`).
 //   Each account's usage is its own: a reading counts only for its account's merge, and a
 //   reading under another account than the last one's starts afresh (no window or stall kept).
 //
@@ -49,8 +49,8 @@ import { span } from "../asks/asks.ts";
 import { updateRecord } from "../shared/update-record.ts";
 import { sessionPidFor } from "../sessions/heartbeat.ts";
 import { readRecord } from "../sessions/sessions.ts";
-import { REFUSALS, claudeAccount, codexHome, hookInput, noteLogin } from "../providers/door.ts";
-import type { CodexLimits, InputWindow } from "../providers/door.ts";
+import { REFUSALS, accountsProgram, hookInput, noteLogin, onOwnAccount } from "../providers/door.ts";
+import type { InputWindow, UsageLimits } from "../providers/door.ts";
 import { finite } from "../shared/finite.ts";
 import { timeOf } from "../shared/time-of.ts";
 
@@ -161,7 +161,7 @@ function sameFigure(was: StoredWindow | undefined, w: InputWindow) {
  * (a new window: now), kept while the input restates it (RISA-1480: an idle session's status
  * line restates its cached figure with a fresh `at`, and nothing else in the input tells
  * a restated figure from a fresh one, so `at` alone can't say which is current);
- * a stall kept only while the pid is the same; ACCOUNT (claudeAccount's) kept when set. A
+ * a stall kept only while the pid is the same; ACCOUNT (envAccount's) kept when set. A
  * current reading under another account keeps nothing: its windows were that account's. Pure.
  * CURRENT: the session's last reading, or null.
  */
@@ -473,38 +473,36 @@ export function readUsage(
   {
     now = Date.now(),
     env = process.env,
-    account = claudeAccount(env),
+    account = envAccount(env),
   }: { now?: number; env?: NodeJS.ProcessEnv; account?: string | null } = {},
 ) {
   const mine = (dir ? readReadings(dir) : []).filter((r) => (r.account ?? null) === account);
   return mergeReadings(mine, { now, staleMs: staleMsOf(env) });
 }
 
-/** The account a Codex run's readings are under: `codex:` and ENV's Codex home. */
-export function codexAccount(env: NodeJS.ProcessEnv = process.env) {
-  return `codex:${codexHome(env)}`;
-}
+/** What a line calls the usage a session on CLI is judged by. */
+export const usageWord = (cli: string | null | undefined) => {
+  const own = onOwnAccount(cli);
+  return own ? `${own.label} usage` : "usage";
+};
 
-/** Whether ACCOUNT (a reading's `account`) is a Codex run's (codexAccount's form), never a Claude one's. */
-export function isCodexAccount(account: unknown): account is string {
-  return typeof account === "string" && account.startsWith("codex:");
-}
+/** The account ENV names, of those a machine lists: its folder, null for the default one. */
+export const envAccount = (env: NodeJS.ProcessEnv): string | null => accountsProgram().account.key(env);
 
 /**
- * Write Codex run SESSION's reading from LIMITS (as the Codex adapter gives them) in DIR, as the
- * status line writes a Claude session's (changedAt kept while a figure is restated), under
- * codexAccount(ENV). Nothing written (null) when LIMITS has no window. Throws on a bad
+ * Write SESSION's reading from LIMITS (as its program gives them) in DIR, as the status line writes one
+ * (changedAt kept while a figure is restated), under ACCOUNT (its program's `account.key`). Nothing written (null) when LIMITS has no window. Throws on a bad
  * name or an unwritable folder.
  */
-export function writeCodexReading(
+export function writeReading(
   dir: string,
   {
     session,
     pid = null,
     limits,
+    account,
     now = Date.now(),
-    env = process.env,
-  }: { session: string; pid?: number | null; limits: CodexLimits; now?: number; env?: NodeJS.ProcessEnv },
+  }: { session: string; pid?: number | null; limits: UsageLimits; account: string | null; now?: number },
 ) {
   if (!NAME_OK.test(session)) throw new Error(`usage: a bad session name ${session}`);
   const windows: Partial<Record<WindowName, InputWindow>> = {};
@@ -515,7 +513,6 @@ export function writeCodexReading(
       windows[name] = { percent: Math.max(0, percent), resetsAt: timeOf(w.resetsAt) };
   }
   if (!Object.keys(windows).length) return null;
-  const account = codexAccount(env);
   return updateRecord(join(dir, `${session}.json`), (current: Reading | null) =>
     nextReading(current, { sessionId: null, windows }, { session, pid, now, account }),
   );
@@ -599,7 +596,7 @@ export function runStatusLine(raw: string, env: NodeJS.ProcessEnv = process.env,
   const pid = dir && session ? pidOf(env, session, raw) : false;
   if (dir && session && pid !== false) {
     updateRecord(join(dir, `${session}.json`), (current: Reading | null) =>
-      nextReading(current, parsed, { session, pid, now, account: claudeAccount(env) }),
+      nextReading(current, parsed, { session, pid, now, account: envAccount(env) }),
     );
   }
   return ownLine(parsed);
@@ -619,14 +616,14 @@ export function runStopFailure(raw: string, env: NodeJS.ProcessEnv = process.env
   if (!session || (!dir && !refused)) return false;
   const pid = pidOf(env, session, raw);
   if (pid === false) return false;
-  if (refused) return noteLogin(env, claudeAccount(env), { refusedAt: now, error }) !== null;
+  if (refused) return noteLogin(env, envAccount(env), { refusedAt: now, error }) !== null;
   if (!dir) return false;
   markStalled(dir, session, {
     error: "rate_limit",
     resetsAt: resetFromInput(raw, now),
     pid,
     now,
-    account: claudeAccount(env),
+    account: envAccount(env),
   });
   return true;
 }

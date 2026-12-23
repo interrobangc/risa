@@ -70,9 +70,7 @@ export type Role = {
   limits: Limits;
   /** Whether a project's `roles.<role>.context` sets its limits. */
   limitsSet: boolean;
-  tools: Readonly<
-    Partial<Record<AgentCli, { allowed: readonly string[]; only: "any" | "setting" | "none" }>>
-  >;
+  tools: Readonly<Record<AgentCli, { allowed: readonly string[]; only: "any" | "setting" | "none" }>>;
   drops: readonly Drop[];
   /** Null: none of its own. */
   settings: { tab: SettingsName | null; background: SettingsName | null };
@@ -80,7 +78,7 @@ export type Role = {
   attended: boolean | "starter";
   handsOff: HandOff | null;
   /** The model wanted of each provider, by occasion; an occasion not named is `otherwise`. */
-  models: Readonly<Partial<Record<AgentCli, Readonly<Partial<Record<Occasion | "otherwise", ModelRule>>>>>>;
+  models: Readonly<Record<AgentCli, Readonly<Partial<Record<Occasion | "otherwise", ModelRule>>>>>;
 };
 
 const OPUS = "opus";
@@ -99,8 +97,8 @@ const job = (model: string, flags?: ModelRule["flags"]): ModelRule => ({
   ...(flags ? { flags } : {}),
 });
 
-/** A provider Risa names no model for: the machine's, else the session's last. */
-const OTHER: Role["models"][AgentCli] = {
+/** Each role's models on a provider Risa names none for: the machine's, else the session's last. */
+export const OTHER: Rules = {
   otherwise: { usual: null, from: ["machine", "asked", "recorded"] },
 };
 
@@ -149,7 +147,7 @@ const role = (name: string, { as, models, ...entry }: Entry = {}): Role => ({
   ...PLAIN,
   ...entry,
   as: { project: name, login: as?.project ?? name, machine: as?.project ?? name, ...as },
-  models: { claude: { job: job(SONNET), ...models }, codex: OTHER },
+  models: { claude: { job: job(SONNET), ...models } },
 });
 
 const orchestrator = role("prd", {

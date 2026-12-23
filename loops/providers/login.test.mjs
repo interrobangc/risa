@@ -4,13 +4,24 @@ import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { LOGIN_TTL_MS } from "./login.ts";
-import { account as claudeAccounts } from "./claude/login.ts";
+import { account as claudeAccounts, fingerprintOf } from "./claude/login.ts";
 import { account as codexAccounts, parseCodexLogin } from "./codex/login.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-03-04T12:00:00Z");
 const OUT = { status: 1, out: "Not logged in\n" };
 const IN = { status: 0, out: "Logged in using ChatGPT\n" };
+
+describe("fingerprintOf", () => {
+  it("hashes the lower-cased email and the organisation; null when either is missing", () => {
+    const a = fingerprintOf({ email: "Quill@Example.test", orgId: "org-1" });
+    expect(a).toMatch(/^[0-9a-f]{16}$/);
+    expect(fingerprintOf({ email: "quill@example.test", orgId: "org-1" })).toBe(a);
+    expect(fingerprintOf({ email: "quill@example.test", orgId: "org-2" })).not.toBe(a);
+    expect(fingerprintOf({ email: "quill@example.test" })).toBeNull();
+    expect(fingerprintOf({ orgId: "org-1" })).toBeNull();
+  });
+});
 
 describe("Codex's login", () => {
   it("is out only when the status says so; a missing or odd codex is unknown", () => {

@@ -20,7 +20,8 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { personaFor } from "../roles/persona.ts";
-import { MIN_CLAUDE, skepticAgents } from "../asks/skeptic-agents.ts";
+import { skepticAgents } from "../asks/skeptic-agents.ts";
+import { MIN_CLAUDE } from "../providers/claude/version.ts";
 import { processOf } from "../shared/processes.ts";
 import { writeRecord } from "./sessions.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
@@ -119,6 +120,27 @@ describe("session.sh's project", () => {
     expect(readFileSync(join(state, "config-dir"), "utf8").trim()).toBe("/acct/tool");
     expect(record(tool)).toMatchObject({ kind: "inbox", dir: tool });
     expect(existsSync(join(project, ".loops/.sessions/inbox.json"))).toBe(false);
+  });
+
+  it("goes on with the account its record names, not the current one; one with none gets the current one", () => {
+    const machine = join(root, "machine-accounts.json");
+    writeFileSync(
+      machine,
+      JSON.stringify({
+        repos: [{ path: project }],
+        accounts: [
+          { name: "harbor", dir: "/acct/harbor" },
+          { name: "lantern", dir: "/acct/lantern" },
+        ],
+      }),
+    );
+    const extra = { RISA_MACHINE_CONFIG: machine, RISA_ACCOUNT_STATE: join(root, "no-account.json") };
+    const folder = () => readFileSync(join(state, "config-dir"), "utf8").trim();
+    expect(session(project, extra).status).toBe(0);
+    expect(folder()).toBe("/acct/harbor");
+    writeRecord(join(project, ".loops/.sessions"), "inbox", { kind: "inbox", account: "lantern" });
+    expect(session(project, extra).status).toBe(0);
+    expect(folder()).toBe("/acct/lantern");
   });
 
   it("outside any repo without RISA_MAIN, falls back to the tool's own checkout", () => {
@@ -704,11 +726,11 @@ describe("session.sh's skeptic agents and Claude Code version (RISA-2324)", () =
     const old = real("2.1.100");
     expect(old.status).toBe(1);
     expect(existsSync(join(state, "args"))).toBe(false);
-    expect(log()).toMatch(/start: claude-version failed \(exit 1\)/);
+    expect(log()).toMatch(/start: version failed \(exit 1\)/);
     expect(log()).toMatch(/start: stopped \(exit 1\) before claude$/m);
     expect(real(MIN_CLAUDE).status).toBe(0);
     expect(args()).toContain("--agents");
-    expect(log()).toMatch(/start: claude-version \d+ms$/m);
+    expect(log()).toMatch(/start: version \d+ms$/m);
   });
 });
 

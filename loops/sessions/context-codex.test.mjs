@@ -6,7 +6,8 @@ import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { scaledWait } from "../test-support/test-limits.mjs";
-import { codexAccount, readReadings, readUsage } from "../cost/usage.ts";
+import { adapterFor } from "../providers/door.ts";
+import { readReadings, readUsage } from "../cost/usage.ts";
 import { codexSize, contextDirOf, sizeRecord } from "./context.ts";
 import { NAME, THREAD, endSessions, startSession, wait } from "../test-support/codex-session-fixture.ts";
 import { runSliceHook, sliceReminder } from "./slice-context.ts";
@@ -105,7 +106,7 @@ describe("a Codex session's usage reading", CASE, () => {
     ]);
     const { pid } = d;
     const env = { ...d.env, RISA_USAGE_DIR: d.usageDir };
-    const account = codexAccount(env);
+    const account = adapterFor("codex").account.key(env);
     await wait(() => existsSync(d.usageDir) && readReadings(d.usageDir).length > 0);
     const [first] = readReadings(d.usageDir);
     expect(first).toMatchObject({ session: NAME, pid, account });

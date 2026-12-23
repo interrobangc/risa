@@ -6,12 +6,12 @@ import { execFile } from "node:child_process";
 import { MachineConfigError, loadMachineConfig } from "../config/machine.ts";
 import type { Machine } from "../config/machine.ts";
 import { loadConfig } from "../config/config.ts";
-import { CLAUDE, CODEX } from "../config/host.ts";
 import { DEFAULT_FLAVOR, flavorOf } from "../roles/door.ts";
 import type { CommonFacts, PersonaFacts, Wait } from "../roles/door.ts";
 import { readRecords } from "../jobs/door.ts";
 import { told, toldOf } from "../asks/wait-rules.ts";
-import { agentFor } from "./agent-cli.ts";
+import { can } from "../providers/door.ts";
+import { AGENT_CLI_VAR, agentFor } from "./agent-cli.ts";
 import { machinePersona } from "./captain.ts";
 
 export type Env = Record<string, string | undefined>;
@@ -107,8 +107,8 @@ export function commonFacts({ env, project, main, machine }: Gathering): CommonF
     loopsDir: `${main}/.loops`,
     roleDocs: { config, root },
     prefsInStore: config.inbox?.planning === true,
-    noAgentTool: env.RISA_AGENT_CLI === CODEX,
-    skepticRuns: agentFor("skeptic", machine).cli !== CLAUDE,
+    noAgentTool: !can(env[AGENT_CLI_VAR], "agents"),
+    skepticRuns: !can(agentFor("skeptic", machine).cli, "agents"),
   };
 }
 

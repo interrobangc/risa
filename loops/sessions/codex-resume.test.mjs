@@ -211,6 +211,19 @@ describe("session.sh --headless --cli codex --resume", () => {
     expect(spec.threadId).toBe(THREAD);
   });
 
+  it("resumes a record from before launchId's on its thread, that id standing in", async () => {
+    expect(launch().status).toBe(0);
+    const { launchId: _gone, ...old } = record();
+    writeFileSync(join(sessions, `${NAME}.json`), JSON.stringify(old));
+    killGroup(old.pid);
+    expect(await ended(old.pid)).toBe(false);
+
+    const r = resume("carry on");
+    expect(r.status, r.stderr).toBe(0);
+    expect(sent("thread/resume").map((m) => m.params.threadId)).toEqual([THREAD]);
+    expect(record()).toMatchObject({ pid: driverState().pid, sessionId: THREAD, launchId: THREAD });
+  });
+
   it("gives a spec the release before wrote, which names no companion, the companion of this one", async () => {
     cue([TURN_ENDS]);
     expect(launch().status).toBe(0);
@@ -226,6 +239,8 @@ describe("session.sh --headless --cli codex --resume", () => {
     expect(JSON.parse(readFileSync(file, "utf8")).companion).toEqual([
       process.execPath,
       join(tool, "loops/sessions/codex-companion.ts"),
+      "--cli",
+      "codex",
     ]);
     createMessage(sessionMailbox(project, NAME), {
       from: { project: "risa", machine: "fake-machine", session: "prd-fable" },

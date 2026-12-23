@@ -11,6 +11,7 @@ export type {
   Conversation,
   Launch,
   LaunchFound,
+  LaunchWords,
   Launched,
   LeftLaunch,
   OneShot,
@@ -23,8 +24,9 @@ export type {
   TerminalLaunch,
 } from "./adapter.ts";
 export type { CompanionSay, DriverTell, HandedText } from "./codex/companion.ts";
-export type { CodexLimits } from "./codex/log.ts";
+export type { CodexLimits as UsageLimits } from "./codex/log.ts";
 export {
+  conversationOf,
   findLaunch,
   isOurs,
   isService,
@@ -36,8 +38,9 @@ export {
 } from "./processes.ts";
 export {
   CONFIG_DIR_VAR,
+  accountChoice,
+  accountEnv,
   accountStatePath,
-  claudeChoiceFor,
   currentAccount,
   currentAccountOf,
   readAccountState,
@@ -45,15 +48,23 @@ export {
   writeAccountState,
 } from "./accounts.ts";
 export type { Account, AccountState } from "./accounts.ts";
-export { accountKey, claudeAccount, claudeEnv } from "./claude/home.ts";
+export { accountKey } from "./claude/home.ts";
 export { linkProblems, setUpAccount } from "./claude/links.ts";
-export { codexHome } from "./codex/home.ts";
-export { loginCheckOff } from "./login.ts";
+export { isOwnAccount, loginCheckOff } from "./login.ts";
 export type { AccountFacts, Login, LoginCache, LoginRun } from "./login.ts";
 export { REFUSALS, noteLogin, refusalOf } from "./login-refusals.ts";
 export { hookInput } from "./hook-input.ts";
 export type { InputWindow } from "./hook-input.ts";
-export { adapterFor, adapters, unknownProgram, withoutSession } from "./registry.ts";
+export {
+  accountsProgram,
+  adapterFor,
+  adapters,
+  can,
+  onOwnAccount,
+  programOf,
+  unknownProgram,
+  withoutSession,
+} from "./registry.ts";
 export type {
   AgentRun,
   CheckoutMove,

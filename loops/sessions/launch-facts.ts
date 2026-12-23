@@ -8,12 +8,11 @@ import { fileURLToPath } from "node:url";
 import { skepticAgents } from "../asks/skeptic-agents.ts";
 import { loadConfig } from "../config/config.ts";
 import { loadMachineConfig } from "../config/machine.ts";
-import { adapterFor, claudeChoiceFor, startEnv } from "../providers/door.ts";
-import type { Launch } from "../providers/door.ts";
+import { accountChoice, adapterFor, startEnv } from "../providers/door.ts";
+import type { Launch, LaunchWords } from "../providers/door.ts";
 import { countsAs, describe, roleOfSession } from "../roles/door.ts";
 import type { RoleFacts } from "../roles/door.ts";
 import { CONTEXT_LINK, LONG_RUN_TURN_LINE, agentFor, homeFolders } from "./agent-cli.ts";
-import type { LaunchWords } from "./launch-words.ts";
 import { CONTEXT_SETTINGS, INBOX_MARK, RECORDER, takesPosts } from "./posts.ts";
 import { recordedAccount } from "./sessions.ts";
 
@@ -76,16 +75,16 @@ export function contextLink(here: string, path: string | undefined): string {
 
 /** The account's folder a session of KIND in MAIN's repo runs on, NAME's record's own account first; null: nothing names one. */
 export const accountOf = (kind: string, main: string | null, name: string | null, env: Env) =>
-  claudeChoiceFor({
+  accountChoice({
     main: main || env.RISA_MAIN || null,
-    role: countsAs(kind).login,
+    pin: countsAs(kind).login,
     account: recordedAccount(main || env.RISA_MAIN, name, env),
     env,
   });
 
 /** ENV on that account: for what a start does itself before its program has the session (its memory's copy). */
 export const onAccount = (env: NodeJS.ProcessEnv, kind: string, main: string, name: string) =>
-  startEnv(env, { main, role: countsAs(kind).login, account: recordedAccount(main, name, env) });
+  startEnv(env, { main, pin: countsAs(kind).login, account: recordedAccount(main, name, env) });
 
 /** What another session's hooks and commands go by: a launch sets its own or has none (offload-last-hop-4). */
 export const SESSION_ENV = [
@@ -134,7 +133,7 @@ export function launchOf(ask: LaunchAsk): Launch {
   const errand = kind === "helper";
   const program = adapterFor(ask.cli);
   const gets = describe(kind, { when: "open", roles: projectRoles(ask.env) });
-  const tools = describe(roleOfSession(kind, ask.role), { when: "open" }).tools[program.id as "claude"];
+  const tools = describe(roleOfSession(kind, ask.role), { when: "open" }).tools[program.id];
   // In a terminal `watch` (a side agent's, RISA-1926) is the context settings' hooks and status line, so the
   // context watch and the usage readers see it, and its job's result writer; not their permissions, as a
   // side agent lands, rotates and ends nothing.
@@ -192,12 +191,17 @@ export function launchOf(ask: LaunchAsk): Launch {
     trusted: !errand,
     turnLine: LONG_RUN_TURN_LINE,
     writable: [...homeFolders(env), ...(main ? [join(main, ".loops"), join(main, ".git")] : [])],
-    companion: program.can.companion ? COMPANION : undefined,
+    companion: program.can.companion ? companionOf(program.id) : undefined,
   };
 }
 
 /**
- * The command of a session's companion, for a program that takes one (codex-companion.ts). Its path is
+ * The command of a session's companion, for PROGRAM, one that takes one (codex-companion.ts). Its path is
  * a literal URL: the fixtures that copy loops/ find a spawned module by one (test-loops-files.mjs).
  */
-export const COMPANION = [process.execPath, fileURLToPath(new URL("./codex-companion.ts", import.meta.url))];
+export const companionOf = (program: string) => [
+  process.execPath,
+  fileURLToPath(new URL("./codex-companion.ts", import.meta.url)),
+  "--cli",
+  program,
+];

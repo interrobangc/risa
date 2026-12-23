@@ -47,7 +47,7 @@
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { folderTopic, hubConfigured, rowsOf } from "./cost.ts";
-import { adapterFor } from "../providers/door.ts";
+import { accountsProgram } from "../providers/door.ts";
 import { putCostRows } from "./hub-cost.ts";
 import { hubEnv } from "../store/live-backend.ts";
 import { appendEvent, runLogPath } from "../landing/run-log.ts";
@@ -61,8 +61,8 @@ const BACKFILL_RETRY_MS = 1000;
 
 const pause = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-/** The program whose transcripts are swept: an event names none, so it is the default one's, as a record's that names none. */
-const program = () => adapterFor(null);
+/** The program whose transcripts are swept: an event names none, so it is the one whose accounts the machine lists. */
+const program = () => accountsProgram();
 
 /** The standing kinds: their rows' line is `orchestration` or `subagent`; any other tagged kind's, its session's name. */
 const STANDING = new Set(["backlog", "inbox", "coordinator", "tender"]);
@@ -255,8 +255,11 @@ export function sweepStanding({
       let used;
       try {
         used = program().wrote.usage(path);
-      } catch {
-        continue; // gone since it was listed
+      } catch (e) {
+        // Gone since it was listed; any other is one log's fault, and the sweep goes on.
+        if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+          console.error(`cost: reading ${path} failed: ${(e as Error).message}`);
+        continue;
       }
       if (!byKind.has(kind)) byKind.set(kind, new Map());
       const rows = byKind.get(kind) as Map<string, any>;

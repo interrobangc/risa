@@ -11,9 +11,8 @@
 //   row's configDir (state-scan.ts accountOf), else null (and null without one); context the row's context use as
 //   given; store STORE (the project's storeNameOf); presence and since the row's state and since.
 import { homedir } from "node:os";
-import { isCodex } from "../sessions/headless.ts";
 import type { MachineAccount } from "../config/machine.ts";
-import { adapterFor, unknownProgram } from "../providers/door.ts";
+import { adapterFor, onOwnAccount, programOf, unknownProgram } from "../providers/door.ts";
 import { accountOf } from "./state-scan.ts";
 
 type Row = Record<string, any>;
@@ -36,11 +35,11 @@ export function presenceFacts(
   },
 ) {
   return rows.map((r) => {
-    const codex = isCodex(r);
+    const own = onOwnAccount(r);
     const run = unknownProgram(r) ? null : adapterFor(r).wrote.run(r);
     let account: string | null;
-    if (codex) {
-      // No config dir names no account: accountOf's default (~/.claude) is Claude's, not Codex's.
+    if (own) {
+      // No config dir names no account: accountOf's default is a listed one's, not this program's.
       const found = r.configDir ? accountOf(r.configDir, accounts, home) : null;
       account = accounts.some((a) => a.name === found) ? found : null;
     } else account = sessions.find((s) => Number(s.pid) === Number(r.pid))?.account ?? null;
@@ -52,7 +51,7 @@ export function presenceFacts(
         project,
         session: r.name,
         run,
-        tool: r.cli ?? "claude",
+        tool: programOf(r),
         model: r.model ?? null,
         account,
         context: r.context ?? null,

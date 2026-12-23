@@ -25,17 +25,17 @@ import type { HubOpts } from "./dispatch-pause.ts";
 import { hubConfigured } from "../store/hub-outage.ts";
 import {
   CONFIG_DIR_VAR,
+  accountChoice,
   accountKey,
   accountStatePath,
-  claudeAccount,
-  claudeChoiceFor,
   currentAccount,
+  onOwnAccount,
   readAccountState,
   writeAccountState,
 } from "../providers/door.ts";
 import { autoSwapDecision, autoSwapState, swapPercent, usableTarget } from "../scheduling/account-choice.ts";
 import type { AccountDrain } from "../scheduling/account-choice.ts";
-import { codexAccount, markStalled, readReadings, readUsage, staleMsOf } from "../cost/usage.ts";
+import { envAccount, markStalled, readReadings, readUsage, staleMsOf } from "../cost/usage.ts";
 import { toolCmd } from "../config/config.ts";
 import { HERE, HOLD_SESSION } from "./base.ts";
 import { readState, updateState } from "./state.ts";
@@ -76,14 +76,14 @@ export type AccountsNow = {
 /**
  * The account the dispatcher's drain judges by: with the machine config's `accounts`, the
  * current one (currentAccountOf, through accountKey), the one new
- * sessions open on; else its own environment's (claudeAccount). And the swap the state file
+ * sessions open on; else its own environment's (envAccount). And the swap the state file
  * names, if any.
  */
 export function accountsNow(env: NodeJS.ProcessEnv): AccountsNow {
-  // RISA_CLAUDE_CONFIG_DIR: the folder every claude opens on (claudeChoiceFor), so
+  // RISA_CLAUDE_CONFIG_DIR: the folder every claude opens on (accountChoice), so
   // the drain judges it, and no automatic swap moves anything (RISA-1148).
   const forced = env[CONFIG_DIR_VAR] ? accountKey(env[CONFIG_DIR_VAR], env) : undefined;
-  const own = { account: forced === undefined ? claudeAccount(env) : forced, swap: null, auto: null };
+  const own = { account: forced === undefined ? envAccount(env) : forced, swap: null, auto: null };
   let machine;
   try {
     machine = loadMachineConfig({ env });
@@ -122,7 +122,7 @@ export function accountStateAt(env: NodeJS.ProcessEnv): string | number | null {
  * ACCT's `auto` or with the usage watch off. `backup`: the account keys with a usable backup
  * (drain-core.ts drainDecision's `backup`): the current one when a target is usable, and the one a
  * swap in progress left (its sessions move to the current one). `moving`: the live sessions
- * whose folder choice follows the current account (claudeChoiceFor), so a swap moves
+ * whose folder choice follows the current account (accountChoice), so a swap moves
  * them; only these take the backup (RISA-1155): one pinned to a folder stops at the stop line.
  */
 export function autoSwapOf(
@@ -161,9 +161,9 @@ export function autoSwapOf(
     if (!byRole.has(key)) {
       let follows = true;
       try {
-        const choice = claudeChoiceFor({
+        const choice = accountChoice({
           main: p.main,
-          role,
+          pin: role,
           account: own ? r.record.account : undefined,
           env,
         });
@@ -181,19 +181,19 @@ export function autoSwapOf(
 
 /**
  * The drain decision from ACCOUNT's usage readings (an unreadable one is unknown: never drains).
- * CLI `codex` judges Codex's account (usage.ts codexAccount) at the same lines, with no backup
+ * CLI, a program with an account of its own, is judged by that one at the same lines, with no backup
  * and no swap: ACCOUNT and BACKUP are ignored.
  */
 export function drainOf(
   p: ReturnType<typeof pathsOf>,
   g: ReturnType<typeof gather>,
   env: NodeJS.ProcessEnv,
-  account: string | null = claudeAccount(env),
+  account: string | null = envAccount(env),
   backup = false,
-  cli: "claude" | "codex" = "claude",
+  cli: string | null = null,
 ) {
-  if (cli === "codex") {
-    account = codexAccount(env);
+  if (onOwnAccount(cli)) {
+    account = fallbackAccount(cli, account, env);
     backup = false;
   }
   const now = g.facts.now;
@@ -282,7 +282,7 @@ export function swapOf(
   const prev = readState(p.state).swap;
   const reported: string[] = prev && prev.at === acct.swap.at ? (prev.reported ?? []) : [];
   // Each live session's expected account: the one its own folder choice picks now (a repo's or
-  // role's pin first, claudeChoiceFor), so a pinned session is never on the old one.
+  // role's pin first, accountChoice), so a pinned session is never on the old one.
   const expected: Record<string, string | null> = {};
   const byRole: Map<string, string | null> = new Map();
   for (const s of sessions) {
@@ -295,7 +295,7 @@ export function swapOf(
     if (!byRole.has(by)) {
       let key = acct.account;
       try {
-        const choice = claudeChoiceFor({ main: p.main, role, account: own ? account : undefined, env });
+        const choice = accountChoice({ main: p.main, pin: role, account: own ? account : undefined, env });
         if (choice) key = accountKey(choice.dir, env);
       } catch (e) {
         // the current account
@@ -337,7 +337,7 @@ export function drainStep(
     dryRun,
     env,
     out,
-    account = claudeAccount(env),
+    account = envAccount(env),
     swap = null,
     auto = null,
     journal,
@@ -409,7 +409,7 @@ export function drainStep(
     }
   }
   const readings = readReadings(p.usage);
-  // Each session's CLI (its record's): a Codex one with no reading is judged by Codex's account.
+  // Each session's CLI (its record's): one with no reading is judged by its program's own account, where it has one.
   const clis: Record<string, string | undefined> = {};
   for (const r of g.records) if (typeof r.record.cli === "string") clis[r.name] = r.record.cli;
   const ownAccount = (name: string) =>
