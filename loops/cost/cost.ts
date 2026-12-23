@@ -50,7 +50,7 @@
 // of them, unless the topic's own logs have it; nothing stored is deleted.
 // Every account's on the machine are read (logRoots, RISA-1891). The ledger keeps the rows (by message id: model, the
 // four counts, the line) after the transcripts are gone: the hub's cost rows
-// (cost/hub-cost.ts, written by `ledger`, which rm runs) under the project's name. The
+// (usage/hub-cost.ts, written by `ledger`, which rm runs) under the project's name. The
 // old ledger files, .loops/.cost/<topic>.json, are read only by `report import` (which
 // puts them on the hub) and the report's not-imported line; nothing writes them any more.
 // Each assistant message counts once, by its id, across every file and the ledger:
@@ -94,11 +94,21 @@ import {
 import { churnByTopic } from "./cost-churn.ts";
 import { runLogPath } from "../landing/run-log.ts";
 import { backfillNamed, sweepStanding } from "./cost-standing.ts";
-import { costProjects, costRows, costTopics, putCostRows } from "./hub-cost.ts";
 import { hubEnv } from "../store/live-backend.ts";
-import { HUB_VAR, MachineConfigError, loadMachineConfig } from "../config/machine.ts";
+import { MachineConfigError, loadMachineConfig } from "../config/machine.ts";
 import { kindOfName, roleOfPrompt } from "../roles/door.ts";
-import { laneHours, unpricedModels } from "../usage/door.ts";
+import {
+  costProjects,
+  costRows,
+  costTopics,
+  hubConfigured,
+  hubDownLine,
+  hubFault,
+  laneHours,
+  putCostRows,
+  unpricedModels,
+} from "../usage/door.ts";
+import type { HubFn } from "../usage/door.ts";
 import { adapterFor, adapters } from "../providers/door.ts";
 import type { LogFile, Reply, UsageLog } from "../providers/door.ts";
 
@@ -128,7 +138,6 @@ export type Row = Counts & {
 };
 /** A session in a topic's own worktree: its file, its first prompt and its first timestamp. */
 export type Session = { session: string; prompt: string; start: string };
-export type HubFn = (op: string, args?: any) => any;
 export type Flags = ReturnType<typeof parseArgs>["flags"];
 export type Summary = ReturnType<typeof summarise>;
 
@@ -834,12 +843,6 @@ export function byDay(rows: Row[]) {
 }
 
 /**
- * Whether ENV configures a hub: RISA_HUB_URL, else the machine config's hub.url
- * (hubEnv). With neither (the git-only mode) the ledger isn't recorded.
- */
-export const hubConfigured = (env: NodeJS.ProcessEnv = process.env) => !!hubEnv(env)[HUB_VAR];
-
-/**
  * Puts TOPIC's transcript rows on the hub as PROJECT's, each with its subagent mark (a
  * message put again replaces its row; one with no time keeps the stored time; a hub below
  * cost-kinds drops the mark); the row count. Writes no file.
@@ -854,17 +857,6 @@ export function writeLedger(
   const { rows } = transcriptRows(main, topic, env);
   putCostRows(project, topic, rows, { env: hubEnv(env), hub });
   return rows.length;
-}
-
-/**
- * Checks the hub serves PROJECT's cost rows (one cost.topics call): throws HubDown or
- * HubOld when it can't.
- */
-export function checkHub(
-  project: string,
-  { env = process.env, hub }: { env?: NodeJS.ProcessEnv; hub?: HubFn } = {},
-) {
-  costTopics(project, { env: hubEnv(env), hub });
 }
 
 /**
@@ -908,13 +900,6 @@ export function importLedgers(
 }
 
 /**
- * The line a command fails with when the hub can't serve the cost rows (E, a HubDown or
- * HubOld): DONE says what didn't happen ("nothing was imported").
- */
-export const hubDownLine = (e: unknown, done = "nothing was done") =>
-  `cost: the hub is ${(e as any)?.name === "HubOld" ? "too old" : "down"}, and ${done}: the cost rows are kept on it (${e instanceof Error ? e.message : String(e)})`;
-
-/**
  * Exits 1 naming the problem when the machine config doesn't load: the report and the
  * ledger read every account's folders from it (logRoots), never a part of them.
  */
@@ -929,8 +914,6 @@ function projectDirsOrExit(env = process.env) {
     process.exit(1);
   }
 }
-
-export const hubFault = (e: unknown) => ["HubDown", "HubOld"].includes((e as any)?.name);
 
 const mainCheckout = (env = process.env) =>
   env.RISA_MAIN ||
