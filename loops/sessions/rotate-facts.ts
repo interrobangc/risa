@@ -27,7 +27,7 @@ import { liveState, recordLive } from "./liveness.ts";
 import type { SessionRecord } from "./record.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
 import { adapterFor } from "../providers/door.ts";
-import { countsAs, describe, readName } from "../roles/door.ts";
+import { countsAs, describe, nameOf, readName } from "../roles/door.ts";
 
 /** The most a brief may be: it travels as one argument, and a failed start would come after the old session ended. */
 export const BRIEF_MAX_BYTES = 64 * 1024;
@@ -254,7 +254,7 @@ export function rowsOnStdin(): PlanRow[] {
  * What rotate.sh reads of the sessions for one rotation of TOPIC, gathered in one node start (RISA-3710:
  * each was its own start, ~0.1-0.25 s apiece). Tab-separated `key\tvalue` lines, each read best effort:
  *   - `held`: the plan's held slices (heldSlices of ROWS); `headless`: of the slice numbers given, those
- *     whose slice-<topic>-<n> record is live and headless (slice-session.ts live's rule);
+ *     whose slice-<topic>-<n> record is live and headless (slice-front.ts live's rule);
  *   - `pid`: NAME's live pid (sessions.ts live), empty when none;
  * shownFact gives the last line, `shown`.
  */
@@ -280,7 +280,7 @@ export function rotationFacts({
   const sessions = guard(() => defaultDir(), "");
   const headless = slices.filter((n) =>
     guard(() => {
-      const r = readRecord(sessions, `slice-${topic}-${n}`);
+      const r = readRecord(sessions, nameOf("slice", topic, n));
       return !!r && isHeadless(r) && recordLive(r);
     }, false),
   );

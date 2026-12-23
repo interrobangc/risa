@@ -119,7 +119,7 @@ const topical =
 const watch = topical("watch", (topic, rest, h, env, start) => {
   env.RISA_SESSIONS_DIR = folder(env, "RISA_SESSIONS_DIR", ".sessions", h);
   env.RISA_ASKS_DIR = folder(env, "RISA_ASKS_DIR", ".asks", h);
-  return startNode(start, "sessions/watch.ts", [topic, ...rest], env);
+  return startNode(start, "commands/watch-front.ts", [topic, ...rest], env);
 });
 
 const statusTrim = topical("status-trim", (topic, rest, _h, env, start) =>

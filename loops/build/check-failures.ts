@@ -28,6 +28,12 @@
 // At the second real failure the check's front also writes rerun-due-<n> (redo-log.ts rerunDuePath,
 // the two failures' start times) so the line is more than advice (RISA-3285): before-check
 // refuses a third hand-off check, and watch.ts --handoff names the redo.
+//
+//   node check-failures.ts after-check <worktree> [--log <file>]   check-run.sh runs it after a failed
+//     `slice hand-off` check; prints the line the slice acts on, or nothing.
+//   node check-failures.ts before-check <worktree>   commands/arms-checkout.ts runs it before that check's
+//     lease (RISA-3718): exits 3 with the rerun line when the rerun is due, else 0.
+// Neither fails: what it can't judge is one stderr line, and the check goes on as it was.
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -44,8 +50,10 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { branchKinds } from "../config/config.ts";
 import { stepsUpTo } from "../roles/door.ts";
+import { isMain } from "../shared/is-main.mjs";
 import { checkLogPath, parseLog } from "../testing/door.ts";
 import { redoModel, rerunDuePath } from "./redo-log.ts";
+import { mainCheckout } from "./slice-git.ts";
 import { modelOf } from "./slice-model.ts";
 
 type Env = Record<string, string | undefined>;
@@ -343,17 +351,13 @@ function writeRerunDue(main: string, branch: string, starts: string[], env: Env 
   writeFileSync(file, `${starts.join("\n")}\n`);
 }
 
-/** The main checkout: RISA_MAIN, else WORKTREE's repo's first worktree. */
-export function mainCheckout(worktree: string, env: Env = process.env) {
-  if (env.RISA_MAIN) return env.RISA_MAIN;
-  const r = spawnSync("git", ["-C", worktree, "worktree", "list", "--porcelain"], {
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "ignore"],
-  });
-  const first = r.status === 0 ? (r.stdout.split("\n")[0] ?? "").replace(/^worktree /, "") : "";
-  if (!first) throw new Error(`no main checkout from ${worktree} (git worktree list exited ${r.status})`);
-  return first;
-}
+/** WORKTREE's main checkout. */
+export const mainOf = (worktree: string, env: Env = process.env) =>
+  mainCheckout(
+    env,
+    worktree,
+    (exit) => `no main checkout from ${worktree} (git worktree list exited ${exit})`,
+  );
 
 /** WORKTREE's current branch. */
 function branchOf(worktree: string) {
@@ -364,17 +368,45 @@ function branchOf(worktree: string) {
 
 /** The line before WORKTREE's next hand-off check when its rerun is due, which refuses the check; else null. */
 export const dueBefore = (worktree: string) =>
-  beforeCheck({ main: mainCheckout(worktree), branch: branchOf(worktree) });
+  beforeCheck({ main: mainOf(worktree), branch: branchOf(worktree) });
 
 /**
  * What WORKTREE's failed hand-off check means: the line the slice acts on, or null, and AFTER, for once it is
  * printed, which writes that a rerun is due. LOG: the check log, else the one its main checkout's checks write.
  */
 export function judgedAfter(worktree: string, log?: string): { line: string | null; after: () => void } {
-  const main = mainCheckout(worktree);
+  const main = mainOf(worktree);
   const branch = branchOf(worktree);
   if (!branch) return { line: null, after: () => {} };
   const judged = judgeCheck({ worktree, branch, main, log: log || checkLogPath(main, process.env) });
   const due = () => judged.starts.length && writeRerunDue(main, branch, judged.starts);
   return { line: judged.line, after: due };
+}
+
+if (isMain(import.meta.url)) {
+  const [cmd, worktree, ...rest] = process.argv.slice(2);
+  const why = (e: unknown) => (e instanceof Error ? e.message : e);
+  if (!["after-check", "before-check"].includes(cmd ?? "") || !worktree) {
+    console.error("usage: check-failures.ts after-check|before-check <worktree> [--log <file>]");
+    process.exitCode = 1;
+  } else if (cmd === "before-check") {
+    try {
+      const line = dueBefore(worktree);
+      if (line) {
+        console.log(line);
+        process.exitCode = 3;
+      }
+    } catch (e) {
+      console.error(`slice-failures: couldn't judge a due rerun: ${why(e)}`);
+    }
+  } else {
+    try {
+      const i = rest.indexOf("--log");
+      const { line, after } = judgedAfter(worktree, i >= 0 ? rest[i + 1] : undefined);
+      if (line) console.log(line);
+      after();
+    } catch (e) {
+      console.error(`slice-failures: couldn't judge the rerun: ${why(e)}`);
+    }
+  }
 }

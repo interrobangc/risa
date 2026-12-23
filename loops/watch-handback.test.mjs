@@ -316,7 +316,7 @@ function fixture(base = false, /** @type {"" | "remerged" | "stacked"} */ shape 
     RISA_WATCH_WAKE: "off",
   };
   const watch = (/** @type {string[]} */ ...args) =>
-    spawnSync("node", [join(HERE, "sessions", "watch.ts"), "T", ...args], { encoding: "utf8", env });
+    spawnSync("node", [join(HERE, "commands", "watch-front.ts"), "T", ...args], { encoding: "utf8", env });
   /**
    * A final hand-off with no line of its own, as an older release inferred one from commits
    * (RISA-2645/2666): written straight to the file, its first final's time kept.

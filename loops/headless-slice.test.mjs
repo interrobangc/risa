@@ -67,7 +67,7 @@ if (a[0] === "--bg") {
 
 const base = JSON.parse(readFileSync(join(HERE, "context-settings.json"), "utf8"));
 const handoffHook = (/** @type {any} */ entry) =>
-  entry.hooks.some((/** @type {any} */ h) => /slice-handoff\.ts/.test(h.command));
+  entry.hooks.some((/** @type {any} */ h) => /handoff-hook\.ts/.test(h.command));
 
 describe("isHeadless and restartLine, the one copy (RISA-3103)", () => {
   it("reads session.sh's string and a boolean as headless, anything else as not", () => {

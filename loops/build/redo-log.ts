@@ -4,11 +4,16 @@
 //   { slice, from: "sonnet", to: "opus", why, tokens, at }
 // `why` is one of REDO_WHYS; `tokens` the first attempt's weighted tokens, summed over the topic's
 // transcript rows the cost reader assigns to `slice <n>`, those of the model in `from` only.
+//
+//   node redo-log.ts model <main> <topic> <n>   prints slice N's rerun model, or nothing (commands/new.sh and
+//                                              commands/review-facts.ts run it)
+//
 // Beside the log: a rerun's brief (brief-<n>.md) and that a rerun is due (rerun-due-<n>).
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { roleOfPrompt, stepsUpTo } from "../roles/door.ts";
 import { transcriptRows, weightedTokens } from "../usage/door.ts";
+import { isMain } from "../shared/is-main.mjs";
 import { watchDirOf } from "./watch-state.ts";
 
 /** What a slice's first attempt is stored as: in the log's `from`, and in its tag. */
@@ -108,3 +113,14 @@ export const redoBriefPath = (main: string, topic: string, n: number | string, e
  */
 export const rerunDuePath = (main: string, topic: string, n: number | string, env: Env = process.env) =>
   join(dirname(redoPath(main, topic, env)), `rerun-due-${Number(n)}`);
+
+if (isMain(import.meta.url)) {
+  const [cmd, main, topic, n] = process.argv.slice(2);
+  if (cmd !== "model" || !main || !topic || !n) {
+    console.error("usage: redo-log.ts model <main> <topic> <n>");
+    process.exitCode = 1;
+  } else {
+    const model = redoModel(main, topic, n);
+    if (model) console.log(model);
+  }
+}

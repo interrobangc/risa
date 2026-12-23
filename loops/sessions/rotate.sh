@@ -83,9 +83,9 @@
 # hand-off running behind it, since rotate-into then refuses, ending nothing.
 # On a slice branch only a headless slice rotates itself (RISA-912): the calling
 # session's record (RISA_SESSION_NAME, slice-<topic>-<n> of this branch) live and
-# headless (sessions/slice-session.ts live), and its own by the hooks' rule for an empty
+# headless (commands/slice-front.ts live), and its own by the hooks' rule for an empty
 # pid (heartbeat.ts sessionPidFor: RISA_SESSION_ID is the record's launchId, else sessionId).
-# It reopens through sessions/slice-session.ts start --continue; --brief
+# It reopens through commands/slice-front.ts start --continue; --brief
 # leads its prompt (--brief-path: .loops/.briefs/slice-<topic>-<n>.md).
 set -euo pipefail
 bin=$(cd "$(dirname "$0")/.." && pwd)
@@ -212,17 +212,20 @@ handoff() {
 # rule (heartbeat.ts sessionPidFor, given RISA_SESSION_ID as the input's session_id). Else exit 1.
 slice_caller() {
   local t=${1%/*} n=${1##*/}
-  [[ -n $t && $n =~ ^[0-9]+$ && ${RISA_SESSION_NAME:-} == "slice-$t-$n" ]] || return 1
-  (cd "$main" && node "$bin/sessions/slice-session.ts" live "$t" "$n") >/dev/null 2>&1 || return 1
+  [[ -n $t && $n =~ ^[0-9]+$ && -n ${RISA_SESSION_NAME:-} ]] || return 1
   node --input-type=module -e '
-    const [bin, name, topic] = process.argv.slice(1);
+    const [bin, topic, n] = process.argv.slice(1);
+    const { nameOf } = await import(`${bin}/roles/door.ts`);
+    const name = nameOf("slice", topic, n);
+    if (process.env.RISA_SESSION_NAME !== name) process.exit(1);
     const { sessionPidFor } = await import(`${bin}/sessions/heartbeat.ts`);
     const { defaultDir, readRecord } = await import(`${bin}/sessions/record.ts`);
     const record = readRecord(defaultDir(), name);
     const pid = sessionPidFor(process.env, record, { session_id: process.env.RISA_SESSION_ID ?? "" });
     if (!pid || record?.kind !== "slice") process.exit(1);
     console.log([name, "slice", pid, topic].join("	"));
-  ' "$bin" "slice-$t-$n" "$t"
+  ' "$bin" "$t" "$n" || return 1
+  (cd "$main" && node "$bin/commands/slice-front.ts" live "$t" "$n") >/dev/null 2>&1
 }
 
 topic="" mid_wave="" reason="" self="" brief="" brief_path=""
@@ -417,7 +420,7 @@ if [[ -z $mid_wave ]]; then
   esac
 fi
 
-# A slice whose slice-<topic>-<n> record is live and headless (sessions/slice-session.ts live) is its own
+# A slice whose slice-<topic>-<n> record is live and headless (commands/slice-front.ts live) is its own
 # session: it outlives this one, so it neither stops a plain rotate nor is held (RISA-912).
 # A merged slice (slice_merged) with a clean tree is done: the handbook keeps its worktree until
 # the wave's run is green, and the context hook says to rotate then, so it counts for nothing

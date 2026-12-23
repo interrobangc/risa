@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-// The program that writes a slice's hand-off (build/handoff-write.ts), at the path a session's hooks name it by.
+// The program that writes a slice's hand-off (handoff-write.ts), which a slice's Stop hook and an
+// orchestrator's context hook start by its path. A session keeps the release it started with for the first.
 //
-//   node slice-handoff.ts            a headless slice's Stop hook (stdin: the event): any error exits 0, said on stderr
-//   node slice-handoff.ts subagent   an orchestrator's subagent's stop (stdin: the event its context hook got, which
+//   node handoff-hook.ts             a headless slice's Stop hook (stdin: the event): any error exits 0, said on stderr
+//   node handoff-hook.ts subagent    an orchestrator's subagent's stop (stdin: the event its context hook got, which
 //                                    starts this, context.ts): an error exits 1, its reason on stderr
 import { readFileSync } from "node:fs";
-import { runHandoffHook, runSubagentHandoff } from "../build/handoff-write.ts";
+import { runHandoffHook, runSubagentHandoff } from "./handoff-write.ts";
 import { isMain } from "../shared/is-main.mjs";
 
 if (isMain(import.meta.url)) {

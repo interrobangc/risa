@@ -23,20 +23,20 @@
 # setting, the row or the plan says otherwise (commands/builder-default.ts, RISA-4691).
 #
 # A headless slice (RISA-912): on a machine whose config's `headless` lists
-# `slice` (sessions/slice-session.ts enabled), a new slice's worktree, once ready, gets its
-# own headless session (sessions/slice-session.ts start: record slice-<topic>-<n>, the
+# `slice` (commands/slice-front.ts enabled), a new slice's worktree, once ready, gets its
+# own headless session (commands/slice-front.ts start: record slice-<topic>-<n>, the
 # plan's model, the orchestrator's config folder), and this prints its line
 # (`started headless: …` or `headless launch failed: …`, either naming what the
 # start waited on before its worktree, when it waited; a failed launch doesn't
 # fail this: the orchestrator spawns the agent as before). --continue (before the
 # kind or after <n>) starts it with the --continue prompt, also on an existing
-# worktree; --restart on an existing worktree is sessions/slice-session.ts restart (stop
+# worktree; --restart on an existing worktree is commands/slice-front.ts restart (stop
 # the session, start it again with --continue) and nothing else. A start or restart that
 # finds another session holding the slice (one that came up since, or a rotation under
 # way) starts nothing, names it and exits 3 (RISA-3511). Neither starts
 # anything on a machine that doesn't list `slice`, nor in a side (RISA_CROSS_HOME).
-# --redo <why> (after <n>; a sessions/slice-redo.ts reason, RISA-2117) reruns a
-# Sonnet slice on Opus: sessions/slice-session.ts redo (the attempt tagged, nothing
+# --redo <why> (after <n>; a build/redo-log.ts reason, RISA-2117) reruns a
+# Sonnet slice on Opus: commands/slice-front.ts redo (the attempt tagged, nothing
 # reverted, its worktree and branch kept), then on its exit 0, with the worktree kept,
 # the --continue start on it (headless here and not in a side; else the worktree's
 # ready lines, its model opus, for the orchestrator's agent), with none the existing
@@ -253,7 +253,7 @@ slice_slot_wait() {
   [[ -z $sb_qfile ]] || rm -f "$sb_qfile"
   [[ -z $sb_said ]] || slice_waits+=("$(($(date +%s) - sb_t0))s for a slice slot")
   [[ -z $sb_said || -z $sr_dir ]] || start_read
-  # This start has waited for its slot (RISA-3527): the --continue prompt slice-session.ts runs
+  # This start has waited for its slot (RISA-3527): the --continue prompt slice-front.ts runs
   # next waits no second time. Its own reading there may differ (a claim spent by another start
   # of the slice since this one took it), and its wait would hold the start for minutes more.
   export RISA_SLICE_SLOT_HELD=1
@@ -310,16 +310,16 @@ case $kind in
       esac
       shift
     done
-    slice_session=$(dirname "$0")/../sessions/slice-session.ts
+    slice_session=$(dirname "$0")/slice-front.ts
     # A Sonnet slice's rerun on Opus (RISA-2117): run after the base and drain checks below.
     if [[ -n $redo ]] && ((restart || continuing)); then
       echo "--redo continues the slice itself: not with --restart or --continue" >&2; exit 1
     fi
-    # Slice N's rerun model (sessions/slice-redo.ts), or nothing; a failed read stops the start.
+    # Slice N's rerun model (build/redo-log.ts), or nothing; a failed read stops the start.
     # A new start reads it in its probe (slice_probe); a rerun reads it again once readied.
     rerun_model() {
-      node "$(dirname "$0")/../sessions/slice-redo.ts" model "$main" "$topic" "$n" ||
-        die "couldn't read slice $topic-$n's rerun model (sessions/slice-redo.ts model)"
+      node "$(dirname "$0")/../build/redo-log.ts" model "$main" "$topic" "$n" ||
+        die "couldn't read slice $topic-$n's rerun model (build/redo-log.ts model)"
     }
     # A headless slice's session on an existing worktree: --restart, or --continue.
     if ((restart)) || { ((continuing)) && [[ -e $loops/$topic-$n ]]; }; then
@@ -392,16 +392,16 @@ case $kind in
       fi
     fi
     planned=no model=""
-    # The start's read-only probes in one node start (sessions/slice-start-probe.ts, RISA-4060):
+    # The start's read-only probes in one node start (commands/slice-probe-front.ts, RISA-4060):
     # the plan's fields (with --fields, the plan on stdin), the rerun model, the slice's CLI, the
     # drain and whether slices start headless here. Each is acted on at its own step below, with
     # its refusal and message as when each was its own node call. A probe that crashes refuses.
     slice_probe() {
       local out rc=0 line
-      out=$(RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} node "$(dirname "$0")/../sessions/slice-start-probe.ts" \
+      out=$(RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} node "$(dirname "$0")/slice-probe-front.ts" \
         "$main" "$topic" "$n" --allow "$loops/.drain-allow" "$@" <<<"$plan_text") || rc=$?
       if ((rc != 0)); then
-        echo "refused: slice $topic-$n: couldn't read its start (sessions/slice-start-probe.ts exited $rc)" >&2
+        echo "refused: slice $topic-$n: couldn't read its start (commands/slice-probe-front.ts exited $rc)" >&2
         exit 1
       fi
       fields="" fields_errs="" rerun="" rerun_failed="" slice_cli="" cli_failed="" drain_why=""
@@ -421,7 +421,7 @@ case $kind in
         esac
       done <<<"$out"
     }
-    # Whether this machine starts slices headless (the probe's slice-session.ts enabled).
+    # Whether this machine starts slices headless (the probe's slice-front.ts enabled).
     headless_here() {
       [[ -z $headless_warn ]] || echo "$headless_warn" >&2
       [[ $headless == yes ]]
@@ -493,9 +493,9 @@ case $kind in
         exit "$side_rc"
       fi
     fi
-    # A slice rerun on Opus (sessions/slice-redo.ts) runs on its rerun model, not the plan's.
+    # A slice rerun on Opus (build/redo-log.ts) runs on its rerun model, not the plan's.
     [[ -z $rerun_failed ]] ||
-      die "couldn't read slice $topic-$n's rerun model (sessions/slice-redo.ts model): $rerun_failed"
+      die "couldn't read slice $topic-$n's rerun model (build/redo-log.ts model): $rerun_failed"
     model=${rerun:-$model}
     echo "plan: slice $n says Stack: $planned${stack:+ (overridden by --stack/--no-stack)}"
     [[ $planned == yes ]] && planned=1 || planned=0
@@ -534,7 +534,7 @@ if [[ $kind == slice ]]; then
 fi
 
 # A Sonnet slice's rerun on Opus (RISA-2117), once the checks above passed:
-# slice-session.ts redo readies it (the attempt tagged, the rerun logged; nothing
+# slice-front.ts redo readies it (the attempt tagged, the rerun logged; nothing
 # reverted, its worktree and branch kept), then the Opus rerun continues on the kept
 # worktree (RISA-2851): the --continue path's start where that path starts one, else
 # the worktree's ready lines for the orchestrator's agent; never a second worktree.

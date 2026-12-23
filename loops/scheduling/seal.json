@@ -72,7 +72,6 @@
     "loops/fleet/fleet-records.ts": "dispatch's round"
   },
   "entering": {
-    "loops/scheduling/account-choice.ts": "Part 6 of rewrite-build-14",
     "loops/scheduling/claim-rules.ts": "stays: the hub's child takes the rules alone"
   }
 }

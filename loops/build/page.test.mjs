@@ -61,8 +61,6 @@ const SPELLED_ELSEWHERE = {
   "loops/dispatch/lander-start.ts": "the lander's round",
   "loops/dispatch/lander-wake.ts": "the lander's round: a brief of its own",
   "loops/dispatch/lander.ts": "the lander's round",
-  "loops/sessions/rotate-facts.ts": "until Part 6",
-  "loops/sessions/rotate.sh": "until Part 6",
 };
 
 describe("build's page", () => {
@@ -155,6 +153,11 @@ describe("build's page", () => {
     // A session's record is sessions' to read: build hands it on whole, and asks its facts (sessionFacts, hookSession).
     const fields = /(?<![-\w])record\??\.\w|\bRISA_SESSION_(?:NAME|ID|PID)\b/;
     expect(spelling(fields)).toEqual([]);
+    // A session's program, folder and launch are sessions' to know, the drain and the dispatcher's files dispatch's.
+    expect(spelling(/["'`]--(?:model|bg|name|headless|alone|cli)\b|CLAUDE_CONFIG_DIR|configDir\b/)).toEqual(
+      [],
+    );
+    expect(spelling(/["'`/](?:session\.sh|headless\.ts|\.drain|\.dispatch)\b/)).toEqual([]);
     // A check's log and a verdict's folder are their own areas'; one module names a first attempt's model.
     expect(spelling(/\.check-times|RISA_CHECK_LOG|["'`/]\.skeptic\b/)).toEqual([]);
     expect(spelling(/["'`](?:sonnet|opus)["'`]/)).toEqual(["loops/build/redo-log.ts"]);

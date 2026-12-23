@@ -219,7 +219,7 @@ const report = { testResults: [{ name: process.cwd() + "/" + file, status: ok ? 
 fs.writeFileSync(out, JSON.stringify(report));
 process.exit(ok ? 0 : 1);
 `;
-  const SELF = join(dirname(fileURLToPath(import.meta.url)), "../sessions/slice-failures.ts");
+  const SELF = join(dirname(fileURLToPath(import.meta.url)), "check-failures.ts");
   /** prd/t with old.test.mjs already broken, then slice/t/2 breaking new.test.mjs too. */
   const setup = () => {
     const main = tempDir("slice-base-");

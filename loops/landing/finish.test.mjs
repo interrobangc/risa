@@ -331,7 +331,7 @@ describe("landedWithCode", () => {
     // A slice listed and never merged still blocks.
     expect(planLeft(repo, "prd/hist", "dev", plan(`${landed}\n| 2 | 2 | not started | |`))).toEqual(["2"]);
 
-    // Slice 5 merged, a redo reverted it (slice-session.ts revertMerges), and a wave landed
+    // Slice 5 merged, a redo reverted it (slice-git.ts revertMerges), and a wave landed
     // before its rerun merged: still left; the rerun's merge, landed, finishes it.
     const five = `${landed}\n| 2 | 2 | landed | b |\n| 5 | 3 | running | |`;
     const slice5 = (msg) => {

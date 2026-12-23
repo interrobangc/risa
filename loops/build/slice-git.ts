@@ -4,25 +4,27 @@ import { spawnSync } from "node:child_process";
 /** What a slice's command can't do; its message is the line it prints. */
 export class Failure extends Error {}
 
-/** The last line of OUT that says something, without a `headless: ` or `session.sh: ` lead. */
+/** The last line of OUT that says something. */
 export const lastLine = (out: string) =>
-  (
-    out
-      .split("\n")
-      .map((l) => l.trim())
-      .filter(Boolean)
-      .at(-1) ?? ""
-  ).replace(/^(?:headless|session\.sh):\s*/, "");
+  out
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .at(-1) ?? "";
 
-/** The main checkout: RISA_MAIN, else the repo's first worktree from CWD. */
-export function mainCheckout(env: NodeJS.ProcessEnv, cwd = process.cwd()) {
+/** The main checkout: RISA_MAIN, else the repo's first worktree from CWD; LOST words git giving none, by its exit. */
+export function mainCheckout(
+  env: NodeJS.ProcessEnv,
+  cwd = process.cwd(),
+  lost: (exit: number | null) => string = () => "not in a git repository",
+) {
   if (env.RISA_MAIN) return env.RISA_MAIN;
   const r = spawnSync("git", ["-C", cwd, "worktree", "list", "--porcelain"], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
   });
   const first = r.status === 0 ? r.stdout.split("\n")[0]?.replace(/^worktree /, "") : "";
-  if (!first) throw new Failure("not in a git repository");
+  if (!first) throw new Failure(lost(r.status));
   return first;
 }
 

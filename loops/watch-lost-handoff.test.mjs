@@ -74,7 +74,7 @@ function fixture({ commit = true } = {}) {
     RISA_WATCH_POLL: "1",
   };
   const watch = () => {
-    const r = runGroup("node", [join(HERE, "sessions", "watch.ts"), "T", "--json"], {
+    const r = runGroup("node", [join(HERE, "commands", "watch-front.ts"), "T", "--json"], {
       encoding: "utf8",
       env,
     });
@@ -85,7 +85,7 @@ function fixture({ commit = true } = {}) {
   const wait = () => {
     const r = runGroup(
       "node",
-      [join(HERE, "sessions", "watch.ts"), "T", "--wait", "--json", "--timeout", "3"],
+      [join(HERE, "commands", "watch-front.ts"), "T", "--wait", "--json", "--timeout", "3"],
       {
         encoding: "utf8",
         env,
@@ -95,8 +95,10 @@ function fixture({ commit = true } = {}) {
   };
   /** `watch --handoff 3`: its exit status. */
   const readIt = () =>
-    runGroup("node", [join(HERE, "sessions", "watch.ts"), "T", "--handoff", "3"], { encoding: "utf8", env })
-      .status;
+    runGroup("node", [join(HERE, "commands", "watch-front.ts"), "T", "--handoff", "3"], {
+      encoding: "utf8",
+      env,
+    }).status;
   return { git, head, checked, handOff, watch, wait, readIt };
 }
 

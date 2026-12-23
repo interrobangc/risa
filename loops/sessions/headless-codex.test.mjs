@@ -244,7 +244,7 @@ describe("session.sh --headless --cli codex", () => {
     // The slice's own context hook and its hand-off writer, in the hooks app-server loads.
     const hooks = argv.find((a) => a.startsWith("hooks="));
     expect(hooks).toContain(join(tool, "loops/sessions/slice-context.ts"));
-    expect(hooks).toContain(join(tool, "loops/sessions/slice-handoff.ts"));
+    expect(hooks).toContain(join(tool, "loops/build/handoff-hook.ts"));
     expect(argv).toContain("--dangerously-bypass-hook-trust");
     // No Claude flag reaches Codex.
     for (const f of ["--permission-mode", "--agents", "--settings", "--bg"]) expect(argv).not.toContain(f);

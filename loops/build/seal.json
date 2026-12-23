@@ -1,13 +1,11 @@
 {
   "door": "loops/build/door.ts",
   "entries": [
-    "loops/sessions/slice-context.ts",
-    "loops/sessions/slice-failures.ts",
-    "loops/sessions/slice-handoff.ts",
-    "loops/sessions/slice-redo.ts",
-    "loops/sessions/slice-session.ts",
-    "loops/sessions/slice-start-probe.ts",
-    "loops/sessions/slice-step-up.ts"
+    "loops/build/check-failures.ts",
+    "loops/build/handoff-hook.ts",
+    "loops/build/redo-log.ts",
+    "loops/build/step-up.ts",
+    "loops/sessions/slice-context.ts"
   ],
   "imports": [
     "attention",
@@ -37,19 +35,23 @@
     "reading",
     "recordName",
     "recordOf",
+    "redoSlice",
+    "restartSlice",
     "sayUnread",
-    "sliceOfName",
+    "sliceHolder",
+    "sliceLive",
     "sliceMark",
+    "sliceOfName",
     "slicePrompt",
     "stackDownAtHandoff",
+    "startProbe",
+    "startSlice",
     "topicPrompt",
     "watchDirOf",
     "worktreeHeads"
   ],
   "leaving": {
-    "loops/dispatch/drain-core.ts": "Part 6",
-    "loops/dispatch/slice-claims.ts": "scheduling's round",
-    "loops/scheduling/account-choice.ts": "Part 6"
+    "loops/dispatch/slice-claims.ts": "scheduling's round"
   },
   "entering": {}
 }

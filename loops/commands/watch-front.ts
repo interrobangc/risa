@@ -2,13 +2,12 @@
 //       [--handoff <slice>]
 // The watch over a topic's slices: each one's state and the orchestrator's next action, which build
 // decides (build/watch-decision.ts has the states, the actions and their order). This is its front: it
-// reads the arguments, hands in what other areas know and prints. It keeps this path until build's
-// programs move (RISA-5043).
+// reads the arguments, hands in what other areas know and prints.
 //
 // `--wait` exits 0 with the actions once there is one, 75 at --timeout (14400 s). `--handoff <slice>`
 // exits 0 with the hand-off, 1 when there is none. A second `--mark <slice> restarted` exits 1.
 import { formatReading, markSlice, nextReading, readHandoffOut, reading } from "../build/door.ts";
-import { watchSources as sources } from "../commands/watch-sources.ts";
+import { watchSources as sources } from "./watch-sources.ts";
 import { toolCmd } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 

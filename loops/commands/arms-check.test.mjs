@@ -67,9 +67,9 @@ const copyReal = (/** @type {string} */ repo, /** @type {string} */ root) => {
   copyLoops(repo, { roots: [root] });
   writeFileSync(plan, stub);
 };
-/** The real rerun guard (sessions/slice-failures.ts) in the tool; DUE: slice t/1's rerun-due file written. */
+/** The real rerun guard (build/check-failures.ts) in the tool; DUE: slice t/1's rerun-due file written. */
 const rerunScript = (/** @type {boolean} */ due) => (/** @type {Project} */ f) => {
-  copyReal(f.repo, "loops/sessions/slice-failures.ts");
+  copyReal(f.repo, "loops/build/check-failures.ts");
   if (!due) return;
   const file = join(f.repo, ".loops", ".watch", "t", "rerun-due-1");
   mkdirSync(dirname(file), { recursive: true });

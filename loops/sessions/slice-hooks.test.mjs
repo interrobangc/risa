@@ -1,5 +1,5 @@
 // A headless slice's own hooks (RISA-912): its context hook (slice-context.ts) and its
-// hand-off writer (slice-handoff.ts), run as commands against temporary sessions
+// hand-off writer (build/handoff-hook.ts), run as commands against temporary sessions
 // folders and git repos. All transcript and hand-off text is fictional.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -13,7 +13,7 @@ import { childEnv } from "../test-support/test-env.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
 
 const CONTEXT_HOOK = new URL("./slice-context.ts", import.meta.url).pathname;
-const HANDOFF_HOOK = new URL("./slice-handoff.ts", import.meta.url).pathname;
+const HANDOFF_HOOK = new URL("../build/handoff-hook.ts", import.meta.url).pathname;
 // Past any pid the OS hands out, so no real process stands behind it.
 const PID = 99_999_999;
 const NAME = "slice-demo-2";
@@ -174,7 +174,7 @@ describe("slice-context.ts hook", () => {
   });
 });
 
-describe("slice-handoff.ts", () => {
+describe("build/handoff-hook.ts", () => {
   const stop = (/** @type {Record<string, unknown>} */ over = {}) =>
     run(HANDOFF_HOOK, {
       hook_event_name: "Stop",

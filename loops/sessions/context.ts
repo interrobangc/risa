@@ -98,13 +98,13 @@ export function storeTopic(topic: string, env: NodeJS.ProcessEnv = process.env):
 const WRITER_MS = 8000;
 
 /**
- * Starts build's hand-off writer (slice-handoff.ts subagent) on the event RAW, for an orchestrator's record
+ * Starts build's hand-off writer (build/handoff-hook.ts subagent) on the event RAW, for an orchestrator's record
  * SESSION alone, and waits for it. By its path, as a process: a hook of its own in the settings would miss
  * every orchestrator already running. What it says goes on to stderr; its failure, or the limit, is thrown.
  */
 function writeSubagentHandoff(raw: string, session: SessionRecord, env: NodeJS.ProcessEnv) {
   if (session.kind !== "prd") return;
-  const writer = join(dirname(fileURLToPath(import.meta.url)), "slice-handoff.ts");
+  const writer = fileURLToPath(new URL("../build/handoff-hook.ts", import.meta.url));
   const r = spawnSync(process.execPath, [writer, "subagent"], {
     input: raw,
     env,
