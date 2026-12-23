@@ -4,7 +4,7 @@ import { cpSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "vitest";
 
-import { brakeNotice } from "../../ci/blame.mjs";
+import { brakeNotice } from "../../ci/brake-notice.mjs";
 import { createNotice, withdrawNotice } from "../asks/notices.ts";
 import { OWN, useUnsyncedCases } from "../test-support/land-unsynced-fixture.mjs";
 

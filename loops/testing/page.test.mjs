@@ -29,6 +29,9 @@ const NEVER = [
 /** What a module may still name, by name: a browser run's result, until landing's round (PAGE.md, _Not here yet_). */
 const STILL = /** @type {Record<string, string[]>} */ ({ "lease-results.ts": ["RISA_RUN_LOG", "run-log"] });
 
+/** What blame and filing may not name: a notice or the board it stands on. "Brake" is a verdict's kind. */
+const NOTICE = /notice|\bboard/gi;
+
 /** Risa's own checks and later sub-rounds' code, which read the tiers' data by path until then (PAGE.md, _Not here yet_). */
 const TIER_READERS = [
   "loops/check-budget.ts",
@@ -162,6 +165,14 @@ describe("testing's page", () => {
     // The walk does read them: the client's door is one import away from ci.mjs's ports.
     expect(importsOf("ci/ci.mjs")).toContain("loops/landing/ci-ports.ts");
     expect(importsOf("ci/ci-runs.mjs")).toContain("ci/ci-io.mjs");
+  });
+
+  it("has a blame and a filing that know no notice and no board", () => {
+    for (const f of ["ci/blame.mjs", "ci/ci-blame.mjs", "ci/ci-file.mjs", "ci/filing.mjs"])
+      expect(readFileSync(join(ROOT, f), "utf8").match(NOTICE) ?? [], f).toEqual([]);
+    // Landing's, in one file, which knows blame and is known by its callers.
+    expect(readFileSync(join(ROOT, "ci/brake-notice.mjs"), "utf8")).toMatch(NOTICE);
+    expect(importsOf("ci/brake-notice.mjs")).toContain("ci/blame.mjs");
   });
 
   it("has a CI client no file outside ci/ imports past the door, but five that read the tiers' data", () => {
