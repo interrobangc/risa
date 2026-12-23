@@ -17,17 +17,23 @@
 // closed: nothing waiting; or no start even with a lane free (an After not done, a hot file a running topic
 // shares, `hold`); or, with the real caps, fixes-urgent waits (a start, or a lone item's hotfix, RISA-1740)
 // or the other fixes topics hold the fixes share (rule 5: the lane cap - 1); or fewer than caps.fixesMin
-// waiting (dispatch/wave-min.ts, RISA-1658) and no go (facts.waveGo; the program spends the go it rotates
+// waiting (scheduling/wave-min.ts, RISA-1658) and no go (facts.waveGo; the program spends the go it rotates
 // on: handOverGo); or, fixes-urgent, one item waiting and no go: the next tick makes it a hotfix (RISA-1659).
 import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { branchKinds } from "../config/config.ts";
-import { DEFAULT_CAPS, SHARE_WHY, URGENT_TOPIC, pick, worktreeKind } from "../dispatch/dispatch-pick.ts";
+import { SHARE_WHY, pick } from "../dispatch/dispatch-pick.ts";
 import type { Pick, PickFacts, PickRow } from "../dispatch/dispatch-pick.ts";
-import { urgentWaiting } from "../dispatch/urgent-hotfix.ts";
-import { goText, spendGo } from "../dispatch/wave-min.ts";
-import type { WaveGo } from "../dispatch/wave-min.ts";
+import {
+  DEFAULT_CAPS,
+  URGENT_TOPIC,
+  goText,
+  spendGo,
+  urgentWaiting,
+  worktreeKind,
+} from "../scheduling/door.ts";
+import type { WaveGo } from "../scheduling/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { backlogOn } from "./backlog-child.ts";

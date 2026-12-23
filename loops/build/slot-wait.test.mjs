@@ -2,7 +2,7 @@
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { readClaims, slicePath } from "../dispatch/slice-claims.ts";
+import { readClaims, slicePath } from "../scheduling/slice-claims.ts";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { promptRepo } from "./prompt-fixture.ts";
@@ -12,7 +12,7 @@ import { waitForSlot } from "./slot-wait.ts";
 
 const PLAN =
   "# Plan: T\n\n## Slice 1: A\n\nStack: no · Reads: none · Tests: unit\n\n## Slice 2: B\n\nStack: no · Reads: none · Tests: unit · Model: tiny\n";
-const BUDGET = new URL("../dispatch/slice-budget.ts", import.meta.url).pathname;
+const BUDGET = new URL("../scheduling/slice-budget.ts", import.meta.url).pathname;
 
 /** @type {import("./prompt-fixture.ts").PromptRepo} */ let repo;
 /** @type {string} */ let queue;
@@ -125,7 +125,7 @@ it("isn't asked for by a start that holds a slot already, nor by a slice its pla
 it("refuses, with no prompt, when the budget can't be read or its module is missing", () => {
   const tool = testTempDir("slot-wait-tool-");
   copyLoops(tool, { roots: ["loops/build/slot-wait.ts"] });
-  const cli = join(tool, "loops/dispatch/slice-budget.ts");
+  const cli = join(tool, "loops/scheduling/slice-budget.ts");
   const script = join(tool, "go.mjs");
   writeFileSync(
     script,

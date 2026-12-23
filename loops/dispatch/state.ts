@@ -18,6 +18,7 @@ import type { LandIdleState } from "../landing/land-idle.ts";
 import { landingDirOf } from "../landing/door.ts";
 import type { SwapEnded } from "./swap-reopen.ts";
 import type { SelfEnd, StandingRun } from "./dispatch-pick.ts";
+import { waveFiles } from "../scheduling/door.ts";
 import type { Offer } from "../scheduling/door.ts";
 
 export { MAX_CAP, alive, lockHolder, stopHolder, storedCap } from "./lock-holder.ts";
@@ -153,9 +154,10 @@ export function projectName(env = process.env) {
   }
 }
 
-/** The dispatcher's paths: lock-holder.ts's, with the landing folder read through landingDirOf (RISA-4216). */
+/** The dispatcher's paths: lock-holder.ts's, with the landing folder read through landingDirOf (RISA-4216) and the wave's files. */
 export function pathsOf(main: string, env = process.env) {
-  return { ...lockPaths(main, env), landing: landingDirOf(main, env) };
+  const paths = lockPaths(main, env);
+  return { ...paths, ...waveFiles(paths.loops), landing: landingDirOf(main, env) };
 }
 
 /** The PRD cap and what set it: the stored --cap, else RISA_MAX_PRDS, else 4. */

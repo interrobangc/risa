@@ -1,5 +1,5 @@
 // The slice slot command (RISA-1279): prints how many slices run on this machine against its budget, and takes,
-// refreshes or gives back a start's claim on a slot. What counts is scheduling/slot-reading.ts, where it is read
+// refreshes or gives back a start's claim on a slot. What counts is slot-reading.ts, where it is read
 // slot-facts.ts, a claim's file and lock slice-claims.ts.
 //
 // commands/new.sh waits, before a new slice's worktree, a restart or a --continue start, while the live slices
@@ -21,8 +21,8 @@
 import { execFileSync } from "node:child_process";
 import { basename, dirname } from "node:path";
 import { sayUnread } from "../build/door.ts";
-import { readSliceBudget } from "../scheduling/slot-facts.ts";
-import { sayBudget, sayStale, whole } from "../scheduling/slot-reading.ts";
+import { readSliceBudget } from "./slot-facts.ts";
+import { sayBudget, sayStale, whole } from "./slot-reading.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { CLAIM_MS, claimSlot, refreshClaim, releaseClaim, slicePath } from "./slice-claims.ts";
 
