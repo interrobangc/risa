@@ -8,7 +8,6 @@ import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
-  cpSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -67,7 +66,6 @@ beforeAll(() => {
   repo(project, "project");
   mkdirSync(join(tool, "loops"));
   copyLoops(tool, SESSION_SH);
-  cpSync(join(HERE, "..", "prompts"), join(tool, "loops/prompts"), { recursive: true });
   mkdirSync(outside);
   const stub = join(root, "claude-stub");
   writeFileSync(stub, STUB);

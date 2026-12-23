@@ -2,7 +2,7 @@
 // (RISA-4686). The row's flag `builder` says so (the registry's home, as planner-model.ts
 // reads it). When the row can't be read, the plan's shape does, parts and no slices
 // (slice-fields.ts planKind), so a hub that is down never hands a builder the orchestrator's
-// prompt; stderr then says it went by the plan. The topic's prompt (prompts/orchestrator.sh)
+// prompt; stderr then says it went by the plan. The topic's prompt (build/topic-prompt.ts)
 // and its session's start (session.sh, which keeps the answer in the record) both ask here.
 //
 // CLI: node builder-topic.ts <topic> <main checkout>   prints `true` or `false`
@@ -11,7 +11,7 @@ import { branchKinds, loadConfig, planningStore } from "../config/config.ts";
 import "../config/config-or-exit.ts";
 import { readBacklog } from "../../backlog/door.ts";
 import { planAt } from "../landing/landed.ts";
-import { planKind } from "../prompts/slice-fields.ts";
+import { planKind } from "../build/slice-fields.ts";
 
 /** TOPIC's row flags from MAIN's live registry, [] with no such row or no registry. Throws when it can't be read. */
 export function rowFlags(topic: string, main: string, env: NodeJS.ProcessEnv): string[] {
@@ -20,14 +20,18 @@ export function rowFlags(topic: string, main: string, env: NodeJS.ProcessEnv): s
   return read.topics().find((r) => r.topic === topic)?.flags ?? [];
 }
 
-/** Whether TOPIC is a builder topic, by its row in MAIN's registry, else by its plan's shape. */
-export function builderTopic(
+/**
+ * TOPIC's row flags in MAIN's registry, none when it can't be read, and whether it is a builder topic:
+ * by them, else by its plan's shape.
+ */
+export function topicFlags(
   topic: string,
   main: string,
   { env = process.env }: { env?: NodeJS.ProcessEnv } = {},
-): boolean {
+): { flags: string[]; builder: boolean } {
   try {
-    return rowFlags(topic, main, env).includes("builder");
+    const flags = rowFlags(topic, main, env);
+    return { flags, builder: flags.includes("builder") };
   } catch (e) {
     const { config } = loadConfig({ env });
     const branch = branchKinds(config).branch("prd", topic);
@@ -41,9 +45,13 @@ export function builderTopic(
           : `by its plan it is ${builder ? "a builder topic" : "no builder topic"}`
       }`,
     );
-    return builder;
+    return { flags: [], builder };
   }
 }
+
+/** Whether TOPIC is a builder topic. */
+export const builderTopic = (topic: string, main: string, opts: { env?: NodeJS.ProcessEnv } = {}): boolean =>
+  topicFlags(topic, main, opts).builder;
 
 if (isMain(import.meta.url)) {
   const [topic, main] = process.argv.slice(2);

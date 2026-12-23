@@ -11,7 +11,7 @@ const ROOT = join(import.meta.dirname, "..");
 
 it("a session's words are prompt text wherever they live, and a doc is not", () => {
   for (const file of [
-    "loops/prompts/plan.md",
+    "loops/roles/words/plan.md",
     "loops/roles/words/tidy.md",
     "loops/roles/persona.md",
     "loops/sessions/words.md",

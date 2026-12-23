@@ -4,7 +4,7 @@
 import { liveHot, loadConfig, toolCmd } from "../config/config.ts";
 import { sectionOf } from "../shared/headings.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
-import { planKind, sliceFields, sliceRows, sliceSections } from "../prompts/slice-fields.ts";
+import { planKind, sliceFields, sliceRows, sliceSections } from "../build/slice-fields.ts";
 import type { RunningHot } from "./card-gate.ts";
 import { GOAL_LINE, type Goal } from "./card-goals.ts";
 import { cardSection, readCard } from "./card-section.ts";
@@ -106,7 +106,7 @@ export const SKEPTIC_CHECKLIST = (parts = false) => brief("checklist", {}, parts
 /**
  * The plan skeptic's checklist: the closed list and the slice-size rule. The plan brief
  * carries it, and the planner's prompt carries the same text before it writes
- * (`asks/skeptic.ts checklist plan`, RISA-1661), so the two can't drift. PARTS: a builder topic's,
+ * (build/topic-prompt.ts, RISA-1661), so the two can't drift. PARTS: a builder topic's,
  * whose plan has parts: no model marks and no slice size, but its waves are judged (RISA-4686).
  */
 export const planChecklist = (parts = false) => brief("plan-checklist", {}, parts ? ["parts"] : []);

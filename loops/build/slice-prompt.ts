@@ -1,0 +1,236 @@
+// The prompt of the agent that builds one slice (RISA-4803): `risa prompt slice <topic> <n>
+// [--continue]`, its facts gathered from the plan, the backlog, the slice's worktree and its rerun log,
+// and the text asked of agent roles, which gathers nothing. --continue is an agent picking up an
+// interrupted slice: once nothing refuses it, it takes a slice slot (slot-wait.ts) before the rest is read.
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { isFixTopic } from "../asks/skeptic-briefs.ts";
+import { backlogIds, planningStore } from "../config/config.ts";
+import { projectNamed, sideNames } from "../landing/cross.ts";
+import { planText } from "../planning/plan-home.ts";
+import { describe, prompt } from "../roles/door.ts";
+import type { Prompt, PromptFacts } from "../roles/door.ts";
+import { PromptRefusal, commonFacts, gathering, runScript, whyOf } from "../sessions/prompt-facts.ts";
+import type { Env, Gathering } from "../sessions/prompt-facts.ts";
+import { redoBriefPath, redoModel } from "../sessions/slice-redo.ts";
+import { sliceRunsAlone } from "../sessions/slice-session.ts";
+import { briefAndTail } from "./slice-brief.ts";
+import type { ListedItems } from "./slice-brief.ts";
+import { formatFields, sliceFields } from "./slice-fields.ts";
+import type { SliceFields } from "./slice-fields.ts";
+import { waitForSlot } from "./slot-wait.ts";
+import { checkoutHere, planningConfig, prdAt } from "./topic-prompt.ts";
+
+const BACKLOG = fileURLToPath(new URL("../commands/backlog-front.ts", import.meta.url));
+
+const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** Git's answer in MAIN; "" when it has none. */
+function git(main: string, ...args: string[]): string {
+  try {
+    return execFileSync("git", ["-C", main, ...args], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      maxBuffer: 64 * 1024 * 1024,
+    }).trim();
+  } catch {
+    // fallback: no such branch, tag or file there
+    return "";
+  }
+}
+
+/** TOPIC's plan: the copy in HERE, else its home's, else its branch's; "" when none can be read. */
+function planOf(g: Gathering, here: string, topic: string, branch: string): string {
+  const { project, main, env } = g;
+  const file = join(project.config.paths.plans, `${topic}-plan.md`);
+  if (existsSync(join(here, file))) return readFileSync(join(here, file), "utf8");
+  if (planningStore(project.config) !== null)
+    try {
+      const text = planText(planningConfig(g), main, topic, "plan", { ref: branch, env });
+      if (text) return text;
+    } catch (e) {
+      console.error(`prompt: ${topic}'s plan can't be read from the store: ${said(e)}`);
+    }
+  return git(main, "show", `${branch}:${file}`);
+}
+
+/** Slice N's fields in PLAN. A landed fix, or a field that can't stand, refuses the prompt. */
+function fieldsOf(plan: string, topic: string, n: number, plans: string): SliceFields {
+  const fields = sliceFields(plan, n);
+  // A fix topic's landed slices move to its history (RISA-2546), and none is ever started again.
+  if (isFixTopic(topic) && plan && !fields.found)
+    throw new PromptRefusal(
+      `slice ${n} is not in ${plans}/${topic}-plan.md: a landed slice is in ${plans}/${topic}-history.md (status-trim), and is never restarted`,
+    );
+  if (fields.errors.length)
+    throw new PromptRefusal(fields.errors.map((e) => `error: slice ${n}: ${e}`).join("\n"));
+  return fields;
+}
+
+/** Where a slice works: its worktree and branches, the scope of its subjects, and the project whose code it is. */
+type Place = {
+  main: string;
+  config: Record<string, any>;
+  worktree: string;
+  branch: string;
+  topicBranch: string;
+  scope: string;
+};
+
+/** Where slice N of TOPIC works in this project. */
+function placeHere({ project, main }: Gathering, topic: string, n: number): Place {
+  const { prd, slice } = project.config.branches.prefixes;
+  return {
+    main,
+    config: project.config,
+    worktree: join(main, ".loops", `${topic}-${n}`),
+    branch: `${slice}${topic}/${n}`,
+    topicBranch: `${prd}${topic}`,
+    scope: topic,
+  };
+}
+
+/** Where it works in the project REPO names, a side's worktree and branches (landing/cross.ts); one that isn't here refuses. */
+function placeIn(repo: string, { project, env }: Gathering, topic: string, n: number): Place {
+  const side = projectNamed(repo, { env });
+  if (!side.ok) throw new PromptRefusal((side as { refusal: string }).refusal);
+  const { main, config } = side;
+  const names = sideNames(project.config.name, topic, config);
+  return {
+    main,
+    config,
+    worktree: join(main, names.sliceWorktree(n)),
+    branch: names.slice(n),
+    topicBranch: names.prd,
+    scope: names.topic,
+  };
+}
+
+/**
+ * TOPIC's backlog items, read in the main checkout: those a start through commands/new.sh has read
+ * already (RISA_SLICE_ITEMS, commands/start-read.ts), else the command's.
+ */
+async function itemsOf(topic: string, { env, main }: Gathering): Promise<ListedItems> {
+  if (env.RISA_SLICE_ITEMS && existsSync(env.RISA_SLICE_ITEMS))
+    return { json: readFileSync(env.RISA_SLICE_ITEMS, "utf8") };
+  const args = ["list", "--prd", topic, "--json", "--notes"];
+  const { out, err, failed } = await runScript(BACKLOG, args, { env, cwd: main });
+  if (failed === null) return { json: out };
+  const why = whyOf(err) || "backlog list failed";
+  console.error(`prompt: ${topic}'s backlog items can't be read: ${why}`);
+  return { failed: why };
+}
+
+/** Whether the slice has a stack: what its worktree has (commands/new.sh decides), else what its plan says. */
+function hasStack(worktree: string, planned: boolean): boolean {
+  const file = join(worktree, ".env.loop");
+  return existsSync(file) ? /^SLOT=[0-9]/m.test(readFileSync(file, "utf8")) : planned;
+}
+
+/** The attempt a rerun builds on: its tag, and where it left the topic's branch; null: it left no branch to review. */
+function attemptOf({ main, scope, topicBranch }: Place, n: number): PromptFacts["slice"]["attempt"] {
+  const tag = `sonnet-attempt/${scope}/${n}`;
+  if (!git(main, "rev-parse", "--verify", "--quiet", `refs/tags/${tag}`)) return null;
+  // The first parent of the oldest first-parent merge that brought the attempt in: its second parent
+  // is on the tag's own first-parent line, so it is never an earlier slice's merge, nor a sync.
+  const own = new Set(git(main, "rev-list", "--first-parent", tag).split("\n"));
+  const merges = git(main, "log", "--first-parent", "--merges", "--format=%P", topicBranch).split("\n");
+  const brought = merges.map((l) => l.split(" ")).findLast(([, second]) => second && own.has(second));
+  return { tag, base: brought?.[0] ?? git(main, "merge-base", topicBranch, tag) };
+}
+
+/** Whether slice N's rerun is recorded, in the checkout whose log and branches are its own. */
+function rerunRecorded({ main, scope }: Place, n: number, slice: string, env: Env): boolean {
+  try {
+    return redoModel(main, scope, n, env) !== null;
+  } catch (e) {
+    console.error(
+      `slice ${slice}: couldn't read whether its rerun is recorded (${said(e)}): the prompt treats it as not rerun; check its rerun log before starting`,
+    );
+    return false;
+  }
+}
+
+/** The slice's prompt for the command's ARGS after its kind, in ENV as shared/lib.sh leaves it. */
+export async function slicePrompt([topic, number, ...flags]: string[], env: Env): Promise<Prompt> {
+  if (!topic || !/^\d+$/.test(number ?? "")) throw new PromptRefusal("slice <topic> <n> [--continue]");
+  const n = Number(number);
+  const slice = `${topic}-${n}`;
+  const ownSession = Boolean(env.RISA_SLICE_HEADLESS);
+  // A slice that is a session of its own: a second agent on its worktree would fight it (RISA-912).
+  // That session's own start isn't asked: it refuses a held slice itself (RISA-4573).
+  if (!ownSession && sliceRunsAlone(topic, String(n), env as NodeJS.ProcessEnv))
+    throw new PromptRefusal(
+      `slice ${n} runs headless as slice-${slice}: spawn no agent; its hand-off comes through risa watch`,
+    );
+  const other = flags.find((f) => f !== "--continue");
+  if (other !== undefined) throw new PromptRefusal(`slice takes --continue, not ${other}`);
+  const continuing = flags.length > 0;
+
+  const g = gathering(env);
+  const common = commonFacts(g);
+  const { config } = g.project;
+  const here = checkoutHere(g.main);
+  const home = placeHere(g, topic, n);
+  const plan = planOf(g, here, topic, home.topicBranch);
+  const fields = fieldsOf(plan, topic, n, config.paths.plans);
+  const side = fields.repo && fields.repo !== config.name ? fields.repo : null;
+  const place = side ? placeIn(side, g, topic, n) : home;
+
+  // A start that holds a slot already waited there (RISA-3527), or its predecessor hands it on (RISA-3646).
+  if (continuing && !env.RISA_SLICE_SLOT_HELD)
+    await waitForSlot(
+      { slice, worktree: place.worktree, main: place.main, loops: join(g.main, ".loops") },
+      env,
+    );
+
+  const prd = prdAt(g, here, topic);
+  const { brief, commitTail } = briefAndTail(
+    { planText: plan, prdText: prd ?? "", n, topic },
+    await itemsOf(topic, g),
+    backlogIds(config),
+    (line) => console.error(`prompt: ${line}`),
+  );
+  const rerun = rerunRecorded(place, n, slice, env);
+  const attempt = rerun ? attemptOf(place, n) : null;
+  // A code review's blockers, or why it stepped up: read first, unless the start leads with its text.
+  const redoBrief = redoBriefPath(place.main, place.scope, n, env);
+  const { commands, stack } = place.config;
+  return prompt("slice", {
+    ...common,
+    // In a side, this topic's own Risa (plain `risa` there runs the side's pinned release), and the
+    // side's check and formatter.
+    ...(side
+      ? {
+          commands: {
+            ...common.commands,
+            prd: join(here, "bin/risa"),
+            check: commands.check,
+            format: commands.format,
+          },
+        }
+      : {}),
+    topic,
+    hasPrd: prd !== null,
+    n,
+    continuing,
+    worktree: place.worktree,
+    branch: place.branch,
+    topicBranch: place.topicBranch,
+    scope: place.scope,
+    fields: formatFields(fields).split("\n"),
+    warnings: fields.warnings,
+    side: side ? { project: side, home: here } : null,
+    commitTail,
+    brief: brief && brief.replace(/\n+$/, ""),
+    redoBrief: !env.RISA_REDO_BRIEF_LED && existsSync(redoBrief) ? redoBrief : null,
+    testFile: Boolean(commands.testFile),
+    ownSession,
+    stack: hasStack(place.worktree, fields.stack) ? { portEnv: stack?.portEnv ?? null } : null,
+    attempt,
+    // Not on the model a rerun takes already, and not yet built again.
+    mayStepUp: !rerun && fields.model !== describe("slice", { when: "reopen" }).model.claude,
+  });
+}

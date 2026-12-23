@@ -219,7 +219,6 @@ const buildRepo = (root) => {
   const settings = readdirSync(HERE).filter((f) => f.endsWith("-settings.json"));
   for (const f of settings) copyFileSync(join(HERE, f), scriptAt(f));
   copyLoopsFolders(join(main, "loops"));
-  cpSync(join(HERE, "prompts"), scriptAt("prompts"), { recursive: true });
   copyBacklog(main);
   // The inbox restart runs the launcher (bin/risa --no-pin) from the checkout: copy the repo's in.
   if (!existsSync(join(main, "bin/risa"))) {

@@ -6,7 +6,6 @@ import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
-  cpSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -122,7 +121,6 @@ describe("session.sh slice-<topic>-<n> --headless", () => {
     }
     mkdirSync(join(tool, "loops"));
     copyLoops(tool, LOOPS_COPY);
-    cpSync(join(HERE, "prompts"), join(tool, "loops/prompts"), { recursive: true });
     mkdirSync(state);
     const stub = join(root, "claude-stub");
     writeFileSync(stub, STUB);
@@ -356,7 +354,6 @@ describe("commands/new.sh slice --redo", () => {
     for (const f of readdirSync(HERE).filter((f) => loopsCopyFilter(f) || f.endsWith(".json")))
       copyFileSync(join(HERE, f), join(main, "loops", f));
     copyLoopsFolders(join(main, "loops"));
-    cpSync(join(HERE, "prompts"), join(main, "loops/prompts"), { recursive: true });
     writeFileSync(join(main, "loops/prompt.sh"), '#!/usr/bin/env bash\necho "PROMPT $*"\n');
     // Every backlog/ module, with the .ts files their doors load (copyBacklog follows them).
     const backlogRoots = readdirSync(join(HERE, "../backlog"))

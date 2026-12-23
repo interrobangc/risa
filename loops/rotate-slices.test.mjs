@@ -282,7 +282,8 @@ describe("contextHold with headless slices", () => {
 describe("prompt.sh slice while the slice runs headless", () => {
   const prompt = (/** @type {string[]} */ more = []) =>
     spawnSync("bash", [scripts("prompt.sh"), "slice", "w", "2", ...more], { cwd: wt, encoding: "utf8", env });
-  const LINE = "slice 2 runs headless as slice-w-2: spawn no agent; its hand-off comes through risa watch";
+  const LINE =
+    "prompt: slice 2 runs headless as slice-w-2: spawn no agent; its hand-off comes through risa watch";
 
   it("refuses, with or without --continue, while the record is live, and prints the prompt once it has ended", () => {
     headlessSlice(2);

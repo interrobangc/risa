@@ -1,7 +1,6 @@
-# The commit tail
+# Build's short texts
 
-Each part a fragment (prompt-text.ts documents the marks), read by slice-brief.ts and by no
-prompt's script. What stands between two parts is never printed.
+Each part a fragment (prompt-text.ts documents the marks), read by slice-brief.ts. What stands between two parts is never printed.
 
 The end of the commit-subject line (slice-brief.ts's `commitTail`), one case: the plan
 names the ids (`ids`); it names none and the backlog couldn't be read (`unreadable`), one of

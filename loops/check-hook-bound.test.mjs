@@ -51,8 +51,8 @@ describe("a slice check's importer bound, per file, through the hook (RISA-2640)
   // Guard tests (check-plan.mjs GUARD_TESTS) that slice 4's prompt words select by their
   // reads: three of them, past the bound of 2 (RISA-2131).
   const GUARDS = [
-    "loops/prompt.test.mjs",
-    "loops/prompts/duplicate-rules.test.mjs",
+    "loops/roles/prompt.test.mjs",
+    "loops/checks/duplicate-rules.test.mjs",
     "loops/shared/prompt-text.test.mjs",
   ];
   let dir, base;
@@ -114,7 +114,7 @@ describe("a slice check's importer bound, per file, through the hook (RISA-2640)
     for (const t of MOD_TESTS) writeFileSync(join(dir, t), 'import { mod } from "./lib/mod.mjs";\n');
     git("commit", "-qam", "a widely imported move");
     git("checkout", "-q", "-B", "part/t/4", "part/t/1");
-    writeFileSync(join(dir, "loops/prompts/fixture-guarded.md"), "A prompt's words.\n");
+    writeFileSync(join(dir, "loops/roles/words/fixture-guarded.md"), "A prompt's words.\n");
     git("add", "-A");
     git("commit", "-qm", "prompt words the guards read");
   });

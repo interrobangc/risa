@@ -2,6 +2,7 @@
 // project's names from its config, which program runs the session and its skeptics, the live waits
 // that will tell a session, and who a session is. A fact that can't be read leaves a prompt without
 // its line, never without the prompt.
+import { execFile } from "node:child_process";
 import { MachineConfigError, loadMachineConfig } from "../config/machine.ts";
 import type { Machine } from "../config/machine.ts";
 import { loadConfig } from "../config/config.ts";
@@ -14,6 +15,45 @@ import { agentFor } from "./agent-cli.ts";
 import { machinePersona } from "./captain.ts";
 
 export type Env = Record<string, string | undefined>;
+
+/** Words the command refuses, or a fact a prompt can't do without: one line, and no prompt. */
+export class PromptRefusal extends Error {}
+
+/** What a script printed, without its last newlines, and on stderr; FAILED: why it didn't end well, null when it did. */
+type Ran = { out: string; err: string; failed: string | null };
+
+/** SCRIPT run by this Node, its output kept. */
+export const runScript = (script: string, args: string[], { env, cwd }: { env: Env; cwd?: string }) =>
+  new Promise<Ran>((done) => {
+    const options = { env: env as NodeJS.ProcessEnv, cwd, maxBuffer: 64 * 1024 * 1024 };
+    execFile(process.execPath, [script, ...args], options, (error: Error | null, out: string, err: string) =>
+      done({ out: out.replace(/\n+$/, ""), err, failed: error?.message ?? null }),
+    );
+  });
+
+/**
+ * Why a script failed, in one line of what it said on stderr: the error it threw, not the lines Node
+ * puts round it, else its last line; "" when it said nothing.
+ */
+export function whyOf(err: string): string {
+  const said = err.split("\n").map((l) => l.trim());
+  const thrown = said.find((l) => /^(?:Uncaught )?[A-Za-z]*Error\b[^:]*:/.test(l));
+  return thrown ?? said.filter((l) => l && !/^Node\.js v\d/.test(l)).at(-1) ?? "";
+}
+
+/** SCRIPT's output; null when it failed, which is said on stderr as WHAT. SAYS: all it says there is this command's too. */
+export async function outputOf(
+  what: string,
+  script: string,
+  args: string[],
+  { says, ...at }: { env: Env; cwd?: string; says?: boolean },
+): Promise<string | null> {
+  const { out, err, failed } = await runScript(script, args, at);
+  if (says) process.stderr.write(err);
+  else if (failed !== null)
+    console.error(`prompt: ${what} can't be read: ${whyOf(err) || failed.split("\n")[0]}`);
+  return failed === null ? out : null;
+}
 
 /** The project a prompt is for: its config, where its paths start, and the config's file. */
 export type Project = { config: Record<string, any>; root: string; path: string };

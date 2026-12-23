@@ -30,7 +30,6 @@ import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-support/test-t
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
-const HERE = new URL(".", import.meta.url).pathname;
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",
   GIT_AUTHOR_EMAIL: "t@example.com",
@@ -119,7 +118,6 @@ beforeAll(() => {
     extra: [...SESSION_SH.extra, "backlog-config.sh"],
   });
   copyBacklog(tool);
-  cpSync(join(HERE, "prompts"), join(tool, "loops/prompts"), { recursive: true });
   repo(project, "acme", { inbox: { repo: storeRemote } });
   repo(plain, "acme-console");
   const stub = join(root, "claude-stub");

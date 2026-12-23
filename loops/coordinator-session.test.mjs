@@ -9,7 +9,6 @@ import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
-  cpSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -28,7 +27,6 @@ import { runGroup, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
-const HERE = new URL(".", import.meta.url).pathname;
 const SCRIPT_ROOTS = [
   "loops/config/config.ts",
   "loops/sessions/sessions.ts",
@@ -84,7 +82,6 @@ beforeAll(() => {
       copyFileSync(join(FIXTURE_CONFIG, "..", f), join(project, f));
   mkdirSync(join(project, "loops"));
   copyLoops(project, { roots: SCRIPT_ROOTS, extra: SCRIPT_EXTRA });
-  cpSync(join(HERE, "prompts"), join(project, "loops/prompts"), { recursive: true });
   // The opener's line renders its prompt with loops/prompt.sh: a stub gives one.
   writeFileSync(join(project, "loops/prompt.sh"), `#!/usr/bin/env bash\necho "the $1 prompt"\n`);
   chmodSync(join(project, "loops/prompt.sh"), 0o755);

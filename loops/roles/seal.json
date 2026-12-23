@@ -18,6 +18,7 @@
     "kindOfName",
     "label",
     "nameOf",
+    "namesTopic",
     "personaFor",
     "personaNamed",
     "personaOfLabel",
@@ -33,6 +34,7 @@
     "sessionPersona",
     "shortLabel",
     "showPrefs",
+    "sliceOfPrompt",
     "topicOfName",
     "validateDocs"
   ],

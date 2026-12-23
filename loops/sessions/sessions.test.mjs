@@ -5,7 +5,6 @@
 // claude session the tests may be running under.
 import {
   chmodSync,
-  cpSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -500,7 +499,6 @@ beforeAll(() => {
       "inbox-settings.json",
     ],
   });
-  cpSync(join(HERE, "..", "prompts"), join(main, "loops", "prompts"), { recursive: true });
   // The standing cost sweep a backlog or inbox start leaves running: no case reads it.
   mkdirSync(join(main, "loops", "cost"), { recursive: true });
   writeFileSync(join(main, "loops", "cost", "cost.ts"), "export {};\n");

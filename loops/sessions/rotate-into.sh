@@ -205,7 +205,7 @@ wrapped=""
 alive() { local s; s=$(ps -o stat= -p "$1" 2>/dev/null) || return 1; [[ -n $s && $s != Z* ]]; }
 # A slice's successor starts on its predecessor's slot (RISA-3646): the slot is claimed for the
 # slice's worktree while the old session still holds it (dispatch/slice-budget.ts --claim, the
-# queue folder prompts/slice.sh reads), so the --continue prompt finds the claim in force and
+# queue folder build/slot-wait.ts reads), so the --continue prompt finds the claim in force and
 # waits for none; the successor's start spends it. A claim not taken says so: the prompt waits.
 # Taken before the waiter's check below: the slot lock can hold it past rotate --self's own wait.
 slot_queue="" slot_path=""
@@ -393,7 +393,7 @@ fi
 # The model is the facts' (a by-hand Fable orchestrator stays on Fable); none, no --model and the
 # CLI's own default (a Claude model is one Codex can't run, RISA-4044).
 model_args() { [[ -z $model ]] || args+=(--model "$model"); }
-# A Codex session's prompt carries its Codex section (prompts/shared.sh reads RISA_AGENT_CLI).
+# A Codex session's prompt carries its Codex section (sessions/prompt-facts.ts reads RISA_AGENT_CLI).
 agent_env=()
 [[ -z $codex ]] || agent_env=(RISA_AGENT_CLI=codex)
 if [[ $kind == plan ]]; then

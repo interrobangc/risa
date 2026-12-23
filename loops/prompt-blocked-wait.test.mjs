@@ -1,11 +1,12 @@
 // The orchestrator's blocked-by-another-PRD wait is declared (RISA-2293): its bullet
-// (prompts/orchestrator.md) names a `job watch --for commit:` telling this topic's
+// (roles/words/orchestrator.md) names a `job watch --for commit:` telling this topic's
 // orchestrator, never a hand-written wait. Rendered on a throwaway sample repo.
 import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { makeRepo } from "./sample-project/repo.mjs";
+import { copyBacklog } from "./test-support/test-backlog-files.mjs";
 import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
 import { childEnv } from "./test-support/test-env.mjs";
 
@@ -17,6 +18,8 @@ const PLAN = "# Plan: sample\n\n## Slice 1: One\n\nStack: no · Reads: none · T
 makeRepo(main, {
   files: { "work/plans/sample-plan.md": PLAN, "work/plans/sample-prd.md": "# PRD: sample\n" },
 });
+// The topic's row is read by backlog/, beside loops/ as in an install.
+copyBacklog(main);
 
 describe("the orchestrator's blocked-by-another-PRD bullet", () => {
   it("declares its wait on the commit, telling this topic's orchestrator", () => {

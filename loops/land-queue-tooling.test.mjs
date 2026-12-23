@@ -214,7 +214,7 @@ describe("landing/land.sh's tooling gate at tier none", () => {
   });
 
   it("a landing of a prompt's words alone runs them: Markdown that tests read (RISA-2659)", () => {
-    const tip = prdBranch({ "loops/prompts/throwaway.md": "Clean up {{branch}}.\n" });
+    const tip = prdBranch({ "loops/roles/words/throwaway.md": "Clean up {{branch}}.\n" });
     const r = land({ TOOLING_RC: "3" });
     expect(r.status, out(r)).toBe(5);
     expect(ran()).toEqual([`${tip} ${join(repo, ".loops", "throwaway-x")}`]);

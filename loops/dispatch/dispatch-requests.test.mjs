@@ -2,7 +2,6 @@
 // throwaway repo, each request's line launched in the background as the tick runs it.
 import {
   copyFileSync,
-  cpSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -19,7 +18,6 @@ import { loadConfig } from "../config/config.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { launchBin, sessionLine, sh } from "../dispatch.mjs";
 import {
-  HERE,
   root,
   main,
   loops,
@@ -143,7 +141,6 @@ describe("the session-request tick", () => {
         "inbox-settings.json",
       ],
     });
-    cpSync(join(HERE, "..", "prompts"), scripts("prompts"), { recursive: true });
   });
   afterAll(() => writeFileSync(scripts("sessions/session.sh"), stub));
 

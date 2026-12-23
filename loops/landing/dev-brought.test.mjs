@@ -131,7 +131,7 @@ describe("devBrought", () => {
   });
 
   // RISA-3555: a prompt's words are the code its script was.
-  it.each(["loops/prompts/tidy.sh", "loops/prompts/tidy.md"])("needs a sync for %s on both sides", (file) => {
+  it.each(["loops/prompt.sh", "loops/roles/words/tidy.md"])("needs a sync for %s on both sides", (file) => {
     on("branch");
     commit(file);
     on("dev");

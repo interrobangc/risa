@@ -1,12 +1,10 @@
 // The slice brief (what a slice prompt embeds of its plan and PRD), through
-// its exports and its command line. The commit ids: slice-brief-commit.test.mjs; the slice
-// prompt's rendering: slice-brief-prompt.test.mjs; the whole prompt: ../prompt.test.mjs.
-import { spawnSync } from "node:child_process";
-import { rmSync, symlinkSync } from "node:fs";
-import { join } from "node:path";
+// its exports. The commit ids: slice-brief-commit.test.mjs; the slice
+// prompt's rendering: slice-prompt.test.mjs.
 import { describe, expect, it } from "vitest";
 import { backlogIds } from "../config/config.ts";
 import {
+  briefAndTail,
   CARD_RULE,
   citations,
   citedParts,
@@ -15,8 +13,6 @@ import {
   sliceSection,
   squeezeTables,
 } from "./slice-brief.ts";
-import { tempDir } from "../test-support/test-temp.mjs";
-import { CLI } from "./slice-brief-fixture.ts";
 
 const plan = `# Plan: P
 
@@ -216,7 +212,7 @@ describe("the card in a builder's brief (card-gate)", () => {
   });
 });
 
-describe("sliceBrief and the command line", () => {
+describe("sliceBrief", () => {
   it("labels each block and ends with an end line", () => {
     const out = sliceBrief({ planText: plan, prdText: "", n: 1, topic: "P" });
     expect(out).toMatch(/^----- plans\/P-plan\.md: Wave 1, its intro\nWave one's intro\.\n\n/);
@@ -224,31 +220,14 @@ describe("sliceBrief and the command line", () => {
     expect(out.endsWith("----- end\n")).toBe(true);
   });
 
-  it("prints the brief, or exits 1 for a missing slice", () => {
-    const ok = spawnSync("node", [CLI, "2", "P"], { input: plan, encoding: "utf8" });
-    expect(ok.status).toBe(0);
-    expect(ok.stdout).toContain("Slice two's text.");
-    const missing = spawnSync("node", [CLI, "9", "P"], { input: plan, encoding: "utf8" });
-    expect(missing.status).toBe(1);
-    expect(missing.stdout).toBe("");
-    expect(spawnSync("node", [CLI, "x"], { input: "", encoding: "utf8" }).status).toBe(2);
+  it("comes with the commit subjects' end, none for a slice the plan lacks", () => {
+    const of = (/** @type {number} */ n) =>
+      briefAndTail({ planText: plan, prdText: "", n, topic: "P" }, { json: "[]" }, backlogIds());
+    expect(of(2).brief).toContain("Slice two's text.");
+    expect(of(9)).toEqual({ brief: null, commitTail: expect.stringMatching(/ask your orchestrator/) });
   });
 
   it("squeezes only table rows", () => {
     expect(squeezeTables("a  b\n|  a   |  ------ |")).toBe("a  b\n| a | --- |");
-  });
-});
-
-describe("the command run through a symlink", () => {
-  it("prints its usage instead of exiting silently", () => {
-    const dir = tempDir("slice-brief-");
-    try {
-      const link = join(dir, "slice-brief.mjs");
-      symlinkSync(CLI, link);
-      const r = spawnSync(process.execPath, [link], { encoding: "utf8" });
-      expect(r.stdout + r.stderr).toMatch(/usage/i);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
   });
 });

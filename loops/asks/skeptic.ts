@@ -41,9 +41,6 @@
 //   brief plan … --earlier <file>                          pass 2: pass 1's redesign and its answer
 //   brief … --parts                                        the brief's parts as JSON (briefParts: each
 //                                                          part's name and what it chose, no text)
-//   checklist plan [--builder]                             the plan skeptic's checklist (the brief's
-//                                                          What to look for), for the planner's prompt;
-//                                                          --builder: a builder topic's, whose plan has parts
 //   run --brief <file> [--out <file>]                      run the brief as the skeptic role's
 //                                                          one-shot (skeptic-run.ts) and print
 //                                                          its answer
@@ -90,7 +87,7 @@ import {
   readRules,
   recordVerdict,
 } from "./skeptics.ts";
-import { briefParts, codeParts, codeSlices, idsIn, joinParts, planChecklist } from "./skeptic-briefs.ts";
+import { briefParts, codeParts, codeSlices, idsIn, joinParts } from "./skeptic-briefs.ts";
 import { formatMove, moveSkeptics } from "./skeptic-move.ts";
 import { runSkeptic } from "./skeptic-run.ts";
 import type { ItemText } from "./skeptic-briefs.ts";
@@ -577,16 +574,6 @@ async function brief(argv: string[]) {
   );
 }
 
-/** The plan skeptic's checklist, as its brief has it: no evidence (RISA-1661). */
-function checklist(argv: string[]) {
-  const { opts, rest } = parse(argv, [], ["builder"]);
-  if (rest.length !== 1 || rest[0] !== "plan")
-    fail(`usage: ${toolCmd.prd} skeptic checklist plan [--builder]`);
-  const { config, root } = loadConfig();
-  readRules(root, config);
-  process.stdout.write(`${planChecklist(Boolean(opts.builder))}\n`);
-}
-
 /** The command on WORDS; a fault it knows is one line and exit 1. */
 export async function skepticCommand(words: string[]): Promise<void> {
   const [cmd, ...argv] = words;
@@ -597,7 +584,6 @@ export async function skepticCommand(words: string[]): Promise<void> {
     else if (cmd === "list") list(argv);
     else if (cmd === "move") move(argv);
     else if (cmd === "gate") gate(argv);
-    else if (cmd === "checklist") checklist(argv);
     else if (cmd === "goals") goals(argv);
     else list(words);
   } catch (e) {

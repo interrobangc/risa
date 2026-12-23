@@ -2,12 +2,13 @@
 // repo: a fault prints nothing and exits 1, for an opener passes "$(prompt.sh …)" as an argument,
 // where the shell drops the exit code and an empty prompt opens a session with no orders
 // (RISA-3557); and a text that can't be written whole is never an exit 0 (RISA-3563).
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { makeRepo } from "../sample-project/repo.mjs";
+import { makeRepo, sampleData } from "../sample-project/repo.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 /** @type {string} */ let root;
@@ -76,7 +77,19 @@ describe("a fault", () => {
 
   it("refuses what a kind doesn't take, with no prompt and no sections", () => {
     const sections = join(root, "refused");
-    for (const args of ["tender extra", "coordinator extra", "inbox T", "backlog --bogus", "hotfix"]) {
+    for (const args of [
+      "tender extra",
+      "coordinator extra",
+      "inbox T",
+      "backlog --bogus",
+      "hotfix",
+      "orchestrator",
+      "orchestrator T --bogus",
+      "plan T nope",
+      "slice T one",
+      "bogus T",
+      "",
+    ]) {
       const r = run(args, { extra: { RISA_PROMPT_SECTIONS: sections } });
       expect(r, args).toMatchObject({ code: 1, out: "" });
       expect(r.err, args).not.toBe("");
@@ -124,12 +137,62 @@ describe("the backlog's reads of the fleet", () => {
     expect(said).toMatchObject({ code: 0, err: "" });
     expect(said.sections).toContain("fleet");
     expect(said.out).toContain("- **The fleet:** prompt-lines --main ");
+    // A crash: Node prints the source line, the error, its stack and its own version (RISA-4886).
     const failed = withFleet(
-      'console.error("the hub is down"); console.log("half"); process.exit(3);',
+      'console.log("half");\nthrow new TypeError("the store is broken");\n',
       "fleet-off",
     );
-    expect(failed).toMatchObject({ code: 0, err: "prompt: the fleet can't be read: the hub is down\n" });
+    expect(failed).toMatchObject({
+      code: 0,
+      err: "prompt: the fleet can't be read: TypeError: the store is broken\n",
+    });
+    const refused = withFleet('console.error("the hub is down"); process.exit(3);', "fleet-refused");
+    expect(refused.err).toBe("prompt: the fleet can't be read: the hub is down\n");
     expect(failed.sections).not.toContain("fleet");
     expect(failed.out).not.toContain("half");
+  });
+});
+
+// Openers name the file (`"$(loops/prompt.sh …)"`), from the project's own checkout or from the package a
+// project installs, where Node strips no types of its own.
+describe("an opener running prompt.sh by its path", () => {
+  const PLAN = "# Plan: T\n\n## Slice 1: A\n\nStack: no · Reads: none · Tests: unit\n";
+  const opened = (/** @type {string} */ prompt, /** @type {string} */ kind) => {
+    const r = runGroup("bash", ["-c", `set -- "$("${prompt}" ${kind})"; printf %s "$1"`], {
+      cwd: main,
+      encoding: "utf8",
+      env: env(),
+    });
+    expect(String(r.stderr)).toBe("");
+    return String(r.stdout);
+  };
+
+  it("has each kind of prompt, the same from a checkout and from under node_modules", () => {
+    mkdirSync(join(main, "work/plans"), { recursive: true });
+    writeFileSync(join(main, "work/plans/T-plan.md"), PLAN);
+    const data = sampleData();
+    for (const f of ["handbook/taste.md", "handbook/roles/planner.md", "work/plans/fixes-rules.md"]) {
+      mkdirSync(join(main, f, ".."), { recursive: true });
+      writeFileSync(join(main, f), data[f]);
+    }
+    writeFileSync(join(main, "work/backlog.md"), "# Backlog\n\n## PRDs\n\n## Items\n");
+    copyBacklog(main);
+    const installed = join(main, "node_modules/risa");
+    copyBacklog(installed);
+    copyLoops(installed, {
+      roots: ["loops/commands/prompt-front.ts"],
+      extra: ["prompt.sh", "docs/planner.md", "docs/slice-rules.md"],
+    });
+    writeFileSync(join(installed, "package.json"), '{ "name": "risa", "type": "module" }\n');
+    for (const [kind, opens] of [
+      ["orchestrator T --auto", 'You are the PRD orchestrator for "T"'],
+      ["plan T", "T"],
+      ["slice T 1", 'You are the agent for slice 1 of the "T" PRD'],
+      ["tidy", ""],
+    ]) {
+      const own = opened("loops/prompt.sh", kind);
+      expect(own, kind).toContain(opens);
+      expect(opened("node_modules/risa/loops/prompt.sh", kind).replaceAll(installed, main), kind).toBe(own);
+    }
   });
 });

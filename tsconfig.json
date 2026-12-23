@@ -37,6 +37,7 @@
   "strictContexts": [
     "asks",
     "backlog",
+    "build",
     "checks",
     "commands",
     "config",
@@ -46,7 +47,6 @@
     "jobs",
     "landing",
     "planning",
-    "prompts",
     "providers",
     "queueing",
     "roles",

@@ -8,7 +8,6 @@ import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
-  cpSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -30,7 +29,6 @@ const SETTINGS = expect.stringMatching(/^\{.*"disableClaudeAiConnectors":true.*\
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
-const HERE = new URL(".", import.meta.url).pathname;
 // What session.sh runs that no import reaches: shell scripts and JSON, then the modules
 // it names (copyLoops adds what they import).
 const ROOTS = [
@@ -87,7 +85,6 @@ beforeAll(() => {
   );
   mkdirSync(join(project, "loops"));
   copyLoops(project, { roots: ROOTS, extra: EXTRA });
-  cpSync(join(HERE, "prompts"), join(project, "loops/prompts"), { recursive: true });
   // The opener's line renders its prompt with loops/prompt.sh: a stub gives one.
   writeFileSync(join(project, "loops/prompt.sh"), `#!/usr/bin/env bash\necho "the $1 prompt"\n`);
   chmodSync(join(project, "loops/prompt.sh"), 0o755);
