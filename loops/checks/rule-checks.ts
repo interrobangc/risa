@@ -94,7 +94,6 @@ export const RISA_EXCEPTIONS: readonly string[] = [
   "loops/pr-codex-ask.test.mjs",
   "loops/pr-queue.test.mjs",
   "loops/prompt-blocked-wait.test.mjs",
-  "loops/prompt-store.test.mjs",
   "loops/prompt-watches.test.mjs",
   "loops/rotate-self-planner.test.mjs",
   "loops/rotate-self-sessions.test.mjs",

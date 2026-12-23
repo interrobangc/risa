@@ -6,7 +6,6 @@ import { execFileSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
-  cpSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -32,7 +31,6 @@ import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
-const HERE = new URL(".", import.meta.url).pathname;
 // The tool's loops/: the job command and what the background start runs (session.sh, end-session.sh, host.ts, session-names.ts), with the
 // scripts and settings they read.
 const SCRIPTS = {
@@ -265,11 +263,9 @@ describe.concurrent("risa job agent", () => {
     mkdirSync(join(tool, "loops"));
     copyLoops(tool, SCRIPTS);
     copyBacklog(tool, PICKUP_BACKLOG);
-    cpSync(join(HERE, "..", "prompts"), join(tool, "loops/prompts"), { recursive: true });
     // The fake tool: the same loops/, its session.sh the case's FAKE_OPENER script (given --session <name>).
     copyLoops(fakeTool, SCRIPTS);
     copyBacklog(fakeTool, PICKUP_BACKLOG);
-    cpSync(join(HERE, "..", "prompts"), join(fakeTool, "loops/prompts"), { recursive: true });
     writeFileSync(
       join(fakeTool, "loops/sessions/session.sh"),
       'exec bash "$FAKE_OPENER" --session "$1" "$@"\n',

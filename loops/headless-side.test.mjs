@@ -6,7 +6,6 @@ import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
-  cpSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -128,7 +127,6 @@ describe("session.sh side-<id> --headless", () => {
     }
     mkdirSync(join(tool, "loops"));
     copyLoops(tool, LOOPS_COPY);
-    cpSync(join(HERE, "prompts"), join(tool, "loops/prompts"), { recursive: true });
     mkdirSync(state);
     mkdirSync(folder);
     const stub = join(root, "claude-stub");

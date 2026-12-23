@@ -19,7 +19,7 @@
 //           enabled-warn <why>                 the machine config can't be read for it
 import { readFileSync } from "node:fs";
 import { isMain } from "../shared/is-main.mjs";
-import { formatFields, sliceFields } from "../prompts/slice-fields.ts";
+import { formatFields, sliceFields } from "../build/slice-fields.ts";
 import { describe } from "../roles/door.ts";
 import { redoModel } from "./slice-redo.ts";
 import { agentFor, headlessHere } from "./agent-cli.ts";

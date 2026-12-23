@@ -54,8 +54,8 @@
 // "loops/landing/pin.ts"); a computed root (a constant, copyLoops' default ones) counts as none.
 //
 // Prompt files (RISA-3617): prompt tests render prompts through the shell, which no import
-// reaches, so a changed file under loops/prompts/ (a .sh or .md) counts as imported by each
-// prompt test (*prompt*.test.mjs, loops/prompts/*.test.mjs) naming it: its file name in the
+// reaches, so a changed file under loops/roles/words/ counts as imported by each
+// prompt test (*prompt*.test.mjs) naming it: its file name in the
 // test's text (coordinator.md), or the prompt kind it renders as a string ("coordinator").
 // They are bounded as any file's importers. A slice changing shared.sh had its script tests
 // capped and never ran coordinator-prompt.test.mjs for its coordinator.md change.
@@ -103,10 +103,10 @@ const COPY_CALL = /\b(copyBacklog|copyLoops)\s*\(/g;
 /** A string literal naming a repo path to a module: "loops/landing/pin.ts". */
 const MODULE_LITERAL = /["'`]((?:[\w.@-]+\/)+[\w.@-]+\.[cm]?[jt]sx?)["'`]/g;
 
-/** A prompt file: a .sh or .md right under loops/prompts/ or loops/roles/words/, its kind the name. */
-const PROMPT_FILE = /^loops\/(?:prompts|roles\/words)\/([\w-]+)\.(?:sh|md)$/;
-/** A prompt test: one named for prompts, or one beside them. */
-const PROMPT_TEST = /(^|\/)[^/]*prompt[^/]*\.test\.mjs$|^loops\/prompts\/[^/]+\.test\.mjs$/;
+/** A prompt file: its words, right under loops/roles/words/, its kind the name. */
+const PROMPT_FILE = /^loops\/roles\/words\/([\w-]+)\.md$/;
+/** A prompt test: one named for prompts. */
+const PROMPT_TEST = /(^|\/)[^/]*prompt[^/]*\.test\.mjs$/;
 
 /**
  * Whether TEST is a prompt test naming the prompt file FILE (RISA-3617): its file name as a

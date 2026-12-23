@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // A topic's sides: the configured projects (subprojects) whose code its slices
 // change. A slice names one with an optional `Repo: <project name>` field
-// (loops/prompts/slice-fields.ts); left out, the slice is the topic's own repo's (its home).
+// (loops/build/slice-fields.ts); left out, the slice is the topic's own repo's (its home).
 // This module is the only code that reads `Repo` fields, finds a subproject on
 // this machine, names a side or reads a marker; the shell scripts (commands/new.sh,
-// prompts/slice.sh, land.sh, commands/rm.sh) and cross-gate.ts call its CLI.
+// build/slice-prompt.ts, land.sh, commands/rm.sh) and cross-gate.ts call its CLI.
 //
 // A subproject is a repo the machine config (machine.ts) lists whose project
 // config's `name` is the slice's `Repo`, with its work switch on; otherwise the
@@ -45,7 +45,7 @@ import {
   workOffLine,
   workSwitch,
 } from "../config/machine.ts";
-import { sliceFields, sliceSections } from "../prompts/slice-fields.ts";
+import { sliceFields, sliceSections } from "../build/slice-fields.ts";
 
 /** The folder of a repo's worktrees, and the markers' folder in it. */
 const LOOPS = ".loops";

@@ -1,13 +1,15 @@
 // The backlog ids a slice's commit subjects end with, as ./slice-brief.ts reads them from the plan
 // and the backlog. The brief itself: slice-brief.test.mjs.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { backlogIds } from "../config/config.ts";
-import { commitItems, commitTail, notedItems, topicItems, sliceItems } from "./slice-brief.ts";
-import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { runGroup, tempDir } from "../test-support/test-temp.mjs";
-import { CLI } from "./slice-brief-fixture.ts";
+import { briefAndTail, commitItems, commitTail, notedItems, topicItems, sliceItems } from "./slice-brief.ts";
+
+/** How slice N's commit subjects end by PLANTEXT and ITEMS, under this project's ids. */
+const commitEnd = (planText, n, items, warn) =>
+  briefAndTail({ planText, prdText: "", n, topic: "P" }, items, backlogIds(), warn).commitTail;
+const NO_ID =
+  "# P\n\n## Slice 3: C\n\n**User stories:** US 3.\n\n## Slice 13: M\n\n**User stories:** US 4.\n";
+const tail = (n, json, planText = NO_ID) => commitEnd(planText, n, { json });
 
 describe("the slice's backlog ids for its commit subjects (RISA-2002)", () => {
   const ids = backlogIds({ backlog: { idPrefix: "RISA" } });
@@ -183,13 +185,6 @@ describe("the slice's backlog ids for its commit subjects (RISA-2002)", () => {
     // What `backlog list --prd <topic> --json --notes` prints for a fixture topic.
     const rows = (...items) =>
       JSON.stringify(items.map(([id, notes, status = "in-progress"]) => ({ id, status, notes })));
-    const noId =
-      "# P\n\n## Slice 3: C\n\n**User stories:** US 3.\n\n## Slice 13: M\n\n**User stories:** US 4.\n";
-    const tail = (n, json, planText = noId) =>
-      runGroup("node", [CLI, String(n), "P", "--commit", "--topic-items", json], {
-        input: planText,
-        encoding: "utf8",
-      });
 
     it("takes the item noted for the slice, never one noted for a slice sharing its digits", () => {
       const json = rows(
@@ -201,14 +196,12 @@ describe("the slice's backlog ids for its commit subjects (RISA-2002)", () => {
       expect(notedItems(json, 3)).toEqual(["RISA-41"]);
       expect(notedItems(json, 13)).toEqual(["RISA-40"]);
       expect(notedItems(json, 1)).toEqual([]);
-      const r = tail(3, json);
-      expect(r.status).toBe(0);
-      expect(r.stdout).toContain("(slice 3, RISA-41)");
-      expect(tail(13, json).stdout).toContain("(slice 13, RISA-40)");
+      expect(tail(3, json)).toContain("(slice 3, RISA-41)");
+      expect(tail(13, json)).toContain("(slice 13, RISA-40)");
     });
 
     it("takes the topic's one item; of several naming none, picks one itself by title, never asking (RISA-2090)", () => {
-      expect(tail(3, rows(["RISA-50", ""])).stdout).toContain("(slice 3, RISA-50)");
+      expect(tail(3, rows(["RISA-50", ""]))).toContain("(slice 3, RISA-50)");
       // direct-messaging-2's wave 1: two in-progress items, no id per slice.
       const titled = JSON.stringify([
         { id: "RISA-50", status: "in-progress", title: "the old git message path deleted", notes: "" },
@@ -229,19 +222,19 @@ describe("the slice's backlog ids for its commit subjects (RISA-2002)", () => {
         [8, "RISA-51"],
         [9, "RISA-50"], // no shared word: the first listed
       ]) {
-        const out = tail(n, titled, plan).stdout;
+        const out = tail(n, titled, plan);
         expect(ids(out), `slice ${n}`).toEqual([`(slice ${n}, ${want})`]);
         expect(out).not.toMatch(/ask your orchestrator/);
       }
       // No item open at all: still asks.
-      expect(tail(3, "[]").stdout).toMatch(/ask your orchestrator/);
+      expect(tail(3, "[]")).toMatch(/ask your orchestrator/);
     });
 
     it("takes a topic's one finished item when none is open, else asks (RISA-3447)", () => {
       const one = rows(["RISA-60", "", "landed"], ["RISA-61", "", "dropped"]);
-      expect(tail(3, one).stdout).toContain("(slice 3, RISA-60)");
+      expect(tail(3, one)).toContain("(slice 3, RISA-60)");
       const two = rows(["RISA-60", "", "landed"], ["RISA-62", "", "live"]);
-      const out = tail(3, two).stdout;
+      const out = tail(3, two);
       expect(out).toMatch(/ask your orchestrator/);
       expect(out).not.toMatch(/\(slice 3, RISA-/);
     });
@@ -249,73 +242,24 @@ describe("the slice's backlog ids for its commit subjects (RISA-2002)", () => {
     it("keeps an id the plan gives over a note naming another", () => {
       const id = `${backlogIds().prefix}60`;
       const given = `# P\n\n## Slice 3: C (${id})\n\nText.\n`;
-      expect(tail(3, rows(["RISA-41", "planned: slice 3"]), given).stdout).toContain(`(slice 3, ${id})`);
+      expect(tail(3, rows(["RISA-41", "planned: slice 3"]), given)).toContain(`(slice 3, ${id})`);
     });
 
     it("says in the brief when the backlog read failed, and guesses no id", () => {
-      const r = runGroup("node", [CLI, "3", "P", "--commit", "--topic-items-error", "hub down"], {
-        input: noId,
-        encoding: "utf8",
-      });
-      expect(r.status).toBe(0);
-      expect(r.stdout).toMatch(/couldn't be read \(hub down\): ask your orchestrator/);
-      expect(r.stdout).not.toMatch(/\(slice 3, RISA-/);
+      const said = commitEnd(NO_ID, 3, { failed: "hub down" });
+      expect(said).toMatch(/couldn't be read \(hub down\): ask your orchestrator/);
+      expect(said).not.toMatch(/\(slice 3, RISA-/);
     });
   });
 
-  it("prints the commit line's end from the command line", () => {
-    const id = `${backlogIds().prefix}12`;
-    const fixes = `# P\n\n## Slice 1: A\n\n**Build (${id}):** x.\n\n## Slice 2: B\n\nNo id.\n`;
-    const one = runGroup("node", [CLI, "1", "P", "--commit"], { input: fixes, encoding: "utf8" });
-    expect(one.status).toBe(0);
-    expect(one.stdout).toContain(`(slice 1, ${id})`);
-    const two = runGroup("node", [CLI, "2", "P", "--commit"], { input: fixes, encoding: "utf8" });
-    expect(two.stdout).toMatch(/ask your orchestrator/);
-  });
-
-  it("reads the ids with the config of the project whose plan it is, as slice.sh runs it (RISA-3202)", () => {
-    // Another project, prefix WIDGET: its config in its own checkout, given as
-    // slice.sh gives it (RISA_CONFIG, the found mark, its folder as the cwd).
-    const dir = tempDir("slice-brief-widget-");
-    const raw = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
-    raw.backlog = { ...raw.backlog, idPrefix: "WIDGET" };
-    delete raw.backlog.formerIdPrefix;
-    mkdirSync(join(dir, ".git"));
-    const config = join(dir, "risa.json");
-    writeFileSync(config, `${JSON.stringify(raw, null, 2)}\n`);
-    const status = (item) =>
-      `# P\n\n## Status\n\n| Slice | Wave | Item | Model |\n| --- | --- | --- | --- |\n| 4 | 2 | ${item} | opus |\n\n`;
-    const plans = {
-      heading: `${status("")}## Slice 4: Fix the widget (WIDGET-114)\n\nStack: no · Reads: none · Tests: unit\n\n**Build:** fix it.\n`,
-      status: `${status("WIDGET-114")}## Slice 4: Fix the widget\n\nStack: no · Reads: none · Tests: unit\n\n**Build:** fix it.\n`,
-    };
-    for (const env of [
-      { ...process.env, RISA_CONFIG: config, RISA_CONFIG_FOUND: config },
-      { ...process.env, RISA_CONFIG: config, RISA_CONFIG_FOUND: "" },
-    ])
-      for (const [where, planText] of Object.entries(plans)) {
-        const r = runGroup("node", [CLI, "4", "P", "--commit", "--topic-items", "[]"], {
-          input: planText,
-          encoding: "utf8",
-          cwd: dir,
-          env,
-        });
-        expect(r.status, where).toBe(0);
-        expect(r.stdout, where).toContain("(slice 4, WIDGET-114)");
-      }
-  });
-
-  it("says on stderr why unparsable topic items give none, and still prints (RISA-2776)", () => {
-    const fixes = `# P\n\n## Slice 2: B\n\nNo id.\n`;
-    const r = runGroup("node", [CLI, "2", "P", "--commit", "--topic-items", "{not json"], {
-      input: fixes,
-      encoding: "utf8",
-    });
-    expect(r.status).toBe(0);
-    expect(r.stdout).toMatch(/ask your orchestrator/);
-    expect(r.stderr.trim().split("\n")).toHaveLength(1);
-    expect(r.stderr).toMatch(/no backlog items.*doesn't parse: .*JSON/);
+  it("says why unparsable topic items give none, to its caller and in the prompt (RISA-2776)", () => {
     const warned = [];
+    const said = commitEnd("# P\n\n## Slice 2: B\n\nNo id.\n", 2, { json: "{not json" }, (w) =>
+      warned.push(w),
+    );
+    expect(said).toMatch(/ask your orchestrator/);
+    expect(warned).toEqual([expect.stringMatching(/no backlog items.*doesn't parse: .*JSON/)]);
+    warned.length = 0;
     expect(topicItems('{"id":1}', (c) => warned.push(c))).toEqual([]);
     expect(topicItems("", (c) => warned.push(c))).toEqual([]);
     expect(warned).toEqual(["its JSON isn't a list"]);

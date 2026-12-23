@@ -210,7 +210,7 @@ missing Blocked by are `check-plan --plan`'s, which the planner runs clean befor
 {{/fragment}}
 
 The plan skeptic's checklist (`planChecklist`): the plan brief carries it, and the planner's
-prompt the same text before it writes (`asks/skeptic.ts checklist plan`).
+prompt the same text before it writes (`build/topic-prompt.ts`).
 
 {{fragment plan-checklist}}
 What to look for:

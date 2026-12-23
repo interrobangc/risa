@@ -378,7 +378,7 @@ describe.concurrent("the tooling step after the slice's own check (RISA-1015)", 
     const { own, git, hook } = slices(context);
     git("checkout", "-q", "-B", "part/t/3");
     const base = git("rev-parse", "HEAD").stdout.trim();
-    const file = "loops/prompts/throwaway.md";
+    const file = "loops/roles/words/throwaway.md";
     mkdirSync(dirname(join(own, file)), { recursive: true });
     writeFileSync(join(own, file), "Clean up.\n");
     git("add", file);

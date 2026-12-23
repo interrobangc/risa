@@ -7,7 +7,6 @@ import { SKILLS } from "./docs.ts";
 import { LAST_HEADINGS, lastHeading } from "../checks/docs-headings.ts";
 
 const docs = new URL("../docs/", import.meta.url);
-const prompts = new URL("../prompts/", import.meta.url);
 const words = new URL("./words/", import.meta.url);
 
 it("pins every generic doc", () => {
@@ -45,18 +44,17 @@ const refsIn = (/** @type {URL} */ dir) =>
 const refs = [
   ...refsIn(docs).map((r) => ({ ...r, from: `loops/docs/${r.from}` })),
   ...refsIn(new URL("../../docs/", import.meta.url)).map((r) => ({ ...r, from: `docs/${r.from}` })),
-  ...refsIn(prompts).map((r) => ({ ...r, from: `loops/prompts/${r.from}` })),
   ...refsIn(words).map((r) => ({ ...r, from: `loops/roles/words/${r.from}` })),
 ];
 
 it("finds section references in the generic docs and the prompts", () => {
-  for (const prefix of ["loops/docs/", "loops/prompts/", "loops/roles/words/"])
+  for (const prefix of ["loops/docs/", "loops/roles/words/"])
     expect(refs.filter((r) => r.from.startsWith(prefix)).length, prefix).toBeGreaterThan(0);
 });
 
 // Sections only a project's additions have, not the generic doc: each must exist in
 // Risa's own additions for that role (docs/<role>.md). A prompt may name one only
-// behind fix_topics_section's additions test or in a tool.self branch, where it exists.
+// behind compose.ts's fixTopics or in a tool.self branch, where it exists.
 const ADDITIONS_ONLY = ["backlog Fix topics"];
 
 it.each(refs)("$from: $role doc's $section section exists", ({ role, section }) => {
@@ -79,10 +77,10 @@ it.each(refs)("$from: $role doc's $section section exists", ({ role, section }) 
 const HANDBOOK = { orchestrator: "orchestrator", plan: "planner", slice: "loop" };
 const promptOf = (/** @type {string} */ file) => file.replace(/\.md$/, "");
 const cites = Object.entries(HANDBOOK).flatMap(([prompt, role]) =>
-  readdirSync(prompts)
+  readdirSync(words)
     .filter((f) => f.endsWith(".md") && promptOf(f) === prompt)
     .flatMap((file) =>
-      [...readFileSync(new URL(file, prompts), "utf8").matchAll(/\b(?:the|your) handbook's _([^_]+)_/g)].map(
+      [...readFileSync(new URL(file, words), "utf8").matchAll(/\b(?:the|your) handbook's _([^_]+)_/g)].map(
         (m) => ({ file, role, section: m[1] }),
       ),
     ),
@@ -94,7 +92,7 @@ it("finds handbook citations in each prompt", () => {
 });
 
 it.each(cites)(
-  "loops/prompts/$file: the handbook section $section exists in $role.md",
+  "loops/roles/words/$file: the handbook section $section exists in $role.md",
   ({ role, section }) => {
     const text = readFileSync(new URL(`${role}.md`, docs), "utf8");
     expect(sectionOf(text, section), `loops/docs/${role}.md has no "${section}" section`).toBeDefined();
@@ -141,12 +139,6 @@ const wholeIn = (
 const wholes = [
   ...wholeIn(docs, "loops/docs/", () => true),
   ...wholeIn(new URL("../../docs/", import.meta.url), "docs/", (f) => generic.has(f)),
-  ...wholeIn(
-    prompts,
-    "loops/prompts/",
-    () => true,
-    (name) => OWN_ROLE[/** @type {keyof typeof OWN_ROLE} */ (name)],
-  ),
   ...wholeIn(
     words,
     "loops/roles/words/",

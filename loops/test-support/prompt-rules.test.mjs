@@ -1,6 +1,6 @@
 // The trimmed role prompts (ddd-command-router-1-5, RISA-1955): the backlog, coordinator,
 // orchestrator and tender prompts, and since ddd-command-router-1-5-2 the slice, hotfix and plan
-// prompts (prompts/<role>.md), moved their flag lists and usage syntax to each command's `--help`.
+// prompts (roles/words/<role>.md), moved their flag lists and usage syntax to each command's `--help`.
 // Rendered (test-support/prompt-render.ts) on the sample project's config, in a temp dir: each prompt renders
 // and has one _Commands_ block ending with the `--help` line; its length goes to the log (RISA-2885).
 // No phrase of a prompt is pinned here (RISA-2879): its rules are its role doc's, and the briefs
@@ -78,7 +78,7 @@ describe.each(PROMPTS)("the %s prompt, trimmed", (kind) => {
   });
 });
 
-// How a slice waits on a long check, headless or a subagent, is slice-brief-prompt.test.mjs's (RISA-3695).
+// How a slice waits on a long check, headless or a subagent, is build/slice-prompt.test.mjs's (RISA-3695).
 
 // An item a fixes orchestrator leaves unsliced never stays triaged (RISA-2759): the rule keeps the
 // declared wait for one a watch would release and the exact dropped spelling (RISA-2856).

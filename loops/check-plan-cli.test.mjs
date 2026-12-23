@@ -91,9 +91,9 @@ describe("check-plan.mjs CLI, on the sample project", () => {
     const repo = tempDir("check-plan-guards-");
     try {
       for (const f of [
+        "loops/commands/prompt-front.test.mjs",
         "loops/mktemp-template.test.mjs",
         "loops/platform.test.mjs",
-        "loops/prompt.test.mjs",
       ]) {
         mkdirSync(dirname(join(repo, f)), { recursive: true });
         writeFileSync(join(repo, f), "// a guard\n");
@@ -106,10 +106,10 @@ describe("check-plan.mjs CLI, on the sample project", () => {
         "loops/mktemp-template.test.mjs loops/platform.test.mjs\n",
       );
       expect(guards(["bin/risa"])).toBe("loops/mktemp-template.test.mjs loops/platform.test.mjs\n");
-      // The whole-repo guards run on any non-empty diff (RISA-3592); a picked one (prompt.test) only for its reads.
+      // The whole-repo guards run on any non-empty diff (RISA-3592); a picked one (prompt-front) only for its reads.
       expect(guards(["README.md"])).toBe("loops/mktemp-template.test.mjs loops/platform.test.mjs\n");
       expect(guards(["loops/prompt.sh"])).toBe(
-        "loops/mktemp-template.test.mjs loops/platform.test.mjs loops/prompt.test.mjs\n",
+        "loops/commands/prompt-front.test.mjs loops/mktemp-template.test.mjs loops/platform.test.mjs\n",
       );
       expect(guards([])).toBe("\n");
     } finally {

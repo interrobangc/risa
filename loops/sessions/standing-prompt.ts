@@ -2,7 +2,6 @@
 // gathered, and the text asked of agent roles, which gathers nothing. A read that a prompt can do
 // without (the peers, the fleet, the memory notice, a hotfix's record) leaves out its line; one it
 // can't (a brief, the inbox store's projects) refuses.
-import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,7 +10,7 @@ import { sh } from "../dispatch/base.ts";
 import { peersOf } from "../fleet/peers.ts";
 import { GUIDE_TASKS, prompt } from "../roles/door.ts";
 import type { Prompt, PromptFacts } from "../roles/door.ts";
-import { commonFacts, gathering, personaFor, waitsFor } from "./prompt-facts.ts";
+import { PromptRefusal, commonFacts, gathering, outputOf, personaFor, waitsFor } from "./prompt-facts.ts";
 import type { Env, Gathering } from "./prompt-facts.ts";
 import { defaultDir, readRecord } from "./sessions.ts";
 
@@ -29,39 +28,9 @@ export const STANDING_KINDS = [
 ] as const;
 export type StandingKind = (typeof STANDING_KINDS)[number];
 
-/** Words the command refuses, or a fact a prompt can't do without: one line, and no prompt. */
-export class PromptRefusal extends Error {}
-
 /** This tool's install: the folder above loops/. A test that runs a copy of loops/ alone names the one it copied. */
 const toolDir = (env: Env) =>
   env.RISA_TOOL_DIR || fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
-
-/**
- * SCRIPT's output without its last newlines; null when it failed, which is said on stderr as WHAT.
- * SAYS: all the script says there is this command's too.
- */
-const outputOf = (
-  what: string,
-  script: string,
-  args: string[],
-  { env, cwd, says }: { env: Env; cwd?: string; says?: boolean },
-) =>
-  new Promise<string | null>((done) => {
-    const options = { env: env as NodeJS.ProcessEnv, cwd, maxBuffer: 64 * 1024 * 1024 };
-    execFile(
-      process.execPath,
-      [script, ...args],
-      options,
-      (error: Error | null, stdout: string, stderr: string) => {
-        if (says) process.stderr.write(stderr);
-        else if (error) {
-          const why = stderr.trim().split("\n").at(-1) || error.message.split("\n")[0];
-          console.error(`prompt: ${what} can't be read: ${why}`);
-        }
-        done(error ? null : stdout.replace(/\n+$/, ""));
-      },
-    );
-  });
 
 /** The brief at FILE, without its last newlines. */
 function briefAt(file: string | undefined): string {

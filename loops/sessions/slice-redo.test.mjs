@@ -7,7 +7,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
-  readdirSync,
+  rmSync,
   realpathSync,
   writeFileSync,
 } from "node:fs";
@@ -36,11 +36,6 @@ vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 const LAUNCHER = new URL("./slice-session.ts", import.meta.url).pathname;
 
 const TIP = "a".repeat(40);
-
-/** The prompt kinds' parts (loops/prompts/): the scripts prompt.sh sources and the words they print. */
-const PROMPTS = readdirSync(new URL("../prompts", import.meta.url))
-  .filter((f) => /\.(md|sh)$/.test(f))
-  .map((f) => `prompts/${f}`);
 
 /** A code review with blockers for topic t, recorded in DIR. */
 const recordBlockers = (/** @type {string} */ dir, /** @type {any[]} */ findings) =>
@@ -304,13 +299,14 @@ describe("slice-session.ts redo", () => {
   it("the slice prompt names a recorded code-blocker brief as its first read, and none without one", () => {
     // prompt.sh takes its repo from its own folder: the prompt's files go into this one.
     copyLoops(main, {
-      roots: ["loops/prompts/slice-brief.ts", "loops/landing/cross.ts", "loops/sessions/slice-redo.ts"],
-      extra: ["prompt.sh", "shared/lib.sh", "backlog-config.sh", ...PROMPTS],
+      roots: ["loops/build/slice-brief.ts", "loops/landing/cross.ts", "loops/sessions/slice-redo.ts"],
+      extra: ["prompt.sh", "shared/lib.sh", "backlog-config.sh"],
     });
     const machine = join(main, ".loops/machine.json");
     writeFileSync(machine, JSON.stringify({ repos: [], flavor: "none" }));
     const prompt = (/** @type {string} */ n, /** @type {NodeJS.ProcessEnv} */ over = {}) => {
-      const sections = join(main, `.loops/sections-${n}-${Object.keys(over).length}`);
+      const sections = join(main, ".loops/sections");
+      rmSync(sections, { force: true });
       const r = runGroup("bash", [join(main, "loops/prompt.sh"), "slice", "t", n], {
         cwd: main,
         env: { ...env, RISA_MACHINE_CONFIG: machine, RISA_PROMPT_SECTIONS: sections, ...over },
@@ -318,7 +314,7 @@ describe("slice-session.ts redo", () => {
       });
       expect(r.status, r.stderr).toBe(0);
       const chose = existsSync(sections) ? readFileSync(sections, "utf8").split("\n") : [];
-      return { out: r.stdout, chose };
+      return { out: r.stdout, err: r.stderr, chose };
     };
     const file = redoBriefPath(main, "t", 4, env);
     const four = prompt("4");
@@ -332,23 +328,19 @@ describe("slice-session.ts redo", () => {
     const led = prompt("4", { RISA_REDO_BRIEF_LED: "1" });
     expect(led.chose).not.toContain("redo-brief");
     expect(led.out).not.toContain(file);
-    // A failed read says so on stderr: the prompt still follows, naming no brief.
-    const cli = join(main, "loops/sessions/slice-redo.ts");
-    const saved = readFileSync(cli, "utf8");
-    writeFileSync(cli, "process.exit(2);\n");
+    // A rerun log that can't be read says so on stderr: the prompt still names the brief.
+    const log = join(file, "..", "redo.jsonl");
+    const saved = readFileSync(log, "utf8");
+    rmSync(log);
+    mkdirSync(log);
     try {
-      const sections = join(main, ".loops/sections-broken");
-      const r = runGroup("bash", [join(main, "loops/prompt.sh"), "slice", "t", "4"], {
-        cwd: main,
-        env: { ...env, RISA_MACHINE_CONFIG: machine, RISA_PROMPT_SECTIONS: sections },
-        encoding: "utf8",
-      });
-      expect(r.status, r.stderr).toBe(0);
-      expect(r.stderr).toContain("brief exited 2");
-      expect(r.stdout).not.toContain(file);
-      expect(readFileSync(sections, "utf8").split("\n")).not.toContain("redo-brief");
+      const broken = prompt("4", { RISA_REDO_BRIEF_LED: "" });
+      expect(broken.err).toContain("slice t-4: couldn't read whether its rerun is recorded");
+      expect(broken.chose).toContain("redo-brief");
+      expect(broken.chose).not.toContain("rerun");
     } finally {
-      writeFileSync(cli, saved);
+      rmSync(log, { recursive: true });
+      writeFileSync(log, saved);
     }
   });
 
@@ -406,8 +398,8 @@ describe("slice-session.ts redo", () => {
 
   it("a side slice's prompt reads its rerun, attempt and brief from the side under the side's topic (RISA-3448)", async () => {
     copyLoops(main, {
-      roots: ["loops/prompts/slice-brief.ts", "loops/landing/cross.ts", "loops/sessions/slice-redo.ts"],
-      extra: ["prompt.sh", "shared/lib.sh", "backlog-config.sh", ...PROMPTS],
+      roots: ["loops/build/slice-brief.ts", "loops/landing/cross.ts", "loops/sessions/slice-redo.ts"],
+      extra: ["prompt.sh", "shared/lib.sh", "backlog-config.sh"],
     });
     const side = join(main, "..", "side");
     git(main, "init", "-q", "-b", "dev", side);

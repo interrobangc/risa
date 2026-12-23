@@ -11,7 +11,6 @@ import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { testTempDir } from "./test-support/test-temp.mjs";
 
-const HERE = new URL(".", import.meta.url).pathname;
 const FIXTURE_DIR = join(FIXTURE_CONFIG, "..");
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
 
@@ -76,13 +75,12 @@ function project({ own, additions = ADDITIONS, env = {}, rows }) {
       "loops/sessions/builder-topic.ts",
       "loops/roles/role.ts",
       "loops/roles/doc.ts",
-      "loops/prompts/slice-fields.ts",
-      "loops/prompts/slice-brief.ts",
+      "loops/build/slice-fields.ts",
+      "loops/build/slice-brief.ts",
       "loops/landing/cross.ts",
     ],
-    extra: ["prompt.sh", "shared/lib.sh"],
+    extra: ["prompt.sh", "shared/lib.sh", "docs/planner.md", "docs/slice-rules.md"],
   });
-  cpSync(join(HERE, "prompts"), join(main, "loops/prompts"), { recursive: true });
   writeFileSync(join(main, "plans/T-plan.md"), PLAN);
   writeFileSync(join(main, "plans/T-prd.md"), "# PRD: T\n");
   if (rows)

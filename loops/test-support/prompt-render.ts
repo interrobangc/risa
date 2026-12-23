@@ -1,12 +1,10 @@
-// Every prompt kind and flag (prompt.sh, over roles/words/ and
-// prompts/), rendered on a project config into one text. A throwaway
+// Every prompt kind and flag (prompt.sh), rendered on a project config into one text. A throwaway
 // repo on the config (sample-project/repo.mjs's makeRepo), with the plans the cases read,
 // runs each case and the outputs are joined, each under its `===== <args> (exit n)`
 // line. A render is the prompt alone: stdout. What a case writes to stderr (a usage
-// error, a notice like slice.sh's on the throwaway repo's missing backlog/) is kept
+// error, a notice like the slice's on the throwaway repo's missing backlog/) is kept
 // apart, in renderSections' stderr (RISA-2934). The temp root, the test's pid and this tool's install (where the copied
-// scripts' store CLI runs from: RISA_TOOL_DIR, never the throwaway repo, which has
-// no backlog/) are written as `<root>`, `<pid>` and `<risa>`. The shells' HOME is
+// scripts' store CLI runs from: RISA_TOOL_DIR, not the throwaway repo) are written as `<root>`, `<pid>` and `<risa>`. The shells' HOME is
 // `<root>/home`, empty, never the caller's.
 //
 //   renderPrompts(config, { cases, env, compileCache, files })   the config's path → the rendered text:
@@ -36,6 +34,7 @@ import { fileURLToPath } from "node:url";
 import { loadConfig } from "../config/config.ts";
 import { makeRepo } from "../sample-project/repo.mjs";
 import { childEnv } from "./test-env.mjs";
+import { copyBacklog } from "./test-backlog-files.mjs";
 
 /** This tool's install: the folder above loops/. */
 const TOOL_DIR = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
@@ -192,6 +191,8 @@ function renderCases(
         ...files,
       },
     });
+    // The topic's row and items are read by backlog/, beside loops/ as in an install.
+    copyBacklog(main);
     // A worktree that exists without a stack wins over the plan's "Stack: yes".
     mkdirSync(join(main, ".loops/W-2"), { recursive: true });
     writeFileSync(join(main, ".loops/W-2/.env.loop"), "SLOT=\nBASE_BRANCH=prd/W\n");

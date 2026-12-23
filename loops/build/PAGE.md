@@ -13,8 +13,10 @@ A stub (RISA-4803): what this area is and what it must never know, written befor
 
 ## Receiving from agent roles
 
-Not here yet (RISA-4803).
+Arrived with RISA-4803. The door and its seal are this area's own round's; until then other code imports these files by name.
 
-- The facts for the planner's, the orchestrator's, the builder's and a slice's prompts, gathered from the plan, the row, the store and the worktree. `risa prompt` stays a word: a front runs it.
-- The claim and the wait for a slot when a slice is picked up again, asked of scheduling, before its prompt is asked for. _Mistake: composing the prompt claimed the slot and waited._
-- A slice's fields, read from its plan, and its brief.
+- `topic-prompt.ts` (rebuilt): the facts for the planner's, the orchestrator's and the builder's prompts, gathered from the row, the plan files, the store and the worktree. `risa prompt` stays a word: `loops/commands/prompt-front.ts` runs it.
+- `slice-prompt.ts` (rebuilt): the same for a slice's agent, in this project or a side one.
+- `slot-wait.ts` (rebuilt): the claim and the wait for a slot when a slice is picked up again, asked of scheduling once nothing refuses the slice and before its prompt is asked for. _Mistake: composing the prompt claimed the slot and waited._
+- `slice-fields.ts` (moved): a slice's fields, read from its plan.
+- `slice-brief.ts` (moved, its command gone): its brief, and how its commit subjects end, whose words are `words.md`.

@@ -29,6 +29,7 @@ import { flavorLine } from "./persona.ts";
 import type { Persona } from "./persona.ts";
 import { fragmentText, promptText, wordsAt } from "../shared/prompt-text.ts";
 import type { Source } from "../shared/prompt-text.ts";
+import { additionsSection, DocError } from "./docs.ts";
 
 /** A project's own entry for a role: a file merged into its doc, or printed in its place. */
 type RoleEntry = { additions?: string; replacement?: string };
@@ -75,8 +76,11 @@ export type CommonFacts = {
 /** Who the session is, for the line that ends a prompt the user talks to; null: none. */
 export type PersonaFacts = { persona: Persona | null; flavor: string };
 
-/** A prompt's text and the names of the sections it chose, in order. */
-export type Prompt = { text: string; sections: string[] };
+/**
+ * A prompt's text, the names of the sections it chose, in order, and what its caller should hear of:
+ * a project's file it went without.
+ */
+export type Prompt = { text: string; sections: string[]; notes: string[] };
 
 const SHARED = new URL("./words/shared.md", import.meta.url);
 
@@ -84,6 +88,7 @@ const SHARED = new URL("./words/shared.md", import.meta.url);
 export class Composer {
   readonly facts: CommonFacts;
   readonly chosen: string[] = [];
+  private readonly notes: string[] = [];
   private readonly shared: Source;
   private readonly values = new Map<string, string>();
   private readonly on = new Set<string>();
@@ -158,7 +163,7 @@ export class Composer {
       this.choose("flavor");
       text += `${line}\n`;
     }
-    return { text, sections: this.chosen };
+    return { text, sections: this.chosen, notes: this.notes };
   }
 
   private waitRow({ id, condition, note }: Wait): string {
@@ -178,6 +183,21 @@ export class Composer {
   prefsRead(): void {
     if (this.facts.prefsInStore) this.switch("prefs-store");
     else if (this.facts.paths.preferences) this.switch("prefs-doc");
+  }
+
+  /**
+   * The fix topics rule: a project whose backlog additions have a _Fix topics_ section has its own,
+   * which replace the generic list (RISA-1324).
+   */
+  fixTopics(): void {
+    try {
+      if (additionsSection("backlog", "Fix topics", this.facts.roleDocs) !== undefined)
+        this.choose("fix-topics-own");
+    } catch (e) {
+      if (!(e instanceof DocError)) throw e;
+      // A named file that is missing: the prompt keeps the generic list, and its caller hears why.
+      this.notes.push(`${e.message}: the prompt names the generic fix topics`);
+    }
   }
 
   /** The brief the session that asked for this ROLE session wrote, which its prompt opens with. */
