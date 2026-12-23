@@ -4,6 +4,24 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.37.0
+
+### Changes a project may need to act on
+
+- **Prompt scripts removed:** the topic roles' prompts are now composed in agent roles from facts gathered in build, and the scripts under `loops/prompts/` are gone; a project runs `risa prompt <kind>` or `loops/prompt.sh` instead (RISA-4803)
+- **Missing files and failed reads in prompts:** the guide now says when an additions file is missing, and a failed read names the error's own line; A project does nothing (RISA-4803)
+- **Planner checklist faults:** a planner now opens without its checklist on any fault in reading it, including an unreachable store; A project does nothing (RISA-4803)
+- **Bad `RISA_LOAD_POLL` values:** a bad value now reads as 15; A project does nothing (RISA-4803)
+
+### Other changes
+
+- **Questions asked of their owners:** the lander's marker, the slot queue and a fix topic are now asked of their owners, and agent roles tells whether a hand-written prompt names a topic's work (RISA-4803)
+- **Slice agents identified by prompt:** agent roles now tells a slice's agent from its prompt (RISA-4803)
+- **Skeptic modules:** a skeptic's modules now load for its own brief alone (RISA-4803)
+- **One form for an area's claim:** the backlog and the context map now read the same form (RISA-4799)
+- **Peer requests at startup:** the prompts and hooks that ask for peers no longer load the backlog as they start (RISA-4799)
+- **Backlog modules rebuilt:** items, topics and ranks are now pure modules that are handed the config and the area map, rank records moved to `backlog/ranks.ts`, and the rank overlay moved unchanged to `loops/scheduling/rank-overlay.ts` (RISA-4799)
+
 ## v0.36.5
 
 ### Other changes
