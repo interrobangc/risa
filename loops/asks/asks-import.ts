@@ -48,8 +48,8 @@ import {
   updateMarker,
   withAskLock,
   withSent,
-} from "./asks-store.ts";
-import { factsPaths } from "./asks.ts";
+} from "../attention/door.ts";
+import { factsPaths } from "../sessions/facts-paths.ts";
 import { otherRelease } from "../dispatch/autostart.ts";
 import { inboxStore, storeNameOf, toolCmd } from "../config/config.ts";
 import { homeOf } from "../fleet/door.ts";

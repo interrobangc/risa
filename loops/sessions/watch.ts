@@ -169,7 +169,7 @@ import {
 import { dirname, join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { restartLine } from "./headless.ts";
-import { awaitsAnswer, getAsk, listAsks, shorten } from "../asks/asks.ts";
+import { asksDirOf, awaitingAsks, awaitsAnswer, getAsk, shorten } from "../attention/door.ts";
 import { span } from "../shared/span.ts";
 import { readData, usualTime } from "../cost/metrics.ts";
 import { readRecords, recordLive, rotatingNow, passProbe } from "./sessions.ts";
@@ -1143,7 +1143,7 @@ export function reading({
   const sessionsDir = env.RISA_SESSIONS_DIR ?? "";
   const loops = dirname(sessionsDir);
   const watchDir = env.RISA_WATCH_DIR || join(loops, ".watch");
-  const asksDir = env.RISA_ASKS_DIR || join(loops, ".asks");
+  const asksDir = asksDirOf(dirname(loops), env);
   const live: Map<number, string> = new Map();
   const ownSlice = new RegExp(`^${escapeRe(topic)}-\\d+$`);
   const read = readRecords(sessionsDir);
@@ -1178,7 +1178,7 @@ export function reading({
   }
   let asks: any[] = [];
   try {
-    asks = listAsks(asksDir).filter((a) => a.topic === topic && awaitsAnswer(a));
+    asks = awaitingAsks(asksDir).filter((a) => a.topic === topic);
   } catch (e) {
     // No asks folder: none known.
     if ((e as NodeJS.ErrnoException).code !== "ENOENT")

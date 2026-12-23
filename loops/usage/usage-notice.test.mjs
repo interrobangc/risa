@@ -5,12 +5,10 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { createAsk, getAsk, listAsks } from "../attention/door.ts";
 import {
-  createAsk,
   fallbackPushes,
-  getAsk,
   handToDispatcher,
-  listAsks,
   markPushed,
   markRelayed,
   relayPlan,
@@ -21,6 +19,7 @@ import { machineProblems, noticeLinesOf } from "../config/machine.ts";
 import { accountReadings, noticeDue, noticeKey, noticeText, tellUsage } from "./usage-notice.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { tellUsageNotices } from "../dispatch/watchdog.ts";
+import { isLateCard } from "../planning/door.ts";
 
 const T = Date.parse("2026-11-20T10:00:00Z");
 const HOUR = 3_600_000;
@@ -194,22 +193,24 @@ describe("the pushed notice in the asks store", () => {
   it("the go-between pushes it; relayed, it is dismissed", () => {
     const dir = testTempDir("usage-notice-asks-");
     const a = file(dir);
-    const plan = relayPlan(listAsks(dir), {}, T + 60_000);
+    const plan = relayPlan(listAsks(dir, { owed: isLateCard }), {}, T + 60_000);
     expect(plan.questions.map((q) => [q.id, q.push])).toEqual([[a.id, true]]);
     expect(plan.questions[0].pushLine).toMatch(/^Now send a PushNotification: usage: Usage: galley/);
     expect(plan.reports).toEqual([]);
     const done = markRelayed(dir, a.id, { pushed: true, now: T + 120_000 });
     expect(done.doneAt).toBeTruthy();
     expect(done.pushedAt).toBeTruthy();
-    expect(listAsks(dir)).toEqual([]);
+    expect(listAsks(dir, { owed: isLateCard })).toEqual([]);
   });
 
   it("with no go-between the dispatcher takes it, pushes it once and dismisses it", () => {
     const dir = testTempDir("usage-notice-asks-");
     const a = file(dir);
-    expect(fallbackPushes(listAsks(dir), { sessions: [] }, T).map((x) => x.id)).toEqual([a.id]);
+    expect(fallbackPushes(listAsks(dir, { owed: isLateCard }), { sessions: [] }, T).map((x) => x.id)).toEqual(
+      [a.id],
+    );
     expect(handToDispatcher(dir, a.id).handed).toBe(true);
-    expect(toPush(listAsks(dir)).map((x) => x.id)).toEqual([a.id]);
+    expect(toPush(listAsks(dir, { owed: isLateCard })).map((x) => x.id)).toEqual([a.id]);
     markPushed(dir, a.id, T + 60_000);
     const after = getAsk(dir, a.id);
     expect(after.pushedAt).toBeTruthy();
@@ -287,7 +288,7 @@ describe("the watchdog's usage notice (tellUsageNotices)", () => {
     const { main, env, cache } = fixture(95);
     const { hub } = fakeHub();
     await tellUsageNotices(main, env, { machine, hub, dir: cache, now: T });
-    const [a] = listAsks(join(main, ".loops", ".asks"));
+    const [a] = listAsks(join(main, ".loops", ".asks"), { owed: isLateCard });
     expect(a).toMatchObject({
       kind: "report",
       notice: true,

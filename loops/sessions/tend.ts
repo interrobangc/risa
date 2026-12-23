@@ -87,13 +87,14 @@
 // question is answered or gone, or that the state marks answered or handed, gives nothing.
 import { renameSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { awaitsAnswer, factsPaths, fromHere, listAsks, tenderLive } from "../asks/asks.ts";
-import type { Ask } from "../asks/asks.ts";
+import { awaitsAnswer, fromHere, listAsks, asksProjectOf, onHub } from "../attention/door.ts";
+import { factsPaths } from "./facts-paths.ts";
+import { tenderLive } from "../asks/asks.ts";
+import type { Ask } from "../attention/door.ts";
 import { asksWaiter } from "../asks/asks-listen.ts";
-import { asksProjectOf, storeFor } from "../asks/asks-store.ts";
 import { otherRelease, otherReleaseLine } from "../dispatch/autostart.ts";
 import { loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
-import { coordinatorLive } from "./coordinator-live.ts";
+import { coordinatorLive, COORDINATOR } from "./coordinator-live.ts";
 import { STUCK_IDLE_OPTIONS, STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
 import {
   STALE_S,
@@ -106,7 +107,6 @@ import {
   tickAgeS,
 } from "../dispatch/dispatch-tick.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { COORDINATOR } from "./coordinator-live.ts";
 import { listMessagesHere, mayHold, ownMailbox } from "../messaging/door.ts";
 import { REPORT_MIN, leftToTender, reportMinOf, staleUndone, undoneMinOf } from "../asks/report-hold.ts";
 import { liveState, readRecords, passProbe } from "./sessions.ts";
@@ -117,6 +117,7 @@ import { asksBackoff, watchLoop } from "./tend-backoff.ts";
 import { TENDER, stampShown, tenderDone, tenderMail } from "./tend-mail.ts";
 import { type LiveRecord, WAIT_MIN, waitingItems, waitingSessions } from "./tend-waiting.ts";
 import type { Waiting } from "./tend-waiting.ts";
+import { isLateCard } from "../planning/door.ts";
 
 /** Whether a tender is live: asks.ts tenderLive, exported here for tend's readers. */
 export { tenderLive };
@@ -476,7 +477,9 @@ export async function gather(p: ReturnType<typeof tendPaths>, env = process.env,
   let asksError: unknown;
   try {
     // This machine's dispatcher's only (RISA-1798): another's stall question is its own tender's.
-    asks = listAsks(p.asks).filter((a) => a.session === STUCK_SESSION && fromHere(a, thisMachine(env)));
+    asks = listAsks(p.asks, { owed: isLateCard }).filter(
+      (a) => a.session === STUCK_SESSION && fromHere(a, thisMachine(env)),
+    );
   } catch (e) {
     // No asks folder is normal: no open questions.
     // Another error is the caller's to say: once a run, or once an outage (tend-backoff.ts).
@@ -636,7 +639,7 @@ async function main(argv: string[]) {
         wait: async (ms, backingOff) => {
           let hub = false;
           try {
-            hub = !backingOff && storeFor(p.asks).form === "hub";
+            hub = !backingOff && onHub(p.asks);
           } catch {
             // fallback: an unreadable config: poll as on files
           }

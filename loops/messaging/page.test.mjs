@@ -74,7 +74,7 @@ describe("messaging's page", () => {
       ["loops/sessions/sessions.ts", "sessions"],
       ["loops/fleet/home.ts", "fleet"],
       ["loops/landing/link-check.ts", "landing"],
-      ["loops/asks/asks-store.ts", "asks"],
+      ["loops/asks/asks.ts", "asks"],
       ["loops/store/hub-ops.ts", "store"],
     ])
       expect(importing("loops/messaging/hub-turns.ts", "messaging", to, context), to).toHaveLength(1);

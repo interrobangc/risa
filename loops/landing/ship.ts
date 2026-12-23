@@ -106,7 +106,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { linkSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { readBacklog } from "../../backlog/door.ts";
-import { createAsk, listAsks } from "../asks/asks.ts";
+import { createAsk, listAsks } from "../attention/door.ts";
 import { backlogIds, isVersion, loadConfigOrExit, storeNameOf, toolCmd } from "../config/config.ts";
 import { startHook } from "../config/hooks.ts";
 import { isMain } from "../shared/is-main.mjs";
@@ -511,7 +511,8 @@ export async function headlessPush(
     "probe" | "daemon"
   > = {},
 ): Promise<"go-between" | "dispatcher"> {
-  const { factsPaths, goBetweenLive } = await import("../asks/asks.ts");
+  const { goBetweenLive } = await import("../asks/asks.ts");
+  const { factsPaths } = await import("../sessions/facts-paths.ts");
   const { readRecords, recordLive } = await import("../sessions/sessions.ts");
   const now = Date.now();
   let sessions: { name: string; kind?: string; live: boolean }[] = [];

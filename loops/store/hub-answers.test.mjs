@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "./private-store-write.ts";
-import { createAsk, getAsk, listAsks } from "../asks/asks.ts";
+import { createAsk, getAsk, listAsks } from "../attention/door.ts";
 import { KEEP_MS, answersFileFor, answersStep, parseAnswers } from "../fleet/fleet-asks.ts";
 import { digestOf, digestText, statusFileFor } from "../fleet/fleet-digest.ts";
 import { fleetOf } from "../fleet/fleet.ts";
@@ -21,6 +21,7 @@ import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { toolChildEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { isLateCard } from "../planning/door.ts";
 
 const FLEET = fileURLToPath(new URL("../fleet/fleet.ts", import.meta.url));
 // Nothing listens on port 1.
@@ -175,7 +176,7 @@ function fixture(/** @type {string[] | null} */ kinds) {
     project,
     machine: "range",
     now: Date.now(),
-    facts: { rows: [], asks: listAsks(asksDir) },
+    facts: { rows: [], asks: listAsks(asksDir, { owed: isLateCard }) },
   });
   store.write(statusFileFor(project), () => digestText(digest), "digest", { log: () => {} });
   const main = join(root, `orchard-${n}`);

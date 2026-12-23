@@ -85,11 +85,11 @@ import { readBacklog } from "../../backlog/door.ts";
 import {
   type Ask,
   decidedForYou,
-  goBetweenLive,
   createAsk as createAskDefault,
   dismissAsk as dismissAskDefault,
   getAsk as getAskDefault,
-} from "../asks/asks.ts";
+} from "../attention/door.ts";
+import { goBetweenLive } from "../asks/asks.ts";
 import { backlogIds, loadConfig, storeNameOf } from "../config/config.ts";
 import { coordinatorLiveIn } from "../sessions/coordinator-live.ts";
 import { DISPATCH_SESSION } from "../dispatch/dispatch-pick.ts";

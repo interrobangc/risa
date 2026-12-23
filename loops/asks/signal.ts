@@ -17,7 +17,7 @@
 //
 // always exits 0. Pure: signalTag, signalKey, foldLabel, rescueDue.
 import { join } from "node:path";
-import { AskError } from "./asks.ts";
+import { AskError } from "../attention/door.ts";
 import { ConfigError, checkoutRoot } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { MachineConfigError, mainOf } from "../config/machine.ts";

@@ -4,7 +4,7 @@
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { answerAsk, createAsk, getAsk } from "../asks/asks.ts";
+import { answerAsk, createAsk, getAsk } from "../attention/door.ts";
 import { headroomAccount, laneAccountStep, usableTarget } from "../scheduling/account-choice.ts";
 import { noteLogin } from "../providers/door.ts";
 import { runStopFailure } from "../usage/door.ts";

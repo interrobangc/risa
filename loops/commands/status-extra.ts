@@ -69,7 +69,7 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { pauseText } from "../dispatch/dispatch-pause.ts";
 import { isStuck, pidAlive, staleLimitS, tickAgeS } from "../dispatch/dispatch-tick.ts";
-import { awaitsAnswer, decidedForYou, listAsks, shorten } from "../asks/asks.ts";
+import { awaitsAnswer, decidedForYou, listAsks, shorten } from "../attention/door.ts";
 import { age } from "../shared/age.ts";
 import { span } from "../shared/span.ts";
 import { contextDirOf, liveSizes, recordLimits, sizeNote, sizeRecord } from "../sessions/context.ts";
@@ -110,6 +110,7 @@ import {
 } from "./workers.ts";
 import { branchKinds, toolCmd } from "../config/config.ts";
 import { readName } from "../roles/door.ts";
+import { isLateCard } from "../planning/door.ts";
 
 /** A session record as readRecords names it. */
 type Recorded = { name: string; record: Record<string, any> };
@@ -345,7 +346,7 @@ export function sessionsPart(
  */
 export function asksPart(asksDir: string, { now = Date.now() }: { now?: number } = {}) {
   const out = [];
-  const asks = existsSync(asksDir) ? listAsks(asksDir) : [];
+  const asks = existsSync(asksDir) ? listAsks(asksDir, { owed: isLateCard }) : [];
   if (asks.length) {
     // Questions awaiting an answer, reports, and the questions decided for you, counted apart.
     const awaiting = asks.filter(awaitsAnswer);

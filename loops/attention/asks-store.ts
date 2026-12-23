@@ -1,5 +1,5 @@
 // The asks store's storage (fleet-state-3): the only code that reads or writes an ask's
-// storage. `asks.ts` keeps every rule and calls `storeFor(dir)` for each read and write.
+// storage. `asks.ts` and `ask-list.ts` keep every rule and call `storeFor(dir)` for each read and write.
 //
 // The files form: one JSON file per ask in the asks folder (`<dir>/<id>.json`), an archived
 // ask in `<dir>/archive/<id>.json` (one rename, so a reader sees it in one folder or the
@@ -52,12 +52,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { AskError } from "./ask-record.ts";
 import { DRAIN_CALL_MS, QueueFull, drain, find, hasUnfiled, newKey, put } from "./asks-queue.ts";
 import { CONFIG_NAME, configIn, loadConfig, storeNameOf } from "../config/config.ts";
 import { hubCall } from "../store/hub.ts";
 import { defaultHub, hereHub, hubEnv, thisMachine } from "../store/live-backend.ts";
-
-export class AskError extends Error {}
 
 const ID_FILE = /^a(\d+)\.json$/;
 
@@ -65,6 +64,9 @@ const ID_FILE = /^a(\d+)\.json$/;
 export const LOCK_WAIT_MS = 5000;
 /** The marker file that puts an asks folder on the hub. */
 export const ON_HUB = ".on-hub";
+/** MAIN's asks folder: RISA_ASKS_DIR, else `.loops/.asks`. */
+export const asksDirOf = (main: string, env: Record<string, string | undefined> = process.env): string =>
+  env.RISA_ASKS_DIR || join(main, ".loops", ".asks");
 /** The archive folder's name, inside the asks folder. */
 export const ARCHIVE = "archive";
 /** A lock this old is taken over even if its holder looks alive (a reused pid). */
@@ -216,7 +218,7 @@ export function takeLock(
     try {
       if (readFileSync(lock, "utf8") === token) unlinkSync(lock);
     } catch {
-      /* already gone */
+      // fallback: already gone
     }
   };
 }
@@ -318,6 +320,7 @@ export function readMarker(dir: string): any {
     const m = JSON.parse(text);
     return typeof m === "object" && m !== null && !Array.isArray(m) ? m : {};
   } catch {
+    // fallback: a marker written empty
     return {};
   }
 }
@@ -723,7 +726,7 @@ export function storeFor(
 
 /**
  * storeFor's list in this process: on the hub one async call, no Node started for it. For a
- * loop that lists again and again (sessions/wait-any.ts).
+ * loop that lists again and again.
  */
 export async function listStored(
   dir: string,

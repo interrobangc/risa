@@ -4,7 +4,8 @@ import { execFileSync } from "node:child_process";
 import { readdirSync, realpathSync, statSync } from "node:fs";
 import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { TENDER_LINE, doneTopicsOf, listAsks } from "../asks/asks.ts";
+import { TENDER_LINE, doneTopicsOf } from "../asks/asks.ts";
+import { listAsks } from "../attention/door.ts";
 import { sendNotices } from "../asks/backlog-notices.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import { selfEndMemory, standingMemory, waitedItems } from "./dispatch-pick.ts";
@@ -31,7 +32,7 @@ import { isHeadless } from "../sessions/headless.ts";
 import "../config/config-or-exit.ts";
 import { readBacklog, tickRead } from "../../backlog/door.ts";
 import { areasIn } from "../context-map.ts";
-import { storeTopics } from "../planning/door.ts";
+import { storeTopics, isLateCard } from "../planning/door.ts";
 import { cwdOf, processOf, processTable } from "../shared/processes.ts";
 import {
   liveState,
@@ -513,7 +514,7 @@ export function gather(
           rotatingAt: null,
         })),
       ] as PickSession[],
-      asks: asks ? listAsks(p.asks) : [],
+      asks: asks ? listAsks(p.asks, { owed: isLateCard }) : [],
       machine: thisMachine(env),
       reopens: state.reopens ?? {},
       planRestarts: state.planRestarts ?? {},

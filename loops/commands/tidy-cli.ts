@@ -98,6 +98,7 @@ import { pinIn } from "../config/project-pin.ts";
 import { jobToolOf, where } from "../dispatch/autostart.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { kindOfName, topicOfName } from "../roles/door.ts";
+import { asksDirOf } from "../attention/door.ts";
 
 const { describeRun, isTopicRun, outstandingRuns } = await ciOutstanding();
 const { quarantineLines } = await ciQuarantine();
@@ -1141,7 +1142,7 @@ export function collectTidyFacts({
   }
 
   // A moved asks folder's sent files; an unreadable folder or mark gives none.
-  const asksDir = env.RISA_ASKS_DIR || join(loops, ".asks");
+  const asksDir = asksDirOf(main, env);
   let sentAsks: { dir: string; go: string[]; kept: string[]; age: string } | undefined;
   try {
     const { at, go, kept } = clearableAsks(asksDir, { now });
@@ -1609,7 +1610,7 @@ function main() {
         stdio: ["ignore", "inherit", "inherit"],
         env: {
           ...process.env,
-          RISA_ASKS_DIR: process.env.RISA_ASKS_DIR || join(mainDir, ".loops/.asks"),
+          RISA_ASKS_DIR: asksDirOf(mainDir),
         },
       },
     );

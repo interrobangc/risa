@@ -4,6 +4,77 @@
 //
 // It and what it imports load with require() too, so with no top-level await, and quickly: the front
 // door loads it before every gated command. It never reaches the store's hub-ops.ts.
+export {
+  countdown,
+  clock,
+  shorten,
+  formatAsk,
+  formatAsks,
+  formatAsksShort,
+  formatArchived,
+  formatReview,
+  answeredLine,
+  decidedHow,
+  reviewGroup,
+} from "./ask-text.ts";
+export { isListed, listAsks, rankAsks, recordShown, lastShown, clearShown } from "./ask-list.ts";
+export type { AskFacts, SessionFact } from "./ask-list.ts";
+export {
+  AskError,
+  BLOCKS,
+  DEFAULT_WAIT_MIN,
+  DISPATCHER_SESSIONS,
+  NEVER_DEFAULT,
+  awaitsAnswer,
+  blocksOf,
+  decidedForYou,
+  fromHere,
+  holdsTopic,
+  inOneWait,
+  isDue,
+  markNeedsUser,
+  needsUser,
+  nowIso,
+  openNotice,
+  sameStandingReport,
+  toldAt,
+  validateAsk,
+} from "./ask-record.ts";
+export type { Ask, AskInput, AskSkeptic, Owed } from "./ask-record.ts";
+export {
+  answerAsk,
+  awaitingAsks,
+  changeAsk,
+  createAsk,
+  dismissAsk,
+  dismissAsks,
+  getAsk,
+  settleAsk,
+  settleDue,
+  standingReportIn,
+} from "./asks.ts";
+export { entries as queueEntries, hubOut } from "./asks-queue.ts";
+export {
+  MOVE_WAIT_MS,
+  RENUMBERED_MS,
+  askFileIds,
+  asksConfigOf,
+  asksDirOf,
+  asksProjectOf,
+  drainQueue,
+  highestNumber,
+  listStored,
+  onHub,
+  readAskFile,
+  readMarker,
+  storeFor,
+  takeAskLock,
+  takeMoveLock,
+  updateMarker,
+  withAskLock,
+  withSent,
+} from "./asks-store.ts";
+export { asksOps } from "./hub-asks.ts";
 export { gateText, statusText } from "./notice-gate.ts";
-export { MAX_TEXT, createNotice, listNotices, oneLine, withdrawNotice } from "./notices.ts";
+export { MAX_TEXT, createNotice, listNotices, noticesDirOf, oneLine, withdrawNotice } from "./notices.ts";
 export type { Notice } from "./notices.ts";

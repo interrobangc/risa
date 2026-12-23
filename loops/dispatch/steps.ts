@@ -4,7 +4,8 @@
 import { spawn } from "node:child_process";
 import { appendFileSync, closeSync, existsSync, openSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { dismissAsk, getAsk, listAsks, markPushed, pushText, toldAt, toPush } from "../asks/asks.ts";
+import { dismissAsk, getAsk, listAsks, toldAt, createNotice } from "../attention/door.ts";
+import { markPushed, pushText, toPush } from "../asks/asks.ts";
 import { CAPTAIN_SESSION, machineFlavor, nextCaptain } from "../sessions/captain.ts";
 import { sessionLabel } from "../sessions/session-names.ts";
 import { contextDirOf, limitsFor, sizeRecord } from "../sessions/context.ts";
@@ -30,7 +31,6 @@ import { standingIdleWhy } from "../landing/land-idle.ts";
 import { briefProblem } from "../sessions/rotate.ts";
 import { ownCall } from "../sessions/hand-over.ts";
 import { START_GRACE_MS, TENDER_KIND, COORDINATOR_KIND, keepAnswerAction } from "./keep-alive.ts";
-import { createNotice } from "../attention/door.ts";
 import {
   DEFAULT_MAX_BACKLOG_SESSIONS,
   applyWatch,
@@ -61,6 +61,7 @@ import type { DispatchState, pathsOf } from "./state.ts";
 import type { ProcessTable, gather } from "./facts.ts";
 import type { LiveState } from "../sessions/sessions.ts";
 import type { RotationGates } from "./dispatch-context.ts";
+import { isLateCard } from "../planning/door.ts";
 
 type GatherRecord = ReturnType<typeof gather>["records"][number];
 
@@ -342,7 +343,7 @@ export function pushStep(
   g: ReturnType<typeof gather>,
   { dryRun, env, out }: { dryRun: boolean; env: NodeJS.ProcessEnv; out: (l: string) => void },
 ) {
-  const [ask] = toPush(listAsks(p.asks));
+  const [ask] = toPush(listAsks(p.asks, { owed: isLateCard }));
   if (!ask) return false;
   const record = g.records.find((r: GatherRecord) => r.name === ask.session)?.record;
   const lab = record?.kind

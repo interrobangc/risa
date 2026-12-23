@@ -6,18 +6,11 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import {
-  RELAY_MIN,
-  TENDER_LINE,
-  TENDER_MIN,
-  createAsk,
-  fallbackPushes,
-  heldForTender,
-  listAsks,
-  relayPlan,
-} from "./asks.ts";
+import { RELAY_MIN, TENDER_LINE, TENDER_MIN, fallbackPushes, heldForTender, relayPlan } from "./asks.ts";
+import { createAsk, listAsks } from "../attention/door.ts";
 import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
+import { isLateCard } from "../planning/door.ts";
 
 const ASK = new URL("./ask.ts", import.meta.url).pathname;
 const PUSH = /^Now send a PushNotification: /;
@@ -120,13 +113,15 @@ describe("asks --to-user", () => {
   it("drops for, and the next relayPlan lists it", () => {
     createAsk(dir, held());
     const facts = { sessions: [tender] };
-    expect(relayPlan(listAsks(dir), facts, Date.now()).questions).toEqual([]);
+    expect(relayPlan(listAsks(dir, { owed: isLateCard }), facts, Date.now()).questions).toEqual([]);
     const r = prd(["asks", "--to-user", "a1"]);
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toMatch(/^a1 handed to the user/);
     expect(stored("a1").for).toBeUndefined();
     expect(stored("a1").push).toBe("go-between");
-    expect(relayPlan(listAsks(dir), facts, Date.now()).questions.map((a) => a.id)).toEqual(["a1"]);
+    expect(
+      relayPlan(listAsks(dir, { owed: isLateCard }), facts, Date.now()).questions.map((a) => a.id),
+    ).toEqual(["a1"]);
     expect(prd(["asks", "--to-user", "a1"]).stdout).toMatch(/^a1 not handed: it isn't held/);
   });
 });

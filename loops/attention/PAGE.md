@@ -18,6 +18,8 @@ The only thing other code may use. The code moves in by parts (RISA-4986); `seal
 - **Formats:** an ask's lines for a list, a review, an archive.
 - **Hub operations** for the store to serve: the asks' and the answers'.
 
+A listing is handed `owed`, whether an answered ask is still owed a look by whoever asked: it has no default, as a listing that forgot it would drop a late card in silence.
+
 **Run by path** (`entries` in `seal.json`): the notice command, `notice.ts`. The ask, report and signal commands are fronts among the commands: each needs a fact of sessions, landing or jobs, which no module here may read.
 
 ## What it must never know

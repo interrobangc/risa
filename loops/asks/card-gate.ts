@@ -36,13 +36,20 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { join } from "node:path";
 
-import { AS_CARDED, awaitsAnswer, dismissAsk, getAsk, inOneWait, isLateCard, listAsks } from "./asks.ts";
-import { storeFor } from "./asks-store.ts";
-import type { Ask } from "./asks.ts";
+import {
+  AS_CARDED,
+  isLateCard,
+  NO_CARD_WAIT,
+  cardIn,
+  cardSection,
+  oneLine,
+  readCard,
+} from "../planning/door.ts";
+import { awaitsAnswer, dismissAsk, getAsk, inOneWait, listAsks, changeAsk } from "../attention/door.ts";
+import type { Ask } from "../attention/door.ts";
 import { liveHot, toolCmd } from "../config/config.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { landedTopics } from "../landing/landed.ts";
-import { NO_CARD_WAIT, cardIn, cardSection, oneLine, readCard } from "../planning/door.ts";
 import type { Card } from "../planning/door.ts";
 import { oneWaiter } from "../sessions/wait-words.ts";
 
@@ -332,12 +339,12 @@ export function stampCard(
   let stamped = false;
   // Listed before the stamp: a card the stamp itself turns late (answered in the gap) is not
   // the finished plan's to dismiss (RISA-2132).
-  const late = listAsks(dir)
+  const late = listAsks(dir, { owed: isLateCard })
     .filter((a) => a.topic === topic && isLateCard(a))
     .map((a) => a.id);
   if (awaitsAnswer(ask)) {
     let why: string | null = null;
-    storeFor(dir).change(ask.id, (fresh: any) => {
+    changeAsk(dir, ask.id, (fresh: any) => {
       stamped = awaitsAnswer(fresh);
       if (stamped) return { ...fresh, planned: { at: new Date(now).toISOString() } };
       if (!stands(fresh))

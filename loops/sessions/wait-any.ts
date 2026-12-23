@@ -24,9 +24,15 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import "../config/config-or-exit.ts";
-import { entries as queueEntries, hubOut } from "../asks/asks-queue.ts";
-import { listStored } from "../asks/asks-store.ts";
-import { getAsk, inOneWait, shorten } from "../asks/asks.ts";
+import {
+  queueEntries,
+  hubOut,
+  listStored,
+  getAsk,
+  inOneWait,
+  shorten,
+  asksDirOf,
+} from "../attention/door.ts";
 import { WAIT_ENDED_EXIT, orphanTest } from "../messaging/door.ts";
 import { toolCmd } from "../config/config.ts";
 import { callerOwner, checkoutOf } from "../shared/checkout.ts";
@@ -278,7 +284,7 @@ async function waitAny(main: string, timeoutS: number | null): Promise<number> {
     );
     return 1;
   }
-  const asksDir = (env.RISA_ASKS_DIR ||= join(main, ".loops", ".asks"));
+  const asksDir = (env.RISA_ASKS_DIR = asksDirOf(main, env));
   const record = readRecord(env.RISA_SESSIONS_DIR || sessionsDirOf(main), session);
   const file = join(main, ".loops", ".waits", `${session}.json`);
   const started = Date.now();

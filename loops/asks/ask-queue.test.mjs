@@ -6,10 +6,10 @@
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { drain, entries, put } from "./asks-queue.ts";
-import { ON_HUB, drainQueue, storeFor } from "./asks-store.ts";
+import { drain, entries, put } from "../attention/asks-queue.ts";
+import { ON_HUB } from "../attention/asks-store.ts";
+import { drainQueue, storeFor, answerAsk, createAsk } from "../attention/door.ts";
 import { waitAsk } from "./asks-listen.ts";
-import { answerAsk, createAsk } from "./asks.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { recordVerdict } from "./skeptics.ts";

@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { moveAsks } from "../asks/asks-import.ts";
-import { entries, put } from "../asks/asks-queue.ts";
+import { entries, put } from "../attention/asks-queue.ts";
 import {
   T0,
   asks,
@@ -100,7 +100,7 @@ beforeEach(() => {
   writeFileSync(join(main, "risa.json"), `${JSON.stringify({ ...sample, name }, null, 2)}\n`);
 });
 afterEach(async () => {
-  (await import(scripts("asks/asks-store.ts"))).storeHooks.hub = undefined;
+  (await import(scripts("attention/asks-store.ts"))).storeHooks.hub = undefined;
   process.chdir(cwd);
   for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
   Object.assign(process.env, saved);
@@ -108,7 +108,7 @@ afterEach(async () => {
 
 /** The copy's store calls FN. */
 const useHub = async (/** @type {(op: string, args?: any) => any} */ fn) => {
-  (await import(scripts("asks/asks-store.ts"))).storeHooks.hub = fn;
+  (await import(scripts("attention/asks-store.ts"))).storeHooks.hub = fn;
 };
 /** One tick in this process, the hub dead unless EXTRA says; its result. */
 const tick = async (/** @type {any} */ opts = {}, /** @type {Record<string, string>} */ extra = {}) => {

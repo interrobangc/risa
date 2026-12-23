@@ -1,17 +1,9 @@
 // An unwaited card and its late answer, from a files store through listAsks to the pick (card-gate slice 7).
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import {
-  AS_CARDED,
-  answerAsk,
-  archiveAsks,
-  createAsk,
-  dismissAsk,
-  formatAsks,
-  isArchivable,
-  listAsks,
-} from "../asks/asks.ts";
-import { storeFor } from "../asks/asks-store.ts";
+import { isLateCard, AS_CARDED } from "../planning/door.ts";
+import { answerAsk, createAsk, dismissAsk, formatAsks, listAsks, storeFor } from "../attention/door.ts";
+import { archiveAsks, isArchivable } from "../asks/asks.ts";
 import { openQuestions, pick } from "./dispatch-pick.ts";
 import { topicHeld } from "./dispatch-stuck.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
@@ -38,7 +30,7 @@ const stamp = (id, at = NOW) =>
   storeFor(dir).change(id, (a) => ({ ...a, planned: { at: new Date(at).toISOString() } }));
 
 const row = (topic, state = "planned") => ({ topic, state, flags: "", waiting: 1 });
-const go = (facts) => pick({ now: NOW, ...facts, asks: listAsks(dir) });
+const go = (facts) => pick({ now: NOW, ...facts, asks: listAsks(dir, { owed: isLateCard }) });
 const whyOf = (p, topic) => p.reasons.find((r) => r.topic === topic)?.why;
 const planWorktree = (topic) => ({
   path: `/repo/.loops/plan-${topic}`,
@@ -64,8 +56,10 @@ describe("an unwaited card holds nothing", () => {
   it("openQuestions leaves the unwaited card out (what land-idle reads), the waited one in", () => {
     const u = unwaited("u");
     const w = card("w");
-    expect(listAsks(dir).map((a) => a.id)).toEqual(expect.arrayContaining([u.id, w.id]));
-    expect(openQuestions(listAsks(dir)).map((a) => a.id)).toEqual([w.id]);
+    expect(listAsks(dir, { owed: isLateCard }).map((a) => a.id)).toEqual(
+      expect.arrayContaining([u.id, w.id]),
+    );
+    expect(openQuestions(listAsks(dir, { owed: isLateCard })).map((a) => a.id)).toEqual([w.id]);
   });
 
   it("its planner stays counted as active: a second topic is not planned past the cap", () => {
@@ -83,7 +77,7 @@ describe("an unwaited card holds nothing", () => {
   it("the stall facts: an unwaited card is no open ask; a waited one is", () => {
     unwaited("u");
     card("w");
-    const asks = listAsks(dir);
+    const asks = listAsks(dir, { owed: isLateCard });
     expect(topicHeld(asks, "u")).toBe(false);
     expect(topicHeld(asks, "w")).toBe(true);
   });
@@ -100,7 +94,9 @@ describe("a late card", () => {
       expect(why).toContain(answer);
       expect(why).toContain("flags+=replan");
       expect(why).toContain(`asks --done ${a.id}`);
-      expect(formatAsks(listAsks(dir), NOW)).toContain(`late answer: "${answer}"`);
+      expect(formatAsks(listAsks(dir, { owed: isLateCard }), isLateCard, NOW)).toContain(
+        `late answer: "${answer}"`,
+      );
       dismissAsk(dir, a.id, { now: NOW });
       expect(go({ rows: [row("t")] }).topic).toBe("t");
     });
@@ -116,19 +112,19 @@ describe("a late card", () => {
     const a = unwaited();
     answerAsk(dir, a.id, "Steer: no", { now: NOW });
     expect(go({ rows: [row("t")] }).topic).toBe("t");
-    expect(listAsks(dir).map((x) => x.id)).not.toContain(a.id);
+    expect(listAsks(dir, { owed: isLateCard }).map((x) => x.id)).not.toContain(a.id);
   });
 
   it("stays listed and unarchived at any age; archivable once dismissed and aged", () => {
     const a = unwaited();
     stamp(a.id, NOW - 30 * DAY);
     answerAsk(dir, a.id, "Don't build it", { now: NOW - 20 * DAY });
-    expect(listAsks(dir).map((x) => x.id)).toContain(a.id);
-    expect(archiveAsks(dir, { now: NOW })).toEqual([]);
-    expect(listAsks(dir).map((x) => x.id)).toContain(a.id);
+    expect(listAsks(dir, { owed: isLateCard }).map((x) => x.id)).toContain(a.id);
+    expect(archiveAsks(dir, { owed: isLateCard, now: NOW })).toEqual([]);
+    expect(listAsks(dir, { owed: isLateCard }).map((x) => x.id)).toContain(a.id);
     dismissAsk(dir, a.id, { now: NOW });
     const done = listAsks(dir, { all: true }).find((x) => x.id === a.id);
-    expect(isArchivable(done, NOW + 2 * DAY)).toBe(true);
-    expect(archiveAsks(dir, { now: NOW + 2 * DAY }).map((x) => x.id)).toEqual([a.id]);
+    expect(isArchivable(done, isLateCard, NOW + 2 * DAY)).toBe(true);
+    expect(archiveAsks(dir, { owed: isLateCard, now: NOW + 2 * DAY }).map((x) => x.id)).toEqual([a.id]);
   });
 });

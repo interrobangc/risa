@@ -30,22 +30,25 @@ import { join } from "node:path";
 import { connect as connectHub, HubDown } from "../store/hub-db.ts";
 import { hubEnv } from "../store/live-backend.ts";
 import { HUB_VAR } from "../config/machine.ts";
-import { asksProjectOf, drainQueue, storeFor } from "./asks-store.ts";
 import {
+  asksProjectOf,
+  drainQueue,
+  storeFor,
   AskError,
+  clock,
+  getAsk,
+  isDue,
+  awaitingAsks,
+  settleAsk,
+} from "../attention/door.ts";
+import {
   COORDINATOR_MIN,
   RELAY_MIN,
   TENDER_MIN,
-  awaitsAnswer,
-  clock,
-  getAsk,
   heldFor,
-  isDue,
-  listAsks,
   markAskerPush,
   pushText,
   relayOverdue,
-  settleAsk,
 } from "./asks.ts";
 import { span } from "../shared/span.ts";
 import { askWaitCommand } from "./card-gate.ts";
@@ -405,7 +408,7 @@ export async function watchAsks(
   const held = (a: any, facts: any, at: number) => heldFor(a, facts, at, { tenderMin, coordinatorMin });
   // The asks awaiting an answer, unrelayed, and the session facts (the records only when one is for someone).
   const read = () => {
-    const asks = listAsks(dir).filter((a: any) => awaitsAnswer(a) && !a.relayedAt);
+    const asks = awaitingAsks(dir).filter((a) => !a.relayedAt);
     return { asks, facts: { sessions: asks.some((a: any) => a.for) ? sessions(dir) : [] } };
   };
   const due = (a: any, at: number) => relayOverdue(a, at, relayMin, tenderMin, coordinatorMin);

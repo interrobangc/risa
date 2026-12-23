@@ -12,8 +12,8 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { storeFor as inboxStoreFor } from "../store/private-store-write.ts";
 import { moveAsks, moveNote, restartList, strayAsks } from "./asks-import.ts";
-import { IMPORTING, ON_HUB, readMarker } from "./asks-store.ts";
-import { createAsk, getAsk, listAsks } from "./asks.ts";
+import { IMPORTING, ON_HUB } from "../attention/asks-store.ts";
+import { readMarker, createAsk, getAsk, listAsks } from "../attention/door.ts";
 import { toolCmd } from "../config/config.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
 import { HubDown, HubOld } from "../store/hub-db.ts";
@@ -22,10 +22,12 @@ import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
+import { isLateCard } from "../planning/door.ts";
 
 const LOOPS = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ASKS_MODULE = new URL("./asks.ts", import.meta.url).href;
-const STORE_MODULE = new URL("./asks-store.ts", import.meta.url).href;
+const DOOR_MODULE = new URL("../attention/door.ts", import.meta.url).href;
+const STORE_MODULE = new URL("../attention/asks-store.ts", import.meta.url).href;
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const DAY = 86_400_000;
@@ -136,7 +138,7 @@ function child(/** @type {string} */ body) {
   const n = ++runs;
   const out = join(root, `child-${n}.json`);
   const script = `
-const asks = await import(${JSON.stringify(ASKS_MODULE)});
+const asks = { ...(await import(${JSON.stringify(ASKS_MODULE)})), ...(await import(${JSON.stringify(DOOR_MODULE)})) };
 const store = await import(${JSON.stringify(STORE_MODULE)});
 const fs = await import("node:fs");
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -205,7 +207,7 @@ describe("a home folder's move", () => {
         join(dir, "a10.json"),
         `${JSON.stringify({ id: "a10", kind: "report", topic: "move", text: "Stray.", askedAt: "2026-12-02T00:00:00.000Z" })}\n`,
       );
-      expect(listAsks(dir).map((a) => a.text)).not.toContain("Stray.");
+      expect(listAsks(dir, { owed: isLateCard }).map((a) => a.text)).not.toContain("Stray.");
       expect(strayAsks(dir)).toEqual(["a10"]);
       expect(moveNote(dir)).toEqual({ strays: ["a10"] });
       expect(moveAsks(dir, { jobRelease: noJob })).toEqual({

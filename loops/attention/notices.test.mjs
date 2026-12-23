@@ -4,6 +4,7 @@
 // .loops). Nothing reads or writes the real .loops.
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  readFileSync,
   chmodSync,
   cpSync,
   existsSync,
@@ -90,6 +91,28 @@ describe("the notice store", () => {
       }),
     );
     expect(createNotice(dir, { text: "mine", now: NOW }).id).toBe("n2");
+  });
+
+  it("lists a notice as release v0.41.0 wrote it, and writes the same fields", () => {
+    const dir = fresh();
+    const old = {
+      id: "n4",
+      session: "prd-oven",
+      topic: "oven",
+      text: "The oven is hot",
+      postedAt: new Date(NOW).toISOString(),
+      expiresAt: new Date(NOW + MIN).toISOString(),
+    };
+    writeFileSync(join(dir, "n4.json"), `${JSON.stringify(old, null, 2)}\n`);
+    expect(listNotices(dir, { now: NOW })).toEqual([old]);
+    const mine = createNotice(dir, {
+      text: old.text,
+      session: "prd-oven",
+      topic: "oven",
+      minutes: 1,
+      now: NOW,
+    });
+    expect(JSON.parse(readFileSync(join(dir, `${mine.id}.json`), "utf8"))).toEqual({ ...old, id: "n5" });
   });
 
   it("lists the live ones oldest first, and deletes an expired one's file on the next list", () => {
