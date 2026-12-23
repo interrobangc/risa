@@ -13,7 +13,7 @@ import {
   out,
   useGateRepos,
 } from "../test-support/land-gate-fixture.mjs";
-import { recordVerdict } from "../asks/skeptics.ts";
+import { recordVerdict } from "../asks/door.ts";
 
 const gate = useGateRepos();
 const flaky = [{ job: "unit", file: TEST, name: "wobbles", brake: false }];

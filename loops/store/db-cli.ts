@@ -85,8 +85,7 @@ import { URL_FILE, setup } from "./db-setup.ts";
 import { reader } from "./db-reader.ts";
 import { readerState } from "./hub-reader.ts";
 // db-cutover.ts, db-drill.ts and db-rotate.ts are imported by the verbs
-// that use them, not here: at import they load the project's config (skeptics.ts's
-// toolCmd), which `migrate --db` never reads, so it
+// that use them, not here: at import they load the project's config, which `migrate --db` never reads, so it
 // runs in a project whose risa.json isn't a full Risa config (RISA-1944).
 
 const USAGE =

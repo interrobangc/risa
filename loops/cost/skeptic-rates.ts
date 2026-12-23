@@ -1,9 +1,8 @@
-// The review rates, from the project's skeptic records (skeptics.ts's listRecords):
+// The review rates, from the project's skeptic records (asks/door.ts listRecords):
 // since a date, the plan topics, those that took a second plan pass and the rate (its
 // alarm past one in ten), and the code-review overrides counted per ISO week.
 // Pure over the records; readSkepticRates reads a project's (its folder's, or its hub's).
-import { listRecords } from "../asks/skeptics.ts";
-import type { SkepticDir } from "../asks/skeptics.ts";
+import { type SkepticDir, listRecords } from "../asks/door.ts";
 
 /** The day skeptic-placement landed: earlier records came from the older reviews. */
 export const RATES_SINCE = "2026-12-06";

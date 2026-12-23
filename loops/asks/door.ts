@@ -1,0 +1,57 @@
+// Review's door (RISA-5024): the only module of loops/asks/ another context imports (seal.json, which
+// also lists what it may export and the few taken by path); what review is and must never know is in
+// PAGE.md.
+//
+// It and what it imports load with require() too, so with no top-level await, and with a config that is
+// missing or broken: nothing here reads it, or ends the process, as it loads. What a caller of a record
+// doesn't need loads on a call: the briefs, the card's goals, a reviewer's run, the question's skeptic and
+// the move to the hub. A module loaded on a call is a second copy under vitest, blind to a store a test
+// stubs and with a SkepticError of its own, so what throws or stores loads with the door.
+import { createRequire } from "node:module";
+export { namedSkepticDir, skepticDir } from "./skeptic-dir.ts";
+export {
+  FIX_FIRST,
+  NO_ROUND_4,
+  PREPARE_TRAILER,
+  SkepticError,
+  questionHash,
+  type Finding,
+  type SkepticRecord,
+} from "./verdict-values.ts";
+export { getRecord, listRecords, type SkepticDir } from "./record-store.ts";
+export { recordVerdict } from "./records.ts";
+export { checkFable, checkRecord, useRecord, type Wanted } from "./spending.ts";
+export { lastLanded, markLanded, markPlanStart, planVerdict } from "./marks.ts";
+export { codeNextRound, codeRecordsSince, isAncestor } from "./rounds.ts";
+export { readRules } from "./review-rules.ts";
+export { lastAnswer } from "./last-answer.ts";
+export { gitOut, trunkRef } from "./code-diff.ts";
+export { mergedSlices, revertedSlices } from "./slice-subjects.ts";
+export type { Goal } from "./card-goals.ts";
+
+const require = createRequire(import.meta.url);
+/** The function NAME of a module loaded by LOAD on the first call. */
+const onCall = <M, K extends keyof M>(load: () => M, name: K): M[K] =>
+  // One module's own function, its arguments passed on as they come.
+  ((...args: unknown[]) => (load()[name] as (...a: unknown[]) => unknown)(...args)) as M[K];
+
+const briefs = (): typeof import("./skeptic-briefs.ts") => require("./skeptic-briefs.ts");
+export const briefParts = onCall(briefs, "briefParts");
+export const isFixTopic = onCall(briefs, "isFixTopic");
+export const joinParts = onCall(briefs, "joinParts");
+export const planChecklist = onCall(briefs, "planChecklist");
+export const skepticBrief = onCall(briefs, "skepticBrief");
+
+const goals = (): typeof import("./card-goals.ts") => require("./card-goals.ts");
+export const cardGoals = onCall(goals, "cardGoals");
+export const parseGoals = onCall(goals, "parseGoals");
+
+const runs = (): typeof import("./skeptic-run.ts") => require("./skeptic-run.ts");
+export const runSkeptic = onCall(runs, "runSkeptic");
+
+const questions = (): typeof import("./ask-skeptic.ts") => require("./ask-skeptic.ts");
+export const askSkeptic = onCall(questions, "askSkeptic");
+
+const move = (): typeof import("./skeptic-move.ts") => require("./skeptic-move.ts");
+export const formatMove = onCall(move, "formatMove");
+export const moveSkeptics = onCall(move, "moveSkeptics");

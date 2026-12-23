@@ -12,7 +12,10 @@ import { join } from "node:path";
 import { backlogIds, loadConfig } from "../config/config.ts";
 import { briefParts, joinParts } from "./skeptic-briefs.ts";
 import { runSkeptic } from "./skeptic-run.ts";
-import { SkepticError, getRecord, readRules, recordVerdict } from "./skeptics.ts";
+import { getRecord } from "./record-store.ts";
+import { recordVerdict } from "./records.ts";
+import { readRules } from "./review-rules.ts";
+import { SkepticError } from "./verdict-values.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
 const BACKLOG = join(import.meta.dirname, "../commands/backlog-front.ts");

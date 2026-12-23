@@ -1,6 +1,6 @@
 // Where the records are kept (fleet-state-4, RISA-1528): the records, their use marks, the
 // plan-start stamps and the landed marks live in one of two places, chosen by storeOf: the
-// project's folder, or the hub (the skeptic.* operations, store/hub-skeptics.ts: ids from s100000,
+// project's folder, or the hub (the skeptic.* operations, hub-skeptics.ts: ids from s100000,
 // one row each, use one conditional update two machines race on). Each export's DIR is the folder,
 // or a SkepticPlace. A hub-backed project (store/served.ts servedFromHub) keeps them on the hub,
 // any other in its folder.
@@ -20,6 +20,7 @@
 // (skeptic-move.ts) brings them over and renames it: a read while it still holds any throws a
 // SkepticError "unmoved", as an answer without them could be wrong.
 import { randomUUID } from "node:crypto";
+import { createRequire } from "node:module";
 import {
   closeSync,
   linkSync,
@@ -90,19 +91,38 @@ export function storeOf(d: SkepticDir): Store {
   return project ? hubStore(project, place) : folderStore(place.dir);
 }
 
+const require = createRequire(import.meta.url);
+
+/**
+ * The module telling a hub-backed project (servedFromHub), or null when it isn't here: a test's repo may
+ * hold a few of loops/' modules. Loaded when first asked: the door loads with require(), so no top-level
+ * await finds it, and vitest.config.mjs reaches this module, so no static import does (RISA-4280).
+ */
+const servedModule = (): typeof import("../store/served.ts") | null => {
+  try {
+    return require("../store/served.ts");
+  } catch (e) {
+    const { code, message } = e as { code?: string; message?: unknown };
+    const missing = code === "MODULE_NOT_FOUND" || code === "ERR_MODULE_NOT_FOUND";
+    if (missing && String(message).includes("store/served.ts")) return null;
+    throw e;
+  }
+};
+
 /** The store name of the hub-backed project whose records PLACE holds, or null: they are its folder's. */
 export function hubProject({ dir, config, store, env = process.env }: SkepticPlace): string | null {
   const cfg = config ?? skepticConfig(dir, env);
   // No inbox store is no hub; with one, never a guess at the folder.
   const inbox = cfg && inboxStore(cfg);
   if (!inbox) return null;
-  if (!servedModule)
+  const served = servedModule();
+  if (!served)
     throw new SkepticError(
       `can't tell whether ${storeNameOf(cfg)}'s skeptic records are on the hub: loops/store/served.ts or backlog/ is missing`,
       "config",
     );
   try {
-    return servedModule.servedFromHub({ config: cfg, store, env, strict: true }) ? storeNameOf(cfg) : null;
+    return served.servedFromHub({ config: cfg, store, env, strict: true }) ? storeNameOf(cfg) : null;
   } catch (e) {
     throw new SkepticError(
       `can't tell whether ${storeNameOf(cfg)}'s skeptic records are on the hub: its store ${inbox.repo} or the marker there can't be read (${
@@ -340,17 +360,3 @@ export function getRecord(dir: SkepticDir, id: string | null | undefined): Skept
 export function listRecords(dir: SkepticDir, { topic }: { topic?: string } = {}): SkepticRecord[] {
   return storeOf(dir).list({ topic });
 }
-
-/** The module at SPEC, or null when it isn't here: a test's repo may hold a few of loops/' modules. */
-const optional = <T>(spec: string): Promise<T | null> =>
-  import(spec).catch((e: { code?: string; message?: unknown }) => {
-    if (e?.code === "ERR_MODULE_NOT_FOUND" && String(e.message).includes(spec.slice(6))) return null;
-    throw e;
-  });
-
-/**
- * The module telling a hub-backed project (servedFromHub), or null without it. Never a static import: vitest.config.mjs reaches this module (through
- * check-budget.ts), Vite bundles that graph, and a top-level await there, as this module's own, can
- * wait on its own chunk for good: vitest exits 0 with no test run.
- */
-const servedModule = await optional<typeof import("../store/served.ts")>("../store/served.ts");

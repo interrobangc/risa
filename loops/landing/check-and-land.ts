@@ -38,11 +38,15 @@ import { spawn, spawnSync } from "node:child_process";
 import { closeSync, mkdtempSync, openSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { constants, tmpdir } from "node:os";
 import { join } from "node:path";
-import { skepticDir } from "../asks/skeptic-dir.ts";
-import { gitOut, trunkRef } from "../asks/code-diff.ts";
-import { PREPARE_TRAILER } from "../asks/code-review.ts";
 import { readRunLog, appendEvent, runLogPath } from "./run-log.ts";
-import { codeNextRound, codeRecordsSince } from "../asks/skeptics.ts";
+import {
+  PREPARE_TRAILER,
+  codeNextRound,
+  codeRecordsSince,
+  gitOut,
+  skepticDir,
+  trunkRef,
+} from "../asks/door.ts";
 import { formatPlanCopies } from "../check-plan-format.ts";
 import { loadConfig } from "../config/config.ts";
 import { type HookResult, startHook } from "../config/hooks.ts";

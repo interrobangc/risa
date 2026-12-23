@@ -2,7 +2,7 @@
   "contexts": [
     {
       "name": "asks",
-      "purpose": "What attention does not hold yet: the ask, asks and answer commands, the move of a folder's asks to the hub, the card with its gate and goals, and the skeptic with the code review.",
+      "purpose": "Review: a fresh reviewer's verdict on a plan, a question, a landing, a stall or a diff, kept as a record that is spent once, behind one door (loops/asks/PAGE.md).",
       "modules": []
     },
     {

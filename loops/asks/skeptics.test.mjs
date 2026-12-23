@@ -7,25 +7,14 @@ import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  SkepticError,
-  TRIGGERS,
-  VERDICTS,
-  checkFable,
-  checkRecord,
-  codeBriefBase,
-  codeRoundRefusal,
-  getRecord,
-  listRecords,
-  markPlanStart,
-  maxAgeMin,
-  questionHash,
-  readRules,
-  recordVerdict,
-  skepticDir,
-  useRecord,
-} from "./skeptics.ts";
-import * as skeptics from "./skeptics.ts";
+import { markPlanStart } from "./marks.ts";
+import { getRecord, listRecords } from "./record-store.ts";
+import { recordVerdict } from "./records.ts";
+import { readRules } from "./review-rules.ts";
+import { codeBriefBase, codeRoundRefusal } from "./rounds.ts";
+import { skepticDir } from "./skeptic-dir.ts";
+import { checkFable, checkRecord, useRecord } from "./spending.ts";
+import { SkepticError, TRIGGERS, VERDICTS, maxAgeMin, questionHash } from "./verdict-values.ts";
 import { briefParts, planChecklist } from "./skeptic-briefs.ts";
 import { codeGo } from "../landing/land-skeptic.ts";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -49,14 +38,6 @@ beforeAll(() => {
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 beforeEach(() => {
   dir = mkdtempSync(join(root, "store-"));
-});
-
-it("still exports every value it did before its cut into modules", () => {
-  const names =
-    "BACKLOG_ID CODE_ROUNDS DEFAULT_MAX_MIN DESIGN_RETIRED FINDING_LEVELS FINDING_LINE FIX_FIRST FULL_SHA NO_ROUND_4 SkepticError TRIGGERS VERDICTS blockerLines checkFable checkRecord codeBriefBase codeBriefRefusal codeNextRound codeRecordsSince codeReviewedBelow codeRound codeRoundRefusal findingCounts folderContents folderOf formatRecords getRecord holdsRecords hubProject isAncestor lastCodeReview lastLanded listRecords markLanded markPlanStart maxAgeMin mergedSlices parseFindings planHash planStartOf planVerdict questionHash readRules recordVerdict rerunRevertSubject revertedSlices roundError skepticConfig skepticDir useRecord".split(
-      " ",
-    );
-  expect(names.filter((n) => !(n in skeptics))).toEqual([]);
 });
 
 /** The code a call is refused with (a SkepticError's), or null when it isn't refused. */

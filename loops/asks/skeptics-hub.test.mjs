@@ -1,7 +1,7 @@
-// The skeptic's records on the hub (asks/skeptics.ts of a hub-backed project: its store's
-// marker lists claims; store/hub-skeptics.ts): the real hub call (a child process) on a migrated hub
+// The skeptic's records on the hub (record-store.ts of a hub-backed project: its store's
+// marker lists claims; hub-skeptics.ts): the real hub call (a child process) on a migrated hub
 // (freshHub). Projects, topics and machines are fictional.
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -11,26 +11,20 @@ import { loadConfig, storeNameOf } from "../config/config.ts";
 import { HubDown, connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { MARKER_FILE, defaultHub, markerText } from "../store/live-backend.ts";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
-import {
-  checkRecord,
-  codeRecordsSince,
-  getRecord,
-  lastLanded,
-  listRecords,
-  markLanded,
-  markPlanStart,
-  planStartOf,
-  recordVerdict,
-  useRecord,
-} from "./skeptics.ts";
+import { lastLanded, markLanded, markPlanStart, planStartOf } from "./marks.ts";
+import { getRecord, listRecords } from "./record-store.ts";
+import { recordVerdict } from "./records.ts";
+import { codeRecordsSince } from "./rounds.ts";
+import { checkRecord, useRecord } from "./spending.ts";
 
 const SERVER = process.env.RISA_TEST_PG_URL ?? "";
 const FIXTURE = loadConfig({ path: FIXTURE_CONFIG, env: {} }).config;
 const NO_RETRY = { delays: [], log: () => {} };
 const TIP = "a".repeat(40);
-const SKEPTICS = pathToFileURL(join(import.meta.dirname, "skeptics.ts")).href;
+const SKEPTICS = pathToFileURL(join(import.meta.dirname, "door.ts")).href;
 
 const land = (topic = "harbour") => ({
   kind: "land",
@@ -263,6 +257,30 @@ catch (e) { console.log(e.code ?? e.message); }
       const r = recordVerdict({ ...placeOf(dir), ...over }, land());
       expect(existsSync(join(dir, `${r.id}.json`))).toBe(true);
     }
+  });
+
+  it("a marker that can't be read refuses, never a guess at the folder", () => {
+    const dir = join(testTempDir("skeptics-hub-marker-"), ".skeptic");
+    const read = () => {
+      throw new Error("the store is locked");
+    };
+    for (const store of [{ read }, { read: () => "not a marker" }])
+      expect(() => recordVerdict({ ...placeOf(dir), store }, land())).toThrow(
+        expect.objectContaining({ code: "store" }),
+      );
+    expect(existsSync(dir)).toBe(false);
+  });
+
+  it("without the module that knows a hub-backed project, an inbox store refuses and none keeps the folder", () => {
+    const repo = testTempDir("skeptics-hub-unserved-");
+    copyLoops(repo, { roots: ["loops/asks/record-store.ts"], shell: false });
+    rmSync(join(repo, "loops/store/served.ts"));
+    const { inbox: _inbox, ...storeless } = config;
+    const code = `const { hubProject } = require("./loops/asks/record-store.ts");
+      for (const config of ${JSON.stringify([config, storeless])})
+        try { console.log(hubProject({ dir: "none", config })); } catch (e) { console.log(e.name, e.code); }`;
+    const r = runGroup(process.execPath, ["-e", code], { cwd: repo, encoding: "utf8", env: envFor("") });
+    expect(r.stdout.trim().split("\n"), r.stderr).toEqual(["Error config", "null"]);
   });
 
   it("an unreachable hub throws and writes no file", () => {

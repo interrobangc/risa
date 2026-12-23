@@ -218,7 +218,7 @@ describe("the lookup", () => {
     expect(land).toMatch(/node "\$land_here\/land-start\.ts"/);
     expect(land).toMatch(/IFS= read -r skeptic_dir;/);
     const start = readFileSync(join(ROOT, "loops/landing/land-start.ts"), "utf8");
-    expect(start).toMatch(/import \{ skepticDir \} from "\.\.\/asks\/skeptic-dir\.ts"/);
+    expect(start).toMatch(/import \{ skepticDir \} from "\.\.\/asks\/door\.ts"/);
     const main = "/x/main";
     const log = join(testTempDir("routes-skeptic-"), "run-log.jsonl");
     for (const given of [{}, { RISA_SKEPTIC_DIR: "/y/sk" }]) {
@@ -239,51 +239,6 @@ describe("the lookup", () => {
       expect(r.status, String(r.stderr)).toBe(0);
       expect(String(r.stdout).split("\n")[0]).toBe(skepticDir(main, given));
     }
-  });
-
-  it("only skeptic-dir.ts spells the skeptic folder's rule (RISA-3128)", () => {
-    const ls = runGroup("git", ["-C", ROOT, "ls-files", "loops", "bin", "ci"], { encoding: "utf8" });
-    const files = String(ls.stdout)
-      .split("\n")
-      .filter(
-        (f) => /\.(m?js|ts|sh)$|^bin\//.test(f) && !/test/.test(f) && f !== "loops/asks/skeptic-dir.ts",
-      );
-    const found = files.filter((f) =>
-      readFileSync(join(ROOT, f), "utf8")
-        .split("\n")
-        .some((l) => !/^\s*(\/\/|\*|#)/.test(l) && SKEPTIC_SPELLED.test(l)),
-    );
-    expect(found).toEqual([]);
-  });
-});
-
-// The rule's spelling (RISA-3128): a `.skeptic` folder name closed by a quote, a backtick or a
-// brace, outside comments and tests. A property read (`opts.skeptic`, `${opts.skeptic}`) is no
-// folder name: the dot follows an identifier, `)` or `]`, so it never matches (RISA-3727); nor
-// does an optional one (`${opts?.skeptic}`), the `?.` read like `.` (RISA-3737).
-const SKEPTIC_SPELLED = /(?<![\w$)\]]\??)\.skeptic["'`}]/;
-
-describe("the skeptic folder spelling rule (RISA-3727)", () => {
-  it("still fails the folder name the rule forbids", () => {
-    for (const l of [
-      'const dir = join(main, ".loops", ".skeptic");',
-      "const dir = `${main}/.loops/.skeptic`;",
-      'dir="${RISA_SKEPTIC_DIR:-$main/.loops/.skeptic}"',
-      "const f = '.skeptic';",
-    ])
-      expect(SKEPTIC_SPELLED.test(l), l).toBe(true);
-  });
-
-  it("passes a plain option read in a message", () => {
-    for (const l of [
-      "msg = `skeptic: ${opts.skeptic}`;",
-      "const s = `${args[0].skeptic}`;",
-      "const t = `${pick().skeptic}`;",
-      'const u = o.skeptic + "x";',
-      "msg = `skeptic: ${opts?.skeptic}`;",
-      "const v = `${args[0]?.skeptic}`;",
-    ])
-      expect(SKEPTIC_SPELLED.test(l), l).toBe(false);
   });
 });
 

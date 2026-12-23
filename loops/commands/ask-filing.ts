@@ -1,7 +1,14 @@
 // `risa ask --question|--report` (ask-front.ts, whose head says what it takes): the checks that refuse a
 // question, its skeptic, a topic's one card, the filing, and what the asker is told to send and wait for.
-import { getRecord, questionHash, recordVerdict, useRecord } from "../asks/skeptics.ts";
-import type { Wanted } from "../asks/skeptics.ts";
+import {
+  type Wanted,
+  askSkeptic,
+  getRecord,
+  namedSkepticDir,
+  questionHash,
+  recordVerdict,
+  useRecord,
+} from "../asks/door.ts";
 import {
   DEFAULT_WAIT_MIN,
   DISPATCHER_SESSIONS,
@@ -140,7 +147,6 @@ export async function fileAsk(
   const session = opts.session || process.env.RISA_SESSION || opts["here-session"] || null;
   if (opts.evidence != null) {
     // Loaded here alone: only this way of filing runs a skeptic.
-    const { askSkeptic } = await import("../asks/ask-skeptic.ts");
     const got = await askSkeptic({
       question: input.text,
       options: input.options,
@@ -245,7 +251,7 @@ export async function fileAsk(
 function refuseCard(dir: string, topic: string, skepticId: string | undefined) {
   // A plan record's `your call` is a plain --waits question, never a second card: read
   // without spending, before the second-card gate (RISA-2334).
-  const skDir = process.env.RISA_SKEPTIC_DIR;
+  const skDir = namedSkepticDir();
   if (
     skepticId != null &&
     skDir &&
@@ -282,7 +288,7 @@ function refuseCard(dir: string, topic: string, skepticId: string | undefined) {
 }
 
 const skepticDirOf = () =>
-  process.env.RISA_SKEPTIC_DIR || fail(`RISA_SKEPTIC_DIR isn't set (run this through ${toolCmd.prd})`);
+  namedSkepticDir() || fail(`RISA_SKEPTIC_DIR isn't set (run this through ${toolCmd.prd})`);
 
 /** What silence means to a question. One with no recommendation can't default, so it counts as --waits. */
 const classOf = (opts: Options) => (opts.defaults ? "defaults" : "waits");

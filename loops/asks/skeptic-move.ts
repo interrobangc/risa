@@ -3,7 +3,7 @@
 //
 //   moveSkeptics({ dir, project, machine, hub, retry }) → a Move
 //     Imports DIR's records with their use marks, its plan-start stamps and its landing marks
-//     (skeptic.import, store/hub-skeptics.ts, BATCH records a call: one call has 30 s). An id the hub
+//     (skeptic.import, hub-skeptics.ts, BATCH records a call: one call has 30 s). An id the hub
 //     holds for another record gets a new one from the sequence: ids were numbered per
 //     machine. Then DIR is renamed `<dir>.moved` (`.moved-2` and up when that is taken), so nothing
 //     reads it again. The rename comes last: a move that stopped halfway (a hub down) is run
@@ -17,7 +17,8 @@ import { existsSync, renameSync } from "node:fs";
 import { resolve } from "node:path";
 import { type RetryOpts, withRetry } from "../store/hub-db.ts";
 import { defaultHub, thisMachine, unserved } from "../store/live-backend.ts";
-import { type HubCall, SkepticError, folderContents, holdsRecords } from "./skeptics.ts";
+import { type HubCall, folderContents, holdsRecords } from "./record-store.ts";
+import { SkepticError } from "./verdict-values.ts";
 
 /** The records one import call brings: a few round trips each, well within a call's 30 s. */
 export const BATCH = 50;

@@ -25,12 +25,7 @@ const treeOf = (/** @type {Record<string, string>} */ files) => {
 // new one fails, naming its chain, and the list only shrinks. With the records' module importing
 // a hub-reading module statically, loops/store/private-store-read.ts and loops/store/hub-ops.ts joined
 // them, and Vitest ran nothing (RISA-4280).
-const KNOWN = [
-  "ci/test-times.mjs",
-  "loops/asks/record-store.ts",
-  "loops/cost/metrics.ts",
-  "loops/importer-tests.ts",
-];
+const KNOWN = ["ci/test-times.mjs", "loops/cost/metrics.ts", "loops/importer-tests.ts"];
 
 describe("configAwaits", () => {
   it("reaches no top-level await from this checkout's vitest.config.mjs but the known ones, each still there", () => {

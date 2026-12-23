@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // skeptic | prompt skeptic: the skeptic's command line (the store, the
-// checker are skeptics.ts, the brief skeptic-briefs.ts).
+// checker are records.ts and spending.ts, the brief skeptic-briefs.ts).
 //
 //   record --kind ask|land|plan|stall|hard|code --verdict <v> --why "<one line>"
 //          [--option <the decided option>]                  decide
@@ -71,26 +71,17 @@ import { runningTopics } from "../commands/card-facts.ts";
 import { cardGoals, parseGoals } from "./card-goals.ts";
 import { lastAnswer } from "./last-answer.ts";
 import { fixDiff, gitOut, trunkRef } from "./code-diff.ts";
-import {
-  DESIGN_RETIRED,
-  SkepticError,
-  codeBriefBase,
-  codeBriefRefusal,
-  codeReviewedBelow,
-  codeRoundRefusal,
-  blockerLines,
-  formatRecords,
-  hubProject,
-  listRecords,
-  parseFindings,
-  readRules,
-  recordVerdict,
-} from "./skeptics.ts";
+import { blockerLines, parseFindings } from "./findings.ts";
+import { hubProject, listRecords } from "./record-store.ts";
+import { formatRecords, recordVerdict } from "./records.ts";
+import { readRules } from "./review-rules.ts";
+import { codeBriefBase, codeBriefRefusal, codeReviewedBelow, codeRoundRefusal } from "./rounds.ts";
+import { DESIGN_RETIRED, SkepticError } from "./verdict-values.ts";
 import { briefParts, codeParts, codeSlices, idsIn, joinParts } from "./skeptic-briefs.ts";
 import { formatMove, moveSkeptics } from "./skeptic-move.ts";
 import { runSkeptic } from "./skeptic-run.ts";
 import type { ItemText } from "./skeptic-briefs.ts";
-import type { Finding } from "./skeptics.ts";
+import type { Finding } from "./verdict-values.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { planFile, planText, readCard } from "../planning/door.ts";
 
