@@ -9,7 +9,7 @@ import * as fmt from "../test-support/backlog-text.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { recordPhase } from "./ship-phases.ts";
 import { PHASES, nextPhases, readRecord, takeLock } from "./ship-record.ts";
-import { deadPid } from "./tag-fixture.ts";
+import { deadPid } from "../test-support/tag-fixture.ts";
 import { noticeText, previousTag, reportText } from "./ship-report.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
