@@ -22,7 +22,6 @@
 //
 // prd.sh passes --main (the main checkout); the records are RISA_SESSIONS_DIR's, else its
 // .loops/.sessions.
-import { join } from "node:path";
 import { span } from "../shared/span.ts";
 import { loadConfigOrExit, storeNameOf, toolCmd } from "../config/config.ts";
 import { HubDown, HubOld, redact } from "../store/hub-db.ts";
@@ -32,7 +31,7 @@ import { hubEnv } from "../store/live-backend.ts";
 import { HUB_VAR } from "../config/machine.ts";
 import { readRecords, recordLive, sessionsDirFor, whoIsLive } from "./door.ts";
 import type { SessionRecord } from "./door.ts";
-import { lastResume } from "../dispatch/resume-line.ts";
+import { lastResumeHere } from "../dispatch/door.ts";
 
 const hhmm = (ms: number) => {
   const d = new Date(ms);
@@ -162,8 +161,7 @@ export function main(argv: string[], procEnv: NodeJS.ProcessEnv = process.env): 
       ? JSON.stringify({ live, notes }, null, 2)
       : formatNotes(live, notes, Date.now(), {
           list,
-          // pathsOf(mainDir).log, spelled out: what the shell scripts start reaches no .ts (node_modules guard)
-          resumed: list ? lastResume(join(mainDir, ".loops", ".dispatch.log")) : null,
+          resumed: list ? lastResumeHere(mainDir) : null,
         }),
   );
   return 0;

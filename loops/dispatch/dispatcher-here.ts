@@ -1,57 +1,72 @@
-// What another project's dispatcher on this machine says of itself, for the offers' verdict (scheduling's
-// dispatcherVerdict, RISA-5063): its lock, its process and its state file, read here because they are
-// dispatch's own. Stays until dispatch's round.
-import { spawnSync } from "node:child_process";
+// The dispatcher of a checkout on this machine, as one value: whether one runs, what it last said of itself and
+// what it is set to. The one reader of its lock and state file for whoever asks from outside: scheduling's offers
+// are handed it (dispatcherVerdict, RISA-5063), the tender plans over it. Reads only, and light: lock-holder.ts,
+// the heartbeat and Node built-ins.
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { DispatcherFacts } from "../scheduling/door.ts";
-
-/** Whether `kill(pid, 0)` finds PID (EPERM: it does, someone else's). */
-const signalable = (pid: number) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "EPERM";
-  }
-};
+import { isStuck, staleLimitS, tickAgeS } from "./dispatch-tick.ts";
+import { pathsOf, pidAlive, storedCap } from "./lock-holder.ts";
+import type { DispatchState } from "./state.ts";
 
 /**
- * Whether PID is alive: signalable, not a zombie or exiting (`ps` stat `Z…` or holding
- * `E`; an empty or failed `ps` says not dying), and still signalable after the `ps` (a
- * zombie reaped in between reads as gone, RISA-3715). A copy of dispatch-tick.ts's
- * `pidAlive`, kept in step with it by sessions/tend-pid.test.mjs (RISA-2518).
+ * `pid`: the one its lock names, alive or not (the lock goes on a clean stop, so a gone one died, RISA-1030);
+ * null with no lock or no pid in it. `paused` and `drain` are a live one's only. The rest is what the state
+ * says, whoever wrote it last: `tickAge` its last tick's age in seconds (null: unknown), `stale` whether it is
+ * alive past the stale limit, `stopped` its stop mark, `stuck` the sessions it holds stuck. `cap`: the
+ * stored --cap, null with none.
  */
-const pidAlive = (pid: number) => {
-  if (!signalable(pid)) return false;
-  const r = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8", timeout: 2000 });
-  const stat = r.status === 0 && typeof r.stdout === "string" ? r.stdout.trim() : "";
-  if (stat.startsWith("Z") || stat.includes("E")) return false;
-  return signalable(pid);
+export type DispatcherHere = DispatcherFacts & {
+  tickAge: number | null;
+  stale: boolean;
+  cap: number | null;
+  stopped: NonNullable<DispatchState["stopped"]> | null;
+  stuck: NonNullable<NonNullable<DispatchState["stuck"]>["sessions"]>;
 };
 
-/**
- * The dispatcher of the repo whose main checkout is MAIN: the pid in its `.loops/.dispatch.lock` and whether it
- * is alive, and the pause and the drain's state in its `.loops/.dispatch.json`, read of a live one only.
- */
+type Given = {
+  alive?: (pid: number) => boolean;
+  now?: number;
+  env?: NodeJS.ProcessEnv;
+  /** Told of a state file that is there and can't be read; without it such a file reads as none. */
+  unread?: (file: string, e: Error) => void;
+};
+
+/** The dispatcher of the repo whose main checkout is MAIN. */
 export function dispatcherHere(
   main: string,
-  { alive = pidAlive }: { alive?: (pid: number) => boolean } = {},
-): DispatcherFacts {
-  const loops = join(main, ".loops");
-  let pid: number | null = null;
+  { alive = pidAlive, now = Date.now(), env = process.env, unread }: Given = {},
+): DispatcherHere {
+  const p = pathsOf(main, env);
+  let state: DispatchState = {};
   try {
-    const n = Number(readFileSync(join(loops, ".dispatch.lock"), "utf8").trim());
-    if (Number.isInteger(n) && n > 0) pid = n;
-  } catch {
-    // fallback: no lock, no dispatcher
+    const v = JSON.parse(readFileSync(p.state, "utf8"));
+    if (v && typeof v === "object") state = v;
+  } catch (e) {
+    // fallback: no state file yet: nothing said
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") unread?.(p.state, e as Error);
   }
-  if (pid === null || !alive(pid)) return { pid, alive: false, paused: false, drain: null };
-  let state: Record<string, any> = {};
+  const pid = lockPid(p.lock);
+  const live = pid !== null && alive(pid);
+  const tickAge = tickAgeS(state, now);
+  return {
+    pid,
+    alive: live,
+    paused: live && Boolean(state.paused),
+    drain: (live && state.drain?.state) || null,
+    tickAge,
+    stale: isStuck(live, tickAge, staleLimitS(env)),
+    cap: storedCap(p.cap, () => {}),
+    stopped: state.stopped ?? null,
+    stuck: state.stuck?.sessions ?? {},
+  };
+}
+
+/** The pid LOCK names, alive or not; null with no lock or no pid in it. */
+function lockPid(lock: string) {
   try {
-    state = JSON.parse(readFileSync(join(loops, ".dispatch.json"), "utf8")) ?? {};
+    const n = Number(readFileSync(lock, "utf8").trim());
+    return Number.isInteger(n) && n > 0 ? n : null;
   } catch {
-    // fallback: no state file, never paused
+    return null; // fallback: no lock, no dispatcher
   }
-  return { pid, alive: true, paused: Boolean(state.paused), drain: state.drain?.state ?? null };
 }

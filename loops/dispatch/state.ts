@@ -7,7 +7,7 @@ import { appendFileSync, mkdirSync, readFileSync, unlinkSync } from "node:fs";
 import { listMessages, movedBox, ownMailbox, readNote } from "../messaging/door.ts";
 import { loadConfig, toolCmd } from "../config/config.ts";
 import { staleCode } from "./code-stamp.ts";
-import { pathsOf as lockPaths, readStateFile, updateStateFile } from "./lock-holder.ts";
+import { pathsOf as lockPaths, readStateFile, storedCap, updateStateFile } from "./lock-holder.ts";
 import type { ContextEntry } from "./dispatch-context.ts";
 import type { StuckEntry } from "./dispatch-stuck.ts";
 import type { KeepState } from "./keep-alive.ts";
@@ -20,7 +20,7 @@ import type { SwapEnded } from "./swap-reopen.ts";
 import type { SelfEnd, StandingRun } from "./dispatch-pick.ts";
 import type { Offer } from "../scheduling/door.ts";
 
-export { alive, lockHolder, stopHolder } from "./lock-holder.ts";
+export { MAX_CAP, alive, lockHolder, stopHolder, storedCap } from "./lock-holder.ts";
 
 /**
  * The dispatcher's loop: STEP (one tick), then a sleep of EVERY seconds, until
@@ -156,24 +156,6 @@ export function projectName(env = process.env) {
 /** The dispatcher's paths: lock-holder.ts's, with the landing folder read through landingDirOf (RISA-4216). */
 export function pathsOf(main: string, env = process.env) {
   return { ...lockPaths(main, env), landing: landingDirOf(main, env) };
-}
-
-/** The highest --cap: the slots (lib.sh, 1-19). */
-export const MAX_CAP = 19;
-
-/** The stored --cap (.loops/.prd-cap, lib.sh reads it too), or null when none or not 1-MAX_CAP. */
-export function storedCap(file: string) {
-  let text;
-  try {
-    text = readFileSync(file, "utf8").trim();
-  } catch (e) {
-    // fallback: no stored cap
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-      console.error(`state: ${file} unreadable: ${(e as Error).message}`);
-    return null;
-  }
-  const n = /^[1-9][0-9]?$/.test(text) ? Number(text) : 0;
-  return n >= 1 && n <= MAX_CAP ? n : null;
 }
 
 /** The PRD cap and what set it: the stored --cap, else RISA_MAX_PRDS, else 4. */

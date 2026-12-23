@@ -52,6 +52,29 @@ export function updateStateFile<T extends object>(file: string, fn: (s: T) => vo
   return s;
 }
 
+/** The highest --cap: the slots (lib.sh, 1-19). */
+export const MAX_CAP = 19;
+
+/**
+ * The stored --cap (.loops/.prd-cap, lib.sh reads it too), or null when none or not 1-MAX_CAP; UNREAD is told
+ * of a file that is there and can't be read.
+ */
+export function storedCap(
+  file: string,
+  unread = (e: Error) => console.error(`state: ${file} unreadable: ${e.message}`),
+) {
+  let text;
+  try {
+    text = readFileSync(file, "utf8").trim();
+  } catch (e) {
+    // fallback: no stored cap
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") unread(e as Error);
+    return null;
+  }
+  const n = /^[1-9][0-9]?$/.test(text) ? Number(text) : 0;
+  return n >= 1 && n <= MAX_CAP ? n : null;
+}
+
 /**
  * Whether PID's process is gone in all but name: its `ps` stat a zombie (`Z…`) or
  * exiting (holds `E`, macOS), as rotate-into.sh's alive() reads `Z` (RISA-2295).

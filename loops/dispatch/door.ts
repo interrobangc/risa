@@ -11,6 +11,7 @@ import { createRequire } from "node:module";
 import { readStateFile } from "./lock-holder.ts";
 import type { DispatchState } from "./state.ts";
 
+export type { DispatcherHere } from "./dispatcher-here.ts";
 export type { DispatchState } from "./state.ts";
 export { DISPATCH_SESSION, STUCK_IDLE_OPTIONS, STUCK_SESSION } from "./names.ts";
 export { codeHash, codeTarget, linkedRoot, mainCheckout, staleCode } from "./code-stamp.ts";
@@ -27,7 +28,6 @@ export {
   stopPid,
   tickAgeS,
 } from "./dispatch-tick.ts";
-export { HUB_RESUMED, lastResume } from "./resume-line.ts";
 export { worktreesOf } from "./worktrees.ts";
 
 /** The dispatcher's state as it is in FILE (`pathsOf`'s `state`), {} when there is none. */
@@ -38,6 +38,12 @@ const require = createRequire(import.meta.url);
 const onCall = <M, K extends keyof M>(load: () => M, name: K): M[K] =>
   // One module's own function, its arguments passed on as they come.
   ((...args: unknown[]) => (load()[name] as (...a: unknown[]) => unknown)(...args)) as M[K];
+
+const here = (): typeof import("./dispatcher-here.ts") => require("./dispatcher-here.ts");
+export const dispatcherHere = onCall(here, "dispatcherHere");
+
+const resumes = (): typeof import("./resume-line.ts") => require("./resume-line.ts");
+export const lastResumeHere = onCall(resumes, "lastResumeHere");
 
 const marks = (): typeof import("./marks.ts") => require("./marks.ts");
 export const readDispatchLock = onCall(marks, "readDispatchLock");

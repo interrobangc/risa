@@ -8,20 +8,20 @@ Accepted by rewrite-review under the user's delegation, not by the user (RISA-50
 
 `door.ts` is the only module another area imports; `seal.json` lists what it exports, and `pnpm contexts` and `page.test.mjs` hold it to that. The code is rebuilt by parts, and each part adds its names here.
 
-- **The dispatcher here:** where its files are (`pathsOf`), whether one runs and its pid (`lockHolder`), what its state says (`readState`), and that in words: a pause (`pauseText`), a stop (`stopText`). Take its lock, or recover's (`takeLock`).
+- **The dispatcher here:** all of it as one value (`dispatcherHere`: its pid and whether that is alive, paused, its drain, its last tick's age and whether that is stale, its stored cap, its stop mark, its stuck sessions; a state file it can't read is told only to a taker that asks); where its files are (`pathsOf`), whether one runs and its pid (`lockHolder`), what its state says (`readState`), and that in words: a pause (`pauseText`), a stop (`stopText`). Take its lock, or recover's (`takeLock`).
 - **Its heartbeat:** the last tick's age (`tickAgeS`), in minutes (`minutesOf`), the limit past which a live one is stuck (`staleLimitS`, `STALE_S`, `isStuck`); whether a process is alive or as good as gone (`pidAlive`, `pidDying`); stop one (`stopPid`).
 - **Its code:** the hash of a checkout's code (`codeHash`), the release the `risa` link runs (`linkedRoot`), which of the two a dispatcher follows (`codeTarget`), whether it is stale (`staleCode`), and the project's main checkout (`mainCheckout`) and worktrees (`worktreesOf`).
 - **Its asks:** the names they carry (`DISPATCH_SESSION`, `STUCK_SESSION`), the answers an idle topic's offers (`STUCK_IDLE_OPTIONS`).
-- **Its log:** the line for a pause the hub lifted (`HUB_RESUMED`), and when it last resumed (`lastResume`).
+- **Its log:** when it last resumed (`lastResumeHere`).
 - **The marks beside it:** the down record (`readDownRecord`), the kept intent to reopen it (`readIntent`), a running recover (`readRecoverLock`), whether a checkout is marked to stay down (`stayDownMark`), and the lock as the inventory judges it (`readDispatchLock`).
   - `readDispatchLock` keeps no lock, a stale one and a zombie's apart, and a zombie's is live; `lockHolder` answers null for all three.
   - The door's `pidAlive` is `lockHolder`'s check: a zombie is dead. The other check is on no door.
 - **Follow-ups:** the jobs a stuck check counts as live (`liveJobs`), the words of the job tick (`tickWords`), the states an unblock judges by (`waitStates`).
 - **Supervision:** whether the dispatcher's service is installed (`serviceInstalled`).
 
-The door is light: `risa status`, the tender and `risa recover` load it on every run. The marks, the follow-ups and the supervision load on their first call; the rest is light and loads with it. It never reaches the tick, its steps or the front, on a call either.
+The door is light: `risa status`, the tender and `risa recover` load it on every run. The dispatcher here, its last resume, the marks, the follow-ups and the supervision load on their first call; the rest is light and loads with it. It never reaches the tick, its steps or the front, on a call either.
 
-**Run by path** (the seal's `entries`), each with its flags, lines and exits. `loops/dispatch.mjs`, `autostart.ts` and `dispatcher-service.ts` never move: older releases import or look for them there. `loops/dispatch.mjs` goes on exporting `index.ts`'s names for those.
+**Run by path** (the seal's `entries`), each with its flags, lines and exits. `loops/dispatch.mjs`, `autostart.ts` and `dispatcher-service.ts` never move: older releases import or look for them there. `loops/dispatch.mjs` goes on exporting `index.ts`'s names for those. The tender (`tend.ts`, its plan in `tend-plan.ts`, its facts in `tend-facts.ts`) and the coordinator's program (`coordinator.ts`) are dispatch's and stay in `loops/sessions/`: `loops/attention/asks-import.ts` of every older release knows a running tender by the path `sessions/tend.ts` alone.
 
 **Shell that reads or writes a file here,** and stays: `dispatch_pid` in `loops/shared/lib.sh` (the lock), `loops/commands/recover.sh` (the lock, the log, the stay-down mark, the intent), `loops/commands/down.sh` (the stay-down mark).
 

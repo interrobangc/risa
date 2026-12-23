@@ -112,7 +112,7 @@ import {
 } from "../../backlog/door.ts";
 import { machineName } from "../config/machine-name.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
-import { dispatcherHere } from "../dispatch/dispatcher-here.ts";
+import { dispatcherHere } from "../dispatch/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { HubDown, HubOld } from "../store/hub-db.ts";
 import { dropRecord, listRecords } from "../store/hub-records.ts";
