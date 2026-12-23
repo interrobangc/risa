@@ -151,7 +151,7 @@ export type Digest = {
 /**
  * The digest from the tick's facts. Pure.
  *   facts: the pick's facts (rows, asks, paused, drain, caps); choice: the pick; usage: the
- *   merged reading (usage's mergeReadings); items: `backlog list --json`'s rows; charter:
+ *   merged reading (usage's accountReading); items: `backlog list --json`'s rows; charter:
  *   charter.md's text; offer: the home's offer (homeStep); prefix: the id prefix, no dash;
  *   all: every item, archived included (`list --all --json`), for `max` (else ITEMS)
  */

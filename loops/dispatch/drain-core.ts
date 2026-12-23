@@ -1,6 +1,6 @@
 // The drain: how close the plan's limits are, and what the dispatcher does about it.
 //
-// drainDecision (pure) turns the usage reading (usage's mergeReadings) into one of
+// drainDecision (pure) turns the usage reading (usage's accountReading) into one of
 //   normal    nothing held;
 //   draining  a plan window at its drain line or more (RISA-1402: 98% of the 5-hour window,
 //             99% of the weekly, on every plan; the machine config's `usage.drain` moves
@@ -64,19 +64,20 @@ import { isMain } from "../shared/is-main.mjs";
 import { COORDINATOR_KIND, KEPT_KINDS, TENDER_KIND } from "./keep-alive.ts";
 import { loadMachineConfig, usageLinesOf } from "../config/machine.ts";
 import {
+  accountReading,
   clock,
   envAccount,
-  mergeReadings,
   readUsage,
   stallHolds,
   staleMsOf,
   usageDirOf,
   usageWord,
 } from "../usage/door.ts";
+import type { Merged, Reading } from "../usage/door.ts";
 import { topicOfName } from "../roles/door.ts";
 
-/** Sessions' reading files as usage.ts reads them. */
-type Readings = Parameters<typeof mergeReadings>[0];
+/** Sessions' reading files as usage reads them. */
+type Readings = readonly (Reading | null)[];
 
 /** A session sent TERM this long ago and still live is sent KILL (as `end` does). */
 export const END_WAIT_MS = 10_000;
@@ -283,7 +284,7 @@ export type DrainOpts = {
 
 /** The drain state. Pure. */
 export function drainDecision(
-  usage: ReturnType<typeof mergeReadings>,
+  usage: Merged,
   {
     drain,
     stop,
@@ -307,7 +308,7 @@ export function drainDecision(
   if (off) return normal("the usage watch is off (RISA_USAGE_WATCH=off)");
   // No "in 2h": the dispatcher logs an idle tick only when its lines change.
   const until = (t: number | null) => (t === null ? "reset unknown" : `until ${clock(t, now, timeZone)}`);
-  // mergeReadings keeps only the stalls that still hold.
+  // The merge keeps only the stalls that still hold.
   const stalled = usage.stalled ?? [];
   if (stalled.length) {
     const resets = stalled.map((s) => s.resetsAt).filter((t) => t !== null);
@@ -427,7 +428,7 @@ export function fallbackAccount(
  * (the dispatcher's own: envAccount), or its program's own (CLIS, its
  * record's `cli`: fallbackAccount). With PLANOF, each account's lines are
  * drainSettings' over ENV (the same on every plan since RISA-1402). Pure but for what PLANOF
- * and drainSettings read. READINGS: every session's (usage.ts readReadings); NAMES: the sessions.
+ * and drainSettings read. READINGS: every session's (usage's readReadings); NAMES: the sessions.
  * BACKUP: whether a session on an account has a usable backup (drainDecision's `backup`): the
  * current one with a usable target, the one a swap left, for a session whose folder follows
  * the current account (a pinned one never moves).
@@ -459,10 +460,10 @@ export function sessionDrains(
     const key = JSON.stringify([a, backup]);
     let d = byAccount.get(key);
     if (!d) {
-      const mine = readings.filter((r) => (r?.account ?? null) === a);
       // A program's own account has no plan (the lines are the same on every plan).
       const own = planFor ? drainSettings(env, isOwnAccount(a) ? null : planFor(a)) : null;
-      d = drainDecision(mergeReadings(mine, { now: opts.now, staleMs: opts.staleMs }), {
+      const { usage } = accountReading(readings, a, { now: opts.now, staleMs: opts.staleMs });
+      d = drainDecision(usage, {
         ...opts,
         ...(own ? { drain: own.drain, stop: own.stop, lines: own.lines, line: own.line } : {}),
         ...(backup ? { backup: true } : {}),

@@ -55,7 +55,7 @@ import { lockHolder, stopText } from "./state.ts";
 import { gitCommonDir } from "../shared/checkout.ts";
 import { isStuck, staleLimitS, tickAgeS } from "./dispatch-tick.ts";
 import { readHandoff } from "../sessions/slice-handoff.ts";
-import { readReadings, stallHolds, usageDirOf } from "../usage/door.ts";
+import { readReadings, stallHolds, usageFolderFor } from "../usage/door.ts";
 import * as landSeam from "./lander-land.ts";
 import * as reviewSeam from "./lander-review.ts";
 import * as startSeam from "./lander-start.ts";
@@ -373,8 +373,9 @@ function sideLiveOf(deps: Deps, id: string) {
 /** Whether slice N's session holds a usage stall (the usage module's stalled mark). */
 function limitOf(deps: Deps, topic: string, n: number) {
   if (deps.limitMark) return deps.limitMark(topic, n);
-  const dir = usageDirOf(deps.env) ?? join(deps.mainDir, ".loops", ".usage");
-  const r = readReadings(dir).find((x) => x.session === `slice-${topic}-${n}`);
+  const r = readReadings(usageFolderFor(deps.mainDir, deps.env)).find(
+    (x) => x.session === `slice-${topic}-${n}`,
+  );
   return Boolean(r && stallHolds(r.stalled, deps.now()));
 }
 

@@ -4,18 +4,18 @@
 // It and what it imports load with require() too, so with no top-level await, and quickly: the
 // hub's child process and every status line load it. None of them imports config-or-exit.ts, which
 // exits as it loads: a broken config is the fronts' to tell.
+export { accountReading, readAccounts, usageFolder, usageFolderFor } from "./accounts.ts";
+export type { AccountUsage } from "./accounts.ts";
 export {
   clearStalled,
   envAccount,
   markStalled,
-  mergeReadings,
   readReadings,
   readUsage,
   runStatusLine,
   runStopFailure,
   staleMsOf,
   stallHolds,
-  STALL_NO_RESET_MS,
   usageDirOf,
   writeReading,
 } from "./limits.ts";
