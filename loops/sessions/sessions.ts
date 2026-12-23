@@ -117,7 +117,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
-import { adapterFor, isOurs, oursAbove, unknownProgram } from "../providers/door.ts";
+import { adapterFor, conversationOf, isOurs, oursAbove, unknownProgram } from "../providers/door.ts";
 import type { StateOpts } from "../providers/door.ts";
 import { cwdOf, isGone, processOf, processProbe, processTable, processesOf } from "../shared/processes.ts";
 import type { Proc, ProcTable, ProcessState } from "../shared/processes.ts";
@@ -157,7 +157,7 @@ export type SessionRecord = {
   lander?: string;
   landerBack?: number;
   bgId?: string;
-  /** `codex` for a headless Codex session (headless.ts's Codex launch); else Claude's. */
+  /** The agent program it runs on, by its id; none: the default one. */
   cli?: string;
   plain?: boolean;
   /** any other field a `set` wrote (key=value) */
@@ -397,7 +397,7 @@ export function recordOfClaude(
 ): { name: string; record: SessionRecord; stale: boolean } | undefined {
   const own = records.find(({ record }) => record?.pid === pid && recordLive(record));
   if (own) return { ...own, stale: false };
-  const r = resumedRecord(pid, adapterFor(null).conversationOf(args, env), records, pidLive);
+  const r = resumedRecord(pid, conversationOf(args, env), records, pidLive);
   const hit = "name" in r ? records.find(({ name }) => name === r.name) : undefined;
   return hit && { ...hit, stale: true };
 }
@@ -974,7 +974,7 @@ export function callerRecord(
   const records = readRecords(dir);
   const hit = records.find(({ record }) => record?.pid === p && isLive(record, proc));
   if (hit) return { ...hit, pid: p };
-  const id = adapterFor(null).conversationOf(processTable().get(p)?.args ?? "", process.env);
+  const id = conversationOf(processTable().get(p)?.args ?? "", process.env);
   const resumed = resumedRecord(p, id, records, pidLive);
   const a = "none" in resumed ? adoptRecord(p, records, { cwd: cwdOf(p), live: pidLive }) : resumed;
   const none = `its claude (pid ${p}) has no live session record`;

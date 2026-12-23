@@ -2,8 +2,7 @@
 // past its soft and hard limits.
 //
 // session.sh gives `prd`, `plan`, `backlog` and inbox sessions their settings file and a side
-// agent its hooks (launch-facts.ts; claude --settings;
-// sessionSettings), hooks that run `context.ts hook`
+// agent its hooks (launch-facts.ts), hooks that run `context.ts hook`
 // on PreToolUse, PostToolUse, PostToolUseFailure, SubagentStop, Stop,
 // UserPromptSubmit and Notification. Every event
 // feeds the heartbeat (heartbeat.ts); an orchestrator's SubagentStop writes a subagent
@@ -61,8 +60,8 @@
 // hard one it is told to hand off, on every tool call.
 //
 // An account swap (`risa account swap`; the machine config's `accounts`): an orchestrator,
-// planner, backlog or inbox session whose own account (claudeAccount) isn't the
-// folder it would open on now, the current account's (claudeChoiceFor; a repo's own pin
+// planner, backlog or inbox session whose own account isn't the
+// folder it would open on now, the current account's (accountChoice; a repo's own pin
 // or RISA_CLAUDE_CONFIG_DIR is never a swap), is told once per swap how to hand off
 // (handoff-line.ts; a hand-opened planner, with no managed record, is told it
 // carries on here or reopens with `plan --open` on the new account), whatever its size; the record keeps the swap's `at` it told
@@ -101,14 +100,14 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
-import { CODEX } from "../config/host.ts";
-import { INBOX_EVENTS, INBOX_MARK } from "./posts.ts";
+import { INBOX_MARK } from "./posts.ts";
 import {
   accountKey,
   accountStatePath,
   adapterFor,
-  claudeAccount,
-  claudeChoiceFor,
+  accountChoice,
+  accountsProgram,
+  can,
   currentAccountOf,
   hookInput,
   readAccountState,
@@ -221,7 +220,7 @@ export function codexSize(sessions: string, name: string, pid: number): number |
 }
 
 /**
- * A session's size for its hook: a Codex session's (record `cli` codex) is its driver's live
+ * A session's size for its hook: a Codex session's (any whose program takes a companion) is its driver's live
  * number (codexSize); any other's, TRANSCRIPT's as its program reads it, null when it has none.
  */
 export function sessionSize(
@@ -240,7 +239,7 @@ export function sessionSize(
     agent?: boolean;
   },
 ): number | null {
-  if (session.cli === CODEX && !agent) return codexSize(sessions, name, pid);
+  if (can(session, "companion") && !agent) return codexSize(sessions, name, pid);
   const odd = unknownProgram(session);
   if (odd) console.error(`context: ${name}'s size is unknown: ${odd}`);
   return typeof transcript === "string" && !odd
@@ -682,8 +681,8 @@ export function withInbox<T extends Record<string, unknown>>(record: T, env: Nod
   return next as T;
 }
 
-/** The hook events that record the inbox socket (recordInbox): host.ts's, re-exported. */
-export { INBOX_EVENTS } from "./posts.ts";
+/** The hook events that record the inbox socket (recordInbox): a turn's start, each finished call, its end. */
+export const INBOX_EVENTS: readonly string[] = ["UserPromptSubmit", "PostToolUse", "Stop"];
 
 /** Whether the hook INPUT is one that records the inbox socket (INBOX_EVENTS, or no event named). Pure. */
 export const inboxEvent = (input: any): boolean => {
@@ -696,8 +695,8 @@ export const inboxEvent = (input: any): boolean => {
  * record (RISA_SESSIONS_DIR/RISA_SESSION_NAME), so the pickup can post a message into it
  * (RISA-4086). Only for a session Risa started accepting posts (its settings' env mark,
  * RISA_INBOX_ACCEPT=1, offload-last-hop-4: one from before the setting would hold a post for
- * an approval no one sees), and never into a Codex record (cli codex), which may inherit its
- * opener's socket. Writes only when the record exists, isn't ended and withInbox changes its
+ * an approval no one sees), and never into the record of a session whose program has none, which may inherit its
+ * opener's. Writes only when the record exists, isn't ended and withInbox changes its
  * `inboxSocket`; never while the record names another pid. A session the daemon restarted under a
  * new pid first takes its record back (sessions.ts retakeRecord, RISA-4608), known by INPUT's
  * session_id. Throws on a failed write: its callers log one line.
@@ -707,7 +706,7 @@ export function recordInbox(env: NodeJS.ProcessEnv = process.env, input: any = n
   const name = env.RISA_SESSION_NAME;
   if (!sessions || !name || env[INBOX_MARK] !== "1") return;
   const record = readRecord(sessions, name);
-  if (!record || record.ended || record.cli === "codex") return;
+  if (!record || record.ended || !can(record, "posts")) return;
   const pid = retakeRecord(sessions, name, record, input?.session_id);
   const next = withInbox(record, env);
   if (next.inboxSocket === record.inboxSocket) return;
@@ -1295,15 +1294,15 @@ export function swapNotice(
     if (!accounts.length || !current) return null;
     // The folder it would open on now: that account's, unless a pin chose another.
     const main = dirname(dirname(sessions));
-    const choice = claudeChoiceFor({
+    const choice = accountChoice({
       main,
-      role: countsAs(session.kind).project,
+      pin: countsAs(session.kind).project,
       account: lane?.name,
       env,
     });
     const to = accountKey(current.dir, env);
     if (accountKey(choice?.dir, env) !== to) return null;
-    const own = claudeAccount(env);
+    const own = accountsProgram().account.key(env);
     if (own === to) return null;
     const of = (key: string | null) =>
       accounts.find((a) => accountKey(a.dir, env) === key)?.name ?? key ?? "Claude Code's default folder";

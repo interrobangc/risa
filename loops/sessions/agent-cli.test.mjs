@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { CODEX_EFFORTS, loadMachineConfig, machineProblems } from "../config/machine.ts";
+import { EFFORTS, loadMachineConfig, machineProblems } from "../config/machine.ts";
 import { runShort, testTempDir } from "../test-support/test-temp.mjs";
 import { agentFor } from "./agent-cli.ts";
 
@@ -42,7 +42,7 @@ describe("the machine check's `agents`", () => {
     const [unknown, ...more] = problems({ review: { ...CODEX, effort: "none" } });
     expect(more).toEqual([]);
     expect(unknown).toMatch(/^agents\.review\.effort:/);
-    for (const effort of CODEX_EFFORTS) expect(unknown).toContain(effort);
+    for (const effort of EFFORTS) expect(unknown).toContain(effort);
     expect(problems({ review: { cli: "claude", effort: "high" } })).toEqual([
       expect.stringMatching(/^agents\.review\.effort:/),
     ]);

@@ -33,14 +33,14 @@
 //
 // sessionDrains (pure): each session's drain on its own account's readings (a reading's
 // `account`, usage.mjs), so a session on another Claude config folder is drained, and ended
-// when limited, on that account's numbers, not the dispatcher's; a Codex run (its reading under
-// a `codex:` account, or its record's `cli: "codex"` with no reading) on Codex's (codexAccount).
+// when limited, on that account's numbers, not the dispatcher's; a session of a program with an
+// account of its own (its reading under one, or its record's `cli` with no reading) on that one's (fallbackAccount).
 // limitActions (pure): what a limited tick does to each live session (a headless slice or a
 // side agent, headless or in a tab, ended as a managed one).
 // swapActions (pure): what a tick does after an account swap (the account state file names
 // one): each managed prd/plan session still on the old account (its live pid's reading names
-// neither the current account nor its expected one, nor Codex's: a swap never moves a Codex
-// run) holds the tick as draining; past RISA_SWAP_GRACE_MIN
+// neither the current account nor its expected one, nor a program's own: a swap never moves
+// such a session) holds the tick as draining; past RISA_SWAP_GRACE_MIN
 // (15) after the swap each is ended (a landing first finishes), marked stalled with error
 // "swap", which the resume (resume-decision.ts) takes as reset at once; a headless slice
 // (slice-<topic>-<n>) is held and ended as one, its expected account its prd-<topic>'s;
@@ -59,19 +59,19 @@ import { timeOf } from "../shared/time-of.ts";
 import { readFileSync } from "node:fs";
 import { span } from "../asks/asks.ts";
 import { toolCmd } from "../config/config.ts";
-import { adapterFor, claudeAccount } from "../providers/door.ts";
+import { accountsProgram, isOwnAccount, onOwnAccount, unknownProgram } from "../providers/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { COORDINATOR_KIND, KEPT_KINDS, TENDER_KIND } from "./keep-alive.ts";
 import { loadMachineConfig, usageLinesOf } from "../config/machine.ts";
 import {
   clock,
-  codexAccount,
-  isCodexAccount,
+  envAccount,
   mergeReadings,
   readUsage,
   stallHolds,
   staleMsOf,
   usageDirOf,
+  usageWord,
 } from "../cost/usage.ts";
 import { topicOfName } from "../roles/door.ts";
 
@@ -152,7 +152,7 @@ export function planOf(
   account: string | null | undefined,
   env: Record<string, string | undefined> = process.env,
 ): Plan | null {
-  const key = adapterFor(null).account.plan(account, env);
+  const key = accountsProgram().account.plan(account, env);
   return key === null ? null : { key, label: planLabel(key) };
 }
 
@@ -410,21 +410,21 @@ export function sessionAccount(readings: Readings, session: string, fallback: st
 }
 
 /**
- * The account a session with no reading is judged by: Codex's (codexAccount(ENV)) for one whose
- * record runs on Codex (CLI `codex`), else ACCOUNT (the dispatcher's own). Pure but for ENV.
+ * The account a session with no reading is judged by: its program's own, for one
+ * whose record's CLI has one, else ACCOUNT (the dispatcher's own). Pure but for ENV.
  */
 export function fallbackAccount(
   cli: string | null | undefined,
   account: string | null,
   env: Record<string, string | undefined> = process.env,
 ) {
-  return cli === "codex" ? codexAccount(env) : account;
+  return onOwnAccount(cli)?.account.key(env) ?? account;
 }
 
 /**
  * Each session's drain, from its own account's readings only. A session's account is its
  * reading's (`account`, absent for Claude Code's default); one with no reading takes ACCOUNT
- * (the dispatcher's own: claudeAccount), or Codex's for one CLIS names `codex` (its
+ * (the dispatcher's own: envAccount), or its program's own (CLIS, its
  * record's `cli`: fallbackAccount). With PLANOF, each account's lines are
  * drainSettings' over ENV (the same on every plan since RISA-1402). Pure but for what PLANOF
  * and drainSettings read. READINGS: every session's (usage.ts readReadings); NAMES: the sessions.
@@ -444,7 +444,7 @@ export function sessionDrains(
     ...opts
   }: Omit<DrainOpts, "backup"> & {
     account?: string | null;
-    /** Each session's CLI, its record's `cli` (`claude` when absent). */
+    /** Each session's CLI, its record's `cli` (the default program when absent). */
     clis?: Record<string, string | null | undefined>;
     planOf?: (account: string | null) => Plan | null;
     env?: Record<string, string | undefined>;
@@ -460,8 +460,8 @@ export function sessionDrains(
     let d = byAccount.get(key);
     if (!d) {
       const mine = readings.filter((r) => (r?.account ?? null) === a);
-      // A Codex account has no Claude plan (the lines are the same on every plan).
-      const own = planFor ? drainSettings(env, isCodexAccount(a) ? null : planFor(a)) : null;
+      // A program's own account has no plan (the lines are the same on every plan).
+      const own = planFor ? drainSettings(env, isOwnAccount(a) ? null : planFor(a)) : null;
       d = drainDecision(mergeReadings(mine, { now: opts.now, staleMs: opts.staleMs }), {
         ...opts,
         ...(own ? { drain: own.drain, stop: own.stop, lines: own.lines, line: own.line } : {}),
@@ -675,8 +675,8 @@ export function swapActions({
     const r = readings.find((x) => x && typeof x === "object" && String(x.session) === s.name);
     if (!r || Number(r.pid) !== s.pid) continue;
     const account = r.account ?? null;
-    // A Codex run is on Codex's account, never a Claude one a swap moves from.
-    if (isCodexAccount(account)) continue;
+    // A program's own account is never one a swap moves from.
+    if (isOwnAccount(account)) continue;
     const kind = kindOf(s);
     // A headless slice runs on its orchestrator's account: prd-<topic>'s entry first.
     const prd = kind === "slice" ? topicOfName(s.name, "slice") : null;
@@ -741,30 +741,29 @@ export function readDrain(
     now = Date.now(),
     env = process.env,
     allow = null,
-    cli = "claude",
+    cli = null,
   }: {
     now?: number;
     env?: Record<string, string | undefined>;
     allow?: string | null;
-    cli?: "claude" | "codex";
+    cli?: string | null;
   } = {},
 ) {
   const staleMs = staleMsOf(env);
   const settings = drainSettings(env);
-  const reading =
-    cli === "codex" ? readUsage(dir, { now, env, account: codexAccount(env) }) : readUsage(dir, { now, env });
+  const reading = readUsage(dir, { now, env, account: fallbackAccount(cli, envAccount(env), env) });
   return drainDecision(reading, { ...settings, now, staleMs, allow });
 }
 
 /** Why a held drain refuses a new slice worktree (`check`'s line, drainCheck's). */
-const drainRefusal = (d: Drain, cli: "claude" | "codex") =>
-  `${cli === "codex" ? "Codex usage" : "usage"} is ${d.state}: ${d.why}; no new slice worktree until it resets (RISA_USAGE_WATCH=off overrides; while draining, ${toolCmd.prd} dispatch --allow <topic> lets one topic past)`;
+const drainRefusal = (d: Drain, cli: string | null) =>
+  `${usageWord(cli)} is ${d.state}: ${d.why}; no new slice worktree until it resets (RISA_USAGE_WATCH=off overrides; while draining, ${toolCmd.prd} dispatch --allow <topic> lets one topic past)`;
 
 /**
  * `check`'s refusal of a new slice worktree of TOPIC, judged by CLI's usage with the allowance in
  * ALLOW_FILE, or null: no drain holds it, or no reading can be had (watching never hurts the work).
  */
-export function drainCheck(topic: string, allowFile: string | null, cli: "claude" | "codex") {
+export function drainCheck(topic: string, allowFile: string | null, cli: string | null) {
   let d: Drain;
   try {
     d = readDrain(usageDirOf(), { allow: readAllowance(allowFile), cli });
@@ -778,10 +777,10 @@ export function drainCheck(topic: string, allowFile: string | null, cli: "claude
 if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
   const at = argv.indexOf("--cli");
-  const cliArg = at >= 0 ? argv.splice(at, 2)[1] : "claude";
+  const cliArg = at >= 0 ? argv.splice(at, 2)[1] : null;
   const [cmd = "", topic = "", allowFile = ""] = argv;
-  if (cliArg !== "claude" && cliArg !== "codex") {
-    console.error("usage: drain-core.ts check [--cli <claude|codex>] [<topic> [<allow-file>]]");
+  if (unknownProgram(cliArg)) {
+    console.error("usage: drain-core.ts check [--cli <program>] [<topic> [<allow-file>]]");
     process.exit(2);
   }
   if (cmd === "check") {
@@ -790,7 +789,7 @@ if (isMain(import.meta.url)) {
     process.stdout.write(`${why}\n`);
     process.exit(3);
   }
-  const plan = planOf(claudeAccount());
+  const plan = planOf(envAccount(process.env));
   const { lines, line } = drainSettings(process.env, plan);
   const d = readDrain(usageDirOf());
   const said = `${line ? `${line}; ` : ""}drain lines ${sayLines(lines.drain)}; stop lines ${sayLines(lines.stop)}`;

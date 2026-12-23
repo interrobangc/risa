@@ -35,7 +35,7 @@ import { FAILURE_COLUMNS, failureCounts, parseLog as parseCheckLine, prdOf } fro
 import type { Run } from "../check-times.ts";
 import { branchKinds } from "../config/config.ts";
 import { escapeTotals, escapes, filesIn, formatEscapes, readBugs, readLandings } from "./escapes.ts";
-import { adapterFor } from "../providers/door.ts";
+import { accountsProgram } from "../providers/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { projectFolders, readDenials } from "../landing/land-denials.ts";
 import { causeOfWhy } from "../landing/refusal-cause.ts";
@@ -504,7 +504,7 @@ export function readData({
   checkLog,
   flakeLog,
   main,
-  projects = adapterFor(null).wrote.root(),
+  projects = accountsProgram().wrote.root(),
   since,
 }: {
   runLog?: string;

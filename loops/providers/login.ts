@@ -28,6 +28,11 @@ export type LoginAsk = { env?: Env; now?: number; cache?: LoginCache; run?: Logi
 export type AccountFacts = {
   /** The folder an environment names; with none named, the program's own default. */
   home(env?: Env): string;
+  /**
+   * What tells the account ENV names from every other, any program's: of the accounts a machine lists, its
+   * folder (null: the default one); of a program with its own (no `can.accounts`), its id, a colon and its home.
+   */
+  key(env?: Env): string | null;
   /** Whether a session under ENV starts in DIR without asking whether to trust it. Only read. */
   trusts(dir: string, env?: Env): boolean;
   /** The account's login, and when it was asked (ms). */
@@ -39,6 +44,10 @@ export type AccountFacts = {
   /** The plan's name as the program gives it; null when unknown. */
   plan(dir: string | null | undefined, env?: Env): string | null;
 };
+
+/** Whether KEY (`AccountFacts.key`) is the one account of a program that has its own, never one a machine lists. */
+export const isOwnAccount = (key: unknown): key is string =>
+  typeof key === "string" && /^[a-z][a-z0-9-]*:/.test(key);
 
 const UNKNOWN: Login = Object.freeze({ loggedIn: null, fingerprint: null, plan: null });
 

@@ -1,11 +1,11 @@
-// The dispatcher's login check (RISA-4269): each tick reads whether every Claude account of this
-// machine, and Codex when a role runs on it, is logged in (its program's own
+// The dispatcher's login check (RISA-4269): each tick reads whether every account this
+// machine lists, and a program's own when a role runs on it, is logged in (its program's own
 // status, kept a few minutes), and
 //   - loginsOf's facts pass a logged-out account over: a start or plan opens on another
 //     (lanes.ts startAccountOf), and the lanes on it, dead or live, move (laneAccountsTick),
 //     so a reopen or rotation leaves it. With no other account startHeld holds the kinds whose
-//     role opens on it (the pick's loginHeld, the keep-alive's unready); a logged-out Codex
-//     holds its own as a drain does;
+//     role opens on it (the pick's loginHeld, the keep-alive's unready); a logged-out program
+//     with an account of its own holds its kinds as a drain does;
 //   - loginAsks files one pushed question per account and incident, never defaulting, with the
 //     line that logs it in, and tells the coordinator's mailbox. It closes the question itself
 //     once the account is logged in.
@@ -19,37 +19,36 @@
 // An unknown login (a failed or slow status call) changes nothing. RISA_LOGIN_CHECK=off: none.
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { CODEX } from "../config/host.ts";
 import { accountsOf, loadMachineConfig } from "../config/machine.ts";
 import { dismissAsk, getAsk } from "../asks/asks.ts";
 import {
   CONFIG_DIR_VAR,
+  accountChoice,
   accountKey,
   accountStatePath,
-  adapterFor,
-  claudeAccount,
-  claudeChoiceFor,
+  accountsProgram,
+  adapters,
   loginCheckOff,
   noteLogin,
   refusalOf,
 } from "../providers/door.ts";
 import type { LoginCache, LoginRun } from "../providers/door.ts";
+import { envAccount } from "../cost/usage.ts";
 import { countsAs } from "../roles/door.ts";
 
 /** The asker of the login questions (asks.ts DISPATCHER_SESSIONS). */
 export const LOGIN_SESSION = "dispatch-login";
-/** Codex's name among the logins. */
-const CODEX_NAME = "Codex";
 /** The question's answers. */
 export const LOGGED_IN = "I logged it in";
 export const LEAVE_OUT = "Leave it logged out";
 /** A marker with no ask after this long is a filing that died. */
 const FILING_MS = 10 * 60_000;
 
-/** One login read: its name, its Claude folder (null: the default; undefined: Codex), when it was read, the line that logs it in and the error that refused it, when one did. */
+/** One login read: its name, its folder (null: the default) or, for a program's own account, that program's id, when it was read, the line that logs it in and the error that refused it, when one did. */
 export type Login = {
   name: string;
   dir?: string | null;
+  own?: string;
   loggedIn: boolean | null;
   at: number;
   line: string;
@@ -61,56 +60,59 @@ export type Login = {
  * it (no folder is pinned).
  */
 export type Opens = { name: string; out: boolean; follows: boolean };
-/** A tick's logins. loggedOut: the Claude accounts, by name; of: a session kind's account. */
+/** A tick's logins. loggedOut: the machine's accounts, by name; of: a session kind's account. */
 export type Logins = {
   all: Login[];
   loggedOut: ReadonlySet<string>;
   of: (kind: string) => Opens;
-  codexOut: boolean;
 };
 /** The kinds the dispatcher opens, each checked on its own role's account. */
 const KINDS = ["prd", "plan", "hotfix", "backlog", "inbox", "tender", "coordinator", "helper"];
 // The answers, kept for the dispatcher's life.
-const claudeCache: LoginCache = new Map();
-const codexCache: LoginCache = new Map();
+const caches = new Map<string, LoginCache>();
+/** PROGRAM's answers. */
+const cacheOf = (program: string): LoginCache => {
+  if (!caches.has(program)) caches.set(program, new Map());
+  return caches.get(program) as LoginCache;
+};
 
 /** Every login asked again at its next read. */
 export function forgetLogins() {
-  claudeCache.clear();
-  codexCache.clear();
+  caches.clear();
 }
 
-/** The logins this machine's sessions of MAIN's project may open on, read now; null when the check is off. */
+/** The logins this machine's sessions of MAIN's project may open on, read now; null when the check is off. RUNS: a program's status call, by its id (tests). */
 export function loginsOf(
   main: string,
-  { env, now, run, runCodex }: { env: NodeJS.ProcessEnv; now: number; run?: LoginRun; runCodex?: LoginRun },
+  { env, now, runs = {} }: { env: NodeJS.ProcessEnv; now: number; runs?: Record<string, LoginRun> },
 ): Logins | null {
   if (loginCheckOff(env)) return null;
   const machine = loadMachineConfig({ env });
   const accounts: { name: string; dir: string | null }[] = [...accountsOf(machine)];
   const opens = new Map<string, { name: string; follows: boolean }>();
   for (const kind of KINDS) {
-    const choice = claudeChoiceFor({ main, role: countsAs(kind).login, env });
-    const key = choice ? choice.dir : claudeAccount(env);
+    const choice = accountChoice({ main, pin: countsAs(kind).login, env });
+    const key = choice ? choice.dir : envAccount(env);
     let own = accounts.find((a) => accountKey(a.dir, env) === key);
     if (!own) accounts.push((own = { name: key ?? "default", dir: key }));
     opens.set(kind, { name: own.name, follows: choice?.from.startsWith("the current account") ?? false });
   }
-  const claude = adapterFor(null).account;
+  const { id, account } = accountsProgram();
   const all = accounts.map((a): Login => {
-    const { loggedIn, at } = claude.login(a.dir, { run, cache: claudeCache, now, env });
+    const { loggedIn, at } = account.login(a.dir, { run: runs[id], cache: cacheOf(id), now, env });
     const dir = accountKey(a.dir, env);
-    const line = claude.loginLine(a.dir, env);
+    const line = account.loginLine(a.dir, env);
     const refused = refusalOf(env, dir)?.error;
     return refused
       ? { name: a.name, dir, loggedIn: false, at, line, refused }
       : { name: a.name, dir, loggedIn, at, line };
   });
   const loggedOut = new Set(all.filter((l) => l.loggedIn === false).map((l) => l.name));
-  if (Object.values(machine?.agents ?? {}).some((a) => a?.cli === CODEX)) {
-    const codex = adapterFor(CODEX).account;
-    const { loggedIn, at } = codex.login(null, { run: runCodex, cache: codexCache, now, env });
-    all.push({ name: CODEX_NAME, loggedIn, at, line: codex.loginLine(null, env) });
+  const inUse = Object.values(machine?.agents ?? {}).map((a) => a?.cli);
+  for (const { id: own, label, account: its } of adapters().filter((a) => !a.can.accounts)) {
+    if (!inUse.includes(own)) continue;
+    const { loggedIn, at } = its.login(null, { run: runs[own], cache: cacheOf(own), now, env });
+    all.push({ name: label, own, loggedIn, at, line: its.loginLine(null, env) });
   }
   return {
     all,
@@ -119,7 +121,6 @@ export function loginsOf(
       const o = (opens.get(kind) ?? opens.get("prd")) as { name: string; follows: boolean };
       return { ...o, out: loggedOut.has(o.name) };
     },
-    codexOut: all.some((l) => l.dir === undefined && l.loggedIn === false),
   };
 }
 
@@ -136,17 +137,17 @@ export function startHeld(
 ): string | null {
   if (!logins) return null;
   const { name: opens, follows } = logins.of(kind);
-  const own = follows ? logins.all.find((l) => l.dir !== undefined && l.name === account) : undefined;
+  const own = follows ? logins.all.find((l) => !l.own && l.name === account) : undefined;
   const name = own?.name ?? opens;
   if (!logins.loggedOut.has(name) || (follows && other())) return null;
   const l = logins.all.find((x) => x.name === name);
-  return `the Claude account ${name} ${l ? outWords(l) : "is logged out"} (${l?.line})`;
+  return `the ${accountsProgram().label} account ${name} ${l ? outWords(l) : "is logged out"} (${l?.line})`;
 }
 
 /** ENV for the push helper: on a logged-in account when its own isn't. */
 export function loggedInEnv(env: NodeJS.ProcessEnv, logins: Logins | null | undefined): NodeJS.ProcessEnv {
   if (!logins?.of("helper").out || env[CONFIG_DIR_VAR]) return env;
-  const other = logins.all.find((l) => l.dir !== undefined && l.loggedIn === true);
+  const other = logins.all.find((l) => !l.own && l.loggedIn === true);
   return other ? { ...env, [CONFIG_DIR_VAR]: other.dir ?? "~/.claude" } : env;
 }
 
@@ -162,7 +163,7 @@ const outWords = (l: Login) =>
 
 /** What the question says. SESSIONS: this project's live ones on the account. Pure. */
 export function loginText(l: Login, { machine, sessions }: { machine: string; sessions: string[] }) {
-  const what = l.dir === undefined ? CODEX_NAME : `the Claude account ${l.name}`;
+  const what = l.own ? l.name : `the ${accountsProgram().label} account ${l.name}`;
   const open = sessions.length ? ` Still open on it here, unable to work: ${sessions.join(", ")}.` : "";
   if (l.refused) {
     const fix =

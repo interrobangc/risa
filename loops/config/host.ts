@@ -101,9 +101,7 @@ export const runBounded = (cmd: string, args: string[], seconds: number): Promis
 
 // ---- the CLIs --------------------------------------------------------------------
 
-/** The CLIs' names, as a PATH lookup or a process list sees them. */
-export const CLAUDE = "claude";
-export const CODEX = "codex";
+/** GitHub's CLI, as a PATH lookup sees it. */
 export const GH = "gh";
 
 /**

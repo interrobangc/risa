@@ -14,6 +14,15 @@ import { adapters } from "./registry.ts";
 export const isOurs = (args: string, ask: ProcessAsk = {}): boolean =>
   adapters().some((a) => a.ours(args, ask));
 
+/** The conversation a process of ours runs, by its command line, else by the ENV its shells have; null: neither says. */
+export function conversationOf(args: string, env: NodeJS.ProcessEnv): string | null {
+  for (const a of adapters()) {
+    const id = a.conversationOf(args, env);
+    if (id) return id;
+  }
+  return null;
+}
+
 /** Whether it is a program's own service: no session, and ending it ends every session it runs. */
 export const isService = (args: string): boolean => adapters().some((a) => a.service(args));
 

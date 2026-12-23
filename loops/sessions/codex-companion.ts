@@ -2,14 +2,14 @@
 // the launch. The driver starts it, tells it on stdin what the thread does and does on stdout's say, a JSON object
 // a line; it ends once its stdin closes. What it tells of itself goes to stderr, which is the session's log.
 //
-//   node codex-companion.ts [--poll-ms <n>] [--slack-ms <n>]
-//       --poll-ms: how often it looks at the mailbox (5 s); --slack-ms: how long after the driver's start a record
+//   node codex-companion.ts --cli <program> [--poll-ms <n>] [--slack-ms <n>]
+//       --cli: the session's program; --poll-ms: how often it looks at the mailbox (5 s); --slack-ms: how long after the driver's start a record
 //       gone or naming another pid doesn't end the session (START_SLACK_MS). RISA_SESSIONS_DIR, RISA_USAGE_DIR and
 //       CODEX_HOME (the driver's env) place what it reads and writes.
 //
 // What it is told and keeps: the session's size (context.ts writeCodexSize, in the context folder beside
 // RISA_SESSIONS_DIR; with none, the log says so once), which the context hook reads; its limits (usage.ts
-// writeCodexReading, under `codex:<home>`); a draft written wakes the state tender (tender-wake.ts); the sandbox's
+// writeReading, under `codex:<home>`); a draft written wakes the state tender (tender-wake.ts); the sandbox's
 // first denial is filed with `risa report` as a fault (RISA-4381). A reading that fails to write is logged.
 //
 // Mail: every few seconds it looks at the session's own mailbox (messages.ts sessionMailbox) for messages not yet
@@ -43,8 +43,9 @@ import {
   sessionMailbox,
   type Who,
 } from "../asks/messages.ts";
-import { usageDirOf, writeCodexReading } from "../cost/usage.ts";
+import { usageDirOf, writeReading } from "../cost/usage.ts";
 import { wakeTender } from "../fleet/tender-wake.ts";
+import { adapterFor } from "../providers/door.ts";
 import type { CompanionSay, DriverTell, HandedText } from "../providers/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { writeCodexSize } from "./context.ts";
@@ -259,12 +260,15 @@ class Mail {
 /** The companion of one driver: `hear` takes each line it tells, `end` its end. */
 export function companion({
   env,
+  cli,
   say,
   log,
   pollMs = 5_000,
   slackMs = START_SLACK_MS,
 }: {
   env: NodeJS.ProcessEnv;
+  /** The session's program: its account's are the limits told. */
+  cli: string;
   say: (s: CompanionSay) => void;
   log: Log;
   pollMs?: number;
@@ -365,7 +369,13 @@ export function companion({
     const dir = usageDirOf(env);
     if (!dir) return;
     try {
-      writeCodexReading(dir, { session: session(), pid: driver!.pid, limits, now: at, env });
+      writeReading(dir, {
+        session: session(),
+        pid: driver!.pid,
+        limits,
+        now: at,
+        account: adapterFor(cli).account.key(env),
+      });
     } catch (e) {
       log("usage reading not written", { error: errorOf(e) });
     }
@@ -447,8 +457,11 @@ export function main(
     const i = args.indexOf(flag);
     return i < 0 ? undefined : Number(args[i + 1]);
   };
+  const cli = args[args.indexOf("--cli") + 1];
+  if (!args.includes("--cli") || !cli) throw new Error("codex-companion: needs --cli <program>");
   const c = companion({
     env: process.env,
+    cli,
     say,
     log: (event, data = {}) =>
       void writeSync(

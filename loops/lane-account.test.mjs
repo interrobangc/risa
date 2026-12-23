@@ -13,7 +13,7 @@ import { clearLaneAccounts, laneAccountStep } from "./scheduling/account-choice.
 import { handOffLine } from "./sessions/handoff-line.ts";
 import { hookDecision, swapNotice } from "./sessions/context.ts";
 import { recordedAccount } from "./sessions/sessions.ts";
-import { claudeChoiceFor } from "./providers/door.ts";
+import { accountChoice } from "./providers/door.ts";
 import { processOf } from "./shared/processes.ts";
 import { childEnv } from "./test-support/test-env.mjs";
 
@@ -399,9 +399,9 @@ describe("a swap unpins the lanes stamped before it (clearLaneAccounts, RISA-150
       JSON.stringify({ ...lane, topic: "noon", account: "work" }),
     );
     const choice = (/** @type {string} */ session) =>
-      claudeChoiceFor({
+      accountChoice({
         main: join(root, "repo"),
-        role: "orchestrator",
+        pin: "orchestrator",
         account: recordedAccount(join(root, "repo"), session, env),
         env,
       });

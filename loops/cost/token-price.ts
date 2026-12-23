@@ -17,7 +17,7 @@
 // BASE_MODEL's input price, and `--weights` prints each model's kinds as fractions of
 // it. `risa cost` weighs this way, and any analysis takes its weights from here, never a
 // ratio of its own.
-import { adapterFor } from "../providers/door.ts";
+import { accountsProgram } from "../providers/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 
 /** One model's prices: US dollars per million tokens, by kind. */
@@ -193,7 +193,7 @@ export function unpricedModels(rows: Omit<WeightRow, "cacheWrite1h">[], prices: 
  * tokens }, one per message id.
  */
 export function readUses(dir: string, { since = 0 } = {}) {
-  const { wrote } = adapterFor(null);
+  const { wrote } = accountsProgram();
   const uses = new Map<string, Use>();
   for (const log of wrote.under(dir, since))
     for (const r of wrote.usage(log).replies) {
@@ -344,7 +344,7 @@ export function parseArgs(
   if (!Number.isFinite(since) || !Number.isFinite(cutoff))
     throw new Error(`token-price: needs two dates\n${usage}`);
   if (cutoff <= since) throw new Error("token-price: the cutoff must be after --since");
-  return { since, cutoff, dir: got.dir || adapterFor(null).wrote.root(env) };
+  return { since, cutoff, dir: got.dir || accountsProgram().wrote.root(env) };
 }
 
 if (isMain(import.meta.url)) {

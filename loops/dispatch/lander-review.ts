@@ -165,8 +165,8 @@ export async function agentEnv(env: NodeJS.ProcessEnv, bin: string = BIN, accoun
       acct = null;
     }
   if (acct?.dir) {
-    out.CLAUDE_CONFIG_DIR = acct.dir;
-    out.RISA_CLAUDE_CONFIG_DIR = acct.dir;
+    const { CONFIG_DIR_VAR, accountEnv } = await import("../providers/door.ts");
+    return { ...accountEnv(out, acct.dir), [CONFIG_DIR_VAR]: acct.dir };
   }
   return out;
 }

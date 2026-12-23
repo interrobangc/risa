@@ -5,9 +5,12 @@ import { existsSync, readFileSync, realpathSync, renameSync, rmSync, statSync, w
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { configIn } from "../../config/config.ts";
-import { CLAUDE, shWord } from "../../config/host.ts";
+import { shWord } from "../../config/host.ts";
 
 type Env = Record<string, string | undefined>;
+
+/** Its id, and its command. */
+export const CLAUDE = "claude";
 
 /** Claude Code's own variable for its folder. */
 export const CLAUDE_DIR = "CLAUDE_CONFIG_DIR";

@@ -2,7 +2,7 @@
 # Run a recorded claude session: an orchestrator, planner, slice, side agent,
 # backlog, hotfix, recovery, inbox, tender or coordinator session.
 #
-#   session.sh <name> [--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator] [--role researcher|task] [--topic <t>] [--auto] [--managed] [--headless [--resume] [--cli claude|codex]] [--alone start|rotation] -- <claude args…>
+#   session.sh <name> [--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator] [--role researcher|task] [--topic <t>] [--auto] [--managed] [--headless [--resume] [--cli <program>]] [--alone start|rotation] -- <claude args…>
 #   session.sh <name> --plain [--kind …] [--topic <t>] [--auto] [--managed] [--alone start|rotation] -- <command…>
 #
 # --plain: the args after -- are the whole command, run as given. The start claim, the record
@@ -74,16 +74,15 @@
 # machine config's sessions.permissionMode (machine.ts permission-mode, default
 # auto); --headless --resume adds none (its saved options keep the mode). And it is
 # given --agents, Risa's skeptic agents (asks/skeptic-agents.ts, RISA-2324), unless the args
-# carry their own, once the real claude's --version passed the
-# minimum (a stand-in, RISA_CLAUDE_BIN, skips that, the trace saying so);
+# carry their own, once the real claude is new enough for them
+# (a stand-in, RISA_CLAUDE_BIN, isn't asked, the trace saying so);
 # --headless --resume adds none: its saved options keep the launch's (claude 2.1.340).
 #
-# --headless --cli codex (codex-adapter-later): the launch is headless.ts's Codex launch
-# (`headless.ts launch … --cli codex`: a detached `codex exec` through the agent adapter), the
-# args `--model <m>` and the prompt; no --permission-mode, --agents or --settings is added
-# (Codex takes none), and the record gets cli codex. With --resume, the record's Codex
-# session is resumed through the runner (headless.ts): a live one takes the prompt as input,
-# a dead one a new driver resuming its thread. Every other start clears cli.
+# --cli <program> (codex-adapter-later): it runs that agent program in place of the default one, through its
+# adapter (loops/providers/): the args are the words the program takes, it is given a permission mode only when
+# it takes one, and the record gets its id as cli. Codex takes `--model <m>` and the prompt, and starts only
+# with --headless. With --resume, the record's program is resumed (headless.ts): a live session takes the prompt
+# as input where its program can, a dead one goes on with its conversation. Every other start clears cli.
 #
 # Each start step before claude's exec (lib.sh, the start claim, the permission mode,
 # the words, the release, the launch, the names, the record) writes
@@ -306,7 +305,7 @@ while (($#)); do
     --headless) headless=true ;;
     --resume) resume=true ;;
     --plain) plain=true ;;
-    --cli) cli=${2:?--cli claude|codex}; shift ;;
+    --cli) cli=${2:?--cli <program>}; shift ;;
     --alone) alone=${2:?--alone start|rotation}; shift ;;
     --) shift; break ;;
     *) die "session.sh: unknown option $1 (--kind, --role, --topic, --auto, --managed, --headless, --resume, --cli, --alone, then -- and claude's args; --plain, then -- and a whole command)" ;;
@@ -341,12 +340,9 @@ kind=$got_kind
 role_field="role=$role"
 if $plain && $headless; then die "session.sh: --plain doesn't go with --headless: a headless session is claude's own background launch, and --plain runs the command given"; fi
 if $resume && ! $headless; then die "session.sh: --resume goes with --headless"; fi
-case $cli in "" | claude) codex=false ;; codex) codex=true ;; *) die "session.sh: --cli claude|codex, not $cli" ;; esac
-if $codex && ! $headless; then die "session.sh: --cli codex goes with --headless"; fi
 if $headless; then
   if $resume && (($# != 1)); then die "session.sh: --headless --resume takes one claude arg, the prompt"; fi
 fi
-claude_bin=${RISA_CLAUDE_BIN:-claude}
 # A plain command is set aside whole, so nothing below that reads or adds claude's args sees it.
 plain_cmd=()
 if $plain; then
@@ -374,20 +370,18 @@ done
 # would reach the session's stderr.
 answers=$(mktemp -d "${TMPDIR:-/tmp}/risa-answers.XXXXXX") || die "session.sh: couldn't make a folder for $name's start answers"
 how=terminal
-if $plain; then how=plain; elif $resume; then how=resume; elif $codex; then how=codex; elif $headless; then how=background; fi
+if $plain; then how=plain; elif $resume; then how=resume; elif $headless; then how=background; fi
 # The words the session is opened with go too: what they say and don't (the permission mode, always
 # explicit, RISA-1391; the skeptic agents, RISA-2324; a hotfix's conversation id) is settled there, and a
-# terminal's command line and environment come back whole. The real claude's version is checked against the
-# minimum the agents' definitions need; a stand-in (RISA_CLAUDE_BIN: tests, a wrapper) skips that, the
-# trace saying so. A background session's own launch is headless.ts's, below.
+# terminal's command line and environment come back whole. The program is asked whether it is new enough for what
+# it is given; a stand-in (RISA_CLAUDE_BIN: tests, a wrapper) isn't, the trace saying so. A background session's own launch is headless.ts's, below.
 ask=(--out "$answers" --claim "$name" $$ --begun "$start_t0" ${alone:+--alone "$alone"} --release "$bin/../package.json"
-  --how "$how" --kind "$kind" --role "$role" --main "${main:-$(pwd -P)}" --project "$project_name")
-case $how in terminal | background) [[ -n ${RISA_CLAUDE_BIN:-} ]] || ask+=(--claude-version "$claude_bin") ;; esac
+  --how "$how" ${cli:+--cli "$cli"} --kind "$kind" --role "$role" --main "${main:-$(pwd -P)}" --project "$project_name")
 answers_rc=0
 bounded answers "" node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON "$bin/sessions/session-start.ts" "${ask[@]}" -- "$@" || answers_rc=$?
 start_step answers
 # Each step's answer into ans_<step>_{code,ms,out,err} (bash 3.2: no maps), the folder gone.
-for _s in node claim words release permission-mode claude-version launch session-names; do
+for _s in node claim words release permission-mode version launch session-names; do
   _v=ans_${_s//-/_}
   if [[ -f $answers/$_s.code ]]; then
     read -r "${_v}_code" "${_v}_ms" < "$answers/$_s.code" || true
@@ -469,23 +463,19 @@ if [[ $how == terminal || $how == background ]]; then
   answer permission-mode "not starting"
   ((ans_code != 124)) || exit 1
   ((ans_code == 0)) || die "session.sh: the machine config didn't load"
-  [[ -n $given_mode ]] || mode=(--permission-mode "$ans_out")
-  if [[ -n ${RISA_CLAUDE_BIN:-} ]]; then
-    start_line "claude-version skipped: RISA_CLAUDE_BIN ($claude_bin) is a stand-in"
-  else
-    answer claude-version "not starting"
-    ((ans_code != 124)) || exit 1
-    ((ans_code == 0)) || die "session.sh: not starting $name: its Claude Code failed the version check (the line above)"
-  fi
+  [[ -n $given_mode || -z $ans_out ]] || mode=(--permission-mode "$ans_out")
+  answer version "not starting"
+  ((ans_code != 124)) || exit 1
+  ((ans_code == 0)) || die "session.sh: not starting $name: its program failed the version check (the line above)"
+  [[ -z $ans_out ]] || start_line "version skipped: $ans_out"
 fi
 # Its account, settings and command line, answered before the names, which may never answer.
 answer launch "not starting: its account and settings are unknown"
 ((ans_code == 0)) || exit 2
 
 # The command as a line, each long argument (the prompt) cut short.
-command=$claude_bin
+command=$ans_out
 if $plain; then command=${plain_cmd[0]}; fi
-if $codex; then command="codex exec"; elif $headless; then command+=" --bg"; fi
 for a in ${mode[@]+"${mode[@]}"} "$@" ${plain_cmd[@]+"${plain_cmd[@]:1}"}; do
   ((${#a} > 120)) && a="${a:0:117}..."
   command+=" $(printf %q "$a")"
@@ -655,8 +645,8 @@ if $headless; then
     kept=(reopened="$(now)")
   else
     launch=(launch "$name" "$kind" --display "${display:-$name}" ${role:+--role "$role"})
-    ! $codex || launch+=(--cli codex)
-    # cli= first: a Claude launch clears a Codex record's, a Codex one prints its own.
+    [[ -z $cli ]] || launch+=(--cli "$cli")
+    # cli= first: the default program's launch clears another's, any other prints its own.
     kept=(model="$model" remote="$remote" reopened= handedOff= cli= "$role_field" ${persona_field:+"$persona_field"})
   fi
   printed=$(node "$bin/sessions/headless.ts" "${launch[@]}" -- ${mode[@]+"${mode[@]}"} "$@") || exit 1
@@ -679,15 +669,15 @@ trap 'rc=$?; [[ -s $pidfile ]] || start_stopped $rc; rm -f "$pidfile"; release_c
 # child, and taken back off before claude gets its environment). The record written,
 # the start claim goes (its wrapper's pid, RISA_CLAIM_PID), then the exec.
 code=0
-if $plain; then plain_field=plain=true; set -- "${plain_cmd[@]}"; else plain_field=plain=; set -- "${launch_args[@]}"; fi
+if $plain; then plain_field=plain=true; cli_field=cli=; set -- "${plain_cmd[@]}"; else plain_field=plain=; cli_field=cli=$cli; set -- "${launch_args[@]}"; fi
 export -f bounded no_answer pid_tree start_now start_line start_step
 RISA_CLAIM_PID=$wrapper_pid drop_brief=$drop_brief start_name=$start_name start_log=$start_log start_at=$start_at start_t0=$start_t0 \
-  bash -c 'bounded record "not starting" node "$1" set "$2" --release "$RISA_CLAIM_PID" pid=$$ kind="$3" topic="$4" started="$5" command="$6" auto="$7" managed="$8" model="$9" remote="${10}" dir="${11}" rotating= ended= selfEnded= exit= bye= removing= lander= reopened= headless= sessionId= launchId= bgId= configDir= settingsFile= cli= ${13:+"${13}"} ${14:+"${14}"} ${15:+"${15}"} ${16:+"${16}"} "${17}" "${18}" "${19}" &&
+  bash -c 'bounded record "not starting" node "$1" set "$2" --release "$RISA_CLAIM_PID" pid=$$ kind="$3" topic="$4" started="$5" command="$6" auto="$7" managed="$8" model="$9" remote="${10}" dir="${11}" rotating= ended= selfEnded= exit= bye= removing= lander= reopened= headless= sessionId= launchId= bgId= configDir= settingsFile= "${20}" ${13:+"${13}"} ${14:+"${14}"} ${15:+"${15}"} ${16:+"${16}"} "${17}" "${18}" "${19}" &&
   echo $$ > "${12}" && start_step record && { [[ -z $drop_brief ]] || rm -f "$drop_brief"; } && unset drop_brief && start_now && start_line "exec $((start_ms - start_t0))ms since begun" &&
   export -nf bounded no_answer pid_tree start_now start_line start_step && unset start_name start_log start_at start_t0 RISA_CLAIM_PID &&
-  shift 19 && export RISA_SESSION_PID=$$ &&
+  shift 20 && export RISA_SESSION_PID=$$ &&
   { [[ -z ${RISA_SESSION_TMP:-} ]] || export TMPDIR=$RISA_SESSION_TMP CLAUDE_CODE_TMPDIR=$RISA_SESSION_TMP; } && exec "$@"' _ \
-  "$bin/sessions/sessions.ts" "$name" "$kind" "$topic" "$(now_ms)" "$command" "$auto" "$managed" "$model" "$remote" "$(pwd -P)" "$pidfile" "$persona_field" "$session_field" "$release_field" "$handed_field" "$role_field" "$plain_field" "$builder_field" "$@" || code=$?
+  "$bin/sessions/sessions.ts" "$name" "$kind" "$topic" "$(now_ms)" "$command" "$auto" "$managed" "$model" "$remote" "$(pwd -P)" "$pidfile" "$persona_field" "$session_field" "$release_field" "$handed_field" "$role_field" "$plain_field" "$builder_field" "$cli_field" "$@" || code=$?
 
 pid=$(cat "$pidfile" 2>/dev/null || true)
 if [[ -z $pid ]]; then

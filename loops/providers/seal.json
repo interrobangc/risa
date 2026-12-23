@@ -6,15 +6,22 @@
     "CONFIG_DIR_VAR",
     "REFUSALS",
     "Refusal",
+    "accountChoice",
+    "accountEnv",
     "accountKey",
     "accountStatePath",
+    "accountsProgram",
     "adapterFor",
     "adapters",
+    "can",
+    "conversationOf",
     "currentAccount",
     "currentAccountOf",
     "findLaunch",
     "hookInput",
     "isOurs",
+    "isOwnAccount",
+    "onOwnAccount",
     "isService",
     "linkProblems",
     "loginCheckOff",
@@ -24,6 +31,7 @@
     "oursAbove",
     "oursIn",
     "ownJob",
+    "programOf",
     "readAccountState",
     "refusalOf",
     "restoreMemory",
@@ -37,10 +45,5 @@
     "withoutSession",
     "writeAccountState"
   ],
-  "temporary": {
-    "claudeAccount": "Part 8",
-    "claudeChoiceFor": "Part 8",
-    "claudeEnv": "Part 8",
-    "codexHome": "Part 8"
-  }
+  "temporary": {}
 }

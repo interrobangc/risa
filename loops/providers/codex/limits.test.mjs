@@ -1,10 +1,11 @@
 // Codex's own limits (log.ts limitsOf) read from a fictional log, and written as a
-// usage reading under Codex's account (usage.ts writeCodexReading). Every log is made up.
+// usage reading under Codex's account (usage.ts writeReading). Every log is made up.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { limitsOf } from "./log.ts";
-import { codexAccount, readUsage, writeCodexReading } from "../../cost/usage.ts";
+import { readUsage, writeReading } from "../../cost/usage.ts";
+import { adapterFor } from "../door.ts";
 import { testTempDir } from "../../test-support/test-temp.mjs";
 
 const jsonl = (rows) => rows.map((r) => JSON.stringify(r)).join("\n") + "\n";
@@ -65,9 +66,10 @@ describe("limitsOf", () => {
   });
 });
 
-describe("writeCodexReading", () => {
+describe("writeReading", () => {
   const now = Date.parse("2026-12-01T10:10:00Z");
   const env = { HOME: "/x/home", CODEX_HOME: "/x/codex" };
+  const account = adapterFor("codex").account.key(env);
   const limits = {
     fiveHour: { percent: 42, resetsAt: "2026-12-01T14:00:00.000Z" },
     sevenDay: { percent: 15, resetsAt: "2026-12-05T09:00:00.000Z" },
@@ -75,23 +77,23 @@ describe("writeCodexReading", () => {
 
   it("writes a reading Codex's account merges and Claude's default doesn't see", () => {
     const dir = testTempDir("codex-usage-");
-    writeCodexReading(dir, { session: "slice-demo-1", pid: 4242, limits, now, env });
-    const codex = readUsage(dir, { now, env, account: codexAccount(env) });
+    writeReading(dir, { session: "slice-demo-1", pid: 4242, limits, now, account });
+    const codex = readUsage(dir, { now, env, account });
     expect(codex.fiveHour).toMatchObject({ percent: 42, resetsAt: Date.parse(limits.fiveHour.resetsAt) });
     expect(codex.sevenDay).toMatchObject({ percent: 15, resetsAt: Date.parse(limits.sevenDay.resetsAt) });
     expect(readUsage(dir, { now, env: { HOME: "/x/home" }, account: null }).known).toBe(false);
-    expect(codexAccount(env)).toBe("codex:/x/codex");
+    expect(account).toBe("codex:/x/codex");
   });
 
   it("keeps changedAt while a figure is restated, and writes nothing with no window", () => {
     const dir = testTempDir("codex-usage-");
     const file = join(dir, "slice-demo-1.json");
-    writeCodexReading(dir, { session: "slice-demo-1", pid: 4242, limits, now, env });
-    writeCodexReading(dir, { session: "slice-demo-1", pid: 4242, limits, now: now + 60_000, env });
+    writeReading(dir, { session: "slice-demo-1", pid: 4242, limits, now, account });
+    writeReading(dir, { session: "slice-demo-1", pid: 4242, limits, now: now + 60_000, account });
     const r = JSON.parse(readFileSync(file, "utf8"));
     expect(r.windows.fiveHour.changedAt).toBe(new Date(now).toISOString());
     expect(r.windows.fiveHour.at).toBe(new Date(now + 60_000).toISOString());
-    expect(writeCodexReading(dir, { session: "slice-demo-2", limits: {}, now, env })).toBeNull();
+    expect(writeReading(dir, { session: "slice-demo-2", limits: {}, now, account })).toBeNull();
     expect(() => readFileSync(join(dir, "slice-demo-2.json"))).toThrow(/ENOENT/);
   });
 });

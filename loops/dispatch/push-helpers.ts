@@ -5,7 +5,6 @@
 // have ended with `claude rm <id>` (the Claude adapter's `remove`), under the job's own config
 // folder. Only a job recorded here is ever removed, never one found by name.
 import { join } from "node:path";
-import { CLAUDE } from "../config/host.ts";
 import { adapterFor } from "../providers/door.ts";
 import { liveState } from "../sessions/sessions.ts";
 import { readStateFile, updateStateFile } from "./lock-holder.ts";
@@ -71,7 +70,7 @@ export function removeEndedHelpers(sessions: string, out: (line: string) => void
       if (now - job.at < UNREAD_KEEP_MS) continue;
       out(`push helper: ${job.bgId} left in the list, its state unreadable for a day: ${live.cause}`);
     } else {
-      const r = adapterFor(CLAUDE).remove(job);
+      const r = adapterFor(null).remove(job);
       const tries = (job.tries ?? 0) + 1;
       if (!r.ok && tries === 1)
         out(`push helper: removing ${job.bgId} failed (tried ${REMOVE_TRIES} times in all): ${r.said}`);

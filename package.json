@@ -33,6 +33,7 @@
     "modules:check": "node loops/checks/new-modules.ts",
     "rules:check": "node loops/checks/rule-checks.ts",
     "models:check": "node loops/checks/model-names.ts",
+    "providers:check": "node loops/checks/provider-names.ts",
     "typecheck": "node loops/checks/typecheck.ts",
     "contexts": "node loops/checks/context-report.ts",
     "times:missing": "node ci/test-times.mjs missing",

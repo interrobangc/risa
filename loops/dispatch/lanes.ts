@@ -6,11 +6,11 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { drainSettings, planOf } from "./drain-core.ts";
 import { accountModeOf, accountsOf, laneCapOf, loadMachineConfig, tagsOf } from "../config/machine.ts";
-import { CONFIG_DIR_VAR, accountKey } from "../providers/door.ts";
+import { CONFIG_DIR_VAR, accountKey, isOwnAccount } from "../providers/door.ts";
 import { headroomAccount, laneAccountStep, swapPercent } from "../scheduling/account-choice.ts";
 import { runningRelease } from "../landing/pin.ts";
 import { readRecords, recordLive, writeRecord } from "../sessions/sessions.ts";
-import { isCodexAccount, mergeReadings, readReadings, readUsage, staleMsOf } from "../cost/usage.ts";
+import { mergeReadings, readReadings, readUsage, staleMsOf } from "../cost/usage.ts";
 import { backlogIds, branchKinds, loadConfig } from "../config/config.ts";
 import { HERE, OWN_ROOT, unblockDue } from "./base.ts";
 import { updateState } from "./state.ts";
@@ -214,8 +214,8 @@ function accountFactsOf(
   const accounts = accountsOf(m);
   if (!accounts.length) return null;
   const dirs = [...new Set([p.usage, ...(m?.repos ?? []).map((r) => join(r.path, ".loops", ".usage"))])];
-  // A Codex run's reading (a `codex:` account) is never a Claude account's.
-  const all = dirs.flatMap((d) => (d ? readReadings(d) : [])).filter((r) => !isCodexAccount(r.account));
+  // A reading under a program's own account is never a listed one's.
+  const all = dirs.flatMap((d) => (d ? readReadings(d) : [])).filter((r) => !isOwnAccount(r.account));
   const staleMs = staleMsOf(env);
   const watch = !drainSettings(env).off;
   const readings: Record<string, any> = {};
@@ -342,9 +342,7 @@ export function machineTick(
   const build = () => {
     const m = loadMachineConfig({ env });
     const dirs = [...new Set([p.usage, ...(m?.repos ?? []).map((r) => join(r.path, ".loops", ".usage"))])];
-    const readings = dirs
-      .flatMap((d) => (d ? readReadings(d) : []))
-      .filter((r) => !isCodexAccount(r.account));
+    const readings = dirs.flatMap((d) => (d ? readReadings(d) : [])).filter((r) => !isOwnAccount(r.account));
     const merged = (key: string | null) =>
       mergeReadings(
         readings.filter((r) => (r.account ?? null) === key),

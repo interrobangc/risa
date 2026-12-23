@@ -39,6 +39,7 @@ import type { Pick as DispatchPick } from "./dispatch-pick.ts";
 import type { Claims } from "../fleet/fleet-claims.ts";
 import type { check as outageCheck } from "../store/hub-outage.ts";
 import { countsAs } from "../roles/door.ts";
+import { adapters, onOwnAccount } from "../providers/door.ts";
 
 // ---- the move's notices and a down hub (fleet-state-3) ----------------------------
 
@@ -298,19 +299,26 @@ export function limitsOf(
   }
   const drain = drainOf(p, g, env, acct.account, auto?.backup.has(acct.account) ?? false);
   facts.drain = { state: drain.state, why: drain.why, allow: drain.allow ?? null };
-  // Codex's own drain, and the kinds whose role runs on Codex: judged by it, not Claude's.
-  const codex = drainOf(p, g, env, acct.account, false, "codex");
-  facts.codexDrain = { state: codex.state, why: codex.why, allow: codex.allow ?? null };
-  // A logged-out Codex holds its kinds as a drain does (RISA-4269).
-  if (acct.logins?.codexOut && codex.state !== "limited")
-    facts.codexDrain = { state: "draining", why: "Codex is logged out (run codex login)", allow: null };
+  // The drain of each program with an account of its own, and the kinds whose role runs on one: judged by it.
+  for (const { id, label } of adapters().filter((a) => !a.can.accounts)) {
+    const own = drainOf(p, g, env, acct.account, false, id);
+    // One logged out holds its kinds as a drain does (RISA-4269).
+    const out = acct.logins?.all.find((l) => l.own === id && l.loggedIn === false);
+    facts.ownDrains[id] =
+      out && own.state !== "limited"
+        ? { state: "draining", why: `${label} is logged out (run ${out.line})`, allow: null }
+        : { state: own.state, why: own.why, allow: own.allow ?? null };
+  }
   let machine = null;
   try {
     machine = loadMachineConfig({ env });
   } catch (e) {
     out(`drain: loading the machine config failed: ${e instanceof Error ? e.message : String(e)}`);
   }
-  facts.codexKinds = ["prd", "plan"].filter((k) => agentFor(countsAs(k).machine, machine).cli === "codex");
+  for (const kind of ["prd", "plan"]) {
+    const own = onOwnAccount(agentFor(countsAs(kind).machine, machine).cli);
+    if (own) facts.ownKinds[kind] = own.id;
+  }
   // The account swap (drain-core.ts swapActions): a managed session still on the old account holds
   // the pick as draining (no start, plan or reopen; no allowance past it).
   let swap: ReturnType<typeof swapOf> = null;

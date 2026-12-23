@@ -99,8 +99,8 @@ const job = (model: string, flags?: ModelRule["flags"]): ModelRule => ({
   ...(flags ? { flags } : {}),
 });
 
-/** A provider Risa names no model for: the machine's, else the session's last. */
-const OTHER: Role["models"][AgentCli] = {
+/** Each role's models on a provider Risa names none for: the machine's, else the session's last. */
+export const OTHER: Rules = {
   otherwise: { usual: null, from: ["machine", "asked", "recorded"] },
 };
 
@@ -149,7 +149,7 @@ const role = (name: string, { as, models, ...entry }: Entry = {}): Role => ({
   ...PLAIN,
   ...entry,
   as: { project: name, login: as?.project ?? name, machine: as?.project ?? name, ...as },
-  models: { claude: { job: job(SONNET), ...models }, codex: OTHER },
+  models: { claude: { job: job(SONNET), ...models } },
 });
 
 const orchestrator = role("prd", {

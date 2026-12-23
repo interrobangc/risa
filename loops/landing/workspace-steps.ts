@@ -84,7 +84,7 @@ import { configIn, configPath, loadConfig } from "../config/config.ts";
 import { autostartScript } from "./install.ts";
 import { adapterFor, adapters } from "../providers/door.ts";
 import { editJsonFile, isInside, realish } from "../shared/paths.ts";
-import { machineConfigPath } from "../config/machine.ts";
+import { accountsOf, machineConfigPath } from "../config/machine.ts";
 import { servicesPath } from "../jobs/door.ts";
 
 /** The fleet folder's place under the home folder when RISA_WORKSPACE is unset. */
@@ -421,10 +421,18 @@ export function migratePlan({
   return journal ? { root, repos, problems, steps, journal } : { root, repos, problems, steps };
 }
 
+/** The account folders MACHINE names: each account's, and each repo's pins. */
+const accountFolders = (machine: PlanMachine | null): string[] => [
+  ...accountsOf(machine as any).map((a) => a.dir),
+  ...(machine?.repos ?? []).flatMap(({ claudeConfigDir: pin }) =>
+    typeof pin === "string" ? [pin] : Object.values(pin ?? {}),
+  ),
+];
+
 /** Each program whose files name a checkout's folder, how they follow its move, and the accounts' folders MACHINE uses of it. */
 const followers = (machine: PlanMachine | null, env: Env) =>
   adapters().flatMap(({ id: cli, wrote: { follow } }) =>
-    follow ? [{ cli, follow, homes: follow.homes({ machine, env }) }] : [],
+    follow ? [{ cli, follow, homes: follow.homes({ named: accountFolders(machine), env }) }] : [],
   );
 
 /** The accounts' folders of every such program. */

@@ -11,7 +11,7 @@
 // record and the two keys into its facts. A row or a config that can't be read is passed as
 // null and gives today's answer.
 import { landerModelOf } from "../config/machine.ts";
-import { CLAUDE } from "../config/host.ts";
+import { DEFAULT_PROGRAM } from "../config/names.ts";
 import { describe } from "../roles/door.ts";
 import type { RoleFacts } from "../roles/door.ts";
 
@@ -50,7 +50,7 @@ export function orchestratorModel({
       : {
           flags: flagged(row) ? ["lander"] : [],
           configured: nameOr(lander?.model) ?? nameOr(landerModelOf(machine)),
-          recorded: { provider: CLAUDE, model: nameOr(record?.model) },
+          recorded: { provider: DEFAULT_PROGRAM, model: nameOr(record?.model) },
         };
   return describe("prd", { when, ...facts }).model.claude ?? "";
 }

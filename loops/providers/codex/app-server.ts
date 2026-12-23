@@ -4,7 +4,7 @@
 // groups of their own go too.
 import { spawn } from "node:child_process";
 import { appendFileSync } from "node:fs";
-import { CODEX } from "../../config/host.ts";
+import { CODEX } from "./home.ts";
 import { terminateTree } from "../../shared/processes.ts";
 import { effortArgs, type DriverSpec } from "./files.ts";
 import { HOOK_TRUST_BYPASS } from "./hooks.ts";

@@ -11,7 +11,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { CLAUDE, shWord } from "../../config/host.ts";
+import { shWord } from "../../config/host.ts";
 import {
   processOf,
   processProbe,
@@ -23,6 +23,7 @@ import {
 } from "../../shared/processes.ts";
 import { Refusal, waitDeadline } from "../adapter.ts";
 import {
+  CLAUDE,
   CLAUDE_DIR,
   claudeBin,
   claudeEnv,
@@ -35,6 +36,8 @@ import {
 } from "../claude/home.ts";
 import { account } from "../claude/login.ts";
 import { dropSettings, launchSettings, markForPosts } from "../claude/settings.ts";
+import { version } from "../claude/version.ts";
+import { launchWords } from "../claude/words.ts";
 import { wrote } from "../claude/wrote.ts";
 import type {
   Adapter,
@@ -388,6 +391,7 @@ function find({ name, cwd, files, homes, table }: LeftLaunch): LaunchFound {
 /** Claude Code's background sessions. */
 export const adapter: Adapter = {
   id: CLAUDE,
+  label: "Claude",
   wrote,
   account,
   sessionVars: SESSION_VARS,
@@ -401,7 +405,16 @@ export const adapter: Adapter = {
     ownUsage: true,
     hosted: true,
     companion: false,
+    accounts: true,
+    agents: true,
+    permissionMode: true,
+    posts: true,
+    background: true,
+    lastMessage: false,
   },
+  words: launchWords,
+  command: (background, env) => `${claudeBin(env)}${background ? " --bg" : ""}`,
+  version,
   /** `claude --settings <json> …`, on the launch's account. */
   terminal(launch) {
     const env = envOf(launch);

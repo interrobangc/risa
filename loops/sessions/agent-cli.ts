@@ -1,26 +1,25 @@
 // Which program, model and effort a role runs on: the machine config's `agents` key
-// (config/machine.ts); a role it doesn't name runs on Claude. And what a caller hands every
+// (config/machine.ts); a role it doesn't name runs on the default one. And what a caller hands every
 // program it starts: the hook script, Risa's own folders, and what ending a turn means. The
 // programs themselves are behind loops/providers/door.ts.
 //
-// CLI: node agent-cli.ts cli <role>   prints the role's CLI (`claude` or `codex`), for
+// CLI: node agent-cli.ts cli <role>   prints the role's CLI (its id), for
 //                                     the prompt scripts; exit 2 on a bad role or file
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { OUTBOX } from "../asks/outbox.ts";
-import { CLAUDE } from "../config/host.ts";
 import {
   MACHINE_DIR,
   MachineConfigError,
   headlessKinds,
   loadMachineConfig,
   type AgentCli,
-  type CodexEffort,
+  type Effort,
   type Machine,
 } from "../config/machine.ts";
-import { namesOf } from "../config/names.ts";
+import { DEFAULT_PROGRAM, namesOf } from "../config/names.ts";
 
 /** The roles the machine config's `agents` may name (loops/roles/names.json). */
 export const AGENT_ROLES = namesOf("agents");
@@ -31,13 +30,13 @@ export const DEFAULT_HOOK = join(dirname(fileURLToPath(import.meta.url)), "conte
 /** The shell script a Codex run's hooks run through (context-link.sh), as Claude's settings name it. */
 export const CONTEXT_LINK = fileURLToPath(new URL("./context-link.sh", import.meta.url));
 
-/** The CLI, model and Codex reasoning effort ROLE runs on: Claude, with neither, when MACHINE names none. */
+/** The program, model and reasoning effort ROLE runs on: the default program, with neither, when MACHINE names none. */
 export function agentFor(
   role: string,
   machine: Machine | null | undefined,
-): { cli: AgentCli; model?: string; effort?: CodexEffort } {
+): { cli: AgentCli; model?: string; effort?: Effort } {
   const entry = machine?.agents?.[role];
-  if (!entry) return { cli: CLAUDE };
+  if (!entry) return { cli: DEFAULT_PROGRAM };
   return {
     cli: entry.cli,
     ...(entry.model ? { model: entry.model } : {}),
@@ -79,6 +78,9 @@ export const homeFolders = (env: Record<string, string | undefined> = process.en
   resolve(env.RISA_INBOX_STORE || join(env.HOME || homedir(), MACHINE_DIR, "inbox-store")),
   env.RISA_WORKERS_DIR || join(env.HOME || homedir(), MACHINE_DIR, "workers"),
 ];
+
+/** The variable that tells prompt.sh whose prompt it renders: its session's program, when not the default one. */
+export const AGENT_CLI_VAR = "RISA_AGENT_CLI";
 
 if (isMain(import.meta.url)) {
   const [verb, role] = process.argv.slice(2);

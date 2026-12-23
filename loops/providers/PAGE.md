@@ -6,12 +6,13 @@ The page accepted by rewrite-review on 2026-12-22 under the user's delegation (R
 
 **Its door** (the only thing other code or projects may use):
 
-- **A program's adapter,** by its id (a record that names none is Claude's), and **what it can do:** remote control, live input, attach, skills, a sandbox, a usage account of its own, whether a service of its own runs its background sessions (and may move or drop one), and a companion.
+- **A program's adapter,** by its id (a record that names none is the default program's), and **what it can do:** remote control, live input, attach, skills, a sandbox, usage it reports, whether a service of its own runs its background sessions (and may move or drop one), a companion, whether it runs on any of the accounts the machine lists or on one of its own, agents a session starts itself, a permission mode, a socket for posts, being woken by what it left in the background, and where a one-off's last message is. A program this release doesn't know can do nothing.
+- **The words it is opened with,** read by the program that takes them; the command its record names; whether the one installed is new enough.
 - **Launch, resume, stop, remove, attach, send.** A launch has one shape for every program: names, folder, prompt, model, effort, permission mode, tools, drops, agent definitions, plugin folder, hooks, environment, extra writable folders, account, and what taking posted mail needs. It takes no kind and no role. An adapter turns it into its own arguments, or refuses what it can't run. In a terminal the caller runs what the adapter answers: a command line and an environment.
 - **Alive:** whether a session runs, and under which process now; which processes are ours, and which of ours another runs under; whose conversation a process holds, and an environment free of the session it was started from; the background job a shell runs in, and its stop; the finding of a launch whose caller died.
 - **A one-off run.**
 - **What a program wrote** (`adapter.wrote`): a session's turns and last lines, its size, its usage, its login signs, whether it ends on a notification, a subagent's run and the commands refused in it; where its logs are; and how its files follow a moved checkout. The caller names the session or the folder; the adapter knows the file. **A hook's input** has one shape for every program.
-- **Accounts:** the current one and its state file; the folder a session gets, from the repo's pin, the account its record names (the caller hands it in) and the current one, and the environment it starts under; an account's links and set-up; a login the API refused. Each program answers for its own (`adapter.account`): whether one is logged in, the line that logs it in, why a start on it is refused, its plan.
+- **Accounts:** the current one and its state file; the folder a session gets, from the repo's pin, the account its record names (the caller hands it in) and the current one, and the environment it starts under; an account's links and set-up; a login the API refused. Each program answers for its own (`adapter.account`): whether one is logged in, the line that logs it in, why a start on it is refused, its plan, and the key that tells its account from any other's.
 - **Claude's memory of a project:** made one with its store's copy, what that would do, retired, turned back, and the line that says what is left to move.
 - **The command,** the same answers for shell callers, and whether the default program answers.
 
@@ -72,15 +73,15 @@ A session outlives a release: the next one still finds, stops and resumes it, on
 
 - `adapter.ts`: the one interface.
 - `adapters/<id>.ts`: one file a program, `claude.ts` and `codex.ts`. No list names them.
-- `codex/`: the Codex adapter's driver, a process a session. `driver.ts` runs the thread; `app-server.ts` and `rpc.ts` talk to the CLI, `control.ts` answers its socket, `companion.ts` runs the companion, `wake.ts` times an idle thread, `turns.ts` keeps its turns and draft, `files.ts` names its files, `hooks.ts` writes its hooks, `home.ts` and `login.ts` know its home and login, `log.ts` reads the CLI's log and limits, `wrote.ts` answers what is asked of them.
-- `claude/`: Claude Code's own. `home.ts` knows its folder, state file, environment and trusted folders, `login.ts` its login, `settings.ts` makes the settings a session is launched with, `links.ts` what a backup account shares with the main one. `logs.ts` finds its logs, `turns.ts`, `usage.ts` and `agent-run.ts` read one, `move.ts` renames what names a moved checkout, `wrote.ts` answers with them.
+- `codex/`: the Codex adapter's driver, a process a session. `driver.ts` runs the thread; `app-server.ts` and `rpc.ts` talk to the CLI, `control.ts` answers its socket, `companion.ts` runs the companion, `wake.ts` times an idle thread, `turns.ts` keeps its turns and draft, `files.ts` names its files, `hooks.ts` writes its hooks, `home.ts` and `login.ts` know its home and login, `words.ts` reads the words a session is opened with, `log.ts` reads the CLI's log and limits, `wrote.ts` answers what is asked of them.
+- `claude/`: Claude Code's own. `home.ts` knows its folder, state file, environment and trusted folders, `login.ts` its login, `words.ts` reads the words a session is opened with, `version.ts` says whether it is new enough, `settings.ts` makes the settings a session is launched with, `links.ts` what a backup account shares with the main one. `logs.ts` finds its logs, `turns.ts`, `usage.ts` and `agent-run.ts` read one, `move.ts` renames what names a moved checkout, `wrote.ts` answers with them.
 - `accounts.ts`: the current account and its state file, the folder a session gets, the environment it starts under.
 - `login.ts`: what is asked of a program's accounts, and how long an answer is kept; `login-refusals.ts` keeps the logins the API refused.
 - `transcripts.ts`: what is asked of what a program wrote; `log-lines.ts` reads a log as it grows, for each of them; `hook-input.ts` reads a hook's input.
 - `memory-copy.ts`, `memory-retire.ts`, `memory-retired.ts`: Claude's memory in the store, its retirement, and whether it is retired.
-- `processes.ts`: whose process a command line is, over every program: the lists, the walk up, the caller's own background job, a launch left running.
+- `processes.ts`: whose process a command line is, over every program: the lists, the walk up, the conversation one holds, the caller's own background job, a launch left running.
 - `command.ts`: the door's answers for shell callers.
-- `registry.ts`: which programs there are, by the folder's file names, each loaded when first asked for.
+- `registry.ts`: which programs there are, by the folder's file names (`loops/config/names.ts` reads them, so the machine's config knows the ids without loading one), each loaded when first asked for; what one can do, and which run on the machine's accounts.
 
 ## Imports
 
@@ -93,4 +94,4 @@ Providers imports only the base: the config context, the shared helpers and, for
 - **The door's names:** it exports only the listed ones, and temporary ones, each kept until the part it names.
 - **The imports:** none but the base, and none past the door.
 - **The words:** no module names a role or a kind, a mailbox, the tender, a topic, a lane or a budget.
-- **A program's id** in quotes outside this folder and a short written list fails the build. It comes with the last part.
+- **A program's id** in quotes or tested in a shell script, outside this folder and a short written list fails the build (`loops/checks/provider-names.ts`).

@@ -21,7 +21,8 @@
 //
 // The hub record is the told set: two machines reading the same account tell it once, and a
 // new reset time (the window rolled over) is a new key, so the next window tells again.
-import { isCodexAccount, mergeReadings } from "./usage.ts";
+import { isOwnAccount } from "../providers/door.ts";
+import { mergeReadings } from "./usage.ts";
 
 /** The notice's windows: the machine config's name, the reading's, and the label people read. */
 export const NOTICE_WINDOWS = [
@@ -63,7 +64,7 @@ export function accountReadings(
 ): AccountReading[] {
   const by = new Map<string | null, any[]>();
   for (const r of readings) {
-    if (!r || typeof r !== "object" || isCodexAccount(r.account)) continue;
+    if (!r || typeof r !== "object" || isOwnAccount(r.account)) continue;
     const a = r.account ?? null;
     by.set(a, [...(by.get(a) ?? []), r]);
   }

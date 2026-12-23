@@ -44,7 +44,6 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { setImmediate } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { CLAUDE } from "../config/host.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import { namesOf } from "../config/names.ts";
 import type { Machine } from "../config/machine.ts";
@@ -56,6 +55,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { processLive } from "../shared/live.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { unknownOption } from "../shared/unknown-option.ts";
+import { adapterFor } from "../providers/door.ts";
 import { agentFor } from "./agent-cli.ts";
 import { agentPrompt } from "./agent-job-prompt.ts";
 import {
@@ -113,7 +113,7 @@ export function outsideName(label: string | undefined, session: string) {
  * outsideName; session.sh's name stays SESSION) given PROMPT; the caller's RISA_MACHINE_CONFIG
  * goes along when it is set, an empty one too (machineConfig undefined: unset, left out). ROLE's
  * `agents` entry in MACHINE gives the CLI and model (agentFor): on Claude its model, when it
- * names one, else MODEL; on another CLI it is session.sh's plain mode on `codex-run`, which reads
+ * names one, else MODEL; on another CLI it is session.sh's plain mode on `one-shot`, which reads
  * the rest from the record. Pure.
  */
 export function sessionStart({
@@ -149,11 +149,11 @@ export function sessionStart({
   if (machineConfig !== undefined) vars.RISA_MACHINE_CONFIG = machineConfig;
   const start = [join(loops, "sessions", "session.sh"), session, "--kind", "side"];
   const agent = role ? agentFor(role, machine) : null;
-  if (agent && agent.cli !== CLAUDE)
+  if (agent && !adapterFor(agent.cli).can.attach)
     return {
       args: [
         ...[...start, "--plain", "--", "node", ...TS_HOOK_ARGS],
-        ...[join(loops, "sessions", "agent-job-result.ts"), "codex-run", id],
+        ...[join(loops, "sessions", "agent-job-result.ts"), "one-shot", id],
       ],
       vars,
     };
@@ -281,7 +281,7 @@ export function startAgent(args: string[], env: Env, cwd: string): string {
   }
   // Sandboxed, a planner can't write a worktree's own files under the main checkout's
   // `.git`, so it could neither commit nor land its plan (RISA-3754).
-  if (role === "planner" && agentFor(role, machine).cli !== CLAUDE) {
+  if (role === "planner" && adapterFor(agentFor(role, machine).cli).can.sandbox) {
     const main = mainCheckout(cwd);
     if (main && checkoutOf(cwd) !== realpathSync(main))
       throw new JobRefusal(
@@ -418,7 +418,7 @@ function runAgent(id: string, env: Env): void {
   launcher.on("exit", (code: number | null) => {
     launching = false;
     if (ended || stopping) return;
-    // A codex-run that failed at once (no such CLI, a refused flag) ends before the opener
+    // A one-shot that failed at once (no such CLI, a refused flag) ends before the opener
     // sees it up, its result saying why.
     if (code !== 0 && result()) return;
     if (code !== 0) return fail(`job: ${session} didn't start (session.sh exited ${code})`);

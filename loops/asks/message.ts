@@ -244,6 +244,7 @@ import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
 import { waitCommand } from "../sessions/wait-words.ts";
 import { readRecord as readJob } from "../jobs/door.ts";
 import { nameOf, readName, topicOfName } from "../roles/door.ts";
+import { can } from "../providers/door.ts";
 
 type Config = Record<string, any>;
 type Store = ReturnType<typeof storeFor>;
@@ -600,8 +601,8 @@ export function addressFacts(main: string, own: boolean, env: Env) {
   const idle = (name: string) => {
     const s = headlessSlice(name, true);
     // Mail reaches it unread, idle or not (offload-last-hop-4): posted into its recorded inbox
-    // socket by the sweep, or steered into a live Codex driver.
-    const reached = s && (s.record.inboxSocket || s.record.cli === "codex");
+    // socket by the sweep, or steered into a live session.
+    const reached = s && (s.record.inboxSocket || can(s.record, "liveInput"));
     const quiet = s && !reached && sliceIdle(sessions, name, s.record);
     return quiet ? { since: quiet.since, restart: s.restart } : null;
   };

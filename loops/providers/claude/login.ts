@@ -7,6 +7,7 @@ import { LOGIN_LIMIT_MS, keptLogin, loginCheckOff } from "../login.ts";
 import type { AccountFacts, Login, LoginRun } from "../login.ts";
 import {
   accountKey,
+  claudeAccount,
   claudeBin,
   claudeEnv,
   claudeEnvPrefix,
@@ -59,6 +60,7 @@ const run: LoginRun = ({ env, limitMs }) => {
 
 export const account: AccountFacts = {
   home: (env = process.env) => claudeHome(env as NodeJS.ProcessEnv),
+  key: (env = process.env) => claudeAccount(env as NodeJS.ProcessEnv),
   trusts: (dir, env = process.env) => folderTrusted(dir, claudeState(env as NodeJS.ProcessEnv)),
   login(dir, { env = process.env, run: ask = run, ...kept } = {}) {
     const key = accountKey(dir, env);

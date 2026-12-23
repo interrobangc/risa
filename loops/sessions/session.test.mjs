@@ -20,7 +20,8 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { personaFor } from "../roles/persona.ts";
-import { MIN_CLAUDE, skepticAgents } from "../asks/skeptic-agents.ts";
+import { skepticAgents } from "../asks/skeptic-agents.ts";
+import { MIN_CLAUDE } from "../providers/claude/version.ts";
 import { processOf } from "../shared/processes.ts";
 import { writeRecord } from "./sessions.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
@@ -704,11 +705,11 @@ describe("session.sh's skeptic agents and Claude Code version (RISA-2324)", () =
     const old = real("2.1.100");
     expect(old.status).toBe(1);
     expect(existsSync(join(state, "args"))).toBe(false);
-    expect(log()).toMatch(/start: claude-version failed \(exit 1\)/);
+    expect(log()).toMatch(/start: version failed \(exit 1\)/);
     expect(log()).toMatch(/start: stopped \(exit 1\) before claude$/m);
     expect(real(MIN_CLAUDE).status).toBe(0);
     expect(args()).toContain("--agents");
-    expect(log()).toMatch(/start: claude-version \d+ms$/m);
+    expect(log()).toMatch(/start: version \d+ms$/m);
   });
 });
 

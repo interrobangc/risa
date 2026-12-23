@@ -45,7 +45,7 @@ const dead = { live: false, configDir: "/acct", transcript: true };
 
 describe("chooseCommand on a Codex record", () => {
   it("resumes a dead one through the runner, headless, with the resume prompt", () => {
-    const c = chooseCommand({ ...prd, record: codexRecord, headless: dead, codexModel: "gpt-role" });
+    const c = chooseCommand({ ...prd, record: codexRecord, headless: dead, programModel: "gpt-role" });
     expect(c).toMatchObject({ mode: "resume", headless: true, session: "prd-t" });
     expect(c.command).toContain(`${WRAPPER} prd-t --headless --cli codex --resume -- "$(`);
     expect(c.command).toContain("RISA_AGENT_CLI=codex /o/loops/prompt.sh orchestrator t --resume");
@@ -54,11 +54,23 @@ describe("chooseCommand on a Codex record", () => {
   });
 
   it("with --carry-on, resumes with the carry-on prompt alone; a planner's too", () => {
-    const c = chooseCommand({ ...prd, record: codexRecord, headless: dead, carryOn: true, codexModel: "m" });
+    const c = chooseCommand({
+      ...prd,
+      record: codexRecord,
+      headless: dead,
+      carryOn: true,
+      programModel: "m",
+    });
     expect(c.mode).toBe("resume");
     expect(c.command).toContain(carryOnPrompt("prd", "t").slice(0, 30));
     expect(c.command).not.toContain("loops/prompt.sh");
-    const p = chooseCommand({ ...plan, record: codexRecord, headless: dead, carryOn: true, codexModel: "m" });
+    const p = chooseCommand({
+      ...plan,
+      record: codexRecord,
+      headless: dead,
+      carryOn: true,
+      programModel: "m",
+    });
     expect(p.command).toContain(`${WRAPPER} plan-t --headless --cli codex --resume -- `);
   });
 
@@ -75,7 +87,7 @@ describe("chooseCommand on a Codex record", () => {
 
   it("starts a dead one with no thread fresh, on the role's model, else the record's", () => {
     const { sessionId: _s, ...noThread } = codexRecord;
-    const c = chooseCommand({ ...prd, record: noThread, headless: dead, codexModel: "gpt-role" });
+    const c = chooseCommand({ ...prd, record: noThread, headless: dead, programModel: "gpt-role" });
     expect(c).toMatchObject({ mode: "fresh", headless: true, session: "prd-t" });
     expect(c.command).toContain(`${WRAPPER} prd-t --headless --cli codex -- --model gpt-role "$(`);
     expect(c.command).toContain("RISA_AGENT_CLI=codex /o/loops/prompt.sh orchestrator t --resume");

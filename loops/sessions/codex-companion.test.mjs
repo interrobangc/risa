@@ -123,7 +123,7 @@ describe("a companion killed in a hand-over", CASE, () => {
 import { existsSync, writeFileSync, writeSync } from "node:fs";
 const [module, mark, step, when, ...args] = process.argv.slice(1);
 const { main } = await import(module);
-main(args, (s) => {
+main(["--cli", "codex", ...args], (s) => {
   const die = s.say === step && !existsSync(mark);
   if (die) writeFileSync(mark, "");
   if (die && when === "before") process.kill(process.pid, "SIGKILL");
@@ -199,7 +199,7 @@ describe("the companion told", () => {
   const told = (/** @type {Record<string, string>} */ env) => {
     /** @type {any[]} */ const said = [];
     /** @type {string[]} */ const logged = [];
-    const c = companion({ env, say: (s) => said.push(s), log: (event) => logged.push(event) });
+    const c = companion({ env, cli: "codex", say: (s) => said.push(s), log: (event) => logged.push(event) });
     c.hear({ tell: "hello", session: NAME, pid: 1, startedMs: 0, idle: false, due: false, texts: [] });
     return { c, said, logged };
   };
@@ -287,6 +287,7 @@ describe("a claim a companion before this one left", CASE, () => {
     /** @type {any[]} */ const said = [];
     /** @type {string[]} */ const logged = [];
     const c = companion({
+      cli: "codex",
       env: { RISA_SESSIONS_DIR: join(main, ".loops", ".sessions") },
       say: (s) => said.push(s),
       log: (event) => logged.push(event),

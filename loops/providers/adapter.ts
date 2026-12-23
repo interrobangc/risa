@@ -26,6 +26,18 @@ export type Capabilities = {
   hosted: boolean;
   /** Its sessions take a companion's command (PAGE.md). */
   companion: boolean;
+  /** Its sessions run on any of the accounts the machine lists; one without runs on the one account its home is. */
+  accounts: boolean;
+  /** A session starts agents of its own, by the definitions its launch gives (`Launch.agents`). */
+  agents: boolean;
+  /** It takes a permission mode (`Launch.permissionMode`). */
+  permissionMode: boolean;
+  /** A running session has a socket of its own that a post reaches (`Launch.posts`). */
+  posts: boolean;
+  /** A command a session left running in the background wakes it at its end. */
+  background: boolean;
+  /** A one-off run writes its last message to `OneShot.lastMessage`; one without gives it on stdout. */
+  lastMessage: boolean;
 };
 
 /** What an adapter reads of a session: its record's fields, and what the caller adds to them. */
@@ -125,12 +137,12 @@ export type OwnJob = { id: string; pid: number | null };
 
 /**
  * What a session that takes text posted to it unattended needs: VARS in its environment say it does,
- * and HOOK, for one whose settings carry no hooks, runs COMMAND at each of EVENTS under ENV, which
- * notes where posts reach it.
+ * and HOOK, for one whose settings carry no hooks, notes where posts reach it: the command that FILE (a
+ * settings file, as `Hooks.file`) runs as a turn starts, under ENV.
  */
 export type Posts = {
   vars: Record<string, string>;
-  hook: { events: readonly string[]; command: string; env: Record<string, string> };
+  hook: { file: string; env: Record<string, string> };
 };
 
 /** The commands a session's hooks run. */
@@ -148,6 +160,26 @@ export type Hooks = {
 
 /** The conversation a launch goes on with, in place of a fresh one; `resume` "": the program asks which. */
 export type Conversation = { last: true } | { resume: string } | { id: string };
+
+/** The words a session is opened with, read by its program: a launch's parts, and what a person gave beside them. */
+export type LaunchWords = {
+  model?: string;
+  permissionMode?: string;
+  /** The remote-control name as given; the outside may see it qualified. */
+  remote?: string;
+  name?: string;
+  /** The only tools it has. */
+  only?: string[];
+  agents?: Record<string, unknown>;
+  conversation?: Conversation;
+  /** The id given for the conversation; beside one gone on with, its copy's. */
+  id?: string;
+  /** It goes on with a copy of the conversation, not that one. */
+  copy?: boolean;
+  prompt?: string;
+  /** The rest, in their order; the prompt too, where one of them may take it as its value. */
+  others: string[];
+};
 
 /** A launch, one shape for every program: an adapter makes it its own arguments, or refuses what it can't run. */
 export type Launch = {
@@ -235,6 +267,8 @@ export type OneShot = {
 export interface Adapter {
   /** The program's id: its file's name, and a record's `cli`. */
   readonly id: string;
+  /** What a person calls it. */
+  readonly label: string;
   readonly can: Capabilities;
   /** What it wrote of its sessions, and where (transcripts.ts). */
   readonly wrote: Written;
@@ -242,6 +276,12 @@ export interface Adapter {
   readonly account: AccountFacts;
   /** The variables it gives the shells of a session: a session started from one must have none of them. */
   readonly sessionVars: readonly string[];
+  /** WORDS read as a launch's. Throws on what it doesn't take, naming it. */
+  words(words: readonly string[]): LaunchWords;
+  /** The command a session starts as, for its record: the words it was given follow. */
+  command(background: boolean, env?: NodeJS.ProcessEnv): string;
+  /** Why the program ENV finds is too old for what a launch gives it, or what kept it from being asked; neither: it will do. */
+  version(env?: NodeJS.ProcessEnv): { problem?: string; skipped?: string };
   /** The command line and the environment of a launch in the caller's terminal. */
   terminal(launch: Launch): TerminalLaunch;
   /** A session started in the background. */

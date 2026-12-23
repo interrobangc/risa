@@ -55,7 +55,7 @@ export function startSession({
   wakeMs = 600_000,
   slackMs,
   env: extra = {},
-  companion = [process.execPath, COMPANION],
+  companion = [process.execPath, COMPANION, "--cli", "codex"],
 }: {
   cues?: object[];
   wakeMs?: number;

@@ -12,7 +12,7 @@
 //           field <Stack: …|Model: …|Repo: …>  the fields (slice-fields.ts's default output)
 //           rerun [opus]                       the rerun model (slice-redo.ts model), or none
 //           rerun-failed <why>                 the rerun log can't be read (the start stops)
-//           cli <claude|codex>                 the slice's CLI (agent-cli.ts cli slice)
+//           cli <program>                      the slice's CLI (agent-cli.ts cli slice)
 //           cli-failed <why>                   the machine config can't say (the start refuses)
 //           drain <why>                        the drain holds the topic (drain-core.ts check's 3)
 //           enabled yes|no                     headless slices here (slice-session.ts enabled)
