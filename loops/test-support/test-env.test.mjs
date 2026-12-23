@@ -7,7 +7,7 @@ import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { hubUrlOf } from "../config/machine.ts";
 import { servicesPath } from "../jobs/door.ts";
 import { storeRoot } from "../store/private-store-write.ts";
-import { outboxDir, put } from "../messaging/door.ts";
+import { outboxDir, put } from "../messaging/outbox.ts";
 import { outageFile, seenDir } from "../store/hub-outage.ts";
 import {
   CHILD_KEYS,

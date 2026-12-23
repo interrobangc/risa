@@ -1,7 +1,7 @@
 // `risa backlog unblock [--dry-run] [--json] [--tell]` (RISA-1268, RISA-3903): the backlog says what
 // its blocked items wait for, dispatch gathers those states, and the backlog flips the items whose
 // wait is over, in one write. `--tell` then sends one message naming them. Loaded only for it.
-import { send } from "../asks/message.ts";
+import { send } from "./message-send.ts";
 import { storeNameOf } from "../config/config.ts";
 import { waitStates } from "../dispatch/unblock-states.ts";
 import type { Resolved, WordRun } from "../../backlog/door.ts";

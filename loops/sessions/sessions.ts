@@ -121,6 +121,7 @@ import { adapterFor, conversationOf, isOurs, oursAbove, unknownProgram } from ".
 import type { StateOpts } from "../providers/door.ts";
 import { cwdOf, isGone, processOf, processProbe, processTable, processesOf } from "../shared/processes.ts";
 import type { Proc, ProcTable, ProcessState } from "../shared/processes.ts";
+import { isSessionName } from "../shared/session-name.ts";
 
 /** How far a process's start may be from the record's `started`. */
 export const START_SLACK_MS = 60_000;
@@ -557,13 +558,8 @@ export const defaultDir = (): string => {
   return sessionsDirOf(first);
 };
 
-const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-/** The rule a record's name follows, in words (isSessionName). */
-export const SESSION_NAME_RULE = "a letter or digit, then letters, digits, '.', '_' or '-'";
-/** Whether NAME can name a record (NAME's rule). */
-export const isSessionName = (name: unknown): name is string => typeof name === "string" && NAME.test(name);
 const fileOf = (dir: string, name: string) => {
-  if (!NAME.test(name)) throw new Error(`not a session name: ${name}`);
+  if (!isSessionName(name)) throw new Error(`not a session name: ${name}`);
   return join(dir, `${name}.json`);
 };
 
@@ -612,7 +608,7 @@ export function recordedAccount(
  * keep-alive that one is starting, and a second wrapper for the name exits on it.
  */
 const pendingFileOf = (dir: string, name: string) => {
-  if (!NAME.test(name)) throw new Error(`not a session name: ${name}`);
+  if (!isSessionName(name)) throw new Error(`not a session name: ${name}`);
   return join(dir, `${name}.pending`);
 };
 

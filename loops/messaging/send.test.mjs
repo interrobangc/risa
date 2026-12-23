@@ -1,0 +1,216 @@
+// A send (send.ts) over facts handed in as values and a stand-in hub: no session's record, backlog or
+// fleet file is made, and the folders the facts name don't exist.
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { verifyEnvelope } from "./envelope.ts";
+import {
+  MAX_QUEUED,
+  MAX_TEXT,
+  MessageError,
+  listMessages,
+  mailboxDir,
+  sessionMailbox,
+  writeMarker,
+} from "./messages.ts";
+import { put } from "./outbox.ts";
+import { deliverLocal, send, sendResult, sendResultHere } from "./send.ts";
+import { NOBODY, ROUTES, factsOf, never, sender } from "./send-fixture.ts";
+
+const TEXT = "the rye is proofed";
+/** The facts of an address in a project here. @param {Partial<import("./address.ts").AddressFacts>} given */
+const addressed = (given) => factsOf({ address: () => ({ ...NOBODY, ...given }) });
+
+describe("a send", () => {
+  it("is one signed message to the project and session, on the hub", () => {
+    const s = sender();
+    const facts = addressed({ live: new Set(["prd-rye"]) });
+    const args = { project: "mill", text: TEXT, session: "coordinator", to: "prd-rye", resolve: true };
+    const r = sendResult({ ...args, inReplyTo: "p1", ...s.opts }, facts);
+    expect(r).toMatchObject({ route: "outbox", home: "alpha", queued: false, warning: null });
+    expect(r.line).toContain("over the hub");
+    const [m, ...more] = s.sent();
+    expect(more).toEqual([]);
+    expect(m).toMatchObject({ to: "mill", session: "prd-rye", text: TEXT, inReplyTo: "p1" });
+    expect(m.from).toEqual({ project: "bakery", machine: "alpha", session: "coordinator" });
+    expect(verifyEnvelope(m, s.key())).toBe(true);
+    expect(s.waiting()).toEqual([]);
+    expect(existsSync("/repos/mill")).toBe(false);
+  });
+
+  it("waits in the outbox while the hub is down, and is sent by the next drain", () => {
+    const s = sender("down");
+    const r = sendResult({ project: "faraway", text: TEXT, ...s.opts }, factsOf());
+    expect(r).toMatchObject({ home: "beta", queued: true });
+    expect(r.line).toContain("queued to faraway");
+    expect(s.waiting()).toMatchObject([{ to: "faraway", text: TEXT }]);
+  });
+
+  it("whose drain fails throws that error, the message left in the outbox", () => {
+    const s = sender("failing");
+    expect(() => send({ project: "mill", text: TEXT, ...s.opts }, factsOf())).toThrow("the query broke");
+    expect(s.waiting()).toMatchObject([{ text: TEXT }]);
+  });
+
+  it("is refused when the hub refuses this machine's key, nothing queued", () => {
+    const s = sender("refusing the key");
+    expect(() => send({ project: "mill", text: TEXT, ...s.opts }, factsOf())).toThrow(
+      /refused this machine's key/,
+    );
+    expect(s.waiting()).toEqual([]);
+  });
+
+  it("runs on a hub that answers promises, where a synchronous send says so", async () => {
+    const s = sender();
+    const hub = async (/** @type {string} */ op, /** @type {any} */ args) => s.opts.hub(op, args);
+    const args = { project: "mill", text: TEXT, ...s.opts, hub };
+    expect(await sendResultHere(args, factsOf())).toMatchObject({ queued: false });
+    expect(s.sent()).toHaveLength(1);
+    expect(() => sendResult(args, factsOf())).toThrow(/use the async send/);
+  });
+
+  it("is refused with no text, one too long, or a full outbox", () => {
+    const s = sender("down");
+    const said = (/** @type {string} */ text) => () => send({ project: "mill", text, ...s.opts }, factsOf());
+    expect(said(" ")).toThrow(MessageError);
+    expect(said("x".repeat(MAX_TEXT + 1))).toThrow(String(MAX_TEXT));
+    const sentAt = new Date().toISOString();
+    for (let i = 0; i < MAX_QUEUED; i++) put({ id: `q${i}`, to: "mill", sentAt }, { dir: s.opts.outbox });
+    expect(said(TEXT)).toThrow(String(MAX_QUEUED));
+    expect(s.waiting()).toHaveLength(MAX_QUEUED);
+  });
+
+  it("sent again under the sender's own id is the same message", () => {
+    const s = sender("down");
+    for (let i = 0; i < 2; i++)
+      send({ project: "mill", text: TEXT, storeId: "wait-7", ...s.opts }, factsOf());
+    expect(s.waiting()).toHaveLength(1);
+  });
+});
+
+describe("a send's project", () => {
+  it("is reached by its store's name or its config's, its own project too", () => {
+    const s = sender();
+    for (const project of ["mill", "mill-app", "bakery", "bakery-app"])
+      send({ project, text: TEXT, ...s.opts }, factsOf());
+    expect(s.sent().map((m) => m.to)).toEqual(["mill", "mill", "bakery", "bakery"]);
+  });
+
+  it("known only after a fetch is sent to, and one still unknown is refused", () => {
+    const s = sender();
+    const after = { ...ROUTES, storeProjects: [...(ROUTES.storeProjects ?? []), "dairy"] };
+    const facts = factsOf({ refetched: () => after });
+    send({ project: "dairy", text: TEXT, ...s.opts }, facts);
+    expect(s.sent()).toMatchObject([{ to: "dairy" }]);
+    expect(() => send({ project: "nowhere", text: TEXT, ...s.opts }, facts)).toThrow(/no project nowhere/);
+  });
+});
+
+describe("a send's address", () => {
+  it.each([
+    ["orchestrator:rye", "prd-rye"],
+    ["rye", "rye"],
+    ["slice-rye-9", "slice-rye-9"],
+  ])("in a project homed elsewhere is sent unchecked: %s as %s", (to, session) => {
+    const s = sender();
+    send({ project: "faraway", text: TEXT, to, resolve: true, ...s.opts }, factsOf());
+    expect(s.sent()).toMatchObject([{ session }]);
+  });
+
+  it("a program gives is checked in form alone, and sent with no warning", () => {
+    const s = sender();
+    const facts = factsOf({ address: never("an address") });
+    expect(
+      sendResult({ project: "mill", text: TEXT, to: "slice-rye-9", ...s.opts }, facts).warning,
+    ).toBeNull();
+    expect(s.sent()).toMatchObject([{ session: "slice-rye-9" }]);
+    for (const to of ["orchestrator:rye", "console"])
+      expect(() => send({ project: "mill", text: TEXT, to, ...s.opts }, facts)).toThrow(MessageError);
+  });
+
+  it("malformed is refused before any fact is asked for", () => {
+    const facts = factsOf({ routes: never("the routes") });
+    expect(() =>
+      send({ project: "mill", text: TEXT, to: "risa", resolve: true, ...sender().opts }, facts),
+    ).toThrow(MessageError);
+  });
+
+  it("that nothing answers to is refused, nothing sent", () => {
+    const s = sender();
+    const args = { project: "mill", text: TEXT, to: "nobody", resolve: true, ...s.opts };
+    expect(() => send(args, addressed({}))).toThrow(/no live session/);
+    expect([s.sent(), s.waiting()]).toEqual([[], []]);
+  });
+
+  it("left out is the project's mailbox, but its own project's is what the caller's default says", () => {
+    const s = sender();
+    const facts = factsOf({ defaultTo: (text) => (text === TEXT ? "backlog" : null) });
+    for (const [project, text] of [
+      ["bakery", TEXT],
+      ["bakery", "Report (bug) from rye"],
+      ["mill", TEXT],
+    ])
+      send({ project, text, ...s.opts }, facts);
+    expect(s.sent().map((m) => m.session ?? null)).toEqual(["backlog", null, null]);
+  });
+
+  it("of an idle session is sent to, with a warning naming since when and what restarts it", () => {
+    const s = sender();
+    const idle = { since: "2026-12-01T09:00:00Z", restart: "risa slice rye 2 --restart" };
+    const facts = addressed({ live: new Set(["slice-rye-2"]), idle: () => idle });
+    const args = { project: "mill", text: TEXT, to: "slice-rye-2", resolve: true, ...s.opts };
+    const { warning } = sendResult(args, facts);
+    for (const part of ["slice-rye-2", idle.since, idle.restart]) expect(warning).toContain(part);
+    expect(s.sent()).toHaveLength(1);
+  });
+});
+
+describe("a send to an ended slice", () => {
+  /** A project here whose main is a real folder, MOVED to the hub or not, and a send to its ended slice. */
+  const ended = (/** @type {ReturnType<typeof sender>} */ s, moved = false) => {
+    const main = join(s.dir, "mill");
+    const routes = { ...ROUTES, peers: [{ ...ROUTES.peers[0], main }] };
+    if (moved) writeMarker(mailboxDir(main), { project: "mill", machine: "alpha" });
+    const facts = { ...addressed({ ended: () => "risa slice rye 2 --restart" }), routes: () => routes };
+    const args = { project: "mill", text: TEXT, to: "slice-rye-2", resolve: true, ...s.opts };
+    return { box: sessionMailbox(main, "slice-rye-2", {}), run: () => send(args, facts) };
+  };
+
+  it("is refused with its restart, the message kept in the slice's mailbox", () => {
+    const s = sender();
+    const { box, run } = ended(s);
+    expect(run).toThrow(/m1 is kept in its mailbox.*slice rye 2 --restart/);
+    expect(listMessages(box)).toMatchObject([{ text: TEXT, session: "slice-rye-2" }]);
+    expect(s.sent()).toEqual([]);
+  });
+
+  it("whose mailbox is on the hub, down, says the message waits in the outbox", () => {
+    const s = sender("down");
+    expect(ended(s, true).run).toThrow(/waits in this machine's outbox/);
+    expect(s.waiting()).toMatchObject([{ session: "slice-rye-2" }]);
+  });
+});
+
+describe("deliverLocal", () => {
+  const message = { from: { project: "bakery", machine: "alpha" }, to: "bakery", text: TEXT, storeId: "s1" };
+
+  it("is a file in the mailbox, its id answered, and nothing for one already there", () => {
+    const s = sender();
+    const box = sessionMailbox(s.dir, "tender", {});
+    expect(deliverLocal(box, message, s.opts)).toMatchObject({ id: "m1" });
+    expect(deliverLocal(box, message, s.opts)).toBeNull();
+    expect(listMessages(box)).toHaveLength(1);
+    expect(s.sent()).toEqual([]);
+  });
+
+  it("is a signed row where the mailboxes are on the hub, its id and whether it waits answered", () => {
+    const s = sender();
+    writeMarker(mailboxDir(s.dir), { project: "bakery", machine: "alpha" });
+    const box = sessionMailbox(s.dir, "tender", {});
+    const first = deliverLocal(box, message, s.opts);
+    expect(first).toMatchObject({ queued: false });
+    expect(s.sent()).toMatchObject([{ id: first?.id, session: "tender", text: TEXT }]);
+    s.state.how = "down";
+    expect(deliverLocal(box, message, s.opts)).toEqual({ id: first?.id, queued: true });
+  });
+});

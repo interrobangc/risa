@@ -63,7 +63,6 @@ import {
   isHeadless,
   liveState,
   passProbe,
-  isSessionName,
   readPending,
   readRecord,
   readRecordStrict,
@@ -71,6 +70,7 @@ import {
   recordLive,
   writeRecord,
 } from "../sessions/sessions.ts";
+import { isSessionName } from "../shared/session-name.ts";
 import {
   LOOSE_FILE_DAYS,
   RELEASE_NAME,

@@ -28,7 +28,7 @@ import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
 import { MARKER_FILE, QUIET_MS, defaultHub, markerText } from "../store/live-backend.ts";
-import { consoleTo, send, sendResult } from "./message.ts";
+import { consoleTo, send, sendResult } from "../commands/message-send.ts";
 import { MAX_QUEUED, MAX_TEXT, MessageError, consoleSig } from "../messaging/messages.ts";
 import { KEEP_MS, drain, entries, outboxDir, put } from "../messaging/outbox.ts";
 import { freshHub } from "../test-support/test-hub.ts";

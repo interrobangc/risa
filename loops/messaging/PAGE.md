@@ -8,8 +8,8 @@ The page rewrite-review accepted on 2026-12-22 under the user's delegation (the 
 
 - **Send:** one message to an address (a session's name, `backlog`, `coordinator`, a role with its topic, another project or machine), a reply, a console's signed send, a hand-over's send; what came of it (delivered here, on the hub, in the outbox).
 - **The mailbox:** a session's own, list, show, the marks (claimed, released, shown, done), the thread, what was sent, the move of a mailbox when a checkout moves.
-- **The envelope:** sign and check, the machine's key, a console's key.
-- **Transport:** the outbox and its retry, the pickup and its watcher (start, stop, the record of one), a drop into a local mailbox.
+- **The envelope:** a console's key, to tell its messages from a peer's. Signing, checking and the machine's key stay inside.
+- **Transport:** the outbox read and its retry, the pickup and its watcher (start, stop, the record of one), a drop into a local mailbox.
 - **The session side:** the sweep that posts new mail to a session, given how to post and who is live.
 - **The wait's tell:** the role a caller's wait names, told once when the wait ends.
 - **The turn log:** `publishTurns`, a scan's new turns sent to the hub, given each project's rows and folders, with the cursors (`Cursor`) its caller keeps.
@@ -21,9 +21,9 @@ The page rewrite-review accepted on 2026-12-22 under the user's delegation (the 
 
 - What a message means, or what its sender is waiting for. _Mistake: the hold on a report message sat in the mailbox._ The rule is `loops/asks/report-hold.ts`'s.
 - What a job is: a wait's tell is the caller's follow-up running a message command. _Today: wait-tell.ts asks sessions whether the backlog session is live._
-- A session's record, its heartbeat, whether it is live or headless, who the caller is. _Today: message.ts and the sweep read the records._ The pickup, the mailbox's move and the stop of waits are handed theirs (`PickupFacts`, `MoveFacts`, the record's reader). The caller hands in the sessions it may address and the caller's own name.
-- Where another project or machine lives. _Today: message.ts takes fleet's home, claims and peers._ The route facts are handed in.
-- The backlog's topics, or how a role names its sessions. _Today: message.ts reads both._ Handed in.
+- A session's record, its heartbeat, whether it is live or headless, who the caller is. _Today: the sweep reads the records._ The pickup, the mailbox's move and the stop of waits are handed theirs (`PickupFacts`, `MoveFacts`, the record's reader). The caller hands in the sessions it may address and the caller's own name.
+- Where another project or machine lives. _Mistake: a send read the homes, the claims and the checkouts itself._ The route facts are handed in.
+- The backlog's topics, or how a role names its sessions. _Mistake: a send read both, and wrote a topic's session names by hand._ Handed in.
 - How a session is told inside its program (the inbox socket, the post). _Today: the sweep imports sessions' post, which imports the mailbox back._ The post is a callback.
 - A release's version rules. _Mistake: the mailbox's move took landing's comparison._ It is `loops/shared/versions.ts`'s.
 - What a notice is. _Mistake: the mailbox took its counter from the notice board._ A folder's counter is `loops/shared/folder-seq.ts`'s.
@@ -36,7 +36,7 @@ The page rewrite-review accepted on 2026-12-22 under the user's delegation (the 
 
 ## How to abstract here
 
-An address is resolved from facts handed in; another area's act (post to a session, write a record, hold a report) is a callback or a predicate. A fact that is slow to read or can fail is a function, called only where it is needed. One command's path is held here: the watcher is started as `loops/commands/message-pickup.ts`. Messaging imports providers' door for what a program's transcript holds, jobs' door for a wait's record, and nothing above.
+An address is resolved from facts handed in (`SendFacts`, `ConsoleFacts`, `Caller`; `loops/commands/message-facts.ts` gathers them, and `message-send.ts` beside it is the send with them gathered); another area's act (post to a session, write a record, hold a report) is a callback or a predicate. A fact that is slow to read or can fail is a function, called only where it is needed. One command's path is held here: the watcher is started as `loops/commands/message-pickup.ts`. Messaging imports providers' door for what a program's transcript holds, jobs' door for a wait's record, and nothing above.
 
 ## Not here yet
 

@@ -1,7 +1,7 @@
 // hand-over-send.ts <main> <session>: hand-over.ts's child: sends the coordinator SESSION's
 // request, the text on stdin. Exits 0 once it is sent or queued, else 1 with why.
 import { readFileSync } from "node:fs";
-import { sendResultHere } from "../asks/message.ts";
+import { sendResultHere } from "../commands/message-send.ts";
 import { loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
 
 const [main = "", session = ""] = process.argv.slice(2);

@@ -13,7 +13,7 @@ import { tell } from "../asks/wait-tell.ts";
 import { moveLines, moveMail } from "./mailbox-move.ts";
 import { pickup } from "./pickup.ts";
 import { watchLockOf } from "./watch-lock.ts";
-import { consoleTo, send } from "../asks/message.ts";
+import { consoleTo, send } from "../commands/message-send.ts";
 import {
   ON_HUB,
   backlogMailbox,

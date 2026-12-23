@@ -33,7 +33,7 @@
 // The backlog session's own folder (RISA-1761), `<main>/.loops/.messages-to/backlog/`
 // (backlogMailbox, and `sessionMailbox(main, "backlog")`), is apart from the project
 // mailbox: a `message --to backlog` files there, and while a backlog session is live, a send to the own project from
-// the live coordinator (message.ts send) and a wait's wake the backlog session declared
+// the live coordinator (the send's default address, handed in) and a wait's wake the backlog session declared
 // (wait-tell.ts) file there. Only the backlog session reads it, first,
 // never yielding it to the coordinator, and stamps each message done as it is delivered.
 //
@@ -42,7 +42,7 @@
 // folder path (movedBox). listMessages, markDelivered, markShown and markDone go there with
 // the records, returns and refusals of the files; a hub that can't serve is HubDown, never an
 // empty list. createMessage is refused there: a message for a mailbox of this machine goes
-// through the hub (message.ts deliverLocal), as localRecord builds it. The note NOTE beside the marker says who has
+// through the hub (send.ts deliverLocal), as localRecord builds it. The note NOTE beside the marker says who has
 // mail (readNote, writeNote; the pickup alone writes it): a hint that spares a reader on a
 // timer its hub call (mayHold), never an answer about a message.
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
@@ -61,6 +61,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { idOf, raiseSeq, readSeq } from "../shared/folder-seq.ts";
 import { headOf } from "../shared/is-main.mjs";
+import { isSessionName } from "../shared/session-name.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";
 import { defaultHub, hereHub, hubEnv, inQuietPeriod, unserved, viaHub } from "../store/live-backend.ts";
@@ -130,6 +131,10 @@ export type DropNotice = {
 /** A store id: the sender's machine, the time and a random suffix. */
 export const newStoreId = (machine: string, now: number = Date.now()): string =>
   `${machine}-${now}-${Math.random().toString(36).slice(2, 8).padEnd(6, "0")}`;
+
+/** E's message on one line. */
+export const lineOf = (e: unknown): string =>
+  (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ");
 
 export const isText = (v: unknown): v is string => typeof v === "string";
 /** Refuses (a MessageError) a text that is empty or over MAX_TEXT. */
@@ -206,8 +211,6 @@ export const mailboxDir = (main: string): string => join(main, ".loops", ".messa
 export const ownMailbox = (main: string, env: NodeJS.ProcessEnv = process.env): string =>
   env.RISA_MESSAGES_DIR || mailboxDir(main);
 
-const SESSION_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-
 /**
  * A recorded session's own mailbox (console-direct): `backlog`'s its own folder
  * (backlogMailbox), `coordinator`'s the project's own (ownMailbox; the coordinator reads no
@@ -218,7 +221,7 @@ const SESSION_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 export function sessionMailbox(main: string, name: string, env: NodeJS.ProcessEnv = process.env): string {
   if (name === "backlog") return backlogMailbox(main);
   if (name === "coordinator") return ownMailbox(main, env);
-  if (!SESSION_NAME.test(String(name ?? ""))) throw new MessageError(`not a session name: ${name}`);
+  if (!isSessionName(name)) throw new MessageError(`not a session name: ${name}`);
   return join(main, ".loops", ".messages-to", name);
 }
 

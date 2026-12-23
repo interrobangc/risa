@@ -7,26 +7,23 @@
 // which few callers need, load on a call. It never reaches the store's hub-ops.ts, which imports it.
 import { createRequire } from "node:module";
 
-export { machineKey, signEnvelope } from "./envelope.ts";
+export { consoleTo, parseConsole } from "./console-send.ts";
+export type { ConsoleFacts } from "./console-send.ts";
+export { topicInName } from "./address.ts";
+export type { AddressFacts, Naming } from "./address.ts";
 export { mailOps } from "./hub-messages.ts";
 export { turnsOps } from "./hub-turns.ts";
 export type { MoveFacts, SessionHere } from "./mailbox-move.ts";
 export {
-  MAX_QUEUED,
   MAX_TEXT,
   MessageError,
   NOTE_STALE_MS,
-  RISA_SENDER,
   backlogMailbox,
-  checkText,
-  createMessage,
   hubFailed,
   isShownTo,
-  isText,
+  lineOf,
   listMessages,
   listMessagesHere,
-  localId,
-  localRecord,
   mailboxDir,
   markDelivered,
   markDone,
@@ -35,7 +32,6 @@ export {
   markShownHere,
   mayHold,
   movedBox,
-  newStoreId,
   ownMailbox,
   readConsoleKey,
   readNote,
@@ -44,14 +40,18 @@ export {
   speakerOf,
   stampGen,
 } from "./messages.ts";
-export type { NewMessage, Who } from "./messages.ts";
+export type { Who } from "./messages.ts";
+export { messageId, reply, sentList, threadLines } from "./reply.ts";
+export type { Caller, SentRow } from "./reply.ts";
+export type { RouteFacts } from "./route.ts";
+export { deliverLocal, send, sendResult, sendResultHere } from "./send.ts";
+export type { SendFacts, SendResult } from "./send.ts";
 export { publishTurns } from "./turn-publish.ts";
 export type { Cursor } from "./turn-publish.ts";
-export { OUTBOX, checkoutHere, drain, entries, outboxDir, publishKey, put } from "./outbox.ts";
-export type { DrainResult } from "./outbox.ts";
+export { OUTBOX, checkoutHere, entries, outboxDir } from "./outbox.ts";
 export type { PickupFacts } from "./pickup.ts";
 export { pidOf, stopFromHere, stopOwned } from "./wait-stop.ts";
-export { liveHolder, watchLockOf, watcherLive } from "./watch-lock.ts";
+export { liveHolder, watchLockOf } from "./watch-lock.ts";
 export { inboxKey, recordWatchedInbox, watchedInbox } from "./watch-record.ts";
 export { WATCHER_ARGS, hookStartWatch, spawnWatcher } from "./watch-start.ts";
 

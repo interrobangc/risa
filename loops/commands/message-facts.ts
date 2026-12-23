@@ -1,0 +1,335 @@
+// The facts a message's address, a reply and a console's send are decided from (messaging's SendFacts
+// and ConsoleFacts), gathered here: the sessions' records and heartbeats, the projects' homes and
+// checkouts, the fleet's claims, the backlog's topics, the roles' names. Which mailbox a caller reads
+// is here too.
+import { join } from "node:path";
+import { readBacklog } from "../../backlog/door.ts";
+import { isReport, sessionsDirOf } from "../asks/report-hold.ts";
+import { CONFIG_NAME, configIn, inboxStore, loadConfig } from "../config/config.ts";
+import { machineName } from "../config/machine-name.ts";
+import { ClaimsError, claimsNow, stale } from "../fleet/fleet-claims.ts";
+import { HOMES_FILE, INBOX_HOME, homesOf } from "../fleet/home.ts";
+import { repoPeers, storeNameOf } from "../fleet/peers.ts";
+import { readRecord as readJob } from "../jobs/door.ts";
+import { ownMailbox, sessionMailbox, topicInName } from "../messaging/door.ts";
+import type {
+  AddressFacts,
+  Caller,
+  ConsoleFacts,
+  Naming,
+  RouteFacts,
+  SendFacts,
+  Who,
+} from "../messaging/door.ts";
+import { can } from "../providers/door.ts";
+import { nameOf, readName, topicOfName } from "../roles/door.ts";
+import { callerSession } from "../sessions/caller-session.ts";
+import { backlogLiveIn, coordinatorLiveIn } from "../sessions/coordinator.ts";
+import { isHeadless, restartLine } from "../sessions/headless.ts";
+import { passProbe, readRecord, readRecords, recordLive } from "../sessions/sessions.ts";
+import { sliceIdle } from "../sessions/slice-idle.ts";
+import { isSessionName } from "../shared/session-name.ts";
+import { StoreError } from "../store/private-store-read.ts";
+import { findStoreRepo, storeFor, storeProjects } from "../store/private-store-write.ts";
+
+type Config = Record<string, any>;
+type Env = Record<string, string | undefined>;
+type Store = ReturnType<typeof storeFor>;
+type ClaimOpts = {
+  env: Env;
+  hub?: (op: string, args?: any) => any;
+  log?: (line: string) => void;
+  now: number;
+};
+/** This checkout: its config and store name, the machine, and the store its project uses (null: none), looked for once asked. */
+type Here = { config: Config; self: string; machine: string; store: () => Store | null };
+
+/** The roles' names for a topic's sessions. */
+const naming: Naming = {
+  topicOf: topicOfName,
+  orchestratorOf: (topic) => nameOf("prd", topic),
+};
+
+const stem = (file: string) => file.replace(/\.md$/, "");
+
+/**
+ * The store this project uses: its own config's `inbox` repo, else the machine's
+ * (findStoreRepo's; two differing: the machine config's first), else null.
+ */
+function storeRepoFor(config: Config, env: Env): string | null {
+  const own = inboxStore(config);
+  if (own) return own.repo;
+  try {
+    return findStoreRepo({ env });
+  } catch (e) {
+    if (!(e instanceof StoreError)) throw e;
+    return storeProjects({ env })[0]?.repo ?? null;
+  }
+}
+
+/** Whether MAIN's records' folder has a backlog session record, live or ended. */
+const hasBacklog = (main: string) =>
+  readRecords(join(main, ".loops", ".sessions")).some(({ record }) => record?.kind === "backlog");
+
+/**
+ * The store's part of a send's facts, from one view of it (private-store-read.ts view: three git
+ * calls, the fetch first when FETCH): the homes (but the inbox session's own, which is no project's) and the store's project names
+ * (null: no store).
+ */
+function storeFacts(store: Store | null, fetch: boolean): Pick<RouteFacts, "homes" | "storeProjects"> {
+  if (!store) return { homes: {}, storeProjects: null };
+  const { texts, files } = store.view([HOMES_FILE], { fetch });
+  const { [INBOX_HOME]: _inbox, ...homes } = homesOf(texts[HOMES_FILE]);
+  return { homes, storeProjects: [...new Set([...files.map(stem), ...Object.keys(homes)])] };
+}
+
+/** This checkout as ENV's config names it. */
+function hereOf(env: Env): Here {
+  const { config } = loadConfig({ env });
+  let store: Store | null | undefined;
+  const find = () => {
+    const repo = storeRepoFor(config, env);
+    return repo ? storeFor(repo, { env }) : null;
+  };
+  return {
+    config,
+    self: storeNameOf(config),
+    machine: machineName(env),
+    store: () => (store === undefined ? (store = find()) : store),
+  };
+}
+
+/**
+ * What a send from MAIN is routed by, from the store's last fetched copy (no network): a send fetches
+ * only when that copy refuses its project (RISA-2598: the fetch was half a send's time).
+ */
+const routesOf = (here: Here, main: string, env: Env): RouteFacts => ({
+  self: here.self,
+  configName: here.config.name,
+  machine: here.machine,
+  peers: repoPeers(main, env).map((p) => ({
+    name: p.name,
+    configName: p.configName,
+    main: p.main,
+    inbox: p.store,
+    backlog: hasBacklog(p.main),
+  })),
+  own: { main, backlog: hasBacklog(main) },
+  ...storeFacts(here.store(), false),
+});
+
+/**
+ * Whether the fleet claims (the store's or the hub's: claimsNow) show a machine other than
+ * this one (MACHINE) running TOPIC of PROJECT, its claim not stale: the one reader of "another
+ * machine runs this topic" for an address (sendFacts) and the console's route (consoleFacts).
+ * No store: false. Claims that can't be read throw (ClaimsError): each caller names it.
+ */
+function claimedElsewhere(
+  topic: string,
+  project: string,
+  { store: find, machine }: Here,
+  { env, hub, log, now }: ClaimOpts,
+): boolean {
+  const store = find();
+  if (!store) return false;
+  const { claims } = claimsNow({ store, env, machine, hub, log });
+  return claims.some(
+    (c: any) =>
+      c.project === project &&
+      c.topic === topic &&
+      c.machine !== machine &&
+      c.state === "running" &&
+      !stale(c, now),
+  );
+}
+
+/**
+ * The other machine that is PROJECT's home, or null: this one (MACHINE), no home, or no inbox
+ * store. The last fetched copy naming another machine is enough (the hub's row goes to whichever
+ * machine is the home); any other answer is read again from a fetch, so a home that moved away is
+ * seen before anything is filed here (offline: the last copy, as the pickup's homeOf). Throws when
+ * the homes can't be read.
+ */
+function homeElsewhere({ config, self, machine }: Here, env: Env): string | null {
+  const where = inboxStore(config);
+  if (!where) return null;
+  const store = storeFor(where.repo, { env });
+  // readMany, not read: a git failure there throws, where read would see no homes file.
+  const other = (fetch: boolean) => {
+    const { [HOMES_FILE]: text } = store.readMany([HOMES_FILE], { fetch, strict: true });
+    const home = homesOf(text)[self]?.machine ?? null;
+    return home === machine ? null : home;
+  };
+  return other(false) ?? other(true);
+}
+
+/** The records in the folder SESSIONS, each with whether it is live, by one process lookup. */
+function recordsIn(sessions: string, now: number) {
+  const read = readRecords(sessions);
+  const probe = passProbe(read, now);
+  return read.map(({ name, record }) => ({ name, record, live: recordLive(record, { now, probe }) }));
+}
+
+/**
+ * What an address in the project whose main checkout is MAIN (OWN: this project's, so
+ * RISA_SESSIONS_DIR counts) is resolved from: the names of its live records, its registry topics (as
+ * commands/cost-facts.ts registryTopics reads them, by its own config; a read error thrown), and
+ * ENDED: a headless slice record's restart command (`<tool> slice <topic> <n> --restart`)
+ * while that record isn't live (its `ended` set or its pid gone: the watch's reading), else null.
+ * IDLE (RISA-3762): a live headless slice record's idle start (sliceIdle) and its restart
+ * command, else null; null too for one that takes posted mail (an `inboxSocket`, or a Codex
+ * record: a live one is its driver's, offload-last-hop-4).
+ */
+export function addressFacts(main: string, own: boolean, env: Env): Omit<AddressFacts, "elsewhere"> {
+  const sessions = (own && env.RISA_SESSIONS_DIR) || join(main, ".loops", ".sessions");
+  const now = Date.now();
+  const records = recordsIn(sessions, now);
+  const live = new Set(records.filter((r) => r.live).map(({ name }) => name));
+  const headlessSlice = (name: string, live: boolean) => {
+    const r = records.find((x) => x.name === name && x.live === live);
+    const slice = readName(name);
+    return r && isHeadless(r.record) && slice?.kind === "slice"
+      ? { record: r.record, restart: restartLine(r.record.topic || (slice.topic ?? ""), slice.n ?? "") }
+      : null;
+  };
+  const ended = (name: string) => headlessSlice(name, false)?.restart ?? null;
+  const idle = (name: string) => {
+    const s = headlessSlice(name, true);
+    // Mail reaches it unread, idle or not (offload-last-hop-4): posted into its recorded inbox
+    // socket by the sweep, or steered into a live session.
+    const reached = s && (s.record.inboxSocket || can(s.record, "liveInput"));
+    const quiet = s && !reached && sliceIdle(sessions, name, s.record);
+    return quiet ? { since: quiet.since, restart: s.restart } : null;
+  };
+  const topics = () => {
+    const { config } = loadConfig({ path: configIn(main) ?? join(main, CONFIG_NAME), env });
+    return new Set<string>(
+      readBacklog(config, main, { env })
+        .topics()
+        .map((r) => r.topic),
+    );
+  };
+  return { live, topics, ended, idle };
+}
+
+/**
+ * Whether a send to the own project goes to the backlog session's own folder: the main
+ * backlog session is live and the sender is the live coordinator (RISA_SESSION_NAME
+ * `coordinator`, its record live) or belongs to the backlog session (backlogOwned), all
+ * in MAIN's records (RISA_SESSIONS_DIR, else its own).
+ */
+function toBacklog(main: string, env: Env): boolean {
+  const sessions = sessionsDirOf(main, env);
+  if (env.RISA_SESSION_NAME === "coordinator") return coordinatorLiveIn(sessions) && backlogLiveIn(sessions);
+  return backlogOwned(sessions, env) && backlogLiveIn(sessions);
+}
+
+/**
+ * Whether the sender belongs to the backlog session (RISA-2211): it runs in a job
+ * (RISA_JOB_ID, its record in RISA_JOBS_DIR) whose owner is `backlog` (shared/checkout.ts
+ * callerOwner: a side session the backlog session started, or one of its jobs), or it is
+ * a backlog task session (its record in SESSIONS of kind backlog with role task, the
+ * session a `session request task` opens).
+ */
+function backlogOwned(sessions: string, env: Env): boolean {
+  if (env.RISA_JOB_ID && env.RISA_JOBS_DIR) {
+    if (readJob({ env, cwd: process.cwd() }, env.RISA_JOB_ID)?.owner === "backlog") return true;
+  }
+  const name = env.RISA_SESSION_NAME;
+  if (!name || name === "backlog" || !isSessionName(name)) return false;
+  const record = readRecord(sessions, name);
+  return record?.kind === "backlog" && record?.role === "task";
+}
+
+/** The facts a send, a reply and the sent list from MAIN take, each read once it is needed; HUB, LOG and NOW are the claims'. */
+export function sendFacts(
+  main: string,
+  { env = process.env, now = Date.now(), hub, log }: Partial<ClaimOpts> = {},
+): SendFacts {
+  let known: Here | null = null;
+  const here = () => (known ??= hereOf(env));
+  let copy: RouteFacts | null = null;
+  const routes = () => (copy ??= routesOf(here(), main, env));
+  return {
+    ...naming,
+    routes,
+    refetched: () => ({ ...routes(), ...storeFacts(here().store(), true) }),
+    address: (there, project) => ({
+      ...addressFacts(there, project === here().self, env),
+      // A name with no topic is never found: a hotfix's claim is `fixes-urgent`'s, not its own name's, so
+      // one live only on another machine can't be told here without session presence on the hub (RISA-2727).
+      elsewhere: (name) => {
+        const topic = topicInName(name, naming);
+        return !!topic && claimedElsewhere(topic, project, here(), { env, hub, log, now });
+      },
+    }),
+    defaultTo: (text) => (!isReport(text) && toBacklog(main, env) ? "backlog" : null),
+  };
+}
+
+/** The facts a console's send in MAIN takes; HUB, LOG and NOW are the claims'. */
+export function consoleFacts(
+  main: string,
+  { env = process.env, now = Date.now(), hub, log }: Partial<ClaimOpts> = {},
+): ConsoleFacts {
+  let known: Here | null = null;
+  const here = () => (known ??= hereOf(env));
+  return {
+    ...naming,
+    main,
+    self: () => ({ project: here().self, machine: here().machine }),
+    records: () =>
+      new Map(
+        recordsIn(join(main, ".loops", ".sessions"), now).map(({ name, record, live }) => [
+          name,
+          { topic: record.topic || null, live },
+        ]),
+      ),
+    claimed: (topic) => claimedElsewhere(topic, here().self, here(), { env, hub, log, now }),
+    claimsUnread: (e) => e instanceof ClaimsError,
+    home: () => storeFacts(here().store(), false).homes[here().self]?.machine ?? null,
+    homeElsewhere: () => homeElsewhere(here(), env),
+  };
+}
+
+/**
+ * The CLI's `--to` for a send to PROJECT: the given one, else `backlog` for another
+ * project's message that isn't a report (RISA-2573: its project mailbox is the coordinator's,
+ * and the backlog session reads it only while none is live), else none. a send with none given by a program (ship
+ * notices, the dispatcher's, report --risa) keeps its own default.
+ */
+export function cliTo(project: string, text: string, given: unknown): string | null {
+  if (given != null) return String(given);
+  if (isReport(text)) return null;
+  const { config } = loadConfig({ env: process.env });
+  return project === storeNameOf(config) || project === config.name ? null : "backlog";
+}
+
+/**
+ * The sessions whose mail is the project mailbox's: the backlog session and the coordinator
+ * read it, and the tender marks done there the reports it files (sessions/tend.ts).
+ */
+const PROJECT_READERS = new Set(["backlog", "coordinator", "tender"]);
+
+/**
+ * The caller's mailbox, from its session (callerSession): `dir` the one it reads and marks done in
+ * (`backlog`, `coordinator`, `tender` or no name: the project mailbox; any other: its own,
+ * sessionMailbox), `who` the session a watch stamps shown (its name and its record's
+ * `started`; null with no name or no record).
+ */
+export function readerOf(
+  main: string,
+  env: NodeJS.ProcessEnv,
+  cwd: string = process.cwd(),
+): { dir: string; name: string; who: Who | null } {
+  const name = callerSession(main, env, cwd) || "";
+  const dir = !name || PROJECT_READERS.has(name) ? ownMailbox(main, env) : sessionMailbox(main, name, env);
+  const started = name ? readRecord(sessionsDirOf(main, env), name)?.started : null;
+  return { dir, name, who: name && started ? { session: name, started } : null };
+}
+
+/** The caller of a reply or a thread (messaging's Caller), by its session (callerSession). */
+export function callerOf(main: string, env: NodeJS.ProcessEnv): Caller {
+  const { dir, name } = readerOf(main, env);
+  return { dir, folder: isSessionName(name) ? sessionMailbox(main, name, env) : null };
+}

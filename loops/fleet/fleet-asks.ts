@@ -32,7 +32,8 @@ import { machineName } from "../config/machine-name.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { cacheDir, defaultHub, defaultLog, liveBackend, viaHub } from "../store/live-backend.ts";
 import { readDisplayName } from "../sessions/session-names.ts";
-import { defaultDir, isSessionName, readRecord } from "../sessions/sessions.ts";
+import { defaultDir, readRecord } from "../sessions/sessions.ts";
+import { isSessionName } from "../shared/session-name.ts";
 import { countsAs } from "../roles/door.ts";
 
 /** The answers file's format version. */
