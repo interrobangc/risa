@@ -214,7 +214,7 @@ describe("the note", () => {
 
   it("spares the slice watch its call; with the hub down the watch leaves that mail out", () => {
     const name = "slice-tarts-1";
-    const records = [{ name, record: {} }];
+    const records = [{ name }];
     const read = () =>
       readUnreadMail([{ n: "1", name: "tarts-1" }], records, { main, env: process.env, now: T0 });
     file(name);

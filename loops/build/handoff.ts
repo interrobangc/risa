@@ -76,12 +76,12 @@ export function readHandoff(mainDir: string, topic: string, n: number | string):
   }
 }
 
-/** The topic and number of a slice record NAME (`slice-<topic>-<n>`), or null. Pure. */
-export function sliceOfName(name: string, record: any = null) {
+/** The topic and number of a slice's session NAME (`slice-<topic>-<n>`), its TOPIC where that is known, or null. Pure. */
+export function sliceOfName(name: string, topic?: string | null) {
   const slice = readName(name);
   if (slice?.kind !== "slice") return null;
   return {
-    topic: typeof record?.topic === "string" && record.topic ? record.topic : slice.topic,
+    topic: (topic || slice.topic) as string,
     n: slice.n as number,
   };
 }

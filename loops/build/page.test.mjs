@@ -152,9 +152,9 @@ describe("build's page", () => {
     const spelling = (/** @type {RegExp} */ named) => own.filter((f) => named.test(codeIn(read(f))));
     expect(spelling(/["'`/]\.handoffs\b/)).toEqual(["loops/build/handoff.ts"]);
     expect(spelling(/["'`]slice-\$\{(?!process)/)).toEqual([]);
-    // A session's record is sessions' to read: its hooks hand it on whole.
-    const fields = /(?<![-\w])record\??\.(?!(?:pid|started)\b)\w|\bRISA_SESSION_(?:NAME|ID|PID)\b/;
-    expect(spelling(fields)).toEqual(["loops/build/handoff.ts"]);
+    // A session's record is sessions' to read: build hands it on whole, and asks its facts (sessionFacts, hookSession).
+    const fields = /(?<![-\w])record\??\.\w|\bRISA_SESSION_(?:NAME|ID|PID)\b/;
+    expect(spelling(fields)).toEqual([]);
     // A check's log and a verdict's folder are their own areas'; one module names a first attempt's model.
     expect(spelling(/\.check-times|RISA_CHECK_LOG|["'`/]\.skeptic\b/)).toEqual([]);
     expect(spelling(/["'`](?:sonnet|opus)["'`]/)).toEqual(["loops/build/redo-log.ts"]);

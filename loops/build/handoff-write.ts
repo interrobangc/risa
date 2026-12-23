@@ -216,7 +216,7 @@ export function runHandoffHook(
   const input = JSON.parse(raw);
   const session = hookSession(input, env, "conversation");
   if (session?.kind !== "slice" || !session.headless) return null;
-  const slice = sliceOfName(session.name, session);
+  const slice = sliceOfName(session.name, session.topic);
   if (!slice) return null;
   const event = hookInput(input);
   const text = typeof input.last_assistant_message === "string" ? input.last_assistant_message : "";

@@ -113,12 +113,16 @@ function writeSubagentHandoff(raw: string, session: SessionRecord, env: NodeJS.P
     timeout: WRITER_MS,
     killSignal: "SIGKILL",
   });
+  if (r.status === 0) return void process.stderr.write(r.stderr);
+  // What it warned of may be why it failed: that goes on too, and the failure is said apart.
+  const said = (r.stderr ?? "").trim().split("\n");
+  const warned = said.filter((l: string) => l.startsWith("slice-handoff: "));
+  if (warned.length) process.stderr.write(`${warned.join("\n")}\n`);
   if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT")
     throw new Error(`its writer was ended after ${WRITER_MS / 1000} s`);
   if (r.error) throw r.error;
-  if (r.status === 0) return void process.stderr.write(r.stderr);
   // The error's own line, not a stack's first or node's last.
-  const lines = r.stderr.trim().split("\n");
+  const lines = said.filter((l: string) => !warned.includes(l));
   throw new Error(
     lines.find((l: string) => /\bError\b/.test(l)) || lines.at(-1) || `its writer exited ${r.status}`,
   );

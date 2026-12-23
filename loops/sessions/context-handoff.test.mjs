@@ -118,6 +118,13 @@ describe("an orchestrator's subagent's stop", () => {
         status: 0,
         stderr: "context: the slice hand-off wasn't written: a fictional fault\n",
       });
+      // What it warned of first may say why.
+      writer(`console.error("slice-handoff: a fictional warning\\na fictional fault"); process.exit(1);`);
+      expect(run(hook, f)).toMatchObject({
+        status: 0,
+        stderr:
+          "slice-handoff: a fictional warning\ncontext: the slice hand-off wasn't written: a fictional fault\n",
+      });
     });
 
     it("ends one that hangs at its limit, within the hook's own", () => {

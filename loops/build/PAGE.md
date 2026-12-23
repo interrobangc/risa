@@ -21,7 +21,7 @@ The reading, the prompts and the stack load on their first call, since the lande
 ## What it must never know
 
 - What a role's prompt, docs or model table say: agent roles knows. Build hands it facts and gets the text. Which model a slice steps up to is its `stepsUpTo`; what a first attempt is stored as is `redo-log.ts`'s own word.
-- How a session is started or ended, a CLI's flags, an account's folder, a record's fields: sessions knows. A hook's event is asked of its `hookSession`. _Today: `slice-session.ts`._
+- How a session is started or ended, a CLI's flags, an account's folder, a record's fields: sessions knows. A hook's event is asked of its `hookSession`. The watch reads its `sessionFacts`, and hands a record on whole. _Today: `slice-session.ts`, its launch._
 - Which topic runs next, how many slices may run at once, whether a drain is on: scheduling knows. Build asks for a slot, and waits for one. _Today: `slot-wait.ts`, `slice-start-probe.ts`, `slice-session.ts`._
 - The dispatcher's state or jobs.
 - How work reaches the trunk, or which side projects exist: landing knows.
