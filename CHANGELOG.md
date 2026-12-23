@@ -4,6 +4,19 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **A broken config and the autostart job:** a config that doesn't load is now its own error, never read as a machine with no autostart job. A project does nothing. (RISA-4930)
+- **A broken config and the watchdog job:** in tidy, a config that doesn't load is never read as no watchdog job. A project does nothing. (RISA-5009)
+- **`tend --watch` with a broken config:** it catches the error when reading the asks channel's project and falls back to polling. A project does nothing. (RISA-4986)
+
+### Other changes
+
+- **Idle check and message waits:** the idle check now recognizes a message wait under `loops/commands/message-front.ts`, as well as the older `loops/asks/message.ts`. (RISA-4995)
+- **Release versions:** there is now one release-version shape and one newest-release pick. (RISA-4930)
+- **Attention restructured:** asks, their store, notices, reports, signals and the ways an ask reaches the user moved behind the attention door, with no intended change to behaviour. (RISA-4986, RISA-4995, RISA-5004, RISA-5005)
+- **Fleet restructured:** installs, the pin, the upgrade, the workspace move and the autostart job moved into fleet, and the state tender, its front and the nightly dump's check now have their dependencies handed in. (RISA-4930, RISA-4988, RISA-4999, RISA-5000)
+
 ## v0.41.0
 
 ### Other changes
