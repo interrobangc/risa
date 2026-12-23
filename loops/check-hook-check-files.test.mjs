@@ -152,8 +152,8 @@ describe("a slice's Check files and its changed files' affected tests, and its q
     async (context) => {
       // The copy's slice-fields.ts fails --get build and passes the rest to the real one.
       const r = await on(context, 9, { STUB_FAILING: "src/q.test.mjs" }, (repo) => {
-        const wrapper = join(repo, "loops/build/slice-fields.ts");
-        writeFileSync(join(repo, "loops/build/slice-fields-real.ts"), readFileSync(wrapper, "utf8"));
+        const wrapper = join(repo, "loops/planning/slice-fields.ts");
+        writeFileSync(join(repo, "loops/planning/slice-fields-real.ts"), readFileSync(wrapper, "utf8"));
         writeFileSync(
           wrapper,
           [

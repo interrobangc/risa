@@ -15,7 +15,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { loadConfig } from "../config/config.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import { holdsCode, slicesLeft } from "../landing/landed.ts";
-import { sliceSections } from "../build/slice-fields.ts";
+import { sliceSections } from "../planning/door.ts";
 
 type Setting = { builder?: { default?: boolean } } | null | undefined;
 

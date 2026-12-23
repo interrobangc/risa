@@ -104,7 +104,7 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { describe } from "../roles/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
-import { sliceFields } from "../build/slice-fields.ts";
+import { sliceFields } from "../planning/door.ts";
 import { isHeadless } from "./headless.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
 import { accountEnv, accountKey, adapterFor } from "../providers/door.ts";
