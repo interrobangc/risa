@@ -24,9 +24,9 @@
 //   rerunDuePath(main, topic, n, env)   rerun-due-<n> beside the log: slice-failures.ts writes it at a
 //       Sonnet slice's second real check failure (the two failures' start times, one a line),
 //       read by its before-check and by watch.ts --handoff (RISA-3285)
-//   codeBlockerBrief(main, topic, n, env)  that brief (async: skeptics.ts, loaded only
+//   codeBlockerBrief(main, topic, n, env)  that brief (async: review's door, loaded only
 //       here): the topic's latest code review with blockers since its last landing
-//       (skeptics.ts codeRecordsSince, in its skepticDir), its
+//       (asks/door.ts codeRecordsSince, in its skepticDir), its
 //       findings naming slice N (all of them when none names a slice), as the thing to fix,
 //       with the review id (RISA-3092). None recorded, or none naming slice N: RedoRefusal.
 //
@@ -147,7 +147,7 @@ export async function codeBlockerBrief(
   n: number | string,
   env: Env = process.env,
 ): Promise<{ id: string; text: string }> {
-  const { codeRecordsSince, skepticDir } = await import("../asks/skeptics.ts");
+  const { codeRecordsSince, skepticDir } = await import("../asks/door.ts");
   const dir = skepticDir(main, env);
   const slice = Number(n);
   const review = codeRecordsSince(dir, topic).findLast((r: { verdict?: string }) => r.verdict === "blockers");

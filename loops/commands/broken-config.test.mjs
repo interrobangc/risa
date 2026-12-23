@@ -1,4 +1,4 @@
-// A program that sends, picks up or tells a message on a config that doesn't load: one line named
+// A program that sends, picks up or tells a message, or reads a landing's verdict, on a config that doesn't load: one line named
 // for the program, and exit 2, before it does anything (message-send.ts, config-or-exit.ts). Every
 // program whose load reaches the send is found by its imports, so a new one is held to it too.
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -21,11 +21,12 @@ const KNOWN = new Set([
   "dispatch/queue.ts",
   "sessions/tend.ts",
 ]);
-/** Every other program whose load reaches the send, and the pickup, the wait's tell and a lost job's follow-up, which check for themselves. */
+/** Every other program whose load reaches the send, and those that check for themselves: the pickup, the wait's tell, a lost job's follow-up and the landing's reading of a verdict, whose exit land.sh acts on. */
 const PROGRAMS = [
   "commands/message-pickup.ts",
   "commands/wait-tell.ts",
   "commands/job-lost.ts",
+  "landing/land-skeptic.ts",
   ...readdirSync(LOOPS, { recursive: true, encoding: "utf8" })
     .filter((f) => /\.(?:ts|mjs)$/.test(f) && !f.endsWith(".test.mjs") && !KNOWN.has(f))
     .filter((f) => /\bisMain\(import\.meta/.test(readFileSync(join(LOOPS, f), "utf8")))

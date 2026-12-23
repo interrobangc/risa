@@ -12,7 +12,7 @@ import { ON_HUB, storeFor } from "../attention/asks-store.ts";
 import { drainQueue, answerAsk, createAsk, waitAsk } from "../attention/door.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { recordVerdict } from "../asks/skeptics.ts";
+import { recordVerdict } from "../asks/door.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";

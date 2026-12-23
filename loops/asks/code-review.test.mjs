@@ -8,7 +8,10 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyFixture, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { readCodeAnswer, usersCall } from "./code-review.ts";
-import { FIX_FIRST, NO_ROUND_4, listRecords, parseFindings, recordVerdict } from "./skeptics.ts";
+import { parseFindings } from "./findings.ts";
+import { listRecords } from "./record-store.ts";
+import { recordVerdict } from "./records.ts";
+import { FIX_FIRST, NO_ROUND_4 } from "./verdict-values.ts";
 
 // A case is up to three reviews, each several node starts.
 vi.setConfig({ testTimeout: scaledWait(3 * BASE.testTimeout) });

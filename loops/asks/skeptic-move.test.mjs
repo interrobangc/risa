@@ -1,5 +1,5 @@
 // `risa skeptic move` (skeptic-move.ts) and the hub a hub-backed project's skeptic records live on
-// (skeptics.ts): two fixture checkouts stand in for two Macs, their config's inbox store's marker
+// (record-store.ts): two fixture checkouts stand in for two Macs, their config's inbox store's marker
 // listing claims, on a migrated hub (freshHub). Projects, topics and machines are fictional.
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -13,15 +13,9 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { moveSkeptics } from "./skeptic-move.ts";
-import {
-  getRecord,
-  lastLanded,
-  listRecords,
-  markLanded,
-  markPlanStart,
-  planStartOf,
-  recordVerdict,
-} from "./skeptics.ts";
+import { lastLanded, markLanded, markPlanStart, planStartOf } from "./marks.ts";
+import { getRecord, listRecords } from "./record-store.ts";
+import { recordVerdict } from "./records.ts";
 
 const SKEPTIC = fileURLToPath(new URL("./skeptic.ts", import.meta.url));
 const T0 = Date.parse("2026-12-10T10:00:00.000Z");

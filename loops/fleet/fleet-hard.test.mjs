@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
 import { digestOf, digestText } from "./fleet-digest.ts";
-import { questionHash, recordVerdict, useRecord } from "../asks/skeptics.ts";
+import { questionHash, recordVerdict, useRecord } from "../asks/door.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { toolChildEnv } from "../test-support/test-env.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";

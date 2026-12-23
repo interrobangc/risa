@@ -9,10 +9,6 @@ import { createHash } from "node:crypto";
 import { toolCmd } from "../config/config.ts";
 import type { Goal } from "./card-goals.ts";
 
-/** The hash a design go is bound to (backlog's topics.ts has the same). */
-export const planHash = (text: string): string =>
-  createHash("sha256").update(text).digest("hex").slice(0, 12);
-
 export const ID = /^s(\d+)$/;
 
 export const ID_FILE = /^s(\d+)\.json$/;
@@ -96,6 +92,9 @@ export type SkepticRecord = {
   at: string;
   usedAt: string | null;
 };
+
+/** The trailer on the commit `risa check-and-land` makes of what `hooks.landPrepare` changed: no fix of the branch's own. */
+export const PREPARE_TRAILER = "Risa-Land-Prepare";
 
 /** A code review's rounds: 3 only for a fix past round-2 blockers (codeRoundRefusal). */
 export const CODE_ROUNDS = [1, 2, 3];

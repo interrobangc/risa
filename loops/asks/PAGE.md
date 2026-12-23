@@ -1,0 +1,80 @@
+# Review
+
+The page rewrite-review accepted on 2026-12-23 under the user's delegation (the user has not read it). Every change here is read against it. The folder is still `loops/asks/`: it takes the domain's name with the topic's last part (RISA-5024).
+
+**What it is:** review gives a second reading before something that is hard to take back: a fresh reviewer's verdict on a plan, a question to the user, a risky landing, a stall, or a topic's diff. It builds the reviewer's brief, runs the reviewer, reads its answer, and keeps the verdict as a record that can be spent once. It answers what was said, about what, in which round, and whether it is still unspent; it never decides what follows.
+
+## Its door
+
+The only thing other code may use; `seal.json` lists its names.
+
+- **Records:** record a verdict, validated (`recordVerdict`), get one (`getRecord`), list them (`listRecords`); every refusal is a `SkepticError` with a code.
+- **Spending:** check a record against what it is wanted for, by kind, action, tip, hash and age (`checkRecord`), check a Fable decision (`checkFable`), use one once (`useRecord`). The hash a question's record is bound to: `questionHash`.
+- **Rounds of a code review:** the next round (`codeNextRound`) and its two refusals (`FIX_FIRST`, `NO_ROUND_4`), the records since the last landing (`codeRecordsSince`), and the trailer of a landing's own commit, which is no fix (`PREPARE_TRAILER`).
+- **Marks:** a plan's start stamp and the verdict that counts since it (`markPlanStart`, `planVerdict`), a topic's landed mark (`markLanded`, `lastLanded`).
+- **Goals and answers:** a card's goals (`cardGoals`), the answers to them (`parseGoals`), the last whole answer of a reviewer that gave two (`lastAnswer`).
+- **Briefs:** a brief from what it is handed (`briefParts`, `joinParts`, `skepticBrief`), the plan checklist (`planChecklist`), the rules a reviewer judges by (`readRules`), whether a topic is a fix topic (`isFixTopic`).
+- **Runs:** a reviewer run once on a brief (`runSkeptic`), a question's skeptic (`askSkeptic`).
+- **The folder:** where the records are (`skepticDir`), and the folder the front door named (`namedSkepticDir`).
+- **The move** of a machine's folder to the hub (`moveSkeptics`, `formatMove`).
+
+**Taken by path**, never through the door (`entering` in `seal.json`): `skeptic-dir.ts` by the front door and its route table, on every command; `skeptic-agents.ts` by a session's launch; `hub-skeptics.ts`, the nine operations the hub serves, by the store's list of them. Each loads for every caller, and may load no more than it needs.
+
+**Run by path** (`entries` in `seal.json`): the code review and the skeptic's command until they are fronts among the commands (Parts 4 and 5), and `skeptic-agents.ts json`.
+
+## What it must never know
+
+- What a landing, a plan's finish or a filing does with a verdict. _Mistake: the code review wrote landing's answer file._
+- How a plan, a card, a backlog row, a hotfix or a session is stored or found. _Mistake: the command ran the programs of three other areas and read the list of worktrees._
+- Slice branch names and commit subjects. _Mistake: the records' module read which slices a merge brought._
+- A CLI's flags or a session's environment. _Mistake: a run listed the variables a session sets._
+- Which CI paths exist, or which rows are flagged. _Mistake: the code review read both._
+
+**Others must never:**
+
+- Read or write a record, a use mark, a stamp or a landed mark by path, or read `RISA_SKEPTIC_DIR` themselves. _Mistake: the ask command and the fleet's ledger did._
+- Decide a round, an age or whether a record is spent from its fields.
+- Keep a twin of a hash. _Mistake: the backlog had the plan's; both are `loops/shared/plan-hash.ts` now._
+- Build a reviewer's brief or run a reviewer outside the door.
+- Reach past the door.
+
+## How to abstract here
+
+Review knows texts and verdicts, never work. What is reviewed arrives as text and facts (the plan, the card, the diff, the evidence, the flags); a fact that is slow to read or can fail is a function, called only where it is needed. What leaves is a record and values about it (a round, a refusal, unspent or not). A new kind of review is a brief and a row of the validation table, never a branch in a caller; a new gate is a caller of `checkRecord`, never a rule here.
+
+## Modules
+
+- `verdict-values.ts`: the kinds, the error, a record's shape, the rounds' refusals. `findings.ts`: a finding's line, parsed and counted.
+- `record-store.ts`: the folder and the hub behind one store. `records.ts`: a verdict validated and recorded. `spending.ts`, `marks.ts`, `rounds.ts`.
+- `review-rules.ts`: the rules a reviewer judges by. `skeptic-briefs.ts` with `words.md`: the briefs. `card-goals.ts`, `last-answer.ts`, `code-diff.ts`.
+- `skeptic-run.ts`: a reviewer's process. `ask-skeptic.ts`: a question's. `code-review.ts`: a diff's.
+- `skeptic-move.ts`, `hub-skeptics.ts`: the move to the hub, and what the hub serves.
+
+## Not here yet
+
+Each stays where it is, takes only the door, and waits:
+
+- The slice subjects (`slice-subjects.ts`: `mergedSlices`, `revertedSlices`): build's or landing's round takes them.
+- Three git helpers landing takes here (`gitOut`, `trunkRef`, `isAncestor`): landing's round.
+- Landing's gates (`land-skeptic.ts`, `check-and-land.ts`, `plan-finish.ts`, `file-findings.ts`), Codex and CodeRabbit: landing's round.
+- `loops/dispatch/lander-review.ts`: dispatch's round. `loops/cost/skeptic-rates.ts`: cost's.
+- The plan-start stamps and the landed marks, kept in review's store.
+
+## Imports
+
+The base (config, shared, and of the store the modules the seal names) and the doors of roles, providers and planning; the seal's `leaving` lists what still goes, each with its part. `pnpm contexts` fails on any other, and on one past this door.
+
+## Formats that must not change
+
+Older releases read and write the same rows and folder.
+
+- **The folder:** `.loops/.skeptic/` with `s<n>.json`, `s<n>.used`, `plan-start-<topic>`, `.landed-<encoded topic>`; moved, `.skeptic.moved` and `.skeptic.moved-<n>`.
+- **The hub:** `skeptic_records`, `skeptic_plan_starts`, `skeptic_landed`, `skeptic_seq`, and the operations `skeptic.record`, `get`, `list`, `use`, `planStart`, `planStartOf`, `landed`, `landedAt`, `import`.
+- **The variables:** `RISA_SKEPTIC_DIR`, `RISA_SKEPTIC_MAX_MIN`, `RISA_ASK_SKEPTIC_MIN`.
+- **The commands:** `risa skeptic record`, `list`, `brief`, `goals`, `run`, `move` and `gate`, and `risa prompt skeptic <kind>`, with every flag, exit and line.
+- **An answer's lines:** the verdict, the why, a finding's line, `goal <n> …`; and the agents `risa-skeptic`, `risa-plan-skeptic`, `risa-code-skeptic`.
+- **A code review's files:** `code-review.diff`, `-evidence.md`, `-earlier.md`, `-brief.md`, `-answer.md`; and the trailer `Risa-Land-Prepare`.
+
+## What keeps this page true
+
+`seal.json` and `page.test.mjs` in this folder: the door's names, that it loads with `require()` on a missing or broken config and never reaches the store's `hub-ops.ts`, what it loads only on a call, its imports, who takes a module by path, and who else names the records' folder or its variable, each with a reason.

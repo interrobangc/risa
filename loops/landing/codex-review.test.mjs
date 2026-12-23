@@ -20,7 +20,7 @@ import { CI_LIST_KEYS } from "../config/config.ts";
 import { MAP_PATH } from "../context-map.ts";
 import { PAIRS_PATH } from "../checks/context-report.ts";
 import { codeGo } from "./land-skeptic.ts";
-import { recordVerdict } from "../asks/skeptics.ts";
+import { recordVerdict } from "../asks/door.ts";
 import {
   CONTEXT_MAP,
   CONTEXT_PAIRS,

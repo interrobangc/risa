@@ -30,13 +30,13 @@
 // "old": it is recognised and refused, never read as rows (it was converted
 // once, by hand-run tooling since removed).
 
-import { createHash } from "node:crypto";
 import { liveHot } from "../loops/config/config.ts";
+import { planHash } from "../loops/shared/plan-hash.ts";
 import { BacklogError } from "./items.ts";
 import { heldText } from "./questions.ts";
 import type { Form } from "./form.ts";
 
-export { heldText };
+export { heldText, planHash };
 
 /**
  * hold: waits on the user; done: finished; standing: never finishes, runs while it has waiting items; alone: nothing else runs beside it;
@@ -151,10 +151,6 @@ const flagsCell = (r: Row) =>
 // ---- a design review's go ------------------------------------------------------
 
 const REVIEW = /(?:^|\s+)\[review ([0-9a-f]{12}) (s\d+) (\d{4}-\d{2}-\d{2})\]$/;
-
-/** The hash a design review's go is bound to: sha256 of the plan text, first 12 hex. */
-export const planHash = (text: string): string =>
-  createHash("sha256").update(text).digest("hex").slice(0, 12);
 
 /** "0123456789ab s12 2026-12-01" for a review, else "". */
 export const reviewText = (r: { review?: Review }): string =>

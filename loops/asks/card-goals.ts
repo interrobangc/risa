@@ -1,8 +1,8 @@
 // A card's goals (landing-call-1): the points of its "How we'll know it's solved" field, and the
 // reviewer's answer to each. The code review's brief lists them numbered (skeptic-briefs.ts), its
-// answer gives one line for each (GOAL_LINE), and the record keeps them (skeptics.ts).
+// answer gives one line for each (GOAL_LINE), and the record keeps them (records.ts).
 import { opensField, splitOutside } from "../planning/door.ts";
-import { SkepticError } from "./skeptics.ts";
+import { SkepticError } from "./verdict-values.ts";
 
 const FIELD =
   /^\s*(?:[-*]\s+)?(?:\*\*|_)?How we['’]ll know(?: it['’]s solved)?(?:\*\*|_)?\s*:\s*(?:\*\*|_)?\s*(.*)$/i;
