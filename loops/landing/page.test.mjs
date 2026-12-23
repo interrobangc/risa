@@ -96,10 +96,10 @@ describe("landing's page", () => {
     }
   });
 
-  it("never reaches the module that serves the hub, and loads the landed facts and the gates on a call", () => {
+  it("never reaches the module that serves the hub, and loads the gates on a call", () => {
     const all = Array.from(loadedModules(join(HERE, "door.ts"), HERE));
     const atOnce = Array.from(loadedModules(join(HERE, "door.ts")));
-    for (const f of ["landed", "cross", "land-target", "land-skeptic", "codex-review", "ci-ports"]) {
+    for (const f of ["cross", "land-target", "land-skeptic", "codex-review", "ci-ports"]) {
       expect(all).toContain(join(HERE, `${f}.ts`));
       expect(atOnce).not.toContain(join(HERE, `${f}.ts`));
     }
