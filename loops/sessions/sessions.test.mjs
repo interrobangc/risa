@@ -488,7 +488,7 @@ beforeAll(() => {
       "config/host.ts",
       "config/machine.ts",
       "config/config.ts",
-      "sessions/planner-model.ts",
+      "planning/planner-model.ts",
     ].map((f) => `loops/${f}`),
     extra: [
       "shared/lib.sh",

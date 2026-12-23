@@ -12,12 +12,13 @@ The page accepted by rewrite-review on 2026-12-22 under the user's delegation (R
 - **Its _Status_:** the rows of its slice or part tables, each with its state and wave (`statusRows`), what is left to run (`slicesLeft`), the landing mode (`runsThrough`), the section without its landed rows and with the open ones (`openRows`), the user's lines (`fromUserLines`), and the writes of rows (`writeRows`) and a wave's line (`writeWaveLine`).
 - **The one-time move to the store:** `checkPlans`, `movePlans`, and which topics are too busy to move (`busyTopics`, `busyBranches`).
 - **The check of a plan before it is built:** `planCli`, the whole of `check-plan.mjs --plan`, told which topics run and what they hold (`RunningRead`), and `anchorsRun`, the files and names a plan gives against a base.
+- **How a topic is built:** the model its planner opens on (`plannerModelFor`, by its row's flags, `plannerFlags`), whether one builder session builds it whole (`builderTopic`, with its flags `topicFlags`, `rowFlags`), and whether a start gives it one (`markBuilder`, by the setting `builderDefault` reads).
 
-Still to come, by the part of RISA-4925 that brings it: sizing (6); the card's text (7).
+Still to come, by the part of RISA-4925 that brings it: the card's text (7).
 
 Other code gets parsed parts and rows, never a path built by hand or a pattern over the plan's text.
 
-**Run by path** (`entries` in `seal.json`): `plan-sync.ts`, `slice-fields.ts` (`--get`, from `loops/check-hook.sh`), `status-trim.ts` and `anchors.ts` (`risa anchors`).
+**Run by path** (`entries` in `seal.json`): `plan-sync.ts`, `slice-fields.ts` (`--get`, from `loops/check-hook.sh`), `status-trim.ts`, `anchors.ts` (`risa anchors`), `planner-model.ts` and `builder-topic.ts` (a session's start).
 
 ## What it must never know
 
@@ -48,6 +49,8 @@ A fact of another area is a value the caller hands in: whether the branch holds 
 - `status-trim.ts`: the trim of a plan's _Status_ into its history.
 - `plan-check.ts`: a slice's or part's budget and the rules beside it, and `--plan`'s run over a file; `loops/check-plan.ts` hands it the running topics, hot files spelled out as path prefixes.
 - `anchors.ts`: a plan's file and symbol names against a base.
+- `planner-model.ts`, `builder-topic.ts`: the topic's row, read through backlog's door, and what it says of the planner's model and the builder. As programs they end on a broken config with one line.
+- `builder-default.ts`: the rule for a start's `builder` mark; `loops/sessions/builder-default.ts` is the program round it, and asks landing whether the branch holds code.
 - `plans-move.ts`: the plans' half of the one-time move to the store (`risa backlog to-store`), and which topics are too busy to move. `loops/commands/backlog-moves.ts` joins it to the backlog's half and hands in who claims a topic.
 
 ## Not here yet
@@ -64,7 +67,7 @@ Each stays where it is, takes only the door, and waits:
 
 ## Imports
 
-The base (config, the store module its seal names, the shared helpers), backlog's door and agent roles' door; nothing of asks, landing, sessions, build, dispatch, fleet or checks. Backlog's door is loaded on a call: prompts, hooks and jobs run where no `backlog/` lies beside `loops/`. Other code imports only its door. `pnpm contexts` fails on either, by `seal.json`; a module still imported past the list is under its `leaving`, with the part that ends it.
+The base (config, the store module its seal names, the shared helpers), backlog's door and agent roles' door; nothing of asks, landing, sessions, build, dispatch, fleet or checks. Both doors are loaded on a call (`on-call.ts`): prompts, hooks and jobs run where no `backlog/` lies beside `loops/`, and few of them ask anything of agent roles. Other code imports only its door. `pnpm contexts` fails on either, by `seal.json`; a module still imported past the list is under its `leaving`, with the part that ends it.
 
 ## Formats that must not change
 

@@ -70,6 +70,11 @@ describe("planning's page", () => {
     for (const entry of seal.entries) expect(existsSync(join(HERE, "../..", entry)), entry).toBe(true);
   });
 
+  it("exports neither of the programs that are only run by path (RISA-4937)", () => {
+    const text = readFileSync(join(HERE, "door.ts"), "utf8");
+    expect(text.match(/"\.\/(?:plan-sync|status-trim)\.ts"/g)).toBeNull();
+  });
+
   it("has a door that loads with require(), with no backlog/ beside loops/ and a broken config", () => {
     const root = testTempDir("planning-door-");
     copyLoops(root, { roots: ["loops/planning/door.ts"] });
