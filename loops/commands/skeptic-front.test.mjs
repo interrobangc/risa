@@ -12,7 +12,7 @@ import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 const HERE = new URL("..", import.meta.url).pathname;
 const FIXTURE = join(HERE, "fixture-project");
 const FRONT = join(HERE, "commands/cli.ts");
-const SKEPTIC = join(HERE, "commands/skeptic-front.ts");
+const SKEPTIC = join(import.meta.dirname, "skeptic-front.ts");
 const TIP = "a".repeat(40);
 const Q = "Keep the old label?";
 const HASH = questionHash(Q, ["keep", "drop"]);

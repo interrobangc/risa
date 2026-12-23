@@ -508,7 +508,7 @@ describe("the static check", () => {
   // RISA-4716
   it("finds the store's plan copy formatted, though git excludes it", async () => {
     writeFileSync(join(main, ".git/info/exclude"), "plans/t-prd.md\n");
-    commit(wt, "plans/t-prd.md", "# PRD: t\n\n\n*  one\n*  two\n");
+    write(wt, "plans/t-prd.md", "# PRD: t\n\n\n*  one\n*  two\n");
     on("lease", 'cat plans/t-prd.md > "$CASE/seen"');
     const r = await land(["--stop-at-ready"]);
     expect(r.code, r.text).toBe(0);
