@@ -8,13 +8,14 @@ The page accepted by rewrite-review on 2026-12-22 under the user's delegation (R
 
 - **Where a plan is:** its home, the private store or the repo (`planHome`), its path in the store (`planPath`), its text, at a commit too (`planText`), its kinds (`PLAN_KINDS`), which topics have one in the store (`storeTopics`), and the write of its files (`writePlans`).
 - **A working copy:** `pullPlan`, `savePlan`, `copyStatus` and `showPlan` (`risa backlog plans pull|save|status|show`, which `loops/commands/backlog-front.ts` runs), with what a status says of the plan's home (`planAnswer`), the copy's path (`localPath`), its text as its project's Prettier has it (`formatted`), a copy formatted again (`reformat`), and the refusal they throw (`PlanError`).
+- **A plan's parts:** which kind it is cut into, slices or parts (`planKind`), each one's section (`sliceSections`), fields (`sliceFields`, printed by `formatFields`) and line-number anchors (`lineAnchors`), a fields line read alone (`isFieldsLine`, `parseFieldsLine`, `opusReason`), the rows of its slice tables, a history's too (`sliceRows`), and which are merged (`mergedSlices`) or landed (`landedParts`). `FILE_EXT` and `NO_CHECK` are patterns, there for the plan check alone until Part 5.
 - **The one-time move to the store:** `checkPlans`, `movePlans`, and which topics are too busy to move (`busyTopics`, `busyBranches`).
 
-Still to come, by the part of RISA-4925 that brings it: a plan's parts, their sections and fields (2); one reader of its _Status_ (3); one path and one read at a commit (4); the plan check and the anchors (5); sizing (6); the card's text (7).
+Still to come, by the part of RISA-4925 that brings it: one reader of its _Status_ (3); one path and one read at a commit (4); the plan check and the anchors (5); sizing (6); the card's text (7).
 
 Other code gets parsed parts and rows, never a path built by hand or a pattern over the plan's text.
 
-**Run by path** (`entries` in `seal.json`): `plan-sync.ts` and `status-trim.ts`.
+**Run by path** (`entries` in `seal.json`): `plan-sync.ts`, `slice-fields.ts` (`--get`, from `loops/check-hook.sh`) and `status-trim.ts`.
 
 ## What it must never know
 
@@ -40,6 +41,7 @@ A fact of another area is a value the caller hands in: whether the branch holds 
 
 - `door.ts`: all others import. It loads with `require()`, and nothing it loads ends the process.
 - `plan-home.ts`: a plan's home, its text and the write of its files. `plan-copy.ts`: its copy in a worktree. `plan-sync.ts`: a branch's plan files through a sync.
+- `slice-fields.ts`: the grammar of a plan's slices and parts: their headings, fields and table rows.
 - `status-trim.ts`: the trim of a plan's _Status_ into its history.
 - `plans-move.ts`: the plans' half of the one-time move to the store (`risa backlog to-store`), and which topics are too busy to move. `loops/commands/backlog-moves.ts` joins it to the backlog's half and hands in who claims a topic.
 

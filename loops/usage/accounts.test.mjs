@@ -1,0 +1,144 @@
+// Each account's reading (accounts.ts, RISA-4926): one merge for dispatch and fleet, a test per case the
+// two did their own way before. Fictional accounts, sessions and folders.
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { testTempDir } from "../test-support/test-temp.mjs";
+import { accountReading, readAccounts, usageFolder, usageFolderFor } from "./accounts.ts";
+import { mergeReadings } from "./limits.ts";
+
+const NOW = Date.parse("2026-03-04T12:00:00Z");
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const STALE = 15 * MIN;
+const opts = { now: NOW, staleMs: STALE };
+const iso = (/** @type {number} */ ms) => new Date(ms).toISOString();
+
+/** SESSION's reading of the 5-hour window at PERCENT, read AGO ms before NOW. */
+const reading = (
+  /** @type {string} */ session,
+  /** @type {number} */ percent,
+  /** @type {Record<string, any>} */ { ago = MIN, ...rest } = {},
+) => ({
+  session,
+  at: iso(NOW - ago),
+  windows: { fiveHour: { percent, at: iso(NOW - ago), resetsAt: iso(NOW + HOUR) } },
+  ...rest,
+});
+
+/** Readings by folder, and which folders were read. */
+function folders(/** @type {Record<string, any[]>} */ byDir) {
+  /** @type {string[]} */
+  const reads = [];
+  const read = (/** @type {string} */ dir) => {
+    reads.push(dir);
+    return byDir[dir] ?? [];
+  };
+  return { reads, read };
+}
+const accountsIn = (/** @type {any[]} */ list, /** @type {(string | null)[]} */ accounts) =>
+  readAccounts({ folders: ["/a"], accounts, ...opts, read: () => list });
+/** The 5-hour percent of KEY's reading in MAP. @param {ReturnType<typeof readAccounts>} map @param {string | null} key */
+const five = (map, key) => map.get(key)?.usage.fiveHour?.percent;
+
+describe("readAccounts", () => {
+  it("reads the folders handed in and no other, merging an account's over them", () => {
+    const f = folders({ "/a": [reading("s1", 30, { account: "/acct/ember" })], "/b": [reading("s2", 55, { account: "/acct/ember" })], "/c": [reading("s3", 99, { account: "/acct/ember" })] }); // prettier-ignore
+    const map = readAccounts({ folders: ["/a", "/b"], accounts: ["/acct/ember"], ...opts, read: f.read });
+    expect(f.reads).toEqual(["/a", "/b"]);
+    expect(five(map, "/acct/ember")).toBe(55);
+  });
+
+  it("reads a folder named twice once, and skips an empty one", () => {
+    const f = folders({ "/a": [reading("s1", 30)] });
+    const map = readAccounts({
+      folders: ["/a", null, "/a", undefined, ""],
+      accounts: [null],
+      ...opts,
+      read: f.read,
+    });
+    expect(f.reads).toEqual(["/a"]);
+    expect(map.get(null)?.usage.sessions).toBe(1);
+  });
+
+  it("finds nothing in a repo with no folder, and the readings of one that has it", () => {
+    const main = testTempDir("usage-accounts-");
+    const none = readAccounts({ folders: [usageFolder(main)], accounts: [null], ...opts });
+    expect(none.get(null)).toMatchObject({ usage: { known: false }, readAt: null, stalledUntil: null });
+    mkdirSync(usageFolder(main), { recursive: true });
+    writeFileSync(join(usageFolder(main), "s1.json"), JSON.stringify(reading("s1", 12)));
+    expect(five(readAccounts({ folders: [usageFolder(main)], accounts: [null], ...opts }), null)).toBe(12);
+  });
+
+  it("leaves out a program's own account, asked for or not", () => {
+    const map = accountsIn(
+      [reading("s1", 30), reading("s2", 90, { account: "codex:/acct/codex" })],
+      [null, "codex:/acct/codex"],
+    );
+    expect(five(map, null)).toBe(30);
+    expect(map.get("codex:/acct/codex")?.usage.known).toBe(false);
+  });
+
+  it("gives a reading with no account to the default one, and no other account's to it", () => {
+    const map = accountsIn(
+      [reading("s1", 30), reading("s2", 70, { account: "/acct/ember" })],
+      [null, "/acct/ember"],
+    );
+    expect([five(map, null), five(map, "/acct/ember")]).toEqual([30, 70]);
+  });
+
+  it("gives the keys the caller lists, one with no reading too, and no other", () => {
+    const map = accountsIn([reading("s1", 30, { account: "/acct/ember" })], ["/acct/quiet"]);
+    expect([...map.keys()]).toEqual(["/acct/quiet"]);
+    expect(map.get("/acct/quiet")?.usage.known).toBe(false);
+  });
+});
+
+describe("accountReading", () => {
+  it("reads stale readings alone as unknown, and still says when the newest was", () => {
+    const r = accountReading(
+      [reading("s1", 30, { ago: 3 * HOUR }), reading("s2", 40, { ago: HOUR })],
+      null,
+      opts,
+    );
+    expect(r.usage).toMatchObject({ known: false, fiveHour: null });
+    expect(r.readAt).toBe(NOW - HOUR);
+  });
+
+  it("takes the newest window's time where it is later than the reading's own", () => {
+    const old = reading("s1", 30);
+    expect(accountReading([{ ...old, at: iso(NOW - HOUR) }], null, opts).readAt).toBe(NOW - MIN);
+  });
+
+  it("passes stalls on, and gives the latest end: a reset's, or five hours on with none", () => {
+    const stalled = (/** @type {number | null} */ resetsAt) => ({ at: iso(NOW - HOUR), error: "rate_limit", resetsAt: resetsAt && iso(resetsAt), pid: 1 }); // prettier-ignore
+    const withReset = reading("s1", 30, { stalled: stalled(NOW + 30 * MIN) });
+    const none = reading("s2", 30, { stalled: stalled(null) });
+    expect(accountReading([withReset], null, opts).stalledUntil).toBe(NOW + 30 * MIN);
+    const both = accountReading([withReset, none], null, opts);
+    expect(both.stalledUntil).toBe(NOW + 4 * HOUR);
+    expect(both.usage.stalled.map((s) => [s.session, s.resetsAt])).toEqual([
+      ["s1", NOW + 30 * MIN],
+      ["s2", null],
+    ]);
+  });
+
+  it("merges a program's own account when asked for it, as a session's drain does", () => {
+    const list = [reading("s1", 30), reading("s2", 90, { account: "codex:/acct/codex" })];
+    expect(accountReading(list, "codex:/acct/codex", opts).usage.fiveHour?.percent).toBe(90);
+  });
+
+  it("keeps its two times out of the merge, which goes on into stored facts", () => {
+    const list = [reading("s1", 30)];
+    expect(accountReading(list, null, opts).usage).toEqual(mergeReadings(list, opts));
+  });
+});
+
+describe("the readings folder", () => {
+  it("is the main checkout's, unless the env names one or the sessions folder it is beside", () => {
+    expect(usageFolder("/repo")).toBe("/repo/.loops/.usage");
+    expect(usageFolderFor("/repo", {})).toBe("/repo/.loops/.usage");
+    expect(usageFolderFor("/repo", { RISA_SESSIONS_DIR: "/x/.sessions" })).toBe("/x/.usage");
+    expect(usageFolderFor("/repo", { RISA_USAGE_DIR: "/u", RISA_SESSIONS_DIR: "/x/.sessions" })).toBe("/u");
+  });
+});

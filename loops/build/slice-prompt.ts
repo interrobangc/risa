@@ -9,7 +9,6 @@ import { fileURLToPath } from "node:url";
 import { isFixTopic } from "../asks/skeptic-briefs.ts";
 import { backlogIds, planningStore } from "../config/config.ts";
 import { projectNamed, sideNames } from "../landing/cross.ts";
-import { planText } from "../planning/door.ts";
 import { describe, prompt } from "../roles/door.ts";
 import type { Prompt, PromptFacts } from "../roles/door.ts";
 import { PromptRefusal, commonFacts, gathering, runScript, whyOf } from "../sessions/prompt-facts.ts";
@@ -18,8 +17,8 @@ import { redoBriefPath, redoModel } from "../sessions/slice-redo.ts";
 import { sliceRunsAlone } from "../sessions/slice-session.ts";
 import { briefAndTail } from "./slice-brief.ts";
 import type { ListedItems } from "./slice-brief.ts";
-import { formatFields, sliceFields } from "./slice-fields.ts";
-import type { SliceFields } from "./slice-fields.ts";
+import { formatFields, planText, sliceFields } from "../planning/door.ts";
+import type { SliceFields } from "../planning/door.ts";
 import { waitForSlot } from "./slot-wait.ts";
 import { checkoutHere, planningConfig, prdAt } from "./topic-prompt.ts";
 

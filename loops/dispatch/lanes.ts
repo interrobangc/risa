@@ -6,11 +6,11 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { drainSettings, planOf } from "./drain-core.ts";
 import { accountModeOf, accountsOf, laneCapOf, loadMachineConfig, tagsOf } from "../config/machine.ts";
-import { CONFIG_DIR_VAR, accountKey, isOwnAccount } from "../providers/door.ts";
+import { CONFIG_DIR_VAR, accountKey } from "../providers/door.ts";
 import { headroomAccount, laneAccountStep, swapPercent } from "../scheduling/account-choice.ts";
 import { runningRelease } from "../landing/pin.ts";
 import { readRecords, recordLive, writeRecord } from "../sessions/sessions.ts";
-import { mergeReadings, readReadings, readUsage, staleMsOf } from "../usage/door.ts";
+import { readAccounts, readUsage, staleMsOf, usageFolder } from "../usage/door.ts";
 import { backlogIds, branchKinds, loadConfig } from "../config/config.ts";
 import { HERE, OWN_ROOT, unblockDue } from "./base.ts";
 import { updateState } from "./state.ts";
@@ -192,6 +192,12 @@ export function unblockStep(
   ];
 }
 
+/** The folders this machine's readings are in: this repo's own, then each configured repo's. */
+const usageFolders = (p: ReturnType<typeof pathsOf>, m: ReturnType<typeof loadMachineConfig>) => [
+  p.usage,
+  ...(m?.repos ?? []).map((r) => usageFolder(r.path)),
+];
+
 /**
  * The account facts placement reads (RISA-1194): the machine config's accounts, each one's
  * merged reading over every configured repo's usage folder, its plan's drain line, the live
@@ -213,19 +219,18 @@ function accountFactsOf(
   const m = loadMachineConfig({ env });
   const accounts = accountsOf(m);
   if (!accounts.length) return null;
-  const dirs = [...new Set([p.usage, ...(m?.repos ?? []).map((r) => join(r.path, ".loops", ".usage"))])];
-  // A reading under a program's own account is never a listed one's.
-  const all = dirs.flatMap((d) => (d ? readReadings(d) : [])).filter((r) => !isOwnAccount(r.account));
-  const staleMs = staleMsOf(env);
+  const byAccount = readAccounts({
+    folders: usageFolders(p, m),
+    accounts: accounts.map((a) => accountKey(a.dir, env)),
+    now,
+    staleMs: staleMsOf(env),
+  });
   const watch = !drainSettings(env).off;
   const readings: Record<string, any> = {};
   const drains: Record<string, number> = {};
   for (const a of accounts) {
     const key = accountKey(a.dir, env);
-    readings[a.name] = mergeReadings(
-      all.filter((r) => (r.account ?? null) === key),
-      { now, staleMs },
-    );
+    readings[a.name] = byAccount.get(key)?.usage;
     if (watch) drains[a.name] = drainSettings(env, planOf(key, env)).drain;
   }
   const current = accounts.find((a) => accountKey(a.dir, env) === acct.account)?.name ?? accounts[0].name;
@@ -341,17 +346,16 @@ export function machineTick(
   if (!target) return [];
   const build = () => {
     const m = loadMachineConfig({ env });
-    const dirs = [...new Set([p.usage, ...(m?.repos ?? []).map((r) => join(r.path, ".loops", ".usage"))])];
-    const readings = dirs.flatMap((d) => (d ? readReadings(d) : [])).filter((r) => !isOwnAccount(r.account));
-    const merged = (key: string | null) =>
-      mergeReadings(
-        readings.filter((r) => (r.account ?? null) === key),
-        { now, staleMs: staleMsOf(env) },
-      );
-    const listed = accountsOf(m);
-    const accounts = listed.length
-      ? listed.map((a) => ({ name: a.name, usage: merged(accountKey(a.dir, env)) }))
-      : [{ name: accountNameOf(accountsNow(env).account, env), usage: merged(accountsNow(env).account) }];
+    const listed = accountsOf(m).map((a) => ({ name: a.name, key: accountKey(a.dir, env) }));
+    const own = listed.length ? null : accountsNow(env).account;
+    const keys = listed.length ? listed : [{ name: accountNameOf(own, env), key: own }];
+    const byAccount = readAccounts({
+      folders: usageFolders(p, m),
+      accounts: keys.map((a) => a.key),
+      now,
+      staleMs: staleMsOf(env),
+    });
+    const accounts = keys.map(({ name, key }) => ({ name, usage: byAccount.get(key)?.usage ?? null }));
     return machineRecordOf({
       machine,
       now,

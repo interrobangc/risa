@@ -117,8 +117,8 @@ import {
   planKind,
   sliceFields,
   sliceSections,
-} from "../build/slice-fields.ts";
-import type { UnitKind } from "../build/slice-fields.ts";
+} from "../planning/door.ts";
+import type { UnitKind } from "../planning/door.ts";
 import { fieldsErrorLine, planBudget } from "../check-plan.ts";
 
 /** A symbol's last name, without a call's parentheses: `a.b()` → `b`. */

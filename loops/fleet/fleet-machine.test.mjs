@@ -91,7 +91,7 @@ describe("machine.json's lanes and tags", () => {
   });
 });
 
-/** A merged reading (usage's mergeReadings' shape) at FIVE and SEVEN percent. */
+/** A merged reading (usage's accountReading' shape) at FIVE and SEVEN percent. */
 const usage = (/** @type {number} */ five, /** @type {number} */ seven, stalled = false) => ({
   known: true,
   fiveHour: { percent: five, resetsAt: NOW + 3_600_000, at: NOW },

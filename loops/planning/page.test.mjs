@@ -1,7 +1,7 @@
 // Planning against its page (PAGE.md, RISA-4925): the door exports what seal.json lists and no more
-// and loads with require() beside no backlog/, the seal stops an import it doesn't list, and no
+// and loads with require() beside no backlog/ and on a broken config, the seal stops an import it doesn't list, and no
 // module here names what planning must never know.
-import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { brokenSeals } from "../checks/context-report.ts";
@@ -33,20 +33,19 @@ describe("planning's page", () => {
     expect(Object.keys(door).sort()).toEqual(listed.sort());
   });
 
-  it("names the files run by path, and its door exports none of them", () => {
-    const text = readFileSync(join(HERE, "door.ts"), "utf8");
-    for (const entry of seal.entries) {
-      expect(existsSync(join(HERE, "../..", entry)), entry).toBe(true);
-      expect(text).not.toContain(`from "./${entry.split("/").pop()}"`);
-    }
+  it("names the files run by path", () => {
+    for (const entry of seal.entries) expect(existsSync(join(HERE, "../..", entry)), entry).toBe(true);
   });
 
-  it("has a door that loads with require(), with no backlog/ beside loops/", () => {
+  it("has a door that loads with require(), with no backlog/ beside loops/ and a broken config", () => {
     const root = testTempDir("planning-door-");
     copyLoops(root, { roots: ["loops/planning/door.ts"] });
     rmSync(join(root, "backlog"), { recursive: true, force: true });
     const code = `require(${JSON.stringify(join(root, "loops/planning/door.ts"))})`;
-    const r = runGroup(process.execPath, ["-e", code], { cwd: root, encoding: "utf8" });
+    const broken = join(root, "risa.json");
+    writeFileSync(broken, "{");
+    const env = { ...process.env, RISA_CONFIG: broken };
+    const r = runGroup(process.execPath, ["-e", code], { cwd: root, encoding: "utf8", env });
     expect(r.stderr).not.toMatch(/Error/);
     expect(r.status).toBe(0);
   });
