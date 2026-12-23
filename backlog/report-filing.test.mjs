@@ -5,11 +5,13 @@ import { describe, expect, it } from "vitest";
 import { loadConfig } from "../loops/config/config.ts";
 import { fileReport, sureMatch } from "./report-filing.ts";
 import {
+  T0,
   down,
   entryFiles,
   envOf,
   hubItems,
   notesOf,
+  setClock,
   side,
   useQueueFixture,
 } from "./test-backlog-queue-fixture.mjs";
@@ -60,8 +62,21 @@ describe("a report on the hub", () => {
   });
 
   it("with the hub down is refused with the command's line, nothing queued", () => {
-    expect(() => file(REPORT, down)).toThrow(/^backlog: the hub is down .*nothing was read or written$/);
+    for (const report of [REPORT, { ...REPORT, marker: undefined }])
+      expect(() => file(report, down)).toThrow(/^backlog: the hub is down .*nothing was read or written$/);
     expect(entryFiles()).toEqual([]);
+  });
+
+  it("said to be new, with nothing to look for, queues while the hub is down and is filed after", () => {
+    const fault = { ...REPORT, marker: undefined, item: "new" };
+    const { filed } = file(fault, down);
+    expect(filed).toMatchObject({ end: "added", lines: [expect.stringMatching(/^queued f1: /)] });
+    expect(entryFiles()).toHaveLength(1);
+    setClock(T0 + 120);
+    // The next filing files what waits first.
+    file({ ...REPORT, marker: undefined, item: "B-1" });
+    expect(entryFiles()).toEqual([]);
+    expect(hubItems().filter((/** @type {any} */ i) => i.title === REPORT.title)).toHaveLength(1);
   });
 
   it("notes the open item it is, by its title or by name", () => {

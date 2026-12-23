@@ -315,3 +315,17 @@ it("a word only its caller completes is refused by the backlog's own command, wi
     expect(String(r.stderr)).toContain("wasn't handed in");
   }
 });
+
+describe("a fault filed as new while the hub is down", () => {
+  it("is queued by risa report file, as the add it is", () => {
+    const report = new URL("../asks/report.ts", import.meta.url).pathname;
+    const r = runGroup(
+      "node",
+      [report, "file", "The well pump rattles", "--new", "--prd", "garden", "--session", "prd-garden"],
+      { cwd: side.dir, encoding: "utf8", env: envOf(down) },
+    );
+    expect(r.status, String(r.stderr)).toBe(0);
+    expect(String(r.stdout)).toMatch(/^queued f1: /);
+    expect(entryFiles()).toEqual(["f1.json"]);
+  });
+});

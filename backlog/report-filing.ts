@@ -76,10 +76,11 @@ function file(run: BacklogRun, report: Report): Filed {
   const archived = (m: { archived?: boolean }) => (m.archived ? ["--archived"] : []);
 
   fileWaiting(run, { landed: null });
-  const copy = current(run);
   const named = item !== undefined && item !== "new";
+  // Read only when it is needed: a new item with no marker queues while the hub is down.
+  const copy = marker === undefined && item === "new" ? null : current(run);
   const rows: (ReturnType<typeof listedItems>[number] & { archived?: boolean })[] =
-    marker !== undefined || named ? listedItems(run, { all: true }, copy) : [];
+    copy && (marker !== undefined || named) ? listedItems(run, { all: true }, copy) : [];
 
   const before = marker === undefined ? undefined : rows.find((r) => r.notes.includes(marker));
   if (before) {
@@ -94,7 +95,7 @@ function file(run: BacklogRun, report: Report): Filed {
     const id = run.form.ids.normalize(item);
     on = rows.find((r) => r.id === id) ?? null;
     if (!on) return { end: "no-item", item: id };
-  } else if (item !== "new") {
+  } else if (copy && item !== "new") {
     const matches = lookAlikes(run, copy, title);
     on = sureMatch(matches);
     if (!on && matches.length) return { end: "alike", matches };
