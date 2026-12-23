@@ -60,7 +60,7 @@ import {
 import { lockHolder, stopText } from "./state.ts";
 import { gitCommonDir } from "../shared/checkout.ts";
 import { isStuck, staleLimitS, tickAgeS } from "./dispatch-tick.ts";
-import { readHandoff } from "../sessions/slice-handoff.ts";
+import { reading, readHandoff } from "../build/door.ts";
 import { readReadings, stallHolds, usageFolderFor } from "../usage/door.ts";
 import * as landSeam from "./lander-land.ts";
 import * as reviewSeam from "./lander-review.ts";
@@ -325,8 +325,7 @@ function readRow(deps: Deps, topic: string) {
 async function watchOf(deps: Deps, topic: string) {
   if (deps.watch) return deps.watch(topic);
   try {
-    const { reading } = await import("../sessions/watch.ts");
-    const r = reading({ topic, env: deps.env, now: deps.now() });
+    const r = await reading({ topic, env: deps.env, now: deps.now() });
     const by: Record<number, any> = {};
     for (const w of r.workers ?? [])
       if (w.action && w.action !== "none") by[Number(w.n)] = { action: w.action, since: w.since ?? null };

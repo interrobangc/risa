@@ -70,7 +70,7 @@ Not here yet:
 
 Each stays in this folder, belongs to another area by `docs/context-map.json`, takes the door, and waits:
 
-- `slice-*.ts`, `handoff-stack.ts`, `watch.ts` and `idle-command.ts` with its hand list: build's round.
+- `slice-*.ts` but `slice-idle.ts`, `watch.ts` and `idle-command.ts` with its hand list: build's round.
 - `tend*.ts` and `coordinator.ts`: dispatch's round.
 - `start-arms.ts`, `hotfix-arm.ts`, `prototype.ts` and `builder-default.ts`: commands', where they move.
 

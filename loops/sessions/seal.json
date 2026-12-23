@@ -188,5 +188,7 @@
     "loops/sessions/slice-handoff.ts": "build's round",
     "loops/testing/door.ts": "Part 5"
   },
-  "entering": {}
+  "entering": {
+    "loops/sessions/slice-idle.ts": "Part 6 of rewrite-sessions-12"
+  }
 }

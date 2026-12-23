@@ -1,0 +1,58 @@
+{
+  "door": "loops/build/door.ts",
+  "entries": [
+    "loops/sessions/slice-context.ts",
+    "loops/sessions/slice-failures.ts",
+    "loops/sessions/slice-handoff.ts",
+    "loops/sessions/slice-redo.ts",
+    "loops/sessions/slice-session.ts",
+    "loops/sessions/slice-start-probe.ts",
+    "loops/sessions/slice-step-up.ts",
+    "loops/sessions/watch.ts"
+  ],
+  "imports": [
+    "attention",
+    "config",
+    "jobs",
+    "messaging",
+    "planning",
+    "providers",
+    "review",
+    "roles",
+    "sessions",
+    "testing",
+    "usage"
+  ],
+  "exports": [
+    "handoffMarker",
+    "handoffPath",
+    "handoffSlice",
+    "headlessPrompt",
+    "isFinal",
+    "readBranchMerged",
+    "readHandoff",
+    "reading",
+    "recordName",
+    "recordOf",
+    "sayUnread",
+    "sliceOfName",
+    "slicePrompt",
+    "stackDownAtHandoff",
+    "topicPrompt",
+    "worktreeHeads"
+  ],
+  "leaving": {
+    "loops/commands/workers.ts": "Part 2",
+    "loops/cost/metrics.ts": "Part 2",
+    "loops/dispatch/base.ts": "Part 4",
+    "loops/dispatch/dispatch-stuck.ts": "Part 2",
+    "loops/dispatch/drain-core.ts": "Part 6",
+    "loops/dispatch/lander-store.ts": "Part 4",
+    "loops/dispatch/slice-claims.ts": "scheduling's round",
+    "loops/landing/door.ts": "Part 4",
+    "loops/scheduling/account-choice.ts": "Part 6"
+  },
+  "entering": {
+    "loops/sessions/slice-handoff.ts": "Part 5"
+  }
+}

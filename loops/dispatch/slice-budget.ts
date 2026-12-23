@@ -12,7 +12,7 @@
 // record outlived its session (ended, or its process gone: a merged slice whose
 // record was never ended, RISA-2378) never counts; it is named as stale, so the
 // wait line can say which to end. A slice that has handed off and waits for its merge
-// (RISA-2380: its final hand-off is in, slice-handoff.ts readHandoff, and its session's
+// (RISA-2380: its final hand-off is in, build/handoff.ts readHandoff, and its session's
 // own heartbeat is stopped, with no call or background work out but its own dev server,
 // RISA-2400, or its mail wait, RISA-2577, and no wake since) is
 // finished, not live: it holds no slot. One handed off and at work again (a fix after
@@ -63,8 +63,7 @@ import {
 import { loadMachineConfig } from "../config/machine.ts";
 import { parseEtime } from "../shared/processes.ts";
 import type { SessionRecord } from "../sessions/door.ts";
-import { readHandoff } from "../sessions/slice-handoff.ts";
-import { readBranchMerged, worktreeHeads } from "../sessions/slice-merged.ts";
+import { readBranchMerged, readHandoff, recordOf, sayUnread, worktreeHeads } from "../build/door.ts";
 import {
   CLAIM_MS,
   claimSlot,
@@ -222,7 +221,7 @@ export function sliceHolders({
   const out: { name: string; since: number | null }[] = [];
   for (const name of slices) {
     if (landed.has(name)) continue;
-    const rec = byName.get(`slice-${name}`);
+    const rec = byName.get(recordOf(name));
     if (rec && isHeadless(rec.record) && rec.live && !rec.record.ended) {
       const own = heartbeats.find((h) => h.session === rec.name && !h.agent);
       if (!(done.has(name) && own && isIdle(own))) out.push({ name, since: at(rec.record.started) });
@@ -266,7 +265,7 @@ export function staleSlices(args: SliceArgs): string[] {
   const landed = new Set(args.merged ?? []);
   return args.slices.filter((name) => {
     if (landed.has(name)) return true;
-    const rec = byName.get(`slice-${name}`);
+    const rec = byName.get(recordOf(name));
     // A finished slice (handed off, its session idle and up) isn't stale: it waits for its merge.
     return !live.has(name) && rec !== undefined && !(isHeadless(rec.record) && rec.live && !rec.record.ended);
   });
@@ -302,13 +301,6 @@ export function sayStale(stale: string[]) {
   return stale.length
     ? `skipped ${stale.length} stale slice record(s) with no live session (end them with risa rm): ${stale.join(", ")}`
     : "";
-}
-
-/** The slices whose merge git couldn't read (each counted not merged), for people, or "". Pure. */
-export function sayUnread(unread: { slice: string; error: string }[]) {
-  return unread
-    .map((u) => `couldn't read whether ${basename(u.slice)} is merged (counted not merged): ${u.error}`)
-    .join("\n");
 }
 
 /** The slice branch a worktree has checked out, from its .git file, or null. */
@@ -349,7 +341,7 @@ export function sliceWorktrees(loops: string) {
 
 /**
  * Whether a slice's branch is merged into its topic's prd branch (RISA-2577), by the reading
- * the watch shares (sessions/slice-merged.ts). The prd branch is the one `.loops/<topic>`
+ * the watch shares (build/slice-merged.ts). The prd branch is the one `.loops/<topic>`
  * checks out, else `prd/<topic>`. `error`: git's failure, when it couldn't be read (then not
  * merged, so the slice may count live, and the reading names it). MERGES: readBranchMerged's;
  * HEADS: the repo's worktreeHeads.
@@ -470,7 +462,7 @@ export function readSlices(
       if (!liveOf.has(name)) liveOf.set(name, recordLive(byName.get(name), { now, probe }));
       return liveOf.get(name) as boolean;
     };
-    const own = new Set(slices.map((name) => `slice-${name}`));
+    const own = new Set(slices.map(recordOf));
     const records = all
       .filter((r: { name: string }) => own.has(r.name))
       .map(({ name, record }: { name: string; record: SessionRecord }) => ({

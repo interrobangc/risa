@@ -1,15 +1,11 @@
 // The last release's sessions code beside this one's (RISA-5020, RISA-5027): a running session keeps its
 // hooks, and a peer on that release reads and writes the same files. Each release runs the same inputs in
-// a process of its own; what they say and write is compared, never a stored copy. The old one is unpacked
-// from its tag, so the clone needs its tags: a missing one fails here, never skips.
-import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { childEnv } from "../test-support/test-env.mjs";
-import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+// a process of its own; what they say and write is compared, never a stored copy (last-release.ts).
+import { describe, expect, it } from "vitest";
+import { besideRelease } from "../test-support/last-release.ts";
 
 /** The last release before the watch, the heartbeat and the record were cut into modules. */
 const OLD = "v0.43.1";
-const REPO = join(import.meta.dirname, "../..");
 const NOW = Date.parse("2026-12-23T12:00:00Z");
 const PID = 99_999_999;
 
@@ -28,38 +24,7 @@ const HEAD = `
   const env = (name) => ({ ...process.env, RISA_SESSIONS_DIR: sessions, RISA_SESSION_NAME: name, RISA_SESSION_PID: "${PID}" });
 `;
 
-/** @type {string} */ let old;
-/** @type {string} */ let files;
-/** @type {string} */ let base;
-beforeAll(() => {
-  old = tempDir("last-release-");
-  files = tempDir("last-release-files-");
-  base = join(files, "main");
-  const script = 'set -o pipefail; git -C "$1" archive "$2" loops backlog package.json | tar -x -C "$3"';
-  const r = runGroup("bash", ["-c", script, "unpack", REPO, OLD, old], { encoding: "utf8" });
-  expect(r.status, `${OLD} can't be unpacked (git fetch --tags): ${r.stderr}`).toBe(0);
-});
-afterAll(() => [old, files].forEach(removeTemp));
-
-/** BODY's value in the old release and in this one. @param {string} body @param {string[]} rest */
-function both(body, ...rest) {
-  return [old, REPO].map((repo) => {
-    const code = `${HEAD}(async () => { ${body} })().then((v) => console.log(JSON.stringify(v)));`;
-    const r = runGroup(process.execPath, ["-e", code, join(repo, "loops/sessions"), base, ...rest], {
-      encoding: "utf8",
-      env: childEnv({
-        PATH: process.env.PATH,
-        HOME: join(base, "home"),
-        RISA_CONFIG: process.env.RISA_CONFIG,
-        RISA_MACHINE_CONFIG: "",
-        RISA_ACCOUNT_STATE: "",
-        RISA_RUN_LOG: join(base, "run.jsonl"),
-      }),
-    });
-    expect(r.status, r.stderr).toBe(0);
-    return JSON.parse(r.stdout);
-  });
-}
+const { both } = besideRelease(OLD, HEAD);
 
 describe(`beside ${OLD}`, () => {
   it("tells each kind the same at each limit, and keeps the same size record", () => {

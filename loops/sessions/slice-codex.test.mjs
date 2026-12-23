@@ -21,7 +21,7 @@ import { standIn } from "../test-support/stand-in.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
 import { alive, runShort, tempDir } from "../test-support/test-temp.mjs";
-import { handoffPath } from "./slice-session.ts";
+import { handoffPath } from "../build/handoff.ts";
 
 vi.setConfig({ testTimeout: scaledWait(60_000), hookTimeout: scaledWait(BASE.hookTimeout) });
 

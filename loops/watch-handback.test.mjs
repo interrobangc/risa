@@ -11,10 +11,10 @@ import { describe, expect, it } from "vitest";
 import { runHook } from "./sessions/context.ts";
 import { gitInit } from "./test-support/git-init.mjs";
 import { adapterFor } from "./providers/door.ts";
+import { readHandoff } from "./build/handoff.ts";
 import * as handoff from "./sessions/slice-handoff.ts";
 import { testTempDir } from "./test-support/test-temp.mjs";
 
-const { readHandoff } = handoff;
 /** A subagent's run from its transcript's TEXT. @param {string} text */
 const runOf = (text) => adapterFor("claude").wrote.agentRun("", text);
 /** @param {string} text */
