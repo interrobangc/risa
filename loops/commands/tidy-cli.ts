@@ -92,10 +92,9 @@ import { dropStale } from "../queueing/door.ts";
 import { ageOf } from "../shared/age.ts";
 import { namedJobs } from "../dispatch/lander-store.ts";
 import { clearSentAsks, clearableAsks } from "../asks/asks-import.ts";
-import { binLink, machineRepos, releasesDir } from "../fleet/door.ts";
+import { binLink, jobToolOf, machineRepos, releasesDir, where } from "../fleet/door.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import { pinIn } from "../config/project-pin.ts";
-import { jobToolOf, where } from "../dispatch/autostart.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { kindOfName, topicOfName } from "../roles/door.ts";
 

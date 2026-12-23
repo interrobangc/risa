@@ -20,7 +20,7 @@
 //   move, `move`, then `worktrees`, then `state`; then `config`; then one `claude` per
 //   Claude home (programHomes) and project to move, home by home; `autostart` when the job
 //   was installed at the start; `doc` last. Nothing to move: no steps.
-// - autostartState(env): the watchdog's autostart job now (dispatch/autostart.ts's where), null
+// - autostartState(env): the watchdog's autostart job now (fleet/autostart.ts's where), null
 //   when none is installed or the host can't be told, else { installed, loaded, main,
 //   tool }: its project dir (jobMainOf) and the loops/ folder of the release it runs.
 // - programHomes({ machine, env }): the config folders of the programs whose files follow a move (Claude's): the default
@@ -79,9 +79,9 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { jobMainOf, jobToolOf, LABEL, where } from "../dispatch/autostart.ts";
+import { jobLabel, jobMainOf, jobToolOf, where } from "./autostart.ts";
 import { configIn, configPath, loadConfig } from "../config/config.ts";
-import { autostartScript } from "../fleet/door.ts";
+import { autostartScript } from "./install.ts";
 import { adapterFor, adapters } from "../providers/door.ts";
 import { editJsonFile, isInside, realish } from "../shared/paths.ts";
 import { accountsOf, machineConfigPath } from "../config/machine.ts";
@@ -152,9 +152,12 @@ export type StepResult = {
 };
 
 /**
- * The watchdog's autostart job now: null when none is installed or the host can't be told.
+ * The watchdog's autostart job now: null when none is installed or the host can't be told. Throws the
+ * config's own error when this process's doesn't load: the job's name is in it, so a plan without it
+ * would leave a loaded job pointing at the old folder.
  */
 export function autostartState(env: Env = process.env): AutostartState | null {
+  const name = jobLabel();
   let w: ReturnType<typeof where>;
   try {
     w = where(env as NodeJS.ProcessEnv);
@@ -173,7 +176,7 @@ export function autostartState(env: Env = process.env): AutostartState | null {
   const entry = jobToolOf(w.kind, text);
   return {
     installed: true,
-    loaded: w.loaded(LABEL),
+    loaded: w.loaded(name),
     main: jobMainOf(w.kind, text),
     tool: entry ? join(dirname(dirname(entry)), "loops") : null,
   };
@@ -682,9 +685,9 @@ function doConfig({ file, moves }: { file: string; moves: { from: string; to: st
 /** unload: the autostart job unloaded when it is loaded. */
 function doUnload(env: Env) {
   const w = where(env as NodeJS.ProcessEnv);
-  if (!w.loaded(LABEL)) return "done";
-  w.unload(LABEL);
-  if (w.loaded(LABEL)) throw new Error(`the watchdog's autostart job (${LABEL}) is still loaded`);
+  if (!w.loaded(jobLabel())) return "done";
+  w.unload(jobLabel());
+  if (w.loaded(jobLabel())) throw new Error(`the watchdog's autostart job (${jobLabel()}) is still loaded`);
   return "did";
 }
 
@@ -698,7 +701,7 @@ function doAutostart(journal: Journal, env: Env) {
   const w = where(env as NodeJS.ProcessEnv);
   if (!moved) {
     if (!start.loaded || now?.loaded) return "done";
-    const r = w.load(LABEL);
+    const r = w.load(jobLabel());
     if (!r.ok) throw new Error(r.out);
     return "did";
   }
@@ -710,7 +713,7 @@ function doAutostart(journal: Journal, env: Env) {
     throw new Error(
       `${join(start.tool, "dispatch", "autostart.ts")} is gone: risa install <version>, then risa autostart install`,
     );
-  // The child's job label comes from its config, as LABEL here did from this process's.
+  // The child's job label comes from its config, as jobLabel here did from this process's.
   const own = { ...process.env, ...env, RISA_CONFIG: configPath() } as NodeJS.ProcessEnv;
   delete own.RISA_CONFIG_FOUND;
   const r = spawnSync(process.execPath, [script, "install", "--main", moved.to], {
@@ -723,7 +726,7 @@ function doAutostart(journal: Journal, env: Env) {
     throw new Error(
       `autostart install --main ${moved.to}: ${(r.stderr || r.stdout || String(r.error ?? "")).trim()}`,
     );
-  if (!start.loaded && w.loaded(LABEL)) w.unload(LABEL);
+  if (!start.loaded && w.loaded(jobLabel())) w.unload(jobLabel());
   return "did";
 }
 
@@ -755,6 +758,8 @@ export function runSteps(
     autostart: autostart() ?? null,
     worktrees: Object.fromEntries(moving.map((r) => [r.name, worktreePaths(r.from, env)])),
   };
+  // The job's label is this process's config's, whose folder a step may move: taken before the first.
+  if (plan.steps.some((s) => s.kind === "unload" || s.kind === "autostart")) jobLabel();
   writeJournal(journal, env);
   const results: StepResult[] = [];
   for (const step of plan.steps) {

@@ -12,7 +12,6 @@
 //         blocking mark for <project>@<newest> among MARKS (mark records). A mark stops
 //         blocking once its `at` is over STALE_MS before NOW, or, with a `refusedAt`, once
 //         that is over RETRY_MS before NOW (RISA-1607)
-//   newestSafe(project, releases, isSafe)   PROJECT's newest release that is safe, or null
 //   pinBumpBrief(newest, pin)   the hotfix's brief: read the changelog, then `risa upgrade`
 //   pinName(version)            `pin-v0-2-0`: the hotfix's name (dashes only)
 //   pinMarkKey(project, version)   the mark's hub key, <project>@<version>

@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { sharedNames } from "../config/config.ts";
 import { serviceHost } from "../config/host.ts";
 import {
-  HERE,
+  type Kind,
   PROCESS_TYPE,
   execWord,
   risaBin,
@@ -17,8 +17,10 @@ import {
   unitWord,
   watchdogJobPath,
   xml,
-  type Kind,
-} from "./autostart.ts";
+} from "../fleet/door.ts";
+
+/** The running release's loops/, whose bin/risa the unit runs. */
+export const HERE = dirname(import.meta.dirname);
 
 /** The dispatcher's job (launchd's label, systemd's unit name). */
 export const label = (): string => sharedNames().dispatcherLabel;

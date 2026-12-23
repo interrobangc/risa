@@ -1,23 +1,23 @@
-// pnpm prd autostart (dispatch/autostart.ts) with a stub systemctl and a temp systemd user
+// pnpm prd autostart (fleet/autostart.ts) with a stub systemctl and a temp systemd user
 // folder (test-support/autostart-fixture.ts): nothing here touches the real systemd or its
 // units.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { LABEL, unitPathOf } from "./autostart.ts";
+import { jobLabel, unitPathOf } from "./autostart.ts";
 import { autostartFixture, stub } from "../test-support/autostart-fixture.ts";
-import { label as dispatcherLabel } from "./dispatcher-service.ts";
-import { pathsOf } from "./lock-holder.ts";
+import { label as dispatcherLabel } from "../dispatch/dispatcher-service.ts";
+import { pathsOf } from "../dispatch/lock-holder.ts";
 
 const HERE = new URL("..", import.meta.url).pathname;
 
 describe("pnpm prd autostart (stub systemctl)", () => {
   let fx, root, units, tools, calls, active, wants, run;
-  const service = () => join(units, `${LABEL}.service`);
-  const timer = () => join(units, `${LABEL}.timer`);
+  const service = () => join(units, `${jobLabel()}.service`);
+  const timer = () => join(units, `${jobLabel()}.timer`);
   const systemctlCalls = () =>
     (existsSync(calls) ? readFileSync(calls, "utf8").split("\n").filter(Boolean) : []).filter((l) =>
-      /daemon-reload$/.test(l) ? true : l.includes(LABEL),
+      /daemon-reload$/.test(l) ? true : l.includes(jobLabel()),
     );
 
   beforeAll(() => {
@@ -35,9 +35,9 @@ describe("pnpm prd autostart (stub systemctl)", () => {
 [ "$1" = --user ] || exit 9
 for unit; do :; done
 case $2 in
-  enable) touch "${wants}/$unit"; case $* in *${LABEL}.timer*) touch "${active}" ;; esac ;;
-  disable) rm -f "${wants}/$unit"; case $* in *${LABEL}.timer*) rm -f "${active}" ;; esac ;;
-  is-active) case $* in *${LABEL}.timer*) [ -f "${active}" ] ;; *) [ -f "${active}.d" ] ;; esac ;;
+  enable) touch "${wants}/$unit"; case $* in *${jobLabel()}.timer*) touch "${active}" ;; esac ;;
+  disable) rm -f "${wants}/$unit"; case $* in *${jobLabel()}.timer*) rm -f "${active}" ;; esac ;;
+  is-active) case $* in *${jobLabel()}.timer*) [ -f "${active}" ] ;; *) [ -f "${active}.d" ] ;; esac ;;
 esac`,
     );
     stub(tools, "pnpm", `touch "${active}.d"`);
@@ -68,10 +68,10 @@ esac`,
     expect(text).toContain(`ExecStart="${join(HERE, "..", "bin", "risa")}" watchdog`);
     expect(readFileSync(timer(), "utf8")).toContain("OnUnitActiveSec=300s");
     expect(systemctlCalls()).toEqual([
-      `--user is-active ${LABEL}.timer`,
+      `--user is-active ${jobLabel()}.timer`,
       "--user daemon-reload",
-      `--user enable --now ${LABEL}.timer`,
-      `--user start --no-block ${LABEL}.service`,
+      `--user enable --now ${jobLabel()}.timer`,
+      `--user start --no-block ${jobLabel()}.service`,
     ]);
   });
 
@@ -82,15 +82,15 @@ esac`,
     expect(r.stdout).toMatch(/^Reloaded /);
     expect(readFileSync(service(), "utf8")).toBe(before);
     expect(readdirSync(units).sort()).toEqual(
-      [`${LABEL}.service`, `${LABEL}.timer`, `${dispatcherLabel()}.service`].sort(),
+      [`${jobLabel()}.service`, `${jobLabel()}.timer`, `${dispatcherLabel()}.service`].sort(),
     );
     expect(systemctlCalls()).toEqual([
-      `--user is-active ${LABEL}.timer`,
-      `--user disable --now ${LABEL}.timer`,
-      `--user stop ${LABEL}.service`,
+      `--user is-active ${jobLabel()}.timer`,
+      `--user disable --now ${jobLabel()}.timer`,
+      `--user stop ${jobLabel()}.service`,
       "--user daemon-reload",
-      `--user enable --now ${LABEL}.timer`,
-      `--user start --no-block ${LABEL}.service`,
+      `--user enable --now ${jobLabel()}.timer`,
+      `--user start --no-block ${jobLabel()}.service`,
     ]);
   });
 
@@ -116,9 +116,9 @@ esac`,
     expect(readdirSync(units)).toEqual([]);
     expect(existsSync(active)).toBe(false);
     expect(systemctlCalls()).toEqual([
-      `--user is-active ${LABEL}.timer`,
-      `--user disable --now ${LABEL}.timer`,
-      `--user stop ${LABEL}.service`,
+      `--user is-active ${jobLabel()}.timer`,
+      `--user disable --now ${jobLabel()}.timer`,
+      `--user stop ${jobLabel()}.service`,
       "--user daemon-reload",
       "--user daemon-reload", // the dispatcher service's unit, forgotten
     ]);
@@ -137,7 +137,7 @@ esac`,
     const log = readFileSync(calls, "utf8").split("\n");
     expect(log).toContain(`--user disable ${unit}`);
     expect(log).toContain(`--user stop ${unit}`);
-    expect(log).toContain(`--user disable --now ${LABEL}.timer`);
+    expect(log).toContain(`--user disable --now ${jobLabel()}.timer`);
     expect(readdirSync(units)).toEqual([]);
     expect(readdirSync(wants)).toEqual([]);
   });

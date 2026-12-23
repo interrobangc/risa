@@ -91,7 +91,7 @@ import { awaitsAnswer, factsPaths, fromHere, listAsks, tenderLive } from "../ask
 import type { Ask } from "../asks/asks.ts";
 import { asksWaiter } from "../asks/asks-listen.ts";
 import { asksProjectOf, storeFor } from "../asks/asks-store.ts";
-import { otherRelease, otherReleaseLine } from "../dispatch/autostart.ts";
+import { otherRelease, otherReleaseLine } from "../fleet/door.ts";
 import { loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
 import { coordinatorLive } from "./coordinator-live.ts";
 import { STUCK_IDLE_OPTIONS, STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";

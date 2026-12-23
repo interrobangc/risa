@@ -321,7 +321,7 @@ import { clearKeepStops } from "./keep-alive.ts";
 import { untilId } from "./dispatch-hold.ts";
 import { pauseCommand } from "./pause-command.ts";
 import { createNotice } from "../asks/notices.ts";
-import { pinWarningAt } from "../fleet/door.ts";
+import { pinWarningAt, risaBin } from "../fleet/door.ts";
 import { branchKinds, toolCmd } from "../config/config.ts";
 import type { backlogIds } from "../config/config.ts";
 import {
@@ -360,7 +360,6 @@ import { realWatcher, stopWatcher } from "./watcher.ts";
 import { tick } from "./tick.ts";
 import { dropIntent, keepIntent, signalIntent } from "./watchdog.ts";
 import * as dispatcherService from "./dispatcher-service.ts";
-import { risaBin } from "./autostart.ts";
 import { NO_HAND_OVER, handOver } from "../sessions/hand-over.ts";
 
 // ---- the command line ------------------------------------------------------------

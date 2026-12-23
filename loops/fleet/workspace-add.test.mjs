@@ -65,6 +65,7 @@ function home(/** @type {object | undefined} */ machine) {
       out: (s) => lines.push(s),
       err: (s) => lines.push(s),
       ask: o.ask === undefined ? null : o.ask,
+      readers: { busy: () => null, dispatcher: () => null },
     });
   const machineJson = () => JSON.parse(readFileSync(machineFile, "utf8"));
   const doc = () => readFileSync(join(root, "CLAUDE.md"), "utf8");

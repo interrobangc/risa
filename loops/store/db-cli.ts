@@ -60,7 +60,7 @@ import { StoreError } from "./private-store-read.ts";
 import { findStoreRepo, storeFor } from "./private-store-write.ts";
 import { configIn, inboxStore, loadConfig } from "../config/config.ts";
 import { dump, dumpsDir, isHubHost, statusLines } from "./db-dump.ts";
-import { digestsNow, renderState, stateView } from "../fleet/door.ts";
+import { digestsNow, otherRelease, otherReleaseLine, renderState, stateView } from "../fleet/door.ts";
 import {
   HubDown,
   HubOld,
@@ -84,9 +84,9 @@ import {
 import { URL_FILE, setup } from "./db-setup.ts";
 import { reader } from "./db-reader.ts";
 import { readerState } from "./hub-reader.ts";
-// dispatch/autostart.ts, db-cutover.ts, db-drill.ts and db-rotate.ts are imported by the verbs
-// that use them, not here: at import they load the project's config (autostart's LABEL,
-// skeptics.ts's toolCmd), which `migrate --db` never reads, so it
+// db-cutover.ts, db-drill.ts and db-rotate.ts are imported by the verbs
+// that use them, not here: at import they load the project's config (skeptics.ts's
+// toolCmd), which `migrate --db` never reads, so it
 // runs in a project whose risa.json isn't a full Risa config (RISA-1944).
 
 const USAGE =
@@ -509,7 +509,6 @@ async function state(
   const view = stateView(got.rows, Date.now());
   out(json ? JSON.stringify(view, null, 2) : renderState(view));
   // The tender publishes from this machine's watchdog: one on another release stops (RISA-1436).
-  const { otherRelease, otherReleaseLine } = await import("../dispatch/autostart.ts");
   const other = json ? null : otherRelease({ env: env as NodeJS.ProcessEnv });
   if (other) out(otherReleaseLine(other));
   return 0;

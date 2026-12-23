@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { LABEL } from "./dispatch/autostart.ts";
+import { jobLabel } from "./fleet/autostart.ts";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { loadConfig, sharedNames } from "./config/config.ts";
 
@@ -37,7 +37,7 @@ describe("the shared names on the fixture project's config", () => {
     const { serviceLabel, ...names } = sharedNames(loadConfig({ path: FIXTURE_CONFIG }).config);
     expect(names).toEqual(TODAY);
     expect(serviceLabel("web")).toBe("com.fixture.service-web");
-    expect(LABEL).toBe(TODAY.launchdLabel);
+    expect(jobLabel()).toBe(TODAY.launchdLabel);
   });
 
   it("come from its name in bash, the same as Node", () => {

@@ -6,7 +6,8 @@
 // `risa install` runs outside any project. None of them imports config-or-exit.ts, which exits as it
 // loads: a broken config is the fronts' to tell. Nor does one import the store's hub-ops.ts, which
 // imports this door. What only some callers need loads on a call: the peers, the readiness check,
-// the state view, the installs, the pin and the upgrade.
+// the state view, the installs, the pin, the upgrade, the
+// autostart job and the workspace move.
 import { createRequire } from "node:module";
 export { HOMES_FILE, INBOX_HOME, homeOf, homeTick, homesOf } from "./home.ts";
 export type { HomeState, Homes } from "./home.ts";
@@ -38,6 +39,8 @@ export {
 export type { Digest, DigestState } from "./fleet-digest.ts";
 export { factOps } from "./state-facts.ts";
 export type { Peer } from "./peers.ts";
+export { INTERVAL_SECS, PROCESS_TYPE, execWord, risaBin, unitText, unitWord, xml } from "./unit-words.ts";
+export type { Kind } from "./autostart.ts";
 
 const require = createRequire(import.meta.url);
 /** The function NAME of a module loaded by LOAD on the first call. */
@@ -87,3 +90,17 @@ export const pinName = onCall(bumps, "pinName");
 const upgrades = (): typeof import("./upgrade.ts") => require("./upgrade.ts");
 export const upgrade = onCall(upgrades, "upgrade");
 export const upgradeRun = onCall(upgrades, "upgradeRun");
+
+const auto = (): typeof import("./autostart.ts") => require("./autostart.ts");
+export const autostartMain = onCall(auto, "main");
+export const jobMainOf = onCall(auto, "jobMainOf");
+export const jobToolOf = onCall(auto, "jobToolOf");
+export const launcherGone = onCall(auto, "launcherGone");
+export const otherRelease = onCall(auto, "otherRelease");
+export const otherReleaseLine = onCall(auto, "otherReleaseLine");
+export const runsRelease = onCall(auto, "runsRelease");
+export const watchdogJobPath = onCall(auto, "watchdogJobPath");
+export const where = onCall(auto, "where");
+
+const workspace = (): typeof import("./workspace.ts") => require("./workspace.ts");
+export const workspaceMain = onCall(workspace, "main");
