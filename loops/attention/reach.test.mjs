@@ -4,6 +4,7 @@ import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { toolCmd } from "../config/config.ts";
+import { childEnv } from "../test-support/test-env.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import {
   AskError,
@@ -483,7 +484,7 @@ describe("on what it is handed alone", () => {
     );
     const r = runGroup(process.execPath, [script], {
       cwd: main,
-      env: { PATH: process.env.PATH, HOME: main },
+      env: childEnv({ HOME: main }),
       encoding: "utf8",
     });
     expect(r.status, String(r.stderr)).toBe(0);

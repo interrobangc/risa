@@ -552,7 +552,7 @@ async function plan(p: ReturnType<typeof tendPaths>, { fetch = true } = {}) {
     nudgeMin: minutes(process.env.RISA_TENDER_NUDGE_MIN, NUDGE_MIN),
     cmd: toolCmd.prd,
     backlogCmd: toolCmd.backlog,
-    reportMin: reportMinOf(),
+    reportMin: reportMinOf(process.env),
     waitMin: minutes(process.env.RISA_TEND_WAIT_MIN, WAIT_MIN),
   });
   // The mail items not yet shown to the tender's session: a watch wakes on them even at its first read.

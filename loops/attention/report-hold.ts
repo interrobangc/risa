@@ -23,9 +23,9 @@ type Env = Record<string, string | undefined>;
 export type Holders = Pick<Live, "tender" | "coordinator">;
 
 /** The report window, in minutes. */
-export const reportMinOf = (env: Env = process.env): number => minutesIn(env.RISA_REPORT_MIN, REPORT_MIN);
+export const reportMinOf = (env: Env): number => minutesIn(env.RISA_REPORT_MIN, REPORT_MIN);
 /** The undone limit, in minutes. */
-export const undoneMinOf = (env: Env = process.env): number => minutesIn(env.RISA_UNDONE_MIN, UNDONE_MIN);
+export const undoneMinOf = (env: Env): number => minutesIn(env.RISA_UNDONE_MIN, UNDONE_MIN);
 
 /** Whether TEXT is a report message, by how one opens. */
 export const isReport = (text: unknown): boolean => typeof text === "string" && REPORT_OPENING.test(text);
