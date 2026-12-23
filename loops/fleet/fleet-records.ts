@@ -17,8 +17,6 @@ export const LEDGER_FILE = "fleet-ledger.json";
 export const RECORDS_V = 1;
 /** The sources a budget may name. */
 export const SOURCES = ["user", "opus", "fable"];
-/** The most lanes a project row may give: the dispatcher's highest --cap (dispatch.mjs MAX_CAP). */
-export const MAX_LANES = 19;
 
 /** A refused record, or a records file that can't be read: one line. */
 export class FleetError extends Error {

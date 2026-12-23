@@ -69,10 +69,11 @@ describe("scheduling's page", () => {
     }
   });
 
-  it("loads its two light modules at once, the rest on a call, and never the one that serves the hub", () => {
+  it("loads its light modules at once, the rest on a call, and never the one that serves the hub", () => {
     const atOnce = Array.from(loadedModules(DOOR), (f) => f.slice(ROOT.length + 1));
     expect(atOnce.filter((f) => contextOf(map, f) === "scheduling").sort()).toEqual([
       "loops/scheduling/account-choice.ts",
+      "loops/scheduling/caps.ts",
       "loops/scheduling/claim-rules.ts",
       "loops/scheduling/door.ts",
     ]);
@@ -84,11 +85,20 @@ describe("scheduling's page", () => {
     expect(loadedModules(resolve(HERE, "../store/hub-ops.ts")).size).toBeLessThanOrEqual(112);
   });
 
+  it("reads the ranks and the budgets without the pick", () => {
+    for (const own of ["budgets.ts", "rank-overlay.ts"])
+      expect(Array.from(loadedModules(join(HERE, own))), own).not.toContain(
+        resolve(HERE, "../dispatch/dispatch-pick.ts"),
+      );
+  });
+
   it("answers each name it loads on a call", () => {
     expect(door.clearLaneAccounts(null, "harbor", "2026-03-04T12:00:00.000Z")).toEqual([]);
     expect(door.ranksNow({ store: { read: () => null }, env: {} })).toBeNull();
     const facts = /** @type {any} */ ({ rows: [], worktrees: [] });
     expect(door.applyRanks(facts, null, "shelf")).toEqual({ facts, notes: [] });
+    expect(door.budgetsNow({ store: { read: () => null }, env: {} })).toBeNull();
+    expect(door.modelBudgets(door.parseBudgets(null))).toEqual([]);
     const claims = door.claimsNow({ store: { read: () => null } });
     expect(claims).toEqual({ v: 1, claims: [] });
     expect(door.applyClaims(facts, claims, { project: "shelf", machine: "harbor" }).facts).toBe(facts);

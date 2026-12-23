@@ -60,9 +60,10 @@ export type FleetDigest = Pick<
       | "homeStep"
       | "laneStep"
       | "runningHere"
+      | "applyBudget"
+      | "budgetsNow"
     >
   > &
-  Partial<Pick<typeof import("../fleet/fleet-budget.ts"), "applyBudget" | "budgetsNow">> &
   Partial<
     Pick<
       typeof import("../fleet/door.ts"),
@@ -144,7 +145,6 @@ export async function optionalImport<T>(load: () => Promise<T>, name: string): P
 /** DOOR's digest, machine record and readiness, with scheduling's steps: its door's always, those of a module not yet behind it left out in a copy of loops/ without that module. */
 async function loadFleet(door: typeof import("../fleet/door.ts")) {
   const scheduling = await import("../scheduling/door.ts");
-  const budget = await optionalImport(() => import("../fleet/fleet-budget.ts"), "fleet-budget.ts");
   const live = await import("../store/live-backend.ts");
   const queue = await optionalImport(() => import("../fleet/fleet-queue.ts"), "fleet-queue.ts");
   return {
@@ -157,7 +157,8 @@ async function loadFleet(door: typeof import("../fleet/door.ts")) {
     answersStep,
     applyRanks: scheduling.applyRanks,
     ranksNow: scheduling.ranksNow,
-    ...(budget ? { applyBudget: budget.applyBudget, budgetsNow: budget.budgetsNow } : {}),
+    applyBudget: scheduling.applyBudget,
+    budgetsNow: scheduling.budgetsNow,
     machineStep: door.machineStep,
     machineRecordOf: door.machineRecordOf,
     machinesNow: door.machinesNow,

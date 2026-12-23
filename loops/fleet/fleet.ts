@@ -18,7 +18,7 @@
 // shows each one not yet applied and each refused one under its project. `rank`,
 // `ranks`, `prefer`, `prefs`: the ledger (fleet-records.ts) and the backlog's ranks, each write one store write;
 // the view shows each project's ranks beside its rows and a **Decided for you** section.
-// `budget`: the account budgets (fleet-budget.ts), each write one store write; the view
+// `budget`: the account budgets (scheduling's), each write one store write; the view
 // shows each project's account budget line, and model-set budgets under Decided for you.
 // `prompt-lines`: the backlog prompt's fleet block (promptLines), from the store's last
 // fetched copy only; any failure prints nothing and exits 0, so a render never breaks.
@@ -57,17 +57,20 @@ import { byText } from "../shared/written-by.ts";
 import { runClaude, writeBrief } from "./fleet-brief.ts";
 import {
   BUDGET_FILE,
+  ClaimsError,
   accountsOf,
   budgetHead,
-  dropBudget,
+  cacheNote,
+  claimsListed,
+  dropBudgetIn,
+  dropIn,
+  formatClaims,
   modelBudgets,
   parseBudgets,
-  renderBudgets,
-  setBudget,
+  setBudgetIn,
   sharesOf,
   sharesText,
-} from "./fleet-budget.ts";
-import { ClaimsError, cacheNote, claimsListed, dropIn, formatClaims } from "../scheduling/door.ts";
+} from "../scheduling/door.ts";
 import {
   DigestError,
   MACHINE_STALE_MS,
@@ -691,8 +694,13 @@ function recordWrite(
   edit: (text: string | null) => string,
   message: string,
 ) {
+  recorded(() => store.write(file, edit, message, { log: () => {} }));
+}
+
+/** WRITE's answer; a record it refuses is one `not recorded:` line. */
+function recorded<T>(write: () => T): T {
   try {
-    store.write(file, edit, message, { log: () => {} });
+    return write();
   } catch (e) {
     if (e instanceof RecordError || e instanceof BacklogError)
       throw new FleetError(`not recorded: ${e.message}`);
@@ -1031,17 +1039,7 @@ function budget({ main, args, env }: Ctx) {
     if (opts["--why"]) throw new UsageError("fleet budget --drop takes no --why");
     if (opts["--hard"]) throw new UsageError("fleet budget --drop takes no --hard");
     const { store, by } = recordsStore(main, env);
-    let dropped: any = null;
-    recordWrite(
-      store,
-      BUDGET_FILE,
-      (t) => {
-        const r = dropBudget(parseBudgets(t, BUDGET_FILE), account, opts["--source"]);
-        dropped = r.dropped;
-        return renderBudgets(r.budgets);
-      },
-      `fleet: drop budget ${account} from ${by.machine}`,
-    );
+    const dropped = recorded(() => dropBudgetIn(store, account, opts["--source"], by));
     console.log(
       `dropped ${dropped.id} (${dropped.account}: ${dropped.lanes} lanes, set by ${dropped.source})`,
     );
@@ -1052,26 +1050,8 @@ function budget({ main, args, env }: Ctx) {
   const why = fableWhy(env, opts["--source"], opts["--hard"], opts["--why"] ?? "");
   const { store, by } = recordsStore(main, env);
   const accounts = accountsOf(digestsFor(main, env, null));
-  let got: any = null;
-  recordWrite(
-    store,
-    BUDGET_FILE,
-    (t) => {
-      got = setBudget(
-        parseBudgets(t, BUDGET_FILE),
-        {
-          account,
-          lanes,
-          why,
-          source: opts["--source"],
-          by,
-          at: new Date().toISOString(),
-        },
-        { accounts },
-      );
-      return renderBudgets(got.budgets);
-    },
-    `fleet: budget ${account} ${lanes} (${opts["--source"]}) from ${by.machine}`,
+  const got = recorded(() =>
+    setBudgetIn(store, { account, lanes, why, source: opts["--source"], by }, { accounts }),
   );
   const b = got.budget;
   console.log(

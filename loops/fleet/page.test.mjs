@@ -111,7 +111,7 @@ describe("fleet's page", () => {
       "loops/store/hub-ops.ts",
       "loops/config/config-or-exit.ts",
       "loops/dispatch.mjs",
-      "loops/fleet/fleet-budget.ts",
+      "loops/scheduling/budgets.ts",
       "loops/fleet/fleet-records.ts",
     ])
       expect(all).not.toContain(never);
