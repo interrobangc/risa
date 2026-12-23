@@ -51,7 +51,5 @@
     "loops/dispatch/drain-core.ts": "Part 6",
     "loops/scheduling/account-choice.ts": "Part 6"
   },
-  "entering": {
-    "loops/sessions/slice-handoff.ts": "Part 5"
-  }
+  "entering": {}
 }

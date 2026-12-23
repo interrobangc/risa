@@ -19,6 +19,8 @@ export type Seat = {
   readonly live: boolean;
   headless: boolean;
   pid?: number;
+  /** When it started, as its record has it: with its name, who a message was shown to. */
+  started?: string;
 };
 
 export type SessionFacts = {
@@ -104,6 +106,7 @@ export function sessionFacts(dir: string, opts: FactsOpts = {}): SessionFacts {
       },
       headless: isHeadless(record),
       pid: record.pid,
+      started: record.started,
     })),
     recordOf: (name) => byName.get(name) ?? null,
     liveOf,

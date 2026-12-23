@@ -55,9 +55,33 @@ describe("the sessions of a checkout", () => {
     record("plan-gone", { kind: "plan", topic: "gone", pid: 999 });
     record("slice-oven-1", { kind: "slice", topic: "oven", pid: 200, headless: "true", cli: "codex" });
     expect(facts().seats).toEqual([
-      { name: "plan-gone", kind: "plan", topic: "gone", live: false, headless: false, pid: 999 },
-      { name: "prd-oven", kind: "prd", topic: "oven", live: true, headless: false, pid: 100 },
-      { name: "slice-oven-1", kind: "slice", topic: "oven", live: true, headless: true, pid: 200 },
+      {
+        name: "plan-gone",
+        kind: "plan",
+        topic: "gone",
+        live: false,
+        headless: false,
+        pid: 999,
+        started: STARTED,
+      },
+      {
+        name: "prd-oven",
+        kind: "prd",
+        topic: "oven",
+        live: true,
+        headless: false,
+        pid: 100,
+        started: STARTED,
+      },
+      {
+        name: "slice-oven-1",
+        kind: "slice",
+        topic: "oven",
+        live: true,
+        headless: true,
+        pid: 200,
+        started: STARTED,
+      },
     ]);
   });
 
