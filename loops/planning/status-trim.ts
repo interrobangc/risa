@@ -79,13 +79,13 @@ import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { headingsOf } from "../shared/headings.ts";
 import { mergedSlices } from "./slice-fields.ts";
+import { fenceReader, statusAt } from "./status.ts";
 import { docBudgetHook } from "../config/hooks.ts";
 import { loadPrettier } from "../check-plan-format.ts";
 
 /** Past this many bytes, a plan's _Status_ draws a warning. */
 export const STATUS_WARN_BYTES = 6 * 1024;
 
-const STATUS = /^## Status[ \t]*\n([\s\S]*?)(?=^## |(?![\s\S]))/m;
 /** A slice's heading; with PARTS (a fixes plan's) a part's too. */
 const unitHeading = (parts: boolean) =>
   parts ? /^#{2,4}\s+(?:Slice|Part)\s+(\d+)\b/i : /^#{2,4}\s+Slice\s+(\d+)\b/i;
@@ -171,33 +171,6 @@ const deeper = (section: string) => {
   const heads = headingsOf(lines);
   return lines.map((l, i) => (heads[i] && /^#{2,5} /.test(l) ? `#${l}` : l)).join("\n");
 };
-
-/**
- * A fence reader as headingsOf has it (RISA-2945): each call takes the next line and says
- * whether it's fenced (an opener, inside, or the closer). A fence opens on 3+ backticks or
- * tildes and closes only on the same character, at least as long, with nothing after.
- */
-function fenceReader() {
-  let fence: string | undefined;
-  return (l: string) => {
-    if (fence) {
-      const close = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(l);
-      if (close && close[1][0] === fence[0] && close[1].length >= fence.length) fence = undefined;
-      return true;
-    }
-    const open = /^ {0,3}(`{3,}|~{3,})/.exec(l);
-    if (open) fence = open[1];
-    return Boolean(open);
-  };
-}
-
-/** Where the _Status_ body sits in the text, or null. */
-function statusAt(text: string) {
-  const m = STATUS.exec(text);
-  if (!m) return null;
-  const start = m.index + m[0].length - m[1].length;
-  return { start, end: start + m[1].length, body: m[1] };
-}
 
 /** The _Status_ section's size in bytes (0 when it has none). */
 export function statusBytes(text: string) {

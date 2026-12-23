@@ -15,7 +15,6 @@ import {
   inboxDirOf,
   inboxUntrusted,
   orchestratorModelFor,
-  runThrough,
 } from "./open-session.ts";
 import { projectFolder } from "../test-support/transcripts.ts";
 import { machineProblems } from "../config/machine.ts";
@@ -587,14 +586,6 @@ describe("choosing the command", () => {
         wrapper: SESSION_SH,
       }),
     ).toThrow(/only prd\/, plan\/ and hotfix\/ worktrees/);
-  });
-
-  it("reads run-through from _Status_ only", () => {
-    expect(runThrough(plan("**Landing mode: run everything through** (queued)."))).toBe(true);
-    expect(runThrough(plan("Landing mode: **run it through** (the user)."))).toBe(true);
-    expect(runThrough(plan("**Landing mode: ask before each landing.**"))).toBe(false);
-    expect(runThrough(plan("**Landing mode: land some automatically** (wave 1)."))).toBe(false);
-    expect(runThrough("# Plan\n\nLanding mode: run everything through\n")).toBe(false);
   });
 
   it("names the projects folder as Claude Code does", () => {

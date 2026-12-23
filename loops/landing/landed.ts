@@ -30,14 +30,7 @@
 //     slices, every planned one is finished, no item is left, not even a triaged or
 //     in-progress one, and its row isn't standing (OPTS: the rows and items the
 //     caller has read, else read as children, for such a branch alone).
-//   - slicesLeft(planText): the slices the plan's _Status_ table still has to
-//     run, or the parts of a plan of parts (any State that isn't finished: merged, landed, done, dropped, moved,
-//     split out, cut, skipped), and each `## Slice <n>` heading numbered above
-//     the table's highest row (a slice the table never listed, RISA-1248; one
-//     below it is a row status-trim moved out), or null when _Status_ has no
-//     slice table to read. A row's Slice cell is read by its leading number
-//     (`5 Shell and poll hook` is slice 5).
-//   - planLeft(repo, branch, trunk, planText): slicesLeft, less each slice a
+//   - planLeft(repo, branch, trunk, planText): slicesLeft (planning's), less each slice a
 //     landing of the branch brought the trunk (skeptics.ts mergedSlices over
 //     its subjects, oldest first, less one a redo's revert took back out since:
 //     RISA-3097, a trimmed row's heading read as unlisted; the history file is
@@ -102,7 +95,7 @@ import { gitMissingPath, isMain } from "../shared/is-main.mjs";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { branchKinds, loadConfig, planningStore } from "../config/config.ts";
 import { mergedSlices, revertedSlices } from "../asks/skeptics.ts";
-import { planKind, sliceSections } from "../planning/door.ts";
+import { sliceSections, slicesLeft, statusRows } from "../planning/door.ts";
 import { tickForget, tickRead, withTickMemo } from "../shared/tick-memo.ts";
 
 export { withTickMemo };
@@ -116,55 +109,8 @@ export type Item = { id: string; status: string };
 /** A PRD registry row, as `backlog prd list --json` gives it. */
 export type RegistryRow = { topic: string; flags: string[] };
 
-/** A State that means the slice has nothing left to run. */
-const FINISHED = /^(merged|landed|done|dropped|moved|split out|cut|skipped|stopped|no-op|no op|noop)\b/i;
-
-/** A table row's cells: "| a | b |" → ["a", "b"]. */
-const cells = (line: string): string[] =>
-  line
-    .trim()
-    .replace(/^\||\|$/g, "")
-    .split("|")
-    .map((c) => c.trim());
-
-/** The _Status_ section's slice table (a plan of parts' part table, planKind) as {slice, state} rows, or null when it has none. */
-export function sliceStates(planText: string | null | undefined): { slice: string; state: string }[] | null {
-  const m = /^## Status[ \t]*\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(planText ?? "");
-  if (!m) return null;
-  const lines = (m[1] ?? "").split("\n").filter((l) => l.trim().startsWith("|"));
-  const kind = planKind(planText ?? "");
-  const head = lines.findIndex((l) => (cells(l)[0] ?? "").toLowerCase() === kind);
-  if (head < 0) return null;
-  const col = cells(lines[head] ?? "").findIndex((c) => /^state$/i.test(c));
-  if (col < 0) return null;
-  return lines
-    .slice(head + 1)
-    .map(cells)
-    .flatMap((c) => {
-      // The leading number: a row may carry the slice's title after it (RISA-1248),
-      // after a colon too ("4: The storage card", RISA-1764).
-      const n = /^\d+(?=[\s:]|$)/.exec((c[0] ?? "").replace(/[*_`]/g, ""))?.[0];
-      return n ? [{ slice: n, state: (c[col] ?? "").replace(/[*_`✅]/g, "").trim() }] : [];
-    });
-}
-
 /** The plan's `## Slice <n>` headings (`## Part <n>` in a plan of parts), as numbers. */
-const sliceHeadings = (planText: string | null | undefined): number[] =>
-  sliceSections(planText ?? "").map((s) => s.n);
-
-/**
- * The slices still to run, or null when the plan's _Status_ has no slice table: the rows
- * not finished, then the headings above the table's highest row (never listed in it).
- */
-export function slicesLeft(planText: string | null | undefined): string[] | null {
-  const rows = sliceStates(planText);
-  if (!rows) return null;
-  const left = rows.filter((r) => !FINISHED.test(r.state)).map((r) => r.slice);
-  if (!rows.length) return left;
-  const top = Math.max(...rows.map((r) => Number(r.slice)));
-  const unlisted = [...new Set(sliceHeadings(planText).filter((n) => n > top))].sort((a, b) => a - b);
-  return [...left, ...unlisted.map(String)];
-}
+const sliceHeadings = (planText: string): number[] => sliceSections(planText).map((s) => s.n);
 
 /** The flags to mark TOPIC done, from ROWS, the registry (`list --json`), or why none. */
 export function doneFlags(rows: RegistryRow[], topic: string): { flags: string[] } | { skip: string } {
@@ -395,14 +341,14 @@ function restartedLanding(
   planText: string,
   t: TrunkFacts,
 ): string | null {
-  const rows = sliceStates(planText);
+  const rows = statusRows(planText);
   if (!rows) return null;
   const landed = trunkSlices(repo, trunk, topic, t);
   const newest = [...landed.values()].at(-1);
   if (!newest) return null;
   const need = [
     ...(slicesLeft(planText) ?? []).map(Number),
-    ...rows.filter((r) => /^merged\b/i.test(r.state)).map((r) => Number(r.slice)),
+    ...rows.filter((r) => /^merged\b/i.test(r.state)).map((r) => r.n),
     ...(rows.length ? [] : sliceHeadings(planText)),
   ];
   if (need.some((n) => !landed.has(n))) return null;
@@ -438,7 +384,7 @@ export function slicesAfter(repo: string, branch: string, trunk: string, planTex
   const subjects = tryGit(repo, ["log", "--format=%s", `${trunk}..${branch}`, "--"]);
   if (subjects === null) return [];
   const now = mergedSlices(lines(subjects), branch.slice(branch.lastIndexOf("/") + 1));
-  const listed = new Set((sliceStates(planText) ?? []).map((r) => Number(r.slice)));
+  const listed = new Set((statusRows(planText) ?? []).map((r) => r.n));
   return (planLeft(repo, branch, trunk, planText) ?? [])
     .map(Number)
     .filter((n) => listed.has(n) && !now.has(n));

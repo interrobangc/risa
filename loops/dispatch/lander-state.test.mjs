@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { EXCEPTIONS } from "./lander-exceptions.ts";
 import { applyResult, closeEntry, newWave } from "./lander-plan.ts";
-import { commands, digest, digestJson, endings, fromUserLines } from "./lander-state.ts";
+import { commands, digest, digestJson, endings } from "./lander-state.ts";
 import { readWave, writeWave } from "./lander-store.ts";
 import * as wakeSeam from "./lander-wake.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
@@ -172,13 +172,6 @@ describe("a back wave's digest", () => {
     expect(digest(back).join("\n")).toMatch(/^slice 1 BAKE-1 "loaf 1": handed back,/m);
     expect(back.slices[0].state).toBe("working");
     expect(digestJson(live).slices[0].state).toBe("working");
-  });
-});
-
-describe("fromUserLines", () => {
-  it("gives the plan's _From the user_ lines word for word, and none with no _Status_", () => {
-    expect(fromUserLines(PLAN)).toEqual(FROM_USER);
-    expect(fromUserLines("# Plan\n\n## Slice 1\n")).toEqual([]);
   });
 });
 
