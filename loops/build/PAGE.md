@@ -18,5 +18,4 @@ Arrived with RISA-4803. The door and its seal are this area's own round's; until
 - `topic-prompt.ts` (rebuilt): the facts for the planner's, the orchestrator's and the builder's prompts, gathered from the row, the plan files, the store and the worktree. `risa prompt` stays a word: `loops/commands/prompt-front.ts` runs it.
 - `slice-prompt.ts` (rebuilt): the same for a slice's agent, in this project or a side one.
 - `slot-wait.ts` (rebuilt): the claim and the wait for a slot when a slice is picked up again, asked of scheduling once nothing refuses the slice and before its prompt is asked for. _Mistake: composing the prompt claimed the slot and waited._
-- `slice-fields.ts` (moved): a slice's fields, read from its plan.
 - `slice-brief.ts` (moved, its command gone): its brief, and how its commit subjects end, whose words are `words.md`.

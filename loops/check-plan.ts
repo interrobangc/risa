@@ -109,8 +109,8 @@ import {
   sliceFields,
   sliceRows,
   sliceSections,
-} from "./build/slice-fields.ts";
-import type { UnitKind } from "./build/slice-fields.ts";
+} from "./planning/door.ts";
+import type { UnitKind } from "./planning/door.ts";
 import { isMain } from "./shared/is-main.mjs";
 import {
   ROUTES_TS,
