@@ -16,7 +16,6 @@ import {
   queuePush,
 } from "../attention/door.ts";
 import type { Ask } from "../attention/door.ts";
-import { fromOrchestrator } from "../commands/ask-facts.ts";
 import { downSince, check as outageCheck } from "../store/hub-outage.ts";
 import {
   DISPATCH_SESSION,
@@ -47,6 +46,7 @@ import {
   releaseCommand,
   releaseScript,
   runningLanes,
+  fromOrchestrator,
   whoIsLive,
   writeRecord,
 } from "../sessions/door.ts";

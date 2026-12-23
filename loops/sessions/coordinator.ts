@@ -31,7 +31,7 @@ import { hubCall } from "../store/hub.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { hubEnv } from "../store/live-backend.ts";
 import { HUB_VAR } from "../config/machine.ts";
-import { coordinatorLive, readRecords, recordLive, sessionsDirFor } from "./door.ts";
+import { readRecords, recordLive, sessionsDirFor, whoIsLive } from "./door.ts";
 import type { SessionRecord } from "./door.ts";
 
 /**
@@ -180,7 +180,7 @@ export function main(argv: string[], procEnv: NodeJS.ProcessEnv = process.env): 
     return 2;
   }
   const sessionsDir = sessionsDirFor(mainDir, procEnv);
-  const live = coordinatorLive({ sessions: sessionsIn(sessionsDir) });
+  const live = whoIsLive(sessionsIn(sessionsDir)).coordinator;
   let notes: { id: number; text: string; at: string }[] | null = null;
   if (url)
     try {

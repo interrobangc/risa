@@ -73,6 +73,7 @@ import { awaitsAnswer, decidedForYou, listAsks, shorten } from "../attention/doo
 import { age } from "../shared/age.ts";
 import { span } from "../shared/span.ts";
 import {
+  processCwds,
   contextDirOf,
   liveSizes,
   liveState,
@@ -110,7 +111,6 @@ import {
   ancestorsOf,
   gitProgress,
   mayBeCommand,
-  processCwds,
   readBranches,
   readLeases,
   readProgress,

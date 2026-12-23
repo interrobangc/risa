@@ -9,7 +9,7 @@ The page rewrite-review accepted on 2026-12-23 under the user's delegation (the 
 The only thing other code may use. The code moves in by parts (RISA-4986); `seal.json` lists the names it exports so far.
 
 - **An ask:** file one (a question with its options, recommendation and default; a report; a card), read, list, rank, answer, settle a due default, dismiss, and what stands of it as a value (awaiting, answered, decided for you, dismissed, its `blocks` mark).
-- **Reaching the user:** from handed-in facts of who is live and who waits, which asks are pushed, which are relayed and by whom, which are held for the tender or the coordinator, what is overdue; the marks of each; the push's words.
+- **Reaching the user:** from handed-in facts of who is live and who waits, who tells the user of an ask as it is filed, which asks are pushed, which are relayed and by whom, which are held for the tender or the coordinator, what is overdue; the marks of each; the push's words.
 - **The wait:** wait for one ask's answer, watch for new ones.
 - **Answers from elsewhere:** an answer given on another machine or in the console, applied here.
 - **Reports:** send a report, file one (the backlog is called to file it, messaging to tell of it), the hold of a report for the tender, the signal. Handed in, as ports: the send, the run log, the backlog's notices, whether a commit is in a release.
@@ -51,7 +51,7 @@ Filing a report and telling of it is one act, and attention's: it calls backlog 
 Each stays where it is, imports only the door, and waits:
 
 - The skeptic, the code review and card goals: review's (`loops/asks/PAGE.md`), whose `skeptic` and `code-review` commands are still in its folder.
-- Gathering the session facts, and the `ask`, `asks` and `answer` commands: fronts in `loops/commands/` (`ask-front.ts`, `ask-filing.ts`, `asks-front.ts`, `ask-facts.ts`) until sessions' round.
+- The `ask`, `asks` and `answer` commands: fronts in `loops/commands/` (`ask-front.ts`, `ask-filing.ts`, `asks-front.ts`), with `ask-facts.ts`, which joins what sessions says of who is live with the backlog's rows.
 - Dispatch's push and relay steps, sessions' tend, watch and wait-any: they take the door.
 - Whether an ask holds its topic (`holdsTopic`): scheduling's round.
 - `asks-import.ts`, the one-time move of a folder's asks to the hub: carried as it is, taken by its path, never through the door. It keeps imports from above (fleet, sessions and a store write).

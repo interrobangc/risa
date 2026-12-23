@@ -151,7 +151,7 @@ export const REOPEN_OPTIONS: string[] = ["reopen again", "hold the topic"];
 export const DEFAULT_CAPS = { prds: 4, planners: 1, fixesMin: DEFAULT_WAVE_MIN };
 /** How many lanes the fixes topics together may hold (rule 5): the lane cap - 1, or 1 at a cap of 1. */
 export const fixesShare = (prds: number): number => (prds > 1 ? prds - 1 : 1);
-/** The start of the reason a fixes topic waits on the share (rule 5); sessions/rotate.ts reads it. */
+/** The start of the reason a fixes topic waits on the share (rule 5); sessions/close-choice.ts reads it. */
 export const SHARE_WHY = "fixes topics hold";
 
 /**

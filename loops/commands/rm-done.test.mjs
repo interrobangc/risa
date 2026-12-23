@@ -730,6 +730,14 @@ console.log(JSON.stringify(Object.keys(landedTopics(process.cwd(), ["ptri"], "de
     const after = JSON.parse(readFileSync(record, "utf8"));
     expect(after).toMatchObject({ pid: 999_999, managed: true });
     expect(after.removing).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+    // A record that won't parse is marked as well, and rm says it couldn't be read; with none, none is made.
+    writeFileSync(record, "{");
+    const torn = await run("commands/rm.sh", ["lck", "--force"]);
+    expect(torn.stderr).toContain("reading prd-lck's record failed");
+    expect(Object.keys(JSON.parse(readFileSync(record, "utf8")))).toEqual(["removing"]);
+    rmSync(record);
+    await run("commands/rm.sh", ["lck", "--force"]);
+    expect(existsSync(record)).toBe(false);
     git(main, "worktree", "unlock", join(loops, "lck"));
     expect((await run("commands/rm.sh", ["lck", "--force"])).status).toBe(0);
     expect(existsSync(record)).toBe(false);

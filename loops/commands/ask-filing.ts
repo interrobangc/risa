@@ -14,9 +14,9 @@ import {
   DISPATCHER_SESSIONS,
   NEVER_DEFAULT,
   RELAY_LINE,
-  TENDER_ASKER,
   TENDER_LINE,
   createAsk,
+  filedReach,
   hubOut,
   pushLine,
   queueEntries,
@@ -27,10 +27,10 @@ import {
 import { loadConfig, toolCmd } from "../config/config.ts";
 import { notify, runBounded } from "../config/host.ts";
 import { fixRules, secondCard } from "../planning/door.ts";
-import { callerSession, factsPaths, tenderLive, waitCommand } from "../sessions/door.ts";
+import { callerSession, factsPaths, waitCommand } from "../sessions/door.ts";
 import { dirOf, fail, nowOf, parse } from "./ask-args.ts";
 import type { Options } from "./ask-args.ts";
-import { askerHeadless, gatherSessions, goBetweenAttending, minutesOf, pushLabel } from "./ask-facts.ts";
+import { askerHeadless, goBetweenAttending, minutesOf, pushLabel, whoIsLiveIn } from "./ask-facts.ts";
 import { askPort, askWaitCommand, prdRows } from "./card-facts.ts";
 
 /** What `ask` prints under a queued ask's id (asks-queue.ts). */
@@ -192,20 +192,16 @@ export async function fileAsk(
       return;
     }
   }
-  const headless = kind === "question" && !opts.decided && askerHeadless(dir, session);
-  // A live go-between takes every question first, a headless asker's too (the dispatcher
-  // pushes it once the relay is overdue: attention's fallbackPushes); with none, a headless
-  // asker's goes to the dispatcher.
-  // A live tender takes the dispatcher's stall questions first (attention's heldFor),
-  // filed for the go-between, live or not, for when it hands one over or its window ends.
-  const open = kind === "question" && !opts.decided;
   // Only the go-between's and the tender's records decide the push: a pass over every record
   // asked the daemon of each dead headless one (2-6 minutes under load, RISA-3422).
-  const sessions = open
-    ? gatherSessions(dir, ["backlog", ...(session === TENDER_ASKER ? ["tender"] : [])])
-    : [];
-  const tender = open && session === TENDER_ASKER && tenderLive({ sessions });
-  const relayed = open && (tender || goBetweenAttending(dir, sessions));
+  const reach = filedReach(
+    { open: kind === "question" && !opts.decided, session },
+    {
+      headless: () => askerHeadless(dir, session),
+      tender: () => whoIsLiveIn(dir, ["tender"]).tender,
+      attending: () => goBetweenAttending(dir),
+    },
+  );
   const record = createAsk(dir, {
     ...input,
     session,
@@ -215,8 +211,7 @@ export async function fileAsk(
         ? callerSession(factsPaths(dir).main, process.env)
         : null,
     skeptic,
-    push: relayed ? "go-between" : headless ? "dispatcher" : null,
-    ...(tender ? { for: "tender" } : {}),
+    ...reach,
     // A down hub queues it here (asks-queue.ts), but never a dispatcher's question: it is
     // asked again on a later tick, and the dispatcher reads only a<n> ids.
     queue: !(kind === "question" && DISPATCHER_SESSIONS.includes(session ?? "")),

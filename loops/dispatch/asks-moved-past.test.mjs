@@ -5,7 +5,7 @@ import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createAsk, getAsk } from "../attention/door.ts";
-import { fromOrchestrator } from "../commands/ask-facts.ts";
+import { fromOrchestrator } from "../sessions/session-names.ts";
 import { supersededLanding } from "../attention/tidy.ts";
 import { retireReports } from "./watchdog.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";

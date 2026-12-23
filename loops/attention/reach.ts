@@ -39,6 +39,16 @@ export type Live = { goBetween: boolean; tender: boolean; coordinator: boolean }
 /** Who is there, as handed in: the ranking's facts, who takes an ask, and when the user last typed to the go-between. */
 export type RelayFacts = AskFacts & { live: Live; promptAt?: string | null };
 
+/** What filedReach asks of the asker and of who is there, each only when its answer decides. */
+export type FilingFacts = {
+  /** Whether the asker is headless: it can't push. */
+  headless: () => boolean;
+  /** Whether a tender is live. */
+  tender: () => boolean;
+  /** Whether a go-between is live and watching the asks. */
+  attending: () => boolean;
+};
+
 /** How long each holder has a question, and the go-between's time to relay it, in minutes. */
 export type Windows = { relayMin?: number; tenderMin?: number; coordinatorMin?: number };
 
@@ -46,6 +56,23 @@ export type Windows = { relayMin?: number; tenderMin?: number; coordinatorMin?: 
 export type RelayPlan = { questions: Ask[]; reports: Ask[] };
 
 const MIN = 60_000;
+
+/**
+ * An ask's `push` and `for` as SESSION files it; OPEN: a question the user is still to answer (no report,
+ * none the skeptic decided). A live tender takes the dispatcher's stall questions first, filed for the
+ * go-between, live or not, for when it hands one over or its window ends. A live go-between takes every other
+ * question, a headless asker's too (the dispatcher pushes it once overdue: fallbackPushes); with none, a
+ * headless asker's goes to the dispatcher.
+ */
+export function filedReach(
+  { open, session }: { open: boolean; session: string | null },
+  { headless, tender, attending }: FilingFacts,
+): { push: "go-between" | "dispatcher" | null; for?: "tender" } {
+  if (!open) return { push: null };
+  if (session === TENDER_ASKER && tender()) return { push: "go-between", for: "tender" };
+  if (attending()) return { push: "go-between" };
+  return { push: headless() ? "dispatcher" : null };
+}
 
 /** The user is still to be told of it: a question awaiting an answer, or an open notice. */
 export const awaitsUser = (ask: Ask): boolean => awaitsAnswer(ask) || openNotice(ask);

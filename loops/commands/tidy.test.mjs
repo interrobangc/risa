@@ -1,7 +1,7 @@
 // The cleanup sorter (tidy.ts): every safe, ask and never case, with a dirty,
 // live or young case beside each safe one. Pure: facts in, lists out.
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DEAD_RECORD_SECS, HANG_LOG_DAYS, TICKET_GRACE_SECS, formatTidy, reportText, tidy } from "./tidy.ts";
@@ -157,14 +157,13 @@ describe("sessions", () => {
   const base = { name: "prd-t", worktree: "t", worktreeExists: true, branch: "prd/t", landed: false };
 
   it("an ended backlog record with no worktree is safe; a live or rotating one is never touched", () => {
-    const rec = { name: "backlog", worktree: null, worktreeless: true, path: "/s/backlog.json" };
+    const rec = { name: "backlog", worktree: null, worktreeless: true };
     expect(one({ sessions: [{ ...rec, live: false }] }).safe).toEqual([
       {
         kind: "record",
         target: "backlog",
         why: "ended, and it has no worktree",
         how: "delete the record",
-        path: "/s/backlog.json",
       },
     ]);
     for (const s of [
@@ -177,7 +176,7 @@ describe("sessions", () => {
   it("an ended record whose worktree is gone is safe; a live, rotating or still-housed one isn't", () => {
     const { safe, ask } = one({
       sessions: [
-        { ...base, live: false, worktreeExists: false, path: "/x/prd-t.json" },
+        { ...base, live: false, worktreeExists: false },
         { ...base, name: "prd-u", worktree: "u", live: false, worktreeExists: false, rotating: true },
         { ...base, name: "prd-v", worktree: "v", live: false },
       ],
@@ -188,7 +187,6 @@ describe("sessions", () => {
         target: "prd-t",
         why: "ended, and its worktree t is gone",
         how: "delete the record",
-        path: "/x/prd-t.json",
       },
     ]);
     expect(ask).toEqual([]);
@@ -221,10 +219,9 @@ describe("sessions", () => {
       ended: false,
       pid: 4242,
       ageSecs: DEAD_RECORD_SECS + 1,
-      path: "/s/slice-t-1.json",
     };
     expect(one({ sessions: [dead] }).safe).toEqual([
-      expect.objectContaining({ kind: "ended", target: "slice-t-1", pid: 4242, path: "/s/slice-t-1.json" }),
+      expect.objectContaining({ kind: "ended", target: "slice-t-1", pid: 4242 }),
     ]);
     for (const s of [
       { ...dead, live: true, state: /** @type {const} */ ("live") },
@@ -256,11 +253,12 @@ describe("sessions", () => {
         target: name,
         why: "",
         pid,
-        path: join(dir, `${name}.json`),
       });
       expect(act([finding("gone"), finding("retaken")], root)).toBe(0);
       expect(typeof read("gone").ended).toBe("string");
       expect(read("retaken").ended).toBeUndefined();
+      expect(act([{ kind: "record", target: "gone", why: "" }], root)).toBe(0);
+      expect(existsSync(join(dir, "gone.json"))).toBe(false);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

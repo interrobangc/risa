@@ -10,7 +10,7 @@ The only thing other code may use. The code moves in by parts (RISA-5020); `seal
 
 - **The record:** read one or all, write named fields (another area's own among them), drop one, when it last changed; the start claim.
 - **Liveness:** whether a record's session is live, being rotated or starting; the coordinator, the go-between and the tender; the caller's own session.
-- **Session facts:** who is live, who waits and where to post, for attention, messaging and fleet's scanners.
+- **Session facts** (`sessionFacts`, one value over the records, all or some named): each session's name, kind, topic, and whether it is live and headless; asked by name, its state, when the user last typed, what it keeps in the background, and whether an ask waits under it. What reads the process table or a heartbeat runs when first asked for, once. Where to post, and the scans of a machine's sessions (`scanSessions`, `presenceFacts`, `processCwds`), load on a call.
 - **Start and reopen**, headless or hosted, and **requests** for a session.
 - **End and rotate.**
 - **The context watch:** a session's size and limits, the reminder, the heartbeat of what each agent does.
@@ -97,4 +97,5 @@ Older releases, running sessions and risa-console read these.
 - **The door's names:** it exports only the listed ones, loads with `require()`, with no config or a broken one too, and never reaches the store's `hub-ops.ts`; what reaches the hub loads on a call.
 - **The imports:** none but those above, and none past the door.
 - **The folders:** no file outside builds a record's or a heartbeat's path but the listed ones, each with its reason.
+- **The process table:** no front reads it for a session.
 - **The entries:** only the listed modules run as a process.

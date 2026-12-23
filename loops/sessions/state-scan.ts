@@ -3,13 +3,6 @@
 // project, name, kind, topic and whether it is busy or idle. It reads and never
 // writes; the tender (state-tender.ts) publishes what it gives.
 //
-//   - envOf(pid): the process's environment as an object, from /proc/<pid>/environ
-//     when there is one, else from `ps eww -o command= -p <pid>` (envFromPs); {} when
-//     the process can't be read. Only CLAUDE_CONFIG_DIR, RISA_SESSION_NAME and
-//     RISA_SESSION_PID need to come out right.
-//   - envFromPs(line): the NAME=value words of a `ps eww` line. Each value runs to the
-//     next ` NAME=` or the line's end (so a value may hold spaces), and a later word
-//     wins over an earlier one: the environment follows the command's arguments.
 //   - scanSessions({ machine, repos, … }): one session fact per process of an agent program with
 //     none above it (the providers' topPids): a session, not its subprocesses. The
 //     PRD's shape { pid, startedAt, account, project, name, kind, topic, dir, state,
@@ -29,27 +22,21 @@
 //       dir      the record's dir, else the process's working folder (cwd)
 //     repos: project name to main checkout (an object or a Map); the readers
 //     (table, env, cwd, proc, records, heartbeats) and the clock default to the real ones.
-import { execFileSync } from "node:child_process";
-import { readFileSync, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import {
-  activityOf,
-  heartbeatDirOf,
-  isHeadless,
-  isLive,
-  liveState,
-  readHeartbeats,
-  readRecords,
-  sessionsDirOf,
-} from "../sessions/door.ts";
+import { activityOf } from "./activity.ts";
+import { heartbeatDirOf, readHeartbeats } from "./heartbeat.ts";
+import { isLive, liveState } from "./liveness.ts";
+import { isHeadless, readRecords, sessionsDirOf } from "./record.ts";
+import type { SessionRecord } from "./record.ts";
+import { envOf } from "./session-processes.ts";
 import { accountsOf } from "../config/machine.ts";
 import type { Machine, MachineAccount } from "../config/machine.ts";
 import { cwdOf, processOf, processTable } from "../shared/processes.ts";
 import { topPids } from "../providers/door.ts";
-import type { SessionRecord } from "../sessions/door.ts";
 
-export type SessionFact = {
+export type ScannedSession = {
   pid: number;
   startedAt: string | null;
   account: string;
@@ -62,51 +49,6 @@ export type SessionFact = {
   since: string | null;
   risa: boolean;
 };
-
-const ENV_WORD = /(?:^|\s)([A-Za-z_][A-Za-z0-9_]*)=/g;
-
-/** The NAME=value words of a `ps eww` line, as an object. Pure. */
-export function envFromPs(line: string): Record<string, string> {
-  const text = (line ?? "").replace(/\n+$/, "");
-  const marks: { name: string; from: number; to: number }[] = [];
-  for (const m of text.matchAll(ENV_WORD)) {
-    const at = m.index as number;
-    marks.push({ name: m[1], from: at + m[0].length, to: at });
-  }
-  const env: Record<string, string> = {};
-  marks.forEach((m, i) => {
-    const end = i + 1 < marks.length ? marks[i + 1].to : text.length;
-    env[m.name] = text.slice(m.from, end).replace(/\s+$/, "");
-  });
-  return env;
-}
-
-/** The environment of /proc/<pid>/environ's NUL-separated text. Pure. */
-const envFromProc = (text: string) =>
-  Object.fromEntries(
-    text
-      .split("\0")
-      .filter((w) => w.includes("="))
-      .map((w) => [w.slice(0, w.indexOf("=")), w.slice(w.indexOf("=") + 1)]),
-  );
-
-/** PID's environment, or {} when it can't be read. */
-export function envOf(pid: number): Record<string, string> {
-  try {
-    return envFromProc(readFileSync(`/proc/${pid}/environ`, "utf8"));
-  } catch {
-    // Not Linux, or not readable: ps.
-  }
-  try {
-    const out = execFileSync("ps", ["eww", "-o", "command=", "-p", String(pid)], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    });
-    return envFromPs(out);
-  } catch {
-    return {};
-  }
-}
 
 /** P with its symlinks resolved when it exists, else made absolute. */
 const real = (p: string) => {
@@ -158,7 +100,7 @@ export function scanSessions({
   home?: string;
   /** This process's environment: where the program's command is looked up. */
   own?: NodeJS.ProcessEnv;
-}): SessionFact[] {
+}): ScannedSession[] {
   const accounts = accountsOf(machine);
   const projects = [...(repos instanceof Map ? repos.entries() : Object.entries(repos ?? {}))].map(
     ([project, main]) => ({ project, sessions: sessionsDirOf(main) }),
