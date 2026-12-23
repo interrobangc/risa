@@ -20,7 +20,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { personaFor } from "../roles/persona.ts";
-import { skepticAgents } from "../asks/skeptic-agents.ts";
+import { skepticAgents } from "../review/skeptic-agents.ts";
 import { MIN_CLAUDE } from "../providers/claude/version.ts";
 import { processOf } from "../shared/processes.ts";
 import { writeRecord } from "./record.ts";

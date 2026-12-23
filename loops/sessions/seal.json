@@ -35,6 +35,7 @@
     "config",
     "jobs",
     "loops/fleet/door.ts",
+    "loops/review/skeptic-agents.ts",
     "loops/store/hub-db.ts",
     "loops/store/hub-requests.ts",
     "loops/store/live-backend.ts",
@@ -171,7 +172,6 @@
     "writeRecord"
   ],
   "leaving": {
-    "loops/asks/skeptic-agents.ts": "review's round",
     "loops/commands/backlog-config.ts": "Part 5",
     "loops/commands/here.ts": "Part 5",
     "loops/commands/message-send.ts": "Part 4",

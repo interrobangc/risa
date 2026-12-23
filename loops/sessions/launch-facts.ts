@@ -5,7 +5,7 @@
 import { existsSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { skepticAgents } from "../asks/skeptic-agents.ts";
+import { skepticAgents } from "../review/skeptic-agents.ts";
 import { loadConfig } from "../config/config.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import { accountChoice, adapterFor, startEnv } from "../providers/door.ts";

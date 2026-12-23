@@ -21,7 +21,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "./store/private-store-write.ts";
 import { loadConfig } from "./config/config.ts";
 import { projectProblems, sharedNameProblems } from "./project-check.ts";
-import { readRules } from "./asks/door.ts";
+import { readRules } from "./review/door.ts";
 import { fixRules } from "./planning/door.ts";
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "./sample-project/repo.mjs";
 import { runGroup, tempDir } from "./test-support/test-temp.mjs";

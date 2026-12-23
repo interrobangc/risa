@@ -11,7 +11,7 @@
 //       fails: the log line and the signal are signals, and a queue it can't read isn't live.
 import { parseArgs } from "node:util";
 
-import { skepticDir } from "../asks/door.ts";
+import { skepticDir } from "../review/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { signalRetries } from "./land-retry.ts";
 import { queueLive } from "./land-line.ts";

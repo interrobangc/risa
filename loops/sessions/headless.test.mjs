@@ -21,7 +21,7 @@ import { sessionPidFor } from "./heartbeat.ts";
 import { processOf } from "../shared/processes.ts";
 import { isLive } from "./liveness.ts";
 import { writeRecord } from "./record.ts";
-import { skepticAgents } from "../asks/skeptic-agents.ts";
+import { skepticAgents } from "../review/skeptic-agents.ts";
 import { standIn } from "../test-support/stand-in.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";

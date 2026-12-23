@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// skeptic | prompt skeptic: the skeptic's command line. Review (asks/door.ts) records, lists, briefs and
+// skeptic | prompt skeptic: the skeptic's command line. Review (review/door.ts) records, lists, briefs and
 // runs; what it is told of a topic is review-facts.ts's to gather.
 //
 //   record --kind ask|land|plan|stall|hard|code --verdict <v> --why "<one line>"
@@ -74,7 +74,7 @@ import {
   readRules,
   recordAnswer,
   runSkeptic,
-} from "../asks/door.ts";
+} from "../review/door.ts";
 import { loadConfig, toolCmd } from "../config/config.ts";
 import { fixRules } from "../planning/door.ts";
 import { isMain } from "../shared/is-main.mjs";

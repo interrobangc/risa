@@ -46,7 +46,7 @@ import {
   gitOut,
   skepticDir,
   trunkRef,
-} from "../asks/door.ts";
+} from "../review/door.ts";
 import { formatPlanCopies } from "../check-plan-format.ts";
 import { loadConfig } from "../config/config.ts";
 import { type HookResult, startHook } from "../config/hooks.ts";

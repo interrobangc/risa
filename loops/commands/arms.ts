@@ -38,7 +38,7 @@ import { configPath, getValue, loadConfig } from "../config/config.ts";
 import { docBudgetArgs } from "../config/hooks.ts";
 import { onPath } from "../config/host.ts";
 import { describe } from "../roles/door.ts";
-import { SKEPTIC_DIR_VAR, skepticDir } from "../asks/skeptic-dir.ts";
+import { SKEPTIC_DIR_VAR, skepticDir } from "../review/skeptic-dir.ts";
 import { topicFolder } from "./topic-folder.ts";
 import { commandUsage, namesOf } from "./usage.ts";
 import { MachineConfigError, loadMachineConfig, workOffLine, workSwitch } from "../config/machine.ts";

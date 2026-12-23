@@ -74,7 +74,7 @@ const sliceRule = (sliceRules: string, heading: string) => {
 };
 
 /**
- * A part of the skeptics' briefs (loops/asks/words.md), read when called: VALUES
+ * A part of the skeptics' briefs (loops/review/words.md), read when called: VALUES
  * filled in (every part may use `prd` and `max_hints`), the sections named in ON printed.
  */
 const brief = (name: string, values: Record<string, string | number> = {}, on: string[] = []) =>

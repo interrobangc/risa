@@ -1,6 +1,6 @@
 {
-  "door": "loops/asks/door.ts",
-  "entries": ["loops/asks/skeptic-agents.ts"],
+  "door": "loops/review/door.ts",
+  "entries": ["loops/review/skeptic-agents.ts"],
   "imports": [
     "config",
     "loops/store/hub-db.ts",
@@ -62,8 +62,8 @@
   },
   "leaving": {},
   "entering": {
-    "loops/asks/hub-skeptics.ts": "for good: the hub's list of operations, which every hub call loads",
-    "loops/asks/skeptic-agents.ts": "for good: a session's launch, which loads no more than it needs",
-    "loops/asks/skeptic-dir.ts": "for good: the front door and its route table, on every command"
+    "loops/review/hub-skeptics.ts": "for good: the hub's list of operations, which every hub call loads",
+    "loops/review/skeptic-agents.ts": "for good: a session's launch, which loads no more than it needs",
+    "loops/review/skeptic-dir.ts": "for good: the front door and its route table, on every command"
   }
 }

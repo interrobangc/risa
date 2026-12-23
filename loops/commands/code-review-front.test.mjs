@@ -1,6 +1,6 @@
 // The code review as the landing runs it (code-review-front.ts): a child in a real git repository, with
 // a stand-in reviewer that keeps what it was given and answers what the case says, and its answer read
-// back as the landing reads it. What a review comes to is asks/code-review.test.mjs's.
+// back as the landing reads it. What a review comes to is review/code-review.test.mjs's.
 // The records are the repo's own folder store: nothing reads the live registry or the hub.
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -8,9 +8,9 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyFixture, runGroup, tempDir } from "../test-support/test-temp.mjs";
-import { FIX_FIRST, NO_ROUND_4, listRecords, recordVerdict } from "../asks/door.ts";
-import { usersCall } from "../asks/code-review.ts";
-import { parseFindings } from "../asks/findings.ts";
+import { FIX_FIRST, NO_ROUND_4, listRecords, recordVerdict } from "../review/door.ts";
+import { usersCall } from "../review/code-review.ts";
+import { parseFindings } from "../review/findings.ts";
 import { readAnswer } from "../landing/check-answer.ts";
 
 // A case is up to three reviews, each several node starts.

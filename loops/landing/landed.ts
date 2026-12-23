@@ -29,7 +29,7 @@
 //     in-progress one, and its row isn't standing (OPTS: the rows and items the
 //     caller has read, else read as children, for such a branch alone).
 //   - planLeft(repo, branch, trunk, planText): slicesLeft (planning's), less each slice a
-//     landing of the branch brought the trunk (asks/door.ts mergedSlices over
+//     landing of the branch brought the trunk (review/door.ts mergedSlices over
 //     its subjects, oldest first, less one a redo's revert took back out since:
 //     RISA-3097, a trimmed row's heading read as unlisted; the history file is
 //     never read), but a
@@ -90,7 +90,7 @@ import { isMarkdownDoc } from "../package-diff.ts";
 import { gitMissingPath, isMain } from "../shared/is-main.mjs";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { branchKinds, loadConfig } from "../config/config.ts";
-import { mergedSlices, revertedSlices } from "../asks/door.ts";
+import { mergedSlices, revertedSlices } from "../review/door.ts";
 import { planFile, planText, sliceSections, slicesLeft, statusRows } from "../planning/door.ts";
 import { tickForget, tickRead, withTickMemo } from "../shared/tick-memo.ts";
 
@@ -292,7 +292,7 @@ function landedCode(repo: string, branch: string, t: TrunkFacts): boolean {
 
 /**
  * The slice numbers the branch's landings brought the trunk: the commits of each landing
- * (`<merge>^1..<merge>`), oldest first, a slice merge (asks/door.ts mergedSlices) adding
+ * (`<merge>^1..<merge>`), oldest first, a slice merge (review/door.ts mergedSlices) adding
  * its slice and a redo's revert (revertedSlices) taking it back out until a later merge.
  * A branch with no commits of its own reads them from the trunk (trunkSlices, RISA-4519).
  */

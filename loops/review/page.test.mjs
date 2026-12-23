@@ -33,7 +33,7 @@ const importing = (from, fromContext, to, toContext) =>
       twice: [],
       unknownContext: [],
     },
-    { asks: { ...seal, leaving: {}, entering: {} } },
+    { review: { ...seal, leaving: {}, entering: {} } },
   );
 
 /** Every module and script outside this folder, tests left out, by its path from the root. */
@@ -125,10 +125,10 @@ describe("review's page", () => {
       ["loops/attention/door.ts", "attention"],
       ["loops/store/hub-ops.ts", "store"],
     ])
-      expect(importing(own, "asks", to, context), to).toHaveLength(1);
-    expect(importing(own, "asks", "loops/store/hub-db.ts", "store")).toEqual([]);
-    expect(importing("loops/landing/x.ts", "landing", own, "asks")).toHaveLength(1);
-    expect(importing("loops/landing/x.ts", "landing", seal.door, "asks")).toEqual([]);
+      expect(importing(own, "review", to, context), to).toHaveLength(1);
+    expect(importing(own, "review", "loops/store/hub-db.ts", "store")).toEqual([]);
+    expect(importing("loops/landing/x.ts", "landing", own, "review")).toHaveLength(1);
+    expect(importing("loops/landing/x.ts", "landing", seal.door, "review")).toEqual([]);
   });
 
   it("knows a line that names the records' folder or its variable, and not the words of a refusal", () => {

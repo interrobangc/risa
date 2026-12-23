@@ -1,4 +1,4 @@
-// The code review of `risa check-and-land` (asks/door.ts codeReview), which runs this as a child beside
+// The code review of `risa check-and-land` (review/door.ts codeReview), which runs this as a child beside
 // its other checks: what the review is told is gathered here, and what it says becomes the landing's
 // answer. Whether a tip needs a review at all is the landing's code gate's to say
 // (landing/land-skeptic.ts codeGo), which the command asks first.
@@ -11,7 +11,7 @@
 // answered, whatever the answer. A config that doesn't load is one line, and exit 2.
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
-import { type CodeReviewed, SkepticError, codeReview, skepticDir } from "../asks/door.ts";
+import { type CodeReviewed, SkepticError, codeReview, skepticDir } from "../review/door.ts";
 import { loadConfigOrExit } from "../config/config.ts";
 import { type CheckAnswer, writeAnswer } from "../landing/check-answer.ts";
 import { rowFlags } from "../planning/door.ts";

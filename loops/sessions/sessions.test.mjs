@@ -35,7 +35,7 @@ const claudeArgs = (/** @type {string} */ text) => {
   const at = all.indexOf("--plugin-dir");
   return all.filter((a, i) => (at < 0 || i < at || i > at + 1) && a !== "--allowedTools=Bash(risa doc *)");
 };
-/** Risa's skeptic agents, after the prompt (asks/skeptic-agents.ts, RISA-2324). */
+/** Risa's skeptic agents, after the prompt (review/skeptic-agents.ts, RISA-2324). */
 const AGENTS = ["--agents", JSON.stringify(skepticAgents())];
 /** The inbox's: its own settings file's low effort too. */
 const INBOX_SETTINGS = expect.stringMatching(
@@ -45,7 +45,7 @@ import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { landSlots } from "../test-support/land-fixture.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
-import { skepticAgents } from "../asks/skeptic-agents.ts";
+import { skepticAgents } from "../review/skeptic-agents.ts";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { removeTemp, runShort, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 

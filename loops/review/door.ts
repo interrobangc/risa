@@ -1,4 +1,4 @@
-// Review's door (RISA-5024): the only module of loops/asks/ another context imports (seal.json, which
+// Review's door (RISA-5024): the only module of loops/review/ another context imports (seal.json, which
 // also lists what it may export and the few taken by path); what review is and must never know is in
 // PAGE.md.
 //

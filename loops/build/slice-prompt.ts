@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isFixTopic } from "../asks/door.ts";
+import { isFixTopic } from "../review/door.ts";
 import { backlogIds, planningStore } from "../config/config.ts";
 import { projectNamed, sideNames } from "../landing/cross.ts";
 import { describe, prompt } from "../roles/door.ts";

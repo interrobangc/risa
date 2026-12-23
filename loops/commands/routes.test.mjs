@@ -26,7 +26,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { commands } from "./commands.ts";
 import { loadMap } from "../context-map.ts";
 import { RECORD_FIELDS, findRoute, nearest, parseRecord, recordOf, setDefaults } from "./route.ts";
-import { skepticDir } from "../asks/skeptic-dir.ts";
+import { skepticDir } from "../review/skeptic-dir.ts";
 import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { secs } from "../test-support/scaled-secs.ts";
@@ -218,7 +218,7 @@ describe("the lookup", () => {
     expect(land).toMatch(/node "\$land_here\/land-start\.ts"/);
     expect(land).toMatch(/IFS= read -r skeptic_dir;/);
     const start = readFileSync(join(ROOT, "loops/landing/land-start.ts"), "utf8");
-    expect(start).toMatch(/import \{ skepticDir \} from "\.\.\/asks\/door\.ts"/);
+    expect(start).toMatch(/import \{ skepticDir \} from "\.\.\/review\/door\.ts"/);
     const main = "/x/main";
     const log = join(testTempDir("routes-skeptic-"), "run-log.jsonl");
     for (const given of [{}, { RISA_SKEPTIC_DIR: "/y/sk" }]) {

@@ -5,7 +5,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { getRecord, listRecords, planChecklist, questionHash } from "../asks/door.ts";
+import { getRecord, listRecords, planChecklist, questionHash } from "../review/door.ts";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL("..", import.meta.url).pathname;

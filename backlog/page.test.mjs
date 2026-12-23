@@ -19,7 +19,7 @@ const code = (text) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)(\/\
 
 /** An ask's, a message's or a mailbox's module, a lane or the pick. */
 const NEVER = [
-  /asks\/[\w-]+\.ts/g,
+  /\b(?:asks|review)\/[\w-]+\.ts/g,
   /\b(?:asks?|messages?|mailbox\w*)\.(?:ts|mjs)\b/g,
   /\bmailbox(?:es)?\b/gi,
   /\blanes?\b/gi,

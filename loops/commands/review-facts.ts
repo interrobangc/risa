@@ -18,7 +18,7 @@ import {
   mergedSlices,
   namedSkepticDir,
   trunkRef,
-} from "../asks/door.ts";
+} from "../review/door.ts";
 import { checkoutRoot, loadConfig, toolCmd } from "../config/config.ts";
 import { hotfixOf, hotfixRecord } from "../landing/land-target.ts";
 import { planFile, planText, readCard } from "../planning/door.ts";
