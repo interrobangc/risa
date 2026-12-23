@@ -1,26 +1,26 @@
-// pnpm prd autostart (dispatch/autostart.ts) with a stub launchctl and a temp LaunchAgents
+// pnpm prd autostart (fleet/autostart.ts) with a stub launchctl and a temp LaunchAgents
 // folder (test-support/autostart-fixture.ts): nothing here touches the real
 // ~/Library/LaunchAgents, launchd or its units. The tabs host is named (RISA_HOST_TABS,
 // RISA_ITERM_APP) so the tool list is the same on a Mac and on Linux.
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { LABEL, pathOf } from "./autostart.ts";
+import { jobLabel, pathOf } from "./autostart.ts";
 import { autostartFixture, stub } from "../test-support/autostart-fixture.ts";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runShort } from "../test-support/test-temp.mjs";
-import { label as dispatcherLabel } from "./dispatcher-service.ts";
-import { alive } from "./state.ts";
+import { label as dispatcherLabel } from "../dispatch/dispatcher-service.ts";
+import { alive } from "../dispatch/state.ts";
 const escaped = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const HERE = new URL("..", import.meta.url).pathname;
 
 describe("pnpm prd autostart (stub launchctl)", () => {
   let fx, root, agents, main, tools, calls, loadedFile, risaCalls, sleepers, run, holdLock;
-  const file = () => join(agents, `${LABEL}.plist`);
+  const file = () => join(agents, `${jobLabel()}.plist`);
   const lines = (f) => (existsSync(f) ? readFileSync(f, "utf8").split("\n").filter(Boolean) : []);
   /** The watchdog job's launchctl calls, or the dispatcher's. */
-  const launchctlCalls = (label = LABEL) => lines(calls).filter((l) => l.includes(label));
+  const launchctlCalls = (label = jobLabel()) => lines(calls).filter((l) => l.includes(label));
   /** The recorded `<tool command> dispatch --restart` calls. */
   const restarts = () => lines(risaCalls).filter((l) => l.includes("dispatch --restart"));
   const dispatcherFile = () => join(agents, `${dispatcherLabel()}.plist`);
@@ -31,7 +31,7 @@ describe("pnpm prd autostart (stub launchctl)", () => {
     ({ root, main, tools, sleepers, run, holdLock, unitDir: agents } = fx);
     risaCalls = join(root, "risa.log");
     calls = join(root, "launchctl.log");
-    loadedFile = join(root, `flag.${LABEL}`);
+    loadedFile = join(root, `flag.${jobLabel()}`);
     // launchctl: logs each call; `print` answers while bootstrapped; bootout of nothing fails.
     // Each job has its own flag, named by its label; the dispatcher's print answers the pid in `dpid`.
     stub(
@@ -84,7 +84,7 @@ esac`,
     const r = run("install");
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(
-      new RegExp(String.raw`^Installed .*${escaped(LABEL)}\.plist: the watchdog runs at login`, "m"),
+      new RegExp(String.raw`^Installed .*${escaped(jobLabel())}\.plist: the watchdog runs at login`, "m"),
     );
     const text = readFileSync(file(), "utf8");
     expect(pathOf(text)).toBe(`${join(root, "node24")}:${tools}:/usr/bin:/bin:/usr/sbin:/sbin`);
@@ -95,10 +95,10 @@ esac`,
     if (existsSync("/usr/bin/plutil"))
       expect(runShort("/usr/bin/plutil", ["-lint", "-s", file()]).status).toBe(0);
     const uid = process.getuid();
-    expect(launchctlCalls()).toEqual([`print gui/${uid}/${LABEL}`, `bootstrap gui/${uid} ${file()}`]);
+    expect(launchctlCalls()).toEqual([`print gui/${uid}/${jobLabel()}`, `bootstrap gui/${uid} ${file()}`]);
     // the dispatcher's unit is written too; with no dispatcher running, the restart loads it
     expect(existsSync(dispatcherFile())).toBe(true);
-    expect(readdirSync(agents).sort()).toEqual([`${dispatcherLabel()}.plist`, `${LABEL}.plist`].sort());
+    expect(readdirSync(agents).sort()).toEqual([`${dispatcherLabel()}.plist`, `${jobLabel()}.plist`].sort());
     expect(restarts()).toHaveLength(1);
     expect(launchctlCalls(dispatcherLabel())).toEqual([`print gui/${uid}/${dispatcherLabel()}`]); // only looked at: the restart loads it
   });
@@ -109,13 +109,13 @@ esac`,
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(/^Reloaded /);
     expect(readFileSync(file(), "utf8")).toBe(before);
-    expect(readdirSync(agents).sort()).toEqual([`${dispatcherLabel()}.plist`, `${LABEL}.plist`].sort());
+    expect(readdirSync(agents).sort()).toEqual([`${dispatcherLabel()}.plist`, `${jobLabel()}.plist`].sort());
     expect(restarts()).toEqual([]); // the unit is loaded and nothing holds the lock
     const uid = process.getuid();
     expect(launchctlCalls()).toEqual([
-      `print gui/${uid}/${LABEL}`,
-      `bootout gui/${uid}/${LABEL}`,
-      `print gui/${uid}/${LABEL}`,
+      `print gui/${uid}/${jobLabel()}`,
+      `bootout gui/${uid}/${jobLabel()}`,
+      `print gui/${uid}/${jobLabel()}`,
       `bootstrap gui/${uid} ${file()}`,
     ]);
   });
@@ -213,7 +213,7 @@ esac`,
     expect(r.stdout).toMatch(/Removed the watchdog's LaunchAgent/);
     expect(readdirSync(agents)).toEqual([]);
     expect(existsSync(loadedFile)).toBe(false);
-    expect(launchctlCalls()).toContain(`bootout gui/${process.getuid()}/${LABEL}`);
+    expect(launchctlCalls()).toContain(`bootout gui/${process.getuid()}/${jobLabel()}`);
     expect(run("remove").stdout).toMatch(/No watchdog LaunchAgent was installed/);
     expect(restarts()).toHaveLength(1); // the second remove restarts nothing
     const s = run("status");
@@ -228,7 +228,7 @@ esac`,
     const releases = join(fx.env.HOME, ".risa", "releases");
     const running = join(releases, "v1.0.0");
     // autostart.ts loads install on demand, so it is a root of its own
-    const roots = ["loops/dispatch/autostart.ts", "loops/dispatch/autostart-install.ts"];
+    const roots = ["loops/dispatch/autostart.ts", "loops/fleet/autostart-install.ts"];
     copyLoops(running, { roots });
     cpSync(join(HERE, "..", "package.json"), join(running, "package.json"));
     mkdirSync(join(releases, "v1.0.1", "bin"), { recursive: true });
@@ -248,7 +248,7 @@ esac`,
       },
     );
     expect(r.status, String(r.stderr)).toBe(0);
-    expect(readdirSync(agents), String(r.stdout)).toEqual([`${LABEL}.plist`]);
+    expect(readdirSync(agents), String(r.stdout)).toEqual([`${jobLabel()}.plist`]);
     expect(existsSync(dispatcherFile())).toBe(false);
     expect(launchctlCalls(dispatcherLabel()).filter((l) => l.startsWith("bootstrap"))).toEqual([]);
     expect(restarts()).toEqual([]);

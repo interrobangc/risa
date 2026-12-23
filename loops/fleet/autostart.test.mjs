@@ -1,4 +1,4 @@
-// pnpm prd autostart (dispatch/autostart.ts): the unit text (plist, systemd service and
+// pnpm prd autostart (fleet/autostart.ts): the unit text (plist, systemd service and
 // timer) and otherRelease. The CLI against a stub launchctl or systemctl is in
 // autostart-launchd.test.mjs and autostart-systemd.test.mjs. Nothing here touches the real
 // ~/Library/LaunchAgents, launchd, systemd or its units.
@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   jobMainOf,
   jobToolOf,
-  LABEL,
+  jobLabel,
   otherRelease,
   otherReleaseLine,
   pathOf,
@@ -30,7 +30,7 @@ describe("the plist", () => {
       path: "/n/bin:/t/bin:/usr/bin",
       tool: "/opt/risa/loops",
     });
-    expect(text).toMatch(new RegExp(String.raw`<key>Label</key>\s*<string>${escaped(LABEL)}</string>`));
+    expect(text).toMatch(new RegExp(String.raw`<key>Label</key>\s*<string>${escaped(jobLabel())}</string>`));
     expect(text).toMatch(
       /<array>\s*<string>\/opt\/risa\/bin\/risa<\/string>\s*<string>watchdog<\/string>\s*<\/array>/,
     );
@@ -123,9 +123,9 @@ describe("otherRelease (RISA-1436): the installed job runs another release's wat
     mkdirSync(join(main, ".loops"), { recursive: true });
     const env = launchdEnv(dir);
     expect(otherRelease({ env })).toBeNull(); // nothing installed
-    writeFileSync(join(dir, `${LABEL}.plist`), plist({ main, path: "/usr/bin", tool: HERE }));
+    writeFileSync(join(dir, `${jobLabel()}.plist`), plist({ main, path: "/usr/bin", tool: HERE }));
     expect(otherRelease({ env })).toBeNull(); // this release's
-    const file = join(dir, `${LABEL}.plist`);
+    const file = join(dir, `${jobLabel()}.plist`);
     writeFileSync(file, oldPlist(HERE));
     expect(otherRelease({ env })).toBeNull(); // this release's, in the old form
     writeFileSync(file, oldPlist("/old/risa-v0.5.0/loops"));
@@ -145,12 +145,12 @@ describe("otherRelease (RISA-1436): the installed job runs another release's wat
     expect(otherRelease({ env })).toBeNull();
     const write = (tool) => {
       const u = units({ main: join(root, "main2"), path: "/usr/bin", tool });
-      writeFileSync(join(dir, `${LABEL}.service`), u.service);
-      writeFileSync(join(dir, `${LABEL}.timer`), u.timer);
+      writeFileSync(join(dir, `${jobLabel()}.service`), u.service);
+      writeFileSync(join(dir, `${jobLabel()}.timer`), u.timer);
     };
     write(HERE);
     expect(otherRelease({ env })).toBeNull();
-    const file = join(dir, `${LABEL}.service`);
+    const file = join(dir, `${jobLabel()}.service`);
     writeFileSync(file, oldService(HERE));
     expect(otherRelease({ env })).toBeNull(); // this release's, in the old form
     writeFileSync(file, oldService("/old/risa 50%%/loops"));
@@ -189,7 +189,7 @@ describe("otherRelease (RISA-1436): the installed job runs another release's wat
     const dir = join(root, "risa-agents");
     mkdirSync(dir, { recursive: true });
     const env = launchdEnv(dir);
-    const file = join(dir, `${LABEL}.plist`);
+    const file = join(dir, `${jobLabel()}.plist`);
     writeFileSync(file, risaPlist(join(HERE, "..").replace(/\/$/, "")));
     expect(otherRelease({ env })).toBeNull();
     writeFileSync(file, risaPlist("/old/risa-v0.5.0"));
@@ -244,7 +244,7 @@ describe("otherRelease (RISA-1436): the installed job runs another release's wat
     const dir = join(root, "pin-agents");
     mkdirSync(dir, { recursive: true });
     const env = { ...launchdEnv(dir), HOME: home };
-    const file = join(dir, `${LABEL}.plist`);
+    const file = join(dir, `${jobLabel()}.plist`);
     writeFileSync(file, plist({ main, path: "/p", tool: join(at("v0.5.0"), "loops") }));
     expect(otherRelease({ env })).toBeNull();
     pin({});

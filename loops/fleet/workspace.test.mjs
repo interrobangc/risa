@@ -125,7 +125,12 @@ describe("the plan", () => {
     /** @type {string[]} */
     const out = [];
     expect(
-      main(["migrate", "--dry-run"], { env: g.env, out: (s) => out.push(s), err: (s) => out.push(s) }),
+      main(["migrate", "--dry-run"], {
+        env: g.env,
+        out: (s) => out.push(s),
+        err: (s) => out.push(s),
+        readers: quiet,
+      }),
     ).toBe(0);
     expect(out.some((l) => /nothing to move/i.test(l))).toBe(true);
   });

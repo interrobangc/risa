@@ -18,13 +18,11 @@
 //                         record's `safe` kept) and listed
 //   markSafe({ project, version, by, at }, opts)   re-puts that record with `safe`; throws
 //                         when the hub has no record of it
-//   safeReleases(project, releases)   PROJECT's releases with a safe mark
 //   releaseCarrying(id, releases)   the lowest-versioned release carrying ID, or null
-//   newestRelease(project, releases)   PROJECT's highest-versioned release, or null
 //   notices(release, items)   [{ project, ids }]: each project named by the `notify` field of
 //                         an item the release carries, once, with those items' ids
 //
-// releaseCarrying, newestRelease, safeReleases and notices are pure; `git` (args → stdout) and the hub call are injected in tests.
+// releaseCarrying and notices are pure; `git` (args → stdout) and the hub call are injected in tests.
 import { execFileSync } from "node:child_process";
 import { backlogIds } from "../config/config.ts";
 import { listHubRecords, putHubRecord } from "../store/hub-kinds.ts";

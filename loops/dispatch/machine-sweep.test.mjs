@@ -4,7 +4,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { plist, units } from "./autostart.ts";
+import { plist, units } from "../fleet/autostart.ts";
 import { leads, sweep, sweepIfLeader } from "./machine-sweep.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";

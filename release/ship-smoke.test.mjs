@@ -231,7 +231,7 @@ describe("the link step (RISA-1316)", () => {
   };
   /** A job in HOST's agents folder running TOOL's prd.sh in its main (the install's own plist text). */
   const job = async (/** @type {ReturnType<typeof launchdHost>} */ host, /** @type {string} */ tool) => {
-    const { plist } = await import("../loops/dispatch/autostart.ts");
+    const { plist } = await import("../loops/fleet/autostart.ts");
     mkdirSync(join(host.file, ".."), { recursive: true });
     writeFileSync(
       host.file,

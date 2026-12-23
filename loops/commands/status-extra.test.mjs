@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createAsk, settleAsk } from "../asks/asks.ts";
 import { ON_HUB } from "../asks/asks-store.ts";
-import { LABEL, plist } from "../dispatch/autostart.ts";
+import { jobLabel, plist } from "../fleet/autostart.ts";
 import { label } from "../dispatch/dispatcher-service.ts";
 import { serviceHost } from "../config/host.ts";
 import { codeHash, codeTarget } from "../dispatch.mjs";
@@ -1155,7 +1155,7 @@ describe("status --short (RISA-1322)", () => {
     const shortOf = () => `sessions live: 0\n${SHORT_PARTS.watchdog(env)}`;
     expect(SHORT_PARTS.watchdog(env)).toBe(""); // nothing installed
     expect(shortStatus({ full, short: shortOf() })).toBe(`sessions live: 0\n${full}`);
-    const file = join(dir, `${LABEL}.plist`);
+    const file = join(dir, `${jobLabel()}.plist`);
     writeFileSync(file, plist({ main: join(dir, "main"), path: "/usr/bin" }));
     expect(SHORT_PARTS.watchdog(env)).toBe(""); // this release's
     writeFileSync(file, plist({ main: join(dir, "main"), path: "/usr/bin", tool: "/old/risa/loops" }));

@@ -286,7 +286,7 @@ describe("the short list", () => {
       research: usageIn("loops/sessions/research.ts"),
       types: usageIn("loops/config/types-link.ts"),
       report: usageIn("loops/asks/report.ts"),
-      workspace: usageIn("loops/landing/workspace.ts"),
+      workspace: usageIn("loops/fleet/workspace.ts"),
       end: usageIn("loops/sessions/end-session.sh", /usage: \$\{prd_cmd\} end [^"]*/),
       queue: usageIn("loops/dispatch/queue.ts", /usage: \$\{toolCmd\.prd\} queue [^`]*/),
       init: usageIn("loops/config/setup.ts"),

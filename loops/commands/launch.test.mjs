@@ -212,6 +212,9 @@ describe("the entry", () => {
       return { code: r.status, out: String(r.stdout) };
     };
     expect(go(["nope"]).code).toBe(2);
+    // A key this release doesn't know leaves the pin followed.
+    writeFileSync(join(project, "risa.json"), `${JSON.stringify({ ...raw, ovenColour: "blue" })}\n`);
+    expect(go(["nope"]).code).toBe(2);
     expect(go(["--no-pin", "nope"])).toEqual({
       code: 0,
       out: ["node", join(release, "loops/commands/cli.ts"), "nope", ""].join("\0"),

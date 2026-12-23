@@ -1,17 +1,14 @@
 // autostart status (autostart.ts's main loads this on demand): the watchdog's job
 // installed and loaded, each tool it needs resolving on its PATH, the stay-down mark,
-// the watchdog's last decision and attempt, then the dispatcher service's lines; false
-// when something is off (a service stopped by dispatch --stop is not).
+// the watchdog's last decision and attempt, then the dispatcher service's lines
+// (handed in); false when something is off.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { toolCmd } from "../config/config.ts";
 import { TOOLS, which } from "../config/unit-path.ts";
-import * as dispatcherService from "./dispatcher-service.ts";
-// lock-holder.ts, not state.ts: state.ts reaches the whole dispatcher and the front door (RISA-4173)
-import { pathsOf, readStateFile } from "./lock-holder.ts";
-import { HERE, LABEL, jobOf, pathOf, runsRelease, unitPathOf, where } from "./autostart.ts";
+import { HERE, type Handed, jobLabel, jobOf, pathOf, runsRelease, unitPathOf, where } from "./autostart.ts";
 
 const readObject = (p: string) => {
   try {
@@ -25,20 +22,21 @@ const readObject = (p: string) => {
   }
 };
 
-export async function status(main: string, env: NodeJS.ProcessEnv = process.env): Promise<boolean> {
-  const watchdog = await watchdogStatus(main, env);
-  const lines = dispatcherService.statusLines(env);
-  for (const l of lines) console.log(l);
-  // systemd's is-active is false after a deliberate dispatch --stop (RISA-4177)
-  const service =
-    dispatcherService.installed(env) &&
-    (dispatcherService.loaded(env) ||
-      readStateFile<{ stopped?: { by?: string } | null }>(pathsOf(main, env).state).stopped?.by === "--stop");
-  if (!service) console.log(`  not running as a service: ${toolCmd.prd} autostart install`);
-  return watchdog && service;
+export async function status(
+  main: string,
+  { service, usage }: Handed,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<boolean> {
+  const watchdog = await watchdogStatus(main, env, usage);
+  const up = service.status(main, env);
+  return watchdog && up;
 }
 
-async function watchdogStatus(main: string, env: NodeJS.ProcessEnv): Promise<boolean> {
+async function watchdogStatus(
+  main: string,
+  env: NodeJS.ProcessEnv,
+  usage: Handed["usage"],
+): Promise<boolean> {
   const w = where(env);
   let ok = true;
   const files = w.files.join(", ");
@@ -46,7 +44,7 @@ async function watchdogStatus(main: string, env: NodeJS.ProcessEnv): Promise<boo
     console.log(`autostart: not installed (${files}); ${toolCmd.prd} autostart install`);
     return false;
   }
-  const isLoaded = w.loaded(LABEL);
+  const isLoaded = w.loaded(jobLabel());
   ok &&= isLoaded;
   const up = w.kind === "launchd" ? "loaded" : "active";
   console.log(
@@ -92,8 +90,7 @@ async function watchdogStatus(main: string, env: NodeJS.ProcessEnv): Promise<boo
       `  last recover: ${new Date(st.lastAttempt).toISOString()}${st.failures ? `, ${st.failures} failed in a row (backing off)` : ", succeeded"}`,
     );
   try {
-    const { readUsage, usageFolder } = await import("../usage/door.ts");
-    if (readUsage(env.RISA_USAGE_DIR || usageFolder(main), { env }).spendLimit)
+    if ((await usage(main, env)).spendLimit)
       console.log(
         "  a spend limit is configured: the watchdog won't recover while limited, but only turning extra usage off in the account fully guarantees no extra spend",
       );

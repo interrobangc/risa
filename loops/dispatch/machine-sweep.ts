@@ -18,7 +18,8 @@ import { resolve } from "node:path";
 import { configIn, loadConfig, sharedNames } from "../config/config.ts";
 import { autostartHost } from "../config/host.ts";
 import { loadMachineConfig, type Machine } from "../config/machine.ts";
-import { HERE, launcherGone, risaBin, runsRelease } from "./autostart.ts";
+import { HERE } from "./dispatcher-service.ts";
+import { launcherGone, risaBin, runsRelease } from "../fleet/door.ts";
 
 export type SweepLine = { repo: string; job: "ok" | "installed" | "failed"; line: string };
 export type Run = (
