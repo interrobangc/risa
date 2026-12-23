@@ -4,15 +4,18 @@
 // land-start line (run-log.ts), the branch's retry signal (land-retry.ts signalRetries)
 // and whether the landing queue is live (land-line.ts queueLive).
 //
-//   node landing/land-start.ts --main <main checkout> --branch <b> --path <p> --log <run log> [--resume]
+//   node landing/land-start.ts --main <main checkout> --branch <b> --path <p> [--log <run log>] [--resume]
+//       (--log, which an older land.sh passes, is the run log; else it is the main checkout's)
 //       the skeptic folder on its first line, then 1 when the queue is live (empty when
 //       it isn't, or with --resume, which reads no queue), then the retry signal's lines.
 //       Exit 2, nothing logged, when the skeptic folder can't be read; past that it never
 //       fails: the log line and the signal are signals, and a queue it can't read isn't live.
+import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 import { skepticDir } from "../review/door.ts";
 import { isMain } from "../shared/is-main.mjs";
+import { runLogIn } from "../shared/run-log-path.ts";
 import { signalRetries } from "./land-retry.ts";
 import { queueLive } from "./land-line.ts";
 import { appendEvent } from "./run-log.ts";
@@ -64,7 +67,7 @@ if (isMain(import.meta.url)) {
           main: values.main,
           branch: values.branch,
           path: values.path ?? "",
-          log: values.log ?? "",
+          log: values.log ?? runLogIn(process.env, join(values.main, ".loops")),
           resume: values.resume ?? false,
         })
       : null;

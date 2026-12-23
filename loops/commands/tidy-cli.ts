@@ -28,8 +28,8 @@
 // RISA_TMP_ROOT (the sessions' temp folders' root, else ~/.risa/tmp; collectSessionTmp),
 // RISA_ASKS_DIR, RISA_LEASE_ROOT, RISA_JOBS_DIR (jobs/reader.ts), RISA_JOB_KEEP_DAYS
 // (an ended job older than its state's keep is safe: done 1 day; failed, stopped
-// and lost 3; this sets one for all; jobs/prune.ts). The landed topics come from landing/landed.ts and
-// landing/finish.ts (landedTopics, landedWithCode), the live claudes from `ps` and
+// and lost 3; this sets one for all; jobs/prune.ts). The landed topics come from landing's door
+// (landedTopics, landedWithCode), the live claudes from `ps` and
 // each process's cwd (the providers' sessionPids), the dispatcher from its lock; under
 // `inbox.planning`, the branches whose tree still carries plans/ files
 // (collectPlanningLeaks). The asks folder (RISA_ASKS_DIR, else the main checkout's
@@ -70,8 +70,7 @@ import {
 } from "../sessions/door.ts";
 import { ciOutstanding, ciQuarantine } from "../testing/door.ts";
 import { collectFacts, parentOf } from "./inventory-facts.ts";
-import { landedWithCode } from "../landing/finish.ts";
-import { landedTopics } from "../landing/landed.ts";
+import { landedTopics, landedWithCode } from "../landing/door.ts";
 import { type CwdsRead, cwdsOf, processTable, unreadName } from "../shared/processes.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import {

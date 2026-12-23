@@ -929,12 +929,11 @@ end_pid() {
 }
 
 # run_log [--once <field,…>] KIND [key=value|key:=json]… → one event in the run log
-# (landing/run-log.ts; $RISA_RUN_LOG, else .loops/.run-log.jsonl in the main
-# checkout). It never prints and never fails: watching never hurts the work.
+# (landing/run-log.ts, which finds it: the main checkout's, unless RISA_RUN_LOG names one). It never prints and never fails: watching never hurts the work.
 run_log() {
   local once=()
   if [[ ${1:-} == --once ]]; then once=(--once "${2:-}"); shift 2; fi
-  ts_node "$loops_lib_dir/landing/run-log.ts" append --log "${RISA_RUN_LOG:-$loops/.run-log.jsonl}" \
+  ts_node "$loops_lib_dir/landing/run-log.ts" append --loops "$loops" \
     ${once[@]+"${once[@]}"} "$@" </dev/null >/dev/null 2>&1 || true
 }
 

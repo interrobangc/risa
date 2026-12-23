@@ -11,16 +11,18 @@
 // landings since `since` when the run log can be read (land-end events that
 // landed a PR). Anything else (waiting, stale, a carried clean) leaves it be.
 //
-//   node landing/codex-credits.ts --mark <file> --asks <dir> --log <run log> --cmd <risa>
+//   node landing/codex-credits.ts --mark <file> --asks <dir> --loops <folder> --cmd <risa>
 //     --branch <b> --pr <n>   the verdict's JSON on stdin
 //
-// It prints a line when it files a report; a failure warns on stderr and exits 0:
+// --loops is the folder whose run log is read (RISA_RUN_LOG over it); --log names the file itself, as
+// an older review.sh passes it. It prints a line when it files a report; a failure warns on stderr and exits 0:
 // the review's verdict never waits on it.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
+import { runLogIn } from "../shared/run-log-path.ts";
 import { topicOfBranch } from "./run-log.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -130,7 +132,7 @@ if (isMain(import.meta.url)) {
     const v = JSON.parse(readFileSync(0, "utf8"));
     const out = noteVerdict(v, {
       mark: opt("mark"),
-      log: opt("log"),
+      log: opt("log") ?? runLogIn(process.env, opt("loops") ?? ".loops"),
       cmd: opt("cmd"),
       branch: opt("branch"),
       pr: Number(opt("pr")),

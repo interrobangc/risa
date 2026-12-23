@@ -115,7 +115,7 @@ import { REQUEST_OPS } from "./hub-requests.ts";
 import { SKEPTIC_OPS } from "../review/hub-skeptics.ts";
 import { answersOps, asksOps } from "../attention/door.ts";
 import { mailOps, turnsOps } from "../messaging/door.ts";
-import { LINE_RULES, noteText } from "../landing/land-note.ts";
+import { LINE_RULES, NOTE_MAX, noteText } from "../landing/land-note.ts";
 import { lineOps } from "../queueing/door.ts";
 import { costOps } from "../usage/door.ts";
 import { factOps } from "../fleet/door.ts";
@@ -217,9 +217,6 @@ async function exportClaims(db: Tx) {
   const { claims } = await list(db);
   return { v: CLAIMS_V, claims: claims.map(({ fence: _, ...c }) => c) };
 }
-
-/** The longest coordinator note's text. */
-export const NOTE_MAX = 500;
 
 /** The coordinator-notes migration's number, from the release's files (renumbered at landing). */
 export const notesSchema = () => migrationFiles().find((f) => f.name === "coordinator-notes")?.n ?? Infinity;

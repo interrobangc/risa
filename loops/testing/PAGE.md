@@ -82,7 +82,7 @@ CI's filing: which findings of a CI run become items, and which tests are quaran
 
 - **The tiers' data by path:** `loops/check-plan.ts`, `loops/project-check.ts`, `loops/tooling-lint.ts`, `loops/check-budget.ts` and `loops/time-gate.ts` import `ci/tier-data.mjs` past the door. They are Risa's checks and the third sub-round's code.
 - **The quarantine list by path:** `loops/project-check.ts` (Risa's checks), and the tests' side, `loops/test-support/quarantine-run.ts` and `loops/test-support/test-quarantine.mjs`.
-- **A browser run's result:** `lease-results.ts` reads it from landing's run log, where alone it is written. It waits for landing's round.
+- **A browser run's result:** `lease-results.ts` reads it from landing's run log, where alone it is written, from a mark of the log's size on: no name of landing's door gives that.
 - The rest of the kinds' declaration: their waiting times and usual holds (`loops/lease.sh`).
 - The CI gates (gate, ci-gate, candidate, promote, release-gate), and with them the trunk brake's notice (`ci/brake-notice.mjs`: its text, its reading, when it clears, its posting and sweep) and `ci/prior-verdict.mjs`, which takes the release gate's rule: landing's round. The notice's file needs of blame a failure's key, its label, whether it is a brake, and one question: did this verdict run it and pass it (`passedIn`).
 - Selection, the run guard, the hook and tooling steps, the browser runner, `check-budget.ts`: the third sub-round.

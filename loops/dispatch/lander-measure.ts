@@ -16,7 +16,7 @@
 // would be.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { readRunLog, appendEvent, runLogPath } from "../landing/run-log.ts";
+import { readRunLog, appendEvent, runLogPath } from "../landing/door.ts";
 
 /** The lander events that make the measure due. */
 export const MEASURE_AT = 10;

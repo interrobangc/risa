@@ -14,7 +14,7 @@ import {
 } from "../attention/door.ts";
 import type { Ask } from "../attention/door.ts";
 import { toolCmd } from "../config/config.ts";
-import { landedTopics } from "../landing/landed.ts";
+import { landedTopics } from "../landing/door.ts";
 import { runningHot } from "../planning/door.ts";
 import type { AskPort, PrdRow, RunningHot } from "../planning/door.ts";
 import { oneWaiter } from "../sessions/door.ts";

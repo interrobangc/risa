@@ -13,7 +13,7 @@ import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { type CodeReviewed, SkepticError, codeReview, skepticDir } from "../review/door.ts";
 import { loadConfigOrExit } from "../config/config.ts";
-import { type CheckAnswer, writeAnswer } from "../landing/check-answer.ts";
+import { type CheckAnswer, writeAnswer } from "../landing/door.ts";
 import { rowFlags } from "../planning/door.ts";
 import { describe } from "../roles/door.ts";
 import { isMain } from "../shared/is-main.mjs";
@@ -62,7 +62,7 @@ const answerOf = ({ round, goals, files, ...said }: CodeReviewed): CheckAnswer =
 async function main([topic, ...argv]: string[]): Promise<void> {
   const { config } = loadConfigOrExit("code-review");
   // On a call: only past the check of the config.
-  const { ciListPaths } = await import("../landing/codex-review.ts");
+  const { ciListPaths } = await import("../landing/door.ts");
   const opts = new Map<string, string>();
   for (let i = 0; i < argv.length; i += 2) opts.set(argv[i]!, argv[i + 1] ?? "");
   const need = (name: string): string => {

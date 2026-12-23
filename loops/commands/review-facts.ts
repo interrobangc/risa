@@ -20,7 +20,7 @@ import {
   trunkRef,
 } from "../review/door.ts";
 import { checkoutRoot, loadConfig, toolCmd } from "../config/config.ts";
-import { hotfixOf, hotfixRecord } from "../landing/land-target.ts";
+import { hotfixOf, hotfixRecord } from "../landing/door.ts";
 import { planFile, planText, readCard } from "../planning/door.ts";
 import { DocError, roleDoc } from "../roles/door.ts";
 import { runningTopics } from "./card-facts.ts";

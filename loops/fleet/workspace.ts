@@ -26,7 +26,7 @@ import { runningServices, servicesPath } from "../jobs/door.ts";
 import { isOurs } from "../providers/door.ts";
 import { cwdOf as sessionCwdOf, processTable, runs } from "../shared/processes.ts";
 import type { Plan, StepResult } from "./workspace-steps.ts";
-import type { SessionState } from "./workspace-steps.ts";
+import type { RenameInRunLog, SessionState } from "./workspace-steps.ts";
 import {
   autostartState,
   programHomes,
@@ -523,6 +523,7 @@ export function main(
     ask = terminalAsk(),
     readers,
     sessionState,
+    renameInRunLog,
   }: {
     env?: Env;
     out?: (s: string) => void;
@@ -530,6 +531,7 @@ export function main(
     ask?: Ask;
     readers: Readers;
     sessionState: SessionState;
+    renameInRunLog: RenameInRunLog;
   },
 ) {
   const [verb, ...rest] = argv;
@@ -559,7 +561,7 @@ export function main(
     for (const l of dryRunLines({ plan, blocked, mentions })) out(l);
     return 0;
   }
-  return migrateMain({ machine, env, out, err, readers, sessionState, autostart });
+  return migrateMain({ machine, env, out, err, readers, sessionState, renameInRunLog, autostart });
 }
 
 /** The fleet folder's CLAUDE.md written, with the line for one that is the user's. */
@@ -599,6 +601,7 @@ function migrateMain({
   err,
   readers,
   sessionState,
+  renameInRunLog,
   autostart,
 }: {
   machine: any;
@@ -607,6 +610,7 @@ function migrateMain({
   err: (s: string) => void;
   readers: Readers;
   sessionState: SessionState;
+  renameInRunLog: RenameInRunLog;
   autostart: () => unknown;
 }) {
   const hadJournal = !!readJournal(env);
@@ -635,6 +639,7 @@ function migrateMain({
       stopAfter,
       autostart,
       sessionState,
+      renameInRunLog,
       log: (l) => out(`  ${l}`),
       writeDoc: (root) => writeDocFor(root, env, out),
     });

@@ -28,6 +28,9 @@
 //     slices, every planned one is finished, no item is left, not even a triaged or
 //     in-progress one, and its row isn't standing (OPTS: the rows and items the
 //     caller has read, else read as children, for such a branch alone).
+//   - landedWithCode(repo, topics, trunk): the topics whose last landing is in the trunk and with code
+//     past it (tailOf `code`): { [topic]: { sha } }. The caller leaves standing topics out, as for
+//     landedTopics.
 //   - planLeft(repo, branch, trunk, planText): slicesLeft (planning's), less each slice a
 //     landing of the branch brought the trunk (review/door.ts mergedSlices over
 //     its subjects, oldest first, less one a redo's revert took back out since:
@@ -92,9 +95,7 @@ import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { branchKinds, loadConfig } from "../config/config.ts";
 import { mergedSlices, revertedSlices } from "../review/door.ts";
 import { planFile, planText, sliceSections, slicesLeft, statusRows } from "../planning/door.ts";
-import { tickForget, tickRead, withTickMemo } from "../shared/tick-memo.ts";
-
-export { withTickMemo };
+import { tickForget, tickRead } from "../shared/tick-memo.ts";
 
 const require = createRequire(import.meta.url);
 const BACKLOG = join(import.meta.dirname, "../commands/backlog-front.ts");
@@ -466,6 +467,30 @@ export function landedTopics(
     }
   } catch {
     // fallback: the repo can't be read: no guard, as before
+  }
+  return out;
+}
+
+/** The topics whose last landing is in the trunk with code past it. Never throws. */
+export function landedWithCode(
+  repo: string,
+  topics: string[],
+  trunk?: string,
+): Record<string, { sha: string }> {
+  const out: Record<string, { sha: string }> = {};
+  try {
+    const kinds = branchKinds();
+    const tr = trunk ?? kinds.trunk;
+    // One read of the branches, not a rev-parse per topic (RISA-3585); no topic, no read.
+    const heads = topics.length ? localBranches(repo) : new Map<string, string>();
+    for (const topic of topics) {
+      const branch = kinds.branch("prd", topic);
+      if (!heads.has(branch)) continue;
+      const tail = tailOf(repo, branch, tr, topic, trunkFactsAt(repo, tr, heads));
+      if (tail.landing && tail.kind === "code") out[topic] = { sha: tail.landing };
+    }
+  } catch (e) {
+    console.error(`finish: couldn't read the landed topics with code: ${(e as Error).message}`);
   }
   return out;
 }

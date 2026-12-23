@@ -2,6 +2,8 @@
 // home with fictional checkouts made by `git init`, each with a config, and a machine
 // config naming them.
 import { SESSION_STATE } from "../sessions/facts-paths.ts";
+import { renameTranscripts } from "../landing/run-log.ts";
+import { runLogIn } from "../shared/run-log-path.ts";
 import {
   chmodSync,
   existsSync,
@@ -22,6 +24,9 @@ import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs
 import { blockers, dryRunLines, main, otherMentions } from "./workspace.ts";
 import { editJsonFile } from "../shared/paths.ts";
 import { migratePlan } from "./workspace-steps.ts";
+
+/** The run log's rename, as landing's front hands it in. */
+const renameInRunLog = (loops, moved) => renameTranscripts(runLogIn({}, loops), moved);
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -132,6 +137,7 @@ describe("the plan", () => {
         err: (s) => out.push(s),
         readers: quiet,
         sessionState: SESSION_STATE,
+        renameInRunLog,
       }),
     ).toBe(0);
     expect(out.some((l) => /nothing to move/i.test(l))).toBe(true);
@@ -301,6 +307,7 @@ describe("a read that fails", () => {
           err: () => {},
           readers: quiet,
           sessionState: SESSION_STATE,
+          renameInRunLog,
         }),
       ).toBe(0);
       expect(spy.mock.calls.flat().join("\n")).toContain("workspace: can't read the services file");

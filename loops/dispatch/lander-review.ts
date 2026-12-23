@@ -23,7 +23,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { branchKinds, configPath, loadConfig } from "../config/config.ts";
 import { skepticDir } from "../review/door.ts";
-import { codeGo } from "../landing/land-skeptic.ts";
+import { codeGo } from "../landing/door.ts";
 import { describe } from "../roles/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { HubDown } from "../store/hub-db.ts";

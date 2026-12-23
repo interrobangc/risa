@@ -18,7 +18,7 @@ import {
   swapGraceMs,
 } from "./drain-core.ts";
 import { accountsOf, loadMachineConfig } from "../config/machine.ts";
-import { type Journal, JournalDown, journalOf, landingPids } from "../landing/journal-store.ts";
+import { type Journal, JournalDown, journalOf, landingPids } from "../landing/door.ts";
 import { holdLifts } from "./dispatch-hold.ts";
 import { liftPause, projectOf } from "./dispatch-pause.ts";
 import type { HubOpts } from "./dispatch-pause.ts";
@@ -46,7 +46,7 @@ import type { DispatchState, pathsOf } from "./state.ts";
 import type { gather } from "./facts.ts";
 import type { Drain, SwapState } from "./drain-core.ts";
 import type { MachineAccount } from "../config/machine.ts";
-import type { Release } from "../landing/releases.ts";
+import type { Release } from "../landing/door.ts";
 import type { Logins } from "./login-check.ts";
 import { countsAs, kindOfName } from "../roles/door.ts";
 

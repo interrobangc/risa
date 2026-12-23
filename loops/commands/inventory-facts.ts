@@ -24,7 +24,7 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { DEFAULT_MIN_FREE_GB, formatInventory, inventory } from "./inventory.ts";
 import type { Facts, LockFacts } from "./inventory.ts";
-import { type Journal, JournalDown, journalOf } from "../landing/journal-store.ts";
+import { type Journal, JournalDown, journalOf } from "../landing/door.ts";
 import { branchKinds, sharedNames, toolCmd } from "../config/config.ts";
 import { fact, runHook } from "../config/hooks.ts";
 import { LEASE_KINDS } from "../testing/door.ts";

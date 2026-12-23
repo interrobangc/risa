@@ -152,7 +152,7 @@ const orchestrator: Command = (word, args, h, start) => {
   return orchestratorStart(word, args.slice(1), h, start);
 };
 
-/** metrics: cost/metrics.ts with the main checkout, its three logs and the skeptic record folder. */
+/** metrics: cost/metrics.ts with the main checkout (whose run log it finds), its other two logs and the skeptic record folder. */
 const metrics: Command = (_word, args, h, start) => {
   const env = handedOn(h);
   return startNode(
@@ -161,8 +161,6 @@ const metrics: Command = (_word, args, h, start) => {
     [
       "--main",
       h.main,
-      "--run-log",
-      folder(env, "RISA_RUN_LOG", ".run-log.jsonl", h),
       "--check-log",
       folder(env, "RISA_CHECK_LOG", ".check-times.log", h),
       "--flake-log",
