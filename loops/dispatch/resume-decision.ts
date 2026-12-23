@@ -1,5 +1,5 @@
 // The resume after a limit: once a stall's reset has passed, the dispatcher's tick brings back
-// each managed orchestrator or planner marked stalled (usage.ts: the drain's own `limited`
+// each managed orchestrator or planner marked stalled (usage's limits.ts: the drain's own `limited`
 // marks, or a StopFailure's `rate_limit`), with `--continue` and the carry-on prompt
 // (open-session.sh --carry-on), one per tick. A resume never counts toward the reopen limit.
 //
