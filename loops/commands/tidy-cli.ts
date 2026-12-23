@@ -92,7 +92,7 @@ import { dropStale } from "../queueing/door.ts";
 import { ageOf } from "../shared/age.ts";
 import { namedJobs } from "../dispatch/lander-store.ts";
 import { clearSentAsks, clearableAsks } from "../asks/asks-import.ts";
-import { binLink, jobToolOf, machineRepos, releasesDir, where } from "../fleet/door.ts";
+import { binLink, jobLabel, jobToolOf, machineRepos, releasesDir, where } from "../fleet/door.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import { pinIn } from "../config/project-pin.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
@@ -739,7 +739,9 @@ function releaseKeep({
     add(inDir(to), `the risa link ${link} runs it`);
   }
 
-  // The installed watchdog job: no host or no job file is no job.
+  // The installed watchdog job: no host or no job file is no job. A config that doesn't load is neither:
+  // read as no job, the release it runs would go.
+  jobLabel();
   const job = (() => {
     try {
       return where(env as NodeJS.ProcessEnv);
