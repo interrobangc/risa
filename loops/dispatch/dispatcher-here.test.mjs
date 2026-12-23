@@ -78,4 +78,16 @@ describe("dispatcherHere", () => {
     dispatcherHere(main, { alive, unread });
     expect(told).toEqual([join(main, ".loops", ".dispatch.json")]);
   });
+
+  it("tells of a cap file it can't read once the cap is asked for, and not before", () => {
+    const main = checkout("4242\n");
+    const cap = join(main, ".loops", ".prd-cap");
+    mkdirSync(cap); // there, and no file to read
+    /** @type {string[]} */
+    const told = [];
+    const here = dispatcherHere(main, { alive, unread: (file) => void told.push(file) });
+    expect(told).toEqual([]);
+    expect(here.cap).toBeNull();
+    expect(told).toEqual([cap]);
+  });
 });

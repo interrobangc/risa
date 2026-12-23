@@ -13,7 +13,7 @@ import type { DispatchState } from "./state.ts";
  * null with no lock or no pid in it. `paused` and `drain` are a live one's only. The rest is what the state
  * says, whoever wrote it last: `tickAge` its last tick's age in seconds (null: unknown), `stale` whether it is
  * alive past the stale limit, `stopped` its stop mark, `stuck` the sessions it holds stuck. `cap`: the
- * stored --cap, null with none.
+ * stored --cap, null with none, read when it is asked for.
  */
 export type DispatcherHere = DispatcherFacts & {
   tickAge: number | null;
@@ -27,7 +27,7 @@ type Given = {
   alive?: (pid: number) => boolean;
   now?: number;
   env?: NodeJS.ProcessEnv;
-  /** Told of a state file that is there and can't be read; without it such a file reads as none. */
+  /** Told of a state or cap file that is there and can't be read; without it such a file reads as none. */
   unread?: (file: string, e: Error) => void;
 };
 
@@ -55,7 +55,10 @@ export function dispatcherHere(
     drain: (live && state.drain?.state) || null,
     tickAge,
     stale: isStuck(live, tickAge, staleLimitS(env)),
-    cap: storedCap(p.cap, () => {}),
+    // Read when asked for: most takers never do, and one that doesn't is told nothing of it.
+    get cap() {
+      return storedCap(p.cap, (e) => unread?.(p.cap, e));
+    },
     stopped: state.stopped ?? null,
     stuck: state.stuck?.sessions ?? {},
   };
