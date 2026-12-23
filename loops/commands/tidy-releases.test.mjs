@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { RELEASE_KEEP, tidy } from "./tidy.ts";
 import { removeRelease } from "./tidy-cli.ts";
 import { processOf } from "../shared/processes.ts";
-import { LABEL, plist } from "../dispatch/autostart.ts";
+import { jobLabel, plist } from "../fleet/autostart.ts";
 import { fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
 import { IDLE_LSOF } from "../test-support/idle-lsof.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
@@ -216,7 +216,7 @@ describe("tidy-cli.ts and old releases", () => {
     gitIn(app, ["commit", "-q", "-am", "chore: bump the pin"]);
     writeFileSync(join(root, "machine.json"), JSON.stringify({ repos: [{ path: app }] }));
     writeFileSync(
-      join(agents, `${LABEL}.plist`),
+      join(agents, `${jobLabel()}.plist`),
       plist({ main, path: "/usr/bin", tool: join(releases, v(6), "loops") }),
     );
   });
@@ -252,7 +252,7 @@ describe("tidy-cli.ts and old releases", () => {
     [
       "an unreadable watchdog job file",
       () => {
-        const job = join(root, "agents", `${LABEL}.plist`);
+        const job = join(root, "agents", `${jobLabel()}.plist`);
         rmSync(job);
         mkdirSync(job);
       },

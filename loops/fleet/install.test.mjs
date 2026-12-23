@@ -21,7 +21,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { installPlan, reinstallAutostart, tagCommit } from "./install.ts";
-import { LABEL, plist } from "../dispatch/autostart.ts";
+import { jobLabel, plist } from "./autostart.ts";
 import { relink } from "./link-check.ts";
 
 const HERE = fileURLToPath(new URL("../..", import.meta.url));
@@ -360,7 +360,7 @@ describe("a relink's autostart job (RISA-1785)", () => {
       const main = join(dir, "main");
       mkdirSync(join(main, ".git"), { recursive: true });
       writeFileSync(join(main, "risa.json"), JSON.stringify({ risaVersion: "0.5.0" }));
-      const file = join(agents, `${LABEL}.plist`);
+      const file = join(agents, `${jobLabel()}.plist`);
       /** @type {string[][]} */
       const runs = [];
       const run = (/** @type {string} */ _cmd, /** @type {string[]} */ args) => {

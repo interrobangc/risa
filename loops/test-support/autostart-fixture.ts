@@ -1,5 +1,5 @@
-// autostart-fixture.ts: the autostart CLI tests' shared fixture (dispatch/autostart-launchd.test.mjs,
-// dispatch/autostart-systemd.test.mjs): a temp main checkout, stub tools and node, a temp HOME, and
+// autostart-fixture.ts: the autostart CLI tests' shared fixture (fleet/autostart-launchd.test.mjs,
+// fleet/autostart-systemd.test.mjs): a temp main checkout, stub tools and node, a temp HOME, and
 // the host's env variables pointing at temp folders, so nothing touches the real launchd or
 // systemd. Each test file writes its own host's launchctl or systemctl stub.
 import { spawn } from "node:child_process";

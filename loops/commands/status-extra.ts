@@ -73,7 +73,7 @@ import { awaitsAnswer, decidedForYou, listAsks, shorten } from "../attention/doo
 import { age } from "../shared/age.ts";
 import { span } from "../shared/span.ts";
 import { contextDirOf, liveSizes, recordLimits, sizeNote, sizeRecord } from "../sessions/context.ts";
-import { otherRelease, otherReleaseLine } from "../dispatch/autostart.ts";
+import { linkPart, otherRelease, otherReleaseLine } from "../fleet/door.ts";
 import { serviceInstalled } from "../dispatch/dispatcher-service.ts";
 import {
   codeHash,
@@ -89,7 +89,6 @@ import {
 import { branchKind, readData, usualTime } from "../cost/metrics.ts";
 import { pendingPart } from "../sessions/session-requests.ts";
 import { type LiveState, liveState, passProbe, readRecords } from "../sessions/sessions.ts";
-import { linkPart } from "../fleet/door.ts";
 import { LEASE_KINDS, ciClient, usualCheck } from "../testing/door.ts";
 import type { Usual } from "../testing/door.ts";
 import { toldOf } from "../messaging/door.ts";
@@ -925,7 +924,7 @@ const runOrder = (names: string[], late: string[]) => {
 
 /**
  * The `watchdog:` line when the installed autostart job runs another release's watchdog
- * (dispatch/autostart.ts otherRelease, RISA-1436), with the fix; "" otherwise.
+ * (fleet/autostart.ts otherRelease, RISA-1436), with the fix; "" otherwise.
  * @param [tool] the release's loops/ (default this one's)
  */
 export function watchdogPart(env: NodeJS.ProcessEnv = process.env, tool?: string) {

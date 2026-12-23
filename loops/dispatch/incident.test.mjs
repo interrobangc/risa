@@ -4,7 +4,7 @@
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { HERE as TOOL, plist } from "./autostart.ts";
+import { HERE as TOOL, plist } from "../fleet/autostart.ts";
 import { quietFor, readRecord, step, tick } from "./incident.ts";
 import { DEAD_PID, MIN, NOW, iso } from "./watchdog-fixture.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";

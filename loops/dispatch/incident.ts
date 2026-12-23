@@ -34,7 +34,7 @@ import { loadMachineConfig } from "../config/machine.ts";
 import { pidAlive } from "../commands/inventory-facts.ts";
 import { downSince } from "../store/hub-outage.ts";
 import { cacheDir } from "../store/live-backend.ts";
-import { INTERVAL_SECS } from "./autostart.ts";
+import { INTERVAL_SECS } from "../fleet/door.ts";
 import { CAP_RESTARTS, CAP_SESSION, pathsOf, restartsIn } from "./watchdog.ts";
 
 const MIN_MS = 60_000;

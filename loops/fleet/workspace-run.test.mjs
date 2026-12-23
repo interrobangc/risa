@@ -2,7 +2,7 @@
 // checkouts (acme at src/acme-co, acme-console beside it), each with its stay-down mark, a
 // machine config and services file naming them, a Claude home with their history and
 // trust, and the watchdog's autostart job on a stub launchctl in a temp LaunchAgents
-// folder (dispatch/autostart-launchd.test.mjs's fixture). The command runs in-process (`main`) with
+// folder (fleet/autostart-launchd.test.mjs's fixture). The command runs in-process (`main`) with
 // blockers' machine-wide readers quiet, since this machine's own landings and watchdog
 // runs would refuse it; one run goes through bin/risa as a child.
 import {
@@ -20,7 +20,7 @@ import {
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { jobMainOf, LABEL, plist } from "../dispatch/autostart.ts";
+import { jobMainOf, jobLabel, plist } from "./autostart.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { adapterFor } from "../providers/door.ts";
 import { projectFolder } from "../test-support/transcripts.ts";
@@ -28,6 +28,7 @@ import { loadMachineConfig } from "../config/machine.ts";
 import { processTable } from "../shared/processes.ts";
 import { toolChildEnv } from "../test-support/test-env.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { lockHolder } from "../dispatch/lock-holder.ts";
 import { FLEET_DOC_MARKER, main } from "./workspace.ts";
 import { autostartState, journalPath, migratePlan } from "./workspace-steps.ts";
 
@@ -99,7 +100,7 @@ esac
 `,
   );
   chmodSync(launchctl, 0o755);
-  const jobFile = join(agents, `${LABEL}.plist`);
+  const jobFile = join(agents, `${jobLabel()}.plist`);
   if (job) {
     const jobMain = job === "acme" ? acme : join(h, "elsewhere");
     mkdirSync(jobMain, { recursive: true });
@@ -130,7 +131,13 @@ esac
   /** @type {string[]} */
   const lines = [];
   /** blockers' machine-wide readers, quiet; OVER replaces any. */
-  const quiet = { table: () => new Map(), cwdOf: () => null, busy: () => null, services: () => [] };
+  const quiet = {
+    table: () => new Map(),
+    cwdOf: () => null,
+    busy: () => null,
+    dispatcher: lockHolder,
+    services: () => [],
+  };
   const migrate = (
     /** @type {Record<string, string | undefined>} */ extra = {},
     /** @type {Record<string, unknown>} */ over = {},
@@ -167,6 +174,25 @@ esac
 }
 
 describe("risa workspace migrate", () => {
+  it("stops on a config that doesn't load, never planning the move without the loaded autostart job", () => {
+    const f = home({ job: "acme" });
+    const bad = join(f.h, "bad.json");
+    write(bad, { name: "acme", ovenColour: "blue" });
+    const front = join(OWN_LOOPS, "landing", "workspace.ts");
+    const run = (/** @type {Record<string, string>} */ extra) =>
+      runGroup(process.execPath, [front, "migrate", "--dry-run"], {
+        cwd: f.h,
+        env: { ...f.env, ...extra },
+        encoding: "utf8",
+        limit: 60,
+      });
+    const r = run({ RISA_CONFIG: bad });
+    expect(r.status, String(r.stdout)).toBe(1);
+    expect(String(r.stderr)).toContain("ovenColour");
+    expect(String(r.stdout)).not.toContain(f.to.acme);
+    expect(String(run({}).stdout)).toContain("autostart job");
+  });
+
   it("moves both projects, rewrites the configs and Claude's folders, writes the CLAUDE.md and drops the journal", () => {
     const f = home();
     const userDoc = readFileSync(join(f.h, ".claude", "CLAUDE.md"), "utf8");

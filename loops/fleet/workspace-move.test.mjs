@@ -2,6 +2,7 @@
 // (acme, at src/acme-co) holding two worktrees under .loops/ and one beside it, fictional
 // session, job and ports records naming its old path, and acme-console beside it, unmoved.
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -217,5 +218,38 @@ describe("the move", () => {
     expect(log[0]).toMatch(/^move:acme: failed: /);
     expect(existsSync(f.from)).toBe(true);
     expect(readJournal(f.env)?.repos).toEqual([{ name: "acme", from: f.from, to: f.to }]);
+  });
+});
+
+describe("the job's label", () => {
+  it("is this process's config's from before the first step, though the move takes the config's folder away", () => {
+    const f = fixture();
+    const calls = join(f.h, "launchctl.log");
+    const launchctl = join(f.h, "launchctl");
+    // Loaded until a bootout: the unload step, then the load at the end, each name the job.
+    write(
+      launchctl,
+      `#!/bin/sh\necho "$*" >> "${calls}"\n[ "$1" != print ] || [ ! -f "${calls}.out" ] || exit 1\n[ "$1" != bootout ] || touch "${calls}.out"\n`,
+    );
+    chmodSync(launchctl, 0o755);
+    write(join(f.h, "agents", "com.acme.prd-watchdog.plist"), "<plist/>");
+    const code = `import(${JSON.stringify(join(import.meta.dirname, "workspace-steps.ts"))}).then((m) => {
+      const job = { installed: true, loaded: true, main: null, tool: null };
+      const plan = m.migratePlan({ machine: { repos: [{ path: ${JSON.stringify(f.from)} }] }, autostart: () => job });
+      m.runSteps(plan, { autostart: () => job, log: (l) => console.log(l) });
+    });`;
+    const env = {
+      ...process.env,
+      ...f.env,
+      RISA_CONFIG: join(f.from, "risa.json"),
+      RISA_HOST_AUTOSTART: "launchd",
+      RISA_LAUNCH_AGENTS_DIR: join(f.h, "agents"),
+      RISA_LAUNCHCTL: launchctl,
+    };
+    const r = runGroup(process.execPath, ["-e", code], { cwd: f.h, env, encoding: "utf8", limit: 60 });
+    expect(r.status, String(r.stderr)).toBe(0);
+    expect(existsSync(join(f.from, "risa.json"))).toBe(false);
+    expect(String(r.stdout)).toContain("autostart: did");
+    expect(readFileSync(calls, "utf8").trim().split("\n").at(-1)).toContain("com.acme.prd-watchdog.plist");
   });
 });

@@ -19,7 +19,6 @@ const KNOWN = new Set([
   "commands/status-extra.ts",
   "dispatch/lander.ts",
   "dispatch/queue.ts",
-  "landing/workspace.ts",
   "sessions/tend.ts",
 ]);
 /** Every other program whose load reaches the send, and the pickup and the wait's tell, which check for themselves. */

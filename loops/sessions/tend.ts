@@ -92,7 +92,7 @@ import { factsPaths } from "./facts-paths.ts";
 import { tenderLive } from "../asks/asks.ts";
 import type { Ask } from "../attention/door.ts";
 import { asksWaiter } from "../asks/asks-listen.ts";
-import { otherRelease, otherReleaseLine } from "../dispatch/autostart.ts";
+import { otherRelease, otherReleaseLine } from "../fleet/door.ts";
 import { loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
 import { coordinatorLive, COORDINATOR } from "./coordinator-live.ts";
 import { STUCK_IDLE_OPTIONS, STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
