@@ -1,4 +1,4 @@
-// The cost ledger on the hub (loops/cost/hub-cost.ts, the cost.* operations in hub-ops.ts):
+// The cost ledger on the hub (loops/usage/hub-cost.ts, the cost.* operations in hub-ops.ts):
 // the operations on one migrated in-memory PGlite, hubs below the cost-rows and cost-kinds migrations,
 // and the module through hubCall against one hub (freshHub: a test Postgres database, else a
 // `pglite:` folder, each call a child opening it, about 2 s) and a dead port. Projects, topics and message ids are fictional.
