@@ -2,14 +2,14 @@
 // sessions' records and heartbeats, a job's owner, the backlog's topics, the store's homes and claims.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { CLAIMS_FILE } from "../fleet/fleet-claims.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
 import { processOf } from "../shared/processes.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { addressFacts, callerOf, consoleFacts, sendFacts } from "./message-facts.ts";
+import { addressFacts, callerOf, cliTo, consoleFacts, sendFacts } from "./message-facts.ts";
 
 const AT = "2026-12-01T09:00:00.000Z";
 /** @type {string} */ let main;
@@ -183,6 +183,19 @@ describe("a send with no address, to the own project", () => {
     session("coordinator", { kind: "coordinator" });
     session("backlog", { kind: "backlog", ended: AT });
     expect(to({ RISA_SESSION_NAME: "coordinator" })).toBeNull();
+  });
+});
+
+describe("the command's --to", () => {
+  it("is the one given, else backlog for another project's message that is no report", () => {
+    vi.stubEnv("RISA_CONFIG", env.RISA_CONFIG);
+    onTestFinished(() => void vi.unstubAllEnvs());
+    const report = "Report (bug) from rye: a fault";
+    expect(cliTo("mill", "the wave landed", "prd-rye")).toBe("prd-rye");
+    expect(cliTo("mill", report, "coordinator")).toBe("coordinator");
+    expect(cliTo("mill", "the wave landed", undefined)).toBe("backlog");
+    expect(cliTo("mill", report, undefined)).toBeNull();
+    for (const own of ["bakery", "bakery-app"]) expect(cliTo(own, "the wave landed", undefined)).toBeNull();
   });
 });
 

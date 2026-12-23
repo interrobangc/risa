@@ -132,6 +132,15 @@ describe("routeFor", () => {
   it("refuses a store route when there is no store, naming inbox to-repo", () => {
     const r = routeFor("faraway", { ...facts, storeProjects: null });
     expect(r.kind).toBe("refused");
+    expect(r.why).toContain("faraway is reached through the inbox store, and there is none");
+    expect(r.why).toContain("inbox to-repo");
+  });
+
+  it("refuses an unknown project with no store by both reasons", () => {
+    const r = routeFor("smaple", { ...facts, storeProjects: null });
+    expect(r.kind).toBe("refused");
+    expect(r.why).toContain("no project smaple on this machine or in the inbox store");
+    expect(r.why).toContain("there is no inbox store");
     expect(r.why).toContain("inbox to-repo");
   });
 });

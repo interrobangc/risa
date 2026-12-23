@@ -40,7 +40,7 @@ type Out = (line: string) => void;
 type HubCall = (op: string, args?: any) => any;
 export type PostResult = { ok: true } | { ok: false; reason: string };
 
-/** One mailbox a session reads: its folder, whether what it was shown is done, whether a report there can be another's (HELD), and the post of messages from it. */
+/** One mailbox a session reads: its folder, whether what it was shown is done, whether one there can be another's to take (HELD), and the post of messages from it. */
 export type Reading = {
   dir: string;
   done?: boolean;

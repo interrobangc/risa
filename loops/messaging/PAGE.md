@@ -67,5 +67,5 @@ Older releases and risa-console read these.
 
 - **The door's names:** it exports only the listed ones, and loads with `require()`, the pickup, the watcher, the sweep, the move, a wait and its tell on a call.
 - **The imports:** none but the base and the two doors, none past this door, and never the store's `hub-ops.ts`, which imports the door.
-- **The words:** no module names another area's module, a session's heartbeat or the homes file.
+- **The words:** no module names another area's module, a session's heartbeat, a report or the homes file; two name the records folder, only to tell a checkout by its path (`wait-stop.ts`, `watch-start.ts`).
 - **The entries:** no module here runs as a process.

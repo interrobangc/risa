@@ -14,7 +14,13 @@ import { CLAIMS_FILE } from "../fleet/fleet-claims.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { namelessTest } from "./message-facts.ts";
-import { MAX_TEXT, backlogMailbox, mailboxDir, sessionMailbox } from "../messaging/messages.ts";
+import {
+  MAX_TEXT,
+  backlogMailbox,
+  createMessage,
+  mailboxDir,
+  sessionMailbox,
+} from "../messaging/messages.ts";
 import { entries, outboxDir } from "../messaging/outbox.ts";
 import { processOf } from "../shared/processes.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
@@ -88,6 +94,24 @@ const SENT_FIELDS = {
   dropReason: "null",
   note: "null",
   shownAt: "null",
+};
+
+/** What v0.39.0's `messages --json` gave for a message carrying every field. */
+const LISTED_FIELDS = {
+  id: "string",
+  storeId: "string",
+  from: "object",
+  to: "string",
+  text: "string",
+  sentAt: "string",
+  deliveredAt: "null",
+  doneAt: "null",
+  via: "string",
+  console: "object",
+  session: "string",
+  inReplyTo: "string",
+  hubId: "string",
+  verified: "boolean",
 };
 
 describe("the CLI", () => {
@@ -201,6 +225,18 @@ describe("the CLI", () => {
     const rows = JSON.parse(run(sender, ["message", "--sent", "--json"]).stdout);
     const row = rows.find((/** @type {any} */ r) => r.text === "the dough has risen");
     expect(typesOf(row)).toEqual(SENT_FIELDS);
+  });
+
+  it("gives --json with the fields of the last release", () => {
+    const box = join(root, "listed-box");
+    const from = { project: "plain", machine: "mac-b", session: "backlog" };
+    const signed = { id: "c1", to: "backlog", sentAt: "2026-11-30T09:00:00Z", sig: "00" };
+    const rest = { via: "console", console: signed, session: "prd-t1", inReplyTo: "p1" };
+    const message = { from, to: "sender", text: "All fields", storeId: "s1", hubId: "h1", ...rest };
+    createMessage(box, { ...message, verified: true });
+    const r = run(sender, ["messages", "--json"], { RISA_MESSAGES_DIR: box });
+    expect(r.status, r.stderr).toBe(0);
+    expect(JSON.parse(r.stdout).map(typesOf)).toEqual([LISTED_FIELDS]);
   });
 
   it("a send to a peer on this machine is one envelope for it in the outbox, its session the --to", () => {

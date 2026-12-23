@@ -1,6 +1,6 @@
 // A send (send.ts) over facts handed in as values and a stand-in hub: no session's record, backlog or
 // fleet file is made, and the folders the facts name don't exist.
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { verifyEnvelope } from "./envelope.ts";
@@ -21,6 +21,9 @@ const TEXT = "the rye is proofed";
 /** The facts of an address in a project here. @param {Partial<import("./address.ts").AddressFacts>} given */
 const addressed = (given) => factsOf({ address: () => ({ ...NOBODY, ...given }) });
 
+/** What a send itself keeps in the home: its key, its outbox and its hub state. */
+const OWN_FILES = new Set(["machine.key", "machine.key.published", "outbox"]);
+
 describe("a send", () => {
   it("is one signed message to the project and session, on the hub", () => {
     const s = sender();
@@ -35,7 +38,9 @@ describe("a send", () => {
     expect(m.from).toEqual({ project: "bakery", machine: "alpha", session: "coordinator" });
     expect(verifyEnvelope(m, s.key())).toBe(true);
     expect(s.waiting()).toEqual([]);
-    expect(existsSync("/repos/mill")).toBe(false);
+    // No checkout, and in the home none but the send's own files: no records, backlog or fleet file.
+    expect(["/repos", "/repos/mill", "/repos/bakery"].filter((d) => existsSync(d))).toEqual([]);
+    expect(readdirSync(s.dir).filter((f) => !OWN_FILES.has(f))).toEqual([]);
   });
 
   it("waits in the outbox while the hub is down, and is sent by the next drain", () => {
