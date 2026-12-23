@@ -79,3 +79,17 @@ export const queueNow = onCall(offersModule, "queueNow");
 export const hereOf = onCall(offersModule, "hereOf");
 export const verdictsHere = onCall(offersModule, "verdictsHere");
 export const formatQueue = onCall(offersModule, "formatQueue");
+
+const slotReadingModule = (): typeof import("./slot-reading.ts") => require("./slot-reading.ts");
+export const isIdle = onCall(slotReadingModule, "isIdle");
+
+const slotFactsModule = (): typeof import("./slot-facts.ts") => require("./slot-facts.ts");
+export const isMergedSlice = onCall(slotFactsModule, "isMergedSlice");
+
+const slotClaimsModule = (): typeof import("../dispatch/slice-claims.ts") =>
+  require("../dispatch/slice-claims.ts");
+export const sliceQueue = onCall(slotClaimsModule, "sliceQueue");
+
+const slotCommandModule = (): typeof import("../dispatch/slice-budget.ts") =>
+  require("../dispatch/slice-budget.ts");
+export const budgetCommand = onCall(slotCommandModule, "budgetCommand");

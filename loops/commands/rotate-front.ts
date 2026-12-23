@@ -140,7 +140,7 @@ if (isMain(import.meta.url)) {
   else if (cmd === "facts" && rest.length >= 2) void facts(a, b, rest).then(({ text }) => console.log(text));
   else if (cmd === "start" && a) void ahead(a, process.argv.slice(4));
   else if (cmd === "slot" && b)
-    void import("../dispatch/slice-budget.ts").then((m) => m.budgetCommand(process.argv.slice(3)));
+    void import("../scheduling/door.ts").then((m) => m.budgetCommand(process.argv.slice(3)));
   else {
     console.error("usage: rotate-front.ts plan|facts|start|slot … (its head says what each takes)");
     process.exit(2);
