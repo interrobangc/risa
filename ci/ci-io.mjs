@@ -1,6 +1,7 @@
 // ci-io.mjs: part of `ci` (ci.mjs has the map). The exit codes, the
-// shared types (Io, Run, Board, Cache) and the real Io: git and gh, the notice
-// board, the status cache, the backlog's locked write and the terminal. Tests
+// shared types (Io, Run, Board, Cache) and the real Io: git and gh, the status
+// cache, the backlog's locked write and the terminal, with the notice board and the
+// event writer a caller hands in (loops/landing/ci-ports.ts has the real ones). Tests
 // pass their own Io, so nothing else here touches the machine.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -12,8 +13,6 @@ import { loadConfig } from "../loops/config/config.ts";
 import { docBudgetHook } from "../loops/config/hooks.ts";
 import { gh } from "../loops/config/host.ts";
 import { flakeTopicFor } from "./blame.mjs";
-import { createNotice, listNotices, withdrawNotice } from "../loops/asks/notices.ts";
-import { appendEvent, runLogPath } from "../loops/landing/run-log.ts";
 import { TS_HOOK_ARGS } from "../loops/shared/ts-hook-args.ts";
 
 /** The workflow's name. Runs are filtered by it: `gh run list --workflow` 404s until ci.yml is on the default branch. */
@@ -159,19 +158,6 @@ function statusCache() {
 /** The status cache's run list (ci status), dropped: this machine has just asked GitHub for a run. */
 export const forgetRuns = (/** @type {Io} */ io) => io.cache?.().write(RUNS_CACHE, "null");
 
-function noticeBoard() {
-  const dir = process.env.RISA_NOTICES_DIR || join(mainCheckout(), ".loops", ".notices");
-  return {
-    list: () => listNotices(dir),
-    post: (/** @type {string} */ text) => {
-      createNotice(dir, { text, session: "ci", minutes: 24 * 60 });
-    },
-    withdraw: (/** @type {string} */ id) => {
-      withdrawNotice(dir, id);
-    },
-  };
-}
-
 /** The backlog's locked write (`backlog ci-file`). */
 function fileFindings(/** @type {any[]} */ findings, /** @type {boolean} */ push) {
   const cli = join(dirname(fileURLToPath(import.meta.url)), "..", "loops/commands/backlog-front.ts");
@@ -227,20 +213,21 @@ function backlogItems() {
   }
 }
 
-/** One run-log event, in the main checkout's log wherever the run started; a failed write logs one line. */
-function record(/** @type {string} */ kind, /** @type {object} */ fields) {
-  let ok;
-  try {
-    ok = appendEvent(
-      runLogPath(process.env, mainCheckout()),
-      kind,
-      /** @type {Record<string, unknown>} */ (fields),
-    );
-  } catch {
-    ok = false;
-  }
-  if (!ok) console.log(`warning: could not record the ${kind} event in the run log`);
-}
+/**
+ * One event through the writer handed in, for the main checkout wherever the run started; a
+ * failed write logs one line.
+ */
+const recorder =
+  (/** @type {NonNullable<Ports["record"]>} */ write) =>
+  (/** @type {string} */ kind, /** @type {object} */ fields) => {
+    let ok;
+    try {
+      ok = write(mainCheckout(), kind, /** @type {Record<string, unknown>} */ (fields));
+    } catch {
+      ok = false;
+    }
+    if (!ok) console.log(`warning: could not record the ${kind} event in the run log`);
+  };
 
 /** One line from the terminal. */
 async function askTerminal(/** @type {string} */ question) {
@@ -252,19 +239,26 @@ async function askTerminal(/** @type {string} */ question) {
   }
 }
 
-/** @returns {Io} */
-export const realIo = () => ({
+/**
+ * The real Io. PORTS: what the client may not know the inside of, each given the main checkout: the
+ * notice BOARD and the RECORD of an event (whether it was written). One not handed in is absent from
+ * the Io: with no board nothing is posted or swept, with no writer nothing is recorded.
+ * @typedef {{ board?: (main: string) => Board, record?: (main: string, kind: string, fields: Record<string, unknown>) => boolean }} Ports
+ * @param {Ports} [ports]
+ * @returns {Io}
+ */
+export const realIo = ({ board, record } = {}) => ({
   git: (args, input, timeoutMs) => command("git", args, input, timeoutMs),
   gh: (args, timeoutMs) => gh(args, { timeout: timeoutMs }),
   fileFindings,
   flakeTopic,
-  board: noticeBoard,
+  ...(board && { board: () => board(mainCheckout()) }),
   backlogItems,
   cache: statusCache,
   session: () => process.env.RISA_SESSION_NAME ?? "",
   terminal: () => !!process.stdin.isTTY && !!process.stdout.isTTY,
   ask: askTerminal,
-  record,
+  ...(record && { record: recorder(record) }),
   docBudget: (head, trunk) => docBudgetHook(head, { trunk, repo: mainCheckout() }),
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   now: () => Date.now(),

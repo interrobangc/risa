@@ -298,7 +298,9 @@ export async function rotationFacts({
     let code = 5;
     let runs = "";
     try {
-      const { describeRun, isTopicRun, outstandingRuns } = await import("../../ci/outstanding.mjs");
+      const { describeRun, isTopicRun, outstandingRuns } = await (
+        await import("../testing/door.ts")
+      ).ciOutstanding();
       const { gh } = await import("../config/host.ts");
       const all = outstandingRuns({
         git: (a: string[]) => {

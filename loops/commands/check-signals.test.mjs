@@ -2,7 +2,7 @@
 // the report's place, then by its path, as check-run.sh runs it.
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { reportSignals } from "./check-signals.ts";
 
@@ -26,7 +26,10 @@ const as = ({ start, checkout }) => ["--start", start, "--checkout", checkout];
 /** The signals reported for ARGS, by source and key. */
 const reported = async (/** @type {string[]} */ args, env = {}) => {
   /** @type {string[]} */ const keys = [];
-  await reportSignals(args, env, ({ source, key }) => keys.push(`${source} ${key}`));
+  await reportSignals(args, env, ({ source, key }) => {
+    keys.push(`${source} ${key}`);
+    return { outcome: "sent" };
+  });
   return keys;
 };
 
@@ -56,6 +59,15 @@ describe("a check's signals", () => {
     expect(await reported(["--log", log, ...as({ ...MINE, start: OTHER.start })])).toEqual([]);
     expect(await reported(["--log", `${log}.gone`])).toEqual([]);
     expect(await reported([])).toEqual([]);
+  });
+
+  it("says which signal's report was refused, and goes on to the next", async () => {
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    const refuse = ({ key }) => ({ outcome: key.includes("/a.") ? "refused" : "sent" });
+    await reportSignals(["--log", twoRuns(), ...as(MINE)], {}, refuse);
+    const lines = said.mock.calls.flat();
+    said.mockRestore();
+    expect(lines).toEqual(["check-signals: flake:loops/a.test.mjs wasn't reported: refused, logged"]);
   });
 
   it("by its path, exits 0: silent with signals off or no log, one line for a log that can't be read", () => {
