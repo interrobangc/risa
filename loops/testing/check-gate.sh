@@ -40,7 +40,7 @@ source "$loops_lib_dir/queueing/load-gate.sh"
 # load one window opened after another (10 min on 2026-12-17). Held: lease.sh run's
 # RISA_LEASE_HELD, or lease_held, where check-hook.sh keeps it once it drops the variable.
 # A wait that ends at that bound is logged "trend" too, so a failure after it still
-# counts as one under load (sessions/slice-failures.ts).
+# counts as one under load.
 check_gate() {
   local lane=${RISA_CHECK_GATE:-} list=${RISA_CHECK_GATE_LIST:-} start=${RISA_CHECK_GATE_START:-}
   local expect=${RISA_LOAD_CHECK_EXPECT:-} short=${RISA_LOAD_CHECK_SHORT:-} s0 l0 state l thr _c line
@@ -83,7 +83,7 @@ check_gate() {
 # lane (light: load-gate.ts's light limit), its test-file list and expected seconds, and
 # load_gate asking check-gate.ts, which says from them whether the check is small.
 check_gate_lane() {
-  local lane=$1 list=$2 expect=$3 short=$4 load_gate_module="$loops_lib_dir/checks/check-gate.ts"
+  local lane=$1 list=$2 expect=$3 short=$4 load_gate_module="$loops_lib_dir/testing/check-gate.ts"
   shift 4
   if [[ $lane == light ]]; then
     RISA_LOAD_LANE=light RISA_LOAD_CHECK_LIST=$list RISA_LOAD_CHECK_EXPECT=$expect RISA_LOAD_CHECK_SHORT=$short "$@"

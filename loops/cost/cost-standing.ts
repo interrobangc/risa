@@ -46,9 +46,9 @@
 //   "running"); nothing runs it at a session's start.
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { folderTopic, hubConfigured, rowsOf } from "./cost.ts";
+import { folderTopic, rowsOf } from "./cost.ts";
 import { accountsProgram } from "../providers/door.ts";
-import { putCostRows } from "./hub-cost.ts";
+import { hubConfigured, putCostRows } from "../usage/door.ts";
 import { hubEnv } from "../store/live-backend.ts";
 import { appendEvent, runLogPath } from "../landing/run-log.ts";
 

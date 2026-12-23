@@ -4,7 +4,7 @@
 //
 // 1. A cross-repo topic's sides (landing/cross.ts, RISA-820): each `Repo` of its plan, found on
 //    this machine, with its marker; an unmerged one refuses without --force.
-// 2. The cost hub (--cost: cost/cost.ts checkHub), which takes the ledger before the worktree
+// 2. The cost hub (--cost: usage/ledger.ts checkHub), which takes the ledger before the worktree
 //    goes: down or too old refuses. No hub configured: a line, and rm records nothing.
 // 3. The registry step (--registry on a prd/ worktree): whether the topic is marked done, its
 //    tail, the close-out sweep of its in-progress items, --replan's tail, a held topic's way out
@@ -145,7 +145,7 @@ async function sidesOf(a: Asked, topic: string, plan: string): Promise<string[]>
 
 /** Whether the cost hub takes the ledger (the header's 2): `ok`, or `none` with none configured. */
 async function costHub(project: string): Promise<"ok" | "none"> {
-  const { checkHub, hubConfigured, hubDownLine, hubFault } = await import("../cost/cost.ts");
+  const { checkHub, hubConfigured, hubDownLine, hubFault } = await import("../usage/door.ts");
   if (!hubConfigured()) return "none";
   // The held hub reads process.env alone: the machine config's hub.url comes by hubEnv (RISA-4662).
   const { hubEnv } = await import("../store/live-backend.ts");

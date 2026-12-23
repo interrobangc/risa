@@ -33,7 +33,7 @@
 //   (`new URL("./words.md", import.meta.url)`: the texts code fills); one that takes
 //   config/host.ts takes the loops/*-settings.json files it reads too, and one that takes
 //   config/settings.ts or config/names.ts each area's settings.json or names.json, and one that takes
-//   checks/lease-kinds.ts or lease.sh the lease-kinds.json it names; and one that takes
+//   testing/lease-kinds.ts or lease.sh the lease-kinds.json it names; and one that takes
 //   lease.sh the module of the commands named in that file, which lease.sh's Node runs.
 // - copyLoops(repo, opts): copies them into REPO/loops/ (each folder made if missing), and the
 //   ci/ modules the same imports reach into REPO/ci/ (RISA-2873), and the backlog/ ones into
@@ -184,9 +184,9 @@ function settingsFiles(/** @type {string} */ loops) {
   return readdirSync(loops).filter((f) => f.endsWith("-settings.json"));
 }
 /** The kinds of lease, a data file: this module and lease.sh name it by its path alone. */
-const KINDS = "checks/lease-kinds.ts";
-const KINDS_DATA = "checks/lease-kinds.json";
-const KINDS_COMMANDS = "checks/lease-results.ts";
+const KINDS = "testing/lease-kinds.ts";
+const KINDS_DATA = "testing/lease-kinds.json";
+const KINDS_COMMANDS = "testing/lease-results.ts";
 
 /** A loops/ path a shell line names after a `$var/`, `${var}/` or `$(dirname …)/` prefix. */
 const SHELL_PATH = /\$(?:\{?\w+\}?|\(dirname "\$(?:0|\{BASH_SOURCE\[0\]\})"\))\/([\w./-]+\.(?:mjs|ts|sh))\b/g;

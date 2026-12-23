@@ -641,7 +641,7 @@ describe("check-run.sh load reading", () => {
 // A command meeting the load gate as check-hook.sh does after its static step (check-gate.sh's
 // check_gate, the lane check-run.sh hands it), then running CMD.
 const gated = (cmd) =>
-  `source "${join(HERE, "shared/lib.sh")}"; source "${join(HERE, "checks/check-gate.sh")}"; check_gate; ${cmd}`;
+  `source "${join(HERE, "shared/lib.sh")}"; source "${join(HERE, "testing/check-gate.sh")}"; check_gate; ${cmd}`;
 
 describe("check-run.sh and the load gate", () => {
   // The same run, in the background, so a test can change the load meanwhile:

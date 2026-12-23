@@ -705,7 +705,7 @@ export const KNOWN_EXCEPTIONS: Record<"run-group" | "fixture-copy" | "fixed-time
     "loops/cost/cost-items-churn.test.mjs",
     "loops/cost/cost-unpriced.test.mjs",
     "loops/cost/cost.test.mjs",
-    "loops/cost/hub-cost.test.mjs",
+    "loops/usage/hub-cost.test.mjs",
     "loops/shared/disk.test.mjs",
     "loops/dispatch/dispatch-backlog-outage.test.mjs",
     "loops/dispatch/dispatch-hold.test.mjs",
