@@ -28,6 +28,7 @@
 //   slices: { [n]: { handoff: { final, head, at }, tip, clean, check: { head, pass },
 //     review: { head, verdict: "pass" | "send-back", at }, files: [...],
 //     session: { live, started, rotating }, watch: { action, since }, limitMark } }.
+import { writeRows } from "../planning/door.ts";
 import {
   CODEX_WAITS,
   ROTATING_GRACE_MS,
@@ -1081,44 +1082,10 @@ export function statusWord(wave: Wave, s: any) {
  * other row and paragraph untouched.
  */
 export function writeStatusRows(planText: string, wave: Wave): string {
-  const lines = planText.split("\n");
-  const start = lines.findIndex((l) => /^##\s+Status\s*$/.test(l));
-  if (start < 0) return planText;
-  let end = lines.findIndex((l, i) => i > start && /^##\s/.test(l));
-  if (end < 0) end = lines.length;
-  const cells = (l: string) =>
-    l
-      .replace(/^\s*\|/, "")
-      .replace(/\|\s*$/, "")
-      .split("|");
-  let cols = null;
-  for (let i = start + 1; i < end; i++) {
-    const l = lines[i];
-    if (!/^\s*\|/.test(l)) {
-      cols = null;
-      continue;
-    }
-    const cs = cells(l);
-    if (!cols) {
-      const names = cs.map((c) => c.trim().toLowerCase());
-      if (names[0] !== "slice") continue;
-      cols = {
-        state: names.findIndex((c) => c === "state"),
-        merge: names.findIndex((c) => c.startsWith("merge")),
-      };
-      continue;
-    }
-    const n = Number(cs[0].trim());
-    const s = wave.slices.find((x: any) => x.n === n);
-    if (!s || !Number.isInteger(n)) continue;
-    const put = (k: number, text: string) => {
-      if (k < 0) return;
-      const width = cs[k].length - 2;
-      cs[k] = ` ${text.padEnd(Math.max(width, 0))} `;
-    };
-    put(cols.state, statusWord(wave, s));
-    put(cols.merge, s.mergeSha ? `\`${String(s.mergeSha).slice(0, 7)}\`` : "—");
-    lines[i] = `|${cs.join("|")}|`;
-  }
-  return lines.join("\n");
+  const rows = wave.slices.map((s: any) => ({
+    n: s.n as number,
+    state: statusWord(wave, s),
+    merge: s.mergeSha ? `\`${String(s.mergeSha).slice(0, 7)}\`` : "—",
+  }));
+  return writeRows(planText, rows);
 }

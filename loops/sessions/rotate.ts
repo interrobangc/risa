@@ -1,7 +1,7 @@
 // What rotation and `rm` decide from a plan and the registry. Pure;
 // rotate-into.sh and commands/rm.sh hand it the facts.
 //
-//   - slicesLeft and doneFlags: landing/landed.ts's, re-exported.
+//   - doneFlags: landing/landed.ts's, re-exported.
 //   - clearsHot(rows, topic): whether removing TOPIC's worktree clears its row's
 //     hot files: a standing topic (a fixes topic's wave sets them) that has some.
 //   - contextHold({ planText, slices, record, hard }): the slices a mid-wave
@@ -82,11 +82,10 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { branchKinds } from "../config/config.ts";
 import { contextDirOf, limitsFor, sizeRecord } from "./context.ts";
-import { runThrough } from "./open-session.ts";
 import { BRIEF_MAX_BYTES, briefProblem } from "./rotate-facts.ts";
 export { handoffOutcome, refusalFile, waitHandoff } from "./rotate-facts.ts";
 import { defaultDir } from "./sessions.ts";
-import { sliceStates } from "../landing/landed.ts";
+import { runsThrough, statusRows } from "../planning/door.ts";
 import { DEFAULT_CAPS, SHARE_WHY, URGENT_TOPIC, pick, worktreeKind } from "../dispatch/dispatch-pick.ts";
 import { urgentWaiting } from "../dispatch/urgent-hotfix.ts";
 import { goText, spendGo } from "../dispatch/wave-min.ts";
@@ -96,7 +95,7 @@ import type { SessionRecord } from "./sessions.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
 // The plan and registry reads commands/rm.sh and landing/land.sh share live in landing/landed.ts (B-431).
-export { doneFlags, sliceStates, slicesLeft } from "../landing/landed.ts";
+export { doneFlags } from "../landing/landed.ts";
 
 // The brief's check lives in rotate-facts.ts, rotate-into.sh's one node start (RISA-3719).
 export { BRIEF_MAX_BYTES, briefProblem };
@@ -130,7 +129,7 @@ export function contextHold({
   hard?: number;
 }): string[] {
   if (record && (record.hardOverAt || (typeof record.size === "number" && record.size > hard))) return [];
-  const states = new Map((sliceStates(planText) ?? []).map((r) => [r.slice, r.state]));
+  const states = new Map((statusRows(planText) ?? []).map((r) => [String(r.n), r.state]));
   return slices
     .filter((s) => typeof s === "string" || !s.headless)
     .map((s) => (typeof s === "string" ? s : s.slice))
@@ -139,7 +138,7 @@ export function contextHold({
 
 /** The slices whose _Status_ row reads `held` (RISA-1711). */
 export const heldSlices = (planText: string) =>
-  (sliceStates(planText) ?? []).filter((r) => /^held\b/i.test(r.state)).map((r) => r.slice);
+  (statusRows(planText) ?? []).filter((r) => /^held\b/i.test(r.state)).map((r) => String(r.n));
 
 /**
  * Why a standing topic's hand-over closes it rather than opening a fresh session, or null to rotate.
@@ -357,7 +356,7 @@ if (isMain(import.meta.url)) {
   };
   switch (cmd) {
     case "run-through":
-      process.exit(runThrough(read(arg ?? "")) ? 0 : 1);
+      process.exit(runsThrough(read(arg ?? "")) ? 0 : 1);
       break;
     case "held":
       for (const n of heldSlices(read(arg ?? ""))) console.log(n);

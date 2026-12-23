@@ -96,7 +96,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { isMarkdownDoc, pinMoveFiles, readPackages, scriptsOnlyFiles } from "./package-diff.ts";
 import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, branchKinds, liveHot, loadConfig } from "./config/config.ts";
-import { landingsOf, slicesLeft } from "./landing/landed.ts";
+import { landingsOf } from "./landing/landed.ts";
 import { TierDataError, browserNotRunLines, tierData } from "../ci/tier-data.mjs";
 import {
   FILE_EXT,
@@ -106,9 +106,11 @@ import {
   opusReason,
   parseFieldsLine,
   planKind,
+  planText,
   sliceFields,
   sliceRows,
   sliceSections,
+  slicesLeft,
 } from "./planning/door.ts";
 import type { UnitKind } from "./planning/door.ts";
 import { isMain } from "./shared/is-main.mjs";
@@ -1935,9 +1937,7 @@ async function capped(
   const topic = kinds.nameOf(branch, "prd");
   if (!waveTier || standing || !topic) return wave;
   const git = (...a: string[]) => spawnSync("git", ["-C", repo, ...a], { encoding: "utf8" });
-  // The topic's plan at HEAD, or the store's copy for a store topic (the plan's home):
-  // imported here, so a checkout carrying loops/ alone still runs every other mode.
-  const { planText } = await import("./planning/door.ts");
+  // The topic's plan at HEAD, or the store's copy for a store topic (the plan's home).
   const shown = planText(loadConfig().config, repo, topic, "plan", { ref: head });
   const left = shown === null ? null : slicesLeft(shown);
   const last = !left || !left.length;

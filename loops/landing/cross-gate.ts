@@ -44,8 +44,8 @@ import { gitMissingPath, isMain } from "../shared/is-main.mjs";
 import { ConfigError, branchKinds, loadConfig } from "../config/config.ts";
 import { configFor } from "../config/machine.ts";
 import { CrossError, markerFor, projectNamed, sideNames, sideRepos, sliceRepos } from "./cross.ts";
-import { lastLanding, sliceStates, slicesAfter } from "./landed.ts";
-import { planText as planOf } from "../planning/door.ts";
+import { lastLanding, slicesAfter } from "./landed.ts";
+import { planText as planOf, statusRows } from "../planning/door.ts";
 
 /** git in REPO: its trimmed output, or null when it fails (said on stderr, past exit 1 and a missing path). */
 const git = (repo: string, args: string[]): string | null => {
@@ -98,11 +98,11 @@ function waitingSlices({
   /** Whether slice N has a branch in the side. */
   started: (n: number) => boolean;
 }): number[] | null {
-  const rows = sliceStates(planText) ?? [];
+  const rows = statusRows(planText) ?? [];
   const slices = sliceRepos(planText);
   const waiting = slices.filter((s) => s.repo === name).map((s) => s.n);
   const unstarted = (n: number) => {
-    const states = rows.filter((r) => Number(r.slice) === n).map((r) => r.state);
+    const states = rows.filter((r) => r.n === n).map((r) => r.state);
     return states.length > 0 && states.every((s) => NOT_STARTED.test(s)) && !started(n);
   };
   if (!waiting.every(unstarted)) return null;

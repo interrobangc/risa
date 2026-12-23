@@ -50,6 +50,8 @@ const GETS: string[] = [...FIELDS, "check", "model", "repo", "build"];
 /** A Repo value: a project config's `name`, a lowercase slug. */
 export const REPO_NAME = /^[a-z0-9][a-z0-9-]*$/;
 const KNOWN = [...FIELDS, ...OPTIONAL_FIELDS];
+/** The heading of a plan's _Status_ (status.ts reads what is under it). */
+export const STATUS_HEADING = /^##\s+Status\s*$/;
 /** What a plan is cut into: slices, or a builder topic's parts (a plan holds one kind). */
 export type UnitKind = "slice" | "part";
 const HEADINGS: Record<UnitKind, RegExp> = {
@@ -314,7 +316,7 @@ export function lineAnchors(text: string) {
 
 /** The kind the first Slice or Part table of a plan's _Status_ is headed, or null with none. */
 function statusKind(lines: string[], heads: ReturnType<typeof headingsOf>): UnitKind | null {
-  const from = lines.findIndex((l, i) => heads[i] && /^## Status\s*$/.test(l));
+  const from = lines.findIndex((l, i) => heads[i] && STATUS_HEADING.test(l));
   if (from < 0) return null;
   for (let i = from + 1; i < lines.length && !(heads[i] && heads[i]!.level <= 2); i++) {
     const head = /^\s*\|\s*(slice|part)\s*\|/i.exec(lines[i]!);
