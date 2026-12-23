@@ -37,7 +37,7 @@ import { loadMachineConfig } from "../config/machine.ts";
 import { describe } from "../roles/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import "../config/config-or-exit.ts";
-import { planAnswer } from "../planning/door.ts";
+import { planAnswer, planFile } from "../planning/door.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** This release's own bin folder and command: a wake runs the same code as the tick. */
@@ -161,12 +161,11 @@ export const steps = {
 
 // ---- the hand-back's job ------------------------------------------------------------------
 
-/** The topic's plan file in its worktree (the project config's paths.plans). */
-function planFile(topic: string, deps: any) {
+/** The topic's plan file in its worktree, by the worktree's own config. */
+function planIn(topic: string, deps: any) {
   const dir = deps.topicDir(topic);
   const { config } = loadConfig({ path: configPath(deps.env, dir), env: deps.env });
-  const plans = config.paths?.plans ?? "plans";
-  return join(dir, plans, `${topic}-plan.md`);
+  return join(dir, planFile(config, topic, "plan"));
 }
 
 const idsOf = (wave: any) => wave.slices.map((s: any) => s.id).filter(Boolean);
@@ -195,7 +194,7 @@ export const jobSteps = {
     {
       name: "status",
       run({ wave, topic, deps }: { wave: any; topic: string; deps: any }) {
-        const file = planFile(topic, deps);
+        const file = planIn(topic, deps);
         if (!existsSync(file)) return { said: `no plan at ${file}: Status not written` };
         const text = readFileSync(file, "utf8");
         const next = writeStatusRows(text, { ...wave, state: "back" });
@@ -207,7 +206,7 @@ export const jobSteps = {
       name: "save",
       run({ wave, topic, deps }: { wave: any; topic: string; deps: any }) {
         const dir = deps.topicDir(topic);
-        const file = planFile(topic, deps);
+        const file = planIn(topic, deps);
         if (!existsSync(file)) return { said: "nothing to save" };
         const ids = idsOf(wave);
         const message = `docs(${topic}): wave ${wave.wave} handed back${ids.length ? ` (${ids.join(", ")})` : ""}`;

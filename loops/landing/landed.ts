@@ -19,9 +19,7 @@
 //     isMarkdownDoc, RISA-3559): the topic isn't finished).
 //   - landedTopics(repo, topics, trunk): for the dispatcher's guard, the topics
 //     whose last landing is in the trunk, with nothing but docs past it and no
-//     slice left in the branch's plan (with inbox.planning, the plan's home's: `backlog
-//     plans show <topic> plan --ref <branch>`, the store's copy for a store topic, run
-//     as a child so nothing here imports backlog/): { [topic]: { sha } }. A plan with no
+//     slice left in the branch's plan (with inbox.planning, the plan's home's): { [topic]: { sha } }. A plan with no
 //     slice table left (RISA-1197: a close-out that rewrote _Status_ and dropped
 //     it, or removed the plan) counts as finished once a landing brought code:
 //     a landing of the plan alone doesn't. A branch with no commits of its own (the
@@ -61,8 +59,6 @@
 //     BLOCKED then too, and less TRIAGED when given (rm's work-left, finish and the guard pass
 //     it): a topic left with only blocked or triaged items frees its lane, never
 //     marked done (itemsLeft still lists them). Inbox and open items stay left.
-//   - planAt(repo, branch, topic, planning): the topic's plan at BRANCH, as
-//     landedTopics reads it ("" when missing).
 //   - localBranches(repo): every local branch and its sha, one `git for-each-ref`
 //     (RISA-3585): landedTopics and finish's landedWithCode read a topic's branch
 //     there, never a `rev-parse` per topic; once a dispatcher tick (withTickMemo,
@@ -93,15 +89,17 @@ import { join } from "node:path";
 import { isMarkdownDoc } from "../package-diff.ts";
 import { gitMissingPath, isMain } from "../shared/is-main.mjs";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
-import { branchKinds, loadConfig, planningStore } from "../config/config.ts";
+import { branchKinds, loadConfig } from "../config/config.ts";
 import { mergedSlices, revertedSlices } from "../asks/skeptics.ts";
-import { sliceSections, slicesLeft, statusRows } from "../planning/door.ts";
+import { planFile, planText, sliceSections, slicesLeft, statusRows } from "../planning/door.ts";
 import { tickForget, tickRead, withTickMemo } from "../shared/tick-memo.ts";
 
 export { withTickMemo };
 
 const require = createRequire(import.meta.url);
 const BACKLOG = join(import.meta.dirname, "../commands/backlog-front.ts");
+
+type Config = Record<string, any>;
 
 /** A topic's backlog item, as `backlog list --json` gives it. */
 export type Item = { id: string; status: string };
@@ -232,6 +230,19 @@ export function lastLanding(
 
 export type TailKind = "merged" | "unlanded" | "empty" | "plan" | "docs" | "code";
 
+/** The project's config; empty, so the defaults, with none, or with one that doesn't load, which is said. */
+const configOrNone = (): Config => {
+  try {
+    return loadConfig().config;
+  } catch (e) {
+    if ((e as { code?: string }).code !== "ENOENT")
+      console.error(
+        `landed: the config doesn't load, so plans are taken to be in plans/: ${(e as Error).message}`,
+      );
+    return {};
+  }
+};
+
 /** The kind of the branch past its last landing (the header's tailOf). */
 export function tailOf(
   repo: string,
@@ -246,9 +257,10 @@ export function tailOf(
   if (!landing) return { kind: "unlanded", landing, commits, files: [] };
   // Three dots: the branch's own changes since it and the trunk last met (a sync after the landing included).
   const files = lines(tryGit(repo, ["diff", "--name-only", "--no-renames", `${trunk}...${branch}`, "--"]));
+  const plan = files.length ? planFile(configOrNone(), topic, "plan") : "";
   const kind: TailKind = !files.length
     ? "empty"
-    : files.every((f) => f === `plans/${topic}-plan.md`)
+    : files.every((f) => f === plan)
       ? "plan"
       : files.every(isMarkdownDoc)
         ? "docs"
@@ -390,27 +402,12 @@ export function slicesAfter(repo: string, branch: string, trunk: string, planTex
     .filter((n) => listed.has(n) && !now.has(n));
 }
 
-/**
- * The topic's plan at BRANCH: with PLANNING, `backlog plans show` (the store's copy for a
- * store topic, else the branch's), else the branch's own copy; "" when missing.
- */
-export function planAt(repo: string, branch: string, topic: string, planning: boolean): string {
-  if (!planning) return tryGit(repo, ["show", `${branch}:plans/${topic}-plan.md`]) ?? "";
+/** TOPIC's plan at BRANCH by CONFIG; "" when missing, or when it can't be read (said). */
+function planOn(config: Config, repo: string, branch: string, topic: string): string {
   try {
-    return execFileSync(
-      process.execPath,
-      [...TS_HOOK_ARGS, BACKLOG, "plans", "show", topic, "plan", "--ref", branch],
-      {
-        cwd: repo,
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-        maxBuffer: 64 * 1024 * 1024,
-      },
-    );
+    return planText(config, repo, topic, "plan", { ref: branch }) ?? "";
   } catch (e) {
-    const { status, message } = e as Error & { status?: number };
-    // `plans show` exits 1 for a missing plan.
-    if (status !== 1) console.error(`landed: couldn't read the plan of ${topic}: ${message}`);
+    console.error(`landed: couldn't read the plan of ${topic}: ${(e as Error).message}`);
     return "";
   }
 }
@@ -449,7 +446,7 @@ export function landedTopics(
   try {
     const kinds = branchKinds();
     const tr = trunk ?? kinds.trunk;
-    const planning = planningStore(loadConfig().config) !== null;
+    const { config } = loadConfig();
     const heads = localBranches(repo);
     let t: TrunkFacts | null = null;
     for (const topic of topics) {
@@ -459,12 +456,12 @@ export function landedTopics(
       const tail = tailOf(repo, branch, tr, topic, t);
       if (!tail.landing && tail.kind === "merged") {
         if (!trunkNames(t, topic) || !mayFinish(topic)) continue;
-        const sha = restartedLanding(repo, tr, topic, planAt(repo, branch, topic, planning), t);
+        const sha = restartedLanding(repo, tr, topic, planOn(config, repo, branch, topic), t);
         if (sha && noItemLeft(topic)) out[topic] = { sha };
         continue;
       }
       if (!tail.landing || tail.kind === "unlanded" || tail.kind === "code") continue;
-      const left = planLeft(repo, branch, tr, planAt(repo, branch, topic, planning), t);
+      const left = planLeft(repo, branch, tr, planOn(config, repo, branch, topic), t);
       if (left && !left.length) out[topic] = { sha: tail.landing };
     }
   } catch {

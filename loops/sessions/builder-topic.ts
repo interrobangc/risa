@@ -7,11 +7,10 @@
 //
 // CLI: node builder-topic.ts <topic> <main checkout>   prints `true` or `false`
 import { isMain } from "../shared/is-main.mjs";
-import { branchKinds, loadConfig, planningStore } from "../config/config.ts";
+import { branchKinds, loadConfig } from "../config/config.ts";
 import "../config/config-or-exit.ts";
 import { readBacklog } from "../../backlog/door.ts";
-import { planAt } from "../landing/landed.ts";
-import { planKind } from "../planning/door.ts";
+import { planKind, planText } from "../planning/door.ts";
 
 /** TOPIC's row flags from MAIN's live registry, [] with no such row or no registry. Throws when it can't be read. */
 export function rowFlags(topic: string, main: string, env: NodeJS.ProcessEnv): string[] {
@@ -35,7 +34,14 @@ export function topicFlags(
   } catch (e) {
     const { config } = loadConfig({ env });
     const branch = branchKinds(config).branch("prd", topic);
-    const plan = planAt(main, branch, topic, planningStore(config) !== null);
+    let plan = "";
+    try {
+      plan = planText(config, main, topic, "plan", { ref: branch, env }) ?? "";
+    } catch (e) {
+      console.error(
+        `builder-topic: ${topic}'s plan can't be read: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
     const builder = planKind(plan) === "part";
     const why = e instanceof Error ? e.message : String(e);
     console.error(

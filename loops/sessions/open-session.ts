@@ -115,7 +115,7 @@ import "../config/config-or-exit.ts";
 import { countsAs, describe, topicOfName } from "../roles/door.ts";
 import { readBacklog } from "../../backlog/door.ts";
 import { pendingPid, readRecord, recordLive } from "./sessions.ts";
-import { runsThrough } from "../planning/door.ts";
+import { planFileIn, runsThrough } from "../planning/door.ts";
 import type { SessionRecord } from "./sessions.ts";
 import type { Machine } from "../config/machine.ts";
 import { branchKinds, configIn, loadConfig, toolCmd } from "../config/config.ts";
@@ -131,8 +131,6 @@ import { DEFAULT_PROGRAM } from "../config/names.ts";
 /** The environment a session of KIND in MAIN's repo runs with (its account's folder). */
 const envOf = (kind: string, main: string | null) =>
   accountEnv(process.env, accountChoice({ main, pin: countsAs(kind).project })?.dir);
-
-// Whether a plan's _Status_ records run-through: rotate-facts.ts's, light for rotate-into.sh (RISA-3719).
 
 /** A word safe in a shell line as is, else single-quoted. */
 const sh = (s: string) => (/^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
@@ -668,7 +666,7 @@ export function chooseFor(
   );
   const kind = branch.split("/")[0];
   const topic = branch.replace(/^(prd|plan|hotfix)\//, "");
-  const plan = join(dir, "plans", `${topic}-plan.md`);
+  const plan = planFileIn(dir, topic, "plan");
   // The claim before the record: a wrapper writes its record before it drops its claim, so a
   // start that is past its claim by now is on record when it's read below.
   if (["prd", "plan", "hotfix"].includes(kind)) refusePending(`${kind}-${topic}`, sessions);

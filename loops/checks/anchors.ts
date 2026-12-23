@@ -110,6 +110,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join, posix } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import {
+  planFile,
   FILE_EXT,
   landedParts,
   lineAnchors,
@@ -733,8 +734,8 @@ function main(argv: string[]) {
     opts.repo ||
     spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).stdout.trim() ||
     process.cwd();
-  const planFile = join(repo, opts.plans, `${topic}-plan.md`);
-  if (!existsSync(planFile)) return die(`anchors: no ${opts.plans}/${topic}-plan.md in ${repo}`, 2);
+  const plan = planFile({ paths: { plans: opts.plans } }, topic, "plan");
+  if (!existsSync(join(repo, plan))) return die(`anchors: no ${plan} in ${repo}`, 2);
   let run;
   try {
     run = anchorsRun({ topic, repo, ref: opts.base, plans: opts.plans });
@@ -770,13 +771,13 @@ export function anchorsRun({
   ref?: string;
   plans: string;
 }) {
-  const planFile = join(repo, plans, `${topic}-plan.md`);
-  const historyFile = join(repo, plans, `${topic}-history.md`);
+  const pathOf = (kind: "plan" | "history") => join(repo, planFile({ paths: { plans } }, topic, kind));
+  const historyFile = pathOf("history");
   let ref = wanted;
   if (!ref) ref = refExists(repo, "dev") ? "dev" : "origin/dev";
   else if (!refExists(repo, ref) && refExists(repo, `origin/${ref}`)) ref = `origin/${ref}`;
   if (!refExists(repo, ref)) throw new AnchorsRefError(`anchors: no ${ref} in ${repo}`);
-  const planText = readFileSync(planFile, "utf8");
+  const planText = readFileSync(pathOf("plan"), "utf8");
   const historyText = existsSync(historyFile) ? readFileSync(historyFile, "utf8") : "";
   const subjects = gitSubjects(repo, ref);
   const base = gitBase(repo, ref, { exclude: inRepo(plans) });

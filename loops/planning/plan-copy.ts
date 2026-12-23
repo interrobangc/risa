@@ -42,7 +42,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileS
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { planningStore } from "../config/config.ts";
-import { PLAN_KINDS, planHome, planPath, planText, writePlans } from "./plan-home.ts";
+import { PLAN_KINDS, planFile, planHome, planPath, planText, writePlans } from "./plan-home.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import type { PlanKind } from "./plan-home.ts";
 
@@ -124,7 +124,7 @@ const dropAdvice = (topic: string, dropped: string[]): string =>
 
 /** The worktree's copy of the KIND file. */
 export const localPath = (config: Config, dir: string, topic: string, kind: PlanKind): string =>
-  join(dir, config.paths.plans, fileName(topic, kind));
+  join(dir, planFile(config, topic, kind));
 const readLocal = (path: string): string | null => (existsSync(path) ? readFileSync(path, "utf8") : null);
 const basePath = (dir: string, topic: string): string =>
   resolve(dir, git(dir, ["rev-parse", "--git-path", `risa-plans/${topic}.base`]));
@@ -156,9 +156,7 @@ function writeBase(dir: string, topic: string, base: Base): void {
 export function exclude(config: Config, dir: string, topic: string): void {
   const path = join(resolve(dir, git(dir, ["rev-parse", "--git-common-dir"])), "info", "exclude");
   const have = new Set((readLocal(path) ?? "").split("\n"));
-  const lines = PLAN_KINDS.map((kind) => `/${config.paths.plans}/${fileName(topic, kind)}`).filter(
-    (l) => !have.has(l),
-  );
+  const lines = PLAN_KINDS.map((kind) => `/${planFile(config, topic, kind)}`).filter((l) => !have.has(l));
   if (!lines.length) return;
   mkdirSync(dirname(path), { recursive: true });
   const text = readLocal(path) ?? "";
@@ -346,7 +344,7 @@ export function reformat(config: Config, dir: string, topic: string, kind: PlanK
 const holds = (config: Config, dir: string, ref: string, topic: string): boolean =>
   (["prd", "plan"] as const).some((kind) => {
     try {
-      git(dir, ["cat-file", "-e", `${ref}:${config.paths.plans}/${fileName(topic, kind)}`]);
+      git(dir, ["cat-file", "-e", `${ref}:${planFile(config, topic, kind)}`]);
       return true;
     } catch {
       return false;

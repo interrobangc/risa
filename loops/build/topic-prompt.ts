@@ -17,7 +17,7 @@ import { readRules } from "../asks/skeptics.ts";
 import { backlogIds, configPath, loadConfig, planningStore } from "../config/config.ts";
 import { sh } from "../dispatch/base.ts";
 import { hasMarker } from "../dispatch/lander-store.ts";
-import { copyStatus, planAnswer } from "../planning/door.ts";
+import { copyStatus, planAnswer, planFile } from "../planning/door.ts";
 import { describe, prompt } from "../roles/door.ts";
 import type { Prompt, PromptFacts } from "../roles/door.ts";
 import { topicFlags } from "../sessions/builder-topic.ts";
@@ -41,7 +41,7 @@ export function checkoutHere(main: string): string {
 
 /** TOPIC's PRD in the checkout HERE, or null: a fix topic has none, and its plan is the whole spec. */
 export function prdAt({ project }: Gathering, here: string, topic: string): string | null {
-  const file = join(here, project.config.paths.plans, `${topic}-prd.md`);
+  const file = join(here, planFile(project.config, topic, "prd"));
   return existsSync(file) ? readFileSync(file, "utf8") : null;
 }
 
