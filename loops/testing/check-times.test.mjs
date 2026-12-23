@@ -11,7 +11,7 @@ import {
   signalRun,
   summarize,
 } from "./check-times.ts";
-import { removeTemp, runShort, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
+import { removeTemp, runShort, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const line = (start, branch, mode, secs, exit, run = "", all = "") =>
   [start, "wt", branch, mode, "why", secs, "10.0", "12.0", exit, run, all].join("\t");
@@ -125,6 +125,16 @@ describe("check log summary", () => {
       { load5: null, load1: 9.5, risingPolls: 0 },
     ]);
     expect(runs[0]).toMatchObject({ loadWaited: 45, loadGate: "trend", verdict: "ok" });
+  });
+
+  it("says whether a line can name flaky files: one of fifteen fields or more", () => {
+    const fields = [...line("2026-11-24T10:00:00Z", "prd/x", "slice", 300, 0).split("\t"), "0", "", ""];
+    const text = [fields, [...fields, ""], [...fields, "a.test.ts"]].map((f) => f.join("\t")).join("\n");
+    expect(parseLog(text).runs.map((r) => [r.recordsFlakes, r.flakyFiles])).toEqual([
+      [false, []],
+      [true, []],
+      [true, ["a.test.ts"]],
+    ]);
   });
 
   it("counts failures by step and the most-failed files", () => {
@@ -318,8 +328,8 @@ describe("check signals", () => {
   });
 });
 
-// The two cases that start scripts, side by side (RISA-3869).
-describe.concurrent("the scripts", () => {
+// It starts a script, in a process group of its own (RISA-3869).
+describe("the script", () => {
   /**
    * CMD with ARGS in a process group of its own, killed at its end or the case's.
    * @param {{ onTestFinished: (fn: () => void) => void }} context
@@ -346,35 +356,6 @@ describe.concurrent("the scripts", () => {
     return dir;
   };
 
-  it("signals says nothing for an identity matching no line, and exits 0", async (context) => {
-    // A budget stop: a signal, were it the run asked for.
-    const run = [
-      "2026-11-25T10:00:00Z",
-      "garden-2",
-      "slice/garden/2",
-      "quick",
-      "why",
-      100,
-      "1.0",
-      "1.0",
-      124,
-    ];
-    const log = run.concat(["", "", "0", "", "", "", "budget", "", ""]).join("\t");
-    expect(
-      signalRun(parseLog(log).runs, { start: "2026-11-25T10:00:00Z", checkout: "garden-2" }),
-    ).not.toBeNull();
-    const file = join(tempFor(context), "check-times.log");
-    writeFileSync(file, `${log}\n`);
-    const signals = fileURLToPath(new URL("./check-times.ts", import.meta.url));
-    const r = await script(
-      context,
-      process.execPath,
-      [signals, "signals", "--log", file, "--start", "2026-11-25T09:00:00Z", "--checkout", "garden-2"],
-      { env: { ...process.env, RISA_SIGNAL: "off" } },
-    );
-    expect(r).toEqual({ status: 0, output: "" });
-  });
-
   it("a failed full check's record lists the files its Vitest runs name as failing, and the load at start and end (RISA-2173)", async (context) => {
     const dir = tempFor(context);
     expect(runShort("git", ["init", "-q", "-b", "prd/alpha", dir]).status).toBe(0);
@@ -388,7 +369,7 @@ describe.concurrent("the scripts", () => {
       " FAIL  |unit| loops/a.test.mjs > waits\nError: Test timed out in 5000ms.\n\n Test Files  1 failed | 9 passed (10)\n" +
         " FAIL  |tooling| loops/b.test.mjs > adds\nAssertionError: expected 1 to be 2\n\n Test Files  1 failed | 4 passed (5)\n",
     );
-    const checkRun = fileURLToPath(new URL("./check-run.sh", import.meta.url));
+    const checkRun = fileURLToPath(new URL("../check-run.sh", import.meta.url));
     const r = await script(
       context,
       "bash",

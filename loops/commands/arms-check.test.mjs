@@ -429,7 +429,7 @@ function check(/** @type {CheckCase} */ c, /** @type {Seen} */ seen) {
   const want = w.ran
     ? expected(w.ran)
     : w.times
-      ? { logged: [["loops/check-times.ts", w.times.from, ...w.times.args]], started: [] }
+      ? { logged: [["loops/testing/check-times.ts", w.times.from, ...w.times.args]], started: [] }
       : { logged: [], started: [] };
   expect(seen.logged.map(flat), `${at}the helpers run`).toEqual(want.logged);
   if (!w.times) expect(seen.started.map(flat), `${at}the lease`).toEqual(want.started);

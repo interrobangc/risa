@@ -29,7 +29,6 @@ const KNOWN = [
   "ci/test-times.mjs",
   "ci/tier-data.mjs",
   "loops/asks/skeptics.ts",
-  "loops/check-times.ts",
   "loops/cost/metrics.ts",
   "loops/importer-tests.ts",
 ];

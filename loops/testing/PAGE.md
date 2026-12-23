@@ -8,8 +8,10 @@ The page rewrite-review accepted on 2026-12-22 under the user's delegation (the 
 
 - **The kinds `check` and `browser`:** the path of their declaration (folders, slots, commands), which a caller hands to queueing.
 - **The durations table:** its file's name and its files' seconds.
+- **The check log:** its text parsed into runs, a failed run's kind and the counts by kind, the topic a run belongs to, and the signals a run gives.
+- **The usual time of a check,** by mode and branch kind, over its last passing runs; and that arithmetic for other samples.
 
-**Run or loaded by path** (seal's `entries`): `lease-results.ts`, what a run recorded for a worktree and a hold's usual seconds, as commands queueing runs; `check-gate.ts`, with `check-gate.sh`, which the check's shell scripts source; `test-table.ts`, which `loops/check-hook.sh` loads; `worker-share.ts`, the test workers' share of the machine, which `vitest.config.mjs` loads.
+**Run or loaded by path** (seal's `entries`): `lease-results.ts`, what a run recorded for a worktree and a hold's usual seconds, as commands queueing runs; `check-gate.ts`, with `check-gate.sh`, which the check's shell scripts source; `check-times.ts`, the summary `risa check --times` prints; `test-table.ts`, which `loops/check-hook.sh` loads; `worker-share.ts`, the test workers' share of the machine, which `vitest.config.mjs` loads.
 
 ## What it must never know
 
@@ -20,11 +22,14 @@ The page rewrite-review accepted on 2026-12-22 under the user's delegation (the 
 - How the backlog stores an item: CI's filing hands the change over.
 - What usage, sessions or landing make of a check's time.
 
-**Others must never:** read the durations table or the kinds' file by path. _Mistakes: five files imported the kinds' module and two the table's._
+**Others must never:**
+
+- Parse the check log, or count a line's fields: they build its path at most, and hand its text to the door. _Mistake: the cost report split its lines to learn whether an old one could name flakes._
+- Read the durations table or the kinds' file by path. _Mistakes: five files imported the kinds' module and two the table's._
 
 ## How to abstract here
 
-Another area's fact or act is handed in, as a value or a function. The door has no top-level await: light commands, tests' small copies of `loops/` and the Vitest config's own graph load it.
+Another area's fact or act is handed in, as a value or a function. A signal is a value: the command `loops/commands/check-signals.ts` reports it. The door has no top-level await: light commands, tests' small copies of `loops/` and the Vitest config's own graph load it.
 
 ## Receiving from jobs
 
@@ -48,7 +53,6 @@ CI's filing: which findings of a CI run become items, and which tests are quaran
 
 ## Not here yet
 
-- **The check log** (`loops/check-times.ts`) and the usual time of a check: this round's second part.
 - **The CI client** (`ci/ci-runs.mjs` and its neighbours), its notice and run-log event handed in: this round's third part.
 - **A browser run's result:** `lease-results.ts` reads it from landing's run log, where alone it is written. It waits for landing's round.
 - The rest of the kinds' declaration: their waiting times and usual holds (`loops/lease.sh`).
@@ -70,4 +74,4 @@ Testing imports only the base (config, shared) and queueing's door. Other code i
 
 ## What keeps this page true
 
-`page.test.mjs`, on what `seal.json` lists: the door's names, that it loads with `require()`, the entries, the imports, and what no module here may name (a module of asks, landing, sessions or commands, the run log, a backlog file).
+`page.test.mjs`, on what `seal.json` lists: the door's names, that it loads with `require()`, the entries, the imports, and what no module here may name (a module of asks, landing, sessions or commands, the run log, a backlog file); and that no other code imports the check log's reader or splits a line of the log.

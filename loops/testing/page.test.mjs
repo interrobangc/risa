@@ -1,16 +1,18 @@
 // Testing against its page (PAGE.md, RISA-4929): the door exports what seal.json lists and no more, it
 // loads with require(), what runs or loads by path is listed, its seal lets in only the base and
-// queueing's door, and no module here names what testing must never know.
-import { readFileSync, readdirSync } from "node:fs";
+// queueing's door, no module here names what testing must never know, and no other reads the check log's lines.
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { brokenSeals } from "../checks/context-report.ts";
+import { runGroup } from "../test-support/test-temp.mjs";
+import { isCodeModule, moduleFiles } from "../context-map.ts";
 import * as door from "./door.ts";
 
 const HERE = import.meta.dirname;
 const ROOT = join(HERE, "../..");
-/** @type {{ door: string, entries: string[], imports: string[], leaving?: Record<string, string>, exports: string[], temporary: Record<string, string> }} */
+/** @type {{ door: string, entries: string[], imports: string[], exports: string[], temporary: Record<string, string> }} */
 const seal = JSON.parse(readFileSync(join(HERE, "seal.json"), "utf8"));
 const modules = readdirSync(HERE).filter((f) => /\.(ts|sh)$/.test(f) && !/fixture/.test(f));
 const textOf = (/** @type {string} */ f) => readFileSync(join(HERE, f), "utf8");
@@ -40,7 +42,7 @@ const importing = (from, fromContext, to, toContext) =>
       twice: [],
       unknownContext: [],
     },
-    { testing: { ...seal, leaving: {} } },
+    { testing: seal },
   );
 
 describe("testing's page", () => {
@@ -57,16 +59,27 @@ describe("testing's page", () => {
   it("lists the modules that run as processes or are loaded by path, each named by a file outside", () => {
     const run = modules.filter((f) => /\bisMain\(/.test(textOf(f))).map((f) => `loops/testing/${f}`);
     expect(seal.entries).toEqual(expect.arrayContaining(run));
-    /** Who starts or loads each by its path. */
-    const byPath = /** @type {Record<string, string>} */ ({
-      "check-gate.ts": "loops/testing/check-gate.sh",
-      "lease-results.ts": "loops/testing/lease-kinds.json",
-      "test-table.ts": "loops/check-hook.sh",
-      "worker-share.ts": "vitest.config.mjs",
-    });
-    expect(seal.entries).toEqual(Object.keys(byPath).map((f) => `loops/testing/${f}`));
-    for (const [f, by] of Object.entries(byPath))
-      expect(readFileSync(join(ROOT, by), "utf8"), by).toContain(f);
+    // Each is started or loaded by its path: a file that isn't its own test, nor imports it, names it.
+    const tracked = runGroup("git", ["-C", ROOT, "ls-files", "loops", "vitest.config.mjs"], {
+      encoding: "utf8",
+    }).stdout;
+    const namers = tracked
+      .split("\n")
+      .filter(
+        (f) =>
+          /\.(ts|mjs|sh|json)$/.test(f) && !/\.test\.|\/seal\.json$/.test(f) && existsSync(join(ROOT, f)),
+      )
+      .map((f) => ({ f, text: readFileSync(join(ROOT, f), "utf8") }));
+    for (const entry of seal.entries) {
+      const name = basename(entry);
+      const by = namers.filter(
+        ({ f, text }) => f !== entry && text.includes(name) && !text.includes(`from "./${name}"`),
+      );
+      expect(
+        by.map(({ f }) => f),
+        entry,
+      ).not.toEqual([]);
+    }
   });
 
   it("refuses an import of asks, landing, sessions, commands or the store, and one past the door", () => {
@@ -97,5 +110,19 @@ describe("testing's page", () => {
   it("is kept by every module: none names what testing must never know, but what the page still lists", () => {
     expect(modules).toEqual(expect.arrayContaining(["check-gate.sh", "lease-kinds.ts"]));
     for (const f of modules) expect([...new Set(neverWords(textOf(f)))].sort(), f).toEqual(STILL[f] ?? []);
+  });
+
+  it("alone knows the check log's format: no other file splits a line of it", () => {
+    const outside = moduleFiles(ROOT).filter((f) => isCodeModule(f) && !f.startsWith("loops/testing/"));
+    const naming = outside.filter((f) =>
+      /check-times\.log|RISA_CHECK_LOG|\bcheckLog\b/.test(readFileSync(join(ROOT, f), "utf8")),
+    );
+    expect(naming).toEqual(expect.arrayContaining(["loops/cost/metrics.ts", "loops/cost/cost-churn.ts"]));
+    const splits = naming.flatMap((f) => {
+      const n = readFileSync(join(ROOT, f), "utf8").match(/\.split\("\\t"\)/g)?.length ?? 0;
+      return n ? [`${f} ${n}`] : [];
+    });
+    // Metrics' one is the browser flake log's.
+    expect(splits).toEqual(["loops/cost/metrics.ts 1"]);
   });
 });
