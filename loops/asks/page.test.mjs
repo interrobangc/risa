@@ -119,9 +119,15 @@ describe("review's page", () => {
       "const { RISA_SKEPTIC_DIR: dir } = env;",
       "env[SKEPTIC_DIR_VAR]",
       '"$main/.loops/.skeptic/$id.json"',
+      "const dir = `${main}/.loops/.skeptic`;",
+      'dir="${DIR:-$main/.loops/.skeptic}"',
     ])
       expect(NAMED.test(line), line).toBe(true);
-    for (const line of ["ask.skeptic?.verdict", "fail(`RISA_SKEPTIC_DIR isn't set (run this through risa)`)"])
+    for (const line of [
+      "ask.skeptic?.verdict",
+      "`${opts?.skeptic}`",
+      "fail(`RISA_SKEPTIC_DIR isn't set (run this through risa)`)",
+    ])
       expect(NAMED.test(line), line).toBe(false);
   });
 
