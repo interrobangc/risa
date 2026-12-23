@@ -4,6 +4,14 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **The steps after a merge are now one program:** A project does nothing. `land.sh` starts one program for these steps and reads its go or refuse from a file, treating no answer as a refusal; what the steps need after dev-sync now loads before it, a piped install fails if any of its commands fails, a value ending in `=` comes back whole, a backlog warning is not read as the backlog's answer, the quarantine's list is looked for when asked about, and a quarantine failure says why; journals from v0.45.1 are resumed at each step (RISA-5042)
+
+### Other changes
+
+- **Scheduling code moved behind the door:** the budgets, lane caps and offers are refactored behind it, with the dispatcher's state handed in to the offers; the page now lists the dispatcher's reading (RISA-5063)
+
 ## v0.45.2
 
 ## v0.45.1
