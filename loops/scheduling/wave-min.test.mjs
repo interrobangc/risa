@@ -4,7 +4,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { testTempDir } from "../test-support/test-temp.mjs";
-import { goText, readGoes, spendGo, storeWaveMin, waveFiles, waveMinOf, writeGo } from "./wave-min.ts";
+import { DEFAULT_CAPS } from "./caps.ts";
+import { readGoes, spendGo, storeWaveMin, waveFiles, waveMinOf, writeGo } from "./wave-min.ts";
 
 const files = () => waveFiles(testTempDir("wave-min-"));
 const go = (/** @type {string} */ why) => ({ by: "user", why, at: "2026-12-23T10:00:00Z" });
@@ -12,7 +13,7 @@ const go = (/** @type {string} */ why) => ({ by: "user", why, at: "2026-12-23T10
 describe("the wave minimum", () => {
   it("is the stored one, else the environment's, else the default", () => {
     const { waveMin } = files();
-    expect(waveMinOf(waveMin, {})).toEqual({ min: 3, from: "default" });
+    expect(waveMinOf(waveMin, {})).toEqual({ min: DEFAULT_CAPS.fixesMin, from: "default" });
     expect(waveMinOf(waveMin, { RISA_FIXES_MIN: "5" })).toEqual({ min: 5, from: "RISA_FIXES_MIN" });
     storeWaveMin(waveMin, "2");
     expect(waveMinOf(waveMin, { RISA_FIXES_MIN: "5" })).toEqual({ min: 2, from: "dispatch --wave-min" });
@@ -22,7 +23,10 @@ describe("the wave minimum", () => {
     // A stored value past the bound, or no number, stands for none.
     for (const bad of ["0", "100", "two", ""]) {
       writeFileSync(waveMin, bad);
-      expect(waveMinOf(waveMin, { RISA_FIXES_MIN: "0" }), bad).toEqual({ min: 3, from: "default" });
+      expect(waveMinOf(waveMin, { RISA_FIXES_MIN: "0" }), bad).toEqual({
+        min: DEFAULT_CAPS.fixesMin,
+        from: "default",
+      });
     }
   });
 });
@@ -40,11 +44,11 @@ describe("a wave's go", () => {
     expect(readGoes(waveGo)).toEqual({ "fixes-shelf": go("the labels") });
   });
 
-  it("is replaced by a newer one, and said with who and why", () => {
+  it("is replaced by a newer one", () => {
     const { waveGo } = files();
     writeGo(waveGo, "fixes-oven", go("the timer"));
     writeGo(waveGo, "fixes-oven", go("the door"));
-    expect(goText(readGoes(waveGo)["fixes-oven"])).toBe("the user's go (the door)");
+    expect(readGoes(waveGo)).toEqual({ "fixes-oven": go("the door") });
   });
 
   it("is none when its file is half written or names no one", () => {
