@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createAsk } from "../attention/door.ts";
-import { recordVerdict } from "../asks/door.ts";
+import { recordVerdict } from "../review/door.ts";
 import {
   T0,
   askFile,

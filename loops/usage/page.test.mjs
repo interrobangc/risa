@@ -74,7 +74,7 @@ describe("usage's page", () => {
   it("refuses an import of another area or an unlisted store module, and one past the door", () => {
     for (const [to, context] of [
       ["loops/sessions/heartbeat.ts", "sessions"],
-      ["loops/asks/asks.ts", "asks"],
+      ["loops/review/door.ts", "review"],
       ["loops/landing/run-log.ts", "landing"],
       ["loops/checks/line-limit.ts", "checks"],
       ["loops/store/hub-ops.ts", "store"],

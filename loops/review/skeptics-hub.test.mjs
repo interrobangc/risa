@@ -1,7 +1,7 @@
 // The skeptic's records on the hub (record-store.ts of a hub-backed project: its store's
 // marker lists claims; hub-skeptics.ts): the real hub call (a child process) on a migrated hub
 // (freshHub). Projects, topics and machines are fictional.
-import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -36,6 +36,101 @@ const land = (topic = "harbour") => ({
 });
 const wantLand = (topic = "harbour") => ({ use: "land", topic, action: "force", tip: TIP });
 const num = (id) => Number(id.slice(1));
+
+// What release v0.43.2 wrote, copied from its files: never built here, so a change of format shows.
+const OLD_AT = "2026-12-20T10:00:00.000Z";
+const OLD_CODE = `  "kind": "code",
+  "verdict": "blockers",
+  "why": "it fails",
+  "option": null,
+  "session": "harbour",
+  "topic": "harbour",
+  "tip": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "action": null,
+  "questionHash": null,
+  "askerClass": null,
+  "slice": null,
+  "trigger": null,
+  "round": 1,
+  "findings": [
+    {
+      "level": "blocker",
+      "where": "src/a.ts:1",
+      "slice": 2,
+      "what": "ONE"
+    }
+  ],
+  "goals": [
+    {
+      "n": 1,
+      "goal": "it glows",
+      "state": "not-met",
+      "evidence": "dark"
+    }
+  ],
+  "at": "2026-12-20T10:00:00.000Z"
+}
+`;
+const OLD_LAND = `  "kind": "land",
+  "verdict": "go",
+  "why": "the tip is sound",
+  "option": null,
+  "session": null,
+  "topic": "harbour",
+  "tip": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "action": "force",
+  "questionHash": null,
+  "askerClass": null,
+  "slice": null,
+  "trigger": null,
+  "at": "2026-12-20T10:00:00.000Z"
+}
+`;
+const OLD_FILES = {
+  ".landed-harbour": "2026-12-20T10:00:00.000Z\n",
+  "plan-start-harbour": "2026-12-20T10:00:00.000Z\n",
+  "s1.json": `{\n  "id": "s1",\n${OLD_CODE}`,
+  "s2.json": `{\n  "id": "s2",\n${OLD_LAND}`,
+  "s2.used": "",
+};
+
+/** What this release reads of PLACE's old records, FIRST and SECOND their ids. */
+const readsOld = (place, first, second) => {
+  const [code, spent] = listRecords(place, { topic: "harbour" });
+  expect(code).toMatchObject({ id: first, verdict: "blockers", round: 1, usedAt: null });
+  expect(code.findings).toEqual([{ level: "blocker", where: "src/a.ts:1", slice: 2, what: "ONE" }]);
+  expect(code.goals).toEqual([{ n: 1, goal: "it glows", state: "not-met", evidence: "dark" }]);
+  expect(spent).toMatchObject({ id: second, kind: "land", tip: TIP });
+  const refused = checkRecord(spent, wantLand(), { now: Date.parse(OLD_AT) });
+  expect(refused).toMatchObject({ ok: false, code: "used" });
+  expect(planStartOf(place, "harbour")).toBe(Date.parse(OLD_AT));
+  expect(lastLanded(place, "harbour")).toBe(Date.parse(OLD_AT));
+};
+/** The same records and marks, made by this release in PLACE. */
+const writeAgain = (place) => {
+  const now = Date.parse(OLD_AT);
+  const { kind, verdict, why, session, topic, tip, round, findings, goals } = JSON.parse(`{${OLD_CODE}`);
+  recordVerdict(place, { kind, verdict, why, session, topic, tip, round, findings, goals, now });
+  const { id } = recordVerdict(place, { ...land(), now });
+  markPlanStart(place, "harbour", now);
+  markLanded(place, "harbour", now);
+  useRecord(place, id, wantLand(), { now });
+};
+
+it("reads the folder the last release wrote, and writes the same bytes", () => {
+  const { inbox: _inbox, ...config } = FIXTURE;
+  const placeIn = (name) => ({ dir: join(testTempDir(name), ".skeptic"), config, env: process.env });
+  const old = placeIn("skeptics-old-");
+  mkdirSync(old.dir, { recursive: true });
+  for (const [name, text] of Object.entries(OLD_FILES)) writeFileSync(join(old.dir, name), text);
+  readsOld(old, "s1", "s2");
+  const now = placeIn("skeptics-again-");
+  writeAgain(now);
+  const files = readdirSync(now.dir).sort();
+  expect(Object.fromEntries(files.map((f) => [f, readFileSync(join(now.dir, f), "utf8")]))).toEqual(
+    OLD_FILES,
+  );
+});
 
 const onDb = async (url, run) => {
   const db = await connect(url);
@@ -198,6 +293,40 @@ catch (e) { console.log(e.code ?? e.message); }
     expect(planStartOf(place, "lighthouse")).toBeNull();
   });
 
+  it("reads the rows the last release wrote, and writes the same", async () => {
+    const at = join(testTempDir("skeptics-hub-old-"), ".skeptic");
+    const placeNamed = (name) => ({ ...placeOf(at), config: { ...config, name } });
+    const [old, again] = [placeNamed("pier"), placeNamed("jetty")];
+    const project = storeNameOf(old.config);
+    await onDb(url, async (db) => {
+      for (const [id, doc, used] of [
+        [99001, OLD_CODE, null],
+        [99002, OLD_LAND, OLD_AT],
+      ])
+        await db.query(
+          "insert into skeptic_records (project, id, machine, record, used_at, used_by, at) values ($1, $2, 'brig', $3::text::jsonb, $4::timestamptz, null, $5::timestamptz)",
+          [project, id, `{${doc}`, used, OLD_AT],
+        );
+      for (const table of ["skeptic_plan_starts", "skeptic_landed"])
+        await db.query(`insert into ${table} (project, topic, at) values ($1, 'harbour', $2::timestamptz)`, [
+          project,
+          OLD_AT,
+        ]);
+    });
+    readsOld(old, "s99001", "s99002");
+    writeAgain(again);
+    const rows = (name) =>
+      onDb(url, async (db) => [
+        await db.query(
+          "select record, at, used_at is null as unused from skeptic_records where project = $1 order by id",
+          [name],
+        ),
+        await db.query("select topic, at from skeptic_plan_starts where project = $1", [name]),
+        await db.query("select topic, at from skeptic_landed where project = $1", [name]),
+      ]);
+    expect(await rows(storeNameOf(again.config))).toEqual(await rows(project));
+  });
+
   it("imports a free id, skips the same record, reports a clash, and numbers past what it took", async () => {
     const place = placeOf(join(testTempDir("skeptics-hub-import-"), ".skeptic"));
     const old = {
@@ -273,10 +402,10 @@ catch (e) { console.log(e.code ?? e.message); }
 
   it("without the module that knows a hub-backed project, an inbox store refuses and none keeps the folder", () => {
     const repo = testTempDir("skeptics-hub-unserved-");
-    copyLoops(repo, { roots: ["loops/asks/record-store.ts"], shell: false });
+    copyLoops(repo, { roots: ["loops/review/record-store.ts"], shell: false });
     rmSync(join(repo, "loops/store/served.ts"));
     const { inbox: _inbox, ...storeless } = config;
-    const code = `const { hubProject } = require("./loops/asks/record-store.ts");
+    const code = `const { hubProject } = require("./loops/review/record-store.ts");
       for (const config of ${JSON.stringify([config, storeless])})
         try { console.log(hubProject({ dir: "none", config })); } catch (e) { console.log(e.name, e.code); }`;
     const r = runGroup(process.execPath, ["-e", code], { cwd: repo, encoding: "utf8", env: envFor("") });

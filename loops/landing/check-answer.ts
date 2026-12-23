@@ -2,7 +2,7 @@
 // shape its child processes write as JSON to the file the command names, whatever the check.
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 
-import type { Goal } from "../asks/door.ts";
+import type { Goal } from "../review/door.ts";
 
 /** A finding: its place (`file:line`, or the job or suite it is in), what is wrong, and what its check adds. */
 export type CheckFinding = {

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// What `land.sh` asks of the skeptic's records (asks/door.ts): does a go cover
+// What `land.sh` asks of the skeptic's records (review/door.ts): does a go cover
 // this forced or unreviewed landing, and which Codex declines has the topic
 // recorded since its last landing. A land verdict isn't spent, so a retry on the
 // same tip works.
@@ -21,7 +21,7 @@
 // A crash in any command exits 2 with one line naming it on stdout, apart from a
 // no-go's 1: land reads 2 as "the code gate couldn't be read" (RISA-2802).
 //
-// The landing mark is the skeptic module's (asks/door.ts markLanded, lastLanded), in the records' store.
+// The landing mark is the skeptic module's (review/door.ts markLanded, lastLanded), in the records' store.
 import { execFileSync } from "node:child_process";
 import { isMain } from "../shared/is-main.mjs";
 
@@ -45,7 +45,7 @@ import {
   lastLanded,
   listRecords,
   markLanded,
-} from "../asks/door.ts";
+} from "../review/door.ts";
 
 /** The topic's landing mark (review keeps it, in the records' store). */
 export { lastLanded, markLanded };

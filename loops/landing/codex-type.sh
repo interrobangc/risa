@@ -6,7 +6,7 @@
 
 # code_row_read → code_row, once: standing (the registry row's flag), builder (that flag and
 # `builder` too: a fix topic one builder builds, whose landing has a code review as a topic's
-# has, RISA-4689), topic (no flag `standing`, no registry or no row, as asks/skeptic.ts's gate
+# has, RISA-4689), topic (no flag `standing`, no registry or no row, as commands/skeptic-front.ts's gate
 # reads them) or unread (code_row_why).
 code_row="" code_row_why=""
 code_row_read() {

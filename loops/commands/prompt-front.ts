@@ -1,6 +1,6 @@
 // What `risa prompt` runs (RISA-4803): each kind goes to the area that starts it, which gathers its
 // facts and asks agent roles for the text. The standing roles' are sessions'; a topic's and a slice's
-// are build's; a skeptic's brief is asks'. loops/prompt.sh runs it, on the repo and the config shared/lib.sh found.
+// are build's; a skeptic's brief is the skeptic's command's. loops/prompt.sh runs it, on the repo and the config shared/lib.sh found.
 //
 //   prompt-front.ts <kind> [ARG…]   the prompt, whole, or nothing on stdout, a line on stderr and exit 1
 //
@@ -30,7 +30,7 @@ async function promptOf(kind: string | undefined, args: string[], env: NodeJS.Pr
 
 async function main([kind, ...args]: string[], env: NodeJS.ProcessEnv): Promise<void> {
   // Loaded alone too: it brings in the landing's modules, which no other kind's prompt needs.
-  if (kind === "skeptic") return (await import("../asks/skeptic.ts")).skepticCommand(["brief", ...args]);
+  if (kind === "skeptic") return (await import("./skeptic-front.ts")).skepticCommand(["brief", ...args]);
   const { text, sections, notes } = await promptOf(kind, args, env);
   for (const note of notes) console.error(`prompt: ${note}`);
   if (env.RISA_PROMPT_SECTIONS) appendFileSync(env.RISA_PROMPT_SECTIONS, `${sections.join("\n")}\n`);

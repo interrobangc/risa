@@ -1,7 +1,7 @@
-// How a reviewer (asks/door.ts runSkeptic) is started on this machine: the machine config's program and
+// How a reviewer (review/door.ts runSkeptic) is started on this machine: the machine config's program and
 // model for the `skeptic` role, the hook a one-shot run is given, and an environment that is no session's.
 import { MachineConfigError, loadMachineConfig, permissionModeOf } from "../config/machine.ts";
-import { type ReviewerLaunch, SkepticError } from "../asks/door.ts";
+import { type ReviewerLaunch, SkepticError } from "../review/door.ts";
 import { withoutSession } from "../providers/door.ts";
 import { CONTEXT_LINK, DEFAULT_HOOK, ONE_SHOT_TURN_LINE, agentFor } from "../sessions/door.ts";
 

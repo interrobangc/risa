@@ -8,7 +8,7 @@ import {
   questionHash,
   recordVerdict,
   useRecord,
-} from "../asks/door.ts";
+} from "../review/door.ts";
 import {
   DEFAULT_WAIT_MIN,
   DISPATCHER_SESSIONS,

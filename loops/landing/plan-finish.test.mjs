@@ -18,7 +18,7 @@ import { storeHooks } from "../attention/asks-store.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { root, repo, config, git, commit, usePreparedLandRepo } from "../test-support/land-fixture.mjs";
 import { REFUSAL_CODE_PREFIX, finishPlan } from "./plan-finish.ts";
-import { markPlanStart, questionHash, recordVerdict, useRecord } from "../asks/door.ts";
+import { markPlanStart, questionHash, recordVerdict, useRecord } from "../review/door.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const REAL_BACKLOG = new URL("../commands/backlog-front.ts", import.meta.url).pathname;

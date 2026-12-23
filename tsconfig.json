@@ -35,7 +35,6 @@
     "ci/verdict.fixtures"
   ],
   "strictContexts": [
-    "asks",
     "attention",
     "backlog",
     "build",
@@ -51,6 +50,7 @@
     "planning",
     "providers",
     "queueing",
+    "review",
     "roles",
     "scheduling",
     "sessions",
