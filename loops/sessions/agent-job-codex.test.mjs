@@ -15,6 +15,8 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { jobsIn } from "../test-support/job-record.ts";
 import { bgCalls, bgClaudeStub } from "../test-support/bg-claude-stub.ts";
+import { PARROT } from "../test-support/parrot-fixture.ts";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runGroup, runShort, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import * as reviewSeam from "../dispatch/lander-review.ts";
@@ -134,8 +136,8 @@ describe("one-shot", () => {
     const args = () => readFileSync(join(root, "args"), "utf8").split("\0").slice(0, -1);
     return { root, cwd, env, result, record, args };
   };
-  const run = (/** @type {ReturnType<typeof setup>} */ s) =>
-    runGroup(process.execPath, [SCRIPT, "one-shot", ID], { cwd: s.cwd, env: s.env, encoding: "utf8" });
+  const run = (/** @type {ReturnType<typeof setup>} */ s, script = SCRIPT) =>
+    runGroup(process.execPath, [script, "one-shot", ID], { cwd: s.cwd, env: s.env, encoding: "utf8" });
 
   it("makes the last message the job's result, from the role's model and the job's prompt", () => {
     const text = `Job result: ${ID}\n\nclean`;
@@ -149,6 +151,24 @@ describe("one-shot", () => {
     expect(args[args.indexOf("-C") + 1]).toBe(s.cwd);
     expect(args.at(-1)).toContain("Read the slice.");
     expect(args.at(-1)).toContain(`Job result: ${ID}`);
+  });
+
+  it("takes what a program with no last-message file says on stdout as the result", () => {
+    const text = `Job result: ${ID}\n\nclean`;
+    const s = setup({ FAKE_SAID: text });
+    const tool = join(s.root, "tool");
+    copyLoops(tool, { roots: ["loops/sessions/agent-job-result.ts"] });
+    writeFileSync(join(tool, "loops", "providers", "adapters", "parrot.ts"), PARROT);
+    const parrot = join(s.root, "bin", "parrot");
+    writeFileSync(parrot, `#!/usr/bin/env bash\nprintf '%s' "$FAKE_SAID"\n`);
+    chmodSync(parrot, 0o755);
+    writeFileSync(
+      s.env.RISA_MACHINE_CONFIG,
+      JSON.stringify({ repos: [], agents: { review: { cli: "parrot", model: "squawk" } } }),
+    );
+    const r = run(s, join(tool, "loops", "sessions", "agent-job-result.ts"));
+    expect(r.status, String(r.stderr)).toBe(0);
+    expect(s.result()).toBe(text);
   });
 
   /** A repo under ROOT with a worktree in its .loops. @param {string} root */

@@ -16,8 +16,10 @@
 import { spawn } from "node:child_process";
 import {
   appendFileSync,
+  closeSync,
   existsSync,
   mkdirSync,
+  openSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -87,7 +89,7 @@ export const sessionOf = (id: string) => `side-${id}`;
 /** The result file of job ID. */
 export const resultPath = (jobs: Jobs, id: string) => join(jobFolder(jobs, id), "result.json");
 
-/** Where oneShotRun's child leaves its last message. */
+/** Where oneShotRun's child leaves its last message, or its stdout goes when that is its answer. */
 const lastMessagePath = (jobs: Jobs, id: string) => join(jobFolder(jobs, id), "last.md");
 
 /** Writes TEXT as job ID's result file in JOBS, atomically; returns the file. */
@@ -202,7 +204,8 @@ async function oneShotRun(id: string, env: Env = process.env): Promise<number> {
     const writable = writableFor(job);
     for (const dir of writable) mkdirSync(dir, { recursive: true });
     const { cli, model, effort } = agentFor(job.role ?? "", machine);
-    const [cmd, ...args] = adapterFor(cli).oneShot({
+    const program = adapterFor(cli);
+    const [cmd, ...args] = program.oneShot({
       model,
       effort,
       prompt: agentPrompt(job.prompt, id),
@@ -218,12 +221,14 @@ async function oneShotRun(id: string, env: Env = process.env): Promise<number> {
       turnLine: ONE_SHOT_TURN_LINE,
     });
     if (stopped) return "";
+    const out = program.can.lastMessage ? null : openSync(lastMessage, "w");
     const child = spawn(cmd, args, {
       cwd: job.cwd,
       env,
       detached: true,
-      stdio: ["ignore", "inherit", "pipe"],
+      stdio: ["ignore", out ?? "inherit", "pipe"],
     });
+    if (out !== null) closeSync(out);
     group = child.pid;
     child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
       process.stderr.write(chunk);
