@@ -325,7 +325,8 @@ function readRow(deps: Deps, topic: string) {
 async function watchOf(deps: Deps, topic: string) {
   if (deps.watch) return deps.watch(topic);
   try {
-    const r = await reading({ topic, env: deps.env, now: deps.now() });
+    const { watchSources: sources } = await import("../commands/watch-sources.ts");
+    const r = await reading({ topic, env: deps.env, now: deps.now(), sources });
     const by: Record<number, any> = {};
     for (const w of r.workers ?? [])
       if (w.action && w.action !== "none") by[Number(w.n)] = { action: w.action, since: w.since ?? null };

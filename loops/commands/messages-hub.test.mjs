@@ -30,7 +30,7 @@ import {
 import { pickupPass } from "../messaging/pickup.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
 import { processOf } from "../shared/processes.ts";
-import { readUnreadMail } from "../sessions/watch.ts";
+import { readUnreadMail } from "../build/watch-mail.ts";
 import { HubDown, HubOld } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";
 import { HUB_STATE, askHub, cacheDir } from "../store/live-backend.ts";

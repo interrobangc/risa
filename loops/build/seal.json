@@ -7,13 +7,11 @@
     "loops/sessions/slice-redo.ts",
     "loops/sessions/slice-session.ts",
     "loops/sessions/slice-start-probe.ts",
-    "loops/sessions/slice-step-up.ts",
-    "loops/sessions/watch.ts"
+    "loops/sessions/slice-step-up.ts"
   ],
   "imports": [
     "attention",
     "config",
-    "jobs",
     "messaging",
     "planning",
     "providers",
@@ -24,13 +22,18 @@
     "usage"
   ],
   "exports": [
+    "formatReading",
     "handoffMarker",
     "handoffPath",
     "handoffSlice",
     "headlessPrompt",
     "isFinal",
+    "lastWatch",
+    "markSlice",
+    "nextReading",
     "readBranchMerged",
     "readHandoff",
+    "readHandoffOut",
     "reading",
     "recordName",
     "recordOf",
@@ -39,13 +42,11 @@
     "slicePrompt",
     "stackDownAtHandoff",
     "topicPrompt",
+    "watchDirOf",
     "worktreeHeads"
   ],
   "leaving": {
-    "loops/commands/workers.ts": "Part 2",
-    "loops/cost/metrics.ts": "Part 2",
     "loops/dispatch/base.ts": "Part 4",
-    "loops/dispatch/dispatch-stuck.ts": "Part 2",
     "loops/dispatch/drain-core.ts": "Part 6",
     "loops/dispatch/lander-store.ts": "Part 4",
     "loops/dispatch/slice-claims.ts": "scheduling's round",

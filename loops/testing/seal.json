@@ -70,6 +70,7 @@
     "LEASE_KINDS",
     "TABLE_FILE",
     "checkSignals",
+    "checkedCommit",
     "ciClient",
     "ciDurations",
     "ciEvidence",
