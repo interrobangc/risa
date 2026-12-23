@@ -122,6 +122,27 @@ describe("session.sh's project", () => {
     expect(existsSync(join(project, ".loops/.sessions/inbox.json"))).toBe(false);
   });
 
+  it("goes on with the account its record names, not the current one; one with none gets the current one", () => {
+    const machine = join(root, "machine-accounts.json");
+    writeFileSync(
+      machine,
+      JSON.stringify({
+        repos: [{ path: project }],
+        accounts: [
+          { name: "harbor", dir: "/acct/harbor" },
+          { name: "lantern", dir: "/acct/lantern" },
+        ],
+      }),
+    );
+    const extra = { RISA_MACHINE_CONFIG: machine, RISA_ACCOUNT_STATE: join(root, "no-account.json") };
+    const folder = () => readFileSync(join(state, "config-dir"), "utf8").trim();
+    expect(session(project, extra).status).toBe(0);
+    expect(folder()).toBe("/acct/harbor");
+    writeRecord(join(project, ".loops/.sessions"), "inbox", { kind: "inbox", account: "lantern" });
+    expect(session(project, extra).status).toBe(0);
+    expect(folder()).toBe("/acct/lantern");
+  });
+
   it("outside any repo without RISA_MAIN, falls back to the tool's own checkout", () => {
     expect(session(outside).status).toBe(0);
     expect(readFileSync(join(state, "config-dir"), "utf8").trim()).toBe("/acct/tool");

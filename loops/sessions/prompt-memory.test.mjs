@@ -8,10 +8,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BRANCH } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
-import { storeOf } from "../providers/memory-copy.ts";
-import { markerAt } from "../providers/memory-retired.ts";
 import { writePrefs } from "../roles/prefs-home.ts";
-import { loadConfig } from "../config/config.ts";
+import { inboxStore, loadConfig } from "../config/config.ts";
 import { renderSections } from "../test-support/prompt-render.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
@@ -45,16 +43,17 @@ beforeEach(() => {
 afterEach(() => removeTemp(root));
 
 const storeEnv = () => ({ ...process.env, ...env });
-const write = (/** @type {string} */ file, /** @type {unknown} */ value) =>
-  storeFor(storeOf(config).repo, { env: storeEnv() }).write(
-    file,
-    () => `${JSON.stringify(value)}\n`,
-    `write ${file}`,
-    { log: () => {} },
-  );
-const memory = (/** @type {Record<string, string>} */ files) => write(storeOf(config).file, { files });
+/** VALUE in the store as NAME, in the project's folder there. */
+const write = (/** @type {string} */ name, /** @type {unknown} */ value) => {
+  const store = /** @type {{ repo: string, file: string }} */ (inboxStore(config));
+  const file = `${store.file.replace(/\.md$/, "")}/${name}`;
+  storeFor(store.repo, { env: storeEnv() }).write(file, () => `${JSON.stringify(value)}\n`, `write ${file}`, {
+    log: () => {},
+  });
+};
+const memory = (/** @type {Record<string, string>} */ files) => write("memory.json", { files });
 const retired = (/** @type {Record<string, string>} */ files) =>
-  write(markerAt(config).file, {
+  write("memory-retired.json", {
     at: "2026-01-01T00:00:00.000Z",
     files: Object.fromEntries(Object.entries(files).map(([n, t]) => [n, sha(t)])),
   });

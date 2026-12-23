@@ -20,7 +20,7 @@ import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { BRANCH } from "./store/private-store-read.ts";
 import { storeFor } from "./store/private-store-write.ts";
-import { sync } from "./providers/memory-copy.ts";
+import { syncMemory } from "./providers/door.ts";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { projectFolder } from "./test-support/transcripts.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
@@ -220,11 +220,11 @@ describe("session.sh's memory sync", () => {
     const config = { name: "acme", inbox: { repo: storeRemote } };
     const opts = { env, configDir: join(root, "acct"), sleep: () => {} };
     const later = () => new Date(Date.now() + 11 * 60_000);
-    expect(sync(config, project, { ...opts, when: "start" }).status).toBe("fresh");
-    expect(sync(config, project, { ...opts, when: "end" }).status).toBe("unchanged");
-    expect(sync(config, project, { ...opts, when: "start", now: later }).status).toBe("synced");
+    expect(syncMemory(config, project, { ...opts, when: "start" }).status).toBe("fresh");
+    expect(syncMemory(config, project, { ...opts, when: "end" }).status).toBe("unchanged");
+    expect(syncMemory(config, project, { ...opts, when: "start", now: later }).status).toBe("synced");
     writeFileSync(join(memoryOf(project), "late.md"), "a late change\n");
-    expect(sync(config, project, { ...opts, when: "end" }).status).toBe("synced");
+    expect(syncMemory(config, project, { ...opts, when: "end" }).status).toBe("synced");
     expect(stored()["late.md"]).toBe("a late change\n");
   });
 
@@ -281,9 +281,9 @@ setInterval(() => {}, 1 << 30);`;
         expect(got.pgids).toEqual([r.pid, r.pid]);
         expect(both.filter(running)).toEqual([]);
         const config = { name: "acme", inbox: { repo: storeRemote } };
-        expect(sync(config, project, { env, configDir: join(root, "acct"), sleep: () => {} }).status).toBe(
-          "synced",
-        );
+        expect(
+          syncMemory(config, project, { env, configDir: join(root, "acct"), sleep: () => {} }).status,
+        ).toBe("synced");
       } finally {
         r.stopGroup();
         for (const pid of both) if (running(pid)) process.kill(pid, "SIGKILL");

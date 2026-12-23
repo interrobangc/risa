@@ -76,6 +76,22 @@ describe("a session's launch", () => {
     expect(gather("hotfix").drops).toEqual([]);
   });
 
+  it("hands its program those drops as settings, over its own hooks and environment", () => {
+    for (const kind of ["prd", "plan", "slice", "side", "backlog", "inbox", "tender"]) {
+      const s = settings(kind);
+      expect(s, kind).toMatchObject({
+        disableClaudeAiConnectors: true,
+        enabledPlugins: { "cc-plugin-easel@builtin": false },
+        env: { ENABLE_CLAUDEAI_MCP_SERVERS: "false" },
+      });
+      // The project's config keeps the planner's skills.
+      expect(s.disableBundledSkills, kind).toBe(kind === "plan" ? undefined : true);
+    }
+    const hotfix = settings("hotfix");
+    for (const key of ["disableClaudeAiConnectors", "enabledPlugins", "disableBundledSkills"])
+      expect(hotfix).not.toHaveProperty(key);
+  });
+
   it("runs the context hook where its role has settings, else the recorder; a background slice its own", () => {
     const hook = (/** @type {any} */ l) => l.env.RISA_CONTEXT_HOOK.split("/").at(-1);
     expect(hook(gather("prd"))).toBe("context.ts");
