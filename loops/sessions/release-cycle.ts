@@ -50,7 +50,8 @@ import { binLink, linkedVersion, machineRepos, releasesDir } from "../fleet/door
 import { compareVersions, versionParts } from "../shared/versions.ts";
 import { workSwitch } from "../config/machine.ts";
 import { processTable } from "../shared/processes.ts";
-import { readRecord, recordLive, writeRecord } from "./sessions.ts";
+import { readRecord, writeRecord } from "./record.ts";
+import { recordLive } from "./liveness.ts";
 
 /** The kinds a new release cycles. */
 export const CYCLED_KINDS: string[] = [TENDER_KIND, COORDINATOR_KIND];

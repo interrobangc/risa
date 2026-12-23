@@ -1,7 +1,7 @@
 // The dispatcher's facts (moved from loops/dispatch.mjs): superseded sessions, the push
 // lines, the worktrees and the facts builder every tick reads (gather).
 import { execFileSync } from "node:child_process";
-import { readdirSync, realpathSync, statSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { doneTopicsOf, listAsks, TENDER_LINE } from "../attention/door.ts";
@@ -9,7 +9,19 @@ import { sendNotices } from "../commands/backlog-notices.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import { selfEndMemory, standingMemory, waitedItems } from "./dispatch-pick.ts";
 import { jobState, readRecords as readJobRecords, liveWait } from "../jobs/door.ts";
-import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
+import {
+  heartbeatDirOf,
+  isHeadless,
+  liveState,
+  pendingPid,
+  readHeartbeats,
+  readRecord,
+  readRecords,
+  recordChangedAt,
+  startingNames,
+  wrappedAs,
+  writeRecord,
+} from "../sessions/door.ts";
 import { workSwitch } from "../config/machine.ts";
 import { idleOf } from "../landing/finish.ts";
 import {
@@ -27,21 +39,11 @@ import { URGENT_TOPIC, claimedBy } from "./urgent-hotfix.ts";
 import { readGoes, waveMinOf } from "./wave-min.ts";
 import { readLoadGate } from "../queueing/door.ts";
 import { isOurs, isService } from "../providers/door.ts";
-import { isHeadless } from "../sessions/headless.ts";
 import "../config/config-or-exit.ts";
 import { readBacklog, tickRead } from "../../backlog/door.ts";
 import { areasIn } from "../context-map.ts";
 import { storeTopics, isLateCard } from "../planning/door.ts";
 import { cwdOf, processOf, processTable } from "../shared/processes.ts";
-import {
-  liveState,
-  pendingPid,
-  readRecord,
-  readRecords,
-  wrappedAs,
-  writeRecord,
-} from "../sessions/sessions.ts";
-import { isSessionName } from "../shared/session-name.ts";
 import { backlogIds, branchKinds, configPath, loadConfig, toolCmd } from "../config/config.ts";
 import { positive, prdCapOf, readState } from "./state.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
@@ -60,7 +62,7 @@ export type ProcessTable = Map<number, { ppid: number; args: string }>;
 export type TickProcesses = (() => ProcessTable) & { stale: () => void };
 
 /**
- * One tick's process table (RISA-3006): READ (`ps -A`, sessions.ts processTable) on the first
+ * One tick's process table (RISA-3006): READ (`ps -A`, shared/processes.ts processTable) on the first
  * call, the same table after, so a tick runs ps -A once however many steps read it, and none
  * when no step does. A failed read throws the same error on every call. `stale()`, called by a
  * step that ends or rotates a session (RISA-3046), drops the table: the next call reads it
@@ -411,10 +413,12 @@ export function gather(
   const records = found.map(({ name, record }) => {
     // When it went rotating: the record's own time if it has one, else the file's mtime (the
     // last write is rotate-into.sh's marking), so an old marking reads as old, never as just now.
-    let rotatingAt = record.rotating ? ((record as { rotatingAt?: string }).rotatingAt ?? null) : null;
+    let rotatingAt: string | number | null = record.rotating
+      ? ((record as { rotatingAt?: string }).rotatingAt ?? null)
+      : null;
     if (record.rotating && rotatingAt === null)
       try {
-        rotatingAt = statSync(join(p.sessions, `${name}.json`)).mtimeMs;
+        rotatingAt = recordChangedAt(p.sessions, name);
       } catch (e) {
         // fallback: the record went since its read
         if ((e as NodeJS.ErrnoException).code !== "ENOENT")
@@ -505,7 +509,7 @@ export function gather(
           ...(psFailed || r.unknown ? { unknown: true } : {}),
         })),
         // A name whose first session.sh is still starting: a start claim, no record yet (RISA-1961).
-        ...startingUnrecorded(p.sessions, new Set(records.map((r) => r.name))).map((name) => ({
+        ...startingNames(p.sessions, new Set(records.map((r) => r.name))).map((name) => ({
           name,
           live: true,
           managed: false,
@@ -594,26 +598,6 @@ function waitedOf(main: string, env: NodeJS.ProcessEnv) {
     // fallback: no waits read; the job tick reports a broken jobs folder
     return {};
   }
-}
-
-/**
- * The names in SESSIONS with a live start claim (sessions.ts pendingPid) and no record among
- * RECORDED: a first session.sh still on its way to claude (RISA-1961).
- */
-function startingUnrecorded(sessions: string, recorded: Set<string>) {
-  let files: string[];
-  try {
-    files = readdirSync(sessions);
-  } catch (e) {
-    // fallback: no sessions folder yet, no start claims
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-      console.error(`warning: facts: listing the start claims failed: ${(e as Error).message}`);
-    return [];
-  }
-  return files
-    .filter((f) => f.endsWith(".pending"))
-    .map((f) => f.slice(0, -".pending".length))
-    .filter((name) => !recorded.has(name) && isSessionName(name) && pendingPid(sessions, name) !== null);
 }
 
 /** This machine's name, as home.ts machineName has it (home.ts is not loaded here). */

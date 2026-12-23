@@ -1,6 +1,7 @@
 // The fleet folder's plan, its refusals and the dry run (fleet-workspace slice 1): a temp
 // home with fictional checkouts made by `git init`, each with a config, and a machine
 // config naming them.
+import { SESSION_STATE } from "../sessions/facts-paths.ts";
 import {
   chmodSync,
   existsSync,
@@ -130,6 +131,7 @@ describe("the plan", () => {
         out: (s) => out.push(s),
         err: (s) => out.push(s),
         readers: quiet,
+        sessionState: SESSION_STATE,
       }),
     ).toBe(0);
     expect(out.some((l) => /nothing to move/i.test(l))).toBe(true);
@@ -292,7 +294,15 @@ describe("a read that fails", () => {
     mkdirSync(f.env.RISA_SERVICES_CONFIG ?? "");
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      expect(main(["migrate"], { env: f.env, out: () => {}, err: () => {}, readers: quiet })).toBe(0);
+      expect(
+        main(["migrate"], {
+          env: f.env,
+          out: () => {},
+          err: () => {},
+          readers: quiet,
+          sessionState: SESSION_STATE,
+        }),
+      ).toBe(0);
       expect(spy.mock.calls.flat().join("\n")).toContain("workspace: can't read the services file");
     } finally {
       spy.mockRestore();

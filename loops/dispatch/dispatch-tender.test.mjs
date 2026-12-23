@@ -108,7 +108,7 @@ describe("a stall question while a tender is live", () => {
 
   it('logs "held for the tender" and starts no helper', () => {
     mkdirSync(sessions, { recursive: true });
-    // A live tender: this test's own process, started when it did (sessions.ts isLive).
+    // A live tender: this test's own process, started when it did (liveness.ts isLive).
     writeFileSync(
       join(sessions, "tender.json"),
       JSON.stringify({

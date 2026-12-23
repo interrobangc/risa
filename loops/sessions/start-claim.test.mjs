@@ -1,0 +1,101 @@
+// The start claim (start-claim.ts): one wrapper at a time starts a name.
+import { existsSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { testTempDir } from "../test-support/test-temp.mjs";
+import { isLive } from "./liveness.ts";
+import { writeRecord } from "./record.ts";
+import { claimPending, pendingPid, readPending, releasePending } from "./start-claim.ts";
+
+describe("the start claim (RISA-1961)", () => {
+  const now = Date.parse("2026-12-03T19:10:00Z");
+  /** A process table: pid → its start (ISO), else none. */
+  const procs = (/** @type {Record<number, string>} */ t) => (/** @type {number} */ pid) =>
+    t[pid] ? { startedMs: Date.parse(t[pid]) } : null;
+
+  it("one wrapper holds it; a second gets the holder's pid until it is released", () => {
+    const dir = testTempDir("sessions-claim-");
+    const ps = procs({ 100: "2026-12-03T19:07:24Z", 200: "2026-12-03T19:08:06Z" });
+    expect(claimPending(dir, "coordinator", 100, ps, now)).toEqual({ ok: true });
+    expect(readPending(dir, "coordinator")).toEqual({ pid: 100, started: "2026-12-03T19:07:24.000Z" });
+    expect(pendingPid(dir, "coordinator", ps, now)).toBe(100);
+    expect(claimPending(dir, "coordinator", 200, ps, now)).toEqual({ held: 100 });
+    // Its own claim again is fine; another's release leaves it.
+    expect(claimPending(dir, "coordinator", 100, ps, now)).toEqual({ ok: true });
+    expect(releasePending(dir, "coordinator", 200)).toBe(false);
+    expect(releasePending(dir, "coordinator", 100)).toBe(true);
+    expect(pendingPid(dir, "coordinator", ps, now)).toBeNull();
+    expect(claimPending(dir, "coordinator", 200, ps, now)).toEqual({ ok: true });
+  });
+
+  it("takes over a dead wrapper's claim, or one whose pid another process reuses", () => {
+    const dir = testTempDir("sessions-claim-");
+    expect(claimPending(dir, "prd-t", 100, procs({ 100: "2026-12-03T19:00:00Z" }), now)).toEqual({
+      ok: true,
+    });
+    expect(claimPending(dir, "prd-t", 200, procs({ 200: "2026-12-03T19:05:00Z" }), now)).toEqual({
+      ok: true,
+    });
+    expect(readPending(dir, "prd-t")?.pid).toBe(200);
+    const reused = procs({ 200: "2026-12-03T19:09:00Z", 300: "2026-12-03T19:09:30Z" });
+    expect(pendingPid(dir, "prd-t", reused, now)).toBeNull();
+    expect(claimPending(dir, "prd-t", 300, reused, now)).toEqual({ ok: true });
+  });
+
+  it("replaces a dead claim under the takeover guard, dropping a guard whose holder is gone", () => {
+    const dir = testTempDir("sessions-claim-");
+    const ps = procs({ 300: "2026-12-03T19:09:00Z" });
+    writeFileSync(join(dir, "prd-t.pending"), JSON.stringify({ pid: 100, started: "2026-12-03T19:00:00Z" }));
+    writeFileSync(
+      join(dir, "prd-t.pending.takeover"),
+      JSON.stringify({ pid: 200, started: "2026-12-03T19:01:00Z" }),
+    );
+    expect(claimPending(dir, "prd-t", 300, ps, now)).toEqual({ ok: true });
+    expect(readPending(dir, "prd-t")?.pid).toBe(300);
+    expect(existsSync(join(dir, "prd-t.pending.takeover"))).toBe(false);
+  });
+
+  it("refuses a wrapper whose name's live session started after it began; one already running when it began is no bar", () => {
+    const dir = testTempDir("sessions-claim-");
+    // Both wrappers stalled before the claim; the other got through first and exec'd its claude (pid 300).
+    writeRecord(dir, "coordinator", { pid: 300, started: "2026-12-03T19:15:28Z" });
+    const ps = procs({ 200: "2026-12-03T19:08:06Z", 300: "2026-12-03T19:15:28Z" });
+    expect(claimPending(dir, "coordinator", 200, ps, Date.parse("2026-12-03T19:15:29Z"))).toEqual({
+      held: 300,
+    });
+    // Refused with the claim taken: the claim goes again.
+    expect(readPending(dir, "coordinator")).toBeNull();
+    // A session that was already running when this wrapper began (a second start by hand) isn't refused.
+    const later = procs({ 400: "2026-12-03T19:16:00Z", 300: "2026-12-03T19:15:28Z" });
+    expect(claimPending(dir, "coordinator", 400, later, Date.parse("2026-12-03T19:16:01Z"))).toEqual({
+      ok: true,
+    });
+  });
+
+  it("with the wrapper's own begin in ms, refuses a session started under a second after it (RISA-1973)", () => {
+    const dir = testTempDir("sessions-claim-");
+    writeRecord(dir, "coordinator", { pid: 300, started: "2026-12-03T19:15:28.700Z" });
+    // ps reads both to the second, rounded late: without the begin, 200 would pass.
+    const ps = procs({ 200: "2026-12-03T19:15:29Z", 300: "2026-12-03T19:15:29Z" });
+    const at = Date.parse("2026-12-03T19:15:30Z");
+    const begun = (/** @type {string} */ iso) => Date.parse(`2026-12-03T${iso}Z`);
+    expect(claimPending(dir, "coordinator", 200, ps, at, undefined, begun("19:15:28.200"))).toEqual({
+      held: 300,
+    });
+    expect(readPending(dir, "coordinator")).toBeNull();
+    // The record began before this wrapper did: no bar.
+    expect(claimPending(dir, "coordinator", 200, ps, at, undefined, begun("19:15:28.900"))).toEqual({
+      ok: true,
+    });
+  });
+
+  it("reads a record's or claim's start to the ms as live as its seconds form", () => {
+    const dir = testTempDir("sessions-claim-");
+    const ps = procs({ 100: "2026-12-03T19:07:25Z" });
+    for (const started of ["2026-12-03T19:07:24.613Z", "2026-12-03T19:07:24Z"]) {
+      expect(isLive({ pid: 100, started }, ps(100), now)).toBe(true);
+      writeFileSync(join(dir, "coordinator.pending"), JSON.stringify({ pid: 100, started }));
+      expect(pendingPid(dir, "coordinator", ps, now)).toBe(100);
+    }
+  });
+});

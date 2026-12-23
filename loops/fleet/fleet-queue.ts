@@ -53,7 +53,7 @@ import type { Claims } from "./fleet-claims.ts";
 import type { Digest, MachineRecord } from "./door.ts";
 import type { Ranks } from "../../backlog/door.ts";
 import type { PickFacts } from "../dispatch/dispatch-pick.ts";
-import { runningLanes } from "../sessions/running-lanes.ts";
+import { runningLanes } from "../sessions/door.ts";
 import { ranksNow } from "../scheduling/rank-overlay.ts";
 import { readLoadGate } from "../queueing/door.ts";
 import { laneCapOf, tagsOf } from "../config/machine.ts";

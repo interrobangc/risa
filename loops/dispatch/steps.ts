@@ -14,9 +14,38 @@ import {
   pushText,
   toPush,
 } from "../attention/door.ts";
-import { CAPTAIN_SESSION, machineFlavor, nextCaptain } from "../sessions/captain.ts";
-import { sessionLabel } from "../sessions/session-names.ts";
-import { contextDirOf, limitsFor, sizeRecord } from "../sessions/context.ts";
+import {
+  applyWatch,
+  briefProblem,
+  CAPTAIN_SESSION,
+  contextDirOf,
+  coordinatorText,
+  DEFAULT_MAX_BACKLOG_SESSIONS,
+  fromCoordinator,
+  heartbeatDirOf,
+  limitsFor,
+  liveState,
+  machineFlavor,
+  markRequest,
+  nextCaptain,
+  ownCall,
+  readHeartbeats,
+  readPending,
+  readRecord,
+  readRecords,
+  readRequests,
+  recordLive,
+  releaseScript,
+  requestDecision,
+  isRequestError,
+  requestLine,
+  requestNotice,
+  sessionLabel,
+  settleRequest,
+  sizeRecord,
+  stampRequest,
+  watchDecision,
+} from "../sessions/door.ts";
 import { updateRecord } from "../shared/update-record.ts";
 import { CONTEXT_OPTIONS, CONTEXT_SESSION, commandUnder, contextDecision } from "./dispatch-context.ts";
 import { DISPATCH_SESSION, KEEP_SESSION } from "./dispatch-pick.ts";
@@ -32,30 +61,11 @@ import {
   stuckWatched,
 } from "./dispatch-stuck.ts";
 import { adapterFor } from "../providers/door.ts";
-import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
 import { readRecords as readJobRecords } from "../jobs/door.ts";
 import { tickWords } from "./tick-jobs.ts";
 import { standingIdleWhy } from "../landing/land-idle.ts";
-import { briefProblem } from "../sessions/rotate.ts";
-import { ownCall } from "../sessions/hand-over.ts";
 import { START_GRACE_MS, TENDER_KIND, COORDINATOR_KIND, keepAnswerAction } from "./keep-alive.ts";
-import {
-  DEFAULT_MAX_BACKLOG_SESSIONS,
-  applyWatch,
-  coordinatorText,
-  fromCoordinator,
-  markRequest,
-  readRequests,
-  requestDecision,
-  requestLine,
-  requestNotice,
-  settleRequest,
-  RequestError,
-  stampRequest,
-  watchDecision,
-} from "../sessions/session-requests.ts";
 import { processOf, processTable } from "../shared/processes.ts";
-import { liveState, readPending, readRecord, readRecords, recordLive } from "../sessions/sessions.ts";
 import { landerWork } from "./lander-store.ts";
 import { branchKinds, configIn, loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
 import { send } from "../commands/message-send.ts";
@@ -63,11 +73,10 @@ import { HELPER_SESSION, HERE, SETUP_TIMEOUT_MS, launchBin, launchHelper, sh } f
 import { frontDoor } from "../commands/launch.ts";
 import { positive, readState, updateState } from "./state.ts";
 import { run } from "./run.ts";
-import { releaseScript } from "../sessions/release-script.ts";
 import { noPushWhy, pushLineOf, staleProcesses } from "./facts.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
 import type { ProcessTable, gather } from "./facts.ts";
-import type { LiveState } from "../sessions/sessions.ts";
+import type { LiveState } from "../sessions/door.ts";
 import type { RotationGates } from "./dispatch-context.ts";
 import { isLateCard } from "../planning/door.ts";
 
@@ -1002,7 +1011,7 @@ export function requestStep(
     try {
       stampRequest(p.requests, request.id, now);
     } catch (e) {
-      if (!(e instanceof RequestError)) throw e;
+      if (!isRequestError(e)) throw e;
       out(`session request ${request.id}: skipped (${e.message})`);
       return false;
     }

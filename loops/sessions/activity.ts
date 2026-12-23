@@ -36,7 +36,8 @@ import type { Jobs } from "../jobs/door.ts";
 import { mainCheckout } from "../shared/checkout.ts";
 import { machineFlavor } from "./captain.ts";
 import { sessionLabel } from "./session-names.ts";
-import { defaultDir, readRecords, recordLive } from "./sessions.ts";
+import { defaultDir, readRecords } from "./record.ts";
+import { recordLive } from "./liveness.ts";
 
 const USAGE = "usage: risa activity [--json] [--session <name>]";
 

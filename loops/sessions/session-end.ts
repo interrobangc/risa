@@ -21,8 +21,10 @@ import { fileURLToPath } from "node:url";
 import { oursAbove } from "../providers/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { processTable } from "../shared/processes.ts";
-import { callerRecord, defaultDir, isHeadless, liveRecord, readRecord, writeRecord } from "./sessions.ts";
-import type { SessionRecord } from "./sessions.ts";
+import { callerRecord } from "./record-target.ts";
+import { defaultDir, isHeadless, readRecord, writeRecord } from "./record.ts";
+import { liveRecord } from "./liveness.ts";
+import type { SessionRecord } from "./record.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { topicOfName } from "../roles/door.ts";
 

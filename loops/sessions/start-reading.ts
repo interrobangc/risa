@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 import { loadConfig, toolCmd } from "../config/config.ts";
 import { mainCheckout } from "../shared/checkout.ts";
 import { callerSession } from "./caller-session.ts";
-import { readRecord, sessionsDirOf } from "./sessions.ts";
+import { readRecord, sessionsDirOf } from "./record.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { topicOfName } from "../roles/door.ts";
 

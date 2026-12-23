@@ -49,13 +49,12 @@ import {
   withAskLock,
   withSent,
 } from "./asks-store.ts";
-import { factsPaths } from "../sessions/facts-paths.ts";
+import { factsPaths, liveState, passProbe, readRecords } from "../sessions/door.ts";
 import { homeOf, otherRelease } from "../fleet/door.ts";
 import { inboxStore, storeNameOf, toolCmd } from "../config/config.ts";
 import { defaultHub, hubEnv, thisMachine } from "../store/live-backend.ts";
 import { HUB_VAR } from "../config/machine.ts";
 import { processTable } from "../shared/processes.ts";
-import { liveState, readRecords, passProbe } from "../sessions/sessions.ts";
 
 /** This release's loops folder: a script elsewhere is another release's. */
 const LOOPS = join(dirname(fileURLToPath(import.meta.url)), "..");

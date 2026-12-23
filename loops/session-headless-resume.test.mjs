@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { reopenedAtOf } from "./dispatch/dispatch-stuck.ts";
-import { writeRecord } from "./sessions/sessions.ts";
+import { writeRecord } from "./sessions/record.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { runGroup, testTempDir } from "./test-support/test-temp.mjs";

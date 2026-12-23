@@ -1,6 +1,7 @@
 // The move's steps and the runner (fleet-workspace slice 2): a temp home with one checkout
 // (acme, at src/acme-co) holding two worktrees under .loops/ and one beside it, fictional
 // session, job and ports records naming its old path, and acme-console beside it, unmoved.
+import { SESSION_STATE } from "../sessions/facts-paths.ts";
 import {
   chmodSync,
   existsSync,
@@ -93,7 +94,7 @@ function fixture() {
 function run(/** @type {ReturnType<typeof fixture>} */ f, /** @type {string | undefined} */ stopAfter) {
   /** @type {string[]} */
   const log = [];
-  runSteps(f.plan(), { env: f.env, stopAfter, log: (l) => log.push(l) });
+  runSteps(f.plan(), { env: f.env, stopAfter, sessionState: SESSION_STATE, log: (l) => log.push(l) });
   // The fleet folder's CLAUDE.md is the command's (no writeDoc here): its step does nothing.
   return log.filter((l) => !l.startsWith("doc:"));
 }
@@ -213,7 +214,9 @@ describe("the move", () => {
     mkdirSync(f.to, { recursive: true });
     /** @type {string[]} */
     const log = [];
-    expect(() => runSteps(f.plan(), { env: f.env, log: (l) => log.push(l) })).toThrow(/move:acme/);
+    expect(() =>
+      runSteps(f.plan(), { env: f.env, sessionState: SESSION_STATE, log: (l) => log.push(l) }),
+    ).toThrow(/move:acme/);
     expect(log).toHaveLength(1);
     expect(log[0]).toMatch(/^move:acme: failed: /);
     expect(existsSync(f.from)).toBe(true);
@@ -236,7 +239,7 @@ describe("the job's label", () => {
     const code = `import(${JSON.stringify(join(import.meta.dirname, "workspace-steps.ts"))}).then((m) => {
       const job = { installed: true, loaded: true, main: null, tool: null };
       const plan = m.migratePlan({ machine: { repos: [{ path: ${JSON.stringify(f.from)} }] }, autostart: () => job });
-      m.runSteps(plan, { autostart: () => job, log: (l) => console.log(l) });
+      m.runSteps(plan, { sessionState: { folders: [], isHeartbeat: () => false }, autostart: () => job, log: (l) => console.log(l) });
     });`;
     const env = {
       ...process.env,

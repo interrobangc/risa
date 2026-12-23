@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // `risa workspace`: the front of fleet's workspace command (loops/fleet/workspace.ts). It hands in what
-// fleet may not know: whether the machine is busy, and who holds a dispatcher's lock.
+// fleet may not know: whether the machine is busy, who holds a dispatcher's lock, and where sessions
+// keeps its state.
 //
 //   risa workspace migrate --dry-run   the plan: the fleet folder, each project's
 //       `from -> to` or `already there`, each step, what would refuse a real run now
@@ -26,10 +27,12 @@
 // link points at runs; inside a project pinned to an older release the word is unknown.
 import { lockHolder } from "../dispatch/lock-holder.ts";
 import { workspaceMain } from "../fleet/door.ts";
+import { SESSION_STATE } from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { machineBusy } from "./machine-busy.ts";
 
 if (isMain(import.meta.url))
   process.exitCode = workspaceMain(process.argv.slice(2), {
     readers: { busy: (env) => machineBusy({ env }), dispatcher: lockHolder },
+    sessionState: SESSION_STATE,
   });

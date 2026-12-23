@@ -773,7 +773,8 @@ const main = (() => {
   }
 })();
 
-if (main) {
+/** The program's call. A function, not a top-level await: require() loads this module (sessions' door). */
+async function program() {
   let out;
   try {
     out = await runOp(process.env.RISA_HUB_URL, JSON.parse(readFileSync(0, "utf8")));
@@ -783,3 +784,5 @@ if (main) {
   writeSync(1, `${JSON.stringify(out)}\n`);
   process.exit(out.ok ? 0 : 1);
 }
+
+if (main) void program();

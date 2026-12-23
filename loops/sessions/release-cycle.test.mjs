@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { cycleSessions } from "./release-cycle.ts";
-import { writeRecord } from "./sessions.ts";
+import { writeRecord } from "./record.ts";
 import { journalOf, landingDirOf } from "../landing/journal-store.ts";
 import { pathsOf } from "../dispatch/state.ts";
 

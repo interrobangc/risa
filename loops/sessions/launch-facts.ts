@@ -14,7 +14,7 @@ import { countsAs, describe, roleOfSession } from "../roles/door.ts";
 import type { RoleFacts } from "../roles/door.ts";
 import { CONTEXT_LINK, LONG_RUN_TURN_LINE, agentFor, homeFolders } from "./agent-cli.ts";
 import { CONTEXT_SETTINGS, INBOX_MARK, RECORDER, takesPosts } from "./posts.ts";
-import { recordedAccount } from "./sessions.ts";
+import { recordedAccount } from "./record.ts";
 
 type Env = Record<string, string | undefined>;
 

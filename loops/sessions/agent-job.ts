@@ -26,12 +26,12 @@
 // outside name: the job's label, cleaned by outsideName, else side-<id>; RISA-2206) with
 // RISA_JOBS_DIR as jobs gave it, RISA_JOB_ID, RISA_SESSIONS_DIR, the caller's RISA_MACHINE_CONFIG (when
 // set, even empty) and RISA_CLAUDE_CONFIG_DIR the job's configDir; then every RISA_JOB_POLL_MS it
-// looks for the result file and at the session's record (sessions.ts isLive). A result whose second
+// looks for the result file and at the session's record (liveness.ts isLive). A result whose second
 // line is a failedLine fails the job (the context watch's past its hard limit, context.ts: a side
 // never rotates, RISA-1928). The session ending first, or a failed launch: one line, exit 1.
 //
 // The start (RISA-2171): once the opener returns 0 the side session counts alive while a
-// live wrapper holds its start claim (sessions.ts pendingPid: session.sh's steps are each
+// live wrapper holds its start claim (start-claim.ts pendingPid: session.sh's steps are each
 // bounded), and for the start grace (RISA_JOB_START_GRACE_MS, else sessions.ts's
 // START_CONFIRM_MS) with no record yet; past it, no live record and no result is "ended with
 // no result". Every end (RISA-2178: no result, a launcher failure, SIGTERM, a spawn error,
@@ -69,7 +69,9 @@ import {
 } from "./agent-job-result.ts";
 import type { AgentData, AgentJob } from "./agent-job-result.ts";
 import { processTable } from "../shared/processes.ts";
-import { START_CONFIRM_MS, pendingPid, readRecord, recordLive } from "./sessions.ts";
+import { recordLive, START_CONFIRM_MS } from "./liveness.ts";
+import { pendingPid } from "./start-claim.ts";
+import { readRecord } from "./record.ts";
 import type { RoleFacts } from "../roles/door.ts";
 import { CLEAN_END_WAIT, OPENER_EXIT_MS, sessionsDirOf, stopSide, waitFor } from "./side-session.ts";
 

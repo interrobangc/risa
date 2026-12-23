@@ -8,19 +8,12 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, w
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  briefProblem,
-  clearsHot,
-  contextHold,
-  doneFlags,
-  handoffOutcome,
-  replanClose,
-  belowWave,
-  handOverGo,
-  standingClose,
-} from "./rotate.ts";
+import { briefProblem, handoffOutcome } from "./rotate-facts.ts";
+import { belowWave, clearsHot, handOverGo, replanClose, standingClose } from "./close-choice.ts";
+import { contextHold } from "./rotate.ts";
+import { doneFlags } from "../landing/landed.ts";
 import { adapterFor, oursAbove } from "../providers/door.ts";
-import { namedTarget, resumedRecord } from "./sessions.ts";
+import { namedTarget, resumedRecord } from "./record-target.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { readGoes, spendGo, writeGo } from "../dispatch/wave-min.ts";
 import { pick } from "../dispatch/dispatch-pick.ts";

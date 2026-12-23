@@ -5,8 +5,7 @@
 import { wrapTooling } from "../checks/tooling-job.ts";
 import { lostNext } from "./lost-next.ts";
 import { JOB_USAGE, jobCommand, runToExit } from "../jobs/door.ts";
-import { startAgent } from "../sessions/agent-job.ts";
-import { keepsOneWait } from "../sessions/wait-words.ts";
+import { keepsOneWait, startAgent } from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { jobWatch } from "./job-watch.ts";
 

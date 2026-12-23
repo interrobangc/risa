@@ -31,12 +31,8 @@ import { hubCall } from "../store/hub.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { hubEnv } from "../store/live-backend.ts";
 import { HUB_VAR } from "../config/machine.ts";
-import { readRecords, recordLive } from "./sessions.ts";
-import type { SessionRecord } from "./sessions.ts";
-import { COORDINATOR, backlogLiveIn, coordinatorLive, coordinatorLiveIn } from "./coordinator-live.ts";
-
-// The live test lives in coordinator-live.ts (sessions.ts alone), for the hook to load.
-export { COORDINATOR, backlogLiveIn, coordinatorLive, coordinatorLiveIn };
+import { coordinatorLive, readRecords, recordLive, sessionsDirFor } from "./door.ts";
+import type { SessionRecord } from "./door.ts";
 
 /**
  * The dispatcher's log line for a pause the hub no longer holds (dispatch/dispatch-pause.ts writes
@@ -183,7 +179,7 @@ export function main(argv: string[], procEnv: NodeJS.ProcessEnv = process.env): 
     console.error(USAGE);
     return 2;
   }
-  const sessionsDir = procEnv.RISA_SESSIONS_DIR || join(mainDir, ".loops", ".sessions");
+  const sessionsDir = sessionsDirFor(mainDir, procEnv);
   const live = coordinatorLive({ sessions: sessionsIn(sessionsDir) });
   let notes: { id: number; text: string; at: string }[] | null = null;
   if (url)

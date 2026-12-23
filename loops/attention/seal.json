@@ -144,8 +144,7 @@
   },
   "leaving": {
     "loops/fleet/door.ts": "the move goes when every project is on the hub",
-    "loops/sessions/facts-paths.ts": "sessions' round",
-    "loops/sessions/sessions.ts": "sessions' round",
+    "loops/sessions/door.ts": "the move goes when every project is on the hub",
     "loops/store/private-store-write.ts": "the move goes when every project is on the hub"
   },
   "entering": {

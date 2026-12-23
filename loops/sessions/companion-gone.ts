@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { adapterFor } from "../providers/door.ts";
 import { isMain } from "../shared/is-main.mjs";
-import type { SessionRecord } from "./sessions.ts";
+import type { SessionRecord } from "./record.ts";
 
 /** The hook events at which it looks. */
 const EVENTS = new Set(["UserPromptSubmit", "Stop"]);

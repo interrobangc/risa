@@ -491,7 +491,7 @@ describe("prd ship", () => {
   });
 
   it("refuses a backlog session's ship before the lock while a coordinator is live (RISA-1779)", () => {
-    // A live coordinator: this test's own process, started when it did (sessions.ts isLive).
+    // A live coordinator: this test's own process, started when it did (liveness.ts isLive).
     const live = JSON.stringify({
       kind: "coordinator",
       pid: process.pid,

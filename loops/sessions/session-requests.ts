@@ -70,7 +70,8 @@ import {
 } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { basename, dirname, join, resolve } from "node:path";
-import { type RetryOpts, connectFailure, withRetry } from "../landing/hub-retry.ts";
+import { connectFailure, withRetry } from "../store/hub-db.ts";
+import type { RetryOpts } from "../store/hub-db.ts";
 import { defaultHub, thisMachine, unserved } from "../store/live-backend.ts";
 import { servedFromHub } from "../store/served.ts";
 import type { RequestRow } from "../store/hub-requests.ts";
@@ -79,30 +80,24 @@ import { isMain } from "../shared/is-main.mjs";
 import { scriptLoops } from "./release-script.ts";
 import { CAPTAINS, CAPTAIN_SESSION } from "./captain.ts";
 import { COORDINATOR } from "./coordinator-live.ts";
-import { MACHINE_TAG, PERSONA_TAG, START_GRACE_MS, workOffWhy } from "../dispatch/keep-alive.ts";
+import { START_GRACE_MS, workOffWhy } from "../dispatch/keep-alive.ts";
+import { MACHINE_TAG, PERSONA_TAG } from "./session-names.ts";
 import { MAX_TEXT, oneLine } from "../attention/door.ts";
 import { isOurs, oursAbove } from "../providers/door.ts";
 import { raiseSeq, readSeq } from "../shared/folder-seq.ts";
 import { processTable } from "../shared/processes.ts";
-import {
-  ROTATING_GRACE_MS,
-  START_CONFIRM_MS,
-  readRecord,
-  readRecords,
-  recordLive,
-  recordOfClaude,
-} from "./sessions.ts";
-import type { SessionRecord } from "./sessions.ts";
+import { recordLive, ROTATING_GRACE_MS, START_CONFIRM_MS } from "./liveness.ts";
+import { readRecord, readRecords } from "./record.ts";
+import { recordOfClaude } from "./record-target.ts";
+import type { SessionRecord } from "./record.ts";
+import { DEFAULT_MAX_BACKLOG_SESSIONS, RequestError } from "./request-error.ts";
 import { sessionStart } from "./start-reading.ts";
 
-export const DEFAULT_MAX_BACKLOG_SESSIONS = 4;
 /** The model a session requested in ROLE (none: a plain backlog session) runs on unless --model names another. */
 export const requestModel = (role: string | null | undefined): string =>
   describe(role || "backlog", { when: "request" }).model.claude ?? "";
 /** The roles a backlog-kind session can be requested in; none is a plain backlog session. */
 export const ROLES = ["researcher", "task"] as const;
-/** How long an opened request's session has to be confirmed started, from its openingAt (sessions.ts's). */
-export { START_CONFIRM_MS };
 /** How often `session wait` reads the request and its session's record. */
 const WAIT_POLL_MS = 1000;
 /** How long a settled request stays listed. */
@@ -111,8 +106,6 @@ const MAX_NAME = 40;
 const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const MODEL = /^[A-Za-z0-9._[\]-]+$/;
 const ID_FILE = /^r(\d+)\.json$/;
-
-export class RequestError extends Error {}
 
 const USAGE = `usage: ${toolCmd.prd} session start | ${toolCmd.prd} session request backlog|researcher|task <name> [--brief <file>] [--model <m>] | ${toolCmd.prd} session requests [--json] | ${toolCmd.prd} session wait <rN> [--timeout s] | ${toolCmd.prd} session cancel <rN> [--why <text>]`;
 
@@ -183,7 +176,7 @@ type HubCall = (op: string, args?: any) => any;
 type Hub = { project: string; machine: string; once: HubCall; sure: HubCall };
 
 let hubRetry: RetryOpts = {};
-/** Sets the hub writes' retry (hub-retry.ts RetryOpts): for tests only. */
+/** Sets the hub writes' retry (hub-db.ts RetryOpts): for tests only. */
 export const requestHubRetry = (opts: RetryOpts) => void (hubRetry = opts);
 
 /**
@@ -1102,7 +1095,7 @@ export const CONFIRM_LIVED_MS = 60_000;
 export const WATCH_LATE_MS = 15 * 60_000;
 
 export type WatchRecord = { name: string; record: SessionRecord; live: boolean };
-/** A start claim as written (sessions.ts readPending), live while its wrapper is. */
+/** A start claim as written (start-claim.ts readPending), live while its wrapper is. */
 export type WatchClaim = { name: string; pid: number; started: string; live: boolean };
 export type WatchDecision = {
   action: "confirm" | "wait" | "retry" | "fail";
@@ -1282,7 +1275,7 @@ function applyWatchHub(hub: Hub, dir: string, decisions: WatchDecision[], now: n
  * its session's record started at or after its doneAt and live, or ended with
  * exit 0, confirms it; such a record that ended otherwise fails it.
  * @param record the session's record
- * @param live whether that record is live (sessions.ts recordLive)
+ * @param live whether that record is live (liveness.ts recordLive)
  */
 export function waitOutcome(
   r: SessionRequest,
@@ -1306,7 +1299,7 @@ export function waitOutcome(
 /**
  * Whether E, or an error it wraps (RequestsDown's cause), is a lost or refused hub connection:
  * the hub client's HubDown naming a connect timeout, a refused or reset connect or a dropped
- * connection (hub-retry.ts connectFailure; the client wraps the driver's lost connection so).
+ * connection (hub-db.ts connectFailure; the client wraps the driver's lost connection so).
  * A query error is not.
  */
 export function droppedHub(e: unknown) {
@@ -1457,7 +1450,7 @@ async function cli(argv: string[]) {
   if (!validName(name))
     throw new RequestError(`a session name is lowercase words and dashes, ${MAX_NAME} characters at most`);
   if (brief) {
-    const { briefProblem } = await import("./rotate.ts");
+    const { briefProblem } = await import("./rotate-facts.ts");
     const why = briefProblem(brief);
     if (why) throw new RequestError(why);
   }

@@ -34,8 +34,7 @@ import { describe } from "../roles/door.ts";
 import { backlogConfig } from "../commands/backlog-config.ts";
 import { backlogIds } from "../config/config.ts";
 import { MachineConfigError, loadMachineConfig, permissionModeOf } from "../config/machine.ts";
-import type { SessionRecord } from "./sessions.ts";
-import { handOver } from "./hand-over.ts";
+import type { SessionRecord } from "./door.ts";
 import { shellWord } from "./start-arms.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
@@ -287,7 +286,7 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
       ...(fix ? [`'${fix.replaceAll("'", `'\\''`)}'`] : []),
     ].join(" ");
     const text = `Open a hotfix, ${name}${known ? `, for ${known}` : ""}, on ${model}, unless one is open on the same fault. Run: ${line}`;
-    const handed = handOver({
+    const handed = sessions.handOver({
       main: h.main,
       env: { ...env, RISA_SESSIONS_DIR: sessionsDir },
       request: {
@@ -620,9 +619,9 @@ function backlogRunner(h: Here, env: Env) {
 // The filing queue's readers load only on a rerun with a recorded filing: no other start, nor
 // a copy of the front door without backlog/, reads them.
 const require = createRequire(import.meta.url);
-type SessionsModule = typeof import("./sessions.ts");
-/** @returns the session records' module, loaded by a hotfix alone: every command loads this file */
-const sessionsModule = (): SessionsModule => require("./sessions.ts");
+type SessionsModule = typeof import("./door.ts");
+/** @returns sessions' door, loaded by a hotfix alone: every command loads this file */
+const sessionsModule = (): SessionsModule => require("./door.ts");
 /** Whether the hub's queue in MAIN still holds FILING (`f<n>`): waiting, or refused and kept. */
 function stillQueued(filing: string, main: string): boolean {
   const door: typeof import("../../backlog/door.ts") = require("../../backlog/door.ts");

@@ -1,14 +1,43 @@
 # Sessions
 
-A stub (RISA-4782): what this area is and what it must never know, written before it receives code from jobs. Its own round writes its door and its modules. Code that arrives before then is a move, said to be one, and is read against this page.
+The page rewrite-review accepted on 2026-12-23 under the user's delegation (the user has not read it), on the stub of RISA-4782. Every change here is read against it.
 
-**What it is:** sessions takes a request for a kind of agent with its parameters, starts it (asking agent roles what that kind of agent gets, then providers to launch it), hands back its id, and later ends, rotates and recovers it. It owns the record of every running session: a lasting seat by name, and an id per launch made before the process starts.
+**What it is:** sessions takes a request for a kind of agent with its parameters, starts it (asking agent roles what that kind of agent gets, then providers to launch it), hands back its id, and later ends, rotates and recovers it. It owns the record of every running session: a lasting seat by name, and an id per launch made before the process starts. It says, as a value, which sessions are live, which wait, and where each can be reached.
+
+## Its door
+
+The only thing other code may use. The code moves in by parts (RISA-5020); `seal.json` lists the names it exports so far.
+
+- **The record:** read one or all, write named fields (another area's own among them), drop one, when it last changed; the start claim.
+- **Liveness:** whether a record's session is live, being rotated or starting; the coordinator, the go-between and the tender; the caller's own session.
+- **Session facts:** who is live, who waits and where to post, for attention, messaging and fleet's scanners.
+- **Start and reopen**, headless or hosted, and **requests** for a session.
+- **End and rotate.**
+- **The context watch:** a session's size and limits, the reminder, the heartbeat of what each agent does.
+- **Names:** a session's name from its kind and topic, and back.
+- **Agent jobs, the Codex companion, the prompt facts:** the _Receiving from_ sections below.
+
+**Run by path** (`entries` in `seal.json`): every program a hook, a settings file, an older release or a script names under `loops/sessions/`, at the same path.
 
 ## What it must never know
 
-- Which provider is behind a session: providers knows. _Mistake: liveness rules per CLI inside sessions._
+- Which provider is behind a session, or a program's flags: providers knows. _Mistake: liveness rules per CLI inside sessions; `--model` and `--remote-control` written by hand at each start._
 - What a role's prompt, docs or model table say: agent roles knows. _Mistake: model tables copied into `job-agent.ts`._
-- Which work runs next or why: scheduling and dispatch know.
+- Which work runs next or why: scheduling and dispatch know. _Mistake: rotate ran the dispatcher's pick and spent a wave's go._
+- The dispatcher's state, lock or log.
+- How the backlog, a plan, a landing or a check is stored. _Mistake: the sign-off read the registry and git's status of backlog files._
+- How a message or an ask is stored: it takes their doors.
+
+**Others must never:**
+
+- Read, write or find a record, a start claim or a heartbeat by path.
+- Read the process table to find a session.
+- Judge liveness from a record's fields.
+- Reach past the door.
+
+## How to abstract here
+
+Sessions knows seats and launches, never work. Everything about work arrives as a value or an answer (close or go on, the caps, what the reminder should tell), and everything others need of a session leaves as a value. A new kind of agent is a role and an adapter, never a branch here; a new thing to know about a session is a field of the facts, never a second reader of the record.
 
 ## Receiving from jobs
 
@@ -34,3 +63,38 @@ Not here yet:
 
 - Whether a record is live. Providers says whether the program runs, and gives the fields it knows; sessions writes them in the record and judges it.
 - A session's context size: providers reads it, sessions keeps it.
+
+## Not here yet
+
+Each stays in this folder, belongs to another area by `docs/context-map.json`, takes the door, and waits:
+
+- `slice-*.ts`, `handoff-stack.ts`, `watch.ts` and `idle-command.ts` with its hand list: build's round.
+- `tend*.ts` and `coordinator.ts`: dispatch's round.
+- `start-arms.ts`, `hotfix-arm.ts`, `prototype.ts` and `builder-default.ts`: commands', where they move.
+
+Ours, but not judged here: `research.ts`, which has no home named; the dispatcher's own fields in the record (`lander`, `landerBack`, `account`, `accountAt`), set through the door by name.
+
+## Imports
+
+The base (config, shared, and of the store the modules the seal names), and the doors of roles, providers, messaging, jobs and attention. Three more doors are a true need, each of a program run by path with nobody above it: fleet's (the Codex companion and the hook wake the tender), usage's (the companion passes a reading on), the backlog's (a job's one-shot run is let into its queue folder). What `leaving` names goes with its part or its area's round. `pnpm contexts` fails on any other, by `seal.json` in this folder.
+
+## Formats that must not change
+
+Older releases, running sessions and risa-console read these.
+
+- **The record:** `.loops/.sessions/<name>.json` and every field, `<name>.pending`, `.rotate.log`, `.hand-off.log`.
+- **The heartbeat:** `.loops/.heartbeat/<name>/{session,<agent>}.json`. **Sizes:** `.context/`.
+- **A request:** `.requests/<id>.json`, its lock and brief; `.briefs/<name>.md`.
+- **An agent job's:** `result.json`, `last.md`, `pids.json`.
+- **The hub:** `session_requests` and `coordinator_notes`; the views `fleet_read.sessions`, `session_list` and `session_records`.
+- **The command lines a session is found by:** `session.sh <name>`, the remote name, a resumed conversation.
+- **The `RISA_SESSION_*` and `RISA_CONTEXT_*` variables**, every program's path here, and every `risa` word with its flags.
+
+## What keeps this page true
+
+`seal.json` and `page.test.mjs` in this folder:
+
+- **The door's names:** it exports only the listed ones, loads with `require()`, with no config or a broken one too, and never reaches the store's `hub-ops.ts`; what reaches the hub loads on a call.
+- **The imports:** none but those above, and none past the door.
+- **The folders:** no file outside builds a record's or a heartbeat's path but the listed ones, each with its reason.
+- **The entries:** only the listed modules run as a process.

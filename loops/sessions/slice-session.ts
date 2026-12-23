@@ -61,7 +61,7 @@
 //       then `start --continue`. A rotation under way, or a live session other than ID (what
 //       `holder` printed as the command began, empty: none), is left alone as start does, exit 3
 //   node slice-session.ts holder <topic> <n>
-//       the id of the slice's live session (sessions.ts sessionIdOf), or an empty line
+//       the id of the slice's live session (record.ts sessionIdOf), or an empty line
 //   node slice-session.ts live <topic> <n>
 //       exit 0 when the slice's record is live and headless, else 1; prints nothing
 //   node slice-session.ts enabled
@@ -105,22 +105,25 @@ import { isMain } from "../shared/is-main.mjs";
 import { describe } from "../roles/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { planFileIn, planText, sliceFields } from "../planning/door.ts";
-import { isHeadless } from "./headless.ts";
-import { DEFAULT_PROGRAM } from "../config/names.ts";
-import { accountEnv, accountKey, adapterFor } from "../providers/door.ts";
-import { sliceAccount } from "../scheduling/account-choice.ts";
-import { branchKinds, configPath, loadConfig, toolCommands } from "../config/config.ts";
-import { accountsOf, loadMachineConfig } from "../config/machine.ts";
-import { agentFor, headlessHere } from "./agent-cli.ts";
 import {
+  agentFor,
+  dropRecord,
+  headlessHere,
+  isHeadless,
   readRecord,
   readRecords,
   recordLive,
   rotatingNow,
   sessionIdOf,
+  sessionsDirFor,
   startHolder,
   writeRecord,
-} from "./sessions.ts";
+} from "./door.ts";
+import { DEFAULT_PROGRAM } from "../config/names.ts";
+import { accountEnv, accountKey, adapterFor } from "../providers/door.ts";
+import { sliceAccount } from "../scheduling/account-choice.ts";
+import { branchKinds, configPath, loadConfig, toolCommands } from "../config/config.ts";
+import { accountsOf, loadMachineConfig } from "../config/machine.ts";
 import { handoffPath } from "./slice-handoff.ts";
 import {
   codeBlockerBrief,
@@ -222,9 +225,6 @@ export function stampAccount(
 /** Where the slice's hand-off file is (the hand-off writer's). Pure. */
 export { handoffPath };
 
-/** Whether RECORD is a headless session's: headless.ts's, the one copy (RISA-3103). Pure. */
-export { isHeadless };
-
 /**
  * LINE, naming what the start waited on before it (WAITED, as commands/new.sh says it), when it waited. Pure.
  */
@@ -253,7 +253,7 @@ function where(topic: string, n: string, env: NodeJS.ProcessEnv = process.env) {
   if (!/^[a-z0-9][a-z0-9-]*$/.test(topic ?? "")) throw new Failure(`topic "${topic ?? ""}": not a topic`);
   if (!/^[0-9]+$/.test(n ?? "")) throw new Failure(`slice number "${n ?? ""}": digits`);
   const main = mainCheckout(env);
-  const sessions = env.RISA_SESSIONS_DIR || join(main, ".loops", ".sessions");
+  const sessions = sessionsDirFor(main, env);
   return { main, sessions, worktree: join(main, ".loops", `${topic}-${n}`), name: recordName(topic, n) };
 }
 
@@ -512,7 +512,7 @@ function launch(
   if (r.status === 3) throw new Held(lastLine(r.stderr));
   if (r.status !== 0) {
     // A record made only for the account's stamp goes with the start that failed.
-    if (stamp.made) rmSync(join(w.sessions, `${w.name}.json`), { force: true });
+    if (stamp.made) dropRecord(w.sessions, w.name);
     // session.sh removed the draft before its launch: a --restart reads it again.
     if (fromDraft && brief !== null && !existsSync(draft)) {
       mkdirSync(dirname(draft), { recursive: true });

@@ -7,7 +7,9 @@ import { mainCheckout } from "../shared/checkout.ts";
 import { sessionOf, signal } from "./agent-job-result.ts";
 import type { AgentJob } from "./agent-job-result.ts";
 import { processOf, processTable } from "../shared/processes.ts";
-import { pendingPid, readRecord, recordLive, wrapperName } from "./sessions.ts";
+import { pendingPid } from "./start-claim.ts";
+import { readRecord } from "./record.ts";
+import { recordLive, wrapperName } from "./liveness.ts";
 
 type Env = Record<string, string | undefined>;
 

@@ -16,9 +16,6 @@ import { machinePersona } from "./captain.ts";
 
 export type Env = Record<string, string | undefined>;
 
-/** Words the command refuses, or a fact a prompt can't do without: one line, and no prompt. */
-export class PromptRefusal extends Error {}
-
 /** What a script printed, without its last newlines, and on stderr; FAILED: why it didn't end well, null when it did. */
 type Ran = { out: string; err: string; failed: string | null };
 

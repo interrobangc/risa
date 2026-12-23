@@ -10,7 +10,7 @@ import { toolCmd } from "./config/config.ts";
 import { gitInit } from "./test-support/git-init.mjs";
 import { decide, hasAction, nextState, settingsFrom, watchFacts } from "./sessions/watch.ts";
 import { factsOf } from "./commands/workers.ts";
-import { recordLive } from "./sessions/sessions.ts";
+import { recordLive } from "./sessions/liveness.ts";
 import { tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));

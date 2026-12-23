@@ -24,7 +24,7 @@
 //   node lander.ts tick [--drain <state>] [--dry-run]
 //   node lander.ts <seam command> …
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { branchKinds, configPath, loadConfig } from "../config/config.ts";
@@ -49,8 +49,14 @@ import {
   writeWave,
 } from "./lander-store.ts";
 import { thisMachine } from "../store/live-backend.ts";
-import { sideRuns } from "../sessions/side-session.ts";
-import { readRecord, readRecords, writeRecord } from "../sessions/sessions.ts";
+import {
+  readRecord,
+  readRecords,
+  recordChangedAt,
+  sessionsDirFor,
+  sideRuns,
+  writeRecord,
+} from "../sessions/door.ts";
 import { lockHolder, stopText } from "./state.ts";
 import { gitCommonDir } from "../shared/checkout.ts";
 import { isStuck, staleLimitS, tickAgeS } from "./dispatch-tick.ts";
@@ -334,14 +340,14 @@ async function watchOf(deps: Deps, topic: string) {
 /** Slice N's session record, as nextSteps reads it, or null. */
 function sessionOf(deps: Deps, topic: string, n: number) {
   if (deps.session) return deps.session(topic, n);
-  const dir = deps.env.RISA_SESSIONS_DIR || join(deps.mainDir, ".loops", ".sessions");
-  const file = join(dir, `slice-${topic}-${n}.json`);
-  const rec = readJson(file);
+  const dir = sessionsDirFor(deps.mainDir, deps.env);
+  const name = `slice-${topic}-${n}`;
+  const rec = readRecord(dir, name);
   if (!rec) return null;
   return {
     live: Boolean(rec.pid && alive(Number(rec.pid))),
     started: rec.started ?? rec.startedAt ?? null,
-    rotating: rec.rotating ? rotatingAt(rec, file) : null,
+    rotating: rec.rotating ? rotatingAt(rec, dir, name) : null,
   };
 }
 
@@ -350,10 +356,10 @@ function sessionOf(deps: Deps, topic: string, n: number) {
  * its own rotatingAt, else the file's mtime (the last write is rotate-into.sh's marking), so an
  * old marking reads as old; null when neither can be read.
  */
-function rotatingAt(rec: any, file: string) {
+function rotatingAt(rec: any, dir: string, name: string) {
   if (rec.rotatingAt != null) return rec.rotatingAt;
   try {
-    return statSync(file).mtimeMs;
+    return recordChangedAt(dir, name);
   } catch {
     // fallback: the record went between its read and this stat
     return null;
@@ -774,7 +780,7 @@ export async function doJob(topic: string, kind: string, deps: Deps): Promise<nu
 // ---- the tick ------------------------------------------------------------------------------
 
 /** The machine's session records' folder: RISA_SESSIONS_DIR, else the main checkout's. */
-const sessionsDirOf = (deps: Deps) => deps.env.RISA_SESSIONS_DIR || join(deps.mainDir, ".loops", ".sessions");
+const sessionsDirIn = (deps: Deps) => sessionsDirFor(deps.mainDir, deps.env);
 
 /**
  * The session mark of the marker M (PRD _The switch_), under the topic's lock: a wave of the
@@ -789,7 +795,7 @@ function markOf(m: { topic: string; wave: number }, deps: Deps): boolean {
     m.topic,
     () => {
       const wave = readWave(deps.project, m.topic, deps.hub);
-      const dir = sessionsDirOf(deps);
+      const dir = sessionsDirIn(deps);
       const name = `prd-${m.topic}`;
       const live = wave && wave.wave === m.wave;
       if (live && wave.state !== "landed" && wave.state !== "back") {
@@ -837,7 +843,7 @@ function markOf(m: { topic: string; wave: number }, deps: Deps): boolean {
  * nothing stepping it.
  */
 function lostMarks(deps: Deps) {
-  const dir = sessionsDirOf(deps);
+  const dir = sessionsDirIn(deps);
   const at = { env: deps.env, cwd: deps.mainDir, log: deps.log };
   for (const { name, record } of readRecords(dir)) {
     if (!runningMark(name, record)) continue;
@@ -874,7 +880,7 @@ function lostMarks(deps: Deps) {
  */
 export async function tickAll(deps: Deps): Promise<number> {
   const at = { env: deps.env, cwd: deps.mainDir, log: deps.log };
-  if (!landerWork(readRecords(sessionsDirOf(deps)), at)) return 0;
+  if (!landerWork(readRecords(sessionsDirIn(deps)), at)) return 0;
   const markers = listMarkers(at);
   for (const m of markers) {
     try {

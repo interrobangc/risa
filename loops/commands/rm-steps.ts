@@ -94,7 +94,7 @@ export async function runSteps(
     try {
       // As `RISA_SESSIONS_DIR=<dir> sessions.ts live|mark-dead` read it: the last step, so no other sees it.
       env.RISA_SESSIONS_DIR = steps.sessions;
-      const { liveState, readRecord, writeRecord } = await import("../sessions/sessions.ts");
+      const { liveState, readRecord, writeRecord } = await import("../sessions/door.ts");
       const r = readRecord(steps.sessions, record);
       const state = liveState(r).state;
       if (state === "live") return 10;

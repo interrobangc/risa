@@ -4,7 +4,7 @@
 //
 //   node message-wait-stop.ts [--orphans | --owner <pid>]
 import { pidOf, stopFromHere } from "../messaging/door.ts";
-import { readRecord } from "../sessions/sessions.ts";
+import { readRecord } from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 
 /** NAME's record in PROJECT, null when it has none or NAME can't name one. */

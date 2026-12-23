@@ -172,7 +172,7 @@ import { SkepticError } from "../asks/skeptics.ts";
 import { AskError, answerAsk, hubOut, queueEntries, waitAsk } from "../attention/door.ts";
 import { toolCmd } from "../config/config.ts";
 import { kindOfName } from "../roles/door.ts";
-import { COORDINATOR } from "../sessions/coordinator-live.ts";
+import { COORDINATOR } from "../sessions/door.ts";
 import { dirOf, fail, nowOf } from "./ask-args.ts";
 import { askerHeadless, pushLabel, windowsOf } from "./ask-facts.ts";
 import { fileAsk } from "./ask-filing.ts";

@@ -9,8 +9,7 @@ import "../config/config-or-exit.ts";
 import { JobRefusal, readRecords, runToExit } from "../jobs/door.ts";
 import { tell, told, toldOf } from "../messaging/door.ts";
 import { nameOf } from "../roles/door.ts";
-import { backlogLiveIn } from "../sessions/coordinator-live.ts";
-import { sessionsDirOf } from "../sessions/sessions.ts";
+import { backlogLiveIn, sessionsDirOf } from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 
 /** Whether MAIN's own records hold a live backlog session. */

@@ -22,17 +22,25 @@ import type {
 } from "../messaging/door.ts";
 import { can } from "../providers/door.ts";
 import { nameOf, readName, topicOfName } from "../roles/door.ts";
-import { callerSession } from "../sessions/caller-session.ts";
-import { backlogLiveIn, coordinatorLiveIn } from "../sessions/coordinator.ts";
-import { isHeadless, restartLine } from "../sessions/headless.ts";
-import { passProbe, readRecord, readRecords, recordLive } from "../sessions/sessions.ts";
+import {
+  backlogLiveIn,
+  callerSession,
+  coordinatorLiveIn,
+  isHeadless,
+  passProbe,
+  readRecord,
+  readRecords,
+  recordLive,
+  restartLine,
+  sessionsDirFor,
+  sessionsDirOf,
+} from "../sessions/door.ts";
 import { sliceIdle } from "../sessions/slice-idle.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { StoreError } from "../store/private-store-read.ts";
 import { findStoreRepo, storeFor, storeProjects } from "../store/private-store-write.ts";
 import { isReport, reportMinOf, reportWindowEnd } from "../attention/door.ts";
 import { heldHere } from "./pickup-facts.ts";
-import { sessionsDirOf } from "../sessions/facts-paths.ts";
 
 type Config = Record<string, any>;
 type Env = Record<string, string | undefined>;
@@ -71,7 +79,7 @@ function storeRepoFor(config: Config, env: Env): string | null {
 
 /** Whether MAIN's records' folder has a backlog session record, live or ended. */
 const hasBacklog = (main: string) =>
-  readRecords(join(main, ".loops", ".sessions")).some(({ record }) => record?.kind === "backlog");
+  readRecords(sessionsDirOf(main)).some(({ record }) => record?.kind === "backlog");
 
 /**
  * The store's part of a send's facts, from one view of it (private-store-read.ts view: three git
@@ -183,7 +191,7 @@ function recordsIn(sessions: string, now: number) {
  * record: a live one is its driver's, offload-last-hop-4).
  */
 export function addressFacts(main: string, own: boolean, env: Env): Omit<AddressFacts, "elsewhere"> {
-  const sessions = (own && env.RISA_SESSIONS_DIR) || join(main, ".loops", ".sessions");
+  const sessions = own ? sessionsDirFor(main, env) : sessionsDirOf(main);
   const now = Date.now();
   const records = recordsIn(sessions, now);
   const live = new Set(records.filter((r) => r.live).map(({ name }) => name));
@@ -221,7 +229,7 @@ export function addressFacts(main: string, own: boolean, env: Env): Omit<Address
  * in MAIN's records (RISA_SESSIONS_DIR, else its own).
  */
 function toBacklog(main: string, env: Env): boolean {
-  const sessions = sessionsDirOf(main, env);
+  const sessions = sessionsDirFor(main, env);
   if (env.RISA_SESSION_NAME === "coordinator") return coordinatorLiveIn(sessions) && backlogLiveIn(sessions);
   return backlogOwned(sessions, env) && backlogLiveIn(sessions);
 }
@@ -282,7 +290,7 @@ export function consoleFacts(
     self: () => ({ project: here().self, machine: here().machine }),
     records: () =>
       new Map(
-        recordsIn(join(main, ".loops", ".sessions"), now).map(({ name, record, live }) => [
+        recordsIn(sessionsDirOf(main), now).map(({ name, record, live }) => [
           name,
           { topic: record.topic || null, live },
         ]),
@@ -326,7 +334,7 @@ export function readerOf(
 ): { dir: string; name: string; who: Who | null } {
   const name = callerSession(main, env, cwd) || "";
   const dir = !name || PROJECT_READERS.has(name) ? ownMailbox(main, env) : sessionMailbox(main, name, env);
-  const started = name ? readRecord(sessionsDirOf(main, env), name)?.started : null;
+  const started = name ? readRecord(sessionsDirFor(main, env), name)?.started : null;
   return { dir, name, who: name && started ? { session: name, started } : null };
 }
 
@@ -343,7 +351,7 @@ export function callerOf(main: string, env: NodeJS.ProcessEnv): Caller {
  */
 export function isMainBacklog(main: string, env: NodeJS.ProcessEnv, waiting = false): boolean {
   if (env.RISA_SESSION_NAME !== "backlog") return false;
-  const record = readRecord(sessionsDirOf(main, env), "backlog");
+  const record = readRecord(sessionsDirFor(main, env), "backlog");
   return record ? record.kind === "backlog" : waiting;
 }
 
@@ -354,7 +362,7 @@ export function isMainBacklog(main: string, env: NodeJS.ProcessEnv, waiting = fa
  */
 export function readerTest(main: string, env: NodeJS.ProcessEnv): (() => boolean) | null {
   if (env.RISA_SESSION_NAME !== "coordinator") return null;
-  const sessions = sessionsDirOf(main, env);
+  const sessions = sessionsDirFor(main, env);
   return () => coordinatorLiveIn(sessions);
 }
 

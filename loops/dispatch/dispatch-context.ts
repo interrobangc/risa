@@ -31,7 +31,7 @@
 // dispatcher's state; its asks carry the session CONTEXT_SESSION, so the reopen
 // question's matching (session "dispatch") never sees them.
 import { awaitsAnswer } from "../attention/door.ts";
-import { kilo } from "../sessions/context.ts";
+import { kilo } from "../sessions/door.ts";
 import { commandLineArgs } from "../commands/route.ts";
 
 /** The `session` of the context questions: not DISPATCH_SESSION, so a reopen never reads one. */

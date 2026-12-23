@@ -6,7 +6,7 @@
 // folder. Only a job recorded here is ever removed, never one found by name.
 import { join } from "node:path";
 import { adapterFor } from "../providers/door.ts";
-import { liveState } from "../sessions/sessions.ts";
+import { liveState } from "../sessions/door.ts";
 import { readStateFile, updateStateFile } from "./lock-holder.ts";
 
 /** A launched helper's job: its record's fields, when it was launched (epoch ms), and the removals that failed. */

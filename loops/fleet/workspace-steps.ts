@@ -546,8 +546,11 @@ function doWorktrees(
   return "did";
 }
 
-/** The state folders' JSON files under the checkout at DIR: two folders deep, no link followed. */
-function stateFiles(dir: string) {
+/** What sessions keeps in a checkout, handed in: its folders under `.loops`, and which files are heartbeats. */
+export type SessionState = { folders: string[]; isHeartbeat: (file: string, loops: string) => boolean };
+
+/** The JSON files of the state FOLDERS and the jobs' under the checkout at DIR: two folders deep, no link followed. */
+function stateFiles(dir: string, folders: string[]) {
   const loops = join(dir, ".loops");
   const files: string[] = [];
   const scan = (at: string, depth: number) => {
@@ -565,7 +568,7 @@ function stateFiles(dir: string) {
       else if (e.isDirectory() && depth > 1) scan(p, depth - 1);
     }
   };
-  for (const d of [".sessions", ".jobs", ".requests", ".heartbeat"]) scan(join(loops, d), 2);
+  for (const d of [...folders, ".jobs"]) scan(join(loops, d), 2);
   const ports = join(loops, ".services", "ports.json");
   if (existsSync(ports)) files.push(ports);
   return files;
@@ -589,7 +592,7 @@ function rewrite(value: unknown, subs: [RegExp, string][]) {
 }
 
 /** state: from becomes to in the checkout's own state records. */
-function doState({ from, to }: { from: string; to: string }) {
+function doState({ from, to }: { from: string; to: string }, sessionState: SessionState) {
   if (!existsSync(to)) throw new Error(`${to} is not there: its move has not run`);
   const subs: [RegExp, string][] = [[pathPattern(from), to]];
   const realFrom = realish(from);
@@ -597,7 +600,7 @@ function doState({ from, to }: { from: string; to: string }) {
   const paths = followers(null, {}).map(({ follow }) => follow.paths({ from, to }));
   const moved = (file: string) => paths.reduce((at, path) => path(at), file);
   let changed = 0;
-  for (const file of stateFiles(to)) {
+  for (const file of stateFiles(to, sessionState.folders)) {
     let text;
     let value;
     try {
@@ -609,7 +612,7 @@ function doState({ from, to }: { from: string; to: string }) {
       continue;
     }
     const next = rewrite(value, subs);
-    if (isInside(file, join(to, ".loops", ".heartbeat"))) renameTranscript(next, moved);
+    if (sessionState.isHeartbeat(file, join(to, ".loops"))) renameTranscript(next, moved);
     if (JSON.stringify(next) === JSON.stringify(value)) continue;
     const indent = /^[[{]\r?\n([ \t]+)/.exec(text)?.[1];
     const out = JSON.stringify(next, null, indent) + (text.endsWith("\n") ? "\n" : "");
@@ -742,13 +745,15 @@ export function runSteps(
     log = () => {},
     autostart = () => null,
     writeDoc = null,
+    sessionState,
   }: {
     env?: Env;
     stopAfter?: string;
     log?: (line: string) => void;
     autostart?: () => unknown;
     writeDoc?: ((root: string) => "written" | "kept") | null;
-  } = {},
+    sessionState: SessionState;
+  },
 ): StepResult[] {
   const moving = plan.repos.filter((r) => r.state === "move");
   const journal: Journal = plan.journal ?? {
@@ -773,7 +778,7 @@ export function runSteps(
         result = writeDoc && !kept ? "did" : "done";
       } else if (step.kind === "move") result = doMove(step);
       else if (step.kind === "worktrees") result = doWorktrees(step, journal, env);
-      else if (step.kind === "state") result = doState(step);
+      else if (step.kind === "state") result = doState(step, sessionState);
       else if (step.kind === "config") result = doConfig(step);
       else if (step.kind === "claude") result = doFollow(step);
       else throw new Error(`unknown step kind`);

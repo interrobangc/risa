@@ -26,7 +26,7 @@
 //         - a headless session record with no `ended` that the daemon no longer runs
 //           (liveState dead: its pid gone and no daemon row naming a running pid on a
 //           fresh read, never an unknown read), untouched past DEAD_RECORD_SECS: `ended`
-//           set through sessions.ts writeRecord, only while its pid is the one read and
+//           set through record.ts writeRecord, only while its pid is the one read and
 //           a second liveState still finds it dead (RISA-3360);
 //         - ci/ refs on origin older than a day with no run going
 //           (git push --delete, only while still at the same commit);
@@ -151,7 +151,7 @@ export interface TidySession {
   landed?: boolean;
   /** its record file */
   path?: string;
-  /** a headless session's record (sessions.ts isHeadless) */
+  /** a headless session's record (record.ts isHeadless) */
   headless?: boolean;
   /** the record has `ended` */
   ended?: boolean;

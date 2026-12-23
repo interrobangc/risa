@@ -155,12 +155,12 @@ describe("session requests on the hub", () => {
       child(
         "mac-a",
         `try { m.settleRequest(${JSON.stringify(dir)}, ${JSON.stringify(r.id)}, { state: "opened" }); console.log("won"); }
-         catch (e) { console.log(e instanceof m.RequestError ? "lost" : "error: " + e.message); }`,
+         catch (e) { console.log(e.requestRefused ? "lost" : "error: " + e.message); }`,
       ),
       child(
         "mac-b",
         `try { m.cancelRequest(${JSON.stringify(dir)}, ${JSON.stringify(r.id)}, "not needed"); console.log("won"); }
-         catch (e) { console.log(e instanceof m.RequestError ? "lost" : "error: " + e.message); }`,
+         catch (e) { console.log(e.requestRefused ? "lost" : "error: " + e.message); }`,
       ),
     ]);
     const outcomes = [opened.out.trim(), cancelled.out.trim()];

@@ -26,7 +26,7 @@ import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
 import { HERE, launchBin } from "./base.ts";
 import { alive, projectName, readState, updateState } from "./state.ts";
 import { endSession, run } from "./run.ts";
-import { releaseScript } from "../sessions/release-script.ts";
+import { releaseScript } from "../sessions/door.ts";
 import { machineOf } from "./facts.ts";
 import { openHotfix } from "./steps.ts";
 import { DRAIN_SESSION } from "./drain.ts";

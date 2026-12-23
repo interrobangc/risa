@@ -1,11 +1,12 @@
 // coordinator-live: whether a coordinator, the main backlog session or a tender is live (agent-roles).
-// A module of its own, importing sessions.ts alone, so the context hook (context.ts) loads it without the
-// hub's modules; coordinator.ts re-exports the coordinator's, and every other module imports them there.
+// A module of its own, importing the record and its liveness alone, so the context hook (context.ts) loads it without the
+// hub's modules.
 //
 // Each has a record under its own name, of the kind of that name. Two ways to ask: over sessions already
 // read (coordinatorLive, goBetweenLive, tenderLive, or whoIsLive for the three), or of a records folder,
 // reading that one record (coordinatorLiveIn, backlogLiveIn, tenderLiveIn: one process lookup each).
-import { readRecord, recordLive } from "./sessions.ts";
+import { readRecord } from "./record.ts";
+import { recordLive } from "./liveness.ts";
 
 /** The coordinator's record name and kind. */
 export const COORDINATOR = "coordinator";

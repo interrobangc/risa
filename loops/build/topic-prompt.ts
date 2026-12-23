@@ -20,8 +20,8 @@ import { cardIn, copyStatus, planAnswer, planFile, readCard, topicFlags } from "
 import { describe, prompt } from "../roles/door.ts";
 import type { Prompt, PromptFacts } from "../roles/door.ts";
 import "../config/config-or-exit.ts";
-import { PromptRefusal, commonFacts, gathering, waitsFor } from "../sessions/prompt-facts.ts";
-import type { Env, Gathering } from "../sessions/prompt-facts.ts";
+import { commonFacts, gathering, PromptRefusal, waitsFor } from "../sessions/door.ts";
+import type { Env, Gathering } from "../sessions/door.ts";
 
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
 

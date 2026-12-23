@@ -90,7 +90,14 @@ import {
   getAsk as getAskDefault,
 } from "../attention/door.ts";
 import { backlogIds, loadConfig, storeNameOf } from "../config/config.ts";
-import { coordinatorLiveIn, goBetweenLive } from "../sessions/coordinator-live.ts";
+import {
+  coordinatorLiveIn,
+  createRequest as createRequestDefault,
+  goBetweenLive,
+  readRequests as readRequestsDefault,
+  sessionNameOf,
+  sessionsDirOf,
+} from "../sessions/door.ts";
 import { DISPATCH_SESSION } from "../dispatch/dispatch-pick.ts";
 import { describe } from "../roles/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
@@ -99,12 +106,6 @@ import { compareVersions, versionParts } from "../shared/versions.ts";
 import { pinName } from "../fleet/door.ts";
 import { deliverLocal, ownMailbox } from "../messaging/door.ts";
 import { itemsBetween } from "./releases.ts";
-import {
-  createRequest as createRequestDefault,
-  readRequests as readRequestsDefault,
-  sessionNameOf,
-} from "../sessions/session-requests.ts";
-import { sessionsDirOf } from "../sessions/sessions.ts";
 import { signalReport } from "../commands/report-facts.ts";
 
 /** A git runner: the args, its stdout. */

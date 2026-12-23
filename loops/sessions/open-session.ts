@@ -98,24 +98,25 @@
 // Env: the Claude folders' stand-ins for tests (host.ts); RISA_INBOX_DIR (the inbox session's directory when its record has none;
 // default ~/.risa/inbox); RISA_TENDER_MODEL (the tender's model, default sonnet); RISA_SESSIONS_DIR (default .sessions beside the worktree).
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { homedir } from "node:os";
+import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { scriptLoops } from "./release-script.ts";
-import { isHeadless } from "./headless.ts";
-import { accountChoice, accountEnv, accountsProgram, adapterFor, programOf } from "../providers/door.ts";
+import { isHeadless, readRecord } from "./record.ts";
+import { accountsProgram, adapterFor, programOf } from "../providers/door.ts";
 import { AGENT_CLI_VAR, agentFor } from "./agent-cli.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { CAPTAIN_SESSION, pickCaptain } from "./captain.ts";
 import { orchestratorModel } from "../dispatch/lander-model.ts";
 import "../config/config-or-exit.ts";
+import { envOf, inboxDirOf } from "./inbox-place.ts";
 import { countsAs, describe, topicOfName } from "../roles/door.ts";
 import { readBacklog } from "../../backlog/door.ts";
-import { pendingPid, readRecord, recordLive } from "./sessions.ts";
+import { pendingPid } from "./start-claim.ts";
+import { recordLive } from "./liveness.ts";
 import { plannerModelFor, planFileIn, runsThrough } from "../planning/door.ts";
-import type { SessionRecord } from "./sessions.ts";
+import type { SessionRecord } from "./record.ts";
 import type { Machine } from "../config/machine.ts";
 import { branchKinds, configIn, loadConfig, toolCmd } from "../config/config.ts";
 import {
@@ -126,10 +127,6 @@ import {
   tenderToolsOf,
 } from "../config/machine.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
-
-/** The environment a session of KIND in MAIN's repo runs with (its account's folder). */
-const envOf = (kind: string, main: string | null) =>
-  accountEnv(process.env, accountChoice({ main, pin: countsAs(kind).project })?.dir);
 
 /** A word safe in a shell line as is, else single-quoted. */
 const sh = (s: string) => (/^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
@@ -154,36 +151,6 @@ const COORDINATOR = "coordinator";
 /** The logs a session's conversation is looked for in: those of the machine's accounts. */
 const logs = () => accountsProgram().wrote;
 
-/** The inbox session's directory: its record's, else RISA_INBOX_DIR, else ~/.risa/inbox (prd.sh's). */
-export function inboxDirOf(record: { dir?: string } | null | undefined, env = process.env) {
-  return record?.dir || env.RISA_INBOX_DIR || join(homedir(), ".risa", "inbox");
-}
-
-/**
- * Why the inbox session can't be opened unattended in DIR, or null when it can:
- * Claude Code asks once whether to trust a new folder, and its default answer
- * exits. Trusted is a saved conversation there (a session got past the
- * question), or Claude Code's config marking DIR or a folder above it accepted.
- * Both are only read.
- */
-export function inboxUntrusted(
-  dir: string,
-  {
-    projects = logs().root(envOf("inbox", ownMain())),
-    trusts = (real: string) => accountsProgram().account.trusts(real, envOf("inbox", ownMain())),
-  } = {},
-) {
-  const ask = `run \`${toolCmd.prd} inbox\` once by hand and accept the folder`;
-  let real;
-  try {
-    real = realpathSync(dir);
-  } catch {
-    return `its directory ${dir} doesn't exist yet: ${ask}`;
-  }
-  if (logs().has(projects, real) || trusts(real)) return null;
-  return `its directory ${real} isn't trusted yet: ${ask}`;
-}
-
 /**
  * The first message of a continued prd or plan session: after a usage limit
  * (--carry-on, the default), else after any other reopen (a restart, a crash, a
@@ -206,7 +173,6 @@ export function carryOnPrompt(
 }
 
 /** Whether RECORD is a headless session's: headless.ts's, the one copy (RISA-3103). */
-export { isHeadless };
 
 /**
  * A headless record's facts: whether its session is live, the config folder the
@@ -583,16 +549,6 @@ const mainOf = (dir: string) =>
   execFileSync("git", ["-C", dir, "worktree", "list", "--porcelain"], { encoding: "utf8" })
     .split("\n")[0]
     .replace(/^worktree /, "");
-
-/** The main checkout of the repo this opener is in, or null. */
-const ownMain = () => {
-  try {
-    return mainOf(dirname(fileURLToPath(import.meta.url)));
-  } catch {
-    // fallback: an opener outside a git repo has no main checkout
-    return null;
-  }
-};
 
 /**
  * A headless record's facts (HeadlessFacts): live by its pid; the folder its kind

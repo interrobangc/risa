@@ -5,6 +5,7 @@
 // folder (fleet/autostart-launchd.test.mjs's fixture). The command runs in-process (`main`) with
 // blockers' machine-wide readers quiet, since this machine's own landings and watchdog
 // runs would refuse it; one run goes through bin/risa as a child.
+import { SESSION_STATE } from "../sessions/facts-paths.ts";
 import {
   chmodSync,
   existsSync,
@@ -148,6 +149,7 @@ esac
       out: (s) => lines.push(s),
       err: (s) => lines.push(s),
       readers: { ...quiet, ...over },
+      sessionState: SESSION_STATE,
     });
   };
   const to = { acme: join(root, "acme"), console: join(root, "acme-console") };

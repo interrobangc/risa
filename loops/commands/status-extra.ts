@@ -72,7 +72,17 @@ import { isStuck, pidAlive, staleLimitS, tickAgeS } from "../dispatch/dispatch-t
 import { awaitsAnswer, decidedForYou, listAsks, shorten } from "../attention/door.ts";
 import { age } from "../shared/age.ts";
 import { span } from "../shared/span.ts";
-import { contextDirOf, liveSizes, recordLimits, sizeNote, sizeRecord } from "../sessions/context.ts";
+import {
+  contextDirOf,
+  liveSizes,
+  liveState,
+  passProbe,
+  pendingPart,
+  readRecords,
+  recordLimits,
+  sizeNote,
+  sizeRecord,
+} from "../sessions/door.ts";
 import { linkPart, otherRelease, otherReleaseLine } from "../fleet/door.ts";
 import { serviceInstalled } from "../dispatch/dispatcher-service.ts";
 import {
@@ -87,8 +97,7 @@ import {
   stopText,
 } from "../dispatch.mjs";
 import { branchKind, readData, usualTime } from "../cost/metrics.ts";
-import { pendingPart } from "../sessions/session-requests.ts";
-import { type LiveState, liveState, passProbe, readRecords } from "../sessions/sessions.ts";
+import type { LiveState } from "../sessions/door.ts";
 import { LEASE_KINDS, ciClient, usualCheck } from "../testing/door.ts";
 import type { Usual } from "../testing/door.ts";
 import { toldOf } from "../messaging/door.ts";

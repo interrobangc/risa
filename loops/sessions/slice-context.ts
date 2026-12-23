@@ -18,22 +18,24 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import {
-  LOOP_HARD as HARD,
-  LOOP_SOFT as SOFT,
   contextDirOf,
   hookDecision,
   inboxEvent,
+  isHeadless,
   kilo,
+  LOOP_HARD as HARD,
+  LOOP_SOFT as SOFT,
+  readRecord,
+  recordHeartbeat,
   recordInbox,
+  reportGoneCompanion,
+  sessionPidFor,
   sessionSize,
   sizeRecord,
-} from "./context.ts";
+} from "./door.ts";
 import { updateRecord } from "../shared/update-record.ts";
-import { recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
 import { hookInput } from "../providers/door.ts";
-import { isHeadless } from "./headless.ts";
-import { reportGoneCompanion } from "./companion-gone.ts";
-import { readRecord, type SessionRecord } from "./sessions.ts";
+import type { SessionRecord } from "./door.ts";
 import { toolCmd } from "../config/config.ts";
 import { hookStartWatch } from "../messaging/door.ts";
 
