@@ -21,7 +21,7 @@ import { describe } from "../roles/door.ts";
 import { loadConfig } from "../config/config.ts";
 import { type CheckAnswer, type CheckFinding, notRun, writeAnswer } from "../landing/check-answer.ts";
 import { ciListPaths } from "../landing/codex-review.ts";
-import { rowFlags } from "../sessions/builder-topic.ts";
+import { rowFlags } from "../planning/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { SKEPTIC_DIR_VAR, skepticDir } from "./card-section.ts";
 import { fixDiff, gitOut, trunkRef } from "./code-diff.ts";

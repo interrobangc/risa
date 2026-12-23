@@ -2,7 +2,7 @@
 // landing and close on test-support/rotate-fixture.mjs's throwaway repo and its own backlog:
 // only claude and GitHub (land-fixture.mjs's gh) are stand-ins. The test does the builder's
 // part: it commits the work and marks the plan's parts done.
-// Tests ./builder-topic.ts, session.sh and open-session.sh. The second case lands a built topic
+// Tests ./builder-topic.ts, ../sessions/session.sh and open-session.sh. The second case lands a built topic
 // through `risa check-and-land` (landing-call-0), with the real review, CI and Codex checks.
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

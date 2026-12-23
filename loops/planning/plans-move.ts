@@ -37,7 +37,7 @@ import { notPrivate } from "../config/repo-visibility.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { PlanError } from "./plan-copy.ts";
 import { PLAN_KINDS, type PlanKind } from "./plan-home.ts";
-import { PREFS_FILE } from "../roles/door.ts";
+import { rolesDoor } from "./on-call.ts";
 
 /** Pushes tried before the move gives up. */
 const TRIES = 5;
@@ -396,7 +396,7 @@ export function movePlans(o: Move): string[] {
   const m = mover(o);
   const where = `${o.remote}/${o.trunk}`;
   const storePath = (topic: string, kind: PlanKind) => `${store.folder}/${topic}-${kind}.md`;
-  const prefsStore = `${store.folder}/${PREFS_FILE}`;
+  const prefsStore = `${store.folder}/${rolesDoor().PREFS_FILE}`;
   const clone = storeFor(store.repo, { env: o.env ?? process.env });
 
   const tmpIndex = join(o.gitDir, `${o.name}-plans-move-index-${process.pid}`);

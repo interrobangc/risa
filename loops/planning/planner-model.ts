@@ -3,10 +3,8 @@
 //
 // CLI: node planner-model.ts <topic> <main checkout>   prints the model
 import { isMain } from "../shared/is-main.mjs";
-import { loadConfig } from "../config/config.ts";
-import "../config/config-or-exit.ts";
-import { readBacklog } from "../../backlog/door.ts";
-import { describe } from "../roles/door.ts";
+import { loadConfig, loadConfigOrExit } from "../config/config.ts";
+import { backlogDoor, rolesDoor } from "./on-call.ts";
 
 /**
  * TOPIC's row's flags in MAIN's live registry; none when it can't be read.
@@ -22,7 +20,9 @@ export function plannerFlags(
   }: { config?: Record<string, any>; env?: Record<string, string | undefined> } = {},
 ): string[] {
   try {
-    const rows = readBacklog(config ?? loadConfig({ env }).config, main, { env }).topics();
+    const rows = backlogDoor()
+      .readBacklog(config ?? loadConfig({ env }).config, main, { env })
+      .topics();
     return rows.find((r) => r.topic === topic)?.flags ?? [];
   } catch (e) {
     // fallback: an unread row has no flags, so the planner's usual model, said aloud
@@ -35,9 +35,10 @@ export function plannerFlags(
 
 /** The Claude model TOPIC's planner opens on, fresh or again, from MAIN's live registry. */
 export const plannerModelFor = (...args: Parameters<typeof plannerFlags>): string =>
-  describe("plan", { when: "open", flags: plannerFlags(...args) }).model.claude ?? "";
+  rolesDoor().describe("plan", { when: "open", flags: plannerFlags(...args) }).model.claude ?? "";
 
 if (isMain(import.meta.url)) {
+  loadConfigOrExit("planner-model");
   const [topic, main] = process.argv.slice(2);
   if (!topic || !main) {
     console.error("usage: planner-model.ts <topic> <main checkout>");

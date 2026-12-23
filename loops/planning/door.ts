@@ -3,8 +3,9 @@
 // PAGE.md.
 //
 // It and what it imports load with require() too, so with no top-level await, and nothing here
-// ends the process as it loads (config-or-exit.ts does): status-trim.ts, which is run by path,
-// is never exported here, nor plan-sync.ts.
+// ends the process as it loads (config-or-exit.ts does): the programs status-trim.ts, which does,
+// and plan-sync.ts are never exported here (page.test.mjs). The backlog's and agent roles' doors
+// are loaded on a call: every start of a hook or a prompt pays for what loads with this.
 export {
   PlanError,
   status as copyStatus,
@@ -55,3 +56,6 @@ export type { StatusRow } from "./status.ts";
 export { anchorsRun } from "./anchors.ts";
 export { planCli } from "./plan-check.ts";
 export type { RunningRead } from "./plan-check.ts";
+export { builderDefault, markBuilder } from "./builder-default.ts";
+export { builderTopic, rowFlags, topicFlags } from "./builder-topic.ts";
+export { plannerFlags, plannerModelFor } from "./planner-model.ts";

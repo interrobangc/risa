@@ -1,7 +1,7 @@
 // `risa check-and-land` (check-and-land.ts) on a real repo, its origin and the topic's worktree,
 // with stand-ins for what it starts: `risa` (each subcommand logged, then the case's script of that
 // name), the code review and the GitHub tests (a script answering what the case says) and gh.
-// The real `risa land` is in sessions/builder-topic-run.test.mjs.
+// The real `risa land` is in planning/builder-topic-run.test.mjs.
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";

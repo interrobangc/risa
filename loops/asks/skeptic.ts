@@ -305,7 +305,7 @@ function goals(argv: string[]) {
   console.log(JSON.stringify(goalsAt(opts.topic, opts.tip)));
 }
 
-const BUILDER = join(import.meta.dirname, "../sessions/builder-topic.ts");
+const BUILDER = join(import.meta.dirname, "../planning/builder-topic.ts");
 
 /** Whether TOPIC is a builder's: builder-topic.ts, a child, so `gate` and the rest load no backlog module. */
 const isBuilder = (topic: string) => {
