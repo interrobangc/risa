@@ -222,7 +222,7 @@ printf '%s\\n' "$PWD" "$RISA_SESSIONS_DIR" >"$STUB_STATE/session-at"
       mkdirSync(join(wt, "work/plans"), { recursive: true });
       writeFileSync(join(wt, "work/plans/w-plan.md"), plan(MERGED, "run everything through"));
       const facts = () =>
-        runLine(`node ${scripts("sessions/rotate-facts.ts")} facts ${main} ${join(wt, "..")} prd-w 1`, {
+        runLine(`node ${scripts("commands/rotate-front.ts")} facts ${main} ${join(wt, "..")} prd-w 1`, {
           RISA_CONFIG: at,
         }).stdout;
       try {
@@ -284,7 +284,7 @@ printf '%s\\n' "$PWD" "$RISA_SESSIONS_DIR" >"$STUB_STATE/session-at"
       expect(handed()).toContain("gpt-after");
       const reads = counted
         .starts()
-        .filter((l) => /(machine|config)\.ts |rotate-facts\.ts (start|facts) /.test(l));
+        .filter((l) => /(machine|config)\.ts |rotate-front\.ts (start|facts) /.test(l));
       expect(reads).toHaveLength(1);
     });
 

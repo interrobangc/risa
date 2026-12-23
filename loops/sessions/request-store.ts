@@ -34,7 +34,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { ConfigError, configIn, loadConfig, storeNameOf } from "../config/config.ts";
+import { ConfigError, configIn, loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
 import { describe } from "../roles/door.ts";
 import { raiseSeq, readSeq } from "../shared/folder-seq.ts";
 import { withRetry } from "../store/hub-db.ts";
@@ -44,6 +44,9 @@ import { defaultHub, thisMachine, unserved } from "../store/live-backend.ts";
 import { servedFromHub } from "../store/served.ts";
 import { RequestError } from "./request-error.ts";
 import { ageOf, gone, withRequestLock } from "./request-lock.ts";
+
+/** The usage of `risa session`, which a refused request ends with too. */
+export const USAGE = `usage: ${toolCmd.prd} session start | ${toolCmd.prd} session request backlog|researcher|task <name> [--brief <file>] [--model <m>] | ${toolCmd.prd} session requests [--json] | ${toolCmd.prd} session wait <rN> [--timeout s] | ${toolCmd.prd} session cancel <rN> [--why <text>]`;
 
 /** The model a session requested in ROLE (none: a plain backlog session) runs on unless --model names another. */
 export const requestModel = (role: string | null | undefined): string =>
@@ -316,7 +319,7 @@ export function createRequest(
   },
 ) {
   if (!validName(name)) throw new RequestError(NAME_RULE);
-  if (role && !ROLES.includes(role as any)) throw new RequestError(`not a role: ${role}`);
+  if (role && !ROLES.includes(role as any)) throw new RequestError(`not a role: ${role}. ${USAGE}`);
   if (role === "task" && !brief) throw new RequestError("a task request needs its steps: --brief <file>");
   if (model && !MODEL.test(model)) throw new RequestError(`not a model name: ${model}`);
   const hub = hubOf(dir);

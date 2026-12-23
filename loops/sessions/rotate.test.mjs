@@ -1,6 +1,6 @@
-// Rotation's pure part (sessions/rotate.ts) and `pnpm prd rotate` (rotate.sh), against
+// Rotation's pure part (sessions/rotate.ts, rotate-facts.ts) and `pnpm prd rotate` (rotate.sh), against
 // test-support/rotate-fixture.mjs's throwaway repo and stub claude. The rest of rotation's
-// tests: rotate-standing (a standing topic's run), rotate-into (rotate-into.sh),
+// tests: commands/close-verdict (whether a hand-over closes), rotate-standing (a standing topic's run), rotate-into (rotate-into.sh),
 // rotate-self (--self and the inbox session) and rm-done (`pnpm prd rm`'s done
 // flag), split so Vitest's workers spread them.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -9,14 +9,11 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { briefProblem, handoffOutcome } from "./rotate-facts.ts";
-import { belowWave, clearsHot, handOverGo, replanClose, standingClose } from "./close-choice.ts";
 import { contextHold } from "./rotate.ts";
-import { doneFlags } from "../landing/landed.ts";
+import { doneFlags } from "../landing/door.ts";
 import { adapterFor, oursAbove } from "../providers/door.ts";
 import { namedTarget, resumedRecord } from "./record-target.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { readGoes, spendGo, writeGo } from "../dispatch/wave-min.ts";
-import { pick } from "../dispatch/dispatch-pick.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { BRANCH } from "../store/private-store-read.ts";
 import {
@@ -95,246 +92,23 @@ describe("the pure part", () => {
     rmSync(file);
   });
 
-  it("clears hot files only for a standing row that has some", () => {
-    const rows = [
-      { topic: "f", flags: ["standing"], hot: ["loops/"] },
-      { topic: "g", flags: ["standing"], hot: [] },
-      { topic: "p", flags: [], hot: ["web/"] },
-    ];
-    expect(clearsHot(rows, "f")).toBe(true);
-    expect(clearsHot(rows, "g")).toBe(false);
-    expect(clearsHot(rows, "p")).toBe(false);
-    expect(clearsHot(rows, "missing")).toBe(false);
-  });
-
-  it("closes for a replan a flagged row that isn't done or held (RISA-998)", () => {
-    const rows = [
-      { topic: "a", flags: ["replan"] },
-      { topic: "b", flags: [] },
-      { topic: "c", flags: ["replan", "done"] },
-      { topic: "d", flags: ["hold", "replan"] },
-      { topic: "e", flags: ["standing", "replan"] },
-    ];
-    expect(replanClose(rows, "a")).toBe(true);
-    expect(replanClose(rows, "b")).toBe(false);
-    expect(replanClose(rows, "c")).toBe(false);
-    expect(replanClose(rows, "d")).toBe(false);
-    expect(replanClose(rows, "e")).toBe(true);
-    expect(replanClose(rows, "missing")).toBe(false);
-  });
-
-  it("gives replan-close's verdict its own codes: 0 close, 3 not, so a crash (1) reads as neither (RISA-3565)", () => {
-    const cli = (topic, input) =>
-      spawnSync(process.execPath, [new URL("./rotate.ts", import.meta.url).pathname, "replan-close", topic], {
-        input,
-        encoding: "utf8",
-      }).status;
-    const rows = JSON.stringify([
-      { topic: "a", flags: ["replan"] },
-      { topic: "b", flags: [] },
-    ]);
-    expect(cli("a", rows)).toBe(0);
-    expect(cli("b", rows)).toBe(3);
-    expect(cli("missing", rows)).toBe(3);
-    expect(cli("a", "not json")).toBe(3);
-  });
-
   it("holds a context rotation for the slices still at work, until the hard limit", () => {
-    const planText = plan(`${MERGED}\n| 3 | 2 | handed off d4e5 | |\n| 4 | 2 | running (opus) | |`);
+    const rows = [
+      { n: 1, state: "merged (opus)" },
+      { n: 3, state: "handed off d4e5" },
+      { n: 4, state: "running (opus)" },
+    ];
     // 1 merged, 3 handed off: done with; 4 running and 5 with no row: at work.
-    expect(contextHold({ planText, slices: ["1", "3", "4", "5"], hard: 225_000 })).toEqual(["4", "5"]);
-    expect(contextHold({ planText, slices: ["1", "3"], hard: 225_000 })).toEqual([]);
+    expect(contextHold({ rows, slices: ["1", "3", "4", "5"], hard: 225_000 })).toEqual(["4", "5"]);
+    expect(contextHold({ rows, slices: ["1", "3"], hard: 225_000 })).toEqual([]);
     // Under the hard limit (B-877: 166k) it holds; past it, or once marked over, it doesn't.
-    expect(contextHold({ planText, slices: ["4"], record: { size: 166_000 }, hard: 225_000 })).toEqual(["4"]);
-    expect(contextHold({ planText, slices: ["4"], record: { size: 230_000 }, hard: 225_000 })).toEqual([]);
+    expect(contextHold({ rows, slices: ["4"], record: { size: 166_000 }, hard: 225_000 })).toEqual(["4"]);
+    expect(contextHold({ rows, slices: ["4"], record: { size: 230_000 }, hard: 225_000 })).toEqual([]);
     expect(
-      contextHold({ planText, slices: ["4"], record: { size: 200_000, hardOverAt: "x" }, hard: 225_000 }),
+      contextHold({ rows, slices: ["4"], record: { size: 200_000, hardOverAt: "x" }, hard: 225_000 }),
     ).toEqual([]);
     // No table to read: every slice counts as at work.
-    expect(contextHold({ planText: "# Plan\n", slices: ["2"], hard: 225_000 })).toEqual(["2"]);
-  });
-
-  describe("a standing topic's hand-over closes it when nothing runnable waits (RISA-952)", () => {
-    const row = (topic, extra = {}) => ({ topic, flags: [], after: [], hot: [], state: "planned", ...extra });
-    const fx = (extra = {}) => row("fx", { flags: ["standing"], state: "running", ...extra });
-    const wts = [{ name: "fx", branch: "prd/fx" }];
-    const caps = { prds: 1, planners: 1, fixesMin: 3 };
-    const close = (rows, more = {}) => standingClose({ rows, worktrees: wts, caps, ...more }, "fx");
-
-    it("closes one whose waiting items are all blocked", () => {
-      expect(close([fx({ waiting: 0 })])).toBe("no waiting items");
-      // Its items wait on another topic: an After not done, or a hot file a running topic shares.
-      expect(close([fx({ waiting: 4, after: ["big"] }), row("big", { state: "to-write" })])).toBe(
-        "nothing it could start: waits for big",
-      );
-      expect(
-        close([fx({ waiting: 4, hot: ["loops/x"] }), row("big", { state: "running", hot: ["loops/"] })], {
-          worktrees: [...wts, { name: "big", branch: "prd/big" }],
-        }),
-      ).toBe("nothing it could start: shares loops/x with big");
-      // Held: the dispatcher never starts it.
-      expect(close([fx({ waiting: 4, flags: ["standing", "hold"] })])).toMatch(
-        /^nothing it could start: on hold/,
-      );
-      // Short of the wave minimum (RISA-1658): it closes and frees its lane, whatever else waits.
-      expect(close([fx({ waiting: 1 }), row("fixes-bug", { flags: ["standing"], waiting: 4 })])).toBe(
-        "1 waiting, under the wave minimum of 3",
-      );
-      expect(close([fx({ waiting: 2 })])).toBe("2 waiting, under the wave minimum of 3");
-    });
-
-    it("rotates one below the wave minimum on its go, and fixes-urgent under it (RISA-1658)", () => {
-      const go = { by: "user", why: "ship it", at: "2027-01-15T08:00:00Z" };
-      expect(close([fx({ waiting: 1 })], { waveGo: { fx: go } })).toBeNull();
-      expect(close([fx({ waiting: 1 })], { waveGo: { other: go } })).toBe(
-        "1 waiting, under the wave minimum of 3",
-      );
-      expect(belowWave({ rows: [fx({ waiting: 1 })], caps }, "fx")).toBe(true);
-      expect(belowWave({ rows: [fx({ waiting: 3 })], caps }, "fx")).toBe(false);
-      const urgent = row("fixes-urgent", { flags: ["standing"], state: "running", waiting: 2 });
-      const facts = {
-        rows: [urgent],
-        worktrees: [{ name: "fixes-urgent", branch: "prd/fixes-urgent" }],
-        caps,
-      };
-      expect(belowWave(facts, "fixes-urgent")).toBe(false);
-      expect(standingClose(facts, "fixes-urgent")).toBeNull();
-    });
-
-    it("closes fixes-urgent with one item left; two, or one on a go, cut a wave, the go spent (RISA-1659)", () => {
-      const go = { by: "user", why: "a big one", at: "2027-01-15T08:00:00Z" };
-      const urgent = (/** @type {string[]} */ ids, more = {}) => ({
-        rows: [
-          row("fixes-urgent", {
-            flags: ["standing"],
-            state: "running",
-            waiting: ids.length,
-            waitingIds: ids,
-          }),
-        ],
-        worktrees: [{ name: "fixes-urgent", branch: "prd/fixes-urgent" }],
-        caps,
-        ...more,
-      });
-      const LONE = "one urgent item left: it goes to a hotfix";
-      expect(standingClose(urgent(["RISA-5"]), "fixes-urgent")).toBe(LONE);
-      // The item test is dispatch/urgent-hotfix.ts's: the items given, a triaged one waits.
-      expect(
-        standingClose(
-          urgent(["RISA-5"], { urgentItems: [{ id: "RISA-5", status: "triaged" }] }),
-          "fixes-urgent",
-        ),
-      ).toBe(LONE);
-      expect(standingClose(urgent(["RISA-5", "RISA-6"]), "fixes-urgent")).toBeNull();
-      expect(handOverGo(urgent(["RISA-5", "RISA-6"]), "fixes-urgent", null)).toBeNull();
-      // One on a go: a wave, and the hand-over spends the go; the next hand-over with one closes.
-      const dir = join(root, `wave-go-${Math.random().toString(36).slice(2)}`);
-      writeGo(dir, "fixes-urgent", go);
-      const withGo = urgent(["RISA-5"], { waveGo: readGoes(dir) });
-      const why = standingClose(withGo, "fixes-urgent");
-      expect(why).toBeNull();
-      expect(handOverGo(withGo, "fixes-urgent", why)).toEqual({
-        go,
-        what: "one urgent item, a wave and not a hotfix",
-      });
-      expect(spendGo(dir, "fixes-urgent")).toBeTruthy();
-      const next = urgent(["RISA-7"], { waveGo: readGoes(dir) });
-      expect(standingClose(next, "fixes-urgent")).toBe(LONE);
-      expect(handOverGo(next, "fixes-urgent", LONE)).toBeNull();
-    });
-
-    it("closes a standing one under a dispatcher pause, unless its items are claimed (RISA-2859)", () => {
-      const paused = { at: "2027-01-15T08:00:00Z", why: "usage limit" };
-      const rows = [fx({ waiting: 4 }), row("other")];
-      const facts = { rows, worktrees: wts, caps };
-      // Runnable with a free lane: rotates unpaused, closes paused, the reason carrying the pause's why.
-      expect(standingClose(facts, "fx")).toBeNull();
-      const why = standingClose(facts, "fx", { paused });
-      expect(why).toEqual(expect.any(String));
-      expect(why).toContain(paused.why);
-      expect(standingClose(facts, "fx", { paused: null })).toBeNull();
-      // Its claimed items are a wave in flight: no close.
-      expect(standingClose(facts, "fx", { paused, claimed: ["RISA-9"] })).toBeNull();
-      // A non-standing topic: never.
-      expect(standingClose(facts, "other", { paused })).toBeNull();
-    });
-
-    it("rotates one with a runnable item, as now", () => {
-      expect(close([fx({ waiting: 3 }), row("other")])).toBeNull();
-      expect(close([fx({ waiting: 3 }), row("other", { state: "hold" })])).toBeNull();
-      // Its own open question isn't a block: a fresh session carries it.
-      expect(
-        close([fx({ waiting: 3 })], {
-          asks: [{ id: "a1", kind: "question", topic: "fx", session: "prd-fx" }],
-        }),
-      ).toBeNull();
-    });
-
-    it("decides on a landed-but-planned row as the dispatcher's pick would (RISA-1003)", () => {
-      const landed = { old: { sha: "abc1234def" } };
-      // A landed-but-planned row starts in neither pick: fx, at the wave minimum, rotates.
-      expect(close([fx({ waiting: 3 }), row("old", { waiting: 1 })], { landed })).toBeNull();
-      // Below it, fx closes whether or not old could start (RISA-1658), and the pick on the facts
-      // with fx closed starts neither old nor fx.
-      expect(close([fx({ waiting: 1 }), row("old", { waiting: 1 })], { landed })).toBe(
-        "1 waiting, under the wave minimum of 3",
-      );
-      const closed = pick({
-        rows: [fx({ waiting: 1, state: "planned" }), row("old", { waiting: 1 })],
-        worktrees: [],
-        landed,
-        caps,
-      });
-      expect(closed.action).toBe("none");
-      expect(closed.reasons.find((r) => r.topic === "fx")?.why).toBe(
-        "1 waiting, under the wave minimum of 3 (a go: pnpm prd dispatch --wave-go fx)",
-      );
-    });
-
-    it("closes one past the fixes share, or whose lane fixes-urgent waits for (the user, 2026-12-01)", () => {
-      const run = (t, extra = {}) => row(t, { flags: ["standing"], state: "running", waiting: 2, ...extra });
-      const three = { prds: 3, planners: 1, fixesMin: 1 };
-      const facts = (rows, names) => ({
-        rows,
-        worktrees: names.map((t) => ({ name: t, branch: `prd/${t}` })),
-        caps: three,
-      });
-      const all = ["fixes-a", "fixes-b", "fixes-c"];
-      const rows = all.map((t) => run(t));
-      expect(standingClose(facts(rows, all), "fixes-c")).toBe(
-        "fixes topics hold 2 of the 2 lanes they may (lane cap 3 - 1)",
-      );
-      // Under the share, it rotates as before.
-      expect(standingClose(facts(rows.slice(1), all.slice(1)), "fixes-c")).toBeNull();
-      // fixes-urgent waiting with no lane free: the next fixes hand-over gives it its lane.
-      const urgent = row("fixes-urgent", { flags: ["standing"], waiting: 1 });
-      const two = ["fixes-c", "big"];
-      const withBig = [run("fixes-c"), row("big", { state: "running" }), urgent];
-      expect(standingClose({ ...facts(withBig, two), caps: { ...three, prds: 2 } }, "fixes-c")).toBe(
-        "fixes-urgent waits for a lane: it takes this one",
-      );
-      // A lone urgent item's hotfix takes the lane as its start would (RISA-1740).
-      const lone = [run("fixes-c"), row("big", { state: "running" }), { ...urgent, waitingIds: ["RISA-5"] }];
-      expect(standingClose({ ...facts(lone, two), caps: { ...three, prds: 2 } }, "fixes-c")).toBe(
-        "fixes-urgent's RISA-5 waits for a lane: its hotfix takes this one",
-      );
-      // fixes-urgent itself rotates past the share.
-      const u = ["fixes-a", "fixes-b", "fixes-urgent"];
-      expect(
-        standingClose(
-          facts(
-            u.map((t) => run(t)),
-            u,
-          ),
-          "fixes-urgent",
-        ),
-      ).toBeNull();
-    });
-
-    it("sees another topic's replan row as a to-write one: no start in its place", () => {
-      // A replan row is to be planned again, not started: alone, fx is the one the pick starts.
-      expect(close([fx({ waiting: 3 }), row("rp", { flags: ["replan"], state: "replan" })])).toBeNull();
-    });
+    expect(contextHold({ rows: [], slices: ["2"], hard: 225_000 })).toEqual(["2"]);
   });
 });
 
@@ -535,6 +309,9 @@ describe("pnpm prd rotate", { timeout: scaledWait(60_000) }, () => {
       expect(log.rotations()).toEqual([
         expect.objectContaining({ topic: "s", name: "prd-s", outcome: "refused", line: r.stderr.trim() }),
       ]);
+      r = run("commands/cli.ts", ["rotate", "s", "--mid-wave"], storeEnv);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("rotate: s's plan has unsaved changes (plan): ");
 
       expect(plans("save", "s").status).toBe(0);
       const s = start(

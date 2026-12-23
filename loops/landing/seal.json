@@ -138,6 +138,7 @@
   "leaving": {
     "loops/checks/format-check.ts": "Risa's own ship (release/ship.ts), the user's to place",
     "loops/commands/card-facts.ts": "Part 4",
+    "loops/commands/close-verdict.ts": "dispatch's round (land-idle.ts)",
     "loops/commands/report-facts.ts": "Part 6 for the retries",
     "loops/cost/metrics.ts": "dispatch's round (land-idle.ts)",
     "loops/dispatch/dispatch-context.ts": "dispatch's round (land-idle.ts)",
@@ -153,7 +154,6 @@
     "loops/landing/land-idle.ts": "dispatch's round",
     "loops/landing/land-migrations.ts": "for good: loops/commands/arms-checkout.ts, which every command loads",
     "loops/landing/land-note.ts": "for good: the hub's operations, which every hub call loads",
-    "loops/landing/landed.ts": "rewrite-sessions-12's Part 5",
     "loops/landing/machine-move.ts": "fleet's round",
     "loops/landing/refusal-cause.ts": "for good: loops/cost/metrics.ts, which vitest.config.mjs reaches",
     "loops/landing/run-log.ts": "for good: loops/sessions/heartbeat.ts, on every hook"

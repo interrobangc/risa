@@ -1,47 +1,38 @@
 // Whether a topic's hand-over goes on, closes it or closes it for a replan, and whether its removal clears
-// its hot files: decided from the registry's rows and the dispatcher's facts. Pure, but for claimedItems.
-// The dispatcher's rule, not a session's: rotate.ts's program and the door's callers read it here until it
-// moves to loops/commands/close-verdict.ts (RISA-5020's Part 5). Never the program's own reads: they
-// reach the dispatcher's state and with it the front door, which every caller of the door would then carry.
+// its hot files (RISA-5020): the dispatcher's rule, asked here by rotate.sh, new.sh and rm.sh and by the
+// dispatcher's own steps until scheduling has a home for it. It says, and acts on nothing but the go a
+// rotation spends.
 //
-//   - clearsHot(rows, topic): whether removing TOPIC's worktree clears its row's
-//     hot files: a standing topic (a fixes topic's wave sets them) that has some.
-//   - standingClose(facts, topic): why a standing topic's hand-over closes it
-//     (`rm`) instead of opening a fresh session, or null to rotate as now
-//     (RISA-952: fixes-ui idled 4 h holding the one lane with only an item that
-//     waited on another topic). Decided by the dispatcher's own pick
-//     (dispatch/dispatch-pick.ts) on the facts as they'd be with the topic closed:
-//     nothing waiting; or the pick wouldn't start it even with a lane free (an
-//     After not done, a hot file a running topic shares, `hold`); or, with the
-//     real caps, fixes-urgent waits and would take the lane it frees, or the
-//     other fixes topics already hold the fixes share (rule 5: the lane cap - 1);
-//     or, not fixes-urgent, it has fewer than caps.fixesMin waiting (the wave
-//     minimum, dispatch/wave-min.ts, RISA-1658) and no go (facts.waveGo; the CLI spends
-//     the go it rotates on: handOverGo); or, fixes-urgent, it has exactly one item
-//     waiting (dispatch/urgent-hotfix.ts urgentWaiting) and no go: the next tick routes that
-//     item to a hotfix (RISA-1659). The urgent topic waiting counts whether its pick
-//     is a start or a lone item's hotfix (RISA-1740). A non-standing topic: null. Both
-//     picks take the facts' `landed` (RISA-1003), so a landed-but-planned row
-//     counts as it does in the dispatcher's. A row flagged `replan` is to be
-//     planned again, so the pick on the closed facts sees it as it sees a
-//     `to-write` one.
-//   - replanClose(rows, topic): whether TOPIC's hand-over after a landing
-//     closes it for a replan (RISA-998): its row is flagged `replan` and is
-//     neither `done` nor `hold`. rotate.sh then checks the trunk and the merge
-//     and runs commands/rm.sh --replan; commands/new.sh's refusal of a slice reads the same rows.
-import { execFileSync } from "node:child_process";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+//   node close-verdict.ts closes <topic> <main> <trunk> <prd branch>
+//       a rotation's verdict: exit 1, nothing said, unless prd/<topic> has nothing past its last landing
+//       but docs and the registry reads; 4 to close for a replan now (replanClose, the main checkout on
+//       TRUNK, the branch merging cleanly), a replan that waits said on a `waits\t<why>` line; else
+//       standingClose's: 0 to close, 1 to rotate, 2 when the facts can't be read, with a `why\t<why>` line
+//   node close-verdict.ts replan-close <topic>
+//       stdin: the registry's `list --json`; exit 0 when the hand-over closes the topic for a replan,
+//       3 not; any other code: the check failed
+//
+// standingClose (RISA-952: fixes-ui idled 4 h holding the one lane with only an item that waited on another
+// topic) is the dispatcher's own pick (dispatch/dispatch-pick.ts) on the facts as they'd be with the topic
+// closed: nothing waiting; or no start even with a lane free (an After not done, a hot file a running topic
+// shares, `hold`); or, with the real caps, fixes-urgent waits (a start, or a lone item's hotfix, RISA-1740)
+// or the other fixes topics hold the fixes share (rule 5: the lane cap - 1); or fewer than caps.fixesMin
+// waiting (dispatch/wave-min.ts, RISA-1658) and no go (facts.waveGo; the program spends the go it rotates
+// on: handOverGo); or, fixes-urgent, one item waiting and no go: the next tick makes it a hotfix (RISA-1659).
+import { execFileSync, spawnSync } from "node:child_process";
+import { appendFileSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { branchKinds } from "../config/config.ts";
 import { DEFAULT_CAPS, SHARE_WHY, URGENT_TOPIC, pick, worktreeKind } from "../dispatch/dispatch-pick.ts";
-import { urgentWaiting } from "../dispatch/urgent-hotfix.ts";
 import type { Pick, PickFacts, PickRow } from "../dispatch/dispatch-pick.ts";
+import { urgentWaiting } from "../dispatch/urgent-hotfix.ts";
+import { goText, spendGo } from "../dispatch/wave-min.ts";
 import type { WaveGo } from "../dispatch/wave-min.ts";
+import { isMain } from "../shared/is-main.mjs";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
+import { backlogOn } from "./backlog-child.ts";
 
-/**
- * @param rows the registry (`list --json`)
- */
+/** Whether removing TOPIC's worktree clears its row's hot files: a standing topic that has some, by the registry's ROWS. */
 export function clearsHot(rows: { topic: string; flags: string[]; hot?: string[] }[], topic: string) {
   const row = rows.find((r) => r.topic === topic);
   return Boolean(row?.flags.includes("standing") && row.hot?.length);
@@ -187,7 +178,7 @@ export function claimedItems(main: string, topic: string) {
     "node",
     [
       ...TS_HOOK_ARGS,
-      join(dirname(fileURLToPath(import.meta.url)), "../commands/backlog-front.ts"),
+      join(import.meta.dirname, "backlog-front.ts"),
       "list",
       "--all",
       "--prd",
@@ -200,4 +191,109 @@ export function claimedItems(main: string, topic: string) {
   return JSON.parse(out)
     .filter((i: { status: string; owner?: string }) => i.status === "in-progress" && i.owner === owner)
     .map((i: { id: string }) => i.id);
+}
+
+type Row = { topic: string; flags?: string[] };
+const firstLine = (e: unknown) => String((e as Error)?.message ?? e).split("\n")[0];
+
+/**
+ * standingClose on the dispatcher's facts, read only for a standing topic with no item claimed: exit code
+ * 0 (close, WHY says why), 1 (rotate) or 2 (the facts can't be read, WHY says what). A go is spent, and
+ * logged with who and why, as handOverGo says.
+ */
+async function standingRun(
+  rows: Row[],
+  topic: string,
+  main: string,
+): Promise<{ code: number; why?: string }> {
+  try {
+    if (!rows.find((r) => r.topic === topic)?.flags?.includes("standing")) return { code: 1 };
+    const claimed = claimedItems(main, topic);
+    if (claimed.length) return { code: 1 };
+    // Loaded here: the dispatcher imports this module.
+    const { gather, pathsOf } = await import("../dispatch.mjs");
+    const p = pathsOf(main);
+    const { facts } = gather(p);
+    const { readState } = await import("../dispatch/state.ts");
+    const why = standingClose(facts, topic, { claimed, paused: readState(p.state).paused });
+    const spend = handOverGo(facts, topic, why);
+    if (spend && spendGo(p.waveGo, topic))
+      appendFileSync(
+        p.log,
+        `${new Date().toISOString().replace(/\.\d+Z$/, "Z")} ${topic}: ${spend.what} on ${goText(spend.go)}; the go is spent\n`,
+      );
+    return why ? { code: 0, why } : { code: 1 };
+  } catch (e) {
+    return { code: 2, why: firstLine(e) };
+  }
+}
+
+const git = (main: string, ...a: string[]) =>
+  spawnSync("git", ["-C", main, ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+
+/** Why a replan close waits (the main checkout not on TRUNK, or BRANCH not merging cleanly), or "". */
+function replanWaits(main: string, trunk: string, branch: string) {
+  const head = git(main, "symbolic-ref", "--quiet", "--short", "HEAD");
+  const on = head.status === 0 ? head.stdout.trim() : "";
+  if (on !== trunk) return `the main checkout is on ${on || "a detached HEAD"}, not ${trunk}`;
+  if (git(main, "merge-tree", "--write-tree", trunk, branch).status !== 0)
+    return `${branch} doesn't merge cleanly into ${trunk}`;
+  return "";
+}
+
+/** Whether BRANCH has nothing past its last landing in TRUNK but docs. */
+async function landed(main: string, topic: string, trunk: string, branch: string) {
+  if (git(main, "merge-base", "--is-ancestor", branch, trunk).status === 0) return true;
+  const say = console.error; // Quiet below: landing's words on a tail it can't read aren't a rotation's.
+  try {
+    const { tailOf } = await import("../landing/door.ts");
+    console.error = () => {};
+    return ["empty", "plan", "docs"].includes(tailOf(main, branch, trunk, topic).kind);
+  } catch {
+    // fallback: a tail that can't be read is no landing: rotate as usual
+    return false;
+  } finally {
+    console.error = say;
+  }
+}
+
+/** `closes`: the header's verdict, its lines printed; the exit code. */
+async function closesRun(topic: string, main: string, trunk: string, branch: string): Promise<number> {
+  if (!(await landed(main, topic, trunk, branch))) return 1;
+  // No registry: rotate as usual.
+  const list = backlogOn(main, ["prd", "list", "--json"]);
+  if (list?.status !== 0) return 1;
+  let rows: Row[];
+  try {
+    rows = JSON.parse(list.stdout);
+  } catch (e) {
+    console.log(`why\tthe registry didn't read: ${firstLine(e)}`);
+    return 2;
+  }
+  if (replanClose(rows, topic)) {
+    const waits = replanWaits(main, trunk, branch);
+    if (!waits) return 4;
+    console.log(`waits\t${waits}`);
+  }
+  const verdict = await standingRun(rows, topic, main);
+  if (verdict.why) console.log(`why\t${verdict.why.replace(/[\t\n]/g, " ")}`);
+  return verdict.code;
+}
+
+if (isMain(import.meta.url)) {
+  const [cmd, topic = "", main = "", trunk = "", branch = ""] = process.argv.slice(2);
+  if (cmd === "closes" && branch) void closesRun(topic, main, trunk, branch).then(process.exit);
+  else if (cmd === "replan-close" && topic) {
+    let rows: unknown = [];
+    try {
+      rows = JSON.parse(readFileSync(0, "utf8"));
+    } catch (e) {
+      console.error(`close-verdict: the registry didn't read, so no close: ${firstLine(e)}`);
+    }
+    // 3, not 1, for "not": a crash exits 1, and new.sh refuses on it (RISA-3565).
+    process.exit(Array.isArray(rows) && replanClose(rows, topic) ? 0 : 3);
+  } else {
+    console.error("usage: close-verdict.ts closes <topic> <main> <trunk> <branch> | replan-close <topic>");
+    process.exit(2);
+  }
 }

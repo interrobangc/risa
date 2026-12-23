@@ -23,13 +23,13 @@
 #
 # After a landing (not --mid-wave, no slice worktree, nothing but docs past
 # the branch's last landing, none of its items still claimed in-progress), a
-# standing (fixes) topic with nothing runnable waiting (sessions/rotate.ts
-# standing-close: the dispatcher's pick, as if the topic were closed) is
+# standing (fixes) topic with nothing runnable waiting (commands/close-verdict.ts
+# closes: the dispatcher's pick, as if the topic were closed) is
 # closed instead: its commands/rm.sh, then its session ends, one line saying
 # why; the dispatcher starts it again once it has work (RISA-952).
 #
 # The replan close (RISA-998), after the same landing test and before the
-# standing close: a row flagged replan (sessions/rotate.ts replan-close: not done or
+# standing close: a row flagged replan (commands/close-verdict.ts replan-close: not done or
 # hold) closes so its planner rewrites the slices still to run from the trunk.
 # With the main checkout on the trunk and the branch merging cleanly into it
 # (git merge-tree), commands/rm.sh --replan lands the Markdown tail past the last
@@ -369,11 +369,22 @@ log_name=$name log_topic=$topic
 plan=plans/$topic-plan.md
 [[ -z $(git -C "$dir" status --porcelain -- "$plan" 2>/dev/null) ]] ||
   refuse "rotate: $plan has uncommitted changes: commit _Status_ first, so the fresh session reads where you are"
+# What the areas above say of the topic, in one node start (commands/rotate-front.ts plan): its plan's
+# unsaved edits, its outstanding runs (not mid-wave) and its plan's rows, for the reads below. Best effort.
+f_saved="" f_out=5 f_runs="" f_rows="[]"
+facts=$(cd "$main" && node "$bin/commands/rotate-front.ts" plan "$topic" "$main" "$dir" "$dir/$plan" ${mid_wave:+--mid-wave} 2>/dev/null) || true
+while IFS=$'\t' read -r k v; do
+  case $k in
+    unsaved) f_saved+=${f_saved:+$'\n'}$v ;;
+    outstanding) f_out=$v ;;
+    outstanding-runs) f_runs=$v ;;
+    rows) f_rows=$v ;;
+  esac
+done <<<"$facts"
 # A store topic's pulled plan is excluded from git: its unsaved edits hold the same way.
-# Best effort: a status that can't be read (no config, no store) holds nothing.
-saved=$(cd "$dir" && backlog_run plans status "$topic" --dir "$dir" 2>/dev/null) || true
-[[ $saved != unsaved:* ]] ||
-  refuse "rotate: $topic's plan has unsaved changes (${saved#unsaved: }): $backlog_cmd plans save $topic first, so the fresh session reads where you are"
+# A status that can't be read (no config, no store) holds nothing.
+[[ -z $f_saved ]] ||
+  refuse "rotate: $topic's plan has unsaved changes (${f_saved#unsaved: }): $backlog_cmd plans save $topic first, so the fresh session reads where you are"
 
 # The topic's slice worktrees, by number: the facts below read whether each runs headless.
 slice_dirs=() slice_branches=() slice_nums=()
@@ -382,16 +393,14 @@ for d in "$loops"/*/; do
   [[ $b == "$slice_prefix$topic/"* ]] || continue
   slice_dirs+=("$d") slice_branches+=("$b") slice_nums+=("${b##*/}")
 done
-# What the rest reads, in one node start (sessions/rotate-facts.ts, RISA-3710: each was its own,
-# ~2 s a rotation): the topic's outstanding runs (not mid-wave), its held slices, which slices run
-# headless, the session's live pid and the fresh session's Remote Control name. Best effort, each read as its old call's failure read.
-f_out=5 f_runs="" f_held="" f_headless="" f_pid="" f_shown=""
-facts=$(cd "$main" && node "$bin/sessions/rotate-facts.ts" rotation "$topic" "$dir/$plan" "$name" "${project_name:-}" \
-  "$([[ -n $mid_wave ]] && echo - || echo "$dir")" ${slice_nums[@]+"${slice_nums[@]}"} 2>/dev/null) || true
+# What the rest reads of the sessions, in one node start (sessions/rotate-facts.ts, RISA-3710: each was its
+# own, ~2 s a rotation): the held slices of the plan's rows, which slices run headless, the session's live
+# pid and the fresh session's Remote Control name. Best effort, each read as its old call's failure read.
+f_held="" f_headless="" f_pid="" f_shown=""
+facts=$(cd "$main" && node "$bin/sessions/rotate-facts.ts" rotation "$topic" "$name" "${project_name:-}" \
+  ${slice_nums[@]+"${slice_nums[@]}"} 2>/dev/null <<<"$f_rows") || true
 while IFS=$'\t' read -r k v; do
   case $k in
-    outstanding) f_out=$v ;;
-    outstanding-runs) f_runs=$v ;;
     held) f_held=$v ;;
     headless) f_headless=$v ;;
     pid) f_pid=$v ;;
@@ -476,24 +485,13 @@ fi
 # a fresh session would hold the lane idle. Its rm (from the main checkout, so no shell is left in
 # a removed directory) leaves the row standing, not done; then the session ends here.
 # Only after a landing: not mid-wave, and nothing but docs past the branch's last landing in the
-# trunk (landing/landed.ts's tail, as commands/rm.sh reads it); its claimed items are checked in sessions/rotate.ts. The
-# registry first: only a standing row loads the dispatcher's facts. No registry: rotate as now.
-landed=""
+# trunk. commands/close-verdict.ts closes reads that, the registry and the dispatcher's facts, and says:
+# 4, a replan close now (RISA-998: only on the trunk, and only for a branch that merges cleanly, so
+# rm --replan lands its Markdown tail and the branch it deletes is merged); a replan that waits says why,
+# then the standing verdict: 0 closes, 1 rotates, anything else couldn't be told.
 if [[ -z $mid_wave && -z $slices && -z $headless && -z $kept ]]; then
-  if git -C "$main" merge-base --is-ancestor "$prd_prefix$topic" "$trunk" 2>/dev/null; then
-    landed=1
-  else
-    read -r tail_kind _ < <(node "$bin/landing/landed.ts" tail "$main" "$prd_prefix$topic" "$trunk" "$topic" 2>/dev/null) || tail_kind=""
-    case $tail_kind in empty | plan | docs) landed=1 ;; esac
-  fi
-fi
-if [[ -n $landed ]] && rows=$(cd "$main" && backlog_run prd list --json 2>/dev/null); then
-  # The replan close (RISA-998): only on the trunk, and only for a branch that merges cleanly, so
-  # rm --replan lands its Markdown tail and the branch it deletes is merged. Its checks and the
-  # standing close's run in one start (sessions/rotate.ts closes, RISA-3710): exit 4 is a replan
-  # now; a replan that waits says why, then the standing close's verdict as standing-close's.
   rc=0 waits="" why=""
-  closes=$(node "$bin/sessions/rotate.ts" closes "$topic" "$main" "$trunk" "$prd_prefix$topic" <<<"$rows") || rc=$?
+  closes=$(node "$bin/commands/close-verdict.ts" closes "$topic" "$main" "$trunk" "$prd_prefix$topic") || rc=$?
   while IFS=$'\t' read -r k v; do
     case $k in waits) waits=$v ;; why) why=$v ;; esac
   done <<<"$closes"
@@ -534,7 +532,7 @@ if [[ -n $mid_wave && $reason == context && -n $slices ]]; then
   nums=()
   for s in $slices; do nums+=("${s##*-}"); done
   rc=0
-  held=$(node "$bin/sessions/rotate.ts" context-hold "$dir/$plan" "$name" "$pid" "${nums[@]}") || rc=$?
+  held=$(node "$bin/sessions/rotate.ts" context-hold "$name" "$pid" "${nums[@]}" <<<"$f_rows") || rc=$?
   ((rc != 1)) || refuse "rotate: a context rotation under the hard limit waits for the slices still at work ($held): each would come back as a --continue agent that reloads its base and reruns its check. Drain first: merge their hand-offs, then plain rotate (past the hard limit it goes ahead; on the user's word, --reason user)"
 fi
 

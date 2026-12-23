@@ -257,23 +257,20 @@ describe("rotate.sh with a slice the plan holds unmerged (RISA-1711)", () => {
 });
 
 describe("contextHold with headless slices", () => {
-  const planText = `## Status
-
-| Slice | Wave | State | Merge |
-| ----- | ---- | ----- | ----- |
-| 1 | 1 | handed off | |
-| 2 | 1 | at work | |
-| 3 | 1 | at work | |
-`;
+  const rows = [
+    { n: 1, state: "handed off" },
+    { n: 2, state: "at work" },
+    { n: 3, state: "at work" },
+  ];
   it("holds a subagent slice at work and not a headless one", () => {
-    expect(contextHold({ planText, slices: ["2", { slice: "3", headless: true }], hard: 225_000 })).toEqual([
+    expect(contextHold({ rows, slices: ["2", { slice: "3", headless: true }], hard: 225_000 })).toEqual([
       "2",
     ]);
     expect(
-      contextHold({ planText, slices: [{ slice: "2" }, { slice: "3", headless: true }], hard: 225_000 }),
+      contextHold({ rows, slices: [{ slice: "2" }, { slice: "3", headless: true }], hard: 225_000 }),
     ).toEqual(["2"]);
-    expect(contextHold({ planText, slices: [{ slice: "3", headless: true }], hard: 225_000 })).toEqual([]);
-    expect(contextHold({ planText, slices: ["1", { slice: "3", headless: false }], hard: 225_000 })).toEqual([
+    expect(contextHold({ rows, slices: [{ slice: "3", headless: true }], hard: 225_000 })).toEqual([]);
+    expect(contextHold({ rows, slices: ["1", { slice: "3", headless: false }], hard: 225_000 })).toEqual([
       "3",
     ]);
   });
