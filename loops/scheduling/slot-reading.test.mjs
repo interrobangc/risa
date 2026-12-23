@@ -1,6 +1,6 @@
 // The slice slots counted from values (slot-reading.ts), no folder on disk: the budget, the full/ok/off state,
 // which slices count live, stale or finished, and which claims count. The facts and the command are
-// loops/dispatch/slice-budget.test.mjs's; the scripts that wait on it, commands/start-gate.test.mjs's.
+// slice-budget.test.mjs's; the scripts that wait on it, commands/start-gate.test.mjs's.
 import { describe, expect, it } from "vitest";
 import {
   budgetState,

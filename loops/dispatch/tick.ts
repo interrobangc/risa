@@ -51,8 +51,7 @@ import { belowWave } from "../commands/close-verdict.ts";
 import { cycleLandings, cycleTarget } from "../commands/cycle-facts.ts";
 import { deadLaneStep } from "./dead-lane.ts";
 import { adoptLaunched, removeStart, settleLeft } from "./launch-left.ts";
-import { URGENT_TOPIC, loneUrgent } from "./urgent-hotfix.ts";
-import { goText, spendGo, writeGo } from "./wave-min.ts";
+import { URGENT_TOPIC, goText, loneUrgent, spendGo, writeGo } from "../scheduling/door.ts";
 import {
   keepAliveDecision,
   keepOpenStale,

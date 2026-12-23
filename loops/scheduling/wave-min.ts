@@ -1,27 +1,31 @@
 // The wave minimum (RISA-1658): a non-urgent fixes topic starts, and cuts its next wave at a
 // hand-over, only with this many items waiting; else it waits, or closes and frees its lane.
-// The dispatcher's pick (dispatch-pick.ts rule 5) and the hand-over (commands/close-verdict.ts standingClose)
+// The dispatcher's pick (dispatch/dispatch-pick.ts rule 5) and the hand-over (commands/close-verdict.ts standingClose)
 // read it as caps.fixesMin.
 //
 //   - waveMinOf(file, env): the minimum and what set it: the stored `dispatch --wave-min`
 //     (.loops/.wave-min, read every tick, so a change needs no restart), else RISA_FIXES_MIN,
-//     else DEFAULT_WAVE_MIN.
+//     else DEFAULT_WAVE_MIN (caps.ts).
 //   - A go (`dispatch --wave-go <topic> --by user|coordinator --why <text>`): one wave below
 //     the minimum for TOPIC, recorded with who and why in .loops/.wave-go/<topic>.json. The
 //     start or hand-over it lets through spends it (spendGo); one never needed stays.
 
 import { mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { DEFAULT_WAVE_MIN } from "./caps.ts";
 
-/** The wave minimum when neither --wave-min nor RISA_FIXES_MIN sets one. */
-export const DEFAULT_WAVE_MIN = 3;
 /** The highest --wave-min. */
 export const MAX_WAVE_MIN = 99;
+/** Where the stored --wave-min and the goes are kept, under a project's .loops (LOOPS). */
+export const waveFiles = (loops: string) => ({
+  waveMin: join(loops, ".wave-min"),
+  waveGo: join(loops, ".wave-go"),
+});
 /** Who may give a go. */
 export const GO_BY: string[] = ["user", "coordinator"];
 
 /** The stored --wave-min, or null when none or not 1-MAX_WAVE_MIN. */
-export function storedWaveMin(file: string): number | null {
+function storedWaveMin(file: string): number | null {
   let text;
   try {
     text = readFileSync(file, "utf8").trim();

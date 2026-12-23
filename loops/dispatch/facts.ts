@@ -33,8 +33,7 @@ import {
   workItemsLeft,
 } from "../landing/door.ts";
 import { withTickMemo } from "../shared/tick-memo.ts";
-import { URGENT_TOPIC, claimedBy } from "./urgent-hotfix.ts";
-import { readGoes, waveMinOf } from "./wave-min.ts";
+import { URGENT_TOPIC, claimedBy, readGoes, waveMinOf } from "../scheduling/door.ts";
 import { readLoadGate } from "../queueing/door.ts";
 import { isOurs, isService } from "../providers/door.ts";
 import "../config/config-or-exit.ts";
@@ -47,7 +46,7 @@ import { positive, prdCapOf, readState } from "./state.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
 import { endSession, nowOf } from "./run.ts";
 import { worktreesOf } from "./worktrees.ts";
-import type { UrgentItem } from "./urgent-hotfix.ts";
+import type { UrgentItem } from "../scheduling/door.ts";
 import type { PickSession } from "./dispatch-pick.ts";
 import type { Drain } from "./drain-core.ts";
 

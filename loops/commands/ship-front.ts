@@ -13,7 +13,7 @@
 // runs only the check phase, writes no record and files no report.
 import { fileURLToPath } from "node:url";
 import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
-import { URGENT_TOPIC } from "../dispatch/urgent-hotfix.ts";
+import { URGENT_TOPIC } from "../scheduling/door.ts";
 import { runShip } from "../landing/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 

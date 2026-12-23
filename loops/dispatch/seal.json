@@ -99,8 +99,6 @@
     "loops/dispatch/lander-model.ts": "the lander's topic",
     "loops/dispatch/lander-store.ts": "the lander's topic",
     "loops/dispatch/state.ts": "Part 7",
-    "loops/dispatch/urgent-hotfix.ts": "rewrite-scheduling-16",
-    "loops/dispatch/wave-min.ts": "rewrite-scheduling-16",
     "loops/fleet/fleet-brief.ts": "the proposal Part 6 starts with",
     "loops/fleet/fleet-records.ts": "the proposal Part 6 starts with",
     "loops/fleet/fleet.ts": "the proposal Part 6 starts with"

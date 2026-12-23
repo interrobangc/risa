@@ -6,7 +6,7 @@ Accepted by rewrite-review under the user's delegation, not by the user (RISA-50
 
 ## Its door
 
-`door.ts` is the only module another area imports; `seal.json` lists what it exports, and `pnpm contexts` and `page.test.mjs` hold it to that. The code moves in by parts, and each part adds its names here.
+`door.ts` is the only module another area imports; `seal.json` lists what it exports, and `pnpm contexts` and `page.test.mjs` hold it to that.
 
 - **Accounts:** which account a slice (`sliceAccount`), a start (`headroomAccount`), a lane (`laneAccountStep`) or a swap by hand (`swapTarget`, `swapText`) takes; the automatic swap's line, target, decision and state (`swapPercent`, `usableTarget`, `autoSwapDecision`, `autoSwapState`); the lanes a swap unpins (`clearLaneAccounts`).
 - **Ranks:** a project's ranks applied to the facts of the pick (`applyRanks`), and the ranks now (`ranksNow`).
@@ -14,12 +14,14 @@ Accepted by rewrite-review under the user's delegation, not by the user (RISA-50
 - **Budgets and caps:** how many lanes an account may run across its projects. The record (`BUDGET_FILE`, `parseBudgets`), one store write each to set or drop one (`setBudgetIn`, `dropBudgetIn`), a budget on the facts of the pick and the budgets now (`applyBudget`, `budgetsNow`), what a command says of one (`accountsOf`, `sharesOf`, `budgetHead`, `sharesText`, `modelBudgets`); the most lanes a rank or a budget may give (`MAX_ROW_LANES`), what the pick takes when none is named (`DEFAULT_CAPS`), and which topic a branch is a lane of (`worktreeKind`).
 - **Offers:** the starts other machines offer, in placement's order, and whether this one can run each (`queueNow`, `hereOf`, `verdictsHere`, `formatQueue`); one placement away from the project's home, its effects handed in (`placeTick`); the pick's facts there (`awayFacts`); how old a digest may be (`DIGEST_STALE_MS`).
 - **Slice slots:** whether a slice is at rest and whether its branch is merged (`isIdle`, `isMergedSlice`), the folder the claims on a slot are kept in (`sliceQueue`), and the slot command for a front that runs it in its own process (`budgetCommand`).
+- **The wave minimum:** how many items a fixes topic waits for before it starts, and a go for one wave below it. The minimum, what set it and its bound (`waveMinOf`, `storeWaveMin`, `MAX_WAVE_MIN`); a go given, read, spent and said, and who may give one (`writeGo`, `readGoes`, `spendGo`, `goText`, `GO_BY`); where both are kept (`waveFiles`), which the dispatcher's own paths take.
+- **Urgent routing:** the topic that goes first (`URGENT_TOPIC`), its items waiting and those a hotfix left (`urgentWaiting`, `strandedClaims`, `claimedBy`), the one that starts as a hotfix (`loneUrgent`), and the lanes such hotfixes hold (`hotfixLanes`).
 
-The choice of an account, the caps and the claims' rules load with the door; the rest loads on its first call.
+The choice of an account, the caps, the claims' rules, the wave minimum and the urgent routing load with the door; the rest loads on its first call.
 
 **Taken past the door, and staying:** `claim-rules.ts` by the hub's child (`loops/store/hub-ops.ts`), which loads on every hub call. It imports nothing.
 
-**Run by path** (the seal's `entries`): `loops/dispatch/slice-budget.ts`, the slot command, which a slice's start (`new.sh`), its wait (`slot-wait.ts`) and the swap's reopen start, at its path until the last part; and `checkpoint-due.ts`, which `land.sh` and a catch-up start. It says which held follow-on topics are due, so nothing asks the door for them.
+**Run by path** (the seal's `entries`): `slice-budget.ts`, the slot command, which a slice's start (`new.sh`), its wait (`slot-wait.ts`) and the swap's reopen start; and `checkpoint-due.ts`, which `land.sh` and a catch-up start. It says which held follow-on topics are due, so nothing asks the door for them.
 
 ## What it must never know
 
@@ -32,7 +34,7 @@ The choice of an account, the caps and the claims' rules load with the door; the
 
 ## Others must never
 
-- Read or write the claims, the budgets, the claims' cache, the wave minimum, a wave's go or a slice's slot by path, or build one of those paths. _Today: each until its part._
+- Read or write the claims, the budgets, the claims' cache, the wave minimum, a wave's go or a slice's slot by path, or build one of those paths. _Today, until the workshop's round: `loops/commands/new.sh` works out the slots' folder (`.slice-queue`) and names its `.claims` in an error line; ending either needs a changed flag or line._
 - Walk a list of claims or decide which is stale. _Today, and staying: `check` in `loops/landing/land-fence.ts`, a running topic's hot file; `busyTopics` and `busyBranches` in `loops/planning/plans-move.ts`, since planning would import scheduling, which imports planning._
 - Reach past the door. The seal's `entering` names who still does, by module, each with the part that ends it.
 
@@ -46,7 +48,6 @@ What is stored never changes with the code: claims and budgets are read by every
 
 Each stays where it is and waits:
 
-- The wave minimum and urgent routing (`loops/dispatch/`): this topic's later parts.
 - The pick (`dispatch-pick.ts`), lane placement (`lanes.ts`), the swap's reopen (`swap-reopen.ts` and `drain.ts`'s steps), the pause, and the reading of a dispatcher's own state (`dispatcher-here.ts`), which the offers are handed: dispatch's round.
 - `drain-core.ts`, `queue.ts`, `dead-lane.ts` and `loops/fleet/ready.ts`: whose they are is dispatch's page to say.
 

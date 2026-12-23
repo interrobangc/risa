@@ -206,7 +206,7 @@ describe("the tick starts a Codex orchestrator headless", () => {
     };
 
     it("stops launching at the limit, asks with the failure line, and tells its orderer once", async () => {
-      const { writeGo } = await import(scripts("dispatch/wave-min.ts"));
+      const { writeGo } = await import(scripts("scheduling/wave-min.ts"));
       writeGo(join(loops, ".wave-go"), "c", {
         by: "coordinator",
         why: "one bug",

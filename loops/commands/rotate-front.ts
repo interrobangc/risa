@@ -14,8 +14,9 @@
 //   node rotate-front.ts start <cwd> <rotate-into.sh's arguments…>
 //       lib.sh read_ahead's start (RISA-4615): machine.ts repo's answer for CWD, config.ts dump's and
 //       `facts`'s, in one process, as assignments (ahead_*) that name the folder and files each is for
-//   node rotate-front.ts slot --claim <worktree> --main <main> --state <queue> | --release <worktree> --state <queue>
-//       a slice's slot carried to its successor, or given back (dispatch/slice-budget.ts)
+//   node rotate-front.ts slot --main <main> --claim <worktree> | --release <worktree>
+//       a slice's slot carried to its successor, or given back (scheduling's slot command, in
+//       the slots' folder of MAIN's project)
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
@@ -139,8 +140,10 @@ if (isMain(import.meta.url)) {
   if (cmd === "plan" && rest.length >= 2) void plan(a, b, rest[0]!, rest[1]!, rest[2] === "--mid-wave");
   else if (cmd === "facts" && rest.length >= 2) void facts(a, b, rest).then(({ text }) => console.log(text));
   else if (cmd === "start" && a) void ahead(a, process.argv.slice(4));
-  else if (cmd === "slot" && b)
-    void import("../scheduling/door.ts").then((m) => m.budgetCommand(process.argv.slice(3)));
+  else if (cmd === "slot" && a === "--main" && rest.length === 2)
+    void import("../scheduling/door.ts").then((m) =>
+      m.budgetCommand([a, b, ...rest, "--state", m.sliceQueue(process.env, join(b, ".loops"))]),
+    );
   else {
     console.error("usage: rotate-front.ts plan|facts|start|slot … (its head says what each takes)");
     process.exit(2);

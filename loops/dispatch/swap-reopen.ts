@@ -124,7 +124,7 @@ export function swapDeps(p: ReturnType<typeof pathsOf>, env: NodeJS.ProcessEnv):
   const queue = sliceQueue(env, p.loops);
   const opts = { cwd: p.main, env: { ...env, RISA_SESSIONS_DIR: p.sessions } };
   const budget = (...args: string[]) =>
-    run("node", [join(HERE, "dispatch", "slice-budget.ts"), ...args, "--state", queue], opts);
+    run("node", [join(HERE, "scheduling", "slice-budget.ts"), ...args, "--state", queue], opts);
   const last = (r: { out: string; err: string }) => (r.err || r.out).split("\n").pop() ?? "";
   return {
     claim: (worktree) => {

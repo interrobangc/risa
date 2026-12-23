@@ -4,7 +4,7 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { pick } from "../dispatch/dispatch-pick.ts";
-import { readGoes, spendGo, writeGo } from "../dispatch/wave-min.ts";
+import { readGoes, spendGo, writeGo } from "../scheduling/door.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { belowWave, clearsHot, handOverGo, replanClose, standingClose } from "./close-verdict.ts";
 
@@ -121,7 +121,7 @@ describe("a hand-over's verdict", () => {
       });
       const LONE = "one urgent item left: it goes to a hotfix";
       expect(standingClose(urgent(["RISA-5"]), "fixes-urgent")).toBe(LONE);
-      // The item test is dispatch/urgent-hotfix.ts's: the items given, a triaged one waits.
+      // The item test is scheduling/urgent-hotfix.ts's: the items given, a triaged one waits.
       expect(
         standingClose(
           urgent(["RISA-5"], { urgentItems: [{ id: "RISA-5", status: "triaged" }] }),
