@@ -17,10 +17,10 @@ import { readRules } from "../asks/skeptics.ts";
 import { backlogIds, configPath, loadConfig, planningStore } from "../config/config.ts";
 import { sh } from "../dispatch/base.ts";
 import { hasMarker } from "../dispatch/lander-store.ts";
-import { copyStatus, planAnswer, planFile } from "../planning/door.ts";
+import { copyStatus, planAnswer, planFile, topicFlags } from "../planning/door.ts";
 import { describe, prompt } from "../roles/door.ts";
 import type { Prompt, PromptFacts } from "../roles/door.ts";
-import { topicFlags } from "../sessions/builder-topic.ts";
+import "../config/config-or-exit.ts";
 import { PromptRefusal, commonFacts, gathering, waitsFor } from "../sessions/prompt-facts.ts";
 import type { Env, Gathering } from "../sessions/prompt-facts.ts";
 

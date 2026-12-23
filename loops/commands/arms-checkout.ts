@@ -292,7 +292,7 @@ function buildersSuite(dir: string, h: Here, env: Env): boolean {
   const branch = run("git", ["-C", dir, "branch", "--show-current"], h.dir, env).out;
   if (!branch.startsWith(h.prefixes.prd)) return false;
   const topic = branch.slice(h.prefixes.prd.length);
-  const asked = run("node", [join(LOOPS_DIR, "sessions", "builder-topic.ts"), topic, h.main], h.dir, env);
+  const asked = run("node", [join(LOOPS_DIR, "planning", "builder-topic.ts"), topic, h.main], h.dir, env);
   if (asked.out !== "true") return false;
   const trunk = env.TRUNK || configText(h, "branches.trunk");
   return libChild("no_ci_workflow", [h.main, trunk, branch], h.dir, env, { read: true }).status !== 0;

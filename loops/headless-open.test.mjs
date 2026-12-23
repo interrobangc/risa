@@ -153,7 +153,7 @@ const LOOPS_COPY = {
     "loops/sessions/session-names.ts",
     "loops/config/machine.ts",
     "loops/sessions/open-session.ts",
-    "loops/sessions/planner-model.ts",
+    "loops/planning/planner-model.ts",
     "loops/commands/message-pickup.ts",
   ],
   extra: [
