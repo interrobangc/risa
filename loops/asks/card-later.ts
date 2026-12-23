@@ -40,7 +40,7 @@ const ONLY_IDS = /\(\s*((?:(?:RISA|B)-\d+)(?:\s*,\s*(?:RISA|B)-\d+)*)\s*\)/g;
 const TOPIC = /^[a-z0-9][a-z0-9-]*$/;
 /** A body opening with the row's parentheses and a colon: the group, then the parts. */
 const PREFIX = /^\s*(?:\*\*|_)?\s*\(([^)]*)\)\s*(?:\*\*|_)?\s*:\s*(?:\*\*|_)?\s*(.*)$/;
-/** The backlog's word for a command it queued instead of running (backlog.mjs queueCommand). */
+/** The backlog's word for a command it queued instead of running (its queueCommand). */
 const QUEUED = /^queued (f\d+):/;
 
 export type Part = { text: string; ids: string[] };

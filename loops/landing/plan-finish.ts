@@ -34,7 +34,7 @@
 //       land.sh starts no second process for it (RISA-3465).
 //   node landing/plan-finish.ts --start <topic> [--skeptic-dir D]   stamp the draft's start
 //       (skeptics.ts markPlanStart).
-// The skeptic dir is --skeptic-dir, else skeptics.ts's skepticDir for the main checkout; the backlog is this tool's (`backlog/backlog.mjs`, run in --repo).
+// The skeptic dir is --skeptic-dir, else skeptics.ts's skepticDir for the main checkout; the backlog is this tool's (`commands/backlog-front.ts`, run in --repo).
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";

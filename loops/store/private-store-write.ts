@@ -20,6 +20,9 @@
 // written: it never fails or holds up a write by more than that, and a missed one is only a
 // later fetch. `storeFor`'s `hub` option injects the call.
 //
+// Its errors and its variables say "inbox store" and RISA_INBOX_STORE, its first name: kept, as
+// projects' configs and scripts hold them.
+//
 // Also here: storeFor (the reads and these writes on one clone) and finding the store.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";

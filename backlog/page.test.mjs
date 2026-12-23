@@ -48,7 +48,7 @@ const BY_NAME = {
   ],
   "loops/config/config.ts": [["backlog-archive.md"], "it declares the paths"],
 };
-/** Who names a module here but the door: which, and why, or until which part. @type {Record<string, [string[], string]>} */
+/** Who names a module here but the door: which, and why. @type {Record<string, [string[], string]>} */
 const OUTSIDE = {
   "loops/sessions/standing-prompt.ts": [
     ["backlog/inbox/inbox-store-cli.ts"],
@@ -93,8 +93,8 @@ const PAST_DOOR = /(?:from|import\(|mock\()\s*"(?:\.\.\/)+backlog\/(?!door\.ts"|
 
 describe("backlog's page", () => {
   it("lists every name the door exports, and none it doesn't", () => {
-    const listed = [...seal.exports, ...Object.keys(seal.temporary)];
-    expect(Object.keys(door).sort()).toEqual(listed.sort());
+    expect(Object.keys(door).sort()).toEqual([...seal.exports].sort());
+    expect(seal.temporary).toEqual({});
   });
 
   it("the door loads with require(), and so does what it loads on a call", () => {

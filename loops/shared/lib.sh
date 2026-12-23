@@ -1903,7 +1903,7 @@ backlog_commit() {
 
 # held_elsewhere SHA → true when another ref (a branch, remote-tracking ref, tag
 # or stash) or a detached worktree holds SHA: the amend rule's test
-# (backlog/backlog.mjs). Replaying such a commit would give it a new id.
+# (backlog/storage/amend.ts). Replaying such a commit would give it a new id.
 held_elsewhere() {
   local sha others
   others=$(git -C "$main" for-each-ref --contains "$1" --format='%(refname)' | grep -vxF "refs/heads/$trunk" || true)

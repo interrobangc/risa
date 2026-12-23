@@ -69,7 +69,7 @@ const BACKLOG = join(import.meta.dirname, "../commands/backlog-front.ts");
 
 /**
  * The argv of each unfiled entry in the backlog's filing queue, in the main checkout (the
- * first entry of `git worktree list`, as backlog.mjs finds it); [] with no queue folder.
+ * first entry of `git worktree list`, as the backlog finds it); [] with no queue folder.
  * An unreadable entry has no argv: it is left out, and WARN gets one line naming its file,
  * since a rerun can't see it and may file its part twice (RISA-2347, RISA-2387).
  */
@@ -223,7 +223,7 @@ interface CommandOpts {
   rows?: () => { topic: string; flags?: string[] }[];
   /** The filing queue's unfiled argv; default: the main checkout's queue (queuedArgv). */
   queued?: () => string[][];
-  /** The backlog command (args → its result); default: backlog.mjs run in the checkout. */
+  /** The backlog command (args → its result); default: `risa backlog` run in the checkout. */
   backlog?: (args: string[]) => { status: number | null; stdout: string; stderr: string };
   out?: (s: string) => void;
   err?: (s: string) => void;

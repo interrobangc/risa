@@ -603,7 +603,7 @@ export const KNOWN_EXCEPTIONS: Record<"run-group" | "fixture-copy" | "fixed-time
     "loops/start-targets.test.mjs",
     "loops/fleet/state-tender.test.mjs",
     "loops/commands/status-extra.test.mjs",
-    "loops/store/checkpoint-due.test.mjs",
+    "loops/scheduling/checkpoint-due.test.mjs",
     "loops/store/db-clear.test.mjs",
     "loops/store/db-cutover-records.test.mjs",
     "loops/store/db-cutover.test.mjs",
