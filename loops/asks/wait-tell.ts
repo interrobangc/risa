@@ -15,6 +15,7 @@
 // (messages.ts backlogMailbox, RISA-1761).
 import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import "../config/config-or-exit.ts";
 import { loadConfig, storeNameOf } from "../config/config.ts";
 import { machineName } from "../config/machine-name.ts";
 import { JobRefusal, readRecord, readRecords, resultOf, runToExit, waitExitOf } from "../jobs/door.ts";

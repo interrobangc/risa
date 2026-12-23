@@ -28,6 +28,11 @@ describe("checkTo", () => {
 });
 
 describe("orchestratorIn", () => {
+  it("refuses an orchestrator of no topic, naming the forms an address takes", () => {
+    const unnamed = { orchestratorOf: never("a name") };
+    expect(() => orchestratorIn("orchestrator:", unnamed)).toThrow(/names no topic; --to takes backlog,/);
+  });
+
   it("names a topic's orchestrator, and leaves any other name", () => {
     expect(orchestratorIn("orchestrator:rye", naming)).toBe("prd-rye");
     expect(orchestratorIn("rye", naming)).toBe("rye");

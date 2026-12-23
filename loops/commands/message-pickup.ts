@@ -6,6 +6,7 @@
 //   node message-pickup.ts watch --main <main> [--away | --auto]
 //   node message-pickup.ts pass --main <main>
 //   node message-pickup.ts drop-mailbox --main <main> <name>
+import "../config/config-or-exit.ts";
 import { dropEmptyMailbox, pickupPass, watch } from "../messaging/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { pickupFacts } from "./pickup-facts.ts";

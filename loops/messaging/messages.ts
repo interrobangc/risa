@@ -900,6 +900,14 @@ export function markReadSent(dir: string, hubIds: string[], now: number = Date.n
 }
 
 /**
+ * Whether M is SELF's own send to its own project (`from.session` SELF, `from.project` its
+ * `to`): never SELF's wait's to take, or its addressee's wait may never wake (RISA-2699). Pure.
+ * SELF: the caller's session name.
+ */
+export const sentBySelf = (m: any, self: string | null | undefined): boolean =>
+  !!self && m?.from?.session === self && m?.from?.project === m?.to;
+
+/**
  * Whether message M has been shown to WHO, a session by its record's name and start
  * (`shownTo`, stamped by markShown: RISA-1942, a fresh session's watch sees older undone
  * mail); with WHO null (a caller with no session record), whether it was delivered at all.

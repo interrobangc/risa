@@ -28,9 +28,16 @@ export type Naming = {
   orchestratorOf: (topic: string) => string;
 };
 
-/** TO, with `orchestrator:<topic>` as that topic's orchestrator's name. */
-export const orchestratorIn = (to: string, { orchestratorOf }: Pick<Naming, "orchestratorOf">): string =>
-  to.startsWith(ORCHESTRATOR) ? orchestratorOf(to.slice(ORCHESTRATOR.length)) : to;
+/** The `--to` forms a refusal names. */
+const TO_FORMS = "backlog, coordinator, a live session's name, orchestrator:<topic> or a registry topic";
+
+/** TO, with `orchestrator:<topic>` as that topic's orchestrator's name; one with no topic is refused. */
+export function orchestratorIn(to: string, { orchestratorOf }: Pick<Naming, "orchestratorOf">): string {
+  if (!to.startsWith(ORCHESTRATOR)) return to;
+  const topic = to.slice(ORCHESTRATOR.length);
+  if (!topic) throw new MessageError(`not sent: ${to} names no topic; --to takes ${TO_FORMS}`);
+  return orchestratorOf(topic);
+}
 
 /** What an address in a project of this machine is resolved from, each function called only once it is needed. */
 export type AddressFacts = {
@@ -45,9 +52,6 @@ export type AddressFacts = {
   /** Since when NAME, a live session that mail doesn't wake, sits idle, and what restarts it; else null. */
   idle: (name: string) => { since: string; restart: string } | null;
 };
-
-/** The `--to` forms a refusal names. */
-const TO_FORMS = "backlog, coordinator, a live session's name, orchestrator:<topic> or a registry topic";
 
 /**
  * The session an address TO names (RISA-2662, RISA-2667): `orchestrator:<topic>` is that topic's
