@@ -12,7 +12,6 @@ import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
-  cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -218,7 +217,6 @@ function build() {
   copyLoopsFolders(join(main, "loops"));
   // The settings a headless launch reads its hook command from (headless.ts withInboxHook).
   copyFileSync(join(HERE, "context-settings.json"), join(main, "loops/context-settings.json"));
-  cpSync(join(HERE, "prompts"), join(main, "loops/prompts"), { recursive: true });
   mkdirSync(join(main, "backlog"));
   copyBacklog(main, { cli: false });
   // `risa --no-pin dispatch`, started detached by recover: logs, and starts a stand-in dispatcher

@@ -457,7 +457,7 @@ ${data(text)}`,
           expect(r.out).not.toMatch(/waiting up to \d+s before|for the load after/);
           expect(existsSync(join(loops, `lw-${n}`))).toBe(true);
           // Neither waits for a slot: every slice starts headless now, and here its launch fails
-          // (the fixture has no prompts; were they there, the stub refuses it), which gives its claim back. The budget's hold on a headless
+          // (the fixture's prompt.sh has no prompt; with one, the stub refuses it), which gives its claim back. The budget's hold on a headless
           // start is slice-session.test.mjs's "a start held by a full slice budget".
           expect(r.out).not.toMatch(/for a slot/);
         }
@@ -496,7 +496,7 @@ ${data(text)}`,
       ]);
       // The probes the start once ran each in its own node: now the one probe's start. Only
       // new.sh's own (named from its folder, loops/commands/../): the headless start's prompt
-      // (prompts/slice.sh), which every slice start now runs, reads its own.
+      // (build/slice-prompt.ts), which every slice start now runs, reads its own.
       const reads = readFileSync(log, "utf8")
         .split("\n")
         .filter((l) => l.includes("/loops/commands/../"))
@@ -941,9 +941,13 @@ Which PRDs exist.
       const r = newSh(["plan", "lamp"], own());
       expect(r.status, r.out).toBe(0);
       expect(row("lamp").flags).toEqual(["draft", "builder"]);
-      // The prompt's words, which the tool repo's copy of loops/ leaves out.
-      const words = readdirSync(join(import.meta.dirname, "../prompts")).filter((f) => f.endsWith(".md"));
-      copyLoops(main, { roots: [], extra: words.map((f) => `prompts/${f}`), shell: false });
+      // The prompt's words, which the tool repo's copy of loops/ leaves out, and the prompt.sh it stubs.
+      const words = readdirSync(join(import.meta.dirname, "../roles/words"));
+      copyLoops(main, {
+        roots: [],
+        extra: ["prompt.sh", ...words.map((f) => `roles/words/${f}`)],
+        shell: false,
+      });
       const prompt = runNewSh(main, { ...env, ...own() }, ["plan", "lamp"], "loops/prompt.sh");
       expect(prompt.status, prompt.out).toBe(0);
       expect(prompt.stdout).toContain("A builder topic's plan");

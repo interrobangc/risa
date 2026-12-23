@@ -360,14 +360,17 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
 
   it("selects for a prompt's words the guard tests that read them and the whole-repo ones, not the whole suite (RISA-2659, RISA-3592)", () => {
     const guards = [
-      "loops/prompt.test.mjs",
-      "loops/prompts/duplicate-rules.test.mjs",
+      "loops/build/topic-prompt.test.mjs",
+      "loops/build/slice-prompt.test.mjs",
+      "loops/roles/prompt.test.mjs",
+      "loops/commands/prompt-front.test.mjs",
+      "loops/checks/duplicate-rules.test.mjs",
       "loops/roles/doc-sections.test.mjs",
       "loops/shared/prompt-text.test.mjs",
       ...GUARD_TESTS.filter((g) => g.always).map((g) => g.test),
     ].sort();
     const tests = [...TESTS, ...GUARD_TESTS.map((g) => ({ file: g.test, text: "" }))];
-    expect(diffTests(["loops/prompts/tidy.md"], tests)).toEqual({ mode: "narrow", tests: guards });
+    expect(diffTests(["loops/roles/words/tidy.md"], tests)).toEqual({ mode: "narrow", tests: guards });
   });
 
   it("selects a lint-rules change's importer, a data file's tests through the module naming it (RISA-2405), and none for the context map (RISA-2444)", () => {

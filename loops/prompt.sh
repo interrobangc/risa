@@ -36,99 +36,16 @@
 #   prompt.sh skeptic plan --topic <t> --evidence <file> [--earlier <file>]   the one plan pass (Fable for a design row, else Opus)
 #   prompt.sh skeptic code --topic <t> --tip <sha> --round 1|2 --evidence <file>   a topic wave's code review
 #
-# Where each part lives: the words are Markdown, filled by shared/prompt-text.ts, whose header
-# documents the {{…}} marks.
-#   roles/words/<kind>.md    a standing role's words, and roles/words/shared.md, the rules several
-#                            prompts print. What each turns on is roles/kinds/, composed by
-#                            roles/compose.ts; its facts are gathered by sessions/standing-prompt.ts,
-#                            behind commands/prompt-front.ts.
-#   asks/skeptic.ts          skeptic (its brief), behind the same front
-#   prompts/<kind>.md        a topic kind's words, until they move there too (RISA-4803), each with its
-#                            script, prompts/<kind>.sh, which works out the values and the sections:
-#     prompts/shared.sh        fill, switch, section, print_prompt and fragment, and the values and
-#                              the waits every prompt may print
-#     prompts/topic.sh         this worktree's top, whether the topic has a PRD, and whether it is a
-#                              store topic
-#     prompts/orchestrator.sh  orchestrator, with --auto and --resume
-#     prompts/builder.sh       orchestrator's, for a builder topic (the row flag builder, RISA-4686)
-#     prompts/plan.sh          plan, with --auto and B-n ids
-#     prompts/slice.sh         slice, with --continue
-# The scripts are sourced, not run: they share this shell's arguments and variables, and one that
-# exits ends the script.
-# The persona's line (RISA-914) ends each prompt the user talks to (RISA-1688): backlog (its admiral,
-# RISA_CAPTAIN), inbox, a researcher, and a hotfix the user started; none under the `none` flavor.
-# Before it, the live waits that will tell the prompt's session (RISA-1708): `backlog` for the
-# backlog (not its --guide) and the coordinator (both may read the project's mailbox), prd-<topic>
-# for the orchestrator, plan-<topic> for the planner; no other kind lists any.
-# The prompt tests check each kind's sections (test-support/prompt-render.ts's renderSections), not its bytes.
+# This file finds the repo and its config (shared/lib.sh) and stays because sessions are opened by its
+# path. The rest is Node's: commands/prompt-front.ts sends a kind to the area that starts it, which
+# gathers its facts (build/topic-prompt.ts, build/slice-prompt.ts, sessions/standing-prompt.ts,
+# asks/skeptic.ts), and agent roles composes the text (roles/PAGE.md) from the words in
+# roles/words/<kind>.md. A prompt is printed whole or not at all: the openers pass "$(prompt.sh …)" as
+# an argument, where bash drops the exit code.
 set -euo pipefail
 # shellcheck source=shared/lib.sh
 source "$(dirname "$0")/shared/lib.sh"
 
-kind=${1:?kind: orchestrator, plan, slice, hotfix, backlog, researcher, task, inbox, recover, tidy, tender, coordinator or skeptic}
-# The standing roles' prompts and a skeptic's brief are composed in Node (commands/prompt-front.ts).
-case $kind in
-  backlog | inbox | recover | tidy | tender | coordinator | researcher | task | hotfix | skeptic)
-    # Node opens /dev/null in a closed stdout's place, and the prompt would be lost with exit 0.
-    : 3>&1
-    exec node "$loops_lib_dir/commands/prompt-front.ts" "$@"
-    ;;
-esac
-watch_session=""
-case $kind in
-  orchestrator) watch_session=prd-${2:-} ;;
-  plan) watch_session=plan-${2:-} ;;
-esac
-# What the parts print is held until print_end has checked for a fault (prompts/shared.sh
-# prompt_text writes one to descriptor 5), so a prompt missing a rule never reaches stdout:
-# the openers pass "$(prompt.sh …)" as an argument, where bash drops the exit code. On a
-# fault stdout stays empty and the exit code is 1; a refusal keeps what it printed and its
-# own code. The held text and the fault's pipe have no name from the rm on (3 is the real
-# stdout, 4 reads the held text), so they end with the process, however that ends, and are
-# no other prompt's. A pipe, not a file: a byte goes into it on a full disk too (RISA-3563).
-held=$(mktemp "${TMPDIR:-/tmp}/risa-prompt.XXXXXX")
-mkfifo "$held.fault"
-exec 3>&1 4<"$held" 5<>"$held.fault" >"$held"
-rm -f "$held" "$held.fault"
-# no_fault → whether descriptor 5 holds no fault: it writes a byte of its own and reads the
-# first one there, so it never waits. A descriptor it can't write to could have lost a
-# fault, so that counts as one.
-no_fault() {
-  local first=""
-  { printf . >&5; } 2>/dev/null && IFS= read -r -n 1 -u 5 first && [[ $first == . ]]
-}
-print_end() {
-  local rc=$?
-  no_fault || exit 1
-  if ((rc == 0)) && [[ -n $watch_session ]] && declare -F watches_line >/dev/null; then
-    watches_line "$watch_session" || true
-  fi
-  exec >&3
-  # Read again: the lines above print shared rules too.
-  no_fault || exit 1
-  cat <&4
-  exit "$rc"
-}
-trap print_end EXIT
-prompts=$(dirname "$0")/prompts
-# shellcheck source=prompts/shared.sh
-source "$prompts/shared.sh"
-section "$kind"
-topic=${2:?topic}
-items=${*:3}
-# A headless slice is its own session: a second agent on its worktree would fight it (RISA-912).
-# slice-session.ts's own prompt (RISA_SLICE_HEADLESS) isn't asked: that start refuses a held slice
-# itself, before this prompt, after it and under the start claim (RISA-4573).
-if [[ $kind == slice && -z ${RISA_SLICE_HEADLESS:-} && ${3:-} =~ ^[0-9]+$ ]] && node "$(dirname "$0")/sessions/slice-session.ts" live "$topic" "$3" 2>/dev/null; then
-  echo "slice $3 runs headless as slice-$topic-$3: spawn no agent; its hand-off comes through risa watch" >&2
-  exit 1
-fi
-# shellcheck source=prompts/topic.sh
-source "$prompts/topic.sh"
-case $kind in
-  orchestrator | plan | slice)
-    # shellcheck disable=SC1090
-    source "$prompts/$kind.sh"
-    ;;
-  *) echo "kind must be orchestrator, plan, slice, hotfix, backlog, researcher, task, inbox, recover, tidy, tender, coordinator or skeptic" >&2; exit 1 ;;
-esac
+# Node opens /dev/null in a closed stdout's place, and the prompt would be lost with exit 0.
+: 3>&1
+exec node "$loops_lib_dir/commands/prompt-front.ts" "$@"

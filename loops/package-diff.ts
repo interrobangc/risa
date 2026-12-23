@@ -21,9 +21,7 @@ type Versions = { base: string | null; head: string | null };
  * from and tests read, where a mistyped mark stops every session of its kind from opening.
  */
 export const isPromptText = (file: string) =>
-  /^(loops\/(prompts|roles\/words)\/[^/]+|loops\/[^/]+\/words|loops\/roles\/persona|release\/words)\.md$/.test(
-    file,
-  );
+  /^(loops\/roles\/words\/[^/]+|loops\/[^/]+\/words|loops\/roles\/persona|release\/words)\.md$/.test(file);
 /**
  * Whether a changed file is Markdown that is no code: any but a prompt's words.
  */

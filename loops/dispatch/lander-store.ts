@@ -177,6 +177,9 @@ export function readMarker(topic: string, opts: DirOpts = {}) {
   }
 }
 
+/** Whether the topic has a marker here, one that can't be read too: its waves are held all the same. */
+export const hasMarker = (topic: string, opts: DirOpts = {}) => existsSync(markerFile(topic, opts));
+
 /** Every marker on the machine; none with no folder (and none made). */
 export function listMarkers(opts: DirOpts = {}) {
   const dir = landerDir(opts);

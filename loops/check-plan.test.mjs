@@ -258,8 +258,8 @@ describe("Risa's own rules", () => {
     });
   });
 
-  it("a prompt's words ask for the tier its script does (RISA-2659)", () => {
-    const { tier } = risa.proposeTier(["loops/prompts/plan.sh"]);
+  it("a prompt's words ask for the tier its command does (RISA-2659)", () => {
+    const { tier } = risa.proposeTier(["loops/prompt.sh"]);
     expect(tier).toBe("unit");
     expect(risa.proposeTier(["loops/roles/words/tidy.md"]).tier).toBe(tier);
     expect(risa.keepsVerdict(["loops/roles/words/tidy.md"])).toBe(false);
@@ -893,8 +893,8 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
     expect(ALWAYS).toHaveLength(7);
     expect(guardTests(["README.md"], tracked)).toEqual(ALWAYS);
     expect(guardTests(["loops/sample-project/x.md", "web/run.sh"], tracked)).toEqual(ALWAYS);
-    expect(guardTests(["loops/roles/words/inbox.md"], tracked)).toContain("loops/prompt.test.mjs");
-    expect(guardTests(["README.md"], tracked)).not.toContain("loops/prompt.test.mjs");
+    expect(guardTests(["loops/roles/words/inbox.md"], tracked)).toContain("loops/roles/prompt.test.mjs");
+    expect(guardTests(["README.md"], tracked)).not.toContain("loops/roles/prompt.test.mjs");
     expect(guardTests([], tracked)).toEqual([]);
     const names = GUARD_TESTS.map((g) => g.test);
     expect(names).not.toContain("loops/ts-modules.test.mjs");
@@ -1019,14 +1019,14 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
     expect(pick("loops/x.d.ts")).not.toContain(isMain);
   });
 
-  it("a change to a sourced prompt script selects the prompt test, once (RISA-1404)", () => {
-    const tracked = ["loops/prompt.test.mjs", "loops/job.test.mjs"];
-    expect(guardTests(["loops/prompts/inbox.sh"], tracked)).toEqual(["loops/prompt.test.mjs"]);
-    expect(guardTests(["loops/prompt.sh"], tracked)).toEqual(["loops/prompt.test.mjs"]);
-    expect(guardTests(["loops/prompts/inbox.sh", "loops/prompt.test.mjs"], tracked)).not.toContain(
-      "loops/prompt.test.mjs",
-    );
-    expect(guardTests(["loops/docs/planner.md"], tracked)).toEqual(["loops/prompt.test.mjs"]);
+  it("a change to a prompt's words, its command or the handbook it cites selects its test, once (RISA-1404)", () => {
+    const front = "loops/commands/prompt-front.test.mjs";
+    const topic = "loops/build/topic-prompt.test.mjs";
+    const tracked = [front, topic, "loops/job.test.mjs"];
+    expect(guardTests(["loops/roles/words/inbox.md"], tracked)).toEqual([topic, front]);
+    expect(guardTests(["loops/prompt.sh"], tracked)).toEqual([front]);
+    expect(guardTests(["loops/roles/words/inbox.md", topic], tracked)).toEqual([front]);
+    expect(guardTests(["loops/docs/planner.md"], tracked)).toEqual([topic]);
     expect(guardTests(["loops/job.mjs"], tracked)).toEqual([]);
   });
 

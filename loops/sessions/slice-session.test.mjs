@@ -7,7 +7,6 @@ import {
   chmodSync,
   closeSync,
   copyFileSync,
-  cpSync,
   existsSync,
   mkdirSync,
   openSync,
@@ -200,7 +199,6 @@ describe("commands/new.sh slice and slice-session.ts", { timeout: scaledWait(60_
     for (const f of readdirSync(HERE).filter((f) => loopsCopyFilter(f) || f.endsWith(".json")))
       copyFileSync(join(HERE, f), join(main, "loops", f));
     copyLoopsFolders(join(main, "loops"));
-    cpSync(join(HERE, "prompts"), join(main, "loops/prompts"), { recursive: true });
     // The stub prompt.sh: which prompt it was asked for; with STUB_REAL_PROMPT, the real one's
     // (STUB_DROP_CLAIMS first removes the slot claims, as a racing start of the slice spends them).
     copyFileSync(join(HERE, "prompt.sh"), join(main, "loops/prompt-real.sh"));

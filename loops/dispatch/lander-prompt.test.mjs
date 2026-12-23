@@ -1,25 +1,25 @@
 // The orchestrator's prompt for a lander topic (fix-lander slice 9, PRD _The orchestrator's
-// part_): the flag read from `prd show` puts the four-case block before the wave bullets; a
+// part_): the flag on its row puts the four-case block before the wave bullets; a
 // marker on this machine with no flag read puts the hold in their place; neither leaves the
-// prompt as before (the other prompt tests check that, with no backlog to read). Each
-// case runs prompt.sh in a throwaway repo on the sample project, with a fake backlog that
-// answers `prd show` from FAKE_PRD_SHOW (flags, comma-separated, or "fail").
-import { mkdirSync, realpathSync, rmSync } from "node:fs";
+// prompt as before. Each case runs prompt.sh in a throwaway repo on the sample project, its
+// registry holding T's row with the case's flags, or torn ("fail").
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "../config/config.ts";
 import { writeMarker } from "./lander-store.ts";
 import { makeRepo, SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 
 const TOOL_DIR = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
-const FAKE_BACKLOG = `const [, , a, b, topic] = process.argv;
-const mode = process.env.FAKE_PRD_SHOW ?? "";
-if (a !== "prd" || b !== "show" || mode === "fail") process.exit(1);
-console.log(JSON.stringify({ topic, flags: mode ? mode.split(",") : [], state: "idle" }));
-`;
+/** The registry with T's row as MODE says, or one no reader can parse. @param {string} mode */
+const registry = (mode) =>
+  mode === "fail"
+    ? "# Backlog\n\n## Topics\n\n| Torn |\n| --- |\n"
+    : `# Backlog\n\n## Topics\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n| \`T\` | ${mode || "—"} | — | — | — |\n\n## Items\n`;
 
 const LEAD = "The bullets below run a wave only when the lander doesn't have it";
 const WAVE = ["watch T --wait", "git merge --no-ff"];
@@ -37,9 +37,10 @@ beforeAll(() => {
       [`${paths.plans}/T-plan.md`]:
         "# Plan: T\n\n## Status\n\n## Slice 1: A fix\n\nStack: no · Reads: none · Tests: unit\n",
       [`${paths.plans}/T-prd.md`]: "# PRD: T\n",
-      "loops/commands/backlog-front.ts": FAKE_BACKLOG,
+      [paths.backlog]: registry(""),
     },
   });
+  copyBacklog(main);
   worktree = join(main, ".loops/T");
   const added = runGroup("git", ["-C", main, "worktree", "add", "-q", "-b", "lt", worktree], {
     encoding: "utf8",
@@ -48,8 +49,10 @@ beforeAll(() => {
 });
 afterAll(() => removeTemp(root));
 
-/** The orchestrator prompt for T, with `prd show` answering MODE. @param {string} mode */
+/** The orchestrator prompt for T, its row as MODE says. @param {string} mode */
 function prompt(mode) {
+  const { paths } = loadConfig({ path: SAMPLE_CONFIG }).config;
+  writeFileSync(join(main, paths.backlog), registry(mode));
   const home = join(root, "home");
   mkdirSync(home, { recursive: true });
   const r = runGroup("bash", [join(main, "loops/prompt.sh"), "orchestrator", "T", "--auto"], {
@@ -60,10 +63,10 @@ function prompt(mode) {
       HOME: home,
       RISA_MACHINE_CONFIG: "",
       RISA_TOOL_DIR: TOOL_DIR,
-      FAKE_PRD_SHOW: mode,
     }),
   });
-  expect(r.stderr).toBe("");
+  if (mode === "fail") expect(r.stderr).toContain("row can't be read");
+  else expect(r.stderr).toBe("");
   expect(r.status).toBe(0);
   return r.stdout;
 }
@@ -99,9 +102,9 @@ function expectFourCases(out) {
 describe("the orchestrator's prompt for a lander topic", () => {
   it("with the flag: the four cases and the start before the lead line, the wave bullets after it", () => {
     unmark();
-    expectFourCases(prompt("standing,lander"));
+    expectFourCases(prompt("standing, lander"));
     mark();
-    expectFourCases(prompt("standing,lander"));
+    expectFourCases(prompt("standing, lander"));
   });
 
   it("with no flag and no marker: as before, whether the row reads or not", () => {

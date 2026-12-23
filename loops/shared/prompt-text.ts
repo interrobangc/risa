@@ -1,7 +1,6 @@
-// The words of a prompt: one Markdown file per prompt (loops/roles/words/<kind>.md; the topic kinds'
-// in loops/prompts/ until RISA-4803 moves them), the rules several prompts share in shared.md, and
-// the few marks code fills in (RISA-2659). This
-// header is where the marks are documented; there are five, all in double braces:
+// The words of a prompt: one Markdown file per prompt (loops/roles/words/<kind>.md), the rules
+// several prompts share in shared.md there, and the few marks code fills in (RISA-2659). This header is
+// where the marks are documented; there are five, all in double braces:
 //
 //   {{name}}                  a value. Lowercase words joined by `_`. It goes in as it is and
 //                             is never read for marks itself: a brief may hold double braces.
@@ -19,13 +18,8 @@
 //
 // There are no loops and no expressions: a list is a one-row shared rule, filled once a row.
 // What a prompt says is there; which values and sections it gets is roles/compose.ts's and its kind's
-// module, or for a topic kind the bash beside it (prompts/<kind>.sh), through shared.sh's fill,
-// switch, section, print_prompt and fragment:
-//
-//   prompt-text.ts prompt|fragment <name> [<name that is on> …]   the values on standard input,
-//     NAME=VALUE each ended by a zero byte, the last of a name winning. Prints the text, or one
-//     line on stderr naming the file and the name at fault, and exit 1 with nothing on stdout,
-//     so no session opens on a prompt with a hole.
+// module's. A fault names the file and the name at fault, and no text comes out, so no session opens on
+// a prompt with a hole.
 //
 // Faults: a printed value not given (one in a section that is off needs none); a section never
 // closed or closed by another name; an unknown shared rule, or one that includes itself, even in
@@ -33,7 +27,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "./is-main.mjs";
 
 /** A file's name, as an error gives it, and its text. */
 export type Source = { file: string; text: string };
@@ -195,18 +188,6 @@ export const promptText = (template: Source, shared: Source, filling: Filling): 
 export const fragmentText = (name: string, shared: Source, filling: Filling): string =>
   new Fill(shared, filling).rule(name, [], true);
 
-/** The values standard input holds: NAME=VALUE entries, each ended by a zero byte. */
-export const valuesOf = (input: string): Map<string, string> =>
-  new Map(
-    input
-      .split("\0")
-      .slice(0, -1)
-      .map((entry) => {
-        const eq = entry.indexOf("=");
-        return [entry.slice(0, eq), entry.slice(eq + 1)];
-      }),
-  );
-
 /** The package's root, which an error's file is named from. */
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -225,11 +206,6 @@ export function wordsAt(at: string | URL): Source {
   }
 }
 
-/** loops/prompts/<name>.md: the topic kinds' prompts, until they are composed in TypeScript (RISA-4803). */
-const source = (name: string): Source => wordsAt(new URL(`../prompts/${name}.md`, import.meta.url));
-/** The rules every prompt shares, which agent roles has. */
-const SHARED = new URL("../roles/words/shared.md", import.meta.url);
-
 /**
  * TEXT to standard output, whole or a fault. Never process.stdout.write: into a file with no
  * room left it drops the rest and says nothing, and the prompt would end there (RISA-3563).
@@ -239,27 +215,5 @@ export function printWhole(text: string): void {
     writeFileSync(1, text);
   } catch (e) {
     throw new PromptTextError(`the text can't be written (${e instanceof Error ? e.message : String(e)})`);
-  }
-}
-
-function main([what, name, ...on]: string[]): void {
-  if ((what !== "prompt" && what !== "fragment") || !name)
-    throw new PromptTextError("usage: prompt-text.ts prompt|fragment <name> [<name that is on> …]");
-  const filling = { values: valuesOf(readFileSync(0, "utf8")), on: new Set(on) };
-  const shared = wordsAt(SHARED);
-  printWhole(
-    what === "prompt"
-      ? promptText(source(name), shared, filling)
-      : `${fragmentText(name, shared, filling)}\n`,
-  );
-}
-
-if (isMain(import.meta.url)) {
-  try {
-    main(process.argv.slice(2));
-  } catch (e) {
-    if (!(e instanceof PromptTextError)) throw e;
-    process.stderr.write(`prompt: ${e.message}\n`);
-    process.exitCode = 1;
   }
 }

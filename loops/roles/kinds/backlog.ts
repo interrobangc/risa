@@ -5,7 +5,6 @@
 // asks at run time.
 import { quotesDirectives, quotesUser } from "../compose.ts";
 import type { CommonFacts, Composer, PersonaFacts, Prompt, Wait } from "../compose.ts";
-import { additionsSection, DocError } from "../docs.ts";
 
 const WORDS = new URL("../words/backlog.md", import.meta.url);
 const GUIDE = new URL("../words/backlog-guide.md", import.meta.url);
@@ -90,17 +89,6 @@ export function backlog(c: Composer, facts: BacklogFacts): Prompt {
   });
 }
 
-/** Whether the project has fix topics of its own, which replace the generic list (RISA-1324). */
-function ownFixTopics({ roleDocs }: CommonFacts): boolean {
-  try {
-    return additionsSection("backlog", "Fix topics", roleDocs) !== undefined;
-  } catch (e) {
-    if (!(e instanceof DocError)) throw e;
-    // A named file that is missing: `risa doc backlog` says so; the prompt keeps the generic list.
-    return false;
-  }
-}
-
 /** The guide's sections by task, and whether that task's rules depend on the dispatcher. */
 const TASKS: Record<GuideTask, { section: string; dispatcher: boolean }> = {
   prd: { section: "guide-prd", dispatcher: true },
@@ -110,7 +98,7 @@ const TASKS: Record<GuideTask, { section: string; dispatcher: boolean }> = {
   memory: { section: "guide-memory", dispatcher: false },
 };
 
-export function backlogGuide(c: Composer, { task, dispatcher, ...common }: GuideFacts): Prompt {
+export function backlogGuide(c: Composer, { task, dispatcher }: GuideFacts): Prompt {
   c.choose("guide");
   const { section, dispatcher: asks } = task ? TASKS[task] : { section: null, dispatcher: true };
   if (section) c.choose(section);
@@ -119,6 +107,6 @@ export function backlogGuide(c: Composer, { task, dispatcher, ...common }: Guide
     c.choose("dispatcher");
     c.fill({ dispatcher_id: dispatcher });
   }
-  if (!task && ownFixTopics(common)) c.choose("fix-topics-own");
+  if (!task) c.fixTopics();
   return c.print(GUIDE);
 }

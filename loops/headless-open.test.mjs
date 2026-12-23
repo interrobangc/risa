@@ -8,7 +8,6 @@ import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
-  cpSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -31,7 +30,6 @@ import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
-const HERE = new URL(".", import.meta.url).pathname;
 const SESSION_ID = "cefb5bdd-937a-4c2e-9b1d-5f0a7e3c2d18";
 
 describe("chooseCommand for a headless record", () => {
@@ -241,7 +239,6 @@ beforeAll(() => {
   repo(project, "project");
   mkdirSync(join(tool, "loops"));
   copyLoops(tool, LOOPS_COPY);
-  cpSync(join(HERE, "prompts"), join(tool, "loops/prompts"), { recursive: true });
   mkdirSync(join(tool, "backlog"), { recursive: true });
   copyBacklog(tool, { cli: false });
   writeFileSync(join(tool, "loops/prompt.sh"), '#!/usr/bin/env bash\necho "resume prompt: $*"\n');

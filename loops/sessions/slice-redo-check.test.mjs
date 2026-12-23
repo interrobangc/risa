@@ -304,7 +304,7 @@ process.exit(ok ? 0 : 1);
 
 describe("the orchestrator's rerun rule", () => {
   it("runs --redo check-failed-twice for a `rerun on opus` hand-off", () => {
-    const text = readFileSync(new URL("../prompts/orchestrator.md", import.meta.url), "utf8");
+    const text = readFileSync(new URL("../roles/words/orchestrator.md", import.meta.url), "utf8");
     expect(text).toMatch(/rerun on opus[^\n]*slice \{\{topic\}\} <n> --redo check-failed-twice/);
     // The watch's line for a due rerun is handled the same way (RISA-3285).
     expect(text).toMatch(/rerun on opus[^\n]*`the check failed twice[^`]*--redo check-failed-twice`/);

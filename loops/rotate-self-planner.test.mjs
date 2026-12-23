@@ -134,7 +134,12 @@ describe("lane: planners and an unnamed session", { concurrent: true }, () => {
       // own start never asks it.
       const namer = scripts("sessions/session-names.ts");
       const kept = readFileSync(namer, "utf8");
-      writeFileSync(namer, "process.exit(1);\n");
+      // It fails when asked for a name, in a process of its own or imported; its other exports stay,
+      // since a prompt's modules load them.
+      const failing =
+        "export function startNamed() {\n  throw new Error('no name');\n}\nfunction startNamedKept(";
+      expect(kept).toContain("export function startNamed(");
+      writeFileSync(namer, kept.replace("export function startNamed(", failing));
       try {
         const s = start(
           "bash",

@@ -91,7 +91,7 @@ const PROMPTS = [
   { file: "loops/coordinator-prompt.test.mjs", text: 'run(["loops/prompt.sh", "coordinator"]);\n' },
   { file: "loops/shared/prompt-text.test.mjs", text: 'readFileSync(join(dir, "shared.md"));\n' },
   { file: "loops/tender-prompt.test.mjs", text: 'run(["loops/prompt.sh", "tender"]); // the coordinator\n' },
-  { file: "loops/prompt-store.test.mjs", text: 'import { s } from "./store.mjs";\nrun("backlog-x.md");\n' },
+  { file: "loops/topic-reads.test.mjs", text: 'import { s } from "./store.mjs";\nrun("backlog-x.md");\n' },
   { file: "loops/coordinator.test.mjs", text: 'run(["loops/prompt.sh", "coordinator"]);\n' },
 ];
 
@@ -103,12 +103,12 @@ describe("importerTests on prompt files (RISA-3617)", () => {
     expect(importerTests(["loops/roles/words/shared.md"], PROMPTS)).toEqual([
       "loops/shared/prompt-text.test.mjs",
     ]);
-    expect(importerTests(["loops/prompts/backlog.sh"], PROMPTS)).toEqual([]);
+    expect(importerTests(["loops/roles/words/backlog.md"], PROMPTS)).toEqual([]);
   });
 
-  it("leaves a change outside loops/prompts/ to its importers", () => {
+  it("leaves a change outside loops/roles/words/ to its importers", () => {
     expect(importerTests(["loops/coordinator.md", "loops/store.mjs"], PROMPTS)).toEqual([
-      "loops/prompt-store.test.mjs",
+      "loops/topic-reads.test.mjs",
     ]);
   });
 
@@ -117,7 +117,7 @@ describe("importerTests on prompt files (RISA-3617)", () => {
       file: `loops/p${i}-prompt.test.mjs`,
       text: 'run("coordinator");\n',
     }));
-    const r = cappedImporters(["loops/prompts/coordinator.sh"], many, 40, 3, {});
+    const r = cappedImporters(["loops/roles/words/coordinator.md"], many, 40, 3, {});
     expect([r.tests.length, r.skipped.length]).toEqual([3, 2]);
   });
 });

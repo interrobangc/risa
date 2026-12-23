@@ -26,7 +26,7 @@ function fakeBase(/** @type {Record<string, string>} */ files) {
 const base = fakeBase({
   "scripts/loops/land.sh": "land_branch() {\n  :\n}\n",
   "scripts/loops/slice-fields.mjs": "export function sliceFields() {}\nexport const FIELDS = [];\n",
-  "scripts/loops/prompts/slice.sh": "fields_cli=x\n",
+  "scripts/loops/commands/slice.sh": "fields_cli=x\n",
   "src/app/root.tsx": "export function HydrateFallback() { return null; }\n",
 });
 
@@ -151,7 +151,7 @@ describe("checkAnchors", () => {
   it("passes a slice whose paths and symbols are on the base", () => {
     const r = checkAnchors({
       planText: plan(
-        "Change `scripts/loops/land.sh` `land_branch` and `slice-fields.mjs` (`sliceFields`, `FIELDS`), in `scripts/loops/`; `prompts/slice.sh`; `.loops/.sessions/x.json`; `root.tsx`'s `HydrateFallback` returns `null`.",
+        "Change `scripts/loops/land.sh` `land_branch` and `slice-fields.mjs` (`sliceFields`, `FIELDS`), in `scripts/loops/`; `commands/slice.sh`; `.loops/.sessions/x.json`; `root.tsx`'s `HydrateFallback` returns `null`.",
       ),
       base,
     });

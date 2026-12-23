@@ -55,7 +55,7 @@ beforeAll(() => {
       "loops/tool.test.mjs": 'spawnSync("bash", [join(HERE, "tool.sh")]);\n',
       "loops/pin.test.mjs": 'const text = readFileSync(join(HERE, "tool.sh"), "utf8");\n',
       "loops/mention.test.mjs": "// tool.sh, by name only\n",
-      "loops/prompt.test.mjs": "// a guard test of the role docs\n",
+      "loops/roles/prompt.test.mjs": "// a guard test of the role docs\n",
     },
   });
   const cfg = JSON.parse(readFileSync(join(repo, "risa.json"), "utf8"));

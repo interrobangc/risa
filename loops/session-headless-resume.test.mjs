@@ -5,7 +5,7 @@
 // clears it. session.sh runs against a stub headless.ts that logs its args and
 // prints a record's fields, as the real launcher does once its row is listed.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
@@ -17,7 +17,6 @@ import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
-const HERE = new URL(".", import.meta.url).pathname;
 /** session.sh's loops/ files: the modules it runs (and their imports), its shell and settings files. */
 const SCRIPTS = {
   roots: [
@@ -84,7 +83,6 @@ beforeEach(() => {
   mkdirSync(state);
   mkdirSync(join(tool, "loops"));
   copyLoops(tool, SCRIPTS);
-  cpSync(join(HERE, "prompts"), join(tool, "loops/prompts"), { recursive: true });
   writeFileSync(join(tool, "loops/sessions/headless.ts"), STUB);
   const machine = join(root, "machine.json");
   writeFileSync(machine, JSON.stringify({ repos: [{ path: project, claudeConfigDir: "/acct/project" }] }));

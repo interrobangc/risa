@@ -10,7 +10,7 @@
 //     commit subject on <ref> scoped to <topic> names it: `(slice 3, …)`):
 //       - each backticked repo path in its body exists on <ref> (default dev,
 //         else origin/dev): a word with a file extension (`slice-fields.ts`;
-//         a bare name or a path's tail, `prompts/slice.sh`, matches any file it
+//         a bare name or a path's tail, `commands/new.sh`, matches any file it
 //         ends), or one with a slash whose first part is a top-level entry
 //         (`loops/`);
 //       - each backticked symbol beside a path (`path` `fn`, `path` (`fn`),
@@ -117,8 +117,8 @@ import {
   planKind,
   sliceFields,
   sliceSections,
-} from "../prompts/slice-fields.ts";
-import type { UnitKind } from "../prompts/slice-fields.ts";
+} from "../build/slice-fields.ts";
+import type { UnitKind } from "../build/slice-fields.ts";
 import { fieldsErrorLine, planBudget } from "../check-plan.ts";
 
 /** A symbol's last name, without a call's parentheses: `a.b()` → `b`. */
@@ -414,7 +414,7 @@ export function checkAnchors({
   const ahead = (n: number) => planKind(planText) === "part" && merged.has(n) && !onBase.has(n);
   /**
    * The base's files a path names: itself, or, short of the full path (a bare
-   * name, `prompts/x.sh`), every file it ends; a directory exists with none.
+   * name, `commands/x.sh`), every file it ends; a directory exists with none.
    */
   const resolve = (p: string) => {
     if (files.has(p)) return { exists: true, files: [p] };
