@@ -468,6 +468,10 @@ describe.concurrent("land.sh's doc budget", () => {
       const broken = await landWith(withConfig(c, (cf) => (cf.hooks.docBudget = "sh -c 'exit 3'")));
       expect(broken.status).not.toBe(0);
       expect(broken.stderr).toContain("the doc budget (the config's docBudget hook) failed to run (exit 3)");
+      // One that can't be parsed is no breach either, nor a pass.
+      const garbled = await landWith(withConfig(c, (cf) => (cf.hooks.docBudget = "if then")));
+      expect(garbled.status, garbled.stderr + garbled.stdout).toBe(1);
+      expect(garbled.stderr).toContain("the doc budget (the config's docBudget hook) failed to run (exit 2)");
       expect(broken.stderr).not.toContain("grows a doc");
       // Not skipped: the key it can't read stops the landing.
       const r = await landWith(

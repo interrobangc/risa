@@ -218,7 +218,9 @@ cd "$main" && exec node "$loops_lib_dir/commands/plan-finish-front.ts" "$@" 2>&1
               spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).stdout,
             );
             const words = ["land", base, "--head", head, "--repo", o.main];
-            const shell = ["-c", `set -uo pipefail\n${hook} "$@"`, "docBudget", ...words];
+            // Evaluated in a subshell, as lib.sh's run_hook does: a hook that breaks keeps the exit it has there.
+            const evaluated = `set -uo pipefail; c=$1; shift; (eval "$c" '"$@"')`;
+            const shell = ["-c", evaluated, "docBudget", hook, ...words];
             return exitOf(spawnSync("bash", shell, { cwd: top || o.main, stdio: "inherit" }));
           },
         }
