@@ -277,6 +277,25 @@ describe("what the backlog finds that must be told", () => {
     expect(toldOnHub()).toHaveLength(1);
   });
 
+  it("is told whole by a reader that found less of it than one that hasn't sent yet", async () => {
+    await refusedEntry();
+    const older = found();
+    put(side.queue, entry(["set", "B-2", "prd=lost"]));
+    const newer = found();
+    expect(newer.flatMap((n) => n.ids)).toEqual(["f1", "f2"]);
+    // The newer names the message of both, and is about to send it.
+    expect(onSide(() => newer.flatMap(telling))).toHaveLength(1);
+    onSide(() => {
+      sendNotices(older, () => {});
+      sendNotices(newer, () => {});
+    });
+    const [message, ...more] = toldOnHub();
+    expect(more).toEqual([]);
+    expect(message.text).toContain("f1 set");
+    expect(message.text).toContain("f2 set");
+    expect(found()).toEqual([]);
+  });
+
   it("is told by a start's read", async () => {
     await refusedEntry();
     onSide(() => startRead(side.dir, "garden"));

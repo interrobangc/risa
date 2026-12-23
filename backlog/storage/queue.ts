@@ -241,20 +241,22 @@ export const refusedText = (list: QueueEntry[]): string =>
  * The refused entries NS not told yet, by the message each goes in: the one an earlier try, or
  * another command's now, put it in, else a new one of the rest, written on them before it is
  * sent. So a message whose sender died after the send is sent again as itself, whatever was
- * refused since.
+ * refused since; and it always holds every entry put in it, those outside NS too, as the hub
+ * keeps the first text sent under its id.
  */
 export function tellingOf(dir: string, ns: number[]): { message: string; entries: QueueEntry[] }[] {
   const lock = publishLock(dir);
   try {
-    const left = refused(dir).filter((e) => ns.includes(e.n) && e.told === false);
-    const fresh = left.filter((e) => !e.telling);
+    const left = refused(dir).filter((e) => e.told === false);
+    const asked = left.filter((e) => ns.includes(e.n));
+    const fresh = asked.filter((e) => !e.telling);
     const name = fresh.map((e) => `f${e.n}`).join("-");
     for (const e of fresh) {
       const { n, ...kept } = e;
       save(dir, entryPath(dir, n), { ...kept, telling: name });
       e.telling = name;
     }
-    return [...new Set(left.map((e) => e.telling as string))].map((message) => ({
+    return [...new Set(asked.map((e) => e.telling as string))].map((message) => ({
       message,
       entries: left.filter((e) => e.telling === message),
     }));
