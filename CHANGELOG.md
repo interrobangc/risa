@@ -4,6 +4,18 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.45.0
+
+### Changes a project may need to act on
+
+- **Scheduling behind its own door:** a copy of `loops/` must include `scheduling`, or the load now fails (before, the tick ran without the ranks); otherwise a project does nothing. In unpinning, an unreadable record is now reported on stderr instead of skipped silently, a `.json` file whose name is no session name is passed over, and under Vitest `writeRecord` now refuses to write to a live checkout's records folder (RISA-5063)
+
+### Other changes
+
+- **Sessions sealed from other areas:** end and rotate are now handed what the plan, CI, the backlog and the leases say, and the arms start from commands, leaving only `slice-handoff.ts` outside the seal; `rm.sh` now recognizes an unreadable session record by the exit code 3 of `get`, not by the error's words; the plan check of a sign-off is guarded by its test again (RISA-5020, RISA-3792, RISA-5040, RISA-5045)
+- **Build watch split into modules:** the watch's decision is now made from plain values behind the door, and the dispatcher asks for a topic's last watch instead of reading its files; a hand-off is still printed before the slice's stack is taken down (RISA-5043, RISA-3084, RISA-5056, RISA-5057, RISA-5058, RISA-5059)
+- **Landing works from facts handed in:** the test gates, the ship and the release proposal now take their evidence and the dispatcher's facts as inputs, the ship lock has one parser, and the ship is handed the front door's path (RISA-5042, RISA-3149)
+
 ## v0.44.1
 
 ### Changes a project may need to act on
