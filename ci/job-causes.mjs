@@ -7,8 +7,7 @@
 // from. A failed gh call, or a log with nothing parsed, gives no cause: the job stays
 // unexplained, and blame calls the verdict partial as before. JavaScript, not
 // TypeScript: ci/ runs from a project's node_modules, where Node strips no types.
-import { failsUnnamed } from "./ci-runs.mjs";
-import { MAX_MESSAGE } from "./write-verdict.mjs";
+import { MAX_MESSAGE, failsUnnamed } from "./verdict-shape.mjs";
 
 /**
  * @typedef {import("./ci-io.mjs").Io} Io

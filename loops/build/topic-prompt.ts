@@ -11,13 +11,12 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readCard, sectionOf } from "../asks/card-section.ts";
 import { isFixTopic, planChecklist } from "../asks/skeptic-briefs.ts";
 import { readRules } from "../asks/skeptics.ts";
 import { backlogIds, configPath, loadConfig, planningStore } from "../config/config.ts";
 import { sh } from "../dispatch/base.ts";
 import { hasMarker } from "../dispatch/lander-store.ts";
-import { copyStatus, planAnswer, planFile, topicFlags } from "../planning/door.ts";
+import { cardIn, copyStatus, planAnswer, planFile, readCard, topicFlags } from "../planning/door.ts";
 import { describe, prompt } from "../roles/door.ts";
 import type { Prompt, PromptFacts } from "../roles/door.ts";
 import "../config/config-or-exit.ts";
@@ -70,10 +69,10 @@ const reviewModel = (role: "review" | "skeptic", flags: string[]) =>
   describe(role, { when: "job", flags }).model.claude ?? "";
 
 /** The card in PRD, word for word. */
-function cardIn(prd: string | null, topic: string): PromptFacts["builder"]["card"] {
+function builderCard(prd: string | null, topic: string): PromptFacts["builder"]["card"] {
   const card = prd === null ? null : readCard(prd);
   if (card?.text) return { text: card.text };
-  if (prd === null || sectionOf(prd) === null) return null;
+  if (prd === null || cardIn(prd) === null) return null;
   console.error(`prompt: ${topic}'s card can't be read from its PRD; the prompt sends the builder to it`);
   return "unreadable";
 }
@@ -95,7 +94,7 @@ function topicSession(topic: string, args: string[], g: Gathering): Prompt {
     resume: args.includes("--resume"),
     waits: waitsFor(`prd-${topic}`, g),
   };
-  if (builder) return prompt("builder", { ...facts, card: cardIn(prd, topic) });
+  if (builder) return prompt("builder", { ...facts, card: builderCard(prd, topic) });
   // Code runs a lander topic's waves (dispatch/lander-store.ts): its row says so, or this machine
   // holds its marker while the row doesn't, or can't be read.
   const marked = hasMarker(topic, { env: env as NodeJS.ProcessEnv, cwd: main });

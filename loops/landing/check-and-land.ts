@@ -38,7 +38,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { closeSync, mkdtempSync, openSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { constants, tmpdir } from "node:os";
 import { join } from "node:path";
-import { skepticDir } from "../asks/card-section.ts";
+import { skepticDir } from "../asks/skeptic-dir.ts";
 import { gitOut, trunkRef } from "../asks/code-diff.ts";
 import { PREPARE_TRAILER } from "../asks/code-review.ts";
 import { readRunLog } from "../asks/report.ts";

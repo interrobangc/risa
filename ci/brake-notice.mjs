@@ -4,10 +4,10 @@
 // leaves with the gates; blame knows nothing of it and tells its caller what it compared.
 import { backlogIds, branchKinds } from "../loops/config/config.ts";
 import { label, passedIn } from "./blame.mjs";
-import { findingKey, keyMark } from "./filing.mjs";
+import { findingKey, keyMark } from "./finding-key.mjs";
 
 /**
- * @typedef {import("./ci-io.mjs").Io} Io
+ * @typedef {import("./backlog-calls.mjs").FilingIo} FilingIo
  * @typedef {import("./blame.mjs").Placed} Placed
  */
 
@@ -127,19 +127,22 @@ export function tellBrakes(io, { split, ids, trunk, ran }) {
  * the notice's item has a commit (the backlog's `commit`) on the tip the verdict ran,
  * and the verdict ran the notice's job or file and passed it (clearsBrakeNotice). A failing board or backlog read warns and withdraws nothing.
  * `ci blame`, `ci gate`, `ci run` and `ci status` call it on each trunk verdict they read.
- * @param {Io} io
+ * @param {FilingIo} io
  * @param {any} verdict a run on the trunk's tip (a narrowed run's target is that tip)
  * @param {string} [trunk] the config's when not given
  * @returns {string[]} the notices withdrawn
  */
-export const clearFixedNotices = (/** @type {Io} */ io, /** @type {any} */ verdict, trunk = configTrunk()) =>
-  sweepFixedNotices(io, verdict, trunk).gone;
+export const clearFixedNotices = (
+  /** @type {FilingIo} */ io,
+  /** @type {any} */ verdict,
+  trunk = configTrunk(),
+) => sweepFixedNotices(io, verdict, trunk).gone;
 
 /**
  * clearFixedNotices, saying too whether the sweep read what it needed (RISA-1157):
  * `swept` is true when the board was read and, with a live trunk-brake notice, the
  * backlog too, so the sweep is done for that verdict; false leaves it to retry.
- * @param {Io} io
+ * @param {FilingIo} io
  * @param {any} verdict
  * @param {string} [trunk]
  * @returns {{ gone: string[], swept: boolean }}

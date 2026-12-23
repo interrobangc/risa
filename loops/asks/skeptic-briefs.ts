@@ -4,10 +4,17 @@
 import { liveHot, loadConfig, toolCmd } from "../config/config.ts";
 import { sectionOf } from "../shared/headings.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
-import { planKind, sliceFields, sliceRows, sliceSections } from "../planning/door.ts";
+import {
+  cardIn,
+  cardSection,
+  planKind,
+  readCard,
+  sliceFields,
+  sliceRows,
+  sliceSections,
+} from "../planning/door.ts";
 import type { RunningHot } from "./card-gate.ts";
 import { GOAL_LINE, type Goal } from "./card-goals.ts";
-import { cardSection, readCard } from "./card-section.ts";
 import {
   CODE_ROUNDS,
   DESIGN_RETIRED,
@@ -164,7 +171,7 @@ function capHints(evidence: string): { text: string; hints: number; dropped: num
 
 /**
  * A plan brief's card block (card-gate): the PRD's \`## Card\` section as the tool wrote it
- * (card-section.ts) and the send-back line, or the line saying it has none and when that is right.
+ * and the send-back line, or the line saying it has none and when that is right.
  * Its `card`: the card's state ("answered", "not waited"), or "none". With ITEMS (a code brief of a
  * fix topic's builder, RISA-4689, or a hotfix) their texts stand where the card would: its `items` and,
  * of them, `unread`. A HOTFIX with no item has its commit messages there.
@@ -184,7 +191,7 @@ function cardBlock(
     ...(card ? ["carded"] : []),
     ...(kind === "code" ? ["code"] : []),
     ...(parts ? ["parts"] : []),
-    ...(prd && /^## Card\s*$/m.test(prd) ? ["unreadable"] : []),
+    ...(prd && cardIn(prd) !== null ? ["unreadable"] : []),
     ...(items.length ? ["items"] : []),
     ...(hotfix ? ["hotfix"] : []),
     ...(itemless ? ["itemless"] : []),

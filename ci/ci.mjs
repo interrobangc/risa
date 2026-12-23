@@ -67,6 +67,7 @@
 //
 // Where each part lives (open just the one you change; this file is the CLI,
 // main's dispatch, and the names other modules import from it):
+//   verdict-shape.mjs, finding-key.mjs   what every part knows of a verdict, and of a failure
 //   ci-io.mjs       EXIT, exitFor, the Io, Run, Board and Cache types, realIo
 //   ci-runs.mjs     requesting and waiting for a run, reading verdicts, commit
 //                   statuses, finding a commit's verdict (latestVerdict, ci <branch>)
@@ -75,7 +76,9 @@
 //   brake-notice.mjs  the notice of a trunk brake: its text, its posting, and the
 //                   sweep of the ones a trunk verdict cleared
 //   ci-gate.mjs     ci gate (the pure rules: gate.mjs)
-//   ci-file.mjs     ci file and ci zone-file
+//   ci-file.mjs     ci file and ci zone-file, and the filing of the trunk's failures
+//   findings.mjs    what a failure says in the backlog (filing.mjs: how it is written)
+//   backlog-calls.mjs  the backlog's three commands, joined to the Io by main
 //   ci-status.mjs   ci status
 //   ci-args.mjs     the arguments of run, blame and file, and gate
 //   candidate.mjs, promote.mjs, release-gate.mjs   ci candidate, promote,
@@ -83,11 +86,12 @@
 import { toolCmd } from "../loops/config/config.ts";
 import { isMain } from "../loops/shared/is-main.mjs";
 
-import { clearFixedNotices, tellBrakes } from "./brake-notice.mjs";
+import { backlogCalls } from "./backlog-calls.mjs";
+import { clearFixedNotices, sweepFixedNotices, tellBrakes } from "./brake-notice.mjs";
 import { parseGateArgs, parseReadArgs, parseRunArgs, resolve } from "./ci-args.mjs";
 import { blame, trunkBranch } from "./ci-blame.mjs";
 import { forcedFlakeCommit, narrowedCommit } from "./ci-commits.mjs";
-import { fileFlakes, fileSecondZone, fileZoneVerdict } from "./ci-file.mjs";
+import { fileFlakes, fileSecondZone, fileTrunkFailures, fileZoneVerdict } from "./ci-file.mjs";
 import { gate } from "./ci-gate.mjs";
 import { EXIT, WORKFLOW_NAME, exitFor, realIo } from "./ci-io.mjs";
 import {
@@ -112,7 +116,7 @@ import { runOverride, runRelease, runReleaseTest } from "./release-gate.mjs";
  * @typedef {import("./ci-io.mjs").Run} Run
  * @typedef {import("./ci-io.mjs").Board} Board
  * @typedef {import("./ci-io.mjs").Cache} Cache
- * @typedef {import("./ci-io.mjs").Io} Io
+ * @typedef {import("./backlog-calls.mjs").FilingIo} Io
  */
 
 // What other modules and the tests import from here.
@@ -161,7 +165,14 @@ function overBudget(io, sha, trunk) {
   return true;
 }
 
-export async function main(/** @type {string[]} */ argv, io = realIo(ciPorts())) {
+/**
+ * What `ci` reaches the machine through: the client's real Io, landing's ports, and the backlog's
+ * calls. Tests hand main their own.
+ * @returns {Io}
+ */
+export const ciIo = () => ({ ...realIo(ciPorts()), ...backlogCalls() });
+
+export async function main(/** @type {string[]} */ argv, io = ciIo()) {
   try {
     if (argv[0] === "run") {
       const { tier, ref, waitMin, files, forceFlake } = parseRunArgs(argv.slice(1));
@@ -205,7 +216,7 @@ export async function main(/** @type {string[]} */ argv, io = realIo(ciPorts()))
       });
     if (argv[0] === "override") return await runOverride(argv.slice(1), io);
     if (argv[0] === "release-test") return await runReleaseTest(argv.slice(1), io);
-    if (argv[0] === "status") return ciStatus(argv.slice(1), io);
+    if (argv[0] === "status") return ciStatus(argv.slice(1), io, (v) => sweepFixedNotices(io, v).swept);
     if (argv[0] === "zone-file") {
       const { ref, runId } = parseReadArgs("file", argv.slice(1));
       return fileSecondZone({ sha: resolve(io, ref).sha, runId }, io);
@@ -214,7 +225,7 @@ export async function main(/** @type {string[]} */ argv, io = realIo(ciPorts()))
       const { ref, json, base, runId, noPush } = parseReadArgs(argv[0], argv.slice(1));
       const { branch, sha } = resolve(io, ref);
       return argv[0] === "blame"
-        ? await blame({ branch, sha, json, onCompared: tellBrakes }, io)
+        ? await blame({ branch, sha, json, file: fileTrunkFailures, onCompared: tellBrakes }, io)
         : fileFlakes({ branch, sha, base, runId, noPush }, io);
     }
     if (argv[0] === "cancel") {

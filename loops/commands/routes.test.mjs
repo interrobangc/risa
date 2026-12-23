@@ -26,7 +26,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { commands } from "./commands.ts";
 import { loadMap } from "../context-map.ts";
 import { RECORD_FIELDS, findRoute, nearest, parseRecord, recordOf, setDefaults } from "./route.ts";
-import { skepticDir } from "../asks/card-section.ts";
+import { skepticDir } from "../asks/skeptic-dir.ts";
 import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { secs } from "../test-support/scaled-secs.ts";
@@ -218,7 +218,7 @@ describe("the lookup", () => {
     expect(land).toMatch(/node "\$land_here\/land-start\.ts"/);
     expect(land).toMatch(/IFS= read -r skeptic_dir;/);
     const start = readFileSync(join(ROOT, "loops/landing/land-start.ts"), "utf8");
-    expect(start).toMatch(/import \{ skepticDir \} from "\.\.\/asks\/card-section\.ts"/);
+    expect(start).toMatch(/import \{ skepticDir \} from "\.\.\/asks\/skeptic-dir\.ts"/);
     const main = "/x/main";
     const log = join(testTempDir("routes-skeptic-"), "run-log.jsonl");
     for (const given of [{}, { RISA_SKEPTIC_DIR: "/y/sk" }]) {
@@ -241,12 +241,12 @@ describe("the lookup", () => {
     }
   });
 
-  it("only card-section.ts spells the skeptic folder's rule (RISA-3128)", () => {
+  it("only skeptic-dir.ts spells the skeptic folder's rule (RISA-3128)", () => {
     const ls = runGroup("git", ["-C", ROOT, "ls-files", "loops", "bin", "ci"], { encoding: "utf8" });
     const files = String(ls.stdout)
       .split("\n")
       .filter(
-        (f) => /\.(m?js|ts|sh)$|^bin\//.test(f) && !/test/.test(f) && f !== "loops/asks/card-section.ts",
+        (f) => /\.(m?js|ts|sh)$|^bin\//.test(f) && !/test/.test(f) && f !== "loops/asks/skeptic-dir.ts",
       );
     const found = files.filter((f) =>
       readFileSync(join(ROOT, f), "utf8")

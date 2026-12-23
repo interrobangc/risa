@@ -1,12 +1,11 @@
 // ci-blame.mjs: part of `ci` (ci.mjs has the map). `ci blame`: a flake verdict's
 // flaky tests placed by the branch's files, and a file or brake verdict split against a run on the trunk's tip (the config's
-// branches.trunk; "dev" in names and JSON fields), the trunk's failures filed and
-// the caller told of the comparison (the pure rules are blame.mjs). The gate shares
-// splitAgainstDev.
+// branches.trunk; "dev" in names and JSON fields), the trunk's failures filed by
+// the function handed in and the caller told of the comparison (the pure rules are
+// blame.mjs). The gate shares splitAgainstDev.
 import {
   blameExit,
   blameSlices,
-  devFindings,
   devResultUsable,
   devRunPlan,
   devVerdictCovers,
@@ -24,7 +23,6 @@ import { keepsVerdict } from "../loops/check-plan.mjs";
 import { branchKinds } from "../loops/config/config.ts";
 import { narrowedCommit } from "./ci-commits.mjs";
 import { DEFAULT_WAIT_MIN, EXIT } from "./ci-io.mjs";
-import { checkLines } from "./filing.mjs";
 import { jobCauses } from "./job-causes.mjs";
 import {
   findLandedVerdict,
@@ -40,6 +38,9 @@ import { ciTiers } from "./tier-data.mjs";
 /**
  * @typedef {import("./ci-io.mjs").Io} Io
  * @typedef {import("./ci-io.mjs").Run} Run
+ * @typedef {(io: Io, split: import("./blame.mjs").Split, from: { branch: string, trunk: string, url?: string }) => Map<string, string>} FileTrunk
+ *   files the trunk's failures of a split, with the Io in use, and gives the filed ids by the
+ *   failure's key (ci-file.mjs's fileTrunkFailures)
  * @typedef {(io: Io, compared: { split: import("./blame.mjs").Split, ids: Map<string, string>, trunk: string, ran: any }) => void} OnCompared
  *   told of each comparison once the trunk's failures are filed, before a line of the
  *   split is printed, with the Io in use: `ids` the filed items by the failure's key, `ran`
@@ -103,31 +104,9 @@ export function logFailure(
   if (message) io.log(`      ${message}`);
 }
 
-/** File the trunk's failures: the filed ids by key. */
-function fileDevFailures(
-  /** @type {Io} */ io,
-  /** @type {import("./blame.mjs").Split} */ split,
-  /** @type {{ branch: string, trunk: string, url?: string }} */ from,
-) {
-  /** @type {Map<string, string>} */ const ids = new Map();
-  if (split.dev.length) {
-    let findings = null;
-    try {
-      findings = devFindings(split.dev, from);
-    } catch (e) {
-      io.log(`warning: ${from.trunk}'s failures are not filed: ${e instanceof Error ? e.message : e}`);
-    }
-    const out = findings && (io.fileFindings?.(findings, false) ?? null);
-    if (findings && !out) io.log(`warning: could not file ${from.trunk}'s failures in the backlog`);
-    for (const f of out?.filed ?? []) ids.set(f.key, f.id);
-    for (const line of checkLines(out)) io.log(line);
-  }
-  return ids;
-}
-
 /**
- * Split a found file or brake verdict against a run on the trunk's tip, and file
- * the trunk's failures. A string is why it couldn't. TRUNK is the config's, read
+ * Split a found file or brake verdict against a run on the trunk's tip, and have
+ * the trunk's failures filed (`file`, a FileTrunk). A string is why it couldn't. TRUNK is the config's, read
  * once by the command (default: trunkBranch()). `onTrunk` hears the trunk's tip
  * once it is read, before any run (blame prints its header there). It says what
  * it runs on the trunk and how long it may wait before the wait, and when the run
@@ -137,11 +116,11 @@ function fileDevFailures(
  * RISA-3358), or one behind the tip past only commits that keep a verdict
  * (trunkVerdict, RISA-1438). `onRun` hears the failures just before a run is requested, so they
  * can be named before the wait. `onCompared` is told of the comparison (OnCompared).
- * @param {{ branch: string, verdict: any, run: Run | null, waitMin: number | null, onCompared: OnCompared, trunk?: string, onTrunk?: (devSha: string) => void, onRun?: (failures: ReturnType<typeof verdictFailures>) => void }} request
+ * @param {{ branch: string, verdict: any, run: Run | null, waitMin: number | null, file: FileTrunk, onCompared: OnCompared, trunk?: string, onTrunk?: (devSha: string) => void, onRun?: (failures: ReturnType<typeof verdictFailures>) => void }} request
  * @param {Io} io
  */
 export async function splitAgainstDev(
-  { branch, verdict, run, waitMin, onCompared, trunk = trunkBranch(), onTrunk, onRun },
+  { branch, verdict, run, waitMin, file, onCompared, trunk = trunkBranch(), onTrunk, onRun },
   io,
 ) {
   if (!io.git(["fetch", "--quiet", "origin", trunk]).ok) return `could not fetch ${trunk}`;
@@ -216,7 +195,7 @@ export async function splitAgainstDev(
   const touched = diff?.ok ? new Set(diff.out ? diff.out.split("\n") : []) : undefined;
   const split = splitFailures(failures, dev, absent, devCauses, touched);
   const from = { branch, trunk, ...(run?.url ? { url: run.url } : {}) };
-  const ids = fileDevFailures(io, split, from);
+  const ids = file(io, split, from);
   onCompared(io, { split, ids, trunk, ran });
   return {
     devSha,
@@ -384,11 +363,11 @@ function blameFlakes({ branch, sha, verdict, json }, io, realLog) {
  * `ci blame`: split the latest file or brake verdict against the trunk's tip, or,
  * with none on the tip, the verdict behind only docs, tooling or CI lists. A flake
  * verdict's flaky tests go to the branch or the trunk by its files (blameFlakes).
- * @param {{ branch: string, sha: string, onCompared: OnCompared, json?: boolean, waitMin?: number }} request
+ * @param {{ branch: string, sha: string, file: FileTrunk, onCompared: OnCompared, json?: boolean, waitMin?: number }} request
  * @param {Io} realLog
  */
 export async function blame(
-  { branch, sha: tip, onCompared, json = false, waitMin = DEFAULT_WAIT_MIN },
+  { branch, sha: tip, file, onCompared, json = false, waitMin = DEFAULT_WAIT_MIN },
   realLog,
 ) {
   const io = json ? { ...realLog, log: () => {} } : realLog;
@@ -438,7 +417,7 @@ export async function blame(
       );
   };
   const result = await splitAgainstDev(
-    { branch, verdict, run, waitMin, onCompared, trunk, onTrunk, ...(json ? {} : { onRun }) },
+    { branch, verdict, run, waitMin, file, onCompared, trunk, onTrunk, ...(json ? {} : { onRun }) },
     io,
   );
   if (typeof result === "string") return unknown(realLog, result);
