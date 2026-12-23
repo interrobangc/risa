@@ -16,7 +16,7 @@ The only thing other code may use; `seal.json` lists its names.
 - **For a check:** its answer file (`writeAnswer`), the paths CI's lists name (`ciListPaths`), a hotfix's branch and record (`hotfixOf`, `hotfixRecord`).
 - **Until they are placed** (`temporary` in `seal.json`): for Risa's own ship, `release/ship.ts`, the line (`queueLive`, `defaultCall`, `enter`, `place`, `commit`, `leave`, `QueueDown`, `QueueRefused`), its hold (`startHold`, `running`, `stopHold`, `turn`) and the changelog (`applyInMerge`, `splitChangelog`); for dispatch's two files here, `forgetLocalBranches` and `noRotation`.
 
-**Taken by path**, never through the door (`entering` in `seal.json`), because each of their takers must stay light: `land-note.ts` by the hub's operations, `run-log.ts` by the session hook, `land-migrations.ts` by the front door's arms, `land-denials.ts` and `refusal-cause.ts` by the metrics. The rest of `entering` ends with the part or the round it names.
+**Taken by path**, never through the door (`entering` in `seal.json`), because each of their takers must stay light: `land-note.ts` and `hub-journal.ts` (the journal's operations) by the hub's operations, `run-log.ts` by the session hook, `land-migrations.ts` by the front door's arms, `land-denials.ts` and `refusal-cause.ts` by the metrics. The rest of `entering` ends with the part or the round it names.
 
 **Run by path** (`entries` in `seal.json`): the landing's scripts and the programs they start, and the gates in `ci/`, which projects' workflows call where they are. `install.ts`, `upgrade.ts`, `workspace.ts` and `machine-move.ts` are fleet's, `finish.ts` dispatch's.
 
