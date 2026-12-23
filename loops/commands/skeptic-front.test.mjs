@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { getRecord, listRecords, planChecklist, questionHash } from "../review/door.ts";
+import { loadedModules } from "../test-support/loaded-modules.ts";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL("..", import.meta.url).pathname;
@@ -289,6 +290,10 @@ describe("the design kind retired", () => {
       ["redesign", 1],
       ["go", 2],
     ]);
+  });
+
+  it("loads no backlog module as it loads, so the gate every start runs has none", () => {
+    expect(Array.from(loadedModules(SKEPTIC)).filter((f) => f.includes("/backlog/"))).toEqual([]);
   });
 
   it("starts a design topic with no design review", () => {
