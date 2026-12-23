@@ -132,15 +132,14 @@ export const isHeadless = (record: Record<string, any> | null | undefined): bool
 /** When readRecords read each record it gave: the start of that record's pass. */
 export const passOf = new WeakMap<object, number>();
 
-/** Every record in DIR by name, or NAMES' alone: one pass, whose records share one read of their program's service. */
+/** Every record in DIR, or NAMES' alone: one pass, whose records share one read of their program's service. */
 export function readRecords(dir: string, names?: string[]): { name: string; record: SessionRecord }[] {
   if (!existsSync(dir)) return [];
-  const asked: string[] =
-    names ??
-    readdirSync(dir)
-      .filter((f: string) => f.endsWith(".json"))
-      .map((f: string) => f.slice(0, -5));
-  const found = asked.toSorted().flatMap((name) => {
+  // In their files' order, as ever: `prd-oven-2.json` comes before `prd-oven.json`.
+  const files: string[] =
+    names?.map((n) => `${n}.json`) ?? readdirSync(dir).filter((f: string) => f.endsWith(".json"));
+  const found = files.toSorted().flatMap((f) => {
+    const name = f.slice(0, -5);
     const record = readRecord(dir, name);
     return record === null ? [] : [{ name, record }];
   });

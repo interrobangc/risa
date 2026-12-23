@@ -521,7 +521,7 @@ work_switch() {
 
 # permission_mode → the permission mode a session starts with (RISA-1391): the
 # machine config's sessions.permissionMode, default auto (machine.ts
-# permissionModeOf, the one open-session.mjs and session.sh read), for a command
+# permissionModeOf, the one sessions/open-choice.ts and session.sh read), for a command
 # that builds its own session line (prd.sh hotfix, RISA-1422). Fails on a bad file.
 permission_mode() { node "$loops_lib_dir/config/machine.ts" permission-mode; }
 leases=$loops/.slots

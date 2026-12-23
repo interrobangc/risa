@@ -3,7 +3,7 @@
 // (open-session.ts). Pure. All fictional: a bakery project, topic `crust`.
 import { describe, expect, it } from "vitest";
 import { toolCmd } from "../config/config.ts";
-import { chooseCommand } from "../sessions/open-session.ts";
+import { chooseCommand } from "../sessions/open-choice.ts";
 import { pick } from "./dispatch-pick.ts";
 
 const NOW = Date.parse("2026-12-04T09:00:00.000Z");

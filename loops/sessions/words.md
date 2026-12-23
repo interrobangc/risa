@@ -20,7 +20,7 @@ The account-swap line a hand-opened planner gets (context-reminder.ts's `planCar
 Account swap: the machine's Claude account moved from {{from}} to {{to}}, and this planning session, opened by hand, still runs on {{from}}. Carry on here: nothing ends it. To move it to {{to}} instead, at a natural boundary {{save}}, then {{rotate}}; the fresh planner opens on {{to}}.
 {{/fragment}}
 
-What a reopened planner or orchestrator is told first (open-session.ts's `carryOnPrompt`):
+What a reopened planner or orchestrator is told first (open-choice.ts's `carryOnPrompt`):
 after a usage limit (`usage`), else after any other reopen; a planner's (`plan`), else an
 orchestrator's or a hotfix's.
 

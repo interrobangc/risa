@@ -173,6 +173,39 @@ describe("the Claude adapter", () => {
 
 const SESSION_ID = "cefb5bdd-937a-4c2e-9b1d-5f0a7e3c2d18";
 
+describe("the words that ask for a start", () => {
+  const all = { model: "opus", permissionMode: "auto", only: ["Bash", "Read"], remote: "prd-t" };
+
+  it("are the model, the permission mode, the tools and the remote name, in that order, each only when given", () => {
+    const words = "--model opus --permission-mode auto --tools Bash,Read --remote-control prd-t".split(" ");
+    expect(claude.startWords(all)).toEqual(words);
+    expect(claude.startWords({ model: "opus", remote: "backlog - tides" })).toEqual([
+      "--model",
+      "opus",
+      "--remote-control",
+      "backlog - tides",
+    ]);
+    expect(claude.startWords({ model: undefined, only: null, remote: "" })).toEqual([]);
+  });
+
+  it("read back as what was asked, the prompt after them", () => {
+    expect(claude.words([...claude.startWords(all), "the prompt"])).toMatchObject({
+      ...all,
+      prompt: "the prompt",
+      others: [],
+    });
+  });
+
+  it("give the remote name on a process's line, to the line's end, in both spellings", () => {
+    expect(claude.remoteName("claude --model opus --remote-control backlog - tides You are\nhere")).toBe(
+      "backlog - tides You are\nhere",
+    );
+    expect(claude.remoteName("claude --remote-control=inbox")).toBe("inbox");
+    expect(claude.remoteName("claude --model opus")).toBeNull();
+    expect(claude.remoteName("claude say `--remote-control x`")).toBeNull();
+  });
+});
+
 describe("parseBg", () => {
   it("reads the spike's line, and returns null on others", () => {
     const out = [

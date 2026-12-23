@@ -1,6 +1,6 @@
 // The words a Claude Code session is opened with, as a launch's parts: its own flags for what every launch has,
-// the prompt last, and whatever else a person gave it, kept as it is.
-import type { Conversation, LaunchWords } from "../adapter.ts";
+// the prompt last, and whatever else a person gave it, kept as it is; and the words that ask for a start.
+import type { Conversation, LaunchWords, StartAsk } from "../adapter.ts";
 
 /** Each flag that takes one value, by the names it goes by. */
 const VALUED: Record<string, string> = {
@@ -90,6 +90,21 @@ export function launchWords(words: readonly string[]): LaunchWords {
     others,
   };
 }
+
+/** START as words, in the order every start gives them; the prompt goes after them. */
+export function startWords({ model, permissionMode, only, remote }: StartAsk): string[] {
+  const flag = (name: string, value: string | undefined) => (value ? [name, value] : []);
+  return [
+    ...flag("--model", model),
+    ...flag("--permission-mode", permissionMode),
+    ...flag(LIST, only?.join(",")),
+    ...flag("--remote-control", remote),
+  ];
+}
+
+/** The text after the remote-control flag on a process's line, in either spelling. */
+export const remoteName = (args: string): string | null =>
+  /(?:^|\s)--remote-control[ =]([^]*)$/.exec(args)?.[1] ?? null;
 
 function agentsOf(text: string): Record<string, unknown> {
   let agents: unknown;

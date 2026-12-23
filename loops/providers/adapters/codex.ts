@@ -32,7 +32,7 @@ import {
 import { CODEX } from "../codex/home.ts";
 import { codexHooks } from "../codex/hooks.ts";
 import { account } from "../codex/login.ts";
-import { codexWords } from "../codex/words.ts";
+import { codexWords, startWords } from "../codex/words.ts";
 import { wrote } from "../codex/wrote.ts";
 import { processOf, sleep, startOf, terminateTree } from "../../shared/processes.ts";
 import { Refusal, waitDeadline } from "../adapter.ts";
@@ -305,6 +305,8 @@ export const adapter: Adapter = {
     lastMessage: true,
   },
   words: codexWords,
+  startWords,
+  remoteName: () => null,
   command: () => `${CODEX} exec`,
   // Any will do.
   version: () => ({}),

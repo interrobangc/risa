@@ -101,15 +101,15 @@ name=${1:-} old=${2:-}
 [[ $name =~ ^[a-z0-9][A-Za-z0-9._-]*$ && $old =~ ^[0-9]+$ ]] || die "$usage"
 # What the name says (kind, topic, slice_n, and hands_off, empty for a kind that never rotates:
 # agent roles' word), its record, its live pid, run-through, the brief's check and the successor's
-# model, read in one node start (sessions/rotate-facts.ts, RISA-3719): rec_found, rec_<field>,
-# live_pid, plan_auto, brief_why, model. A node start per field cost a rotation seconds. Read ahead
+# start words, read in one node start (sessions/rotate-facts.ts, RISA-3719): rec_found, rec_<field>,
+# live_pid, plan_auto, brief_why, start_words. A node start per field cost a rotation seconds. Read ahead
 # with the configs (its start) for this repo and sessions folder: no second start.
 if [[ -n $ahead_facts && $ahead_facts_at == "$main"$'\n'"$RISA_SESSIONS_DIR" ]]; then
   facts=$ahead_facts
 else
   facts=$(node "$bin/sessions/rotate-facts.ts" facts "$main" "$loops" "$@") || facts=""
 fi
-kind="" topic="" slice_n="" hands_off=""
+kind="" topic="" slice_n="" hands_off="" start_words=()
 eval "$facts"
 [[ -z $facts || -n $hands_off ]] || die "$usage"
 shift 2
@@ -355,6 +355,18 @@ if [[ $kind == inbox ]]; then
   starter=(start_inbox)
   start_fresh "${inbox_args[@]}"
 fi
+# start_args REMOTE → args: the program's own words for the model and the Remote Control name
+# (rotate-facts.ts start_words), REMOTE in the name's place; the prompt goes after them. The model is
+# the facts' (a by-hand Fable orchestrator stays on Fable); none, no word of it and the CLI's own
+# default (a Claude model is one Codex can't run, RISA-4044).
+start_args() {
+  local word
+  args=()
+  for word in ${start_words[@]+"${start_words[@]}"}; do
+    [[ $word != "@remote@" ]] || word=$1
+    args+=("$word")
+  done
+}
 if [[ $kind == backlog ]]; then
   remote=$rec_remote
   if [[ $name == backlog ]]; then
@@ -382,14 +394,10 @@ if [[ $kind == backlog ]]; then
   fi
   [[ -n $prompt ]] || prompt=$("$bin/prompt.sh" "${pkind[@]}" ${no_brief:+--no-brief})
   unset RISA_CAPTAIN
-  args=()
-  [[ -z $model ]] || args+=(--model "$model")
-  args+=(--remote-control "${remote:-$name}" "$prompt")
+  start_args "${remote:-$name}"
+  args+=("$prompt")
   start_fresh "$name" --kind backlog ${role:+--role "$role"} ${managed:+--managed} --headless -- "${args[@]}"
 fi
-# The model is the facts' (a by-hand Fable orchestrator stays on Fable); none, no --model and the
-# CLI's own default (a Claude model is one Codex can't run, RISA-4044).
-model_args() { [[ -z $model ]] || args+=(--model "$model"); }
 # Another program's prompt carries its section (sessions/prompt-facts.ts reads RISA_AGENT_CLI).
 agent_env=()
 [[ -z $agent_cli ]] || agent_env=(RISA_AGENT_CLI="$agent_cli")
@@ -405,15 +413,11 @@ if [[ $kind == plan ]]; then
     fi
   fi
   remote=$rec_remote
-  args=()
-  model_args
-  [[ -z $agent_remote ]] || args+=(--remote-control "${remote:-$name}")
+  start_args "${remote:-$name}"
   args+=("$prompt")
   set -- --kind plan --topic "$topic"
 else
-  args=()
-  model_args
-  [[ -z $agent_remote ]] || args+=(--remote-control "$name")
+  start_args "$name"
   args+=("$(env ${agent_env[@]+"${agent_env[@]}"} "$bin/prompt.sh" orchestrator "$topic" --resume ${auto:+--auto})")
   set --
 fi

@@ -297,6 +297,7 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
             ? `hotfix: ${session} has no fix text and no item: give the fix as the last argument, or --item <id>`
             : null,
       },
+      send: (message) => sendModule().send(message),
     });
     if (handed !== null) return handed;
   }
@@ -483,7 +484,7 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
     }
     release(res);
   };
-  // The mode every other session gets (RISA-1422): sessions/open-session.ts's, from one source.
+  // The mode every other session gets (RISA-1422): sessions/open-choice.ts's, from one source.
   const pmode = permissionMode(env);
   const wrapper = join(LOOPS_DIR, "sessions", "session.sh");
   const promptSh = join(LOOPS_DIR, "prompt.sh");
@@ -622,6 +623,7 @@ const require = createRequire(import.meta.url);
 type SessionsModule = typeof import("./door.ts");
 /** @returns sessions' door, loaded by a hotfix alone: every command loads this file */
 const sessionsModule = (): SessionsModule => require("./door.ts");
+const sendModule = (): typeof import("../commands/message-send.ts") => require("../commands/message-send.ts");
 /** Whether the hub's queue in MAIN still holds FILING (`f<n>`): waiting, or refused and kept. */
 function stillQueued(filing: string, main: string): boolean {
   const door: typeof import("../../backlog/door.ts") = require("../../backlog/door.ts");

@@ -16,7 +16,6 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { coordinatorLive } from "./coordinator-live.ts";
 import { formatNotes, lastResume } from "./coordinator.ts";
 import { HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.ts";
 import { OPS, notesSchema } from "../store/hub-ops.ts";
@@ -24,7 +23,7 @@ import { hubCall } from "../store/hub.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
-import { goBetweenLive, whoIsLive } from "./coordinator-live.ts";
+import { whoIsLive } from "./coordinator-live.ts";
 
 const CLI = fileURLToPath(new URL("./coordinator.ts", import.meta.url));
 const MESSAGE_CLI = fileURLToPath(new URL("../commands/message-front.ts", import.meta.url));
@@ -100,16 +99,7 @@ function project(name = "bakery") {
 const filesUnder = (/** @type {string} */ dir) =>
   existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()) : [];
 
-describe("goBetweenLive and whoIsLive", () => {
-  it("goBetweenLive: only a live record named backlog of kind backlog", () => {
-    expect(goBetweenLive({ sessions: [{ name: "backlog", kind: "backlog", live: true }] })).toBe(true);
-    expect(goBetweenLive({ sessions: [{ name: "backlog", kind: "backlog", live: false }] })).toBe(false);
-    expect(goBetweenLive({ sessions: [{ name: "backlog-triage", kind: "backlog", live: true }] })).toBe(
-      false,
-    );
-    expect(goBetweenLive({})).toBe(false);
-  });
-
+describe("whoIsLive", () => {
   it("whoIsLive: each of the three by its own name and kind", () => {
     const session = (/** @type {string} */ name, kind = name, live = true) => ({ name, kind, live });
     const none = { goBetween: false, tender: false, coordinator: false };
@@ -117,25 +107,18 @@ describe("goBetweenLive and whoIsLive", () => {
     expect(whoIsLive([session("backlog")])).toEqual({ ...none, goBetween: true });
     expect(whoIsLive([session("tender")])).toEqual({ ...none, tender: true });
     expect(whoIsLive([session("coordinator")])).toEqual({ ...none, coordinator: true });
-    expect(whoIsLive([session("tender", "backlog"), session("coordinator", "coordinator", false)])).toEqual(
-      none,
-    );
+    // Another name, another kind, an ended one: none of the three.
+    for (const s of [
+      session("backlog-triage", "backlog"),
+      session("tender", "backlog"),
+      session("coordinator", "coordinator", false),
+      session("backlog", "backlog", false),
+    ])
+      expect(whoIsLive([s]), s.name).toEqual(none);
   });
 });
 
-describe("coordinatorLive and formatNotes", () => {
-  it("is live only for a live record named coordinator, kind coordinator", () => {
-    expect(coordinatorLive({ sessions: [{ name: "coordinator", kind: "coordinator", live: true }] })).toBe(
-      true,
-    );
-    expect(coordinatorLive({ sessions: [{ name: "coordinator", kind: "coordinator", live: false }] })).toBe(
-      false,
-    );
-    expect(coordinatorLive({ sessions: [{ name: "coordinator", kind: "backlog", live: true }] })).toBe(false);
-    expect(coordinatorLive({ sessions: [{ name: "tender", kind: "coordinator", live: true }] })).toBe(false);
-    expect(coordinatorLive()).toBe(false);
-  });
-
+describe("formatNotes", () => {
   it("prints the live line, then the count, or with list each note's id, age and text, or none, or no hub", () => {
     const notes = [
       { id: 3, text: "pantry waits on the oven fix", at: new Date(NOW - 5 * 60_000).toISOString() },

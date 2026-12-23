@@ -41,10 +41,10 @@ if (isMain(import.meta.url)) {
     process.exit(2);
   }
   // Loaded past the usage, which needs none of it.
-  const { install } = await import("../fleet/door.ts");
+  const { install, machineRepos } = await import("../fleet/door.ts");
   process.exitCode = await install(args, join(import.meta.dirname, "..", ".."), {
     busy: (env) => (require("./machine-busy.ts") as typeof import("./machine-busy.ts")).installBusy(env),
     cycle: async (folder, env, log) =>
-      (await import("../sessions/door.ts")).cycleAfterRelink(folder, env, log),
+      (await import("../sessions/door.ts")).cycleAfterRelink(folder, machineRepos(env), env, log),
   });
 }

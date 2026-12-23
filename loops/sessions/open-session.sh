@@ -9,7 +9,7 @@
 #                                      or the inbox session (its own directory)
 #                                      or the tender (main checkout)
 #
-# sessions/open-session.ts chooses the command, started through session.sh --headless
+# commands/open-front.ts chooses the command, started through session.sh --headless
 # so it is recorded (`claude --bg`): a dead session with a saved Claude conversation
 # resumes it (session.sh --headless --resume); any other starts fresh with the resume
 # prompt (prompt.sh orchestrator <topic> --resume, plus --auto when the plan's _Status_
@@ -33,7 +33,7 @@
 # no process runs in it (sessions/tabs.ts close-ended).
 #
 # --carry-on (the dispatcher's resume after a usage limit) gives a continued prd or
-# plan session the carry-on prompt as its first message (sessions/open-session.ts).
+# plan session the carry-on prompt as its first message (sessions/open-choice.ts).
 set -euo pipefail
 bin=$(cd "$(dirname "$0")/.." && pwd)
 # shellcheck source=../shared/lib.sh
@@ -53,9 +53,9 @@ done
 [[ -n $name ]] || die "usage: ${prd_cmd} open <name>"
 dir=$loops/$name
 if [[ -d $dir ]]; then
-  choice=$(node "$bin/sessions/open-session.ts" "$dir" ${carry[@]+"${carry[@]}"}) || exit 1
+  choice=$(node "$bin/commands/open-front.ts" "$dir" ${carry[@]+"${carry[@]}"}) || exit 1
 else
-  choice=$(node "$bin/sessions/open-session.ts" --main "$name" "$main") || exit 1
+  choice=$(node "$bin/commands/open-front.ts" --main "$name" "$main") || exit 1
 fi
 # One node start for all fields, NUL-ended (a command may hold newlines): an absent one is "".
 for field in session mode command; do

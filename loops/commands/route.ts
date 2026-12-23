@@ -221,6 +221,7 @@ const FORMER: Record<string, string> = {
   "loops/commands/card.ts": "loops/asks/card.ts",
   "loops/commands/message-front.ts": "loops/asks/message.ts",
   "loops/commands/report.ts": "loops/asks/report.ts",
+  "loops/commands/session-front.ts": "loops/sessions/session-requests.ts",
 };
 
 /**

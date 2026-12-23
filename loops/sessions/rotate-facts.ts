@@ -9,13 +9,13 @@
 //       session's name says), hands_off (how that kind hands off, roles/door.ts; empty: it doesn't,
 //       or no kind has such a name, and nothing else is read); rec_found (1 when NAME has a
 //       record) and rec_<field> for auto kind role managed headless pid ended dir model
-//       remote cli (a field absent: empty); agent_cli, agent_label and agent_remote (the program an
-//       orchestrator or a planner goes on with, when not the default one: its id and its name; 1 when it
-//       takes a Remote Control name, which any default one's session does); live_pid (the live session's pid, sessions.ts
+//       remote cli (a field absent: empty); agent_cli and agent_label (the program an
+//       orchestrator or a planner goes on with, when not the default one: its id and its name); live_pid (the live session's pid, sessions.ts
 //       live's: read only when the script asks for it, else empty); plan_auto (1 when an
 //       orchestrator's plan's _Status_ says run-through); brief_why (why --brief can't lead a prompt);
-//       model (what an orchestrator, a planner or a backlog session goes on with, on the
-//       record's CLI: roles/door.ts; empty: that CLI's own default).
+//       start_words (an array: its program's words for the model an orchestrator, a planner or a
+//       backlog session goes on with, roles/door.ts, none for that CLI's own default, and for its
+//       Remote Control name, `@remote@` in the name's place, none for a program that takes none).
 //   node rotate-facts.ts start <cwd> <rotate-into.sh's arguments…>
 //       lib.sh read_ahead's start (RISA-4615): machine.ts repo's answer for CWD, config.ts dump's and
 //       `facts`'s, in one process, as assignments (ahead_*) that name the folder and files each is for.
@@ -42,6 +42,7 @@ import { defaultDir, isHeadless, readRecord } from "./record.ts";
 import { liveState, recordLive } from "./liveness.ts";
 import type { SessionRecord } from "./record.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
+import { adapterFor } from "../providers/door.ts";
 import { countsAs, describe, readName } from "../roles/door.ts";
 
 /** The most a brief may be: it travels as one argument, and a failed start would come after the old session ended. */
@@ -59,6 +60,9 @@ export function briefProblem(file: string) {
   if (!text.toString("utf8").trim()) return `the brief ${file} is empty`;
   return null;
 }
+
+/** Where start_words has the Remote Control name: the script knows it only once the old session ended. */
+const REMOTE = "@remote@";
 
 /** The record fields rotate-into.sh reads. */
 export const FACT_FIELDS = [
@@ -168,12 +172,8 @@ async function factsText(main: string, loops: string, args: readonly string[]) {
   const out: [string, string][] = [...named, ["rec_found", record ? "1" : ""]];
   for (const k of FACT_FIELDS) out.push([`rec_${k}`, fieldText(record, k)]);
   const cli = programKept(record, kind);
-  const program = cli === DEFAULT_PROGRAM ? null : (await import("../providers/door.ts")).adapterFor(cli);
-  out.push(
-    ["agent_cli", program?.id ?? ""],
-    ["agent_label", program?.label ?? ""],
-    ["agent_remote", !program || program.can.remoteControl ? "1" : ""],
-  );
+  const program = cli === DEFAULT_PROGRAM ? null : adapterFor(cli);
+  out.push(["agent_cli", program?.id ?? ""], ["agent_label", program?.label ?? ""]);
   let live = "";
   if (needsLive(record, old, kind)) {
     const s = liveState(record);
@@ -190,8 +190,9 @@ async function factsText(main: string, loops: string, args: readonly string[]) {
     }
   out.push(["plan_auto", planning?.runsThrough(planText) ? "1" : ""]);
   out.push(["brief_why", (brief && briefProblem(brief)) || ""]);
-  out.push(["model", await modelText(record, kind, planner)]);
-  return assignments(out);
+  const model = await modelText(record, kind, planner);
+  const words = adapterFor(cli).startWords({ model, remote: REMOTE });
+  return `${assignments(out)}\nstart_words=(${words.map(quoted).join(" ")})`;
 }
 
 /** The program RECORD's session of KIND goes on with: an orchestrator or a planner keeps its own. */

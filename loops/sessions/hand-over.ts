@@ -8,8 +8,8 @@
 // they run, since they can carry a backlog session's RISA_SESSION_NAME. It never reaches a
 // session: `dispatch --restart` takes it out of the dispatcher it starts, session.sh unsets it.
 //
-// The front door loads this file on every command, so it loads what it reads, and the send, only
-// when asked.
+// The send is the caller's (commands/message-send.ts). The front door loads this file on every command, so
+// it loads what it reads only when asked.
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
@@ -26,14 +26,22 @@ export const ownCall = (env: Env = process.env): NodeJS.ProcessEnv =>
 /** What is asked: in a few words, the message in full, and why it can't be sent as it stands (else null). */
 export type Request = { what: string; text: string; refusal?: string | null };
 
+/** Puts a message in a mailbox; its answer is the line to print. */
+export type Send = (message: {
+  main: string;
+  project: string;
+  text: string;
+  session: string;
+  to: string;
+  env: Env;
+}) => string;
+
 const require = createRequire(import.meta.url);
 // By their URLs: a fixture that copies the front door then copies them too (test-loops-files.mjs).
 const LIVE = fileURLToPath(new URL("./coordinator-live.ts", import.meta.url));
 const CALLER = fileURLToPath(new URL("./caller-session.ts", import.meta.url));
-const SEND = fileURLToPath(new URL("../commands/message-send.ts", import.meta.url));
 const liveModule = (): typeof import("./coordinator-live.ts") => require(LIVE);
 const callerModule = (): typeof import("./caller-session.ts") => require(CALLER);
-const sendModule = (): typeof import("../commands/message-send.ts") => require(SEND);
 const RECORD = fileURLToPath(new URL("./record.ts", import.meta.url));
 const recordModule = (): typeof import("./record.ts") => require(RECORD);
 
@@ -53,10 +61,12 @@ export function handOver({
   main,
   env,
   request,
+  send,
 }: {
   main: string;
   env: Env;
   request: Request;
+  send: Send;
 }): number | null {
   if (env[NO_HAND_OVER]) return null;
   const session = askingSession(main, env, env.RISA_SESSIONS_DIR || recordModule().sessionsDirOf(main));
@@ -67,7 +77,7 @@ export function handOver({
   }
   try {
     const project = storeNameOf(loadConfig({ env }).config);
-    console.log(sendModule().send({ main, project, text: request.text, session, to: "coordinator", env }));
+    console.log(send({ main, project, text: request.text, session, to: "coordinator", env }));
     console.log(
       `Handed to the live coordinator: ${request.what}. Nothing was done here; it does it and answers you.`,
     );

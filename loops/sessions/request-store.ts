@@ -1,0 +1,434 @@
+// The session requests as they are kept: one JSON file per request in the main checkout's .loops/.requests
+// (RISA_REQUESTS_DIR), or a row on the hub. What a tick does with one is request-decision.ts's.
+//
+// { id, kind, name, session (backlog-<name>), remote (`backlog - <name>`), role (researcher or task,
+// absent for a plain backlog session: either role still runs as a backlog-kind session, so the cap, the
+// drain and tidy read it as one), model (sonnet for a task, else opus), brief (a task's is required),
+// from, requestedAt, state (pending, opened, refused, failed: opened, but its session never started, or
+// cancelled: withdrawn by its requester), why, noticeFailed (why the requester's notice couldn't post),
+// doneAt, openingAt (stamped before the opener runs), retried (1 once the start watch reopened it),
+// confirmedAt (when its session was seen started), tellFailed (why the coordinator's mailbox message
+// couldn't send), liveToldAt (when the coordinator was told a refused request's session came up after
+// all) }; a file without the last five reads as before. Ids are r1, r2, … and never reused: the
+// high-water mark is shared/folder-seq.ts's (.seq.d/ files that only move up; an old .seq still reads),
+// so two requests filed together can't lower it. A brief is copied into the store when the request is
+// filed, so the requester's file can go; it is deleted with its request, a day after that settled.
+//
+// On the hub (fleet-state-4, RISA-1532): a hub-backed project (store/served.ts servedFromHub,
+// its config the one of the checkout holding DIR, `<main>/.loops/.requests`, else the loaded
+// config when RISA_REQUESTS_DIR names DIR) keeps its requests as hub rows (store/hub-requests.ts),
+// never files: each carries the machine that filed it, ids come from the hub's sequence, and the
+// brief's text is in the row; the opener (stampRequest) writes it to `<id>.md` in the folder's
+// sibling .request-briefs when it opens. A change the folder makes under withRequestLock is one
+// compare-and-set on the row's state and change time; a loser rereads the row and acts on what
+// it finds. readRequests (the opener's and the start watch's) returns only this machine's rows,
+// readAllRequests (status, `session requests`) every machine's. A hub that can't answer throws
+// RequestsDown: writes retry a brief outage first (hub-retry.ts), and nothing falls back to a file.
+import {
+  copyFileSync,
+  linkSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
+import { ConfigError, configIn, loadConfig, storeNameOf } from "../config/config.ts";
+import { describe } from "../roles/door.ts";
+import { raiseSeq, readSeq } from "../shared/folder-seq.ts";
+import { withRetry } from "../store/hub-db.ts";
+import type { RetryOpts } from "../store/hub-db.ts";
+import type { RequestRow } from "../store/hub-requests.ts";
+import { defaultHub, thisMachine, unserved } from "../store/live-backend.ts";
+import { servedFromHub } from "../store/served.ts";
+import { RequestError } from "./request-error.ts";
+import { ageOf, gone, withRequestLock } from "./request-lock.ts";
+
+/** The model a session requested in ROLE (none: a plain backlog session) runs on unless --model names another. */
+export const requestModel = (role: string | null | undefined): string =>
+  describe(role || "backlog", { when: "request" }).model.claude ?? "";
+
+/** The roles a backlog-kind session can be requested in; none is a plain backlog session. */
+export const ROLES = ["researcher", "task"] as const;
+
+/** How long a settled request stays listed. */
+export const KEEP_SETTLED_MS = 24 * 3600_000;
+
+const MAX_NAME = 40;
+/** Why a name validName refuses is refused. */
+export const NAME_RULE = `a session name is lowercase words and dashes, ${MAX_NAME} characters at most`;
+
+const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+const MODEL = /^[A-Za-z0-9._[\]-]+$/;
+
+const ID_FILE = /^r(\d+)\.json$/;
+
+export type SessionRequest = {
+  id: string;
+  kind: "backlog";
+  name: string;
+  session: string;
+  remote: string;
+  role?: "researcher" | "task";
+  model: string;
+  brief: string | null;
+  from: string | null;
+  requestedAt: string;
+  state: "pending" | "opened" | "refused" | "failed" | "cancelled";
+  why?: string;
+  noticeFailed?: string;
+  doneAt?: string;
+  openingAt?: string;
+  retried?: number;
+  confirmedAt?: string;
+  tellFailed?: string;
+  liveToldAt?: string;
+  /** the machine that filed it (a hub-backed project's only) */
+  machine?: string;
+};
+
+export const validName = (name: unknown) =>
+  typeof name === "string" && name.length <= MAX_NAME && NAME.test(name);
+
+export const sessionNameOf = (name: string) => `backlog-${name}`;
+
+export const remoteNameOf = (name: string) => `backlog - ${name}`;
+
+const idOf = (r: { id: string }) => Number(r.id.slice(1));
+
+const tmpName = (dir: string) => join(dir, `.tmp-${process.pid}-${Math.random().toString(36).slice(2)}`);
+
+const fileNames = (dir: string) => {
+  try {
+    return readdirSync(dir);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw e;
+  }
+};
+
+/** A hub-backed project's requests can't be reached: the hub is down or below its migration. */
+export class RequestsDown extends Error {
+  constructor(message: string, opts?: ErrorOptions) {
+    super(message, opts);
+    this.name = "RequestsDown";
+  }
+}
+
+type HubCall = (op: string, args?: any) => any;
+
+/** A hub-backed project's requests: ONCE tries a call once, SURE rides out a brief outage. */
+export type Hub = { project: string; machine: string; once: HubCall; sure: HubCall };
+
+let hubRetry: RetryOpts = {};
+
+/** Sets the hub writes' retry (hub-db.ts RetryOpts): for tests only. */
+export const requestHubRetry = (opts: RetryOpts) => void (hubRetry = opts);
+
+/**
+ * The config of DIR's project: the checkout holding it (`<main>/.loops/.requests`), else the
+ * loaded config when RISA_REQUESTS_DIR names DIR; null when there is none.
+ */
+function requestConfigOf(dir: string, env: NodeJS.ProcessEnv) {
+  const loops = dirname(resolve(dir));
+  if (basename(resolve(dir)) === ".requests" && basename(loops) === ".loops") {
+    const file = configIn(dirname(loops));
+    return file ? loadConfig({ path: file, env }).config : null;
+  }
+  if (!env.RISA_REQUESTS_DIR || resolve(env.RISA_REQUESTS_DIR) !== resolve(dir)) return null;
+  try {
+    return loadConfig({ env }).config;
+  } catch (e) {
+    // fallback: no project config found is no project, so its requests are the folder's
+    if (e instanceof ConfigError) return null;
+    throw e;
+  }
+}
+
+/** The hub of DIR's project when it is hub-backed, else null (its folder). */
+export function hubOf(dir: string, env: NodeJS.ProcessEnv = process.env): Hub | null {
+  const config = requestConfigOf(dir, env);
+  if (!config || !servedFromHub({ config, env })) return null;
+  const project = storeNameOf(config);
+  const guard =
+    (c: HubCall): HubCall =>
+    (op, args) => {
+      try {
+        return c(op, { project, ...args });
+      } catch (e) {
+        if (unserved(e))
+          throw new RequestsDown(
+            `${project}'s session requests are on the hub, and the hub can't be asked (${
+              e instanceof Error ? e.message : String(e)
+            })`,
+            { cause: e },
+          );
+        throw e;
+      }
+    };
+  const call = defaultHub(env);
+  return {
+    project,
+    machine: thisMachine(env),
+    once: guard(call),
+    sure: guard(withRetry(call, { what: `${project}'s session requests on the hub`, ...hubRetry })),
+  };
+}
+
+/** Where the opener writes a hub request's brief: DIR's sibling .request-briefs. */
+const briefsOf = (dir: string) => join(dirname(resolve(dir)), ".request-briefs");
+
+/** A hub row as a request: its brief the file the opener writes, its filing machine. */
+function fromRow(dir: string, row: RequestRow): SessionRequest {
+  const { briefText, ...r } = row.record as Record<string, unknown>;
+  return {
+    ...(r as SessionRequest),
+    brief: typeof briefText === "string" ? join(briefsOf(dir), `${row.id}.md`) : null,
+    machine: row.machine,
+  };
+}
+
+const byRequested = (a: SessionRequest, b: SessionRequest) =>
+  Date.parse(a.requestedAt) - Date.parse(b.requestedAt) || idOf(a) - idOf(b);
+
+/** A row gone, as the folder's missing file reads to its callers (ENOENT). */
+const noRow = (id: string) => Object.assign(new RequestError(`no request ${id}`), { code: "ENOENT" });
+
+/**
+ * One change of row ID on the hub: NEXT maps the row's record (its brief's text kept) to its
+ * next, or null to leave it; then one compare-and-set on the state and change time read. A
+ * loser rereads and asks NEXT again. OWN: only this machine's row (the opener's and the
+ * watch's acts); else any machine's. Returns the written request, or null when NEXT left it.
+ */
+export function changeRow(
+  hub: Hub,
+  dir: string,
+  id: string,
+  next: (record: any) => Record<string, unknown> | null,
+  { own = true }: { own?: boolean } = {},
+): SessionRequest | null {
+  for (let tries = 0; ; tries++) {
+    const [row] = hub.sure("requests.list", { id, ...(own ? { machine: hub.machine } : {}) }) ?? [];
+    if (!row) throw noRow(id);
+    const record = next(row.record);
+    if (record === null) return null;
+    const r = hub.sure("requests.change", { id, state: row.state, changedAt: row.changedAt, record });
+    if (r?.won) return fromRow(dir, r.row);
+    if (tries >= 9)
+      throw new RequestError(`request ${id} is busy (changed ten times as it was read); try again`);
+  }
+}
+
+/** Deletes the hub's requests settled over KEEP_SETTLED_MS ago, and this machine's briefs as old. */
+export function pruneHub(hub: Hub, dir: string, now: number) {
+  hub.sure("requests.prune", { before: new Date(now - KEEP_SETTLED_MS).toISOString() });
+  const briefs = briefsOf(dir);
+  for (const f of fileNames(briefs)) {
+    const age = ageOf(join(briefs, f));
+    if (age !== undefined && age > KEEP_SETTLED_MS) gone(join(briefs, f));
+  }
+}
+
+/**
+ * Every request of this machine, oldest first: on the hub only the rows it filed (the ones
+ * it opens), in the folder every readable one. Writes nothing, so a dry run can use it.
+ */
+export function readRequests(dir: string): SessionRequest[] {
+  const hub = hubOf(dir);
+  if (hub)
+    return (hub.once("requests.list", { machine: hub.machine }) ?? [])
+      .map((row: RequestRow) => fromRow(dir, row))
+      .sort(byRequested);
+  return readFolder(dir);
+}
+
+/** Every machine's requests, oldest first (status and `session requests`); the folder's are readRequests'. */
+export function readAllRequests(dir: string): SessionRequest[] {
+  const hub = hubOf(dir);
+  if (!hub) return readFolder(dir);
+  return (hub.once("requests.list", {}) ?? []).map((row: RequestRow) => fromRow(dir, row)).sort(byRequested);
+}
+
+/** Request ID as it stands, any machine's, or null when there is none. */
+export function readRequest(dir: string, id: string): SessionRequest | null {
+  const hub = hubOf(dir);
+  if (hub) {
+    const [row] = hub.once("requests.list", { id }) ?? [];
+    return row ? fromRow(dir, row) : null;
+  }
+  try {
+    return JSON.parse(readFileSync(join(dir, `${id}.json`), "utf8"));
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw e;
+  }
+}
+
+/** The folder's every readable request, oldest first. */
+function readFolder(dir: string) {
+  const out: SessionRequest[] = [];
+  for (const f of fileNames(dir)) {
+    if (!ID_FILE.test(f)) continue;
+    try {
+      out.push(JSON.parse(readFileSync(join(dir, f), "utf8")));
+    } catch (e) {
+      // A request gone since the listing is a lost race; any other unreadable one is never taken.
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+        console.error(
+          `session-requests: request ${f} didn't read: ${e instanceof Error ? e.message : String(e)}`,
+        );
+    }
+  }
+  return out.sort(byRequested);
+}
+
+/** Deletes requests settled over KEEP_SETTLED_MS ago, and their briefs. */
+export function prune(dir: string, now: number) {
+  for (const r of readFolder(dir)) {
+    if (r.state === "pending" || !(now - Date.parse(r.doneAt ?? "") > KEEP_SETTLED_MS)) continue;
+    if (r.brief) gone(r.brief);
+    gone(join(dir, `${r.id}.json`));
+  }
+}
+
+/**
+ * Files a request; returns it. The brief is copied in before the request
+ * appears, so the dispatcher never sees a request whose brief isn't there yet.
+ */
+export function createRequest(
+  dir: string,
+  {
+    name,
+    role = null,
+    brief = null,
+    model = null,
+    from = null,
+    now = Date.now(),
+  }: {
+    name: string;
+    role?: string | null;
+    brief?: string | null;
+    model?: string | null;
+    from?: string | null;
+    now?: number;
+  },
+) {
+  if (!validName(name)) throw new RequestError(NAME_RULE);
+  if (role && !ROLES.includes(role as any)) throw new RequestError(`not a role: ${role}`);
+  if (role === "task" && !brief) throw new RequestError("a task request needs its steps: --brief <file>");
+  if (model && !MODEL.test(model)) throw new RequestError(`not a model name: ${model}`);
+  const hub = hubOf(dir);
+  if (hub) {
+    pruneHub(hub, dir, now);
+    const record = {
+      kind: "backlog",
+      name,
+      session: sessionNameOf(name),
+      remote: remoteNameOf(name),
+      ...(role ? { role } : {}),
+      model: model || requestModel(role),
+      brief: null,
+      ...(brief ? { briefText: readFileSync(brief, "utf8") } : {}),
+      from: from || null,
+      requestedAt: new Date(now).toISOString(),
+      state: "pending",
+    };
+    return fromRow(dir, hub.sure("requests.create", { machine: hub.machine, record }));
+  }
+  mkdirSync(dir, { recursive: true });
+  prune(dir, now);
+  let stored = null;
+  if (brief) {
+    stored = join(dir, `brief-${now}-${process.pid}-${Math.random().toString(36).slice(2)}.md`);
+    copyFileSync(brief, stored);
+  }
+  const numbers = fileNames(dir).flatMap((f: string) => {
+    const m = ID_FILE.exec(f);
+    return m ? [Number(m[1])] : [];
+  });
+  let n = Math.max(readSeq(dir), ...numbers) + 1;
+  for (;;) {
+    const record: SessionRequest = {
+      id: `r${n}`,
+      kind: "backlog",
+      name,
+      session: sessionNameOf(name),
+      remote: remoteNameOf(name),
+      ...(role ? { role: role as "researcher" | "task" } : {}),
+      model: model || requestModel(role),
+      brief: stored,
+      from: from || null,
+      requestedAt: new Date(now).toISOString(),
+      state: "pending",
+    };
+    const tmp = tmpName(dir);
+    writeFileSync(tmp, `${JSON.stringify(record, null, 2)}\n`);
+    try {
+      linkSync(tmp, join(dir, `${record.id}.json`));
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      n++;
+      continue;
+    } finally {
+      gone(tmp);
+    }
+    raiseSeq(dir, n);
+    return record;
+  }
+}
+
+/** Writes a request's next form, atomically. */
+export function writeRequest(dir: string, file: string, next: object) {
+  const tmp = tmpName(dir);
+  writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`);
+  renameSync(tmp, file);
+}
+
+/**
+ * Stamps a request's openingAt (now), atomically: before the opener runs, so its session's
+ * start can be told from an earlier one. Under the request's lock, it refuses (RequestError)
+ * a request no longer pending: cancelled since the dispatcher read it. A pending request
+ * already stamped is a stamp whose dispatcher died before the opener settled it: it is
+ * stamped again, so it can't wedge the queue.
+ */
+export function stampRequest(dir: string, id: string, now = Date.now()) {
+  const hub = hubOf(dir);
+  if (hub) {
+    let text: unknown;
+    const stamped = changeRow(hub, dir, id, (current) => {
+      if (current.state !== "pending")
+        throw new RequestError(`request ${id} is no longer pending (${current.state})`);
+      text = current.briefText;
+      return { ...current, openingAt: new Date(now).toISOString() };
+    }) as SessionRequest;
+    // The opener's own copy of the brief, on its machine (no request file on the hub).
+    if (typeof text === "string" && stamped.brief) {
+      mkdirSync(briefsOf(dir), { recursive: true });
+      const tmp = tmpName(briefsOf(dir));
+      writeFileSync(tmp, text);
+      renameSync(tmp, stamped.brief);
+    }
+    return stamped;
+  }
+  const file = join(dir, `${id}.json`);
+  return withRequestLock(dir, id, () => {
+    const current = JSON.parse(readFileSync(file, "utf8"));
+    if (current.state !== "pending")
+      throw new RequestError(`request ${id} is no longer pending (${current.state})`);
+    const next = { ...current, openingAt: new Date(now).toISOString() };
+    writeRequest(dir, file, next);
+    return next;
+  });
+}
+
+/** Adds FIELDS to a request's file, atomically, leaving its state alone. */
+export function markRequest(dir: string, id: string, fields: { tellFailed?: string; liveToldAt?: string }) {
+  const hub = hubOf(dir);
+  if (hub) return changeRow(hub, dir, id, (current) => ({ ...current, ...fields })) as SessionRequest;
+  const file = join(dir, `${id}.json`);
+  const next = { ...JSON.parse(readFileSync(file, "utf8")), ...fields };
+  writeRequest(dir, file, next);
+  return next;
+}

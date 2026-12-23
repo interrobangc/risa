@@ -52,7 +52,7 @@
 // (noticeLinesOf). The same caveat as hub's.
 // `sessions` (optional, top level; RISA-1391): `{ "permissionMode": "<mode>" }`, the
 // Claude Code permission mode every session Risa starts or reopens is given
-// (`--permission-mode`, session.sh and open-session.mjs), one of PERMISSION_MODES;
+// (`--permission-mode`, session.sh and sessions/open-choice.ts), one of PERMISSION_MODES;
 // permissionModeOf reads it, `auto` without it. Explicit, so a session never takes
 // whatever mode its tab or Claude Code's settings would give it. Its `inboxModel`
 // (RISA-1823): the model the inbox session opens on (`prd.sh inbox`, a reopen and a
@@ -62,7 +62,7 @@
 // orchestrator (dispatch/lander-model.ts; a project's `lander.model` wins), checked as `inboxModel`;
 // landerModelOf reads it, undefined without it. Its `tenderTools` (lean-start, RISA-2215): the
 // tender's built-in Claude Code tool list, comma-separated names (letters, digits, `_`), passed
-// as `--tools` (open-session.ts's chooseMainCommand); tenderToolsOf reads it, null (off, every
+// as `--tools` (open-choice.ts's chooseMainCommand); tenderToolsOf reads it, null (off, every
 // tool) without it. No other session reads it. Set any of these keys only once every
 // project on the machine pins a release that reads it, as an older one refuses the unknown key.
 // `agents` (optional, top level): `{ "<role>": { "cli": "<program>", "model": "<name>", "effort": "<effort>" } }`,

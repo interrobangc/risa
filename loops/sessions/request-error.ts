@@ -1,5 +1,5 @@
 // request-error.ts: a request's refusal, and how many backlog sessions may run at once: what a reader of
-// requests needs without the requests themselves (the door loads session-requests.ts on a call).
+// requests needs without the requests themselves (the door loads request-store.ts on a call).
 
 /** A request that can't be made, read or changed: one line for whoever asked. */
 export class RequestError extends Error {

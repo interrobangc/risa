@@ -52,7 +52,7 @@
 //     is trusted), and the tender (`open-session.sh tender`; RISA_TENDER=off keeps it
 //     closed: keep-alive.ts keptKinds), through the opener when none is live, or its
 //     own question after three quick deaths (an end after `risa bye` is none). RISA_KEEP_SESSIONS=off;
-//   - session requests (sessions/session-requests.ts), after the keep-alive and before
+//   - session requests (sessions/request-decision.ts), after the keep-alive and before
 //     starts: the oldest pending one opens backlog-<name>, or is refused, with a
 //     notice either way. RISA_MAX_BACKLOG_SESSIONS (4);
 //   - ask: a reopen question filed with `ask` (session "dispatch"),
@@ -72,7 +72,7 @@
 // a later tick, counting as no planner meanwhile (RISA-4610, launch-left.ts).
 //
 // After the keep-alive, the release cycle (release-cycle.ts, RISA-1559): a live managed tender
-// or coordinator whose recorded release is below the target's (cycleTarget: the linked release
+// or coordinator whose recorded release is below the target's (cycle-facts.ts cycleTarget: the linked release
 // for an unpinned repo, else launchBin's), and whose role's prompt renders differently there, is
 // ended and reopened in the background, its keep-alive entry given the start grace (a
 // coordinator under a landing is left, its line saying why). Not while paused, draining, away or
@@ -361,6 +361,7 @@ import { tick } from "./tick.ts";
 import { dropIntent, keepIntent, signalIntent } from "./watchdog.ts";
 import * as dispatcherService from "./dispatcher-service.ts";
 import { handOver, NO_HAND_OVER } from "../sessions/door.ts";
+import { send } from "../commands/message-send.ts";
 
 // ---- the command line ------------------------------------------------------------
 
@@ -774,6 +775,7 @@ async function main() {
         what: "the dispatcher's restart",
         text: `Restart the dispatcher. Run: ${toolCmd.prd} dispatch --restart${every}`,
       },
+      send,
     });
     if (handed !== null) {
       process.exitCode = handed;

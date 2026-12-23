@@ -44,14 +44,14 @@ import type { Persona } from "../roles/door.ts";
 
 /**
  * The two-letter machine tag v0.1.3 and v0.1.4 put before a backlog or inbox Remote Control name
- * (`NA-inbox`). Nothing adds it now; session-requests.ts's matchers still accept it so a session
+ * (`NA-inbox`). Nothing adds it now; request-decision.ts's matchers still accept it so a session
  * named then is found until it rotates. Drop it once no machine runs those releases.
  */
 export const MACHINE_TAG = "[A-Z]{2}-";
 
 /**
  * The persona a display name leads with (`Adm Ross · `, session-names.ts, RISA-1039):
- * session-requests.ts's matchers skip it to the session's own name.
+ * request-decision.ts's matchers skip it to the session's own name.
  */
 export const PERSONA_TAG = "[A-Z][A-Za-z]*(?: [A-Z][A-Za-z]*)+ · ";
 

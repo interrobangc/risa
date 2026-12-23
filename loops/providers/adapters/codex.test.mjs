@@ -19,6 +19,20 @@ import { codexFiles, codexPreface, worktreeGitdir } from "./codex.ts";
 
 const codex = adapterFor("codex");
 
+describe("the words that ask for a Codex start", () => {
+  it("are its model alone: it takes nothing else, and no process of its has a remote name", () => {
+    const ask = { model: "gpt-5", permissionMode: "auto", only: ["Bash"], remote: "prd-t" };
+    expect(codex.startWords(ask)).toEqual(["--model", "gpt-5"]);
+    expect(codex.words([...codex.startWords(ask), "the prompt"])).toEqual({
+      model: "gpt-5",
+      prompt: "the prompt",
+      others: [],
+    });
+    expect(codex.startWords({ remote: "prd-t" })).toEqual([]);
+    expect(codex.remoteName("codex --remote-control prd-t")).toBeNull();
+  });
+});
+
 describe("the Codex adapter's stale sockets (RISA-4148)", () => {
   const driverSpec = (dir, extra = {}) => ({
     log: join(dir, "x.log"),
