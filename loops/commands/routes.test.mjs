@@ -215,7 +215,7 @@ describe("the lookup", () => {
   it("landing/land.sh's skeptic folder is skepticDir's (RISA-3128)", () => {
     // land.sh reads it from land-start.ts's first line (RISA-3465), which imports skepticDir.
     const land = readFileSync(join(ROOT, "loops/landing/land.sh"), "utf8");
-    expect(land).toMatch(/node "\$land_here\/land-start\.ts"/);
+    expect(land).toMatch(/node "\$land_here\/\.\.\/commands\/land-start-front\.ts" start/);
     expect(land).toMatch(/IFS= read -r skeptic_dir;/);
     const start = readFileSync(join(ROOT, "loops/landing/land-start.ts"), "utf8");
     expect(start).toMatch(/import \{ skepticDir \} from "\.\.\/review\/door\.ts"/);

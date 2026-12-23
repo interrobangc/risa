@@ -203,6 +203,76 @@ describe("landing/land.sh --resume", () => {
     });
   });
 
+  // The journals of v0.45.1's land.sh, in its own bytes, but for the paths, the tip and the pid: a landing
+  // cut off by an earlier release is finished by this one, whatever this one writes itself.
+  describe("from a journal v0.45.1 wrote", () => {
+    const body = () => join(root, "landing", "prd-throwaway-x.to-test.md");
+    const report = () => join(repo, "to-test", "2026-12-23-1529-throwaway-x.md");
+    /** Its journal of PATH cut off right after its STEP, with the lines after `at`. */
+    const wrote = (path, step, tip, after = "") => `{
+  "started": "2026-12-23T20:29:44.788Z",
+  "branch": "prd/throwaway-x",
+  "path": "${path}",
+  "tip": "${tip}",
+  "msg": "feat(throwaway-x): t (B-1)",
+  "topic": "throwaway-x",
+  "number": "${path === "pr" ? "7" : ""}",
+  "url": "${path === "pr" ? "https://example.test/pr/7" : ""}",
+  "wantToTest": "1",
+  "toTest": "${report()}",
+  "toTestStem": "",
+  "toTestBody": "${body()}",
+  "changed": "web/b.ts",
+  "gateFlakes": "",
+  "gateBase": "",
+  "gateRun": "",
+  "pid": "1",
+  "closing": "${path === "pr" ? "B-1" : ""}",
+  "step": "${step}",
+  "at": "2026-12-23T20:29:46.626Z"${after}
+}
+`;
+    const NOTICED = `,\n  "noticed": "1"`;
+    it.each([
+      ["pr", "mark", "merge", ""],
+      ["pr", "to-test", "mark", ""],
+      ["pr", "notice", "to-test", ""],
+      ["pr", "dev-sync", "notice", NOTICED],
+      ["pr", "flakes", "dev-sync", NOTICED],
+      ["pr", "splits", "flakes", NOTICED],
+      ["local", "splits", "flakes", NOTICED],
+    ])("the %s path, cut off at %s: finished, each step after it done once", (path, at, step, after) => {
+      branch({ "web/b.ts": "2" });
+      const tip = git("rev-parse", "prd/throwaway-x");
+      const old = git("rev-parse", "dev");
+      git("merge", "-q", "--no-ff", "-m", "feat(throwaway-x): t (B-1)", "prd/throwaway-x");
+      const landed = git("rev-parse", "dev");
+      git("push", "-q", "origin", "dev");
+      // GitHub made the PR's merge: the main checkout has it from dev-sync on.
+      if (path === "pr" && !["flakes", "splits"].includes(at)) git("reset", "-q", "--hard", old);
+      mkdirSync(dirname(body()), { recursive: true });
+      writeFileSync(body(), "# Landed: x\n\nas `@@LANDED_AS@@`\n");
+      const written = !["mark", "to-test"].includes(at);
+      if (written) {
+        mkdirSync(dirname(report()), { recursive: true });
+        writeFileSync(report(), "written before the cut\n");
+      }
+      writeFileSync(journal(), wrote(path, step, tip, after));
+      const r = resume("prd/throwaway-x", { GH_PR_STATE: "MERGED" });
+      expect(r.status, r.stderr + r.stdout).toBe(0);
+      expect(r.stdout).toContain(`was cut off at its ${step} step (the ${path} path`);
+      expect(git("rev-parse", "dev")).toBe(landed);
+      expect(readFileSync(report(), "utf8")).toBe(
+        written
+          ? "written before the cut\n"
+          : `# Landed: x\n\nas \`${git("rev-parse", "--short", landed)}\`\n`,
+      );
+      expect(notices()).toHaveLength(after ? 0 : 1);
+      expect(merges()).toEqual([]);
+      expect(readdirSync(join(root, "landing"))).toEqual([]);
+    });
+  });
+
   describe("on the local path", () => {
     let tip;
     beforeEach(() => {

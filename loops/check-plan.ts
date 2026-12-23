@@ -780,6 +780,9 @@ export function scriptTests(
     if (!runs.length) unnamed.push(script);
     for (const t of runs) if (!own.has(t.file)) picked.add(t.file);
   }
+  for (const [script, parts] of SCRIPT_PARTS)
+    if (!scripts.includes(script) && changed.some((f) => parts.includes(f)))
+      for (const t of running(script)) if (!own.has(t.file)) picked.add(t.file);
   if (changed.some((f) => ROUTE_FILES.includes(f)))
     for (const t of starting()) if (!own.has(t.file)) picked.add(t.file);
   if (changed.includes(USAGE_TS))
@@ -808,6 +811,19 @@ export function scriptTests(
   for (const f of pins) picked.add(f);
   return { mode: unnamed.length ? "full" : "narrow", tests: [...picked].sort(), unnamed, mentioned, pins };
 }
+
+/**
+ * The modules a script runs its steps by: its suites start only the script, so no import leads
+ * from them to a changed part (RISA-5042). A part picks what the script itself would.
+ */
+export const SCRIPT_PARTS: [script: string, parts: string[]][] = [
+  [
+    "loops/landing/land.sh",
+    ["land-after", "land-after-acts", "land-report", "landing-hook", "phase-result", "quarantine-drop"].map(
+      (name) => `loops/landing/${name}.ts`,
+    ),
+  ],
+];
 
 /** The folders whose changed non-test files pinTests looks for. */
 const PIN_DIRS = ["loops", "ci", "bin", "backlog"];
