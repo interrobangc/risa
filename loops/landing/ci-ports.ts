@@ -3,6 +3,7 @@
 // reads runs hands in neither.
 import { join } from "node:path";
 import { createNotice, listNotices, withdrawNotice } from "../asks/notices.ts";
+import { type CiIo, ciFiling } from "../testing/door.ts";
 import { appendEvent, runLogPath } from "./run-log.ts";
 
 /** A CI notice lives a day. */
@@ -24,3 +25,14 @@ export const ciPorts = () => ({
   record: (main: string, kind: string, fields: Record<string, unknown>) =>
     appendEvent(runLogPath(process.env, main), kind, fields),
 });
+
+/**
+ * The sweep `risa status` hands the CI client's status lines: it withdraws the brake notices a trunk
+ * verdict cleared, by IO's board and the backlog's calls, and says whether it could read both.
+ */
+export async function trunkSweep(io: CiIo): Promise<(verdict: unknown) => boolean> {
+  const { sweepFixedNotices } = await import("../../ci/brake-notice.mjs");
+  const { backlogCalls } = await ciFiling();
+  const joined = { ...io, ...backlogCalls() };
+  return (verdict) => sweepFixedNotices(joined, verdict).swept;
+}

@@ -12,9 +12,8 @@
 // An entry whose item a running topic claims, with the list among that topic's hot
 // files, isn't listed either: the topic's sync would conflict on it, so the item gets a
 // note instead (write.held, heldBy; RISA-2658).
-import { createHash } from "node:crypto";
-
 import { dropQuarantine, isQuarantined, parseQuarantine } from "./ci-lists.mjs";
+import { keyMark } from "./finding-key.mjs";
 
 /** Item statuses that count as finished: the fix is in dev, or the item was dropped. */
 const FINISHED = new Set(["landed", "staging", "live", "dropped"]);
@@ -28,17 +27,6 @@ const MAX_QUARANTINE_NAME = 299;
  * @typedef {{ key: string, title: string, prd: string, note: string, quarantine?: { file: string, name: string } | null, item?: string, once?: string, commit?: string }} Finding
  * @typedef {{ id: string, title: string, status: string, notes: string, commit?: string, owner?: string }} Item
  */
-
-/** The stable key of a failing test, a whole file, or a job. */
-export const findingKey = (/** @type {{ file?: string | null, name?: string | null, job?: string }} */ f) =>
-  f.file
-    ? createHash("sha256")
-        .update(`${f.file}\0${f.name ?? ""}`)
-        .digest("hex")
-        .slice(0, 12)
-    : `job-${f.job}`;
-
-export const keyMark = (/** @type {string} */ key) => `[ci-key ${key}]`;
 
 /** Whether a test can be listed: the quarantine is tab-separated and matches whole names. */
 export const canQuarantine = (/** @type {string | null | undefined} */ name) =>

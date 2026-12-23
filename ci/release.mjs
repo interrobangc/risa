@@ -3,7 +3,7 @@
 // project's half (release-jobs.mjs, beside its verdict) reads the release jobs into
 // the verdict; this one reads only the verdict it wrote.
 import { loadConfig } from "../loops/config/config.ts";
-import { findingKey } from "./filing.mjs";
+import { findingKey } from "./finding-key.mjs";
 
 export const MAX_ZONE_FILINGS = 10;
 const MAX_TITLE = 100;

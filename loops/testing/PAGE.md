@@ -11,8 +11,17 @@ The page rewrite-review accepted on 2026-12-22 under the user's delegation (the 
 - **The check log:** its text parsed into runs, a failed run's kind and the counts by kind, the topic a run belongs to, and the signals a run gives.
 - **The usual time of a check,** by mode and branch kind, over its last passing runs; and that arithmetic for other samples.
 - **CI as evidence**, loaded when asked, by a function: the client (`ciClient()`: request, list and rerun runs, a commit's runs, find a verdict, its lines, the status lines, the tiers, the exit codes, and an `Io` built from ports), and the requested runs with no verdict yet (`ciOutstanding()`).
+- **CI's filing**, loaded when asked (`ciFiling()`): the backlog's three calls, and the filing of the trunk's failures, which blame is handed.
 
-**The CI client's files** (seal's `client`) stay under `ci/`, where the workflow and other projects run them by path, and in the map's `checks` context: they and the evidence written in CI import each other until the second sub-round. `page.test.mjs` holds both directions: what they import, and who imports them.
+**The files of `ci/`** stay there, where the workflow and other projects run them by path, and in the map's `checks` context. They stand in layers (seal's `layers`), each importing only its own files and those before it:
+
+1. **Shape:** what every part knows of a verdict, a failure's key and its mark, the quarantine list, the tiers' data.
+2. **Causes:** why a failed job that names no test failed.
+3. **The client:** runs requested, waited for and read; the status lines.
+4. **Blame:** whose a failure is.
+5. **Filing:** what a failure says in the backlog, and the backlog's calls.
+
+Beside them, imported by none (`beside`): what CI runs to write a verdict, the durations and the shards. Landing's (`gates`): the gates, the brake's notice, and `ci/ci.mjs`, the front that puts a command together.
 
 **Run or loaded by path** (seal's `entries`): `lease-results.ts`, what a run recorded for a worktree and a hold's usual seconds, as commands queueing runs; `check-gate.ts`, with `check-gate.sh`, which the check's shell scripts source; `check-times.ts`, the summary `risa check --times` prints; `test-table.ts`, which `loops/check-hook.sh` loads; `worker-share.ts`, the test workers' share of the machine, which `vitest.config.mjs` loads.
 
@@ -20,10 +29,11 @@ The page rewrite-review accepted on 2026-12-22 under the user's delegation (the 
 
 - Whether a result permits a merge: landing decides.
 - Who asked or why, or what the change is for.
-- What a notice is or how one is told. Blame tells its caller what it compared and filed (`onCompared`); the caller posts and withdraws. _Mistake: blame wrote, read and withdrew the notice that stops landings on a broken trunk._
+- What a notice is or how one is told, in blame and filing. Blame tells its caller what it compared and filed (`onCompared`); the caller posts and withdraws. _Mistake: blame wrote, read and withdrew the notice that stops landings on a broken trunk._
 - Landing's run log or a branch's topic.
 - How the backlog stores an item: CI's filing hands the change over.
 - What usage, sessions or landing make of a check's time.
+- The backlog's commands, in the client. _Mistake: its `Io` ran three of them, for blame and filing alone._
 
 **Others must never:**
 
@@ -34,6 +44,14 @@ The page rewrite-review accepted on 2026-12-22 under the user's delegation (the 
 ## How to abstract here
 
 The CI client's `Io` has two ports, each handed the main checkout: the notice board, and the writer of an event. Landing puts the real ones together (`loops/landing/ci-ports.ts`), for `ci`'s own words, a landing's CI check, a ship and `risa status`. With no board nothing is posted or swept, with no writer nothing is recorded: a script inside CI, and a caller that only reads, hand in neither. A third port would mean the cut is wrong.
+
+What a layer may not know is handed to it by whoever starts the command:
+
+- **To blame**, both required: `file`, which files the trunk's failures and gives back their items (`fileTrunkFailures`), and `onCompared`, told of each comparison (landing's `tellBrakes`). In that order, since a notice names the filed item.
+- **To the status lines**: the sweep of a trunk verdict, which says whether it is done; with none, nothing is swept.
+- **To filing and the sweep**: the backlog's three calls (`backlogCalls`), joined to the client's `Io`. They are filing's group, no third port of the client.
+
+They are joined in `ci/ci.mjs` (`ciIo`), `loops/landing/ci-check.ts` (`checkIo`) and, for `risa status`, `loops/landing/ci-ports.ts` (`trunkSweep`).
 
 Another area's fact or act is handed in, as a value or a function. A signal is a value: the command `loops/commands/check-signals.ts` reports it. The door has no top-level await: light commands, tests' small copies of `loops/` and the Vitest config's own graph load it.
 
@@ -60,7 +78,6 @@ CI's filing: which findings of a CI run become items, and which tests are quaran
 ## Not here yet
 
 - **The tiers' data by path:** `loops/check-plan.ts`, `loops/project-check.ts`, `loops/tooling-lint.ts`, `loops/check-budget.ts` and `loops/time-gate.ts` import `ci/tier-data.mjs` past the door. They are Risa's checks and the third sub-round's code.
-- **The client's three backlog calls, and its imports of blame, the notice sweep and the jobs' causes:** the second sub-round.
 - **A browser run's result:** `lease-results.ts` reads it from landing's run log, where alone it is written. It waits for landing's round.
 - The rest of the kinds' declaration: their waiting times and usual holds (`loops/lease.sh`).
 - Evidence written in CI, blame, filing and the durations data (the rest of `ci/` but the gates): the second sub-round.
@@ -81,4 +98,4 @@ Testing imports only the base (config, shared), queueing's door and, for the doo
 
 ## What keeps this page true
 
-`page.test.mjs`, on what `seal.json` lists: the door's names, that it loads with `require()`, the entries, the imports, and what no module here may name (a module of asks, landing, sessions or commands, the run log, a backlog file); and that no other code imports the check log's reader or splits a line of the log; and the CI client's two directions, over the import graph.
+`page.test.mjs`, on what `seal.json` lists: the door's names, that it loads with `require()`, the entries, the imports, and what no module here may name (a module of asks, landing, sessions or commands, the run log, a backlog file); and that no other code imports the check log's reader or splits a line of the log; and in `ci/`, over the import graph: the layers' order, every file in a layer or named beside, the client's one door, and the words the client, blame and filing may not say.

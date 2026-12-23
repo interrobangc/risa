@@ -3,9 +3,9 @@
 // acts on what this returns. The code is the verdict kind's exit code, 0 to land.
 import { toolCmd } from "../loops/config/config.ts";
 import { label, setupLine } from "./blame.mjs";
-import { kindOf } from "./ci-io.mjs";
 import { proposedTiers, tierRank } from "../loops/check-plan.mjs";
 import { ciTiers } from "./tier-data.mjs";
+import { kindOf } from "./verdict-shape.mjs";
 
 const CODE = { land: 0, brake: 1, branch: 2, infra: 4, unknown: 5 };
 

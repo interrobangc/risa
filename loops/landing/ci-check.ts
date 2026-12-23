@@ -16,11 +16,12 @@ import { branchBrake, verdictMeets } from "../../ci/gate.mjs";
 import { readInfra } from "../../ci/job-causes.mjs";
 import { loadConfig } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { type CiIo, type CiRun, ciClient } from "../testing/door.ts";
+import { type CiIo, type CiRun, ciClient, ciFiling } from "../testing/door.ts";
 import { type CheckAnswer, type CheckFinding, notRun, passed, writeAnswer } from "./check-answer.ts";
 import { ciPorts } from "./ci-ports.ts";
 
 const { EXIT, findVerdict, kindOf, realIo, requestRun, rerunInfra, verdictLines } = await ciClient();
+const { backlogCalls, fileTrunkFailures } = await ciFiling();
 
 const LOOPS = join(import.meta.dirname, "..");
 const RISA = join(LOOPS, "..", "bin", "risa");
@@ -118,7 +119,7 @@ async function judge(
 
   const lines: string[] = [];
   const code = await blame(
-    { branch, sha: tip, json: true, waitMin, onCompared: tellBrakes },
+    { branch, sha: tip, json: true, waitMin, file: fileTrunkFailures, onCompared: tellBrakes },
     { ...io, log: (line: string) => lines.push(line) },
   );
   for (const line of lines) io.log(line);
@@ -190,6 +191,9 @@ function proposedTier(): string {
   return tier;
 }
 
+/** What the check reaches the machine through: the client's real Io, the ports and the backlog's calls. */
+export const checkIo = () => ({ ...realIo(ciPorts()), ...backlogCalls() });
+
 if (isMain(import.meta.url)) {
   const [branch, ...argv] = process.argv.slice(2);
   const opts = new Map<string, string>();
@@ -200,7 +204,7 @@ if (isMain(import.meta.url)) {
   const noWorkflow = noCiWorkflow(main, branch);
   const result = await ciCheck(
     { branch, tip, tier: noWorkflow ? "none" : proposedTier(), noWorkflow, waitMin: Number(minutes) },
-    realIo(ciPorts()),
+    checkIo(),
   );
   writeAnswer(answer, result);
   console.log(`${result.result}: ${result.note}`);

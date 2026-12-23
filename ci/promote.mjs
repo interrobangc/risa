@@ -23,8 +23,8 @@ import {
   refuse,
   short,
 } from "./candidate.mjs";
-import { sortFlakes } from "./blame.mjs";
 import { checkLines } from "./filing.mjs";
+import { sortFlakes } from "./findings.mjs";
 import { releasePasses } from "./gate.mjs";
 import { ciTiers } from "./tier-data.mjs";
 

@@ -21,11 +21,11 @@ import {
   latestVerdict,
   verdictLines,
 } from "./ci.mjs";
-import { brakeNotice } from "./brake-notice.mjs";
+import { brakeNotice, sweepFixedNotices } from "./brake-notice.mjs";
 import { GIT_SSH_DEFAULT, gitEnv } from "./ci-io.mjs";
 import { trunkBranch } from "./ci-blame.mjs";
 import { commitRuns, findTipVerdict, findTrunkVerdict, findVerdict, isVerdict } from "./ci-runs.mjs";
-import { findingKey } from "./filing.mjs";
+import { findingKey } from "./finding-key.mjs";
 import { tierData, tierDataProblems, tiersFrom } from "./tier-data.mjs";
 import { fixtureTierData, sampleFoldersConfig } from "../loops/test-support/config-fixture.mjs";
 import { backlogIds } from "../loops/config/config.ts";
@@ -1756,22 +1756,81 @@ describe("ci status's brake-notice sweep", () => {
       }),
     };
 
-    expect(ciStatus([trunk], io)).toBe(0);
+    const sweep = (/** @type {any} */ v) => sweepFixedNotices(io, v).swept;
+    expect(ciStatus([trunk], io, sweep)).toBe(0);
     expect(lines).toContain("warning: the notice board: board unreadable");
     expect(board).toEqual([notice]);
 
     readable = true;
     lines.length = 0;
-    expect(ciStatus([trunk], io)).toBe(0);
+    expect(ciStatus([trunk], io, sweep)).toBe(0);
     expect(board).toEqual([]);
     expect(lines.some((l) => l.startsWith(`withdrew "${notice.text}"`))).toBe(true);
     expect(downloads).toEqual(["3"]);
 
     const before = lists;
     board.push(notice);
-    expect(ciStatus([trunk], io)).toBe(0);
+    expect(ciStatus([trunk], io, sweep)).toBe(0);
     expect(lists).toBe(before);
     expect(board).toEqual([notice]);
+  });
+});
+
+describe("ci status's sweep, handed in", () => {
+  const trunk = trunkBranch();
+  /** The status of the trunk and another branch, both green, over one cache; the sweep given to each call. */
+  const statusOf = () => {
+    const store = new Map();
+    /** @type {string[]} */ const lines = [];
+    const runs = [trunk, "slice/t/2"].map((branch, i) => ({
+      ...{ databaseId: i + 3, attempt: 1, headSha: SHA, headBranch: ciRefName("unit", branch) },
+      ...{ workflowName: "CI", status: "completed", conclusion: "success" },
+      createdAt: "2026-11-22T10:00:00Z",
+    }));
+    const io = {
+      git: () => ({ ok: true, out: SHA }),
+      gh(/** @type {string[]} */ args) {
+        if (args[1] === "list") return { ok: true, out: JSON.stringify(runs) };
+        writeFileSync(join(args[args.indexOf("--dir") + 1] ?? "", "verdict.json"), JSON.stringify(green));
+        return { ok: true, out: "" };
+      },
+      sleep: async () => {},
+      now: () => 0,
+      log: (/** @type {string} */ l) => lines.push(l),
+      pollMs: 1,
+      cache: () => ({
+        read: (/** @type {string} */ n) => store.get(n) ?? null,
+        write: (/** @type {string} */ n, /** @type {string} */ t) => void store.set(n, t),
+      }),
+    };
+    const status = (/** @type {((v: any) => boolean) | undefined} */ sweep) => {
+      lines.length = 0;
+      expect(ciStatus([trunk, "slice/t/2"], io, sweep)).toBe(0);
+      return [...lines];
+    };
+    return { status, swept: () => [...store.keys()].filter((n) => n.startsWith("sweep-")) };
+  };
+
+  it("hears the trunk's verdict until it is done with it, then no more", () => {
+    const { status } = statusOf();
+    /** @type {any[]} */ const heard = [];
+    let done = false;
+    const sweep = (/** @type {any} */ v) => (heard.push(v), done);
+    status(sweep);
+    done = true;
+    status(sweep);
+    status(sweep);
+    expect(heard).toEqual([green, green]);
+  });
+
+  it("with none, prints the same lines and remembers no sweep, so a later one still runs", () => {
+    const { status, swept } = statusOf();
+    const bare = status(undefined);
+    expect(swept()).toEqual([]);
+    let heard = 0;
+    expect(status(() => !!++heard)).toEqual(bare);
+    expect(heard).toBe(1);
+    expect(swept()).toHaveLength(1);
   });
 });
 

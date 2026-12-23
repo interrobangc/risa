@@ -8,23 +8,24 @@ import { describe, expect, it } from "vitest";
 import {
   HUNG_MESSAGE,
   blameExit,
-  devFindings,
   devResultUsable,
   devRunPlan,
-  flakeTopicFor,
   blameSlices,
   missingModule,
   slicesNear,
-  sortFlakes,
   splitFailures,
   verdictFailures,
 } from "./blame.mjs";
 import { brakeNotice, noticeKey, tellBrakes } from "./brake-notice.mjs";
 import { splitAgainstDev } from "./ci-blame.mjs";
 import { EXIT, blame, ciStatus, fileFlakes, main, requestRun } from "./ci.mjs";
-import { applyFindings, findingKey, keyMark, pruneQuarantine } from "./filing.mjs";
+import { fileTrunkFailures } from "./ci-file.mjs";
+import { applyFindings, pruneQuarantine } from "./filing.mjs";
+import { findingKey, keyMark } from "./finding-key.mjs";
+import { sortFlakes } from "./findings.mjs";
 import { tierData, tiersFrom } from "./tier-data.mjs";
-import { MAX_MESSAGE, buildVerdict, failureMessage, staticCrash } from "./write-verdict.mjs";
+import { MAX_MESSAGE } from "./verdict-shape.mjs";
+import { buildVerdict, failureMessage, staticCrash } from "./write-verdict.mjs";
 import { backlogIds, sharedNames } from "../loops/config/config.ts";
 
 const SHA = "a".repeat(40);
@@ -219,7 +220,7 @@ function world(
   return { io, calls, lines, filings, board };
 }
 const run = (/** @type {any} */ w, json = false) =>
-  blame({ branch: "slice/t/5", sha: SHA, json, onCompared: tellBrakes }, w.io);
+  blame({ branch: "slice/t/5", sha: SHA, json, file: fileTrunkFailures, onCompared: tellBrakes }, w.io);
 
 describe("the split", () => {
   it("is all the branch's when dev passes", async () => {
@@ -719,7 +720,14 @@ describe("blame says what it waits for (RISA-1365)", () => {
     const branchVerdict = verdict({ tests: [test1, test2] });
     const gate = () =>
       splitAgainstDev(
-        { branch: "slice/t/5", verdict: branchVerdict, run: null, waitMin: 1, onCompared: tellBrakes },
+        {
+          branch: "slice/t/5",
+          verdict: branchVerdict,
+          run: null,
+          waitMin: 1,
+          file: fileTrunkFailures,
+          onCompared: tellBrakes,
+        },
         w.io,
       );
     for (const round of [await gate(), await gate()]) {
@@ -840,7 +848,7 @@ describe("a verdict behind docs-only commits on the tip (RISA-1378)", () => {
     /** @type {string[]} */ const out = [];
     expect(
       await blame(
-        { branch: "slice/t/5", sha: SHA, json: true, onCompared: tellBrakes },
+        { branch: "slice/t/5", sha: SHA, json: true, file: fileTrunkFailures, onCompared: tellBrakes },
         { ...w.io, log: (l) => out.push(l) },
       ),
     ).toBe(2);
@@ -916,14 +924,6 @@ describe("a browser check's failure", () => {
       files: [spec],
       whole: true,
     });
-  });
-
-  it("files a flake with no quarantine entry", () => {
-    const { findings } = sortFlakes([{ job: "browser", file: spec, name: null, brake: false }], [], {
-      branch: "rc/1",
-    });
-    expect(findings[0]?.quarantine).toBeNull();
-    expect(findings[0]?.note).toContain("a browser check is filed, never quarantined");
   });
 });
 
@@ -1191,7 +1191,9 @@ describe("filing a dev failure", () => {
       throw new Error("away");
     };
     const io = { ...w.io, board: () => ({ ...w.io.board(), list: board }), backlogItems: undefined };
-    expect(await blame({ branch: "slice/t/5", sha: SHA, onCompared: tellBrakes }, io)).toBe(0);
+    expect(
+      await blame({ branch: "slice/t/5", sha: SHA, file: fileTrunkFailures, onCompared: tellBrakes }, io),
+    ).toBe(0);
     const warned = w.lines.indexOf("warning: the notice board: away");
     expect(warned).toBeGreaterThan(0);
     expect(warned).toBeLessThan(w.lines.findIndex((l) => l.startsWith("  dev's: ")));
@@ -1219,6 +1221,7 @@ describe("the trunk in blame's words", () => {
         run: null,
         waitMin: 1,
         trunk: "main",
+        file: fileTrunkFailures,
         onCompared: tellBrakes,
       },
       w.io,
@@ -1250,12 +1253,6 @@ describe("the trunk in blame's words", () => {
     expect((await onMain(w)).code).toBe(2);
     expect(w.board).toEqual([]);
   });
-
-  it("with trunk dev, the wording is unchanged", () => {
-    const [found] = devFindings([placed], { branch: "b", topic: "t" });
-    expect(found.title).toBe(`CI: ${UNIT}: one fails on dev`);
-    expect(found.note).toBe("Fails on dev too (a brake); found by b.");
-  });
 });
 
 describe("a failure's message", () => {
@@ -1279,14 +1276,6 @@ describe("a failure's message", () => {
     expect(w.filings[0].findings[0].note).toMatch(
       / First failure: AssertionError: expected 812 to be below 500 at search\.test\.ts:40$/,
     );
-  });
-
-  it("is quoted in a filed flake's note, and a test with none adds nothing", () => {
-    const flake = { job: "unit", file: UNIT, name: "one", brake: false };
-    const [filed] = sortFlakes([{ ...flake, message }], [], { branch: "b" }).findings;
-    expect(filed.note).toContain("; found by b. First failure: AssertionError: expected 812");
-    const [bare] = sortFlakes([flake], [], { branch: "b" }).findings;
-    expect(bare.note).not.toContain("First failure");
   });
 
   it("prints under a branch's own flake in ci file", () => {
@@ -1413,26 +1402,10 @@ describe("ci file", () => {
     );
     expect(file(world({ branchVerdict: flakes([flaky()]), diff: "", filed: false }))).toBe(EXIT.unknown);
   });
-
-  it("files one finding for a flake two jobs saw", () => {
-    const out = sortFlakes([flaky(), flaky({ job: "other" })], [], { branch: "b" });
-    expect(out.findings).toHaveLength(1);
-  });
 });
 
-describe("the flake topic (RISA-1875)", () => {
-  const topicOf = (/** @type {string} */ topic) =>
-    sortFlakes([{ job: "unit", file: UNIT, name: "one" }], [], { branch: "b", topic }).findings[0].prd;
-
-  it("files in the config's key, else fixes-test, else fixes-tooling from the registry", () => {
-    expect(topicOf(flakeTopicFor("fixes-flaky", ["fixes-test"]))).toBe("fixes-flaky");
-    expect(topicOf(flakeTopicFor(undefined, ["fixes-bug", "fixes-tooling", "fixes-test"]))).toBe(
-      "fixes-test",
-    );
-    expect(topicOf(flakeTopicFor(undefined, ["fixes-bug"]))).toBe("fixes-tooling");
-  });
-
-  it("ci file files in the io's topic", () => {
+describe("ci file's topic (RISA-1875)", () => {
+  it("is the io's", () => {
     const w = world({ branchVerdict: verdict({ kind: "flake", flaky: [test1], jobs: ["unit"] }), diff: "" });
     w.io.flakeTopic = () => "fixes-test";
     fileFlakes({ branch: "slice/t/5", sha: SHA }, w.io);
@@ -1799,7 +1772,7 @@ describe("a trunk brake notice cleared by its fix", () => {
       expect(off.board).toEqual([one]);
     });
 
-    it("ci status clears one on reading the trunk's verdict, and never on another branch's", () => {
+    it("ci status clears one on reading the trunk's verdict, and never on another branch's", async () => {
       const statusIo = (/** @type {any[]} */ board) => ({
         git: () => ({ ok: true, out: DEV }),
         gh(/** @type {string[]} */ args) {
@@ -1838,10 +1811,10 @@ describe("a trunk brake notice cleared by its fix", () => {
         }),
       });
       const onOther = [notice(1, T1, "dev")];
-      ciStatus(["prd/x"], statusIo(onOther));
+      await main(["status", "prd/x"], statusIo(onOther));
       expect(onOther).toHaveLength(1);
       const onTrunk = [notice(1, T1, "dev")];
-      ciStatus(["dev"], statusIo(onTrunk));
+      await main(["status", "dev"], statusIo(onTrunk));
       expect(onTrunk).toEqual([]);
     });
   });

@@ -8,19 +8,12 @@ import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
 import { quarantineCheckHook } from "../loops/config/hooks.ts";
 import { runShort, testTempDir } from "../loops/test-support/test-temp.mjs";
 
-import { MAX_NOTE } from "./blame.mjs";
 import { splitAgainstDev } from "./ci-blame.mjs";
 import { fileFlakes, fileZoneVerdict } from "./ci-file.mjs";
 import { EXIT } from "./ci-io.mjs";
-import {
-  UNCHECKED_LINE,
-  applyFindings,
-  checkResult,
-  findingKey,
-  heldBy,
-  keyMark,
-  refusedNote,
-} from "./filing.mjs";
+import { UNCHECKED_LINE, applyFindings, checkResult, heldBy, refusedNote } from "./filing.mjs";
+import { findingKey, keyMark } from "./finding-key.mjs";
+import { MAX_NOTE } from "./findings.mjs";
 import { buildVerdict } from "./write-verdict.mjs";
 
 const TESTED = "c".repeat(40);
@@ -204,7 +197,14 @@ describe("the trunk blame and ci file read", () => {
   }
   const split = (/** @type {any} */ io) =>
     splitAgainstDev(
-      { branch: "slice/t/5", verdict: { kind: "file" }, run: null, waitMin: 1, onCompared: () => {} },
+      {
+        branch: "slice/t/5",
+        verdict: { kind: "file" },
+        run: null,
+        waitMin: 1,
+        file: () => new Map(),
+        onCompared: () => {},
+      },
       io,
     );
 

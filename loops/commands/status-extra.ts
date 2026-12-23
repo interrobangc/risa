@@ -862,9 +862,10 @@ export const FULL_PARTS: Record<string, Part> = {
     const branches = (env.RISA_STATUS_BRANCHES ?? "").split("\n").filter(Boolean);
     if (!branches.length) return "";
     const { ciStatus, realIo } = await ciClient();
-    const { ciPorts } = await import("../landing/ci-ports.ts");
+    const { ciPorts, trunkSweep } = await import("../landing/ci-ports.ts");
     const lines: string[] = [];
-    ciStatus(branches, { ...realIo(ciPorts()), log: (line: string) => void lines.push(line) });
+    const io = { ...realIo(ciPorts()), log: (line: string) => void lines.push(line) };
+    ciStatus(branches, io, await trunkSweep(io));
     return lines.map((l) => `${l}\n`).join("");
   },
   "load gate": async (env) => {

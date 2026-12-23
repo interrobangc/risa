@@ -14,7 +14,7 @@ import {
   noticeKey,
   parseBrakeNotice,
 } from "./brake-notice.mjs";
-import { findingKey, keyMark } from "./filing.mjs";
+import { findingKey, keyMark } from "./finding-key.mjs";
 
 const TIP = "d".repeat(40);
 const NARROWED = "e".repeat(40);

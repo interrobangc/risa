@@ -9,7 +9,8 @@ import { writeFileSync } from "node:fs";
 import { guardCrossings, keepsVerdict, syncTier } from "../loops/check-plan.mjs";
 import { clearFixedNotices, tellBrakes } from "./brake-notice.mjs";
 import { splitAgainstDev, trunkBranch } from "./ci-blame.mjs";
-import { DEFAULT_WAIT_MIN, EXIT, exitFor, kindOf } from "./ci-io.mjs";
+import { fileTrunkFailures } from "./ci-file.mjs";
+import { DEFAULT_WAIT_MIN, EXIT, exitFor } from "./ci-io.mjs";
 import {
   findLandedVerdict,
   findTrunkVerdict,
@@ -31,9 +32,10 @@ import {
 } from "./gate.mjs";
 import { TABLE_FILE } from "./test-times.mjs";
 import { browserNotRunLines, ciTiers } from "./tier-data.mjs";
+import { kindOf } from "./verdict-shape.mjs";
 
 /**
- * @typedef {import("./ci-io.mjs").Io} Io
+ * @typedef {import("./backlog-calls.mjs").FilingIo} Io
  * @typedef {import("./ci-io.mjs").Run} Run
  */
 
@@ -198,7 +200,7 @@ export async function gate(
   /** @type {import("./gate.mjs").Blamed | null} */ let blamed = null;
   if (needsBlame(verdict, touched)) {
     const result = await splitAgainstDev(
-      { branch, verdict, run, waitMin, trunk, onCompared: tellBrakes },
+      { branch, verdict, run, waitMin, trunk, file: fileTrunkFailures, onCompared: tellBrakes },
       io,
     );
     if (typeof result === "string") io.log(`blame: ${result}`);
