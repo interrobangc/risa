@@ -101,7 +101,7 @@ describe("two projects in one process", () => {
       const b = fmt.parse(form, text);
       expect(fmt.nextId(form, b)).toBe(`${prefix}-3`);
       const again = fmt.parse(form, fmt.render(form, b));
-      expect(again.items.map((i) => i.id)).toEqual([`${prefix}-2`, `${prefix}-1`]);
+      expect(again.items.map((i) => i.id)).toEqual([`${prefix}-1`, `${prefix}-2`]);
       expect(() => fmt.find(form, b, "9")).toThrow(`no item ${prefix}-9`);
       const archive = { ...b, items: b.items.filter((i) => i.id === `${prefix}-1`) };
       const open = {
