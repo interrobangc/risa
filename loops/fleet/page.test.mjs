@@ -4,7 +4,7 @@
 // and no other code builds the names of fleet's files. Fleet's modules are the context map's, since
 // the folder holds others that wait for their own round.
 import { readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { contextOf, loadMap, moduleFiles } from "../context-map.ts";
 import { brokenSeals } from "../checks/context-report.ts";
@@ -30,6 +30,19 @@ const NEVER = [
 
 /** What TEXT names that NEVER lists. @param {string} text */
 const neverWords = (text) => NEVER.flatMap((re) => text.match(re) ?? []);
+
+/** What FILE may still name: the modules the seal says are leaving that it imports, and the names it takes from them. @param {string} file */
+const leavingWords = (file) => {
+  /** @type {Set<string>} */
+  const words = new Set();
+  for (const [, names, spec] of textOf(file).matchAll(/^import\s+([^"]*?)\s+from\s+"(\.[^"]+)"/gm)) {
+    const to = relative(ROOT, resolve(ROOT, dirname(file), spec));
+    if (!seal.leaving[to]) continue;
+    words.add(to.replace(/^loops\//, "")).add(basename(to).replace(/\.\w+$/, ""));
+    for (const n of names.match(/\w+/g) ?? []) words.add(n);
+  }
+  return words;
+};
 
 /** The seal's word on FROM importing TO. @param {string} from @param {string} fromContext @param {string} to @param {string} toContext */
 const importing = (from, fromContext, to, toContext) =>
@@ -72,7 +85,7 @@ describe("fleet's page", () => {
     for (const config of ["gone.json", "odd.json"]) {
       const r = runGroup(
         process.execPath,
-        ["-e", `console.log(Object.keys(require(${JSON.stringify(join(HERE, "door.ts"))})).join())`],
+        ["-e", `console.log(Object.keys(require(${JSON.stringify(join(ROOT, seal.door))})).join())`],
         {
           cwd: dir,
           encoding: "utf8",
@@ -89,7 +102,7 @@ describe("fleet's page", () => {
   });
 
   it("has a door that never reaches the hub's operations, the exiting config or the dispatcher", () => {
-    const all = [...reached(join(HERE, "door.ts"))].map((f) => f.slice(ROOT.length + 1));
+    const all = [...reached(join(ROOT, seal.door))].map((f) => f.slice(ROOT.length + 1));
     expect(all).toContain("loops/fleet/home.ts");
     for (const never of [
       "loops/store/hub-ops.ts",
@@ -139,10 +152,10 @@ describe("fleet's page", () => {
   });
 
   it("is kept by every module: none names what fleet must never know, but where the seal says it is leaving", () => {
-    const leaving = Object.keys(seal.leaving);
-    const found = modules
-      .filter((f) => !leaving.some((to) => textOf(f).includes(to.replace(/^loops\//, ""))))
-      .flatMap((f) => neverWords(textOf(f)).map((w) => `${f}: ${w}`));
+    const found = modules.flatMap((f) => {
+      const gone = leavingWords(f);
+      return neverWords(textOf(f)).flatMap((w) => (gone.has(w) ? [] : [`${f}: ${w}`]));
+    });
     expect(modules).toContain("loops/fleet/home.ts");
     expect(modules).not.toContain("loops/fleet/fleet.ts");
     expect(found).toEqual([]);
