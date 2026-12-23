@@ -1,14 +1,21 @@
 // The facts attention is handed for its asks (loops/attention/PAGE.md): the sessions and who waits on
-// what, the registry's rows, and what the tidy retires a report on. Each is optional: a missing folder,
+// what, who takes an ask before the user, the registry's rows, and what the tidy retires a report on. Each is optional: a missing folder,
 // backlog or ps gives none.
 import { execFileSync } from "node:child_process";
 import { doneTopicsOf } from "../asks/asks.ts";
-import type { AskFacts, SessionFact } from "../attention/door.ts";
+import type { AskFacts, SessionFact, Live, RelayFacts, Windows } from "../attention/door.ts";
 import { loadConfig } from "../config/config.ts";
 import { factsPaths } from "../sessions/facts-paths.ts";
 import { isHeadless } from "../sessions/headless.ts";
-import { passProbe, readRecords, recordLive } from "../sessions/sessions.ts";
+import { passProbe, readRecords, recordLive, defaultDir, readRecord } from "../sessions/sessions.ts";
+import { minutesIn } from "../shared/minutes.ts";
 import { processTable } from "../shared/processes.ts";
+import { COORDINATOR_MIN, DISPATCHER_SESSIONS, RELAY_MIN, TENDER_MIN } from "../attention/door.ts";
+import { HOLDERS, goBetweenLive, whoIsLive } from "../sessions/coordinator-live.ts";
+import { lastPrompt, readHeartbeats } from "../sessions/heartbeat.ts";
+import { machineFlavor } from "../sessions/captain.ts";
+import { sessionLabel } from "../sessions/session-names.ts";
+import { kindOfName } from "../roles/door.ts";
 
 /** A session as its record tells it, with its process. */
 export type LiveSession = SessionFact & { pid?: number };
@@ -168,3 +175,97 @@ export async function tidyFacts(
     return { doneTopics: new Set<string>(), settledTopics: new Set<string>(), landed };
   }
 }
+
+/** A minutes setting of the environment (fractions allowed), else FALLBACK. */
+export const minutesOf = (key: string, fallback: number): number => minutesIn(process.env[key], fallback);
+
+/**
+ * How long the go-between, the tender and the coordinator have a question, in minutes: RISA_ASK_RELAY_MIN,
+ * RISA_TENDER_MIN and RISA_COORDINATOR_MIN.
+ */
+export const windowsOf = (): Required<Windows> => ({
+  relayMin: minutesOf("RISA_ASK_RELAY_MIN", RELAY_MIN),
+  tenderMin: minutesOf("RISA_TENDER_MIN", TENDER_MIN),
+  coordinatorMin: minutesOf("RISA_COORDINATOR_MIN", COORDINATOR_MIN),
+});
+
+const isGoBetween = (s: LiveSession) => goBetweenLive({ sessions: [s] });
+
+/** Who is there to take an ask before the user, from the records of the three alone. */
+export const whoIsLiveIn = (dir: string): Live => whoIsLive(gatherSessions(dir, HOLDERS));
+
+/** What the relay reads: gatherFacts, who takes an ask, and when the user last typed to a live go-between. */
+export async function relayFacts(dir: string): Promise<RelayFacts> {
+  const facts = await gatherFacts(dir);
+  const gb = facts.sessions.find(isGoBetween);
+  const promptAt = gb
+    ? lastPrompt(factsPaths(dir).heartbeatDir, [{ name: gb.name, pid: Number(gb.pid) }])
+    : null;
+  return { ...facts, live: whoIsLive(facts.sessions), promptAt };
+}
+
+/**
+ * Whether a go-between attends: live by its record and, when its session's own heartbeat (its record's
+ * pid, no subagent's) is known, keeping a background command that runs `asks --watch` (RISA-2218), or the
+ * one wait, which runs it (`wait any`). No heartbeat under its pid (a fresh session, an earlier pid's, a
+ * fixture): live by its record alone.
+ */
+export function goBetweenAttending(
+  dir: string,
+  sessions: LiveSession[] = gatherSessions(dir, ["backlog"]),
+): boolean {
+  const gb = sessions.find(isGoBetween);
+  if (!gb) return false;
+  const beats = readHeartbeats(
+    factsPaths(dir).heartbeatDir,
+    (name: string, p: number) => name === "backlog" && Number(p) === Number(gb.pid),
+  ).filter((r: any) => !r.agent);
+  if (!beats.length) return true;
+  return beats.some((r: any) =>
+    Object.values(r.background ?? {}).some(
+      (b: any) => typeof b?.command === "string" && /\basks --watch\b|\bwait any\b/.test(b.command),
+    ),
+  );
+}
+
+/** NAME's record in the sessions folder DIR gives; null for no session's name or no such folder. */
+function recordOf(dir: () => string, name: string): any {
+  try {
+    return readRecord(dir(), name);
+  } catch {
+    // fallback: not a session name, or no records folder: nothing known of it
+    return null;
+  }
+}
+
+/** Whether the asking session is headless: the record of RISA_SESSION_NAME, else SESSION, beside the asks folder DIR. */
+export function askerHeadless(dir: string, session: string | null): boolean {
+  const name = process.env.RISA_SESSION_NAME || session;
+  return !!name && isHeadless(recordOf(() => factsPaths(dir).sessionsDir, name));
+}
+
+/** The label of session NAME, its record read in the sessions folder DIR gives, under the machine's flavor: "" under none. */
+function labelOf(name: string, dir: () => string): string {
+  const record = recordOf(dir, name);
+  const kind = record?.kind || kindOfName(name);
+  if (!kind) return "";
+  const { remote = null, by = null, role = null } = record ?? {};
+  const label = sessionLabel({ name, kind, remote, by, role }, machineFlavor());
+  return label ? `${label} · ` : "";
+}
+
+/**
+ * The label the asking session (RISA_SESSION_NAME) puts before its push (`Captain Sisko · `): "" without
+ * a session, or for the dispatcher's own asks.
+ */
+export function pushLabel(session: string | null): string {
+  const name = process.env.RISA_SESSION_NAME;
+  if (!name || DISPATCHER_SESSIONS.includes(session ?? "") || DISPATCHER_SESSIONS.includes(name)) return "";
+  return labelOf(name, defaultDir);
+}
+
+/** The label of an ask's SESSION, for whoever pushes in its place, read beside the asks folder DIR. */
+export const askerLabel = (dir: string, session: string | null): string =>
+  !session || DISPATCHER_SESSIONS.includes(session)
+    ? ""
+    : labelOf(session, () => factsPaths(dir).sessionsDir);

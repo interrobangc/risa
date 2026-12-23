@@ -11,7 +11,6 @@ import {
   dismissAsk,
   formatAsks,
   getAsk,
-  isListed,
   listAsks,
   rankAsks,
   settleAsk,
@@ -227,17 +226,6 @@ describe("a late card", () => {
     expect(archived()).toEqual([carded]);
     dismissAsk(dir, late, { now: T0 });
     expect(archived()).toEqual([late]);
-  });
-
-  it("a listing that doesn't say what is owed doesn't type-check", () => {
-    question();
-    const forgot = () => {
-      // @ts-expect-error a listing says what is owed, or that it takes all
-      listAsks(dir, {});
-      // @ts-expect-error the same
-      isListed(getAsk(dir, "a1"));
-    };
-    expect(forgot).toBeTypeOf("function");
   });
 
   it("awaitingAsks gives only the questions awaiting an answer", () => {

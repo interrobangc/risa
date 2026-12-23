@@ -1,18 +1,25 @@
 // The needs-you mark (asks.ts): set at filing, on a relay, on a push, on a hand to the user,
 // and by the tidy for an overdue relay; never on a report or a decided question. Fictional data.
 import { describe, expect, it } from "vitest";
-import { answerAsk, createAsk, getAsk, needsUser } from "../attention/door.ts";
 import {
+  answerAsk,
+  createAsk,
+  getAsk,
+  needsUser,
   handToUser,
   markAskerPush,
   markPushed,
   markRelayed,
   formatRelay,
   relayPlan,
-  tidyAsks,
-} from "./asks.ts";
+} from "../attention/door.ts";
+import { tidyAsks } from "./asks.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { isLateCard } from "../planning/door.ts";
+import { whoIsLive } from "../sessions/coordinator-live.ts";
+
+/** SESSIONS as facts are handed in. */
+const withLive = (/** @type {any} */ facts) => ({ ...facts, live: whoIsLive(facts.sessions ?? []) });
 
 const T0 = Date.parse("2026-01-05T10:00:00Z");
 const MIN = 60_000;
@@ -156,7 +163,7 @@ describe("the mark on the relay list", () => {
     const dir = testTempDir("needs-user-");
     const marked = q(dir, { defaults: false });
     const plain = q(dir);
-    const live = relayPlan([getAsk(dir, marked.id), getAsk(dir, plain.id)], {}, T0);
+    const live = relayPlan([getAsk(dir, marked.id), getAsk(dir, plain.id)], withLive({}), T0);
     const plan = JSON.parse(JSON.stringify(live));
     const mark = Object.fromEntries(plan.questions.map((/** @type {any} */ a) => [a.id, a.needsUser]));
     expect(mark).toEqual({ [marked.id]: true, [plain.id]: false });

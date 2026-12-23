@@ -135,7 +135,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import "../config/config-or-exit.ts";
-import { heldLine, heldReports, heldRows, reportMinOf, sessionsDirOf } from "../asks/report-hold.ts";
 import { ConfigError, toolCmd } from "../config/config.ts";
 import { MachineConfigError } from "../config/machine.ts";
 import {
@@ -166,7 +165,9 @@ import { askHub, hereHub, unserved } from "../store/live-backend.ts";
 import { StoreError } from "../store/private-store-read.ts";
 import { cliTo, heldOf, isMainBacklog, namelessTest, readerOf, readerTest } from "./message-facts.ts";
 import { consoleTo, reply, sendResultHere, sentList, threadLines } from "./message-send.ts";
-import { pickupFacts } from "./pickup-facts.ts";
+import { pickupFacts, heldHere } from "./pickup-facts.ts";
+import { heldLine, heldRows, reportMinOf } from "../attention/door.ts";
+import { sessionsDirOf } from "../sessions/facts-paths.ts";
 
 const fail = (msg: string, code = 1): never => {
   console.error(`${toolCmd.prd}: ${msg}`);
@@ -306,7 +307,7 @@ async function messages(argv: string[], main: string) {
     ...(await listMessagesHere(dir, { now })),
     ...(own ? await listMessagesHere(own, { now }) : []),
   ];
-  const { shown, held } = heldReports(listed, main, process.env, now);
+  const { shown, held } = heldHere(listed, main, process.env, now);
   if (opts.held) {
     if (opts.json) console.log(JSON.stringify(heldRows(held, reportMinOf(process.env), now), null, 2));
     else

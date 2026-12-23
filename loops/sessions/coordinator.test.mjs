@@ -23,6 +23,7 @@ import { hubCall } from "../store/hub.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
+import { goBetweenLive, whoIsLive } from "./coordinator-live.ts";
 
 const CLI = fileURLToPath(new URL("./coordinator.ts", import.meta.url));
 const MESSAGE_CLI = fileURLToPath(new URL("../commands/message-front.ts", import.meta.url));
@@ -97,6 +98,29 @@ function project(name = "bakery") {
 /** Every file under DIR, relative; none when it doesn't exist. */
 const filesUnder = (/** @type {string} */ dir) =>
   existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()) : [];
+
+describe("goBetweenLive and whoIsLive", () => {
+  it("goBetweenLive: only a live record named backlog of kind backlog", () => {
+    expect(goBetweenLive({ sessions: [{ name: "backlog", kind: "backlog", live: true }] })).toBe(true);
+    expect(goBetweenLive({ sessions: [{ name: "backlog", kind: "backlog", live: false }] })).toBe(false);
+    expect(goBetweenLive({ sessions: [{ name: "backlog-triage", kind: "backlog", live: true }] })).toBe(
+      false,
+    );
+    expect(goBetweenLive({})).toBe(false);
+  });
+
+  it("whoIsLive: each of the three by its own name and kind", () => {
+    const session = (/** @type {string} */ name, kind = name, live = true) => ({ name, kind, live });
+    const none = { goBetween: false, tender: false, coordinator: false };
+    expect(whoIsLive([])).toEqual(none);
+    expect(whoIsLive([session("backlog")])).toEqual({ ...none, goBetween: true });
+    expect(whoIsLive([session("tender")])).toEqual({ ...none, tender: true });
+    expect(whoIsLive([session("coordinator")])).toEqual({ ...none, coordinator: true });
+    expect(whoIsLive([session("tender", "backlog"), session("coordinator", "coordinator", false)])).toEqual(
+      none,
+    );
+  });
+});
 
 describe("coordinatorLive and formatNotes", () => {
   it("is live only for a live record named coordinator, kind coordinator", () => {

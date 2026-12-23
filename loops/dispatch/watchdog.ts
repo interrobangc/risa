@@ -388,8 +388,7 @@ export async function capTick(
  * answer from MAIN's asks.
  */
 export async function capAskerOf(main: string, here: string, env: NodeJS.ProcessEnv): Promise<CapAsker> {
-  const { queuePush } = await import("../asks/asks.ts");
-  const { getAsk } = await import("../attention/door.ts");
+  const { getAsk, queuePush } = await import("../attention/door.ts");
   const asks = pathsOf(main, env).asks;
   return {
     file: (text, options) => {

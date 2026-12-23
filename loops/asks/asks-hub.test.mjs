@@ -16,15 +16,23 @@ import {
   getAsk,
   listAsks,
   settleDue,
+  fallbackPushes,
+  handToCoordinator,
+  relayPlan,
+  toPush,
 } from "../attention/door.ts";
 import { ON_HUB } from "../attention/asks-store.ts";
-import { archiveAsks, fallbackPushes, handToCoordinator, relayPlan, tidyAsks, toPush } from "./asks.ts";
+import { archiveAsks, tidyAsks } from "./asks.ts";
 import { hubCall } from "../store/hub.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { isLateCard } from "../planning/door.ts";
+import { whoIsLive } from "../sessions/coordinator-live.ts";
+
+/** SESSIONS as facts are handed in. */
+const withLive = (/** @type {any} */ facts) => ({ ...facts, live: whoIsLive(facts.sessions ?? []) });
 
 // Every in-process hub call the store makes by default goes through defaultHub: counted here.
 const counted = vi.hoisted(() => ({ calls: /** @type {string[]} */ ([]) }));
@@ -219,7 +227,9 @@ describe("two machines share one project's queue", () => {
       expect(toPush(listAsks(a, { owed: isLateCard })).map((x) => x.id)).toEqual([headless.id]);
       // As this machine's own, an ask with no live session record here is an ended asker's.
       expect(
-        fallbackPushes(listAsks(a, { owed: isLateCard }), { sessions: [] }, T0 + MIN).map((x) => x.id),
+        fallbackPushes(listAsks(a, { owed: isLateCard }), withLive({ sessions: [] }), T0 + MIN).map(
+          (x) => x.id,
+        ),
       ).toEqual([q.id]);
 
       vi.stubEnv("RISA_MACHINE_NAME", "larder");
@@ -234,11 +244,11 @@ describe("two machines share one project's queue", () => {
           { sessions: [] },
           { sessions: [{ name: "prd-orchard", kind: "prd", live: false }] },
         ]) {
-          const plan = relayPlan(seen, facts, T0 + MIN);
+          const plan = relayPlan(seen, withLive(facts), T0 + MIN);
           const relayed = plan.questions.find((x) => x.id === q.id);
           expect(relayed).toBeDefined();
           expect(relayed.reasons).not.toContain("its session has ended");
-          expect(fallbackPushes(seen, facts, T0 + MIN)).toEqual([]);
+          expect(fallbackPushes(seen, withLive(facts), T0 + MIN)).toEqual([]);
         }
         expect(toPush(seen)).toEqual([]);
         expect(answerAsk(b, q.id, "1", { now: T0 + 2 * MIN })).toMatchObject({
