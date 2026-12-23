@@ -74,6 +74,7 @@ import {
   changeAsk,
   clock,
   countdown,
+  folderAsks,
   fromHere,
   isListed,
   markNeedsUser,
@@ -284,13 +285,6 @@ const tidyEach = (
   }
   return done;
 };
-
-/** The asks in DIR's folder (not its archive), by number: one list from the store. */
-const folderAsks = (dir: string): Ask[] =>
-  storeFor(dir)
-    .list()
-    .filter((s) => !s.archived)
-    .map((s) => s.ask);
 
 /**
  * Expire each report filed more than days ago, or on a topic in doneTopics (isExpired), and

@@ -64,9 +64,13 @@ const ID_FILE = /^a(\d+)\.json$/;
 export const LOCK_WAIT_MS = 5000;
 /** The marker file that puts an asks folder on the hub. */
 export const ON_HUB = ".on-hub";
-/** MAIN's asks folder: RISA_ASKS_DIR, else `.loops/.asks`. */
-export const asksDirOf = (main: string, env: Record<string, string | undefined> = process.env): string =>
-  env.RISA_ASKS_DIR || join(main, ".loops", ".asks");
+type EnvVars = Record<string, string | undefined>;
+/** The asks folder in the loops folder LOOPS: RISA_ASKS_DIR, else its `.asks`. */
+export const asksIn = (loops: string, env: EnvVars = process.env): string =>
+  env.RISA_ASKS_DIR || join(loops, ".asks");
+/** MAIN's asks folder: the one in its `.loops` (asksIn). */
+export const asksDirOf = (main: string, env: EnvVars = process.env): string =>
+  asksIn(join(main, ".loops"), env);
 /** The archive folder's name, inside the asks folder. */
 export const ARCHIVE = "archive";
 /** A lock this old is taken over even if its holder looks alive (a reused pid). */

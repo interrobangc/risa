@@ -110,25 +110,26 @@ const stored = (/** @type {string} */ dir, /** @type {string} */ id, project = "
     ? hubCall("asks.get", { project, id }, { env: { ...process.env, RISA_HUB_URL: hub.url } }).ask
     : JSON.parse(readFileSync(join(dir, `${id}.json`), "utf8"));
 
-/** What answering, settling and dismissing write, over OLD's asks in DIR. */
-function use(/** @type {string} */ dir, project = "") {
+/** What answering, settling and dismissing write, over OLD's asks in DIR, each with ALSO(id) kept beside its fields. */
+function use(/** @type {string} */ dir, project = "", also = (/** @type {string} */ _id) => ({})) {
   const read = (/** @type {string} */ id) => stored(dir, id, project);
   settleAsk(dir, "a1", { now: T + 1_900_000 });
   expect(read("a1")).toEqual({
     ...OLD.question,
     id: "a1",
+    ...also("a1"),
     answer: "rye",
     answeredAt: at(1900),
     defaulted: true,
   });
   answerAsk(dir, "a2", "2", { now: T + 1000 });
-  expect(read("a2")).toEqual({ ...OLD.card, id: "a2", answer: "spelt", answeredAt: at(1) });
+  expect(read("a2")).toEqual({ ...OLD.card, id: "a2", ...also("a2"), answer: "spelt", answeredAt: at(1) });
   for (const [id, kind] of [
     ["a3", "report"],
     ["a4", "decided"],
   ]) {
     dismissAsk(dir, id, { now: T + 2000 });
-    expect(read(id)).toEqual({ ...OLD[kind], id, doneAt: at(2) });
+    expect(read(id)).toEqual({ ...OLD[kind], id, ...also(id), doneAt: at(2) });
   }
 }
 
@@ -189,14 +190,12 @@ describe("an ask as the last release wrote it", () => {
   );
 
   it(
-    "keeps its fields through the outage queue, with the queue's key and time",
+    "keeps its fields through the outage queue, with the queue's key and time, and is used after",
     () => {
       const dir = folder("oat-hub", true);
       vi.stubEnv("RISA_HUB_URL", DEAD);
-      const { question: _, ...kinds } = FILED;
-      const names = Object.keys(kinds);
-      names.forEach((kind, i) =>
-        expect(createAsk(dir, { ...kinds[kind], queue: true })).toMatchObject({
+      KINDS.forEach((kind, i) =>
+        expect(createAsk(dir, { ...FILED[kind], queue: true })).toMatchObject({
           id: `q${i + 1}`,
           queued: true,
         }),
@@ -204,17 +203,22 @@ describe("an ask as the last release wrote it", () => {
       vi.stubEnv("RISA_HUB_URL", hub.url);
       // One drain files as many as its time allows.
       const filed = [];
-      while (filed.length < names.length) {
+      while (filed.length < KINDS.length) {
         const drained = drainQueue(dir, { now: T });
         expect(drained.out).toBeNull();
         filed.push(...drained.filed);
       }
-      names.forEach((kind, i) => {
-        const { queueKey, queuedAt, ...kept } = stored(dir, `a${i + 1}`, "oat-hub");
+      /** What the queue adds. @type {Record<string, any>} */
+      const added = {};
+      KINDS.forEach((kind, i) => {
+        const id = `a${i + 1}`;
+        const { queueKey, queuedAt, ...kept } = stored(dir, id, "oat-hub");
         expect(queueKey).toEqual(expect.any(String));
         expect(queuedAt).toBe(at(0));
-        expect(kept).toEqual({ ...OLD[kind], id: `a${i + 1}` });
+        expect(kept).toEqual({ ...OLD[kind], id });
+        added[id] = { queueKey, queuedAt };
       });
+      use(dir, "oat-hub", (id) => added[id]);
     },
     CASE_MS,
   );

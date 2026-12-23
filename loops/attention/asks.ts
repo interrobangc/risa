@@ -215,7 +215,7 @@ export function settleAsk(
 }
 
 /** The asks in DIR's folder (not its archive), by number: one list from the store. */
-const folderAsks = (dir: string): Ask[] =>
+export const folderAsks = (dir: string): Ask[] =>
   storeFor(dir)
     .list()
     .filter((s) => !s.archived)

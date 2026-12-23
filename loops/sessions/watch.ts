@@ -169,7 +169,7 @@ import {
 import { dirname, join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { restartLine } from "./headless.ts";
-import { asksDirOf, awaitingAsks, awaitsAnswer, getAsk, shorten } from "../attention/door.ts";
+import { asksIn, awaitingAsks, awaitsAnswer, getAsk, shorten } from "../attention/door.ts";
 import { span } from "../shared/span.ts";
 import { readData, usualTime } from "../cost/metrics.ts";
 import { readRecords, recordLive, rotatingNow, passProbe } from "./sessions.ts";
@@ -1143,7 +1143,7 @@ export function reading({
   const sessionsDir = env.RISA_SESSIONS_DIR ?? "";
   const loops = dirname(sessionsDir);
   const watchDir = env.RISA_WATCH_DIR || join(loops, ".watch");
-  const asksDir = asksDirOf(dirname(loops), env);
+  const asksDir = asksIn(loops, env);
   const live: Map<number, string> = new Map();
   const ownSlice = new RegExp(`^${escapeRe(topic)}-\\d+$`);
   const read = readRecords(sessionsDir);

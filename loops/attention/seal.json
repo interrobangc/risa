@@ -18,6 +18,7 @@
     "answerAsk",
     "answeredLine",
     "asksDirOf",
+    "asksIn",
     "asksOps",
     "asksProjectOf",
     "awaitingAsks",
@@ -85,6 +86,7 @@
     "updateMarker": "part 6: asks-import.ts reads and marks the folder it moves",
     "withAskLock": "part 6: asks-import.ts reads and marks the folder it moves",
     "withSent": "part 6: asks-import.ts reads and marks the folder it moves",
-    "changeAsk": "parts 3 and 6: the marks and the card's stamp"
+    "changeAsk": "parts 3 and 6: the marks and the card's stamp",
+    "folderAsks": "part 5: the tidy lists the folder"
   }
 }
