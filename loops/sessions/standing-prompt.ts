@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { configIn } from "../config/config.ts";
 import { sh } from "../dispatch/base.ts";
-import { peersOf } from "../fleet/peers.ts";
+import { peersOf } from "../fleet/door.ts";
 import { GUIDE_TASKS, prompt } from "../roles/door.ts";
 import type { Prompt, PromptFacts } from "../roles/door.ts";
 import { PromptRefusal, commonFacts, gathering, outputOf, personaFor, waitsFor } from "./prompt-facts.ts";

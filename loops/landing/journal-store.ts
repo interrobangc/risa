@@ -32,8 +32,7 @@
 //     project's throws, naming both: its journals are never read as MAIN's.
 import { realpathSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { loadConfig } from "../config/config.ts";
-import { storeNameOf } from "../fleet/peers.ts";
+import { loadConfig, storeNameOf } from "../config/config.ts";
 import { defaultHub, thisMachine, unserved } from "../store/live-backend.ts";
 import { servedFromHub } from "../store/served.ts";
 import { type RetryOpts, withRetry } from "./hub-retry.ts";

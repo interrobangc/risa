@@ -46,7 +46,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { span } from "../shared/span.ts";
-import { ConfigError, branchKinds, configIn, loadConfig } from "../config/config.ts";
+import { ConfigError, branchKinds, configIn, loadConfig, storeNameOf } from "../config/config.ts";
 import { digestsNow } from "./fleet-budget.ts";
 import { claimOf, claimsNow } from "./fleet-claims.ts";
 import type { Claims } from "./fleet-claims.ts";
@@ -56,11 +56,10 @@ import type { Ranks } from "../../backlog/door.ts";
 import type { PickFacts } from "../dispatch/dispatch-pick.ts";
 import { machinesNow, runningLanes } from "./fleet-machine.ts";
 import { ranksNow } from "../scheduling/rank-overlay.ts";
-import { HOMES_FILE, homesOf } from "./home.ts";
+import { HOMES_FILE, homesOf } from "./door.ts";
 import { readLoadGate } from "../queueing/door.ts";
 import { laneCapOf, tagsOf } from "../config/machine.ts";
 import type { Machine } from "../config/machine.ts";
-import { storeNameOf } from "./peers.ts";
 import { publishedPlan } from "../planning/door.ts";
 
 /** A digest older than this is stale: left out of the queue, marked in the fleet view. */

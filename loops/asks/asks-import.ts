@@ -52,7 +52,7 @@ import {
 import { factsPaths } from "./asks.ts";
 import { otherRelease } from "../dispatch/autostart.ts";
 import { inboxStore, storeNameOf, toolCmd } from "../config/config.ts";
-import { homeOf } from "../fleet/home.ts";
+import { homeOf } from "../fleet/door.ts";
 import { defaultHub, hubEnv, thisMachine } from "../store/live-backend.ts";
 import { HUB_VAR } from "../config/machine.ts";
 import { processTable } from "../shared/processes.ts";

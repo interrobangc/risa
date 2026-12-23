@@ -3,7 +3,7 @@
 // (`<project>.status.json`, written by each project's home dispatcher: fleet-digest.ts),
 // from any configured repo on any machine.
 //
-// fleetOf (peers.ts, re-exported here) gathers: the store (this checkout's `inbox` repo,
+// fleetOf (fleet-view.ts, re-exported here) gathers: the store (this checkout's `inbox` repo,
 // else findStoreRepo, as the message command's gather finds it), every status file read
 // through parseDigest, a line per file that doesn't read, and the machine config's repos
 // with no inbox store.
@@ -43,7 +43,7 @@ import { join } from "node:path";
 import { StoreError } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { span } from "../shared/span.ts";
-import { ConfigError, toolCmd, toolCommands } from "../config/config.ts";
+import { ConfigError, storeNameOf, toolCmd, toolCommands } from "../config/config.ts";
 import {
   FleetError as AnswerError,
   KEEP_MS,
@@ -124,10 +124,9 @@ import {
   hubDigests,
   hubLog,
   hubWhy,
-  storeNameOf,
   storeRepoFor,
   unserved,
-} from "./peers.ts";
+} from "./fleet-view.ts";
 import { checkFable, getRecord } from "../asks/skeptics.ts";
 import type { SkepticRecord } from "../asks/skeptics.ts";
 import type { Answers, By, Entry } from "./fleet-asks.ts";
@@ -136,13 +135,13 @@ import type { Digest } from "./fleet-digest.ts";
 import type { MachineRecord } from "./fleet-machine.ts";
 import type { Ledger } from "./fleet-records.ts";
 import type { MarkedRank } from "../../backlog/door.ts";
-import type { Fleet } from "./peers.ts";
+import type { Fleet } from "./fleet-view.ts";
 
 /** A digest older than this is marked stale (and left out of the queue). */
 export const STALE_MS = DIGEST_STALE_MS;
 /** A status file's suffix: `<project>.status.json` (fleet-digest.ts). */
 export { STATUS_SUFFIX };
-/** An answers file's suffix, and the fleet (peers.ts: backlog unblock reads it there, RISA-3573). */
+/** An answers file's suffix, and the fleet (fleet-view.ts: backlog unblock reads it there, RISA-3573). */
 export { ANSWERS_SUFFIX, fleetOf };
 
 type Env = Record<string, string | undefined>;
@@ -453,7 +452,7 @@ export function formatFleet(
 // ---- CLI ---------------------------------------------------------------------
 
 class UsageError extends Error {}
-/** A refusal the command prints as one line, exit 1 (peers.ts, beside fleetOf). */
+/** A refusal the command prints as one line, exit 1 (fleet-view.ts, beside fleetOf). */
 export { FleetError };
 
 /**

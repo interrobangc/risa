@@ -5,11 +5,10 @@
 import { join } from "node:path";
 import { readBacklog } from "../../backlog/door.ts";
 import { isReport, sessionsDirOf } from "../asks/report-hold.ts";
-import { CONFIG_NAME, configIn, inboxStore, loadConfig } from "../config/config.ts";
+import { CONFIG_NAME, configIn, inboxStore, loadConfig, storeNameOf } from "../config/config.ts";
 import { machineName } from "../config/machine-name.ts";
 import { ClaimsError, claimsNow, stale } from "../fleet/fleet-claims.ts";
-import { HOMES_FILE, INBOX_HOME, homesOf } from "../fleet/home.ts";
-import { repoPeers, storeNameOf } from "../fleet/peers.ts";
+import { HOMES_FILE, INBOX_HOME, homesOf, repoPeers } from "../fleet/door.ts";
 import { readRecord as readJob } from "../jobs/door.ts";
 import { ownMailbox, sessionMailbox, topicInName } from "../messaging/door.ts";
 import type {
