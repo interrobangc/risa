@@ -7,6 +7,7 @@
     "NOTICE_KIND",
     "NOTICE_TOPIC",
     "PRICES",
+    "accountReading",
     "accountReadings",
     "clearStalled",
     "clock",
@@ -14,11 +15,11 @@
     "laneHours",
     "limitsReport",
     "markStalled",
-    "mergeReadings",
     "noticeDue",
     "noticeKey",
     "noticeText",
     "priceOf",
+    "readAccounts",
     "readReadings",
     "readUsage",
     "runStatusLine",
@@ -29,11 +30,11 @@
     "tellUsage",
     "unpricedModels",
     "usageDirOf",
+    "usageFolder",
+    "usageFolderFor",
     "usageWord",
     "weightedTokens",
     "writeReading"
   ],
-  "temporary": {
-    "STALL_NO_RESET_MS": "part 3 of rewrite-usage-6: fleet's own sum of a stall's end goes"
-  }
+  "temporary": {}
 }

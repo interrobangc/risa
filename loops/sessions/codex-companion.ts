@@ -8,7 +8,7 @@
 //       CODEX_HOME (the driver's env) place what it reads and writes.
 //
 // What it is told and keeps: the session's size (context.ts writeCodexSize, in the context folder beside
-// RISA_SESSIONS_DIR; with none, the log says so once), which the context hook reads; its limits (usage.ts
+// RISA_SESSIONS_DIR; with none, the log says so once), which the context hook reads; its limits (usage's
 // writeReading, under `codex:<home>`); a draft written wakes the state tender (tender-wake.ts); the sandbox's
 // first denial is filed with `risa report` as a fault (RISA-4381). A reading that fails to write is logged.
 //

@@ -43,13 +43,15 @@ import { readState } from "./state.ts";
 import { resumeDecision } from "./resume-decision.ts";
 import { resumePrep } from "./resume.ts";
 import { REOPEN_MS, markSwapEnded, swapDeps, swapReopenStep } from "./swap-reopen.ts";
-import { markStalled, mergeReadings, readReadings } from "../usage/door.ts";
+import { accountReading, markStalled, readReadings } from "../usage/door.ts";
 import { stubHookConfig } from "../test-support/config-fixture.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 
 const HERE = new URL("..", import.meta.url).pathname;
+/** The default account's READINGS merged. */
+const mergeReadings = (readings, opts) => accountReading(readings, null, opts).usage;
 const NOW = Date.parse("2026-11-22T12:00:00Z");
 const MIN = 60_000;
 const STALE = 15 * MIN;

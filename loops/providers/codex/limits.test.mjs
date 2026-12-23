@@ -1,5 +1,5 @@
 // Codex's own limits (log.ts limitsOf) read from a fictional log, and written as a
-// usage reading under Codex's account (usage.ts writeReading). Every log is made up.
+// usage reading under Codex's account (usage's limits.ts writeReading). Every log is made up.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";

@@ -41,6 +41,19 @@ const importing = (from, fromContext, to, toContext) =>
     { usage: seal },
   );
 
+const LOOPS = join(HERE, "..");
+
+/** The sites outside usage that build the readings folder by hand, each with why it may. */
+const FOLDER_BY_HAND = {
+  "commands/ls.sh": "shell",
+  "commands/new.sh": "shell",
+  "commands/routes.ts": "loaded at the start of every command, so it imports no domain",
+  "dispatch/lock-holder.ts": "imports only Node built-ins, so asks and autostart stay light (RISA-4173)",
+};
+
+/** The readings folder's name built into a path: quoted alone, or after a shell variable or a template's. */
+const FOLDER = /["'`]\.usage["'`]|\$(?:\w+|\{[^}]*\})\/(?:\.loops\/)?\.usage\b|["'`]\.loops\/\.usage["'`]/;
+
 describe("usage's page", () => {
   it("lists every name the door exports, and none it doesn't", () => {
     const listed = [...seal.exports, ...Object.keys(seal.temporary)];
@@ -72,6 +85,23 @@ describe("usage's page", () => {
     );
     expect(importing("loops/fleet/x.ts", "fleet", "loops/usage/token-price.ts", "usage")).toHaveLength(1);
     expect(importing("loops/fleet/x.ts", "fleet", seal.door, "usage")).toEqual([]);
+  });
+
+  it("alone builds the readings folder, but for the listed sites", () => {
+    expect(
+      ['join(loops, ".usage")', "$loops/.usage", "`${main}/.loops/.usage`"].every((t) => FOLDER.test(t)),
+    ).toBe(true);
+    expect(FOLDER.test("// the readings (.loops/.usage/<session>.json)")).toBe(false);
+    const code = readdirSync(LOOPS, { recursive: true })
+      .map(String)
+      .filter(
+        (f) =>
+          /\.(ts|mjs|sh)$/.test(f) &&
+          !/\.test\.mjs$|fixture|^test-support\/|^sample-project\/|^usage\//.test(f),
+      );
+    const built = code.filter((f) => FOLDER.test(readFileSync(join(LOOPS, f), "utf8")));
+    expect(code).toContain("dispatch/lanes.ts");
+    expect(built.sort()).toEqual(Object.keys(FOLDER_BY_HAND));
   });
 
   it("finds a record, another area's module and a log, and not the plain words", () => {
