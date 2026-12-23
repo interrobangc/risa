@@ -23,7 +23,7 @@ import type { JobRecord, NewWait } from "../jobs/door.ts";
 import { TOPIC_NAME, sessionOf, told, toldOf } from "../messaging/door.ts";
 import type { Told } from "../messaging/door.ts";
 import { nameOf } from "../roles/door.ts";
-import { keepsOneWait } from "../sessions/wait-words.ts";
+import { keepsOneWait } from "../sessions/door.ts";
 import { checkoutOf, headCommit } from "../shared/checkout.ts";
 import { parseAt } from "../shared/parse-at.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";

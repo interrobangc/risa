@@ -9,8 +9,7 @@
 import { appendFileSync } from "node:fs";
 import { ConfigError } from "../config/config.ts";
 import type { Prompt } from "../roles/door.ts";
-import { PromptRefusal } from "../sessions/prompt-facts.ts";
-import { STANDING_KINDS, standingPrompt } from "../sessions/standing-prompt.ts";
+import { PromptRefusal, STANDING_KINDS, standingPrompt } from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { PromptTextError, printWhole } from "../shared/prompt-text.ts";
 

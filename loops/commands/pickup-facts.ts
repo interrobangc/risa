@@ -4,19 +4,25 @@ import { join } from "node:path";
 import { homeOf } from "../fleet/door.ts";
 import { liveHolder, sweepInboxes } from "../messaging/door.ts";
 import type { PickupFacts } from "../messaging/door.ts";
-import { inboxTargets } from "../sessions/inbox-targets.ts";
-import type { Daemon, Post } from "../sessions/inbox-targets.ts";
-import { passProbe, readRecords, recordLive } from "../sessions/sessions.ts";
+import {
+  coordinatorLiveIn,
+  inboxTargets,
+  passProbe,
+  readRecords,
+  recordLive,
+  sessionsDirFor,
+  sessionsDirOf,
+  tenderLiveIn,
+} from "../sessions/door.ts";
+import type { Daemon, Post } from "../sessions/door.ts";
 import { heldReports, reportMinOf } from "../attention/door.ts";
-import { coordinatorLiveIn, tenderLiveIn } from "../sessions/coordinator-live.ts";
-import { sessionsDirOf } from "../sessions/facts-paths.ts";
 
 /**
  * The names of the sessions MAIN's records hold live on this machine (a record whose pid
  * runs, started when the record says).
  */
 export function liveSessions(main: string, now: number = Date.now()): Set<string> {
-  const records = readRecords(join(main, ".loops", ".sessions"));
+  const records = readRecords(sessionsDirOf(main));
   const probe = passProbe(records, now);
   return new Set(
     records
@@ -37,7 +43,7 @@ export const heldHere = <M extends { text: string; sentAt: string; doneAt?: stri
 ) =>
   heldReports(list, {
     live: () => {
-      const dir = sessionsDirOf(main, env);
+      const dir = sessionsDirFor(main, env);
       const coordinator = coordinatorLiveIn(dir, now);
       return { coordinator, tender: coordinator && tenderLiveIn(dir, now) };
     },

@@ -26,6 +26,7 @@ import { runningServices, servicesPath } from "../jobs/door.ts";
 import { isOurs } from "../providers/door.ts";
 import { cwdOf as sessionCwdOf, processTable, runs } from "../shared/processes.ts";
 import type { Plan, StepResult } from "./workspace-steps.ts";
+import type { SessionState } from "./workspace-steps.ts";
 import {
   autostartState,
   programHomes,
@@ -510,7 +511,8 @@ type Readers = Omit<Parameters<typeof blockers>[0], "plan" | "env">;
 /**
  * The command. Returns its exit code.
  * ARGV: the words after `workspace`.
- *   ASK: `add`'s question at the terminal (null: no terminal); READERS: blockers' readers
+ *   ASK: `add`'s question at the terminal (null: no terminal); READERS: blockers' readers;
+ *   SESSIONSTATE: where sessions keeps its state, which a move rewrites
  */
 export function main(
   argv: string[],
@@ -520,12 +522,14 @@ export function main(
     err = (s) => console.error(s),
     ask = terminalAsk(),
     readers,
+    sessionState,
   }: {
     env?: Env;
     out?: (s: string) => void;
     err?: (s: string) => void;
     ask?: Ask;
     readers: Readers;
+    sessionState: SessionState;
   },
 ) {
   const [verb, ...rest] = argv;
@@ -555,7 +559,7 @@ export function main(
     for (const l of dryRunLines({ plan, blocked, mentions })) out(l);
     return 0;
   }
-  return migrateMain({ machine, env, out, err, readers, autostart });
+  return migrateMain({ machine, env, out, err, readers, sessionState, autostart });
 }
 
 /** The fleet folder's CLAUDE.md written, with the line for one that is the user's. */
@@ -594,6 +598,7 @@ function migrateMain({
   out,
   err,
   readers,
+  sessionState,
   autostart,
 }: {
   machine: any;
@@ -601,6 +606,7 @@ function migrateMain({
   out: (s: string) => void;
   err: (s: string) => void;
   readers: Readers;
+  sessionState: SessionState;
   autostart: () => unknown;
 }) {
   const hadJournal = !!readJournal(env);
@@ -628,6 +634,7 @@ function migrateMain({
       env,
       stopAfter,
       autostart,
+      sessionState,
       log: (l) => out(`  ${l}`),
       writeDoc: (root) => writeDocFor(root, env, out),
     });

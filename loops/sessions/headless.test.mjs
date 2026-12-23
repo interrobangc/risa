@@ -19,7 +19,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { sessionPidFor } from "./heartbeat.ts";
 import { processOf } from "../shared/processes.ts";
-import { isLive, writeRecord } from "./sessions.ts";
+import { isLive } from "./liveness.ts";
+import { writeRecord } from "./record.ts";
 import { skepticAgents } from "../asks/skeptic-agents.ts";
 import { standIn } from "../test-support/stand-in.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";

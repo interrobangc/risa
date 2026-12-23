@@ -32,7 +32,24 @@ import {
 } from "./dispatch-pick.ts";
 import { drainSettings, stalledSessions } from "./drain-core.ts";
 import { laneCapOf, loadMachineConfig } from "../config/machine.ts";
-import { belowWave } from "../sessions/rotate.ts";
+import {
+  agentFor,
+  belowWave,
+  cycledEntry,
+  cycleSessions,
+  cycleTarget,
+  inboxDirOf,
+  inboxUntrusted,
+  isHeadless,
+  readRecord,
+  recordLive,
+  releaseAsk,
+  releaseCommand,
+  releaseScript,
+  runningLanes,
+  whoIsLive,
+  writeRecord,
+} from "../sessions/door.ts";
 import { deadLaneStep } from "./dead-lane.ts";
 import { adoptLaunched, removeStart, settleLeft } from "./launch-left.ts";
 import { URGENT_TOPIC, loneUrgent } from "./urgent-hotfix.ts";
@@ -50,18 +67,11 @@ import {
 import { listReleases } from "../landing/releases.ts";
 import { answerStep, tagHere, tagStep } from "../landing/tag-proposal.ts";
 import { moveStep } from "../landing/machine-move.ts";
-import { isHeadless } from "../sessions/headless.ts";
-import { agentFor } from "../sessions/agent-cli.ts";
 import { topicFolder } from "../commands/topic-folder.ts";
-import { inboxDirOf, inboxUntrusted } from "../sessions/open-session.ts";
 import { countsAs, describe, topicOfName } from "../roles/door.ts";
 import { orchestratorModel } from "./lander-model.ts";
 import "../config/config-or-exit.ts";
 import { heldText } from "../../backlog/door.ts";
-import { runningLanes } from "../sessions/running-lanes.ts";
-import { readRecord, recordLive, writeRecord } from "../sessions/sessions.ts";
-import { cycledEntry, cycleSessions, cycleTarget } from "../sessions/release-cycle.ts";
-import { releaseAsk, releaseCommand, releaseScript } from "../sessions/release-script.ts";
 import { readReadings } from "../usage/door.ts";
 import { inboxStore, loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
 import { thisMachine } from "../store/live-backend.ts";
@@ -150,7 +160,6 @@ import type { RotationGates } from "./dispatch-context.ts";
 import { onOwnAccount, adapterFor } from "../providers/door.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
 import { isLateCard } from "../planning/door.ts";
-import { whoIsLive } from "../sessions/coordinator-live.ts";
 
 /** The project's config, or null when it doesn't load (the orchestrator's model: today's). */
 function configOrNull(env: NodeJS.ProcessEnv) {

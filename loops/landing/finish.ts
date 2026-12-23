@@ -70,7 +70,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
-import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
+import { heartbeatDirOf, readHeartbeats, readRecords, recordLive, sessionsDirFor } from "../sessions/door.ts";
 import { type Journal, JournalDown, journalOf } from "./journal-store.ts";
 import {
   blockedOf,
@@ -89,7 +89,6 @@ import {
 } from "./landed.ts";
 import { type CwdsRead, processTable } from "../shared/processes.ts";
 import { oursIn } from "../providers/door.ts";
-import { readRecords, recordLive } from "../sessions/sessions.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { planFile, planText } from "../planning/door.ts";
 import { asksDirOf } from "../attention/door.ts";
@@ -456,7 +455,7 @@ export function gatherFinish(
     now?: number;
     reported?: string[];
     table?: Map<number, { ppid: number; args: string }>;
-    /** reads the claudes' folders; default sessions.ts cwdsOf */
+    /** reads the claudes' folders; default shared/processes.ts cwdsOf */
     cwds?: CwdsRead;
     rows?: { topic: string; flags: string[] }[] | null;
     items?: (topic: string) => { id: string; status: string }[] | null;
@@ -549,7 +548,7 @@ export function gatherFinish(
       if (holder === slotName) slot = join(slots, n);
     }
 
-  const sessionsDir = env.RISA_SESSIONS_DIR || join(loops, ".sessions");
+  const sessionsDir = sessionsDirFor(main, env);
   const records: { name: string; record: Record<string, any> }[] = readRecords(sessionsDir);
   const recorded = records.filter(
     ({ name, record }) =>

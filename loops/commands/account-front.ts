@@ -175,7 +175,7 @@ type UnpinFolder = { repo: string | null; dir: string };
 /**
  * The records' folders a swap or `use` unpins (RISA-1639): this repo's (DIR, sessions.ts
  * defaultDir) first, then each repo the machine config lists (its main checkout's
- * `.loops/.sessions`, sessions.ts sessionsDirOf), the account being machine-wide. A repo
+ * `.loops/.sessions`, record.ts sessionsDirOf), the account being machine-wide. A repo
  * whose own claudeConfigDir pins it doesn't follow the swap, and one with no records' folder
  * has nothing to unpin: both skipped. Under Vitest (ENV.VITEST, the signal sessions.ts
  * liveDirRefusal reads) only a listed repo inside its temp dir (RISA_TEST_TEMP, else the OS one) joins; RISA_SESSIONS_DIR,
@@ -222,7 +222,7 @@ export function unpinFolders({
 /**
  * The CLI's clearLaneAccounts over each folder unpinFolders names, and a line per repo naming
  * the lanes it unpinned. No records' folder: nothing. Under Vitest a real checkout's
- * `.loops/.sessions` (sessions.ts liveDirRefusal) is refused, each folder checked before any
+ * `.loops/.sessions` (record.ts liveDirRefusal) is refused, each folder checked before any
  * is cleared: nothing is cleared, the refusal goes to stderr and the exit is 1, so a test that
  * forgets RISA_SESSIONS_DIR fails rather than unpinning live lanes.
  */
@@ -230,7 +230,7 @@ async function unpinLanes(account: string, at: string, machine: Machine | null):
   let folders: UnpinFolder[];
   let refusals: string[];
   try {
-    const sessions = await import("../sessions/sessions.ts");
+    const sessions = await import("../sessions/door.ts");
     folders = unpinFolders({ dir: sessions.defaultDir(), machine, dirOf: sessions.sessionsDirOf });
     refusals = folders.flatMap((f) => sessions.liveDirRefusal(f.dir) || []);
   } catch {

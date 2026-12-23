@@ -22,7 +22,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTes
 import { MAX_AGE_MS, putBrief } from "./store/brief-home.ts";
 import { loadConfig } from "./config/config.ts";
 import { processOf } from "./shared/processes.ts";
-import { claimPending } from "./sessions/sessions.ts";
+import { claimPending } from "./sessions/start-claim.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { runGroup } from "./test-support/test-temp.mjs";
 import {

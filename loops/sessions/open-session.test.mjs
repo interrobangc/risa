@@ -12,10 +12,9 @@ import {
   chooseFor,
   chooseMainCommand,
   chooseMainFor,
-  inboxDirOf,
-  inboxUntrusted,
   orchestratorModelFor,
 } from "./open-session.ts";
+import { inboxDirOf, inboxUntrusted } from "./inbox-place.ts";
 import { projectFolder } from "../test-support/transcripts.ts";
 import { machineProblems } from "../config/machine.ts";
 import { adapterFor } from "../providers/door.ts";

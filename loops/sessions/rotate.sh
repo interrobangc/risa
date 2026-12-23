@@ -217,7 +217,7 @@ slice_caller() {
   node --input-type=module -e '
     const [bin, name, topic] = process.argv.slice(1);
     const { sessionPidFor } = await import(`${bin}/sessions/heartbeat.ts`);
-    const { defaultDir, readRecord } = await import(`${bin}/sessions/sessions.ts`);
+    const { defaultDir, readRecord } = await import(`${bin}/sessions/record.ts`);
     const record = readRecord(defaultDir(), name);
     const pid = sessionPidFor(process.env, record, { session_id: process.env.RISA_SESSION_ID ?? "" });
     if (!pid || record?.kind !== "slice") process.exit(1);

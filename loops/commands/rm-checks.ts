@@ -183,7 +183,7 @@ async function heldAlone(a: Asked, topic: string, rows: Row[] | null): Promise<b
   if (!rows?.find((r) => r.topic === topic)?.flags.includes("hold")) return false;
   if (git(main, "rev-list", "--count", `${trunk}..${branch}`) !== "0") return false;
   if (git(dir, "status", "--porcelain") !== "") return false;
-  const { liveState, readRecord } = await import("../sessions/sessions.ts");
+  const { liveState, readRecord } = await import("../sessions/door.ts");
   return !["prd", "plan"].some((k) => liveState(readRecord(sessions, `${k}-${topic}`)).state === "live");
 }
 
@@ -369,7 +369,7 @@ async function registryStep(
       } catch (e) {
         console.error(`rm: couldn't read the PRD registry for ${topic}'s hot files: ${message(e)}`);
       }
-    const { clearsHot } = await import("../sessions/rotate.ts");
+    const { clearsHot } = await import("../sessions/door.ts");
     if (rows && clearsHot(rows, topic)) facts.clear_hot = topic;
     return facts;
   } finally {

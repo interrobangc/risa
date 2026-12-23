@@ -34,8 +34,7 @@ import {
 } from "../attention/door.ts";
 import { loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
 import { isLateCard } from "../planning/door.ts";
-import { coordinatorLiveIn } from "../sessions/coordinator-live.ts";
-import { factsPaths } from "../sessions/facts-paths.ts";
+import { coordinatorLiveIn, factsPaths } from "../sessions/door.ts";
 import { age } from "../shared/age.ts";
 import { headOf } from "../shared/is-main.mjs";
 import { daysOf, dirOf, fail, nowOf, parse } from "./ask-args.ts";

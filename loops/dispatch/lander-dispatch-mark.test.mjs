@@ -9,7 +9,7 @@ import { HubDown } from "../store/hub-db.ts";
 import { newWave } from "./lander-plan.ts";
 import { readMarker, readWave, writeMarker, writeWave } from "./lander-store.ts";
 import { tickAll } from "./lander.ts";
-import { readRecord, writeRecord } from "../sessions/sessions.ts";
+import { readRecord, writeRecord } from "../sessions/record.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { hubAt, memoryHub } from "./lander-hub-fixture.ts";
 

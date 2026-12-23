@@ -11,15 +11,24 @@ import {
 } from "../attention/door.ts";
 import type { AskFacts, SessionFact, Live, RelayFacts, Windows } from "../attention/door.ts";
 import { loadConfig } from "../config/config.ts";
-import { factsPaths } from "../sessions/facts-paths.ts";
-import { isHeadless } from "../sessions/headless.ts";
-import { passProbe, readRecords, recordLive, defaultDir, readRecord } from "../sessions/sessions.ts";
+import {
+  defaultDir,
+  factsPaths,
+  goBetweenLive,
+  HOLDERS,
+  isHeadless,
+  lastPrompt,
+  machineFlavor,
+  passProbe,
+  readHeartbeats,
+  readRecord,
+  readRecords,
+  recordLive,
+  sessionLabel,
+  whoIsLive,
+} from "../sessions/door.ts";
 import { minutesIn } from "../shared/minutes.ts";
 import { processTable } from "../shared/processes.ts";
-import { HOLDERS, goBetweenLive, whoIsLive } from "../sessions/coordinator-live.ts";
-import { lastPrompt, readHeartbeats } from "../sessions/heartbeat.ts";
-import { machineFlavor } from "../sessions/captain.ts";
-import { sessionLabel } from "../sessions/session-names.ts";
 import { kindOfName } from "../roles/door.ts";
 
 /** A session as its record tells it, with its process. */

@@ -10,7 +10,7 @@ import { useCompileCache } from "../test-support/compile-cache.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { alive, removeTemp, runShort, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
-import { readRecord, writeRecord } from "./sessions.ts";
+import { readRecord, writeRecord } from "./record.ts";
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 

@@ -168,14 +168,16 @@ case $branch in
   *) record="" ;;
 esac
 [[ -z $detached_plan ]] || record=plan-$detached_plan
+# session_record <word> …: sessions.ts on this checkout's records, the one reader and writer of them.
+session_record() { RISA_SESSIONS_DIR=$loops/.sessions node "$loops_lib_dir/sessions/sessions.ts" "$@"; }
 # An earlier removal of it cut off part way (RISA-4610: its record still marked removing, below):
 # the tracked files git had deleted are put back from the index, so every step reads a whole
 # worktree and git's own check still guards the removal. Only when deletions are all that differs:
 # an edit or a new file is somebody's work, and refuses as ever.
-if [[ -z $gone && -z $force && -n $record && -f $loops/.sessions/$record.json ]]; then
+if [[ -z $gone && -z $force && -n $record ]]; then
   changes=$(git -C "$dir" status --porcelain --untracked-files=normal)
   if [[ -n $changes ]] && ! grep -qv '^ D ' <<<"$changes" &&
-    [[ -n $(RISA_SESSIONS_DIR=$loops/.sessions node "$(dirname "$0")/../sessions/sessions.ts" get "$record" removing) ]]; then
+    [[ -n $(session_record get "$record" removing) ]]; then
     git -C "$dir" ls-files -z --deleted | git -C "$dir" checkout-index -z --stdin
     echo "rm: an earlier removal of $name was cut off; finishing it ($(wc -l <<<"$changes" | tr -d ' ') file(s) it had deleted put back first)"
   fi
@@ -347,8 +349,8 @@ fi
 # is still here (rm's own end of its caller, or rm stopping part way and the caller ending
 # anyway) is then no death to the dispatcher's pick, which would reopen it. A reopen
 # (session.sh) clears it.
-if [[ -z $gone && -n $record && -f $loops/.sessions/$record.json ]]; then
-  RISA_SESSIONS_DIR=$loops/.sessions node "$(dirname "$0")/../sessions/sessions.ts" set "$record" "removing=$(date -u +%Y-%m-%dT%H:%M:%SZ)" ||
+if [[ -z $gone && -n $record ]] && session_record get "$record" >/dev/null 2>&1; then
+  session_record set "$record" "removing=$(date -u +%Y-%m-%dT%H:%M:%SZ)" ||
     echo "rm: couldn't mark $record's record as being removed (the dispatcher may reopen it as a death)" >&2
 fi
 
@@ -459,7 +461,7 @@ steps=(--main "$main" --dir "$dir" --name "$name")
 case $record in prd-* | plan-*) steps+=(--stop-for "$record") ;; esac
 if [[ $branch == "$slice_prefix"* ]]; then
   steps+=(--stop-from "${real_dir:-$dir}" --slice-end "$branch" --merged "$slice_merged" --run-log "${RISA_RUN_LOG:-$loops/.run-log.jsonl}")
-  [[ ! -f $loops/.sessions/slice-$name.json ]] || steps+=(--slice-record "slice-$name" --sessions "$loops/.sessions")
+  steps+=(--slice-record "slice-$name" --sessions "$loops/.sessions")
 fi
 [[ -z $parked || -n $mark_done ]] || steps+=(--claim "$topic")
 steps_rc=0
@@ -467,11 +469,11 @@ steps_rc=0
 # Its session record (session.sh), if it had one: the session itself isn't
 # touched (a planner removes its worktree, then ends with prd end).
 case $branch in
-  "$prd_prefix"*) rm -f "$loops/.sessions/prd-${branch#"$prd_prefix"}.json" ;;
-  "$plan_prefix"*) rm -f "$loops/.sessions/plan-${branch#"$plan_prefix"}.json" ;;
-  "$hotfix_prefix"*) rm -f "$loops/.sessions/hotfix-${branch#"$hotfix_prefix"}.json" ;;
+  "$prd_prefix"*) session_record drop "prd-${branch#"$prd_prefix"}" ;;
+  "$plan_prefix"*) session_record drop "plan-${branch#"$plan_prefix"}" ;;
+  "$hotfix_prefix"*) session_record drop "hotfix-${branch#"$hotfix_prefix"}" ;;
 esac
-[[ -z $detached_plan ]] || rm -f "$loops/.sessions/plan-$detached_plan.json"
+[[ -z $detached_plan ]] || session_record drop "plan-$detached_plan"
 # A live slice session (rm-steps' 10, above) is ended; a failed end never fails rm.
 if ((steps_rc == 10)); then
   if said=$(RISA_SESSIONS_DIR=$loops/.sessions bash "$loops_lib_dir/sessions/end-session.sh" "slice-$name" 2>&1); then

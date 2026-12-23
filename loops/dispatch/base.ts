@@ -15,11 +15,10 @@ import { pinTarget } from "../fleet/door.ts";
 import { describe } from "../roles/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { toolCmd } from "../config/config.ts";
-import { scriptLoops } from "../sessions/release-script.ts";
+import { AGENT_CLI_VAR, scriptLoops } from "../sessions/door.ts";
 import { recordHelper } from "./push-helpers.ts";
 import { adapterFor } from "../providers/door.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
-import { AGENT_CLI_VAR } from "../sessions/agent-cli.ts";
 
 /** The loops folder (this file is one folder deeper, in loops/dispatch/). */
 export const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");

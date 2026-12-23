@@ -23,7 +23,7 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { codexShim } from "../test-support/fake-codex-app-server.ts";
 import { heartbeatDirOf } from "./heartbeat.ts";
 import { processOf } from "../shared/processes.ts";
-import { writeRecord } from "./sessions.ts";
+import { writeRecord } from "./record.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";

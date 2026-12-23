@@ -1,7 +1,6 @@
 // What rotation and `rm` decide from a plan and the registry. Pure;
 // rotate-into.sh and commands/rm.sh hand it the facts.
 //
-//   - doneFlags: landing/landed.ts's, re-exported.
 //   - clearsHot(rows, topic): whether removing TOPIC's worktree clears its row's
 //     hot files: a standing topic (a fixes topic's wave sets them) that has some.
 //   - contextHold({ planText, slices, record, hard }): the slices a mid-wave
@@ -82,23 +81,16 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { branchKinds } from "../config/config.ts";
 import { contextDirOf, limitsFor, sizeRecord } from "./context.ts";
-import { BRIEF_MAX_BYTES, briefProblem } from "./rotate-facts.ts";
-export { handoffOutcome, refusalFile, waitHandoff } from "./rotate-facts.ts";
-import { defaultDir } from "./sessions.ts";
+import { briefProblem } from "./rotate-facts.ts";
+import { defaultDir } from "./record.ts";
 import { runsThrough, statusRows } from "../planning/door.ts";
 import { DEFAULT_CAPS, SHARE_WHY, URGENT_TOPIC, pick, worktreeKind } from "../dispatch/dispatch-pick.ts";
 import { urgentWaiting } from "../dispatch/urgent-hotfix.ts";
 import { goText, spendGo } from "../dispatch/wave-min.ts";
 import type { Pick, PickFacts, PickRow } from "../dispatch/dispatch-pick.ts";
 import type { WaveGo } from "../dispatch/wave-min.ts";
-import type { SessionRecord } from "./sessions.ts";
+import type { SessionRecord } from "./record.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
-
-// The plan and registry reads commands/rm.sh and landing/land.sh share live in landing/landed.ts (B-431).
-export { doneFlags } from "../landing/landed.ts";
-
-// The brief's check lives in rotate-facts.ts, rotate-into.sh's one node start (RISA-3719).
-export { BRIEF_MAX_BYTES, briefProblem };
 
 /**
  * @param rows the registry (`list --json`)

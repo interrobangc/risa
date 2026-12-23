@@ -8,7 +8,7 @@ import { JournalDown } from "../landing/journal-store.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { cycleAfterRelink, cycledEntry, cycleSessions, cycleTarget } from "./release-cycle.ts";
-import { readRecord, writeRecord } from "./sessions.ts";
+import { readRecord, writeRecord } from "./record.ts";
 
 /** The environment with none of the running test's RISA_* variables. */
 const clean = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("RISA_")));

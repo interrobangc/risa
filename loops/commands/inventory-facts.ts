@@ -16,6 +16,7 @@
 // RISA_FREE_GB (overrides the df reading, for tests), RISA_SESSIONS_DIR
 // (DIR/.loops/.sessions), RISA_LANDING_DIR (DIR/.loops/.landing: the
 // landing journal).
+import { readRecords, sessionsDirFor } from "../sessions/door.ts";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -303,22 +304,14 @@ export function collectFacts({
   const testDbInstalled = testDb.status === 127 || fact("installed", testDb.out) !== "no";
 
   // Which session records the dispatcher manages (session.sh --managed).
-  const sessionsDir = env.RISA_SESSIONS_DIR || join(loops, ".sessions");
-  const managed: string[] = [];
-  let records: string[] = [];
+  let managed: string[] = [];
   try {
-    records = readdirSync(sessionsDir)
-      .filter((f: string) => f.endsWith(".json"))
-      .sort();
+    managed = readRecords(sessionsDirFor(main, env))
+      .filter(({ record }) => record?.managed === true)
+      .map(({ name }) => name);
   } catch {
     /* no records */
   }
-  for (const f of records)
-    try {
-      if (JSON.parse(readOr(join(sessionsDir, f), "{}")).managed === true) managed.push(f.slice(0, -5));
-    } catch {
-      /* a record being written */
-    }
 
   // Landings cut off midway (landing/land-journal.ts): one record each.
   // A hub that can't be asked is no "no landings": the facts say so (landingsError).

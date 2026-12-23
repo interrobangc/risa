@@ -117,8 +117,7 @@ import { itemsBetween, notices, putRelease } from "./releases.ts";
 import { settle } from "./ship-settle.ts";
 import { DEFAULT_CI_WAIT_MIN, ciPending, waitForCi } from "./ship-ci-wait.ts";
 import { STARTERS, backlogSession, starterProblem } from "./ship-starter.ts";
-import { coordinatorLiveIn } from "../sessions/coordinator-live.ts";
-import { sessionsDirOf } from "../sessions/sessions.ts";
+import { coordinatorLiveIn, sessionsDirOf } from "../sessions/door.ts";
 import type { HubKindOpts } from "../store/hub-kinds.ts";
 
 /** The phases, in order, and each one's hook (null: built in, run by the runner). */
@@ -502,18 +501,16 @@ async function starterCheck(
 /**
  * A coordinator's report's `push`, as `risa ask` sets it for a headless asker: "go-between"
  * while one is live (coordinator-live.ts goBetweenLive over the asks folder's sessions, each read by
- * sessions.ts recordLive), else "dispatcher". LIVE (recordLive's probe and daemon) is for tests.
+ * liveness.ts recordLive), else "dispatcher". LIVE (recordLive's probe and daemon) is for tests.
  */
 export async function headlessPush(
   asks: string,
   live: Pick<
-    NonNullable<Parameters<typeof import("../sessions/sessions.ts").recordLive>[1]>,
+    NonNullable<Parameters<typeof import("../sessions/door.ts").recordLive>[1]>,
     "probe" | "daemon"
   > = {},
 ): Promise<"go-between" | "dispatcher"> {
-  const { goBetweenLive } = await import("../sessions/coordinator-live.ts");
-  const { factsPaths } = await import("../sessions/facts-paths.ts");
-  const { readRecords, recordLive } = await import("../sessions/sessions.ts");
+  const { factsPaths, goBetweenLive, readRecords, recordLive } = await import("../sessions/door.ts");
   const now = Date.now();
   let sessions: { name: string; kind?: string; live: boolean }[] = [];
   try {

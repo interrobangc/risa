@@ -20,7 +20,7 @@
 //       record   a session record in any repo's .loops/.sessions whose pid is the
 //                process's and that is live by isLive (so a reused pid isn't it);
 //                the latest started on a tie; else a headless record the daemon moved
-//                to the process (sessions.ts liveState's pid, RISA-3355). Gives project (the repo's), name,
+//                to the process (liveness.ts liveState's pid, RISA-3355). Gives project (the repo's), name,
 //                kind, topic, dir and risa: true; none: all null, risa: false
 //       state    the record's own heartbeat (pid equal to the process's) by
 //                sessions/activity.ts's rule: working or waiting on the user is `busy`,
@@ -33,14 +33,21 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { activityOf } from "../sessions/activity.ts";
-import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
+import {
+  activityOf,
+  heartbeatDirOf,
+  isHeadless,
+  isLive,
+  liveState,
+  readHeartbeats,
+  readRecords,
+  sessionsDirOf,
+} from "../sessions/door.ts";
 import { accountsOf } from "../config/machine.ts";
 import type { Machine, MachineAccount } from "../config/machine.ts";
 import { cwdOf, processOf, processTable } from "../shared/processes.ts";
 import { topPids } from "../providers/door.ts";
-import { isHeadless, isLive, liveState, readRecords } from "../sessions/sessions.ts";
-import type { SessionRecord } from "../sessions/sessions.ts";
+import type { SessionRecord } from "../sessions/door.ts";
 
 export type SessionFact = {
   pid: number;
@@ -154,7 +161,7 @@ export function scanSessions({
 }): SessionFact[] {
   const accounts = accountsOf(machine);
   const projects = [...(repos instanceof Map ? repos.entries() : Object.entries(repos ?? {}))].map(
-    ([project, main]) => ({ project, sessions: join(main, ".loops", ".sessions") }),
+    ([project, main]) => ({ project, sessions: sessionsDirOf(main) }),
   );
   const pids = topPids(table, own);
   const all = pids.length

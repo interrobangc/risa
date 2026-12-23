@@ -82,7 +82,7 @@
 // message filed there by a CLI send with no `--to`, RISA-2573, that no wait took yet).
 //
 // While a coordinator and a tender are both live (coordinatorLiveIn, and asks.ts
-// tenderLive over the `tender` record, both from the records folder sessionsDirOf names), a
+// tenderLive over the `tender` record, both from the records folder sessionsDirFor names), a
 // report message under its window (report-hold.ts leftToTender; REPORT_MIN minutes,
 // RISA_REPORT_MIN overrides it here) is the tender's (agent-roles-tender): the listing and
 // its --json leave it out, marking nothing, and the plain listing ends with `<n> reports
@@ -157,17 +157,19 @@ import {
   takeOwn,
   waitForMessages,
 } from "../messaging/door.ts";
-import { callerSession } from "../sessions/caller-session.ts";
-import { coordinatorLiveIn } from "../sessions/coordinator-live.ts";
-import { waitCommand } from "../sessions/wait-words.ts";
-import { waitedSessionLive } from "../sessions/waited-session.ts";
+import {
+  callerSession,
+  coordinatorLiveIn,
+  sessionsDirFor,
+  waitCommand,
+  waitedSessionLive,
+} from "../sessions/door.ts";
 import { askHub, hereHub, unserved } from "../store/live-backend.ts";
 import { StoreError } from "../store/private-store-read.ts";
 import { cliTo, heldOf, isMainBacklog, namelessTest, readerOf, readerTest } from "./message-facts.ts";
 import { consoleTo, reply, sendResultHere, sentList, threadLines } from "./message-send.ts";
 import { pickupFacts, heldHere } from "./pickup-facts.ts";
 import { heldLine, heldRows, reportMinOf } from "../attention/door.ts";
-import { sessionsDirOf } from "../sessions/facts-paths.ts";
 
 const fail = (msg: string, code = 1): never => {
   console.error(`${toolCmd.prd}: ${msg}`);
@@ -253,7 +255,7 @@ async function messages(argv: string[], main: string) {
   }
   const unsures = noneUnsure();
   const again = waitCommand("messages --wait");
-  const sessions = sessionsDirOf(main, process.env);
+  const sessions = sessionsDirFor(main, process.env);
   if (opts.wait) endOnSignal({ session: name, again, log: join(sessions, `${name}.log`) }, unsures);
   // No watcher live (its dispatcher stopped): this reader picks up itself (RISA-2567).
   // A one-shot read's hub calls run in this process (RISA-4482); a wait's stay children, so a

@@ -6,7 +6,7 @@
 #   session.sh <name> --plain [--kind …] [--topic <t>] [--auto] [--managed] [--alone start|rotation] -- <command…>
 #
 # --plain: the args after -- are the whole command, run as given. The start claim, the record
-# (with plain true, which `end` reads: sessions.ts endTarget), the trace, the temp folder and
+# (with plain true, which `end` reads: record-target.ts endTarget), the trace, the temp folder and
 # the exec as the recorded pid are the same; it adds no flag, reads none of the command's
 # args (no model, conversation id or Remote Control name), asks no version, permission mode or
 # skeptic agents, and skips the host's claude-session (so the account and settings are left as

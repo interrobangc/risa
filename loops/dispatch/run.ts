@@ -6,7 +6,7 @@ import { basename, join } from "node:path";
 import { answersStep } from "../attention/door.ts";
 import { RUN_GROUP_GRACE_MS, boundedRun } from "../shared/bounded-run.ts";
 import { configPath, inboxStore, loadConfig } from "../config/config.ts";
-import { isHeadless } from "../sessions/headless.ts";
+import { isHeadless } from "../sessions/door.ts";
 import { HERE, RUN_TIMEOUT_MS } from "./base.ts";
 import type { pathsOf } from "./state.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";

@@ -1,5 +1,6 @@
 // `risa workspace add` and the fleet folder's CLAUDE.md (fleet-workspace slice 5): a temp
 // home, and fictional local git repos as the URLs, with and without Claude hooks.
+import { SESSION_STATE } from "../sessions/facts-paths.ts";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -66,6 +67,7 @@ function home(/** @type {object | undefined} */ machine) {
       err: (s) => lines.push(s),
       ask: o.ask === undefined ? null : o.ask,
       readers: { busy: () => null, dispatcher: () => null },
+      sessionState: SESSION_STATE,
     });
   const machineJson = () => JSON.parse(readFileSync(machineFile, "utf8"));
   const doc = () => readFileSync(join(root, "CLAUDE.md"), "utf8");

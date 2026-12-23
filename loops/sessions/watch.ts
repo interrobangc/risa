@@ -108,7 +108,7 @@
 // live it reads as before. A headless slice whose session is gone (record ended, or its
 // host gone) with no final hand-off of HEAD is one too, with no check record needed, with
 // or without commits (RISA-2752, RISA-2417): it no longer reads stopped with no action.
-// One whose record is marked rotating within the grace (sessions.ts rotatingNow, RISA-3511)
+// One whose record is marked rotating within the grace (liveness.ts rotatingNow, RISA-3511)
 // is ok, with no action but its hand-off: its fresh session is on its way.
 // One whose tip, with commits past its fork, is already in `prd/<topic>` (a fast-forward or
 // another merge took it, readTipMerged) has nothing to hand off: merged, action none, never
@@ -168,12 +168,12 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
-import { restartLine } from "./headless.ts";
+import { passProbe, readRecords, recordLive, restartLine, rotatingNow } from "./door.ts";
 import { asksIn, awaitingAsks, awaitsAnswer, getAsk, shorten } from "../attention/door.ts";
 import { span } from "../shared/span.ts";
 import { readData, usualTime } from "../cost/metrics.ts";
-import { readRecords, recordLive, rotatingNow, passProbe } from "./sessions.ts";
-import { readIdle, readProcesses, type IdleReading } from "./idle-command.ts";
+import { readIdle, readProcesses } from "./idle-command.ts";
+import type { IdleReading } from "./idle-command.ts";
 import { isShownTo, listMessages, mayHold, sessionMailbox } from "../messaging/door.ts";
 import { isFinal, readHandoff } from "./slice-handoff.ts";
 import { workerFacts } from "../commands/workers.ts";

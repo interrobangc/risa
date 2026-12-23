@@ -52,11 +52,10 @@ import { openQuestions } from "../dispatch/dispatch-pick.ts";
 import type { PickFacts } from "../dispatch/dispatch-pick.ts";
 import { idleOf } from "./finish.ts";
 import type { Heartbeat } from "./finish.ts";
-import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
+import { claimedItems, heartbeatDirOf, readHeartbeats, standingClose } from "../sessions/door.ts";
 import { parseRunLog } from "../cost/metrics.ts";
 import { noRotation } from "./run-log.ts";
-import type { SessionRecord } from "../sessions/sessions.ts";
-import { claimedItems, standingClose } from "../sessions/rotate.ts";
+import type { SessionRecord } from "../sessions/door.ts";
 import { holdsCode } from "./landed.ts";
 
 /** The window: idle this many minutes after a landing, a nudge; twice it, the rotate. */

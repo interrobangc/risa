@@ -10,7 +10,7 @@ import { processOf } from "../shared/processes.ts";
 import { writeRecord as writeJob } from "../test-support/job-record.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
-import { writeRecord } from "./sessions.ts";
+import { writeRecord } from "./record.ts";
 import { standingPrompt } from "./standing-prompt.ts";
 
 /** @type {string} */ let root;

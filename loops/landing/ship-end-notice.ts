@@ -17,8 +17,7 @@
 import { execFileSync } from "node:child_process";
 import { hostname } from "node:os";
 import { deliverLocal, ownMailbox } from "../messaging/door.ts";
-import { coordinatorLiveIn } from "../sessions/coordinator-live.ts";
-import { sessionsDirOf } from "../sessions/sessions.ts";
+import { coordinatorLiveIn, sessionsDirOf } from "../sessions/door.ts";
 import { shipRequestName } from "./tag-proposal.ts";
 
 /** The notice's message, as the writer takes it. */

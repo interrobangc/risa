@@ -131,7 +131,7 @@ import { toldOf } from "../messaging/door.ts";
 import type { JobRecord } from "../jobs/door.ts";
 import type { UrgentItem } from "./urgent-hotfix.ts";
 import type { WaveGo } from "./wave-min.ts";
-import { ROTATING_GRACE_MS } from "../sessions/sessions.ts";
+import { ROTATING_GRACE_MS } from "../sessions/door.ts";
 import { kindOfName, topicOfName } from "../roles/door.ts";
 import { usageWord } from "../usage/door.ts";
 

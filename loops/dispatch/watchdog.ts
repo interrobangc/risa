@@ -72,6 +72,7 @@
 // RISA_SESSIONS_DIR, RISA_USAGE_DIR, RISA_ASKS_DIR, RISA_ASK_REPORT_DAYS,
 // RISA_ASK_ARCHIVE_DAYS (the tidy's), RISA_STATE_TENDER (off: no state tender),
 // RISA_DISPATCH_STALE and RISA_DISPATCH_STOP_SECS (dispatch/dispatch-tick.ts).
+import { sessionsDirFor } from "../sessions/door.ts";
 import { toolCmd } from "../config/config.ts";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -82,7 +83,7 @@ import { probeAllowed, readDrain } from "./drain-core.ts";
 import type { Drain } from "./drain-core.ts";
 import { usageFolder } from "../usage/door.ts";
 import type { Notice } from "../usage/door.ts";
-import type { SessionRecord } from "../sessions/sessions.ts";
+import type { SessionRecord } from "../sessions/door.ts";
 import { liveMainRefusal } from "./base.ts";
 import { STALE_S, isStuck, minutesOf, staleLimitS, stopPid, tickAgeS } from "./dispatch-tick.ts";
 import { asksDirOf } from "../attention/door.ts";
@@ -489,7 +490,7 @@ export function pathsOf(main: string, env = process.env) {
     stayDown: join(loops, ".stay-down.json"),
     dispatchState: join(loops, ".dispatch.json"),
     intent: join(loops, ".dispatch-intent.json"),
-    sessions: env.RISA_SESSIONS_DIR || join(loops, ".sessions"),
+    sessions: sessionsDirFor(main, env),
     usage: env.RISA_USAGE_DIR || usageFolder(main),
     asks: asksDirOf(main, env),
   };
@@ -647,7 +648,7 @@ export async function collect(main: string, env: NodeJS.ProcessEnv = process.env
   const now = nowOf(env);
   const p = pathsOf(main, env);
   const { collectFacts } = await import("../commands/inventory-facts.ts");
-  const { readRecords, recordLive } = await import("../sessions/sessions.ts");
+  const { readRecords, recordLive } = await import("../sessions/door.ts");
   const inv = collectFacts({ main, env, now });
   const lock = inv.locks!.find((l) => l.kind === "dispatch");
   const ds = readObject(p.dispatchState);

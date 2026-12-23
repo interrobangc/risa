@@ -3,7 +3,8 @@
 // hand-over to the coordinator (hand-over.ts).
 import { realpathSync } from "node:fs";
 import { checkoutRoot } from "../config/config.ts";
-import { readRecords, recordLive, sessionsDirOf } from "./sessions.ts";
+import { readRecords, sessionsDirOf } from "./record.ts";
+import { recordLive } from "./liveness.ts";
 
 type Env = Record<string, string | undefined>;
 

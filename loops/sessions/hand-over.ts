@@ -34,13 +34,14 @@ const SEND = fileURLToPath(new URL("../commands/message-send.ts", import.meta.ur
 const liveModule = (): typeof import("./coordinator-live.ts") => require(LIVE);
 const callerModule = (): typeof import("./caller-session.ts") => require(CALLER);
 const sendModule = (): typeof import("../commands/message-send.ts") => require(SEND);
-const sessionsModule = (): typeof import("./sessions.ts") => require("./sessions.ts");
+const RECORD = fileURLToPath(new URL("./record.ts", import.meta.url));
+const recordModule = (): typeof import("./record.ts") => require(RECORD);
 
 /** The caller's session when it is a live coordinator's to act for, by the records in DIR; else null. */
 function askingSession(main: string, env: Env, dir: string): string | null {
   if (!liveModule().coordinatorLiveIn(dir)) return null;
   const name = callerModule().callerSession(main, env);
-  const record = name ? sessionsModule().readRecord(dir, name) : null;
+  const record = name ? recordModule().readRecord(dir, name) : null;
   return record?.kind === "backlog" && record.role !== "task" ? name : null;
 }
 
@@ -58,7 +59,7 @@ export function handOver({
   request: Request;
 }): number | null {
   if (env[NO_HAND_OVER]) return null;
-  const session = askingSession(main, env, env.RISA_SESSIONS_DIR || sessionsModule().sessionsDirOf(main));
+  const session = askingSession(main, env, env.RISA_SESSIONS_DIR || recordModule().sessionsDirOf(main));
   if (!session) return null;
   if (request.refusal) {
     console.error(`${toolCmd.prd}: ${request.refusal}`);

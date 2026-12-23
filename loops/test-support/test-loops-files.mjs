@@ -47,8 +47,8 @@ import { ROOT, reachable, underDir } from "./test-backlog-files.mjs";
 
 /**
  * The dispatcher's entry points: dispatch.mjs, commands/ask-front.ts, commands/job-lost.ts, dispatch/lander.ts and jobs/job.ts (which it spawns),
- * commands/signal.ts and report.ts (which a lost job and a stand-down start) and sessions/bye.ts (which its
- * fixtures run).
+ * commands/signal.ts and report.ts (which a lost job and a stand-down start), sessions/bye.ts (which its
+ * fixtures run) and sessions/open-session.ts (which a wake runs by its path, dispatch/resume.ts).
  */
 export const DISPATCH_ROOTS = [
   "loops/dispatch.mjs",
@@ -59,6 +59,7 @@ export const DISPATCH_ROOTS = [
   "loops/commands/report.ts",
   "loops/commands/signal.ts",
   "loops/sessions/bye.ts",
+  "loops/sessions/open-session.ts",
 ];
 
 /**

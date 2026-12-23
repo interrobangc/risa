@@ -52,23 +52,26 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { oursIn, sessionPids } from "../providers/door.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { sweepMain } from "../sessions/tabs.ts";
-import { ciOutstanding, ciQuarantine } from "../testing/door.ts";
-import { collectFacts, parentOf } from "./inventory-facts.ts";
-import { landedWithCode } from "../landing/finish.ts";
-import { landedTopics } from "../landing/landed.ts";
-import { type CwdsRead, cwdsOf, processTable, unreadName } from "../shared/processes.ts";
 import {
   isHeadless,
   liveState,
   passProbe,
   readPending,
   readRecord,
-  readRecordStrict,
   readRecords,
+  readRecordStrict,
+  recordChangedAt,
   recordLive,
+  sessionsDirFor,
+  sessionsDirOf,
+  sweepMain,
   writeRecord,
-} from "../sessions/sessions.ts";
+} from "../sessions/door.ts";
+import { ciOutstanding, ciQuarantine } from "../testing/door.ts";
+import { collectFacts, parentOf } from "./inventory-facts.ts";
+import { landedWithCode } from "../landing/finish.ts";
+import { landedTopics } from "../landing/landed.ts";
+import { type CwdsRead, cwdsOf, processTable, unreadName } from "../shared/processes.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import {
   LOOSE_FILE_DAYS,
@@ -81,7 +84,7 @@ import {
   reportText,
   tidy,
 } from "./tidy.ts";
-import type { SessionRecord } from "../sessions/sessions.ts";
+import type { SessionRecord } from "../sessions/door.ts";
 import type { Finding, TidyBranch, TidyLoose, TidyRelease, TidyReleases } from "./tidy.ts";
 import { factList, runHook } from "../config/hooks.ts";
 import { branchKinds, configIn, loadConfig, planningStore, toolCmd } from "../config/config.ts";
@@ -591,12 +594,7 @@ function sessionRecordDirs({
   const repos = machineRepos(env);
   if (!repos.length)
     return { skipped: "the machine config names no repos, so which sessions are live is unknown" };
-  const dirs = [
-    ...new Set([
-      env.RISA_SESSIONS_DIR || join(main, ".loops", ".sessions"),
-      ...repos.map((r) => join(r, ".loops", ".sessions")),
-    ]),
-  ];
+  const dirs = [...new Set([sessionsDirFor(main, env), ...repos.map(sessionsDirOf)])];
   for (const d of dirs)
     try {
       readdirSync(d);
@@ -796,10 +794,7 @@ function releaseKeep({
   }
 
   // Each live session's release, from its record.
-  const recordDirs = new Set([
-    env.RISA_SESSIONS_DIR || join(main, ".loops", ".sessions"),
-    ...repos.map((r) => join(r, ".loops", ".sessions")),
-  ]);
+  const recordDirs = new Set([sessionsDirFor(main, env), ...repos.map(sessionsDirOf)]);
   for (const d of recordDirs) {
     let records;
     try {
@@ -954,7 +949,7 @@ export function collectTidyFacts({
   const { worktrees, cwds } = worktreeFacts({ main, base, env, lsof, claudes: claudeCwds, outstanding });
   const byName = new Map(worktrees.map((w) => [w.name, w]));
 
-  const sessionsDir = env.RISA_SESSIONS_DIR || join(loops, ".sessions");
+  const sessionsDir = sessionsDirFor(main, env);
   const records = readRecords(sessionsDir);
   // Every record the list reads, this checkout's and each machine repo's, read in one pass:
   // one ps (passProbe) and one daemon read serve them all (RISA-4038).
@@ -962,7 +957,7 @@ export function collectTidyFacts({
     [sessionsDir, new Map(records.map((r) => [r.name, r.record]))],
   ]);
   for (const r of machineRepos(env)) {
-    const d = join(r, ".loops", ".sessions");
+    const d = sessionsDirOf(r);
     if (!pass.has(d))
       try {
         pass.set(d, new Map(readRecords(d).map((x) => [x.name, x.record])));
@@ -982,7 +977,7 @@ export function collectTidyFacts({
     const w = worktree ? byName.get(worktree) : undefined;
     const path = join(sessionsDir, `${name}.json`);
     const state = liveState(record, { now, probe }).state;
-    const mtime = mtimeOf(path);
+    const mtime = changedAt(sessionsDir, name);
     const startedMs = Date.parse(record.started ?? "");
     const changed = Math.max(mtime ?? NaN, Number.isNaN(startedMs) ? -Infinity : startedMs);
     return {
@@ -1184,6 +1179,16 @@ export function collectTidyFacts({
     ...(releases ? { releases } : {}),
   };
 }
+
+/** When NAME's record in DIR was last written (ms), or null. */
+const changedAt = (dir: string, name: string) => {
+  try {
+    return recordChangedAt(dir, name);
+  } catch {
+    // fallback: the record went since its read
+    return null;
+  }
+};
 
 /** PATH's own modification time (a symlink's, not its target's); null when unreadable. */
 const mtimeOf = (path: string) => {
@@ -1529,7 +1534,7 @@ export function act(
 }
 
 /**
- * Sets `ended` on a dead headless record's file (sessions.ts writeRecord), only while its pid is
+ * Sets `ended` on a dead headless record's file (record.ts writeRecord), only while its pid is
  * the finding's and a second liveState, made now, still finds it dead: a session the daemon
  * resumed since the read stays open, and one that took the name again keeps its record.
  */

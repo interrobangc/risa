@@ -17,7 +17,8 @@ import {
   wait,
 } from "../test-support/codex-session-fixture.ts";
 import { reportGoneCompanion } from "./companion-gone.ts";
-import { START_SLACK_MS, readRecord } from "./sessions.ts";
+import { START_SLACK_MS } from "./liveness.ts";
+import { readRecord } from "./record.ts";
 
 const CASE = { timeout: scaledWait(60_000) };
 const SECRET = "the orchestrator's private words";

@@ -3,18 +3,17 @@
 // the release it runs and the sessions live here.
 //
 //   node message-move.ts --main <main> [--dry-run]
-import { join } from "node:path";
 import { ConfigError, toolCmd } from "../config/config.ts";
 import { MachineConfigError } from "../config/machine.ts";
 import { moveLines, moveMail } from "../messaging/door.ts";
 import type { MoveFacts, SessionHere } from "../messaging/door.ts";
-import { liveState, passProbe, readRecords } from "../sessions/sessions.ts";
+import { liveState, passProbe, readRecords, sessionsDirOf } from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { releaseOf } from "../shared/this-release.ts";
 
 /** MAIN's recorded sessions that live here, or whose liveness can't be told, each with its pid and release. */
 export function sessionsHere(main: string): SessionHere[] {
-  const records = readRecords(join(main, ".loops", ".sessions"));
+  const records = readRecords(sessionsDirOf(main));
   const now = Date.now();
   const probe = passProbe(records, now);
   return records.flatMap(({ name, record }: { name: string; record: any }) => {

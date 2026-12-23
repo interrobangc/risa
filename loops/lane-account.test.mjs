@@ -12,7 +12,7 @@ import { unpinFolders } from "./commands/account-front.ts";
 import { clearLaneAccounts, laneAccountStep } from "./scheduling/account-choice.ts";
 import { handOffLine } from "./sessions/handoff-line.ts";
 import { hookDecision, swapNotice } from "./sessions/context.ts";
-import { recordedAccount } from "./sessions/sessions.ts";
+import { recordedAccount } from "./sessions/record.ts";
 import { accountChoice } from "./providers/door.ts";
 import { processOf } from "./shared/processes.ts";
 import { childEnv } from "./test-support/test-env.mjs";

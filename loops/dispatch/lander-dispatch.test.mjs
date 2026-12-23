@@ -37,7 +37,7 @@ import {
 } from "./dispatch-fixture.mjs";
 import { readWave } from "./lander-store.ts";
 import { commands as startCommands } from "./lander-start.ts";
-import { readRecord, writeRecord } from "../sessions/sessions.ts";
+import { readRecord, writeRecord } from "../sessions/record.ts";
 import { ROOT } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { freshHub } from "../test-support/test-hub.ts";

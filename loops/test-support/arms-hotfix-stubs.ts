@@ -70,9 +70,9 @@ if (cmd === "show") {
 }
 `;
 
-/** sessions.ts: the real module, but its records are STUB_SESSIONS's JSON, and a record's `live` and `pending` fields (a live session's pid, a start claim's) answer liveState and pendingPid. */
+/** sessions' door: the real one, but its records are STUB_SESSIONS's JSON, and a record's `live` and `pending` fields (a live session's pid, a start claim's) answer liveState and pendingPid. */
 const SESSIONS_STUB = `import * as fs from "node:fs";
-export * from "./sessions-real.ts";
+export * from "./door-real.ts";
 const file = process.env.STUB_SESSIONS;
 const all = () => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {});
 export const readRecordStrict = (_dir, name) => all()[name] ?? null;
@@ -85,9 +85,9 @@ export const liveState = (r) => (r?.live ? { state: "live", pid: Number(r.live),
 export const pendingPid = (_dir, name) => Number(all()[name]?.pending) || null;
 `;
 
-/** The stubs over TOOL: the real sessions module kept as sessions-real.ts, under the stub's re-export. */
+/** The stubs over TOOL: the real sessions door kept as door-real.ts, under the stub's re-export. */
 export function stubTool(tool: string): void {
-  renameSync(join(tool, "loops/sessions/sessions.ts"), join(tool, "loops/sessions/sessions-real.ts"));
+  renameSync(join(tool, "loops/sessions/door.ts"), join(tool, "loops/sessions/door-real.ts"));
   const stub = (rel: string, text: string) => {
     mkdirSync(dirname(join(tool, rel)), { recursive: true });
     writeFileSync(join(tool, rel), text, { mode: 0o755 });
@@ -95,6 +95,6 @@ export function stubTool(tool: string): void {
   stub("loops/commands/new.sh", NEW_SH);
   stub("loops/sessions/session.sh", SESSION_SH);
   stub("loops/prompt.sh", PROMPT_SH);
-  stub("loops/sessions/sessions.ts", SESSIONS_STUB);
+  stub("loops/sessions/door.ts", SESSIONS_STUB);
   stub("loops/commands/backlog-front.ts", BACKLOG_STUB);
 }

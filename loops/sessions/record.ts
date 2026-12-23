@@ -1,0 +1,236 @@
+// record.ts: a session's record, `.loops/.sessions/<name>.json`, one per session started through
+// session.sh; its fields, its folder, and every read and write of it. Another area sets its own fields
+// here too, by name (writeRecord). A record stays after its session exits and goes with its worktree
+// (dropRecord), so whether one runs is liveness.ts's to say.
+import { execFileSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { processOf } from "../shared/processes.ts";
+import { isSessionName } from "../shared/session-name.ts";
+
+export type SessionRecord = {
+  pid?: number;
+  kind?: string;
+  topic?: string;
+  started?: string;
+  command?: string;
+  model?: string;
+  remote?: string;
+  dir?: string;
+  auto?: boolean;
+  managed?: boolean;
+  /** A builder topic's session (builder-topic.ts): one session builds the whole topic. */
+  builder?: boolean;
+  rotating?: boolean;
+  rotatingAt?: string;
+  ended?: string;
+  exit?: number;
+  bye?: string;
+  removing?: string;
+  persona?: string;
+  role?: string;
+  session?: string;
+  release?: string;
+  by?: string;
+  lander?: string;
+  landerBack?: number;
+  bgId?: string;
+  /** The agent program it runs on, by its id; none: the default one. */
+  cli?: string;
+  plain?: boolean;
+  /** any other field a `set` wrote (key=value) */
+  [key: string]: unknown;
+};
+
+/** The records' folder of the checkout whose main worktree is MAIN. */
+export const sessionsDirOf = (main: string): string => join(main, ".loops", ".sessions");
+
+export const defaultDir = (): string => {
+  if (process.env.RISA_SESSIONS_DIR) return process.env.RISA_SESSIONS_DIR;
+  if (process.env.RISA_MAIN) return sessionsDirOf(process.env.RISA_MAIN);
+  const here = dirname(fileURLToPath(import.meta.url));
+  const first = execFileSync("git", ["-C", here, "worktree", "list", "--porcelain"], { encoding: "utf8" })
+    .split("\n")[0]
+    .replace(/^worktree /, "");
+  return sessionsDirOf(first);
+};
+
+const fileOf = (dir: string, name: string) => {
+  if (!isSessionName(name)) throw new Error(`not a session name: ${name}`);
+  return join(dir, `${name}.json`);
+};
+
+/**
+ * NAME's record, null only when its file is absent; a read or parse that fails throws, so a
+ * caller can tell a gone record from one it couldn't read (RISA-2788). readRecord reads both as null.
+ */
+export function readRecordStrict(dir: string, name: string): SessionRecord | null {
+  const f = fileOf(dir, name);
+  if (!existsSync(f)) return null;
+  return JSON.parse(readFileSync(f, "utf8"));
+}
+
+/** readRecordStrict with an unreadable record read as null; a bad NAME still throws. */
+export function readRecord(dir: string, name: string): SessionRecord | null {
+  fileOf(dir, name);
+  try {
+    return readRecordStrict(dir, name);
+  } catch (e) {
+    const err = e as NodeJS.ErrnoException | undefined;
+    if (err?.code !== "ENOENT") console.error(`sessions: reading ${name}'s record failed: ${err?.message}`);
+    return null;
+  }
+}
+
+/**
+ * The account NAME's record names (in RISA_SESSIONS_DIR, else MAIN's `.loops/.sessions`); null when
+ * it names none, or there is no such record (an unreadable one is said). What a start opens on is read from it.
+ */
+export function recordedAccount(
+  main: string | null | undefined,
+  name: string | null | undefined,
+  env: Record<string, string | undefined> = process.env,
+): string | null {
+  const dir = env.RISA_SESSIONS_DIR || (main ? sessionsDirOf(main) : null);
+  if (!dir || !isSessionName(name)) return null;
+  const account: unknown = readRecord(dir, name)?.account;
+  return typeof account === "string" ? account : null;
+}
+
+/** Which session RECORD names, the same one across a daemon restart (which changes its pid). */
+export const sessionIdOf = (record: Record<string, any> | null | undefined): string =>
+  String(record?.bgId ?? record?.sessionId ?? record?.pid ?? "");
+
+/** The fields that give a record to its session's claude PID, live now: its pid and start, no end. */
+export const takenBy = (pid: number, startedMs = processOf(pid)?.startedMs ?? Date.now()) => ({
+  pid,
+  started: new Date(startedMs).toISOString().replace(/\.\d{3}Z$/, "Z"),
+  ended: undefined,
+  exit: undefined,
+  bye: undefined,
+  removing: undefined,
+});
+
+/** Whether RECORD is a headless session's (session.sh --headless writes the string "true"). Pure. */
+export const isHeadless = (record: Record<string, any> | null | undefined): boolean =>
+  record?.headless === true || record?.headless === "true";
+
+/** When readRecords read each record it gave: the start of that record's pass. */
+export const passOf = new WeakMap<object, number>();
+
+/** Every record in DIR, by name: one pass, whose records share one read of their program's service. */
+export function readRecords(dir: string): { name: string; record: SessionRecord }[] {
+  if (!existsSync(dir)) return [];
+  const found: { name: string; record: SessionRecord }[] = readdirSync(dir)
+    .filter((f: string) => f.endsWith(".json"))
+    .sort()
+    .map((f: string) => ({ name: f.slice(0, -5), record: readRecord(dir, f.slice(0, -5)) }))
+    .filter((r: { name: string; record: SessionRecord | null }) => r.record !== null);
+  const at = Date.now();
+  for (const { record } of found) if (record && typeof record === "object") passOf.set(record, at);
+  return found;
+}
+
+/** The fields a set's key=value words give (pid, exit: numbers; auto, managed, builder, plain, rotating: booleans; key=: removed). */
+export function parseFields(words: string[]): Record<string, unknown> {
+  const fields: Record<string, unknown> = {};
+  for (const w of words) {
+    const i = w.indexOf("=");
+    if (i < 1) throw new Error(`set: key=value, not ${w}`);
+    const key = w.slice(0, i);
+    const value = w.slice(i + 1);
+    if (value === "") fields[key] = undefined;
+    else if (key === "pid" || key === "exit") fields[key] = Number(value);
+    else if (
+      key === "auto" ||
+      key === "managed" ||
+      key === "plain" ||
+      key === "rotating" ||
+      key === "builder"
+    )
+      fields[key] = value === "true" || value === "1";
+    else fields[key] = value;
+  }
+  return fields;
+}
+
+/** P's real path, through its nearest existing ancestor when P doesn't exist yet. */
+const realish = (p: string): string => {
+  const rest: string[] = [];
+  let cur = resolve(p);
+  while (!existsSync(cur)) {
+    const up = dirname(cur);
+    if (up === cur) break;
+    rest.unshift(basename(cur));
+    cur = up;
+  }
+  return join(realpathSync(cur), ...rest);
+};
+
+/**
+ * Why a write to DIR is refused, or null: under Vitest (ENV.VITEST), a
+ * `.loops/.sessions` that isn't inside the test run's temp dir is a real checkout's. That
+ * dir is RISA_TEST_TEMP (test-global-setup.mjs), which a session's claude keeps when
+ * session.sh moves its TMPDIR (RISA-2522), else the OS temp dir.
+ */
+export function liveDirRefusal(
+  dir: string,
+  env: NodeJS.ProcessEnv = process.env,
+  tmp: string = env.RISA_TEST_TEMP || tmpdir(),
+): string | null {
+  if (!env.VITEST) return null;
+  const real = realish(dir);
+  if (!real.endsWith(`${sep}.loops${sep}.sessions`)) return null;
+  const t = realish(tmp);
+  if (real.startsWith(t.endsWith(sep) ? t : t + sep)) return null;
+  return `sessions.ts: refusing to write session records into ${real} under Vitest: a test names a records' folder in a temp dir (B-871)`;
+}
+
+/**
+ * Merges FIELDS into NAME's record (undefined removes a key), written atomically.
+ * A write of `rotating` stamps or removes its `rotatingAt`, so a later write never renews the grace;
+ * one whose fields carry a `rotatingAt` too keeps that stamp (a live Codex reopen, headless.ts resume).
+ * With `ifPid`, only while the record's pid is that pid: otherwise nothing is
+ * written and it returns null (the record belongs to a newer session).
+ */
+export function writeRecord(
+  dir: string,
+  name: string,
+  fields: Record<string, unknown>,
+  { ifPid }: { ifPid?: number } = {},
+): Record<string, unknown> | null {
+  const refusal = liveDirRefusal(dir);
+  if (refusal) throw new Error(refusal);
+  mkdirSync(dir, { recursive: true });
+  const current = readRecord(dir, name);
+  if (ifPid !== undefined && current?.pid !== ifPid) return null;
+  const next: Record<string, unknown> = { ...(current ?? {}), ...fields };
+  if ("rotating" in fields)
+    next.rotatingAt = fields.rotating ? fields.rotatingAt || new Date().toISOString() : undefined;
+  for (const k of Object.keys(next)) if (next[k] === undefined) delete next[k];
+  const f = fileOf(dir, name);
+  const tmp = `${f}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`);
+  renameSync(tmp, f);
+  return next;
+}
+
+/** Drops NAME's record in DIR; none there is no fault. */
+export function dropRecord(dir: string, name: string): void {
+  rmSync(fileOf(dir, name), { force: true });
+}
+
+/** When NAME's record in DIR was last written (ms); throws when it can't be read (ENOENT: none). */
+export const recordChangedAt = (dir: string, name: string): number => statSync(fileOf(dir, name)).mtimeMs;
