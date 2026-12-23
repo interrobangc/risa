@@ -1,13 +1,13 @@
 // The account budgets (RISA-1170): how many lanes one account may run across all its
 // projects, one store file written from any configured checkout (`risa fleet budget`).
-// Pure: the command reads the store and runs these on the tip's copy in one store write,
-// as the ranks do (the backlog's).
+// setBudgetIn and dropBudgetIn make one store write each, the edit run on the tip's copy, as
+// the ranks' do (the backlog's); the rest is pure.
 //
 //   fleet-budget.json: { v: 1, seq, budgets: [{ id, account, lanes, why, source,
 //                        by: { machine, project, session }, at }] }
 //
 // One budget per account: a set replaces it and keeps its id (`b<n>`). `lanes` is a whole
-// number from 1 to MAX_LANES (the dispatcher's highest cap); `why` is never empty; `source`
+// number from 1 to MAX_ROW_LANES (the dispatcher's highest cap); `why` is never empty; `source`
 // is `user`, `opus` or `fable`, and a model source never replaces or drops a `user` budget.
 // A budget names an account some digest names (the digest's `account`, `default` without
 // one). With a budget, a project's `lanes` rank row reads as its share of the budget.
@@ -18,15 +18,11 @@
 // the larger of each one's running lanes and its share. It only lowers: it never raises a
 // cap, stops a running lane or changes a row. budgetsNow reads the store's
 // last fetched copy (no network); RISA_FLEET_BUDGET=off turns the budget off.
-import { DEFAULT_CAPS, worktreeKind } from "../dispatch/dispatch-pick.ts";
-import { FleetError, MAX_LANES, RECORDS_V, SOURCES } from "./fleet-records.ts";
+import { FleetError, RECORDS_V, SOURCES } from "../fleet/fleet-records.ts";
 import type { Ranks } from "../../backlog/door.ts";
 import type { By } from "../shared/written-by.ts";
-import type { Digest } from "./door.ts";
 import type { PickFacts } from "../dispatch/dispatch-pick.ts";
-
-/** The budgets file's store name. */
-export const BUDGET_FILE = "fleet-budget.json";
+import { BUDGET_FILE, DEFAULT_CAPS, MAX_ROW_LANES, worktreeKind } from "./caps.ts";
 
 export type Budget = {
   id: string;
@@ -79,7 +75,7 @@ export const accountsOf = (digests: Digests) =>
 /**
  * BUDGETS with ACCOUNT's budget set: a new one, or the account's replaced (its id kept).
  * Pure. Throws a FleetError with one line for each refusal: no account, an account no
- * digest names (ACCOUNTS), lanes outside 1 to MAX_LANES, an empty why, an unknown source,
+ * digest names (ACCOUNTS), lanes outside 1 to MAX_ROW_LANES, an empty why, an unknown source,
  * a model source over a `user` budget.
  */
 export function setBudget(
@@ -99,9 +95,9 @@ export function setBudget(
     throw new FleetError(
       `no digest names account ${account}${accounts.length ? ` (the digests name ${accounts.join(", ")})` : " (no digest is in the inbox store)"}`,
     );
-  if (!(Number.isInteger(lanes) && lanes >= 1 && lanes <= MAX_LANES))
+  if (!(Number.isInteger(lanes) && lanes >= 1 && lanes <= MAX_ROW_LANES))
     throw new FleetError(
-      `${account}: a budget's lanes is a whole number from 1 to ${MAX_LANES}, not ${lanes}`,
+      `${account}: a budget's lanes is a whole number from 1 to ${MAX_ROW_LANES}, not ${lanes}`,
     );
   const text = String(why ?? "").trim();
   if (!text) throw new FleetError(`${account}: a budget needs a why`);
@@ -145,6 +141,51 @@ export function dropBudget(
       `${old.id} (${account}) was set by the user: a ${source} drop can't remove it (the user changes or drops it)`,
     );
   return { budgets: { ...budgets, budgets: budgets.budgets.filter((b) => b !== old) }, dropped: old };
+}
+
+type WriteStore = {
+  write: (
+    file: string,
+    edit: (text: string | null) => string,
+    message: string,
+    opts?: { log?: (line: string) => void },
+  ) => unknown;
+};
+
+/** setBudget in one store write, its time the write's: the budget set, and the one it replaced. */
+export function setBudgetIn(
+  store: WriteStore,
+  row: Omit<Parameters<typeof setBudget>[1], "at">,
+  known: { accounts: string[] },
+): { budget: Budget; replaced: Budget | null } {
+  let got: ReturnType<typeof setBudget> | null = null;
+  store.write(
+    BUDGET_FILE,
+    (text) => {
+      got = setBudget(parseBudgets(text), { ...row, at: new Date().toISOString() }, known);
+      return renderBudgets(got.budgets);
+    },
+    `fleet: budget ${row.account} ${row.lanes} (${row.source}) from ${row.by.machine}`,
+    { log: () => {} },
+  );
+  const { budget, replaced } = got as unknown as ReturnType<typeof setBudget>;
+  return { budget, replaced };
+}
+
+/** dropBudget in one store write from BY's machine: the budget dropped. */
+export function dropBudgetIn(store: WriteStore, account: string, source: string, by: By): Budget {
+  let dropped: Budget | null = null;
+  store.write(
+    BUDGET_FILE,
+    (text) => {
+      const r = dropBudget(parseBudgets(text), account, source);
+      dropped = r.dropped;
+      return renderBudgets(r.budgets);
+    },
+    `fleet: drop budget ${account} from ${by.machine}`,
+    { log: () => {} },
+  );
+  return dropped as unknown as Budget;
 }
 
 /**

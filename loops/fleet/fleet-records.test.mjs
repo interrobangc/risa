@@ -11,13 +11,12 @@ import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
-import { MAX_CAP } from "../dispatch.mjs";
+import { MAX_ROW_LANES } from "../scheduling/caps.ts";
 import { RANKS_FILE as BRIEF_RANKS_FILE, LEDGER_FILE as BRIEF_LEDGER_FILE } from "./fleet-brief.ts";
 import { digestOf, digestText } from "./fleet-digest.ts";
 import {
   FleetError,
   LEDGER_FILE,
-  MAX_LANES,
   addPref,
   checkTarget,
   dropPref,
@@ -75,7 +74,6 @@ describe("the ledger and what a rank is checked against", () => {
       droppedAt: null,
     });
     expect([RANKS_FILE, LEDGER_FILE]).toEqual([BRIEF_RANKS_FILE, BRIEF_LEDGER_FILE]);
-    expect(MAX_LANES).toBe(MAX_CAP);
   });
 
   it("refuses another version and a file that isn't JSON, naming the file", () => {
@@ -86,10 +84,10 @@ describe("the ledger and what a rank is checked against", () => {
 
   it("refuses each case with one line", () => {
     const row = { project: "bakery", why: "a reason", source: "opus" };
-    expect(refused(() => checkLanes({ ...row, lanes: MAX_LANES + 1 }))).toMatch(
+    expect(refused(() => checkLanes({ ...row, lanes: MAX_ROW_LANES + 1 }))).toMatch(
       /lanes is a whole number from 0 to 19/,
     );
-    expect(() => checkLanes({ ...row, lanes: MAX_LANES })).not.toThrow();
+    expect(() => checkLanes({ ...row, lanes: MAX_ROW_LANES })).not.toThrow();
     expect(refused(() => checkCites(oneLedger, { ...row, cites: ["p7"] }))).toBe(
       "bakery: cites p7, and the ledger has no such entry (it has p1)",
     );

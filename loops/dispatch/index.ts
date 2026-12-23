@@ -47,7 +47,7 @@ export {
   updateState,
 } from "./state.ts";
 export { RUN_OUTPUT_CAP } from "../shared/bounded-run.ts";
-export { configStamp, loadHome, optionalImport, refreshHome, run } from "./run.ts";
+export { configStamp, loadHome, refreshHome, run } from "./run.ts";
 export {
   doneTopicsFor,
   gather,

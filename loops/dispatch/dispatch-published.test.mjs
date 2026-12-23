@@ -10,7 +10,7 @@ import { parse, render } from "../test-support/backlog-text.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { publishedPlan } from "../dispatch.mjs";
-import { publishedIn } from "../fleet/fleet-queue.ts";
+import { publishedIn } from "../scheduling/offers.ts";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 
 const IDENTITY = {

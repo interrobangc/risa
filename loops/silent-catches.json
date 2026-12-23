@@ -58,7 +58,6 @@
   "loops/dispatch/wave-min.ts": 4,
   "loops/docs-budget.ts": 2,
   "loops/fleet/fleet-digest.ts": 1,
-  "loops/fleet/fleet-queue.ts": 3,
   "loops/fleet/fleet.ts": 1,
   "loops/fleet/home.ts": 1,
   "loops/fleet/peers.ts": 1,
