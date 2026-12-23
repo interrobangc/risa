@@ -6,7 +6,7 @@
 // `risa install` runs outside any project. None of them imports config-or-exit.ts, which exits as it
 // loads: a broken config is the fronts' to tell. Nor does one import the store's hub-ops.ts, which
 // imports this door. What only some callers need loads on a call: the peers, the readiness check,
-// the state view, the installs, the pin, the upgrade, the
+// the state view, the state tender, the installs, the pin, the upgrade, the
 // autostart job and the workspace move.
 import { createRequire } from "node:module";
 export { HOMES_FILE, INBOX_HOME, homeOf, homeTick, homesOf } from "./home.ts";
@@ -37,8 +37,9 @@ export {
   targetOf,
 } from "./fleet-digest.ts";
 export type { Digest, DigestState } from "./fleet-digest.ts";
-export { factOps } from "./state-facts.ts";
+export { TTL_SEC, factOps } from "./state-facts.ts";
 export type { Peer } from "./peers.ts";
+export type { Scanners } from "./tender-facts.ts";
 export { INTERVAL_SECS, PROCESS_TYPE, execWord, risaBin, unitText, unitWord, xml } from "./unit-words.ts";
 export type { Kind } from "./autostart.ts";
 
@@ -60,6 +61,21 @@ export const readyCli = onCall(ready, "readyCli");
 const view = (): typeof import("./state-view.ts") => require("./state-view.ts");
 export const stateView = onCall(view, "stateView");
 export const renderState = onCall(view, "renderState");
+
+const tenders = (): typeof import("./state-tender.ts") => require("./state-tender.ts");
+export const runTender = onCall(tenders, "run");
+
+const tenderScan = (): typeof import("./tender-facts.ts") => require("./tender-facts.ts");
+export const tenderFacts = onCall(tenderScan, "tenderFacts");
+
+const tenderText = (): typeof import("./tender-text.ts") => require("./tender-text.ts");
+export const tenderFault = onCall(tenderText, "message");
+
+const starts = (): typeof import("./state-tender-start.ts") => require("./state-tender-start.ts");
+export const ensureTender = onCall(starts, "ensureTender");
+
+const wakes = (): typeof import("./tender-wake.ts") => require("./tender-wake.ts");
+export const wakeTender = onCall(wakes, "wakeTender");
 
 const installs = (): typeof import("./install.ts") => require("./install.ts");
 export const autostartScript = onCall(installs, "autostartScript");

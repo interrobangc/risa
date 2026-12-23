@@ -24,7 +24,9 @@ import {
 } from "../store/hub-rotate.ts";
 import { hubUrlOf, loadMachineConfig } from "../config/machine.ts";
 import { listFacts } from "./state-facts.ts";
-import { LOG_FILE, releaseOf, run } from "./state-tender.ts";
+import { releaseOf } from "../shared/this-release.ts";
+import { LOG_FILE, run } from "./state-tender.ts";
+import { stubScanners } from "../test-support/stub-scanners.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const T0 = Date.parse("2026-12-01T09:00:00.000Z");
@@ -42,6 +44,9 @@ const PASSWORDS = [FIRST_PASS, SECOND_PASS, THIRD_PASS];
 const FACTS = [
   { kind: "tender", key: "tender", fact: { release: "0.9.0", pid: 4101, startedAt: null, scanSec: 5 } },
 ];
+
+/** Stub scanners, the hub's operations the real ones. */
+const HUB_CALLS = stubScanners({ call: (conn, op, args) => OPS[op](conn, args) });
 
 /** @type {any} */
 let db;
@@ -124,14 +129,12 @@ function hub(accept = [URL1]) {
 async function tend(env, h, rounds, between = []) {
   let clock = T0;
   let i = 0;
-  await run({
+  await run(HUB_CALLS, {
     env,
     connect: h.connect,
     now: () => clock,
     collect: () => FACTS,
     rounds,
-    hubHost: async () => false,
-    start: () => 0,
     sleep: async (ms) => {
       clock += ms;
       await between[i++]?.();

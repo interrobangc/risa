@@ -1,29 +1,28 @@
 // Starting the state tender (state-tender): the watchdog's run makes sure this machine has
-// one tender (loops/fleet/state-tender.ts), from the newest release a configured project runs.
+// one tender, from the newest release a configured project runs.
 //
-// - ensureTender({ main, env, holder, spawn, kill, release, now, sleep }): what it did, as
+// - ensureTender({ main, entry, env, holder, spawn, kill, release, now, sleep }): what it did, as
 //   { did, pid?, message? }: `off` (RISA_STATE_TENDER=off), `no-hub` (no hub URL, as hubEnv
 //   resolves it), `not-configured` (MAIN is not a repo's main checkout in the machine config,
 //   compared as resolved paths; no machine config too), `running` (the lock's live holder is
 //   on this release or a newer one, by versionBelow), `replaced` (a live holder on an older
 //   release: SIGTERM, wait up to STOP_WAIT_MS for the lock to go, then start) or `started`.
-//   The start is `node <this release>/loops/fleet/state-tender.ts run`, detached, its output
+//   The start is `node ENTRY run` (the tender's front, which the caller names), detached, its output
 //   appended to `~/.risa/state-tender.log`, unref'd. It never throws: an error is `failed`
 //   with its message.
 import { spawn as spawnChild } from "node:child_process";
 import { closeSync, mkdirSync, openSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { versionBelow } from "../store/hub-db.ts";
 import { hubEnv } from "../store/live-backend.ts";
 import { HUB_VAR, MACHINE_DIR, loadMachineConfig, repoEntry } from "../config/machine.ts";
-import { LOCK_FILE, LOG_FILE, lockHolder, releaseOf } from "./state-tender.ts";
+import { lockHolder } from "../shared/pid-lock.ts";
+import { releaseOf } from "../shared/this-release.ts";
+import { LOCK_FILE, LOG_FILE } from "./state-tender.ts";
 
 /** How long an older tender gets to remove its lock after SIGTERM. */
 export const STOP_WAIT_MS = 5000;
-/** The tender's entry in this release. */
-export const TENDER_ENTRY = fileURLToPath(new URL("./state-tender.ts", import.meta.url));
 
 export type Ensured = {
   did: "off" | "no-hub" | "not-configured" | "running" | "replaced" | "started" | "failed";
@@ -33,6 +32,8 @@ export type Ensured = {
 
 type EnsureOpts = {
   main: string;
+  /** The file of the tender's front, run as `node ENTRY run`: outside fleet, so its caller names it. */
+  entry: string;
   env?: Record<string, string | undefined>;
   /** The lock's live holder (lockHolder of `~/.risa/state-tender.lock`). */
   holder?: () => { pid: number; release: string | null } | null;
@@ -46,6 +47,7 @@ type EnsureOpts = {
 /** Make sure this machine's tender runs. Never throws. */
 export async function ensureTender({
   main,
+  entry,
   env = process.env,
   holder,
   spawn = spawnChild,
@@ -77,7 +79,7 @@ export async function ensureTender({
     mkdirSync(dir, { recursive: true });
     const out = openSync(join(dir, LOG_FILE), "a");
     try {
-      const child = spawn(process.execPath, [TENDER_ENTRY, "run"], {
+      const child = spawn(process.execPath, [entry, "run"], {
         detached: true,
         stdio: ["ignore", out, out],
         env: env as NodeJS.ProcessEnv,

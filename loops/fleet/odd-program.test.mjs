@@ -7,7 +7,7 @@ import { sessionSize } from "../sessions/context.ts";
 import { isHosted, liveState } from "../sessions/sessions.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { presenceFacts } from "./presence-facts.ts";
-import { tailFacts } from "./state-tender.ts";
+import { tailFacts } from "./tender-tails.ts";
 import { publishTurns } from "../messaging/door.ts";
 
 const CAUSE = /no agent program "quill"/;

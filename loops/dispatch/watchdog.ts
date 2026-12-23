@@ -60,7 +60,7 @@
 // one line and tells nothing that tick. After deciding, it runs the hub outage check
 // (store/hub-outage.ts check, RISA-1460): a raise or a clear is one line, an error one line.
 // Before deciding, unless --dry-run, it makes sure of the state tender
-// (fleet/state-tender-start.ts ensureTender) and prints a line when it starts,
+// (fleet's ensureTender) and prints a line when it starts,
 // replaces or fails to start one. Then it brings the machine's copy of the project's pause in
 // line with the hub's (syncHubPause), so `decide` reads a resume or a pause given on another
 // machine; a failure is one line, and the copy stands.
@@ -717,8 +717,9 @@ async function main() {
   const p = pathsOf(mainDir, env);
   if (!dry) {
     // The state tender, whatever this run decides; its failure never fails the watchdog.
-    const { ensureTender } = await import("../fleet/state-tender-start.ts");
-    const t = await ensureTender({ main: mainDir, env });
+    const { ensureTender } = await import("../fleet/door.ts");
+    const entry = fileURLToPath(new URL("../commands/state-tender.ts", import.meta.url));
+    const t = await ensureTender({ main: mainDir, entry, env });
     if (t.did === "started" || t.did === "replaced")
       console.log(`${stamp(nowOf(env))} state tender ${t.did} (pid ${t.pid ?? "?"})`);
     else if (t.did === "failed") console.log(`${stamp(nowOf(env))} state tender failed: ${t.message}`);

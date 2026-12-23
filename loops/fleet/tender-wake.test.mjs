@@ -7,7 +7,9 @@ import { expect, it, onTestFinished, vi } from "vitest";
 import { hookTurn } from "../sessions/context.ts";
 import { connect } from "../store/hub-db.ts";
 import { createReader } from "../../types/hub-read.mjs";
-import { run, tenderFacts } from "./state-tender.ts";
+import { run } from "./state-tender.ts";
+import { tenderFacts } from "./tender-facts.ts";
+import { stubScanners } from "../test-support/stub-scanners.ts";
 import { wakeFile, wakeSleep, wakeTender } from "./tender-wake.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
@@ -109,17 +111,15 @@ it("a woken tender has a session's new turn readable through session_tails in un
 
   const tenderEnv = { ...env, RISA_HUB_URL: url, RISA_MACHINE_CONFIG: "", RISA_MACHINE_NAME: "galley" };
   const cache = new Map();
-  const tender = run({
+  const tender = run(stubScanners(), {
     env: tenderEnv,
     connect: async () => ({ ...db, end: async () => {} }),
     collect: () =>
-      tenderFacts({
+      tenderFacts(stubScanners({ activity: () => [{ name: "backlog", transcript }] }), {
         env: tenderEnv,
         machine: { path: join(env.HOME, "machine.json"), repos: [{ path: repo }] },
         cache,
-        sessions: () => [],
         accounts: () => [],
-        activity: () => [{ name: "backlog", transcript }],
         log: () => {},
       }),
     rounds: 2,

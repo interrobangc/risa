@@ -145,6 +145,19 @@ describe("fleet's page", () => {
     expect(importing("loops/asks/x.ts", "asks", seal.door, "fleet")).toEqual([]);
   });
 
+  it("lets nothing in or out past the door: no module still leaving, entering or temporary", () => {
+    expect([seal.leaving, seal.entering, seal.temporary]).toEqual([{}, {}, {}]);
+    const past = code.flatMap((f) =>
+      contextOf(map, f) === "fleet" || contextOf(map, f) === "test-support"
+        ? []
+        : [...textOf(f).matchAll(/(?:from|import\()\s*"(\.[^"]+)"/g)]
+            .map(([, spec]) => relative(ROOT, resolve(ROOT, dirname(f), spec)))
+            .filter((to) => modules.includes(to) && to !== seal.door)
+            .map((to) => `${f} -> ${to}`),
+    );
+    expect(past).toEqual([]);
+  });
+
   it("finds another area's module and a claim's reader, and not the plain words", () => {
     expect(neverWords('import { recordLive } from "../sessions/sessions.ts"')).toEqual([
       "sessions/sessions.ts",

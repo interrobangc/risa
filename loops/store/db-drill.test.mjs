@@ -14,7 +14,8 @@ import { OPS } from "./hub-ops.ts";
 import { markerText } from "./live-backend.ts";
 import { outboxDir, put } from "../messaging/outbox.ts";
 import { findPgTools, pgEnv, urlParts } from "./pg-tools.ts";
-import { tenderFacts } from "../fleet/state-tender.ts";
+import { tenderFacts } from "../fleet/door.ts";
+import { stubScanners } from "../test-support/stub-scanners.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
@@ -125,7 +126,7 @@ async function go(over = {}) {
     checkouts: [bakery()],
     worktrees: () => [{ name: "pastry", branch: "prd/pastry", dir: "/fictional/bakery/.loops/pastry" }],
     rows: () => [{ topic: "pastry", state: "running" }],
-    facts: () => tenderFacts({ env, machine: null, sessions: () => [], accounts: () => [] }),
+    facts: () => tenderFacts(stubScanners(), { env, machine: null, accounts: () => [] }),
     ...over,
   });
   return { code, lines, text: lines.join("\n"), made, dropped, env };
@@ -212,6 +213,16 @@ describe("messages and facts", () => {
         .filter((n) => n.endsWith(".json"))
         .sort(),
     ).toEqual(["m-galley-1.json", "m-galley-2.json"]);
+  });
+
+  it("takes this machine's facts from the state tender's front, run as a command", async () => {
+    const r = await go({ facts: undefined });
+    expect(r.text).toContain(`facts: ok (${MACHINE}'s tender fact listed)`);
+    const failing = await go({
+      facts: undefined,
+      run: () => ({ status: 1, out: "", err: "config of bakery failed to load\nno front here\n" }),
+    });
+    expect(failing.text).toContain("facts: failed: this machine's facts: no front here");
   });
 
   it("this machine's tender fact is in the scratch database", async () => {
@@ -602,7 +613,7 @@ describe.skipIf(!SERVER || !PG)("the drill on a real Postgres", () => {
           checkouts: [bakery()],
           worktrees: () => [{ name: "pastry", branch: "prd/pastry", dir: "/fictional/bakery/.loops/pastry" }],
           rows: () => [{ topic: "pastry", state: "running" }],
-          facts: () => tenderFacts({ env, machine: null, sessions: () => [], accounts: () => [] }),
+          facts: () => tenderFacts(stubScanners(), { env, machine: null, accounts: () => [] }),
         });
         expect(lines.join("\n")).toMatch(
           /dump: ok \(risa_hub_test_\w+-\d{8}-\d{6}\.dump restored, schema \d+\)/,
