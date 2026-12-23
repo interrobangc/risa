@@ -1,16 +1,9 @@
 // Git for a slice's start, rerun and model: an answer, or a Failure whose message is one line (RISA-5043).
 import { spawnSync } from "node:child_process";
+import { lastLine } from "../shared/last-line.ts";
 
 /** What a slice's command can't do; its message is the line it prints. */
 export class Failure extends Error {}
-
-/** The last line of OUT that says something. */
-export const lastLine = (out: string) =>
-  out
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean)
-    .at(-1) ?? "";
 
 /** The main checkout: RISA_MAIN, else the repo's first worktree from CWD; LOST words git giving none, by its exit. */
 export function mainCheckout(

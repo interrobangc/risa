@@ -2,6 +2,7 @@
 // it runs on, and gets back whether it started, another holds the name, or why it failed. The start is
 // session.sh's, which claims the name, launches and writes the record; the stop headless.ts's. The words
 // of a start are its program's adapter's (startWords).
+import { lastLine } from "../shared/last-line.ts";
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -47,14 +48,7 @@ export type HeadlessLaunch = {
 export type HeadlessStart = { held: string } | { failed: string } | null;
 
 /** The last line of OUT that says something, without the lead of the program that said it. */
-const lastLine = (out: string) =>
-  (
-    out
-      .split("\n")
-      .map((l) => l.trim())
-      .filter(Boolean)
-      .at(-1) ?? ""
-  ).replace(/^(?:headless|session\.sh):\s*/, "");
+const saidLast = (out: string) => lastLine(out).replace(/^(?:headless|session\.sh):\s*/, "");
 
 /** The folder of the program's a session beside the one recorded as BESIDE opens in: that record's, else ENV's as it is named. */
 function folderBeside(beside: Record<string, unknown> | null, env: NodeJS.ProcessEnv): string | undefined {
@@ -124,9 +118,9 @@ export function startHeadless(launch: HeadlessLaunch): HeadlessStart {
     stdio: ["ignore", "pipe", "pipe"],
   });
   if (r.status === 0) return null;
-  if (r.status === 3) return { held: lastLine(r.stderr) };
+  if (r.status === 3) return { held: saidLast(r.stderr) };
   if (stamp.made) dropRecord(sessions, name);
-  return { failed: lastLine(`${r.stdout}\n${r.stderr}`) || `session.sh exited ${r.status}` };
+  return { failed: saidLast(`${r.stdout}\n${r.stderr}`) || `session.sh exited ${r.status}` };
 }
 
 /** Stops the headless session NAME of SESSIONS, if it is one. Returns why it runs on, or null. */
@@ -140,5 +134,5 @@ export function stopHeadless(name: string, sessions: string): string | null {
   if (r.status === 0) return null;
   const record = readRecord(sessions, name);
   if (!isHeadless(record) || !recordLive(record)) return null;
-  return lastLine(r.stderr) || `headless stop exited ${r.status}`;
+  return saidLast(r.stderr) || `headless stop exited ${r.status}`;
 }

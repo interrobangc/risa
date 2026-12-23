@@ -61,6 +61,8 @@ printf '%s\\x1f' "$@" >> "$STUB_STATE/open.calls"; echo >> "$STUB_STATE/open.cal
 if [[ -n \${STUB_OPEN_FAIL:-} && " $* " == *" $STUB_OPEN_FAIL "* ]]; then echo "no tab" >&2; exit \${STUB_OPEN_EXIT:-1}; fi
 echo "Reopened in the background."
 `;
+// prompt.sh: no prompt, so a recorded launch is one line.
+const PROMPT_SH = "#!/usr/bin/env bash\n";
 // session.sh: records its arguments. A background launch (--headless: a start, or a wake's
 // --headless --resume, resume.ts wake) starts unless STUB_SESSION_FAIL, failing as headless.ts
 // does; any other call fails at once, silent.
@@ -321,6 +323,7 @@ export function useDispatchRepo() {
     // The wrapper the launch lines name (releaseScript finds it under sessions/): SESSION_SH;
     // a test that starts a session through it copies the real one over.
     writeFileSync(scripts("sessions/session.sh"), SESSION_SH);
+    writeFileSync(scripts("prompt.sh"), PROMPT_SH);
     writeFileSync(scripts("commands/rm.sh"), RM_SH);
     writeFileSync(scripts("commands/tidy-cli.ts"), TIDY);
     writeFileSync(scripts("commands/cli.ts"), CLI_TS);

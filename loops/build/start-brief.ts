@@ -15,7 +15,8 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { redoBriefPath } from "./redo-log.ts";
-import { Failure, lastLine } from "./slice-git.ts";
+import { Failure } from "./slice-git.ts";
+import { lastLine } from "../shared/last-line.ts";
 
 const BRIEF_HOME = fileURLToPath(new URL("../store/brief-home.ts", import.meta.url));
 
