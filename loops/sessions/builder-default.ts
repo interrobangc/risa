@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { isMain } from "../shared/is-main.mjs";
 import { loadConfig } from "../config/config.ts";
 import { loadMachineConfig } from "../config/machine.ts";
-import { holdsCode } from "../landing/landed.ts";
+import { holdsCode } from "../landing/landed-slices.ts";
 import { builderDefault, markBuilder } from "../planning/door.ts";
 
 /** PATH's text, empty when there is no such file. */

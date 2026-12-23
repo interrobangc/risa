@@ -15,11 +15,11 @@
 //     slice waiting on a release of the home's earlier waves can't start before they
 //     land), with a note naming it and its waiting slices: every slice of it has a
 //     _Status_ row that reads not started (NOT_STARTED) and no slice branch there, and
-//     a slice of the home's own still has to land after this landing (landed.ts's
+//     a slice of the home's own still has to land after this landing (landed-slices.ts's
 //     slicesAfter). Any other state, a missing row
 //     or no table is refused, and so is the home's last landing.
 //   - sideGate({ sideMain, branch, releasesDir }): a side's branch, one with a
-//     marker. The home's trunk holds the topic's last landing (landed.ts's
+//     marker. The home's trunk holds the topic's last landing (trunk-facts.ts's
 //     lastLanding on the home's prd/ branch); the side's `risaVersion` at the
 //     branch's tip (its config file there: `.risa/config.json`, else
 //     `risa.json`) names a release whose tag `v<x>` in the home repo contains
@@ -29,7 +29,7 @@
 //     `risa install <x>`.
 //   homeGate returns { refusal, notes }, sideGate its refusal: the refusal line, or
 //   null (passes). A branch with no sides and no marker passes both untouched. Both
-//   only read: the cross module and landed.ts are read, never changed.
+//   only read: the cross module and the landed facts are read, never changed.
 //
 //   node landing/cross-gate.ts check --branch <b> [--main <main checkout>]
 //       the gates for the repo whose config this process loads (RISA_CONFIG, as
@@ -44,7 +44,8 @@ import { gitMissingPath, isMain } from "../shared/is-main.mjs";
 import { ConfigError, branchKinds, loadConfig } from "../config/config.ts";
 import { configFor } from "../config/machine.ts";
 import { CrossError, markerFor, projectNamed, sideNames, sideRepos, sliceRepos } from "./cross.ts";
-import { lastLanding, slicesAfter } from "./landed.ts";
+import { slicesAfter } from "./landed-slices.ts";
+import { lastLanding } from "./trunk-facts.ts";
 import { planText as planOf, statusRows } from "../planning/door.ts";
 
 /** git in REPO: its trimmed output, or null when it fails (said on stderr, past exit 1 and a missing path). */

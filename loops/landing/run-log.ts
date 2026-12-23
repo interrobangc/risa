@@ -157,6 +157,23 @@ export function readRunLog(file: string): Record<string, any>[] {
   });
 }
 
+/** What a landing's last attempt came to: landed or not, and of a refusal its step, cause and why. */
+export type Attempt = { landed: boolean; step: string | null; cause: string | null; why: string | null };
+
+/**
+ * BRANCH's newest attempt in EVENTS (oldest first), or null: none, or its newest ended before SINCE
+ * (an ISO time; null: any).
+ */
+export function lastAttempt(
+  events: Record<string, any>[],
+  branch: string,
+  since: string | null = null,
+): Attempt | null {
+  const e = events.findLast((x) => x?.kind === "land-end" && x.branch === branch);
+  if (!e || (since && String(e.time ?? "") < since)) return null;
+  return { landed: e.landed === true, step: e.step || null, cause: e.cause ?? null, why: e.why ?? null };
+}
+
 /**
  * In the run log FILE, each `session-claude` event's transcript renamed by MOVED (a checkout that
  * moved: loops/fleet/workspace-steps.ts, handed this by workspace.ts); 1 when it changed, else 0.

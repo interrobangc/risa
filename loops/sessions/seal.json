@@ -186,7 +186,7 @@
     "loops/dispatch/urgent-hotfix.ts": "Part 5",
     "loops/dispatch/wave-min.ts": "Part 5",
     "loops/landing/journal-store.ts": "Part 4",
-    "loops/landing/landed.ts": "Part 5",
+    "loops/landing/landed-slices.ts": "Part 5",
     "loops/planning/door.ts": "Part 5",
     "loops/queueing/door.ts": "Part 5",
     "loops/sessions/slice-handoff.ts": "build's round",

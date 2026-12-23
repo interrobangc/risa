@@ -8,7 +8,7 @@ The page rewrite-review accepted on 2026-12-23 under the user's delegation (the 
 
 The only thing other code may use; `seal.json` lists its names.
 
-- **The run log:** append an event (`appendEvent`), read them (`readRunLog`), where it is (`runLogPath`), a branch's topic (`topicOfBranch`). One log: another area's event keeps its own kind and fields.
+- **The run log:** append an event (`appendEvent`), read them (`readRunLog`), where it is (`runLogPath`), a branch's topic (`topicOfBranch`), its last attempt: landed or not, the step, the cause, the why (`lastAttempt`). One log: another area's event keeps its own kind and fields.
 - **The journal** of a landing's steps: `journalOf`, which throws `JournalDown` when the hub can't say; the live landings' processes (`landingPids`), its folder (`landingDirOf`), another project's (`foreignLanding`).
 - **Landed facts:** the topics that landed (`landedTopics`), those with code past it (`landedWithCode`), whether a branch holds code (`holdsCode`), its last landing (`lastLanding`), all of them (`landingsOf`), what it carries past the last (`tailOf`); the slices left (`planLeft`); a topic's items (`itemsOf`), those left (`itemsLeft`, `workItemsLeft`), by state (`blockedOf`, `inProgressOf`, `triagedOf`, `parkedPhrase`); the flags that mark it done (`doneFlags`).
 - **Releases:** the records (`listReleases`), the one that carries an item (`releaseCarrying`), whether one is safe (`isSafe`).

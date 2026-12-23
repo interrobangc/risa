@@ -8,7 +8,7 @@
 // cross-repo names, the gates and the CI ports. A module loaded on a call is a second copy under vitest,
 // so what throws a class or stores loads with the door (the landed facts share a tick's reads).
 import { createRequire } from "node:module";
-export { appendEvent, noRotation, readRunLog, runLogPath, topicOfBranch } from "./run-log.ts";
+export { appendEvent, lastAttempt, noRotation, readRunLog, runLogPath, topicOfBranch } from "./run-log.ts";
 export {
   JournalDown,
   foreignLanding,
@@ -21,26 +21,21 @@ export { isSafe, listReleases, releaseCarrying, type Release } from "./releases.
 export { writeAnswer, type CheckAnswer } from "./check-answer.ts";
 export { QueueDown, QueueRefused, commit, defaultCall, enter, leave, place, queueLive } from "./land-line.ts";
 export { running, startHold, stopHold, turn } from "./line-hold.ts";
+export { doneFlags } from "./landed.ts";
 export {
   blockedOf,
-  doneFlags,
-  forgetLocalBranches,
-  holdsCode,
   inProgressOf,
   itemsLeft,
   itemsOf,
   landedTopics,
-  landedWithCode,
-  landingsOf,
-  lastLanding,
   parkedPhrase,
-  planLeft,
-  tailOf,
   triagedOf,
   workItemsLeft,
   type Item,
   type RegistryRow,
-} from "./landed.ts";
+} from "./landed-items.ts";
+export { holdsCode, landedWithCode, planLeft, tailOf } from "./landed-slices.ts";
+export { forgetLocalBranches, landingsOf, lastLanding } from "./trunk-facts.ts";
 
 const require = createRequire(import.meta.url);
 /** The function NAME of a module loaded by LOAD on the first call. */
