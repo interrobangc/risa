@@ -3,7 +3,9 @@
 // PAGE.md.
 //
 // It and what it imports load with require() too, so with no top-level await, and quickly: the front
-// door loads it before every gated command. It never reaches the store's hub-ops.ts.
+// door loads it before every gated command. It never reaches the store's hub-ops.ts. Reports and signals
+// load on a call: they bring backlog's and messaging's doors, which few callers need.
+import { createRequire } from "node:module";
 export {
   countdown,
   clock,
@@ -114,6 +116,29 @@ export {
   undoneMinOf,
 } from "./report-hold.ts";
 export { asksOps } from "./hub-asks.ts";
+export { ReportError } from "./report-error.ts";
+export type { ReportPorts } from "./report.ts";
+export type { FilePorts } from "./report-file.ts";
 export { gateText, statusText } from "./notice-gate.ts";
 export { MAX_TEXT, createNotice, listNotices, noticesDirOf, oneLine, withdrawNotice } from "./notices.ts";
 export type { Notice } from "./notices.ts";
+
+const require = createRequire(import.meta.url);
+/** The function NAME of a module loaded by LOAD on the first call. */
+const onCall = <M, K extends keyof M>(load: () => M, name: K): M[K] =>
+  // One module's own function, its arguments passed on as they come.
+  ((...args: unknown[]) => (load()[name] as (...a: unknown[]) => unknown)(...args)) as M[K];
+
+const reports = (): typeof import("./report.ts") => require("./report.ts");
+export const reportUsage = onCall(reports, "reportUsage");
+export const runReport = onCall(reports, "runReport");
+
+const filing = (): typeof import("./report-file.ts") => require("./report-file.ts");
+export const runReportFile = onCall(filing, "runReportFile");
+
+const signals = (): typeof import("./signal.ts") => require("./signal.ts");
+export const foldLabel = onCall(signals, "foldLabel");
+export const parseSignal = onCall(signals, "parseSignal");
+export const rescueDue = onCall(signals, "rescueDue");
+export const signalReport = onCall(signals, "signalReport");
+export const signalUsage = onCall(signals, "signalUsage");

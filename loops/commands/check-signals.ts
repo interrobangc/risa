@@ -1,5 +1,5 @@
 // A check's signals reported (check-run.sh runs it once the check's line is in the check log): what
-// the run gives is testing's to say, how a report is filed is asks'.
+// the run gives is testing's to say, how a report is filed is attention's.
 //
 //   node loops/commands/check-signals.ts --log <file> [--start <start> --checkout <name>]
 //     the signals of the run with that identity (else the log's last), each reported (source
@@ -29,7 +29,7 @@ export async function reportSignals(
   const signals = checkSignals(run);
   if (!signals.length) return;
   // Loaded only for a signal: most checks give none.
-  const tell = report ?? (await import("../asks/signal.ts")).signalReport;
+  const tell = report ?? (await import("./report-facts.ts")).signalReport;
   for (const s of signals) {
     const { outcome } = tell({ source: "check", ...s });
     if (outcome === "refused" || outcome === "error")

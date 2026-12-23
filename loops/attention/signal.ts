@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // The signal reporter (self-healing): the one route by which the machinery reports a
 // fault or an inefficiency it sees itself (a lost job, a check past its limit, a land
 // retried, a repeated rescue). A signal is a `risa report` (report.ts `runReport`, run
@@ -13,16 +12,15 @@
 // `signal` run-log event (key, source, outcome, why) unless one for that key is in the
 // last 24 hours, and returns. RISA_SIGNAL=off turns every signal off.
 //
-//   node signal.ts <source> <key> "<what>" [--kind fault|inefficiency] [--evidence "<text>"]
-//
-// always exits 0. Pure: signalTag, signalKey, foldLabel, rescueDue.
+// Its command is a front, `<source> <key> "<what>" [--kind fault|inefficiency] [--evidence "<text>"]`,
+// which always exits 0 and hands in the ports. Pure: signalTag, signalKey, foldLabel, rescueDue, parseSignal.
 import { join } from "node:path";
-import { AskError } from "../attention/door.ts";
+import { AskError } from "./ask-record.ts";
 import { ConfigError, checkoutRoot } from "../config/config.ts";
-import { isMain } from "../shared/is-main.mjs";
 import { MachineConfigError, mainOf } from "../config/machine.ts";
-import { DEDUPE_MS, KINDS, ReportError, SIGNAL_TAG, readRunLog, risaVersion, runReport } from "./report.ts";
-import { appendEvent } from "../landing/run-log.ts";
+import { DEDUPE_MS, KINDS, SIGNAL_TAG, risaVersion, runReport } from "./report.ts";
+import { ReportError } from "./report-error.ts";
+import type { ReportPorts } from "./report.ts";
 
 /** How far back rescues count toward one being due, in ms. */
 export const RESCUE_WINDOW_MS = 7 * 86_400_000;
@@ -83,6 +81,7 @@ function logFor(env: Record<string, string | undefined>, cwd: string): string | 
 
 /** Log a failed signal once per key a day; never throws. */
 function logFailure({
+  ports,
   env,
   cwd,
   now,
@@ -91,6 +90,7 @@ function logFailure({
   outcome,
   why,
 }: {
+  ports: ReportPorts;
   env: Record<string, string | undefined>;
   cwd: string;
   now: number;
@@ -102,19 +102,19 @@ function logFailure({
   try {
     const log = logFor(env, cwd);
     if (!log) return;
-    const recent = readRunLog(log).some((e) => {
+    const recent = ports.log.read(log).some((e) => {
       if (e?.kind !== "signal" || e.key !== key) return false;
       const at = Date.parse(e.time);
       return Number.isFinite(at) && at <= now && now - at < DEDUPE_MS;
     });
-    if (!recent) appendEvent(log, "signal", { key, source, outcome, why }, { now: new Date(now) });
+    if (!recent) ports.log.append(log, "signal", { key, source, outcome, why }, { now: new Date(now) });
   } catch {
     // a signal never fails its caller
   }
 }
 
 /**
- * Report a machine signal to the project's own backlog session. Never throws; returns
+ * Report a machine signal to the project's own backlog session, through PORTS. Never throws; returns
  * the outcome: off, sent, duplicate (held back by the report's dedupe), refused or error.
  * VERSION stands in for Risa's running one (tests).
  */
@@ -127,11 +127,18 @@ export function signalReport(
     evidence = null,
   }: { source: string; key: string; kind?: string; what: string; evidence?: string | null },
   {
+    ports,
     env = process.env,
     cwd = process.cwd(),
     now = Date.now(),
     version = null,
-  }: { env?: Record<string, string | undefined>; cwd?: string; now?: number; version?: string | null } = {},
+  }: {
+    ports: ReportPorts;
+    env?: Record<string, string | undefined>;
+    cwd?: string;
+    now?: number;
+    version?: string | null;
+  },
 ): { outcome: string; lines: string[] } {
   if (env.RISA_SIGNAL === "off") return { outcome: "off", lines: [] };
   try {
@@ -146,21 +153,23 @@ export function signalReport(
       "--session",
       `signal-${source}`,
     ];
-    const lines = runReport(argv, { env, cwd, now, version: running });
+    const lines = runReport(argv, { ports, env, cwd, now, version: running });
     return { outcome: lines[0]?.startsWith("already reported") ? "duplicate" : "sent", lines };
   } catch (e) {
     const refusal = [ReportError, ConfigError, MachineConfigError, AskError].some((c) => e instanceof c);
     const outcome = refusal ? "refused" : "error";
     const why = String(e instanceof Error ? e.message : e).split("\n")[0];
-    logFailure({ env, cwd, now, key: cleanKey(key), source, outcome, why });
+    logFailure({ ports, env, cwd, now, key: cleanKey(key), source, outcome, why });
     return { outcome, lines: [] };
   }
 }
 
-const USAGE = `usage: signal <source> <key> "<what>" [--kind ${KINDS.join("|")}] [--evidence "<text>"]`;
+/** The signal command's usage. */
+export const signalUsage = (): string =>
+  `usage: signal <source> <key> "<what>" [--kind ${KINDS.join("|")}] [--evidence "<text>"]`;
 
 /** The command line's arguments, or null when they don't make a signal. */
-export function parseArgs(
+export function parseSignal(
   argv: string[],
 ): { source: string; key: string; what: string; kind: string; evidence: string | null } | null {
   let kind = KINDS[0];
@@ -176,19 +185,4 @@ export function parseArgs(
   if (rest.length !== 3 || rest.some((r) => !r.trim())) return null;
   const [source, key, what] = rest;
   return { source, key, what, kind, evidence };
-}
-
-if (isMain(import.meta.url)) {
-  try {
-    const args = parseArgs(process.argv.slice(2));
-    if (!args) console.error(USAGE);
-    else {
-      const { outcome, lines } = signalReport(args);
-      for (const line of lines) console.log(line);
-      if (outcome === "refused" || outcome === "error") console.error(`signal: ${outcome}, logged`);
-    }
-  } catch {
-    // a signal never fails its caller
-  }
-  process.exit(0);
 }

@@ -1,17 +1,16 @@
-#!/usr/bin/env node
 // risa report: one route for a session to report a tooling fault or an inefficiency
 // (self-healing). The report goes, in one fixed form, to a backlog session through the
-// peer messaging (commands/message-send.ts): the project's own, or with --risa Risa's own,
+// send it is handed (ReportPorts): the project's own, or with --risa Risa's own,
 // named by the machine config's repo whose config sets `tool.self` (the own one when
 // this project is it; refused, saying why, when no such repo is set up). --upstream
-// also files an ask report (asks.ts `createAsk`, kind `report`) under the topic
+// also files an ask report (`createAsk`, kind `report`) under the topic
 // `upstream`, so the user hears it through the digest; it is never pushed.
 //
 //   risa report "<what>" [--kind fault|inefficiency] [--evidence "<text>"]
 //     [--workaround "<text>"] [--risa] [--upstream] [--session <s>] [--main <m>]
 //   risa report file <message id> | "<what>" …   files one in the backlog (report-file.ts)
 //
-// Each send appends a `report` event to the run log (landing/run-log.ts `appendEvent`;
+// Each send appends a `report` event to the run log (the log it is handed;
 // RISA_RUN_LOG, else the main checkout's .loops/.run-log.jsonl): report (the kind),
 // hash, target, session, machine. A report whose hash (of kind, what and target, never
 // the evidence or workaround) matches one from the same machine in the last 24 hours
@@ -24,13 +23,14 @@
 // The session is --session, else RISA_SESSION_NAME, else RISA_SESSION, else the
 // worktree's name, else `main`. The main checkout is --main, else the current folder's;
 // the asks folder RISA_ASKS_DIR, else the main checkout's .loops/.asks. Pure:
-// reportMessage, reportTarget, isDuplicate, reportHash; the CLI wires them.
+// reportMessage, reportTarget, isDuplicate, reportHash. The command is a front, which hands in the
+// ports; this module and its folder run no process for it.
 import { createHash } from "node:crypto";
 import { readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "../shared/is-main.mjs";
-import { AskError, createAsk, asksDirOf } from "../attention/door.ts";
+import { createAsk } from "./asks.ts";
+import { asksDirOf } from "./asks-store.ts";
 import { age } from "../shared/age.ts";
 import {
   CONFIG_NAME,
@@ -43,10 +43,9 @@ import {
   toolCmd,
 } from "../config/config.ts";
 import { machineName } from "../config/machine-name.ts";
-import { MachineConfigError, configFor, loadMachineConfig, mainOf } from "../config/machine.ts";
-import { send } from "../commands/message-send.ts";
-import { MessageError, hubFailed } from "../messaging/door.ts";
-import { appendEvent } from "../landing/run-log.ts";
+import { configFor, loadMachineConfig, mainOf } from "../config/machine.ts";
+import { MessageError } from "../messaging/door.ts";
+import { ReportError } from "./report-error.ts";
 import { StoreError } from "../store/private-store-read.ts";
 
 /** The report kinds; the first is the default. */
@@ -58,7 +57,22 @@ export const DEDUPE_MS = 86_400_000;
 /** The ask topic an --upstream report is filed under: no registry row, so it retires by age only. */
 export const UPSTREAM_TOPIC = "upstream";
 
-export class ReportError extends Error {}
+/** What a report needs of others, handed in by whoever runs one. */
+export type ReportPorts = {
+  /** A message to PROJECT's backlog as SESSION, by MAIN's checkout and ENV: the line saying where it went. Throws when it can't be reached. */
+  send(message: {
+    main: string;
+    project: string;
+    text: string;
+    session: string;
+    env: Record<string, string | undefined>;
+  }): string;
+  /** The run log FILE: its events, and one more. */
+  log: {
+    read(file: string): Record<string, any>[];
+    append(file: string, kind: string, fields: Record<string, unknown>, opts: { now: Date }): unknown;
+  };
+};
 
 const fold = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
 
@@ -166,29 +180,14 @@ export function isDuplicate(
   return hit;
 }
 
-/** The events in the run log FILE (none when it's missing; bad lines skipped). */
-export function readRunLog(file: string): Record<string, any>[] {
-  let text: string;
-  try {
-    text = readFileSync(file, "utf8");
-  } catch {
-    return [];
-  }
-  return text.split("\n").flatMap((line: string) => {
-    if (!line.trim()) return [];
-    try {
-      return [JSON.parse(line)];
-    } catch {
-      return [];
-    }
-  });
-}
-
-// ---- CLI ---------------------------------------------------------------------
+// ---- the command ---------------------------------------------------------------
 
 const USAGE = `usage: ${toolCmd.prd} report "<what>" [--kind ${KINDS.join("|")}] [--evidence "<text>"] [--workaround "<text>"] [--risa] [--upstream]`;
 
 export const FILE_USAGE = `usage: ${toolCmd.prd} report file <message id> | "<what>" [--kind …] [--evidence …] [--workaround …] [--prd <fix topic>] [--on <item id> | --new] [--risa]`;
+
+/** Both commands' usage. */
+export const reportUsage = (): string => `${USAGE}\n${FILE_USAGE}`;
 
 /** The fields of a report's text as reportMessage writes it, or null when it isn't one. */
 export function parseReport(text: string) {
@@ -293,17 +292,24 @@ export const reporter = (
   (top && real(top) !== real(main) ? basename(top) : "main");
 
 /**
- * Run `report` with ARGV; returns the lines it prints. Throws a ReportError on a refusal.
+ * Run `report` with ARGV through PORTS; returns the lines it prints. Throws a ReportError on a refusal.
  * VERSION stands in for Risa's running one in a signal's hash (tests).
  */
 export function runReport(
   argv: string[],
   {
+    ports,
     env = process.env,
     cwd = process.cwd(),
     now = Date.now(),
     version = null,
-  }: { env?: Record<string, string | undefined>; cwd?: string; now?: number; version?: string | null } = {},
+  }: {
+    ports: ReportPorts;
+    env?: Record<string, string | undefined>;
+    cwd?: string;
+    now?: number;
+    version?: string | null;
+  },
 ): string[] {
   const args = parseArgs(argv);
   const { top, main, config, env: runEnv } = reportPlace({ main: args.main, env, cwd });
@@ -313,7 +319,7 @@ export function runReport(
   const machine = machineName(runEnv);
   const hash = reportHash({ kind: args.kind, what: args.what, target: target.project, version });
   const log = env.RISA_RUN_LOG || join(main, ".loops", ".run-log.jsonl");
-  const dup = isDuplicate(readRunLog(log), { hash, machine, now });
+  const dup = isDuplicate(ports.log.read(log), { hash, machine, now });
   if (dup)
     return [
       `already reported ${age(dup.time, now)} ago (to ${dup.target}, by ${dup.session}): nothing sent; it holds 24 hours`,
@@ -321,7 +327,7 @@ export function runReport(
   const text = reportMessage({ ...args, session, project: storeNameOf(config) });
   const out: string[] = [];
   try {
-    out.push(send({ main, project: target.project, text, session, env: runEnv }));
+    out.push(ports.send({ main, project: target.project, text, session, env: runEnv }));
   } catch (e) {
     if (e instanceof MessageError || e instanceof StoreError)
       throw new ReportError(
@@ -334,7 +340,7 @@ export function runReport(
     const ask = createAsk(dir, { kind: "report", topic: UPSTREAM_TOPIC, text, session, now });
     out.push(`filed ask report ${ask.id} under ${UPSTREAM_TOPIC}`);
   }
-  appendEvent(
+  ports.log.append(
     log,
     "report",
     { report: args.kind, hash, target: target.project, session, machine },
@@ -342,39 +348,3 @@ export function runReport(
   );
   return out;
 }
-
-/** The command line; `file` (report-file.ts) is loaded for that word alone. */
-async function cli([verb, ...rest]: string[]): Promise<number> {
-  if (verb === "--help" || verb === "-h") {
-    console.log(`${USAGE}\n${FILE_USAGE}`);
-    return 0;
-  }
-  try {
-    // The bare word `file` is the filing command: a report of one word names no fault.
-    const { lines, code } =
-      verb === "file"
-        ? await (await import("./report-file.ts")).runReportFile(rest)
-        : { lines: runReport(process.argv.slice(2)), code: 0 };
-    for (const line of lines) console.log(line);
-    return code;
-  } catch (e) {
-    if (
-      e instanceof ReportError ||
-      e instanceof ConfigError ||
-      e instanceof MachineConfigError ||
-      e instanceof AskError ||
-      e instanceof MessageError ||
-      hubFailed(e)
-    ) {
-      console.error(`report: ${(e as Error).message.replace(/\n/g, "; ")}`);
-      return 1;
-    }
-    throw e;
-  }
-}
-
-// Not awaited: report-file.ts imports this module, which would never finish loading.
-if (isMain(import.meta.url))
-  void cli(process.argv.slice(2)).then((code) => {
-    process.exitCode = code;
-  });

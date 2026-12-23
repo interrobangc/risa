@@ -15,7 +15,7 @@
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { sliceRead } from "../../backlog/door.ts";
-import { sendNotices } from "../asks/backlog-notices.ts";
+import { sendNotices } from "./backlog-notices.ts";
 import { configPath, loadConfig, planningStore } from "../config/config.ts";
 import { areasIn } from "../context-map.ts";
 import { planHome, planText, pullPlan, storeTopics } from "../planning/door.ts";

@@ -17,7 +17,7 @@ import { jobsIn, tickNow, writeRecord } from "../test-support/job-record.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { jobKey } from "./job-lost.ts";
 import { lostNext } from "./lost-next.ts";
-import { readRunLog } from "./report.ts";
+import { readRunLog } from "../landing/run-log.ts";
 
 /** @type {string} */ let main;
 /** @type {string} */ let dir;

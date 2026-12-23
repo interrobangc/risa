@@ -36,7 +36,7 @@ describe("on a config that doesn't load", () => {
     const cwd = testTempDir("broken-config-");
     const config = join(cwd, "risa.json");
     writeFileSync(config, "not a config");
-    expect(PROGRAMS).toEqual(expect.arrayContaining(["asks/report.ts", "commands/message-front.ts"]));
+    expect(PROGRAMS).toEqual(expect.arrayContaining(["commands/report.ts", "commands/message-front.ts"]));
     // Four at a time, each run with no arguments in an empty folder, its home there too.
     const one = '"$NODE" "$LOOPS/$0" >"$0.out" 2>"$0.err"; echo $? >"$0.code"';
     const folders = [...new Set(PROGRAMS.map((p) => p.split("/").slice(0, -1).join("/") || "."))];

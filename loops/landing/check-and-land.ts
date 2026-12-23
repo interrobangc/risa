@@ -41,7 +41,7 @@ import { join } from "node:path";
 import { skepticDir } from "../asks/skeptic-dir.ts";
 import { gitOut, trunkRef } from "../asks/code-diff.ts";
 import { PREPARE_TRAILER } from "../asks/code-review.ts";
-import { readRunLog } from "../asks/report.ts";
+import { readRunLog, appendEvent, runLogPath } from "./run-log.ts";
 import { codeNextRound, codeRecordsSince } from "../asks/skeptics.ts";
 import { formatPlanCopies } from "../check-plan-format.ts";
 import { loadConfig } from "../config/config.ts";
@@ -66,7 +66,6 @@ import {
   reportText,
   timesLines,
 } from "./landing-report.ts";
-import { appendEvent, runLogPath } from "./run-log.ts";
 
 const LOOPS = join(import.meta.dirname, "..");
 const USAGE =

@@ -374,7 +374,7 @@ async function registryStep(
     return facts;
   } finally {
     const notices = close?.notices() ?? [];
-    if (notices.length) (await import("../asks/backlog-notices.ts")).sendNotices(notices);
+    if (notices.length) (await import("./backlog-notices.ts")).sendNotices(notices);
     close?.drop();
   }
 }

@@ -52,6 +52,6 @@ export async function holdsPart(env: NodeJS.ProcessEnv, short = false): Promise<
   const { configPath, loadConfig } = await import("../config/config.ts");
   const config = loadConfig({ path: configPath(readEnv, here), env: readEnv });
   const { rows, notices } = prdRows(config, here, { env: readEnv, planned: storeTopics, areas: areasIn });
-  if (notices.length) (await import("../asks/backlog-notices.ts")).sendNotices(notices);
+  if (notices.length) (await import("./backlog-notices.ts")).sendNotices(notices);
   return holdsText(rows, heldText, short);
 }

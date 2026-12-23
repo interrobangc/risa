@@ -14,17 +14,13 @@
 //
 // The message is marked done last. Each note names the message and its sender (`Report m12 (…) from … in …`), so a rerun
 // after a crash finds it and only finishes. The backlog files it (backlog/report-filing.ts), in this
-// process; what it says must be told is sent from here.
-import { spawnSync } from "node:child_process";
-import "../config/config-or-exit.ts";
+// process; what it says must be told is sent through the ports.
 import { BacklogError, fileReport } from "../../backlog/door.ts";
 import { storeNameOf } from "../config/config.ts";
-import { sendNotices } from "./backlog-notices.ts";
 import { listMessages, markDone, ownMailbox } from "../messaging/door.ts";
 import {
   FILE_USAGE,
   KINDS,
-  ReportError,
   SIGNAL_TAG,
   machineRepos,
   parseReport,
@@ -32,7 +28,9 @@ import {
   reporter,
   runReport,
 } from "./report.ts";
-import type { Match } from "../../backlog/door.ts";
+import { ReportError } from "./report-error.ts";
+import type { ReportPorts } from "./report.ts";
+import type { Match, Notice } from "../../backlog/door.ts";
 
 type Env = Record<string, string | undefined>;
 type Fault = { kind: string; what: string; evidence: string; workaround: string; session: string };
@@ -70,21 +68,25 @@ function parseArgs(argv: string[]) {
   return { ...opts, id, what: ref };
 }
 
-/** Whether COMMIT is in the release EVIDENCE names, by git in Risa's repository (REPO); false when that can't be told. */
-function released(commit: string, evidence: string, repo: string | null): boolean {
-  const version = /\bRisa (\d+\.\d+\.\d+[\w.-]*)/.exec(evidence)?.[1]?.replace(/[.-]+$/, "");
-  if (!commit || !version || !repo) return false;
-  const r = spawnSync("git", ["-C", repo, "merge-base", "--is-ancestor", commit, `v${version}`]);
-  return r.status === 0;
-}
+/** What filing a report needs of others, beside the report's own. */
+export type FilePorts = ReportPorts & {
+  /** The backlog's notices, sent. */
+  notices(list: Notice[]): void;
+  /** Whether COMMIT is in the release VERSION of Risa's repository REPO; false when that can't be told. */
+  released(commit: string, version: string, repo: string): boolean;
+};
+
+/** The release EVIDENCE names, or null. */
+const versionIn = (evidence: string): string | null =>
+  /\bRisa (\d+\.\d+\.\d+[\w.-]*)/.exec(evidence)?.[1]?.replace(/[.-]+$/, "") ?? null;
 
 const lineOf = (m: Match) =>
   `  ${m.id}  ${m.status}${m.archived ? " (archived)" : ""}${m.exact ? `, the same ${m.exact}` : ""}  ${m.title}`;
 
-/** Run `report file` with ARGV: the lines it prints and its exit code. Throws a ReportError on a refusal. */
+/** Run `report file` with ARGV through PORTS: the lines it prints and its exit code. Throws a ReportError on a refusal. */
 export async function runReportFile(
   argv: string[],
-  { env = process.env, cwd = process.cwd() }: { env?: Env; cwd?: string } = {},
+  { ports, env = process.env, cwd = process.cwd() }: { ports: FilePorts; env?: Env; cwd?: string },
 ): Promise<Outcome> {
   const args = parseArgs(argv);
   const place = reportPlace({ main: args.main ?? null, env, cwd });
@@ -119,7 +121,7 @@ export async function runReportFile(
   if (args.risa && !inRisa) {
     const { kind, what, evidence, workaround, session } = fault;
     const said = ["--kind", kind, "--evidence", evidence, "--workaround", workaround, "--session", session];
-    return finish(...runReport([what, ...said, "--main", main, "--risa"], { env: runEnv, cwd }));
+    return finish(...runReport([what, ...said, "--main", main, "--risa"], { ports, env: runEnv, cwd }));
   }
 
   const head = `Report ${args.id ? `${args.id} ` : ""}(${fault.kind}) from ${fault.session} in ${from}`;
@@ -128,7 +130,9 @@ export async function runReportFile(
   const reached = (commit: string): boolean => {
     if (!SIGNAL_TAG.test(fault.what)) return true;
     const risa = machineRepos(runEnv).find((r) => r.config?.tool?.self === true)?.path ?? null;
-    return released(commit, fault.evidence, inRisa ? main : risa);
+    const repo = inRisa ? main : risa;
+    const version = versionIn(fault.evidence);
+    return Boolean(commit && version && repo && ports.released(commit, version, repo));
   };
   let ended: ReturnType<typeof fileReport>;
   try {
@@ -152,7 +156,7 @@ export async function runReportFile(
     if (!(e instanceof BacklogError)) throw e;
     throw new ReportError(`${e.message}${args.id ? `\n${args.id} is still undone: run this again` : ""}`);
   }
-  sendNotices(ended.notices, () => {});
+  ports.notices(ended.notices);
   const { filed } = ended;
   switch (filed.end) {
     case "had":

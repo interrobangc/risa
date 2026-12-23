@@ -1,6 +1,6 @@
 // The run log: one append-only JSON-lines file, .loops/.run-log.jsonl in the
 // main checkout (RISA_RUN_LOG moves it; tests always do). Each line is an
-// event: { time, kind, topic, …its own fields }. metrics.ts reads it.
+// event: { time, kind, topic, …its own fields }. readRunLog and metrics.ts read it.
 //
 // Kinds and who writes them:
 //   slice-start  commands/new.sh, creating a slice worktree: name, branch, slice, base
@@ -135,6 +135,26 @@ export function appendEvent(
     // fallback: a signal never fails its caller
     return false;
   }
+}
+
+/** The events in the run log FILE (none when it's missing; bad lines skipped). */
+export function readRunLog(file: string): Record<string, any>[] {
+  let text: string;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch {
+    // fallback: no log yet
+    return [];
+  }
+  return text.split("\n").flatMap((line: string) => {
+    if (!line.trim()) return [];
+    try {
+      return [JSON.parse(line)];
+    } catch {
+      // fallback: a torn line is skipped
+      return [];
+    }
+  });
 }
 
 /** key=value and key:=<json> arguments as fields; anything else is ignored. */

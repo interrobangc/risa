@@ -138,7 +138,7 @@ export const liveActs = (): StandDownActs => ({
     detached(
       process.execPath,
       [
-        join(HERE, "../asks/report.ts"),
+        join(HERE, "../commands/report.ts"),
         what,
         "--evidence",
         evidence,

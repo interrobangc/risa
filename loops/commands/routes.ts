@@ -137,7 +137,7 @@ export const routes: Route[] = [
   front("job", "commands", "loops/commands/job-front.ts", { help: "lines" }),
   front("service", "jobs", "loops/jobs/service-cli.ts"),
   front("machine", "fleet", "loops/fleet/machine-show.ts", { gone: true }),
-  front("report", "asks", "loops/asks/report.ts", { help: "lines" }),
+  front("report", "commands", "loops/commands/report.ts", { help: "lines" }),
   front("workspace", "landing", "loops/landing/workspace.ts", { help: "lines" }),
   front("rules", "checks", "loops/checks/rule-checks.ts", { words: ["--project"], help: "lines" }),
   // prd.sh's case

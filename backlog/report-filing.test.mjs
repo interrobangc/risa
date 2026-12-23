@@ -1,6 +1,6 @@
 // A report's filing (report-filing.ts): which item a report surely is, and, on the hub, that a filing
 // made while the hub was down is found by its marker once it is filed, never made twice. Where each
-// report ends on files is loops/asks/report-file.test.mjs's.
+// report ends on files is loops/commands/report-file.test.mjs's.
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "../loops/config/config.ts";
 import { fileReport, sureMatch } from "./report-filing.ts";

@@ -230,5 +230,5 @@ const ran = await runBacklog({
   releases: async (config) => (await moves()).releases(config),
   usage,
 });
-if (ran.notices.length) (await import("../asks/backlog-notices.ts")).sendNotices(ran.notices);
+if (ran.notices.length) (await import("./backlog-notices.ts")).sendNotices(ran.notices);
 ran.end();

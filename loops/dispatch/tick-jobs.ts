@@ -7,7 +7,11 @@ import { namedJobs } from "./lander-store.ts";
 import type { DirOpts } from "./lander-store.ts";
 
 /** The shell line jobs runs for a job someone must hear of. */
-const ON_LOST = [process.execPath, ...TS_HOOK_ARGS, join(import.meta.dirname, "..", "asks", "job-lost.ts")]
+const ON_LOST = [
+  process.execPath,
+  ...TS_HOOK_ARGS,
+  join(import.meta.dirname, "..", "commands", "job-lost.ts"),
+]
   .map(shellWord)
   .join(" ");
 

@@ -1,6 +1,7 @@
 // What older releases and risa-console read of an ask (PAGE.md, "Formats that must not change"), field
 // by field: asks as release v0.41.0 wrote them are read, answered and dismissed here, and this
-// release's hold the same fields, on files, on the hub and through the outage queue.
+// release's hold the same fields, on files, on the hub and through the outage queue. Then the run log's
+// report and signal events.
 import { mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -11,6 +12,8 @@ import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { answerAsk, createAsk, dismissAsk, getAsk, settleAsk } from "./asks.ts";
 import { ON_HUB, drainQueue } from "./asks-store.ts";
+import { runReport } from "./report.ts";
+import { signalReport } from "./signal.ts";
 
 const T = Date.parse("2026-12-22T09:00:00.000Z");
 const at = (/** @type {number} */ s) => new Date(T + s * 1000).toISOString();
@@ -222,4 +225,54 @@ describe("an ask as the last release wrote it", () => {
     },
     CASE_MS,
   );
+});
+
+describe("the run log's events", () => {
+  it("a report and a signal hold the fields v0.41.0 wrote", () => {
+    const main = join(root, "logged");
+    mkdirSync(join(main, ".git"), { recursive: true });
+    writeFileSync(join(main, "risa.json"), JSON.stringify({ ...sample, name: "logged" }));
+    /** @type {{ file: string, kind: string, fields: object, at: Date }[]} */
+    const log = [];
+    const ports = {
+      send: () => "queued",
+      log: {
+        read: () => [],
+        append: (
+          /** @type {string} */ file,
+          /** @type {string} */ kind,
+          /** @type {object} */ fields,
+          /** @type {{ now: Date }} */ { now },
+        ) => log.push({ file, kind, fields, at: now }),
+      },
+    };
+    const env = { RISA_CONFIG: join(main, "risa.json"), RISA_MACHINE_NAME: "galley" };
+    runReport(["the oven door sticks", "--session", "prd-oven"], { ports, env, cwd: main, now: T });
+    const send = () => {
+      throw new Error("no line\nmore");
+    };
+    const lost = { source: "jobs", key: "job-lost:x", what: "a job was lost" };
+    signalReport(lost, { ports: { ...ports, send }, env, cwd: main, now: T });
+    const file = join(main, ".loops", ".run-log.jsonl");
+    expect(log).toEqual([
+      {
+        file,
+        kind: "report",
+        fields: {
+          report: "fault",
+          hash: expect.stringMatching(/^[0-9a-f]{16}$/),
+          target: "logged",
+          session: "prd-oven",
+          machine: "galley",
+        },
+        at: new Date(T),
+      },
+      {
+        file,
+        kind: "signal",
+        fields: { key: "job-lost:x", source: "jobs", outcome: "error", why: "no line" },
+        at: new Date(T),
+      },
+    ]);
+  });
 });

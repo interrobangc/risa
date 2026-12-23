@@ -6,7 +6,7 @@ import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { doneTopicsOf } from "../asks/asks.ts";
 import { listAsks, TENDER_LINE } from "../attention/door.ts";
-import { sendNotices } from "../asks/backlog-notices.ts";
+import { sendNotices } from "../commands/backlog-notices.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import { selfEndMemory, standingMemory, waitedItems } from "./dispatch-pick.ts";
 import { jobState, readRecords as readJobRecords, liveWait } from "../jobs/door.ts";

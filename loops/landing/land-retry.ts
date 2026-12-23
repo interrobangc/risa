@@ -25,9 +25,9 @@ import { join } from "node:path";
 import { checkoutRoot } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { mainOf } from "../config/machine.ts";
-import { readRunLog } from "../asks/report.ts";
-import { appendEvent } from "./run-log.ts";
-import { rescueDue, signalReport } from "../asks/signal.ts";
+import { readRunLog, appendEvent } from "./run-log.ts";
+import { rescueDue } from "../attention/door.ts";
+import { signalReport } from "../commands/report-facts.ts";
 
 /** Failed attempts that make a landing's start a signal. */
 export const RETRY_DUE_AT = 2;

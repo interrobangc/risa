@@ -105,7 +105,7 @@ import {
   sessionNameOf,
 } from "../sessions/session-requests.ts";
 import { sessionsDirOf } from "../sessions/sessions.ts";
-import { signalReport } from "../asks/signal.ts";
+import { signalReport } from "../commands/report-facts.ts";
 
 /** A git runner: the args, its stdout. */
 export type Git = (args: string[]) => string;

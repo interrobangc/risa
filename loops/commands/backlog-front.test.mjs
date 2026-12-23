@@ -20,7 +20,7 @@ import {
   useQueueFixture,
 } from "../../backlog/test-backlog-queue-fixture.mjs";
 import { tickRead, telling } from "../../backlog/door.ts";
-import { sendNotices } from "../asks/backlog-notices.ts";
+import { sendNotices } from "./backlog-notices.ts";
 import { send } from "./message-send.ts";
 import { loadConfig } from "../config/config.ts";
 import { storeTopics, writePlans } from "../planning/door.ts";
@@ -318,7 +318,7 @@ it("a word only its caller completes is refused by the backlog's own command, wi
 
 describe("a fault filed as new while the hub is down", () => {
   it("is queued by risa report file, as the add it is", () => {
-    const report = new URL("../asks/report.ts", import.meta.url).pathname;
+    const report = new URL("./report.ts", import.meta.url).pathname;
     const r = runGroup(
       "node",
       [report, "file", "The well pump rattles", "--new", "--prd", "garden", "--session", "prd-garden"],
