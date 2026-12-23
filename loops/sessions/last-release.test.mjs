@@ -27,11 +27,15 @@ const HEAD = `
 const { both } = besideRelease(OLD, HEAD);
 
 describe(`beside ${OLD}`, () => {
-  it("speaks to each kind, and keeps a size record of the same files and fields", () => {
+  // The limits are the test's own, a subagent's each release's constants, and no words are compared: a later
+  // change of a default or of a reminder's words is free (RISA-5045).
+  it("tells each kind the same step at each limit, and keeps the same size record", () => {
     const kinds = ["prd", "plan", "backlog", "inbox", "tender", "coordinator", "side"];
     const [before, now] = both(
       `
       const { hookTurn } = await from("context.ts");
+      const { LOOP_SOFT, LOOP_HARD } = await from(fs.existsSync(join(code, "context-size.ts")) ? "context-size.ts" : "context.ts");
+      const limits = { RISA_CONTEXT_LIMIT: "120000", RISA_CONTEXT_URGENT_LIMIT: "160000", RISA_CONTEXT_HARD_LIMIT: "220000" };
       const say = [];
       const row = (kind, sizes, { record = {}, agent } = {}) => {
         fresh();
@@ -39,30 +43,34 @@ describe(`beside ${OLD}`, () => {
         fs.writeFileSync(join(sessions, name + ".json"), JSON.stringify({ pid: ${PID}, kind, started: "2026-12-23T10:00:00Z", ...record }));
         const agents = join(base, "s1", "subagents");
         fs.mkdirSync(agents, { recursive: true });
-        sizes.forEach((size, i) => {
+        const told = sizes.map((size, i) => {
           const line = JSON.stringify({ type: "assistant", isSidechain: Boolean(agent), message: { usage: { input_tokens: size } } });
           fs.writeFileSync(agent ? join(agents, "agent-" + agent + ".jsonl") : log, line);
           const input = JSON.stringify({ transcript_path: log, ...(agent ? { agent_id: agent } : {}) });
-          say.push([name, size, hookTurn(input, env(name), ${NOW} + i * 3600000)]);
+          const said = hookTurn(input, { ...env(name), ...limits }, ${NOW} + i * 3600000);
+          return { ...said.told, spoke: said.output !== "" };
         });
-        say.push(files(join(base, ".loops", ".context")));
+        say.push({ name, agent, told, kept: files(join(base, ".loops", ".context")) });
       };
-      const sizes = [50000, 100000, 130000, 180000, 230000, 260000, 310000];
+      const sizes = [50000, 100000, 130000, 170000, 230000, 260000, 310000];
       for (const kind of JSON.parse(rest[0])) row(kind, sizes);
       row("prd", [300000, 40000, 280000, 45000], { record: { builder: true, sessionId: "c1" } });
-      row("prd", sizes, { agent: "ab12" });
+      row("prd", [LOOP_SOFT - 1, LOOP_SOFT + 1, LOOP_HARD + 1], { agent: "ab12" });
       return say;`,
       JSON.stringify(kinds),
     );
-    // The files and their fields alone: a reminder's words and its limits are free to change (RISA-5045).
-    const shape = (/** @type {any[]} */ rows) =>
-      rows
-        .filter((r) => !Array.isArray(r))
-        .map((r) => Object.entries(r).map(([f, text]) => [f, Object.keys(JSON.parse(text)).sort()]));
-    expect(shape(now)).toEqual(shape(before));
-    // Every kind spoke, and so did the builder and the subagent.
-    const spoke = now.filter((/** @type {any} */ r) => Array.isArray(r) && r[2].told);
-    expect(new Set(spoke.map((/** @type {any} */ r) => r[2].told.to))).toEqual(
+    const agents = (/** @type {any[]} */ rows) => rows.filter((r) => r.agent);
+    const steps = (/** @type {any[]} */ rows) =>
+      rows.map((r) => r.told.map((/** @type {any} */ t) => [t.to, t.kind, t.spoke]));
+    const fields = (/** @type {any[]} */ rows) =>
+      rows.map((r) => Object.entries(r.kept).map(([f, text]) => [f, Object.keys(JSON.parse(text)).sort()]));
+    const own = (/** @type {any[]} */ rows) => rows.filter((r) => !r.agent);
+    expect(own(now)).toEqual(own(before));
+    expect(steps(agents(now))).toEqual(steps(agents(before)));
+    expect(fields(agents(now))).toEqual(fields(agents(before)));
+    // Every kind spoke, and so did the builder and the subagent: the rows compare steps, not silence.
+    const spoke = before.flatMap((/** @type {any} */ r) => r.told.filter((/** @type {any} */ t) => t.spoke));
+    expect(new Set(spoke.map((/** @type {any} */ t) => t.to))).toEqual(
       new Set([
         "orchestrator",
         "planner",

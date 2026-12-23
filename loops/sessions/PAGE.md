@@ -77,7 +77,7 @@ Ours, but not judged here: `research.ts`, which has no home named; the dispatche
 
 ## Imports
 
-The base (config, shared, and of the store the modules the seal names), and the doors of roles, providers, messaging, jobs and attention. Three more doors are a true need, each of a program run by path with nobody above it: fleet's (the Codex companion and the hook wake the tender), usage's (the companion passes a reading on), the backlog's (a job's one-shot run is let into its queue folder). What `leaving` names goes with its part or its area's round. `pnpm contexts` fails on any other, by `seal.json` in this folder.
+The base (config, shared, and of the store the modules the seal names), and the doors of roles, providers, messaging, jobs and attention. Three more doors are a true need, each of a program run by path with nobody above it: fleet's (the Codex companion and the hook wake the tender), usage's (the companion passes a reading on), the backlog's (a job's one-shot run is let into its queue folder). Two modules of areas past their round are taken by name: `loops/landing/run-log.ts` (the heartbeat logs a conversation's id) and `loops/review/skeptic-agents.ts` (a start by path gives the session its skeptics); both run where one more process is too slow. What `leaving` names goes with its part or its area's round. `pnpm contexts` fails on any other, by `seal.json` in this folder.
 
 **The commands its scripts start**, each because a script can be handed no function:
 
