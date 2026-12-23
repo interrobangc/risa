@@ -1,4 +1,4 @@
-// The start watch (session-requests.ts watchDecision, applyWatch), `session wait` on
+// The start watch (request-decision.ts watchDecision, applyWatch), `session wait` on
 // its confirmation, and the dispatcher's step that runs it (dispatch/steps.ts
 // watchStep), against temporary folders. All names are fictional.
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -8,14 +8,8 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { listNotices } from "../attention/door.ts";
 import { entries, outboxDir } from "../messaging/outbox.ts";
 import { START_CONFIRM_MS } from "./liveness.ts";
-import {
-  applyWatch,
-  createRequest,
-  readRequests,
-  settleRequest,
-  stampRequest,
-  watchDecision,
-} from "./session-requests.ts";
+import { applyWatch, settleRequest, watchDecision } from "./request-decision.ts";
+import { createRequest, readRequests, stampRequest } from "./request-store.ts";
 import { watchStep } from "../dispatch/steps.ts";
 import { alive, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
@@ -178,10 +172,14 @@ describe("applyWatch and session wait", () => {
     async () => {
       const now = Date.now();
       const r = openNow("tides", now);
-      const w = spawnGroup("node", [join(HERE, "session-requests.ts"), "wait", r.id, "--timeout", "30"], {
-        env: { ...process.env, RISA_REQUESTS_DIR: dir, RISA_SESSIONS_DIR: sessions },
-        limit: 40,
-      });
+      const w = spawnGroup(
+        "node",
+        [join(HERE, "../commands/session-front.ts"), "wait", r.id, "--timeout", "30"],
+        {
+          env: { ...process.env, RISA_REQUESTS_DIR: dir, RISA_SESSIONS_DIR: sessions },
+          limit: 40,
+        },
+      );
       let stdout = "";
       w.stdout.on("data", (b) => (stdout += b));
       const exit = new Promise((res) => w.on("exit", (code) => res(code)));

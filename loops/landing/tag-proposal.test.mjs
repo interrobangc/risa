@@ -7,7 +7,8 @@ import { describe, expect, it } from "vitest";
 import { answerAsk, getAsk } from "../attention/door.ts";
 import { gitInit } from "../test-support/git-init.mjs";
 import { createMessage, listMessages, markDone } from "../messaging/messages.ts";
-import { createRequest, readRequests, settleRequest } from "../sessions/session-requests.ts";
+import { settleRequest } from "../sessions/request-decision.ts";
+import { createRequest, readRequests } from "../sessions/request-store.ts";
 import {
   answerStep,
   boundedGit,

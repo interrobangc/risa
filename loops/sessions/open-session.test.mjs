@@ -13,7 +13,8 @@ import {
   chooseMainCommand,
   chooseMainFor,
   orchestratorModelFor,
-} from "./open-session.ts";
+} from "./open-choice.ts";
+import { openFacts } from "../commands/open-front.ts";
 import { inboxDirOf, inboxUntrusted } from "./inbox-place.ts";
 import { projectFolder } from "../test-support/transcripts.ts";
 import { machineProblems } from "../config/machine.ts";
@@ -105,7 +106,7 @@ const choose = (name, { carryOn = false, machine = "", config = process.env.RISA
   vi.stubEnv("RISA_MACHINE_CONFIG", machine);
   vi.stubEnv("RISA_CONFIG", config);
   try {
-    return chooseFor(join(loops, name), projects, join(loops, ".sessions"), { carryOn });
+    return chooseFor(join(loops, name), openFacts, projects, join(loops, ".sessions"), { carryOn });
   } finally {
     vi.unstubAllEnvs();
   }
@@ -524,7 +525,9 @@ describe("choosing the command", () => {
     writeFileSync(join(main, "risa.json"), "{ not json");
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      expect(orchestratorModelFor("t", main, { model: "fable" }, { machine: null })).toBe("fable");
+      expect(orchestratorModelFor("t", main, { model: "fable" }, { ...openFacts, machine: null })).toBe(
+        "fable",
+      );
       expect(err.mock.calls.map((c) => String(c[0])).join("\n")).toMatch(/^open-session: .*not JSON/m);
     } finally {
       err.mockRestore();
@@ -721,8 +724,49 @@ describe("a standing session started headless (RISA-4083)", () => {
   });
 });
 
+describe("the opener's old path (open-session.ts)", () => {
+  const old = (args, extra = {}) =>
+    spawnSync(process.execPath, [join(main, "loops/sessions/open-session.ts"), ...args], {
+      cwd: main,
+      encoding: "utf8",
+      env: { ...env, ...extra },
+    });
+
+  it("prints the choice the dispatcher's resume reads, for a session a usage limit stopped", () => {
+    const home = testTempDir("open-old-home-");
+    const account = join(realpathSync(home), ".claude");
+    const folder = join(projects, projectFolder(join(loops, "auto")));
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "s-1.jsonl"), '{"type":"user"}\n');
+    writeRecord("prd-auto", {
+      kind: "prd",
+      headless: "true",
+      managed: true,
+      sessionId: "s-1",
+      configDir: account,
+      pid: 1,
+      ended: "2026-11-30T00:00:00Z",
+    });
+    const r = old([join(loops, "auto"), "--carry-on"], { HOME: realpathSync(home), CLAUDE_CONFIG_DIR: "" });
+    expect(r.status, r.stderr).toBe(0);
+    const choice = JSON.parse(r.stdout);
+    expect(choice).toMatchObject({ session: "prd-auto", mode: "resume", managed: true, headless: true });
+    expect(choice.command).toContain("prd-auto --headless --resume --auto --managed -- ");
+    expect(choice.command).toContain("This session stopped on a usage limit");
+  });
+
+  it("keeps its exits: 2 for a bad call, 1 with the reason when nothing can be opened", () => {
+    expect(old([]).status).toBe(2);
+    expect(old(["--main", "backlog"]).status).toBe(2);
+    const none = old(["--main", "backlog-none", main]);
+    expect(none.status).toBe(1);
+    expect(none.stderr).toContain("no recorded backlog, recovery, inbox, tender or coordinator session");
+    expect(none.stdout).toBe("");
+  });
+});
+
 describe("reading the chooser's answer (RISA-3499)", () => {
-  // A node on PATH that logs each -e start and, with $FAKE_CHOICE set, answers for open-session.ts.
+  // A node on PATH that logs each -e start and, with $FAKE_CHOICE set, answers for open-front.ts.
   const shimmed = (choice) => {
     const bin = join(root, "node-shim");
     mkdirSync(bin, { recursive: true });
@@ -730,7 +774,7 @@ describe("reading the chooser's answer (RISA-3499)", () => {
       join(bin, "node"),
       `#!/usr/bin/env bash
 [[ $1 != -e ]] || echo "node -e" >> "$FAKE_LOG"
-if [[ -n \${FAKE_CHOICE:-} && $1 == */open-session.ts ]]; then exec cat "$FAKE_CHOICE"; fi
+if [[ -n \${FAKE_CHOICE:-} && $1 == */open-front.ts ]]; then exec cat "$FAKE_CHOICE"; fi
 exec '${process.execPath}' "$@"
 `,
     );

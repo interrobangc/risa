@@ -19,6 +19,7 @@ export type {
   ProcessAsk,
   RunnerRecord,
   RunnerState,
+  StartAsk,
   StateOpts,
   Stopped,
   TerminalLaunch,

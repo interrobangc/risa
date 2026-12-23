@@ -64,7 +64,7 @@ import { adapterFor } from "../providers/door.ts";
 import { readRecords as readJobRecords } from "../jobs/door.ts";
 import { tickWords } from "./tick-jobs.ts";
 import { standingIdleWhy } from "../landing/land-idle.ts";
-import { START_GRACE_MS, TENDER_KIND, COORDINATOR_KIND, keepAnswerAction } from "./keep-alive.ts";
+import { START_GRACE_MS, TENDER_KIND, COORDINATOR_KIND, keepAnswerAction, workOffWhy } from "./keep-alive.ts";
 import { processOf, processTable } from "../shared/processes.ts";
 import { landerWork } from "./lander-store.ts";
 import { branchKinds, configIn, loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
@@ -805,7 +805,7 @@ function tellCoordinator(
 }
 
 /**
- * The start watch (sessions/session-requests.ts watchDecision) over the opened requests:
+ * The start watch (sessions/request-decision.ts watchDecision) over the opened requests:
  * confirms, reopens (back to pending, for the request step) or fails each, and
  * files a failure's notice for its requester. With retry false (usage limited,
  * or another machine's home) a due retry is left opened for a later tick; its
@@ -977,7 +977,8 @@ export function requestStep(
       max: positive(env.RISA_MAX_BACKLOG_SESSIONS, DEFAULT_MAX_BACKLOG_SESSIONS),
       now,
       env,
-      work: g.facts.work,
+      startGraceMs: START_GRACE_MS,
+      workOff: workOffWhy(g.facts.work),
     });
   let d = decide(null);
   // Served by a gathered live record: read it again now; ended, the request is decided without it.

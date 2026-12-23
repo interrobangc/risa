@@ -450,7 +450,7 @@ esac
 
 # What the words say, for the record: the model, kept so a reopen or rotation uses the same one; the Remote
 # Control name, so a rotation reopens under it; and a hotfix's conversation id, so a reopen goes on with
-# that one by id (open-session.ts, RISA-1186), none from a former one left for a fresh one (RISA-1974).
+# that one by id (open-choice.ts, RISA-1186), none from a former one left for a fresh one (RISA-1974).
 model="" remote="" claude_session="" goes_on="" given_mode=""
 if [[ $how != plain && $how != resume ]]; then
   answer words "not starting: the words it was given weren't read"

@@ -28,12 +28,12 @@ import {
   setRows,
   useDispatchRepo,
   worktree,
+  copyHub,
 } from "./dispatch-fixture.mjs";
 import { hubCall } from "../store/hub.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { ROOT } from "../test-support/test-backlog-files.mjs";
-import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { removeTemp, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { hubOutage, runLoop } from "./state.ts";
 import { URGENT_TOPIC } from "./urgent-hotfix.ts";
@@ -64,7 +64,7 @@ useDispatchRepo();
 // The hub child in the fixture's copy (hub-ops.ts, with the packages it loads), so the
 // drain's `risa ask --report` child meets the dead hub as HubDown and queues.
 beforeAll(() => {
-  copyLoops(main, { roots: ["loops/store/hub-ops.ts"] });
+  copyHub();
   symlinkSync(join(ROOT, "node_modules"), join(main, "node_modules"));
 });
 

@@ -26,7 +26,7 @@ import { afterAll, beforeAll, beforeEach, expect } from "vitest";
 import "../test-support/config-fixture.mjs";
 import { stubBacklogRead } from "../test-support/backlog-read-stub.ts";
 import { bgCalls, bgClaudeStub } from "../test-support/bg-claude-stub.ts";
-import { carryOnPrompt } from "../sessions/open-session.ts";
+import { carryOnPrompt } from "../sessions/open-choice.ts";
 import { adapterFor } from "../providers/door.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
@@ -153,6 +153,18 @@ export const calls = (f) => {
   const p = join(state, `${f}.calls`);
   return existsSync(p) ? readFileSync(p, "utf8").split("\n").filter(Boolean) : [];
 };
+/**
+ * Copies the hub child a live tick spawns (hub-ops.ts and all it reaches) into the fixture's repo, and
+ * keeps the shell scripts already there: the copy reaches the real session.sh, which would replace its stub.
+ */
+export const copyHub = () => {
+  const dir = join(main, "loops");
+  const kept = readdirSync(dir, { recursive: true, encoding: "utf8" })
+    .filter((f) => f.endsWith(".sh"))
+    .map((f) => [join(dir, f), readFileSync(join(dir, f))]);
+  copyLoops(main, { roots: ["loops/store/hub-ops.ts"] });
+  for (const [f, text] of kept) writeFileSync(f, text);
+};
 export const openCalls = () => calls("open").map((l) => l.split("\x1f").filter(Boolean));
 /** The stub claude's calls this test (bg-claude-stub.ts bgCalls): its background launches and agents reads. */
 export const claudeCalls = () => bgCalls(stubBin);
@@ -221,7 +233,7 @@ export const deadRecord = (name, extra = {}) => {
 /**
  * A stopped background session NAME (prd-<topic> or plan-<topic>), as session.sh --headless
  * records it, with its conversation's transcript: the wake after a usage limit resumes it
- * (open-session.ts's `resume` choice). Its config folder: the one its kind gets here (HOME's).
+ * (open-choice.ts's `resume` choice). Its config folder: the one its kind gets here (HOME's).
  */
 export const deadHeadless = (name, extra = {}) => {
   const [kind, ...rest] = name.split("-");

@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { formatPlan, mailTeller, markState, NUDGE_MIN, tendPlan } from "./tend.ts";
-import { tenderLive } from "./coordinator-live.ts";
 
 const NOW = Date.parse("2026-11-29T03:00:00Z");
 const MIN = 60_000;
@@ -244,13 +243,6 @@ describe("tendPlan", () => {
 
   it("markState refuses an unknown mark", () => {
     expect(() => markState({}, KEY, "rotated", NOW)).toThrow(/a mark is one of/);
-  });
-
-  it("tenderLive: a live record named tender, kind tender", () => {
-    expect(tenderLive({ sessions: [{ name: "tender", kind: "tender", live: true }] })).toBe(true);
-    expect(tenderLive({ sessions: [{ name: "tender", kind: "tender", live: false }] })).toBe(false);
-    expect(tenderLive({ sessions: [{ name: "tender", kind: "backlog", live: true }] })).toBe(false);
-    expect(tenderLive({})).toBe(false);
   });
 });
 

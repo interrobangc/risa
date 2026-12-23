@@ -1,6 +1,6 @@
 // The words a Codex session is opened with: a model and one prompt. It is given nothing else.
 import { Refusal } from "../adapter.ts";
-import type { LaunchWords } from "../adapter.ts";
+import type { LaunchWords, StartAsk } from "../adapter.ts";
 
 export function codexWords(words: readonly string[]): LaunchWords {
   let model: string | undefined;
@@ -18,3 +18,6 @@ export function codexWords(words: readonly string[]): LaunchWords {
     throw new Refusal(`a codex session takes --model and one prompt, not ${given.join(", ")}`);
   return { model, prompt, others: [] };
 }
+
+/** The words that ask for a start: its model, all a Codex session takes beside the prompt. */
+export const startWords = ({ model }: StartAsk): string[] => (model ? ["--model", model] : []);

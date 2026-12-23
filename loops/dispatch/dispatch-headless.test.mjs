@@ -20,7 +20,6 @@ import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { ROOT } from "../test-support/test-backlog-files.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
-import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { sessionLine } from "../dispatch.mjs";
 import { machineProblems } from "../config/machine.ts";
 import { STALE_S, isStuck, tickAgeS } from "./dispatch-tick.ts";
@@ -40,6 +39,7 @@ import {
   useDispatchRepo,
   worktree,
   loops,
+  copyHub,
 } from "./dispatch-fixture.mjs";
 
 describe("the machine config's headless", () => {
@@ -154,7 +154,7 @@ echo "\${CLAUDE_CONFIG_DIR:-default} $*" >> "$STUB_STATE/claude.calls"
     const setup = async () => {
       const { url, drop } = await freshHub(join(root, "live-hub"));
       onTestFinished(drop);
-      copyLoops(main, { roots: ["loops/store/hub-ops.ts"] });
+      copyHub();
       cpSync(join(ROOT, "db", "migrations"), join(main, "db", "migrations"), { recursive: true });
       if (!existsSync(join(main, "node_modules")))
         symlinkSync(join(ROOT, "node_modules"), join(main, "node_modules"));

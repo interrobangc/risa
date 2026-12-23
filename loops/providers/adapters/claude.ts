@@ -37,7 +37,7 @@ import {
 import { account } from "../claude/login.ts";
 import { POST_EVENTS, dropSettings, launchSettings, markForPosts } from "../claude/settings.ts";
 import { version } from "../claude/version.ts";
-import { launchWords } from "../claude/words.ts";
+import { launchWords, remoteName, startWords } from "../claude/words.ts";
 import { wrote } from "../claude/wrote.ts";
 import type {
   Adapter,
@@ -414,6 +414,8 @@ export const adapter: Adapter = {
     lastMessage: false,
   },
   words: launchWords,
+  startWords,
+  remoteName,
   command: (background, env) => `${claudeBin(env)}${background ? " --bg" : ""}`,
   version,
   /** `claude --settings <json> …`, on the launch's account. */

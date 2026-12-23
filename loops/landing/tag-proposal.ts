@@ -53,7 +53,7 @@
 //                         write posts once, and a later proposal's yes for the same version
 //                         posts afresh) asking it to run
 //                         `risa session request task ship-v<x-y-z> --brief <file> --model <a task's>`;
-//                         with none, that `task` request filed here (sessions/session-requests.ts
+//                         with none, that `task` request filed here (sessions/request-store.ts
 //                         createRequest). It keeps `ship: { version, proposal, via, brief,
 //                         request, at, refiles }` (`proposal`: the proposal's ask id) (`via`: coordinator or request) until a `v*` tag at or above
 //                         <x> exists; while none does and the task isn't in hand (its session

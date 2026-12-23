@@ -1,4 +1,4 @@
-// Named backlog sessions on request (session-requests.ts): the store, the pure
+// Named backlog sessions on request (request-store.ts and its neighbours): the store, the pure
 // decision and the command, against temporary folders. All text is fictional.
 import { spawnSync } from "node:child_process";
 import {
@@ -16,33 +16,24 @@ import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { ROTATING_GRACE_MS } from "../dispatch/dispatch-pick.ts";
 import { START_GRACE_MS } from "../dispatch/keep-alive.ts";
 import { requestStep } from "../dispatch/steps.ts";
 import { MAX_TEXT, listNotices } from "../attention/door.ts";
 import { raiseSeq, readSeq } from "../shared/folder-seq.ts";
 import { entries, outboxDir } from "../messaging/outbox.ts";
+import { cancelRequest, requestDecision, settleRequest, waitOutcome } from "./request-decision.ts";
+import { LOCK_STALE_MS, takeOverStaleLock, withRequestLock } from "./request-lock.ts";
+import { fileRequest } from "./request-plan-edit.ts";
 import {
   KEEP_SETTLED_MS,
-  LOCK_STALE_MS,
-  backlogRemoteOf,
-  cancelRequest,
   createRequest,
-  fileRequest,
-  pendingPart,
   readRequests,
-  requestDecision,
-  requestLine,
-  requestNotice,
-  settleRequest,
   stampRequest,
-  takeOverStaleLock,
   validName,
   RequestsDown,
-  waitLoop,
-  waitOutcome,
-  withRequestLock,
-} from "./session-requests.ts";
+} from "./request-store.ts";
+import { pendingPart, requestLine, requestNotice } from "./request-text.ts";
+import { waitLoop } from "./session-command.ts";
 import { RequestError } from "./request-error.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
@@ -74,32 +65,14 @@ const req = (id, name, extra = {}) => ({
   state: "pending",
   ...extra,
 });
-const live = (name, extra = {}) => ({ name, kind: "backlog", live: true, ...extra });
-const decide = (facts) => requestDecision({ processes: [], now: NOW, ...facts });
+const decide = (facts) =>
+  requestDecision({ processes: [], now: NOW, startGraceMs: START_GRACE_MS, ...facts });
 
-describe("names and process lines", () => {
+describe("names", () => {
   it("takes lowercase words and dashes only", () => {
     for (const n of ["reminders", "sort-the-labels", "b2"]) expect(validName(n)).toBe(true);
     for (const n of ["", "Caps", "a b", "-a", "a-", "a--b", "a_b", "a/b", "x".repeat(41)])
       expect(validName(n)).toBe(false);
-  });
-
-  it("reads a claude process's backlog Remote Control name", () => {
-    expect(backlogRemoteOf("claude --remote-control backlog You are")).toBe("backlog");
-    expect(backlogRemoteOf("claude --remote-control backlog - tasks You are")).toBe("backlog-tasks");
-    expect(backlogRemoteOf("claude --remote-control NA-backlog - tasks You are")).toBe("backlog-tasks");
-    expect(backlogRemoteOf("claude --remote-control NA-Garrett You are")).toBe("backlog");
-    expect(backlogRemoteOf("claude --remote-control=backlog-tasks You are")).toBe("backlog-tasks");
-    expect(backlogRemoteOf("claude --remote-control prd-a You are")).toBeNull();
-    expect(backlogRemoteOf("vim --remote-control backlog")).toBeNull();
-    expect(backlogRemoteOf("claude You could pass `--remote-control backlog`")).toBeNull();
-  });
-
-  it("reads a captain's Remote Control name as the main backlog session's", () => {
-    expect(backlogRemoteOf("claude --model opus --remote-control Picard You are")).toBe("backlog");
-    expect(backlogRemoteOf("claude --remote-control=Kirk")).toBe("backlog");
-    expect(backlogRemoteOf("claude --remote-control Picardy You are")).toBeNull();
-    expect(backlogRemoteOf("vim --remote-control Picard")).toBeNull();
   });
 });
 
@@ -142,7 +115,7 @@ describe("the store", () => {
   });
 
   it("refuses an unknown role, and a task with no brief", () => {
-    expect(() => createRequest(dir, { name: "ok", role: "hotfix" })).toThrow(/not a role: hotfix.*usage/);
+    expect(() => createRequest(dir, { name: "ok", role: "hotfix" })).toThrow(/not a role: hotfix/);
     expect(() => createRequest(dir, { name: "ok", role: "task" })).toThrow(/--brief/);
     expect(readRequests(dir)).toEqual([]);
   });
@@ -190,7 +163,7 @@ describe("the store", () => {
   const atBarrier = async (/** @type {string} */ task, /** @type {unknown[]} */ inputs) => {
     const go = new Int32Array(new SharedArrayBuffer(4));
     const modules = {
-      requests: new URL("./session-requests.ts", import.meta.url).href,
+      requests: new URL("./request-store.ts", import.meta.url).href,
       seq: new URL("../shared/folder-seq.ts", import.meta.url).href,
     };
     const code = `
@@ -334,127 +307,7 @@ describe("a plan-edit task (RISA-3098)", () => {
   });
 });
 
-describe("the decision", () => {
-  it("takes the oldest pending request", () => {
-    const d = decide({ requests: [req("r1", "old"), req("r2", "new")] });
-    expect(d).toMatchObject({ action: "open", request: { id: "r1" } });
-  });
-
-  it("skips settled requests: an opened or refused one is never taken again", () => {
-    const requests = [
-      req("r1", "a", { state: "opened", doneAt: new Date(NOW - 3_600_000).toISOString() }),
-      req("r2", "b", { state: "refused", doneAt: new Date(NOW).toISOString() }),
-    ];
-    expect(decide({ requests }).action).toBe("none");
-    expect(decide({ requests: [...requests, req("r3", "c")] })).toMatchObject({ request: { id: "r3" } });
-  });
-
-  // RISA-2547: a pause held every request, though a request is a session asked for by name.
-  it("opens the oldest pending request with no pause input; an unreadable process list takes nothing", () => {
-    const requests = [req("r1", "a")];
-    expect(decide({ requests })).toMatchObject({ action: "open", request: { id: "r1" } });
-    expect(decide({ requests, processes: null }).action).toBe("none");
-  });
-
-  it("refuses a pending request with the repo's work switch off, saying why, and opens it with it on", () => {
-    const requests = [req("r1", "a")];
-    const off = { on: false, why: `"work": false for /tmp/sample in /tmp/machine.json` };
-    const d = decide({ requests, work: off });
-    expect(d).toMatchObject({ action: "refuse", request: { id: "r1" } });
-    expect(d.why).toContain("the work switch is off");
-    expect(d.why).toContain(off.why);
-    expect(d.why).toContain("RISA_WORK_SELF=1");
-    expect(decide({ requests: [], work: off }).action).toBe("none");
-    expect(decide({ requests, work: { on: true, why: "on by default" } })).toMatchObject({
-      action: "open",
-      request: { id: "r1" },
-    });
-  });
-
-  // RISA-4453: a request for the very session already running was refused, and its wait exited 1.
-  it("serves a name already up, recorded or by hand; refuses one rotating or just opened", () => {
-    const requests = [req("r2", "a")];
-    const refused = { action: "refuse" };
-    const served = { action: "serve", request: { id: "r2" } };
-    expect(decide({ requests, sessions: [live("backlog-a")] })).toMatchObject(served);
-    expect(decide({ requests, processes: ["claude --remote-control backlog - a Hi"] })).toMatchObject(served);
-    expect(
-      decide({
-        requests,
-        sessions: [live("backlog-a", { live: false, rotating: true, rotatingAt: NOW - 1000 })],
-      }),
-    ).toMatchObject(refused);
-    const opened = req("r1", "a", { state: "opened", doneAt: new Date(NOW - 1000).toISOString() });
-    expect(decide({ requests: [opened, ...requests] })).toMatchObject(refused);
-  });
-
-  it("a name is free again once its session ended, its rotation expired or its start grace passed", () => {
-    const requests = [req("r2", "a")];
-    expect(decide({ requests, sessions: [live("backlog-a", { live: false })] }).action).toBe("open");
-    expect(
-      decide({
-        requests,
-        sessions: [
-          live("backlog-a", { live: false, rotating: true, rotatingAt: NOW - ROTATING_GRACE_MS - 1 }),
-        ],
-      }).action,
-    ).toBe("open");
-    const opened = req("r1", "a", {
-      state: "opened",
-      doneAt: new Date(NOW - START_GRACE_MS - 1).toISOString(),
-    });
-    expect(decide({ requests: [opened, ...requests] }).action).toBe("open");
-  });
-
-  it("the limit counts every live backlog-kind session, default and by hand included", () => {
-    const requests = [req("r1", "new")];
-    const facts = {
-      requests,
-      max: 3,
-      sessions: [live("backlog"), live("backlog-x"), { name: "prd-a", kind: "prd", live: true }],
-    };
-    expect(decide(facts).action).toBe("open");
-    const full = decide({ ...facts, processes: ["claude --remote-control backlog - byhand Hi"] });
-    expect(full).toMatchObject({ action: "refuse", why: "3 backlog sessions are live, the limit is 3" });
-  });
-
-  it("counts a record and its own process once, and a second process under one name twice", () => {
-    const requests = [req("r1", "new")];
-    const sessions = [live("backlog")];
-    const one = ["claude --remote-control backlog Hi"];
-    expect(decide({ requests, sessions, processes: one, max: 2 }).action).toBe("open");
-    expect(decide({ requests, sessions, processes: [...one, ...one], max: 2 }).action).toBe("refuse");
-  });
-
-  it("tells a captain-named main session from backlog-<name> ones: its record and process count once", () => {
-    const requests = [req("r1", "new")];
-    const captain = ["claude --remote-control Riker Hi"];
-    // Its process alone holds backlog, so it counts toward the limit, not as a request's name.
-    expect(decide({ requests, processes: captain, max: 1 })).toMatchObject({
-      action: "refuse",
-      why: "1 backlog sessions are live, the limit is 1",
-    });
-    expect(decide({ requests, sessions: [live("backlog")], processes: captain, max: 2 }).action).toBe("open");
-    // It never holds a backlog-<name>: a request beside it opens.
-    expect(decide({ requests: [req("r2", "riker")], processes: captain, max: 3 }).action).toBe("open");
-  });
-
-  it("the limit counts researcher and task sessions as backlog ones", () => {
-    const requests = [req("r1", "new", { role: "task" })];
-    const sessions = [live("backlog-tides", { role: "researcher" })];
-    const processes = ["claude --remote-control backlog - ship-v1 Hi"];
-    expect(decide({ requests, sessions, processes, max: 2 })).toMatchObject({
-      action: "refuse",
-      why: "2 backlog sessions are live, the limit is 2",
-    });
-    expect(decide({ requests, sessions, processes, max: 3 }).action).toBe("open");
-  });
-
-  it("a session still starting counts toward the limit", () => {
-    const d = decide({ requests: [req("r1", "new")], starting: ["backlog"], max: 1 });
-    expect(d).toMatchObject({ action: "refuse", why: "1 backlog sessions are live, the limit is 1" });
-  });
-
+describe("the notice", () => {
   it("words the notice both ways", () => {
     expect(requestNotice(req("r1", "a", { from: "backlog" }), { opened: true })).toBe(
       "request r1 (for backlog): opened `backlog - a`",
@@ -488,7 +341,7 @@ describe("the decision", () => {
 });
 
 describe("the open line", () => {
-  const sh = (/** @type {string} */ s) => `'${s}'`;
+  const sh = (/** @type {string} */ s) => (s.startsWith("--") ? s : `'${s}'`);
   const line = (extra) =>
     requestLine({
       request: req("r1", "tides", extra),
@@ -545,7 +398,7 @@ describe("the open line", () => {
 
 describe("the command", () => {
   const cli = (...args) =>
-    spawnSync("node", [join(HERE, "session-requests.ts"), ...args], {
+    spawnSync("node", [join(HERE, "../commands/session-front.ts"), ...args], {
       encoding: "utf8",
       env: {
         ...process.env,
@@ -640,7 +493,7 @@ describe("the command", () => {
 describe("session wait", () => {
   const sessions = () => join(root, "wait-sessions");
   const wait = (...args) =>
-    runGroup("node", [join(HERE, "session-requests.ts"), "wait", ...args], {
+    runGroup("node", [join(HERE, "../commands/session-front.ts"), "wait", ...args], {
       encoding: "utf8",
       env: { ...process.env, RISA_REQUESTS_DIR: dir, RISA_SESSIONS_DIR: sessions() },
       limit: 30,
@@ -784,7 +637,7 @@ describe("session wait rides out a dropped hub connection (RISA-4282)", () => {
 
 describe("withdrawing a request (RISA-3766)", () => {
   const cli = (...args) =>
-    runGroup("node", [join(HERE, "session-requests.ts"), "cancel", ...args], {
+    runGroup("node", [join(HERE, "../commands/session-front.ts"), "cancel", ...args], {
       encoding: "utf8",
       env: { ...process.env, RISA_REQUESTS_DIR: dir, RISA_SESSIONS_DIR: join(root, "no-sessions") },
       limit: 30,
@@ -827,7 +680,7 @@ describe("withdrawing a request (RISA-3766)", () => {
     expect(readRequests(dir).map((r) => r.id)).not.toContain(old.id);
     const recent = createRequest(dir, { name: "recent", now: Date.now() });
     cancelRequest(dir, recent.id);
-    const listed = runGroup("node", [join(HERE, "session-requests.ts"), "requests"], {
+    const listed = runGroup("node", [join(HERE, "../commands/session-front.ts"), "requests"], {
       encoding: "utf8",
       env: { ...process.env, RISA_REQUESTS_DIR: dir },
       limit: 30,
@@ -1074,7 +927,7 @@ describe("a cancel racing the dispatcher's stamp (RISA-3790)", () => {
           encoding: "utf8",
           env: {
             ...process.env,
-            REQUESTS_MODULE: join(HERE, "session-requests.ts"),
+            REQUESTS_MODULE: join(HERE, "request-lock.ts"),
             ERROR_MODULE: join(HERE, "request-error.ts"),
           },
         },
@@ -1259,7 +1112,7 @@ describe("the coordinator's mailbox (RISA-2230)", () => {
     );
     expect(acted).toBe(true);
     expect(box()).toHaveLength(0);
-    const w = runGroup("node", [join(HERE, "session-requests.ts"), "wait", r.id, "--timeout", "0"], {
+    const w = runGroup("node", [join(HERE, "../commands/session-front.ts"), "wait", r.id, "--timeout", "0"], {
       encoding: "utf8",
       env: { ...process.env, RISA_REQUESTS_DIR: p.requests, RISA_SESSIONS_DIR: p.sessions },
       limit: 30,

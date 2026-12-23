@@ -6,8 +6,9 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { sessionLine } from "../dispatch.mjs";
+import { orchestratorModel } from "./lander-model.ts";
 import { calls, ok, openCalls, root, setRows, useDispatchRepo } from "./dispatch-fixture.mjs";
-import { chooseCommand, orchestratorModelFor } from "../sessions/open-session.ts";
+import { chooseCommand, orchestratorModelFor } from "../sessions/open-choice.ts";
 
 const FLAGGED = { topic: "crust", flags: ["standing", "lander"] };
 const PLAIN = { topic: "crust", flags: ["standing"] };
@@ -83,21 +84,28 @@ describe("the opener's orchestrator model", () => {
   };
   /** @param {Record<string, any>} record @param {Record<string, any>} opts */
   const opener = (record, opts) =>
-    chooseCommand({ ...base, record, orchestrator: orchestratorModelFor("crust", "/w", record, opts) })
-      .command;
+    chooseCommand({
+      ...base,
+      record,
+      orchestrator: orchestratorModelFor("crust", "/w", record, {
+        row: () => null,
+        orchestratorModel,
+        ...opts,
+      }),
+    }).command;
 
   it("a flagged topic's closer takes the key; handed back, opus; unflagged, its saved model", () => {
     const opts = { config: project("sonnet"), machine: null };
-    expect(opener({ managed: true, lander: "open" }, { ...opts, readRow: reader(FLAGGED) })).toContain(
+    expect(opener({ managed: true, lander: "open" }, { ...opts, row: reader(FLAGGED) })).toContain(
       "--model sonnet --permission-mode",
     );
     expect(
-      opener({ managed: true, lander: "open", landerBack: 3 }, { ...opts, readRow: reader(FLAGGED) }),
+      opener({ managed: true, lander: "open", landerBack: 3 }, { ...opts, row: reader(FLAGGED) }),
     ).toContain("--model opus --permission-mode");
-    expect(opener({ managed: true, landerBack: 3 }, { ...opts, readRow: reader(FLAGGED) })).toContain(
+    expect(opener({ managed: true, landerBack: 3 }, { ...opts, row: reader(FLAGGED) })).toContain(
       "--model opus --permission-mode",
     );
-    expect(opener({ managed: true, model: "haiku" }, { ...opts, readRow: reader(PLAIN) })).toContain(
+    expect(opener({ managed: true, model: "haiku" }, { ...opts, row: reader(PLAIN) })).toContain(
       "--model haiku --permission-mode",
     );
   });
@@ -105,18 +113,18 @@ describe("the opener's orchestrator model", () => {
   it("reads the row only when a key is set and the wave wasn't handed back; a failed read: today's", () => {
     const throwing = reader(FLAGGED, true);
     const today = chooseCommand({ ...base, record: { model: "haiku" } }).command;
-    expect(opener({ model: "haiku" }, { config: project(undefined), machine: null, readRow: throwing })).toBe(
+    expect(opener({ model: "haiku" }, { config: project(undefined), machine: null, row: throwing })).toBe(
       today,
     );
-    expect(
-      opener({ landerBack: 2 }, { config: project("sonnet"), machine: null, readRow: throwing }),
-    ).toContain("--model opus ");
+    expect(opener({ landerBack: 2 }, { config: project("sonnet"), machine: null, row: throwing })).toContain(
+      "--model opus ",
+    );
     expect(throwing.calls).toBe(0);
-    expect(opener({ model: "haiku" }, { config: project("sonnet"), machine: null, readRow: throwing })).toBe(
+    expect(opener({ model: "haiku" }, { config: project("sonnet"), machine: null, row: throwing })).toBe(
       today,
     );
     expect(throwing.calls).toBe(1);
-    expect(opener({}, { config: project("sonnet"), machine: null, readRow: throwing })).toContain(
+    expect(opener({}, { config: project("sonnet"), machine: null, row: throwing })).toContain(
       "--model opus ",
     );
   });
