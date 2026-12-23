@@ -621,9 +621,9 @@ Intro.
 
     it("refuses a new slice when the replan check crashes, making nothing (RISA-3565)", () => {
       putRegistry("—");
-      const rotateTs = join(main, "loops/sessions/rotate.ts");
-      const saved = readFileSync(rotateTs, "utf8");
-      writeFileSync(rotateTs, 'throw new Error("rotate broke");\n');
+      const verdict = join(main, "loops/commands/close-verdict.ts");
+      const saved = readFileSync(verdict, "utf8");
+      writeFileSync(verdict, 'throw new Error("the verdict broke");\n');
       try {
         const before = { heads: heads(), dirs: loopsDirs(), leases: leases() };
         const r = newSlice("r", 1);
@@ -633,7 +633,7 @@ Intro.
         expect(loopsDirs()).toEqual(before.dirs);
         expect(leases()).toEqual(before.leases);
       } finally {
-        writeFileSync(rotateTs, saved);
+        writeFileSync(verdict, saved);
       }
     });
 

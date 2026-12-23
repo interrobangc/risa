@@ -369,7 +369,7 @@ async function registryStep(
       } catch (e) {
         console.error(`rm: couldn't read the PRD registry for ${topic}'s hot files: ${message(e)}`);
       }
-    const { clearsHot } = await import("../sessions/door.ts");
+    const { clearsHot } = await import("./close-verdict.ts");
     if (rows && clearsHot(rows, topic)) facts.clear_hot = topic;
     return facts;
   } finally {

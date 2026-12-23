@@ -1,9 +1,10 @@
 // session-end.ts: what end-session.sh reads before it ends a session, in one Node start
 // (RISA-4651): the record, the caller's ancestor claude, whether it ends itself, whether it is
-// headless, and the self-end mark were five to eight starts, one after another.
+// headless, and the self-end mark were five to eight starts, one after another. commands/end-front.ts
+// runs it, handing in the waiting ids of a topic's row.
 //
-//   node session-end.ts named <main> <name> [--twins]
-//   node session-end.ts own <main> [<worktree's session>]
+//   named <main> <name> [--twins]
+//   own <main> [<worktree's session>]
 //
 // Prints shell assignments for the script's eval:
 //   end_found     1 when `named`'s record is there; `own`: how the calling session was found,
@@ -16,16 +17,12 @@
 //
 // These are only the first reads. What guards a signal or a stop is read again by the script
 // right before it: sessions.ts target (the pid is the session's claude), sessions.ts live.
-import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import { oursAbove } from "../providers/door.ts";
-import { isMain } from "../shared/is-main.mjs";
 import { processTable } from "../shared/processes.ts";
 import { callerRecord } from "./record-target.ts";
 import { defaultDir, isHeadless, readRecord, writeRecord } from "./record.ts";
 import { liveRecord } from "./liveness.ts";
 import type { SessionRecord } from "./record.ts";
-import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { topicOfName } from "../roles/door.ts";
 
 type Facts = { found: string; name: string; pid: number | null; headless: boolean };
@@ -44,66 +41,40 @@ function quiet<T>(fn: () => T): T | null {
   }
 }
 
-/**
- * The waiting ids of prd-<topic> NAME's topic now, as a JSON array (RISA-3324), "" for another
- * session, an unreadable backlog or no such row. The backlog command runs on the config lib.sh's
- * backlog_run would give it, in a process of its own: one that fails or exits costs the ids alone.
- */
-async function endItems(main: string, name: string): Promise<string> {
-  const topic = topicOfName(name, "prd");
-  if (!topic) return "";
-  try {
-    const { backlogConfig } = await import("../commands/backlog-config.ts");
-    const env = { ...process.env };
-    const config = backlogConfig(env, main);
-    if (config) {
-      env.RISA_CONFIG = config;
-      delete env.RISA_CONFIG_FOUND;
-    }
-    const backlog = fileURLToPath(new URL("../commands/backlog-front.ts", import.meta.url));
-    const r = spawnSync(process.execPath, [...TS_HOOK_ARGS, backlog, "prd", "list", "--json"], {
-      cwd: main,
-      env,
-      encoding: "utf8",
-      stdio: ["inherit", "pipe", "ignore"],
-      maxBuffer: 64 * 1024 * 1024,
-    });
-    if (r.status !== 0) return "";
-    const row = JSON.parse(r.stdout).find((x: { topic?: string }) => x.topic === topic);
-    return Array.isArray(row?.waitingIds) ? JSON.stringify(row.waitingIds) : "";
-  } catch {
-    // fallback: no ids read, so the mark goes without them (the dispatcher takes its own look)
-    return "";
-  }
-}
+/** The ids waiting on TOPIC's row in MAIN now, or null when they can't be read. */
+export type WaitingIds = (main: string, topic: string) => string[] | null;
 
 /** Marks NAME's record as ended by itself (RISA-3188), its topic's waiting ids with it; never fails the end. */
-async function markSelf(main: string, dir: string, name: string): Promise<void> {
+function markSelf(main: string, dir: string, name: string, waitingIds: WaitingIds): void {
   const selfEnded = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
-  const items = await endItems(main, name);
+  const topic = topicOfName(name, "prd");
+  // Its topic's waiting ids now, as a JSON array (RISA-3324); an unreadable backlog costs the ids alone.
+  const ids = topic ? quiet(() => waitingIds(main, topic)) : null;
   // None read: the field goes, so an earlier end's ids never pass for this one's.
-  if (!quiet(() => writeRecord(dir, name, { selfEnded, selfEndItems: items || undefined })))
+  if (
+    !quiet(() => writeRecord(dir, name, { selfEnded, selfEndItems: ids ? JSON.stringify(ids) : undefined }))
+  )
     console.error(`warning: couldn't mark ${name}'s record as ended by itself`);
 }
 
 /** The record of a session named to `end`, marked when it is the caller's own. */
-async function named(main: string, name: string, twins: boolean): Promise<Facts> {
+function named(main: string, name: string, twins: boolean, waitingIds: WaitingIds): Facts {
   const dir = defaultDir();
   const record = quiet(() => readRecord(dir, name));
   if (!record) return { found: "", name, pid: null, headless: false };
   if (!twins) {
     const own = quiet(() => oursAbove(process.pid, processTable()));
-    if (own && own === record.pid) await markSelf(main, dir, name);
+    if (own && own === record.pid) markSelf(main, dir, name, waitingIds);
   }
   return { found: "1", name, pid: null, headless: isHeadless(record) };
 }
 
 /** The calling shell's own session: SESSION's (its worktree's) when live, else its ancestor claude's; marked. */
-async function own(main: string, session: string): Promise<Facts> {
+function own(main: string, session: string, waitingIds: WaitingIds): Facts {
   const dir = defaultDir();
   const here = session ? liveRecord(dir, session) : null;
   if (here) {
-    await markSelf(main, dir, session);
+    markSelf(main, dir, session, waitingIds);
     return { found: "record", name: session, pid: null, headless: isHeadless(here) };
   }
   let pid: number | null = null;
@@ -116,7 +87,7 @@ async function own(main: string, session: string): Promise<Facts> {
   // versioned claude, which the walk above never gives (it would be signalled).
   const caller = quiet(() => callerRecord(dir));
   const hit: { name: string; record: SessionRecord } | null = caller && "name" in caller ? caller : null;
-  if (hit) await markSelf(main, dir, hit.name);
+  if (hit) markSelf(main, dir, hit.name, waitingIds);
   return {
     found: pid ? "ancestor" : "",
     name: hit?.name ?? "",
@@ -125,14 +96,15 @@ async function own(main: string, session: string): Promise<Facts> {
   };
 }
 
-if (isMain(import.meta.url)) {
-  const [cmd, main, name = "", flag, ...more] = process.argv.slice(2);
+/** The header's program on ARGV: prints the assignments; exits 2 on a bad call. */
+export function endCommand(argv: string[], { waitingIds }: { waitingIds: WaitingIds }) {
+  const [cmd, main, name = "", flag, ...more] = argv;
   const usage = !main || more.length || (flag !== undefined && (cmd !== "named" || flag !== "--twins"));
   if (usage || (cmd !== "own" && !(cmd === "named" && name))) {
-    console.error("usage: session-end.ts named <main> <name> [--twins] | own <main> [<session>]");
+    console.error("usage: end-front.ts named <main> <name> [--twins] | own <main> [<session>]");
     process.exit(2);
   }
-  const f = cmd === "named" ? await named(main, name, !!flag) : await own(main, name);
+  const f = cmd === "named" ? named(main, name, !!flag, waitingIds) : own(main, name, waitingIds);
   const quoted = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
   console.log(
     [

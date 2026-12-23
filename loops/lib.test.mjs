@@ -185,7 +185,7 @@ describe("sourcing lib.sh", () => {
     });
 
     it("prints none of it when the script reads ahead", () => {
-      const ahead = `lib_reads=("${main}/loops/sessions/rotate-facts.ts" slice-x-1 1)`;
+      const ahead = `lib_reads=("${main}/loops/commands/rotate-front.ts" slice-x-1 1)`;
       const read = run(["-x"], "trace-ahead-cache", ahead);
       expect(read.node).toEqual(["start"]);
       expectTracedClean(read);

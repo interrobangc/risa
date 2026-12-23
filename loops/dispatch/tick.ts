@@ -33,7 +33,6 @@ import { drainSettings, stalledSessions } from "./drain-core.ts";
 import { laneCapOf, loadMachineConfig } from "../config/machine.ts";
 import {
   agentFor,
-  belowWave,
   cycledEntry,
   cycleSessions,
   inboxDirOf,
@@ -49,6 +48,7 @@ import {
   whoIsLive,
   writeRecord,
 } from "../sessions/door.ts";
+import { belowWave } from "../commands/close-verdict.ts";
 import { cycleLandings, cycleTarget } from "../commands/cycle-facts.ts";
 import { deadLaneStep } from "./dead-lane.ts";
 import { adoptLaunched, removeStart, settleLeft } from "./launch-left.ts";

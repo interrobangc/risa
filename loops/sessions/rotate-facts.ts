@@ -1,40 +1,24 @@
-// What sessions/rotate-into.sh reads before it ends a session, in one node start (RISA-3719:
-// a `node -e` per record field, and their own starts for the live pid, run-through, the
-// brief's check and the planner's model, cost a rotation 2.4-3.7 s). Light on imports on
-// purpose.
+// What a rotation reads of its sessions: rotate-into.sh's facts before it ends one (rotateInto, which
+// commands/rotate-front.ts prints with the reads of other areas, in one node start, RISA-3719), and, by
+// this program, rotate.sh's and the waits. Light on imports on purpose.
 //
 // CLI:
-//   node rotate-facts.ts facts <main checkout> <.loops folder> <rotate-into.sh's arguments…>
-//       prints shell assignments for rotate-into.sh's eval: kind, topic and slice_n (what the
-//       session's name says), hands_off (how that kind hands off, roles/door.ts; empty: it doesn't,
-//       or no kind has such a name, and nothing else is read); rec_found (1 when NAME has a
-//       record) and rec_<field> for auto kind role managed headless pid ended dir model
-//       remote cli (a field absent: empty); agent_cli and agent_label (the program an
-//       orchestrator or a planner goes on with, when not the default one: its id and its name); live_pid (the live session's pid, sessions.ts
-//       live's: read only when the script asks for it, else empty); plan_auto (1 when an
-//       orchestrator's plan's _Status_ says run-through); brief_why (why --brief can't lead a prompt);
-//       start_words (an array: its program's words for the model an orchestrator, a planner or a
-//       backlog session goes on with, roles/door.ts, none for that CLI's own default, and for its
-//       Remote Control name, `@remote@` in the name's place, none for a program that takes none).
-//   node rotate-facts.ts start <cwd> <rotate-into.sh's arguments…>
-//       lib.sh read_ahead's start (RISA-4615): machine.ts repo's answer for CWD, config.ts dump's and
-//       `facts`'s, in one process, as assignments (ahead_*) that name the folder and files each is for.
 //   node rotate-facts.ts ended-wait <name> <secs>
 //       waits up to SECS for NAME's record to say ended (its wrapper's end); exit 0 either way.
 //   node rotate-facts.ts after-end <name> <old pid> <secs>
 //       once the old pid is gone: ended-wait's wait when SECS > 0, then the old pid's mail waits and
 //       `asks --watch` stopped by that exact pid (messaging's stopOwned, RISA-4347), in this
 //       one process (RISA-3719's budget, RISA-4573); exit 0 either way.
-//   node rotate-facts.ts rotation <topic> <plan file> <name> <project> <dir|-> [<n>...]
-//       sessions/rotate.sh's reads for one rotation of a topic (RISA-3710: each was its own
-//       start, ~2 s a rotation): rotationFacts' tab-separated `key\tvalue` lines, then shownFact's.
-//       Nothing loaded at the top loads the namer (session-names.ts; context-size.ts, which rotate.ts
-//       imports, does), so a namer that fails as it loads costs only the name (RISA-1131).
+//   node rotate-facts.ts rotation <topic> <name> <project> [<n>...]
+//       sessions/rotate.sh's reads for one rotation of a topic (RISA-3710: each was its own start, ~2 s a
+//       rotation), its plan's rows on stdin (JSON, commands/rotate-front.ts plan's): rotationFacts'
+//       tab-separated `key\tvalue` lines, then shownFact's. Nothing loaded at the top loads the namer
+//       (session-names.ts; context-size.ts, which rotate.ts imports, does), so a namer that fails as it
+//       loads costs only the name (RISA-1131).
 //   node rotate-facts.ts handoff-wait <name> <pid> <secs>
 //       rotate --self's wait for its hand-off (waitHandoff): exit 0 started, 1 refused (its reason
 //       printed), 2 not seen in SECS. Here, not in rotate.ts, whose imports load the namer: a namer
 //       that fails as it loads never fails a hand-off (RISA-1131).
-import { spawnSync } from "node:child_process";
 import { readFileSync, rmSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
@@ -147,9 +131,34 @@ const quoted = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 /** Shell assignments for an eval, one a line. */
 const assignments = (vars: [string, string][]) => vars.map(([k, v]) => `${k}=${quoted(v)}`).join("\n");
 
-/** What `facts` prints for rotate-into.sh's ARGS in MAIN, whose .loops folder is LOOPS: the assignments the header lists. */
-async function factsText(main: string, loops: string, args: readonly string[]) {
+/** What planning knows of a session's topic, handed in by rotate-into.sh's front (commands/rotate-front.ts). */
+export type IntoGiven = {
+  /** Whether the plan of TOPIC, in its worktree under LOOPS, says run-through in its _Status_. */
+  runsThrough: (loops: string, topic: string) => Promise<boolean>;
+  /** The flags of TOPIC's row in MAIN that choose its planner's model. */
+  plannerFlags: (topic: string, main: string) => Promise<string[]>;
+};
+
+/**
+ * What rotate-into.sh evals for its ARGS (name, old pid, options) in MAIN, whose .loops folder is LOOPS, and
+ * the records' folder it was read from. Shell assignments, one a line: kind, topic and slice_n (what the
+ * session's name says); hands_off (how that kind hands off, roles/door.ts; empty: it doesn't, or no kind has
+ * such a name, and nothing else is read); rec_found (1 when NAME has a record) and rec_<field> (FACT_FIELDS,
+ * a field absent: empty); agent_cli and agent_label (the program an orchestrator or a planner goes on with,
+ * when not the default one: its id and its name); live_pid (the live session's pid: read only when the
+ * script asks for it, needsLive, else empty); plan_auto (1 when an orchestrator's plan's _Status_ says
+ * run-through); brief_why (why --brief can't lead a prompt); start_words (an array: its program's words for
+ * the model an orchestrator, a planner or a backlog session goes on with, none for that CLI's own default,
+ * and for its Remote Control name, `@remote@` in the name's place, none for a program that takes none).
+ */
+export async function rotateInto(
+  main: string,
+  loops: string,
+  args: readonly string[],
+  given: IntoGiven,
+): Promise<{ sessions: string; text: string }> {
   const [name = "", old = "", ...opts] = args;
+  const dir = defaultDir();
   const { kind = "", topic, n } = readName(name) ?? {};
   const handsOff = kind ? describe(kind, { when: "rotate" }).handsOff : null;
   const named: [string, string][] = [
@@ -158,16 +167,11 @@ async function factsText(main: string, loops: string, args: readonly string[]) {
     ["slice_n", String(n ?? "")],
     ["hands_off", handsOff ?? ""],
   ];
-  if (!handsOff) return assignments(named);
+  if (!handsOff) return { sessions: dir, text: assignments(named) };
   let brief: string | undefined;
   // Every option but --no-brief takes a value.
   for (let i = 0; i < opts.length; i += opts[i] === "--no-brief" ? 1 : 2)
     if (opts[i] === "--brief") brief = opts[i + 1];
-  // Loaded here, never at the top: the other subcommands start without it.
-  const planning = handsOff === "status" && topic ? await import("../planning/door.ts") : undefined;
-  const plan = planning?.planFileIn(join(loops, topic ?? ""), topic ?? "", "plan");
-  const planner: [string, string] | undefined = handsOff === "plan" ? [topic ?? "", main] : undefined;
-  const dir = defaultDir();
   const record = readRecord(dir, name) as Record<string, unknown> | null;
   const out: [string, string][] = [...named, ["rec_found", record ? "1" : ""]];
   for (const k of FACT_FIELDS) out.push([`rec_${k}`, fieldText(record, k)]);
@@ -180,19 +184,15 @@ async function factsText(main: string, loops: string, args: readonly string[]) {
     if (s.state === "live") live = String(s.pid);
   }
   out.push(["live_pid", live]);
-  let planText = "";
-  if (plan)
-    try {
-      planText = readFileSync(plan, "utf8");
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-        console.error(`rotate: ${plan} didn't read: ${e instanceof Error ? e.message : String(e)}`);
-    }
-  out.push(["plan_auto", planning?.runsThrough(planText) ? "1" : ""]);
+  const auto = handsOff === "status" && topic ? await given.runsThrough(loops, topic) : false;
+  out.push(["plan_auto", auto ? "1" : ""]);
   out.push(["brief_why", (brief && briefProblem(brief)) || ""]);
-  const model = await modelText(record, kind, planner);
-  const words = adapterFor(cli).startWords({ model, remote: REMOTE });
-  return `${assignments(out)}\nstart_words=(${words.map(quoted).join(" ")})`;
+  const flags = handsOff === "plan" ? () => given.plannerFlags(topic ?? "", main) : undefined;
+  const words = adapterFor(cli).startWords({ model: await modelText(record, kind, flags), remote: REMOTE });
+  return {
+    sessions: dir,
+    text: `${assignments(out)}\nstart_words=(${words.map(quoted).join(" ")})`,
+  };
 }
 
 /** The program RECORD's session of KIND goes on with: an orchestrator or a planner keeps its own. */
@@ -203,7 +203,7 @@ const programKept = (record: Record<string, unknown> | null, kind: string): stri
 async function modelText(
   record: Record<string, unknown> | null,
   kind: string,
-  planner: [topic: string, main: string] | undefined,
+  plannerFlags: (() => Promise<string[]>) | undefined,
 ): Promise<string> {
   if (kind !== "prd" && kind !== "plan" && kind !== "backlog") return "";
   const recorded = fieldText(record, "model");
@@ -212,11 +212,9 @@ async function modelText(
   let flags: string[] = [];
   let machine;
   // Each loaded only where the answer turns on it: a rotation's start stays light.
-  if (planner && !recorded && !named)
+  if (plannerFlags && !recorded && !named)
     try {
-      await import("../config/config-or-exit.ts");
-      const { plannerFlags } = await import("../planning/door.ts");
-      flags = plannerFlags(...planner);
+      flags = await plannerFlags();
     } catch (e) {
       console.error(`rotate: the planner's model didn't read: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -234,61 +232,43 @@ async function modelText(
   return describe(kind, facts).model[provider] ?? "";
 }
 
-/**
- * What `start` prints: lib.sh read_ahead's assignments for CWD, then the facts of rotate-into.sh's
- * ARGS. Best effort: a read that fails is left out and lib.sh's, or the script's, own start of it
- * names the fault. The configs' modules load here alone, so a `facts` start stays light.
- */
-async function startText(cwd: string, args: string[]) {
-  const { loadMachineConfig, repoLines } = await import("../config/machine.ts");
-  const { configPath, dumpText, loadConfig } = await import("../config/config.ts");
-  const { findRepo } = await import("../commands/here.ts");
-  const out: [string, string][] = [];
+/** A row of a plan's _Status_ table, as planning reads it. */
+export type PlanRow = { n: number | string; state: string };
+
+/** The slices whose _Status_ row reads `held`: handed off and merged later on purpose (RISA-1711). */
+export const heldSlices = (rows: PlanRow[]) =>
+  rows.filter((r) => /^held\b/i.test(r.state)).map((r) => String(r.n));
+
+/** The plan's rows on stdin (commands/rotate-front.ts plan's `rows`); none when they don't read. */
+export function rowsOnStdin(): PlanRow[] {
   try {
-    const lines = repoLines(loadMachineConfig(), cwd);
-    out.push(["ahead_repo_cwd", cwd], ["ahead_repo_rc", lines === null ? "1" : "0"]);
-    out.push(["ahead_repo", lines ?? ""]);
-    // The environment lib.sh exports once it has found the repo: the config and the sessions are read by it.
-    const repo = findRepo(process.cwd(), process.env);
-    Object.assign(process.env, repo.env);
-    const file = configPath();
-    const text = readFileSync(file, "utf8");
-    const dump = dumpText(loadConfig());
-    if (readFileSync(file, "utf8") === text)
-      out.push(["ahead_config_at", file], ["ahead_config_text", text], ["ahead_config", dump]);
-    const facts = await factsText(repo.main, repo.loops, args);
-    out.push(["ahead_facts_at", `${repo.main}\n${defaultDir()}`], ["ahead_facts", facts]);
+    const rows: unknown = JSON.parse(readFileSync(0, "utf8"));
+    return Array.isArray(rows) ? rows : [];
   } catch {
-    // fallback: what was read stands; lib.sh's or the script's own start of the rest names the fault
+    // fallback: a plan that can't be read holds nothing
+    return [];
   }
-  return assignments(out);
 }
 
 /**
- * What rotate.sh reads for one rotation of TOPIC, gathered in one node start (RISA-3710: each
- * was its own start, ~0.1-0.25 s apiece). Tab-separated `key\tvalue` lines, each read best effort:
- *   - `outstanding` (only given DIR, not "-": a mid-wave rotation skips it): ci/outstanding.mjs's
- *     exit code for TOPIC's runs from DIR (0 none, 10 some, 5 GitHub can't be read), and
- *     `outstanding-runs`: those runs, ", "-joined;
- *   - `held`: the plan's held slices (rotate.ts heldSlices); `headless`: of the slice numbers given, those
+ * What rotate.sh reads of the sessions for one rotation of TOPIC, gathered in one node start (RISA-3710:
+ * each was its own start, ~0.1-0.25 s apiece). Tab-separated `key\tvalue` lines, each read best effort:
+ *   - `held`: the plan's held slices (heldSlices of ROWS); `headless`: of the slice numbers given, those
  *     whose slice-<topic>-<n> record is live and headless (slice-session.ts live's rule);
  *   - `pid`: NAME's live pid (sessions.ts live), empty when none;
  * shownFact gives the last line, `shown`.
  */
-export async function rotationFacts({
+export function rotationFacts({
   topic,
-  plan,
   name,
-  dir,
   slices,
+  rows,
 }: {
   topic: string;
-  plan: string;
   name: string;
-  dir: string | null;
   slices: string[];
+  rows: PlanRow[];
 }) {
-  const lines: [string, string][] = [];
   const guard = <T>(f: () => T, fallback: T) => {
     try {
       return f();
@@ -297,65 +277,20 @@ export async function rotationFacts({
       return fallback;
     }
   };
-  if (dir) {
-    let code = 5;
-    let runs = "";
-    try {
-      const { describeRun, isTopicRun, outstandingRuns } = await (
-        await import("../testing/door.ts")
-      ).ciOutstanding();
-      const { gh } = await import("../config/host.ts");
-      const all = outstandingRuns({
-        git: (a: string[]) => {
-          const r = spawnSync("git", a, {
-            encoding: "utf8",
-            stdio: ["ignore", "pipe", "pipe"],
-            timeout: 15_000,
-            cwd: dir,
-          });
-          return { ok: r.status === 0, out: (r.stdout ?? "").trim() };
-        },
-        gh: (a: string[]) => gh(a, { cwd: dir, timeout: 15_000 }),
-      });
-      if (all) {
-        const ours = all.filter((r) => isTopicRun(r.name, topic));
-        code = ours.length ? 10 : 0;
-        runs = ours.map((r) => describeRun(r).replace(/\n/g, ", ")).join(", ");
-      }
-    } catch {
-      // fallback: unreadable reads as GitHub unreadable: rotate.sh refuses, as before
-    }
-    lines.push(["outstanding", String(code)], ["outstanding-runs", runs]);
-  }
-  const planText = guard(() => readFileSync(plan, "utf8"), "");
-  let held = "";
-  try {
-    // Loaded here, never at the top: rotate-into.sh's start stays light.
-    const { statusRows } = await import("../planning/door.ts");
-    held = (statusRows(planText) ?? [])
-      .filter((r) => /^held\b/i.test(r.state))
-      .map((r) => r.n)
-      .join(" ");
-  } catch {
-    // fallback: a plan that can't be read holds nothing
-  }
-  lines.push(["held", held]);
   const sessions = guard(() => defaultDir(), "");
-  lines.push([
-    "headless",
-    slices
-      .filter((n) =>
-        guard(() => {
-          const r = readRecord(sessions, `slice-${topic}-${n}`);
-          return !!r && isHeadless(r) && recordLive(r);
-        }, false),
-      )
-      .join(" "),
-  ]);
+  const headless = slices.filter((n) =>
+    guard(() => {
+      const r = readRecord(sessions, `slice-${topic}-${n}`);
+      return !!r && isHeadless(r) && recordLive(r);
+    }, false),
+  );
   const record = guard(() => readRecord(sessions, name), null);
   const live = guard(() => (record ? liveState(record) : null), null);
-  lines.push(["pid", live?.state === "live" ? String(live.pid) : ""]);
-  return lines.map(([k, v]) => `${k}\t${v.replace(/[\t\n]/g, " ")}`).join("\n");
+  return [
+    `held\t${heldSlices(rows).join(" ")}`,
+    `headless\t${headless.join(" ")}`,
+    `pid\t${live?.state === "live" ? live.pid : ""}`,
+  ].join("\n");
 }
 
 /**
@@ -383,18 +318,10 @@ async function program() {
     const out = await waitHandoff(defaultDir(), name, Number(rest[0]), Number(rest[1]) || 0);
     if (out.why) console.log(out.why);
     process.exit(out.state === "started" ? 0 : out.state === "refused" ? 1 : 2);
-  } else if (cmd === "facts" && name && rest.length >= 3) {
-    const [loops = "", ...args] = rest;
-    console.log(await factsText(name, loops, args));
-  } else if (cmd === "start" && name) {
-    console.log(await startText(name, rest));
   } else if (cmd === "rotation") {
-    const [plan = "", rname = "", project = "", dir = "-", ...slices] = rest;
+    const [rname = "", project = "", ...slices] = rest;
     // Written as each is known, synchronously: the namer's load may end the process.
-    writeSync(
-      1,
-      `${await rotationFacts({ topic: name ?? "", plan, name: rname, dir: dir === "-" ? null : dir, slices })}\n`,
-    );
+    writeSync(1, `${rotationFacts({ topic: name ?? "", name: rname, slices, rows: rowsOnStdin() })}\n`);
     writeSync(1, `${await shownFact(rname, project)}\n`);
   } else if ((cmd === "ended-wait" || cmd === "after-end") && name) {
     const [old, secs] = cmd === "after-end" ? [Number(rest[0]), rest[1]] : [0, rest[0]];
@@ -416,7 +343,7 @@ async function program() {
     }
   } else {
     console.error(
-      "usage: rotate-facts.ts facts <main> <loops> <args…> | start <cwd> <args…> | ended-wait <name> <secs> | after-end <name> <old pid> <secs> | rotation <topic> <plan> <name> <project> <dir|-> [<n>...]",
+      "usage: rotate-facts.ts ended-wait <name> <secs> | after-end <name> <old pid> <secs> | handoff-wait <name> <pid> <secs> | rotation <topic> <name> <project> [<n>...]",
     );
     process.exit(2);
   }

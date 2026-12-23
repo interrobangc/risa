@@ -14,7 +14,7 @@ The only thing other code may use. The code moves in by parts (RISA-5020); `seal
 - **Start and reopen**, headless or hosted: which command brings a session back (`chooseFor`, `chooseMainFor`), handed what other areas know of its topic (`OpenFacts`, from `loops/commands/open-front.ts`). A program's own words for a start are its adapter's (`startWords`); the one a script still adds is `session.sh`'s `--permission-mode`, to a start that names none.
 - **Requests** for a session: filed, listed, settled and withdrawn (`request-store.ts`), decided from values (`requestDecision`, `watchDecision`: the dispatcher hands in its start grace and why nothing opens), and worded (`request-text.ts`). `risa session` is `loops/commands/session-front.ts`'s.
 - **The release cycle and the hand-over:** which standing sessions a new release restarts, handed the release and the landings (`loops/commands/cycle-facts.ts`); a request that is the live coordinator's, handed the send.
-- **End and rotate.**
+- **End and rotate:** what ending a session needs (`endCommand`), a sign-off judged from values (`byeCommand`, handed what other areas know as `ByeGiven`), and the facts a hand-over goes on with (`rotateInto`, handed two answers of planning's as `IntoGiven`). Whether a topic closes in place of a hand-over is not sessions' to say: `rotate.sh` asks `loops/commands/close-verdict.ts` and acts on its exit code.
 - **The context watch:** a session's size and limits, the reminder, the heartbeat of what each agent does. The hook (`context.ts`) hands the watch what it needs of other areas as functions (`HookFacts`): the watcher's start, the tender's wake, a slice's hand-off, where a plan is kept.
 - **Names:** a session's name from its kind and topic, and back.
 - **Agent jobs, the Codex companion, the prompt facts:** the _Receiving from_ sections below.
@@ -80,6 +80,14 @@ Ours, but not judged here: `research.ts`, which has no home named; the dispatche
 
 The base (config, shared, and of the store the modules the seal names), and the doors of roles, providers, messaging, jobs and attention. Three more doors are a true need, each of a program run by path with nobody above it: fleet's (the Codex companion and the hook wake the tender), usage's (the companion passes a reading on), the backlog's (a job's one-shot run is let into its queue folder). What `leaving` names goes with its part or its area's round. `pnpm contexts` fails on any other, by `seal.json` in this folder.
 
+**The commands its scripts start**, each because a script can be handed no function:
+
+- `rotate.sh`: `rotate-front.ts` (the plan's saved state, outstanding runs and rows), `close-verdict.ts` (close or go on), `rm.sh` (the close itself) and `stack-lib.sh`.
+- `rotate-into.sh`: `rotate-front.ts` (the hand-over's facts, a slice's slot), `prompt.sh` (the next session's prompt), `cli.ts` (`risa inbox`, checked, then run) and the store's `brief-home.ts` (where a brief is kept).
+- `end-session.sh`: `end-front.ts` (the waiting ids) and `message-pickup.ts` (drops the ended session's mailbox).
+- `open-session.sh`: `open-front.ts` (what other areas know of the topic).
+- `session.sh`: `cost-front.ts` (what the session spent) and planning's `builder-topic.ts` (whether its topic has a builder).
+
 ## Formats that must not change
 
 Older releases, running sessions and risa-console read these.
@@ -101,4 +109,4 @@ Older releases, running sessions and risa-console read these.
 - **The folders:** no file outside builds a record's or a heartbeat's path but the listed ones, each with its reason.
 - **The process table:** no front reads it for a session.
 - **A program's flags:** no module here names one.
-- **The entries:** only the listed modules run as a process.
+- **The entries:** only the listed modules run as a process, and no script here starts a program of an area above but the ones listed.
