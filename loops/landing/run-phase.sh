@@ -10,7 +10,7 @@
 # On TERM or INT the child is ended and waited for, and the exit is 143.
 phase_causes=" drift ci brake time-gate fence usage stale-head codex code-review docs-budget precondition resume skeptic card tier tip-moved queue gh "
 run_phase() {
-  local dir pid code=0 key value name
+  local dir pid code=0 line key name
   name=$(basename "$1")
   phase_outcome="" phase_reason="" phase_cause="" phase_why="" phase_exit=""
   dir=$(mktemp -d "${TMPDIR:-/tmp}/risa-land-phase.XXXXXX")
@@ -20,10 +20,11 @@ run_phase() {
   wait "$pid" || code=$?
   trap - TERM INT
   if [[ -f $dir/result ]]; then
-    while IFS='=' read -r key value; do
+    while IFS= read -r line; do
+      key=${line%%=*}
       [[ $key =~ ^[a-z][a-z0-9_]*$ ]] || continue
       # Every backslash of a value is doubled but a newline's: %b turns both back.
-      printf -v "phase_$key" '%b' "$value"
+      printf -v "phase_$key" '%b' "${line#*=}"
     done < "$dir/result"
   fi
   rm -rf "$dir"

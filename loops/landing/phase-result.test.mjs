@@ -64,6 +64,14 @@ describe("a phase's answer, read back by run_phase", () => {
     expect(readFileSync(file, "utf8")).toBe(value);
   });
 
+  it.each(["abc=", "=", "a==", ""])("a value ending as %j comes back whole", (value) => {
+    const r = run(
+      `writePhase(out, { outcome: "go", values: { seen: ${JSON.stringify(value)} } });`,
+      `echo "[$phase_seen]"`,
+    );
+    expect(r.stdout).toContain(`[${value}]\n`);
+  });
+
   it("run_phase knows each cause of the type", () => {
     const known = runGroup("bash", ["-c", `source "${join(HERE, "run-phase.sh")}"; echo $phase_causes`], {
       encoding: "utf8",

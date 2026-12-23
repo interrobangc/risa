@@ -7,7 +7,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { branch, commit, config, git, repo, root, useLandRepo } from "../test-support/land-fixture.mjs";
 import { runGroup } from "../test-support/test-temp.mjs";
-import { LANDED_AS } from "./land-report.ts";
+import { LANDED_AS, reportBody } from "./land-report.ts";
+import { quarantineLines } from "./quarantine-drop.ts";
 
 useLandRepo();
 
@@ -30,6 +31,7 @@ describe("the steps past a merge, from a journal", () => {
       journal(),
       `{"step":"mark","at":"2026-03-01T10:00:00.000Z","branch":"prd/throwaway-x","path":"local","tip":"${tip}","msg":"feat(throwaway-x): t","topic":"throwaway-x","number":"","url":"","wantToTest":"1","toTest":"${report()}","toTestStem":"","toTestBody":"${join(folder(), "body.md")}","changed":"web/b.ts","gateBase":"${tip}","gateRun":"77","pid":"1","closing":""${fields}}\n`,
     );
+  const prd = () => JSON.parse(readFileSync(config, "utf8")).tool.prd;
   const run = (...more) => {
     const out = join(root, "result");
     const words = {
@@ -60,12 +62,20 @@ describe("the steps past a merge, from a journal", () => {
 
   it("flakes that can't be filed: exit 5, the command to retry said and in the report, the rest done", () => {
     cutOff(',"gateFlakes":"1"');
+    const facts = { topic: "throwaway-x", branch: "prd/throwaway-x", trunk: "dev", path: "local", url: "" };
+    const words = { subject: "t", heading: "", at: "", commits: "", check: "green", tier: "", verdicts: "" };
+    const lists = { items: null, changed: ["web/b.ts"], tries: [], notes: [], next: ["then: rm it"] };
+    writeFileSync(
+      join(folder(), "body.md"),
+      reportBody({ ...facts, ...words, ...lists, forced: false, unreviewed: false }),
+    );
     commit({ "ci/ci.mjs": "process.exit(1);\n" }, "a filing that fails");
     const r = run();
     expect(r.result, r.stderr).toContain("exit_code=5\n");
     const retry = `ci file prd/throwaway-x --base ${tip} --run 77`;
     expect(r.stderr).toContain(retry);
-    expect(readFileSync(report(), "utf8")).toContain(retry);
+    const last = readFileSync(report(), "utf8").split("## After landing\n\n")[1];
+    expect(last).toBe(`- then: rm it\n- The flakes weren't all filed. Retry: \`${prd()} ${retry}\`\n`);
     expect(existsSync(journal())).toBe(false);
   });
 
@@ -109,6 +119,61 @@ describe("the steps past a merge, from a journal", () => {
     } finally {
       chmodSync(folder(), 0o700);
     }
+  });
+
+  it("an install whose pipeline fails has failed, though its last command didn't: its log stays", () => {
+    cutOff();
+    writeFileSync(journal(), readFileSync(journal(), "utf8").replace('"web/b.ts"', '"package.json"'));
+    const own = JSON.parse(readFileSync(config, "utf8"));
+    own.commands.install = "{ echo out of date; false; } | cat";
+    writeFileSync(config, JSON.stringify(own));
+    const r = run();
+    expect(r.result, r.stderr).toContain("exit_code=0\n");
+    expect(r.stdout).toContain("the main checkout's install didn't run: the install failed (its log: ");
+    expect(r.stdout).not.toContain("installed them");
+    expect(readFileSync(join(repo, ".git", "risa-land-install.log"), "utf8")).toBe("out of date\n");
+  });
+
+  it("dev-sync brings a tree whose backlog this program can't load: the topic is still marked done", () => {
+    commit(
+      {
+        "loops/commands/backlog-front.ts": `const [a, b] = process.argv.slice(2);
+if (a === "prd") console.log(b === "list" ? '[{"topic":"throwaway-x","flags":[],"hot":[]}]' : "");
+else console.log('[{"id":"B-1","status":"landed"}]');
+`,
+      },
+      "a backlog with the topic's row",
+    );
+    git("checkout", "-q", "prd/throwaway-x");
+    tip = commit(
+      {
+        "plans/throwaway-x-plan.md":
+          "# Plan: X\n\n## Status\n\n| Slice | Wave | State | Merge |\n| - | - | - | - |\n| 1 | 1 | merged | abc |\n",
+      },
+      "its plan",
+    );
+    git("checkout", "-q", "dev");
+    git("merge", "-q", "--no-ff", "-m", "feat(throwaway-x): t", "prd/throwaway-x");
+    const before = git("rev-parse", "dev");
+    commit({ "backlog/door.ts": "throw new Error('from after the sync');\n" }, "another tree");
+    git("push", "-q", "origin", "dev");
+    git("reset", "-q", "--hard", before);
+    cutOff();
+    writeFileSync(journal(), readFileSync(journal(), "utf8").replace('"path":"local"', '"path":"pr"'));
+    const r = run();
+    expect(r.result, r.stderr).toContain("exit_code=0\n");
+    expect(git("rev-parse", "dev")).toBe(git("rev-parse", "origin/dev"));
+    expect(r.stdout, r.stderr).toContain("Marked throwaway-x done in the PRD registry");
+  });
+
+  it("a quarantine list that comes with dev-sync is read then", async () => {
+    const d = { main: repo, topic: "x", trunk: "dev", closing: "B-1", list: "ci/late-list.txt" };
+    const lines = await quarantineLines(d);
+    expect(lines.owed()).toBe(false);
+    commit({ [d.list]: "web/a.test.ts\tflaky\tB-1\nweb/b.test.ts\tflaky\tB-2\n" }, "the first list");
+    expect(lines.owed()).toBe(true);
+    lines.drop("commit");
+    expect(readFileSync(join(repo, d.list), "utf8")).toBe("web/b.test.ts\tflaky\tB-2\n");
   });
 
   it("a journal it can't write is a refusal at that step, with the way on, nothing after it run", () => {

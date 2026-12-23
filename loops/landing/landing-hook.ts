@@ -11,7 +11,7 @@ export function hookLines(command: string | undefined, words: string[], input = 
   if (!command) return [];
   const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" });
   if (top.status !== 0) return [];
-  const r = spawnSync("bash", ["-c", `${command} "$@"`, "landing-hook", ...words], {
+  const r = spawnSync("bash", ["-c", `set -uo pipefail\n${command} "$@"`, "landing-hook", ...words], {
     cwd: top.stdout.trim(),
     encoding: "utf8",
     input,

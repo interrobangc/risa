@@ -13,8 +13,9 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
+import { noticesDirOf } from "../attention/door.ts";
 import { loadConfig } from "../config/config.ts";
-import { slicesLeft } from "../planning/door.ts";
+import { planFile, slicesLeft } from "../planning/door.ts";
 import { markLanded } from "../review/door.ts";
 import { isAncestor, isMain } from "../shared/is-main.mjs";
 import { withLock } from "../shared/lock.ts";
@@ -72,6 +73,8 @@ const remove = (file: string) => void (file && attempt(() => rmSync(file, { forc
 
 export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult> {
   const { config } = loadConfig();
+  // dev-sync moves the checkout this program runs from: what it asks after it is loaded before it.
+  attempt(() => void itemsLeft([]));
   const env = process.env;
   const say = (line: string) => console.log(line);
   const warn = (line: string) => console.error(`warning: ${line}`);
@@ -144,7 +147,7 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
   const backlogEnv = o.backlogConfig
     ? { ...env, RISA_CONFIG: o.backlogConfig, RISA_CONFIG_FOUND: undefined }
     : env;
-  const backlog = (words: string[], both = false) => {
+  const backlog = (words: string[]) => {
     if (o.backlogConfig === "none") return { ok: false, out: "", err: "" };
     const r = spawnSync("node", [join(LOOPS, "commands/backlog-front.ts"), ...words], {
       cwd: o.main,
@@ -154,7 +157,7 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
     });
     return {
       ok: r.status === 0,
-      out: trimmed(both ? `${r.stdout}${r.stderr}` : r.stdout),
+      out: trimmed(r.stdout),
       err: trimmed(r.stderr),
     };
   };
@@ -189,7 +192,7 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
   };
   const kindName = landed.kind === "plan" ? "plan" : landed.kind;
   const session = `${kindName}-${landed.kind === "prd" ? topic : slug}`;
-  const notices = { ...env, RISA_NOTICES_DIR: env.RISA_NOTICES_DIR || join(o.loops, ".notices") };
+  const notices = { ...env, RISA_NOTICES_DIR: noticesDirOf(o.main, env) };
   const postNotice = (text: string) =>
     spawnSync(
       "node",
@@ -327,7 +330,11 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
   const topicDone = () => {
     const shown =
       config.inbox?.planning === true ? backlog(["plans", "show", topic, "plan", "--ref", tip]) : null;
-    const plan = shown ? (shown.ok ? shown.out : null) : git("show", `${tip}:plans/${topic}-plan.md`);
+    const plan = shown
+      ? shown.ok
+        ? shown.out
+        : null
+      : git("show", `${tip}:${planFile(config, topic, "plan")}`);
     const left = plan === null ? null : slicesLeft(plan);
     if (!left || left.length) return;
     const rows = json<Parameters<typeof doneFlags>[0]>(["prd", "list", "--json"]);
@@ -367,9 +374,12 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
     if (!why) {
       // One log at a fixed path, removed on success: at most one failed install's is ever kept (RISA-1310).
       const log = git("rev-parse", "--path-format=absolute", "--git-path", "risa-land-install.log") ?? "";
-      const r = spawnSync("bash", ["-c", `{ ${command || "exit 127"}\n} > "$1" 2>&1`, "install", log], {
-        cwd: o.main,
-      });
+      const r = spawnSync(
+        "bash",
+        // As land.sh's own shell: a pipeline fails with any of its commands.
+        ["-c", `set -uo pipefail\n{ ${command || "exit 127"}\n} > "$1" 2>&1`, "install", log],
+        { cwd: o.main },
+      );
       if (r.status === 0) {
         say(`dependencies changed: installed them in the main checkout (${command})`);
         remove(log);
@@ -472,13 +482,14 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
     flakeRetry,
     fileSplits: splits,
     hotfixItems() {
-      const r = backlog(["hotfix-landed", o.branch, tip], true);
-      const last = lastLine(r.out);
+      const r = backlog(["hotfix-landed", o.branch, tip]);
+      const last = lastLine(r.ok ? r.out : r.err || r.out);
+      if (r.ok && r.err) console.error(r.err);
       if (!r.ok)
         warn(
           `couldn't mark the items ${o.branch} names landed (${last}): \`${config.tool.backlog} hotfix-landed ${o.branch} ${tip}\``,
         );
-      else if (last !== "landed: none") say(`Hotfix items ${last}`);
+      else if (last && last !== "landed: none") say(`Hotfix items ${last}`);
     },
     topicDone,
     install() {

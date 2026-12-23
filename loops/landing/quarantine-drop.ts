@@ -26,8 +26,9 @@ export type QuarantineLines = { owed(): boolean; drop(how: "amend" | "commit"): 
 /** D's lines, their reader loaded: CI's lists load as they are asked for. */
 export async function quarantineLines(d: Drop): Promise<QuarantineLines> {
   const file = join(d.main, d.list);
-  const none = () => !d.list || !d.closing || !existsSync(file);
-  if (none()) return { owed: () => false, drop() {} };
+  if (!d.list || !d.closing) return { owed: () => false, drop() {} };
+  // Looked for at each question: a dev-sync between two may bring the list in.
+  const none = () => !existsSync(file);
   const { dropLanded } = await import("./land-quarantine.ts");
   let normalize = (id: string) => id;
   try {
@@ -67,8 +68,10 @@ function dropFrom(
     if (!out.removed.length) return;
     writeFileSync(file, out.text);
     removed = out.removed;
-  } catch {
-    return console.error(`warning: couldn't read ${d.list} for the lines of ${d.closing} (ignored)`);
+  } catch (e) {
+    return console.error(
+      `warning: ${d.list} keeps its lines for ${d.closing}: ${(e as Error).message} (ignored)`,
+    );
   }
   if (how === "amend") {
     if (

@@ -79,6 +79,14 @@ describe("a landing's report", () => {
     expect(headings(text)).toEqual([...HEADINGS, ...LAST]);
   });
 
+  it("with flakes: the same parts, the lines the landing adds after its merge under the last one", () => {
+    // land-after-acts.ts adds a line at the file's end, or landings.ts append does.
+    const retry = "- The flakes weren't all filed. Retry: `risa ci file prd/garden --base abc --run 77`";
+    const text = `${reportBody({ ...PR, check: "CI green at unit, 1 flake" })}${retry}\n`;
+    expect(headings(text)).toEqual([...HEADINGS, ...LAST]);
+    expect(under(text, "After landing")).toEqual(["- then: risa rm garden", retry]);
+  });
+
   it("names twenty changed files at most", () => {
     const changed = Array.from({ length: 25 }, (_, i) => `web/f${i}.ts`);
     expect(reportBody({ ...PR, changed }).match(/^ {2}- web\//gm)).toHaveLength(20);
