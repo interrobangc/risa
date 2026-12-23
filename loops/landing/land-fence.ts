@@ -33,6 +33,23 @@ import { defaultHub, liveBackend, thisMachine, unserved } from "../store/live-ba
 import { type RetryOpts, withRetry } from "./hub-retry.ts";
 import { waitOut } from "./land-line.ts";
 
+/**
+ * Why ME may not land TOPIC of PROJECT by the hub's CLAIMS: another machine's running claim holds it; null
+ * when none does. Pure.
+ */
+export function fenceRefusal(
+  claims: Record<string, any>[],
+  { project, topic, me }: { project: string; topic: string; me: string },
+): string | null {
+  const name = `${project}/${topic}`;
+  const held = claims.find((c) => c?.project === project && c?.topic === topic);
+  if (!held || held.state !== "running" || held.machine === me) return null;
+  return (
+    `land: ${held.machine} holds ${name}'s claim on the hub (fence ${held.fence ?? "?"}, since ${held.at}), not this machine (${me}): ` +
+    `land it from ${held.machine}, or, once ${held.machine} has stopped running it, \`risa fleet claims drop ${name}\` and land again`
+  );
+}
+
 /** The landing check: { ok, line }, LINE empty when ok. */
 export function check({
   branch,
@@ -74,16 +91,12 @@ export function check({
       line: `land: ${name}'s claim is on the hub, and the hub ${what} (${why}): the landing waits for the hub; land again once it answers`,
     };
   }
-  const claims: Record<string, any>[] = Array.isArray(listed?.claims) ? listed.claims : [];
-  const held = claims.find((c) => c?.project === project && c?.topic === topic);
-  const me = thisMachine(env);
-  if (!held || held.state !== "running" || held.machine === me) return pass;
-  return {
-    ok: false,
-    line:
-      `land: ${held.machine} holds ${name}'s claim on the hub (fence ${held.fence ?? "?"}, since ${held.at}), not this machine (${me}): ` +
-      `land it from ${held.machine}, or, once ${held.machine} has stopped running it, \`risa fleet claims drop ${name}\` and land again`,
-  };
+  const line = fenceRefusal(Array.isArray(listed?.claims) ? listed.claims : [], {
+    project,
+    topic,
+    me: thisMachine(env),
+  });
+  return line ? { ok: false, line } : pass;
 }
 
 /** The CLI: what it prints and its exit code. */

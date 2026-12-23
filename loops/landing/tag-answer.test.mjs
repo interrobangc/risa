@@ -11,7 +11,7 @@ import { testTempDir } from "../test-support/test-temp.mjs";
 import { shipBriefFile } from "./ship-request.ts";
 import { answerStep as answer } from "./tag-answer.ts";
 import { boundedGit } from "./tag-facts.ts";
-import { HOUR, T0, config, handed, items, landed } from "./tag-fixture.ts";
+import { HOUR, T0, config, handed, items, landed } from "../test-support/tag-fixture.ts";
 import { tagStep as step } from "./tag-step.ts";
 
 /** The step, with what the dispatcher hands it. */

@@ -23,7 +23,7 @@ import { loadConfig } from "../config/config.ts";
 import { CLAIMS_CACHE, HUB_STATE, MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { HubDown, HubOld, connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
-import { check, run } from "./land-fence.ts";
+import { check, fenceRefusal, run } from "./land-fence.ts";
 import {
   root,
   repo,
@@ -58,6 +58,26 @@ const fakeStore = (files) => ({ read: (f) => files[f] ?? null });
 const onHub = fakeStore({ [MARKER_FILE]: markerText(["claims"]) });
 const BASE = loadConfig({ path: FIXTURE_CONFIG, env: {} }).config;
 const withStore = { ...BASE, inbox: { repo: "/nowhere/store.git" } };
+
+describe("who holds the topic", () => {
+  const at = { project: "fixture", topic: "x", me: "galley" };
+  const refusal = (...claims) => fenceRefusal(claims, at);
+
+  it("another machine's running claim refuses, naming it and its fence, or that it has none", () => {
+    expect(refusal(claim("x", "pantry", { fence: 7 }))).toMatch(/pantry holds fixture\/x.*fence 7/);
+    expect(refusal(claim("x", "pantry"))).toContain("fence ?");
+  });
+
+  it.each([
+    ["no claim", []],
+    ["another topic's", [claim("y", "pantry")]],
+    ["another project's", [claim("x", "pantry", { project: "other" })]],
+    ["this machine's own", [claim("x", "galley")]],
+    ["one that isn't running", [claim("x", "pantry", { state: "landed" })]],
+  ])("%s lets it land", (_, claims) => {
+    expect(refusal(...claims)).toBeNull();
+  });
+});
 
 describe("check", () => {
   /** @type {NodeJS.ProcessEnv} */
