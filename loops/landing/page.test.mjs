@@ -68,8 +68,8 @@ const PATH_TAKERS = {
   "loops/attention/signal.ts": "the same",
   "loops/commands/rm-steps.ts": "a slice's end, in the main checkout's log whatever sessions folder is set",
   "loops/commands/status-extra.ts": "the usual times, which metrics.ts reads from the file",
+  "loops/commands/watch-sources.ts": "the usual times, which metrics.ts reads from the file",
   "loops/cost/metrics.ts": "reads the file whole, and must stay light",
-  "loops/sessions/watch.ts": "the usual times, which metrics.ts reads from the file",
   "loops/testing/lease-results.ts": "reads the log from a mark of its size on, which no door name gives",
 };
 

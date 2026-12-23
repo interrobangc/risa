@@ -1,0 +1,94 @@
+// A hotfix start's name, its options and who started it (hotfix-arm.ts), and how the start refuses.
+import type { Env } from "./here.ts";
+import { refuse } from "./arms-base.ts";
+import { describe } from "../roles/door.ts";
+
+/** A bash exit (`die`, errexit): the code the command ends with. */
+export class Exit {
+  code: number;
+  constructor(code: number) {
+    this.code = code;
+  }
+}
+
+const RESERVED = ["list", "help", "rm", "show", "status"];
+
+/**
+ * COMMAND's refusal of NAME (hotfix, prototype), or "": one of the command's own words, or a
+ * name commands/new.sh's worktree rule refuses.
+ */
+export const nameRefusal = (command: string, name: string): string =>
+  RESERVED.includes(name) || !/^[a-z0-9][a-z0-9-]*$/.test(name)
+    ? `${command}: refused "${name}": a ${command} name is lowercase letters, digits and dashes, starting with a letter or digit, and none of ${RESERVED.join(", ")}`
+    : "";
+
+/** `die`: TEXT on stderr, and the command ends with 1. */
+export function die(text: string): never {
+  throw new Exit(refuse(text));
+}
+
+/**
+ * Who started a hotfix given no --by: the user only from a terminal (stdin and stdout both TTYs)
+ * outside a Claude session (CLAUDECODE unset, workspace.ts's and service-cli.ts's test), else an
+ * agent, whose start runs through (RISA-2446).
+ */
+export function defaultStarter(stdinTTY: boolean, stdoutTTY: boolean, env: Env): "user" | "agent" {
+  return stdinTTY && stdoutTTY && !env.CLAUDECODE ? "user" : "agent";
+}
+
+export type HotfixOptions = {
+  open: boolean;
+  /** The fix's text, "" for none. */
+  fix: string;
+  model: string;
+  /** Who started it, "" when not said. */
+  by: string;
+  /** The item given, "" for none. */
+  item: string;
+};
+
+/** REST's options for the hotfix NAME, or its refusal. */
+export function hotfixOptions(name: string, rest: string[]): HotfixOptions {
+  let open = false;
+  let fix = "";
+  let model = describe("hotfix", { when: "open" }).model.claude ?? "";
+  let by = "";
+  let item = "";
+  const modelNeeds = "hotfix: --model needs a model name (e.g. opus)";
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i] ?? "";
+    const next = rest[i + 1] ?? "";
+    if (a === "--open") open = true;
+    else if (a === "--by") {
+      // The arm's two shifts: a last --by leaves none for the second, and errexit ends it.
+      if (i + 1 >= rest.length) throw new Exit(1);
+      by = next;
+      i++;
+    } else if (a.startsWith("--by=")) by = a.slice("--by=".length);
+    else if (a === "--item") {
+      if (next === "" || next.startsWith("-")) die("hotfix: --item needs an item id");
+      item = next;
+      i++;
+    } else if (a.startsWith("--item=")) item = a.slice("--item=".length);
+    else if (a === "--model") {
+      if (next === "" || next.startsWith("-")) die(modelNeeds);
+      model = next;
+      i++;
+    } else if (a.startsWith("--model=")) {
+      model = a.slice("--model=".length);
+      if (model === "") die(modelNeeds);
+    } else if (a.startsWith("-"))
+      die(`hotfix: unknown option ${a} (--open, --model <m>, --by <who>, --item <id>)`);
+    else {
+      if (fix !== "") die("hotfix: give the fix as one quoted argument");
+      fix = a;
+    }
+  }
+  // The name, before any worktree, branch or install (RISA-1654): one of the command's own
+  // words (`hotfix list` once made .loops/hotfix-list) or a name commands/new.sh's worktree rule refuses.
+  const badName = nameRefusal("hotfix", name);
+  if (badName) die(badName);
+  if (!["user", "coordinator", "tender", "orchestrator", "agent", ""].includes(by))
+    die(`hotfix: --by user, coordinator, tender, orchestrator or agent, not '${by}'`);
+  return { open, fix, model, by, item };
+}

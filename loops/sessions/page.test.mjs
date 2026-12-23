@@ -160,21 +160,27 @@ describe("sessions' page", () => {
     expect(outside.filter((f) => FOLDER.test(code(f))).sort()).toEqual([
       // The front door's defaults, handed on as RISA_SESSIONS_DIR.
       "loops/commands/arms.ts",
+      "loops/commands/hotfix-arm.ts",
       // Tells another checkout by its folder.
       "loops/commands/launch.ts",
       // The scripts that set RISA_SESSIONS_DIR.
       "loops/commands/ls.sh",
       "loops/commands/rm.sh",
       "loops/commands/routes.ts",
+      // The inbox keeper's folder, in its own checkout.
+      "loops/commands/start-arms.ts",
       // Only Node's own modules, to stay light (RISA-4173).
       "loops/dispatch/lock-holder.ts",
       // A base that may not import sessions.
       "loops/messaging/wait-stop.ts",
       "loops/messaging/watch-start.ts",
-      // The front door's, which move to loops/commands/ (Part 6).
-      "loops/sessions/hotfix-arm.ts",
-      "loops/sessions/start-arms.ts",
     ]);
+  });
+
+  it("names no file of the dispatcher's or the backlog's, and no git ref but a sign-off's own branch", () => {
+    const named = /["'`/](?:\.dispatch|\.wave-go|backlog\.md)\b|\brefs\/(?:heads|remotes|tags)\b/;
+    expect(modules.filter((f) => named.test(codeIn(textOf(f))))).toEqual(["bye.ts"]);
+    expect(codeIn(textOf("bye.ts"))).not.toMatch(/["'`/](?:\.dispatch|\.wave-go|backlog\.md)\b/);
   });
 
   it("leaves a program's own flags to its adapter", () => {

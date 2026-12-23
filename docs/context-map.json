@@ -14,15 +14,13 @@
       "name": "build",
       "purpose": "Building a topic from its plan: its slices' hand-offs, names and merges, the watch over them, the prompts of the sessions that carry it and of a slice's agent, its brief, and the slot it waits for, behind one door (loops/build/PAGE.md).",
       "modules": [
-        "loops/sessions/idle-command.ts",
         "loops/sessions/slice-context.ts",
         "loops/sessions/slice-failures.ts",
         "loops/sessions/slice-handoff.ts",
         "loops/sessions/slice-redo.ts",
         "loops/sessions/slice-session.ts",
         "loops/sessions/slice-start-probe.ts",
-        "loops/sessions/slice-step-up.ts",
-        "loops/sessions/watch.ts"
+        "loops/sessions/slice-step-up.ts"
       ]
     },
     {
@@ -66,10 +64,7 @@
         "loops/cost/usage.mjs",
         "loops/machine.mjs",
         "loops/prompt.sh",
-        "loops/sessions/builder-default.ts",
-        "loops/sessions/hotfix-arm.ts",
-        "loops/sessions/prototype.ts",
-        "loops/sessions/start-arms.ts"
+        "loops/sessions/watch.ts"
       ]
     },
     {

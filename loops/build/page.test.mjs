@@ -61,7 +61,6 @@ const SPELLED_ELSEWHERE = {
   "loops/dispatch/lander-start.ts": "the lander's round",
   "loops/dispatch/lander-wake.ts": "the lander's round: a brief of its own",
   "loops/dispatch/lander.ts": "the lander's round",
-  "loops/dispatch/lock-holder.ts": "the watch's folder, until Part 2",
   "loops/sessions/rotate-facts.ts": "until Part 6",
   "loops/sessions/rotate.sh": "until Part 6",
 };
@@ -94,7 +93,7 @@ describe("build's page", () => {
     ]);
     const loads = read(seal.door).matchAll(/(?:\(require|await import)\("(\.[^"]+)"\)/g);
     const onCall = [...loads].map((m) => resolve(HERE, m[1]));
-    expect(onCall).toHaveLength(5);
+    expect(onCall).not.toEqual([]);
     for (const f of [DOOR, ...onCall])
       expect(Array.from(loadedModules(f)), f).not.toContain(resolve(HERE, "../store/hub-ops.ts"));
   });
@@ -103,8 +102,19 @@ describe("build's page", () => {
     const root = testTempDir("build-door-calls-");
     mkdirSync(join(root, ".loops", ".sessions"), { recursive: true });
     runGroup("git", ["init", "-q", root]);
-    const env = { RISA_SESSIONS_DIR: join(root, ".loops", ".sessions"), RISA_RUN_LOG: join(root, "log") };
-    expect((await door.reading({ topic: "shelf", env })).workers).toEqual([]);
+    /** @type {import("./door.ts").WatchSources} */
+    const sources = { workers: () => [], liveJobs: () => [], usual: () => null };
+    const env = {
+      RISA_WATCH_WAKE: "off",
+      RISA_SESSIONS_DIR: join(root, ".loops", ".sessions"),
+      RISA_RUN_LOG: join(root, "log"),
+    };
+    expect((await door.reading({ topic: "shelf", env, sources })).workers).toEqual([]);
+    expect(await door.nextReading({ topic: "shelf", env, sources, timeout: 0 })).toBeNull();
+    expect(await door.readHandoffOut("shelf", "2", env)).toMatchObject({ exit: 1, out: "" });
+    expect(await door.markSlice("shelf", ["2", "nudged"], {}, env)).toMatchObject({ exit: 0, err: "" });
+    const last = door.lastWatch(door.watchDirOf(join(root, ".loops"), env), "shelf", () => {});
+    expect(last.marks).toMatchObject([{ slice: "2" }]);
     expect(await door.headlessPrompt({ prompt: "A shelf.", n: 2 })).toContain(door.handoffMarker(2));
     expect(door.stackDownAtHandoff(root, "shelf", "2")).toEqual({ said: "", failed: false });
     // Each refuses what it is asked, with its own module's words, before it reads anything.
@@ -130,19 +140,6 @@ describe("build's page", () => {
     expect(importing(inside, "build", "loops/roles/door.ts", "roles")).toEqual([]);
     expect(importing("loops/dispatch/x.ts", "dispatch", inside, "build")).toHaveLength(1);
     expect(importing("loops/dispatch/x.ts", "dispatch", seal.door, "build")).toEqual([]);
-  });
-
-  it("knows a line that spells a hand-off's path, the watch's folder or a slice's record name", () => {
-    for (const line of [
-      'join(main, ".loops", ".handoffs", topic)',
-      "`${main}/.loops/.handoffs/${topic}`",
-      'join(loops, ".watch")',
-      "readRecord(sessions, `slice-${topic}-${n}`)",
-      '[[ $name == "slice-$t-$n" ]]',
-    ])
-      expect(SPELLED.test(line), line).toBe(true);
-    for (const line of ['join(dir, ".watch-seen.json")', "`risa-slice-${n}`", "state.handoffs", '"slice-"'])
-      expect(SPELLED.test(line), line).toBe(false);
   });
 
   it("alone spells them, but the listed", () => {

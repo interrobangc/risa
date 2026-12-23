@@ -33,7 +33,7 @@
 # The main one (backlog) reopens under a new captain's name (captain.ts): the
 # --captain rotate drew, else one drawn here, unlike the last.
 # The inbox session (its live record at that pid, too) reopens through the front door's inbox
-# arm (sessions/start-arms.ts, RISA-4100) in its recorded directory, as `inbox --headless --dir
+# arm (commands/start-arms.ts, RISA-4100) in its recorded directory, as `inbox --headless --dir
 # <dir>` from this checkout: the hop to the inbox keeper's checkout, the inbox prompt, the inbox's
 # own model (roles/table.ts and the machine's inboxModel, never the record's, which may be an older default), no brief.
 # Before step 1 the arm's --check runs its checks (the folder outside any repository, no
