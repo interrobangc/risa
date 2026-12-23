@@ -11,7 +11,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isFixTopic, planChecklist, readRules } from "../asks/door.ts";
+import { isFixTopic, planChecklist, readRules } from "../review/door.ts";
 import { backlogIds, configPath, loadConfig, planningStore } from "../config/config.ts";
 import { sh } from "../dispatch/base.ts";
 import { hasMarker } from "../dispatch/lander-store.ts";

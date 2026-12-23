@@ -47,7 +47,6 @@
     "loops/landing/workspace.ts"
   ],
   "imports": [
-    "asks",
     "attention",
     "backlog",
     "ci/brake-notice.mjs",
@@ -69,6 +68,7 @@
     "planning",
     "providers",
     "queueing",
+    "review",
     "roles",
     "sessions",
     "testing"
@@ -153,7 +153,6 @@
     "loops/landing/land-idle.ts": "dispatch's round",
     "loops/landing/land-migrations.ts": "for good: loops/commands/arms-checkout.ts, which every command loads",
     "loops/landing/land-note.ts": "for good: the hub's operations, which every hub call loads",
-    "loops/landing/land-target.ts": "rewrite-review-13's Part 5",
     "loops/landing/landed.ts": "rewrite-sessions-12's Part 5",
     "loops/landing/machine-move.ts": "fleet's round",
     "loops/landing/refusal-cause.ts": "for good: loops/cost/metrics.ts, which vitest.config.mjs reaches",

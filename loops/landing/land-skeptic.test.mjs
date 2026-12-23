@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import { codeGo, creditsGo, landGo } from "./land-skeptic.ts";
 import { CODEX_LOGIN, carried, verdictLine } from "./codex-review.ts";
-import { getRecord, recordVerdict } from "../asks/door.ts";
+import { getRecord, recordVerdict } from "../review/door.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const TOPIC = "throwaway-x";

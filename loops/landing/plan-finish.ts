@@ -2,7 +2,7 @@
 // and for a store topic with no plan branch (its planner's checkout is detached at
 // the trunk) in place of one. A row flagged `draft` finishes only on a skeptic's
 // plan pass (skeptic-placement): the topic's newest plan record made since its draft
-// began (asks/door.ts planVerdict: used or not, of any age) is a pass-1 `go` or
+// began (review/door.ts planVerdict: used or not, of any age) is a pass-1 `go` or
 // `findings` (applied, then landed), any pass-2 record (the narrow pass after a
 // redesign: there is no third), or a `send-back` with the row flagged `hold` (records
 // written before the one pass) or one an ask used (its `usedAt`: the user was asked, so a
@@ -33,8 +33,8 @@
 //       (no draft, no card, no plans leak to judge) ends its stdout with IDLE_LINE, so
 //       land.sh starts no second process for it (RISA-3465).
 //   node landing/plan-finish.ts --start <topic> [--skeptic-dir D]   stamp the draft's start
-//       (asks/door.ts markPlanStart).
-// The skeptic dir is --skeptic-dir, else asks/door.ts's skepticDir for the main checkout; the backlog is this tool's (`commands/backlog-front.ts`, run in --repo).
+//       (review/door.ts markPlanStart).
+// The skeptic dir is --skeptic-dir, else review/door.ts's skepticDir for the main checkout; the backlog is this tool's (`commands/backlog-front.ts`, run in --repo).
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -56,7 +56,7 @@ import {
   stampCard,
   verifyCard,
 } from "../planning/door.ts";
-import { SkepticError, markPlanStart, planVerdict, skepticDir as defaultSkepticDir } from "../asks/door.ts";
+import { SkepticError, markPlanStart, planVerdict, skepticDir as defaultSkepticDir } from "../review/door.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
 const BACKLOG = join(import.meta.dirname, "../commands/backlog-front.ts");

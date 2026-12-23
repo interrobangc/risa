@@ -2,7 +2,7 @@
 // prints it now, by a process of its own, so what asks for none loads no backlog.
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
-import type { ItemText } from "../asks/door.ts";
+import type { ItemText } from "../review/door.ts";
 import { backlogIds, loadConfig } from "../config/config.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 

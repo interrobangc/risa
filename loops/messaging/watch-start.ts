@@ -47,7 +47,7 @@ export function watcherEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 
 /**
  * A message watcher's command line, as `ps` gives it: it names no folder, as a release before this
- * one runs it from `loops/asks/` and one checkout may hold either's.
+ * one runs it from `loops/review/` and one checkout may hold either's.
  */
 export const WATCHER_ARGS = /message-pickup\.(?:mjs|ts) watch(\s|$)/;
 

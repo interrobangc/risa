@@ -11,7 +11,7 @@
 // loops/commands/routes.test.mjs holds it to both files. Not here: bin/risa's exceptions
 // (`install`, `--root`, and the lines that depend on more than the command word).
 
-import { SKEPTIC_DIR_VAR, SKEPTIC_FOLDER } from "../asks/skeptic-dir.ts";
+import { SKEPTIC_DIR_VAR, SKEPTIC_FOLDER } from "../review/skeptic-dir.ts";
 
 /** How a command is started (see the header). */
 export type Kind = "front" | "pass" | "ts";
@@ -206,12 +206,12 @@ export const routes: Route[] = [
   ts("sync", "commands", "loops/commands/arms-checkout.ts", { notices: true }),
   node("tend", "sessions", "loops/sessions/tend.ts", { defaults: [asksDir], gone: true }),
   node("coordinator", "sessions", "loops/sessions/coordinator.ts", { main: "after" }),
-  ts("ask", "asks", "loops/commands/arms.ts", { gone: true }),
-  ts("asks", "asks", "loops/commands/arms.ts", { gone: true }),
-  ts("answer", "asks", "loops/commands/arms.ts", { gone: true }),
-  ts("skeptic", "asks", "loops/commands/arms.ts"),
+  ts("ask", "attention", "loops/commands/arms.ts", { gone: true }),
+  ts("asks", "attention", "loops/commands/arms.ts", { gone: true }),
+  ts("answer", "attention", "loops/commands/arms.ts", { gone: true }),
+  ts("skeptic", "review", "loops/commands/arms.ts"),
   ts("notice", "attention", "loops/commands/arms.ts", { spellings: ["notices"], gone: true }),
-  node("card", "asks", "loops/commands/card.ts"),
+  node("card", "planning", "loops/commands/card.ts"),
   node("activity", "sessions", "loops/sessions/activity.ts", { defaults: [sessionsDir] }),
   node("usage", "commands", "loops/cost/usage.mjs", { defaults: [usageDir], gone: true }),
   node("account", "commands", "loops/commands/account-front.ts", { defaults: [usageDir] }),

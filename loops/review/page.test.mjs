@@ -33,7 +33,7 @@ const importing = (from, fromContext, to, toContext) =>
       twice: [],
       unknownContext: [],
     },
-    { asks: { ...seal, leaving: {}, entering: {} } },
+    { review: { ...seal, leaving: {}, entering: {} } },
   );
 
 /** Every module and script outside this folder, tests left out, by its path from the root. */
@@ -59,6 +59,16 @@ const NAMED_ELSEWHERE = {
   "loops/test-support/test-env.mjs": "the variables a test's process is started without",
 };
 
+/** A slice's branch or command, a worktree's list, or another area's program or module. */
+const WORK =
+  /slice\/(?=\$)|--redo\b|\bworktree["', ]+(?:list|add|remove)\b|\b(?:backlog|build|commands|dispatch|landing|planning|sessions)\/(?!door\.ts)[\w-]+\.(?:ts|mjs|sh)\b/;
+
+/** Which module here names work all the same, and until when. */
+const WORK_HERE = {
+  "findings.ts": "the --redo line a blockers record prints: build's round",
+  "slice-subjects.ts": "how a slice's merge is worded: build's or landing's round",
+};
+
 describe("review's page", () => {
   it("lists every name the door exports, and none it doesn't, each on the page", () => {
     const listed = [...seal.exports, ...Object.keys(seal.temporary)];
@@ -81,7 +91,15 @@ describe("review's page", () => {
   it("never reaches the module that serves the hub, and loads the briefs, the runs and the move on a call", () => {
     const all = Array.from(loadedModules(join(HERE, "door.ts"), HERE));
     const atOnce = Array.from(loadedModules(join(HERE, "door.ts")));
-    for (const f of ["skeptic-briefs", "skeptic-run", "ask-skeptic", "code-review", "skeptic-move"]) {
+    for (const f of [
+      "skeptic-briefs",
+      "code-brief",
+      "record-answer",
+      "skeptic-run",
+      "ask-skeptic",
+      "code-review",
+      "skeptic-move",
+    ]) {
       expect(all).toContain(join(HERE, `${f}.ts`));
       expect(atOnce).not.toContain(join(HERE, `${f}.ts`));
     }
@@ -107,10 +125,10 @@ describe("review's page", () => {
       ["loops/attention/door.ts", "attention"],
       ["loops/store/hub-ops.ts", "store"],
     ])
-      expect(importing(own, "asks", to, context), to).toHaveLength(1);
-    expect(importing(own, "asks", "loops/store/hub-db.ts", "store")).toEqual([]);
-    expect(importing("loops/landing/x.ts", "landing", own, "asks")).toHaveLength(1);
-    expect(importing("loops/landing/x.ts", "landing", seal.door, "asks")).toEqual([]);
+      expect(importing(own, "review", to, context), to).toHaveLength(1);
+    expect(importing(own, "review", "loops/store/hub-db.ts", "store")).toEqual([]);
+    expect(importing("loops/landing/x.ts", "landing", own, "review")).toHaveLength(1);
+    expect(importing("loops/landing/x.ts", "landing", seal.door, "review")).toEqual([]);
   });
 
   it("knows a line that names the records' folder or its variable, and not the words of a refusal", () => {
@@ -130,6 +148,20 @@ describe("review's page", () => {
       "fail(`RISA_SKEPTIC_DIR isn't set (run this through risa)`)",
     ])
       expect(NAMED.test(line), line).toBe(false);
+  });
+
+  it("names no slice's branch or command, no worktree's list and no program of another area, but the listed", () => {
+    for (const line of [
+      "`slice/${topic}/${n}`",
+      'gitOut(repo, "worktree", "list", "--porcelain")',
+      'join(import.meta.dirname, "../planning/builder-topic.ts")',
+      'import { runningTopics } from "../commands/card-facts.ts";',
+    ])
+      expect(WORK.test(line), line).toBe(true);
+    expect(WORK.test('import { readCard } from "../planning/door.ts";')).toBe(false);
+    const found = modules.filter((f) => WORK.test(codeIn(readFileSync(join(HERE, f), "utf8"))));
+    expect(found).toEqual(Object.keys(WORK_HERE));
+    expect(Object.keys(seal.leaving)).toEqual([]);
   });
 
   it("spells the folder in skeptic-dir.ts alone", () => {

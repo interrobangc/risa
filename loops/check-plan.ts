@@ -630,7 +630,7 @@ export const GUARD_TESTS: GuardTest[] = [
   // No code file but the listed names the skeptic records' folder or its variable: it reads each .ts, .mjs
   // and .sh under loops/, backlog/, ci/ and release/, tests left out, and bin/ whole (RISA-3730, RISA-5035).
   {
-    test: "loops/asks/page.test.mjs",
+    test: "loops/review/page.test.mjs",
     reads: /^(?!.*\.test\.mjs$)((loops|backlog|ci|release)\/.+\.(mjs|ts|sh)|bin\/.+)$/,
   },
   // Every relative import of a file in loops/dispatch/ resolves to a file: it lists the folder (RISA-3730).

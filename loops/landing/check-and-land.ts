@@ -46,7 +46,7 @@ import {
   gitOut,
   skepticDir,
   trunkRef,
-} from "../asks/door.ts";
+} from "../review/door.ts";
 import { formatPlanCopies } from "../check-plan-format.ts";
 import { loadConfig } from "../config/config.ts";
 import { type HookResult, startHook } from "../config/hooks.ts";
@@ -99,7 +99,7 @@ export type Deps = {
   usersHotfix(topic: string): boolean;
   /** whether TOPIC's row takes a waiting item: it has one, not done */
   rowOpen(topic: string): boolean;
-  /** the goals of TOPIC's card a code review of TIP answers (asks/skeptic.ts goals) */
+  /** the goals of TOPIC's card a code review of TIP answers (commands/skeptic-front.ts goals) */
   goals(topic: string, tip: string): string[];
   /** whether a landing of BRANCH was cut off midway */
   cutOff(branch: string): boolean;
@@ -669,6 +669,17 @@ export async function runAsProcess(argv: string[], d: Deps): Promise<void> {
   process.exit(await checkAndLand(argv, d, groups));
 }
 
+/** The goals of a topic's card a code review of a tip answers, asked in worktree CWD: a failed read throws, never none. */
+export const goalsIn =
+  (cwd: string, env: NodeJS.ProcessEnv): Deps["goals"] =>
+  (topic, tip) => {
+    const args = [join(LOOPS, "commands", "skeptic-front.ts"), "goals", "--topic", topic, "--tip", tip];
+    const r = spawnSync(process.execPath, args, { cwd, env, encoding: "utf8" });
+    if (r.status !== 0)
+      throw new Error(`${topic}'s goals can't be read: ${(r.stderr || `exit ${r.status}`).trim()}`);
+    return JSON.parse(r.stdout) as string[];
+  };
+
 if (isMain(import.meta.url)) {
   const env = process.env;
   const top = gitOut(process.cwd(), "rev-parse", "--show-toplevel")?.trim();
@@ -683,13 +694,7 @@ if (isMain(import.meta.url)) {
     reviewFile: join(LOOPS, "commands", "code-review-front.ts"),
     ciFile: join(import.meta.dirname, "ci-check.ts"),
     isBuilder: (topic) => builderTopic(topic, main, { env }),
-    goals: (topic, tip) => {
-      const args = [join(LOOPS, "asks", "skeptic.ts"), "goals", "--topic", topic, "--tip", tip];
-      const r = spawnSync(process.execPath, args, { cwd: top, env, encoding: "utf8" });
-      if (r.status !== 0)
-        throw new Error(`${topic}'s goals can't be read: ${(r.stderr || `exit ${r.status}`).trim()}`);
-      return JSON.parse(r.stdout) as string[];
-    },
+    goals: goalsIn(top, env),
     usersHotfix: (topic) => hotfixRecord(topic, main, env).users,
     rowOpen: (topic) => {
       try {

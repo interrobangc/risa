@@ -1,13 +1,8 @@
 {
   "contexts": [
     {
-      "name": "asks",
-      "purpose": "Review: a fresh reviewer's verdict on a plan, a question, a landing, a stall or a diff, kept as a record that is spent once, behind one door (loops/asks/PAGE.md).",
-      "modules": []
-    },
-    {
       "name": "attention",
-      "purpose": "Questions, cards, reports and notices put in front of the user, and the answers brought back, behind one door (loops/attention/PAGE.md); so far the notice board, the ask with its store, how it reaches the user, the wait, the tidy, answers from elsewhere, reports with their hold and signals, the card and the commands still in asks.",
+      "purpose": "Questions, cards, reports and notices put in front of the user, and the answers brought back, behind one door (loops/attention/PAGE.md); so far the notice board, the ask with its store, how it reaches the user, the wait, the tidy, answers from elsewhere and reports with their hold and signals.",
       "modules": []
     },
     {
@@ -139,6 +134,11 @@
     {
       "name": "queueing",
       "purpose": "Who goes next at a limited resource: the core that orders, yields and waits, the landing line on it, leases and the load gate, behind one door (loops/queueing/PAGE.md).",
+      "modules": []
+    },
+    {
+      "name": "review",
+      "purpose": "Review: a fresh reviewer's verdict on a plan, a question, a landing, a stall or a diff, kept as a record that is spent once, behind one door (loops/review/PAGE.md).",
       "modules": []
     },
     {

@@ -1,6 +1,6 @@
 {
-  "door": "loops/asks/door.ts",
-  "entries": ["loops/asks/skeptic-agents.ts", "loops/asks/skeptic.ts"],
+  "door": "loops/review/door.ts",
+  "entries": ["loops/review/skeptic-agents.ts"],
   "imports": [
     "config",
     "loops/store/hub-db.ts",
@@ -11,6 +11,7 @@
     "roles"
   ],
   "exports": [
+    "DESIGN_RETIRED",
     "FIX_FIRST",
     "NO_ROUND_4",
     "PREPARE_TRAILER",
@@ -20,11 +21,17 @@
     "cardGoals",
     "checkFable",
     "checkRecord",
+    "codeBriefStart",
     "codeNextRound",
+    "codePart",
+    "codeParts",
     "codeRecordsSince",
     "codeReview",
+    "codeSlices",
     "formatMove",
+    "formatRecords",
     "getRecord",
+    "hubProject",
     "isFixTopic",
     "joinParts",
     "lastAnswer",
@@ -39,6 +46,7 @@
     "planVerdict",
     "questionHash",
     "readRules",
+    "recordAnswer",
     "recordVerdict",
     "runSkeptic",
     "skepticBrief",
@@ -52,16 +60,10 @@
     "revertedSlices": "build's or landing's round",
     "trunkRef": "landing's round"
   },
-  "leaving": {
-    "backlog/door.ts": "Part 5",
-    "loops/commands/card-facts.ts": "Part 5",
-    "loops/commands/reviewer-launch.ts": "Part 5",
-    "loops/landing/land-target.ts": "Part 5"
-  },
+  "leaving": {},
   "entering": {
-    "loops/asks/hub-skeptics.ts": "for good: the hub's list of operations, which every hub call loads",
-    "loops/asks/skeptic-agents.ts": "for good: a session's launch, which loads no more than it needs",
-    "loops/asks/skeptic-dir.ts": "for good: the front door and its route table, on every command",
-    "loops/asks/skeptic.ts": "Part 5"
+    "loops/review/hub-skeptics.ts": "for good: the hub's list of operations, which every hub call loads",
+    "loops/review/skeptic-agents.ts": "for good: a session's launch, which loads no more than it needs",
+    "loops/review/skeptic-dir.ts": "for good: the front door and its route table, on every command"
   }
 }

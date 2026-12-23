@@ -13,7 +13,7 @@ import { describe, it } from "vitest";
 
 import { GH_CI, useLandCases } from "../test-support/land-fixture.mjs";
 import { codeGo } from "./land-skeptic.ts";
-import { FIX_FIRST, recordVerdict } from "../asks/door.ts";
+import { FIX_FIRST, recordVerdict } from "../review/door.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 
 // Each landing is land.sh end to end: some 40 node and git children, 3-5 s on a quiet
@@ -317,7 +317,7 @@ describe.concurrent("land's code-review gate on a topic wave", () => {
     writeFileSync(
       join(root, "gh-ci-blocks.mjs"),
       `import { existsSync, writeFileSync } from "node:fs";
-import { recordVerdict } from ${JSON.stringify(new URL("../asks/door.ts", import.meta.url).pathname)};
+import { recordVerdict } from ${JSON.stringify(new URL("../review/door.ts", import.meta.url).pathname)};
 const mark = ${JSON.stringify(join(root, "blocked-once"))};
 if (!existsSync(mark)) {
   writeFileSync(mark, "");

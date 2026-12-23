@@ -1,4 +1,4 @@
-// The last release's build code beside this one's (RISA-5043): a slice in flight across an upgrade is
+// The last release's hand-off code beside this one's, ./handoff.ts (RISA-5043): a slice in flight across an upgrade is
 // started by one and read by the other, and each release's lander reads the other's hand-offs. v0.43.1 is
 // the release before these files were cut into modules. Every file here is written by a release's own code
 // from fictional input, and read by both.

@@ -4,7 +4,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { codeRecordsSince, markLanded, recordVerdict } from "../asks/door.ts";
+import { codeRecordsSince, markLanded, recordVerdict } from "../review/door.ts";
 import {
   BACKLOG,
   CLI,

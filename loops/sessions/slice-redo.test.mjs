@@ -24,7 +24,7 @@ import {
   RedoRefusal,
   sonnetTokens,
 } from "./slice-redo.ts";
-import { recordVerdict } from "../asks/door.ts";
+import { recordVerdict } from "../review/door.ts";
 import { handoffPath } from "../build/handoff.ts";
 import { weightedTokens } from "../usage/door.ts";
 import { jsonl, reply, user } from "../usage/transcript-fixture.ts";

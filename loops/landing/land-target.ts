@@ -1,7 +1,7 @@
 // What a landing is of (landing-call-1): a topic's branch or a hotfix's, worked out once, with
 // the names its steps know it by. A hotfix is told by its branch, never by a name that starts
 // "hotfix-": a topic may have one. `risa check-and-land` (check-and-land.ts) and the skeptic's
-// command line (asks/skeptic.ts) read it.
+// command line (commands/review-facts.ts) read it.
 import { branchKinds, type loadConfig } from "../config/config.ts";
 import { readRecord, sessionsDirOf, userFacing } from "../sessions/door.ts";
 

@@ -28,7 +28,7 @@ const release = (/** @type {Project} */ f) => join(f.home, ".risa/releases/v9.9.
 const SKEPTIC_DIR = "<root>/repo/.loops/.skeptic";
 /** The design gate's start from FROM for ARG, given the skeptic folder DIR. */
 const gate = (/** @type {string} */ arg, from = "repo", env = {}) => [
-  "loops/asks/skeptic.ts",
+  "loops/commands/skeptic-front.ts",
   from,
   "gate",
   arg,

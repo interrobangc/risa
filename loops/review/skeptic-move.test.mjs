@@ -17,7 +17,7 @@ import { lastLanded, markLanded, markPlanStart, planStartOf } from "./marks.ts";
 import { getRecord, listRecords } from "./record-store.ts";
 import { recordVerdict } from "./records.ts";
 
-const SKEPTIC = fileURLToPath(new URL("./skeptic.ts", import.meta.url));
+const SKEPTIC = fileURLToPath(new URL("../commands/skeptic-front.ts", import.meta.url));
 const T0 = Date.parse("2026-12-10T10:00:00.000Z");
 const iso = (ms) => new Date(ms).toISOString();
 
