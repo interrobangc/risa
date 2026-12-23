@@ -3,7 +3,16 @@
 // store. The hub is unreachable, so a send is observed as its signed envelope queued in the machine's
 // outbox (under the test's HOME). RISA_MACHINE_NAME, RISA_INBOX_STORE, RISA_MESSAGES_DIR and
 // RISA_MACHINE_KEY are each test's; nothing reads ~/.risa or the real .loops.
-import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
@@ -25,6 +34,7 @@ import { entries, outboxDir } from "../messaging/outbox.ts";
 import { processOf } from "../shared/processes.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { DEFAULT_NAMES, commandUsage } from "./usage.ts";
+import { childEnv } from "../test-support/test-env.mjs";
 import { runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import {
   deliverHere,
@@ -190,12 +200,20 @@ describe("the CLI", () => {
     const refused = /** @type {[string[], RegExp][]} */ ([
       [["messages", "--stop", "--wait"], /usage: .*--stop \[--orphans\]/],
       [["messages", "--orphans"], /usage: .*--stop \[--orphans\]/],
-      [["messages", "--stop", "--move"], /usage: .*--stop/],
+      ...["--move", "--done m1", "--json", "--held", "--dry-run"].map((f) => [
+        ["messages", "--stop", f],
+        /usage: .*--stop \[--orphans\]/,
+      ]),
       [["messages", "--dry-run"], /usage: .*--move \[--dry-run\]/],
-      [["messages", "--move", "--json"], /usage: .*--move/],
+      ...["--json", "--done m1", "--wait", "--held"].map((f) => [
+        ["messages", "--move", f],
+        /usage: .*--move \[--dry-run\]/,
+      ]),
       [["messages", "--held", "--wait"], /usage: .*--held \[--json\]/],
       [["messages", "--held", "--done", "m1"], /usage: .*--held/],
       [["messages", "--loud"], /unknown option --loud/],
+      [["messages", "--done"], /--done needs a value/],
+      [["message", "plain", "hi", "--to"], /--to needs a value/],
       [["messages", "extra"], /unexpected extra/],
       [["message", "--thread", "m1", "extra"], /usage: .*--thread <id>/],
       [["message", "--sent", "extra"], /usage: .*--sent \[--json\]/],
@@ -203,9 +221,10 @@ describe("the CLI", () => {
       [["message", "--console", "extra"], /usage: .*--console/],
       [["message", "plain"], /usage: .*message <project>/],
     ]);
-    // Side by side, from one shell: a node start each.
+    // Side by side, eight at a time, from one shell: a node start each.
     const lines = refused.map(
-      ([args]) => `(out=$(node "$CLI" ${args.join(" ")} --main "$MAIN" 2>&1 >/dev/null); echo "$? $out") &`,
+      ([[cmd, ...args]], i) =>
+        `(out=$(node "$CLI" ${cmd} --main "$MAIN" ${args.join(" ")} 2>&1 >/dev/null); echo "$? $out") &${i % 8 === 7 ? "\nwait" : ""}`,
     );
     const said = must("bash", ["-c", `${lines.join("\n")}\nwait`], {
       encoding: "utf8",
@@ -218,6 +237,64 @@ describe("the CLI", () => {
       expect([args.join(" "), said, at]).not.toContain(-1);
       expect(left.splice(at, 1)[0]).toMatch(/^1 /);
     }
+  });
+
+  it("--stop stops the caller's own wait, and with --orphans the one whose session is gone", async ({
+    onTestFinished,
+  }) => {
+    // Stand-in waits, by their command line; the stop's `ps` lists them alone, never this machine's.
+    const bin = join(root, "stop-bin");
+    const fake = join(root, "stop", "loops", "commands", "message-front.ts");
+    for (const dir of [bin, join(fake, "..")]) mkdirSync(dir, { recursive: true });
+    writeFileSync(fake, 'process.stdout.write("ready\\n"); setInterval(() => {}, 1 << 30);\n');
+    /** A stand-in wait of the session process OWNER, once it runs. */
+    const waiting = async (/** @type {number} */ owner) => {
+      const child = spawnGroup(process.execPath, [fake, "messages", "--wait"], {
+        env: childEnv({ PATH: process.env.PATH, CLAUDE_PID: String(owner) }),
+        stdio: ["ignore", "pipe", "ignore"],
+        onFinished: onTestFinished,
+      });
+      const ended = new Promise((done) => child.on("exit", (_code, signal) => done(signal)));
+      await new Promise((ready) => child.stdout?.once("data", ready));
+      return { pid: Number(child.pid), ended };
+    };
+    const [mine, orphan] = await Promise.all([waiting(process.pid), waiting(Number(runGroup("true").pid))]);
+    const ps = must("bash", ["-c", "command -v ps"]).trim();
+    writeFileSync(
+      join(bin, "ps"),
+      `#!/bin/bash\n[[ $1 == -axo ]] || exec ${ps} "$@"\n${ps} -o "$2" -p ${mine.pid},${orphan.pid} || true\n`,
+      { mode: 0o755 },
+    );
+    const stop = (/** @type {string[]} */ flags, extra = {}) =>
+      run(sender, ["messages", "--stop", ...flags], { PATH: `${bin}:${process.env.PATH}`, ...extra });
+
+    const orphans = stop(["--orphans"], { CLAUDE_PID: "", RISA_SESSION_NAME: "" });
+    expect([orphans.status, orphans.stderr]).toEqual([0, ""]);
+    expect(await orphan.ended).toBe("SIGTERM");
+    expect(orphans.stdout).toContain(`stopped ${orphan.pid}`);
+    expect(orphans.stdout).not.toContain(`stopped ${mine.pid}`);
+
+    const own = stop([], { CLAUDE_PID: String(process.pid), RISA_SESSION_NAME: "" });
+    expect([own.status, own.stderr]).toEqual([0, ""]);
+    expect(await mine.ended).toBe("SIGTERM");
+    expect(own.stdout).toContain(`stopped ${mine.pid}`);
+  });
+
+  it("--move with --dry-run says what it would move, and without it that it can't, the hub down", () => {
+    const main = project("moving", { repo: remote });
+    const box = join(main, ".loops", ".messages");
+    createMessage(box, { from: { project: "plain", machine: "mac-b" }, to: "moving", text: "one", now: 1 });
+    const move = (/** @type {string[]} */ ...flags) =>
+      run(main, ["messages", "--move", ...flags], { RISA_MESSAGES_DIR: "" });
+    const [dry, real] = [move("--dry-run"), move()];
+    expect(dry.stdout).toContain("would move 1 open messages");
+    expect(real.stdout).not.toContain("would move");
+    for (const r of [dry, real]) {
+      expect(r.status, r.stderr).toBe(1);
+      expect(r.stdout).toContain("not moved: the hub is down");
+    }
+    expect(readdirSync(box).filter((f) => f.endsWith(".json"))).toEqual(["m1.json"]);
+    expect(existsSync(join(box, ".on-hub"))).toBe(false);
   });
 
   it("gives --sent --json with the fields of the last release", () => {
