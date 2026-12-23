@@ -12,9 +12,11 @@
 // path's dev-sync).
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
-import { dropQuarantine } from "../../ci/ci-lists.mjs";
 import { backlogIds } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
+import { ciQuarantine } from "../testing/door.ts";
+
+const { dropQuarantine } = await ciQuarantine();
 
 /**
  * TEXT without the entries naming one of IDS, each line's id read as NORMALIZE

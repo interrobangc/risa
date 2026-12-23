@@ -41,8 +41,19 @@ const TIER_READERS = [
   "loops/time-gate.ts",
   "loops/tooling-lint.ts",
 ];
-/** The door's side of the client. */
-const DOOR_SIDE = ["loops/testing/ci-client.ts", "loops/testing/ci-filing.ts", seal.door];
+/** Who reads the quarantine list by path: Risa's project check and the tests' side (PAGE.md, _Not here yet_). */
+const LIST_READERS = [
+  "loops/project-check.ts",
+  "loops/test-support/quarantine-run.ts",
+  "loops/test-support/test-quarantine.mjs",
+];
+/** The door's side of ci/. */
+const DOOR_SIDE = [
+  "loops/testing/ci-client.ts",
+  "loops/testing/ci-evidence.ts",
+  "loops/testing/ci-filing.ts",
+  seal.door,
+];
 
 /** The checkout's code modules in FOLDERS, no test among them. @param {string[]} folders */
 const codeIn = (...folders) =>
@@ -95,17 +106,27 @@ describe("testing's page", () => {
   });
 
   it("lists the modules that run as processes or are loaded by path, each named by a file outside", () => {
-    const run = modules.filter((f) => /\bisMain\(/.test(textOf(f))).map((f) => `loops/testing/${f}`);
+    const ours = [
+      ...modules.map((f) => `loops/testing/${f}`),
+      ...Object.values(seal.layers).flat(),
+      ...seal.beside,
+    ];
+    const run = ours.filter((f) => /\bisMain\(|process\.argv\[1\]/.test(textIn(f)));
+    expect(run).toEqual(expect.arrayContaining(["ci/outstanding.mjs", "ci/wait-check.ts"]));
     expect(seal.entries).toEqual(expect.arrayContaining(run));
     // Each is started or loaded by its path: a file that isn't its own test, nor imports it, names it.
-    const tracked = runGroup("git", ["-C", ROOT, "ls-files", "loops", "vitest.config.mjs"], {
-      encoding: "utf8",
-    }).stdout;
+    const tracked = runGroup(
+      "git",
+      ["-C", ROOT, "ls-files", "loops", "vitest.config.mjs", "package.json", ".github/workflows/ci.yml"],
+      {
+        encoding: "utf8",
+      },
+    ).stdout;
     const namers = tracked
       .split("\n")
       .filter(
         (f) =>
-          /\.(ts|mjs|sh|json)$/.test(f) && !/\.test\.|\/seal\.json$/.test(f) && existsSync(join(ROOT, f)),
+          /\.(ts|mjs|sh|json|yml)$/.test(f) && !/\.test\.|\/seal\.json$/.test(f) && existsSync(join(ROOT, f)),
       )
       .map((f) => ({ f, text: readFileSync(join(ROOT, f), "utf8") }));
     for (const entry of seal.entries) {
@@ -224,18 +245,23 @@ const i = (await import("./i.mjs")).i;`),
     expect(importsOf("ci/brake-notice.mjs")).toContain("ci/blame.mjs");
   });
 
-  it("has a CI client no file outside ci/ imports past the door, but five that read the tiers' data", () => {
-    const client = [...(seal.layers.client ?? []), "ci/tier-data.mjs"];
+  it("has files in ci/ no other code imports past the door, but the readers the page names", () => {
+    const ours = [...Object.values(seal.layers).flat(), ...seal.beside];
     const outside = codeIn("loops", "backlog", "release").filter((f) => !DOOR_SIDE.includes(f));
     const past = outside.flatMap((f) =>
       importsOf(f)
-        .filter((to) => client.includes(to))
+        .filter((to) => ours.includes(to))
         .map((to) => `${f} ${to}`),
     );
-    expect(past.sort()).toEqual(TIER_READERS.map((f) => `${f} ci/tier-data.mjs`));
+    expect(past.sort()).toEqual(
+      [
+        ...TIER_READERS.map((f) => `${f} ci/tier-data.mjs`),
+        ...LIST_READERS.map((f) => `${f} ci/ci-lists.mjs`),
+      ].sort(),
+    );
   });
 
-  it("gives the CI client and the outstanding runs when asked", async () => {
+  it("gives the CI client, the outstanding runs, blame and the filing when asked", async () => {
     expect(Object.keys(await door.ciClient()).sort()).toEqual([
       "DEFAULT_WAIT_MIN",
       "EXIT",
@@ -255,6 +281,11 @@ const i = (await import("./i.mjs")).i;`),
       "isTopicRun",
       "outstandingRuns",
     ]);
-    expect(Object.keys(await door.ciFiling()).sort()).toEqual(["backlogCalls", "fileTrunkFailures"]);
+    expect(Object.keys(await door.ciFiling()).sort()).toEqual([
+      "backlogCalls",
+      "ciFile",
+      "fileTrunkFailures",
+    ]);
+    expect(Object.keys(await door.ciEvidence()).sort()).toEqual(["blame", "messageLine", "readInfra"]);
   });
 });
