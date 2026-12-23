@@ -18,7 +18,8 @@ import { storeFor } from "../../loops/store/private-store-write.ts";
 export const hashOf = (text: string | null) =>
   text === null ? null : createHash("sha256").update(text).digest("hex");
 
-type FrozenFile = "backlog" | "archive";
+export const FROZEN_FILES = ["backlog", "archive"] as const;
+type FrozenFile = (typeof FROZEN_FILES)[number];
 export type FrozenCommit = { sha: string; subject: string; files: FrozenFile[] };
 export type Drift = {
   backlog: string | null;

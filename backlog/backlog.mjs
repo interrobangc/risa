@@ -197,11 +197,13 @@
 // The code is in strict TypeScript modules (RISA-3903): backlog-cli.ts is the entry.
 //
 // Nothing outside this folder runs this file: `risa backlog` is loops/commands/backlog-front.ts,
-// which adds the words `plans`, `prefs` and `memory` and hands in which topics have a plan.
-// Run by itself, this file refuses a topic's state where the plans are in the store.
+// which adds the words of other areas and hands in which topics have a plan. Run by itself,
+// this file refuses a topic's state where the plans are in the store, and tells nobody anything.
 
 // Started from a project's node_modules with no ts hook (CI's filing, check-plan), Node strips
 // no types: the hook first, then the .ts (a static import would be linked before it).
 if (import.meta.url.includes("/node_modules/")) await import("../loops/commands/ts-hook.mjs");
 const { runBacklog } = await import("./backlog-cli.ts");
-await runBacklog();
+const ran = await runBacklog();
+// It tells nobody (backlog/notices.ts): a later run through the front does.
+ran.end();

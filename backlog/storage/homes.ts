@@ -234,18 +234,17 @@ export function writeBacklog(
 /** The frozen files' drift on a moved project (frozen.ts), from the clone as fetched: once a command. */
 export const driftNow = (run: BacklogRun): frozen.Drift | null =>
   run.drift === undefined
-    ? (run.drift = run.tellDrift && onHubNow(run) ? frozen.frozenDrift(run.config) : null)
+    ? (run.drift = run.checkDrift && onHubNow(run) ? frozen.frozenDrift(run.config) : null)
     : run.drift;
 
 /**
  * After a moved project's command fetched the store for a reason of its own: with the
- * frozen files changed since the move, one line on stderr, and the project's backlog
- * session told once per changed hash (the mark in the main checkout's .loops), naming the
- * commits. Never fails the command.
+ * frozen files changed since the move, one line on stderr, and a notice for each changed hash
+ * not told yet (the mark in the main checkout's .loops), naming the commits.
  */
 export function checkFrozen(run: BacklogRun): void {
   const d = driftNow(run);
-  if (!d || !run.tellDrift) return;
+  if (!d) return;
   run.warn(
     `backlog: the frozen git copy changed after the move (an older release wrote it); see ${toolCmd.backlog} doctor`,
   );
@@ -254,19 +253,17 @@ export function checkFrozen(run: BacklogRun): void {
   for (const which of d.changed) {
     const mark = `${which}:${d[which] ?? "none"}`;
     if (told.has(mark)) continue;
-    const text = frozen.driftMessage({
-      repo: p.repo,
-      file: p[which],
-      commits: d.commits.filter((c) => c.files.includes(which)),
-      cmd: toolCmd.backlog,
+    run.notices.push({
+      main: run.mainCheckout,
+      project: storeNameOf(run.config),
+      ids: [mark],
+      text: frozen.driftMessage({
+        repo: p.repo,
+        file: p[which],
+        commits: d.commits.filter((c) => c.files.includes(which)),
+        cmd: toolCmd.backlog,
+      }),
+      untold: "backlog: the frozen copy's change not told",
     });
-    try {
-      run.warn(
-        run.tellDrift({ main: run.mainCheckout, project: storeNameOf(run.config), text, session: "backlog" }),
-      );
-      frozen.markTold(run.mainCheckout, mark);
-    } catch (e) {
-      run.warn(`backlog: the frozen copy's change not told: ${e instanceof Error ? e.message : e}`);
-    }
   }
 }

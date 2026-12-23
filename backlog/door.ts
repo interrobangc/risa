@@ -33,7 +33,11 @@ export {
 } from "./ranks.ts";
 export { BacklogError } from "./items.ts";
 export type { Marked as MarkedRank, NewRank, Rank, Ranks } from "./ranks.ts";
-export type { Given, WordRun } from "./backlog-cli.ts";
+export { waitOnItem } from "./unblock.ts";
+export type { Notice } from "./notices.ts";
+export type { Resolved, Wait } from "./unblock.ts";
+export type { TrunkEdit, TrunkFiling } from "./trunk-filing.ts";
+export type { Given, Ran, WordRun } from "./backlog-cli.ts";
 export type { Releases } from "./moves/backlog-to-hub.ts";
 export type { Areas } from "./topic-rows.ts";
 export type { BacklogRead, Item, QueuedEntry, ReadOpts, Topic } from "./reads.ts";
@@ -54,5 +58,9 @@ export const prdRows = async (config: LoadedConfig, handed: Handed) =>
 export const closeOut = async (config: LoadedConfig, handed: Handed) =>
   (await import("./backlog-cli.ts")).closeOut(config, handed);
 
-/** The command: `risa backlog` on this process's arguments, with what its caller hands in. */
+/** NOTICE was told: no later run gives it again (notices.ts). */
+export const told: typeof import("./notices.ts").told = (n) =>
+  (require("./notices.ts") as typeof import("./notices.ts")).told(n);
+
+/** The command: `risa backlog` on this process's arguments, with what its caller hands in; the caller sends its notices, then ends it. */
 export const runBacklog = async (given: Given) => (await import("./backlog-cli.ts")).runBacklog(given);

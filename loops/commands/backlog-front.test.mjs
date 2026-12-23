@@ -14,6 +14,7 @@ import {
   notesOf,
   setClock,
   side,
+  toldOnHub,
   useQueueFixture,
 } from "../../backlog/test-backlog-queue-fixture.mjs";
 import { tickRead } from "../../backlog/door.ts";
@@ -138,8 +139,7 @@ describe("a topic planned only in the store", () => {
 
   it("is planned in the tick's read and a start's", () => {
     plan("garden");
-    const send = () => "";
-    const tick = onSide(() => tickRead(side.dir, { fetch: true, send, planned: storeTopics }));
+    const tick = onSide(() => tickRead(side.dir, { fetch: true, planned: storeTopics, areas: () => null }));
     expect(stateOf(tick.rows)).toBe("planned");
     const start = onSide(() => startRead(side.dir, "garden"));
     expect(stateOf(start.rows ?? [])).toBe("planned");
@@ -192,4 +192,62 @@ describe("a topic that claims an area of the repo's map", () => {
       rmSync(map);
     }
   });
+});
+
+describe("what the backlog finds that must be told", () => {
+  /** A filing queued while the hub is down, which the backlog's rules refuse once it is back. */
+  const refusedEntry = async () => {
+    expect((await backlog(["set", "B-2", "prd=gone"], { env: down })).out).toMatch(/^queued f1: /);
+    setClock(T0 + 60);
+  };
+
+  it("is told once, by the first that can: a reader that dies before telling leaves it to the next", async () => {
+    await refusedEntry();
+    // The backlog's own command files the queue and tells nobody, as a sender that died would.
+    const alone = runGroup("node", [ALONE, "list"], { cwd: side.dir, encoding: "utf8", env: envOf() });
+    expect(alone.status, String(alone.stderr)).toBe(0);
+    expect(toldOnHub()).toEqual([]);
+    // A send that fails says so, and leaves it too.
+    const failed = await backlog(["list"], { env: { RISA_MACHINE_KEY: join(side.dir, "risa.json/no.key") } });
+    expect(failed.status).toBe(0);
+    expect(failed.err).toContain("refused filings not told");
+    expect(toldOnHub()).toEqual([]);
+    for (let i = 0; i < 2; i++) expect((await backlog(["list"])).status).toBe(0);
+    expect(toldOnHub().map((/** @type {any} */ m) => m.text)).toEqual([
+      expect.stringContaining("f1 set B-2 prd=gone"),
+    ]);
+  });
+
+  it("is told by a command that fails, before it ends", async () => {
+    await refusedEntry();
+    const r = await backlog(["show", "B-99"]);
+    expect(r.status).toBe(1);
+    expect(toldOnHub()).toHaveLength(1);
+  });
+
+  it("comes back from the tick's read until it is told", async () => {
+    await refusedEntry();
+    const read = () => onSide(() => tickRead(side.dir, { planned: storeTopics, areas: () => null })).notices;
+    const [notice] = read();
+    expect(notice).toMatchObject({ main: side.dir, project: "sample", ids: ["f1"] });
+    expect(toldOnHub()).toEqual([]);
+    setClock(T0 + 120);
+    await backlog(["list"]);
+    expect(toldOnHub()).toHaveLength(1);
+    expect(read()).toEqual([]);
+  });
+
+  it("is told by a start's read", async () => {
+    await refusedEntry();
+    onSide(() => startRead(side.dir, "garden"));
+    expect(toldOnHub()).toHaveLength(1);
+  });
+});
+
+it("a word only its caller completes is refused by the backlog's own command, with nothing written", () => {
+  for (const cmd of ["unblock", "ci-file", "to-store"]) {
+    const r = runGroup("node", [ALONE, cmd], { cwd: side.dir, encoding: "utf8", env: envOf(), input: "{}" });
+    expect([r.status, String(r.stdout)], cmd).toEqual([1, ""]);
+    expect(String(r.stderr)).toContain("wasn't handed in");
+  }
 });

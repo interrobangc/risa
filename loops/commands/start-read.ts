@@ -15,7 +15,7 @@
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { sliceRead } from "../../backlog/door.ts";
-import { send } from "../asks/message.ts";
+import { sendNotices } from "../asks/backlog-notices.ts";
 import { configPath, loadConfig, planningStore } from "../config/config.ts";
 import { areasIn } from "../context-map.ts";
 import { pull } from "../planning/plan-copy.ts";
@@ -23,7 +23,7 @@ import { planHome, planText, storeTopics } from "../planning/plan-home.ts";
 import { isMain } from "../shared/is-main.mjs";
 
 /** What a start reads; null: couldn't be read (for `plan`, also not a store topic). */
-export type StartRead = ReturnType<typeof sliceRead> & { plan: string | null };
+export type StartRead = Omit<ReturnType<typeof sliceRead>, "notices"> & { plan: string | null };
 
 /** TOPIC's plan in the store, fetched first; null: a repo topic, or one that couldn't be read. */
 function storePlan(
@@ -48,7 +48,9 @@ export function startRead(main: string, topic: string, env: NodeJS.ProcessEnv = 
   const { config } = loadConfig({ path: configPath(env, main), env });
   // The one fetch: the plan's home asks first, and every later read takes that copy.
   const plan = storePlan(config, main, topic, env);
-  return { plan, ...sliceRead(main, topic, { env, send, planned: storeTopics, areas: areasIn }) };
+  const { notices, ...read } = sliceRead(main, topic, { env, planned: storeTopics, areas: areasIn });
+  sendNotices(notices, () => {});
+  return { plan, ...read };
 }
 
 if (isMain(import.meta.url)) {

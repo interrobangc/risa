@@ -33,7 +33,6 @@ import * as inboxFmt from "../inbox/inbox-format.ts";
 import { HUB_DOWN_LINE } from "../inbox/inbox-commands.ts";
 import { BRANCH } from "../../loops/store/private-store-read.ts";
 import { storeFor } from "../../loops/store/private-store-write.ts";
-import { send } from "../../loops/asks/message.ts";
 import { tickRead } from "../tick-read.ts";
 import { hubHookEnv, hubInProcEnv } from "../test-hub-hook.mjs";
 import { inProcHub } from "../test-hub-inproc.mjs";
@@ -812,7 +811,7 @@ describe("a moved project without its hub", () => {
     const env = baseEnv(hubSide, { RISA_HUB_URL: "" });
     Object.assign(process.env, env);
     try {
-      expect(() => tickRead(hubSide.dir, { send, fetch: true })).toThrow(
+      expect(() => tickRead(hubSide.dir, { fetch: true })).toThrow(
         expect.objectContaining({
           name: "HubDown",
           backlog: true,
