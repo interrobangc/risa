@@ -268,6 +268,8 @@ export type SendArgs = HubSendOpts & {
   to?: string | null;
   inReplyTo?: string | null;
   resolve?: boolean;
+  /** The sender's own id for it: sent again under it, it is the same message (localId). */
+  storeId?: string | null;
   env?: Env;
 };
 /** A message for the outbox (sendViaHub's). */
@@ -778,6 +780,7 @@ function sendWork(
     to = null,
     inReplyTo = null,
     resolve = false,
+    storeId = null,
     env = process.env,
     ...hubOpts
   }: SendArgs,
@@ -829,7 +832,7 @@ function sendWork(
   const addressed =
     to ?? (project === facts.self && !isReport(text) && toBacklog(main, env) ? "backlog" : null);
   const message = {
-    id: newStoreId(facts.machine, now),
+    id: localId({ project: facts.self, machine: facts.machine }, storeId, now),
     from,
     to: project,
     text,

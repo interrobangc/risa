@@ -12,7 +12,8 @@ import * as amend from "./amend.ts";
 import { SwitchFound, copyOf, current, noBacklog, onHubNow, writeBacklog } from "./homes.ts";
 import type { Copy } from "./homes.ts";
 import type { QueueRef } from "./hub-home.ts";
-import { checkTrunk, commitQuarantine, guardMoved, withLock, writeTrunk } from "./trunk-home.ts";
+import type { TrunkFile } from "./trunk-home.ts";
+import { checkTrunk, commitTrunkFile, guardMoved, withLock, writeTrunk } from "./trunk-home.ts";
 
 type Backlog = import("../items.ts").Backlog;
 
@@ -31,8 +32,8 @@ export interface WriteContext {
   storeInbox?: { text: string | null };
   /** Set, commits every trunk file as it is, hand edits and all (the `commit` command). */
   commitHandEdits?: boolean;
-  /** CI's quarantine list, to commit on the trunk. */
-  quarantine?: string | null;
+  /** A file of the caller's to commit on the trunk too; `text` null: as it is. */
+  trunkFile?: TrunkFile;
 }
 
 /** The ids a write covered and its subject's text. */
@@ -52,10 +53,10 @@ export interface WriteOpts {
   stopOnSwitch?: boolean;
   /** The caller's own text (a note's), printed whole when a store write fails with no edit to keep. */
   input?: string;
-  /** The write commits on the trunk too (ci-file's list): the main checkout is checked first. */
+  /** The write commits on the trunk too (its caller's file): the main checkout is checked first. */
   trunk?: boolean;
-  /** The quarantine list worked out again, from the backlog as written, on the trunk's HEAD of then. */
-  requarantine?: (b: Backlog, copy: Copy) => string | null;
+  /** That file worked out again, from the backlog as written, on the trunk's HEAD of then. */
+  trunkFileAgain?: (b: Backlog, copy: Copy) => string | null;
   /** Called under the lock with whether a trunk commit was made. */
   afterCommit?: (committed: boolean) => void;
 }
@@ -165,7 +166,7 @@ function toTrunk<T>(run: BacklogRun, w: Change<T>): T {
         archive: archive && fmt.render(run.form, archive),
         inbox: ctx.inbox,
         handEdits: !!ctx.commitHandEdits,
-        quarantine: ctx.quarantine,
+        trunkFile: ctx.trunkFile,
         commits: [...b.items, ...(archive?.items ?? [])].map((i) => i.commit).filter(Boolean),
       },
       (edited) =>
@@ -184,8 +185,8 @@ function toTrunk<T>(run: BacklogRun, w: Change<T>): T {
 
 /**
  * W on a backlog kept off the trunk: one store commit under the lock, or the hub's write, which
- * takes none (the rows' rev orders writers). A changed quarantine list (ci-file) is then a trunk
- * commit of its own: on the store under the same lock, on the hub under one taken for it, the list
+ * takes none (the rows' rev orders writers). A changed file of the caller's (CI's) is then a trunk
+ * commit of its own: on the store under the same lock, on the hub under one taken for it, the file
  * worked out again there on the HEAD it commits onto (RISA-1887).
  */
 function toStore<T>(
@@ -235,14 +236,18 @@ function toStore<T>(
     );
     if (sent?.already) return { already: true as const };
     const { result, b, ctx } = done();
-    const quarantine = (list: string | null | undefined, at: string) =>
-      commitQuarantine(run, list, () => ({ ...messageOf(run, w, done()), lines: [`By: ${run.who()}`] }), at);
+    const commitFile = (f: TrunkFile | undefined, at: string) =>
+      commitTrunkFile(run, f, () => ({ ...messageOf(run, w, done()), lines: [`By: ${run.who()}`] }), at);
+    const f = ctx.trunkFile;
     const committed = !moved
-      ? quarantine(ctx.quarantine, readHead)
-      : typeof ctx.quarantine === "string" &&
+      ? commitFile(f, readHead)
+      : typeof f?.text === "string" &&
         withLock(run, () => {
           const at = checkTrunk(run);
-          return quarantine(opts.requarantine ? opts.requarantine(b, ctx.copy) : ctx.quarantine, at);
+          return commitFile(
+            opts.trunkFileAgain ? { rel: f.rel, text: opts.trunkFileAgain(b, ctx.copy) } : f,
+            at,
+          );
         });
     opts.afterCommit?.(committed);
     return { already: false as const, result };

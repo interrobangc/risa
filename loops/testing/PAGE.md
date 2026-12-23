@@ -31,4 +31,4 @@ Not here yet:
 
 ## Receiving from backlog
 
-CI's filing: which findings of a CI run become items, and which tests are quarantined (`backlog/PAGE.md`, RISA-4799). Not here yet. It hands backlog's door the change; `risa backlog ci-file` stays a word: a front runs it.
+CI's filing: which findings of a CI run become items, and which tests are quarantined (`ci/backlog-filing.ts`, with `ci/filing.mjs`; moved, RISA-4799). It hands the backlog the change with the quarantine list, and the backlog writes both; `risa backlog ci-file` stays a word, which `loops/commands/backlog-front.ts` runs.

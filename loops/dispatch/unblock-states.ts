@@ -1,0 +1,154 @@
+// The states `risa backlog unblock` judges by (RISA-1268), gathered for what the blocked items wait
+// on: an ask (RISA_ASKS_DIR, else the main checkout's folder), a message (both mailboxes, done ones
+// too), another project's item (the fleet's digests). The backlog knows its own items, so an id with
+// its prefix gets no state here. What can't be read gets none either, with one warning, and its wait
+// stays unknown, which never unblocks.
+import { join } from "node:path";
+import { waitOnItem } from "../../backlog/door.ts";
+import { getAsk } from "../asks/asks.ts";
+import { backlogMailbox, listMessages, ownMailbox } from "../asks/messages.ts";
+import { askOrMessage, askState, messageState, messagesById } from "../asks/wait-states.ts";
+import { fleetOf } from "../fleet/peers.ts";
+import type { Wait } from "../../backlog/door.ts";
+
+/** The states by the item's own words for its wait, and what couldn't be read. */
+export interface States {
+  states: Record<string, Wait>;
+  warnings: string[];
+}
+
+const firstLine = (e: unknown) => String(e instanceof Error ? e.message : e).split("\n")[0];
+
+/** An id's prefix as the digests or a config give it, "RISA-" or "RISA", as "RISA"; anything else null. */
+const prefixOf = (p: unknown) => (typeof p === "string" && p ? p.replace(/-$/, "").toUpperCase() : null);
+
+/** "RC-11" → { prefix: "RC", n: 11 }, or null. */
+const split = (id: string) => {
+  const m = /^([A-Z][A-Z0-9]*)-(\d+)$/i.exec(id.trim());
+  return m ? { prefix: m[1].toUpperCase(), n: Number(m[2]) } : null;
+};
+
+/**
+ * The wait on item PREFIX-N of the project whose digest is D: its open row's status; absent from a
+ * full list with a number at or below the digest's `items.max`, met as `finished` (live or dropped
+ * there: never said to have landed). Unknown (null) with no digest, one without `max`, an id above
+ * it, or a list emptied or shortened for size, which can't say the id isn't open. A digest with only
+ * its titles cut still lists every open row.
+ */
+function digestState(d: any, { prefix, n }: { prefix: string; n: number }): Wait | null {
+  const items = d?.items;
+  if (!items || typeof items.max !== "number" || !Array.isArray(items.list)) return null;
+  const row = items.list.find((r: any) => String(r?.id ?? "").toUpperCase() === `${prefix}-${n}`);
+  if (row) return waitOnItem(String(row.status ?? ""));
+  const total = Object.values(items.counts ?? {}).reduce(
+    (s: number, c: unknown) => s + (typeof c === "number" ? c : 0),
+    0,
+  );
+  if (items.list.length < total) return null;
+  if (!items.list.length && Array.isArray(d.cut) && d.cut.includes("items")) return null;
+  return n > items.max ? null : { state: "met", seen: "finished", how: "finished in its project" };
+}
+
+/** Other projects' items among WAITS, by DIGESTS; PREFIX is this project's. */
+export function itemStates(
+  waits: string[],
+  prefix: string | null,
+  digests: Record<string, any>,
+): Record<string, Wait> {
+  const own = prefixOf(prefix);
+  const states: Record<string, Wait> = {};
+  for (const w of waits) {
+    const id = split(w);
+    if (!id || id.prefix === own) continue;
+    const d = Object.values(digests).find((x) => prefixOf(x?.items?.prefix) === id.prefix);
+    const state = digestState(d, id);
+    if (state) states[w] = state;
+  }
+  return states;
+}
+
+/**
+ * Other projects' items, from the fleet's digests, which are read only when one is waited for. A
+ * reader that fails, no store, or no digest for a waited-on project (a store that couldn't be
+ * fetched reads as none): one warning.
+ */
+function fromFleet(main: string, waits: string[], prefix: string): States {
+  const others = waits.filter((w) => !askOrMessage(w) && split(w)?.prefix !== prefixOf(prefix));
+  if (!others.length) return { states: {}, warnings: [] };
+  const none = (why: string): States => ({
+    states: {},
+    warnings: [`${why}: other projects' waits stay unknown`],
+  });
+  let fleet: ReturnType<typeof fleetOf>;
+  try {
+    fleet = fleetOf({ main });
+  } catch (e) {
+    return none(`the fleet's digests can't be read (${firstLine(e)})`);
+  }
+  if (fleet.store === null) return none("no inbox store");
+  const seen = new Set(Object.values(fleet.projects).map((d: any) => prefixOf(d?.items?.prefix)));
+  const missing = [...new Set(others.map((w) => w.replace(/-\d+$/, "")))].filter((p) => !seen.has(p));
+  return {
+    states: itemStates(others, prefix, fleet.projects),
+    warnings: missing.length
+      ? [
+          `no fleet digest names ${missing.join(", ")} (the store ${fleet.store} couldn't be read, or that project writes none): their waits stay unknown`,
+        ]
+      : [],
+  };
+}
+
+/**
+ * The asks and messages among WAITS, from MAIN's folders. An id its reader can't find, one both
+ * mailboxes list, or a reader that fails (for a mailbox, every message wait: its id might be there
+ * too) gets no state.
+ */
+function fromHere(main: string, waits: string[], env: NodeJS.ProcessEnv): States {
+  const states: Record<string, Wait> = {};
+  const failed: string[] = [];
+  const wanted = waits.flatMap((w) => {
+    const id = askOrMessage(w);
+    return id ? [{ ...id, w }] : [];
+  });
+  const asks = env.RISA_ASKS_DIR || join(main, ".loops", ".asks");
+  for (const { key, w } of wanted.filter((x) => x.kind === "a")) {
+    try {
+      states[w] = askState(getAsk(asks, key));
+    } catch (e) {
+      failed.push(`ask ${key} (${firstLine(e)})`);
+    }
+  }
+  const messages = wanted.filter((x) => x.kind === "m");
+  if (messages.length) {
+    const lists: any[][] = [];
+    for (const dir of [backlogMailbox(main), ownMailbox(main)]) {
+      try {
+        lists.push(listMessages(dir, { done: true }));
+      } catch (e) {
+        failed.push(`the mailbox ${dir} (${firstLine(e)})`);
+      }
+    }
+    const read =
+      lists.length === 2
+        ? messagesById(
+            lists,
+            messages.map((x) => x.key),
+          )
+        : {};
+    for (const { key, w } of messages) states[w] = messageState(read[key]);
+  }
+  return {
+    states,
+    warnings: failed.length ? [`can't read ${failed.join(", ")}: those waits stay unknown`] : [],
+  };
+}
+
+/** The states of WAITS for the project at MAIN, whose items have PREFIX. */
+export function waitStates(
+  main: string,
+  { waits, prefix }: { waits: string[]; prefix: string },
+  env: NodeJS.ProcessEnv = process.env,
+): States {
+  const [fleet, here] = [fromFleet(main, waits, prefix), fromHere(main, waits, env)];
+  return { states: { ...fleet.states, ...here.states }, warnings: [...fleet.warnings, ...here.warnings] };
+}

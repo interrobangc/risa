@@ -13,24 +13,23 @@ import { current } from "./storage/homes.ts";
 import { hubErrorLine, hubOf } from "./storage/hub-home.ts";
 import { heldHub } from "../loops/store/hub-worker.ts";
 import { listItems, listRows } from "./backlog-topics.ts";
-import type { BacklogRun, Handed as Facts, Send } from "./backlog-context.ts";
+import type { Notice } from "./notices.ts";
+import type { BacklogRun, Handed as Facts } from "./backlog-context.ts";
 
-/**
- * What each read is handed: SEND carries the word of a refused entry or a drifted frozen file,
- * the rest what the backlog can't know (backlog-context.ts).
- */
-type Handed = Facts & { env?: NodeJS.ProcessEnv; send: Send };
+/** What each read is handed: what the backlog can't know (backlog-context.ts). */
+type Handed = Facts & { env?: NodeJS.ProcessEnv };
 
 /**
  * FN on a run of MAIN's own config, as the command run there finds it, not that of the folder the
  * caller started in (RISA-4578). A read's warnings are dropped, as a
- * caller dropped a successful child's stderr. DRIFT: a fetch checks the frozen files.
+ * caller dropped a successful child's stderr. DRIFT: a fetch checks the frozen files. Beside FN's
+ * answer, `notices`: what the caller must send (notices.ts).
  */
-function reading<T>(
+function reading<T extends object>(
   main: string,
-  { env = process.env, send, planned, areas, drift = false }: Handed & { drift?: boolean },
+  { env = process.env, planned, areas, drift = false }: Handed & { drift?: boolean },
   fn: (run: BacklogRun) => T,
-): T {
+): T & { notices: Notice[] } {
   const { config, path: configFile } = loadConfig({ path: configPath(env, main), env });
   const planning = planningStore(config) !== null;
   const held = heldHub();
@@ -41,14 +40,14 @@ function reading<T>(
       warn: () => {},
       planned,
       areas,
-      tellDrift: planning && drift ? send : null,
+      checkDrift: planning && drift,
     });
     if (planning) {
       // The URL is looked up at the first call: a project not on the hub needs none.
       let call: typeof run.hub;
       run.hub = (op, args) => (call ??= hubOf(config, env, undefined, held.call))(op, args);
     }
-    return fn(run);
+    return { ...fn(run), notices: run.notices };
   } catch (e) {
     const line = hubErrorLine(e, config);
     if (line) throw Object.assign(new Error(line, { cause: e }), { name: "HubDown", backlog: true });
@@ -68,7 +67,7 @@ export function tickRead(
   { digest = false, fetch = false, ...handed }: { digest?: boolean; fetch?: boolean } & Handed,
 ) {
   return reading(main, { ...handed, drift: true }, (run) => {
-    fileWaiting(run, { send: handed.send, landed: null });
+    fileWaiting(run, { landed: null });
     const { b, copy, rows } = listRows(run, { fetch });
     return { rows, ...listItems(run, b, copy, { digest }) };
   });
@@ -90,7 +89,7 @@ function orNull<T>(fn: () => T): T | null {
  */
 export function sliceRead(main: string, topic: string, handed: Handed) {
   return reading(main, handed, (run) => {
-    orNull(() => fileWaiting(run, { send: handed.send, landed: null }));
+    orNull(() => fileWaiting(run, { landed: null }));
     const copy = orNull(() => current(run, { fetch: false }));
     if (!copy) return { rows: null, items: null };
     return {

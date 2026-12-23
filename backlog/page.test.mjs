@@ -27,13 +27,6 @@ const NEVER = [
 ];
 /** @param {string} text */
 const neverWords = (text) => NEVER.flatMap((re) => code(text).match(re) ?? []);
-/** The modules that still name one, each until the part that takes it out. @type {Record<string, string>} */
-const STILL = {
-  "backlog-cli.ts": "Part 8",
-  "backlog-unblock.ts": "Part 8",
-  "unblock.ts": "Part 8",
-};
-
 /** The one module that may name lanes, for good: a rank keeps the number and never reads it (PAGE.md). */
 const KEPT = "ranks.ts";
 
@@ -101,13 +94,13 @@ describe("backlog's page", () => {
     expect(neverWords("/** a mailbox */ planes(tasks)")).toEqual([]);
   });
 
-  it("is kept by every module: none names what backlog must never know, but those still to leave", () => {
+  it("is kept by every module: none names what backlog must never know", () => {
     const modules = readdirSync(HERE, { recursive: true })
       .map(String)
       .filter((f) => /\.(ts|mjs)$/.test(f) && !/\.test\.mjs$|(^|\/)test-/.test(f));
     const found = modules.filter((f) => neverWords(readFileSync(join(HERE, f), "utf8")).length);
     expect(modules).toEqual(expect.arrayContaining(["door.ts", "inbox/origin.ts", "moves/backlog-moves.ts"]));
-    expect(found.sort()).toEqual([...Object.keys(STILL), KEPT].sort());
+    expect(found).toEqual([KEPT]);
     expect(new Set(neverWords(readFileSync(join(HERE, KEPT), "utf8")))).toEqual(new Set(["lanes"]));
   });
 

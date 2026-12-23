@@ -10,13 +10,6 @@
     "loops/store/private-store-read.ts",
     "loops/store/private-store-write.ts"
   ],
-  "leaving": {
-    "ci/filing.mjs": "Part 8",
-    "loops/asks/asks.ts": "Part 8",
-    "loops/asks/message.ts": "Part 8",
-    "loops/asks/messages.ts": "Part 8",
-    "loops/fleet/peers.ts": "Part 8"
-  },
   "exports": [
     "BacklogError",
     "RANKS_FILE",
@@ -45,8 +38,11 @@
     "stillQueued",
     "subjectIds",
     "tickRead",
+    "telling",
+    "told",
     "topicState",
-    "unfiledEntries"
+    "unfiledEntries",
+    "waitOnItem"
   ],
   "temporary": {}
 }

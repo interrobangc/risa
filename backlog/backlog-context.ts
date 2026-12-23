@@ -11,6 +11,7 @@ import { join, resolve } from "node:path";
 import { formOf } from "./form.ts";
 import { backlogFiles } from "./storage/amend.ts";
 import { queueDir } from "./storage/queue.ts";
+import type { Notice } from "./notices.ts";
 import type { Areas } from "./topic-rows.ts";
 import type { Form } from "./form.ts";
 import * as fmt from "./items.ts";
@@ -19,9 +20,6 @@ import type { loadConfigOrExit } from "../loops/config/config.ts";
 
 /** A project config, as loadConfigOrExit gives it. */
 export type Config = NonNullable<ReturnType<typeof loadConfigOrExit>>["config"];
-
-/** How the caller sends a line to a role: what it prints of it. */
-export type Send = (m: { main: string; project: string; text: string; session: string }) => string;
 
 /**
  * The topics with a plan in CONFIG's private store, asked of the caller, who knows where plans
@@ -69,8 +67,6 @@ export interface BacklogRun {
   /** The backlog's and archive's names in what the commands print: the store's files with the setting. */
   BACKLOG_NAME: string;
   ARCHIVE_NAME: string;
-  /** CI's quarantine list, which `ci-file` commits with the backlog (null: the project has none). */
-  QUARANTINE_REL: string | null;
   PREFIX: Record<string, string>;
   /** The lock and temporary files in the git dir carry the project's name. */
   NAME: string;
@@ -109,11 +105,10 @@ export interface BacklogRun {
   remoteSeen: Map<string, string> | null;
   /** The command's hub calls, in this process on one connection (RISA-4475); undefined: hubCall's child. */
   hub: import("./storage/confirm.ts").Hub | undefined;
-  /**
-   * Tells the backlog session of a drifted frozen file; only for the commands that fetch the store
-   * for a reason of their own (prd, ingest, doctor), else null: nothing is checked.
-   */
-  tellDrift: Send | null;
+  /** Whether a fetch checks the frozen files: only for the commands that fetch the store for a reason of their own (prd, ingest, doctor). */
+  checkDrift: boolean;
+  /** What this run found that its caller must tell (notices.ts). */
+  notices: Notice[];
   /** frozenDrift's answer, once a command: undefined until asked. */
   drift: import("./storage/frozen.ts").Drift | null | undefined;
   /** The repo's areas, read once when first asked; null with no map (RISA-1908). */
@@ -163,14 +158,14 @@ export function newRun(
   env: Record<string, string | undefined>,
   {
     configFile,
-    tellDrift = null,
+    checkDrift = false,
     planned = null,
     areas = null,
     here = process.cwd(),
     warn = (line) => console.error(line),
   }: {
     configFile: string;
-    tellDrift?: Send | null;
+    checkDrift?: boolean;
     planned?: Planned | null;
     areas?: ReadAreas | null;
     here?: string;
@@ -215,7 +210,6 @@ export function newRun(
     PLANNING,
     BACKLOG_NAME: PLANNING ? `${PLANNING.repo} ${PLANNING.backlog}` : REL,
     ARCHIVE_NAME: PLANNING ? `${PLANNING.repo} ${PLANNING.archive}` : ARCHIVE_REL,
-    QUARANTINE_REL: config.paths.quarantine ?? null,
     PREFIX: config.branches.prefixes,
     NAME,
     here,
@@ -259,7 +253,8 @@ export function newRun(
     },
     remoteSeen: null,
     hub: undefined,
-    tellDrift,
+    checkDrift,
+    notices: [],
     drift: undefined,
     areasRead: undefined,
     own: {},

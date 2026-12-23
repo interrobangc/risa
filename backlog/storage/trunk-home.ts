@@ -213,21 +213,28 @@ function commitContents(
   }
 }
 
+/** A file of a write's caller, committed with it on the trunk: its path in the repo, and its new text (null: as it is). */
+export interface TrunkFile {
+  rel: string;
+  text: string | null;
+}
+
 /**
- * Commit LIST as CI's quarantine list beside CONTENTS' files: whether there is one to commit (a
- * list, unlike HEAD's). The working copy follows in DISK unless it has hand edits.
+ * Commit FILE beside CONTENTS' files: whether there is one to commit (a text, unlike HEAD's). The
+ * working copy follows in DISK unless it has hand edits.
  */
-function addQuarantine(
+function addTrunkFile(
   run: BacklogRun,
-  list: string | null | undefined,
+  file: TrunkFile | undefined,
   contents: Record<string, string>,
   disk: Record<string, string>,
 ): boolean {
-  const rel = run.QUARANTINE_REL;
-  const committed = rel && typeof list === "string" ? run.headText(rel) : null;
-  if (!rel || typeof list !== "string" || list === committed) return false;
-  contents[rel] = list;
-  if (readText(join(run.mainCheckout, rel)) === committed) disk[rel] = list;
+  if (typeof file?.text !== "string") return false;
+  const { rel, text } = file;
+  const committed = run.headText(rel);
+  if (text === committed) return false;
+  contents[rel] = text;
+  if (readText(join(run.mainCheckout, rel)) === committed) disk[rel] = text;
   return true;
 }
 
@@ -235,16 +242,16 @@ const writeDisk = (run: BacklogRun, disk: Record<string, string>): void => {
   for (const [rel, text] of Object.entries(disk)) writeFileSync(join(run.mainCheckout, rel), text);
 };
 
-/** LIST as one trunk commit of its own, on READHEAD: whether it was made. */
-export function commitQuarantine(
+/** FILE as one trunk commit of its own, on READHEAD: whether it was made. */
+export function commitTrunkFile(
   run: BacklogRun,
-  list: string | null | undefined,
+  file: TrunkFile | undefined,
   message: () => amend.Write,
   readHead: string,
 ): boolean {
   const contents: Record<string, string> = {};
   const disk: Record<string, string> = {};
-  if (!addQuarantine(run, list, contents, disk)) return false;
+  if (!addTrunkFile(run, file, contents, disk)) return false;
   writeDisk(run, disk);
   return commitContents(run, contents, message(), readHead, []);
 }
@@ -267,7 +274,7 @@ export interface TrunkChange {
   inbox: { text: string | null; edit?: (text: string) => string };
   /** Every file committed as it is (the `commit` command). */
   handEdits: boolean;
-  quarantine?: string | null;
+  trunkFile?: TrunkFile;
   /** The items' commit fields: no such commit is amended. */
   commits: string[];
 }
@@ -308,7 +315,7 @@ export function writeTrunk(
   const handEdited = Object.keys(commit).filter(
     (rel) => !(rel === INBOX_REL && inbox.edit) && before[rel] != null && before[rel] !== headText(rel),
   );
-  addQuarantine(run, change.quarantine, commit, disk);
+  addTrunkFile(run, change.trunkFile, commit, disk);
   writeDisk(run, disk);
   return commitContents(run, commit, message(handEdited), readHead, change.commits);
 }

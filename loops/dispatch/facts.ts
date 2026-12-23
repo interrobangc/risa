@@ -5,7 +5,7 @@ import { readdirSync, realpathSync, statSync } from "node:fs";
 import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { TENDER_LINE, doneTopicsOf, listAsks } from "../asks/asks.ts";
-import { send } from "../asks/message.ts";
+import { sendNotices } from "../asks/backlog-notices.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import { selfEndMemory, standingMemory, waitedItems } from "./dispatch-pick.ts";
 import { jobState, readRecords as readJobRecords, liveWait } from "../jobs/door.ts";
@@ -368,7 +368,9 @@ export type BacklogRead = { rows: any[]; items?: TickItem[]; blocked?: number; c
  */
 export function readBacklogOf(main: string, { digest = false, fetch = false } = {}): BacklogRead {
   try {
-    return tickRead(main, { digest, fetch, send, planned: storeTopics, areas: areasIn });
+    const { notices, ...read } = tickRead(main, { digest, fetch, planned: storeTopics, areas: areasIn });
+    sendNotices(notices, () => {});
+    return read;
   } catch (e) {
     if ((e as { backlog?: unknown } | null)?.backlog === true) throw e;
     const { stderr, message } = (e ?? {}) as { stderr?: unknown; message?: string };
