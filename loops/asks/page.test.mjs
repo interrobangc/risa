@@ -131,6 +131,13 @@ describe("review's page", () => {
       expect(NAMED.test(line), line).toBe(false);
   });
 
+  it("spells the folder in skeptic-dir.ts alone", () => {
+    const spelled = modules.filter((f) =>
+      /["'`/]\.skeptic["'`/]/.test(codeIn(readFileSync(join(HERE, f), "utf8"))),
+    );
+    expect(spelled).toEqual(["skeptic-dir.ts"]);
+  });
+
   it("alone names its records' folder and variable, but those listed with a reason", () => {
     const found = outside.filter((f) => NAMED.test(codeIn(readFileSync(join(ROOT, f), "utf8"))));
     expect(found.sort()).toEqual(Object.keys(NAMED_ELSEWHERE).sort());

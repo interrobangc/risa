@@ -19,6 +19,7 @@ export {
 } from "./plan-copy.ts";
 export {
   PLAN_KINDS,
+  fixRules,
   planFile,
   planFileIn,
   planHome,

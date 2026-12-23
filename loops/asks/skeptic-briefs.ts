@@ -1,7 +1,7 @@
 // The skeptics' briefs: each part's words in words.md, filled in here
 // with what code works out (the rules, the evidence, the card, the slices). Apart from the
 // records (records.ts). asks/skeptic.ts is the command line.
-import { liveHot, loadConfig, toolCmd } from "../config/config.ts";
+import { liveHot, toolCmd } from "../config/config.ts";
 import { sectionOf } from "../shared/headings.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import {
@@ -16,7 +16,6 @@ import {
 import type { RunningHot } from "../planning/door.ts";
 import { GOAL_LINE, type Goal } from "./card-goals.ts";
 import { FINDING_LINE } from "./findings.ts";
-import { mergedSlices } from "./slice-subjects.ts";
 import { CODE_ROUNDS, DESIGN_RETIRED, FULL_SHA, SkepticError, roundError } from "./verdict-values.ts";
 import type { readRules } from "./review-rules.ts";
 
@@ -33,7 +32,8 @@ type CodeInput = {
   diffStat: string;
   from?: string | null;
   fromBlockers?: boolean;
-  mergeSubjects?: string[] | null;
+  /** the numbers of the slices merged since `from` or the trunk; null: git couldn't say */
+  merged?: ReadonlySet<number> | null;
   rerun?: (n: number) => string | null;
   hot?: RunningHot;
   items?: ItemText[];
@@ -45,12 +45,6 @@ type CodeInput = {
   goals?: string[];
   earlierGoals?: Goal[];
 };
-
-/** The backlog ids TEXTS name. */
-export async function idsIn(...texts: string[]): Promise<string[]> {
-  const { subjectIds } = await import("../../backlog/door.ts");
-  return texts.flatMap((t) => subjectIds(loadConfig().config, t));
-}
 
 /** A backlog item a part or a hotfix names: its text as `backlog show` prints it, or why it can't be read. */
 export type ItemText = { id: string } & ({ text: string } | { why: string });
@@ -319,8 +313,8 @@ export const joinParts = (parts: BriefPart[]) => parts.map((p) => p.text).join("
  *   code.hot: the running topics' hot files (card-facts.ts's runningTopics), for item 8
  *   code: a code brief's tip, round, the diff's --stat from the trunk (from `from`, the last go's
  *     tip, when set: codeBriefBase; for a plan in parts the last review's, `fromBlockers` when that
- *     found blockers: codeReviewedBelow) and the subjects of
- *     the merges in trunk..tip (the slices the brief inlines, RISA-2808; null: git couldn't read them)
+ *     found blockers: codeReviewedBelow) and the slices
+ *     merged in trunk..tip (`merged`: those the brief inlines, RISA-2808; null: git couldn't say)
  *   code.items: for a plan in parts with no PRD, the backlog items the brought parts name, and for a
  *     hotfix its own, each with its text or why it can't be read; they stand where the card would
  *   code.hotfix: a hotfix's review: no plan, so no slices or parts
@@ -401,28 +395,27 @@ export function briefParts(
 /**
  * The slices a code brief lists, each with its model: the rerun's first (RERUN, a slice's rerun
  * model or null: slice-redo.ts), else the plan's (sliceFields; opus when unmarked): those
- * the tip merged (mergedSlices), else all of them, with a note saying so (RISA-2808). No subjects
- * given (undefined) lists all quietly; null means git couldn't read the merges (RISA-2815). Pure.
+ * the tip merged (MERGED, their numbers), else all of them, and why (`all`: "unnamed", no merge names a
+ * slice of the plan; "unread", MERGED is null: git couldn't read the merges, RISA-2815), RISA-2808.
+ * No MERGED given (undefined) lists all quietly. Pure.
  * @param text the plan
  */
 export function codeSlices(
   text: string | null | undefined,
-  topic: string,
-  mergeSubjects: string[] | null | undefined,
+  merged: ReadonlySet<number> | null | undefined,
   rerun: (n: number) => string | null = () => null,
-): { shown: { n: number; heading: string; body: string; model: string; rerun: boolean }[]; allNote: string } {
-  const all = sliceSections(text ?? "");
-  const merged = mergedSlices(mergeSubjects ?? [], topic);
-  const picked = merged.size ? all.filter((sl) => merged.has(sl.n)) : [];
-  const shown = (picked.length ? picked : all).map((sl) => {
+): {
+  shown: { n: number; heading: string; body: string; model: string; rerun: boolean }[];
+  all: "unread" | "unnamed" | null;
+} {
+  const sections = sliceSections(text ?? "");
+  const picked = sections.filter((sl) => merged?.has(sl.n));
+  const shown = (picked.length ? picked : sections).map((sl) => {
     const again = rerun(sl.n);
     return { ...sl, model: again ?? sliceFields(text ?? "", sl.n).model, rerun: again != null };
   });
-  const allNote =
-    all.length && !picked.length && mergeSubjects !== undefined
-      ? `${brief("all-slices", { topic }, mergeSubjects === null ? ["unread"] : [])}\n\n`
-      : "";
-  return { shown, allNote };
+  const quiet = !sections.length || picked.length > 0 || merged === undefined;
+  return { shown, all: quiet ? null : merged === null ? "unread" : "unnamed" };
 }
 
 /**
@@ -468,9 +461,10 @@ function codeBriefParts({
   // (undefined) inlines all quietly; null means git couldn't read the merges (RISA-2815).
   // A plan in parts (codeParts) has no models, merges or reruns: its builder fixes every blocker.
   const parts = codeParts(plan.text);
-  const { shown, allNote } = parts
-    ? { shown: [], allNote: "" }
-    : codeSlices(plan.text, plan.topic, code.mergeSubjects, code.rerun);
+  const { shown, all } = parts ? { shown: [], all: null } : codeSlices(plan.text, code.merged, code.rerun);
+  const allNote = all
+    ? `${brief("all-slices", { topic: plan.topic }, all === "unread" ? ["unread"] : [])}\n\n`
+    : "";
   // Each slice headed with its model, so a blocker can be traced to it (RISA-2117).
   const slices = shown
     .map((sl) =>
@@ -499,7 +493,7 @@ function codeBriefParts({
       : {
           part: "slices",
           slices: shown.map((sl) => sl.n),
-          all: !allNote ? null : code.mergeSubjects === null ? "unread" : "unnamed",
+          all,
           text: `\n${brief("slices", { all_note: allNote, slices, topic: plan.topic }, slices ? ["listed"] : [])}\n\n`,
         };
   const hinted = capHints(evidence);

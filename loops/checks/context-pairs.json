@@ -41,7 +41,7 @@
     "checks -> config": 35,
     "checks -> cost": 1,
     "checks -> landing": 2,
-    "checks -> planning": 2,
+    "checks -> planning": 3,
     "checks -> roles": 1,
     "checks -> store": 1,
     "checks -> test-support": 5,
