@@ -33,6 +33,7 @@ describe("loopsFiles", () => {
         "dispatch.mjs",
         "dispatch/dispatch-pick.ts",
         "commands/ask-front.ts",
+        "commands/bye-front.ts",
         "sessions/bye.ts",
       ]),
     );
@@ -463,7 +464,7 @@ describe("the dispatcher fixtures", () => {
       "dispatch/dispatch-fixture.mjs",
       "dispatch/dispatch-context.test.mjs",
       "dispatch/dispatch-restart.test.mjs",
-      "sessions/bye.test.mjs",
+      "commands/bye-front.test.mjs",
     ];
     const offenders = fixtures.filter((f) => {
       const text = readFileSync(join(ROOT, "loops", f), "utf8");

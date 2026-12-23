@@ -21,7 +21,7 @@ import { moveAsks, strayAsks } from "./asks-import.ts";
 import { ON_HUB } from "./asks-store.ts";
 import { createAsk, dismissAsk, listAsks, REPORT_DAYS } from "./door.ts";
 import { readMarker } from "./asks-store.ts";
-import { openAsksOf } from "../sessions/bye.ts";
+import { openAsksOf } from "../commands/bye-facts.ts";
 import { toolCmd } from "../config/config.ts";
 import { DISPATCH_SESSION, MAX_REOPENS, pick } from "../dispatch/dispatch-pick.ts";
 import {

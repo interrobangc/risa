@@ -517,8 +517,8 @@ export function readSliceBudget(main: string | null, env = process.env, now = Da
   return { ...budgetState(count, env), slices, stale, held, unread, starts };
 }
 
-if (isMain(import.meta.url)) {
-  const args = process.argv.slice(2);
+/** The program (the header's usage), which a rotation's front runs too: a slice's slot carried to its successor. */
+export function budgetCommand(args: string[]) {
   let main = null;
   let mode = "";
   let claim: string | null = null;
@@ -630,3 +630,5 @@ if (isMain(import.meta.url)) {
     );
   }
 }
+
+if (isMain(import.meta.url)) budgetCommand(process.argv.slice(2));

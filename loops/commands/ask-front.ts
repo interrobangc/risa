@@ -149,7 +149,7 @@
 // place of the push line or the headless one; a headless or ended asker's question the
 // go-between doesn't relay in RISA_ASK_RELAY_MIN minutes, or whose go-between has gone,
 // the dispatcher's tick pushes (attention's fallbackPushes). While a tender is live (coordinator-live.ts
-// tenderLive) a question filed with --session dispatch-stuck (the dispatcher's stall
+// tenderLiveIn) a question filed with --session dispatch-stuck (the dispatcher's stall
 // session) gets `for: "tender"`, is filed `push: "go-between"` whether or not a go-between
 // is live, and prints "The tender takes it: send no PushNotification." in place of the push
 // line: it is held for the tender RISA_TENDER_MIN (30) minutes (attention's heldFor),
