@@ -34,6 +34,9 @@ import {
 } from "./landed-items.ts";
 import { planLeft, tailOf } from "./landed-slices.ts";
 
+// For bye.ts and builder-default.ts in sessions, until rewrite-sessions-12's Part 5.
+export { holdsCode, tailOf } from "./landed-slices.ts";
+
 /** The flags to mark TOPIC done, from ROWS, the registry (`list --json`), or why none. */
 export function doneFlags(rows: RegistryRow[], topic: string): { flags: string[] } | { skip: string } {
   const row = rows.find((r) => r.topic === topic);
