@@ -2,8 +2,7 @@
 // run as a child on a temp asks folder, and answerAsk's settle guard for asks filed before the
 // needs-you mark (a card, a question that won't default). Fictional data.
 import { describe, expect, it } from "vitest";
-import { AskError, answerAsk, createAsk, getAsk, storeFor } from "../attention/door.ts";
-import { markRelayed } from "./asks.ts";
+import { AskError, answerAsk, createAsk, getAsk, storeFor, markRelayed } from "../attention/door.ts";
 import { isGo } from "./card-gate.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 

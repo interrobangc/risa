@@ -4,8 +4,16 @@
 import { spawn } from "node:child_process";
 import { appendFileSync, closeSync, existsSync, openSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { dismissAsk, getAsk, listAsks, toldAt, createNotice } from "../attention/door.ts";
-import { markPushed, pushText, toPush } from "../asks/asks.ts";
+import {
+  dismissAsk,
+  getAsk,
+  listAsks,
+  toldAt,
+  createNotice,
+  markPushed,
+  pushText,
+  toPush,
+} from "../attention/door.ts";
 import { CAPTAIN_SESSION, machineFlavor, nextCaptain } from "../sessions/captain.ts";
 import { sessionLabel } from "../sessions/session-names.ts";
 import { contextDirOf, limitsFor, sizeRecord } from "../sessions/context.ts";
@@ -332,7 +340,7 @@ function watchMarks(file: string) {
 
 /**
  * The push of a headless session's question (RISA-438): the oldest open ask with
- * `push: "dispatcher"` and no `pushedAt` (asks.ts toPush) goes through the helper with
+ * `push: "dispatcher"` and no `pushedAt` (attention's toPush) goes through the helper with
  * the line `ask` would have printed (the session's label, topic and text), one a tick;
  * it is marked `pushedAt` once the helper started, and a helper that didn't start is
  * tried again next tick. The tick never runs it while limited (the helper is a claude).

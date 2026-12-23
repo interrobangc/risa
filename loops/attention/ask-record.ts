@@ -13,7 +13,7 @@
 //   `defaulted` is true, so it lists and dismisses with the ones decided for the user, and it is never pushed.
 // - `blocks` (`now`, `soon` or `no`): how blocking a question is; an older ask with none reads `now`
 //   (blocksOf). `relayedAt`: null until a go-between relays it. A report has neither.
-// - `push`, `pushedAt`, `for`, `handedAt`, `notice`: how it reaches the user (loops/asks/asks.ts).
+// - `push`, `pushedAt`, `for`, `handedAt`, `notice`: how it reaches the user (reach.ts).
 // - `machine`: on a hub folder, the machine that filed it (fromHere).
 import { thisMachine } from "../store/live-backend.ts";
 

@@ -4,7 +4,6 @@
 // is here too.
 import { join } from "node:path";
 import { readBacklog } from "../../backlog/door.ts";
-import { heldReports, isReport, reportMinOf, reportWindowEnd, sessionsDirOf } from "../asks/report-hold.ts";
 import { CONFIG_NAME, configIn, inboxStore, loadConfig, storeNameOf } from "../config/config.ts";
 import { machineName } from "../config/machine-name.ts";
 import { ClaimsError, claimsNow, stale } from "../fleet/fleet-claims.ts";
@@ -31,6 +30,9 @@ import { sliceIdle } from "../sessions/slice-idle.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { StoreError } from "../store/private-store-read.ts";
 import { findStoreRepo, storeFor, storeProjects } from "../store/private-store-write.ts";
+import { isReport, reportMinOf, reportWindowEnd } from "../attention/door.ts";
+import { heldHere } from "./pickup-facts.ts";
+import { sessionsDirOf } from "../sessions/facts-paths.ts";
 
 type Config = Record<string, any>;
 type Env = Record<string, string | undefined>;
@@ -369,12 +371,12 @@ export function namelessTest(name: string): (() => boolean) | null {
 
 /**
  * What of a list is held from the caller, in MAIN's checkout: the reports left to the tender
- * (report-hold.ts heldReports), until the first one's window ends.
+ * (pickup-facts.ts heldHere), until the first one's window ends.
  */
 export function heldOf(main: string, env: NodeJS.ProcessEnv): (list: any[], now: number) => Held {
   const min = reportMinOf(env);
   return (list, now) => {
-    const { shown, held } = heldReports(list, main, env, now);
+    const { shown, held } = heldHere(list, main, env, now);
     return { shown, held, until: held.length ? Math.min(...held.map((m) => reportWindowEnd(m, min))) : null };
   };
 }

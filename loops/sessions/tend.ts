@@ -87,14 +87,24 @@
 // question is answered or gone, or that the state marks answered or handed, gives nothing.
 import { renameSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { awaitsAnswer, fromHere, listAsks, asksProjectOf, onHub } from "../attention/door.ts";
+import {
+  awaitsAnswer,
+  fromHere,
+  listAsks,
+  asksProjectOf,
+  onHub,
+  REPORT_MIN,
+  leftToTender,
+  reportMinOf,
+  staleUndone,
+  undoneMinOf,
+} from "../attention/door.ts";
 import { factsPaths } from "./facts-paths.ts";
-import { tenderLive } from "../asks/asks.ts";
 import type { Ask } from "../attention/door.ts";
 import { asksWaiter } from "../asks/asks-listen.ts";
 import { otherRelease, otherReleaseLine } from "../fleet/door.ts";
 import { loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
-import { coordinatorLive, COORDINATOR } from "./coordinator-live.ts";
+import { coordinatorLive, COORDINATOR, tenderLive } from "./coordinator-live.ts";
 import { STUCK_IDLE_OPTIONS, STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
 import {
   STALE_S,
@@ -108,7 +118,6 @@ import {
 } from "../dispatch/dispatch-tick.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { listMessagesHere, mayHold, ownMailbox } from "../messaging/door.ts";
-import { REPORT_MIN, leftToTender, reportMinOf, staleUndone, undoneMinOf } from "../asks/report-hold.ts";
 import { liveState, readRecords, passProbe } from "./sessions.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import { lockPid } from "../commands/status-extra.ts";
@@ -119,7 +128,7 @@ import { type LiveRecord, WAIT_MIN, waitingItems, waitingSessions } from "./tend
 import type { Waiting } from "./tend-waiting.ts";
 import { isLateCard } from "../planning/door.ts";
 
-/** Whether a tender is live: asks.ts tenderLive, exported here for tend's readers. */
+/** Whether a tender is live, exported here for tend's readers. */
 export { tenderLive };
 
 /** Minutes after a nudge before a stall still open goes to the user (RISA_TENDER_NUDGE_MIN). */

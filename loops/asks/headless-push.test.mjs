@@ -1,6 +1,6 @@
 // A headless session's questions reach the phone (RISA-438): `ask` from a headless
 // record's session files the question with push: "dispatcher" and prints the headless
-// line; asks.ts toPush picks what to push; the dispatcher's tick (dispatch/dispatch-fixture.mjs's
+// line; attention's toPush picks what to push; the dispatcher's tick (dispatch/dispatch-fixture.mjs's
 // throwaway repo, its stub claude) starts one helper a tick and marks it pushed. Nothing
 // real is started. All projects and machines are fictional.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -8,7 +8,6 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createAsk } from "../attention/door.ts";
-import { toPush } from "./asks.ts";
 import { recordVerdict } from "./skeptics.ts";
 import {
   T0,
@@ -101,33 +100,6 @@ describe("ask from a headless session", () => {
     expect(r.status).toBe(0);
     expect(r.stdout).not.toContain(HEADLESS_LINE);
     expect(askFile("a1")).not.toHaveProperty("push");
-  });
-});
-
-describe("toPush", () => {
-  it("the open unpushed ones, oldest first; answered, dismissed and pushed ones skipped", () => {
-    const base = { kind: "question", session: "prd-x", topic: "x", options: [], recommended: null };
-    const a = (/** @type {string} */ id, /** @type {number} */ min, extra = {}) => ({
-      ...base,
-      id,
-      text: id,
-      askedAt: new Date((T0 + min * 60) * 1000).toISOString(),
-      answer: null,
-      answeredAt: null,
-      doneAt: null,
-      push: "dispatcher",
-      ...extra,
-    });
-    const list = [
-      a("a1", 5),
-      a("a2", 1),
-      a("a3", 0, { answeredAt: "2027-01-01T00:00:00.000Z", answer: "yes" }),
-      a("a4", 0, { doneAt: "2027-01-01T00:00:00.000Z" }),
-      a("a5", 0, { pushedAt: "2027-01-01T00:00:00.000Z" }),
-      a("a6", 0, { push: undefined }),
-      { ...a("a7", 0), kind: "report" },
-    ];
-    expect(toPush(list).map((x) => x.id)).toEqual(["a2", "a1"]);
   });
 });
 

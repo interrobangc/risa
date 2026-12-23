@@ -1,50 +1,55 @@
-// coordinator-live: whether a coordinator is live (agent-roles). A module of its own,
-// importing sessions.ts alone, so the context hook (context.ts) loads it without the
-// hub's modules; coordinator.ts re-exports it, and every other module imports it there.
-// backlogLiveIn, the main backlog session's live test, sits beside it for the same readers
-// (the backlog folder's routing: commands/message-facts.ts, commands/wait-tell.ts; RISA-1761).
+// coordinator-live: whether a coordinator, the main backlog session or a tender is live (agent-roles).
+// A module of its own, importing sessions.ts alone, so the context hook (context.ts) loads it without the
+// hub's modules; coordinator.ts re-exports the coordinator's, and every other module imports them there.
+//
+// Each has a record under its own name, of the kind of that name. Two ways to ask: over sessions already
+// read (coordinatorLive, goBetweenLive, tenderLive, or whoIsLive for the three), or of a records folder,
+// reading that one record (coordinatorLiveIn, backlogLiveIn, tenderLiveIn: one process lookup each).
 import { readRecord, recordLive } from "./sessions.ts";
 
 /** The coordinator's record name and kind. */
 export const COORDINATOR = "coordinator";
+/** The main backlog session's: the asks' go-between. */
+const BACKLOG = "backlog";
+const TENDER = "tender";
+
+type Seen = { sessions?: { name: string; kind?: string; live: boolean }[] };
+const liveAs =
+  (name: string) =>
+  ({ sessions = [] }: Seen = {}): boolean =>
+    sessions.some((s) => s.name === name && s.kind === name && s.live);
+
+/** Whether a coordinator is live among the sessions read. Pure. */
+export const coordinatorLive = liveAs(COORDINATOR);
+/** Whether a go-between is live: the main backlog session. Pure. */
+export const goBetweenLive = liveAs(BACKLOG);
+/** Whether a tender is live. Pure. */
+export const tenderLive = liveAs(TENDER);
+/** The three who take an ask before the user, as attention is handed them. Pure. */
+export const whoIsLive = (sessions: Seen["sessions"]) => ({
+  goBetween: goBetweenLive({ sessions }),
+  tender: tenderLive({ sessions }),
+  coordinator: coordinatorLive({ sessions }),
+});
+
+const liveIn =
+  (name: string) =>
+  (dir: string, now: number = Date.now()): boolean => {
+    try {
+      const record = readRecord(dir, name);
+      return record?.kind === name && recordLive(record, { now });
+    } catch (e) {
+      console.error(`coordinator-live: the ${name}'s record wasn't read: ${(e as Error).message}`);
+      return false;
+    }
+  };
 
 /**
- * Whether a coordinator is live: a live session record named `coordinator`, kind
- * `coordinator` (asks.ts tenderLive's test). Pure.
+ * Whether a coordinator is live in the records folder DIR; unreadable: none. The mailbox's one-reader
+ * test (context.ts's message hook, `messages --wait`).
  */
-export const coordinatorLive = (
-  facts: { sessions?: { name: string; kind?: string; live: boolean }[] } = {},
-) => (facts.sessions ?? []).some((s) => s.name === COORDINATOR && s.kind === COORDINATOR && s.live);
-
-/**
- * Whether a coordinator is live in the records folder DIR: coordinatorLive over its
- * `coordinator` record alone (one process lookup). The mailbox's one-reader test
- * (context.ts's message hook, `messages --wait`); unreadable: none.
- */
-export function coordinatorLiveIn(dir: string, now: number = Date.now()): boolean {
-  try {
-    const record = readRecord(dir, COORDINATOR);
-    if (!record) return false;
-    return coordinatorLive({
-      sessions: [{ name: COORDINATOR, kind: record.kind, live: recordLive(record, { now }) }],
-    });
-  } catch (e) {
-    console.error(`coordinator-live: the coordinator's record wasn't read: ${(e as Error).message}`);
-    return false;
-  }
-}
-
-/**
- * Whether the main backlog session is live in the records folder DIR: a live record named
- * `backlog`, kind `backlog` (one process lookup); unreadable: none.
- */
-export function backlogLiveIn(dir: string, now: number = Date.now()): boolean {
-  try {
-    const record = readRecord(dir, "backlog");
-    if (!record || record.kind !== "backlog") return false;
-    return recordLive(record, { now });
-  } catch (e) {
-    console.error(`coordinator-live: the backlog's record wasn't read: ${(e as Error).message}`);
-    return false;
-  }
-}
+export const coordinatorLiveIn = liveIn(COORDINATOR);
+/** Whether the main backlog session is live in the records folder DIR; unreadable: none. */
+export const backlogLiveIn = liveIn(BACKLOG);
+/** Whether a tender is live in the records folder DIR; unreadable: none. */
+export const tenderLiveIn = liveIn(TENDER);

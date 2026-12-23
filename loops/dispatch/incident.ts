@@ -295,7 +295,7 @@ async function file(
     return null;
   }
   if (/Now send a PushNotification/.test(r.out)) {
-    const { queuePush } = await import("../asks/asks.ts");
+    const { queuePush } = await import("../attention/door.ts");
     queuePush(asks, id);
   }
   return id;

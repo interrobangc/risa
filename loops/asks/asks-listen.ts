@@ -40,18 +40,14 @@ import {
   isDue,
   awaitingAsks,
   settleAsk,
-} from "../attention/door.ts";
-import {
-  COORDINATOR_MIN,
-  RELAY_MIN,
-  TENDER_MIN,
   heldFor,
   markAskerPush,
-  pushText,
+  pushLine,
   relayOverdue,
-} from "./asks.ts";
+} from "../attention/door.ts";
 import { span } from "../shared/span.ts";
 import { askWaitCommand } from "./card-gate.ts";
+import type { Live, Windows } from "../attention/door.ts";
 
 /** The safety-net wake, in seconds, of a loop waiting on the hub. */
 export const SAFETY_SEC = 60;
@@ -63,6 +59,9 @@ const RETRY_MS = 2000;
 const SOON_MS = 60_000;
 const TIMED_OUT = 75;
 const PUSH_YOURSELF = 76;
+
+/** Nobody there to hold a question. */
+const NOBODY: Live = { goBetween: false, tender: false, coordinator: false };
 
 type Env = Record<string, string | undefined>;
 type Waiter = {
@@ -232,9 +231,7 @@ export async function waitAsk(
     print = console.log,
     headless: isHeadless,
     label,
-    relayMin = RELAY_MIN,
-    tenderMin = TENDER_MIN,
-    coordinatorMin = COORDINATOR_MIN,
+    windows = {},
     env = process.env,
     poll = (Number(env.RISA_ASK_POLL) || 2) * 1000,
     waiter,
@@ -246,9 +243,7 @@ export async function waitAsk(
     print?: (line: string) => void;
     headless: (dir: string, session: string | null) => boolean;
     label: (session: string | null) => string;
-    relayMin?: number;
-    tenderMin?: number;
-    coordinatorMin?: number;
+    windows?: Windows;
     poll?: number;
     env?: Env;
     waiter?: Waiter;
@@ -283,7 +278,7 @@ export async function waitAsk(
           // An attended asker's question (no push field): nobody else tells the user it is
           // there now, so the asker pushes it, as its own push does (RISA-1868).
           if (!a.push && !a.answeredAt && !a.doneAt) {
-            print(`Now send a PushNotification: ${pushText(a, label(a.session))}`);
+            print(pushLine(a, label(a.session)));
             print(`Then start your wait again: ${askWaitCommand(a, env)}`);
             return PUSH_YOURSELF;
           }
@@ -311,21 +306,15 @@ export async function waitAsk(
           return 0;
         }
         if (a.doneAt) fail(`${id} was dismissed without an answer`);
-        if (
-          relayOverdue(a, now(), relayMin, tenderMin, coordinatorMin) &&
-          !(headless ??= isHeadless(dir, a.session))
-        ) {
+        if (relayOverdue(a, now(), windows) && !(headless ??= isHeadless(dir, a.session))) {
           let mine: any = null;
           try {
-            mine = orDown(
-              () => markAskerPush(dir, id, { now: now(), relayMin, tenderMin, coordinatorMin }),
-              DOWN,
-            );
+            mine = orDown(() => markAskerPush(dir, id, { now: now(), ...windows }), DOWN);
           } catch (e) {
             if (!(e instanceof AskError)) throw e; // busy: the next poll looks again
           }
           if (mine?.pushed) {
-            print(`Now send a PushNotification: ${pushText(mine.ask, label(mine.ask.session))}`);
+            print(pushLine(mine.ask, label(mine.ask.session)));
             print(`Then start your wait again: ${askWaitCommand(mine.ask, env)}`);
             return PUSH_YOURSELF;
           }
@@ -337,9 +326,7 @@ export async function waitAsk(
       const ahead = t + SOON_MS;
       const soon =
         end <= ahead ||
-        (a !== DOWN &&
-          (isDue(a, ahead) ||
-            (headless !== true && relayOverdue(a, ahead, relayMin, tenderMin, coordinatorMin))));
+        (a !== DOWN && (isDue(a, ahead) || (headless !== true && relayOverdue(a, ahead, windows))));
       await nap.sleep(end - t, soon);
     }
   } finally {
@@ -383,10 +370,8 @@ export async function watchAsks(
   dir: string,
   {
     print = console.log,
-    sessions,
-    relayMin = RELAY_MIN,
-    tenderMin = TENDER_MIN,
-    coordinatorMin = COORDINATOR_MIN,
+    live,
+    windows = {},
     env = process.env,
     poll = (Number(env.RISA_ASK_POLL) || 2) * 1000,
     waiter,
@@ -394,10 +379,8 @@ export async function watchAsks(
     now = Date.now,
   }: {
     print?: (line: string) => void;
-    sessions: (dir: string) => any[];
-    relayMin?: number;
-    tenderMin?: number;
-    coordinatorMin?: number;
+    live: (dir: string) => Live;
+    windows?: Windows;
     poll?: number;
     env?: Env;
     waiter?: Waiter;
@@ -405,13 +388,13 @@ export async function watchAsks(
     now?: () => number;
   },
 ): Promise<number> {
-  const held = (a: any, facts: any, at: number) => heldFor(a, facts, at, { tenderMin, coordinatorMin });
-  // The asks awaiting an answer, unrelayed, and the session facts (the records only when one is for someone).
+  const held = (a: any, facts: any, at: number) => heldFor(a, facts, at, windows);
+  // The asks awaiting an answer, unrelayed, and who is live (asked only when one is for someone).
   const read = () => {
     const asks = awaitingAsks(dir).filter((a) => !a.relayedAt);
-    return { asks, facts: { sessions: asks.some((a: any) => a.for) ? sessions(dir) : [] } };
+    return { asks, facts: { live: asks.some((a) => a.for) ? live(dir) : NOBODY } };
   };
-  const due = (a: any, at: number) => relayOverdue(a, at, relayMin, tenderMin, coordinatorMin);
+  const due = (a: any, at: number) => relayOverdue(a, at, windows);
   let seen: Set<string> | null = null;
   let overdue = new Set<string>();
   let last: { asks: any[]; facts: any } | null = null;

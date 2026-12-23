@@ -19,7 +19,7 @@ The page rewrite-review accepted on 2026-12-22 under the user's delegation (the 
 
 ## What it must never know
 
-- What a message means, or what its sender is waiting for. _Mistake: the hold on a report message sat in the mailbox._ The rule is `loops/asks/report-hold.ts`'s; a wait is handed it (`held`).
+- What a message means, or what its sender is waiting for. _Mistake: the hold on a report message sat in the mailbox._ The rule is `loops/attention/report-hold.ts`'s; a wait is handed it (`held`).
 - What a job is: a wait's tell is the caller's follow-up running a message command (`loops/commands/wait-tell.ts`), which hands in whether the backlog session is live and how a role names its sessions (`TellFacts`).
 - A session's record, its heartbeat, whether it is live or headless, who the caller is. _Mistake: the sweep read the records._ The pickup, the sweep, the mailbox's move and the stop of waits are handed theirs (`PickupFacts`, `SweepTarget`, `MoveFacts`, the record's reader). The caller hands in the sessions it may address and the caller's own name.
 - Where another project or machine lives. _Mistake: a send read the homes, the claims and the checkouts itself._ The route facts are handed in.

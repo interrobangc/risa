@@ -10,6 +10,8 @@ import { SAFETY_SEC, asksWaiter, waitAsk, watchAsks } from "./asks-listen.ts";
 import { answerAsk, createAsk } from "../attention/door.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
+const NOBODY = { goBetween: false, tender: false, coordinator: false };
+
 const PROJECT = "sample";
 const ENV = { RISA_HUB_URL: "pglite:", RISA_MACHINE_NAME: "mac-a" };
 
@@ -282,7 +284,7 @@ describe("watchAsks", () => {
     ]);
     const code = await watchAsks(dir, {
       print: (l) => out.push(l),
-      sessions: () => [],
+      live: () => NOBODY,
       waiter: w,
       store: onHubForm,
     });
@@ -312,9 +314,9 @@ describe("watchAsks", () => {
       close: async () => {},
     });
     /** Run a watch on DIR with WAITER; its printed lines. */
-    const watch = async (/** @type {string} */ dir, /** @type {any} */ waiter, sessions = () => []) => {
+    const watch = async (/** @type {string} */ dir, /** @type {any} */ waiter, live = () => NOBODY) => {
       /** @type {string[]} */ const out = [];
-      const code = await watchAsks(dir, { print: (l) => out.push(l), sessions, waiter, store: onHubForm });
+      const code = await watchAsks(dir, { print: (l) => out.push(l), live, waiter, store: onHubForm });
       return { code, out };
     };
     /** A first watch that prints a question filed while it waits; that question's id. */
@@ -364,7 +366,7 @@ describe("watchAsks", () => {
       const { dir } = folder();
       await firstWatch(dir);
       ask(dir, { for: "tender", push: "go-between" });
-      const tender = () => [{ name: "tender", kind: "tender", live: true }];
+      const tender = () => ({ ...NOBODY, tender: true });
       await expect(watch(dir, never(), tender)).rejects.toThrow("the watch waited");
     });
 
