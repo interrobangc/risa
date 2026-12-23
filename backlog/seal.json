@@ -38,6 +38,7 @@
     "stillQueued",
     "subjectIds",
     "tickRead",
+    "telling",
     "told",
     "topicState",
     "unfiledEntries",

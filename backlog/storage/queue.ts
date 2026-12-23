@@ -11,7 +11,7 @@
 //   The number is above every entry's and above the high-water mark (`.seq.d/<n>`, one
 //   empty file per number), which only rises: a number is never used twice, even after its
 //   entry is removed. A refused entry is rewritten (renamed over) with { refused,
-//   refusedAt, told }.
+//   refusedAt, told }, and `telling` once a message of it is tried.
 // - `.publishing`: the publication lock, held for milliseconds by a put while it picks its
 //   number and links its entry and by a remove while it raises the mark and unlinks; made
 //   and taken over as the drain lock is. Under it no put picks a number a remove has
@@ -150,6 +150,8 @@ export interface QueueEntry {
   refused?: string | null;
   refusedAt?: string;
   told?: boolean;
+  /** The message it was first put in, named before the send (tellingOf). */
+  telling?: string;
   unreadable?: string;
 }
 
@@ -227,6 +229,38 @@ export function markRefused(dir: string, n: number, message: string, at: number)
     refusedAt: new Date(at).toISOString(),
     told: false,
   });
+}
+
+/** What tells of the refused entries LIST. */
+export const refusedText = (list: QueueEntry[]): string =>
+  `backlog: queued while the hub was down, then refused: ${list
+    .map((e) => `f${e.n} ${e.argv.join(" ")} (${e.refused})`)
+    .join("; ")}`;
+
+/**
+ * The refused entries NS not told yet, by the message each goes in: the one an earlier try, or
+ * another command's now, put it in, else a new one of the rest, written on them before it is
+ * sent. So a message whose sender died after the send is sent again as itself, whatever was
+ * refused since.
+ */
+export function tellingOf(dir: string, ns: number[]): { message: string; entries: QueueEntry[] }[] {
+  const lock = publishLock(dir);
+  try {
+    const left = refused(dir).filter((e) => ns.includes(e.n) && e.told === false);
+    const fresh = left.filter((e) => !e.telling);
+    const name = fresh.map((e) => `f${e.n}`).join("-");
+    for (const e of fresh) {
+      const { n, ...kept } = e;
+      save(dir, entryPath(dir, n), { ...kept, telling: name });
+      e.telling = name;
+    }
+    return [...new Set(left.map((e) => e.telling as string))].map((message) => ({
+      message,
+      entries: left.filter((e) => e.telling === message),
+    }));
+  } finally {
+    lock.release();
+  }
 }
 
 /** Mark refused entries NS told. */

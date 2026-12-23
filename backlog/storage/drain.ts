@@ -83,9 +83,7 @@ function noticeRefused(run: BacklogRun): void {
     main: run.mainCheckout,
     project: storeNameOf(run.config),
     ids: untold.map((e) => `f${e.n}`),
-    text: `backlog: queued while the hub was down, then refused: ${untold
-      .map((e) => `f${e.n} ${e.argv.join(" ")} (${e.refused})`)
-      .join("; ")}`,
+    text: q.refusedText(untold),
     untold: "backlog: refused filings not told",
   });
 }

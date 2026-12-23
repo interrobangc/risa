@@ -9,6 +9,7 @@ import {
   T0,
   backlog,
   down,
+  entry,
   entryFiles,
   envOf,
   notesOf,
@@ -17,7 +18,10 @@ import {
   toldOnHub,
   useQueueFixture,
 } from "../../backlog/test-backlog-queue-fixture.mjs";
-import { tickRead } from "../../backlog/door.ts";
+import { tickRead, telling } from "../../backlog/door.ts";
+import { sendNotices } from "../asks/backlog-notices.ts";
+import { send } from "../asks/message.ts";
+import { put } from "../../backlog/storage/queue.ts";
 import { storeTopics, writePlans } from "../planning/plan-home.ts";
 import { writePrefs } from "../roles/prefs-home.ts";
 import { runGroup } from "../test-support/test-temp.mjs";
@@ -235,6 +239,42 @@ describe("what the backlog finds that must be told", () => {
     await backlog(["list"]);
     expect(toldOnHub()).toHaveLength(1);
     expect(read()).toEqual([]);
+  });
+
+  /** The notices a reader finds, not sent. */
+  const found = () => onSide(() => tickRead(side.dir, { planned: storeTopics, areas: () => null })).notices;
+
+  it("is told once though a sender died after its send, and more was refused since", async () => {
+    await refusedEntry();
+    onSide(() => {
+      for (const n of found())
+        for (const t of telling(n))
+          send({ main: n.main, project: n.project, text: t.text, session: "backlog", storeId: t.id });
+    });
+    expect(toldOnHub()).toHaveLength(1);
+    // Queued with the hub up, whose "down" the outbox would remember.
+    expect(put(side.queue, entry(["set", "B-2", "prd=lost"]))).toBe(2);
+    setClock(T0 + 120);
+    expect((await backlog(["list"])).status).toBe(0);
+    const texts = toldOnHub().map((/** @type {any} */ m) => m.text);
+    expect(texts).toHaveLength(2);
+    expect(texts.filter((/** @type {string} */ t) => t.includes("f1 set"))).toHaveLength(1);
+    expect(texts.filter((/** @type {string} */ t) => t.includes("f2 set"))).toHaveLength(1);
+    expect(found()).toEqual([]);
+  });
+
+  it("is told once by two readers that both found it, the second sending after the first", async () => {
+    await refusedEntry();
+    const [first, second] = [found(), found()];
+    expect(second).toHaveLength(1);
+    /** @type {string[]} */
+    const said = [];
+    onSide(() => {
+      sendNotices(first, () => {});
+      sendNotices(second, (line) => said.push(line));
+    });
+    expect(said).toEqual([]);
+    expect(toldOnHub()).toHaveLength(1);
   });
 
   it("is told by a start's read", async () => {

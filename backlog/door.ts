@@ -58,7 +58,11 @@ export const prdRows = async (config: LoadedConfig, handed: Handed) =>
 export const closeOut = async (config: LoadedConfig, handed: Handed) =>
   (await import("./backlog-cli.ts")).closeOut(config, handed);
 
-/** NOTICE was told: no later run gives it again (notices.ts). */
+/** What of a notice no one has told yet, as the messages to send now (notices.ts). */
+export const telling: typeof import("./notices.ts").telling = (n) =>
+  (require("./notices.ts") as typeof import("./notices.ts")).telling(n);
+
+/** One of them was told: no later run gives it again (notices.ts). */
 export const told: typeof import("./notices.ts").told = (n) =>
   (require("./notices.ts") as typeof import("./notices.ts")).told(n);
 
