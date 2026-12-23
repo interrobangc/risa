@@ -16,7 +16,7 @@
 //   - trunkFactsAt(repo, trunk, heads): the trunk's history the landing search reads,
 //     once per trunk sha within withTickMemo (a dispatcher tick: its gather, resume
 //     and finish), never kept past it.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { gitMissingPath } from "../shared/is-main.mjs";
 import { tickForget, tickRead } from "../shared/tick-memo.ts";
 
@@ -38,6 +38,11 @@ export const tryGit = (repo: string, args: string[]): string | null => {
   }
 };
 export const lines = (s: string | null): string[] => (s ? s.split("\n").filter(Boolean) : []);
+
+/** Whether commit A is an ancestor of B, or B itself, in REPO. Unknown commits: no. */
+export const isAncestor = (repo: string, a: string | null, b: string | null): boolean =>
+  spawnSync("git", ["-C", repo, "merge-base", "--is-ancestor", String(a), String(b)], { stdio: "ignore" })
+    .status === 0;
 
 /** The trunk's first-parent commits, its merges (each `<merge> <parents…>`, split) and their subjects. */
 export type TrunkFacts = { firstParent: Set<string>; merges: string[][]; subjects: string[] };

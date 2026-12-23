@@ -59,7 +59,6 @@ const BUILT_ELSEWHERE = {
   "loops/commands/routes.ts":
     "the ships folder's default: the route table loads two modules, and stays light",
   "loops/commands/usage.ts": "the help's words",
-  "loops/dispatch/lander.ts": "whether Codex is out of credits: Part 4 gives it on the door",
   "loops/shared/run-log-path.ts": "where the run log is, for those that may not import landing",
 };
 
@@ -98,7 +97,7 @@ describe("landing's page", () => {
   it("never reaches the module that serves the hub, and loads the gates on a call", () => {
     const all = Array.from(loadedModules(DOOR, HERE));
     const atOnce = Array.from(loadedModules(DOOR));
-    for (const f of ["cross", "land-target", "land-skeptic", "codex-review", "ci-ports"]) {
+    for (const f of ["cross", "land-target", "land-skeptic", "ci-paths", "ci-ports"]) {
       expect(all).toContain(join(HERE, `${f}.ts`));
       expect(atOnce).not.toContain(join(HERE, `${f}.ts`));
     }

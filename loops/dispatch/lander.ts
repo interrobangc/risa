@@ -31,6 +31,7 @@ import { branchKinds, configPath, loadConfig } from "../config/config.ts";
 import { frontDoor } from "../commands/launch.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { isMain } from "../shared/is-main.mjs";
+import { codexOut } from "../landing/door.ts";
 import { mergeCaseClashes } from "./case-clash.ts";
 import { JOB_KINDS, LINES_KEPT, applyResult, nextSteps, openMerge } from "./lander-plan.ts";
 import {
@@ -445,7 +446,7 @@ export async function gatherFacts(wave: Record<string, any>, deps: Deps, { back 
     now: deps.now(),
     row: readRow(deps, topic),
     judgment: judgmentOf(deps),
-    codexOut: existsSync(join(deps.mainDir, ".loops", ".codex-credits.json")),
+    codexOut: codexOut(deps.mainDir),
     markdownOnly: list.length > 0 && list.every((f) => f.endsWith(".md")),
     mergeHalfDone: mergeHalfDone(deps, topicDir),
     jobs,
