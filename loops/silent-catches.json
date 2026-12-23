@@ -36,7 +36,6 @@
   "loops/check-budget.ts": 1,
   "loops/check-plan-format.ts": 2,
   "loops/check-plan.ts": 4,
-  "loops/check-times.ts": 1,
   "loops/check-tooling.ts": 8,
   "loops/checks/check-digest.ts": 1,
   "loops/checks/docs-headings.ts": 2,

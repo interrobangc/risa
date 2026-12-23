@@ -37,7 +37,7 @@ Another area's fact is handed in: a session's pid, the topic and role of a sessi
 
 Each stays in `loops/cost/`, imports only the door, and waits:
 
-- `risa metrics`: `metrics.ts`'s check-log reads and `usualTime`, `cost-churn.ts` and `ceilings.ts`: testing's round hands in parsed runs and takes `usualTime`.
+- `risa metrics`: `metrics.ts`, `cost-churn.ts` and `ceilings.ts`. Testing's door now parses the check log for them and gives a check's usual time (RISA-4929); a slice's and a landing's stay in `metrics.ts` with the run log.
 - `metrics.ts`'s run-log parsing and land denials: landing's round. `escapes.ts` comes with metrics.
 - `skeptic-rates.ts`: review's round.
 - The drain plan, lines and decision (`loops/dispatch/drain-core.ts`), the notice's tell (the watchdog), a slice rerun's weighted sum: dispatch's and sessions'; they take the door.

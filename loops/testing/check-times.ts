@@ -1,9 +1,8 @@
 // The check log (.loops/.check-times.log, written by check-run.sh) and its
-// summary: `check --times [--since <date>]`, and the check's signals
-// (checkSignals and signalRun; `node check-times.ts signals --log <file>
-// --start <start> --checkout <name>`, run by check-run.sh after it writes its
-// line, judging that line even when another check's follows it). Pure
-// functions, plus a small CLI at the bottom.
+// summary: `check --times [--since <date>]`, and the signals a check gives
+// (checkSignals and signalRun; the command check-signals.ts reports them once
+// check-run.sh has written the line). The one place that knows the log's format:
+// others take parsed runs from the door. Pure functions, plus a small CLI at the bottom.
 //
 // A line has twenty-four tab-separated fields: start, worktree, branch, mode,
 // reason, seconds, load at start, load at end, exit code, test files run, test
@@ -20,8 +19,8 @@
 // RISA-4504).
 // Older lines have nine to twenty-three, and none of what they lack.
 import { existsSync, readFileSync } from "node:fs";
-import { branchKinds } from "./config/config.ts";
-import { isMain } from "./shared/is-main.mjs";
+import { branchKinds } from "../config/config.ts";
+import { isMain } from "../shared/is-main.mjs";
 
 export type Run = {
   start: string;
@@ -48,6 +47,8 @@ export type Run = {
   waitEnd: { load5: number | null; load1: number | null; risingPolls: number } | null;
   /** The static step's scripts, each with its seconds, in order; empty when none were kept. */
   scriptTimes: { script: string; seconds: number }[];
+  /** Whether its line can name flaky files (fifteen fields or more): an older one says nothing of flakes. */
+  recordsFlakes: boolean;
 };
 
 export type FailureKind = "test" | "budget" | "silence" | "time";
@@ -135,6 +136,7 @@ export function parseLog(text: string): { runs: Run[]; skipped: number } {
       loadGate: f[19] ?? "",
       waitEnd: waitEnd(f[20], f[21], f[22]),
       scriptTimes: scriptTimes(f[23]),
+      recordsFlakes: f.length >= 15,
     });
   }
   return { runs, skipped };
@@ -319,36 +321,6 @@ export function signalRun(
   if (start || checkout)
     i = runs.findLastIndex((r) => (!start || r.start === start) && (!checkout || r.worktree === checkout));
   return i >= 0 ? runs[i] : null;
-}
-
-/**
- * `signals --log <file> [--start <start> --checkout <name>]`: the signals of the
- * run with that identity (else the log's last), each reported (source `check`); never fails.
- */
-async function signalsCommand(args: string[]) {
-  try {
-    const opt = (name: string) => {
-      const i = args.indexOf(name);
-      return i >= 0 ? args[i + 1] : undefined;
-    };
-    const file = opt("--log") ?? process.env.RISA_CHECK_LOG;
-    if (!file || !existsSync(file)) return;
-    const run = signalRun(parseLog(readFileSync(file, "utf8")).runs, {
-      start: opt("--start"),
-      checkout: opt("--checkout"),
-    });
-    if (!run) return;
-    // Loaded only here: the summary's readers (check-budget.ts, metrics.ts) need none of the report's modules.
-    const { signalReport } = await import("./asks/signal.ts");
-    for (const s of checkSignals(run)) signalReport({ source: "check", ...s });
-  } catch {
-    // a signal never fails the check
-  }
-}
-
-if (isMain(import.meta.url) && process.argv[2] === "signals") {
-  await signalsCommand(process.argv.slice(3));
-  process.exit(0);
 }
 
 if (isMain(import.meta.url)) {

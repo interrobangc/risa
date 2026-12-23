@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { prdOf } from "./check-times.ts";
+import { prdOf } from "./testing/check-times.ts";
 import { worktreeKind } from "./dispatch/dispatch-pick.ts";
 import { parentOf } from "./commands/inventory-facts.ts";
 import { classify } from "./commands/inventory.ts";

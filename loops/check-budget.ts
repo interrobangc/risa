@@ -1,6 +1,6 @@
 // The check budget: how long a `check` may run, and how long it may go
 // without printing, before check-run.sh stops it. Pure functions over the
-// check log's runs (check-times.ts parses them), plus a small CLI that
+// check log's runs (testing's door parses them), plus a small CLI that
 // check-run.sh calls.
 //
 // The budget: over the last 20 passing runs of the same mode (slice, quick,
@@ -53,7 +53,7 @@
 // worst 261 s, so about twice that.
 import { existsSync, readFileSync } from "node:fs";
 
-import { parseLog, prdOf, type Run } from "./check-times.ts";
+import { parseLog, prdOf, type Run } from "./testing/door.ts";
 import { branchKind } from "./cost/metrics.ts";
 import { loadScale, MAX_LOAD_SCALE, REF_LOAD } from "./shared/load.ts";
 import { testSeconds } from "./importer-tests.ts";

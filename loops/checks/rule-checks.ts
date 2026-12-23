@@ -59,6 +59,7 @@ export const RISA_EXCEPTIONS: readonly string[] = [
   "loops/commands/arms-hotfix.test.mjs",
   "loops/backlog-lock.test.mjs",
   "loops/commands/bin-risa.test.mjs",
+  "loops/branch-prefixes.test.mjs",
   "loops/card-switches.test.mjs",
   "loops/context-headless.test.mjs",
   "loops/dev-sync.test.mjs",

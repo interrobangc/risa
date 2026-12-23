@@ -2,7 +2,7 @@
 // in the main checkout's .loops/:
 //   the run log      .run-log.jsonl (landing/run-log.ts): slices, landings, browser
 //                    results, Codex verdicts
-//   the check log    .check-times.log (check-times.ts): every check
+//   the check log    .check-times.log (testing's door parses it): every check
 //   the flake log    .browser-flakes.log (commands/browser.sh): each browser check that
 //                    passed only on its retry, "<time>\t<worktree>\t<check>\t<why>\t<log>";
 //                    older lines name a check <name>.mjs, newer <name>.spec.mjs
@@ -17,7 +17,7 @@
 // project's transcripts by landing/land-denials.ts, counts as an attempt refused for
 // permission). Malformed lines
 // are counted and skipped. usualTime answers "how long does this kind of work
-// usually take", for the check budget and the watch.
+// usually take" for slices and landings, for the watch.
 //
 // With --skeptic-dir <dir> (the skeptic record folder), a Reviews block follows
 // (skeptic-rates.ts): the plan second-pass rate with its alarm and the code-review
@@ -31,14 +31,14 @@
 // Pure functions over the logs' text; readData and the CLI at the bottom read files.
 import { existsSync, readFileSync } from "node:fs";
 
-import { FAILURE_COLUMNS, failureCounts, parseLog as parseCheckLine, prdOf } from "../check-times.ts";
-import type { Run } from "../check-times.ts";
 import { branchKinds } from "../config/config.ts";
 import { escapeTotals, escapes, filesIn, formatEscapes, readBugs, readLandings } from "./escapes.ts";
 import { accountsProgram } from "../providers/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { projectFolders, readDenials } from "../landing/land-denials.ts";
 import { causeOfWhy } from "../landing/refusal-cause.ts";
+import { FAILURE_COLUMNS, failureCounts, parseLog, prdOf, usualOfLast } from "../testing/door.ts";
+import type { Run, Usual } from "../testing/door.ts";
 import { formatRates, readSkepticRates } from "./skeptic-rates.ts";
 
 /** A run log event: the fields this module reads, besides its time and kind. */
@@ -65,11 +65,10 @@ type RunEvent = {
   result?: string;
 };
 type Flake = { time: string; worktree: string; check: string; why: string };
-type CheckRun = Run & { recordsFlakes: boolean };
 type Denial = { time: string; branch: string };
 type Data = {
   events: RunEvent[];
-  checks: CheckRun[];
+  checks: Run[];
   flakes: Flake[];
   denials: Denial[];
   skipped: { runLog: number; checkLog: number; flakeLog: number };
@@ -135,22 +134,6 @@ export function parseFlakeLog(text: string): { flakes: Flake[]; skipped: number 
   return { flakes, skipped };
 }
 
-/** The check log, each run marked with whether its line has the flaky-files field (fifteen fields). */
-function parseChecks(text: string) {
-  const runs: CheckRun[] = [];
-  let skipped = 0;
-  for (const line of (text ?? "").split("\n")) {
-    if (!line.trim()) continue;
-    const { runs: [run] = [], skipped: bad } = parseCheckLine(line);
-    if (bad || !run) {
-      skipped++;
-      continue;
-    }
-    runs.push({ ...run, recordsFlakes: line.split("\t").length >= 15 });
-  }
-  return { runs, skipped };
-}
-
 /** The three logs, parsed, and the denied landing calls (landing/land-denials.ts), as given. */
 export function loadData({
   runLog = "",
@@ -159,7 +142,7 @@ export function loadData({
   denials = [],
 }: { runLog?: string; checkLog?: string; flakeLog?: string; denials?: Denial[] } = {}): Data {
   const run = parseRunLog(runLog);
-  const checks = parseChecks(checkLog);
+  const checks = parseLog(checkLog);
   const flakes = parseFlakeLog(flakeLog);
   return {
     events: run.events,
@@ -268,7 +251,7 @@ export function summarize(data: Data, { since }: { since?: string } = {}) {
   const landed = lands.filter((l) => l.landed);
 
   const checks = data.checks.filter((r) => after(r.start));
-  const checkRow = (runs: CheckRun[]) => {
+  const checkRow = (runs: Run[]) => {
     const passed = runs.filter((r) => r.exit === 0);
     return {
       runs: runs.length,
@@ -278,7 +261,7 @@ export function summarize(data: Data, { since }: { since?: string } = {}) {
       slowestMinutes: passed.length ? Math.max(...passed.map((r) => r.seconds)) / 60 : null,
     };
   };
-  const checksBy = (key: (r: CheckRun) => string) =>
+  const checksBy = (key: (r: Run) => string) =>
     Object.fromEntries(
       [...new Set(checks.map(key))].sort().map((k) => [k, checkRow(checks.filter((r) => key(r) === k))]),
     );
@@ -385,46 +368,38 @@ export function summarize(data: Data, { since }: { since?: string } = {}) {
 }
 
 /**
- * The usual time for a kind of work, over its last `last` passing samples:
- *   check    check runs that passed, by mode (quick, slice, full) and
- *            branch kind (slice, prd, plan, hotfix, other)
+ * The usual time for a kind of work, over its last `last` samples (a check's is testing's usualCheck):
  *   slice    finished slices (worktree created to removed)
  *   landing  landings that merged, by mode (pr, local) and branch kind
  * Unset filters match anything. medianSeconds and slowestSeconds are null with no samples.
  */
 export function usualTime(
-  data: Data,
+  data: Pick<Data, "events">,
   {
     kind,
     mode,
     branchKind: bk,
-    last = 20,
-  }: { kind: "check" | "slice" | "landing"; mode?: string; branchKind?: string; last?: number },
-) {
+    last,
+  }: { kind: "slice" | "landing"; mode?: string; branchKind?: string; last?: number },
+): Usual {
   // The config's kinds once, not found again for each of thousands of samples (RISA-4558).
   const kinds = bk ? branchKinds() : null;
   const kindOf = (branch: string) => kinds?.kindOf(branch) ?? "other";
-  let samples: number[];
-  if (kind === "check")
-    samples = data.checks
-      .filter((r) => r.exit === 0 && (!mode || r.mode === mode) && (!bk || kindOf(r.branch) === bk))
-      .sort((a, b) => ms(a.start) - ms(b.start))
-      .map((r) => r.seconds);
-  else if (kind === "slice")
-    samples = slices(data.events)
-      .done.filter((s) => !bk || (s.branch ? kindOf(s.branch) : "slice") === bk)
-      .map((s) => s.seconds);
-  else if (kind === "landing")
-    samples = landings(data.events)
-      .filter((l) => l.landed && (!mode || l.path === mode) && (!bk || kindOf(l.branch) === bk))
-      .map((l) => l.seconds);
-  else throw new Error(`usualTime: unknown kind ${kind} (check, slice, landing)`);
-  samples = samples.slice(-last);
-  return {
-    samples: samples.length,
-    medianSeconds: median(samples),
-    slowestSeconds: samples.length ? Math.max(...samples) : null,
-  };
+  if (kind === "slice")
+    return usualOfLast(
+      slices(data.events)
+        .done.filter((s) => !bk || (s.branch ? kindOf(s.branch) : "slice") === bk)
+        .map((s) => s.seconds),
+      last,
+    );
+  if (kind === "landing")
+    return usualOfLast(
+      landings(data.events)
+        .filter((l) => l.landed && (!mode || l.path === mode) && (!bk || kindOf(l.branch) === bk))
+        .map((l) => l.seconds),
+      last,
+    );
+  throw new Error(`usualTime: unknown kind ${kind} (slice, landing)`);
 }
 
 const min = (m: number | null) => (m === null ? "-" : m.toFixed(1));
