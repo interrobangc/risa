@@ -50,7 +50,7 @@ Filing a report and telling of it is one act, and attention's: it calls backlog 
 
 Each stays where it is, imports only the door, and waits:
 
-- The skeptic, the code review and card goals: review's (`loops/asks/PAGE.md`), whose `skeptic` command is still in its folder.
+- The skeptic, the code review and card goals: review's (`loops/asks/PAGE.md`), whose `skeptic` and `code-review` commands are still in its folder.
 - The `ask`, `asks` and `answer` commands: fronts in `loops/commands/` (`ask-front.ts`, `ask-filing.ts`, `asks-front.ts`), with `ask-facts.ts`, which joins what sessions says of who is live with the backlog's rows.
 - Dispatch's push and relay steps, sessions' tend, watch and wait-any: they take the door.
 - Whether an ask holds its topic (`holdsTopic`): scheduling's round.
