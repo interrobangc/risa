@@ -3,8 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
-import { loadHome, optionalImport, refreshHome, runLoop } from "../dispatch.mjs";
+import { loadHome, refreshHome, runLoop } from "../dispatch.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
 
@@ -105,17 +104,5 @@ describe("the home gate between ticks (RISA-1083)", () => {
       ...["awayFacts", "placeTick", "queueNow", "hereOf"],
     ];
     expect(named.filter((name) => typeof steps?.[name] !== "function")).toEqual([]);
-  });
-
-  it("optionalImport: null for a module that isn't there, a syntax error in one that is throws (RISA-3460)", async () => {
-    expect(await optionalImport(() => import(join(dir, "gone.mjs")), "gone.mjs")).toBeNull();
-    const bad = join(dir, "broken.mjs");
-    writeFileSync(bad, "export const = ;\n");
-    await expect(optionalImport(() => import(bad), "broken.mjs")).rejects.toThrow();
-    // A module that is there but imports one that isn't throws too: the missing one isn't it.
-    const outer = join(dir, "outer.mjs");
-    // The import line is built at run time: a literal one reads as a dangling import of this file.
-    writeFileSync(outer, `import ${JSON.stringify(pathToFileURL(join(dir, "gone.mjs")).href)};\n`);
-    await expect(optionalImport(() => import(outer), "outer.mjs")).rejects.toThrow();
   });
 });

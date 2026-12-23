@@ -48,7 +48,7 @@ export {
 export { stopText } from "./state-words.ts";
 export { TAKEOVER_STALE_MS, takeLock } from "./lock.ts";
 export { RUN_OUTPUT_CAP } from "../shared/bounded-run.ts";
-export { configStamp, loadHome, optionalImport, refreshHome, run } from "./run.ts";
+export { configStamp, loadHome, refreshHome, run } from "./run.ts";
 export { doneTopicsFor, gather, noRowLines, supersededOf, urgentItemsOf, withItemsLanded } from "./facts.ts";
 export { parseWorktrees, worktreesOf } from "./worktrees.ts";
 export { LANDER_TIMEOUT_MS, landerStep, processLines } from "./steps.ts";

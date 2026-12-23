@@ -624,7 +624,7 @@ function tickOnce(
     } catch (e) {
       homeLines.push(`fleet: ${e instanceof Error ? e.message : String(e)}; no rank applied`);
     }
-    // The account budget (fleet-budget.ts, RISA-1170), on the overlay's facts: a lower lane
+    // The account budget (scheduling's, RISA-1170), on the overlay's facts: a lower lane
     // cap from the budget and the account's other projects' digests and shares (the store's
     // last fetched copy). An unreadable budgets file is one line and nothing applied.
     if (fleet.applyBudget && fleet.budgetsNow && fleet.digestsNow)
@@ -810,7 +810,7 @@ function tickOnce(
         });
     }
   }
-  // The placement (fleet-queue.ts placeTick): away from the home, no brake on and no claimed
+  // The placement (scheduling's placeTick): away from the home, no brake on and no claimed
   // lane cared for, the queue's first offer this machine can run, when it is this project's.
   /** The topic placed here this tick: its claim this machine's, its start this tick's. */
   let placed = null as string | null;

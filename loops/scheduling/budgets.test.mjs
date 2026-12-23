@@ -1,16 +1,14 @@
-// The account budgets (fleet-budget.ts, RISA-1170): the codec and its refusals as unit
+// The account budgets (budgets.ts, RISA-1170): the codec and its refusals as unit
 // cases; `risa fleet budget` runs as the fleet CLI from two fictional machines (mac-a and
 // mac-b) against a temp bare repo standing in for the inbox store, holding two fictional
 // projects' digests on one account. Temp machine configs and clone folders per machine;
 // never ~/.risa. All projects, machines, accounts and words are fictional.
-import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
 import {
-  BUDGET_FILE,
   accountsOf,
   dropBudget,
   modelBudgets,
@@ -18,13 +16,14 @@ import {
   renderBudgets,
   setBudget,
   sharesOf,
-} from "./fleet-budget.ts";
-import { digestOf, digestText } from "./fleet-digest.ts";
-import { FleetError, MAX_LANES } from "./fleet-records.ts";
+} from "./budgets.ts";
+import { BUDGET_FILE, MAX_ROW_LANES } from "./caps.ts";
+import { digestOf, digestText } from "../fleet/fleet-digest.ts";
+import { FleetError } from "../fleet/fleet-records.ts";
 import { parseRanks, setRank } from "../../backlog/door.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { toolChildEnv } from "../test-support/test-env.mjs";
-import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const AT = "2026-11-29T12:00:00.000Z";
 const BY = { machine: "mac-b", project: "orchard", session: "backlog" };
@@ -106,8 +105,9 @@ describe("the budgets codec", () => {
       ),
     ).toBe("no digest names account x (no digest is in the inbox store)");
     expect(refused(() => set(none, { lanes: 0 }))).toBe(
-      `personal: a budget's lanes is a whole number from 1 to ${MAX_LANES}, not 0`,
+      `personal: a budget's lanes is a whole number from 1 to ${MAX_ROW_LANES}, not 0`,
     );
+    expect(set(none, { lanes: 19 }).budget.lanes).toBe(19);
     expect(refused(() => set(none, { lanes: 20 }))).toMatch(/from 1 to 19, not 20$/);
     expect(refused(() => set(none, { lanes: 1.5 }))).toMatch(/not 1\.5$/);
     expect(refused(() => set(none, { why: "  " }))).toBe("personal: a budget needs a why");
@@ -177,12 +177,12 @@ describe("the budgets codec", () => {
 
 // ---- two machines, one account ------------------------------------------------
 
-const FLEET = fileURLToPath(new URL("./fleet.ts", import.meta.url));
+const FLEET = fileURLToPath(new URL("../fleet/fleet.ts", import.meta.url));
 const root = realpathSync(tempDir("fleet-budget-"));
 afterAll(() => removeTemp(root));
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 const remote = join(root, "store.git");
-execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
+runGroup("git", ["init", "-q", "--bare", "-b", "main", remote]);
 
 // The home dispatchers' digests: bakery on mac-a (one lane running) and orchard on mac-b
 // (two running), both on the account "personal".
@@ -244,7 +244,7 @@ const machine = (/** @type {string} */ name, /** @type {string} */ project) => {
     RISA_SESSION: "backlog",
   });
   return (/** @type {string[]} */ args) =>
-    spawnSync("node", [FLEET, "--main", dir, ...args], { encoding: "utf8", env });
+    runGroup("node", [FLEET, "--main", dir, ...args], { encoding: "utf8", env });
 };
 const macA = machine("mac-a", "bakery");
 const macB = machine("mac-b", "orchard");
