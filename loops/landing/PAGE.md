@@ -10,6 +10,7 @@ The only thing other code may use; `seal.json` lists its names.
 
 - **The run log:** append an event (`appendEvent`), read them (`readRunLog`), where it is (`runLogPath`), a branch's topic (`topicOfBranch`), its last attempt: landed or not, the step, the cause, the why (`lastAttempt`). One log: another area's event keeps its own kind and fields.
 - **The journal** of a landing's steps: `journalOf`, which throws `JournalDown` when the hub can't say; the live landings' processes (`landingPids`), its folder (`landingDirOf`), another project's (`foreignLanding`).
+- **A landing's start:** its log line, the skeptic folder and whether the line is live (`landStart`); its branch's failed attempts and a rescue by hand, as signals (`signalRetries`, `recordRescue`). The command hands in who reports.
 - **Landed facts:** the topics that landed (`landedTopics`), those with code past it (`landedWithCode`), whether a branch holds code (`holdsCode`), its last landing (`lastLanding`), all of them (`landingsOf`), what it carries past the last (`tailOf`); the slices left (`planLeft`); a topic's items (`itemsOf`), those left (`itemsLeft`, `workItemsLeft`), by state (`blockedOf`, `inProgressOf`, `triagedOf`, `parkedPhrase`); the flags that mark it done (`doneFlags`).
 - **Releases:** the records (`listReleases`), the one that carries an item (`releaseCarrying`), whether one is safe (`isSafe`); a ship (`runShip`), told by its command who asks and how to send; the proposal to tag one, steps of the tick, which hands in its session, its report and its state's writer (`tagHere`, `tagStep`, `answerStep`).
 - **Gates and CI:** the code review's go (`codeGo`); whether Codex is out of credits (`codexOut`); a plan's finish and what it says (`finishPlan`, `finishSays`), its command handing in the asks; the ports testing's client is built with (`ciPorts`), the trunk's sweep (`trunkSweep`); the names of a topic's side in another project (`projectNamed`, `sideNames`, `sideRepos`, `readMarker`).
@@ -27,7 +28,7 @@ The only thing other code may use; `seal.json` lists its names.
 - The dispatcher's state, lock, pick or constants.
 - How a session is found, ended or recorded. _Today: `land.sh` asks a session's record who opened a hotfix._
 - How the backlog, a plan or a verdict is stored.
-- A provider's model or flags, or how a report is filed. _Today: `land-retry.ts` reaches the commands' report._
+- A provider's model or flags, or how a report is filed. _Today: `finish.ts` reaches the commands' report._
 
 **Others must never:**
 
@@ -38,7 +39,11 @@ The only thing other code may use; `seal.json` lists its names.
 
 ## How to abstract here
 
-Landing knows targets, gates and what happened, never how evidence is made or who is waiting. A gate takes evidence and answers go or a cause; a new requirement is a gate in the list, never a branch in the script. The decision is a pure function, tested on values; the program beside it gathers and prints, and a costly fact is a function, asked where the decision needs it (`ci-answer.ts` by `ci-check.ts`, `cross-gate.ts` on `cross-facts.ts`, `fenceRefusal`, `migrationClash`, `dropLanded`, `codeDecision`, `creditsDecision`). What happened is asked of the record through the door, never read from a file, an exit or a line.
+Landing knows targets, gates and what happened, never how evidence is made or who is waiting. A gate takes evidence and answers go or a cause; a new requirement is a gate in the list, never a branch in the script. The decision is a pure function, tested on values; the program beside it gathers and prints, and a costly fact is a function, asked where the decision needs it (`ci-answer.ts` by `ci-check.ts`, `cross-gate.ts` on `cross-facts.ts`, `fenceRefusal`, `migrationClash`, `dropLanded`, `codeDecision`, `creditsDecision`).
+
+A phase of a landing is such a decision and one program, which `land.sh` starts by `run_phase` (`run-phase.sh`): it writes go, sync or a refusal with its cause to a file (`phase-result.ts`), and no file is a refusal. The steps past the merge are one: `land-after.ts` has their order, `land-after-acts.ts` what they do. A new phase's modules join `SCRIPT_PARTS` in `loops/check-plan.ts`, or a slice's check misses the suites that start only `land.sh`.
+
+What happened is asked of the record through the door, never read from a file, an exit or a line.
 
 ## Receiving from jobs
 

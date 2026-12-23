@@ -8,29 +8,15 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
+import { SCRIPT_PARTS } from "./check-plan.ts";
+import { CAUSES } from "./landing/phase-result.ts";
+
 const here = dirname(fileURLToPath(import.meta.url));
 const landSh = readFileSync(join(here, "landing/land.sh"), "utf8");
-
-const CAUSES = [
-  "drift",
-  "ci",
-  "brake",
-  "time-gate",
-  "fence",
-  "usage",
-  "stale-head",
-  "codex",
-  "code-review",
-  "docs-budget",
-  "precondition",
-  "resume",
-  "skeptic",
-  "card",
-  "tier",
-  "tip-moved",
-  "queue",
-  "gh",
-];
+/** The causes the landing's phases name, each checked by its type (phase-result.ts). */
+const phaseCauses = SCRIPT_PARTS.flatMap(([, parts]) => parts).flatMap((file) =>
+  [...readFileSync(join(here, "..", file), "utf8").matchAll(/\bcause: "([\w-]+)"/g)].map((m) => m[1]),
+);
 
 const DIE = /(^|[\s;{(|&])die(?=\s|$)/;
 const CAUSE = /(?<![\w$])refuse_cause=/;
@@ -116,10 +102,22 @@ describe("landing/land.sh's refusal causes", () => {
   });
 
   it("every cause set is in the vocabulary, and none is other", () => {
-    const set = causesSet(landSh);
+    const set = [...causesSet(landSh), ...phaseCauses];
     expect(set.length).toBeGreaterThan(20);
+    // As the phases move out of land.sh each cause is still named by one or the other; usage
+    // is of the vocabulary alone.
+    expect(CAUSES.filter((c) => !set.includes(c))).toEqual(["usage"]);
     expect(set.filter((c) => !CAUSES.includes(c))).toEqual([]);
     expect(set).not.toContain("other");
+  });
+
+  it("every program land.sh runs as a phase is a part its suites are picked by", () => {
+    const run = [...landSh.matchAll(/run_phase "\$land_here\/([\w-]+\.ts)"/g)].map(
+      (m) => `loops/landing/${m[1]}`,
+    );
+    expect(run.length).toBeGreaterThan(0);
+    const [, parts] = SCRIPT_PARTS.find(([script]) => script === "loops/landing/land.sh") ?? [];
+    expect(run.filter((file) => !parts?.includes(file))).toEqual([]);
   });
 
   it("fails on a copy with one cause removed, naming the line", () => {

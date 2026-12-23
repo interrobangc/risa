@@ -231,6 +231,8 @@ source "$(dirname "$0")/../shared/lib.sh"
 source "$(dirname "$0")/unsynced.sh"
 # shellcheck source=codex-type.sh
 source "$(dirname "$0")/codex-type.sh"
+# shellcheck source=run-phase.sh
+source "$(dirname "$0")/run-phase.sh"
 use_node || true
 
 what="" msg="" force="" path="" noreview="" tier="" why="" fixes=""
@@ -466,7 +468,7 @@ journal_has() {
 # since its last landing report land-retry:<step>; a signal never fails or stops a
 # landing); and whether the landing queue is live (land-line.ts queueLive, no queue
 # call), read unless this is a resume.
-start_out=$(node "$land_here/land-start.ts" --main "$main" --branch "$branch" --path "$path" \
+start_out=$(node "$land_here/../commands/land-start-front.ts" start --main "$main" --branch "$branch" --path "$path" \
   ${resume:+--resume} </dev/null 2>/dev/null) ||
   { echo "land: couldn't read the skeptic folder (skeptic-dir.ts)" >&2; exit 2; }
 { IFS= read -r skeptic_dir; IFS= read -r queue_live; start_lines=$(cat); } <<< "$start_out" || true
@@ -476,7 +478,7 @@ trap land_log_end EXIT
 # land_signal ARGS… → landing/land-retry.ts on this run log (a signal: it never fails or stops
 # a landing). rescue land-resume: a third --resume in 7 days reports.
 land_signal() {
-  node "$land_here/land-retry.ts" "$@" --loops "$loops" </dev/null 2>/dev/null || true
+  node "$land_here/../commands/land-start-front.ts" "$@" --loops "$loops" </dev/null 2>/dev/null || true
 }
 # read_queue_live → whether the landing queue is live (landing/land-line.ts queueLive;
 # no queue call), in queue_live. A resume reads it only for a quarantine commit still
@@ -1623,68 +1625,6 @@ land_pickup_ok() {
   resync_why=$resync_was
   return "$ok"
 }
-# flake_args → the `ci file` arguments for this landing. A local landing whose merge
-# origin refused (local_only) files without a push, like its trunk.
-flake_args() {
-  printf '%s\n' file "$branch" --base "$gate_base" --run "$gate_run"
-  if [[ $path == local && -n $local_only ]]; then echo --no-push; fi
-}
-flake_retry() {
-  [[ $gate_flakes == 1 ]] || return 0
-  local args=()
-  while read -r line; do args+=("$line"); done < <(flake_args)
-  echo "${prd_cmd} ci ${args[*]}"
-}
-# file_flakes → file the verdict's flakes, after the merge. It can't undo the
-# landing: a failure is reported, added to the to-test file, and returned as 5.
-file_flakes() {
-  [[ $gate_flakes == 1 ]] || return 0
-  local args=() retry
-  while read -r line; do args+=("$line"); done < <(flake_args)
-  retry=$(flake_retry)
-  (cd "$main" && node "$ci_bin" "${args[@]}") && return 0
-  echo "landed, but the flakes weren't all filed. Retry: $retry" >&2
-  report_bullet "- The flakes weren't all filed. Retry: \`$retry\`"
-  return 5
-}
-# report_bullet TEXT → TEXT added to the landing report (the store's, else the to-test
-# file), as file_flakes's retry is.
-report_bullet() {
-  if [[ -n $to_test_name ]]; then
-    (cd "$main" && node "$land_here/landings.ts" append "$to_test_name" --text "$1") ||
-      echo "couldn't add a line to the landing report $to_test_name" >&2
-  elif [[ -n $to_test_file ]]; then echo "$1" >> "$to_test_file"; fi
-}
-# file_splits → for a prd/ or hotfix/ landing, one `Split <path>` backlog item per code
-# file its merge pushed past the line limit (checks/line-limit.ts file-splits, on the config
-# backlog_run reads; a repo with no lines:check script files nothing). Its merge is the
-# trunk's merge commit, on any ancestry path from the landed tip, whose second parent is
-# the tip: off the first-parent chain when dev-sync merged origin's (RISA-2356). A failure never
-# fails the landing: one line, added to the landing report too (RISA-2326).
-file_splits() {
-  [[ $branch == "$prd_prefix"* || $branch == "$hotfix_prefix"* ]] || return 0
-  local t merge rc=0 why
-  t=${tip:-$(git -C "$main" rev-parse "$branch" 2>/dev/null)} || t=""
-  merge=$(git -C "$main" rev-list --ancestry-path --merges --parents "$t..refs/heads/$trunk" 2>/dev/null |
-    awk -v t="$t" '$3 == t { print $1 }' | tail -1) || merge=""
-  if [[ -z $t || -z $merge ]]; then
-    why="couldn't find the merge of ${t:0:7} in $trunk"
-  else
-    (
-      cd "$main" &&
-        # shellcheck source=backlog-config.sh
-        source "$loops_lib_dir/backlog-config.sh" &&
-        backlog_config "$loops_lib_dir/.." &&
-        node "$land_here/../checks/line-limit.ts" file-splits --repo "$main" --base "$merge^1" --head "$merge" \
-          --topic "$topic" --backlog "$loops_lib_dir/commands/backlog-front.ts"
-    ) || rc=$?
-    ((rc == 0)) && return 0
-    why="checks/line-limit.ts file-splits exited $rc (above)"
-  fi
-  echo "landed, but the split items for files pushed past the line limit weren't filed: $why" >&2
-  report_bullet "- The split items for files pushed past the line limit weren't filed: $why. File them by hand: \`node loops/checks/line-limit.ts follow-ups --base ${merge:-<merge>}^1 --head ${merge:-<merge>}\` lists the files."
-  return 0
-}
 
 # queue_enter → with the queue live, join the project's landing queue and wait to be
 # its head (landing/land-queue-cli.ts enter; its progress on stderr), keeping the entry's id,
@@ -1885,23 +1825,6 @@ if [[ -z $resume ]]; then
     commits=$(git -C "$main" log --first-parent --format='- %s (`%h`)' "$drift_ref..$branch" | grep -vE "\): merge (origin/)?$trunk( |\$)" | head -30 || true)
 fi
 checkline=${checkline:-}
-# try_lines → the to-test file's "What to try" bullets (no "- "). A diff that is
-# only docs and tooling (exempt_re: what needs no check) has no screen to open:
-# the commands to try, from the main checkout. Anything else: the project's
-# landing hook (its dev URL and sign-ins).
-try_lines() {
-  if [[ -n $changed ]] && ! grep -qEv "$exempt_re" <<< "$changed"; then
-    local prd backlog tests
-    prd=$prd_cmd backlog=$backlog_cmd
-    tests=$(config_get commands.toolingTests 2>/dev/null) || tests=""
-    echo "Only docs and tooling changed: no app screen to open. Try the commands the commits above name, in $main."
-    ! grep -q '^loops/' <<< "$changed" || echo "The PRD tooling: \`$prd help\` lists its commands."
-    ! grep -q '^backlog/' <<< "$changed" || echo "The backlog: \`$backlog\` lists it; \`$backlog help\` its commands."
-    [[ -z $tests ]] || echo "Its tests: \`$tests\`."
-    return 0
-  fi
-  landing_hook try "$main"
-}
 # render_to_test PR_URL → before the merge, the to-test file's body into the
 # journal ($journal_body), with @@LANDED_AS@@ for the commit the merge makes,
 # and its name: with the store holding reports ($planning), the stem
@@ -1910,81 +1833,27 @@ try_lines() {
 # a resume too.
 render_to_test() {
   [[ -n $want_to_test ]] || return 0
-  local slug stem file="" items open_items title unchecked=()
+  local slug stem file="" title docs_only_diff=1 notes=() n
   slug=${topic//\//-}
   stem="$(date +%Y-%m-%d-%H%M)-$slug"
   [[ -n $planning ]] || file=$(free_to_test_file "$stem")
   mkdir -p "$journal_dir" 2>/dev/null || journal_body=$(mktemp "${TMPDIR:-/tmp}/risa-land-journal.XXXXXX")
-  [[ -z $force ]] || unchecked+=("the check was skipped (--force)")
-  [[ -z $noreview ]] || unchecked+=("merged without a clean Codex verdict (--no-review)")
-  [[ -z $codex_off ]] || unchecked+=("$codex_off")
-  [[ -z $head_pushed ]] || unchecked+=("$head_pushed")
-  [[ $path != local ]] || unchecked+=("landed locally: no PR and no Codex review")
-  [[ -z $unsynced_report ]] || unchecked+=("$unsynced_report")
-  [[ -z $synced_report ]] || unchecked+=("$synced_report")
-  [[ -z $cross_skipped ]] || unchecked+=("$cross_skipped")
-  [[ -z $fence_skipped ]] || unchecked+=("$fence_skipped")
-  [[ -z $queue_skipped ]] || unchecked+=("$queue_skipped")
-  [[ $checkline != "none needed"* ]] || unchecked+=("no check ran: $checkline")
-  unchecked+=("browser checks: land can't see which ran; the landing report says")
+  rm -f "$journal_body"
+  # What this landing went without or did on the way, in the report's order.
+  [[ $path != local ]] || local_note="landed locally: no PR and no Codex review"
+  for n in "$codex_off" "$head_pushed" "${local_note:-}" "$unsynced_report" "$synced_report" "$cross_skipped" "$fence_skipped" "$queue_skipped"; do
+    [[ -z $n ]] || notes+=("--note=$n")
+  done
   # The topic's plain title: its PRD's (or plan's) first heading, on the branch (a
   # store topic's: the store's).
   title=$(plan_text prd "$branch" || plan_text plan "$branch" || true)
-  title=$(head -1 <<< "$title")
-  title=${title#\# }; title=${title#PRD: }; title=${title#Plan: }
-  items=$(backlog_run list --all --prd "$topic" --json 2>/dev/null | node -e '
-    let items = []; try { items = JSON.parse(require("fs").readFileSync(0, "utf8")); } catch {}
-    const rows = (st) => items.filter((i) => st.includes(i.status)).map((i) => `- ${i.id} ${i.title}`);
-    console.log("ITEMS"); console.log(rows(["ready"]).join("\n") || "- (none marked done)");
-    console.log("OPEN"); console.log(rows(["in-progress", "triaged", "inbox"]).join("\n") || "- (none)");
-  ' 2>/dev/null || true)
-  open_items=$(sed -n '/^OPEN$/,$p' <<< "$items" | sed 1d)
-  items=$(sed -n '/^ITEMS$/,/^OPEN$/p' <<< "$items" | sed '1d;$d')
-  {
-    echo "# Landed: ${title:-$topic}"
-    echo
-    echo "$msg (topic \`$topic\`)"
-    echo
-    echo "- Branch: \`$branch\`, landed in \`$trunk\` as \`@@LANDED_AS@@\` on $(date '+%Y-%m-%d %H:%M')"
-    [[ -z ${1:-} ]] || echo "- Pull request: $1"
-    echo
-    echo "## What landed"
-    echo
-    echo "${items:-- (none marked done)}"
-    echo
-    echo "## What changed"
-    echo
-    echo "${commits:-- (none)}"
-    echo
-    echo "## What to try, and where"
-    echo
-    try_lines | sed 's/^/- /'
-    echo "- Changed files, to find the screen or tool:"
-    sed 's/^/  - /' <<< "$(head -20 <<< "$changed")"
-    echo
-    echo "## What wasn't checked"
-    echo
-    {
-      # "none needed" is said once, as the check that didn't run.
-      [[ -z $checkline || $checkline == "none needed"* ]] || echo "- The check that ran: $checkline."
-      [[ -z $tierline ]] || echo "- The landing's $tierline."
-      printf -- '- %s\n' "${unchecked[@]}"
-    } | awk '!seen[$0]++'
-    echo
-    if [[ -n $verdict_lines ]]; then
-      echo "## What the skeptic said"
-      echo
-      printf '%s' "$verdict_lines"
-      echo
-    fi
-    echo "## Follow-ups and still open"
-    echo
-    echo "${open_items:-- (none)}"
-    echo
-    echo "## After landing"
-    echo
-    next_steps | sed 's/^  /- /'
-  } > "$journal_body" || { echo "couldn't write the to-test file's body ($journal_body)"; return 0; }
+  [[ -n $changed ]] && ! grep -qEv "$exempt_re" <<< "$changed" || docs_only_diff=""
+  backlog_run list --all --prd "$topic" --json 2>/dev/null |
+    node "$land_here/land-report.ts" --out "$journal_body" "--topic=$topic" "--branch=$branch" "--trunk=$trunk" \
+      "--path=$path" "--worktree=$name" "--main=$main" "--subject=$msg" --heading="$(head -1 <<< "$title")" "--url=${1:-}" \
+      "--commits=$commits" "--changed=$changed" "--docs-and-tooling=$docs_only_diff" "--check=$checkline" "--tier=$tierline" \
+      "--force=$force" "--no-review=$noreview" "--verdicts=$verdict_lines" ${notes[@]+"${notes[@]}"} ||
+    [[ -s $journal_body ]] || { echo "couldn't write the to-test file's body ($journal_body)"; return 0; }
   if [[ -n $planning ]]; then to_test_stem=$stem; else to_test_file=$file; fi
 }
 # free_to_test_file STEM → the main checkout's to-test/STEM.md, or the first free
@@ -1994,129 +1863,6 @@ free_to_test_file() {
   while [[ -e $file ]]; do n=$((n + 1)); file="$main/to-test/$1-$n.md"; done
   echo "$file"
 }
-# place_to_test → after the merge, the to-test file from its body, naming the
-# commit the landing made; one already there (written before a cut-off) stays.
-# With $to_test_stem (the store holds reports), it goes into the store through
-# `landings write` (idempotent: a resume writes no second one), its name kept in the
-# journal (toTestName); a write that fails falls back to the checkout's file.
-place_to_test() {
-  [[ -n $want_to_test && (-n $to_test_file || -n $to_test_stem) ]] || return 0
-  local commit with_sha why
-  if [[ -n $to_test_name ]]; then
-    echo "landing report: $to_test_name (inbox store) · open: ${prd_cmd} landings show $to_test_name (already written)"
-    return 0
-  fi
-  if [[ -n $to_test_file && -e $to_test_file ]]; then echo "to-test file: $to_test_file (already written)"; return 0; fi
-  [[ -e $journal_body ]] || { echo "couldn't write the to-test file: its body ($journal_body) is gone"; to_test_file=""; to_test_stem=""; return 0; }
-  if [[ $path == pr ]]; then
-    git -C "$main" fetch -q origin "$trunk" 2>/dev/null || true
-    commit=$(git -C "$main" rev-parse --short "origin/$trunk" 2>/dev/null || git -C "$main" rev-parse --short "$trunk")
-  else
-    commit=$(git -C "$main" rev-parse --short "$trunk")
-  fi
-  if [[ -z $to_test_file ]]; then
-    with_sha="${journal_body%.md}.landed.md"
-    if sed "s/@@LANDED_AS@@/$commit/" "$journal_body" > "$with_sha" &&
-      to_test_name=$( (cd "$main" && node "$land_here/landings.ts" write --name "$to_test_stem" --from "$with_sha") 2> "$with_sha.err"); then
-      rm -f "$with_sha" "$with_sha.err"
-      journal_note "toTestName=$to_test_name"
-      kill_seam to-test-written
-      echo "landing report: $to_test_name (inbox store) · open: ${prd_cmd} landings show $to_test_name"
-      return 0
-    fi
-    why=$(grep -m1 '^landings: ' "$with_sha.err" 2>/dev/null || grep -m1 . "$with_sha.err" 2>/dev/null || true)
-    why=${why#landings: }
-    rm -f "$with_sha" "$with_sha.err"
-    to_test_name=""
-    echo "couldn't write the landing report to the store: ${why:-landings write failed}"
-    to_test_file=$(free_to_test_file "$to_test_stem")
-    journal_note "toTest=$to_test_file"
-  fi
-  mkdir -p "$(dirname "$to_test_file")" &&
-    sed "s/@@LANDED_AS@@/$commit/" "$journal_body" > "$to_test_file" ||
-    { echo "couldn't write $to_test_file"; to_test_file=""; return 0; }
-  echo "to-test file: $to_test_file"
-}
-# landed_sha → the landed commit: origin's trunk on the PR path, else the trunk.
-landed_sha() {
-  if [[ $path == pr ]]; then
-    git -C "$main" rev-parse "origin/$trunk" 2>/dev/null || git -C "$main" rev-parse "$trunk"
-  else
-    git -C "$main" rev-parse "$trunk"
-  fi
-}
-# landed_facts → for the install and the restart, one read (RISA-3465): landed_at, the
-# landed commit (landed_sha's), and the main checkout's HEAD: head_at, its commit, and
-# head_ref, the ref it is on (HEAD when detached). Unread: landed_at is landed_sha's.
-landed_at="" head_at="" head_ref=""
-landed_facts() {
-  local out="" ref=$trunk
-  [[ $path != pr ]] || ref=origin/$trunk
-  out=$(git -C "$main" rev-parse "$ref" HEAD --symbolic-full-name HEAD 2>/dev/null) ||
-    { [[ $ref != "$trunk" ]] && out=$(git -C "$main" rev-parse "$trunk" HEAD --symbolic-full-name HEAD 2>/dev/null); } || out=""
-  { read -r landed_at; read -r head_at; read -r head_ref; } <<< "$out" || true
-  [[ -n $landed_at ]] || landed_at=$(landed_sha 2>/dev/null) || landed_at=""
-}
-# landing_session → the session a landing's notices come from.
-landing_session() {
-  case $branch in
-    "$prd_prefix"*) echo "prd-$topic" ;;
-    "$plan_prefix"*) echo "plan-${topic//\//-}" ;;
-    "$hotfix_prefix"*) echo "hotfix-${topic//\//-}" ;;
-    *) echo "${branch%%/*}-${topic//\//-}" ;;
-  esac
-}
-# post_landed → after a code landing (the same test as the to-test file's: a
-# prd/ or hotfix/ branch whose diff isn't Markdown only), the notice board's
-# "landed, sync at your next wave boundary" line for six hours (attention/notice.ts),
-# from the topic's session. A failure to post only warns: it never fails the landing.
-post_landed() {
-  [[ -n $want_to_test ]] || return 0
-  local sha
-  sha=$(git -C "$main" rev-parse --short "$(landed_sha)")
-  post_notice "landed $branch in $trunk as $sha: sync at your next wave boundary (${prd_cmd} sync), not mid-wave" &&
-    echo "notice posted: $topic landed as $sha (six hours)" ||
-    echo "warning: couldn't post the landing notice (ignored)" >&2
-  return 0
-}
-# post_notice TEXT → TEXT on the notice board for six hours, from the landing's session.
-post_notice() {
-  RISA_NOTICES_DIR=${RISA_NOTICES_DIR:-$loops/.notices} node "$(dirname "$0")/../attention/notice.ts" notice \
-    --session "$(landing_session)" --topic "$topic" --for 360 "$1" >/dev/null 2>&1
-}
-# install_main → main_install (lib.sh) after a landing; when it couldn't install,
-# a notice for the dev keeper. Never fails the landing.
-install_main() {
-  main_install "$landed_at" "$changed" && return 0
-  post_notice "dependencies changed in $topic's landing; the main checkout needs its install by hand: $install_why" &&
-    echo "notice posted for the dev keeper: the main checkout's install" ||
-    echo "warning: couldn't post the install notice (ignored)" >&2
-  return 0
-}
-# restart_services → after a landing, the restart of this machine's services that
-# opt in (restartOnLand; jobs/service-landed.ts request): asked for when the main
-# checkout is on the trunk and holds the landed commit (main_install's test), else
-# a notice naming why, posted only when some service opts in. Never fails the
-# landing; a resume asks again, and the later request replaces the first.
-restart_services() {
-  local sha=$landed_at off="" root_from notify
-  [[ -n $sha ]] || { echo "warning: no landed commit to restart services on (ignored)" >&2; return 0; }
-  if [[ $head_ref != "refs/heads/$trunk" ]]; then
-    off="isn't on $trunk"
-  elif [[ $sha != "$head_at" ]] && ! git -C "$main" merge-base --is-ancestor "$sha" HEAD 2>/dev/null; then
-    off="isn't at the landed tip ${sha:0:7}"
-  fi
-  # Commands for the waiter, which runs them long after this landing: one prints the release to
-  # restart from, one posts the notice piped to it.
-  printf -v root_from 'node %q %q' "$land_here/../fleet/service-root.ts" "$main"
-  printf -v notify 'env -u RISA_SESSION node %q notice "$(cat)" --for 360' "${land_here%/*}/attention/notice.ts"
-  RISA_NOTICES_DIR=${RISA_NOTICES_DIR:-$loops/.notices} node "$land_here/../jobs/service-landed.ts" request \
-    --main "$main" --sha "$sha" --root-from "$root_from" --notify "$notify" ${off:+--skip "the main checkout $off"} 2>&1 ||
-    echo "warning: couldn't ask for the services' restart (ignored)" >&2
-  return 0
-}
-# skeptic_report → before the merge: the topic's Codex declines join the verdicts,
-# printed for the run-through report (a Markdown-only landing has no to-test file).
 skeptic_report() {
   local declines
   code_gate
@@ -2174,15 +1920,6 @@ code_gate() {
 code_topic() {
   [[ $branch == "$hotfix_prefix"* ]] && echo "hotfix-${topic//\//-}" || echo "$topic"
 }
-# mark_landed → the next landing's declines (and a hotfix's code rounds) start after
-# this one. Never fails it.
-mark_landed() {
-  local t
-  for t in "$topic" $([[ $(code_topic) == "$topic" ]] || code_topic); do
-    node "$(dirname "$0")/land-skeptic.ts" landed --dir "$skeptic_dir" --topic "$t" 2>/dev/null ||
-      echo "warning: couldn't mark the landing in the skeptic store (ignored)" >&2
-  done
-}
 # closing_items → the ids (comma-separated) of the items this landing closes: the
 # topic's items marked done (ready), read before the merge makes them landed.
 # A local landing whose merge can't hold the list (neither the main checkout nor the
@@ -2197,49 +1934,12 @@ closing_items() {
     console.log(items.filter((i) => i.status === "ready").map((i) => i.id).join(","));
   ' 2>/dev/null || true
 }
-# drop_quarantine amend|commit → the quarantine lines naming the items this landing
-# closes ($closing) leave the main checkout's trunk (RISA-1416; landing/land-quarantine.ts,
-# the list read as tidy reads it): `amend` folds them into the local merge commit
-# just made, `commit` (the PR path, after dev-sync) is a trunk commit of the list
-# alone, pushed (never forced; a refused push leaves it for the next push of the
-# trunk). A list with hand edits in the main checkout stays as it is. Never fails
-# the landing.
-drop_quarantine() {
-  local list removed
-  list=$(config_get paths.quarantine 2>/dev/null || true)
-  [[ -n $list && -n $closing && -e $main/$list ]] || return 0
-  if ! git -C "$main" diff --quiet HEAD -- "$list" 2>/dev/null; then
-    echo "warning: $list has uncommitted edits in $main: its lines for $closing stay (remove them by hand)" >&2
-    return 0
-  fi
-  removed=$(node "$(dirname "$0")/land-quarantine.ts" "$main/$list" "$closing") || {
-    echo "warning: couldn't read $list for the lines of $closing (ignored)" >&2
-    return 0
-  }
-  [[ -n $removed ]] || return 0
-  if [[ $1 == amend ]]; then
-    git -C "$main" add -- "$list" && git -C "$main" commit -q --amend --no-edit --no-verify ||
-      { echo "warning: couldn't add the quarantine's change to the merge commit; $list is left changed in $main" >&2; return 0; }
-  else
-    git -C "$main" add -- "$list" &&
-      git -C "$main" commit -q --no-verify -m "chore(${topic//\//-}): drop the quarantine lines of ${closing//,/, } (landed)" -- "$list" ||
-      { echo "warning: couldn't commit the quarantine's change; $list is left changed in $main" >&2; return 0; }
-    git -C "$main" push --quiet origin "refs/heads/$trunk:refs/heads/$trunk" 2>/dev/null ||
-      echo "warning: couldn't push $trunk's quarantine commit to origin: it goes with the next push" >&2
-  fi
-  echo "dropped from $list, its items landed:"
-  sed 's/^/  /' <<< "$removed"
-}
-# quarantine_owed → whether the main checkout's quarantine list has lines naming the
-# items this landing closes (landing/land-quarantine.ts on a copy: nothing changes).
-quarantine_owed() {
-  local list tmp out=""
-  list=$(config_get paths.quarantine 2>/dev/null || true)
-  [[ -n $list && -n $closing && -e $main/$list ]] || return 1
-  tmp=$(mktemp "${TMPDIR:-/tmp}/risa-land-quarantine.XXXXXX")
-  cp "$main/$list" "$tmp" && out=$(node "$(dirname "$0")/land-quarantine.ts" "$tmp" "$closing" 2>/dev/null) || out=""
-  rm -f "$tmp"
-  [[ -n $out ]]
+# quarantine_drop amend|commit|owed → the quarantine lines of the items this landing closes
+# ($closing) leave the main checkout's trunk (landing/quarantine-drop.ts): in the local merge
+# just made, or as a trunk commit; owed only asks. No closing item: no process.
+quarantine_drop() {
+  [[ -n $closing ]] || { [[ $1 != owed ]]; return; }
+  node "$land_here/quarantine-drop.ts" "$1" --main "$main" --topic "$topic" --trunk "$trunk" --closing "$closing"
 }
 # quarantine_commit WHY → the PR path's quarantine commit: dev-sync (the local trunk up
 # to GitHub's merge), then drop_quarantine commit under the backlog lock; once made,
@@ -2247,7 +1947,7 @@ quarantine_owed() {
 # nothing recorded, when dev-sync stopped.
 quarantine_commit() {
   (dev_sync "$1") || return 1
-  (with_backlog_lock drop_quarantine commit) || echo "warning: the quarantine's lines for $closing stay (ignored)" >&2
+  (with_backlog_lock quarantine_drop commit) || echo "warning: the quarantine's lines for $closing stay (ignored)" >&2
   quarantined=1
   journal_note quarantined=1
 }
@@ -2255,7 +1955,7 @@ quarantine_commit() {
 # right after its merge and before it leaves (RISA-1578): the next head's gate never
 # sees the trunk move under it. dev-sync stopped: the dev-sync step tries again.
 quarantine_at_head() {
-  [[ -n $queue_id ]] && quarantine_owed || return 0
+  [[ -n $queue_id ]] && quarantine_drop owed || return 0
   kill_seam quarantine
   quarantine_commit "$branch at the landing queue's head" ||
     echo "warning: dev-sync stopped at the landing queue's head: the quarantine commit waits for the dev-sync step" >&2
@@ -2265,9 +1965,6 @@ quarantine_at_head() {
 # entry, takes its go (`commit`), makes the commit at the head and leaves. Not live, or
 # nothing owed: nothing (the dev-sync step commits, as today).
 quarantine_resume() {
-  quarantine_owed || return 0
-  read_queue_live
-  [[ -n $queue_live ]] || return 0
   echo "the quarantine commit for $closing is still owed: into the landing queue for it"
   queue_join
   until queue_commit; do
@@ -2277,73 +1974,6 @@ quarantine_resume() {
   done
   quarantine_commit "$branch at the landing queue's head" || true
   queue_leave
-}
-# mark_hotfix_items → after a hotfix/ landing, each in-progress item its commit subjects
-# name lands with the commit naming it, its owner cleared (backlog hotfix-landed,
-# RISA-1744): the item may be another topic's, which no sweep of this branch reaches.
-# Never fails the landing; a resume runs it again.
-mark_hotfix_items() {
-  [[ $branch == "$hotfix_prefix"* ]] || return 0
-  local out
-  if out=$(cd "$main" && backlog_run hotfix-landed "$branch" "${tip:-$branch}" 2>&1); then
-    out=${out##*$'\n'}
-    [[ $out == "landed: none" ]] || echo "Hotfix items $out"
-  else
-    echo "warning: couldn't mark the items $branch names landed (${out##*$'\n'}): \`$(tool_command backlog) hotfix-landed $branch ${tip:-$branch}\`" >&2
-  fi
-}
-# mark_topic_done → after a prd/ landing, the topic's done flag when this was its
-# last landing (B-431): its plan (the landed tip's) has no slice left, its row
-# isn't standing or done already, and every one of its items is landed. So a
-# 'landed' commit written after the land can't leave the row planned for the
-# dispatcher to start again. Never fails the landing; a resume runs it again.
-mark_topic_done() {
-  [[ $branch == "$prd_prefix"* ]] || return 0
-  local plan left rows flags items
-  plan=$(plan_text plan "${tip:-$branch}") || return 0
-  left=$(node "$(dirname "$0")/landed.ts" slices-left /dev/stdin <<< "$plan") || return 0
-  [[ -z $left ]] || return 0
-  rows=$(cd "$main" && backlog_run prd list --json 2>/dev/null) || return 0
-  flags=$(node "$(dirname "$0")/landed.ts" done-flags "$topic" <<< "$rows") || return 0
-  if ! items=$(cd "$main" && backlog_run list --all --prd "$topic" --json 2>/dev/null |
-    node "$(dirname "$0")/landed.ts" items-left 2>/dev/null); then
-    echo "Not marking $topic done: no slice is left, but ${items:-its items (unreadable)} aren't landed"
-    return 0
-  fi
-  if (cd "$main" && backlog_run prd set "$topic" "flags=$flags" >/dev/null); then
-    echo "Marked $topic done in the PRD registry (its last landing: no slice left, every item landed)"
-    announce_checkpoints
-  else
-    echo "warning: couldn't mark $topic done ($(tool_command backlog) prd set $topic flags=$flags)" >&2
-  fi
-}
-# announce_checkpoints → once mark_topic_done marked $topic done (once per topic, so
-# once per row): the held follow-on rows after it now due their checkpoint
-# (scheduling/checkpoint-due.ts, on the backlog's config as backlog_run reads it), echoed and
-# messaged to this project's backlog session. Never fails the landing.
-announce_checkpoints() {
-  local lines
-  lines=$(
-    # shellcheck source=backlog-config.sh
-    source "$loops_lib_dir/backlog-config.sh"
-    backlog_config "$loops_lib_dir/.." || exit 2
-    cd "$main" && node "$loops_lib_dir/scheduling/checkpoint-due.ts" --followed "$topic" 2>/dev/null
-  ) || return 0
-  [[ -n $lines ]] || return 0
-  echo "$lines"
-  node "$loops_lib_dir/commands/message-front.ts" message "$project_name" "$lines" --main "$main" >/dev/null 2>&1 ||
-    echo "warning: couldn't message the backlog session the checkpoints due above" >&2
-  return 0
-}
-# next_steps → what the main checkout needs after the landing.
-next_steps() {
-  # Already after the landing: the hook's notes (shared with landing/ready.sh's report) drop their "after landing".
-  landing_hook notes <<< "$changed" | sed 's/ after landing$//; s/^/  /'
-  # The landing pushed it (push_local_landing): a push by hand only when origin refused
-  # it twice (local_only).
-  [[ $path == local && -n $local_only ]] && echo "  publish it with: git -C $main push origin $trunk"
-  [[ -z $local_only ]] || echo "  $local_only"
-  if [[ $branch == "$prd_prefix"* ]]; then echo "  when the whole PRD is done: ${prd_cmd} rm $name"; else echo "  then: ${prd_cmd} rm $name"; fi
 }
 
 # journal_start STEP → the to-test body, then the journal's first record: STEP
@@ -2356,78 +1986,33 @@ journal_start() {
     "toTestBody=$journal_body" "changed=$changed" "gateFlakes=$gate_flakes" "gateBase=$gate_base" \
     "gateRun=$gate_run" "pid=$$" "closing=$closing" "${@:2}"
 }
-# step_idle STEP → whether STEP has nothing to do on this landing (each step's own
-# guard: no to-test file, no notice, no flakes, no splits outside prd/ and hotfix/).
-step_idle() {
-  case $1 in
-    to-test) [[ -z $want_to_test || (-z $to_test_file && -z $to_test_stem) ]] ;;
-    notice) [[ -z $want_to_test ]] ;;
-    flakes) [[ $gate_flakes != 1 ]] ;;
-    splits) [[ $branch != "$prd_prefix"* && $branch != "$hotfix_prefix"* ]] ;;
-    *) return 1 ;;
-  esac
-}
-# finish_from STEP → the steps after the merge, from STEP on, each recorded
-# first; then the journal goes. Steps with nothing to do (step_idle) in a row share
-# their first one's record, so a resume runs only those again (RISA-3465).
-# Exits: 0, or 5 when the flakes weren't all filed.
+# finish_from STEP → the steps past the merge, from STEP on (landing/land-after.ts), then the
+# end: exit 0, 5 when the flakes weren't all filed, 3 when the journal's record is left. A resume
+# that owes the quarantine's commit takes its turn in the landing queue between two runs.
 finish_from() {
-  local steps s go="" retry idle_recorded=""
-  steps="mark to-test notice flakes splits"
-  [[ $path != pr ]] || steps="mark to-test notice dev-sync flakes splits"
-  filed=0
-  for s in $steps; do
-    [[ -n $go || $s == "$1" ]] || continue
-    go=1
-    if ! step_idle "$s"; then
-      journal_step "$s"
-      idle_recorded=""
-    elif [[ -z $idle_recorded ]]; then
-      journal_step "$s"
-      idle_recorded=1
-    else
-      kill_seam "$s"
-      journal_at=$s
-    fi
-    case $s in
-      mark) mark_landed ;;
-      to-test) place_to_test ;;
-      notice)
-        # Its step ran before a cut-off: a resume doesn't post it twice.
-        if [[ -n $noticed ]]; then echo "notice: its step ran before the cut-off"; else post_landed && { [[ -z $want_to_test ]] || journal_note noticed=1; } || true; fi
-        ;;
-      dev-sync)
-        retry=$(flake_retry)
-        # A resume that still owes the quarantine commit makes it in the landing queue.
-        [[ -z $resume || -n $quarantined ]] || quarantine_resume
-        (dev_sync "$branch") || {
-          refuse_cause=queue
-          die "PR #$number is merged on GitHub, but dev-sync stopped: fix what it says, then \`${prd_cmd} land --resume $branch\` (it syncs dev${retry:+, then files the flakes: \`$retry\`})"
-        }
-        # The closed items' quarantine lines: GitHub made the merge commit, so a trunk
-        # commit of its own; made already at the queue's head (quarantined), not again.
-        [[ -n $quarantined ]] ||
-          (with_backlog_lock drop_quarantine commit) || echo "warning: the quarantine's lines for $closing stay (ignored)" >&2
-        ;;
-      flakes) file_flakes || filed=$? ;;
-      splits)
-        # Its step ran before a cut-off: a resume doesn't file twice.
-        if [[ -n $split_filed ]]; then echo "splits: its step ran before the cut-off"; else file_splits && { step_idle splits || journal_note splitsFiled=1; }; fi
-        ;;
-    esac
-  done
-  [[ -n $go ]] || { refuse_cause=resume; die "no step $1 to finish from on the $path path"; }
-  mark_hotfix_items
-  mark_topic_done
-  # A landing that changes dependencies brings the main checkout's install up to
-  # date when that's safe, else posts a notice (install_main; B-432).
-  landed_facts
-  install_main
-  # Services that opt in restart on the landed code (restart_services; RISA-1298).
-  restart_services
-  journal_drop || exit 3
-  next_steps
-  exit "$filed"
+  local backlog_config="" after=()
+  backlog_config=$(
+    # shellcheck source=backlog-config.sh
+    source "$loops_lib_dir/backlog-config.sh"
+    cd "$main" && backlog_config "$loops_lib_dir/.." || exit 2
+    # Still marked as found from the current directory: the environment's own, unchanged.
+    [[ -n ${RISA_CONFIG_FOUND:-} ]] || echo "${RISA_CONFIG:-}"
+  ) || backlog_config=none
+  after=(--branch "$branch" --main "$main" --loops "$loops" --trunk "$trunk" --worktree "$name" --skeptic-dir "$skeptic_dir"
+    --land-pid "$$" "--local-only=$local_only" "--backlog-config=$backlog_config" ${resume:+--resume})
+  run_phase "$land_here/land-after-acts.ts" --from "$1" "${after[@]}"
+  if [[ $phase_outcome == go && ${phase_queue:-} == quarantine ]]; then
+    quarantine_resume
+    run_phase "$land_here/land-after-acts.ts" --from dev-sync --queued "${after[@]}"
+  fi
+  journal_at=${phase_step:-}
+  if [[ $phase_outcome != go ]]; then
+    refuse_cause=$phase_cause
+    refuse_why=$phase_why
+    echo "$phase_why" >&2
+    exit "$phase_exit"
+  fi
+  exit "${phase_exit_code:-1}"
 }
 # resume_push → a resumed local landing's push of the trunk, when origin's trunk
 # doesn't hold the local one's tip (or can't be fetched).
@@ -2533,7 +2118,7 @@ if [[ $path == local ]]; then
   }
   landed=true
   relink_types "$main" "$trunk_before"
-  drop_quarantine amend
+  quarantine_drop amend
   kill_seam push
   push_local_landing
   queue_leave

@@ -11,24 +11,31 @@
 //     evidence) and, when signal.ts's rescueDue says so (the third of COMMAND in 7
 //     days), signals `rescue:<command>` as an inefficiency. Never throws.
 //
-//   node landing/land-retry.ts retries <branch>
+//   node commands/land-start-front.ts retries <branch>
 //     land.sh, right after its land-start: two or more failed attempts signal
 //     `land-retry:<last step>` (source `land`), its what naming only that step, the
 //     evidence the count and each attempt's step and exit.
-//   node landing/land-retry.ts rescue <command> [--evidence "<text>"]
+//   node commands/land-start-front.ts rescue <command> [--evidence "<text>"]
 //     land.sh's `--resume` (land-resume); finish.ts's acting CLI runs recordRescue
 //     (finish) itself.
 //
 // Both always exit 0, as a signal never fails its caller. The run log is RISA_RUN_LOG,
 // else the one in --loops <folder>, else the main checkout's.
+import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { checkoutRoot } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { runLogIn } from "../shared/run-log-path.ts";
+import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { mainOf } from "../config/machine.ts";
 import { readRunLog, appendEvent } from "./run-log.ts";
 import { rescueDue } from "../attention/door.ts";
-import { signalReport } from "../commands/report-facts.ts";
+
+/** What sends a signal: attention's, its ports handed in by the caller. */
+export type Report = (
+  signal: { source: string; key: string; kind: string; what: string; evidence: string | null },
+  opts: { env: Record<string, string | undefined>; cwd: string; now: number },
+) => { outcome: string; lines: string[] } | null;
 
 /** Failed attempts that make a landing's start a signal. */
 export const RETRY_DUE_AT = 2;
@@ -70,9 +77,10 @@ export function retrySignal(attempts: ReturnType<typeof landRetries>, branch: st
   };
 }
 
-/** The run log for ENV from CWD: RISA_RUN_LOG, else the main checkout's (as lib.sh's run_log and report.ts read it). */
-function logOf(env: Record<string, string | undefined>, cwd: string): string | null {
+/** The run log for ENV from CWD: RISA_RUN_LOG, else the one in LOOPS when given, else the main checkout's (as lib.sh's run_log and report.ts read it). */
+function logOf(env: Record<string, string | undefined>, cwd: string, loops?: string): string | null {
   if (env.RISA_RUN_LOG) return env.RISA_RUN_LOG;
+  if (loops) return runLogIn(env, loops);
   const top = checkoutRoot(cwd);
   return top ? runLogIn(env, join(mainOf(top) ?? top, ".loops")) : null;
 }
@@ -83,27 +91,31 @@ function logOf(env: Record<string, string | undefined>, cwd: string): string | n
  */
 export function recordRescue(
   command: string,
+  report: Report,
   {
     log,
     evidence = null,
+    loops,
     env = process.env,
     cwd = process.cwd(),
     now = Date.now(),
   }: {
     log?: string;
     evidence?: string | null;
+    /** the .loops folder whose log it is */
+    loops?: string;
     env?: Record<string, string | undefined>;
     cwd?: string;
     now?: number;
   } = {},
 ) {
   try {
-    const file = log ?? logOf(env, cwd);
+    const file = log ?? logOf(env, cwd, loops);
     if (!file) return null;
     const fields = evidence ? { command, evidence } : { command };
     if (!appendEvent(file, "rescue", fields, { now: new Date(now) })) return null;
     if (!rescueDue(readRunLog(file), command, now)) return null;
-    return signalReport(
+    return report(
       {
         source: "rescue",
         key: `rescue:${command}`,
@@ -122,42 +134,33 @@ export function recordRescue(
 /** `retries <branch>`: signal BRANCH's failed attempts when due. Never throws. */
 export function signalRetries(
   branch: string,
+  report: Report,
   {
+    loops,
     env = process.env,
     cwd = process.cwd(),
     now = Date.now(),
-  }: { env?: Record<string, string | undefined>; cwd?: string; now?: number } = {},
+  }: { loops?: string; env?: Record<string, string | undefined>; cwd?: string; now?: number } = {},
 ) {
   try {
-    const file = logOf(env, cwd);
+    const file = logOf(env, cwd, loops);
     if (!file) return null;
     const signal = retrySignal(landRetries(readRunLog(file), branch), branch);
     if (!signal) return null;
-    return signalReport(signal, { env: { ...env, RISA_RUN_LOG: file }, cwd, now });
+    return report(signal, { env: { ...env, RISA_RUN_LOG: file }, cwd, now });
   } catch (e) {
     console.error(`land-retry: couldn't signal ${branch}'s retries: ${(e as Error).message}`);
     return null;
   }
 }
 
-const USAGE = 'usage: land-retry retries <branch> | rescue <command> [--evidence "<text>"]';
-
-if (isMain(import.meta.url)) {
-  try {
-    const args = process.argv.slice(2);
-    const at = args.indexOf("--loops");
-    if (at >= 0) process.env.RISA_RUN_LOG = runLogIn(process.env, args.splice(at, 2)[1] ?? ".loops");
-    const [sub, name, ...rest] = args;
-    let evidence: string | null = null;
-    if (rest[0] === "--evidence" && rest.length === 2) evidence = rest[1];
-    const ok = name?.trim() && (rest.length === 0 || evidence !== null);
-    let r: { outcome: string; lines: string[] } | null = null;
-    if (sub === "retries" && ok && !evidence) r = signalRetries(name);
-    else if (sub === "rescue" && ok) r = recordRescue(name, { evidence });
-    else console.error(USAGE);
-    for (const line of r?.lines ?? []) console.log(line);
-  } catch {
-    // fallback: a signal never fails its caller
-  }
-  process.exit(0);
+/** The front that hands these their report, started as this file's program was: the way in of a land.sh already running. */
+export function startFront(args: string[]): void {
+  const front = join(import.meta.dirname, "../commands/land-start-front.ts");
+  const ran = spawnSync(process.execPath, [...TS_HOOK_ARGS, front, ...args], { stdio: "inherit" });
+  if (ran.status === null)
+    console.error(`land-start: ${front} didn't finish: ${ran.error?.message ?? `ended by ${ran.signal}`}`);
+  process.exitCode = ran.status ?? 2;
 }
+
+if (isMain(import.meta.url)) startFront(process.argv.slice(2));

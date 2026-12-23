@@ -65,6 +65,12 @@ export const answerStep = onCall(answer, "answerStep");
 const ship = (): typeof import("./ship.ts") => require("./ship.ts");
 export const runShip = onCall(ship, "runShip");
 
+const start = (): typeof import("./land-start.ts") => require("./land-start.ts");
+export const landStart = onCall(start, "landStart");
+const retry = (): typeof import("./land-retry.ts") => require("./land-retry.ts");
+export const recordRescue = onCall(retry, "recordRescue");
+export const signalRetries = onCall(retry, "signalRetries");
+
 const lists = (): typeof import("./ci-paths.ts") => require("./ci-paths.ts");
 export const ciListPaths = onCall(lists, "ciListPaths");
 
