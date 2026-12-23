@@ -44,7 +44,7 @@
 //   message rows (loops/store/hub-mailbox.ts MAILBOX_OPS), each answering HubOld on a hub
 //   below the mailbox migration.
 // - turns.append, turns.last, turns.draft: the turn log of every session's turns and a reply's
-//   text so far (loops/store/hub-turns.ts TURNS_OPS), each answering HubOld on a hub below its
+//   text so far (loops/messaging/hub-turns.ts turnsOps), each answering HubOld on a hub below its
 //   migration (session-turns; turns.draft session-drafts).
 // - keys.publish({ machine, publicKey }): files MACHINE's public key: { published: true };
 //   the same key again { published: false }; a different one refused naming the machine and
@@ -193,7 +193,7 @@ import type { Db, Tx } from "./hub-db.ts";
 import { MAILBOX_OPS, mailboxSchema } from "./hub-mailbox.ts";
 import { REQUEST_OPS } from "./hub-requests.ts";
 import { SKEPTIC_OPS } from "./hub-skeptics.ts";
-import { TURNS_OPS } from "./hub-turns.ts";
+import { turnsOps } from "../messaging/door.ts";
 import { LINE_RULES, noteText } from "../landing/land-note.ts";
 import { lineOps } from "../queueing/door.ts";
 import { listFacts, publishFacts } from "../fleet/state-facts.ts";
@@ -1412,7 +1412,7 @@ export const OPS = {
   "messages.sent": sentMessages,
   "messages.thread": threadMessages,
   ...MAILBOX_OPS,
-  ...TURNS_OPS,
+  ...turnsOps,
   "keys.publish": publishKey,
   "keys.get": getKeys,
   "keys.replace": replaceKey,

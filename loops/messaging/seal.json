@@ -1,0 +1,7 @@
+{
+  "door": "loops/messaging/door.ts",
+  "entries": [],
+  "imports": ["providers", "loops/store/hub-db.ts"],
+  "exports": ["publishTurns", "turnsOps"],
+  "temporary": {}
+}
