@@ -38,8 +38,9 @@ export const BACKLOG_ID = /\b[A-Z][A-Z0-9]*-\d+\b/;
 /** What sends a fleet call to Fable (the session's judgment, named on its hard record). */
 export const TRIGGERS = ["charters", "running", "sent-back"];
 
-/** The line a design record or brief is refused with: the plan pass replaced the design review. */
-export const DESIGN_RETIRED = `the design review is retired: a design topic's plan gets the plan pass (${toolCmd.prd} prompt skeptic plan --topic <t>, recorded with --kind plan)`;
+/** The line a design record or brief is refused with: the plan pass replaced the design review. Made on a call, as it reads the config: this module loads with a broken one. */
+export const DESIGN_RETIRED = (): string =>
+  `the design review is retired: a design topic's plan gets the plan pass (${toolCmd.prd} prompt skeptic plan --topic <t>, recorded with --kind plan)`;
 
 /**
  * A refusal: its message for the user, and its code for a caller or a test (a short slug naming

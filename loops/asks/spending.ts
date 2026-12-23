@@ -54,7 +54,7 @@ function checkAsk(record: SkepticRecord, wanted: Extract<Wanted, { use: "ask" }>
     return record.verdict === "no"
       ? { ok: true }
       : no("nothing-to-ask", `${record.id} is a land go: nothing to ask the user`);
-  if (record.kind === "design") return no("retired", `${record.id} is a design record: ${DESIGN_RETIRED}`);
+  if (record.kind === "design") return no("retired", `${record.id} is a design record: ${DESIGN_RETIRED()}`);
   if (record.kind === "plan")
     return record.verdict === "go"
       ? no(

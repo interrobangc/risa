@@ -183,7 +183,7 @@ function record(argv: string[]) {
   if (rest.length) fail(`skeptic record: unexpected ${rest.join(" ")} (quote the text)`);
   if (opts.defaults && opts.waits) fail("a question takes --defaults or --waits, not both");
   const topic = opts.topic || opts["here-topic"];
-  if (opts.kind === "design") fail(`${DESIGN_RETIRED}; nothing recorded`);
+  if (opts.kind === "design") fail(`${DESIGN_RETIRED()}; nothing recorded`);
   if (opts.round != null && opts.kind !== "code") fail("--round is a code verdict's");
   if (opts.pass != null && opts.kind !== "plan") fail("--pass is a plan verdict's");
   if (opts.pass != null && opts.pass !== "1" && opts.pass !== "2")
@@ -495,7 +495,7 @@ async function brief(argv: string[]) {
     fail(
       `usage: ${toolCmd.prd} prompt skeptic ask|land|plan|stall|hard --evidence <file> | code --topic <t> --tip <sha> --round 1|2|3 --evidence <file>`,
     );
-  if (rest[0] === "design") fail(DESIGN_RETIRED);
+  if (rest[0] === "design") fail(DESIGN_RETIRED());
   if ((opts.tip || opts.round) && rest[0] !== "code") fail("--tip and --round are a code brief's");
   if (!opts.evidence) fail("the skeptic's brief needs --evidence <file>");
   let evidence;

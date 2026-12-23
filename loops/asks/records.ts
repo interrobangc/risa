@@ -62,7 +62,7 @@ function validate({
   round: number | null;
   pass: number | null;
 }): void {
-  if (kind === "design") throw new SkepticError(DESIGN_RETIRED, "retired");
+  if (kind === "design") throw new SkepticError(DESIGN_RETIRED(), "retired");
   if (!VERDICTS[kind])
     throw new SkepticError(`unknown kind ${kind} (ask, land, plan, stall, hard or code)`, "kind");
   if (!VERDICTS[kind].includes(verdict))
