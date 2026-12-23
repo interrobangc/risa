@@ -219,3 +219,30 @@ describe("the hot-file gate skips a running topic whose last wave has landed", (
     });
   });
 });
+
+describe("hotTopics", () => {
+  it("skips a running topic the plan's own row is After (RISA-1376)", () => {
+    const row = (
+      /** @type {string} */ topic,
+      /** @type {string} */ state,
+      /** @type {string[]} */ hot,
+      after = [],
+    ) => ({
+      topic,
+      state,
+      hot,
+      after,
+    });
+    const own = row("own", "running", [], ["beta"]);
+    const others = [
+      row("beta", "running", ["loops/"]),
+      row("gamma", "running", ["ci/"]),
+      row("delta", "idle", ["bin/"]),
+    ];
+    expect(hotTopics([own, ...others], "own").map((r) => r.topic)).toEqual(["gamma"]);
+    expect(hotTopics(others, "own").map((r) => r.topic)).toEqual(["beta", "gamma"]);
+    // A standing topic never closes: After it hides nothing (RISA-1737).
+    const standing = [{ ...row("beta", "running", ["loops/"]), flags: ["standing"] }, ...others.slice(1)];
+    expect(hotTopics([own, ...standing], "own").map((r) => r.topic)).toEqual(["beta", "gamma"]);
+  });
+});

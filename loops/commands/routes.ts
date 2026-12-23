@@ -166,7 +166,7 @@ export const routes: Route[] = [
   node("project-check", "checks", "loops/project-check.mjs"),
   ts("queue", "dispatch", "loops/commands/arms.ts"),
   ts("status-trim", "planning", "loops/commands/arms.ts"),
-  ts("anchors", "checks", "loops/commands/arms.ts"),
+  ts("anchors", "planning", "loops/commands/arms.ts"),
   ts("orchestrator", "dispatch", "loops/commands/arms.ts"),
   node("dispatch", "dispatch", "loops/dispatch.mjs", { help: "self" }),
   node("lander", "dispatch", "loops/dispatch/lander.ts"),
