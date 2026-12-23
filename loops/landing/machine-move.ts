@@ -40,7 +40,7 @@ import { fileURLToPath } from "node:url";
 import { hubConfigured } from "../store/hub-outage.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { startJob } from "../jobs/door.ts";
-import { binLink, linkedVersion, releasesDir } from "./link-check.ts";
+import { binLink, linkedVersion, releasesDir } from "../fleet/door.ts";
 import { compareVersions } from "../shared/versions.ts";
 import { machineBusy } from "./machine-busy.ts";
 import { loadMachineConfig } from "../config/machine.ts";

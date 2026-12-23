@@ -93,9 +93,9 @@ import { dropStale } from "../queueing/door.ts";
 import { ageOf } from "../shared/age.ts";
 import { namedJobs } from "../dispatch/lander-store.ts";
 import { clearSentAsks, clearableAsks } from "../asks/asks-import.ts";
-import { binLink, machineRepos, releasesDir } from "../landing/link-check.ts";
+import { binLink, machineRepos, releasesDir } from "../fleet/door.ts";
 import { loadMachineConfig } from "../config/machine.ts";
-import { pinIn } from "../landing/pin.ts";
+import { pinIn } from "../config/project-pin.ts";
 import { jobToolOf, where } from "../dispatch/autostart.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { kindOfName, topicOfName } from "../roles/door.ts";
@@ -505,7 +505,7 @@ export function topMtime(path: string) {
  * mtime in its tree is past SESSION_TMP_SECS, with whether a live or rotating session
  * of its name runs in any repo on the machine (names aren't project-qualified: risa's
  * and caretook's backlog share one). The machine's repos come from its config
- * (landing/link-check.ts machineRepos) with MAIN's records (RISA_SESSIONS_DIR else MAIN's
+ * (fleet/link-check.ts machineRepos) with MAIN's records (RISA_SESSIONS_DIR else MAIN's
  * .loops/.sessions); none, or a records folder that can't be read, gives `skipped`. A held
  * name's folder is never walked. A walk reads at most FOLDER entries of one folder and BOUND
  * in all (RISA-4038); a folder past either is aged by its top level alone (topMtime), marked

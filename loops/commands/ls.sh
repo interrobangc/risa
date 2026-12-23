@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # A warning when the project's pinned risa differs from the release running
-# (landing/pin.ts), then every worktree in .loops: name, slot, branch, commits ahead of the branch
+# (fleet/pin.ts), then every worktree in .loops: name, slot, branch, commits ahead of the branch
 # it merges into, dirty state, its containers and its dev server link, and the
 # held PRDs (a hold's date and reason beside it). Then the
 # machine's load averages, any stale slot lease, the shared test Postgres,
@@ -106,12 +106,12 @@ if [[ ${1:-} == --short ]]; then
   exit 0
 fi
 
-# The project's pinned risa against the release running (landing/pin.ts): one warning line
+# The project's pinned risa against the release running (fleet/pin.ts): one warning line
 # when they differ, nothing otherwise (no pin, or a run from a checkout). Node writes the line,
 # started only where there is one: an installed release, its folder not the pin's (RISA-4483).
 tool_dir=$(cd "$loops_lib_dir/.." && pwd -P)
 if installed && pin=$(config_get risaVersion 2>/dev/null) && [[ ${pin#v} != "$(basename "$tool_dir" | sed 's/^v//')" ]]; then
-  pin=$(node "$(dirname "$0")/../landing/pin.ts" --root "$loops_lib_dir/.." 2>/dev/null || true)
+  pin=$(node "$(dirname "$0")/../fleet/pin.ts" --root "$loops_lib_dir/.." 2>/dev/null || true)
   [[ -z $pin ]] || printf '%s\n\n' "$pin"
 fi
 

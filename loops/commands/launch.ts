@@ -228,7 +228,7 @@ async function resolve(argv: string[]): Promise<Resolved> {
   let warning = "";
   if (!noPin)
     try {
-      const { pinTarget } = await import("../landing/pin.ts");
+      const { pinTarget } = await import("../fleet/door.ts");
       const t = pinTarget({ toolRoot: root, command: word });
       if (t.kind === "run")
         pin = { kind: "run", root: t.root, executable: executable(join(t.root, "bin", "risa")) };

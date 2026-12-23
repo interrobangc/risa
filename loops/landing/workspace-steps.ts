@@ -81,7 +81,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { jobMainOf, jobToolOf, LABEL, where } from "../dispatch/autostart.ts";
 import { configIn, configPath, loadConfig } from "../config/config.ts";
-import { autostartScript } from "./install.ts";
+import { autostartScript } from "../fleet/door.ts";
 import { adapterFor, adapters } from "../providers/door.ts";
 import { editJsonFile, isInside, realish } from "../shared/paths.ts";
 import { accountsOf, machineConfigPath } from "../config/machine.ts";

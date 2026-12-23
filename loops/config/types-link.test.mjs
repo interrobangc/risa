@@ -190,7 +190,7 @@ describe("risa types link", () => {
     copyFileSync(join(ROOT, "bin", "risa"), join(release, "bin", "risa"));
     chmodSync(join(release, "bin", "risa"), 0o755);
     copyLoops(release, {
-      roots: ["loops/config/types-link.ts", "loops/landing/pin.ts", "loops/commands/launch.ts"],
+      roots: ["loops/config/types-link.ts", "loops/fleet/pin.ts", "loops/commands/launch.ts"],
     });
     cpSync(join(ROOT, "types"), join(release, "types"), { recursive: true });
     const dir = testTempDir("types-link-proj-");
@@ -214,7 +214,7 @@ describe("risa types link", () => {
     mkdirSync(join(release, "bin"), { recursive: true });
     copyFileSync(join(ROOT, "bin", "risa"), join(release, "bin", "risa"));
     chmodSync(join(release, "bin", "risa"), 0o755);
-    copyLoops(release, { roots: ["loops/landing/pin.ts", "loops/commands/launch.ts"] });
+    copyLoops(release, { roots: ["loops/fleet/pin.ts", "loops/commands/launch.ts"] });
     copyBacklog(release, { roots: ["loops/store/db-cli.ts"], cli: false });
     for (const f of ["risa.json", "package.json"]) copyFileSync(join(ROOT, f), join(release, f));
     // A stand-in prd.sh, so a command it gets says so (bin/risa's route dropped).
@@ -252,7 +252,7 @@ describe("risa types link", () => {
     mkdirSync(join(release, "bin"), { recursive: true });
     copyFileSync(join(ROOT, "bin", "risa"), join(release, "bin", "risa"));
     chmodSync(join(release, "bin", "risa"), 0o755);
-    copyLoops(release, { roots: ["loops/landing/pin.ts", "loops/commands/launch.ts"] });
+    copyLoops(release, { roots: ["loops/fleet/pin.ts", "loops/commands/launch.ts"] });
     copyBacklog(release, { roots: ["loops/store/db-cli.ts"], cli: false });
     copyFileSync(join(ROOT, "package.json"), join(release, "package.json"));
     const dir = testTempDir("types-link-proj-");

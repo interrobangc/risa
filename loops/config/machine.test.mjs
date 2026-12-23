@@ -28,7 +28,7 @@ import {
   workOffLine,
   workSwitch,
 } from "./machine.ts";
-import { installSteps } from "../landing/install-hooks.ts";
+import { installSteps } from "../fleet/install-hooks.ts";
 import { checkGit } from "../test-support/test-global-setup.mjs";
 
 const HERE = new URL("..", import.meta.url).pathname;

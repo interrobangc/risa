@@ -61,7 +61,7 @@ describe("the entry on a failed install", () => {
     // A release with no origin: its install refuses (no source).
     const release = join(home, ".risa", "releases", "v0.2.0");
     copyLoops(release, {
-      roots: ["loops/commands/launch.ts", "loops/landing/pin.ts", "loops/landing/install.ts"],
+      roots: ["loops/commands/launch.ts", "loops/fleet/pin.ts", "loops/landing/install.ts"],
       shell: false,
     });
     const project = testTempDir("risa-launch-install-project-");

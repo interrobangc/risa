@@ -12,7 +12,7 @@ import { existsSync } from "node:fs";
 import { LEASE_KINDS } from "../testing/door.ts";
 import { leaseLine, listLeases } from "../queueing/door.ts";
 import type { Lease } from "../queueing/door.ts";
-import { machineRepos } from "./link-check.ts";
+import { machineRepos } from "../fleet/door.ts";
 
 /** An environment: process.env or a test's. */
 type Env = Record<string, string | undefined>;

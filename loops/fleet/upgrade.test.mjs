@@ -72,6 +72,8 @@ const attempt = async (p, opts = {}) => {
     env: envOf(),
     out: (l) => lines.push(l),
     err: (l) => lines.push(l),
+    busy: () => null,
+    backlogFiles: () => [],
     peers: () => opts.peers ?? [{ name: "pantry" }],
     ...(opts.hookSpawn ? { hookSpawn: opts.hookSpawn } : {}),
     run: (cmd, args, { cwd, env }) => {

@@ -83,6 +83,8 @@ describe("newestSafe", () => {
     ...extra,
   });
 
+  const isSafe = (/** @type {{ safe?: object }} */ x) => Boolean(x.safe);
+
   it("skips a newer unmarked release", () => {
     const releases = [
       r("0.2.0", { safe }),
@@ -90,8 +92,8 @@ describe("newestSafe", () => {
       r("0.1.0", { safe }),
       r("0.9.0", { project: "pantry", safe }),
     ];
-    expect(newestSafe("risa", releases)?.version).toBe("0.2.0");
-    expect(newestSafe("risa", [r("0.3.0")])).toBeNull();
+    expect(newestSafe("risa", releases, isSafe)?.version).toBe("0.2.0");
+    expect(newestSafe("risa", [r("0.3.0")], isSafe)).toBeNull();
   });
 });
 

@@ -2108,7 +2108,7 @@ restart_services() {
   fi
   # Commands for the waiter, which runs them long after this landing: one prints the release to
   # restart from, one posts the notice piped to it.
-  printf -v root_from 'node %q %q' "$land_here/service-root.ts" "$main"
+  printf -v root_from 'node %q %q' "$land_here/../fleet/service-root.ts" "$main"
   printf -v notify 'env -u RISA_SESSION node %q notice "$(cat)" --for 360' "${land_here%/*}/asks/notice.ts"
   RISA_NOTICES_DIR=${RISA_NOTICES_DIR:-$loops/.notices} node "$land_here/../jobs/service-landed.ts" request \
     --main "$main" --sha "$sha" --root-from "$root_from" --notify "$notify" ${off:+--skip "the main checkout $off"} 2>&1 ||

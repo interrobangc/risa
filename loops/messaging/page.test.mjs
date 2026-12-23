@@ -75,7 +75,7 @@ describe("messaging's page", () => {
     for (const [to, context] of [
       ["loops/sessions/sessions.ts", "sessions"],
       ["loops/fleet/home.ts", "fleet"],
-      ["loops/landing/link-check.ts", "landing"],
+      ["loops/landing/machine-busy.ts", "landing"],
       ["loops/asks/notices.ts", "asks"],
       ["loops/store/hub-ops.ts", "store"],
     ])

@@ -5,8 +5,8 @@
 // config, machine config or hub there: the hub's child process and the launcher load it, and
 // `risa install` runs outside any project. None of them imports config-or-exit.ts, which exits as it
 // loads: a broken config is the fronts' to tell. Nor does one import the store's hub-ops.ts, which
-// imports this door. What only some callers need loads on a call: the peers, the readiness check and
-// the state view.
+// imports this door. What only some callers need loads on a call: the peers, the readiness check,
+// the state view, the installs, the pin and the upgrade.
 import { createRequire } from "node:module";
 export { HOMES_FILE, INBOX_HOME, homeOf, homeTick, homesOf } from "./home.ts";
 export type { HomeState, Homes } from "./home.ts";
@@ -39,18 +39,52 @@ export type { Digest, DigestState } from "./fleet-digest.ts";
 export { factOps } from "./state-facts.ts";
 export type { Peer } from "./peers.ts";
 
-type Peers = typeof import("./peers.ts");
-type Ready = typeof import("./ready.ts");
-type View = typeof import("./state-view.ts");
 const require = createRequire(import.meta.url);
-const peers = (): Peers => require("./peers.ts");
-const ready = (): Ready => require("./ready.ts");
-const view = (): View => require("./state-view.ts");
+/** The function NAME of a module loaded by LOAD on the first call. */
+const onCall = <M, K extends keyof M>(load: () => M, name: K): M[K] =>
+  // One module's own function, its arguments passed on as they come.
+  ((...args: unknown[]) => (load()[name] as (...a: unknown[]) => unknown)(...args)) as M[K];
 
-export const peersOf: Peers["peersOf"] = (...args) => peers().peersOf(...args);
-export const repoPeers: Peers["repoPeers"] = (...args) => peers().repoPeers(...args);
-export const readinessOf: Ready["readinessOf"] = (...args) => ready().readinessOf(...args);
-export const readyAll: Ready["readyAll"] = (...args) => ready().readyAll(...args);
-export const readyCli: Ready["readyCli"] = (...args) => ready().readyCli(...args);
-export const stateView: View["stateView"] = (...args) => view().stateView(...args);
-export const renderState: View["renderState"] = (...args) => view().renderState(...args);
+const peers = (): typeof import("./peers.ts") => require("./peers.ts");
+export const peersOf = onCall(peers, "peersOf");
+export const repoPeers = onCall(peers, "repoPeers");
+
+const ready = (): typeof import("./ready.ts") => require("./ready.ts");
+export const readinessOf = onCall(ready, "readinessOf");
+export const readyAll = onCall(ready, "readyAll");
+export const readyCli = onCall(ready, "readyCli");
+
+const view = (): typeof import("./state-view.ts") => require("./state-view.ts");
+export const stateView = onCall(view, "stateView");
+export const renderState = onCall(view, "renderState");
+
+const installs = (): typeof import("./install.ts") => require("./install.ts");
+export const autostartScript = onCall(installs, "autostartScript");
+export const install = onCall(installs, "install");
+
+const links = (): typeof import("./link-check.ts") => require("./link-check.ts");
+export const binLink = onCall(links, "binLink");
+export const linkPart = onCall(links, "linkPart");
+export const linkStep = onCall(links, "linkStep");
+export const linkedVersion = onCall(links, "linkedVersion");
+export const machineRepos = onCall(links, "machineRepos");
+export const pinnedBelow = onCall(links, "pinnedBelow");
+export const releasesDir = onCall(links, "releasesDir");
+export const relink = onCall(links, "relink");
+
+const pins = (): typeof import("./pin.ts") => require("./pin.ts");
+export const pinTarget = onCall(pins, "pinTarget");
+export const pinWarningAt = onCall(pins, "pinWarningAt");
+export const runningRelease = onCall(pins, "runningRelease");
+
+const bumps = (): typeof import("./pin-bump.ts") => require("./pin-bump.ts");
+export const newestSafe = onCall(bumps, "newestSafe");
+export const noticesAside = onCall(bumps, "noticesAside");
+export const pinBumpBrief = onCall(bumps, "pinBumpBrief");
+export const pinBumpDue = onCall(bumps, "pinBumpDue");
+export const pinMarkKey = onCall(bumps, "pinMarkKey");
+export const pinName = onCall(bumps, "pinName");
+
+const upgrades = (): typeof import("./upgrade.ts") => require("./upgrade.ts");
+export const upgrade = onCall(upgrades, "upgrade");
+export const upgradeRun = onCall(upgrades, "upgradeRun");

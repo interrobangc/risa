@@ -122,11 +122,14 @@ export function markSafe({
   return record;
 }
 
+/** Whether R has its safe mark. */
+export const isSafe = (r: Release): boolean => Boolean(r.safe);
+
 /**
  * PROJECT's releases with a safe mark, in RELEASES' order.
  */
 export const safeReleases = (project: string, releases: Release[]): Release[] =>
-  releases.filter((r) => r.project === project && r.safe);
+  releases.filter((r) => r.project === project && isSafe(r));
 
 /** Whether A's version is below B's. */
 const below = (a: Release, b: Release) => compareVersions(a.version, b.version) < 0;

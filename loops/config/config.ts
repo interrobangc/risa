@@ -317,7 +317,7 @@ export const SHAPE: [string, string][] = [
   ["hooks.shipSmoke", "command?"],
   ["hooks.shipNotify", "command?"],
   // Run in the main checkout at the end of every `risa install` without --no-link
-  // (landing/install-hooks.ts); and, in a `risa upgrade`'s worktree, its post-upgrade check.
+  // (fleet/install-hooks.ts); and, in a `risa upgrade`'s worktree, its post-upgrade check.
   ["hooks.install", "command?"],
   ["hooks.postUpgrade", "command?"],
   // The package.json dependency that carries Risa's commit pin (`risa pin`), if any.
@@ -586,7 +586,7 @@ const real = (path: string): string => {
 /**
  * Whether TOOLROOT is an installed copy of the tool, not a checkout being worked on:
  * a package (under node_modules) or a release (a folder in HOME's .risa/releases).
- * No landing/pin.ts here: it imports this module.
+ * No fleet/pin.ts here: it imports this module.
  */
 const installed = (toolRoot: string, home: string | undefined): boolean =>
   resolve(toolRoot).split(sep).includes("node_modules") ||

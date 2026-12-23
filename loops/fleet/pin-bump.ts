@@ -1,7 +1,7 @@
 // The pin bump (chore-automation, US 4, RISA-1500): a project that pins `risaVersion` has
 // its dispatcher open a hotfix to move the pin when a newer safe Risa release is out
-// (risa-upgrade, RISA-1671: R's backlog marks a release safe, loops/landing/releases.ts).
-// Each tick (dispatch/resume.ts pinStep), past the home gate, reads the pin, the newest safe
+// (risa-upgrade, RISA-1671: R's backlog marks a release safe).
+// Each tick (the dispatcher's pinStep), past the home gate, reads the pin, the newest safe
 // `risa` release and the marks; when pinBumpDue names a version and no gate or other pin bump
 // holds it, it opens `hotfix pin-v<major>-<minor>-<patch> --by coordinator --open` with
 // pinBumpBrief as its brief (RISA-3587), and only once that opened writes the mark (overwriting
@@ -12,24 +12,22 @@
 //         blocking mark for <project>@<newest> among MARKS (mark records). A mark stops
 //         blocking once its `at` is over STALE_MS before NOW, or, with a `refusedAt`, once
 //         that is over RETRY_MS before NOW (RISA-1607)
-//   newestSafe(project, releases)   PROJECT's newest release with a safe mark, or null
+//   newestSafe(project, releases, isSafe)   PROJECT's newest release that is safe, or null
 //   pinBumpBrief(newest, pin)   the hotfix's brief: read the changelog, then `risa upgrade`
 //   pinName(version)            `pin-v0-2-0`: the hotfix's name (dashes only)
 //   pinMarkKey(project, version)   the mark's hub key, <project>@<version>
 //   releaseNoticeVersion(message)   the Risa release a ship's notice message names
-//         (landing/ship.ts noticeText, sent by session `ship`), or null for any other message
+//         (the ship's noticeText, sent by session `ship`), or null for any other message
 //   noticesAside({ messages, pin, newest })   each release notice set aside, with its line: the
 //         pin bump alone answers them, one hotfix to the newest safe release, so no session
 //         takes a notice and none is acted on one by one in order (RISA-3910, RISA-3912)
 //
-// All pure; the marks are hub records of kind PIN_BUMP_KIND (loops/store/hub-kinds.ts), kept.
+// All pure; the marks are hub records of kind `pin-bump` (loops/store/hub-kinds.ts), read and kept by the caller.
 //
 //   mark: { project, version, from, machine, at }, and `refusedAt` on one a release before
 //   RISA-3587 wrote for a refused session request (none is written now)
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { compareVersions } from "../shared/versions.ts";
-import { newestRelease, safeReleases } from "./releases.ts";
-import type { Release } from "./releases.ts";
 
 export type PinMark = {
   project?: string;
@@ -45,9 +43,6 @@ export type PinMark = {
 export const RETRY_MS = 3600_000;
 /** A mark with no refusal stops holding its version after this long (its hotfix lost). */
 export const STALE_MS = 7 * 24 * 3600_000;
-
-/** The hub record kind of the marks. */
-export const PIN_BUMP_KIND = "pin-bump";
 
 /** A version without its leading `v`. */
 const bare = (v: string) => String(v).trim().replace(/^v/, "");
@@ -99,17 +94,29 @@ export function pinBumpDue({
 }
 
 /**
- * PROJECT's newest release with a safe mark, or null: a newer unmarked one is skipped.
+ * PROJECT's newest among RELEASES that ISSAFE passes, or null: a newer unsafe one is skipped.
  */
-export const newestSafe = (project: string, releases: Release[]) =>
-  newestRelease(project, safeReleases(project, releases));
+export function newestSafe<R extends { project: string; version: string }>(
+  project: string,
+  releases: R[],
+  isSafe: (release: R) => boolean,
+): R | null {
+  let found: R | null = null;
+  for (const r of releases)
+    if (r.project === project && isSafe(r) && (!found || compareVersions(found.version, r.version) < 0))
+      found = r;
+  return found;
+}
 
 /**
  * The brief of the hotfix that moves the pin from PIN to NEWEST.
  */
 export function pinBumpBrief(newest: string, pin: string) {
   const values = new Map(Object.entries({ to: bare(newest), from: bare(pin) }));
-  return fragmentText("pin-bump", wordsAt(new URL("./words.md", import.meta.url)), { values, on: new Set() });
+  return fragmentText("pin-bump", wordsAt(new URL("./words.md", import.meta.url)), {
+    values,
+    on: new Set(),
+  });
 }
 
 /** A mailbox message, as far as the notice's reading needs it. */

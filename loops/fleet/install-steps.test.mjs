@@ -1,20 +1,17 @@
-// `risa install`'s machine steps (loops/install.ts, RISA-1672, RISA-1489): the busy
-// check right before the relink, the autostart job's reinstall after it, and
-// machineBusy (loops/machine-busy.ts). The busy reason, the job reader and its runner
-// are injected, so no lease, process list, launchd or systemd is read. The release
+// `risa install`'s machine steps (loops/fleet/install.ts, RISA-1672, RISA-1489): the busy
+// check right before the relink, the autostart job's reinstall and the cycle after it.
+// The busy reason, the cycle, the job reader and its runner are injected, so no lease, process list, launchd or systemd is read. The release
 // source is a temp repo tagged v9.9.9 (fictional) with no peers, a passing
 // loops/machine.mjs and a stub loops/autostart.mjs; HOME and the link are temp, the
 // machine config none. autostartScript's lookup runs on throwaway release folders.
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readlinkSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { checkLease } from "./check-lease-fixture.ts";
 
 import { autostartScript, BUSY_EXIT, install, reinstallAutostart } from "./install.ts";
-import { isLandCommand, machineBusy, pgrepFullLineFlags } from "./machine-busy.ts";
 import { childEnv } from "../test-support/test-env.mjs";
-import { runGroup, runShort, testTempDir } from "../test-support/test-temp.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 /** A source repo tagged v9.9.9 with a passing machine check, and a temp HOME beside it. */
 const fixture = () => {
@@ -49,7 +46,7 @@ const run = async (argv, opts) => {
   const out = [];
   const log = vi.spyOn(console, "log").mockImplementation((l) => void out.push(String(l)));
   try {
-    const code = await install(argv, opts.root, opts);
+    const code = await install(argv, opts.root, { cycle: () => {}, ...opts });
     return { code, out };
   } finally {
     log.mockRestore();
@@ -86,6 +83,26 @@ describe("install's busy check (RISA-1489)", () => {
     expect(idle.code).toBe(0);
     expect(idle.out).toContain(`reused=${f.folder}`);
     expect(readlinkSync(f.link)).toBe(join(f.folder, "bin", "risa"));
+  });
+});
+
+describe("install's cycle after a relink (RISA-1559)", () => {
+  it("is called once with the release's folder when the link moved, and never when it stayed", async () => {
+    const f = fixture();
+    const argv = ["9.9.9", "--from", `file://${f.src}`];
+    const cycle = vi.fn((_folder, _env, log) => log("cycled"));
+    const opts = { ...f, job: () => null, cycle };
+    await run(argv, { ...opts, busy: () => "a check runs: fixture-2: pnpm check" });
+    await run([...argv, "--no-link"], { ...opts, busy: () => null });
+    expect(cycle).not.toHaveBeenCalled();
+    const moved = await run(argv, { ...opts, busy: () => null });
+    expect(moved.out).toContain("cycled");
+    expect(cycle.mock.calls.map((c) => c.slice(0, 2))).toEqual([[f.folder, f.env]]);
+    // The link runs the release now, so the same install leaves it.
+    mkdirSync(join(f.folder, "bin"));
+    writeFileSync(join(f.folder, "bin", "risa"), "");
+    await run(argv, { ...opts, busy: () => null });
+    expect(cycle).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -178,113 +195,5 @@ describe("the autostart installer lookup", () => {
     const { line, calls } = await reinstall(folder);
     expect(line).toBe("autostart=none");
     expect(calls).toEqual([]);
-  });
-});
-
-describe("machineBusy", () => {
-  const idleHolders = () => [];
-
-  it("names a live check lease holder", () => {
-    const holders = () => [checkLease({ started: Math.floor(Date.now() / 1000) - 10 })];
-    expect(machineBusy({ env: {}, holders, procs: () => [] })).toMatch(
-      /^a check runs: fixture-3: pnpm check \(pid 4242, 0m1\ds\)$/,
-    );
-  });
-
-  it("leaves a stale lease out", () => {
-    const holders = () => [checkLease({ alive: false })];
-    expect(machineBusy({ env: {}, holders, procs: () => [] })).toBeNull();
-  });
-
-  it("names a running landing", () => {
-    expect(machineBusy({ env: {}, holders: idleHolders, procs: () => ["4243 bash loops/land.sh 7"] })).toBe(
-      "a landing runs: 4243 bash loops/land.sh 7",
-    );
-  });
-
-  // RISA-1983: pgrep -f matched the whole command line, so a format check naming
-  // loops/land.sh read as a landing and held the relink.
-  it("counts a line only when land.sh is its script", () => {
-    for (const l of [
-      "4243 bash loops/land.sh 7",
-      "4243 /bin/bash /x/loops/land.sh slice/a/1",
-      "4243 sh -e loops/land.sh 7",
-      "4243 loops/land.sh 7",
-    ])
-      expect(isLandCommand(l), l).toBe(true);
-    for (const l of [
-      "4244 node prettier.cjs --check loops/land.sh",
-      "4244 grep -n foo loops/land.sh",
-      "4244 vim loops/land.sh",
-      "4244 bash loops/other.sh loops/land.sh",
-    ])
-      expect(isLandCommand(l), l).toBe(false);
-  });
-
-  // A landing's script path may hold a space; pgrep's line can't tell it from a
-  // program naming a path, so a spaced path counts only when it exists.
-  it("counts a land.sh script whose path holds a space", () => {
-    const script = join(realpathSync(testTempDir("install-busy-")), "My Projects", "loops", "land.sh");
-    mkdirSync(join(script, ".."), { recursive: true });
-    writeFileSync(script, "");
-    expect(isLandCommand(`4243 ${script} 7`)).toBe(true);
-    expect(isLandCommand(`4243 /bin/bash -e ${script} slice/a/1`)).toBe(true);
-    expect(isLandCommand(`4244 /usr/bin/vim ${script}`)).toBe(false);
-    expect(isLandCommand(`4244 bash /x/other.sh ${script}`)).toBe(false);
-  });
-
-  // procps pgrep -l prints only the name, so isLandCommand dropped a real landing.
-  it("asks pgrep for full command lines on Linux and macOS", () => {
-    expect(pgrepFullLineFlags("linux")).toBe("-fa");
-    expect(pgrepFullLineFlags("darwin")).toBe("-fl");
-  });
-
-  it("reads no landing from a live process that only names land.sh", () => {
-    const r = runGroup(
-      "bash",
-      [
-        "-c",
-        'node -e "setTimeout(()=>{},5000)" loops/land.sh </dev/null >/dev/null 2>&1 & echo $!; sleep 0.5',
-      ],
-      { hold: true, encoding: "utf8", limit: 30 },
-    );
-    try {
-      const pid = String(r.stdout).trim();
-      const listed = runShort("pgrep", [pgrepFullLineFlags(process.platform), "(^|/)land\\.sh( |$)"], {
-        encoding: "utf8",
-      }).stdout;
-      expect(listed.split("\n").some((l) => l.trim().split(/\s+/)[0] === pid)).toBe(true);
-      // A real landing elsewhere on this machine may still read busy; the child never does.
-      const busy = machineBusy({ env: {}, holders: idleHolders });
-      expect(busy === null || !busy.startsWith(`a landing runs: ${pid} `), String(busy)).toBe(true);
-    } finally {
-      r.stopGroup();
-    }
-  });
-
-  it("is null with neither", () => {
-    expect(machineBusy({ env: {}, holders: idleHolders, procs: () => [] })).toBeNull();
-  });
-
-  // RISA-1873: under each repo's lease root lease.sh counts no load-free slots, so a
-  // check in slot 4 or 5 went unlisted and the machine read idle.
-  it("reads every check slot under a machine repo's lease root", () => {
-    const root = realpathSync(testTempDir("install-busy-"));
-    const repo = join(root, "fixture");
-    const machine = join(root, "machine.json");
-    writeFileSync(machine, JSON.stringify({ repos: [{ path: repo }] }));
-    const hold = (/** @type {number} */ n, /** @type {number} */ pid) => {
-      const d = join(repo, ".loops", ".lease", "check", String(n));
-      mkdirSync(d, { recursive: true });
-      writeFileSync(join(d, "name"), `worktree=fixture-${n}\ncheck=pnpm check\npid=${pid}\nstarted=1\n`);
-    };
-    const dead = /** @type {number} */ (spawnSync("true").pid);
-    const env = { ...process.env, RISA_MACHINE_CONFIG: machine, RISA_LEASE_ROOT: "", RISA_CHECK_SLOTS: "" };
-    hold(5, dead);
-    expect(machineBusy({ env, procs: () => [] })).toBeNull();
-    hold(5, process.pid);
-    expect(machineBusy({ env, procs: () => [] })).toMatch(/^a check runs: fixture-5: /);
-    hold(1, dead);
-    expect(machineBusy({ env, procs: () => [] })).toMatch(/^a check runs: fixture-5: /);
   });
 });

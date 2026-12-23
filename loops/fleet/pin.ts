@@ -1,15 +1,10 @@
 // The project's pinned Risa against the release running (RISA-1050): the config's
-// `risaVersion` (pinIn, below) is the pin, and the running version
+// `risaVersion` (config/project-pin.ts pinIn) is the pin, and the running version
 // is the tag of the release folder this code runs from (~/.risa/releases/<tag>, as
 // dispatch.mjs's followsLink reads one). Both known and different: one warning
 // line, which `risa status` (commands/ls.sh) prints and the dispatcher logs at its start and
 // after each re-exec. A warning only: nothing is refused (that is RISA-1017's).
 // No pin, or a run from a checkout rather than a release: nothing.
-//
-// The pin is read leniently (RISA-1225, pinIn): the file parsed as loadConfig parses
-// it, its risaVersion checked alone, never the rest of its keys, so an older release
-// follows a pin in a config using a key only the pinned release knows; the pinned
-// release then validates the whole config for its run.
 //
 // The pin picks the release (RISA-1017, pinTarget): run from a release in a project
 // pinning another, bin/risa execs the pinned one (~/.risa/releases/v<pin>), or
@@ -18,15 +13,15 @@
 // with the release being shipped, since a peer's older release may refuse this
 // machine's config (a key it doesn't know).
 //
-//   node landing/pin.ts [--root <tool folder>]   prints the line, or nothing (exit 0 either way)
-//   node landing/pin.ts target [<command>]       for bin/risa: the pinned release's folder to
+//   node fleet/pin.ts [--root <tool folder>]   prints the line, or nothing (exit 0 either way)
+//   node fleet/pin.ts target [<command>]       for bin/risa: the pinned release's folder to
 //                                         run, nothing, or the refusal on stderr (exit 2)
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkoutRoot, configPath, isVersion } from "../config/config.ts";
-import { configFor, mainOf } from "../config/machine.ts";
+import { configPath } from "../config/config.ts";
+import { pinIn, pinnedConfig } from "../config/project-pin.ts";
 
 /** A version without its `v` prefix (v0.2.0 and 0.2.0 are one version). */
 const bare = (v: string): string => String(v).trim().replace(/^v/, "");
@@ -72,29 +67,6 @@ export function runningRelease(root: string, home: string = homedir()): string |
 }
 
 /**
- * The pin in the config FILE: its risaVersion, or null when it has none. Lenient
- * (RISA-1225): the file read and parsed as loadConfig does, but no other key checked,
- * so a key only a newer release knows never hides the pin. Throws for a file that
- * isn't there, isn't a JSON object, or whose risaVersion isn't a version (the loader's
- * check: a v prefix is none).
- */
-export function pinIn(file: string): string | null {
-  return pinInText(readFileSync(file, "utf8"), file);
-}
-
-/**
- * The pin in TEXT, a config FILE's contents (another commit's copy, say), as pinIn
- * reads it: null when it has none; throws as pinIn does.
- */
-export function pinInText(text: string, file: string): string | null {
-  const raw = JSON.parse(text);
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error(`${file}: not a config object`);
-  if (raw.risaVersion === undefined || raw.risaVersion === null) return null;
-  if (!isVersion(raw.risaVersion)) throw new Error(`${file}: risaVersion isn't a version`);
-  return String(raw.risaVersion);
-}
-
-/**
  * The warning for the tool at ROOT on the config ENV finds (configPath, read by
  * pinIn), or null; a config that doesn't parse has no pin to compare.
  */
@@ -119,20 +91,6 @@ const PASS_MISSING = new Set(["ask", "asks"]);
  * `machine` is the masked view the machine-file guard names, which an older release lacks (RISA-3937).
  */
 const RUN_ASKED = new Set(["types", "machine"]);
-
-/**
- * The config this run's pin comes from: RISA_CONFIG when it is a pin (one equal to
- * RISA_CONFIG_FOUND is an inherited found mark, as lib.sh's find_repo reads it, and
- * counts as unset), else CWD's checkout's config, else its main checkout's (RISA-1161:
- * configFor, as `machine.ts repo` reads a worktree with none of its own), else null
- * (outside a checkout).
- */
-export function pinnedConfig(env: Record<string, string | undefined>, cwd: string) {
-  if (env.RISA_CONFIG && env.RISA_CONFIG !== env.RISA_CONFIG_FOUND)
-    return configPath({ RISA_CONFIG: env.RISA_CONFIG }, cwd);
-  const at = checkoutRoot(cwd);
-  return at && configFor({ top: at, main: mainOf(at) ?? at });
-}
 
 /**
  * What this run should run: `none` (no pin, a config that doesn't parse, a checkout

@@ -496,7 +496,7 @@ describe("bin/risa's start (RISA-2585)", () => {
 
   it("fails open on a broken pin check, saying so in one line", () => {
     // The shared fixture: the pin and the env come back for any case after this one.
-    const pin = join(f.repo, "loops/landing/pin.ts");
+    const pin = join(f.repo, "loops/fleet/pin.ts");
     const kept = readFileSync(pin, "utf8");
     writeFileSync(pin, 'throw new Error("the pin broke");\n');
     delete f.env.RISA_NO_PIN;

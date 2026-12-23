@@ -75,7 +75,12 @@ const run = async (argv, opts) => {
   const out = [];
   const log = vi.spyOn(console, "log").mockImplementation((l) => void out.push(String(l)));
   try {
-    const code = await install(argv, opts.root, { busy: () => null, job: () => null, ...opts });
+    const code = await install(argv, opts.root, {
+      busy: () => null,
+      cycle: () => {},
+      job: () => null,
+      ...opts,
+    });
     return { code, out };
   } finally {
     log.mockRestore();

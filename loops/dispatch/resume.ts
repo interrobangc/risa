@@ -17,15 +17,7 @@ import { doneFlags, landedTopics } from "../landing/landed.ts";
 import { LAND_IDLE_SESSION, gatherLandIdle, landIdleDecide } from "../landing/land-idle.ts";
 import { workOffWhy } from "./keep-alive.ts";
 import { listHubRecords, putHubRecord } from "../store/hub-kinds.ts";
-import {
-  PIN_BUMP_KIND,
-  newestSafe,
-  pinBumpBrief,
-  pinBumpDue,
-  pinMarkKey,
-  pinName,
-  noticesAside,
-} from "../landing/pin-bump.ts";
+import { newestSafe, pinBumpBrief, pinBumpDue, pinMarkKey, pinName, noticesAside } from "../fleet/door.ts";
 import { listMessages, markDone, ownMailbox } from "../messaging/door.ts";
 import { resumeDecision, resumingOf, sessionOfBranch } from "./resume-decision.ts";
 import { clearStalled, readReadings } from "../usage/door.ts";
@@ -43,12 +35,16 @@ import type { gather } from "./facts.ts";
 import type { Drain } from "./drain-core.ts";
 import type { RotationGates } from "./dispatch-context.ts";
 import type { LandIdleAction } from "../landing/land-idle.ts";
+import { isSafe } from "../landing/releases.ts";
 import type { Release } from "../landing/releases.ts";
 import type { ResumeDecision, ResumeJournal } from "./resume-decision.ts";
 import type { Journal } from "../landing/journal-store.ts";
 import { kindOfName, topicOfName } from "../roles/door.ts";
 
 // ---- the pin bump ---------------------------------------------------------------
+
+/** The marks' hub record kind. */
+const PIN_BUMP_KIND = "pin-bump";
 
 /** The hub's `pin-bump` marks, read and written (injected in tests). */
 export type PinMarks = {
@@ -137,7 +133,7 @@ export function pinStep(
   const project = projectName(env);
   let version;
   try {
-    const newest = newestSafe("risa", list({ env }));
+    const newest = newestSafe("risa", list({ env }), isSafe);
     setNoticesAside(p, { pin, newest: newest?.version ?? null, env, out, now });
     version = pinBumpDue({
       project,
