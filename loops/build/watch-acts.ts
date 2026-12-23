@@ -9,8 +9,11 @@ import { readHandoff } from "./handoff.ts";
 import { iso, MARKS, MIN, parseUntil, settingsFrom } from "./watch-settings.ts";
 import { readMarks, readState, stateAfterRead, watchDirOf, writeMark, writeState } from "./watch-state.ts";
 
-/** What to print and the exit; REFUSED: why what was asked can't be read, for the usage. */
-export type Said = { out: string; err: string; exit: number; refused?: string };
+/**
+ * What to print and the exit; REFUSED: why what was asked can't be read, for the usage; AFTER: what follows
+ * once it is printed, for what may take a while.
+ */
+export type Said = { out: string; err: string; exit: number; refused?: string; after?: () => Said };
 
 const refused = (why: string): Said => ({ out: "", err: "", exit: 2, refused: why });
 
@@ -26,7 +29,8 @@ const placesOf = (env: NodeJS.ProcessEnv) => {
 /**
  * The hand-off of the slice NAMED so, and what comes with it: the earlier ones of the same head it
  * replaced, newest first (RISA-3010); the rerun due when its check failed twice, whatever the hand-off
- * says (RISA-3285); and a final one's stack taken down (RISA-3108). Read is raised: no --wait returns on it again.
+ * says (RISA-3285). A final one, once printed, takes the slice's stack down (RISA-3108), and only then
+ * counts as read: no --wait returns on it again.
  */
 export function readHandoffOut(topic: string, named: string, env: NodeJS.ProcessEnv): Said {
   const n = sliceIn(named);
@@ -36,7 +40,6 @@ export function readHandoffOut(topic: string, named: string, env: NodeJS.Process
   if (!h) return { out: "", err: `watch: ${topic}-${n} has no hand-off\n`, exit: 1 };
   const final = h.final === true;
   let out = `hand-off of ${topic}-${n}${final ? "" : " (not final: its last turn)"}\nat: ${h.at ?? "?"}\nhead: ${h.head ?? "?"}\n\n${String(h.text ?? "").trimEnd()}\n`;
-  let err = "";
   for (const e of Array.isArray(h.earlier) ? h.earlier : [])
     out += `\nearlier hand-off (${e?.at ?? "?"})\n\n${String(e?.text ?? "").trimEnd()}\n`;
   const due = rerunDuePath(main, topic, n, env);
@@ -44,13 +47,14 @@ export function readHandoffOut(topic: string, named: string, env: NodeJS.Process
     const starts = readFileSync(due, "utf8").split("\n").filter(Boolean).join(", ");
     out += `\nthe check failed twice (${starts}): run ${toolCmd.prd} slice ${topic} ${n} --redo check-failed-twice\n`;
   }
-  if (final) {
-    const down = stackDownAtHandoff(main, topic, n);
-    if (down.said && down.failed) err = `\n${down.said}\n`;
-    else if (down.said) out += `\n${down.said}\n`;
-  }
-  if (final && h.at) writeState(watchDir, topic, stateAfterRead(readState(watchDir, topic), n, String(h.at)));
-  return { out, err, exit: 0 };
+  if (!final) return { out, err: "", exit: 0 };
+  const release = (): Said => {
+    const { said, failed } = stackDownAtHandoff(main, topic, n);
+    if (h.at) writeState(watchDir, topic, stateAfterRead(readState(watchDir, topic), n, String(h.at)));
+    const line = said ? `\n${said}\n` : "";
+    return { out: failed ? "" : line, err: failed ? line : "", exit: 0 };
+  };
+  return { out, err: "", exit: 0, after: release };
 }
 
 /**

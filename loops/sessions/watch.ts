@@ -43,13 +43,17 @@ async function main(argv: string[]) {
   if (!env.RISA_SESSIONS_DIR) usage("RISA_SESSIONS_DIR must be set");
 
   if (handoff !== null || mark) {
-    const said =
+    let said =
       handoff !== null
         ? await readHandoffOut(topic, handoff, env)
         : await markSlice(topic, mark ?? [], opt, env);
     if (said.refused) usage(said.refused);
-    process.stdout.write(said.out);
-    process.stderr.write(said.err);
+    for (;;) {
+      process.stdout.write(said.out);
+      process.stderr.write(said.err);
+      if (!said.after) break;
+      said = said.after();
+    }
     return said.exit;
   }
 
