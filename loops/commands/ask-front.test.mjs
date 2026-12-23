@@ -27,7 +27,7 @@ import { LOGIN_SESSION } from "../dispatch/login-check.ts";
 import { CAP_SESSION } from "../dispatch/watchdog.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
-import { recordVerdict } from "../asks/skeptics.ts";
+import { recordVerdict } from "../asks/door.ts";
 import { fileAsk } from "./ask-filing.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";

@@ -1,6 +1,6 @@
 // The skeptics' briefs: each part's words in words.md, filled in here
 // with what code works out (the rules, the evidence, the card, the slices). Apart from the
-// records (skeptics.ts). asks/skeptic.ts is the command line.
+// records (records.ts). asks/skeptic.ts is the command line.
 import { liveHot, loadConfig, toolCmd } from "../config/config.ts";
 import { sectionOf } from "../shared/headings.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
@@ -15,16 +15,10 @@ import {
 } from "../planning/door.ts";
 import type { RunningHot } from "../planning/door.ts";
 import { GOAL_LINE, type Goal } from "./card-goals.ts";
-import {
-  CODE_ROUNDS,
-  DESIGN_RETIRED,
-  FINDING_LINE,
-  FULL_SHA,
-  SkepticError,
-  mergedSlices,
-  roundError,
-} from "./skeptics.ts";
-import type { readRules } from "./skeptics.ts";
+import { FINDING_LINE } from "./findings.ts";
+import { mergedSlices } from "./slice-subjects.ts";
+import { CODE_ROUNDS, DESIGN_RETIRED, FULL_SHA, SkepticError, roundError } from "./verdict-values.ts";
+import type { readRules } from "./review-rules.ts";
 
 /** The rules a skeptic judges by (readRules). */
 type Rules = ReturnType<typeof readRules>;

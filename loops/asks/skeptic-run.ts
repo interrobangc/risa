@@ -9,7 +9,7 @@ import { adapterFor, withoutSession } from "../providers/door.ts";
 import { CONTEXT_LINK, DEFAULT_HOOK, ONE_SHOT_TURN_LINE, agentFor } from "../sessions/agent-cli.ts";
 import { skepticAgents, type SkepticAgentName } from "./skeptic-agents.ts";
 import { describe } from "../roles/door.ts";
-import { SkepticError } from "./skeptics.ts";
+import { SkepticError } from "./verdict-values.ts";
 
 /** The brief's closing line: a read-only run can't reach the hub. */
 const NO_HUB =

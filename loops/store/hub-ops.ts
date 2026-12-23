@@ -57,7 +57,7 @@
 //   Each refuses a missing project, machine or branch and answers HubOld on a hub below the
 //   landing-journal migration.
 // - skeptic.record, get, list, use, planStart, planStartOf, import: the skeptic's records
-//   (loops/store/hub-skeptics.ts SKEPTIC_OPS), each answering HubOld on a hub below the
+//   (loops/asks/hub-skeptics.ts SKEPTIC_OPS), each answering HubOld on a hub below the
 //   skeptic-records migration.
 // - requests.create, list, change, prune: the session requests of hub-backed projects
 //   (loops/store/hub-requests.ts REQUEST_OPS), each answering HubOld on a hub below the
@@ -112,7 +112,7 @@ import type { Claim, Claims, Edit } from "../fleet/fleet-claims.ts";
 import { HubDown, HubOld, LOWEST_SCHEMA, connect, iso, migrationFiles, schemaOf } from "./hub-db.ts";
 import type { Db, Tx } from "./hub-db.ts";
 import { REQUEST_OPS } from "./hub-requests.ts";
-import { SKEPTIC_OPS } from "./hub-skeptics.ts";
+import { SKEPTIC_OPS } from "../asks/hub-skeptics.ts";
 import { answersOps, asksOps } from "../attention/door.ts";
 import { mailOps, turnsOps } from "../messaging/door.ts";
 import { LINE_RULES, noteText } from "../landing/land-note.ts";

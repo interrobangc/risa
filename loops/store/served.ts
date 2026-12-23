@@ -1,6 +1,6 @@
 // Whether a project's records are on the hub: the one test of a hub-backed project, read by the
 // landing line (landing/land-line.ts), the landing journal (landing/journal-store.ts), the session
-// requests and the skeptic's records (asks/skeptics.ts).
+// requests and the skeptic's records (asks/record-store.ts).
 import { loadConfig } from "../config/config.ts";
 import { targetOf } from "../fleet/door.ts";
 import { MARKER_FILE, liveBackend, parseMarker } from "./live-backend.ts";

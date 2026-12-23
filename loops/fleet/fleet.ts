@@ -131,8 +131,7 @@ import {
   storeRepoFor,
   unserved,
 } from "./fleet-view.ts";
-import { checkFable, getRecord } from "../asks/skeptics.ts";
-import type { SkepticRecord } from "../asks/skeptics.ts";
+import { type SkepticRecord, checkFable, getRecord, namedSkepticDir } from "../asks/door.ts";
 import type { Answers, Entry } from "../attention/door.ts";
 import type { By } from "../shared/written-by.ts";
 import type { Claims } from "./fleet-claims.ts";
@@ -732,7 +731,7 @@ export function fableWhy(env: Env, source: string, hard: string | undefined, why
     throw new FleetError(
       "not recorded: --source fable needs --hard <id>, a Fable decision filed with ask --decided",
     );
-  const dir = env.RISA_SKEPTIC_DIR;
+  const dir = namedSkepticDir(env);
   if (!dir)
     throw new FleetError(`not recorded: RISA_SKEPTIC_DIR isn't set (run this through ${toolCmd.prd})`);
   const record = getRecord(dir, hard);

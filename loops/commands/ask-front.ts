@@ -168,7 +168,7 @@
 // holding epoch seconds that `ask` files at, `answer` and `asks --done` stamp, and `asks`
 // lists (and tidies) from, so a countdown or an age reads from a fixed now; `--wait` keeps
 // the real clock.
-import { SkepticError } from "../asks/skeptics.ts";
+import { SkepticError } from "../asks/door.ts";
 import { AskError, answerAsk, hubOut, queueEntries, waitAsk } from "../attention/door.ts";
 import { toolCmd } from "../config/config.ts";
 import { kindOfName } from "../roles/door.ts";

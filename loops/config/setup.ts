@@ -82,7 +82,7 @@ export function nvmrcProblem(text: string | null): string | null {
   if (major === undefined || Number(major) >= NEEDED_NODE) return null;
   return `.nvmrc names Node ${version}; Risa needs Node ${NEEDED_NODE} or newer`;
 }
-// The never list's line as the skeptic brief reads it (skeptics.ts's readRules).
+// The never list's line as the skeptic brief reads it (asks/door.ts readRules).
 const NEVER_LINE =
   /\*\*Default on silence:\*\*.*Never \(`--waits`\):\s*.+?\s*\([^()]*\d{4}-\d{2}-\d{2}\)\s*$/m;
 

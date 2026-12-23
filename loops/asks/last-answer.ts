@@ -2,7 +2,8 @@
 // its own is still going answers again when that ends, and `claude -p` prints both, one after the
 // other. The last is its answer.
 import { isGoalLine } from "./card-goals.ts";
-import { SkepticError, parseFindings } from "./skeptics.ts";
+import { parseFindings } from "./findings.ts";
+import { SkepticError } from "./verdict-values.ts";
 
 /** The verdict LINE is, the marks a model puts round a word left out, or null. */
 export function verdictOf(line: string): "go" | "blockers" | null {

@@ -1,7 +1,8 @@
 // The skeptic's records on the hub (fleet-state-4, RISA-1528): the skeptic.* operations of
-// hub-ops.ts, over db/migrations/NNN-skeptic-records.sql. The one door is loops/asks/skeptics.ts.
+// store/hub-ops.ts, over
+// db/migrations/NNN-skeptic-records.sql. The callers are record-store.ts and skeptic-move.ts.
 //
-// A record is the verdict's document (asks/skeptics.ts SkepticRecord without id and usedAt), its
+// A record is the verdict's document (verdict-values.ts SkepticRecord without id and usedAt), its
 // id `s<n>`, N unique per project. NOW and AT are ISO times; NOW defaults to the clock.
 //
 // - skeptic.record({ project, machine, record }): stores RECORD under a new id from skeptic_seq
@@ -31,8 +32,8 @@
 //
 // Each refuses a missing project (and record, use and import a missing machine or id) and
 // answers HubOld on a hub below the skeptic-records migration.
-import { HubOld, migrationFiles, schemaOf } from "./hub-db.ts";
-import type { Db, Tx } from "./hub-db.ts";
+import { HubOld, migrationFiles, schemaOf } from "../store/hub-db.ts";
+import type { Db, Tx } from "../store/hub-db.ts";
 
 /** The skeptic-records migration's number, from the release's files (renumbered at landing). */
 export const skepticSchema = () =>

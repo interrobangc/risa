@@ -16,7 +16,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig, storeNameOf } from "../config/config.ts";
 import { lineInFile } from "./land-line.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { recordVerdict } from "../asks/skeptics.ts";
+import { recordVerdict } from "../asks/door.ts";
 import { runGroup } from "../test-support/test-temp.mjs";
 import {
   root,

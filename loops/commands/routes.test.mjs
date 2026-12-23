@@ -218,7 +218,7 @@ describe("the lookup", () => {
     expect(land).toMatch(/node "\$land_here\/land-start\.ts"/);
     expect(land).toMatch(/IFS= read -r skeptic_dir;/);
     const start = readFileSync(join(ROOT, "loops/landing/land-start.ts"), "utf8");
-    expect(start).toMatch(/import \{ skepticDir \} from "\.\.\/asks\/skeptic-dir\.ts"/);
+    expect(start).toMatch(/import \{ skepticDir \} from "\.\.\/asks\/door\.ts"/);
     const main = "/x/main";
     const log = join(testTempDir("routes-skeptic-"), "run-log.jsonl");
     for (const given of [{}, { RISA_SKEPTIC_DIR: "/y/sk" }]) {

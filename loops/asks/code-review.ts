@@ -27,25 +27,21 @@ import { SKEPTIC_DIR_VAR, skepticDir } from "./skeptic-dir.ts";
 import { fixDiff, gitOut, trunkRef } from "./code-diff.ts";
 import { isWhy, lastAnswer, verdictOf } from "./last-answer.ts";
 import { runSkeptic } from "./skeptic-run.ts";
+import { parseFindings } from "./findings.ts";
+import { getRecord } from "./record-store.ts";
+import { codeNextRound, codeReviewedBelow, lastCodeReview } from "./rounds.ts";
 import {
   FIX_FIRST,
   type Finding,
   NO_ROUND_4,
+  PREPARE_TRAILER,
   SkepticError,
   type SkepticRecord,
-  codeNextRound,
-  codeReviewedBelow,
-  getRecord,
-  lastCodeReview,
-  parseFindings,
-} from "./skeptics.ts";
+} from "./verdict-values.ts";
 
 const SKEPTIC = join(import.meta.dirname, "skeptic.ts");
 
-/** The trailer on the commit `risa check-and-land` makes of what `hooks.landPrepare` changed: no fix of the branch's own. */
-export const PREPARE_TRAILER = "Risa-Land-Prepare";
-
-/** A finding as the answer's form has it (skeptics.ts FINDING_LINE). */
+/** A finding as the answer's form has it (findings.ts FINDING_LINE). */
 const findingLine = (f: Finding): string =>
   `${f.level} ${f.where} ${f.slice == null ? "" : `slice ${f.slice}: `}${f.what}`;
 

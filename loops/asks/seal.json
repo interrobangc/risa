@@ -1,0 +1,68 @@
+{
+  "door": "loops/asks/door.ts",
+  "entries": ["loops/asks/code-review.ts", "loops/asks/skeptic-agents.ts", "loops/asks/skeptic.ts"],
+  "imports": [
+    "config",
+    "loops/store/hub-db.ts",
+    "loops/store/live-backend.ts",
+    "loops/store/served.ts",
+    "planning",
+    "providers",
+    "roles"
+  ],
+  "exports": [
+    "FIX_FIRST",
+    "NO_ROUND_4",
+    "PREPARE_TRAILER",
+    "SkepticError",
+    "askSkeptic",
+    "briefParts",
+    "cardGoals",
+    "checkFable",
+    "checkRecord",
+    "codeNextRound",
+    "codeRecordsSince",
+    "formatMove",
+    "getRecord",
+    "isFixTopic",
+    "joinParts",
+    "lastAnswer",
+    "lastLanded",
+    "listRecords",
+    "markLanded",
+    "markPlanStart",
+    "moveSkeptics",
+    "namedSkepticDir",
+    "parseGoals",
+    "planChecklist",
+    "planVerdict",
+    "questionHash",
+    "readRules",
+    "recordVerdict",
+    "runSkeptic",
+    "skepticBrief",
+    "skepticDir",
+    "useRecord"
+  ],
+  "temporary": {
+    "gitOut": "landing's round",
+    "isAncestor": "landing's round",
+    "mergedSlices": "build's or landing's round",
+    "revertedSlices": "build's or landing's round",
+    "trunkRef": "landing's round"
+  },
+  "leaving": {
+    "backlog/door.ts": "Part 3 for the briefs, Part 5 for the command",
+    "loops/commands/card-facts.ts": "Part 5",
+    "loops/landing/check-answer.ts": "Part 4",
+    "loops/landing/codex-review.ts": "Part 4",
+    "loops/landing/land-target.ts": "Part 5",
+    "loops/sessions/agent-cli.ts": "Part 4"
+  },
+  "entering": {
+    "loops/asks/hub-skeptics.ts": "for good: the hub's list of operations, which every hub call loads",
+    "loops/asks/skeptic-agents.ts": "for good: a session's launch, which loads no more than it needs",
+    "loops/asks/skeptic-dir.ts": "for good: the front door and its route table, on every command",
+    "loops/asks/skeptic.ts": "Part 5"
+  }
+}
