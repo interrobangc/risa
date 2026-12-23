@@ -78,9 +78,9 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
-import { headingsOf } from "../shared/headings.ts";
+import { fenceReader, headingsOf } from "../shared/headings.ts";
 import { mergedSlices } from "./slice-fields.ts";
-import { fenceReader, statusAt } from "./status.ts";
+import { statusAt } from "./status.ts";
 import { docBudgetHook } from "../config/hooks.ts";
 import { loadPrettier } from "../shared/prettier.ts";
 

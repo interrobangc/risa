@@ -4,24 +4,32 @@ type Heading = { level: number; text: string };
 type Part = { heading?: string; lines: string[] };
 
 /**
- * Each line's ATX heading (level and text), or undefined for a line that is none:
- * fenced lines never are. A fence closes only on its own marker (the same
- * character, at least as long, nothing after it); a heading's closing #s don't count.
+ * A fence reader (RISA-2945): each call takes the next line and says whether it's fenced (an
+ * opener, inside, or the closer). A fence opens on 3+ backticks or tildes and closes only on the
+ * same character, at least as long, with nothing after.
  */
-export function headingsOf(lines: string[]): (Heading | undefined)[] {
-  /** The open fence's marker. */
+export function fenceReader() {
   let fence: string | undefined;
-  return lines.map((l) => {
+  return (l: string) => {
     if (fence) {
       const close = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(l);
       if (close && close[1][0] === fence[0] && close[1].length >= fence.length) fence = undefined;
-      return undefined;
+      return true;
     }
     const open = /^ {0,3}(`{3,}|~{3,})/.exec(l);
-    if (open) {
-      fence = open[1];
-      return undefined;
-    }
+    if (open) fence = open[1];
+    return Boolean(open);
+  };
+}
+
+/**
+ * Each line's ATX heading (level and text), or undefined for a line that is none:
+ * fenced lines never are (fenceReader); a heading's closing #s don't count.
+ */
+export function headingsOf(lines: string[]): (Heading | undefined)[] {
+  const fenced = fenceReader();
+  return lines.map((l) => {
+    if (fenced(l)) return undefined;
     const m = /^ {0,3}(#{1,6})(?:\s+(.*?))?\s*$/.exec(l);
     if (!m) return undefined;
     const text = (m[2] ?? "").replace(/(^|\s+)#+$/, "").trim();
