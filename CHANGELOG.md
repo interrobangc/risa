@@ -4,6 +4,12 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.39.0
+
+### Other changes
+
+- **New reports queue while the hub is down:** a report said to be new queues while the hub is down, as it did before (RISA-4799)
+
 ## v0.38.0
 
 ### Changes a project may need to act on
