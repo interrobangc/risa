@@ -45,8 +45,7 @@ import { NO_CARD_WAIT, sectionOf } from "../asks/card-section.ts";
 import { loadConfig, planningStore, toolCmd } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import "../config/config-or-exit.ts";
-import { formatted, localPath } from "../planning/plan-copy.ts";
-import { planHome, planPath, planText as savedPlanText } from "../planning/plan-home.ts";
+import { formatted, localPath, planHome, planPath, planText as savedPlanText } from "../planning/door.ts";
 import {
   SkepticError,
   markPlanStart,

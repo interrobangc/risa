@@ -1211,7 +1211,7 @@ export function storeTopic(topic: string, env: NodeJS.ProcessEnv = process.env):
       const { loadConfig } = await import(configMod);
       const { planHome } = await import(homeMod);
       process.stdout.write(planHome(loadConfig().config, topic, { fetch: false }));`;
-    const homeMod = join(here, "..", "planning", "plan-home.ts");
+    const homeMod = join(here, "..", "planning", "door.ts");
     const home = execFileSync(
       process.execPath,
       [

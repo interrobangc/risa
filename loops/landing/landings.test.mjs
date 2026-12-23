@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { storeFor, storeProjectList } from "../store/private-store-write.ts";
-import { storeTopics } from "../planning/plan-home.ts";
+import { storeTopics } from "../planning/door.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { loadConfig } from "../config/config.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";

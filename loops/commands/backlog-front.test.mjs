@@ -23,7 +23,7 @@ import { tickRead, telling } from "../../backlog/door.ts";
 import { sendNotices } from "../asks/backlog-notices.ts";
 import { send } from "../asks/message.ts";
 import { loadConfig } from "../config/config.ts";
-import { storeTopics, writePlans } from "../planning/plan-home.ts";
+import { storeTopics, writePlans } from "../planning/door.ts";
 import { writePrefs } from "../roles/prefs-home.ts";
 import { runGroup } from "../test-support/test-temp.mjs";
 import { startRead } from "./start-read.ts";

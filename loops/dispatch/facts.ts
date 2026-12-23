@@ -31,7 +31,7 @@ import { isHeadless } from "../sessions/headless.ts";
 import "../config/config-or-exit.ts";
 import { readBacklog, tickRead } from "../../backlog/door.ts";
 import { areasIn } from "../context-map.ts";
-import { storeTopics } from "../planning/plan-home.ts";
+import { storeTopics } from "../planning/door.ts";
 import { cwdOf, processOf, processTable } from "../shared/processes.ts";
 import {
   isSessionName,

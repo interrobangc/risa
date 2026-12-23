@@ -86,7 +86,7 @@ async function planOf(a: Asked, main: string, topic: string): Promise<string | n
   if (a.plan === "branch") return git(main, "show", `${branch}:plans/${topic}-plan.md`);
   try {
     if (a.plan !== "home") return readFileSync(join(a.dir ?? "", `plans/${topic}-plan.md`), "utf8");
-    const { planText } = await import("../planning/plan-home.ts");
+    const { planText } = await import("../planning/door.ts");
     const { loadConfig } = await import("../config/config.ts");
     return planText(loadConfig().config, main, topic, "plan", { ref: branch });
   } catch (e) {
@@ -201,7 +201,7 @@ async function registryStep(
   const readRows = async () => {
     rowsTried = true;
     if (configFault) throw configFault;
-    const { storeTopics } = await import("../planning/plan-home.ts");
+    const { storeTopics } = await import("../planning/door.ts");
     const { areasIn } = await import("../context-map.ts");
     const { loadConfig } = await import("../config/config.ts");
     const handed = { env: process.env, planned: storeTopics, areas: areasIn };
