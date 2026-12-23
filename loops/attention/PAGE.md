@@ -12,7 +12,7 @@ The only thing other code may use. The code moves in by parts (RISA-4986); `seal
 - **Reaching the user:** from handed-in facts of who is live and who waits, which asks are pushed, which are relayed and by whom, which are held for the tender or the coordinator, what is overdue; the marks of each; the push's words.
 - **The wait:** wait for one ask's answer, watch for new ones.
 - **Answers from elsewhere:** an answer given on another machine or in the console, applied here.
-- **Reports:** file a report (the backlog is called to file it, messaging to tell of it), the hold of a report for the tender, the signal.
+- **Reports:** send a report, file one (the backlog is called to file it, messaging to tell of it), the hold of a report for the tender, the signal. Handed in, as ports: the send, the run log, the backlog's notices, whether a commit is in a release.
 - **The notice board:** raise, list, withdraw, the gate's lines for a session and for status.
 - **The tidy:** expire, archive, mark overdue, given which topics are done and which commits landed.
 - **Formats:** an ask's lines for a list, a review, an archive.
@@ -77,7 +77,7 @@ Older releases and risa-console read these.
 
 `seal.json` and `page.test.mjs` in this folder:
 
-- **The door's names:** it exports only the listed ones, loads with `require()`, and never reaches the store's `hub-ops.ts`, which imports it.
+- **The door's names:** it exports only the listed ones, loads with `require()`, the reports only on a call (they bring backlog's and messaging's doors), and never reaches the store's `hub-ops.ts`, which imports it.
 - **The imports:** none but the base and the two doors, and none past this door.
 - **The words:** no module names another area's module, a session's heartbeat or records folder, the process table, a skeptic's record, a backlog file or a git ref; only `notice.ts` runs git, to read its branch.
 - **The entries:** only the notice command runs as a process, and only the front door's glue and the landing script name it.

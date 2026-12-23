@@ -70,6 +70,13 @@ describe("attention's page", () => {
     expect(Object.keys(required)).toEqual(expect.arrayContaining(seal.exports));
     const all = Array.from(loadedModules(join(HERE, "door.ts"), HERE));
     expect(all).toContain(join(HERE, "notices.ts"));
+    // Loaded on a call: they bring backlog's and messaging's doors.
+    const atOnce = Array.from(loadedModules(join(HERE, "door.ts")));
+    for (const f of ["report.ts", "report-file.ts", "signal.ts"]) {
+      expect(all).toContain(join(HERE, f));
+      expect(atOnce).not.toContain(join(HERE, f));
+    }
+    expect(atOnce.filter((f) => /\/(?:backlog|messaging)\//.test(f))).toEqual([]);
     expect(all).not.toContain(resolve(HERE, "../store/hub-ops.ts"));
   });
 

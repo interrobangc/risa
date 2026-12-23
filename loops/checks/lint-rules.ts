@@ -548,7 +548,7 @@ export const KNOWN_EXCEPTIONS: Record<"run-group" | "fixture-copy" | "fixed-time
     "loops/commands/recover-down-stuck.test.mjs",
     "loops/commands/recover-down.test.mjs",
     "loops/commands/recover-unattended.test.mjs",
-    "loops/asks/report.test.mjs",
+    "loops/commands/report.test.mjs",
     "loops/landing/review.test.mjs",
     "loops/commands/rm-cross.test.mjs",
     "loops/commands/rm-ledger.test.mjs",

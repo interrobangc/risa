@@ -1,4 +1,4 @@
-// The report command (report.ts): reportMessage, reportTarget and isDuplicate, pure,
+// The report command (report.ts) and attention's reports: reportMessage, reportTarget and isDuplicate, pure,
 // over made-up facts; then the CLI from a temp main checkout with fictional peers in a
 // temp machine config whose projects share an inbox store with `messages` on the hub and no
 // hub reachable, each test's own run log, outbox and asks folder: a report is the signed
@@ -14,7 +14,8 @@ import { HOMES_FILE } from "../fleet/home.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { createMessage, listMessages } from "../messaging/messages.ts";
 import { entries, outboxDir } from "../messaging/outbox.ts";
-import { DEDUPE_MS, isDuplicate, readRunLog, reportHash, reportMessage, reportTarget } from "./report.ts";
+import { DEDUPE_MS, isDuplicate, reportHash, reportMessage, reportTarget } from "../attention/report.ts";
+import { readRunLog } from "../landing/run-log.ts";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { unnoticed } from "../test-support/hub-notice.ts";
 
@@ -307,6 +308,15 @@ describe("the CLI", () => {
     const pin = run(sample, ["the pin is gone"], { RISA_CONFIG: gone, RISA_CONFIG_FOUND: "" });
     expect(pin.status).not.toBe(0);
     expect(pin.stderr).toContain("no project config");
+  });
+
+  it("--session names the reporter, and an unknown kind is refused", () => {
+    expect(run(sample, ["the lamp hums", "--session", "prd-lamps"]).status).toBe(0);
+    expect(own()[0].from.session).toBe("prd-lamps");
+    const r = run(sample, ["the lamp hums", "--kind", "panic"]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("--kind is one of fault, inefficiency, not panic");
+    expect(own()).toHaveLength(1);
   });
 
   it("names an unreachable target, exits non-zero and logs nothing", () => {

@@ -38,7 +38,7 @@ const SCRIPTS = {
     "loops/commands/job-front.ts",
     "loops/sessions/agent-job-result.ts",
     "loops/asks/ask.ts",
-    "loops/asks/job-lost.ts",
+    "loops/commands/job-lost.ts",
     "loops/sessions/headless.ts",
     "loops/sessions/session-names.ts",
     "loops/config/machine.ts",

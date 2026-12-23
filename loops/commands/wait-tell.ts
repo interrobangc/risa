@@ -2,7 +2,7 @@
 //
 //   wait-tell.ts tell <id>
 //       exits 0 when it is told, 1 when it couldn't be: the tick then runs it again, and in the end
-//       tells it from its own copy (asks/job-lost.ts).
+//       tells it from its own copy (job-lost.ts).
 //   wait-tell.ts told <session>
 //       the live waits that will tell SESSION, one line each: id, condition, note (tabs)
 import "../config/config-or-exit.ts";

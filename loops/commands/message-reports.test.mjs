@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { REPORT_MIN } from "../attention/report-hold.ts";
-import { reportMessage } from "../asks/report.ts";
+import { reportMessage } from "../attention/report.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { fileHere, hubMailbox, listHere, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import { childEnv } from "../test-support/test-env.mjs";

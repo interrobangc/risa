@@ -7,7 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { makeRepo, sampleData } from "../sample-project/repo.mjs";
 import { removeTemp, runGroup, runShort, tempDir } from "../test-support/test-temp.mjs";
 import { createMessage, listMessages } from "../messaging/messages.ts";
-import { reportMessage } from "./report.ts";
+import { reportMessage } from "../attention/report.ts";
 
 const CLI = fileURLToPath(new URL("./report.ts", import.meta.url));
 const TAG = "[signal job-failed:quick]";

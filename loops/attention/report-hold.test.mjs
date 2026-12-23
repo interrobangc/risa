@@ -10,7 +10,7 @@ import {
   isReport,
   leftToTender,
 } from "./report-hold.ts";
-import { reportMessage } from "../asks/report.ts";
+import { reportMessage } from "./report.ts";
 
 const REPORT = reportMessage({
   kind: "fault",

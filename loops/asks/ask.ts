@@ -99,10 +99,10 @@
 //                                     not pushed)
 //   asks --relayed <id> [--pushed]    mark a question relayed (and pushed), under its lock
 //   asks --to-user <id>               the tender (or the coordinator) hands a question held for it
-//                                     to the user: drops its `for` under the lock (asks.ts
+//                                     to the user: drops its `for` under the lock (attention's
 //                                     handToUser), so the next relay or fallback takes it at once
 //   asks --to-coordinator <id>        the tender hands a question held for it to a live
-//                                     coordinator (asks.ts handToCoordinator: `for: "coordinator"`
+//                                     coordinator (attention's handToCoordinator: `for: "coordinator"`
 //                                     and `handedAt`), held for it RISA_COORDINATOR_MIN (15)
 //                                     minutes (attention's heldFor), and puts one message in the
 //                                     project's own mailbox opening "The tender: ": the id, its
@@ -136,19 +136,19 @@
 // (`Captain Sisko · `, the full rank, session-names.ts; none under the none flavor, without a
 // session or for the dispatcher's asks; the ask keeps the bare text); a report prints no
 // such line and is never pushed (the keeper wants pushes for questions only,
-// and only this line), save the watchdog's usage notice (asks.ts, notice: true). A question from a headless session (RISA-438: the record of
+// and only this line), save the watchdog's usage notice (attention's, notice: true). A question from a headless session (RISA-438: the record of
 // RISA_SESSION_NAME, else of --session, is marked headless) has no tool to push with:
 // it is filed with `push: "dispatcher"` and prints "Headless session: the dispatcher
 // pushes this question; nothing to send." in place of that line (the dispatcher's tick
 // sends it through its helper, attention's toPush); a report or a decided one is as
-// for any session. While a go-between is live (asks.ts goBetweenLive, over the
+// for any session. While a go-between is live (coordinator-live.ts goBetweenLive, over the
 // sessions folder of factsPaths) and, when its heartbeat is known, keeps its `asks --watch`
 // running in the background (goBetweenAttending: one without its watch counts as none,
 // RISA-2218), a tab session's question is filed `push: "go-between"`
 // and prints "The backlog session relays it to the user: send no PushNotification." in
 // place of the push line or the headless one; a headless or ended asker's question the
 // go-between doesn't relay in RISA_ASK_RELAY_MIN minutes, or whose go-between has gone,
-// the dispatcher's tick pushes (attention's fallbackPushes). While a tender is live (asks.ts
+// the dispatcher's tick pushes (attention's fallbackPushes). While a tender is live (coordinator-live.ts
 // tenderLive) a question filed with --session dispatch-stuck (the dispatcher's stall
 // session) gets `for: "tender"`, is filed `push: "go-between"` whether or not a go-between
 // is live, and prints "The tender takes it: send no PushNotification." in place of the push
@@ -736,8 +736,10 @@ async function asks(argv: string[]) {
     return;
   }
   if (opts.relay) {
+    // The facts first: they take a while, and an ask answered meanwhile must not be listed.
+    const facts = await relayFacts(dir);
     const now = nowOf();
-    const plan = relayPlan(listAsks(dir, { owed: isLateCard }), await relayFacts(dir), now, {
+    const plan = relayPlan(listAsks(dir, { owed: isLateCard }), facts, now, {
       ...windowsOf(),
       idleMin: minutesOf("RISA_ASK_IDLE_MIN", IDLE_MIN),
       label: (a) => askerLabel(dir, a.session),

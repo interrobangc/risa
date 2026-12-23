@@ -3,7 +3,7 @@
 // `agent`. What jobs can't know is added here: the usage of them all, the session's one wait, a lost
 // landing's way on, who hears of a lost job at a tick, and the record of a project's own tooling tests.
 import { wrapTooling } from "../checks/tooling-job.ts";
-import { lostNext } from "../asks/lost-next.ts";
+import { lostNext } from "./lost-next.ts";
 import { JOB_USAGE, jobCommand, runToExit } from "../jobs/door.ts";
 import { startAgent } from "../sessions/agent-job.ts";
 import { keepsOneWait } from "../sessions/wait-words.ts";

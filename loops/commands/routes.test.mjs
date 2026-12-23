@@ -419,7 +419,7 @@ describe("bin/risa's start (RISA-2585)", () => {
         `process.stdout.write(JSON.stringify([${JSON.stringify(rel)}, ...process.argv.slice(2)]) + "\\n");\n`,
       );
     stub("loops/commands/message-front.ts");
-    stub("loops/asks/report.ts");
+    stub("loops/commands/report.ts");
     const bin = join(root, "stubs");
     mkdirSync(bin);
     const log = join(root, "node.log");
@@ -481,7 +481,7 @@ describe("bin/risa's start (RISA-2585)", () => {
 
   it("routes a front command, and --help, in no more node starts than the change allows", () => {
     const front = f.risa("report", "a", "b");
-    expect(JSON.parse(front.stdout)).toEqual(["loops/asks/report.ts", "a", "b"]);
+    expect(JSON.parse(front.stdout)).toEqual(["loops/commands/report.ts", "a", "b"]);
     expect(front.starts).toEqual(["launch.ts", "report.ts"]);
     const help = f.risa("--help");
     expect(help.status).toBe(0);
@@ -491,7 +491,7 @@ describe("bin/risa's start (RISA-2585)", () => {
   it("passes an argument holding a space and a newline to the command intact (RISA-1939)", () => {
     const r = f.risa("report", "a b\nc", "");
     expect(r.stderr).toBe("");
-    expect(JSON.parse(r.stdout)).toEqual(["loops/asks/report.ts", "a b\nc", ""]);
+    expect(JSON.parse(r.stdout)).toEqual(["loops/commands/report.ts", "a b\nc", ""]);
   });
 
   it("fails open on a broken pin check, saying so in one line", () => {
@@ -502,7 +502,7 @@ describe("bin/risa's start (RISA-2585)", () => {
     delete f.env.RISA_NO_PIN;
     try {
       const r = f.risa("report", "a");
-      expect(JSON.parse(r.stdout)).toEqual(["loops/asks/report.ts", "a"]);
+      expect(JSON.parse(r.stdout)).toEqual(["loops/commands/report.ts", "a"]);
       expect(r.stderr).toBe("risa: the pin check failed (the pin broke): running this release\n");
     } finally {
       writeFileSync(pin, kept);

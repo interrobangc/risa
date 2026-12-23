@@ -7,7 +7,7 @@
     },
     {
       "name": "attention",
-      "purpose": "Questions, cards, reports and notices put in front of the user, and the answers brought back, behind one door (loops/attention/PAGE.md); so far the notice board, the ask with its store, how it reaches the user and the hold on a report message, the rest still in asks.",
+      "purpose": "Questions, cards, reports and notices put in front of the user, and the answers brought back, behind one door (loops/attention/PAGE.md); so far the notice board, the ask with its store, how it reaches the user, reports with their hold and signals, the rest still in asks.",
       "modules": []
     },
     {

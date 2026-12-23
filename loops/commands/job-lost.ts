@@ -6,7 +6,7 @@
 //                    `job-lost:<label>`, none when the machine's start explains the loss
 //       failed       the signal `job-failed:<label>` alone
 //       then-failed  a wait whose follow-up failed for good: its role told from here (RISA-4793: the
-//                    follow-up names its declarer's copy of commands/wait-tell.ts, whose folder may be gone);
+//                    follow-up names its declarer's copy of wait-tell.ts, whose folder may be gone);
 //                    one that can't be told is reported
 //
 // Exits 0 once told, which jobs stamps; 1 when it couldn't be, and the next tick runs it again. A
@@ -25,8 +25,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { rerunWords } from "../shared/rerun-words.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { lostNext } from "./lost-next.ts";
-import { foldLabel } from "./signal.ts";
-import { asksDirOf } from "../attention/door.ts";
+import { foldLabel, asksDirOf } from "../attention/door.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -41,9 +40,9 @@ export function jobKey(what: "lost" | "failed", record: { label?: string; cmd?: 
   return `job-${what}:${foldLabel(label)}`;
 }
 
-/** Runs this folder's FILE with ARGS, within the limit. */
+/** Runs loops/ FILE with ARGS, within the limit. */
 const runHere = (file: string, args: string[], env: Env, cwd: string) =>
-  spawnSync(process.execPath, [...TS_HOOK_ARGS, join(import.meta.dirname, file), ...args], {
+  spawnSync(process.execPath, [...TS_HOOK_ARGS, join(import.meta.dirname, "..", file), ...args], {
     cwd,
     env,
     encoding: "utf8",
@@ -61,7 +60,7 @@ function report(text: string, env: Env, cwd: string) {
   if (!asks) throw new Error("no asks folder (RISA_ASKS_DIR unset, not in a git repo)");
   // A tick ended between the report and its stamp comes back with the same text: filed once.
   const words = ["ask", "--topic", "jobs", "--unless-same", "--report", text];
-  const r = runHere("ask.ts", words, { ...env, RISA_ASKS_DIR: asks }, cwd);
+  const r = runHere("asks/ask.ts", words, { ...env, RISA_ASKS_DIR: asks }, cwd);
   if (r.status !== 0) throw new Error(lastLine(r) || `ask exited ${r.status}`);
 }
 
@@ -83,7 +82,7 @@ function sendSignal(record: JobRecord, what: "lost" | "failed", why: string, env
   const evidence = [`job ${record.id} (${record.label}) ${why}`, tail && `log: ${tail}`];
   const words = ["jobs", jobKey(what, record), text, "--evidence", evidence.filter(Boolean).join("; ")];
   console.log(
-    `signal: ${lastLine(runHere("signal.ts", words, env, cwd)).replace(/^signal: /, "") || "sent"}`,
+    `signal: ${lastLine(runHere("commands/signal.ts", words, env, cwd)).replace(/^signal: /, "") || "sent"}`,
   );
 }
 
