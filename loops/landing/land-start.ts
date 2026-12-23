@@ -13,7 +13,7 @@
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
-import { skepticDir } from "../asks/door.ts";
+import { skepticDir } from "../review/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { runLogIn } from "../shared/run-log-path.ts";
 import { signalRetries } from "./land-retry.ts";

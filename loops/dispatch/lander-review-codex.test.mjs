@@ -3,7 +3,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { recordVerdict } from "../asks/door.ts";
+import { recordVerdict } from "../review/door.ts";
 import { applyResult } from "./lander-plan.ts";
 import { fixture, git, gitOut } from "./lander-review-fixture.ts";
 import * as reviewSeam from "./lander-review.ts";

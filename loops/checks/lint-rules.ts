@@ -592,7 +592,7 @@ export const KNOWN_EXCEPTIONS: Record<"run-group" | "fixture-copy" | "fixed-time
     "loops/landing/ship-record.test.mjs",
     "loops/landing/ship-starter.test.mjs",
     "loops/landing/ship.test.mjs",
-    "loops/asks/skeptics.test.mjs",
+    "loops/review/skeptics.test.mjs",
     "loops/build/slice-brief.test.mjs",
     "loops/slice-config-env.test.mjs",
     "loops/planning/slice-fields.test.mjs",

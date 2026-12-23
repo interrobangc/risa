@@ -74,7 +74,7 @@ export const SESSION_SH = {
     "config/host.ts",
     "config/machine.ts",
     "config/config.ts",
-    "asks/skeptic-agents.ts",
+    "review/skeptic-agents.ts",
   ].map((f) => `loops/${f}`),
   extra: ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"],
 };

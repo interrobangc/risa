@@ -4,3 +4,4 @@ loops/jobs/control.test.mjs	a caller's clean-up (onLost) runs when a live runner
 loops/check-run.test.mjs	the quiet slice check prints a failed slice check's digest, not its output, and keeps the output in .check-last.log; a passing one after keeps its own and names it	RISA-4875
 loops/rotate-self.test.mjs	lane: researchers, tasks and refusals a researcher or a task, and the sessions rotate --self refuses a researcher or a task (session-roles, RISA-2082) reopens a researcher with its role, model, Remote Control and prompt, the brief leading it	RISA-4971
 loops/checks/line-limit-land.test.mjs	land's splits step files one split for each file the merge takes past the limit, new or pushed, and none when a later landing pushes it further	RISA-5021
+loops/dispatch/dispatch-restart.test.mjs	dispatch --restart (RISA-1009) ends the running one and starts one new one detached, keeping its --every and keep-alive (no tab backend: none is needed)	RISA-5053

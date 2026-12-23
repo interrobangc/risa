@@ -2,7 +2,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { skepticAgents } from "../asks/skeptic-agents.ts";
+import { skepticAgents } from "../review/skeptic-agents.ts";
 import { adapterFor } from "../providers/door.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { childEnv } from "../test-support/test-env.mjs";

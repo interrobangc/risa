@@ -1,127 +1,26 @@
-// The code-review record and its brief (skeptic-placement): the store's `code` kind, its
-// rounds against a throwaway git repo, and `skeptic record` / `brief code` run in that
-// repo with RISA_SKEPTIC_DIR set. Nothing reads or writes the real .loops/.skeptic, and no
-// run reads the live registry: each gets the fixture config, no machine config and no hub, so
-// a brief's running topics (card-facts.ts runningTopics) are the throwaway repo's own
-// plans/backlog.md, one fictional topic (RISA-2869).
+// `skeptic record` and `brief code` (skeptic-front.ts) run in a throwaway git repo, with RISA_SKEPTIC_DIR
+// set. Nothing reads or writes the real .loops/.skeptic, and no run reads the live registry: each gets
+// the fixture config, no machine config and no hub, so a brief's running topics (card-facts.ts
+// runningTopics) are the throwaway repo's own plans/backlog.md, one fictional topic (RISA-2869).
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { markLanded } from "../landing/land-skeptic.ts";
-import { FINDING_LEVELS, parseFindings } from "./findings.ts";
-import { listRecords } from "./record-store.ts";
-import { formatRecords, recordVerdict } from "./records.ts";
-import { codeBriefRefusal, codeRound } from "./rounds.ts";
+import { codeNextRound, listRecords, markLanded, recordVerdict } from "../review/door.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
-const SKEPTIC = join(import.meta.dirname, "skeptic.ts");
-const TIP = "a".repeat(40);
-const OTHER = "b".repeat(40);
+const SKEPTIC = join(import.meta.dirname, "skeptic-front.ts");
 
 let root, dir;
 beforeAll(() => {
-  root = tempDir("skeptic-code-test-");
+  root = tempDir("skeptic-front-code-");
 });
 beforeEach(() => {
   dir = mkdtempSync(join(root, "store-"));
 });
 
 const code = (over = {}) =>
-  recordVerdict(dir, {
-    kind: "code",
-    verdict: "go",
-    why: "holds up",
-    topic: "t",
-    tip: TIP,
-    round: 1,
-    ...over,
-  });
-
-describe("the code record", () => {
-  it("records a go and blockers with their tip and round, and lists them", () => {
-    expect(code()).toMatchObject({ kind: "code", verdict: "go", tip: TIP, round: 1 });
-    expect(code({ verdict: "blockers", round: 2 })).toMatchObject({ verdict: "blockers", round: 2 });
-    expect(formatRecords(listRecords(dir))).toContain("code round 2 @aaaaaaa: blockers");
-  });
-
-  it("keeps every finding of the answer and counts them, a go with no blocker (RISA-2748)", () => {
-    const answer = [
-      "go",
-      "holds up",
-      "follow-up loops/a.mjs:3 FIRST",
-      "- **follow-up:** `loops/b.mjs:9` SECOND",
-      "test-pruning loops/a.test.mjs:1 shrink it",
-    ].join("\n");
-    const findings = parseFindings(answer);
-    expect(findings.map((f) => f.what)).toEqual(["FIRST", "SECOND", "shrink it"]);
-    expect(findings[1].where).toBe("loops/b.mjs:9");
-    expect(code({ findings }).findings).toHaveLength(3);
-    expect(formatRecords(listRecords(dir))).toContain("@aaaaaaa (2 follow-ups, 1 test-pruning): go");
-    const blocker = parseFindings(
-      "blockers\nthe blocker in the why line is not a finding\nblocker loops/c.mjs:4 swallowed failure",
-    );
-    expect(blocker).toHaveLength(1);
-    expect(parseFindings("go\nwhy\n1. follow-up loops/a.mjs:3 numbered")).toHaveLength(1);
-    expect(parseFindings("go\nfollow-up a.mjs:1 x\nfollow-up b.mjs:2 y")).toHaveLength(2);
-    expect(() => parseFindings("go\nwhy\nfollow-up loops/a.mjs:3")).toThrow(/don't read as/);
-    expect(() => parseFindings("go\nwhy\nfollow up loops/a.mjs:3 spaced")).toThrow(/don't read as/);
-    expect(() => code({ findings: blocker })).toThrow(/record blockers/);
-    expect(() => code({ verdict: "blockers", findings: findings })).toThrow(/at least one blocker/);
-    expect(code({ verdict: "blockers", findings: blocker }).findings).toEqual(blocker);
-  });
-
-  it("stops on a line opening with a level word that isn't a finding, the why line too (RISA-2755)", () => {
-    const why = /why line never opens with a level word/;
-    expect(() => parseFindings("go\nfollow-up loops/a.mjs:3")).toThrow(/: follow-up loops\/a\.mjs:3$/);
-    expect(() => parseFindings("go\nfollow-up only: one thing")).toThrow(why);
-    const past = () => parseFindings("go\nwhy\nfollow-up only: one thing");
-    expect(past).toThrow(/don't read as/);
-    expect(past).not.toThrow(why);
-    expect(() => parseFindings("go\nwhy\nBlockers from round 1 are fixed")).toThrow(/don't read as/);
-    for (const level of FINDING_LEVELS)
-      for (const word of [level, `${level}s`, level.replaceAll("-", " ")])
-        expect(() => parseFindings(`go\nwhy\n${word} nothing`)).toThrow(/don't read as/);
-    for (const near of ["test-prune loops/a.mjs:3 x", "test pruned loops/a.mjs:3 x", "followups a.mjs:1 x"])
-      expect(() => parseFindings(`go\nwhy\n${near}`)).toThrow(/don't read as/);
-    const places = ["bin/risa", "`a.mjs`:3", "a.mjs:3-9", "`.gitignore`", "a.mjs:3:"];
-    const read = parseFindings(["go", "why", ...places.map((p) => `follow-up ${p} x`)].join("\n"));
-    expect(read.map((f) => f.where)).toEqual(["bin/risa", "a.mjs:3", "a.mjs:3-9", ".gitignore", "a.mjs:3"]);
-  });
-
-  it("reads a finding's optional slice, and refuses a blocker with none when the brief listed slices (RISA-2117)", () => {
-    const [named, old] = parseFindings(
-      "blockers\nwhy\nblocker loops/a.mjs:3 slice 2: x\nblocker loops/b.mjs:4 no slice here",
-    );
-    expect(named).toEqual({ level: "blocker", where: "loops/a.mjs:3", slice: 2, what: "x" });
-    expect(old).toEqual({ level: "blocker", where: "loops/b.mjs:4", what: "no slice here" });
-    const blockers = (findings, slices) => code({ verdict: "blockers", findings, slices });
-    expect(() => blockers([named, old], [1, 2])).toThrow(/names its slice/);
-    expect(() => blockers([{ ...named, slice: 3 }], [1, 2])).toThrow(/names slice 3/);
-    expect(blockers([named, old], null).findings).toHaveLength(2);
-    expect(listRecords(dir)).toHaveLength(1);
-  });
-
-  it.each([
-    ["a short tip", { tip: "abc1234" }, /full tip/],
-    ["no round", { round: null }, expect.objectContaining({ code: "round" })],
-    ["round 4", { round: 4 }, expect.objectContaining({ code: "round-4" })],
-  ])("refuses %s and records nothing", (_, over, error) => {
-    expect(() => code(over)).toThrow(error);
-    expect(listRecords(dir)).toEqual([]);
-  });
-
-  it("takes an override only after a round-2 blockers for the same tip, its why naming a backlog id", () => {
-    const override = (over = {}) =>
-      code({ verdict: "override", round: null, why: "RISA-77 filed urgent", ...over });
-    expect(() => override()).toThrow(/round-2 blockers/);
-    code({ verdict: "blockers", round: 2, tip: OTHER });
-    expect(() => override()).toThrow(/round-2 blockers/);
-    code({ verdict: "blockers", round: 2 });
-    expect(() => override({ why: "lands anyway" })).toThrow(/backlog id/);
-    expect(override()).toMatchObject({ verdict: "override", tip: TIP });
-  });
-});
+  recordVerdict(dir, { kind: "code", verdict: "go", why: "holds up", topic: "t", round: 1, ...over });
 
 describe("rounds and the brief, in a repo", () => {
   const git = (...a) => {
@@ -225,11 +124,11 @@ describe("rounds and the brief, in a repo", () => {
   });
 
   it("a fix tip after blockers is round 2, and --round 1 on it is refused by record and brief", () => {
-    expect(codeRound(dir, "t", wave1, repo)).toBe(1);
+    expect(codeNextRound(dir, "t", wave1, repo)).toBe(1);
     expect(record(wave1, 2).err).toMatch(/round 1, not 2/);
     const answer = evidence("blockers\nwhy\nblocker loops/x.mjs:1 slice 1: ONE\n");
     expect(record(wave1, 1, "blockers", answer).code).toBe(0);
-    expect(codeRound(dir, "t", fix, repo)).toBe(2);
+    expect(codeNextRound(dir, "t", fix, repo)).toBe(2);
     const refused = record(fix, 1);
     expect(refused.code).toBe(1);
     expect(refused.err).toMatch(/--round 2/);
@@ -316,21 +215,20 @@ describe("rounds and the brief, in a repo", () => {
 
   it("the next wave's tip after the topic lands is round 1", () => {
     code({ tip: wave1, round: 1, verdict: "blockers" });
-    expect(codeRound(dir, "t", wave2, repo)).toBe(2);
+    expect(codeNextRound(dir, "t", wave2, repo)).toBe(2);
     markLanded(dir, "t", Date.now() + 1);
-    expect(codeRound(dir, "t", wave2, repo)).toBe(1);
+    expect(codeNextRound(dir, "t", wave2, repo)).toBe(1);
   });
 
   it("refuses a third round-2 brief after two round-2 blockers, and briefs again once the topic lands", () => {
     code({ tip: wave1, round: 1, verdict: "blockers" });
     code({ tip: fix, round: 2, verdict: "blockers" });
-    expect(codeBriefRefusal(dir, "t")).toBeNull();
     code({ tip: fix, round: 2, verdict: "blockers" });
     const third = brief(wave2, 2);
     expect(third.code).toBe(1);
     expect(third.err).toMatch(/override/);
     markLanded(dir, "t", Date.now() + 1);
-    expect(codeBriefRefusal(dir, "t")).toBeNull();
+    expect(brief(wave2, 1).code).toBe(0);
   });
 
   it("the brief carries the card, the slice sections whole, the diff stat, the closed list and at most 10 hints", () => {

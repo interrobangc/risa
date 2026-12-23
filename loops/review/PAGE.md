@@ -1,6 +1,6 @@
 # Review
 
-The page rewrite-review accepted on 2026-12-23 under the user's delegation (the user has not read it). Every change here is read against it. The folder is still `loops/asks/`: it takes the domain's name with the topic's last part (RISA-5024).
+The page rewrite-review accepted on 2026-12-23 under the user's delegation (the user has not read it). Every change here is read against it.
 
 **What it is:** review gives a second reading before something that is hard to take back: a fresh reviewer's verdict on a plan, a question to the user, a risky landing, a stall, or a topic's diff. It builds the reviewer's brief, runs the reviewer, reads its answer, and keeps the verdict as a record that can be spent once. It answers what was said, about what, in which round, and whether it is still unspent; it never decides what follows.
 
@@ -8,19 +8,19 @@ The page rewrite-review accepted on 2026-12-23 under the user's delegation (the 
 
 The only thing other code may use; `seal.json` lists its names.
 
-- **Records:** record a verdict, validated (`recordVerdict`), get one (`getRecord`), list them (`listRecords`); every refusal is a `SkepticError` with a code.
+- **Records:** record a verdict, validated (`recordVerdict`), get one (`getRecord`), list them (`listRecords`, as lines by `formatRecords`), and record a reviewer's whole answer, if it may be (`recordAnswer`: the round's refusal, its findings, its goals, and what a blockers record says next); every refusal is a `SkepticError` with a code. The design kind is retired (`DESIGN_RETIRED`).
 - **Spending:** check a record against what it is wanted for, by kind, action, tip, hash and age (`checkRecord`), check a Fable decision (`checkFable`), use one once (`useRecord`). The hash a question's record is bound to: `questionHash`.
 - **Rounds of a code review:** the next round (`codeNextRound`) and its two refusals (`FIX_FIRST`, `NO_ROUND_4`), the records since the last landing (`codeRecordsSince`), and the trailer of a landing's own commit, which is no fix (`PREPARE_TRAILER`).
 - **Marks:** a plan's start stamp and the verdict that counts since it (`markPlanStart`, `planVerdict`), a topic's landed mark (`markLanded`, `lastLanded`).
 - **Goals and answers:** a card's goals (`cardGoals`), the answers to them (`parseGoals`), the last whole answer of a reviewer that gave two (`lastAnswer`).
-- **Briefs:** a brief from what it is handed (`briefParts`, `joinParts`, `skepticBrief`), the plan checklist (`planChecklist`), the rules a reviewer judges by (`readRules`), whether a topic is a fix topic (`isFixTopic`).
+- **Briefs:** a brief from what it is handed (`briefParts`, `joinParts`, `skepticBrief`), a code brief's own part (`codePart`: whether its round may run, the commit it starts from, `codeBriefStart`, and the diff's stat), the parts (`codeParts`) or slices (`codeSlices`) of a plan it shows, the plan checklist (`planChecklist`), the rules a reviewer judges by (`readRules`), whether a topic is a fix topic (`isFixTopic`).
 - **Runs:** a reviewer run once on a brief (`runSkeptic`), a question's skeptic (`askSkeptic`), a topic's diff reviewed (`codeReview`), which says how it went and leaves the landing's answer to its caller. How a reviewer is started on this machine is handed in.
 - **The folder:** where the records are (`skepticDir`), and the folder the front door named (`namedSkepticDir`).
-- **The move** of a machine's folder to the hub (`moveSkeptics`, `formatMove`).
+- **The move** of a machine's folder to the hub (`moveSkeptics`, `formatMove`), and the project whose records are there (`hubProject`).
 
 **Taken by path**, never through the door (`entering` in `seal.json`): `skeptic-dir.ts` by the front door and its route table, on every command; `skeptic-agents.ts` by a session's launch; `hub-skeptics.ts`, the nine operations the hub serves, by the store's list of them. Each loads for every caller, and may load no more than it needs.
 
-**Run by path** (`entries` in `seal.json`): the skeptic's command until it is a front among the commands (Part 5), and `skeptic-agents.ts json`.
+**Run by path** (`entries` in `seal.json`): `skeptic-agents.ts json`. The commands are fronts: `loops/commands/skeptic-front.ts` (`risa skeptic`, `risa prompt skeptic`), with `review-facts.ts` for what it tells of a topic, and `loops/commands/code-review-front.ts`, the landing's; how a reviewer is started is `reviewer-launch.ts`'s, an item's text `item-texts.ts`'s.
 
 ## What it must never know
 
@@ -45,8 +45,8 @@ Review knows texts and verdicts, never work. What is reviewed arrives as text an
 ## Modules
 
 - `verdict-values.ts`: the kinds, the error, a record's shape, the rounds' refusals. `findings.ts`: a finding's line, parsed and counted.
-- `record-store.ts`: the folder and the hub behind one store. `records.ts`: a verdict validated and recorded. `spending.ts`, `marks.ts`, `rounds.ts`.
-- `review-rules.ts`: the rules a reviewer judges by. `skeptic-briefs.ts` with `words.md`: the briefs. `card-goals.ts`, `last-answer.ts`, `code-diff.ts`.
+- `record-store.ts`: the folder and the hub behind one store. `records.ts`: a verdict validated and recorded. `record-answer.ts`: a reviewer's answer recorded. `spending.ts`, `marks.ts`, `rounds.ts`.
+- `review-rules.ts`: the rules a reviewer judges by. `skeptic-briefs.ts` with `words.md`: the briefs. `code-brief.ts`, `card-goals.ts`, `last-answer.ts`, `code-diff.ts`.
 - `skeptic-run.ts`: a reviewer's process. `ask-skeptic.ts`: a question's. `code-review.ts`: a diff's.
 - `skeptic-move.ts`, `hub-skeptics.ts`: the move to the hub, and what the hub serves.
 
@@ -55,14 +55,15 @@ Review knows texts and verdicts, never work. What is reviewed arrives as text an
 Each stays where it is, takes only the door, and waits:
 
 - The slice subjects (`slice-subjects.ts`: `mergedSlices`, `revertedSlices`): build's or landing's round takes them.
-- Three git helpers landing takes here (`gitOut`, `trunkRef`, `isAncestor`): landing's round.
+- The `--redo` line a blockers record prints for a slice (`findings.ts`): build's round.
+- Three git helpers landing and the command take here (`gitOut`, `trunkRef`, `isAncestor`): landing's round.
 - Landing's gates (`land-skeptic.ts`, `check-and-land.ts`, `plan-finish.ts`, `file-findings.ts`), Codex and CodeRabbit: landing's round.
 - `loops/dispatch/lander-review.ts`: dispatch's round. `loops/cost/skeptic-rates.ts`: cost's.
 - The plan-start stamps and the landed marks, kept in review's store.
 
 ## Imports
 
-The base (config, shared, and of the store the modules the seal names) and the doors of roles, providers and planning; the seal's `leaving` lists what still goes, each with its part. `pnpm contexts` fails on any other, and on one past this door.
+The base (config, shared, and of the store the modules the seal names) and the doors of roles, providers and planning. `pnpm contexts` fails on any other, and on one past this door.
 
 ## Formats that must not change
 
@@ -77,4 +78,4 @@ Older releases read and write the same rows and folder.
 
 ## What keeps this page true
 
-`seal.json` and `page.test.mjs` in this folder: the door's names, that it loads with `require()` on a missing or broken config and never reaches the store's `hub-ops.ts`, what it loads only on a call, its imports, who takes a module by path, and who else names the records' folder or its variable, each with a reason.
+`seal.json` and `page.test.mjs` in this folder: the door's names, that it loads with `require()` on a missing or broken config and never reaches the store's `hub-ops.ts`, what it loads only on a call, its imports, that no module names a slice's branch, a worktree's list or another area's program but the two listed, who takes a module by path, and who else names the records' folder or its variable, each with a reason.

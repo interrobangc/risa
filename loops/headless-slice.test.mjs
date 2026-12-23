@@ -19,7 +19,7 @@ import { FIXTURE_CONFIG, stubHookConfig } from "./test-support/config-fixture.mj
 import { isHeadless, writeRecord } from "./sessions/record.ts";
 import { restartLine } from "./sessions/headless.ts";
 import { machineProblems } from "./config/machine.ts";
-import { recordVerdict } from "./asks/door.ts";
+import { recordVerdict } from "./review/door.ts";
 import { startHolder } from "./sessions/start-claim.ts";
 import { useCompileCache } from "./test-support/compile-cache.ts";
 import { standIn } from "./test-support/stand-in.ts";
