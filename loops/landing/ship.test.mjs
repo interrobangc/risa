@@ -24,7 +24,7 @@ import { groupAlive } from "../shared/run-group.ts";
 import { nextPhases, PHASES, takeLock } from "./ship-record.ts";
 import { reportText } from "./ship-report.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
-import { tempDir } from "../test-support/test-temp.mjs";
+import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const AT = "2026-11-28T10:00:00.000Z";
@@ -761,4 +761,45 @@ describe("prd ship", () => {
     },
     scaledWait(30_000),
   );
+});
+
+describe("the command where no config loads", () => {
+  const FRONT = join(HERE, "..", "commands", "ship-front.ts");
+  /** `ship-front.ts 1.2.3` with RISA_CONFIG at FILE: its exit, its first line and the ships folder's files. */
+  const ship = (dir, file) => {
+    const ships = join(dir, "ships");
+    const r = runGroup(process.execPath, [FRONT, "1.2.3"], {
+      cwd: dir,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        HOME: dir,
+        RISA_CONFIG: file,
+        RISA_SHIPS_DIR: ships,
+        RISA_ASKS_DIR: join(dir, "asks"),
+      },
+    });
+    return {
+      code: r.status,
+      line: r.stderr.split("\n")[0],
+      wrote: existsSync(ships) ? readdirSync(ships) : [],
+    };
+  };
+
+  it("a missing config: one line naming the file, exit 2, no record", () => {
+    const dir = realpathSync(tempDir("ship-no-config-"));
+    const file = join(dir, "risa.json");
+    const r = ship(dir, file);
+    expect(r.line).toContain(`ship: ${file}: no project config (risa.json) there`);
+    expect(r).toMatchObject({ code: 2, wrote: [] });
+  });
+
+  it("a config that isn't JSON: one line naming the file, exit 2, no record", () => {
+    const dir = realpathSync(tempDir("ship-bad-config-"));
+    const file = join(dir, "risa.json");
+    writeFileSync(file, "{ not json");
+    const r = ship(dir, file);
+    expect(r.line.startsWith(`ship: ${file}: `)).toBe(true);
+    expect(r).toMatchObject({ code: 2, wrote: [] });
+  });
 });
