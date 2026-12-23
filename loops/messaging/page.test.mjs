@@ -58,7 +58,7 @@ describe("messaging's page", () => {
   it("has a door that loads with require(), and never reaches the module that serves the hub", () => {
     const required = createRequire(import.meta.url)("./door.ts");
     expect(Object.keys(required)).toEqual(expect.arrayContaining(seal.exports));
-    const all = [...reached(join(HERE, "door.ts"))];
+    const all = Array.from(reached(join(HERE, "door.ts")));
     expect(all).toContain(resolve(HERE, "../store/hub-db.ts"));
     expect(all).not.toContain(resolve(HERE, "../store/hub-ops.ts"));
   });
