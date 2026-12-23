@@ -245,7 +245,7 @@ describe("the brief", () => {
     }
   });
 
-  it("builds every kind in an empty folder, with no config, backlog, plan or checkout to read", () => {
+  it("builds every kind in a folder with a config alone: no backlog, plan or checkout to read", () => {
     const plan = { topic: "t", text: IN_PARTS, prd: "# t PRD\n" };
     const inputs = {
       ...Object.fromEntries(["ask", "land", "stall", "hard"].map((kind) => [kind, {}])),
@@ -261,7 +261,9 @@ for (const [kind, input] of Object.entries(${JSON.stringify(inputs)}))
   console.log(kind, briefParts(kind, { evidence: "x", rules: ${JSON.stringify(RULES)}, ...input }).length);
 `,
     );
-    const env = childEnv({ RISA_CONFIG: join(cwd, "none.json") });
+    // The config names the commands the words quote.
+    cpSync(join(FIXTURE, "risa.json"), join(cwd, "risa.json"));
+    const env = childEnv({ RISA_CONFIG: join(cwd, "risa.json") });
     const r = runGroup(process.execPath, [script], { cwd, encoding: "utf8", env });
     expect(r.stderr).toBe("");
     expect(r.stdout.trim().split("\n")).toEqual(
