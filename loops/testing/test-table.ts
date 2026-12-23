@@ -4,9 +4,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 /**
- * The durations table, relative to the checkout: its one name (RISA-2781). ci/test-times.mjs and
- * landing/codex-review.ts import it from here: this module, which a check's gate loads and
- * fixtures copy with loops/ alone, stays light, reaching no CI tooling.
+ * The durations table, relative to the checkout: its one name (RISA-2781), which
+ * others take from the door: this module, which a check's gate loads and fixtures copy with loops/
+ * alone, stays light, reaching no CI tooling.
  */
 export const TABLE_FILE = "ci/test-times.json";
 
