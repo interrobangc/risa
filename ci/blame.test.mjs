@@ -1,22 +1,17 @@
 // `pnpm prd ci blame`, `ci file`, the infra rerun, the commit status and `ci status`,
 // against a fake git, gh, backlog and board. Nothing here reaches a real one.
-import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   HUNG_MESSAGE,
   blameExit,
-  brakeNotice,
-  clearsBrakeNotice,
   devFindings,
   devResultUsable,
   devRunPlan,
   flakeTopicFor,
-  noticeKey,
   blameSlices,
   missingModule,
   slicesNear,
@@ -24,7 +19,8 @@ import {
   splitFailures,
   verdictFailures,
 } from "./blame.mjs";
-import { clearFixedNotices, splitAgainstDev } from "./ci-blame.mjs";
+import { brakeNotice, noticeKey, tellBrakes } from "./brake-notice.mjs";
+import { splitAgainstDev } from "./ci-blame.mjs";
 import { EXIT, blame, ciStatus, fileFlakes, main, requestRun } from "./ci.mjs";
 import { applyFindings, findingKey, keyMark, pruneQuarantine } from "./filing.mjs";
 import { tierData, tiersFrom } from "./tier-data.mjs";
@@ -222,7 +218,8 @@ function world(
   };
   return { io, calls, lines, filings, board };
 }
-const run = (/** @type {any} */ w, json = false) => blame({ branch: "slice/t/5", sha: SHA, json }, w.io);
+const run = (/** @type {any} */ w, json = false) =>
+  blame({ branch: "slice/t/5", sha: SHA, json, onCompared: tellBrakes }, w.io);
 
 describe("the split", () => {
   it("is all the branch's when dev passes", async () => {
@@ -721,7 +718,10 @@ describe("blame says what it waits for (RISA-1365)", () => {
     const w = narrowedRan(failsUnit());
     const branchVerdict = verdict({ tests: [test1, test2] });
     const gate = () =>
-      splitAgainstDev({ branch: "slice/t/5", verdict: branchVerdict, run: null, waitMin: 1 }, w.io);
+      splitAgainstDev(
+        { branch: "slice/t/5", verdict: branchVerdict, run: null, waitMin: 1, onCompared: tellBrakes },
+        w.io,
+      );
     for (const round of [await gate(), await gate()]) {
       expect(round).toMatchObject({ devSha: DEV, code: 2 });
       expect(/** @type {any} */ (round).split.dev.map((/** @type {any} */ f) => f.file)).toEqual([UNIT]);
@@ -839,7 +839,10 @@ describe("a verdict behind docs-only commits on the tip (RISA-1378)", () => {
     const w = behind(["docs/a.md"]);
     /** @type {string[]} */ const out = [];
     expect(
-      await blame({ branch: "slice/t/5", sha: SHA, json: true }, { ...w.io, log: (l) => out.push(l) }),
+      await blame(
+        { branch: "slice/t/5", sha: SHA, json: true, onCompared: tellBrakes },
+        { ...w.io, log: (l) => out.push(l) },
+      ),
     ).toBe(2);
     expect(JSON.parse(out.at(-1) ?? "{}").commit).toBe(PARENT);
   });
@@ -1167,6 +1170,33 @@ describe("filing a dev failure", () => {
     expect(passed.board).toEqual([other]);
   });
 
+  it("ci blame --json prints the JSON alone, and still posts and sweeps", async () => {
+    const braking = { branchVerdict: verdict({ kind: "brake", tests: [test1], brakeTests: [test1] }) };
+    const dev = onDev({ kind: "brake", tests: [test1], brakeTests: [test1] });
+    const fixed = { ...test2, key: findingKey(test2), brake: true };
+    const old = { id: "n1", text: brakeNotice(backlogIds().id(1), fixed, "dev") };
+    const items = [{ id: backlogIds().id(1), commit: "c1" }];
+    const w = world({ ...braking, dev, notices: [old], items, tipHas: ["c1"] });
+    const said = /** @type {string[]} */ ([]);
+    await main(["blame", "slice/t/5", "--json"], { ...w.io, log: (l) => void said.push(l) });
+    expect(said).toHaveLength(1);
+    expect(JSON.parse(said[0] ?? "").devFailures).toMatchObject([{ item: "B-900", brake: true }]);
+    expect(w.board.map((n) => noticeKey(n.text))).toEqual([findingKey(test1)]);
+  });
+
+  it("a board that can't be read is one warning, before the split's lines", async () => {
+    const dev = onDev({ kind: "file", tests: [test1] });
+    const w = world({ dev });
+    const board = () => {
+      throw new Error("away");
+    };
+    const io = { ...w.io, board: () => ({ ...w.io.board(), list: board }), backlogItems: undefined };
+    expect(await blame({ branch: "slice/t/5", sha: SHA, onCompared: tellBrakes }, io)).toBe(0);
+    const warned = w.lines.indexOf("warning: the notice board: away");
+    expect(warned).toBeGreaterThan(0);
+    expect(warned).toBeLessThan(w.lines.findIndex((l) => l.startsWith("  dev's: ")));
+  });
+
   it("a test absent on dev proves nothing about a brake on it", async () => {
     const notice = { id: "n5", text: `dev brake B-1 ${keyMark(findingKey(test1))}: x` };
     const w = world({ absent: [UNIT], notices: [notice] });
@@ -1183,7 +1213,14 @@ describe("the trunk in blame's words", () => {
   /** Blame's split on trunk main, as `ci blame` and `ci gate` run it. */
   const onMain = (/** @type {any} */ w) =>
     splitAgainstDev(
-      { branch: "slice/t/5", verdict: braking.branchVerdict, run: null, waitMin: 1, trunk: "main" },
+      {
+        branch: "slice/t/5",
+        verdict: braking.branchVerdict,
+        run: null,
+        waitMin: 1,
+        trunk: "main",
+        onCompared: tellBrakes,
+      },
       w.io,
     );
   const placed = { ...test1, key: findingKey(test1), brake: true };
@@ -1209,25 +1246,15 @@ describe("the trunk in blame's words", () => {
   it("with trunk main, an old notice saying dev still parses, and a pass withdraws it", async () => {
     const old = { id: "n1", text: `dev brake ${backlogIds().id(7)} ${keyMark(placed.key)}: ${UNIT}: one` };
     expect(noticeKey(old.text, "main")).toBe(placed.key);
-    expect(noticeKey(`staging brake ${backlogIds().id(7)} ${keyMark("k")}: x`, "main")).toBeNull();
     const w = world({ ...braking, dev: onDev(), notices: [old] });
     expect((await onMain(w)).code).toBe(2);
     expect(w.board).toEqual([]);
   });
 
   it("with trunk dev, the wording is unchanged", () => {
-    const id = backlogIds().id(9);
-    expect(brakeNotice(id, placed)).toBe(`dev brake ${id} ${keyMark(placed.key)}: ${UNIT}: one`);
-    expect(noticeKey(brakeNotice(id, placed))).toBe(placed.key);
     const [found] = devFindings([placed], { branch: "b", topic: "t" });
     expect(found.title).toBe(`CI: ${UNIT}: one fails on dev`);
     expect(found.note).toBe("Fails on dev too (a brake); found by b.");
-  });
-
-  it("escapes a trunk name the pattern would read as a pattern", () => {
-    const id = backlogIds().id(9);
-    expect(noticeKey(brakeNotice(id, placed, "release.1"), "release.1")).toBe(placed.key);
-    expect(noticeKey(`releaseX1 brake ${id} ${keyMark(placed.key)}: x`, "release.1")).toBeNull();
   });
 });
 
@@ -1743,191 +1770,11 @@ describe("ci status", () => {
 // RISA-1113: a brake notice goes once its item's fix is on the trunk and a trunk run passes it.
 describe("a trunk brake notice cleared by its fix", () => {
   const T1 = { ...test1, key: findingKey(test1), brake: true };
-  const T2 = { ...test2, key: findingKey(test2), brake: true };
-  const job = { job: "static", key: findingKey({ job: "static" }), brake: true };
   const notice = (/** @type {number} */ n, /** @type {any} */ f, trunk = "main") => ({
     id: `n${n}`,
     text: brakeNotice(backlogIds().id(n), f, trunk),
   });
   const green = (/** @type {any} */ o = {}) => verdict({ kind: "green", commit: DEV, tier: "unit", ...o });
-  const yes = () => true;
-  const clears = (/** @type {any} */ f, /** @type {any} */ o = {}) =>
-    clearsBrakeNotice(notice(1, f), { commit: "c1", verdict: green(), onTip: yes, trunk: "main", ...o });
-
-  describe("the rule", () => {
-    it("clears a notice whose item's commit is on the tip the verdict ran and whose test passed", () => {
-      /** @type {string[][]} */ const asked = [];
-      const onTip = (/** @type {string} */ c, /** @type {string} */ tip) => (asked.push([c, tip]), true);
-      expect(clears(T1, { onTip })).toBe(true);
-      expect(asked).toEqual([["c1", DEV]]);
-    });
-
-    it("keeps one whose commit isn't on the tip, or whose item has no commit", () => {
-      expect(clears(T1, { onTip: () => false })).toBe(false);
-      let asked = false;
-      const onTip = () => (asked = true);
-      expect(clears(T1, { commit: "", onTip })).toBe(false);
-      expect(clears(T1, { commit: undefined, onTip })).toBe(false);
-      expect(asked).toBe(false);
-    });
-
-    it("a narrowed run clears only its own files, against its target", () => {
-      const narrowed = (/** @type {string[]} */ files) =>
-        green({ commit: NARROWED, target: DEV, narrowed: true, narrowedFiles: files });
-      expect(clears(T1, { verdict: narrowed([INT]) })).toBe(false);
-      const tips = /** @type {string[]} */ ([]);
-      expect(clears(T1, { verdict: narrowed([UNIT]), onTip: (_c, t) => !!tips.push(t) })).toBe(true);
-      expect(tips).toEqual([DEV]);
-    });
-
-    it("keeps one the verdict didn't pass, or can't prove", () => {
-      expect(clears(T1, { verdict: green({ kind: "file", tests: [{ ...test1, name: "other" }] }) })).toBe(
-        false,
-      );
-      expect(clears(T1, { verdict: green({ flaky: [test1] }) })).toBe(false);
-      expect(clears(T1, { verdict: green({ kind: "infra" }) })).toBe(false);
-      expect(clears(T1, { verdict: green({ infra: ["unit-1"] }) })).toBe(false);
-      expect(clears(T1, { verdict: green({ tier: "static" }) })).toBe(false);
-      expect(clears(T1, { verdict: green({ kind: "file", tests: [test2] }) })).toBe(true);
-    });
-
-    it("RISA-1156: a quarantined test's notice clears only on its own passing result", () => {
-      const listed = { quarantineList: [{ file: UNIT, name: "one" }] };
-      // The project CI's own verdict: the test listed, skipped, with no result.
-      const skipped = fixture("dev-quarantined-skipped");
-      expect(clears(T1, { verdict: skipped })).toBe(false);
-      expect(clears(T1, { verdict: green(listed) })).toBe(false);
-      expect(clears(T1, { verdict: fixture("dev-quarantined-failed") })).toBe(false);
-      expect(
-        clears(T1, { verdict: green({ ...listed, quarantined: [{ ...test1, status: "passed" }] }) }),
-      ).toBe(true);
-      expect(clears(T1, { verdict: fixture("dev-quarantined-passed") })).toBe(true);
-      // An unlisted test beside the listed one clears as before.
-      const test3 = { ...test1, name: "three" };
-      expect(clears({ ...test3, key: findingKey(test3), brake: true }, { verdict: skipped })).toBe(true);
-    });
-
-    it("a job's notice clears on a whole run that ran the job, never a narrowed one", () => {
-      expect(clears(job)).toBe(true);
-      expect(clears(job, { verdict: green({ brakeJobs: ["static"], kind: "brake" }) })).toBe(false);
-      expect(clears(job, { verdict: green({ narrowed: true, narrowedFiles: [UNIT] }) })).toBe(false);
-    });
-
-    it("a notice worded with dev clears as well; another notice never does", () => {
-      expect(
-        clearsBrakeNotice(notice(1, T1, "dev"), {
-          commit: "c1",
-          verdict: green(),
-          onTip: yes,
-          trunk: "main",
-        }),
-      ).toBe(true);
-      const other = { text: `staging brake ${backlogIds().id(1)} ${keyMark(T1.key)}: ${UNIT}: one` };
-      expect(clearsBrakeNotice(other, { commit: "c1", verdict: green(), onTip: yes, trunk: "main" })).toBe(
-        false,
-      );
-    });
-  });
-
-  describe("the sweep, on a throwaway repo", () => {
-    /** A repo with base → fix → tip on main, and a side commit off base. */
-    const repo = () => {
-      const dir = tempDir("risa-sweep-");
-      const git = (/** @type {string[]} */ ...args) =>
-        execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" }).trim();
-      git("init", "--quiet", "--initial-branch=main");
-      git("config", "user.email", "test@example.test");
-      git("config", "user.name", "Test");
-      const commit = (/** @type {string} */ m) => (
-        git("commit", "--quiet", "--allow-empty", "-m", m),
-        git("rev-parse", "HEAD")
-      );
-      const base = commit("base");
-      const fix = commit("fix");
-      const tip = commit("tip");
-      git("checkout", "--quiet", "-b", "side", base);
-      const side = commit("side");
-      return { dir, fix, tip, side };
-    };
-    // Built once: a sweep only reads it.
-    /** @type {ReturnType<typeof repo>} */ let r;
-    beforeAll(() => void (r = repo()));
-    afterAll(() => removeTemp(r.dir));
-    /** @param {{ dir: string }} r @param {any} o */
-    function sweepWorld(
-      r,
-      { notices = /** @type {any[]} */ ([]), items = /** @type {any} */ ([]), list = null } = {},
-    ) {
-      /** @type {string[]} */ const lines = [];
-      const board = [...notices];
-      const io = /** @type {any} */ ({
-        git: (/** @type {string[]} */ args) => {
-          try {
-            return {
-              ok: true,
-              out: execFileSync("git", ["-C", r.dir, ...args], { encoding: "utf8", stdio: "pipe" }).trim(),
-            };
-          } catch {
-            return { ok: false, out: "" };
-          }
-        },
-        log: (/** @type {string} */ l) => lines.push(l),
-        backlogItems: () => items,
-        board: () => ({
-          list: list ?? (() => board),
-          post: () => {},
-          withdraw: (/** @type {string} */ id) =>
-            void board.splice(
-              board.findIndex((n) => n.id === id),
-              1,
-            ),
-        }),
-      });
-      return { io, lines, board };
-    }
-
-    it("withdraws a notice whose fix is on the tip, and keeps the rest", () => {
-      const test3 = { ...test1, name: "three" };
-      const T3 = { ...test3, key: findingKey(test3), brake: true };
-      const other = { id: "x", text: "someone else's notice" };
-      const notices = [notice(1, T1), notice(2, T2), notice(3, T3), { ...notice(4, job, "dev") }, other];
-      const items = [
-        { id: backlogIds().id(1), commit: r.fix },
-        { id: backlogIds().id(2), commit: r.side },
-        { id: backlogIds().id(3), commit: "" },
-        { id: backlogIds().id(4), commit: r.fix },
-      ];
-      const w = sweepWorld(r, { notices, items });
-      const gone = clearFixedNotices(w.io, green({ commit: r.tip }), "main");
-      expect(gone).toEqual(["n1", "n4"]);
-      expect(w.board.map((n) => n.id)).toEqual(["n2", "n3", "x"]);
-      expect(w.lines.filter((l) => l.startsWith("withdrew "))).toHaveLength(2);
-
-      const narrowed = sweepWorld(r, { notices, items });
-      const other3 = green({ commit: NARROWED, target: r.tip, narrowed: true, narrowedFiles: [INT] });
-      expect(clearFixedNotices(narrowed.io, other3, "main")).toEqual([]);
-      expect(narrowed.board).toHaveLength(notices.length);
-    });
-
-    it("a failing board or backlog read withdraws nothing and warns", () => {
-      const items = [{ id: backlogIds().id(1), commit: r.fix }];
-      const broken = sweepWorld(r, {
-        items,
-        list: () => {
-          throw new Error("board unreadable");
-        },
-      });
-      expect(clearFixedNotices(broken.io, green({ commit: r.tip }), "main")).toEqual([]);
-      expect(broken.lines).toEqual(["warning: the notice board: board unreadable"]);
-
-      const noBacklog = sweepWorld(r, { notices: [notice(1, T1)], items: null });
-      expect(clearFixedNotices(noBacklog.io, green({ commit: r.tip }), "main")).toEqual([]);
-      expect(noBacklog.board).toHaveLength(1);
-      expect(noBacklog.lines).toEqual([
-        "warning: could not read the backlog, so no main brake notice is cleared",
-      ]);
-    });
-  });
 
   describe("its callers", () => {
     it("ci blame clears a notice its trunk run passed, though no branch failure has its key", async () => {

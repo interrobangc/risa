@@ -9,6 +9,7 @@
 // Exit 0 once it has answered, whatever the answer.
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
+import { tellBrakes } from "../../ci/brake-notice.mjs";
 import { type Failure, type Placed, messageLine } from "../../ci/blame.mjs";
 import { blame } from "../../ci/ci-blame.mjs";
 import { branchBrake, verdictMeets } from "../../ci/gate.mjs";
@@ -117,7 +118,7 @@ async function judge(
 
   const lines: string[] = [];
   const code = await blame(
-    { branch, sha: tip, json: true, waitMin },
+    { branch, sha: tip, json: true, waitMin, onCompared: tellBrakes },
     { ...io, log: (line: string) => lines.push(line) },
   );
   for (const line of lines) io.log(line);
