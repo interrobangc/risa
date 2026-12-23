@@ -6,6 +6,8 @@
 // blockers' machine-wide readers quiet, since this machine's own landings and watchdog
 // runs would refuse it; one run goes through bin/risa as a child.
 import { SESSION_STATE } from "../sessions/facts-paths.ts";
+import { renameTranscripts } from "../landing/run-log.ts";
+import { runLogIn } from "../shared/run-log-path.ts";
 import {
   chmodSync,
   existsSync,
@@ -32,6 +34,9 @@ import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs
 import { lockHolder } from "../dispatch/lock-holder.ts";
 import { FLEET_DOC_MARKER, main } from "./workspace.ts";
 import { autostartState, journalPath, migratePlan } from "./workspace-steps.ts";
+
+/** The run log's rename, as landing's front hands it in. */
+const renameInRunLog = (loops, moved) => renameTranscripts(runLogIn({}, loops), moved);
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const OWN_LOOPS = join(ROOT, "loops");
@@ -150,6 +155,7 @@ esac
       err: (s) => lines.push(s),
       readers: { ...quiet, ...over },
       sessionState: SESSION_STATE,
+      renameInRunLog,
     });
   };
   const to = { acme: join(root, "acme"), console: join(root, "acme-console") };

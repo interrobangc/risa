@@ -4,7 +4,7 @@
 import { spawnSync } from "node:child_process";
 import { signalReport as signalWith } from "../attention/door.ts";
 import type { FilePorts } from "../attention/door.ts";
-import { appendEvent, readRunLog } from "../landing/run-log.ts";
+import { appendEvent, readRunLog } from "../landing/door.ts";
 import { sendNotices } from "./backlog-notices.ts";
 import { send } from "./message-send.ts";
 

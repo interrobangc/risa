@@ -462,7 +462,7 @@ fi
 steps=(--main "$main" --dir "$dir" --name "$name")
 case $record in prd-* | plan-*) steps+=(--stop-for "$record") ;; esac
 if [[ $branch == "$slice_prefix"* ]]; then
-  steps+=(--stop-from "${real_dir:-$dir}" --slice-end "$branch" --merged "$slice_merged" --run-log "${RISA_RUN_LOG:-$loops/.run-log.jsonl}")
+  steps+=(--stop-from "${real_dir:-$dir}" --slice-end "$branch" --merged "$slice_merged")
   steps+=(--slice-record "slice-$name" --sessions "$loops/.sessions")
 fi
 [[ -z $parked || -n $mark_done ]] || steps+=(--claim "$topic")

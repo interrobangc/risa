@@ -28,7 +28,7 @@ const NEVER = [
   /\bbacklog\/[\w.-]+/g,
 ];
 /** What a module may still name, by name: a browser run's result, until landing's round (PAGE.md, _Not here yet_). */
-const STILL = /** @type {Record<string, string[]>} */ ({ "lease-results.ts": ["RISA_RUN_LOG", "run-log"] });
+const STILL = /** @type {Record<string, string[]>} */ ({ "lease-results.ts": ["run-log"] });
 
 /** What blame and filing may not name: a notice or the board it stands on. "Brake" is a verdict's kind. */
 const NOTICE = /notice|\bboard/gi;
@@ -235,7 +235,7 @@ const i = (await import("./i.mjs")).i;`),
       ).toEqual([]);
     }
     // The walk does read them: the client's door is one import away from ci.mjs's ports.
-    expect(importsOf("ci/ci.mjs")).toContain("loops/landing/ci-ports.ts");
+    expect(importsOf("ci/ci.mjs")).toContain("loops/landing/door.ts");
   });
 
   it("has a client that knows no word of the backlog", () => {

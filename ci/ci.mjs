@@ -106,7 +106,7 @@ import {
   verdictLines,
 } from "./ci-runs.mjs";
 import { ciStatus } from "./ci-status.mjs";
-import { ciPorts } from "../loops/landing/ci-ports.ts";
+import { ciPorts } from "../loops/landing/door.ts";
 import { runCandidate } from "./candidate.mjs";
 import { runPromote } from "./promote.mjs";
 import { runOverride, runRelease, runReleaseTest } from "./release-gate.mjs";

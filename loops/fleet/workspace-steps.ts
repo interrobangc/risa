@@ -547,6 +547,8 @@ function doWorktrees(
 }
 
 /** What sessions keeps in a checkout, handed in: its folders under `.loops`, and which files are heartbeats. */
+/** Landing's: the transcripts the run log in LOOPS names, renamed by MOVED; how many files changed. */
+export type RenameInRunLog = (loops: string, moved: (log: string) => string) => number;
 export type SessionState = { folders: string[]; isHeartbeat: (file: string, loops: string) => boolean };
 
 /** The JSON files of the state FOLDERS and the jobs' under the checkout at DIR: two folders deep, no link followed. */
@@ -592,7 +594,11 @@ function rewrite(value: unknown, subs: [RegExp, string][]) {
 }
 
 /** state: from becomes to in the checkout's own state records. */
-function doState({ from, to }: { from: string; to: string }, sessionState: SessionState) {
+function doState(
+  { from, to }: { from: string; to: string },
+  sessionState: SessionState,
+  renameInRunLog: RenameInRunLog,
+) {
   if (!existsSync(to)) throw new Error(`${to} is not there: its move has not run`);
   const subs: [RegExp, string][] = [[pathPattern(from), to]];
   const realFrom = realish(from);
@@ -623,44 +629,8 @@ function doState({ from, to }: { from: string; to: string }, sessionState: Sessi
     renameSync(tmp, file);
     changed++;
   }
-  changed += renameRunLogTranscripts(join(to, ".loops", ".run-log.jsonl"), moved);
+  changed += renameInRunLog(join(to, ".loops"), moved);
   return changed ? "did" : "done";
-}
-
-/** In the run log FILE, each `session-claude` event's transcript renamed by MOVED; 1 when it changed. */
-function renameRunLogTranscripts(file: string, moved: (log: string) => string) {
-  let text;
-  try {
-    text = readFileSync(file, "utf8");
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-      console.error(`workspace-steps: can't read ${file}: ${e instanceof Error ? e.message : e}`);
-    return 0;
-  }
-  let any = false;
-  const lines = text.split("\n").map((line: string) => {
-    if (!line.includes('"session-claude"')) return line;
-    let event;
-    try {
-      event = JSON.parse(line);
-    } catch {
-      // fallback: a torn line stays as it is
-      return line;
-    }
-    if (event?.kind !== "session-claude" || typeof event.transcript !== "string") return line;
-    const was = event.transcript;
-    renameTranscript(event, moved);
-    if (event.transcript === was) return line;
-    any = true;
-    return JSON.stringify(event);
-  });
-  if (!any) return 0;
-  const mode = statSync(file).mode & 0o7777;
-  const tmp = `${file}.tmp-${process.pid}`;
-  writeFileSync(tmp, lines.join("\n"), { mode });
-  chmodSync(tmp, mode);
-  renameSync(tmp, file);
-  return 1;
 }
 
 /** A heartbeat RECORD's transcript, where MOVED says it is now (in place). */
@@ -746,6 +716,7 @@ export function runSteps(
     autostart = () => null,
     writeDoc = null,
     sessionState,
+    renameInRunLog,
   }: {
     env?: Env;
     stopAfter?: string;
@@ -753,6 +724,7 @@ export function runSteps(
     autostart?: () => unknown;
     writeDoc?: ((root: string) => "written" | "kept") | null;
     sessionState: SessionState;
+    renameInRunLog: RenameInRunLog;
   },
 ): StepResult[] {
   const moving = plan.repos.filter((r) => r.state === "move");
@@ -778,7 +750,7 @@ export function runSteps(
         result = writeDoc && !kept ? "did" : "done";
       } else if (step.kind === "move") result = doMove(step);
       else if (step.kind === "worktrees") result = doWorktrees(step, journal, env);
-      else if (step.kind === "state") result = doState(step, sessionState);
+      else if (step.kind === "state") result = doState(step, sessionState, renameInRunLog);
       else if (step.kind === "config") result = doConfig(step);
       else if (step.kind === "claude") result = doFollow(step);
       else throw new Error(`unknown step kind`);

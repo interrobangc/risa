@@ -9,8 +9,8 @@
 //
 // Both are pure; the tick in loops/dispatch.mjs reads the releases and acts.
 import { backlogIds } from "../config/config.ts";
-import { releaseCarrying } from "../landing/releases.ts";
-import type { Release } from "../landing/releases.ts";
+import { releaseCarrying } from "../landing/door.ts";
+import type { Release } from "../landing/door.ts";
 
 /**
  * The release that lifts PAUSED, or null (no pause, no `until`, or no release carries it).

@@ -32,6 +32,7 @@ import { UPSTREAM_TOPIC } from "./ask-record.ts";
 import { createAsk } from "./asks.ts";
 import { asksDirOf } from "./asks-store.ts";
 import { age } from "../shared/age.ts";
+import { runLogIn } from "../shared/run-log-path.ts";
 import {
   CONFIG_NAME,
   ConfigError,
@@ -306,7 +307,7 @@ export function runReport(
   const session = reporter(args.session, { top, main, env: runEnv });
   const machine = machineName(runEnv);
   const hash = reportHash({ kind: args.kind, what: args.what, target: target.project, version });
-  const log = env.RISA_RUN_LOG || join(main, ".loops", ".run-log.jsonl");
+  const log = runLogIn(env, join(main, ".loops"));
   const dup = isDuplicate(ports.log.read(log), { hash, machine, now });
   if (dup)
     return [

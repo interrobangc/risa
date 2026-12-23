@@ -267,7 +267,7 @@ case $state in
     # The user hears once per outage (landing/codex-credits.ts): out of credits sets
     # the machine's mark, a real review clears it. Never fails the review.
     node "$(dirname "$0")/codex-credits.ts" --mark "$loops/.codex-credits.json" \
-      --asks "${RISA_ASKS_DIR:-$loops/.asks}" --log "${RISA_RUN_LOG:-$loops/.run-log.jsonl}" \
+      --asks "${RISA_ASKS_DIR:-$loops/.asks}" --loops "$loops" \
       --cmd "$prd_cmd" --branch "$branch" --pr "$number" <<< "$v" || true
     ;;
 esac

@@ -1,7 +1,7 @@
 // The landing journal's store (loops/landing/journal-store.ts): the hub backend through the real
 // hub call (a child process) on a migrated hub (freshHub), and the folder backend on a temp
 // folder. Projects, branches and machines are fictional.
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
@@ -30,6 +30,37 @@ const onDb = async (url, run) => {
     await db.end();
   }
 };
+
+describe("a journal an older release wrote", () => {
+  // v0.43.1's own writer, on fictional values.
+  const OLD = `{
+  "started": "2026-03-01T10:00:00.000Z",
+  "branch": "prd/garden",
+  "path": "pr",
+  "tip": "0a1b2c3",
+  "msg": "feat(garden): beds",
+  "pid": "4242",
+  "pr": "7",
+  "step": "merge",
+  "at": "2026-03-01T10:05:00.000Z",
+  "report": "to-test.md"
+}
+`;
+
+  it("is read, stepped on and listed, its other fields kept", () => {
+    const dir = testTempDir("journal-old-");
+    const file = join(dir, "prd-garden.json");
+    writeFileSync(file, OLD);
+    const j = journalOf({ env: { RISA_LANDING_DIR: dir }, hub: false });
+    expect(j.get("prd/garden")).toEqual(JSON.parse(OLD));
+    expect(Array.from(landingPids(j.list()))).toEqual([4242]);
+    j.step("prd/garden", "mark");
+    const now = JSON.parse(readFileSync(file, "utf8"));
+    expect(now).toEqual({ ...JSON.parse(OLD), step: "mark", at: now.at });
+    expect(Object.keys(now)).toEqual(Object.keys(JSON.parse(OLD)));
+    expect(now.at).toMatch(/^\d{4}-\d\d-\d\dT[\d:.]+Z$/);
+  });
+});
 
 describe("the journal on the hub", () => {
   let root = "";

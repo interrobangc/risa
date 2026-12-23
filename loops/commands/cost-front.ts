@@ -238,7 +238,7 @@ async function itemsFacts(mainDir: string, range: { since?: string; until?: stri
     await Promise.all([
       import("../../backlog/door.ts"),
       import("../cost/cost-churn.ts"),
-      import("../landing/run-log.ts"),
+      import("../landing/door.ts"),
       import("../roles/door.ts"),
     ]);
   const { config } = loadConfig();
@@ -331,7 +331,7 @@ async function printReport(
 
 /** The standing sweep: quiet unless it put rows, a fresh run held the lock, or the hub failed it. */
 async function standing(mainDir: string, backfill = false) {
-  const { appendEvent, runLogPath } = await import("../landing/run-log.ts");
+  const { appendEvent, runLogPath } = await import("../landing/door.ts");
   const log = runLogPath(process.env, mainDir);
   if (backfill) {
     const got = backfillNamed(mainDir, {

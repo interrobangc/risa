@@ -64,7 +64,7 @@ import {
   workOffWhy,
   MAX_QUICK_DEATHS,
 } from "./keep-alive.ts";
-import { listReleases } from "../landing/releases.ts";
+import { listReleases } from "../landing/door.ts";
 import { answerStep, tagHere, tagStep } from "../landing/tag-proposal.ts";
 import { moveStep } from "../landing/machine-move.ts";
 import { topicFolder } from "../commands/topic-folder.ts";
@@ -153,7 +153,7 @@ import {
 import type { DispatchState, pathsOf } from "./state.ts";
 import type { FleetDigest } from "./run.ts";
 import type { Watcher } from "./watcher.ts";
-import type { Release } from "../landing/releases.ts";
+import type { Release } from "../landing/door.ts";
 import type { Ranks } from "../../backlog/door.ts";
 import type { Pick as DispatchPick } from "./dispatch-pick.ts";
 import type { RotationGates } from "./dispatch-context.ts";

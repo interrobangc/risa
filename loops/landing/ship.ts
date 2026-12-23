@@ -114,6 +114,7 @@ import { QueueDown, QueueRefused, queueLive } from "./land-line.ts";
 import { holdLine, hubTooOld, pidAlive } from "./line-hold.ts";
 import { compareVersions } from "../shared/versions.ts";
 import { itemsBetween, notices, putRelease } from "./releases.ts";
+import { shipsDirOf } from "./ship-place.ts";
 import { settle } from "./ship-settle.ts";
 import { DEFAULT_CI_WAIT_MIN, ciPending, waitForCi } from "./ship-ci-wait.ts";
 import { STARTERS, backlogSession, starterProblem } from "./ship-starter.ts";
@@ -185,8 +186,7 @@ const mainCheckout = (env = process.env) => {
 
 /** The ships folder: RISA_SHIPS_DIR, else the main checkout's .loops/.ships. */
 export function shipsDir(env = process.env) {
-  if (env.RISA_SHIPS_DIR) return env.RISA_SHIPS_DIR;
-  return join(mainCheckout(env), ".loops", ".ships");
+  return env.RISA_SHIPS_DIR || shipsDirOf(mainCheckout(env), env);
 }
 
 const recordPath = (dir: string, version: string) => join(dir, `${version}.json`);

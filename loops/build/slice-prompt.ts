@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isFixTopic } from "../asks/door.ts";
 import { backlogIds, planningStore } from "../config/config.ts";
-import { projectNamed, sideNames } from "../landing/cross.ts";
+import { projectNamed, sideNames } from "../landing/door.ts";
 import { describe, prompt } from "../roles/door.ts";
 import type { Prompt, PromptFacts } from "../roles/door.ts";
 import { commonFacts, gathering, PromptRefusal, runScript, whyOf } from "../sessions/door.ts";

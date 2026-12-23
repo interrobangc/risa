@@ -106,6 +106,7 @@ import { compareVersions, versionParts } from "../shared/versions.ts";
 import { pinName } from "../fleet/door.ts";
 import { deliverLocal, ownMailbox } from "../messaging/door.ts";
 import { itemsBetween } from "./releases.ts";
+import { shipsDirOf } from "./ship-place.ts";
 import { signalReport } from "../commands/report-facts.ts";
 
 /** A git runner: the args, its stdout. */
@@ -365,9 +366,8 @@ export function tagStep(
   const prior = g.state.tagProposal ?? null;
   if (prior?.ask || prior?.ship) return; // one open proposal or ship at a time: its answer or tag clears it
   try {
-    // A ship the dispatcher didn't route holds the lock: RISA_SHIPS_DIR, else the main checkout's
-    // .loops/.ships (ship.ts's shipsDir rule, not imported: ship.ts imports this module).
-    const ships = env.RISA_SHIPS_DIR || join(env.RISA_MAIN || p.main, ".loops", ".ships");
+    // A ship the dispatcher didn't route holds the lock.
+    const ships = shipsDirOf(env.RISA_MAIN || p.main, env);
     const held = shipHeld(ships);
     if (held) {
       out(`tag proposal waits: ship v${held.version.replace(/^v/, "")} is running`);
@@ -730,7 +730,7 @@ export function answerStep(
       // A ship already under way for this yes (the backlog session's or the coordinator's task,
       // or a run holding the lock) gets no second task: the kept ship clears on the tag and
       // re-routes after REFILE_MS if that ship dies untagged (RISA-2089).
-      const ships = env.RISA_SHIPS_DIR || join(env.RISA_MAIN || p.main, ".loops", ".ships");
+      const ships = shipsDirOf(env.RISA_MAIN || p.main, env);
       const held = shipHeld(ships);
       if (inHand(version) || (held && held.version.replace(/^v/, "") === version.replace(/^v/, ""))) {
         keep({

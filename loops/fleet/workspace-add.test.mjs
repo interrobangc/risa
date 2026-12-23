@@ -1,6 +1,8 @@
 // `risa workspace add` and the fleet folder's CLAUDE.md (fleet-workspace slice 5): a temp
 // home, and fictional local git repos as the URLs, with and without Claude hooks.
 import { SESSION_STATE } from "../sessions/facts-paths.ts";
+import { renameTranscripts } from "../landing/run-log.ts";
+import { runLogIn } from "../shared/run-log-path.ts";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,6 +10,9 @@ import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { FLEET_DOC_MARKER, main } from "./workspace.ts";
+
+/** The run log's rename, as landing's front hands it in. */
+const renameInRunLog = (loops, moved) => renameTranscripts(runLogIn({}, loops), moved);
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -68,6 +73,7 @@ function home(/** @type {object | undefined} */ machine) {
       ask: o.ask === undefined ? null : o.ask,
       readers: { busy: () => null, dispatcher: () => null },
       sessionState: SESSION_STATE,
+      renameInRunLog,
     });
   const machineJson = () => JSON.parse(readFileSync(machineFile, "utf8"));
   const doc = () => readFileSync(join(root, "CLAUDE.md"), "utf8");

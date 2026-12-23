@@ -6,7 +6,15 @@ import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "no
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { appendEvent, makeEvent, noRotation, parseFields, rotateOutcomes, topicOfBranch } from "./run-log.ts";
+import {
+  appendEvent,
+  makeEvent,
+  noRotation,
+  parseFields,
+  readRunLog,
+  rotateOutcomes,
+  topicOfBranch,
+} from "./run-log.ts";
 import "../test-support/config-fixture.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
@@ -77,6 +85,65 @@ describe("appendEvent", () => {
   it("names rotate's outcomes, failed and refused being no rotation (RISA-1168)", () => {
     expect(rotateOutcomes).toEqual(["opened", "failed", "closed", "replan", "refused"]);
     expect(rotateOutcomes.filter((o) => noRotation.has(o))).toEqual(["failed", "refused"]);
+  });
+});
+
+describe("a log an older release wrote", () => {
+  // v0.43.1's own writer, on fictional values: a line of each kind the header names.
+  const OLD = [
+    '{"time":"2026-03-01T10:00:00.000Z","kind":"slice-start","topic":"garden","name":"garden-2","branch":"slice/garden/2","slice":2,"base":"0a1b2c3"}',
+    '{"time":"2026-03-01T10:00:00.000Z","kind":"slice-end","topic":"garden","name":"garden-2","branch":"slice/garden/2","merged":true}',
+    '{"time":"2026-03-01T10:00:00.000Z","kind":"land-start","topic":"garden","branch":"prd/garden","path":"pr"}',
+    '{"time":"2026-03-01T10:00:00.000Z","kind":"land-end","topic":"garden","branch":"prd/garden","path":"pr","exit":1,"landed":false,"seconds":312,"reruns":0,"step":"push","cause":"ci","why":"land: CI is red on 0a1b2c3"}',
+    '{"time":"2026-03-01T10:00:00.000Z","kind":"land-end","topic":"garden","branch":"prd/garden","path":"pr","exit":0,"landed":true,"seconds":640,"reruns":1,"step":"end"}',
+    '{"time":"2026-03-01T10:00:00.000Z","kind":"land-check","topic":"garden","branch":"prd/garden","tip":"0a1b2c3","attempt":2,"check":"ci","result":"passed","start":"2026-03-01T09:59:00.000Z","seconds":41}',
+    '{"time":"2026-03-01T10:00:00.000Z","kind":"land-static","topic":"garden","branch":"prd/garden","tip":"0a1b2c3","base":"9f8e7d6","cmd":"pnpm static"}',
+    '{"time":"2026-03-01T10:00:00.000Z","kind":"land-fixed","topic":"garden","branch":"prd/garden","ids":["s12.2"]}',
+    '{"time":"2026-03-01T10:00:00.000Z","kind":"rescue","topic":"","command":"land-resume","evidence":"land --resume prd/garden"}',
+    '{"time":"2026-03-01T10:00:00.000Z","kind":"browser","topic":"","check":"garden-list","result":"pass","seconds":12,"retried":false,"worktree":"garden-2","mode":"suite"}',
+    '{"time":"2026-03-01T10:00:00.000Z","kind":"codex","topic":"garden","branch":"prd/garden","pr":7,"head":"0a1b2c3","state":"clean","findings":0,"carried":false}',
+    '{"time":"2026-03-01T10:00:00.000Z","kind":"rotate","topic":"garden","name":"prd-garden","outcome":"opened","midWave":true}',
+    '{"time":"2026-03-01T10:00:00.000Z","kind":"ci-verdict","topic":"garden","branch":"prd/garden","sha":"0a1b2c3","tier":"unit","verdict":"green","reran":false}',
+  ];
+
+  it("is read whole, a torn line skipped, and today's writer gives each event the same keys and values", () => {
+    const log = join(root, "old.jsonl");
+    writeFileSync(log, `${OLD.join("\n")}\n{"time":"2026-03-0\n`);
+    const events = readRunLog(log);
+    expect(events.map((e) => e.kind)).toEqual([
+      ...["slice-start", "slice-end", "land-start", "land-end", "land-end", "land-check", "land-static"],
+      ...["land-fixed", "rescue", "browser", "codex", "rotate", "ci-verdict"],
+    ]);
+    const again = join(root, "again.jsonl");
+    for (const { time, kind, topic, ...fields } of events)
+      appendEvent(again, kind, fields.branch ? fields : { topic, ...fields }, { now: new Date(time) });
+    expect(readFileSync(again, "utf8").trim().split("\n")).toEqual(OLD);
+  });
+});
+
+describe("the command", () => {
+  const append = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ env = {}) =>
+    execFileSync(
+      process.execPath,
+      [
+        join(import.meta.dirname, "run-log.ts"),
+        "append",
+        ...args,
+        "land-start",
+        "branch=prd/garden",
+        "path=pr",
+      ],
+      { env: { ...process.env, RISA_RUN_LOG: "", ...env } },
+    );
+  const untimed = (/** @type {string} */ file) => lines(file).map(({ time: _, ...e }) => e);
+
+  it("writes the same line with the folder as with the file, which --log names over RISA_RUN_LOG", () => {
+    const [byFile, other] = [join(root, "by-file.jsonl"), join(root, "other.jsonl")];
+    append(["--log", byFile], { RISA_RUN_LOG: other });
+    append(["--loops", root], { RISA_SESSIONS_DIR: join(root, "inbox", ".sessions") });
+    append(["--loops", root], { RISA_RUN_LOG: other });
+    const event = { kind: "land-start", topic: "garden", branch: "prd/garden", path: "pr" };
+    for (const file of [byFile, join(root, ".run-log.jsonl"), other]) expect(untimed(file)).toEqual([event]);
   });
 });
 

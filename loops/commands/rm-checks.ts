@@ -33,9 +33,9 @@ import { isMain } from "../shared/is-main.mjs";
 import { toolCmd } from "../config/config.ts";
 import { backlogConfig } from "./backlog-config.ts";
 
-type Landed = typeof import("../landing/landed.ts");
+type Landed = typeof import("../landing/door.ts");
 type Tail = ReturnType<Landed["tailOf"]>;
-type Row = import("../landing/landed.ts").RegistryRow;
+type Row = import("../landing/door.ts").RegistryRow;
 type CloseOut = ReturnType<typeof import("../../backlog/door.ts").closeOut>;
 
 /** The flags as given: each `--key value`. */
@@ -110,7 +110,7 @@ async function planName(topic: string): Promise<string> {
 
 /** The topic's sides to remove with it, one fact line each (the header's 1). */
 async function sidesOf(a: Asked, topic: string, plan: string): Promise<string[]> {
-  const { projectNamed, readMarker, sideNames, sideRepos } = await import("../landing/cross.ts");
+  const { projectNamed, readMarker, sideNames, sideRepos } = await import("../landing/door.ts");
   const { loadConfig } = await import("../config/config.ts");
   const { name = "", project = "", force } = a;
   let repos: string[] = [];
@@ -197,7 +197,7 @@ async function registryStep(
   const { main = "", dir = "", name = "", branch = "", trunk = "" } = a;
   const { force, replan, gone } = a;
   const own = a["own-session"];
-  const landed: Landed = await import("../landing/landed.ts");
+  const landed: Landed = await import("../landing/door.ts");
   const facts: Record<string, string> = {};
   const undoneLine = (why: string) => console.log(`Not marking ${topic} done: ${why}`);
   const inTrunk = merged(main, branch, trunk);
@@ -267,7 +267,7 @@ async function registryStep(
               `The close-out sweep of ${topic} failed: ${message(e).trim().split("\n").at(-1) ?? ""}`,
             );
           }
-          let items: import("../landing/landed.ts").Item[] | null = null;
+          let items: import("../landing/door.ts").Item[] | null = null;
           try {
             items = backlog.items(topic);
           } catch (e) {

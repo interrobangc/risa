@@ -1,14 +1,44 @@
 # Landing
 
-A stub (RISA-4782): what this area is and what it must never know, written before it receives code from jobs. Its own round writes its door and its modules. Code that arrives before then is a move, said to be one, and is read against this page.
+The page rewrite-review accepted on 2026-12-23 under the user's delegation (the user has not read it; RISA-5042). Every change here is read against it.
 
-**What it is:** landing takes finished work to a target (dev, staging, main, a release), asking queueing for its turn and testing and review for what that target's risk requires, and answers go or fail to whoever handed it the work. It owns every "may this merge" decision.
+**What it is:** landing takes finished work to a target (dev, staging, main, a release), asking queueing for its turn and testing and review for what that target's risk requires, and answers go or fail to whoever handed it the work. It owns every "may this merge" decision. It keeps the record of what landed, when and why not, cuts a release from the trunk, and says both as values to whoever asks.
+
+## Its door
+
+The only thing other code may use; `seal.json` lists its names.
+
+- **The run log:** append an event (`appendEvent`), read them (`readRunLog`), where it is (`runLogPath`), a branch's topic (`topicOfBranch`). One log: another area's event keeps its own kind and fields.
+- **The journal** of a landing's steps: `journalOf`, which throws `JournalDown` when the hub can't say; the live landings' processes (`landingPids`), its folder (`landingDirOf`), another project's (`foreignLanding`).
+- **Landed facts:** the topics that landed (`landedTopics`), those with code past it (`landedWithCode`), whether a branch holds code (`holdsCode`), its last landing (`lastLanding`), all of them (`landingsOf`), what it carries past the last (`tailOf`); the slices left (`planLeft`); a topic's items (`itemsOf`), those left (`itemsLeft`, `workItemsLeft`), by state (`blockedOf`, `inProgressOf`, `triagedOf`, `parkedPhrase`); the flags that mark it done (`doneFlags`).
+- **Releases:** the records (`listReleases`), the one that carries an item (`releaseCarrying`), whether one is safe (`isSafe`).
+- **Gates and CI:** the code review's go (`codeGo`); the ports testing's client is built with (`ciPorts`), the trunk's sweep (`trunkSweep`); the names of a topic's side in another project (`projectNamed`, `sideNames`, `sideRepos`, `readMarker`).
+- **For a check:** its answer file (`writeAnswer`, `notRun`), the paths CI's lists name (`ciListPaths`), a hotfix's branch and record (`hotfixOf`, `hotfixRecord`).
+- **Until they are placed** (`temporary` in `seal.json`): for Risa's own ship, `release/ship.ts`, the line (`queueLive`, `defaultCall`, `enter`, `place`, `commit`, `leave`, `QueueDown`, `QueueRefused`), its hold (`startHold`, `running`, `stopHold`, `turn`) and the changelog (`applyInMerge`, `splitChangelog`); for dispatch's two files here, `forgetLocalBranches` and `noRotation`.
+
+**Taken by path**, never through the door (`entering` in `seal.json`), because each of their takers must stay light: `land-note.ts` by the hub's operations, `run-log.ts` by the session hook, `land-migrations.ts` by the front door's arms, `land-denials.ts` and `refusal-cause.ts` by the metrics. The rest of `entering` ends with the part or the round it names.
+
+**Run by path** (`entries` in `seal.json`): the landing's scripts and the programs they start, and the gates in `ci/`, which projects' workflows call where they are. `install.ts`, `upgrade.ts`, `workspace.ts` and `machine-move.ts` are fleet's, `finish.ts` dispatch's.
 
 ## What it must never know
 
-- How a test runs or how a review is done: testing and review supply evidence and verdicts.
-- How turns are ordered: queueing knows.
-- How a wait is kept alive: it hands jobs a check command.
+- How a test runs or how a review is done: testing and review supply evidence and verdicts. _Today: `codex-review.ts` asks Codex and reads it._
+- How turns are ordered: queueing knows. How a wait is kept alive: it hands jobs a check command.
+- The dispatcher's state, lock, pick or constants. _Today: the release proposal and the ship's starter import them._
+- How a session is found, ended or recorded. _Today: `land.sh` asks a session's record who opened a hotfix._
+- How the backlog, a plan or a verdict is stored.
+- A provider's model or flags, or how a report is filed. _Today: `land-retry.ts`, the release proposal and `machine-move.ts` reach the commands' report._
+
+**Others must never:**
+
+- Build the path of the run log, the journal or a ship record, or write an event themselves. `loops/shared/run-log-path.ts` says where the log is, for those that may not import landing. _Mistakes: eleven places did._
+- Decide "may this merge", or read a landing's outcome from an exit or a log line. _Mistake: the lander does._
+- Read `.codex-credits.json`. _Mistake: the lander does._
+- Reach past the door.
+
+## How to abstract here
+
+Landing knows targets, gates and what happened, never how evidence is made or who is waiting. A gate takes evidence and answers go or a cause; a new requirement is a gate in the list, never a branch in the script. What happened is asked of the record through the door, never read from a file, an exit or a line.
 
 ## Receiving from jobs
 
@@ -25,3 +55,32 @@ What queueing must never know about a landing (`loops/queueing/PAGE.md`, RISA-47
 ## Receiving from backlog
 
 Landing reports: their home in the private store, `landing-home.ts` (`backlog/PAGE.md`, RISA-4799), moved as it was.
+
+## Not here yet
+
+Each stays where it is, takes only the door, and waits:
+
+- `finish.ts` and `land-idle.ts`, steps of the tick: dispatch's round.
+- The reviewer half of `codex-review.ts`, `codex-credits.ts`, `codex-types.ts` and `coderabbit-*.ts`: review's next topic.
+- `release/ship.ts`, Risa's own ship hooks: the user's to place.
+- `install.ts`, `upgrade.ts`, `workspace.ts` and `machine-move.ts`: fleet's, at their paths.
+- Other areas' events in the run log.
+
+## Imports
+
+The base (config, shared, and of the store the modules the seal names), the doors of the areas `seal.json` lists, the gates in `ci/`, and three readers of plans and packages at `loops/`'s top. Its `leaving` lists what still goes, each with its part or round. `pnpm contexts` fails on any other, and on one past this door.
+
+## Formats that must not change
+
+A landing in flight resumes under a newer release, and older ones read the same rows and log.
+
+- **Files:** `.loops/.run-log.jsonl`, its kinds and fields in `run-log.ts`'s header; `.landing/<branch>.json` and `.keep.json`; `.ships/<version>.json` and its lock; `.codex-credits.json`; the to-test reports.
+- **The hub:** `landing_queue`, `landing_journal`; the operations `landing.*` and `journal.*`; the kind `releases`, its key `<project>@<version>`.
+- **Git:** `release/v<x>`, `merge-back/v<x>`, tags `v<x>`, the trailer `Risa-Land-Prepare`, a merge's subject.
+- **GitHub:** a PR body's lines, `@codex review`, the context `release-gate`. `<ciContext>/<tier>` on a commit is testing's (`ci/ci-runs.mjs` writes it); landing only reads it.
+- **Exits:** `land.sh` 0, 1 refused, 2 usage or unreadable, 3 an ask or the journal, 5 red, 75 the hub or a lease; `review.sh` 0 clean, 1 findings, 2 waiting or stale, 3 failed, 4 out of credits or off, 5 no environment, 75.
+- **Names:** `land.sh` and `install.ts`, by which other programs know a landing or an install by its command line; the variables `RISA_RUN_LOG`, `RISA_LANDING_DIR`, `RISA_SHIPS_DIR`, `RISA_LAND_*`, `RISA_SHIP_*`.
+
+## What keeps this page true
+
+`seal.json` and `page.test.mjs` in this folder: the door's names, that it and what it loads on a call load with `require()` on a missing or broken config and never reach the store's `hub-ops.ts`, its imports, what runs by path, and who else builds one of its paths, each with a reason.
