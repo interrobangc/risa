@@ -500,8 +500,8 @@ beforeAll(() => {
     ],
   });
   // The standing cost sweep a backlog or inbox start leaves running: no case reads it.
-  mkdirSync(join(main, "loops", "cost"), { recursive: true });
-  writeFileSync(join(main, "loops", "cost", "cost.ts"), "export {};\n");
+  mkdirSync(join(main, "loops", "commands"), { recursive: true });
+  writeFileSync(join(main, "loops", "commands", "cost-front.ts"), "export {};\n");
   mkdirSync(join(main, "backlog"), { recursive: true });
   // The backlog command: an agent's hotfix with no --item files its urgent item (RISA-2156).
   copyBacklog(main);

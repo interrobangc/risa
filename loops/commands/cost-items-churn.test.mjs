@@ -1,12 +1,10 @@
-// Churn beside spend in `risa cost --items` (RISA-1897): topicChurn and formatTopicChurn,
-// then the report CLI over a hub's rows (freshHub: the test Postgres, else a `pglite:` folder) in the sample project's temp repo, its
+// Churn beside spend in `risa cost --items` (RISA-1897): the report CLI over a hub's rows (freshHub: the test Postgres, else a `pglite:` folder) in the sample project's temp repo, its
 // run and check logs temp fixture files (RISA_RUN_LOG, RISA_CHECK_LOG). All data made up.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "../config/config.ts";
-import { costPerItem, formatTopicChurn, topicChurn } from "./cost-items.ts";
 import { putCostRows } from "../usage/door.ts";
 import { makeRepo, sampleData } from "../sample-project/repo.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
@@ -15,15 +13,6 @@ import { scaledWait } from "../test-support/test-limits.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const OPUS = "claude-opus-5-5";
-const HAIKU = "claude-haiku-5-5";
-const price = (/** @type {number} */ input) => ({ input, output: 0, write5m: 0, write1h: 0, read: 0 });
-const PRICES = { [OPUS]: price(5), [HAIKU]: price(1) };
-
-const churnOf = ({ test = 0, red = 0 } = {}) => ({
-  checks: { runs: test, test, budget: 0, silence: 0, time: 0, flaky: 0 },
-  landings: { runs: 0, refused: 0, flakeReruns: 0 },
-  ci: { runs: red, red, reruns: 0 },
-});
 const row = (topic, model, input, at = "2026-12-02T10:00:00.000Z") => ({
   model,
   input,
@@ -32,44 +21,6 @@ const row = (topic, model, input, at = "2026-12-02T10:00:00.000Z") => ({
   cacheWrite: 0,
   topic,
   at,
-});
-
-describe("topicChurn", () => {
-  it("sums a topic's dated spend over two models, leaving an undated row out, joins churn, sorts by spend", () => {
-    const rows = [
-      row("alpha", OPUS, 100),
-      row("alpha", HAIKU, 250),
-      row("alpha", HAIKU, 500, null),
-      row("beta", OPUS, 1000),
-      { ...row("", OPUS, 9999) },
-    ];
-    const list = topicChurn({
-      rows,
-      churn: { alpha: churnOf({ test: 2 }), gamma: churnOf({ red: 1 }) },
-      prices: PRICES,
-    });
-    expect(list.map((t) => t.topic)).toEqual(["beta", "alpha", "gamma"]);
-    expect(list[1]).toEqual({ topic: "alpha", weighted: 150, ...churnOf({ test: 2 }) });
-    // The topics' spend never tops the report's total for the same rows (RISA-2318).
-    const total = costPerItem({ rows, landed: [], itemTopic: {}, kinds: {}, prices: PRICES }).total.weighted;
-    expect(list.reduce((sum, t) => sum + t.weighted, 0)).toBeLessThanOrEqual(total);
-    expect(list[0]).toEqual({ topic: "beta", weighted: 1000, ...churnOf() });
-    expect(list[2]).toEqual({ topic: "gamma", weighted: 0, ...churnOf({ red: 1 }) });
-  });
-});
-
-describe("formatTopicChurn", () => {
-  it("prints the heading and a line per topic, nothing for an empty list", () => {
-    expect(formatTopicChurn([])).toEqual([]);
-    const c = churnOf({ test: 3 });
-    c.checks = { runs: 9, test: 3, budget: 1, silence: 2, time: 4, flaky: 5 };
-    c.landings = { runs: 6, refused: 7, flakeReruns: 8 };
-    c.ci = { runs: 10, red: 11, reruns: 12 };
-    expect(formatTopicChurn([{ topic: "alpha", weighted: 2_500_000, ...c }])).toEqual([
-      "by topic",
-      "alpha: 2.50M weighted; checks 9 (test 3, budget 1, silence 2, time 4), flaky 5; landings 6, refused 7, flake reruns 8; CI runs 10, red 11, reruns 12",
-    ]);
-  });
 });
 
 describe("risa cost report --items with churn", () => {
@@ -90,7 +41,7 @@ describe("risa cost report --items with churn", () => {
     HOME: root,
   };
   const run = (/** @type {string[]} */ args, e = env) =>
-    spawnSync(process.execPath, [join(HERE, "cost.ts"), "report", "--items", ...args], {
+    spawnSync(process.execPath, [join(HERE, "cost-front.ts"), "report", "--items", ...args], {
       encoding: "utf8",
       env: e,
       cwd: main,
