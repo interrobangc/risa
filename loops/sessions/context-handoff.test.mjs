@@ -4,10 +4,9 @@
 // prompt and report text is fictional.
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readHandoff } from "../build/handoff.ts";
 import { childEnv } from "../test-support/test-env.mjs";
-import { scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
@@ -128,16 +127,14 @@ describe("an orchestrator's subagent's stop", () => {
       });
     });
 
-    it("waits for a slow one no longer than its limit, and leaves it to finish", async () => {
+    it("ends one that hangs at its limit, within the hook's own", () => {
       const f = fixture("prd-shelf", { kind: "prd" });
-      const late = join(f.root, "late");
-      writer(
-        `setTimeout(() => require("node:fs").writeFileSync(${JSON.stringify(late)}, "written"), 10_000);`,
-      );
+      writer("setInterval(() => {}, 1000);");
       const r = run(hook, f);
-      expect([r.status, existsSync(late)]).toEqual([0, false]);
-      expect(r.stderr).toMatch(/^context: the slice hand-off is still being written after \d+ s\n$/);
-      await vi.waitFor(() => expect(readFileSync(late, "utf8")).toBe("written"), scaledWait(20_000));
+      expect(r.status).toBe(0);
+      expect(r.stderr).toMatch(
+        /^context: the slice hand-off wasn't written: its writer was ended after \d+ s\n$/,
+      );
     });
   });
 });

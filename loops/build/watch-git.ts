@@ -4,7 +4,6 @@ import { execFileSync } from "node:child_process";
 import { branchKinds } from "../config/config.ts";
 import { checkedCommit } from "../testing/door.ts";
 import { isFinal, readHandoff } from "./handoff.ts";
-import { readWriter } from "./handoff-writer.ts";
 import { readBranchMerged } from "./slice-merged.ts";
 import type { WorkerFacts } from "./watch-facts.ts";
 import { iso } from "./watch-settings.ts";
@@ -152,8 +151,6 @@ export type SliceReads = {
   /** Whether each slice's worktree, by name, has a merge under way. */
   merging: Record<string, boolean>;
   handoffs: Record<string, any>;
-  /** What each slice's agents' hand-off writers are at, one still writing before any other. */
-  writers: Record<string, { writing: boolean; said: string }>;
   handoffsMerged: Record<string, boolean>;
   branchesMerged: Record<string, boolean>;
   tipsMerged: Record<string, boolean>;
@@ -167,14 +164,13 @@ export type SliceReads = {
 export function readSlices(
   facts: WorkerFacts[],
   topic: string,
-  { main, plan, now }: { main: string; plan: Record<string, string>; now: number },
+  { main, plan }: { main: string; plan: Record<string, string> },
 ): SliceReads {
   const ours = facts.filter((f) => f.branch.startsWith(branchKinds().branch("slice", topic, "")));
   const merging = Object.fromEntries(ours.map((f) => [f.name, mergingIn(f.dir)]));
   const slices: SliceReads["slices"] = [];
   const handoffs: SliceReads["handoffs"] = {};
   const handoffsMerged: SliceReads["handoffsMerged"] = {};
-  const writers: SliceReads["writers"] = {};
   const mergedAt: SliceReads["mergedAt"] = {};
   const checks: SliceReads["checks"] = {};
   const lastMerge = (n: string, dir: string) => {
@@ -190,11 +186,6 @@ export function readSlices(
     // Only read for a final hand-off with no line of its own (RISA-2645): a fix round's stop.
     if (h?.final === true && h.via !== "handback" && !isFinal(h.text, n)) lastMerge(n, f.dir);
     checks[n] = checkedHeadOf(f.dir);
-    const marks = f.agents.flatMap(({ agent }) =>
-      agent ? (readWriter({ mainDir: main, topic, agent }, now) ?? []) : [],
-    );
-    const writer = marks.find((m) => m.writing) ?? marks.at(-1);
-    if (writer) writers[n] = writer;
   }
   const { merged: branchesMerged, unread } = readBranchesMerged(slices, topic);
   // Read only where a lost hand-off could follow (RISA-4468): checked or headless, no final
@@ -212,16 +203,5 @@ export function readSlices(
   for (const { n, dir } of slices)
     if (mergedAt[n] === undefined && branchesMerged[n] !== true && /handed off|merged/i.test(plan[n] ?? ""))
       lastMerge(n, dir);
-  return {
-    slices,
-    merging,
-    handoffs,
-    writers,
-    handoffsMerged,
-    branchesMerged,
-    tipsMerged,
-    mergedAt,
-    checks,
-    unread,
-  };
+  return { slices, merging, handoffs, handoffsMerged, branchesMerged, tipsMerged, mergedAt, checks, unread };
 }

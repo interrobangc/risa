@@ -83,7 +83,7 @@ The base (config, shared, and of the store the modules the seal names), and the 
 
 **The commands its scripts start**, each because a script can be handed no function, but the first, a program because it is build's and the hook may import none of it:
 
-- `context.ts`: build's `handoff-hook.ts subagent` (a subagent slice's hand-off, at an orchestrator's subagent's stop), waited for at most 5 s; a slower one goes on alone and writes it late (`wait-within.ts`).
+- `context.ts`: build's `handoff-hook.ts subagent` (a subagent slice's hand-off, at an orchestrator's subagent's stop), waited for at most 8 s.
 - `launch-facts.ts`: build's `handoff-hook.ts`, a slice's Stop hook, in the settings it writes: the program that writes its hand-off.
 - `rotate.sh`: `rotate-front.ts` (the plan's saved state, outstanding runs and rows), `slice-front.ts live` (whether a slice's own session is live), `close-verdict.ts` (close or go on), `rm.sh` (the close itself) and `stack-lib.sh`.
 - `rotate-into.sh`: `rotate-front.ts` (the hand-over's facts, a slice's slot), `slice-front.ts start` (a slice's next session), `prompt.sh` (the next session's prompt), `cli.ts` (`risa inbox`, checked, then run) and the store's `brief-home.ts` (where a brief is kept).
