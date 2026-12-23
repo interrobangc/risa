@@ -5,20 +5,16 @@
 // ask-filing.ts files by what it returns. An answer that can't be read, a failed run or the time
 // limit throws a SkepticError and records nothing; the folder it names keeps the brief, the
 // evidence and any answer. RISA_ASK_SKEPTIC_MIN: the limit in minutes (10; fractions allowed).
-import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { backlogIds, loadConfig } from "../config/config.ts";
-import { briefParts, joinParts } from "./skeptic-briefs.ts";
-import { runSkeptic } from "./skeptic-run.ts";
+import { loadConfig } from "../config/config.ts";
+import { type ItemText, briefParts, joinParts } from "./skeptic-briefs.ts";
+import { type ReviewerLaunch, runSkeptic } from "./skeptic-run.ts";
 import { getRecord } from "./record-store.ts";
 import { recordVerdict } from "./records.ts";
-import { readRules } from "./review-rules.ts";
+import { type FixRules, readRules } from "./review-rules.ts";
 import { SkepticError } from "./verdict-values.ts";
-import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
-
-const BACKLOG = join(import.meta.dirname, "../commands/backlog-front.ts");
 
 /** How long an ask's skeptic may take, in minutes. */
 const LIMIT_MIN = 10;
@@ -73,19 +69,9 @@ export function readAnswer(answer: string, options: string[]): AskAnswer | strin
   return { verdict, option, why, wording: wording && !NO_CHANGE.test(wording) ? wording : null };
 }
 
-/** Every backlog item TEXT names, as `backlog show` prints it, or a line saying it couldn't be read. */
-function itemsNamed(text: string, config: Record<string, any>): string[] {
-  const { lookupPattern, normalize } = backlogIds(config as Parameters<typeof backlogIds>[0]);
-  const ids = new Set((text.match(new RegExp(`\\b${lookupPattern}\\b`, "g")) ?? []).map(normalize));
-  return [...ids].map((id) => {
-    const r = spawnSync(process.execPath, [...TS_HOOK_ARGS, BACKLOG, "show", id], {
-      encoding: "utf8",
-      maxBuffer: 64 * 1024 * 1024,
-    });
-    const why = (r.stderr || r.error?.message || `exit ${r.status}`).trim().split("\n")[0];
-    return `## The item ${id}\n\n${r.status === 0 ? r.stdout.trim() : `It couldn't be read: ${why}`}`;
-  });
-}
+/** A backlog item the question or its evidence names, as the reviewer is given it. */
+const itemPart = (item: ItemText): string =>
+  `## The item ${item.id}\n\n${"text" in item ? item.text.trim() : `It couldn't be read: ${item.why}`}`;
 
 export type Question = {
   question: string;
@@ -108,13 +94,22 @@ const questionPart = ({ question, options, recommended, askerClass, topic }: Que
   ].join("\n\n");
 
 /**
- * Ask a fresh skeptic about a question and record its verdict. FILE: the session's evidence.
+ * Ask a fresh skeptic about a question and record its verdict. FILE: the session's evidence;
+ * FIXRULES: what reads the fix topics' rules (readRules'); ITEMSNAMED: the backlog items a text names;
+ * LAUNCH: how the reviewer is started (runSkeptic's).
  * `note` is set when its `decide` was taken as `ask`: a --waits question is always the user's.
  */
 export async function askSkeptic(
-  asked: Question & { file: string; skepticDir: string; session: string | null },
+  asked: Question & {
+    file: string;
+    skepticDir: string;
+    session: string | null;
+    fixRules: FixRules;
+    itemsNamed: (text: string) => ItemText[];
+    launch: () => ReviewerLaunch;
+  },
 ): Promise<AskAnswer & { id: string; note: string | null }> {
-  const { file, skepticDir, session, ...q } = asked;
+  const { file, skepticDir, session, fixRules, itemsNamed, launch, ...q } = asked;
   let evidence;
   try {
     evidence = readFileSync(file, "utf8").trim();
@@ -125,11 +120,11 @@ export async function askSkeptic(
   // A store that can't answer would refuse the verdict after the run: ask it first.
   getRecord(skepticDir, "s1");
   const { config, root } = loadConfig();
-  const rules = readRules(root, config);
+  const rules = readRules(root, fixRules, config);
   const whole = [
     questionPart(q),
     `## The session's evidence\n\n${evidence}`,
-    ...itemsNamed(`${q.question}\n${q.options.join("\n")}\n${evidence}`, config),
+    ...itemsNamed(`${q.question}\n${q.options.join("\n")}\n${evidence}`).map(itemPart),
   ].join("\n\n");
   const brief = joinParts(
     briefParts("ask", { evidence: whole, rules, plan: { topic: q.topic, text: null } }),
@@ -144,6 +139,7 @@ export async function askSkeptic(
       brief: briefFile,
       out: join(kept, "answer.md"),
       cwd: process.cwd(),
+      launch,
       agent: "risa-skeptic",
       timeLimit: limitMs(),
     });

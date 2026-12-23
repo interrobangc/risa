@@ -14,11 +14,10 @@
 //   failure is thrown. The caller asks for the head again after it: a lease lapses meanwhile.
 import * as line from "../queueing/door.ts";
 import type { QueueOpts } from "../queueing/door.ts";
-import { NOTE_MAX } from "../store/hub-ops.ts";
 import { defaultHub } from "../store/live-backend.ts";
 import { servedFromHub } from "../store/served.ts";
 import { type RetryOpts, retryConnect } from "./hub-retry.ts";
-import { LINE_RULES, noteText } from "./land-note.ts";
+import { LINE_RULES, NOTE_MAX, noteText } from "./land-note.ts";
 
 export { QueueDown, QueueRefused } from "../queueing/door.ts";
 

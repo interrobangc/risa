@@ -68,6 +68,7 @@ import { DocError, roleDoc } from "../roles/door.ts";
 import { hotfixOf, hotfixRecord } from "../landing/land-target.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { runningTopics } from "../commands/card-facts.ts";
+import { reviewerLaunch } from "../commands/reviewer-launch.ts";
 import { cardGoals, parseGoals } from "./card-goals.ts";
 import { lastAnswer } from "./last-answer.ts";
 import { fixDiff, gitOut, trunkRef } from "./code-diff.ts";
@@ -77,13 +78,14 @@ import { formatRecords, recordVerdict } from "./records.ts";
 import { readRules } from "./review-rules.ts";
 import { codeBriefBase, codeBriefRefusal, codeReviewedBelow, codeRoundRefusal } from "./rounds.ts";
 import { DESIGN_RETIRED, SkepticError } from "./verdict-values.ts";
-import { briefParts, codeParts, codeSlices, idsIn, joinParts } from "./skeptic-briefs.ts";
+import { briefParts, codeParts, codeSlices, joinParts } from "./skeptic-briefs.ts";
 import { formatMove, moveSkeptics } from "./skeptic-move.ts";
 import { runSkeptic } from "./skeptic-run.ts";
+import { mergedSlices } from "./slice-subjects.ts";
 import type { ItemText } from "./skeptic-briefs.ts";
 import type { Finding } from "./verdict-values.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
-import { planFile, planText, readCard } from "../planning/door.ts";
+import { fixRules, planFile, planText, readCard } from "../planning/door.ts";
 
 const fail: (msg: string) => never = ((msg: string) => {
   console.error(`${toolCmd.prd}: ${msg}`);
@@ -241,7 +243,12 @@ function list(argv: string[]) {
 async function run(argv: string[]) {
   const { opts, rest } = parse(argv, ["brief", "out"]);
   if (rest.length || !opts.brief) fail(`usage: ${toolCmd.prd} skeptic run --brief <file> [--out <file>]`);
-  const answer = await runSkeptic({ brief: opts.brief, out: opts.out, cwd: process.cwd() });
+  const answer = await runSkeptic({
+    brief: opts.brief,
+    out: opts.out,
+    cwd: process.cwd(),
+    launch: reviewerLaunch,
+  });
   process.stdout.write(`${answer.trimEnd()}\n`);
 }
 
@@ -311,12 +318,12 @@ const isBuilder = (topic: string) => {
 const repoHere = () => checkoutRoot(process.cwd()) ?? process.cwd();
 
 /**
- * The merges' subjects in base..tip, which pick the slices a code brief inlines (RISA-2808);
+ * TOPIC's slices merged in base..tip, by the merges' subjects: those a code brief inlines (RISA-2808);
  * null when git can't read them, and the brief says so.
  */
-const mergeSubjectsOf = (repo: string, base: string | null | undefined, tip: string) => {
+const mergedOf = (repo: string, base: string | null | undefined, tip: string, topic: string) => {
   const merges = base == null ? null : gitOut(repo, "log", "--merges", "--format=%s", `${base}..${tip}`);
-  return merges == null ? null : merges.split("\n").filter(Boolean);
+  return merges == null ? null : mergedSlices(merges.split("\n").filter(Boolean), topic);
 };
 
 /** REPO's main checkout. */
@@ -370,10 +377,16 @@ const briefSlices = (topic: string, tip: string) => {
   // A plan in parts lists no slices: its one builder fixes every blocker (RISA-4686).
   if (codeParts(plan)) return { shown: [], parts: true };
   return {
-    ...codeSlices(plan, topic, mergeSubjectsOf(repo, start, tip), rerunOf(repo, topic)),
+    ...codeSlices(plan, mergedOf(repo, start, tip, topic), rerunOf(repo, topic)),
     parts: false,
   };
 };
+
+/** The backlog ids TEXTS name; backlog's door loads here alone, so `gate` and the rest load none of it. */
+async function idsIn(...texts: string[]): Promise<string[]> {
+  const { subjectIds } = await import("../../backlog/door.ts");
+  return texts.flatMap((t) => subjectIds(loadConfig().config, t));
+}
 
 /**
  * The backlog items the parts PLAN's landing brings name in their headings (codeParts), each as
@@ -451,7 +464,7 @@ function codePart(opts: Opts, config: Record<string, any>, plan: string | null, 
   if (diffStat == null)
     fail(`can't read git diff --stat ${from ?? trunk}...${opts.tip!.slice(0, 7)} in ${repo}`);
   // Its merge list starts there too: slices merged before the go already have it (RISA-3099).
-  const mergeSubjects = mergeSubjectsOf(repo, start, opts.tip!);
+  const merged = mergedOf(repo, start, opts.tip!, opts.topic);
   // The running topics' hot files, for the slice rules' code checks (RISA-2117).
   const hot = runningTopics(repo, opts.topic);
   const rerun = rerunOf(repo, opts.topic);
@@ -462,7 +475,7 @@ function codePart(opts: Opts, config: Record<string, any>, plan: string | null, 
     from,
     fromBlockers: reviewed?.verdict === "blockers",
     earlierGoals: reviewed?.goals ?? [],
-    mergeSubjects,
+    merged,
     hot,
     rerun,
   };
@@ -540,7 +553,7 @@ async function brief(argv: string[]) {
   const principles = rest[0] === "plan" || rest[0] === "code" ? commandments(config, root) : undefined;
   const parts = briefParts(rest[0] as Parameters<typeof briefParts>[0], {
     evidence,
-    rules: readRules(root, config),
+    rules: readRules(root, fixRules, config),
     plan,
     earlier,
     code,

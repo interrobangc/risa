@@ -96,7 +96,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { isMarkdownDoc, pinMoveFiles, readPackages, scriptsOnlyFiles } from "./package-diff.ts";
 import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, branchKinds, liveHot, loadConfig } from "./config/config.ts";
-import { landingsOf } from "./landing/landed.ts";
+import { landingsOf } from "./landing/door.ts";
 import { TierDataError, browserNotRunLines, tierData } from "../ci/tier-data.mjs";
 import { planCli, planText, slicesLeft } from "./planning/door.ts";
 import type { RunningRead } from "./planning/door.ts";
@@ -627,11 +627,11 @@ export const GUARD_TESTS: GuardTest[] = [
     reads: /^(loops\/silent-catches\.json|(loops|backlog)\/.+(?<!\.test)\.(mjs|ts))$/,
     always: true,
   },
-  // No code file under loops/ or ci/ (.mjs, .ts, .js, .sh) or bin/, its path naming no test, spells
-  // out the skeptic folder: it lists them with `git ls-files loops bin ci` (RISA-3730; 3.4 s).
+  // No code file but the listed names the skeptic records' folder or its variable: it reads each .ts, .mjs
+  // and .sh under loops/, backlog/, ci/ and release/, tests left out, and bin/ whole (RISA-3730, RISA-5035).
   {
-    test: "loops/commands/routes.test.mjs",
-    reads: /^(?!.*test)((loops|ci)\/.+\.(mjs|ts|js|sh)|bin\/.+)$/,
+    test: "loops/asks/page.test.mjs",
+    reads: /^(?!.*\.test\.mjs$)((loops|backlog|ci|release)\/.+\.(mjs|ts|sh)|bin\/.+)$/,
   },
   // Every relative import of a file in loops/dispatch/ resolves to a file: it lists the folder (RISA-3730).
   { test: "loops/dispatch/dispatch.test.mjs", reads: /^loops\/dispatch\/[^/]+$/ },

@@ -26,12 +26,14 @@ import {
 } from "../attention/door.ts";
 import { loadConfig, toolCmd } from "../config/config.ts";
 import { notify, runBounded } from "../config/host.ts";
-import { secondCard } from "../planning/door.ts";
+import { fixRules, secondCard } from "../planning/door.ts";
 import { callerSession, factsPaths, waitCommand, whoIsLive } from "../sessions/door.ts";
 import { dirOf, fail, nowOf, parse } from "./ask-args.ts";
 import type { Options } from "./ask-args.ts";
 import { askerHeadless, goBetweenAttending, holdersBeside, minutesOf, pushLabel } from "./ask-facts.ts";
 import { askPort, askWaitCommand, prdRows } from "./card-facts.ts";
+import { itemsNamed } from "./item-texts.ts";
+import { reviewerLaunch } from "./reviewer-launch.ts";
 
 /** What `ask` prints under a queued ask's id (asks-queue.ts). */
 const QUEUED_LINE =
@@ -156,6 +158,9 @@ export async function fileAsk(
       file: opts.evidence,
       skepticDir: skepticDirOf(),
       session,
+      fixRules,
+      itemsNamed,
+      launch: reviewerLaunch,
     });
     if (got.wording) {
       console.log(

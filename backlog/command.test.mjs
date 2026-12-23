@@ -825,7 +825,7 @@ describe("backlog CLI: a broken project config", () => {
       ["../loops/planning/planner-model.ts", "planner-model"],
       ["../loops/planning/builder-topic.ts", "builder-topic"],
       ["../loops/landing/check-and-land.ts", "check-and-land"],
-      ["../loops/asks/code-review.ts", "code-review"],
+      ["../loops/commands/code-review-front.ts", "code-review"],
       ["../loops/sessions/open-session.ts", "open-session"],
       ["../loops/build/topic-prompt.ts", "topic-prompt"],
     ]) {

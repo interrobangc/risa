@@ -10,6 +10,7 @@ import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, loadConfig } from "./config.ts";
 import { projectProblems } from "../project-check.mjs";
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "../sample-project/repo.mjs";
 import { readRules } from "../asks/door.ts";
+import { fixRules } from "../planning/door.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL("..", import.meta.url).pathname;
@@ -62,7 +63,7 @@ describe.each(FORMS)("a repo with its config in $form form", ({ folder, rel }) =
   });
 
   it("readRules(root) reads the rules through the repo's own config", () => {
-    expect(readRules(main).neverList).toBe("money, data");
+    expect(readRules(main, fixRules).neverList).toBe("money, data");
   });
 });
 
@@ -82,6 +83,6 @@ describe("a checkout with both forms", () => {
     expect(r.stderr).toBe(
       `machine.mjs: ${join(main, CONFIG_DIR, CONFIG_FILE)} and ${join(main, CONFIG_NAME)}: two project configs; keep one\n`,
     );
-    expect(() => readRules(main)).toThrow("two project configs");
+    expect(() => readRules(main, fixRules)).toThrow("two project configs");
   });
 });

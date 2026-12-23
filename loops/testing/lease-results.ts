@@ -16,6 +16,7 @@ import { parseArgs } from "node:util";
 import { median, parseLog } from "./check-times.ts";
 import { mainCheckout } from "../shared/checkout.ts";
 import { isMain } from "../shared/is-main.mjs";
+import { runLogIn } from "../shared/run-log-path.ts";
 
 type Env = Record<string, string | undefined>;
 type Kind = "check" | "browser";
@@ -36,7 +37,7 @@ const mainOf = (env: Env): string => env.RISA_MAIN || mainCheckout(process.cwd()
 const logOf = (kind: Kind, env: Env): string =>
   kind === "check"
     ? env.RISA_CHECK_LOG || join(mainOf(env), ".loops", ".check-times.log")
-    : env.RISA_RUN_LOG || join(mainOf(env), ".loops", ".run-log.jsonl");
+    : runLogIn(env, join(mainOf(env), ".loops"));
 
 /** LOG's size in bytes, 0 when there is none yet. */
 export const markOf = (log: string): number => (existsSync(log) ? statSync(log).size : 0);

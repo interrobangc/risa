@@ -16,7 +16,7 @@
 // event's topic is its topic field; an event with none is dropped.
 import { failureKind, parseLog } from "../testing/door.ts";
 import { parseRunLog } from "./metrics.ts";
-import { topicOfBranch } from "../landing/run-log.ts";
+import { topicOfBranch } from "../landing/door.ts";
 import type { Churn } from "../usage/door.ts";
 
 const blank = (): Churn => ({

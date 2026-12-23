@@ -440,7 +440,7 @@ function want(/** @type {Case} */ c) {
     ],
     metrics: () => [
       [
-        ...["--main", repo, "--run-log", preset("RISA_RUN_LOG", dot(".run-log.jsonl"))],
+        ...["--main", repo],
         ...["--check-log", preset("RISA_CHECK_LOG", dot(".check-times.log"))],
         ...["--flake-log", preset("RISA_BROWSER_FLAKES", dot(".browser-flakes.log"))],
         ...["--skeptic-dir", dot(".skeptic"), ...rest],

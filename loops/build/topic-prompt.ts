@@ -15,7 +15,15 @@ import { isFixTopic, planChecklist, readRules } from "../asks/door.ts";
 import { backlogIds, configPath, loadConfig, planningStore } from "../config/config.ts";
 import { sh } from "../dispatch/base.ts";
 import { hasMarker } from "../dispatch/lander-store.ts";
-import { cardIn, copyStatus, planAnswer, planFile, readCard, topicFlags } from "../planning/door.ts";
+import {
+  cardIn,
+  copyStatus,
+  fixRules,
+  planAnswer,
+  planFile,
+  readCard,
+  topicFlags,
+} from "../planning/door.ts";
 import { describe, prompt } from "../roles/door.ts";
 import type { Prompt, PromptFacts } from "../roles/door.ts";
 import "../config/config-or-exit.ts";
@@ -115,7 +123,7 @@ function checklist({ env, project }: Gathering, builder: boolean): string | null
   const { config, root } = project;
   if (!config.paths.preferences) return null;
   try {
-    readRules(root, config, { env });
+    readRules(root, fixRules, config, { env });
     return planChecklist(builder);
   } catch (e) {
     // fallback: any fault, an unreachable store's too, costs the checklist alone, never the planner's session.

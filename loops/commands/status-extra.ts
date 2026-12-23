@@ -67,6 +67,7 @@ import {
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
+import { runLogIn } from "../shared/run-log-path.ts";
 import { pauseText } from "../dispatch/dispatch-pause.ts";
 import { isStuck, pidAlive, staleLimitS, tickAgeS } from "../dispatch/dispatch-tick.ts";
 import { awaitsAnswer, decidedForYou, listAsks, shorten } from "../attention/door.ts";
@@ -645,7 +646,7 @@ function gatherWorkerInput(
   if (!leases.length && !commands.length && !facts.some((f) => branchKinds().is(f.branch, "slice")))
     return null;
   const data = readData({
-    runLog: env.RISA_RUN_LOG || join(loops, ".run-log.jsonl"),
+    runLog: runLogIn(env, loops),
     checkLog: env.RISA_CHECK_LOG || join(loops, ".check-times.log"),
   });
   // Each question once: every slice asks the same one, over the whole log (RISA-4483).
@@ -871,7 +872,7 @@ export const FULL_PARTS: Record<string, Part> = {
     const branches = (env.RISA_STATUS_BRANCHES ?? "").split("\n").filter(Boolean);
     if (!branches.length) return "";
     const { ciStatus, realIo } = await ciClient();
-    const { ciPorts, trunkSweep } = await import("../landing/ci-ports.ts");
+    const { ciPorts, trunkSweep } = await import("../landing/door.ts");
     const lines: string[] = [];
     const io = { ...realIo(ciPorts()), log: (line: string) => void lines.push(line) };
     ciStatus(branches, io, await trunkSweep(io));

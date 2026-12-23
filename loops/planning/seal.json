@@ -27,6 +27,7 @@
     "copyStatus",
     "fileLater",
     "findCard",
+    "fixRules",
     "formatFields",
     "formatted",
     "fromUserLines",

@@ -3,6 +3,8 @@
 // main's), fictional transcripts, memory files and state files, and two projects whose
 // names share a prefix (acme at src/acme, acme-console beside it). No real ~/.claude.
 import { SESSION_STATE } from "../sessions/facts-paths.ts";
+import { renameTranscripts } from "../landing/run-log.ts";
+import { runLogIn } from "../shared/run-log-path.ts";
 import {
   existsSync,
   lstatSync,
@@ -24,6 +26,9 @@ import { projectFolder } from "../test-support/transcripts.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { migratePlan, runSteps } from "./workspace-steps.ts";
+
+/** The run log's rename, as landing's front hands it in. */
+const renameInRunLog = (loops, moved) => renameTranscripts(runLogIn({}, loops), moved);
 
 const write = (/** @type {string} */ file, /** @type {unknown} */ value) => {
   mkdirSync(join(file, ".."), { recursive: true });
@@ -87,7 +92,7 @@ function fixture({ consoleConfigured = false } = {}) {
 
 /** Run a fresh plan's steps (to STOPAFTER); the results. */
 const run = (/** @type {ReturnType<typeof fixture>} */ f, /** @type {string | undefined} */ stopAfter) =>
-  runSteps(f.plan(), { env: f.env, stopAfter, sessionState: SESSION_STATE });
+  runSteps(f.plan(), { env: f.env, stopAfter, sessionState: SESSION_STATE, renameInRunLog });
 
 /** Every file and link under both homes and the state files, the temp home's path as <h> (<hf> in names). */
 function snapshot(/** @type {ReturnType<typeof fixture>} */ f) {

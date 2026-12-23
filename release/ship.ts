@@ -116,7 +116,6 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { ciPorts } from "../loops/landing/ci-ports.ts";
 import { ciClient } from "../loops/testing/door.ts";
 import type { CiRun } from "../loops/testing/door.ts";
 import { ConfigError, configIn, loadConfig, storeNameOf } from "../loops/config/config.ts";
@@ -126,14 +125,20 @@ import { connect, migrate, migrationFiles, schemaOf } from "../loops/store/hub-d
 import {
   QueueDown,
   QueueRefused,
+  applyInMerge,
+  ciPorts,
   commit as queueCommit,
   defaultCall,
   enter,
   leave,
   place,
   queueLive,
-} from "../loops/landing/land-line.ts";
-import { running, startHold, stopHold, turn } from "../loops/landing/line-hold.ts";
+  running,
+  splitChangelog,
+  startHold,
+  stopHold,
+  turn,
+} from "../loops/landing/door.ts";
 import { thisMachine } from "../loops/store/live-backend.ts";
 import { MachineConfigError, hubUrlOf, loadMachineConfig } from "../loops/config/machine.ts";
 import { autostartScript, binLink, linkStep, pinnedBelow, relink } from "../loops/fleet/door.ts";
@@ -142,7 +147,6 @@ import { optionalPeers } from "../loops/shared/optional-peers.ts";
 import { probeAllowed } from "../loops/dispatch/drain-core.ts";
 import { runClaude, writerDrain } from "../loops/fleet/fleet-brief.ts";
 import { MAX_WRITE_PASSES, prettierFormat } from "../loops/checks/format-check.ts";
-import { applyInMerge, splitChangelog } from "../loops/landing/sync-changelog.ts";
 import { describe } from "../loops/roles/door.ts";
 import { fragmentText, wordsAt } from "../loops/shared/prompt-text.ts";
 

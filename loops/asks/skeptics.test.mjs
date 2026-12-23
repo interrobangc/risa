@@ -1,21 +1,19 @@
-// The skeptic: the store, the pure checker and the brief against throwaway
-// directories, and `pnpm prd skeptic` / `prompt skeptic` through the front door with
-// RISA_SKEPTIC_DIR set. Nothing reads or writes the real .loops/.skeptic. The brief's
-// rules come from the fixture project (fixture-project/). Refusals are checked by their
+// The skeptic: the store and the pure checker against throwaway directories, and `pnpm prd skeptic` / `prompt skeptic` through the front door with
+// RISA_SKEPTIC_DIR set. Nothing reads or writes the real .loops/.skeptic. The briefs
+// themselves are skeptic-briefs.test.mjs's. Refusals are checked by their
 // code and briefs by their parts (briefParts), never by wording (RISA-2879).
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { markPlanStart } from "./marks.ts";
 import { getRecord, listRecords } from "./record-store.ts";
 import { recordVerdict } from "./records.ts";
-import { readRules } from "./review-rules.ts";
 import { codeBriefBase, codeRoundRefusal } from "./rounds.ts";
 import { skepticDir } from "./skeptic-dir.ts";
 import { checkFable, checkRecord, useRecord } from "./spending.ts";
 import { SkepticError, TRIGGERS, VERDICTS, maxAgeMin, questionHash } from "./verdict-values.ts";
-import { briefParts, planChecklist } from "./skeptic-briefs.ts";
+import { planChecklist } from "./skeptic-briefs.ts";
 import { codeGo } from "../landing/land-skeptic.ts";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 
@@ -473,202 +471,6 @@ describe("a hard verdict", () => {
     expect(fable(filed, { now: NOW - 1 })).toBe("time");
     expect(fable(filed, { now: NOW + 30 * 60_000 })).toBe("ok");
     expect(fable(getRecord(dir, r.id), { now: NOW + 31 * 60_000 })).toBe("ok");
-  });
-});
-
-describe("the brief", () => {
-  const rules = () => readRules(FIXTURE);
-  const preferencesNever = () =>
-    /Never \(`--waits`\): (.+?) \(fixture, /.exec(
-      readFileSync(join(FIXTURE, "docs/preferences.md"), "utf8"),
-    )[1];
-  const parts = (kind, input = {}) => briefParts(kind, { evidence: "x", rules: rules(), ...input });
-  const names = (kind, input) => parts(kind, input).map((p) => p.part);
-  const partOf = (kind, input, name) => parts(kind, input).find((p) => p.part === name);
-  const CODE = { tip: TIP, round: 1, diffStat: " a.mjs | 1 +" };
-
-  it("reads the never list as the preferences doc has it, less its own period (RISA-2315)", () => {
-    expect(rules().neverList).toBe(preferencesNever().replace(/\.$/, ""));
-    expect(preferencesNever().endsWith(".")).toBe(true);
-    expect(rules().neverList.endsWith(".")).toBe(false);
-    expect(rules().fixesRules).toBe("A fix wave takes small fixes, one slice each.");
-  });
-
-  it.each([
-    ["ask", ["intro", "job", "what-to-ask", "fix-rules", "evidence", "answer"]],
-    ["land", ["intro", "job", "what-to-ask", "fix-rules", "evidence", "answer"]],
-    ["stall", ["intro", "job", "what-to-ask", "fix-rules", "evidence", "answer"]],
-    ["hard", ["intro", "job", "what-to-ask", "fix-rules", "evidence", "answer"]],
-    ["plan", ["intro", "job", "what-to-ask", "slice-rules", "commandments", "evidence", "answer"]],
-  ])("the %s brief has its job and its parts, in order", (kind, want) => {
-    expect(names(kind)).toEqual(want);
-    expect(partOf(kind, {}, "job").kind).toBe(kind);
-    // A plan pass lists every fault (RISA-1551); no other brief asks it.
-    expect(partOf(kind, {}, "answer").everyFault).toBe(kind === "plan");
-  });
-
-  it("embeds the fix topics' rules in an ask brief only for a fix topic, and in the stall, land and hard briefs always", () => {
-    const fixes = (input) => partOf("ask", input, "fix-rules").fixes;
-    expect(fixes({ plan: { topic: "doc-tools", text: null } })).toBe(false);
-    expect(fixes({ plan: { topic: "fixes-perf", text: null } })).toBe(true);
-    expect(fixes({ evidence: "Topic: `fixes-perf`\nShould I?" })).toBe(true);
-    expect(fixes({ evidence: "Topic: doc-tools\nShould I?" })).toBe(false);
-    expect(fixes({})).toBe(false);
-    for (const kind of ["stall", "land", "hard"]) expect(partOf(kind, {}, "fix-rules").fixes).toBe(true);
-  });
-
-  it("the code brief inlines only the slices the tip merged, else all and says why (RISA-2808)", () => {
-    const text = [1, 2, 3, 4, 5].map((n) => `## Slice ${n}: s\n\nBODY-${n}\n`).join("\n");
-    const slices = (mergeSubjects) =>
-      partOf(
-        "code",
-        { principles: "p", plan: { topic: "t", text, prd: null }, code: { ...CODE, mergeSubjects } },
-        "slices",
-      );
-    const merged = slices([
-      "fix(t): three (slice 3, RISA-1)",
-      "Merge branch 'slice/t/4' into prd/t",
-      "chore(t): merge prd/t into slice/t/1",
-      "fix(other): five (slice 5, RISA-2)",
-    ]);
-    expect(merged).toMatchObject({ slices: [3, 4], all: null });
-    expect(slices(["chore(t): merge main into prd/t"])).toMatchObject({
-      slices: [1, 2, 3, 4, 5],
-      all: "unnamed",
-    });
-    // A git failure (null) says the merges couldn't be read, not that none names a slice.
-    expect(slices(null)).toMatchObject({ slices: [1, 2, 3, 4, 5], all: "unread" });
-    // No list given (undefined) inlines all with no note at all (RISA-2815).
-    expect(slices(undefined)).toMatchObject({ slices: [1, 2, 3, 4, 5], all: null });
-  });
-
-  it("the code brief's parts, in order", () => {
-    const input = { principles: "p", plan: { topic: "t", text: "## Slice 1: x\n", prd: null }, code: CODE };
-    expect(names("code", input)).toEqual([
-      "intro",
-      "job",
-      "card",
-      "code-checks",
-      "slices",
-      "diff",
-      "what-to-ask",
-      "commandments",
-      "evidence",
-      "answer",
-    ]);
-    expect(partOf("code", input, "job")).toMatchObject({ kind: "code", round: 1 });
-    const again = { ...input, earlier: "- blocker a.mjs:1 slice 1: x", code: { ...CODE, round: 2 } };
-    expect(names("code", again).slice(-3)).toEqual(["evidence", "last-round", "answer"]);
-  });
-
-  it("the plan and code briefs carry the commandments, saying whether any were passed; the others don't (RISA-2323)", () => {
-    const code = { plan: { topic: "t", text: "## Slice 1: x\n", prd: null }, code: CODE };
-    for (const [kind, extra] of [
-      ["plan", {}],
-      ["code", code],
-    ]) {
-      expect(partOf(kind, { ...extra, principles: "RULE-ONE\nRULE-TWO" }, "commandments").given).toBe(true);
-      expect(partOf(kind, extra, "commandments").given).toBe(false);
-    }
-    for (const kind of ["ask", "land", "stall", "hard"])
-      expect(names(kind, { principles: "RULE-ONE" })).not.toContain("commandments");
-  });
-
-  it("the code brief says how the running topics' hot files read (RISA-2117)", () => {
-    const hotOf = (hot) =>
-      partOf(
-        "code",
-        { principles: "p", plan: { topic: "t", text: "## Slice 1: s\n", prd: null }, code: { ...CODE, hot } },
-        "code-checks",
-      );
-    const running = { ok: true, running: [{ topic: "fixes-perf", hot: ["loops/skeptics.mjs"] }] };
-    expect(hotOf(running)).toMatchObject({ hot: "listed", topics: ["fixes-perf"] });
-    // A registry that couldn't be read says so, never an empty list.
-    expect(hotOf({ ok: false, error: "REGISTRY-DOWN" })).toMatchObject({ hot: "unread", topics: [] });
-    expect(hotOf({ ok: true, running: [] })).toMatchObject({ hot: "none", topics: [] });
-    expect(hotOf(undefined)).toMatchObject({ hot: "not passed", topics: [] });
-  });
-
-  it("merges a project's slice-rules additions into the rules the plan and code briefs embed (RISA-2117)", () => {
-    const proj = mkdtempSync(join(root, "slice-rules-"));
-    cpSync(FIXTURE, proj, { recursive: true });
-    writeFileSync(
-      join(proj, "docs/slice-rules.md"),
-      "# Slice rules: fixture\n\n## No-go areas\n\n- PROJECT-NO-GO the billing ledger.\n\n## Code checks\n\n- **PROJECT-CHECK a raw SQL string:** a follow-up.\n",
-    );
-    const config = JSON.parse(readFileSync(join(proj, "risa.json"), "utf8"));
-    config.roles["slice-rules"] = { additions: "docs/slice-rules.md" };
-    const merged = readRules(proj, config).sliceRules.split("\n");
-    expect(merged).toContain("- PROJECT-NO-GO the billing ledger.");
-    expect(merged).toContain("- **PROJECT-CHECK a raw SQL string:** a follow-up.");
-    expect(rules().sliceRules.split("\n")).not.toContain("- PROJECT-NO-GO the billing ledger.");
-  });
-
-  it("the plan brief caps the evidence's path hints at 10", () => {
-    const hints = Array.from({ length: 12 }, (_, i) => `hint: loops/a.mjs:${i} why`).join("\n");
-    expect(partOf("plan", { evidence: hints }, "evidence")).toMatchObject({ hints: 10, dropped: 2 });
-    expect(partOf("plan", { evidence: "hint: a.mjs:1 why" }, "evidence")).toMatchObject({
-      hints: 1,
-      dropped: 0,
-    });
-  });
-
-  it("refuses a design brief as retired", () => {
-    const plan = { topic: "d", text: "# d plan\n", prd: null };
-    expect(refusal(() => parts("design", { plan }))).toBe("retired");
-  });
-
-  it("pass 2 of a plan carries pass 1's redesign before the answer; no other brief has an earlier round (RISA-1551)", () => {
-    expect(names("plan")).not.toContain("last-round");
-    expect(names("plan", { earlier: "- FINDING-1: a wrong approach\n" }).slice(-2)).toEqual([
-      "last-round",
-      "answer",
-    ]);
-    for (const kind of ["ask", "land", "stall", "hard"])
-      expect(refusal(() => parts(kind, { earlier: "y" }))).toBe("stray-earlier");
-  });
-
-  it("a plan brief with a topic carries the PRD's card, or says it has none; without one it has no card part (card-gate)", () => {
-    const CARD =
-      '## Card\n\nAsk a12 · answered: "Build it as carded"\n\n> CARD-LINE one\n>\n> CARD-LINE two\n';
-    const prd = `# t PRD\n\nPRD-LINE\n\n${CARD}`;
-    const card = (prdText) => partOf("plan", { plan: { topic: "t", text: null, prd: prdText } }, "card");
-    expect(card(prd).card).toBe("answered");
-    expect(names("plan", { plan: { topic: "t", text: null, prd } }).slice(-2)).toEqual(["card", "answer"]);
-    expect(card(prd.replace(/answered: .*/, "not waited (no-card-wait)")).card).toBe("not waited");
-    expect(card("# t PRD\n").card).toBe("none");
-    expect(card(null).card).toBe("none");
-    expect(names("plan")).not.toContain("card");
-    expect(refusal(() => parts("land", { plan: { topic: "t", text: null } }))).toBe("stray-plan");
-    expect(refusal(() => parts("plan", { plan: { topic: "", text: null } }))).toBe("plan-topic");
-  });
-
-  it("refuses an empty evidence, another kind and a code brief without its topic, tip or round", () => {
-    expect(refusal(() => parts("ask", { evidence: " \n" }))).toBe("evidence");
-    expect(refusal(() => parts("other"))).toBe("kind");
-    const plan = { topic: "t", text: null, prd: null };
-    expect(refusal(() => parts("code", { code: CODE }))).toBe("plan-topic");
-    expect(refusal(() => parts("code", { plan, code: { ...CODE, tip: "abc1234" } }))).toBe("tip");
-    expect(refusal(() => parts("code", { plan, code: { ...CODE, round: 0 } }))).toBe("round");
-    expect(refusal(() => parts("code", { plan, code: { ...CODE, round: 4 } }))).toBe("round-4");
-  });
-
-  it("refuses docs that lost the never list", () => {
-    const docs = mkdtempSync(join(root, "docs-"));
-    mkdirSync(join(docs, "docs/agents"), { recursive: true });
-    mkdirSync(join(docs, "plans"));
-    writeFileSync(join(docs, "docs/agents/preferences.md"), "# Preferences\n");
-    writeFileSync(join(docs, "docs/agents/planner.md"), "## What to ask\n\nx\n\n## The skeptic pass\n\ny\n");
-    writeFileSync(join(docs, "plans/fixes-rules.md"), "# Rules\n\nz\n");
-    const config = {
-      paths: { plans: "plans", preferences: "docs/agents/preferences.md" },
-      roles: { planner: { replacement: "docs/agents/planner.md" } },
-    };
-    expect(refusal(() => readRules(docs, config))).toBe("never-list-missing");
-    rmSync(join(docs, "plans/fixes-rules.md"));
-    expect(refusal(() => readRules(docs, config))).toBe("doc-missing");
-    writeFileSync(join(docs, "plans/fixes-rules.md"), "# Rules\n\nz\n");
-    expect(refusal(() => readRules(docs, { ...config, paths: { plans: "plans" } }))).toBe("doc-unnamed");
   });
 });
 

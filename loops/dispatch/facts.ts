@@ -32,9 +32,9 @@ import {
   itemsOf,
   landedTopics,
   triagedOf,
-  withTickMemo,
   workItemsLeft,
-} from "../landing/landed.ts";
+} from "../landing/door.ts";
+import { withTickMemo } from "../shared/tick-memo.ts";
 import { URGENT_TOPIC, claimedBy } from "./urgent-hotfix.ts";
 import { readGoes, waveMinOf } from "./wave-min.ts";
 import { readLoadGate } from "../queueing/door.ts";

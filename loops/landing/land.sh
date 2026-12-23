@@ -467,7 +467,7 @@ journal_has() {
 # landing); and whether the landing queue is live (land-line.ts queueLive, no queue
 # call), read unless this is a resume.
 start_out=$(node "$land_here/land-start.ts" --main "$main" --branch "$branch" --path "$path" \
-  --log "${RISA_RUN_LOG:-$loops/.run-log.jsonl}" ${resume:+--resume} </dev/null 2>/dev/null) ||
+  ${resume:+--resume} </dev/null 2>/dev/null) ||
   { echo "land: couldn't read the skeptic folder (skeptic-dir.ts)" >&2; exit 2; }
 { IFS= read -r skeptic_dir; IFS= read -r queue_live; start_lines=$(cat); } <<< "$start_out" || true
 unset start_out
@@ -476,7 +476,7 @@ trap land_log_end EXIT
 # land_signal ARGS… → landing/land-retry.ts on this run log (a signal: it never fails or stops
 # a landing). rescue land-resume: a third --resume in 7 days reports.
 land_signal() {
-  RISA_RUN_LOG=${RISA_RUN_LOG:-$loops/.run-log.jsonl} node "$land_here/land-retry.ts" "$@" </dev/null 2>/dev/null || true
+  node "$land_here/land-retry.ts" "$@" --loops "$loops" </dev/null 2>/dev/null || true
 }
 # read_queue_live → whether the landing queue is live (landing/land-line.ts queueLive;
 # no queue call), in queue_live. A resume reads it only for a quarantine commit still
