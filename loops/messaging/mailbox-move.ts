@@ -1,56 +1,55 @@
 // The move of a checkout's mailboxes to the hub (direct-messaging-3, RISA-1525), by hand:
-// `risa messages --move [--dry-run]`, which message.ts runs in a process of its own. Nothing
+// `risa messages --move [--dry-run]`, which runs in a process of its own. Nothing
 // else starts one, and there is no move back.
 //
 // moveMail(main) refuses, changing nothing, with every reason it finds: no hub; the hub down or
 // older than the mailbox migration; no inbox store; the checkout's pickup watcher, or a live
 // session's `messages --wait`, running from another release's loops/ folder; a live session
-// started by an older release (its record's `release`), as its hook may still read files. Else it
+// started by an older release (MoveFacts), as its hook may still read files. Else it
 // writes the marker (messages.ts writeMarker), and the rest is done under the watcher's lock, so
 // the note keeps one writer: with the lock free this process takes it, sweeps the open files up
-// (message-pickup.ts sweepFiles) and writes the note. A live watcher holding it (by the process
-// table: watch-start.ts WATCHER_ARGS, watchHolder's rule) is stopped with TERM and the lock taken once it
+// (pickup.ts sweepFiles) and writes the note. A live watcher holding it (by the process
+// table: watch-start.ts WATCHER_ARGS) is stopped with TERM and the lock taken once it
 // has gone; any other holder (a reader's pass) is waited for, its pickup doing both, up to
 // WAIT_MS. After the lock is free again a watcher is started (watch-start.ts startWatch, past its
 // once-a-minute stamp: offload-last-hop-4), so a move cuts off no session's mail. Run again it
 // moves what is left or was written since.
-//
-//   node mailbox-move.ts --main <main> [--dry-run]
 import { readdirSync, realpathSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ConfigError, configIn, inboxStore, loadConfig, toolCmd } from "../config/config.ts";
+import { configIn, inboxStore, loadConfig, toolCmd } from "../config/config.ts";
 import { machineName } from "../config/machine-name.ts";
-import { compareVersions, versionParts } from "../landing/link-check.ts";
-import { HUB_VAR, MachineConfigError } from "../config/machine.ts";
-import {
-  keepNote,
-  liveHolder,
-  releaseWatchLock,
-  storeName,
-  sweepFiles,
-  takeWatchLock,
-  watchLockOf,
-} from "./message-pickup.ts";
-import { mailboxDir, movedBox, readNote, undoneFiles, writeMarker } from "../messaging/door.ts";
-import { WATCHER_ARGS, startWatch } from "./watch-start.ts";
-import { releaseOf } from "../sessions/release-cycle.ts";
+import { HUB_VAR } from "../config/machine.ts";
 import { processTable } from "../shared/processes.ts";
-import { liveState, readRecords, passProbe } from "../sessions/sessions.ts";
-import { isMain } from "../shared/is-main.mjs";
+import { compareVersions, versionParts } from "../shared/versions.ts";
+import { mailboxDir, movedBox, readNote, undoneFiles, writeMarker } from "./messages.ts";
+import { keepNote, storeName, sweepFiles } from "./pickup.ts";
+import { liveHolder, releaseWatchLock, takeWatchLock, watchLockOf } from "./watch-lock.ts";
+import { WATCHER_ARGS, startWatch } from "./watch-start.ts";
 import { cacheDir, defaultHub, hubEnv, viaHub } from "../store/live-backend.ts";
 
 /** How long the move waits for a live watcher's pickup. */
 export const WAIT_MS = 90_000;
 const POLL_MS = 500;
 
-/** This release's loops folder: a message script outside its asks/ is another release's. */
+/** This release's loops folder: a message script outside it is another release's. */
 const LOOPS = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 export type MoveResult =
   { refused: string[]; open: number } | { open: number } | { moved: number; left: string[]; down?: string };
 type Table = Map<number, { ppid: number; args: string }>;
 type Hub = (op: string, args?: any) => any;
+
+/** A session that lives on this machine, or whose liveness can't be told. */
+export type SessionHere = { name: string; pid?: number; release?: string };
+
+/** What the move needs to know that isn't messaging's, handed in by who runs it. */
+export type MoveFacts = {
+  /** The release this process runs. */
+  release: string;
+  /** MAIN's sessions that live here; one whose liveness can't be told counts. */
+  sessions: (main: string) => SessionHere[];
+};
 
 const realOr = (path: string) => {
   try {
@@ -64,7 +63,8 @@ const realOr = (path: string) => {
 /** The script WHAT in ARGS when it runs from another release's loops/ folder, else null. */
 function otherRelease(args: string, what: RegExp): string | null {
   const script = what.exec(args)?.[1];
-  return script && realOr(dirname(script)) !== realOr(join(LOOPS, "asks")) ? script : null;
+  if (!script) return null;
+  return `${realOr(dirname(script))}${sep}`.startsWith(`${realOr(LOOPS)}${sep}`) ? null : script;
 }
 const PICKER = /(?:^|\s)(\S*\/message(?:-pickup)?\.(?:mjs|ts))(?=\s|$)/;
 const WAIT = /(?:^|\s)(\S*\/message\.(?:mjs|ts))\s+messages\s(?:.*\s)?--wait(?=\s|$)/;
@@ -75,18 +75,11 @@ const WAIT = /(?:^|\s)(\S*\/message\.(?:mjs|ts))\s+messages\s(?:.*\s)?--wait(?=\
  * started by an older release. A session whose liveness can't be told counts as live, and one
  * whose record names no release as older: neither can be shown to read the hub.
  */
-function older(main: string, table: () => Table): string[] {
+function older(main: string, facts: MoveFacts, table: () => Table): string[] {
   const lines: string[] = [];
-  const own = releaseOf(join(LOOPS, ".."));
-  if (!own) throw new Error(`no version in the package.json of ${join(LOOPS, "..")}`);
+  const own = facts.release;
   const watcher = liveHolder(watchLockOf(main));
-  const records = readRecords(join(main, ".loops", ".sessions"));
-  const now = Date.now();
-  const probe = passProbe(records, now);
-  const live = records.flatMap(({ name, record }: { name: string; record: any }) => {
-    const s = liveState(record, { now, probe });
-    return s.state === "dead" ? [] : [{ name, record, pid: s.state === "live" ? s.pid : record?.pid }];
-  });
+  const live = facts.sessions(main);
   if (!watcher && !live.length) return lines;
   const t = table();
   const picker = watcher && otherRelease(t.get(watcher)?.args ?? "", PICKER);
@@ -94,7 +87,7 @@ function older(main: string, table: () => Table): string[] {
     lines.push(
       `the message watcher (pid ${watcher}) runs another release (${picker}): restart this checkout's dispatcher on this one`,
     );
-  const byPid = new Map(live.map((s: { pid: number; name: string }) => [s.pid, s.name]));
+  const byPid = new Map(live.map((s) => [s.pid, s.name]));
   for (const [pid, { args }] of t) {
     const script = otherRelease(args, WAIT);
     if (!script) continue;
@@ -109,8 +102,7 @@ function older(main: string, table: () => Table): string[] {
         `${byPid.get(up)}'s \`messages --wait\` (pid ${pid}) runs another release (${script}): restart it on this one`,
       );
   }
-  for (const { name, record } of live) {
-    const at = String(record?.release ?? "");
+  for (const { name, release: at = "" } of live) {
     if (versionParts(at) && compareVersions(at, own) >= 0) continue;
     lines.push(
       `session ${name} was started by ${at ? `release ${at}` : "a release its record doesn't name"}, older than this one (${own}): restart it`,
@@ -143,11 +135,12 @@ const nameOf = (box: string, id: string, why = "") =>
 
 /**
  * Move MAIN's mailboxes to the hub (the header says how). OPEN is how many open messages the
- * files held; LEFT the files still there, named. DRYRUN changes nothing: the count, and what would
+ * files held; LEFT the files still there, named. FACTS: MoveFacts. DRYRUN changes nothing: the count, and what would
  * refuse. HUB, STATEDIR, TABLE, WAITMS, POLLMS, KILL and START are tests'.
  */
 export async function moveMail({
   main,
+  facts,
   env = process.env,
   dryRun = false,
   hub,
@@ -160,6 +153,7 @@ export async function moveMail({
   start = (at: string, e: NodeJS.ProcessEnv) => startWatch(at, e, Date.now(), { force: true }),
 }: {
   main: string;
+  facts: MoveFacts;
   env?: NodeJS.ProcessEnv;
   dryRun?: boolean;
   hub?: Hub;
@@ -199,7 +193,7 @@ export async function moveMail({
     const asked = await via("mailbox.summary", { project: storeName(config), machine });
     if (asked.down) refused.push(why());
   }
-  refused.push(...older(main, table));
+  refused.push(...older(main, facts, table));
   if (refused.length || !config) return { refused, open: before.open.length };
   if (dryRun) return { open: before.open.length };
 
@@ -228,7 +222,12 @@ export async function moveMail({
     for (;;) {
       if (takeWatchLock(lock)) {
         try {
-          const swept = await sweepFiles({ main, via, out: log });
+          const swept = await sweepFiles({
+            main,
+            via,
+            out: log,
+            liveSessions: () => new Set(facts.sessions(main).map((x) => x.name)),
+          });
           const at = movedBox(root);
           if (at && !swept.down) await keepNote(at, via);
           return {
@@ -284,25 +283,4 @@ export function moveLines(r: MoveResult): { lines: string[]; code: number } {
   const run = `run ${toolCmd.prd} messages --move again`;
   lines.push(`messages: ${why}${r.left.length} left in files, ${run}`, ...r.left.map((f) => `  ${f}`));
   return { lines, code: 1 };
-}
-
-if (isMain(import.meta.url)) {
-  const argv = process.argv.slice(2);
-  const dryRun = argv.includes("--dry-run");
-  const [flag, main, ...more] = argv.filter((a: string) => a !== "--dry-run");
-  if (flag !== "--main" || !main || more.length) {
-    console.error("usage: mailbox-move.ts --main <main> [--dry-run]");
-    process.exit(2);
-  }
-  try {
-    const r = await moveMail({ main, dryRun });
-    const { lines, code } = moveLines(r);
-    if (dryRun && "refused" in r) lines.unshift(`messages: would move ${r.open} open messages`);
-    for (const line of lines) console.log(line);
-    process.exitCode = code;
-  } catch (e) {
-    if (!(e instanceof ConfigError || e instanceof MachineConfigError)) throw e;
-    console.error(`${toolCmd.prd}: ${e.message.replace(/\n/g, "; ")}`);
-    process.exitCode = 1;
-  }
 }

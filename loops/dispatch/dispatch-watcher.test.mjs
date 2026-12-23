@@ -3,10 +3,13 @@
 // projects and machines are fictional.
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { WATCH_INBOX, WATCH_LOCK, realWatcher, watcherAction } from "../dispatch.mjs";
-import { SESSION_KEEP_MS, awayTake } from "../asks/message-pickup.ts";
+import { realWatcher, watcherAction } from "../dispatch.mjs";
+import { watchLockOf } from "../messaging/watch-lock.ts";
+import { WATCH_INBOX } from "../messaging/watch-record.ts";
+import { startWatch } from "../messaging/watch-start.ts";
+import { SESSION_KEEP_MS, awayTake } from "../messaging/pickup.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
 import { env, loops, main, root, scripts, useDispatchRepo } from "./dispatch-fixture.mjs";
@@ -87,7 +90,7 @@ describe("the tick keeps the watcher alive", () => {
       spawn: (m, _e, o) => (watcher.spawned.push(m), watcher.modes.push(o?.away ? "away" : "home"), 4242),
       kill: (pid) => void watcher.killed.push(pid),
     };
-    rmSync(join(loops, WATCH_LOCK), { force: true });
+    rmSync(watchLockOf(main), { force: true });
     rmSync(join(loops, WATCH_INBOX), { force: true });
     saved = { ...process.env };
     Object.assign(process.env, env, { RISA_CONFIG: configWith(STORE) });
@@ -100,7 +103,7 @@ describe("the tick keeps the watcher alive", () => {
     Object.assign(process.env, saved);
     child?.kill("SIGKILL");
     child = null;
-    rmSync(join(loops, WATCH_LOCK), { force: true });
+    rmSync(watchLockOf(main), { force: true });
     rmSync(join(loops, WATCH_INBOX), { force: true });
   });
 
@@ -108,7 +111,7 @@ describe("the tick keeps the watcher alive", () => {
   const liveWatcher = (args = ["/fictional/loops/message-pickup.ts", "watch", "--main", main]) => {
     child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)", ...args], { stdio: "ignore" });
     mkdirSync(loops, { recursive: true });
-    writeFileSync(join(loops, WATCH_LOCK), `${child.pid}\n`);
+    writeFileSync(watchLockOf(main), `${child.pid}\n`);
     return /** @type {number} */ (child.pid);
   };
 
@@ -147,9 +150,30 @@ describe("the tick keeps the watcher alive", () => {
     expect(watcher.killed).toEqual([]);
     expect(watcher.spawned).toEqual([]);
     expect(out).toContain(`messages: no watcher started: pid ${pid} holds its lock`);
-    rmSync(join(loops, WATCH_LOCK));
+    rmSync(watchLockOf(main));
     await tickWith({ home: homeOf(), watcher });
     expect(watcher.spawned).toEqual([main]);
+  });
+
+  // The release before messaging's own folder runs the watcher from loops/asks/.
+  it("leaves a watcher an older release runs from loops/asks/, starts none beside it, and stops it", async () => {
+    const { pathsOf, stopWatcher } = await import(scripts("dispatch.mjs"));
+    await tickWith({ home: homeOf(), watcher });
+    watcher.spawned = [];
+    const old = join(root, "releases/v0.39.0/loops/asks/message-pickup.ts");
+    mkdirSync(dirname(old), { recursive: true });
+    writeFileSync(old, "setTimeout(() => {}, 60_000);\n");
+    const held = spawn(process.execPath, [old, "watch", "--main", main], { stdio: "ignore" }); // raw-child: killed below
+    child = held;
+    writeFileSync(watchLockOf(main), `${held.pid}\n`);
+    await tickWith({ home: homeOf(), watcher });
+    expect([watcher.spawned, watcher.killed]).toEqual([[], []]);
+    let launched = 0;
+    expect(startWatch(main, {}, Date.now(), { force: true, launch: () => ++launched })).toBeNull();
+    expect(launched).toBe(0);
+    const ended = new Promise((r) => held.on("exit", (_code, signal) => r(signal)));
+    expect(stopWatcher(pathsOf(main, env))).toBe(held.pid);
+    expect(await ended).toBe("SIGTERM");
   });
 
   // Releases before the asks folder's TypeScript run message-pickup.mjs: still the watcher.
@@ -201,7 +225,7 @@ describe("the tick keeps the watcher alive", () => {
       const pid = liveWatcher();
       watcher.kill = (k) => {
         watcher.killed.push(k);
-        rmSync(join(loops, WATCH_LOCK), { force: true });
+        rmSync(watchLockOf(main), { force: true });
       };
       const out = await tickWith({ home: homeOf({ away: true }), watcher });
       expect(watcher.killed).toEqual([pid]);
@@ -237,7 +261,7 @@ describe("the tick keeps the watcher alive", () => {
   it("starts nothing with no watcher option", async () => {
     const out = await tickWith({ home: homeOf() });
     expect(out).not.toContain("messages:");
-    expect(existsSync(join(loops, WATCH_LOCK))).toBe(false);
+    expect(existsSync(watchLockOf(main))).toBe(false);
   });
 
   it("a dry run prints the start and spawns nothing", async () => {
@@ -265,7 +289,7 @@ describe("the tick keeps the watcher alive", () => {
       const pid = liveWatcher();
       watcher.kill = (k) => {
         watcher.killed.push(k);
-        rmSync(join(loops, WATCH_LOCK), { force: true });
+        rmSync(watchLockOf(main), { force: true });
       };
       return pid;
     };

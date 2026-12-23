@@ -10,7 +10,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { planningStore } from "../config/config.ts";
+import { type ConfigError, branchKinds, configPath, loadConfig, planningStore } from "../config/config.ts";
 import { storeFor } from "../store/private-store-write.ts";
 
 /** A topic's plan files, in the order writePlans names them. */
@@ -23,12 +23,40 @@ type Env = Record<string, string | undefined>;
 
 /**
  * `fetch: false` reads the store clone's last fetched copy with no network; `env`
- * finds the store's clones (RISA_INBOX_STORE).
+ * finds the store's clones (RISA_INBOX_STORE); `fetchMs` bounds the fetch: past it, the
+ * last fetched copy is read, or a StoreError thrown with none.
  */
-export type ReadOpts = { fetch?: boolean; env?: Env };
+export type ReadOpts = { fetch?: boolean; env?: Env; fetchMs?: number };
+
+/** How long the published plan's read waits on a store that doesn't answer: a dispatcher's tick reads many. */
+const PUBLISHED_FETCH_MS = 10_000;
 
 /** The file's name, as on the trunk and in the store. */
 const fileName = (topic: string, kind: PlanKind) => `${topic}-${kind}.md`;
+
+/**
+ * The topic's KIND file in the project's own repo, from a checkout's root: under CONFIG's
+ * `paths.plans` (`plans` where it names none). The only place this path is built.
+ */
+export const planFile = (config: { paths?: { plans?: string } }, topic: string, kind: PlanKind): string =>
+  `${config.paths?.plans || "plans"}/${fileName(topic, kind)}`;
+
+/**
+ * planFile in the checkout DIR, whole, by the config DIR reads: the default folder with no config
+ * there, and with one that doesn't load, which is said on stderr.
+ */
+export function planFileIn(dir: string, topic: string, kind: PlanKind, env: Env = process.env): string {
+  let config: Config = {};
+  try {
+    config = loadConfig({ path: configPath(env, dir), env }).config;
+  } catch (e) {
+    if ((e as ConfigError).code !== "ENOENT")
+      console.error(
+        `${topic}: its plan is looked for in plans/, as the config doesn't load: ${(e as Error).message}`,
+      );
+  }
+  return join(dir, planFile(config, topic, kind));
+}
 
 /**
  * The topic's KIND file in the planning store's folder (`<folder>/<topic>-<kind>.md`),
@@ -47,13 +75,13 @@ export function planPath(config: Config, topic: string, kind: PlanKind): string 
 export function planHome(
   config: Config,
   topic: string,
-  { env = process.env, fetch = true }: ReadOpts = {},
+  { env = process.env, fetch = true, fetchMs }: ReadOpts = {},
 ): "store" | "repo" {
   const planning = planningStore(config);
   if (!planning) return "repo";
   const store = storeFor(planning.repo, { env });
   const has = (kind: PlanKind, f: boolean) =>
-    store.read(planPath(config, topic, kind) as string, { fetch: f, strict: true }) !== null;
+    store.read(planPath(config, topic, kind) as string, { fetch: f, strict: true, fetchMs }) !== null;
   return has("plan", fetch) || has("prd", false) ? "store" : "repo";
 }
 
@@ -67,15 +95,21 @@ export function planText(
   main: string,
   topic: string,
   kind: PlanKind,
-  { ref = "HEAD", dir, env = process.env, fetch = true }: ReadOpts & { ref?: string; dir?: string } = {},
+  {
+    ref = "HEAD",
+    dir,
+    env = process.env,
+    fetch = true,
+    fetchMs,
+  }: ReadOpts & { ref?: string; dir?: string } = {},
 ): string | null {
-  if (planHome(config, topic, { env, fetch }) === "store") {
+  if (planHome(config, topic, { env, fetch, fetchMs }) === "store") {
     const planning = planningStore(config) as { repo: string };
     return storeFor(planning.repo, { env }).read(planPath(config, topic, kind) as string, {
       fetch: false,
     });
   }
-  const rel = `${config.paths.plans}/${fileName(topic, kind)}`;
+  const rel = planFile(config, topic, kind);
   if (dir) {
     const path = join(dir, rel);
     return existsSync(path) ? readFileSync(path, "utf8") : null;
@@ -90,6 +124,22 @@ export function planText(
     return null;
   }
 }
+
+/**
+ * TOPIC's plan as every machine sees it: the store's copy, else the file on origin's trunk (the
+ * last fetched copy) in MAIN; null with none. Throws as planHome does on a store it can't read.
+ */
+export const publishedPlan = (
+  config: Config,
+  main: string,
+  topic: string,
+  { env = process.env }: { env?: Env } = {},
+): string | null =>
+  planText(config, main, topic, "plan", {
+    ref: `origin/${branchKinds(config).trunk}`,
+    env,
+    fetchMs: PUBLISHED_FETCH_MS,
+  });
 
 /**
  * The store write of the topic's three files (`inbox.planning` only): EDIT gets the

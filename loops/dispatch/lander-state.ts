@@ -13,7 +13,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { digest as checkDigest } from "../checks/check-digest.ts";
 import { configPath, loadConfig } from "../config/config.ts";
-import { fromUserLines } from "../planning/door.ts";
+import { fromUserLines, planFile } from "../planning/door.ts";
 import { statusWord } from "./lander-plan.ts";
 import { readBack, readWave } from "./lander-store.ts";
 import { dispatcherRunning, gatherFacts } from "./lander.ts";
@@ -326,17 +326,16 @@ function trimEvidence(lines: string[], n: number) {
 
 // ---- the command ----------------------------------------------------------------------
 
-/** The plan file of TOPIC in its worktree (the project config's paths.plans, else plans/). */
-function planFile(deps: any, topic: string) {
-  let plans = "plans";
+/** The plan file of TOPIC in its worktree, by the main checkout's config. */
+function planIn(deps: any, topic: string) {
+  let config = {};
   try {
-    const { config } = loadConfig({ path: configPath(deps.env, deps.mainDir), env: deps.env });
-    plans = config.paths?.plans ?? plans;
+    ({ config } = loadConfig({ path: configPath(deps.env, deps.mainDir), env: deps.env }));
   } catch (e) {
     // the default; stderr, as stdout carries the state (--json)
     console.error(`lander-state: the config failed to load: ${(e as Error).message}`);
   }
-  return join(deps.topicDir(topic), plans, `${topic}-plan.md`);
+  return join(deps.topicDir(topic), planFile(config, topic, "plan"));
 }
 
 /** The digest of each open red check's kept log, by slice. */
@@ -424,7 +423,7 @@ export const commands: Record<string, (argv: string[], deps: any) => Promise<num
         head.push(
           `a hand-back is requested (${back.why}${back.by ? `, by ${back.by}` : ""}): it waits for the next tick here to take it`,
         );
-      const plan = planFile(deps, topic);
+      const plan = planIn(deps, topic);
       if (existsSync(plan)) fromUser = fromUserLines(readFileSync(plan, "utf8"));
     }
     if (json) deps.log(JSON.stringify(digestJson(wave, facts, { fromUser, head }), null, 2));

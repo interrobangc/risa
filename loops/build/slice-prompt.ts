@@ -17,7 +17,7 @@ import { redoBriefPath, redoModel } from "../sessions/slice-redo.ts";
 import { sliceRunsAlone } from "../sessions/slice-session.ts";
 import { briefAndTail } from "./slice-brief.ts";
 import type { ListedItems } from "./slice-brief.ts";
-import { formatFields, planText, sliceFields } from "../planning/door.ts";
+import { formatFields, planFile, planText, sliceFields } from "../planning/door.ts";
 import type { SliceFields } from "../planning/door.ts";
 import { waitForSlot } from "./slot-wait.ts";
 import { checkoutHere, planningConfig, prdAt } from "./topic-prompt.ts";
@@ -43,7 +43,7 @@ function git(main: string, ...args: string[]): string {
 /** TOPIC's plan: the copy in HERE, else its home's, else its branch's; "" when none can be read. */
 function planOf(g: Gathering, here: string, topic: string, branch: string): string {
   const { project, main, env } = g;
-  const file = join(project.config.paths.plans, `${topic}-plan.md`);
+  const file = planFile(project.config, topic, "plan");
   if (existsSync(join(here, file))) return readFileSync(join(here, file), "utf8");
   if (planningStore(project.config) !== null)
     try {
@@ -56,12 +56,12 @@ function planOf(g: Gathering, here: string, topic: string, branch: string): stri
 }
 
 /** Slice N's fields in PLAN. A landed fix, or a field that can't stand, refuses the prompt. */
-function fieldsOf(plan: string, topic: string, n: number, plans: string): SliceFields {
+function fieldsOf(plan: string, topic: string, n: number, config: Record<string, any>): SliceFields {
   const fields = sliceFields(plan, n);
   // A fix topic's landed slices move to its history (RISA-2546), and none is ever started again.
   if (isFixTopic(topic) && plan && !fields.found)
     throw new PromptRefusal(
-      `slice ${n} is not in ${plans}/${topic}-plan.md: a landed slice is in ${plans}/${topic}-history.md (status-trim), and is never restarted`,
+      `slice ${n} is not in ${planFile(config, topic, "plan")}: a landed slice is in ${planFile(config, topic, "history")} (status-trim), and is never restarted`,
     );
   if (fields.errors.length)
     throw new PromptRefusal(fields.errors.map((e) => `error: slice ${n}: ${e}`).join("\n"));
@@ -174,7 +174,7 @@ export async function slicePrompt([topic, number, ...flags]: string[], env: Env)
   const here = checkoutHere(g.main);
   const home = placeHere(g, topic, n);
   const plan = planOf(g, here, topic, home.topicBranch);
-  const fields = fieldsOf(plan, topic, n, config.paths.plans);
+  const fields = fieldsOf(plan, topic, n, config);
   const side = fields.repo && fields.repo !== config.name ? fields.repo : null;
   const place = side ? placeIn(side, g, topic, n) : home;
 
@@ -187,7 +187,7 @@ export async function slicePrompt([topic, number, ...flags]: string[], env: Env)
 
   const prd = prdAt(g, here, topic);
   const { brief, commitTail } = briefAndTail(
-    { planText: plan, prdText: prd ?? "", n, topic },
+    { planText: plan, prdText: prd ?? "", n, topic, config },
     await itemsOf(topic, g),
     backlogIds(config),
     (line) => console.error(`prompt: ${line}`),

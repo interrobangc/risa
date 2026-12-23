@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { pickupFacts } from "../commands/pickup-facts.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { undeliveredIds } from "../dispatch/state.ts";
 import {
@@ -26,7 +27,7 @@ import {
   sessionMailbox,
   writeNote,
 } from "../messaging/messages.ts";
-import { pickupPass } from "./message-pickup.ts";
+import { pickupPass } from "../messaging/pickup.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
 import { processOf } from "../shared/processes.ts";
 import { readUnreadMail } from "../sessions/watch.ts";
@@ -352,7 +353,7 @@ describe("a one-shot command's children (RISA-4482)", () => {
       // Ahead of now, so a slow run never leaves the quiet period by itself.
       writeFileSync(stateFile(), JSON.stringify({ down: true, why: "HubDown", at: Date.now() + 60_000 }));
       const asked = vi.fn();
-      const pass = await pickupPass({ main, env: run.env, hub: asked, err: () => {} });
+      const pass = await pickupPass({ main, facts: pickupFacts, env: run.env, hub: asked, err: () => {} });
       expect([pass?.hubDown, asked.mock.calls]).toEqual([true, []]);
 
       const done = run("messages", "--done", "m1");

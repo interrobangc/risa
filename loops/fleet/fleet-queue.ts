@@ -42,10 +42,9 @@
 // (the main checkout clean and on the trunk branch), `fastForward` (the trunk only, to
 // origin's), `ready` (readiness without a fetch) and `start`; a failure after the claim
 // calls `drop` and names the step. `{ placed: topic | null, lines }`.
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { span } from "../shared/span.ts";
 import { ConfigError, branchKinds, configIn, loadConfig } from "../config/config.ts";
 import { digestsNow } from "./fleet-budget.ts";
@@ -62,9 +61,7 @@ import { readLoadGate } from "../queueing/door.ts";
 import { laneCapOf, tagsOf } from "../config/machine.ts";
 import type { Machine } from "../config/machine.ts";
 import { storeNameOf } from "./peers.ts";
-import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
-
-const HERE = dirname(fileURLToPath(import.meta.url));
+import { publishedPlan } from "../planning/door.ts";
 
 /** A digest older than this is stale: left out of the queue, marked in the fleet view. */
 export const DIGEST_STALE_MS = 45 * 60_000;
@@ -342,41 +339,17 @@ export function dispatcherHere(
   return { ok: true, why: null };
 }
 
-/**
- * Whether TOPIC's plan is on origin's trunk in the last fetched copy of the repo whose
- * main checkout is MAIN (as dispatch.mjs publishedPlan, with MAIN's own config). Never throws.
- */
+/** Whether TOPIC has a published plan in the repo whose main checkout is MAIN, by MAIN's own config. Never throws. */
 export function publishedIn(
   main: string,
   topic: string,
   env: Record<string, string | undefined> = process.env,
 ) {
   try {
-    const config = loadConfig({ path: configIn(main) ?? join(main, "risa.json"), env }).config;
-    const trunk = `origin/${branchKinds(config).trunk}`;
-    const opts = {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      timeout: 10_000,
-    } as const;
-    if (config.inbox?.planning === true)
-      execFileSync(
-        process.execPath,
-        [
-          ...TS_HOOK_ARGS,
-          join(HERE, "../commands/backlog-front.ts"),
-          "plans",
-          "show",
-          topic,
-          "plan",
-          "--ref",
-          trunk,
-        ],
-        { ...opts, cwd: main, env },
-      );
-    else execFileSync("git", ["-C", main, "show", `${trunk}:${config.paths.plans}/${topic}-plan.md`], opts);
-    return true;
-  } catch {
+    const { config } = loadConfig({ path: configIn(main) ?? join(main, "risa.json"), env });
+    return publishedPlan(config, main, topic, { env }) !== null;
+  } catch (e) {
+    console.error(`fleet: ${topic}'s published plan unread: ${(e as Error).message}`);
     return false;
   }
 }

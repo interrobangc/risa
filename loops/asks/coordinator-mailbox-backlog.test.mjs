@@ -17,7 +17,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
-import { entries, outboxDir } from "./outbox.ts";
+import { entries, outboxDir } from "../messaging/outbox.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { jobsIn, writeRecord } from "../test-support/job-record.ts";
 import { unnoticed } from "../test-support/hub-notice.ts";

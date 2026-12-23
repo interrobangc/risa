@@ -102,8 +102,9 @@ const ok = (args, extra) => {
   return r.stdout;
 };
 /** The choice open-session.sh makes for worktree NAME, in this process: for a case that is about the choice alone. */
-const choose = (name, { carryOn = false, machine = "" } = {}) => {
+const choose = (name, { carryOn = false, machine = "", config = process.env.RISA_CONFIG } = {}) => {
   vi.stubEnv("RISA_MACHINE_CONFIG", machine);
+  vi.stubEnv("RISA_CONFIG", config);
   try {
     return chooseFor(join(loops, name), projects, join(loops, ".sessions"), { carryOn });
   } finally {
@@ -608,6 +609,21 @@ describe("pnpm prd open", () => {
     saveConversation("plan-v");
     writeRecord("plan-v", { pid: 1, rotating: true });
     expect(choose("plan-v").mode).toBe("fresh");
+  });
+
+  it("reads run-through from the plan in the folder the config's paths.plans names", () => {
+    const folder = join(loops, "asks/work/plans");
+    const config = join(root, "elsewhere.json");
+    const own = JSON.parse(readFileSync(String(process.env.RISA_CONFIG), "utf8"));
+    writeFileSync(config, JSON.stringify({ ...own, paths: { ...own.paths, plans: "work/plans" } }));
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "asks-plan.md"), plan("**Landing mode: run everything through**"));
+    try {
+      expect(choose("asks", { config }).auto).toBe(true);
+      expect(choose("asks").auto).toBe(false);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 
   it("reopens a managed planner in a detached plan-<topic> checkout, its topic read from the folder", () => {

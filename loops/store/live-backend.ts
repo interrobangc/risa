@@ -14,7 +14,7 @@
 // without running the hub call, so a dispatcher tick doesn't wait on a dead hub each time.
 // A good claims list is saved there too (saveClaims); a degraded read returns this
 // machine's own claims from it (cachedOwnClaims). The folder is injectable (`dir`).
-// The messages' outbox (loops/asks/outbox.ts) drains through viaHub too, its lines naming
+// The messages' outbox (loops/messaging/outbox.ts) drains through viaHub too, its lines naming
 // `messages` (the `kind` option); the state file and its quiet period are shared. hubQuiet
 // reads that state for a best-effort call that must never write it (the store's wake-up).
 //

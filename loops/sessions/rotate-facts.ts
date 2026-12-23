@@ -1,7 +1,7 @@
 // What sessions/rotate-into.sh reads before it ends a session, in one node start (RISA-3719:
 // a `node -e` per record field, and their own starts for the live pid, run-through, the
 // brief's check and the planner's model, cost a rotation 2.4-3.7 s). Light on imports on
-// purpose: open-session.ts and rotate.ts re-export runThrough and briefProblem from here.
+// purpose; rotate.ts re-exports briefProblem from here.
 //
 // CLI:
 //   node rotate-facts.ts facts <main checkout> <.loops folder> <rotate-into.sh's arguments…>
@@ -23,7 +23,7 @@
 //       waits up to SECS for NAME's record to say ended (its wrapper's end); exit 0 either way.
 //   node rotate-facts.ts after-end <name> <old pid> <secs>
 //       once the old pid is gone: ended-wait's wait when SECS > 0, then the old pid's mail waits and
-//       `asks --watch` stopped by that exact pid (asks/wait-stop.ts stopOwned, RISA-4347), in this
+//       `asks --watch` stopped by that exact pid (messaging's stopOwned, RISA-4347), in this
 //       one process (RISA-3719's budget, RISA-4573); exit 0 either way.
 //   node rotate-facts.ts rotation <topic> <plan file> <name> <project> <dir|-> [<n>...]
 //       sessions/rotate.sh's reads for one rotation of a topic (RISA-3710: each was its own
@@ -158,7 +158,9 @@ async function factsText(main: string, loops: string, args: readonly string[]) {
   // Every option but --no-brief takes a value.
   for (let i = 0; i < opts.length; i += opts[i] === "--no-brief" ? 1 : 2)
     if (opts[i] === "--brief") brief = opts[i + 1];
-  const plan = handsOff === "status" ? join(loops, topic ?? "", "plans", `${topic}-plan.md`) : undefined;
+  // Loaded here, never at the top: the other subcommands start without it.
+  const planning = handsOff === "status" && topic ? await import("../planning/door.ts") : undefined;
+  const plan = planning?.planFileIn(join(loops, topic ?? ""), topic ?? "", "plan");
   const planner: [string, string] | undefined = handsOff === "plan" ? [topic ?? "", main] : undefined;
   const dir = defaultDir();
   const record = readRecord(dir, name) as Record<string, unknown> | null;
@@ -185,7 +187,7 @@ async function factsText(main: string, loops: string, args: readonly string[]) {
       if ((e as NodeJS.ErrnoException).code !== "ENOENT")
         console.error(`rotate: ${plan} didn't read: ${e instanceof Error ? e.message : String(e)}`);
     }
-  out.push(["plan_auto", plan && (await import("../planning/door.ts")).runsThrough(planText) ? "1" : ""]);
+  out.push(["plan_auto", planning?.runsThrough(planText) ? "1" : ""]);
   out.push(["brief_why", (brief && briefProblem(brief)) || ""]);
   out.push(["model", await modelText(record, kind, planner)]);
   return assignments(out);
@@ -398,7 +400,7 @@ if (isMain(import.meta.url)) {
       let why = "";
       try {
         // Loaded only here, so a module that fails as it loads costs the stop, never the facts.
-        const { stopOwned } = await import("../asks/wait-stop.ts");
+        const { stopOwned } = await import("../messaging/door.ts");
         const code = stopOwned(old);
         if (code !== 0) why = `exit ${code}`;
       } catch (e) {

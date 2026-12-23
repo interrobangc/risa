@@ -154,7 +154,7 @@ const LOOPS_COPY = {
     "loops/config/machine.ts",
     "loops/sessions/open-session.ts",
     "loops/sessions/planner-model.ts",
-    "loops/asks/message-pickup.ts",
+    "loops/commands/message-pickup.ts",
   ],
   extra: [
     "shared/lib.sh",

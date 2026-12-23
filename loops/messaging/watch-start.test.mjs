@@ -6,7 +6,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
-import { liveHolder, watchLockOf } from "./message-pickup.ts";
+import { liveHolder, watchLockOf } from "./watch-lock.ts";
 import { START_EVERY_MS, START_STAMP, startWatch, watcherEnv } from "./watch-start.ts";
 import { hookTurn } from "../sessions/context.ts";
 import { runInboxHook } from "../sessions/inbox-record.ts";

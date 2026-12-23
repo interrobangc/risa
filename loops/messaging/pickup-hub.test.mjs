@@ -1,4 +1,4 @@
-// The pickup and the watcher with `messages` on the hub (loops/asks/message-pickup.ts,
+// The pickup and the watcher with `messages` on the hub (loops/messaging/pickup.ts and watcher.ts,
 // fleet-state-2 slice 5): a temp bare repo stands in for the inbox store (its marker
 // naming `messages`), one in-memory PGlite hub serves the whole file (a hub call here runs
 // OPS on it in this process, as the watcher's injectable hub call allows), and each test
@@ -18,23 +18,16 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { liveSessions, pickupFacts } from "../commands/pickup-facts.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { publicKeyOf, signEnvelope } from "../messaging/envelope.ts";
+import { publicKeyOf, signEnvelope } from "./envelope.ts";
 import { HubDown, connect, migrate } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
-import {
-  BACKOFF_MAX_SEC,
-  HEAD_SEC,
-  KEY_WAIT_MS,
-  PICKUP_SEC,
-  WATCH_SEC,
-  hubWatchStep,
-  pickup,
-  watch,
-} from "./message-pickup.ts";
-import { backlogMailbox, createMessage, listMessages, markDone } from "../messaging/messages.ts";
+import { KEY_WAIT_MS, PICKUP_SEC, pickup } from "./pickup.ts";
+import { BACKOFF_MAX_SEC, HEAD_SEC, WATCH_SEC, hubWatchStep, watch } from "./watcher.ts";
+import { backlogMailbox, createMessage, listMessages, markDone } from "./messages.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
@@ -135,7 +128,7 @@ function project(/** @type {string | null} */ marker = markerText(["messages"]))
   const stateDir = join(dir, "state");
   const files = () => (existsSync(box) ? readdirSync(box).filter((f) => /^m\d+\.json$/.test(f)) : []);
   const run = (/** @type {any} */ via = hub) =>
-    pickup({ main, project: PROJECT, out: quiet, env, hub: via, stateDir });
+    pickup({ main, project: PROJECT, out: quiet, env, hub: via, stateDir, liveSessions });
   return { dir, main, box, env, store, stateDir, files, run };
 }
 
@@ -363,7 +356,7 @@ describe("the watcher on the hub", () => {
       const exits = process.listeners("exit");
       // The watcher's connection is the shared database; closing it must not close that.
       const opened = async () => ({ ...db, end: async () => {} });
-      const running = watch({ main: p.main, env: p.env, connect: opened, hub });
+      const running = watch({ main: p.main, facts: pickupFacts, env: p.env, connect: opened, hub });
       try {
         // Let it start and listen before the send.
         await new Promise((r) => setTimeout(r, 500));

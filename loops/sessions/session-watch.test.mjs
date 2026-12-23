@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { listNotices } from "../asks/notices.ts";
-import { entries, outboxDir } from "../asks/outbox.ts";
+import { entries, outboxDir } from "../messaging/outbox.ts";
 import {
   START_CONFIRM_MS,
   applyWatch,

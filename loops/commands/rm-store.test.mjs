@@ -5,7 +5,7 @@
 // (RISA_CONFIG) with the clones in a temp folder (RISA_INBOX_STORE): no ~/.risa read.
 // Tests ./rm.sh (the rm command).
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { parse, render } from "../test-support/backlog-text.ts";
@@ -49,6 +49,8 @@ The registry.
 | \`ls\` | — | — | — | no branch plan, store plan with a slice left |
 | \`lr\` | — | — | — | a repo topic |
 | \`sn\` | — | — | — | a new store topic, nothing written |
+| \`ro\` | — | — | — | a repo topic, its plan in work/plans |
+| \`rg\` | — | — | — | the same, its worktree gone |
 
 ## Items
 `;
@@ -155,6 +157,41 @@ describe("rm on a store topic", () => {
     expect(r.status, r.stderr).toBe(0);
     expect(r.stderr).not.toContain("unsaved");
     expect(existsSync(dir)).toBe(false);
+  });
+});
+
+describe("rm on a repo topic with paths.plans elsewhere", () => {
+  /** The fixture's config with the plans in work/plans, the setting off. */
+  const elsewhere = () => {
+    const config = join(root, "elsewhere.json");
+    const raw = JSON.parse(readFileSync(repoConfig, "utf8"));
+    const paths = { ...raw.paths, plans: "work/plans" };
+    writeFileSync(config, JSON.stringify({ ...raw, paths }));
+    return { ...storeEnv, RISA_CONFIG: config };
+  };
+
+  it("reads the plan there, in the worktree and, with it gone, on the branch: the slice left is said", () => {
+    // The registry of a project without the setting is the main checkout's file.
+    const registry = join(main, JSON.parse(readFileSync(repoConfig, "utf8")).paths.backlog);
+    mkdirSync(dirname(registry), { recursive: true });
+    writeFileSync(registry, REGISTRY);
+    for (const [topic, gone] of /** @type {const} */ ([
+      ["ro", false],
+      ["rg", true],
+    ])) {
+      const dir = prdWorktree(topic);
+      mkdirSync(join(dir, "work/plans"), { recursive: true });
+      writeFileSync(join(dir, `work/plans/${topic}-plan.md`), LEFT);
+      git(dir, "add", "-A");
+      git(dir, "commit", "-q", "-m", `docs(${topic}): plan`);
+      git(main, "merge", "-q", "--no-ff", "-m", `feat(${topic}): land`, `prd/${topic}`);
+      if (gone) git(main, "worktree", "remove", dir);
+      const r = run("commands/rm.sh", [topic], elsewhere());
+      expect(`${r.stdout}${r.stderr}`).toContain(
+        `Not marking ${topic} done: slices 3 are still to run (work/plans/${topic}-plan.md)`,
+      );
+    }
+    rmSync(registry);
   });
 });
 

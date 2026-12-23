@@ -1,4 +1,4 @@
-// The outbox (loops/asks/outbox.ts) and a send through the hub (loops/asks/message.ts send with
+// The outbox (loops/messaging/outbox.ts) and a send through the hub (loops/asks/message.ts send with
 // `messages` in the store's marker): a temp bare repo standing in for the inbox store, a
 // sender project with `inbox`, a hub (freshHub: a test Postgres database, else a `pglite:`
 // folder) reached through hubCall's child, and
@@ -30,7 +30,7 @@ import { HOMES_FILE } from "../fleet/home.ts";
 import { MARKER_FILE, QUIET_MS, defaultHub, markerText } from "../store/live-backend.ts";
 import { consoleTo, send, sendResult } from "./message.ts";
 import { MAX_QUEUED, MAX_TEXT, MessageError, consoleSig } from "../messaging/messages.ts";
-import { KEEP_MS, drain, entries, outboxDir, put } from "./outbox.ts";
+import { KEEP_MS, drain, entries, outboxDir, put } from "../messaging/outbox.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
@@ -595,12 +595,12 @@ describe("without node_modules", () => {
       for (const m of text.matchAll(/^\s*(?:import|export)\s[^;]*?from\s+"(\.{1,2}\/[^"]+)"/gms))
         copy(resolve(dirname(file), m[1]));
     };
-    copy(join(repo, "loops/asks/outbox.ts"));
+    copy(join(repo, "loops/messaging/outbox.ts"));
     // The names config/names.ts reads by listing the folders.
     copy(join(repo, "loops/roles/names.json"));
     expect([...seen].map((f) => relative(repo, f))).toContain("loops/store/live-backend.ts");
     const code = `
-      const { entries, put } = await import(${JSON.stringify(join(bare, "loops/asks/outbox.ts"))});
+      const { entries, put } = await import(${JSON.stringify(join(bare, "loops/messaging/outbox.ts"))});
       put({ id: "mac-a-1-aaaaaa", to: "faraway", sentAt: "2026-11-30T09:00:00.000Z" }, { dir: "box" });
       console.log(JSON.stringify(entries({ dir: "box" }).map((e) => e.id)));`;
     const r = spawnSync(process.execPath, ["--input-type=module", "-e", code], {

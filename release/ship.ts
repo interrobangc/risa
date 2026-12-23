@@ -137,14 +137,8 @@ import { running, startHold, stopHold, turn } from "../loops/landing/line-hold.t
 import { thisMachine } from "../loops/store/live-backend.ts";
 import { MachineConfigError, hubUrlOf, loadMachineConfig } from "../loops/config/machine.ts";
 import { storeNameOf } from "../loops/fleet/peers.ts";
-import {
-  binLink,
-  compareVersions,
-  linkStep,
-  pinnedBelow,
-  relink,
-  versionParts,
-} from "../loops/landing/link-check.ts";
+import { binLink, linkStep, pinnedBelow, relink } from "../loops/landing/link-check.ts";
+import { compareVersions, versionParts } from "../loops/shared/versions.ts";
 import { autostartScript, optionalPeers } from "../loops/landing/install.ts";
 import { probeAllowed } from "../loops/dispatch/drain-core.ts";
 import { runClaude, writerDrain } from "../loops/fleet/fleet-brief.ts";
@@ -153,15 +147,13 @@ import { applyInMerge, splitChangelog } from "../loops/landing/sync-changelog.ts
 import { describe } from "../loops/roles/door.ts";
 import { fragmentText, wordsAt } from "../loops/shared/prompt-text.ts";
 
-export { compareVersions };
-
 export const TRUNK = "main";
 /** The backlog's files: commits touching only these don't need CI to pass. */
 export const BACKLOG_PREFIX = "plans/";
 /** How far back origin/main is searched for the release base. */
 const BASE_DEPTH = 200;
 
-/** A version's parts (landing/link-check.ts's versionParts). */
+/** A version's parts. */
 const parts = versionParts;
 
 /**

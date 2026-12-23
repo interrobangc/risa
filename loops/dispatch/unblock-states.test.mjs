@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { answerAsk, createAsk, dismissAsk } from "../asks/asks.ts";
 import { backlogMailbox, createMessage, markDone } from "../messaging/messages.ts";
-import { entries, outboxDir } from "../asks/outbox.ts";
+import { entries, outboxDir } from "../messaging/outbox.ts";
 import { DIGEST_V } from "../fleet/fleet-digest.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import * as text from "../test-support/backlog-text.ts";

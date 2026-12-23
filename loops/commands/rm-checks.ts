@@ -83,16 +83,28 @@ export function parseAsked(args: string[]): Asked {
 /** The topic's plan where --plan says it is, or null when it has none to read. */
 async function planOf(a: Asked, main: string, topic: string): Promise<string | null> {
   const branch = a.branch ?? "";
-  if (a.plan === "branch") return git(main, "show", `${branch}:plans/${topic}-plan.md`);
   try {
-    if (a.plan !== "home") return readFileSync(join(a.dir ?? "", `plans/${topic}-plan.md`), "utf8");
-    const { planText } = await import("../planning/door.ts");
+    const { planFileIn, planText } = await import("../planning/door.ts");
+    if (a.plan !== "home" && a.plan !== "branch")
+      return readFileSync(planFileIn(a.dir ?? "", topic, "plan"), "utf8");
     const { loadConfig } = await import("../config/config.ts");
     return planText(loadConfig().config, main, topic, "plan", { ref: branch });
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT")
       console.error(`rm: couldn't read ${topic}'s plan: ${message(e)}`);
     return null;
+  }
+}
+
+/** The plan's path in the repo, as a message names it. */
+async function planName(topic: string): Promise<string> {
+  const { planFile } = await import("../planning/door.ts");
+  const { loadConfig } = await import("../config/config.ts");
+  try {
+    return planFile(loadConfig().config, topic, "plan");
+  } catch {
+    // fallback: a config that doesn't load names no plans folder: the default
+    return planFile({}, topic, "plan");
   }
 }
 
@@ -219,7 +231,7 @@ async function registryStep(
       const left = landed.planLeft(main, branch, trunk, plan ?? "");
       if (!left)
         undoneLine(
-          `plans/${topic}-plan.md has no _Status_ slice table to read, and no landing of ${branch} brought code`,
+          `${await planName(topic)} has no _Status_ slice table to read, and no landing of ${branch} brought code`,
         );
       else {
         // The registry first, so a standing topic (or one done already) says so and is never refused.
@@ -235,7 +247,7 @@ async function registryStep(
           // unread: said above
         } else if ("skip" in flags) undoneLine(flags.skip);
         else if (left.length) {
-          undoneLine(`slices ${left.join(" ")} are still to run (plans/${topic}-plan.md)`);
+          undoneLine(`slices ${left.join(" ")} are still to run (${await planName(topic)})`);
           workLeft = `slices ${left.join(" ")} are still to run`;
         } else if (close) {
           // The close-out (RISA-1293): no slice left, so the topic's in-progress items land first;

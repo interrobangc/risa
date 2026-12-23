@@ -1,8 +1,7 @@
 // The message watcher's record beside its lock (`.loops/.messages-watch.json`): the inbox store
-// and mode it was started on. The dispatcher writes it at a start (dispatch/watcher.ts, which
-// re-exports these) and a watcher started with `--auto` (message-pickup.ts watch) writes its own,
-// so a dispatcher that starts later sees no change and leaves it. Here, in asks, so the watcher
-// reads it without the dispatcher's modules.
+// and mode it was started on. The dispatcher writes it at a start, and a watcher started
+// with `--auto` (watcher.ts watch) writes its own, so a dispatcher that starts later sees no change
+// and leaves it.
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 

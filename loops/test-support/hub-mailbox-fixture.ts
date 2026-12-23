@@ -5,9 +5,10 @@
 // them. Seeds go through deliverHere (createMessage refuses a moved box), which files them as the
 // machine's pickup does. The prior art: asks/messages-hub.test.mjs.
 import { join } from "node:path";
-import { pickup } from "../asks/message-pickup.ts";
+import { liveSessions } from "../commands/pickup-facts.ts";
+import { pickup } from "../messaging/pickup.ts";
 import { localRecord, mailboxDir, movedBox, writeMarker } from "../messaging/messages.ts";
-import { drain, queueSigned } from "../asks/outbox.ts";
+import { drain, queueSigned } from "../messaging/outbox.ts";
 import { hubCall, hubCallHere } from "../store/hub.ts";
 import { freshHub } from "./test-hub.ts";
 import { removeTemp, tempDir } from "./test-temp.mjs";
@@ -164,7 +165,7 @@ export async function pickupHere(
   if (!moved) throw new Error(`${main} is not on the hub: hubMailbox first`);
   const lines: string[] = [];
   const out = (line: string) => lines.push(line);
-  const r = await pickup({ main, project: moved.project, env, hub: hereCall(env), out });
+  const r = await pickup({ main, project: moved.project, env, hub: hereCall(env), out, liveSessions });
   pickedUp(main, r, lines, expected);
 }
 

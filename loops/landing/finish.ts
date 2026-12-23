@@ -69,7 +69,7 @@ import {
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
-import { branchKinds, loadConfig, planningStore, toolCmd } from "../config/config.ts";
+import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
 import { type Journal, JournalDown, journalOf } from "./journal-store.ts";
 import {
@@ -81,7 +81,6 @@ import {
   itemsOf,
   landedTopics,
   localBranches,
-  planAt,
   planLeft,
   tailOf,
   triagedOf,
@@ -92,6 +91,7 @@ import { type CwdsRead, processTable } from "../shared/processes.ts";
 import { oursIn } from "../providers/door.ts";
 import { readRecords, recordLive } from "../sessions/sessions.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
+import { planFile, planText } from "../planning/door.ts";
 
 const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -127,6 +127,8 @@ export type FinishFacts = {
   /** why the registry couldn't be read */
   registryError?: string;
   /** the plan's slices still to run (planLeft; null: no slice table to read); left out: none */
+  /** The plan's path in the repo, as messages name it. */
+  planPath?: string;
   slicesLeft?: string[] | null;
   /** the topic's items not landed (null: unreadable); left out: none */
   itemsLeft?: string[] | null;
@@ -243,7 +245,8 @@ export function finishDecision(facts: FinishFacts): FinishDecision | null {
       waits: [`${topic}'s items can't be read (${toolCmd.backlog} list --all --prd ${topic})`],
     };
   const left: string[] = [];
-  if (facts.slicesLeft === null) left.push(`plans/${topic}-plan.md has no _Status_ slice table to read`);
+  if (facts.slicesLeft === null)
+    left.push(`${facts.planPath ?? planFile({}, topic, "plan")} has no _Status_ slice table to read`);
   else if (facts.slicesLeft?.length) left.push(`slices ${facts.slicesLeft.join(", ")} are still to run`);
   // No slice left: the in-progress items are the close-out sweep's (commands/rm.sh), not work left (RISA-1293).
   // Nor blocked ones (RISA-1268) or triaged ones (RISA-4392): the topic closes, its worktree freed, but
@@ -502,15 +505,19 @@ export function gatherFinish(
   // What's left of a landed topic's work (RISA-1248): its plan's slices and its items.
   let work: Partial<FinishFacts> = {};
   if (tip && (plain || code)) {
-    let planning = false;
+    let plan = "";
+    let planPath: string | undefined;
     try {
-      planning = planningStore(loadConfig().config) !== null;
-    } catch {
-      // fallback: no config: the branch's own copy
+      const { config } = loadConfig();
+      planPath = planFile(config, topic, "plan");
+      plan = planText(config, main, topic, "plan", { ref: branch }) ?? "";
+    } catch (e) {
+      console.error(`finish: couldn't read the plan of ${topic}: ${(e as Error).message}`);
     }
     const items = readItems(topic);
     work = {
-      slicesLeft: planLeft(main, branch, trunk, planAt(main, branch, topic, planning)),
+      planPath,
+      slicesLeft: planLeft(main, branch, trunk, plan),
       itemsLeft: items && itemsLeft(items),
       itemsInProgress: inProgressOf(items ?? []),
       itemsBlocked: blockedOf(items ?? []),
