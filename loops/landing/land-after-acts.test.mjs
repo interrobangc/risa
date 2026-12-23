@@ -99,8 +99,38 @@ describe("the steps past a merge, from a journal", () => {
     writeFileSync(journal(), readFileSync(journal(), "utf8").replace(join(folder(), "body.md"), folder()));
     const r = run();
     expect(r.result, r.stderr).toContain("exit_code=0\n");
-    expect(r.stderr).toMatch(/warning: EISDIR.* \(ignored\)/);
+    expect(r.stderr).toMatch(/warning: .*EISDIR.* \(ignored\)/);
+    expect(r.stdout).toContain(`couldn't write ${report()}`);
     expect(r.stdout).toContain("notice posted: throwaway-x landed");
+  });
+
+  it("a report whose copy for the store can't be made goes to the checkout's file", () => {
+    cutOff();
+    const stem = "2026-03-01-1000-throwaway-x";
+    const text = readFileSync(journal(), "utf8");
+    writeFileSync(
+      journal(),
+      text.replace(`"toTest":"${report()}","toTestStem":""`, `"toTest":"","toTestStem":"${stem}"`),
+    );
+    mkdirSync(join(folder(), "body.landed.md"));
+    const r = run();
+    expect(r.result, r.stderr).toContain("exit_code=0\n");
+    expect(r.stdout).toContain("couldn't write the landing report to the store: EISDIR");
+    const file = join(repo, "to-test", `${stem}.md`);
+    expect(r.stdout).toContain(`to-test file: ${file}`);
+    expect(readFileSync(file, "utf8")).toContain(`as \`${git("rev-parse", "--short", "dev")}\``);
+  });
+
+  it("a failed install that says nothing adds no line of its own", () => {
+    cutOff();
+    writeFileSync(journal(), readFileSync(journal(), "utf8").replace('"web/b.ts"', '"package.json"'));
+    const own = JSON.parse(readFileSync(config, "utf8"));
+    own.commands.install = "exit 4";
+    writeFileSync(config, JSON.stringify(own));
+    const r = run();
+    expect(r.result, r.stderr).toContain("exit_code=0\n");
+    expect(r.stdout).toContain(`Run \`exit 4\` in ${repo} by hand`);
+    expect(r.stdout.split("\n")).not.toContain("  ");
   });
 
   it("a journal whose record can't be removed: exit 3, said, and no next steps", () => {

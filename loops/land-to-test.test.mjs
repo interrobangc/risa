@@ -47,6 +47,16 @@ describe("landing/land.sh writes a to-test file", () => {
     );
   const files = () => (existsSync(join(repo, "to-test")) ? readdirSync(join(repo, "to-test")) : []);
 
+  it("heads it with the topic's PRD where the project keeps its plans", () => {
+    const raw = JSON.parse(readFileSync(config, "utf8"));
+    raw.paths.plans = "docs/our-plans";
+    writeFileSync(config, `${JSON.stringify(raw, null, 2)}\n`);
+    branch({ "web/b.ts": "2", "docs/our-plans/throwaway-x-prd.md": "# PRD: Throwaway (kept elsewhere)\n" });
+    const r = landFor();
+    expect(r.status, r.stderr + r.stdout).toBe(0);
+    expect(readFileSync(join(repo, "to-test", files()[0]), "utf8")).toContain("Throwaway (kept elsewhere)");
+  });
+
   it("writes one file with its parts after a code landing, the app's URL though tooling is among it", () => {
     branch({
       "web/b.ts": "2",

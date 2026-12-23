@@ -36,7 +36,6 @@
     "loops/landing/landed.ts",
     "loops/landing/landings.ts",
     "loops/landing/machine-move.ts",
-    "loops/landing/plan-finish.ts",
     "loops/landing/pr.sh",
     "loops/landing/quarantine-drop.ts",
     "loops/landing/ready.sh",

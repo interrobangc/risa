@@ -19,6 +19,7 @@
 // merge the doc budget measures, the trunk's brake) is still the shell's: a child that sources it runs it.
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
+import { constants } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
@@ -65,6 +66,9 @@ type Options = {
 const trimmed = (s: string | null) => (s ?? "").replace(/\n+$/, "");
 const say = (line: string) => console.log(line);
 const warn = (line: string) => console.error(line);
+/** A child's exit as a shell reads it: 128 + n for a signal, which is no answer of the child's own. */
+const exitOf = (r: { status: number | null; signal: NodeJS.Signals | null }) =>
+  r.status ?? (r.signal ? 128 + constants.signals[r.signal] : 127);
 const once = <T>(read: () => T) => {
   let kept: { value: T } | null = null;
   return () => (kept ??= { value: read() }).value;
@@ -106,7 +110,7 @@ ${body}`;
       encoding: "utf8",
       stdio: ["ignore", "pipe", "inherit"],
     });
-    return { code: r.status ?? 1, out: trimmed(r.stdout) };
+    return { code: exitOf(r), out: trimmed(r.stdout) };
   };
 
   const skepticWord = (action: "force" | "no-review", tip: string, because: string) =>
@@ -215,7 +219,7 @@ cd "$main" && exec node "$loops_lib_dir/commands/plan-finish-front.ts" "$@" 2>&1
             );
             const words = ["land", base, "--head", head, "--repo", o.main];
             const shell = ["-c", `set -uo pipefail\n${hook} "$@"`, "docBudget", ...words];
-            return spawnSync("bash", shell, { cwd: top || o.main, stdio: "inherit" }).status ?? 1;
+            return exitOf(spawnSync("bash", shell, { cwd: top || o.main, stdio: "inherit" }));
           },
         }
       : null,

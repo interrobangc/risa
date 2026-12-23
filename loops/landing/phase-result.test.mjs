@@ -26,6 +26,7 @@ ${body}
 `,
   );
   const script = `set -euo pipefail
+source "${join(HERE, "../shared/lib.sh")}"
 source "${join(HERE, "run-phase.sh")}"
 trap 'rc=$?; echo "ended $rc"; exit $rc' EXIT
 run_phase "${program}"
@@ -72,6 +73,15 @@ describe("a phase's answer, read back by run_phase", () => {
     expect(r.stdout).toContain(`[${value}]\n`);
   });
 
+  it("a phase's values are gone when the next one starts, the causes it knows are not", () => {
+    const r = run(
+      `if (process.argv.includes("second")) writePhase(out, { outcome: "go" });
+else writePhase(out, { outcome: "go", values: { step: "mark" } });`,
+      `echo "[$phase_step]"; run_phase "${join(dir, "phase.mjs")}" second; echo "[$phase_step] $phase_outcome \${#phase_causes}"`,
+    );
+    expect(r.stdout, r.stderr).toMatch(/^\[mark\]\n\[\] go [1-9]\d+\n/);
+  });
+
   it("run_phase knows each cause of the type", () => {
     const known = runGroup("bash", ["-c", `source "${join(HERE, "run-phase.sh")}"; echo $phase_causes`], {
       encoding: "utf8",
@@ -105,6 +115,7 @@ describe("what isn't an answer is a refusal", () => {
   it("a write that fails leaves neither file, and a value can't take an answer's name", () => {
     expect(() => writePhase(join(dir, "none", "result"), { outcome: "go" })).toThrow();
     expect(() => phaseText({ outcome: "go", values: { cause: "gh" } })).toThrow("can't name a value cause");
+    expect(() => phaseText({ outcome: "go", values: { causes: "gh" } })).toThrow("can't name a value causes");
     expect(existsSync(join(dir, "none"))).toBe(false);
   });
 });
@@ -120,5 +131,19 @@ setInterval(() => {}, 1000);`,
   expect(r.status).toBe(143);
   expect(r.stdout).toBe("ended 143\n");
   expect(() => process.kill(Number(readFileSync(pid, "utf8")), 0)).toThrow("ESRCH");
+  expect(left()).toEqual([]);
+});
+
+it("a phase ended by TERM while a step of it runs ends that step too, and what it started", () => {
+  const pids = join(dir, "pids");
+  const r = run(
+    `import { spawnSync } from "node:child_process";
+spawnSync("bash", ["-c", 'sleep 60 & echo "$$ $!" > "$1"; kill -TERM "$2"; wait', "step", ${JSON.stringify(pids)}, String(process.ppid)]);`,
+    "echo went on",
+  );
+  expect(r.status, r.stderr).toBe(143);
+  const under = readFileSync(pids, "utf8").trim().split(" ").map(Number);
+  expect(under).toHaveLength(2);
+  for (const pid of under) expect(() => process.kill(pid, 0)).toThrow("ESRCH");
   expect(left()).toEqual([]);
 });

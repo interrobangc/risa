@@ -43,7 +43,8 @@ export type PhaseResult =
   | { outcome: "sync"; reason: string; values?: Values }
   | { outcome: "refuse"; cause: Cause; why: string; exit: number; values?: Values };
 
-const RESERVED = new Set(["outcome", "reason", "cause", "why", "exit"]);
+// `causes` is run-phase.sh's own list of them.
+const RESERVED = new Set(["outcome", "reason", "cause", "why", "exit", "causes"]);
 const NAME = /^[a-z][a-z0-9_]*$/;
 
 const line = (key: string, value: string) => {

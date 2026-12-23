@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { dropLanded } from "./land-quarantine.ts";
 import { root, repo, git, commit, branch, useLandRepo } from "../test-support/land-fixture.mjs";
+import { runGroup } from "../test-support/test-temp.mjs";
 
 useLandRepo();
 const { paths } = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
@@ -74,6 +75,18 @@ describe("land.sh drops the closed items' quarantine lines", () => {
     expect(git("log", "-1", "--format=%s", "dev")).toBe("feat(throwaway-x): t (B-1)");
     expect(git("diff", "--name-only", "dev^1", "dev")).toContain(QUARANTINE);
     expect(git("status", "--porcelain", "--", QUARANTINE)).toBe("");
+  });
+
+  // The merged tree's own reader runs between the merge and its push: broken, it only warns.
+  it("a reader that breaks with the merge never stops a local landing before its push", () => {
+    commit({ [QUARANTINE]: LIST }, "chore(backlog): filed from CI");
+    branch({ "loops/landing/land-quarantine.ts": "throw new Error('a broken reader');\n" });
+    const words = ["throwaway-x", "--local", "--force", "--by-user", "-m", "feat(throwaway-x): t (B-1)"];
+    const r = runGroup("bash", ["loops/landing/land.sh", ...words], { cwd: repo, encoding: "utf8" });
+    expect(r.status, r.stderr + r.stdout).toBe(0);
+    expect(r.stderr).toContain("warning: the quarantine's lines for B-1 stay (ignored)");
+    expect(listOn("dev")).toBe(LIST.trimEnd());
+    expect(git("ls-remote", "origin", "refs/heads/dev").split(/\s+/)[0]).toBe(git("rev-parse", "dev"));
   });
 
   it("on the PR path, as a trunk commit after dev-sync, pushed", () => {

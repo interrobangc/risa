@@ -360,7 +360,7 @@ pr_seam "$branch"
 # EXIT trap below follows a refuse_cause= (land-causes.test.mjs); a die before it
 # (argument parsing: no land-end is logged), a die inside a lib.sh helper and a set -e
 # exit stay other.
-landed=false refuse_cause="" refuse_why=""
+landed=false refuse_cause="" refuse_why="" finishing=""
 die() {
   refuse_why=${refuse_why:-$*}
   echo "$*" >&2
@@ -369,6 +369,8 @@ die() {
 land_log_end() {
   local rc=$?
   trap - EXIT
+  # Ended (TERM) while the steps past the merge ran: the journal knows how far they got.
+  [[ -z $finishing ]] || journal_at=$(journal_step_left) || true
   # Every path out leaves the landing queue (once; queue_leave).
   queue_leave || true
   # Refused at the push, or by hub_held before the merge: nothing changed, so the journal goes.
@@ -465,15 +467,6 @@ trap land_log_end EXIT
 land_signal() {
   node "$land_here/../commands/land-start-front.ts" "$@" --loops "$loops" </dev/null 2>/dev/null || true
 }
-# read_queue_live → whether the landing queue is live (landing/land-line.ts queueLive;
-# no queue call), in queue_live. A resume reads it only for a quarantine commit still
-# owed (finish_from's dev-sync), and makes no other queue call.
-read_queue_live() {
-  if node --input-type=module -e 'const { queueLive } = await import(process.argv[1]); process.exit(queueLive() ? 0 : 1)' \
-    "$land_here/land-line.ts" 2>/dev/null; then
-    queue_live=1
-  fi
-}
 
 # A store topic's planning (inbox.planning; loops/planning/plan-home.ts, asked through
 # `plans show|status`): with the setting off, or for a repo topic, the repo's files.
@@ -486,7 +479,7 @@ plan_text() {
   if [[ -n $planning ]]; then
     (cd "$main" && backlog_run plans show "$topic" "$1" --ref "$2" 2>/dev/null)
   else
-    git -C "$main" show "$2:plans/$topic-$1.md" 2>/dev/null
+    git -C "$main" show "$2:$(config_get paths.plans 2>/dev/null || echo plans)/$topic-$1.md" 2>/dev/null
   fi
 }
 
@@ -1637,6 +1630,18 @@ journal_start() {
     "toTestBody=$journal_body" "changed=$changed" "gateFlakes=$gate_flakes" "gateBase=$gate_base" \
     "gateRun=$gate_run" "pid=$$" "closing=$closing" "${@:2}"
 }
+# journal_step_left → the step the journal still names, for a phase past the merge that ended with no
+# answer; with the record gone, the last one.
+journal_step_left() {
+  local k v out rc=0
+  out=$(mktemp "${TMPDIR:-/tmp}/risa-land-journal.XXXXXX")
+  journal fields > "$out" 2>/dev/null || rc=$?
+  ((rc != 1)) || echo splits
+  while IFS= read -r -d '' k && IFS= read -r -d '' v; do
+    [[ $k != step ]] || echo "$v"
+  done < "$out"
+  rm -f "$out"
+}
 # finish_from STEP → the steps past the merge, from STEP on (landing/land-after.ts), then the
 # end: exit 0, 5 when the flakes weren't all filed, 3 when the journal's record is left. A resume
 # that owes the quarantine's commit takes its turn in the landing queue between two runs.
@@ -1651,12 +1656,14 @@ finish_from() {
   ) || backlog_config=none
   after=(--branch "$branch" --main "$main" --loops "$loops" --trunk "$trunk" --worktree "$name" --skeptic-dir "$skeptic_dir"
     --land-pid "$$" "--local-only=$local_only" "--backlog-config=$backlog_config" ${resume:+--resume})
+  finishing=1
   run_phase "$land_here/land-after-acts.ts" --from "$1" "${after[@]}"
   if [[ $phase_outcome == go && ${phase_queue:-} == quarantine ]]; then
     quarantine_resume
     run_phase "$land_here/land-after-acts.ts" --from dev-sync --queued "${after[@]}"
   fi
-  journal_at=${phase_step:-}
+  finishing=""
+  journal_at=${phase_step:-$(journal_step_left)}
   phase_refused
   exit "${phase_exit_code:-1}"
 }
@@ -1764,7 +1771,8 @@ if [[ $path == local ]]; then
   }
   landed=true
   relink_types "$main" "$trunk_before"
-  quarantine_drop amend
+  # The merge is in and not yet pushed: nothing about a list may stop the landing here.
+  quarantine_drop amend || echo "warning: the quarantine's lines for $closing stay (ignored)" >&2
   kill_seam push
   push_local_landing
   queue_leave
