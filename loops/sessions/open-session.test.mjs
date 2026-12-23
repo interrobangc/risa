@@ -726,7 +726,7 @@ describe("a standing session started headless (RISA-4083)", () => {
 
 describe("the opener's old path (open-session.ts)", () => {
   const old = (args, extra = {}) =>
-    spawnSync(process.execPath, [join(main, "loops/sessions/open-session.ts"), ...args], {
+    runGroup(process.execPath, [join(main, "loops/sessions/open-session.ts"), ...args], {
       cwd: main,
       encoding: "utf8",
       env: { ...env, ...extra },
