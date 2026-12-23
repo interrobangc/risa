@@ -10,7 +10,7 @@ import {
   stuckSettings,
   topicJob,
 } from "./dispatch-stuck.ts";
-import { applyHeartbeat, heartbeatEvent } from "../sessions/heartbeat.ts";
+import { applyHeartbeat, heartbeatEvent } from "../sessions/heartbeat-event.ts";
 
 const NOW = Date.parse("2027-01-15T12:00:00Z");
 const LIMIT = 30 * 60_000;

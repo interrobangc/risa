@@ -114,8 +114,9 @@ export function sessionFacts(dir: string, opts: FactsOpts = {}): SessionFacts {
     recordOf: (name) => byName.get(name) ?? null,
     liveOf,
     stateOf(name) {
+      // Marked, it is being rotated in the gap between its two processes too.
+      if (rotatingNow(dir, name, byName.get(name), now)) return "rotating";
       const { state } = liveOf(name);
-      if (state !== "dead" && rotatingNow(dir, name, byName.get(name), now)) return "rotating";
       if (state !== "dead") return state;
       return pendingPid(dir, name, undefined, now) ? "starting" : "gone";
     },

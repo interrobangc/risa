@@ -27,7 +27,7 @@
 // RISA_JOBS_DIR as jobs gave it, RISA_JOB_ID, RISA_SESSIONS_DIR, the caller's RISA_MACHINE_CONFIG (when
 // set, even empty) and RISA_CLAUDE_CONFIG_DIR the job's configDir; then every RISA_JOB_POLL_MS it
 // looks for the result file and at the session's record (liveness.ts isLive). A result whose second
-// line is a failedLine fails the job (the context watch's past its hard limit, context.ts: a side
+// line is a failedLine fails the job (the context watch's past its hard limit, context-reminder.ts: a side
 // never rotates, RISA-1928). The session ending first, or a failed launch: one line, exit 1.
 //
 // The start (RISA-2171): once the opener returns 0 the side session counts alive while a

@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { jobsIn } from "../test-support/job-record.ts";
 import { activityOf, activityRows } from "./activity.ts";
-import { limitsFor } from "./context.ts";
+import { limitsFor } from "./context-size.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const ACTIVITY = new URL("./activity.ts", import.meta.url).pathname;

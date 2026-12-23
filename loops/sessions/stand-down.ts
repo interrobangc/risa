@@ -6,7 +6,7 @@
 // conversation reopened beside its fresh successor, and a coordinator's after its bye. Risa ends a
 // background session through its job (headless.ts stop: `claude stop <bgId>`, under every config
 // folder of the machine), never by a signal; this guard catches what still slips through. The
-// context hook (context.ts) asks it first on every call of a session with a record:
+// context hook (context-hook.ts) asks it first on every call of a session with a record:
 //
 //   - a record its program's own service runs (liveness.ts isHosted: Claude's) and the hook input's session_id;
 //   - no start of NAME in flight (start-claim.ts pendingPid: session.sh's start claim, which a reopen

@@ -83,7 +83,7 @@ export function runSliceHook(raw: string, env: NodeJS.ProcessEnv = process.env, 
   if (c.event !== null && c.event !== "PostToolUse") return "";
   // A helper's call is the heartbeat's alone; only the slice's own finished call is sized.
   if (c.agent) return "";
-  // A Codex slice's size is its driver's live number (context.ts sessionSize).
+  // A Codex slice's size is its driver's live number (context-size.ts sessionSize).
   const size = sessionSize(session as { cli?: unknown }, { sessions, name, pid, transcript: c.transcript });
   if (size === null) return "";
   const dir = contextDirOf(sessions);

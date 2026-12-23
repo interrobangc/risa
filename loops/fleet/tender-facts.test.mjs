@@ -6,7 +6,7 @@ import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "no
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "../config/config.ts";
-import { limitsFor } from "../sessions/context.ts";
+import { limitsFor } from "../sessions/context-size.ts";
 import { SCAN_SEC, recordFacts, tenderFacts, withHubFacts } from "./tender-facts.ts";
 import { scanners } from "../commands/state-tender.ts";
 import { connect } from "../store/hub-db.ts";
