@@ -82,7 +82,7 @@ import { headingsOf } from "../shared/headings.ts";
 import { mergedSlices } from "./slice-fields.ts";
 import { fenceReader, statusAt } from "./status.ts";
 import { docBudgetHook } from "../config/hooks.ts";
-import { loadPrettier } from "../check-plan-format.ts";
+import { loadPrettier } from "../shared/prettier.ts";
 
 /** Past this many bytes, a plan's _Status_ draws a warning. */
 export const STATUS_WARN_BYTES = 6 * 1024;

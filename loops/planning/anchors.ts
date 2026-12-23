@@ -110,7 +110,6 @@ import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join, posix } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import {
-  planFile,
   FILE_EXT,
   landedParts,
   lineAnchors,
@@ -118,9 +117,10 @@ import {
   planKind,
   sliceFields,
   sliceSections,
-} from "../planning/door.ts";
-import type { UnitKind } from "../planning/door.ts";
-import { fieldsErrorLine, planBudget } from "../check-plan.ts";
+} from "./slice-fields.ts";
+import type { UnitKind } from "./slice-fields.ts";
+import { planFile } from "./plan-home.ts";
+import { fieldsErrorLine, planBudget } from "./plan-check.ts";
 
 /** A symbol's last name, without a call's parentheses: `a.b()` → `b`. */
 const symbolWord = (symbol: string) => symbol.replace(/\(\)$/, "").split(".").pop() ?? symbol;

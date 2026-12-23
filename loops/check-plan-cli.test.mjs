@@ -515,7 +515,7 @@ describe("check-plan.mjs --script-tests, on a throwaway repo", () => {
 });
 
 describe("check-plan.mjs --plan on a plan of parts (RISA-4686)", () => {
-  it("passes a clean one with no model or budget line; a running topic's hot file, a Repo field and no units each fail", () => {
+  it("passes a clean one with no model or budget line; a running topic's hot file, a file of a context it claims, a Repo field and no units each fail", () => {
     const repo = tempDir("check-plan-parts-");
     try {
       mkdirSync(join(repo, "web"));
@@ -524,7 +524,13 @@ describe("check-plan.mjs --plan on a plan of parts (RISA-4686)", () => {
       mkdirSync(join(repo, "work"));
       writeFileSync(
         join(repo, "work/backlog.md"),
-        "# Backlog\n\n## Topics\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n| `wick` | — | — | `web/hot.js` | — |\n\n## Items\n",
+        "# Backlog\n\n## Topics\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n| `wick` | — | — | `web/hot.js`, `context:shed` | — |\n\n## Items\n",
+      );
+      // The claim `context:shed` is that context's modules, by the repo's map (RISA-1908).
+      mkdirSync(join(repo, "docs"));
+      writeFileSync(
+        join(repo, "docs/context-map.json"),
+        JSON.stringify({ contexts: [{ name: "shed", purpose: "Tools.", modules: ["web/f5.js"] }] }),
       );
       const git = (...a) =>
         runOk("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", ...a]);
@@ -542,13 +548,16 @@ describe("check-plan.mjs --plan on a plan of parts (RISA-4686)", () => {
       };
       const part = (/** @type {string} */ files, fields = "") =>
         `## Part 1: Lamp\n\n${fields}**Build:** change ${files}.\n\n**Accept:**\n\n- It lights.\n`;
-      const clean = run(part("`web/f1.js`, `web/f2.js`, `web/f3.js`, `web/f4.js`, `web/f5.js`"));
+      const clean = run(part("`web/f1.js`, `web/f2.js`, `web/f3.js`, `web/f4.js`, `lib.sh`"));
       expect(clean.stderr).toBe("");
       expect(clean.status).toBe(0);
       expect(clean.stdout).toContain("1 open part");
       const hot = run(part("`web/hot.js`"));
       expect(hot.status).toBe(1);
       expect(hot.stderr).toMatch(/^part 1: .*wick/m);
+      const claimed = run(part("`web/f5.js`"));
+      expect(claimed.status).toBe(1);
+      expect(claimed.stderr).toMatch(/^part 1: names web\/f5\.js, under wick's hot files \(web\/f5\.js\)/m);
       const side = run(part("`web/f1.js`", "Repo: other\n\n"));
       expect(side.status).toBe(1);
       expect(side.stderr).toMatch(/^error: part 1: .*Repo/m);

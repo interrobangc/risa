@@ -23,7 +23,7 @@ import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 const BIN_RISA = fileURLToPath(new URL("../../bin/risa", import.meta.url));
 const NODE_STUBS = [
   "loops/cost/metrics.ts",
-  "loops/checks/anchors.ts",
+  "loops/planning/anchors.ts",
   "loops/asks/ask.ts",
   "loops/asks/notice.ts",
   "loops/asks/skeptic.ts",
@@ -91,7 +91,16 @@ function install(/** @type {string} */ top) {
   copyFileSync(BIN_RISA, join(top, "bin/risa"));
   for (const rel of NODE_STUBS) {
     mkdirSync(dirname(join(top, rel)), { recursive: true });
-    writeFileSync(join(top, rel), NODE_STUB(join(top, rel)), { mode: 0o755 });
+    // Planning's door imports anchors.ts: its stub speaks only when it is the file started.
+    const imported = rel === "loops/planning/anchors.ts";
+    const stub = NODE_STUB(join(top, rel));
+    writeFileSync(
+      join(top, rel),
+      imported
+        ? `export const anchorsRun = undefined;\nif (process.argv[1]?.endsWith("${rel}")) {\n${stub}}\n`
+        : stub,
+      { mode: 0o755 },
+    );
   }
   for (const rel of SCRIPT_STUBS) writeFileSync(join(top, rel), SCRIPT_STUB(join(top, rel)), { mode: 0o755 });
 }
@@ -371,7 +380,7 @@ const PROGRAM = {
   notices: "asks/notice.ts",
   watch: "sessions/watch.ts",
   "status-trim": "planning/status-trim.ts",
-  anchors: "checks/anchors.ts",
+  anchors: "planning/anchors.ts",
   metrics: "cost/metrics.ts",
   wait: "lease.sh",
   queue: "dispatch/queue.ts",

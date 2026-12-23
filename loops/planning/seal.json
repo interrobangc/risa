@@ -1,17 +1,17 @@
 {
   "door": "loops/planning/door.ts",
   "entries": [
+    "loops/planning/anchors.ts",
     "loops/planning/plan-sync.ts",
     "loops/planning/slice-fields.ts",
     "loops/planning/status-trim.ts"
   ],
   "imports": ["config", "backlog", "roles", "loops/store/private-store-write.ts"],
-  "leaving": {
-    "loops/check-plan-format.ts": "Part 5"
-  },
+  "leaving": {},
   "exports": [
     "PLAN_KINDS",
     "PlanError",
+    "anchorsRun",
     "busyBranches",
     "busyTopics",
     "checkPlans",
@@ -29,6 +29,7 @@
     "opusReason",
     "parseFieldsLine",
     "planAnswer",
+    "planCli",
     "planFile",
     "planFileIn",
     "planHome",
@@ -51,8 +52,5 @@
     "writeRows",
     "writeWaveLine"
   ],
-  "temporary": {
-    "FILE_EXT": "Part 5",
-    "NO_CHECK": "Part 5"
-  }
+  "temporary": {}
 }

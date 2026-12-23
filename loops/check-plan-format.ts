@@ -23,49 +23,15 @@
 //   → a line per copy it formatted; exit 0 (1 only on a fault it couldn't get past)
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import "./config/config-or-exit.ts";
 import { PLAN_KINDS, reformat } from "./planning/door.ts";
 import { isMain } from "./shared/is-main.mjs";
-
-/** Prettier's calls used here and in planning/status-trim.ts. */
-type Prettier = {
-  format: (text: string, options: Record<string, unknown>) => string | Promise<string>;
-  getFileInfo: (
-    file: string,
-    options: { ignorePath: string[] },
-  ) => Promise<{ ignored: boolean; inferredParser: string | null }>;
-  resolveConfig: (file: string) => Promise<Record<string, unknown> | null>;
-};
+import { loadPrettier } from "./shared/prettier.ts";
+import type { Prettier } from "./shared/prettier.ts";
 
 const git = (dir: string, args: string[]) =>
   execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-
-/**
- * Prettier, from the project's checkout or else Risa's own install; null when
- * neither has it (a release folder has no node_modules, RISA-1023).
- */
-export async function loadPrettier(
-  repo: string,
-  own: () => Promise<unknown> = () => import("prettier"),
-): Promise<Prettier | null> {
-  const tries: (() => Promise<unknown>)[] = [
-    () => import(pathToFileURL(createRequire(join(repo, "package.json")).resolve("prettier")).href),
-    own,
-  ];
-  for (const load of tries) {
-    try {
-      const mod = (await load()) as (Prettier & { default?: Prettier }) | undefined;
-      const prettier = typeof mod?.format === "function" ? mod : mod?.default;
-      if (typeof prettier?.format === "function") return prettier;
-    } catch {
-      /* not there: try the next */
-    }
-  }
-  return null;
-}
 
 /**
  * The files under PLANS (relative to DIR) that the common git dir's info/exclude keeps
