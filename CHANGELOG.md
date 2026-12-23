@@ -4,6 +4,19 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **Refusal messages hold every entry:** A project does nothing; a refusal's message now always holds every entry put in it, whichever reader sends it. (RISA-4799)
+- **Refused filings told once:** A project does nothing; a refused filing is now told once, even when two readers found it or a sender died after its send. (RISA-4799)
+
+### Other changes
+
+- **Answers from stdout programs kept:** A job on a program that answers on stdout now keeps its answer. (RISA-4804)
+- **Socket events and older companions:** There is now one list of the events that note a post's socket, and last release's companions still start. (RISA-4804)
+- **Per-program table types:** The per-program tables are now typed for any program's id. (RISA-4804)
+- **Programs asked what they can do:** Code outside providers now asks a program's adapter or loops over the programs instead of testing its name, a check fails any new name test, and each program reads its own opening words and says whether it is new enough. (RISA-4804, RISA-4910, RISA-4911)
+- **Backlog responsibilities rearranged:** `unblock` is given the states it judges, notices go back to the caller, and CI's filing now belongs to testing. (RISA-4799)
+
 ## v0.37.2
 
 ### Changes a project may need to act on
