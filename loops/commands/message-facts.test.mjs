@@ -1,0 +1,232 @@
+// The facts a send is handed (message-facts.ts), against what is on disk in a throwaway checkout: its
+// sessions' records and heartbeats, a job's owner, the backlog's topics, the store's homes and claims.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { beforeEach, describe, expect, it } from "vitest";
+import { CLAIMS_FILE } from "../fleet/fleet-claims.ts";
+import { HOMES_FILE } from "../fleet/home.ts";
+import { processOf } from "../shared/processes.ts";
+import { storeFor } from "../store/private-store-write.ts";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { addressFacts, callerOf, consoleFacts, sendFacts } from "./message-facts.ts";
+
+const AT = "2026-12-01T09:00:00.000Z";
+/** @type {string} */ let main;
+/** @type {Record<string, string | undefined>} */ let env;
+/** @type {ReturnType<typeof storeFor>} */ let store;
+/** @type {string} */ let started;
+
+/** VALUE as JSON at PATH in the checkout. */
+const put = (/** @type {string} */ path, /** @type {unknown} */ value) => {
+  mkdirSync(dirname(join(main, path)), { recursive: true });
+  writeFileSync(join(main, path), JSON.stringify(value));
+};
+/** The record of the session NAME, running as this process unless EXTRA says otherwise. */
+const session = (/** @type {string} */ name, extra = {}) =>
+  put(`.loops/.sessions/${name}.json`, { pid: process.pid, started, ...extra });
+const slice = (/** @type {string} */ name, extra = {}) =>
+  session(name, { kind: "slice", topic: "rye", headless: "true", ...extra });
+const inStore = (/** @type {string} */ file, /** @type {unknown} */ value) =>
+  store.write(file, () => `${JSON.stringify(value)}\n`, `fixture ${file}`, { log: () => {} });
+const claimOn = (/** @type {string} */ machine, renewedAt = new Date().toISOString()) =>
+  inStore(CLAIMS_FILE, {
+    v: 1,
+    claims: [
+      {
+        project: "bakery",
+        topic: "oats",
+        machine,
+        account: null,
+        at: renewedAt,
+        renewedAt,
+        state: "running",
+      },
+    ],
+  });
+
+beforeEach(() => {
+  const root = testTempDir("message-facts");
+  const remote = join(root, "store.git");
+  expect(runGroup("git", ["init", "-q", "--bare", "-b", "main", remote]).status).toBe(0);
+  main = join(root, "bakery");
+  const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+  // Its config is named bakery-app, its store's file bakery.
+  put("risa.json", { ...fixture, name: "bakery-app", inbox: { repo: remote, file: "bakery.md" } });
+  mkdirSync(join(main, "plans"));
+  writeFileSync(
+    join(main, "plans", "backlog.md"),
+    "# Backlog\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n| `rye` | — | — | — | — |\n",
+  );
+  writeFileSync(join(root, "machine.json"), JSON.stringify({ repos: [{ path: main }] }));
+  const git = { NAME: "Fleet Test", EMAIL: "fleet@example.invalid" };
+  env = {
+    ...process.env,
+    HOME: join(root, "home"),
+    ...Object.fromEntries(
+      Object.entries(git).flatMap(([k, v]) => [
+        [`GIT_AUTHOR_${k}`, v],
+        [`GIT_COMMITTER_${k}`, v],
+      ]),
+    ),
+    RISA_CONFIG: join(main, "risa.json"),
+    RISA_MACHINE_CONFIG: join(root, "machine.json"),
+    RISA_MACHINE_NAME: "alpha",
+    RISA_INBOX_STORE: join(root, "clones"),
+    RISA_MESSAGES_DIR: "",
+    RISA_SESSIONS_DIR: "",
+    RISA_SESSION: "",
+    RISA_SESSION_NAME: "",
+    RISA_JOB_ID: "",
+  };
+  store = storeFor(remote, { env });
+  started = new Date(processOf(process.pid)?.startedMs ?? NaN).toISOString();
+});
+
+describe("a send's routes", () => {
+  it("are this project by both its names, the homes but the inbox's, and the store's projects", () => {
+    const home = (/** @type {string} */ machine) => ({ machine, since: AT });
+    inStore(HOMES_FILE, { faraway: home("beta"), inbox: home("alpha") });
+    const facts = sendFacts(main, { env });
+    expect(facts.routes()).toMatchObject({
+      self: "bakery",
+      configName: "bakery-app",
+      machine: "alpha",
+      own: { main, backlog: false },
+      storeProjects: ["faraway"],
+    });
+    expect(Object.keys(facts.routes().homes)).toEqual(["faraway"]);
+  });
+
+  it("know a project new in the store only after a fetch", () => {
+    inStore(HOMES_FILE, {});
+    const facts = sendFacts(main, { env });
+    expect(facts.routes().storeProjects).toEqual([]);
+    const theirs = { ...env, RISA_INBOX_STORE: join(dirname(main), "other-clones") };
+    storeFor(join(dirname(main), "store.git"), { env: theirs }).write(
+      HOMES_FILE,
+      () => JSON.stringify({ dairy: { machine: "beta", since: AT } }),
+      "a new home",
+      { log: () => {} },
+    );
+    expect(facts.routes().storeProjects).toEqual([]);
+    expect(facts.refetched().storeProjects).toEqual(["dairy"]);
+  });
+});
+
+describe("a send's address", () => {
+  const address = () => sendFacts(main, { env }).address(main, "bakery");
+
+  it("reads the live sessions, the topics, and an ended slice's restart", () => {
+    slice("slice-rye-1");
+    slice("slice-rye-2", { ended: AT });
+    session("prd-rye", { kind: "prd", pid: 99_999_999 });
+    const facts = address();
+    expect([...facts.live]).toEqual(["slice-rye-1"]);
+    expect([...facts.topics()]).toEqual(["rye"]);
+    expect(facts.ended("slice-rye-2")).toContain("slice rye 2 --restart");
+    for (const name of ["slice-rye-1", "prd-rye", "nobody"]) expect(facts.ended(name)).toBeNull();
+  });
+
+  it("reads a live slice as idle by its heartbeat, never one at work or one that takes posts", () => {
+    const beat = { pid: process.pid, firstAt: AT, busyAt: AT, stoppedAt: AT, running: {} };
+    slice("slice-rye-1");
+    slice("slice-rye-2");
+    slice("slice-rye-3", { inboxSocket: "/run/fictional.sock" });
+    slice("slice-rye-4");
+    put(".loops/.heartbeat/slice-rye-1/session.json", beat);
+    put(".loops/.heartbeat/slice-rye-2/session.json", { ...beat, running: { c1: { tool: "Bash", at: AT } } });
+    put(".loops/.heartbeat/slice-rye-3/session.json", beat);
+    const { idle } = addressFacts(main, true, env);
+    expect(idle("slice-rye-1")).toMatchObject({ since: AT });
+    expect(idle("slice-rye-1")?.restart).toContain("slice rye 1 --restart");
+    for (const n of [2, 3, 4]) expect(idle(`slice-rye-${n}`)).toBeNull();
+  });
+
+  it("reads another machine's fresh claim on a name's topic, never this one's or a stale one", () => {
+    claimOn("beta");
+    expect(address().elsewhere("slice-oats-3")).toBe(true);
+    for (const name of ["slice-rye-3", "hotfix-oats"]) expect(address().elsewhere(name)).toBe(false);
+    claimOn("alpha");
+    expect(address().elsewhere("prd-oats")).toBe(false);
+    claimOn("beta", AT);
+    expect(address().elsewhere("prd-oats")).toBe(false);
+  });
+
+  it("throws where the claims or the topics can't be read", () => {
+    store.write(CLAIMS_FILE, () => "not json\n", "a broken claims file", { log: () => {} });
+    expect(() => address().elsewhere("prd-oats")).toThrow();
+    env.RISA_CONFIG = join(main, "risa.json");
+    writeFileSync(join(main, "risa.json"), "not json");
+    expect(() => addressFacts(main, true, env).topics()).toThrow();
+  });
+});
+
+describe("a send with no address, to the own project", () => {
+  const to = (extra = {}, text = "the wave landed") =>
+    sendFacts(main, { env: { ...env, ...extra } }).defaultTo(text);
+  const JOB = { RISA_JOB_ID: "j1" };
+
+  it("goes to the backlog session from the live coordinator and from what the backlog session runs", () => {
+    session("backlog", { kind: "backlog" });
+    session("coordinator", { kind: "coordinator" });
+    session("side", { kind: "backlog", role: "task" });
+    put("jobs/j1.json", { id: "j1", owner: "backlog" });
+    const jobs = { ...JOB, RISA_JOBS_DIR: join(main, "jobs") };
+    for (const from of [{ RISA_SESSION_NAME: "coordinator" }, { RISA_SESSION_NAME: "side" }, jobs])
+      expect(to(from)).toBe("backlog");
+    expect(to({ RISA_SESSION_NAME: "coordinator" }, "Report (bug) from rye: a fault")).toBeNull();
+    expect(to({ RISA_SESSION_NAME: "prd-rye" })).toBeNull();
+  });
+
+  it("goes to the project's mailbox while no backlog session is live", () => {
+    session("coordinator", { kind: "coordinator" });
+    session("backlog", { kind: "backlog", ended: AT });
+    expect(to({ RISA_SESSION_NAME: "coordinator" })).toBeNull();
+  });
+});
+
+describe("a console's facts", () => {
+  it("are each session's topic by its record and whether it is live, and the home when it is elsewhere", () => {
+    session("prd-rye", { kind: "prd", topic: "rye" });
+    session("plan-oats", { kind: "plan", ended: AT });
+    inStore(HOMES_FILE, { bakery: { machine: "beta", since: AT } });
+    const facts = consoleFacts(main, { env });
+    expect(Object.fromEntries(facts.records())).toEqual({
+      "prd-rye": { topic: "rye", live: true },
+      "plan-oats": { topic: null, live: false },
+    });
+    expect([facts.self(), facts.home(), facts.homeElsewhere()]).toEqual([
+      { project: "bakery", machine: "alpha" },
+      "beta",
+      "beta",
+    ]);
+    inStore(HOMES_FILE, { bakery: { machine: "alpha", since: AT } });
+    expect(facts.homeElsewhere()).toBeNull();
+  });
+
+  it("say of an error whether it is the claims' own", () => {
+    store.write(CLAIMS_FILE, () => "not json\n", "a broken claims file", { log: () => {} });
+    const facts = consoleFacts(main, { env });
+    let thrown;
+    try {
+      facts.claimed("oats");
+    } catch (e) {
+      thrown = e;
+    }
+    expect([facts.claimsUnread(thrown), facts.claimsUnread(new Error("another"))]).toEqual([true, false]);
+  });
+});
+
+describe("a caller", () => {
+  it("reads the project's mailbox as its role holder or with no session, its own folder else", () => {
+    const own = (/** @type {string} */ name) => join(main, ".loops", ".messages-to", name);
+    const project = join(main, ".loops", ".messages");
+    const of = (/** @type {string} */ name) =>
+      callerOf(main, { ...env, RISA_SESSION_NAME: name, RISA_NO_SESSION: "1" });
+    expect(of("prd-rye")).toEqual({ dir: own("prd-rye"), folder: own("prd-rye") });
+    expect(of("tender")).toEqual({ dir: project, folder: own("tender") });
+    expect(of("coordinator")).toEqual({ dir: project, folder: project });
+    expect(of("")).toEqual({ dir: project, folder: null });
+  });
+});

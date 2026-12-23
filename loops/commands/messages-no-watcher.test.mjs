@@ -9,14 +9,14 @@
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { pickupFacts } from "../commands/pickup-facts.ts";
+import { pickupFacts } from "./pickup-facts.ts";
 import { cloneName } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { HubDown } from "../store/hub-db.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
 import { HUB_STATE, MARKER_FILE, markerText } from "../store/live-backend.ts";
-import { sentList } from "./message.ts";
+import { sentList } from "./message-send.ts";
 import { PICKUP_DOWN_SEC, PICKUP_SEC, nextPassSec, pickupPass } from "../messaging/pickup.ts";
 import { watchLockOf } from "../messaging/watch-lock.ts";
 import { listMessages, mailboxDir } from "../messaging/messages.ts";

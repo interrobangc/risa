@@ -34,12 +34,12 @@ import {
   defaultDir,
   isHeadless,
   isLive,
-  isSessionName,
   liveDirRefusal,
   liveState,
   readRecord,
   writeRecord,
 } from "./sessions.ts";
+import { isSessionName } from "../shared/session-name.ts";
 import { Refusal, accountsProgram, adapterFor } from "../providers/door.ts";
 import type { RunnerRecord, Stopped } from "../providers/door.ts";
 import { companionOf, launchOf } from "./launch-facts.ts";

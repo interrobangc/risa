@@ -14,7 +14,7 @@ import { freshHub } from "./test-hub.ts";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 
 /** A message to send, as deliverLocal takes it. */
-type Message = Parameters<typeof import("../asks/message.ts").deliverLocal>[1];
+type Message = Parameters<typeof import("../messaging/send.ts").deliverLocal>[1];
 
 /** A test file's one hub: its url, the machine key every send of the file signs with, and drop. */
 export type MailboxHub = { url: string; key: string; drop: () => Promise<void> };

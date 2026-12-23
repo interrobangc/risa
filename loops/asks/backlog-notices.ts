@@ -4,7 +4,7 @@
 // fails, or whose sender dies first, is sent by a later command, and one sent twice under its id is
 // one message on the hub.
 import { telling, told } from "../../backlog/door.ts";
-import { send } from "./message.ts";
+import { send } from "../commands/message-send.ts";
 import type { Notice } from "../../backlog/door.ts";
 
 /** NOTICES sent, a line on each through SAY (stderr). Never fails its command. */

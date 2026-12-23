@@ -24,7 +24,8 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { publicKeyOf, signEnvelope } from "./envelope.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
 import { BACKOFF_FIRST_MS, claimsDirOf, sweepInboxes } from "../asks/inbox-sweep.ts";
-import { readerOf, readerTest, waitForMessages } from "../asks/message.ts";
+import { readerOf } from "../commands/message-facts.ts";
+import { readerTest, waitForMessages } from "../asks/message.ts";
 import {
   FIRST_SEEN,
   SESSION_KEEP_MS,

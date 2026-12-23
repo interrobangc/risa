@@ -32,14 +32,9 @@ import {
   verifyConsole,
 } from "../messaging/messages.ts";
 import { UNDONE_MIN, staleUndone, undoneMinOf } from "./report-hold.ts";
-import { age } from "./asks.ts";
-import {
-  RECORD_WAIT_MS,
-  fileConsole,
-  formatMessages,
-  waitForMessages,
-  waitedSessionLive,
-} from "./message.ts";
+import { age } from "../shared/age.ts";
+import { RECORD_WAIT_MS, formatMessages, waitForMessages, waitedSessionLive } from "./message.ts";
+import { fileConsole } from "../messaging/console-send.ts";
 import { recordOf } from "../commands/message-wait-stop.ts";
 import { readEnv, runStop } from "../messaging/wait-stop.ts";
 import { alive, runGroup, runShort, spawnGroup, tempDir } from "../test-support/test-temp.mjs";

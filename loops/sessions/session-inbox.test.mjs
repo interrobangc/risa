@@ -18,7 +18,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
-import { addressFacts } from "../asks/message.ts";
+import { addressFacts } from "../commands/message-facts.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { codexShim } from "../test-support/fake-codex-app-server.ts";
 import { heartbeatDirOf } from "./heartbeat.ts";

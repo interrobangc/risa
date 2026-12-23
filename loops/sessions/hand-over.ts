@@ -9,7 +9,7 @@
 // session: `dispatch --restart` takes it out of the dispatcher it starts, session.sh unsets it.
 //
 // The front door loads this file on every command, so it loads what it reads only when asked,
-// and the send is a child (hand-over-send.ts): asks/message.ts can't be required.
+// and the send is a child (hand-over-send.ts).
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";

@@ -2,7 +2,7 @@
 // importing sessions.ts alone, so the context hook (context.ts) loads it without the
 // hub's modules; coordinator.ts re-exports it, and every other module imports it there.
 // backlogLiveIn, the main backlog session's live test, sits beside it for the same readers
-// (the backlog folder's routing: message.ts send, asks/wait-tell.ts; RISA-1761).
+// (the backlog folder's routing: commands/message-facts.ts, asks/wait-tell.ts; RISA-1761).
 import { readRecord, recordLive } from "./sessions.ts";
 
 /** The coordinator's record name and kind. */
