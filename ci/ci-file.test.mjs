@@ -203,7 +203,10 @@ describe("the trunk blame and ci file read", () => {
     return { io, calls, lines };
   }
   const split = (/** @type {any} */ io) =>
-    splitAgainstDev({ branch: "slice/t/5", verdict: { kind: "file" }, run: null, waitMin: 1 }, io);
+    splitAgainstDev(
+      { branch: "slice/t/5", verdict: { kind: "file" }, run: null, waitMin: 1, onCompared: () => {} },
+      io,
+    );
 
   it("blame fetches origin main and reads refs/remotes/origin/main when the trunk is main", async () => {
     vi.stubEnv("RISA_CONFIG", MAIN_CONFIG);

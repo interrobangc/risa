@@ -1,13 +1,11 @@
 // ci-blame.mjs: part of `ci` (ci.mjs has the map). `ci blame`: a flake verdict's
 // flaky tests placed by the branch's files, and a file or brake verdict split against a run on the trunk's tip (the config's
 // branches.trunk; "dev" in names and JSON fields), the trunk's failures filed and
-// their brake notices posted or withdrawn (the pure rules are blame.mjs). The gate
-// shares splitAgainstDev.
+// the caller told of the comparison (the pure rules are blame.mjs). The gate shares
+// splitAgainstDev.
 import {
   blameExit,
   blameSlices,
-  brakeNotice,
-  clearsBrakeNotice,
   devFindings,
   devResultUsable,
   devRunPlan,
@@ -15,8 +13,6 @@ import {
   messageLine,
   missingModule,
   namedPaths,
-  noticeKey,
-  parseBrakeNotice,
   setupLine,
   splitFailures,
   starvedFailures,
@@ -25,7 +21,7 @@ import {
   verdictFailures,
 } from "./blame.mjs";
 import { keepsVerdict } from "../loops/check-plan.mjs";
-import { backlogIds, branchKinds } from "../loops/config/config.ts";
+import { branchKinds } from "../loops/config/config.ts";
 import { narrowedCommit } from "./ci-commits.mjs";
 import { DEFAULT_WAIT_MIN, EXIT } from "./ci-io.mjs";
 import { checkLines } from "./filing.mjs";
@@ -44,6 +40,10 @@ import { ciTiers } from "./tier-data.mjs";
 /**
  * @typedef {import("./ci-io.mjs").Io} Io
  * @typedef {import("./ci-io.mjs").Run} Run
+ * @typedef {(io: Io, compared: { split: import("./blame.mjs").Split, ids: Map<string, string>, trunk: string, ran: any }) => void} OnCompared
+ *   told of each comparison once the trunk's failures are filed, before a line of the
+ *   split is printed, with the Io in use: `ids` the filed items by the failure's key, `ran`
+ *   the trunk verdict it was compared with, usable or not (null with none)
  */
 
 /** The config's trunk (branches.trunk), read when a command runs, never at import. */
@@ -103,7 +103,7 @@ export function logFailure(
   if (message) io.log(`      ${message}`);
 }
 
-/** File the trunk's failures, post one notice per trunk brake, and withdraw the ones a pass cleared. */
+/** File the trunk's failures: the filed ids by key. */
 function fileDevFailures(
   /** @type {Io} */ io,
   /** @type {import("./blame.mjs").Split} */ split,
@@ -122,78 +122,7 @@ function fileDevFailures(
     for (const f of out?.filed ?? []) ids.set(f.key, f.id);
     for (const line of checkLines(out)) io.log(line);
   }
-  const board = io.board?.();
-  if (!board) return ids;
-  try {
-    const live = board.list();
-    const posted = new Set(live.map((n) => noticeKey(n.text, from.trunk)).filter(Boolean));
-    for (const f of split.dev) {
-      const id = ids.get(f.key);
-      if (!f.brake || !id || posted.has(f.key)) continue;
-      board.post(brakeNotice(id, f, from.trunk));
-      posted.add(f.key);
-    }
-    const passed = new Set(split.branch.filter((f) => !f.absent).map((f) => f.key));
-    for (const n of live) {
-      const key = noticeKey(n.text, from.trunk);
-      if (key && passed.has(key)) board.withdraw(n.id);
-    }
-  } catch (e) {
-    io.log(`warning: the notice board: ${/** @type {Error} */ (e).message}`);
-  }
   return ids;
-}
-
-/**
- * Withdraw the live trunk-brake notices a trunk run's verdict cleared (RISA-1113):
- * the notice's item has a commit (the backlog's `commit`) on the tip the verdict ran,
- * and the verdict ran the notice's job or file and passed it (blame.mjs's
- * clearsBrakeNotice). A failing board or backlog read warns and withdraws nothing.
- * `ci blame`, `ci gate`, `ci run` and `ci status` call it on each trunk verdict they read.
- * @param {Io} io
- * @param {any} verdict a run on the trunk's tip (a narrowed run's target is that tip)
- * @param {string} [trunk] the config's when not given
- * @returns {string[]} the notices withdrawn
- */
-export const clearFixedNotices = (/** @type {Io} */ io, /** @type {any} */ verdict, trunk = trunkBranch()) =>
-  sweepFixedNotices(io, verdict, trunk).gone;
-
-/**
- * clearFixedNotices, saying too whether the sweep read what it needed (RISA-1157):
- * `swept` is true when the board was read and, with a live trunk-brake notice, the
- * backlog too, so the sweep is done for that verdict; false leaves it to retry.
- * @param {Io} io
- * @param {any} verdict
- * @param {string} [trunk]
- * @returns {{ gone: string[], swept: boolean }}
- */
-export function sweepFixedNotices(io, verdict, trunk = trunkBranch()) {
-  /** @type {string[]} */ const gone = [];
-  const board = verdict && io.backlogItems ? io.board?.() : undefined;
-  if (!board || !io.backlogItems) return { gone, swept: false };
-  try {
-    const live = board.list().filter((n) => parseBrakeNotice(n.text, trunk));
-    if (!live.length) return { gone, swept: true };
-    const items = io.backlogItems();
-    if (!items) {
-      io.log(`warning: could not read the backlog, so no ${trunk} brake notice is cleared`);
-      return { gone, swept: false };
-    }
-    const commits = new Map(items.map((i) => [backlogIds().normalize(i.id), i.commit]));
-    const onTip = (/** @type {string} */ commit, /** @type {string} */ tip) =>
-      io.git(["merge-base", "--is-ancestor", `${commit}^{commit}`, `${tip}^{commit}`]).ok;
-    for (const n of live) {
-      const commit = commits.get(/** @type {{ id: string }} */ (parseBrakeNotice(n.text, trunk)).id);
-      if (!clearsBrakeNotice(n, { commit, verdict, onTip, trunk })) continue;
-      board.withdraw(n.id);
-      gone.push(n.id);
-      io.log(`withdrew "${n.text}": its fix is on ${trunk} and passes there`);
-    }
-  } catch (e) {
-    io.log(`warning: the notice board: ${/** @type {Error} */ (e).message}`);
-    return { gone, swept: false };
-  }
-  return { gone, swept: true };
 }
 
 /**
@@ -207,12 +136,12 @@ export function sweepFixedNotices(io, verdict, trunk = trunkBranch()) {
  * there, a finished narrowed run of the tip's that ran the planned files (the gate's,
  * RISA-3358), or one behind the tip past only commits that keep a verdict
  * (trunkVerdict, RISA-1438). `onRun` hears the failures just before a run is requested, so they
- * can be named before the wait.
- * @param {{ branch: string, verdict: any, run: Run | null, waitMin: number | null, trunk?: string, onTrunk?: (devSha: string) => void, onRun?: (failures: ReturnType<typeof verdictFailures>) => void }} request
+ * can be named before the wait. `onCompared` is told of the comparison (OnCompared).
+ * @param {{ branch: string, verdict: any, run: Run | null, waitMin: number | null, onCompared: OnCompared, trunk?: string, onTrunk?: (devSha: string) => void, onRun?: (failures: ReturnType<typeof verdictFailures>) => void }} request
  * @param {Io} io
  */
 export async function splitAgainstDev(
-  { branch, verdict, run, waitMin, trunk = trunkBranch(), onTrunk, onRun },
+  { branch, verdict, run, waitMin, onCompared, trunk = trunkBranch(), onTrunk, onRun },
   io,
 ) {
   if (!io.git(["fetch", "--quiet", "origin", trunk]).ok) return `could not fetch ${trunk}`;
@@ -288,7 +217,7 @@ export async function splitAgainstDev(
   const split = splitFailures(failures, dev, absent, devCauses, touched);
   const from = { branch, trunk, ...(run?.url ? { url: run.url } : {}) };
   const ids = fileDevFailures(io, split, from);
-  if (ran) clearFixedNotices(io, ran, trunk);
+  onCompared(io, { split, ids, trunk, ran });
   return {
     devSha,
     failures,
@@ -455,10 +384,13 @@ function blameFlakes({ branch, sha, verdict, json }, io, realLog) {
  * `ci blame`: split the latest file or brake verdict against the trunk's tip, or,
  * with none on the tip, the verdict behind only docs, tooling or CI lists. A flake
  * verdict's flaky tests go to the branch or the trunk by its files (blameFlakes).
- * @param {{ branch: string, sha: string, json?: boolean, waitMin?: number }} request
+ * @param {{ branch: string, sha: string, onCompared: OnCompared, json?: boolean, waitMin?: number }} request
  * @param {Io} realLog
  */
-export async function blame({ branch, sha: tip, json = false, waitMin = DEFAULT_WAIT_MIN }, realLog) {
+export async function blame(
+  { branch, sha: tip, onCompared, json = false, waitMin = DEFAULT_WAIT_MIN },
+  realLog,
+) {
   const io = json ? { ...realLog, log: () => {} } : realLog;
   let found = findVerdict({ sha: tip }, io);
   let sha = tip;
@@ -506,7 +438,7 @@ export async function blame({ branch, sha: tip, json = false, waitMin = DEFAULT_
       );
   };
   const result = await splitAgainstDev(
-    { branch, verdict, run, waitMin, trunk, onTrunk, ...(json ? {} : { onRun }) },
+    { branch, verdict, run, waitMin, onCompared, trunk, onTrunk, ...(json ? {} : { onRun }) },
     io,
   );
   if (typeof result === "string") return unknown(realLog, result);

@@ -367,7 +367,6 @@ export const KNOWN_EXCEPTIONS: Record<"run-group" | "fixture-copy" | "fixed-time
     "backlog/reopen.test.mjs",
     "backlog/set-topic-row.test.mjs",
     "backlog/inbox/signal-match.test.mjs",
-    "ci/blame.test.mjs",
     "ci/candidate.test.mjs",
     "ci/ci-ids.test.mjs",
     "ci/ci.test.mjs",

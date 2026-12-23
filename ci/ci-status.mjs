@@ -1,7 +1,8 @@
 // ci-status.mjs: part of `ci` (ci.mjs has the map). `ci status`: each
 // branch's latest whole-tier verdict for `status`, through the status
 // cache, short when GitHub is away.
-import { sweepFixedNotices, trunkBranch } from "./ci-blame.mjs";
+import { sweepFixedNotices } from "./brake-notice.mjs";
+import { trunkBranch } from "./ci-blame.mjs";
 import { EXIT, RUNS_CACHE, RUN_FIELDS, WORKFLOW_NAME } from "./ci-io.mjs";
 import { readVerdict } from "./ci-runs.mjs";
 import { ciTiers } from "./tier-data.mjs";

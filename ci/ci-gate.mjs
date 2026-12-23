@@ -7,7 +7,8 @@ import { toolCmd } from "../loops/config/config.ts";
 import { writeFileSync } from "node:fs";
 
 import { guardCrossings, keepsVerdict, syncTier } from "../loops/check-plan.mjs";
-import { clearFixedNotices, splitAgainstDev, trunkBranch } from "./ci-blame.mjs";
+import { clearFixedNotices, tellBrakes } from "./brake-notice.mjs";
+import { splitAgainstDev, trunkBranch } from "./ci-blame.mjs";
 import { DEFAULT_WAIT_MIN, EXIT, exitFor, kindOf } from "./ci-io.mjs";
 import {
   findLandedVerdict,
@@ -196,7 +197,10 @@ export async function gate(
 
   /** @type {import("./gate.mjs").Blamed | null} */ let blamed = null;
   if (needsBlame(verdict, touched)) {
-    const result = await splitAgainstDev({ branch, verdict, run, waitMin, trunk }, io);
+    const result = await splitAgainstDev(
+      { branch, verdict, run, waitMin, trunk, onCompared: tellBrakes },
+      io,
+    );
     if (typeof result === "string") io.log(`blame: ${result}`);
     else blamed = result;
   }

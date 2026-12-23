@@ -53,7 +53,7 @@ describe("a former id prefix in CI", () => {
 
   it("blame reads a dev-brake notice that names a former id", () => {
     const got = run(
-      `const { noticeKey } = await import("./blame.mjs");
+      `const { noticeKey } = await import("./brake-notice.mjs");
        console.log(JSON.stringify([noticeKey("dev brake B-5 [ci-key k1]"), noticeKey("dev brake RISA-5 [ci-key k2]"), noticeKey("dev brake C-5 [ci-key k3]")]));`,
     );
     expect(got).toEqual(["k1", "k2", null]);
