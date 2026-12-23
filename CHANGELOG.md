@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.45.0
+
 ### Changes a project may need to act on
 
 - **Scheduling behind its own door:** a copy of `loops/` must include `scheduling`, or the load now fails (before, the tick ran without the ranks); otherwise a project does nothing. In unpinning, an unreadable record is now reported on stderr instead of skipped silently, a `.json` file whose name is no session name is passed over, and under Vitest `writeRecord` now refuses to write to a live checkout's records folder (RISA-5063)
