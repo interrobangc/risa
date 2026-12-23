@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.41.0
+
 ### Other changes
 
 - **A slice's brief and backtick lines:** a line of backticks with more after them is now read as inline code, not an opened fence, so it can't hide the card or a heading after it. The brief finds the card through planning's door, and one fence reader serves all (RISA-4925)
