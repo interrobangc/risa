@@ -52,13 +52,25 @@ describe("the edits", () => {
     expect(none).toEqual({ v: 1, claims: [] });
   });
 
-  it("refuses a held topic, naming the holder, its claims as given", () => {
-    const before = frozen(claimA.claims);
-    const r = claimTopic(claimA.claims, { ...one, machine: "mac-b", at: "2026-11-29T12:05:00.000Z" });
-    expect(r.claims).toBe(claimA.claims);
-    expect(r.holder?.machine).toBe("mac-a");
-    expect(claimA.claims).toEqual(before);
-  });
+  // RISA-4168: a stale claim is only marked so, never taken, or two machines would run one topic.
+  it.each([
+    ["a claim just renewed", 5 * 60_000, false],
+    ["a stale one", 3 * 60 * 60_000, true],
+  ])(
+    "refuses a topic held elsewhere by %s, naming the holder, its claims as given",
+    (_what, later, isStale) => {
+      const before = frozen(claimA.claims);
+      expect(claimA.holder && stale(claimA.holder, T + later)).toBe(isStale);
+      const r = claimTopic(claimA.claims, {
+        ...one,
+        machine: "mac-b",
+        at: new Date(T + later).toISOString(),
+      });
+      expect(r.claims).toBe(claimA.claims);
+      expect(r.holder?.machine).toBe("mac-a");
+      expect(claimA.claims).toEqual(before);
+    },
+  );
 
   it("replaces a landed claim", () => {
     const landed = land(claimA.claims, { ...one, machine: "mac-a", at: "2026-11-29T13:00:00.000Z" }).claims;
