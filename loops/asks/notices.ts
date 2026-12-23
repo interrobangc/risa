@@ -27,6 +27,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { age } from "./asks.ts";
+import { raiseSeq, readSeq } from "../shared/folder-seq.ts";
 
 /** The default life, in minutes, and the longest a notice may live. */
 export const DEFAULT_MINUTES = 60;
@@ -35,9 +36,6 @@ export const MAX_MINUTES = 24 * 60;
 export const MAX_TEXT = 400;
 
 const ID_FILE = /^n(\d+)\.json$/;
-/** The high-water marks (one empty file per number); `.seq`, a file holding one number, is the old form, read only. */
-const SEQ_DIR = ".seq.d";
-const LEGACY_SEQ = ".seq";
 
 export class NoticeError extends Error {}
 
@@ -77,40 +75,6 @@ const idNumbers = (dir: string): number[] => {
     return m ? [Number(m[1])] : [];
   });
 };
-
-const readLegacySeq = (dir: string): number => {
-  try {
-    return Number(readFileSync(join(dir, LEGACY_SEQ), "utf8").trim()) || 0;
-  } catch {
-    return 0;
-  }
-};
-
-const seqMarks = (dir: string): number[] => {
-  try {
-    return readdirSync(join(dir, SEQ_DIR)).flatMap((n: string) => (/^\d+$/.test(n) ? [Number(n)] : []));
-  } catch (e) {
-    if (errCode(e) === "ENOENT") return [];
-    throw e;
-  }
-};
-
-/** The highest id number ever handed out in DIR (0 for none). */
-export const readSeq = (dir: string): number => Math.max(0, readLegacySeq(dir), ...seqMarks(dir));
-
-/**
- * Raise the high-water mark to at least N; never lowers it, whatever other
- * raises run alongside (each deletes only marks below its own, so the highest
- * mark survives).
- */
-export function raiseSeq(dir: string, n: number): void {
-  const marks = join(dir, SEQ_DIR);
-  mkdirSync(marks, { recursive: true });
-  writeFileSync(join(marks, String(n)), "");
-  for (const m of seqMarks(dir)) if (m < n) gone(join(marks, String(m)));
-  const legacy = readLegacySeq(dir);
-  if (legacy && legacy <= n) gone(join(dir, LEGACY_SEQ));
-}
 
 const read = (dir: string, n: number): Notice | null => {
   try {

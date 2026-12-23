@@ -8,7 +8,7 @@
 // The fixture: test-support/mailbox-fixture.ts.
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { backlogMailbox } from "./messages.ts";
+import { backlogMailbox } from "../messaging/messages.ts";
 import { runGroup } from "../test-support/test-temp.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { listHere, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";

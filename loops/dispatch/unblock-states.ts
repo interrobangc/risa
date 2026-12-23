@@ -6,7 +6,7 @@
 import { join } from "node:path";
 import { waitOnItem } from "../../backlog/door.ts";
 import { getAsk } from "../asks/asks.ts";
-import { backlogMailbox, listMessages, ownMailbox } from "../asks/messages.ts";
+import { backlogMailbox, listMessages, ownMailbox } from "../messaging/door.ts";
 import { askOrMessage, askState, messageState, messagesById } from "../asks/wait-states.ts";
 import { fleetOf } from "../fleet/peers.ts";
 import type { Wait } from "../../backlog/door.ts";

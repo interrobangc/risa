@@ -18,7 +18,7 @@ import { createAsk, dismissAsk } from "../asks/asks.ts";
 import { KEEP_SESSION } from "./dispatch-pick.ts";
 import { KEEP_OPTIONS, MAX_QUICK_DEATHS } from "./keep-alive.ts";
 import { spawnGroup } from "../test-support/test-temp.mjs";
-import { mailboxDir } from "../asks/messages.ts";
+import { mailboxDir } from "../messaging/messages.ts";
 import {
   root,
   main,

@@ -19,7 +19,8 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { ROTATING_GRACE_MS } from "../dispatch/dispatch-pick.ts";
 import { START_GRACE_MS } from "../dispatch/keep-alive.ts";
 import { requestStep } from "../dispatch/steps.ts";
-import { MAX_TEXT, listNotices, raiseSeq, readSeq } from "../asks/notices.ts";
+import { MAX_TEXT, listNotices } from "../asks/notices.ts";
+import { raiseSeq, readSeq } from "../shared/folder-seq.ts";
 import { entries, outboxDir } from "../asks/outbox.ts";
 import {
   KEEP_SETTLED_MS,
@@ -190,14 +191,14 @@ describe("the store", () => {
     const go = new Int32Array(new SharedArrayBuffer(4));
     const modules = {
       requests: new URL("./session-requests.ts", import.meta.url).href,
-      notices: new URL("../asks/notices.ts", import.meta.url).href,
+      seq: new URL("../shared/folder-seq.ts", import.meta.url).href,
     };
     const code = `
       const { parentPort, workerData } = require("node:worker_threads");
-      Promise.all([import(workerData.modules.requests), import(workerData.modules.notices)]).then(([requests, notices]) => {
+      Promise.all([import(workerData.modules.requests), import(workerData.modules.seq)]).then(([requests, seq]) => {
         parentPort.postMessage("ready");
         Atomics.wait(workerData.go, 0, 0);
-        parentPort.postMessage({ result: (${task})({ ...requests, ...notices }, workerData.data) });
+        parentPort.postMessage({ result: (${task})({ ...requests, ...seq }, workerData.data) });
       });
     `;
     const workers = inputs.map((data) => new Worker(code, { eval: true, workerData: { modules, go, data } }));

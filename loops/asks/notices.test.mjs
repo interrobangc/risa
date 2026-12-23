@@ -21,12 +21,11 @@ import {
   gateLines,
   listNotices,
   NoticeError,
-  raiseSeq,
-  readSeq,
   sessionGateLines,
   statusPart,
   withdrawNotice,
 } from "./notices.ts";
+import { raiseSeq, readSeq } from "../shared/folder-seq.ts";
 import { toolCmd } from "../config/config.ts";
 import "../test-support/config-fixture.mjs";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
@@ -77,17 +76,6 @@ describe("the notice store", () => {
     expect(listNotices(dir, { now: NOW + 2 * MIN })).toEqual([]);
     expect(createNotice(dir, { text: "three", now: NOW + 2 * MIN }).id).toBe("n3");
     expect(readSeq(dir)).toBe(3);
-  });
-
-  it("never lowers the mark, whatever order raises run in, and reads the old .seq file", () => {
-    const dir = fresh();
-    for (const n of [3, 5, 1, 4, 2]) raiseSeq(dir, n);
-    expect(readSeq(dir)).toBe(5);
-    const old = fresh();
-    writeFileSync(join(old, ".seq"), "7\n");
-    expect(createNotice(old, { text: "after the old mark", now: NOW }).id).toBe("n8");
-    expect(existsSync(join(old, ".seq"))).toBe(false);
-    expect(readSeq(old)).toBe(8);
   });
 
   it("takes the next id when another create holds the one it wanted", () => {

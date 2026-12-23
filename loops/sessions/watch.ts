@@ -174,7 +174,7 @@ import { span } from "../shared/span.ts";
 import { readData, usualTime } from "../cost/metrics.ts";
 import { readRecords, recordLive, rotatingNow, passProbe } from "./sessions.ts";
 import { readIdle, readProcesses, type IdleReading } from "./idle-command.ts";
-import { isShownTo, listMessages, mayHold, sessionMailbox } from "../asks/messages.ts";
+import { isShownTo, listMessages, mayHold, sessionMailbox } from "../messaging/door.ts";
 import { isFinal, readHandoff } from "./slice-handoff.ts";
 import { workerFacts } from "../commands/workers.ts";
 import { readRecords as readJobRecords } from "../jobs/door.ts";

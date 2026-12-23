@@ -7,7 +7,7 @@
 // Who reads what is the hook's rule (context.ts): the backlog session its own folder (each message
 // marked done once shown) and, with no coordinator live (coordinatorLiveIn), the project mailbox
 // (ownMailbox); the coordinator the project mailbox, less the reports the tender holds
-// (message.ts heldReports); any other session its own folder (sessionMailbox). A session's own
+// (report-hold.ts heldReports); any other session its own folder (sessionMailbox). A session's own
 // send (message.ts sentBySelf) is never posted to it. A record named backlog or coordinator of
 // another kind reads neither (RISA-2388).
 //
@@ -45,7 +45,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { heldReports, sentBySelf } from "./message.ts";
+import { sentBySelf } from "./message.ts";
+import { heldReports } from "./report-hold.ts";
 import {
   NOTE_STALE_MS,
   backlogMailbox,
@@ -59,7 +60,7 @@ import {
   releaseDelivered,
   sessionMailbox,
   stampGen,
-} from "./messages.ts";
+} from "../messaging/door.ts";
 import { coordinatorLiveIn } from "../sessions/coordinator-live.ts";
 import { inboxText, postToInbox } from "../sessions/inbox-post.ts";
 import type { MailBox, PostResult } from "../sessions/inbox-post.ts";

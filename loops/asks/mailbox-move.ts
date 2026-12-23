@@ -32,7 +32,7 @@ import {
   takeWatchLock,
   watchLockOf,
 } from "./message-pickup.ts";
-import { mailboxDir, movedBox, readNote, undoneFiles, writeMarker } from "./messages.ts";
+import { mailboxDir, movedBox, readNote, undoneFiles, writeMarker } from "../messaging/door.ts";
 import { WATCHER_ARGS, startWatch } from "./watch-start.ts";
 import { releaseOf } from "../sessions/release-cycle.ts";
 import { processTable } from "../shared/processes.ts";

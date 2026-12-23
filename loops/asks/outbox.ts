@@ -25,7 +25,7 @@
 // down), or { sent: false, down: true } when the hub can't serve (a promise of it when the
 // hub call returns one).
 //
-// The id is the one loops/asks/messages.ts newStoreId gives: the file's name, the hub row's key
+// The id is the one loops/messaging/messages.ts newStoreId gives: the file's name, the hub row's key
 // and the mailbox's storeId. Imports no package.
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
@@ -33,8 +33,9 @@ import { dirname, join } from "node:path";
 import { CONFIG_NAME, ConfigError, configIn, loadConfig, storeNameOf } from "../config/config.ts";
 import { cacheDir, defaultHub, defaultLog, hubEnv, viaHub } from "../store/live-backend.ts";
 import { HUB_VAR, MachineConfigError, loadMachineConfig } from "../config/machine.ts";
-import { machineKey, signEnvelope } from "./envelope.ts";
 import {
+  machineKey,
+  signEnvelope,
   MessageError,
   createMessage,
   dropNotice,
@@ -42,7 +43,7 @@ import {
   mailboxDir,
   movedBox,
   sessionMailbox,
-} from "./messages.ts";
+} from "../messaging/door.ts";
 
 /** The outbox's folder name, under the cache folder. */
 export const OUTBOX = "outbox";

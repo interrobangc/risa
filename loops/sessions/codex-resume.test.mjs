@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createMessage, sessionMailbox } from "../asks/messages.ts";
+import { createMessage, sessionMailbox } from "../messaging/messages.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
