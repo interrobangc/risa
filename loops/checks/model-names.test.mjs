@@ -32,7 +32,7 @@ describe("modelNames", () => {
     ])
       expect(modelNames("loops/dispatch/planted.ts", line), line).toEqual([]);
     expect(modelNames("loops/commands/planted.sh", "# --model opus")).toEqual([]);
-    expect(modelNames("loops/cost/token-price.ts", '"claude-opus-5": 1')).toEqual([]);
+    expect(modelNames("loops/usage/token-price.ts", '"claude-opus-5": 1')).toEqual([]);
     expect(modelNames("loops/providers/claude.ts", 'const m = "opus";')).toEqual([]);
   });
 });

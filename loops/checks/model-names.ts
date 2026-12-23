@@ -11,7 +11,7 @@ import { isMain } from "../shared/is-main.mjs";
 /** The files that may name a model, each with why. */
 export const ALLOWED: Readonly<Record<string, string>> = Object.freeze({
   "loops/roles/table.ts": "the role table",
-  "loops/cost/token-price.ts": "prices",
+  "loops/usage/token-price.ts": "prices",
   "loops/check-plan.ts": "checks a plan's typed model",
   "loops/build/slice-fields.ts": "the models a plan may type",
   "loops/sessions/slice-failures.ts": "acts on the plan's own word",

@@ -1,0 +1,97 @@
+// Usage against its page (PAGE.md, RISA-4926): the door exports what seal.json lists and no more, it
+// loads with require(), its seal lets in only the base and providers' door, and no module here names
+// what usage must never know.
+import { readFileSync, readdirSync } from "node:fs";
+import { createRequire } from "node:module";
+import { basename, join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { brokenSeals } from "../checks/context-report.ts";
+import * as door from "./door.ts";
+
+const HERE = import.meta.dirname;
+/** @type {{ door: string, entries: string[], imports: string[], exports: string[], temporary: Record<string, string> }} */
+const seal = JSON.parse(readFileSync(join(HERE, "seal.json"), "utf8"));
+const modules = readdirSync(HERE).filter((f) => /\.ts$/.test(f) && !/fixture/.test(f));
+const textOf = (/** @type {string} */ f) => readFileSync(join(HERE, f), "utf8");
+
+/** A session's record, another area's folder, or a log's format. */
+const NEVER = [
+  /\bheartbeat\b/gi,
+  /\b(?:sessions|asks|landing|checks)\/[\w.-]+/g,
+  /\brun-log\b/g,
+  /\bcheck-times\b/g,
+  /\bRISA_(?:RUN|CHECK)_LOG\b/g,
+];
+
+/** What TEXT names that NEVER lists. @param {string} text */
+const neverWords = (text) => NEVER.flatMap((re) => text.match(re) ?? []);
+
+/** The seal's word on FROM importing TO. @param {string} from @param {string} fromContext @param {string} to @param {string} toContext */
+const importing = (from, fromContext, to, toContext) =>
+  brokenSeals(
+    {
+      edges: [{ from, to, fromContext, toContext }],
+      fromShared: [],
+      required: [],
+      unmapped: [],
+      missing: [],
+      twice: [],
+      unknownContext: [],
+    },
+    { usage: seal },
+  );
+
+describe("usage's page", () => {
+  it("lists every name the door exports, and none it doesn't", () => {
+    const listed = [...seal.exports, ...Object.keys(seal.temporary)];
+    expect(Object.keys(door).sort()).toEqual(listed.sort());
+  });
+
+  it("has a door that loads with require()", () => {
+    const required = createRequire(import.meta.url)("./door.ts");
+    expect(Object.keys(required)).toEqual(expect.arrayContaining(seal.exports));
+  });
+
+  it("names the modules that run as processes", () => {
+    const run = modules.filter((f) => /\bisMain\(/.test(textOf(f)));
+    expect(run.map((f) => `loops/usage/${f}`)).toEqual(seal.entries);
+    for (const entry of seal.entries) expect(modules).toContain(basename(entry));
+  });
+
+  it("refuses an import of another area or an unlisted store module, and one past the door", () => {
+    for (const [to, context] of [
+      ["loops/sessions/heartbeat.ts", "sessions"],
+      ["loops/asks/asks.ts", "asks"],
+      ["loops/landing/run-log.ts", "landing"],
+      ["loops/checks/line-limit.ts", "checks"],
+      ["loops/store/hub-ops.ts", "store"],
+    ])
+      expect(importing("loops/usage/lane-hours.ts", "usage", to, context), to).toHaveLength(1);
+    expect(importing("loops/usage/token-price.ts", "usage", "loops/providers/door.ts", "providers")).toEqual(
+      [],
+    );
+    expect(importing("loops/fleet/x.ts", "fleet", "loops/usage/token-price.ts", "usage")).toHaveLength(1);
+    expect(importing("loops/fleet/x.ts", "fleet", seal.door, "usage")).toEqual([]);
+  });
+
+  it("finds a record, another area's module and a log, and not the plain words", () => {
+    expect(neverWords('from "../sessions/heartbeat.ts"')).toEqual(["heartbeat", "sessions/heartbeat.ts"]);
+    expect(neverWords("asks/asks.ts landing/run-log.ts RISA_RUN_LOG .check-times.log")).toEqual([
+      "asks/asks.ts",
+      "landing/run-log.ts",
+      "run-log",
+      "check-times",
+      "RISA_RUN_LOG",
+    ]);
+    expect(neverWords("a session's usage, checked at each landing; who asks")).toEqual([]);
+  });
+
+  it("is kept by every module: none names what usage must never know, or exits as it loads", () => {
+    const found = modules.flatMap((f) => neverWords(textOf(f)).map((w) => `${f}: ${w}`));
+    expect(modules).toContain("token-price.ts");
+    expect(found).toEqual([]);
+    expect(
+      modules.filter((f) => /from ".*config-or-exit|^import ".*config-or-exit/m.test(textOf(f))),
+    ).toEqual([]);
+  });
+});

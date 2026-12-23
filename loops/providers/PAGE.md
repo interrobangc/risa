@@ -66,7 +66,7 @@ A session outlives a release: the next one still finds, stops and resumes it, on
 - A session's record, and whether a record is live: sessions'. Providers answers for the program.
 - A process that is nobody's in particular (the table, a start time, ending a tree): the base's.
 - Which program runs a role: the machine's setting, read by the caller.
-- Prices, a topic's share and the ledgers: cost's. The stored readings: usage's.
+- Prices, a topic's share, the ledgers and the stored readings: usage's.
 - Codex as the reviewer of a pull request: review's.
 
 ## Modules

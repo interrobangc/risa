@@ -1,7 +1,7 @@
 // Weighted tokens per landed item per day (RISA-1543), for `risa cost --items`: did a
 // change make items cheaper?
 //
-//   - weighted(row, prices): cost/token-price.ts's weightedTokens, the one weighting: a cost
+//   - weighted(row, prices): usage/token-price.ts's weightedTokens, the one weighting: a cost
 //     row's price at PRICES over Opus 5.5's input price per token. A model PRICES doesn't
 //     know counts its raw tokens (costPerItem lists it as unpriced).
 //   - landedByDay(repo, trunk, { since, until }): the distinct backlog ids in feat and fix
@@ -14,7 +14,7 @@
 //   - itemTopics(items): each backlog item's topic (its `prd`), by id.
 //   - costPerItem({ rows, landed, itemTopic, kinds, hours, prices }): pure. Per UTC day
 //     and kind (a row's by its topic, a landed item's by its item's topic; a topic the
-//     registry doesn't name: a fix if it is `fixes-*`, else a feature, cost/lane-hours.ts's
+//     registry doesn't name: a fix if it is `fixes-*`, else a feature, usage/lane-hours.ts's
 //     rule; an item with no topic: a fix if its landing commit is a fix, else a feature):
 //     the items landed, the weighted tokens of planning, orchestration, a builder and slices, their total, and the total per item (null with no items).
 //     A day's spend is set against that day's landings; an undated row is in no day and
@@ -22,7 +22,7 @@
 //     that line's, any other (the four standing kinds, recovery) standing-session; no item
 //     lands as one of those. Also the total over the days (all kinds), the unpriced models
 //     and the velocity review over the range (RISA-1896, RISA-1898): feature+design items,
-//     their working lane-hours (HOURS, cost/lane-hours.ts's laneHours) and items per hour;
+//     their working lane-hours (HOURS, usage/lane-hours.ts's laneHours) and items per hour;
 //     fix items, fix hours (fix topics' and hotfix lane-hours) and items per hour (null
 //     with no hours); the weighted spend, all and without the four standing kinds.
 //   - formatItems(result): the text report, a line per day and kind, the review, then the
@@ -38,7 +38,7 @@ import "../config/config-or-exit.ts";
 import { flagsChangeModel } from "../roles/door.ts";
 import { backlogIds } from "../config/config.ts";
 import type { Churn } from "./cost-churn.ts";
-import { BASE_MODEL, PRICES, priceOf, weightedTokens } from "./token-price.ts";
+import { BASE_MODEL, PRICES, priceOf, weightedTokens } from "../usage/door.ts";
 
 export type { Churn };
 
@@ -74,7 +74,7 @@ export type Landed = { day: string; ids: string[]; types: Record<string, LandTyp
 /** Working lane-hours by class. */
 export type Hours = { byClass: { feature: number; design: number; fix: number; hotfix: number } };
 
-/** ROW's weighted tokens: cost/token-price.ts's one weighting, under its old name. */
+/** ROW's weighted tokens: usage/token-price.ts's one weighting, under its old name. */
 export const weighted = weightedTokens;
 
 const dayOf = (t: string) => new Date(Date.parse(t)).toISOString().slice(0, 10);

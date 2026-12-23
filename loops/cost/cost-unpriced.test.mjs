@@ -12,11 +12,11 @@ import { putCostRows } from "./hub-cost.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { makeRepo, sampleData } from "../sample-project/repo.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
-import { unpricedModels } from "./token-price.ts";
+import { unpricedModels } from "../usage/door.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
-const UNPRICED = "unpriced model ids: claude-zephyr-9 (add them to loops/cost/token-price.ts)";
+const UNPRICED = "unpriced model ids: claude-zephyr-9 (add them to loops/usage/token-price.ts)";
 
 const row = (/** @type {string} */ id, /** @type {string} */ model, input = 10) => ({
   id,
