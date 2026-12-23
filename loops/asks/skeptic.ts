@@ -105,7 +105,7 @@ const BACKLOG = join(import.meta.dirname, "../commands/backlog-front.ts");
 /** A topic's plan or PRD text from its home (the store, else the main checkout at REF, HEAD by default), or null. */
 const planOf = (topic: string, kind: "plan" | "prd", ref?: string): string | null => {
   try {
-    return planText(loadConfig().config, mainOf(repoHere(), topic), topic, kind, ref ? { ref } : {});
+    return planText(loadConfig().config, mainOf(repoHere(), topic), topic, kind, ref ? { ref } : {}) || null;
   } catch (e) {
     console.error(`${toolCmd.prd}: can't read ${topic}'s ${kind}: ${e instanceof Error ? e.message : e}`);
     return null;

@@ -102,8 +102,8 @@ async function planName(topic: string): Promise<string> {
   const { loadConfig } = await import("../config/config.ts");
   try {
     return planFile(loadConfig().config, topic, "plan");
-  } catch {
-    // fallback: a config that doesn't load names no plans folder: the default
+  } catch (e) {
+    console.error(`rm: the config doesn't load, so ${topic}'s plan is named in plans/: ${message(e)}`);
     return planFile({}, topic, "plan");
   }
 }

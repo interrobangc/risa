@@ -127,7 +127,7 @@ export function planText(
 
 /**
  * TOPIC's plan as every machine sees it: the store's copy, else the file on origin's trunk (the
- * last fetched copy) in MAIN; null with none. Throws as planHome does on a store it can't read.
+ * last fetched copy) in MAIN; null with none, or an empty one. Throws as planHome does on a store it can't read.
  */
 export const publishedPlan = (
   config: Config,
@@ -139,7 +139,7 @@ export const publishedPlan = (
     ref: `origin/${branchKinds(config).trunk}`,
     env,
     fetchMs: PUBLISHED_FETCH_MS,
-  });
+  }) || null;
 
 /**
  * The store write of the topic's three files (`inbox.planning` only): EDIT gets the

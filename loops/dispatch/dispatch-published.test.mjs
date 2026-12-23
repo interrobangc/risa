@@ -3,13 +3,14 @@
 // project is a temp repo whose config RISA_CONFIG names; the clones folder is the
 // test's (RISA_INBOX_STORE), so nothing reads ~/.risa or this checkout.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parse, render } from "../test-support/backlog-text.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { publishedPlan } from "../dispatch.mjs";
+import { publishedIn } from "../fleet/fleet-queue.ts";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 
 const IDENTITY = {
@@ -93,6 +94,15 @@ beforeEach(() => {
 afterEach(() => removeTemp(root));
 
 describe("publishedPlan", () => {
+  it("takes an empty plan for none, here and where the fleet asks by the repo's own config", () => {
+    writeConfig(true);
+    copyFileSync(join(root, "risa.json"), join(dir, "risa.json"));
+    expect(publishedIn(dir, "t", env)).toBe(true);
+    storeFor(storeRemote, { env }).write("sample/t-plan.md", () => "", "emptied", { log: () => {} });
+    expect(publishedPlan(dir, "t", env)).toBeNull();
+    expect(publishedIn(dir, "t", env)).toBe(false);
+  });
+
   it("with inbox.planning, a store topic's plan comes from the store, with nothing on origin's trunk", () => {
     writeConfig(true);
     expect(() => git(dir, "show", "origin/dev:plans/t-plan.md")).toThrow();
