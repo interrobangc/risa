@@ -3,6 +3,7 @@
 // backlog call, and ending a session.
 import { readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
+import { answersStep } from "../attention/door.ts";
 import { RUN_GROUP_GRACE_MS, boundedRun } from "../shared/bounded-run.ts";
 import { configPath, inboxStore, loadConfig } from "../config/config.ts";
 import { isHeadless } from "../sessions/headless.ts";
@@ -45,7 +46,7 @@ export let fleetModule: FleetDigest | null = null;
 export type FleetDigest = Pick<
   typeof import("../fleet/door.ts"),
   "digestOf" | "digestStep" | "charterOf" | "targetOf"
-> & { answersStep?: typeof import("../fleet/fleet-asks.ts").answersStep } & Partial<
+> & { answersStep: typeof answersStep } & Partial<
     Pick<typeof import("../scheduling/rank-overlay.ts"), "applyRanks" | "ranksNow">
   > &
   Partial<Pick<typeof import("../fleet/fleet-budget.ts"), "applyBudget" | "budgetsNow">> &
@@ -143,7 +144,6 @@ export async function optionalImport<T>(load: () => Promise<T>, name: string): P
 
 /** DOOR's digest, machine record and readiness, with the steps of the modules beside it, each left out in a copy of loops/ without its module. */
 async function loadFleet(door: typeof import("../fleet/door.ts")) {
-  const answers = await optionalImport(() => import("../fleet/fleet-asks.ts"), "fleet-asks.ts");
   const overlay = await optionalImport(() => import("../scheduling/rank-overlay.ts"), "rank-overlay.ts");
   const budget = await optionalImport(() => import("../fleet/fleet-budget.ts"), "fleet-budget.ts");
   const claims = await optionalImport(() => import("../fleet/fleet-claims.ts"), "fleet-claims.ts");
@@ -158,7 +158,7 @@ async function loadFleet(door: typeof import("../fleet/door.ts")) {
     targetOf: door.targetOf,
     digestBuilds: door.digestBuilds,
     digestsNow: door.digestsNow,
-    ...(answers ? { answersStep: answers.answersStep } : {}),
+    answersStep,
     ...(overlay ? { applyRanks: overlay.applyRanks, ranksNow: overlay.ranksNow } : {}),
     ...(budget ? { applyBudget: budget.applyBudget, budgetsNow: budget.budgetsNow } : {}),
     machineStep: door.machineStep,

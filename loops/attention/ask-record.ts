@@ -20,6 +20,15 @@ import { thisMachine } from "../store/live-backend.ts";
 /** What this area refuses, in words for the caller. */
 export class AskError extends Error {}
 
+/** How many days a report is listed before the tidy expires it (RISA_ASK_REPORT_DAYS). */
+export const REPORT_DAYS = 2;
+
+/** How many days after its answer or dismissal an unlisted ask moves to the archive (RISA_ASK_ARCHIVE_DAYS). */
+export const ARCHIVE_DAYS = 1;
+
+/** The topic of a report about an upstream fault: no registry row, so it retires by age only. */
+export const UPSTREAM_TOPIC = "upstream";
+
 /** How long a defaulting question waits for an answer, in minutes (RISA_ASK_DEFAULT_MIN). */
 export const DEFAULT_WAIT_MIN = 30;
 

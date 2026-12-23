@@ -4,7 +4,9 @@
 //
 // It and what it imports load with require() too, so with no top-level await, and quickly: the front
 // door loads it before every gated command. It never reaches the store's hub-ops.ts. Reports and signals
-// load on a call: they bring backlog's and messaging's doors, which few callers need.
+// load on a call, as they bring backlog's and messaging's doors; so does the wait, which
+// no hub call needs. A module loaded on a call is a second copy under vitest, blind to a store a test
+// stubs, so what writes to the store loads with the door.
 import { createRequire } from "node:module";
 export {
   countdown,
@@ -22,11 +24,13 @@ export {
 export { isListed, listAsks, rankAsks, recordShown, lastShown, clearShown } from "./ask-list.ts";
 export type { AskFacts, SessionFact } from "./ask-list.ts";
 export {
+  ARCHIVE_DAYS,
   AskError,
   BLOCKS,
   DEFAULT_WAIT_MIN,
   DISPATCHER_SESSIONS,
   NEVER_DEFAULT,
+  REPORT_DAYS,
   awaitsAnswer,
   blocksOf,
   decidedForYou,
@@ -50,7 +54,6 @@ export {
   createAsk,
   dismissAsk,
   dismissAsks,
-  folderAsks,
   getAsk,
   settleAsk,
   settleDue,
@@ -71,7 +74,6 @@ export {
   onHub,
   readAskFile,
   readMarker,
-  storeFor,
   takeAskLock,
   takeMoveLock,
   updateMarker,
@@ -82,7 +84,6 @@ export {
   COORDINATOR_MIN,
   IDLE_MIN,
   RELAY_MIN,
-  STALE_MS,
   TENDER_ASKER,
   TENDER_MIN,
   fallbackPushes,
@@ -116,6 +117,21 @@ export {
   undoneMinOf,
 } from "./report-hold.ts";
 export { asksOps } from "./hub-asks.ts";
+export { doneTopicsOf, movedPastWhy, tidyAsks } from "./tidy.ts";
+export { answersOps } from "./hub-answers.ts";
+export {
+  AnswerError,
+  KEEP_MS,
+  addAnswer,
+  answersFileFor,
+  answersStep,
+  onHubAnswers,
+  parseAnswers,
+  renderAnswers,
+  resolveReply,
+} from "./answers.ts";
+export type { Answers, Entry } from "./answers.ts";
+export { askOrMessage, askState, messageState, messagesById } from "./wait-states.ts";
 export { ReportError } from "./report-error.ts";
 export type { ReportPorts } from "./report.ts";
 export type { FilePorts } from "./report-file.ts";
@@ -142,3 +158,8 @@ export const parseSignal = onCall(signals, "parseSignal");
 export const rescueDue = onCall(signals, "rescueDue");
 export const signalReport = onCall(signals, "signalReport");
 export const signalUsage = onCall(signals, "signalUsage");
+
+const waits = (): typeof import("./listen.ts") => require("./listen.ts");
+export const asksWaiter = onCall(waits, "asksWaiter");
+export const waitAsk = onCall(waits, "waitAsk");
+export const watchAsks = onCall(waits, "watchAsks");

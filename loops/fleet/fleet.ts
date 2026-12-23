@@ -14,7 +14,7 @@
 // The command line is this module's: prd.sh's `fleet)` passes --main (the main
 // checkout) and the arguments. Its verbs are VERBS' entries and its usage is USAGE;
 // later steps add a verb and its lines there. `brief`: the fleet brief (fleet-brief.ts).
-// `answer`: an answer to a project's ask, through the store (fleet-asks.ts); the view
+// `answer`: an answer to a project's ask, through the store (attention's addAnswer); the view
 // shows each one not yet applied and each refused one under its project. `rank`,
 // `ranks`, `prefer`, `prefs`: the ledger (fleet-records.ts) and the backlog's ranks, each write one store write;
 // the view shows each project's ranks beside its rows and a **Decided for you** section.
@@ -45,17 +45,17 @@ import { storeFor } from "../store/private-store-write.ts";
 import { span } from "../shared/span.ts";
 import { ConfigError, storeNameOf, toolCmd, toolCommands } from "../config/config.ts";
 import {
-  FleetError as AnswerError,
+  AnswerError,
   KEEP_MS,
   addAnswer,
   answersFileFor,
-  byHere,
-  byText,
   onHubAnswers,
   parseAnswers,
   renderAnswers,
   resolveReply,
-} from "./fleet-asks.ts";
+} from "../attention/door.ts";
+import { byHere } from "../sessions/written-by.ts";
+import { byText } from "../shared/written-by.ts";
 import { runClaude, writeBrief } from "./fleet-brief.ts";
 import {
   BUDGET_FILE,
@@ -133,7 +133,8 @@ import {
 } from "./fleet-view.ts";
 import { checkFable, getRecord } from "../asks/skeptics.ts";
 import type { SkepticRecord } from "../asks/skeptics.ts";
-import type { Answers, By, Entry } from "./fleet-asks.ts";
+import type { Answers, Entry } from "../attention/door.ts";
+import type { By } from "../shared/written-by.ts";
 import type { Claims } from "./fleet-claims.ts";
 import type { Digest, MachineRecord } from "./door.ts";
 import type { Ledger } from "./fleet-records.ts";

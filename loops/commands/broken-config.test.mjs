@@ -21,10 +21,11 @@ const KNOWN = new Set([
   "dispatch/queue.ts",
   "sessions/tend.ts",
 ]);
-/** Every other program whose load reaches the send, and the pickup and the wait's tell, which check for themselves. */
+/** Every other program whose load reaches the send, and the pickup, the wait's tell and a lost job's follow-up, which check for themselves. */
 const PROGRAMS = [
   "commands/message-pickup.ts",
   "commands/wait-tell.ts",
+  "commands/job-lost.ts",
   ...readdirSync(LOOPS, { recursive: true, encoding: "utf8" })
     .filter((f) => /\.(?:ts|mjs)$/.test(f) && !f.endsWith(".test.mjs") && !KNOWN.has(f))
     .filter((f) => /\bisMain\(import\.meta/.test(readFileSync(join(LOOPS, f), "utf8")))

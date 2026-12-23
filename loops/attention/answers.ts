@@ -21,20 +21,18 @@
 // then marks what it tried.
 //
 // Once the store's marker lists `answers` (fleet-state-2-2), the entries are the hub's
-// `answers` rows (loops/store/hub-ops.ts answers.add, answers.list, answers.applied), the file
+// `answers` rows (hub-answers.ts), the file
 // left in the store unread: the step lists its project's, applies them as above and sends
 // the marks with answers.applied. Each call goes through live-backend.ts viaHub (its log
 // line, its quiet period); a hub that can't serve is the step's failed-read line, nothing
 // applied, and nothing stands in for it. onHubAnswers is that call, for the command too.
-import { AskError, answerAsk, dismissAsk, getAsk } from "../attention/door.ts";
+import { AskError } from "./ask-record.ts";
+import { answerAsk, dismissAsk, getAsk } from "./asks.ts";
 import { span } from "../shared/span.ts";
-import { machineName } from "../config/machine-name.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { cacheDir, defaultHub, defaultLog, liveBackend, viaHub } from "../store/live-backend.ts";
-import { readDisplayName } from "../sessions/session-names.ts";
-import { defaultDir, readRecord } from "../sessions/sessions.ts";
-import { isSessionName } from "../shared/session-name.ts";
-import { countsAs } from "../roles/door.ts";
+import { byText } from "../shared/written-by.ts";
+import type { By } from "../shared/written-by.ts";
 
 /** The answers file's format version. */
 export const ANSWERS_V = 1;
@@ -42,19 +40,13 @@ export const ANSWERS_V = 1;
 export const KEEP_MS = 7 * 24 * 3600_000;
 
 /** A refused answer, or an answers file that can't be read: one line. */
-export class FleetError extends Error {
+export class AnswerError extends Error {
   constructor(message: string) {
     super(message);
-    this.name = "FleetError";
+    this.name = "AnswerError";
   }
 }
 
-export type By = {
-  machine: string | null;
-  project: string | null;
-  session: string | null;
-  role?: string | null;
-};
 export type Applied = { at: string; ok: boolean; line: string };
 export type Entry = {
   n: number;
@@ -75,7 +67,7 @@ export const answersFileFor = (project: string) => `${project}.answers.json`;
 const iso = (now?: number) => new Date(now ?? Date.now()).toISOString();
 
 /**
- * The answers file's value; an absent file (null) is the empty one. Throws a FleetError
+ * The answers file's value; an absent file (null) is the empty one. Throws a AnswerError
  * naming FILE when the text isn't one JSON object or carries another `v`.
  */
 export function parseAnswers(text: string | null | undefined, file = "the answers file"): Answers {
@@ -84,13 +76,15 @@ export function parseAnswers(text: string | null | undefined, file = "the answer
   try {
     raw = JSON.parse(text);
   } catch (e) {
-    throw new FleetError(`${file}: not JSON (${e instanceof Error ? e.message : e})`);
+    throw new AnswerError(`${file}: not JSON (${e instanceof Error ? e.message : e})`);
   }
   if (typeof raw !== "object" || raw === null || Array.isArray(raw))
-    throw new FleetError(`${file}: must hold one JSON object`);
+    throw new AnswerError(`${file}: must hold one JSON object`);
   if (raw.v !== ANSWERS_V)
-    throw new FleetError(`${file}: version ${JSON.stringify(raw.v)}, and this release reads v: ${ANSWERS_V}`);
-  if (!Array.isArray(raw.answers)) throw new FleetError(`${file}: its answers must be a list`);
+    throw new AnswerError(
+      `${file}: version ${JSON.stringify(raw.v)}, and this release reads v: ${ANSWERS_V}`,
+    );
+  if (!Array.isArray(raw.answers)) throw new AnswerError(`${file}: its answers must be a list`);
   return { v: ANSWERS_V, seq: Number(raw.seq) || 0, answers: raw.answers };
 }
 
@@ -102,39 +96,8 @@ export const resolveReply = (options: string[] | undefined, reply: string) =>
   /^\d+$/.test(reply) && options?.[Number(reply) - 1] != null ? options[Number(reply) - 1] : reply;
 
 /**
- * Who writes a fleet record from here (RISA-1840): ENV's machine, PROJECT, the session
- * and its role. The session is the one Risa started (RISA_SESSION_NAME, as session.sh
- * and headless.ts set it), its role its record's kind (roles/door.ts countsAs; the records folder
- * RISA_SESSIONS_DIR, else the checkout's); else RISA_SESSION, its role read from a
- * qualified name in either order (readDisplayName). The role is null with no session, or
- * one with no record whose name doesn't parse.
- */
-export function byHere(env: NodeJS.ProcessEnv, project: string | null): By {
-  const named = env.RISA_SESSION_NAME?.trim() || null;
-  const session = named || env.RISA_SESSION?.trim() || null;
-  let kind = null;
-  if (named && isSessionName(named))
-    try {
-      kind = readRecord(env.RISA_SESSIONS_DIR || defaultDir(), named)?.kind || null;
-    } catch {
-      kind = null;
-    }
-  const role = kind ? countsAs(kind).project : (session && readDisplayName(session)?.name) || null;
-  return { machine: machineName(env), project, session, role };
-}
-
-/**
- * Who wrote an entry: "mac-b (bakery, coordinator)", the role in place of the session
- * when there is one; a record without one (written before RISA-1840) names the session.
- */
-export const byText = (by: By | undefined) => {
-  const where = [by?.project, by?.role || by?.session].filter(Boolean).join(", ");
-  return `${by?.machine || "?"}${where ? ` (${where})` : ""}`;
-};
-
-/**
  * ANSWERS with one entry added: the answer (or, kind `done`, the dismiss) of ask ID as
- * the project's DIGEST lists it. Pure. Throws a FleetError with one line for each
+ * the project's DIGEST lists it. Pure. Throws a AnswerError with one line for each
  * refusal: no digest; no such ask in it; a reply for a report; a reply for an ask the
  * digest shows answered, defaulted or settled by a triager; an entry for the ask already waiting to be applied.
  * The entry copies the ask's askedAt; applied entries older than 7 days are dropped.
@@ -154,32 +117,32 @@ export function addAnswer(
 ): Answers {
   const name = project ?? digest?.project ?? "the project";
   if (!digest)
-    throw new FleetError(`no digest for ${name} in the inbox store: its home dispatcher writes one`);
+    throw new AnswerError(`no digest for ${name} in the inbox store: its home dispatcher writes one`);
   const asks: Record<string, any>[] = digest.asks ?? [];
   const ask = asks.find((a) => a.id === id);
   if (!ask)
-    throw new FleetError(
+    throw new AnswerError(
       `${name}'s digest lists no ask ${id}${asks.length ? ` (it lists ${asks.map((a) => a.id).join(", ")})` : " (it lists none)"}`,
     );
-  if (kind !== "answer" && kind !== "done") throw new FleetError(`unknown kind ${kind}`);
+  if (kind !== "answer" && kind !== "done") throw new AnswerError(`unknown kind ${kind}`);
   const text = String(reply ?? "").trim();
   if (kind === "answer") {
-    if (ask.kind === "report") throw new FleetError(`${name} ${id} is a report: it takes --done only`);
+    if (ask.kind === "report") throw new AnswerError(`${name} ${id} is a report: it takes --done only`);
     if (ask.answer?.defaulted)
-      throw new FleetError(
+      throw new AnswerError(
         `${name} ${id} already took its default "${ask.answer.text}" at ${ask.answer.at}: too late to answer (dismiss it with --done)`,
       );
     if (ask.answer?.settled)
-      throw new FleetError(
+      throw new AnswerError(
         `${name} ${id} was already settled by a triager with "${ask.answer.text}" at ${ask.answer.at}: too late to answer (dismiss it with --done)`,
       );
-    if (ask.answer) throw new FleetError(`${name} ${id} is already answered: ${ask.answer.text}`);
-    if (!text) throw new FleetError("an answer needs an option number or some text");
+    if (ask.answer) throw new AnswerError(`${name} ${id} is already answered: ${ask.answer.text}`);
+    if (!text) throw new AnswerError("an answer needs an option number or some text");
   }
   const at = now ?? Date.now();
   const waiting = answers.answers.find((e) => e.id === id && e.askedAt === ask.askedAt && !e.applied);
   if (waiting)
-    throw new FleetError(
+    throw new AnswerError(
       `${waiting.kind === "done" ? "a dismiss" : `an answer ("${waiting.reply}")`} for ${name} ${id} already waits to be applied: written by ${byText(waiting.by)} ${span(at - Date.parse(waiting.at))} ago`,
     );
   const seq = answers.seq + 1;

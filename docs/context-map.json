@@ -2,12 +2,12 @@
   "contexts": [
     {
       "name": "asks",
-      "purpose": "Questions to the user and word between sessions: the asks queue and store, reports, signals and the skeptic.",
-      "modules": ["loops/fleet/fleet-asks.ts"]
+      "purpose": "What attention does not hold yet: the ask, asks and answer commands, the move of a folder's asks to the hub, the card with its gate and goals, and the skeptic with the code review.",
+      "modules": []
     },
     {
       "name": "attention",
-      "purpose": "Questions, cards, reports and notices put in front of the user, and the answers brought back, behind one door (loops/attention/PAGE.md); so far the notice board, the ask with its store, how it reaches the user, reports with their hold and signals, the rest still in asks.",
+      "purpose": "Questions, cards, reports and notices put in front of the user, and the answers brought back, behind one door (loops/attention/PAGE.md); so far the notice board, the ask with its store, how it reaches the user, the wait, the tidy, answers from elsewhere, reports with their hold and signals, the card and the commands still in asks.",
       "modules": []
     },
     {

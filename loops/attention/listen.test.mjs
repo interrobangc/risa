@@ -1,4 +1,4 @@
-// Waiting on the asks channel (loops/asks/asks-listen.ts, fleet-state-3 slice 5): the waiter in
+// Waiting on the asks channel (listen.ts, fleet-state-3 slice 5): the waiter in
 // process on one in-memory PGlite hub (its connect injected, as message-pickup-hub.test.mjs
 // does) and on fakes for the failures; the two loops on a temp files folder with an injected
 // waiter, store form and clock. The projects (sample, other) are fictional.
@@ -6,8 +6,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { HubDown, connect, migrate } from "../store/hub-db.ts";
-import { SAFETY_SEC, asksWaiter, waitAsk, watchAsks } from "./asks-listen.ts";
-import { answerAsk, createAsk } from "../attention/door.ts";
+import { SAFETY_SEC, asksWaiter, waitAsk, watchAsks } from "./listen.ts";
+import { answerAsk, createAsk } from "./door.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const NOBODY = { goBetween: false, tender: false, coordinator: false };
@@ -179,6 +179,7 @@ describe("waitAsk", () => {
       print: (l) => out.push(l),
       headless: () => true,
       label: () => "",
+      waitLine: (a) => `ask --wait ${a.id}`,
       waiter: w,
       store: onHubForm,
     });
@@ -203,6 +204,7 @@ describe("waitAsk", () => {
       print: (l) => out.push(l),
       headless: () => true,
       label: () => "",
+      waitLine: (a) => `ask --wait ${a.id}`,
       waiter: w,
       store: onHubForm,
     });
@@ -225,6 +227,7 @@ describe("waitAsk", () => {
       print: (l) => out.push(l),
       headless: () => true,
       label: () => "",
+      waitLine: (a) => `ask --wait ${a.id}`,
       poll: 2000,
       waiter: w,
       store: onHubForm,
@@ -253,6 +256,7 @@ describe("waitAsk", () => {
         fail,
         headless: () => true,
         label: () => "",
+        waitLine: (a) => `ask --wait ${a.id}`,
         poll: 2000,
         waiter: w,
         store: onHubForm,

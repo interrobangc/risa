@@ -25,7 +25,7 @@ import { scaledWait } from "../test-support/test-limits.mjs";
 import { isLateCard } from "../planning/door.ts";
 
 const LOOPS = join(dirname(fileURLToPath(import.meta.url)), "..");
-const ASKS_MODULE = new URL("./asks.ts", import.meta.url).href;
+const ASKS_MODULE = new URL("../attention/tidy.ts", import.meta.url).href;
 const DOOR_MODULE = new URL("../attention/door.ts", import.meta.url).href;
 const STORE_MODULE = new URL("../attention/asks-store.ts", import.meta.url).href;
 // Nothing listens on port 1.

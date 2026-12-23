@@ -30,10 +30,10 @@
 // followed it (405 files, 1200 s). A test changing a line beyond a path stays a changed test.
 // check-hook.sh starts it from a project's node_modules, lib.sh preloading Risa's ts hook there.
 //
-// A bound (RISA-2597): a content change to a widely imported module (loops/asks/asks.ts, 33
+// A bound (RISA-2597): a content change to a widely imported module (loops/attention/asks.ts, 33
 // importing tests, ~590 s) ran them all while they stayed under the cap. Past the bound
 // (check-hook.sh: 12, RISA_IMPORTER_BOUND), a changed file keeps its own tests (named like
-// it: loops/asks/asks.test.mjs) and the cheapest of the rest by ci/test-times.json (boundTests),
+// it: loops/attention/asks.test.mjs) and the cheapest of the rest by ci/test-times.json (boundTests),
 // up to the bound; the check names the rest, which the wave's CI run runs. A pure move's
 // new path is bounded as any changed file (RISA-3535: its exemption ran every importer).
 //
@@ -307,14 +307,14 @@ export function boundNamed(
   return { kept: [...kept].sort(), skipped: [...past].filter((t) => !kept.has(t)).sort() };
 }
 
-/** A test's path less its test suffix: loops/asks/asks.test.mjs → loops/asks/asks. */
+/** A test's path less its test suffix: loops/attention/asks.test.mjs → loops/attention/asks. */
 const testStem = (t: string) => t.replace(TEST_FILE, "");
-/** A file's path less its extension: loops/asks/asks.ts → loops/asks/asks. */
+/** A file's path less its extension: loops/attention/asks.ts → loops/attention/asks. */
 const fileStem = (f: string) => f.replace(/\.[^./]*$/, "");
 
 /**
  * TESTS (those a changed file reaches) within BOUND (RISA-2597): the changed files' own
- * tests (named like one: loops/asks/asks.test.mjs for loops/asks/asks.ts, loops/landing/land.test.mjs for
+ * tests (named like one: loops/attention/asks.test.mjs for loops/attention/asks.ts, loops/landing/land.test.mjs for
  * loops/landing/land.sh) always, then the cheapest of the rest by SECONDS (ci/test-times.json's
  * files; an untimed test after the timed ones) until BOUND are kept; the rest skipped.
  * @returns both sorted

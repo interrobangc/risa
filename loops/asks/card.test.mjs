@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { answerAsk, createAsk, getAsk, listAsks, settleDue } from "../attention/door.ts";
-import { archiveAsks } from "./asks.ts";
+import { archiveAsks } from "../attention/tidy.ts";
 import { findCard, verifyCard } from "./card-gate.ts";
 import { cardCommand } from "./card.ts";
 import { isLateCard, cardSection, readCard } from "../planning/door.ts";

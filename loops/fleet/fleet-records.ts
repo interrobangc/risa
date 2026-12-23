@@ -9,7 +9,7 @@
 
 import { parseListFile } from "../shared/list-file.ts";
 import type { Rank } from "../../backlog/door.ts";
-import type { By } from "./fleet-asks.ts";
+import type { By } from "../shared/written-by.ts";
 
 /** The ledger's store name. */
 export const LEDGER_FILE = "fleet-ledger.json";

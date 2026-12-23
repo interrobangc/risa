@@ -3,13 +3,14 @@
 // dead hub; the wait through the hub's return runs in-process (waitAsk) on one hub (freshHub: a
 // test Postgres database or a `pglite:` folder), so no child holds the folder while the test writes. All projects, machines and asks are
 // fictional.
+import { askWaitCommand } from "./card-gate.ts";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { drain, entries, put } from "../attention/asks-queue.ts";
 import { ON_HUB } from "../attention/asks-store.ts";
-import { drainQueue, storeFor, answerAsk, createAsk } from "../attention/door.ts";
-import { waitAsk } from "./asks-listen.ts";
+import { drainQueue, answerAsk, createAsk, waitAsk } from "../attention/door.ts";
+import { storeFor } from "../attention/asks-store.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { recordVerdict } from "./skeptics.ts";
@@ -254,6 +255,7 @@ describe("ask --wait on a queued id", () => {
         print: (line) => printed.push(line),
         headless: () => true,
         label: () => "",
+        waitLine: (a) => askWaitCommand(a),
         poll: 50,
         waiter,
       }).finally(() => (done = true));
@@ -299,6 +301,7 @@ describe("wave 2's review fixes", () => {
           print: (line) => printed.push(line),
           headless: () => false,
           label: () => "pantry",
+          waitLine: (a) => askWaitCommand(a),
           poll: 50,
           waiter: { next: async () => "timeout", close: async () => {} },
         });

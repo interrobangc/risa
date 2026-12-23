@@ -1,6 +1,4 @@
-// The tidy of the asks: what has not yet moved into loops/attention/ (RISA-4986, part 5).
-//
-// The tidy (asks-relay-2; tidyAsks, run by the dispatcher's tick and `asks --tidy`, never by a
+// The tidy of the asks (asks-relay-2; tidyAsks, run by the dispatcher's tick and `asks --tidy`, never by a
 // read): a report filed more than REPORT_DAYS ago expires (isExpired; dismissed with `doneAt`
 // and `expired: true`), and so does one whose topic is done (its registry row flagged `done`, or
 // archived: doneTopicsOf; never UPSTREAM_TOPIC, which has no row and retires by age only), and an ask no longer listed whose latest `answeredAt` or `doneAt` is
@@ -11,7 +9,7 @@
 // returns `archived: true`, not on disk), every write reads the folder only and refuses an id
 // found only in the archive, and the id count reads the folder, then the archive, so no id is
 // reused. relayPlan marks a report over STALE_MS old `stale` (re-check it before passing it on).
-// The tidy also retires a landing report (isLandingReport: an orchestrator's `prd-` session
+// The tidy also retires a landing report (isLandingReport: an orchestrator, by the caller's word,
 // reporting its wave landed) once that wave is in the trunk (isLandedReport, RISA-1320): the
 // commit it names (landingCommitOf) is an ancestor of the trunk (the caller's `landed`), or,
 // naming none, it is over STALE_MS old and its topic's row is done or idle. `asks --relay`'s
@@ -30,28 +28,25 @@
 // its asker as a live, attended one, and toPush leaves it to the filing machine's dispatcher,
 // so two dispatchers on one queue never push it twice. Everything else covers it alike.
 import {
+  ARCHIVE_DAYS,
   AskError,
-  folderAsks,
-  isListed,
+  REPORT_DAYS,
+  UPSTREAM_TOPIC,
   markNeedsUser,
   needsUser,
   nowIso,
-  storeFor,
-  RELAY_MIN,
-  STALE_MS,
-  relayOverdue,
-} from "../attention/door.ts";
-import type { Ask, AskFacts, Owed } from "../attention/door.ts";
-import { kindOfName } from "../roles/door.ts";
+} from "./ask-record.ts";
+import type { Ask, Owed } from "./ask-record.ts";
+import { isListed } from "./ask-list.ts";
+import { folderAsks } from "./asks.ts";
+import { storeFor } from "./asks-store.ts";
+import { RELAY_MIN, STALE_MS, relayOverdue } from "./reach.ts";
+
+/** Whether the session named filed as an orchestrator: only its report can be a landing's. */
+type FromOrchestrator = (session: string | null) => boolean;
 
 /** A write's options: when (ms) and how long to wait for the ask's lock. */
 type WriteOpts = { now?: number; lockWaitMs?: number };
-
-/** How many days a report is listed before the tidy expires it (RISA_ASK_REPORT_DAYS). */
-export const REPORT_DAYS = 2;
-
-/** How many days after its answer or dismissal an unlisted ask moves to the archive (RISA_ASK_ARCHIVE_DAYS). */
-export const ARCHIVE_DAYS = 1;
 
 /** How long the tidy waits for an ask's lock before leaving it for the next tidy. */
 const TIDY_LOCK_WAIT_MS = 500;
@@ -73,17 +68,17 @@ export const isExpired = (
   (now - Date.parse(ask.askedAt) > days * DAY_MS ||
     (ask.topic !== UPSTREAM_TOPIC && doneTopics.has(ask.topic)));
 
-/** A landing report: an orchestrator's (a `prd-` session's) report that its wave landed. Pure. */
-export const isLandingReport = (ask: Ask): boolean =>
-  ask.kind === "report" && kindOfName(ask.session ?? "") === "prd" && /\blanded\b/i.test(ask.text ?? "");
+/** A landing report: an orchestrator's report that its wave landed. */
+export const isLandingReport = (ask: Ask, fromOrchestrator: FromOrchestrator): boolean =>
+  ask.kind === "report" && fromOrchestrator(ask.session) && /\blanded\b/i.test(ask.text ?? "");
 
 /**
  * The landing commit a landing report names: the first hash (7 to 40 hex digits, at least one
  * a letter, so a CI run or PR number isn't taken) after its "landed"; null when it names none.
  * Pure.
  */
-export function landingCommitOf(ask: Ask): string | null {
-  if (!isLandingReport(ask)) return null;
+export function landingCommitOf(ask: Ask, fromOrchestrator: FromOrchestrator): string | null {
+  if (!isLandingReport(ask, fromOrchestrator)) return null;
   const text = ask.text.slice(ask.text.search(/\blanded\b/i));
   return /\b(?=[0-9]*[a-f])[0-9a-f]{7,40}\b/i.exec(text)?.[0].toLowerCase() ?? null;
 }
@@ -96,14 +91,15 @@ export function landingCommitOf(ask: Ask): string | null {
  */
 export function isLandedReport(
   ask: Ask,
-  now: number = Date.now(),
+  now: number,
   {
+    fromOrchestrator,
     landed = () => false,
     settledTopics = new Set(),
-  }: { landed?: (sha: string) => boolean; settledTopics?: Set<string> } = {},
+  }: Pick<TopicFacts, "fromOrchestrator" | "landed" | "settledTopics">,
 ): boolean {
-  if (ask.doneAt || !isLandingReport(ask)) return false;
-  const sha = landingCommitOf(ask);
+  if (ask.doneAt || !isLandingReport(ask, fromOrchestrator)) return false;
+  const sha = landingCommitOf(ask, fromOrchestrator);
   if (sha) return landed(sha) === true;
   return now - Date.parse(ask.askedAt) > STALE_MS && settledTopics.has(ask.topic);
 }
@@ -114,11 +110,16 @@ export function isLandedReport(
  * landing report (by `askedAt`) among ASKS. Never a question or a report that isn't a
  * landing's. Pure.
  */
-export function supersededLanding(ask: Ask, asks: Ask[]): boolean {
-  if (ask.doneAt || !isLandingReport(ask) || landingCommitOf(ask)) return false;
+export function supersededLanding(ask: Ask, asks: Ask[], fromOrchestrator: FromOrchestrator): boolean {
+  if (ask.doneAt || !isLandingReport(ask, fromOrchestrator) || landingCommitOf(ask, fromOrchestrator))
+    return false;
   const at = Date.parse(ask.askedAt);
   return asks.some(
-    (o) => o.id !== ask.id && o.topic === ask.topic && isLandingReport(o) && Date.parse(o.askedAt) > at,
+    (o) =>
+      o.id !== ask.id &&
+      o.topic === ask.topic &&
+      isLandingReport(o, fromOrchestrator) &&
+      Date.parse(o.askedAt) > at,
   );
 }
 
@@ -150,23 +151,23 @@ export function movedPastWhy(
   ask: Ask,
   asks: Ask[],
   {
+    fromOrchestrator,
     now = Date.now(),
     days = REPORT_DAYS,
     doneTopics = new Set(),
     landed,
     settledTopics,
-  }: { now?: number; days?: number } & TopicFacts = {},
+  }: { now?: number; days?: number } & TopicFacts,
 ): string | null {
   if (ask.kind !== "report" || ask.doneAt) return null;
   if (isExpired(ask, now, days, doneTopics)) return "expired (old, or on a done topic)";
-  if (isLandedReport(ask, now, { landed, settledTopics })) return "its wave is in the trunk";
-  if (supersededLanding(ask, asks)) return "a later landing report on its topic supersedes it";
+  if (isLandedReport(ask, now, { fromOrchestrator, landed, settledTopics }))
+    return "its wave is in the trunk";
+  if (supersededLanding(ask, asks, fromOrchestrator))
+    return "a later landing report on its topic supersedes it";
   if (supersededTidy(ask, asks)) return "a later tidy report supersedes it";
   return null;
 }
-
-/** The topic of a report about an upstream fault: no registry row, so it retires by age only. */
-export const UPSTREAM_TOPIC = "upstream";
 
 /**
  * The done topics the tidy retires reports on: ROWS flagged `done` (or a `prd list` row in
@@ -201,6 +202,7 @@ export const isArchivable = (
 
 /** What the tidy retires reports on (tidyFacts gives them). */
 type TopicFacts = {
+  fromOrchestrator: FromOrchestrator;
   doneTopics?: Set<string>;
   landed?: (sha: string) => boolean;
   settledTopics?: Set<string>;
@@ -243,18 +245,20 @@ const tidyEach = (
 export function expireReports(
   dir: string,
   {
+    fromOrchestrator,
     now,
     days = REPORT_DAYS,
     doneTopics = new Set(),
     lockWaitMs = TIDY_LOCK_WAIT_MS,
     landed = () => false,
     settledTopics = new Set(),
-  }: { now?: number; days?: number; lockWaitMs?: number } & TopicFacts = {},
+  }: { now?: number; days?: number; lockWaitMs?: number } & TopicFacts,
 ): Ask[] {
   const at = now ?? Date.now();
   const folder = folderAsks(dir);
   const inTrunk = (a: Ask) =>
-    isLandedReport(a, at, { landed, settledTopics }) || supersededLanding(a, folder);
+    isLandedReport(a, at, { fromOrchestrator, landed, settledTopics }) ||
+    supersededLanding(a, folder, fromOrchestrator);
   return tidyEach(
     dir,
     folder,
@@ -317,6 +321,7 @@ export function tidyAsks(
   dir: string,
   {
     owed,
+    fromOrchestrator,
     now,
     reportDays = REPORT_DAYS,
     archiveDays = ARCHIVE_DAYS,
@@ -334,6 +339,7 @@ export function tidyAsks(
 ): { expired: Ask[]; archived: Ask[]; marked: string[] } {
   const at = now ?? Date.now();
   const expired = expireReports(dir, {
+    fromOrchestrator,
     now: at,
     days: reportDays,
     doneTopics,

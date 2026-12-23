@@ -1,7 +1,7 @@
 // What older releases and risa-console read of an ask (PAGE.md, "Formats that must not change"), field
 // by field: asks as release v0.41.0 wrote them are read, answered and dismissed here, and this
-// release's hold the same fields, on files, on the hub and through the outage queue. Then the run log's
-// report and signal events.
+// release's hold the same fields, on files, on the hub and through the outage queue. Then an answer given
+// elsewhere, in its file and its row, and the run log's report and signal events.
 import { mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -12,6 +12,7 @@ import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { answerAsk, createAsk, dismissAsk, getAsk, settleAsk } from "./asks.ts";
 import { ON_HUB, drainQueue } from "./asks-store.ts";
+import { addAnswer, parseAnswers, renderAnswers } from "./answers.ts";
 import { runReport } from "./report.ts";
 import { signalReport } from "./signal.ts";
 
@@ -222,6 +223,43 @@ describe("an ask as the last release wrote it", () => {
         added[id] = { queueKey, queuedAt };
       });
       use(dir, "oat-hub", (id) => added[id]);
+    },
+    CASE_MS,
+  );
+});
+
+describe("an answer given elsewhere", () => {
+  const ANSWER = {
+    n: 1,
+    id: "a1",
+    askedAt: at(0),
+    kind: "answer",
+    reply: "2",
+    by: { machine: "galley", project: "bakery", session: "backlog", role: "backlog" },
+    at: at(60),
+    applied: null,
+  };
+  const APPLIED = { at: at(90), ok: true, line: "a1 answered: spelt" };
+  const ask = { ...OLD.question, id: "a1", answer: null, defaulted: false };
+  const digest = { project: "oven", asks: [ask] };
+  const given = { project: "oven", id: "a1", kind: "answer", reply: "2", by: ANSWER.by, now: T + 60_000 };
+
+  it("holds in the store's file the fields v0.41.0 wrote", () => {
+    const file = renderAnswers(addAnswer(parseAnswers(null), digest, given));
+    expect(JSON.parse(file)).toEqual({ v: 1, seq: 1, answers: [ANSWER] });
+    const old = JSON.stringify({ v: 1, seq: 1, answers: [{ ...ANSWER, applied: APPLIED }] });
+    expect(parseAnswers(old)).toEqual(JSON.parse(old));
+  });
+
+  it(
+    "holds them in the hub's row too",
+    () => {
+      const call = (/** @type {string} */ op, /** @type {any} */ args) =>
+        hubCall(op, { project: "oven", ...args }, { env: { ...process.env, RISA_HUB_URL: hub.url } });
+      expect(call("answers.add", { entry: ANSWER, now: at(60) })).toEqual({ n: 1 });
+      expect(call("answers.list", {})).toEqual({ oven: { v: 1, seq: 1, answers: [ANSWER] } });
+      expect(call("answers.applied", { marks: [{ n: 1, ...APPLIED }] })).toEqual({ marked: 1 });
+      expect(call("answers.list", {}).oven.answers).toEqual([{ ...ANSWER, applied: APPLIED }]);
     },
     CASE_MS,
   );

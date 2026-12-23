@@ -1,5 +1,4 @@
-// The asks store (asks.ts) against a throwaway directory.
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+// The asks command (ask.ts) as the report-review tool, over a throwaway asks folder.
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
@@ -10,20 +9,10 @@ import {
   getAsk,
   listAsks,
   reviewGroup,
-  settleAsk,
-  markRelayed,
-} from "../attention/door.ts";
-import {
-  archiveAsks,
-  expireReports,
-  isArchivable,
-  isExpired,
-  isLandedReport,
-  isLandingReport,
-  landingCommitOf,
   movedPastWhy,
-  tidyAsks,
-} from "./asks.ts";
+} from "../attention/door.ts";
+import { fromOrchestrator } from "../commands/ask-facts.ts";
+import { archiveAsks } from "../attention/tidy.ts";
 import { toolCmd } from "../config/config.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { isLateCard } from "../planning/door.ts";
@@ -42,182 +31,6 @@ const question = (extra = {}) =>
     ...extra,
   });
 const report = () => createAsk(dir, { kind: "report", topic: "demo", text: "Wave 1 landed." });
-
-describe("the tidy: expiry and the archive (asks-relay-2)", () => {
-  const T = Date.parse("2026-11-29T10:00:00Z");
-  const hour = 3_600_000;
-  const day = 24 * hour;
-  const rep = (now) => createAsk(dir, { kind: "report", topic: "demo", text: "Wave 1 landed.", now });
-  const inArchive = () => readdirSync(join(dir, "archive")).sort();
-
-  it("expires a report 2 days and a minute old, not one a day old, and never a question", () => {
-    const old = rep(T - 2 * day - 60_000);
-    const fresh = rep(T - day);
-    const q = question({ now: T - 10 * day });
-    expect(isExpired(old, T)).toBe(true);
-    expect(isExpired(fresh, T)).toBe(false);
-    expect(isExpired(q, T)).toBe(false);
-    expect(expireReports(dir, { now: T, days: 2 }).map((a) => a.id)).toEqual([old.id]);
-    expect(getAsk(dir, old.id)).toMatchObject({ doneAt: new Date(T).toISOString(), expired: true });
-    expect(getAsk(dir, fresh.id).doneAt).toBeNull();
-    expect(getAsk(dir, q.id).doneAt).toBeNull();
-  });
-
-  it("archives an answered question 2 days after, a dismissed report a day after; not the recent or the decided", () => {
-    const answered = question({ now: T - 3 * day });
-    answerAsk(dir, answered.id, "1", { now: T - 2 * day });
-    const recent = question({ now: T - 3 * day });
-    answerAsk(dir, recent.id, "1", { now: T - hour });
-    const dismissed = rep(T - 3 * day);
-    dismissAsk(dir, dismissed.id, { now: T - day - hour });
-    const decided = question({ defaults: true, waitMin: 0, now: T - 5 * day });
-    expect(settleAsk(dir, decided.id, { now: T - 4 * day }).settled).toBe(true);
-    expect(isArchivable(getAsk(dir, decided.id), isLateCard, T)).toBe(false);
-    expect(archiveAsks(dir, { owed: isLateCard, now: T, days: 1 }).map((a) => a.id)).toEqual([
-      answered.id,
-      dismissed.id,
-    ]);
-    expect(inArchive()).toEqual([`${answered.id}.json`, `${dismissed.id}.json`]);
-    expect(existsSync(join(dir, `${answered.id}.json`))).toBe(false);
-    expect(getAsk(dir, recent.id).archived).toBeUndefined();
-    expect(getAsk(dir, decided.id).archived).toBeUndefined();
-  });
-
-  it("finds an archived ask by id, never reuses its id, and refuses to write it", () => {
-    question({ now: T - 3 * day });
-    const last = question({ now: T - 3 * day });
-    answerAsk(dir, last.id, "1", { now: T - 2 * day });
-    archiveAsks(dir, { owed: isLateCard, now: T });
-    expect(getAsk(dir, last.id)).toMatchObject({ id: last.id, answer: "yes", archived: true });
-    expect(
-      JSON.parse(readFileSync(join(dir, "archive", `${last.id}.json`), "utf8")).archived,
-    ).toBeUndefined();
-    expect(report().id).toBe("a3");
-    for (const write of [
-      () => answerAsk(dir, last.id, "1"),
-      () => dismissAsk(dir, last.id),
-      () => markRelayed(dir, last.id),
-    ])
-      expect(write).toThrow(`${last.id} is archived (answered or dismissed): read-only`);
-    expect(() => dismissAsk(dir, "a99")).toThrow("no ask a99");
-  });
-
-  it("listAsks leaves the archive out; with all it includes it", () => {
-    const gone = rep(T - 3 * day);
-    dismissAsk(dir, gone.id, { now: T - 2 * day });
-    const kept = rep(T);
-    archiveAsks(dir, { owed: isLateCard, now: T });
-    expect(listAsks(dir, { owed: isLateCard }).map((a) => a.id)).toEqual([kept.id]);
-    expect(listAsks(dir, { all: true }).map((a) => [a.id, a.archived === true])).toEqual([
-      [gone.id, true],
-      [kept.id, false],
-    ]);
-  });
-
-  it("tidyAsks expires, then archives, returns both lists, and a second run does nothing", () => {
-    const old = rep(T - 5 * day);
-    const answered = question({ now: T - 3 * day });
-    answerAsk(dir, answered.id, "1", { now: T - 2 * day });
-    const first = tidyAsks(dir, { owed: isLateCard, now: T, reportDays: 2, archiveDays: 1 });
-    expect(first.expired.map((a) => a.id)).toEqual([old.id]);
-    expect(first.archived.map((a) => a.id)).toEqual([answered.id]);
-    expect(tidyAsks(dir, { owed: isLateCard, now: T, reportDays: 2, archiveDays: 1 })).toEqual({
-      expired: [],
-      archived: [],
-      marked: [],
-    });
-    // The expired report moves a day after it expired.
-    expect(tidyAsks(dir, { owed: isLateCard, now: T + day + hour }).archived.map((a) => a.id)).toEqual([
-      old.id,
-    ]);
-  });
-
-  it("skips an ask whose lock is held, and takes it the next time", () => {
-    const old = rep(T - 5 * day);
-    writeFileSync(join(dir, `.${old.id}.lock`), `${process.pid} held`);
-    expect(tidyAsks(dir, { owed: isLateCard, now: T, lockWaitMs: 50 })).toEqual({
-      expired: [],
-      archived: [],
-      marked: [],
-    });
-    expect(getAsk(dir, old.id).doneAt).toBeNull();
-    rmSync(join(dir, `.${old.id}.lock`));
-    expect(tidyAsks(dir, { owed: isLateCard, now: T }).expired.map((a) => a.id)).toEqual([old.id]);
-  });
-});
-
-describe("asks --relay counts the reports; the tidy retires landed waves' reports (RISA-1320)", () => {
-  const T = Date.parse("2026-12-01T10:00:00Z");
-  const hour = 3_600_000;
-  const file = (extra) =>
-    createAsk(dir, { kind: "report", topic: "demo", session: "prd-demo", text: "Wave 1 landed.", ...extra });
-  const landedIn = (shas) => (sha) => shas.includes(sha);
-
-  it("knows a landing report and the commit it names, never a run or PR number", () => {
-    const named = file({
-      text: "demo wave 4 landed in main as 0b9c35d0 through PR #161 (CI run 46320740514 green).",
-    });
-    const paren = file({
-      text: "demo wave 5 landed in main through PR #197 (3fd99be, tier unit, run 46389647668).",
-    });
-    const none = file({ text: "demo wave 6 landed in main through PR #164 (tier unit, run 46323910127)." });
-    const planned = file({ session: "plan-demo", text: "demo planned; nothing landed yet as abc1234." });
-    const tidy = file({ session: "tidy", text: "Tidy: worktree deadbee landed nowhere." });
-    expect([named, paren, none].map(isLandingReport)).toEqual([true, true, true]);
-    expect([planned, tidy, question()].map(isLandingReport)).toEqual([false, false, false]);
-    expect([named, paren, none, planned].map(landingCommitOf)).toEqual(["0b9c35d0", "3fd99be", null, null]);
-  });
-
-  it("the tidy dismisses a landed wave's report, keeps an unlanded one, every question and other reports", () => {
-    const landed = file({ text: "demo wave 1 landed in main as 1a2b3c4d through PR #1.", now: T - hour });
-    const unlanded = file({ text: "demo wave 2 landed in main as 5e6f7a8b through PR #2.", now: T - hour });
-    const q = question({ text: "Land wave 3 as 1a2b3c4d now?", now: T - hour });
-    const other = file({
-      session: "tidy",
-      topic: "tidy",
-      text: "Tidy landed 1a2b3c4d's worktree.",
-      now: T - hour,
-    });
-    const plan = file({ session: "plan-demo", text: "demo planned, after 1a2b3c4d landed.", now: T - hour });
-    const facts = { landed: landedIn(["1a2b3c4d"]), settledTopics: new Set(["demo", "tidy"]) };
-    expect(isLandedReport(landed, T, facts)).toBe(true);
-    expect(isLandedReport(unlanded, T, facts)).toBe(false);
-    const { expired } = tidyAsks(dir, { owed: isLateCard, now: T, ...facts });
-    expect(expired.map((a) => a.id)).toEqual([landed.id]);
-    expect(getAsk(dir, landed.id)).toMatchObject({
-      doneAt: new Date(T).toISOString(),
-      expired: true,
-      landed: true,
-    });
-    for (const kept of [unlanded, q, other, plan]) expect(getAsk(dir, kept.id).doneAt).toBeNull();
-    // Its commit reaches the trunk later: the next tidy takes it.
-    const later = tidyAsks(dir, {
-      owed: isLateCard,
-      now: T + hour,
-      landed: landedIn(["1a2b3c4d", "5e6f7a8b"]),
-    });
-    expect(later.expired.map((a) => a.id)).toEqual([unlanded.id]);
-    expect(getAsk(dir, q.id).doneAt).toBeNull();
-  });
-
-  it("a landing report naming no commit goes once over a day old on a done or idle topic", () => {
-    const old = file({ text: "demo wave 1 landed in main through PR #1.", now: T - 25 * hour });
-    const young = file({ text: "demo wave 2 landed in main through PR #2.", now: T - hour });
-    const busy = file({
-      topic: "busy",
-      text: "busy wave 1 landed in main through PR #3.",
-      now: T - 25 * hour,
-    });
-    const settledTopics = new Set(["demo"]);
-    expect(tidyAsks(dir, { owed: isLateCard, now: T, settledTopics }).expired.map((a) => a.id)).toEqual([
-      old.id,
-    ]);
-    expect(getAsk(dir, young.id).doneAt).toBeNull();
-    expect(getAsk(dir, busy.id).doneAt).toBeNull();
-    // With no facts at all (the default), only the age rule of REPORT_DAYS applies.
-    expect(tidyAsks(dir, { owed: isLateCard, now: T }).expired).toEqual([]);
-  });
-});
 
 describe("asks as the report-review tool (RISA-1703)", () => {
   const ASK_MJS = new URL("./ask.ts", import.meta.url).pathname;
@@ -296,14 +109,14 @@ describe("asks as the report-review tool (RISA-1703)", () => {
     expect([q, tryIt, forced, routine].map(reviewGroup)).toEqual(["needs", "try", "risks", "routine"]);
     expect(reviewGroup({ kind: "report", text: "Merged; the review was skipped." })).toBe("risks");
     const all = listAsks(dir, { owed: isLateCard });
-    expect(all.map((a) => movedPastWhy(a, all))).toEqual([
+    expect(all.map((a) => movedPastWhy(a, all, { fromOrchestrator }))).toEqual([
       null,
       "a later landing report on its topic supersedes it",
       null,
       null,
       null,
     ]);
-    expect(movedPastWhy(q, all, { days: 0 })).toBeNull(); // never a question
+    expect(movedPastWhy(q, all, { fromOrchestrator, days: 0 })).toBeNull(); // never a question
   });
 
   it("--full prints each report whole under its heading, leaves out the superseded one and says so", () => {

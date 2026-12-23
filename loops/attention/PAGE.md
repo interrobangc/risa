@@ -77,7 +77,7 @@ Older releases and risa-console read these.
 
 `seal.json` and `page.test.mjs` in this folder:
 
-- **The door's names:** it exports only the listed ones, loads with `require()`, the reports only on a call (they bring backlog's and messaging's doors), and never reaches the store's `hub-ops.ts`, which imports it.
+- **The door's names:** it exports only the listed ones, loads with `require()`, the reports only on a call (they bring backlog's and messaging's doors), the wait too, and never reaches the store's `hub-ops.ts`, which imports it.
 - **The imports:** none but the base and the two doors, and none past this door.
 - **The words:** no module names another area's module, a session's heartbeat or records folder, the process table, a skeptic's record, a backlog file or a git ref; only `notice.ts` runs git, to read its branch.
 - **The entries:** only the notice command runs as a process, and only the front door's glue and the landing script name it.

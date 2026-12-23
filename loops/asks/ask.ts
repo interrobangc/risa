@@ -50,7 +50,7 @@
 //                                     each optional. --json lists oldest first, each ask with
 //                                     its urgency and reasons
 //   asks --short                      one line: open questions, oldest first, and counts
-//   asks --tidy [--json]              the tidy (asks.ts tidyAsks), as the dispatcher's tick runs
+//   asks --tidy [--json]              the tidy (attention/tidy.ts tidyAsks), as the dispatcher's tick runs
 //                                     it: reports filed over RISA_ASK_REPORT_DAYS (2) days ago,
 //                                     or on a done topic (a registry row flagged done, or an
 //                                     archived one; never `upstream`), expire (dismissed,
@@ -66,7 +66,7 @@
 //                                     line (--json: { expired, archived, marked } as id lists); exit 0
 //   asks --full                       the review (RISA-1703): the listed asks, ranked, each
 //                                     report's text in full, leaving out the reports the state
-//                                     has moved past (asks.ts movedPastWhy: the tidy's isExpired,
+//                                     has moved past (attention/tidy.ts movedPastWhy: the tidy's isExpired,
 //                                     isLandedReport and supersededLanding, nothing written) and
 //                                     saying how many; grouped under NEEDS YOU (open questions,
 //                                     each option and the recommendation), TO TRY BY HAND (a
@@ -111,7 +111,7 @@
 //                                     One line either way. No coordinator live: exit 1, nothing
 //                                     changed, naming `asks --to-user <id>`
 //   asks --watch                      wait (polling every RISA_ASK_POLL seconds; on the hub,
-//                                     woken by the asks channel, asks/asks-listen.ts) and exit 0
+//                                     woken by the asks channel, attention/listen.ts) and exit 0
 //                                     printing the ids of awaiting, unrelayed questions filed since
 //                                     it started (one held for the tender or the coordinator counts
 //                                     once it no longer is), or whose relay turned overdue; never
@@ -162,15 +162,18 @@
 // RISA_ASK_NOTIFY_TIMEOUT seconds (default 10); either one failing is only
 // a warning. `--wait` polls every RISA_ASK_POLL seconds (default 2); with the folder on the
 // hub it wakes on the asks channel instead, checking at least every SAFETY_SEC (60) seconds
-// (asks/asks-listen.ts, which holds both loops).
+// (attention/listen.ts, which holds both loops).
 //
 // RISA_CLOCK_FILE (tests, and the dispatcher's own under test): a file
 // holding epoch seconds that `ask` files at, `answer` and `asks --done` stamp, and `asks`
 // lists (and tidies) from, so a countdown or an age reads from a fixed now; `--wait` keeps
 // the real clock.
 import { readFileSync } from "node:fs";
-import { ARCHIVE_DAYS, REPORT_DAYS, movedPastWhy, tidyAsks } from "./asks.ts";
 import {
+  ARCHIVE_DAYS,
+  REPORT_DAYS,
+  movedPastWhy,
+  tidyAsks,
   AskError,
   DEFAULT_WAIT_MIN,
   DISPATCHER_SESSIONS,
@@ -209,6 +212,8 @@ import {
   pushLine,
   relayFrom,
   relayPlan,
+  waitAsk,
+  watchAsks,
 } from "../attention/door.ts";
 import { factsPaths } from "../sessions/facts-paths.ts";
 import {
@@ -225,9 +230,8 @@ import {
   windowsOf,
 } from "../commands/ask-facts.ts";
 import type { MoveResult } from "./asks-import.ts";
-import { prdRows, secondCard } from "./card-gate.ts";
+import { askWaitCommand, prdRows, secondCard } from "./card-gate.ts";
 import { loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
-import { waitAsk, watchAsks } from "./asks-listen.ts";
 import { callerSession } from "../sessions/caller-session.ts";
 import { COORDINATOR, coordinatorLiveIn, tenderLive } from "../sessions/coordinator-live.ts";
 import { notify, runBounded } from "../config/host.ts";
@@ -619,7 +623,7 @@ function spendVerdict(
   return kind === "hard" ? { id, kind, trigger, verdict, why } : { id, verdict, why };
 }
 
-/** `ask --wait`: asks/asks-listen.ts waitAsk with this command's own helpers. */
+/** `ask --wait`: attention/listen.ts waitAsk with this command's own helpers. */
 async function wait(dir: string, id: string, timeout: string | undefined) {
   // Handled, a signal waits for the event loop, so it never falls between the mark that this
   // wait pushes the question and the push line it prints (the one wait stops it so, RISA-4702).
@@ -630,6 +634,7 @@ async function wait(dir: string, id: string, timeout: string | undefined) {
     print: console.log,
     headless: askerHeadless,
     label: pushLabel,
+    waitLine: askWaitCommand,
     windows: windowsOf(),
   });
 }
@@ -771,7 +776,7 @@ async function asks(argv: string[]) {
 
 /**
  * `asks --full` and `asks --show <id>` (RISA-1703): leave out the reports the state has moved
- * past (asks.ts movedPastWhy, the tidy's own judgment over its facts, writing nothing) and
+ * past (attention/tidy.ts movedPastWhy, the tidy's own judgment over its facts, writing nothing) and
  * say how many; --full shows the rest grouped (formatReview) and records their ids for
  * `asks --done --shown`, --show prints the one ask in full.
  */
@@ -806,7 +811,7 @@ async function review(dir: string, id: string | undefined) {
 }
 
 /**
- * `asks --watch`: asks/asks-listen.ts watchAsks with this command's own helpers (exit 0 once it
+ * `asks --watch`: attention/listen.ts watchAsks with this command's own helpers (exit 0 once it
  * prints).
  */
 async function watch(dir: string) {

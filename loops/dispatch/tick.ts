@@ -2,8 +2,10 @@
 // pick, the action and tidy.
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { ARCHIVE_DAYS, REPORT_DAYS, tidyAsks } from "../asks/asks.ts";
 import {
+  ARCHIVE_DAYS,
+  REPORT_DAYS,
+  tidyAsks,
   getAsk,
   listAsks,
   settleDue,
@@ -14,6 +16,7 @@ import {
   queuePush,
 } from "../attention/door.ts";
 import type { Ask } from "../attention/door.ts";
+import { fromOrchestrator } from "../commands/ask-facts.ts";
 import { downSince, check as outageCheck } from "../store/hub-outage.ts";
 import {
   DISPATCH_SESSION,
@@ -379,6 +382,7 @@ function tickOnce(
     try {
       const { expired, archived } = tidyAsks(p.asks, {
         owed: isLateCard,
+        fromOrchestrator,
         now,
         doneTopics: doneTopicsFor(p.main, facts.rows, env),
         reportDays: knob(env.RISA_ASK_REPORT_DAYS, REPORT_DAYS),
@@ -567,7 +571,7 @@ function tickOnce(
   moveNoticeStep(p, { dryRun, env, now, away, hub, out });
   // The message watcher (messaging's), after the home step and paused or not.
   watcherStep(p, { home, holds, homeRead, watcher, dryRun, env, homeLines });
-  // The answers given on other machines (fleet-asks.ts), only while this machine holds
+  // The answers given on other machines (attention's answersStep), only while this machine holds
   // the home: applied before the pick, so this tick's pick sees them.
   if (fleet?.answersStep && home && holds === true)
     try {

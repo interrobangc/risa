@@ -9,8 +9,8 @@ import { StoreError } from "../store/private-store-read.ts";
 import { findStoreRepo, storeFor, storeProjects } from "../store/private-store-write.ts";
 import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, storeNameOf } from "../config/config.ts";
 import { MachineConfigError, loadMachineConfig } from "../config/machine.ts";
-import { FleetError as AnswerError, onHubAnswers, parseAnswers } from "./fleet-asks.ts";
-import type { Answers } from "./fleet-asks.ts";
+import { AnswerError, onHubAnswers, parseAnswers } from "../attention/door.ts";
+import type { Answers } from "../attention/door.ts";
 import { BUDGET_FILE, parseBudgets } from "./fleet-budget.ts";
 import type { Budgets } from "./fleet-budget.ts";
 import { DigestError, STATUS_SUFFIX, digestsFromRows, parseDigest } from "./door.ts";
@@ -32,7 +32,7 @@ const recordFiles = (ranks: string) => [ranks, LEDGER_FILE, BUDGET_FILE];
 const require = createRequire(import.meta.url);
 /** The backlog's door, loaded on a call: a prompt or a hook asks for peers where no backlog/ is beside loops/. */
 const backlogDoor = (): typeof import("../../backlog/door.ts") => require("../../backlog/door.ts");
-/** An answers file's suffix: `<project>.answers.json` (fleet-asks.ts). */
+/** An answers file's suffix: `<project>.answers.json` (attention's). */
 export const ANSWERS_SUFFIX = ".answers.json";
 
 /** The checkout's config, in either form; with neither, the tool's own (RISA_CONFIG). */
