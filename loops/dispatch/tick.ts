@@ -57,6 +57,7 @@ import { countsAs, describe, topicOfName } from "../roles/door.ts";
 import { orchestratorModel } from "./lander-model.ts";
 import "../config/config-or-exit.ts";
 import { heldText } from "../../backlog/door.ts";
+import { runningLanes } from "../sessions/running-lanes.ts";
 import { readRecord, recordLive, writeRecord } from "../sessions/sessions.ts";
 import { cycledEntry, cycleSessions, cycleTarget } from "../sessions/release-cycle.ts";
 import { releaseAsk, releaseCommand, releaseScript } from "../sessions/release-script.ts";
@@ -744,7 +745,7 @@ function tickOnce(
         choice: candidate,
         offered: g.state.offer ?? null,
         gate: g.gate,
-        laneRoom: fleet.runningLanes ? { cap: laneCapOf(m), running: fleet.runningLanes(m, { now }) } : null,
+        laneRoom: { cap: laneCapOf(m), running: runningLanes(m, { now }) },
         published: (topic) => publishedPlan(p.main, topic, env),
         claim: (topic) => {
           const account = accountOfStart(topic)?.account.name ?? accountNameOf(acct.account, env);
