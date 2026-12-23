@@ -94,7 +94,7 @@ describe("askWaitCommand", () => {
       print: (line) => printed.push(line),
       headless: () => false,
       label: () => "rows",
-      relayMin: 0,
+      windows: { relayMin: 0 },
       env: { ...process.env, RISA_SESSION_NAME: "plan-rows" },
     });
     expect(code).toBe(76);

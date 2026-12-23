@@ -4,6 +4,7 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { ON_HUB } from "../attention/asks-store.ts";
 import { TRACKING } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
@@ -12,7 +13,7 @@ import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
 import { fileHere, hubMailbox, listHere, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
-import { asksBackoff, watchLoop } from "./tend-backoff.ts";
+import { asksBackoff, channelProject, watchLoop } from "./tend-backoff.ts";
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -550,6 +551,20 @@ describe("tend through the front door", () => {
     expect(calls().length).toBeGreaterThan(before); // the polls ran and read the store
     expect(fetches()).toBe(first);
   });
+});
+
+it("tend --watch waits on the hub's channel only for asks on the hub, and polls once the config breaks", () => {
+  const main = tempDir("tend-channel-");
+  const dir = join(main, ".loops", ".asks");
+  mkdirSync(dir, { recursive: true });
+  const config = join(main, "risa.json");
+  const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+  writeFileSync(config, JSON.stringify({ ...fixture, name: "pebbles" }));
+  expect(channelProject(dir, {})).toBeNull();
+  writeFileSync(join(dir, ON_HUB), "");
+  expect(channelProject(dir, {})).toBe("pebbles");
+  writeFileSync(config, "not a config");
+  expect(channelProject(dir, {})).toBeNull();
 });
 
 describe("tend --watch during a hub outage (RISA-4335)", () => {

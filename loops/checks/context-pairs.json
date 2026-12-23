@@ -137,7 +137,7 @@
     "scheduling -> store": 2,
     "scheduling -> usage": 1,
     "sessions -> asks": 3,
-    "sessions -> attention": 5,
+    "sessions -> attention": 6,
     "sessions -> backlog": 5,
     "sessions -> commands": 18,
     "sessions -> config": 66,

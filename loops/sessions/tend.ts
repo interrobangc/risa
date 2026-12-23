@@ -91,8 +91,6 @@ import {
   awaitsAnswer,
   fromHere,
   listAsks,
-  asksProjectOf,
-  onHub,
   REPORT_MIN,
   leftToTender,
   reportMinOf,
@@ -122,7 +120,7 @@ import { liveState, readRecords, passProbe } from "./sessions.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import { lockPid } from "../commands/status-extra.ts";
 import { inboxPending } from "./tend-inbox.ts";
-import { asksBackoff, watchLoop } from "./tend-backoff.ts";
+import { asksBackoff, channelProject, watchLoop } from "./tend-backoff.ts";
 import { TENDER, stampShown, tenderDone, tenderMail } from "./tend-mail.ts";
 import { type LiveRecord, WAIT_MIN, waitingItems, waitingSessions } from "./tend-waiting.ts";
 import type { Waiting } from "./tend-waiting.ts";
@@ -646,14 +644,9 @@ async function main(argv: string[]) {
         backoff,
         // Backing off, a plain timer: the asks channel's hub is the one not answering.
         wait: async (ms, backingOff) => {
-          let hub = false;
-          try {
-            hub = !backingOff && onHub(p.asks);
-          } catch {
-            // fallback: an unreadable config: poll as on files
-          }
-          if (hub) {
-            waiter ??= asksWaiter({ project: asksProjectOf(p.asks, process.env), env: process.env });
+          const project = backingOff ? null : channelProject(p.asks, process.env);
+          if (project) {
+            waiter ??= asksWaiter({ project, env: process.env });
             return waiter.next(ms);
           }
           if (!backingOff) {

@@ -25,6 +25,8 @@ export const coordinatorLive = liveAs(COORDINATOR);
 export const goBetweenLive = liveAs(BACKLOG);
 /** Whether a tender is live. Pure. */
 export const tenderLive = liveAs(TENDER);
+/** The record names whoIsLive judges by. */
+export const HOLDERS = [BACKLOG, TENDER, COORDINATOR];
 /** The three who take an ask before the user, as attention is handed them. Pure. */
 export const whoIsLive = (sessions: Seen["sessions"]) => ({
   goBetween: goBetweenLive({ sessions }),

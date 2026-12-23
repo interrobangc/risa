@@ -8,9 +8,10 @@ import { loadConfig } from "../config/config.ts";
 import { factsPaths } from "../sessions/facts-paths.ts";
 import { isHeadless } from "../sessions/headless.ts";
 import { passProbe, readRecords, recordLive, defaultDir, readRecord } from "../sessions/sessions.ts";
+import { minutesIn } from "../shared/minutes.ts";
 import { processTable } from "../shared/processes.ts";
 import { COORDINATOR_MIN, DISPATCHER_SESSIONS, RELAY_MIN, TENDER_MIN } from "../attention/door.ts";
-import { goBetweenLive, whoIsLive } from "../sessions/coordinator-live.ts";
+import { HOLDERS, goBetweenLive, whoIsLive } from "../sessions/coordinator-live.ts";
 import { lastPrompt, readHeartbeats } from "../sessions/heartbeat.ts";
 import { machineFlavor } from "../sessions/captain.ts";
 import { sessionLabel } from "../sessions/session-names.ts";
@@ -176,11 +177,7 @@ export async function tidyFacts(
 }
 
 /** A minutes setting of the environment (fractions allowed), else FALLBACK. */
-export const minutesOf = (key: string, fallback: number): number => {
-  const v = process.env[key];
-  const n = Number(v);
-  return v != null && v !== "" && Number.isFinite(n) && n >= 0 ? n : fallback;
-};
+export const minutesOf = (key: string, fallback: number): number => minutesIn(process.env[key], fallback);
 
 /**
  * How long the go-between, the tender and the coordinator have a question, in minutes: RISA_ASK_RELAY_MIN,
@@ -195,8 +192,7 @@ export const windowsOf = (): Required<Windows> => ({
 const isGoBetween = (s: LiveSession) => goBetweenLive({ sessions: [s] });
 
 /** Who is there to take an ask before the user, from the records of the three alone. */
-export const whoIsLiveIn = (dir: string): Live =>
-  whoIsLive(gatherSessions(dir, ["backlog", "tender", "coordinator"]));
+export const whoIsLiveIn = (dir: string): Live => whoIsLive(gatherSessions(dir, HOLDERS));
 
 /** What the relay reads: gatherFacts, who takes an ask, and when the user last typed to a live go-between. */
 export async function relayFacts(dir: string): Promise<RelayFacts> {

@@ -9,6 +9,7 @@
 // Any other message undone past UNDONE_MIN minutes while a coordinator is live is one the coordinator
 // isn't reading: the tender nudges it, once a message (staleUndone).
 import { idOf } from "../shared/folder-seq.ts";
+import { minutesIn } from "../shared/minutes.ts";
 import type { Live } from "./reach.ts";
 
 /** How long a report message is left to a live tender, in minutes (RISA_REPORT_MIN). */
@@ -21,15 +22,10 @@ type Env = Record<string, string | undefined>;
 /** Who a report is left to, and past whom. */
 export type Holders = Pick<Live, "tender" | "coordinator">;
 
-/** A minutes setting of ENV (0 or more), else FALLBACK. */
-const minutesOf = (value: string | undefined, fallback: number): number => {
-  const n = value == null || value === "" ? NaN : Number(value);
-  return Number.isFinite(n) && n >= 0 ? n : fallback;
-};
 /** The report window, in minutes. */
-export const reportMinOf = (env: Env = process.env): number => minutesOf(env.RISA_REPORT_MIN, REPORT_MIN);
+export const reportMinOf = (env: Env = process.env): number => minutesIn(env.RISA_REPORT_MIN, REPORT_MIN);
 /** The undone limit, in minutes. */
-export const undoneMinOf = (env: Env = process.env): number => minutesOf(env.RISA_UNDONE_MIN, UNDONE_MIN);
+export const undoneMinOf = (env: Env = process.env): number => minutesIn(env.RISA_UNDONE_MIN, UNDONE_MIN);
 
 /** Whether TEXT is a report message, by how one opens. */
 export const isReport = (text: unknown): boolean => typeof text === "string" && REPORT_OPENING.test(text);
