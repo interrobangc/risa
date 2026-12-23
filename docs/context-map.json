@@ -12,15 +12,12 @@
     },
     {
       "name": "build",
-      "purpose": "Building a topic from its plan: the prompts of the sessions that carry it and of a slice's agent, a slice's fields and brief, and the slot it waits for (loops/build/PAGE.md).",
+      "purpose": "Building a topic from its plan: its slices' hand-offs, names and merges, the watch over them, the prompts of the sessions that carry it and of a slice's agent, its brief, and the slot it waits for, behind one door (loops/build/PAGE.md).",
       "modules": [
-        "loops/sessions/handoff-stack.ts",
         "loops/sessions/idle-command.ts",
         "loops/sessions/slice-context.ts",
         "loops/sessions/slice-failures.ts",
         "loops/sessions/slice-handoff.ts",
-        "loops/sessions/slice-idle.ts",
-        "loops/sessions/slice-merged.ts",
         "loops/sessions/slice-redo.ts",
         "loops/sessions/slice-session.ts",
         "loops/sessions/slice-start-probe.ts",

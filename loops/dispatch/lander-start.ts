@@ -37,7 +37,7 @@ import {
 import { dispatcherRunning } from "./lander.ts";
 import { HUB_VAR, hubUrlOf, loadMachineConfig } from "../config/machine.ts";
 import { runLogPath } from "../landing/door.ts";
-import { readHandoff } from "../sessions/slice-handoff.ts";
+import { readHandoff } from "../build/door.ts";
 
 export const steps = {};
 export const jobSteps = {};

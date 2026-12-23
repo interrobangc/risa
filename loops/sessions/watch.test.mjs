@@ -24,7 +24,7 @@ import {
 } from "./watch.ts";
 import { runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { isKnownWait, parseCpuTime, readIdle } from "./idle-command.ts";
-import { isFinal } from "./slice-handoff.ts";
+import { isFinal } from "../build/handoff.ts";
 
 // Every execFileSync the watch makes, passed through to the real one (RISA-3417).
 const execCalls = vi.hoisted(() => /** @type {{ cmd: string, args: string[] }[]} */ ([]));

@@ -82,7 +82,7 @@ const DOCS = ["loops/docs", "docs"].flatMap((d) =>
 /** AGENTS.md and README.md, read whole. */
 const ROOT_DOCS = ["AGENTS.md", "README.md"].map((f) => readFileSync(join(HERE, f), "utf8"));
 /** Each code-built brief's render, by builder (and variant). */
-const RENDERS = briefRenders();
+const RENDERS = await briefRenders();
 /** The builders the PRD names (prompt-tool-drift-2): each rendered or skipped with a reason. */
 const BUILDERS = [
   "skepticBrief",

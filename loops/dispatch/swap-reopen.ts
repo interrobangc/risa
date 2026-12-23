@@ -16,7 +16,7 @@ import { frontDoor } from "../commands/launch.ts";
 import { toolCmd } from "../config/config.ts";
 import { accountKey } from "../providers/door.ts";
 import { heartbeatDirOf, readHeartbeats, readRecord, recordLive } from "../sessions/door.ts";
-import { readHandoff, sliceOfName } from "../sessions/slice-handoff.ts";
+import { readHandoff, sliceOfName } from "../build/door.ts";
 import { HERE, launchBin } from "./base.ts";
 import { drainHolds } from "./drain-core.ts";
 import { run } from "./run.ts";

@@ -2,6 +2,7 @@
 // (sessions/watch.ts readBranchesMerged) and the slice budget (dispatch/slice-budget.ts) share
 // (RISA-2577), so the two never disagree.
 import { execFileSync } from "node:child_process";
+import { basename } from "node:path";
 
 /**
  * Each worktree of the repo at MAIN, its folder to its HEAD's commit, from one git call, so a
@@ -58,4 +59,11 @@ export function readBranchMerged(
     const text = String(err.stderr ?? "").trim() || err.message || String(e);
     return { merged: false, error: text.split("\n")[0] };
   }
+}
+
+/** The slices whose merge git couldn't read (each counted not merged), for people, or "". Pure. */
+export function sayUnread(unread: { slice: string; error: string }[]) {
+  return unread
+    .map((u) => `couldn't read whether ${basename(u.slice)} is merged (counted not merged): ${u.error}`)
+    .join("\n");
 }
