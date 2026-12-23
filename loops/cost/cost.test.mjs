@@ -24,7 +24,7 @@ import { loadConfig } from "../config/config.ts";
 import { projectFolder } from "../test-support/transcripts.ts";
 import { parseTranscript } from "./transcript-fixture.ts";
 import { ceilings, docMeasures, tierMeasures } from "./ceilings.ts";
-import { costKindsSchema, costRows, putCostRows } from "./hub-cost.ts";
+import { costKindsSchema, costRows, putCostRows } from "../usage/hub-cost.ts";
 import { makeRepo, sampleData } from "../sample-project/repo.mjs";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.ts";
 import { freshHub } from "../test-support/test-hub.ts";
