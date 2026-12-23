@@ -1,7 +1,7 @@
 // The hub's operations (fleet-state, RISA-1325): one table of async functions of (db, args),
 // each run by the child process loops/store/hub.ts hubCall starts, and called directly by tests.
 //
-// - claims.list({ project? }): the claims as a Claims value (fleet-claims.ts), each claim
+// - claims.list({ project? }): the claims as a Claims value (claim-rules.ts), each claim
 //   with its `fence`; one project's with PROJECT.
 // - claims.edit({ project, edit, args }): in one transaction, under a per-project advisory
 //   lock, loads PROJECT's rows as a Claims value, runs the pure edit EDIT names (claim,
@@ -100,8 +100,8 @@
 // one line: { ok: true, result } or { ok: false, error: { name, message, … } }.
 import { readFileSync, realpathSync, writeSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { CLAIMS_V, ClaimsError, claimTopic, drop, land, renew } from "../fleet/fleet-claims.ts";
-import type { Claim, Claims, Edit } from "../fleet/fleet-claims.ts";
+import { CLAIMS_V, ClaimsError, claimTopic, drop, land, renew } from "../scheduling/claim-rules.ts";
+import type { Claim, Claims, Edit } from "../scheduling/claim-rules.ts";
 import { HubDown, HubOld, LOWEST_SCHEMA, connect, iso, migrationFiles, schemaOf } from "./hub-db.ts";
 import type { Db, Tx } from "./hub-db.ts";
 import { REQUEST_OPS } from "./hub-requests.ts";

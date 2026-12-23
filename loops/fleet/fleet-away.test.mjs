@@ -21,7 +21,8 @@ import {
   useDispatchRepo,
 } from "../dispatch/dispatch-fixture.mjs";
 import { stuckDecision } from "../dispatch/dispatch-stuck.ts";
-import { CLAIMS_FILE, claimTopic, claimsNow, parseClaims, renderClaims } from "./fleet-claims.ts";
+import { CLAIMS_FILE, claimTopic, parseClaims, renderClaims } from "../scheduling/claim-rules.ts";
+import { claimsNow } from "../scheduling/claims.ts";
 import { HOMES_FILE, homeTick } from "./home.ts";
 import { landIdleDecide } from "../landing/land-idle.ts";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";

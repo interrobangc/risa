@@ -13,14 +13,33 @@
     "loops/store/live-backend.ts"
   ],
   "exports": [
+    "CLAIMS_FILE",
+    "ClaimsError",
+    "applyClaims",
     "applyRanks",
     "autoSwapDecision",
     "autoSwapState",
+    "cacheNote",
+    "claimIn",
+    "claimName",
+    "claimsListed",
+    "claimsNow",
     "clearLaneAccounts",
+    "dropIn",
+    "formatClaims",
     "headroomAccount",
+    "homeStep",
+    "landIn",
     "laneAccountStep",
+    "laneStep",
+    "parseClaims",
     "ranksNow",
+    "releaseClaim",
+    "renderClaims",
+    "renewIn",
+    "runningHere",
     "sliceAccount",
+    "stale",
     "swapPercent",
     "swapTarget",
     "swapText",
@@ -31,10 +50,9 @@
     "loops/fleet/fleet-records.ts": "dispatch's round"
   },
   "entering": {
-    "loops/fleet/claim-release.ts": "Part 2",
     "loops/fleet/fleet-budget.ts": "Part 3",
-    "loops/fleet/fleet-claims.ts": "Part 2",
     "loops/fleet/fleet-queue.ts": "Part 4",
-    "loops/scheduling/account-choice.ts": "Part 6 of rewrite-build-14"
+    "loops/scheduling/account-choice.ts": "Part 6 of rewrite-build-14",
+    "loops/scheduling/claim-rules.ts": "stays: the hub's child takes the rules alone"
   }
 }
