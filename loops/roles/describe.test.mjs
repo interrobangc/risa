@@ -13,6 +13,7 @@ import {
   nameOf,
   readName,
   roleOfSession,
+  stepsUpTo,
   topicOfName,
 } from "./door.ts";
 
@@ -38,6 +39,12 @@ describe("a role's model", () => {
     // A backlog session with none recorded, opened again and rotated; a recovery session.
     expect([claude("backlog", "reopen"), claude("backlog", "rotate")]).toEqual(["opus", undefined]);
     expect(claude("recovery", "reopen")).toBeUndefined();
+  });
+
+  it("steps a slice up from any model but the one it is opened again on", () => {
+    const again = claude("slice", "reopen");
+    expect([stepsUpTo("slice", "sonnet"), stepsUpTo("slice", "opus")]).toEqual(["opus", null]);
+    for (const model of ["sonnet", "opus"]) expect(stepsUpTo("slice", model) === null).toBe(model === again);
   });
 
   it("goes on with the recorded model where that counts, and never where it doesn't", () => {

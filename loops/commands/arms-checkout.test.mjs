@@ -19,7 +19,7 @@ import { staleImports } from "./sync-renamed.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { failureKind, parseLog } from "../testing/check-times.ts";
-import { realFailures } from "../sessions/slice-failures.ts";
+import { realFailures } from "../build/check-failures.ts";
 import { fileURLToPath } from "node:url";
 
 /** @typedef {import("../test-support/arms-record.ts").Project} Project */

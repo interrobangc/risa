@@ -1,28 +1,27 @@
-// The second real check failure (slice-failures.ts, RISA-2117): which failed hand-off
+// The second real check failure (check-failures.ts, RISA-2117): which failed hand-off
 // checks count, when the check runner prints the rerun line, and the orchestrator's rule
 // for a `rerun on opus` hand-off; and a failure that only timed out, judged by a run
 // alone (RISA-3217), a stub vitest in the worktree standing in for it; a failure judged at
 // the slice's base (RISA-3566) on a throwaway git repo, and the rerun-due file that
 // refuses a third check (RISA-3285).
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parseLog } from "../testing/check-times.ts";
-import { isFinal } from "../build/handoff.ts";
+import { isFinal } from "./handoff.ts";
 import {
   afterCheck,
   aloneRunner,
   BUDGET_LINE,
   beforeCheck,
   judgeCheck,
-  writeRerunDue,
   realFailures,
   RERUN_LINE,
   rerunHandoff,
   TIMED_OUT_LINE,
-} from "./slice-failures.ts";
-import { recordRedo } from "./slice-redo.ts";
+} from "./check-failures.ts";
+import { recordRedo, rerunDuePath } from "./redo-log.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
 import { toolChildEnv } from "../test-support/test-env.mjs";
 import { gitInit, GIT_IDENTITY } from "../test-support/git-init.mjs";
@@ -105,31 +104,31 @@ describe("after-check", () => {
   const models = { 2: "sonnet", 4: "opus" };
   const model = (_m, _w, _t, n) => models[n] ?? "opus";
 
-  it("prints the rerun line at a sonnet slice's second real failure, not its first", async () => {
+  it("prints the rerun line at a sonnet slice's second real failure, not its first", () => {
     const one = setup([line(), line({ waited: 600 })]);
-    expect(await afterCheck({ ...one, branch: "slice/t/2", model })).toBeNull();
+    expect(afterCheck({ ...one, branch: "slice/t/2", model })).toBeNull();
     const two = setup([line(), line({ waited: 600 }), line()]);
-    expect(await afterCheck({ ...two, branch: "slice/t/2", model })).toBe(RERUN_LINE(2));
+    expect(afterCheck({ ...two, branch: "slice/t/2", model })).toBe(RERUN_LINE(2));
     expect(RERUN_LINE(2)).toContain("Hand-off: slice 2");
     expect(isFinal(`${rerunHandoff(2)}\n\nBuilt nothing new.`, 2)).toBe(true);
   });
 
-  it("names the doc budget's refusal of this check, and gives no rerun for two of them (RISA-3668)", async () => {
+  it("names the doc budget's refusal of this check, and gives no rerun for two of them (RISA-3668)", () => {
     const refused = line({ step: "budget", failed: "" });
     const two = setup([refused, refused]);
-    expect(await afterCheck({ ...two, branch: "slice/t/2", model })).toBe(BUDGET_LINE);
+    expect(afterCheck({ ...two, branch: "slice/t/2", model })).toBe(BUDGET_LINE);
     const tests = setup([refused, line()]);
-    expect(await afterCheck({ ...tests, branch: "slice/t/2", model })).toBeNull();
+    expect(afterCheck({ ...tests, branch: "slice/t/2", model })).toBeNull();
   });
 
   it("prints nothing for an opus slice, or a slice whose rerun is recorded", async () => {
     const opus = setup([line({ worktree: "t-4" }), line({ worktree: "t-4" })]);
     expect(
-      await afterCheck({ ...opus, worktree: join(opus.main, ".loops", "t-4"), branch: "slice/t/4", model }),
+      afterCheck({ ...opus, worktree: join(opus.main, ".loops", "t-4"), branch: "slice/t/4", model }),
     ).toBeNull();
     const rerun = setup([line(), line()]);
     await recordRedo(rerun.main, "t", 2, "check-failed-twice", { env: rerun.env, rows: [] });
-    expect(await afterCheck({ ...rerun, branch: "slice/t/2", model })).toBeNull();
+    expect(afterCheck({ ...rerun, branch: "slice/t/2", model })).toBeNull();
   });
 });
 
@@ -175,16 +174,16 @@ else {
   };
   const slow = (...files) => line({ failed: files.join(","), timedOut: files.join(",") });
 
-  it("says to hand off as usual when both pass alone, each file run once under the longest limits", async () => {
+  it("says to hand off as usual when both pass alone, each file run once under the longest limits", () => {
     const t = setup([slow("slow.test.mjs"), slow("slow.test.mjs", "slow-b.test.mjs")]);
-    expect(await t.said()).toBe(TIMED_OUT_LINE(["slow.test.mjs", "slow-b.test.mjs"]));
+    expect(t.said()).toBe(TIMED_OUT_LINE(["slow.test.mjs", "slow-b.test.mjs"]));
     expect(t.ran()).toEqual(["slow.test.mjs 45", "slow-b.test.mjs 45"]);
   });
 
-  it("gives the rerun line when one fails alone too, runs no test there, or passes but exits non-zero", async () => {
-    expect(await setup([line(), slow("slow.test.mjs", "hang.test.mjs")]).said()).toBe(RERUN_LINE(2));
-    expect(await setup([line(), slow("skipped.test.mjs")]).said()).toBe(RERUN_LINE(2));
-    expect(await setup([line(), slow("rejected.test.mjs")]).said()).toBe(RERUN_LINE(2));
+  it("gives the rerun line when one fails alone too, runs no test there, or passes but exits non-zero", () => {
+    expect(setup([line(), slow("slow.test.mjs", "hang.test.mjs")]).said()).toBe(RERUN_LINE(2));
+    expect(setup([line(), slow("skipped.test.mjs")]).said()).toBe(RERUN_LINE(2));
+    expect(setup([line(), slow("rejected.test.mjs")]).said()).toBe(RERUN_LINE(2));
   });
 
   it("counts a file still running at the ceiling, and runs none past it", () => {
@@ -195,16 +194,16 @@ else {
     expect(t.ran().filter((l) => l.startsWith("slow"))).toEqual([]);
   });
 
-  it("counts a timeout beside an ordinary failed file, and a line from before the field, running nothing", async () => {
+  it("counts a timeout beside an ordinary failed file, and a line from before the field, running nothing", () => {
     const mixed = line({ failed: "slow.test.mjs,a.test.mjs", timedOut: "slow.test.mjs" });
     const old = line({ failed: "slow.test.mjs" }).split("\t").slice(0, 18).join("\t");
     const t = setup([mixed, old]);
-    expect(await t.said()).toBe(RERUN_LINE(2));
+    expect(t.said()).toBe(RERUN_LINE(2));
     expect(t.ran()).toEqual([]);
   });
 
-  it("prints nothing when this check failed otherwise after an excused timeout", async () => {
-    expect(await setup([slow("slow.test.mjs"), line()]).said()).toBeNull();
+  it("prints nothing when this check failed otherwise after an excused timeout", () => {
+    expect(setup([slow("slow.test.mjs"), line()]).said()).toBeNull();
   });
 });
 
@@ -220,7 +219,7 @@ const report = { testResults: [{ name: process.cwd() + "/" + file, status: ok ? 
 fs.writeFileSync(out, JSON.stringify(report));
 process.exit(ok ? 0 : 1);
 `;
-  const SELF = join(dirname(fileURLToPath(import.meta.url)), "slice-failures.ts");
+  const SELF = join(dirname(fileURLToPath(import.meta.url)), "../sessions/slice-failures.ts");
   /** prd/t with old.test.mjs already broken, then slice/t/2 breaking new.test.mjs too. */
   const setup = () => {
     const main = tempDir("slice-base-");
@@ -254,35 +253,29 @@ process.exit(ok ? 0 : 1);
       });
     };
     const ran = () => (existsSync(runs) ? readFileSync(runs, "utf8").trimEnd().split("\n") : []);
-    const cli = () =>
-      runGroup(process.execPath, [SELF, "before-check", worktree], {
-        encoding: "utf8",
-        env: { ...env, RISA_MAIN: main },
-      });
+    const cli = (...args) =>
+      runGroup(process.execPath, [SELF, ...args], { encoding: "utf8", env: { ...env, RISA_MAIN: main } });
     return { main, worktree, env, git, judged, ran, cli };
   };
   const failed = (file, start) => line({ failed: file, ...(start ? { start } : {}) });
 
-  it("leaves out a failure whose every file fails at the base too, running it there once and removing the temp worktree", async () => {
+  it("leaves out a failure whose every file fails at the base too, running it there once and removing the temp worktree", () => {
     const t = setup();
-    expect((await t.judged([failed("old.test.mjs"), failed("new.test.mjs")])).line).toBeNull();
+    expect(t.judged([failed("old.test.mjs"), failed("new.test.mjs")]).line).toBeNull();
     expect(t.ran().map((l) => l.split(" ")[1])).toEqual(["old.test.mjs", "new.test.mjs"]);
     expect(t.ran().every((l) => !l.startsWith(t.worktree))).toBe(true);
     expect(t.git("worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(1);
   });
 
-  it("counts a file that passes at the base, and a static failure with no files, unjudged", async () => {
+  it("counts a file that passes at the base, and a static failure with no files, unjudged", () => {
     const t = setup();
-    const two = await t.judged([
+    const two = t.judged([
       failed("new.test.mjs", "2026-12-08T10:00:00Z"),
       failed("new.test.mjs", "2026-12-08T11:00:00Z"),
     ]);
     expect(two).toEqual({ line: RERUN_LINE(2), starts: ["2026-12-08T10:00:00Z", "2026-12-08T11:00:00Z"] });
     const s = setup();
-    const statics = await s.judged([
-      line({ failed: "", step: "static" }),
-      line({ failed: "", step: "static" }),
-    ]);
+    const statics = s.judged([line({ failed: "", step: "static" }), line({ failed: "", step: "static" })]);
     expect(statics.line).toBe(RERUN_LINE(2));
     expect(s.ran()).toEqual([]);
   });
@@ -290,11 +283,25 @@ process.exit(ok ? 0 : 1);
   it("refuses the check once the rerun line is due, until the rerun is recorded", async () => {
     const t = setup();
     const said = () => {
-      const r = t.cli();
+      const r = t.cli("before-check", t.worktree);
       return [r.status, String(r.stdout).trim()];
     };
     expect(said()).toEqual([0, ""]);
-    writeRerunDue(t.main, "slice/t/2", ["2026-12-08T10:00:00Z", "2026-12-08T11:00:00Z"], t.env);
+    // The second real failure makes it due; the first says nothing.
+    mkdirSync(join(t.worktree, "plans"));
+    const plan = "# Plan: T\n\n## Slice 2: Two\n\nStack: no · Reads: none · Tests: unit · Model: sonnet\n";
+    writeFileSync(join(t.worktree, "plans/t-plan.md"), plan);
+    const log = join(t.main, "check.log");
+    const after = () => {
+      appendFileSync(log, `${line({ failed: "", step: "static" })}\n`);
+      const r = t.cli("after-check", t.worktree, "--log", log);
+      return [r.status, String(r.stdout).trim(), String(r.stderr)];
+    };
+    expect(after()).toEqual([0, "", ""]);
+    expect(said()).toEqual([0, ""]);
+    expect(after()).toEqual([0, RERUN_LINE(2), ""]);
+    const starts = "2026-12-08T10:00:00Z\n";
+    expect(readFileSync(rerunDuePath(t.main, "t", 2, t.env), "utf8")).toBe(starts + starts);
     expect(said()).toEqual([3, RERUN_LINE(2)]);
     await recordRedo(t.main, "t", 2, "check-failed-twice", { env: t.env, rows: [] });
     expect(said()).toEqual([0, ""]);

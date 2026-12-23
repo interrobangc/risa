@@ -13,7 +13,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
-import { median, parseLog } from "./check-times.ts";
+import { checkLogPath, median, parseLog } from "./check-times.ts";
 import { mainCheckout } from "../shared/checkout.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { runLogIn } from "../shared/run-log-path.ts";
@@ -35,9 +35,7 @@ const USUAL_RUNS = 20;
 const mainOf = (env: Env): string => env.RISA_MAIN || mainCheckout(process.cwd()) || ".";
 /** The file a finished run of KIND records its result in. */
 const logOf = (kind: Kind, env: Env): string =>
-  kind === "check"
-    ? env.RISA_CHECK_LOG || join(mainOf(env), ".loops", ".check-times.log")
-    : runLogIn(env, join(mainOf(env), ".loops"));
+  kind === "check" ? checkLogPath(mainOf(env), env) : runLogIn(env, join(mainOf(env), ".loops"));
 
 /** LOG's size in bytes, 0 when there is none yet. */
 export const markOf = (log: string): number => (existsSync(log) ? statSync(log).size : 0);
