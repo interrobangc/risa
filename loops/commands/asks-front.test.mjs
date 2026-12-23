@@ -99,7 +99,12 @@ describe("asks as the report-review tool (RISA-1703)", () => {
 
   it("prints each JSON form with the fields its readers take, by name", () => {
     const at = Date.now();
-    const q = question({ text: "Land wave 5 now?", now: at - HOUR });
+    // Every ask's fields; what only some asks carry is named where it is read.
+    const FIELDS = [
+      ...["id", "kind", "session", "topic", "text", "options", "recommended", "defaults", "defaultAt"],
+      ...["askedAt", "answer", "answeredAt", "defaulted", "doneAt"],
+    ];
+    const q = question({ text: "Build wave 5?", card: true, blocks: "soon", now: at - HOUR });
     const said = question({ text: "Drop the old one?", now: at - 10 * 24 * HOUR });
     answerAsk(dir, said.id, "Yes", { now: at - 9 * 24 * HOUR });
     const json = (/** @type {string[]} */ ...args) => JSON.parse(asksCli(...args, "--json"));
@@ -109,16 +114,28 @@ describe("asks as the report-review tool (RISA-1703)", () => {
     const listed = json();
     expect(listed.map((/** @type {any} */ a) => a.id)).toEqual([q.id]);
     expect(Object.keys(listed[0])).toEqual(
-      expect.arrayContaining(["id", "kind", "topic", "text", "askedAt", "urgency", "reasons"]),
+      expect.arrayContaining([...FIELDS, "blocks", "card", "relayedAt", "urgency", "reasons"]),
     );
     const archived = json("--archived");
     expect(archived.map((/** @type {any} */ a) => a.id)).toEqual([said.id]);
-    expect(Object.keys(archived[0])).toEqual(
-      expect.arrayContaining(["id", "kind", "topic", "text", "askedAt", "answer", "answeredAt"]),
-    );
+    expect(Object.keys(archived[0])).toEqual(expect.arrayContaining([...FIELDS, "archived"]));
     const relay = json("--relay", "--reports");
-    expect(Object.keys(relay)).toEqual(expect.arrayContaining(["questions", "reports"]));
+    expect(Object.keys(relay)).toEqual(["questions", "reports"]);
     expect(relay.questions.map((/** @type {any} */ a) => a.id)).toEqual([q.id]);
+    expect(Object.keys(relay.questions[0])).toEqual(
+      expect.arrayContaining([...FIELDS, "blocks", "card", "urgency", "reasons", "push", "pushLine"]),
+    );
+  });
+
+  it("--short counts what is open in one line, naming the oldest question", () => {
+    const q = question({ now: Date.now() - 2 * HOUR });
+    question();
+    report();
+    dismissAsk(dir, report().id);
+    const out = asksCli("--short");
+    expect(out.trimEnd()).not.toContain("\n");
+    expect(out).toMatch(/\b2 open questions\b.*\b1 report\b/);
+    expect(out).toContain(q.id);
   });
 
   it("RISA_ASK_REPORT_DAYS sets the report expiry over the default", () => {
@@ -243,6 +260,43 @@ describe("asks as the report-review tool (RISA-1703)", () => {
     expect(formatReview([], isLateCard, Date.now(), { left: 2 })).toBe(
       "No open asks. 2 reports left out: the state has moved past them.",
     );
+  });
+});
+
+describe("each option or pair asks refuses, changing nothing", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ["a loose word", ["now"], "now"],
+    ["an unknown option", ["--open"], "--open"],
+    ["an option with no value", ["--relayed"], "--relayed"],
+    ["--cards without --archived", ["--cards"], "go with --archived"],
+    ["--topic without --archived", ["--topic", "demo"], "go with --archived"],
+    ["--move with a flag", ["--move", "--json"], "--move takes no other option"],
+    ["--move with a valued option", ["--move", "--show", "a1"], "--move takes no other option"],
+    ["--pushed without --relayed", ["--pushed"], "--pushed goes with --relayed"],
+    ["--reports without --relay", ["--reports"], "--reports goes with --relay"],
+    ["--shown without --done", ["--shown"], "--shown goes with --done"],
+    ["--shown with --done and an id", ["--done", "a1", "--shown"], "--shown goes with --done"],
+    ["--done alone", ["--done"], "--done needs an id"],
+    ["--done --shown with no batch shown", ["--done", "--shown"], "no batch shown"],
+    ["--show of no ask", ["--show", "a9"], "no ask a9"],
+    ["--to-coordinator with none live", ["--to-coordinator", "a1"], "no coordinator is live"],
+  ])("%s", async (_, args, why) => {
+    vi.stubEnv("RISA_ASKS_DIR", dir);
+    vi.stubEnv("RISA_SESSIONS_DIR", join(dir, "..", "sessions"));
+    const before = question();
+    const exit = vi.spyOn(process, "exit").mockImplementation((code) => {
+      throw new Error(`exit ${code}`);
+    });
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(asks(args)).rejects.toThrow("exit 1");
+    expect(exit).toHaveBeenCalledTimes(1);
+    expect(String(err.mock.calls[0]?.[0])).toContain(why);
+    expect(getAsk(dir, before.id)).toEqual(before);
   });
 });
 

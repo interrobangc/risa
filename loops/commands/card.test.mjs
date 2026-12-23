@@ -236,6 +236,14 @@ describe("risa card", () => {
     expect(readCard(readFileSync(prdFile(), "utf8"))).toMatchObject({ id: c.id, state: "not waited" });
   });
 
+  it("refuses --show with --ask, attaching nothing", () => {
+    writeFileSync(prdFile(), PRD);
+    const c = card("demo");
+    answerAsk(dir, c.id, "Build it as carded", { now: T0 + MIN });
+    expect(run(["demo", "--show", "--ask", c.id]).code).toBe(2);
+    expect(readFileSync(prdFile(), "utf8")).toBe(PRD);
+  });
+
   it("--show prints the section, or exits 1 with none", () => {
     writeFileSync(prdFile(), PRD);
     expect(run(["demo", "--show"]).code).toBe(1);

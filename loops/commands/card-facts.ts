@@ -44,7 +44,7 @@ export function asksDir(
 ): string {
   if (env.RISA_ASKS_DIR) return env.RISA_ASKS_DIR;
   const out = execFileSync("git", ["worktree", "list", "--porcelain"], { cwd, encoding: "utf8" });
-  return asksDirOf(out.split("\n")[0].replace(/^worktree /, ""));
+  return asksDirOf(out.split("\n")[0].replace(/^worktree /, ""), env);
 }
 
 /** The asks in DIR as the card gate's port: the port's ask is the record itself, whatever fields it reads. */

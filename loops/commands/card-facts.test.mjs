@@ -1,11 +1,11 @@
 // What the card gate is handed (card-facts.ts): the asks as its port, over a files store; the running
 // topics, over a throwaway repo's landings; a failed listing's reason. All of it is fictional.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { answerAsk, createAsk, getAsk } from "../attention/door.ts";
 import { archiveAsks } from "../attention/tidy.ts";
-import { askPort, failReason, runningTopics } from "./card-facts.ts";
+import { askPort, asksDir, failReason, runningTopics } from "./card-facts.ts";
 import { runShort, testTempDir } from "../test-support/test-temp.mjs";
 
 describe("askPort", () => {
@@ -34,6 +34,17 @@ describe("askPort", () => {
     expect(getAsk(dir, card)?.doneAt).toBe("2026-11-20T09:00:01.000Z");
     expect(port.awaiting(/** @type {any} */ (port.get(card)))).toBe(false);
     expect(port.awaiting(/** @type {any} */ (port.get(other)))).toBe(true);
+  });
+});
+
+describe("asksDir", () => {
+  it("reads the environment it is handed, never the process's", () => {
+    onTestFinished(() => void vi.unstubAllEnvs());
+    vi.stubEnv("RISA_ASKS_DIR", "/elsewhere/asks");
+    const repo = join(testTempDir("card-facts-dir-"), "repo");
+    runShort("git", ["init", "-q", repo]);
+    expect(asksDir({ RISA_ASKS_DIR: "/named/asks" }, repo)).toBe("/named/asks");
+    expect(asksDir({}, repo)).toBe(join(realpathSync(repo), ".loops", ".asks"));
   });
 });
 

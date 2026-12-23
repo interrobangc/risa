@@ -180,8 +180,6 @@ describe("attention's page", () => {
     expect(outside.filter((f) => gone.test(readFileSync(join(ROOT, f), "utf8"))).sort()).toEqual([
       // The old paths of commands an older release's front door still names.
       "loops/commands/route.ts",
-      // An older release's watch.
-      "loops/messaging/wait-stop.ts",
       // The ask command of the release a project pins.
       "loops/sessions/release-script.ts",
     ]);

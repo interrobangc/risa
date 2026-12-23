@@ -17,7 +17,7 @@ import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { entries as queueEntries, put as queuePut } from "../attention/asks-queue.ts";
 import { ON_HUB } from "../attention/asks-store.ts";
-import { DISPATCHER_SESSIONS, answerAsk, awaitsAnswer } from "../attention/door.ts";
+import { DISPATCHER_SESSIONS, answerAsk, awaitsAnswer, listAsks } from "../attention/door.ts";
 import { loadConfig } from "../config/config.ts";
 import { MIGRATIONS_DIR, connect, migrate } from "../store/hub-db.ts";
 import { CONTEXT_SESSION } from "../dispatch/dispatch-context.ts";
@@ -28,6 +28,7 @@ import { CAP_SESSION } from "../dispatch/watchdog.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { recordVerdict } from "../asks/skeptics.ts";
+import { fileAsk } from "./ask-filing.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
@@ -241,6 +242,67 @@ describe("pnpm prd ask", () => {
       timeout: scaledWait(5_000),
       interval: 50,
     });
+  });
+
+  describe("each option or pair it refuses, filing nothing", () => {
+    const Q = ["--topic", "demo", "--question", "Drop it?", "--option", "keep", "--option", "drop"];
+    const R = ["--topic", "demo", "--report", "Wave 1 landed."];
+    const CARD = [...Q, "--card", "--waits"];
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+    });
+    it.each([
+      ["a loose word", [...Q, "please"], "please"],
+      ["an unknown option", [...Q, "--soon"], "--soon"],
+      ["an option with no value", [...Q, "--recommend"], "--recommend"],
+      ["neither text", ["--topic", "demo"], "--question"],
+      ["both texts", [...Q, "--report", "Done."], "--question"],
+      ["--no-wait without --card", [...Q, "--no-wait"], "--no-wait goes with --card"],
+      ["--card without a topic", ["--question", "Build it?", "--card", "--waits"], "--topic"],
+      ["--card with --report", [...R, "--card", "--waits"], "drop --report"],
+      ["--card with --decided", [...CARD, "--decided"], "drop --decided"],
+      ["--card with --defaults", [...CARD, "--defaults"], "drop --defaults"],
+      ["--card without --waits", [...Q, "--card"], "add --waits"],
+      ["--report with --defaults", [...R, "--defaults"], "drop --defaults"],
+      ["--report with --waits", [...R, "--waits"], "drop --defaults/--waits"],
+      ["--defaults with --waits", [...Q, "--defaults", "--waits"], "not both"],
+      ["--recommend with neither", [...Q, "--recommend", "keep"], "what silence means"],
+      ["--report with --skeptic", [...R, "--skeptic", "s1"], "needs no skeptic"],
+      ["--report with --evidence", [...R, "--evidence", "why.md"], "needs no skeptic"],
+      ["--report with --reworded", [...R, "--reworded", "s1"], "needs no skeptic"],
+      ["--report with --decided", [...R, "--decided"], "needs no skeptic"],
+      ["--evidence with --reworded", [...Q, "--evidence", "why.md", "--reworded", "s1"], "one of --evidence"],
+      ["--evidence with --skeptic", [...Q, "--evidence", "why.md", "--skeptic", "s1"], "one of --evidence"],
+      ["--reworded with --skeptic", [...Q, "--reworded", "s1", "--skeptic", "s1"], "one of --reworded"],
+      ["--decided with --evidence", [...Q, "--decided", "--evidence", "why.md"], "--decided files a verdict"],
+      ["--decided with --reworded", [...Q, "--decided", "--reworded", "s1"], "--decided files a verdict"],
+      ["--decided without --skeptic", [...Q, "--decided", "--chose", "keep"], "--decided needs --skeptic"],
+      ["--decided without --chose", [...Q, "--decided", "--skeptic", "s1"], "and --chose"],
+      ["--chose without --decided", [...Q, "--chose", "keep"], "--chose goes with --decided"],
+      ["--report with --blocks", [...R, "--blocks", "now"], "drop --blocks"],
+      ["--unless-same with a question", [...Q, "--unless-same"], "--unless-same goes with --report"],
+      ["another --blocks value", [...Q, "--blocks", "later"], "not later"],
+    ])("%s", async (_, args, why) => {
+      vi.stubEnv("RISA_ASKS_DIR", dir);
+      vi.stubEnv("RISA_SKEPTIC_DIR", skepticDir);
+      const exit = vi.spyOn(process, "exit").mockImplementation((code) => {
+        throw new Error(`exit ${code}`);
+      });
+      const err = vi.spyOn(console, "error").mockImplementation(() => {});
+      await expect(fileAsk(args, async () => {})).rejects.toThrow("exit 1");
+      expect(exit).toHaveBeenCalledTimes(1);
+      expect(String(err.mock.calls[0]?.[0])).toContain(why);
+      expect(listAsks(dir, { all: true })).toEqual([]);
+    });
+  });
+
+  it("answer needs an id and words, and an unknown command is refused", async () => {
+    const calls = [["answer"], ["answer", "a1"], ["answer", "a1", "--settled"], ["asked"]];
+    const [none, noWords, settled, unknown] = await atOnce(calls.map((args) => [ASK_MJS, args]));
+    for (const r of [none, noWords, settled])
+      expect([r.status, r.stderr]).toEqual([1, expect.stringContaining("answer <id>")]);
+    expect([unknown.status, unknown.stderr]).toEqual([1, expect.stringContaining("asked")]);
   });
 
   it("refuses a missing text, both kinds, no topic outside a worktree, a bad recommendation", async () => {

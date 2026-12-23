@@ -53,7 +53,7 @@ export type StopFacts = {
 const WAIT =
   /^\S*node\s+\S*\/loops\/(?:(?:(?:asks\/)?message|commands\/message-front)\.(?:mjs|ts)\s+messages\s(?:.*\s)?--wait\b|sessions\/wait-any\.ts\s)/;
 
-/** An `asks --watch` process's command line, from its start (this release's front, or an older one's `asks/ask.ts` or ask.mjs). */
+/** An `asks --watch` process's command line, from its start (this release's front, or an older one's ask.ts or ask.mjs). */
 const WATCH =
   /^\S*node\s+\S*\/loops\/(?:(?:asks\/)?ask|commands\/ask-front)\.(?:mjs|ts)\s+asks\s(?:.*\s)?--watch\b/;
 
