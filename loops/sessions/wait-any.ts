@@ -41,7 +41,8 @@ import {
 import type { JobRecord, Jobs } from "../jobs/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { callerSession } from "./caller-session.ts";
-import { isSessionName, readRecord, sessionsDirOf } from "./sessions.ts";
+import { readRecord, sessionsDirOf } from "./sessions.ts";
+import { isSessionName } from "../shared/session-name.ts";
 
 const LOOPS = join(dirname(fileURLToPath(import.meta.url)), "..");
 /** What was heard is kept this long, and nothing older is told. */

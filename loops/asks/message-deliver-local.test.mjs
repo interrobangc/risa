@@ -11,7 +11,7 @@ import { liveSessions } from "../commands/pickup-facts.ts";
 import { machineKey, verifyEnvelope } from "../messaging/envelope.ts";
 import { sweepInboxes } from "./inbox-sweep.ts";
 import { pickup } from "../messaging/pickup.ts";
-import { consoleTo, send } from "./message.ts";
+import { consoleTo, send } from "../commands/message-send.ts";
 import {
   MessageError,
   ON_HUB,

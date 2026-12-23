@@ -1,5 +1,5 @@
 // tend-mail: the tender's own mail (RISA-4138). A send `--to tender` with the tender's record
-// live here (message.ts consoleTarget), or a hub row addressed to it (messaging/pickup.ts), is
+// live here (messaging's consoleTarget), or a hub row addressed to it (messaging/pickup.ts), is
 // filed in the tender's own box (messages.ts sessionMailbox: `.loops/.messages-to/tender`, a
 // hub box in a moved checkout), not the project mailbox the tender reads for reports; nothing
 // read that box, so such mail sat delivered, never read. `tend` lists each undone message
