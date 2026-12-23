@@ -18,7 +18,7 @@ import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
-const CLI = join(HERE, "land-retry.ts");
+const CLI = join(HERE, "../commands/land-start-front.ts");
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
 const BRANCH = "slice/widgets/2";
 /** S seconds for a started command, scaled for the load as the tests' own limits are (RISA-3887). */
@@ -182,7 +182,12 @@ describe("the command line", () => {
  * commands/ask-front.ts (its report) and the backlog. commands/rm.sh is a stub (below).
  */
 const FINISH_LOOPS = {
-  roots: ["landing/finish.ts", "landing/land-retry.ts", "commands/ask-front.ts"].map((f) => `loops/${f}`),
+  roots: [
+    "landing/finish.ts",
+    "landing/land-retry.ts",
+    "commands/report-facts.ts",
+    "commands/ask-front.ts",
+  ].map((f) => `loops/${f}`),
 };
 
 const PLAN = `# Plan: T
