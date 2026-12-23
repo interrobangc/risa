@@ -8,5 +8,17 @@
 // imports this door.
 export { HOMES_FILE, INBOX_HOME, homeOf, homeTick, homesOf } from "./home.ts";
 export type { HomeState, Homes } from "./home.ts";
+export {
+  STALE_MS as MACHINE_STALE_MS,
+  MACHINE_SUFFIX,
+  MachineRecordError,
+  machineFileFor,
+  machineRecordOf,
+  machineStep,
+  machinesNow,
+  parseMachineRecord,
+} from "./fleet-machine.ts";
+export type { MachineRecord, MachineState } from "./fleet-machine.ts";
+export { readinessOf, readyAll, readyCli } from "./ready.ts";
 export { peersOf, repoPeers } from "./peers.ts";
 export type { Peer } from "./peers.ts";

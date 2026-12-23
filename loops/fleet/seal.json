@@ -2,7 +2,9 @@
   "door": "loops/fleet/door.ts",
   "entries": [
     "loops/fleet/home.ts",
+    "loops/fleet/machine-show.ts",
     "loops/fleet/peers.ts",
+    "loops/fleet/ready.ts",
     "loops/fleet/state-tender.ts",
     "loops/fleet/tender-wake.ts"
   ],
@@ -19,7 +21,7 @@
     "loops/store/private-store-write.ts"
   ],
   "leaving": {
-    "loops/sessions/sessions.ts": "part 2",
+    "loops/sessions/sessions.ts": "part 4",
     "loops/dispatch/drain-core.ts": "part 4",
     "loops/usage/door.ts": "part 4",
     "loops/fleet/presence-facts.ts": "part 4",
@@ -29,7 +31,6 @@
     "loops/store/hub-ops.ts": "part 4"
   },
   "entering": {
-    "loops/fleet/fleet-machine.ts": "part 2",
     "loops/fleet/fleet-digest.ts": "part 3",
     "loops/fleet/state-facts.ts": "part 3",
     "loops/fleet/state-view.ts": "part 3",
@@ -37,6 +38,25 @@
     "loops/fleet/state-tender.ts": "part 4",
     "loops/fleet/tender-wake.ts": "part 4"
   },
-  "exports": ["HOMES_FILE", "INBOX_HOME", "homeOf", "homeTick", "homesOf", "peersOf", "repoPeers"],
+  "exports": [
+    "HOMES_FILE",
+    "INBOX_HOME",
+    "MACHINE_STALE_MS",
+    "MACHINE_SUFFIX",
+    "MachineRecordError",
+    "homeOf",
+    "homeTick",
+    "homesOf",
+    "machineFileFor",
+    "machineRecordOf",
+    "machineStep",
+    "machinesNow",
+    "parseMachineRecord",
+    "peersOf",
+    "readinessOf",
+    "readyAll",
+    "readyCli",
+    "repoPeers"
+  ],
   "temporary": {}
 }

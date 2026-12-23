@@ -23,7 +23,7 @@ import { existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from
 import { join } from "node:path";
 import type { Merged } from "../usage/door.ts";
 import type { Budgets } from "../fleet/fleet-budget.ts";
-import type { MachineRecord } from "../fleet/fleet-machine.ts";
+import type { MachineRecord } from "../fleet/door.ts";
 import { accountKey } from "../providers/door.ts";
 import type { Account, AccountState } from "../providers/door.ts";
 

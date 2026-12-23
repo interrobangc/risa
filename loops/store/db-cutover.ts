@@ -50,7 +50,7 @@ import type { Claims } from "../fleet/fleet-claims.ts";
 import { CLAIMS_FILE, parseClaims, renderClaims } from "../fleet/fleet-claims.ts";
 import { parseAnswers } from "../fleet/fleet-asks.ts";
 import { STATUS_SUFFIX, parseDigest } from "../fleet/fleet-digest.ts";
-import { MACHINE_SUFFIX, machinesNow, parseMachineRecord } from "../fleet/fleet-machine.ts";
+import { MACHINE_SUFFIX, machinesNow, parseMachineRecord } from "../fleet/door.ts";
 import { ANSWERS_SUFFIX } from "../fleet/fleet.ts";
 import { HubDown, HubOld, LOWEST_SCHEMA, migrationFiles, redact, schemaOf, versionBelow } from "./hub-db.ts";
 import { OPS } from "./hub-ops.ts";
