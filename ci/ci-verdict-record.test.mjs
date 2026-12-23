@@ -139,14 +139,13 @@ describe("a CI verdict in the run log", () => {
     process.env.RISA_RUN_LOG = join(dir, "run-log.jsonl");
     try {
       const w = world("slice/garden/2", [verdictOf("green")], false);
-      const { board, record, ...real } = realIo();
-      expect([board, record]).toEqual([undefined, undefined]);
-      // The status cache is the machine's: left out.
-      const io = { ...real, cache: undefined, ...w.io };
+      // The real Io whole; the status cache is the machine's, so it is left out.
+      const io = { ...realIo(), cache: undefined, ...w.io };
+      expect([io.board, io.record]).toEqual([undefined, undefined]);
       expect(await requestRun({ tier: "unit", branch: "slice/garden/2", sha: SHA, waitMin: 5 }, io)).toBe(
         EXIT.green,
       );
-      expect(findVerdict({ sha: SHA }, w.io)).not.toBeNull();
+      expect(findVerdict({ sha: SHA }, io)).not.toBeNull();
       expect(readdirSync(dir)).toEqual([]);
     } finally {
       process.env = before;

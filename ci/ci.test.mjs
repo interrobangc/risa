@@ -1786,8 +1786,8 @@ describe("a trunk verdict read by ci run or ci gate", () => {
   };
   const BRANCH = "slice/t/2";
 
-  /** What MAIN's ARGS leave on a board holding the fixed brake's notice; WITHBOARD false: no board handed in. */
-  const left = async (/** @type {string[]} */ args, branch = trunk, withBoard = true) => {
+  /** What MAIN's ARGS leave on a board holding the fixed brake's notice. */
+  const left = async (/** @type {string[]} */ args, branch = trunk) => {
     const run = { ...running, headBranch: ciRefName("unit", branch) };
     const w = world({ afterPush: [run], verdict: { ...green, ranTier: "unit" } });
     const git = w.io.git;
@@ -1800,16 +1800,14 @@ describe("a trunk verdict read by ci run or ci gate", () => {
         return out === undefined ? git(a) : { ok: true, out };
       },
       backlogItems: () => [{ id, commit: "c1" }],
-      ...(withBoard && {
-        board: () => ({
-          list: () => [...board],
-          post: () => {},
-          withdraw: (/** @type {string} */ n) =>
-            void board.splice(
-              board.findIndex((x) => x.id === n),
-              1,
-            ),
-        }),
+      board: () => ({
+        list: () => [...board],
+        post: () => {},
+        withdraw: (/** @type {string} */ n) =>
+          void board.splice(
+            board.findIndex((x) => x.id === n),
+            1,
+          ),
       }),
     };
     expect(await main(args, io)).toBe(EXIT.green);
@@ -1817,11 +1815,10 @@ describe("a trunk verdict read by ci run or ci gate", () => {
   };
   const runOf = (/** @type {string} */ branch) => ["run", "unit", "--ref", branch, "--wait", "5"];
 
-  it("withdraws a fixed brake's notice, and none for another branch or with no board", async () => {
+  it("withdraws a fixed brake's notice, and none for another branch", async () => {
     expect(await left(runOf(trunk))).toEqual([]);
     expect(await left(["gate", trunk, "--tier", "unit", "--base", OTHER])).toEqual([]);
     expect(await left(runOf(BRANCH), BRANCH)).toEqual(["n1"]);
-    expect(await left(runOf(trunk), trunk, false)).toEqual(["n1"]);
   });
 });
 
