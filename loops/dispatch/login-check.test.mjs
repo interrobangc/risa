@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { answerAsk, createAsk, getAsk } from "../asks/asks.ts";
 import { headroomAccount, laneAccountStep, usableTarget } from "../scheduling/account-choice.ts";
 import { noteLogin } from "../providers/door.ts";
-import { runStopFailure } from "../cost/usage.ts";
+import { runStopFailure } from "../usage/door.ts";
 import { tenderFacts } from "../fleet/state-tender.ts";
 import { pick } from "./dispatch-pick.ts";
 import { laneAccountsTick, startAccountOf } from "./lanes.ts";
@@ -314,17 +314,16 @@ describe("the login question", () => {
 describe("an account refused while its status reads logged in (RISA-4275, RISA-4276)", () => {
   /** harbor's session PRD-DAWN stops on ERROR at NOW. */
   const stops = (/** @type {ReturnType<typeof world>} */ w, /** @type {string} */ error, now = NOW) =>
-    runStopFailure(
-      JSON.stringify({ hook_event_name: "StopFailure", session_id: "fictional", error }),
-      {
+    runStopFailure(JSON.stringify({ hook_event_name: "StopFailure", session_id: "fictional", error }), {
+      env: {
         ...w.env,
         CLAUDE_CONFIG_DIR: "/acct/harbor",
         RISA_SESSIONS_DIR: w.p.sessions,
         RISA_SESSION_NAME: "prd-dawn",
-        RISA_SESSION_PID: "99999999",
       },
+      pidOf: () => 99_999_999,
       now,
-    );
+    });
   const out = (/** @type {ReturnType<typeof world>} */ w) => [...w.read().loggedOut];
 
   it.each(["authentication_failed", "billing_error"])("%s holds it and asks once", (error) => {

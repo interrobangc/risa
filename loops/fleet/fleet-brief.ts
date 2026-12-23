@@ -31,7 +31,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { REMOVE } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
-import { span } from "../asks/asks.ts";
+import { span } from "../shared/span.ts";
 import { toolCmd } from "../config/config.ts";
 import { drainDecision, drainSettings, planOf, probeAllowed } from "../dispatch/drain-core.ts";
 import { describe } from "../roles/door.ts";
@@ -46,7 +46,7 @@ import { machineName } from "../config/machine-name.ts";
 import { accountChoice, accountEnv, accountsProgram } from "../providers/door.ts";
 import { hubUrlOf, loadMachineConfig } from "../config/machine.ts";
 import { listHubRecords, putHubRecord } from "../store/hub-kinds.ts";
-import { envAccount, readUsage, staleMsOf } from "../cost/usage.mjs";
+import { envAccount, readUsage, staleMsOf } from "../usage/door.ts";
 
 /** The old stored brief's file: now only deleted from the store, once, on a hub write. */
 export const BRIEF_FILE = "fleet-brief.json";

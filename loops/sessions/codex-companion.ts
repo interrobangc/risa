@@ -43,7 +43,7 @@ import {
   sessionMailbox,
   type Who,
 } from "../asks/messages.ts";
-import { usageDirOf, writeReading } from "../cost/usage.ts";
+import { usageDirOf, writeReading } from "../usage/door.ts";
 import { wakeTender } from "../fleet/tender-wake.ts";
 import { adapterFor, adapters } from "../providers/door.ts";
 import type { CompanionSay, DriverTell, HandedText } from "../providers/door.ts";

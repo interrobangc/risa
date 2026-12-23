@@ -113,6 +113,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { dirname, join } from "node:path";
 import { AskError, ARCHIVE, LOCK_WAIT_MS, storeFor, withAskLock } from "./asks-store.ts";
 import type { Stored } from "./asks-store.ts";
+import { span } from "../shared/span.ts";
 import { headOf } from "../shared/is-main.mjs";
 import { thisMachine } from "../store/live-backend.ts";
 import { kindOfName } from "../roles/door.ts";
@@ -1451,15 +1452,6 @@ export function dismissAsk(dir: string, id: string, { now, lockWaitMs }: WriteOp
 /** "45s", "12m", "3h", "2d" since iso */
 export function age(iso: string | null | undefined, now: number = Date.now()): string {
   return span(now - Date.parse(iso ?? ""));
-}
-
-/** A length of time, ms: "45s", "12m", "3h", "2d" (never negative). */
-export function span(ms: number): string {
-  const s = Math.max(0, Math.round(ms / 1000));
-  if (s < 60) return `${s}s`;
-  if (s < 3600) return `${Math.floor(s / 60)}m`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h`;
-  return `${Math.floor(s / 86400)}d`;
 }
 
 /** One line of at most max characters (whitespace folded, an ellipsis when cut). */

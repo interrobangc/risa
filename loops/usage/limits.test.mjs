@@ -1,20 +1,10 @@
-// The usage reading (usage.mjs): the parser, the merge and the stall, pure; then the
-// status line and StopFailure hooks, `pnpm prd usage` and status's line as commands,
-// against throwaway folders. Every reading here is made up; nothing reads or writes
-// the real .loops.
-import { spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { dirname, join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+// The usage reading (limits.ts, limits-text.ts): the parser, the merge, the stall and the words. The
+// commands by path are loops/commands/usage-front.test.mjs's. Every reading here is made up; nothing
+// reads or writes the real .loops.
+import { rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { statusLine } from "./limits-text.ts";
 import {
   markStalled,
   mergeReadings,
@@ -23,13 +13,12 @@ import {
   readReadings,
   resetFromInput,
   resetFromReadings,
+  runStatusLine,
+  runStopFailure,
   stalledReading,
-  statusLine,
-} from "./usage.ts";
-import { NO_CLAUDE_STATE, childEnv } from "../test-support/test-env.mjs";
+} from "./limits.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
 
-const HERE = new URL(".", import.meta.url).pathname;
 const NOW = Date.parse("2026-11-22T12:00:00Z");
 const MIN = 60_000;
 const STALE = 15 * MIN;
@@ -425,207 +414,48 @@ describe("statusLine", () => {
   });
 });
 
-describe("the commands", () => {
-  let root;
-  beforeAll(() => {
-    root = realpathSync(tempDir("usage-"));
-  });
-  afterAll(() => rmSync(root, { recursive: true, force: true }));
-
-  const node = (args, { stdin = "", env = {}, file = "usage.mjs" } = {}) =>
-    spawnSync(process.execPath, [join(HERE, file), ...args], {
-      input: stdin,
-      encoding: "utf8",
-      env: childEnv({
-        PATH: process.env.PATH,
-        RISA_CONFIG: process.env.RISA_CONFIG,
-        HOME: root,
-        TZ: "UTC",
-        ...env,
-      }),
-    });
-  const prd = (args, env) =>
-    spawnSync(process.execPath, [join(HERE, "..", "commands/cli.ts"), ...args], {
-      encoding: "utf8",
-      env: { ...process.env, TZ: "UTC", RISA_USAGE_DIR: "", ...env },
-    });
-  const fresh = () => {
-    const main = mkdtempSync(join(root, "main-"));
-    const sessions = join(main, ".loops", ".sessions");
-    mkdirSync(sessions, { recursive: true });
-    return {
-      dir: join(main, ".loops", ".usage"),
-      env: {
-        RISA_SESSIONS_DIR: sessions,
-        RISA_SESSION_NAME: "prd-a",
-        RISA_SESSION_PID: "99999999",
-      },
+describe("a hook's run, its pid handed in", () => {
+  const windows = JSON.stringify(input({ five: [42, NOW + 60 * MIN] }));
+  /** A folder's env with SESSION's name, and the calls its pid's finder got. */
+  const hook = (pid) => {
+    const env = { RISA_USAGE_DIR: tempDir("usage-hook-"), RISA_SESSION_NAME: "prd-a" };
+    const asked = [];
+    const pidOf = (session, raw) => {
+      asked.push([session, raw]);
+      return pid;
     };
+    return { env, asked, opts: { env, now: NOW, pidOf }, read: () => readReadings(env.RISA_USAGE_DIR) };
   };
-  const files = (dir) => (existsSync(dir) ? readdirSync(dir).sort() : []);
 
-  it("the usage.mjs door prints what usage.ts prints", () => {
-    const input = JSON.stringify({
-      session_id: "door",
-      rate_limits: { five_hour: { used_percentage: 41, resets_at: Math.floor(Date.now() / 1000) + 3600 } },
-    });
-    const run = (file) => node(["statusline"], { stdin: input, env: fresh().env, file });
-    const door = run("usage.mjs");
-    expect(door.stdout).toBe("5h 41%\n");
-    expect(door.stdout).toBe(run("usage.ts").stdout);
-    expect(door.status).toBe(0);
-  });
-
-  it("the status line writes this session's reading and prints its windows", () => {
-    const { dir, env } = fresh();
-    const now = Date.now();
-    const r = node(["statusline"], {
-      stdin: JSON.stringify(input({ five: [42, now + 60 * MIN], week: [18, now + 2 * 24 * 60 * MIN] })),
-      env,
-    });
-    expect(r.status).toBe(0);
-    expect(r.stdout).toBe("5h 42% · 7d 18%\n");
-    expect(files(dir)).toEqual(["prd-a.json"]);
-    const saved = JSON.parse(readFileSync(join(dir, "prd-a.json"), "utf8"));
-    expect(saved).toMatchObject({
-      session: "prd-a",
-      pid: 99_999_999,
-      windows: { fiveHour: { percent: 42 }, sevenDay: { percent: 18 } },
-    });
-  });
-
-  it("exits 0 on bad input, leaves the last reading whole and no temp file behind", () => {
-    const { dir, env } = fresh();
-    const now = Date.now();
-    expect(
-      node(["statusline"], { stdin: JSON.stringify(input({ five: [10, now + 60 * MIN] })), env }).status,
-    ).toBe(0);
-    const before = readFileSync(join(dir, "prd-a.json"), "utf8");
-    for (const bad of ["", "{ half", "[1,2]", "\u0000\u0001"]) {
-      const r = node(["statusline"], { stdin: bad, env });
-      expect(r.status).toBe(0);
-      expect(r.stdout + r.stderr).toBe("");
+  it("writes the reading under the pid it is given, unknown included, asking by name and input", () => {
+    for (const pid of [77, null]) {
+      const h = hook(pid);
+      expect(runStatusLine(windows, h.opts)).toBe("5h 42%");
+      expect(h.read()).toMatchObject([{ session: "prd-a", pid, windows: { fiveHour: { percent: 42 } } }]);
+      expect(h.asked).toEqual([["prd-a", windows]]);
     }
-    expect(readFileSync(join(dir, "prd-a.json"), "utf8")).toBe(before);
-    expect(files(dir)).toEqual(["prd-a.json"]);
-    // No folder to write to, or none named: still 0 and silent but for its own line.
-    expect(node(["statusline"], { stdin: JSON.stringify(input()), env: {} }).status).toBe(0);
-    const blocked = join(root, "a-file");
-    writeFileSync(blocked, "not a folder\n");
-    const r = node(["statusline"], {
-      stdin: JSON.stringify(input({ five: [1, now + MIN] })),
-      env: { ...env, RISA_USAGE_DIR: join(blocked, "usage") },
-    });
-    expect(r.status).toBe(0);
-    expect(r.stderr).toBe("");
   });
 
-  it("StopFailure marks a rate-limited session stalled with the last reading's reset, and ignores other failures", () => {
-    const { dir, env } = fresh();
-    const now = Date.now();
-    const reset = sec(now + 90 * MIN) * 1000;
-    node(["statusline"], {
-      stdin: JSON.stringify(input({ five: [100, reset], week: [30, now + 3 * 24 * 60 * MIN] })),
-      env,
-    });
-    const other = node(["stop-failure"], {
-      stdin: JSON.stringify({ hook_event_name: "StopFailure", error: "server_error" }),
-      env,
-    });
-    expect(other.status).toBe(0);
-    expect(JSON.parse(readFileSync(join(dir, "prd-a.json"), "utf8")).stalled).toBeUndefined();
-    const hit = node(["stop-failure"], {
-      stdin: JSON.stringify({
-        session_id: "0000-fictional",
-        hook_event_name: "StopFailure",
-        error: "rate_limit",
-      }),
-      env,
-    });
-    expect(hit.status).toBe(0);
-    expect(hit.stdout + hit.stderr).toBe("");
-    expect(JSON.parse(readFileSync(join(dir, "prd-a.json"), "utf8")).stalled).toMatchObject({
-      error: "rate_limit",
-      resetsAt: isoAt(reset),
-      pid: 99_999_999,
-    });
-    expect(node(["stop-failure"], { stdin: "garbage", env }).status).toBe(0);
-    expect(files(dir)).toEqual(["prd-a.json"]);
+  it("asks by the input's own id when the env names no session", () => {
+    const h = hook(null);
+    delete h.env.RISA_SESSION_NAME;
+    runStatusLine(windows, h.opts);
+    expect(h.asked[0][0]).toBe("0000-fictional");
+    expect(h.read().map((r) => r.session)).toEqual(["0000-fictional"]);
   });
 
-  it("pnpm prd usage and status's line show usage, unknown and the reset time", () => {
-    const main = mkdtempSync(join(root, "prd-"));
-    const usage = join(main, "usage");
-    const status = (env) => node(["status"], { env: { RISA_USAGE_DIR: usage, ...env } });
-    const none = status();
-    expect(none.status).toBe(0);
-    expect(none.stdout).toBe("USAGE: unknown (no reading in the last 15m) (pnpm prd usage)\n");
-
-    mkdirSync(usage);
-    const now = Date.now();
-    const reset = sec(now + 150 * MIN) * 1000;
-    writeFileSync(
-      join(usage, "prd-a.json"),
-      JSON.stringify(reading("prd-a", now - MIN, { fiveHour: [61, reset] })),
-    );
-    writeFileSync(join(usage, "broken.json"), "{ not json");
-    const clockOf = (ms) => isoAt(ms).slice(11, 16);
-    const line = status().stdout;
-    expect(line).toMatch(
-      new RegExp(`^USAGE: 5h 61% \\(resets (\\w{3} )?${clockOf(reset)}, in 2h\\) · read 1m ago`),
-    );
-
-    const r = prd(["usage"], { RISA_USAGE_DIR: usage });
-    expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toMatch(/^Usage, read 1m ago from 1 session:\n {2}5-hour +61% {2}resets /);
-    expect(r.stdout).toContain(`${clockOf(reset)}, in 2h`);
-    const json = JSON.parse(prd(["usage", "--json"], { RISA_USAGE_DIR: usage }).stdout);
-    expect(json).toMatchObject({ known: true, fiveHour: { percent: 61, resetsAt: reset }, resetsAt: reset });
-
-    // A stale reading reads as unknown, and the stale-age setting is honoured.
-    expect(status({ RISA_USAGE_STALE_MIN: "0.5" }).stdout).toBe(
-      "USAGE: unknown (no reading in the last 30s) (pnpm prd usage)\n",
-    );
-    expect(prd(["usage"], { RISA_USAGE_DIR: join(main, "none") }).stdout).toMatch(
-      /^Usage: unknown: no current reading/,
-    );
+  it("writes nothing for an input that isn't the session's, and still gives its text", () => {
+    const h = hook(false);
+    expect(runStatusLine(windows, h.opts)).toBe("5h 42%");
+    expect(runStopFailure(JSON.stringify({ error: "rate_limit" }), h.opts)).toBe(false);
+    expect(h.read()).toEqual([]);
   });
 
-  it("the settings files run the status line every minute and the StopFailure hook, both beside the context hook", () => {
-    for (const f of ["context-settings.json", "inbox-settings.json"]) {
-      const s = JSON.parse(readFileSync(join(HERE, "..", f), "utf8"));
-      expect(s.statusLine).toMatchObject({ type: "command", refreshInterval: 60 });
-      expect(s.statusLine.command).toContain(
-        '"${RISA_CONTEXT_HOOK%/loops/*}/loops/cost/usage.mjs" statusline',
-      );
-      expect(s.hooks.StopFailure[0].hooks[0].command).toContain('cost/usage.mjs" stop-failure');
-    }
-    // The command as a shell runs it: the hook's folder found from RISA_CONTEXT_HOOK, silent without it.
-    // Hermetic (RISA-1370): the shell's `node` is this test's own, never whichever one the
-    // inherited PATH finds first (a broken one prints nothing, as context-link.sh swallows
-    // its error); HOME is the temp root; no machine config or Claude state.
-    const s = JSON.parse(readFileSync(join(HERE, "..", "context-settings.json"), "utf8"));
-    const { dir, env } = fresh();
-    const now = Date.now();
-    const run = (extra) =>
-      spawnSync("bash", ["-c", s.statusLine.command], {
-        input: JSON.stringify(input({ five: [5, now + MIN] })),
-        encoding: "utf8",
-        env: childEnv({
-          PATH: `${dirname(process.execPath)}:${process.env.PATH}`,
-          HOME: root,
-          RISA_CONFIG: process.env.RISA_CONFIG,
-          RISA_MACHINE_CONFIG: "",
-          RISA_CLAUDE_CONFIG: NO_CLAUDE_STATE,
-          ...env,
-          ...extra,
-        }),
-      });
-    expect(run({}).stdout).toBe("");
-    expect(files(dir)).toEqual([]);
-    const r = run({ RISA_CONTEXT_HOOK: join(HERE, "..", "sessions", "context.ts") });
-    expect(r.status).toBe(0);
-    expect(r.stdout).toBe("5h 5%\n");
-    expect(files(dir)).toEqual(["prd-a.json"]);
+  it("marks a stall under the pid on a rate limit, and nothing on another failure", () => {
+    const h = hook(77);
+    expect(runStopFailure(JSON.stringify({ error: "server_error" }), h.opts)).toBe(false);
+    expect(h.read()).toEqual([]);
+    expect(runStopFailure(JSON.stringify({ error: "rate_limit" }), h.opts)).toBe(true);
+    expect(h.read()[0].stalled).toMatchObject({ error: "rate_limit", pid: 77 });
   });
 });
