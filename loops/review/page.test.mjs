@@ -66,7 +66,6 @@ const WORK =
 /** Which module here names work all the same, and until when. */
 const WORK_HERE = {
   "findings.ts": "the --redo line a blockers record prints: build's round",
-  "slice-subjects.ts": "how a slice's merge is worded: build's or landing's round",
 };
 
 describe("review's page", () => {

@@ -6,6 +6,7 @@ import { readClaims, slicePath } from "../dispatch/slice-claims.ts";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { promptRepo } from "./prompt-fixture.ts";
+import { promptSources } from "../commands/prompt-sources.ts";
 import { slicePrompt } from "./slice-prompt.ts";
 import { waitForSlot } from "./slot-wait.ts";
 
@@ -107,10 +108,16 @@ await waitForSlot(${JSON.stringify({ slice: "T-1", worktree: join(repo.main, ".l
 
 it("isn't asked for by a start that holds a slot already, nor by a slice its plan refuses", async () => {
   fill();
-  const held = await slicePrompt(["T", "1", "--continue"], { ...env, RISA_SLICE_SLOT_HELD: "1" });
+  const held = await slicePrompt(
+    ["T", "1", "--continue"],
+    { ...env, RISA_SLICE_SLOT_HELD: "1" },
+    promptSources,
+  );
   expect(held.sections).toContain("continue");
-  await expect(slicePrompt(["T", "2", "--continue"], env)).rejects.toThrow("slice 2: Model must be");
-  await slicePrompt(["T", "1"], env);
+  await expect(slicePrompt(["T", "2", "--continue"], env, promptSources)).rejects.toThrow(
+    "slice 2: Model must be",
+  );
+  await slicePrompt(["T", "1"], env, promptSources);
   expect(said).toEqual([]);
   expect(holders()).toEqual([at("T-9")]);
 });

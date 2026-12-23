@@ -21,6 +21,7 @@ import {
 } from "./blame.mjs";
 import { keepsVerdict } from "../loops/check-plan.mjs";
 import { branchKinds } from "../loops/config/config.ts";
+import { sliceIn } from "../loops/shared/slice-subjects.ts";
 import { narrowedCommit } from "./ci-commits.mjs";
 import { DEFAULT_WAIT_MIN, EXIT } from "./ci-io.mjs";
 import { jobCauses } from "./job-causes.mjs";
@@ -341,8 +342,8 @@ function blameFlakes({ branch, sha, verdict, json }, io, realLog) {
     const owner = f.file && touched.has(f.file) ? "branch" : "trunk";
     /** @type {Set<number>} */ const near = new Set();
     for (const m of owner === "branch" ? merges : []) {
-      const n = /\(slice (\d+)/.exec(m.subject)?.[1];
-      if (n && m.files.includes(/** @type {string} */ (f.file))) near.add(Number(n));
+      const n = sliceIn(m.subject);
+      if (n !== null && m.files.includes(/** @type {string} */ (f.file))) near.add(n);
     }
     return { ...f, owner, slices: [...near].sort((a, b) => a - b) };
   });

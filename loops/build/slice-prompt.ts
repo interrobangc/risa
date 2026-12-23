@@ -8,7 +8,6 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isFixTopic } from "../review/door.ts";
 import { backlogIds, branchKinds, planningStore } from "../config/config.ts";
-import { projectNamed, sideNames } from "../landing/door.ts";
 import { prompt, stepsUpTo } from "../roles/door.ts";
 import type { Prompt, PromptFacts } from "../roles/door.ts";
 import { commonFacts, gathering, PromptRefusal, runScript, whyOf } from "../sessions/door.ts";
@@ -92,12 +91,33 @@ function placeHere({ project, main }: Gathering, topic: string, n: number): Plac
   };
 }
 
-/** Where it works in the project REPO names, a side's worktree and branches (landing/cross.ts); one that isn't here refuses. */
-function placeIn(repo: string, { project, env }: Gathering, topic: string, n: number): Place {
-  const side = projectNamed(repo, { env });
-  if (!side.ok) throw new PromptRefusal((side as { refusal: string }).refusal);
-  const { main, config } = side;
-  const names = sideNames(project.config.name, topic, config);
+/** What a slice's prompt needs of another area, asked only for a slice that needs it. */
+export type SliceSources = {
+  /** The side project called REPO, and what the work of HOME's TOPIC is called there; or why it isn't here. */
+  sideOf: (
+    repo: string,
+    of: { home: string; topic: string; env: Env },
+  ) => Promise<{ refusal: string } | { main: string; config: Record<string, any>; names: SideNames }>;
+};
+type SideNames = {
+  topic: string;
+  prd: string;
+  slice: (n: number) => string;
+  /** Its worktree, from the side's main checkout. */
+  sliceWorktree: (n: number) => string;
+};
+
+/** Where it works in the project REPO names, a side's worktree and branches; one that isn't here refuses. */
+async function placeIn(
+  repo: string,
+  { project, env }: Gathering,
+  topic: string,
+  n: number,
+  { sideOf }: SliceSources,
+): Promise<Place> {
+  const side = await sideOf(repo, { home: project.config.name, topic, env });
+  if ("refusal" in side) throw new PromptRefusal(side.refusal);
+  const { main, config, names } = side;
   return {
     main,
     config,
@@ -154,7 +174,11 @@ function rerunRecorded({ main, scope }: Place, n: number, slice: string, env: En
 }
 
 /** The slice's prompt for the command's ARGS after its kind, in ENV as shared/lib.sh leaves it. */
-export async function slicePrompt([topic, number, ...flags]: string[], env: Env): Promise<Prompt> {
+export async function slicePrompt(
+  [topic, number, ...flags]: string[],
+  env: Env,
+  sources: SliceSources,
+): Promise<Prompt> {
   if (!topic || !/^\d+$/.test(number ?? "")) throw new PromptRefusal("slice <topic> <n> [--continue]");
   const n = Number(number);
   const slice = `${topic}-${n}`;
@@ -177,7 +201,7 @@ export async function slicePrompt([topic, number, ...flags]: string[], env: Env)
   const plan = planOf(g, here, topic, home.topicBranch);
   const fields = fieldsOf(plan, topic, n, config);
   const side = fields.repo && fields.repo !== config.name ? fields.repo : null;
-  const place = side ? placeIn(side, g, topic, n) : home;
+  const place = side ? await placeIn(side, g, topic, n, sources) : home;
 
   // A start that holds a slot already waited there (RISA-3527), or its predecessor hands it on (RISA-3646).
   if (continuing && !env.RISA_SLICE_SLOT_HELD)

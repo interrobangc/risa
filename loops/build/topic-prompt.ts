@@ -10,11 +10,8 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { isFixTopic, planChecklist, readRules } from "../review/door.ts";
 import { backlogIds, configPath, loadConfig, planningStore } from "../config/config.ts";
-import { sh } from "../dispatch/base.ts";
-import { hasMarker } from "../dispatch/lander-store.ts";
 import {
   cardIn,
   copyStatus,
@@ -84,7 +81,20 @@ function builderCard(prd: string | null, topic: string): PromptFacts["builder"][
   return "unreadable";
 }
 
-function topicSession(topic: string, args: string[], g: Gathering): Prompt {
+/** What a topic's prompts need of another area, each asked only by the prompt that says it. */
+export type TopicSources = {
+  /** Whether this machine's lander holds TOPIC. */
+  landerHolds: (topic: string, at: { env: Env; cwd: string }) => Promise<boolean>;
+  /** The command that checks a plan, as a shell reads it. */
+  planChecker: () => Promise<string>;
+};
+
+async function topicSession(
+  topic: string,
+  args: string[],
+  g: Gathering,
+  { landerHolds }: TopicSources,
+): Promise<Prompt> {
   const other = args.find((a) => a !== "--auto" && a !== "--resume");
   if (other !== undefined) throw new PromptRefusal(`orchestrator takes --auto and --resume, not ${other}`);
   const { env, main } = g;
@@ -102,9 +112,9 @@ function topicSession(topic: string, args: string[], g: Gathering): Prompt {
     waits: waitsFor(`prd-${topic}`, g),
   };
   if (builder) return prompt("builder", { ...facts, card: builderCard(prd, topic) });
-  // Code runs a lander topic's waves (dispatch/lander-store.ts): its row says so, or this machine
+  // Code runs a lander topic's waves: its row says so, or this machine
   // holds its marker while the row doesn't, or can't be read.
-  const marked = hasMarker(topic, { env: env as NodeJS.ProcessEnv, cwd: main });
+  const marked = await landerHolds(topic, { env, cwd: main });
   return prompt("orchestrator", {
     ...facts,
     // As Claude Code names a session: lowercased, each other character a dash.
@@ -132,7 +142,12 @@ function checklist({ env, project }: Gathering, builder: boolean): string | null
   }
 }
 
-function planner(topic: string, args: string[], g: Gathering): Prompt {
+async function planner(
+  topic: string,
+  args: string[],
+  g: Gathering,
+  { planChecker }: TopicSources,
+): Promise<Prompt> {
   const ids = backlogIds(g.project.config);
   const own = [ids.prefix, ids.formerPrefix].filter((p): p is string => p !== null);
   const items = args.flatMap((a) => {
@@ -151,15 +166,20 @@ function planner(topic: string, args: string[], g: Gathering): Prompt {
     builder,
     items,
     reviewModel: reviewModel("skeptic", flags),
-    checkPlan: sh(fileURLToPath(new URL("../check-plan.mjs", import.meta.url))),
+    checkPlan: await planChecker(),
     checklist: checklist(g, builder),
     waits: waitsFor(`plan-${topic}`, g),
   });
 }
 
 /** The prompt of KIND for the command's ARGS after it, in ENV as shared/lib.sh leaves it. */
-export function topicPrompt(kind: "orchestrator" | "plan", [topic, ...args]: string[], env: Env): Prompt {
+export async function topicPrompt(
+  kind: "orchestrator" | "plan",
+  [topic, ...args]: string[],
+  env: Env,
+  sources: TopicSources,
+): Promise<Prompt> {
   if (!topic) throw new PromptRefusal(`${kind} <topic>`);
   const g = gathering(env);
-  return kind === "plan" ? planner(topic, args, g) : topicSession(topic, args, g);
+  return kind === "plan" ? planner(topic, args, g, sources) : topicSession(topic, args, g, sources);
 }

@@ -9,10 +9,10 @@ Accepted by rewrite-review under the user's delegation, not by the user (RISA-50
 `door.ts` is the only module another area imports; `seal.json` lists what it exports, and `pnpm contexts` and `page.test.mjs` hold it to that.
 
 - **Hand-offs:** `readHandoff` (a slice's, its earlier ones in it) and `handoffPath`; `isFinal` and `handoffSlice` read a text; `sliceOfName` says which slice a session is.
-- **Names:** `recordName` (a slice's session, by topic and number), `recordOf` (the same, by its worktree's folder), `handoffMarker` (the line a final hand-off opens with).
+- **Names:** `recordName` (a slice's session, by topic and number), `recordOf` (the same, by its worktree's folder), `handoffMarker` (the line a final hand-off opens with), `sliceMark` (what its commit subjects end with; the grammar and its readings are `loops/shared/slice-subjects.ts`'s, which planning, review's front, landing and CI read too).
 - **Slice state:** `readBranchMerged` (whether its branch is in its topic's), `worktreeHeads` (every worktree's, from one git call), `sayUnread` (the merges git couldn't read, in words), `stackDownAtHandoff`.
 - **The watch:** `reading`, one pass over a topic's slices, and `nextReading`, the first with something to act on, both on what `loops/commands/watch-sources.ts` hands them; `formatReading`, one in words; `readHandoffOut` and `markSlice`, what an orchestrator then does; `lastWatch` and `watchDirOf`, a topic's pending actions and marks for one that acts on them.
-- **Prompts:** `topicPrompt`, `slicePrompt`, `headlessPrompt`.
+- **Prompts:** `topicPrompt` and `slicePrompt`, on what `loops/commands/prompt-sources.ts` hands them of landing and the dispatcher; `headlessPrompt`.
 
 The reading, the prompts and the stack load on their first call, since the lander and the slot count load the door on every pass; the reading and the prompts answer with a promise.
 
@@ -23,8 +23,8 @@ The reading, the prompts and the stack load on their first call, since the lande
 - What a role's prompt, docs or model table say: agent roles knows. Build hands it facts and gets the text. Which model a slice steps up to is its `stepsUpTo`; what a first attempt is stored as is `redo-log.ts`'s own word.
 - How a session is started or ended, a CLI's flags, an account's folder, a record's fields: sessions knows. _Today: `slice-session.ts`, `slice-handoff.ts`, `slice-context.ts`._
 - Which topic runs next, how many slices may run at once, whether a drain is on: scheduling knows. Build asks for a slot, and waits for one. _Today: `slot-wait.ts`, `slice-start-probe.ts`, `slice-session.ts`._
-- The dispatcher's state or jobs. _Today: `topic-prompt.ts`._
-- How work reaches the trunk, or which side projects exist: landing knows. _Today: `slice-prompt.ts`._
+- The dispatcher's state or jobs.
+- How work reaches the trunk, or which side projects exist: landing knows.
 - How a check's log, a verdict, a cost row or a worker's processes are stored. Where the check log is, and what it says, is testing's; a review's blockers are review's.
 
 ## Others must never
@@ -60,4 +60,4 @@ Arrived with RISA-4803; the prompts are asked of the door.
 - `topic-prompt.ts` (rebuilt): the facts for the planner's, the orchestrator's and the builder's prompts, gathered from the row, the plan files, the store and the worktree. `risa prompt` stays a word: `loops/commands/prompt-front.ts` runs it.
 - `slice-prompt.ts` (rebuilt): the same for a slice's agent, in this project or a side one.
 - `slot-wait.ts` (rebuilt): the claim and the wait for a slot when a slice is picked up again, asked of scheduling once nothing refuses the slice and before its prompt is asked for. _Mistake: composing the prompt claimed the slot and waited._
-- `slice-brief.ts` (moved, its command gone): its brief, and how its commit subjects end, whose words are `words.md`.
+- `slice-brief.ts` (moved, its command gone): its brief, from the plan's sections (`plan-sections.ts`) and what they cite of the PRD (`brief-citations.ts`), and how its commit subjects end (`brief-items.ts`, `commit-tail.ts`), whose words are `words.md`.

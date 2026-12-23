@@ -39,6 +39,7 @@
 import { readFileSync } from "node:fs";
 import { headingsOf } from "../shared/headings.ts";
 import { isMain } from "../shared/is-main.mjs";
+import { wholeMarks } from "../shared/slice-subjects.ts";
 
 export const FIELDS = ["stack", "reads", "tests"];
 /** Known fields a slice may leave out without a warning. */
@@ -418,11 +419,6 @@ export function sliceRows(text: string) {
 const itemNumbers = (text: string) =>
   [...text.matchAll(/\b[A-Z][A-Z0-9]*-(\d+)\b/g)].map((m) => Number(m[1]));
 
-/** A Conventional Commits subject's scope: `feat(<scope>)!: …`. */
-const SUBJECT_SCOPE = /^\w+\(([^)]+)\)!?:\s/;
-/** A subject's slice mark: `(slice 3)` or `(slice 3, RISA-9)`. */
-const SUBJECT_SLICE = /\(slice (\d+)(?:,[^)]*)?\)/g;
-
 /** The parts of a plan of parts whose _Status_ row says `landed`: the trunk has them (a `done` one is only committed). */
 export const landedParts = (planText: string): Set<number> =>
   new Set(
@@ -467,10 +463,8 @@ export function mergedSlices(
     for (const { n, heading, body } of sliceSections(text)) addIds(n, `${heading}\n${body}`);
   }
   for (const line of subjects.split(/\r?\n/)) {
-    if (SUBJECT_SCOPE.exec(line)?.[1] !== topic) continue;
-    for (const m of line.matchAll(SUBJECT_SLICE)) {
-      const n = Number(m[1]);
-      const named = itemNumbers(m[0]);
+    for (const { n, text } of wholeMarks(line, topic)) {
+      const named = itemNumbers(text);
       const known = ids.get(n);
       if (!named.length || !known?.size || named.some((id) => known.has(id))) merged.add(n);
     }
