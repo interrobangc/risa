@@ -1,7 +1,7 @@
 // The size and speed numbers RISA-2885 turned into warnings, for `risa cost report`
 // (RISA-2923): each generic role doc's bytes against its budget (loops/docs-budget.ts's
 // BUDGETS), each CI test tier's seconds against its ceiling (ci/test-times.json, read by
-// ci/test-times.mjs's readTable, the tier totals by its readTierMap and tierTotals over
+// testing's readTable, the tier totals by its readTierMap and tierTotals over
 // the checkout's `vitest list`). Reads only: the table is never written here. The prompt
 // lengths have no ceiling anywhere (RISA-2955), so they aren't listed. A measure that can't
 // be read is listed with its reason (`why`) and null numbers, never as zero.
@@ -9,7 +9,9 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BUDGETS, docSizes } from "../docs-budget.ts";
-import { TABLE_FILE, readTable, readTierMap, tierTotals, vitestIn } from "../../ci/test-times.mjs";
+import { TABLE_FILE, ciDurations } from "../testing/door.ts";
+
+const { readTable, readTierMap, tierTotals, vitestIn } = await ciDurations();
 
 export type Measure = {
   kind: "doc-bytes" | "tier-seconds";

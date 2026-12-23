@@ -53,8 +53,7 @@ import { fileURLToPath } from "node:url";
 import { oursIn, sessionPids } from "../providers/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { sweepMain } from "../sessions/tabs.ts";
-import { quarantineLines } from "../../ci/ci-lists.mjs";
-import { ciOutstanding } from "../testing/door.ts";
+import { ciOutstanding, ciQuarantine } from "../testing/door.ts";
 import { collectFacts, parentOf } from "./inventory-facts.ts";
 import { landedWithCode } from "../landing/finish.ts";
 import { landedTopics } from "../landing/landed.ts";
@@ -101,6 +100,7 @@ import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { kindOfName, topicOfName } from "../roles/door.ts";
 
 const { describeRun, isTopicRun, outstandingRuns } = await ciOutstanding();
+const { quarantineLines } = await ciQuarantine();
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
