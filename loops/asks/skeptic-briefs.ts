@@ -1,6 +1,6 @@
 // The skeptics' briefs: each part's words in words.md, filled in here
 // with what code works out (the rules, the evidence, the card, the slices). Apart from the
-// records (records.ts). asks/skeptic.ts is the command line.
+// records (records.ts). What it is told is gathered by its callers (commands/review-facts.ts).
 import { liveHot, toolCmd } from "../config/config.ts";
 import { sectionOf } from "../shared/headings.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
@@ -228,7 +228,7 @@ const goalsBlock = (goals: string[], earlier: Goal[]): BriefPart => ({
 
 /**
  * The commandments block of a plan or code brief: the merged principles doc (the role doc,
- * additions included), or the note naming what was missing (asks/skeptic.ts passes it).
+ * additions included), or the note naming what was missing (commands/review-facts.ts passes it).
  */
 const commandmentsBlock = (principles: string | undefined) => {
   const given = Boolean(principles?.trim());

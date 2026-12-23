@@ -99,7 +99,7 @@ export type Deps = {
   usersHotfix(topic: string): boolean;
   /** whether TOPIC's row takes a waiting item: it has one, not done */
   rowOpen(topic: string): boolean;
-  /** the goals of TOPIC's card a code review of TIP answers (asks/skeptic.ts goals) */
+  /** the goals of TOPIC's card a code review of TIP answers (commands/skeptic-front.ts goals) */
   goals(topic: string, tip: string): string[];
   /** whether a landing of BRANCH was cut off midway */
   cutOff(branch: string): boolean;
@@ -684,7 +684,7 @@ if (isMain(import.meta.url)) {
     ciFile: join(import.meta.dirname, "ci-check.ts"),
     isBuilder: (topic) => builderTopic(topic, main, { env }),
     goals: (topic, tip) => {
-      const args = [join(LOOPS, "asks", "skeptic.ts"), "goals", "--topic", topic, "--tip", tip];
+      const args = [join(LOOPS, "commands", "skeptic-front.ts"), "goals", "--topic", topic, "--tip", tip];
       const r = spawnSync(process.execPath, args, { cwd: top, env, encoding: "utf8" });
       if (r.status !== 0)
         throw new Error(`${topic}'s goals can't be read: ${(r.stderr || `exit ${r.status}`).trim()}`);

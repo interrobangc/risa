@@ -19,7 +19,7 @@ import { describe } from "../roles/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { reviewerLaunch } from "./reviewer-launch.ts";
 
-const SKEPTIC = join(import.meta.dirname, "../asks/skeptic.ts");
+const SKEPTIC = join(import.meta.dirname, "skeptic-front.ts");
 
 /** The reviewer's model for TOPIC, by its row's flags in MAIN's registry (roles/table.ts). */
 function modelOf(topic: string, main: string): string {

@@ -8,7 +8,7 @@ import { scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runShort, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { skepticAgents } from "./skeptic-agents.ts";
 
-const SKEPTIC = fileURLToPath(new URL("./skeptic.ts", import.meta.url));
+const SKEPTIC = fileURLToPath(new URL("../commands/skeptic-front.ts", import.meta.url));
 const LAUNCH = new URL("../commands/reviewer-launch.ts", import.meta.url).href;
 const ASK = fileURLToPath(new URL("../commands/ask-front.ts", import.meta.url));
 

@@ -12,7 +12,7 @@ import { adapterFor } from "../door.ts";
 import { CONTEXT_LINK, DEFAULT_HOOK, homeFolders } from "../../sessions/agent-cli.ts";
 import { runHook } from "../../sessions/context.ts";
 
-const SKEPTIC = fileURLToPath(new URL("../../asks/skeptic.ts", import.meta.url));
+const SKEPTIC = fileURLToPath(new URL("../../commands/skeptic-front.ts", import.meta.url));
 const PID = 99_999_998;
 
 /** Codex 0.177.4's tool-hook input (its pre-tool-use.command.input schema): Claude's fields and a few of its own. */

@@ -174,7 +174,7 @@ it("a fix topic's builder is judged against its parts' items, past a landed slic
   const args = ["brief", "code", "--topic", "t", "--tip", tip(), "--round", "1", "--parts"];
   const r = runGroup(
     process.execPath,
-    [join(import.meta.dirname, "../asks/skeptic.ts"), ...args, "--evidence", join(at, "evidence.md")],
+    [join(import.meta.dirname, "skeptic-front.ts"), ...args, "--evidence", join(at, "evidence.md")],
     {
       cwd: repo,
       encoding: "utf8",

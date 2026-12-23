@@ -90,12 +90,12 @@ const ask: Command = (word, args, h, start) => {
   return startNode(start, "commands/ask-front.ts", [word, ...args, ...here], env);
 };
 
-/** skeptic: asks/skeptic.ts; `skeptic record` adds the worktree's session and topic. */
+/** skeptic: commands/skeptic-front.ts; `skeptic record` adds the worktree's session and topic. */
 const skeptic: Command = (_word, args, h, start) => {
   const env = handedOn(h);
   env[SKEPTIC_DIR_VAR] = skepticDir(h.main, env);
   const here = args[0] === "record" ? hereArgs(h) : [];
-  return startNode(start, "asks/skeptic.ts", [...args, ...here], env);
+  return startNode(start, "commands/skeptic-front.ts", [...args, ...here], env);
 };
 
 /** notice (notices): attention/notice.ts with the word; `notice` adds the worktree's session and topic. */
@@ -242,7 +242,7 @@ const startTopic: Command = (_word, args, h, start) => {
   // A design topic starts only on a design review's go for its current plan.
   const node = onPath("node", env);
   const gate = node
-    ? spawnSync(node, [join(LOOPS_DIR, "asks", "skeptic.ts"), "gate", name], {
+    ? spawnSync(node, [join(LOOPS_DIR, "commands", "skeptic-front.ts"), "gate", name], {
         env: { ...env, [SKEPTIC_DIR_VAR]: skepticDir(h.main, env) },
         stdio: ["inherit", "pipe", "inherit"],
         encoding: "utf8",
