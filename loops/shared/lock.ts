@@ -1,6 +1,6 @@
 // A lock on this machine: a directory its caller names, made atomically. A module holds one
-// with withLock; a shell (lib.sh with_backlog_lock) takes and releases one with this file's
-// command, `take <dir> [what]` and `release <dir>`, so there is one set of rules:
+// with withLock; a shell (lib.sh with_backlog_lock) makes a free one itself, and takes one that
+// stands with this file's command, `take <dir> [what]`, so there is one set of rules:
 //
 //   - a lock older than 30 s is from a crashed writer and is taken over;
 //   - the takeover is made under a guard (`<lock>.takeover`, also a directory):
@@ -191,7 +191,7 @@ function takeStale(lockDir: string, opts: LockOpts): boolean {
 }
 
 /**
- * Takes `lockDir`, or throws once the wait is over; the caller drops it (`releaseLock`). It names
+ * Takes `lockDir`, or throws once the wait is over; the caller removes it. It names
  * no holder: past STALE_MS it is another's to take, whoever holds it.
  * `opts.Error` is the class a waiter's timeout throws. Seams a test lines
  * waiters up with: `opts.onStale` runs when a waiter has judged the lock stale,
@@ -199,7 +199,7 @@ function takeStale(lockDir: string, opts: LockOpts): boolean {
  * taker's, before it removes it; `opts.onTaking` under the guard, just before
  * the stale lock is replaced.
  */
-export function takeLock(lockDir: string, opts: LockOpts = {}): void {
+function takeLock(lockDir: string, opts: LockOpts = {}): void {
   const { waitMs = WAIT_MS } = opts;
   const start = Date.now();
   let told = false;
@@ -225,16 +225,13 @@ export function takeLock(lockDir: string, opts: LockOpts = {}): void {
   }
 }
 
-/** Drops `lockDir`. */
-export const releaseLock = (lockDir: string): void => rmSync(lockDir, { recursive: true, force: true });
-
 /** Run `fn` under `lockDir` (takeLock, with its OPTS), dropping it after, however `fn` ends. */
 export function withLock<T>(lockDir: string, fn: () => T, opts: LockOpts = {}): T {
   takeLock(lockDir, opts);
   try {
     return fn();
   } finally {
-    releaseLock(lockDir);
+    rmSync(lockDir, { recursive: true, force: true });
   }
 }
 
@@ -250,7 +247,7 @@ const isMain = (): boolean => {
   }
 };
 
-/** `take <dir> [what]`: 0 once taken, 1 with one line when it stays held; `release <dir>`. */
+/** `take <dir> [what]`: 0 once taken, 1 with one line when it stays held. */
 function command([verb, dir, what]: string[]): number {
   if (dir && verb === "take") {
     try {
@@ -261,11 +258,7 @@ function command([verb, dir, what]: string[]): number {
       return 1;
     }
   }
-  if (dir && verb === "release") {
-    releaseLock(dir);
-    return 0;
-  }
-  console.error("usage: lock.ts take <dir> [what] | release <dir>");
+  console.error("usage: lock.ts take <dir> [what]");
   return 2;
 }
 

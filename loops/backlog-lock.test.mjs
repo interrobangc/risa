@@ -1,4 +1,4 @@
-// with_backlog_lock (lib.sh): a shell command under the backlog's lock, taken and released by
+// with_backlog_lock (lib.sh): a shell command under the backlog's lock, one that stands taken by
 // shared/lock.ts's command, so a shell holder and a backlog write in Node shut each other out, and
 // of two waiters on a stale lock exactly one takes it at a time, whichever each is (RISA-367,
 // RISA-989). The rules themselves, their races lined up, are in shared/lock.test.mjs. A throwaway
@@ -23,9 +23,10 @@ import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-support/test-t
 
 const HERE = new URL(".", import.meta.url).pathname;
 const LOCK_TS = new URL("./shared/lock.ts", import.meta.url).href;
-let root, repo, lock;
+let root, repo, lock, path;
 
 beforeEach(() => {
+  path = process.env.PATH;
   root = realpathSync(tempDir("backlog-lock-"));
   repo = join(root, "repo");
   runGroup("git", ["init", "-q", "-b", "dev", repo]);
@@ -62,7 +63,18 @@ const ended = (child) =>
     child.stderr.on("data", (d) => (err += d));
     child.on("close", (status) => resolve({ status, err }));
   });
-const envOf = (id) => ({ ...process.env, B: root, ID: id, LOCK: lock });
+const envOf = (id) => ({ ...process.env, B: root, ID: id, LOCK: lock, PATH: path });
+
+/** A mkdir command like ubuntu-26.04's when two run at once, first on the children's PATH: it
+ * "makes" a folder already there (RISA-1430). */
+function nonExclusiveMkdir() {
+  const real = runGroup("bash", ["-c", "command -v mkdir"], { encoding: "utf8" }).stdout.trim();
+  const bin = join(root, "bin");
+  mkdirSync(bin);
+  const text = `#!/bin/sh\nfor a; do last=$a; done\n"${real}" "$@" 2>/dev/null || [ -d "$last" ]\n`;
+  writeFileSync(join(bin, "mkdir"), text, { mode: 0o755 });
+  path = `${bin}:${path}`;
+}
 
 /** A shell that runs SCRIPT, lib.sh sourced, as ID; `hold` logs its stay under the lock. */
 const shell = (id, script = "with_backlog_lock hold") =>
@@ -123,6 +135,14 @@ describe("with_backlog_lock", () => {
     writeFileSync(join(root, "log"), "");
     stale();
     expect(await Promise.all([shell("a"), writer("b")])).toEqual([fine, fine]);
+    oneAtATime();
+  });
+
+  it("two shells at once on a free lock, where the mkdir command isn't exclusive: one at a time (RISA-1593)", async () => {
+    nonExclusiveMkdir();
+    const meet = 'touch "$B/at-$ID"; until [[ -e $B/at-a && -e $B/at-b ]]; do sleep 0.01; done; ';
+    const ask = `${meet}with_backlog_lock hold`;
+    expect(await Promise.all([shell("a", ask), shell("b", ask)])).toEqual([fine, fine]);
     oneAtATime();
   });
 

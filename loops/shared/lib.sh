@@ -1718,15 +1718,16 @@ pr_seam() {
 }
 
 # with_backlog_lock CMD… → run CMD in a subshell under the backlog's lock, the one its own
-# writes take (shared/lock.ts, which holds the rules), so no backlog write moves or amends dev
-# meanwhile. CMD's failures (die) end the subshell and the lock is still dropped; a drop that
-# fails says so itself and changes no status, the lock being another's to take after 30 s.
+# writes take, so no backlog write moves or amends dev meanwhile. CMD's failures (die) end the
+# subshell and the lock is still dropped. A free lock is made here, with no Node start; one
+# that stands is shared/lock.ts's, which holds the rules: the wait, and what is stale and taken.
 with_backlog_lock() {
   local lock said status
   lock="$(cd "$main" && cd "$(git rev-parse --git-common-dir)" && pwd)/$project_name-backlog.lock"
-  said=$(ts_node "$loops_lib_dir/shared/lock.ts" take "$lock" "the backlog" 2>&1) || die "$said"
+  _mkdir_excl "$lock" ||
+    said=$(ts_node "$loops_lib_dir/shared/lock.ts" take "$lock" "the backlog" 2>&1) || die "$said"
   if ("$@"); then status=0; else status=$?; fi
-  ts_node "$loops_lib_dir/shared/lock.ts" release "$lock" || true
+  rm -rf "$lock"
   return "$status"
 }
 # _lock_older PATH SECONDS [PROBE_AT] → true when PATH exists and is older than
@@ -1793,7 +1794,8 @@ _backlog_lock_guard_stale() { :; }
 # (RISA-1328). The lock is a directory in DIR's git dir holding its holder's pid
 # and start time; the holder drops it when CMD ends, and a waiter takes over one
 # whose holder is gone (killed, or a reused pid) under a guard
-# made as lock.ts makes its own (_take_guard), so of two waiters exactly one takes it. A waiter says so once.
+# made as lock.ts makes its own (_take_guard), so of two waiters exactly one takes it.
+# A waiter says so once.
 # The lock is made with _mkdir_excl, never the mkdir command (RISA-1430).
 with_typegen_lock() {
   local dir=$1 lock me said="" status holder
