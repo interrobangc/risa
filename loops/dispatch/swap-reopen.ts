@@ -190,7 +190,7 @@ export function swapReopenStep(
   let acted = false;
   let started: string | null = null;
   for (const [name, entry] of marks) {
-    const s = sliceOfName(name, byName.get(name)?.record);
+    const s = sliceOfName(name, byName.get(name)?.record.topic);
     const judge = (rec: Rec | null) =>
       swapVerdict({
         entry,

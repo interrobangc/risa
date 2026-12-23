@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { asksIn, awaitingAsks, awaitsAnswer, getAsk } from "../attention/door.ts";
 import { planFileIn, statusRows } from "../planning/door.ts";
-import { passProbe, readRecords, recordLive, rotatingNow } from "../sessions/door.ts";
+import { rotatingNow, sessionFacts } from "../sessions/door.ts";
 import { readIdle, readProcesses } from "./idle-command.ts";
 import type { IdleReading } from "./idle-command.ts";
 import { sayUnread } from "./slice-merged.ts";
@@ -19,7 +19,14 @@ import { readUnreadMail, sayLeftOut } from "./watch-mail.ts";
 import { ago, iso, readingClock, settingsFrom } from "./watch-settings.ts";
 import { nextState, readMarks, readState, watchDirOf, writeState } from "./watch-state.ts";
 
-type SessionRecord = { name: string; record: Record<string, any>; live: boolean; rotating: boolean };
+type Recorded = {
+  name: string;
+  pid?: number;
+  started?: string;
+  live: boolean;
+  rotating: boolean;
+  record: Record<string, any>;
+};
 
 /** What the watch is handed of other areas (loops/commands/watch-sources.ts). */
 export type WatchSources = {
@@ -29,7 +36,7 @@ export type WatchSources = {
     sessionsDir: string;
     env: NodeJS.ProcessEnv;
     live: (session: string, pid: number) => boolean;
-    records: SessionRecord[];
+    records: Recorded[];
     now: number;
     only: (name: string) => boolean;
     progress: (name: string) => boolean;
@@ -75,16 +82,13 @@ function orNone<T>(what: string, none: T, read: () => T): T {
   }
 }
 
-/** The session records in SESSIONSDIR, each with whether it is live and rotating. */
-function sessionsIn(sessionsDir: string, now: number): SessionRecord[] {
-  const read = readRecords(sessionsDir);
-  const probe = passProbe(read, now);
-  return read.map(({ name, record }: any) => ({
-    name,
-    record,
-    live: recordLive(record, { now, probe }),
-    rotating: rotatingNow(sessionsDir, name, record, now),
-  }));
+/** The sessions recorded in SESSIONSDIR, each with whether it is live and rotating, its record for those who take one whole. */
+function sessionsIn(sessionsDir: string, now: number): Recorded[] {
+  const facts = sessionFacts(sessionsDir, { now });
+  return facts.seats.map(({ name, pid, started, live }) => {
+    const record = facts.recordOf(name) as Record<string, any>;
+    return { name, pid, started, live, record, rotating: rotatingNow(sessionsDir, name, record, now) };
+  });
 }
 
 /** What each slice left running as its turn ended (RISA-4641), by number: one ps, only with such a slice. */
@@ -121,7 +125,7 @@ export function reading({ topic, env, sources, now = Date.now(), raise = false }
   const watchDir = watchDirOf(loops, env);
   const asksDir = asksIn(loops, env);
   const records = sessionsIn(sessionsDir, now);
-  const live = new Map(records.filter((r) => r.live).map((r) => [r.record.pid, r.name]));
+  const live = new Map(records.filter((r) => r.live).map((r) => [r.pid, r.name]));
   const ownSlice = new RegExp(`^${escapeRe(topic)}-\\d+$`);
   const facts = sources.workers({
     loops,
