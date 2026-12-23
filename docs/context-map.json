@@ -64,10 +64,6 @@
         "loops/cost/usage.mjs",
         "loops/machine.mjs",
         "loops/prompt.sh",
-        "loops/sessions/builder-default.ts",
-        "loops/sessions/hotfix-arm.ts",
-        "loops/sessions/prototype.ts",
-        "loops/sessions/start-arms.ts",
         "loops/sessions/watch.ts"
       ]
     },

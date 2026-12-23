@@ -1,6 +1,6 @@
 // A trunk merge that only renumbered the branch's migration (RISA-4659): another topic
 // landed the number first, and the merge gave the branch's migration the next one, its SQL
-// the same bytes. A review's carry (codex-review.ts's carryCheck) takes such a merge.
+// the same bytes. A review's carry (carry.ts's carryCheck) takes such a merge.
 //
 //   - renumbered({ run, folder, ours, theirs, merge }): reads the folder at the merge, its
 //     two parents and their merge base. Null unless all of this holds:

@@ -664,12 +664,10 @@ describe("session.sh's trust and allow list (RISA-2675, RISA-2678)", () => {
     // open-choice.ts's lines (and so the dispatcher's reopens through open-session.sh).
     expect(read("sessions/open-choice.ts")).toMatch(/new URL\("\.\/session\.sh"/);
     // The dispatcher's fresh starts: dispatch.test's start and plan ticks open session.sh's line.
-    // sessions/start-arms.ts: the backlog session and plan --open.
-    const plan = read("sessions/start-arms.ts");
+    // commands/start-arms.ts: the backlog session and plan --open.
+    const plan = read("commands/start-arms.ts");
     expect(plan).toMatch(/startIn\(start, h\.main, "sessions\/session\.sh"/);
-    expect(plan).toMatch(
-      /"sessions\/session\.sh",\s*\[\.\.\.sessionArgs, "--remote-control", `plan-\$\{topic\}`/,
-    );
+    expect(plan).toMatch(/startIn\(start, dir, "sessions\/session\.sh", \[\.\.\.sessionArgs, prompt\]/);
     // rotate-into.sh: every rotation but a slice's starts through its one start_fresh: session.sh,
     // or for the inbox the front door's inbox arm (RISA-4100), which starts session.sh in its folder.
     const into = read("sessions/rotate-into.sh");
@@ -678,9 +676,7 @@ describe("session.sh's trust and allow list (RISA-2675, RISA-2678)", () => {
     expect(into).toMatch(/^\s*starter=\(start_inbox\)$/m);
     expect(into).toMatch(/start_fresh\(\) \{[^}]*"\$\{starter\[@\]\}" "\$@"/);
     expect(into.match(/^\s*start_fresh ("\$\{inbox_args|"\$name")/gm)?.length).toBeGreaterThanOrEqual(3);
-    expect(plan).toMatch(
-      /startIn\(start, dir, "sessions\/session\.sh", \[\.\.\.sessionArgs, "--remote-control", "inbox"/,
-    );
+    expect(plan).toMatch(/startIn\(start, dir, "sessions\/session\.sh", sessionArgs, \{/);
     expect(read("sessions/session.sh")).toMatch(/session-start\.ts" "\$\{ask\[@\]\}" -- "\$@"/);
   });
 });

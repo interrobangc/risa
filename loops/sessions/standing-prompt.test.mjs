@@ -4,6 +4,7 @@
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { standingGiven } from "../commands/prompt-given.ts";
 import { flavorLine, personaFor } from "../roles/door.ts";
 import { makeRepo, SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { processOf } from "../shared/processes.ts";
@@ -35,7 +36,7 @@ const env = (extra = {}) =>
     ...extra,
   });
 const ask = (/** @type {any} */ kind, /** @type {string[]} */ args = [], extra = {}) =>
-  standingPrompt(kind, args, env(extra));
+  standingPrompt(kind, args, env(extra), standingGiven);
 const file = (/** @type {string} */ name, /** @type {string} */ text) => {
   const at = join(root, name);
   writeFileSync(at, text);

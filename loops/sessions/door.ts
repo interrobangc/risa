@@ -74,12 +74,14 @@ export {
 export { hookDecision } from "./context-reminder.ts";
 export { inboxEvent, recordInbox } from "./inbox-socket.ts";
 export { reportGoneCompanion } from "./companion-gone.ts";
+export { sliceIdle } from "./slice-idle.ts";
 export type { Daemon, Post } from "./inbox-targets.ts";
 export type { ByeGiven } from "./bye.ts";
 export type { OpenFacts } from "./open-choice.ts";
 export type { IntoGiven } from "./rotate-facts.ts";
 export type { LaunchFound } from "./launch-find.ts";
 export type { Env, Gathering } from "./prompt-facts.ts";
+export type { StandingGiven } from "./standing-prompt.ts";
 
 const require = createRequire(import.meta.url);
 /** The function NAME of a module loaded by LOAD on the first call. */

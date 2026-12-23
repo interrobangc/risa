@@ -24,27 +24,17 @@
 // the two is simply run again. A card refusal, the hub unreachable included, has its own
 // cause (`cause: "card"`, exit CARD_EXIT).
 //
-// CLI:
-//   node landing/plan-finish.ts <topic> [--branch B] [--trunk T] [--repo R] [--skeptic-dir D] [--check]
-//       finish TOPIC's plan; --check judges only, clearing nothing. Exit 1 with the
-//       reason on stderr on a refusal, then a line `refusal-code: <code>` (RefusalCode) for
-//       callers that branch on which refusal fired (RISA-3015); 3 (CARD_EXIT) on a card
-//       refusal, 2 on a usage or read failure. A check whose finish would change nothing
-//       (no draft, no card, no plans leak to judge) ends its stdout with IDLE_LINE, so
-//       land.sh starts no second process for it (RISA-3465).
-//   node landing/plan-finish.ts --start <topic> [--skeptic-dir D]   stamp the draft's start
-//       (review/door.ts markPlanStart).
-// The skeptic dir is --skeptic-dir, else review/door.ts's skepticDir for the main checkout; the backlog is this tool's (`commands/backlog-front.ts`, run in --repo).
+// The command is commands/plan-finish-front.ts, which hands in the asks and the command that waits on one.
+// This file as a program starts it, for a landing under way as the front lands: its land.sh, read before,
+// starts this path.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
-import { parseArgs } from "node:util";
 
-import { askPort, askWaitCommand, asksDir as mainAsksDir } from "../commands/card-facts.ts";
-import { loadConfig, planningStore, toolCmd } from "../config/config.ts";
+import { planningStore, toolCmd } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
-import "../config/config-or-exit.ts";
 import {
+  type AskPort,
   NO_CARD_WAIT,
   cardIn,
   formatted,
@@ -56,7 +46,7 @@ import {
   stampCard,
   verifyCard,
 } from "../planning/door.ts";
-import { SkepticError, markPlanStart, planVerdict, skepticDir as defaultSkepticDir } from "../review/door.ts";
+import { planVerdict } from "../review/door.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
 const BACKLOG = join(import.meta.dirname, "../commands/backlog-front.ts");
@@ -115,7 +105,10 @@ export type FinishInput = {
   prdSet?: (topic: string, change: string) => void;
   home?: () => string;
   planText?: () => string | null;
-  asksDir?: () => string;
+  /** the asks, as the card gate's port */
+  asks: () => AskPort;
+  /** the command that waits for an ask's answer, as a refusal names it */
+  waitLine: (ask: any) => string;
   now?: number;
 };
 
@@ -151,8 +144,7 @@ export type FinishResult = {
  * Judge, and unless CHECK finish, TOPIC's plan.
  * rows and prdSet default to the backlog's `prd list --json` and `prd set` in REPO; home
  * to plan-home.ts's planHome (the leak check is only a store topic's); planText to the
- * PRD as saved (plan-home.ts's planText: the store's copy, or BRANCH's for a repo topic);
- * asksDir to card-facts.ts's.
+ * PRD as saved (plan-home.ts's planText: the store's copy, or BRANCH's for a repo topic).
  */
 export function finishPlan({
   topic,
@@ -166,7 +158,8 @@ export function finishPlan({
   prdSet = (t, change) => backlog(repo, ["prd", "set", t, change]),
   home = () => planHome(config, topic),
   planText = () => savedPlanText(config, repo, topic, "prd", branch ? { ref: branch } : {}),
-  asksDir = () => mainAsksDir(process.env, repo),
+  asks,
+  waitLine,
   now = Date.now(),
 }: FinishInput): FinishResult {
   const row = rows().find((r) => r.topic === topic) ?? null;
@@ -223,11 +216,11 @@ export function finishPlan({
     try {
       const text = planText();
       if (required || (text != null && cardIn(text))) {
-        const port = askPort(asksDir());
+        const port = asks();
         const v: { ok: boolean; reason?: string; ask?: any } = verifyCard(text, {
           port,
           topic,
-          waitLine: askWaitCommand,
+          waitLine,
           unwaitedOk: () => flags.includes(NO_CARD_WAIT),
           // The card as the saved PRD was formatted (RISA-3160): Prettier rewrites a quote's `land-*`.
           format: (md: string) => formatted(repo, cardFormatPath(config, repo, topic), md),
@@ -262,64 +255,26 @@ export function finishPlan({
   return { ok: true, cleared: true, verdict, card: card?.ask ?? null };
 }
 
-/** The main checkout, from the worktree list of the current directory. */
-const mainCheckout = () => {
-  const out = execFileSync("git", ["worktree", "list", "--porcelain"], { encoding: "utf8" });
-  return out.split("\n")[0].replace(/^worktree /, "");
-};
-
-function main(argv: string[]) {
-  const { values, positionals } = parseArgs({
-    args: argv,
-    allowPositionals: true,
-    options: {
-      branch: { type: "string" },
-      trunk: { type: "string" },
-      repo: { type: "string" },
-      "skeptic-dir": { type: "string" },
-      check: { type: "boolean" },
-      start: { type: "string" },
-    },
-  });
-  const skepticDir = values["skeptic-dir"] || defaultSkepticDir(mainCheckout);
-  if (values.start) {
-    markPlanStart(skepticDir, values.start);
-    return 0;
+/** What the command says of TOPIC's finish, on stdout and stderr, and its exit. */
+export function finishSays(topic: string, r: FinishResult): { out: string[]; err: string[]; code: number } {
+  if (!r.ok) {
+    const code = r.code ? [`${REFUSAL_CODE_PREFIX}${r.code}`] : [];
+    return { out: [], err: [String(r.reason), ...code], code: r.cause === "card" ? CARD_EXIT : 1 };
   }
-  const [topic] = positionals;
-  if (!topic || positionals.length > 1) {
-    console.error(
-      "usage: landing/plan-finish.ts <topic> [--branch B] [--trunk T] [--repo R] [--skeptic-dir D] [--check] | --start <topic>",
-    );
-    return 2;
-  }
-  const result = finishPlan({
-    topic,
-    branch: values.branch ?? null,
-    config: loadConfig().config,
-    repo: values.repo ?? process.cwd(),
-    ...(values.trunk ? { trunk: values.trunk } : {}),
-    skepticDir,
-    check: values.check ?? false,
-  });
-  if (!result.ok) {
-    console.error(result.reason);
-    if (result.code) console.error(`${REFUSAL_CODE_PREFIX}${result.code}`);
-    return result.cause === "card" ? CARD_EXIT : 1;
-  }
-  if (result.verdict)
-    console.log(`${topic}'s plan: skeptic ${result.verdict.id} said ${result.verdict.verdict}`);
-  if (result.card) console.log(`${topic}'s card: ${result.card.id}`);
-  if (result.cleared) console.log(`${topic}: no longer a draft in the PRD registry`);
-  if (result.idle) console.log(IDLE_LINE);
-  return 0;
+  const out = [
+    r.verdict && `${topic}'s plan: skeptic ${r.verdict.id} said ${r.verdict.verdict}`,
+    r.card && `${topic}'s card: ${r.card.id}`,
+    r.cleared && `${topic}: no longer a draft in the PRD registry`,
+    r.idle && IDLE_LINE,
+  ];
+  return { out: out.filter((l) => typeof l === "string"), err: [], code: 0 };
 }
 
 if (isMain(import.meta.url)) {
-  try {
-    process.exitCode = main(process.argv.slice(2));
-  } catch (e) {
-    console.error(e instanceof SkepticError ? e.message : `plan-finish: ${(e as Error).message}`);
-    process.exitCode = 2;
-  }
+  const front = join(import.meta.dirname, "../commands/plan-finish-front.ts");
+  const args = [...TS_HOOK_ARGS, front, ...process.argv.slice(2)];
+  const ran = spawnSync(process.execPath, args, { stdio: "inherit" });
+  if (ran.status === null)
+    console.error(`plan-finish: ${front} didn't finish: ${ran.error?.message ?? `ended by ${ran.signal}`}`);
+  process.exitCode = ran.status ?? 2;
 }

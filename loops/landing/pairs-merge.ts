@@ -2,7 +2,7 @@
 // moved some (RISA-4819): each side's change is added up, so the merged number is the merge base's
 // plus both. Where one side took the same import away as the other, or the sum is wrong some other
 // way, `pnpm contexts` says so on the merged tree. sync-changelog.ts writes it in a sync's merge, and
-// codex-review.ts takes a merge that is exactly it for a plain one, so a finished review carries.
+// carry.ts takes a merge that is exactly it for a plain one, so a finished review carries.
 
 /** Risa's allowed context pairs (context-report.ts's PAIRS_PATH, not imported: land's tests stub that check). */
 export const PAIRS_FILE = "loops/checks/context-pairs.json";

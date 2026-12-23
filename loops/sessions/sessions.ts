@@ -50,7 +50,8 @@
 //                                             record and release in one step)
 //   node sessions.ts get <name> [<key>]      the record as JSON, or with KEY that
 //                                             field's value (an empty line when
-//                                             unset; a hotfix's `by`) (exit 1: none)
+//                                             unset; a hotfix's `by`) (exit 1: none;
+//                                             3: one that can't be read)
 //   node sessions.ts drop <name>            removes the record (rm.sh, with its worktree)
 //   node sessions.ts list [--json]           every record, live or ended
 //   node sessions.ts live <name>             its pid when live (exit 1 if not)
@@ -101,6 +102,8 @@
 // to a `.loops/.sessions` outside the OS temp dir is refused (B-871): a test
 // that forgets to name its own records' folder, and inherits the session's (the
 // real one, which session.sh exports), fails instead of overwriting live records.
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { oursAbove } from "../providers/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { cwdOf, processOf, processTable } from "../shared/processes.ts";
@@ -161,7 +164,8 @@ if (isMain(import.meta.url)) {
       }
       case "get": {
         const r = args[0] ? readRecord(dir, args[0]) : null;
-        if (!r) fail("");
+        // A record that is there but can't be read says so by its exit code: commands/rm.sh still marks it.
+        if (!r) fail("", args[0] && existsSync(join(dir, `${args[0]}.json`)) ? 3 : 1);
         if (args[1]) console.log(String((r as Record<string, unknown>)[args[1]] ?? ""));
         else console.log(JSON.stringify(r));
         break;

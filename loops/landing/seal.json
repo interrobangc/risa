@@ -80,7 +80,10 @@
     "ciListPaths",
     "ciPorts",
     "codeGo",
+    "codexOut",
     "doneFlags",
+    "finishPlan",
+    "finishSays",
     "foreignLanding",
     "holdsCode",
     "hotfixOf",
@@ -137,7 +140,6 @@
   },
   "leaving": {
     "loops/checks/format-check.ts": "Risa's own ship (release/ship.ts), the user's to place",
-    "loops/commands/card-facts.ts": "Part 4",
     "loops/commands/close-verdict.ts": "dispatch's round (land-idle.ts)",
     "loops/commands/report-facts.ts": "Part 6 for the retries",
     "loops/cost/metrics.ts": "dispatch's round (land-idle.ts)",
@@ -150,6 +152,7 @@
   },
   "entering": {
     "loops/landing/finish.ts": "dispatch's round",
+    "loops/landing/hub-journal.ts": "for good: the hub's list of operations, which every hub call loads",
     "loops/landing/land-denials.ts": "for good: loops/cost/metrics.ts, which vitest.config.mjs reaches",
     "loops/landing/land-idle.ts": "dispatch's round",
     "loops/landing/land-migrations.ts": "for good: loops/commands/arms-checkout.ts, which every command loads",

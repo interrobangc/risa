@@ -224,6 +224,8 @@ describe("releaseClaim on a hub", () => {
   /** @type {NodeJS.ProcessEnv} */
   let env;
   beforeAll(async () => {
+    // Its folder is there for the hub that opens when the test Postgres doesn't answer.
+    mkdirSync(base, { recursive: true });
     ({ url, drop: dropHub } = await freshHub(join(base, "hub")));
     const remote = join(base, "store.git");
     runGroup("git", ["init", "-q", "--bare", "-b", "main", remote]);

@@ -81,7 +81,7 @@ describe("scheduling's page", () => {
 
   it("keeps the claims' rules free of every other module, and the hub's child as light as it was", () => {
     expect(Array.from(loadedModules(join(HERE, "claim-rules.ts")))).toEqual([join(HERE, "claim-rules.ts")]);
-    expect(loadedModules(resolve(HERE, "../store/hub-ops.ts")).size).toBeLessThanOrEqual(111);
+    expect(loadedModules(resolve(HERE, "../store/hub-ops.ts")).size).toBeLessThanOrEqual(112);
   });
 
   it("answers each name it loads on a call", () => {
