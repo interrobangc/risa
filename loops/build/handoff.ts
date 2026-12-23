@@ -81,7 +81,7 @@ export function sliceOfName(name: string, topic?: string | null) {
   const slice = readName(name);
   if (slice?.kind !== "slice") return null;
   return {
-    topic: (topic || slice.topic) as string,
+    topic: (typeof topic === "string" && topic ? topic : slice.topic) as string,
     n: slice.n as number,
   };
 }
