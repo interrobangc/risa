@@ -3,7 +3,7 @@
 // RISA-2403). The scripts that wait on it are commands/start-gate.test.mjs's.
 import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { worktreeHeads } from "../sessions/slice-merged.ts";
+import { worktreeHeads } from "../build/door.ts";
 import { describe, expect, it } from "vitest";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import {

@@ -28,7 +28,7 @@ import {
 } from "../test-support/config-fixture.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
-import { stackDownAtHandoff } from "../sessions/handoff-stack.ts";
+import { stackDownAtHandoff } from "../build/door.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 

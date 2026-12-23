@@ -8,7 +8,7 @@
 import { describe, expect, it } from "vitest";
 import { CASES, renderSections } from "./prompt-render.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { headlessPrompt } from "../sessions/slice-session.ts";
+import { headlessPrompt } from "../build/door.ts";
 
 /** The orchestrator variants the record renders: each one's arguments. */
 const ORCHESTRATORS = [
@@ -110,14 +110,15 @@ it("every orchestrator marks an item done only at the last slice naming it", () 
 // render (RISA-2494), never a hand-kept list of them: a kind is the first section its render chose
 // (prompt.sh records it), so a kind CASES gains is checked too. A headless slice's brief is the
 // slice prompt as slice-session.ts wraps it, which adds its mail line.
-describe("the briefs that reach another session", () => {
-  const briefs = renders
-    .filter(({ text }) => /^===== .* \(exit 0\)\n/.test(text))
-    .map((render) =>
+describe("the briefs that reach another session", async () => {
+  const rendered = renders.filter(({ text }) => /^===== .* \(exit 0\)\n/.test(text));
+  const briefs = await Promise.all(
+    rendered.map(async (render) =>
       render.sections[0] === "slice"
-        ? { ...render, text: headlessPrompt({ prompt: render.text, n: 1 }) }
+        ? { ...render, text: await headlessPrompt({ prompt: render.text, n: 1 }) }
         : render,
-    );
+    ),
+  );
   const kinds = [...new Set(briefs.map(({ sections }) => sections[0]))];
 
   /**

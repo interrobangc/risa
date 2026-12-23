@@ -26,6 +26,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { recordOf } from "../build/door.ts";
 import { heartbeatDirOf, isHeadless, processCwds, readHeartbeats } from "../sessions/door.ts";
 import { LEASE_KINDS } from "../testing/door.ts";
 import { branchKinds } from "../config/config.ts";
@@ -255,7 +256,7 @@ export function factsOf({
     const held = leases.filter((l) => l.live && l.worktree === w.name);
     const lastProgressAt = latest([w.lastCommitAt, w.lastChangeAt]);
     const isSlice = branchKinds().is(w.branch, "slice");
-    const rec = isSlice ? records.find((r) => r.name === `slice-${w.name}`) : undefined;
+    const rec = isSlice ? records.find((r) => r.name === recordOf(w.name)) : undefined;
     const headless =
       rec && isHeadless(rec.record)
         ? {

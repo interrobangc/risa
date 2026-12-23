@@ -25,7 +25,7 @@ import {
   sonnetTokens,
 } from "./slice-redo.ts";
 import { recordVerdict } from "../asks/door.ts";
-import { handoffPath } from "./slice-handoff.ts";
+import { handoffPath } from "../build/handoff.ts";
 import { weightedTokens } from "../usage/door.ts";
 import { jsonl, reply, user } from "../usage/transcript-fixture.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";

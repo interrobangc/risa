@@ -102,7 +102,7 @@ describe("the baseline comparison", () => {
 });
 
 /** Every source the repo-wide run reads. */
-function repoSources() {
+async function repoSources() {
   const out = [];
   const dir = (rel, ext) =>
     readdirSync(join(ROOT, rel))
@@ -116,7 +116,7 @@ function repoSources() {
   dir("loops/roles/words", ".md");
   // One source per builder: its cases ("skepticBrief code 1", ...) repeat the builder's text by design.
   const builders = new Map();
-  for (const [name, text] of Object.entries(briefRenders())) {
+  for (const [name, text] of Object.entries(await briefRenders())) {
     const builder = name.split(" ")[0];
     builders.set(builder, `${builders.get(builder) ?? ""}\n\n${text}`);
   }
@@ -125,9 +125,9 @@ function repoSources() {
 }
 
 describe("the repo's rules", () => {
-  it("states no rule twice beyond the baseline, and the baseline has no stale entry", () => {
+  it("states no rule twice beyond the baseline, and the baseline has no stale entry", async () => {
     const baseline = JSON.parse(readFileSync(BASELINE, "utf8"));
-    const { added, stale } = compare(findDuplicates(repoSources()), baseline);
+    const { added, stale } = compare(findDuplicates(await repoSources()), baseline);
     expect(
       added,
       "a new duplicate rule: state it once (or, if it must stay, add it to the baseline)",

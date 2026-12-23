@@ -19,6 +19,7 @@ import { briefAndTail } from "./slice-brief.ts";
 import type { ListedItems } from "./slice-brief.ts";
 import { formatFields, planFile, planText, sliceFields } from "../planning/door.ts";
 import type { SliceFields } from "../planning/door.ts";
+import { attemptTag, recordOf, sliceWorktree } from "./slice-name.ts";
 import { waitForSlot } from "./slot-wait.ts";
 import { checkoutHere, planningConfig, prdAt } from "./topic-prompt.ts";
 
@@ -84,7 +85,7 @@ function placeHere({ project, main }: Gathering, topic: string, n: number): Plac
   return {
     main,
     config: project.config,
-    worktree: join(main, ".loops", `${topic}-${n}`),
+    worktree: sliceWorktree(main, topic, n),
     branch: `${slice}${topic}/${n}`,
     topicBranch: `${prd}${topic}`,
     scope: topic,
@@ -130,7 +131,7 @@ function hasStack(worktree: string, planned: boolean): boolean {
 
 /** The attempt a rerun builds on: its tag, and where it left the topic's branch; null: it left no branch to review. */
 function attemptOf({ main, scope, topicBranch }: Place, n: number): PromptFacts["slice"]["attempt"] {
-  const tag = `sonnet-attempt/${scope}/${n}`;
+  const tag = attemptTag(scope, n);
   if (!git(main, "rev-parse", "--verify", "--quiet", `refs/tags/${tag}`)) return null;
   // The first parent of the oldest first-parent merge that brought the attempt in: its second parent
   // is on the tag's own first-parent line, so it is never an earlier slice's merge, nor a sync.
@@ -162,7 +163,7 @@ export async function slicePrompt([topic, number, ...flags]: string[], env: Env)
   // That session's own start isn't asked: it refuses a held slice itself (RISA-4573).
   if (!ownSession && sliceRunsAlone(topic, String(n), env as NodeJS.ProcessEnv))
     throw new PromptRefusal(
-      `slice ${n} runs headless as slice-${slice}: spawn no agent; its hand-off comes through risa watch`,
+      `slice ${n} runs headless as ${recordOf(slice)}: spawn no agent; its hand-off comes through risa watch`,
     );
   const other = flags.find((f) => f !== "--continue");
   if (other !== undefined) throw new PromptRefusal(`slice takes --continue, not ${other}`);

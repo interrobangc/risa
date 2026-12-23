@@ -18,9 +18,9 @@ const TOPIC_KINDS = ["orchestrator", "plan", "slice"] as const;
 
 /** KIND's prompt, from the area that starts it, loaded alone: a fault in one keeps no other kind's session from opening. */
 async function promptOf(kind: string | undefined, args: string[], env: NodeJS.ProcessEnv): Promise<Prompt> {
-  if (kind === "slice") return (await import("../build/slice-prompt.ts")).slicePrompt(args, env);
+  if (kind === "slice") return (await import("../build/door.ts")).slicePrompt(args, env);
   if (kind === "orchestrator" || kind === "plan")
-    return (await import("../build/topic-prompt.ts")).topicPrompt(kind, args, env);
+    return (await import("../build/door.ts")).topicPrompt(kind, args, env);
   const standing = STANDING_KINDS.find((k) => k === kind);
   if (standing) return standingPrompt(standing, args, env);
   throw new PromptRefusal(
