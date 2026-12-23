@@ -128,7 +128,8 @@ ${body}`;
         // Its warnings name the cause of a no-go; a crash's one line goes in the refusal.
         if (code < 2) process.stderr.write(err);
         const lines = err.split("\n");
-        const crash = code < 2 ? "" : (lines.find((line: string) => line.includes("Error")) ?? lines[0] ?? "");
+        const crash =
+          code < 2 ? "" : (lines.find((line: string) => line.includes("Error")) ?? lines[0] ?? "");
         return { code, out: trimmed(r.stdout), crash };
       },
     });
