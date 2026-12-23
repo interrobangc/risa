@@ -22,6 +22,12 @@ const read = (/** @type {string} */ path) => readFileSync(join(ROOT, path), "utf
 /** What the door never loads, at once or on a call: the tick, its steps, the front, the hub's operations. */
 const NEVER = ["tick.ts", "steps.ts", "main.ts", "../store/hub-ops.ts"].map((f) => resolve(HERE, f));
 
+/** The door's own light modules: what a taker of the door pays for it. One more is said with every taker's new load. */
+const LIGHT = [
+  ...["code-stamp", "dispatch-tick", "door", "lock", "lock-holder", "names", "resume-line", "state-words"],
+  ...["worktrees", "../shared/dispatch-names"],
+].map((f) => resolve(HERE, `${f}.ts`));
+
 /** The seal's word on FROM importing TO, what a later part ends left out. @param {string} from @param {string} fromContext @param {string} to @param {string} toContext */
 const importing = (from, fromContext, to, toContext) =>
   brokenSeals(
@@ -71,6 +77,10 @@ describe("dispatch's page", () => {
       expect(atOnce.has(join(HERE, f)), f).toBe(false);
     }
     expect(NEVER.filter((f) => all.has(f))).toEqual([]);
+    // At once: its light modules and no other of dispatch's, and nothing of fleet's.
+    const own = [...atOnce].filter((f) => f.startsWith(HERE) || f.endsWith("/dispatch-names.ts"));
+    expect(own.sort()).toEqual([...LIGHT].sort());
+    expect([...atOnce].filter((f) => f.includes("/loops/fleet/"))).toEqual([]);
     // What the dispatcher started with is read as base.ts loads: never by a reader of the door.
     expect(atOnce.has(join(HERE, "base.ts"))).toBe(false);
   });
