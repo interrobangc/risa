@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.37.0
+
 ### Changes a project may need to act on
 
 - **Prompt scripts removed:** the topic roles' prompts are now composed in agent roles from facts gathered in build, and the scripts under `loops/prompts/` are gone; a project runs `risa prompt <kind>` or `loops/prompt.sh` instead (RISA-4803)
