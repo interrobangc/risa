@@ -147,9 +147,12 @@ describe("build's page", () => {
     expect(found).toEqual(Object.keys(SPELLED_ELSEWHERE));
   });
 
-  it("spells a hand-off's folder and a slice's record name in one module each", () => {
+  it("spells a hand-off's folder, a slice's record name and a model in one module each", () => {
     const spelling = (/** @type {RegExp} */ named) => own.filter((f) => named.test(codeIn(read(f))));
     expect(spelling(/["'`/]\.handoffs\b/)).toEqual(["loops/build/handoff.ts"]);
     expect(spelling(/["'`]slice-\$\{(?!process)/)).toEqual([]);
+    // A check's log and a verdict's folder are their own areas'; one module names a first attempt's model.
+    expect(spelling(/\.check-times|RISA_CHECK_LOG|["'`/]\.skeptic\b/)).toEqual([]);
+    expect(spelling(/["'`](?:sonnet|opus)["'`]/)).toEqual(["loops/build/redo-log.ts"]);
   });
 });

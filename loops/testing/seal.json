@@ -69,6 +69,7 @@
     "FAILURE_COLUMNS",
     "LEASE_KINDS",
     "TABLE_FILE",
+    "checkLogPath",
     "checkSignals",
     "checkedCommit",
     "ciClient",

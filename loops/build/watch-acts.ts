@@ -3,7 +3,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { toolCmd } from "../config/config.ts";
-import { redoModel, rerunDuePath } from "../sessions/slice-redo.ts";
+import { redoModel, rerunDuePath } from "./redo-log.ts";
 import { stackDownAtHandoff } from "./handoff-stack.ts";
 import { readHandoff } from "./handoff.ts";
 import { iso, MARKS, MIN, parseUntil, settingsFrom } from "./watch-settings.ts";
