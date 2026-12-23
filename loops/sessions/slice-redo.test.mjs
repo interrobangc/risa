@@ -26,7 +26,7 @@ import {
 } from "./slice-redo.ts";
 import { recordVerdict } from "../asks/skeptics.ts";
 import { handoffPath } from "./slice-handoff.ts";
-import { weightedTokens } from "../cost/token-price.ts";
+import { weightedTokens } from "../usage/door.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";

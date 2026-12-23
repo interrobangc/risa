@@ -1,7 +1,7 @@
-// cost/lane-hours.ts: working runs and hours per lane, class and UTC day, on fixture rows.
+// usage/lane-hours.ts: working runs and hours per lane, class and UTC day, on fixture rows.
 // Every topic and session name is made up.
 import { describe, expect, it } from "vitest";
-import { laneHours, workingIntervals } from "./lane-hours.ts";
+import * as lanes from "./lane-hours.ts";
 
 const at = (/** @type {string} */ hm, day = "2026-03-10") => `${day}T${hm}:00.000Z`;
 /** @param {string} topic @param {string[]} times @param {object} [extra] */
@@ -9,6 +9,13 @@ const rows = (topic, times, extra = {}) =>
   times.map((t) => ({ topic, line: "orchestration", at: t, ...extra }));
 const hotfix = (/** @type {string} */ name, /** @type {string[]} */ times, subagent = false) =>
   rows("hotfix", times, { kind: "hotfix", line: name, subagent });
+
+/** The kind a caller hands in, here by the name's start. */
+const isHotfix = (/** @type {string} */ line) => line.startsWith("hotfix-");
+/** @param {any[]} list @param {object} [opts] */
+const laneHours = (list, opts) => lanes.laneHours(list, { isHotfix, ...opts });
+/** @param {any[]} list @param {object} [opts] */
+const workingIntervals = (list, opts) => lanes.workingIntervals(list, { isHotfix, ...opts });
 
 describe("workingIntervals", () => {
   it("joins messages up to the gap apart and splits past it", () => {
@@ -47,6 +54,16 @@ describe("laneHours", () => {
     const h = laneHours(rows("garden", [at("10:00")]));
     expect(h.total).toBe(0);
     expect(h.byLane).toEqual({ garden: 0 });
+  });
+
+  it("takes the caller's word for which line is a hotfix's", () => {
+    const list = [
+      ...hotfix("mend-a", [at("10:00"), at("10:03")]),
+      ...hotfix("hotfix-b", [at("10:00"), at("10:01")]),
+    ];
+    const h = lanes.laneHours(list, { isHotfix: (line) => line === "mend-a" });
+    expect(Object.keys(h.byLane)).toEqual(["mend-a"]);
+    expect(h.byClass.hotfix).toBeCloseTo(3 / 60);
   });
 
   it("counts two hotfix sessions interleaved as two lanes, each with its subagents' rows", () => {

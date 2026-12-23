@@ -1,0 +1,7 @@
+{
+  "door": "loops/usage/door.ts",
+  "entries": ["loops/usage/token-price.ts"],
+  "imports": ["config", "providers"],
+  "exports": ["BASE_MODEL", "PRICES", "laneHours", "priceOf", "unpricedModels", "weightedTokens"],
+  "temporary": {}
+}

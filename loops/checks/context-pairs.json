@@ -56,10 +56,11 @@
     "cost -> checks": 4,
     "cost -> config": 8,
     "cost -> landing": 5,
-    "cost -> providers": 7,
-    "cost -> roles": 3,
+    "cost -> providers": 6,
+    "cost -> roles": 2,
     "cost -> sessions": 2,
     "cost -> store": 4,
+    "cost -> usage": 2,
     "dispatch -> asks": 35,
     "dispatch -> backlog": 4,
     "dispatch -> build": 1,
@@ -128,7 +129,7 @@
     "sessions -> checks": 3,
     "sessions -> commands": 17,
     "sessions -> config": 66,
-    "sessions -> cost": 4,
+    "sessions -> cost": 3,
     "sessions -> dispatch": 16,
     "sessions -> fleet": 4,
     "sessions -> jobs": 7,
@@ -139,6 +140,7 @@
     "sessions -> roles": 23,
     "sessions -> scheduling": 1,
     "sessions -> store": 10,
+    "sessions -> usage": 1,
     "store -> asks": 2,
     "store -> config": 18,
     "store -> cost": 1,
@@ -158,6 +160,7 @@
     "test-support -> providers": 4,
     "test-support -> roles": 1,
     "test-support -> sessions": 7,
-    "test-support -> store": 4
+    "test-support -> store": 4,
+    "usage -> providers": 1
   }
 }

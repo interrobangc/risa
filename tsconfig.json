@@ -54,7 +54,8 @@
     "sessions",
     "shared",
     "store",
-    "test-support"
+    "test-support",
+    "usage"
   ],
   "checkJsSkip": [
     "ci/blame.mjs",

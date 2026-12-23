@@ -22,12 +22,12 @@
 //   node loops/cost/cost.ts report --items [--since <date>] [--until <date>] [--json]
 //     weighted tokens per landed item, a line per day and kind (fix, design, feature,
 //     hotfix, side, standing-session), the velocity review (items per working lane-hour,
-//     cost/lane-hours.ts) and a total (cost/cost-items.ts): the same rows, the trunk's landings
+//     usage/lane-hours.ts) and a total (cost/cost-items.ts): the same rows, the trunk's landings
 //     and the registry's kinds; then a line per topic, its weighted spend beside its test
 //     churn (cost/cost-churn.ts, from this machine's run log and check log: RISA_RUN_LOG,
 //     RISA_CHECK_LOG, else <main>/.loops/), and --json's byTopic, keyed by topic
 //     Every report form, after printing, writes `cost: unpriced model ids: …` to stderr and
-//     exits 1 when its rows have a model id loops/cost/token-price.ts doesn't price (RISA-1899)
+//     exits 1 when its rows have a model id loops/usage/token-price.ts doesn't price (RISA-1899)
 //   node loops/cost/cost.ts ledger <topic>              put the topic's transcript rows on the hub
 //   node loops/cost/cost.ts ledger --standing           the standing sweep (cost/cost-standing.ts): the
 //                                                   tagged backlog, inbox, coordinator, tender,
@@ -93,13 +93,12 @@ import {
 } from "./cost-items.ts";
 import { churnByTopic } from "./cost-churn.ts";
 import { runLogPath } from "../landing/run-log.ts";
-import { laneHours } from "./lane-hours.ts";
 import { backfillNamed, sweepStanding } from "./cost-standing.ts";
 import { costProjects, costRows, costTopics, putCostRows } from "./hub-cost.ts";
 import { hubEnv } from "../store/live-backend.ts";
 import { HUB_VAR, MachineConfigError, loadMachineConfig } from "../config/machine.ts";
-import { roleOfPrompt } from "../roles/door.ts";
-import { unpricedModels } from "./token-price.ts";
+import { kindOfName, roleOfPrompt } from "../roles/door.ts";
+import { laneHours, unpricedModels } from "../usage/door.ts";
 import { adapterFor, adapters } from "../providers/door.ts";
 import type { LogFile, Reply, UsageLog } from "../providers/door.ts";
 
@@ -998,13 +997,13 @@ function parseArgs(argv: string[]) {
 
 /**
  * The line `risa cost` writes to stderr (then exits 1) after a report over rows with a
- * model id loops/cost/token-price.ts doesn't price (unpricedModels), else "": weighted spend
+ * model id loops/usage/token-price.ts doesn't price (unpricedModels), else "": weighted spend
  * is never silently wrong (RISA-1899). Nothing is looked up at run time.
  */
 export function unpricedLine(rows: { model: string }[]) {
   const ids = unpricedModels(rows as any);
   return ids.length
-    ? `cost: unpriced model ids: ${ids.join(", ")} (add them to loops/cost/token-price.ts)`
+    ? `cost: unpriced model ids: ${ids.join(", ")} (add them to loops/usage/token-price.ts)`
     : "";
 }
 
@@ -1104,7 +1103,7 @@ function reportBody(
       landed: landedByDay(mainDir, branchKinds().trunk, { ...range, ids }),
       itemTopic: itemTopics(items, ids),
       kinds,
-      hours: laneHours(wide, { kinds, ...range }),
+      hours: laneHours(wide, { isHotfix: (line) => kindOfName(line) === "hotfix", kinds, ...range }),
     });
     const churn = churnByTopic({
       runLog: readOrEmpty(runLogPath(process.env, mainDir)),
