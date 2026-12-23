@@ -12,6 +12,7 @@ import * as door from "./door.ts";
 
 const HERE = import.meta.dirname;
 const ROOT = resolve(HERE, "../..");
+const DOOR = join(HERE, "door.ts");
 /** @type {{ door: string, entries: string[], imports: string[], exports: string[], temporary: Record<string, string>, leaving: Record<string, string>, entering: Record<string, string> }} */
 const seal = JSON.parse(readFileSync(join(HERE, "seal.json"), "utf8"));
 /** @type {{ gates: string[] }} */
@@ -88,7 +89,7 @@ describe("landing's page", () => {
     writeFileSync(broken, "{");
     const onCall = [...read(seal.door).matchAll(/ require\("(\.[^"]+)"\)/g)].map((m) => join(HERE, m[1]));
     expect(onCall.length).toBeGreaterThan(5);
-    const code = `for (const f of ${JSON.stringify([join(HERE, "door.ts"), ...onCall])}) require(f); console.log("loaded")`;
+    const code = `for (const f of ${JSON.stringify([DOOR, ...onCall])}) require(f); console.log("loaded")`;
     for (const config of [broken, join(cwd, "none.json")]) {
       const env = childEnv({ RISA_CONFIG: config });
       const r = runGroup(process.execPath, ["-e", code], { cwd, encoding: "utf8", env });
@@ -97,8 +98,8 @@ describe("landing's page", () => {
   });
 
   it("never reaches the module that serves the hub, and loads the gates on a call", () => {
-    const all = Array.from(loadedModules(join(HERE, "door.ts"), HERE));
-    const atOnce = Array.from(loadedModules(join(HERE, "door.ts")));
+    const all = Array.from(loadedModules(DOOR, HERE));
+    const atOnce = Array.from(loadedModules(DOOR));
     for (const f of ["cross", "land-target", "land-skeptic", "codex-review", "ci-ports"]) {
       expect(all).toContain(join(HERE, `${f}.ts`));
       expect(atOnce).not.toContain(join(HERE, `${f}.ts`));
@@ -147,5 +148,7 @@ describe("landing's page", () => {
   it("is asked for the run log's path but by the listed", () => {
     const takers = outsideWith(/run-log-path\.ts"/);
     expect(takers).toEqual(Object.keys(PATH_TAKERS));
+    // Each reads a checkout's log: runLogPath would follow the sessions folder to another one.
+    expect(takers.filter((f) => /\brunLogPath\b/.test(codeIn(read(f))))).toEqual([]);
   });
 });
