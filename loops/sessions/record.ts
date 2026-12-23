@@ -54,8 +54,10 @@ export type SessionRecord = {
   [key: string]: unknown;
 };
 
+/** The records' folder under a checkout's `.loops`. */
+export const SESSIONS_FOLDER = ".sessions";
 /** The records' folder of the checkout whose main worktree is MAIN. */
-export const sessionsDirOf = (main: string): string => join(main, ".loops", ".sessions");
+export const sessionsDirOf = (main: string): string => join(main, ".loops", SESSIONS_FOLDER);
 
 export const defaultDir = (): string => {
   if (process.env.RISA_SESSIONS_DIR) return process.env.RISA_SESSIONS_DIR;
@@ -130,14 +132,18 @@ export const isHeadless = (record: Record<string, any> | null | undefined): bool
 /** When readRecords read each record it gave: the start of that record's pass. */
 export const passOf = new WeakMap<object, number>();
 
-/** Every record in DIR, by name: one pass, whose records share one read of their program's service. */
-export function readRecords(dir: string): { name: string; record: SessionRecord }[] {
+/** Every record in DIR by name, or NAMES' alone: one pass, whose records share one read of their program's service. */
+export function readRecords(dir: string, names?: string[]): { name: string; record: SessionRecord }[] {
   if (!existsSync(dir)) return [];
-  const found: { name: string; record: SessionRecord }[] = readdirSync(dir)
-    .filter((f: string) => f.endsWith(".json"))
-    .sort()
-    .map((f: string) => ({ name: f.slice(0, -5), record: readRecord(dir, f.slice(0, -5)) }))
-    .filter((r: { name: string; record: SessionRecord | null }) => r.record !== null);
+  const asked: string[] =
+    names ??
+    readdirSync(dir)
+      .filter((f: string) => f.endsWith(".json"))
+      .map((f: string) => f.slice(0, -5));
+  const found = asked.toSorted().flatMap((name) => {
+    const record = readRecord(dir, name);
+    return record === null ? [] : [{ name, record }];
+  });
   const at = Date.now();
   for (const { record } of found) if (record && typeof record === "object") passOf.set(record, at);
   return found;

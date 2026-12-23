@@ -9,77 +9,28 @@ import {
   RELAY_MIN,
   TENDER_MIN,
 } from "../attention/door.ts";
-import type { AskFacts, SessionFact, Live, RelayFacts, Windows } from "../attention/door.ts";
+import type { AskFacts, Live, RelayFacts, Windows } from "../attention/door.ts";
 import { loadConfig } from "../config/config.ts";
 import {
+  CAPTAIN_SESSION,
+  HOLDERS,
   defaultDir,
   factsPaths,
-  goBetweenLive,
-  HOLDERS,
+  fromOrchestrator,
   isHeadless,
-  lastPrompt,
   machineFlavor,
-  passProbe,
-  readHeartbeats,
   readRecord,
-  readRecords,
-  recordLive,
+  sessionFacts,
   sessionLabel,
   whoIsLive,
 } from "../sessions/door.ts";
+import type { Seat, SessionFacts } from "../sessions/door.ts";
 import { minutesIn } from "../shared/minutes.ts";
-import { processTable } from "../shared/processes.ts";
 import { kindOfName } from "../roles/door.ts";
 
-/** A session as its record tells it, with its process. */
-export type LiveSession = SessionFact & { pid?: number };
-
-/**
- * The session records of DIR's sessions folder (factsPaths), each with its liveness, only
- * those named in NAMES when given; none when the folder can't be read.
- */
-export function gatherSessions(dir: string, names?: string[]): LiveSession[] {
-  const now = Date.now();
-  try {
-    const records: { name: string; record: any }[] = readRecords(factsPaths(dir).sessionsDir).filter(
-      ({ name }: { name: string }) => !names || names.includes(name),
-    );
-    // One ps for every record's pid (RISA-2985).
-    const probe = passProbe(records, now);
-    return records.map(({ name, record }) => ({
-      name,
-      kind: record.kind,
-      topic: record.topic,
-      live: recordLive(record, { now, probe }),
-      headless: isHeadless(record),
-      pid: record.pid,
-    }));
-  } catch {
-    // fallback: an unreadable sessions folder: no sessions
-    return [];
-  }
-}
-
-/** Whether a process under PID (never PID itself) runs `ask --wait ID`. */
-export function waitsUnder(
-  pid: number,
-  table: Map<number, { ppid: number; args: string }>,
-  id: string,
-): boolean {
-  const wanted = new RegExp(`(^|\\s)ask\\s+(.*\\s)?--wait\\s+${id}(\\s|$)`);
-  const children = new Map<number, number[]>();
-  for (const [p, row] of table) children.set(row.ppid, [...(children.get(row.ppid) ?? []), p]);
-  const seen = new Set([pid]);
-  const todo = [...(children.get(pid) ?? [])];
-  while (todo.length) {
-    const p = todo.pop() as number;
-    if (seen.has(p)) continue;
-    seen.add(p);
-    if (wanted.test(table.get(p)?.args ?? "")) return true;
-    todo.push(...(children.get(p) ?? []));
-  }
-  return false;
-}
+/** The sessions beside the asks folder DIR (factsPaths), only NAMES when given; none when they can't be read. */
+export const sessionsBeside = (dir: string, names?: string[]): SessionFacts =>
+  sessionFacts(factsPaths(dir).sessionsDir, { names, orNone: true });
 
 /**
  * The facts rankAsks reads, gathered from the asks folder (factsPaths): the session
@@ -90,28 +41,15 @@ export function waitsUnder(
  */
 export async function gatherFacts(
   dir: string,
-): Promise<Omit<AskFacts, "sessions"> & { sessions: LiveSession[] }> {
-  const { main } = factsPaths(dir);
-  const sessions = gatherSessions(dir);
-  let table: ReturnType<typeof processTable> = new Map();
-  if (sessions.some((s) => s.live))
-    try {
-      table = processTable();
-    } catch {
-      // fallback: no ps: no waits seen
-    }
+  facts: SessionFacts = sessionsBeside(dir),
+): Promise<Omit<AskFacts, "sessions"> & { sessions: Seat[] }> {
   let rows: { topic: string; after?: string[] }[] = [];
   try {
-    rows = await openRows(main);
+    rows = await openRows(factsPaths(dir).main);
   } catch {
     // fallback: no backlog file there (or no backlog/ beside loops/): no rows
   }
-  const pids = new Map(sessions.map((s) => [s.name, s.pid]));
-  const waitedOn = (session: string, id: string) => {
-    const pid = pids.get(session);
-    return !!pid && waitsUnder(pid, table, id);
-  };
-  return { sessions, rows, waitedOn };
+  return { sessions: facts.seats, rows, waitedOn: facts.waitsOn };
 }
 
 /**
@@ -123,9 +61,6 @@ export async function openRows(main: string): Promise<{ topic: string; after?: s
   const { openTopics } = await import("../../backlog/door.ts");
   return openTopics(loadConfig().config, main);
 }
-
-/** Whether the session named is an orchestrator, by its name: the only one whose report is a landing's. */
-export const fromOrchestrator = (session: string | null): boolean => kindOfName(session ?? "") === "prd";
 
 /**
  * What `asks --tidy` retires reports on, from MAIN: doneTopics (attention's doneTopicsOf: the
@@ -212,19 +147,19 @@ export const windowsOf = (): Required<Windows> => ({
   coordinatorMin: minutesOf("RISA_COORDINATOR_MIN", COORDINATOR_MIN),
 });
 
-const isGoBetween = (s: LiveSession) => goBetweenLive({ sessions: [s] });
-
-/** Who is there to take an ask before the user, from the records of the three alone. */
-export const whoIsLiveIn = (dir: string): Live => whoIsLive(gatherSessions(dir, HOLDERS));
+/** Who is there to take an ask before the user, from the records of the three alone, or of NAMES among them. */
+export const whoIsLiveIn = (dir: string, names: string[] = HOLDERS): Live =>
+  whoIsLive(sessionsBeside(dir, names).seats);
 
 /** What the relay reads: gatherFacts, who takes an ask, and when the user last typed to a live go-between. */
 export async function relayFacts(dir: string): Promise<RelayFacts> {
-  const facts = await gatherFacts(dir);
-  const gb = facts.sessions.find(isGoBetween);
-  const promptAt = gb
-    ? lastPrompt(factsPaths(dir).heartbeatDir, [{ name: gb.name, pid: Number(gb.pid) }])
-    : null;
-  return { ...facts, live: whoIsLive(facts.sessions), promptAt };
+  const facts = sessionsBeside(dir);
+  const live = whoIsLive(facts.seats);
+  return {
+    ...(await gatherFacts(dir, facts)),
+    live,
+    promptAt: live.goBetween ? facts.promptOf(CAPTAIN_SESSION) : null,
+  };
 }
 
 /**
@@ -235,20 +170,11 @@ export async function relayFacts(dir: string): Promise<RelayFacts> {
  */
 export function goBetweenAttending(
   dir: string,
-  sessions: LiveSession[] = gatherSessions(dir, ["backlog"]),
+  facts: SessionFacts = sessionsBeside(dir, [CAPTAIN_SESSION]),
 ): boolean {
-  const gb = sessions.find(isGoBetween);
-  if (!gb) return false;
-  const beats = readHeartbeats(
-    factsPaths(dir).heartbeatDir,
-    (name: string, p: number) => name === "backlog" && Number(p) === Number(gb.pid),
-  ).filter((r: any) => !r.agent);
-  if (!beats.length) return true;
-  return beats.some((r: any) =>
-    Object.values(r.background ?? {}).some(
-      (b: any) => typeof b?.command === "string" && /\basks --watch\b|\bwait any\b/.test(b.command),
-    ),
-  );
+  if (!whoIsLive(facts.seats.filter((s) => s.name === CAPTAIN_SESSION)).goBetween) return false;
+  const kept = facts.backgroundOf(CAPTAIN_SESSION);
+  return !kept || kept.some((command) => /\basks --watch\b|\bwait any\b/.test(command));
 }
 
 /** NAME's record in the sessions folder DIR gives; null for no session's name or no such folder. */

@@ -1,4 +1,4 @@
-// The session list's facts (loops/fleet/presence-facts.ts) and fleet_read.session_list on one
+// The session list's facts (loops/sessions/presence-facts.ts) and fleet_read.session_list on one
 // freshHub. Machines, projects, sessions and accounts are fictional.
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";

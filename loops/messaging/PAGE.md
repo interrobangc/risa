@@ -43,7 +43,6 @@ An address is resolved from facts handed in (`SendFacts`, `ConsoleFacts`, `Calle
 Each stays where it is, imports only the door, and waits:
 
 - Which mail a session is shown and the inbox socket (`loops/sessions/context.ts`), the tender's mail (`tend.ts`, `tend-mail.ts`, `watch.ts`) and a Codex session's companion, which asks for the marks on a message: sessions' and dispatch's.
-- Whether a session is live and where it can be posted to: sessions' round gives them; until then the fronts gather them.
 - `coordinator_notes`: the round that builds dispatch.
 - The file mailbox is carried as it is (RISA-3494), and so are `messages --wait` and `--stop` (RISA-4279).
 

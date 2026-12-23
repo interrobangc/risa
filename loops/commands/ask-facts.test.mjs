@@ -7,14 +7,13 @@ import { factsPaths } from "../sessions/facts-paths.ts";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import {
   gatherFacts,
-  gatherSessions,
   tidyFacts,
-  waitsUnder,
   askerHeadless,
   askerLabel,
   goBetweenAttending,
   pushLabel,
   relayFacts,
+  sessionsBeside,
   whoIsLiveIn,
   windowsOf,
 } from "./ask-facts.ts";
@@ -36,7 +35,7 @@ beforeEach(() => {
 
 describe("the session facts", () => {
   it("tell a live, an ended and a headless session, or only the named ones", () => {
-    const byName = Object.fromEntries(gatherSessions(asks).map((s) => [s.name, s]));
+    const byName = Object.fromEntries(sessionsBeside(asks).seats.map((s) => [s.name, s]));
     expect(byName["prd-oven"]).toEqual({
       name: "prd-oven",
       kind: "prd",
@@ -47,7 +46,7 @@ describe("the session facts", () => {
     });
     expect(byName["plan-gone"]).toMatchObject({ live: false, headless: false });
     expect(byName["dispatch-flour"]).toMatchObject({ live: false, headless: true });
-    expect(gatherSessions(asks, ["plan-gone"]).map((s) => s.name)).toEqual(["plan-gone"]);
+    expect(sessionsBeside(asks, ["plan-gone"]).seats.map((s) => s.name)).toEqual(["plan-gone"]);
   });
 
   it("are none without a sessions folder, and no rows without a backlog", async () => {
@@ -71,22 +70,6 @@ describe("the session facts", () => {
     expect(waitedOn?.("prd-oven", "a1")).toBe(true);
     expect(waitedOn?.("prd-oven", "a2")).toBe(false);
     expect(waitedOn?.("plan-gone", "a1")).toBe(false);
-  });
-});
-
-describe("waitsUnder", () => {
-  const table = new Map([
-    [100, { ppid: 1, args: "claude" }],
-    [200, { ppid: 100, args: "/bin/zsh -c risa ask --wait a1" }],
-    [201, { ppid: 200, args: "node /x/loops/commands/ask-front.ts ask --wait a1" }],
-    [300, { ppid: 1, args: "node /x/loops/asks/ask.ts ask --wait a2" }],
-  ]);
-
-  it("finds a wait below the process at any depth, never the process's own or another's", () => {
-    expect(waitsUnder(100, table, "a1")).toBe(true);
-    expect(waitsUnder(200, table, "a1")).toBe(true);
-    expect(waitsUnder(201, table, "a1")).toBe(false);
-    expect(waitsUnder(100, table, "a2")).toBe(false);
   });
 });
 

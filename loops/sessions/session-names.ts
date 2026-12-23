@@ -33,6 +33,7 @@ import {
   DEFAULT_FLAVOR,
   describe,
   isRole,
+  kindOfName,
   label,
   personaOfLabel,
   roleOfSession,
@@ -202,6 +203,9 @@ export function startNamed({
   }
   return startName({ name, kind, remote, project, by, role: role || null }, machineFlavor());
 }
+
+/** Whether the session named is an orchestrator, by its name: the only one whose report is a landing's. */
+export const fromOrchestrator = (session: string | null): boolean => kindOfName(session ?? "") === "prd";
 
 const isMain = () => {
   try {

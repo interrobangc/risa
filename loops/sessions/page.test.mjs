@@ -83,7 +83,7 @@ describe("sessions' page", () => {
   it("never reaches the module that serves the hub, and loads what reaches the hub only on a call", () => {
     const all = Array.from(loadedModules(join(HERE, "door.ts"), HERE));
     const atOnce = Array.from(loadedModules(join(HERE, "door.ts")));
-    // Part 5 ends rotate.ts's reach of the dispatcher; then `all` is meant here.
+    // Part 5 takes close-choice.ts, which reaches the dispatcher's pick, out of here; then `all` is meant.
     expect(atOnce).not.toContain(resolve(HERE, "../store/hub-ops.ts"));
     for (const f of ["session-requests", "close-choice", "agent-job", "prompt-facts", "release-cycle"]) {
       expect(all).toContain(join(HERE, `${f}.ts`));
@@ -113,6 +113,15 @@ describe("sessions' page", () => {
     const past = "loops/sessions/record.ts";
     expect(importing("loops/dispatch/x.ts", "dispatch", past, "sessions")).toHaveLength(1);
     expect(importing("loops/dispatch/x.ts", "dispatch", seal.door, "sessions")).toEqual([]);
+  });
+
+  it("alone reads the process table for a session, its waits and its environment", () => {
+    const code = (/** @type {string} */ f) => codeIn(readFileSync(join(ROOT, f), "utf8"));
+    const names = /\bfunction (?:processCwds|waitsUnder|scanSessions|envOf)\b/;
+    // tidy's processCwds parses an lsof already run, for a worktree's processes, no session's.
+    expect(outside.filter((f) => names.test(code(f)))).toEqual(["loops/commands/tidy-cli.ts"]);
+    for (const f of ["ask-facts", "message-facts", "pickup-facts", "workers"])
+      expect(code(`loops/commands/${f}.ts`), f).not.toMatch(/\bprocessTable\b|\bpassProbe\b|\brecordLive\b/);
   });
 
   it("alone builds a path to a record or a heartbeat, but the listed files", () => {

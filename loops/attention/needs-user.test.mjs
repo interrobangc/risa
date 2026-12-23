@@ -14,7 +14,7 @@ import {
   relayPlan,
   tidyAsks,
 } from "./door.ts";
-import { fromOrchestrator } from "../commands/ask-facts.ts";
+import { fromOrchestrator } from "../sessions/session-names.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { isLateCard } from "../planning/door.ts";
 import { whoIsLive } from "../sessions/coordinator-live.ts";

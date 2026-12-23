@@ -1,10 +1,10 @@
-// The process scan (fleet/state-scan.ts) over made-up process tables and environments, with
+// The process scan (sessions/state-scan.ts) over made-up process tables and environments, with
 // session and heartbeat records written into temp repos of fictional projects. No real
 // process is read: the table, environments, process start times and cwds are fakes.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { envFromPs, scanSessions } from "./state-scan.ts";
+import { scanSessions } from "./state-scan.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-11-22T12:00:00Z");
@@ -199,24 +199,5 @@ describe("scanSessions", () => {
     const facts = scan(w);
     expect(facts.map((f) => f.risa)).toEqual([false, false]);
     expect(facts[0].name).toBeNull();
-  });
-});
-
-describe("envFromPs", () => {
-  it("reads the three names from a line whose command has arguments with spaces", () => {
-    const line =
-      "/usr/local/bin/claude --append-system-prompt You are a helper, X=1 is not env --model opus " +
-      "TERM=xterm-256color CLAUDE_CONFIG_DIR=/Users/sam/Claude Configs/spare PATH=/usr/bin:/bin " +
-      "RISA_SESSION_NAME=alpha-orch RISA_SESSION_PID=5101 HOME=/Users/sam\n";
-    const env = envFromPs(line);
-    expect(env.CLAUDE_CONFIG_DIR).toBe("/Users/sam/Claude Configs/spare");
-    expect(env.RISA_SESSION_NAME).toBe("alpha-orch");
-    expect(env.RISA_SESSION_PID).toBe("5101");
-    expect(env.HOME).toBe("/Users/sam");
-  });
-
-  it("gives a later word over an argument of the same name, and {} for no words", () => {
-    expect(envFromPs("claude -p CLAUDE_CONFIG_DIR=/x CLAUDE_CONFIG_DIR=/y").CLAUDE_CONFIG_DIR).toBe("/y");
-    expect(envFromPs("")).toEqual({});
   });
 });

@@ -2,7 +2,7 @@
 // old-against-new table of RISA-4986's Part 3 a test or more, each with the outcome the code before it gave.
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { toolCmd } from "../config/config.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
@@ -15,6 +15,7 @@ import {
   answerAsk,
   createAsk,
   fallbackPushes,
+  filedReach,
   formatRelay,
   getAsk,
   handToCoordinator,
@@ -68,6 +69,37 @@ const handedBack = (/** @type {any[]} */ asks, /** @type {any} */ f, /** @type {
 
 /** Each way an ask is no longer the user's to be told of. */
 const SETTLED = [{ answeredAt: iso(T), answer: "rye" }, { doneAt: iso(T) }];
+
+describe("as it is filed", () => {
+  const there = ({ headless = false, tender = false, attending = false } = {}) => ({
+    headless: vi.fn(() => headless),
+    tender: vi.fn(() => tender),
+    attending: vi.fn(() => attending),
+  });
+  const question = { open: true, session: "prd-oven" };
+
+  it("goes to a go-between that attends, a headless asker's too; else a headless asker's to the dispatcher", () => {
+    expect(filedReach(question, there({ attending: true }))).toEqual({ push: "go-between" });
+    expect(filedReach(question, there({ attending: true, headless: true }))).toEqual({ push: "go-between" });
+    expect(filedReach(question, there({ headless: true }))).toEqual({ push: "dispatcher" });
+    expect(filedReach(question, there())).toEqual({ push: null });
+  });
+
+  it("a stall question is held for a live tender, a go-between there or not; no other asker's is", () => {
+    const stall = { open: true, session: TENDER_ASKER };
+    expect(filedReach(stall, there({ tender: true }))).toEqual({ push: "go-between", for: "tender" });
+    expect(filedReach(stall, there())).toEqual({ push: null });
+    const facts = there({ tender: true });
+    expect(filedReach(question, facts)).toEqual({ push: null });
+    expect(facts.tender).not.toHaveBeenCalled();
+  });
+
+  it("a report, and one the skeptic decided, reads nobody and is nobody's to push", () => {
+    const facts = there({ headless: true, tender: true, attending: true });
+    expect(filedReach({ open: false, session: TENDER_ASKER }, facts)).toEqual({ push: null });
+    for (const read of Object.values(facts)) expect(read).not.toHaveBeenCalled();
+  });
+});
 
 describe("pushed by the dispatcher", () => {
   it("lists the open unpushed ones marked for it, oldest first, by id at one time", () => {

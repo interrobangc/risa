@@ -6,7 +6,7 @@ import { expect, it, vi } from "vitest";
 import { sessionSize } from "../sessions/context.ts";
 import { isHosted, liveState } from "../sessions/liveness.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
-import { presenceFacts } from "./presence-facts.ts";
+import { presenceFacts } from "../sessions/presence-facts.ts";
 import { tailFacts } from "./tender-tails.ts";
 import { publishTurns } from "../messaging/door.ts";
 

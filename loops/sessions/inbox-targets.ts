@@ -21,8 +21,9 @@ import type { PostResult, Reading, SweepTarget } from "../messaging/door.ts";
 import { coordinatorLiveIn } from "./coordinator-live.ts";
 import { inboxText, postToInbox } from "./inbox-post.ts";
 import type { MailBox } from "./inbox-post.ts";
-import { liveState, passProbe } from "./liveness.ts";
-import { readRecord, readRecords, writeRecord } from "./record.ts";
+import type { liveState } from "./liveness.ts";
+import { readRecord, sessionsDirOf, writeRecord } from "./record.ts";
+import { sessionFacts } from "./session-facts.ts";
 
 type Env = Record<string, string | undefined>;
 type Out = (line: string) => void;
@@ -55,10 +56,10 @@ export function inboxTargets({
   post?: Post;
   daemon?: Daemon;
 }): SweepTarget[] {
-  const sessions = join(main, ".loops", ".sessions");
-  const records: { name: string; record: any }[] = readRecords(sessions);
-  const probe = passProbe(records, now);
-  return records
+  const sessions = sessionsDirOf(main);
+  const facts = sessionFacts(sessions, { now, daemon });
+  return facts.seats
+    .map(({ name }) => ({ name, record: facts.recordOf(name) as any }))
     .filter(({ record }) => record?.inboxSocket && !record.ended && record.started)
     .map(({ name, record }) => {
       const target: Target = { socket: record.inboxSocket };
@@ -68,7 +69,7 @@ export function inboxTargets({
         started: record.started,
         // A failed read (unknown) is taken as live, never as dead (liveness.ts recordLive).
         live: () => {
-          const live = liveState(record, { now, probe, daemon });
+          const live = facts.liveOf(name);
           target.pid = live.state === "live" ? live.pid : undefined;
           return live.state !== "dead";
         },
@@ -143,11 +144,10 @@ function readingOf(main: string, name: string, record: any, env: Env, now: numbe
   const penv = env as NodeJS.ProcessEnv;
   if (name === "backlog" || name === "coordinator") {
     if (record.kind !== name) return [];
-    const sessions = join(main, ".loops", ".sessions");
     const project = { dir: ownMailbox(main, penv), box: "project" as const };
     if (name === "coordinator") return [{ ...project, held: true }];
     const own = { dir: backlogMailbox(main), box: "backlog" as const, done: true };
-    return coordinatorLiveIn(sessions, now) ? [own] : [own, project];
+    return coordinatorLiveIn(sessionsDirOf(main), now) ? [own] : [own, project];
   }
   return [{ dir: sessionMailbox(main, name, penv), box: "session" }];
 }
