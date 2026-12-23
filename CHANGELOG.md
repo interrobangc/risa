@@ -4,6 +4,19 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.44.1
+
+### Changes a project may need to act on
+
+- **Record listing order:** records list in their files' order again. A project does nothing. (RISA-5020)
+
+### Other changes
+
+- **Opener and asks on a broken config:** the opener keeps its name on a broken config, and an ask reads the tender alone. (RISA-5020)
+- **Session internals:** the opener, the session requests and the release cycle are now handed their facts, with a program's words for a start coming from its adapter and the session requests split into a store, a decision and their text. The release cycle takes landing's door and builds no path of its records. (RISA-5020)
+- **Landing internals:** the landed facts are now three modules, and a branch's last attempt is a value on the door. Sessions keeps taking two landed facts from `landed.ts` until its own round. (RISA-5042, RISA-4652, RISA-5052)
+- **Build internals:** build is refactored into the page, the door and the seal, with the hand-off's read half, names and merges behind it. (RISA-5043)
+
 ## v0.44.0
 
 ### Changes a project may need to act on
