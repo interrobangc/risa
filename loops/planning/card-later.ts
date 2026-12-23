@@ -3,7 +3,7 @@
 // attaches the card, so none is left to someone's memory.
 //
 //   - laterOf(text): the field read from a card's text: { row, parts }, ROW the follow-on row
-//     the field names in its parentheses (`Later, if you want it (skeptic-placement-3, held
+//     the field names in its parentheses (`Later, if you want it (lamp-rules-3, held
 //     for your pick): …`, or after the colon, `…it: (row, note): …`, RISA-2619) or null, PARTS
 //     its parts (bullets, else split on a ";" outside parentheses up to the first
 //     sentence end outside parentheses, what follows being a comment, RISA-3788), each
@@ -14,7 +14,7 @@
 //     when it exists (fileLater, RISA-3154).
 //   - followOnRow(topic): the row a field naming none (nor an existing row by a dashless word)
 //     files into: a numbered topic's next
-//     number (`skeptic-placement-2` → `skeptic-placement-3`), else `<topic>-later`.
+//     number (`lamp-rules-2` → `lamp-rules-3`), else `<topic>-later`.
 //   - fileLater({ topic, askId, later, rows, run, queued }): files them through RUN (the backlog
 //     command: args → { status, stdout, stderr }); ROWS, the registry's rows; QUEUED, the argv
 //     of each unfiled entry in the backlog's filing queue (RISA-2347). A missing row is
@@ -29,9 +29,8 @@
 //     by hand, retitled: RISA-2619); an add or move the backlog queued (`queued f<n>: …`, exit 0) is said to be
 //     queued, never filed. Returns { row, lines, failed }: what it did, one line each, and
 //     what it couldn't, which the caller reports loudly (exit 1).
-import "../config/config-or-exit.ts";
-import { checkpointWhy, isFinished } from "../../backlog/door.ts";
-import { NEXT, splitOutside } from "./card-section.ts";
+import { opensField, splitOutside } from "./card-text.ts";
+import { backlogDoor } from "./on-call.ts";
 
 const FIELD =
   /^\s*(?:[-*]\s+)?(?:\*\*|_)?Later, if you want it(?:\*\*|_)?\s*(?:\(([^)]*)\))?\s*:\s*(?:\*\*|_)?\s*(.*)$/i;
@@ -103,7 +102,7 @@ export function laterOf(text: string): Later {
   const words = candidates.filter((w) => !/-/.test(w));
   const body = [prefix ? prefix[2] : m[2]];
   for (const l of lines.slice(at + 1)) {
-    if (!l.trim() || NEXT.test(l)) break;
+    if (!l.trim() || opensField(l)) break;
     body.push(l);
   }
   const bullets = body.slice(1).filter((l) => /^\s*(?:[-*]|\d+\.)\s+/.test(l));
@@ -155,6 +154,7 @@ export function fileLater({
   queued?: string[][];
 }): { row: string | null; lines: string[]; failed: string[] } {
   if (!later.parts.length) return { row: null, lines: [], failed: [] };
+  const { checkpointWhy, isFinished } = backlogDoor();
   // A dashless word names a row only when it is one (RISA-3154): `held for your pick` names none.
   const row = later.row ?? later.words?.find((w) => rows.some((r) => r.topic === w)) ?? followOnRow(topic);
   const lines: string[] = [];

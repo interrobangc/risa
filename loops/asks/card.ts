@@ -1,16 +1,10 @@
 // The card (card-gate): a topic's card is the question filed `risa ask --card` (the ask's
 // `card: true`; `unwaited: true` for one no plan waits on, a `no-card-wait` row), and the
-// PRD carries it as a `## Card` section this module writes. Everything about a card after it
-// is filed lives here, behind a small interface:
+// PRD carries it as a `## Card` section this module writes, in planning's words (its door's
+// cardSection, readCard and withCard). Everything about a card after it is filed lives here:
 //
 //   - asksDir(env, cwd), isGo(ask), findCard(dir, topic, { id }), verifyCard and stampCard:
 //     card-gate.ts's (a plan's finish and `ask --card` reach them there).
-//   - cardSection(ask, { unwaited }): the section's text: a state line (`Ask a12 · answered:
-//     "<answer>"`, or `Ask a12 · not waited (no-card-wait)` with UNWAITED), then the ask's
-//     text word for word as a block quote.
-//   - readCard(prdText): the `## Card` section's { id, state, answer, text }, or null.
-//   - withCard(prdText, section): the PRD with its `## Card` section replaced by SECTION, or
-//     SECTION appended at its end; the rest of the text byte for byte.
 //
 // Command (`risa card`; refusals exit 1 naming what to run next, usage 2):
 //   card <topic>              attach the topic's card to `<plans>/<topic>-prd.md` in the
@@ -24,7 +18,7 @@
 //                             a card the user answered in a tab (RISA-2183): file FILE's text as
 //                             the topic's card answered WORDS (which must be a go), then attach it
 // Save --answered's own card, it writes nothing to any ask. An answered card's "Later, if you want it" parts are filed
-// as items in its held follow-on row once it is attached (card-later.ts, RISA-2333), one
+// as items in its held follow-on row once it is attached (planning's fileLater, RISA-2333), one
 // line each; a part it couldn't file exits 1 naming it (the card stays attached; run it
 // again once fixed: what is filed already is left).
 import { spawnSync } from "node:child_process";
@@ -44,22 +38,20 @@ import {
   verifyCard,
 } from "./card-gate.ts";
 import { checkoutRoot, loadConfig, toolCmd } from "../config/config.ts";
-import {
-  HEADING,
-  NO_CARD_WAIT,
-  cardSection,
-  oneLine,
-  readCard,
-  sectionOf,
-  withCard,
-} from "./card-section.ts";
-import { fileLater, laterOf } from "./card-later.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
-import { planFile } from "../planning/door.ts";
+import "../config/config-or-exit.ts";
+import {
+  NO_CARD_WAIT,
+  cardIn,
+  cardSection,
+  fileLater,
+  laterOf,
+  oneLine,
+  planFile,
+  withCard,
+} from "../planning/door.ts";
 
-// The section's text is card-section.ts's (the skeptic's brief reads it there too).
-export { HEADING, NO_CARD_WAIT, cardSection, readCard, sectionOf, withCard };
 export { asksDir, isGo, stampCard, verifyCard };
 
 /** The topic's card or ask ID (card-gate.ts's findCard, which `ask --card` reads too). */
@@ -106,16 +98,6 @@ export interface Ask {
   /** Stamped by a plan's finish on an unanswered card (card-gate.ts stampCard). */
   planned?: { at: string } | null;
   archived?: boolean;
-}
-
-/** A `## Card` section as read back. */
-export interface Card {
-  id: string;
-  state: "answered" | "not waited";
-  /** The answer the state line names; null for "not waited". */
-  answer: string | null;
-  /** The quoted text. */
-  text: string;
 }
 
 /** A refusal: the command's exit 1 with its reason. */
@@ -279,7 +261,7 @@ export function cardCommand(args: string[], opts: CommandOpts = {}): number {
       );
     const prd = readFileSync(file, "utf8");
     if (show) {
-      const section = sectionOf(prd);
+      const section = cardIn(prd);
       if (!section)
         throw new Refusal(`${shown} carries no card: \`${toolCmd.prd} card ${topic}\` attaches one`);
       out(section.replace(/\n$/, ""));

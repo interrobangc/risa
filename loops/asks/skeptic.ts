@@ -70,7 +70,6 @@ import { isMain } from "../shared/is-main.mjs";
 import { runningTopics } from "./card-gate.ts";
 import { cardGoals, parseGoals } from "./card-goals.ts";
 import { lastAnswer } from "./last-answer.ts";
-import { readCard } from "./card-section.ts";
 import { fixDiff, gitOut, trunkRef } from "./code-diff.ts";
 import {
   DESIGN_RETIRED,
@@ -93,7 +92,7 @@ import { runSkeptic } from "./skeptic-run.ts";
 import type { ItemText } from "./skeptic-briefs.ts";
 import type { Finding } from "./skeptics.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
-import { planFile, planText } from "../planning/door.ts";
+import { planFile, planText, readCard } from "../planning/door.ts";
 
 const fail: (msg: string) => never = ((msg: string) => {
   console.error(`${toolCmd.prd}: ${msg}`);

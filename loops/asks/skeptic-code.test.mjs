@@ -423,6 +423,9 @@ describe("rounds and the brief, in a repo", () => {
     const partsOf = (tip) => partOf(tip, "parts");
     git("checkout", "-q", "-b", "parts", wave2);
     const none = tipWith(["to do", "to do", "to do"]);
+    writeFileSync(join(repo, "plans/t-plan.md"), "");
+    git("commit", "-q", "-am", "the plan emptied");
+    const emptied = git("rev-parse", "HEAD");
     const tip = tipWith(["landed", "done", "to do"]);
     git("checkout", "-q", "prd/t");
     expect(partsOf(none)).toMatchObject({ parts: [1, 2, 3], others: [] });
@@ -432,6 +435,8 @@ describe("rounds and the brief, in a repo", () => {
     expect(partOf(wave1, "goals")).toBeUndefined();
     expect(JSON.parse(run("goals", "--topic", "t", "--tip", tip).out)).toHaveLength(2);
     expect(run("goals", "--topic", "no-such", "--tip", tip).code).toBe(1);
+    // An empty plan is none: no goals would hide it.
+    expect(run("goals", "--topic", "t", "--tip", emptied).code).toBe(1);
     const { out } = brief(tip, 1);
     expect(out).toContain("CARD-PROMISE");
     expect(out).toContain("ACCEPT-TWO");
