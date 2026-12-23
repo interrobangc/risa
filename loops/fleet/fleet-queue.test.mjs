@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
-import { CLAIMS_FILE, renderClaims } from "./fleet-claims.ts";
+import { CLAIMS_FILE, renderClaims } from "../scheduling/claim-rules.ts";
 import { machineFileFor, machineText } from "./fleet-machine.ts";
 import {
   DIGEST_STALE_MS,

@@ -1,5 +1,5 @@
 // The queue (fleet-placement-2): one list of the starts the projects' home dispatchers
-// offered (each digest's `offer`, fleet-digest.ts; homeStep in fleet-claims.ts makes
+// offered (each digest's `offer`, fleet-digest.ts; homeStep in claim-steps.ts makes
 // it), across projects and weighted by their shares, so a free machine takes the most
 // needed start first; and whether this machine could run each one.
 //
@@ -48,8 +48,9 @@ import { join } from "node:path";
 import { span } from "../shared/span.ts";
 import { ConfigError, branchKinds, configIn, loadConfig, storeNameOf } from "../config/config.ts";
 import { HOMES_FILE, digestsNow, homesOf, machinesNow } from "./door.ts";
-import { claimOf, claimsNow } from "./fleet-claims.ts";
-import type { Claims } from "./fleet-claims.ts";
+import { claimOf } from "../scheduling/claim-rules.ts";
+import { claimsNow } from "../scheduling/claims.ts";
+import type { Claims } from "../scheduling/claim-rules.ts";
 import type { Digest, MachineRecord } from "./door.ts";
 import type { Ranks } from "../../backlog/door.ts";
 import type { PickFacts } from "../dispatch/dispatch-pick.ts";

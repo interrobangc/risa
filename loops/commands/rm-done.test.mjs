@@ -8,7 +8,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
-import { CLAIMS_FILE, renderClaims } from "../fleet/fleet-claims.ts";
+import { CLAIMS_FILE, renderClaims } from "../scheduling/claim-rules.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyFixture, removeTemp, runGroup, spawnGroup } from "../test-support/test-temp.mjs";
 import {

@@ -89,7 +89,7 @@ describe("dispatch's page", () => {
     for (const [to, context] of [
       ["loops/commands/launch.ts", "commands"],
       ["loops/landing/finish.ts", "landing"],
-      ["loops/fleet/fleet-claims.ts", "scheduling"],
+      ["loops/scheduling/claims.ts", "scheduling"],
       ["loops/store/hub-ops.ts", "store"],
     ])
       expect(importing(own, "dispatch", to, context), to).toHaveLength(1);

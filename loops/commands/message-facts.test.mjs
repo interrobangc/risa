@@ -3,7 +3,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { CLAIMS_FILE } from "../fleet/fleet-claims.ts";
+import { CLAIMS_FILE } from "../scheduling/claim-rules.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
 import { processOf } from "../shared/processes.ts";
 import { storeFor } from "../store/private-store-write.ts";

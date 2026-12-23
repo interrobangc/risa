@@ -10,8 +10,11 @@ Accepted by rewrite-review under the user's delegation, not by the user (RISA-50
 
 - **Accounts:** which account a slice (`sliceAccount`), a start (`headroomAccount`), a lane (`laneAccountStep`) or a swap by hand (`swapTarget`, `swapText`) takes; the automatic swap's line, target, decision and state (`swapPercent`, `usableTarget`, `autoSwapDecision`, `autoSwapState`); the lanes a swap unpins (`clearLaneAccounts`).
 - **Ranks:** a project's ranks applied to the facts of the pick (`applyRanks`), and the ranks now (`ranksNow`).
+- **Claims:** which machine runs each topic. The value and its rules (`CLAIMS_FILE`, `parseClaims`, `renderClaims`, `ClaimsError`, `claimName`, `stale`); the claims now, and one store write or hub edit each to claim, renew, land or drop one (`claimsNow`, `claimIn`, `renewIn`, `landIn`, `dropIn`); what the tick does with them (`applyClaims`, `homeStep`, `laneStep`, `runningHere`); a parked topic's claim let go at its removal (`releaseClaim`); the list a command prints (`claimsListed`, `formatClaims`, `cacheNote`).
 
-The choice of an account loads with the door; the ranks and the unpinning load on their first call.
+The choice of an account and the claims' rules load with the door; the rest loads on its first call.
+
+**Taken past the door, and staying:** `claim-rules.ts` by the hub's child (`loops/store/hub-ops.ts`), which loads on every hub call. It imports nothing.
 
 **Run by path** (the seal's `entries`): `checkpoint-due.ts`, which `land.sh` and a catch-up start. It says which held follow-on topics are due, so nothing asks the door for them.
 
@@ -40,13 +43,17 @@ What is stored never changes with the code: claims and budgets are read by every
 
 Each stays where it is and waits:
 
-- The claims, the budgets and the offers (`loops/fleet/`), the slice slots, the wave minimum and urgent routing (`loops/dispatch/`): this topic's later parts.
+- The budgets and the offers (`loops/fleet/`), the slice slots, the wave minimum and urgent routing (`loops/dispatch/`): this topic's later parts.
 - The pick (`dispatch-pick.ts`), lane placement (`lanes.ts`), the swap's reopen (`swap-reopen.ts` and `drain.ts`'s steps) and the pause: dispatch's round.
 - `drain-core.ts`, `queue.ts`, `dead-lane.ts` and `loops/fleet/ready.ts`: whose they are is dispatch's page to say.
 
 ## Imports
 
 The base (config, shared), the doors of backlog, fleet, planning, providers, queueing, sessions and usage, and `loops/store/live-backend.ts` for the claims' reading. What the seal's `leaving` names goes with its part or with dispatch's round.
+
+## The claims
+
+`claim-rules.ts` is the value and its edits, `claims.ts` the store and the hub, `claim-steps.ts` what the tick does, `claims-view.ts` the list, `claim-release.ts` the removal. A running claim held elsewhere refuses another's, stale or not (RISA-4168): `stale` only marks it.
 
 ## Receiving from backlog
 

@@ -276,7 +276,7 @@
 // its lanes move as above; with no other, starts, plans, reopens and the keep-alive wait. One
 // pushed question a machine asks for the login and closes itself. RISA_LOGIN_CHECK=off: none.
 //
-// The claims and the offer (fleet-claims.ts, RISA-1194): at home, the store's claims (last
+// The claims and the offer (scheduling's, RISA-1194): at home, the store's claims (last
 // fetched copy) apply to the pick's facts after the budget (applyClaims: another machine's
 // running claim is a running row, its landed claim a done one); the pick's start claims
 // first (homeStep: a refused claim skips it, naming the holder), and one the machine can't

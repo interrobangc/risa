@@ -81,7 +81,6 @@
     "loops/commands/topic-folder.ts": "Part 9",
     "loops/commands/watch-sources.ts": "the lander's topic",
     "loops/fleet/fleet-budget.ts": "rewrite-scheduling-16's Part 3",
-    "loops/fleet/fleet-claims.ts": "rewrite-scheduling-16's Part 2",
     "loops/fleet/fleet-queue.ts": "rewrite-scheduling-16's Part 4",
     "loops/landing/finish.ts": "Part 5",
     "loops/landing/land-idle.ts": "Part 5",
