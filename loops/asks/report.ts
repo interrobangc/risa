@@ -277,8 +277,8 @@ export function reportPlace({
   // directory's checkout's (configPath); a pin stays, and fails loudly if missing (RISA-1917).
   const configFile = env.RISA_CONFIG ? configPath(env, cwd) : configFor({ top: top ?? main, main });
   const runEnv: Record<string, string | undefined> = { ...env, RISA_CONFIG: configFile };
-  const { config } = loadConfig({ path: configFile, env: runEnv });
-  return { top, main, config: config as Record<string, any>, env: runEnv };
+  const loaded = loadConfig({ path: configFile, env: runEnv });
+  return { top, main, loaded, config: loaded.config as Record<string, any>, env: runEnv };
 }
 
 /** Who reports: the session named in ARGS or ENV, else the worktree's name, else `main`. */

@@ -74,8 +74,11 @@ async function cli(argv: string[]): Promise<void> {
     if (!project) return [];
     const items = (text: string | null) => (text === null ? [] : parse(form, text, { lenient: true }).items);
     return [
-      ...items(backlogText(project.config, project.main)),
-      ...items(archiveText(project.config, project.main)).map((i) => ({ ...i, archived: true })),
+      ...items(backlogText(project.config, project.main, { env: process.env })),
+      ...items(archiveText(project.config, project.main, { env: process.env })).map((i) => ({
+        ...i,
+        archived: true,
+      })),
     ];
   };
   const by = process.env.BACKLOG_BY || userInfo().username || "unknown";

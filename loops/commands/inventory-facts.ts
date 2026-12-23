@@ -29,7 +29,7 @@ import { fact, runHook } from "../config/hooks.ts";
 import { LEASE_KINDS } from "../checks/lease-kinds.ts";
 import { listLeases } from "../queueing/door.ts";
 
-/** The backlog lock is stale after this long (backlog.mjs takes it over then too). */
+/** The backlog lock is stale after this long (the next backlog command takes it over then too). */
 export const BACKLOG_LOCK_STALE_MS = 30_000;
 
 const run = (cmd: string, args: string[], env: NodeJS.ProcessEnv) => {
@@ -252,7 +252,7 @@ export function collectFacts({
   // A running recover (.loops/.recover.lock, its pid): one at a time.
   const recoverPid = Number(readOr(join(loops, ".recover.lock")).trim()) || null;
   const recover = { running: pidAlive(recoverPid), pid: recoverPid };
-  // The backlog lock: no pid; backlog.mjs takes over one older than 30 s.
+  // The backlog lock: no pid; the next backlog command takes over one older than 30 s.
   const common = git(main, ["rev-parse", "--git-common-dir"], env);
   if (common.ok) {
     const lock = join(resolve(main, common.out), sharedNames().backlogLock);

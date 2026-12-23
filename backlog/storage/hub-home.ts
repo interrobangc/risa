@@ -55,10 +55,10 @@ export function hubErrorLine(e: unknown, config: Config): string | null {
 }
 
 /** Whether this machine has a hub URL (machine config or RISA_HUB_URL). */
-export const hubConfigured = (env: Env = process.env): boolean => !!hubEnv(env as NodeJS.ProcessEnv)[HUB_VAR];
+export const hubConfigured = (env: Env): boolean => !!hubEnv(env as NodeJS.ProcessEnv)[HUB_VAR];
 
 /** NoHub when this machine has no hub URL: a moved project's commands check it first. */
-export function checkHub(config: Config, env: Env = process.env): void {
+export function checkHub(config: Config, env: Env): void {
   if (!hubConfigured(env)) throw new NoHub(storeNameOf(config));
 }
 

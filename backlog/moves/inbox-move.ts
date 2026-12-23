@@ -52,7 +52,7 @@ type Move = {
   by: string;
   backlogFiles: string[];
   withLock: <T>(fn: () => T) => T;
-  env?: Record<string, string | undefined>;
+  env: Record<string, string | undefined>;
   log?: (line: string) => void;
 };
 
@@ -108,7 +108,7 @@ export function moveToRepo(url: string, o: Move): string[] {
   fetch();
   pushBacklogAhead({ ...o, log });
 
-  const store = storeFor(url, { env: o.env ?? process.env });
+  const store = storeFor(url, { env: o.env });
   const file = `${o.name}.md`;
   const tmpIndex = join(o.gitDir, `${o.name}-inbox-move-index-${process.pid}`);
   /**

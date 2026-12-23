@@ -7,8 +7,8 @@
 import { join } from "node:path";
 import { planningStore, storeNameOf } from "../../loops/config/config.ts";
 import { storeFor } from "../../loops/store/private-store-write.ts";
-import { readText } from "../backlog-context.ts";
-import type { BacklogRun } from "../backlog-context.ts";
+import { readText } from "../run.ts";
+import type { BacklogRun } from "../run.ts";
 import type { Form } from "../form.ts";
 import * as fmt from "../items.ts";
 import * as frozen from "./frozen.ts";
@@ -42,7 +42,7 @@ interface HomeRead {
 function readHome(
   config: Config,
   main: string,
-  { fetch = true, env = process.env, hub, archived }: HubOpts & { archived: boolean },
+  { fetch = true, env, hub, archived }: HubOpts & { archived: boolean },
 ): HomeRead {
   const planning = planningStore(config);
   if (!planning)
@@ -67,15 +67,15 @@ function readHome(
 }
 
 /** The backlog's text; null when there is none. */
-export const backlogText = (config: Config, main: string, opts: HubOpts = {}): string | null =>
+export const backlogText = (config: Config, main: string, opts: HubOpts): string | null =>
   readHome(config, main, { ...opts, archived: false }).backlog;
 
 /** The archive's text; null when there is none. */
-export const archiveText = (config: Config, main: string, opts: HubOpts = {}): string | null =>
+export const archiveText = (config: Config, main: string, opts: HubOpts): string | null =>
   readHome(config, main, { ...opts, archived: true }).archive();
 
 /** The backlog's and archive's texts together, of one state. */
-export function backlogTexts(config: Config, main: string, opts: HubOpts = {}) {
+export function backlogTexts(config: Config, main: string, opts: HubOpts) {
   const read = readHome(config, main, { ...opts, archived: true });
   return { backlog: read.backlog, archive: read.archive() };
 }
@@ -89,7 +89,7 @@ export function backlogTexts(config: Config, main: string, opts: HubOpts = {}) {
 export function backlogTextsOrNoArchive(
   config: Config,
   main: string,
-  { warn = (l) => console.error(l), ...opts }: HubOpts & { warn?: (line: string) => void } = {},
+  { warn = (l) => console.error(l), ...opts }: HubOpts & { warn?: (line: string) => void },
 ) {
   const read = readHome(config, main, { ...opts, archived: true });
   let archive: string | null = null;
@@ -150,7 +150,7 @@ export const noBacklog = ({ PLANNING: p, file }: BacklogRun): Error =>
  */
 export function current(run: BacklogRun, { fetch = true }: { fetch?: boolean | "if-missing" } = {}): Copy {
   const readWith = (now: boolean) =>
-    readHome(run.config, run.mainCheckout, { fetch: now, hub: run.hub, archived: true });
+    readHome(run.config, run.mainCheckout, { fetch: now, env: run.env, hub: run.hub, archived: true });
   let read = readWith(fetch === true);
   if (read.backlog === null && fetch === "if-missing" && read.home === "store") read = readWith(true);
   if (read.backlog === null) throw noBacklog(run);
@@ -162,10 +162,11 @@ export function current(run: BacklogRun, { fetch = true }: { fetch?: boolean | "
  * without it fetches once to look; one holding it never does.
  */
 export const onHubNow = (run: BacklogRun, { fetch = false }: { fetch?: boolean } = {}): boolean =>
-  onHub(run.config, { fetch }) !== null;
+  onHub(run.config, { fetch, env: run.env }) !== null;
 
 /** The project's private store (only with a config `inbox` group). */
-export const projectStore = (run: BacklogRun) => storeFor((run.STORE as { repo: string }).repo);
+export const projectStore = (run: BacklogRun) =>
+  storeFor((run.STORE as { repo: string }).repo, { env: run.env });
 
 // ---- the stored write -------------------------------------------------------
 
@@ -188,7 +189,7 @@ export class SwitchFound extends Error {
  */
 export type StoredWriteOpts = {
   log?: (line: string) => void;
-  env?: Env;
+  env: Env;
   inbox?: boolean;
   hub?: Hub;
   queue?: QueueRef;
@@ -208,15 +209,7 @@ export function writeBacklog(
   config: Config,
   edit: Edit,
   message: Message,
-  {
-    env = process.env,
-    inbox = false,
-    hub,
-    queue,
-    sleep,
-    stopOnSwitch = false,
-    ...opts
-  }: StoredWriteOpts = {},
+  { env, inbox = false, hub, queue, sleep, stopOnSwitch = false, ...opts }: StoredWriteOpts,
 ): string | null {
   if (!planningStore(config))
     throw new Error(`${config.name}: the backlog is on the trunk (no inbox.planning)`);
@@ -233,9 +226,9 @@ export function writeBacklog(
 
 /** The frozen files' drift on a moved project (frozen.ts), from the clone as fetched: once a command. */
 export const driftNow = (run: BacklogRun): frozen.Drift | null =>
-  run.drift === undefined
-    ? (run.drift = run.checkDrift && onHubNow(run) ? frozen.frozenDrift(run.config) : null)
-    : run.drift;
+  run.once("drift", () =>
+    run.checkDrift && onHubNow(run) ? frozen.frozenDrift(run.config, { env: run.env }) : null,
+  );
 
 /**
  * After a moved project's command fetched the store for a reason of its own: with the

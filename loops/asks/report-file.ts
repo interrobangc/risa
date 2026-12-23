@@ -13,14 +13,13 @@
 // repository, the report is forwarded to Risa's backlog and nothing is filed here.
 //
 // The message is marked done last. Each note names the message and its sender (`Report m12 (…) from … in …`), so a rerun
-// after a crash finds it and only finishes. Every write is a backlog command of its own, which
-// holds the locks and commits.
-import { execFile, spawnSync } from "node:child_process";
-import { join } from "node:path";
-import { promisify } from "node:util";
+// after a crash finds it and only finishes. The backlog files it (backlog/report-filing.ts), in this
+// process; what it says must be told is sent from here.
+import { spawnSync } from "node:child_process";
 import "../config/config-or-exit.ts";
-import { isFinished } from "../../backlog/door.ts";
-import { backlogIds, storeNameOf, toolCmd } from "../config/config.ts";
+import { BacklogError, fileReport } from "../../backlog/door.ts";
+import { storeNameOf } from "../config/config.ts";
+import { sendNotices } from "./backlog-notices.ts";
 import { listMessages, markDone, ownMailbox } from "./messages.ts";
 import {
   FILE_USAGE,
@@ -33,20 +32,9 @@ import {
   reporter,
   runReport,
 } from "./report.ts";
-import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
-
-const BACKLOG = join(import.meta.dirname, "../commands/backlog-front.ts");
+import type { Match } from "../../backlog/door.ts";
 
 type Env = Record<string, string | undefined>;
-type Found = {
-  id: string;
-  status: string;
-  title: string;
-  commit: string;
-  archived?: boolean;
-  exact?: "title" | "signal" | null;
-};
-type Row = Found & { notes: string; notify?: string };
 type Fault = { kind: string; what: string; evidence: string; workaround: string; session: string };
 type Outcome = { lines: string[]; code: number };
 
@@ -82,16 +70,6 @@ function parseArgs(argv: string[]) {
   return { ...opts, id, what: ref };
 }
 
-/** The one match the report surely is, or null. An open one wins; two finished ones are nobody's to pick
- * here, and a `dropped` one was somebody's decision, so only --on reopens it. */
-export function sureMatch(matches: Found[]): Found | null {
-  const sure = matches.filter((m) => m.exact);
-  const open = sure.find((m) => !isFinished(m));
-  if (open) return open;
-  const done = sure.filter((m) => isFinished(m) && m.status !== "dropped");
-  return done.length === 1 ? done[0]! : null;
-}
-
 /** Whether COMMIT is in the release EVIDENCE names, by git in Risa's repository (REPO); false when that can't be told. */
 function released(commit: string, evidence: string, repo: string | null): boolean {
   const version = /\bRisa (\d+\.\d+\.\d+[\w.-]*)/.exec(evidence)?.[1]?.replace(/[.-]+$/, "");
@@ -100,7 +78,7 @@ function released(commit: string, evidence: string, repo: string | null): boolea
   return r.status === 0;
 }
 
-const lineOf = (m: Found) =>
+const lineOf = (m: Match) =>
   `  ${m.id}  ${m.status}${m.archived ? " (archived)" : ""}${m.exact ? `, the same ${m.exact}` : ""}  ${m.title}`;
 
 /** Run `report file` with ARGV: the lines it prints and its exit code. Throws a ReportError on a refusal. */
@@ -144,88 +122,58 @@ export async function runReportFile(
     return finish(...runReport([what, ...said, "--main", main, "--risa"], { env: runEnv, cwd }));
   }
 
-  const opts = {
-    cwd,
-    env: runEnv as NodeJS.ProcessEnv,
-    encoding: "utf8" as const,
-    maxBuffer: 256 * 1024 * 1024,
-  };
-  /** The backlog command's stdout; a failure is a ReportError with what it said. */
-  const backlog = async (...a: string[]): Promise<string> => {
-    try {
-      return (
-        await promisify(execFile)(process.execPath, [...TS_HOOK_ARGS, BACKLOG, ...a], opts)
-      ).stdout.trim();
-    } catch (e) {
-      const { stderr, stdout, message } = e as { stderr?: string; stdout?: string; message: string };
-      const said = (stderr || stdout || message).trim();
-      throw new ReportError(
-        `${toolCmd.backlog} ${a[0]}: ${said}${args.id ? `\n${args.id} is still undone: run this again` : ""}`,
-      );
-    }
-  };
-  const needRows = args.id != null || args.on != null;
-  const [rows, matches]: [Row[], Found[]] = await Promise.all([
-    needRows ? backlog("list", "--all", "--json", "--notes").then((s) => JSON.parse(s)) : [],
-    args.on || args.new ? [] : backlog("similar", fault.what, "--json").then((s) => JSON.parse(s)),
-  ]);
-
   const head = `Report ${args.id ? `${args.id} ` : ""}(${fault.kind}) from ${fault.session} in ${from}`;
   const said = `${head}: ${fault.what}. Evidence: ${fault.evidence || "none given"}. Workaround: ${fault.workaround || "none"}.`;
-  /** Another project's report in Risa's own backlog: that project hears when the fix ships. */
-  const tell = inRisa && from !== own ? from : null;
-  const notify = tell ? [`notify+=${tell}`] : [];
-  const archived = (m: Found) => (m.archived ? ["--archived"] : []);
-
-  const before = args.id ? rows.find((r) => r.notes.includes(head)) : undefined;
-  if (before) {
-    // The run that filed it died before its last steps.
-    if (tell && !(before.notify ?? "").split(",").includes(tell))
-      await backlog("set", before.id, ...notify, ...archived(before));
-    return finish(`${before.id} already has it`);
-  }
-
-  let on: Found | null = args.new ? null : sureMatch(matches);
-  if (args.on) {
-    const id = backlogIds(config as Parameters<typeof backlogIds>[0]).normalize(args.on);
-    on = rows.find((r) => r.id === id) ?? null;
-    if (!on) throw new ReportError(`no item ${id}; nothing filed`);
-  } else if (!on && matches.length)
-    return {
-      lines: [
-        "Nothing filed: it may be one of these.",
-        ...matches.map(lineOf),
-        `Run it again with --on <id> when it is one of them, or --new --prd <fix topic> when it is none.`,
-      ],
-      code: 3,
-    };
-
-  if (!on) {
-    if (!args.prd)
-      throw new ReportError("a new item needs its fix topic: add --prd <fix topic>; nothing filed");
-    const told = tell ? ["--notify", tell] : [];
-    // One write, the project to tell in it: the backlog may queue it, to be filed later.
-    const added = await backlog(
-      ...["add", "bug", fault.what, "--prd", args.prd, "--status", "triaged", "--note", said, "--anyway"],
-      ...told,
+  /** The fix of a signal's item has reached this reporter only when its release has it; any other report reopens. */
+  const reached = (commit: string): boolean => {
+    if (!SIGNAL_TAG.test(fault.what)) return true;
+    const risa = machineRepos(runEnv).find((r) => r.config?.tool?.self === true)?.path ?? null;
+    return released(commit, fault.evidence, inRisa ? main : risa);
+  };
+  let ended: ReturnType<typeof fileReport>;
+  try {
+    ended = fileReport(
+      place.loaded,
+      cwd,
+      {
+        title: fault.what,
+        note: said,
+        marker: args.id ? head : undefined,
+        item: args.new ? "new" : args.on,
+        topic: args.prd,
+        // Another project's report in Risa's own backlog: that project hears when the fix ships.
+        notify: inRisa && from !== own ? from : undefined,
+        reached,
+        unreached: " Its fix isn't known to be in that release, so this is a note, not a reopen.",
+      },
+      { env: runEnv },
     );
-    return finish(added);
+  } catch (e) {
+    if (!(e instanceof BacklogError)) throw e;
+    throw new ReportError(`${e.message}${args.id ? `\n${args.id} is still undone: run this again` : ""}`);
   }
-
-  const tagged = SIGNAL_TAG.test(fault.what);
-  const risaRepo = inRisa
-    ? main
-    : (machineRepos(runEnv).find((r) => r.config?.tool?.self === true)?.path ?? null);
-  if (isFinished(on) && (!tagged || released(on.commit, fault.evidence, risaRepo))) {
-    if (tell) await backlog("set", on.id, ...notify, ...archived(on));
-    return finish(await backlog("reopen", on.id, "--why", said));
+  sendNotices(ended.notices, () => {});
+  const { filed } = ended;
+  switch (filed.end) {
+    case "had":
+      return finish(`${filed.item} already has it`);
+    case "noted":
+      return finish(`noted on ${filed.item.id} (${filed.item.status}): ${filed.item.title}`);
+    case "reopened":
+    case "added":
+      return finish(...filed.lines);
+    case "no-item":
+      throw new ReportError(`no item ${filed.item}; nothing filed`);
+    case "no-topic":
+      throw new ReportError("a new item needs its fix topic: add --prd <fix topic>; nothing filed");
+    case "alike":
+      return {
+        lines: [
+          "Nothing filed: it may be one of these.",
+          ...filed.matches.map(lineOf),
+          `Run it again with --on <id> when it is one of them, or --new --prd <fix topic> when it is none.`,
+        ],
+        code: 3,
+      };
   }
-  const late = isFinished(on)
-    ? " Its fix isn't known to be in that release, so this is a note, not a reopen."
-    : "";
-  // One write for the note and the project to tell, so a crash leaves both or neither.
-  await (tell
-    ? backlog("set", on.id, ...notify, "--note", `${said}${late}`, ...archived(on))
-    : backlog("note", on.id, `${said}${late}`, ...archived(on)));
-  return finish(`noted on ${on.id} (${on.status}): ${on.title}`);
 }

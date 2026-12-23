@@ -11,11 +11,11 @@
 // triaged item, and a landed topic keeps its lane for an inbox item still naming it.
 import * as amend from "./storage/amend.ts";
 import * as fmt from "./items.ts";
-import { containment } from "./backlog-shared.ts";
+import { containment } from "./statuses.ts";
 import { current } from "./storage/homes.ts";
 import { write } from "./storage/write.ts";
-import { by } from "./backlog-filing.ts";
-import type { BacklogRun } from "./backlog-context.ts";
+import { by } from "./run.ts";
+import type { BacklogRun } from "./run.ts";
 import type { Copy } from "./storage/homes.ts";
 
 type Item = import("./items.ts").Item;
@@ -70,7 +70,8 @@ export function unblockPlan(
   own: { id: string; status: string }[],
   states: Record<string, Wait>,
 ): { items: Resolved[]; flips: Resolved[] } {
-  const status = new Map(own.map((i) => [i.id.toUpperCase(), i.status]));
+  // An id in both the backlog and the archive is the backlog's: it comes first in OWN.
+  const status = new Map([...own].reverse().map((i) => [i.id.toUpperCase(), i.status]));
   const resolved = items.flatMap((i): Resolved[] => {
     if (i.status !== "blocked" || !i.waits) return [];
     const { waits } = i;

@@ -38,7 +38,7 @@ export type Drift = {
  */
 export function frozenDrift(
   config: Record<string, any>,
-  { env = process.env }: { env?: Record<string, string | undefined> } = {},
+  { env }: { env: Record<string, string | undefined> },
 ): Drift | null {
   const planning = planningStore(config);
   if (!planning) return null;

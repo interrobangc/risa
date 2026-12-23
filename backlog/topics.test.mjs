@@ -4,7 +4,7 @@ import * as reg from "./topics.ts";
 import * as checks from "./topic-checks.ts";
 import { hotPaths, unknownAreas } from "./topic-rows.ts";
 import { checkpointWhy } from "./questions.ts";
-import { dueCheckpoints } from "../loops/store/checkpoint-due.ts";
+import { dueCheckpoints } from "../loops/scheduling/checkpoint-due.ts";
 import { hotCollision } from "../loops/dispatch/dispatch-pick.ts";
 import { MAP_PATH as mapPath } from "../loops/context-map.ts";
 import { MAP_PATH, NEVER_HOT } from "../loops/config/config.ts";

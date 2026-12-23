@@ -4,8 +4,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { toRows } from "../test-support/backlog-text.ts";
 import { storeFor } from "../store/private-store-write.ts";
-import { tickRead as readTick } from "../../backlog/door.ts";
-import { storeTopics } from "../planning/plan-home.ts";
+import { readBacklogOf } from "./facts.ts";
 import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { hubCall } from "../store/hub.ts";
@@ -146,7 +145,12 @@ describe("a config change between two ticks (RISA-4578)", () => {
     runGroup("git", ["init", "-q", repo], { limit: 10 });
     mkdirSync(join(repo, "plans"));
     const own = JSON.parse(readFileSync(new URL("../fixture-project/risa.json", import.meta.url), "utf8"));
-    const env = { ...process.env, RISA_CONFIG: join(repo, "risa.json") };
+    const { RISA_CONFIG } = process.env;
+    process.env.RISA_CONFIG = join(repo, "risa.json");
+    onTestFinished(() => {
+      if (RISA_CONFIG === undefined) delete process.env.RISA_CONFIG;
+      else process.env.RISA_CONFIG = RISA_CONFIG;
+    });
     /** The read with the config's prefix and heading set, the backlog written in their form. */
     const read = (idPrefix, prdsHeading, topic) => {
       const backlog = { ...own.backlog, idPrefix, prdsHeading };
@@ -157,7 +161,7 @@ describe("a config change between two ticks (RISA-4578)", () => {
         `# Backlog\n\n${prdsHeading}\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n` +
           `| \`${topic}\` | — | — | — | to write |\n\n## Items\n\n### ${idPrefix}-7 · bug · Plum jam\n\n- status: triaged\n- prd: ${topic}\n`,
       );
-      const { rows, items } = readTick(repo, { env, planned: storeTopics });
+      const { rows, items } = readBacklogOf(repo);
       return { rows: rows.map((r) => [r.topic, r.waitingIds]), items: items.map((i) => i.id) };
     };
     expect(read("PLUM", "## PRDs", "jam")).toEqual({ rows: [["jam", ["PLUM-7"]]], items: ["PLUM-7"] });
@@ -239,7 +243,7 @@ describe("the read of a backlog on the hub (RISA-4562)", () => {
       }
       process.env.RISA_HUB_URL = url;
       children.length = 0;
-      const { rows, items } = readTick(repo, { fetch: true, planned: storeTopics });
+      const { rows, items } = readBacklogOf(repo, { fetch: true });
       expect(rows.map((r) => [r.topic, r.waitingIds])).toEqual([["jam", ["B-1"]]]);
       // B-2 is live: its commit is on origin's main, read from the trunk's own list.
       expect(items.map((i) => i.id)).toEqual(["B-1"]);
@@ -264,7 +268,7 @@ describe("the read of a backlog on the hub (RISA-4562)", () => {
         child = e;
       }
       expect(child?.name).toBe("HubDown");
-      expect(() => readTick(repo, { fetch: true, planned: storeTopics })).toThrow(
+      expect(() => readBacklogOf(repo, { fetch: true })).toThrow(
         expect.objectContaining({
           name: "HubDown",
           backlog: true,

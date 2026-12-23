@@ -107,7 +107,7 @@ describe("followOnRow", () => {
 /**
  * A fake backlog: ITEMS by id ({ status, prd, title }), recording calls; ALIKE, the ids an add
  * without --anyway stops on (exit 3), printed as backlog's lookAlikeLine prints them;
- * QUEUE: add and set queue as f3 (backlog.mjs queueCommand's words), changing nothing.
+ * QUEUE: add and set queue as f3 (its queueCommand's words), changing nothing.
  */
 function fake(items, { alike = [], failAdd = false, queue = false } = {}) {
   const calls = [];

@@ -1,6 +1,6 @@
 // `risa backlog inbox` on the trunk inbox or the store's (RISA-3903): add, move, edit,
 // remove and the list, written through the origin writer (origin.ts), and the pickup
-// (`dev-sync`) after a push. Every function takes the run (backlog-context.ts) first.
+// (`dev-sync`) after a push. Every function takes the run (run.ts) first.
 import { spawnSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
@@ -11,14 +11,13 @@ import * as edits from "./inbox-edit.ts";
 import { LookAlikeStop } from "./inbox-edit.ts";
 import { mergeInbox } from "./inbox-merge.ts";
 import { pushInboxEdit } from "./origin.ts";
-import { toolCmd } from "../../loops/config/config.ts";
-import { GIT_TIMEOUT_MS, readText } from "../backlog-context.ts";
+import { GIT_TIMEOUT_MS, readText } from "../run.ts";
 import { current } from "../storage/homes.ts";
 import { showAt, withLock } from "../storage/trunk-home.ts";
 import { storeFor } from "../../loops/store/private-store-write.ts";
 import { storeInbox } from "./inbox-commands.ts";
-import { similarPool } from "../backlog-shared.ts";
-import type { BacklogRun } from "../backlog-context.ts";
+import { similarPool } from "./filing.ts";
+import type { BacklogRun } from "../run.ts";
 
 type InboxEntry = import("./inbox-format.ts").InboxEntry;
 type Opts = Record<string, string | true | undefined>;
@@ -80,14 +79,14 @@ const sameDir = (a: string, b: string): boolean => {
  */
 export function pickup(run: BacklogRun, why: string, pushed?: string): void {
   const { REMOTE, TRUNK, mainCheckout, configFile } = run;
-  if (process.env.BACKLOG_PICKUP === "off") return;
+  if (run.env.BACKLOG_PICKUP === "off") return;
   const lib = fileURLToPath(new URL("../../loops/shared/lib.sh", import.meta.url));
   const skip = (reason: string): void => console.error(`pickup skipped: ${reason}`);
   if (!existsSync(lib)) return skip(`no ${lib}`);
   const configMain = mainOf(run, dirname(configFile));
   if (!configMain || !sameDir(configMain, mainCheckout))
     return skip(`the config ${configFile} belongs to another checkout than ${mainCheckout}`);
-  const pinned = process.env.RISA_MAIN;
+  const pinned = run.env.RISA_MAIN;
   if (pinned && !sameDir(mainOf(run, pinned) ?? pinned, mainCheckout))
     return skip(`RISA_MAIN (${pinned}) names another checkout than ${mainCheckout}`);
   if (REMOTE !== "origin") return skip(`dev-sync works with origin, not ${REMOTE}`);
@@ -98,7 +97,7 @@ export function pickup(run: BacklogRun, why: string, pushed?: string): void {
     'dev_sync "$2"',
   ].join("\n");
   const env: NodeJS.ProcessEnv = {
-    ...process.env,
+    ...run.env,
     TRUNK,
     RISA_CONFIG: configFile,
     RISA_MAIN: mainCheckout,
@@ -260,7 +259,7 @@ function inboxMove(run: BacklogRun, args: string[]): void {
     edit: (t: string, localText: string | null) => {
       moved = null;
       const e = findUnfiled(run, t, localText, words, (x, id) =>
-        filedAs(x, id, `change the item instead: ${toolCmd.backlog} set ${id} type=${type}`),
+        filedAs(x, id, `change the item instead: ${run.form.tool.backlog} set ${id} type=${type}`),
       );
       if (e.type === type) return t;
       moved = { text: e.text, from: e.type };
@@ -344,7 +343,7 @@ export function inboxCommand(run: BacklogRun, sub: string | undefined, args: str
   if (STORE) {
     const at = {
       form: run.form,
-      store: storeFor(STORE.repo),
+      store: storeFor(STORE.repo, { env: run.env }),
       file: STORE.file,
       by: run.who(),
       pool: () => openPool(run),
@@ -363,7 +362,7 @@ export function inboxCommand(run: BacklogRun, sub: string | undefined, args: str
   for (const e of pending) console.log(`${e.type.padEnd(8)}  ${e.text}`);
   console.log(
     pending.length
-      ? `${pending.length} not filed yet (${toolCmd.backlog} ingest)`
+      ? `${pending.length} not filed yet (${run.form.tool.backlog} ingest)`
       : "nothing new in the inbox",
   );
 }

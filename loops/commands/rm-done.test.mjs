@@ -633,7 +633,7 @@ console.log(JSON.stringify(Object.keys(landedTopics(process.cwd(), ["ptri"], "de
     };
 
     it("refuses when the registry can't be read, keeping worktree and branch; --force removes it, the row untouched", async (context) => {
-      const { main, loops, flagsOf, rmFailing } = failing(context, "urg", "backlog-topics.ts", "listRows");
+      const { main, loops, flagsOf, rmFailing } = failing(context, "urg", "topic-facts.ts", "listRows");
       let r = await rmFailing(["urg"]);
       expect(r.status).not.toBe(0);
       expect(r.stderr).toMatch(
@@ -648,7 +648,7 @@ console.log(JSON.stringify(Object.keys(landedTopics(process.cwd(), ["ptri"], "de
     });
 
     it("refuses when its items can't be read, removing nothing", async (context) => {
-      const { main, loops, flagsOf, rmFailing } = failing(context, "uit", "backlog-read.ts", "listedItems");
+      const { main, loops, flagsOf, rmFailing } = failing(context, "uit", "command-items.ts", "listedItems");
       const r = await rmFailing(["uit"]);
       expect(r.status).not.toBe(0);
       expect(r.stderr).toMatch(/uit isn't done \(its items couldn't be read\)/);
@@ -685,7 +685,7 @@ console.log(JSON.stringify(Object.keys(landedTopics(process.cwd(), ["ptri"], "de
     const { root, main, run, commitOnDev, prdWorktree } = box(context);
     commitOnDev({ "plans/backlog.md": REGISTRY, "plans/fin-plan.md": plan(MERGED) });
     prdWorktree("fin");
-    const file = join(main, "backlog/backlog-topics.ts");
+    const file = join(main, "backlog/topic-facts.ts");
     const log = join(root, "registry-reads");
     // A counting stub: the real read, with a line appended per call.
     const count = `process.getBuiltinModule("node:fs").appendFileSync(${JSON.stringify(log)}, "x\\n");`;

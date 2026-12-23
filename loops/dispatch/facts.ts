@@ -42,7 +42,7 @@ import {
   wrappedAs,
   writeRecord,
 } from "../sessions/sessions.ts";
-import { backlogIds, branchKinds, loadConfig, toolCmd } from "../config/config.ts";
+import { backlogIds, branchKinds, configPath, loadConfig, toolCmd } from "../config/config.ts";
 import { positive, prdCapOf, readState } from "./state.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
 import { endSession, nowOf, runLimit } from "./run.ts";
@@ -368,7 +368,10 @@ export type BacklogRead = { rows: any[]; items?: TickItem[]; blocked?: number; c
  */
 export function readBacklogOf(main: string, { digest = false, fetch = false } = {}): BacklogRead {
   try {
-    const { notices, ...read } = tickRead(main, { digest, fetch, planned: storeTopics, areas: areasIn });
+    // MAIN's own config, not that of the folder the tick started in (RISA-4578).
+    const config = loadConfig({ path: configPath(process.env, main) });
+    const handed = { env: process.env, planned: storeTopics, areas: areasIn };
+    const { notices, ...read } = tickRead(config, main, { digest, fetch, ...handed });
     sendNotices(notices, () => {});
     return read;
   } catch (e) {

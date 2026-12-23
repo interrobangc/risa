@@ -30,16 +30,16 @@ import {
 } from "./dispatch-fixture.mjs";
 import { digestOf } from "../fleet/fleet-digest.ts";
 
-// The in-process readers' backlog home: down when `home.down` (the hub's outage).
+// The in-process readers' backlog read: down when `home.down` (the hub's outage).
 const home = vi.hoisted(() => ({ down: false }));
-vi.mock("../../backlog/storage/homes.ts", async (load) => {
+vi.mock("../../backlog/door.ts", async (load) => {
   const real = /** @type {any} */ (await load());
   const down = () => {
     throw Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:1"), { name: "HubDown" });
   };
   return {
     ...real,
-    backlogTexts: (/** @type {any[]} */ ...a) => (home.down ? down() : real.backlogTexts(...a)),
+    readBacklog: (/** @type {any[]} */ ...a) => (home.down ? down() : real.readBacklog(...a)),
   };
 });
 

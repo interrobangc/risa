@@ -1,19 +1,19 @@
 // The filing queue on a moved project: a queueing command writes an entry first (queue.ts holds
 // them), and a drain then files every entry in number order, each through its own command's plan
-// (backlog-filing.ts) and the hub's write, its number sent with it. So a write the hub took and
+// (changes.ts) and the hub's write, its number sent with it. So a write the hub took and
 // whose answer was lost is never made twice, and one it never took is made by a later command.
 import * as fmt from "../items.ts";
 import { LookAlikeStop } from "../inbox/inbox-edit.ts";
 import { storeNameOf } from "../../loops/config/config.ts";
 import { parseArgs } from "../arguments.ts";
-import { planOf } from "../backlog-filing.ts";
-import type { LandedNames } from "../backlog-filing.ts";
-import type { BacklogRun } from "../backlog-context.ts";
-import { onHubNow } from "./homes.ts";
+import { planOf } from "../changes.ts";
+import type { LandedNames } from "../changes.ts";
+import type { BacklogRun } from "../run.ts";
+import { SwitchFound, onHubNow } from "./homes.ts";
 import { checkHub, hubConfigured } from "./hub-home.ts";
 import * as q from "./queue.ts";
 import type { QueueEntry } from "./queue.ts";
-import { writeQueued } from "./write.ts";
+import { write, writeQueued } from "./write.ts";
 
 /** What the queue's commands load only when they need it. */
 export interface QueueLoaded {
@@ -34,15 +34,15 @@ export interface Drained {
   own: Filed | { error: unknown } | null;
 }
 
-/** A number of ms from the environment variable NAME, else FALLBACK (tests set a loaded runner's). */
-const msFromEnv = (name: string, fallback: number): number => {
-  const v = Number(process.env[name]);
-  return process.env[name] && Number.isFinite(v) && v > 0 ? v : fallback;
+/** A number of ms from the run's environment variable NAME, else FALLBACK (tests set a loaded runner's). */
+const msFromEnv = ({ env }: BacklogRun, name: string, fallback: number): number => {
+  const v = Number(env[name]);
+  return env[name] && Number.isFinite(v) && v > 0 ? v : fallback;
 };
 /** A drain stops after this long, leaving the rest to the next command. */
-const drainBudgetMs = (): number => msFromEnv("RISA_BACKLOG_DRAIN_BUDGET_MS", 20_000);
+const drainBudgetMs = (run: BacklogRun): number => msFromEnv(run, "RISA_BACKLOG_DRAIN_BUDGET_MS", 20_000);
 /** One of the six waits this long for another command's drain. */
-const sixLockWaitMs = (): number => msFromEnv("RISA_BACKLOG_QUEUE_WAIT_MS", 10_000);
+const sixLockWaitMs = (run: BacklogRun): number => msFromEnv(run, "RISA_BACKLOG_QUEUE_WAIT_MS", 10_000);
 
 /** An error's name, when it has one. */
 const nameOf = (e: unknown): unknown => (e as { name?: unknown } | null)?.name;
@@ -117,12 +117,12 @@ function leaveRefused(run: BacklogRun, e: QueueEntry, err: Error, waits: boolean
 export function drainQueue(
   run: BacklogRun,
   loaded: QueueLoaded,
-  { own = null, budgetMs = drainBudgetMs() }: { own?: number | null; budgetMs?: number } = {},
+  { own = null, budgetMs = drainBudgetMs(run) }: { own?: number | null; budgetMs?: number } = {},
 ): Drained {
   const { QUEUE_DIR, nowMs } = run;
   const result: Drained = { down: false, stop: null, own: null };
   if (q.recentlyDown(QUEUE_DIR, nowMs())) return { ...result, down: true };
-  const lock = q.drainLock(QUEUE_DIR, { waitMs: own === null ? 0 : sixLockWaitMs() });
+  const lock = q.drainLock(QUEUE_DIR, { waitMs: own === null ? 0 : sixLockWaitMs(run) });
   if (!lock) return result;
   const filed: string[] = [];
   try {
@@ -187,20 +187,45 @@ export function drainQueue(
  * configured, waiting for no one; a drain skipped or stopped changes nothing for it.
  */
 export function fileWaiting(run: BacklogRun, loaded: QueueLoaded): void {
-  if (run.PLANNING && q.hasEntries(run.QUEUE_DIR) && onHubNow(run) && hubConfigured())
+  if (run.PLANNING && q.hasEntries(run.QUEUE_DIR) && onHubNow(run) && hubConfigured(run.env))
     drainQueue(run, loaded);
+}
+
+/** The commands that queue on a moved project. */
+export const SIX = new Set(["add", "set", "note", "claim", "release", "done"]);
+
+/**
+ * One of the six, ARGV: on the hub through the filing queue, hub up or down, else written here.
+ * The lines it prints.
+ */
+export function runSix(run: BacklogRun, argv: string[], loaded: QueueLoaded): string[] {
+  if (onHubNow(run)) return queueCommand(run, argv, loaded);
+  const [cmd = "", ...rest] = argv;
+  const { pos, opts } = parseArgs(rest);
+  const plan = planOf(run, cmd, pos, opts, loaded.landed);
+  let result: unknown;
+  try {
+    result = write(run, plan.tool, plan.describe, plan.change, { ...plan.opts, stopOnSwitch: true });
+  } catch (e) {
+    // This clone hadn't fetched the switch: the write found it, on the store's tip or in the clone
+    // another command fetched since, and stopped before any hub call. Queued, hub up or down, so a
+    // stored write whose answer is lost is filed once (RISA-1918).
+    if (e instanceof SwitchFound) return queueCommand(run, argv, loaded);
+    throw e;
+  }
+  return plan.lines(result);
 }
 
 /**
  * One of the six on a moved project: no hub configured refused (NoHub), the words checked by
  * making the plan (nothing written), then the entry queued and the queue filed, this entry last.
- * Stored: what the command prints. Refused by the backlog's rules: the entry removed, the
+ * Stored: the lines the command prints. Refused by the backlog's rules: the entry removed, the
  * command's error. HubOld: the entry removed, the error. Else `queued f<n>: …`, exit 0.
  * ARGV: the command and its arguments.
  */
-export function queueCommand(run: BacklogRun, argv: string[], loaded: QueueLoaded): void {
+export function queueCommand(run: BacklogRun, argv: string[], loaded: QueueLoaded): string[] {
   const { QUEUE_DIR } = run;
-  checkHub(run.config);
+  checkHub(run.config, run.env);
   const [cmd = "", ...rest] = argv;
   const { pos, opts } = parseArgs(rest);
   const { commit = null } = planOf(run, cmd, pos, opts, loaded.landed);
@@ -229,15 +254,12 @@ export function queueCommand(run: BacklogRun, argv: string[], loaded: QueueLoade
     throw left.lookAlike ? new LookAlikeStop(left.matches) : new fmt.BacklogError(left.error);
   }
   const done = own ?? left;
-  if (done?.already) return console.log(`filed f${n} earlier`);
-  if (done) {
-    for (const line of done.lines ?? []) console.log(line);
-    return;
-  }
+  if (done?.already) return [`filed f${n} earlier`];
+  if (done) return done.lines ?? [];
   if (nameOf(stop) === "HubOld") {
     q.remove(QUEUE_DIR, n);
     throw stop;
   }
   const why = down ? "filed when the hub is back" : "another filing is running; filed with the next";
-  console.log(`queued f${n}: ${argv.join(" ")} (${why})`);
+  return [`queued f${n}: ${argv.join(" ")} (${why})`];
 }

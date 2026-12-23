@@ -9,8 +9,8 @@
     }
   },
   "files": {
-    "backlog/backlog.test.mjs": 32.7,
     "backlog/blocked.test.mjs": 6.6,
+    "backlog/command.test.mjs": 23.5,
     "backlog/inbox/inbox-edit.test.mjs": 0,
     "backlog/inbox/inbox-ingest.test.mjs": 7.6,
     "backlog/inbox/inbox-merge.test.mjs": 0,
@@ -621,6 +621,7 @@
     "loops/rotate-standing.test.mjs": 21.5,
     "loops/scheduling/account-choice.test.mjs": 0,
     "loops/scheduling/account-headroom.test.mjs": 0.4,
+    "loops/scheduling/checkpoint-due.test.mjs": 2,
     "loops/scheduling/rank-overlay.test.mjs": 3.9,
     "loops/scratch-tests.test.mjs": 0.6,
     "loops/second-repo.test.mjs": 20.3,
@@ -717,7 +718,6 @@
     "loops/slice-config-env.test.mjs": 7.1,
     "loops/start-targets.test.mjs": 1.8,
     "loops/store/brief-home.test.mjs": 3,
-    "loops/store/checkpoint-due.test.mjs": 1.8,
     "loops/store/console-delivery.test.mjs": 0,
     "loops/store/db-clear.test.mjs": 16.1,
     "loops/store/db-cli.test.mjs": 2,

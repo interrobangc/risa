@@ -10,7 +10,7 @@ import { join } from "node:path";
 
 const STUB = `import { appendFileSync, readFileSync } from "node:fs";
 const json = (file) => (file ? JSON.parse(readFileSync(file, "utf8")) : []);
-export function tickRead(_main, { digest = false, fetch = false } = {}) {
+export function tickRead(_config, _main, { digest = false, fetch = false } = {}) {
   const { STUB_ROWS, STUB_ITEMS, STUB_STATE, STUB_BACKLOG_EXIT, STUB_BACKLOG_ERR } = process.env;
   const how = [fetch && "fetch", digest && "digest"].filter(Boolean).join(" ") || "plain";
   try {

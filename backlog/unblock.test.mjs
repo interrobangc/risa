@@ -68,3 +68,14 @@ it("looks at blocked items alone, and flips the ones whose wait is over", () => 
   expect(plan.items.map((r) => r.id)).toEqual(["B-6", "B-7", "B-8"]);
   expect(plan.flips.map((r) => r.id)).toEqual(["B-6", "B-7"]);
 });
+
+it("takes an id in both the backlog and the archive as the backlog has it", () => {
+  const waiting = [{ id: "B-9", status: "blocked", waits: "B-5" }];
+  const both = (/** @type {string[]} */ ...statuses) =>
+    unblockPlan(
+      waiting,
+      statuses.map((status) => ({ id: "B-5", status })),
+      {},
+    ).flips.length;
+  expect([both("triaged", "live"), both("live", "triaged")]).toEqual([0, 1]);
+});

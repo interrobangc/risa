@@ -104,9 +104,9 @@ export interface Releases {
  */
 export function moveToHub(
   config: Record<string, any>,
-  opts: { releases: Releases; env?: Record<string, string | undefined>; hub?: Hub; now?: number },
+  opts: { releases: Releases; env: Record<string, string | undefined>; hub?: Hub; now?: number },
 ): MoveResult {
-  const { releases, env = process.env, now = Date.now() } = opts;
+  const { releases, env, now = Date.now() } = opts;
   const planning = planningStore(config);
   if (!planning)
     return { refused: "the backlog is not in the inbox store (risa backlog to-store moves it there)" };
@@ -200,7 +200,7 @@ export function moveToHub(
  */
 export function refreeze(
   config: Record<string, any>,
-  { env = process.env, now = Date.now() }: { env?: Record<string, string | undefined>; now?: number } = {},
+  { env, now = Date.now() }: { env: Record<string, string | undefined>; now?: number },
 ): { frozen: string | null } | { refused: string } {
   const planning = planningStore(config);
   if (!planning) return { refused: "the backlog is not in the inbox store, so it was never moved" };

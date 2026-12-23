@@ -7,7 +7,7 @@ import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.m
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as fmt from "./items.ts";
 import { tickRead } from "./tick-read.ts";
-import { configPath } from "../loops/config/config.ts";
+import { configPath, loadConfig } from "../loops/config/config.ts";
 import { FORM } from "./test-form.mjs";
 
 const CLI = new URL("../loops/commands/backlog-front.ts", import.meta.url).pathname;
@@ -61,6 +61,15 @@ const BACKLOG = `# Backlog
 - owner:
 - commit:
 `;
+
+/** The tick's read of REPO by its own config, as a caller with ENV finds it. */
+const tick = (repo, opts = {}, own = process.env) =>
+  tickRead(loadConfig({ path: configPath(own, repo), env: own }), repo, {
+    env: own,
+    planned: () => [],
+    areas: () => null,
+    ...opts,
+  });
 
 let root, main;
 beforeAll(() => {
@@ -168,8 +177,8 @@ describe("the blocked status", () => {
       expect(plain).not.toHaveProperty("closed");
       // The dispatcher tick's read, in this process, is the command's (RISA-4473).
       const json = ({ notices, ...v }) => (expect(notices).toEqual([]), JSON.parse(JSON.stringify(v)));
-      expect(json(tickRead(main, { fetch: true, digest: true }))).toEqual(read);
-      expect(json(tickRead(main, {}))).toEqual(plain);
+      expect(json(tick(main, { fetch: true, digest: true }))).toEqual(read);
+      expect(json(tick(main))).toEqual(plain);
     } finally {
       rmSync(archive);
     }
@@ -185,7 +194,7 @@ describe("the blocked status", () => {
       const found = join(other, "risa.json");
       writeFileSync(found, JSON.stringify({ ...own, paths: { ...own.paths, backlog: "elsewhere.md" } }));
       const started = { ...process.env, RISA_CONFIG: found, RISA_CONFIG_FOUND: found };
-      expect(tickRead(main, { env: started }).rows.map((r) => r.topic)).toContain("alpha");
+      expect(tick(main, {}, started).rows.map((r) => r.topic)).toContain("alpha");
     } finally {
       rmSync(mine);
       removeTemp(other);

@@ -13,11 +13,11 @@ The page accepted by rewrite-review on 2026-12-22 under the user's delegation (R
 - **The filing queue:** its unfiled entries, whether one is still queued (`stillQueued`), and its folder (`queueFolder`).
 - **Unblock:** what the blocked items wait for, and their flips, given those states, each met, dropped, parked (over, with no go for the work), open or unknown; and the state a wait on an item has by its status (`waitOnItem`).
 - **A change with a file of the caller's on the trunk,** which the caller judges: CI's filing.
-- **A report's filing,** given what the report says and what names it.
+- **A report's filing** (`fileReport`), given what the report says, what names it, where a new item goes and whether a finished item's fix has reached the reporter: noted, reopened or added in one act, or nothing filed and what looks like it given back. A rerun finds what an earlier one filed.
 - **Notices** a caller must send, given with every read made in its process and by the command, each with the ids it tells of; what of one is still to tell (`telling`), asked just before the send; and the word that it was told (`told`). One never said to be told comes back with a later run, under the same id, so sending it twice makes one message.
 - **Questions of a row, an item or a path:** is it finished, is it held and why, is it a checkpoint, its flags, the ids in a commit's subject, whether a path is one of the backlog's, which home a project is on.
-- **The reads a caller makes in its own process,** as the command would: the dispatcher tick's (`tickRead`), a slice start's (`sliceRead`), the topics' rows (`prdRows`), and a close-out's with its sweep (`closeOut`).
-- **The command,** the same door for other processes: `risa backlog`, with `--json`. A front runs it, `loops/commands/backlog-front.ts`, and hands in which topics have a plan, the area map, which release each machine runs (for `to-hub`) and the words of other areas; it sends the notices, then ends the command. `to-store`, `unblock` and `ci-file` are such words: the backlog gives each its own half, and refuses it run alone.
+- **The reads a caller makes in its own process,** as the command would, with no process started but git: the dispatcher tick's (`tickRead`), a slice start's (`sliceRead`), the topics' rows (`prdRows`), and a close-out's with its sweep (`closeOut`).
+- **The command,** the same door for other processes: `risa backlog`, with `--json`. A front runs it, `loops/commands/backlog-front.ts`, and hands in the config, the command line, the environment and the folder, which topics have a plan, the area map, which release each machine runs (for `to-hub`) and the words of other areas; it sends the notices, then ends the command. `to-store`, `unblock` and `ci-file` are such words: the backlog gives each its own half, and refuses it run alone.
 
 Other code gets parsed items and rows, never the text. Every call is handed its config. `door.ts` loads with `require()`, so nothing it reaches has a top-level await, and what is large or reads the project's config as it loads is loaded on a call.
 
@@ -58,7 +58,9 @@ A project's backlog is in the hub, in the private git store, or in files on its 
 
 ## Modules
 
-`door.ts` is what others import; `reads.ts`, the parsed reads; `questions.ts`, what is asked of a row or an item with no config. `items.ts`, `topics.ts` with `topic-checks.ts` and `topic-rows.ts`, and `ranks.ts` hold the items, the topics and the ranks: pure, each function handed what it needs of the project's config as a `Form` (`form.ts`), so two projects are read in one process. `inbox/` holds the inbox: its format, its edits, the merge a sync runs, the writer to the trunk and the store's own command. `moves/` holds the one-time moves. `storage/` holds where a backlog is kept and how it is written: `homes.ts` finds the home and reads a `Copy`, which is handed on; `hub-home.ts`, `store-home.ts` and `trunk-home.ts` are the three homes; `write.ts` is every write's one path; `queue.ts` and `drain.ts` are the filing queue; `rows.ts`, `confirm.ts`, `frozen.ts` and `amend.ts` serve them. `unblock.ts` holds what becomes of a blocked item, `trunk-filing.ts` a change with its caller's file, `notices.ts` what a caller must tell. `arguments.ts` reads the command line. Then the command and the hub module. They are rebuilt one at a time (RISA-4799); until then this folder also holds what the section above gives to others.
+`door.ts` is what others import; `reads.ts`, the parsed reads; `questions.ts`, what is asked of a row or an item with no config. `items.ts`, `topics.ts` with `topic-checks.ts` and `topic-rows.ts`, and `ranks.ts` hold the items, the topics and the ranks: pure, each function handed what it needs of the project's config as a `Form` (`form.ts`), so two projects are read in one process. `inbox/` holds the inbox: its format, its edits, the merge a sync runs, the writer to the trunk and the store's own command. `moves/` holds the one-time moves. `storage/` holds where a backlog is kept and how it is written: `homes.ts` finds the home and reads a `Copy`, which is handed on; `hub-home.ts`, `store-home.ts` and `trunk-home.ts` are the three homes; `write.ts` is every write's one path; `queue.ts` and `drain.ts` are the filing queue; `rows.ts`, `confirm.ts`, `frozen.ts` and `amend.ts` serve them. `unblock.ts` holds what becomes of a blocked item, `trunk-filing.ts` a change with its caller's file, `notices.ts` what a caller must tell.
+
+A run (`run.ts`) is what every act is given: the config, the environment, who writes, git; `opening.ts` opens one on one hub connection. `statuses.ts` holds what git says of an item, `topic-facts.ts` the topics as the project stands, `changes.ts` the six changes that queue, each a plan. `command.ts` is the command: `arguments.ts` reads its line, `command-items.ts`, `command-topics.ts`, `doctor.ts` and `inbox/` run its words, and `backlog.mjs` is its thin entry, whose header is the usage. `tick-read.ts` holds the reads made in a caller's process, `report-filing.ts` a report's filing.
 
 ## Imports
 
@@ -66,9 +68,9 @@ Backlog imports only the base: the config context, the modules of `loops/store/`
 
 ## What keeps this page true
 
-`seal.json` (`entries` in it names the files other code runs by path) and `page.test.mjs` in this folder, which come with the door:
+`seal.json` (`entries` in it names the files other code runs by path) and `page.test.mjs` in this folder:
 
-- **The door's names:** it exports only the listed ones, and temporary ones, each kept until the part it names.
+- **The door's names:** it exports only the listed ones.
 - **The imports:** none but the base, and none past the door. `pnpm contexts` fails on either.
 - **The words:** no module names an ask's, a message's or a mailbox's module, a lane or the pick, but `ranks.ts` its `lanes`.
-- **Outside:** no other code names a backlog file by hand, calls a backlog parser or names a module here but the door; `page.test.mjs` lists the few that still do, each with its reason or its part, and a check that only lists one by path.
+- **Outside:** no other code names a backlog file by hand, calls a backlog parser or names a module here but the door; `page.test.mjs` lists the few that do, each with its reason, and a check that only lists one by path. A test outside takes the door, a `test-` helper here, or `loops/test-support/backlog-text.ts`.

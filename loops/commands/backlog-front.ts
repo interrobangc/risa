@@ -210,8 +210,12 @@ async function memory({ config, main, pos, opts }: WordRun): Promise<void> {
 const moves = () => import("./backlog-moves.ts");
 
 // A broken config stops here, under the command's name: the parsers would name this file.
-loadConfigOrExit("backlog");
+const config = loadConfigOrExit("backlog");
 const ran = await runBacklog({
+  config,
+  argv: process.argv.slice(2),
+  env: process.env,
+  here: process.cwd(),
   planned: storeTopics,
   areas: areasIn,
   words: {

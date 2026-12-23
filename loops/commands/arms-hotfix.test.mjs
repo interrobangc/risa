@@ -111,7 +111,7 @@ const records = (/** @type {object} */ record) => (/** @type {Project} */ f) =>
   writeFileSync(join(f.root, "sessions.json"), JSON.stringify(record));
 /** The filing queue's module in F's tool, which a rerun with a recorded filing loads. */
 const queueModule = (/** @type {Project} */ f) =>
-  copyBacklog(f.repo, { roots: ["backlog/storage/queue.ts"], cli: false });
+  copyBacklog(f.repo, { roots: ["backlog/door.ts"], cli: false });
 /** Entry f3 still waiting in F's filing queue. */
 const queued = (/** @type {Project} */ f) => {
   queueModule(f);

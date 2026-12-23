@@ -33,7 +33,7 @@ import { hubCall } from "../loops/store/hub.ts";
 import { scaledWait } from "../loops/test-support/test-limits.mjs";
 import { freshHub } from "../loops/test-support/test-hub.ts";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../loops/test-support/test-temp.mjs";
-import { queueDir } from "./storage/queue.ts";
+import { put, queueDir } from "./storage/queue.ts";
 import { toRows } from "./storage/rows.ts";
 import { ON_HUB } from "./storage/store-home.ts";
 import * as fmt from "./items.ts";
@@ -42,6 +42,7 @@ import { hubInProcEnv } from "./test-hub-hook.mjs";
 import { inProcHub } from "./test-hub-inproc.mjs";
 import { FORM } from "./test-form.mjs";
 
+export { put };
 export const BACKLOG = new URL("../loops/commands/backlog-front.ts", import.meta.url).pathname;
 export const QUEUE_MODULE = new URL("./storage/queue.ts", import.meta.url).href;
 export const DEAD_HUB = "postgres://fleet:none@127.0.0.1:9/fleet";

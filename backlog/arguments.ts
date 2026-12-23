@@ -1,6 +1,6 @@
 // A `risa backlog` command's words: its positional ones and its options, the items it names, and
 // how a long list of hot files is cut in what it prints.
-import type { BacklogRun } from "./backlog-context.ts";
+import type { BacklogRun } from "./run.ts";
 import * as fmt from "./items.ts";
 
 /** A command's `--` options, as parseArgs gives them. */

@@ -47,7 +47,8 @@ export type BacklogRead = {
 
 /** MAIN's backlog, by CONFIG. A home that can't be read throws its own error (StoreError, HubDown, NoHub). */
 export function readBacklog(config: Config, main: string, opts: ReadOpts = {}): BacklogRead {
-  const { archived = false, warn, ...read } = opts;
+  const { archived = false, warn, env = process.env, fetch } = opts;
+  const read = { env, fetch };
   const texts =
     archived === "if-readable"
       ? home.backlogTextsOrNoArchive(config, main, { ...read, ...(warn ? { warn } : {}) })
@@ -104,7 +105,7 @@ export const subjectIds = (config: Config, subject: string): string[] => idsIn(f
 
 /** Whether MAIN's project keeps its backlog on the hub, by the store's clone (`fetch: false`: as last fetched). */
 export const onHub = (config: Config, opts: { fetch?: boolean; env?: Env } = {}): boolean =>
-  Boolean(isOnHub(config, opts));
+  Boolean(isOnHub(config, { env: process.env, ...opts }));
 
 /** How many lines of the project's store inbox no item was filed from; 0 with no store. */
 export function newInboxLines(
