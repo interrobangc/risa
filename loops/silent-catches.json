@@ -55,7 +55,7 @@
   "loops/cost/escapes.ts": 1,
   "loops/dispatch/drain-core.ts": 1,
   "loops/dispatch/keep-alive.ts": 1,
-  "loops/dispatch/wave-min.ts": 4,
+  "loops/scheduling/wave-min.ts": 4,
   "loops/docs-budget.ts": 2,
   "loops/fleet/fleet-digest.ts": 1,
   "loops/fleet/fleet.ts": 1,

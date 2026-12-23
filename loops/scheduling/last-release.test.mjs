@@ -1,4 +1,4 @@
-// The last release's claims beside this one's, ./claims.ts, ./budgets.ts and the slots' (RISA-5063): every machine reads the claims
+// The last release's claims beside this one's, ./claims.ts, ./budgets.ts, the slots' and the wave's (RISA-5063): every machine reads the claims
 // and the budgets at its own release, so the files and the cache one writes the other reads, the same bytes for the same value. Every file
 // here is written by a release's own code from fictional input. v0.44.1 is the release before the claims moved.
 import { describe, expect, it } from "vitest";
@@ -16,6 +16,7 @@ const HEAD = `
   const steps = () => first("scheduling/claims.ts", "fleet/fleet-claims.ts");
   const budgets = () => first("scheduling/budgets.ts", "fleet/fleet-budget.ts");
   const slots = () => first("scheduling/slice-claims.ts", "dispatch/slice-claims.ts");
+  const waves = () => first("scheduling/wave-min.ts", "dispatch/wave-min.ts");
   const cache = join(base, "cache");
   const at = (f) => join(base, f);
   const text = (f) => (fs.existsSync(at(f)) ? fs.readFileSync(at(f), "utf8") : null);
@@ -150,6 +151,26 @@ describe(`beside ${OLD}`, () => {
       run(writer, write);
       const read = `const { readClaims } = await slots(); return readClaims(at("q"), 9000).sort((a, b) => a.at - b.at);`;
       expect(run(writer === 0 ? 1 : 0, read)).toEqual(wrote);
+    }
+  });
+
+  it("writes the wave minimum and a go with the same bytes, and each reads the other's", () => {
+    const write = `
+      const { storeWaveMin, writeGo } = await waves();
+      fresh();
+      storeWaveMin(at("min"), "7");
+      writeGo(at("go"), "fixes-oven", { by: "user", why: "the oven's timer", at: "2026-12-23T10:00:00Z" });
+      return [text("min"), text("go/fixes-oven.json"), fs.readdirSync(base).sort()];`;
+    const [before, now] = both(write);
+    expect(now).toEqual(before);
+    expect(now[0]).toBe("7\n");
+    for (const writer of /** @type {const} */ ([0, 1])) {
+      run(writer, write);
+      const read = `const { waveMinOf, readGoes } = await waves(); return [waveMinOf(at("min"), {}), readGoes(at("go"))];`;
+      expect(run(writer === 0 ? 1 : 0, read)).toEqual([
+        { min: 7, from: "dispatch --wave-min" },
+        { "fixes-oven": { by: "user", why: "the oven's timer", at: "2026-12-23T10:00:00Z" } },
+      ]);
     }
   });
 });

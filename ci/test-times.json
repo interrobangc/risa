@@ -370,7 +370,7 @@
     "loops/dispatch/standing-park.test.mjs": 0,
     "loops/dispatch/start-digest.test.mjs": 0.2,
     "loops/dispatch/unblock-states.test.mjs": 5.7,
-    "loops/dispatch/urgent-hotfix.test.mjs": 7.6,
+    "loops/scheduling/urgent-hotfix.test.mjs": 7.6,
     "loops/dispatch/wait-known.test.mjs": 0,
     "loops/dispatch/watchdog-rules.test.mjs": 0,
     "loops/dispatch/watchdog.test.mjs": 18.4,

@@ -25,6 +25,27 @@ export { CLAIMS_FILE, ClaimsError, claimName, parseClaims, renderClaims, stale }
 export type { Claims } from "./claim-rules.ts";
 export type { Offer } from "./claim-steps.ts";
 export type { DispatcherFacts } from "./offers.ts";
+export {
+  URGENT_TOPIC,
+  claimedBy,
+  hotfixLanes,
+  loneUrgent,
+  strandedClaims,
+  urgentWaiting,
+} from "./urgent-hotfix.ts";
+export type { UrgentItem } from "./urgent-hotfix.ts";
+export {
+  GO_BY,
+  MAX_WAVE_MIN,
+  goText,
+  readGoes,
+  spendGo,
+  storeWaveMin,
+  waveFiles,
+  waveMinOf,
+  writeGo,
+} from "./wave-min.ts";
+export type { WaveGo } from "./wave-min.ts";
 
 const require = createRequire(import.meta.url);
 /** The function NAME of a module loaded by LOAD on the first call. */

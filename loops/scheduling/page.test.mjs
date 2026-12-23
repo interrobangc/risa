@@ -76,6 +76,8 @@ describe("scheduling's page", () => {
       "loops/scheduling/caps.ts",
       "loops/scheduling/claim-rules.ts",
       "loops/scheduling/door.ts",
+      "loops/scheduling/urgent-hotfix.ts",
+      "loops/scheduling/wave-min.ts",
     ]);
     expect(Array.from(loadedModules(DOOR, HERE))).not.toContain(resolve(HERE, "../store/hub-ops.ts"));
   });
@@ -140,6 +142,21 @@ describe("scheduling's page", () => {
     expect(importing(inside, "scheduling", "loops/providers/door.ts", "providers")).toEqual([]);
     expect(importing("loops/dispatch/x.ts", "dispatch", inside, "scheduling")).toHaveLength(1);
     expect(importing("loops/dispatch/x.ts", "dispatch", seal.door, "scheduling")).toEqual([]);
+  });
+
+  it("is alone in spelling the wave minimum's file and a go's folder", () => {
+    const WAVE = /\.wave-(?:min|go)\b/;
+    expect(codeIn(read("loops/scheduling/wave-min.ts"))).toMatch(WAVE);
+    const code = ["loops", "backlog", "ci", "bin"].flatMap((dir) =>
+      readdirSync(join(ROOT, dir), { recursive: true, encoding: "utf8" }).map((f) => `${dir}/${f}`),
+    );
+    const others = code.filter(
+      (f) =>
+        /(?:\.(?:ts|mjs|sh)|^bin\/[\w-]+)$/.test(f) &&
+        !/\.test\.mjs$|-fixture\.(?:mjs|ts)$|node_modules/.test(f),
+    );
+    expect(others.length).toBeGreaterThan(100);
+    expect(others.filter((f) => WAVE.test(codeIn(read(f))))).toEqual(["loops/scheduling/wave-min.ts"]);
   });
 
   it("spells no session record's folder and no file of the dispatcher's", () => {
