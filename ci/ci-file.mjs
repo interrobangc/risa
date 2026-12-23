@@ -1,17 +1,43 @@
 // ci-file.mjs: part of `ci` (ci.mjs has the map). Filing in the
 // backlog: `ci file` (a verdict's flakes) and `ci zone-file` (a release verdict's
-// second-zone failures; the release gate files through fileZoneVerdict).
-import { sortFlakes } from "./blame.mjs";
+// second-zone failures; the release gate files through fileZoneVerdict), and the trunk's failures
+// blame found (fileTrunkFailures).
 import { failureLabel, logFailure, trunkBranch } from "./ci-blame.mjs";
 import { EXIT } from "./ci-io.mjs";
 import { findVerdict, readVerdict, unknown } from "./ci-runs.mjs";
 import { checkLines } from "./filing.mjs";
+import { devFindings, sortFlakes } from "./findings.mjs";
 import { zoneFindings } from "./release.mjs";
 
 /**
- * @typedef {import("./ci-io.mjs").Io} Io
+ * @typedef {import("./backlog-calls.mjs").FilingIo} FilingIo
  * @typedef {import("./ci-io.mjs").Run} Run
  */
+
+/**
+ * Blame's `file` (ci-blame.mjs): file the trunk's failures of a split. What can't be filed is a
+ * warning; the filed ids come back by the failure's key.
+ */
+export function fileTrunkFailures(
+  /** @type {FilingIo} */ io,
+  /** @type {import("./blame.mjs").Split} */ split,
+  /** @type {{ branch: string, trunk: string, url?: string }} */ from,
+) {
+  /** @type {Map<string, string>} */ const ids = new Map();
+  if (split.dev.length) {
+    let findings = null;
+    try {
+      findings = devFindings(split.dev, from);
+    } catch (e) {
+      io.log(`warning: ${from.trunk}'s failures are not filed: ${e instanceof Error ? e.message : e}`);
+    }
+    const out = findings && (io.fileFindings?.(findings, false) ?? null);
+    if (findings && !out) io.log(`warning: could not file ${from.trunk}'s failures in the backlog`);
+    for (const f of out?.filed ?? []) ids.set(f.key, f.id);
+    for (const line of checkLines(out)) io.log(line);
+  }
+  return ids;
+}
 
 /**
  * `ci file`: file a verdict's flakes: the given run's, else the commit's latest. The
@@ -20,7 +46,7 @@ import { zoneFindings } from "./release.mjs";
  * recheck and the verdict it carried) files each one's; the worst exit wins. The
  * branch's diff is against the config's trunk (branches.trunk), read once here.
  * @param {{ branch: string, sha: string, base?: string | null, runId?: string | null, noPush?: boolean }} request
- * @param {Io} io
+ * @param {FilingIo} io
  */
 export function fileFlakes({ runId = null, ...given }, io) {
   const request = { ...given, trunk: trunkBranch() };
@@ -33,7 +59,7 @@ export function fileFlakes({ runId = null, ...given }, io) {
 /**
  * One run's flakes (fileFlakes).
  * @param {{ branch: string, sha: string, trunk: string, base?: string | null, runId?: string | null, noPush?: boolean }} request
- * @param {Io} io
+ * @param {FilingIo} io
  */
 function fileRunFlakes({ branch, sha, trunk, base = null, runId = null, noPush = false }, io) {
   const given = runId ? readVerdict(io, Number(runId)) : null;
@@ -73,7 +99,7 @@ function fileRunFlakes({ branch, sha, trunk, base = null, runId = null, noPush =
 /**
  * A run's link, for a note filed from --run (the landing's), which has no run read:
  * a flake note's cut line points there (RISA-1843). Null when gh can't say.
- * @param {Io} io
+ * @param {FilingIo} io
  * @param {string} runId
  */
 function runUrl(io, runId) {
@@ -91,7 +117,7 @@ function runUrl(io, runId) {
  * `ci zone-file`: file a release verdict's second-zone failures. Safe to rerun: a
  * file's key is stable and each item takes one note per commit.
  * @param {{ sha: string, runId?: string | null }} request
- * @param {Io} io
+ * @param {FilingIo} io
  */
 export function fileSecondZone({ sha, runId = null }, io) {
   const isRelease = (/** @type {any} */ v) => v?.ranTier === "release" && !v.narrowed && !v.forcedFlake;
@@ -107,7 +133,7 @@ export function fileSecondZone({ sha, runId = null }, io) {
  * File one release verdict's second-zone failures.
  * @param {any} verdict
  * @param {Run | null} run
- * @param {Io} io
+ * @param {FilingIo} io
  */
 export function fileZoneVerdict(verdict, run, io) {
   const findings = zoneFindings(verdict, run?.url ? { url: run.url } : {});

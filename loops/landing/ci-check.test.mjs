@@ -5,7 +5,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseBrakeNotice } from "../../ci/brake-notice.mjs";
-import { findingKey } from "../../ci/filing.mjs";
+import { findingKey } from "../../ci/finding-key.mjs";
 import { branchKinds } from "../config/config.ts";
 import { ciCheck } from "./ci-check.ts";
 

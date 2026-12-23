@@ -22,5 +22,7 @@ export type { Usual } from "./usual-time.ts";
 export type { Io as CiIo, Run as CiRun } from "./ci-client.ts";
 /** The CI client, loaded when asked: it awaits as it loads, which this door may not. */
 export const ciClient = () => import("./ci-client.ts");
+/** CI's filing: the backlog's calls and what blame hands its findings to, loaded when asked. */
+export const ciFiling = () => import("./ci-filing.ts");
 /** The requested runs with no verdict yet, loaded alone: a small copy of loops/ needs no more of ci/. */
 export const ciOutstanding = () => import("../../ci/outstanding.mjs");

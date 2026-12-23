@@ -7,24 +7,50 @@
     "loops/testing/test-table.ts",
     "loops/testing/worker-share.ts"
   ],
-  "client": [
-    "ci/ci-args.mjs",
-    "ci/ci-commits.mjs",
+  "layers": {
+    "shape": ["ci/ci-lists.mjs", "ci/finding-key.mjs", "ci/tier-data.mjs", "ci/verdict-shape.mjs"],
+    "causes": ["ci/job-causes.mjs"],
+    "client": [
+      "ci/ci-args.mjs",
+      "ci/ci-commits.mjs",
+      "ci/ci-io.mjs",
+      "ci/ci-runs.mjs",
+      "ci/ci-status.mjs",
+      "ci/outstanding.mjs",
+      "ci/wait-check.ts"
+    ],
+    "blame": ["ci/blame.mjs", "ci/ci-blame.mjs"],
+    "filing": [
+      "ci/backlog-calls.mjs",
+      "ci/backlog-filing.ts",
+      "ci/ci-file.mjs",
+      "ci/filing.mjs",
+      "ci/findings.mjs",
+      "ci/release.mjs"
+    ]
+  },
+  "beside": ["ci/test-shards.mjs", "ci/test-times.mjs", "ci/write-verdict.mjs"],
+  "gates": [
+    "ci/brake-notice.mjs",
+    "ci/candidate.mjs",
+    "ci/ci-gate.mjs",
+    "ci/ci.mjs",
+    "ci/gate.mjs",
+    "ci/prior-verdict.mjs",
+    "ci/promote.mjs",
+    "ci/release-gate.mjs"
+  ],
+  "imports": [
+    "config",
+    "queueing",
+    "ci/backlog-calls.mjs",
+    "ci/ci-file.mjs",
     "ci/ci-io.mjs",
     "ci/ci-runs.mjs",
     "ci/ci-status.mjs",
     "ci/outstanding.mjs",
     "ci/tier-data.mjs",
-    "ci/wait-check.ts"
-  ],
-  "imports": [
-    "config",
-    "queueing",
-    "ci/ci-io.mjs",
-    "ci/ci-runs.mjs",
-    "ci/ci-status.mjs",
-    "ci/outstanding.mjs",
-    "ci/tier-data.mjs"
+    "ci/verdict-shape.mjs"
   ],
   "exports": [
     "FAILURE_COLUMNS",
@@ -32,6 +58,7 @@
     "TABLE_FILE",
     "checkSignals",
     "ciClient",
+    "ciFiling",
     "ciOutstanding",
     "failureCounts",
     "failureKind",
