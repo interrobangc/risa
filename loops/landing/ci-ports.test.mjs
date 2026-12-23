@@ -3,6 +3,8 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { brakeNotice } from "../../ci/brake-notice.mjs";
+import { backlogIds } from "../config/config.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const ROOT = join(import.meta.dirname, "../..");
@@ -89,5 +91,37 @@ describe("the CI client's ports", () => {
       RISA_RUN_LOG: join(file, "run-log.jsonl"),
     });
     expect(out).toBe("warning: could not record the ci-verdict event in the run log\nwent on\n");
+  });
+});
+
+describe("what each front puts together", () => {
+  it("gives ci and the CI check the board, the writer and the backlog's three calls", () => {
+    const from = (/** @type {string} */ f) => JSON.stringify(join(ROOT, f));
+    const { out } = ran(
+      `const { ciIo } = await import(${from("ci/ci.mjs")});
+       const { checkIo } = await import(${from("loops/landing/ci-check.ts")});
+       const names = ["board", "record", "fileFindings", "flakeTopic", "backlogItems"];
+       console.log(JSON.stringify([ciIo(), checkIo()].map((io) => names.filter((n) => typeof io[n] !== "function"))));`,
+    );
+    expect(JSON.parse(out)).toEqual([[], []]);
+  });
+
+  it("gives risa status a sweep that reads the board, then the backlog only for a live brake", () => {
+    const failure = { key: "k1", brake: true, file: "a.test.mjs", name: "one" };
+    const text = JSON.stringify(brakeNotice(backlogIds().id(1), failure));
+    const { out } = ran(
+      `const { trunkSweep } = await import(${JSON.stringify(join(ROOT, "loops/landing/ci-ports.ts"))});
+       const sweep = await trunkSweep(io);
+       console.log(sweep({ kind: "green" }));
+       io.board().post(${text});
+       console.log(sweep({ kind: "green" }));`,
+      // No backlog answers here, so the sweep is left to retry.
+      { RISA_HUB_URL: "postgres://127.0.0.1:1/none" },
+    );
+    expect(out.trim().split("\n")).toEqual([
+      "true",
+      expect.stringContaining("could not read the backlog"),
+      "false",
+    ]);
   });
 });

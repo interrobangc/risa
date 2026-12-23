@@ -8,11 +8,14 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { VERDICT_VERSION, failsUnnamed, kindOf } from "./verdict-shape.mjs";
+
 // A door (mjs-to-ts-folders-1): CT imports this path from node_modules, where Node strips no
 // types; it loads Risa's ts hook there before its other imports, which load by import().
 if (import.meta.url.includes("/node_modules/")) await import("../loops/commands/ts-hook.mjs");
-const { EXIT, RUN_FIELDS, VERDICT_ARTIFACT, VERDICT_FILE, WORKFLOW_NAME, exitFor, forgetRuns, kindOf } =
+const { EXIT, RUN_FIELDS, VERDICT_ARTIFACT, VERDICT_FILE, WORKFLOW_NAME, exitFor, forgetRuns } =
   await import("./ci-io.mjs");
+const { readInfra } = await import("./job-causes.mjs");
 const { ciTiers } = await import("./tier-data.mjs");
 const { branchKinds, sharedNames, toolCmd } = await import("../loops/config/config.ts");
 
@@ -20,6 +23,9 @@ const { branchKinds, sharedNames, toolCmd } = await import("../loops/config/conf
  * @typedef {import("./ci-io.mjs").Io} Io
  * @typedef {import("./ci-io.mjs").Run} Run
  */
+
+// caretook's tests read the version from this path at the installed release.
+export { VERDICT_VERSION, failsUnnamed };
 
 /** How long a pushed ref gets to show a run before it reads as unknown. */
 const START_WAIT_MS = 120_000;
@@ -91,9 +97,6 @@ export function commitRuns(
   return runs.filter((r, i) => runs.findIndex((o) => o.databaseId === r.databaseId) === i);
 }
 
-/** The verdict file's version this reader knows. The project's CI writes the file. */
-export const VERDICT_VERSION = 1;
-
 /**
  * Whether a parsed verdict file is one this reader knows: its version, and the
  * fields every reader of it needs.
@@ -132,17 +135,6 @@ export function readVerdict(
 /** Whether a verdict is a whole one for SHA: its commit, never narrowed or a forced flake. */
 const wholeFor = (/** @type {any} */ v, /** @type {string} */ sha) =>
   !!v && v.commit === sha && !v.narrowed && !v.forcedFlake;
-
-/**
- * Whether a verdict failed and names no test or file: its jobs say why, or nothing does.
- * @param {any} v
- */
-export const failsUnnamed = (v) =>
-  (v?.kind === "file" || v?.kind === "brake") &&
-  !v.failed?.truncated &&
-  ![v.failed?.tests, v.failed?.files, v.failed?.hung, v.brake?.tests, v.brake?.files, v.flaky].some(
-    (list) => list?.length,
-  );
 
 /**
  * Whether a finished run's verdict counts. A cancelled run's counts only when it is
@@ -362,11 +354,7 @@ async function awaitRun(
         }
         if (!verdict) return unknown(io, "the run left no verdict");
         if (verdict.commit !== sha) return unknown(io, "the verdict is for another commit");
-        if (failsUnnamed(verdict)) {
-          // Loaded at use: job-causes.mjs imports this module.
-          const { readInfra } = await import("./job-causes.mjs");
-          verdict = readInfra(io, verdict, run.databaseId);
-        }
+        verdict = readInfra(io, verdict, run.databaseId);
         for (const line of verdictLines(verdict)) io.log(line);
         if (verdict.kind === "infra" && !reran && rerunFailed(io, run)) {
           reran = true;

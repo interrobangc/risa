@@ -1,7 +1,8 @@
 // Testing against its page (PAGE.md, RISA-4929): the door exports what seal.json lists and no more, it
 // loads with require(), what runs or loads by path is listed, its seal lets in only the base and
 // queueing's door, no module here names what testing must never know, no other reads the check log's lines,
-// and the CI client, whose files stay under ci/, is held in both directions.
+// and the files of ci/, which stay there, stand in layers (seal.json's `layers`), each importing only
+// those before it, the client held in both directions.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, join, posix } from "node:path";
@@ -14,7 +15,7 @@ import * as door from "./door.ts";
 
 const HERE = import.meta.dirname;
 const ROOT = join(HERE, "../..");
-/** @type {{ door: string, entries: string[], client: string[], imports: string[], exports: string[], temporary: Record<string, string> }} */
+/** @type {{ door: string, entries: string[], layers: Record<string, string[]>, beside: string[], gates: string[], imports: string[], exports: string[], temporary: Record<string, string> }} */
 const seal = JSON.parse(readFileSync(join(HERE, "seal.json"), "utf8"));
 const modules = readdirSync(HERE).filter((f) => /\.(ts|sh)$/.test(f) && !/fixture/.test(f));
 const textOf = (/** @type {string} */ f) => readFileSync(join(HERE, f), "utf8");
@@ -41,7 +42,7 @@ const TIER_READERS = [
   "loops/tooling-lint.ts",
 ];
 /** The door's side of the client. */
-const DOOR_SIDE = ["loops/testing/ci-client.ts", seal.door];
+const DOOR_SIDE = ["loops/testing/ci-client.ts", "loops/testing/ci-filing.ts", seal.door];
 
 /** The checkout's code modules in FOLDERS, no test among them. @param {string[]} folders */
 const codeIn = (...folders) =>
@@ -54,6 +55,14 @@ const importsOf = (file) =>
   relativeImports(join(ROOT, file))
     .map((s) => posix.join(posix.dirname(file), s))
     .filter((f) => existsSync(join(ROOT, f)));
+
+const textIn = (/** @type {string} */ f) => readFileSync(join(ROOT, f), "utf8");
+/** A static import or re-export of a value, or a lazy import: not one of types alone. */
+const LOADS =
+  /^(?:import|export)\b(?! type\b)[^;]*?\bfrom\s*"(\.[^"]+)"|(?:\bawait|=>)\s+import\(\s*"(\.[^"]+)"/gm;
+/** What FILE loads as it runs, from the root. @param {string} file */
+const loadsOf = (file) =>
+  [...textIn(file).matchAll(LOADS)].map((m) => posix.join(posix.dirname(file), m[1] ?? m[2] ?? ""));
 
 /** What TEXT names that NEVER lists. @param {string} text */
 const neverWords = (text) => NEVER.flatMap((re) => text.match(re) ?? []);
@@ -154,8 +163,30 @@ describe("testing's page", () => {
     expect(splits).toEqual(["loops/cost/metrics.ts 1"]);
   });
 
-  it("has a CI client that imports nothing of asks, landing or commands but the shared loader", () => {
-    for (const f of seal.client) {
+  it("has layers in ci/, each importing only its own files and those before it", () => {
+    const names = Object.keys(seal.layers);
+    expect(names).toEqual(["shape", "causes", "client", "blame", "filing"]);
+    for (const [at, name] of names.entries()) {
+      const known = names.slice(0, at + 1).flatMap((n) => seal.layers[n] ?? []);
+      for (const f of seal.layers[name] ?? [])
+        expect(
+          loadsOf(f).filter((to) => to.startsWith("ci/") && !known.includes(to)),
+          f,
+        ).toEqual([]);
+    }
+    // The walk reads a lazy import and leaves out one of types alone.
+    expect(loadsOf("ci/ci-runs.mjs")).toEqual(expect.arrayContaining(["ci/ci-io.mjs", "ci/job-causes.mjs"]));
+    expect(importsOf("ci/job-causes.mjs")).toContain("ci/ci-io.mjs");
+    expect(loadsOf("ci/job-causes.mjs")).toEqual(["ci/verdict-shape.mjs"]);
+  });
+
+  it("knows every code file of ci/: in a layer, beside them, or landing's gates", () => {
+    const listed = [...Object.values(seal.layers).flat(), ...seal.beside, ...seal.gates];
+    expect(codeIn("ci").sort()).toEqual(listed.sort());
+  });
+
+  it("has layers that import nothing of asks, landing or commands but the shared loader", () => {
+    for (const f of Object.values(seal.layers).flat()) {
       const found = importsOf(f).filter((to) => /^loops\/(asks|landing|commands)\//.test(to));
       expect(
         found.filter((to) => to !== "loops/commands/ts-hook.mjs"),
@@ -164,22 +195,27 @@ describe("testing's page", () => {
     }
     // The walk does read them: the client's door is one import away from ci.mjs's ports.
     expect(importsOf("ci/ci.mjs")).toContain("loops/landing/ci-ports.ts");
-    expect(importsOf("ci/ci-runs.mjs")).toContain("ci/ci-io.mjs");
+  });
+
+  it("has a client that knows no word of the backlog", () => {
+    expect(textIn("ci/ci-io.mjs").match(/backlog/gi) ?? []).toEqual([]);
+    expect(textIn("ci/backlog-calls.mjs")).toMatch(/backlog/);
   });
 
   it("has a blame and a filing that know no notice and no board", () => {
-    for (const f of ["ci/blame.mjs", "ci/ci-blame.mjs", "ci/ci-file.mjs", "ci/filing.mjs"])
-      expect(readFileSync(join(ROOT, f), "utf8").match(NOTICE) ?? [], f).toEqual([]);
+    for (const f of [...(seal.layers.blame ?? []), ...(seal.layers.filing ?? [])])
+      expect(textIn(f).match(NOTICE) ?? [], f).toEqual([]);
     // Landing's, in one file, which knows blame and is known by its callers.
-    expect(readFileSync(join(ROOT, "ci/brake-notice.mjs"), "utf8")).toMatch(NOTICE);
+    expect(textIn("ci/brake-notice.mjs")).toMatch(NOTICE);
     expect(importsOf("ci/brake-notice.mjs")).toContain("ci/blame.mjs");
   });
 
   it("has a CI client no file outside ci/ imports past the door, but five that read the tiers' data", () => {
+    const client = [...(seal.layers.client ?? []), "ci/tier-data.mjs"];
     const outside = codeIn("loops", "backlog", "release").filter((f) => !DOOR_SIDE.includes(f));
     const past = outside.flatMap((f) =>
       importsOf(f)
-        .filter((to) => seal.client.includes(to))
+        .filter((to) => client.includes(to))
         .map((to) => `${f} ${to}`),
     );
     expect(past.sort()).toEqual(TIER_READERS.map((f) => `${f} ci/tier-data.mjs`));
@@ -205,5 +241,6 @@ describe("testing's page", () => {
       "isTopicRun",
       "outstandingRuns",
     ]);
+    expect(Object.keys(await door.ciFiling()).sort()).toEqual(["backlogCalls", "fileTrunkFailures"]);
   });
 });

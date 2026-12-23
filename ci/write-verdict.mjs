@@ -50,13 +50,11 @@ import { backlogIds, loadConfig } from "../loops/config/config.ts";
 import { isMain } from "../loops/shared/is-main.mjs";
 
 import { parseQuarantine, quarantineOutcome } from "./ci-lists.mjs";
-import { VERDICT_VERSION } from "./ci-runs.mjs";
 import { STARVED_SPEED, TABLE_FILE, shardSpeed, speedText, tierBreaches, tierMap } from "./test-times.mjs";
+import { MAX_MESSAGE, VERDICT_VERSION } from "./verdict-shape.mjs";
 
 /** Failed tests named before the rest are left to the run's log. */
 export const MAX_TESTS = 50;
-/** A failure message's cap: enough for an assertion's numbers and a locator's error, small for a verdict. */
-export const MAX_MESSAGE = 500;
 /** An assertion diff's cap: a flake's note quotes it after the message (RISA-1843). */
 export const MAX_DIFF = 2000;
 

@@ -1,8 +1,7 @@
 // ci-status.mjs: part of `ci` (ci.mjs has the map). `ci status`: each
 // branch's latest whole-tier verdict for `status`, through the status
 // cache, short when GitHub is away.
-import { sweepFixedNotices } from "./brake-notice.mjs";
-import { trunkBranch } from "./ci-blame.mjs";
+import { branchKinds } from "../loops/config/config.ts";
 import { EXIT, RUNS_CACHE, RUN_FIELDS, WORKFLOW_NAME } from "./ci-io.mjs";
 import { readVerdict } from "./ci-runs.mjs";
 import { ciTiers } from "./tier-data.mjs";
@@ -34,10 +33,13 @@ function cachedJson(/** @type {Cache | undefined} */ cache, /** @type {string} *
 /**
  * `ci status`: one line per branch with a whole-tier verdict. One `gh run list`,
  * cached; verdicts cached by run and attempt. Prints nothing when GitHub is away.
+ * SWEEP is told of the trunk's newest whole-tier verdict until it says it was done with it, once
+ * a verdict; with none, nothing is swept or remembered as swept.
  * @param {string[]} branches
  * @param {Io} io
+ * @param {(verdict: any) => boolean} [sweep]
  */
-export function ciStatus(branches, io) {
+export function ciStatus(branches, io, sweep) {
   const cache = io.cache?.();
   const start = io.now();
   const wanted = [...new Set(branches)];
@@ -68,7 +70,7 @@ export function ciStatus(branches, io) {
     cache?.write(RUNS_CACHE, JSON.stringify({ at: start, tips, runs }));
   }
   /** @type {string[]} */ const lines = [];
-  const trunk = trunkBranch();
+  const { trunk } = branchKinds();
   for (const branch of wanted) {
     const name = branch.replaceAll("/", "-");
     const ours = /** @type {Run[]} */ (runs)
@@ -81,11 +83,12 @@ export function ciStatus(branches, io) {
       continue;
     }
     const slot = `v-${done.databaseId}-${done.attempt ?? 1}.json`;
-    // The trunk's brake-notice sweep, tracked apart from the verdict (RISA-1157):
-    // `{ done: true }` once it read the board and backlog, else the verdict to retry with.
+    // The trunk verdict's sweep, tracked apart from the verdict (RISA-1157): `{ done: true }`
+    // once it is done, else the verdict to retry with.
     const sweepSlot = `sweep-${done.databaseId}-${done.attempt ?? 1}.json`;
-    const sweep = (/** @type {any} */ full) => {
-      const { swept } = sweepFixedNotices(io, full, trunk);
+    const sweeps = branch === trunk && !!sweep;
+    const sweepWith = (/** @type {any} */ full) => {
+      const swept = sweep?.(full);
       cache?.write(sweepSlot, JSON.stringify(swept ? { done: true } : { verdict: full }));
     };
     let v = cachedJson(cache, slot);
@@ -95,13 +98,13 @@ export function ciStatus(branches, io) {
       if (read && !read.narrowed && !read.forcedFlake) {
         v = { kind: read.kind, tier: read.tier, commit: read.commit };
         cache?.write(slot, JSON.stringify(v));
-        if (branch === trunk) sweep(read);
+        if (sweeps) sweepWith(read);
       }
-    } else if (v && branch === trunk) {
+    } else if (v && sweeps) {
       const pending = cachedJson(cache, sweepSlot);
       if (!pending?.done) {
         const full = pending?.verdict ?? (left > 0 ? readVerdict(io, done.databaseId, left) : null);
-        if (full) sweep(full);
+        if (full) sweepWith(full);
       }
     }
     if (!v) lines.push(`  ${branch}: unknown (no verdict read)${going}`);

@@ -1,19 +1,16 @@
 // ci-io.mjs: part of `ci` (ci.mjs has the map). The exit codes, the
 // shared types (Io, Run, Board, Cache) and the real Io: git and gh, the status
-// cache, the backlog's locked write and the terminal, with the notice board and the
+// cache and the terminal, with the notice board and the
 // event writer a caller hands in (loops/landing/ci-ports.ts has the real ones). Tests
 // pass their own Io, so nothing else here touches the machine.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline/promises";
-import { fileURLToPath } from "node:url";
 
-import { loadConfig } from "../loops/config/config.ts";
 import { docBudgetHook } from "../loops/config/hooks.ts";
 import { gh } from "../loops/config/host.ts";
-import { flakeTopicFor } from "./blame.mjs";
-import { TS_HOOK_ARGS } from "../loops/shared/ts-hook-args.ts";
+import { kindOf } from "./verdict-shape.mjs";
 
 /** The workflow's name. Runs are filtered by it: `gh run list --workflow` 404s until ci.yml is on the default branch. */
 export const WORKFLOW_NAME = "CI";
@@ -31,13 +28,6 @@ export const EXIT = {
   usage: 64,
   timeout: 75,
 };
-/**
- * A stored verdict's kind as every reader takes it, the one place a kind reads as green:
- * a `time` verdict (a green run with a tier over its seconds ceiling, from before
- * RISA-2888) is green; its breaches only warn (RISA-2926).
- * @param {any} v
- */
-export const kindOf = (v) => (v?.kind === "time" ? "green" : v?.kind);
 /** A verdict's exit code, by kindOf; a kind this version doesn't know is unknown, never green. */
 export const exitFor = (/** @type {string} */ kind) => {
   const k = kindOf({ kind });
@@ -56,9 +46,8 @@ const STATUS_KEEP_MS = 7 * 24 * 3600_000;
  * @typedef {{ ok: boolean, out: string, err?: string }} Result err: stderr's first line (and its last, errLines)
  * @typedef {{ databaseId: number, headSha: string, headBranch?: string, status: string, conclusion?: string, createdAt: string, url?: string, workflowName?: string, attempt?: number }} Run
  * @typedef {{ list: () => { id: string, text: string }[], post: (text: string) => void, withdraw: (id: string) => void }} Board
- * @typedef {{ id: string, commit?: string }} BacklogRow an item as `backlog list --json` prints it
  * @typedef {{ read: (name: string) => string | null, write: (name: string, text: string) => void }} Cache
- * @typedef {{ git: (args: string[], input?: string, timeoutMs?: number) => Result, gh: (args: string[], timeoutMs?: number) => Result, sleep: (ms: number) => Promise<void>, now: () => number, log: (line: string) => void, pollMs: number, flakeTopic?: () => string, fileFindings?: (findings: any[], push: boolean) => { filed: { key: string, id: string, created: boolean }[], removed: string[], pushed: boolean | null, missed?: string[], refused?: { id: string, file: string, name: string, detail: string }[], failed?: { id: string, file: string, name: string, detail: string }[], stale?: string | null, unchecked?: boolean } | null, board?: () => Board, backlogItems?: () => BacklogRow[] | null, cache?: () => Cache, session?: () => string, terminal?: () => boolean, ask?: (question: string) => Promise<string>, record?: (kind: string, fields: object) => void, docBudget?: (head: string, trunk: string) => { status: number, out: string, err: string } | null }} Io
+ * @typedef {{ git: (args: string[], input?: string, timeoutMs?: number) => Result, gh: (args: string[], timeoutMs?: number) => Result, sleep: (ms: number) => Promise<void>, now: () => number, log: (line: string) => void, pollMs: number, board?: () => Board, cache?: () => Cache, session?: () => string, terminal?: () => boolean, ask?: (question: string) => Promise<string>, record?: (kind: string, fields: object) => void, docBudget?: (head: string, trunk: string) => { status: number, out: string, err: string } | null }} Io
  *   record: appends one event to the run log (a CI verdict); fakes may leave it out
  *   docBudget: the project's doc budget on HEAD as land checks it (docBudgetHook); null with
  *   no docBudget hook; fakes may leave it out (no budget)
@@ -126,7 +115,7 @@ const command = (
   };
 };
 
-/** The main checkout: the backlog, the board and the status cache live there, for every worktree. */
+/** The main checkout: the board and the status cache live there, for every worktree. */
 const mainCheckout = () =>
   dirname(command("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"]).out);
 
@@ -157,61 +146,6 @@ function statusCache() {
 
 /** The status cache's run list (ci status), dropped: this machine has just asked GitHub for a run. */
 export const forgetRuns = (/** @type {Io} */ io) => io.cache?.().write(RUNS_CACHE, "null");
-
-/** The backlog's locked write (`backlog ci-file`). */
-function fileFindings(/** @type {any[]} */ findings, /** @type {boolean} */ push) {
-  const cli = join(dirname(fileURLToPath(import.meta.url)), "..", "loops/commands/backlog-front.ts");
-  const r = spawnSync(process.execPath, [...TS_HOOK_ARGS, cli, "ci-file", ...(push ? ["--push"] : [])], {
-    encoding: "utf8",
-    input: JSON.stringify({ findings }),
-    // A new quarantine entry runs the project's stale-entry check on a scratch tree first.
-    timeout: 300_000,
-  });
-  if (r.status !== 0) return null;
-  try {
-    return JSON.parse(r.stdout.trim().split("\n").at(-1) ?? "");
-  } catch {
-    return null;
-  }
-}
-
-/**
- * The topic CI flakes are filed under (flakeTopicFor): the config's backlog.flakeTopic,
- * else read from the registry's topics (`backlog prd list --json`); none read, none found.
- */
-function flakeTopic() {
-  const key = loadConfig().config.backlog?.flakeTopic;
-  if (key) return key;
-  const cli = join(dirname(fileURLToPath(import.meta.url)), "..", "loops/commands/backlog-front.ts");
-  const r = spawnSync(process.execPath, [...TS_HOOK_ARGS, cli, "prd", "list", "--json"], {
-    encoding: "utf8",
-    timeout: 60_000,
-  });
-  /** @type {string[]} */ let topics = [];
-  try {
-    const rows = r.status === 0 ? JSON.parse(r.stdout.trim().split("\n").at(-1) ?? "") : [];
-    if (Array.isArray(rows)) topics = rows.map((/** @type {any} */ x) => String(x?.topic ?? ""));
-  } catch {
-    // unread: the default
-  }
-  return flakeTopicFor(undefined, topics);
-}
-
-/** Every item, archived ones too, as the backlog lists them (`backlog list --all --json`); null when it can't be read. */
-function backlogItems() {
-  const cli = join(dirname(fileURLToPath(import.meta.url)), "..", "loops/commands/backlog-front.ts");
-  const r = spawnSync(process.execPath, [...TS_HOOK_ARGS, cli, "list", "--all", "--json"], {
-    encoding: "utf8",
-    timeout: 60_000,
-  });
-  if (r.status !== 0) return null;
-  try {
-    const rows = JSON.parse(r.stdout.trim().split("\n").at(-1) ?? "");
-    return Array.isArray(rows) ? rows : null;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * One event through the writer handed in, for the main checkout wherever the run started; a
@@ -250,10 +184,7 @@ async function askTerminal(/** @type {string} */ question) {
 export const realIo = ({ board, record } = {}) => ({
   git: (args, input, timeoutMs) => command("git", args, input, timeoutMs),
   gh: (args, timeoutMs) => gh(args, { timeout: timeoutMs }),
-  fileFindings,
-  flakeTopic,
   ...(board && { board: () => board(mainCheckout()) }),
-  backlogItems,
   cache: statusCache,
   session: () => process.env.RISA_SESSION_NAME ?? "",
   terminal: () => !!process.stdin.isTTY && !!process.stdout.isTTY,
