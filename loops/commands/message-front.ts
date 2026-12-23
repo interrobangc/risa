@@ -81,8 +81,8 @@
 // `--done` marks the project mailbox's message of that id, else its own folder's (a peer's
 // message filed there by a CLI send with no `--to`, RISA-2573, that no wait took yet).
 //
-// While a coordinator and a tender are both live (coordinatorLiveIn, and asks.ts
-// tenderLive over the `tender` record, both from the records folder sessionsDirFor names), a
+// While a coordinator and a tender are both live (coordinatorLiveIn and
+// tenderLiveIn, coordinator-live.ts, both from the records folder sessionsDirFor names), a
 // report message under its window (report-hold.ts leftToTender; REPORT_MIN minutes,
 // RISA_REPORT_MIN overrides it here) is the tender's (agent-roles-tender): the listing and
 // its --json leave it out, marking nothing, and the plain listing ends with `<n> reports

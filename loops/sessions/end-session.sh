@@ -66,13 +66,13 @@ checked() {
   esac
 }
 # first_reads named NAME [--twins] | own [SESSION] → sets end_found, end_name, end_pid and
-# end_headless from one node start (session-end.ts, RISA-4651), which also marks a session ending
+# end_headless from one node start (commands/end-front.ts, RISA-4651), which also marks a session ending
 # itself (selfEnded, above). All empty when it fails. Never what a kill rests on: `checked` and
 # stop_headless read again.
 first_reads() {
   local got
   end_found="" end_name="" end_pid="" end_headless=""
-  got=$(node "$bin/sessions/session-end.ts" "$1" "$main" "${@:2}") || got=""
+  got=$(node "$bin/commands/end-front.ts" "$1" "$main" "${@:2}") || got=""
   eval "$got"
 }
 # drop_mailbox NAME → removes ended NAME's mailbox folder when empty (RISA-2726). It never

@@ -60,7 +60,7 @@ describe("pnpm prd rotate --self", () => {
       mkdirSync(shim, { recursive: true });
       writeFileSync(
         join(shim, "node"),
-        `#!/usr/bin/env bash\n[[ " $* " != *"rotate-facts.ts facts "* ]] || rm -f "$FAKE_RM"\nexec ${JSON.stringify(process.execPath)} "$@"\n`,
+        `#!/usr/bin/env bash\n[[ " $* " != *"rotate-front.ts facts "* ]] || rm -f "$FAKE_RM"\nexec ${JSON.stringify(process.execPath)} "$@"\n`,
       );
       chmodSync(join(shim, "node"), 0o755);
       const log = runLog();

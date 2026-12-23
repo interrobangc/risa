@@ -132,6 +132,41 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
     await settled();
   });
 
+  it("refuses when the close's rm fails, the session left running", async () => {
+    setUp(idle());
+    const { s, pid } = await fxSession();
+    writeFileSync(join(fxDir(), "stray.txt"), "not committed\n");
+    const r = run("commands/cli.ts", ["rotate", "fx"], caps);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("has uncommitted changes");
+    expect(r.stderr).toContain("rotate: closing fx failed (above); prd-fx was left running");
+    expect(r.stdout).not.toContain("Ending prd-fx");
+    expect(existsSync(fxDir())).toBe(true);
+    expect(() => process.kill(pid, 0)).not.toThrow();
+    process.kill(pid, "SIGTERM");
+    await s.done;
+  });
+
+  it("warns and rotates when the verdict can't be read", async () => {
+    setUp(idle());
+    const { s, pid } = await fxSession();
+    const dispatcher = join(main, "loops/dispatch.mjs");
+    const saved = readFileSync(dispatcher, "utf8");
+    writeFileSync(dispatcher, 'throw new Error("the dispatcher broke");\n');
+    try {
+      const r = run("sessions/rotate.sh", ["fx"], caps);
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stderr).toContain(
+        "rotate: couldn't tell whether fx has anything runnable (the dispatcher broke): rotating as usual",
+      );
+      expect(r.stdout).toContain(`Rotating prd-fx: pid ${pid} (from its record)`);
+      await s.done;
+      await settled();
+    } finally {
+      writeFileSync(dispatcher, saved);
+    }
+  });
+
   /**
    * A rotation's rotate-into runs detached, past the rotate that started it: its successor's
    * launch writes the stub's state folder (BG_STUB's calls and rows) and leaves a sleeper. So a

@@ -344,7 +344,7 @@ case $kind in
     fi
     # A topic flagged `replan` gets no new slice (RISA-998): its slices in flight
     # merge, the wave lands, and rotate's next hand-over closes it for the replan.
-    # The registry's rows answer it as they answer rotate's close (sessions/rotate.ts
+    # The registry's rows answer it as they answer rotate's close (close-verdict.ts
     # replan-close: 0 flagged, 3 not); an unreadable registry never refuses, and
     # resuming an existing slice branch is never refused. A check that crashes (any
     # other code: a missing module, a throw) can't tell, so it refuses too, naming the
@@ -355,7 +355,7 @@ case $kind in
     if [[ -z $redo ]] && ! git -C "$main" show-ref --verify --quiet "refs/heads/$slice_prefix$topic/$n" &&
       [[ -f $sr_dir/rows.json ]]; then
       replan_rc=0
-      replan_err=$(node "$(dirname "$0")/../sessions/rotate.ts" replan-close "$topic" <"$sr_dir/rows.json" 2>&1 >/dev/null) ||
+      replan_err=$(node "$(dirname "$0")/close-verdict.ts" replan-close "$topic" <"$sr_dir/rows.json" 2>&1 >/dev/null) ||
         replan_rc=$?
       case $replan_rc in
         0)
@@ -364,7 +364,7 @@ case $kind in
           ;;
         3) ;;
         *)
-          echo "refused: can't tell whether $topic is flagged replan (sessions/rotate.ts replan-close exited $replan_rc): ${replan_err%%$'\n'*}" >&2
+          echo "refused: can't tell whether $topic is flagged replan (commands/close-verdict.ts replan-close exited $replan_rc): ${replan_err%%$'\n'*}" >&2
           exit 1
           ;;
       esac

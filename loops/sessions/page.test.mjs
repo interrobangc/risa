@@ -83,11 +83,11 @@ describe("sessions' page", () => {
   it("never reaches the module that serves the hub, and loads what reaches the hub only on a call", () => {
     const all = Array.from(loadedModules(join(HERE, "door.ts"), HERE));
     const atOnce = Array.from(loadedModules(join(HERE, "door.ts")));
-    // Part 5 takes close-choice.ts, which reaches the dispatcher's pick, out of here; then `all` is meant.
-    expect(atOnce).not.toContain(resolve(HERE, "../store/hub-ops.ts"));
+    expect(all).not.toContain(resolve(HERE, "../store/hub-ops.ts"));
     for (const f of [
       "request-store",
-      "close-choice",
+      "bye",
+      "session-end",
       "agent-job",
       "prompt-facts",
       "release-cycle",
@@ -102,6 +102,28 @@ describe("sessions' page", () => {
   it("has no module that runs as a process but the listed ones", () => {
     const run = modules.filter((f) => /\bisMain\(|^await /m.test(textOf(f)));
     expect(run.map((f) => `loops/sessions/${f}`).sort()).toEqual([...seal.entries].sort());
+  });
+
+  it("has shell scripts that start no program of an area above but the listed ones", () => {
+    const above = /\$bin\/((?!sessions\/|shared\/|roles\/)[\w-]+(?:\/[\w-]+)*\.(?:sh|ts|mjs))/g;
+    const started = readdirSync(HERE)
+      .filter((f) => f.endsWith(".sh"))
+      .flatMap((f) => Array.from(codeIn(textOf(f)).matchAll(above), (m) => `${f}: ${m[1]}`));
+    expect([...new Set(started)].sort()).toEqual([
+      "end-session.sh: commands/end-front.ts",
+      "end-session.sh: commands/message-pickup.ts",
+      "open-session.sh: commands/open-front.ts",
+      "rotate-into.sh: commands/cli.ts",
+      "rotate-into.sh: commands/rotate-front.ts",
+      "rotate-into.sh: prompt.sh",
+      "rotate-into.sh: store/brief-home.ts",
+      "rotate.sh: commands/close-verdict.ts",
+      "rotate.sh: commands/rm.sh",
+      "rotate.sh: commands/rotate-front.ts",
+      "rotate.sh: commands/stack-lib.sh",
+      "session.sh: commands/cost-front.ts",
+      "session.sh: planning/builder-topic.ts",
+    ]);
   });
 
   it("refuses an import of an area above, and one past the door", () => {
@@ -160,7 +182,7 @@ describe("sessions' page", () => {
       const code = codeIn(textOf(f));
       expect(code, f).not.toMatch(/--(?:permission-mode|remote-control|tools)\b/);
       // `--model` is a risa command's own option there.
-      if (!["agent-job.ts", "request-text.ts", "session-command.ts"].includes(f))
+      if (!["agent-job.ts", "request-store.ts", "request-text.ts", "session-command.ts"].includes(f))
         expect(code, f).not.toMatch(/--model\b/);
     }
   });
