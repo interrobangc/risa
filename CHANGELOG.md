@@ -4,6 +4,19 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **One line again on a broken config:** programs that send a message again print one line and exit 2 on a broken config, where nine had ended in a stack trace or run on. A project does nothing. (RISA-4928)
+- **`--to orchestrator:` with no topic:** it is now refused with the forms an address takes, where it ended in a stack trace. A project does nothing. (RISA-4928, RISA-4972, RISA-4974)
+- **Empty plans and unloadable config in planning:** an empty published plan now counts as no plan, and the trim and `risa rm` now say when a config doesn't load. A project does nothing. (RISA-4925)
+
+### Other changes
+
+- **Messaging rebuilt around handed-in facts:** address resolution, sending, replies and the inbox sweep now take what they need from their callers, and a hand-over sends in its own process. (RISA-4928, RISA-4972, RISA-4974)
+- **Fleet code behind one door:** homes, peers, the machine record, readiness and `risa machine` moved behind fleet's door, and lanes are counted by sessions. (RISA-4930)
+- **Topic building moved into planning:** the planner's model and the choice of one builder or slices now come under planning. (RISA-4925, RISA-4937)
+- **Trunk brake notice:** the notice now stands in one file. (RISA-4931)
+
 ## v0.40.0
 
 ## v0.39.5
