@@ -80,6 +80,7 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { probeAllowed, readDrain } from "./drain-core.ts";
 import type { Drain } from "./drain-core.ts";
+import { usageFolder } from "../usage/door.ts";
 import type { Notice } from "../usage/door.ts";
 import type { SessionRecord } from "../sessions/sessions.ts";
 import { liveMainRefusal } from "./base.ts";
@@ -481,7 +482,7 @@ export function pathsOf(main: string, env = process.env) {
     dispatchState: join(loops, ".dispatch.json"),
     intent: join(loops, ".dispatch-intent.json"),
     sessions: env.RISA_SESSIONS_DIR || join(loops, ".sessions"),
-    usage: env.RISA_USAGE_DIR || join(loops, ".usage"),
+    usage: env.RISA_USAGE_DIR || usageFolder(main),
     asks: env.RISA_ASKS_DIR || join(loops, ".asks"),
   };
 }

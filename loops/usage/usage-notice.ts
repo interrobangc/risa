@@ -4,9 +4,9 @@
 // watch of its own.
 //
 //   accountReadings(readings, { now, staleMs, nameOf })
-//       each Claude account's merged reading (limits.ts mergeReadings over that account's
-//       readings only; a Codex run's, under a `codex:` account, skipped): [{ account,
-//       fiveHour, weekly }], each window { percent, resetsAt } or null. Pure.
+//       each Claude account's merged reading (accounts.ts accountReading; a Codex run's, under
+//       a `codex:` account, skipped): [{ account, fiveHour, weekly }], each window
+//       { percent, resetsAt } or null. Pure.
 //   noticeDue(readings, notice, told)
 //       the notices due: { account, window, percent, line, resetsAt } for each account and
 //       window at or over its line whose key (noticeKey: `<account>:<window>:<resetsAt>`)
@@ -22,7 +22,7 @@
 // The hub record is the told set: two machines reading the same account tell it once, and a
 // new reset time (the window rolled over) is a new key, so the next window tells again.
 import { isOwnAccount } from "../providers/door.ts";
-import { mergeReadings } from "./limits.ts";
+import { accountReading } from "./accounts.ts";
 
 /** The notice's windows: the machine config's name, the reading's, and the label people read. */
 export const NOTICE_WINDOWS = [
@@ -62,15 +62,10 @@ export function accountReadings(
     nameOf = (a) => a ?? "default",
   }: { now: number; staleMs: number; nameOf?: (account: string | null) => string },
 ): AccountReading[] {
-  const by = new Map<string | null, any[]>();
-  for (const r of readings) {
-    if (!r || typeof r !== "object" || isOwnAccount(r.account)) continue;
-    const a = r.account ?? null;
-    by.set(a, [...(by.get(a) ?? []), r]);
-  }
+  const mine = readings.filter((r) => r && typeof r === "object" && !isOwnAccount(r.account));
   const out: AccountReading[] = [];
-  for (const [account, mine] of by) {
-    const m = mergeReadings(mine, { now, staleMs });
+  for (const account of new Set<string | null>(mine.map((r) => r.account ?? null))) {
+    const m = accountReading(mine, account, { now, staleMs }).usage;
     const win = (w: any) => (w ? { percent: w.percent, resetsAt: w.resetsAt } : null);
     out.push({ account: nameOf(account), fiveHour: win(m.fiveHour), weekly: win(m.sevenDay) });
   }

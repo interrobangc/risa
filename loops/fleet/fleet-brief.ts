@@ -28,7 +28,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
 import { REMOVE } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { span } from "../shared/span.ts";
@@ -46,7 +45,7 @@ import { machineName } from "../config/machine-name.ts";
 import { accountChoice, accountEnv, accountsProgram } from "../providers/door.ts";
 import { hubUrlOf, loadMachineConfig } from "../config/machine.ts";
 import { listHubRecords, putHubRecord } from "../store/hub-kinds.ts";
-import { envAccount, readUsage, staleMsOf } from "../usage/door.ts";
+import { envAccount, readUsage, staleMsOf, usageFolderFor } from "../usage/door.ts";
 
 /** The old stored brief's file: now only deleted from the store, once, on a hub write. */
 export const BRIEF_FILE = "fleet-brief.json";
@@ -310,10 +309,6 @@ export function briefPrompt({
   return `${text.slice(0, end)}${tail}`;
 }
 
-/** The usage readings folder, as the tick reads it (dispatch.mjs pathsOf). */
-const usageDirFor = (main: string, env: Record<string, string | undefined>) =>
-  env.RISA_USAGE_DIR || join(dirname(env.RISA_SESSIONS_DIR || join(main, ".loops", ".sessions")), ".usage");
-
 /** The env a claude started for a new backlog session in MAIN gets. */
 const writerEnv = (main: string, env: Record<string, string | undefined>) =>
   accountEnv(env, accountChoice({ main, pin: GETS.as.login, env })?.dir);
@@ -321,7 +316,7 @@ const writerEnv = (main: string, env: Record<string, string | undefined>) =>
 /** The drain state of the account a new backlog session in MAIN opens on, as the tick reads it. */
 export function writerDrain(main: string, env: Record<string, string | undefined>, now: number) {
   const account = envAccount(writerEnv(main, env));
-  return drainDecision(readUsage(usageDirFor(main, env), { now, env, account }), {
+  return drainDecision(readUsage(usageFolderFor(main, env), { now, env, account }), {
     ...drainSettings(env, planOf(account, env)),
     now,
     staleMs: staleMsOf(env),

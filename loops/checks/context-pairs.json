@@ -171,6 +171,6 @@
     "test-support -> sessions": 7,
     "test-support -> store": 4,
     "usage -> config": 1,
-    "usage -> providers": 4
+    "usage -> providers": 5
   }
 }
