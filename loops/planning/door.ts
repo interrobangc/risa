@@ -55,6 +55,7 @@ export type { SliceFields, UnitKind } from "./slice-fields.ts";
 export type { StatusRow } from "./status.ts";
 export {
   NO_CARD_WAIT,
+  cardAt,
   cardIn,
   cardSection,
   oneLine,

@@ -1,5 +1,6 @@
 // The card's text: a PRD's `## Card` section rendered, found, read back and replaced, and the marks
 // its fields go by. Who asks the card, and whether its answer lets a plan go on, is not known here.
+import { fenceReader } from "../shared/headings.ts";
 /**
  * A `## Card` section as read back: the ask's id, its state, the answer the state line
  * names (null for "not waited") and the quoted text.
@@ -64,41 +65,23 @@ export function splitOutside(text: string) {
 /** Whether LINE is a level-2 heading (the end of a section). */
 const isH2 = (line: string) => /^## /.test(line);
 
-/**
- * A fence line's run (its character repeated, three or more) and what follows it, or null
- * (CommonMark: up to three spaces of indent).
- */
-function fenceOf(line: string): { run: string; rest: string } | null {
-  const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-  return m ? { run: m[1], rest: m[2] } : null;
-}
-
-/** Where the `## Card` section is in LINES: [start, end) (end at the next `## ` or the end), or null. */
-function sectionAt(lines: string[]): [number, number] | null {
-  // The open fence's run; closed only by a line of the same character at least as long, with only white space after it.
-  let fence: string | null = null;
+/** The lines the `## Card` section takes in PRD, counted from 0: from its heading up to END; null with none. */
+export function cardAt(prd: string): { start: number; end: number } | null {
+  const lines = prd.split("\n");
+  const fenced = fenceReader();
   let start = -1;
-  for (let i = 0; i < lines.length; i++) {
-    const f = fenceOf(lines[i]);
-    if (fence) {
-      if (f && f.run[0] === fence[0] && f.run.length >= fence.length && !f.rest.trim()) fence = null;
-      continue;
-    }
-    if (f && !(f.run[0] === "`" && f.rest.includes("`"))) {
-      fence = f.run;
-      continue;
-    }
-    if (start < 0 && lines[i].trimEnd() === HEADING) start = i;
-    else if (start >= 0 && isH2(lines[i])) return [start, i];
+  for (const [i, line] of lines.entries()) {
+    if (fenced(line)) continue;
+    if (start < 0 && line.trimEnd() === HEADING) start = i;
+    else if (start >= 0 && isH2(line)) return { start, end: i };
   }
-  return start < 0 ? null : [start, lines.length];
+  return start < 0 ? null : { start, end: lines.length };
 }
 
 /** The raw `## Card` section of PRD, without its trailing blank lines; null with none. */
 export function cardIn(prd: string): string | null {
-  const lines = prd.split("\n");
-  const at = sectionAt(lines);
-  return at ? lines.slice(at[0], at[1]).join("\n").replace(/\s+$/, "") + "\n" : null;
+  const at = cardAt(prd);
+  return at ? prd.split("\n").slice(at.start, at.end).join("\n").replace(/\s+$/, "") + "\n" : null;
 }
 
 /** The `## Card` section of PRD, read back; null with none or one not in the shape cardSection writes. */
@@ -126,9 +109,9 @@ export function readCard(prd: string): Card | null {
 /** PRD with its `## Card` section replaced by SECTION, or SECTION appended; the rest byte for byte. */
 export function withCard(prd: string, section: string): string {
   const lines = prd.split("\n");
-  const at = sectionAt(lines);
+  const at = cardAt(prd);
   if (!at) return `${prd.replace(/\n*$/, "")}${prd.trim() ? "\n\n" : ""}${section}`;
-  const [start, end] = at;
+  const { start, end } = at;
   const before = lines.slice(0, start).join("\n");
   const after = lines.slice(end).join("\n");
   const head = start > 0 ? `${before}\n` : "";

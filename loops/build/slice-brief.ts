@@ -27,7 +27,7 @@
 // RISA-3447).
 import { backlogIds } from "../config/config.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
-import { planFile } from "../planning/door.ts";
+import { cardAt, planFile } from "../planning/door.ts";
 
 type Ids = { pattern: string; lookupPattern?: string; normalize?: (id: string) => string };
 type Heading = { at: number; level: number; text: string };
@@ -525,12 +525,12 @@ export function citedParts(prdText: string, cites: ReturnType<typeof citations>)
 
   // The card the user answered, always and whole, under its rule line (card-gate):
   // never cut like a long Decisions table, never embedded twice when cited.
-  const card = hs.find((o) => o.level === 2 && norm(o.text) === "card");
+  const card = cardAt(prdText);
   if (card) {
-    const end = sectionEnd(lines, hs, card);
-    const text = block(lines, card.at + 1, end);
+    const { start, end } = card;
+    const text = block(lines, start + 1, end);
     if (text)
-      picked.push({ at: card.at, range: [card.at, end], label: "_Card_", text: `${CARD_RULE}\n\n${text}` });
+      picked.push({ at: start, range: [start, end], label: "_Card_", text: `${CARD_RULE}\n\n${text}` });
   }
 
   // Headings it names, whole.

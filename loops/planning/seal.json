@@ -19,6 +19,7 @@
     "builderTopic",
     "busyBranches",
     "busyTopics",
+    "cardAt",
     "cardIn",
     "cardSection",
     "checkPlans",

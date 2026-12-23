@@ -14,7 +14,7 @@ The page accepted by rewrite-review on 2026-12-22 under the user's delegation (R
 - **The check of a plan before it is built:** `planCli`, the whole of `check-plan.mjs --plan`, told which topics run and what they hold (`RunningRead`), and `anchorsRun`, the files and names a plan gives against a base.
 - **How a topic is built:** the model its planner opens on (`plannerModelFor`, by its row's flags, `plannerFlags`), whether one builder session builds it whole (`builderTopic`, with its flags `topicFlags`, `rowFlags`), and whether a start gives it one (`markBuilder`, by the setting `builderDefault` reads).
 
-- **The card's text:** the PRD's _Card_ section written (`cardSection`), found (`cardIn`), read back (`readCard`) and replaced (`withCard`), an answer as one line (`oneLine`), the row flag that lets a plan go on without the answer (`NO_CARD_WAIT`), where a field ends (`opensField`) and splits (`splitOutside`), and the later parts read (`laterOf`) and filed through the backlog command the caller hands in (`fileLater`).
+- **The card's text:** the PRD's _Card_ section written (`cardSection`), found (`cardIn`, its lines by `cardAt`), read back (`readCard`) and replaced (`withCard`), an answer as one line (`oneLine`), the row flag that lets a plan go on without the answer (`NO_CARD_WAIT`), where a field ends (`opensField`) and splits (`splitOutside`), and the later parts read (`laterOf`) and filed through the backlog command the caller hands in (`fileLater`).
 
 Other code gets parsed parts and rows, never a path built by hand or a pattern over the plan's text.
 

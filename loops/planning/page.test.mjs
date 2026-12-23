@@ -67,7 +67,6 @@ const namesCard = (/** @type {string} */ line) =>
 /** Who names the card's section outside planning, and why. */
 const CARD_ELSEWHERE = {
   "loops/asks/card-gate.ts": "a refusal's words name the section; attention's round",
-  "loops/build/slice-brief.ts": "quotes the section whole beside the PRD's cited ones; build's round",
   "loops/commands/usage.ts": "the help of `risa card`",
 };
 

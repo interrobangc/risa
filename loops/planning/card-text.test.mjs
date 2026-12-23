@@ -1,7 +1,7 @@
 // The card's text (card-text.ts): the section written, read back and replaced, a quoted one in a fence
 // never taken for it, and where a field ends.
 import { describe, expect, it } from "vitest";
-import { cardIn, cardSection, opensField, readCard, splitOutside, withCard } from "./card-text.ts";
+import { cardAt, cardIn, cardSection, opensField, readCard, splitOutside, withCard } from "./card-text.ts";
 
 const TEXT = `**Build:** the gate.
 
@@ -50,6 +50,14 @@ describe("cardSection and readCard", () => {
     const byHand = `${PRD}\n## Card\n\nBuild the gate.\n`;
     expect(readCard(byHand)).toBeNull();
     expect(cardIn(byHand)).toBe("## Card\n\nBuild the gate.\n");
+  });
+});
+
+describe("cardAt", () => {
+  it("gives the section's lines, its heading first, past inline code that opens a line", () => {
+    const prd = "# P\n\n```a``` is inline\n\n## Card\n\nx\n\n## After\n";
+    expect(cardAt(prd)).toEqual({ start: 4, end: 8 });
+    expect(cardAt("# P\n")).toBeNull();
   });
 });
 

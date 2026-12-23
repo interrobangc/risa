@@ -6,7 +6,8 @@ type Part = { heading?: string; lines: string[] };
 /**
  * A fence reader (RISA-2945): each call takes the next line and says whether it's fenced (an
  * opener, inside, or the closer). A fence opens on 3+ backticks or tildes and closes only on the
- * same character, at least as long, with nothing after.
+ * same character, at least as long, with nothing after; backticks with another after them on
+ * their line are inline code, not an opener.
  */
 export function fenceReader() {
   let fence: string | undefined;
@@ -16,7 +17,7 @@ export function fenceReader() {
       if (close && close[1][0] === fence[0] && close[1].length >= fence.length) fence = undefined;
       return true;
     }
-    const open = /^ {0,3}(`{3,}|~{3,})/.exec(l);
+    const open = /^ {0,3}(`{3,}(?!.*`)|~{3,})/.exec(l);
     if (open) fence = open[1];
     return Boolean(open);
   };
