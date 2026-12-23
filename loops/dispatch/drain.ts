@@ -33,8 +33,8 @@ import {
   readAccountState,
   writeAccountState,
 } from "../providers/door.ts";
-import { autoSwapDecision, autoSwapState, swapPercent, usableTarget } from "../scheduling/account-choice.ts";
-import type { AccountDrain } from "../scheduling/account-choice.ts";
+import { autoSwapDecision, autoSwapState, swapPercent, usableTarget } from "../scheduling/door.ts";
+import type { AccountDrain } from "../scheduling/door.ts";
 import { envAccount, markStalled, readReadings, readUsage, staleMsOf } from "../usage/door.ts";
 import { toolCmd } from "../config/config.ts";
 import { HERE, HOLD_SESSION } from "./base.ts";
