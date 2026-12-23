@@ -1,13 +1,13 @@
-// `risa answer <id> <option> --settled` (asks-needs-user slice 4, RISA-2610): `asks/ask.ts answer`
+// `risa answer <id> <option> --settled` (asks-needs-user slice 4, RISA-2610): `ask-front.ts answer`
 // run as a child on a temp asks folder, and answerAsk's settle guard for asks filed before the
 // needs-you mark (a card, a question that won't default). Fictional data.
 import { describe, expect, it } from "vitest";
 import { AskError, answerAsk, createAsk, getAsk, markRelayed } from "../attention/door.ts";
 import { storeFor } from "../attention/asks-store.ts";
-import { isGo } from "./card-gate.ts";
+import { isGo } from "../planning/door.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
-const ASK = new URL("./ask.ts", import.meta.url).pathname;
+const ASK = new URL("./ask-front.ts", import.meta.url).pathname;
 const T0 = Date.parse("2026-01-05T10:00:00Z");
 
 const question = (/** @type {string} */ dir, extra = {}) =>

@@ -15,6 +15,8 @@ The page accepted by rewrite-review on 2026-12-22 under the user's delegation (R
 - **How a topic is built:** the model its planner opens on (`plannerModelFor`, by its row's flags, `plannerFlags`), whether one builder session builds it whole (`builderTopic`, with its flags `topicFlags`, `rowFlags`), and whether a start gives it one (`markBuilder`, by the setting `builderDefault` reads).
 
 - **The card's text:** the PRD's _Card_ section written (`cardSection`), found (`cardIn`, its lines by `cardAt`), read back (`readCard`) and replaced (`withCard`), an answer as one line (`oneLine`), the row flag that lets a plan go on without the answer (`NO_CARD_WAIT`), where a field ends (`opensField`) and splits (`splitOutside`), and the later parts read (`laterOf`) and filed through the backlog command the caller hands in (`fileLater`).
+- **The card's gate**, over the asks a caller hands in (`AskPort`) and the words that wait on one (`WaitLine`): the topic's card (`findCard`), why a second is refused (`secondCard`), whether an answer is the user's go (`isGo`, `whyNoGo` in words), the PRD's section checked against its ask (`verifyCard`) and the finished plan stamped on it (`stampCard`).
+- **The running topics' hot files** a draft or a slice can clash with (`runningHot`, `hotTopics`, `isStanding`), over the registry's rows and the landed topics handed in.
 - **What the card's answer means:** whether an answer given after the plan finished is one still to act on (`isLateCard`, over the ask's fields handed in), and the one answer that isn't (`AS_CARDED`).
 
 Other code gets parsed parts and rows, never a path built by hand or a pattern over the plan's text.
@@ -52,6 +54,7 @@ A fact of another area is a value the caller hands in: whether the branch holds 
 - `anchors.ts`: a plan's file and symbol names against a base.
 - `planner-model.ts`, `builder-topic.ts`: the topic's row, read through backlog's door, and what it says of the planner's model and the builder. As programs they end on a broken config with one line.
 - `builder-default.ts`: the rule for a start's `builder` mark; `loops/sessions/builder-default.ts` is the program round it, and asks landing whether the branch holds code.
+- `card-gate.ts`: the gate a finish and a second card pass. `hot-topics.ts`: the running topics' hot files.
 - `card-text.ts`: the card's section and its fields' marks. `card-later.ts`: its later parts, read and filed.
 - `plans-move.ts`: the plans' half of the one-time move to the store (`risa backlog to-store`), and which topics are too busy to move. `loops/commands/backlog-moves.ts` joins it to the backlog's half and hands in who claims a topic.
 
@@ -59,7 +62,6 @@ A fact of another area is a value the caller hands in: whether the branch holds 
 
 Each stays where it is, takes only the door, and waits:
 
-- The card's ask and gate (`loops/asks/card.ts`, `card-gate.ts`): attention's round, with an ask port handed in, and the gate's read of running topics' hot files with them.
 - `loops/asks/card-goals.ts` and the skeptic records' folder (`loops/asks/skeptic-dir.ts`): review's round.
 - `loops/landing/plan-finish.ts` and `land.sh`'s plan text: landing's round.
 - `loops/build/slice-brief.ts` and `slice-prompt.ts`: build's.

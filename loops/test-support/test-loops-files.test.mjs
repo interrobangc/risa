@@ -29,7 +29,12 @@ describe("loopsFiles", () => {
   it("holds every loops/ module dispatch.mjs reaches, and their imports", () => {
     const files = loopsFiles();
     expect(files).toEqual(
-      expect.arrayContaining(["dispatch.mjs", "dispatch/dispatch-pick.ts", "asks/ask.ts", "sessions/bye.ts"]),
+      expect.arrayContaining([
+        "dispatch.mjs",
+        "dispatch/dispatch-pick.ts",
+        "commands/ask-front.ts",
+        "sessions/bye.ts",
+      ]),
     );
     expect(files.some((f) => f.includes(".test."))).toBe(false);
     // Closed: each listed module's loops/ imports are listed too.
@@ -316,14 +321,14 @@ describe("the front door's route lookup in fixtures (RISA-1902)", () => {
       expect.arrayContaining(["commands/cli.ts", "commands/route.ts", "commands/routes.ts"]),
     );
     // The dispatcher and its lander import the launcher (their jobs start the front door), so
-    // only the roots that never start it are read. ask.ts reaches autostart, which reads and
+    // only the roots that never start it are read. ask-front.ts reaches autostart, which reads and
     // stops the dispatcher through lock-holder.ts, never state.ts and the front door it reaches
     // (RISA-4173: ~200 files copied, not ~100). The files are named, not counted, and each
     // must exist, so a rename can't pass the case emptily.
-    const plain = loopsFiles({ roots: ["loops/asks/ask.ts", "loops/sessions/bye.ts"] });
+    const plain = loopsFiles({ roots: ["loops/commands/ask-front.ts", "loops/sessions/bye.ts"] });
     expect(plain).not.toContain("commands/route.ts");
     expect(plain).not.toContain("commands/routes.ts");
-    const ask = loopsFiles({ roots: ["loops/asks/ask.ts"] });
+    const ask = loopsFiles({ roots: ["loops/commands/ask-front.ts"] });
     for (const out of ["dispatch/state.ts", "commands/cli.ts", "commands/route.ts", "commands/routes.ts"]) {
       expect(existsSync(join(ROOT, "loops", out)), out).toBe(true);
       expect(ask).not.toContain(out);

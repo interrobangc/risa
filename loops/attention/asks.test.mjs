@@ -18,8 +18,8 @@ import {
   settleAsk,
   settleDue,
   shorten,
-  withAskLock,
 } from "./door.ts";
+import { withAskLock } from "./asks-store.ts";
 import { markAskerPush, markPushed, markRelayed } from "./reach-marks.ts";
 import { relayPlan } from "./reach.ts";
 import { age } from "../shared/age.ts";
@@ -450,7 +450,7 @@ describe("defaults", () => {
       "--input-type=module",
       "-e",
       `import { existsSync, writeFileSync } from "node:fs";
-      import { withAskLock } from ${JSON.stringify(ASKS)};
+      import { withAskLock } from ${JSON.stringify(new URL("./asks-store.ts", import.meta.url).pathname)};
       const dir = process.argv[1];
       const wait = (n) => { while (!existsSync(dir + "/" + n)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10); };
       let hooked = false;

@@ -16,8 +16,9 @@ import {
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { clearSentAsks, clearableAsks, moveAsks } from "./asks-import.ts";
-import { IMPORTING, ON_HUB, storeHooks } from "../attention/asks-store.ts";
-import { readMarker, updateMarker, createAsk } from "../attention/door.ts";
+import { IMPORTING, ON_HUB, storeHooks } from "./asks-store.ts";
+import { createAsk } from "./door.ts";
+import { readMarker, updateMarker } from "./asks-store.ts";
 import { connect } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";

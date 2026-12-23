@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { scaledWait } from "../test-support/test-limits.mjs";
-import { moveAsks } from "../asks/asks-import.ts";
+import { moveAsks } from "../attention/asks-import.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import {
   T0,

@@ -211,7 +211,7 @@ export const routes: Route[] = [
   ts("answer", "asks", "loops/commands/arms.ts", { gone: true }),
   ts("skeptic", "asks", "loops/commands/arms.ts"),
   ts("notice", "attention", "loops/commands/arms.ts", { spellings: ["notices"], gone: true }),
-  node("card", "asks", "loops/asks/card.ts"),
+  node("card", "asks", "loops/commands/card.ts"),
   node("activity", "sessions", "loops/sessions/activity.ts", { defaults: [sessionsDir] }),
   node("usage", "commands", "loops/cost/usage.mjs", { defaults: [usageDir], gone: true }),
   node("account", "commands", "loops/commands/account-front.ts", { defaults: [usageDir] }),

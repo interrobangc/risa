@@ -181,7 +181,7 @@ export function contextStep(
       };
     });
   const askTool = (args: string[]) =>
-    run("node", [join(HERE, "asks", "ask.ts"), ...args], {
+    run("node", [join(HERE, "commands", "ask-front.ts"), ...args], {
       cwd: p.main,
       env: { ...env, RISA_ASKS_DIR: p.asks },
     });
@@ -522,7 +522,7 @@ export function stuckStep(
       fn(s.stuck as any);
     });
   const askTool = (args: string[]) =>
-    run("node", [join(HERE, "asks", "ask.ts"), ...args], {
+    run("node", [join(HERE, "commands", "ask-front.ts"), ...args], {
       cwd: p.main,
       env: { ...env, RISA_ASKS_DIR: p.asks },
     });
@@ -1089,7 +1089,7 @@ export function inboxReportStep(
   const r = run(
     "node",
     [
-      join(HERE, "asks", "ask.ts"),
+      join(HERE, "commands", "ask-front.ts"),
       "ask",
       "--topic",
       "dispatch",

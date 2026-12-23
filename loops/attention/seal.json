@@ -1,6 +1,6 @@
 {
   "door": "loops/attention/door.ts",
-  "entries": ["loops/attention/notice.ts"],
+  "entries": ["loops/attention/asks-import.ts", "loops/attention/notice.ts"],
   "imports": [
     "backlog",
     "config",
@@ -47,6 +47,7 @@
     "awaitingAsks",
     "awaitsAnswer",
     "blocksOf",
+    "changeAsk",
     "clearShown",
     "clock",
     "countdown",
@@ -139,19 +140,15 @@
     "withdrawNotice"
   ],
   "temporary": {
-    "holdsTopic": "scheduling's round",
-    "MOVE_WAIT_MS": "part 6: asks-import.ts reads and marks the folder it moves",
-    "RENUMBERED_MS": "part 6: asks-import.ts reads and marks the folder it moves",
-    "askFileIds": "part 6: asks-import.ts reads and marks the folder it moves",
-    "asksConfigOf": "part 6: asks-import.ts reads and marks the folder it moves",
-    "highestNumber": "part 6: asks-import.ts reads and marks the folder it moves",
-    "readAskFile": "part 6: asks-import.ts reads and marks the folder it moves",
-    "readMarker": "part 6: asks-import.ts reads and marks the folder it moves",
-    "takeAskLock": "part 6: asks-import.ts reads and marks the folder it moves",
-    "takeMoveLock": "part 6: asks-import.ts reads and marks the folder it moves",
-    "updateMarker": "part 6: asks-import.ts reads and marks the folder it moves",
-    "withAskLock": "part 6: asks-import.ts reads and marks the folder it moves",
-    "withSent": "part 6: asks-import.ts reads and marks the folder it moves",
-    "changeAsk": "part 6: the card's stamp"
+    "holdsTopic": "scheduling's round"
+  },
+  "leaving": {
+    "loops/fleet/door.ts": "the move goes when every project is on the hub",
+    "loops/sessions/facts-paths.ts": "sessions' round",
+    "loops/sessions/sessions.ts": "sessions' round",
+    "loops/store/private-store-write.ts": "the move goes when every project is on the hub"
+  },
+  "entering": {
+    "loops/attention/asks-import.ts": "the move goes when every project is on the hub"
   }
 }

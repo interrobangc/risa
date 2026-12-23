@@ -167,6 +167,8 @@ describe("asks --watch", () => {
   it("is a watch by its own command line, never a shell or prompt naming it", () => {
     expect(isAsksWatch(WATCH)).toBe(true);
     expect(isAsksWatch("node /h/loops/ask.mjs asks --watch")).toBe(true);
+    expect(isAsksWatch("node /h/loops/commands/ask-front.ts asks --watch")).toBe(true);
+    expect(isAsksWatch("node /h/loops/commands/ask-front.ts asks --relay")).toBe(false);
     expect(isAsksWatch("/bin/bash -c eval 'risa asks --watch'")).toBe(false);
     expect(isAsksWatch('claude "keep risa asks --watch running"')).toBe(false);
     expect(isAsksWatch("node /h/loops/asks/ask.ts asks --list")).toBe(false);

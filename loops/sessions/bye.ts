@@ -112,7 +112,7 @@ const ONE_WAIT = new RegExp(String.raw`${RISA_CALL}\s+wait\s+any(?:\s+--timeout\
 
 /**
  * A shell running the session's own watcher, `risa tend --watch` or `risa asks --watch`
- * (sessions/tend.ts, asks/ask.ts; either word order), the session's long-running listener and
+ * (sessions/tend.ts, commands/ask-front.ts; either word order), the session's long-running listener and
  * not unfinished work (RISA-1768). The risa call (`risa`, or a path ending `/risa`) is the
  * shell's whole command: the `-c` text, or the harness's `eval '…'`, after at most a `cd DIR &&`,
  * ending in optional redirects and `&` or `& disown`. A chain (`sleep 30; risa tend --watch`),

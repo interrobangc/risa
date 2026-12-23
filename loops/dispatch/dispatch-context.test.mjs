@@ -540,7 +540,7 @@ const tickHere = (/** @type {any} */ home = homeOf(null)) => {
   }
 };
 const answer = (id, text) =>
-  execFileSync("node", [scripts("asks/ask.ts"), "answer", id, text], {
+  execFileSync("node", [scripts("commands/ask-front.ts"), "answer", id, text], {
     env: { ...env, RISA_ASKS_DIR: asksDir },
     encoding: "utf8",
   });

@@ -61,7 +61,7 @@ function report(text: string, env: Env, cwd: string) {
   if (!asks) throw new Error("no asks folder (RISA_ASKS_DIR unset, not in a git repo)");
   // A tick ended between the report and its stamp comes back with the same text: filed once.
   const words = ["ask", "--topic", "jobs", "--unless-same", "--report", text];
-  const r = runHere("asks/ask.ts", words, { ...env, RISA_ASKS_DIR: asks }, cwd);
+  const r = runHere("commands/ask-front.ts", words, { ...env, RISA_ASKS_DIR: asks }, cwd);
   if (r.status !== 0) throw new Error(lastLine(r) || `ask exited ${r.status}`);
 }
 

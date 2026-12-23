@@ -131,7 +131,7 @@ async function questions({ session, asksDir, env, unheard }: Scan, all: boolean)
     kind: "ask",
     ids: [id],
     title: `${id}, your question: ${shorten(ask.text, 120)}`,
-    args: ["asks/ask.ts", "ask", "--wait", id],
+    args: ["commands/ask-front.ts", "ask", "--wait", id],
     at: ms(ask.askedAt),
     over: end > 0,
   });
@@ -373,7 +373,7 @@ async function waitAny(main: string, timeoutS: number | null): Promise<number> {
   try {
     standing("messages", "a message", ["commands/message-front.ts", "messages", "--wait", "--main", main]);
     if (session === "backlog" && (record ? record.kind === "backlog" : true))
-      standing("relay", "other sessions' questions to relay", ["asks/ask.ts", "asks", "--watch"]);
+      standing("relay", "other sessions' questions to relay", ["commands/ask-front.ts", "asks", "--watch"]);
     let lookAt = 0;
     let looking = false;
     let failed: { error: unknown } | null = null;

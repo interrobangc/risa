@@ -24,7 +24,7 @@ const BIN_RISA = fileURLToPath(new URL("../../bin/risa", import.meta.url));
 const NODE_STUBS = [
   "loops/cost/metrics.ts",
   "loops/planning/anchors.ts",
-  "loops/asks/ask.ts",
+  "loops/commands/ask-front.ts",
   "loops/attention/notice.ts",
   "loops/asks/skeptic.ts",
   "loops/sessions/wait-any.ts",
@@ -372,9 +372,9 @@ function caseScript(
 
 /** The program each command starts, under loops/. */
 const PROGRAM = {
-  ask: "asks/ask.ts",
-  asks: "asks/ask.ts",
-  answer: "asks/ask.ts",
+  ask: "commands/ask-front.ts",
+  asks: "commands/ask-front.ts",
+  answer: "commands/ask-front.ts",
   skeptic: "asks/skeptic.ts",
   notice: "attention/notice.ts",
   notices: "attention/notice.ts",

@@ -1,0 +1,57 @@
+// What the ask, asks and answer commands share (ask-front.ts, ask-filing.ts, asks-front.ts): the refusal,
+// their clock, the asks folder and their options.
+import { readFileSync } from "node:fs";
+import { toolCmd } from "../config/config.ts";
+
+export const fail: (msg: string, code?: number) => never = ((msg: string, code = 1) => {
+  console.error(`${toolCmd.prd}: ${msg}`);
+  process.exit(code);
+}) as (msg: string, code?: number) => never;
+
+/** Now, ms: RISA_CLOCK_FILE's epoch seconds when set (as dispatch.mjs reads it), else the real clock. */
+export const nowOf = () => {
+  const file = process.env.RISA_CLOCK_FILE;
+  if (file) {
+    const s = Number(readFileSync(file, "utf8").trim());
+    if (Number.isFinite(s)) return s * 1000;
+  }
+  return Date.now();
+};
+
+export const dirOf = () =>
+  process.env.RISA_ASKS_DIR || fail(`RISA_ASKS_DIR isn't set (run this through ${toolCmd.prd})`);
+
+/** The parsed options: a valued one its text, a flag `true`; --option every value. */
+export type Options = { option: string[]; [name: string]: any };
+
+// Each option takes one value; --option repeats.
+export function parse(argv: string[], valued: string[], flags: string[] = []) {
+  const opts: Options = { option: [] };
+  const rest: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    const name = a.startsWith("--") ? a.slice(2) : null;
+    if (name && valued.includes(name)) {
+      // One that is a flag too (`asks --done`, then `--shown`) takes no value when none follows.
+      if (flags.includes(name) && (argv[i + 1] == null || argv[i + 1].startsWith("--"))) {
+        opts[name] = true;
+        continue;
+      }
+      const v = argv[++i];
+      if (v == null) fail(`--${name} needs a value`);
+      if (name === "option") opts.option.push(v);
+      else opts[name] = v;
+    } else if (name && flags.includes(name)) opts[name] = true;
+    else if (name) fail(`unknown option ${a}`);
+    else rest.push(a);
+  }
+  return { opts, rest };
+}
+
+/** A days knob from the environment (fractions allowed), else FALLBACK; anything but a number at least 0 is refused. */
+export const daysOf = (key: string, fallback: number) => {
+  const v = process.env[key];
+  if (v == null || v === "") return fallback;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : fail(`${key} must be a number of days at least 0, not "${v}"`);
+};

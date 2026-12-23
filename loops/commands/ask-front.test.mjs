@@ -1,4 +1,4 @@
-// pnpm prd ask | asks | answer (ask.ts, run straight: the front door, commands/cli.ts, only where
+// pnpm prd ask | asks | answer (ask-front.ts, run straight: the front door, commands/cli.ts, only where
 // a case says so) against a throwaway RISA_ASKS_DIR. osascript is a stub that records its
 // arguments (never a real notification), and RISA_ASK_NOTIFY names stub hooks.
 import { spawn, spawnSync } from "node:child_process";
@@ -27,7 +27,7 @@ import { LOGIN_SESSION } from "../dispatch/login-check.ts";
 import { CAP_SESSION } from "../dispatch/watchdog.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
-import { recordVerdict } from "./skeptics.ts";
+import { recordVerdict } from "../asks/skeptics.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
@@ -38,11 +38,11 @@ vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 /** S seconds, scaled for the load, as a script's seconds argument. */
 const secs = (s) => String(Math.round(scaledWait(s * 1000) / 1000));
 
-const FRONT = new URL("../commands/cli.ts", import.meta.url).pathname;
-// ask.ts itself: the front door (bash, then commands/cli.ts) adds two process starts a call and
+const FRONT = new URL("./cli.ts", import.meta.url).pathname;
+// ask-front.ts itself: the front door (bash, then commands/cli.ts) adds two process starts a call and
 // only sets the folders these tests set, so only the route's own cases go through it.
-const ASK_MJS = new URL("./ask.ts", import.meta.url).pathname;
-const BACKLOG = new URL("../commands/backlog-front.ts", import.meta.url).pathname;
+const ASK_MJS = new URL("./ask-front.ts", import.meta.url).pathname;
+const BACKLOG = new URL("./backlog-front.ts", import.meta.url).pathname;
 /** The notification names the project, capitalized. */
 const PROJECT = loadConfig().config.name.replace(/^./, (c) => c.toUpperCase());
 
@@ -88,7 +88,7 @@ beforeEach(() => {
     delete env[k];
   // Hermetic: an empty records folder of its own, so no live backlog session is a go-between.
   env.RISA_SESSIONS_DIR = mkdtempSync(join(root, "sessions-"));
-  // The hook's limit: ask.ts's default 10 s, scaled, so a hook that only runs slowly isn't cut off.
+  // The hook's limit: ask-front.ts's default 10 s, scaled, so a hook that only runs slowly isn't cut off.
   env.RISA_ASK_NOTIFY_TIMEOUT = secs(10);
 });
 afterEach(() => {

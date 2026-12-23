@@ -3,7 +3,7 @@
 // so its heartbeat's waitingAt is read by no one. The dispatcher, which keeps the tender
 // alive, reads it here, in the tick's keep-alive part, by the pattern of inboxReportStep.
 //
-//   - tenderWaitStep(p, { dryRun, env, out, now }): one report (ask.ts --report, session
+//   - tenderWaitStep(p, { dryRun, env, out, now }): one report (ask-front.ts --report, session
 //     KEEP_SESSION) once the live tender has waited WAIT_MIN (RISA_TEND_WAIT_MIN) minutes,
 //     recorded as the state's tenderWaitReported (its waitingAt): a new waitingAt reports
 //     again; no wait (cleared, under WAIT_MIN, or no live tender) clears the record. A dry
@@ -53,7 +53,7 @@ export function tenderWaitStep(
   const r = run(
     "node",
     [
-      join(HERE, "asks", "ask.ts"),
+      join(HERE, "commands", "ask-front.ts"),
       "ask",
       "--topic",
       "dispatch",

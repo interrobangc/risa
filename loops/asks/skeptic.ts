@@ -67,7 +67,7 @@ import { checkoutRoot, loadConfig, toolCmd } from "../config/config.ts";
 import { DocError, roleDoc } from "../roles/door.ts";
 import { hotfixOf, hotfixRecord } from "../landing/land-target.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { runningTopics } from "./card-gate.ts";
+import { runningTopics } from "../commands/card-facts.ts";
 import { cardGoals, parseGoals } from "./card-goals.ts";
 import { lastAnswer } from "./last-answer.ts";
 import { fixDiff, gitOut, trunkRef } from "./code-diff.ts";

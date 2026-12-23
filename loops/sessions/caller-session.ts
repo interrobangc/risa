@@ -1,5 +1,5 @@
 // caller-session.ts: the name of the session a command runs in, the one rule for the mail
-// (commands/message-facts.ts), a question's asker (asks/ask.ts), the one wait (wait-any.ts) and the
+// (commands/message-facts.ts), a question's asker (commands/ask-filing.ts), the one wait (wait-any.ts) and the
 // hand-over to the coordinator (hand-over.ts).
 import { realpathSync } from "node:fs";
 import { checkoutRoot } from "../config/config.ts";

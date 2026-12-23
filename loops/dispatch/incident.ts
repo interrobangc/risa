@@ -274,7 +274,7 @@ const defaultRun: Run = (cmd, args, opts) => {
   return { status: r.status, out: `${r.stdout ?? ""}${r.stderr ?? ""}`.trim() };
 };
 
-const ASK = join(dirname(fileURLToPath(import.meta.url)), "..", "asks", "ask.ts");
+const ASK = join(dirname(fileURLToPath(import.meta.url)), "..", "commands", "ask-front.ts");
 
 /** File through RUN in MAIN's asks: the ask's id, or null (one line on OUT). */
 async function file(

@@ -3,7 +3,7 @@
 // since its draft began (a go, or a send-back on a held row or one an ask used), with or without a
 // plan branch, and a branch carrying plan files refuses. The stub backlog's one row
 // has $ROW_FLAGS; each `prd set` is logged. Those landings run with the card gate off
-// (`planning.card: false`) but one; the gate itself (card-gate.ts's verify and stamp) is
+// (`planning.card: false`) but one; the gate itself (planning/card-gate.ts's verify and stamp) is
 // judged on finishPlan with its rows, PRD text and asks folder (a temp files store) injected.
 import { spawnSync } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";

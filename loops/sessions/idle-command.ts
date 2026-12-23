@@ -29,6 +29,8 @@ const WAITS = [
   new RegExp(
     `${NODE}loops/(?:asks/|sessions/)?(?:message|ask|watch|tend)\\.(?:ts|mjs)\\s(?:.*\\s)?--(?:wait|watch)\\b`,
   ),
+  // ask --wait and asks --watch since the command is a front.
+  new RegExp(`${NODE}loops/commands/ask-front\\.ts\\s(?:.*\\s)?--(?:wait|watch)\\b`),
   // messages --wait since the command is a front (RISA-4995).
   new RegExp(`${NODE}loops/commands/message-front\\.ts\\s(?:.*\\s)?--wait\\b`),
   // The one wait (its children are waits too).

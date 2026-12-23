@@ -13,7 +13,7 @@
 //            and a second liveState still finds it dead),
 //            an old ended job's record, log, exit and folder (`<id>.json`, `.log`,
 //            `.exit`, `.d` in the jobs dir), backlog archive for finished items, a moved
-//            asks folder's sent ask files the hub holds (asks/asks-import.ts clearSentAsks: a
+//            asks folder's sent ask files the hub holds (attention/asks-import.ts clearSentAsks: a
 //            running move or a hub that can't be read leaves them, not a failure); a dead
 //            lease only through queueing's dropStale, which keeps one retaken since; an
 //            unused release: removeRelease; a loose .loops/ file a week untouched), then
@@ -91,7 +91,7 @@ import { oldJobs } from "../jobs/door.ts";
 import { dropStale } from "../queueing/door.ts";
 import { ageOf } from "../shared/age.ts";
 import { namedJobs } from "../dispatch/lander-store.ts";
-import { clearSentAsks, clearableAsks } from "../asks/asks-import.ts";
+import { clearSentAsks, clearableAsks } from "../attention/asks-import.ts";
 import { binLink, jobLabel, jobToolOf, machineRepos, releasesDir, where } from "../fleet/door.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import { pinIn } from "../config/project-pin.ts";
@@ -1600,7 +1600,7 @@ function main() {
     const r = spawnSync(
       process.execPath,
       [
-        join(HERE, "..", "asks", "ask.ts"),
+        join(HERE, "ask-front.ts"),
         "ask",
         "--topic",
         "tidy",

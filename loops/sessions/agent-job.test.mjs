@@ -37,7 +37,7 @@ const SCRIPTS = {
   roots: [
     "loops/commands/job-front.ts",
     "loops/sessions/agent-job-result.ts",
-    "loops/asks/ask.ts",
+    "loops/commands/ask-front.ts",
     "loops/commands/job-lost.ts",
     "loops/sessions/headless.ts",
     "loops/sessions/session-names.ts",

@@ -63,26 +63,7 @@ export {
   standingReportIn,
 } from "./asks.ts";
 export { entries as queueEntries, hubOut } from "./asks-queue.ts";
-export {
-  MOVE_WAIT_MS,
-  RENUMBERED_MS,
-  askFileIds,
-  asksConfigOf,
-  asksDirOf,
-  asksIn,
-  asksProjectOf,
-  drainQueue,
-  highestNumber,
-  listStored,
-  onHub,
-  readAskFile,
-  readMarker,
-  takeAskLock,
-  takeMoveLock,
-  updateMarker,
-  withAskLock,
-  withSent,
-} from "./asks-store.ts";
+export { asksDirOf, asksIn, asksProjectOf, drainQueue, listStored, onHub } from "./asks-store.ts";
 export {
   COORDINATOR_MIN,
   IDLE_MIN,

@@ -2,7 +2,7 @@
 // stall question on (`asks --to-coordinator`, asks.ts handToCoordinator), and heldFor keeps
 // it from the go-between and the dispatcher's fallback for COORDINATOR_MIN minutes from its
 // `handedAt`, then it reaches the user by itself. Pure checks against asks.ts; command
-// checks through ask.ts itself (ask.test.mjs runs the front door) against throwaway asks, sessions and mailbox folders;
+// checks through ask-front.ts itself (ask-front.test.mjs runs the front door) against throwaway asks, sessions and mailbox folders;
 // the mailbox is on the file's one hub (hub-mailbox-fixture.ts, direct-messaging-4), which the
 // cases' own pickup and lists reach in this process (RISA-4546).
 import { spawnSync } from "node:child_process";
@@ -17,10 +17,10 @@ import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
-// The node starts of ask.ts, and the hub children they run, share one compile cache (RISA-4566).
+// The node starts of ask-front.ts, and the hub children they run, share one compile cache (RISA-4566).
 const compileCache = useCompileCache();
 
-const ASK = new URL("./ask.ts", import.meta.url).pathname;
+const ASK = new URL("./ask-front.ts", import.meta.url).pathname;
 const MIN = 60_000;
 const T0 = Date.parse("2026-11-29T10:00:00Z");
 

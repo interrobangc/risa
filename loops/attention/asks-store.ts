@@ -20,7 +20,7 @@
 // its function and writes at that revision, again from the read while another write moved
 // it, until lockWaitMs, then "is busy" as the files form says.
 //
-// The move (asks/asks-import.ts) holds the folder lock IMPORTING while it sends a folder's asks
+// The move (attention/asks-import.ts) holds the folder lock IMPORTING while it sends a folder's asks
 // and writes the marker (`{ v: 1, project, at, renumbered, sent }`, updateMarker). The files
 // form's create and change wait while it stands (up to MOVE_WAIT_MS, then "is busy") and
 // choose the form again; each checks again once its write is its own: a change once it holds
@@ -267,9 +267,9 @@ export function takeAskLock(
   });
 }
 
-// ---- the move (asks/asks-import.ts) ----------------------------------------------
+// ---- the move (attention/asks-import.ts) ----------------------------------------------
 
-/** The folder lock a move to the hub holds (asks/asks-import.ts moveAsks); the files form's create and change wait on it. */
+/** The folder lock a move to the hub holds (attention/asks-import.ts moveAsks); the files form's create and change wait on it. */
 export const IMPORTING = ".importing";
 /** How long a create or change waits for a move: as long as a live holder's lock stands before it is stale. */
 export const MOVE_WAIT_MS = LOCK_STALE_MS;
@@ -352,7 +352,7 @@ export function updateMarker(dir: string, fn: (m: any) => any) {
 /**
  * The marker with SENT ids and RENUMBERED pairs added (each once); each id newly added to
  * `sent` also gets its send time NOW in `sentAt` (`{ <id>: <ISO time> }`), which the delete
- * of sent files reads (asks/asks-import.ts clearableAsks). The move's own first marker sets none.
+ * of sent files reads (attention/asks-import.ts clearableAsks). The move's own first marker sets none.
  */
 export const withSent = (
   m: any,
