@@ -128,6 +128,18 @@ describe("landing's page", () => {
     expect(importing("loops/dispatch/x.ts", "dispatch", seal.door, "landing")).toEqual([]);
   });
 
+  it("ships and proposes a release with nothing of the dispatcher's or the commands'", () => {
+    const own = readdirSync(HERE).filter((f) =>
+      /^(?:ship|tag|machine-move|report-signal)[\w-]*\.ts$/.test(f),
+    );
+    expect(own.length).toBeGreaterThan(12);
+    expect(
+      own.filter((f) =>
+        /(?:from |import\()"(?:\.\.\/)+(?:dispatch|commands)\//.test(codeIn(read(`${FOLDER}${f}`))),
+      ),
+    ).toEqual([]);
+  });
+
   it("knows a line that builds a path of its records, and not a field of the same name", () => {
     for (const line of [
       'join(main, ".loops", ".run-log.jsonl")',

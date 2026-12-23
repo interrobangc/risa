@@ -3,7 +3,7 @@
 What the agents a landing step opens are told: each part a fragment (prompt-text.ts documents
 the marks). Code fills in the values. What stands between two parts is never printed.
 
-The brief of the ship task a "Tag v<x>" answer opens (tag-proposal.ts's `shipBrief`);
+The brief of the ship task a "Tag v<x>" answer opens (ship-request.ts's `shipBrief`);
 `answered` on when the yes is dated. The ship task reads only the lines under
 `## From the user` as the user's word.
 

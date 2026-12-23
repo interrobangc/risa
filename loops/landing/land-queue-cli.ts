@@ -235,7 +235,7 @@ export async function main(
       if (pid == null) return usage("hold needs --pid P");
       const { ships, version } = opts;
       if (typeof ships !== "string") return (await hold({ ...base, id, pid })).gone ? 1 : 0;
-      const { shipHeld } = await import("./tag-proposal.ts");
+      const { shipHeld } = await import("./tag-facts.ts");
       const { pidAlive } = await import("./line-hold.ts");
       const held = () => pidAlive(pid) || shipHeld(ships)?.version === version;
       return (await hold({ ...base, id, pid, held })).gone ? 1 : 0;

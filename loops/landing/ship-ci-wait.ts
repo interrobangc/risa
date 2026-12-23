@@ -18,8 +18,6 @@
 import { spawnSync } from "node:child_process";
 import { ciClient } from "../testing/door.ts";
 
-const { commitRuns, listRuns, realIo } = await ciClient();
-
 /** How often the wait reads the runs. */
 export const POLL_MS = 30_000;
 /** How often a long wait says it is still waiting. */
@@ -69,7 +67,7 @@ export async function waitForCi(
     print = (line) => process.stdout.write(`${line}\n`),
     pollMs = POLL_MS,
   }: {
-    listRuns?: (sha: string) => CiRun[] | null;
+    listRuns?: (sha: string) => CiRun[] | null | Promise<CiRun[] | null>;
     sleep?: (ms: number) => Promise<unknown>;
     now?: () => number;
     limitMin: number;
@@ -82,7 +80,7 @@ export async function waitForCi(
   print(`waiting for CI on ${sha}`);
   let said = startedAt;
   for (;;) {
-    const step = waitStep({ runs: list(sha), sha, startedAt, now: now(), limitMin });
+    const step = waitStep({ runs: await list(sha), sha, startedAt, now: now(), limitMin });
     if (step !== "wait") return { step, minutes: minutes() };
     if (now() - said >= SAY_MS) {
       print(`still waiting for CI on ${sha} (${minutes()} min)`);
@@ -93,7 +91,8 @@ export async function waitForCi(
 }
 
 /** The runs on SHORT through gh: commitRuns on its full sha when git here knows it, else the latest. */
-export function ghRuns(short: string) {
+export async function ghRuns(short: string): Promise<CiRun[] | null> {
+  const { commitRuns, listRuns, realIo } = await ciClient();
   const r = spawnSync("git", ["rev-parse", "--verify", "--quiet", `${short}^{commit}`], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],

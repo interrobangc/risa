@@ -1,4 +1,4 @@
-// ship-starter.ts's starterProblem (who starts a ship, self-healing-3 US 12), ship.ts's
+// ship-starter.ts's starterProblem (who starts a ship, self-healing-3 US 12), ship-report.ts's
 // lastShip on a throwaway repo's tags, and `prd ship --by coordinator` through prd.sh on a
 // throwaway repo (a machine config listing it alone): fictional items, stub hooks that only
 // log, temp ships, asks and sessions folders, and no hub (no v<version> tag: the record
@@ -21,9 +21,9 @@ import { parse } from "../test-support/backlog-text.ts";
 import { backlogIds, loadConfig } from "../config/config.ts";
 import { FIXTURE_CONFIG, stubHookConfig } from "../test-support/config-fixture.mjs";
 import { itemsBetween } from "./releases.ts";
-import { lastShip } from "./ship.ts";
+import { lastShip } from "./ship-report.ts";
 import { STARTER_RULE, starterProblem } from "./ship-starter.ts";
-import { shipTaskYes } from "./tag-proposal.ts";
+import { shipTaskYes } from "./ship-request.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { bgClaudeStub } from "../test-support/bg-claude-stub.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
@@ -44,6 +44,7 @@ describe("starterProblem", () => {
     item: urgent,
     inRange: true,
     breaking: false,
+    urgentTopic: "fixes-urgent",
   };
 
   it("passes the user for any version", () => {
@@ -118,7 +119,7 @@ describe("starterProblem", () => {
         version,
         session,
         coordinatorLive: true,
-        shipTaskYes: shipTaskYes(session, version, asks),
+        shipTaskYes: shipTaskYes(session, version, asks, "dispatch"),
       }) === null;
     const task = "backlog-ship-v0-4-2";
     expect(passes(task, "0.4.2", [yes])).toBe(true);
@@ -131,6 +132,7 @@ describe("starterProblem", () => {
       [{ ...yes, answer: null, answeredAt: null }],
       [{ ...yes, defaulted: true }],
       [{ ...yes, topic: "other" }],
+      [{ ...yes, session: "backlog" }],
     ])
       expect(passes(task, "0.4.2", asks), JSON.stringify(asks)).toBe(false);
     for (const session of ["backlog", "backlog-20261202-174140-10db", "backlog-notes"])
@@ -408,7 +410,14 @@ describe("an agent-started hotfix with no item (RISA-2156)", () => {
       git: run,
       ids: backlogIds(loadConfig({ path: config }).config),
     }).includes(filed.id);
-    const facts = { by: "coordinator", version: "0.4.2", last: "0.4.1", for: filed.id, breaking: false };
+    const facts = {
+      by: "coordinator",
+      urgentTopic: "fixes-urgent",
+      version: "0.4.2",
+      last: "0.4.1",
+      for: filed.id,
+      breaking: false,
+    };
     expect(starterProblem({ ...facts, item, inRange })).toBeNull();
   });
 

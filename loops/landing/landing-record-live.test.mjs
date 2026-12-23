@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { gatherFinish } from "./finish.ts";
-import { headlessPush } from "./ship.ts";
+import { headlessPush } from "./ship-check.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-12-11T10:00:00Z");

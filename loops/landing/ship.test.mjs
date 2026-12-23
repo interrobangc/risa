@@ -21,7 +21,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { loadConfig } from "../config/config.ts";
 import { groupAlive } from "../shared/run-group.ts";
-import { nextPhases, PHASES, reportText, takeLock } from "./ship.ts";
+import { nextPhases, PHASES, takeLock } from "./ship-record.ts";
+import { reportText } from "./ship-report.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
 
@@ -738,7 +739,7 @@ describe("prd ship", () => {
   it(
     "gives the lock to one of many racers, its content whole as soon as it exists",
     async () => {
-      const shipUrl = new URL("./ship.ts", import.meta.url).href;
+      const shipUrl = new URL("./ship-record.ts", import.meta.url).href;
       // Each racer takes the lock, or reports why not; a holder keeps it a moment.
       const code = `import { takeLock } from ${JSON.stringify(shipUrl)};
       const r = takeLock(process.argv[1], "1.2." + process.pid);

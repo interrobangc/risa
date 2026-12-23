@@ -39,7 +39,6 @@
     "loops/landing/release-cmd.ts",
     "loops/landing/review.sh",
     "loops/landing/run-log.ts",
-    "loops/landing/ship.ts",
     "loops/landing/sync-changelog.ts",
     "loops/landing/unsynced.sh",
     "loops/landing/upgrade.ts",
@@ -75,6 +74,7 @@
   ],
   "exports": [
     "JournalDown",
+    "answerStep",
     "appendEvent",
     "blockedOf",
     "ciListPaths",
@@ -105,8 +105,11 @@
     "readRunLog",
     "releaseCarrying",
     "runLogPath",
+    "runShip",
     "sideNames",
     "sideRepos",
+    "tagHere",
+    "tagStep",
     "tailOf",
     "topicOfBranch",
     "triagedOf",
@@ -135,15 +138,12 @@
   "leaving": {
     "loops/checks/format-check.ts": "Risa's own ship (release/ship.ts), the user's to place",
     "loops/commands/card-facts.ts": "Part 4",
-    "loops/commands/message-send.ts": "Part 2",
-    "loops/commands/report-facts.ts": "Part 2 for the tag and the move, Part 6 for the retries",
+    "loops/commands/report-facts.ts": "Part 6 for the retries",
     "loops/cost/metrics.ts": "dispatch's round (land-idle.ts)",
     "loops/dispatch/dispatch-context.ts": "dispatch's round (land-idle.ts)",
-    "loops/dispatch/dispatch-pick.ts": "Part 2 for the tag, dispatch's round for land-idle.ts",
+    "loops/dispatch/dispatch-pick.ts": "dispatch's round (land-idle.ts)",
     "loops/dispatch/drain-core.ts": "Risa's own ship (release/ship.ts), the user's to place",
-    "loops/dispatch/keep-alive.ts": "Part 2",
     "loops/dispatch/lock-holder.ts": "fleet's round (workspace.ts)",
-    "loops/dispatch/urgent-hotfix.ts": "Part 2",
     "loops/fleet/fleet-brief.ts": "Risa's own ship (release/ship.ts), the user's to place",
     "loops/store/db-cli.ts": "Risa's own ship (release/ship.ts), the user's to place"
   },
@@ -157,7 +157,6 @@
     "loops/landing/landed.ts": "rewrite-sessions-12's Part 5",
     "loops/landing/machine-move.ts": "fleet's round",
     "loops/landing/refusal-cause.ts": "for good: loops/cost/metrics.ts, which vitest.config.mjs reaches",
-    "loops/landing/run-log.ts": "for good: loops/sessions/heartbeat.ts, on every hook",
-    "loops/landing/tag-proposal.ts": "Part 2"
+    "loops/landing/run-log.ts": "for good: loops/sessions/heartbeat.ts, on every hook"
   }
 }

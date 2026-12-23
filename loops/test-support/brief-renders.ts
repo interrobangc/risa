@@ -16,7 +16,7 @@ import { headlessPrompt } from "../sessions/slice-session.ts";
 import { carryOnPrompt } from "../sessions/open-session.ts";
 import { agentPrompt } from "../sessions/agent-job-prompt.ts";
 import { helperPrompt } from "../dispatch/base.ts";
-import { shipBrief } from "../landing/tag-proposal.ts";
+import { shipBrief } from "../landing/ship-request.ts";
 import { draftPrompt } from "../../release/ship.ts";
 
 const TOPIC = "bakery-shelves";

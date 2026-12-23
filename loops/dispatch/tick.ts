@@ -63,9 +63,10 @@ import {
   hubConfigured,
   workOffWhy,
   MAX_QUICK_DEATHS,
+  START_GRACE_MS,
 } from "./keep-alive.ts";
-import { listReleases } from "../landing/door.ts";
-import { answerStep, tagHere, tagStep } from "../landing/tag-proposal.ts";
+import { answerStep, listReleases, tagHere, tagStep } from "../landing/door.ts";
+import { signalReport } from "../commands/report-facts.ts";
 import { moveStep } from "../landing/machine-move.ts";
 import { topicFolder } from "../commands/topic-folder.ts";
 import { countsAs, describe, topicOfName } from "../roles/door.ts";
@@ -568,13 +569,19 @@ function tickOnce(
   });
   // The machine move (self-healing-3): the link follows the hub's newest release, whatever the
   // work switch and the home gate say (the link is the machine's).
-  if (!dryRun) moveStep(p, { env, out, list: releases, now });
+  if (!dryRun) moveStep(p, { env, out, list: releases, now, signal: signalReport });
   // The tag proposal (self-healing-3): Risa's own repo, at its home, with the work switch on;
   // its answer first (a yes goes to the live coordinator, else a ship task request), then a
   // new proposal.
   if (!dryRun && !homeBlocked && !workOffWhy(g.facts.work) && tagHere(env)) {
-    answerStep(p, g, { env, out });
-    tagStep(p, { ...g, state: readState(p.state) }, { env, out });
+    const handed = {
+      env,
+      out,
+      asker: DISPATCH_SESSION,
+      update: (fn: (s: Record<string, any>) => void) => void updateState(p.state, fn),
+    };
+    answerStep(p, g, { ...handed, startGraceMs: START_GRACE_MS, signal: signalReport });
+    tagStep(p, { ...g, state: readState(p.state) }, handed);
   }
   // The move's notices (fleet-state-3): a checkout still in files, a moved one's strays.
   moveNoticeStep(p, { dryRun, env, now, away, hub, out });

@@ -2,10 +2,15 @@
 // field: the phase over a throwaway git repo with two tags, the hub and the send injected,
 // and the field's parse, set and render. Every project, item and title is fictional.
 import { execFileSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import * as fmt from "../test-support/backlog-text.ts";
 import { HubDown } from "../store/hub-db.ts";
-import { PHASES, nextPhases, noticeText, previousTag, recordPhase, reportText } from "./ship.ts";
+import { recordPhase } from "./ship-phases.ts";
+import { PHASES, nextPhases, readRecord, takeLock } from "./ship-record.ts";
+import { deadPid } from "./tag-fixture.ts";
+import { noticeText, previousTag, reportText } from "./ship-report.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const AT = "2026-11-28T10:00:00.000Z";
@@ -106,6 +111,38 @@ describe("the record phase in the runner", () => {
     expect(previousTag(["v0.1.0", "v0.10.0", "v0.9.0", "v1.0.0", "vx"], "0.10.1")).toBe("v0.10.0");
     expect(previousTag(["v0.10.0", "v0.9.0"], "0.10.0")).toBe("v0.9.0");
     expect(previousTag(["v0.2.0"], "0.1.0")).toBeNull();
+  });
+});
+
+describe("a ship an older release left", () => {
+  const phase = (/** @type {string} */ name, /** @type {boolean} */ ok) =>
+    `    {\n      "name": "${name}",\n      "ok": ${ok},\n      "at": "2026-12-01T10:00:00.000Z",\n      "facts": [\n        "tip=abc"\n      ],\n      "tail": []\n    }`;
+
+  it("resumes at the phase that failed, from the record's bytes", () => {
+    const dir = testTempDir("ship-old-record-");
+    const phases = [phase("check", true), phase("ship", true), phase("smoke", false)].join(",\n");
+    writeFileSync(
+      join(dir, "1.2.3.json"),
+      `{\n  "version": "1.2.3",\n  "startedAt": "2026-12-01T09:59:00.000Z",\n  "by": "coordinator",\n  "for": "${P}2",\n  "phases": [\n${phases}\n  ],\n  "doneAt": null\n}\n`,
+    );
+    const record = readRecord(dir, "1.2.3");
+    expect(record).toMatchObject({ by: "coordinator", for: `${P}2`, doneAt: null });
+    const next = nextPhases(record);
+    expect(next).toMatchObject({ run: ["smoke", "notify", "record"] });
+    expect("kept" in next && next.kept.map((p) => p.name)).toEqual(["check", "ship"]);
+  });
+
+  it("holds its lock while its pid or its hook lives, and leaves it once both are gone", () => {
+    const dir = testTempDir("ship-old-lock-");
+    const dead = deadPid();
+    const held = (/** @type {string} */ text) => {
+      writeFileSync(join(dir, ".lock"), text);
+      return takeLock(dir, "1.2.4", process.pid);
+    };
+    expect(held(`${process.pid} 1.2.3\n`).why).toContain("a ship of 1.2.3 is running");
+    expect(held(`${dead} 1.2.3 hook=${process.pid}\n`).why).toContain("a hook of the ship of 1.2.3");
+    expect(held(`${dead} 1.2.3 hook=${dead}\n`)).toEqual({ ok: true });
+    expect(readFileSync(join(dir, ".lock"), "utf8")).toBe(`${process.pid} 1.2.4\n`);
   });
 });
 
