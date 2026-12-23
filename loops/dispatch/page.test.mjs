@@ -26,8 +26,8 @@ const NEVER = ["tick.ts", "steps.ts", "main.ts", "../store/hub-ops.ts"].map((f) 
 
 /** The door's own light modules: what a taker of the door pays for it. One more is said with every taker's new load. */
 const LIGHT = [
-  ...["code-stamp", "dispatch-tick", "door", "lock", "lock-holder", "names", "resume-line", "state-words"],
-  ...["worktrees", "../shared/dispatch-names"],
+  ...["code-stamp", "dispatch-tick", "door", "lock", "lock-holder", "names", "resume-line"],
+  ...["state-words", "worktrees", "../shared/dispatch-names"],
 ].map((f) => resolve(HERE, `${f}.ts`));
 
 /** The seal's word on FROM importing TO, what a later part ends left out. @param {string} from @param {string} fromContext @param {string} to @param {string} toContext */
@@ -74,7 +74,13 @@ describe("dispatch's page", () => {
   it("loads the follow-ups on a call, and never the tick, its steps, the front or the hub's operations", () => {
     const atOnce = loadedModules(DOOR);
     const all = loadedModules(DOOR, HERE);
-    for (const f of ["dispatch-stuck.ts", "dispatcher-service.ts", "tick-jobs.ts", "unblock-states.ts"]) {
+    for (const f of [
+      "dispatch-stuck.ts",
+      "dispatcher-service.ts",
+      "marks.ts",
+      "tick-jobs.ts",
+      "unblock-states.ts",
+    ]) {
       expect(all.has(join(HERE, f)), f).toBe(true);
       expect(atOnce.has(join(HERE, f)), f).toBe(false);
     }

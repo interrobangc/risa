@@ -11,7 +11,7 @@
 //   project to move, at whichever of its paths exists, a `.loops/` folder with no
 //   stay-down mark, a running dispatcher and a loaded service; a busy machine (a check or
 //   a landing); Risa running from a checkout to move (this command's own folder, or the
-//   autostart job's). BUSY and DISPATCHER are the front's; every other reader is injectable.
+//   autostart job's). BUSY, STAYDOWN and DISPATCHER are the front's; every other reader is injectable.
 // - otherMentions(plan, env): files no step rewrites that name an old path: the JSON
 //   files directly under ~/.risa but the machine config, the services file and the
 //   journal, the user's own Claude doc, each Claude home's settings file, each
@@ -110,6 +110,7 @@ export function blockers({
   table = processTable,
   cwdOf = sessionCwdOf,
   busy,
+  stayDown,
   dispatcher,
   services = loadedServices,
   toolRoot = TOOL_ROOT,
@@ -121,8 +122,10 @@ export function blockers({
   cwdOf?: (pid: number) => string | null;
   /** Why the machine is busy, or null. */
   busy: (env: Env) => string | null;
-  /** The pid holding a dispatcher's lock file, or null. */
-  dispatcher: (lock: string) => number | null;
+  /** Whether the checkout at DIR has a stay-down mark. */
+  stayDown: (dir: string) => boolean;
+  /** The dispatcher running in the checkout at DIR, and the command that stops it, or null. */
+  dispatcher: (dir: string) => { pid: number; stop: string } | null;
   services?: (dir: string, env: Env) => { name: string; pid: number | null }[];
   toolRoot?: string;
   jobTool?: (env: Env) => string | null;
@@ -154,11 +157,10 @@ export function blockers({
   for (const r of plan.repos.filter((x) => x.state === "move")) {
     const dir = existsSync(r.from) ? r.from : existsSync(r.to) ? r.to : null;
     if (!dir) continue;
-    const loops = join(dir, ".loops");
-    if (existsSync(loops) && !existsSync(join(loops, ".stay-down.json")))
+    if (existsSync(join(dir, ".loops")) && !stayDown(dir))
       out.push(`${r.name} has no stay-down mark (${dir}): cd ${dir} && risa down --stay`);
-    const pid = dispatcher(join(loops, ".dispatch.lock"));
-    if (pid) out.push(`${r.name}'s dispatcher runs (pid ${pid}): cd ${dir} && risa dispatch --stop`);
+    const runs = dispatcher(dir);
+    if (runs) out.push(`${r.name}'s dispatcher runs (pid ${runs.pid}): cd ${dir} && ${runs.stop}`);
     for (const s of services(dir, env))
       out.push(
         `${r.name}'s service ${s.name} is loaded (pid ${s.pid}): cd ${dir} && risa service stop ${s.name}`,
@@ -505,7 +507,7 @@ function addMain(
   return 0;
 }
 
-/** blockers' readers, the front's two among them. */
+/** blockers' readers, the front's three among them. */
 type Readers = Omit<Parameters<typeof blockers>[0], "plan" | "env">;
 
 /**

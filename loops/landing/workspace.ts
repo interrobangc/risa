@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // `risa workspace`: the front of fleet's workspace command (loops/fleet/workspace.ts). It hands in what
-// fleet may not know: whether the machine is busy, who holds a dispatcher's lock, where sessions
-// keeps its state, and the run log's rename.
+// fleet may not know: whether the machine is busy, whether a checkout is marked to stay down, the
+// dispatcher running there, where sessions keeps its state, and the run log's rename.
 //
 //   risa workspace migrate --dry-run   the plan: the fleet folder, each project's
 //       `from -> to` or `already there`, each step, what would refuse a real run now
@@ -25,7 +25,7 @@
 //
 // Run it from the home folder: there no project's pin applies, so the release the `risa`
 // link points at runs; inside a project pinned to an older release the word is unknown.
-import { lockHolder } from "../dispatch/door.ts";
+import { lockHolder, pathsOf, stayDownMark } from "../dispatch/door.ts";
 import { workspaceMain } from "../fleet/door.ts";
 import { SESSION_STATE } from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";
@@ -33,9 +33,15 @@ import { runLogIn } from "../shared/run-log-path.ts";
 import { machineBusy } from "./machine-busy.ts";
 import { renameTranscripts } from "./run-log.ts";
 
+/** The dispatcher running in the checkout at DIR, and the command that stops it, or null. */
+const dispatcher = (dir: string) => {
+  const pid = lockHolder(pathsOf(dir).lock);
+  return pid ? { pid, stop: "risa dispatch --stop" } : null;
+};
+
 if (isMain(import.meta.url))
   process.exitCode = workspaceMain(process.argv.slice(2), {
-    readers: { busy: (env) => machineBusy({ env }), dispatcher: lockHolder },
+    readers: { busy: (env) => machineBusy({ env }), stayDown: stayDownMark, dispatcher },
     sessionState: SESSION_STATE,
     renameInRunLog: (loops, moved) => renameTranscripts(runLogIn({}, loops), moved),
   });

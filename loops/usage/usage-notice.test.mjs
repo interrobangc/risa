@@ -20,7 +20,7 @@ import { HubDown } from "../store/hub-db.ts";
 import { machineProblems, noticeLinesOf } from "../config/machine.ts";
 import { accountReadings, noticeDue, noticeKey, noticeText, tellUsage } from "./usage-notice.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
-import { tellUsageNotices } from "../dispatch/watchdog.ts";
+import { tellUsageNotices } from "../dispatch/watchdog-notices.ts";
 import { isLateCard } from "../planning/door.ts";
 import { whoIsLive } from "../sessions/coordinator-live.ts";
 

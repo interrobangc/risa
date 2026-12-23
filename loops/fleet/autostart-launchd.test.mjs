@@ -200,6 +200,33 @@ esac`,
     }
   });
 
+  it("status shows the watchdog's last decision, its failed recovers and a spend limit, in that order", () => {
+    const state = join(main, ".loops/.watchdog.json");
+    const usage = join(main, ".loops/.usage");
+    const lastAttempt = Date.parse("2026-11-24T10:05:00Z");
+    writeFileSync(state, JSON.stringify({ lastLine: "nothing: all healthy", lastAttempt, failures: 2 }));
+    const now = Date.now();
+    const at = new Date(now).toISOString();
+    const spend = { percent: 10, at, resetsAt: new Date(now + 24 * 3600_000).toISOString() };
+    mkdirSync(usage, { recursive: true });
+    writeFileSync(join(usage, "prd-a.json"), JSON.stringify({ session: "prd-a", windows: { spend } }));
+    try {
+      const lines = run("status").stdout.split("\n");
+      const from = lines.indexOf("  last decision: nothing: all healthy");
+      expect(lines.slice(from, from + 3)).toEqual([
+        "  last decision: nothing: all healthy",
+        "  last recover: 2026-11-24T10:05:00.000Z, 2 failed in a row (backing off)",
+        expect.stringMatching(/^ {2}a spend limit is configured: the watchdog won't recover while limited/),
+      ]);
+      expect(lines[from + 3]).toMatch(/dispatcher service/);
+      writeFileSync(state, "{");
+      expect(run("status").stderr).toMatch(/^autostart: reading .*\.watchdog\.json failed: /m);
+    } finally {
+      rmSync(state);
+      rmSync(usage, { recursive: true, force: true });
+    }
+  });
+
   it("remove stops the unit's dispatcher, deletes both units and restarts it loose", () => {
     const pid = holdLock({ unit: true });
     const r = run("remove");

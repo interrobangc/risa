@@ -20,11 +20,12 @@ const code = moduleFiles(ROOT).filter((f) => /\.(ts|mjs)$/.test(f) && !/\.test\.
 const modules = code.filter((f) => contextOf(map, f) === "fleet");
 const textOf = (/** @type {string} */ f) => readFileSync(join(ROOT, f), "utf8");
 
-/** Another area's module, or a name only a claim's, a budget's, a rank's, an answer's or a session record's reader uses. */
+/** Another area's module, a file of the dispatcher's, or a name only a claim's, a budget's, a rank's, an answer's or a session record's reader uses. */
 const NEVER = [
   /\b(?:sessions|asks|dispatch|landing|backlog|scheduling|roles|usage|messaging)\/[\w-]+\.(?:ts|mjs)\b/g,
   /\bfleet-(?:claims|queue|budget|records|view)\b/g,
   /\b(?:parse|render)(?:Claims|Budgets|Ranks|Answers|Ledger)\b/g,
+  /\.(?:dispatch|dispatch-intent|stay-down|watchdog)\.json\b|\.dispatch\.(?:lock|log)\b/g,
   /\b(?:recordLive|readPending|heartbeatOf|claimsNow|budgetsNow|ranksNow)\b/g,
 ];
 
@@ -163,6 +164,11 @@ describe("fleet's page", () => {
       "recordLive",
     ]);
     expect(neverWords("fleet-claims.ts parseClaims")).toEqual(["fleet-claims", "parseClaims"]);
+    expect(neverWords('join(loops, ".dispatch.lock"), ".stay-down.json"')).toEqual([
+      ".dispatch.lock",
+      ".stay-down.json",
+    ]);
+    expect(neverWords('join(loops, ".watchdog.log")')).toEqual([]);
     expect(neverWords("claims a home; an ask's answer; the heartbeat write of a digest")).toEqual([]);
   });
 
