@@ -2,13 +2,13 @@
 // only an urgent fix's patch. Pure: `risa ship` (ship.ts runShip) gathers the facts and
 // asks it after its version and config checks, before the lock; a dry run doesn't ask.
 //
-//   starterProblem({ by, version, last, for, item, inRange, breaking, record })   null when
+//   starterProblem({ by, version, last, for, item, inRange, breaking, record, urgentTopic })   null when
 //       BY may start this ship, else why not. `user` passes. `coordinator` passes a rerun
 //       (or a --from) of a version whose RECORD holds `by: "coordinator"` and the same `for`
 //       (its tag may already be pushed); otherwise only when VERSION is the next patch of
 //       LAST (the highest v* tag or finished record below it; none refuses: a first release
 //       is the user's), nothing since v<last> is BREAKING (a breaking change is a minor, the
-//       user's), FOR names an ITEM, the item is urgent (its prd `fixes-urgent`, or a claim note
+//       user's), FOR names an ITEM, the item is urgent (its prd URGENTTOPIC, or a claim note
 //       `Hotfix hotfix-<name> opened by <who>` with <who> not `user`), it is landed, staging,
 //       live or archived (not dropped), and INRANGE (its id among the subjects since v<last>;
 //       the caller passes true when there is no such tag). Any other BY refuses. Every
@@ -16,9 +16,8 @@
 //       (`backlog`, `backlog-<stamp>`) is refused `--by user` while COORDINATORLIVE: the
 //       coordinator ships, and a backlog session passes the ship on. No session (the user's
 //       terminal) and any other session pass as before. So does the ship task the user's tag yes
-//       opened for VERSION (SHIPTASKYES: tag-proposal.ts shipTaskYes, RISA-4560), no other.
+//       opened for VERSION (SHIPTASKYES: ship-request.ts shipTaskYes, RISA-4560), no other.
 //   STARTERS   the starters `--by` knows
-import { URGENT_TOPIC } from "../dispatch/urgent-hotfix.ts";
 import { kindOfName } from "../roles/door.ts";
 
 /** The starters `risa ship --by` knows. */
@@ -35,9 +34,9 @@ const FINISHED = ["landed", "staging", "live"];
 const claimers = (notes: string = "") =>
   [...notes.matchAll(/Hotfix hotfix-[a-z0-9-]+ opened by ([A-Za-z0-9_-]+)/g)].map((m) => m[1]);
 
-/** Whether ITEM is urgent: the urgent topic's, or claimed by a hotfix an agent opened. */
-const urgent = (item: { prd?: string; notes?: string }) =>
-  item.prd === URGENT_TOPIC || claimers(item.notes).some((who) => who !== "user");
+/** Whether ITEM is urgent: the urgent TOPIC's, or claimed by a hotfix an agent opened. */
+const urgent = (item: { prd?: string; notes?: string }, topic: string) =>
+  item.prd === topic || claimers(item.notes).some((who) => who !== "user");
 
 /** VERSION's [major, minor, patch], or null. */
 const parts = (v: string | null | undefined) => {
@@ -59,8 +58,10 @@ export type StarterFacts = {
   session?: string | null;
   /** Whether a coordinator is live in the project's records. */
   coordinatorLive?: boolean;
-  /** Whether the session is VERSION's ship task with the user's recorded yes (tag-proposal.ts shipTaskYes). */
+  /** Whether the session is VERSION's ship task with the user's recorded yes (ship-request.ts shipTaskYes). */
   shipTaskYes?: boolean;
+  /** The topic of the fixes that go before all other work. */
+  urgentTopic: string;
 };
 
 /** Whether SESSION is a backlog-kind session: the main one or a job's `backlog-<stamp>`. */
@@ -79,6 +80,7 @@ export function starterProblem({
   session,
   coordinatorLive,
   shipTaskYes,
+  urgentTopic,
 }: StarterFacts): string | null {
   const no = (why: string) => `${why}: ${STARTER_RULE}`;
   if (by === "user" && coordinatorLive && backlogSession(session) && !shipTaskYes)
@@ -96,8 +98,8 @@ export function starterProblem({
     return no(`${version} isn't the next patch of ${last} (${l ? `${l[0]}.${l[1]}.${l[2] + 1}` : "?"})`);
   if (breaking) return no(`a commit since v${last} is breaking: a minor, the user's`);
   if (!item) return no(`no item ${forId}`);
-  if (!urgent(item))
-    return no(`${item.id} isn't urgent (not ${URGENT_TOPIC}, and no hotfix an agent opened claimed it)`);
+  if (!urgent(item, urgentTopic))
+    return no(`${item.id} isn't urgent (not ${urgentTopic}, and no hotfix an agent opened claimed it)`);
   const done = FINISHED.includes(item.status ?? "") || (item.archived && item.status !== "dropped");
   if (!done) return no(`${item.id} is ${item.status || "not landed"}, not landed`);
   if (!inRange) return no(`${item.id}'s fix isn't among the commits since v${last}`);

@@ -5,7 +5,7 @@
 // It and what it imports load with require() too, so with no top-level await, and with a config that is
 // missing or broken: nothing here reads it, or ends the process, as it loads. The record loads with it:
 // the run log, the journal, the landed facts, the releases, the line. The rest loads on a call: the
-// cross-repo names, the gates and the CI ports. A module loaded on a call is a second copy under vitest,
+// cross-repo names, the gates, the release proposal, the ship and the CI ports. A module loaded on a call is a second copy under vitest,
 // so what throws a class or stores loads with the door (the landed facts share a tick's reads).
 import { createRequire } from "node:module";
 export { appendEvent, lastAttempt, noRotation, readRunLog, runLogPath, topicOfBranch } from "./run-log.ts";
@@ -55,6 +55,15 @@ export const hotfixRecord = onCall(target, "hotfixRecord");
 
 const go = (): typeof import("./land-skeptic.ts") => require("./land-skeptic.ts");
 export const codeGo = onCall(go, "codeGo");
+
+const tag = (): typeof import("./tag-step.ts") => require("./tag-step.ts");
+export const tagHere = onCall(tag, "tagHere");
+export const tagStep = onCall(tag, "tagStep");
+const answer = (): typeof import("./tag-answer.ts") => require("./tag-answer.ts");
+export const answerStep = onCall(answer, "answerStep");
+
+const ship = (): typeof import("./ship.ts") => require("./ship.ts");
+export const runShip = onCall(ship, "runShip");
 
 const lists = (): typeof import("./codex-review.ts") => require("./codex-review.ts");
 export const ciListPaths = onCall(lists, "ciListPaths");

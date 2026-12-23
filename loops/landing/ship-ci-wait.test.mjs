@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ciVerdict } from "../../release/ship.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { ciPending, waitForCi, waitStep } from "./ship-ci-wait.ts";
-import { runShip } from "./ship.ts";
+import { runShip as ship } from "./ship.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const SHA_A = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
@@ -92,6 +92,13 @@ describe("waitForCi", () => {
     ]);
   });
 });
+
+/** The ship as its command starts it, no message expected. */
+const runShip = (/** @type {string} */ version, /** @type {any} */ opts) =>
+  ship(version, {
+    ...opts,
+    handed: { asker: "dispatch", urgentTopic: "fixes-urgent", cli: "", send: () => expect.unreachable() },
+  });
 
 describe("runShip's CI wait", () => {
   let repo, count, saved, cwd, out;

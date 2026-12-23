@@ -11,14 +11,14 @@
 //   shipEndNotice(version, o)   with a v<version> tag and a coordinator live
 //                               (coordinator-live.ts coordinatorLiveIn), one message to the
 //                               project's own mailbox (messaging's deliverLocal, as
-//                               tag-proposal.ts posts); none live: nothing posted, a line said;
+//                               tag-answer.ts posts); none live: nothing posted, a line said;
 //                               a failed post said aloud (stderr), never thrown: the ship has
 //                               shipped. Git, liveness, the writer and the output injected.
 import { execFileSync } from "node:child_process";
 import { hostname } from "node:os";
 import { deliverLocal, ownMailbox } from "../messaging/door.ts";
 import { coordinatorLiveIn, sessionsDirOf } from "../sessions/door.ts";
-import { shipRequestName } from "./tag-proposal.ts";
+import { shipRequestName } from "./ship-request.ts";
 
 /** The notice's message, as the writer takes it. */
 export type EndNotice = { storeId: string; text: string };
