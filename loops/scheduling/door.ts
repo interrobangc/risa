@@ -19,11 +19,12 @@ export {
   usableTarget,
 } from "./account-choice.ts";
 export type { AccountDrain, AccountReading } from "./account-choice.ts";
-export { BUDGET_FILE, DEFAULT_CAPS, MAX_ROW_LANES, worktreeKind } from "./caps.ts";
+export { BUDGET_FILE, DEFAULT_CAPS, DIGEST_STALE_MS, MAX_ROW_LANES, worktreeKind } from "./caps.ts";
 export type { Budgets } from "./budgets.ts";
 export { CLAIMS_FILE, ClaimsError, claimName, parseClaims, renderClaims, stale } from "./claim-rules.ts";
 export type { Claims } from "./claim-rules.ts";
 export type { Offer } from "./claim-steps.ts";
+export type { DispatcherFacts } from "./offers.ts";
 
 const require = createRequire(import.meta.url);
 /** The function NAME of a module loaded by LOAD on the first call. */
@@ -70,3 +71,11 @@ export const setBudgetIn = onCall(budgetsModule, "setBudgetIn");
 export const dropBudgetIn = onCall(budgetsModule, "dropBudgetIn");
 export const applyBudget = onCall(budgetsModule, "applyBudget");
 export const budgetsNow = onCall(budgetsModule, "budgetsNow");
+
+const offersModule = (): typeof import("./offers.ts") => require("./offers.ts");
+export const awayFacts = onCall(offersModule, "awayFacts");
+export const placeTick = onCall(offersModule, "placeTick");
+export const queueNow = onCall(offersModule, "queueNow");
+export const hereOf = onCall(offersModule, "hereOf");
+export const verdictsHere = onCall(offersModule, "verdictsHere");
+export const formatQueue = onCall(offersModule, "formatQueue");

@@ -17,6 +17,7 @@
     "CLAIMS_FILE",
     "ClaimsError",
     "DEFAULT_CAPS",
+    "DIGEST_STALE_MS",
     "MAX_ROW_LANES",
     "accountsOf",
     "applyBudget",
@@ -24,6 +25,7 @@
     "applyRanks",
     "autoSwapDecision",
     "autoSwapState",
+    "awayFacts",
     "budgetHead",
     "budgetsNow",
     "cacheNote",
@@ -35,7 +37,9 @@
     "dropBudgetIn",
     "dropIn",
     "formatClaims",
+    "formatQueue",
     "headroomAccount",
+    "hereOf",
     "homeStep",
     "landIn",
     "laneAccountStep",
@@ -43,6 +47,8 @@
     "modelBudgets",
     "parseBudgets",
     "parseClaims",
+    "placeTick",
+    "queueNow",
     "ranksNow",
     "releaseClaim",
     "renderClaims",
@@ -57,6 +63,7 @@
     "swapTarget",
     "swapText",
     "usableTarget",
+    "verdictsHere",
     "worktreeKind"
   ],
   "leaving": {
@@ -65,7 +72,6 @@
     "loops/fleet/fleet-records.ts": "dispatch's round"
   },
   "entering": {
-    "loops/fleet/fleet-queue.ts": "Part 4",
     "loops/scheduling/account-choice.ts": "Part 6 of rewrite-build-14",
     "loops/scheduling/claim-rules.ts": "stays: the hub's child takes the rules alone"
   }

@@ -12,6 +12,7 @@ Accepted by rewrite-review under the user's delegation, not by the user (RISA-50
 - **Ranks:** a project's ranks applied to the facts of the pick (`applyRanks`), and the ranks now (`ranksNow`).
 - **Claims:** which machine runs each topic. The value and its rules (`CLAIMS_FILE`, `parseClaims`, `renderClaims`, `ClaimsError`, `claimName`, `stale`); the claims now, and one store write or hub edit each to claim, renew, land or drop one (`claimsNow`, `claimIn`, `renewIn`, `landIn`, `dropIn`); what the tick does with them (`applyClaims`, `homeStep`, `laneStep`, `runningHere`); a parked topic's claim let go at its removal (`releaseClaim`); the list a command prints (`claimsListed`, `formatClaims`, `cacheNote`).
 - **Budgets and caps:** how many lanes an account may run across its projects. The record (`BUDGET_FILE`, `parseBudgets`), one store write each to set or drop one (`setBudgetIn`, `dropBudgetIn`), a budget on the facts of the pick and the budgets now (`applyBudget`, `budgetsNow`), what a command says of one (`accountsOf`, `sharesOf`, `budgetHead`, `sharesText`, `modelBudgets`); the most lanes a rank or a budget may give (`MAX_ROW_LANES`), what the pick takes when none is named (`DEFAULT_CAPS`), and which topic a branch is a lane of (`worktreeKind`).
+- **Offers:** the starts other machines offer, in placement's order, and whether this one can run each (`queueNow`, `hereOf`, `verdictsHere`, `formatQueue`); one placement away from the project's home, its effects handed in (`placeTick`); the pick's facts there (`awayFacts`); how old a digest may be (`DIGEST_STALE_MS`).
 
 The choice of an account, the caps and the claims' rules load with the door; the rest loads on its first call.
 
@@ -24,7 +25,7 @@ The choice of an account, the caps and the claims' rules load with the door; the
 - How the backlog or its ranks are stored: it is handed parsed rows and ranks. _Today: `checkpoint-due.ts` starts the backlog's command as a child. The backlog door's `prdRows` wants the plans' list, the areas and a sender for notices, which a command front gathers, and no name there gives an archived topic's stored `after`._
 - How a session is started or ended, or what its record holds: sessions knows. _Mistake: a swap rewrote records by path._
 - What an account is or how one logs in: providers knows.
-- How the tick runs, what its state file or lock holds. _Today: `fleet-queue.ts` reads both, until Part 4; the pick's facts, a type, come from `dispatch-pick.ts`._
+- How the tick runs, what its state file or lock holds. The caller hands in what a dispatcher says of itself. _Today: the pick's facts, a type, come from `dispatch-pick.ts`._
 - How a slice is built or what its hand-off says: build's door answers whether a slice is merged or idle.
 - How the hub stores a row: claims and budgets are values, and the live backend carries them.
 
@@ -44,7 +45,7 @@ What is stored never changes with the code: claims and budgets are read by every
 
 Each stays where it is and waits:
 
-- The offers (`loops/fleet/`), the slice slots, the wave minimum and urgent routing (`loops/dispatch/`): this topic's later parts.
+- The slice slots, the wave minimum and urgent routing (`loops/dispatch/`): this topic's later parts.
 - The pick (`dispatch-pick.ts`), lane placement (`lanes.ts`), the swap's reopen (`swap-reopen.ts` and `drain.ts`'s steps) and the pause: dispatch's round.
 - `drain-core.ts`, `queue.ts`, `dead-lane.ts` and `loops/fleet/ready.ts`: whose they are is dispatch's page to say.
 

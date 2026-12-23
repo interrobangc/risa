@@ -78,7 +78,7 @@
     "dispatch -> queueing": 1,
     "dispatch -> review": 2,
     "dispatch -> roles": 19,
-    "dispatch -> scheduling": 11,
+    "dispatch -> scheduling": 10,
     "dispatch -> sessions": 25,
     "dispatch -> store": 42,
     "dispatch -> usage": 12,

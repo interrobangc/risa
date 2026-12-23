@@ -30,7 +30,7 @@
 // claims live on the hub (live-backend.ts), both go to the hub, the view falling back to
 // the dispatcher's cached list (its age said) when the hub can't serve. `queue`: the
 // offered starts across projects in placement's order, each with this machine's verdict
-// (fleet-queue.ts), from the store's last fetched copy. Once the marker lists `digests`
+// (scheduling's), from the store's last fetched copy. Once the marker lists `digests`
 // (fleet-state-2-2), the view, the brief and `answer` read the digests from the hub
 // (hub-records.ts listRecords), a status file left in the store ignored; a hub that can't
 // serve them is one line, exit 1 (FleetError), and so is any other HubDown or HubOld the
@@ -58,6 +58,7 @@ import { runClaude, writeBrief } from "./fleet-brief.ts";
 import {
   BUDGET_FILE,
   ClaimsError,
+  DIGEST_STALE_MS,
   accountsOf,
   budgetHead,
   cacheNote,
@@ -65,11 +66,14 @@ import {
   dropBudgetIn,
   dropIn,
   formatClaims,
+  formatQueue,
   modelBudgets,
   parseBudgets,
+  queueNow,
   setBudgetIn,
   sharesOf,
   sharesText,
+  verdictsHere,
 } from "../scheduling/door.ts";
 import {
   DigestError,
@@ -108,7 +112,7 @@ import {
 } from "../../backlog/door.ts";
 import { machineName } from "../config/machine-name.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
-import { DIGEST_STALE_MS, formatQueue, queueNow, verdictsHere } from "./fleet-queue.ts";
+import { dispatcherHere } from "../dispatch/dispatcher-here.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { HubDown, HubOld } from "../store/hub-db.ts";
 import { dropRecord, listRecords } from "../store/hub-records.ts";
@@ -1366,6 +1370,7 @@ function queue({ main, args, env }: Ctx) {
     config: loadMachineConfig({ env }),
     env,
     now,
+    dispatcherOf: dispatcherHere,
   });
   if (opts["--json"])
     console.log(

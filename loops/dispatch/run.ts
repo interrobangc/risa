@@ -62,6 +62,10 @@ export type FleetDigest = Pick<
       | "runningHere"
       | "applyBudget"
       | "budgetsNow"
+      | "awayFacts"
+      | "placeTick"
+      | "queueNow"
+      | "hereOf"
     >
   > &
   Partial<
@@ -76,8 +80,7 @@ export type FleetDigest = Pick<
       | "readinessOf"
     >
   > &
-  Partial<Pick<typeof import("../store/live-backend.ts"), "liveBackend">> &
-  Partial<Pick<typeof import("../fleet/fleet-queue.ts"), "awayFacts" | "placeTick" | "queueNow" | "hereOf">>;
+  Partial<Pick<typeof import("../store/live-backend.ts"), "liveBackend">>;
 
 /** The config file's stat when loadHome last read it ("" before any read, null: none there). */
 let homeSeen: string | null = "";
@@ -121,32 +124,15 @@ export async function loadHome(env = process.env) {
   homeFailTold = undefined;
   homeSeen = seen;
   homeModule = gated ? await import("../fleet/door.ts") : null;
-  // A copy of loops/ without scheduling's door doesn't load; without another module, it runs without that one's step.
+  // A copy of loops/ without scheduling's door doesn't load: a step is never left out unsaid.
   fleetModule = homeModule ? await loadFleet(homeModule) : null;
   return homeModule;
 }
 
-/**
- * LOAD's module, or null when the module NAME (its file name) isn't there (ERR_MODULE_NOT_FOUND on it, a copy
- * of loops/ without it); any other failure (a syntax error in it, a missing import of its
- * own) throws (RISA-3460).
- */
-export async function optionalImport<T>(load: () => Promise<T>, name: string): Promise<T | null> {
-  try {
-    return await load();
-  } catch (e) {
-    const err = e as NodeJS.ErrnoException & { url?: string };
-    const missing = err?.url ?? /Cannot find module '([^']+)'/.exec(String(err?.message))?.[1] ?? "";
-    if (err?.code === "ERR_MODULE_NOT_FOUND" && missing.endsWith(`/${name}`)) return null;
-    throw e;
-  }
-}
-
-/** DOOR's digest, machine record and readiness, with scheduling's steps: its door's always, those of a module not yet behind it left out in a copy of loops/ without that module. */
+/** DOOR's digest, machine record and readiness, with scheduling's steps and the backend switch. */
 async function loadFleet(door: typeof import("../fleet/door.ts")) {
   const scheduling = await import("../scheduling/door.ts");
   const live = await import("../store/live-backend.ts");
-  const queue = await optionalImport(() => import("../fleet/fleet-queue.ts"), "fleet-queue.ts");
   return {
     digestOf: door.digestOf,
     digestStep: door.digestStep,
@@ -174,14 +160,10 @@ async function loadFleet(door: typeof import("../fleet/door.ts")) {
     laneStep: scheduling.laneStep,
     runningHere: scheduling.runningHere,
     liveBackend: live.liveBackend,
-    ...(queue
-      ? {
-          awayFacts: queue.awayFacts,
-          placeTick: queue.placeTick,
-          queueNow: queue.queueNow,
-          hereOf: queue.hereOf,
-        }
-      : {}),
+    awayFacts: scheduling.awayFacts,
+    placeTick: scheduling.placeTick,
+    queueNow: scheduling.queueNow,
+    hereOf: scheduling.hereOf,
   };
 }
 

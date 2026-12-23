@@ -1,7 +1,7 @@
 // Scheduling against its page (PAGE.md, RISA-5063): the door exports what seal.json lists and no more, each
 // name on the page, it loads with require() on any config, light, and never reaches the hub's operations
 // module, its seal lets in only the listed doors, and no module here spells a session record's folder or the
-// dispatcher's files but the listed.
+// dispatcher's files.
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -99,6 +99,8 @@ describe("scheduling's page", () => {
     expect(door.applyRanks(facts, null, "shelf")).toEqual({ facts, notes: [] });
     expect(door.budgetsNow({ store: { read: () => null }, env: {} })).toBeNull();
     expect(door.modelBudgets(door.parseBudgets(null))).toEqual([]);
+    expect(door.formatQueue([], { now: 0 })).toBe("no offers in the queue");
+    expect(door.awayFacts(facts, { lanes: [] }).rows).toEqual([]);
     const claims = door.claimsNow({ store: { read: () => null } });
     expect(claims).toEqual({ v: 1, claims: [] });
     expect(door.applyClaims(facts, claims, { project: "shelf", machine: "harbor" }).facts).toBe(facts);
@@ -125,11 +127,10 @@ describe("scheduling's page", () => {
     expect(importing("loops/dispatch/x.ts", "dispatch", seal.door, "scheduling")).toEqual([]);
   });
 
-  it("spells no session record's folder and no file of the dispatcher's, but the listed", () => {
+  it("spells no session record's folder and no file of the dispatcher's", () => {
     for (const line of ['join(main, ".loops", ".sessions")', "`${loops}/.dispatch.json`", '".dispatch.lock"'])
       expect(SPELLED.test(line), line).toBe(true);
     expect(SPELLED.test("facts.sessions")).toBe(false);
-    // The offers read the dispatcher's lock and state until Part 4.
-    expect(own.filter((f) => SPELLED.test(codeIn(read(f))))).toEqual(["loops/fleet/fleet-queue.ts"]);
+    expect(own.filter((f) => SPELLED.test(codeIn(read(f))))).toEqual([]);
   });
 });

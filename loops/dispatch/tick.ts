@@ -811,7 +811,7 @@ function tickOnce(
         });
     }
   }
-  // The placement (fleet-queue.ts placeTick): away from the home, no brake on and no claimed
+  // The placement (scheduling's placeTick): away from the home, no brake on and no claimed
   // lane cared for, the queue's first offer this machine can run, when it is this project's.
   /** The topic placed here this tick: its claim this machine's, its start this tick's. */
   let placed = null as string | null;

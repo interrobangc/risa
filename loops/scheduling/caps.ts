@@ -8,6 +8,8 @@ import { DEFAULT_WAVE_MIN } from "../dispatch/wave-min.ts";
 
 /** The budgets file's store name (budgets.ts). */
 export const BUDGET_FILE = "fleet-budget.json";
+/** A digest older than this is stale: left out of the offers, marked in the fleet view. */
+export const DIGEST_STALE_MS = 45 * 60_000;
 /** The most lanes a project's rank or an account's budget may give: the dispatcher's highest --cap (MAX_CAP). */
 export const MAX_ROW_LANES = 19;
 /** The caps when the caller gives none: RISA_MAX_PRDS, RISA_MAX_PLANNERS, the wave minimum (wave-min.ts). */
