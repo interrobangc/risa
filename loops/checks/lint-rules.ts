@@ -610,7 +610,6 @@ export const KNOWN_EXCEPTIONS: Record<"run-group" | "fixture-copy" | "fixed-time
     "loops/sync-plans-quiet.test.mjs",
     "loops/sync-plans-trunk-config.test.mjs",
     "loops/sync-plans.test.mjs",
-    "loops/landing/tag-proposal.test.mjs",
     "loops/tender-session.test.mjs",
     "loops/test-support/test-global-setup.test.mjs",
     "loops/test-support/test-limits.test.mjs",

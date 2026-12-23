@@ -1,0 +1,124 @@
+// The tag proposal's step (tag-step.ts), against a throwaway git repo, a temp asks folder and fictional items.
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { getAsk } from "../attention/door.ts";
+import { testTempDir } from "../test-support/test-temp.mjs";
+import { HOUR, T0, config, deadPid, handed, items, landed, repo } from "./tag-fixture.ts";
+import { tagStep as step } from "./tag-step.ts";
+
+/** The step, with what the dispatcher hands it. */
+const tagStep = (/** @type {any} */ p, /** @type {any} */ g, /** @type {any} */ opts) =>
+  step(p, g, { ...handed(p.state), ...opts });
+
+describe("tagStep", () => {
+  // RISA-2035: a ship run by hand, outside the dispatcher's state, holds the lock.
+  it("files nothing while a ship holds the lock, and files once it is released", () => {
+    const { p, g } = landed();
+    const ships = testTempDir("ships-");
+    mkdirSync(ships, { recursive: true });
+    writeFileSync(join(ships, ".lock"), `${process.pid} 0.1.1\n`);
+    const lines = /** @type {string[]} */ ([]);
+    const opts = { env: { RISA_SHIPS_DIR: ships }, out: (l) => lines.push(l), config, items, sessions: [] };
+    tagStep(p, g(), opts);
+    expect(g().state.tagProposal).toBeUndefined();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("0.1.1");
+    rmSync(join(ships, ".lock"));
+    tagStep(p, g(), opts);
+    expect(g().state.tagProposal).toMatchObject({ version: "0.1.1", ids: ["ACME-1", "ACME-2"] });
+  });
+
+  // RISA-3861: a dead ship's live hook still holds the lock (takeLock refuses).
+  it("files nothing while a dead ship's hook lives, and files once the hook is dead", () => {
+    const { p, g } = landed();
+    const ships = testTempDir("ships-hook-");
+    mkdirSync(ships, { recursive: true });
+    const dead = deadPid();
+    writeFileSync(join(ships, ".lock"), `${dead} 0.1.1 hook=${process.pid}\n`);
+    const lines = /** @type {string[]} */ ([]);
+    const opts = { env: { RISA_SHIPS_DIR: ships }, out: (l) => lines.push(l), config, items, sessions: [] };
+    tagStep(p, g(), opts);
+    expect(g().state.tagProposal).toBeUndefined();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("0.1.1");
+    writeFileSync(join(ships, ".lock"), `${dead} 0.1.1 hook=${deadPid()}\n`);
+    tagStep(p, g(), opts);
+    expect(g().state.tagProposal).toMatchObject({ version: "0.1.1", ids: ["ACME-1", "ACME-2"] });
+  });
+
+  it("an origin that can't be read doesn't stop a due proposal", () => {
+    const { p, g, git, origin } = landed();
+    git(T0, ["remote", "set-url", "origin", join(origin, "..", "missing.git")]);
+    tagStep(p, g(), { env: {}, out: () => {}, config, items, sessions: [] });
+    expect(g().state.tagProposal).toMatchObject({ version: "0.1.1", ids: ["ACME-1", "ACME-2"] });
+  });
+
+  it("files one question listing the fixes, then nothing while it is open", () => {
+    const { p, g } = landed();
+    const lines = /** @type {string[]} */ ([]);
+    const opts = { env: {}, out: (/** @type {string} */ l) => lines.push(l), config, items, sessions: [] };
+    tagStep(p, g(), opts);
+    const state = g().state.tagProposal;
+    expect(state).toMatchObject({ version: "0.1.1", ids: ["ACME-1", "ACME-2"] });
+    const ask = getAsk(p.asks, state.ask);
+    expect(ask).toMatchObject({
+      kind: "question",
+      topic: "risa-tag",
+      session: "dispatch",
+      options: ["Tag v0.1.1", "Not yet"],
+      defaults: false,
+      blocks: "no",
+      push: "dispatcher",
+    });
+    expect(ask.text).toContain("ACME-1");
+    expect(ask.text).toContain("ACME-2");
+    expect(ask.text).not.toContain("ACME-3");
+
+    const filed = /** @type {string[]} */ ([]);
+    tagStep(p, g(), { ...opts, createAsk: (_d, a) => (filed.push(a.text), { id: "a99" }) });
+    expect(filed).toEqual([]);
+    expect(g().state.tagProposal.ask).toBe(state.ask);
+  });
+
+  it("files it for the go-between while one is live", () => {
+    const { p, g } = landed();
+    const sessions = [{ name: "backlog", kind: "backlog", live: true }];
+    tagStep(p, g(), { env: {}, out: () => {}, config, items, sessions });
+    expect(getAsk(p.asks, g().state.tagProposal.ask).push).toBe("go-between");
+  });
+
+  it("isn't due for a fix merged under an hour ago whose slice commit is days older", () => {
+    const { p, g, git, commit } = repo();
+    git(T0, ["checkout", "-q", "-b", "slice"]);
+    commit(T0 - 3 * 24 * HOUR, "fix(doses): the list fills (ACME-1)");
+    git(T0, ["checkout", "-q", "main"]);
+    git(T0 - HOUR / 4, ["merge", "-q", "--no-ff", "--no-verify", "-m", "fix(doses): land (ACME-1)", "slice"]);
+    const lines = /** @type {string[]} */ ([]);
+    tagStep(p, g(), { env: {}, out: (l) => lines.push(l), config, items, sessions: [] });
+    expect(g().state.tagProposal).toBeUndefined();
+    expect(lines).toEqual([]);
+    tagStep(
+      p,
+      { ...g(), facts: { now: T0 + HOUR } },
+      { env: {}, out: () => {}, config, items, sessions: [] },
+    );
+    expect(g().state.tagProposal).toMatchObject({ version: "0.1.1", ids: ["ACME-1"] });
+  });
+
+  it("a down hub logs one line, changes no state, and the next tick files it", () => {
+    const { p, g } = landed();
+    writeFileSync(p.state, `${JSON.stringify({ lastTidy: 1 })}\n`);
+    const before = readFileSync(p.state, "utf8");
+    const lines = /** @type {string[]} */ ([]);
+    const down = () => {
+      throw Object.assign(new Error("the hub didn't answer"), { name: "HubDown" });
+    };
+    const opts = { env: {}, out: (/** @type {string} */ l) => lines.push(l), config, items, sessions: [] };
+    tagStep(p, g(), { ...opts, createAsk: down });
+    expect(lines).toHaveLength(1);
+    expect(readFileSync(p.state, "utf8")).toBe(before);
+    tagStep(p, g(), opts);
+    expect(g().state.tagProposal).toMatchObject({ version: "0.1.1", ids: ["ACME-1", "ACME-2"] });
+  });
+});
