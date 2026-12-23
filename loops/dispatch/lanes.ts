@@ -9,8 +9,7 @@ import { accountModeOf, accountsOf, laneCapOf, loadMachineConfig, tagsOf } from 
 import { CONFIG_DIR_VAR, accountKey } from "../providers/door.ts";
 import { headroomAccount, laneAccountStep, swapPercent } from "../scheduling/account-choice.ts";
 import { runningRelease } from "../fleet/door.ts";
-import { runningLanes } from "../sessions/running-lanes.ts";
-import { readRecords, recordLive, writeRecord } from "../sessions/sessions.ts";
+import { readRecords, recordLive, runningLanes, sessionsDirOf, writeRecord } from "../sessions/door.ts";
 import { readAccounts, readUsage, staleMsOf, usageFolder } from "../usage/door.ts";
 import { backlogIds, branchKinds, loadConfig } from "../config/config.ts";
 import { HERE, OWN_ROOT, unblockDue } from "./base.ts";
@@ -238,9 +237,7 @@ function accountFactsOf(
   const current = accounts.find((a) => accountKey(a.dir, env) === acct.account)?.name ?? accounts[0].name;
   const lanesByAccount: Record<string, number> = {};
   const lanes: { name: string; account: string }[] = [];
-  const sessionDirs = [
-    ...new Set([p.sessions, ...(m?.repos ?? []).map((r) => join(r.path, ".loops", ".sessions"))]),
-  ];
+  const sessionDirs = [...new Set([p.sessions, ...(m?.repos ?? []).map((r) => sessionsDirOf(r.path))])];
   for (const dir of sessionDirs)
     for (const { name, record } of readRecords(dir))
       if (record?.managed === true && record.kind === "prd" && recordLive(record, { now })) {

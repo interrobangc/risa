@@ -57,7 +57,7 @@
     "loops/landing/check-answer.ts": "Part 4",
     "loops/landing/codex-review.ts": "Part 4",
     "loops/landing/land-target.ts": "Part 5",
-    "loops/sessions/agent-cli.ts": "Part 4"
+    "loops/sessions/door.ts": "Part 4"
   },
   "entering": {
     "loops/asks/hub-skeptics.ts": "for good: the hub's list of operations, which every hub call loads",

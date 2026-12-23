@@ -31,7 +31,7 @@ import { jobFolder, readRecord } from "../jobs/door.ts";
 import type { Jobs } from "../jobs/door.ts";
 import { mainCheckout } from "../shared/checkout.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { readRecord as readSession } from "./sessions.ts";
+import { readRecord as readSession } from "./record.ts";
 
 type Env = Record<string, string | undefined>;
 

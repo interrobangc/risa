@@ -3,12 +3,17 @@
 // wrote that name no pid. Each tick settles them before the pick's facts are read: a live session
 // is adopted, and a cut-off removal is finished, so neither is planned over nor counted as a planner.
 import { execFileSync } from "node:child_process";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { releaseCommand } from "../sessions/release-script.ts";
-import { findLaunched } from "../sessions/launch-find.ts";
-import type { LaunchFound } from "../sessions/launch-find.ts";
-import { pendingPid, readRecords, writeRecord } from "../sessions/sessions.ts";
+import {
+  dropRecord,
+  findLaunched,
+  pendingPid,
+  readRecords,
+  releaseCommand,
+  writeRecord,
+} from "../sessions/door.ts";
+import type { LaunchFound } from "../sessions/door.ts";
 import { launchBin } from "./base.ts";
 import { resultOf } from "./steps.ts";
 import { nowOf, run, runLimit } from "./run.ts";
@@ -136,7 +141,7 @@ export function settleLeft(
             timeout: runLimit(),
             stdio: "pipe",
           });
-        rmSync(join(p.sessions, `${session}.json`), { force: true });
+        dropRecord(p.sessions, session);
         out(`  ${session}: its removal was cut off past the worktree: its record cleared`);
       }
     } catch (e) {

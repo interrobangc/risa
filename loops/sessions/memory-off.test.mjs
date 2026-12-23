@@ -11,7 +11,7 @@ import { BRANCH } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { adapterFor } from "../providers/door.ts";
 import { launchOf } from "./launch-facts.ts";
-import { writeRecord } from "./sessions.ts";
+import { writeRecord } from "./record.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { standIn } from "../test-support/stand-in.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";

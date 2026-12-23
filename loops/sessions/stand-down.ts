@@ -8,8 +8,8 @@
 // folder of the machine), never by a signal; this guard catches what still slips through. The
 // context hook (context.ts) asks it first on every call of a session with a record:
 //
-//   - a record its program's own service runs (sessions.ts isHosted: Claude's) and the hook input's session_id;
-//   - no start of NAME in flight (sessions.ts pendingPid: session.sh's start claim, which a reopen
+//   - a record its program's own service runs (liveness.ts isHosted: Claude's) and the hook input's session_id;
+//   - no start of NAME in flight (start-claim.ts pendingPid: session.sh's start claim, which a reopen
 //     of Risa's own holds until it writes the record);
 //   - the conversation is the record's (its sessionId, launchId or claudeTagged), the record is
 //     retired (ended, or signed off by bye) and its pid isn't this hook's claude: retired; or
@@ -29,8 +29,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { oursAbove, ownJob } from "../providers/door.ts";
 import { processOf, processTable } from "../shared/processes.ts";
-import { isHosted, isLive, pendingPid } from "./sessions.ts";
-import type { SessionRecord } from "./sessions.ts";
+import { isHosted, isLive } from "./liveness.ts";
+import { pendingPid } from "./start-claim.ts";
+import type { SessionRecord } from "./record.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 

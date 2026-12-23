@@ -10,8 +10,8 @@ import { existsSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { sliceQueue } from "../dispatch/slice-claims.ts";
-import { PromptRefusal } from "../sessions/prompt-facts.ts";
-import type { Env } from "../sessions/prompt-facts.ts";
+import { PromptRefusal } from "../sessions/door.ts";
+import type { Env } from "../sessions/door.ts";
 
 const BUDGET = fileURLToPath(new URL("../dispatch/slice-budget.ts", import.meta.url));
 

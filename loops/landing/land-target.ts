@@ -3,8 +3,7 @@
 // "hotfix-": a topic may have one. `risa check-and-land` (check-and-land.ts) and the skeptic's
 // command line (asks/skeptic.ts) read it.
 import { branchKinds, type loadConfig } from "../config/config.ts";
-import { userFacing } from "../sessions/session-names.ts";
-import { readRecord, sessionsDirOf } from "../sessions/sessions.ts";
+import { readRecord, sessionsDirOf, userFacing } from "../sessions/door.ts";
 
 type Config = ReturnType<typeof loadConfig>["config"];
 

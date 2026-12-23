@@ -2,6 +2,7 @@
 // homes (the default, the main account, and a backup whose memory entry links to the
 // main's), fictional transcripts, memory files and state files, and two projects whose
 // names share a prefix (acme at src/acme, acme-console beside it). No real ~/.claude.
+import { SESSION_STATE } from "../sessions/facts-paths.ts";
 import {
   existsSync,
   lstatSync,
@@ -86,7 +87,7 @@ function fixture({ consoleConfigured = false } = {}) {
 
 /** Run a fresh plan's steps (to STOPAFTER); the results. */
 const run = (/** @type {ReturnType<typeof fixture>} */ f, /** @type {string | undefined} */ stopAfter) =>
-  runSteps(f.plan(), { env: f.env, stopAfter });
+  runSteps(f.plan(), { env: f.env, stopAfter, sessionState: SESSION_STATE });
 
 /** Every file and link under both homes and the state files, the temp home's path as <h> (<hf> in names). */
 function snapshot(/** @type {ReturnType<typeof fixture>} */ f) {

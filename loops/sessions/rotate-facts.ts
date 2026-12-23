@@ -1,7 +1,7 @@
 // What sessions/rotate-into.sh reads before it ends a session, in one node start (RISA-3719:
 // a `node -e` per record field, and their own starts for the live pid, run-through, the
 // brief's check and the planner's model, cost a rotation 2.4-3.7 s). Light on imports on
-// purpose; rotate.ts re-exports briefProblem from here.
+// purpose.
 //
 // CLI:
 //   node rotate-facts.ts facts <main checkout> <.loops folder> <rotate-into.sh's arguments…>
@@ -38,8 +38,9 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, rmSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
-import { defaultDir, isHeadless, liveState, readRecord, recordLive } from "./sessions.ts";
-import type { SessionRecord } from "./sessions.ts";
+import { defaultDir, isHeadless, readRecord } from "./record.ts";
+import { liveState, recordLive } from "./liveness.ts";
+import type { SessionRecord } from "./record.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
 import { countsAs, describe, readName } from "../roles/door.ts";
 
@@ -374,7 +375,8 @@ async function shownFact(name: string, project: string) {
   return `shown\t${shown.includes("\n") ? "" : shown.replace(/\t/g, " ")}`;
 }
 
-if (isMain(import.meta.url)) {
+/** The program's command. A function, not a top-level await: the door loads this module with require(). */
+async function program() {
   const [cmd, name, ...rest] = process.argv.slice(2);
   if (cmd === "handoff-wait" && name) {
     const out = await waitHandoff(defaultDir(), name, Number(rest[0]), Number(rest[1]) || 0);
@@ -418,3 +420,5 @@ if (isMain(import.meta.url)) {
     process.exit(2);
   }
 }
+
+if (isMain(import.meta.url)) void program();

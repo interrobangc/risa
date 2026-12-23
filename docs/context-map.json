@@ -18,7 +18,20 @@
     {
       "name": "build",
       "purpose": "Building a topic from its plan: the prompts of the sessions that carry it and of a slice's agent, a slice's fields and brief, and the slot it waits for (loops/build/PAGE.md).",
-      "modules": []
+      "modules": [
+        "loops/sessions/handoff-stack.ts",
+        "loops/sessions/idle-command.ts",
+        "loops/sessions/slice-context.ts",
+        "loops/sessions/slice-failures.ts",
+        "loops/sessions/slice-handoff.ts",
+        "loops/sessions/slice-idle.ts",
+        "loops/sessions/slice-merged.ts",
+        "loops/sessions/slice-redo.ts",
+        "loops/sessions/slice-session.ts",
+        "loops/sessions/slice-start-probe.ts",
+        "loops/sessions/slice-step-up.ts",
+        "loops/sessions/watch.ts"
+      ]
     },
     {
       "name": "checks",
@@ -56,7 +69,16 @@
     {
       "name": "commands",
       "purpose": "The risa front door and its worktree commands: new, rm, ls, stacks, status, recovery and cleanup.",
-      "modules": ["loops/commands/launch.ts", "loops/cost/usage.mjs", "loops/machine.mjs", "loops/prompt.sh"]
+      "modules": [
+        "loops/commands/launch.ts",
+        "loops/cost/usage.mjs",
+        "loops/machine.mjs",
+        "loops/prompt.sh",
+        "loops/sessions/builder-default.ts",
+        "loops/sessions/hotfix-arm.ts",
+        "loops/sessions/prototype.ts",
+        "loops/sessions/start-arms.ts"
+      ]
     },
     {
       "name": "config",
@@ -78,7 +100,13 @@
         "loops/fleet/fleet-records.ts",
         "loops/fleet/fleet-view.ts",
         "loops/fleet/fleet.ts",
-        "loops/fleet/rank-checks.ts"
+        "loops/fleet/rank-checks.ts",
+        "loops/sessions/coordinator.ts",
+        "loops/sessions/tend-backoff.ts",
+        "loops/sessions/tend-inbox.ts",
+        "loops/sessions/tend-mail.ts",
+        "loops/sessions/tend-waiting.ts",
+        "loops/sessions/tend.ts"
       ]
     },
     {
@@ -134,32 +162,7 @@
     {
       "name": "sessions",
       "purpose": "Recorded Claude sessions: opening, rotating and ending them, headless runs and their hooks, the context watch, activity, the coordinator and tender roles.",
-      "modules": [
-        "loops/sessions/bye.ts",
-        "loops/sessions/captain.ts",
-        "loops/sessions/context-link.sh",
-        "loops/sessions/context.ts",
-        "loops/sessions/coordinator-live.ts",
-        "loops/sessions/coordinator.ts",
-        "loops/sessions/end-own.sh",
-        "loops/sessions/end-session.sh",
-        "loops/sessions/headless.ts",
-        "loops/sessions/heartbeat.ts",
-        "loops/sessions/open-session.ts",
-        "loops/sessions/open-session.sh",
-        "loops/sessions/release-cycle.ts",
-        "loops/sessions/release-script.ts",
-        "loops/sessions/rotate-into.sh",
-        "loops/sessions/rotate.sh",
-        "loops/sessions/session-names.ts",
-        "loops/sessions/session.sh",
-        "loops/sessions/sessions.ts",
-        "loops/sessions/slice-handoff.ts",
-        "loops/sessions/slice-context.ts",
-        "loops/sessions/watch.ts",
-        "loops/fleet/presence-facts.ts",
-        "loops/fleet/state-scan.ts"
-      ]
+      "modules": ["loops/fleet/presence-facts.ts", "loops/fleet/state-scan.ts"]
     },
     {
       "name": "shared",

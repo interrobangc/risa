@@ -45,6 +45,6 @@ if (isMain(import.meta.url)) {
   process.exitCode = await install(args, join(import.meta.dirname, "..", ".."), {
     busy: (env) => (require("./machine-busy.ts") as typeof import("./machine-busy.ts")).installBusy(env),
     cycle: async (folder, env, log) =>
-      (await import("../sessions/release-cycle.ts")).cycleAfterRelink(folder, env, log),
+      (await import("../sessions/door.ts")).cycleAfterRelink(folder, env, log),
   });
 }

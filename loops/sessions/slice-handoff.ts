@@ -50,7 +50,7 @@ import { dirname, join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { adapterFor, hookInput } from "../providers/door.ts";
 import type { AgentRun } from "../providers/door.ts";
-import { readRecord } from "./sessions.ts";
+import { readRecord } from "./door.ts";
 import { namesTopic, readName, sliceOfPrompt, topicOfName } from "../roles/door.ts";
 
 /** How many non-blank lines isFinal reads for the hand-off line (RISA-2464). */

@@ -7,7 +7,8 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { liveSessions } from "../commands/status-extra.ts";
 import { processOf, processProbe } from "../shared/processes.ts";
-import { liveState, passProbe, readRecords, recordLive, writeRecord } from "./sessions.ts";
+import { liveState, passProbe, recordLive } from "./liveness.ts";
+import { readRecords, writeRecord } from "./record.ts";
 import { adapterFor } from "../providers/door.ts";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 

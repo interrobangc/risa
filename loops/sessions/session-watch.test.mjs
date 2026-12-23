@@ -7,8 +7,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { listNotices } from "../attention/door.ts";
 import { entries, outboxDir } from "../messaging/outbox.ts";
+import { START_CONFIRM_MS } from "./liveness.ts";
 import {
-  START_CONFIRM_MS,
   applyWatch,
   createRequest,
   readRequests,

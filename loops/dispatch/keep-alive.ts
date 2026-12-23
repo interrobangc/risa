@@ -9,7 +9,7 @@
 // would stop there). dispatch.mjs reads that from Claude Code's own files,
 // never writing them.
 //
-// A kind is live with a live record under its name (sessions.ts liveState: a background
+// A kind is live with a live record under its name (liveness.ts liveState: a background
 // session the daemon lists, whatever its process's args; or one whose session.sh is still
 // starting it: its start claim, which dispatch.mjs reads as live, RISA-1961), or a record
 // `rotating` within ROTATING_GRACE_MS. A record whose liveness can't be read (a failed ps or
@@ -35,19 +35,6 @@
 import { ROTATING_GRACE_MS } from "./dispatch-pick.ts";
 import { WORK_VAR, hubUrlOf, loadMachineConfig } from "../config/machine.ts";
 import type { Machine } from "../config/machine.ts";
-
-/**
- * The two-letter machine tag v0.1.3 and v0.1.4 put before a backlog or inbox Remote Control name
- * (`NA-inbox`). Nothing adds it now; session-requests.ts's matchers still accept it so a session
- * named then is found until it rotates. Drop it once no machine runs those releases.
- */
-export const MACHINE_TAG = "[A-Z]{2}-";
-
-/**
- * The persona a display name leads with (`Adm Ross · `, session-names.ts, RISA-1039):
- * session-requests.ts's matchers skip it to the session's own name.
- */
-export const PERSONA_TAG = "[A-Z][A-Za-z]*(?: [A-Z][A-Za-z]*)+ · ";
 
 /** The kinds kept alive; each one's session is named after it. */
 export const KEPT_KINDS = ["backlog", "inbox"];

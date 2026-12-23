@@ -52,12 +52,17 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
-import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
+import {
+  heartbeatDirOf,
+  isHeadless,
+  readHeartbeats,
+  readRecords,
+  recordLive,
+  sessionsDirOf,
+} from "../sessions/door.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import { parseEtime } from "../shared/processes.ts";
-import { readRecords, recordLive } from "../sessions/sessions.ts";
-import type { SessionRecord } from "../sessions/sessions.ts";
-import { isHeadless } from "../sessions/slice-session.ts";
+import type { SessionRecord } from "../sessions/door.ts";
 import { readHandoff } from "../sessions/slice-handoff.ts";
 import { readBranchMerged, worktreeHeads } from "../sessions/slice-merged.ts";
 import {
@@ -446,7 +451,7 @@ export function readSlices(
       if (r.error) unread.push({ slice: join(loops, name), error: r.error });
       return r.merged;
     });
-    const sessionsDir = join(loops, ".sessions");
+    const sessionsDir = sessionsDirOf(main);
     // The one ps table probes every pid (a moved headless session's daemon pid too, RISA-3340).
     const probe = (pid: number) => {
       const startedMs = procs.get(Number(pid));

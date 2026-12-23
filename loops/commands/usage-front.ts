@@ -12,8 +12,7 @@
 // imports only usage's door, sessions' record and heartbeat, and the config.
 import { readFileSync } from "node:fs";
 import { toolCmd } from "../config/config.ts";
-import { sessionPidFor } from "../sessions/heartbeat.ts";
-import { readRecord } from "../sessions/sessions.ts";
+import { readRecord, sessionPidFor } from "../sessions/door.ts";
 import {
   limitsReport,
   readUsage,

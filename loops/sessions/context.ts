@@ -113,16 +113,10 @@ import {
   readAccountState,
   unknownProgram,
 } from "../providers/door.ts";
-import {
-  defaultDir,
-  readRecord,
-  readRecords,
-  recordLive,
-  passProbe,
-  retakeRecord,
-  writeRecord,
-} from "./sessions.ts";
-import type { SessionRecord } from "./sessions.ts";
+import { defaultDir, readRecord, readRecords, writeRecord } from "./record.ts";
+import { passProbe, recordLive } from "./liveness.ts";
+import { retakeRecord } from "./record-target.ts";
+import type { SessionRecord } from "./record.ts";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
 import { age } from "../shared/age.ts";
 import { hookStartWatch, speakerOf, waitMessage } from "../messaging/door.ts";
@@ -695,7 +689,7 @@ export const inboxEvent = (input: any, record: { cli?: unknown }): boolean => {
  * an approval no one sees), and never into the record of a session whose program has none, which may inherit its
  * opener's. Writes only when the record exists, isn't ended and withInbox changes its
  * `inboxSocket`; never while the record names another pid. A session the daemon restarted under a
- * new pid first takes its record back (sessions.ts retakeRecord, RISA-4608), known by INPUT's
+ * new pid first takes its record back (record-target.ts retakeRecord, RISA-4608), known by INPUT's
  * session_id. Throws on a failed write: its callers log one line.
  */
 export function recordInbox(env: NodeJS.ProcessEnv = process.env, input: any = null) {

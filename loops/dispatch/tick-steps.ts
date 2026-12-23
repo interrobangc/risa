@@ -4,7 +4,7 @@
 import { dirname, join } from "node:path";
 import { frontDoor } from "../commands/launch.ts";
 import { loadMachineConfig } from "../config/machine.ts";
-import { agentFor } from "../sessions/agent-cli.ts";
+import { agentFor } from "../sessions/door.ts";
 import {
   REPORT_DAYS,
   createAsk,

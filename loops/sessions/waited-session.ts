@@ -2,8 +2,9 @@
 // waitForMessages) for as long as it waits.
 import type { Who } from "../messaging/door.ts";
 import { processProbe } from "../shared/processes.ts";
-import { isHeadless } from "./headless.ts";
-import { type LiveOpts, liveState, readRecordStrict, sessionsDirOf } from "./sessions.ts";
+import { isHeadless, readRecordStrict, sessionsDirOf } from "./record.ts";
+import type { LiveOpts } from "./liveness.ts";
+import { liveState } from "./liveness.ts";
 
 /**
  * How long, in ms from its start, a named wait with no session record goes on for one to appear
@@ -28,7 +29,7 @@ export type LiveCheck = (() => boolean) & { who: () => Who | null };
 /**
  * The live test of the session a wait is for (RISA-2744): null without WHO (no session
  * name); else a check, run on each pass, that WHO's record in MAIN's records folder is still
- * the one it started as and live by the reading `risa status` uses (sessions.ts isLive: not
+ * the one it started as and live by the reading `risa status` uses (liveness.ts isLive: not
  * ended, its pid running since its start). The record is keyed on WHO's name: with no
  * `started`, the record's own as first read (at the wait's start, else the first pass whose
  * read succeeds), so a caller with no `started` still stops with its session (RISA-2788);
@@ -41,7 +42,7 @@ export type LiveCheck = (() => boolean) & { who: () => Who | null };
  * daemon resumes its sessions under new pids (a daemon restart), so with its pid gone the
  * daemon's row for it (its adapter's `state`) is asked, and a running pid there keeps the
  * wait going, that pid then probed on each pass (its start fixed) and the daemon asked again
- * once it goes (RISA-3321), all by the shared reader (sessions.ts liveState, RISA-3329). A record that can't be read, or a ps or daemon call that fails
+ * once it goes (RISA-3321), all by the shared reader (liveness.ts liveState, RISA-3329). A record that can't be read, or a ps or daemon call that fails
  * (processProbe's `unknown`), keeps the wait going and says so on stderr once per distinct
  * cause (RISA-2803). A headless session read dead while the process it last read still runs (the
  * reader's husk: no daemon row) keeps the wait going too, saying so once, until it has read so
@@ -136,7 +137,7 @@ export function waitedSessionLive(
     if (started === undefined) return true;
     if (!record) return false;
     if (record.ended || !record.pid || (record.started ?? null) !== started) return false;
-    // The shared reader (sessions.ts liveState, RISA-3329): a headless session the daemon
+    // The shared reader (liveness.ts liveState, RISA-3329): a headless session the daemon
     // resumed runs on under a new pid (RISA-3321), read from then on by that pid and start.
     const read = moved
       ? { ...record, pid: moved.pid, started: new Date(moved.startedMs).toISOString() }

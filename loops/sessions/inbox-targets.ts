@@ -21,7 +21,8 @@ import type { PostResult, Reading, SweepTarget } from "../messaging/door.ts";
 import { coordinatorLiveIn } from "./coordinator-live.ts";
 import { inboxText, postToInbox } from "./inbox-post.ts";
 import type { MailBox } from "./inbox-post.ts";
-import { liveState, passProbe, readRecord, readRecords, writeRecord } from "./sessions.ts";
+import { liveState, passProbe } from "./liveness.ts";
+import { readRecord, readRecords, writeRecord } from "./record.ts";
 
 type Env = Record<string, string | undefined>;
 type Out = (line: string) => void;
@@ -65,7 +66,7 @@ export function inboxTargets({
       return {
         name,
         started: record.started,
-        // A failed read (unknown) is taken as live, never as dead (sessions.ts recordLive).
+        // A failed read (unknown) is taken as live, never as dead (liveness.ts recordLive).
         live: () => {
           const live = liveState(record, { now, probe, daemon });
           target.pid = live.state === "live" ? live.pid : undefined;

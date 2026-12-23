@@ -21,7 +21,7 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
 import { LONG_RUN_TURN_LINE } from "./agent-cli.ts";
 import { heartbeatDirOf, recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
-import { liveState } from "./sessions.ts";
+import { liveState } from "./liveness.ts";
 import { standIn } from "../test-support/stand-in.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";

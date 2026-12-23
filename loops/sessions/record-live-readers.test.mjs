@@ -10,7 +10,7 @@ import { collectSessionTmp } from "../commands/tidy-cli.ts";
 import { runningLanes } from "./running-lanes.ts";
 import { liveSessions } from "../commands/pickup-facts.ts";
 import { processOf } from "../shared/processes.ts";
-import { writeRecord } from "./sessions.ts";
+import { writeRecord } from "./record.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 afterEach(() => vi.unstubAllEnvs());

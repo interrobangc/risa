@@ -4,7 +4,7 @@ import { countsAs } from "../roles/door.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import type { By } from "../shared/written-by.ts";
 import { readDisplayName } from "./session-names.ts";
-import { defaultDir, readRecord } from "./sessions.ts";
+import { defaultDir, readRecord } from "./record.ts";
 
 /**
  * Who writes a fleet record from here (RISA-1840): ENV's machine, PROJECT, the session

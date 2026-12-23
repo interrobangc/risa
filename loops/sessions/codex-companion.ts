@@ -50,7 +50,8 @@ import type { CompanionSay, DriverTell, HandedText } from "../providers/door.ts"
 import { isMain } from "../shared/is-main.mjs";
 import { writeCodexSize } from "./context.ts";
 import { inboxText } from "./inbox-post.ts";
-import { START_SLACK_MS, readRecordStrict } from "./sessions.ts";
+import { START_SLACK_MS } from "./liveness.ts";
+import { readRecordStrict } from "./record.ts";
 
 /** The longest wait before a look hands over mail again after failed hand-overs, ms. */
 export const MAIL_RETRY_MAX_MS = 5 * 60_000;

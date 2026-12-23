@@ -54,7 +54,7 @@ import {
   renderAnswers,
   resolveReply,
 } from "../attention/door.ts";
-import { byHere } from "../sessions/written-by.ts";
+import { byHere } from "../sessions/door.ts";
 import { byText } from "../shared/written-by.ts";
 import { runClaude, writeBrief } from "./fleet-brief.ts";
 import {

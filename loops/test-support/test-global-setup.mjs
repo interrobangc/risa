@@ -38,7 +38,7 @@ export function noindexTemp(env = process.env, base = tmpdir()) {
   mkdirSync(dir, { recursive: true });
   env.TMPDIR = dir;
   // session.sh's session temp folders (RISA-2522) too, never the machine's ~/.risa/tmp; the
-  // run's own temp dir stays named (RISA_TEST_TEMP) for sessions.ts liveDirRefusal, since a
+  // run's own temp dir stays named (RISA_TEST_TEMP) for record.ts liveDirRefusal, since a
   // stub claude under a test session gets a TMPDIR of its own.
   env.RISA_TMP_ROOT = join(dir, "risa-session-tmp");
   env.RISA_TEST_TEMP = dir;

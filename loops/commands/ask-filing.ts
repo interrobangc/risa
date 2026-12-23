@@ -27,10 +27,7 @@ import {
 import { loadConfig, toolCmd } from "../config/config.ts";
 import { notify, runBounded } from "../config/host.ts";
 import { secondCard } from "../planning/door.ts";
-import { callerSession } from "../sessions/caller-session.ts";
-import { tenderLive } from "../sessions/coordinator-live.ts";
-import { factsPaths } from "../sessions/facts-paths.ts";
-import { waitCommand } from "../sessions/wait-words.ts";
+import { callerSession, factsPaths, tenderLive, waitCommand } from "../sessions/door.ts";
 import { dirOf, fail, nowOf, parse } from "./ask-args.ts";
 import type { Options } from "./ask-args.ts";
 import { askerHeadless, gatherSessions, goBetweenAttending, minutesOf, pushLabel } from "./ask-facts.ts";

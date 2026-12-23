@@ -36,8 +36,9 @@ import {
 import type { Persona } from "../roles/door.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import type { Machine } from "../config/machine.ts";
-import type { SessionRecord } from "./sessions.ts";
-import { defaultDir, readRecord, readRecords, recordLive, writeRecord } from "./sessions.ts";
+import type { SessionRecord } from "./record.ts";
+import { defaultDir, readRecord, readRecords, writeRecord } from "./record.ts";
+import { recordLive } from "./liveness.ts";
 
 /** The pool before the flavor packs, in no order that matters. */
 export const CAPTAINS = Object.freeze([

@@ -25,7 +25,6 @@ import { entries, outboxDir } from "../messaging/outbox.ts";
 import {
   KEEP_SETTLED_MS,
   LOCK_STALE_MS,
-  RequestError,
   backlogRemoteOf,
   cancelRequest,
   createRequest,
@@ -44,6 +43,7 @@ import {
   waitOutcome,
   withRequestLock,
 } from "./session-requests.ts";
+import { RequestError } from "./request-error.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
@@ -1052,7 +1052,8 @@ describe("a cancel racing the dispatcher's stamp (RISA-3790)", () => {
           "--input-type=module",
           "-e",
           `import { appendFileSync, readFileSync } from "node:fs";
-           const { RequestError, withRequestLock } = await import(process.env.REQUESTS_MODULE);
+           const { withRequestLock } = await import(process.env.REQUESTS_MODULE);
+           const { isRequestError } = await import(process.env.ERROR_MODULE);
            const [dir, log] = process.argv.slice(1);
            try {
              withRequestLock(dir, "r1", () => {
@@ -1063,13 +1064,20 @@ describe("a cancel racing the dispatcher's stamp (RISA-3790)", () => {
              });
              console.log("ran");
            } catch (e) {
-             if (!(e instanceof RequestError)) throw e;
+             if (!isRequestError(e)) throw e;
              console.log("busy");
            }`,
           d,
           log,
         ],
-        { encoding: "utf8", env: { ...process.env, REQUESTS_MODULE: join(HERE, "session-requests.ts") } },
+        {
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            REQUESTS_MODULE: join(HERE, "session-requests.ts"),
+            ERROR_MODULE: join(HERE, "request-error.ts"),
+          },
+        },
       );
     makeStale(lock);
     const inside = withRequestLock(d, "r1", () => {

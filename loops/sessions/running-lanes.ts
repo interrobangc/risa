@@ -3,12 +3,13 @@
 import { join } from "node:path";
 import type { Machine } from "../config/machine.ts";
 import { processProbe, type ProcessState } from "../shared/processes.ts";
-import { readRecords, recordLive } from "./sessions.ts";
+import { readRecords } from "./record.ts";
+import { recordLive } from "./liveness.ts";
 
 /**
  * The running orchestrator lanes on this machine: managed `prd` session records with a
  * live pid, over every repo the machine config lists (each one's `.loops/.sessions`); a headless
- * session the daemon moved counts (sessions.ts recordLive, RISA-3355). PROC stands in for ps (tests).
+ * session the daemon moved counts (liveness.ts recordLive, RISA-3355). PROC stands in for ps (tests).
  */
 export function runningLanes(
   machine: Machine | null,

@@ -2,7 +2,7 @@
 // Headless sessions (RISA-438): a session run in the background by its program's own service or driver,
 // with no terminal tab. This file is the policy: what a launch is given (launch-facts.ts), the refusals and
 // the record's fields. The program's adapter (loops/providers/) builds and runs its commands; every other
-// file calls this CLI or sessions.ts's liveState.
+// file calls this CLI or liveness.ts's liveState.
 //
 // CLI (RISA_SESSIONS_DIR: the records' folder, as sessions.ts; RISA_HEADLESS_WAIT: the seconds a launch
 // waits for its session to show, default 30). A launch prints the record's fields, key=value lines, for
@@ -30,24 +30,14 @@ import { toolCmd } from "../config/config.ts";
 import { accountsOf, headlessKinds, loadMachineConfig } from "../config/machine.ts";
 import { mainOf } from "../config/host.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
-import {
-  defaultDir,
-  isHeadless,
-  isLive,
-  liveDirRefusal,
-  liveState,
-  readRecord,
-  writeRecord,
-} from "./sessions.ts";
+import { defaultDir, liveDirRefusal, readRecord, writeRecord } from "./record.ts";
+import { isLive, liveState } from "./liveness.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { Refusal, accountsProgram, adapterFor } from "../providers/door.ts";
 import type { RunnerRecord, Stopped } from "../providers/door.ts";
 import { companionOf, launchOf } from "./launch-facts.ts";
 import { takesPosts } from "./posts.ts";
 import { processOf, terminateTree } from "../shared/processes.ts";
-
-// isHeadless is sessions.ts's; importers keep this path.
-export { isHeadless };
 
 /** The kinds that run headless: every kind Risa opens. */
 export const HEADLESS_KINDS: readonly string[] = headlessKinds();

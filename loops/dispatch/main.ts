@@ -360,7 +360,7 @@ import { realWatcher, stopWatcher } from "./watcher.ts";
 import { tick } from "./tick.ts";
 import { dropIntent, keepIntent, signalIntent } from "./watchdog.ts";
 import * as dispatcherService from "./dispatcher-service.ts";
-import { NO_HAND_OVER, handOver } from "../sessions/hand-over.ts";
+import { handOver, NO_HAND_OVER } from "../sessions/door.ts";
 
 // ---- the command line ------------------------------------------------------------
 

@@ -13,7 +13,7 @@ import {
   keepOpenStale,
   workOffWhy,
 } from "./keep-alive.ts";
-import { liveState } from "../sessions/sessions.ts";
+import { liveState } from "../sessions/liveness.ts";
 
 const NOW = Date.parse("2026-11-22T12:00:00Z");
 const decide = (facts = {}) => keepAliveDecision({ now: NOW, ...facts });

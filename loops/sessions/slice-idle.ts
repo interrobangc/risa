@@ -1,5 +1,5 @@
 // Whether a live session sits idle by its own heartbeat, for the warning a send to one prints.
-import { heartbeatDirOf, readHeartbeats } from "./heartbeat.ts";
+import { heartbeatDirOf, readHeartbeats } from "./door.ts";
 
 /**
  * Whether the live session NAME (its RECORD in SESSIONS) sits idle (RISA-3762): its own

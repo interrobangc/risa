@@ -10,7 +10,7 @@
 //     --project <name> -- <the session's words…>
 //
 // Per step, in this order: node (this Node's version; under 24 nothing else runs), claim
-// (sessions.ts claimPending, with the wrapper's own begin in ms when --begun gives it, RISA-1973:
+// (start-claim.ts claimPending, with the wrapper's own begin in ms when --begun gives it, RISA-1973:
 // exit 3 refused, its pid or why; a refusal or failure ends the run), words (its program's reading of them: the
 // model, the remote-control name, the conversation's id, a fresh one for a hotfix that names none,
 // whether it goes on with one, and their permission mode, a line each), release (package.json's version, empty when unreadable),
@@ -86,7 +86,8 @@ function stepsOf({ opts, pid: p, words: given }: ReturnType<typeof parseArgs>): 
   steps.push({
     step: "claim",
     run: async () => {
-      const { claimPending, defaultDir } = await import("./sessions.ts");
+      const { claimPending } = await import("./start-claim.ts");
+      const { defaultDir } = await import("./record.ts");
       const pid = Number(p);
       if (!Number.isInteger(pid) || pid <= 0) return { code: 2, out: `bad pid ${p}` };
       if (begunWord !== undefined && !/^\d+$/.test(begunWord))
@@ -203,7 +204,7 @@ function stepsOf({ opts, pid: p, words: given }: ReturnType<typeof parseArgs>): 
           // Who it is, for risa's own commands; the hooks' variables are a program's.
           writeWords(join(out, "env"), envChanges(process.env, { ...env, RISA_SESSION_NAME: name }));
         } else if (how === "terminal") {
-          const { defaultDir } = await import("./sessions.ts");
+          const { defaultDir } = await import("./record.ts");
           const asked = launchOf({
             name,
             kind,

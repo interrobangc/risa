@@ -27,8 +27,8 @@ import {
   heredocWord,
   parse,
   shellText,
-  type Stage,
 } from "./kill-guard.ts";
+import type { Stage } from "./kill-guard.ts";
 
 /** The commands that read stdin when nothing else feeds them. */
 const READERS = new Set(["cat", "tee"]);

@@ -26,13 +26,12 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, readlinkSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
+import { heartbeatDirOf, isHeadless, readHeartbeats } from "../sessions/door.ts";
 import { parseEtime } from "../shared/processes.ts";
 import { LEASE_KINDS } from "../testing/door.ts";
 import { branchKinds } from "../config/config.ts";
 import { listLeases } from "../queueing/door.ts";
 import type { Place } from "../queueing/door.ts";
-import { isHeadless } from "../sessions/slice-session.ts";
 
 const iso = (ms: number) => new Date(ms).toISOString();
 const latest = (times: (string | null | undefined)[]) => {

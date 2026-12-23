@@ -12,7 +12,7 @@ import { hookTurn } from "../sessions/context.ts";
 import { runInboxHook } from "../sessions/inbox-record.ts";
 import { runSliceHook } from "../sessions/slice-context.ts";
 import { processOf } from "../shared/processes.ts";
-import { writeRecord } from "../sessions/sessions.ts";
+import { writeRecord } from "../sessions/record.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";

@@ -17,7 +17,7 @@ import { toolCmd } from "../config/config.ts";
 import { landedTopics } from "../landing/landed.ts";
 import { runningHot } from "../planning/door.ts";
 import type { AskPort, PrdRow, RunningHot } from "../planning/door.ts";
-import { oneWaiter } from "../sessions/wait-words.ts";
+import { oneWaiter } from "../sessions/door.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
 const BACKLOG = join(import.meta.dirname, "backlog-front.ts");

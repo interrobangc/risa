@@ -19,7 +19,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { carryOnPrompt } from "../sessions/open-session.ts";
 import { projectFolder } from "../test-support/transcripts.ts";
-import { writeRecord } from "../sessions/sessions.ts";
+import { writeRecord } from "../sessions/record.ts";
 import { bgCalls, bgClaudeStub } from "../test-support/bg-claude-stub.ts";
 import { standIn } from "../test-support/stand-in.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";

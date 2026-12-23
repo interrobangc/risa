@@ -23,7 +23,7 @@ import {
 import { GIT_IDENTITY, gitInit } from "./git-init.mjs";
 import { runGroup, runShort, tempDir, testTempDir } from "./test-temp.mjs";
 
-const SESSIONS_MJS = fileURLToPath(new URL("../sessions/sessions.ts", import.meta.url));
+const RECORD_TS = fileURLToPath(new URL("../sessions/record.ts", import.meta.url));
 const CONFIG_TS = fileURLToPath(new URL("../config/config.ts", import.meta.url));
 
 // A session's environment: another repo's config and a session's state.
@@ -287,7 +287,7 @@ describe("hermeticEnv", () => {
       [
         "--input-type=module",
         "-e",
-        `import { defaultDir } from ${JSON.stringify(SESSIONS_MJS)}; console.log(defaultDir())`,
+        `import { defaultDir } from ${JSON.stringify(RECORD_TS)}; console.log(defaultDir())`,
       ],
       { env, encoding: "utf8" },
     );

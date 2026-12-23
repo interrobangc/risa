@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readUsage, runStatusLine } from "../usage/door.ts";
-import { recordedAccount } from "../sessions/sessions.ts";
+import { recordedAccount } from "../sessions/record.ts";
 import { clearLaneAccounts } from "../scheduling/account-choice.ts";
 import { stampAccount } from "../sessions/slice-session.ts";
 import "../test-support/config-fixture.mjs";

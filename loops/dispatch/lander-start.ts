@@ -15,8 +15,14 @@
 // `env`, `now`, `log`, `mainDir`, `project`, `machine`; tests may also pass `dispatcher()`
 // ({ running, why }), `sliceSession(topic, n)` ({ live, headless }) and `markSession(fields)`.
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { headlessHere } from "../sessions/agent-cli.ts";
+import {
+  headlessHere,
+  isHeadless,
+  readRecord,
+  recordLive,
+  sessionsDirFor,
+  writeRecord,
+} from "../sessions/door.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { newWave } from "./lander-plan.ts";
 import {
@@ -32,8 +38,6 @@ import { dispatcherRunning } from "./lander.ts";
 import { HUB_VAR, hubUrlOf, loadMachineConfig } from "../config/machine.ts";
 import { runLogPath } from "../landing/run-log.ts";
 import { readHandoff } from "../sessions/slice-handoff.ts";
-import { isHeadless } from "../sessions/slice-session.ts";
-import { readRecord, recordLive, writeRecord } from "../sessions/sessions.ts";
 
 export const steps = {};
 export const jobSteps = {};
@@ -123,7 +127,7 @@ export function parseStart(argv: string[]) {
   return a;
 }
 
-const sessionsDir = (deps: any) => deps.env.RISA_SESSIONS_DIR || join(deps.mainDir, ".loops", ".sessions");
+const sessionsDir = (deps: any) => sessionsDirFor(deps.mainDir, deps.env);
 
 /** The topic's row as lander.ts reads it (`risa backlog prd show --json`), or null. */
 function readRow(deps: any, topic: string) {

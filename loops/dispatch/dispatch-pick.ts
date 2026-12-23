@@ -70,7 +70,7 @@
 //      URGENT_TOPIC (`fixes-urgent`, any work the user or the backlog session deems urgent) goes
 //      first: it starts before every other start and plan, needs no minimum, and the share never
 //      holds it (it counts in it, so the other fixes topics give way). With no lane free it waits
-//      for the next fixes hand-over, which closes to give it that lane (sessions/rotate.ts standingClose).
+//      for the next fixes hand-over, which closes to give it that lane (sessions/close-choice.ts standingClose).
 //      A lone urgent item (urgent-hotfix.ts loneUrgent: one waiting, no urgent orchestrator, no
 //      go) gets a hotfix in place of that start: `hotfix`, with the item and its hotfix's name
 //      (RISA-1659). Each live hotfix-urgent-* worktree whose session opened (urgent-hotfix.ts
@@ -131,7 +131,7 @@ import { toldOf } from "../messaging/door.ts";
 import type { JobRecord } from "../jobs/door.ts";
 import type { UrgentItem } from "./urgent-hotfix.ts";
 import type { WaveGo } from "./wave-min.ts";
-import { ROTATING_GRACE_MS } from "../sessions/sessions.ts";
+import { ROTATING_GRACE_MS } from "../sessions/door.ts";
 import { kindOfName, topicOfName } from "../roles/door.ts";
 import { usageWord } from "../usage/door.ts";
 

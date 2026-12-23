@@ -86,7 +86,7 @@ import { dirname, join } from "node:path";
 import { updateRecord } from "../shared/update-record.ts";
 import { hookInput } from "../providers/door.ts";
 import { appendEvent, holds, makeEvent, runLogPath } from "../landing/run-log.ts";
-import { writeRecord } from "./sessions.ts";
+import { writeRecord } from "./record.ts";
 import { kindOfName } from "../roles/door.ts";
 
 /** What a hook input stands for (heartbeatEvent). */
@@ -553,7 +553,7 @@ function sessionWaiting(file: string, pid: number, waiting: boolean, now: number
 
 /**
  * The newest promptAt among SESSIONS' own records whose pid is that session's (the
- * caller names the live ones: sessions.ts isLive), or null.
+ * caller names the live ones: liveness.ts isLive), or null.
  */
 export function lastPrompt(heartbeatDir: string, sessions: { name: string; pid: number }[]): string | null {
   const pids = new Map(sessions.map((s) => [s.name, Number(s.pid)]));

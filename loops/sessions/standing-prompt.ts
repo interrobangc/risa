@@ -10,23 +10,11 @@ import { sh } from "../dispatch/base.ts";
 import { peersOf } from "../fleet/door.ts";
 import { GUIDE_TASKS, prompt } from "../roles/door.ts";
 import type { Prompt, PromptFacts } from "../roles/door.ts";
-import { PromptRefusal, commonFacts, gathering, outputOf, personaFor, waitsFor } from "./prompt-facts.ts";
+import { PromptRefusal } from "./prompt-kinds.ts";
+import type { StandingKind } from "./prompt-kinds.ts";
+import { commonFacts, gathering, outputOf, personaFor, waitsFor } from "./prompt-facts.ts";
 import type { Env, Gathering } from "./prompt-facts.ts";
-import { defaultDir, readRecord } from "./sessions.ts";
-
-/** The kinds whose prompts are gathered here. */
-export const STANDING_KINDS = [
-  "backlog",
-  "inbox",
-  "recover",
-  "tidy",
-  "tender",
-  "coordinator",
-  "researcher",
-  "task",
-  "hotfix",
-] as const;
-export type StandingKind = (typeof STANDING_KINDS)[number];
+import { defaultDir, readRecord } from "./record.ts";
 
 /** This tool's install: the folder above loops/. A test that runs a copy of loops/ alone names the one it copied. */
 const toolDir = (env: Env) =>

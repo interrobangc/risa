@@ -16,10 +16,11 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG, stubHookConfig } from "./test-support/config-fixture.mjs";
-import { isHeadless, restartLine } from "./sessions/headless.ts";
+import { isHeadless, writeRecord } from "./sessions/record.ts";
+import { restartLine } from "./sessions/headless.ts";
 import { machineProblems } from "./config/machine.ts";
 import { recordVerdict } from "./asks/door.ts";
-import { startHolder, writeRecord } from "./sessions/sessions.ts";
+import { startHolder } from "./sessions/start-claim.ts";
 import { useCompileCache } from "./test-support/compile-cache.ts";
 import { standIn } from "./test-support/stand-in.ts";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
