@@ -19,10 +19,12 @@ import { schemaOf } from "../store/hub-db.ts";
 
 /** The migration that adds machine_facts: a hub below it has no facts. */
 export const FACTS_SCHEMA = 4;
+/** Seconds a published fact lives on the hub. */
+export const TTL_SEC = 60;
 
 export type FactsDb = { query: (sql: string, params?: unknown[]) => Promise<any[]> };
 export type FactsTxDb = FactsDb & { tx: <T>(run: (t: FactsDb) => Promise<T>) => Promise<T> };
-export type Fact = { kind: string; key: string; fact: unknown };
+export type Fact = { kind: string; key: string; fact: any };
 
 // Facts travel as JSON text, read with jsonb functions: one form both clients pass.
 const NOW = "coalesce($1::timestamptz, now())";

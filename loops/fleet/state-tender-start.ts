@@ -1,5 +1,5 @@
 // Starting the state tender (state-tender): the watchdog's run makes sure this machine has
-// one tender (loops/fleet/state-tender.ts), from the newest release a configured project runs.
+// one tender (its front, loops/commands/state-tender.ts), from the newest release a configured project runs.
 //
 // - ensureTender({ main, env, holder, spawn, kill, release, now, sleep }): what it did, as
 //   { did, pid?, message? }: `off` (RISA_STATE_TENDER=off), `no-hub` (no hub URL, as hubEnv
@@ -7,7 +7,7 @@
 //   compared as resolved paths; no machine config too), `running` (the lock's live holder is
 //   on this release or a newer one, by versionBelow), `replaced` (a live holder on an older
 //   release: SIGTERM, wait up to STOP_WAIT_MS for the lock to go, then start) or `started`.
-//   The start is `node <this release>/loops/fleet/state-tender.ts run`, detached, its output
+//   The start is `node <this release>/loops/commands/state-tender.ts run`, detached, its output
 //   appended to `~/.risa/state-tender.log`, unref'd. It never throws: an error is `failed`
 //   with its message.
 import { spawn as spawnChild } from "node:child_process";
@@ -18,12 +18,14 @@ import { fileURLToPath } from "node:url";
 import { versionBelow } from "../store/hub-db.ts";
 import { hubEnv } from "../store/live-backend.ts";
 import { HUB_VAR, MACHINE_DIR, loadMachineConfig, repoEntry } from "../config/machine.ts";
-import { LOCK_FILE, LOG_FILE, lockHolder, releaseOf } from "./state-tender.ts";
+import { lockHolder } from "../shared/pid-lock.ts";
+import { releaseOf } from "../shared/this-release.ts";
+import { LOCK_FILE, LOG_FILE } from "./state-tender.ts";
 
 /** How long an older tender gets to remove its lock after SIGTERM. */
 export const STOP_WAIT_MS = 5000;
-/** The tender's entry in this release. */
-export const TENDER_ENTRY = fileURLToPath(new URL("./state-tender.ts", import.meta.url));
+/** The tender's front in this release: the one command fleet names. */
+export const TENDER_ENTRY = fileURLToPath(new URL("../commands/state-tender.ts", import.meta.url));
 
 export type Ensured = {
   did: "off" | "no-hub" | "not-configured" | "running" | "replaced" | "started" | "failed";

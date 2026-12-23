@@ -88,7 +88,14 @@ export type NightlyState = { v: 1; try?: { at: string; pid: number }; dump?: Par
 
 /** A command in a child: its status, stdout and stderr. */
 export const realRun: Run = (cmd, args, { env = process.env, cwd } = {}) => {
-  const r = spawnSync(cmd, args, { encoding: "utf8", env, cwd, timeout: 600_000 });
+  // Past node's 1 MB: a machine's facts, each session's last turns among them, are more on a busy one.
+  const r = spawnSync(cmd, args, {
+    encoding: "utf8",
+    env,
+    cwd,
+    timeout: 600_000,
+    maxBuffer: 256 * 1024 * 1024,
+  });
   return { status: r.status ?? 1, out: r.stdout ?? "", err: `${r.stderr ?? ""}${r.error?.message ?? ""}` };
 };
 

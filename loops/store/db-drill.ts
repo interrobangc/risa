@@ -30,7 +30,7 @@
 //   answers: for each checkout's project, its answers on the live hub (answers.list)
 //     imported into the scratch database (answers.import) and listed back, compared the
 //     same way.
-//   facts: the tender's facts (fleet/state-tender.ts tenderFacts) published once (facts.publish);
+//   facts: the tender's facts (its front's `facts`, commands/state-tender.ts) published once (facts.publish);
 //     this machine's `tender` fact must be listed.
 //   dump: the newest dump (store/db-dump.ts dumpsOf) restored into
 //     `fleet_drill_restore_<stamp>_<pid>` (RESTOREDB: `pg_restore --no-owner` over the
@@ -52,7 +52,7 @@ import type { Run, RunResult } from "./db-dump.ts";
 import type { Machine } from "../config/machine.ts";
 import { worktreesOf } from "../dispatch.mjs";
 import { laneStep, runningHere } from "../fleet/fleet-claims.ts";
-import { targetOf } from "../fleet/door.ts";
+import { TTL_SEC, targetOf } from "../fleet/door.ts";
 import { machineName } from "../config/machine-name.ts";
 import { connect as connectHub, migrate, redact, schemaOf } from "./hub-db.ts";
 import { OPS } from "./hub-ops.ts";
@@ -60,7 +60,6 @@ import { MARKER_FILE, parseMarker } from "./live-backend.ts";
 import { configFor, loadMachineConfig } from "../config/machine.ts";
 import { entries, outboxDir } from "../messaging/door.ts";
 import { findPgTools, socketEnv, urlParts } from "./pg-tools.ts";
-import { TTL_SEC, tenderFacts } from "../fleet/state-tender.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
 /** Every scratch database's name begins so; nothing else is ever dropped. */
@@ -69,6 +68,8 @@ export const DRILL_PREFIX = "fleet_drill_";
 export const ALWAYS = ["facts", "dump"] as const;
 /** The backlog script a checkout's PRD rows come from, run under node. */
 const BACKLOG_SCRIPT = fileURLToPath(new URL("../commands/backlog-front.ts", import.meta.url));
+/** The state tender's front, whose `facts` prints this machine's, run under node. */
+const TENDER_SCRIPT = fileURLToPath(new URL("../commands/state-tender.ts", import.meta.url));
 
 export type Db = Awaited<ReturnType<typeof connectHub>>;
 export type Checkout = {
@@ -223,6 +224,16 @@ const rowsVia = (run: Run, env: Record<string, string | undefined>) => (main: st
     cwd: main,
   });
   if (r.status !== 0) throw new Error(`backlog prd list in ${main}: ${toolLine(r)}`);
+  return JSON.parse(r.out);
+};
+
+/** This machine's facts, `state-tender.ts facts` under node; what it says goes to stderr, its last line the reason when it fails. */
+const factsVia = (run: Run, env: Record<string, string | undefined>) => () => {
+  const r = run(process.execPath, [...TS_HOOK_ARGS, TENDER_SCRIPT, "facts"], { env });
+  const said = r.err.trim();
+  if (said) console.error(said);
+  if (r.status !== 0)
+    throw new Error(`this machine's facts: ${said.split("\n").at(-1) || `exit ${r.status}`}`);
   return JSON.parse(r.out);
 };
 
@@ -519,7 +530,7 @@ export async function drill({
       now,
       worktrees,
       rows: rows ?? rowsVia(run, env),
-      facts: facts ?? (() => tenderFacts({ env, machine: machineConfig, now })),
+      facts: facts ?? factsVia(run, env),
       restore: async (file) => {
         made.push(restoreName);
         const u = await make(restoreName);

@@ -1,0 +1,121 @@
+// The state tender's front (commands/state-tender.ts) as its process: `run` publishes a fictional
+// machine's facts to a test hub with the real scanners until it is stopped, `facts` prints the same kinds
+// once, and any other word is refused.
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, it, onTestFinished } from "vitest";
+import { lockHolder } from "../shared/pid-lock.ts";
+import { connect } from "../store/hub-db.ts";
+import { OPS } from "../store/hub-ops.ts";
+import { childEnv } from "../test-support/test-env.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
+import { scaledWait } from "../test-support/test-limits.mjs";
+import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
+
+const FRONT = join(import.meta.dirname, "state-tender.ts");
+
+/** A home, a repo with a live session, its transcript and a job, and the machine config naming the repo. */
+function world() {
+  const home = testTempDir("tender-front-");
+  const repo = join(home, "bakery");
+  const put = (/** @type {string} */ file, /** @type {unknown} */ v) => {
+    mkdirSync(join(file, ".."), { recursive: true });
+    writeFileSync(file, JSON.stringify(v));
+  };
+  const loops = join(repo, ".loops");
+  put(join(loops, ".sessions", "oven.json"), {
+    pid: process.pid,
+    kind: "loop",
+    started: new Date(Date.now() - process.uptime() * 1000).toISOString(),
+    command: "a whole prompt",
+  });
+  put(join(loops, ".jobs", "j1.json"), { id: "j1", state: "done", started: "2026-12-01T08:00:00.000Z" });
+  const config = join(home, "machine.json");
+  put(config, {
+    repos: [{ path: repo }],
+    accounts: [
+      { name: "pastry", dir: "~/.claude" },
+      { name: "larder", dir: "~/.claude-larder" },
+    ],
+  });
+  const env = childEnv({
+    HOME: home,
+    RISA_MACHINE_CONFIG: config,
+    RISA_MACHINE_NAME: "galley",
+    RISA_CLAUDE_BIN: "no-such-claude-for-the-test",
+  });
+  return { home, env };
+}
+
+const KINDS = ["account", "activity", "job", "presence", "session-record", "tender"];
+const kindsOf = (/** @type {{ kind: string }[]} */ facts) => [...new Set(facts.map((f) => f.kind))].sort();
+
+it("`facts` prints this machine's facts once, as JSON, and needs no hub", () => {
+  const { env } = world();
+  const r = runGroup(process.execPath, [FRONT, "facts"], { env, encoding: "utf8", limit: 60 });
+  expect(r.stderr).toBe("");
+  const facts = JSON.parse(String(r.stdout));
+  expect(kindsOf(facts)).toEqual(KINDS);
+  const record = facts.find((/** @type {any} */ f) => f.kind === "session-record");
+  expect(record.key).toBe("bakery/oven");
+  expect(record.fact).not.toHaveProperty("command");
+});
+
+it("`facts` says a machine config that doesn't load, and gives the tender's fact without it", () => {
+  const { home, env } = world();
+  writeFileSync(join(home, "machine.json"), "{ torn");
+  const r = runGroup(process.execPath, [FRONT, "facts"], { env, encoding: "utf8", limit: 60 });
+  expect(String(r.stderr)).toContain("machine config not read");
+  expect(kindsOf(JSON.parse(String(r.stdout)))).toContain("tender");
+});
+
+it("`facts` that can't scan says why on its last line, exit 1, and prints none", () => {
+  const { env } = world();
+  // No `ps` on the PATH: the process table can't be read.
+  const r = runGroup("/usr/bin/env", ["PATH=/nowhere", process.execPath, FRONT, "facts"], {
+    env,
+    encoding: "utf8",
+    limit: 60,
+  });
+  expect([r.status, String(r.stdout)]).toEqual([1, ""]);
+  expect(String(r.stderr).trim().split("\n").at(-1)).toMatch(/^state-tender: .*ENOENT/);
+});
+
+it(
+  "`run` publishes the same kinds to the hub, and leaves no lock when stopped",
+  async () => {
+    const { home, env } = world();
+    const { url, drop } = await freshHub(testTempDir("tender-front-hub-"));
+    const db = await connect(url);
+    onTestFinished(async () => {
+      await db.end();
+      await drop();
+    });
+    const child = spawnGroup(process.execPath, [FRONT, "run"], {
+      env: { ...env, RISA_HUB_URL: url },
+      stdio: ["ignore", "ignore", "inherit"],
+    });
+    let ended = false;
+    const gone = new Promise((r) => child.on("exit", (code) => ((ended = true), r(code))));
+    /** @type {any[]} */
+    let rows = [];
+    const until = Date.now() + scaledWait(20_000);
+    while (!rows.length && !ended && Date.now() < until) {
+      await new Promise((r) => setTimeout(r, 100));
+      ({ rows } = await OPS["facts.list"](db, { machine: "galley" }));
+    }
+    expect(kindsOf(rows)).toEqual(KINDS);
+    const lock = join(home, ".risa", "state-tender.lock");
+    process.kill(/** @type {{ pid: number }} */ (lockHolder(lock)).pid, "SIGTERM");
+    expect(await gone).toBe(0);
+    expect(existsSync(lock)).toBe(false);
+  },
+  scaledWait(40_000),
+);
+
+it("refuses any other word with the usage, exit 2", () => {
+  const { env } = world();
+  const r = runGroup(process.execPath, [FRONT, "tend"], { env, encoding: "utf8", limit: 60 });
+  expect(r.status).toBe(2);
+  expect(String(r.stderr)).toMatch(/^usage: .*state-tender\.ts run\|facts/);
+});

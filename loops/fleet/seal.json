@@ -8,7 +8,6 @@
     "loops/fleet/pin.ts",
     "loops/fleet/ready.ts",
     "loops/fleet/service-root.ts",
-    "loops/fleet/state-tender.ts",
     "loops/fleet/tender-wake.ts"
   ],
   "imports": [
@@ -23,21 +22,8 @@
     "loops/store/private-store-read.ts",
     "loops/store/private-store-write.ts"
   ],
-  "leaving": {
-    "loops/sessions/sessions.ts": "part 4",
-    "loops/dispatch/drain-core.ts": "part 4",
-    "loops/usage/door.ts": "part 4",
-    "loops/fleet/presence-facts.ts": "part 4",
-    "loops/fleet/state-scan.ts": "part 4",
-    "loops/messaging/door.ts": "part 4",
-    "loops/sessions/activity.ts": "part 4",
-    "loops/store/hub-ops.ts": "part 4"
-  },
-  "entering": {
-    "loops/fleet/state-tender-start.ts": "part 4",
-    "loops/fleet/state-tender.ts": "part 4",
-    "loops/fleet/tender-wake.ts": "part 4"
-  },
+  "leaving": {},
+  "entering": {},
   "exports": [
     "DigestError",
     "HOMES_FILE",
@@ -48,6 +34,7 @@
     "MachineRecordError",
     "PROCESS_TYPE",
     "STATUS_SUFFIX",
+    "TTL_SEC",
     "askTextOf",
     "autostartMain",
     "autostartScript",
@@ -58,6 +45,7 @@
     "digestStep",
     "digestsFromRows",
     "digestsNow",
+    "ensureTender",
     "execWord",
     "factOps",
     "homeOf",
@@ -97,15 +85,19 @@
     "renderState",
     "repoPeers",
     "risaBin",
+    "runTender",
     "runningRelease",
     "runsRelease",
     "stateView",
     "statusFileFor",
     "targetOf",
+    "tenderFacts",
+    "tenderFault",
     "unitText",
     "unitWord",
     "upgrade",
     "upgradeRun",
+    "wakeTender",
     "watchdogJobPath",
     "where",
     "workspaceMain",

@@ -3,18 +3,14 @@
 // the release it runs and the sessions live here.
 //
 //   node message-move.ts --main <main> [--dry-run]
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { ConfigError, toolCmd } from "../config/config.ts";
 import { MachineConfigError } from "../config/machine.ts";
 import { moveLines, moveMail } from "../messaging/door.ts";
 import type { MoveFacts, SessionHere } from "../messaging/door.ts";
-import { releaseOf } from "../sessions/release-cycle.ts";
 import { liveState, passProbe, readRecords } from "../sessions/sessions.ts";
 import { isMain } from "../shared/is-main.mjs";
-
-/** The folder of this release: its package.json names it. */
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { releaseOf } from "../shared/this-release.ts";
 
 /** MAIN's recorded sessions that live here, or whose liveness can't be told, each with its pid and release. */
 export function sessionsHere(main: string): SessionHere[] {
@@ -29,10 +25,10 @@ export function sessionsHere(main: string): SessionHere[] {
   });
 }
 
-/** The move's facts here; throws when this folder names no release. */
+/** The move's facts here; throws when this release's package.json names none. */
 export function moveFacts(): MoveFacts {
-  const release = releaseOf(ROOT);
-  if (!release) throw new Error(`no version in the package.json of ${ROOT}`);
+  const release = releaseOf();
+  if (!release) throw new Error("no version in this release's package.json");
   return { release, sessions: sessionsHere };
 }
 

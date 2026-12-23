@@ -27,11 +27,11 @@
 // reportMessage, reportTarget, isDuplicate, reportHash; the CLI wires them.
 import { createHash } from "node:crypto";
 import { readFileSync, realpathSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { basename, join, resolve } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { AskError, createAsk } from "./asks.ts";
 import { age } from "../shared/age.ts";
+import { releaseOf } from "../shared/this-release.ts";
 import {
   CONFIG_NAME,
   ConfigError,
@@ -118,16 +118,6 @@ export function reportTarget({
 /** A machine signal's tag in a text, `[signal <key>]`, the key free of whitespace and `]` (signal.ts). */
 export const SIGNAL_TAG = /\[signal ([^\]\s]+)\]/;
 
-/** Risa's running version: its own package.json's, or null when that can't be read. */
-export function risaVersion(): string | null {
-  try {
-    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "package.json");
-    return JSON.parse(readFileSync(file, "utf8")).version ?? null;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * The dedupe hash: kind, what (whitespace folded) and target; a what with a signal tag
  * adds VERSION (else Risa's running one), so a new release reports it again.
@@ -144,7 +134,7 @@ export function reportHash({
   version?: string | null;
 }): string {
   const base = `${kind}\n${fold(what)}\n${target}`;
-  const text = SIGNAL_TAG.test(what) ? `${base}\nRisa ${version ?? risaVersion() ?? "unknown"}` : base;
+  const text = SIGNAL_TAG.test(what) ? `${base}\nRisa ${version ?? releaseOf() ?? "unknown"}` : base;
   return createHash("sha256").update(text).digest("hex").slice(0, 16);
 }
 
