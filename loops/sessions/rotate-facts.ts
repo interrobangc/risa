@@ -43,13 +43,6 @@ import type { SessionRecord } from "./sessions.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
 import { countsAs, describe, readName } from "../roles/door.ts";
 
-/** Whether a plan's _Status_ records the run-through landing mode. */
-export function runThrough(planText: string) {
-  const m = /^## Status[ \t]*\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(planText);
-  if (!m) return false;
-  return /landing mode:?\s*run (everything|it|all) through/i.test(m[1].replace(/[*_`]/g, ""));
-}
-
 /** The most a brief may be: it travels as one argument, and a failed start would come after the old session ended. */
 export const BRIEF_MAX_BYTES = 64 * 1024;
 
@@ -192,7 +185,7 @@ async function factsText(main: string, loops: string, args: readonly string[]) {
       if ((e as NodeJS.ErrnoException).code !== "ENOENT")
         console.error(`rotate: ${plan} didn't read: ${e instanceof Error ? e.message : String(e)}`);
     }
-  out.push(["plan_auto", plan && runThrough(planText) ? "1" : ""]);
+  out.push(["plan_auto", plan && (await import("../planning/door.ts")).runsThrough(planText) ? "1" : ""]);
   out.push(["brief_why", (brief && briefProblem(brief)) || ""]);
   out.push(["model", await modelText(record, kind, planner)]);
   return assignments(out);
@@ -331,10 +324,10 @@ export async function rotationFacts({
   let held = "";
   try {
     // Loaded here, never at the top: rotate-into.sh's start stays light.
-    const { sliceStates } = await import("../landing/landed.ts");
-    held = (sliceStates(planText) ?? [])
+    const { statusRows } = await import("../planning/door.ts");
+    held = (statusRows(planText) ?? [])
       .filter((r) => /^held\b/i.test(r.state))
-      .map((r) => r.slice)
+      .map((r) => r.n)
       .join(" ");
   } catch {
     // fallback: a plan that can't be read holds nothing
