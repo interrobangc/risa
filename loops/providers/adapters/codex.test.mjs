@@ -41,7 +41,9 @@ describe("the Codex adapter's stale sockets (RISA-4148)", () => {
         cwd: join(dir, "missing"),
         env: process.env,
         files: dir,
-        built: { hook: "/hook", link: "/link.sh", stop: [], kept: {} },
+        hooks: { file: null, script: "/hook", link: "/link.sh", stop: [] },
+        kept: {},
+        prompt: "x",
       }),
     ).toThrow();
     expect(existsSync(socket)).toBe(false);

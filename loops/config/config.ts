@@ -209,7 +209,7 @@ export const SHAPE: [string, string][] = [
   ["roles.*.context.soft", "count?"],
   ["roles.*.context.urgent", "count?"],
   ["roles.*.context.hard", "count?"],
-  // What a role's sessions keep of the Claude Code load a managed session drops (host.ts dropsFor).
+  // What a role's sessions keep of the Claude Code load a managed session drops (roles/table.ts drops).
   ["roles.*.session.keep", "slug[]?"],
   // Branches.
   ["branches.trunk", "branch"],

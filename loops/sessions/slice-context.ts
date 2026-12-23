@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // A headless slice's context hook (RISA-912): the command RISA_CONTEXT_HOOK names for a
-// session of kind `slice` (headless.ts settingsFor). Like context.ts's hook it feeds
+// session of kind `slice` (launch-facts.ts launchOf). Like context.ts's hook it feeds
 // the heartbeat on every event and sizes the transcript on a finished call, with
 // hookDecision's loop rule (soft 175k, hard 300k, one reminder per 25k between them);
 // its reminder is the slice's own (sliceReminder), for a slice that rotates into a

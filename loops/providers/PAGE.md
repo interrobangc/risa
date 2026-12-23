@@ -7,8 +7,8 @@ The page accepted by rewrite-review on 2026-12-22 under the user's delegation (R
 **Its door** (the only thing other code or projects may use):
 
 - **A program's adapter,** by its id (a record that names none is Claude's), and **what it can do:** remote control, live input, attach, skills, a sandbox, a usage account of its own, whether a service of its own runs its background sessions (and may move or drop one), and a companion.
-- **Launch, resume, stop, remove, attach, send.** A launch has one shape for every program: names, folder, prompt, model, effort, permission mode, tools, drops, agent definitions, plugin folder, hooks, environment, extra writable folders, account, and whether it has a terminal. It takes no kind and no role. An adapter turns it into its own arguments, or refuses what it can't run.
-- **Alive:** whether a session runs, and under which process now; which processes are ours, and which of ours another runs under; the background job a shell runs in, and its stop; the finding of a launch whose caller died.
+- **Launch, resume, stop, remove, attach, send.** A launch has one shape for every program: names, folder, prompt, model, effort, permission mode, tools, drops, agent definitions, plugin folder, hooks, environment, extra writable folders, account, and what taking posted mail needs. It takes no kind and no role. An adapter turns it into its own arguments, or refuses what it can't run. In a terminal the caller runs what the adapter answers: a command line and an environment.
+- **Alive:** whether a session runs, and under which process now; which processes are ours, and which of ours another runs under; whose conversation a process holds, and an environment free of the session it was started from; the background job a shell runs in, and its stop; the finding of a launch whose caller died.
 - **A one-off run.**
 - **What a program wrote** (`adapter.wrote`): a session's turns and last lines, its size, its usage, its login signs, whether it ends on a notification, a subagent's run and the commands refused in it; where its logs are; and how its files follow a moved checkout. The caller names the session or the folder; the adapter knows the file. **A hook's input** has one shape for every program.
 - **Accounts:** the current one and its state file; the folder a session gets, from the repo's pin, the account its record names (the caller hands it in) and the current one, and the environment it starts under; an account's links and set-up; a login the API refused. Each program answers for its own (`adapter.account`): whether one is logged in, the line that logs it in, why a start on it is refused, its plan.
@@ -40,7 +40,7 @@ A session's driver has mail to take in and things to tell, and knows neither a m
 - **The driver tells:** first whose session it is; then a turn's start and end, idle (and when it has been idle long enough to be woken), a draft stored, a usage reading, a size, a sandbox denial, a text taken or refused.
 - **It is told:** a text to take, with an id; that an idle thread may be woken; or that the session is over, with why. Before a text, a note to hold under its id until that text is settled: what a companion needs to finish or give back its claim if it dies.
 
-A companion that dies is started again, and is told the notes not settled and how far each text came: it gives back what the driver never took. One that keeps dying is logged and given up, and its starter hears of it: the driver's state says so. The session goes on without it. When its idle thread is next due, the driver tries the companion once more, and wakes by itself if that dies too, a few times at most: each turn is paid for, and nobody can say whether the session is over. After that it only keeps trying the companion. A driver that dies after its CLI took a text and before it said so gives the claim back, so a resumed session may see that text twice.
+A companion that dies is started again, and is told the notes not settled and how far each text came: it gives back what the driver never took. One that keeps dying is logged and given up, and its starter hears of it: the driver's state says so. The session goes on without it. When its idle thread is next due, the driver tries the companion once more, and wakes by itself if that dies too, a few times at most until the companion itself says to go on: each turn is paid for, and nobody can say whether the session is over. After that it only keeps trying the companion. A driver that dies after its CLI took a text and before it said so gives the claim back, so a resumed session may see that text twice.
 
 ## Claude's memory
 
@@ -73,7 +73,7 @@ A session outlives a release: the next one still finds, stops and resumes it, on
 - `adapter.ts`: the one interface.
 - `adapters/<id>.ts`: one file a program, `claude.ts` and `codex.ts`. No list names them.
 - `codex/`: the Codex adapter's driver, a process a session. `driver.ts` runs the thread; `app-server.ts` and `rpc.ts` talk to the CLI, `control.ts` answers its socket, `companion.ts` runs the companion, `wake.ts` times an idle thread, `turns.ts` keeps its turns and draft, `files.ts` names its files, `hooks.ts` writes its hooks, `home.ts` and `login.ts` know its home and login, `log.ts` reads the CLI's log and limits, `wrote.ts` answers what is asked of them.
-- `claude/`: Claude Code's own. `home.ts` knows its folder, state file, environment and trusted folders, `login.ts` its login, `links.ts` what a backup account shares with the main one. `logs.ts` finds its logs, `turns.ts`, `usage.ts` and `agent-run.ts` read one, `move.ts` renames what names a moved checkout, `wrote.ts` answers with them.
+- `claude/`: Claude Code's own. `home.ts` knows its folder, state file, environment and trusted folders, `login.ts` its login, `settings.ts` makes the settings a session is launched with, `links.ts` what a backup account shares with the main one. `logs.ts` finds its logs, `turns.ts`, `usage.ts` and `agent-run.ts` read one, `move.ts` renames what names a moved checkout, `wrote.ts` answers with them.
 - `accounts.ts`: the current account and its state file, the folder a session gets, the environment it starts under.
 - `login.ts`: what is asked of a program's accounts, and how long an answer is kept; `login-refusals.ts` keeps the logins the API refused.
 - `transcripts.ts`: what is asked of what a program wrote; `log-lines.ts` reads a log as it grows, for each of them; `hook-input.ts` reads a hook's input.
@@ -81,8 +81,6 @@ A session outlives a release: the next one still finds, stops and resumes it, on
 - `processes.ts`: whose process a command line is, over every program: the lists, the walk up, the caller's own background job, a launch left running.
 - `command.ts`: the door's answers for shell callers.
 - `registry.ts`: which programs there are, by the folder's file names, each loaded when first asked for.
-
-Still to come (RISA-4804): the launch, until then in `loops/sessions/` and `loops/config/host.ts`.
 
 ## Imports
 

@@ -33,19 +33,24 @@ import {
 import { codexHooks } from "../codex/hooks.ts";
 import { account } from "../codex/login.ts";
 import { wrote } from "../codex/wrote.ts";
-import { processOf, sleep, startOf, terminateTree, waitDeadline } from "../../shared/processes.ts";
-import { Refusal } from "../adapter.ts";
-import type { Adapter, LaunchFound, Launched, LeftLaunch, RunnerRecord } from "../adapter.ts";
+import { processOf, sleep, startOf, terminateTree } from "../../shared/processes.ts";
+import { Refusal, waitDeadline } from "../adapter.ts";
+import type { Adapter, Launch, LaunchFound, Launched, LeftLaunch, RunnerRecord } from "../adapter.ts";
 
-/** What the caller still builds for a Codex launch (`Launch.built`): its hooks' commands, its driver's companion, and the variables a replacement driver has to be given again. */
-export type CodexBuilt = {
-  hook: string;
-  /** The shell script the hooks run HOOK through. */
-  link: string;
-  stop: string[];
-  companion?: string[];
-  kept: Record<string, string>;
-};
+/** Refuses what LAUNCH asks that a Codex session can't be given: it takes a model and one prompt. */
+function refuseOthers({ name, prompt, permissionMode, remote, conversation, tools, words = [] }: Launch) {
+  const odd = [
+    ...(permissionMode ? ["a permission mode"] : []),
+    ...(remote ? ["a remote-control name"] : []),
+    ...(conversation ? ["a conversation to go on with"] : []),
+    ...(tools?.only ? ["a list of tools"] : []),
+    ...words,
+  ];
+  if (odd.length || !prompt)
+    throw new Refusal(
+      `${name}: a codex launch takes --model and one prompt, not ${odd.join(", ") || "none"}`,
+    );
+}
 
 /** The first line of OUT that says something. */
 const firstLine = (out: string): string =>
@@ -279,6 +284,8 @@ export const adapter: Adapter = {
   id: CODEX,
   wrote,
   account,
+  // It gives its shells none that a session of it takes for its own.
+  sessionVars: [],
   can: {
     remoteControl: false,
     liveInput: true,
@@ -289,14 +296,26 @@ export const adapter: Adapter = {
     hosted: false,
     companion: true,
   },
+  terminal({ name }) {
+    throw new Refusal(`${name}: a codex session runs in the background only`);
+  },
   /**
    * The spec written, the driver started detached in its own process group (its output to the
    * spec's log), until its state file names the thread. A driver that names none in
    * RISA_HEADLESS_WAIT, or ends first, is refused, its process tree signalled.
    */
   launch(launch) {
-    const { name, launchId, cwd, env, prompt = "", model, effort, turnLine = "" } = launch;
-    const { hook, link, stop, companion, kept } = launch.built as CodexBuilt;
+    const { name, launchId, cwd, prompt = "", model, effort, turnLine = "", hooks, companion, tmp } = launch;
+    refuseOthers(launch);
+    const out = account.refusal(null);
+    if (out) throw new Refusal(out);
+    // A replacement driver has only the spec: the Codex home goes with what is kept.
+    const kept = {
+      ...launch.kept,
+      ...(tmp ? { TMPDIR: tmp } : {}),
+      ...(launch.env.CODEX_HOME ? { CODEX_HOME: launch.env.CODEX_HOME } : {}),
+    };
+    const env = { ...launch.env, ...kept };
     // Codex protects a worktree's own gitdir unless it is named, and refuses a missing root (RISA-4381).
     const gitdir = worktreeGitdir(cwd);
     const writable = [...(launch.writable ?? []), ...(gitdir ? [gitdir] : [])];
@@ -309,7 +328,7 @@ export const adapter: Adapter = {
       model,
       effort: effort as CodexEffort | undefined,
       prompt: `${codexPreface(turnLine)}\n\n${prompt}`,
-      hookArgs: codexHooks({ hook, link, stop }).args,
+      hookArgs: hooks ? codexHooks({ hook: hooks.script, link: hooks.link, stop: hooks.stop }).args : [],
       writable,
       companion,
       ...files,
@@ -425,6 +444,10 @@ export const adapter: Adapter = {
   service() {
     return false;
   },
+  /** Its driver's record names the thread. */
+  conversationOf() {
+    return null;
+  },
   find,
   ownJob() {
     return null;
@@ -453,7 +476,9 @@ export const adapter: Adapter = {
     homeFolders = [],
     writable = [],
   }) {
-    if (!model) throw new Error("oneShot: a codex run needs a model");
+    if (!model || !lastMessage)
+      throw new Error("oneShot: a codex run needs a model and a last message's file");
+    if (prompt === null) throw new Error("oneShot: a codex run takes its prompt as an argument");
     const bound = sandbox === "workspace-write";
     // In a worktree whose gitdir is under a WRITABLE folder (the main `.git`), that gitdir as a root of its
     // own, which Codex protects otherwise: commits work only then (RISA-4373, RISA-4378).

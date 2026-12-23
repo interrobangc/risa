@@ -5,25 +5,33 @@
 // refusals, and a step that never answers is named by the files it never wrote.
 //
 //   node session-start.ts --out <dir> --claim <name> <pid> [--alone start|rotation] [--begun <ms>]
-//     [--session-id] [--release <package.json>] [--mode] [--claude-version <bin>] [--agents]
-//     [--claude-session <kind> <main> <session> <dir>]
-//     [--names <name> <kind> <remote> <project> <role>]
+//     [--release <package.json>] [--claude-version <bin>]
+//     --how plain|terminal|background|codex|resume --kind <kind> --role <role> --main <dir>
+//     --project <name> -- <the session's words…>
 //
 // Per step, in this order: node (this Node's version; under 24 nothing else runs), claim
 // (sessions.ts claimPending, with the wrapper's own begin in ms when --begun gives it, RISA-1973:
-// exit 3 refused, its pid or why; a refusal or failure ends the run), session-id (a fresh UUID), release (package.json's version, empty when unreadable),
-// permission-mode (machine.ts; 2: the config didn't load), claude-version (BIN --version
-// against skeptic-agents.ts's minimum), agents (the skeptic definitions as JSON),
-// claude-session (session-settings.ts sessionLines; 2 on a failure) and session-names
-// (session-names.ts startNamed: the display name, then the persona). Each writes
-// <step>.out (its answer), <step>.err (its failure's words, also on stderr) and last
-// <step>.code ("<exit> <ms>"); a step that fails ends the run, but for the names, the last.
-// The step modules load on use, after the claim. Exit 0 once the steps ran.
+// exit 3 refused, its pid or why; a refusal or failure ends the run), words (launch-words.ts: the
+// model, the remote-control name, the conversation's id, a fresh one for a hotfix that names none,
+// whether it goes on with one, and their permission mode, a line each), release (package.json's version, empty when unreadable),
+// permission-mode (the words' own, else machine.ts's; 2: the config didn't load), claude-version (BIN
+// --version against skeptic-agents.ts's minimum), launch (below; 2 on a failure) and session-names
+// (session-names.ts startNamed: the display name, then the persona). Each writes <step>.out (its
+// answer), <step>.err (its failure's words, also on stderr) and last <step>.code ("<exit> <ms>"); a
+// step that fails ends the run, but for the names, the last. The step modules load on use, after the
+// claim. Exit 0 once the steps ran.
+//
+// The launch step is the program's answer (launch-facts.ts, the adapter's `terminal`), in two files each
+// ending its words with a NUL: `env`, what the session's environment changes of this one (`NAME=value`,
+// or a bare `NAME` to unset), and for a terminal `args`, its command line. The names step writes `args`
+// again under the name it drew, so names that never answer leave the plain one (RISA-1963).
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
+import { launchWords } from "./launch-words.ts";
+import type { LaunchWords } from "./launch-words.ts";
 
 type Answer = { code: number; out?: string; err?: string };
 type Step = { step: string; run: () => Answer | Promise<Answer> };
@@ -32,42 +40,51 @@ const MIN_NODE = 24;
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-/** The options in ARGV: each flag and the words it takes. */
-export function parseArgs(argv: string[]): Map<string, string[]> {
-  const takes: Record<string, number> = {
-    "--out": 1,
-    "--claim": 2,
-    "--alone": 1,
-    "--begun": 1,
-    "--session-id": 0,
-    "--release": 1,
-    "--mode": 0,
-    "--claude-version": 1,
-    "--agents": 0,
-    "--claude-session": 4,
-    "--names": 5,
-  };
-  const opts = new Map<string, string[]>();
-  for (let i = 0; i < argv.length;) {
-    const flag = argv[i] ?? "";
-    const n = takes[flag];
-    // A flag's last word must be in ARGV (one taking none always is).
-    if (n === undefined || i + n >= argv.length + (n === 0 ? 1 : 0))
+const HOWS = ["plain", "terminal", "background", "codex", "resume"];
+
+type Opts = { [flag: string]: string | undefined } & { "--out": string; "--claim": string; "--how": string };
+
+/** ARGV's options, `--claim`'s pid apart as `pid`, and the words after `--`. */
+export function parseArgs(argv: string[]): { opts: Opts; pid: string; words: string[] } {
+  const takes =
+    "--out --claim --alone --begun --release --claude-version --how --kind --role --main --project";
+  const opts: Record<string, string | undefined> = {};
+  const dash = argv.indexOf("--");
+  const own = dash < 0 ? argv : argv.slice(0, dash);
+  let pid = "";
+  for (let i = 0; i < own.length;) {
+    const flag = own[i++] as string;
+    if (!takes.split(" ").includes(flag) || i >= own.length)
       throw new Error(`session-start: bad option ${flag}`);
-    opts.set(flag, argv.slice(i + 1, i + 1 + n));
-    i += 1 + n;
+    opts[flag] = own[i++];
+    if (flag === "--claim") pid = own[i++] ?? "";
   }
-  if (!opts.get("--out")?.[0] || !opts.get("--claim"))
-    throw new Error("session-start: --out and --claim are needed");
-  return opts;
+  if (!opts["--out"] || !opts["--claim"] || !HOWS.includes(opts["--how"] ?? ""))
+    throw new Error(`session-start: --out, --claim and --how ${HOWS.join("|")} are needed`);
+  return { opts: opts as Opts, pid, words: dash < 0 ? [] : argv.slice(dash + 1) };
 }
 
+/** ITEMS written whole to FILE, each ended by a NUL. */
+function writeWords(file: string, items: string[]) {
+  writeFileSync(`${file}.new`, items.map((w) => `${w}\0`).join(""));
+  renameSync(`${file}.new`, file);
+}
+
+/** What TO changes of FROM: `NAME=value`, or a bare `NAME` it lacks. Pure. */
+export const envChanges = (from: NodeJS.ProcessEnv, to: NodeJS.ProcessEnv): string[] => [
+  ...Object.keys(from).filter((k) => to[k] === undefined),
+  ...Object.entries(to).flatMap(([k, v]) => (v !== undefined && v !== from[k] ? [`${k}=${v}`] : [])),
+];
+
 /** The steps OPTS asks for, in session.sh's order. */
-function stepsOf(opts: Map<string, string[]>): Step[] {
+function stepsOf({ opts, pid: p, words: given }: ReturnType<typeof parseArgs>): Step[] {
   const steps: Step[] = [];
-  const [name = "", p = ""] = opts.get("--claim") ?? [];
-  const alone = opts.get("--alone")?.[0];
-  const begunWord = opts.get("--begun")?.[0];
+  const out = opts["--out"];
+  const name = opts["--claim"];
+  const how = opts["--how"];
+  const { "--kind": kind = "", "--role": role = "", "--main": main = "", "--project": project = "" } = opts;
+  const alone = opts["--alone"];
+  const begunWord = opts["--begun"];
   steps.push({
     step: "claim",
     run: async () => {
@@ -98,9 +115,34 @@ function stepsOf(opts: Map<string, string[]>): Step[] {
       }
     },
   });
-  if (opts.has("--session-id"))
-    steps.push({ step: "session-id", run: () => ({ code: 0, out: randomUUID() }) });
-  const pkg = opts.get("--release")?.[0];
+  let words: LaunchWords = { others: [] };
+  if (how !== "plain" && how !== "resume")
+    steps.push({
+      step: "words",
+      run: () => {
+        words = launchWords(given);
+        const c = words.conversation;
+        // A fresh hotfix's conversation is given an id, kept so a reopen goes on with that one (RISA-1186). In
+        // the background the program picks it, and the record keeps the row's (RISA-3012).
+        const fresh =
+          kind === "hotfix" && how === "terminal" && !c && !words.others.includes("--fork-session");
+        if (fresh) words.conversation = { id: randomUUID() };
+        const now = words.conversation;
+        const id =
+          kind !== "hotfix" || how !== "terminal" || !now
+            ? ""
+            : "id" in now
+              ? now.id
+              : ("resume" in now && now.resume) || words.id || "";
+        return {
+          code: 0,
+          out: [words.model, words.remote, id, c && !("id" in c) ? "goes-on" : "", words.permissionMode].join(
+            "\n",
+          ),
+        };
+      },
+    });
+  const pkg = opts["--release"];
   if (pkg)
     steps.push({
       step: "release",
@@ -114,14 +156,16 @@ function stepsOf(opts: Map<string, string[]>): Step[] {
         }
       },
     });
-  if (opts.has("--mode"))
+  if (how === "terminal" || how === "background")
     steps.push({
       step: "permission-mode",
       run: async () => {
+        if (words.permissionMode) return { code: 0, out: words.permissionMode };
         const { loadMachineConfig, permissionModeOf, MachineConfigError } =
           await import("../config/machine.ts");
         try {
-          return { code: 0, out: permissionModeOf(loadMachineConfig()) };
+          words.permissionMode = permissionModeOf(loadMachineConfig());
+          return { code: 0, out: words.permissionMode };
         } catch (e) {
           if (e instanceof MachineConfigError)
             return { code: 2, err: `machine config: ${e.problems.join("; ")}` };
@@ -129,7 +173,7 @@ function stepsOf(opts: Map<string, string[]>): Step[] {
         }
       },
     });
-  const bin = opts.get("--claude-version")?.[0];
+  const bin = opts["--claude-version"];
   if (bin)
     steps.push({
       step: "claude-version",
@@ -144,36 +188,60 @@ function stepsOf(opts: Map<string, string[]>): Step[] {
         return { code: 1, err: `Claude Code is too old: found ${found}, Risa needs ${MIN_CLAUDE} or later` };
       },
     });
-  if (opts.has("--agents"))
-    steps.push({
-      step: "agents",
-      run: async () => {
-        const { skepticAgents } = await import("../asks/skeptic-agents.ts");
-        return { code: 0, out: JSON.stringify(skepticAgents()) };
-      },
-    });
-  const host = opts.get("--claude-session");
-  if (host)
-    steps.push({
-      step: "claude-session",
-      run: async () => {
-        const [kind = "", main = "", session = "", dir = ""] = host;
-        const { sessionLines } = await import("./session-settings.ts");
-        try {
-          return { code: 0, out: sessionLines(kind, main, process.env, session || null, dir || null) };
-        } catch (e) {
-          return { code: 2, err: `host: ${message(e)}` };
-        }
-      },
-    });
-  const names = opts.get("--names");
-  if (names)
+  // The launch step's command line, the name a person sees still to be filled in where SHOWN stands.
+  let args: string[] = [];
+  const SHOWN = randomUUID();
+  const writeArgs = (display: string) =>
+    writeWords(
+      join(out, "args"),
+      args.map((w) => (w === SHOWN ? display : w)),
+    );
+  steps.push({
+    step: "launch",
+    run: async () => {
+      const { SESSION_ENV, launchOf, onAccount } = await import("./launch-facts.ts");
+      const { adapterFor, withoutSession } = await import("../providers/door.ts");
+      // Nor the session it was started from (RISA-1187), nor what that one's hooks go by.
+      const env = withoutSession(process.env);
+      for (const k of SESSION_ENV) delete env[k];
+      try {
+        if (how === "plain") {
+          // Who it is, for risa's own commands; the hooks' variables are a program's.
+          writeWords(join(out, "env"), envChanges(process.env, { ...env, RISA_SESSION_NAME: name }));
+        } else if (how === "terminal") {
+          const { defaultDir } = await import("./sessions.ts");
+          const asked = launchOf({
+            name,
+            kind,
+            role,
+            background: false,
+            words,
+            display: SHOWN,
+            launchId: "",
+            sessions: defaultDir(),
+            main,
+            cwd: process.cwd(),
+            env,
+          });
+          const got = adapterFor(null).terminal(asked);
+          args = got.args;
+          writeArgs(`${words.remote} (${project})`);
+          writeWords(join(out, "env"), envChanges(process.env, got.env));
+        } else writeWords(join(out, "env"), envChanges(process.env, onAccount(env, kind, main, name)));
+        return { code: 0 };
+      } catch (e) {
+        return { code: 2, err: `launch: ${message(e)}` };
+      }
+    },
+  });
+  if (how !== "plain" && how !== "resume")
     steps.push({
       step: "session-names",
       run: async () => {
-        const [n = "", kind = "", remote = "", project = "", role = ""] = names;
+        if (!words.remote) return { code: 0 };
         const { startNamed } = await import("./session-names.ts");
-        const named = await startNamed({ name: n, kind, remote, project, role });
+        const named = await startNamed({ name, kind, remote: words.remote, project, role });
+        if (args.length) writeArgs(named.display);
         return { code: 0, out: `${named.display}\n${named.persona}` };
       },
     });
@@ -182,14 +250,14 @@ function stepsOf(opts: Map<string, string[]>): Step[] {
 
 /** Runs the steps ARGV asks for, writing each one's answer under --out; the exit code. */
 export async function run(argv: string[]): Promise<number> {
-  let opts: Map<string, string[]>;
+  let asked: ReturnType<typeof parseArgs>;
   try {
-    opts = parseArgs(argv);
+    asked = parseArgs(argv);
   } catch (e) {
     console.error(message(e));
     return 2;
   }
-  const out = opts.get("--out")?.[0] ?? "";
+  const out = asked.opts["--out"];
   const write = (step: string, a: Answer, ms: number) => {
     writeFileSync(join(out, `${step}.out`), a.out ?? "");
     writeFileSync(join(out, `${step}.err`), a.err ?? "");
@@ -200,7 +268,7 @@ export async function run(argv: string[]): Promise<number> {
   const major = Number(process.versions.node.split(".")[0]);
   write("node", { code: major >= MIN_NODE ? 0 : 1, out: process.version }, 0);
   if (major < MIN_NODE) return 0;
-  for (const { step, run: answer } of stepsOf(opts)) {
+  for (const { step, run: answer } of stepsOf(asked)) {
     const t0 = performance.now();
     let a: Answer;
     try {

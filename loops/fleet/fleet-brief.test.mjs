@@ -287,11 +287,10 @@ describe("risa fleet brief", () => {
       "-p",
       "--model",
       "sonnet",
-      "--tools",
-      "",
+      "--tools=",
       "--strict-mcp-config",
       "--no-session-persistence",
-      // What the tender drops of Claude Code's unused load (host.ts dropsFor, RISA-1323).
+      // What the tender drops of Claude Code's unused load (RISA-1323).
       "--settings",
       expect.stringMatching(/^\{.*"disableClaudeAiConnectors":true.*\}$/),
       "",

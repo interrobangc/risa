@@ -2,7 +2,7 @@
 // past its soft and hard limits.
 //
 // session.sh gives `prd`, `plan`, `backlog` and inbox sessions their settings file and a side
-// agent its hooks (session-settings.ts; claude --settings;
+// agent its hooks (launch-facts.ts; claude --settings;
 // sessionSettings), hooks that run `context.ts hook`
 // on PreToolUse, PostToolUse, PostToolUseFailure, SubagentStop, Stop,
 // UserPromptSubmit and Notification. Every event
@@ -101,7 +101,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
-import { CODEX, INBOX_EVENTS } from "../config/host.ts";
+import { CODEX } from "../config/host.ts";
+import { INBOX_EVENTS, INBOX_MARK } from "./posts.ts";
 import {
   accountKey,
   accountStatePath,
@@ -111,6 +112,7 @@ import {
   currentAccountOf,
   hookInput,
   readAccountState,
+  unknownProgram,
 } from "../providers/door.ts";
 import {
   defaultDir,
@@ -239,7 +241,11 @@ export function sessionSize(
   },
 ): number | null {
   if (session.cli === CODEX && !agent) return codexSize(sessions, name, pid);
-  return typeof transcript === "string" ? adapterFor(session).wrote.size(transcript, { agent }) : null;
+  const odd = unknownProgram(session);
+  if (odd) console.error(`context: ${name}'s size is unknown: ${odd}`);
+  return typeof transcript === "string" && !odd
+    ? adapterFor(session).wrote.size(transcript, { agent })
+    : null;
 }
 
 export function orchestratorSoftReminder(size: number, soft: number, hard: number) {
@@ -677,7 +683,7 @@ export function withInbox<T extends Record<string, unknown>>(record: T, env: Nod
 }
 
 /** The hook events that record the inbox socket (recordInbox): host.ts's, re-exported. */
-export { INBOX_EVENTS };
+export { INBOX_EVENTS } from "./posts.ts";
 
 /** Whether the hook INPUT is one that records the inbox socket (INBOX_EVENTS, or no event named). Pure. */
 export const inboxEvent = (input: any): boolean => {
@@ -699,7 +705,7 @@ export const inboxEvent = (input: any): boolean => {
 export function recordInbox(env: NodeJS.ProcessEnv = process.env, input: any = null) {
   const sessions = env.RISA_SESSIONS_DIR;
   const name = env.RISA_SESSION_NAME;
-  if (!sessions || !name || env.RISA_INBOX_ACCEPT !== "1") return;
+  if (!sessions || !name || env[INBOX_MARK] !== "1") return;
   const record = readRecord(sessions, name);
   if (!record || record.ended || record.cli === "codex") return;
   const pid = retakeRecord(sessions, name, record, input?.session_id);
@@ -1154,7 +1160,7 @@ function sizeReminder(
     !loop && session.builder === true
       ? { conversation: typeof session.sessionId === "string" ? session.sessionId : null }
       : null;
-  const transcript = loop ? adapterFor(session).wrote.agentLog(c) : c.transcript;
+  const transcript = loop && !unknownProgram(session) ? adapterFor(session).wrote.agentLog(c) : c.transcript;
   const size = sessionSize(session, { sessions, name, pid, transcript, agent: loop });
   if (size === null) return { message: null, reason: null };
   const swap = loop ? null : swapNotice(session, name, sessions, env, inbox);

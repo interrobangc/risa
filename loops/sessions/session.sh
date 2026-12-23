@@ -56,7 +56,7 @@
 # status line and an env block: the daemon's environment wins over this
 # script's; a slice's are the prd kind's plus its hand-off Stop hook and its
 # own context hook, a side's the prd kind's plus its job result Stop hook,
-# headless.ts settingsFor), plus today's fields. It exits 0 once the session is listed, or 1
+# launch-facts.ts), plus today's fields. It exits 0 once the session is listed, or 1
 # with headless.ts's one line (an untrusted folder, no row in time), with no
 # record written. A headless session's end is not this script's to record:
 # isLive reads its pid, and `headless.ts stop` writes ended. --headless
@@ -73,8 +73,8 @@
 # claude is always given --permission-mode (RISA-1391): the args' own, else the
 # machine config's sessions.permissionMode (machine.ts permission-mode, default
 # auto); --headless --resume adds none (its saved options keep the mode). And it is
-# given --agents, Risa's skeptic agents (asks/skeptic-agents.ts, RISA-2324), after the
-# prompt unless the args carry their own, once the real claude's --version passed the
+# given --agents, Risa's skeptic agents (asks/skeptic-agents.ts, RISA-2324), unless the args
+# carry their own, once the real claude's --version passed the
 # minimum (a stand-in, RISA_CLAUDE_BIN, skips that, the trace saying so);
 # --headless --resume adds none: its saved options keep the launch's (claude 2.1.340).
 #
@@ -86,14 +86,14 @@
 # a dead one a new driver resuming its thread. Every other start clears cli.
 #
 # Each start step before claude's exec (lib.sh, the start claim, the permission mode,
-# the session id, the release, the names, the host's claude-session, the record) writes
+# the words, the release, the launch, the names, the record) writes
 # its name and elapsed ms to the session's log (<sessions>/<name>.log). The claim and
 # every read-only answer come from one Node start (sessions/session-start.ts, RISA-3588:
 # the claim first, then the answers, each in files of its own), bounded as a whole
 # (RISA_START_STEP_TIMEOUT seconds, default 30), and the record's write (with the claim's
 # release) is a second: past the bound, one line names each step that never answered and
-# what the start does instead: the names, session id and release are skipped and the
-# start goes on; the claim, the permission mode, claude-session and the record stop it,
+# what the start does instead: the names and release are skipped and the start goes on;
+# the claim, the words, the permission mode, the launch and the record stop it,
 # as their failures do (RISA-1963). Every stop before claude (a failed step, a die of the
 # script's own) names its reason in that log too (RISA-2308, RISA-2311), and a node on
 # PATH older than Risa's 24 stops the start there, naming it (the answers' own Node
@@ -111,7 +111,7 @@
 # tender, coordinator, recover: kind recovery). A side in a tab (`risa job agent`,
 # RISA-1926) gets its job result Stop hook and the context watch's and usage hooks in its
 # settings, and RISA_SESSION_NAME and RISA_CONTEXT_HOOK. Every Claude kind's settings take
-# posted mail (host.ts acceptingInbox, offload-last-hop-4); a foreground kind with no settings
+# posted mail (posts.ts, offload-last-hop-4); a foreground kind with no settings
 # file of its own gets RISA_SESSION_NAME and the inbox recorder as RISA_CONTEXT_HOOK.
 # A side's host kind is its own (side), so no
 # account choice moves it off the folder it is given (RISA_CLAUDE_CONFIG_DIR). The
@@ -314,9 +314,9 @@ while (($#)); do
   shift
 done
 # What this session is and gets (roles/role.ts, RISA-4803): its kind (--kind, else the name's), the
-# topic in its name, the kind --role goes with and the tools it uses without asking.
+# topic in its name, and the kind --role goes with.
 # One start, before anything turns on them; it reads nothing but its arguments.
-got_kind="" got_name_topic="" got_role_kind="" got_tools_claude=""
+got_kind="" got_name_topic="" got_role_kind=""
 role_rc=0
 bounded role "not starting" node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON "$bin/roles/role.ts" --name "$name" --kind "$kind" --role "$role" --when open || role_rc=$?
 case $role_rc in
@@ -355,46 +355,10 @@ if $plain; then
   set --
 fi
 
-# What the start asks Node (sessions/session-start.ts), from claude's args first: whether
-# they give their own --permission-mode or --agents; a hotfix's conversation id (below); and
-# the Remote Control name (below).
 # An empty or blank claude arg is a prompt that never came (a `$(cat <gone file>)`): the
 # session would open idle, with no orders (RISA-3557). No flag's value is ever empty.
-given_mode=false given_agents=false
 for a in "$@"; do
   [[ $a == *[![:space:]]* ]] || die "session.sh: $name was given an empty argument (its prompt?): refusing to open a session with no orders"
-  case $a in
-    --permission-mode | --permission-mode=*) given_mode=true ;;
-    --agents | --agents=*) given_agents=true ;;
-  esac
-done
-# The Claude conversation's id, kept so a reopen resumes that one by id
-# (sessions/open-session.ts) rather than by --continue (RISA-1186): a hotfix started
-# from inside another claude session (`hotfix --open` from a backlog session)
-# inherited that session's child-session environment, and its saved transcript,
-# though in the worktree's projects folder, was one --continue didn't pick (that
-# environment is cleared below now, RISA-1187; the id stays the surer way). A
-# fresh hotfix is given an id (--session-id); one named by --session-id or
-# --resume <id> keeps that; --continue leaves the record's.
-claude_session="" want_session_id=false prev=""
-# Headless, --bg picks the id and the record keeps the row's (headless.ts launch, RISA-3012).
-if [[ $kind == hotfix ]] && ! $headless && ! $plain; then
-  want_session_id=true
-  for a in "$@"; do
-    if [[ $prev == --session-id || $prev == --resume || $prev == -r ]] && [[ $a != -* ]]; then claude_session=$a; want_session_id=false; break; fi
-    case $a in
-      --session-id=* | --resume=*) claude_session=${a#*=}; want_session_id=false; break ;;
-      --continue | -c | --resume | -r | --fork-session | --session-id) want_session_id=false ;;
-    esac
-    prev=$a
-  done
-fi
-# The Remote Control name, kept so a rotation reopens under the same one.
-remote="" prev=""
-for a in "$@"; do
-  if [[ $prev == --remote-control ]]; then remote=$a; break; fi
-  case $a in --remote-control=*) remote=${a#--remote-control=}; break ;; esac
-  prev=$a
 done
 # The start claim and every read-only answer, in one Node start (RISA-3588). The claim
 # (sessions.ts claim, RISA-1961) comes first, before every slow step: from here to the
@@ -409,30 +373,21 @@ done
 # loops/ (a test's fixture) may sit under a package.json naming no type, and the warning
 # would reach the session's stderr.
 answers=$(mktemp -d "${TMPDIR:-/tmp}/risa-answers.XXXXXX") || die "session.sh: couldn't make a folder for $name's start answers"
-ask=(--out "$answers" --claim "$name" $$ --begun "$start_t0" ${alone:+--alone "$alone"} --release "$bin/../package.json")
-$plain || ask+=(--claude-session "$kind" "${main:-$(pwd -P)}" "$name" "$(pwd -P)")
-if ! $resume && ! $plain && ! $codex; then
-  # The permission mode, always explicit (RISA-1391): the args' own --permission-mode, else
-  # the machine config's sessions.permissionMode (machine.ts, default auto), so a session
-  # never takes whatever mode its tab inherits. Risa's skeptic agents (asks/skeptic-agents.ts,
-  # RISA-2324), defined at each launch: first the real claude's version against the minimum
-  # their definitions need, a claude too old (or one whose version can't be read) stopping
-  # the start; a stand-in (RISA_CLAUDE_BIN: tests, a wrapper) skips that, the trace saying
-  # so. Then the definitions as JSON, given as --agents after the prompt (below, once the
-  # record's command is taken) unless the args carry their own. Neither for --headless
-  # --resume: its saved options keep the launch's, and any flag on that resume starts a copy
-  # without them (headless.ts).
-  $given_mode || ask+=(--mode)
-  [[ -n ${RISA_CLAUDE_BIN:-} ]] || ask+=(--claude-version "$claude_bin")
-  $given_agents || ask+=(--agents)
-fi
-! $want_session_id || ask+=(--session-id)
-[[ -z $remote ]] || ask+=(--names "$name" "$kind" "$remote" "$project_name" "$role")
+how=terminal
+if $plain; then how=plain; elif $resume; then how=resume; elif $codex; then how=codex; elif $headless; then how=background; fi
+# The words the session is opened with go too: what they say and don't (the permission mode, always
+# explicit, RISA-1391; the skeptic agents, RISA-2324; a hotfix's conversation id) is settled there, and a
+# terminal's command line and environment come back whole. The real claude's version is checked against the
+# minimum the agents' definitions need; a stand-in (RISA_CLAUDE_BIN: tests, a wrapper) skips that, the
+# trace saying so. A background session's own launch is headless.ts's, below.
+ask=(--out "$answers" --claim "$name" $$ --begun "$start_t0" ${alone:+--alone "$alone"} --release "$bin/../package.json"
+  --how "$how" --kind "$kind" --role "$role" --main "${main:-$(pwd -P)}" --project "$project_name")
+case $how in terminal | background) [[ -n ${RISA_CLAUDE_BIN:-} ]] || ask+=(--claude-version "$claude_bin") ;; esac
 answers_rc=0
-bounded answers "" node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON "$bin/sessions/session-start.ts" "${ask[@]}" || answers_rc=$?
+bounded answers "" node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON "$bin/sessions/session-start.ts" "${ask[@]}" -- "$@" || answers_rc=$?
 start_step answers
 # Each step's answer into ans_<step>_{code,ms,out,err} (bash 3.2: no maps), the folder gone.
-for _s in node claim session-id release permission-mode claude-version agents claude-session session-names; do
+for _s in node claim words release permission-mode claude-version launch session-names; do
   _v=ans_${_s//-/_}
   if [[ -f $answers/$_s.code ]]; then
     read -r "${_v}_code" "${_v}_ms" < "$answers/$_s.code" || true
@@ -445,6 +400,10 @@ for _s in node claim session-id release permission-mode claude-version agents cl
   fi
 done
 unset _s _v _c
+# The launch's own two lists, each word ended by a NUL.
+launch_env=() launch_args=()
+if [[ -f $answers/env ]]; then while IFS= read -r -d '' a; do launch_env+=("$a"); done < "$answers/env"; fi
+if [[ -f $answers/args ]]; then while IFS= read -r -d '' a; do launch_args+=("$a"); done < "$answers/args"; fi
 rm -rf "$answers"
 answers=""
 # answer STEP NOTE → ans_code and ans_out, STEP's exit and answer, and its trace line: its
@@ -495,13 +454,22 @@ case $ans_code in
   *) die "session.sh: couldn't claim $name's start: $ans_out" ;;
 esac
 
-if ! $resume && ! $plain && ! $codex; then
-  if ! $given_mode; then
-    answer permission-mode "not starting"
-    ((ans_code != 124)) || exit 1
-    ((ans_code == 0)) || die "session.sh: the machine config didn't load"
-    set -- --permission-mode "$ans_out" "$@"
-  fi
+# What the words say, for the record: the model, kept so a reopen or rotation uses the same one; the Remote
+# Control name, so a rotation reopens under it; and a hotfix's conversation id, so a reopen goes on with
+# that one by id (open-session.ts, RISA-1186), none from a former one left for a fresh one (RISA-1974).
+model="" remote="" claude_session="" goes_on="" given_mode=""
+if [[ $how != plain && $how != resume ]]; then
+  answer words "not starting: the words it was given weren't read"
+  ((ans_code == 0)) || exit 2
+  { read -r model || true; read -r remote || true; read -r claude_session || true; read -r goes_on || true; read -r given_mode || true; } <<< "$ans_out"
+fi
+session_field=${claude_session:+"session=$claude_session"}
+mode=()
+if [[ $how == terminal || $how == background ]]; then
+  answer permission-mode "not starting"
+  ((ans_code != 124)) || exit 1
+  ((ans_code == 0)) || die "session.sh: the machine config didn't load"
+  [[ -n $given_mode ]] || mode=(--permission-mode "$ans_out")
   if [[ -n ${RISA_CLAUDE_BIN:-} ]]; then
     start_line "claude-version skipped: RISA_CLAUDE_BIN ($claude_bin) is a stand-in"
   else
@@ -510,52 +478,18 @@ if ! $resume && ! $plain && ! $codex; then
     ((ans_code == 0)) || die "session.sh: not starting $name: its Claude Code failed the version check (the line above)"
   fi
 fi
-agents_json=""
-if ! $resume && ! $plain && ! $codex && ! $given_agents; then
-  answer agents "not starting"
-  ((ans_code != 124)) || exit 1
-  ((ans_code == 0)) || die "session.sh: Risa's skeptic agents didn't load"
-  agents_json=$ans_out
-fi
-# Claude Code's side (session-settings.ts; its uses below), read before the names: it ran
-# before them, so a names step that never answered left it answered.
-claude_lines=""
-if ! $plain; then
-  answer claude-session "not starting: its account and settings are unknown"
-  ((ans_code == 0)) || exit 2
-  claude_lines=$ans_out
-fi
+# Its account, settings and command line, answered before the names, which may never answer.
+answer launch "not starting: its account and settings are unknown"
+((ans_code == 0)) || exit 2
 
 # The command as a line, each long argument (the prompt) cut short.
 command=$claude_bin
 if $plain; then command=${plain_cmd[0]}; fi
 if $codex; then command="codex exec"; elif $headless; then command+=" --bg"; fi
-for a in "$@" ${plain_cmd[@]+"${plain_cmd[@]:1}"}; do
+for a in ${mode[@]+"${mode[@]}"} "$@" ${plain_cmd[@]+"${plain_cmd[@]:1}"}; do
   ((${#a} > 120)) && a="${a:0:117}..."
   command+=" $(printf %q "$a")"
 done
-# The agents go after the prompt, and out of the command line: each launch builds its own.
-[[ -z $agents_json ]] || set -- "$@" --agents "$agents_json"
-
-# The model claude was given, kept so a reopen or rotation uses the same one.
-model="" prev=""
-for a in "$@"; do
-  if [[ $prev == --model ]]; then model=$a; break; fi
-  case $a in --model=*) model=${a#--model=}; break ;; esac
-  prev=$a
-done
-
-# A fresh hotfix's conversation id (above): its answer, given as --session-id. It comes
-# before claude-session in the one Node start, so one that never answered stopped the start
-# above, and no record keeps a last conversation's id for a fresh one (RISA-1974).
-if $want_session_id; then
-  answer session-id "claude picks the conversation id, and the record keeps none"
-  if ((ans_code == 0)); then
-    claude_session=$ans_out
-    set -- --session-id "$claude_session" "$@"
-  fi
-fi
-session_field=${claude_session:+"session=$claude_session"}
 # The release every session starts on (release-cycle.ts, RISA-1559; tidy keeps a live
 # session's, RISA-2112): empty when unreadable.
 answer release "the record's release is left empty"
@@ -565,15 +499,13 @@ release_field="release=$ans_out"
 # old name doesn't inherit what the last one handed off; a continued conversation
 # (claude's --continue or --resume; --headless --resume below) keeps it (RISA-1635).
 handed_field=handedOff=
-for a in "$@"; do
-  case $a in --continue | -c | --resume | -r | --resume=*) handed_field="" ;; esac
-done
+[[ -z $goes_on ]] || handed_field=""
 
 # The name the outside sees (session-names.ts; the only place names are
 # qualified): `<name> (<project>)`, led by `<Abbr> <Name> · ` for a persona; the main
-# backlog's shows `backlog (<project>)` and the admiral it was given. It replaces
-# claude's --remote-control name and goes as its --name too, unless the args carry
-# one. The record's remote keeps the name as given.
+# backlog's shows `backlog (<project>)` and the admiral it was given. It is the
+# Remote Control name and the --name too, unless the words carry one. The record's
+# remote keeps the name as given.
 # The same draw gives the persona the first record keeps (session-names.ts start:
 # one stepped off its hash, else none), so the machine's other sessions read the
 # stepped one from the start (RISA-1064).
@@ -589,30 +521,6 @@ if [[ -n $remote ]]; then
   { read -r display || true; read -r persona || true; } <<< "$named"
   [[ -n $display ]] || die "session.sh: couldn't name $name for the outside"
   persona_field="persona=$persona"
-  # Headless, the launcher gives the --name (headless.ts launch --display).
-  has_name=$headless
-  for a in "$@"; do
-    case $a in --name | --name=* | -n) has_name=true ;; esac
-  done
-  out=() prev=""
-  for a in "$@"; do
-    if [[ $prev == --remote-control ]]; then
-      out+=("$display")
-      $has_name || out+=(--name "$display")
-      has_name=true
-    else
-      case $a in
-        --remote-control=*)
-          out+=("--remote-control=$display")
-          $has_name || out+=(--name "$display")
-          has_name=true
-          ;;
-        *) out+=("$a") ;;
-      esac
-    fi
-    prev=$a
-  done
-  set -- "${out[@]}"
 fi
 
 # Whether a topic's session is a builder's (builder-topic.ts, RISA-4686): asked at every start, so
@@ -646,82 +554,16 @@ now_ms() {
   fi
 }
 
-# Claude Code's side, from sessions/session-settings.ts: the config
-# folder this claude gets (its variable set, unset for Claude Code's default,
-# or left as it is when nothing names one), the settings its kind runs with
-# (one line of JSON) and whether they carry Risa's hooks; the session's name, so its record's
-# account (the dispatcher's headroom pick) opens every launch of it. The context watch
-# (context.ts) comes in through those settings:
-# orchestrators, planners, backlog, tender, coordinator and inbox sessions get its hook, so the user's own
-# sessions never run it. Any other kind clears what it could inherit from a
-# session that started it. The tender goes as the role backlog: the backlog
-# session's settings and account (its limits are context.ts's for its record).
-# The coordinator goes the same way. Where it runs goes too: the host records that folder
-# trusted in that account's .claude.json first (host.ts trustFolder, RISA-2675), so no
-# session Risa opens in a new worktree waits on Claude Code's trust dialog; every launcher
-# (sessions/open-session.ts, the dispatcher's starts, prd.sh, rotate-into.sh) comes through here.
-# A failed write is one stderr line, and the start goes on.
-{ read -r claude_env || true; read -r settings || true; read -r hooks || true; } <<< "$claude_lines"
-case $claude_env in
-  "") ;;
-  *=*) export "${claude_env?}" ;;
-  *) unset "$claude_env" ;;
-esac
-# Nor an inherited inbox mark (offload-last-hop-4): only a session's own settings give it one.
-unset RISA_SESSION_NAME RISA_SESSION_PID RISA_CONTEXT_HOOK RISA_CONTEXT_LINK RISA_INBOX_ACCEPT RISA_NO_HAND_OVER
-# Nor the Claude Code session it was started from (RISA-1187): every shell a
-# claude session runs carries that session's identity (CLAUDECODE,
-# CLAUDE_CODE_SESSION_ID, CLAUDE_CODE_CHILD_SESSION, ...), and a claude started
-# with it takes itself for that session's subprocess: the parent's child in its
-# lineage, its transcript saving off or not one --continue picks. These are the
-# variables Claude Code sets for its own shells, and the ones it clears itself
-# when it launches a fresh session. CLAUDE_CONFIG_DIR (the account, set above),
-# Claude Code's settings variables (CLAUDE_CODE_USE_BEDROCK, ...) and RISA_* stay.
-unset CLAUDECODE CLAUDE_PID CLAUDE_EFFORT AI_AGENT TRACEPARENT \
-  CLAUDE_CODE_SESSION_ID CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_SESSION_ATTENDED \
-  CLAUDE_CODE_CHILD_NOTES_DIR CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS \
-  CLAUDE_CODE_BRIDGE_SESSION_ID CLAUDE_CODE_BRIDGE_CHILD_HELD_TO_AUTO \
-  CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN \
-  CLAUDE_CODE_STARTER_MAY_HOLD_CONNECTOR_FILE CLAUDE_CODE_CHROME_MCP_ORG_DENIED \
-  CLAUDE_CODE_EVAL_INTERVIEW_SESSION CLAUDE_CODE_HOST_WORKTREE CLAUDE_CODE_HOST_WORKTREE_FENCE
-# A side in a tab (RISA-1926) carries no settings file of its own, but its
-# context watch, usage hooks and job result Stop hook (session-settings.ts) read these too.
-# Every other kind in the foreground (hotfix, recovery, ...: no settings file) gets the inbox
-# recorder's hook from its settings (host.ts withInboxHook, offload-last-hop-4), which reads them.
-if $plain; then
-  # Who it is, for risa's own commands; the hooks' variables are claude's.
-  export RISA_SESSION_NAME=$name
-elif ! $headless; then
-  if [[ -n $hooks ]]; then
-    export RISA_SESSION_NAME=$name RISA_CONTEXT_HOOK=$bin/sessions/context.ts
-  else
-    export RISA_SESSION_NAME=$name RISA_CONTEXT_HOOK=$bin/sessions/inbox-record.ts
-  fi
-  # The `risa` on PATH, when it links to this release (RISA-1315): the hooks run the
-  # release it links to then (context-link.sh), so a relink moves this session's hook.
-  # A pin or a dev checkout `risa` doesn't link to keeps this release's.
-  risa_link=$(command -v risa 2> /dev/null || true)
-  own_risa=$(readlink -f "$bin/../bin/risa" 2> /dev/null || true)
-  if [[ -n $risa_link && -n $own_risa && $(readlink -f "$risa_link" 2> /dev/null || true) == "$own_risa" ]]; then
-    export RISA_CONTEXT_LINK=$risa_link
-  fi
-fi
-# Risa's own skills (loops/plugin, RISA-4683): a Claude Code plugin folder in this release, so
-# claude lists and opens risa:landing and the rest with no file in the project's repo. Each skill
-# runs `risa doc <skill> --extras` as it opens, for the project's added steps (doc.ts), which
-# claude refuses, or leaves unrun, without an allow rule: that one read-only command is among the
-# tools every role uses without asking (the user, 2026-12-19: "Allow risa doc only"), and a backlog
-# session's usual ones among its own (RISA-2678; roles/table.ts). They are allowed for this session
-# alone: a launch flag, one word (--allowedTools=, comma-separated, so the list never takes the
-# prompt after it); no settings file of the user's is written (RISA-1385). A background resume keeps the launch's flags and takes none;
-# a Codex session has no skills and reads the same text with `risa doc <skill>`.
-if ! $plain && ! $resume && ! $codex; then
-  set -- --plugin-dir "$bin/plugin" "--allowedTools=$got_tools_claude" "$@"
-fi
-
-# The settings as JSON (claude --settings takes it as is): the hooks above, and what a
-# managed session drops of Claude Code's unused load (host.ts dropsFor, RISA-1323).
-if [[ -n $settings ]] && ! $headless; then set -- --settings "$settings" "$@"; fi
+# What the launch changes of this environment (session-start.ts): the account's folder set, or unset for the
+# program's default; who the session is and the hook it runs (context.ts through its settings, or the inbox
+# recorder), with the `risa` on PATH when it links to this release (RISA-1315); and nothing of the session
+# this one was started from. For the start's own steps too: the memory's copy is the account's.
+for a in ${launch_env[@]+"${launch_env[@]}"}; do
+  case $a in
+    *=*) export "${a?}" ;;
+    *) unset "$a" ;;
+  esac
+done
 
 # The project's Claude memory through its store (loops/providers/memory-copy.ts, `backlog memory
 # sync`), in the config folder settled above: before every launch, tab or headless, and
@@ -812,12 +654,12 @@ if $headless; then
     # Taken before the launch, so the woken session's first heartbeat comes after it.
     kept=(reopened="$(now)")
   else
-    launch=(launch "$name" "$kind" --display "${display:-$name}")
+    launch=(launch "$name" "$kind" --display "${display:-$name}" ${role:+--role "$role"})
     ! $codex || launch+=(--cli codex)
     # cli= first: a Claude launch clears a Codex record's, a Codex one prints its own.
     kept=(model="$model" remote="$remote" reopened= handedOff= cli= "$role_field" ${persona_field:+"$persona_field"})
   fi
-  printed=$(node "$bin/sessions/headless.ts" "${launch[@]}" -- "$@") || exit 1
+  printed=$(node "$bin/sessions/headless.ts" "${launch[@]}" -- ${mode[@]+"${mode[@]}"} "$@") || exit 1
   start_step "headless launch"
   [[ -z $drop_brief ]] || rm -f "$drop_brief"
   fields=()
@@ -837,7 +679,7 @@ trap 'rc=$?; [[ -s $pidfile ]] || start_stopped $rc; rm -f "$pidfile"; release_c
 # child, and taken back off before claude gets its environment). The record written,
 # the start claim goes (its wrapper's pid, RISA_CLAIM_PID), then the exec.
 code=0
-if $plain; then plain_field=plain=true; set -- "${plain_cmd[@]}"; else plain_field=plain=; set -- "$claude_bin" "$@"; fi
+if $plain; then plain_field=plain=true; set -- "${plain_cmd[@]}"; else plain_field=plain=; set -- "${launch_args[@]}"; fi
 export -f bounded no_answer pid_tree start_now start_line start_step
 RISA_CLAIM_PID=$wrapper_pid drop_brief=$drop_brief start_name=$start_name start_log=$start_log start_at=$start_at start_t0=$start_t0 \
   bash -c 'bounded record "not starting" node "$1" set "$2" --release "$RISA_CLAIM_PID" pid=$$ kind="$3" topic="$4" started="$5" command="$6" auto="$7" managed="$8" model="$9" remote="${10}" dir="${11}" rotating= ended= selfEnded= exit= bye= removing= lander= reopened= headless= sessionId= launchId= bgId= configDir= settingsFile= cli= ${13:+"${13}"} ${14:+"${14}"} ${15:+"${15}"} ${16:+"${16}"} "${17}" "${18}" "${19}" &&

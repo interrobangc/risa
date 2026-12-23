@@ -7,7 +7,7 @@
 // while its reset hasn't passed; no per-model weekly window, and no overage flag), and a
 // StopFailure's error (rate_limit, …) with no reset time of its own.
 //
-// The session settings files (host.ts settingsFor: orchestrators, planners, backlog
+// The session settings files (providers/claude/settings.ts: orchestrators, planners, backlog
 // and inbox sessions) run `usage.mjs statusline` as the status line, every 60 s as well as on
 // Claude Code's own updates, and `usage.mjs stop-failure` on StopFailure. Both are found
 // beside RISA_CONTEXT_HOOK. Neither ever fails: any error is swallowed (exit 0). The pid

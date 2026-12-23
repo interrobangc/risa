@@ -215,7 +215,7 @@ function build() {
   for (const f of readdirSync(HERE).filter(loopsCopyFilter))
     copyFileSync(join(HERE, f), join(main, "loops", f));
   copyLoopsFolders(join(main, "loops"));
-  // The settings a headless launch reads its hook command from (headless.ts withInboxHook).
+  // The settings a headless launch reads its hook command from (launch-facts.ts launchOf).
   copyFileSync(join(HERE, "context-settings.json"), join(main, "loops/context-settings.json"));
   mkdirSync(join(main, "backlog"));
   copyBacklog(main, { cli: false });

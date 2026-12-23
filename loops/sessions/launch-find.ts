@@ -3,10 +3,10 @@
 // the programs look for one (the providers' findLaunch) and adds what its record needs beside.
 import { existsSync, realpathSync } from "node:fs";
 import { join } from "node:path";
-import { defaultHome, findLaunch } from "../providers/door.ts";
+import { findLaunch } from "../providers/door.ts";
 import type { LaunchFound } from "../providers/door.ts";
 import { processTable } from "../shared/processes.ts";
-import { accountDirs, headlessSettingsFile, stopDirs } from "./headless.ts";
+import { accountDirs, defaultHome, stopDirs } from "./headless.ts";
 
 export type { LaunchFound };
 
@@ -30,7 +30,6 @@ export function findLaunched(sessions: string, name: string, dir: string): Launc
       name,
       cwd: existsSync(dir) ? realpathSync(dir) : dir,
       files: join(sessions, ".headless"),
-      settingsFile: headlessSettingsFile(sessions, name),
       homes: stopDirs(process.env.CLAUDE_CONFIG_DIR, accountDirs(), defaultHome()),
       table: processTable(),
     });

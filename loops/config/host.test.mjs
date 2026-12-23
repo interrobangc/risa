@@ -5,18 +5,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  acceptingInbox,
-  accountLoad,
-  dropsFor,
-  MEMORY_OFF_MS,
-  memoryOff,
-  memoryOffMs,
-  withSettings,
-} from "./host.ts";
-import { MODEL, writerArgs } from "../fleet/fleet-brief.ts";
-import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   CLAUDE,
   CODEX,
@@ -33,13 +22,7 @@ import {
 } from "./host.ts";
 import { remove } from "../jobs/service.ts";
 
-const START = new URL("../sessions/session-settings.ts", import.meta.url).pathname;
 const HOST = new URL("./host.ts", import.meta.url).pathname;
-/** SCRIPT's command line, run with ENV's variables (read at each call) and a call's own over them. */
-const cliIn =
-  (/** @type {string} */ script, /** @type {() => Record<string, string | undefined>} */ env) =>
-  (/** @type {string[]} */ args, extra = {}) =>
-    spawnSync(process.execPath, [script, ...args], { encoding: "utf8", env: { ...env(), ...extra } });
 
 let root, bin, empty, log, env;
 const stub = (/** @type {string} */ name, /** @type {string} */ body) => {
@@ -398,147 +381,5 @@ describe("Node", () => {
       env: { ...env, NVM_DIR: nvm },
     });
     expect(r.stdout).toBe(`${join(nvm, "versions/node/v24.10.1/bin")}\n`);
-  });
-});
-
-describe("Claude Code's unused load (RISA-1323)", () => {
-  const START_CLI = cliIn(START, () => env);
-  /** The account's folder: a plugin it turns on, one it doesn't, its own skill and a synced one. */
-  let home;
-  beforeAll(() => {
-    home = join(root, "acct-load");
-    mkdirSync(join(home, "skills", "own-skill"), { recursive: true });
-    writeFileSync(join(home, "skills", "own-skill", "SKILL.md"), "---\nname: own-skill\n---\n");
-    mkdirSync(join(home, "skills", "synced", "bucket"), { recursive: true });
-    writeFileSync(
-      join(home, "skills", "synced", "bucket", "manifest.json"),
-      JSON.stringify({ skills: [{ name: "docx" }, { name: "pdf" }] }),
-    );
-    writeFileSync(
-      join(home, "settings.json"),
-      JSON.stringify({ enabledPlugins: { "lint@tools": true, "off@tools": false } }),
-    );
-  });
-  const ALL = ["connectors", "plugins", "skills"];
-  const at = (/** @type {string[]} */ drops) => dropsFor(drops, home);
-
-  it("reads what the account's folder brings every session", () => {
-    expect(accountLoad(home)).toEqual({ plugins: ["lint@tools"], skills: ["docx", "own-skill", "pdf"] });
-    expect(accountLoad(join(root, "no-such-folder"))).toEqual({ plugins: [], skills: [] });
-  });
-
-  it("drops the claude.ai connectors, the plugins and the skills, and leaves the project's own MCP servers", () => {
-    expect(at(ALL)).toEqual({
-      disableClaudeAiConnectors: true,
-      enableArtifact: false,
-      enabledPlugins: {
-        "cc-plugin-easel@builtin": false,
-        "cc-plugin-plugin-authoring@builtin": false,
-        "cc-plugin-mermaid@builtin": false,
-        "lint@tools": false,
-      },
-      disableBundledSkills: true,
-      skillOverrides: { docx: "off", "own-skill": "off", pdf: "off" },
-      env: {
-        ENABLE_CLAUDEAI_MCP_SERVERS: "false",
-        CLAUDE_CODE_DISABLE_ARTIFACT: "1",
-        CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: "1",
-      },
-    });
-    expect(at(["plugins"])).toEqual({ enabledPlugins: expect.any(Object), env: {} });
-    expect(at([])).toBeNull();
-  });
-
-  it("carries the drops on each launch: session.sh's settings, headless's and the tender's print run", () => {
-    const cfg = join(root, "keep-config.json");
-    const raw = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
-    writeFileSync(
-      cfg,
-      JSON.stringify({ ...raw, roles: { ...raw.roles, planner: { session: { keep: ["skills"] } } } }),
-    );
-    const lines = (/** @type {string} */ kind, /** @type {string[]} */ rest = []) => {
-      const r = START_CLI([kind, root, ...rest], {
-        RISA_MACHINE_CONFIG: "",
-        RISA_CLAUDE_CONFIG_DIR: home,
-        RISA_CONFIG: cfg,
-      });
-      expect(r.stderr).toBe("");
-      return r.stdout.split("\n");
-    };
-    for (const kind of ["prd", "plan", "slice", "side", "backlog", "inbox"]) {
-      const [, settings, hooks] = lines(kind);
-      const s = JSON.parse(settings ?? "");
-      expect(s.disableClaudeAiConnectors, kind).toBe(true);
-      expect(s.enabledPlugins["cc-plugin-easel@builtin"], kind).toBe(false);
-      // risa.json's keep brings the planner's skills back.
-      expect(s.disableBundledSkills, kind).toBe(kind === "plan" ? undefined : true);
-      expect(hooks, kind).toBe(kind === "slice" ? "" : "hooks");
-    }
-    expect(JSON.parse(lines("tender", ["tender"])[1] ?? "").disableBundledSkills).toBe(true);
-    const hotfix = lines("hotfix");
-    expect([hotfix[0], hotfix[2], hotfix[3]]).toEqual([`CLAUDE_CONFIG_DIR=${home}`, "", ""]);
-    expect(JSON.parse(hotfix[1] ?? "")).toEqual(acceptingInbox({}));
-    // Headless: the kind's settings with the drops over them, the env blocks merged.
-    const merged = withSettings({ env: { RISA_X: "1" }, hooks: { Stop: [] } }, at(ALL));
-    expect(merged?.env).toMatchObject({ RISA_X: "1", ENABLE_CLAUDEAI_MCP_SERVERS: "false" });
-    expect(merged?.hooks).toEqual({ Stop: [] });
-    // The tender's print run (fleet-brief.ts): its settings after the flags it had.
-    const args = writerArgs({ CLAUDE_CONFIG_DIR: home, RISA_CONFIG: cfg });
-    expect(args.slice(0, 7)).toEqual([
-      "-p",
-      "--model",
-      MODEL,
-      "--tools",
-      "",
-      "--strict-mcp-config",
-      "--no-session-persistence",
-    ]);
-    expect(args[7]).toBe("--settings");
-    expect(JSON.parse(args[8] ?? "").disableClaudeAiConnectors).toBe(true);
-  });
-});
-
-describe("the memory reader's answer (RISA-3626)", () => {
-  it("an exit 2 after a warning is a quiet 'not retired'; an exit 3 or an uncaught throw is a failure, said in one line each", () => {
-    const dir = join(root, "memory-readers");
-    mkdirSync(dir, { recursive: true });
-    const reader = (/** @type {string} */ name, /** @type {string} */ body) => {
-      writeFileSync(join(dir, name), body);
-      return join(dir, name);
-    };
-    const said = vi.spyOn(console, "error").mockImplementation(() => {});
-    try {
-      const warned = reader("warned.mjs", "console.error('config: could not tell');\nprocess.exit(2);\n");
-      expect(memoryOff(dir, env, { script: warned })).toBe(false);
-      expect(said).not.toHaveBeenCalled();
-      const crashed = reader("crashed.mjs", "console.error('memory-retired: boom');\nprocess.exit(3);\n");
-      expect(memoryOff(dir, env, { script: crashed })).toBe(false);
-      const threw = reader("threw.mjs", "throw new Error('a transitive import failed');\n");
-      expect(memoryOff(dir, env, { script: threw })).toBe(false);
-      expect(
-        said.mock.calls.map((c) => ["crashed.mjs", "threw.mjs"].find((n) => String(c[0]).includes(n))),
-      ).toEqual(["crashed.mjs", "threw.mjs"]);
-    } finally {
-      said.mockRestore();
-    }
-  });
-
-  it("RISA_MEMORY_OFF_MS sets a hanging reader's wait, an explicit timeoutMs wins, and a bad value leaves the default (RISA-4639)", () => {
-    const hang = join(root, "hang.mjs");
-    writeFileSync(hang, "setTimeout(() => {}, 60_000);\n");
-    const said = vi.spyOn(console, "error").mockImplementation(() => {});
-    try {
-      const knob = (/** @type {string} */ ms) => ({ ...env, RISA_MEMORY_OFF_MS: ms });
-      expect(memoryOff(root, knob("200"), { script: hang })).toBe(false);
-      expect(memoryOff(root, knob("45000"), { script: hang, timeoutMs: 300 })).toBe(false);
-      expect(said.mock.calls.map((c) => /no answer in (\d+) ms/.exec(String(c[0]))?.[1])).toEqual([
-        "200",
-        "300",
-      ]);
-    } finally {
-      said.mockRestore();
-    }
-    for (const bad of [undefined, "", "0", "-5", "1.5", "soon", "Infinity"])
-      expect(memoryOffMs({ RISA_MEMORY_OFF_MS: bad }), String(bad)).toBe(MEMORY_OFF_MS);
   });
 });

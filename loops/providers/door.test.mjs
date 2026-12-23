@@ -13,6 +13,7 @@ const PARROT = `import { spawn } from "node:child_process";
 import { appendFileSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { processOf, runs, startOf, terminateTree } from "../../shared/processes.ts";
+import { Refusal } from "../adapter.ts";
 import type { Adapter } from "../adapter.ts";
 import type { AccountFacts } from "../login.ts";
 import type { Written } from "../transcripts.ts";
@@ -23,6 +24,8 @@ const account: AccountFacts = {
   loginLine: () => "parrot perch",
   refusal: (dir, ask) => (account.login(dir, ask).loggedIn ? null : "the parrot flew off; log in: parrot perch"),
   plan: () => "seed",
+  home: (env = process.env) => env.PARROT_HOME ?? "",
+  trusts: () => true,
 };
 
 /** Its log is the session's own file: a line a text it was sent, each answered with one word. */
@@ -76,7 +79,11 @@ export const adapter: Adapter = {
   wrote,
   account,
   can: { remoteControl: false, liveInput: true, attach: false, skills: false, sandbox: false, ownUsage: true, hosted: false, companion: false },
-  launch({ name, cwd, files, prompt }) {
+  sessionVars: ["PARROT_NEST"],
+  terminal: ({ prompt, env }) => ({ args: ["parrot", prompt ?? ""], env }),
+  conversationOf: (_args, env) => env.PARROT_NEST ?? null,
+  launch({ name, cwd, files, prompt, model }) {
+    if (model && model !== "squawk") throw new Refusal(name + ": the parrot doesn't speak " + model);
     writeFileSync(join(files, name), prompt + "\\n");
     return { ...start(cwd), sessionId: "parrot-" + name };
   },
@@ -106,11 +113,18 @@ export const adapter: Adapter = {
 const LIFE = (/** @type {string} */ door) => `
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { adapterFor, adapters, findLaunch, oursAbove, ownJob, sessionPids } from ${JSON.stringify(door)};
+import { Refusal, adapterFor, adapters, findLaunch, oursAbove, ownJob, sessionPids, withoutSession } from ${JSON.stringify(door)};
 const [files] = process.argv.slice(1);
 const parrot = adapterFor({ cli: "parrot" });
 const said = { can: parrot.can, oneShot: parrot.oneShot({ prompt: "hi" }) };
 const record = { cli: "parrot", name: "polly", files, ...parrot.launch({ name: "polly", cwd: files, files, env: process.env, prompt: "one" }) };
+try {
+  parrot.launch({ name: "polly", cwd: files, files, env: process.env, kept: {}, prompt: "no", model: "opus" });
+} catch (e) {
+  said.refused = [e instanceof Refusal, e.message];
+}
+said.terminal = parrot.terminal({ prompt: "hi", env: {} }).args;
+said.nested = [parrot.conversationOf("", { PARROT_NEST: "n1" }), withoutSession({ PARROT_NEST: "n1", CLAUDECODE: "1", KEPT: "1" })];
 said.live = parrot.state(record).state;
 parrot.send(record, "two");
 said.stopped = parrot.stop(record);
@@ -123,7 +137,7 @@ parrot.stop(again);
 said.heard = readFileSync(join(files, "polly"), "utf8").trim().split("\\n");
 const table = new Map([[5, { ppid: 1, args: "parrot-roost" }], [6, { ppid: 5, args: "parrot polly" }], [7, { ppid: 6, args: "sh" }]]);
 said.pids = [sessionPids(table), oursAbove(7, table), oursAbove(6, table)];
-said.left = findLaunch({ name: "polly", cwd: files, files, settingsFile: "", homes: [], table });
+said.left = findLaunch({ name: "polly", cwd: files, files, homes: [], table });
 said.job = ownJob({ PARROT_JOB: "j1" });
 const { wrote } = parrot;
 const log = wrote.turnsFile(record);
@@ -159,6 +173,16 @@ describe("a third agent program", () => {
     expect(said.after).toBe("gone");
     expect(said.resumed).toEqual(["live", "parrot-polly"]);
     expect(said.heard).toEqual(["one", "two", "three"]);
+  });
+
+  it("refuses a model it doesn't take, saying so, and starts nothing", () => {
+    expect(said.refused).toEqual([true, "polly: the parrot doesn't speak opus"]);
+    expect(said.heard[0]).toBe("one");
+  });
+
+  it("opens in a terminal, and nothing started from one of its sessions takes itself for part of it", () => {
+    expect(said.terminal).toEqual(["parrot", "hi"]);
+    expect(said.nested).toEqual(["n1", { KEPT: "1" }]);
   });
 
   it("has its processes, a launch it left running and its background job found", () => {
