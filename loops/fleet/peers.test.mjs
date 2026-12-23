@@ -11,7 +11,7 @@ import { storeFor } from "../store/private-store-write.ts";
 import { HOMES_FILE } from "./home.ts";
 import { peersOf } from "./peers.ts";
 import { SAMPLE_CONFIG, makeRepo } from "../sample-project/repo.mjs";
-import { tempDir } from "../test-support/test-temp.mjs";
+import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 
 const PEERS = fileURLToPath(new URL("./peers.ts", import.meta.url));
@@ -110,6 +110,24 @@ const stored = (/** @type {string} */ file, /** @type {string[]} */ repos) => ({
 });
 
 describe("peersOf", () => {
+  it("answers in a process that loaded no budget, ledger or answers module", () => {
+    const file = join(import.meta.dirname, "peers.ts");
+    const code = `const { registerHooks } = require("node:module");
+      const seen = [];
+      registerHooks({ load: (url, context, next) => (seen.push(url), next(url, context)) });
+      const { peersOf } = require(${JSON.stringify(file)});
+      const peers = peersOf(${JSON.stringify(first)}, process.env).map((p) => p.name);
+      console.log(JSON.stringify({ peers, seen }));`;
+    const env = { ...process.env, ...stored("process.json", [first, alpha]) };
+    const r = runGroup(process.execPath, ["-e", code], { env, encoding: "utf8", limit: 30 });
+    const { peers: names, seen } = JSON.parse(String(r.stdout));
+    expect(names).toContain("sample-peer");
+    expect(seen.some((/** @type {string} */ u) => u.endsWith("/fleet/peers.ts"))).toBe(true);
+    expect(seen.filter((/** @type {string} */ u) => /fleet-(?:budget|records|asks|claims)/.test(u))).toEqual(
+      [],
+    );
+  });
+
   it("has none without a machine config", () => {
     expect(peers({ RISA_MACHINE_CONFIG: "" })).toEqual({ peers: [], warnings: [] });
     expect(peers({ RISA_MACHINE_CONFIG: join(root, "missing.json") })).toEqual({ peers: [], warnings: [] });

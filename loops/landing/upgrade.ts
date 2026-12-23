@@ -36,7 +36,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { backlogFiles } from "../../backlog/door.ts";
 import { checkoutRoot, configIn, getValue, isVersion, loadConfig, storeNameOf } from "../config/config.ts";
-import { peersOf } from "../fleet/peers.ts";
+import { peersOf } from "../fleet/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { hookEnv, runInstallSteps, STEP_TIMEOUT_MS, type StepSpawn, stepSpawn } from "./install-hooks.ts";
 import { BUSY_EXIT, reinstallAutostart } from "./install.ts";

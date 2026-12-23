@@ -36,8 +36,8 @@ export const setOnRun = (fn: RunWatch | null) => {
 const shortName = (cmd: string, args: string[]) =>
   /[\w-]+\.(?:sh|ts|mjs)\b/.exec(args.join(" "))?.[0] ?? basename(cmd);
 
-/** home.ts, when the project has `inbox` (main loads it); null: no homes. */
-export let homeModule: typeof import("../fleet/home.ts") | null = null;
+/** Fleet's door, when the project has `inbox` (main loads it); null: no homes. */
+export let homeModule: typeof import("../fleet/door.ts") | null = null;
 
 /** fleet-digest.ts, loaded with home.ts; null: no digest. */
 export let fleetModule: FleetDigest | null = null;
@@ -94,7 +94,7 @@ export function configStamp(env = process.env) {
 }
 
 /**
- * Loads home.ts for a project whose config has `inbox`; else null, loading nothing new
+ * Loads fleet's door for a project whose config has `inbox`; else null, loading nothing new
  * and dropping a module an earlier read loaded. A config that doesn't load keeps what
  * was there (a write in progress is no move) and is read again next time.
  */
@@ -115,7 +115,7 @@ export async function loadHome(env = process.env) {
   }
   homeFailTold = undefined;
   homeSeen = seen;
-  homeModule = gated ? await import("../fleet/home.ts") : null;
+  homeModule = gated ? await import("../fleet/door.ts") : null;
   // A copy of loops/ without the digest's module runs without the digest (and without
   // the answers' module, without the answers step).
   fleetModule = gated ? await loadFleet() : null;

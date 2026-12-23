@@ -12,10 +12,11 @@
 // or with more or fewer than its number (judgePairs); imports into `shared` stay exempt.
 // A context with one door is sealed by a file in its own folder, `loops/<context>/seal.json` or, for
 // a context mapped by one of FOLDERS, `<folder>seal.json` (RISA-4773, RISA-4780, RISA-4799):
-// `{ "door": <path>, "imports": [<context or module>, …], "leaving": { <module>: <the part it goes with> } }`,
+// `{ "door": <path>, "imports": [<context or module>, …], "leaving": { <module>: <the part it goes with> }, "entering": { <its own module>: <part> } }`,
 // and what else its own tests keep there. An import from it into a context or module not in `imports` fails
 // but for a module in `leaving` (optional; one nothing there imports any more fails too), and so
-// does one into it past its door, whatever `allowed` says; `shared` is always open to it. A
+// does one into it past its door, but for one of its own modules in `entering` (optional, the same way:
+// one others don't take by its path any more fails too), whatever `allowed` says; `shared` is always open to it. A
 // require() counts for a seal, though not for a pair's number. A test's helper (`test-*` or
 // `*-fixture`, or one of the context `test-support`) stands with the tests, which no seal judges.
 // It exits 0 on crossings alone and 1 on a problem: a module the map leaves out, a
@@ -194,7 +195,12 @@ export function judgePairs(
 }
 
 /** A context with one door: the module others import, and the contexts, or single modules, it may import itself. */
-export type Seal = { door: string; imports: string[]; leaving?: Record<string, string> };
+export type Seal = {
+  door: string;
+  imports: string[];
+  leaving?: Record<string, string>;
+  entering?: Record<string, string>;
+};
 
 /** Whether PATH, of CONTEXT, is a test's helper, judged by no seal. */
 const isTestHelper = (path: string, context: string) =>
@@ -203,9 +209,12 @@ const isTestHelper = (path: string, context: string) =>
 /** RESULT's imports that break a seal in SEALED: out of one into a context not listed, or into one past its door. */
 export function brokenSeals(result: CrossResult, sealed: Record<string, Seal>): string[] {
   const own = (name: string) => (Object.hasOwn(sealed, name) ? sealed[name] : null);
-  const left = new Set(
-    Object.entries(sealed).flatMap(([name, s]) => Object.keys(s.leaving ?? {}).map((m) => `${name} ${m}`)),
-  );
+  const listed = (key: "leaving" | "entering") =>
+    new Set(
+      Object.entries(sealed).flatMap(([name, s]) => Object.keys(s[key] ?? {}).map((m) => `${name} ${m}`)),
+    );
+  const left = listed("leaving");
+  const inner = listed("entering");
   const broken = [...result.edges, ...result.fromShared, ...result.required].flatMap((e) => {
     if (isTestHelper(e.from, e.fromContext)) return [];
     const [from, to] = [own(e.fromContext), own(e.toContext)];
@@ -216,7 +225,9 @@ export function brokenSeals(result: CrossResult, sealed: Record<string, Seal>): 
       lines.push(
         `contexts: ${e.from} -> ${e.to}: ${e.fromContext} is sealed and may import only ${["shared", ...from.imports].join(", ")}: take what it needs as an argument or a command`,
       );
-    if (to && e.to !== to.door)
+    const entering = !!to?.entering && Object.hasOwn(to.entering, e.to);
+    if (entering) inner.delete(`${e.toContext} ${e.to}`);
+    if (to && !entering && e.to !== to.door)
       lines.push(`contexts: ${e.from} -> ${e.to}: ${e.toContext} is sealed: import its door, ${to.door}`);
     return lines;
   });
@@ -224,7 +235,11 @@ export function brokenSeals(result: CrossResult, sealed: Record<string, Seal>): 
     const [name, module] = l.split(" ");
     return `contexts: ${name} no longer imports ${module}: take it off its seal's "leaving"`;
   });
-  return [...broken, ...gone];
+  const closed = [...inner].map((l) => {
+    const [name, module] = l.split(" ");
+    return `contexts: nothing imports ${name}'s ${module} past its door: take it off its seal's "entering"`;
+  });
+  return [...broken, ...gone, ...closed];
 }
 
 /** The allowed pairs' numbers in ROOT's list; throws a message naming the file when it can't be read. */
@@ -253,20 +268,28 @@ function loadSeals(map: ContextMap, root: string): Record<string, Seal> {
       .find((p) => existsSync(join(root, p)));
     if (!path) continue;
     try {
-      const { door, imports, leaving = {} } = JSON.parse(readFileSync(join(root, path), "utf8"));
+      const {
+        door,
+        imports,
+        leaving = {},
+        entering = {},
+      } = JSON.parse(readFileSync(join(root, path), "utf8"));
       if (
         typeof door !== "string" ||
         !existsSync(join(root, door)) ||
         !Array.isArray(imports) ||
         !imports.every((c: unknown) => typeof c === "string") ||
-        typeof leaving !== "object" ||
-        leaving === null ||
-        !Object.values(leaving).every((part) => typeof part === "string")
+        [leaving, entering].some(
+          (l) =>
+            typeof l !== "object" ||
+            l === null ||
+            !Object.values(l).every((part) => typeof part === "string"),
+        )
       )
         throw new Error(
-          'expected { "door": <a file there>, "imports": [<context or module>, …], "leaving"?: { <module>: <part> } }',
+          'expected { "door": <a file there>, "imports": [<context or module>, …], "leaving"?: { <module>: <part> }, "entering"?: { <module>: <part> } }',
         );
-      sealed[name] = { door, imports, leaving };
+      sealed[name] = { door, imports, leaving, entering };
     } catch (err) {
       throw new Error(`contexts: can't read ${path}: ${(err as Error).message}`, { cause: err });
     }
