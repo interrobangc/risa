@@ -1,7 +1,6 @@
 // The usage words by the path sessions run, loops/cost/usage.mjs, with plain node: the status line and
 // StopFailure hooks, `risa usage` and status's line, against throwaway folders (their front:
 // usage-front.ts). Every reading here is made up; nothing reads or writes the real .loops.
-import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -15,7 +14,7 @@ import {
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { NO_CLAUDE_STATE, childEnv } from "../test-support/test-env.mjs";
-import { tempDir } from "../test-support/test-temp.mjs";
+import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const USAGE = join(HERE, "..", "cost", "usage.mjs");
@@ -58,7 +57,7 @@ describe("the usage commands by path", () => {
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
   const node = (args, { stdin = "", env = {} } = {}) =>
-    spawnSync(process.execPath, [USAGE, ...args], {
+    runGroup(process.execPath, [USAGE, ...args], {
       input: stdin,
       encoding: "utf8",
       env: childEnv({
@@ -70,7 +69,7 @@ describe("the usage commands by path", () => {
       }),
     });
   const prd = (args, env) =>
-    spawnSync(process.execPath, [join(HERE, "cli.ts"), ...args], {
+    runGroup(process.execPath, [join(HERE, "cli.ts"), ...args], {
       encoding: "utf8",
       env: { ...process.env, TZ: "UTC", RISA_USAGE_DIR: "", ...env },
     });
@@ -221,7 +220,7 @@ describe("the usage commands by path", () => {
     const { dir, env } = fresh();
     const now = Date.now();
     const run = (extra) =>
-      spawnSync("bash", ["-c", s.statusLine.command], {
+      runGroup("bash", ["-c", s.statusLine.command], {
         input: JSON.stringify(input({ five: [5, now + MIN] })),
         encoding: "utf8",
         env: childEnv({
