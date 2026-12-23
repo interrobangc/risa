@@ -14,7 +14,7 @@ import { prefsText as readPrefs } from "../roles/door.ts";
 import { anchorsRun } from "../checks/anchors.ts";
 import { loadConfig } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { isFieldsLine, mergedSlices, sliceSections } from "../build/slice-fields.ts";
+import { isFieldsLine, mergedSlices, sliceSections } from "../planning/door.ts";
 import { jobState, readRecords } from "../jobs/door.ts";
 import { ageOf } from "../shared/age.ts";
 import { mainCheckout } from "../shared/checkout.ts";

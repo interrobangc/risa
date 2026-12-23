@@ -1,9 +1,12 @@
 {
   "door": "loops/planning/door.ts",
-  "entries": ["loops/planning/plan-sync.ts", "loops/planning/status-trim.ts"],
+  "entries": [
+    "loops/planning/plan-sync.ts",
+    "loops/planning/slice-fields.ts",
+    "loops/planning/status-trim.ts"
+  ],
   "imports": ["config", "backlog", "roles", "loops/store/private-store-write.ts"],
   "leaving": {
-    "loops/build/slice-fields.ts": "Part 2",
     "loops/check-plan-format.ts": "Part 5"
   },
   "exports": [
@@ -13,19 +16,33 @@
     "busyTopics",
     "checkPlans",
     "copyStatus",
+    "formatFields",
     "formatted",
+    "isFieldsLine",
+    "landedParts",
+    "lineAnchors",
     "localPath",
+    "mergedSlices",
     "movePlans",
+    "opusReason",
+    "parseFieldsLine",
     "planAnswer",
     "planHome",
+    "planKind",
     "planPath",
     "planText",
     "pullPlan",
     "reformat",
     "savePlan",
     "showPlan",
+    "sliceFields",
+    "sliceRows",
+    "sliceSections",
     "storeTopics",
     "writePlans"
   ],
-  "temporary": {}
+  "temporary": {
+    "FILE_EXT": "Part 5",
+    "NO_CHECK": "Part 5"
+  }
 }
