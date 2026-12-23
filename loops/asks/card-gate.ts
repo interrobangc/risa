@@ -38,12 +38,12 @@ import { join } from "node:path";
 
 import { AS_CARDED, awaitsAnswer, dismissAsk, getAsk, inOneWait, isLateCard, listAsks } from "./asks.ts";
 import { storeFor } from "./asks-store.ts";
-import { NO_CARD_WAIT, cardSection, oneLine, readCard, sectionOf } from "./card-section.ts";
 import type { Ask } from "./asks.ts";
-import type { Card } from "./card-section.ts";
 import { liveHot, toolCmd } from "../config/config.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { landedTopics } from "../landing/landed.ts";
+import { NO_CARD_WAIT, cardIn, cardSection, oneLine, readCard } from "../planning/door.ts";
+import type { Card } from "../planning/door.ts";
 import { oneWaiter } from "../sessions/wait-words.ts";
 
 const BACKLOG = join(import.meta.dirname, "../commands/backlog-front.ts");
@@ -240,7 +240,7 @@ export function verifyCard(
   const refile = `file the redrafted card (\`${p} ask --card --topic ${topic} --waits …\`) and run ${attach} once it is answered`;
   const no = (reason: string) => ({ ok: false as const, reason });
   if (prd == null) return no(`${topic} has no saved PRD to read its card from: save it, then finish again`);
-  if (!sectionOf(prd))
+  if (!cardIn(prd))
     return no(
       `${topic}'s PRD carries no card: file one (\`${p} ask --card --topic ${topic} --waits …\`) and attach it once answered (${attach}), name the question the user already answered (\`${p} card ${topic} --ask <id>\`), or, for a card the user answered in a tab, \`${p} card ${topic} --answered "<their words>" --text-file <file>\``,
     );

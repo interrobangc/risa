@@ -9,7 +9,7 @@ import { formatted } from "../planning/door.ts";
 import { AS_CARDED, answerAsk, createAsk, getAsk, isLateCard } from "./asks.ts";
 import { hotTopics, runningTopics, stampCard, verifyCard } from "./card-gate.ts";
 import { cardFormatPath } from "../landing/plan-finish.ts";
-import { cardSection } from "./card-section.ts";
+import { cardSection } from "../planning/door.ts";
 import { runShort, testTempDir } from "../test-support/test-temp.mjs";
 
 // A hook run once a change to its card id has written it with `planned`: the gap between

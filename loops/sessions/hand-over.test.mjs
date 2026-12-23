@@ -49,7 +49,7 @@ beforeAll(() => {
       .concat([
         "loops/dispatch.mjs",
         "loops/dispatch/steps.ts",
-        "loops/sessions/hand-over-send.ts",
+        "loops/commands/message-send.ts",
         "loops/sessions/sessions.ts",
       ]),
     extra: ["shared/lib.sh", "backlog-config.sh"],

@@ -41,11 +41,12 @@ import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
 
 import { asksDir as mainAsksDir, stampCard, verifyCard } from "../asks/card-gate.ts";
-import { NO_CARD_WAIT, sectionOf } from "../asks/card-section.ts";
 import { loadConfig, planningStore, toolCmd } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import "../config/config-or-exit.ts";
 import {
+  NO_CARD_WAIT,
+  cardIn,
   formatted,
   localPath,
   planFile,
@@ -224,7 +225,7 @@ export function finishPlan({
   if (gate) {
     try {
       const text = planText();
-      if (required || (text != null && sectionOf(text))) {
+      if (required || (text != null && cardIn(text))) {
         const dir = asksDir();
         const v: { ok: boolean; reason?: string; ask?: any } = verifyCard(text, {
           dir,

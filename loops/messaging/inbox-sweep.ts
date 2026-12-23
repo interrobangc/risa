@@ -1,18 +1,10 @@
-// The inbox sweep (offload-last-hop-4): every live Claude session whose record names an
-// `inboxSocket` is posted the mail it reads and was never delivered, whoever filed it, so mail
-// reaches a session with no `messages --wait` running and the hook silent. It replaces the one
-// post per pickup result (offload-last-hop-3), so it also posts mail filed with no pickup, the
-// project mailbox and the backlog's folder, and tries a failed post again.
-//
-// Who reads what is the hook's rule (context.ts): the backlog session its own folder (each message
-// marked done once shown) and, with no coordinator live (coordinatorLiveIn), the project mailbox
-// (ownMailbox); the coordinator the project mailbox, less the reports the tender holds
-// (report-hold.ts heldReports); any other session its own folder (sessionMailbox). A session's own
-// send (message.ts sentBySelf) is never posted to it. A record named backlog or coordinator of
-// another kind reads neither (RISA-2388).
+// The inbox sweep (offload-last-hop-4): every live session that takes posts (its targets, handed in)
+// is posted the mail it reads and was never delivered, whoever filed it, so mail reaches a session
+// with no `messages --wait` running and the hook silent. It also posts mail filed with no pickup, and
+// tries a failed post again. A session's own send (sentBySelf) is never posted to it.
 //
 // Per mailbox: at most POST_MAX messages with no `deliveredAt`, claimed (markDelivered), posted
-// as one note (inbox-post.ts inboxText), then marked shown to the session (markShown). A failed
+// together (the reading's POST), then marked shown to the session (markShown). A failed
 // post releases the claim (releaseDelivered) and the session is tried again after BACKOFF_FIRST_MS,
 // doubling to BACKOFF_MAX_MS (the caller's BACKOFF map). A failure after a successful post is one
 // line and keeps the claim, so the message is never posted twice (RISA-4257).
@@ -25,57 +17,38 @@
 // watcher left a zombie kept the coordinator from every sweep for hours). A file whose writer
 // runs keeps its session from this sweep, said once a file. Each post that went is a line too.
 //
-// A session's socket is `<folder>/<pid>.sock` (CLAUDE_CODE_MESSAGING_SOCKET), recorded only by
-// its own hook. A Claude daemon restart brings a headless session back under a new pid (sessions.ts
-// liveState), and an idle one takes no turn to record its new socket. So when the
-// recorded socket file is gone, or its post fails, and the pid liveState read runs the session
-// now differs from the file name's, `<same folder>/<that pid>.sock` is posted to when it exists,
-// and the record takes it as its `inboxSocket` (writeRecord's ifPid, and only while it still names
-// the socket read, so a hook re-recording meanwhile wins). No such socket: the post fails as ever.
-//
 // In a moved checkout (messages.ts movedBox) a list is a hub call: a mailbox is listed only when
 // the pickup's note (readNote) is stale or missing, or names a number never shown in its box.
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  statSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { basename, dirname, join } from "node:path";
-import { sentBySelf } from "./message.ts";
-import { heldReports } from "./report-hold.ts";
+import { mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { processProbe } from "../shared/processes.ts";
 import {
   NOTE_STALE_MS,
-  backlogMailbox,
   listMessages,
   markDelivered,
   markDone,
   markShown,
   movedBox,
-  ownMailbox,
   readNote,
   releaseDelivered,
-  sessionMailbox,
+  sentBySelf,
   stampGen,
-} from "../messaging/door.ts";
-import { coordinatorLiveIn } from "../sessions/coordinator-live.ts";
-import { inboxText, postToInbox } from "../sessions/inbox-post.ts";
-import type { MailBox, PostResult } from "../sessions/inbox-post.ts";
-import { processProbe } from "../shared/processes.ts";
-import { liveState, passProbe, readRecord, readRecords, writeRecord } from "../sessions/sessions.ts";
+} from "./messages.ts";
 
-type Env = Record<string, string | undefined>;
 type Out = (line: string) => void;
 /** A hub call: an op and its args, its answer (or a promise of it). */
 type HubCall = (op: string, args?: any) => any;
-type Post = (socket: string, text: string) => Promise<PostResult>;
-/** liveState's read of a program's service, stood in for by tests. */
-type Daemon = NonNullable<Parameters<typeof liveState>[1]>["daemon"];
-/** Where a session is posted: its recorded socket, and the pid liveState read running it, if any. */
-type Target = { socket: string; pid?: number };
+export type PostResult = { ok: true } | { ok: false; reason: string };
+
+/** One mailbox a session reads: its folder, whether what it was shown is done, whether a report there can be another's (HELD), and the post of messages from it. */
+export type Reading = {
+  dir: string;
+  done?: boolean;
+  held?: boolean;
+  post: (messages: any[]) => Promise<PostResult>;
+};
+/** A session that takes posts, its start, whether it is live, and the mailboxes it reads, both asked only once its turn comes. */
+export type SweepTarget = { name: string; started: string; live: () => boolean; readings: () => Reading[] };
 
 /** The most messages one post carries. */
 export const POST_MAX = 10;
@@ -180,71 +153,6 @@ async function releaseLeft(main: string, out: Out, hubOpts: object): Promise<voi
 }
 
 /**
- * The socket of PID beside SOCKET (`<same folder>/<pid>.sock`) when SOCKET is named for another
- * pid and that file exists; else null. A daemon restart moved the session (header).
- */
-function movedSocket(socket: string, pid: number | undefined): string | null {
-  const named = /^(\d+)\.sock$/.exec(basename(socket));
-  if (!named || !pid || Number(named[1]) === pid) return null;
-  const next = join(dirname(socket), `${pid}.sock`);
-  return existsSync(next) ? next : null;
-}
-
-/**
- * Post TEXT to TARGET's socket, or to the moved session's (movedSocket) when the recorded file is
- * gone or its post fails; a post that went there records it as NAME's `inboxSocket` in SESSIONS,
- * only while the record names RECORD's pid and the socket read (a hook's own write wins), and
- * TARGET takes it for the session's other mailboxes.
- */
-async function postTo(
-  target: Target,
-  text: string,
-  {
-    post,
-    sessions,
-    name,
-    record,
-    out,
-  }: { post: Post; sessions: string; name: string; record: any; out: Out },
-): Promise<PostResult> {
-  const moved = movedSocket(target.socket, target.pid);
-  if (!moved) return post(target.socket, text);
-  if (existsSync(target.socket)) {
-    const r = await post(target.socket, text);
-    if (r.ok) return r;
-  }
-  const r = await post(moved, text);
-  if (!r.ok) return r;
-  const read = target.socket;
-  target.socket = moved;
-  try {
-    const current = readRecord(sessions, name);
-    if (current && !current.ended && current.inboxSocket === read)
-      writeRecord(sessions, name, { inboxSocket: moved }, { ifPid: record.pid });
-  } catch (e) {
-    out(`inbox: ${name} was posted at ${moved}, but its record can't name it: ${why(e)}`);
-  }
-  return r;
-}
-
-/** One mailbox a session reads: its folder, the note's kind, and whether it marks each done. */
-type Reading = { dir: string; box: MailBox; done?: boolean; held?: boolean };
-
-/** The mailboxes session NAME (its RECORD) reads now, by the hook's rule. */
-function readingOf(main: string, name: string, record: any, env: Env, now: number): Reading[] {
-  const penv = env as NodeJS.ProcessEnv;
-  if (name === "backlog" || name === "coordinator") {
-    if (record.kind !== name) return [];
-    const sessions = join(main, ".loops", ".sessions");
-    const project = { dir: ownMailbox(main, penv), box: "project" as const };
-    if (name === "coordinator") return [{ ...project, held: true }];
-    const own = { dir: backlogMailbox(main), box: "backlog" as const, done: true };
-    return coordinatorLiveIn(sessions, now) ? [own] : [own, project];
-  }
-  return [{ dir: sessionMailbox(main, name, penv), box: "session" }];
-}
-
-/**
  * Whether the mailbox DIR is to be listed: always on files; in a moved checkout only when the
  * note is missing or stale, or names a number never shown in its box.
  */
@@ -257,31 +165,28 @@ function worthListing(dir: string, now: number): boolean {
 }
 
 /**
- * Sweep MAIN's live sessions' inboxes once (above). ENV: the mailboxes' (RISA_MESSAGES_DIR
- * names the project's); OUT: a line per post and per failure; POST: the socket write (postToInbox); HUB and
- * STATEDIR reach a moved checkout's mailboxes; BACKOFF: the caller's, kept across sweeps; DAEMON
- * stands in for liveState's daemon read (tests). Never throws.
+ * Sweep the mailboxes of TARGETS, the sessions of MAIN that take posts, once (above). HELD: which of a
+ * list are kept from the session for now; OUT: a line per post and per failure; HUB and STATEDIR reach a
+ * moved checkout's mailboxes; BACKOFF: the caller's, kept across sweeps. Never throws.
  */
 export async function sweepInboxes({
   main,
-  env = process.env,
+  targets,
+  held,
   out = (l) => console.log(l),
-  post = postToInbox,
   hub,
   stateDir,
   now = Date.now(),
   backoff = new Map(),
-  daemon,
 }: {
   main: string;
-  env?: Env;
+  targets: () => SweepTarget[];
+  held: (list: any[]) => { shown: any[] };
   out?: Out;
-  post?: Post;
   hub?: HubCall;
   stateDir?: string;
   now?: number;
   backoff?: Backoff;
-  daemon?: Daemon;
 }): Promise<SweepResult> {
   const result: SweepResult = { posted: [] };
   // A time limit takes the call straight to the hub: a hub call that answers by a promise is
@@ -289,25 +194,14 @@ export async function sweepInboxes({
   const hubOpts = { hub, stateDir, timeoutMs: HUB_MS };
   try {
     await releaseLeft(main, out, hubOpts);
-    const sessions = join(main, ".loops", ".sessions");
-    const records = readRecords(sessions);
-    const probe = passProbe(records, now);
-    for (const { name, record } of records as { name: string; record: any }[]) {
-      if (!record?.inboxSocket || record.ended || !record.started) continue;
+    for (const { name, started, live, readings } of targets()) {
       const wait = backoff.get(name);
       if (wait && now < wait.at) continue;
       try {
-        // A failed read (unknown) is taken as live, never as dead (sessions.ts recordLive).
-        const live = liveState(record, { now, probe, daemon });
-        if (live.state === "dead") continue;
-        const target: Target = {
-          socket: record.inboxSocket,
-          pid: live.state === "live" ? live.pid : undefined,
-        };
-        const send = (text: string) => postTo(target, text, { post, sessions, name, record, out });
-        const who = { session: name, started: record.started };
-        for (const reading of readingOf(main, name, record, env, now)) {
-          const ids = await sweepOne({ main, env, now, out, send, hubOpts, who, reading });
+        if (!live()) continue;
+        const who = { session: name, started };
+        for (const reading of readings()) {
+          const ids = await sweepOne({ main, now, out, held, hubOpts, who, reading });
           if (ids === null) {
             const next = wait ? Math.min(wait.wait * 2, BACKOFF_MAX_MS) : BACKOFF_FIRST_MS;
             backoff.set(name, { at: now + next, wait: next });
@@ -333,19 +227,17 @@ export async function sweepInboxes({
  */
 async function sweepOne({
   main,
-  env,
   now,
   out,
-  send,
+  held,
   hubOpts,
   who,
   reading,
 }: {
   main: string;
-  env: Env;
   now: number;
   out: Out;
-  send: (text: string) => Promise<PostResult>;
+  held: (list: any[]) => { shown: any[] };
   hubOpts: object;
   who: { session: string; started: string };
   reading: Reading;
@@ -357,7 +249,7 @@ async function sweepOne({
     (m) =>
       typeof m?.id === "string" && typeof m?.text === "string" && !m.deliveredAt && !sentBySelf(m, session),
   );
-  if (reading.held && list.length) list = heldReports(list, main, env as NodeJS.ProcessEnv, now).shown;
+  if (reading.held && list.length) list = held(list).shown;
   const take = list.slice(0, POST_MAX);
   if (!take.length) return [];
   const claims = claimsDirOf(main);
@@ -383,8 +275,7 @@ async function sweepOne({
       gone(file);
       return [];
     }
-    const text = inboxText(claimed, env as NodeJS.ProcessEnv, now, { box: reading.box, main });
-    const r = await send(text);
+    const r = await reading.post(claimed);
     if (!r.ok) throw new Error((r as { reason: string }).reason);
   } catch (e) {
     out(`inbox: ${session}'s post failed (${why(e)}): tried again later`);

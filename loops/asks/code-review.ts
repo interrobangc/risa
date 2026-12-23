@@ -23,7 +23,7 @@ import { type CheckAnswer, type CheckFinding, notRun, writeAnswer } from "../lan
 import { ciListPaths } from "../landing/codex-review.ts";
 import { rowFlags } from "../planning/door.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { SKEPTIC_DIR_VAR, skepticDir } from "./card-section.ts";
+import { SKEPTIC_DIR_VAR, skepticDir } from "./skeptic-dir.ts";
 import { fixDiff, gitOut, trunkRef } from "./code-diff.ts";
 import { isWhy, lastAnswer, verdictOf } from "./last-answer.ts";
 import { runSkeptic } from "./skeptic-run.ts";

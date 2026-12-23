@@ -206,6 +206,11 @@ describe("the card in a builder's brief (card-gate)", () => {
     );
   });
 
+  it("finds the card as planning does, past a line that opens with inline code", () => {
+    const prdText = withCard(quote).replace("# PRD\n", "# PRD\n\n```a``` is inline code.\n");
+    expect(card(sliceBrief({ planText: planOne, prdText, n: 1, topic: "P" }))).toContain(quote);
+  });
+
   it("a PRD without one: no card block", () => {
     const out = sliceBrief({ planText: planOne, prdText: "# PRD\n\n## After\n\nText.\n", n: 1, topic: "P" });
     expect(out).not.toContain(CARD_RULE);

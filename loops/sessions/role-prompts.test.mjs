@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readFileSync, writeFileSync } from "node:fs";
 import { addRow, renderTable } from "../test-support/backlog-text.ts";
-import { cardSection } from "../asks/card-section.ts";
+import { cardSection } from "../planning/door.ts";
 import { roleOfPrompt } from "../roles/door.ts";
 import { renderPrompts, renderSections } from "../test-support/prompt-render.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";

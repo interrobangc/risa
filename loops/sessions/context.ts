@@ -738,7 +738,7 @@ export function sizeNote(
 // ---- notes for mail (cross-machine-messages) ----
 //
 // The hook delivers no mail (offload-last-hop-4): the inbox sweep posts it straight into the
-// session (asks/inbox-sweep.ts). What stays here are the words of a note, which the sweep's
+// session (messaging's sweep). What stays here are the words of a note, which the sweep's
 // posts use: messagesNote (the backlog and coordinator) and sessionNote (any other session).
 
 /** No message is a wait's (a note given no reader). */

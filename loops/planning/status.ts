@@ -1,7 +1,7 @@
 // A plan's _Status_, read and written here alone (RISA-4925): its section (outside fences, with
 // either line ending), the tables of the plan's own kind in it (a Slice or a Part table, planKind),
 // each with its own columns found by name, the landing mode and the user's lines.
-import { headingsOf } from "../shared/headings.ts";
+import { fenceReader, headingsOf } from "../shared/headings.ts";
 import { STATUS_HEADING, planKind, sliceSections } from "./slice-fields.ts";
 
 /** A row of a slice (or part) table: its leading number, its State without Markdown's marks, its wave's leading number. */
@@ -9,25 +9,6 @@ export type StatusRow = { n: number; state: string; wave: number | null };
 
 /** The section's lines are HEADING + 1 up to END, in LINES, the whole text's. */
 type Section = { lines: string[]; heading: number; end: number };
-
-/**
- * A fence reader as headingsOf has it (RISA-2945): each call takes the next line and says
- * whether it's fenced (an opener, inside, or the closer). A fence opens on 3+ backticks or
- * tildes and closes only on the same character, at least as long, with nothing after.
- */
-export function fenceReader() {
-  let fence: string | undefined;
-  return (l: string) => {
-    if (fence) {
-      const close = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(l);
-      if (close && close[1]![0] === fence[0] && close[1]!.length >= fence.length) fence = undefined;
-      return true;
-    }
-    const open = /^ {0,3}(`{3,}|~{3,})/.exec(l);
-    if (open) fence = open[1];
-    return Boolean(open);
-  };
-}
 
 function sectionIn(text: string): Section | null {
   const lines = text.split("\n");
