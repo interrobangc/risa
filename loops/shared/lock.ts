@@ -1,6 +1,6 @@
-// A lock on this machine: a directory its caller names, made atomically. It agrees
-// with lib.sh's shell copy on every rule, so a shell writer and this one
-// share one safely:
+// A lock on this machine: a directory its caller names, made atomically. A module holds one
+// with withLock; a shell (lib.sh with_backlog_lock) makes a free one itself, and takes one that
+// stands with this file's command, `take <dir> [what]`, so there is one set of rules:
 //
 //   - a lock older than 30 s is from a crashed writer and is taken over;
 //   - the takeover is made under a guard (`<lock>.takeover`, also a directory):
@@ -23,6 +23,7 @@ import { randomBytes } from "node:crypto";
 import {
   mkdirSync,
   readdirSync,
+  realpathSync,
   renameSync,
   rmSync,
   rmdirSync,
@@ -30,6 +31,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 const STALE_MS = 30_000;
 const GUARD_STALE_MS = 10_000;
@@ -189,14 +191,15 @@ function takeStale(lockDir: string, opts: LockOpts): boolean {
 }
 
 /**
- * Run `fn` under `lockDir`, dropping it after, however `fn` ends.
+ * Takes `lockDir`, or throws once the wait is over; the caller removes it. It names
+ * no holder: past STALE_MS it is another's to take, whoever holds it.
  * `opts.Error` is the class a waiter's timeout throws. Seams a test lines
  * waiters up with: `opts.onStale` runs when a waiter has judged the lock stale,
  * before its takeover; `opts.onGuardStale` when it has judged a guard a crashed
  * taker's, before it removes it; `opts.onTaking` under the guard, just before
  * the stale lock is replaced.
  */
-export function withLock<T>(lockDir: string, fn: () => T, opts: LockOpts = {}): T {
+function takeLock(lockDir: string, opts: LockOpts = {}): void {
   const { waitMs = WAIT_MS } = opts;
   const start = Date.now();
   let told = false;
@@ -220,9 +223,43 @@ export function withLock<T>(lockDir: string, fn: () => T, opts: LockOpts = {}): 
     if (waited > waitMs) throw lockedError(opts.Error ?? Error, lockDir, opts.what ?? "it");
     sleep(150);
   }
+}
+
+/** Run `fn` under `lockDir` (takeLock, with its OPTS), dropping it after, however `fn` ends. */
+export function withLock<T>(lockDir: string, fn: () => T, opts: LockOpts = {}): T {
+  takeLock(lockDir, opts);
   try {
     return fn();
   } finally {
     rmSync(lockDir, { recursive: true, force: true });
   }
 }
+
+// ---- the command ------------------------------------------------------------
+
+/** Whether this file is what node runs. */
+const isMain = (): boolean => {
+  try {
+    return realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    // fallback: no such script (node -e, a loader): imported, not run
+    return false;
+  }
+};
+
+/** `take <dir> [what]`: 0 once taken, 1 with one line when it stays held. */
+function command([verb, dir, what]: string[]): number {
+  if (dir && verb === "take") {
+    try {
+      takeLock(dir, { what });
+      return 0;
+    } catch (e) {
+      console.error(e instanceof Error ? e.message : String(e));
+      return 1;
+    }
+  }
+  console.error("usage: lock.ts take <dir> [what]");
+  return 2;
+}
+
+if (isMain()) process.exitCode = command(process.argv.slice(2));

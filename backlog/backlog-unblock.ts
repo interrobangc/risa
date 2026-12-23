@@ -3,15 +3,16 @@
 // waits read from the fleet's digests, asks' and messages' from their own folders (RISA-4348).
 // backlog-cli.ts loads this module only for unblock, and unblock loads the pass, the fleet's
 // digest reader, the asks and messages readers and the message sender.
-import * as amend from "./amend.ts";
+import * as amend from "./storage/amend.ts";
 import { join } from "node:path";
 import * as fmt from "./items.ts";
 import { containment } from "./backlog-shared.ts";
-import { read, readArchive } from "./backlog-store-io.ts";
-import { write } from "./backlog-store-commit.ts";
+import { current } from "./storage/homes.ts";
+import type { Copy } from "./storage/homes.ts";
+import { write } from "./storage/write.ts";
 import { by } from "./backlog-filing.ts";
 import type { BacklogRun } from "./backlog-context.ts";
-import type { Opts } from "./backlog-filing.ts";
+import type { Opts } from "./arguments.ts";
 
 type Item = import("./items.ts").Item;
 
@@ -121,9 +122,9 @@ function asksAndMessages(
   return { asks, messages, warning };
 }
 
-/** The items, archive included, with their derived statuses, for waitState's `own`. */
-function ownWithStatuses(run: BacklogRun, items: Item[]): { id: string; status: string }[] {
-  const all = [...items, ...(readArchive(run, { lenient: true })?.items ?? [])];
+/** ITEMS and COPY's archived ones, with their derived statuses, for waitState's `own`. */
+function ownWithStatuses(run: BacklogRun, items: Item[], copy: Copy): { id: string; status: string }[] {
+  const all = [...items, ...(copy.archived()?.items ?? [])];
   const status = containment(run, false);
   status.prime(all);
   return all.map((i) => ({ id: i.id, status: status(i) }));
@@ -147,21 +148,22 @@ export async function unblock(run: BacklogRun, opts: Opts): Promise<void> {
     backlogMailbox: mailboxes.backlogMailbox,
     ownMailbox: (main: string) => mailboxes.ownMailbox(main),
   };
-  const before = read(run).items;
+  const now = current(run);
+  const before = now.backlog().items;
   const { digests, warning: fleetWarning } = fleetDigests(run, u, before);
   if (fleetWarning) console.error(`backlog: unblock: ${fleetWarning}`);
   const { asks, messages, warning: localWarning } = asksAndMessages(run, u, before);
   if (localWarning) console.error(`backlog: unblock: ${localWarning}`);
   const warning = [fleetWarning, localWarning].filter(Boolean).join("; ") || null;
-  const planOf = (items: Item[]) =>
+  const planOf = (items: Item[], copy: Copy) =>
     u.unblockPlan(items, {
-      own: ownWithStatuses(run, items),
+      own: ownWithStatuses(run, items, copy),
       digests,
       prefix: run.form.ids.prefix,
       asks,
       messages,
     });
-  let plan = planOf(before);
+  let plan = planOf(before, now);
   if (plan.flips.length && !opts["dry-run"]) {
     plan = write(
       run,
@@ -170,9 +172,9 @@ export async function unblock(run: BacklogRun, opts: Opts): Promise<void> {
         ids: p.flips.map((f) => f.id),
         text: `unblock ${amend.idList(p.flips.map((f) => f.id))}`,
       }),
-      (b) => {
+      (b, c) => {
         // Again under the lock: what changed since the first read counts.
-        const p = planOf(b.items);
+        const p = planOf(b.items, c.copy);
         const { by: who, date } = by(run);
         for (const f of p.flips) {
           const it = fmt.find(run.form, b, f.id);

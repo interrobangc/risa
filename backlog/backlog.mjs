@@ -29,7 +29,7 @@
 // commit, and is still the HEAD read at the start of the write. Otherwise it
 // makes a new commit. The amended commit's parent is HEAD's parent, its
 // subject lists every id, its body keeps each write's lines, and the ref
-// update still compares against the HEAD it read (backlog/amend.ts).
+// update still compares against the HEAD it read (backlog/storage/amend.ts).
 //
 //   backlog ingest                      file new inbox bullets (status inbox), tag them (B-n);
 //                                            runs the pickup (`dev-sync`) first, outside the lock
@@ -68,7 +68,7 @@
 //
 // With `inbox.planning` too (config.ts's planningStore), the backlog and archive live in
 // the inbox store, `<store>/backlog.md` and `<store>/backlog-archive.md`, not on the
-// trunk: reads go through the backlog's home (backlog/backlog-home.ts), and a write is
+// trunk: reads go through the backlog's home (backlog/storage/homes.ts), and a write is
 // one store commit (its writeBacklog), CHANGE run on the store tip's copies, again on a
 // new tip when another machine pushed first; it prints once, after the push. The
 // message is a trunk commit's (subject, `By:`, `Statuses from git:`, the trailers). No
@@ -84,7 +84,7 @@
 // the store inbox. `path` names the hub, `commit` has nothing to commit. A hub down, too
 // old, or not configured here ends the command in one line, exit 69, nothing read or written.
 // The six queueing commands (add, note, set, done, claim, release) there always go through
-// the filing queue (backlog/backlog-queue.ts, `<main>/.loops/.backlog-queue`): the entry
+// the filing queue (backlog/storage/queue.ts, `<main>/.loops/.backlog-queue`): the entry
 // is written first, then the queue filed in number order, this entry last (drainQueue).
 // Filed: the usual output. Not filed: `queued f<n>: <the command> (…)`, exit 0. Every other
 // command there files the queue first when it holds an entry, waiting for no one.

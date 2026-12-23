@@ -1,9 +1,6 @@
 {
   "backlog/backlog-context.ts": 2,
-  "backlog/backlog-home.ts": 1,
-  "backlog/backlog-queue.ts": 3,
   "backlog/backlog-shared.ts": 2,
-  "backlog/backlog-store-io.ts": 2,
   "backlog/inbox/backlog-inbox.ts": 1,
   "backlog/inbox/origin.ts": 4,
   "backlog/moves/backlog-move.ts": 3,

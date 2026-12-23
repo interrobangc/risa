@@ -1,5 +1,5 @@
 // The frozen files' check (fleet-backlog slice 6). After the move a project's backlog and
-// archive files stay in the inbox store, frozen: the switch file (backlog-home.ts ON_HUB)
+// archive files stay in the inbox store, frozen: the switch file (store-home.ts ON_HUB)
 // holds a sha256 of each as copied. An older release left on some machine may still write
 // them; a command that has just fetched the store for a reason of its own compares the
 // clone's two files with those hashes (frozenDrift), and the main checkout's
@@ -9,10 +9,10 @@ import { createHash } from "node:crypto";
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
-import { planningStore } from "../loops/config/config.ts";
-import { onHub, switchPath } from "./backlog-home.ts";
-import { TRACKING } from "../loops/store/private-store-read.ts";
-import { storeFor } from "../loops/store/private-store-write.ts";
+import { planningStore } from "../../loops/config/config.ts";
+import { onHub, switchPath } from "./store-home.ts";
+import { TRACKING } from "../../loops/store/private-store-read.ts";
+import { storeFor } from "../../loops/store/private-store-write.ts";
 
 /** The sha256 of TEXT (hex), null for no file. */
 export const hashOf = (text: string | null) =>

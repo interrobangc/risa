@@ -1,9 +1,10 @@
 // The backlog read for other areas (door.ts): parsed items and topics, never the text, on the
-// config the caller hands in, from whichever home the project is on (backlog-home.ts).
+// config the caller hands in, from whichever home the project is on (storage/homes.ts).
 import { join } from "node:path";
 import { inboxStore } from "../loops/config/config.ts";
-import * as home from "./backlog-home.ts";
-import { hasEntries, queueDir, refused, unfiled } from "./backlog-queue.ts";
+import * as home from "./storage/homes.ts";
+import { hasEntries, queueDir, refused, unfiled } from "./storage/queue.ts";
+import { onHub as isOnHub } from "./storage/store-home.ts";
 import { storeFor } from "../loops/store/private-store-write.ts";
 import { formOf } from "./form.ts";
 import { inboxKeys, lineKey, newInboxEntries } from "./inbox/inbox-format.ts";
@@ -103,7 +104,7 @@ export const subjectIds = (config: Config, subject: string): string[] => idsIn(f
 
 /** Whether MAIN's project keeps its backlog on the hub, by the store's clone (`fetch: false`: as last fetched). */
 export const onHub = (config: Config, opts: { fetch?: boolean; env?: Env } = {}): boolean =>
-  Boolean(home.onHub(config, opts));
+  Boolean(isOnHub(config, opts));
 
 /** How many lines of the project's store inbox no item was filed from; 0 with no store. */
 export function newInboxLines(

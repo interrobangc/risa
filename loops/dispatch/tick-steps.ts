@@ -70,7 +70,7 @@ export const backlogOutageLine = (said: string) =>
     : `backlog: ${said.replace(/^backlog: /, "")}; running work is tended, nothing starts, plans or reopens`;
 
 /**
- * Whether the project ENV's config names has its backlog on the hub (backlog-home.ts
+ * Whether the project ENV's config names has its backlog on the hub (storage/homes.ts
  * onHub, the switch in the store's clone, no fetch); an unreadable config or store: not.
  */
 export function backlogOnHubOf(env: NodeJS.ProcessEnv) {

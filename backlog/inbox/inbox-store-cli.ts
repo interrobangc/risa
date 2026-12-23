@@ -12,7 +12,7 @@
 // The inbox commands (inbox-commands.ts) on the store file `<name>.md`, from
 // any folder, inside a repo or not: it needs no project config. The store is
 // findStoreRepo's. When a machine config repo's inbox file is that one, its config is
-// the one read (the ids' form) and its backlog (backlog-home.ts: the store's copy
+// the one read (the ids' form) and its backlog (storage/homes.ts: the store's copy
 // with inbox.planning, else its main checkout's) joins the look-alikes;
 // else the tool's own config is read and only the store's lines are compared.
 // Arguments after the verb are `backlog inbox`'s; exit 3 on a look-alike, 1 on a refusal.
@@ -27,7 +27,7 @@ import {
   storeProjectList,
   storeProjects,
 } from "../../loops/store/private-store-write.ts";
-import { archiveText, backlogText } from "../backlog-home.ts";
+import { archiveText, backlogText } from "../storage/homes.ts";
 import { formOf } from "../form.ts";
 import { BacklogError, parse } from "../items.ts";
 import { storeInbox } from "./inbox-commands.ts";
@@ -69,7 +69,7 @@ async function cli(argv: string[]): Promise<void> {
   const project = storeProjects().find((p) => p.repo === repo && p.file === file) ?? null;
   // The ids' form: the project's own when it is here, else the tool's.
   const form = formOf(project?.config ?? loadConfigOrExit(commandName("backlog")).config);
-  /** The project's backlog and archive items, from where its backlog lives (backlog-home.ts). */
+  /** The project's backlog and archive items, from where its backlog lives (storage/homes.ts). */
   const pool = () => {
     if (!project) return [];
     const items = (text: string | null) => (text === null ? [] : parse(form, text, { lenient: true }).items);

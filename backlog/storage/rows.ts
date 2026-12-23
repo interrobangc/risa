@@ -7,10 +7,10 @@
 // An item row: ITEM_COLUMNS (an optional field unset is ""), with `n` (its id's number) and
 // `archived`. A topic row: TOPIC_COLUMNS (`held` and `review` null when unset), with `pos`
 // (its place in its table) and `archived` (in the archive's PRD table).
-import type { Form } from "./form.ts";
-import * as fmt from "./items.ts";
-import * as reg from "./topics.ts";
-import * as checks from "./topic-checks.ts";
+import type { Form } from "../form.ts";
+import * as fmt from "../items.ts";
+import * as reg from "../topics.ts";
+import * as checks from "../topic-checks.ts";
 
 /** The item fields the rows carry, in a hub row's order; the test pins it to items.ts's fields. */
 export const ITEM_COLUMNS = [

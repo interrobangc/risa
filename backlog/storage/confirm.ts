@@ -1,18 +1,12 @@
-// The move's confirm (fleet-backlog slice 7): what backlog-to-hub.ts's move and
-// backlog-home.ts's first write after an interrupted move share. A confirm names the
+// The move's confirm (fleet-backlog slice 7): what moves/backlog-to-hub.ts's move and
+// hub-home.ts's first write after an interrupted move share. A confirm names the
 // switch's snapshot (its two files' hashes); the hub answers stale while its rows are
 // another import's, and the confirm imports the tip's frozen files again (checked against
 // the switch's hashes, then byte for byte) and confirms again.
-//
-// Loaded by backlog-home.ts as it loads, so it imports no module with a top-level await
-// (private-store-write.ts, config.ts) and loads backlog-rows.ts only on first use.
 import { createHash } from "node:crypto";
-import { createRequire } from "node:module";
-import type { Form } from "./form.ts";
-import type { Rows, Texts } from "./backlog-rows.ts";
-
-const require = createRequire(import.meta.url);
-const rowsModule = (): typeof import("./backlog-rows.ts") => require("./backlog-rows.ts");
+import type { Form } from "../form.ts";
+import { ITEM_COLUMNS, changes, toRows, toTexts } from "./rows.ts";
+import type { Rows, Texts } from "./rows.ts";
 
 export type Hub = (op: string, args?: any) => any;
 
@@ -22,7 +16,7 @@ export class MoveRefused extends Error {}
 /** How many times a confirm the hub answers stale imports again before it gives up. */
 const CONFIRM_TRIES = 3;
 
-/** A text's sha256 (backlog-frozen.ts hashOf), null for none. */
+/** A text's sha256 (frozen.ts hashOf), null for none. */
 const sha = (text: string | null) => (text === null ? null : createHash("sha256").update(text).digest("hex"));
 
 /**
@@ -33,11 +27,11 @@ export const snapshotOf = (sw: { backlog?: unknown; archive?: unknown } | null |
   typeof sw?.backlog === "string" ? JSON.stringify([sw.backlog, sw.archive ?? null]) : undefined;
 
 /**
- * backlog.read's answer as backlog-rows.ts's rows (an unset field "", a list []).
+ * backlog.read's answer as rows.ts's rows (an unset field "", a list []).
  */
 export const rowsOf = (r: any): Rows => ({
   items: r.items.map((x: any) => ({
-    ...(Object.fromEntries(rowsModule().ITEM_COLUMNS.map((c) => [c, x[c] ?? ""])) as any),
+    ...(Object.fromEntries(ITEM_COLUMNS.map((c) => [c, x[c] ?? ""])) as any),
     n: x.n,
     archived: Boolean(x.archived),
   })),
@@ -60,7 +54,7 @@ export const rowsOf = (r: any): Rows => ({
  * The first item or topic where the hub's read-back rows differ from the copied ones.
  */
 function firstDiffering(copied: Rows, back: Rows) {
-  const d = rowsModule().changes(copied, back);
+  const d = changes(copied, back);
   if (d.put.length) return d.put[0].id;
   if (d.drop.length) return copied.items.find((r) => r.n === d.drop[0])?.id ?? `item ${d.drop[0]}`;
   if (d.topics) {
@@ -89,7 +83,6 @@ export function importChecked(
   snapshot: string | undefined,
   liveOk = false,
 ): { items: number; archived: number; topics: number } | null {
-  const { toRows, toTexts } = rowsModule();
   const copied = toRows(form, texts);
   const r = call("backlog.import", { project, ...copied, ...(snapshot ? { snapshot } : {}) });
   if (r?.live) {

@@ -3,9 +3,10 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { scaledWait } from "../../loops/test-support/test-limits.mjs";
-import { hashOf } from "../backlog-frozen.ts";
-import { snapshotOf, writeBacklog } from "../backlog-home.ts";
-import { toRows } from "../backlog-rows.ts";
+import { snapshotOf } from "../storage/confirm.ts";
+import { hashOf } from "../storage/frozen.ts";
+import { writeBacklog } from "../storage/homes.ts";
+import { toRows } from "../storage/rows.ts";
 import * as fmt from "../items.ts";
 import {
   BACKLOG_FILE,

@@ -24,7 +24,7 @@ describe("backlogFiles", () => {
       expect.arrayContaining([
         "backlog.mjs",
         "tick-read.ts",
-        "backlog-home.ts",
+        "storage/homes.ts",
         "inbox/inbox-commands.ts",
         "items.ts",
       ]),

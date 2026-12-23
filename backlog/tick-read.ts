@@ -5,23 +5,15 @@
 // items. Their git calls (the store's one fetch among them) stay children, each with its own
 // limit. Their hub calls run on this process's hub thread (hub-worker.ts, RISA-4562), each with
 // the hub's limit, on one connection closed as the read ends.
-import * as home from "./backlog-home.ts";
-import * as frozen from "./backlog-frozen.ts";
-import * as inboxCommands from "./inbox/inbox-commands.ts";
-import * as storeRead from "../loops/store/private-store-read.ts";
-import * as storeWrite from "../loops/store/private-store-write.ts";
-import * as queueing from "./backlog-queue.ts";
-import { configPath, inboxStore, loadConfig, planningStore } from "../loops/config/config.ts";
+import { configPath, loadConfig, planningStore } from "../loops/config/config.ts";
 import { newRun } from "./backlog-context.ts";
-import { fileWaiting } from "./backlog-filing-queue.ts";
+import { fileWaiting } from "./storage/drain.ts";
 import { listedItems } from "./backlog-read.ts";
-import { hubErrorLine } from "./backlog-store-io.ts";
+import { current } from "./storage/homes.ts";
+import { hubErrorLine, hubOf } from "./storage/hub-home.ts";
 import { heldHub } from "../loops/store/hub-worker.ts";
 import { listItems, listRows } from "./backlog-topics.ts";
-import type { BacklogRun, Handed as Facts } from "./backlog-context.ts";
-
-/** How the caller sends a line to a role. */
-type Send = (m: { main: string; project: string; text: string; session: string }) => string;
+import type { BacklogRun, Handed as Facts, Send } from "./backlog-context.ts";
 
 /**
  * What each read is handed: SEND carries the word of a refused entry or a drifted frozen file,
@@ -49,17 +41,12 @@ function reading<T>(
       warn: () => {},
       planned,
       areas,
-      loaded: {
-        store: inboxStore(config) ? { ...inboxCommands, ...storeRead, ...storeWrite } : null,
-        home: planning ? home : null,
-        queueing: planning ? queueing : null,
-        frozen: planning && drift ? { ...frozen, send } : null,
-      },
+      tellDrift: planning && drift ? send : null,
     });
     if (planning) {
       // The URL is looked up at the first call: a project not on the hub needs none.
       let call: typeof run.hub;
-      run.hub = (op, args) => (call ??= home.hubOf(config, env, undefined, held.call))(op, args);
+      run.hub = (op, args) => (call ??= hubOf(config, env, undefined, held.call))(op, args);
     }
     return fn(run);
   } catch (e) {
@@ -82,8 +69,8 @@ export function tickRead(
 ) {
   return reading(main, { ...handed, drift: true }, (run) => {
     fileWaiting(run, { send: handed.send, landed: null });
-    const { b, rows } = listRows(run, { fetch });
-    return { rows, ...listItems(run, b, { digest }) };
+    const { b, copy, rows } = listRows(run, { fetch });
+    return { rows, ...listItems(run, b, copy, { digest }) };
   });
 }
 
@@ -103,11 +90,12 @@ function orNull<T>(fn: () => T): T | null {
  */
 export function sliceRead(main: string, topic: string, handed: Handed) {
   return reading(main, handed, (run) => {
-    if (run.PLANNING) run.storeFetched = true;
     orNull(() => fileWaiting(run, { send: handed.send, landed: null }));
+    const copy = orNull(() => current(run, { fetch: false }));
+    if (!copy) return { rows: null, items: null };
     return {
-      rows: orNull(() => listRows(run).rows),
-      items: orNull(() => listedItems(run, { prd: topic })),
+      rows: orNull(() => listRows(run, { copy, fetchPlans: false }).rows),
+      items: orNull(() => listedItems(run, { prd: topic }, copy)),
     };
   });
 }

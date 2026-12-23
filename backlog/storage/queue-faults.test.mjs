@@ -4,9 +4,9 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { listMessages } from "../loops/asks/messages.ts";
-import { scaledWait } from "../loops/test-support/test-limits.mjs";
-import { put, refused, unfiled } from "./backlog-queue.ts";
+import { listMessages } from "../../loops/asks/messages.ts";
+import { scaledWait } from "../../loops/test-support/test-limits.mjs";
+import { put, refused, unfiled } from "./queue.ts";
 import {
   DEAD_HUB,
   T0,
@@ -23,7 +23,7 @@ import {
   side,
   together,
   useQueueFixture,
-} from "./test-backlog-queue-fixture.mjs";
+} from "../test-backlog-queue-fixture.mjs";
 
 useQueueFixture("backlog-queue-faults-");
 
@@ -69,6 +69,25 @@ describe("the six on a moved project", () => {
       expect(entryFiles()).toEqual([]);
       expect(listMessages(side.box)).toEqual([]);
       expect(hubItems().find((/** @type {any} */ x) => x.id === "B-2").owner).toBe("prd/orchard");
+    },
+    scaledWait(120_000),
+  );
+});
+
+describe("a command killed between its entry's write and its removal", () => {
+  it.each([
+    ["before the hub is asked", "backlog.read", "f1"],
+    ["before the hub's write", "backlog.write", "f1"],
+    ["after the hub's write, its answer unread", "backlog.write:done", "f1 earlier"],
+  ])(
+    "%s: the next command files it, written once",
+    async (_when, at, filed) => {
+      const killed = await backlog(["note", "B-1", "moss on the gate"], { env: { T_HUB_KILL: at } });
+      expect(killed).toMatchObject({ signal: "SIGKILL", out: "" });
+      expect(entryFiles()).toEqual(["f1.json"]);
+      expect((await backlog(["list"])).err).toBe(`backlog: filed 1 queued (${filed})`);
+      expect(entryFiles()).toEqual([]);
+      expect(notesOf("B-1").split("moss on the gate")).toHaveLength(2);
     },
     scaledWait(120_000),
   );

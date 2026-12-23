@@ -3,7 +3,7 @@
 // module only for ci-file, and ci-file loads ci/filing.mjs: every other command works
 // without ci/.
 import { readFileSync } from "node:fs";
-import * as amend from "./amend.ts";
+import * as amend from "./storage/amend.ts";
 import * as fmt from "./items.ts";
 import * as reg from "./topics.ts";
 import { branchKinds, liveHot } from "../loops/config/config.ts";
@@ -11,11 +11,12 @@ import { quarantineCheckHook } from "../loops/config/hooks.ts";
 import { claimsArea } from "../loops/shared/area-claim.ts";
 import { followRedirect, hotPaths } from "./topic-rows.ts";
 import { refreshStatuses } from "./backlog-shared.ts";
-import { write } from "./backlog-store-commit.ts";
+import { write } from "./storage/write.ts";
 import { areasOf, registryFacts, topicRefusal } from "./backlog-topics.ts";
 import { by } from "./backlog-filing.ts";
 import type { BacklogRun } from "./backlog-context.ts";
-import type { Opts } from "./backlog-filing.ts";
+import type { Opts } from "./arguments.ts";
+import type { Copy } from "./storage/homes.ts";
 
 type Item = import("./items.ts").Item;
 type Backlog = import("./items.ts").Backlog;
@@ -50,7 +51,7 @@ export async function ciFile(run: BacklogRun, opts: Opts): Promise<void> {
   const holder = (b: Backlog) => {
     // A backlog with no PRD table has no running topic.
     const registry = reg.parseRegistry(run.form, b.preamble);
-    const facts = registryFacts(run, b.items);
+    const facts = registryFacts(run, b.items, false);
     // Only a running topic holds (RISA-3735): an idle row's leftover hot files hold nothing.
     const rows = (registry.format === "new" ? registry.rows : []).map((r) => ({
       topic: r.topic,
@@ -61,8 +62,8 @@ export async function ciFile(run: BacklogRun, opts: Opts): Promise<void> {
     return (it: Parameters<typeof filing.heldBy>[0]) =>
       filing.heldBy(it, rows, QUARANTINE_REL, kinds.topicOf);
   };
-  /** The findings applied to B and the trunk HEAD's quarantine list. */
-  const applyCi = (b: Backlog) =>
+  /** The findings applied to B (parsed from COPY) and the trunk HEAD's quarantine list. */
+  const applyCi = (b: Backlog, copy: Copy) =>
     filing.applyFindings(b, headText(QUARANTINE_REL), findings, {
       add: (f) => {
         const item = fmt.add(run.form, b, {
@@ -76,7 +77,7 @@ export async function ciFile(run: BacklogRun, opts: Opts): Promise<void> {
         // A flake or failure into a topic the project redirects lands in its target (RISA-4346).
         const to = followRedirect(run.config, item);
         // A target that takes no work (finished, or no row): the find is kept in the inbox (RISA-4535).
-        const why = to && topicRefusal(run, b.preamble, to);
+        const why = to && topicRefusal(run, b.preamble, to, copy);
         if (why) {
           item.prd = "";
           item.status = "inbox";
@@ -109,14 +110,14 @@ export async function ciFile(run: BacklogRun, opts: Opts): Promise<void> {
       refreshStatuses(run, b);
       if (!run.QUARANTINE_REL)
         throw new fmt.BacklogError("ci-file: the project config names no quarantine list");
-      const r = applyCi(b);
+      const r = applyCi(b, c.copy);
       c.quarantine = r.quarantine;
       return r;
     },
     {
       // On the hub: the list again inside the trunk lock, on its HEAD's copy, from the
       // stored backlog (a copy: the items the first pass filed are found, not added).
-      requarantine: (b) => applyCi(structuredClone(b)).quarantine,
+      requarantine: (b, copy) => applyCi(structuredClone(b), copy).quarantine,
       // Under the lock: never forced, so a diverged origin only leaves it for the next landing.
       trunk: true,
       afterCommit: (committed) => {
