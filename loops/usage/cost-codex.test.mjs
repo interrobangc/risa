@@ -1,12 +1,13 @@
 // The cost report counts Codex runs (codex-adapter-later slice 4): a fixture Codex home
 // (RISA_CODEX_HOME) beside an empty Claude projects folder (RISA_CLAUDE_PROJECTS), read in
-// process through collect with no hub rows. Every log, id and model here is made up but
+// process through projectRows with no hub rows. Every log, id and model here is made up but
 // gpt-5.3-codex, which the price table prices.
 import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { collect, summarise } from "./cost.ts";
-import { BASE_MODEL, PRICES, unpricedModels, weightedTokens } from "../usage/door.ts";
+import { projectRows } from "./ledger.ts";
+import { FACTS } from "./transcript-fixture.ts";
+import { BASE_MODEL, PRICES, unpricedModels, weightedTokens } from "./token-price.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
 const root = tempDir("cost-codex-");
@@ -114,7 +115,7 @@ afterAll(() => removeTemp(root));
 
 describe("the cost report on Codex logs", () => {
   it("ties each turn to planning, its slice or orchestration, with the token split", () => {
-    const { rows } = collect(main, "p", { topic: "t", env, hub });
+    const { rows } = projectRows(main, "p", { ...FACTS, topic: "t", env, hub });
     const slice = rows.filter((r) => r.line === "slice 2");
     expect(slice.map((r) => r.id)).toEqual([`${slicePath}#0`, `${slicePath}#1`]);
     expect(slice[0]).toMatchObject({
@@ -125,15 +126,11 @@ describe("the cost report on Codex logs", () => {
       cacheWrite: 0,
       at: "2026-12-01T10:01:00.000Z",
     });
-    expect(Object.fromEntries(summarise(rows).lines.map((l) => [l.line, l.messages]))).toEqual({
-      planning: 1,
-      orchestration: 1,
-      "slice 2": 2,
-    });
+    expect(rows.map((r) => r.line).sort()).toEqual(["orchestration", "planning", "slice 2", "slice 2"]);
   });
 
   it("prices a priced Codex model's rows and names an unpriced one", () => {
-    const { rows } = collect(main, "p", { topic: "t", env, hub });
+    const { rows } = projectRows(main, "p", { ...FACTS, topic: "t", env, hub });
     const slice = rows.find((r) => r.line === "slice 2");
     const p = PRICES["gpt-5.3-codex"];
     expect(weightedTokens(slice)).toBeCloseTo(
@@ -143,9 +140,9 @@ describe("the cost report on Codex logs", () => {
   });
 
   it("tells topic t's slice 2 from topic t-2 by the log's branch", () => {
-    const t = collect(main, "p", { topic: "t", env, hub }).rows;
+    const t = projectRows(main, "p", { ...FACTS, topic: "t", env, hub }).rows;
     expect(t.some((r) => r.id.startsWith(ownPath))).toBe(false);
-    const own = collect(main, "p", { topic: "t-2", env, hub }).rows;
+    const own = projectRows(main, "p", { ...FACTS, topic: "t-2", env, hub }).rows;
     expect(own.map((r) => [r.id, r.line])).toEqual([[`${ownPath}#0`, "orchestration"]]);
     expect(unpricedModels(own)).toEqual(["gpt-5.3-codex-spark"]);
   });
@@ -162,7 +159,7 @@ describe("the cost report on Codex logs", () => {
         'You are the builder for "lamp": go.',
       ),
     );
-    const { rows } = collect(main, "p", { topic: "lamp", env, hub });
+    const { rows } = projectRows(main, "p", { ...FACTS, topic: "lamp", env, hub });
     expect(rows.map((r) => [r.line, r.input])).toEqual([["builder", 70]]);
   });
 
@@ -173,7 +170,7 @@ describe("the cost report on Codex logs", () => {
         `rollout-2026-12-01T10-00-00-${id}.jsonl`,
         log(id, at, "gpt-5.3-codex", [[input, 0, 1, 0]], "prd/wick", prompt),
       );
-    // As long as a real log's opening: the prompt is past the head cost.ts reads first.
+    // As long as a real log's opening: the prompt is past the head read first.
     const old = own(
       "w1",
       500,
@@ -181,12 +178,12 @@ describe("the cost report on Codex logs", () => {
     );
     utimesSync(old, new Date("2026-11-30T12:00:00Z"), new Date("2026-11-30T12:00:00Z"));
     own("w2", 60, "You are a skeptic.");
-    const { rows } = collect(main, "p", { topic: "wick", since: "2026-12-01", env, hub });
+    const { rows } = projectRows(main, "p", { ...FACTS, topic: "wick", since: "2026-12-01", env, hub });
     expect(rows.map((r) => [r.line, r.input])).toEqual([["builder", 60]]);
   });
 
   it("with no Codex home, reads only the Claude transcripts, as before", () => {
     const none = { ...env, RISA_CODEX_HOME: join(root, "no-such-home") };
-    expect(collect(main, "p", { topic: "t", env: none, hub }).rows).toEqual([]);
+    expect(projectRows(main, "p", { ...FACTS, topic: "t", env: none, hub }).rows).toEqual([]);
   });
 });

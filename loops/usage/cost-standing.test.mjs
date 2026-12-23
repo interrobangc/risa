@@ -27,10 +27,12 @@ import {
   sweepPaths,
   sweepStanding,
 } from "./cost-standing.ts";
-import { writeLedger } from "./cost.ts";
+import { writeLedger } from "./ledger.ts";
+import { FACTS } from "./transcript-fixture.ts";
+import { appendEvent, runLogPath } from "../landing/run-log.ts";
 import { claudeTag } from "../sessions/heartbeat.ts";
 import { projectFolder } from "../test-support/transcripts.ts";
-import { costKindsSchema, costRows } from "../usage/hub-cost.ts";
+import { costKindsSchema, costRows } from "./hub-cost.ts";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";
 import { ROOT, copyBacklog } from "../test-support/test-backlog-files.mjs";
@@ -41,7 +43,7 @@ import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test
 
 vi.setConfig({ testTimeout: scaledWait(60_000), hookTimeout: scaledWait(BASE.hookTimeout) });
 
-const HERE = new URL(".", import.meta.url).pathname;
+const COST = join(import.meta.dirname, "../cost/cost.ts");
 const OPUS = "claude-opus-5-5";
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
@@ -55,6 +57,14 @@ beforeAll(async () => {
 });
 afterAll(() => dropHub());
 afterAll(() => removeTemp(hubRoot));
+
+/** The sweep and the backfill on the run log ENV names, as the command calls them. */
+const sweep = (/** @type {any} */ opts) => sweepStanding({ log: opts.env.RISA_RUN_LOG, ...opts });
+const backfill = (/** @type {string} */ main, /** @type {any} */ opts) => {
+  const log = opts.env.RISA_RUN_LOG;
+  const tag = (/** @type {object} */ fields) => appendEvent(log, "session-claude", fields, { once: ["id"] });
+  return backfillNamed(main, { log, tag, ...opts });
+};
 
 /** An assistant line of message ID. */
 const reply = (/** @type {string} */ id, input = 1) =>
@@ -177,8 +187,8 @@ function fixture(hub = HUB) {
     files,
     log,
     env,
-    stamp: sweepPaths(main, env).stamp,
-    lock: sweepPaths(main, env).lock,
+    stamp: sweepPaths(main, env.RISA_RUN_LOG).stamp,
+    lock: sweepPaths(main, env.RISA_RUN_LOG).lock,
   };
 }
 
@@ -191,7 +201,7 @@ describe("sweepStanding", () => {
   it("puts the tagged rows with kinds; a second run puts nothing new and the totals match", () => {
     const fx = fixture();
     const p = project();
-    expect(sweepStanding({ main: fx.main, project: p, env: fx.env })).toEqual({
+    expect(sweep({ main: fx.main, project: p, env: fx.env })).toEqual({
       status: "put",
       rows: 4,
       files: 3,
@@ -212,7 +222,7 @@ describe("sweepStanding", () => {
       calls.push(op),
       hubCall(op, a, { env: fx.env })
     );
-    expect(sweepStanding({ main: fx.main, project: p, env: fx.env, hub })).toEqual({ status: "nothing" });
+    expect(sweep({ main: fx.main, project: p, env: fx.env, hub })).toEqual({ status: "nothing" });
     expect(calls).toEqual([]);
     expect(costRows(p, {}, { env: fx.env })).toEqual(rows);
     expect(JSON.parse(readFileSync(fx.stamp, "utf8")).since).toBe(stamped);
@@ -223,17 +233,17 @@ describe("sweepStanding", () => {
     const calls = [];
     const hub = (/** @type {string} */ op) => (calls.push(op), { put: 0 });
     writeFileSync(fx.log, "");
-    expect(sweepStanding({ main: fx.main, project: project(), env: fx.env, hub })).toEqual({
+    expect(sweep({ main: fx.main, project: project(), env: fx.env, hub })).toEqual({
       status: "nothing",
     });
     const none = fixture("");
-    expect(sweepStanding({ main: none.main, project: project(), env: none.env, hub })).toEqual({
+    expect(sweep({ main: none.main, project: project(), env: none.env, hub })).toEqual({
       status: "no-hub",
     });
     expect(calls).toEqual([]);
     expect(existsSync(fx.stamp) || existsSync(none.stamp)).toBe(false);
     for (const env of [fx.env, none.env]) {
-      const r = runGroup(process.execPath, [join(HERE, "cost.ts"), "ledger", "--standing"], {
+      const r = runGroup(process.execPath, [COST, "ledger", "--standing"], {
         encoding: "utf8",
         env,
       });
@@ -254,12 +264,12 @@ describe("sweepStanding", () => {
       wrote = true;
       return hubCall(op, a, { env: fx.env });
     };
-    expect(sweepStanding({ main: fx.main, project: p, env: fx.env, hub, now })).toMatchObject({
+    expect(sweep({ main: fx.main, project: p, env: fx.env, hub, now })).toMatchObject({
       status: "put",
       rows: 4,
     });
     expect(costRows(p, { topic: "backlog" }, { env: fx.env }).map((r) => r.id)).toEqual(["sb-b1", "sb-b2"]);
-    expect(sweepStanding({ main: fx.main, project: p, env: fx.env, now })).toEqual({
+    expect(sweep({ main: fx.main, project: p, env: fx.env, now })).toEqual({
       status: "put",
       rows: 3,
       files: 1,
@@ -275,10 +285,10 @@ describe("sweepStanding", () => {
     const fx = fixture(DEAD);
     put(fx.stamp, `${JSON.stringify({ since: "2026-01-01T00:00:00.000Z" })}\n`);
     const before = readFileSync(fx.stamp, "utf8");
-    expect(() => sweepStanding({ main: fx.main, project: project(), env: fx.env })).toThrow(
+    expect(() => sweep({ main: fx.main, project: project(), env: fx.env })).toThrow(
       expect.objectContaining({ name: "HubDown" }),
     );
-    const r = runGroup(process.execPath, [join(HERE, "cost.ts"), "ledger", "--standing"], {
+    const r = runGroup(process.execPath, [COST, "ledger", "--standing"], {
       encoding: "utf8",
       env: fx.env,
     });
@@ -303,7 +313,7 @@ describe("sweepStanding", () => {
       await db.end();
     }
     const fx = fixture(hub.url);
-    expect(() => sweepStanding({ main: fx.main, project: project(), env: fx.env })).toThrow(
+    expect(() => sweep({ main: fx.main, project: project(), env: fx.env })).toThrow(
       expect.objectContaining({ name: "HubOld" }),
     );
     expect(existsSync(fx.stamp)).toBe(false);
@@ -318,8 +328,8 @@ describe("sweepStanding", () => {
     );
     mkdirSync(fx.lock, { recursive: true });
     const p = project();
-    expect(sweepStanding({ main: fx.main, project: p, env: fx.env, hub })).toEqual({ status: "running" });
-    const r = runGroup(process.execPath, [join(HERE, "cost.ts"), "ledger", "--standing"], {
+    expect(sweep({ main: fx.main, project: p, env: fx.env, hub })).toEqual({ status: "running" });
+    const r = runGroup(process.execPath, [COST, "ledger", "--standing"], {
       encoding: "utf8",
       env: fx.env,
     });
@@ -329,7 +339,7 @@ describe("sweepStanding", () => {
     expect(existsSync(fx.lock)).toBe(true);
     const old = new Date(Date.now() - STALE_LOCK_MS - 60_000);
     utimesSync(fx.lock, old, old);
-    expect(sweepStanding({ main: fx.main, project: p, env: fx.env, hub })).toMatchObject({
+    expect(sweep({ main: fx.main, project: p, env: fx.env, hub })).toMatchObject({
       status: "put",
       rows: 4,
     });
@@ -346,8 +356,8 @@ describe("sweepStanding", () => {
     writeFileSync(fx.log, "");
     const env = { ...fx.env, RISA_SESSIONS_DIR: sessions };
     delete env.RISA_RUN_LOG;
-    expect(sweepPaths(fx.main, env)).toEqual({
-      log,
+    expect(runLogPath(env, fx.main)).toBe(log);
+    expect(sweepPaths(fx.main, log)).toEqual({
       stamp: join(fx.main, ".loops", ".cost-sweep.json"),
       lock: join(home, ".cost-sweep.lock"),
     });
@@ -357,7 +367,7 @@ describe("sweepStanding", () => {
       lockHeld ||= existsSync(join(home, ".cost-sweep.lock"));
       return hubCall(op, a, { env });
     };
-    expect(sweepStanding({ main: fx.main, project: p, env, hub })).toEqual({
+    expect(sweep({ main: fx.main, project: p, log, env, hub })).toEqual({
       status: "put",
       rows: 4,
       files: 3,
@@ -369,13 +379,13 @@ describe("sweepStanding", () => {
     // With neither variable, the main checkout's own.
     const bare = { ...env };
     delete bare.RISA_SESSIONS_DIR;
-    expect(sweepPaths(fx.main, bare).log).toBe(join(fx.main, ".loops", ".run-log.jsonl"));
+    expect(runLogPath(bare, fx.main)).toBe(join(fx.main, ".loops", ".run-log.jsonl"));
   });
 
   it("ledger --standing puts the rows under the checkout's project", () => {
     const fx = fixture();
     const name = loadConfig({ env: fx.env }).config.name;
-    const r = runGroup(process.execPath, [join(HERE, "cost.ts"), "ledger", "--standing"], {
+    const r = runGroup(process.execPath, [COST, "ledger", "--standing"], {
       encoding: "utf8",
       env: fx.env,
     });
@@ -455,7 +465,7 @@ describe("hotfix, side and recovery sessions (cost-measure-4)", () => {
   it("puts them under topic and kind = the session kind, line = the session's name, each row once; skips a topic worktree's", () => {
     const fx = named();
     const p = project();
-    expect(sweepStanding({ main: fx.main, project: p, env: fx.env })).toEqual({
+    expect(sweep({ main: fx.main, project: p, env: fx.env })).toEqual({
       status: "put",
       rows: 4,
       files: 4,
@@ -472,12 +482,12 @@ describe("hotfix, side and recovery sessions (cost-measure-4)", () => {
     // The hub keys a row by its message id alone: each order has its own fixture's ids.
     const one = named("pa");
     const after = project();
-    sweepStanding({ main: one.main, project: after, env: one.env });
-    writeLedger(one.main, after, "demo", { env: one.env });
+    sweep({ main: one.main, project: after, env: one.env });
+    writeLedger(one.main, after, "demo", { ...FACTS, env: one.env });
     const two = named("pb");
     const before = project();
-    writeLedger(two.main, before, "demo", { env: two.env });
-    sweepStanding({ main: two.main, project: before, env: two.env });
+    writeLedger(two.main, before, "demo", { ...FACTS, env: two.env });
+    sweep({ main: two.main, project: before, env: two.env });
     expect(
       [after, before].map((p) =>
         costRows(p, {}, { env: one.env })
@@ -501,10 +511,10 @@ describe("backfillNamed (RISA-1813)", () => {
     put(named, jsonl(user("shape"), title("backlog - shape-up (risa)"), reply("bf-n1")));
     put(join(folder, "p1.jsonl"), jsonl(title("backlog"), reply("bf-p1")));
     put(join(folder, "o1.jsonl"), jsonl(title("velocity"), reply("bf-o1")));
-    const { stamp } = sweepPaths(main, env);
+    const { stamp } = sweepPaths(main, env.RISA_RUN_LOG);
     put(stamp, JSON.stringify({ since: "2026-12-01T00:00:00.000Z" }));
 
-    expect(backfillNamed(main, { env })).toEqual({ status: "tagged", tagged: 1, found: 1 });
+    expect(backfill(main, { env })).toEqual({ status: "tagged", tagged: 1, found: 1 });
     const events = () =>
       readFileSync(log, "utf8")
         .trim()
@@ -528,8 +538,8 @@ describe("backfillNamed (RISA-1813)", () => {
       },
     ]);
     expect(existsSync(stamp)).toBe(false);
-    expect(existsSync(sweepPaths(main, env).lock)).toBe(false);
-    expect(backfillNamed(main, { env })).toEqual({ status: "tagged", tagged: 0, found: 1 });
+    expect(existsSync(sweepPaths(main, env.RISA_RUN_LOG).lock)).toBe(false);
+    expect(backfill(main, { env })).toEqual({ status: "tagged", tagged: 0, found: 1 });
     expect(events()).toHaveLength(1);
   });
 
@@ -541,13 +551,13 @@ describe("backfillNamed (RISA-1813)", () => {
     const env = { ...process.env, RISA_CLAUDE_PROJECTS: projects, RISA_RUN_LOG: log };
     const title = JSON.stringify({ type: "custom-title", customTitle: "backlog - shape-up" });
     put(join(projects, projectFolder(main), "n1.jsonl"), jsonl(title, reply("bl-n1")));
-    const { stamp, lock } = sweepPaths(main, env);
+    const { stamp, lock } = sweepPaths(main, env.RISA_RUN_LOG);
     put(stamp, JSON.stringify({ since: "2026-12-01T00:00:00.000Z" }));
     mkdirSync(lock, { recursive: true });
 
     // A fresh run holds it throughout: bounded tries, nothing tagged, the stamp and lock stay.
     const waits = [];
-    const held = backfillNamed(main, { env, pause: (ms) => waits.push(ms) });
+    const held = backfill(main, { env, pause: (ms) => waits.push(ms) });
     expect(held).toEqual({ status: "running" });
     expect(waits.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(STALE_LOCK_MS);
     expect(waits.length).toBeGreaterThan(0);
@@ -556,7 +566,7 @@ describe("backfillNamed (RISA-1813)", () => {
     expect(existsSync(lock)).toBe(true);
 
     // The run ends during the wait (its lock folder goes): the backfill takes the lock and runs.
-    const freed = backfillNamed(main, { env, pause: () => rmSync(lock, { recursive: true }) });
+    const freed = backfill(main, { env, pause: () => rmSync(lock, { recursive: true }) });
     expect(freed).toEqual({ status: "tagged", tagged: 1, found: 1 });
     expect(existsSync(stamp)).toBe(false);
     expect(existsSync(lock)).toBe(false);
@@ -566,7 +576,7 @@ describe("backfillNamed (RISA-1813)", () => {
     mkdirSync(lock);
     const old = new Date(Date.now() - STALE_LOCK_MS - 60_000);
     utimesSync(lock, old, old);
-    const stale = backfillNamed(main, {
+    const stale = backfill(main, {
       env,
       pause: () => {
         throw new Error("waited on a stale lock");
