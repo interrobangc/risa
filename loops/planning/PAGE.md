@@ -8,15 +8,16 @@ The page accepted by rewrite-review on 2026-12-22 under the user's delegation (R
 
 - **Where a plan is:** its home, the private store or the repo (`planHome`), its path in the store (`planPath`) and in the repo (`planFile`; `planFileIn` by a checkout's own config), its text, at a commit too (`planText`), as every machine sees it (`publishedPlan`), its kinds (`PLAN_KINDS`), which topics have one in the store (`storeTopics`), and the write of its files (`writePlans`).
 - **A working copy:** `pullPlan`, `savePlan`, `copyStatus` and `showPlan` (`risa backlog plans pull|save|status|show`, which `loops/commands/backlog-front.ts` runs), with what a status says of the plan's home (`planAnswer`), the copy's path (`localPath`), its text as its project's Prettier has it (`formatted`), a copy formatted again (`reformat`), and the refusal they throw (`PlanError`).
-- **A plan's parts:** which kind it is cut into, slices or parts (`planKind`), each one's section (`sliceSections`), fields (`sliceFields`, printed by `formatFields`) and line-number anchors (`lineAnchors`), a fields line read alone (`isFieldsLine`, `parseFieldsLine`, `opusReason`), the rows of its slice tables, a history's too (`sliceRows`), and which are merged (`mergedSlices`) or landed (`landedParts`). `FILE_EXT` and `NO_CHECK` are patterns, there for the plan check alone until Part 5.
+- **A plan's parts:** which kind it is cut into, slices or parts (`planKind`), each one's section (`sliceSections`), fields (`sliceFields`, printed by `formatFields`) and line-number anchors (`lineAnchors`), a fields line read alone (`isFieldsLine`, `parseFieldsLine`, `opusReason`), the rows of its slice tables, a history's too (`sliceRows`), and which are merged (`mergedSlices`) or landed (`landedParts`).
 - **Its _Status_:** the rows of its slice or part tables, each with its state and wave (`statusRows`), what is left to run (`slicesLeft`), the landing mode (`runsThrough`), the section without its landed rows and with the open ones (`openRows`), the user's lines (`fromUserLines`), and the writes of rows (`writeRows`) and a wave's line (`writeWaveLine`).
 - **The one-time move to the store:** `checkPlans`, `movePlans`, and which topics are too busy to move (`busyTopics`, `busyBranches`).
+- **The check of a plan before it is built:** `planCli`, the whole of `check-plan.mjs --plan`, told which topics run and what they hold (`RunningRead`), and `anchorsRun`, the files and names a plan gives against a base.
 
-Still to come, by the part of RISA-4925 that brings it: the plan check and the anchors (5); sizing (6); the card's text (7).
+Still to come, by the part of RISA-4925 that brings it: sizing (6); the card's text (7).
 
 Other code gets parsed parts and rows, never a path built by hand or a pattern over the plan's text.
 
-**Run by path** (`entries` in `seal.json`): `plan-sync.ts`, `slice-fields.ts` (`--get`, from `loops/check-hook.sh`) and `status-trim.ts`.
+**Run by path** (`entries` in `seal.json`): `plan-sync.ts`, `slice-fields.ts` (`--get`, from `loops/check-hook.sh`), `status-trim.ts` and `anchors.ts` (`risa anchors`).
 
 ## What it must never know
 
@@ -45,6 +46,8 @@ A fact of another area is a value the caller hands in: whether the branch holds 
 - `slice-fields.ts`: the grammar of a plan's slices and parts: their headings, fields and table rows.
 - `status.ts`: the one reader and writer of _Status_: outside fences, with either line ending, columns found by name.
 - `status-trim.ts`: the trim of a plan's _Status_ into its history.
+- `plan-check.ts`: a slice's or part's budget and the rules beside it, and `--plan`'s run over a file; `loops/check-plan.ts` hands it the running topics, hot files spelled out as path prefixes.
+- `anchors.ts`: a plan's file and symbol names against a base.
 - `plans-move.ts`: the plans' half of the one-time move to the store (`risa backlog to-store`), and which topics are too busy to move. `loops/commands/backlog-moves.ts` joins it to the backlog's half and hands in who claims a topic.
 
 ## Not here yet

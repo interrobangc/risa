@@ -29,8 +29,6 @@ export {
 } from "./plan-home.ts";
 export { busyBranches, busyTopics, checkPlans, movePlans } from "./plans-move.ts";
 export {
-  FILE_EXT,
-  NO_CHECK,
   formatFields,
   isFieldsLine,
   landedParts,
@@ -54,3 +52,6 @@ export {
 } from "./status.ts";
 export type { SliceFields, UnitKind } from "./slice-fields.ts";
 export type { StatusRow } from "./status.ts";
+export { anchorsRun } from "./anchors.ts";
+export { planCli } from "./plan-check.ts";
+export type { RunningRead } from "./plan-check.ts";
