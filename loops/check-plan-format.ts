@@ -27,8 +27,7 @@ import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import "./config/config-or-exit.ts";
-import { reformat } from "./planning/plan-copy.ts";
-import { PLAN_KINDS } from "./planning/plan-home.ts";
+import { PLAN_KINDS, reformat } from "./planning/door.ts";
 import { isMain } from "./shared/is-main.mjs";
 
 /** Prettier's calls used here and in planning/status-trim.ts. */

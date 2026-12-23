@@ -13,7 +13,7 @@ import { resolve } from "node:path";
 import { runBacklog } from "../../backlog/door.ts";
 import { loadConfigOrExit } from "../config/config.ts";
 import { areasIn } from "../context-map.ts";
-import { PLAN_KINDS, storeTopics } from "../planning/plan-home.ts";
+import { PLAN_KINDS, storeTopics } from "../planning/door.ts";
 import type { WordRun } from "../../backlog/door.ts";
 
 const USAGE = `
@@ -132,10 +132,10 @@ async function plans(w: WordRun): Promise<void> {
   }
   if (sub === "show") checkKind(w, topic, kind);
   w.checkTopic(topic);
-  const copy = await import("../planning/plan-copy.ts");
+  const { copyStatus, pullPlan, savePlan, showPlan } = await import("../planning/door.ts");
   const dir = dirOf(w);
   if (sub === "show") {
-    const r = copy.show(config, w.main, topic, kind as string, { ref: opts.ref as string | undefined });
+    const r = showPlan(config, w.main, topic, kind as string, { ref: opts.ref as string | undefined });
     // A show that finds no text exits 1 and says so, never silently 0.
     return print(
       r.text || r.code ? r : { ...r, code: 1, lines: [...r.lines, `no ${kind} text for ${topic}`] },
@@ -154,9 +154,9 @@ async function plans(w: WordRun): Promise<void> {
       `--dir ${dir} is not a git work tree (git init it first, or read the plan from the topic's worktree)`,
     );
   if (sub === "pull")
-    return print(copy.pull(config, topic, dir, { fresh: Boolean(opts.new), keep: Boolean(opts.keep) }));
-  if (sub === "save") return print(copy.save(config, topic, dir, message, { drop: Boolean(opts.drop) }));
-  print(copy.status(config, topic, dir));
+    return print(pullPlan(config, topic, dir, { fresh: Boolean(opts.new), keep: Boolean(opts.keep) }));
+  if (sub === "save") return print(savePlan(config, topic, dir, message, { drop: Boolean(opts.drop) }));
+  print(copyStatus(config, topic, dir));
 }
 
 /** `prefs pull|save|show`: the preferences, by their home. */

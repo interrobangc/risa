@@ -37,7 +37,7 @@ import { loadMachineConfig } from "../config/machine.ts";
 import { describe } from "../roles/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import "../config/config-or-exit.ts";
-import { planAnswer } from "../planning/plan-copy.ts";
+import { planAnswer } from "../planning/door.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** This release's own bin folder and command: a wake runs the same code as the tick. */
