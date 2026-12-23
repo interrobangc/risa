@@ -10,7 +10,7 @@ import { FIXTURE_CONFIG } from "../../loops/test-support/config-fixture.mjs";
 import { connect } from "../../loops/store/hub-db.ts";
 import { OPS } from "../../loops/store/hub-ops.ts";
 import { hubCall } from "../../loops/store/hub.ts";
-import { MAX_TEXT } from "../../loops/asks/messages.ts";
+import { MAX_TEXT } from "../../loops/messaging/messages.ts";
 import { freshHub } from "../../loops/test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../../loops/test-support/test-temp.mjs";
 import { hubInProcEnv } from "../test-hub-hook.mjs";

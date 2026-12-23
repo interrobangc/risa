@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { HubDown } from "../store/hub-db.ts";
-import { RISA_SENDER, listMessages, sessionMailbox } from "./messages.ts";
+import { RISA_SENDER, listMessages, sessionMailbox } from "../messaging/messages.ts";
 import { EXPIRY, KEEP_MS, drain, entries, put } from "./outbox.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 

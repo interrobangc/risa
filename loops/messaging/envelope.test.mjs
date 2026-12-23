@@ -1,10 +1,10 @@
-import { generateKeyPairSync } from "node:crypto";
+import { createPrivateKey, generateKeyPairSync } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { machineKey, publicKeyOf } from "./envelope.ts";
+import { machineKey, publicKeyOf, signEnvelope, verifyEnvelope } from "./envelope.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 // A test's faults for linkSync and unlinkSync; the real ones run when unset.
@@ -58,6 +58,31 @@ try {
 }
 mark(SYNC, "done");
 `;
+
+describe("the signature", () => {
+  // As release v0.39.0 signed it, with an ed25519 key of 32 sevens: another release must check
+  // what this one signs, and the other way round.
+  const seed = Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), Buffer.alloc(32, 7)]);
+  const key = createPrivateKey({ key: seed, format: "der", type: "pkcs8" });
+  const PUBLIC = "MCowBQYDK2VwAyEA6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0iw=";
+  const SIG = "KCgYCN9/OvBO/yldqtWJ+nsT7l5fPZXn+Bnez1NFpMSP9swsoXIXzaSd++9dFB/myEsCjW7PDako1b2n92vCAA==";
+  const record = {
+    id: "galley-1764493200000-abc123",
+    from: { project: "bakery", machine: "galley", session: "backlog" },
+    to: "mill",
+    session: "coordinator",
+    text: "The flour is in",
+    sentAt: "2026-11-30T09:00:00.000Z",
+    inReplyTo: null,
+  };
+
+  test("is the last release's, and the last release's checks here", () => {
+    expect(publicKeyOf(key)).toBe(PUBLIC);
+    expect(signEnvelope(record, key).sig).toBe(SIG);
+    expect(verifyEnvelope({ ...record, sig: SIG }, PUBLIC)).toBe(true);
+    expect(verifyEnvelope({ ...record, text: "The flour is out", sig: SIG }, PUBLIC)).toBe(false);
+  });
+});
 
 describe("machineKey", () => {
   test("racing first calls all get one whole key, no temp file left", () => {

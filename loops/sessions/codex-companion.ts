@@ -42,7 +42,7 @@ import {
   releaseDelivered,
   sessionMailbox,
   type Who,
-} from "../asks/messages.ts";
+} from "../messaging/door.ts";
 import { usageDirOf, writeReading } from "../usage/door.ts";
 import { wakeTender } from "../fleet/tender-wake.ts";
 import { adapterFor, adapters } from "../providers/door.ts";

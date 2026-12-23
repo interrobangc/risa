@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ON_HUB } from "../asks/asks-store.ts";
 import { answerAsk, createAsk, dismissAsk, getAsk } from "../asks/asks.ts";
-import { backlogMailbox, createMessage, ownMailbox, sessionMailbox } from "../asks/messages.ts";
+import { backlogMailbox, createMessage, ownMailbox, sessionMailbox } from "../messaging/messages.ts";
 import { recordVerdict } from "../asks/skeptics.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { writeRecord } from "../test-support/job-record.ts";

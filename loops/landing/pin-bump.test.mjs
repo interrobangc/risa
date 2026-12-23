@@ -8,7 +8,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { sampleFoldersConfig } from "../test-support/config-fixture.mjs";
 import { HubDown } from "../store/hub-db.ts";
 import { newestSafe, pinBumpBrief, pinBumpDue, pinName } from "./pin-bump.ts";
-import { createMessage, listMessages, ownMailbox } from "../asks/messages.ts";
+import { createMessage, listMessages, ownMailbox } from "../messaging/messages.ts";
 import {
   T0,
   env,

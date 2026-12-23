@@ -3,7 +3,7 @@
 // node:net Unix sockets, nothing OS-specific. It never throws and never retries: where it
 // can't reach, its caller releases the claim (asks/inbox-sweep.ts tries again).
 import { createConnection } from "node:net";
-import { readConsoleKey } from "../asks/messages.ts";
+import { readConsoleKey } from "../messaging/door.ts";
 import { localWaitOf, messagesNote, sessionNote } from "./context.ts";
 
 export type PostResult = { ok: true } | { ok: false; reason: string };

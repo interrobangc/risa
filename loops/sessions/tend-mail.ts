@@ -17,8 +17,8 @@ import {
   markShownHere,
   mayHold,
   sessionMailbox,
-} from "../asks/messages.ts";
-import type { Who } from "../asks/messages.ts";
+} from "../messaging/door.ts";
+import type { Who } from "../messaging/door.ts";
 
 /** The tender's session name, its own box's. */
 export const TENDER = "tender";

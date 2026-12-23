@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { ON_HUB, createMessage, listMessages, markDelivered, sessionMailbox } from "../asks/messages.ts";
+import { ON_HUB, createMessage, listMessages, markDelivered, sessionMailbox } from "../messaging/messages.ts";
 import { standIn } from "../test-support/stand-in.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";

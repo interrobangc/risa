@@ -125,8 +125,8 @@ import {
 import type { SessionRecord } from "./sessions.ts";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
 import { age } from "../asks/asks.ts";
-import { speakerOf } from "../asks/messages.ts";
-import type { readConsoleKey } from "../asks/messages.ts";
+import { speakerOf } from "../messaging/door.ts";
+import type { readConsoleKey } from "../messaging/door.ts";
 import { hookStartWatch } from "../asks/watch-start.ts";
 import { machineFlavor } from "./captain.ts";
 import { reportGoneCompanion } from "./companion-gone.ts";

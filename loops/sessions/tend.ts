@@ -42,7 +42,7 @@
 // the report messages left to the tender (the project's own mailbox, messages.ts
 // ownMailbox: each undone message leftToTender holds with a coordinator live, under
 // REPORT_MIN minutes, RISA_REPORT_MIN), the oldest message there left undone past
-// UNDONE_MIN minutes with a coordinator live (messages.ts staleUndone, RISA_UNDONE_MIN;
+// UNDONE_MIN minutes with a coordinator live (report-hold.ts staleUndone, RISA_UNDONE_MIN;
 // not one leftToTender holds) and the inbox lines an ingest would still file
 // (sessions/tend-inbox.ts inboxPending). It reads the dispatcher's files and never writes them.
 //
@@ -107,15 +107,8 @@ import {
 } from "../dispatch/dispatch-tick.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { COORDINATOR } from "./coordinator-live.ts";
-import {
-  REPORT_MIN,
-  leftToTender,
-  listMessagesHere,
-  mayHold,
-  ownMailbox,
-  staleUndone,
-  undoneMinOf,
-} from "../asks/messages.ts";
+import { listMessagesHere, mayHold, ownMailbox } from "../messaging/door.ts";
+import { REPORT_MIN, leftToTender, reportMinOf, staleUndone, undoneMinOf } from "../asks/report-hold.ts";
 import { liveState, readRecords, passProbe } from "./sessions.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import { storeNameOf } from "../fleet/peers.ts";
@@ -428,13 +421,6 @@ const readJson = (file: string) => {
 export function lockFacts(lock: string, alive: (pid: number) => boolean = pidAlive) {
   const pid = lockPid(lock);
   return { pid, alive: pid !== null && alive(pid) };
-}
-
-/** The report window, in minutes: RISA_REPORT_MIN (0 or more), else REPORT_MIN. */
-function reportMinOf(env = process.env) {
-  const v = env.RISA_REPORT_MIN;
-  const n = v == null || v === "" ? NaN : Number(v);
-  return Number.isFinite(n) && n >= 0 ? n : REPORT_MIN;
 }
 
 /**

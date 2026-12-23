@@ -25,7 +25,7 @@ import { callerSession } from "../sessions/caller-session.ts";
 import { sendResultHere } from "./message.ts";
 import { tell } from "./wait-tell.ts";
 import { waitRecord } from "../test-support/wait-record.ts";
-import { backlogMailbox, mailboxDir } from "./messages.ts";
+import { backlogMailbox, mailboxDir } from "../messaging/messages.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";

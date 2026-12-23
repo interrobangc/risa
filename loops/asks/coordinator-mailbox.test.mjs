@@ -7,13 +7,13 @@
 // The backlog session's own folder and the senders it owns: coordinator-mailbox-backlog.test.mjs.
 // The fixture: test-support/mailbox-fixture.ts.
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { backlogMailbox } from "./messages.ts";
+import { backlogMailbox } from "../messaging/messages.ts";
 import { runGroup } from "../test-support/test-temp.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { listHere, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import {
-  CLI,
   PID,
   from,
   liveProcess,
@@ -41,6 +41,7 @@ const setup = () => {
 // outside a test (RISA-3987).
 afterEach(() => expect(strayStores()).toEqual([]));
 
+const CLI = fileURLToPath(new URL("./message.ts", import.meta.url));
 const HUB_MAILBOX = new URL("../test-support/hub-mailbox-fixture.ts", import.meta.url).href;
 const STORE = new URL("../store/private-store-write.ts", import.meta.url).href;
 

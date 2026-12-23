@@ -22,7 +22,7 @@ import type { JobRecord, Jobs } from "../jobs/door.ts";
 import { backlogLiveIn } from "../sessions/coordinator-live.ts";
 import { headOf, isMain } from "../shared/is-main.mjs";
 import { deliverLocal } from "./message.ts";
-import { backlogMailbox, listMessages, mailboxDir, movedBox, sessionMailbox } from "./messages.ts";
+import { backlogMailbox, listMessages, mailboxDir, movedBox, sessionMailbox } from "../messaging/door.ts";
 import { sessionOf, told, toldOf, waitStoreId } from "./wait-rules.ts";
 
 /** The longest result and note a message carries. */
