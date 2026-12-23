@@ -10,7 +10,9 @@ import { describe, expect, it } from "vitest";
 import { gitInit } from "../test-support/git-init.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { handoffPath } from "../build/handoff.ts";
-import { decide, hasAction, nextState, settingsFrom, stateAfterRead } from "./watch.ts";
+import { decide, hasAction } from "../build/watch-decision.ts";
+import { settingsFrom } from "../build/watch-settings.ts";
+import { nextState, stateAfterRead } from "../build/watch-state.ts";
 import { recordRedo, rerunDuePath } from "./slice-redo.ts";
 
 const NOW = Date.parse("2026-11-24T12:00:00Z");

@@ -14,6 +14,7 @@ export {
   signalRun,
 } from "./check-times.ts";
 export type { FailureCounts, FailureKind, Run, Signal } from "./check-times.ts";
+export { checkedCommit } from "./checked-commit.ts";
 export { LEASE_KINDS } from "./lease-kinds.ts";
 export { TABLE_FILE, readTableFiles } from "./test-table.ts";
 export { usualCheck, usualOfLast } from "./usual-time.ts";

@@ -6,9 +6,9 @@
 // request's `stack up` brings the stack back.
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { toolCmd } from "../config/config.ts";
+import { sliceWorktree } from "./slice-name.ts";
 
 const STACK_SH = fileURLToPath(new URL("../commands/stack.sh", import.meta.url));
 
@@ -26,7 +26,7 @@ export function stackDownAtHandoff(
   opts: { stackSh?: string; env?: NodeJS.ProcessEnv } = {},
 ): HandoffStack {
   const name = `${topic}-${n}`;
-  if (!existsSync(join(mainDir, ".loops", name))) return { said: "", failed: false };
+  if (!existsSync(sliceWorktree(mainDir, topic, n))) return { said: "", failed: false };
   const r = spawnSync("bash", [opts.stackSh ?? STACK_SH, "down", name, "--if-up"], {
     cwd: mainDir,
     encoding: "utf8",

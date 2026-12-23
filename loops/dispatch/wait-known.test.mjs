@@ -5,7 +5,9 @@ import { describe, expect, it } from "vitest";
 import { liveJobs, sliceJob, stallOf, topicJob } from "./dispatch-stuck.ts";
 import { idNameOf, ownerOf } from "../shared/checkout.ts";
 import { waitRecord } from "../test-support/wait-record.ts";
-import { decide, settingsFrom, watchFacts } from "../sessions/watch.ts";
+import { decide } from "../build/watch-decision.ts";
+import { watchFacts } from "../build/watch-facts.ts";
+import { settingsFrom } from "../build/watch-settings.ts";
 
 const NOW = new Date("2026-06-01T10:00:00Z");
 const MAIN = "/tmp/sample-main";

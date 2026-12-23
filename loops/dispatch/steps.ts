@@ -60,6 +60,7 @@ import {
   stuckSettings,
   stuckWatched,
 } from "./dispatch-stuck.ts";
+import { lastWatch, watchDirOf } from "../build/door.ts";
 import { adapterFor } from "../providers/door.ts";
 import { readRecords as readJobRecords } from "../jobs/door.ts";
 import { tickWords } from "./tick-jobs.ts";
@@ -312,40 +313,9 @@ export function contextStep(
 
 // ---- the stuck orchestrator -------------------------------------------------------
 
-/** A file's JSON, or null. */
-const readJson = (file: string) => {
-  try {
-    return JSON.parse(readFileSync(file, "utf8"));
-  } catch (e) {
-    // fallback: no file reads as none
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-      console.error(`steps: ${file} unreadable: ${e instanceof Error ? e.message : String(e)}`);
-    return null;
-  }
-};
-
-/** A topic's watch marks (sessions/watch.ts's marks.jsonl): { slice, at } lines; a bad line is skipped. */
-function watchMarks(file: string) {
-  const out: { slice: string; at: string }[] = [];
-  let text;
-  try {
-    text = readFileSync(file, "utf8");
-  } catch (e) {
-    // fallback: no marks file yet
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-      console.error(`steps: ${file} unreadable: ${e instanceof Error ? e.message : String(e)}`);
-    return out;
-  }
-  for (const line of text.split("\n"))
-    try {
-      const m = JSON.parse(line);
-      if (m && m.slice !== undefined && typeof m.at === "string")
-        out.push({ slice: String(m.slice), at: m.at });
-    } catch {
-      // fallback: a bad line is skipped (a half-written append)
-    }
-  return out;
-}
+/** A file of the watch's that is there and can't be read: said, and it reads as none. */
+const sayUnreadable = (file: string, e: unknown) =>
+  console.error(`steps: ${file} unreadable: ${e instanceof Error ? e.message : String(e)}`);
 
 /**
  * The push of a headless session's question (RISA-438): the oldest open ask with
@@ -465,10 +435,10 @@ export function stuckStep(
   const kinds = branchKinds();
   for (const s of watched) {
     if (s.kind === "plan") continue;
-    const dir = join(p.watch, s.topic as string);
+    const last = lastWatch(watchDirOf(p.loops, env), s.topic as string, sayUnreadable);
     watch[s.topic as string] = {
-      state: readJson(join(dir, "state.json")),
-      marks: watchMarks(join(dir, "marks.jsonl")),
+      state: { actions: last.actions },
+      marks: last.marks,
       // The topic's slices with a worktree: a landed one's action raises no stall (RISA-1581).
       live: g.facts.worktrees.flatMap((w) => {
         const sl = kinds.sliceOf(w.branch);
