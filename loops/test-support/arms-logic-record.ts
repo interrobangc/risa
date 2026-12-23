@@ -2,7 +2,7 @@
 // and test-db start; ddd-command-router-1-3 slice 2, RISA-1985). Each case builds its own temp project (a git repo
 // with the sample config, a copy of loops/ and bin/risa, a topic's worktree .loops/t on its
 // branch) in which every program the arms start or read is a stub: the design gate
-// (asks/skeptic.ts), the worktree script (commands/new.sh), the status script (ls.sh), the plan checker
+// (commands/skeptic-front.ts), the worktree script (commands/new.sh), the status script (ls.sh), the plan checker
 // (check-plan.mjs), the backlog (loops/commands/backlog-front.ts) and the config's testDb hook
 // (tools/test-db.sh). A stub prints its path, its arguments, its folder, each RISA_* variable and
 // TRUNK, whether CDPATH is set and the folder put first on PATH; one whose output the command
@@ -147,7 +147,7 @@ export function installTool(dir: string) {
     mkdirSync(dirname(join(dir, rel)), { recursive: true });
     writeFileSync(join(dir, rel), text, { mode: 0o755 });
   };
-  stub("loops/asks/skeptic.ts", GATE_STUB);
+  stub("loops/commands/skeptic-front.ts", GATE_STUB);
   stub("loops/commands/new.sh", NEW_STUB);
   stub("loops/commands/ls.sh", LS_STUB);
   stub("loops/check-plan.mjs", PLAN_STUB);

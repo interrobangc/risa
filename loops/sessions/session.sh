@@ -73,7 +73,7 @@
 # claude is always given --permission-mode (RISA-1391): the args' own, else the
 # machine config's sessions.permissionMode (machine.ts permission-mode, default
 # auto); --headless --resume adds none (its saved options keep the mode). And it is
-# given --agents, Risa's skeptic agents (asks/skeptic-agents.ts, RISA-2324), unless the args
+# given --agents, Risa's skeptic agents (review/skeptic-agents.ts, RISA-2324), unless the args
 # carry their own, once the real claude is new enough for them
 # (a stand-in, RISA_CLAUDE_BIN, isn't asked, the trace saying so);
 # --headless --resume adds none: its saved options keep the launch's (claude 2.1.340).

@@ -10,7 +10,7 @@
 //   the quarantine and brake lists parse, the quarantine with the project's ids
 //   every role entry's file exists, and every .md beside the preferences doc but
 //     itself is a role's file (additions or replacement)
-//   the skeptic brief's rules read (asks/door.ts readRules: the never list found);
+//   the skeptic brief's rules read (review/door.ts readRules: the never list found);
 //     with inbox.planning and no repo copy of the preferences doc, the planning
 //     store's last fetched copy (no fetch) is checked instead, and none there (or a
 //     store that can't be read: CI's case) skips the doc's checks
@@ -35,7 +35,7 @@ import { CheckPlanRulesError, checkPlanFor, checkPlanRulesProblems } from "./che
 import { CONFIG_NAME, backlogIds, configIn, loadConfigOrExit, sharedNames } from "./config/config.ts";
 import { validateDocs } from "./roles/door.ts";
 import { prefsText } from "./roles/door.ts";
-import { SkepticError, readRules } from "./asks/door.ts";
+import { SkepticError, readRules } from "./review/door.ts";
 import { fixRules } from "./planning/door.ts";
 import { StoreError } from "./store/private-store-read.ts";
 import { timeGate } from "./time-gate.ts";

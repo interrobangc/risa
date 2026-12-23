@@ -5,11 +5,11 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { recordVerdict } from "../asks/door.ts";
+import { recordVerdict } from "../review/door.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { alive, copyFixture, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
-import { checkAndLand } from "./check-and-land.ts";
+import { checkAndLand, goalsIn } from "./check-and-land.ts";
 
 const CLEAN = `echo '{"state":"clean","findings":[]}'`;
 
@@ -411,6 +411,25 @@ describe("run again", () => {
     // In the report, and again after the landing.
     expect(r.text.split("src/two.txt:1 says so")).toHaveLength(3);
     expect(readFileSync(join(kase, "calls"), "utf8")).not.toContain("review start");
+  });
+
+  it("reads the goals from the skeptic's command, and a failed read is a review not run, never no goals", async () => {
+    commit(
+      wt,
+      "plans/t-prd.md",
+      "# t\n\n## Card\n\nAsk a7 · answered: \"Build it\"\n\n> Card: t\n>\n> How we'll know it's solved: it glows; it is quiet\n",
+    );
+    commit(
+      wt,
+      "plans/t-plan.md",
+      "# Plan\n\n| Part | Title | Wave | State | Merge |\n| - | - | - | - | - |\n| 1 | A | 1 | done | |\n\n## Part 1: A\n",
+    );
+    expect(goalsIn(wt, env)("t", tip())).toEqual(["it glows", "it is quiet"]);
+    const goals = (_topic, at) => goalsIn(wt, env)("no-such", at);
+    const r = await land([], { goals });
+    expect(r.code).not.toBe(0);
+    expect(r.text).toMatch(/no-such's goals can't be read: .*plan at/);
+    expect(calls()).not.toContain("land");
   });
 
   it("the second attempt's report holds both attempts' times", async () => {

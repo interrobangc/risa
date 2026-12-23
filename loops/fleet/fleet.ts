@@ -131,7 +131,7 @@ import {
   storeRepoFor,
   unserved,
 } from "./fleet-view.ts";
-import { type SkepticRecord, checkFable, getRecord, namedSkepticDir } from "../asks/door.ts";
+import { type SkepticRecord, checkFable, getRecord, namedSkepticDir } from "../review/door.ts";
 import type { Answers, Entry } from "../attention/door.ts";
 import type { By } from "../shared/written-by.ts";
 import type { Claims } from "./fleet-claims.ts";

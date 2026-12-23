@@ -5,7 +5,7 @@
 // They are read before `risa land`, which marks the topic landed, so that its records are no
 // longer this landing's; and filed after it, since an open item would keep the topic's row from
 // being marked done.
-import { isAncestor, type Finding, type SkepticRecord } from "../asks/door.ts";
+import { isAncestor, type Finding, type SkepticRecord } from "../review/door.ts";
 
 /** An unfixed finding: its id, `<record>.<its number there>`, and the review it is of. */
 export type OpenFinding = Finding & { id: string; review: Pick<SkepticRecord, "id" | "verdict" | "round"> };

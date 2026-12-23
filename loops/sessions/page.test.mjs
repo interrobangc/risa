@@ -112,7 +112,7 @@ describe("sessions' page", () => {
       ["loops/scheduling/account-choice.ts", "scheduling"],
       ["loops/cost/metrics.ts", "cost"],
       ["loops/testing/door.ts", "testing"],
-      ["loops/asks/door.ts", "asks"],
+      ["loops/review/door.ts", "review"],
       ["loops/planning/door.ts", "planning"],
       ["loops/store/hub-ops.ts", "store"],
     ])

@@ -1,4 +1,4 @@
-// Review's door (RISA-5024): the only module of loops/asks/ another context imports (seal.json, which
+// Review's door (RISA-5024): the only module of loops/review/ another context imports (seal.json, which
 // also lists what it may export and the few taken by path); what review is and must never know is in
 // PAGE.md.
 //
@@ -10,6 +10,7 @@
 import { createRequire } from "node:module";
 export { namedSkepticDir, skepticDir } from "./skeptic-dir.ts";
 export {
+  DESIGN_RETIRED,
   FIX_FIRST,
   NO_ROUND_4,
   PREPARE_TRAILER,
@@ -18,8 +19,8 @@ export {
   type Finding,
   type SkepticRecord,
 } from "./verdict-values.ts";
-export { getRecord, listRecords, type SkepticDir } from "./record-store.ts";
-export { recordVerdict } from "./records.ts";
+export { getRecord, hubProject, listRecords, type SkepticDir } from "./record-store.ts";
+export { formatRecords, recordVerdict } from "./records.ts";
 export { checkFable, checkRecord, useRecord, type Wanted } from "./spending.ts";
 export { lastLanded, markLanded, markPlanStart, planVerdict } from "./marks.ts";
 export { codeNextRound, codeRecordsSince, isAncestor } from "./rounds.ts";
@@ -30,6 +31,7 @@ export { mergedSlices, revertedSlices } from "./slice-subjects.ts";
 export type { Goal } from "./card-goals.ts";
 export type { CodeReviewed } from "./code-review.ts";
 export type { ItemText } from "./skeptic-briefs.ts";
+export type { ListedSlices } from "./record-answer.ts";
 export type { ReviewerLaunch } from "./skeptic-run.ts";
 
 const require = createRequire(import.meta.url);
@@ -40,14 +42,23 @@ const onCall = <M, K extends keyof M>(load: () => M, name: K): M[K] =>
 
 const briefs = (): typeof import("./skeptic-briefs.ts") => require("./skeptic-briefs.ts");
 export const briefParts = onCall(briefs, "briefParts");
+export const codeParts = onCall(briefs, "codeParts");
+export const codeSlices = onCall(briefs, "codeSlices");
 export const isFixTopic = onCall(briefs, "isFixTopic");
 export const joinParts = onCall(briefs, "joinParts");
 export const planChecklist = onCall(briefs, "planChecklist");
 export const skepticBrief = onCall(briefs, "skepticBrief");
 
+const codeBriefs = (): typeof import("./code-brief.ts") => require("./code-brief.ts");
+export const codeBriefStart = onCall(codeBriefs, "codeBriefStart");
+export const codePart = onCall(codeBriefs, "codePart");
+
 const goals = (): typeof import("./card-goals.ts") => require("./card-goals.ts");
 export const cardGoals = onCall(goals, "cardGoals");
 export const parseGoals = onCall(goals, "parseGoals");
+
+const answers = (): typeof import("./record-answer.ts") => require("./record-answer.ts");
+export const recordAnswer = onCall(answers, "recordAnswer");
 
 const runs = (): typeof import("./skeptic-run.ts") => require("./skeptic-run.ts");
 export const runSkeptic = onCall(runs, "runSkeptic");

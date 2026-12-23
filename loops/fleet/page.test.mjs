@@ -126,7 +126,7 @@ describe("fleet's page", () => {
   it("refuses an import of another area or an unlisted store module, and one past the door", () => {
     for (const [to, context] of [
       ["loops/sessions/sessions.ts", "sessions"],
-      ["loops/asks/asks.ts", "asks"],
+      ["loops/review/door.ts", "review"],
       ["loops/dispatch/drain-core.ts", "dispatch"],
       ["loops/landing/releases.ts", "landing"],
       ["backlog/door.ts", "backlog"],
@@ -140,8 +140,8 @@ describe("fleet's page", () => {
     ])
       expect(importing("loops/fleet/peers.ts", "fleet", to, context), to).toEqual([]);
     for (const past of ["home", "peers"])
-      expect(importing("loops/asks/x.ts", "asks", `loops/fleet/${past}.ts`, "fleet")).toHaveLength(1);
-    expect(importing("loops/asks/x.ts", "asks", seal.door, "fleet")).toEqual([]);
+      expect(importing("loops/review/x.ts", "review", `loops/fleet/${past}.ts`, "fleet")).toHaveLength(1);
+    expect(importing("loops/review/x.ts", "review", seal.door, "fleet")).toEqual([]);
   });
 
   it("lets nothing in or out past the door: no module still leaving, entering or temporary", () => {

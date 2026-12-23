@@ -32,14 +32,14 @@
 #     lanes kept moving on `tend`'s list, every act reported; it never talks to the user
 #   prompt.sh coordinator              the coordinator, in the main checkout: the mailbox, reports,
 #     self-healing, releases and row moves, every act reported; it never talks to the user
-#   prompt.sh skeptic ask|land|plan|stall|hard --evidence <file>   the brief for a fresh skeptic (asks/skeptic.ts; hard: Fable)
+#   prompt.sh skeptic ask|land|plan|stall|hard --evidence <file>   the brief for a fresh skeptic (commands/skeptic-front.ts; hard: Fable)
 #   prompt.sh skeptic plan --topic <t> --evidence <file> [--earlier <file>]   the one plan pass (Fable for a design row, else Opus)
 #   prompt.sh skeptic code --topic <t> --tip <sha> --round 1|2 --evidence <file>   a topic wave's code review
 #
 # This file finds the repo and its config (shared/lib.sh) and stays because sessions are opened by its
 # path. The rest is Node's: commands/prompt-front.ts sends a kind to the area that starts it, which
 # gathers its facts (build/topic-prompt.ts, build/slice-prompt.ts, sessions/standing-prompt.ts,
-# asks/skeptic.ts), and agent roles composes the text (roles/PAGE.md) from the words in
+# commands/skeptic-front.ts), and agent roles composes the text (roles/PAGE.md) from the words in
 # roles/words/<kind>.md. A prompt is printed whole or not at all: the openers pass "$(prompt.sh …)" as
 # an argument, where bash drops the exit code.
 set -euo pipefail

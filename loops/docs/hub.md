@@ -34,7 +34,7 @@ One per machine (`commands/state-tender.ts`, the front of `fleet/state-tender.ts
 
 ## Records
 
-The fleet brief is a `fleet-brief` record. Hub-backed projects keep skeptic records (`asks/record-store.ts`), session requests (briefs in `.loops/.request-briefs`, pruned daily) on the hub. **The skeptic move** (once per machine with work held, after `risa db migrate`): `risa skeptic move` imports the folder (clashes renumbered), renames it `.skeptic.moved`; till then reads refuse.
+The fleet brief is a `fleet-brief` record. Hub-backed projects keep skeptic records (`review/record-store.ts`), session requests (briefs in `.loops/.request-briefs`, pruned daily) on the hub. **The skeptic move** (once per machine with work held, after `risa db migrate`): `risa skeptic move` imports the folder (clashes renumbered), renames it `.skeptic.moved`; till then reads refuse.
 
 ## Asks
 

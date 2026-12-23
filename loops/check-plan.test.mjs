@@ -913,7 +913,7 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
   });
 
   it("the folder-listing rule tests are guards: the skeptic spelling scan and dispatch's import check (RISA-3730)", () => {
-    const page = "loops/asks/page.test.mjs";
+    const page = "loops/review/page.test.mjs";
     const dispatch = "loops/dispatch/dispatch.test.mjs";
     const tracked = [page, dispatch];
     for (const f of ["loops/commands/ask-front.ts", "backlog/topics.ts", "release/ship.ts", "bin/risa"])

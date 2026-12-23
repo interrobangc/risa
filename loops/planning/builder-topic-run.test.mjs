@@ -7,7 +7,7 @@
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, expect, it, vi } from "vitest";
-import { recordVerdict } from "../asks/door.ts";
+import { recordVerdict } from "../review/door.ts";
 import { sessionLine } from "../dispatch/base.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { GH, GH_CI } from "../test-support/land-fixture.mjs";

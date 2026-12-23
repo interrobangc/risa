@@ -1,4 +1,4 @@
-// The diff a code review reads (landing-call-0), one rule for the brief's --stat (skeptic.ts)
+// The diff a code review reads (landing-call-0), one rule for the brief's --stat (code-brief.ts)
 // and the diff file beside it (code-review.ts).
 import { spawnSync } from "node:child_process";
 

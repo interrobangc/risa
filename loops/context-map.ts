@@ -230,7 +230,7 @@ export function mapProblems(
 
 /** The draft's contexts, in the PRD's list. */
 export const CONTEXTS = [
-  "asks",
+  "attention",
   "checks",
   "commands",
   "config",
@@ -238,6 +238,7 @@ export const CONTEXTS = [
   "dispatch",
   "fleet",
   "landing",
+  "review",
   "roles",
   "sessions",
   "shared",
@@ -247,8 +248,8 @@ export const CONTEXTS = [
 
 /** A name's first word that names a context. */
 export const WORDS: Record<string, string> = {
-  ask: "asks",
-  asks: "asks",
+  ask: "attention",
+  asks: "attention",
   check: "checks",
   config: "config",
   cost: "cost",
@@ -260,6 +261,7 @@ export const WORDS: Record<string, string> = {
   prompt: "roles",
   session: "sessions",
   sessions: "sessions",
+  skeptic: "review",
   test: "test-support",
 };
 
