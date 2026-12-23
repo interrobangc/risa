@@ -76,7 +76,7 @@
 // - requests.create, list, change, prune: the session requests of hub-backed projects
 //   (loops/store/hub-requests.ts REQUEST_OPS), each answering HubOld on a hub below the
 //   session-requests migration.
-// - cost.put, cost.rows, cost.topics: the cost ledger (loops/cost/hub-cost.ts COST_OPS), each
+// - cost.put, cost.rows, cost.topics: the cost ledger (usage's costOps), each
 //   answering HubOld on a hub below the cost-rows migration.
 // - asks.create({ project, machine, ask, key? }): in one transaction raises PROJECT's ask_seq row
 //   (which locks it) and stores ASK (an ask's document) under the new id a<n>, its id set to
@@ -146,7 +146,6 @@ import { readFileSync, realpathSync, writeSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { CLAIMS_V, ClaimsError, claimTopic, drop, land, renew } from "../fleet/fleet-claims.ts";
 import type { Claim, Claims, Edit } from "../fleet/fleet-claims.ts";
-import { COST_OPS } from "../cost/hub-cost.ts";
 import { HubDown, HubOld, LOWEST_SCHEMA, connect, iso, migrationFiles, schemaOf } from "./hub-db.ts";
 import type { Db, Tx } from "./hub-db.ts";
 import { REQUEST_OPS } from "./hub-requests.ts";
@@ -154,6 +153,7 @@ import { SKEPTIC_OPS } from "./hub-skeptics.ts";
 import { mailOps, turnsOps } from "../messaging/door.ts";
 import { LINE_RULES, noteText } from "../landing/land-note.ts";
 import { lineOps } from "../queueing/door.ts";
+import { costOps } from "../usage/door.ts";
 import { listFacts, publishFacts } from "../fleet/state-facts.ts";
 
 // pg_advisory_xact_lock's first key for claims.edit; the second is the project's hash.
@@ -1111,7 +1111,7 @@ export const OPS = {
   "backlog.write": backlogWrite,
   "backlog.import": backlogImport,
   "backlog.confirm": backlogConfirm,
-  ...COST_OPS,
+  ...costOps,
 };
 
 /** An error as the child prints it. */

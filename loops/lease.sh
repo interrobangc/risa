@@ -23,7 +23,7 @@
 # while it waits, never while a lease is held: it holds 40 to 70 MB, this shell 5.
 #
 # Kinds and their numbers are their owner's to declare: check and browser in
-# checks/lease-kinds.json. Any other kind has 1 slot and waits up to 1200 s. RISA_<KIND>_SLOTS,
+# testing/lease-kinds.json. Any other kind has 1 slot and waits up to 1200 s. RISA_<KIND>_SLOTS,
 # _WAIT and _POLL beat them (all the settings: PAGE.md, Env contract); --wait beats _WAIT.
 #
 # What only this file reads, and turns into what queueing is told:
@@ -108,7 +108,7 @@ lease_exec() {
     NODE_OPTIONS=${NODE_OPTIONS/"$hook"/}
   fi
   exec node --input-type=module -e "$lease_node_code" "$loops_lib_dir/queueing/lease.ts" "$@" \
-    --root "${RISA_LEASE_ROOT:-$loops/.lease}" --kinds "$loops_lib_dir/checks/lease-kinds.json"
+    --root "${RISA_LEASE_ROOT:-$loops/.lease}" --kinds "$loops_lib_dir/testing/lease-kinds.json"
 }
 # lease_newer_node RC → true, once, when RC says the PATH's Node is too old and nvm has a
 # newer one, which the next lease_exec uses.
@@ -360,7 +360,7 @@ lease_main() {
       lease_take "$kind" "${label:-$*}" "$wait" || exit
       unset RISA_LEASE_PRIORITY RISA_LEASE_EXPECT RISA_LEASE_NO_TESTS # the command's own leases take no priority, nor its time, nor its no-tests pass
       # A check's load gate passes one expected under the short take's bound with no
-      # durations table (checks/check-gate.ts, RISA-3322): the bound, read here alone.
+      # durations table (testing/check-gate.ts, RISA-3322): the bound, read here alone.
       if [[ $kind == check ]]; then lease_secs_to v "${RISA_LEASE_SHORT:-}" 180; export RISA_LOAD_CHECK_SHORT=$v; fi
       if [[ -n $lease_queued ]]; then export RISA_LEASE_QUEUED=1; else unset RISA_LEASE_QUEUED; fi
       if [[ -n $lease_path && -z $lease_joined ]]; then export RISA_LEASE_HELD="$kind $lease_n $$"; else unset RISA_LEASE_HELD; fi

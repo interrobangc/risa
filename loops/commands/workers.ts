@@ -28,7 +28,7 @@ import { existsSync, readdirSync, readFileSync, readlinkSync, statSync } from "n
 import { dirname, join } from "node:path";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.ts";
 import { parseEtime } from "../shared/processes.ts";
-import { LEASE_KINDS } from "../checks/lease-kinds.ts";
+import { LEASE_KINDS } from "../testing/door.ts";
 import { branchKinds } from "../config/config.ts";
 import { listLeases } from "../queueing/door.ts";
 import type { Place } from "../queueing/door.ts";

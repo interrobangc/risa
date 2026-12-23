@@ -12,7 +12,7 @@ import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test
 
 const LIB = new URL("../shared/lib.sh", import.meta.url).pathname;
 // It sources ./load-gate.sh, and adds check_gate, a check's use of it.
-const GATE = new URL("../checks/check-gate.sh", import.meta.url).pathname;
+const GATE = new URL("../testing/check-gate.sh", import.meta.url).pathname;
 const CACHE = tempDir("load-trend-cache");
 afterAll(() => removeTemp(CACHE));
 

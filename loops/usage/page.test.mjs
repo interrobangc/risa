@@ -80,9 +80,11 @@ describe("usage's page", () => {
       ["loops/store/hub-ops.ts", "store"],
     ])
       expect(importing("loops/usage/lane-hours.ts", "usage", to, context), to).toHaveLength(1);
-    expect(importing("loops/usage/token-price.ts", "usage", "loops/providers/door.ts", "providers")).toEqual(
-      [],
-    );
+    for (const [to, context] of [
+      ["loops/providers/door.ts", "providers"],
+      ["loops/store/hub-db.ts", "store"],
+    ])
+      expect(importing("loops/usage/hub-cost.ts", "usage", to, context), to).toEqual([]);
     expect(importing("loops/fleet/x.ts", "fleet", "loops/usage/token-price.ts", "usage")).toHaveLength(1);
     expect(importing("loops/fleet/x.ts", "fleet", seal.door, "usage")).toEqual([]);
   });

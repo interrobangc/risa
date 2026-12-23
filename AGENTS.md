@@ -42,4 +42,4 @@ lookup reads either (`backlog.formerIdPrefix`). New ids start above Caretook's h
 
 `loops/` (orchestration, the front door `commands/cli.ts`, role docs in `loops/docs/`), `backlog/` (the backlog and
 PRD registry), `ci/` (CI parts a project's workflow calls), `bin/risa` (the command).
-How a project extends Risa: `docs/extension-patterns.md`. A rebuilt domain has its page beside its code, read before changing it: `loops/jobs/PAGE.md`, `loops/queueing/PAGE.md`, `loops/roles/PAGE.md`, `loops/providers/PAGE.md`, `loops/usage/PAGE.md`, `loops/planning/PAGE.md`, `loops/messaging/PAGE.md`, `backlog/PAGE.md`.
+How a project extends Risa: `docs/extension-patterns.md`. A rebuilt domain has its page beside its code, read before changing it: `loops/jobs/PAGE.md`, `loops/queueing/PAGE.md`, `loops/roles/PAGE.md`, `loops/providers/PAGE.md`, `loops/usage/PAGE.md`, `loops/planning/PAGE.md`, `loops/messaging/PAGE.md`, `loops/testing/PAGE.md`, `backlog/PAGE.md`.

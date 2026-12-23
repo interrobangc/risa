@@ -19,7 +19,7 @@
 //   `risa cost --all`).
 //
 // Each is one hub call (loops/store/hub.ts hubCall into hub-ops.ts OPS, whose cost.* entries
-// are COST_OPS here): HubDown when the hub can't be reached, HubOld (naming the migrate
+// are costOps here): HubDown when the hub can't be reached, HubOld (naming the migrate
 // command) on a hub below the cost-rows migration, found by its name (costSchema), never its
 // number. On a hub below the cost-kinds migration (costKindsSchema), rows read back with kind
 // and subagent null, a put drops subagent, and a put carrying a kind throws HubOld
@@ -42,7 +42,9 @@ export type CostRow = {
   kind?: string | null;
   subagent?: boolean | null;
 };
-export type CostOpts = { env?: NodeJS.ProcessEnv; hub?: (op: string, args?: any) => any };
+/** A hub call: an operation and its arguments. */
+export type HubFn = (op: string, args?: any) => any;
+export type CostOpts = { env?: NodeJS.ProcessEnv; hub?: HubFn };
 
 /** The cost-rows migration's number, from the release's files (renumbered at landing). */
 export const costSchema = () =>
@@ -214,8 +216,8 @@ async function listProjects(db: any) {
   return rows.map((r: any) => r.project);
 }
 
-/** The cost operations, spread into hub-ops.ts OPS. */
-export const COST_OPS = {
+/** The cost operations, which the store serves (hub-ops.ts OPS). */
+export const costOps = {
   "cost.put": putRows,
   "cost.rows": listRows,
   "cost.topics": listTopics,
