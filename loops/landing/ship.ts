@@ -90,7 +90,7 @@ export async function runShip(
     for: forId,
     handed,
   }: {
-    handed: { asker: string; urgentTopic: string; send: Send };
+    handed: { asker: string; urgentTopic: string; cli: string; send: Send };
     dryRun?: boolean;
     from?: string;
     at?: string;
@@ -144,7 +144,14 @@ export async function runShip(
           branch: `release/v${version}`,
           ship: { dir, version },
           settled: () =>
-            settle({ config, project: storeNameOf(config), main: mainCheckout(), log: say, warn }),
+            settle({
+              config,
+              project: storeNameOf(config),
+              main: mainCheckout(),
+              cli: handed.cli,
+              log: say,
+              warn,
+            }),
           log: say,
           warn,
         });

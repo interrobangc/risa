@@ -97,7 +97,7 @@ describe("waitForCi", () => {
 const runShip = (/** @type {string} */ version, /** @type {any} */ opts) =>
   ship(version, {
     ...opts,
-    handed: { asker: "dispatch", urgentTopic: "fixes-urgent", send: () => expect.unreachable() },
+    handed: { asker: "dispatch", urgentTopic: "fixes-urgent", cli: "", send: () => expect.unreachable() },
   });
 
 describe("runShip's CI wait", () => {

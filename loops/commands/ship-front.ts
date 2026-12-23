@@ -11,6 +11,7 @@
 // shipped, 1 a phase failed, 2 refused (usage, a pre-check, finished, running). One
 // report (topic ship) in the asks when the ship finishes or a phase fails; --dry-run
 // runs only the check phase, writes no record and files no report.
+import { fileURLToPath } from "node:url";
 import { DISPATCH_SESSION } from "../dispatch/dispatch-pick.ts";
 import { URGENT_TOPIC } from "../dispatch/urgent-hotfix.ts";
 import { runShip } from "../landing/door.ts";
@@ -72,6 +73,7 @@ if (isMain(import.meta.url)) {
       handed: {
         asker: DISPATCH_SESSION,
         urgentTopic: URGENT_TOPIC,
+        cli: fileURLToPath(new URL("./cli.ts", import.meta.url)),
         // On a call: only a release with a waiting project sends, and it stops on a broken config as it loads.
         send: async (m) => (await import("./message-send.ts")).send(m),
       },
