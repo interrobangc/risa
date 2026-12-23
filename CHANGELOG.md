@@ -4,6 +4,15 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **Skeptic command outside a git checkout:** A project does nothing; the command now stops on one line when run outside a git checkout. (RISA-5054)
+
+### Other changes
+
+- **Review naming:** `loops/asks` is now `loops/review`, the context is `review`, and its routes are their owners'. (RISA-5024)
+- **Skeptic command structure:** The skeptic command is now a front. (RISA-5024, RISA-4877)
+
 ## v0.43.4
 
 ## v0.43.3
