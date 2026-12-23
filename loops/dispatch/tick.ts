@@ -648,7 +648,7 @@ function tickOnce(
         homeLines.push(`fleet: ${e instanceof Error ? e.message : String(e)}; no budget applied`);
       }
   }
-  // The claims (fleet-claims.ts, RISA-1194): the store's last fetched copy (claimsOf).
+  // The claims (scheduling's, RISA-1194): the store's last fetched copy (claimsOf).
   const { placing, claimsTarget, claimsRead, lanes } = claimsOf({
     fleet,
     home,
@@ -731,7 +731,7 @@ function tickOnce(
         ...choice.reasons,
       ],
     };
-  // The home's start (fleet-claims.ts homeStep): it claims first, a refused claim skips it
+  // The home's start (scheduling's homeStep): it claims first, a refused claim skips it
   // naming the holder; one this machine can't run (the gate, the machine's lane cap) is the
   // digest's offer while its plan is on origin's trunk.
   /** The start's account (startAccountOf), picked once for the claim and the record. */

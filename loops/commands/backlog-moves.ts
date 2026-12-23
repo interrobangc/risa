@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { inboxStore, planningStore } from "../config/config.ts";
 import { machineName } from "../config/machine-name.ts";
 import { MACHINE_SUFFIX, digestsNow, runningRelease } from "../fleet/door.ts";
-import { CLAIMS_FILE, claimsNow } from "../fleet/fleet-claims.ts";
+import { CLAIMS_FILE, claimsNow } from "../scheduling/door.ts";
 import { PlanError, busyBranches, busyTopics, checkPlans, movePlans } from "../planning/door.ts";
 import { listRecords } from "../store/hub-records.ts";
 import { StoreError } from "../store/private-store-read.ts";

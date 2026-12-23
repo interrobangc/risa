@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // The release of a parked topic's fleet claim on `risa rm` (RISA-1769). rm closes a topic
 // left with only blocked items without marking it done; with fleet placement the next lane
 // step would read its gone lane and merged branch as landed, and the home (and every other
@@ -6,7 +5,7 @@
 // So rm drops this machine's running claim on it instead.
 //
 // - releaseClaim(main, topic, { env, config, hub }): with no fleet target (no inbox store:
-//   no fleet placement), nothing. Otherwise the project's claims (fleet-claims.ts
+//   no fleet placement), nothing. Otherwise the project's claims (claims.ts
 //   claimsNow), and when this machine holds a running claim on TOPIC, dropIn with this
 //   machine named, so the drop's own write checks the claim again: the hub's edit under
 //   its per-project lock, the git path's writeClaims on the file it rereads after the
@@ -15,15 +14,11 @@
 //   `rm: couldn't release …` line when the store or hub can't serve.
 //
 // Nothing here throws to its caller (as jobs/service-release.ts): it never fails rm.
-//
-// CLI (commands/rm.sh's; never through bin/risa), never exiting non-zero:
-//   node claim-release.ts <main checkout> <topic>
-import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { CONFIG_NAME, configIn, loadConfig } from "../config/config.ts";
 import { thisMachine } from "../store/live-backend.ts";
-import { claimsNow, dropIn } from "./fleet-claims.ts";
-import { targetOf } from "./door.ts";
+import { targetOf } from "../fleet/door.ts";
+import { claimsNow, dropIn } from "./claims.ts";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -73,16 +68,4 @@ export function releaseClaim(
     err.push(`rm: couldn't release ${name}'s claim (${message(e)})`);
   }
   return { out, err };
-}
-
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const [main, topic] = process.argv.slice(2);
-  if (!main || !topic) {
-    console.error("rm: usage: claim-release.ts <main checkout> <topic>");
-  } else {
-    const { out, err } = releaseClaim(main, topic);
-    for (const line of out) console.log(line);
-    for (const line of err) console.error(line);
-  }
-  process.exitCode = 0;
 }

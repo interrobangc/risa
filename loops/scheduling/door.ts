@@ -19,6 +19,9 @@ export {
   usableTarget,
 } from "./account-choice.ts";
 export type { AccountDrain, AccountReading } from "./account-choice.ts";
+export { CLAIMS_FILE, ClaimsError, claimName, parseClaims, renderClaims, stale } from "./claim-rules.ts";
+export type { Claims } from "./claim-rules.ts";
+export type { Offer } from "./claim-steps.ts";
 
 const require = createRequire(import.meta.url);
 /** The function NAME of a module loaded by LOAD on the first call. */
@@ -32,3 +35,24 @@ export const clearLaneAccounts = onCall(laneAccountsModule, "clearLaneAccounts")
 const rankOverlayModule = (): typeof import("./rank-overlay.ts") => require("./rank-overlay.ts");
 export const applyRanks = onCall(rankOverlayModule, "applyRanks");
 export const ranksNow = onCall(rankOverlayModule, "ranksNow");
+
+const claimsModule = (): typeof import("./claims.ts") => require("./claims.ts");
+export const claimsNow = onCall(claimsModule, "claimsNow");
+export const claimIn = onCall(claimsModule, "claimIn");
+export const renewIn = onCall(claimsModule, "renewIn");
+export const landIn = onCall(claimsModule, "landIn");
+export const dropIn = onCall(claimsModule, "dropIn");
+
+const claimStepsModule = (): typeof import("./claim-steps.ts") => require("./claim-steps.ts");
+export const applyClaims = onCall(claimStepsModule, "applyClaims");
+export const homeStep = onCall(claimStepsModule, "homeStep");
+export const laneStep = onCall(claimStepsModule, "laneStep");
+export const runningHere = onCall(claimStepsModule, "runningHere");
+
+const claimReleaseModule = (): typeof import("./claim-release.ts") => require("./claim-release.ts");
+export const releaseClaim = onCall(claimReleaseModule, "releaseClaim");
+
+const claimsViewModule = (): typeof import("./claims-view.ts") => require("./claims-view.ts");
+export const claimsListed = onCall(claimsViewModule, "claimsListed");
+export const formatClaims = onCall(claimsViewModule, "formatClaims");
+export const cacheNote = onCall(claimsViewModule, "cacheNote");

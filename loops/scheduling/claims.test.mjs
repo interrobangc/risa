@@ -1,16 +1,17 @@
-// `risa fleet claims` after the claims cutover (RISA-1350): with the marker naming "claims"
+// The claims through the store and the hub (claims.ts, claims-view.ts, claim-release.ts): two fictional
+// machines racing claimIn on a temp bare repo standing in for the inbox store, and `risa fleet claims` after the claims cutover (RISA-1350): with the marker naming "claims"
 // (live-backend.ts) the view lists the hub's claims, not the store's frozen
 // fleet-claims.json; with the hub down, the dispatcher's cached list and its age; before
 // the cutover, the store's file. The hub is faked as the dispatcher's tests fake it (an
 // injected call), and the CLI runs once against a hub that doesn't answer.
-import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
-import { CLAIMS_FILE, renderClaims } from "./fleet-claims.ts";
-import { cacheNote, claimsListed } from "./fleet.ts";
+import { CLAIMS_FILE, ClaimsError, renderClaims } from "./claim-rules.ts";
+import { claimsNow } from "./claims.ts";
+import { cacheNote, claimsListed } from "./claims-view.ts";
 import { releaseClaim } from "./claim-release.ts";
 import { HubDown, connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
@@ -19,7 +20,7 @@ import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { toolChildEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
-import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
@@ -62,6 +63,12 @@ describe("claimsListed", () => {
     expect(got).toEqual({ from: "git", claims: FROZEN });
   });
 
+  it("lets a file that doesn't read through as a ClaimsError naming it, for the command to word", () => {
+    const bad = fakeStore({ [CLAIMS_FILE]: '{"v":2}' });
+    expect(() => claimsListed(bad, { hub: noHub })).toThrow(ClaimsError);
+    expect(() => claimsListed(bad, { hub: noHub })).toThrow(/^fleet-claims\.json: version 2/);
+  });
+
   it("after the cutover lists the hub's claims, not the frozen file, and saves them to the cache", () => {
     const dir = testTempDir("claims-live-");
     const got = claimsListed(after, { hub: (op) => (op === "claims.list" ? LIVE : noHub()), dir });
@@ -92,7 +99,7 @@ describe("claimsListed", () => {
 
 // ---- the CLI, against a hub that doesn't answer ----------------------------------
 
-const FLEET = fileURLToPath(new URL("./fleet.ts", import.meta.url));
+const FLEET = fileURLToPath(new URL("../fleet/fleet.ts", import.meta.url));
 const root = realpathSync(tempDir("fleet-claims-live-"));
 afterAll(() => removeTemp(root));
 const IDENTITY = {
@@ -102,10 +109,52 @@ const IDENTITY = {
   GIT_COMMITTER_EMAIL: "fleet@example.invalid",
 };
 
+const CLAIMS = fileURLToPath(new URL("./claims.ts", import.meta.url));
+const STORE = fileURLToPath(new URL("../store/private-store-write.ts", import.meta.url));
+const raceRemote = join(root, "race.git");
+runGroup("git", ["init", "-q", "--bare", "-b", "main", raceRemote]);
+
+/** One machine's claimIn in its own process and clone. */
+const racer = (/** @type {string} */ name) =>
+  new Promise((resolve, reject) => {
+    const code = `
+      import { storeFor } from ${JSON.stringify(STORE)};
+      import { claimIn } from ${JSON.stringify(CLAIMS)};
+      const r = claimIn(storeFor(${JSON.stringify(raceRemote)}), { project: "orchard", topic: "cider-press", machine: ${JSON.stringify(name)} });
+      console.log(JSON.stringify(r.holder));`;
+    const child = spawnGroup("node", ["--input-type=module", "-e", code], {
+      env: toolChildEnv({
+        RISA_CONFIG: SAMPLE_CONFIG,
+        PATH: process.env.PATH ?? "",
+        HOME: join(root, name, "home"),
+        ...IDENTITY,
+        RISA_INBOX_STORE: join(root, name, "race"),
+      }),
+    });
+    let out = "";
+    let err = "";
+    child.stdout.on("data", (d) => (out += d));
+    child.stderr.on("data", (d) => (err += d));
+    child.on("error", reject);
+    child.on("close", (status) => (status === 0 ? resolve(JSON.parse(out)) : reject(new Error(err))));
+  });
+
+describe("claimIn through the store", () => {
+  it("two writers racing: one holds, the other is refused naming it", async () => {
+    const [a, b] = /** @type {any[]} */ (await Promise.all([racer("mac-a"), racer("mac-b")]));
+    expect(a.machine).toBe(b.machine);
+    const reader = storeFor(raceRemote, { env: { ...process.env, RISA_INBOX_STORE: join(root, "reader") } });
+    reader.names();
+    const got = claimsNow({ store: reader });
+    expect(got.claims).toHaveLength(1);
+    expect(got.claims[0]).toMatchObject({ project: "orchard", topic: "cider-press", machine: a.machine });
+  });
+});
+
 describe("risa fleet claims after the cutover", () => {
   it("--json prints the cache with its age on stderr when the hub is down; drop refuses naming the hub", () => {
     const remote = join(root, "store.git");
-    execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
+    runGroup("git", ["init", "-q", "--bare", "-b", "main", remote]);
     const writer = storeFor(remote, {
       env: { ...process.env, ...IDENTITY, RISA_INBOX_STORE: join(root, "writer") },
     });
@@ -136,7 +185,7 @@ describe("risa fleet claims after the cutover", () => {
       RISA_HUB_URL: DEAD,
     });
     const fleet = (/** @type {string[]} */ args) =>
-      spawnSync("node", [FLEET, "--main", dir, ...args], { encoding: "utf8", env });
+      runGroup("node", [FLEET, "--main", dir, ...args], { encoding: "utf8", env });
 
     const r = fleet(["claims", "--json"]);
     expect(r.status).toBe(0);
@@ -175,6 +224,8 @@ describe("releaseClaim on a hub", () => {
   /** @type {NodeJS.ProcessEnv} */
   let env;
   beforeAll(async () => {
+    // Its folder is there for the hub that opens when the test Postgres doesn't answer.
+    mkdirSync(base, { recursive: true });
     ({ url, drop: dropHub } = await freshHub(join(base, "hub")));
     const remote = join(base, "store.git");
     runGroup("git", ["init", "-q", "--bare", "-b", "main", remote]);
