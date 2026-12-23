@@ -827,6 +827,7 @@ describe("backlog CLI: a broken project config", () => {
       ["../loops/landing/check-and-land.ts", "check-and-land"],
       ["../loops/asks/code-review.ts", "code-review"],
       ["../loops/sessions/open-session.ts", "open-session"],
+      ["../loops/build/topic-prompt.ts", "topic-prompt"],
     ]) {
       const r = spawnSync("node", [new URL(script, import.meta.url).pathname, "x", dir], {
         cwd: dir,

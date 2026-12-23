@@ -125,7 +125,9 @@ if [[ -n \${NO_PARTS:-} && \${1:-} == */status-extra.ts ]]; then exit 0; fi
 exec '${process.execPath}' "$@"
 `,
     );
-    for (const f of ["pnpm", "lsof", "node"]) chmodSync(join(bin, f), 0o755);
+    // The one start that reaches its launch ends here, whatever claude the machine has.
+    writeFileSync(join(bin, "claude"), "#!/usr/bin/env bash\nexit 1\n");
+    for (const f of ["pnpm", "lsof", "node", "claude"]) chmodSync(join(bin, f), 0o755);
     writeFileSync(join(nvm, "nvm.sh"), "nvm() { :; }\n");
     env = {
       ...process.env,
@@ -432,8 +434,8 @@ exec '${process.execPath}' "$@"
       else expect(r.out).not.toMatch(/live slices|slice slot/);
       if (!more.length) {
         expect(existsSync(join(loops, "t-1"))).toBe(true);
-        // The fixture has no prompt texts, so the launch ends there, never at a real session.
-        expect(r.out).toMatch(/^headless launch failed: prompt\.sh slice t 1 exited/m);
+        // The launch is reached and ends at the stub claude's version, never at a real session.
+        expect(r.out).toMatch(/^headless launch failed: not starting slice-t-1: /m);
       }
     } finally {
       sleeper.kill();
