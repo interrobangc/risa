@@ -9,6 +9,7 @@ import { createRequire } from "node:module";
 export { handoffPath, handoffSlice, isFinal, readHandoff, sliceOfName } from "./handoff.ts";
 export { readBranchMerged, sayUnread, worktreeHeads } from "./slice-merged.ts";
 export { handoffMarker, recordName, recordOf } from "./slice-name.ts";
+export type { WatchSources } from "./watch-reading.ts";
 
 const require = createRequire(import.meta.url);
 
@@ -16,12 +17,36 @@ const require = createRequire(import.meta.url);
 export const stackDownAtHandoff: typeof import("./handoff-stack.ts").stackDownAtHandoff = (...args) =>
   (require("./handoff-stack.ts") as typeof import("./handoff-stack.ts")).stackDownAtHandoff(...args);
 
+/** The folder the watch keeps its files in (watch-state.ts), loaded on the first call. */
+export const watchDirOf: typeof import("./watch-state.ts").watchDirOf = (...args) =>
+  (require("./watch-state.ts") as typeof import("./watch-state.ts")).watchDirOf(...args);
+
+/** What the watch last said of a topic: its pending actions and the marks. */
+export const lastWatch: typeof import("./watch-state.ts").lastWatch = (...args) =>
+  (require("./watch-state.ts") as typeof import("./watch-state.ts")).lastWatch(...args);
+
 // These load with import(), so each answers with a promise: what they reach awaits at its top, or ends
 // the process on a broken config, and require() refuses the first.
 
-/** One pass of the watch over a topic's slices (sessions/watch.ts). */
-export const reading = async (...args: Parameters<typeof import("../sessions/watch.ts").reading>) =>
-  (await import("../sessions/watch.ts")).reading(...args);
+/** One pass of the watch over a topic's slices (watch-reading.ts). */
+export const reading = async (...args: Parameters<typeof import("./watch-reading.ts").reading>) =>
+  (await import("./watch-reading.ts")).reading(...args);
+
+/** The first pass with something to act on, or null at its timeout. */
+export const nextReading = async (...args: Parameters<typeof import("./watch-reading.ts").nextReading>) =>
+  (await import("./watch-reading.ts")).nextReading(...args);
+
+/** A pass in words. */
+export const formatReading = async (...args: Parameters<typeof import("./watch-reading.ts").formatReading>) =>
+  (await import("./watch-reading.ts")).formatReading(...args);
+
+/** A slice's hand-off read out, and so read (watch-acts.ts). */
+export const readHandoffOut = async (...args: Parameters<typeof import("./watch-acts.ts").readHandoffOut>) =>
+  (await import("./watch-acts.ts")).readHandoffOut(...args);
+
+/** What an orchestrator did about a slice, marked. */
+export const markSlice = async (...args: Parameters<typeof import("./watch-acts.ts").markSlice>) =>
+  (await import("./watch-acts.ts")).markSlice(...args);
 
 /** The prompt of a slice's agent (slice-prompt.ts). */
 export const slicePrompt = async (...args: Parameters<typeof import("./slice-prompt.ts").slicePrompt>) =>
