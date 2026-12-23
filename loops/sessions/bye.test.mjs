@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import "../test-support/config-fixture.mjs";
-import { byeLines, byeVerdict, jobsOf } from "./bye-verdict.ts";
+import { byeLines, byeVerdict, jobsOf, planUnsavedOf } from "./bye-verdict.ts";
 
 /** Facts for a clean prd session, with overrides. */
 const facts = (over = {}) => ({
@@ -187,6 +187,23 @@ describe("the verdict", () => {
     const v = byeVerdict(facts({ worktree: tree(), left: { worktrees: ["/r/.loops/w-2"], branches: [] } }));
     expect(v.clean).toBe(false);
     expect(v.open.map((o) => `${o.what}: ${o.detail}`)).toEqual(["a worktree still out: /r/.loops/w-2"]);
+  });
+
+  it("asks for the plan's status only for a prd session with its worktree", () => {
+    const calls = [];
+    const ask = (topic, dir) => {
+      calls.push([topic, dir]);
+      return true;
+    };
+    for (const role of ["slice", "plan", "hotfix", "backlog", "inbox", "recovery", "session"])
+      expect(planUnsavedOf(role, "w", "/r/.loops/w", ask), role).toBe(false);
+    expect(planUnsavedOf("prd", "w", null, ask)).toBe(false);
+    expect(planUnsavedOf("prd", "", "/r/.loops/w", ask)).toBe(false);
+    expect(calls).toEqual([]);
+
+    expect(planUnsavedOf("prd", "w", "/r/.loops/w", ask)).toBe(true);
+    expect(calls).toEqual([["w", "/r/.loops/w"]]);
+    expect(planUnsavedOf("prd", "w", "/r/.loops/w", () => false)).toBe(false);
   });
 
   it("counts no shell running the context hook, the settings file's own command too, as a background job", () => {

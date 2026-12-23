@@ -73,7 +73,7 @@ import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
 import { oursAbove } from "../providers/door.ts";
 import { nameOf, topicOfName } from "../roles/door.ts";
 import { processTable } from "../shared/processes.ts";
-import { OPEN, byeLines, byeVerdict, jobsOf } from "./bye-verdict.ts";
+import { OPEN, byeLines, byeVerdict, jobsOf, planUnsavedOf } from "./bye-verdict.ts";
 import type { Facts, Lease } from "./bye-verdict.ts";
 import { recordOfClaude } from "./record-target.ts";
 import { defaultDir, readRecords, takenBy, writeRecord } from "./record.ts";
@@ -273,8 +273,9 @@ async function gather<L extends Lease>(
       .filter((b: string) => b && !out.has(b));
   }
   // A store topic's plan unsaved in the prd session's own worktree (best effort: no store, no answer).
-  const planUnsaved =
-    role === "prd" && !!topic && !!worktree && given.planUnsaved(topic, worktree.path, main);
+  const planUnsaved = planUnsavedOf(role, topic, worktree?.path ?? null, (t, dir) =>
+    given.planUnsaved(t, dir, main),
+  );
   // A prd session's own worktree gone: its branch is read past its last landing, with its row.
   let landing: Facts["landing"] = null;
   if (role === "prd" && topic && own && !worktrees.includes(own)) {

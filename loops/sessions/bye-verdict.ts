@@ -225,6 +225,17 @@ export function byeLines(f: Facts, v: ReturnType<typeof byeVerdict>, { dryRun = 
   return lines;
 }
 
+/**
+ * Whether a prd session's plan is unsaved, by ASK (its topic, its worktree). Never asked for another role,
+ * nor without a topic and worktree.
+ */
+export const planUnsavedOf = (
+  role: string,
+  topic: string,
+  dir: string | null,
+  ask: (topic: string, dir: string) => boolean,
+): boolean => role === "prd" && topic !== "" && dir !== null && ask(topic, dir);
+
 const SHELL = /^(?:\S*\/)?(?:bash|zsh|sh)$/;
 
 /**
