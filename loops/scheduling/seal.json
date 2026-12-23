@@ -1,0 +1,40 @@
+{
+  "door": "loops/scheduling/door.ts",
+  "entries": ["loops/scheduling/checkpoint-due.ts"],
+  "imports": [
+    "backlog",
+    "config",
+    "fleet",
+    "planning",
+    "providers",
+    "queueing",
+    "sessions",
+    "usage",
+    "loops/store/live-backend.ts"
+  ],
+  "exports": [
+    "applyRanks",
+    "autoSwapDecision",
+    "autoSwapState",
+    "clearLaneAccounts",
+    "headroomAccount",
+    "laneAccountStep",
+    "ranksNow",
+    "sliceAccount",
+    "swapPercent",
+    "swapTarget",
+    "swapText",
+    "usableTarget"
+  ],
+  "leaving": {
+    "loops/dispatch/dispatch-pick.ts": "Part 3 for its two values, dispatch's round for PickFacts",
+    "loops/fleet/fleet-records.ts": "dispatch's round"
+  },
+  "entering": {
+    "loops/fleet/claim-release.ts": "Part 2",
+    "loops/fleet/fleet-budget.ts": "Part 3",
+    "loops/fleet/fleet-claims.ts": "Part 2",
+    "loops/fleet/fleet-queue.ts": "Part 4",
+    "loops/scheduling/account-choice.ts": "Part 6 of rewrite-build-14"
+  }
+}
