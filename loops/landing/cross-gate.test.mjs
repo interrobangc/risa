@@ -52,6 +52,12 @@ describe("the home gate", () => {
     expect(decide({}, { planText: `# Plan\n\n${slice(1)}` })).toEqual({ refusal: null, notes: [], read: [] });
   });
 
+  it("refuses a plan whose sides don't read, and asks nothing", () => {
+    const r = decide({}, { planText: `# Plan\n\n${slice(1, "Bad Name!")}` });
+    expect(r.refusal).toContain("the plan's sides don't read");
+    expect(r).toMatchObject({ notes: [], read: [] });
+  });
+
   it("passes a side that is there, clean and level", () => {
     const read = ["side", "hasBranch", "onBranch", "changed", "level"];
     expect(decide()).toEqual({ refusal: null, notes: [], read });
