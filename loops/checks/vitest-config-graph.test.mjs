@@ -27,7 +27,6 @@ const treeOf = (/** @type {Record<string, string>} */ files) => {
 // them, and Vitest ran nothing (RISA-4280).
 const KNOWN = [
   "ci/test-times.mjs",
-  "ci/tier-data.mjs",
   "loops/asks/skeptics.ts",
   "loops/cost/metrics.ts",
   "loops/importer-tests.ts",

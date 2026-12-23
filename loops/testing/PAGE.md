@@ -33,14 +33,13 @@ Beside them, imported by none (`beside`): what CI runs to write a verdict, the d
 - Landing's run log or a branch's topic.
 - How the backlog stores an item: CI's filing hands the change over.
 - What usage, sessions or landing make of a check's time.
+- The backlog's commands, in the client. _Mistake: its `Io` ran three of them, for blame and filing alone._
 
 **Others must never:**
 
 - Parse the check log, or count a line's fields: they build its path at most, and hand its text to the door. _Mistake: the cost report split its lines to learn whether an old one could name flakes._
 - Import a file of the CI client, or build its `Io` themselves. _Mistakes: five files did, and the client itself created notices and wrote landing's run log._
 - Read the durations table or the kinds' file by path. _Mistakes: five files imported the kinds' module and two the table's._
-
-- The backlog's commands, in the client. _Mistake: its `Io` ran three of them, for blame and filing alone._
 
 ## How to abstract here
 

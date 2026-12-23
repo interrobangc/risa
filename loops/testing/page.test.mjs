@@ -57,12 +57,13 @@ const importsOf = (file) =>
     .filter((f) => existsSync(join(ROOT, f)));
 
 const textIn = (/** @type {string} */ f) => readFileSync(join(ROOT, f), "utf8");
-/** A static import or re-export of a value, or a lazy import: not one of types alone. */
+/** A static import or re-export of a value, a bare import, or a lazy one: not `import("x").Type`, types alone. */
 const LOADS =
-  /^(?:import|export)\b(?! type\b)[^;]*?\bfrom\s*"(\.[^"]+)"|(?:\bawait|=>)\s+import\(\s*"(\.[^"]+)"/gm;
+  /^(?:import|export)\b(?! type\b)[^;]*?\bfrom\s*"(\.[^"]+)"|^import\s*"(\.[^"]+)"|(?<!\btypeof )\bimport\(\s*"(\.[^"]+)"\s*\)(?!\.(?!then\b))/gm;
+const loadsIn = (/** @type {string} */ text) =>
+  [...text.matchAll(LOADS)].map((m) => m[1] ?? m[2] ?? m[3] ?? "");
 /** What FILE loads as it runs, from the root. @param {string} file */
-const loadsOf = (file) =>
-  [...textIn(file).matchAll(LOADS)].map((m) => posix.join(posix.dirname(file), m[1] ?? m[2] ?? ""));
+const loadsOf = (file) => loadsIn(textIn(file)).map((to) => posix.join(posix.dirname(file), to));
 
 /** What TEXT names that NEVER lists. @param {string} text */
 const neverWords = (text) => NEVER.flatMap((re) => text.match(re) ?? []);
@@ -174,7 +175,20 @@ describe("testing's page", () => {
           f,
         ).toEqual([]);
     }
-    // The walk reads a lazy import and leaves out one of types alone.
+    // The walk reads every import that loads, and leaves out one of types alone.
+    expect(
+      loadsIn(`import "./a.mjs";
+import {
+  b,
+} from "./b.mjs";
+export { c } from "./c.mjs";
+import type { D } from "./no.ts";
+/** @type {import("./no.mjs").E} */
+const f = () => { return import("./f.mjs"); };
+import("./g.mjs").then(use);
+type H = typeof import("./no.ts");
+const i = (await import("./i.mjs")).i;`),
+    ).toEqual(["./a.mjs", "./b.mjs", "./c.mjs", "./f.mjs", "./g.mjs", "./i.mjs"]);
     expect(loadsOf("ci/ci-runs.mjs")).toEqual(expect.arrayContaining(["ci/ci-io.mjs", "ci/job-causes.mjs"]));
     expect(importsOf("ci/job-causes.mjs")).toContain("ci/ci-io.mjs");
     expect(loadsOf("ci/job-causes.mjs")).toEqual(["ci/verdict-shape.mjs"]);
