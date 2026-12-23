@@ -1,0 +1,361 @@
+#!/usr/bin/env node
+// The checks of a branch's tip that no CI tier makes, as a phase of the landing (phase-result.ts):
+//
+//   context   the context map (docs/context-map.json) is docs to the tiers, the tooling tests and a
+//             carried CI verdict, so a landing that changes it runs the context check, then the map's
+//             format check, on the tip: it is what catches a bad merge of the map (RISA-2444, RISA-2449).
+//   tooling   at tier none in the landing queue, a change check-plan's quick mode calls tooling runs the
+//             project's tooling tests (commands.toolingTests, else its check) on the tip, under a check
+//             lease (RISA-1585), unless a passing run of them is recorded for it. A tip that lacks the
+//             trunk answers `sync` first, so the tests run on the landing's merge (RISA-2813).
+//
+//   node landing/tip-checks.ts context|tooling --out <file> --branch <b> --tip <sha> --base <the trunk as
+//       the landing sees it> --main <checkout> --loops <its .loops> --worktree <the branch's> [--synced]
+//       (--synced: the landing has just answered the tooling gate's `sync`)
+//
+// A go names `checkline`, the landing report's line, when something was checked or read.
+import { spawn, spawnSync } from "node:child_process";
+import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
+import { constants, tmpdir } from "node:os";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+
+import { checkPlanFor, isDocsFile } from "../check-plan.ts";
+import { MAP_PATH, loadConfig } from "../config/config.ts";
+import { isMain } from "../shared/is-main.mjs";
+import { runLogIn } from "../shared/run-log-path.ts";
+import { type Cause, type PhaseResult, writePhase } from "./phase-result.ts";
+import { appendEvent } from "./run-log.ts";
+
+const LOOPS = join(import.meta.dirname, "..");
+const short = (sha: string) => sha.slice(0, 7);
+const refuse = (why: string, exit = 1, cause: Cause = "ci"): PhaseResult => ({
+  outcome: "refuse",
+  cause,
+  why,
+  exit,
+});
+const checked = (checkline: string): PhaseResult => ({ outcome: "go", values: { checkline } });
+
+type Ran = { ok: boolean; out: string };
+
+/** What the context gate reads, each where it is first needed. */
+export type ContextFacts = {
+  branch: string;
+  tip: string;
+  worktree: string;
+  /** whether the tip holds the map's reader: Risa's own repo does */
+  hasReader: boolean;
+  /** the worktree is there, at the tip and clean */
+  ready(): boolean;
+  check(): Ran;
+  /** the map's format check; null on a tip cut before there was one */
+  format(): Ran | null;
+  say(line: string): void;
+  warn(text: string): void;
+};
+
+/** The context gate of a branch that changes the map. */
+export function contextGate(f: ContextFacts): PhaseResult {
+  if (!f.hasReader) return { outcome: "go" };
+  const at = short(f.tip);
+  if (!f.ready())
+    return refuse(
+      `${f.branch} changes ${MAP_PATH}, whose context check runs in its worktree at its tip, and ${f.worktree} isn't there, at ${at} and clean: nothing landed`,
+    );
+  const read = f.check();
+  if (!read.ok) {
+    f.warn(read.out);
+    return refuse(`${f.branch}'s ${MAP_PATH} fails the context check on ${at}: nothing landed`, 5);
+  }
+  const format = f.format();
+  if (format && !format.ok) {
+    f.warn(format.out);
+    return refuse(`${f.branch}'s ${MAP_PATH} fails the format check on ${at}: nothing landed`, 5);
+  }
+  const line = `context check passed on ${at} (${read.out})${format ? "; format ok" : ""}`;
+  f.say(`check: ${line}`);
+  return checked(line);
+}
+
+/** What a recorded check is judged by, each read only when the ones before leave it open. */
+export type RecordFacts = {
+  tip: string;
+  /** whether COMMIT's tree is the tip's: an amended commit, or the same work committed again */
+  sameTree(commit: string): boolean;
+  holdsTrunk(): boolean;
+  isTrunk(commit: string): boolean;
+  /** a merge on the tip's own line since the trunk */
+  mergedSince(): boolean;
+};
+
+/**
+ * What the worktree's check record (`<tip> full|quick <base> …`, which `check` writes) says of
+ * the tip: a passing check to read in place of a run (`read`, RISA-1980), one narrowed past its
+ * cap (`capped`, RISA-2174: it left tests to a CI that tier none never runs), or nothing. A full
+ * check counts on the tip's tree, whichever commit it ran on (RISA-4624); a quick one only on the
+ * tip itself, holding the trunk with no merge since, its diff begun at that trunk: check-hook.sh
+ * moves a quick base to the last merge, so the record's base alone doesn't say what it tested.
+ */
+export function checkRecord(line: string, f: RecordFacts): { mode: string; says: "read" | "capped" } | null {
+  const [tip = "", mode = "", base = "", rest = ""] = line.trim().split(/\s+/);
+  if (!tip || !(tip === f.tip || (mode === "full" && f.sameTree(tip)))) return null;
+  if (base === "--capped" || (mode === "quick" && rest.startsWith("--capped")))
+    return { mode, says: "capped" };
+  if (mode === "full") return { mode, says: "read" };
+  const covers = f.holdsTrunk() && mode === "quick" && Boolean(base) && f.isTrunk(base) && !f.mergedSince();
+  return covers ? { mode, says: "read" } : null;
+}
+
+/** What a tooling run's record (`<tree> <state> <command>`, tooling-record.ts) says of TREE and COMMAND. */
+export function runRecord(line: string, tree: string, command: string): "pass" | "capped" | null {
+  const m = /^\s*(\S+)\s+(\S+)\s+(.*?)\s*$/.exec(line.split("\n")[0] ?? "");
+  if (!m || m[1] !== tree || m[3] !== command) return null;
+  return m[2] === "pass" || m[2] === "capped" ? m[2] : null;
+}
+
+/** What the tooling gate reads and does, each where it is first needed. */
+export type ToolingFacts = {
+  branch: string;
+  tip: string;
+  /** the trunk as the landing sees it */
+  trunk: string;
+  worktree: string;
+  /** the landing has answered this gate's `sync` already: what it changes was judged then */
+  synced: boolean;
+  /** the branch's changed files; null when they can't be read */
+  changed(): string[] | null;
+  /** whether FILES, none of them docs, change tooling; null when the check plan can't tell */
+  tooling(files: string[]): boolean | null;
+  /** the project's tooling tests; null when its config sets none */
+  command(): string | null;
+  ready(): boolean;
+  record: RecordFacts;
+  /** the worktree's check record, and its tooling run's; "" with none */
+  checkedLine(): string;
+  ranLine(): string;
+  tree(): string;
+  /** the tests in the worktree, under a check lease: their exit code, their output's last lines and their seconds */
+  run(command: string): Promise<{ code: number; tail: string; seconds: number }>;
+  /** the run log's land-tooling line; RECORD names a passing run read in place of one */
+  log(exit: number, seconds: number, record?: string): void;
+  /** whether the branch still points at the tip */
+  still(): boolean;
+  say(line: string): void;
+  warn(text: string): void;
+};
+
+export async function toolingGate(f: ToolingFacts): Promise<PhaseResult> {
+  const at = short(f.tip);
+  const unread = (what: string) => refuse(`${what} for its tooling tests: nothing landed`);
+  if (!f.synced) {
+    const changed = f.changed();
+    if (!changed) return unread(`couldn't read ${f.branch}'s changed files`);
+    const code = changed.filter((file) => !isDocsFile(file));
+    if (!code.length) return { outcome: "go" };
+    const tooling = f.tooling(code);
+    if (tooling === null) return unread(`check-plan.mjs couldn't read ${f.branch}'s changed files`);
+    if (!tooling) return { outcome: "go" };
+  }
+  const command = f.command();
+  if (command === null)
+    return refuse(
+      `the config sets neither commands.toolingTests nor commands.check, for ${f.branch}'s tooling tests: nothing landed`,
+    );
+  if (!f.synced && !f.record.holdsTrunk())
+    return { outcome: "sync", reason: `its tooling tests run on the merge with ${f.trunk}` };
+  if (!f.ready())
+    return refuse(
+      `${f.branch} changes tooling, whose tests run in its worktree at its tip, and ${f.worktree} isn't there, at ${at} and clean: nothing landed`,
+    );
+  const passed = (line: string) => {
+    f.say(`check: ${line}`);
+    return checked(line);
+  };
+  const recorded = checkRecord(f.checkedLine(), f.record);
+  if (recorded?.says === "read") {
+    f.log(0, 0, recorded.mode);
+    return passed(`tooling tests not run again: read the passing ${recorded.mode} check recorded on ${at}`);
+  }
+  if (recorded)
+    f.say(
+      `the ${recorded.mode} check recorded on ${at} was capped (its unit step narrowed past RISA_AFFECTED_CAP, leaving tests to CI): not reading it`,
+    );
+  const ran = runRecord(f.ranLine(), f.tree(), command);
+  if (ran === "pass") {
+    f.log(0, 0, "tooling-run");
+    return passed(
+      `tooling tests not run again: read the passing \`${command}\` run recorded on ${at}'s tree`,
+    );
+  }
+  if (ran)
+    f.say(
+      `the tooling run (\`${command}\`) recorded on ${at}'s tree was capped (a step narrowed past its cap, leaving tests to CI): not reading it`,
+    );
+  f.say(
+    `tier none, and ${f.branch} changes tooling: running its tooling tests (\`${command}\`) on ${at} at the landing queue's head`,
+  );
+  const { code, tail, seconds } = await f.run(command);
+  f.log(code, seconds);
+  if (code) f.warn(tail);
+  if (code === 75)
+    return refuse(
+      `no check lease came free for ${f.branch}'s tooling tests (or they exited 75): nothing landed; land again`,
+      75,
+    );
+  if (code)
+    return refuse(`the tooling tests (\`${command}\`) failed on ${at} (exit ${code}): nothing landed`, 5);
+  if (!f.still())
+    return refuse(`${f.branch}'s tip moved during the tooling tests: nothing landed`, 1, "tip-moved");
+  return passed(`tooling tests (\`${command}\`) passed on ${at}`);
+}
+
+type Options = {
+  branch: string;
+  tip: string;
+  base: string;
+  main: string;
+  loops: string;
+  worktree: string;
+  synced: boolean;
+};
+
+const trimmed = (s: string | null) => (s ?? "").replace(/\n+$/, "");
+const say = (line: string) => console.log(line);
+const warn = (text: string) => void (text && console.error(text));
+const gitIn =
+  (dir: string) =>
+  (...args: string[]) => {
+    const r = spawnSync("git", ["-C", dir, ...args], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    return r.status === 0 ? trimmed(r.stdout) : null;
+  };
+const node = (cwd: string, ...args: string[]): Ran => {
+  const r = spawnSync("bash", ["-c", 'node "$@" 2>&1', "node", ...args], { cwd, encoding: "utf8" });
+  return { ok: r.status === 0, out: trimmed(r.stdout) };
+};
+
+/** The worktree is there, at the tip and clean. */
+const readyAt = (o: Options) => () => {
+  const git = gitIn(o.worktree);
+  return existsSync(o.worktree) && git("rev-parse", "HEAD") === o.tip && git("status", "--porcelain") === "";
+};
+
+function runContext(o: Options): PhaseResult {
+  const git = gitIn(o.main);
+  const holds = (file: string) => git("cat-file", "-e", `${o.tip}:${file}`) !== null;
+  // A tip cut before mjs-to-ts holds the reader as .mjs.
+  const reader = ["loops/context-map.ts", "loops/context-map.mjs"].find(holds);
+  const format = "loops/checks/format-check.ts";
+  return contextGate({
+    branch: o.branch,
+    tip: o.tip,
+    worktree: o.worktree,
+    hasReader: Boolean(reader),
+    ready: readyAt(o),
+    check: () => node(o.worktree, reader ?? "", "--check"),
+    format: () => (holds(format) ? node(o.worktree, format, "--check", MAP_PATH) : null),
+    say,
+    warn,
+  });
+}
+
+/** COMMAND in the branch's worktree, under a check lease taken from the main checkout; TERM and INT end it, then this. */
+async function runTests(o: Options, command: string) {
+  const dir = mkdtempSync(join(tmpdir(), "risa-land-tooling-"));
+  const log = join(dir, "log");
+  const fd = openSync(log, "w");
+  const started = Date.now();
+  const inside = ["bash", "-c", 'cd "$1" && eval "$2"', "tooling-tests", o.worktree, command];
+  const child = spawn(
+    join(LOOPS, "lease.sh"),
+    ["run", "check", "--label", `tooling tests of ${o.branch}`, "--", ...inside],
+    { cwd: o.main, env: { ...process.env, RISA_LEASE_PRIORITY: "1" }, stdio: ["ignore", fd, fd] },
+  );
+  let stopped = false;
+  const stop = () => {
+    stopped = true;
+    child.kill("SIGTERM");
+  };
+  process.on("SIGTERM", stop).on("SIGINT", stop);
+  const code = await new Promise<number>((resolve) => {
+    child.on("error", () => resolve(127));
+    child.on("close", (n: number | null, signal: NodeJS.Signals | null) =>
+      resolve(n ?? 128 + (signal ? constants.signals[signal] : 0)),
+    );
+  });
+  process.off("SIGTERM", stop).off("SIGINT", stop);
+  closeSync(fd);
+  const tail = trimmed(readFileSync(log, "utf8")).split("\n").slice(-20).join("\n");
+  rmSync(dir, { recursive: true, force: true });
+  if (stopped) process.exit(143);
+  return { code, tail, seconds: Math.floor((Date.now() - started) / 1000) };
+}
+
+async function runTooling(o: Options): Promise<PhaseResult> {
+  const project = loadConfig();
+  const { config } = project;
+  const git = gitIn(o.main);
+  const tooling = (files: string[]) => {
+    try {
+      return Boolean(checkPlanFor(project, { repo: o.main }).planCheck(files, "quick").tooling);
+    } catch (e) {
+      warn(`check-plan: ${(e as Error).message}`);
+      return null;
+    }
+  };
+  const inGitDir = (name: string) => () => {
+    const file = join(gitIn(o.worktree)("rev-parse", "--absolute-git-dir") ?? "", `${config.name}-${name}`);
+    return existsSync(file) ? (readFileSync(file, "utf8").split("\n")[0] ?? "") : "";
+  };
+  const commit = (ref: string) => git("rev-parse", "-q", "--verify", `${ref}^{commit}`);
+  const tree = () => git("rev-parse", `${o.tip}^{tree}`) ?? "";
+  return toolingGate({
+    branch: o.branch,
+    tip: o.tip,
+    trunk: o.base,
+    worktree: o.worktree,
+    synced: o.synced,
+    changed: () => git("diff", "--name-only", `${o.base}...${o.branch}`)?.split("\n").filter(Boolean) ?? null,
+    tooling,
+    command: () => config.commands?.toolingTests ?? config.commands?.check ?? null,
+    ready: readyAt(o),
+    record: {
+      tip: o.tip,
+      sameTree: (sha) => git("rev-parse", "-q", "--verify", `${sha}^{tree}`) === tree(),
+      holdsTrunk: () => git("merge-base", "--is-ancestor", o.base, o.tip) !== null,
+      isTrunk: (sha) => commit(sha) !== null && commit(sha) === commit(o.base),
+      mergedSince: () =>
+        Boolean(git("rev-list", "--first-parent", "--merges", "-n", "1", o.tip, "--not", o.base)),
+    },
+    checkedLine: inGitDir("checked"),
+    ranLine: inGitDir("tooling-run"),
+    tree,
+    run: (command) => runTests(o, command),
+    log: (exit, seconds, record) =>
+      void appendEvent(runLogIn(process.env, o.loops), "land-tooling", {
+        ...{ branch: o.branch, tip: o.tip, exit, seconds },
+        ...(record ? { record } : {}),
+      }),
+    still: () => git("rev-parse", o.branch) === o.tip,
+    say,
+    warn,
+  });
+}
+
+if (isMain(import.meta.url)) {
+  const text = { type: "string", default: "" } as const;
+  const { values: v, positionals } = parseArgs({
+    allowPositionals: true,
+    options: {
+      ...{ out: text, branch: text, tip: text, base: text, main: text, loops: text, worktree: text },
+      synced: { type: "boolean", default: false },
+    },
+  });
+  const [gate] = positionals;
+  if (gate !== "context" && gate !== "tooling") throw new Error(`tip-checks: no gate ${gate}`);
+  writePhase(v.out, await (gate === "context" ? runContext(v) : runTooling(v)));
+}

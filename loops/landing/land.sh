@@ -35,17 +35,9 @@
 # It refuses unless the branch already contains dev's work (`sync`;
 # backlog-only commits on dev don't count) and, for a prd/ or hotfix/ branch,
 # a CI verdict for its tier (ci/ci.mjs gate, gate.mjs).
-# Between the two, the cross-repo gates (landing/cross-gate.ts): the tool's own prd/
-# branch of a plan with sides (landing/cross.ts) refuses until each side's topic branch
-# is clean and synced with its trunk (a side not started yet only holds the home's
-# last landing, and an earlier one prints that it waits); a side's branch
-# (one with a marker) until the home landed and its risaVersion names an installed
-# release whose tag carries that landing. --force keeps them; --force --by-user
-# skips them, and the report and the to-test file say so.
-# Then the landing check (landing/land-fence.ts): with `claims` on the hub, a prd/ branch
-# refuses while another machine's running claim holds its topic, or while the hub
-# can't be asked; --force --by-user skips it as it skips the cross-repo gates. It
-# runs again after the CI gate, before the landing's journal starts.
+# What refuses a landing before any gate, and the cross-repo gates (landing/cross-gate.ts), the landing
+# check (landing/land-fence.ts, again after the CI gate) and the tier, are a phase, landing/land-preconditions.ts:
+# --force keeps those two gates; --force --by-user skips them, and the report and the to-test file say so.
 # The unsynced landing: when dev's commits since the last sync share no file with
 # the branch and bring no risky one (landing/dev-brought.ts), land typechecks a temporary
 # merge in the branch's worktree (unsynced.sh, in a check lease; none for a
@@ -120,15 +112,8 @@
 # no queue call, but for a PR landing's quarantine commit still owed (no `quarantined`
 # in the journal): it enters (never hot) at its dev-sync step, makes the commit at the
 # head and leaves. Not live, none of this runs.
-# The tooling gate (tooling_gate; RISA-1585): with the queue live, a tier-none landing
-# whose changed files (against the synced trunk) check-plan's quick mode calls tooling
-# runs the project's tooling tests (commands.toolingTests, else its check) at the head,
-# in the branch's worktree on its tip, in a check lease: green lands (its check line
-# says so), red refuses as a red CI verdict does (exit 5, the command's last lines on
-# stderr), each run a land-tooling run-log line. Docs only, or not live: nothing runs.
-# A tip lacking the trunk is synced first (land_sync's tooling mode, RISA-2813), so
-# the tests run on the landing's merge. A passing check recorded on the same tip, which
-# holds the trunk, is read instead of rerun (RISA-1980).
+# The tip's own checks (landing/tip-checks.ts), where no CI tier makes them: the context map, and with
+# the queue live the tooling tests of a tier-none landing (RISA-1585).
 # --force and --no-review each need a land skeptic's go for this topic, tip and
 # action (--skeptic <id>, repeated for both; landing/land-skeptic.ts) or the user's word
 # (--by-user). A `no` refuses with its why. A --no-review go on an older tip carries to
@@ -236,7 +221,7 @@ source "$(dirname "$0")/run-phase.sh"
 use_node || true
 
 what="" msg="" force="" path="" noreview="" tier="" why="" fixes=""
-proposal="" proposal_why="" tierline="" gate_base="" gate_run="" gate_flakes="" gate_kind="" to_test_file="" to_test_stem="" to_test_name=""
+tierline="" gate_base="" gate_run="" gate_flakes="" gate_kind="" to_test_file="" to_test_stem="" to_test_name=""
 unsynced="" unsynced_tc="" unsynced_line="" unsynced_report="" cross_skipped="" fence_skipped=""
 resync_why="" land_syncs=0 synced_report="" gate_reruns=0 gate_rerun="" rerun_report="" land_here=$(cd "$(dirname "$0")" && pwd)
 skeptics="" byuser="" skeptic_tip="" verdict_lines="" stale_pushed="" resume="" journal_at="" noticed="" split_filed="" head_pushed="" closing="" codex_off=""
@@ -505,27 +490,32 @@ plan_text() {
   fi
 }
 
-# plan_finish [ARG…] → commands/plan-finish-front.ts for this topic (a plan/ landing: the skeptic's
-# verdict on a draft row, a store topic's plans leak; then the row loses draft; with
-# --check it only judges), on the backlog's config as backlog_run reads it. Refuses
-# (dies, cause skeptic) with its reason; its exit 3 (CARD_EXIT) is the card gate's
-# refusal, cause card.
-plan_finish() {
-  local out rc=0
-  out=$(
-    # shellcheck source=backlog-config.sh
-    source "$loops_lib_dir/backlog-config.sh"
-    backlog_config "$loops_lib_dir/.." || exit 2
-    cd "$main" && node "$land_here/../commands/plan-finish-front.ts" "$topic" --repo "$main" --trunk "$drift_ref" \
-      --skeptic-dir "$skeptic_dir" "$@" 2>&1
-  ) || rc=$?
-  ((rc == 0)) || {
-    refuse_cause=skeptic
-    ((rc != 3)) || refuse_cause=card
-    die "${out:-commands/plan-finish-front.ts failed (exit $rc)}"
-  }
-  plan_out=$out
-  [[ -z $out ]] || echo "$out"
+# phase_refused → ends the landing on a phase's refusal (run_phase), its cause, first line and
+# exit the phase's; nothing on any other answer.
+phase_refused() {
+  [[ $phase_outcome == refuse ]] || return 0
+  refuse_cause=$phase_cause
+  refuse_why=$phase_why
+  echo "$phase_why" >&2
+  exit "$phase_exit"
+}
+# precondition STAGE [ARG…] → that stage of what refuses a landing before any gate
+# (landing/land-preconditions-acts.ts: first, last, authorize, fence, finish); its values in phase_*.
+precondition() {
+  local id ids=()
+  for id in $skeptics; do ids+=(--skeptic "$id"); done
+  phase_ended="" phase_plan_idle="" phase_verdicts="" phase_skeptic_tip="" phase_tier="" phase_tier_why="" phase_tierline=""
+  phase_checkline="" phase_cross_skipped="" phase_fence_skipped=""
+  run_phase "$land_here/land-preconditions-acts.ts" "$1" --branch "$branch" --main "$main" --loops "$loops" \
+    --trunk "$trunk" --base "$drift_ref" --worktree "$dir" --skeptic-dir "$skeptic_dir" ${force:+--force} \
+    ${byuser:+--by-user} ${ids[@]+"${ids[@]}"} "${@:2}"
+  phase_refused
+}
+# authorize TIP WHY → the skeptic's go or the user's word for --no-review, noted for the report; anything
+# else refuses, naming both ways and WHY.
+authorize() {
+  precondition authorize --action no-review --tip "$1" "--because=$2"
+  verdict_lines+=$phase_verdicts
 }
 
 # land_sync WHY → instead of the drift refusal, merge the trunk into the branch in
@@ -648,29 +638,16 @@ land_sync() {
   [[ -z ${code_gate_read:-} ]] || code_gate
 }
 
-# land_fence [wait] → the landing check (landing/land-fence.ts): its refusal, unless --force
-# --by-user skips it (echoed, and kept in fence_skipped for the landing report). Run
-# with the other refusals and again after the gate, never after a journal_start: a
-# refusal there would leave a cut-off landing, and a skip would miss the report (but for
-# hub_held, whose refusal drops the journal). With `wait` (after the gate) it waits for a
-# hub that doesn't answer, unless its refusal would be skipped anyway.
+# land_fence → the landing check again (landing/land-fence.ts), after the gate: never after a journal_start,
+# where a refusal would leave a cut-off landing and a skip would miss the report (but for hub_held, whose
+# refusal drops the journal). It waits for a hub that doesn't answer, unless its refusal would be skipped.
 land_fence() {
-  local rc=0 line skip wait=${1:-}
+  local wait=1
   [[ -z $force || -z $byuser ]] || wait=""
-  # It passes any other branch with no hub call (plan/ and hotfix/ are never claimed):
-  # no process for it (RISA-3465).
+  # Any other branch passes with no hub call (plan/ and hotfix/ are never claimed): no process (RISA-3465).
   [[ $branch == "$prd_prefix"* ]] || return 0
-  # Its retries' lines (a hub that doesn't answer yet) go to stderr as they come.
-  line=$(node "$land_here/land-fence.ts" check --branch "$branch" --main "$main" ${wait:+--wait}) || rc=$?
-  ((rc)) || return 0
-  if [[ -z $force || -z $byuser ]]; then
-    refuse_cause=fence
-    die "${line:-the landing check (landing/land-fence.ts) failed (exit $rc)}"
-  fi
-  skip="the landing check was skipped (--force --by-user): ${line:-exit $rc}"
-  [[ $skip != "$fence_skipped" ]] || return 0
-  fence_skipped=$skip
-  echo "$fence_skipped"
+  precondition fence ${wait:+--wait} "--skipped=$fence_skipped"
+  fence_skipped=${phase_fence_skipped:-$fence_skipped}
 }
 # land_migrations → the migration clash check (landing/land-migrations.ts) against the trunk
 # as the landing sees it (drift_ref), in the project's paths.migrations (else its
@@ -761,90 +738,10 @@ code_gated() {
 }
 # A resume skips every refusal: what it may do is the journal's (resume_landing).
 if [[ -z $resume ]]; then
-  has_rc=0
-  journal_has || has_rc=$?
-  ((has_rc != 3)) || { refuse_cause=fence; die "land: $branch's landing journal can't be read: nothing landed"; }
-  ((has_rc != 0)) || {
-    refuse_cause=resume
-    die "a landing of $branch was cut off midway (its landing journal holds it): \`${prd_cmd} land --resume $branch\` finishes or undoes it first"
-  }
-  # A store topic's planner works in a checkout detached at the trunk: with no plan
-  # branch, land finishes the plan in the store (its pulled copy saved) and stops.
-  # The main checkout's git dir and the ref its HEAD is on, read with the branch in one
-  # call (RISA-3465); a call that fails reads the branch alone first, as before.
-  pre=$(git -C "$main" rev-parse --absolute-git-dir --symbolic-full-name HEAD "$branch" 2>/dev/null) || pre=""
-  if [[ -z $pre ]] && ! git -C "$main" rev-parse --verify --quiet "$branch" >/dev/null; then
-    [[ -n $planning && $branch == "$plan_prefix"* ]] || { refuse_cause=precondition; die "no branch $branch"; }
-    if [[ -d $dir ]]; then
-      saved=$(cd "$main" && backlog_run plans status "$topic" --dir "$dir" 2>/dev/null) || true
-      [[ $saved != unsaved:* ]] || {
-        refuse_cause=precondition
-        die "$topic's pulled plan in $dir has unsaved edits (${saved#unsaved: }): run \`$backlog_cmd plans save $topic\` in $dir first, then land"
-      }
-    fi
-    plan_finish
-    echo "$topic: plan finished in the store"
-    exit 0
-  fi
-  [[ -n $pre ]] || pre=$(git -C "$main" rev-parse --absolute-git-dir --symbolic-full-name HEAD 2>/dev/null) || pre=""
-  { read -r main_git_dir; read -r main_head; } <<< "$pre" || true
-  [[ $main_head == "refs/heads/$trunk" ]] || { refuse_cause=precondition; die "the main checkout isn't on $trunk"; }
-  [[ ! -e $main_git_dir/MERGE_HEAD ]] || {
-    refuse_cause=precondition
-    die "the main checkout is in the middle of a merge"
-  }
-  # A store topic's pulled copy (plans status in its worktree): unsaved edits refuse,
-  # so mark_topic_done never judges a stale store plan; a plan branch whose plan is
-  # saved and that has nothing committed has nothing left to land.
-  if [[ -n $planning && ($branch == "$plan_prefix"* || $branch == "$prd_prefix"*) && -d $dir ]]; then
-    saved=$(cd "$main" && backlog_run plans status "$topic" --dir "$dir" 2>/dev/null) || true
-    case $saved in
-      unsaved:*) refuse_cause=precondition; die "$topic's pulled plan in $dir has unsaved edits (${saved#unsaved: }): run \`$backlog_cmd plans save $topic\` in $dir first, then land" ;;
-      saved)
-        if [[ $branch == "$plan_prefix"* ]] && (($(git -C "$main" rev-list --count "$drift_ref..$branch") == 0)); then
-          plan_finish --branch "$branch"
-          echo "Landed already: $topic's plan is in the store, and $branch has nothing more to land"
-          exit 0
-        fi
-        ;;
-    esac
-  fi
-  (($(git -C "$main" rev-list --count "$drift_ref..$branch") > 0)) || {
-    refuse_cause=precondition
-    die "nothing to land: $branch has no commits that $drift_ref lacks"
-  }
-  # A plan's finish refuses early; it clears the row's draft just before the merge. A
-  # check that finds nothing to change (plan-finish.ts's IDLE_LINE) needs no finish.
-  plan_idle="" plan_out=""
-  if [[ $branch == "$plan_prefix"* ]]; then
-    # Not in a subshell: a refusal keeps its cause (plan_out holds what it printed).
-    plan_finish --branch "$branch" --check > /dev/null
-    [[ ${plan_out##*$'\n'} != "finish: nothing to change" ]] || plan_idle=1
-  fi
-  # The project's doc budget (the config's docBudget hook; none set: no budget).
-  # Exit 1 is a breach; any other failure is a hook that didn't run. (A mistyped
-  # hooks key never skips it: lib.sh refuses a config that doesn't load.) First of
-  # the refusals that read the branch, so none waits on or asks CI (RISA-1588).
-  # On an unsynced tip it reads the merge with the trunk (lib.sh's budget_merge), not the tip:
-  # each side within a budget can still merge over it (RISA-1838).
-  if config_get hooks.docBudget >/dev/null 2>&1; then
-    budget_rc=0 budget_head=$branch budget_base=$trunk
-    if ! git -C "$main" merge-base --is-ancestor "$drift_ref" "$branch" && budget_head=$(budget_merge); then
-      budget_base=$drift_ref
-    else
-      budget_head=$branch
-    fi
-    run_hook docBudget land "$budget_base" --head "$budget_head" --repo "$main" || budget_rc=$?
-    ((budget_rc != 1)) || [[ $budget_head == "$branch" ]] || {
-      refuse_cause=docs-budget
-      die "the merge of $branch with $drift_ref (${budget_head:0:8}, built only to measure) grows a doc that is over its budget: sync and trim it, then land"
-    }
-    ((budget_rc != 1)) || { refuse_cause=docs-budget; die "$branch grows a doc that is over its budget: trim it, then land"; }
-    ((budget_rc == 0)) || {
-      refuse_cause=docs-budget
-      die "the doc budget (the config's docBudget hook) failed to run (exit $budget_rc): fix it, then land"
-    }
-  fi
+  # What refuses a landing before any gate, but the drift, which is judged between the two halves.
+  precondition first
+  [[ -z $phase_ended ]] || exit 0
+  plan_idle=$phase_plan_idle verdict_lines+=$phase_verdicts skeptic_tip=$phase_skeptic_tip
   # skeptic_stderr FILE → the line of land-skeptic.ts's stderr that names a crash (its
   # first Error line, else its first line), for a crash's refusal; removes FILE.
   skeptic_stderr() {
@@ -858,67 +755,6 @@ if [[ -z $resume ]]; then
     cat "$1" >&2 2>/dev/null || true
     rm -f "$1"
   }
-  # authorize ACTION TIP [WHY] → the skeptic's go or the user's word for --ACTION, noted
-  # for the report; anything else refuses, naming both ways (and WHY, when given).
-  authorize() {
-    local action=$1 tip=$2 because="${3:+; $3}" id out args=()
-    if [[ -n $byuser ]]; then
-      verdict_lines+="- \`--$action\`: on the user's word (--by-user)"$'\n'
-      echo "--$action: on the user's word (--by-user)"
-      return 0
-    fi
-    [[ -n $skeptics ]] || {
-      refuse_cause=skeptic
-      die "--$action needs a skeptic's go (--skeptic <id>: \`${prd_cmd} prompt skeptic land --evidence <file>\`, then \`${prd_cmd} skeptic record --kind land --action $action --tip $tip …\`) or the user's word (--by-user)$because"
-    }
-    for id in $skeptics; do args+=(--id "$id"); done
-    # A no-review go carries over a sync (land-skeptic.ts landCarriedGo; RISA-2534).
-    [[ $action != no-review ]] || args+=(--trunk "$drift_ref" --repo "$main" --docs "$docs_re")
-    local rc=0 err
-    err=$(mktemp "${TMPDIR:-/tmp}/risa-land-skeptic.XXXXXX")
-    out=$(node "$(dirname "$0")/land-skeptic.ts" check --dir "$skeptic_dir" --topic "$topic" --tip "$tip" --action "$action" "${args[@]}" 2> "$err") || rc=$?
-    # A no-go is exit 1; exit 2 or more is a crash, never read as a refusal (RISA-2804).
-    if ((rc < 2)); then skeptic_pass "$err"; else err=$(skeptic_stderr "$err"); fi
-    ((rc < 2)) || {
-      refuse_cause=skeptic
-      die "--$action: the skeptic's go couldn't be read (landing/land-skeptic.ts check crashed, exit $rc: ${out:-no output}${err:+; stderr: $err}); not a refusal: rerun once it reads"
-    }
-    ((rc == 0)) || {
-      refuse_cause=skeptic
-      die "--$action refused: $out$because"
-    }
-    verdict_lines+="- \`--$action\`: skeptic $out"$'\n'
-    echo "--$action: skeptic $out"
-  }
-  # force_brake → why a skeptic's go can't force this landing: a known dev brake
-  # (unsynced_dev_brake: dev's tip or origin's newer one), or a brake verdict on
-  # the branch's tip; else `unread<TAB>why` when either state couldn't be read
-  # (fail closed: an unread state isn't no brake). Empty when it's all read clean.
-  force_brake() {
-    local sha out rc=0
-    unsynced_dev_brake "$(git -C "$main" rev-parse "$drift_ref")"
-    if [[ -n $dev_brake ]]; then echo "$dev_brake"; return 0; fi
-    sha=$(git -C "$main" rev-parse "$branch")
-    out=$(cd "$main" && node "$ci_bin" "$sha" 2>/dev/null) || rc=$?
-    if ((rc == 1)) && grep -q "^verdict: brake · [^ ]* · ${sha:0:8} · " <<< "$out"; then
-      echo "CI reads a brake on $branch's tip ${sha:0:8}"
-    elif [[ -n $dev_brake_unread ]]; then
-      printf 'unread\t%s\n' "$dev_brake_unread"
-    fi
-    return 0
-  }
-  if [[ -n $force ]]; then
-    skeptic_tip=$(git -C "$main" rev-parse "$branch")
-    authorize force "$skeptic_tip"
-    if [[ -z $byuser ]]; then
-      brake=$(force_brake)
-      [[ $brake != unread$'\t'* ]] || refuse_cause=brake
-      [[ $brake != unread$'\t'* ]] ||
-        die "a skeptic's go needs dev's brake state, and it couldn't be read (${brake#unread$'\t'}): retry once it reads, or --force --by-user, on the user's word"
-      [[ -z $brake ]] || refuse_cause=brake
-      [[ -z $brake ]] || die "a skeptic's go doesn't cover a brake ($brake): --force --by-user, on the user's word"
-    fi
-  fi
   # drift_refusal [WHY] → today's refusal, with why it couldn't land unsynced.
   # With the branch's worktree gone (RISA-1200), it names what to run from the main
   # checkout instead of a command in the missing folder: a prd/ branch with only
@@ -1079,56 +915,10 @@ if [[ -z $resume ]]; then
   else
     entry_conflicts
   fi
-  if [[ -d $dir ]]; then
-    [[ -z $(git -C "$dir" status --porcelain) ]] || { refuse_cause=precondition; die "uncommitted changes in $dir"; }
-  fi
-  # The cross-repo gates (landing/cross-gate.ts): the tool's own prd/ branch of a plan
-  # with sides lands once each side is synced and fully checked; a side's branch
-  # (one with a marker) once the home landed and its risaVersion's release carries
-  # that. A branch with neither passes untouched. --force keeps them; --force
-  # --by-user skips them, and the report says so.
-  cross_rc=0
-  cross_line=$(node "$(dirname "$0")/cross-gate.ts" check --branch "$branch" --main "$main" 2>&1) || cross_rc=$?
-  if ((cross_rc)); then
-    [[ -n $force && -n $byuser ]] || {
-      refuse_cause=ci
-      die "${cross_line:-the cross-repo gate (landing/cross-gate.ts) failed (exit $cross_rc)}"
-    }
-    cross_skipped="the cross-repo gate was skipped (--force --by-user): ${cross_line:-exit $cross_rc}"
-    echo "$cross_skipped"
-  elif [[ -n $cross_line ]]; then
-    echo "$cross_line" # a pass's notes: a side that waits for a later landing
-  fi
-  # The landing check (landing/land-fence.ts): with `claims` on the hub, a prd/ branch whose
-  # topic another machine's running claim holds, or a hub that can't be asked, refuses;
-  # --force --by-user skips it as it skips the cross-repo gate. Again before the journal.
-  land_fence
-  # A project with no CI workflow has no CI gate to pass: it lands with no CI tier,
-  # needing neither --force nor a skeptic for it, and the report says so.
-  if [[ ($branch == "$prd_prefix"* || $branch == "$hotfix_prefix"*) && -z $force ]] && no_ci_workflow "$main" "$drift_ref" "$branch"; then
-    [[ -z $tier ]] || echo "--tier $tier dropped: the project has no CI workflow"
-    tier="" why=""
-    checkline="none needed (the project has no CI workflow)"
-    echo "check: $checkline"
-  elif [[ ($branch == "$prd_prefix"* || $branch == "$hotfix_prefix"*) && -z $force ]]; then
-    proposed=$(propose_tier "$drift_ref" "$branch" "$tier") || {
-      refuse_cause=tier
-      die "unknown tier $tier (none, static, unit, integration, components, full)"
-    }
-    { read -r proposal; read -r proposal_why; read -r tier_status; } <<< "$proposed"
-    tier=${tier:-$proposal}
-    [[ $tier_status != refused ]] || {
-      refuse_cause=tier
-      die "--tier none skips the gate, and this diff proposes $proposal ($proposal_why): declare a tier, or --force with a skeptic's go or --by-user"
-    }
-    [[ $tier_status != below || -n $why ]] || {
-      refuse_cause=tier
-      die "--tier $tier is below the proposal, $proposal ($proposal_why): add --why \"<reason>\", or declare $proposal"
-    }
-    tierline="tier $tier (proposed $proposal: $proposal_why)"
-    [[ $tier_status != below ]] || tierline+="; below the proposal because: $why"
-    echo "tier: $tierline"
-    [[ $tier != none ]] || checkline="none needed (docs and tooling only)"
+  precondition last "--tier=$tier" "--why=$why"
+  cross_skipped=$phase_cross_skipped fence_skipped=$phase_fence_skipped
+  if [[ $branch != "$plan_prefix"* && -z $force ]]; then
+    tier=$phase_tier why=$phase_tier_why tierline=$phase_tierline checkline=$phase_checkline
   fi
   # A drift only a sync fixes: land syncs the branch itself when CI will test the
   # synced tip (land_sync), else today's refusal.
@@ -1169,13 +959,16 @@ trunk_needs_sync() {
   fi
   resync_why="$why, while CI ran"
 }
-# context_gate (RISA-2444) → before every tier's gate: the context map (check-plan.mjs's
-# CONTEXT_MAP) is docs to the tiers, the tooling tests and a carried CI verdict, so a
-# landing whose diff against the trunk changes it, in a repo whose tip holds its reader
-# (loops/context-map.ts: Risa's own), runs the context check in the branch's worktree
-# on its tip, once a tip: it is what catches a bad merge of the map; then the map's
-# format check (RISA-2449). No worktree there,
-# at the tip and clean, refuses; red refuses as a red gate does (exit 5).
+# tip_check GATE [ARG…] → landing/tip-checks.ts on the tip ($tip): the context gate, before every
+# tier's gate, and the tooling gate, at tier none in the landing queue. Sets checkline when it checked.
+tip_check() {
+  phase_checkline=""
+  run_phase "$land_here/tip-checks.ts" "$1" --branch "$branch" --tip "$tip" --base "$drift_ref" --main "$main" \
+    --loops "$loops" --worktree "$dir" "${@:2}"
+  phase_refused
+  checkline=${phase_checkline:-$checkline}
+}
+# context_gate → tip_check context, once a tip, for a landing that changes the context map.
 context_map=docs/context-map.json
 context_checked=""
 # Its read of the trunk and the tip (context_refs) is the drift check's after a run_gate
@@ -1183,7 +976,7 @@ context_checked=""
 # when either moved since (changed_refs, RISA-3465).
 context_refs=""
 context_gate() {
-  local tip changed out refs
+  local tip changed refs
   refs=$(git -C "$main" rev-parse "$drift_ref" "$branch" 2>/dev/null | paste -sd ' ' -) || refs=""
   context_refs=$refs
   tip=${refs#* }
@@ -1198,38 +991,9 @@ context_gate() {
     die "couldn't read $branch's changed files for the context check: nothing landed"
   }
   grep -qxF "$context_map" <<< "$changed" || return 0
-  # a tip cut before mjs-to-ts holds the reader as .mjs
-  local reader=loops/context-map.ts
-  git -C "$main" cat-file -e "$tip:$reader" 2> /dev/null || reader=loops/context-map.mjs
-  git -C "$main" cat-file -e "$tip:$reader" 2> /dev/null || return 0
-  [[ -d $dir && $(git -C "$dir" rev-parse HEAD) == "$tip" && -z $(git -C "$dir" status --porcelain) ]] || {
-    refuse_cause=ci
-    die "$branch changes $context_map, whose context check runs in its worktree at its tip, and $dir isn't there, at ${tip:0:7} and clean: nothing landed"
-  }
   context_refs=""
-  out=$(cd "$dir" && node "$reader" --check 2>&1) || {
-    refuse_cause=ci
-    echo "$out" >&2
-    refuse_why="$branch's $context_map fails the context check on ${tip:0:7}: nothing landed"
-    echo "$refuse_why" >&2
-    exit 5
-  }
-  # The context check reads the map's content, not its format, and nothing else at tier
-  # none runs Prettier on it (RISA-2449); a tip cut before the format check lacks it.
-  local fmt="" fout
-  if git -C "$main" cat-file -e "$tip:loops/checks/format-check.ts" 2> /dev/null; then
-    fout=$(cd "$dir" && node loops/checks/format-check.ts --check "$context_map" 2>&1) || {
-      refuse_cause=ci
-      echo "$fout" >&2
-      refuse_why="$branch's $context_map fails the format check on ${tip:0:7}: nothing landed"
-      echo "$refuse_why" >&2
-      exit 5
-    }
-    fmt="; format ok"
-  fi
+  tip_check context
   context_checked=$tip
-  checkline="context check passed on ${tip:0:7} ($out)$fmt"
-  echo "check: $checkline"
 }
 # run_gate → the CI gate on the tip, just before the merge. A refusal exits with
 # the verdict's code; nothing has landed. The watcher: while the gate waits, a look
@@ -1324,134 +1088,21 @@ run_gate() {
   checkline="CI $kind at $ran on ${at:0:7} (run $gate_run)"
   echo "check: $checkline"
 }
-# tooling_gate → run_gate at tier none (RISA-1585): with the landing queue live (so at
-# its head, after its sync), check-plan.mjs --mode quick reads the landing's changed
-# files against the synced trunk, docs left out (check-plan.mjs --not-docs: Markdown but a
-# prompt's words, RISA-2659, and the context map, which has run_gate's context_gate; quick
-# mode counts loops/docs/*.md as tooling); its tooling line
-# non-zero, the project's tooling tests (commands.toolingTests, else its check, as the prompts pick it) run in the branch's
-# worktree on its tip, in a check lease, once a tip (a re-entry doesn't rerun them).
-# Their exit code is the gate's verdict: green sets the check line; red refuses as a red
-# CI verdict does (exit 5, the command's last lines on stderr; 75 when no check lease
-# came free); a tip that moved meanwhile refuses as the CI gate's does. Each run is a
-# land-tooling run-log line. Docs only, or not live: nothing.
-# A passing check already recorded for the tip (RISA-1980): the worktree's check record
-# (checked_file, which `check` writes) names the tip, and it was a full check or a
-# quick one whose diff began at the trunk it lands on, on a tip holding that trunk with
-# no merge since it (check-hook.sh moves a prd branch's quick base to its last slice or
-# sync merge, so the record's base doesn't say what it tested): the gate reads it, says
-# so and runs nothing (its run-log line's record names the mode). A tip lacking the
-# trunk is synced first (land_sync with tooling_sync, RISA-2813): the tests run on the
-# landing's merge, so a record on the unsynced tip, full or not, no longer counts (it
-# reverses RISA-2739's "a full record needs no trunk"). A changed tip, a quick
-# base elsewhere or a quick record on a tip lacking the trunk or with a merge since it
-# runs them. So does a capped
-# record (`--capped`, RISA-2174): its unit step narrowed past the cap, leaving tests
-# to CI that tier none never runs; the gate says so.
-# A full check's record on another commit of the tip's tree (one amended or committed again
-# unchanged since) is read as the tip's own (RISA-4624); a quick one's isn't, its diff being
-# of its own commit.
-# A passing tooling run recorded on the tip's tree (RISA-2374, RISA-2426): a job that ran
-# the same command in the worktree, bare or after the project's datastore start
-# (`<commands.datastoreStart> &&`, RISA-4624; tooling-record.ts; lib.sh's tooling_record_file)
-# on content the tip's tree equals, dirty files then committed unchanged included: read
-# as a full check's record is, on the tip after any sync. A failed, capped or stale
-# run, another tree or another command runs them; a capped one on the tree says so.
+# tooling_gate → tip_check tooling, once a tip (a re-entry doesn't rerun the tests), with the landing
+# queue live, so at its head. A tip that lacks the trunk is synced first (land_sync with tooling_sync).
 tooling_tested=""
 tooling_gate() {
   [[ -n $queue_live ]] || return 0
-  local tip plan cmd log pid changed_files rc=0 started=$SECONDS
+  local tip
   tip=$(git -C "$main" rev-parse "$branch")
   [[ $tip != "$tooling_tested" ]] || return 0
-  changed_files=$(git -C "$main" diff --name-only "$drift_ref...$branch") || {
-    refuse_cause=ci
-    die "couldn't read $branch's changed files for its tooling tests: nothing landed"
-  }
-  changed_files=$(node "$land_here/../check-plan.mjs" --not-docs <<< "$changed_files") || {
-    refuse_cause=ci
-    die "check-plan.mjs couldn't tell $branch's docs from its other changed files for its tooling tests: nothing landed"
-  }
-  [[ -n $changed_files ]] || return 0
-  plan=$(node "$land_here/../check-plan.mjs" --mode quick --repo "$main" <<< "$changed_files") || {
-    refuse_cause=ci
-    die "check-plan.mjs couldn't read $branch's changed files for its tooling tests: nothing landed"
-  }
-  [[ $(sed -n 2p <<< "$plan") != 0 ]] || return 0
-  cmd=$(project_command toolingTests 2>/dev/null) || cmd=$(project_command check) || {
-    refuse_cause=ci
-    die "the config sets neither commands.toolingTests nor commands.check, for $branch's tooling tests: nothing landed"
-  }
-  # A tip lacking the trunk: sync it, so the tests run on the landing's merge (RISA-2813).
-  if ! git -C "$main" merge-base --is-ancestor "$drift_ref" "$tip" 2> /dev/null; then
-    tooling_sync=1 land_sync "its tooling tests run on the merge with $drift_ref"
+  tip_check tooling
+  if [[ $phase_outcome == sync ]]; then
+    tooling_sync=1 land_sync "$phase_reason"
     tip=$(git -C "$main" rev-parse "$branch")
+    tip_check tooling --synced
   fi
-  [[ -d $dir && $(git -C "$dir" rev-parse HEAD) == "$tip" && -z $(git -C "$dir" status --porcelain) ]] || {
-    refuse_cause=ci
-    die "$branch changes tooling, whose tests run in its worktree at its tip, and $dir isn't there, at ${tip:0:7} and clean: nothing landed"
-  }
-  local rec_tip="" rec_mode="" rec_base="" rec_rest=""
-  read -r rec_tip rec_mode rec_base rec_rest 2> /dev/null < "$(checked_file "$dir")" || true
-  [[ $rec_mode != full || $rec_tip == "$tip" ||
-    $(git -C "$main" rev-parse -q --verify "$rec_tip^{tree}" 2> /dev/null) != $(git -C "$main" rev-parse "$tip^{tree}") ]] || rec_tip=$tip
-  local rec_capped=""
-  [[ $rec_base == --capped || ($rec_mode == quick && $rec_rest == --capped*) ]] && rec_capped=1
-  if [[ $rec_tip == "$tip" && -n $rec_capped ]]; then
-    echo "the $rec_mode check recorded on ${tip:0:7} was capped (its unit step narrowed past RISA_AFFECTED_CAP, leaving tests to CI): not reading it"
-  elif [[ $rec_tip == "$tip" ]] && { [[ $rec_mode == full ]] ||
-    { git -C "$main" merge-base --is-ancestor "$drift_ref" "$tip" 2> /dev/null &&
-      [[ $rec_mode == quick && -n $rec_base &&
-        $(git -C "$main" rev-parse -q --verify "$rec_base^{commit}" 2> /dev/null) == $(git -C "$main" rev-parse "$drift_ref^{commit}") &&
-        -z $(git -C "$main" rev-list --first-parent --merges -n 1 "$tip" --not "$drift_ref" 2> /dev/null) ]]; }; }; then
-    run_log land-tooling "branch=$branch" "tip=$tip" "exit:=0" "seconds:=0" "record=$rec_mode"
-    tooling_tested=$tip
-    checkline="tooling tests not run again: read the passing $rec_mode check recorded on ${tip:0:7}"
-    echo "check: $checkline"
-    return 0
-  fi
-  local run_tree="" run_state="" run_cmd="" tip_tree
-  read -r run_tree run_state run_cmd 2> /dev/null < "$(tooling_record_file "$dir")" || true
-  tip_tree=$(git -C "$main" rev-parse "$tip^{tree}")
-  if [[ $run_tree == "$tip_tree" && $run_cmd == "$cmd" && $run_state == capped ]]; then
-    echo "the tooling run (\`$cmd\`) recorded on ${tip:0:7}'s tree was capped (a step narrowed past its cap, leaving tests to CI): not reading it"
-  elif [[ $run_tree == "$tip_tree" && $run_cmd == "$cmd" && $run_state == pass ]]; then
-    run_log land-tooling "branch=$branch" "tip=$tip" "exit:=0" "seconds:=0" "record=tooling-run"
-    tooling_tested=$tip
-    checkline="tooling tests not run again: read the passing \`$cmd\` run recorded on ${tip:0:7}'s tree"
-    echo "check: $checkline"
-    return 0
-  fi
-  echo "tier none, and $branch changes tooling: running its tooling tests (\`$cmd\`) on ${tip:0:7} at the landing queue's head"
-  log=$(mktemp "${TMPDIR:-/tmp}/risa-land-tooling.XXXXXX")
-  (cd "$main" && RISA_LEASE_PRIORITY=1 exec "$land_here/../lease.sh" run check --label "tooling tests of $branch" -- \
-    bash -c 'cd "$1" && eval "$2"' tooling-tests "$dir" "$cmd") > "$log" 2>&1 &
-  pid=$!
-  trap 'kill -TERM "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; rm -f "$log"; exit 143' TERM INT
-  wait "$pid" || rc=$?
-  trap - TERM INT
-  trap land_log_end EXIT
-  run_log land-tooling "branch=$branch" "tip=$tip" "exit:=$rc" "seconds:=$((SECONDS - started))"
-  if ((rc)); then
-    tail -n 20 "$log" >&2
-    rm -f "$log"
-    refuse_cause=ci
-    if ((rc == 75)); then
-      refuse_why="no check lease came free for $branch's tooling tests (or they exited 75): nothing landed; land again"
-      echo "$refuse_why" >&2
-      exit 75
-    fi
-    refuse_why="the tooling tests (\`$cmd\`) failed on ${tip:0:7} (exit $rc): nothing landed"
-    echo "$refuse_why" >&2
-    exit 5
-  fi
-  rm -f "$log"
-  [[ $(git -C "$main" rev-parse "$branch") == "$tip" ]] || {
-    refuse_cause=tip-moved
-    die "$branch's tip moved during the tooling tests: nothing landed"
-  }
   tooling_tested=$tip
-  checkline="tooling tests (\`$cmd\`) passed on ${tip:0:7}"
-  echo "check: $checkline"
 }
 # rerun_flake TIP RUN → the one rerun: the gate refused on a flake in the branch's
 # own files (kind=flake; its exit code is a real failure's), so request one fresh
@@ -1744,7 +1395,7 @@ gate_to_commit() {
   while :; do
     gate_then_unsynced
     gated_tip=$(git -C "$main" rev-parse "$branch")
-    land_fence wait
+    land_fence
     land_migrations
     if queue_commit; then
       same_tip
@@ -1766,7 +1417,7 @@ same_tip() {
 hub_held() {
   [[ -n $hub_waited ]] || return 0
   hub_waited="" holding=1
-  land_fence wait
+  land_fence
   queue_commit || {
     refuse_cause=queue
     die "$branch lost the landing queue's head while the hub didn't answer: nothing landed; land again"
@@ -2006,12 +1657,7 @@ finish_from() {
     run_phase "$land_here/land-after-acts.ts" --from dev-sync --queued "${after[@]}"
   fi
   journal_at=${phase_step:-}
-  if [[ $phase_outcome != go ]]; then
-    refuse_cause=$phase_cause
-    refuse_why=$phase_why
-    echo "$phase_why" >&2
-    exit "$phase_exit"
-  fi
+  phase_refused
   exit "${phase_exit_code:-1}"
 }
 # resume_push → a resumed local landing's push of the trunk, when origin's trunk
@@ -2106,7 +1752,7 @@ if [[ $path == local ]]; then
   queue_enter
   gate_to_commit
   skeptic_report
-  [[ $branch != "$plan_prefix"* || -n ${plan_idle:-} ]] || plan_finish --branch "$branch"
+  [[ $branch != "$plan_prefix"* || -n ${plan_idle:-} ]] || precondition finish
   # The trunk's commit before the merge and the tip the journal records, in one read.
   { read -r trunk_before; read -r start_tip; } < <(git -C "$main" rev-parse HEAD "$branch" 2>/dev/null) || true
   [[ -n $trunk_before ]] || trunk_before=$(git -C "$main" rev-parse HEAD)
@@ -2259,7 +1905,7 @@ pr_ready() {
     elif [[ -z ${pr_read:-} || -z $byuser ]]; then
       # A code go stands in only while Codex is out of credits on the tip: the refusal
       # names Codex's state, a review running again apart (RISA-2656).
-      authorize no-review "$tip" "Codex isn't out of credits on ${tip:0:7} ($line), so a code skeptic's go doesn't stand in"
+      authorize "$tip" "Codex isn't out of credits on ${tip:0:7} ($line), so a code skeptic's go doesn't stand in"
     fi
     echo "$line: merging without a clean review (--no-review)"
   else

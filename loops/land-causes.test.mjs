@@ -15,7 +15,9 @@ const here = dirname(fileURLToPath(import.meta.url));
 const landSh = readFileSync(join(here, "landing/land.sh"), "utf8");
 /** The causes the landing's phases name, each checked by its type (phase-result.ts). */
 const phaseCauses = SCRIPT_PARTS.flatMap(([, parts]) => parts).flatMap((file) =>
-  [...readFileSync(join(here, "..", file), "utf8").matchAll(/\bcause: "([\w-]+)"/g)].map((m) => m[1]),
+  [...readFileSync(join(here, "..", file), "utf8").matchAll(/(?:\bcause: |\brefuse\(\s*)"([\w-]+)"/g)].map(
+    (m) => m[1],
+  ),
 );
 
 const DIE = /(^|[\s;{(|&])die(?=\s|$)/;
