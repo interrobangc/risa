@@ -22,7 +22,14 @@ export type { Usual } from "./usual-time.ts";
 export type { Io as CiIo, Run as CiRun } from "./ci-client.ts";
 /** The CI client, loaded when asked: it awaits as it loads, which this door may not. */
 export const ciClient = () => import("./ci-client.ts");
-/** CI's filing: the backlog's calls and what blame hands its findings to, loaded when asked. */
+export type { Failure as CiFailure, Placed as CiPlaced } from "./ci-evidence.ts";
+/** Whose a failed run's failures are, loaded when asked. */
+export const ciEvidence = () => import("./ci-evidence.ts");
+/** The quarantine list, read and cut, loaded when asked. */
+export const ciQuarantine = () => import("../../ci/ci-lists.mjs");
+/** The durations table and the tiers' seconds, loaded when asked: test-times.mjs imports this door. */
+export const ciDurations = () => import("../../ci/test-times.mjs");
+/** CI's filing: the backlog's calls, the trunk's failures filed, `backlog ci-file`; loaded when asked. */
 export const ciFiling = () => import("./ci-filing.ts");
 /** The requested runs with no verdict yet, loaded alone: a small copy of loops/ needs no more of ci/. */
 export const ciOutstanding = () => import("../../ci/outstanding.mjs");

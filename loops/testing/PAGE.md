@@ -11,7 +11,10 @@ The page rewrite-review accepted on 2026-12-22 under the user's delegation (the 
 - **The check log:** its text parsed into runs, a failed run's kind and the counts by kind, the topic a run belongs to, and the signals a run gives.
 - **The usual time of a check,** by mode and branch kind, over its last passing runs; and that arithmetic for other samples.
 - **CI as evidence**, loaded when asked, by a function: the client (`ciClient()`: request, list and rerun runs, a commit's runs, find a verdict, its lines, the status lines, the tiers, the exit codes, and an `Io` built from ports), and the requested runs with no verdict yet (`ciOutstanding()`).
-- **CI's filing**, loaded when asked (`ciFiling()`): the backlog's three calls, and the filing of the trunk's failures, which blame is handed.
+- **Blame as evidence** (`ciEvidence()`): whose a failed run's failures are, a failure's message on one line, and a verdict read again for a job that died in setup.
+- **The quarantine list** (`ciQuarantine()`): read, its lines, entries dropped.
+- **The durations** (`ciDurations()`): the table and the tier map read, a tier's seconds.
+- **CI's filing** (`ciFiling()`): the backlog's three calls, the filing of the trunk's failures, which blame is handed, and what `backlog ci-file` runs. These four load when asked, as the client does.
 
 **The files of `ci/`** stay there, where the workflow and other projects run them by path, and in the map's `checks` context. They stand in layers (seal's `layers`), each importing only its own files and those before it:
 
@@ -23,7 +26,7 @@ The page rewrite-review accepted on 2026-12-22 under the user's delegation (the 
 
 Beside them, imported by none (`beside`): what CI runs to write a verdict, the durations and the shards. Landing's (`gates`): the gates, the brake's notice, and `ci/ci.mjs`, the front that puts a command together.
 
-**Run or loaded by path** (seal's `entries`): `lease-results.ts`, what a run recorded for a worktree and a hold's usual seconds, as commands queueing runs; `check-gate.ts`, with `check-gate.sh`, which the check's shell scripts source; `check-times.ts`, the summary `risa check --times` prints; `test-table.ts`, which `loops/check-hook.sh` loads; `worker-share.ts`, the test workers' share of the machine, which `vitest.config.mjs` loads.
+**Run or loaded by path** (seal's `entries`): `lease-results.ts`, what a run recorded for a worktree and a hold's usual seconds, as commands queueing runs; `check-gate.ts`, with `check-gate.sh`, which the check's shell scripts source; `check-times.ts`, the summary `risa check --times` prints; `test-table.ts`, which `loops/check-hook.sh` loads; `worker-share.ts`, the test workers' share of the machine, which `vitest.config.mjs` loads. In `ci/`: `write-verdict.mjs` and `prior-verdict.mjs`, which the workflow runs (another project's, the first too); `test-times.mjs`, which `package.json` runs; `test-shards.mjs`, which `vitest.config.mjs` loads; `ci-lists.mjs`, which the sample project copies.
 
 ## What it must never know
 
@@ -38,7 +41,7 @@ Beside them, imported by none (`beside`): what CI runs to write a verdict, the d
 **Others must never:**
 
 - Parse the check log, or count a line's fields: they build its path at most, and hand its text to the door. _Mistake: the cost report split its lines to learn whether an old one could name flakes._
-- Import a file of the CI client, or build its `Io` themselves. _Mistakes: five files did, and the client itself created notices and wrote landing's run log._
+- Import a file of `ci/` but the gates', or build the client's `Io` themselves. _Mistakes: five files did, and the client itself created notices and wrote landing's run log._
 - Read the durations table or the kinds' file by path. _Mistakes: five files imported the kinds' module and two the table's._
 
 ## How to abstract here
@@ -78,9 +81,9 @@ CI's filing: which findings of a CI run become items, and which tests are quaran
 ## Not here yet
 
 - **The tiers' data by path:** `loops/check-plan.ts`, `loops/project-check.ts`, `loops/tooling-lint.ts`, `loops/check-budget.ts` and `loops/time-gate.ts` import `ci/tier-data.mjs` past the door. They are Risa's checks and the third sub-round's code.
+- **The quarantine list by path:** `loops/project-check.ts` (Risa's checks), and the tests' side, `loops/test-support/quarantine-run.ts` and `loops/test-support/test-quarantine.mjs`.
 - **A browser run's result:** `lease-results.ts` reads it from landing's run log, where alone it is written. It waits for landing's round.
 - The rest of the kinds' declaration: their waiting times and usual holds (`loops/lease.sh`).
-- Evidence written in CI, blame, filing and the durations data (the rest of `ci/` but the gates): the second sub-round.
 - The CI gates (gate, ci-gate, candidate, promote, release-gate), and with them the trunk brake's notice (`ci/brake-notice.mjs`: its text, its reading, when it clears, its posting and sweep) and `ci/prior-verdict.mjs`, which takes the release gate's rule: landing's round. The notice's file needs of blame a failure's key, its label, whether it is a brake, and one question: did this verdict run it and pass it (`passedIn`).
 - Selection, the run guard, the hook and tooling steps, the browser runner, `check-budget.ts`: the third sub-round.
 - The context map, and Risa's own checks: their home is not decided.

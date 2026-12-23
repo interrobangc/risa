@@ -1,6 +1,6 @@
 // The GitHub tests as one of `risa check-and-land`'s side-by-side checks (landing-call-0): the
 // tier's verdict on a tip, found before it is asked for, and a failure split between the branch
-// and the trunk by today's blame (ci/ci-blame.mjs). It decides no landing: `risa land` reads the
+// and the trunk by testing's blame (its door's ciEvidence). It decides no landing: `risa land` reads the
 // same verdict again at the queue's head.
 //
 //   node ci-check.ts <branch> --tip <40-hex sha> --main <main checkout> --answer <file> --minutes <n>
@@ -10,18 +10,24 @@
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { tellBrakes } from "../../ci/brake-notice.mjs";
-import { type Failure, type Placed, messageLine } from "../../ci/blame.mjs";
-import { blame } from "../../ci/ci-blame.mjs";
 import { branchBrake, verdictMeets } from "../../ci/gate.mjs";
-import { readInfra } from "../../ci/job-causes.mjs";
 import { loadConfig } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { type CiIo, type CiRun, ciClient, ciFiling } from "../testing/door.ts";
+import {
+  type CiFailure as Failure,
+  type CiIo,
+  type CiPlaced as Placed,
+  type CiRun,
+  ciClient,
+  ciEvidence,
+  ciFiling,
+} from "../testing/door.ts";
 import { type CheckAnswer, type CheckFinding, notRun, passed, writeAnswer } from "./check-answer.ts";
 import { ciPorts } from "./ci-ports.ts";
 
 const { EXIT, findVerdict, kindOf, realIo, requestRun, rerunInfra, verdictLines } = await ciClient();
 const { backlogCalls, fileTrunkFailures } = await ciFiling();
+const { blame, messageLine, readInfra } = await ciEvidence();
 
 const LOOPS = join(import.meta.dirname, "..");
 const RISA = join(LOOPS, "..", "bin", "risa");

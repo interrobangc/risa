@@ -224,7 +224,8 @@ const ran = await runBacklog({
     memory: word(memory),
     "to-store": word(async (w) => (await moves()).toStore(w)),
     unblock: async (w) => (await import("./backlog-unblock.ts")).unblock(w),
-    "ci-file": async (w) => (await import("../../ci/backlog-filing.ts")).ciFile(w),
+    // The door inside this word alone: every `risa backlog` call loads this file.
+    "ci-file": async (w) => (await (await import("../testing/door.ts")).ciFiling()).ciFile(w),
   },
   releases: async (config) => (await moves()).releases(config),
   usage,
