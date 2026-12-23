@@ -482,7 +482,7 @@ beforeAll(() => {
     roots: [
       "commands/cli.ts",
       "sessions/sessions.ts",
-      "asks/message-pickup.ts",
+      "commands/message-pickup.ts",
       "sessions/session-names.ts",
       "sessions/captain.ts",
       "config/host.ts",
@@ -500,8 +500,8 @@ beforeAll(() => {
     ],
   });
   // The standing cost sweep a backlog or inbox start leaves running: no case reads it.
-  mkdirSync(join(main, "loops", "cost"), { recursive: true });
-  writeFileSync(join(main, "loops", "cost", "cost.ts"), "export {};\n");
+  mkdirSync(join(main, "loops", "commands"), { recursive: true });
+  writeFileSync(join(main, "loops", "commands", "cost-front.ts"), "export {};\n");
   mkdirSync(join(main, "backlog"), { recursive: true });
   // The backlog command: an agent's hotfix with no --item files its urgent item (RISA-2156).
   copyBacklog(main);
@@ -1048,7 +1048,7 @@ describe.concurrent("pnpm prd end", () => {
   // never fails the end.
   it("warns on stderr when an ended session's mailbox drop fails", async (context) => {
     const { loops, sessions, scripts, run } = await setup(context);
-    const pickup = scripts("asks/message-pickup.ts");
+    const pickup = scripts("commands/message-pickup.ts");
     renameSync(pickup, `${pickup}.away`);
     try {
       // file form: goes with direct-messaging-5 (it reads only whether the folder exists)

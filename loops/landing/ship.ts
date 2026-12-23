@@ -112,7 +112,7 @@ import { startHook } from "../config/hooks.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { QueueDown, QueueRefused, queueLive } from "./land-line.ts";
 import { holdLine, hubTooOld, pidAlive } from "./line-hold.ts";
-import { compareVersions } from "./link-check.ts";
+import { compareVersions } from "../shared/versions.ts";
 import { itemsBetween, notices, putRelease } from "./releases.ts";
 import { settle } from "./ship-settle.ts";
 import { DEFAULT_CI_WAIT_MIN, ciPending, waitForCi } from "./ship-ci-wait.ts";

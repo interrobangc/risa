@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { HOMES_FILE } from "../fleet/home.ts";
-import { entries, outboxDir } from "./outbox.ts";
+import { entries, outboxDir } from "../messaging/outbox.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { unnoticed } from "../test-support/hub-notice.ts";

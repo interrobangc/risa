@@ -35,7 +35,7 @@
 //                                                 nothing); --json: id, from, sentAt,
 //                                                 ageSec, holder, handOverAt each, [] for none
 //   messages --move [--dry-run]                   this checkout's mailboxes to the hub, once
-//                                                 (mailbox-move.ts, in a process of its own:
+//                                                 (commands/message-move.ts, in a process of its own:
 //                                                 no .ts module is imported here)
 //   messages --wait                               block until an undelivered one is here
 //                                                 (a held report is not), print them, mark
@@ -43,10 +43,10 @@
 //   messages --stop [--orphans]                   SIGTERM the caller session's own waits
 //                                                 (--orphans: those whose session is gone), by
 //                                                 their command line, never a pgrep match
-//                                                 (wait-stop.ts, in a process of its own)
+//                                                 (commands/message-wait-stop.ts, in a process of its own)
 //
 // While no pickup watcher is live for the project (it runs only under the dispatcher: a
-// drain stops it), `messages` and `messages --wait` run one pickup pass first (message-pickup.ts
+// drain stops it), `messages` and `messages --wait` run one pickup pass first (messaging's
 // pickupPass, RISA-2567), and the wait another every PICKUP_SEC, so a message queued in the
 // store or on the hub is filed and shows; a pass that can't reach the hub says so on stderr.
 //
@@ -189,13 +189,11 @@ import { ClaimsError, claimsNow, stale } from "../fleet/fleet-claims.ts";
 import { askHub, defaultHub, defaultLog, hereHub, unserved, viaHub } from "../store/live-backend.ts";
 import { MachineConfigError } from "../config/machine.ts";
 import {
-  MAX_QUEUED,
-  MAX_TEXT,
-  MessageError,
-  RISA_SENDER,
   backlogMailbox,
   checkText,
   createMessage,
+  drain,
+  entries,
   hubFailed,
   isShownTo,
   isText,
@@ -208,16 +206,26 @@ import {
   markDone,
   markDoneHere,
   markShown,
+  MAX_QUEUED,
+  MAX_TEXT,
+  MessageError,
   movedBox,
   newStoreId,
+  nextPassSec,
+  outboxDir,
   ownMailbox,
+  pickupPass,
+  publishKey,
+  put,
   readConsoleKey,
   readNote,
+  RISA_SENDER,
   sessionMailbox,
   signEnvelope,
   speakerOf,
+  watcherLive,
 } from "../messaging/door.ts";
-import type { NewMessage, Who } from "../messaging/door.ts";
+import type { DrainResult, NewMessage, Who } from "../messaging/door.ts";
 import {
   heldLine,
   heldReports,
@@ -227,9 +235,7 @@ import {
   reportWindowEnd,
   sessionsDirOf,
 } from "./report-hold.ts";
-import { nextPassSec, pickupPass, watcherLive } from "./message-pickup.ts";
-import { drain, entries, outboxDir, publishKey, put } from "./outbox.ts";
-import type { DrainResult } from "./outbox.ts";
+import { pickupFacts } from "../commands/pickup-facts.ts";
 import { repoPeers, storeNameOf } from "../fleet/peers.ts";
 import { processProbe } from "../shared/processes.ts";
 import {
@@ -579,8 +585,8 @@ export class EndedSliceError extends MessageError {
 
 /**
  * The live record names in the sessions folder of the project whose main checkout is MAIN
- * (OWN: this project's, so RISA_SESSIONS_DIR counts), its registry topics (cost/cost.ts
- * registryTopics' way, by its own config; a read error thrown, for resolveTo to name), and
+ * (OWN: this project's, so RISA_SESSIONS_DIR counts), its registry topics (as
+ * commands/cost-facts.ts registryTopics reads them, by its own config; a read error thrown, for resolveTo to name), and
  * ENDED: a headless slice record's restart command (`<tool> slice <topic> <n> --restart`)
  * while that record isn't live (its `ended` set or its pid gone: the watch's reading), else null.
  * IDLE (RISA-3762): a live headless slice record's idle start (sliceIdle) and its restart
@@ -725,7 +731,7 @@ function backlogOwned(sessions: string, env: Env): boolean {
  * name: it is sent as that project's store name (RISA-1815, RISA-2429; storeNameFor). TO (`--to`; checkTo) addresses a session in it, kept as the
  * record's `session` for the pickup. RESOLVE (the CLI's `--to`) reads TO by resolveTo first on a local route
  * (`orchestrator:<topic>` on any). With no TO, the project's mailbox as before. Every send is a
- * signed envelope through the outbox (loops/asks/outbox.ts): put, then drained; the hub down, it
+ * signed envelope through the outbox (loops/messaging/outbox.ts): put, then drained; the hub down, it
  * stays queued there. HUB, LOG, OUTBOX (the folder), STATEDIR and NOW
  * inject the drain's hub call, logger, folders and clock, as the claims' wrappers do.
  * QUEUED is called once the message is in the outbox, and a promise of it awaited before the
@@ -2143,6 +2149,9 @@ export function takeOwn(
   return true;
 }
 
+/** The command script NAME, run in a process of its own. */
+const commandFile = (name: string) => join(dirname(fileURLToPath(import.meta.url)), "..", "commands", name);
+
 async function messages(argv: string[], main: string) {
   const { opts, rest } = parse(
     argv,
@@ -2161,7 +2170,7 @@ async function messages(argv: string[], main: string) {
       opts["dry-run"]
     )
       fail(`usage: ${toolCmd.prd} messages --stop [--orphans] (not with --wait, --done, --held or --move)`);
-    const script = join(dirname(fileURLToPath(import.meta.url)), "wait-stop.ts");
+    const script = commandFile("message-wait-stop.ts");
     const r = spawnSync(process.execPath, [script, ...(opts.orphans ? ["--orphans"] : [])], {
       stdio: "inherit",
     });
@@ -2171,7 +2180,7 @@ async function messages(argv: string[], main: string) {
   if (opts.move || opts["dry-run"]) {
     if (!opts.move || opts.done != null || opts.json || opts.wait || opts.held)
       fail(`usage: ${toolCmd.prd} messages --move [--dry-run]`);
-    const script = join(dirname(fileURLToPath(import.meta.url)), "mailbox-move.ts");
+    const script = commandFile("message-move.ts");
     const args = [script, "--main", main, ...(opts["dry-run"] ? ["--dry-run"] : [])];
     const r = spawnSync(process.execPath, args, { stdio: "inherit" });
     if (r.error) throw r.error;
@@ -2201,7 +2210,7 @@ async function messages(argv: string[], main: string) {
   // No watcher live (its dispatcher stopped): this reader picks up itself (RISA-2567).
   // A one-shot read's hub calls run in this process (RISA-4482); a wait's stay children, so a
   // signal's exit (endOnSignal) never cuts a pass between its turns.
-  const pass = () => pickupPass({ main, ...(opts.wait ? {} : { hub: hereHub() }) });
+  const pass = () => pickupPass({ main, facts: pickupFacts, ...(opts.wait ? {} : { hub: hereHub() }) });
   // Its parent as it starts, before the pass, which can take seconds.
   const orphaned = opts.wait ? orphanTest() : null;
   const first = await pass();

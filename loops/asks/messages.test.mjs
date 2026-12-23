@@ -40,7 +40,8 @@ import {
   waitForMessages,
   waitedSessionLive,
 } from "./message.ts";
-import { readEnv, recordOf, runStop } from "./wait-stop.ts";
+import { recordOf } from "../commands/message-wait-stop.ts";
+import { readEnv, runStop } from "../messaging/wait-stop.ts";
 import { alive, runGroup, runShort, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { childEnv, toolChildEnv } from "../test-support/test-env.mjs";
 
@@ -589,7 +590,7 @@ describe("messages --stop", () => {
     const mine = await startWait({ CLAUDE_PID: String(process.pid) }, onTestFinished);
     const other = await startWait({ CLAUDE_PID: String(process.ppid) }, onTestFinished);
     // The command itself, from a shell with CLAUDE_PID and no RISA_SESSION_NAME, as a hotfix's.
-    const r = runGroup(process.execPath, [join(HERE, "wait-stop.ts")], {
+    const r = runGroup(process.execPath, [join(HERE, "..", "commands", "message-wait-stop.ts")], {
       encoding: "utf8",
       env: childEnv({ PATH: process.env.PATH, CLAUDE_PID: String(process.pid) }),
       limit: 60,

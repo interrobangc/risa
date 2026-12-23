@@ -1,4 +1,4 @@
-// rm.sh keeps a topic's cost ledger on the hub (cost/cost.ts, RISA-560; cost-measure slice 3,
+// rm.sh keeps a topic's cost ledger on the hub (commands/cost-front.ts, RISA-560; cost-measure slice 3,
 // RISA-1542): against a throwaway repo with the loops scripts and the migrations copied in
 // (commands/stack.test.mjs's rm fixtures, with no stack or testDb hooks), a made-up transcript under
 // RISA_CLAUDE_PROJECTS and a hub for this file (freshHub: the test Postgres, else a `pglite:` folder), rm of a prd/<t> worktree

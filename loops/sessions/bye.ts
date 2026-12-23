@@ -633,11 +633,11 @@ export async function gather({
 }
 
 /**
- * Stops the waits and `asks --watch` processes whose session process is SESSIONPID (wait-stop.ts
+ * Stops the waits and `asks --watch` processes whose session process is SESSIONPID (message-wait-stop.ts
  * --owner), so a closed session leaves none running (RISA-4347). A failure is said, never fatal.
  */
 export function stopOwnWaits(sessionPid: number, run = spawnSync): void {
-  const script = join(here, "..", "asks", "wait-stop.ts");
+  const script = join(here, "..", "commands", "message-wait-stop.ts");
   const r = run(process.execPath, [script, "--owner", String(sessionPid)], { stdio: "inherit" });
   if (r.status !== 0)
     console.error(`bye: stopping ${sessionPid}'s waits failed (exit ${r.status ?? r.signal}); carrying on`);

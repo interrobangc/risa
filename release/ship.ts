@@ -98,7 +98,7 @@
 // The helpers: compareVersions, highestTag (origin's v* tags), releaseBase (the
 // newest commit of origin/main that changes more than the backlog's files, plans/),
 // shipBase (RISA_SHIP_AT's commit, else releaseBase),
-// ciOn (CI's conclusion on a commit, through ci-runs.mjs's commitRuns: the repo's newest
+// ciOn (CI's conclusion on a commit, through the CI client's commitRuns: the repo's newest
 // runs merged with --commit, RISA-1712; filtered to WORKFLOW_NAME there). Exit 0 done, 1 refused or failed, 2 usage.
 import { spawnSync } from "node:child_process";
 
@@ -116,9 +116,9 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { DEFAULT_WAIT_MIN, EXIT, realIo } from "../ci/ci-io.mjs";
-import { commitRuns, listRuns, requestRun } from "../ci/ci-runs.mjs";
-import { ciTiers } from "../ci/tier-data.mjs";
+import { ciPorts } from "../loops/landing/ci-ports.ts";
+import { ciClient } from "../loops/testing/door.ts";
+import type { CiRun } from "../loops/testing/door.ts";
 import { ConfigError, configIn, loadConfig } from "../loops/config/config.ts";
 import { isMain } from "../loops/shared/is-main.mjs";
 import { maskUrl, storePins } from "../loops/store/db-cli.ts";
@@ -137,14 +137,8 @@ import { running, startHold, stopHold, turn } from "../loops/landing/line-hold.t
 import { thisMachine } from "../loops/store/live-backend.ts";
 import { MachineConfigError, hubUrlOf, loadMachineConfig } from "../loops/config/machine.ts";
 import { storeNameOf } from "../loops/fleet/peers.ts";
-import {
-  binLink,
-  compareVersions,
-  linkStep,
-  pinnedBelow,
-  relink,
-  versionParts,
-} from "../loops/landing/link-check.ts";
+import { binLink, linkStep, pinnedBelow, relink } from "../loops/landing/link-check.ts";
+import { compareVersions, versionParts } from "../loops/shared/versions.ts";
 import { autostartScript, optionalPeers } from "../loops/landing/install.ts";
 import { probeAllowed } from "../loops/dispatch/drain-core.ts";
 import { runClaude, writerDrain } from "../loops/fleet/fleet-brief.ts";
@@ -153,7 +147,7 @@ import { applyInMerge, splitChangelog } from "../loops/landing/sync-changelog.ts
 import { describe } from "../loops/roles/door.ts";
 import { fragmentText, wordsAt } from "../loops/shared/prompt-text.ts";
 
-export { compareVersions };
+const { DEFAULT_WAIT_MIN, EXIT, ciTiers, commitRuns, listRuns, realIo, requestRun } = await ciClient();
 
 export const TRUNK = "main";
 /** The backlog's files: commits touching only these don't need CI to pass. */
@@ -161,7 +155,7 @@ export const BACKLOG_PREFIX = "plans/";
 /** How far back origin/main is searched for the release base. */
 const BASE_DEPTH = 200;
 
-/** A version's parts (landing/link-check.ts's versionParts). */
+/** A version's parts. */
 const parts = versionParts;
 
 /**
@@ -193,7 +187,7 @@ export const backlogOnly = (files: string[]) => files.every((f) => f.startsWith(
  * A cancelled newest run is marked (cancelled: true): requireCi runs it again.
  */
 export function ciVerdict(
-  runs: import("../ci/ci-io.mjs").Run[] | null,
+  runs: CiRun[] | null,
   sha: string,
 ): { ok: true } | { ok: false; cancelled?: true; why: string } {
   const short = sha.slice(0, 8);
@@ -280,7 +274,7 @@ export function shipBase(ref = `origin/${TRUNK}`, cwd = process.cwd(), env = pro
 
 /** What requireCi reaches GitHub and the tier data through (the test fakes it). */
 const CI_DEPS = {
-  io: realIo,
+  io: () => realIo(ciPorts()),
   listRuns,
   requestRun,
   /** The project's tiers, lowest first. */

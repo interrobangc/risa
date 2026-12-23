@@ -1,5 +1,5 @@
 // A message waiting for a project whose pickup watcher isn't running (its dispatcher is
-// stopped: a drain): `risa messages` runs one pickup pass itself (message-pickup.ts
+// stopped: a drain): `risa messages` runs one pickup pass itself (messaging/pickup.ts
 // pickupPass, from the hub: its only route), and `message --sent` names the stopped watcher
 // (RISA-2567). A temp bare repo stands in for the inbox store (its homes file), a fake call
 // (op, args) for the hub. The project (sample) and machines (alpha, beta) are fictional. The store
@@ -9,6 +9,7 @@
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { pickupFacts } from "../commands/pickup-facts.ts";
 import { cloneName } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
@@ -16,7 +17,8 @@ import { HubDown } from "../store/hub-db.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
 import { HUB_STATE, MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { sentList } from "./message.ts";
-import { PICKUP_DOWN_SEC, PICKUP_SEC, nextPassSec, pickupPass, watchLockOf } from "./message-pickup.ts";
+import { PICKUP_DOWN_SEC, PICKUP_SEC, nextPassSec, pickupPass } from "../messaging/pickup.ts";
+import { watchLockOf } from "../messaging/watch-lock.ts";
 import { listMessages, mailboxDir } from "../messaging/messages.ts";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
@@ -134,7 +136,14 @@ describe("risa messages with no pickup watcher", () => {
     /** @type {string[]} */
     const err = [];
     const pass = () =>
-      pickupPass({ main: p.main, env: p.env, hub, stateDir: p.stateDir, err: (l) => err.push(l) });
+      pickupPass({
+        main: p.main,
+        facts: pickupFacts,
+        env: p.env,
+        hub,
+        stateDir: p.stateDir,
+        err: (l) => err.push(l),
+      });
 
     p.watcherUp();
     expect(await pass()).toBeNull();
@@ -189,6 +198,7 @@ describe("risa messages with no pickup watcher", () => {
     const pass = () =>
       pickupPass({
         main: p.main,
+        facts: pickupFacts,
         env: p.env,
         hub,
         stateDir: p.stateDir,

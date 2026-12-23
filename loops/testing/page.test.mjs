@@ -1,10 +1,12 @@
 // Testing against its page (PAGE.md, RISA-4929): the door exports what seal.json lists and no more, it
 // loads with require(), what runs or loads by path is listed, its seal lets in only the base and
-// queueing's door, no module here names what testing must never know, and no other reads the check log's lines.
+// queueing's door, no module here names what testing must never know, no other reads the check log's lines,
+// and the CI client, whose files stay under ci/, is held in both directions.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
-import { basename, join } from "node:path";
+import { basename, join, posix } from "node:path";
 import { describe, expect, it } from "vitest";
+import { relativeImports } from "../test-support/test-backlog-files.mjs";
 import { brokenSeals } from "../checks/context-report.ts";
 import { runGroup } from "../test-support/test-temp.mjs";
 import { isCodeModule, moduleFiles } from "../context-map.ts";
@@ -12,7 +14,7 @@ import * as door from "./door.ts";
 
 const HERE = import.meta.dirname;
 const ROOT = join(HERE, "../..");
-/** @type {{ door: string, entries: string[], imports: string[], exports: string[], temporary: Record<string, string> }} */
+/** @type {{ door: string, entries: string[], client: string[], imports: string[], exports: string[], temporary: Record<string, string> }} */
 const seal = JSON.parse(readFileSync(join(HERE, "seal.json"), "utf8"));
 const modules = readdirSync(HERE).filter((f) => /\.(ts|sh)$/.test(f) && !/fixture/.test(f));
 const textOf = (/** @type {string} */ f) => readFileSync(join(HERE, f), "utf8");
@@ -26,6 +28,29 @@ const NEVER = [
 ];
 /** What a module may still name, by name: a browser run's result, until landing's round (PAGE.md, _Not here yet_). */
 const STILL = /** @type {Record<string, string[]>} */ ({ "lease-results.ts": ["RISA_RUN_LOG", "run-log"] });
+
+/** Risa's own checks and later sub-rounds' code, which read the tiers' data by path until then (PAGE.md, _Not here yet_). */
+const TIER_READERS = [
+  "loops/check-budget.ts",
+  "loops/check-plan.ts",
+  "loops/project-check.ts",
+  "loops/time-gate.ts",
+  "loops/tooling-lint.ts",
+];
+/** The door's side of the client. */
+const DOOR_SIDE = ["loops/testing/ci-client.ts", seal.door];
+
+/** The checkout's code modules in FOLDERS, no test among them. @param {string[]} folders */
+const codeIn = (...folders) =>
+  folders
+    .flatMap((d) => readdirSync(join(ROOT, d), { recursive: true }).map((f) => posix.join(d, String(f))))
+    .filter((f) => /\.(mjs|ts)$/.test(f) && !/\.test\.|\.d\.ts$|node_modules|fixture/.test(f));
+
+/** What FILE imports, static or not, from the root. @param {string} file */
+const importsOf = (file) =>
+  relativeImports(join(ROOT, file))
+    .map((s) => posix.join(posix.dirname(file), s))
+    .filter((f) => existsSync(join(ROOT, f)));
 
 /** What TEXT names that NEVER lists. @param {string} text */
 const neverWords = (text) => NEVER.flatMap((re) => text.match(re) ?? []);
@@ -124,5 +149,50 @@ describe("testing's page", () => {
     });
     // Metrics' one is the browser flake log's.
     expect(splits).toEqual(["loops/cost/metrics.ts 1"]);
+  });
+
+  it("has a CI client that imports nothing of asks, landing or commands but the shared loader", () => {
+    for (const f of seal.client) {
+      const found = importsOf(f).filter((to) => /^loops\/(asks|landing|commands)\//.test(to));
+      expect(
+        found.filter((to) => to !== "loops/commands/ts-hook.mjs"),
+        f,
+      ).toEqual([]);
+    }
+    // The walk does read them: the client's door is one import away from ci.mjs's ports.
+    expect(importsOf("ci/ci.mjs")).toContain("loops/landing/ci-ports.ts");
+    expect(importsOf("ci/ci-runs.mjs")).toContain("ci/ci-io.mjs");
+  });
+
+  it("has a CI client no file outside ci/ imports past the door, but five that read the tiers' data", () => {
+    const outside = codeIn("loops", "backlog", "release").filter((f) => !DOOR_SIDE.includes(f));
+    const past = outside.flatMap((f) =>
+      importsOf(f)
+        .filter((to) => seal.client.includes(to))
+        .map((to) => `${f} ${to}`),
+    );
+    expect(past.sort()).toEqual(TIER_READERS.map((f) => `${f} ci/tier-data.mjs`));
+  });
+
+  it("gives the CI client and the outstanding runs when asked", async () => {
+    expect(Object.keys(await door.ciClient()).sort()).toEqual([
+      "DEFAULT_WAIT_MIN",
+      "EXIT",
+      "ciStatus",
+      "ciTiers",
+      "commitRuns",
+      "findVerdict",
+      "kindOf",
+      "listRuns",
+      "realIo",
+      "requestRun",
+      "rerunInfra",
+      "verdictLines",
+    ]);
+    expect(Object.keys(await door.ciOutstanding()).sort()).toEqual([
+      "describeRun",
+      "isTopicRun",
+      "outstandingRuns",
+    ]);
   });
 });

@@ -108,7 +108,11 @@ describe("the rerun log", () => {
     put("t-2", "a/subagents/agent-y.jsonl", user("look"), sonnet("a4", 700));
     put("t-3", "b.jsonl", user("go", "slice/t/3"), sonnet("b1", 3000));
     put("t", "o.jsonl", user("go", "prd/t"), sonnet("o1", 40_000));
+    // Planning's rows and those of a topic named plan-t are no slice's either way.
     put("plan-t", "p.jsonl", user("plan", "plan/t"), sonnet("p1", 500_000));
+    put("plan-t", "own.jsonl", user("go", "prd/plan-t"), sonnet("p2", 600_000));
+    put("plan-t", "own/subagents/agent-z.jsonl", user("look"), sonnet("p3", 700_000));
+    put("plan-t", "own/subagents/agent-z.meta.json", JSON.stringify({ description: "plan-t slice 2" }));
     const { tokens } = await recordRedo(main, "t", 2, "code-blocker", { env });
     expect(tokens).toBe(Math.round(weightedTokens({ model: "claude-sonnet-5-5", input: 120 })));
     expect(tokens).toBeGreaterThan(0);

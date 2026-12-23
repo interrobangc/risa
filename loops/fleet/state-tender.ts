@@ -31,7 +31,7 @@
 // - takeLock(file, { release, pid, now }), lockHolder(file): the one-per-machine lock,
 //   `~/.risa/state-tender.lock` as JSON { pid, release, startedAt }, written whole then
 //   renamed under a guard folder (`<lock>.takeover`) so of two takers one wins; a dead
-//   holder's lock is taken over, a live one's is not (message-pickup.ts takeWatchLock).
+//   holder's lock is taken over, a live one's is not (messaging/watch-lock.ts takeWatchLock).
 // - run({ env, connect, now, collect, sleep, once, rounds }): no hub URL (as hubEnv resolves
 //   it for hubCall) is one log line and 0; a held lock is 0; else the loop: collect, step,
 //   act, sleep SCAN_SEC (SLEEP, by default tender-wake.ts wakeSleep: a session's hook wakes it

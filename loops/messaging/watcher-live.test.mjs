@@ -9,16 +9,18 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { watch } from "./message-pickup.ts";
-import { createMessage, sessionMailbox } from "../messaging/messages.ts";
-import { WATCH_INBOX, WATCH_LOCK } from "../dispatch/watcher.ts";
+import { pickupFacts } from "../commands/pickup-facts.ts";
+import { watch } from "./watcher.ts";
+import { createMessage, sessionMailbox } from "./messages.ts";
+import { watchLockOf } from "./watch-lock.ts";
+import { WATCH_INBOX } from "./watch-record.ts";
 import { watcherStep } from "../dispatch/tick-steps.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const SESSION = "prd-tarts";
-const SCRIPT = fileURLToPath(new URL("./message-pickup.ts", import.meta.url));
+const SCRIPT = fileURLToPath(new URL("../commands/message-pickup.ts", import.meta.url));
 const STORE = { repo: join("/nonexistent", "bakery-inbox.git"), file: "bakery.md" };
 /** This process's start, so a record naming its pid reads live. */
 const STARTED = new Date(Date.now() - process.uptime() * 1000).toISOString();
@@ -103,6 +105,7 @@ describe("the watcher with no dispatcher", () => {
       let done = false;
       const ran = watch({
         main,
+        facts: pickupFacts,
         env: envOf(main),
         connect: async () => {
           throw new Error("no hub here");
@@ -144,7 +147,7 @@ describe("the dispatcher's watcher step leaves a live watcher", () => {
       env: envOf(main),
       stdio: "ignore",
     });
-    const lock = join(main, ".loops", WATCH_LOCK);
+    const lock = watchLockOf(main);
     expect(await until(() => /watching|sweeping/.test(log(main)) && existsSync(lock))).toBe(true);
     return { child, pid: Number(readFileSync(lock, "utf8").trim()) };
   }

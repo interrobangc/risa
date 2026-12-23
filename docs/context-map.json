@@ -206,7 +206,7 @@
     },
     {
       "name": "testing",
-      "purpose": "Tooling validation behind one door: for now the kinds of lease it owns and what their runs recorded, the durations table, a check's own load gate and the test workers' share (loops/testing/PAGE.md).",
+      "purpose": "Tooling validation behind one door: the kinds of lease it owns and what their runs recorded, the check log, the durations table, a check's own load gate, the test workers' share and the way to the CI client in ci/ (loops/testing/PAGE.md).",
       "modules": []
     },
     {

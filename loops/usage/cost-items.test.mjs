@@ -1,4 +1,4 @@
-// cost/cost-items.ts: the weighting, the per-item report on fixture rows and landings, the
+// cost-items.ts: the weighting, the per-item report on fixture rows and landings, the
 // registry's kinds, and landedByDay on a temp repo. Every project, topic and id is made up.
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
@@ -6,7 +6,16 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { SECTION, rowsOf } from "../test-support/backlog-text.ts";
 import { backlogIds } from "../config/config.ts";
-import { costPerItem, formatItems, itemTopics, landedByDay, topicKinds, weighted } from "./cost-items.ts";
+import {
+  costPerItem,
+  formatItems,
+  formatTopicChurn,
+  itemTopics,
+  landedByDay,
+  topicChurn,
+  topicKinds,
+  weighted,
+} from "./cost-items.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const IDS = backlogIds({ backlog: { idPrefix: "SAM" } });
@@ -320,7 +329,7 @@ describe("topicKinds and itemTopics", () => {
       "| garden | — | — | — | — |",
     );
     const archive = table("| shed | done | — | — | — |", "| pergola | design, done | — | — | — |");
-    expect(topicKinds([...backlog, ...archive])).toEqual({
+    expect(topicKinds([...backlog, ...archive], (flags) => flags.some((f) => f.includes("fable")))).toEqual({
       weeding: "fix",
       arbor: "design",
       trellis: "design",
@@ -393,6 +402,62 @@ describe("landedByDay", () => {
     ]);
     expect(landedByDay(repo, "main", { since: "2026-03-03", until: "2026-03-03", ids: IDS })).toEqual([
       { day: "2026-03-03", ids: ["SAM-1"], types: { "SAM-1": "feat" } },
+    ]);
+  });
+});
+
+const price = (/** @type {number} */ input) => ({ input, output: 0, write5m: 0, write1h: 0, read: 0 });
+const PRICES = { [OPUS]: price(5), [HAIKU]: price(1) };
+
+const spent = (topic, model, input, at = "2026-12-02T10:00:00.000Z") => ({
+  model,
+  input,
+  output: 0,
+  cacheRead: 0,
+  cacheWrite: 0,
+  topic,
+  at,
+});
+
+const churnOf = ({ test = 0, red = 0 } = {}) => ({
+  checks: { runs: test, test, budget: 0, silence: 0, time: 0, flaky: 0 },
+  landings: { runs: 0, refused: 0, flakeReruns: 0 },
+  ci: { runs: red, red, reruns: 0 },
+});
+describe("topicChurn", () => {
+  it("sums a topic's dated spend over two models, leaving an undated row out, joins churn, sorts by spend", () => {
+    const rows = [
+      spent("alpha", OPUS, 100),
+      spent("alpha", HAIKU, 250),
+      spent("alpha", HAIKU, 500, null),
+      spent("beta", OPUS, 1000),
+      { ...spent("", OPUS, 9999) },
+    ];
+    const list = topicChurn({
+      rows,
+      churn: { alpha: churnOf({ test: 2 }), gamma: churnOf({ red: 1 }) },
+      prices: PRICES,
+    });
+    expect(list.map((t) => t.topic)).toEqual(["beta", "alpha", "gamma"]);
+    expect(list[1]).toEqual({ topic: "alpha", weighted: 150, ...churnOf({ test: 2 }) });
+    // The topics' spend never tops the report's total for the same rows (RISA-2318).
+    const total = costPerItem({ rows, landed: [], itemTopic: {}, kinds: {}, prices: PRICES }).total.weighted;
+    expect(list.reduce((sum, t) => sum + t.weighted, 0)).toBeLessThanOrEqual(total);
+    expect(list[0]).toEqual({ topic: "beta", weighted: 1000, ...churnOf() });
+    expect(list[2]).toEqual({ topic: "gamma", weighted: 0, ...churnOf({ red: 1 }) });
+  });
+});
+
+describe("formatTopicChurn", () => {
+  it("prints the heading and a line per topic, nothing for an empty list", () => {
+    expect(formatTopicChurn([])).toEqual([]);
+    const c = churnOf({ test: 3 });
+    c.checks = { runs: 9, test: 3, budget: 1, silence: 2, time: 4, flaky: 5 };
+    c.landings = { runs: 6, refused: 7, flakeReruns: 8 };
+    c.ci = { runs: 10, red: 11, reruns: 12 };
+    expect(formatTopicChurn([{ topic: "alpha", weighted: 2_500_000, ...c }])).toEqual([
+      "by topic",
+      "alpha: 2.50M weighted; checks 9 (test 3, budget 1, silence 2, time 4), flaky 5; landings 6, refused 7, flake reruns 8; CI runs 10, red 11, reruns 12",
     ]);
   });
 });

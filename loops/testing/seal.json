@@ -7,12 +7,32 @@
     "loops/testing/test-table.ts",
     "loops/testing/worker-share.ts"
   ],
-  "imports": ["config", "queueing"],
+  "client": [
+    "ci/ci-args.mjs",
+    "ci/ci-commits.mjs",
+    "ci/ci-io.mjs",
+    "ci/ci-runs.mjs",
+    "ci/ci-status.mjs",
+    "ci/outstanding.mjs",
+    "ci/tier-data.mjs",
+    "ci/wait-check.ts"
+  ],
+  "imports": [
+    "config",
+    "queueing",
+    "ci/ci-io.mjs",
+    "ci/ci-runs.mjs",
+    "ci/ci-status.mjs",
+    "ci/outstanding.mjs",
+    "ci/tier-data.mjs"
+  ],
   "exports": [
     "FAILURE_COLUMNS",
     "LEASE_KINDS",
     "TABLE_FILE",
     "checkSignals",
+    "ciClient",
+    "ciOutstanding",
     "failureCounts",
     "failureKind",
     "parseLog",

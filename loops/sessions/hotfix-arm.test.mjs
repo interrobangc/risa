@@ -114,7 +114,7 @@ beforeAll(() => {
       "loops/commands/cli.ts",
       "loops/sessions/headless.ts",
       "loops/sessions/planner-model.ts",
-      "loops/asks/message-pickup.ts",
+      "loops/commands/message-pickup.ts",
       "loops/commands/prompt-front.ts",
       ...SESSION_FILES.roots,
     ],

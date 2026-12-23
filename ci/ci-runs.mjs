@@ -15,7 +15,6 @@ const { EXIT, RUN_FIELDS, VERDICT_ARTIFACT, VERDICT_FILE, WORKFLOW_NAME, exitFor
   await import("./ci-io.mjs");
 const { ciTiers } = await import("./tier-data.mjs");
 const { branchKinds, sharedNames, toolCmd } = await import("../loops/config/config.ts");
-const { topicOfBranch } = await import("../loops/landing/run-log.ts");
 
 /**
  * @typedef {import("./ci-io.mjs").Io} Io
@@ -288,7 +287,6 @@ function recordVerdict(io, { branch, tier, sha, verdict, reran }) {
   const source = branch.replace(/-narrowed-[0-9a-f]{8}$/, "");
   io.record("ci-verdict", {
     branch: source,
-    topic: topicOfBranch(source),
     sha,
     tier,
     verdict: verdict.kind,
