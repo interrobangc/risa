@@ -18,8 +18,7 @@ import { sliceRead } from "../../backlog/door.ts";
 import { sendNotices } from "../asks/backlog-notices.ts";
 import { configPath, loadConfig, planningStore } from "../config/config.ts";
 import { areasIn } from "../context-map.ts";
-import { pull } from "../planning/plan-copy.ts";
-import { planHome, planText, storeTopics } from "../planning/plan-home.ts";
+import { planHome, planText, pullPlan, storeTopics } from "../planning/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 
 /** What a start reads; null: couldn't be read (for `plan`, also not a store topic). */
@@ -69,7 +68,7 @@ if (isMain(import.meta.url)) {
   } else {
     try {
       const { config } = loadConfig({ path: configPath() });
-      const r = pull(config, topic, dir, { fetch: false });
+      const r = pullPlan(config, topic, dir, { fetch: false });
       for (const line of r.lines) console.log(line);
       process.exitCode = r.code;
     } catch (e) {

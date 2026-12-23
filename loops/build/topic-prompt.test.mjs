@@ -8,8 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { CITATION, NOT_HANDBOOK, sectionHeadings } from "../checks/docs-headings.ts";
 import { loadConfig } from "../config/config.ts";
 import { landerDir, writeMarker } from "../dispatch/lander-store.ts";
-import { pull } from "../planning/plan-copy.ts";
-import { writePlans } from "../planning/plan-home.ts";
+import { pullPlan as pull, writePlans } from "../planning/door.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { promptRepo } from "./prompt-fixture.ts";
 import { topicPrompt } from "./topic-prompt.ts";

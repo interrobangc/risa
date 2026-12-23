@@ -47,7 +47,7 @@ export async function holdsPart(env: NodeJS.ProcessEnv, short = false): Promise<
     delete readEnv.RISA_CONFIG_FOUND;
   }
   const { heldText, prdRows } = await import("../../backlog/door.ts");
-  const { storeTopics } = await import("../planning/plan-home.ts");
+  const { storeTopics } = await import("../planning/door.ts");
   const { areasIn } = await import("../context-map.ts");
   const { configPath, loadConfig } = await import("../config/config.ts");
   const config = loadConfig({ path: configPath(readEnv, here), env: readEnv });

@@ -29,7 +29,7 @@ import { readRunLog } from "../asks/report.ts";
 import { appendEvent, runLogPath } from "../landing/run-log.ts";
 import { frontDoor } from "../commands/launch.ts";
 import "../config/config-or-exit.ts";
-import { planAnswer } from "../planning/plan-copy.ts";
+import { planAnswer } from "../planning/door.ts";
 
 /** This release's front door (loops/commands/launch.ts). */
 const FRONT = frontDoor(join(dirname(fileURLToPath(import.meta.url)), "..", ".."));
