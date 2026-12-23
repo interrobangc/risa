@@ -11,13 +11,15 @@ import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { type Failure, type Placed, messageLine } from "../../ci/blame.mjs";
 import { blame } from "../../ci/ci-blame.mjs";
-import { EXIT, type Io, type Run, kindOf, realIo } from "../../ci/ci-io.mjs";
-import { findVerdict, requestRun, rerunInfra, verdictLines } from "../../ci/ci-runs.mjs";
 import { branchBrake, verdictMeets } from "../../ci/gate.mjs";
 import { readInfra } from "../../ci/job-causes.mjs";
 import { loadConfig } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
+import { type CiIo, type CiRun, ciClient } from "../testing/door.ts";
 import { type CheckAnswer, type CheckFinding, notRun, passed, writeAnswer } from "./check-answer.ts";
+import { ciPorts } from "./ci-ports.ts";
+
+const { EXIT, findVerdict, kindOf, realIo, requestRun, rerunInfra, verdictLines } = await ciClient();
 
 const LOOPS = join(import.meta.dirname, "..");
 const RISA = join(LOOPS, "..", "bin", "risa");
@@ -58,19 +60,19 @@ export async function ciCheck(
     noWorkflow,
     waitMin,
   }: { branch: string; tip: string; tier: string; noWorkflow: boolean; waitMin: number },
-  io: Io,
+  io: CiIo,
 ): Promise<CheckAnswer> {
   if (noWorkflow) return passed("none needed: the project has no CI workflow");
   if (tier === "none") return passed("none needed: docs and tooling only (land runs the tooling tests)");
   const deadline = io.now() + waitMin * 60_000;
   const left = () => Math.max(1, Math.ceil((deadline - io.now()) / 60_000));
-  const onVerdict = (v: any, r: Run) => {
+  const onVerdict = (v: any, r: CiRun) => {
     [verdict, run] = [v, r];
   };
   const found = findVerdict({ sha: tip, accept: (v: any) => verdictMeets(v, tier) }, io);
   if (found === null) return notRun("GitHub can't be reached");
   let verdict: any = found.verdict;
-  let run: Run | null = found.run;
+  let run: CiRun | null = found.run;
   // A runner fault gets one rerun. A run asked for or joined here had it already for an infra verdict (awaitRun).
   let reran = false;
   if (verdict && run) verdict = readInfra(io, verdict, run.databaseId);
@@ -91,7 +93,7 @@ export async function ciCheck(
     const at = run?.url ? ` (${run.url})` : "";
     if (reran || !run) return notRun(`a runner fault, so the tests gave no answer: ${judged.fault}${at}`);
     reran = true;
-    const last: Run = run;
+    const last: CiRun = run;
     verdict = null;
     await rerunInfra({ run: last, tier, branch, waitMin: left(), onVerdict }, io);
     if (!verdict) return notRun(`a runner fault, and its rerun gave no verdict: ${judged.fault}${at}`);
@@ -101,7 +103,7 @@ export async function ciCheck(
 /** A verdict's answer, or the runner fault (`fault`) that kept its tests from giving one. */
 async function judge(
   { verdict, branch, tip, waitMin }: { verdict: any; branch: string; tip: string; waitMin: number },
-  io: Io,
+  io: CiIo,
 ): Promise<CheckAnswer | { fault: string }> {
   const kind = kindOf(verdict);
   const flaky: CheckFinding[] = (verdict.flaky ?? []).map((f: Failure) =>
@@ -197,7 +199,7 @@ if (isMain(import.meta.url)) {
   const noWorkflow = noCiWorkflow(main, branch);
   const result = await ciCheck(
     { branch, tip, tier: noWorkflow ? "none" : proposedTier(), noWorkflow, waitMin: Number(minutes) },
-    realIo(),
+    realIo(ciPorts()),
   );
   writeAnswer(answer, result);
   console.log(`${result.result}: ${result.note}`);
