@@ -96,7 +96,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { isMarkdownDoc, pinMoveFiles, readPackages, scriptsOnlyFiles } from "./package-diff.ts";
 import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, branchKinds, liveHot, loadConfig } from "./config/config.ts";
-import { landingsOf } from "./landing/landed.ts";
+import { landingsOf } from "./landing/door.ts";
 import { TierDataError, browserNotRunLines, tierData } from "../ci/tier-data.mjs";
 import { planCli, planText, slicesLeft } from "./planning/door.ts";
 import type { RunningRead } from "./planning/door.ts";

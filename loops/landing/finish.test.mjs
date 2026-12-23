@@ -4,10 +4,10 @@ import { execFileSync } from "node:child_process";
 import { realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { finishDecision, journalFacts, landedWithCode, reportKey } from "./finish.ts";
+import { finishDecision, journalFacts, reportKey } from "./finish.ts";
 import { JournalDown } from "./journal-store.ts";
 import { slicesLeft } from "../planning/door.ts";
-import { planLeft } from "./landed.ts";
+import { landedWithCode, planLeft } from "./landed.ts";
 import { oursIn } from "../providers/door.ts";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 

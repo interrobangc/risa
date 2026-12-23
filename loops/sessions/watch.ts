@@ -168,6 +168,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
+import { runLogIn } from "../shared/run-log-path.ts";
 import { passProbe, readRecords, recordLive, restartLine, rotatingNow } from "./door.ts";
 import { asksIn, awaitingAsks, awaitsAnswer, getAsk, shorten } from "../attention/door.ts";
 import { span } from "../shared/span.ts";
@@ -1276,7 +1277,7 @@ export function reading({
     idle,
   });
   const data = readData({
-    runLog: env.RISA_RUN_LOG || join(loops, ".run-log.jsonl"),
+    runLog: runLogIn(env, loops),
     checkLog: env.RISA_CHECK_LOG || join(loops, ".check-times.log"),
     flakeLog: "",
   } as Parameters<typeof readData>[0]);

@@ -38,9 +38,6 @@
 //   - idleOf(heartbeats, now, idleMs): the idle reading finishDecision waits on, shared
 //     with land-idle.ts: the running call in any record, else the minutes since the
 //     last event; idle when no call runs and that event is at least the window old.
-//   - landedWithCode(repo, topics, trunk): the topics whose last landing is in
-//     the trunk and with code past it (landed.ts's tailOf `code`): { [topic]:
-//     { sha } }. The caller leaves standing topics out, as for landedTopics.
 //   - gatherFinish(topic, opts): the facts, from git, the registry, the session
 //     records, the process table (the providers' oursIn), the heartbeat folder and
 //     the landing journals.
@@ -71,22 +68,23 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
 import { heartbeatDirOf, readHeartbeats, readRecords, recordLive, sessionsDirFor } from "../sessions/door.ts";
-import { type Journal, JournalDown, journalOf } from "./journal-store.ts";
 import {
+  type Journal,
+  JournalDown,
   blockedOf,
   doneFlags,
   forgetLocalBranches,
   inProgressOf,
   itemsLeft,
   itemsOf,
+  journalOf,
   landedTopics,
-  localBranches,
+  landedWithCode,
   planLeft,
   tailOf,
   triagedOf,
-  trunkFactsAt,
   workItemsLeft,
-} from "./landed.ts";
+} from "./door.ts";
 import { type CwdsRead, processTable } from "../shared/processes.ts";
 import { oursIn } from "../providers/door.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
@@ -385,30 +383,6 @@ const tryGit = (repo: string, args: string[]) => {
     return null;
   }
 };
-
-/** The topics whose last landing is in the trunk with code past it. Never throws. */
-export function landedWithCode(
-  repo: string,
-  topics: string[],
-  trunk?: string,
-): Record<string, { sha: string }> {
-  const out: Record<string, { sha: string }> = {};
-  try {
-    const kinds = branchKinds();
-    const tr = trunk ?? kinds.trunk;
-    // One read of the branches, not a rev-parse per topic (RISA-3585); no topic, no read.
-    const heads = topics.length ? localBranches(repo) : new Map<string, string>();
-    for (const topic of topics) {
-      const branch = kinds.branch("prd", topic);
-      if (!heads.has(branch)) continue;
-      const tail = tailOf(repo, branch, tr, topic, trunkFactsAt(repo, tr, heads));
-      if (tail.landing && tail.kind === "code") out[topic] = { sha: tail.landing };
-    }
-  } catch (e) {
-    console.error(`finish: couldn't read the landed topics with code: ${(e as Error).message}`);
-  }
-  return out;
-}
 
 const real = (p: string) => {
   try {

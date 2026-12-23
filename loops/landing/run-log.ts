@@ -38,35 +38,35 @@
 // Watching never hurts the work: a write that fails returns false (the CLI
 // exits 0 and prints nothing), so no command fails or waits on it.
 //
-//   node run-log.ts append [--log <file>] [--once <field,…>] <kind> [key=value | key:=<json>]…
+//   node run-log.ts append (--loops <folder> | --log <file>) [--once <field,…>] <kind> [key=value | key:=<json>]…
 //
-// The shell side is run_log in lib.sh: --log is $RISA_RUN_LOG, else the main
-// checkout's; its output and failures are dropped.
+// The shell side is run_log in lib.sh: --loops is the main checkout's .loops, whose log it is unless
+// RISA_RUN_LOG names one; its output and failures are dropped. --log names the file itself, over
+// RISA_RUN_LOG: a landing begun by an older lib.sh still passes it.
 //
 // key=value is a string; key:=<json> a number, boolean or null (exit:=1).
 // --once skips the event when the log already holds one of its kind with the
 // same values for those fields (a verdict polled again on the same head).
 // A branch gives the topic when none is passed (slice/<t>/<n>, prd/<t>, …).
-import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import {
+  appendFileSync,
+  chmodSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname } from "node:path";
 import { branchKinds } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
+import { runLogIn } from "../shared/run-log-path.ts";
+
+export { runLogPath } from "../shared/run-log-path.ts";
 
 /** A rotate event's outcomes; the ones that leave the session as it was are not a rotation (RISA-1168). */
 export const rotateOutcomes = ["opened", "failed", "closed", "replan", "refused"];
 export const noRotation = new Set(["failed", "refused"]);
-
-/**
- * Where the run log is for ENV and the main checkout MAIN: RISA_RUN_LOG, else
- * .run-log.jsonl beside the sessions folder (RISA_SESSIONS_DIR: the inbox runs outside a
- * repo), else <main>/.loops/.run-log.jsonl. The hook's tag writer (heartbeat.ts) and the
- * standing sweep (usage/cost-standing.ts) both find it here.
- */
-export function runLogPath(env: NodeJS.ProcessEnv, main?: string): string {
-  if (env.RISA_RUN_LOG) return env.RISA_RUN_LOG;
-  if (env.RISA_SESSIONS_DIR) return join(dirname(env.RISA_SESSIONS_DIR), ".run-log.jsonl");
-  return join(main ?? ".", ".loops/.run-log.jsonl");
-}
 
 /** The topic of a branch: slice/<t>/<n>, prd/<t>, plan/<t> and hotfix/<t> give <t>; others none. */
 export function topicOfBranch(branch: string | undefined): string | null {
@@ -157,6 +157,44 @@ export function readRunLog(file: string): Record<string, any>[] {
   });
 }
 
+/**
+ * In the run log FILE, each `session-claude` event's transcript renamed by MOVED (a checkout that
+ * moved: loops/fleet/workspace-steps.ts, handed this by workspace.ts); 1 when it changed, else 0.
+ */
+export function renameTranscripts(file: string, moved: (log: string) => string): number {
+  let text;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`workspace-steps: can't read ${file}: ${e instanceof Error ? e.message : e}`);
+    return 0;
+  }
+  let any = false;
+  const lines = text.split("\n").map((line: string) => {
+    if (!line.includes('"session-claude"')) return line;
+    let event;
+    try {
+      event = JSON.parse(line);
+    } catch {
+      // fallback: a torn line stays as it is
+      return line;
+    }
+    if (event?.kind !== "session-claude" || typeof event.transcript !== "string") return line;
+    const now = moved(event.transcript);
+    if (now === event.transcript) return line;
+    any = true;
+    return JSON.stringify({ ...event, transcript: now });
+  });
+  if (!any) return 0;
+  const mode = statSync(file).mode & 0o7777;
+  const tmp = `${file}.tmp-${process.pid}`;
+  writeFileSync(tmp, lines.join("\n"), { mode });
+  chmodSync(tmp, mode);
+  renameSync(tmp, file);
+  return 1;
+}
+
 /** key=value and key:=<json> arguments as fields; anything else is ignored. */
 export function parseFields(args: string[]): Record<string, unknown> {
   const fields: Record<string, unknown> = {};
@@ -184,6 +222,7 @@ if (isMain(import.meta.url)) {
       while (args[0]?.startsWith("--")) {
         const flag = args.shift();
         if (flag === "--log") file = args.shift() ?? file;
+        else if (flag === "--loops") file = runLogIn(process.env, args.shift() ?? "");
         else if (flag === "--once") once = (args.shift() ?? "").split(",").filter(Boolean);
       }
       const kind = args.shift();

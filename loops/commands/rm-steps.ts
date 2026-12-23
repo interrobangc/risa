@@ -9,7 +9,7 @@
 // - --claim TOPIC: this machine's running fleet claim on a parked topic dropped
 //   (fleet/claim-release.ts releaseClaim).
 // - --slice-end BRANCH --merged true|false: the run log's slice-end event
-//   (landing/run-log.ts appendEvent, to --run-log FILE).
+//   (landing's appendEvent, to --run-log FILE, else MAIN's).
 // - --slice-record NAME --sessions DIR: a slice's session record, read with RISA_SESSIONS_DIR
 //   set to DIR (the last step). A dead one's end is
 //   recorded (RISA-3500), as `sessions.ts mark-dead` does; a live one exits 10, for rm to end
@@ -81,9 +81,10 @@ export async function runSteps(
       err(`rm: couldn't release ${steps.claim}'s claim`);
     }
   }
-  if (steps["slice-end"] && steps["run-log"]) {
-    const { appendEvent } = await import("../landing/run-log.ts");
-    appendEvent(steps["run-log"], "slice-end", {
+  if (steps["slice-end"]) {
+    const { appendEvent } = await import("../landing/door.ts");
+    const { runLogIn } = await import("../shared/run-log-path.ts");
+    appendEvent(steps["run-log"] || runLogIn(env, `${main}/.loops`), "slice-end", {
       name,
       branch: steps["slice-end"],
       merged: steps.merged === "true",

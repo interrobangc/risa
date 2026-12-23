@@ -4,16 +4,16 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { commandUnder } from "./dispatch-context.ts";
 import { SWAP_ERROR, landingUnder } from "./drain-core.ts";
-import { JournalDown, journalOf, landingPids } from "../landing/journal-store.ts";
 import {
-  applyFinish,
-  failedKey,
-  finishDecision,
-  finishPick,
-  gatherFinish,
+  JournalDown,
+  doneFlags,
+  isSafe,
+  journalOf,
+  landedTopics,
   landedWithCode,
-} from "../landing/finish.ts";
-import { doneFlags, landedTopics } from "../landing/landed.ts";
+  landingPids,
+} from "../landing/door.ts";
+import { applyFinish, failedKey, finishDecision, finishPick, gatherFinish } from "../landing/finish.ts";
 import { LAND_IDLE_SESSION, gatherLandIdle, landIdleDecide } from "../landing/land-idle.ts";
 import { workOffWhy } from "./keep-alive.ts";
 import { listHubRecords, putHubRecord } from "../store/hub-kinds.ts";
@@ -36,10 +36,8 @@ import type { gather } from "./facts.ts";
 import type { Drain } from "./drain-core.ts";
 import type { RotationGates } from "./dispatch-context.ts";
 import type { LandIdleAction } from "../landing/land-idle.ts";
-import { isSafe } from "../landing/releases.ts";
-import type { Release } from "../landing/releases.ts";
 import type { ResumeDecision, ResumeJournal } from "./resume-decision.ts";
-import type { Journal } from "../landing/journal-store.ts";
+import type { Journal, Release } from "../landing/door.ts";
 import { kindOfName, topicOfName } from "../roles/door.ts";
 
 // ---- the pin bump ---------------------------------------------------------------

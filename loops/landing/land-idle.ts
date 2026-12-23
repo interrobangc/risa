@@ -46,6 +46,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { branchKinds } from "../config/config.ts";
+import { runLogIn } from "../shared/run-log-path.ts";
 import { rotationGate } from "../dispatch/dispatch-context.ts";
 import type { RotationGates } from "../dispatch/dispatch-context.ts";
 import { openQuestions } from "../dispatch/dispatch-pick.ts";
@@ -54,9 +55,8 @@ import { idleOf } from "./finish.ts";
 import type { Heartbeat } from "./finish.ts";
 import { claimedItems, heartbeatDirOf, readHeartbeats, standingClose } from "../sessions/door.ts";
 import { parseRunLog } from "../cost/metrics.ts";
-import { noRotation } from "./run-log.ts";
 import type { SessionRecord } from "../sessions/door.ts";
-import { holdsCode } from "./landed.ts";
+import { holdsCode, noRotation } from "./door.ts";
 
 /** The window: idle this many minutes after a landing, a nudge; twice it, the rotate. */
 export const LAND_IDLE_MIN = 10;
@@ -235,7 +235,7 @@ export function gatherLandIdle(opts: {
   if (!rows.length) return { ...base, topics: [] };
   let text = "";
   try {
-    text = readFileSync(opts.runLog ?? (env.RISA_RUN_LOG || join(main, ".loops", ".run-log.jsonl")), "utf8");
+    text = readFileSync(opts.runLog ?? runLogIn(env, join(main, ".loops")), "utf8");
   } catch {
     // fallback: no log yet
   }

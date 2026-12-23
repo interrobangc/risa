@@ -4,6 +4,9 @@
 import { holderName } from "../queueing/door.ts";
 import type { LineNote } from "../queueing/door.ts";
 
+/** The longest coordinator note's text, which the hub's notes.add (loops/store/hub-ops.ts) holds every note to. */
+export const NOTE_MAX = 500;
+
 /** Who may send an entry to the front. */
 export const HOT_BY = ["user", "coordinator"];
 /** What an entry may be; the first when it doesn't say. */

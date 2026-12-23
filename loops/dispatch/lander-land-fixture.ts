@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect } from "vitest";
 import { frontDoor } from "../commands/launch.ts";
-import { appendEvent } from "../landing/run-log.ts";
+import { appendEvent } from "../landing/door.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import * as landSeam from "./lander-land.ts";

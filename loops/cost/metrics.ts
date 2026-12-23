@@ -30,11 +30,13 @@
 //
 // Pure functions over the logs' text; readData and the CLI at the bottom read files.
 import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { branchKinds } from "../config/config.ts";
 import { escapeTotals, escapes, filesIn, formatEscapes, readBugs, readLandings } from "./escapes.ts";
 import { accountsProgram } from "../providers/door.ts";
 import { isMain } from "../shared/is-main.mjs";
+import { runLogIn } from "../shared/run-log-path.ts";
 import { projectFolders, readDenials } from "../landing/land-denials.ts";
 import { causeOfWhy } from "../landing/refusal-cause.ts";
 import { FAILURE_COLUMNS, failureCounts, parseLog, prdOf, usualOfLast } from "../testing/door.ts";
@@ -525,6 +527,8 @@ if (isMain(import.meta.url)) {
       process.exit(1);
     }
   }
+  // The run log of the main checkout given, unless a flag or RISA_RUN_LOG names one.
+  if (!files.runLog && files.main) files.runLog = runLogIn(process.env, join(files.main, ".loops"));
   try {
     if (since && Number.isNaN(ms(since))) throw new Error(`--since: can't read the date "${since}"`);
     if (sub === "escapes") {

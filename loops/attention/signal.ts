@@ -15,6 +15,7 @@
 // Its command is a front, `<source> <key> "<what>" [--kind fault|inefficiency] [--evidence "<text>"]`,
 // which always exits 0 and hands in the ports. Pure: signalTag, signalKey, foldLabel, rescueDue, parseSignal.
 import { join } from "node:path";
+import { runLogIn } from "../shared/run-log-path.ts";
 import { AskError } from "./ask-record.ts";
 import { ConfigError, checkoutRoot } from "../config/config.ts";
 import { MachineConfigError, mainOf } from "../config/machine.ts";
@@ -76,8 +77,7 @@ export function rescueDue(events: Record<string, any>[], command: string, now: n
 function logFor(env: Record<string, string | undefined>, cwd: string): string | null {
   if (env.RISA_RUN_LOG) return env.RISA_RUN_LOG;
   const top = checkoutRoot(cwd);
-  if (!top) return null;
-  return join(mainOf(top) ?? top, ".loops", ".run-log.jsonl");
+  return top ? runLogIn(env, join(mainOf(top) ?? top, ".loops")) : null;
 }
 
 /** Log a failed signal once per key a day; never throws. */

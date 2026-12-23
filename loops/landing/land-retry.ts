@@ -20,10 +20,11 @@
 //     (finish) itself.
 //
 // Both always exit 0, as a signal never fails its caller. The run log is RISA_RUN_LOG,
-// else the main checkout's .loops/.run-log.jsonl.
+// else the one in --loops <folder>, else the main checkout's.
 import { join } from "node:path";
 import { checkoutRoot } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
+import { runLogIn } from "../shared/run-log-path.ts";
 import { mainOf } from "../config/machine.ts";
 import { readRunLog, appendEvent } from "./run-log.ts";
 import { rescueDue } from "../attention/door.ts";
@@ -73,7 +74,7 @@ export function retrySignal(attempts: ReturnType<typeof landRetries>, branch: st
 function logOf(env: Record<string, string | undefined>, cwd: string): string | null {
   if (env.RISA_RUN_LOG) return env.RISA_RUN_LOG;
   const top = checkoutRoot(cwd);
-  return top ? join(mainOf(top) ?? top, ".loops", ".run-log.jsonl") : null;
+  return top ? runLogIn(env, join(mainOf(top) ?? top, ".loops")) : null;
 }
 
 /**
@@ -143,7 +144,10 @@ const USAGE = 'usage: land-retry retries <branch> | rescue <command> [--evidence
 
 if (isMain(import.meta.url)) {
   try {
-    const [sub, name, ...rest] = process.argv.slice(2);
+    const args = process.argv.slice(2);
+    const at = args.indexOf("--loops");
+    if (at >= 0) process.env.RISA_RUN_LOG = runLogIn(process.env, args.splice(at, 2)[1] ?? ".loops");
+    const [sub, name, ...rest] = args;
     let evidence: string | null = null;
     if (rest[0] === "--evidence" && rest.length === 2) evidence = rest[1];
     const ok = name?.trim() && (rest.length === 0 || evidence !== null);
