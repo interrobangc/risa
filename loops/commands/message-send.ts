@@ -1,5 +1,7 @@
 // Messaging's sends with their facts gathered from MAIN's checkout (message-facts.ts): what the message
-// commands, and any program here that sends a message, call.
+// commands, and any program here that sends a message, call. A program that loads this stops on a broken
+// config with one line and exit 2.
+import "../config/config-or-exit.ts";
 import {
   consoleTo as consoleWith,
   reply as replyWith,

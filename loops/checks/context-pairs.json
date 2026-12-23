@@ -2,7 +2,7 @@
   "allowed": {
     "asks -> backlog": 8,
     "asks -> commands": 5,
-    "asks -> config": 33,
+    "asks -> config": 34,
     "asks -> dispatch": 1,
     "asks -> fleet": 1,
     "asks -> jobs": 3,
@@ -38,7 +38,7 @@
     "commands -> backlog": 10,
     "commands -> build": 2,
     "commands -> checks": 7,
-    "commands -> config": 45,
+    "commands -> config": 47,
     "commands -> cost": 3,
     "commands -> dispatch": 11,
     "commands -> fleet": 3,
