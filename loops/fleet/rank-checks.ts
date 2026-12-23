@@ -3,15 +3,16 @@
 // Apart from fleet-records.ts, which programs load where no backlog/ is beside loops/. Pure.
 import { closedRanks, placeOf } from "../../backlog/door.ts";
 import type { MarkedRank, NewRank, Ranks } from "../../backlog/door.ts";
-import { FleetError, MAX_LANES } from "./fleet-records.ts";
+import { MAX_ROW_LANES } from "../scheduling/door.ts";
+import { FleetError } from "./fleet-records.ts";
 import type { Digests, Ledger, Pref } from "./fleet-records.ts";
 
-/** Refuses ROW's lanes outside 0 to MAX_LANES, on a project row (the backlog refuses the rest). Pure. */
+/** Refuses ROW's lanes outside 0 to MAX_ROW_LANES, on a project row (the backlog refuses the rest). Pure. */
 export function checkLanes({ project, topic = null, order = null, lanes = null }: NewRank) {
   if (topic !== null || order !== null || lanes === null) return;
-  if (!(Number.isInteger(lanes) && lanes >= 0 && lanes <= MAX_LANES))
+  if (!(Number.isInteger(lanes) && lanes >= 0 && lanes <= MAX_ROW_LANES))
     throw new FleetError(
-      `${placeOf({ project, topic })}: lanes is a whole number from 0 to ${MAX_LANES}, not ${lanes}`,
+      `${placeOf({ project, topic })}: lanes is a whole number from 0 to ${MAX_ROW_LANES}, not ${lanes}`,
     );
 }
 

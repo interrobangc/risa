@@ -37,7 +37,7 @@ import { CLAIMS_FILE, claimTopic, parseClaims, renderClaims } from "../schedulin
 import { claimIn, claimsNow, dropIn } from "../scheduling/claims.ts";
 import { DIGEST_V } from "../fleet/fleet-digest.ts";
 import { machineFileFor } from "../fleet/fleet-machine.ts";
-import { awayFacts, hereOf, placeTick, queueNow } from "../fleet/fleet-queue.ts";
+import { awayFacts, hereOf, placeTick, queueNow } from "../scheduling/offers.ts";
 import { HOMES_FILE, homeTick } from "../fleet/home.ts";
 import { readinessOf } from "../fleet/ready.ts";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";

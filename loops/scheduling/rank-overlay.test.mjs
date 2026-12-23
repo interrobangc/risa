@@ -1,4 +1,4 @@
-// The overlay (rank-overlay.ts, RISA-794) and the account budget (fleet-budget.ts
+// The overlay (rank-overlay.ts, RISA-794) and the account budget (budgets.ts
 // applyBudget, RISA-1170): applyRanks and applyBudget as unit cases, each also run through
 // the real pick to show the start it changes (prior art: dispatch/dispatch-pick.test.mjs); ranksNow
 // on a stand-in store; and the tick's call in this process with a stand-in home and fleet
@@ -8,7 +8,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { pick } from "../dispatch/dispatch-pick.ts";
-import { BUDGET_FILE, applyBudget, budgetsNow } from "../fleet/fleet-budget.ts";
+import { applyBudget, budgetsNow } from "./budgets.ts";
+import { BUDGET_FILE } from "./caps.ts";
 import { digestsNow } from "../fleet/fleet-digest.ts";
 import { applyRanks, ranksNow } from "./rank-overlay.ts";
 import { RANKS_FILE } from "../../backlog/door.ts";

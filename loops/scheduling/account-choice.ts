@@ -16,7 +16,7 @@
 // each tick): a lane whose record account is at the swap line or stalled moves to the
 // headroomAccount pick among the others, and the context hook tells it once to hand off.
 import type { Merged } from "../usage/door.ts";
-import type { Budgets } from "../fleet/fleet-budget.ts";
+import type { Budgets } from "./budgets.ts";
 import type { MachineRecord } from "../fleet/door.ts";
 import { accountKey } from "../providers/door.ts";
 import type { Account, AccountState } from "../providers/door.ts";
@@ -234,7 +234,7 @@ type HeadroomFacts = {
  * The account a new start opens on: the one with the most headroom. Pure. Among ACCOUNTS
  * (the machine config's, in its order), those logged out (LOGGEDOUT), stalled, at or over their drain line (DRAINS,
  * by name: the line in percent, or an AccountDrain's `line`), or with as many lanes
- * (LANESBYACCOUNT) as their fleet budget (BUDGETS, fleet-budget.ts) allows are passed
+ * (LANESBYACCOUNT) as their fleet budget (BUDGETS, budgets.ts) allows are passed
  * over; of the rest, the lowest of each one's highest window percent (readingPercent),
  * a reading in any machine's record (FLEET, machinesNow's, by account name) counting over
  * the local one (READINGS: each account's merged reading, by name) when newer. An account

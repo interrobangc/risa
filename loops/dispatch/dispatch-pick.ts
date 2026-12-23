@@ -125,7 +125,8 @@ import { isLateCard } from "../planning/door.ts";
 import { NEVER_HOT, branchKinds, liveHot, toolCmd } from "../config/config.ts";
 import { WORK_VAR } from "../config/machine.ts";
 import { URGENT_TOPIC, hotfixLanes, loneUrgent, strandedClaims, urgentWaiting } from "./urgent-hotfix.ts";
-import { DEFAULT_WAVE_MIN, goText } from "./wave-min.ts";
+import { goText } from "./wave-min.ts";
+import { DEFAULT_CAPS, worktreeKind } from "../scheduling/door.ts";
 import type { Ask } from "../attention/door.ts";
 import { toldOf } from "../messaging/door.ts";
 import type { JobRecord } from "../jobs/door.ts";
@@ -135,7 +136,7 @@ import { ROTATING_GRACE_MS } from "../sessions/door.ts";
 import { kindOfName, topicOfName } from "../roles/door.ts";
 import { usageWord } from "../usage/door.ts";
 
-export { ROTATING_GRACE_MS, URGENT_TOPIC };
+export { DEFAULT_CAPS, ROTATING_GRACE_MS, URGENT_TOPIC, worktreeKind };
 
 /** A managed session that died is reopened this many times; the next death is an ask. */
 export const MAX_REOPENS = 2;
@@ -147,8 +148,6 @@ export const DISPATCH_SESSION = "dispatch";
 export const KEEP_SESSION = "dispatch-keep";
 /** The answers a reopen ask offers. */
 export const REOPEN_OPTIONS: string[] = ["reopen again", "hold the topic"];
-/** The caps when the caller gives none: RISA_MAX_PRDS, RISA_MAX_PLANNERS, the wave minimum (wave-min.ts). */
-export const DEFAULT_CAPS = { prds: 4, planners: 1, fixesMin: DEFAULT_WAVE_MIN };
 /** How many lanes the fixes topics together may hold (rule 5): the lane cap - 1, or 1 at a cap of 1. */
 export const fixesShare = (prds: number): number => (prds > 1 ? prds - 1 : 1);
 /** The start of the reason a fixes topic waits on the share (rule 5); commands/close-verdict.ts reads it. */
@@ -302,13 +301,6 @@ export type Pick = {
 
 const asTime = (t: number | string | null | undefined): number =>
   typeof t === "number" ? t : typeof t === "string" ? Date.parse(t) : NaN;
-
-/** prd/<topic> or plan/<topic> → { kind, topic }; anything else → null. */
-export function worktreeKind(branch: string): { kind: "prd" | "plan"; topic: string } | null {
-  const kind = branchKinds().kindOf(branch);
-  const topic = kind === "prd" || kind === "plan" ? branchKinds().nameOf(branch, kind) : null;
-  return kind && topic && !topic.includes("/") ? { kind: kind as "prd" | "plan", topic } : null;
-}
 
 /**
  * A .loops worktree's kind and topic: its branch's (worktreeKind), or a detached
