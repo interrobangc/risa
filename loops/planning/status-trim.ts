@@ -777,7 +777,13 @@ export async function main(
       repo = process.cwd() as string;
     }
   }
-  const project = config ?? loadConfig({ path: configPath(env, repo), env }).config;
+  let project = config;
+  try {
+    project ??= loadConfig({ path: configPath(env, repo), env }).config;
+  } catch (e) {
+    err(`status-trim: nothing trimmed, as ${repo}'s config doesn't load: ${(e as Error).message}`);
+    return 1;
+  }
   const [planShown, historyShown] = [planFile(project, topic, "plan"), planFile(project, topic, "history")];
   const planPath = join(repo, planShown);
   const historyPath = join(repo, historyShown);

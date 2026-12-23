@@ -2,7 +2,7 @@
 // home, the sessions live here, whether the dispatcher runs, and how a session is told of its mail.
 import { join } from "node:path";
 import { sweepInboxes } from "../asks/inbox-sweep.ts";
-import { homeOf } from "../fleet/home.ts";
+import { homeOf } from "../fleet/door.ts";
 import { liveHolder } from "../messaging/door.ts";
 import type { PickupFacts } from "../messaging/door.ts";
 import { passProbe, readRecords, recordLive } from "../sessions/sessions.ts";

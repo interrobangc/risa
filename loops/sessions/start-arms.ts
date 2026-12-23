@@ -96,7 +96,7 @@ const plan: Command = (_word, args, h, start) => {
   const rest = opt.rest;
   const first = rest[0] ?? "";
   if (model === "" && first !== "" && first !== "--open") {
-    const planner = nodeChild("sessions/planner-model.ts", [first, h.main], h.dir, env, "ignore");
+    const planner = nodeChild("planning/planner-model.ts", [first, h.main], h.dir, env, "ignore");
     model = planner.status === 0 ? planner.out : "";
   }
   // A row that can't be read has no flags; with no topic it is the backlog session's.

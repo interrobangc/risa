@@ -1,6 +1,6 @@
 // The digest (RISA-794): what a project's home dispatcher writes to the inbox store so
 // any machine can see the project's state. One file a project, `<project>.status.json`
-// (`<project>` the peers module's storeNameOf), written only by the machine that holds
+// (`<project>` config.ts storeNameOf), written only by the machine that holds
 // the project's home (home.ts). The store module (loops/store/private-store-read.ts and private-store-write.ts) does every
 // git step.
 //
@@ -15,7 +15,7 @@
 // finished item from an unknown one; a blocked row keeps its `waits`. The cut keeps both.
 //
 // `release` is the project's pin, or for a project with no pin (Risa) only its checkout's
-// version; `running` (fleet-backlog) is the release the dispatcher itself runs (landing/pin.ts
+// version; `running` (fleet-backlog) is the release the dispatcher itself runs (the pin's
 // runningRelease of its own folder; null from a checkout), which `backlog to-hub` reads.
 // An older reader ignores the key: parseDigest checks `v` alone.
 //
@@ -55,9 +55,8 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { storeFor } from "../store/private-store-write.ts";
-import { inboxStore } from "../config/config.ts";
+import { inboxStore, storeNameOf } from "../config/config.ts";
 import { mirrorLines, putRecord } from "../store/hub-records.ts";
-import { storeNameOf } from "./peers.ts";
 
 /** The digest's format version. */
 export const DIGEST_V = 1;

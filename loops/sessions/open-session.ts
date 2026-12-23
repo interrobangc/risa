@@ -109,13 +109,12 @@ import { accountChoice, accountEnv, accountsProgram, adapterFor, programOf } fro
 import { AGENT_CLI_VAR, agentFor } from "./agent-cli.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { CAPTAIN_SESSION, pickCaptain } from "./captain.ts";
-import { plannerModelFor } from "./planner-model.ts";
 import { orchestratorModel } from "../dispatch/lander-model.ts";
 import "../config/config-or-exit.ts";
 import { countsAs, describe, topicOfName } from "../roles/door.ts";
 import { readBacklog } from "../../backlog/door.ts";
 import { pendingPid, readRecord, recordLive } from "./sessions.ts";
-import { planFileIn, runsThrough } from "../planning/door.ts";
+import { plannerModelFor, planFileIn, runsThrough } from "../planning/door.ts";
 import type { SessionRecord } from "./sessions.ts";
 import type { Machine } from "../config/machine.ts";
 import { branchKinds, configIn, loadConfig, toolCmd } from "../config/config.ts";

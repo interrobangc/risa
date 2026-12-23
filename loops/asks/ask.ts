@@ -223,7 +223,7 @@ import type { AskFacts, SessionFact } from "./asks.ts";
 import type { MoveResult } from "./asks-import.ts";
 import { entries as queueEntries, hubOut } from "./asks-queue.ts";
 import { prdRows, secondCard } from "./card-gate.ts";
-import { loadConfig, toolCmd } from "../config/config.ts";
+import { loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
 import { waitAsk, watchAsks } from "./asks-listen.ts";
 import { callerSession } from "../sessions/caller-session.ts";
 import { COORDINATOR, coordinatorLiveIn } from "../sessions/coordinator-live.ts";
@@ -978,9 +978,7 @@ async function toCoordinator(dir: string, id: string) {
     return;
   }
   const until = new Date(relayFrom(a, tenderMinutes(), coordinatorMinutes())).toISOString();
-  // Loaded here alone: peers.ts and home.ts read the inbox store's module (backlog/), which
-  // filing an ask never needs (a fixture copying loops/ alone, or a list of it, has none).
-  const { storeNameOf } = await import("../fleet/peers.ts");
+  // Loaded here alone: filing an ask never needs them (a fixture copying a list of loops/ has none).
   const { machineName } = await import("../config/machine-name.ts");
   const { MAX_TEXT, deliverLocal, ownMailbox } = await import("../messaging/door.ts");
   const project = storeNameOf(loadConfig().config);

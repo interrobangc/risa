@@ -518,7 +518,7 @@ fi
 # dispatcher read it. No answer leaves the field empty: the session is sized as an orchestrator.
 builder_field=builder=
 if [[ $kind == prd && -n $topic ]] && ! $plain; then
-  if bounded builder "its record says it is no builder" env RISA_CONFIG="${config_at:-${RISA_CONFIG:-}}" node "$bin/sessions/builder-topic.ts" "$topic" "${main:-$(pwd -P)}"; then
+  if bounded builder "its record says it is no builder" env RISA_CONFIG="${config_at:-${RISA_CONFIG:-}}" node "$bin/planning/builder-topic.ts" "$topic" "${main:-$(pwd -P)}"; then
     [[ $bounded_out != true ]] || builder_field=builder=true
   elif [[ -z $bounded_late ]]; then
     echo "session.sh: couldn't tell whether $topic is a builder topic; $name's record says it is not" >&2
