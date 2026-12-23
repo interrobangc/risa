@@ -215,6 +215,25 @@ printf '%s\\n' "$PWD" "$RISA_SESSIONS_DIR" >"$STUB_STATE/session-at"
       }
     });
 
+    it("reads _Status_ in the folder the config's paths.plans names", () => {
+      const at = join(root, "elsewhere.json");
+      const config = JSON.parse(readFileSync(join(main, "risa.json"), "utf8"));
+      writeFileSync(at, JSON.stringify({ ...config, paths: { ...config.paths, plans: "work/plans" } }));
+      mkdirSync(join(wt, "work/plans"), { recursive: true });
+      writeFileSync(join(wt, "work/plans/w-plan.md"), plan(MERGED, "run everything through"));
+      const facts = () =>
+        runLine(`node ${scripts("sessions/rotate-facts.ts")} facts ${main} ${join(wt, "..")} prd-w 1`, {
+          RISA_CONFIG: at,
+        }).stdout;
+      try {
+        expect(facts()).toMatch(/^plan_auto='?1'?$/m);
+        rmSync(join(wt, "work"), { recursive: true });
+        expect(facts()).toMatch(/^plan_auto=('')?$/m);
+      } finally {
+        rmSync(join(wt, "work"), { recursive: true, force: true });
+      }
+    });
+
     // A by-hand session staying by hand, and opus when no model was recorded: the first case.
     it("carries managed and the model (RISA-1109) over from the record, not run-through", async () => {
       const { s, pid } = await seededPrd({ managed: true, model: "fable" });

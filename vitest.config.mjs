@@ -123,7 +123,7 @@ export default defineConfig({
       {
         test: {
           name: "core:unit",
-          include: ["loops/check-times.test.mjs", "loops/check-plan.test.mjs", "ci/**/*.test.mjs"],
+          include: ["loops/testing/check-times.test.mjs", "loops/check-plan.test.mjs", "ci/**/*.test.mjs"],
           exclude: [...configDefaults.exclude, SCRATCH],
           testTimeout,
           hookTimeout,
@@ -138,7 +138,7 @@ export default defineConfig({
           name: "tooling:unit",
           include: ["loops/**/*.test.mjs", "backlog/**/*.test.mjs", "release/**/*.test.mjs"],
           exclude: [
-            "loops/check-times.test.mjs",
+            "loops/testing/check-times.test.mjs",
             "loops/check-plan.test.mjs",
             "loops/commands/browser.test.mjs",
             SCRATCH,

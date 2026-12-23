@@ -45,7 +45,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { checkoutRoot, ConfigError, loadConfig } from "../config/config.ts";
 import { exclude, pull, save, status } from "./plan-copy.ts";
-import { PLAN_KINDS, planHome } from "./plan-home.ts";
+import { PLAN_KINDS, planFile, planHome } from "./plan-home.ts";
 
 interface Opts {
   env?: Record<string, string | undefined>;
@@ -112,7 +112,7 @@ export function aside(
   trunk: string,
   { env = process.env, configFile }: AsideOpts = {},
 ): string[] {
-  const rels = PLAN_KINDS.map((kind) => `${config.paths.plans}/${topic}-${kind}.md`);
+  const rels = PLAN_KINDS.map((kind) => planFile(config, topic, kind));
   const deleted = new Set(
     git(dir, ["diff", "--name-only", "--diff-filter=D", `HEAD...${trunk}`, "--", ...rels])
       .split("\n")

@@ -221,11 +221,12 @@ export function checkFile(file: string): void {
     throw new StoreError(`${file}: not a store file (a name like risa.md, or research/topic.md)`);
 }
 
-/** A git call's options: INPUT as its stdin, EXTRAENV over the environment, QUIET: no auto maintenance. */
+/** A git call's options: INPUT as its stdin, EXTRAENV over the environment, QUIET: no auto maintenance, WITHINMS: a NETWORK one's own bound. */
 export interface RunOpts {
   input?: string;
   extraEnv?: Record<string, string>;
   quiet?: boolean;
+  withinMs?: number;
 }
 
 /** The clone of one store and git in it: what the reads and the writes share. */
@@ -239,9 +240,9 @@ export interface Clone {
   state: { step: string; fetchError: string };
   run: (args: string[], opts?: RunOpts) => string;
   runRaw: (args: string[], opts?: RunOpts) => InstanceType<typeof Buffer>;
-  tryRun: (args: string[]) => string | null;
+  tryRun: (args: string[], opts?: RunOpts) => string | null;
   ensure: () => void;
-  fetch: (opts?: { sleep?: (ms: number) => void; quiet?: boolean }) => boolean;
+  fetch: (opts?: { sleep?: (ms: number) => void; quiet?: boolean; withinMs?: number }) => boolean;
   tip: () => string | null;
   show: (rev: string | null, file: string) => string | null;
   showMany: (rev: string | null, files: string[]) => Record<string, string | null>;
@@ -271,7 +272,7 @@ export function cloneOf(
    */
   const git = (
     args: string[],
-    { input, extraEnv, quiet = false }: RunOpts,
+    { input, extraEnv, quiet = false, withinMs = GIT_TIMEOUT_MS }: RunOpts,
     raw: boolean,
   ): string | InstanceType<typeof Buffer> => {
     state.step = args[0];
@@ -288,7 +289,7 @@ export function cloneOf(
         env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...extraEnv },
         maxBuffer: 64 * 1024 * 1024,
         stdio: [fd ?? "ignore", "pipe", "pipe"],
-        timeout: NETWORK.has(args[0]) ? GIT_TIMEOUT_MS : LOCAL_TIMEOUT_MS,
+        timeout: NETWORK.has(args[0]) ? Math.min(withinMs, GIT_TIMEOUT_MS) : LOCAL_TIMEOUT_MS,
       });
     } finally {
       if (fd !== null) closeSync(fd);
@@ -297,9 +298,9 @@ export function cloneOf(
   };
   const run = (args: string[], opts: RunOpts = {}) => git(args, opts, false) as string;
   const runRaw = (args: string[], opts: RunOpts = {}) => git(args, opts, true) as InstanceType<typeof Buffer>;
-  const tryRun = (args: string[]): string | null => {
+  const tryRun = (args: string[], opts?: RunOpts): string | null => {
     try {
-      return run(args).trim();
+      return run(args, opts).trim();
     } catch {
       return null;
     }
@@ -339,29 +340,34 @@ export function cloneOf(
    * A fetch that lost the tracking ref's lock to another one (refLockLost) is tried
    * again after a short wait (SLEEP: a test's seam), FETCH_TRIES times in all.
    * A fetch that found no branch where ls-remote then finds one (another writer's
-   * first push came between them) fetches once more.
+   * first push came between them) fetches once more. WITHINMS bounds all of it, the tries,
+   * the waits between them and the ls-remote together: past it, the fetch has failed.
    */
   const fetch = ({
     sleep = sleepSync,
     quiet = false,
-  }: { sleep?: (ms: number) => void; quiet?: boolean } = {}) => {
+    withinMs,
+  }: { sleep?: (ms: number) => void; quiet?: boolean; withinMs?: number } = {}) => {
     state.fetchError = "";
+    const end = withinMs === undefined ? Infinity : Date.now() + withinMs;
+    // Never 0, which execFileSync takes as no timeout.
+    const bound = (): RunOpts => (end === Infinity ? {} : { withinMs: Math.max(1, end - Date.now()) });
     for (let tries = 1; tries <= FETCH_TRIES; tries++) {
       try {
-        run(["fetch", "--quiet", REMOTE, `+refs/heads/${BRANCH}:${TRACKING}`], { quiet });
+        run(["fetch", "--quiet", REMOTE, `+refs/heads/${BRANCH}:${TRACKING}`], { quiet, ...bound() });
         return true;
       } catch (e) {
         state.fetchError = gitError(e);
-        if (!refLockLost(e) || tries === FETCH_TRIES) break;
+        if (!refLockLost(e) || tries === FETCH_TRIES || Date.now() >= end) break;
       }
       sleep(FETCH_BACKOFF_MS * 2 ** (tries - 1));
     }
-    const heads = tryRun(["ls-remote", "--quiet", REMOTE, `refs/heads/${BRANCH}`]);
+    const heads = tryRun(["ls-remote", "--quiet", REMOTE, `refs/heads/${BRANCH}`], bound());
     if (heads && /couldn't find remote ref/i.test(state.fetchError)) {
       // The branch was born between the fetch and ls-remote: another writer's first
       // push (RISA-1441). Fetch it now.
       try {
-        run(["fetch", "--quiet", REMOTE, `+refs/heads/${BRANCH}:${TRACKING}`], { quiet });
+        run(["fetch", "--quiet", REMOTE, `+refs/heads/${BRANCH}:${TRACKING}`], { quiet, ...bound() });
         state.fetchError = "";
         return true;
       } catch (e) {
@@ -451,10 +457,11 @@ export function cloneOf(
   return { repo, dir, env, cached, state, run, runRaw, tryRun, ensure, fetch, tip, show, showMany };
 }
 
-/** A read's options: FETCH first (else the last fetched copy, no network); STRICT: a failed fetch with no copy throws. */
+/** A read's options: FETCH first (else the last fetched copy, no network); STRICT: a failed fetch with no copy throws; FETCHMS bounds the whole fetch. */
 export interface ReadOpts {
   fetch?: boolean;
   strict?: boolean;
+  fetchMs?: number;
 }
 
 /** The store's reads, on CLONE. */
@@ -474,8 +481,8 @@ export function readsOf(clone: Clone) {
    * Fetches when DOFETCH; with STRICT, a failed fetch with no fetched tip to fall back
    * on throws (the store couldn't be read), where a plain read sees no file.
    */
-  const refresh = (doFetch: boolean, strict: boolean) => {
-    if (doFetch && !fetch() && strict && !tip())
+  const refresh = (doFetch: boolean, strict: boolean, withinMs?: number) => {
+    if (doFetch && !fetch({ withinMs }) && strict && !tip())
       throw new StoreError(`couldn't read the store (${repo}): ${state.fetchError || "the fetch failed"}`);
   };
   /** Whether there is a clone to read; makes one when DOFETCH. */
@@ -491,12 +498,13 @@ export function readsOf(clone: Clone) {
      * first, best effort (offline: the last fetched copy); `fetch: false` reads that
      * copy with no network. `strict` (the plan's home) throws a StoreError, naming the
      * repo and git's error, when the fetch fails and there is no fetched copy to read.
+     * `fetchMs` bounds the fetch, retries and all: past it, it has failed.
      * FILE is a store file (risa.md, research/topic.md).
      */
-    read(file: string, { fetch: doFetch = true, strict = false }: ReadOpts = {}): string | null {
+    read(file: string, { fetch: doFetch = true, strict = false, fetchMs }: ReadOpts = {}): string | null {
       checkFile(file);
       if (!present(doFetch)) return null;
-      refresh(doFetch, strict);
+      refresh(doFetch, strict, fetchMs);
       return show(tip(), file);
     },
     /**
@@ -505,7 +513,7 @@ export function readsOf(clone: Clone) {
      */
     readMany(
       files: string[],
-      { fetch: doFetch = true, strict = false }: ReadOpts = {},
+      { fetch: doFetch = true, strict = false }: Omit<ReadOpts, "fetchMs"> = {},
     ): Record<string, string | null> {
       files.forEach(checkFile);
       if (!present(doFetch)) return showMany(null, files);
@@ -545,7 +553,11 @@ export function readsOf(clone: Clone) {
      */
     notes(
       folder: string,
-      { fetch: doFetch = true, strict = false, dates = true }: ReadOpts & { dates?: boolean } = {},
+      {
+        fetch: doFetch = true,
+        strict = false,
+        dates = true,
+      }: Omit<ReadOpts, "fetchMs"> & { dates?: boolean } = {},
     ): { name: string; changed: string }[] {
       checkFile(`${folder}/x.md`);
       if (!present(doFetch)) return [];

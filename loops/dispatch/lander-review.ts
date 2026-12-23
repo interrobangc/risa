@@ -29,6 +29,7 @@ import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { LINES_KEPT } from "./lander-plan.ts";
 import { LockBusy, OtherMachine, ownWave, readBack, readWave, withLock, writeWave } from "./lander-store.ts";
+import { planFile } from "../planning/door.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** This release's own `risa` folder: first on the agent's PATH. */
@@ -213,8 +214,7 @@ export const steps = {
     const diff = merged
       ? `git diff ${slice.mergeSha}^1 ${slice.mergeSha}`
       : `git diff ${branchKinds(config).branch("prd", topic)}...${step.head}`;
-    const plans = config.paths?.plans ?? "plans";
-    const plan = readText(join(deps.topicDir(topic), plans, `${topic}-plan.md`), deps.log);
+    const plan = readText(join(deps.topicDir(topic), planFile(config, topic, "plan")), deps.log);
     const prompt = reviewPrompt({
       topic,
       n: slice.n,

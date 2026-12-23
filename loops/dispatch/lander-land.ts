@@ -29,7 +29,7 @@ import { readRunLog } from "../asks/report.ts";
 import { appendEvent, runLogPath } from "../landing/run-log.ts";
 import { frontDoor } from "../commands/launch.ts";
 import "../config/config-or-exit.ts";
-import { planAnswer, writeWaveLine } from "../planning/door.ts";
+import { planAnswer, planFile, writeWaveLine } from "../planning/door.ts";
 
 /** This release's front door (loops/commands/launch.ts). */
 const FRONT = frontDoor(join(dirname(fileURLToPath(import.meta.url)), "..", ".."));
@@ -250,11 +250,9 @@ export function reportText(wave: any, { pr, sha }: { pr: string | null; sha: str
   ].join("\n");
 }
 
-/** The plan file of TOPIC in its worktree (paths.plans, else plans/). */
-function planFile(deps: any, topic: string) {
-  const plans = configOf(deps).paths?.plans ?? "plans";
-  return join(deps.topicDir(topic), plans, `${topic}-plan.md`);
-}
+/** The plan file of TOPIC in its worktree. */
+const planIn = (deps: any, topic: string) =>
+  join(deps.topicDir(topic), planFile(configOf(deps), topic, "plan"));
 
 /** WAVE with one line added (the report's "filing" line), as loops/dispatch/lander.ts withLine does. */
 function plusLine(wave: any, line: Record<string, any>, now: number) {
@@ -326,7 +324,7 @@ const AFTER_LAND = [
   {
     name: "status",
     run({ wave, topic, deps }: PartCtx) {
-      const file = planFile(deps, topic);
+      const file = planIn(deps, topic);
       if (!existsSync(file)) return { said: "no plan to write" };
       const sha = landedSha(deps, topic);
       const report = wave.lines.find((l: any) => l.key === "after-land" && l.part === "report");
@@ -344,7 +342,7 @@ const AFTER_LAND = [
   {
     name: "save",
     run({ wave, topic, deps }: PartCtx) {
-      const file = planFile(deps, topic);
+      const file = planIn(deps, topic);
       if (!existsSync(file)) return { said: "no plan to save" };
       const dir = deps.topicDir(topic);
       const ids = wave.slices.filter((s: any) => s.state === "done" && s.id).map((s: any) => s.id);

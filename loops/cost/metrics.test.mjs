@@ -687,36 +687,6 @@ describe("landing/land.sh's refusal cause", () => {
 });
 
 describe("usualTime", () => {
-  it("checks: passing runs by mode and branch kind", () => {
-    expect(usualTime(data, { kind: "check", mode: "slice", branchKind: "slice" })).toEqual({
-      samples: 2,
-      medianSeconds: 180,
-      slowestSeconds: 240,
-    });
-    expect(usualTime(data, { kind: "check", mode: "quick", branchKind: "prd" })).toMatchObject({
-      samples: 2,
-    });
-    expect(usualTime(data, { kind: "check", mode: "quick", branchKind: "slice" })).toEqual({
-      samples: 0,
-      medianSeconds: null,
-      slowestSeconds: null,
-    });
-  });
-
-  it("takes only the last samples", () => {
-    const many = Array.from({ length: 25 }, (_, i) =>
-      check(
-        `2026-03-01T${String(i % 24).padStart(2, "0")}:00:${String(i).padStart(2, "0")}Z`,
-        "slice/g/1",
-        "slice",
-        (i + 1) * 10,
-        0,
-      ),
-    ).join("\n");
-    const u = usualTime(loadData({ checkLog: many }), { kind: "check", mode: "slice", last: 20 });
-    expect(u.samples).toBe(20);
-  });
-
   it("slices and landings", () => {
     expect(usualTime(data, { kind: "slice" })).toEqual({
       samples: 2,
@@ -732,7 +702,9 @@ describe("usualTime", () => {
       samples: 1,
       medianSeconds: 120,
     });
-    expect(() => usualTime(data, { kind: "nap" })).toThrow(/unknown kind/);
+    // A check's is testing's (usualCheck).
+    for (const kind of ["nap", "check"])
+      expect(() => usualTime(data, { kind: /** @type {any} */ (kind) })).toThrow(/unknown kind/);
   });
 
   it("names branch kinds and checks", () => {

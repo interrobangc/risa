@@ -783,8 +783,12 @@ describe("the command", () => {
     RISA_WATCH_POLL: "1",
     RISA_WATCH_WAKE: "off",
   });
-  const watch = (...args) =>
-    spawnSync("node", [join(HERE, "watch.ts"), "topic", ...args], { encoding: "utf8", env: env() });
+  const watchWith = (extra, ...args) =>
+    spawnSync("node", [join(HERE, "watch.ts"), "topic", ...args], {
+      encoding: "utf8",
+      env: { ...env(), ...extra },
+    });
+  const watch = (...args) => watchWith({}, ...args);
   // A slice's checkout at DIR: on its slice branch, one empty commit.
   const sliceRepo = (dir) => {
     gitInit(["-q", "-b", "slice/topic/4", dir]);
@@ -908,6 +912,23 @@ describe("the command", () => {
       expect.objectContaining({ action: "none", reason: expect.stringMatching(/_Status_: handed off$/) }),
     ]);
     rmSync(plans, { recursive: true, force: true });
+    rmSync(join(watchDir, "topic"), { recursive: true, force: true });
+  });
+
+  it("reads the plan in the folder the config's paths.plans names", () => {
+    beat(30);
+    const folder = join(loops, "topic/work/plans");
+    const config = join(root, "elsewhere.json");
+    const own = JSON.parse(readFileSync(String(process.env.RISA_CONFIG), "utf8"));
+    writeFileSync(config, JSON.stringify({ ...own, paths: { ...own.paths, plans: "work/plans" } }));
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(
+      join(folder, "topic-plan.md"),
+      "# Plan\n\n## Status\n\n| Slice | State |\n| - | - |\n| 4 | handed off |\n\n## Slice 4: Crust\n",
+    );
+    const r = JSON.parse(watchWith({ RISA_CONFIG: config }, "--json").stdout);
+    expect(r.workers[0].reason).toMatch(/_Status_: handed off$/);
+    rmSync(join(loops, "topic"), { recursive: true, force: true });
     rmSync(join(watchDir, "topic"), { recursive: true, force: true });
   });
 

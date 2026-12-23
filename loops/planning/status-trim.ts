@@ -72,7 +72,8 @@
 // when a running topic's _Status_ passes STATUS_WARN_BYTES.
 import "../config/config-or-exit.ts";
 import { fixesColumns } from "./plan-copy.ts";
-import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
+import { planFile } from "./plan-home.ts";
+import { branchKinds, configPath, loadConfig, toolCmd } from "../config/config.ts";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -330,6 +331,7 @@ export function trimStatus(
     date = "",
     columns = () => fixesColumns(loadConfig().config, topic),
     inTrunk = new Set(),
+    historyPath = planFile({}, topic, "history"),
   }: {
     topic: string;
     historyText?: string;
@@ -337,6 +339,8 @@ export function trimStatus(
     date?: string;
     columns?: () => string[];
     inTrunk?: Set<number>;
+    /** The history's path in the repo, as the plan points to it. */
+    historyPath?: string;
   },
 ): {
   plan: string;
@@ -358,6 +362,8 @@ export function trimStatus(
     landedWaves: [] as number[],
     restored: false,
   };
+  // One kind of line end in what is written: a CRLF plan comes out with LF, as Prettier writes it.
+  planText = planText.replace(/\r\n/g, "\n");
   const at = statusAt(planText);
   if (!at) return unchanged;
   const fixes = topic.startsWith("fixes-");
@@ -522,7 +528,7 @@ export function trimStatus(
   }
   groups.sort((a, b) => (newer(a.r, b.r) ? -1 : newer(b.r, a.r) ? 1 : 0));
 
-  const pointer = `**History:** earlier hand-offs and landed waves' rows and slices are in [\`plans/${topic}-history.md\`](${topic}-history.md) (\`${toolCmd.prd} status-trim\`).`;
+  const pointer = `**History:** earlier hand-offs and landed waves' rows and slices are in [\`${historyPath}\`](${topic}-history.md) (\`${toolCmd.prd} status-trim\`).`;
   const kept: { text: string; list?: number }[] = blocks
     .map((text, i) => ({ text, list: listOf[i] }))
     .filter((_, i) => !moved.has(i));
@@ -771,28 +777,31 @@ export async function main(
       repo = process.cwd() as string;
     }
   }
-  const planFile = join(repo, "plans", `${topic}-plan.md`);
-  const historyFile = join(repo, "plans", `${topic}-history.md`);
-  if (!existsSync(planFile)) {
-    err(`status-trim: no plans/${topic}-plan.md in ${repo}`);
+  const project = config ?? loadConfig({ path: configPath(env, repo), env }).config;
+  const [planShown, historyShown] = [planFile(project, topic, "plan"), planFile(project, topic, "history")];
+  const planPath = join(repo, planShown);
+  const historyPath = join(repo, historyShown);
+  if (!existsSync(planPath)) {
+    err(`status-trim: no ${planShown} in ${repo}`);
     return 1;
   }
-  const planText = readFileSync(planFile, "utf8");
-  const historyText = existsSync(historyFile) ? readFileSync(historyFile, "utf8") : "";
+  const planText = readFileSync(planPath, "utf8");
+  const historyText = existsSync(historyPath) ? readFileSync(historyPath, "utf8") : "";
   if (next) {
     out(String(nextSlice(planText, historyText, topic.startsWith("fixes-"))));
     return 0;
   }
   if (!statusAt(planText)) {
-    err(`status-trim: plans/${topic}-plan.md has no ## Status section`);
+    err(`status-trim: ${planShown} has no ## Status section`);
     return 1;
   }
-  const trunk = base ? "" : branchKinds(config).trunk;
+  const trunk = base ? "" : branchKinds(project).trunk;
   const refs = base ? [base] : [trunk, `origin/${trunk}`];
   const code = await trim(topic, {
     repo,
-    planFile,
-    historyFile,
+    planPath,
+    historyPath,
+    historyShown,
     planText,
     historyText,
     refs,
@@ -800,7 +809,7 @@ export async function main(
     dry,
     out,
     findPrettier,
-    columns: () => fixesColumns(config ?? loadConfig().config, topic),
+    columns: () => fixesColumns(project, topic),
   });
   budgetNote(repo, { trunk: base ?? trunk, ref: base ?? budgetRef(repo, trunk) }, env, out);
   return code;
@@ -811,8 +820,9 @@ async function trim(
   topic: string,
   {
     repo,
-    planFile,
-    historyFile,
+    planPath,
+    historyPath,
+    historyShown,
     planText,
     historyText,
     refs,
@@ -823,8 +833,10 @@ async function trim(
     columns,
   }: {
     repo: string;
-    planFile: string;
-    historyFile: string;
+    planPath: string;
+    historyPath: string;
+    /** The history's path in the repo, as messages and the plan name it. */
+    historyShown: string;
     planText: string;
     historyText: string;
     refs: string[];
@@ -843,6 +855,7 @@ async function trim(
     date,
     columns,
     inTrunk,
+    historyPath: historyShown,
   });
   const before = statusBytes(planText);
   if (!r.paragraphs && !r.rows && !r.slices && !r.waves && !r.restored) {
@@ -852,8 +865,8 @@ async function trim(
   }
   const prettier = await findPrettier(repo);
   if (!prettier) out("status-trim: no Prettier in the project or Risa's install: formatting skipped");
-  const plan = await format(prettier, r.plan, planFile);
-  const history = await format(prettier, r.history, historyFile);
+  const plan = await format(prettier, r.plan, planPath);
+  const history = await format(prettier, r.history, historyPath);
   const after = statusBytes(plan);
   const sections = [
     ...(r.slices ? [`${r.slices} slice section(s)`] : []),
@@ -867,20 +880,20 @@ async function trim(
   if (!r.paragraphs && !r.rows && !r.slices && !r.waves) {
     if (dry) out(`status-trim (dry run): ${table}`);
     else {
-      writeFileSync(planFile, plan);
+      writeFileSync(planPath, plan);
       out(`status-trim: ${table}; commit the plan`);
     }
     return 0;
   }
   if (r.restored) out(`status-trim${dry ? " (dry run)" : ""}: ${table}`);
   if (dry) {
-    out(`status-trim (dry run): would move ${what} to plans/${topic}-history.md${waves}`);
+    out(`status-trim (dry run): would move ${what} to ${historyShown}${waves}`);
     out(`  _Status_ ${kb(before)} → ${kb(after)}`);
     return 0;
   }
-  writeFileSync(planFile, plan);
-  writeFileSync(historyFile, history);
-  out(`status-trim: moved ${what} to plans/${topic}-history.md${waves}`);
+  writeFileSync(planPath, plan);
+  writeFileSync(historyPath, history);
+  out(`status-trim: moved ${what} to ${historyShown}${waves}`);
   out(`  _Status_ ${kb(before)} → ${kb(after)}; commit both files`);
   if (after > STATUS_WARN_BYTES) out(`  still over ${kb(STATUS_WARN_BYTES)}: shorten what stays by hand`);
   return 0;

@@ -44,6 +44,22 @@ const codeLines = (/** @type {string} */ text) =>
 const findsStatus = (/** @type {string} */ line) =>
   /##(?:\s|\\s|\[[^\]]*\])[+*]?\s*Status\b|\bsection\w*\(.*["']Status["']/i.test(line);
 
+/** Whether LINE builds a plan's path: a topic's name before a plan file's ending, not a link's target. */
+const buildsPlanPath = (/** @type {string} */ line) =>
+  /\$(?:\w+|\{[^}]*\})-(?:(?:plan|prd|history)|\$\{?(?:\w*kind\w*|1)\}?)\.md|-plan\\\.md\$?\/\.exec/i.test(
+    line,
+  );
+
+/** Who builds a plan's path outside planning, and why. */
+const PATHS_ELSEWHERE = {
+  "backlog/topic-facts.ts": "backlog's, sealed: it lists the plan names on the trunk",
+  "loops/check-hook.sh": "a shell hook on every edit; its own round",
+  "loops/commands/new.sh": "a shell script; its own round",
+  "loops/commands/rm.sh": "a shell script; its own round",
+  "loops/landing/land.sh": "a shell script; landing's round",
+  "loops/sessions/rotate.sh": "a shell script; its own round",
+};
+
 describe("planning's page", () => {
   it("lists every name the door exports, and none it doesn't", () => {
     const listed = [...seal.exports, ...Object.keys(seal.temporary)];
@@ -111,5 +127,22 @@ describe("planning's page", () => {
       lines.filter(findsStatus).map((l) => `${file}: ${l.trim()}`),
     );
     expect(found).toEqual([]);
+  });
+
+  it("knows a line that builds a plan's path", () => {
+    for (const line of [
+      "const plan = join(dir, 'plans', `${topic}-plan.md`);",
+      "const f = `${config.paths.plans}/${row.topic}-${kind}.md`;",
+      "plan=plans/$topic-plan.md",
+      '"$top/$plans/${rest%/*}-history.md"',
+    ])
+      expect(buildsPlanPath(line), line).toBe(true);
+    expect(buildsPlanPath("/^(.+)-plan\\.md$/.exec(name)")).toBe(true);
+    expect(buildsPlanPath('planFile(config, topic, "plan")')).toBe(false);
+  });
+
+  it("is kept outside: no other file builds a plan's path, but those listed with a reason", () => {
+    const found = outside().filter(({ lines }) => lines.some(buildsPlanPath));
+    expect(found.map((f) => f.file).sort()).toEqual(Object.keys(PATHS_ELSEWHERE).sort());
   });
 });

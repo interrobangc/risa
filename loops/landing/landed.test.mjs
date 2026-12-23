@@ -5,7 +5,8 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import {
   blockedOf,
   inProgressOf,
@@ -86,6 +87,18 @@ describe("lastLanding and tailOf", () => {
     expect(tailOf(repo, "prd/one", "dev", "one")).toMatchObject({ kind: "docs", commits: 2 });
     onBranch("prd/one", { "one.ts": "2" }, "fix: more");
     expect(tailOf(repo, "prd/one", "dev", "one")).toMatchObject({ kind: "code", commits: 3 });
+  });
+
+  it("calls a tail of the plan alone plan with paths.plans elsewhere, and docs where the config names another folder", () => {
+    landed("east", { "east.ts": "1" });
+    onBranch("prd/east", { "work/plans/east-plan.md": plan(DONE) });
+    vi.stubEnv("RISA_CONFIG", SAMPLE_CONFIG);
+    try {
+      expect(tailOf(repo, "prd/east", "dev", "east")).toMatchObject({ kind: "plan", commits: 1 });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(tailOf(repo, "prd/east", "dev", "east")).toMatchObject({ kind: "docs", commits: 1 });
   });
 
   it("still finds its own landing after a dev sync brings another topic's, and reads only its own tail", () => {

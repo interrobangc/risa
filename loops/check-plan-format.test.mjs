@@ -204,8 +204,8 @@ describe("loadPrettier (RISA-1023)", () => {
   it("finds the project's Prettier, which formats as before", async () => {
     const prettier = await loadPrettier(project, none);
     expect(typeof prettier?.format).toBe("function");
-    mkdirSync(join(project, "plans"));
-    const file = join(project, "plans", "fixes-x-plan.md");
+    const file = join(project, SAMPLE.paths.plans, "fixes-x-plan.md");
+    mkdirSync(join(file, ".."), { recursive: true });
     writeFileSync(file, plan(ROWS));
     const code = await main(["fixes-x", "--repo", project, "--date", "2026-11-24"], {
       config: SAMPLE,

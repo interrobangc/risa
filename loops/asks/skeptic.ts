@@ -93,6 +93,7 @@ import { runSkeptic } from "./skeptic-run.ts";
 import type { ItemText } from "./skeptic-briefs.ts";
 import type { Finding } from "./skeptics.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
+import { planFile, planText } from "../planning/door.ts";
 
 const fail: (msg: string) => never = ((msg: string) => {
   console.error(`${toolCmd.prd}: ${msg}`);
@@ -101,23 +102,15 @@ const fail: (msg: string) => never = ((msg: string) => {
 
 const BACKLOG = join(import.meta.dirname, "../commands/backlog-front.ts");
 
-/** Run the backlog command where this runs; its stdout, or null (with orNull) on a failure. */
-const backlog = (args: string[], { orNull = false } = {}) => {
-  const r = spawnSync(process.execPath, [...TS_HOOK_ARGS, BACKLOG, ...args], {
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  if (r.status === 0) return r.stdout;
-  if (orNull) return null;
-  fail(`${toolCmd.backlog} ${args.join(" ")}: ${(r.stderr || r.error?.message || "failed").trim()}`);
+/** A topic's plan or PRD text from its home (the store, else the main checkout at REF, HEAD by default), or null. */
+const planOf = (topic: string, kind: "plan" | "prd", ref?: string): string | null => {
+  try {
+    return planText(loadConfig().config, mainOf(repoHere(), topic), topic, kind, ref ? { ref } : {});
+  } catch (e) {
+    console.error(`${toolCmd.prd}: can't read ${topic}'s ${kind}: ${e instanceof Error ? e.message : e}`);
+    return null;
+  }
 };
-
-/**
- * A topic's plan or PRD text as `plans show` prints it (its home: the store, else the main
- * checkout at REF, HEAD by default), or null.
- */
-const planOf = (topic: string, kind: string, ref?: string) =>
-  backlog(["plans", "show", topic, kind, ...(ref ? ["--ref", ref] : [])], { orNull: true });
 
 const dirOf = () =>
   process.env.RISA_SKEPTIC_DIR || fail(`RISA_SKEPTIC_DIR isn't set (run this through ${toolCmd.prd})`);
@@ -283,7 +276,7 @@ function gate(argv: string[]) {
  * plan branch, card-gate), or null when it has none there.
  */
 const prdHere = (topic: string, config: Record<string, any>) => {
-  const file = join(checkoutRoot(process.cwd()) ?? process.cwd(), config.paths.plans, `${topic}-prd.md`);
+  const file = join(checkoutRoot(process.cwd()) ?? process.cwd(), planFile(config, topic, "prd"));
   return existsSync(file) ? readFileSync(file, "utf8") : null;
 };
 

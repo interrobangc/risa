@@ -5,7 +5,7 @@
 // split into questions awaiting an answer, reports and those decided for you;
 // the oldest awaiting one, else the oldest, and its age), and the workers: every lease
 // holder (and waiter), every `prd` command under a live session and every slice
-// agent, each with its age, its usual time (metrics.ts) and its state. The sessions,
+// agent, each with its age, its usual time (metrics.ts; a check's, testing's door) and its state. The sessions,
 // asks and workers parts print nothing, heading included, when they have nothing to
 // show; the dispatcher's always prints. After the workers, the waits part (watchesPart,
 // RISA-1708): one line per live wait (jobs/record.ts's `liveWait`) in the jobs folder: id,
@@ -89,7 +89,8 @@ import { branchKind, readData, usualTime } from "../cost/metrics.ts";
 import { pendingPart } from "../sessions/session-requests.ts";
 import { type LiveState, liveState, passProbe, readRecords } from "../sessions/sessions.ts";
 import { linkPart } from "../landing/link-check.ts";
-import { LEASE_KINDS } from "../testing/door.ts";
+import { LEASE_KINDS, usualCheck } from "../testing/door.ts";
+import type { Usual } from "../testing/door.ts";
 import { toldOf } from "../asks/wait-rules.ts";
 import { jobState, readRecords as readJobs, liveWait, serviceLines } from "../jobs/door.ts";
 import type { JobRecord } from "../jobs/door.ts";
@@ -403,8 +404,11 @@ export function prdCommands(
   return out;
 }
 
+/** Work whose usual time is asked: a check's is testing's to say, a slice's and a landing's metrics'. */
+type UsualQuestion = { kind: "check" | "slice" | "landing"; mode?: string; branchKind?: string };
+
 /** "slow" past the slowest usual sample (with at least three), else "". Pure. */
-export function againstUsual(seconds: number | null, u: ReturnType<typeof usualTime> | null) {
+export function againstUsual(seconds: number | null, u: Usual | null) {
   if (seconds === null || !u || u.samples < 3 || u.slowestSeconds === null) return "";
   return seconds > u.slowestSeconds ? "slow" : "";
 }
@@ -433,7 +437,7 @@ export function workerRows({
   facts: ReturnType<typeof workerFacts>;
   leases: ReturnType<typeof readLeases>;
   commands: ReturnType<typeof prdCommands>;
-  usual: (q: Parameters<typeof usualTime>[1]) => ReturnType<typeof usualTime> | null;
+  usual: (q: UsualQuestion) => Usual | null;
   now: number;
 }): {
   what: string;
@@ -450,7 +454,7 @@ export function workerRows({
     who: string,
     doing: string,
     secs: number | null,
-    u: ReturnType<typeof usualTime> | null,
+    u: Usual | null,
     state: string,
   ) => {
     const slow = againstUsual(secs, u);
@@ -635,10 +639,12 @@ function gatherWorkerInput(
     checkLog: env.RISA_CHECK_LOG || join(loops, ".check-times.log"),
   });
   // Each question once: every slice asks the same one, over the whole log (RISA-4483).
-  const answers = new Map<string, ReturnType<typeof usualTime>>();
-  const usual = (q: Parameters<typeof usualTime>[1]) => {
+  const answers = new Map<string, Usual>();
+  const usual = (q: UsualQuestion) => {
     const key = JSON.stringify(q);
-    const known = answers.get(key) ?? usualTime(data, q);
+    const { kind, ...of } = q;
+    const known =
+      answers.get(key) ?? (kind === "check" ? usualCheck(data.checks, of) : usualTime(data, { kind, ...of }));
     answers.set(key, known);
     return known;
   };

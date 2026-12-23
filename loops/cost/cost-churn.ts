@@ -14,7 +14,7 @@
 // A check run's topic is its branch's (slice/<topic>/<n>, prd/<topic>); a run on
 // no topic branch is dropped, never counted under its worktree's name. An
 // event's topic is its topic field; an event with none is dropped.
-import { failureKind, parseLog } from "../check-times.ts";
+import { failureKind, parseLog } from "../testing/door.ts";
 import { parseRunLog } from "./metrics.ts";
 import { topicOfBranch } from "../landing/run-log.ts";
 

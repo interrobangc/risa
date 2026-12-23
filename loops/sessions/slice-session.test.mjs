@@ -519,7 +519,8 @@ describe("commands/new.sh slice and slice-session.ts", { timeout: scaledWait(60_
     const remote = join(root, "store.git");
     expect(runGroup("git", ["init", "-q", "--bare", "-b", "main", remote]).status).toBe(0);
     const seed = {
-      "sample/s-plan.md": "# Plan: S\n\n## Slice 1: Jam\n\nStack: no · Reads: none · Tests: unit\n",
+      "sample/s-plan.md":
+        "# Plan: S\n\n## Slice 1: Jam\n\nStack: no · Reads: none · Tests: unit\n\n## Slice 2: Plum\n\nStack: no · Reads: none · Tests: unit · Model: sonnet\n",
       "sample/backlog.md":
         "# Backlog\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n" +
         "| `s` | — | — | — | the store topic |\n| `r` | replan | — | — | to plan again |\n\n## Items\n\n" +
@@ -589,6 +590,13 @@ describe("commands/new.sh slice and slice-session.ts", { timeout: scaledWait(60_
       // What each read was for: the store's plan in the worktree, and the topic's item in the prompt.
       expect(readFileSync(join(loops, "s-1/plans/s-plan.md"), "utf8")).toBe(seed["sample/s-plan.md"]);
       expect(bgCalls().at(-1).args.at(-3)).toContain("B-7");
+      // A rerun with no worktree of the slice or the topic goes by the store's plan (RISA-4925).
+      const redo = run(
+        "node",
+        [join(main, "loops/sessions/slice-session.ts"), "redo", "s", "2", "check-failed-twice"],
+        extra,
+      );
+      expect(redo.out).toContain("slice 2 of s reruns on opus (check-failed-twice)");
       // And the registry's rows: a topic to plan again gets no slice.
       const refused = newSh(["slice", "r", "1"], extra);
       expect(refused.status, refused.out).toBe(1);
