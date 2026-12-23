@@ -59,7 +59,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { raiseSeq, readSeq } from "../shared/folder-seq.ts";
+import { idOf, raiseSeq, readSeq } from "../shared/folder-seq.ts";
 import { headOf } from "../shared/is-main.mjs";
 import { HubDown } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";
@@ -583,8 +583,6 @@ export function stampHubId(dir: string, id: string, hubId: string): void {
   if (record.hubId != null) return;
   writeWhole(dir, name, { ...record, hubId });
 }
-
-const idOf = (m: { id: string }): number => Number(String(m.id).slice(1));
 
 /** Every message file in dir (done ones too), after deleting those done over 5 days ago. */
 function readAll(dir: string, now: number): any[] {

@@ -4,10 +4,14 @@
 //
 //   readSeq(dir)       the highest number handed out in DIR, 0 for none
 //   raiseSeq(dir, n)   raises it to at least N, never lowering it
+//   idOf(entry)        the number in an entry's id (`m12`: 12)
 //
 // `.seq`, a file holding one number, is the old form: read, and removed once passed.
 import { mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+
+/** The number in an ENTRY's id, its one-letter prefix dropped. */
+export const idOf = (entry: { id: string }): number => Number(String(entry.id).slice(1));
 
 const SEQ_DIR = ".seq.d";
 const LEGACY_SEQ = ".seq";

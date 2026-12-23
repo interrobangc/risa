@@ -17,12 +17,12 @@
 import { join } from "node:path";
 import { coordinatorLiveIn } from "../sessions/coordinator-live.ts";
 import { readRecord, recordLive } from "../sessions/sessions.ts";
+import { idOf } from "../shared/folder-seq.ts";
 import { tenderLive } from "./asks.ts";
 
-/** The records folder the hold reads: RISA_SESSIONS_DIR, else the main checkout's. */
-const sessionsDirOf = (main: string, env: NodeJS.ProcessEnv): string =>
+/** The records folder the hold and message.ts read: RISA_SESSIONS_DIR, else the main checkout's. */
+export const sessionsDirOf = (main: string, env: NodeJS.ProcessEnv): string =>
   env.RISA_SESSIONS_DIR || join(main, ".loops", ".sessions");
-const idOf = (m: { id: string }): number => Number(String(m.id).slice(1));
 
 // ---- reports left to the tender ----
 

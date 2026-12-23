@@ -24,7 +24,7 @@
 // before. A request from the coordinator (`from` coordinator) that is refused or
 // fails is also told to its mailbox (coordinatorText, through message.ts's send:
 // the dispatcher's steps), since it reads no board notice (RISA-2230). Ids are r1, r2, … and never reused: the high-water mark is
-// notices.ts's (.seq.d/ files that only move up; an old .seq still reads), so
+// shared/folder-seq.ts's (.seq.d/ files that only move up; an old .seq still reads), so
 // two requests filed together can't lower it. A brief is
 // copied into the store when the request is filed, so the requester's file can
 // go; it is deleted with its request, a day after that settled. A task whose brief

@@ -218,7 +218,15 @@ import {
   speakerOf,
 } from "../messaging/door.ts";
 import type { NewMessage, Who } from "../messaging/door.ts";
-import { heldLine, heldReports, heldRows, isReport, reportMinOf, reportWindowEnd } from "./report-hold.ts";
+import {
+  heldLine,
+  heldReports,
+  heldRows,
+  isReport,
+  reportMinOf,
+  reportWindowEnd,
+  sessionsDirOf,
+} from "./report-hold.ts";
 import { nextPassSec, pickupPass, watcherLive } from "./message-pickup.ts";
 import { drain, entries, outboxDir, publishKey, put } from "./outbox.ts";
 import type { DrainResult } from "./outbox.ts";
@@ -1559,10 +1567,6 @@ function parse(
   }
   return { opts, rest };
 }
-
-/** The records folder the mailbox's readers test: RISA_SESSIONS_DIR, else the main checkout's. */
-const sessionsDirOf = (main: string, env: NodeJS.ProcessEnv): string =>
-  env.RISA_SESSIONS_DIR || join(main, ".loops", ".sessions");
 
 /**
  * The sessions whose mail is the project mailbox's: the backlog session and the coordinator
