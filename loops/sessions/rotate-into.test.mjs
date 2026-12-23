@@ -108,7 +108,7 @@ exit "$code"`;
     beforeAll(() => {
       const stubs = {
         "prompt.sh": `#!/usr/bin/env bash\n${prompt}echo "prompt.sh $*"\n`,
-        "cost/cost.ts": "export {};\n",
+        "commands/cost-front.ts": "export {};\n",
         ...(session ? { "sessions/session.sh": `#!/usr/bin/env bash\n${session}` } : {}),
       };
       real = Object.keys(stubs).map((f) => [f, readFileSync(scripts(f), "utf8")]);

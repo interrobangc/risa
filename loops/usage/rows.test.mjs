@@ -175,11 +175,10 @@ describe("mergeRows", () => {
   it("counts a message in a session and its --continue copy once", () => {
     const first = parseTranscript(jsonl(reply("m1"), reply("m2")), { worktree: "t" }).rows;
     const copy = parseTranscript(jsonl(reply("m1"), reply("m2"), reply("m3")), { worktree: "t" }).rows;
-    expect(mergeRows(first, copy).map((r) => [r.id, r.output])).toEqual([
-      ["m1", 2],
-      ["m2", 2],
-      ["m3", 2],
-    ]);
+    const counts = { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 };
+    const merged = mergeRows(first, copy);
+    expect(merged.map((r) => r.id)).toEqual(["m1", "m2", "m3"]);
+    for (const r of merged) expect(r).toMatchObject(counts);
   });
 
   it("keeps one row per id from a ledger and newer transcripts, the newer winning", () => {
