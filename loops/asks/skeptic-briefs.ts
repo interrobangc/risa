@@ -350,7 +350,7 @@ export function briefParts(
   kind: Kind,
   { evidence, rules, plan, earlier, code, principles }: BriefInput,
 ): BriefPart[] {
-  if ((kind as string) === "design") throw new SkepticError(DESIGN_RETIRED, "retired");
+  if ((kind as string) === "design") throw new SkepticError(DESIGN_RETIRED(), "retired");
   if (!JOB[kind])
     throw new SkepticError(
       `the skeptic's brief is ask, land, plan or stall (or code, or hard, Fable's), not ${kind}`,

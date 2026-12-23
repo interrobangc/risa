@@ -2,7 +2,7 @@
   "allowed": {
     "asks -> backlog": 1,
     "asks -> commands": 1,
-    "asks -> config": 7,
+    "asks -> config": 12,
     "asks -> landing": 3,
     "asks -> planning": 4,
     "asks -> providers": 1,
