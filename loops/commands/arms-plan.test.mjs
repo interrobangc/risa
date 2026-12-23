@@ -3,7 +3,7 @@
 // must print the same: that the doors hand on alike is arms-starts.test.mjs's. The harness, its temp project and
 // markers are test-support/arms-record.ts's; the stubs are this file's: commands/new.sh (it makes the planner's folder),
 // prompt.sh, open-session.sh and session.sh (exit STUB_OPEN_EXIT), captain.ts (STUB_CAPTAIN=fail
-// fails) and sessions/planner-model.ts (STUB_PLANNER: a model, or fail), each printing or logging
+// fails) and planning/planner-model.ts (STUB_PLANNER: a model, or fail), each printing or logging
 // what it was given. home.ts and machine.ts are the real ones (the front door imports the
 // machine module): the inbox keeper, the inbox model and the work switch come from a real machine
 // config per case (RISA_MACHINE_CONFIG). Each case checks what it did, read from the stubs' lines:
@@ -40,7 +40,7 @@ const RAN_CAPTAIN = ["sessions/captain.ts", "repo"];
 /** @type {[string, string]} */
 const RAN_BACKLOG_PROMPT = ["prompt.sh", "repo"];
 /** @type {[string, string]} */
-const RAN_MODEL = ["sessions/planner-model.ts", "repo"];
+const RAN_MODEL = ["planning/planner-model.ts", "repo"];
 /** @type {[string, string]} */
 const RAN_NEW = ["commands/new.sh", "repo"];
 /** @type {[string, string]} */
@@ -98,9 +98,13 @@ console.log("captain-orla");
 `);
 
 /** The planner's model: STUB_PLANNER (default fable); fail fails. */
-const PLANNER = NODE_STUB(`if (env.STUB_PLANNER === "fail") process.exit(1);
+const PLANNER_RUN = NODE_STUB(`if (env.STUB_PLANNER === "fail") process.exit(1);
 console.log(env.STUB_PLANNER ?? "fable");
 `);
+/** Planning's door imports planner-model.ts too: the stub speaks only when it is the file started. */
+const PLANNER = PLANNER_RUN.replace("\n", '\nif (process.argv[1]?.endsWith("/planner-model.ts")) {\n').concat(
+  "}\nexport const plannerFlags = undefined, plannerModelFor = undefined;\n",
+);
 
 /** The stubs over TOOL's loops/, with home.ts, the inbox store and what they import. */
 function stubTool(/** @type {string} */ tool) {
@@ -115,7 +119,7 @@ function stubTool(/** @type {string} */ tool) {
   put("sessions/open-session.sh", START);
   put("sessions/session.sh", START);
   put("sessions/captain.ts", CAPTAIN);
-  put("sessions/planner-model.ts", PLANNER);
+  put("planning/planner-model.ts", PLANNER);
 }
 
 /** C's own setup, then the stubs in TOOL. */
@@ -327,7 +331,7 @@ const PLAN = [
       code: 0,
       launch: ["hint", PLAN_P, "plan-p", "fable"],
       ran: [
-        ["sessions/planner-model.ts", "repo/.loops/t"],
+        ["planning/planner-model.ts", "repo/.loops/t"],
         ["commands/new.sh", "repo/.loops/t"],
       ],
     },

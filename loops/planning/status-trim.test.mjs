@@ -554,6 +554,17 @@ describe("the CLI", () => {
   const planFile = () => join(repo, "plans", "fixes-x-plan.md");
   const historyFile = () => join(repo, "plans", "fixes-x-history.md");
 
+  it("refuses with one line, nothing written, when the repo's config doesn't load", async () => {
+    const bad = join(repo, "bad.json");
+    writeFileSync(bad, "{ not json");
+    const before = readFileSync(planFile(), "utf8");
+    const r = await cli("fixes-x", { config: undefined, env: { ...process.env, RISA_CONFIG: bad } });
+    rmSync(bad);
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/^status-trim: nothing trimmed, as .* config doesn't load: .*bad\.json/);
+    expect(readFileSync(planFile(), "utf8")).toBe(before);
+  });
+
   beforeAll(() => {
     repo = tempDir("status-trim-");
     g("init", "-q", "-b", "main");

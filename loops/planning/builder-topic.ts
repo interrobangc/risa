@@ -3,18 +3,18 @@
 // reads it). When the row can't be read, the plan's shape does, parts and no slices
 // (slice-fields.ts planKind), so a hub that is down never hands a builder the orchestrator's
 // prompt; stderr then says it went by the plan. The topic's prompt (build/topic-prompt.ts)
-// and its session's start (session.sh, which keeps the answer in the record) both ask here.
+// and its session's start (sessions/session.sh, which keeps the answer in the record) both ask here.
 //
 // CLI: node builder-topic.ts <topic> <main checkout>   prints `true` or `false`
 import { isMain } from "../shared/is-main.mjs";
-import { branchKinds, loadConfig } from "../config/config.ts";
-import "../config/config-or-exit.ts";
-import { readBacklog } from "../../backlog/door.ts";
-import { planKind, planText } from "../planning/door.ts";
+import { branchKinds, loadConfig, loadConfigOrExit } from "../config/config.ts";
+import { planText } from "./plan-home.ts";
+import { planKind } from "./slice-fields.ts";
+import { backlogDoor } from "./on-call.ts";
 
 /** TOPIC's row flags from MAIN's live registry, [] with no such row or no registry. Throws when it can't be read. */
 export function rowFlags(topic: string, main: string, env: NodeJS.ProcessEnv): string[] {
-  const read = readBacklog(loadConfig({ env }).config, main, { env });
+  const read = backlogDoor().readBacklog(loadConfig({ env }).config, main, { env });
   if (read.oldTable()) throw new Error("the PRD table is in the old prose form");
   return read.topics().find((r) => r.topic === topic)?.flags ?? [];
 }
@@ -60,6 +60,7 @@ export const builderTopic = (topic: string, main: string, opts: { env?: NodeJS.P
   topicFlags(topic, main, opts).builder;
 
 if (isMain(import.meta.url)) {
+  loadConfigOrExit("builder-topic");
   const [topic, main] = process.argv.slice(2);
   if (!topic || !main) {
     console.error("usage: builder-topic.ts <topic> <main checkout>");

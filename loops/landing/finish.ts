@@ -126,9 +126,9 @@ export type FinishFacts = {
   row?: { topic: string; flags: string[] } | null;
   /** why the registry couldn't be read */
   registryError?: string;
-  /** the plan's slices still to run (planLeft; null: no slice table to read); left out: none */
-  /** The plan's path in the repo, as messages name it. */
+  /** the plan's path in the repo, as messages name it */
   planPath?: string;
+  /** the plan's slices still to run (planLeft; null: no slice table to read); left out: none */
   slicesLeft?: string[] | null;
   /** the topic's items not landed (null: unreadable); left out: none */
   itemsLeft?: string[] | null;

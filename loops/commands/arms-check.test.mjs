@@ -77,11 +77,11 @@ const rerunScript = (/** @type {boolean} */ due) => (/** @type {Project} */ f) =
 };
 
 /**
- * The real reader of a topic's row (sessions/builder-topic.ts), topic t's row with FLAGS, and a CI
+ * The real reader of a topic's row (planning/builder-topic.ts), topic t's row with FLAGS, and a CI
  * workflow on the trunk when CI.
  */
 const registry = (/** @type {string} */ flags, /** @type {boolean} */ ci) => (/** @type {string} */ repo) => {
-  copyReal(repo, "loops/sessions/builder-topic.ts");
+  copyReal(repo, "loops/planning/builder-topic.ts");
   writeFileSync(
     join(repo, BACKLOG),
     `# Backlog\n\n${SAMPLE.backlog.prdsHeading}\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n| \`t\` | ${flags} | — | — | notes |\n\n## Items\n`,

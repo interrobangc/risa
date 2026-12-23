@@ -105,7 +105,7 @@ const BACKLOG = join(import.meta.dirname, "../commands/backlog-front.ts");
 /** A topic's plan or PRD text from its home (the store, else the main checkout at REF, HEAD by default), or null. */
 const planOf = (topic: string, kind: "plan" | "prd", ref?: string): string | null => {
   try {
-    return planText(loadConfig().config, mainOf(repoHere(), topic), topic, kind, ref ? { ref } : {});
+    return planText(loadConfig().config, mainOf(repoHere(), topic), topic, kind, ref ? { ref } : {}) || null;
   } catch (e) {
     console.error(`${toolCmd.prd}: can't read ${topic}'s ${kind}: ${e instanceof Error ? e.message : e}`);
     return null;
@@ -305,7 +305,7 @@ function goals(argv: string[]) {
   console.log(JSON.stringify(goalsAt(opts.topic, opts.tip)));
 }
 
-const BUILDER = join(import.meta.dirname, "../sessions/builder-topic.ts");
+const BUILDER = join(import.meta.dirname, "../planning/builder-topic.ts");
 
 /** Whether TOPIC is a builder's: builder-topic.ts, a child, so `gate` and the rest load no backlog module. */
 const isBuilder = (topic: string) => {

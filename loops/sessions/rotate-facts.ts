@@ -212,7 +212,8 @@ async function modelText(
   // Each loaded only where the answer turns on it: a rotation's start stays light.
   if (planner && !recorded && !named)
     try {
-      const { plannerFlags } = await import("./planner-model.ts");
+      await import("../config/config-or-exit.ts");
+      const { plannerFlags } = await import("../planning/door.ts");
       flags = plannerFlags(...planner);
     } catch (e) {
       console.error(`rotate: the planner's model didn't read: ${e instanceof Error ? e.message : String(e)}`);
