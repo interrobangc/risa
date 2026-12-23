@@ -4,6 +4,8 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { parseBrakeNotice } from "../../ci/brake-notice.mjs";
+import { findingKey } from "../../ci/filing.mjs";
 import { branchKinds } from "../config/config.ts";
 import { ciCheck } from "./ci-check.ts";
 
@@ -36,6 +38,7 @@ const run = (more = {}) => ({
 function world({ runs = [], verdicts = {}, trunk = verdict({ commit: DEV }) } = {}) {
   const calls = [];
   const attempts = {};
+  const posted = [];
   const all = [...runs, run({ databaseId: 5, headSha: DEV, headBranch: branchKinds().trunk })];
   let clock = 0;
   const list = (args) => {
@@ -52,6 +55,7 @@ function world({ runs = [], verdicts = {}, trunk = verdict({ commit: DEV }) } = 
   };
   return {
     calls,
+    posted,
     io: {
       git(args) {
         calls.push(args.join(" "));
@@ -91,7 +95,7 @@ function world({ runs = [], verdicts = {}, trunk = verdict({ commit: DEV }) } = 
         ...{ filed: findings.map((f, i) => ({ key: f.key, id: `B-${900 + i}`, created: true })) },
         ...{ removed: [], pushed: null },
       }),
-      board: () => ({ list: () => [], post: () => {}, withdraw: () => {} }),
+      board: () => ({ list: () => [], post: (text) => void posted.push(text), withdraw: () => {} }),
     },
   };
 }
@@ -147,6 +151,17 @@ describe("what a verdict blocks", () => {
     const brake = { jobs: [], tests: [], files: [TWO.file] };
     const a = await check(red({ kind: "brake", tests: [TWO], brake }, trunk));
     expect(a).toMatchObject({ result: "failed", findings: [{ where: TWO.file }] });
+  });
+
+  it("a brake that is the trunk's leaves a notice naming its item", async () => {
+    const brake = { jobs: [], tests: [], files: [TWO.file] };
+    const trunk = verdict({ commit: DEV, kind: "brake", tests: [TWO], brake });
+    const w = red({ kind: "brake", tests: [TWO], brake }, trunk);
+    await check(w);
+    expect(w.posted.map((text) => parseBrakeNotice(text))).toMatchObject([{ key: findingKey(TWO) }]);
+    const other = red({ tests: [TWO] }, verdict({ commit: DEV, kind: "file", tests: [TWO] }));
+    await check(other);
+    expect(other.posted).toEqual([]);
   });
 
   it("a list cut short says so beside the failures it has", async () => {

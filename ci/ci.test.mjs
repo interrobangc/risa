@@ -21,7 +21,7 @@ import {
   latestVerdict,
   verdictLines,
 } from "./ci.mjs";
-import { brakeNotice } from "./blame.mjs";
+import { brakeNotice } from "./brake-notice.mjs";
 import { GIT_SSH_DEFAULT, gitEnv } from "./ci-io.mjs";
 import { trunkBranch } from "./ci-blame.mjs";
 import { commitRuns, findTipVerdict, findTrunkVerdict, findVerdict, isVerdict } from "./ci-runs.mjs";
