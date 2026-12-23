@@ -262,6 +262,14 @@ describe("down and recover", () => {
       "test-db up",
     ]);
   });
+
+  it("--wait stops with the reason when no account can be told, never waiting on it", () => {
+    allDown();
+    const r = recover(["--wait", "--no-agent"], { RISA_CLAUDE_CONFIG_DIR: "not/absolute" });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/Claude can't be asked .*RISA_CLAUDE_CONFIG_DIR must be an absolute path/);
+    expect(calls()).not.toMatch(/^(sleep|claude) /m);
+  });
 });
 
 describe("down and recover with the dispatcher", () => {

@@ -193,7 +193,8 @@ describe("session.sh names the session for the outside", () => {
       record("hotfix-trim").session,
       "--permission-mode",
       "auto",
-      `--remote-control=hotfix-trim (${PROJECT})`,
+      "--remote-control",
+      `hotfix-trim (${PROJECT})`,
       "--name",
       `hotfix-trim (${PROJECT})`,
       "x",
@@ -208,8 +209,8 @@ describe("session.sh names the session for the outside", () => {
   it("args that carry --name or -n keep theirs", () => {
     for (const flag of ["--name", "-n"]) {
       const r = wrap("prd-t", ["--remote-control", "prd-t", flag, "mine", "x"]);
-      expect(r.args.filter((a) => a === "--name" || a === "-n")).toEqual([flag]);
-      expect(after(r.args, flag)).toBe("mine");
+      expect(r.args.filter((a) => a === "--name" || a === "-n")).toEqual(["--name"]);
+      expect(after(r.args, "--name")).toBe("mine");
       expect(after(r.args, "--remote-control")).toBe(`prd-t (${PROJECT})`);
     }
   });

@@ -1,5 +1,5 @@
 // The ship's changelog draft (RISA-1800): its pure parts (release/ship.ts draftPrompt,
-// placeDraft), the print run's model (loops/fleet/fleet-brief.ts writerArgs), and ship and
+// placeDraft), the print run's model (loops/fleet/fleet-brief.ts writerLine), and ship and
 // check drafting an empty ## Unreleased on a throwaway repo with a bare origin (as
 // release/ship.test.mjs builds one), CI faked green. Fictional commits and changelog
 // text; the draft is always injected: no Claude run.
@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { MODEL, writerArgs } from "../loops/fleet/fleet-brief.ts";
+import { MODEL, writerLine } from "../loops/fleet/fleet-brief.ts";
 import { testTempDir } from "../loops/test-support/test-temp.mjs";
 import { ACT_ON, OTHER, Refusal, changelogChecks, draftPrompt, placeDraft, ship } from "./ship.ts";
 
@@ -67,12 +67,12 @@ describe("placeDraft", () => {
   });
 });
 
-describe("writerArgs's model", () => {
+describe("writerLine's model", () => {
   it("names the model given after --model, the brief writer's by default", () => {
     const env = { CLAUDE_CONFIG_DIR: testTempDir("ship-changelog-claude-") };
     const after = (/** @type {string[]} */ a) => a[a.indexOf("--model") + 1];
-    expect(after(writerArgs(env, "opus"))).toBe("opus");
-    expect(after(writerArgs(env))).toBe(MODEL);
+    expect(after(writerLine(env, "opus"))).toBe("opus");
+    expect(after(writerLine(env))).toBe(MODEL);
   });
 });
 

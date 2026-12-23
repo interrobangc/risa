@@ -39,7 +39,7 @@ import {
 } from "./sessions.ts";
 import "../test-support/config-fixture.mjs";
 
-/** session.sh's --settings: one line of JSON, with what a managed session drops (session-settings.ts, RISA-1323). */
+/** session.sh's --settings: one line of JSON, with what a managed session drops (RISA-1323). */
 const SETTINGS = expect.stringMatching(/^\{.*"disableClaudeAiConnectors":true.*\}$/);
 /** session.sh's allow flag for a backlog-kind session's usual commands, its first argument (RISA-2678). */
 const BACKLOG_ALLOWED = expect.stringMatching(/^--allowedTools=Bash\(risa \*\),/);
@@ -1393,10 +1393,10 @@ describe.concurrent("sessions start through the wrapper", () => {
     expect(all.slice(2, 10)).toEqual([
       "--session-id",
       record("hotfix-trim").session,
-      "--model",
-      "sonnet",
       "--permission-mode",
       "acceptEdits",
+      "--model",
+      "sonnet",
       "--remote-control",
       // An agent's hotfix has no persona (RISA-1688).
       `hotfix-trim (${loadConfig().config.name})`,

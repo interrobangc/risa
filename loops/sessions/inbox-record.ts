@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The inbox recorder (offload-last-hop-4): the hook a Claude session whose kind's settings carry
 // no hooks of their own (hotfix, recovery, coordinator, tender) runs as its RISA_CONTEXT_HOOK
-// (headless.ts withInboxHook), on UserPromptSubmit, PostToolUse and Stop. It records the session's
+// (launch-facts.ts launchOf), on UserPromptSubmit, PostToolUse and Stop. It records the session's
 // inbox socket in its record, and its pid after a restart (context.ts recordInbox), and on UserPromptSubmit and PostToolUse
 // starts the message watcher when none runs (watch-start.ts), and does nothing else: no size
 // reminder, guard or heartbeat. It never fails the call: it prints nothing and exits 0, an error

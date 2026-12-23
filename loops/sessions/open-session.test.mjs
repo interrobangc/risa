@@ -19,6 +19,7 @@ import {
 } from "./open-session.ts";
 import { projectFolder } from "../test-support/transcripts.ts";
 import { machineProblems } from "../config/machine.ts";
+import { adapterFor } from "../providers/door.ts";
 import { namesOf } from "../roles/persona.ts";
 import { shellWord } from "./start-arms.ts";
 import { sweepTabs } from "./tabs.ts";
@@ -347,7 +348,9 @@ describe("backlog, recovery and hotfix sessions", () => {
     const dir = join(tmp, "home/.risa/inbox");
     const projects = join(tmp, "projects");
     const config = join(tmp, "claude.json");
-    const opts = { projects, config };
+    const trusts = (/** @type {string} */ real) =>
+      adapterFor("claude").account.trusts(real, { RISA_CLAUDE_CONFIG: config });
+    const opts = { projects, trusts };
     expect(inboxUntrusted(dir, opts)).toMatch(/doesn't exist yet: run `pnpm prd inbox` once by hand/);
     mkdirSync(dir, { recursive: true });
     expect(inboxUntrusted(dir, opts)).toBe(

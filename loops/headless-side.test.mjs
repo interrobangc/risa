@@ -1,5 +1,4 @@
-// Headless side agents (RISA-1202): a side's settings (the prd kind's, its job
-// result Stop hook), the machine config's `side`, and session.sh side-<id>
+// Headless side agents (RISA-1202): the machine config's `side`, and session.sh side-<id>
 // --headless against a stub claude that answers `--bg` and `agents --json` as
 // headless-slice.test.mjs's does, under the folder RISA_CLAUDE_CONFIG_DIR names.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -16,7 +15,6 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
-import { HEADLESS_KINDS, settingsFor } from "./sessions/headless.ts";
 import { standIn } from "./test-support/stand-in.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
@@ -61,42 +59,8 @@ if (a[0] === "--bg") {
 `;
 
 const base = JSON.parse(readFileSync(join(HERE, "context-settings.json"), "utf8"));
-/** The session env the settings are built from: data, no child's env. */
-const SESSION = {
-  PATH: "/usr/bin:/bin",
-  RISA_SESSION_NAME: "side-x-1",
-  RISA_SESSIONS_DIR: "/tmp/s",
-  RISA_CONTEXT_HOOK: "/tool/loops/sessions/context.ts",
-  RISA_SESSION_ID: "cefb5bdd-937a-4c2e-9b1d-5f0a7e3c2d18",
-  RISA_JOB_ID: "x-1",
-};
 const resultHook = (/** @type {any} */ entry) =>
   entry.hooks.some((/** @type {any} */ h) => /agent-job-result\.ts" stop-hook/.test(h.command));
-
-describe("settingsFor a side", () => {
-  it("keeps the prd base's hooks and status line, adds the job result Stop hook beside the base's", () => {
-    expect(HEADLESS_KINDS).toContain("side");
-    const s = settingsFor("side", base, SESSION);
-    expect(s.statusLine).toEqual(base.statusLine);
-    for (const [event, entries] of Object.entries(base.hooks))
-      if (event !== "Stop") expect(s.hooks[event]).toEqual(entries);
-    expect(s.hooks.Stop).toHaveLength(base.hooks.Stop.length + 1);
-    expect(s.hooks.Stop.slice(0, -1)).toEqual(base.hooks.Stop);
-    const added = s.hooks.Stop.at(-1);
-    expect(resultHook(added)).toBe(true);
-    expect(added.hooks[0].command).toBe(
-      `node ${JSON.stringify(join(HERE, "sessions/agent-job-result.ts"))} stop-hook 2>/dev/null || true`,
-    );
-    expect(s.env).toMatchObject({
-      RISA_JOB_ID: "x-1",
-      RISA_SESSION_NAME: "side-x-1",
-      RISA_CONTEXT_HOOK: "/tool/loops/sessions/context.ts",
-      RISA_SESSION_PID: "",
-    });
-    // The base itself is left as it was.
-    expect(base.hooks.Stop.some(resultHook)).toBe(false);
-  });
-});
 
 describe("session.sh side-<id> --headless", () => {
   /** @type {string} */ let root;

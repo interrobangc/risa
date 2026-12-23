@@ -5,7 +5,7 @@
 //   kind `presence` per activity row of PROJECT, keyed `<project>/<name>`: { id, project,
 //   session, run, tool, model, account, context, store, presence, since }. id is
 //   `<machine>/<project>/<name>`; run its program's id for the row's run
-//   (providers' door, null without one), as turn-publish.ts numbers runs; tool the row's
+//   (providers' door, null without one, or for a program this release doesn't know), as turn-publish.ts numbers runs; tool the row's
 //   cli or `claude`; account, for a Claude row, the `account` of the session fact (SESSIONS,
 //   scanSessions') with the row's pid, for a Codex row the name in ACCOUNTS whose folder is the
 //   row's configDir (state-scan.ts accountOf), else null (and null without one); context the row's context use as
@@ -13,7 +13,7 @@
 import { homedir } from "node:os";
 import { isCodex } from "../sessions/headless.ts";
 import type { MachineAccount } from "../config/machine.ts";
-import { adapterFor } from "../providers/door.ts";
+import { adapterFor, unknownProgram } from "../providers/door.ts";
 import { accountOf } from "./state-scan.ts";
 
 type Row = Record<string, any>;
@@ -37,7 +37,7 @@ export function presenceFacts(
 ) {
   return rows.map((r) => {
     const codex = isCodex(r);
-    const run = adapterFor(r).wrote.run(r);
+    const run = unknownProgram(r) ? null : adapterFor(r).wrote.run(r);
     let account: string | null;
     if (codex) {
       // No config dir names no account: accountOf's default (~/.claude) is Claude's, not Codex's.

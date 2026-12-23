@@ -59,7 +59,9 @@ const launchSpec = (dir) => ({
   launchId: "11111111-2222-4333-8444-555555555555",
   cwd: root,
   files: root,
-  built: { settingsFile: join(root, "plan-T.settings.json"), args: ["--model", "opus", "a prompt"] },
+  kept: {},
+  model: "opus",
+  prompt: "a prompt",
   env: launchEnv(dir),
 });
 
@@ -90,7 +92,7 @@ beforeEach(() => {
 const claude = adapterFor("claude");
 
 describe("the Claude adapter", () => {
-  it("launches with --bg --name under the launch's config folder and returns the daemon row's ids", () => {
+  it("launches with --bg and its own settings file under the launch's config folder and returns the daemon row's ids", () => {
     const dir = configDir();
     const fields = claude.launch(launchSpec(dir));
     expect(fields).toMatchObject({
@@ -101,9 +103,11 @@ describe("the Claude adapter", () => {
     });
     const bg = calls().find((c) => c.args[0] === "--bg");
     expect(bg.configDir).toBe(dir);
-    expect(bg.args.slice(0, 3)).toEqual(["--bg", "--name", "plan-T (project)"]);
-    expect(bg.args).toContain(join(root, "plan-T.settings.json"));
-    expect(bg.args.slice(-3)).toEqual(["--model", "opus", "a prompt"]);
+    expect(bg.args.slice(0, 3)).toEqual(["--bg", "--settings", fields.settingsFile]);
+    expect(existsSync(fields.settingsFile)).toBe(true);
+    expect(bg.args[bg.args.indexOf("--name") + 1]).toBe("plan-T (project)");
+    expect(bg.args[bg.args.indexOf("--model") + 1]).toBe("opus");
+    expect(bg.args.at(-1)).toBe("a prompt");
   });
 
   it("resumes with --bg --resume <sessionId> and the prompt alone, under the record's config folder", () => {
@@ -137,6 +141,18 @@ describe("the Claude adapter", () => {
     const failed = claude.state({ bgId, configDir: configDir() });
     expect(failed.state).toBe("unknown");
     expect(failed.cause).toMatch(/daemon unreachable/);
+  });
+
+  it("reads a session gone after its stop, whose row was kept from just before", () => {
+    const dir = configDir();
+    const { bgId, sessionId } = claude.launch(launchSpec(dir));
+    const record = { bgId, sessionId, configDir: dir };
+    expect(claude.state(record).state).toBe("live");
+    expect(claude.stop(record).ok).toBe(true);
+    // Its recorded pid is gone with it.
+    expect(claude.state({ ...record, pid: 2 ** 30 }, { probe: () => ({ pid: 2 ** 30 }) })).toEqual({
+      state: "gone",
+    });
   });
 
   it("reads agents --json once per config folder per pass", () => {

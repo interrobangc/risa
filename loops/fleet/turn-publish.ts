@@ -53,7 +53,7 @@
 //   the caller keeps as long as CURSORS (RISA-4448). Claude sources send no drafts.
 import { readFileSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { adapterFor, adapters } from "../providers/door.ts";
+import { adapterFor, adapters, unknownProgram } from "../providers/door.ts";
 import type { RunTurn } from "../providers/door.ts";
 import { HubOld } from "../store/hub-db.ts";
 
@@ -96,10 +96,22 @@ type Deps = {
 
 const keyOf = (s: Source) => `${s.project}\u0000${s.session}\u0000${s.file}`;
 
-/** A row's turn source, or null when it has none. */
-function sourceOf(row: any, project: string, sessions: string | undefined): Source | null {
+/** A row's turn source, or null when it has none; a program this release doesn't know has none, logged once (in REFUSED). */
+function sourceOf(
+  row: any,
+  project: string,
+  sessions: string | undefined,
+  { refused, log }: Pick<Deps, "refused" | "log">,
+): Source | null {
   if (typeof row?.name !== "string") return null;
   const session = row.name;
+  const odd = unknownProgram(row);
+  if (odd) {
+    const said = `${project}/${session}'s turns are not sent: ${odd}`;
+    if (!refused.has(said)) log(said);
+    refused.add(said);
+    return null;
+  }
   const { id: cli, wrote } = adapterFor(row);
   const files = sessions && join(sessions, ".headless");
   const file = wrote.turnsFile({ name: session, files, transcript: row.transcript });
@@ -387,7 +399,7 @@ export async function publishTurns({
   at?: number;
   machine: string;
   cursors: Map<string, Cursor>;
-  /** The sessions whose refused draft clear was logged, kept by the caller as CURSORS is. */
+  /** The sessions whose refused draft clear or unknown program was logged, kept by the caller as CURSORS is. */
   refused?: Set<string>;
   call: Call;
   log?: (line: string) => void;
@@ -420,7 +432,7 @@ export async function publishTurns({
   const live = new Map<string, Source>();
   for (const [project, rows] of scanned)
     for (const row of rows) {
-      const source = sourceOf(row, project, dirs.get(project));
+      const source = sourceOf(row, project, dirs.get(project), deps);
       if (source) live.set(keyOf(source), source);
     }
 

@@ -81,7 +81,7 @@ import { scanAccounts } from "./state-accounts.ts";
 import { FACTS_SCHEMA, publishFacts } from "./state-facts.ts";
 import { scanSessions } from "./state-scan.ts";
 import { activityRows } from "../sessions/activity.ts";
-import { accountKey, adapterFor, noteLogin } from "../providers/door.ts";
+import { accountKey, adapterFor, noteLogin, unknownProgram } from "../providers/door.ts";
 import type { LoginSigns, Turn } from "../providers/door.ts";
 import { readPending, readRecords as readSessionRecords, sessionsDirOf } from "../sessions/sessions.ts";
 import { readRecords as readJobRecords } from "../jobs/door.ts";
@@ -403,11 +403,11 @@ function noteSigns(signs: Signs[], env: NodeJS.ProcessEnv, log: (line: string) =
 
 /**
  * One `tail` fact per row of PROJECT's ROWS with a transcript, keyed `<project>/<name>`:
- * { project, session, turns }. CACHE keeps each file's turns by its size and mtime, so an
+ * { project, session, turns }. CACHE keeps each file's turns by its size, mtime and the row's program, so an
  * unchanged file isn't reread (READ, else the row's program's `tail`); each file's key goes into SEEN, and
  * the caller drops the entries not in it (pruneTails). A Claude row's login signs, cached with
  * its turns, go into SIGNS with its account's folder. A file that can't be stat'ed is read
- * anyway (READ gives [] and logs).
+ * anyway (READ gives [] and logs). A row of a program this release doesn't know has no turns, logged.
  */
 export function tailFacts(
   rows: any[],
@@ -423,20 +423,24 @@ export function tailFacts(
     if (typeof r?.transcript !== "string" || !r.transcript) continue;
     const key = tailKey(project, r.transcript);
     seen.add(key);
-    let stamp: { size: number; mtimeMs: number } | null = null;
+    const cli = r.cli || null;
+    let stamp: { size: number; mtimeMs: number; cli: string | null } | null = null;
     try {
       const { size, mtimeMs } = statSync(r.transcript);
-      stamp = { size, mtimeMs };
+      stamp = { size, mtimeMs, cli };
     } catch {
       // fallback: no stat, no cache: the read says why (a missing file is no turns)
     }
     const hit = cache.get(key);
     let turns;
     let login: Signs | null = null;
-    if (stamp && hit && hit.size === stamp.size && hit.mtimeMs === stamp.mtimeMs) ({ turns, login } = hit);
+    if (stamp && hit && hit.size === stamp.size && hit.mtimeMs === stamp.mtimeMs && hit.cli === cli)
+      ({ turns, login } = hit);
     else {
-      turns = (read ?? adapterFor(r).wrote.tail)(r.transcript, { log });
-      if (stamp) login = signsOf(r, log);
+      const odd = unknownProgram(r);
+      if (odd) log(`${project}/${r.name}'s transcript was not read: ${odd}`);
+      turns = odd ? [] : (read ?? adapterFor(r).wrote.tail)(r.transcript, { log });
+      if (stamp && !odd) login = signsOf(r, log);
       if (stamp) cache.set(key, { ...stamp, turns, login });
       else cache.delete(key);
     }

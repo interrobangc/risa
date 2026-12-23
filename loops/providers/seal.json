@@ -33,16 +33,11 @@
     "startEnv",
     "syncMemory",
     "topPids",
+    "unknownProgram",
+    "withoutSession",
     "writeAccountState"
   ],
   "temporary": {
-    "CLAUDE_DIR": "Part 7",
-    "claudeBin": "Part 7",
-    "claudeHome": "Part 7",
-    "claudeState": "Part 7",
-    "defaultHome": "Part 7",
-    "folderTrusted": "Part 7",
-    "trustFolder": "Part 7",
     "claudeAccount": "Part 8",
     "claudeChoiceFor": "Part 8",
     "claudeEnv": "Part 8",

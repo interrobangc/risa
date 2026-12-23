@@ -22,7 +22,6 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { jobMainOf, LABEL, plist } from "../dispatch/autostart.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { folderTrusted } from "../providers/door.ts";
 import { adapterFor } from "../providers/door.ts";
 import { projectFolder } from "../test-support/transcripts.ts";
 import { loadMachineConfig } from "../config/machine.ts";
@@ -188,7 +187,9 @@ describe("risa workspace migrate", () => {
       expect(adapterFor("claude").wrote.has(join(dir, "projects"), f.to.acme)).toBe(true);
       expect(adapterFor("claude").wrote.has(join(dir, "projects"), f.acme)).toBe(false);
     }
-    expect(folderTrusted(f.to.acme, join(f.h, ".claude.json"))).toBe(true);
+    expect(
+      adapterFor("claude").account.trusts(f.to.acme, { RISA_CLAUDE_CONFIG: join(f.h, ".claude.json") }),
+    ).toBe(true);
     // The standing session's transcript in the run log names the renamed entry.
     const event = json(join(f.to.acme, ".loops", ".run-log.jsonl"));
     expect(event.transcript).toBe(join(f.h, ".claude", "projects", projectFolder(f.to.acme), "s1.jsonl"));
@@ -427,6 +428,10 @@ describe("risa workspace migrate", () => {
     symlinkSync(real, join(f.h, "fleet-link"));
     expect(f.migrate({ RISA_WORKSPACE: join(f.h, "fleet-link") }), f.lines.join("\n")).toBe(0);
     expect(adapterFor("claude").wrote.has(join(f.h, ".claude", "projects"), join(real, "acme"))).toBe(true);
-    expect(folderTrusted(join(real, "acme"), join(f.h, ".claude.json"))).toBe(true);
+    expect(
+      adapterFor("claude").account.trusts(join(real, "acme"), {
+        RISA_CLAUDE_CONFIG: join(f.h, ".claude.json"),
+      }),
+    ).toBe(true);
   });
 });

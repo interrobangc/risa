@@ -20,8 +20,8 @@ import {
   handOverGo,
   standingClose,
 } from "./rotate.ts";
-import { oursAbove } from "../providers/door.ts";
-import { claudeSessionId, namedTarget, resumedRecord } from "./sessions.ts";
+import { adapterFor, oursAbove } from "../providers/door.ts";
+import { namedTarget, resumedRecord } from "./sessions.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { readGoes, spendGo, writeGo } from "../dispatch/wave-min.ts";
 import { pick } from "../dispatch/dispatch-pick.ts";
@@ -667,11 +667,12 @@ describe("which claude rotate ends (RISA-4268, RISA-4366)", () => {
 
 describe("rotate --self's caller resumed under a new pid (RISA-4166)", () => {
   const ID = "0d5c1f6e-7a2b-4c3d-9e8f-112233445566";
+  const claude = adapterFor("claude");
   const SESSIONS = fileURLToPath(new URL("./sessions.ts", import.meta.url));
 
   it("finds the record of the live claude's session id, never another's", () => {
-    expect(claudeSessionId(`claude --resume ${ID} --bg`, {})).toBe(ID);
-    expect(claudeSessionId("claude --bg", { CLAUDE_CODE_SESSION_ID: ID })).toBe(ID);
+    expect(claude.conversationOf(`claude --resume ${ID} --bg`, {})).toBe(ID);
+    expect(claude.conversationOf("claude --bg", { CLAUDE_CODE_SESSION_ID: ID })).toBe(ID);
     const records = [
       { name: "backlog", record: { pid: 10, kind: "backlog", sessionId: ID } },
       { name: "inbox", record: { pid: 11, kind: "inbox", sessionId: "other" } },
@@ -725,7 +726,7 @@ describe("rotate --self's caller resumed under a new pid (RISA-4166)", () => {
 
   it("reads the id from a resumed transcript's path (RISA-4608)", () => {
     expect(
-      claudeSessionId(`/x/claude/versions/2.1.353 --resume /p/projects/-w/${ID}.jsonl --name c`, {}),
+      claude.conversationOf(`/x/claude/versions/2.1.353 --resume /p/projects/-w/${ID}.jsonl --name c`, {}),
     ).toBe(ID);
   });
 

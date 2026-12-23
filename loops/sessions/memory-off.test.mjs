@@ -1,37 +1,34 @@
 // Auto memory off at launch (RISA-1957): a project that retired its memory (the marker in
 // its store folder, loops/providers/memory-retired.ts) gets `autoMemoryEnabled: false` in the
-// settings each seam hands its claude: session.sh's (session-settings.ts sessionLines) and a headless
+// settings each seam hands its claude: a terminal session's (launch-facts.ts) and a headless
 // launch's settings file (headless.ts). A temp bare repo is the store, a fixture project
 // with one worktree and one in the `.risa/config.json` form are the projects, and a stub
 // claude records its arguments. Nothing reads ~/.claude, ~/.risa or a real store.
 import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { BRANCH } from "./store/private-store-read.ts";
-import { storeFor } from "./store/private-store-write.ts";
-import { acceptingInbox, memoryOff, memoryOffSettings } from "./config/host.ts";
-import { sessionLines, sessionSettings } from "./sessions/session-settings.ts";
-import { writeRecord } from "./sessions/sessions.ts";
-import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
-import { standIn } from "./test-support/stand-in.ts";
-import { BASE, scaledWait } from "./test-support/test-limits.mjs";
-import { copyLoops } from "./test-support/test-loops-files.mjs";
-import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
+import { BRANCH } from "../store/private-store-read.ts";
+import { storeFor } from "../store/private-store-write.ts";
+import { adapterFor } from "../providers/door.ts";
+import { launchOf } from "./launch-facts.ts";
+import { writeRecord } from "./sessions.ts";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { standIn } from "../test-support/stand-in.ts";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
 /** MS as whole seconds, scaled for the load now: a child's limit or a script's wait knob. */
 const scaledSecs = (/** @type {number} */ ms) => Math.ceil(scaledWait(ms) / 1000);
 
-const START = new URL("./sessions/session-settings.ts", import.meta.url).pathname;
-const HEADLESS = new URL("./sessions/headless.ts", import.meta.url).pathname;
+const HEADLESS = new URL("./headless.ts", import.meta.url).pathname;
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",
   GIT_AUTHOR_EMAIL: "t@example.com",
   GIT_COMMITTER_NAME: "T",
   GIT_COMMITTER_EMAIL: "t@example.com",
 };
-const OFF = '"autoMemoryEnabled":false';
 const VAR = "CLAUDE_CODE_DISABLE_AUTO_MEMORY";
 const NAME = "prd-quay";
 const SESSION_ID = "cefb5bdd-937a-4c2e-9b1d-5f0a7e3c2d18";
@@ -70,7 +67,7 @@ if (a[0] === "--bg") {
 /** The memory reader's wait and a launch's for its row, scaled once a case: a launch's settings file holds both, and a case compares two. */
 let readerMs = 0;
 let rowSecs = 0;
-/** The env of a seam under test: the memory reader's wait follows the load (host.ts memoryOffMs). */
+/** The env of a seam under test: the memory reader's wait follows the load (claude/settings.ts memoryOffMs). */
 const seamEnv = () => ({ ...env, RISA_MEMORY_OFF_MS: String(readerMs) });
 const sh = (/** @type {string} */ cmd, /** @type {string[]} */ args, opts = {}) => {
   const r = runGroup(cmd, args, { encoding: "utf8", env, ...opts });
@@ -106,11 +103,24 @@ const undo = (/** @type {string} */ name = "acme") =>
     JSON.stringify({ undone: "2026-12-02T10:00:00.000Z", by: "harbor" }),
   );
 
-const linesOf = (/** @type {string} */ kind, /** @type {string} */ main = project) =>
-  sessionLines(kind, main, seamEnv(), null, null);
-/** session.sh's settings line (the second) for KIND in MAIN. */
-const settingsLine = (/** @type {string} */ kind, /** @type {string} */ main = project) =>
-  linesOf(kind, main).split("\n")[1] ?? "";
+/** A terminal session of KIND in MAIN, as its program is given it: its settings, and its environment. */
+const tab = (/** @type {string} */ kind, /** @type {string} */ main = project) => {
+  const { args, env: own } = adapterFor(null).terminal(
+    launchOf({
+      name: NAME,
+      kind,
+      background: false,
+      words: { others: [] },
+      display: "quay",
+      launchId: "",
+      sessions,
+      main,
+      cwd: main,
+      env: seamEnv(),
+    }),
+  );
+  return { settings: JSON.parse(args[args.indexOf("--settings") + 1] ?? ""), env: own };
+};
 const calls = () => {
   try {
     return readFileSync(join(state, "calls"), "utf8")
@@ -198,61 +208,24 @@ beforeEach(() => {
   storeWrite("acme/preferences.md", "# Preferences\n");
 });
 
-describe("the tab seam: session.sh's settings line", () => {
-  it("holds the key with a live marker fetched, and is byte for byte today's without one and once undone", () => {
-    const kinds = ["backlog", "plan", "prd", "side"];
+describe("the tab seam: a terminal session's settings", () => {
+  it("hold the key with a live marker fetched, and are as before without one and once undone", () => {
+    const kinds = ["backlog", "hotfix"];
     fetchHere();
-    const before = Object.fromEntries(kinds.map((k) => [k, linesOf(k)]));
-    for (const k of kinds) expect(before[k], k).not.toContain("autoMemoryEnabled");
-    expect(JSON.parse(settingsLine("hotfix"))).toEqual(acceptingInbox({}));
+    const before = Object.fromEntries(kinds.map((k) => [k, tab(k).settings]));
+    for (const k of kinds) expect(before[k], k).not.toHaveProperty("autoMemoryEnabled");
     retire();
     // Not fetched yet: the last fetched copy has no marker.
-    expect(linesOf("backlog")).toBe(before.backlog);
+    expect(tab("backlog").settings).toEqual(before.backlog);
     fetchHere();
     for (const k of kinds) {
-      const [set, settings, hooks] = linesOf(k).split("\n");
-      const [wasSet, was, wasHooks] = (before[k] ?? "").split("\n");
-      expect([set, hooks], k).toEqual([wasSet, wasHooks]);
-      expect(settings, k).toContain(OFF);
-      expect(JSON.parse(settings ?? ""), k).toEqual({ ...JSON.parse(was ?? ""), autoMemoryEnabled: false });
-      expect(linesOf(k), k).not.toContain(VAR);
-    }
-    // No settings file and no drops: the key beside the inbox keys alone.
-    expect(JSON.parse(settingsLine("hotfix"))).toEqual(acceptingInbox({ autoMemoryEnabled: false }));
-    undo();
-    fetchHere();
-    for (const k of kinds) expect(linesOf(k), k).toBe(before[k]);
-    expect(JSON.parse(settingsLine("hotfix"))).toEqual(acceptingInbox({}));
-  });
-
-  it("the CLI prints the key from the main checkout and from a worktree's folder; without a marker, the line it printed before", () => {
-    fetchHere();
-    const cli = (/** @type {string} */ cwd) =>
-      sh(process.execPath, [START, "backlog", project, "backlog", cwd], {
-        cwd,
-        env: seamEnv(),
-      });
-    const before = cli(project);
-    expect(cli(worktree)).toBe(before);
-    retire();
-    fetchHere();
-    for (const cwd of [project, worktree]) {
-      const out = cli(cwd);
-      expect(out.split("\n")[1], cwd).toContain(OFF);
-      expect(out, cwd).not.toContain(VAR);
+      const got = tab(k);
+      expect(got.settings, k).toEqual({ ...before[k], autoMemoryEnabled: false });
+      expect(got.env, k).not.toHaveProperty(VAR);
     }
     undo();
     fetchHere();
-    expect(cli(worktree)).toBe(before);
-  });
-
-  it("pure: the key only when off, merged over the settings", () => {
-    expect(memoryOffSettings(true)).toEqual({ autoMemoryEnabled: false });
-    expect(memoryOffSettings(false)).toBeNull();
-    expect(JSON.parse(sessionSettings("hotfix", env, { memoryOff: true }))).toEqual(
-      acceptingInbox({ autoMemoryEnabled: false }),
-    );
-    expect(JSON.parse(sessionSettings("hotfix", env))).toEqual(acceptingInbox({}));
+    for (const k of kinds) expect(tab(k).settings, k).toEqual(before[k]);
   });
 });
 
@@ -317,86 +290,31 @@ describe("either config form, and the reader's failures", () => {
   it("a retired project in the .risa/config.json form: both seams hold the key", () => {
     retire("bravo");
     fetchHere();
-    expect(settingsLine("backlog", folderForm)).toContain(OFF);
+    expect(tab("backlog", folderForm).settings.autoMemoryEnabled).toBe(false);
     expect(launch(folderForm).autoMemoryEnabled).toBe(false);
     // Its own marker, not another project's.
-    expect(settingsLine("backlog", project)).not.toContain("autoMemoryEnabled");
+    expect(tab("backlog", project).settings).not.toHaveProperty("autoMemoryEnabled");
   });
 
   it("no store, and a store with no clone here: every seam as today", () => {
     retire();
-    expect(settingsLine("backlog", plain)).not.toContain("autoMemoryEnabled");
+    expect(tab("backlog", plain).settings).not.toHaveProperty("autoMemoryEnabled");
     // The marker is in the store, but this machine never fetched it.
-    expect(settingsLine("backlog")).not.toContain("autoMemoryEnabled");
+    expect(tab("backlog").settings).not.toHaveProperty("autoMemoryEnabled");
     expect(launch(project).autoMemoryEnabled).toBeUndefined();
     expect(launch(plain).autoMemoryEnabled).toBeUndefined();
   });
 
-  it("an unreadable store folder, a missing reader, a hanging or failing one: memory on, the launch goes on", () => {
+  it("an unreadable store folder: memory on, the launch goes on", () => {
     retire();
     fetchHere();
-    // The reader's own wait, longer under load, as the seams' launches get theirs from RISA_MEMORY_OFF_MS (seamEnv).
-    const timeoutMs = scaledWait(30_000);
-    expect(memoryOff(project, env, { timeoutMs })).toBe(true);
+    expect(tab("backlog").settings.autoMemoryEnabled).toBe(false);
     chmodSync(clones, 0o000);
     try {
-      expect(settingsLine("backlog")).not.toContain("autoMemoryEnabled");
+      expect(tab("backlog").settings).not.toHaveProperty("autoMemoryEnabled");
       expect(launch(project).autoMemoryEnabled).toBeUndefined();
     } finally {
       chmodSync(clones, 0o755);
     }
-    const stubs = join(root, "readers");
-    mkdirSync(stubs, { recursive: true });
-    const reader = (/** @type {string} */ name, /** @type {string} */ body) => {
-      writeFileSync(join(stubs, name), body);
-      return join(stubs, name);
-    };
-    const said = vi.spyOn(console, "error").mockImplementation(() => {});
-    const yes = reader("yes.mjs", "process.exit(0);\n");
-    expect(memoryOff(project, env, { script: yes, timeoutMs })).toBe(true);
-    expect(memoryOff(project, env, { script: reader("no.mjs", "process.exit(2);\n"), timeoutMs })).toBe(
-      false,
-    );
-    expect(memoryOff(project, env, { script: join(stubs, "gone.mjs"), timeoutMs })).toBe(false);
-    // Not retired, missing (a host layer without the reader) or answered: silent.
-    expect(said).not.toHaveBeenCalled();
-    expect(
-      memoryOff(project, env, { script: reader("boom.mjs", "throw new Error('x');\n"), timeoutMs }),
-    ).toBe(false);
-    expect(
-      memoryOff(project, env, {
-        script: reader("kill.mjs", "process.kill(process.pid, 'SIGKILL');\n"),
-        timeoutMs,
-      }),
-    ).toBe(false);
-    const hang = reader("hang.mjs", "process.exitCode = 0; setTimeout(() => {}, 60_000);\n");
-    expect(memoryOff(project, env, { script: hang, timeoutMs: 300 })).toBe(false);
-    expect(memoryOff(null, env, { script: yes, timeoutMs })).toBe(false);
-    // A crash, a kill and a hang each leave one line naming the reader.
-    const lines = said.mock.calls.map((c) => String(c[0]));
-    expect(lines.map((l) => ["boom.mjs", "kill.mjs", "hang.mjs"].find((n) => l.includes(n)))).toEqual([
-      "boom.mjs",
-      "kill.mjs",
-      "hang.mjs",
-    ]);
-    expect(lines[1]).toContain("SIGKILL");
-    said.mockRestore();
-  });
-
-  it("a host layer without the reader: the tab seam as today", () => {
-    retire();
-    fetchHere();
-    const tool = join(root, "tool");
-    copyLoops(tool, {
-      roots: ["loops/sessions/session-settings.ts", "loops/config/config.ts", "loops/config/machine.ts"],
-      extra: ["context-settings.json", "inbox-settings.json"],
-    });
-    rmSync(join(tool, "loops/providers/memory-retired.ts"), { force: true });
-    const out = sh(process.execPath, [join(tool, "loops/sessions/session-settings.ts"), "backlog", project], {
-      cwd: project,
-      env: seamEnv(),
-    });
-    expect(out.split("\n")[1]).not.toContain("autoMemoryEnabled");
-    expect(out.split("\n")[1]).toContain("disableClaudeAiConnectors");
   });
 });

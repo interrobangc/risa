@@ -5,7 +5,6 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { acceptingInbox, settingsFile } from "../config/host.ts";
 import { readUsage, runStatusLine } from "../cost/usage.ts";
 import { recordedAccount } from "../sessions/sessions.ts";
 import { clearLaneAccounts } from "../scheduling/account-choice.ts";
@@ -35,8 +34,6 @@ import {
   trustFolder,
 } from "./claude/home.ts";
 import { refusalOf } from "./login-refusals.ts";
-
-const START = new URL("../sessions/session-settings.ts", import.meta.url).pathname;
 
 const ACCOUNTS = [
   { name: "main", dir: "~/.claude" },
@@ -197,27 +194,10 @@ describe("claudeChoiceFor with a session's account", () => {
     expect(at("free", "prd-gone")).toEqual(current);
     expect(at("free", undefined)).toEqual(current);
   });
-
-  it("gives session.sh the record's account through the CLI's third argument", () => {
-    const r = runGroup(process.execPath, [START, "prd", join(root, "free"), "prd-dawn"], {
-      encoding: "utf8",
-      env,
-    });
-    expect([r.stderr, r.stdout.split("\n")[0]]).toEqual(["", "CLAUDE_CONFIG_DIR=/acct/lantern"]);
-    const bare = runGroup(process.execPath, [START, "prd", join(root, "free")], {
-      encoding: "utf8",
-      env,
-    });
-    expect(bare.stdout.split("\n")[0]).toBe("CLAUDE_CONFIG_DIR=/acct/harbor");
-  });
 });
 
 describe("Claude Code's files", () => {
   const env = { ...process.env, PATH: "/usr/bin:/bin" };
-  const START_CLI = (
-    /** @type {string[]} */ args,
-    /** @type {Record<string, string | undefined>} */ extra = {},
-  ) => runGroup(process.execPath, [START, ...args], { encoding: "utf8", env: { ...env, ...extra } });
   /** @type {string} */
   let root;
   /** @type {string} */
@@ -316,9 +296,6 @@ describe("Claude Code's files", () => {
     expect(at("one")?.dir).toBe("/acct/one");
     expect(at("one", { [CONFIG_DIR_VAR]: "/v" })?.dir).toBe("/v");
     expect(at("per-role", { [CONFIG_DIR_VAR]: "/v" })?.dir).toBe("/v");
-    // session.sh's lines too.
-    const lines = START_CLI(["prd", join(root, "per-role")], e);
-    expect([lines.stderr, lines.stdout.split("\n")[0]]).toEqual(["", "CLAUDE_CONFIG_DIR=/acct/work2"]);
     // The main account, at Claude Code's default folder: the variable unset.
     writeFileSync(state, JSON.stringify({ account: "main" }));
     const main = at("per-role");
@@ -363,7 +340,12 @@ describe("Claude Code's files", () => {
     };
     for (const k of ["CLAUDE_CONFIG_DIR", CONFIG_DIR_VAR]) delete e[k];
     const launch = (/** @type {string} */ name) =>
-      START_CLI(["slice", join(root, "per-role"), name], e).stdout.split("\n")[0];
+      claudeChoiceFor({
+        main: join(root, "per-role"),
+        role: "slice",
+        account: recordedAccount(join(root, "per-role"), name, e),
+        env: e,
+      })?.dir;
     const record = (/** @type {string} */ name) => join(sessions, `${name}.json`);
     // The orchestrator runs on personal: its slice's record and launch carry that folder.
     const orchestrator = { ...e, CLAUDE_CONFIG_DIR: personal };
@@ -372,17 +354,17 @@ describe("Claude Code's files", () => {
       made: true,
     });
     expect(JSON.parse(readFileSync(record("slice-t-1"), "utf8")).account).toBe("personal");
-    expect(launch("slice-t-1")).toBe(`CLAUDE_CONFIG_DIR=${personal}`);
+    expect(launch("slice-t-1")).toBe(personal);
     // A --continue from a caller naming none keeps it.
     expect(stampAccount(sessions, "t", 1, { continuing: true, env: e }).dir).toBeUndefined();
-    expect(launch("slice-t-1")).toBe(`CLAUDE_CONFIG_DIR=${personal}`);
+    expect(launch("slice-t-1")).toBe(personal);
     // No account on the caller: today's default, the current account (work, the variable unset).
     expect(stampAccount(sessions, "t", 2, { continuing: false, env: e })).toEqual({
       dir: undefined,
       made: false,
     });
     expect(existsSync(record("slice-t-2"))).toBe(false);
-    expect(launch("slice-t-2")).toBe("CLAUDE_CONFIG_DIR");
+    expect(launch("slice-t-2")).toBeNull();
   });
 
   it("takes a repo pin of Claude Code's default folder as the default: the variable unset", () => {
@@ -409,9 +391,6 @@ describe("Claude Code's files", () => {
     }
     expect(at("other")?.dir).toBe(join(home, ".claude-pin"));
     expect(claudeEnv({}, at("other"))).toEqual({ CLAUDE_CONFIG_DIR: join(home, ".claude-pin") });
-    // session.sh's lines: the variable unset, not exported.
-    const lines = START_CLI(["prd", join(root, "one")], e);
-    expect([lines.stderr, lines.stdout.split("\n")[0]]).toEqual(["", "CLAUDE_CONFIG_DIR"]);
   });
 
   it("sets CLAUDE_CONFIG_DIR, unsets it for the default, and leaves it alone with nothing set", () => {
@@ -422,28 +401,6 @@ describe("Claude Code's files", () => {
     expect(claudeEnvPrefix({ dir: "/my acct", from: "" })).toBe("CLAUDE_CONFIG_DIR='/my acct' ");
     expect(claudeEnvPrefix({ dir: null, from: "" })).toBe("env -u CLAUDE_CONFIG_DIR ");
     expect(claudeEnvPrefix(null)).toBe("");
-  });
-
-  it("gives a session the folder in session.sh's lines", () => {
-    const lines = (/** @type {string} */ kind, extra = {}) =>
-      START_CLI([kind, join(root, "per-role")], { RISA_MACHINE_CONFIG: machine, ...extra });
-    const prd = lines("prd").stdout.split("\n");
-    expect([prd[0], prd[2], prd[3]]).toEqual(["CLAUDE_CONFIG_DIR=/acct/work", "hooks", ""]);
-    expect(JSON.parse(prd[1] ?? "").hooks).toEqual(
-      JSON.parse(readFileSync(settingsFile("context"), "utf8")).hooks,
-    );
-    // No settings file: the inbox keys alone (offload-last-hop-4), and no hooks line.
-    const hotfix = lines("hotfix").stdout.split("\n");
-    expect([hotfix[0], hotfix[2], hotfix[3]]).toEqual(["CLAUDE_CONFIG_DIR", "", ""]);
-    expect(JSON.parse(hotfix[1] ?? "")).toEqual(acceptingInbox({}));
-    const inbox = lines("inbox", {
-      RISA_MACHINE_CONFIG: "",
-      CLAUDE_CONFIG_DIR: join(root, "one"),
-    }).stdout.split("\n");
-    expect([inbox[0], inbox[2]]).toEqual(["", "hooks"]);
-    expect(JSON.parse(inbox[1] ?? "").effortLevel).toBe("low");
-    const bad = lines("prd", { [CONFIG_DIR_VAR]: "rel" });
-    expect([bad.status, bad.stderr]).toEqual([2, expect.stringMatching(/absolute/)]);
   });
 
   it("says why it couldn't record a folder trusted when the project's config is at fault (RISA-2675)", () => {
@@ -609,6 +566,8 @@ describe("command.ts answers", () => {
     const said = run({ [CONFIG_DIR_VAR]: "/acct/lantern" });
     expect([said.status, said.stdout]).toEqual([0, "-p ok on /acct/lantern\n"]);
     expect(run({ FAIL: "4" }).status).toBe(4);
+    // Its own 2 is no "account can't be told".
+    expect(run({ FAIL: "2" }).status).toBe(1);
     expect(run({ RISA_CLAUDE_BIN: join(root, "none") }).status).toBe(127);
     expect(run({ [CONFIG_DIR_VAR]: "relative" }).status).toBe(2);
     rmSync(root, { recursive: true, force: true });
