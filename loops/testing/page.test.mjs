@@ -48,9 +48,12 @@ const LIST_READERS = [
   "loops/test-support/test-quarantine.mjs",
 ];
 /** The door's side of ci/. */
-const DOOR_SIDE = ["ci-client.ts", "ci-evidence.ts", "ci-filing.ts", "door.ts"].map(
-  (f) => `loops/testing/${f}`,
-);
+const DOOR_SIDE = [
+  "loops/testing/ci-client.ts",
+  "loops/testing/ci-evidence.ts",
+  "loops/testing/ci-filing.ts",
+  seal.door,
+];
 
 /** The checkout's code modules in FOLDERS, no test among them. @param {string[]} folders */
 const codeIn = (...folders) =>
@@ -103,7 +106,13 @@ describe("testing's page", () => {
   });
 
   it("lists the modules that run as processes or are loaded by path, each named by a file outside", () => {
-    const run = modules.filter((f) => /\bisMain\(/.test(textOf(f))).map((f) => `loops/testing/${f}`);
+    const ours = [
+      ...modules.map((f) => `loops/testing/${f}`),
+      ...Object.values(seal.layers).flat(),
+      ...seal.beside,
+    ];
+    const run = ours.filter((f) => /\bisMain\(|process\.argv\[1\]/.test(textIn(f)));
+    expect(run).toEqual(expect.arrayContaining(["ci/outstanding.mjs", "ci/wait-check.ts"]));
     expect(seal.entries).toEqual(expect.arrayContaining(run));
     // Each is started or loaded by its path: a file that isn't its own test, nor imports it, names it.
     const tracked = runGroup(

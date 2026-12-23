@@ -2,9 +2,11 @@
   "door": "loops/testing/door.ts",
   "entries": [
     "ci/ci-lists.mjs",
+    "ci/outstanding.mjs",
     "ci/prior-verdict.mjs",
     "ci/test-shards.mjs",
     "ci/test-times.mjs",
+    "ci/wait-check.ts",
     "ci/write-verdict.mjs",
     "loops/testing/check-gate.ts",
     "loops/testing/check-times.ts",
