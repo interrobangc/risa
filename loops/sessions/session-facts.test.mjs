@@ -110,6 +110,9 @@ describe("a session's state", () => {
     expect(f.stateOf("plan-none")).toBe("gone");
     expect(facts().stateOf("prd-oven")).toBe("live");
     expect(facts().stateOf("prd-flour")).toBe("rotating");
+    // Between its two processes: the old one has ended, the new one isn't up.
+    record("prd-flour", { pid: 999, rotating: true, rotatingAt: new Date(NOW - 1000).toISOString() });
+    expect(facts().stateOf("prd-flour")).toBe("rotating");
   });
 });
 
@@ -126,6 +129,9 @@ describe("who takes what before the user", () => {
     record("coordinator", { kind: "coordinator", pid: process.pid, started });
     expect(coordinatorLiveIn(dir)).toBe(true);
     expect(tenderLiveIn(dir)).toBe(false);
+    const file = join(dir, "a-file");
+    writeFileSync(file, "");
+    expect([coordinatorLiveIn(file), tenderLiveIn(file)]).toEqual([false, false]);
   });
 });
 

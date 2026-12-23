@@ -7,7 +7,7 @@
 //       gone or naming another pid doesn't end the session (START_SLACK_MS). RISA_SESSIONS_DIR, RISA_USAGE_DIR and
 //       CODEX_HOME (the driver's env) place what it reads and writes.
 //
-// What it is told and keeps: the session's size (context.ts writeCodexSize, in the context folder beside
+// What it is told and keeps: the session's size (context-size.ts writeCodexSize, in the context folder beside
 // RISA_SESSIONS_DIR; with none, the log says so once), which the context hook reads; its limits (usage's
 // writeReading, under `codex:<home>`); a draft written wakes the state tender (fleet's wakeTender); the sandbox's
 // first denial is filed with `risa report` as a fault (RISA-4381). A reading that fails to write is logged.
@@ -48,7 +48,7 @@ import { wakeTender } from "../fleet/door.ts";
 import { adapterFor, adapters } from "../providers/door.ts";
 import type { CompanionSay, DriverTell, HandedText } from "../providers/door.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { writeCodexSize } from "./context.ts";
+import { writeCodexSize } from "./context-size.ts";
 import { inboxText } from "./inbox-post.ts";
 import { START_SLACK_MS } from "./liveness.ts";
 import { readRecordStrict } from "./record.ts";

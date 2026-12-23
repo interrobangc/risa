@@ -7,7 +7,7 @@ import { adapterFor } from "../providers/door.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
-import { inboxEvent } from "./context.ts";
+import { inboxEvent } from "./inbox-socket.ts";
 import { launchOf } from "./launch-facts.ts";
 
 /** @type {string} */ let root;

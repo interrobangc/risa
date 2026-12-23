@@ -63,17 +63,16 @@ export {
   LOOP_HARD,
   LOOP_SOFT,
   contextDirOf,
-  hookDecision,
-  inboxEvent,
   kilo,
   limitsFor,
   liveSizes,
-  recordInbox,
   recordLimits,
   sessionSize,
   sizeNote,
   sizeRecord,
-} from "./context.ts";
+} from "./context-size.ts";
+export { hookDecision } from "./context-reminder.ts";
+export { inboxEvent, recordInbox } from "./inbox-socket.ts";
 export { reportGoneCompanion } from "./companion-gone.ts";
 export type { Daemon, Post } from "./inbox-targets.ts";
 export type { LaunchFound } from "./launch-find.ts";

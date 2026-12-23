@@ -53,7 +53,7 @@
 import { spawnSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 import { isMain } from "../shared/is-main.mjs";
-import { contextDirOf, limitsFor, sizeRecord } from "./context.ts";
+import { contextDirOf, limitsFor, sizeRecord } from "./context-size.ts";
 import { briefProblem } from "./rotate-facts.ts";
 import { claimedItems, handOverGo, replanClose, standingClose } from "./close-choice.ts";
 import { defaultDir } from "./record.ts";
@@ -68,7 +68,7 @@ const DONE_WITH = /^(handed off|held|merged|landed|done|dropped|moved|split out|
  * The slices a mid-wave rotation for context would cut off at work, or [] past the hard limit.
  * @param input
  *   `slices`: the topic's slice worktrees' numbers, or `{ slice, headless }` (a headless one is never held);
- *   `record`: the session's size record (context.ts), when live
+ *   `record`: the session's size record (context-size.ts), when live
  */
 export function contextHold({
   planText,

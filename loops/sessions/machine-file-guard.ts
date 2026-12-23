@@ -9,7 +9,7 @@
 // A command that only passes the path along (`risa … --machine <file>`, `node … <file>`
 // reading one key, `jq .lanes <file>`) passes. The refusal names `risa machine show`, the
 // settings with every URL's password masked (fleet/machine-show.ts). The context hook
-// (context.ts runHook) runs it as its own process on each PreToolUse Read call (`read`:
+// (context-hook.ts) runs it as its own process on each PreToolUse Read call (`read`:
 // stdin is the file path) and Bash call (`bash`: stdin is the command) and denies what it
 // refuses: no module a project runs from node_modules may reach a .ts file.
 //

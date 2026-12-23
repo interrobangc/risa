@@ -4,7 +4,7 @@
 // `killall` as a command word, and `kill` fed by `pgrep`, `pidof` or `ps` (through `$(…)`,
 // backticks or `| xargs kill`), or by a variable or loop one of them fills in the same
 // command line (`pids=$(pgrep x); kill $pids`, `for`/`while read` loops; RISA-2927). A heredoc body is data and is skipped. Plain `pgrep` and `kill <pid>` pass. The context hook
-// (context.ts runHook) runs it as its own process on each PreToolUse Bash call and denies
+// (context-hook.ts) runs it as its own process on each PreToolUse Bash call and denies
 // what it refuses: no module a project runs from node_modules may reach a .ts file.
 //
 //   node kill-guard.ts        the refusal for the command on stdin, or nothing

@@ -13,7 +13,7 @@ The only thing other code may use. The code moves in by parts (RISA-5020); `seal
 - **Session facts** (`sessionFacts`, one value over the records, all or some named): each session's name, kind, topic, and whether it is live and headless; asked by name, its state, when the user last typed, what it keeps in the background, and whether an ask waits under it. What reads the process table or a heartbeat runs when first asked for, once. Where to post, and the scans of a machine's sessions (`scanSessions`, `presenceFacts`, `processCwds`), load on a call.
 - **Start and reopen**, headless or hosted, and **requests** for a session.
 - **End and rotate.**
-- **The context watch:** a session's size and limits, the reminder, the heartbeat of what each agent does.
+- **The context watch:** a session's size and limits, the reminder, the heartbeat of what each agent does. The hook (`context.ts`) hands the watch what it needs of other areas as functions (`HookFacts`): the watcher's start, the tender's wake, a slice's hand-off, where a plan is kept.
 - **Names:** a session's name from its kind and topic, and back.
 - **Agent jobs, the Codex companion, the prompt facts:** the _Receiving from_ sections below.
 

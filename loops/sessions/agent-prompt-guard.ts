@@ -7,7 +7,7 @@
 // `` `cat ``). Markdown that only quotes a command passes (RISA-3680): fenced code blocks
 // and code spans sharing their line with other text are skipped; a line that is only a span
 // still counts, as the prompt's whole line. A `$(git diff …)` inside a long prompt (a format line) passes. The context
-// hook (context.ts runHook) runs it as its own process on each PreToolUse Agent or Task
+// hook (context-hook.ts) runs it as its own process on each PreToolUse Agent or Task
 // call and denies what it refuses: no module a project runs from node_modules may reach a .ts file.
 //
 //   node agent-prompt-guard.ts        the refusal for the prompt on stdin, or nothing
