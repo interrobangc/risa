@@ -48,7 +48,7 @@ What is stored never changes with the code: claims and budgets are read by every
 
 Each stays where it is and waits:
 
-- The pick (`dispatch-pick.ts`), lane placement (`lanes.ts`), the swap's reopen (`swap-reopen.ts` and `drain.ts`'s steps), the pause, and the reading of a dispatcher's own state (`dispatcher-here.ts`), which the offers are handed: dispatch's round.
+- The pick (`dispatch-pick.ts`), lane placement (`lanes.ts`), the swap's reopen (`swap-reopen.ts` and `drain.ts`'s steps), and the pause: dispatch's round.
 - `drain-core.ts`, `queue.ts`, `dead-lane.ts` and `loops/fleet/ready.ts`: whose they are is dispatch's page to say.
 
 ## Imports

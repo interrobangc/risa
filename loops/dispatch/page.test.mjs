@@ -26,7 +26,7 @@ const NEVER = ["tick.ts", "steps.ts", "main.ts", "../store/hub-ops.ts"].map((f) 
 
 /** The door's own light modules: what a taker of the door pays for it. One more is said with every taker's new load. */
 const LIGHT = [
-  ...["code-stamp", "dispatch-tick", "door", "lock", "lock-holder", "names", "resume-line"],
+  ...["code-stamp", "dispatch-tick", "door", "lock", "lock-holder", "names"],
   ...["state-words", "worktrees", "../shared/dispatch-names"],
 ].map((f) => resolve(HERE, `${f}.ts`));
 
@@ -76,8 +76,10 @@ describe("dispatch's page", () => {
     const all = loadedModules(DOOR, HERE);
     for (const f of [
       "dispatch-stuck.ts",
+      "dispatcher-here.ts",
       "dispatcher-service.ts",
       "marks.ts",
+      "resume-line.ts",
       "tick-jobs.ts",
       "unblock-states.ts",
     ]) {
@@ -101,9 +103,18 @@ describe("dispatch's page", () => {
         contextOf(map, `${FOLDER}${f}`) === "dispatch" &&
         /\bisMain\(/.test(read(`${FOLDER}${f}`)),
     );
-    expect(["loops/dispatch.mjs", ...run.map((f) => `${FOLDER}${f}`)].sort()).toEqual(
+    // The tender and the coordinator's program stay in sessions' folder (PAGE.md says why).
+    const there = ["loops/sessions/coordinator.ts", "loops/sessions/tend.ts"];
+    expect(["loops/dispatch.mjs", ...run.map((f) => `${FOLDER}${f}`), ...there].sort()).toEqual(
       [...seal.entries].sort(),
     );
+  });
+
+  it("has a tender and a coordinator's program that name no file of the dispatcher's", () => {
+    const sessions = readdirSync(join(ROOT, "loops/sessions"));
+    const programs = sessions.filter((f) => /^(tend(-.*)?|coordinator)\.ts$/.test(f));
+    expect(programs).toContain("tend-facts.ts");
+    expect(programs.filter((f) => read(`loops/sessions/${f}`).includes(".dispatch."))).toEqual([]);
   });
 
   it("refuses an import past another area's door, and one past this", () => {

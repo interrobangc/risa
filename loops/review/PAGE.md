@@ -57,7 +57,7 @@ Each stays where it is, takes only the door, and waits:
 - The `--redo` line a blockers record prints for a slice (`findings.ts`): build's round.
 - Two git helpers the command takes here (`gitOut`, `trunkRef`): landing's round.
 - Landing's gates (`land-skeptic.ts`, `check-and-land.ts`, `plan-finish.ts`, `file-findings.ts`), Codex and CodeRabbit: landing's round.
-- `loops/dispatch/lander-review.ts`: dispatch's round. `loops/cost/skeptic-rates.ts`: cost's.
+- `loops/dispatch/lander-review.ts`: the lander's topic. `loops/cost/skeptic-rates.ts`: cost's.
 - The plan-start stamps and the landed marks, kept in review's store.
 
 ## Imports

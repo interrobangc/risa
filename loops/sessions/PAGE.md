@@ -72,7 +72,6 @@ Not here yet:
 Each stays in this folder, belongs to another area by `docs/context-map.json`, takes the door, and waits:
 
 - `slice-*.ts` but `slice-idle.ts`: build's round; `watch.ts`, the front of build's watch, goes with it.
-- `tend*.ts` and `coordinator.ts`: dispatch's round.
 
 Ours, but not judged here: `research.ts`, which has no home named; the dispatcher's own fields in the record (`lander`, `landerBack`, `account`, `accountAt`), set through the door by name.
 

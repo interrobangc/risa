@@ -1,12 +1,15 @@
 // What a dispatcher here says of itself (dispatcher-here.ts, RISA-5063), read from a temp checkout's lock and
-// state file, the process stood in for; how a pid's life is told is sessions/tend-pid.test.mjs's.
+// state file, the process stood in for; how a pid's life is told is dispatcher-pid.test.mjs's.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { dispatcherHere } from "./dispatcher-here.ts";
 
-const none = { pid: null, alive: false, paused: false, drain: null };
+const none = {
+  ...{ pid: null, alive: false, paused: false, drain: null },
+  ...{ tickAge: null, stale: false, cap: null, stopped: null, stuck: {} },
+};
 const alive = (/** @type {number} */ pid) => pid === 4242;
 
 /** A checkout with LOCK and STATE as those files' text; null: not there. @param {string | null} lock @param {string | null} [state] */
@@ -24,7 +27,7 @@ describe("dispatcherHere", () => {
       expect(dispatcherHere(checkout(lock), { alive }), String(lock)).toEqual(none);
   });
 
-  it("gives a gone one's pid, its state left unread", () => {
+  it("gives a gone one's pid, never paused", () => {
     const main = checkout("999\n", JSON.stringify({ paused: true }));
     expect(dispatcherHere(main, { alive })).toEqual({ ...none, pid: 999 });
   });
@@ -36,5 +39,55 @@ describe("dispatcherHere", () => {
     expect(said(JSON.stringify({ paused: true }))).toEqual({ ...live, paused: true });
     for (const drain of ["normal", "draining", "limited"])
       expect(said(JSON.stringify({ drain: { state: drain } }))).toEqual({ ...live, drain });
+  });
+
+  it("gives its last tick's age, stale past the limit but not inside a busy command's", () => {
+    const now = 100 * 60_000;
+    const said = (/** @type {number} */ pid, /** @type {any} */ state, env = {}) => {
+      const { tickAge, stale } = dispatcherHere(checkout(`${pid}\n`, JSON.stringify(state)), {
+        alive,
+        now,
+        env,
+      });
+      return { tickAge, stale };
+    };
+    const lastTickAt = now - 20 * 60_000;
+    expect(said(4242, { lastTickAt })).toEqual({ tickAge: 1200, stale: true });
+    expect(said(999, { lastTickAt })).toEqual({ tickAge: 1200, stale: false }); // gone, not stuck
+    expect(said(4242, { stuck: { lastTickAt } })).toEqual({ tickAge: 1200, stale: true }); // an older release's
+    expect(said(4242, { lastTickAt }, { RISA_DISPATCH_STALE: "1800" }).stale).toBe(false);
+    const busy = { what: "x", at: lastTickAt, until: now + 1000 };
+    expect(said(4242, { lastTickAt, busy })).toEqual({ tickAge: 0, stale: false });
+  });
+
+  it("gives the stop mark and the stuck sessions, with no lock too, and the stored cap", () => {
+    const stopped = { pid: 7, stoppedAt: "2026-01-01T00:00:00.000Z", why: "SIGTERM" };
+    const sessions = { "prd-notes": { pid: 8, since: 1 } };
+    const main = checkout(null, JSON.stringify({ stopped, stuck: { sessions } }));
+    writeFileSync(join(main, ".loops", ".prd-cap"), "3\n");
+    expect(dispatcherHere(main, { alive })).toEqual({ ...none, stopped, stuck: sessions, cap: 3 });
+  });
+
+  it("tells who asks of a state file it can't read, not of a missing one", () => {
+    /** @type {string[]} */
+    const told = [];
+    const unread = (/** @type {string} */ file) => void told.push(file);
+    dispatcherHere(checkout("4242\n"), { alive, unread });
+    expect(told).toEqual([]);
+    const main = checkout("4242\n", "{");
+    dispatcherHere(main, { alive, unread });
+    expect(told).toEqual([join(main, ".loops", ".dispatch.json")]);
+  });
+
+  it("tells of a cap file it can't read once the cap is asked for, and not before", () => {
+    const main = checkout("4242\n");
+    const cap = join(main, ".loops", ".prd-cap");
+    mkdirSync(cap); // there, and no file to read
+    /** @type {string[]} */
+    const told = [];
+    const here = dispatcherHere(main, { alive, unread: (file) => void told.push(file) });
+    expect(told).toEqual([]);
+    expect(here.cap).toBeNull();
+    expect(told).toEqual([cap]);
   });
 });

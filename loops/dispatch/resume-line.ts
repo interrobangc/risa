@@ -1,6 +1,7 @@
 // The dispatcher's log line for a resume, and when the last one was (cut from sessions/coordinator.ts).
-// Node built-ins only.
+// Light: lock-holder.ts for the log's place, and Node built-ins.
 import { readFileSync } from "node:fs";
+import { pathsOf } from "./lock-holder.ts";
 
 /**
  * The dispatcher's log line for a pause the hub no longer holds (dispatch/dispatch-pause.ts writes
@@ -33,3 +34,6 @@ export function lastResume(log: string): number | null {
   }
   return at;
 }
+
+/** `lastResume` of the dispatcher whose main checkout is MAIN. */
+export const lastResumeHere = (main: string): number | null => lastResume(pathsOf(main).log);

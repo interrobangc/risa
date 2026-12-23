@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { storeFor } from "../store/private-store-write.ts";
 import { createMessage, markDone, sessionMailbox } from "../messaging/messages.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { gather, tendPaths } from "./tend.ts";
+import { gather, tendPaths } from "./tend-facts.ts";
 import { inboxPending } from "./tend-inbox.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
