@@ -41,7 +41,7 @@ const setup = () => {
 // outside a test (RISA-3987).
 afterEach(() => expect(strayStores()).toEqual([]));
 
-const CLI = fileURLToPath(new URL("./message.ts", import.meta.url));
+const CLI = fileURLToPath(new URL("./message-front.ts", import.meta.url));
 const HUB_MAILBOX = new URL("../test-support/hub-mailbox-fixture.ts", import.meta.url).href;
 const STORE = new URL("../store/private-store-write.ts", import.meta.url).href;
 

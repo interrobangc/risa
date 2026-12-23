@@ -418,7 +418,7 @@ describe("bin/risa's start (RISA-2585)", () => {
         join(repo, rel),
         `process.stdout.write(JSON.stringify([${JSON.stringify(rel)}, ...process.argv.slice(2)]) + "\\n");\n`,
       );
-    stub("loops/asks/message.ts");
+    stub("loops/commands/message-front.ts");
     stub("loops/asks/report.ts");
     const bin = join(root, "stubs");
     mkdirSync(bin);
@@ -465,7 +465,7 @@ describe("bin/risa's start (RISA-2585)", () => {
     const pass = f.risa("message", "--sent", "x");
     expect(pass.stderr).toBe("");
     expect(JSON.parse(pass.stdout)).toEqual([
-      "loops/asks/message.ts",
+      "loops/commands/message-front.ts",
       "message",
       "--sent",
       "x",
@@ -476,7 +476,7 @@ describe("bin/risa's start (RISA-2585)", () => {
     // itself, so the front door asks it its version once (commands/here.ts nodeDir); a real node
     // on PATH is known without. Before: the pin, the lookup and the front door's
     // `node -v` too.
-    expect(pass.starts).toEqual(["launch.ts", "cli.ts", "-v", "message.ts"]);
+    expect(pass.starts).toEqual(["launch.ts", "cli.ts", "-v", "message-front.ts"]);
   });
 
   it("routes a front command, and --help, in no more node starts than the change allows", () => {

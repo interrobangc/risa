@@ -4,22 +4,17 @@
 import { mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { nameOf } from "../roles/door.ts";
 import { jobWatch } from "../commands/job-watch.ts";
 import { readRecord, readRecords, waitJob } from "../jobs/door.ts";
-import {
-  ON_HUB,
-  backlogMailbox,
-  listMessages,
-  mailboxDir,
-  markDone,
-  sessionMailbox,
-} from "../messaging/messages.ts";
+import { ON_HUB, backlogMailbox, listMessages, mailboxDir, markDone, sessionMailbox } from "./messages.ts";
 import { connect } from "../store/hub-db.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { jobsIn, tickNow as tickIn, writeRecord } from "../test-support/job-record.ts";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { waitRecord } from "../test-support/wait-record.ts";
-import { sessionOf, told, waitMessage } from "./wait-rules.ts";
+import { waitMessage } from "./wait-message.ts";
+import { sessionOf, told } from "./wait-rules.ts";
 import { tell } from "./wait-tell.ts";
 
 afterEach(() => vi.unstubAllEnvs());
@@ -30,12 +25,18 @@ const CMD = [
 ];
 const TIME = ["--for", "time:+5m", "--tell", "backlog", "--note", "go on"];
 
+/** The mains whose backlog session is live. */
+const live = new Set();
+const facts = { nameOf, backlogLive: (/** @type {string} */ main) => live.has(main) };
+
 describe("sessionOf", () => {
   it("maps the three roles and refuses a fourth", () => {
-    expect(sessionOf("backlog")).toBe("backlog");
-    expect(sessionOf("orchestrator:sample")).toBe("prd-sample");
-    expect(sessionOf("planner:sample")).toBe("plan-sample");
-    expect(() => sessionOf("slice:sample")).toThrow(/backlog, orchestrator:<topic> or planner:<topic>/);
+    expect(sessionOf("backlog", nameOf)).toBe("backlog");
+    expect(sessionOf("orchestrator:sample", nameOf)).toBe("prd-sample");
+    expect(sessionOf("planner:sample", nameOf)).toBe("plan-sample");
+    expect(() => sessionOf("slice:sample", nameOf)).toThrow(
+      /backlog, orchestrator:<topic> or planner:<topic>/,
+    );
   });
 });
 
@@ -49,7 +50,12 @@ describe("tell", () => {
     writeFileSync(join(dir, "w1.log"), "wait met: ok\n--- then: tell\n");
     return { main, dir };
   };
-  const opts = (/** @type {string} */ dir) => ({ jobs: jobsIn(dir), project: "sample", machine: "box" });
+  const opts = (/** @type {string} */ dir) => ({
+    ...facts,
+    jobs: jobsIn(dir),
+    project: "sample",
+    machine: "box",
+  });
   const texts = (/** @type {string} */ box) => listMessages(box).map((m) => m.text);
 
   it("writes one message to the role's session mailbox, and none on a second try", () => {
@@ -104,22 +110,12 @@ describe("tell", () => {
 
   describe("a backlog-owned wake across the backlog's two folders (RISA-2210)", () => {
     const BACKLOG = ["--for", "time:+5m", "--tell", "backlog"];
-    const sessions = (/** @type {string} */ main) => join(main, ".loops", ".sessions");
-    /** The main backlog session live: this test process's own pid and start. */
-    const goLive = (/** @type {string} */ main) => {
-      mkdirSync(sessions(main), { recursive: true });
-      const started = new Date(Date.now() - process.uptime() * 1000).toISOString();
-      writeFileSync(
-        join(sessions(main), "backlog.json"),
-        JSON.stringify({ pid: process.pid, kind: "backlog", started }),
-      );
-    };
     const all = (/** @type {string} */ box) => listMessages(box, { done: true });
 
     it("written into the project mailbox, then the backlog session live: the retry writes nothing", () => {
       const { main, dir } = setup(BACKLOG, "done", { owner: "backlog" });
       tell("w1", opts(dir));
-      goLive(main);
+      live.add(main);
       expect(tell("w1", opts(dir))).toBeNull();
       expect(all(mailboxDir(main))).toHaveLength(1);
       expect(all(backlogMailbox(main))).toEqual([]);
@@ -127,11 +123,11 @@ describe("tell", () => {
 
     it("written into the backlog folder and marked done, then the session gone: the retry writes nothing", () => {
       const { main, dir } = setup(BACKLOG, "done", { owner: "backlog" });
-      goLive(main);
+      live.add(main);
       const m = tell("w1", opts(dir));
       expect(m).toBeTruthy();
       markDone(backlogMailbox(main), m?.id ?? "");
-      rmSync(join(sessions(main), "backlog.json"));
+      live.delete(main);
       expect(tell("w1", opts(dir))).toBeNull();
       expect(all(backlogMailbox(main))).toHaveLength(1);
       expect(all(mailboxDir(main))).toEqual([]);
@@ -175,7 +171,7 @@ describe("tell in a moved checkout", () => {
       RISA_MACHINE_KEY: join(root, "box.key"),
       RISA_HUB_URL: url,
     };
-    return { main, dir, opts: { jobs: jobsIn(dir), project, machine: "box", env } };
+    return { main, dir, opts: { ...facts, jobs: jobsIn(dir), project, machine: "box", env } };
   };
 
   it("run twice leaves one hub row for its session, and no file", async () => {
@@ -218,7 +214,7 @@ describe("told", () => {
       { ...wait("bare"), data: undefined },
     ];
     const ids = (/** @type {string} */ session) =>
-      told(records, session, (r) => r.read ?? r.state).map((r) => r.id);
+      told(records, session, nameOf, (r) => r.read ?? r.state).map((r) => r.id);
     expect(ids("prd-sample")).toEqual(["running", "lost"]);
     expect(ids("plan-sample")).toEqual(["planner"]);
   });
@@ -293,7 +289,7 @@ describe("a real wait on a command, and its telling", () => {
   it("is told by the tick's own copy once the declarer's is gone, nothing reported (RISA-4793)", () => {
     const s = setup();
     const [r] = readRecords(jobsIn(s.dir));
-    const gone = r.then.cmd.replace("/loops/asks/", "/gone/loops/asks/");
+    const gone = r.then.cmd.replace("/loops/commands/", "/gone/loops/commands/");
     expect(gone).not.toBe(r.then.cmd);
     s.finish();
     rmSync(s.box, { recursive: true, force: true });

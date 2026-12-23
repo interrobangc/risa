@@ -28,7 +28,7 @@ import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test
 import { unnoticed } from "../test-support/hub-notice.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 
-const CLI = fileURLToPath(new URL("./message.ts", import.meta.url));
+const CLI = fileURLToPath(new URL("./message-front.ts", import.meta.url));
 const IDENTITY = {
   GIT_AUTHOR_NAME: "Fleet Test",
   GIT_AUTHOR_EMAIL: "fleet@example.invalid",

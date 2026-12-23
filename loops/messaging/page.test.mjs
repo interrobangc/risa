@@ -51,6 +51,12 @@ function reached(file, seen = new Set()) {
   return seen;
 }
 
+/** Every module and script of ROOT's folder DIR, by its path from ROOT. @param {string} root @param {string} dir */
+const filesIn = (root, dir) =>
+  readdirSync(join(root, dir), { recursive: true })
+    .map((f) => join(dir, String(f)))
+    .filter((f) => /\.(?:ts|mjs|sh|md)$/.test(f) && !f.endsWith(".test.mjs"));
+
 describe("messaging's page", () => {
   it("lists every name the door exports, and none it doesn't", () => {
     const listed = [...seal.exports, ...Object.keys(seal.temporary)];
@@ -99,5 +105,15 @@ describe("messaging's page", () => {
     const found = modules.flatMap((f) => neverWords(textOf(f)).map((w) => `${f}: ${w}`));
     expect(modules).toContain("turn-publish.ts");
     expect(found).toEqual([]);
+  });
+
+  it("is where the message commands went: only the reader of an older release's processes names the old file", () => {
+    const root = resolve(HERE, "../..");
+    const files = ["loops", "docs", "backlog", "ci"].flatMap((dir) => filesIn(root, dir));
+    expect(files).toContain("loops/landing/land.sh");
+    const old = files.filter((f) =>
+      /\basks\/message\.(?:ts|mjs)\b/.test(readFileSync(join(root, f), "utf8")),
+    );
+    expect(old).toEqual(["loops/commands/route.ts"]);
   });
 });

@@ -8,7 +8,7 @@ import { childEnv } from "../test-support/test-env.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 /** One program for each module that makes the check: a send's (message-send.ts), the pickup, the wait's tell. */
-const PROGRAMS = ["../asks/report.ts", "./message-pickup.ts", "../asks/wait-tell.ts"];
+const PROGRAMS = ["../asks/report.ts", "./message-pickup.ts", "./wait-tell.ts"];
 
 /** PROGRAM run with no arguments in an empty folder, its home there too, on a config that isn't JSON. */
 const runBroken = (/** @type {string} */ program) => {

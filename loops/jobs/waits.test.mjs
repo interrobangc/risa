@@ -1,7 +1,7 @@
 // Waits (waits.ts, RISA-1708), alone: started, polled, stopped and brought back in a temp git repo
 // (the fictional project `sample`), a temp jobs folder, their check a flag file. The tick, which
 // brings one back and runs its failed follow-up again, is tick.test.mjs's. Who a wait
-// tells is asks/wait-tell.test.mjs's.
+// tells is messaging/wait-tell.test.mjs's.
 //
 // The runners and polls these tests start are detached groups outside runGroup's watchdog, so a
 // killed worker's afterEach never ends them (RISA-1870). Each node process they start loads BOUND

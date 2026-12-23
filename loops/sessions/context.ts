@@ -125,9 +125,8 @@ import {
 import type { SessionRecord } from "./sessions.ts";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
 import { age } from "../shared/age.ts";
-import { speakerOf } from "../messaging/door.ts";
+import { hookStartWatch, speakerOf, waitMessage } from "../messaging/door.ts";
 import type { readConsoleKey } from "../messaging/door.ts";
-import { hookStartWatch } from "../messaging/door.ts";
 import { machineFlavor } from "./captain.ts";
 import { reportGoneCompanion } from "./companion-gone.ts";
 import { sessionLabel } from "./session-names.ts";
@@ -748,7 +747,7 @@ const noWait = (_m: any) => false;
 type ConsoleKey = ReturnType<typeof readConsoleKey>;
 
 /**
- * A local wait's messages (asks/wait-rules.ts waitMessage: marked `via: "wait"`, its storeId
+ * A local wait's messages (messaging's waitMessage: marked `via: "wait"`, its storeId
  * naming a local watch record and its key, RISA-1708) under their own line, apart from
  * the console's and other projects'.
  */
@@ -761,15 +760,13 @@ const waitLines = (waits: any[], now: number): string[] =>
     : [];
 
 /**
- * Whether a message is a local wait's: asks/wait-rules.ts waitMessage over MAIN's jobs. Loaded when
+ * Whether a message is a local wait's: messaging's waitMessage over MAIN's jobs. Loaded when
  * first used (only with mail waiting); a copy of the scripts without it, or a folder it can't read,
  * has none.
  */
 export function localWaitOf(main: string, env: NodeJS.ProcessEnv): (m: any) => boolean {
-  let rules: typeof import("../asks/wait-rules.ts");
-  let read: Parameters<typeof rules.waitMessage>[1];
+  let read: Parameters<typeof waitMessage>[1];
   try {
-    rules = require("../asks/wait-rules.ts");
     const jobs: typeof import("../jobs/door.ts") = require("../jobs/door.ts");
     read = (id) => jobs.readRecord({ env, main }, id, (e) => say(`the job record ${id} wasn't read`, e));
   } catch (e) {
@@ -778,7 +775,7 @@ export function localWaitOf(main: string, env: NodeJS.ProcessEnv): (m: any) => b
   }
   return (m: any) => {
     try {
-      return rules.waitMessage(m, read);
+      return waitMessage(m, read);
     } catch (e) {
       say(`whether ${m?.id} is a wait's isn't known`, e);
       return false;

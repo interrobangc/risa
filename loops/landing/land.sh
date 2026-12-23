@@ -2331,7 +2331,7 @@ announce_checkpoints() {
   ) || return 0
   [[ -n $lines ]] || return 0
   echo "$lines"
-  node "$loops_lib_dir/asks/message.ts" message "$project_name" "$lines" --main "$main" >/dev/null 2>&1 ||
+  node "$loops_lib_dir/commands/message-front.ts" message "$project_name" "$lines" --main "$main" >/dev/null 2>&1 ||
     echo "warning: couldn't message the backlog session the checkpoints due above" >&2
   return 0
 }

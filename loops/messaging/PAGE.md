@@ -4,13 +4,13 @@ The page rewrite-review accepted on 2026-12-22 under the user's delegation (the 
 
 **What it is:** messaging carries a message from one session to another, wherever each runs, and makes sure it is not lost. It also keeps what a session said, turn by turn, where other machines can read it.
 
-**Its door** (the only thing other code may use), as the parts of RISA-4928 land:
+**Its door** (the only thing other code may use):
 
 - **Send:** one message to an address (a session's name, `backlog`, `coordinator`, a role with its topic, another project or machine), a reply, a console's signed send, a hand-over's send; what came of it (delivered here, on the hub, in the outbox).
 - **The mailbox:** a session's own, list, show, the marks (claimed, released, shown, done), the thread, what was sent, the move of a mailbox when a checkout moves.
 - **The envelope:** a console's key, to tell its messages from a peer's. Signing, checking and the machine's key stay inside.
 - **Transport:** the outbox read and its retry, the pickup and its watcher (start, stop, the record of one), a drop into a local mailbox.
-- **The session side:** the sweep that posts new mail to a session, given how to post and who is live.
+- **The session side:** the sweep that posts new mail to a session, given how to post and who is live; the wait that blocks until there is mail (`WaitFacts`), given who is live and what is held, with its exit code and its end on a signal; mail as the lines a session reads.
 - **The wait's tell:** the role a caller's wait names, told once when the wait ends.
 - **The turn log:** `publishTurns`, a scan's new turns sent to the hub, given each project's rows and folders, with the cursors (`Cursor`) its caller keeps.
 - **Hub operations** for the store to serve: the turns' (`turnsOps`), and the mailbox's, the messages' and the machine keys' (`mailOps`).
@@ -19,8 +19,8 @@ The page rewrite-review accepted on 2026-12-22 under the user's delegation (the 
 
 ## What it must never know
 
-- What a message means, or what its sender is waiting for. _Mistake: the hold on a report message sat in the mailbox._ The rule is `loops/asks/report-hold.ts`'s.
-- What a job is: a wait's tell is the caller's follow-up running a message command. _Today: wait-tell.ts asks sessions whether the backlog session is live._
+- What a message means, or what its sender is waiting for. _Mistake: the hold on a report message sat in the mailbox._ The rule is `loops/asks/report-hold.ts`'s; a wait is handed it (`held`).
+- What a job is: a wait's tell is the caller's follow-up running a message command (`loops/commands/wait-tell.ts`), which hands in whether the backlog session is live and how a role names its sessions (`TellFacts`).
 - A session's record, its heartbeat, whether it is live or headless, who the caller is. _Mistake: the sweep read the records._ The pickup, the sweep, the mailbox's move and the stop of waits are handed theirs (`PickupFacts`, `SweepTarget`, `MoveFacts`, the record's reader). The caller hands in the sessions it may address and the caller's own name.
 - Where another project or machine lives. _Mistake: a send read the homes, the claims and the checkouts itself._ The route facts are handed in.
 - The backlog's topics, or how a role names its sessions. _Mistake: a send read both, and wrote a topic's session names by hand._ Handed in.
@@ -65,7 +65,7 @@ Older releases and risa-console read these.
 
 `seal.json` and `page.test.mjs` in this folder:
 
-- **The door's names:** it exports only the listed ones, and loads with `require()`, the pickup, the watcher, the sweep and the move on a call.
+- **The door's names:** it exports only the listed ones, and loads with `require()`, the pickup, the watcher, the sweep, the move, a wait and its tell on a call.
 - **The imports:** none but the base and the two doors, none past this door, and never the store's `hub-ops.ts`, which imports the door.
 - **The words:** no module names another area's module, a session's heartbeat or the homes file.
 - **The entries:** no module here runs as a process.

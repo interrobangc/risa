@@ -7,8 +7,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { isReport, leftToTender, REPORT_MIN } from "./report-hold.ts";
-import { reportMessage } from "./report.ts";
+import { isReport, leftToTender, REPORT_MIN } from "../asks/report-hold.ts";
+import { reportMessage } from "../asks/report.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { fileHere, hubMailbox, listHere, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import { childEnv } from "../test-support/test-env.mjs";
@@ -20,7 +20,7 @@ vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 const compileCache = useCompileCache();
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const CLI = join(HERE, "message.ts");
+const CLI = join(HERE, "message-front.ts");
 const MESSAGES = pathToFileURL(join(HERE, "../messaging/messages.ts")).href;
 const from = { project: "harbor", machine: "test-machine", session: null };
 const REPORT = reportMessage({
@@ -206,6 +206,7 @@ describe("messages", () => {
       const rows = JSON.parse(cli(s, ["--held", "--json"]).stdout);
       expect(rows.map((r) => r.id)).toEqual(["m2"]);
       const [r] = rows;
+      expect(Object.keys(r).sort()).toEqual(["ageSec", "from", "handOverAt", "holder", "id", "sentAt"]);
       expect(r.from).toEqual(from);
       expect(r.holder).toBe("tender");
       expect(r.ageSec).toBeGreaterThanOrEqual(0);

@@ -7,13 +7,13 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
-import { threadLines } from "../commands/message-send.ts";
+import { threadLines } from "./message-send.ts";
 import { createMessage, listMessages, ownMailbox } from "../messaging/messages.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
-const CLI = fileURLToPath(new URL("./message.ts", import.meta.url));
+const CLI = fileURLToPath(new URL("./message-front.ts", import.meta.url));
 const root = tempDir("message-thread-");
 const main = join(root, "sample");
 /** @type {any} */ let db;

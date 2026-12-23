@@ -13,12 +13,12 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { CLAIMS_FILE } from "../fleet/fleet-claims.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
-import { namelessTest } from "./message.ts";
+import { namelessTest } from "./message-facts.ts";
 import { MAX_TEXT, backlogMailbox, mailboxDir, sessionMailbox } from "../messaging/messages.ts";
 import { entries, outboxDir } from "../messaging/outbox.ts";
 import { processOf } from "../shared/processes.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
-import { DEFAULT_NAMES, commandUsage } from "../commands/usage.ts";
+import { DEFAULT_NAMES, commandUsage } from "./usage.ts";
 import { runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import {
   deliverHere,
@@ -60,19 +60,35 @@ const bounded = (cmd, args, opts = {}) => {
     );
   return r;
 };
-/** bounded, failing as well on an exit other than 0. @param {string} cmd @param {string[]} args */
-const must = (cmd, args) => {
-  const r = bounded(cmd, args);
+/** bounded, failing as well on an exit other than 0. @param {string} cmd @param {string[]} args @param {object} [opts] */
+const must = (cmd, args, opts = {}) => {
+  const r = bounded(cmd, args, opts);
   if (r.status !== 0) throw new Error(`${[cmd, ...args].join(" ")} exited ${r.status}: ${r.stderr}`);
   return r.stdout;
 };
 
 const HERE = new URL(".", import.meta.url).pathname;
-const CLI = join(HERE, "message.ts");
+const CLI = join(HERE, "message-front.ts");
 // Nothing listens on port 1.
 const DEAD_HUB = "postgres://fleet:secret@127.0.0.1:1/fleet";
 // N as a number of its own, never digits inside a word or a temp path (RISA-3642).
 const alone = (/** @type {number} */ n) => new RegExp(`(?<![\\w/.-])${n}(?![\\w/.-])`);
+
+/** Each field of ROW with its type. @param {Record<string, unknown>} row */
+const typesOf = (row) =>
+  Object.fromEntries(Object.entries(row).map(([k, v]) => [k, v === null ? "null" : typeof v]));
+const SENT_FIELDS = {
+  id: "string",
+  to: "string",
+  session: "string",
+  inReplyTo: "null",
+  text: "string",
+  sentAt: "string",
+  state: "string",
+  dropReason: "null",
+  note: "null",
+  shownAt: "null",
+};
 
 describe("the CLI", () => {
   /** @type {string} */ let root;
@@ -144,6 +160,48 @@ describe("the CLI", () => {
     store.write(MARKER_FILE, () => markerText(["messages"]), "fixture marker", { log: () => {} });
   });
   afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  it("refuses flags that don't go together, an unknown one and a missing value, each in one line", () => {
+    /** Each command line, and what its one line on stderr says. */
+    const refused = /** @type {[string[], RegExp][]} */ ([
+      [["messages", "--stop", "--wait"], /usage: .*--stop \[--orphans\]/],
+      [["messages", "--orphans"], /usage: .*--stop \[--orphans\]/],
+      [["messages", "--stop", "--move"], /usage: .*--stop/],
+      [["messages", "--dry-run"], /usage: .*--move \[--dry-run\]/],
+      [["messages", "--move", "--json"], /usage: .*--move/],
+      [["messages", "--held", "--wait"], /usage: .*--held \[--json\]/],
+      [["messages", "--held", "--done", "m1"], /usage: .*--held/],
+      [["messages", "--loud"], /unknown option --loud/],
+      [["messages", "extra"], /unexpected extra/],
+      [["message", "--thread", "m1", "extra"], /usage: .*--thread <id>/],
+      [["message", "--sent", "extra"], /usage: .*--sent \[--json\]/],
+      [["message", "--reply", "m1"], /usage: .*--reply <id>/],
+      [["message", "--console", "extra"], /usage: .*--console/],
+      [["message", "plain"], /usage: .*message <project>/],
+    ]);
+    // Side by side, from one shell: a node start each.
+    const lines = refused.map(
+      ([args]) => `(out=$(node "$CLI" ${args.join(" ")} --main "$MAIN" 2>&1 >/dev/null); echo "$? $out") &`,
+    );
+    const said = must("bash", ["-c", `${lines.join("\n")}\nwait`], {
+      encoding: "utf8",
+      env: { ...env, RISA_CONFIG: join(sender, "risa.json"), CLI, MAIN: sender },
+    }).trim();
+    const left = said.split("\n");
+    expect(left).toHaveLength(refused.length);
+    for (const [args, says] of refused) {
+      const at = left.findIndex((line) => says.test(line));
+      expect([args.join(" "), said, at]).not.toContain(-1);
+      expect(left.splice(at, 1)[0]).toMatch(/^1 /);
+    }
+  });
+
+  it("gives --sent --json with the fields of the last release", () => {
+    expect(run(sender, ["message", "plain", "the dough has risen"]).status).toBe(0);
+    const rows = JSON.parse(run(sender, ["message", "--sent", "--json"]).stdout);
+    const row = rows.find((/** @type {any} */ r) => r.text === "the dough has risen");
+    expect(typesOf(row)).toEqual(SENT_FIELDS);
+  });
 
   it("a send to a peer on this machine is one envelope for it in the outbox, its session the --to", () => {
     const r = run(sender, ["message", "plain", "the fixture api moved to v2", "--to", "coordinator"]);

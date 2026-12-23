@@ -9,7 +9,10 @@ import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { WAIT_ENDED_EXIT, waitForMessages, waitedSessionLive } from "./message.ts";
+import { heldOf } from "./message-facts.ts";
+import { WAIT_ENDED_EXIT } from "../messaging/wait-end.ts";
+import { waitForMessages } from "../messaging/wait.ts";
+import { waitedSessionLive } from "../sessions/waited-session.ts";
 import { sessionMailbox } from "../messaging/messages.ts";
 import {
   deliverHere,
@@ -32,7 +35,7 @@ vi.mock("../store/hub.ts", async (original) => {
 });
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const CLI = join(HERE, "message.ts");
+const CLI = join(HERE, "message-front.ts");
 const NAME = "slice-harbor-3";
 const LAUNCH = "0f1e2d3c-4b5a-4968-8776-655443322110";
 const BG = "5a6b7c8d";
@@ -120,7 +123,10 @@ function setup(extra = {}) {
   const box = sessionMailbox(root, NAME, env);
   /** Delivers TEXT to the session's box and files it, as the pickup does. */
   const send = (text) => deliverHere(root, box, { from, to: "lighthouse", text }, env);
-  return { root, env, who, daemonAt, box, send };
+  const held = heldOf(root, env);
+  /** The session's wait, stamping WHO, while LIVE says so. */
+  const wait = (who, live) => waitForMessages({ dir: box, env, held, who, self: NAME, live });
+  return { root, env, who, daemonAt, box, send, wait };
 }
 
 describe("a live headless slice's wait (RISA-3321)", () => {
@@ -137,7 +143,7 @@ describe("a live headless slice's wait (RISA-3321)", () => {
       const live = waitedSessionLive(s.root, s.env, s.who);
       let polls = 0;
       /** @type {Promise<string> | undefined} */ let sent;
-      const taken = waitForMessages(s.box, s.env, s.root, null, null, s.who, null, NAME, () => {
+      const taken = s.wait(s.who, () => {
         // Waits past empty polls; the orchestrator's message comes on the fifth.
         if (++polls === 5) sent = s.send("slice 3: rerun the check");
         return Boolean(live?.());
@@ -151,7 +157,7 @@ describe("a live headless slice's wait (RISA-3321)", () => {
       s.daemonAt(null);
       await s.send("after the end");
       const ended = waitedSessionLive(s.root, s.env, s.who);
-      expect(await waitForMessages(s.box, s.env, s.root, null, null, s.who, null, NAME, ended)).toBe("ended");
+      expect(await s.wait(s.who, ended)).toBe("ended");
     } finally {
       log.mockRestore();
       // Never unstubAllEnvs: the file's hub is stubbed there too (mailboxHub).
@@ -210,9 +216,7 @@ describe("a wait begun before its session's record (RISA-3321)", () => {
         },
         { who: () => live?.who() ?? null },
       );
-      expect(await waitForMessages(s.box, s.env, s.root, null, null, null, null, NAME, counted)).toBe(
-        "taken",
-      );
+      expect(await s.wait(null, counted)).toBe("taken");
       await sent;
       expect(polls).toBeGreaterThanOrEqual(5);
       expect(live?.who()?.session).toBe(NAME);
