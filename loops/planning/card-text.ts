@@ -1,23 +1,5 @@
-// The `## Card` section's text (card-gate): rendered, found, read back and replaced (the
-// skeptic's brief reads it); asks/card.ts, which owns the card, re-exports it. It is also the
-// one source of the skeptic records' folder rule (skepticDir, RISA-3128): no heavy imports, so
-// the route lookup, the arms, skeptics.ts and landing/land.sh (a one-line node call) all read it.
-import { join } from "node:path";
-
-/** The variable that names the skeptic records' folder, and its folder under `.loops` when unset. */
-export const SKEPTIC_DIR_VAR = "RISA_SKEPTIC_DIR";
-export const SKEPTIC_FOLDER = ".skeptic";
-
-/**
- * The skeptic records' folder: RISA_SKEPTIC_DIR when set, else `<main>/.loops/.skeptic`. MAIN is
- * the main checkout, or a function giving it, called only with no override (RISA-3101).
- */
-export const skepticDir = (
-  main: string | (() => string),
-  env: Record<string, string | undefined> = process.env,
-): string =>
-  env[SKEPTIC_DIR_VAR] || join(typeof main === "function" ? main() : main, ".loops", SKEPTIC_FOLDER);
-
+// The card's text: a PRD's `## Card` section rendered, found, read back and replaced, and the marks
+// its fields go by. Who asks the card, and whether its answer lets a plan go on, is not known here.
 /**
  * A `## Card` section as read back: the ask's id, its state, the answer the state line
  * names (null for "not waited") and the quoted text.
@@ -30,7 +12,7 @@ export interface Card {
 }
 
 /** The section's heading. */
-export const HEADING = "## Card";
+const HEADING = "## Card";
 
 /** The row flag that lets a topic's card be asked without the plan waiting on it. */
 export const NO_CARD_WAIT = "no-card-wait";
@@ -54,9 +36,12 @@ export function cardSection(
   return `${HEADING}\n\n${state}\n\n${quote}\n`;
 }
 
-/** The next field's label and its colon: a line opening with one ends the field (card-later.ts, card-goals.ts). */
-export const NEXT =
+/** A field's label and its colon. */
+const NEXT =
   /^\s*(?:[-*]\s+)?(?:\*\*|_)?(Won['’]t do|Risky part|Problem|How we['’]ll know|Smallest thing|Parts added|Later, if you want it)[^:(]{0,40}(?:\([^)]*\)[\s*_]*)?:/i;
+
+/** Whether LINE opens a card's field, so ends the one before it. */
+export const opensField = (line: string): boolean => NEXT.test(line);
 
 /** TEXT split at each ";" outside parentheses (RISA-2692). */
 export function splitOutside(text: string) {
@@ -110,7 +95,7 @@ function sectionAt(lines: string[]): [number, number] | null {
 }
 
 /** The raw `## Card` section of PRD, without its trailing blank lines; null with none. */
-export function sectionOf(prd: string): string | null {
+export function cardIn(prd: string): string | null {
   const lines = prd.split("\n");
   const at = sectionAt(lines);
   return at ? lines.slice(at[0], at[1]).join("\n").replace(/\s+$/, "") + "\n" : null;
@@ -118,7 +103,7 @@ export function sectionOf(prd: string): string | null {
 
 /** The `## Card` section of PRD, read back; null with none or one not in the shape cardSection writes. */
 export function readCard(prd: string): Card | null {
-  const raw = sectionOf(prd);
+  const raw = cardIn(prd);
   if (!raw) return null;
   const body = raw.split("\n").slice(1);
   const stateAt = body.findIndex((l) => l.trim() !== "");

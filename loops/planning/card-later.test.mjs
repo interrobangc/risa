@@ -1,4 +1,4 @@
-// asks/card-later.ts (RISA-2333): a card's "Later, if you want it" field read, and filed into its
+// card-later.ts (RISA-2333): a card's "Later, if you want it" field read, and filed into its
 // held follow-on row through a fake backlog command that records each call.
 import { describe, expect, it } from "vitest";
 

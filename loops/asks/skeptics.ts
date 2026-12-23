@@ -79,7 +79,7 @@ import type { PrefsReadOpts } from "../roles/door.ts";
 import { type RetryOpts, withRetry } from "../store/hub-db.ts";
 import { defaultHub, thisMachine, unserved } from "../store/live-backend.ts";
 import type { Goal } from "./card-goals.ts";
-import { SKEPTIC_DIR_VAR, SKEPTIC_FOLDER } from "./card-section.ts";
+import { SKEPTIC_DIR_VAR, SKEPTIC_FOLDER } from "./skeptic-dir.ts";
 
 /** The hash a design go is bound to (backlog's topics.ts has the same). */
 export const planHash = (text: string): string =>
@@ -89,8 +89,8 @@ const ID = /^s(\d+)$/;
 const ID_FILE = /^s(\d+)\.json$/;
 export const FULL_SHA = /^[0-9a-f]{40}$/;
 
-/** The skeptic records' folder (card-section.ts holds the one rule, RISA-3128). */
-export { skepticDir } from "./card-section.ts";
+/** The skeptic records' folder (skeptic-dir.ts holds the one rule, RISA-3128). */
+export { skepticDir } from "./skeptic-dir.ts";
 
 /** How long a verdict counts, in minutes (RISA_SKEPTIC_MAX_MIN). */
 export const DEFAULT_MAX_MIN = 60;

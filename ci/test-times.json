@@ -90,7 +90,7 @@
     "loops/asks/asks.test.mjs": 4.8,
     "loops/asks/card-gate.test.mjs": 0.9,
     "loops/asks/card-goals.test.mjs": 0,
-    "loops/asks/card-later.test.mjs": 0,
+    "loops/planning/card-later.test.mjs": 0,
     "loops/asks/card.test.mjs": 0.6,
     "loops/asks/code-review.test.mjs": 34.1,
     "loops/asks/coordinator-mailbox-backlog.test.mjs": 6.3,

@@ -14,7 +14,7 @@ The page accepted by rewrite-review on 2026-12-22 under the user's delegation (R
 - **The check of a plan before it is built:** `planCli`, the whole of `check-plan.mjs --plan`, told which topics run and what they hold (`RunningRead`), and `anchorsRun`, the files and names a plan gives against a base.
 - **How a topic is built:** the model its planner opens on (`plannerModelFor`, by its row's flags, `plannerFlags`), whether one builder session builds it whole (`builderTopic`, with its flags `topicFlags`, `rowFlags`), and whether a start gives it one (`markBuilder`, by the setting `builderDefault` reads).
 
-Still to come, by the part of RISA-4925 that brings it: the card's text (7).
+- **The card's text:** the PRD's _Card_ section written (`cardSection`), found (`cardIn`), read back (`readCard`) and replaced (`withCard`), an answer as one line (`oneLine`), the row flag that lets a plan go on without the answer (`NO_CARD_WAIT`), where a field ends (`opensField`) and splits (`splitOutside`), and the later parts read (`laterOf`) and filed through the backlog command the caller hands in (`fileLater`).
 
 Other code gets parsed parts and rows, never a path built by hand or a pattern over the plan's text.
 
@@ -51,6 +51,7 @@ A fact of another area is a value the caller hands in: whether the branch holds 
 - `anchors.ts`: a plan's file and symbol names against a base.
 - `planner-model.ts`, `builder-topic.ts`: the topic's row, read through backlog's door, and what it says of the planner's model and the builder. As programs they end on a broken config with one line.
 - `builder-default.ts`: the rule for a start's `builder` mark; `loops/sessions/builder-default.ts` is the program round it, and asks landing whether the branch holds code.
+- `card-text.ts`: the card's section and its fields' marks. `card-later.ts`: its later parts, read and filed.
 - `plans-move.ts`: the plans' half of the one-time move to the store (`risa backlog to-store`), and which topics are too busy to move. `loops/commands/backlog-moves.ts` joins it to the backlog's half and hands in who claims a topic.
 
 ## Not here yet
@@ -58,7 +59,7 @@ A fact of another area is a value the caller hands in: whether the branch holds 
 Each stays where it is, takes only the door, and waits:
 
 - The card's ask and gate (`loops/asks/card.ts`, `card-gate.ts`): attention's round, with an ask port handed in, and the gate's read of running topics' hot files with them.
-- `loops/asks/card-goals.ts` and the skeptic records' folder: review's round.
+- `loops/asks/card-goals.ts` and the skeptic records' folder (`loops/asks/skeptic-dir.ts`): review's round.
 - `loops/landing/plan-finish.ts` and `land.sh`'s plan text: landing's round.
 - `loops/build/slice-brief.ts` and `slice-prompt.ts`: build's.
 - The shell scripts that name a plan's path: their own domains' rounds.
@@ -81,4 +82,4 @@ Caretook keeps its own copy of the _Status_ reading (`scripts/project/status-tri
 
 ## What keeps this page true
 
-`page.test.mjs`, on what `seal.json` lists: the door's names, that it loads with no `backlog/` beside `loops/`, the imports, that no module here names an ask's, a landing's or a skeptic's module, and that no file outside looks for a _Status_ heading or builds a plan's path (the shell scripts and backlog's, still to come, are listed there with a reason).
+`page.test.mjs`, on what `seal.json` lists: the door's names, that it loads with no `backlog/` beside `loops/`, the imports, that no module here names an ask's, a landing's or a skeptic's module, and that no file outside looks for a _Status_ heading, builds a plan's path or names the card's section (those still to come are listed there with a reason).
