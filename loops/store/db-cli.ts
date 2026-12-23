@@ -5,7 +5,7 @@
 //       --dry-run lists them and applies nothing; after a real run, the reader's missing
 //       line while its role is (readerLine). A contract migration is refused while
 //       a project pins an older release: the pins are the releases the inbox store's
-//       digests name (fleet-budget.ts digestsNow, the last fetched copy), none with no store;
+//       digests name (fleet's digestsNow, the last fetched copy), none with no store;
 //       once the marker lists `digests`, the hub's rows, and a hub that can't serve them is
 //       one line, exit 1, nothing migrated.
 //   node db-cli.ts migrate --db <url> [--dry-run]   the same against URL, with no pins
@@ -60,7 +60,7 @@ import { StoreError } from "./private-store-read.ts";
 import { findStoreRepo, storeFor } from "./private-store-write.ts";
 import { configIn, inboxStore, loadConfig } from "../config/config.ts";
 import { dump, dumpsDir, isHubHost, statusLines } from "./db-dump.ts";
-import { digestsNow } from "../fleet/fleet-budget.ts";
+import { digestsNow, renderState, stateView } from "../fleet/door.ts";
 import {
   HubDown,
   HubOld,
@@ -81,7 +81,6 @@ import {
   loadMachineConfig,
   machineConfigPath,
 } from "../config/machine.ts";
-import { renderState, stateView } from "../fleet/state-view.ts";
 import { URL_FILE, setup } from "./db-setup.ts";
 import { reader } from "./db-reader.ts";
 import { readerState } from "./hub-reader.ts";

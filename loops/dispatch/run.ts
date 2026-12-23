@@ -39,21 +39,26 @@ const shortName = (cmd: string, args: string[]) =>
 /** Fleet's door, when the project has `inbox` (main loads it); null: no homes. */
 export let homeModule: typeof import("../fleet/door.ts") | null = null;
 
-/** fleet-digest.ts, loaded with home.ts; null: no digest. */
+/** The digest, the machine record and what goes with them, loaded with the door; null: none. */
 export let fleetModule: FleetDigest | null = null;
 
 export type FleetDigest = Pick<
-  typeof import("../fleet/fleet-digest.ts"),
+  typeof import("../fleet/door.ts"),
   "digestOf" | "digestStep" | "charterOf" | "targetOf"
 > & { answersStep?: typeof import("../fleet/fleet-asks.ts").answersStep } & Partial<
-    Pick<typeof import("../fleet/fleet-digest.ts"), "digestBuilds">
+    Pick<typeof import("../scheduling/rank-overlay.ts"), "applyRanks" | "ranksNow">
   > &
-  Partial<Pick<typeof import("../scheduling/rank-overlay.ts"), "applyRanks" | "ranksNow">> &
-  Partial<Pick<typeof import("../fleet/fleet-budget.ts"), "applyBudget" | "budgetsNow" | "digestsNow">> &
+  Partial<Pick<typeof import("../fleet/fleet-budget.ts"), "applyBudget" | "budgetsNow">> &
   Partial<
     Pick<
       typeof import("../fleet/door.ts"),
-      "machineStep" | "machineRecordOf" | "machinesNow" | "readyAll" | "readinessOf"
+      | "digestBuilds"
+      | "digestsNow"
+      | "machineStep"
+      | "machineRecordOf"
+      | "machinesNow"
+      | "readyAll"
+      | "readinessOf"
     >
   > &
   Partial<
@@ -115,8 +120,7 @@ export async function loadHome(env = process.env) {
   homeFailTold = undefined;
   homeSeen = seen;
   homeModule = gated ? await import("../fleet/door.ts") : null;
-  // A copy of loops/ without the digest's module runs without the digest (and without
-  // the answers' module, without the answers step).
+  // A copy of loops/ without the answers' module runs without the answers step.
   fleetModule = homeModule ? await loadFleet(homeModule) : null;
   return homeModule;
 }
@@ -137,10 +141,8 @@ export async function optionalImport<T>(load: () => Promise<T>, name: string): P
   }
 }
 
-/** The digest's module, and DOOR's machine record and readiness, with the answers step beside them; null without the digest's. */
+/** DOOR's digest, machine record and readiness, with the steps of the modules beside it, each left out in a copy of loops/ without its module. */
 async function loadFleet(door: typeof import("../fleet/door.ts")) {
-  const digest = await optionalImport(() => import("../fleet/fleet-digest.ts"), "fleet-digest.ts");
-  if (!digest) return null;
   const answers = await optionalImport(() => import("../fleet/fleet-asks.ts"), "fleet-asks.ts");
   const overlay = await optionalImport(() => import("../scheduling/rank-overlay.ts"), "rank-overlay.ts");
   const budget = await optionalImport(() => import("../fleet/fleet-budget.ts"), "fleet-budget.ts");
@@ -150,12 +152,15 @@ async function loadFleet(door: typeof import("../fleet/door.ts")) {
     : null;
   const queue = await optionalImport(() => import("../fleet/fleet-queue.ts"), "fleet-queue.ts");
   return {
-    ...digest,
+    digestOf: door.digestOf,
+    digestStep: door.digestStep,
+    charterOf: door.charterOf,
+    targetOf: door.targetOf,
+    digestBuilds: door.digestBuilds,
+    digestsNow: door.digestsNow,
     ...(answers ? { answersStep: answers.answersStep } : {}),
     ...(overlay ? { applyRanks: overlay.applyRanks, ranksNow: overlay.ranksNow } : {}),
-    ...(budget
-      ? { applyBudget: budget.applyBudget, budgetsNow: budget.budgetsNow, digestsNow: budget.digestsNow }
-      : {}),
+    ...(budget ? { applyBudget: budget.applyBudget, budgetsNow: budget.budgetsNow } : {}),
     machineStep: door.machineStep,
     machineRecordOf: door.machineRecordOf,
     machinesNow: door.machinesNow,

@@ -52,7 +52,7 @@ import type { Run, RunResult } from "./db-dump.ts";
 import type { Machine } from "../config/machine.ts";
 import { worktreesOf } from "../dispatch.mjs";
 import { laneStep, runningHere } from "../fleet/fleet-claims.ts";
-import { targetOf } from "../fleet/fleet-digest.ts";
+import { targetOf } from "../fleet/door.ts";
 import { machineName } from "../config/machine-name.ts";
 import { connect as connectHub, migrate, redact, schemaOf } from "./hub-db.ts";
 import { OPS } from "./hub-ops.ts";

@@ -31,19 +31,26 @@
     "loops/store/hub-ops.ts": "part 4"
   },
   "entering": {
-    "loops/fleet/fleet-digest.ts": "part 3",
-    "loops/fleet/state-facts.ts": "part 3",
-    "loops/fleet/state-view.ts": "part 3",
     "loops/fleet/state-tender-start.ts": "part 4",
     "loops/fleet/state-tender.ts": "part 4",
     "loops/fleet/tender-wake.ts": "part 4"
   },
   "exports": [
+    "DigestError",
     "HOMES_FILE",
     "INBOX_HOME",
     "MACHINE_STALE_MS",
     "MACHINE_SUFFIX",
     "MachineRecordError",
+    "STATUS_SUFFIX",
+    "askTextOf",
+    "charterOf",
+    "digestBuilds",
+    "digestOf",
+    "digestStep",
+    "digestsFromRows",
+    "digestsNow",
+    "factOps",
     "homeOf",
     "homeTick",
     "homesOf",
@@ -51,12 +58,17 @@
     "machineRecordOf",
     "machineStep",
     "machinesNow",
+    "parseDigest",
     "parseMachineRecord",
     "peersOf",
     "readinessOf",
     "readyAll",
     "readyCli",
-    "repoPeers"
+    "renderState",
+    "repoPeers",
+    "stateView",
+    "statusFileFor",
+    "targetOf"
   ],
   "temporary": {}
 }

@@ -13,8 +13,8 @@ import { FleetError as AnswerError, onHubAnswers, parseAnswers } from "./fleet-a
 import type { Answers } from "./fleet-asks.ts";
 import { BUDGET_FILE, parseBudgets } from "./fleet-budget.ts";
 import type { Budgets } from "./fleet-budget.ts";
-import { DigestError, STATUS_SUFFIX, digestsFromRows, parseDigest } from "./fleet-digest.ts";
-import type { Digest } from "./fleet-digest.ts";
+import { DigestError, STATUS_SUFFIX, digestsFromRows, parseDigest } from "./door.ts";
+import type { Digest } from "./door.ts";
 import { LEDGER_FILE, FleetError as RecordError, parseLedger } from "./fleet-records.ts";
 import type { Ledger } from "./fleet-records.ts";
 import type { Ranks } from "../../backlog/door.ts";
