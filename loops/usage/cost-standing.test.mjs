@@ -499,6 +499,36 @@ describe("hotfix, side and recovery sessions (cost-measure-4)", () => {
 });
 
 describe("backfillNamed (RISA-1813)", () => {
+  it("tags once by path too, through the command's own writer (`ledger --standing --backfill`)", () => {
+    const root = testTempDir("cost-standing-backfill-cli-");
+    const main = join(root, "main");
+    const projects = join(root, "projects");
+    const log = join(root, "run-log.jsonl");
+    const title = JSON.stringify({ type: "custom-title", customTitle: "backlog - shape-up (risa)" });
+    put(join(projects, projectFolder(main), "n1.jsonl"), jsonl(user("shape"), title, reply("bf-cli")));
+    // No hub: the backfill tags before the sweep needs one.
+    const env = {
+      ...process.env,
+      RISA_MAIN: main,
+      RISA_CONFIG: FIXTURE_CONFIG,
+      RISA_CLAUDE_PROJECTS: projects,
+      RISA_RUN_LOG: log,
+      RISA_HUB_URL: "",
+    };
+    for (const tagged of [1, 0]) {
+      const r = runGroup(process.execPath, [COST, "ledger", "--standing", "--backfill"], {
+        env,
+        encoding: "utf8",
+      });
+      expect([r.status, r.stderr]).toEqual([0, ""]);
+      expect(r.stdout).toContain(`tagged ${tagged} of 1 `);
+      const events = readFileSync(log, "utf8").trim().split("\n");
+      expect(events.map((l) => JSON.parse(l))).toMatchObject([
+        { kind: "session-claude", sessionKind: "backlog", name: "backlog-shape-up", id: "n1" },
+      ]);
+    }
+  });
+
   it("tags a named backlog transcript once, leaves the others out and removes the stamp", () => {
     const root = testTempDir("cost-standing-backfill-");
     const main = join(root, "main");
