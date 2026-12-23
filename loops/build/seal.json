@@ -51,7 +51,5 @@
     "loops/dispatch/slice-claims.ts": "scheduling's round",
     "loops/scheduling/account-choice.ts": "Part 6"
   },
-  "entering": {
-    "loops/sessions/slice-handoff.ts": "Part 5"
-  }
+  "entering": {}
 }

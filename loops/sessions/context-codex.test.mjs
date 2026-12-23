@@ -10,7 +10,7 @@ import { adapterFor } from "../providers/door.ts";
 import { readReadings, readUsage } from "../usage/door.ts";
 import { codexSize, contextDirOf, sizeRecord } from "./context-size.ts";
 import { NAME, THREAD, endSessions, startSession, wait } from "../test-support/codex-session-fixture.ts";
-import { runSliceHook, sliceReminder } from "./slice-context.ts";
+import { runSliceHook, sliceReminder } from "../build/slice-hook.ts";
 
 // Unix seconds, as app-server sends resetsAt; years ahead, so the merge never drops them as past.
 const FIVE_RESET = Date.parse("2036-12-01T14:00:00Z") / 1000;

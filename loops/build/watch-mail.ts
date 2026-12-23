@@ -12,16 +12,16 @@ import { recordOf } from "./slice-name.ts";
  */
 export function readUnreadMail(
   slices: { n: string; name: string }[],
-  records: { name: string; record: any }[],
+  sessions: { name: string; started?: string }[],
   { main, env, now }: { main: string; env: NodeJS.ProcessEnv; now: number },
 ) {
   const unread: Record<string, string> = {};
   const leftOut: { slice: string; error: string }[] = [];
   for (const s of slices) {
-    const rec = records.find((r) => r.name === recordOf(s.name));
-    if (!rec) continue;
-    const who = rec.record.started ? { session: rec.name, started: rec.record.started } : null;
-    const box = sessionMailbox(main, rec.name, env);
+    const seat = sessions.find((r) => r.name === recordOf(s.name));
+    if (!seat) continue;
+    const who = seat.started ? { session: seat.name, started: seat.started } : null;
+    const box = sessionMailbox(main, seat.name, env);
     if (!mayHold(box, now)) continue;
     try {
       // A missing mailbox lists none (messages.ts).

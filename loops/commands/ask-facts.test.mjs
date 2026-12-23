@@ -43,6 +43,7 @@ describe("the session facts", () => {
       live: true,
       headless: false,
       pid: process.pid,
+      started: expect.any(String),
     });
     expect(byName["plan-gone"]).toMatchObject({ live: false, headless: false });
     expect(byName["dispatch-flour"]).toMatchObject({ live: false, headless: true });

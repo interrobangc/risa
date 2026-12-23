@@ -1,6 +1,6 @@
 // A session's hook starts the message watcher when none runs (watch-start.ts, offload-last-hop-4
 // slice 5): startWatch's rules against a launch that records its calls, then each of the three
-// hooks (context.ts hookTurn, slice-context.ts runSliceHook, inbox-record.ts runInboxHook)
+// hooks (context.ts hookTurn, slice-hook.ts runSliceHook, inbox-record.ts runInboxHook)
 // starting a real watcher in a checkout of its own, one live session recorded in it so the
 // watcher stays up until the test stops it. The project, its sessions and the socket are fictional.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -10,7 +10,7 @@ import { liveHolder, watchLockOf } from "./watch-lock.ts";
 import { START_EVERY_MS, START_STAMP, startWatch, watcherEnv } from "./watch-start.ts";
 import { hookTurn } from "../sessions/context.ts";
 import { runInboxHook } from "../sessions/inbox-record.ts";
-import { runSliceHook } from "../sessions/slice-context.ts";
+import { runSliceHook } from "../build/slice-hook.ts";
 import { processOf } from "../shared/processes.ts";
 import { writeRecord } from "../sessions/record.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
