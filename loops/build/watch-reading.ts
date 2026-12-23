@@ -171,14 +171,16 @@ export function reading({ topic, env, sources, now = Date.now(), raise = false }
     handoffsUnread: prev?.handoffsUnread ?? {},
   });
   writeState(watchDir, topic, nextState(prev, d, now, clockFrom, { raise: raise && hasAction(d), idle }));
+  // The lines of the hand-off writers late or still at work: none, no key.
+  const writers = slices.flatMap(({ n, name }) =>
+    read.writers[n] ? [`${name}: its hand-off: ${read.writers[n].said}`] : [],
+  );
   return {
     topic,
     at: iso(now),
     clockFrom: clockFrom === null ? null : iso(clockFrom),
     gapSeconds,
-    writers: slices.flatMap(({ n, name }) =>
-      read.writers[n] ? [`${name}: its hand-off: ${read.writers[n].said}`] : [],
-    ),
+    ...(writers.length ? { writers } : {}),
     unread,
     mailLeftOut: mail.leftOut,
     ...d,
