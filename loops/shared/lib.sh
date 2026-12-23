@@ -1778,14 +1778,14 @@ _clear_stale_guard() {
     pid=${f##*/owner.}
     pid=${pid%%.*}
     if [[ $pid =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then continue; fi
-    _backlog_lock_guard_stale
+    _typegen_lock_guard_stale
     _drop_guard "$1" "${f##*/}"
   done
 }
-# _backlog_lock_guard_stale → a seam: runs when a waiter has judged a guard a
+# _typegen_lock_guard_stale → a seam: runs when a waiter has judged a guard a
 # crashed taker's, just before it removes it (a test redefines it to let another
 # waiter replace the guard there).
-_backlog_lock_guard_stale() { :; }
+_typegen_lock_guard_stale() { :; }
 
 # with_typegen_lock DIR CMD… → run CMD under DIR's typegen lock, so two runs of
 # the project's typegen in one worktree (serve_stack's serve hook beside a

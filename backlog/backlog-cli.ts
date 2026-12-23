@@ -15,8 +15,11 @@ import { SIX, UsageError, newRun } from "./backlog-context.ts";
 import { ids, parseArgs } from "./arguments.ts";
 import { SwitchFound, onHubNow } from "./storage/homes.ts";
 import { HUB_EXIT, hubErrorLine, hubOf } from "./storage/hub-home.ts";
-import { hasEntries } from "./storage/queue.ts";
 import { write } from "./storage/write.ts";
+import { withFound } from "./notices.ts";
+import type { Notice } from "./notices.ts";
+import type { TrunkFiling } from "./trunk-filing.ts";
+import type { Unblocking } from "./unblock.ts";
 import type { BacklogRun, Handed } from "./backlog-context.ts";
 import type { Opts } from "./arguments.ts";
 import type { StoreMove } from "./moves/backlog-moves.ts";
@@ -42,6 +45,17 @@ export interface WordRun {
   checkTopic: (topic: string) => void;
   /** The backlog's half of `to-store` (moves/backlog-moves.ts). */
   storeMove: () => Promise<StoreMove>;
+  /** What the blocked items wait for, and their flips given its states (unblock.ts). */
+  unblocking: () => Promise<Unblocking>;
+  /** A change of the backlog with a file of the word's own on the trunk (trunk-filing.ts). */
+  trunkFiling: () => Promise<TrunkFiling>;
+}
+
+/** A command run: what its caller must tell, then its end. */
+export interface Ran {
+  notices: Notice[];
+  /** Ends the command as it ended: a failure's lines and exit code, or nothing. */
+  end: () => void;
 }
 
 /** What the command's caller hands in. */
@@ -195,6 +209,13 @@ async function sixCommand(
   for (const line of plan.lines(result)) console.log(line);
 }
 
+/** The commands only a caller's word completes, with what each needs of other areas. */
+const JOINED = {
+  "to-store": "how the plans move",
+  unblock: "the states of what is waited for",
+  "ci-file": "what becomes of CI's findings",
+};
+
 /** The command line ARGV (the command first) run on RUN. */
 async function main(run: BacklogRun, argv: string[], loaded: QueueLoaded, given: Given): Promise<void> {
   const { config, file, inboxFile } = run;
@@ -220,6 +241,8 @@ async function main(run: BacklogRun, argv: string[], loaded: QueueLoaded, given:
       isTopic,
       checkTopic,
       storeMove: async () => (await import("./moves/backlog-moves.ts")).storeMove(run),
+      unblocking: async () => (await import("./unblock.ts")).unblocking(run),
+      trunkFiling: async () => (await import("./trunk-filing.ts")).trunkFiling(run),
     });
   }
   switch (cmd) {
@@ -257,20 +280,18 @@ async function main(run: BacklogRun, argv: string[], loaded: QueueLoaded, given:
       return (await import("./backlog-filing.ts")).refresh(run, opts);
     case "commit":
       return (await import("./backlog-filing.ts")).commit(run, pos);
-    case "ci-file":
-      return (await import("./backlog-ci-file.ts")).ciFile(run, opts);
     case "doctor":
       return (await import("./backlog-read.ts")).doctor(run, !!opts.fix);
     case "to-store":
+    case "unblock":
+    case "ci-file":
       throw new fmt.BacklogError(
-        `to-store moves the plans too, and how wasn't handed in: run ${toolCmd.backlog}, not this file`,
+        `${cmd} needs ${JOINED[cmd]}, which wasn't handed in: run ${toolCmd.backlog}, not this file`,
       );
     case "to-hub":
       return toHub(run, opts, given.releases);
     case "prd":
       return (await import("./backlog-topics.ts")).prd(run, pos, opts);
-    case "unblock":
-      return (await import("./backlog-unblock.ts")).unblock(run, opts);
     case "archive":
       return archive(run, pos);
     default:
@@ -311,22 +332,21 @@ async function openRun(
   { config, path: configFile }: LoadedConfig,
   { planned, areas }: Partial<Handed>,
 ): Promise<{ run: BacklogRun; queueLoaded: QueueLoaded }> {
-  const sender = async () => (await import("../loops/asks/message.ts")).send;
-  const planning = planningStore(config) !== null;
-  const tellDrift = planning && ["prd", "ingest", "doctor"].includes(cmd ?? "") ? await sender() : null;
+  const checkDrift = planningStore(config) !== null && ["prd", "ingest", "doctor"].includes(cmd ?? "");
   // A new context per run: the in-process tests evaluate the door afresh while this module stays loaded.
-  const run = newRun(config, process.env, { configFile, tellDrift, planned, areas });
+  const run = newRun(config, process.env, { configFile, checkDrift, planned, areas });
   const queueLoaded: QueueLoaded = {
-    // The message sender, to tell refused entries: loaded only when the queue holds an entry.
-    send: planning && hasEntries(run.QUEUE_DIR) ? await sender() : null,
     // Only a claim reads main's log for commits naming its items (RISA-1734).
     landed: cmd === "claim" ? (await import("./landed-names.ts")).landedNames : null,
   };
   return { run, queueLoaded };
 }
 
-/** One run of `risa backlog`, on process.argv, the environment, the folder it runs in and what its caller hands in. */
-export async function runBacklog(given: Given = {}): Promise<void> {
+/**
+ * One run of `risa backlog`, on process.argv, the environment, the folder it runs in and what its
+ * caller hands in. The caller sends the notices, then calls `end`.
+ */
+export async function runBacklog(given: Given = {}): Promise<Ran> {
   const argv = process.argv.slice(2);
   // A config that doesn't load has exited (2) inside.
   const loadedConfig = loadConfigOrExit("backlog");
@@ -345,9 +365,13 @@ export async function runBacklog(given: Given = {}): Promise<void> {
   } catch (e) {
     failed = { e };
   }
-  // Before exitFor, which ends the process.
   held?.drop();
-  if (failed) exitFor(failed.e, config);
+  return {
+    notices: run.notices,
+    end: () => {
+      if (failed) exitFor(failed.e, config);
+    },
+  };
 }
 
 /** A project's config and the file it is from, as loadConfig gives them. */
@@ -358,9 +382,11 @@ type Hub = NonNullable<BacklogRun["hub"]>;
  * The backlog for a caller in its own process, on the config it hands in and the folder it runs
  * in: each `on(cmd, fn)` is FN on a run of its own (what CMD loads, the queue filed first),
  * as the command's own process would be. The hub calls share one connection, which `drop` ends.
+ * `notices` takes what the runs so far found for the caller to send.
  */
 async function inProcess(config: LoadedConfig, handed: Handed) {
   let held: { call: Hub; drop(): void } | null = null;
+  let notices: Notice[] = [];
   return {
     async on<T>(cmd: string, fn: (run: BacklogRun) => T | Promise<T>): Promise<T> {
       const { run, queueLoaded } = await openRun(cmd, config, handed);
@@ -369,9 +395,14 @@ async function inProcess(config: LoadedConfig, handed: Handed) {
         let call: BacklogRun["hub"];
         run.hub = (op, args) => (call ??= hubOf(config.config, process.env, undefined, hubCall))(op, args);
       }
-      (await import("./storage/drain.ts")).fileWaiting(run, queueLoaded);
-      return fn(run);
+      try {
+        (await import("./storage/drain.ts")).fileWaiting(run, queueLoaded);
+        return await fn(run);
+      } finally {
+        notices = withFound(notices, run.notices);
+      }
     },
+    notices: () => notices.splice(0),
     drop: () => held?.drop(),
   };
 }
@@ -381,12 +412,14 @@ const rowsIn = async (run: BacklogRun) =>
   (await import("./backlog-topics.ts")).listRows(run, { fetchPlans: false }).rows;
 
 /**
- * `prd list --json`'s rows by CONFIG for a caller in its own process (status, RISA-4483). Throws where the command would exit.
+ * `prd list --json`'s rows by CONFIG for a caller in its own process (status, RISA-4483), and the
+ * notices it must send. Throws where the command would exit.
  */
 export async function prdRows(config: LoadedConfig, handed: Handed) {
   const backlog = await inProcess(config, handed);
   try {
-    return await backlog.on("prd", rowsIn);
+    const rows = await backlog.on("prd", rowsIn);
+    return { rows, notices: backlog.notices() };
   } finally {
     backlog.drop();
   }
@@ -395,8 +428,8 @@ export async function prdRows(config: LoadedConfig, handed: Handed) {
 /**
  * The close-out's backlog for rm's checks in their own process (commands/rm-checks.ts, RISA-4577):
  * the registry's rows, `prd sweep`'s write (the ids swept) and a topic's items with their statuses
- * from git. Each throws the command's own line where it would exit; `drop` ends the hub
- * connection they share.
+ * from git. Each throws the command's own line where it would exit; `notices` gives what the
+ * caller must send, and `drop` ends the hub connection they share.
  */
 export async function closeOut(config: LoadedConfig, handed: Handed) {
   const backlog = await inProcess(config, handed);
@@ -418,6 +451,7 @@ export async function closeOut(config: LoadedConfig, handed: Handed) {
           .listedItems(run, { all: true, prd: topic })
           .map(({ id, status }) => ({ id, status })),
       ),
+    notices: backlog.notices,
     drop: backlog.drop,
   };
 }

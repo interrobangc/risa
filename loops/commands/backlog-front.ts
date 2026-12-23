@@ -3,8 +3,9 @@
 // goes to the area that has it. The backlog's own command runs its words, handed what it can't
 // know: which topics have a plan in the store, the repo's areas, and which release each machine runs. The words of other
 // areas are added here: `plans` (planning's), `prefs` (agent roles') and `memory` (providers'),
-// and `to-store`, half the backlog's and half planning's (backlog-moves.ts); each is run once the
-// backlog's waiting entries are filed. The usage of the first three is below; the rest is
+// `to-store`, half the backlog's and half planning's (backlog-moves.ts), `unblock`, whose states
+// dispatch gathers (backlog-unblock.ts), and `ci-file` (testing's); each is run once the backlog's
+// waiting entries are filed. What the backlog says must be told is sent from here. The usage of the first three is below; the rest is
 // backlog/backlog.mjs's.
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -210,7 +211,7 @@ const moves = () => import("./backlog-moves.ts");
 
 // A broken config stops here, under the command's name: the parsers would name this file.
 loadConfigOrExit("backlog");
-await runBacklog({
+const ran = await runBacklog({
   planned: storeTopics,
   areas: areasIn,
   words: {
@@ -218,7 +219,11 @@ await runBacklog({
     prefs: word(prefs),
     memory: word(memory),
     "to-store": word(async (w) => (await moves()).toStore(w)),
+    unblock: async (w) => (await import("./backlog-unblock.ts")).unblock(w),
+    "ci-file": async (w) => (await import("../../ci/backlog-filing.ts")).ciFile(w),
   },
   releases: async (config) => (await moves()).releases(config),
   usage,
 });
+if (ran.notices.length) (await import("../asks/backlog-notices.ts")).sendNotices(ran.notices);
+ran.end();

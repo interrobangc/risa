@@ -29,6 +29,7 @@ export function tickRead(_main, { digest = false, fetch = false } = {}) {
     items: all.filter(open),
     blocked: all.filter((i) => i.status === "blocked").length,
     closed: digest ? all.filter((i) => !open(i)).map((i) => i.id) : undefined,
+    notices: [],
   };
 }
 `;

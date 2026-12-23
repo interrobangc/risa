@@ -361,6 +361,8 @@ async function registryStep(
     if (rows && clearsHot(rows, topic)) facts.clear_hot = topic;
     return facts;
   } finally {
+    const notices = close?.notices() ?? [];
+    if (notices.length) (await import("../asks/backlog-notices.ts")).sendNotices(notices);
     close?.drop();
   }
 }

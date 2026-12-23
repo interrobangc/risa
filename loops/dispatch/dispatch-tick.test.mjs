@@ -6,7 +6,6 @@ import { toRows } from "../test-support/backlog-text.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { tickRead as readTick } from "../../backlog/door.ts";
 import { storeTopics } from "../planning/plan-home.ts";
-import { send } from "../asks/message.ts";
 import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { hubCall } from "../store/hub.ts";
@@ -158,7 +157,7 @@ describe("a config change between two ticks (RISA-4578)", () => {
         `# Backlog\n\n${prdsHeading}\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n` +
           `| \`${topic}\` | — | — | — | to write |\n\n## Items\n\n### ${idPrefix}-7 · bug · Plum jam\n\n- status: triaged\n- prd: ${topic}\n`,
       );
-      const { rows, items } = readTick(repo, { send, env, planned: storeTopics });
+      const { rows, items } = readTick(repo, { env, planned: storeTopics });
       return { rows: rows.map((r) => [r.topic, r.waitingIds]), items: items.map((i) => i.id) };
     };
     expect(read("PLUM", "## PRDs", "jam")).toEqual({ rows: [["jam", ["PLUM-7"]]], items: ["PLUM-7"] });
@@ -240,7 +239,7 @@ describe("the read of a backlog on the hub (RISA-4562)", () => {
       }
       process.env.RISA_HUB_URL = url;
       children.length = 0;
-      const { rows, items } = readTick(repo, { send, fetch: true, planned: storeTopics });
+      const { rows, items } = readTick(repo, { fetch: true, planned: storeTopics });
       expect(rows.map((r) => [r.topic, r.waitingIds])).toEqual([["jam", ["B-1"]]]);
       // B-2 is live: its commit is on origin's main, read from the trunk's own list.
       expect(items.map((i) => i.id)).toEqual(["B-1"]);
@@ -265,7 +264,7 @@ describe("the read of a backlog on the hub (RISA-4562)", () => {
         child = e;
       }
       expect(child?.name).toBe("HubDown");
-      expect(() => readTick(repo, { send, fetch: true, planned: storeTopics })).toThrow(
+      expect(() => readTick(repo, { fetch: true, planned: storeTopics })).toThrow(
         expect.objectContaining({
           name: "HubDown",
           backlog: true,

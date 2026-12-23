@@ -1,197 +1,51 @@
-// When a blocked item's wait is met: the one module that knows (backlog-blocked). Pure:
-// it reads the items and digests it is given, never git, a store or a config.
+// When a blocked item's wait is met, and what becomes of it. The backlog knows its own items; the
+// state of anything else waited for is handed in, worked out by who has it (a word a caller adds:
+// loops/dispatch/unblock-states.ts). A wait nobody gave a state is `unknown`, which never unblocks.
 //
-//   waitState(waits, { own, digests, prefix })   { state, seen } for one waits-on id
-//   unblockPlan(items, ctx)                       every blocked item's state; the ones to
-//                                                 flip, each with its note and where TO
+//   unblocking(run)    what is waited for, and the flips, given its states: one write
+//   unblockPlan(...)   every blocked item's state, and the ones to flip, each with its note and
+//                      where to. Pure
 //
-// An own-project id (PREFIX is this project's) reads OWN, the project's items, archive
-// included, with derived statuses: landed, staging or live is `met`, dropped `dropped`,
-// another status `open`; an id that isn't there is `unknown`. Another project's id reads
-// the fleet digest whose `items.prefix` matches: its open row's status (landed or staging:
-// `met`; dropped: `dropped`; else `open`); absent from a full open list with a number at
-// or below the digest's `items.max`: `met`, seen `finished` (live or dropped there: the
-// note says finished, never landed). No digest for the prefix, one without `prefix` or
-// `max`, an absent id above `max`, or a list emptied or shortened for size: `unknown`,
-// which never unblocks. A digest with only its titles cut still lists every open row.
-// An ask's id (`a<n>`) reads ASKS, the asks by id as the asks module reads them: answered,
-// defaulted or settled is `met`; dismissed (`doneAt`) or archived unanswered `dropped`;
-// else `open`. An answer that parks the work (parksWork) is `met`, seen `parked`. A flip goes
-// to triaged, but one on a dismissed, archived or parking ask goes to the inbox, out of its
-// topic (RISA-4570): a running standing topic takes every triaged item, and a landed topic
-// keeps its lane for an inbox item still naming it. A message's id (`m<n>`) reads MESSAGES, by id as the mailbox lists them:
-// done (a reply marks it done) is `met`, else `open`. An id neither map holds: `unknown`.
-// messagesById builds MESSAGES from the mailboxes' lists: the mailboxes number apart, each
-// from m1, so an id listed in more than one is left out and its wait stays `unknown`.
+// `met` and `dropped` send an item back to triaged. `parked`, a wait that ended with no go for the
+// work, sends it to the inbox, out of its topic (RISA-4570): a running standing topic takes every
+// triaged item, and a landed topic keeps its lane for an inbox item still naming it.
+import * as amend from "./storage/amend.ts";
+import * as fmt from "./items.ts";
+import { containment } from "./backlog-shared.ts";
+import { current } from "./storage/homes.ts";
+import { write } from "./storage/write.ts";
+import { by } from "./backlog-filing.ts";
+import type { BacklogRun } from "./backlog-context.ts";
+import type { Copy } from "./storage/homes.ts";
 
-export type WaitStateName = "met" | "dropped" | "open" | "unknown";
-export interface WaitState {
-  state: WaitStateName;
+type Item = import("./items.ts").Item;
+
+/** The state of what an item waits for. */
+export interface Wait {
+  state: "met" | "dropped" | "parked" | "open" | "unknown";
+  /** What it was seen as, in its own area's word (an item's: its status); null when unknown. */
   seen: string | null;
-  /** The answer that parked the work, only with seen `parked`. */
-  answer?: string;
-}
-export interface WaitContext {
-  own: { id: string; status: string }[];
-  digests?: Record<string, any> | any[] | null;
-  prefix?: string | null;
-  /** The waited-on asks by id ("a12"), as getAsk returns them; absent ones aren't known. */
-  asks?: Record<string, AskSeen | null> | null;
-  /** The waited-on messages by id ("m3"), as the mailbox lists them. */
-  messages?: Record<string, MessageSeen | null> | null;
-}
-/** The fields of an ask its wait reads. */
-export interface AskSeen {
-  answeredAt?: string | null;
-  answer?: string | null;
-  defaulted?: boolean;
-  settled?: boolean;
-  doneAt?: string | null;
-  archived?: boolean;
-  [field: string]: unknown;
-}
-/** The fields of a message its wait reads. */
-export interface MessageSeen {
-  doneAt?: string | null;
-  [field: string]: unknown;
+  /** The end of a flipped item's note, after the id: "landed", "was dropped". */
+  how?: string;
 }
 
-/** An own item's or a digest row's status that meets a wait. */
-const MET = ["landed", "staging", "live"];
+const UNKNOWN: Wait = { state: "unknown", seen: null };
 
-/** A digest's or config's id prefix, "RISA-" or "RISA", as "RISA"; anything else null. */
-export const prefixOf = (p: unknown) =>
-  typeof p === "string" && p ? p.replace(/-$/, "").toUpperCase() : null;
+/** What a finished item's note says of it, by its status. */
+const HOW: Record<string, string> = { landed: "landed", staging: "reached staging", live: "is live" };
 
-/** "RC-11" → { prefix: "RC", n: 11 }, or null. */
-const split = (id: string) => {
-  const m = /^([A-Z][A-Z0-9]*)-(\d+)$/i.exec(id.trim());
-  return m ? { prefix: m[1].toUpperCase(), n: Number(m[2]) } : null;
-};
-
-const fromStatus = (status: string): WaitState => ({
-  state: MET.includes(status) ? "met" : status === "dropped" ? "dropped" : "open",
-  seen: status,
-});
-
-const UNKNOWN: WaitState = { state: "unknown", seen: null };
-
-/**
- * Whether ANSWER may park the work. An ask records no such sign, so the rule is its words: any
- * of these, anywhere, parks. It errs to the inbox on purpose ("don't park it" parks too): a
- * wrong yes costs one triage, a wrong no starts work the user put off.
- */
-const PARKS =
-  /\b(?:park(?:s|ed|ing)?|defer(?:s|red|ring)?|postpone[ds]?|shelved?|later|hold|wait(?:s|ing)?|pause[ds]?|someday|not (?:now|yet))\b/i;
-export const parksWork = (answer: unknown) => typeof answer === "string" && PARKS.test(answer);
-
-/**
- * An ask's wait: answered, defaulted or decided is met (seen `parked` when the answer, whoever
- * gave it, parks the work); dismissed or archived unanswered dropped.
- */
-export function askState(ask: AskSeen | null | undefined): WaitState {
-  if (!ask) return UNKNOWN;
-  const answered = ask.defaulted === true || ask.settled === true || !!ask.answeredAt;
-  if (answered && ask.answer && parksWork(ask.answer))
-    return { state: "met", seen: "parked", answer: ask.answer };
-  if (ask.defaulted === true) return { state: "met", seen: "defaulted" };
-  if (ask.settled === true) return { state: "met", seen: "decided" };
-  if (ask.answeredAt) return { state: "met", seen: "answered" };
-  if (ask.doneAt) return { state: "dropped", seen: "dismissed" };
-  if (ask.archived === true) return { state: "dropped", seen: "archived" };
-  return { state: "open", seen: "open" };
+/** The wait on an item with STATUS, this project's or another's. */
+export function waitOnItem(status: string): Wait {
+  if (HOW[status]) return { state: "met", seen: status, how: HOW[status] };
+  if (status === "dropped") return { state: "dropped", seen: status, how: "was dropped" };
+  return { state: "open", seen: status };
 }
 
-/** A message's wait: done (replied ones are marked done) is met, else open. */
-export function messageState(message: MessageSeen | null | undefined): WaitState {
-  if (!message) return UNKNOWN;
-  return message.doneAt ? { state: "met", seen: "done" } : { state: "open", seen: "open" };
-}
-
-/** An ask's or a message's id ("A12" → { kind: "a", key: "a12" }), else null. */
-export const askOrMessage = (waits: string) => {
-  const m = /^([am])(\d+)$/i.exec(String(waits ?? "").trim());
-  return m ? { kind: m[1].toLowerCase() as "a" | "m", key: `${m[1].toLowerCase()}${Number(m[2])}` } : null;
-};
-
-/**
- * The waited-on messages by id ("m3"), from each mailbox's list: an id in IDS listed by
- * exactly one mailbox, as that mailbox lists it. One more than one mailbox lists is left
- * out (which message the wait means can't be told), so its wait reads `unknown`.
- */
-export function messagesById(mailboxes: any[][], ids: Iterable<string>): Record<string, MessageSeen> {
-  const wanted = new Set(ids);
-  const found: Record<string, MessageSeen> = {};
-  const inMailboxes = new Map<string, number>();
-  for (const listed of mailboxes) {
-    const here = new Set<string>();
-    for (const m of listed ?? []) {
-      const id = String(m?.id ?? "").toLowerCase();
-      if (!wanted.has(id) || here.has(id)) continue;
-      here.add(id);
-      inMailboxes.set(id, (inMailboxes.get(id) ?? 0) + 1);
-      found[id] = m;
-    }
-  }
-  for (const [id, n] of inMailboxes) if (n > 1) delete found[id];
-  return found;
-}
-
-/** The state of the wait on WAITS. */
-export function waitState(
-  waits: string,
-  { own, digests, prefix = null, asks = null, messages = null }: WaitContext,
-): WaitState {
-  const am = askOrMessage(waits);
-  if (am?.kind === "a") return askState(asks?.[am.key]);
-  if (am?.kind === "m") return messageState(messages?.[am.key]);
-  const id = split(waits ?? "");
-  if (!id) return UNKNOWN;
-  const key = `${id.prefix}-${id.n}`;
-  const mine = own.find((i) => i.id.toUpperCase() === key);
-  if (mine) return fromStatus(mine.status);
-  if (id.prefix === prefixOf(prefix)) return UNKNOWN;
-  const all = Array.isArray(digests) ? digests : Object.values(digests ?? {});
-  const d = all.find((x) => prefixOf(x?.items?.prefix) === id.prefix);
-  const items = d?.items;
-  if (!items || typeof items.max !== "number" || !Array.isArray(items.list)) return UNKNOWN;
-  const row = items.list.find((r: any) => String(r?.id ?? "").toUpperCase() === key);
-  if (row) return fromStatus(String(row.status ?? ""));
-  // An absent id reads as finished only from a full list: one emptied or shortened for
-  // size can't say the id isn't open.
-  const total = Object.values(items.counts ?? {}).reduce(
-    (s: number, n: unknown) => s + (typeof n === "number" ? n : 0),
-    0,
-  );
-  if (items.list.length < total) return UNKNOWN;
-  if (!items.list.length && Array.isArray(d.cut) && d.cut.includes("items")) return UNKNOWN;
-  if (id.n > items.max) return UNKNOWN;
-  return { state: "met", seen: "finished" };
-}
-
-/** Where a flipped item goes: the inbox when its ask gave no go, else triaged. */
-export const flipTo = (s: WaitState): "inbox" | "triaged" =>
-  s.seen === "dismissed" || s.seen === "archived" || s.seen === "parked" ? "inbox" : "triaged";
-
-/** The note a flipped item gets. */
-export function unblockNote(waits: string, s: WaitState): string {
-  if (s.seen === "parked")
-    return `unblocked: ${waits} was answered "${(s.answer ?? "").replace(/\s+/g, " ").trim()}"`;
-  if (s.seen === "dismissed" || s.seen === "archived") return `unblocked: ${waits} was ${s.seen} unanswered`;
-  if (s.state === "dropped") return `unblocked: ${waits} was dropped`;
-  if (s.seen === "answered" || s.seen === "defaulted" || s.seen === "decided")
-    return `unblocked: ${waits} was ${s.seen}`;
-  if (s.seen === "done") return `unblocked: ${waits} is done`;
-  if (s.seen === "finished") return `unblocked: ${waits} finished in its project`;
-  if (s.seen === "staging") return `unblocked: ${waits} reached staging`;
-  if (s.seen === "live") return `unblocked: ${waits} is live`;
-  return `unblocked: ${waits} landed`;
-}
-
+/** A blocked item with its wait's state. */
 export interface Resolved {
   id: string;
   waits: string;
-  state: WaitStateName;
+  state: Wait["state"];
   seen: string | null;
   flip: boolean;
   /** The status a flip gives it; null with no flip. An inbox one leaves its topic. */
@@ -199,31 +53,92 @@ export interface Resolved {
   note: string | null;
 }
 
+/** An id as the items spell it, zeros before its number dropped. */
+const plainId = (id: string) =>
+  id
+    .trim()
+    .toUpperCase()
+    .replace(/-0+(?=\d)/, "-");
+
 /**
- * Every blocked item of ITEMS with its wait's state; `flip` the met and dropped ones,
- * each with its note.
+ * Every blocked item of ITEMS with its wait's state, and the ones to flip. OWN: the project's items,
+ * archived ones too, with their derived statuses; STATES: what else is waited for, by the item's
+ * own words for it.
  */
 export function unblockPlan(
   items: { id: string; status: string; waits?: string; prd?: string }[],
-  ctx: WaitContext,
+  own: { id: string; status: string }[],
+  states: Record<string, Wait>,
 ): { items: Resolved[]; flips: Resolved[] } {
-  const resolved = items
-    .filter((i) => i.status === "blocked" && i.waits)
-    .map((i) => {
-      const waits = i.waits as string;
-      const s = waitState(waits, ctx);
-      const flip = s.state === "met" || s.state === "dropped";
-      const to = flip ? flipTo(s) : null;
-      const back = to === "inbox" ? `; back to the inbox${i.prd ? ` from ${i.prd}` : ""}` : "";
-      const note = flip ? `${unblockNote(waits, s)}${back}` : null;
-      return { id: i.id, waits, state: s.state, seen: s.seen, flip, to, note };
-    });
+  const status = new Map(own.map((i) => [i.id.toUpperCase(), i.status]));
+  const resolved = items.flatMap((i): Resolved[] => {
+    if (i.status !== "blocked" || !i.waits) return [];
+    const { waits } = i;
+    const mine = status.get(plainId(waits));
+    const w = mine !== undefined ? waitOnItem(mine) : (states[waits] ?? UNKNOWN);
+    const seen = { id: i.id, waits, state: w.state, seen: w.seen };
+    if (w.state === "open" || w.state === "unknown") return [{ ...seen, flip: false, to: null, note: null }];
+    const parked = w.state === "parked";
+    const back = parked ? `; back to the inbox${i.prd ? ` from ${i.prd}` : ""}` : "";
+    const note = `unblocked: ${waits} ${w.how ?? w.seen}${back}`;
+    return [{ ...seen, flip: true, to: parked ? "inbox" : "triaged", note }];
+  });
   return { items: resolved, flips: resolved.filter((r) => r.flip) };
 }
 
-/**
- * Whether WAITS names another project's item (not PREFIX's); an ask's or a message's id
- * (`a<n>`, `m<n>`) names none.
- */
-export const crossProject = (waits: string, prefix: string | null) =>
-  !/^[am]\d+$/i.test(waits.trim()) && split(waits)?.prefix !== prefixOf(prefix);
+/** `unblock`, for the word that gathers the states. */
+export interface Unblocking {
+  /** What the blocked items wait for, each once. */
+  waits: string[];
+  /** The items' prefix: an id with it is this project's. */
+  prefix: string;
+  /**
+   * The items flipped, given STATES, in one write, and the blocked ones left; DRY: what would be,
+   * with nothing written. Nothing to flip writes nothing.
+   */
+  unblock: (states: Record<string, Wait>, o: { dry: boolean }) => Resolved[];
+}
+
+/** ITEMS and COPY's archived ones, with their derived statuses. */
+function ownWithStatuses(run: BacklogRun, items: Item[], copy: Copy): { id: string; status: string }[] {
+  const all = [...items, ...(copy.archived()?.items ?? [])];
+  const status = containment(run, false);
+  status.prime(all);
+  return all.map((i) => ({ id: i.id, status: status(i) }));
+}
+
+export function unblocking(run: BacklogRun): Unblocking {
+  const now = current(run);
+  const before = now.backlog().items;
+  const waits = before.flatMap((i) => (i.status === "blocked" && i.waits ? [i.waits] : []));
+  return {
+    waits: [...new Set(waits)],
+    prefix: run.form.ids.prefix,
+    unblock: (states, { dry }) => {
+      const planOf = (items: Item[], copy: Copy) =>
+        unblockPlan(items, ownWithStatuses(run, items, copy), states);
+      const plan = planOf(before, now);
+      if (dry || !plan.flips.length) return plan.items;
+      return write(
+        run,
+        "unblock",
+        (p: typeof plan) => {
+          const ids = p.flips.map((f) => f.id);
+          return { ids, text: `unblock ${amend.idList(ids)}` };
+        },
+        (b, c) => {
+          // Again on the copy written: what changed since the first read counts.
+          const p = planOf(b.items, c.copy);
+          const { by: who, date } = by(run);
+          for (const f of p.flips) {
+            const it = fmt.find(run.form, b, f.id);
+            fmt.setField(run.form, it, "status", f.to as string);
+            if (f.to === "inbox") fmt.setField(run.form, it, "prd", "");
+            fmt.addNote(it, { text: f.note as string, by: who, date });
+          }
+          return p;
+        },
+      ).items;
+    },
+  };
+}

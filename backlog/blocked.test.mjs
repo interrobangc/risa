@@ -6,7 +6,6 @@ import { join } from "node:path";
 import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as fmt from "./items.ts";
-import { send } from "../loops/asks/message.ts";
 import { tickRead } from "./tick-read.ts";
 import { configPath } from "../loops/config/config.ts";
 import { FORM } from "./test-form.mjs";
@@ -168,9 +167,9 @@ describe("the blocked status", () => {
       const plain = JSON.parse(cli(main, "prd", "list", "--json", "--items"));
       expect(plain).not.toHaveProperty("closed");
       // The dispatcher tick's read, in this process, is the command's (RISA-4473).
-      const json = (v) => JSON.parse(JSON.stringify(v));
-      expect(json(tickRead(main, { send, fetch: true, digest: true }))).toEqual(read);
-      expect(json(tickRead(main, { send }))).toEqual(plain);
+      const json = ({ notices, ...v }) => (expect(notices).toEqual([]), JSON.parse(JSON.stringify(v)));
+      expect(json(tickRead(main, { fetch: true, digest: true }))).toEqual(read);
+      expect(json(tickRead(main, {}))).toEqual(plain);
     } finally {
       rmSync(archive);
     }
@@ -186,7 +185,7 @@ describe("the blocked status", () => {
       const found = join(other, "risa.json");
       writeFileSync(found, JSON.stringify({ ...own, paths: { ...own.paths, backlog: "elsewhere.md" } }));
       const started = { ...process.env, RISA_CONFIG: found, RISA_CONFIG_FOUND: found };
-      expect(tickRead(main, { send, env: started }).rows.map((r) => r.topic)).toContain("alpha");
+      expect(tickRead(main, { env: started }).rows.map((r) => r.topic)).toContain("alpha");
     } finally {
       rmSync(mine);
       removeTemp(other);

@@ -8,7 +8,7 @@ import { storeNameOf } from "../../loops/config/config.ts";
 import { parseArgs } from "../arguments.ts";
 import { planOf } from "../backlog-filing.ts";
 import type { LandedNames } from "../backlog-filing.ts";
-import type { BacklogRun, Send } from "../backlog-context.ts";
+import type { BacklogRun } from "../backlog-context.ts";
 import { onHubNow } from "./homes.ts";
 import { checkHub, hubConfigured } from "./hub-home.ts";
 import * as q from "./queue.ts";
@@ -17,8 +17,6 @@ import { writeQueued } from "./write.ts";
 
 /** What the queue's commands load only when they need it. */
 export interface QueueLoaded {
-  /** The message sender, to tell refused entries: loaded only when the queue holds an entry. */
-  send: Send | null;
   /** main's commits naming items, loaded only for a claim. */
   landed: LandedNames | null;
 }
@@ -75,29 +73,19 @@ function fileEntry(
   return { already: false, lines: plan.lines(done.result), added: plan.added?.(done.result) };
 }
 
-/**
- * Tell the project's backlog session, in one message, of the refused entries not told yet
- * (as unblock --tell tells it). Without the sender loaded (the queue was empty as this
- * command began) a later command tells them.
- */
-function tellRefused(run: BacklogRun, send: QueueLoaded["send"]): void {
-  const { QUEUE_DIR } = run;
+/** One notice of the refused entries not told yet (notices.ts), for this run's caller to send. */
+function noticeRefused(run: BacklogRun): void {
   // One whose command still runs is its to report (it takes the outcome); told once it's gone.
   // This command's own counts: its drain runs before it takes the outcome another left it.
-  const untold = q.refused(QUEUE_DIR).filter((e) => e.told === false && !running(e));
-  if (!untold.length || !send) return;
-  const text = `backlog: queued while the hub was down, then refused: ${untold
-    .map((e) => `f${e.n} ${e.argv.join(" ")} (${e.refused})`)
-    .join("; ")}`;
-  try {
-    run.warn(send({ main: run.mainCheckout, project: storeNameOf(run.config), text, session: "backlog" }));
-    q.markTold(
-      QUEUE_DIR,
-      untold.map((e) => e.n),
-    );
-  } catch (e) {
-    run.warn(`backlog: refused filings not told: ${textOf(e)}`);
-  }
+  const untold = q.refused(run.QUEUE_DIR).filter((e) => e.told === false && !running(e));
+  if (!untold.length) return;
+  run.notices.push({
+    main: run.mainCheckout,
+    project: storeNameOf(run.config),
+    ids: untold.map((e) => `f${e.n}`),
+    text: q.refusedText(untold),
+    untold: "backlog: refused filings not told",
+  });
 }
 
 /**
@@ -190,7 +178,7 @@ export function drainQueue(
     lock.release();
   }
   if (filed.length) run.warn(`backlog: filed ${filed.length} queued (${filed.join(", ")})`);
-  tellRefused(run, loaded.send);
+  noticeRefused(run);
   return result;
 }
 

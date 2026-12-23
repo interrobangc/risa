@@ -1,0 +1,327 @@
+// The states the unblock pass judges by, and `risa backlog unblock` through its front with asks,
+// messages and another project's digest that are real: on a throwaway repo whose config names a temp
+// bare repo as its inbox store, holding a fixture digest for another project (RC). The store's
+// clones, the mailboxes and the machine name are the test's; nothing reads ~/.risa.
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { answerAsk, createAsk, dismissAsk } from "../asks/asks.ts";
+import { backlogMailbox, createMessage, markDone } from "../asks/messages.ts";
+import { entries, outboxDir } from "../asks/outbox.ts";
+import { DIGEST_V } from "../fleet/fleet-digest.ts";
+import { storeFor } from "../store/private-store-write.ts";
+import * as text from "../test-support/backlog-text.ts";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { pick } from "./dispatch-pick.ts";
+import { itemStates } from "./unblock-states.ts";
+
+/** A fixture digest for project RC: open rows LIST, COUNTS, highest id MAX. */
+const digest = ({ list = [], counts = null, max = 20, cut = [], prefix = "RC" } = {}) => {
+  /** @type {Record<string, number>} */
+  const c = counts ?? {};
+  if (!counts) for (const r of list) c[r.status] = (c[r.status] ?? 0) + 1;
+  return { v: DIGEST_V, project: "rc", items: { prefix, max, counts: c, list }, cut };
+};
+
+const OPEN = [
+  { id: "RC-11", status: "landed", title: "The console's queue" },
+  { id: "RC-12", status: "in-progress", title: "The console's pager" },
+];
+
+describe("another project's items", () => {
+  const states = (/** @type {string} */ waits, /** @type {any} */ d = digest({ list: OPEN })) =>
+    itemStates([waits], "B-", d ? { rc: d } : {})[waits];
+
+  it("an open row by its status: landed is met, dropped dropped, in-progress open", () => {
+    expect(states("RC-11")).toMatchObject({ state: "met", seen: "landed" });
+    expect(states("RC-12")).toEqual({ state: "open", seen: "in-progress" });
+    const dropped = digest({ list: [{ id: "RC-13", status: "dropped" }] });
+    expect(states("RC-13", dropped)).toMatchObject({ state: "dropped", seen: "dropped" });
+  });
+
+  it("absent from a full list at or below max is met as finished, and never said to have landed", () => {
+    expect(states("RC-20")).toMatchObject({ state: "met", seen: "finished" });
+    expect(states("RC-7").how).not.toMatch(/landed/);
+  });
+
+  it("above max, an emptied or shortened list, or no digest for the prefix has no state", () => {
+    expect(states("RC-21")).toBeUndefined();
+    const counts = { landed: 1, "in-progress": 1 };
+    expect(states("RC-7", digest({ list: [], counts, cut: ["items"] }))).toBeUndefined();
+    expect(states("RC-7", digest({ list: OPEN.slice(0, 1), counts }))).toBeUndefined();
+    expect(states("XY-3")).toBeUndefined();
+    expect(states("RC-7", null)).toBeUndefined();
+  });
+
+  it("this project's own id has none, whatever a digest lists", () => {
+    expect(states("B-4", digest({ list: [{ id: "B-4", status: "landed" }], prefix: "B" }))).toBeUndefined();
+  });
+
+  it("a digest without prefix or max gives none", () => {
+    for (const field of ["max", "prefix"]) {
+      const d = digest({ list: OPEN });
+      delete (/** @type {any} */ (d.items)[field]);
+      expect(states("RC-11", d)).toBeUndefined();
+    }
+  });
+
+  it("a digest with only its titles cut still resolves, and a prefix with its dash matches", () => {
+    const cut = digest({ list: OPEN.map(({ title: _t, ...r }) => r), cut: ["items"], prefix: "RC-" });
+    expect(states("RC-11", cut)).toMatchObject({ state: "met", seen: "landed" });
+    expect(states("RC-7", cut)).toMatchObject({ state: "met", seen: "finished" });
+  });
+});
+
+const BACKLOG = `# Backlog
+
+## PRDs
+
+| PRD | Flags | After | Hot files | Doc and notes |
+| --- | ----- | ----- | --------- | ------------- |
+| \`alpha\` | — | — | — | the alpha topic |
+| \`beta\` | standing | — | — | the beta fixes |
+
+## Items
+
+${[
+  ["B-1", "Done own work", "dropped"],
+  ["B-2", "Waits on a dropped item", "triaged"],
+  ["B-3", "Waits on RC's landed item", "triaged"],
+  ["B-4", "Waits on RC's finished item", "triaged"],
+  ["B-5", "Waits on RC's open item", "triaged"],
+  ["B-6", "Waits on own open item", "triaged"],
+  ["B-7", "Waits on an answered ask", "triaged"],
+  ["B-8", "Waits on a done message", "triaged"],
+  ["B-9", "Waits on an open ask", "triaged"],
+  ["B-10", "A fix the user may park", "triaged", "beta"],
+]
+  .map(
+    ([id, title, status, prd = "alpha"]) =>
+      `### ${id} · bug · ${title}\n\n- status: ${status}\n- prd: ${prd}\n- owner:\n- commit:\n`,
+  )
+  .join("\n")}`;
+
+describe("backlog unblock, on real asks and messages", () => {
+  /** @type {string} */ let root;
+  /** @type {string} */ let main;
+  /** @type {string} */ let box;
+  /** @type {Record<string, string>} */ let env;
+
+  const run = (/** @type {string} */ cmd, /** @type {string[]} */ args, extra = {}) =>
+    runGroup(cmd, args, { cwd: main, encoding: "utf8", env: { ...env, ...extra } });
+  const git = (/** @type {string[]} */ ...a) => {
+    const r = run("git", a);
+    if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
+    return String(r.stdout).trim();
+  };
+  const CLI = new URL("../commands/backlog-front.ts", import.meta.url).pathname;
+  const cli = (/** @type {string[]} */ ...a) => run("node", [CLI, ...a]);
+  const ok = (/** @type {string[]} */ ...a) => {
+    const r = cli(...a);
+    if (r.status !== 0) throw new Error(`backlog ${a.join(" ")}: ${r.stderr}`);
+    return r;
+  };
+  const item = (/** @type {string} */ id) =>
+    text.parse(readFileSync(join(main, "plans/backlog.md"), "utf8")).items.find((i) => i.id === id);
+  const commits = () => Number(git("rev-list", "--count", "HEAD"));
+  /** The config with its inbox store at REPO. */
+  const configWith = (/** @type {string} */ repo, /** @type {string} */ name) => {
+    const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    config.inbox = { repo };
+    const path = join(root, name);
+    writeFileSync(path, JSON.stringify(config, null, 2));
+    return path;
+  };
+
+  beforeAll(() => {
+    root = realpathSync(tempDir("unblock-test-"));
+    main = join(root, "repo");
+    box = join(root, "box");
+    const remote = join(root, "store.git");
+    runGroup("git", ["init", "-q", "--bare", remote]);
+    const machine = join(root, "machine.json");
+    writeFileSync(machine, JSON.stringify({ repos: [{ path: main }] }));
+    env = {
+      ...process.env,
+      BACKLOG_BY: "",
+      GIT_AUTHOR_NAME: "Test",
+      GIT_COMMITTER_NAME: "Test",
+      RISA_CONFIG: configWith(remote, "risa.json"),
+      RISA_INBOX_STORE: join(root, "clones"),
+      RISA_MESSAGES_DIR: box,
+      RISA_ASKS_DIR: join(root, "asks"),
+      RISA_MACHINE_NAME: "mac-a",
+      // A temp HOME for the outbox; nothing listens on port 1, so a send queues there.
+      HOME: join(root, "home"),
+      RISA_HUB_URL: "postgres://fleet:secret@127.0.0.1:1/fleet",
+      RISA_MACHINE_KEY: join(root, "mac-a.key"),
+      RISA_MACHINE_CONFIG: machine,
+    };
+    const store = storeFor(remote, { env: { RISA_INBOX_STORE: join(root, "writer-clones") } });
+    const rc = digest({ list: OPEN, max: 20 });
+    store.write("rc.status.json", () => `${JSON.stringify(rc)}\n`, "digest: rc");
+    runGroup("git", ["init", "-q", "-b", "dev", main]);
+    git("config", "user.email", "test@example.com");
+    git("config", "user.name", "Test");
+    git("config", "commit.gpgsign", "false");
+    mkdirSync(join(main, "plans"));
+    writeFileSync(join(main, "plans/backlog.md"), BACKLOG);
+    // A backlog session record: the project's own messages go to its own mailbox here.
+    mkdirSync(join(main, ".loops", ".sessions"), { recursive: true });
+    writeFileSync(
+      join(main, ".loops", ".sessions", "backlog.json"),
+      JSON.stringify({ pid: 1, kind: "backlog", ended: "2026-11-28T09:00:00Z", exit: 0 }),
+    );
+    writeFileSync(join(main, ".gitignore"), ".loops/\n");
+    git("add", ".");
+    git("commit", "-q", "-m", "init");
+    ok("set", "B-2", "waits=B-1");
+    ok("set", "B-3", "waits=RC-11");
+    ok("set", "B-4", "waits=RC-7");
+    ok("set", "B-5", "waits=RC-12");
+    ok("set", "B-6", "waits=B-5");
+    // An answered ask, an open one and a done message, in the test's own folders.
+    const asksDir = join(root, "asks");
+    const question = { kind: "question", topic: "alpha", text: "Ship the pager?", options: ["Yes", "No"] };
+    const answered = createAsk(asksDir, question);
+    answerAsk(asksDir, answered.id, "1");
+    const open = createAsk(asksDir, question);
+    const from = { project: "fixture", machine: "mac-a", session: "coordinator" };
+    const told = createMessage(box, { from, to: "fixture", text: "the pager is in" });
+    markDone(box, told.id);
+    ok("set", "B-7", `waits=${answered.id}`);
+    ok("set", "B-8", `waits=${told.id}`);
+    ok("set", "B-9", `waits=${open.id}`);
+    git("commit", "-q", "--allow-empty", "-m", "hand commit");
+  });
+  afterAll(() => removeTemp(root));
+
+  it("--dry-run writes nothing and --json lists the items and their states", () => {
+    const before = commits();
+    const r = ok("unblock", "--dry-run", "--json");
+    const out = JSON.parse(r.stdout);
+    expect(out.dryRun).toBe(true);
+    expect(out.items.map((/** @type {any} */ i) => [i.id, i.waits, i.state, i.seen, i.flipped])).toEqual([
+      ["B-2", "B-1", "dropped", "dropped", false],
+      ["B-3", "RC-11", "met", "landed", false],
+      ["B-4", "RC-7", "met", "finished", false],
+      ["B-5", "RC-12", "open", "in-progress", false],
+      ["B-6", "B-5", "open", "blocked", false],
+      ["B-7", "a1", "met", "answered", false],
+      ["B-8", "m1", "met", "done", false],
+      ["B-9", "a2", "open", "open", false],
+    ]);
+    expect(commits()).toBe(before);
+    expect(item("B-2")?.status).toBe("blocked");
+  });
+
+  it("an unreachable store leaves the cross-project items blocked, with one warning", () => {
+    const before = commits();
+    const r = run("node", [CLI, "unblock"], {
+      RISA_CONFIG: configWith(join(root, "no-such-store.git"), "risa-gone.json"),
+      RISA_INBOX_STORE: join(root, "gone-clones"),
+    });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr.trim().split("\n")).toEqual([
+      expect.stringMatching(/^backlog: unblock: no fleet digest names RC \(.*\): their waits stay unknown$/),
+    ]);
+    const lines = r.stdout.trim().split("\n");
+    expect(lines[0]).toBe("B-2 unblocked: B-1 was dropped");
+    // The ask's and the message's waits read their own folders, not the store.
+    expect(lines.slice(1).map((l) => l.split(" ")[0])).toEqual(["B-7", "B-8"]);
+    for (const id of ["B-7", "B-8"]) expect(item(id)).toMatchObject({ status: "triaged" });
+    expect(item("B-9")).toMatchObject({ status: "blocked", waits: "a2" });
+    expect(item("B-2")).toMatchObject({ status: "triaged" });
+    expect(item("B-2")?.waits).toBeUndefined();
+    expect(item("B-2")?.notes).toMatch(/: unblocked: B-1 was dropped$/);
+    for (const id of ["B-3", "B-4", "B-5"]) expect(item(id)?.status).toBe("blocked");
+    expect(commits()).toBe(before + 1);
+    git("commit", "-q", "--allow-empty", "-m", "hand commit");
+  });
+
+  it("flips the met items to triaged in one commit, clears waits, notes them, and --tell tells once", () => {
+    const before = commits();
+    const r = ok("unblock", "--tell");
+    // The hub is dead: the one tell queues in the outbox, said once on stderr.
+    expect(r.stderr).toMatch(/^fleet: the hub can't serve the messages .*\n$/);
+    expect(r.stdout.trim().split("\n")).toEqual([
+      "B-3 unblocked: RC-11 landed",
+      "B-4 unblocked: RC-7 finished in its project",
+      expect.stringMatching(/^queued to fixture in this machine's outbox: /),
+    ]);
+    expect(commits()).toBe(before + 1);
+    expect(git("log", "-1", "--format=%s")).toBe("chore(backlog): unblock B-3, B-4");
+    expect(item("B-3")).toMatchObject({ status: "triaged", prd: "alpha" });
+    expect(item("B-3")?.waits).toBeUndefined();
+    expect(item("B-3")?.notes).toMatch(/: unblocked: RC-11 landed$/);
+    expect(item("B-4")?.notes).toMatch(/: unblocked: RC-7 finished in its project$/);
+    expect(item("B-5")).toMatchObject({ status: "blocked", waits: "RC-12" });
+    expect(item("B-6")).toMatchObject({ status: "blocked", waits: "B-5" });
+    const messages = entries({ dir: outboxDir(env) });
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toMatchObject({ to: "fixture", from: { project: "fixture", session: "backlog" } });
+    expect(messages[0].text).toContain("B-3 (RC-11 landed)");
+    expect(messages[0].text).toContain("B-4 (RC-7 finished in its project)");
+    git("commit", "-q", "--allow-empty", "-m", "hand commit");
+  });
+
+  it("nothing to flip makes no commit and tells nobody", () => {
+    const before = commits();
+    const r = ok("unblock", "--tell");
+    expect(r.stdout.trim()).toBe("nothing to unblock (3 still blocked)");
+    expect(commits()).toBe(before);
+    expect(entries({ dir: outboxDir(env) })).toHaveLength(1);
+  });
+
+  it("an item whose ask parked it starts no standing topic; one answered yes does (RISA-4570)", () => {
+    const asksDir = join(root, "asks");
+    /** What the dispatcher would do about beta once B-10's ask is answered ANSWER. */
+    const afterAnswer = (/** @type {string} */ answer) => {
+      const ask = createAsk(asksDir, { kind: "question", topic: "beta", text: "Fix it now?" });
+      answerAsk(asksDir, ask.id, answer);
+      ok("set", "B-10", "prd=beta", `waits=${ask.id}`);
+      ok("unblock");
+      const rows = JSON.parse(ok("prd", "list", "--json").stdout).filter(
+        (/** @type {any} */ r) => r.topic === "beta",
+      );
+      expect(rows).toHaveLength(1);
+      return pick({
+        now: Date.parse("2026-11-28T10:00:00Z"),
+        rows,
+        caps: { prds: 4, planners: 1, fixesMin: 1 },
+      });
+    };
+    expect(afterAnswer("Yes, build it")).toMatchObject({ action: "start", topic: "beta" });
+    expect(item("B-10")).toMatchObject({ status: "triaged", prd: "beta" });
+    expect(afterAnswer("Park for a later wave and design it then").action).toBe("none");
+    expect(item("B-10")).toMatchObject({ status: "inbox", prd: "" });
+    expect(item("B-10")?.waits).toBeUndefined();
+  });
+
+  it("a dismissed ask sends its item to the inbox, and a message both mailboxes number holds its own", () => {
+    const asksDir = join(root, "asks");
+    const ask = createAsk(asksDir, { kind: "question", topic: "beta", text: "Paint the pager?" });
+    dismissAsk(asksDir, ask.id);
+    ok("set", "B-10", "prd=beta", `waits=${ask.id}`);
+    // B-8's wait again, on a done message whose number the backlog session's mailbox has too.
+    const from = { project: "fixture", machine: "mac-a", session: "coordinator" };
+    const other = createMessage(backlogMailbox(main), { from, to: "fixture", text: "another m1" });
+    expect(other?.id).toBe("m1");
+    ok("set", "B-8", "waits=m1");
+    const { items } = JSON.parse(ok("unblock", "--json").stdout);
+    const seen = (/** @type {string} */ id) => items.find((/** @type {any} */ i) => i.id === id);
+    expect(seen("B-10")).toEqual({
+      id: "B-10",
+      waits: ask.id,
+      state: "dropped",
+      seen: "dismissed",
+      to: "inbox",
+      note: `unblocked: ${ask.id} was dismissed unanswered; back to the inbox from beta`,
+      flipped: true,
+    });
+    expect(seen("B-8")).toMatchObject({ state: "unknown", seen: null, flipped: false });
+    expect(item("B-10")).toMatchObject({ status: "inbox", prd: "" });
+    expect(item("B-8")).toMatchObject({ status: "blocked", waits: "m1" });
+  });
+});
