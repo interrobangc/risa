@@ -14,7 +14,7 @@ import { prefsText as readPrefs } from "../roles/door.ts";
 import { anchorsRun } from "../checks/anchors.ts";
 import { loadConfig } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { isFieldsLine, mergedSlices, sliceSections } from "../planning/door.ts";
+import { isFieldsLine, mergedSlices, openRows, sliceSections } from "../planning/door.ts";
 import { jobState, readRecords } from "../jobs/door.ts";
 import { ageOf } from "../shared/age.ts";
 import { mainCheckout } from "../shared/checkout.ts";
@@ -63,47 +63,6 @@ function withoutSlices(lines: string[], heads: Set<string>) {
   return out;
 }
 
-const cellsOf = (line: string) =>
-  line
-    .trim()
-    .replace(/^\||\|$/g, "")
-    .split("|")
-    .map((c) => c.trim());
-
-/**
- * The Status section with its table cut to rows whose State isn't `landed`, and the
- * open slices as { n, wave } (the slice number is the Slice cell's leading digits).
- */
-function readStatus(status: string[]) {
-  const out: string[] = [];
-  const open: { n: number; wave: number }[] = [];
-  let cols: string[] | null = null;
-  for (const line of status) {
-    if (!/^\s*\|/.test(line)) {
-      cols = null;
-      out.push(line);
-      continue;
-    }
-    const cells = cellsOf(line);
-    if (!cols) {
-      cols = cells.map((c) => c.toLowerCase());
-      out.push(line);
-      continue;
-    }
-    if (cells.every((c) => /^:?-+:?$/.test(c))) {
-      out.push(line);
-      continue;
-    }
-    const cell = (name: string) => cells[cols!.indexOf(name)] ?? "";
-    if (/^landed\b/i.test(cell("state"))) continue;
-    out.push(line);
-    const n = /^\d+/.exec(cell("slice"));
-    const wave = /^\d+/.exec(cell("wave"));
-    if (n && wave) open.push({ n: Number(n[0]), wave: Number(wave[0]) });
-  }
-  return { lines: out, open };
-}
-
 /**
  * Whether a job record is the topic's: its `topic`, its owner `prd-<topic>`, or started in
  * CHECKOUT, the topic's worktree, RISA-4021.
@@ -142,9 +101,8 @@ export function digestLines({
   const out: string[] = [];
   const part = (title: string, body: string[]) => out.push(`### ${title}`, ...body, "");
 
-  const status = section(plan, "Status");
-  const st = status ? readStatus(status) : { lines: [], open: [] };
-  part("Status", status ? st.lines.slice(1) : ["no Status section"]);
+  const status = openRows(planText);
+  part("Status", status?.lines ?? ["no Status section"]);
 
   const sections = sliceSections(planText);
   const heads = new Set(sections.map((s) => s.heading));
@@ -162,8 +120,9 @@ export function digestLines({
       ? `${left} merged slice section(s) left out: \`${planPath}\`, heading \`### Slice <n>\``
       : "no merged slice sections left out",
   ]);
-  const wave = st.open.length ? Math.min(...st.open.map((o) => o.wave)) : null;
-  const wanted = wave === null ? [] : st.open.filter((o) => o.wave === wave).map((o) => o.n);
+  const open = status?.open ?? [];
+  const wave = open.length ? Math.min(...open.map((o) => o.wave)) : null;
+  const wanted = wave === null ? [] : open.filter((o) => o.wave === wave).map((o) => o.n);
   const waveLines = wanted.flatMap((n) => {
     const s = sections.find((x) => x.n === n);
     if (!s) return [];

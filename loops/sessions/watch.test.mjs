@@ -13,7 +13,6 @@ import {
   leftRunning,
   nextState,
   parseUntil,
-  planStates,
   readBranchesMerged,
   readMarks,
   readTipMerged,
@@ -743,10 +742,7 @@ describe("watchFacts and the state", () => {
       f("topic-4", "slice/topic/4", [agent], { changes: ["db/migrations/0009_x.sql"] }),
       f("other-4", "slice/other/4", [agent]),
     ];
-    const plan = planStates(
-      "# Plan\n\n## Status\n\n| Slice | Wave | State | Merge |\n| - | - | - | - |\n| 4 | 3 | handed off | — |\n\n## Other\n| 5 | 1 | merged | x |\n",
-    );
-    expect(plan).toEqual({ 4: "handed off" });
+    const plan = { 4: "handed off" };
     const out = watchFacts({ topic: "topic", facts, plan, asks: [{ id: "a3", text: "slice 4 is stuck" }] });
     expect(out.orchestrator).toEqual({ lastActivityAt: at(3), stopped: false, running: false });
     expect(out.workers).toEqual([
@@ -880,6 +876,38 @@ describe("the command", () => {
     expect(r.status).toBe(0);
     expect(r.stderr).toMatch(/^watch: writing the state: /m);
     expect(JSON.parse(r.stdout).topic).toBe("topic");
+    rmSync(join(watchDir, "topic"), { recursive: true, force: true });
+  });
+
+  // The plan's rows come from planning's one reader (RISA-4925): the builder's wave and the merge
+  // were read as the state, and an added column moved it.
+  it.each([
+    [
+      "a builder's table",
+      "Part",
+      "| Part | Title | Wave | State | Merge |",
+      "| 4 | Crust | 2 | handed off | |",
+    ],
+    ["no wave column", "Slice", "| Slice | State | Merge |", "| 4 | handed off | abc |"],
+    [
+      "a column added before State",
+      "Slice",
+      "| Slice | Item | Wave | State |",
+      "| 4: Crust | X-1 | 2 | handed off |",
+    ],
+  ])("reads a worker's state from the plan: %s", (_, unit, head, row) => {
+    beat(30);
+    const plans = join(loops, "topic", "plans");
+    mkdirSync(plans, { recursive: true });
+    writeFileSync(
+      join(plans, "topic-plan.md"),
+      `# Plan\n\n## Status\n\n${head}\n${head.replace(/[^|]+/g, " - ")}\n${row}\n\n## ${unit} 4: Crust\n`,
+    );
+    const r = JSON.parse(watch("--json").stdout);
+    expect(r.workers).toEqual([
+      expect.objectContaining({ action: "none", reason: expect.stringMatching(/_Status_: handed off$/) }),
+    ]);
+    rmSync(plans, { recursive: true, force: true });
     rmSync(join(watchDir, "topic"), { recursive: true, force: true });
   });
 

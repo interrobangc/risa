@@ -33,5 +33,15 @@ export {
   sliceRows,
   sliceSections,
 } from "./slice-fields.ts";
+export {
+  fromUserLines,
+  openRows,
+  runsThrough,
+  slicesLeft,
+  statusRows,
+  writeRows,
+  writeWaveLine,
+} from "./status.ts";
 export type { PlanKind, ReadOpts as PlanReadOpts } from "./plan-home.ts";
 export type { SliceFields, UnitKind } from "./slice-fields.ts";
+export type { StatusRow } from "./status.ts";

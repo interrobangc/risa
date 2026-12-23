@@ -12,7 +12,6 @@ import {
   itemsLeft,
   landedTopics,
   lastLanding,
-  slicesLeft,
   tailOf,
   triagedOf,
   workItemsLeft,
@@ -221,19 +220,6 @@ describe("itemsLeft", () => {
   });
 });
 
-// RISA-2548: a no-op row has nothing left to run.
-describe("slicesLeft", () => {
-  it("finishes a no-op slice, and only one whose state opens with it", () => {
-    const rows = [
-      "| 4 | 1 | no-op (small-prompt rule) | |",
-      "| 5 | 1 | No-op | |",
-      "| 6 | 2 | planned | |",
-      "| 7 | 2 | planned, no-op later | |",
-    ];
-    expect(slicesLeft(plan(rows.join("\n")))).toEqual(["6", "7"]);
-  });
-});
-
 // RISA-2504: rm closes a topic whose only items left are triaged follow-ups.
 describe("workItemsLeft", () => {
   const item = (id, status) => ({ id, status });
@@ -272,21 +258,5 @@ describe("workItemsLeft", () => {
     expect([clear.status, clear.stdout.trim()]).toEqual([0, ""]);
     const open = cli([item("A", "triaged"), item("E", "ready")]);
     expect([open.status, open.stdout.trim()]).toEqual([1, "E"]);
-  });
-});
-
-describe("slicesLeft on a plan of parts (RISA-4686)", () => {
-  const parts = (...states) =>
-    `# Plan: T\n\n## Status\n\n| Part | Title | Wave | State | Merge |\n| - | - | - | - | - |\n${states
-      .map((s, i) => `| ${i + 1} | Lamp | 1 | ${s} | |`)
-      .join("\n")}\n\n${states.map((_, i) => `## Part ${i + 1}: Lamp\n\nText.\n`).join("\n")}`;
-
-  it("lists the parts not finished, and none once every row is done or landed", () => {
-    expect(slicesLeft(parts("landed", "done", "to do", "building"))).toEqual(["3", "4"]);
-    expect(slicesLeft(parts("landed", "done"))).toEqual([]);
-  });
-
-  it("counts a part the table never listed", () => {
-    expect(slicesLeft(`${parts("done")}\n## Part 2: Wick\n\nText.\n`)).toEqual(["2"]);
   });
 });

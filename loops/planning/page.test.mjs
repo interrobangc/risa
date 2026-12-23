@@ -2,7 +2,7 @@
 // and loads with require() beside no backlog/ and on a broken config, the seal stops an import it doesn't list, and no
 // module here names what planning must never know.
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import { brokenSeals } from "../checks/context-report.ts";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
@@ -26,6 +26,23 @@ const imported = (
     /** @type {any} */ ({ edges: [{ from, to, fromContext, toContext }], fromShared: [], required: [] }),
     { planning: /** @type {any} */ ({ ...seal, leaving: {} }) },
   );
+
+const ROOT = join(HERE, "../..");
+/** The code outside planning, tests and their helpers aside: each file's lines, its comments' left out. */
+const outside = () =>
+  ["loops", "backlog", "ci", "release", "bin"].flatMap((top) =>
+    readdirSync(join(ROOT, top), { recursive: true, withFileTypes: true })
+      .filter((f) => f.isFile() && (/\.(?:ts|mjs|sh)$/.test(f.name) || top === "bin"))
+      .map((f) => relative(ROOT, join(f.parentPath, f.name)))
+      .filter((f) => !/^loops\/(?:planning|test-support)\/|\/node_modules\/|\.test\.mjs$|-fixture\./.test(f))
+      .map((file) => ({ file, lines: codeLines(readFileSync(join(ROOT, file), "utf8")) })),
+  );
+const codeLines = (/** @type {string} */ text) =>
+  text.split("\n").filter((l) => !/^\s*(?:\/\/|\/?\*|#(?!#))/.test(l));
+
+/** Whether LINE looks for a plan's _Status_: its heading, in a pattern or a string, or its name handed to a section reader. */
+const findsStatus = (/** @type {string} */ line) =>
+  /##(?:\s|\\s|\[[^\]]*\])[+*]?\s*Status\b|\bsection\w*\(.*["']Status["']/i.test(line);
 
 describe("planning's page", () => {
   it("lists every name the door exports, and none it doesn't", () => {
@@ -74,6 +91,25 @@ describe("planning's page", () => {
       neverNames(readFileSync(join(HERE, f), "utf8")).map((w) => `${f}: ${w}`),
     );
     expect(modules).toContain("plan-home.ts");
+    expect(found).toEqual([]);
+  });
+
+  it("knows a line that looks for a _Status_ heading", () => {
+    for (const line of [
+      "const m = /^## Status[ \\t]*\\n/m.exec(text);",
+      "lines.findIndex((l) => /^##\\s+Status\\s*$/.test(l));",
+      'const at = text.indexOf("## Status");',
+      'section(lines, "Status")',
+      "awk '/^## Status/{p=1}' \"$plan\"",
+    ])
+      expect(findsStatus(line), line).toBe(true);
+    expect(findsStatus('part("Status", ["no Status section"]);')).toBe(false);
+  });
+
+  it("is kept outside: no other file looks for a _Status_ heading", () => {
+    const found = outside().flatMap(({ file, lines }) =>
+      lines.filter(findsStatus).map((l) => `${file}: ${l.trim()}`),
+    );
     expect(found).toEqual([]);
   });
 });

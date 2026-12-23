@@ -15,7 +15,6 @@ import {
   doneFlags,
   handoffOutcome,
   replanClose,
-  slicesLeft,
   belowWave,
   handOverGo,
   standingClose,
@@ -74,21 +73,6 @@ const runLog = () => {
 };
 
 describe("the pure part", () => {
-  it("reads the slices left from _Status_, whatever the table's columns", () => {
-    expect(slicesLeft(plan(MERGED))).toEqual([]);
-    expect(
-      slicesLeft(
-        plan(`${MERGED}\n| 3 | 2 | not started | |\n| 4 | 2 | handed off | |\n| 5 | 2 | ✅ merged | x |`),
-      ),
-    ).toEqual(["3", "4"]);
-    expect(
-      slicesLeft("## Status\n\n| Slice | State |\n| --- | --- |\n| 1 | dropped |\n| 2 | moved to x |\n"),
-    ).toEqual([]);
-    // No table to read: unknown, not "nothing left".
-    expect(slicesLeft("# Plan\n\n## Status\n\nAll done.\n")).toBeNull();
-    expect(slicesLeft("# Plan\n")).toBeNull();
-  });
-
   it("marks done with the row's flags, never a standing or missing row", () => {
     const rows = [
       { topic: "a", flags: [] },
