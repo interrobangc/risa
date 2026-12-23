@@ -135,6 +135,16 @@ export function describe(role: string, facts: RoleFacts): RoleGets {
   };
 }
 
+/**
+ * The model a run of ROLE on MODEL is done again on when that wasn't enough, or null: it is on that one
+ * already. A model as a plan names it.
+ */
+export function stepsUpTo(role: string, model: string): string | null {
+  // Given no facts, it is the models the table itself names.
+  const again = Object.values(describe(role, { when: "reopen" }).model);
+  return again.includes(model) ? null : (again[0] ?? null);
+}
+
 /** Whether the table has NAME. A session may hold a kind it lacks: another release's, or none. */
 export const isRole = (name: string | null | undefined): name is RoleName =>
   typeof name === "string" && Object.hasOwn(ROLES, name);

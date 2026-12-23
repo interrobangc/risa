@@ -20,12 +20,12 @@ The reading, the prompts and the stack load on their first call, since the lande
 
 ## What it must never know
 
-- What a role's prompt, docs or model table say: agent roles knows. Build hands it facts and gets the text. _Today: which model steps up, in `slice-failures.ts`, `slice-step-up.ts`, `slice-session.ts` and `slice-prompt.ts`._
+- What a role's prompt, docs or model table say: agent roles knows. Build hands it facts and gets the text. Which model a slice steps up to is its `stepsUpTo`; what a first attempt is stored as is `redo-log.ts`'s own word.
 - How a session is started or ended, a CLI's flags, an account's folder, a record's fields: sessions knows. _Today: `slice-session.ts`, `slice-handoff.ts`, `slice-context.ts`._
 - Which topic runs next, how many slices may run at once, whether a drain is on: scheduling knows. Build asks for a slot, and waits for one. _Today: `slot-wait.ts`, `slice-start-probe.ts`, `slice-session.ts`._
 - The dispatcher's state or jobs. _Today: `topic-prompt.ts`._
 - How work reaches the trunk, or which side projects exist: landing knows. _Today: `slice-prompt.ts`._
-- How a check's log, a verdict, a cost row or a worker's processes are stored. _Today: `slice-failures.ts`._
+- How a check's log, a verdict, a cost row or a worker's processes are stored. Where the check log is, and what it says, is testing's; a review's blockers are review's.
 
 ## Others must never
 

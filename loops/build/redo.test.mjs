@@ -1,4 +1,4 @@
-// The rerun log (slice-redo.ts) and slice-session.ts redo in a throwaway repo: a plan with
+// The rerun log and brief (redo-log.ts, redo-brief.ts) and slice-session.ts redo in a throwaway repo: a plan with
 // Sonnet and Opus slices, slice worktrees cut from prd/t, and a stub claude standing in for
 // the headless session runner (it logs each call, so the stop shows).
 import {
@@ -14,8 +14,8 @@ import {
 import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { stubHookConfig } from "../test-support/config-fixture.mjs";
+import { codeBlockerBrief } from "./redo-brief.ts";
 import {
-  codeBlockerBrief,
   recordRedo,
   redoBriefPath,
   redoCount,
@@ -23,9 +23,9 @@ import {
   redoPath,
   RedoRefusal,
   sonnetTokens,
-} from "./slice-redo.ts";
+} from "./redo-log.ts";
 import { recordVerdict } from "../review/door.ts";
-import { handoffPath } from "../build/handoff.ts";
+import { handoffPath } from "./handoff.ts";
 import { weightedTokens } from "../usage/door.ts";
 import { jsonl, reply, user } from "../usage/transcript-fixture.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
@@ -35,7 +35,8 @@ import { projectFolder } from "../test-support/transcripts.ts";
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
-const LAUNCHER = new URL("./slice-session.ts", import.meta.url).pathname;
+const LAUNCHER = new URL("../sessions/slice-session.ts", import.meta.url).pathname;
+const MODEL = new URL("./slice-model.ts", import.meta.url).pathname;
 
 const TIP = "a".repeat(40);
 
@@ -213,7 +214,7 @@ describe("slice-session.ts redo", () => {
       [
         "--input-type=module",
         "-e",
-        `import { modelOf } from ${JSON.stringify(LAUNCHER)}; console.log(modelOf(${JSON.stringify(main)}, ${JSON.stringify(prdDir)}, "t", "${n}"));`,
+        `import { modelOf } from ${JSON.stringify(MODEL)}; console.log(modelOf(${JSON.stringify(main)}, ${JSON.stringify(prdDir)}, "t", "${n}"));`,
       ],
       { cwd: main, env, encoding: "utf8" },
     ).stdout.trim();
