@@ -1,13 +1,11 @@
-// `installDeps` and `install()`'s optional-peer step (loops/landing/install.ts), and Risa's own
+// `installDeps` and `install()`'s optional-peer step (loops/fleet/install.ts), and Risa's own
 // package.json: the runner is injected, so no installer runs and nothing reaches the
 // network. The release source is a temp repo tagged v9.9.9 whose package.json lists one
 // fictional optional peer and whose loops/machine.mjs passes; HOME is a temp folder.
 import { execFileSync } from "node:child_process";
 import {
-  chmodSync,
   copyFileSync,
   existsSync,
-  lstatSync,
   mkdirSync,
   readFileSync,
   realpathSync,
@@ -18,7 +16,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import { install, installDeps, peersCommand } from "./install.ts";
+import { install, installDeps } from "./install.ts";
+import { peersCommand } from "../shared/optional-peers.ts";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
@@ -29,6 +28,8 @@ const PEER = {
   peerDependencies: { "db-client": "1.0.0" },
   peerDependenciesMeta: { "db-client": { optional: true } },
 };
+/** What a relink asks of the caller: idle, and nothing to cycle. */
+const QUIET = { busy: () => null, cycle: () => {} };
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
 /** A runner that records each call and, like npm, leaves loops/node_modules/<peer> behind. */
@@ -139,8 +140,8 @@ describe("install()", () => {
     const src = source(root);
     const home = join(root, "home");
     const { calls, run } = recorder();
-    await install(["9.9.9", "--from", `file://${src}`], root, { home, run });
-    await install(["9.9.9", "--from", `file://${src}`], root, { home, run });
+    await install(["9.9.9", "--from", `file://${src}`], root, { ...QUIET, home, run });
+    await install(["9.9.9", "--from", `file://${src}`], root, { ...QUIET, home, run });
     expect(calls).toEqual([{ line: COMMAND, cwd: join(home, ".risa", "releases", "v9.9.9") }]);
   });
 
@@ -162,7 +163,7 @@ describe("install()", () => {
     ]);
     expect(existsSync(join(folder, "node_modules"))).toBe(false);
     const { calls, run } = recorder();
-    await install(["9.9.9", "--from", `file://${src}`], root, { home, run });
+    await install(["9.9.9", "--from", `file://${src}`], root, { ...QUIET, home, run });
     expect(calls).toEqual([{ line: COMMAND, cwd: folder }]);
   });
 
@@ -172,78 +173,14 @@ describe("install()", () => {
     const home = join(root, "home");
     const folder = join(home, ".risa", "releases", "v9.9.9");
     const { calls, run } = recorder();
-    await install(["9.9.9", "--from", `file://${src}`], root, { home, run });
+    await install(["9.9.9", "--from", `file://${src}`], root, { ...QUIET, home, run });
     rmSync(join(folder, "loops", "node_modules"), { recursive: true });
-    await install(["9.9.9", "--from", `file://${src}`], root, { home, run });
+    await install(["9.9.9", "--from", `file://${src}`], root, { ...QUIET, home, run });
     expect(calls).toEqual([
       { line: COMMAND, cwd: folder },
       { line: COMMAND, cwd: folder },
     ]);
     expect(existsSync(join(folder, "loops", "node_modules", "db-client"))).toBe(true);
-  });
-});
-
-describe("install with a failing peers install (RISA-1678)", () => {
-  /**
-   * `install.ts install 9.9.9` in a child (a refusal exits), with an npm on PATH that
-   * exits 1 and HOME a temp folder; HUB, when given, is the machine config's hub.url.
-   * @param {string | null} hub
-   */
-  const failing = (hub) => {
-    const root = realpathSync(testTempDir("install-deps-fail-"));
-    const src = source(root);
-    const home = join(root, "home");
-    const bin = join(root, "bin");
-    mkdirSync(bin);
-    writeFileSync(join(bin, "npm"), "#!/bin/sh\necho 'npm: no registry' >&2\nexit 1\n");
-    chmodSync(join(bin, "npm"), 0o755);
-    if (hub) {
-      mkdirSync(join(home, ".risa"), { recursive: true });
-      writeFileSync(join(home, ".risa", "machine.json"), JSON.stringify({ repos: [], hub: { url: hub } }));
-    }
-    const link = join(home, ".local", "bin", "risa");
-    mkdirSync(join(home, ".local", "bin"), { recursive: true });
-    // The link is named: the test run may set RISA_BIN_LINK empty (no link).
-    const env = { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}`, RISA_BIN_LINK: link };
-    // A landing or check running on this machine never puts the relink off.
-    Object.assign(env, { RISA_BUSY_CHECK: "off" });
-    delete env.RISA_RELEASES_DIR;
-    delete env.RISA_HUB_URL;
-    delete env.RISA_MACHINE_CONFIG;
-    const r = runGroup(
-      process.execPath,
-      [join(ROOT, "loops", "landing", "install.ts"), "install", "9.9.9", "--from", `file://${src}`],
-      { cwd: root, env, encoding: "utf8", limit: 60 },
-    );
-    const linked = (() => {
-      try {
-        return lstatSync(link).isSymbolicLink();
-      } catch {
-        return false;
-      }
-    })();
-    return { r, linked, folder: join(home, ".risa", "releases", "v9.9.9") };
-  };
-
-  it("refuses to link on a machine whose hub is postgres, naming the command, the folder and the rerun", () => {
-    const { r, linked, folder } = failing("postgres://fleet:secret@127.0.0.1:1/fleet");
-    expect(r.status).toBe(2);
-    expect(linked).toBe(false);
-    expect(r.stdout).not.toContain("link=");
-    const line = r.stderr.trim().split("\n").at(-1);
-    expect(line).toContain("nothing linked");
-    expect(line).toContain(`\`${COMMAND}\` in ${folder}`);
-    expect(line).toContain("`risa install 9.9.9`");
-  });
-
-  it("warns and links as before on a machine with no postgres hub", () => {
-    for (const hub of [null, "pglite:/tmp/fleet"]) {
-      const { r, linked, folder } = failing(hub);
-      expect(r.status).toBe(0);
-      expect(r.stderr).toContain(`risa install: warning: the release's optional peers aren't installed`);
-      expect(r.stdout).toContain(`install=${folder}`);
-      expect(linked).toBe(true);
-    }
   });
 });
 

@@ -59,13 +59,14 @@ const importing = (from, fromContext, to, toContext) =>
     { fleet: { ...seal, leaving: {}, entering: {} } },
   );
 
-/** Every module FILE loads as it loads, by its relative imports. @param {string} file @param {Set<string>} [seen] */
+/** Every module FILE loads, by its relative imports: as it loads, or (as the door does) by require() on a call. @param {string} file @param {Set<string>} [seen] */
 function reached(file, seen = new Set()) {
   if (seen.has(file)) return seen;
   seen.add(file);
-  const from = /^(?:import|export)\s+(?!type\b)[^"';]*?from\s+"(\.[^"]+)"|^import\s+"(\.[^"]+)"/gm;
-  for (const [, named, bare] of readFileSync(file, "utf8").matchAll(from))
-    reached(resolve(dirname(file), named ?? bare), seen);
+  const from =
+    /^(?:import|export)\s+(?!type\b)[^"';]*?from\s+"(\.[^"]+)"|^import\s+"(\.[^"]+)"|=>\s*require\("(\.[^"]+)"\)/gm;
+  for (const [, named, bare, onCall] of readFileSync(file, "utf8").matchAll(from))
+    reached(resolve(dirname(file), named ?? bare ?? onCall), seen);
   return seen;
 }
 
@@ -104,6 +105,8 @@ describe("fleet's page", () => {
   it("has a door that never reaches the hub's operations, the exiting config or the dispatcher", () => {
     const all = [...reached(join(ROOT, seal.door))].map((f) => f.slice(ROOT.length + 1));
     expect(all).toContain("loops/fleet/home.ts");
+    // Loaded on a call, and what it imports in turn.
+    expect(all).toEqual(expect.arrayContaining(["loops/fleet/upgrade.ts", "loops/config/project-pin.ts"]));
     for (const never of [
       "loops/store/hub-ops.ts",
       "loops/config/config-or-exit.ts",
@@ -116,7 +119,7 @@ describe("fleet's page", () => {
   });
 
   it("names the modules that run as processes", () => {
-    const run = modules.filter((f) => /^if \(isMain\(/m.test(textOf(f)));
+    const run = modules.filter((f) => /^if \(isMain\b/m.test(textOf(f)));
     // The context hook hands this one's path to ts-hook.mjs, which calls it.
     expect([...run, "loops/fleet/tender-wake.ts"].sort()).toEqual([...seal.entries].sort());
   });

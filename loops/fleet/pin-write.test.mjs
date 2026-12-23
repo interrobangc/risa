@@ -1,4 +1,4 @@
-// `risa pin` (loops/landing/pin-write.ts, RISA-1673): a temp project with an injected git
+// `risa pin` (loops/fleet/pin-write.ts, RISA-1673): a temp project with an injected git
 // (`ls-remote` answering a fictional origin's tags) and pnpm (writing the lockfile a test
 // gives it). The project, its owner/repo and every commit are fictional.
 import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";

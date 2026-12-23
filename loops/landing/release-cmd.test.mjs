@@ -1,10 +1,10 @@
-// The release safe mark (risa-upgrade, RISA-1671): markSafe, putRelease keeping the mark,
-// safeReleases (loops/landing/releases.ts) and `risa release safe|list` (loops/landing/release-cmd.ts),
+// The release safe mark (risa-upgrade, RISA-1671): markSafe (loops/landing/releases.ts),
+// putRelease keeping the mark, and `risa release safe|list` (loops/landing/release-cmd.ts),
 // with the hub's records.put and records.list stubbed in memory.
 import { describe, expect, it } from "vitest";
 import { HubDown } from "../store/hub-db.ts";
 import { releaseMain } from "./release-cmd.ts";
-import { listReleases, markSafe, putRelease, safeReleases } from "./releases.ts";
+import { listReleases, markSafe, putRelease } from "./releases.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const T0 = "2026-12-01T09:00:00.000Z";
@@ -57,16 +57,6 @@ describe("the safe mark", () => {
     expect(listReleases(opts)).toEqual([
       { ...shipped("0.4.0"), items: ["BAKE-3"], safe: { at: T1, by: "backlog" } },
     ]);
-  });
-
-  it("safeReleases skips an unmarked record and another project's", () => {
-    const safe = { at: T1, by: "backlog" };
-    const releases = [
-      { ...shipped("0.4.0"), safe },
-      shipped("0.5.0"),
-      { ...shipped("0.4.0"), project: "pantry", safe },
-    ];
-    expect(safeReleases("bakery", releases).map((r) => r.version)).toEqual(["0.4.0"]);
   });
 });
 

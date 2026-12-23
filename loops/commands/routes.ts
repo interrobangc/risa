@@ -224,7 +224,7 @@ export const routes: Route[] = [
   node("fleet", "fleet", "loops/fleet/fleet.ts", { defaults: [skepticDir], main: "after", gone: true }),
   node("db", "store", "loops/store/db-cli.ts", { main: "after" }),
   node("release", "landing", "loops/landing/release-cmd.ts"),
-  node("pin", "landing", "loops/landing/pin-write.ts"),
+  node("pin", "fleet", "loops/fleet/pin-write.ts"),
   node("upgrade", "landing", "loops/landing/upgrade.ts"),
   ts("help", "commands", "loops/commands/usage.ts", {
     spellings: ["-h", "--help"],

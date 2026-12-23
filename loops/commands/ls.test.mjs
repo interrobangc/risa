@@ -54,7 +54,7 @@ Which PRDs exist.
 `;
 
 let root, main, release, home, env;
-/** A throwaway repo at DIR with the scripts, the config reader, landing/pin.ts and the backlog CLI. */
+/** A throwaway repo at DIR with the scripts, the config reader, fleet/pin.ts and the backlog CLI. */
 const repoAt = (/** @type {string} */ dir) => {
   execFileSync("git", ["init", "-q", "-b", "dev", dir]);
   for (const [k, v] of [
@@ -63,11 +63,11 @@ const repoAt = (/** @type {string} */ dir) => {
     ["commit.gpgsign", "false"],
   ])
     git(dir, "config", k, v);
-  // The scripts, landing/pin.ts, the backlog CLI and status-extra.ts (every Node part ls.sh prints,
+  // The scripts, fleet/pin.ts, the backlog CLI and status-extra.ts (every Node part ls.sh prints,
   // RISA-4483) with what they import, not the modules the scripts run (shell: false). The env
   // names the test's own folders, so the machine's sessions and workers never reach the output.
   copyLoops(dir, {
-    roots: ["loops/landing/pin.ts", "loops/commands/status-extra.ts", "loops/commands/backlog-front.ts"],
+    roots: ["loops/fleet/pin.ts", "loops/commands/status-extra.ts", "loops/commands/backlog-front.ts"],
     extra: [
       ...readdirSync(HERE).filter((f) => f.endsWith(".sh")),
       ...readdirSync(join(HERE, "commands"))

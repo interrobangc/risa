@@ -108,6 +108,7 @@ const attempt = async (m, opts = {}) => {
     err: () => {},
     peers: () => [{ name: "pantry" }],
     busy: () => busy.shift() ?? null,
+    backlogFiles: () => [],
     sleep: async (ms) => {
       sleeps.push(ms);
     },

@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { toolCmd } from "../config/config.ts";
-import { pinTarget } from "../landing/pin.ts";
+import { pinTarget } from "../fleet/door.ts";
 import { ownCall } from "../sessions/hand-over.ts";
 import * as dispatcherService from "./dispatcher-service.ts";
 // lock-holder.ts, not state.ts: state.ts reaches the whole dispatcher and the front door (RISA-4173)

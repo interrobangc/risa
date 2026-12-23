@@ -46,7 +46,7 @@ import {
   landingDirOf,
   landingPids,
 } from "../landing/journal-store.ts";
-import { binLink, linkedVersion, machineRepos, releasesDir } from "../landing/link-check.ts";
+import { binLink, linkedVersion, machineRepos, releasesDir } from "../fleet/door.ts";
 import { compareVersions, versionParts } from "../shared/versions.ts";
 import { workSwitch } from "../config/machine.ts";
 import { processTable } from "../shared/processes.ts";
@@ -306,7 +306,7 @@ export function cycleSessions({
 }
 
 /**
- * After landing/install.ts relinked the machine's link to FOLDER: for each machine repo that runs
+ * After an install relinked the machine's link to FOLDER: for each machine repo that runs
  * the link (its config pins no risaVersion, or FOLDER's) with its work switch on, a line
  * to OUT per live managed tender or coordinator on an older release, which that repo's
  * dispatcher cycles on its next tick (cycleSessions, its pause and usage state respected).

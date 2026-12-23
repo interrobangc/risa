@@ -33,6 +33,8 @@ const attempt = async ({ branch, ahead = 0, behind = 0, diff = () => ["src/app.j
     out: () => {},
     err: () => {},
     peers: () => [],
+    busy: () => null,
+    backlogFiles: () => sample.paths.backlog,
     run: (cmd, args, { env }) => {
       calls.push(`${cmd} ${args.join(" ")}`);
       caches.push(cacheDir(env));
