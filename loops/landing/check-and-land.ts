@@ -11,7 +11,7 @@
 //   2. prepare, returning at once on a failure: `sync`, `hooks.landPrepare` (what it changed
 //      is committed), the migration clash, the project's static check (the store's plan copies
 //      formatted first; skipped when this tip already passed it: a `land-static` event), `pr` (the push, and Codex's ask; skipped when the open PR already holds the tip);
-//   3. side by side on that tip: the code review (asks/code-review.ts), the GitHub tests
+//   3. side by side on that tip: the code review (commands/code-review-front.ts), the GitHub tests
 //      (ci-check.ts), Codex (`review --wait`) and `hooks.landCheck`. All end, or the time limit (--wait, 45 minutes
 //      for them together, so that the whole call mostly ends within the hour its session's
 //      prompt cache lives, RISA-4720) ends what is left. As each ends, a line says which are still out;
@@ -680,7 +680,7 @@ if (isMain(import.meta.url)) {
     main,
     env,
     risa: join(LOOPS, "..", "bin", "risa"),
-    reviewFile: join(LOOPS, "asks", "code-review.ts"),
+    reviewFile: join(LOOPS, "commands", "code-review-front.ts"),
     ciFile: join(import.meta.dirname, "ci-check.ts"),
     isBuilder: (topic) => builderTopic(topic, main, { env }),
     goals: (topic, tip) => {

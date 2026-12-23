@@ -9,6 +9,7 @@ import { alive, runShort, spawnGroup, testTempDir } from "../test-support/test-t
 import { skepticAgents } from "./skeptic-agents.ts";
 
 const SKEPTIC = fileURLToPath(new URL("./skeptic.ts", import.meta.url));
+const LAUNCH = new URL("../commands/reviewer-launch.ts", import.meta.url).href;
 const ASK = fileURLToPath(new URL("../commands/ask-front.ts", import.meta.url));
 
 // A fake CLI: records its argv and answers $FAKE_ANSWER, to the last-message file when
@@ -62,6 +63,12 @@ function setup(agents) {
 
 const CODEX = { skeptic: { cli: "codex", model: "gpt-test" } };
 
+/** The programs a skeptic runs on, each with the machine's `agents` that choose it. */
+const PROGRAMS = [
+  ["Claude", undefined],
+  ["Codex", CODEX],
+];
+
 describe("risa skeptic run", () => {
   it("runs Codex read-only on the role's model, prints the last message and writes --out", () => {
     const { dir, run, argv, after } = setup(CODEX);
@@ -102,41 +109,48 @@ describe("risa skeptic run", () => {
     expect(argv()).not.toContain("--agent");
   });
 
-  it("gives the skeptic nothing that makes its risa calls act as the session running it", () => {
-    const { run, childEnv } = setup();
-    const parent = {
-      RISA_SESSION: "prd-demo",
-      RISA_SESSION_NAME: "prd-demo",
-      RISA_SESSION_PID: "4242",
-      RISA_SESSION_ID: "launch-1",
-      RISA_JOB_ID: "demo-1",
-      RISA_CONTEXT_HOOK: "/t/loops/sessions/context.ts",
-    };
-    const r = run([], parent);
-    expect(r.status, r.stderr).toBe(0);
-    const names = Object.keys(childEnv());
-    expect(names).toContain("RISA_MACHINE_CONFIG");
-    for (const name of Object.keys(parent)) expect(names).not.toContain(name);
-  });
+  it.each(PROGRAMS)(
+    "gives a skeptic on %s nothing that makes its risa calls act as the session running it",
+    (_, agents) => {
+      const { run, childEnv } = setup(agents);
+      const parent = {
+        RISA_SESSION: "prd-demo",
+        RISA_SESSION_NAME: "prd-demo",
+        RISA_SESSION_PID: "4242",
+        RISA_SESSION_ID: "launch-1",
+        RISA_JOB_ID: "demo-1",
+        RISA_CONTEXT_HOOK: "/t/loops/sessions/context.ts",
+      };
+      const r = run([], parent);
+      expect(r.status, r.stderr).toBe(0);
+      const names = Object.keys(childEnv());
+      expect(names).toContain("RISA_MACHINE_CONFIG");
+      for (const name of Object.keys(parent)) expect(names).not.toContain(name);
+      expect(childEnv().RISA_NO_SESSION).toBe("1");
+    },
+  );
 
-  it("gives a claude skeptic none of the parent's Claude Code session and marks it no session (RISA-3760)", () => {
-    const { run, childEnv } = setup();
-    const parent = {
-      CLAUDECODE: "1",
-      CLAUDE_CODE_SESSION_ID: "parent-session",
-      CLAUDE_CODE_MESSAGING_SOCKET: "/t/parent.sock",
-      CLAUDE_CODE_MESSAGING_TOKEN: "parent-token",
-      CLAUDE_CONFIG_DIR: "/t/claude-personal",
-    };
-    const r = run([], parent);
-    expect(r.status, r.stderr).toBe(0);
-    const env = childEnv();
-    for (const name of ["CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_MESSAGING_SOCKET"])
-      expect(env).not.toHaveProperty(name);
-    expect(env).not.toHaveProperty("CLAUDE_CODE_MESSAGING_TOKEN");
-    expect(env.CLAUDE_CONFIG_DIR).toBe("/t/claude-personal");
-    expect(env.RISA_NO_SESSION).toBe("1");
-  });
+  it.each(PROGRAMS)(
+    "gives a skeptic on %s none of the parent's Claude Code session and marks it no session (RISA-3760)",
+    (_, agents) => {
+      const { run, childEnv } = setup(agents);
+      const parent = {
+        CLAUDECODE: "1",
+        CLAUDE_CODE_SESSION_ID: "parent-session",
+        CLAUDE_CODE_MESSAGING_SOCKET: "/t/parent.sock",
+        CLAUDE_CODE_MESSAGING_TOKEN: "parent-token",
+        CLAUDE_CONFIG_DIR: "/t/claude-personal",
+      };
+      const r = run([], parent);
+      expect(r.status, r.stderr).toBe(0);
+      const env = childEnv();
+      for (const name of ["CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_MESSAGING_SOCKET"])
+        expect(env).not.toHaveProperty(name);
+      expect(env).not.toHaveProperty("CLAUDE_CODE_MESSAGING_TOKEN");
+      expect(env.CLAUDE_CONFIG_DIR).toBe("/t/claude-personal");
+      expect(env.RISA_NO_SESSION).toBe("1");
+    },
+  );
 });
 
 describe("runSkeptic given an agent", () => {
@@ -158,7 +172,8 @@ describe("runSkeptic given an agent", () => {
     writeFileSync(
       join(dir, "runner.mjs"),
       `import { runSkeptic } from ${JSON.stringify(new URL("./skeptic-run.ts", import.meta.url).href)};
-await runSkeptic({ brief: ${JSON.stringify(join(dir, "brief.md"))}, out: ${JSON.stringify(out)}, cwd: ${JSON.stringify(dir)}, agent: "risa-skeptic" });`,
+import { reviewerLaunch } from ${JSON.stringify(LAUNCH)};
+await runSkeptic({ brief: ${JSON.stringify(join(dir, "brief.md"))}, out: ${JSON.stringify(out)}, cwd: ${JSON.stringify(dir)}, agent: "risa-skeptic", launch: reviewerLaunch });`,
     );
     run.start(join(dir, "runner.mjs"));
     await vi.waitFor(() => expect(existsSync(out)).toBe(true), { timeout: scaledWait(20_000) });
@@ -177,8 +192,9 @@ await runSkeptic({ brief: ${JSON.stringify(join(dir, "brief.md"))}, out: ${JSON.
       join(dir, "runner.mjs"),
       `import { writeFileSync } from "node:fs";
 import { runSkeptic } from ${JSON.stringify(new URL("./skeptic-run.ts", import.meta.url).href)};
+import { reviewerLaunch } from ${JSON.stringify(LAUNCH)};
 writeFileSync(${JSON.stringify(join(dir, "runner.pid"))}, String(process.pid));
-await runSkeptic({ brief: ${JSON.stringify(join(dir, "brief.md"))}, cwd: ${JSON.stringify(dir)}, agent: "risa-skeptic" });`,
+await runSkeptic({ brief: ${JSON.stringify(join(dir, "brief.md"))}, cwd: ${JSON.stringify(dir)}, agent: "risa-skeptic", launch: reviewerLaunch });`,
     );
     run.start(join(dir, "runner.mjs"));
     await vi.waitFor(() => expect(existsSync(pids)).toBe(true), { timeout: scaledWait(20_000) });

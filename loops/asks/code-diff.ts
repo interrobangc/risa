@@ -1,6 +1,5 @@
 // The diff a code review reads (landing-call-0), one rule for the brief's --stat (skeptic.ts)
-// and the diff file beside it (code-review.ts). Apart from code-review.ts so that the skeptic's
-// command line loads none of the backlog's modules.
+// and the diff file beside it (code-review.ts).
 import { spawnSync } from "node:child_process";
 
 /** Git in REPO: its stdout, or null on a failure. */

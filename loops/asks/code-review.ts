@@ -1,32 +1,17 @@
 // A topic's code review as one call (landing-call-0): it picks the round, writes the diff, the
-// evidence and the brief, runs the reviewer, reads its answer and records it. `risa check-and-land`
-// runs it as a child beside its other checks; whether a tip needs a review at all is the landing's
-// code gate's to say (landing/land-skeptic.ts codeGo), which the command asks first.
-//
-//   node code-review.ts <topic> --tip <40-hex sha> --dir <folder> --main <main checkout>
-//        --answer <file> --minutes <n>
-//
-// Run in the topic's worktree, with RISA_SKEPTIC_DIR set as `risa prompt skeptic` has it. Its
-// files go in the folder (code-review.diff, -evidence.md, -earlier.md, -brief.md, -answer.md), its
-// answer (landing/check-answer.ts) in --answer. Exit 0 once it has answered, whatever the answer.
+// evidence and the brief, runs the reviewer, reads its answer, has it recorded and says how it went.
+// What a landing makes of it is the caller's (commands/code-review-front.ts), who hands in the trunk,
+// CI's lists, the reviewer's launch and model, and what words a brief and keeps an answer.
 //
 // Nothing is reviewed, and the stored findings come back, where no round is left (codeNextRound's 0
 // and 4) or the branch has no commit of its own since the blockers (unfixed): a rerun would spend
 // a round on nothing. An answer that can't be read is recorded nowhere and has no second try.
-import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import "../config/config-or-exit.ts";
-import { describe } from "../roles/door.ts";
-import { loadConfig } from "../config/config.ts";
-import { type CheckAnswer, type CheckFinding, notRun, writeAnswer } from "../landing/check-answer.ts";
-import { ciListPaths } from "../landing/codex-review.ts";
-import { rowFlags } from "../planning/door.ts";
-import { isMain } from "../shared/is-main.mjs";
-import { SKEPTIC_DIR_VAR, skepticDir } from "./skeptic-dir.ts";
 import { fixDiff, gitOut, trunkRef } from "./code-diff.ts";
 import { isWhy, lastAnswer, verdictOf } from "./last-answer.ts";
-import { runSkeptic } from "./skeptic-run.ts";
+import { type ReviewerLaunch, runSkeptic } from "./skeptic-run.ts";
+import type { Goal } from "./card-goals.ts";
 import { parseFindings } from "./findings.ts";
 import { getRecord } from "./record-store.ts";
 import { codeNextRound, codeReviewedBelow, lastCodeReview } from "./rounds.ts";
@@ -39,13 +24,42 @@ import {
   type SkepticRecord,
 } from "./verdict-values.ts";
 
-const SKEPTIC = join(import.meta.dirname, "skeptic.ts");
+/** What a review of a diff came to. */
+export type CodeReviewed = {
+  /** `not-run`: no verdict (no diff or brief, a reviewer that gave none, an answer that can't be read or kept) */
+  result: "passed" | "failed" | "not-run";
+  /** one line: what it passed or failed on, or why there is no verdict */
+  note: string;
+  /** what blocks; its level where a reviewer gave one */
+  findings: ReviewFinding[];
+  /** what doesn't: follow-ups, tests to prune */
+  others: ReviewFinding[];
+  /** null: it never came to one */
+  round: number | null;
+  /** the answers to the card's goals, where its record has them */
+  goals: Goal[] | null;
+  /** the reviewer's whole answer, where there is one */
+  files: string[];
+};
+type ReviewFinding = Pick<Finding, "where" | "what"> & { level?: Finding["level"] };
+
+/** A review with no verdict, for NOTE. */
+const notRun = (note: string, more: Partial<CodeReviewed> = {}): CodeReviewed => ({
+  result: "not-run",
+  note,
+  findings: [],
+  others: [],
+  round: null,
+  goals: null,
+  files: [],
+  ...more,
+});
 
 /** A finding as the answer's form has it (findings.ts FINDING_LINE). */
 const findingLine = (f: Finding): string =>
   `${f.level} ${f.where} ${f.slice == null ? "" : `slice ${f.slice}: `}${f.what}`;
 
-const asFinding = (f: Finding): CheckFinding => ({ where: f.where, what: f.what, level: f.level });
+const asFinding = (f: Finding): ReviewFinding => ({ where: f.where, what: f.what, level: f.level });
 
 /** FINDINGS split into those that block and the rest. */
 const split = (findings: Finding[]) => ({
@@ -94,13 +108,14 @@ function takesLists(repo: string, trunk: string, commit: string, lists: string[]
  * Whether TIP has no commit of the branch's own since REVIEWED, an earlier reviewed tip. A merge
  * of TRUNK (a ref), a commit only taking its CI lists and the commit made for `hooks.landPrepare`
  * are no fix. A commit of docs or tests is one.
+ * @param lists the paths of CI's lists, which a sync takes from the trunk
  */
 export function unfixed(
   repo: string,
   trunk: string,
   reviewed: string,
   tip: string,
-  lists: string[] = ciListPaths(),
+  lists: string[],
 ): boolean {
   const own = gitOut(
     repo,
@@ -120,76 +135,64 @@ export function unfixed(
     .every(([sha, prepared]) => !!prepared || takesLists(repo, trunk, sha!, lists));
 }
 
-/** The reviewer's model for TOPIC, by its row's flags in MAIN's registry (roles/table.ts). */
-export function codeReviewModel(topic: string, main: string, env: NodeJS.ProcessEnv = process.env): string {
-  let flags: string[] = [];
-  try {
-    flags = rowFlags(topic, main, env);
-  } catch (e) {
-    console.error(
-      `code-review: ${topic}'s row can't be read (${e instanceof Error ? e.message : e}), so the review runs on its usual model`,
-    );
-  }
-  return describe("review", { when: "job", flags }).model.claude ?? "";
-}
-
-/** A child's stdout, or a SkepticError with its stderr: one step of the review through the skeptic's own command. */
-function skeptic(args: string[], cwd: string, env: NodeJS.ProcessEnv): string {
-  const r = spawnSync(process.execPath, [SKEPTIC, ...args], {
-    cwd,
-    env,
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  if (r.status === 0) return r.stdout;
-  throw new SkepticError(
-    `skeptic ${args[0]}: ${(r.stderr || r.error?.message || `exit ${r.status}`).trim()}`,
-  );
-}
-
 /** Past the round-3 blockers of the review ID, with a commit on top: what is left to do. */
 export const usersCall = (id: string): string =>
   `a commit is on top of ${id}'s round-3 blockers, and there is no round 4 to review it: it is the user's call. Once the other checks pass, ask them; on their word the same command with --by-user lands it, else close it for a replan`;
 
-/** Review TOPIC at TIP in the worktree CWD (see the header); never throws for a reviewer that gave no answer. */
-export async function codeReview({
-  topic,
-  tip,
-  dir,
-  cwd,
-  main,
-  timeLimit,
-  env = process.env,
-}: {
+/** What a review of a diff is told, and what does what review doesn't know how to. */
+export type CodeReviewAsk = {
   topic: string;
   tip: string;
-  /** the folder its files go in */
+  /** the folder its files go in: code-review.diff, -evidence.md, -earlier.md, -brief.md, -answer.md */
   dir: string;
+  /** the topic's worktree */
   cwd: string;
-  main: string;
+  /** the records' folder */
+  records: string;
+  /** the trunk's name */
+  trunk: string;
+  /** the paths of CI's lists */
+  lists: string[];
   /** milliseconds */
   timeLimit: number;
-  env?: NodeJS.ProcessEnv;
-}): Promise<CheckAnswer> {
-  const records = skepticDir(main, env);
-  const { config } = loadConfig({ env });
-  const trunk = trunkRef(cwd, config.branches.trunk);
-  if (!trunk) throw new SkepticError(`no trunk ${config.branches.trunk} in ${cwd}`);
+  /** the reviewer's model, asked for only when one starts */
+  model: () => string;
+  launch: () => ReviewerLaunch;
+  /** the brief of ROUND, given the files naming the evidence and, past blockers, the last round's */
+  brief: (round: number, files: { evidence: string; earlier: string | null }) => string;
+  /** keeps the reviewer's answer, whole in the file ANSWER, as ROUND's record, and gives its id */
+  record: (round: number, said: { verdict: "go" | "blockers"; why: string; answer: string }) => string;
+};
+
+/** Review a topic's tip in its worktree; what stops one before its verdict is a `not-run`, never a throw. */
+export async function codeReview(ask: CodeReviewAsk): Promise<CodeReviewed> {
+  try {
+    return await reviewed(ask);
+  } catch (e) {
+    if (!(e instanceof SkepticError)) throw e;
+    return notRun(e.message);
+  }
+}
+
+async function reviewed({ topic, tip, dir, cwd, records, ...ask }: CodeReviewAsk): Promise<CodeReviewed> {
+  const trunk = trunkRef(cwd, ask.trunk);
+  if (!trunk) throw new SkepticError(`no trunk ${ask.trunk} in ${cwd}`);
   const last = lastCodeReview(records, topic, tip, cwd);
   const blocked = last?.verdict === "blockers" ? last : null;
   const round = codeNextRound(records, topic, tip, cwd);
-  const stored = (r: SkepticRecord | null, note: string): CheckAnswer => {
+  const stored = (r: SkepticRecord | null, note: string): CodeReviewed => {
     const { findings, others } = split(r?.findings ?? []);
     return {
       result: "failed",
       note,
       findings: findings.length ? findings : [{ where: topic, what: note }],
       others,
-      ...(r?.round ? { round: r.round } : {}),
-      ...(r?.goals ? { goals: r.goals } : {}),
+      round: r?.round ?? null,
+      goals: r?.goals ?? null,
+      files: [],
     };
   };
-  const onTop = blocked && !unfixed(cwd, trunk, blocked.tip!, tip, ciListPaths(config));
+  const onTop = blocked && !unfixed(cwd, trunk, blocked.tip!, tip, ask.lists);
   // Its findings may be fixed and no review will say so: they aren't listed as to fix (RISA-4727).
   if (round === 4 && onTop) return { ...stored(blocked, usersCall(blocked.id)), findings: [], others: [] };
   if (round === 4) return stored(blocked, NO_ROUND_4);
@@ -213,16 +216,10 @@ export async function codeReview({
       file("-earlier.md"),
       `${["blockers", earlier.why, ...(earlier.findings ?? []).map(findingLine)].join("\n")}\n`,
     );
-  const sub: NodeJS.ProcessEnv = { ...env, [SKEPTIC_DIR_VAR]: records };
-  const at = ["--topic", topic, "--tip", tip, "--round", String(round)];
-  const brief = skeptic(
-    [
-      ...["brief", "code", ...at, "--evidence", file("-evidence.md")],
-      ...(earlier ? ["--earlier", file("-earlier.md")] : []),
-    ],
-    cwd,
-    sub,
-  );
+  const brief = ask.brief(round, {
+    evidence: file("-evidence.md"),
+    earlier: earlier ? file("-earlier.md") : null,
+  });
   writeFileSync(file("-brief.md"), brief);
 
   const answerFile = file("-answer.md");
@@ -233,8 +230,9 @@ export async function codeReview({
       out: answerFile,
       cwd,
       agent: "risa-code-skeptic",
-      model: codeReviewModel(topic, main, env),
-      timeLimit,
+      model: ask.model(),
+      launch: ask.launch,
+      timeLimit: ask.timeLimit,
     });
   } catch (e) {
     if (!(e instanceof SkepticError)) throw e;
@@ -242,18 +240,13 @@ export async function codeReview({
   }
   try {
     const { verdict, why, findings } = readCodeAnswer(text);
-    const id = skeptic(
-      ["record", "--kind", "code", ...at, "--verdict", verdict, "--why", why, "--findings", answerFile],
-      cwd,
-      sub,
-    ).split("\n")[0];
-    const goals = getRecord(records, id)?.goals;
+    const id = ask.record(round, { verdict, why, answer: answerFile });
     return {
       result: verdict === "go" ? "passed" : "failed",
       note: `${id} ${verdict}: ${why}`,
       ...split(findings),
       round,
-      ...(goals ? { goals } : {}),
+      goals: getRecord(records, id)?.goals ?? null,
       files: [answerFile],
     };
   } catch (e) {
@@ -263,34 +256,4 @@ export async function codeReview({
       files: [answerFile],
     });
   }
-}
-
-if (isMain(import.meta.url)) {
-  const [topic, ...argv] = process.argv.slice(2);
-  const opts = new Map<string, string>();
-  for (let i = 0; i < argv.length; i += 2) opts.set(argv[i]!, argv[i + 1] ?? "");
-  const need = (name: string): string => {
-    const v = opts.get(name);
-    if (!v)
-      throw new Error(
-        "usage: code-review.ts <topic> --tip <sha> --dir <d> --main <main> --answer <file> --minutes <n>",
-      );
-    return v;
-  };
-  let answer: CheckAnswer;
-  try {
-    answer = await codeReview({
-      topic: topic || need("<topic>"),
-      tip: need("--tip"),
-      dir: need("--dir"),
-      cwd: process.cwd(),
-      main: need("--main"),
-      timeLimit: Number(need("--minutes")) * 60_000,
-    });
-  } catch (e) {
-    if (!(e instanceof SkepticError)) throw e;
-    answer = notRun(e.message);
-  }
-  writeAnswer(need("--answer"), answer);
-  console.log(`${answer.result}: ${answer.note}`);
 }

@@ -1,6 +1,6 @@
 {
   "door": "loops/asks/door.ts",
-  "entries": ["loops/asks/code-review.ts", "loops/asks/skeptic-agents.ts", "loops/asks/skeptic.ts"],
+  "entries": ["loops/asks/skeptic-agents.ts", "loops/asks/skeptic.ts"],
   "imports": [
     "config",
     "loops/store/hub-db.ts",
@@ -22,6 +22,7 @@
     "checkRecord",
     "codeNextRound",
     "codeRecordsSince",
+    "codeReview",
     "formatMove",
     "getRecord",
     "isFixTopic",
@@ -54,10 +55,8 @@
   "leaving": {
     "backlog/door.ts": "Part 5",
     "loops/commands/card-facts.ts": "Part 5",
-    "loops/landing/check-answer.ts": "Part 4",
-    "loops/landing/codex-review.ts": "Part 4",
-    "loops/landing/land-target.ts": "Part 5",
-    "loops/sessions/door.ts": "Part 4"
+    "loops/commands/reviewer-launch.ts": "Part 5",
+    "loops/landing/land-target.ts": "Part 5"
   },
   "entering": {
     "loops/asks/hub-skeptics.ts": "for good: the hub's list of operations, which every hub call loads",
