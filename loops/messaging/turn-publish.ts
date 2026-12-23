@@ -1,5 +1,5 @@
 // The turn publisher (offload-hub-turns-2, RISA-4085): each live session's turns to the hub's
-// turn log (store/hub-turns.ts), called by the state tender each scan with the activity rows its
+// turn log (hub-turns.ts), called by the state tender each scan with the activity rows its
 // facts scan made.
 //
 // - publishTurns({ scanned, dirs, unread, at, machine, cursors, refused, call, log }): for each row of each

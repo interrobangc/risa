@@ -1,4 +1,4 @@
-// The turn publisher's gone rule (loops/fleet/turn-publish.ts, RISA-4304, RISA-4307) on one
+// The turn publisher's gone rule (loops/messaging/turn-publish.ts, RISA-4304, RISA-4307) on one
 // freshHub for the file: a failed scan loses no session, and a gone Codex session is set aside
 // before any hub call. Projects, machines, sessions and runs are fictional.
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";

@@ -8,7 +8,7 @@ import { isHosted, liveState } from "../sessions/sessions.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { presenceFacts } from "./presence-facts.ts";
 import { tailFacts } from "./state-tender.ts";
-import { publishTurns } from "./turn-publish.ts";
+import { publishTurns } from "../messaging/turn-publish.ts";
 
 const CAUSE = /no agent program "quill"/;
 const AT = "2026-12-01T09:00:00.000Z";

@@ -1,5 +1,5 @@
 // The turn log on the hub (offload-hub-turns-2, RISA-4085): the turns.* operations of
-// hub-ops.ts, over db/migrations/NNN-session-turns.sql and NNN-session-drafts.sql. The one
+// the hub, which loops/store/hub-ops.ts serves from messaging's door, over db/migrations/NNN-session-turns.sql and NNN-session-drafts.sql. The one
 // writer of session_turns and session_drafts.
 //
 // A turn is { project, session, run, n, role, text, at? }: SESSION the Risa session's name, RUN
@@ -25,8 +25,8 @@
 //
 // Each refuses a missing machine (and turns.last a missing project, session or run) and answers
 // HubOld on a hub below the session-turns migration (turns.draft: session-drafts).
-import { HubOld, migrationFiles, schemaOf } from "./hub-db.ts";
-import type { Db } from "./hub-db.ts";
+import { HubOld, migrationFiles, schemaOf } from "../store/hub-db.ts";
+import type { Db } from "../store/hub-db.ts";
 
 /** The session-turns migration's number, from the release's files (renumbered at landing). */
 export const turnsSchema = () =>
@@ -182,7 +182,7 @@ async function draftTurn(db: Db, a: any) {
 }
 
 /** The turn log's operations, by name (hub-ops.ts OPS): async (db, args) → a JSON value. */
-export const TURNS_OPS = {
+export const turnsOps = {
   "turns.append": appendTurns,
   "turns.last": lastTurn,
   "turns.draft": draftTurn,
