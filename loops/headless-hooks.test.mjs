@@ -8,8 +8,12 @@ import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { runHook } from "./sessions/context.ts";
 import { sessionPidFor } from "./sessions/heartbeat.ts";
-import { runStatusLine } from "./cost/usage.ts";
+import { pidIn } from "./commands/usage-front.ts";
+import * as usage from "./usage/door.ts";
 import { childEnv } from "./test-support/test-env.mjs";
+
+/** The status line as its front runs it: the pid from the session's record. */
+const runStatusLine = (raw, env) => usage.runStatusLine(raw, { env, pidOf: pidIn(env) });
 
 const PID = 99_999_998;
 const SESSION_ID = "0f1e2d3c-0000-4000-8000-00000000fic1";

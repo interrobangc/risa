@@ -23,7 +23,7 @@ import {
   writeBrief,
 } from "./fleet-brief.ts";
 import { digestOf, digestText } from "./fleet-digest.ts";
-import { markStalled } from "../cost/usage.ts";
+import { markStalled } from "../usage/door.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 import { freshHub } from "../test-support/test-hub.ts";

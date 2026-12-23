@@ -2,6 +2,38 @@
   "door": "loops/usage/door.ts",
   "entries": ["loops/usage/token-price.ts"],
   "imports": ["config", "providers"],
-  "exports": ["BASE_MODEL", "PRICES", "laneHours", "priceOf", "unpricedModels", "weightedTokens"],
-  "temporary": {}
+  "exports": [
+    "BASE_MODEL",
+    "NOTICE_KIND",
+    "NOTICE_TOPIC",
+    "PRICES",
+    "accountReadings",
+    "clearStalled",
+    "clock",
+    "envAccount",
+    "laneHours",
+    "limitsReport",
+    "markStalled",
+    "mergeReadings",
+    "noticeDue",
+    "noticeKey",
+    "noticeText",
+    "priceOf",
+    "readReadings",
+    "readUsage",
+    "runStatusLine",
+    "runStopFailure",
+    "staleMsOf",
+    "stallHolds",
+    "statusLine",
+    "tellUsage",
+    "unpricedModels",
+    "usageDirOf",
+    "usageWord",
+    "weightedTokens",
+    "writeReading"
+  ],
+  "temporary": {
+    "STALL_NO_RESET_MS": "part 3 of rewrite-usage-6: fleet's own sum of a stall's end goes"
+  }
 }

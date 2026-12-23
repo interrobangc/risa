@@ -21,7 +21,7 @@
 // account rather than the stamp.
 import { existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { mergeReadings } from "../cost/usage.ts";
+import type { mergeReadings } from "../usage/door.ts";
 import type { Budgets } from "../fleet/fleet-budget.ts";
 import type { MachineRecord } from "../fleet/fleet-machine.ts";
 import { accountKey } from "../providers/door.ts";
@@ -96,7 +96,7 @@ export function sliceAccount({
 }
 
 /**
- * How used READING (an account's merged usage, usage.mjs mergeReadings) is: its fullest
+ * How used READING (an account's merged usage, usage's mergeReadings) is: its fullest
  * plan window that hasn't reset by NOW, in percent; null when nothing is known.
  */
 export function readingPercent(reading: AccountReading | null | undefined, now: number): number | null {
@@ -142,7 +142,7 @@ export function swapPercent(env: Env = process.env): number {
 }
 
 /**
- * An account's merged reading (usage.mjs mergeReadings, read through accountKey) and
+ * An account's merged reading (usage's mergeReadings, read through accountKey) and
  * its own drain line (dispatch/drain-core.ts drainSettings)
  */
 export type AccountDrain = { usage: AccountReading | null | undefined; line: number };

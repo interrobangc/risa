@@ -42,7 +42,7 @@ import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { StoreError } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
-import { span } from "../asks/asks.ts";
+import { span } from "../shared/span.ts";
 import { ConfigError, toolCmd, toolCommands } from "../config/config.ts";
 import {
   FleetError as AnswerError,

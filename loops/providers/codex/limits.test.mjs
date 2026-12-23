@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { limitsOf } from "./log.ts";
-import { readUsage, writeReading } from "../../cost/usage.ts";
+import { readUsage, writeReading } from "../../usage/door.ts";
 import { adapterFor } from "../door.ts";
 import { testTempDir } from "../../test-support/test-temp.mjs";
 
