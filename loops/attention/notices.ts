@@ -28,12 +28,11 @@ import {
 import { join } from "node:path";
 import { age } from "../shared/age.ts";
 import { idOf, raiseSeq, readSeq } from "../shared/folder-seq.ts";
+import { MAX_TEXT } from "./ask-record.ts";
 
 /** The default life, in minutes, and the longest a notice may live. */
 export const DEFAULT_MINUTES = 60;
 export const MAX_MINUTES = 24 * 60;
-/** The longest line a notice may carry. */
-export const MAX_TEXT = 400;
 
 /** MAIN's notice board: RISA_NOTICES_DIR, else `.loops/.notices`. */
 export const noticesDirOf = (main: string, env: Record<string, string | undefined> = process.env): string =>

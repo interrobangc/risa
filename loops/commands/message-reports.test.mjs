@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { REPORT_MIN } from "../attention/report-hold.ts";
+import { REPORT_MIN } from "../attention/door.ts";
 import { reportMessage } from "../attention/report.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { fileHere, hubMailbox, listHere, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";

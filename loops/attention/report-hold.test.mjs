@@ -1,15 +1,8 @@
 // The hold on a report message and which undone message the coordinator has left too long (report-hold.ts), on
 // values; both read through the commands in commands/message-reports.test.mjs.
 import { describe, expect, it } from "vitest";
-import {
-  UNDONE_MIN,
-  staleUndone,
-  undoneMinOf,
-  REPORT_MIN,
-  heldReports,
-  isReport,
-  leftToTender,
-} from "./report-hold.ts";
+import { REPORT_MIN } from "./ask-record.ts";
+import { UNDONE_MIN, staleUndone, undoneMinOf, heldReports, isReport, leftToTender } from "./report-hold.ts";
 import { reportMessage } from "./report.ts";
 
 const REPORT = reportMessage({

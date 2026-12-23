@@ -22,6 +22,10 @@ export class AskError extends Error {}
 
 /** How many days a report is listed before the tidy expires it (RISA_ASK_REPORT_DAYS). */
 export const REPORT_DAYS = 2;
+/** How long a report message is left to a live tender (report-hold.ts), in minutes (RISA_REPORT_MIN). */
+export const REPORT_MIN = 30;
+/** The longest line a notice (notices.ts) may carry. */
+export const MAX_TEXT = 400;
 
 /** How many days after its answer or dismissal an unlisted ask moves to the archive (RISA_ASK_ARCHIVE_DAYS). */
 export const ARCHIVE_DAYS = 1;
