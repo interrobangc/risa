@@ -61,7 +61,7 @@
     },
     {
       "name": "cost",
-      "purpose": "What runs cost and how they go: tokens and prices, usage limits and their notice, metrics and bug escapes.",
+      "purpose": "What waits for other areas' rounds before it leaves (loops/usage/PAGE.md): metrics, bug escapes, churn, ceilings and skeptic rates, and until it moves the rest of usage.",
       "modules": []
     },
     {
@@ -199,6 +199,11 @@
         "loops/test-support/test-type-fields.mjs",
         "loops/test-support/wait-record.ts"
       ]
+    },
+    {
+      "name": "usage",
+      "purpose": "What agents used and what it cost: readings against an account's limits, token rows and their prices, the ledger and the reports, behind one door (loops/usage/PAGE.md).",
+      "modules": []
     }
   ]
 }

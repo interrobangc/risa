@@ -620,7 +620,7 @@ export const KNOWN_EXCEPTIONS: Record<"run-group" | "fixture-copy" | "fixed-time
     "loops/commands/tidy-cli.test.mjs",
     "loops/commands/tidy-jobs.test.mjs",
     "loops/commands/tidy.test.mjs",
-    "loops/cost/token-price.test.mjs",
+    "loops/usage/token-price.test.mjs",
     "loops/tooling-lint.test.mjs",
     "loops/watch-handback.test.mjs",
     "loops/watch-headless.test.mjs",

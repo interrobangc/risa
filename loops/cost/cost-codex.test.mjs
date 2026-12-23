@@ -6,7 +6,7 @@ import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { collect, summarise } from "./cost.ts";
-import { BASE_MODEL, PRICES, unpricedModels, weightedTokens } from "./token-price.ts";
+import { BASE_MODEL, PRICES, unpricedModels, weightedTokens } from "../usage/door.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
 const root = tempDir("cost-codex-");

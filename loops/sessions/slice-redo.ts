@@ -4,7 +4,7 @@
 // redo rate can be counted. A line:
 //   { slice, from: "sonnet", to: "opus", why, tokens, at }
 // `why` is check-failed-twice, code-blocker or stepped-up; `tokens` the Sonnet attempt's weighted
-// tokens: weightedTokens (cost/token-price.ts) summed over the topic's transcript rows the
+// tokens: weightedTokens (usage/door.ts) summed over the topic's transcript rows the
 // cost reader assigns to `slice <n>` (cost/cost.ts transcriptRows, subagent transcripts
 // included), Sonnet-model rows only.
 //
@@ -36,7 +36,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
-import { weightedTokens } from "../cost/token-price.ts";
+import { weightedTokens } from "../usage/door.ts";
 import { describe } from "../roles/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 

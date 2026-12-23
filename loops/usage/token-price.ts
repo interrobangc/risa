@@ -5,8 +5,8 @@
 // its model and by kind (input, output, cache write, cache read), before and after a
 // cutoff date, with the totals and the change.
 //
-//   node loops/cost/token-price.ts --since <date> --cutoff <date> [--dir <projects folder>]
-//   node loops/cost/token-price.ts --weights [--json]
+//   node loops/usage/token-price.ts --since <date> --cutoff <date> [--dir <projects folder>]
+//   node loops/usage/token-price.ts --weights [--json]
 //
 // Replies from SINCE up to CUTOFF are "before", from CUTOFF on "after". A reply
 // Claude Code wrote over several lines (one per content block) counts once, by its
@@ -324,8 +324,8 @@ export function parseArgs(
   | { weights: true; json: boolean; since?: never; cutoff?: never; dir?: never }
   | { weights?: false; json?: never; since: number; cutoff: number; dir: string } {
   const usage =
-    "usage: node loops/cost/token-price.ts --since <date> --cutoff <date> [--dir <projects folder>]\n" +
-    "       node loops/cost/token-price.ts --weights [--json]";
+    "usage: node loops/usage/token-price.ts --since <date> --cutoff <date> [--dir <projects folder>]\n" +
+    "       node loops/usage/token-price.ts --weights [--json]";
   if (args[0] === "--weights") {
     const rest = args.slice(1);
     if (rest.some((a) => a !== "--json"))
