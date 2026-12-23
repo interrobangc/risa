@@ -20,6 +20,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { sliceMark } from "../build/door.ts";
 import { branchKinds, configPath, loadConfig } from "../config/config.ts";
 import { LINES_KEPT, writeStatusRows } from "./lander-plan.ts";
 import { writeWave } from "./lander-store.ts";
@@ -225,7 +226,7 @@ function byCase(wave: any) {
 export function reportText(wave: any, { pr, sha }: { pr: string | null; sha: string | null }) {
   const merged = wave.slices.filter((s: any) => s.state === "done" || s.state === "merged");
   const dropped = wave.slices.filter((s: any) => s.state === "dropped");
-  const item = (s: any) => `${s.id ?? `slice ${s.n}`} ${s.title ?? ""}`.trim() + ` (slice ${s.n})`;
+  const item = (s: any) => `${s.id ?? `slice ${s.n}`} ${s.title ?? ""}`.trim() + ` ${sliceMark(s.n)}`;
   const cases = Object.entries(byCase(wave)).map(([k, v]) => `${k} ${v}`);
   return [
     `${reportHead(wave.topic, wave.wave)} as ${sha ?? "an unknown SHA"} (${pr ?? "PR unknown"}).`,

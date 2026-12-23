@@ -3,16 +3,9 @@
 // prompt's rendering: slice-prompt.test.mjs.
 import { describe, expect, it } from "vitest";
 import { backlogIds } from "../config/config.ts";
-import {
-  briefAndTail,
-  CARD_RULE,
-  citations,
-  citedParts,
-  DECISIONS_WHOLE,
-  sliceBrief,
-  sliceSection,
-  squeezeTables,
-} from "./slice-brief.ts";
+import { CARD_RULE, citations, citedParts, DECISIONS_WHOLE } from "./brief-citations.ts";
+import { sliceSection, squeezeTables } from "./plan-sections.ts";
+import { briefAndTail, sliceBrief } from "./slice-brief.ts";
 
 const plan = `# Plan: P
 

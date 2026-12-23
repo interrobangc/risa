@@ -1,17 +1,17 @@
 # Build's short texts
 
-Each part a fragment (prompt-text.ts documents the marks), read by slice-brief.ts and redo-brief.ts. What stands between two parts is never printed.
+Each part a fragment (prompt-text.ts documents the marks), read by commit-tail.ts and redo-brief.ts. What stands between two parts is never printed.
 
-The end of the commit-subject line (slice-brief.ts's `commitTail`), one case: the plan
+The end of the commit-subject line (commit-tail.ts's `commitTail`), one case: the plan
 names the ids (`ids`); it names none and the backlog couldn't be read (`unreadable`), one of
 several open items is picked (`picked`), or the agent asks (`ask`).
 
 {{fragment commit-tail}}
 {{#ids}}
-, ending `(slice {{n}}, {{ids}})`
+, ending `{{mark}}`
 {{/ids}}
 {{#picked}}
-, ending `(slice {{n}}, {{pick_id}})`: the plan names no id for slice {{n}}, so commit under {{pick}}, the topic's item whose title its heading or Build shares the most words with; the topic's other items: {{others}}
+, ending `{{mark}}`: the plan names no id for slice {{n}}, so commit under {{pick}}, the topic's item whose title its heading or Build shares the most words with; the topic's other items: {{others}}
 {{/picked}}
 {{^ids}}
 {{^picked}}

@@ -13,15 +13,16 @@ import { PromptRefusal, STANDING_KINDS, standingPrompt } from "../sessions/door.
 import { isMain } from "../shared/is-main.mjs";
 import { PromptTextError, printWhole } from "../shared/prompt-text.ts";
 import { standingGiven } from "./prompt-given.ts";
+import { promptSources } from "./prompt-sources.ts";
 
 /** The kinds of a topic's own work. */
 const TOPIC_KINDS = ["orchestrator", "plan", "slice"] as const;
 
 /** KIND's prompt, from the area that starts it, loaded alone: a fault in one keeps no other kind's session from opening. */
 async function promptOf(kind: string | undefined, args: string[], env: NodeJS.ProcessEnv): Promise<Prompt> {
-  if (kind === "slice") return (await import("../build/door.ts")).slicePrompt(args, env);
+  if (kind === "slice") return (await import("../build/door.ts")).slicePrompt(args, env, promptSources);
   if (kind === "orchestrator" || kind === "plan")
-    return (await import("../build/door.ts")).topicPrompt(kind, args, env);
+    return (await import("../build/door.ts")).topicPrompt(kind, args, env, promptSources);
   const standing = STANDING_KINDS.find((k) => k === kind);
   if (standing) return standingPrompt(standing, args, env, standingGiven);
   throw new PromptRefusal(
