@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   appendEvent,
+  lastAttempt,
   makeEvent,
   noRotation,
   parseFields,
@@ -118,6 +119,42 @@ describe("a log an older release wrote", () => {
     for (const { time, kind, topic, ...fields } of events)
       appendEvent(again, kind, fields.branch ? fields : { topic, ...fields }, { now: new Date(time) });
     expect(readFileSync(again, "utf8").trim().split("\n")).toEqual(OLD);
+  });
+});
+
+describe("a branch's last attempt", () => {
+  const end = (/** @type {string} */ time, more = {}) => ({
+    time: `2026-12-01T${time}:00.000Z`,
+    kind: "land-end",
+    branch: "prd/garden",
+    landed: false,
+    ...more,
+  });
+  const refused = end("10:00", { exit: 1, step: "gate", cause: "ci", why: "CI is red" });
+  const landed = end("11:00", { exit: 0, landed: true, step: "report" });
+
+  it("is a refusal with its step, cause and why, or a landing with neither cause nor why", () => {
+    const other = end("12:00", { branch: "prd/orchard", cause: "drift" });
+    const start = { ...end("12:30"), kind: "land-start" };
+    expect(lastAttempt([refused, other, start], "prd/garden")).toEqual({
+      landed: false,
+      step: "gate",
+      cause: "ci",
+      why: "CI is red",
+    });
+    expect(lastAttempt([refused, landed], "prd/garden")).toEqual({
+      landed: true,
+      step: "report",
+      cause: null,
+      why: null,
+    });
+    expect(lastAttempt([end("09:00", { step: "" })], "prd/garden")?.step).toBeNull();
+  });
+
+  it("is null with no attempt, and with the newest older than asked for", () => {
+    expect(lastAttempt([refused], "prd/orchard")).toBeNull();
+    expect(lastAttempt([refused], "prd/garden", "2026-12-01T10:00:01.000Z")).toBeNull();
+    expect(lastAttempt([refused], "prd/garden", refused.time)?.cause).toBe("ci");
   });
 });
 

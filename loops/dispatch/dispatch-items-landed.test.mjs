@@ -1,11 +1,11 @@
 // RISA-1308: the dispatcher's landed guard (withItemsLanded) reads finish's rule
-// for the items truly left (landing/landed.ts workItemsLeft): with no slice left, an
+// for the items truly left (landing/landed-items.ts workItemsLeft): with no slice left, an
 // in-progress item is rm's close-out sweep's, not work left (RISA-1293).
 import { describe, expect, it } from "vitest";
 import { withItemsLanded } from "../dispatch.mjs";
 import { pick } from "./dispatch-pick.ts";
 import { finishDecision } from "../landing/finish.ts";
-import { inProgressOf, itemsLeft, workItemsLeft } from "../landing/landed.ts";
+import { inProgressOf, itemsLeft, workItemsLeft } from "../landing/landed-items.ts";
 
 const LANDED = { t: { sha: "aaa" } };
 const inProgress = { id: "RC-14", status: "in-progress" };

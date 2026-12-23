@@ -423,7 +423,7 @@ Intro.
       const guard = await node("node", [
         "--input-type=module",
         "-e",
-        `const { landedTopics } = await import(${JSON.stringify(join(import.meta.dirname, "../landing/landed.ts"))});
+        `const { landedTopics } = await import(${JSON.stringify(join(import.meta.dirname, "../landing/landed-items.ts"))});
 console.log(JSON.stringify(Object.keys(landedTopics(process.cwd(), ["ptri"], "dev"))));`,
       ]);
       expect(guard.status, guard.stderr).toBe(0);

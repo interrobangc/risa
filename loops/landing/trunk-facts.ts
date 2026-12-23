@@ -1,0 +1,130 @@
+// What git says of a branch and the trunk (cut from landed.ts, RISA-5042): the trunk's history, the
+// local branches, and the merges that landed a branch.
+//
+//   - lastLanding(repo, branch, trunk): the trunk's newest first-parent merge
+//     whose second parent is on the branch's own first-parent line (its own
+//     commits, not the trunk's), or null when the branch never landed. A slice
+//     merge or a dev sync on the branch is first-parent there too, so a sync
+//     after the landing still finds it.
+//   - landingsOf(repo, branch, trunk): every such merge, newest first, each with
+//     the branch tip it brought ([] when the branch never landed): a PRD's earlier
+//     waves, which the wave cap's proposal over the whole PRD reads (check-plan.ts).
+//   - localBranches(repo): every local branch and its sha, one `git for-each-ref`
+//     (RISA-3585): landedTopics and finish's landedWithCode read a topic's branch
+//     there, never a `rev-parse` per topic; once a dispatcher tick (withTickMemo,
+//     RISA-4427), its gather, resume and finish sharing it.
+//   - trunkFactsAt(repo, trunk, heads): the trunk's history the landing search reads,
+//     once per trunk sha within withTickMemo (a dispatcher tick: its gather, resume
+//     and finish), never kept past it.
+import { execFileSync } from "node:child_process";
+import { gitMissingPath } from "../shared/is-main.mjs";
+import { tickForget, tickRead } from "../shared/tick-memo.ts";
+
+const git = (repo: string, args: string[]): string =>
+  execFileSync("git", ["-C", repo, ...args], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    maxBuffer: 64 * 1024 * 1024,
+  }).trim();
+export const tryGit = (repo: string, args: string[]): string | null => {
+  try {
+    return git(repo, args);
+  } catch (e) {
+    // git's exit 1 ("no such ref") and a path the ref doesn't hold are normal absences.
+    const { status, stderr, message } = e as Error & { status?: number; stderr?: string };
+    if (status !== 1 && !gitMissingPath(stderr ?? ""))
+      console.error(`landed: git ${args[0]} failed: ${message}`);
+    return null;
+  }
+};
+export const lines = (s: string | null): string[] => (s ? s.split("\n").filter(Boolean) : []);
+
+/** The trunk's first-parent commits, its merges (each `<merge> <parents…>`, split) and their subjects. */
+export type TrunkFacts = { firstParent: Set<string>; merges: string[][]; subjects: string[] };
+
+/** The trunk's history the landing search reads, once for many branches. */
+export function trunkFacts(repo: string, trunk: string): TrunkFacts {
+  const firstParent = new Set(lines(tryGit(repo, ["rev-list", "--first-parent", trunk, "--"])));
+  // rev-list heads each entry with a `commit <sha>` line, which holds no tab.
+  const read = ["rev-list", "--first-parent", "--merges", "--format=%H %P%x09%s", trunk, "--"];
+  const merges = lines(tryGit(repo, read)).filter((l) => l.includes("\t"));
+  return {
+    firstParent,
+    merges: merges.map((l) => l.slice(0, l.indexOf("\t")).split(" ")),
+    subjects: merges.map((l) => l.slice(l.indexOf("\t") + 1)),
+  };
+}
+
+/**
+ * Whether a merge on the trunk names TOPIC, as a whole word (its scope, its branch, `<topic> wave 2`):
+ * with none it never landed, which T, already read for every topic, answers with no git call (the
+ * dispatcher asks each tick).
+ */
+export const trunkNames = (t: TrunkFacts, topic: string): boolean =>
+  t.subjects.some((s) => s.split(/[^\w-]+/).includes(topic));
+
+/**
+ * Every local branch of REPO and its sha, by short name, from one `git for-each-ref`
+ * (RISA-3585): a topic's branch is looked up here, never with a `rev-parse` per topic.
+ * Throws when REPO can't be read.
+ */
+export const localBranches = (repo: string): Map<string, string> =>
+  tickRead(branchesKey(repo), () => readBranches(repo));
+
+/** The key localBranches' read has within a tick. */
+const branchesKey = (repo: string) => `local-branches\0${repo}`;
+
+/** Drops the tick's read of REPO's branches: the next localBranches reads them as they are now. */
+export const forgetLocalBranches = (repo: string) => tickForget(branchesKey(repo));
+
+function readBranches(repo: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const l of lines(git(repo, ["for-each-ref", "--format=%(objectname) %(refname)", "refs/heads/"]))) {
+    const at = l.indexOf(" ");
+    out.set(l.slice(at + 1).replace(/^refs\/heads\//, ""), l.slice(0, at));
+  }
+  return out;
+}
+
+/**
+ * The trunk's facts (trunkFacts) at the sha HEADS (localBranches) gives TRUNK: within
+ * withTickMemo read once per sha; a trunk that isn't a local branch is read each time.
+ */
+export function trunkFactsAt(repo: string, trunk: string, heads: Map<string, string>): TrunkFacts {
+  const sha = heads.get(trunk);
+  if (!sha) return trunkFacts(repo, trunk);
+  return tickRead(`trunk-facts\0${repo}\0${sha}`, () => trunkFacts(repo, sha));
+}
+
+/** The branch's own first-parent line: its commits, not the trunk's. */
+export const ownLine = (repo: string, branch: string, t: TrunkFacts): Set<string> =>
+  new Set(
+    lines(tryGit(repo, ["rev-list", "--first-parent", branch, "--"])).filter((c) => !t.firstParent.has(c)),
+  );
+
+/** The landing merge, and the branch's tip it brought, or null. */
+export function landingIn(repo: string, branch: string, t: TrunkFacts): { sha: string; tip: string } | null {
+  const own = ownLine(repo, branch, t);
+  if (!own.size) return null;
+  const m = t.merges.find((parts) => parts.slice(2).some((p) => own.has(p)));
+  return m ? { sha: m[0] ?? "", tip: m.slice(2).find((p) => own.has(p)) ?? "" } : null;
+}
+
+/** Every landing of the branch on the trunk, newest first. */
+export function landingsOf(repo: string, branch: string, trunk: string): { sha: string; tip: string }[] {
+  const t = trunkFacts(repo, trunk);
+  const own = ownLine(repo, branch, t);
+  return t.merges.flatMap((parts) => {
+    const tip = parts.slice(2).find((p) => own.has(p));
+    return tip ? [{ sha: parts[0] as string, tip }] : [];
+  });
+}
+
+/** The branch's newest landing on the trunk (landingIn), or null. */
+export function lastLanding(
+  repo: string,
+  branch: string,
+  trunk: string,
+): { sha: string; tip: string } | null {
+  return landingIn(repo, branch, trunkFacts(repo, trunk));
+}

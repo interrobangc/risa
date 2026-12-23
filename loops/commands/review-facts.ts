@@ -54,6 +54,8 @@ export function planOf(topic: string, kind: "plan" | "prd", ref?: string): strin
   try {
     return planText(loadConfig().config, mainOf(repoHere(), topic), topic, kind, ref ? { ref } : {}) || null;
   } catch (e) {
+    // No checkout to read from is the command's fault to stop on, not a plan that isn't there.
+    if (e instanceof SkepticError) throw e;
     console.error(`${toolCmd.prd}: can't read ${topic}'s ${kind}: ${e instanceof Error ? e.message : e}`);
     return null;
   }
