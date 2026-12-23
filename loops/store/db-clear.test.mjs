@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "./private-store-write.ts";
 import { FIRST_RECORDS_RELEASE, clear, cutover } from "./db-cutover.ts";
-import { CLAIMS_FILE, parseClaims, renderClaims } from "../fleet/fleet-claims.ts";
+import { CLAIMS_FILE, parseClaims, renderClaims } from "../scheduling/claim-rules.ts";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.ts";
 import { OPS, recordsSchema } from "./hub-ops.ts";
 import { MARKER_FILE, markerText, parseMarker } from "./live-backend.ts";

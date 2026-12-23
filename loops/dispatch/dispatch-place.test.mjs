@@ -33,15 +33,8 @@ import {
   worktree,
 } from "./dispatch-fixture.mjs";
 import { loadDispatch, useTickProcess } from "./dispatch-place-fixture.ts";
-import {
-  CLAIMS_FILE,
-  claimIn,
-  claimTopic,
-  claimsNow,
-  dropIn,
-  parseClaims,
-  renderClaims,
-} from "../fleet/fleet-claims.ts";
+import { CLAIMS_FILE, claimTopic, parseClaims, renderClaims } from "../scheduling/claim-rules.ts";
+import { claimIn, claimsNow, dropIn } from "../scheduling/claims.ts";
 import { DIGEST_V } from "../fleet/fleet-digest.ts";
 import { machineFileFor } from "../fleet/fleet-machine.ts";
 import { awayFacts, hereOf, placeTick, queueNow } from "../fleet/fleet-queue.ts";

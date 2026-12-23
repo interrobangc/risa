@@ -5,7 +5,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { laneStep, parseClaims, runningHere } from "./fleet-claims.ts";
+import { laneStep, runningHere } from "./claim-steps.ts";
+import { parseClaims } from "./claim-rules.ts";
 import { laneTick, pathsOf } from "../dispatch.mjs";
 import { liveBackend, markerText, MARKER_FILE } from "../store/live-backend.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";

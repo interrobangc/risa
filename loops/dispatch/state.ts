@@ -29,7 +29,7 @@ import type { LandIdleState } from "../landing/land-idle.ts";
 import { landingDirOf } from "../landing/door.ts";
 import type { SwapEnded } from "./swap-reopen.ts";
 import type { SelfEnd, StandingRun } from "./dispatch-pick.ts";
-import type { Offer } from "../fleet/fleet-claims.ts";
+import type { Offer } from "../scheduling/door.ts";
 
 export { alive, lockHolder, stopHolder } from "./lock-holder.ts";
 

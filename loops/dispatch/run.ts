@@ -47,7 +47,20 @@ export type FleetDigest = Pick<
   typeof import("../fleet/door.ts"),
   "digestOf" | "digestStep" | "charterOf" | "targetOf"
 > & { answersStep: typeof answersStep } & Partial<
-    Pick<typeof import("../scheduling/door.ts"), "applyRanks" | "ranksNow">
+    Pick<
+      typeof import("../scheduling/door.ts"),
+      | "applyRanks"
+      | "ranksNow"
+      | "applyClaims"
+      | "claimsNow"
+      | "claimIn"
+      | "renewIn"
+      | "landIn"
+      | "dropIn"
+      | "homeStep"
+      | "laneStep"
+      | "runningHere"
+    >
   > &
   Partial<Pick<typeof import("../fleet/fleet-budget.ts"), "applyBudget" | "budgetsNow">> &
   Partial<
@@ -60,20 +73,6 @@ export type FleetDigest = Pick<
       | "machinesNow"
       | "readyAll"
       | "readinessOf"
-    >
-  > &
-  Partial<
-    Pick<
-      typeof import("../fleet/fleet-claims.ts"),
-      | "applyClaims"
-      | "claimsNow"
-      | "claimIn"
-      | "renewIn"
-      | "landIn"
-      | "dropIn"
-      | "homeStep"
-      | "laneStep"
-      | "runningHere"
     >
   > &
   Partial<Pick<typeof import("../store/live-backend.ts"), "liveBackend">> &
@@ -146,10 +145,7 @@ export async function optionalImport<T>(load: () => Promise<T>, name: string): P
 async function loadFleet(door: typeof import("../fleet/door.ts")) {
   const scheduling = await import("../scheduling/door.ts");
   const budget = await optionalImport(() => import("../fleet/fleet-budget.ts"), "fleet-budget.ts");
-  const claims = await optionalImport(() => import("../fleet/fleet-claims.ts"), "fleet-claims.ts");
-  const live = claims
-    ? await optionalImport(() => import("../store/live-backend.ts"), "live-backend.ts")
-    : null;
+  const live = await import("../store/live-backend.ts");
   const queue = await optionalImport(() => import("../fleet/fleet-queue.ts"), "fleet-queue.ts");
   return {
     digestOf: door.digestOf,
@@ -167,20 +163,16 @@ async function loadFleet(door: typeof import("../fleet/door.ts")) {
     machinesNow: door.machinesNow,
     readyAll: door.readyAll,
     readinessOf: door.readinessOf,
-    ...(claims
-      ? {
-          applyClaims: claims.applyClaims,
-          claimsNow: claims.claimsNow,
-          claimIn: claims.claimIn,
-          renewIn: claims.renewIn,
-          landIn: claims.landIn,
-          dropIn: claims.dropIn,
-          homeStep: claims.homeStep,
-          laneStep: claims.laneStep,
-          runningHere: claims.runningHere,
-        }
-      : {}),
-    ...(live ? { liveBackend: live.liveBackend } : {}),
+    applyClaims: scheduling.applyClaims,
+    claimsNow: scheduling.claimsNow,
+    claimIn: scheduling.claimIn,
+    renewIn: scheduling.renewIn,
+    landIn: scheduling.landIn,
+    dropIn: scheduling.dropIn,
+    homeStep: scheduling.homeStep,
+    laneStep: scheduling.laneStep,
+    runningHere: scheduling.runningHere,
+    liveBackend: live.liveBackend,
     ...(queue
       ? {
           awayFacts: queue.awayFacts,
