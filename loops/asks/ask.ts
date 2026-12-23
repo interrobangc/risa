@@ -184,7 +184,6 @@ import {
   TENDER_ASKER,
   TENDER_LINE,
   TENDER_MIN,
-  age,
   answeredLine,
   answerAsk,
   clearShown,
@@ -231,6 +230,7 @@ import { COORDINATOR, coordinatorLiveIn } from "../sessions/coordinator-live.ts"
 import { notify, runBounded } from "../config/host.ts";
 import { machineFlavor } from "../sessions/captain.ts";
 import { sessionLabel } from "../sessions/session-names.ts";
+import { age } from "../shared/age.ts";
 import { processTable } from "../shared/processes.ts";
 import { defaultDir, readRecord, readRecords, recordLive, passProbe } from "../sessions/sessions.ts";
 import { lastPrompt, readHeartbeats } from "../sessions/heartbeat.ts";
@@ -982,8 +982,7 @@ async function toCoordinator(dir: string, id: string) {
   // filing an ask never needs (a fixture copying loops/ alone, or a list of it, has none).
   const { storeNameOf } = await import("../fleet/peers.ts");
   const { machineName } = await import("../config/machine-name.ts");
-  const { MAX_TEXT, ownMailbox } = await import("../messaging/door.ts");
-  const { deliverLocal } = await import("./message.ts");
+  const { MAX_TEXT, deliverLocal, ownMailbox } = await import("../messaging/door.ts");
   const project = storeNameOf(loadConfig().config);
   deliverLocal(
     ownMailbox(main),

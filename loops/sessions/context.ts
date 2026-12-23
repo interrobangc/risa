@@ -124,7 +124,7 @@ import {
 } from "./sessions.ts";
 import type { SessionRecord } from "./sessions.ts";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.ts";
-import { age } from "../asks/asks.ts";
+import { age } from "../shared/age.ts";
 import { speakerOf } from "../messaging/door.ts";
 import type { readConsoleKey } from "../messaging/door.ts";
 import { hookStartWatch } from "../messaging/door.ts";
@@ -865,7 +865,7 @@ function groupsOf(list: any[], key: ConsoleKey, isWait: (m: any) => boolean, ses
   return g;
 }
 
-/** How a session answers a peer's message (message.ts reply): linked to it, the original done once sent. */
+/** How a session answers a peer's message (messaging's reply): linked to it, the original done once sent. */
 const replyLine = () =>
   `To answer one: \`${toolCmd.prd} message --reply <id> "<text>"\` (linked to it, and marked done once the reply is sent).`;
 

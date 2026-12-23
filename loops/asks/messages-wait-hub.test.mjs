@@ -10,7 +10,8 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { formatSent, lastWords, reply, waitForMessages } from "./message.ts";
+import { formatSent, lastWords, waitForMessages } from "./message.ts";
+import { reply } from "../commands/message-send.ts";
 import { ON_HUB, backlogMailbox, mailboxDir, sessionMailbox, writeNote } from "../messaging/messages.ts";
 import { entries, outboxDir } from "../messaging/outbox.ts";
 import { HubDown } from "../store/hub-db.ts";

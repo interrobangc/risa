@@ -1,0 +1,160 @@
+// A console's signed send (console-send.ts) over facts handed in: to each kind of session, wherever it
+// runs, and each refusal.
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { consoleTo, parseConsole } from "./console-send.ts";
+import {
+  MAX_TEXT,
+  MessageError,
+  backlogMailbox,
+  listMessages,
+  mailboxDir,
+  sessionMailbox,
+  writeMarker,
+} from "./messages.ts";
+import { naming, never, sender } from "./send-fixture.ts";
+
+const MESSAGE = {
+  id: "c1",
+  to: "tender",
+  text: "Is it proofed?",
+  sentAt: "2026-12-01T09:00:00Z",
+  sig: "ab".repeat(32),
+};
+const rawOf = (/** @type {object} */ given) => JSON.stringify({ ...MESSAGE, ...given });
+class Unread extends Error {}
+
+/** A console's sends into a checkout, over what GIVEN says of the world. */
+function checkout(/** @type {Partial<import("./console-send.ts").ConsoleFacts>} */ given = {}, how = "up") {
+  const s = sender(/** @type {Parameters<typeof sender>[0]} */ (how));
+  const main = join(s.dir, "bakery");
+  /** @type {import("./console-send.ts").ConsoleFacts} */
+  const facts = {
+    ...naming,
+    main,
+    self: () => ({ project: "bakery", machine: "alpha" }),
+    records: () => new Map(),
+    claimed: never("a claim"),
+    claimsUnread: (e) => e instanceof Unread,
+    home: () => "beta",
+    homeElsewhere: never("the home"),
+    ...given,
+  };
+  return { ...s, main, to: (/** @type {string} */ to) => consoleTo(rawOf({ to }), s.opts, facts) };
+}
+const records =
+  (/** @type {string} */ name, live = false, topic = "rye") =>
+  () =>
+    new Map([[name, { topic, live }]]);
+
+describe("parseConsole", () => {
+  it.each([
+    ["not JSON", "{"],
+    ["no object", "[]"],
+    ["no id", rawOf({ id: "" })],
+    ["an id too long", rawOf({ id: "c".repeat(201) })],
+    ["no session's name", rawOf({ to: "two words" })],
+    ["no text", rawOf({ text: " " })],
+    ["a text too long", rawOf({ text: "x".repeat(MAX_TEXT + 1) })],
+    ["a time that isn't one", rawOf({ sentAt: "today" })],
+    ["a signature that isn't one", rawOf({ sig: "ab" })],
+  ])("refuses %s", (_what, raw) => {
+    expect(() => parseConsole(raw)).toThrow(MessageError);
+  });
+
+  it("gives the signed fields alone", () => {
+    expect(parseConsole(rawOf({ more: 1 }))).toEqual(MESSAGE);
+  });
+});
+
+describe("a console's message to the backlog or the coordinator", () => {
+  it("is filed here when this machine is the home, once", () => {
+    const c = checkout({ homeElsewhere: () => null });
+    expect(c.to("backlog")).toContain("filed console message c1 as m1");
+    expect(c.to("backlog")).toContain("nothing filed");
+    c.to("coordinator");
+    expect(listMessages(backlogMailbox(c.main))).toMatchObject([{ via: "console", console: { id: "c1" } }]);
+    expect(listMessages(mailboxDir(c.main))).toHaveLength(1);
+    expect(c.sent()).toEqual([]);
+  });
+
+  it("is sent over the hub to a home elsewhere, the same row each time", () => {
+    const c = checkout({ homeElsewhere: () => "beta" });
+    for (let i = 0; i < 2; i++) expect(c.to("coordinator")).toContain("(home: beta)");
+    const [first, again] = c.sent();
+    expect(first).toMatchObject({
+      to: "bakery",
+      session: "coordinator",
+      via: "console",
+      console: { ...MESSAGE, to: "coordinator" },
+    });
+    expect(again.id).toBe(first.id);
+    expect(listMessages(mailboxDir(c.main))).toEqual([]);
+  });
+
+  it("is refused when the home can't be read", () => {
+    const c = checkout({
+      homeElsewhere: () => {
+        throw new Error("no such\nstore");
+      },
+    });
+    expect(() => c.to("backlog")).toThrow(
+      /bakery's home can't be read.*its backlog is unknown: no such store/,
+    );
+    expect([c.sent(), listMessages(backlogMailbox(c.main))]).toEqual([[], []]);
+  });
+});
+
+describe("a console's message to a session", () => {
+  it("live here is filed in its mailbox", () => {
+    const c = checkout({ records: records("prd-rye", true) });
+    c.to("prd-rye");
+    expect(listMessages(sessionMailbox(c.main, "prd-rye", {}))).toMatchObject([{ session: "prd-rye" }]);
+  });
+
+  it("live here, the mailboxes on the hub, is a row there, or waits for a hub that is down", () => {
+    const c = checkout({ records: records("prd-rye", true) });
+    writeMarker(mailboxDir(c.main), { project: "bakery", machine: "alpha" });
+    expect(c.to("prd-rye")).toContain("sent console message c1 to the hub");
+    c.state.how = "down";
+    expect(c.to("prd-rye")).toContain("queued console message c1");
+  });
+
+  it("ended here is refused, unless another machine runs its topic, where it is queued", () => {
+    const claimed = (/** @type {string} */ topic) => topic === "rye";
+    expect(() => checkout({ records: records("prd-rye"), claimed: () => false }).to("prd-rye")).toThrow(
+      /has ended/,
+    );
+    const c = checkout({ records: records("prd-rye"), claimed });
+    expect(c.to("prd-rye")).toMatch(/for whichever machine runs it: .*\(home: beta\)/);
+    expect(c.sent()).toMatchObject([{ to: "bakery", session: "prd-rye", via: "console" }]);
+  });
+
+  it("with no record here is queued when its topic runs elsewhere or it has none, else refused", () => {
+    const c = checkout({ claimed: (topic) => topic === "rye" });
+    c.to("plan-rye");
+    c.to("hotfix-crumbs");
+    expect(c.sent().map((m) => m.session)).toEqual(["plan-rye", "hotfix-crumbs"]);
+    expect(() => c.to("plan-oats")).toThrow(/no other machine runs oats/);
+  });
+
+  it("that is a live orchestrator's own slice is refused, naming the orchestrator", () => {
+    expect(() => checkout({ records: records("prd-rye", true) }).to("slice-rye-2")).toThrow(
+      /send it to prd-rye/,
+    );
+  });
+
+  it("is refused naming the claims when they can't be read; any other error is thrown as it is", () => {
+    const failing = (/** @type {Error} */ e) => () => {
+      throw e;
+    };
+    const unread = failing(new Unread("no claims"));
+    expect(() => checkout({ claimed: unread }).to("prd-rye")).toThrow(
+      /has no record .*claims can't be read.*no claims/,
+    );
+    expect(() => checkout({ claimed: unread, records: records("prd-rye") }).to("prd-rye")).toThrow(
+      /has ended/,
+    );
+    expect(() => checkout({ claimed: failing(new TypeError("a fault")) }).to("prd-rye")).toThrow(TypeError);
+  });
+});

@@ -5,7 +5,8 @@ import { basename, dirname } from "node:path";
 import { checkoutRoot, toolCmd } from "../config/config.ts";
 import { gitCommonDir } from "../shared/checkout.ts";
 import { callerSession } from "./caller-session.ts";
-import { isSessionName, readRecord, sessionsDirOf } from "./sessions.ts";
+import { readRecord, sessionsDirOf } from "./sessions.ts";
+import { isSessionName } from "../shared/session-name.ts";
 import { kindOfName, topicOfName } from "../roles/door.ts";
 
 /** The sessions whose prompts have them keep the one wait; a task's record tells it from a backlog session. */

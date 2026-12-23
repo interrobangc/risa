@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createMessage, listMessages, sessionMailbox } from "../messaging/door.ts";
+import { deliverLocal, listMessages, sessionMailbox } from "../messaging/door.ts";
 import { adapterFor, type DriverState } from "../providers/door.ts";
 import { codexShim, fakeRecord } from "./fake-codex-app-server.ts";
 import { scaledWait } from "./test-limits.mjs";
@@ -163,7 +163,7 @@ export function startSession({
         JSON.stringify({ kind: "slice", cli: "codex", headless: true, pid, started: STARTED, ...fields }),
       ),
     mail: (text: string) =>
-      createMessage(box, {
+      deliverLocal(box, {
         from: { project: "risa", machine: "fake-machine", session: "prd-fable" },
         to: "risa",
         text,

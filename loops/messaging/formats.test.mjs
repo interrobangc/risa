@@ -1,23 +1,31 @@
 // What older releases and risa-console read (PAGE.md, "Formats that must not change"), field by
 // field: a mailbox file as release v0.39.0 wrote it is read, marked and done here, this release's
-// files hold the same fields, and so does a hub row's record.
+// files hold the same fields, and so do a hub row's record and a message sent.
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { freshHub } from "../test-support/test-hub.ts";
+import { hereCall, listHere } from "../test-support/hub-mailbox-fixture.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
+import { machineKey, signEnvelope } from "./envelope.ts";
 import {
   createMessage,
   listMessages,
+  mailboxDir,
   markDelivered,
   markDone,
   markReadSent,
   markShown,
+  sessionMailbox,
   unsentReads,
+  writeMarker,
 } from "./messages.ts";
 import { drain, put } from "./outbox.ts";
+import { pickup } from "./pickup.ts";
+import { send } from "./send.ts";
+import { factsOf, sender } from "./send-fixture.ts";
 import { releaseWatchLock, takeWatchLock, watchLockOf } from "./watch-lock.ts";
 import { inboxKey, recordWatchedInbox } from "./watch-record.ts";
 import { startWatch } from "./watch-start.ts";
@@ -119,6 +127,54 @@ describe("a hub row", () => {
       expect(listed).toEqual([{ ...FULL_FILE, id: "m1", storeId: "h2", shown: 0, shownTo: [] }]);
     } finally {
       await db.end();
+      await drop();
+    }
+  });
+});
+
+describe("a sent message", () => {
+  const HANDED = { to: "mill", session: "miller", inReplyTo: "p1", text: "Two sacks" };
+
+  it("holds the fields the last release sends, and no other", () => {
+    const s = sender("down");
+    const args = { project: "mill", text: "Two sacks", to: "miller", inReplyTo: "p1", session: "backlog" };
+    send({ ...args, now: T, ...s.opts }, factsOf());
+    expect(s.waiting()).toEqual([
+      {
+        ...HANDED,
+        id: expect.stringMatching(/^alpha-\d+-\w+$/),
+        from: { project: "bakery", machine: "alpha", session: "backlog" },
+        sentAt: at(0),
+        sig: expect.any(String),
+      },
+    ]);
+  });
+
+  it("by the last release reaches its session here, its signature checked", async () => {
+    const { url, drop } = await freshHub(testTempDir("formats-sent"));
+    try {
+      const main = testTempDir("formats-reader");
+      writeMarker(mailboxDir(main), { project: "mill", machine: "galley" });
+      const env = {
+        RISA_HUB_URL: url,
+        RISA_MACHINE_KEY: join(main, "galley.key"),
+        RISA_MACHINE_NAME: "galley",
+      };
+      const key = machineKey(env);
+      const now = new Date().toISOString();
+      const record = signEnvelope(
+        { ...HANDED, id: `galley-${Date.now()}-aa`, from, sentAt: now },
+        key.privateKey,
+      );
+      await hereCall(env)("keys.publish", { machine: "galley", publicKey: key.publicKey });
+      await hereCall(env)("messages.sync", { entries: [record] });
+      const hub = hereCall(env);
+      const liveSessions = () => new Set(["miller"]);
+      await pickup({ main, project: "mill", env, hub, out: () => {}, liveSessions });
+      expect(await listHere(sessionMailbox(main, "miller", {}), {}, env)).toMatchObject([
+        { id: "m1", storeId: record.id, from, text: "Two sacks", inReplyTo: "p1", verified: true },
+      ]);
+    } finally {
       await drop();
     }
   });

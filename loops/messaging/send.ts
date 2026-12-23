@@ -1,0 +1,272 @@
+// A send (PAGE.md): its address resolved from the facts handed in (SendFacts), the message signed into
+// this machine's outbox, and the outbox drained to the hub. The hub down, it stays queued there. A
+// drop into a mailbox of this machine (deliverLocal) is a file, or the same signed row where the
+// mailboxes are on the hub.
+import { dirname } from "node:path";
+import { hereHub } from "../store/live-backend.ts";
+import { EndedSliceError, checkTo, orchestratorIn, resolveTo } from "./address.ts";
+import type { AddressFacts, Naming } from "./address.ts";
+import { machineKey, signEnvelope } from "./envelope.ts";
+import {
+  MAX_QUEUED,
+  MessageError,
+  checkText,
+  createMessage,
+  isText,
+  localId,
+  localRecord,
+  movedBox,
+  sessionMailbox,
+} from "./messages.ts";
+import type { NewMessage } from "./messages.ts";
+import { drain, entries, outboxDir, publishKey, put } from "./outbox.ts";
+import type { DrainResult } from "./outbox.ts";
+import { routeFor, storeNameFor } from "./route.ts";
+import type { RouteFacts } from "./route.ts";
+
+export type Env = Record<string, string | undefined>;
+export type HubCall = (op: string, args?: any) => any;
+/** The hub call, logger, outbox folder, state folder and clock a drain takes. */
+export type HubOpts = {
+  hub?: HubCall;
+  log?: (line: string) => void;
+  outbox?: string;
+  stateDir?: string;
+  now?: number;
+};
+/** A send's; QUEUED is called once the message is in the outbox, a promise of it awaited before the drain (RISA-2455). */
+type SendOpts = HubOpts & { queued?: () => void | Promise<void> };
+
+/** What a send is told of the world, each function called only once it is needed. */
+export type SendFacts = Naming & {
+  /** What the route is decided over, from the last copy fetched. */
+  routes: () => RouteFacts;
+  /** The same after a fetch, called only when the first copy refuses the project (RISA-2598). */
+  refetched: () => RouteFacts;
+  /** What an address is resolved from in PROJECT, whose main checkout on this machine is MAIN. */
+  address: (main: string, project: string) => AddressFacts;
+  /** The session a send of TEXT to this own project goes to when it names none; null: the project's mailbox. */
+  defaultTo: (text: string) => string | null;
+};
+
+export type SendArgs = SendOpts & {
+  /** The project's store name, or its config's name (RISA-1815, RISA-2429). */
+  project: string;
+  text: string;
+  /** The sender's session. */
+  session?: string | null;
+  /** The address in PROJECT. */
+  to?: string | null;
+  inReplyTo?: string | null;
+  /** TO is resolved, and refused when nothing answers to it; else only its form is checked. */
+  resolve?: boolean;
+  /** The sender's own id for it: sent again under it, it is the same message (localId). */
+  storeId?: string | null;
+  env?: Env;
+};
+
+/**
+ * Where a send went: the LINE saying so, HOME (the recipient's home machine, null with none yet),
+ * QUEUED, true when it waits in the outbox for a hub that can't serve (RISA-2879), and a WARNING when
+ * the session it names sits idle and mail doesn't wake it (RISA-3762), else null.
+ */
+export type SendResult = {
+  line: string;
+  route: "outbox";
+  home: string | null;
+  queued: boolean;
+  warning: string | null;
+};
+
+/** A message for the outbox. */
+type OutMessage = {
+  id: string;
+  from: { project: string; machine: string; session?: string | null };
+  to: string;
+  text: string;
+  sentAt: string;
+} & Record<string, any>;
+
+/** Whether V is a promise (a hub call run in this process answers one). */
+const isThen = <T>(v: T | Promise<T>): v is Promise<T> => typeof (v as any)?.then === "function";
+
+/** V, which a synchronous hub's call makes no promise; WHO names the caller if it is one. */
+export function settled<T>(v: T | Promise<T>, who: string): T {
+  if (isThen(v)) throw new Error(`${who}: a hub call returned a promise; use the async send`);
+  return v;
+}
+
+/** Sends one message, its hub calls children of this process. Throws a MessageError when refused. */
+export const sendResult = (args: SendArgs, facts: SendFacts): SendResult =>
+  settled(sendWork(args, facts), "sendResult");
+
+/** sendResult's line alone. */
+export const send = (args: SendArgs, facts: SendFacts): string => sendResult(args, facts).line;
+
+/** sendResult with its hub calls in this process (RISA-4461), unless HUB is given. */
+export const sendResultHere = async (args: SendArgs, facts: SendFacts): Promise<SendResult> =>
+  sendWork(args, facts, args.hub ?? hereHub(args.env ?? process.env));
+
+/** The send. SENDHUB makes its hub calls in place of HUB; with one that answers promises the result is one. */
+function sendWork(
+  {
+    project: named,
+    text,
+    session = null,
+    to = null,
+    inReplyTo = null,
+    resolve = false,
+    storeId = null,
+    env = process.env,
+    ...hubOpts
+  }: SendArgs,
+  facts: SendFacts,
+  sendHub: HubCall | undefined = hubOpts.hub,
+): SendResult | Promise<SendResult> {
+  if (resolve && to != null) to = orchestratorIn(to, facts);
+  if (to != null) checkTo(to);
+  const { routes, project, route } = routeOf(named, facts);
+  if (route.kind === "refused") throw new MessageError(`not sent: ${route.why}`);
+  const from = { project: routes.self, machine: routes.machine, session };
+  let warning: string | null = null;
+  if (resolve && to != null && route.kind === "local") {
+    const address = facts.address(route.main, project);
+    try {
+      to = resolveTo(to, address, facts);
+    } catch (e) {
+      if (!(e instanceof EndedSliceError)) throw e;
+      const dir = sessionMailbox(route.main, e.session, env);
+      const message = { from, to: project, text, session: e.session, inReplyTo };
+      throw keptFor(e, deliverLocal(dir, message, { ...hubOpts, env }));
+    }
+    const quiet = address.idle(to);
+    if (quiet)
+      warning = `${to} is idle since ${quiet.since}: nothing reads its mailbox until it is woken. SendMessage to it, or ${quiet.restart}`;
+  }
+  const now = hubOpts.now ?? Date.now();
+  const addressed = to ?? (project === routes.self ? facts.defaultTo(text) : null);
+  const message = {
+    id: localId({ project: routes.self, machine: routes.machine }, storeId, now),
+    from,
+    to: project,
+    text,
+    sentAt: new Date(now).toISOString(),
+    ...(addressed != null ? { session: addressed } : {}),
+    ...(inReplyTo ? { inReplyTo } : {}),
+  };
+  const home = route.kind === "store" ? route.home : (routes.homes[project]?.machine ?? null);
+  const sent = sendViaHub(message, home, { ...hubOpts, hub: sendHub, now, env });
+  const result = ({ line, queued }: Sent): SendResult => ({ line, route: "outbox", home, queued, warning });
+  return isThen(sent) ? sent.then(result) : result(sent);
+}
+
+/** The refusal of a send to an ended slice (RISA-3016), whose message, KEPT in its mailbox, it reads once it restarts. */
+function keptFor(e: EndedSliceError, kept: ReturnType<typeof deliverLocal>): MessageError {
+  const where = kept!.queued
+    ? "waits in this machine's outbox (the hub isn't answering) for its mailbox"
+    : "is kept in its mailbox";
+  return new MessageError(
+    `not delivered: ${e.session}'s session has ended; ${kept!.id} ${where}, read once it restarts: ${e.restart}`,
+  );
+}
+
+/** The project NAMED by its store name, its route, and the facts that decided it: the last copy's, or, when that refuses it, a fetch's. */
+function routeOf(named: string, facts: SendFacts) {
+  const decide = (routes: RouteFacts) => {
+    const project = storeNameFor(named, routes);
+    return { routes, project, route: routeFor(project, routes) };
+  };
+  const cached = decide(facts.routes());
+  return cached.route.kind === "refused" ? decide(facts.refetched()) : cached;
+}
+
+/** A send's LINE, and QUEUED when it waits in the outbox. */
+export type Sent = { line: string; queued: boolean };
+
+/**
+ * A send: MESSAGE checked (checkSend), signed by this machine's key (envelope.ts; the key
+ * published first, once), into the outbox, then the outbox drained: its LINE, and QUEUED when
+ * the hub couldn't serve and it waits in the outbox. A hub whose calls answer promises
+ * (hereHub) makes the result one.
+ */
+export function sendViaHub(
+  message: OutMessage,
+  home: string | null,
+  { outbox, queued: onQueued, ...opts }: SendOpts & { now: number; env: Env },
+): Sent | Promise<Sent> {
+  const dir = outbox ?? outboxDir(opts.env);
+  checkSend(message, entries({ dir }).filter((e: { to?: string }) => e.to === message.to).length);
+  const key = machineKey(opts.env);
+  const published = publishKey(key, message.from.machine, { ...opts, dir: opts.stateDir ?? dirname(dir) });
+  const rest = (): Sent | Promise<Sent> => {
+    put(signEnvelope(message, key.privateKey), { dir });
+    const drained = () => drainLine(message.to, home, { dir, ...opts });
+    const noted = onQueued?.();
+    return noted ? noted.then(drained) : drained();
+  };
+  return isThen(published) ? published.then(rest) : rest();
+}
+
+/**
+ * Delivers MESSAGE (createMessage's) to DIR, a mailbox of this machine: in a checkout not moved
+ * a file, createMessage's answer returned (null for one already there); in a moved one a signed
+ * row through the outbox (messages.ts localRecord, sendViaHub), its hub ID returned and whether
+ * it is QUEUED there for a hub that can't serve. The same message again is the same row.
+ */
+export function deliverLocal(
+  dir: string,
+  message: NewMessage,
+  { env = process.env, ...hubOpts }: SendOpts & { env?: Env } = {},
+): { id: string; queued?: boolean } | null {
+  if (!movedBox(dir)) return createMessage(dir, message);
+  const now = message.now ?? hubOpts.now ?? Date.now();
+  const record = localRecord(dir, { ...message, now });
+  const { queued } = settled(sendViaHub(record, null, { ...hubOpts, now, env }), "deliverLocal");
+  return { id: record.id, queued };
+}
+
+/**
+ * Refuses (a MessageError) MESSAGE for the outbox when its text is empty or over MAX_TEXT, it
+ * lacks a message's shape, or QUEUED (the outbox's entries for its project) is MAX_QUEUED already.
+ */
+function checkSend(message: any, queued: number) {
+  checkText(message?.text);
+  const from = message.from;
+  const shaped =
+    isText(message.id) &&
+    !!message.id &&
+    !!from &&
+    typeof from === "object" &&
+    isText(from.project) &&
+    isText(from.machine) &&
+    (from.session == null || isText(from.session)) &&
+    (message.session == null || isText(message.session)) &&
+    isText(message.to) &&
+    isText(message.sentAt);
+  if (!shaped) throw new MessageError("not a message: it needs id, from, to, text and sentAt");
+  if (queued >= MAX_QUEUED)
+    throw new MessageError(
+      `the outbox for ${message.to} already holds ${queued} messages (at most ${MAX_QUEUED}); the hub hasn't taken them`,
+    );
+}
+
+/**
+ * Drains the outbox DIR (a sync hub call drains synchronously) and says where a message to
+ * TO went: sent, or QUEUED while the hub is down. Any other drain failure throws.
+ */
+export function drainLine(
+  to: string,
+  home: string | null,
+  opts: { dir: string } & Record<string, any>,
+): Sent | Promise<Sent> {
+  const where = `(home: ${home ?? "no home yet"})`;
+  const lineOf = (r: DrainResult): Sent =>
+    r.sent
+      ? { line: `sent to ${to} over the hub ${where}`, queued: false }
+      : {
+          line: `queued to ${to} in this machine's outbox: the hub isn't answering, and it is sent when it does ${where}`,
+          queued: true,
+        };
+  const r = drain(opts);
+  return isThen(r) ? r.then(lineOf) : lineOf(r);
+}
