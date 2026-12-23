@@ -2,7 +2,7 @@
 // `autostart install|remove|status`: the front of fleet's autostart job (loops/fleet/autostart.ts). An
 // older release's install imports this file from the release it installs, for the five readers below,
 // and runs it by this path, so it stays here. It hands in what fleet may not know: the dispatcher's own
-// service unit (autostart-service.ts) and the account's usage reading.
+// service unit and what stands over the watchdog (both autostart-service.ts).
 //
 //   node autostart.ts install --main DIR   write the host's files and load them (a
 //       job already loaded is unloaded first, so a second install changes nothing
@@ -20,13 +20,7 @@ export { jobMainOf, jobToolOf, otherRelease, runsRelease, where } from "../fleet
 
 if (isMain(import.meta.url)) {
   const service = await import("./autostart-service.ts");
-  autostartMain(process.argv.slice(2), {
-    service,
-    usage: async (main, env) => {
-      const { readUsage, usageFolder } = await import("../usage/door.ts");
-      return readUsage(env.RISA_USAGE_DIR || usageFolder(main), { env });
-    },
-  }).catch((e) => {
+  autostartMain(process.argv.slice(2), { service, supervision: service.supervision }).catch((e) => {
     console.error(e instanceof Error ? e.message : String(e));
     process.exit(1);
   });

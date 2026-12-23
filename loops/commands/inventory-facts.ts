@@ -29,6 +29,7 @@ import { branchKinds, sharedNames, toolCmd } from "../config/config.ts";
 import { fact, runHook } from "../config/hooks.ts";
 import { LEASE_KINDS } from "../testing/door.ts";
 import { listLeases } from "../queueing/door.ts";
+import { pathsOf, readDispatchLock, readDownRecord, readIntent, readRecoverLock } from "../dispatch/door.ts";
 
 /** The backlog lock is stale after this long (the next backlog command takes it over then too). */
 export const BACKLOG_LOCK_STALE_MS = 30_000;
@@ -40,15 +41,6 @@ const run = (cmd: string, args: string[], env: NodeJS.ProcessEnv) => {
 const git = (cwd: string, args: string[], env: NodeJS.ProcessEnv) =>
   run("git", ["--no-optional-locks", "-C", cwd, ...args], env);
 const lines = (s: string) => s.split("\n").filter(Boolean);
-/** A JSON object file's contents, or null (missing, unreadable, not an object). */
-const readObject = (p: string) => {
-  try {
-    const v = JSON.parse(readFileSync(p, "utf8"));
-    return v && typeof v === "object" && !Array.isArray(v) ? v : null;
-  } catch {
-    return null;
-  }
-};
 const readOr = (p: string, fallback = ""): string => {
   try {
     return readFileSync(p, "utf8");
@@ -83,17 +75,6 @@ export function envGet(file: string, key: string) {
     .split("\n")
     .filter((l) => l.startsWith(`${key}=`));
   return hits.length ? hits[hits.length - 1].slice(key.length + 1).replaceAll('"', "") : "";
-}
-
-/** Is process `pid` alive? (EPERM means it is, just not ours.) */
-export function pidAlive(pid: number | null | undefined) {
-  if (!pid || !Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "EPERM";
-  }
 }
 
 /** lib.sh's parent_of: slice/<topic>/<n> → prd/<topic>, anything else → trunk. */
@@ -221,12 +202,11 @@ export function collectFacts({
   }
   // The dispatcher's lock (dispatch.mjs): its pid. Stale when that pid is gone
   // (a crash, or a restart with it running): recover clears it and reopens it.
-  const dispatchLock = join(loops, ".dispatch.lock");
-  let dispatcher = { running: false, pid: null as number | null, lock: dispatchLock };
-  if (existsSync(dispatchLock)) {
-    const pid = Number(readOr(dispatchLock).trim()) || null;
-    const alive = pidAlive(pid);
-    dispatcher = { running: alive, pid, lock: dispatchLock };
+  const dispatchLock = pathsOf(main).lock;
+  const { lock, pid } = readDispatchLock(main);
+  const alive = lock === "live";
+  const dispatcher = { running: alive, pid, lock: dispatchLock };
+  if (lock !== "none")
     locks.push({
       kind: "dispatch",
       path: dispatchLock,
@@ -235,7 +215,6 @@ export function collectFacts({
       alive,
       why: alive ? `the dispatcher, pid ${pid}, is running` : `the dispatcher's pid ${pid ?? "?"} is gone`,
     });
-  }
   // Migrate markers whose worktree is gone: nothing to rerun, so the marker is stale.
   for (const [n, at] of migrating)
     if (!names.has(n))
@@ -247,12 +226,11 @@ export function collectFacts({
         alive: false,
         why: `a migrate of ${n} cut off at ${at}, and ${n} has no worktree now`,
       });
-  // The dispatcher's restart intent (.loops/.dispatch-intent.json): recover writes it
+  // The dispatcher's restart intent: recover writes it
   // before clearing a stale lock and deletes it once the new dispatcher holds its lock.
-  const dispatchIntent = readObject(join(loops, ".dispatch-intent.json"));
-  // A running recover (.loops/.recover.lock, its pid): one at a time.
-  const recoverPid = Number(readOr(join(loops, ".recover.lock")).trim()) || null;
-  const recover = { running: pidAlive(recoverPid), pid: recoverPid };
+  const dispatchIntent = readIntent(main);
+  // A running recover: one at a time.
+  const recover = readRecoverLock(main);
   // The backlog lock: no pid; the next backlog command takes over one older than 30 s.
   const common = git(main, ["rev-parse", "--git-common-dir"], env);
   if (common.ok) {
@@ -284,19 +262,7 @@ export function collectFacts({
     });
   }
 
-  const downRecordPath = join(loops, ".down.json");
-  let downRecord = null;
-  let downRecordError;
-  if (existsSync(downRecordPath)) {
-    try {
-      downRecord = JSON.parse(readFileSync(downRecordPath, "utf8"));
-      if (!downRecord || typeof downRecord !== "object" || Array.isArray(downRecord))
-        throw new Error("not a JSON object");
-    } catch (e) {
-      downRecord = null;
-      downRecordError = `${downRecordPath}: ${(e as Error).message}`;
-    }
-  }
+  const down = readDownRecord(main);
 
   const testDb = runHook("testDb", ["facts"], { env });
   const testDbRunning = testDb.status === 127 || (dockerUp && fact("running", testDb.out) === "yes");
@@ -343,9 +309,9 @@ export function collectFacts({
     managed,
     docker: { running: dockerUp },
     testDb: { running: testDbRunning, installed: testDbInstalled },
-    downRecord,
-    downRecordPath,
-    ...(downRecordError ? { downRecordError } : {}),
+    downRecord: down.record,
+    downRecordPath: down.path,
+    ...(down.error ? { downRecordError: down.error } : {}),
     disk: {
       freeGb: freeGb(main, env),
       minGb: env.RISA_MIN_FREE_GB && min >= 0 ? min : DEFAULT_MIN_FREE_GB,

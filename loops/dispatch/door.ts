@@ -39,6 +39,13 @@ const onCall = <M, K extends keyof M>(load: () => M, name: K): M[K] =>
   // One module's own function, its arguments passed on as they come.
   ((...args: unknown[]) => (load()[name] as (...a: unknown[]) => unknown)(...args)) as M[K];
 
+const marks = (): typeof import("./marks.ts") => require("./marks.ts");
+export const readDispatchLock = onCall(marks, "readDispatchLock");
+export const readDownRecord = onCall(marks, "readDownRecord");
+export const readIntent = onCall(marks, "readIntent");
+export const readRecoverLock = onCall(marks, "readRecoverLock");
+export const stayDownMark = onCall(marks, "stayDownMark");
+
 const stuck = (): typeof import("./dispatch-stuck.ts") => require("./dispatch-stuck.ts");
 export const liveJobs = onCall(stuck, "liveJobs");
 
