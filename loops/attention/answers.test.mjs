@@ -1,4 +1,4 @@
-// Asks through the store (fleet-asks.ts, RISA-1159): the answers file's codec and its
+// Asks through the store (answers.ts, RISA-1159): the answers file's codec and its
 // refusals as unit cases; `risa fleet answer` run as its CLI on one fictional machine
 // (mac-b) and the home's step on another (mac-a), against a temp bare repo standing in
 // for the inbox store and a temp asks folder; and the tick's call with a stand-in home and
@@ -6,25 +6,24 @@
 // machine configs and clone folders per machine; never ~/.risa. All projects, machines and
 // asks are fictional.
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { StoreError } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
-import { createAsk, getAsk, listAsks, settleAsk } from "../attention/door.ts";
+import { createAsk, getAsk, listAsks, settleAsk } from "./door.ts";
 import {
-  FleetError,
+  AnswerError,
   KEEP_MS,
   addAnswer,
   answersFileFor,
   answersStep,
-  byHere,
-  byText,
+  applyAnswers,
   parseAnswers,
   renderAnswers,
-} from "./fleet-asks.ts";
-import { digestOf, digestText } from "./fleet-digest.ts";
+} from "./answers.ts";
+import { digestOf, digestText } from "../fleet/fleet-digest.ts";
 import {
   env as fixtureEnv,
   main as fixtureMain,
@@ -32,7 +31,7 @@ import {
   useDispatchRepo,
 } from "../dispatch/dispatch-fixture.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
+import { tempDir, testTempDir, removeTemp } from "../test-support/test-temp.mjs";
 import { isLateCard } from "../planning/door.ts";
 
 const NOW = Date.parse("2026-11-29T12:00:00Z");
@@ -75,52 +74,6 @@ const empty = parseAnswers(null);
 const add = (/** @type {any} */ answers, /** @type {Record<string, any>} */ e) =>
   addAnswer(answers, d, { kind: "answer", reply: "1", by: BY, now: NOW, project: "bakery", ...e });
 
-describe("who wrote a record (RISA-1840)", () => {
-  const here = (/** @type {string | undefined} */ session) =>
-    byHere({ RISA_MACHINE_NAME: "mac-b", ...(session ? { RISA_SESSION: session } : {}) }, "bakery");
-
-  it("names a coordinator's role, from either name order, in place of its session", () => {
-    for (const name of ["Cdr Vale · coordinator (bakery)", "coordinator (bakery) · Commander Vale"]) {
-      const by = here(name);
-      expect(by.role).toBe("coordinator");
-      expect(byText(by)).toBe("mac-b (bakery, coordinator)");
-    }
-  });
-
-  it("tells a backlog session's record from a coordinator's", () => {
-    expect(here("Adm Morrow · backlog (bakery)").role).toBe("backlog");
-  });
-
-  it("reads the role of the session Risa started (RISA_SESSION_NAME) from its record", () => {
-    const dir = tempDir("fleet-by-");
-    try {
-      writeFileSync(join(dir, "coordinator.json"), JSON.stringify({ kind: "coordinator" }));
-      writeFileSync(join(dir, "backlog.json"), JSON.stringify({ kind: "backlog" }));
-      const env = (/** @type {string} */ name) => ({
-        RISA_MACHINE_NAME: "mac-b",
-        RISA_SESSION_NAME: name,
-        RISA_SESSIONS_DIR: dir,
-      });
-      const coordinator = byHere(env("coordinator"), "bakery");
-      expect(coordinator).toEqual({
-        machine: "mac-b",
-        project: "bakery",
-        session: "coordinator",
-        role: "coordinator",
-      });
-      expect(byText(coordinator)).toBe("mac-b (bakery, coordinator)");
-      expect(byHere(env("backlog"), "bakery").role).toBe("backlog");
-    } finally {
-      removeTemp(dir);
-    }
-  });
-
-  it("gives no role without a session, and reads an old record as before", () => {
-    expect(here(undefined)).toEqual({ machine: "mac-b", project: "bakery", session: null, role: null });
-    expect(byText(BY)).toBe("mac-b (orchard, backlog)");
-  });
-});
-
 describe("the answers codec", () => {
   it("reads an absent file as the empty value and round-trips a file", () => {
     expect(empty).toEqual({ v: 1, seq: 0, answers: [] });
@@ -157,7 +110,7 @@ describe("the answers codec", () => {
       try {
         f();
       } catch (e) {
-        expect(e).toBeInstanceOf(FleetError);
+        expect(e).toBeInstanceOf(AnswerError);
         return /** @type {Error} */ (e).message;
       }
       throw new Error("not refused");
@@ -204,11 +157,40 @@ describe("the answers codec", () => {
   });
 });
 
+describe("applying what waits (applyAnswers)", () => {
+  it("refuses a missing ask, and leaves a busy one for the next tick", () => {
+    const dir = join(testTempDir("apply-"), "asks");
+    const a = createAsk(dir, { kind: "question", topic: "pantry", text: "Which flour?", options: ["rye"] });
+    const entry = { askedAt: a.askedAt, kind: "answer", reply: "1", by: BY, at: a.askedAt, applied: null };
+    /** @type {any} */
+    const waiting = {
+      v: 1,
+      seq: 2,
+      answers: [
+        { ...entry, n: 1, id: "a9" },
+        { ...entry, n: 2, id: a.id },
+      ],
+    };
+    const lock = join(dir, `.${a.id}.lock`);
+    writeFileSync(lock, `${process.pid} held`);
+    const first = applyAnswers(waiting, { asksDir: dir, now: NOW });
+    expect(first.marks).toEqual([{ n: 1, at: new Date(NOW).toISOString(), ok: false, line: "no ask a9" }]);
+    expect(first.lines[1]).toBe(
+      `fleet: ${a.id} is busy; its answer from mac-b (orchard, backlog) is tried next tick`,
+    );
+    expect(getAsk(dir, a.id)?.answeredAt).toBeNull();
+    rmSync(lock);
+    const second = applyAnswers({ ...waiting, answers: [waiting.answers[1]] }, { asksDir: dir, now: NOW });
+    expect(second.marks).toEqual([expect.objectContaining({ n: 2, ok: true })]);
+    expect(getAsk(dir, a.id)?.answer).toBe("rye");
+  });
+});
+
 // ---- two machines ------------------------------------------------------------
 
-const FLEET = fileURLToPath(new URL("./fleet.ts", import.meta.url));
+const FLEET = fileURLToPath(new URL("../fleet/fleet.ts", import.meta.url));
 const ASK = fileURLToPath(new URL("../asks/ask.ts", import.meta.url));
-const root = realpathSync(tempDir("fleet-asks-"));
+const root = realpathSync(tempDir("answers-"));
 afterAll(() => removeTemp(root));
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 const remote = join(root, "store.git");

@@ -16,7 +16,7 @@
 //                                     dispatch/dispatch-tick.ts stopPid), only while its lock still
 //                                     names PID and its tick is still past the stale limit
 //   tend --watch                      poll every RISA_TEND_POLL seconds (30), on the hub also
-//                                     woken by the asks channel (asks/asks-listen.ts), and exit 0 printing
+//                                     woken by the asks channel (attention's asksWaiter), and exit 0 printing
 //                                     the keys of items new since it started (a stall that
 //                                     appeared, a nudged stall whose wait has passed, a dead
 //                                     dispatcher, a report, a new ingest count, mail to the tender
@@ -96,10 +96,10 @@ import {
   reportMinOf,
   staleUndone,
   undoneMinOf,
+  asksWaiter,
 } from "../attention/door.ts";
 import { factsPaths } from "./facts-paths.ts";
 import type { Ask } from "../attention/door.ts";
-import { asksWaiter } from "../asks/asks-listen.ts";
 import { otherRelease, otherReleaseLine } from "../fleet/door.ts";
 import { loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
 import { coordinatorLive, COORDINATOR, tenderLive } from "./coordinator-live.ts";

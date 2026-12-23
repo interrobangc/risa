@@ -1,12 +1,13 @@
-// The watchdog retires reports the state has moved past (RISA-1502): asks.ts
+// The watchdog retires reports the state has moved past (RISA-1502): attention/tidy.ts
 // supersededLanding, and dispatch/watchdog.ts retireReports (the asks tidy with the trunk check)
 // over a temp asks folder and a fixture git repo. Fictional topics and commits.
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createAsk, getAsk } from "../attention/door.ts";
-import { supersededLanding } from "./asks.ts";
-import { retireReports } from "../dispatch/watchdog.ts";
+import { fromOrchestrator } from "../commands/ask-facts.ts";
+import { supersededLanding } from "../attention/tidy.ts";
+import { retireReports } from "./watchdog.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { toolChildEnv } from "../test-support/test-env.mjs";
@@ -69,9 +70,9 @@ describe("supersededLanding (RISA-1502)", () => {
     const old = a("a1", "demo", "demo wave 1 landed in main through PR #12.", 3);
     const later = a("a2", "demo", "demo wave 2 landed in main through PR #13.", 1);
     const other = a("a3", "lime", "lime wave 4 landed in main through PR #20.", 0);
-    expect(supersededLanding(old, [old, later, other])).toBe(true);
-    expect(supersededLanding(later, [old, later, other])).toBe(false);
-    expect(supersededLanding(old, [old, other])).toBe(false);
+    expect(supersededLanding(old, [old, later, other], fromOrchestrator)).toBe(true);
+    expect(supersededLanding(later, [old, later, other], fromOrchestrator)).toBe(false);
+    expect(supersededLanding(old, [old, other], fromOrchestrator)).toBe(false);
   });
   it("never one naming a commit, a dismissed one, a question or a non-landing report", () => {
     const later = a("a9", "demo", "demo wave 9 landed in main through PR #19.", 0);
@@ -79,7 +80,8 @@ describe("supersededLanding (RISA-1502)", () => {
     const done = a("a2", "demo", "demo wave 2 landed in main through PR #13.", 3, { doneAt: "x" });
     const q = a("a3", "demo", "demo wave 3 landed in main through PR #14?", 3, { kind: "question" });
     const other = a("a4", "demo", "demo wave 4 started.", 3);
-    for (const x of [named, done, q, other]) expect(supersededLanding(x, [x, later])).toBe(false);
+    for (const x of [named, done, q, other])
+      expect(supersededLanding(x, [x, later], fromOrchestrator)).toBe(false);
   });
 });
 

@@ -1,11 +1,12 @@
-// Tidy's newer report supersedes the older (RISA-2112): asks.ts supersededTidy through
+// Tidy's newer report supersedes the older (RISA-2112): tidy.ts supersededTidy through
 // expireReports and movedPastWhy, and `ask --report --unless-same` over a temp asks folder.
 // Fictional machines, topics and texts.
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createAsk, dismissAsk, getAsk, listAsks } from "../attention/door.ts";
-import { expireReports, movedPastWhy } from "./asks.ts";
+import { createAsk, dismissAsk, getAsk, listAsks, movedPastWhy } from "./door.ts";
+import { fromOrchestrator } from "../commands/ask-facts.ts";
+import { expireReports } from "./tidy.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { isLateCard } from "../planning/door.ts";
 
@@ -52,10 +53,10 @@ describe("a newer tidy report supersedes the older (supersededTidy)", () => {
     });
 
     const asks = listAsks(dir, { owed: isLateCard });
-    expect(movedPastWhy(old1, asks, { now: T })).toBe("a later tidy report supersedes it");
-    expect(movedPastWhy(newest, asks, { now: T })).toBeNull();
+    expect(movedPastWhy(old1, asks, { fromOrchestrator, now: T })).toBe("a later tidy report supersedes it");
+    expect(movedPastWhy(newest, asks, { fromOrchestrator, now: T })).toBeNull();
 
-    const expired = expireReports(dir, { now: T });
+    const expired = expireReports(dir, { fromOrchestrator, now: T });
     expect(expired.map((a) => a.id).sort()).toEqual([old1.id, old2.id].sort());
     for (const x of [old1, old2]) {
       const now = getAsk(dir, x.id);
@@ -69,8 +70,10 @@ describe("a newer tidy report supersedes the older (supersededTidy)", () => {
   it("a lone tidy report stays until its days pass", () => {
     const dir = asksDir();
     const lone = report(dir, { hoursAgo: 1 });
-    expect(expireReports(dir, { now: T })).toEqual([]);
-    expect(expireReports(dir, { now: T + 3 * 24 * HOUR, days: 2 }).map((a) => a.id)).toEqual([lone.id]);
+    expect(expireReports(dir, { fromOrchestrator, now: T })).toEqual([]);
+    expect(
+      expireReports(dir, { fromOrchestrator, now: T + 3 * 24 * HOUR, days: 2 }).map((a) => a.id),
+    ).toEqual([lone.id]);
   });
 });
 

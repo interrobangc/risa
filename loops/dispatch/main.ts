@@ -196,7 +196,7 @@
 // relayed or pushed, whose relay is RISA_ASK_RELAY_MIN (10) minutes overdue or whose
 // go-between (the main backlog session) has gone, and whose asker is headless, ended or
 // the dispatcher, is handed back (handToDispatcher: `push: "dispatcher"`) for pushStep to
-// send. After the due defaults, the tidy (asks.ts tidyAsks; a dry run skips it): a report
+// send. After the due defaults, the tidy (attention's tidyAsks; a dry run skips it): a report
 // filed RISA_ASK_REPORT_DAYS (2) ago expires, as does one whose topic is done (doneTopicsFor:
 // the tick's rows flagged done and the archive's rows; never `upstream`), and an ask answered or dismissed
 // RISA_ASK_ARCHIVE_DAYS (1) ago moves to the archive, which getAsk still reads, so the
@@ -250,7 +250,7 @@
 // when one is due (`fleet:` lines after the home lines; `fleet` in .dispatch.json keeps
 // the last write's hashes and time).
 //
-// The answers (fleet-asks.ts, loaded with it): while this machine holds the home, each
+// The answers (attention's answersStep): while this machine holds the home, each
 // tick before the pick applies the answers given on other machines (`fleet answer`)
 // to this project's asks and marks them in the store (`fleet:` lines with the home lines);
 // the pick then sees the answered asks.

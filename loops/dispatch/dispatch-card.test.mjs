@@ -2,8 +2,9 @@
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { isLateCard, AS_CARDED } from "../planning/door.ts";
-import { answerAsk, createAsk, dismissAsk, formatAsks, listAsks, storeFor } from "../attention/door.ts";
-import { archiveAsks, isArchivable } from "../asks/asks.ts";
+import { answerAsk, createAsk, dismissAsk, formatAsks, listAsks } from "../attention/door.ts";
+import { storeFor } from "../attention/asks-store.ts";
+import { archiveAsks, isArchivable } from "../attention/tidy.ts";
 import { openQuestions, pick } from "./dispatch-pick.ts";
 import { topicHeld } from "./dispatch-stuck.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";

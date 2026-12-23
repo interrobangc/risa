@@ -2,7 +2,13 @@
 // what, who takes an ask before the user, the registry's rows, and what the tidy retires a report on. Each is optional: a missing folder,
 // backlog or ps gives none.
 import { execFileSync } from "node:child_process";
-import { doneTopicsOf } from "../asks/asks.ts";
+import {
+  doneTopicsOf,
+  COORDINATOR_MIN,
+  DISPATCHER_SESSIONS,
+  RELAY_MIN,
+  TENDER_MIN,
+} from "../attention/door.ts";
 import type { AskFacts, SessionFact, Live, RelayFacts, Windows } from "../attention/door.ts";
 import { loadConfig } from "../config/config.ts";
 import { factsPaths } from "../sessions/facts-paths.ts";
@@ -10,7 +16,6 @@ import { isHeadless } from "../sessions/headless.ts";
 import { passProbe, readRecords, recordLive, defaultDir, readRecord } from "../sessions/sessions.ts";
 import { minutesIn } from "../shared/minutes.ts";
 import { processTable } from "../shared/processes.ts";
-import { COORDINATOR_MIN, DISPATCHER_SESSIONS, RELAY_MIN, TENDER_MIN } from "../attention/door.ts";
 import { HOLDERS, goBetweenLive, whoIsLive } from "../sessions/coordinator-live.ts";
 import { lastPrompt, readHeartbeats } from "../sessions/heartbeat.ts";
 import { machineFlavor } from "../sessions/captain.ts";
@@ -110,11 +115,14 @@ export async function openRows(main: string): Promise<{ topic: string; after?: s
   return openTopics(loadConfig().config, main);
 }
 
+/** Whether the session named is an orchestrator, by its name: the only one whose report is a landing's. */
+export const fromOrchestrator = (session: string | null): boolean => kindOfName(session ?? "") === "prd";
+
 /**
- * What `asks --tidy` retires reports on, from MAIN: doneTopics (asks/asks.ts doneTopicsOf: the
+ * What `asks --tidy` retires reports on, from MAIN: doneTopics (attention's doneTopicsOf: the
  * registry rows flagged done and the archive's rows), settledTopics (those and the rows the
- * backlog's topicState calls idle: standing, no prd worktree, no triaged item) and landed (a
- * commit is an ancestor of the local trunk or its origin copy). The backlog is read
+ * backlog's topicState calls idle: standing, no prd worktree, no triaged item) landed (a
+ * commit is an ancestor of the local trunk or its origin copy) and fromOrchestrator. The backlog is read
  * in-process through its home with no fetch, as the bye check reads it; a missing or
  * unreadable backlog gives no topics, and a commit git can't place is not landed.
  * CONFIG (else the loaded one) names the trunk, the prd prefix and the backlog's home.
@@ -123,7 +131,12 @@ export async function openRows(main: string): Promise<{ topic: string; after?: s
 export async function tidyFacts(
   main: string,
   { config = loadConfig().config }: { config?: Record<string, any> } = {},
-): Promise<{ doneTopics: Set<string>; settledTopics: Set<string>; landed: (sha: string) => boolean }> {
+): Promise<{
+  doneTopics: Set<string>;
+  settledTopics: Set<string>;
+  landed: (sha: string) => boolean;
+  fromOrchestrator: (session: string | null) => boolean;
+}> {
   const trunk = config.branches.trunk;
   const git = (args: string[]): string =>
     execFileSync("git", ["-C", main, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
@@ -169,10 +182,11 @@ export async function tidyFacts(
       // fallback: no items section: none waiting
     }
     const idle = rows.filter((r) => topicState(r, { plans: new Set(), worktrees, waiting }) === "idle");
-    return { doneTopics, settledTopics: new Set([...doneTopics, ...idle.map((r) => r.topic)]), landed };
+    const settledTopics = new Set([...doneTopics, ...idle.map((r) => r.topic)]);
+    return { doneTopics, settledTopics, landed, fromOrchestrator };
   } catch {
     // fallback: no backlog (or no backlog/ beside loops/)
-    return { doneTopics: new Set<string>(), settledTopics: new Set<string>(), landed };
+    return { doneTopics: new Set<string>(), settledTopics: new Set<string>(), landed, fromOrchestrator };
   }
 }
 

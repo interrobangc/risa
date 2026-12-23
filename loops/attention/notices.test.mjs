@@ -16,8 +16,8 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { MAX_TEXT } from "./ask-record.ts";
 import {
-  MAX_TEXT,
   createNotice,
   gateLines,
   listNotices,

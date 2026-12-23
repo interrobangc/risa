@@ -23,7 +23,7 @@ const textOf = (/** @type {string} */ f) => readFileSync(join(ROOT, f), "utf8");
 /** Another area's module, or a name only a claim's, a budget's, a rank's, an answer's or a session record's reader uses. */
 const NEVER = [
   /\b(?:sessions|asks|dispatch|landing|backlog|scheduling|roles|usage|messaging)\/[\w-]+\.(?:ts|mjs)\b/g,
-  /\bfleet-(?:claims|queue|budget|asks|records|view)\b/g,
+  /\bfleet-(?:claims|queue|budget|records|view)\b/g,
   /\b(?:parse|render)(?:Claims|Budgets|Ranks|Answers|Ledger)\b/g,
   /\b(?:recordLive|readPending|heartbeatOf|claimsNow|budgetsNow|ranksNow)\b/g,
 ];
@@ -113,7 +113,6 @@ describe("fleet's page", () => {
       "loops/dispatch.mjs",
       "loops/fleet/fleet-budget.ts",
       "loops/fleet/fleet-records.ts",
-      "loops/fleet/fleet-asks.ts",
     ])
       expect(all).not.toContain(never);
   });

@@ -54,7 +54,6 @@ Each file stays where it is, off fleet's context on the map (`docs/context-map.j
 
 - `fleet-claims.ts`, `fleet-queue.ts`, `fleet-budget.ts`, `claim-release.ts`: scheduling's round.
 - `fleet.ts`, `fleet-brief.ts`, `fleet-view.ts` (the join of digests, answers, ranks, ledger and budgets), `fleet-records.ts`, `rank-checks.ts`: the round that builds dispatch.
-- `fleet-asks.ts`, and the answers' hub operations: attention's round.
 - `state-scan.ts`, `presence-facts.ts`: sessions' round.
 - The reboot timer (the watchdog's) and the pin step (`loops/dispatch/resume.ts`): dispatch's round.
 - `loops/store/db-cutover.ts`, `db-drill.ts` and `loops/commands/backlog-moves.ts` name claims and budgets files.

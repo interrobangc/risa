@@ -26,9 +26,9 @@
 // reportMessage, reportTarget, isDuplicate, reportHash. The command is a front, which hands in the
 // ports; this module and its folder run no process for it.
 import { createHash } from "node:crypto";
-import { readFileSync, realpathSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { realpathSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
+import { UPSTREAM_TOPIC } from "./ask-record.ts";
 import { createAsk } from "./asks.ts";
 import { asksDirOf } from "./asks-store.ts";
 import { age } from "../shared/age.ts";
@@ -46,6 +46,7 @@ import { machineName } from "../config/machine-name.ts";
 import { configFor, loadMachineConfig, mainOf } from "../config/machine.ts";
 import { MessageError } from "../messaging/door.ts";
 import { ReportError } from "./report-error.ts";
+import { releaseOf } from "../shared/this-release.ts";
 import { StoreError } from "../store/private-store-read.ts";
 
 /** The report kinds; the first is the default. */
@@ -53,9 +54,6 @@ export const KINDS = ["fault", "inefficiency"];
 
 /** How long a sent report holds back the same one, in ms. */
 export const DEDUPE_MS = 86_400_000;
-
-/** The ask topic an --upstream report is filed under: no registry row, so it retires by age only. */
-export const UPSTREAM_TOPIC = "upstream";
 
 /** What a report needs of others, handed in by whoever runs one. */
 export type ReportPorts = {
@@ -132,16 +130,6 @@ export function reportTarget({
 /** A machine signal's tag in a text, `[signal <key>]`, the key free of whitespace and `]` (signal.ts). */
 export const SIGNAL_TAG = /\[signal ([^\]\s]+)\]/;
 
-/** Risa's running version: its own package.json's, or null when that can't be read. */
-export function risaVersion(): string | null {
-  try {
-    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "package.json");
-    return JSON.parse(readFileSync(file, "utf8")).version ?? null;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * The dedupe hash: kind, what (whitespace folded) and target; a what with a signal tag
  * adds VERSION (else Risa's running one), so a new release reports it again.
@@ -158,7 +146,7 @@ export function reportHash({
   version?: string | null;
 }): string {
   const base = `${kind}\n${fold(what)}\n${target}`;
-  const text = SIGNAL_TAG.test(what) ? `${base}\nRisa ${version ?? risaVersion() ?? "unknown"}` : base;
+  const text = SIGNAL_TAG.test(what) ? `${base}\nRisa ${version ?? releaseOf() ?? "unknown"}` : base;
   return createHash("sha256").update(text).digest("hex").slice(0, 16);
 }
 

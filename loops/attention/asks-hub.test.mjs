@@ -9,7 +9,6 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   AskError,
-  storeFor,
   answerAsk,
   createAsk,
   dismissAsk,
@@ -20,9 +19,12 @@ import {
   handToCoordinator,
   relayPlan,
   toPush,
-} from "../attention/door.ts";
-import { ON_HUB } from "../attention/asks-store.ts";
-import { archiveAsks, tidyAsks } from "./asks.ts";
+  tidyAsks,
+} from "./door.ts";
+import { storeFor } from "./asks-store.ts";
+import { fromOrchestrator } from "../commands/ask-facts.ts";
+import { ON_HUB } from "./asks-store.ts";
+import { archiveAsks } from "./tidy.ts";
 import { hubCall } from "../store/hub.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
@@ -50,8 +52,8 @@ vi.mock("../store/live-backend.ts", async (importOriginal) => {
   };
 });
 
-const ASKS_MODULE = new URL("./asks.ts", import.meta.url).href;
-const DOOR_MODULE = new URL("../attention/door.ts", import.meta.url).href;
+const ASKS_MODULE = new URL("./tidy.ts", import.meta.url).href;
+const DOOR_MODULE = new URL("./door.ts", import.meta.url).href;
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const T0 = Date.parse("2026-12-01T09:00:00.000Z");
@@ -327,6 +329,7 @@ describe("two machines share one project's queue", () => {
       try {
         const { expired } = tidyAsks(b, {
           owed: isLateCard,
+          fromOrchestrator,
           now: T0 + MIN,
           landed: (sha) => sha === "c0ffee1",
         });

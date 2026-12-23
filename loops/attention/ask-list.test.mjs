@@ -17,7 +17,7 @@ import {
 } from "./door.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { AS_CARDED, isLateCard } from "../planning/door.ts";
-import { archiveAsks } from "../asks/asks.ts";
+import { archiveAsks } from "./tidy.ts";
 
 let dir;
 beforeEach(() => (dir = join(testTempDir("asks-test-"), "asks")));

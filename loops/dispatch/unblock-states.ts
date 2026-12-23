@@ -4,9 +4,8 @@
 // its prefix gets no state here. What can't be read gets none either, with one warning, and its wait
 // stays unknown, which never unblocks.
 import { waitOnItem } from "../../backlog/door.ts";
-import { getAsk, asksDirOf } from "../attention/door.ts";
+import { getAsk, asksDirOf, askOrMessage, askState, messageState, messagesById } from "../attention/door.ts";
 import { backlogMailbox, listMessages, ownMailbox } from "../messaging/door.ts";
-import { askOrMessage, askState, messageState, messagesById } from "../asks/wait-states.ts";
 import { fleetOf } from "../fleet/fleet-view.ts";
 import type { Wait } from "../../backlog/door.ts";
 

@@ -21,7 +21,7 @@
 import { DEFAULT_CAPS, worktreeKind } from "../dispatch/dispatch-pick.ts";
 import { FleetError, MAX_LANES, RECORDS_V, SOURCES } from "./fleet-records.ts";
 import type { Ranks } from "../../backlog/door.ts";
-import type { By } from "./fleet-asks.ts";
+import type { By } from "../shared/written-by.ts";
 import type { Digest } from "./door.ts";
 import type { PickFacts } from "../dispatch/dispatch-pick.ts";
 

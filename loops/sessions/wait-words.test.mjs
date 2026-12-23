@@ -4,8 +4,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../test-support/config-fixture.mjs";
 import { removeTemp, runShort, tempDir } from "../test-support/test-temp.mjs";
-import { waitAsk } from "../asks/asks-listen.ts";
-import { createAsk } from "../attention/door.ts";
+import { waitAsk, createAsk } from "../attention/door.ts";
 import { askWaitCommand } from "../asks/card-gate.ts";
 import { waitCommand } from "./wait-words.ts";
 
@@ -87,6 +86,7 @@ describe("askWaitCommand", () => {
     const dir = join(main, `asks-${asker}`);
     createAsk(dir, { kind: "question", topic: "rows", text: "Keep it?", asker, push: "go-between" });
     const printed = /** @type {string[]} */ ([]);
+    const env = { ...process.env, RISA_SESSION_NAME: "plan-rows" };
     const code = await waitAsk(dir, "a1", {
       fail: (msg) => {
         throw new Error(msg);
@@ -94,8 +94,9 @@ describe("askWaitCommand", () => {
       print: (line) => printed.push(line),
       headless: () => false,
       label: () => "rows",
+      waitLine: (a) => askWaitCommand(a, env),
       windows: { relayMin: 0 },
-      env: { ...process.env, RISA_SESSION_NAME: "plan-rows" },
+      env,
     });
     expect(code).toBe(76);
     expect(printed.at(-1)).toMatch(words);

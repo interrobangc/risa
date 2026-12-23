@@ -10,10 +10,9 @@
 // isn't reading: the tender nudges it, once a message (staleUndone).
 import { idOf } from "../shared/folder-seq.ts";
 import { minutesIn } from "../shared/minutes.ts";
+import { REPORT_MIN } from "./ask-record.ts";
 import type { Live } from "./reach.ts";
 
-/** How long a report message is left to a live tender, in minutes (RISA_REPORT_MIN). */
-export const REPORT_MIN = 30;
 /** How long a message may wait undone before the tender nudges a live coordinator, in minutes (RISA_UNDONE_MIN). */
 export const UNDONE_MIN = 30;
 

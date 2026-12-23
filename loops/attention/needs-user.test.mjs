@@ -1,4 +1,4 @@
-// The needs-you mark (asks.ts): set at filing, on a relay, on a push, on a hand to the user,
+// The needs-you mark (ask-record.ts markNeedsUser): set at filing, on a relay, on a push, on a hand to the user,
 // and by the tidy for an overdue relay; never on a report or a decided question. Fictional data.
 import { describe, expect, it } from "vitest";
 import {
@@ -12,8 +12,9 @@ import {
   markRelayed,
   formatRelay,
   relayPlan,
-} from "../attention/door.ts";
-import { tidyAsks } from "./asks.ts";
+  tidyAsks,
+} from "./door.ts";
+import { fromOrchestrator } from "../commands/ask-facts.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { isLateCard } from "../planning/door.ts";
 import { whoIsLive } from "../sessions/coordinator-live.ts";
@@ -147,14 +148,14 @@ describe("the tidy marks an overdue relay", () => {
     const answered = q(dir);
     answerAsk(dir, answered.id, "left", { now: T0 + MIN });
 
-    const res = tidyAsks(dir, { owed: isLateCard, now: T0 + 10 * MIN });
+    const res = tidyAsks(dir, { owed: isLateCard, fromOrchestrator, now: T0 + 10 * MIN });
     expect(res.marked).toEqual([old.id]);
     expect(getAsk(dir, old.id)).toMatchObject({ needsUser: true, needsUserAt: iso(T0 + 10 * MIN) });
     expect(needsUser(getAsk(dir, young.id))).toBe(false);
     expect(needsUser(getAsk(dir, answered.id))).toBe(false);
     expect(getAsk(dir, relayed.id).needsUserAt).toBe(iso(T0 + MIN));
     // A second tidy finds nothing new to mark.
-    expect(tidyAsks(dir, { owed: isLateCard, now: T0 + 12 * MIN }).marked).toEqual([]);
+    expect(tidyAsks(dir, { owed: isLateCard, fromOrchestrator, now: T0 + 12 * MIN }).marked).toEqual([]);
   });
 });
 

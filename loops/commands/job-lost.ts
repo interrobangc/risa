@@ -11,6 +11,7 @@
 //
 // Exits 0 once told, which jobs stamps; 1 when it couldn't be, and the next tick runs it again. A
 // signal that wasn't sent is only said: the report is what must arrive. RISA_SIGNAL=off sends none.
+import "../config/config-or-exit.ts";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

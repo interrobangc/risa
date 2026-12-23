@@ -3,8 +3,11 @@
 // PAGE.md.
 //
 // It and what it imports load with require() too, so with no top-level await, and quickly: the front
-// door loads it before every gated command. It never reaches the store's hub-ops.ts. Reports and signals
-// load on a call: they bring backlog's and messaging's doors, which few callers need.
+// door loads it before every gated command, and every hub call through the store's hub-ops.ts, which it
+// never reaches. So what no hub call needs loads on a call: reports and signals (they bring backlog's
+// and messaging's doors), the wait, the notice board, the report hold and what an ask says to an item
+// that waits on it. A module loaded on a call is a second copy under vitest, blind to a store a test
+// stubs, so what writes to the asks' store loads with the door.
 import { createRequire } from "node:module";
 export {
   countdown,
@@ -22,11 +25,15 @@ export {
 export { isListed, listAsks, rankAsks, recordShown, lastShown, clearShown } from "./ask-list.ts";
 export type { AskFacts, SessionFact } from "./ask-list.ts";
 export {
+  ARCHIVE_DAYS,
   AskError,
   BLOCKS,
   DEFAULT_WAIT_MIN,
   DISPATCHER_SESSIONS,
   NEVER_DEFAULT,
+  MAX_TEXT,
+  REPORT_DAYS,
+  REPORT_MIN,
   awaitsAnswer,
   blocksOf,
   decidedForYou,
@@ -50,7 +57,6 @@ export {
   createAsk,
   dismissAsk,
   dismissAsks,
-  folderAsks,
   getAsk,
   settleAsk,
   settleDue,
@@ -71,7 +77,6 @@ export {
   onHub,
   readAskFile,
   readMarker,
-  storeFor,
   takeAskLock,
   takeMoveLock,
   updateMarker,
@@ -82,7 +87,6 @@ export {
   COORDINATOR_MIN,
   IDLE_MIN,
   RELAY_MIN,
-  STALE_MS,
   TENDER_ASKER,
   TENDER_MIN,
   fallbackPushes,
@@ -103,24 +107,24 @@ export {
   queuePush,
 } from "./reach-marks.ts";
 export { RELAY_LINE, TENDER_LINE, formatRelay, pushLine, pushText } from "./reach-text.ts";
-export {
-  REPORT_MIN,
-  heldLine,
-  heldReports,
-  heldRows,
-  isReport,
-  leftToTender,
-  reportMinOf,
-  reportWindowEnd,
-  staleUndone,
-  undoneMinOf,
-} from "./report-hold.ts";
 export { asksOps } from "./hub-asks.ts";
+export { doneTopicsOf, movedPastWhy, tidyAsks } from "./tidy.ts";
+export { answersOps } from "./hub-answers.ts";
+export {
+  AnswerError,
+  KEEP_MS,
+  addAnswer,
+  answersFileFor,
+  answersStep,
+  onHubAnswers,
+  parseAnswers,
+  renderAnswers,
+  resolveReply,
+} from "./answers.ts";
+export type { Answers, Entry } from "./answers.ts";
 export { ReportError } from "./report-error.ts";
 export type { ReportPorts } from "./report.ts";
 export type { FilePorts } from "./report-file.ts";
-export { gateText, statusText } from "./notice-gate.ts";
-export { MAX_TEXT, createNotice, listNotices, noticesDirOf, oneLine, withdrawNotice } from "./notices.ts";
 export type { Notice } from "./notices.ts";
 
 const require = createRequire(import.meta.url);
@@ -142,3 +146,36 @@ export const parseSignal = onCall(signals, "parseSignal");
 export const rescueDue = onCall(signals, "rescueDue");
 export const signalReport = onCall(signals, "signalReport");
 export const signalUsage = onCall(signals, "signalUsage");
+
+const waits = (): typeof import("./listen.ts") => require("./listen.ts");
+export const asksWaiter = onCall(waits, "asksWaiter");
+export const waitAsk = onCall(waits, "waitAsk");
+export const watchAsks = onCall(waits, "watchAsks");
+
+const board = (): typeof import("./notices.ts") => require("./notices.ts");
+export const createNotice = onCall(board, "createNotice");
+export const listNotices = onCall(board, "listNotices");
+export const noticesDirOf = onCall(board, "noticesDirOf");
+export const oneLine = onCall(board, "oneLine");
+export const withdrawNotice = onCall(board, "withdrawNotice");
+
+const boardGate = (): typeof import("./notice-gate.ts") => require("./notice-gate.ts");
+export const gateText = onCall(boardGate, "gateText");
+export const statusText = onCall(boardGate, "statusText");
+
+const hold = (): typeof import("./report-hold.ts") => require("./report-hold.ts");
+export const heldLine = onCall(hold, "heldLine");
+export const heldReports = onCall(hold, "heldReports");
+export const heldRows = onCall(hold, "heldRows");
+export const isReport = onCall(hold, "isReport");
+export const leftToTender = onCall(hold, "leftToTender");
+export const reportMinOf = onCall(hold, "reportMinOf");
+export const reportWindowEnd = onCall(hold, "reportWindowEnd");
+export const staleUndone = onCall(hold, "staleUndone");
+export const undoneMinOf = onCall(hold, "undoneMinOf");
+
+const states = (): typeof import("./wait-states.ts") => require("./wait-states.ts");
+export const askOrMessage = onCall(states, "askOrMessage");
+export const askState = onCall(states, "askState");
+export const messageState = onCall(states, "messageState");
+export const messagesById = onCall(states, "messagesById");

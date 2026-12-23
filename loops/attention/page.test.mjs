@@ -69,12 +69,20 @@ describe("attention's page", () => {
     const required = createRequire(import.meta.url)("./door.ts");
     expect(Object.keys(required)).toEqual(expect.arrayContaining(seal.exports));
     const all = Array.from(loadedModules(join(HERE, "door.ts"), HERE));
-    expect(all).toContain(join(HERE, "notices.ts"));
-    // Loaded on a call: they bring backlog's and messaging's doors.
+    // Loaded on a call: the reports bring backlog's and messaging's doors, and no hub call needs the rest.
     const atOnce = Array.from(loadedModules(join(HERE, "door.ts")));
-    for (const f of ["report.ts", "report-file.ts", "signal.ts"]) {
-      expect(all).toContain(join(HERE, f));
-      expect(atOnce).not.toContain(join(HERE, f));
+    for (const f of [
+      "report",
+      "report-file",
+      "signal",
+      "listen",
+      "notices",
+      "notice-gate",
+      "report-hold",
+      "wait-states",
+    ]) {
+      expect(all).toContain(join(HERE, `${f}.ts`));
+      expect(atOnce).not.toContain(join(HERE, `${f}.ts`));
     }
     expect(atOnce.filter((f) => /\/(?:backlog|messaging)\//.test(f))).toEqual([]);
     expect(all).not.toContain(resolve(HERE, "../store/hub-ops.ts"));

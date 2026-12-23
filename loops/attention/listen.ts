@@ -3,8 +3,8 @@
 // on the hub, and the first two loops themselves.
 //
 // - asksWaiter({ project, env, connect }): one connection to the hub (connect and listen,
-//   loops/store/hub-db.ts) listening on the `asks` channel, whose payload is the project an ask
-//   was created, changed or archived in (hub-ops.ts). next(ms) resolves "notified" once a
+//   the store's hub-db.ts) listening on the `asks` channel, whose payload is the project an ask
+//   was created, changed or archived in (hub-asks.ts). next(ms) resolves "notified" once a
 //   notification names PROJECT, "listening" each time a listen starts (the first, and every
 //   reconnect: a change may have been missed), else "timeout" after MS; one waiting for the
 //   next call is kept, so nothing between two calls is lost. A connect or listen that fails
@@ -12,7 +12,7 @@
 //   meanwhile next only ever gives "timeout", and never throws. close() ends the connection,
 //   any retry, and a pending next ("timeout").
 // - waitAsk(dir, id, opts) and watchAsks(dir, opts): `ask --wait` and `asks --watch`
-//   (ask.ts, which passes its own fail, print, headless, label and sessions). Each pass
+//   (whose command passes its own fail, print, headless, label, waitLine and live). Each pass
 //   looks at the store's form (asks-store.ts storeFor): on files it sleeps the
 //   RISA_ASK_POLL poll as before; on the hub it sleeps on next(SAFETY_SEC), or the poll
 //   while a deadline (the --timeout, a default, a relay turning overdue, a held question's
@@ -30,24 +30,16 @@ import { join } from "node:path";
 import { connect as connectHub, HubDown } from "../store/hub-db.ts";
 import { hubEnv } from "../store/live-backend.ts";
 import { HUB_VAR } from "../config/machine.ts";
-import {
-  asksProjectOf,
-  drainQueue,
-  storeFor,
-  AskError,
-  clock,
-  getAsk,
-  isDue,
-  awaitingAsks,
-  settleAsk,
-  heldFor,
-  markAskerPush,
-  pushLine,
-  relayOverdue,
-} from "../attention/door.ts";
 import { span } from "../shared/span.ts";
-import { askWaitCommand } from "./card-gate.ts";
-import type { Live, Windows } from "../attention/door.ts";
+import { awaitingAsks, getAsk, settleAsk } from "./asks.ts";
+import { AskError, isDue } from "./ask-record.ts";
+import { clock } from "./ask-text.ts";
+import { asksProjectOf, drainQueue, storeFor } from "./asks-store.ts";
+import { heldFor, relayOverdue } from "./reach.ts";
+import { markAskerPush } from "./reach-marks.ts";
+import { pushLine } from "./reach-text.ts";
+import type { Ask } from "./ask-record.ts";
+import type { Live, Windows } from "./reach.ts";
 
 /** The safety-net wake, in seconds, of a loop waiting on the hub. */
 export const SAFETY_SEC = 60;
@@ -231,6 +223,7 @@ export async function waitAsk(
     print = console.log,
     headless: isHeadless,
     label,
+    waitLine,
     windows = {},
     env = process.env,
     poll = (Number(env.RISA_ASK_POLL) || 2) * 1000,
@@ -243,6 +236,8 @@ export async function waitAsk(
     print?: (line: string) => void;
     headless: (dir: string, session: string | null) => boolean;
     label: (session: string | null) => string;
+    /** The command that waits on for the asker of an ask. */
+    waitLine: (ask: Ask) => string;
     windows?: Windows;
     poll?: number;
     env?: Env;
@@ -279,7 +274,7 @@ export async function waitAsk(
           // there now, so the asker pushes it, as its own push does (RISA-1868).
           if (!a.push && !a.answeredAt && !a.doneAt) {
             print(pushLine(a, label(a.session)));
-            print(`Then start your wait again: ${askWaitCommand(a, env)}`);
+            print(`Then start your wait again: ${waitLine(a)}`);
             return PUSH_YOURSELF;
           }
         }
@@ -315,7 +310,7 @@ export async function waitAsk(
           }
           if (mine?.pushed) {
             print(pushLine(mine.ask, label(mine.ask.session)));
-            print(`Then start your wait again: ${askWaitCommand(mine.ask, env)}`);
+            print(`Then start your wait again: ${waitLine(mine.ask)}`);
             return PUSH_YOURSELF;
           }
           if (mine !== DOWN) continue;
