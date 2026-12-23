@@ -53,7 +53,7 @@ export type RoleGets = {
   limits: Limits;
   /** Whether a project's `roles.<role>.context` sets its limits. */
   limitsSet: boolean;
-  tools: Partial<Record<AgentCli, Tools>>;
+  tools: Record<AgentCli, Tools>;
   agents: Readonly<Record<AgentName, Agent>>;
   drops: Drop[];
   settings: Role["settings"];

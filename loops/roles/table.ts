@@ -70,9 +70,7 @@ export type Role = {
   limits: Limits;
   /** Whether a project's `roles.<role>.context` sets its limits. */
   limitsSet: boolean;
-  tools: Readonly<
-    Partial<Record<AgentCli, { allowed: readonly string[]; only: "any" | "setting" | "none" }>>
-  >;
+  tools: Readonly<Record<AgentCli, { allowed: readonly string[]; only: "any" | "setting" | "none" }>>;
   drops: readonly Drop[];
   /** Null: none of its own. */
   settings: { tab: SettingsName | null; background: SettingsName | null };
@@ -80,7 +78,7 @@ export type Role = {
   attended: boolean | "starter";
   handsOff: HandOff | null;
   /** The model wanted of each provider, by occasion; an occasion not named is `otherwise`. */
-  models: Readonly<Partial<Record<AgentCli, Readonly<Partial<Record<Occasion | "otherwise", ModelRule>>>>>>;
+  models: Readonly<Record<AgentCli, Readonly<Partial<Record<Occasion | "otherwise", ModelRule>>>>>;
 };
 
 const OPUS = "opus";
