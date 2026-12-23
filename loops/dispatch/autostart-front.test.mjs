@@ -1,7 +1,7 @@
 // `loops/dispatch/autostart.ts` by its path in a release folder with no installed packages, as an older
 // release's install uses it: found, imported for its five readers, and run to write the job. The host is
 // a stub launchctl and a temp LaunchAgents folder (test-support/autostart-fixture.ts).
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { autostartScript } from "../fleet/install.ts";
@@ -58,6 +58,27 @@ describe("the front by its path, in a release with no packages", () => {
         ["/p/bakery", bin, true],
         ["/p/bakery", join(release, "loops", "prd.sh"), true],
       ],
+    });
+  });
+
+  it("throws the config's own error as it is imported, and from otherRelease, never reading as no job", () => {
+    const bad = join(fx.root, "bad.json");
+    writeFileSync(bad, JSON.stringify({ name: "bakery", ovenColour: "blue" }));
+    const door = join(release, "loops", "fleet", "door.ts");
+    const code = `const said = (e) => String(e.message).includes("ovenColour");
+      import(${JSON.stringify(script)}).then(() => "loaded", said).then((front) => {
+        let other;
+        try { other = require(${JSON.stringify(door)}).otherRelease({ env: process.env }); } catch (e) { other = said(e); }
+        console.log(JSON.stringify({ front, other }));
+      });`;
+    const r = runShort(process.execPath, ["-e", code], {
+      encoding: "utf8",
+      env: { ...fx.env, RISA_NO_PIN: "1", RISA_CONFIG: bad },
+      limit: 60,
+    });
+    expect(JSON.parse(String(r.stdout) || JSON.stringify(String(r.stderr)))).toEqual({
+      front: true,
+      other: true,
     });
   });
 

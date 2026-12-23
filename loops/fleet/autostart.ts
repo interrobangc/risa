@@ -323,6 +323,8 @@ export function otherRelease({
   env = process.env,
   tool = HERE,
 }: { env?: NodeJS.ProcessEnv; tool?: string } = {}): OtherRelease | null {
+  // Outside the try: a config that doesn't load is its own error, not a host without a job.
+  jobLabel();
   let w;
   try {
     w = where(env);

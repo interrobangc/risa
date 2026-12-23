@@ -20,7 +20,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { jobToolOf, where } from "./autostart.ts";
+import { jobLabel, jobToolOf, where } from "./autostart.ts";
 import { loadMachineConfig, machineConfigPath, MachineConfigError } from "../config/machine.ts";
 import { runningServices, servicesPath } from "../jobs/door.ts";
 import { isOurs } from "../providers/door.ts";
@@ -73,6 +73,8 @@ const real = (p: string) => {
 
 /** The autostart job's tool folder (the prd.sh it runs, its loops/ folder's parent), or null. */
 function autostartTool(env: Env): string | null {
+  // Outside the try: a config that doesn't load stops the command, never reads as no job.
+  jobLabel();
   try {
     const w = where(env as NodeJS.ProcessEnv);
     const prd = jobToolOf(w.kind, readFileSync(w.file, "utf8"));

@@ -13,7 +13,7 @@
 //   node autostart.ts status --main DIR    installed and loaded, each tool the
 //       job needs resolving on its PATH, the stay-down mark, the watchdog's
 //       last decision and attempt; exit 1 when something is off
-import { autostartMain } from "../fleet/door.ts";
+import { autostartMain, jobLabel } from "../fleet/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 
 export { jobMainOf, jobToolOf, otherRelease, runsRelease, where } from "../fleet/door.ts";
@@ -30,4 +30,8 @@ if (isMain(import.meta.url)) {
     console.error(e instanceof Error ? e.message : String(e));
     process.exit(1);
   });
+} else {
+  // An install that imports this file says `autostart=failed` when the import throws, and `none` when a
+  // reader does: a config that doesn't load (the job's name is in it) must be the first.
+  jobLabel();
 }

@@ -93,6 +93,7 @@ export const upgradeRun = onCall(upgrades, "upgradeRun");
 
 const auto = (): typeof import("./autostart.ts") => require("./autostart.ts");
 export const autostartMain = onCall(auto, "main");
+export const jobLabel = onCall(auto, "jobLabel");
 export const jobMainOf = onCall(auto, "jobMainOf");
 export const jobToolOf = onCall(auto, "jobToolOf");
 export const launcherGone = onCall(auto, "launcherGone");
