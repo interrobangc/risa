@@ -78,7 +78,6 @@ export const pinWarningAt = onCall(pins, "pinWarningAt");
 export const runningRelease = onCall(pins, "runningRelease");
 
 const bumps = (): typeof import("./pin-bump.ts") => require("./pin-bump.ts");
-export const newestSafe = onCall(bumps, "newestSafe");
 export const noticesAside = onCall(bumps, "noticesAside");
 export const pinBumpBrief = onCall(bumps, "pinBumpBrief");
 export const pinBumpDue = onCall(bumps, "pinBumpDue");

@@ -125,12 +125,6 @@ export function markSafe({
 /** Whether R has its safe mark. */
 export const isSafe = (r: Release): boolean => Boolean(r.safe);
 
-/**
- * PROJECT's releases with a safe mark, in RELEASES' order.
- */
-export const safeReleases = (project: string, releases: Release[]): Release[] =>
-  releases.filter((r) => r.project === project && isSafe(r));
-
 /** Whether A's version is below B's. */
 const below = (a: Release, b: Release) => compareVersions(a.version, b.version) < 0;
 
@@ -142,15 +136,6 @@ export function releaseCarrying(id: string, releases: Release[]): Release | null
   let found: Release | null = null;
   for (const r of releases)
     if ((r.items ?? []).some((i) => i.toUpperCase() === want) && (!found || below(r, found))) found = r;
-  return found;
-}
-
-/**
- * PROJECT's highest-versioned release, or null.
- */
-export function newestRelease(project: string, releases: Release[]): Release | null {
-  let found: Release | null = null;
-  for (const r of releases) if (r.project === project && (!found || below(found, r))) found = r;
   return found;
 }
 

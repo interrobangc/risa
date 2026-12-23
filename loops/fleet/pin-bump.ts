@@ -94,21 +94,6 @@ export function pinBumpDue({
 }
 
 /**
- * PROJECT's newest among RELEASES that ISSAFE passes, or null: a newer unsafe one is skipped.
- */
-export function newestSafe<R extends { project: string; version: string }>(
-  project: string,
-  releases: R[],
-  isSafe: (release: R) => boolean,
-): R | null {
-  let found: R | null = null;
-  for (const r of releases)
-    if (r.project === project && isSafe(r) && (!found || compareVersions(found.version, r.version) < 0))
-      found = r;
-  return found;
-}
-
-/**
  * The brief of the hotfix that moves the pin from PIN to NEWEST.
  */
 export function pinBumpBrief(newest: string, pin: string) {

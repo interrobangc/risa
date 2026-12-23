@@ -4,6 +4,7 @@ import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { childEnv } from "../test-support/test-env.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { serviceRoot } from "./service-root.ts";
 
@@ -22,7 +23,7 @@ const fixture = (/** @type {string | null} */ pin, /** @type {string[]} */ files
     writeFileSync(join(release, "loops", f), "");
   }
   /** @type {Record<string, string | undefined>} */
-  const env = { PATH: process.env.PATH, HOME: root };
+  const env = childEnv({ PATH: process.env.PATH, HOME: root });
   return { main, release, env };
 };
 

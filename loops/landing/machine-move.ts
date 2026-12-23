@@ -41,10 +41,10 @@ import { hubConfigured } from "../store/hub-outage.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { startJob } from "../jobs/door.ts";
 import { binLink, linkedVersion, releasesDir } from "../fleet/door.ts";
-import { compareVersions } from "../shared/versions.ts";
+import { compareVersions, newestOf } from "../shared/versions.ts";
 import { machineBusy } from "./machine-busy.ts";
 import { loadMachineConfig } from "../config/machine.ts";
-import { listReleases, newestRelease } from "./releases.ts";
+import { listReleases } from "./releases.ts";
 import type { Release } from "./releases.ts";
 import { signalReport } from "../asks/signal.ts";
 
@@ -263,7 +263,7 @@ export function moveStep(
     if (!releases || !inside(link, releases)) return null;
     let newest: string | null;
     try {
-      newest = newestRelease("risa", list({ env }))?.version ?? null;
+      newest = newestOf("risa", list({ env }))?.version ?? null;
     } catch (e) {
       out(`move skipped: couldn't read the hub (${e instanceof Error ? e.message : String(e)})`);
       return null;

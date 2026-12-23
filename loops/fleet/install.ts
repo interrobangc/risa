@@ -57,9 +57,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { optionalPeers, peersCommand } from "../shared/optional-peers.ts";
-
-/** A release version: 1.2.3, with an optional pre-release or build part. */
-const VERSION = /^\d+\.\d+\.\d+([-+][\w.-]+)?$/;
+import { isReleaseVersion } from "../shared/versions.ts";
 
 /** An install refused or failed: its line for stderr and the exit code (2, or 3 for the machine's account links alone). */
 class InstallRefused extends Error {
@@ -99,7 +97,7 @@ export function installPlan({
     .trim()
     .replace(/^v/, "");
   if (!bare) return { refusal: "risa install: name a version: risa install <version> [--from <url>]" };
-  if (!VERSION.test(bare)) return { refusal: `risa install: ${version} isn't a version (like 0.2.0)` };
+  if (!isReleaseVersion(bare)) return { refusal: `risa install: ${version} isn't a version (like 0.2.0)` };
   const source = from || origin;
   if (!source)
     return {

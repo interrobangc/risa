@@ -17,7 +17,8 @@ import { doneFlags, landedTopics } from "../landing/landed.ts";
 import { LAND_IDLE_SESSION, gatherLandIdle, landIdleDecide } from "../landing/land-idle.ts";
 import { workOffWhy } from "./keep-alive.ts";
 import { listHubRecords, putHubRecord } from "../store/hub-kinds.ts";
-import { newestSafe, pinBumpBrief, pinBumpDue, pinMarkKey, pinName, noticesAside } from "../fleet/door.ts";
+import { newestOf } from "../shared/versions.ts";
+import { pinBumpBrief, pinBumpDue, pinMarkKey, pinName, noticesAside } from "../fleet/door.ts";
 import { listMessages, markDone, ownMailbox } from "../messaging/door.ts";
 import { resumeDecision, resumingOf, sessionOfBranch } from "./resume-decision.ts";
 import { clearStalled, readReadings } from "../usage/door.ts";
@@ -133,7 +134,7 @@ export function pinStep(
   const project = projectName(env);
   let version;
   try {
-    const newest = newestSafe("risa", list({ env }), isSafe);
+    const newest = newestOf("risa", list({ env }), isSafe);
     setNoticesAside(p, { pin, newest: newest?.version ?? null, env, out, now });
     version = pinBumpDue({
       project,

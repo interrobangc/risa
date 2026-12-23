@@ -39,6 +39,7 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isReleaseVersion } from "../shared/versions.ts";
 import { SETTINGS, SETTING_GROUPS, nearestSetting } from "./settings.ts";
 
 /** A valid config: the parsed file, its values typed by SHAPE when it loads, not here. */
@@ -149,7 +150,7 @@ const TYPES = {
   },
   count: { ok: (v) => Number.isInteger(v) && Number(v) > 0, want: "a whole number above 0" },
   version: {
-    ok: (v) => typeof v === "string" && /^\d+\.\d+\.\d+([-+][\w.-]+)?$/.test(v),
+    ok: (v) => typeof v === "string" && isReleaseVersion(v),
     want: "a version (1.2.3)",
   },
 } satisfies Record<string, ValueType>;

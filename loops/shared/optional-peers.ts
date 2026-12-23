@@ -1,11 +1,9 @@
 // A release's optional peers: which its package.json names, the command that installs them, and the
-// line that repairs a release without one. Imports nothing of Risa's: a release copy holding only the
-// hub's client and this must still load.
+// line that repairs a release without one. Of Risa's it imports only versions.ts, which imports nothing: a
+// release copy holding only the hub's client and these must still load.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
-/** A release version: 1.2.3, with an optional pre-release or build part. */
-const VERSION = /^\d+\.\d+\.\d+([-+][\w.-]+)?$/;
+import { isReleaseVersion } from "./versions.ts";
 
 /** An optional peer and the version it pins ("" for none). */
 export type Peer = { name: string; version: string };
@@ -74,7 +72,7 @@ export function peerRepairLine(dir: string, name: string): string {
 export function releaseVersion(dir: string): string | null {
   try {
     const v = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"))?.version;
-    return typeof v === "string" && VERSION.test(v) ? v : null;
+    return typeof v === "string" && isReleaseVersion(v) ? v : null;
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT")
       console.error(`install: reading ${join(dir, "package.json")} failed: ${(e as Error).message}`);

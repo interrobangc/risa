@@ -5,14 +5,7 @@ import { describe, expect, it } from "vitest";
 import { backlogIds } from "../config/config.ts";
 import { HubDown, connect, migrate } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
-import {
-  itemsBetween,
-  listReleases,
-  newestRelease,
-  notices,
-  putRelease,
-  releaseCarrying,
-} from "./releases.ts";
+import { itemsBetween, listReleases, notices, putRelease, releaseCarrying } from "./releases.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const T0 = "2026-12-01T09:00:00.000Z";
@@ -81,12 +74,6 @@ describe("the pure lookups", () => {
     expect(releaseCarrying("BAKE-7", releases)?.version).toBe("0.9.1");
     expect(releaseCarrying("BAKE-9", releases)?.version).toBe("0.10.0");
     expect(releaseCarrying("BAKE-6", releases)).toBeNull();
-  });
-
-  it("newestRelease orders 0.10.0 above 0.9.1, per project", () => {
-    expect(newestRelease("bakery", releases)?.version).toBe("0.10.0");
-    expect(newestRelease("pantry", releases)?.version).toBe("1.0.0");
-    expect(newestRelease("cellar", releases)).toBeNull();
   });
 
   it("notices names each project once with its ids and skips items without notify", () => {
