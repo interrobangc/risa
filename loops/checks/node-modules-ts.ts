@@ -14,7 +14,7 @@ export const NODE_MODULES_SCRIPTS: readonly (readonly [string, string])[] = [
   ["loops/shared/lib.sh", "loops_lib_dir"],
   ["loops/lease.sh", "loops_lib_dir"],
   ["loops/check-hook.sh", "here"],
-  ["loops/checks/check-gate.sh", "loops_lib_dir"],
+  ["loops/testing/check-gate.sh", "loops_lib_dir"],
   ["loops/queueing/load-gate.sh", "loops_lib_dir"],
 ];
 

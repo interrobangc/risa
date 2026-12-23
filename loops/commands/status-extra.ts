@@ -89,7 +89,7 @@ import { branchKind, readData, usualTime } from "../cost/metrics.ts";
 import { pendingPart } from "../sessions/session-requests.ts";
 import { type LiveState, liveState, passProbe, readRecords } from "../sessions/sessions.ts";
 import { linkPart } from "../landing/link-check.ts";
-import { LEASE_KINDS } from "../checks/lease-kinds.ts";
+import { LEASE_KINDS } from "../testing/door.ts";
 import { toldOf } from "../asks/wait-rules.ts";
 import { jobState, readRecords as readJobs, liveWait, serviceLines } from "../jobs/door.ts";
 import type { JobRecord } from "../jobs/door.ts";
@@ -874,7 +874,7 @@ export const FULL_PARTS: Record<string, Part> = {
 
 /**
  * What waits while the load gate G is busy, and for how long: a check up to RISA_LOAD_WAIT
- * (checks/check-gate.sh), a slice's start for RISA_SLICE_LOAD_WAIT, when that is set (new.sh, RISA-4052).
+ * (testing/check-gate.sh), a slice's start for RISA_SLICE_LOAD_WAIT, when that is set (new.sh, RISA-4052).
  */
 export function whoWaits(g: Pick<Gate, "setting" | "light">, env: NodeJS.ProcessEnv = {}): string {
   const wait = positive(env.RISA_LOAD_WAIT) ?? 600;

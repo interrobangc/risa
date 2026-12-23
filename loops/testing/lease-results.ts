@@ -2,13 +2,13 @@
 // which queueing runs without knowing what they read. KIND: check, read from the check log, or
 // browser, read from the run log.
 //
-//   node loops/checks/lease-results.ts mark <kind>
+//   node loops/testing/lease-results.ts mark <kind>
 //     where the kind's log ends now: the point a hold's own results start from
-//   node loops/checks/lease-results.ts results <kind> --worktree W (--since MARK | --last)
+//   node loops/testing/lease-results.ts results <kind> --worktree W (--since MARK | --last)
 //     what WORKTREE's runs recorded since MARK, or the last one recorded at all. Exit 0: recorded;
 //     1: recorded, and it failed (a browser run's alone: a failed check's words say so, and its wait
 //     has always exited 0); 3: nothing recorded, and nothing printed
-//   node loops/checks/lease-results.ts usual <kind> LABEL…
+//   node loops/testing/lease-results.ts usual <kind> LABEL…
 //     a line for each holder's LABEL: its usual seconds, empty with none recorded
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";

@@ -40,7 +40,7 @@ const HOOK_FILES = {
   roots: [
     "loops/check-plan-format.ts",
     "loops/project-check.mjs",
-    "loops/checks/test-table.ts",
+    "loops/testing/test-table.ts",
     "loops/changed-list.ts",
   ],
   extra: ["check-hook.sh", "landing/unsynced.sh"],

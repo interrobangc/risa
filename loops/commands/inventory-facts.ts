@@ -26,7 +26,7 @@ import type { Facts, LockFacts } from "./inventory.ts";
 import { type Journal, JournalDown, journalOf } from "../landing/journal-store.ts";
 import { branchKinds, sharedNames, toolCmd } from "../config/config.ts";
 import { fact, runHook } from "../config/hooks.ts";
-import { LEASE_KINDS } from "../checks/lease-kinds.ts";
+import { LEASE_KINDS } from "../testing/door.ts";
 import { listLeases } from "../queueing/door.ts";
 
 /** The backlog lock is stale after this long (the next backlog command takes it over then too). */

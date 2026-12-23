@@ -9,7 +9,7 @@
 // never as a reason to wait forever.
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { LEASE_KINDS } from "../checks/lease-kinds.ts";
+import { LEASE_KINDS } from "../testing/door.ts";
 import { leaseLine, listLeases } from "../queueing/door.ts";
 import type { Lease } from "../queueing/door.ts";
 import { machineRepos } from "./link-check.ts";

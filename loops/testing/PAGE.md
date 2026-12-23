@@ -1,13 +1,30 @@
 # Testing
 
-A stub (RISA-4782): what this area is and what it must never know, written before it receives code from jobs. Its own round writes its door and its modules. Code that arrives before then is a move, said to be one, and is read against this page.
+The page rewrite-review accepted on 2026-12-22 under the user's delegation (the user has not read it), on the stub of RISA-4782. Every change here is read against it.
 
 **What it is:** testing is tooling validation: deterministic checks, as quick as possible and thorough, their depth and time allowed rising with the risk of the moment.
+
+**Its door** (the only thing other code may import), so far:
+
+- **The kinds `check` and `browser`:** the path of their declaration (folders, slots, commands), which a caller hands to queueing.
+- **The durations table:** its file's name and its files' seconds.
+
+**Run or loaded by path** (seal's `entries`): `lease-results.ts`, what a run recorded for a worktree and a hold's usual seconds, as commands queueing runs; `check-gate.ts`, with `check-gate.sh`, which the check's shell scripts source; `test-table.ts`, which `loops/check-hook.sh` loads; `worker-share.ts`, the test workers' share of the machine, which `vitest.config.mjs` loads.
 
 ## What it must never know
 
 - Whether a result permits a merge: landing decides.
 - Who asked or why, or what the change is for.
+- What a notice is or how one is told.
+- Landing's run log or a branch's topic.
+- How the backlog stores an item: CI's filing hands the change over.
+- What usage, sessions or landing make of a check's time.
+
+**Others must never:** read the durations table or the kinds' file by path. _Mistakes: five files imported the kinds' module and two the table's._
+
+## How to abstract here
+
+Another area's fact or act is handed in, as a value or a function. The door has no top-level await: light commands, tests' small copies of `loops/` and the Vitest config's own graph load it.
 
 ## Receiving from jobs
 
@@ -17,18 +34,40 @@ The `ci:` wait condition, as a check command: reading a CI run's result is evide
 
 What queueing must never know about a test or a check (`loops/queueing/PAGE.md`, RISA-4798). Each arrives as queueing lets go of it.
 
-Arrived:
+Arrived, and moved into this folder by RISA-4929:
 
-- What a run recorded for a worktree, and a hold's usual seconds, as commands queueing runs: reading the result logs is testing's (`loops/checks/lease-results.ts`, rebuilt from the shell's `lease_results` and `lease_usual_to`).
-- The declaration of the kinds `check` and `browser` (`loops/checks/lease-kinds.json`), in part: their folders, slots and commands.
-- The small-check rule and the durations table it reads (`loops/checks/test-table.ts`, moved), so that a caller of the load gate hands in "small" and "expected".
-- A check's own gate: when it asks the load gate, and what it records of the wait (`loops/checks/check-gate.sh`, moved; `loops/checks/check-gate.ts` works out "small" and "expected").
-- The test workers' share of the machine (`loops/checks/worker-share.ts`, moved).
-
-Not here yet:
-
-- The rest of that declaration: the kinds' waiting times and usual holds.
+- What a run recorded for a worktree, and a hold's usual seconds: reading the result logs is testing's (`lease-results.ts`, rebuilt from the shell's `lease_results` and `lease_usual_to`).
+- The declaration of the kinds `check` and `browser` (`lease-kinds.json`), in part: their folders, slots and commands.
+- The small-check rule and the durations table it reads (`test-table.ts`), so that a caller of the load gate hands in "small" and "expected".
+- A check's own gate: when it asks the load gate, and what it records of the wait (`check-gate.sh`; `check-gate.ts` works out "small" and "expected").
+- The test workers' share of the machine (`worker-share.ts`).
 
 ## Receiving from backlog
 
 CI's filing: which findings of a CI run become items, and which tests are quarantined (`ci/backlog-filing.ts`, with `ci/filing.mjs`; moved, RISA-4799). It hands the backlog the change with the quarantine list, and the backlog writes both; `risa backlog ci-file` stays a word, which `loops/commands/backlog-front.ts` runs.
+
+## Not here yet
+
+- **The check log** (`loops/check-times.ts`) and the usual time of a check: this round's second part.
+- **The CI client** (`ci/ci-runs.mjs` and its neighbours), its notice and run-log event handed in: this round's third part.
+- **A browser run's result:** `lease-results.ts` reads it from landing's run log, where alone it is written. It waits for landing's round.
+- The rest of the kinds' declaration: their waiting times and usual holds (`loops/lease.sh`).
+- Evidence written in CI, blame, filing and the durations data (the rest of `ci/` but the gates): the second sub-round.
+- The CI gates (gate, ci-gate, candidate, promote, release-gate): landing's round.
+- Selection, the run guard, the hook and tooling steps, the browser runner, `check-budget.ts`: the third sub-round.
+- The context map, and Risa's own checks: their home is not decided.
+
+## Imports
+
+Testing imports only the base (config, shared) and queueing's door. Other code imports only its door, or runs the entries by path. `pnpm contexts` fails on either, by `seal.json` in this folder.
+
+## Formats that must not change
+
+- Every path under `ci/`, which other projects and workflows run, and `package.json`'s exports.
+- `ci`'s words and exit codes, the workflow `CI`, the artifact `verdict` and its `verdict.json`, the `ci/<tier>/<branch>` refs.
+- `.loops/.check-times.log`, `.check-last.log`, the tier and quarantine files, `ci/test-times.json`.
+- `RISA_CI`, `RISA_CI_REPORT`, `RISA_CHECK_STATE`, `RISA_CHECK_COUNTS`, `RISA_CHECK_LOG`, `RISA_WORKERS_DIR` and its registry.
+
+## What keeps this page true
+
+`page.test.mjs`, on what `seal.json` lists: the door's names, that it loads with `require()`, the entries, the imports, and what no module here may name (a module of asks, landing, sessions or commands, the run log, a backlog file).

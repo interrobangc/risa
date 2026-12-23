@@ -51,7 +51,7 @@
 // dozen. Vitest's own count (null) only at 1 slot and a load of 15 or under.
 import { availableParallelism } from "node:os";
 import { loadScale } from "../check-budget.ts";
-import { MIN_WORKERS, workerBudget } from "../checks/worker-share.ts";
+import { MIN_WORKERS, workerBudget } from "../testing/worker-share.ts";
 import { testCores, testLoad, testScale, testSpeed } from "./test-load.ts";
 
 // The limits, the load and the speed live in the leaf test-load.ts, which the setup step imports.

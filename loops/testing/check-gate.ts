@@ -1,7 +1,7 @@
 // A check's own load gate: works out whether the check is small and what it should take, then asks
 // queueing's gate. check-gate.sh has load_gate run it in queueing's own reading's place.
 //
-//   node loops/checks/check-gate.ts    from the checkout's top: one line, queueing's gateLine
+//   node loops/testing/check-gate.ts    from the checkout's top: one line, queueing's gateLine
 //
 // RISA_LOAD_CHECK_LIST names the check's test files (check-run.sh passes check-hook.sh's list),
 // their seconds summed from the checkout's durations table (test-table.ts); a file the table lacks,

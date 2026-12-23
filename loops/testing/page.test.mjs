@@ -1,0 +1,101 @@
+// Testing against its page (PAGE.md, RISA-4929): the door exports what seal.json lists and no more, it
+// loads with require(), what runs or loads by path is listed, its seal lets in only the base and
+// queueing's door, and no module here names what testing must never know.
+import { readFileSync, readdirSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { brokenSeals } from "../checks/context-report.ts";
+import * as door from "./door.ts";
+
+const HERE = import.meta.dirname;
+const ROOT = join(HERE, "../..");
+/** @type {{ door: string, entries: string[], imports: string[], leaving?: Record<string, string>, exports: string[], temporary: Record<string, string> }} */
+const seal = JSON.parse(readFileSync(join(HERE, "seal.json"), "utf8"));
+const modules = readdirSync(HERE).filter((f) => /\.(ts|sh)$/.test(f) && !/fixture/.test(f));
+const textOf = (/** @type {string} */ f) => readFileSync(join(HERE, f), "utf8");
+
+/** Another area's module, landing's run log, or a backlog file. */
+const NEVER = [
+  /\b(?:asks|landing|sessions|commands)\/[\w.-]+/g,
+  /\brun-log\b/g,
+  /\bRISA_RUN_LOG\b/g,
+  /\bbacklog\/[\w.-]+/g,
+];
+/** What a module may still name, by name: a browser run's result, until landing's round (PAGE.md, _Not here yet_). */
+const STILL = /** @type {Record<string, string[]>} */ ({ "lease-results.ts": ["RISA_RUN_LOG", "run-log"] });
+
+/** What TEXT names that NEVER lists. @param {string} text */
+const neverWords = (text) => NEVER.flatMap((re) => text.match(re) ?? []);
+
+/** The seal's word on FROM importing TO. @param {string} from @param {string} fromContext @param {string} to @param {string} toContext */
+const importing = (from, fromContext, to, toContext) =>
+  brokenSeals(
+    {
+      edges: [{ from, to, fromContext, toContext }],
+      fromShared: [],
+      required: [],
+      unmapped: [],
+      missing: [],
+      twice: [],
+      unknownContext: [],
+    },
+    { testing: { ...seal, leaving: {} } },
+  );
+
+describe("testing's page", () => {
+  it("lists every name the door exports, and none it doesn't", () => {
+    const listed = [...seal.exports, ...Object.keys(seal.temporary)];
+    expect(Object.keys(door).sort()).toEqual(listed.sort());
+  });
+
+  it("has a door that loads with require()", () => {
+    const required = createRequire(import.meta.url)("./door.ts");
+    expect(Object.keys(required)).toEqual(expect.arrayContaining(seal.exports));
+  });
+
+  it("lists the modules that run as processes or are loaded by path, each named by a file outside", () => {
+    const run = modules.filter((f) => /\bisMain\(/.test(textOf(f))).map((f) => `loops/testing/${f}`);
+    expect(seal.entries).toEqual(expect.arrayContaining(run));
+    /** Who starts or loads each by its path. */
+    const byPath = /** @type {Record<string, string>} */ ({
+      "check-gate.ts": "loops/testing/check-gate.sh",
+      "lease-results.ts": "loops/testing/lease-kinds.json",
+      "test-table.ts": "loops/check-hook.sh",
+      "worker-share.ts": "vitest.config.mjs",
+    });
+    expect(seal.entries).toEqual(Object.keys(byPath).map((f) => `loops/testing/${f}`));
+    for (const [f, by] of Object.entries(byPath))
+      expect(readFileSync(join(ROOT, by), "utf8"), by).toContain(f);
+  });
+
+  it("refuses an import of asks, landing, sessions, commands or the store, and one past the door", () => {
+    for (const [to, context] of [
+      ["loops/asks/notices.ts", "asks"],
+      ["loops/landing/run-log.ts", "landing"],
+      ["loops/sessions/heartbeat.ts", "sessions"],
+      ["loops/commands/routes.ts", "commands"],
+      ["loops/store/hub-db.ts", "store"],
+    ])
+      expect(importing("loops/testing/check-gate.ts", "testing", to, context), to).toHaveLength(1);
+    expect(importing("loops/testing/check-gate.ts", "testing", "loops/queueing/door.ts", "queueing")).toEqual(
+      [],
+    );
+    expect(importing("loops/landing/x.ts", "landing", "loops/testing/test-table.ts", "testing")).toHaveLength(
+      1,
+    );
+    expect(importing("loops/landing/x.ts", "landing", seal.door, "testing")).toEqual([]);
+  });
+
+  it("finds another area's module, the run log and a backlog file, and not the plain words", () => {
+    expect(
+      neverWords('from "../asks/notices.ts"; landing/run-log.ts RISA_RUN_LOG backlog/some-file.ts'),
+    ).toEqual(["asks/notices.ts", "landing/run-log.ts", "run-log", "RISA_RUN_LOG", "backlog/some-file.ts"]);
+    expect(neverWords("a landing asks for its checks; the sessions' commands, the backlog")).toEqual([]);
+  });
+
+  it("is kept by every module: none names what testing must never know, but what the page still lists", () => {
+    expect(modules).toEqual(expect.arrayContaining(["check-gate.sh", "lease-kinds.ts"]));
+    for (const f of modules) expect([...new Set(neverWords(textOf(f)))].sort(), f).toEqual(STILL[f] ?? []);
+  });
+});
