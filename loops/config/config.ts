@@ -344,7 +344,7 @@ export const SHAPE: [string, string][] = [
   ["codexReview.fixTopic", "flag?"],
   ["codexReview.hotfix", "flag?"],
   // Whether new topics and fix topics get a builder (RISA-4691): on unless set here or in the
-  // machine config's `builder.default` (this one wins; sessions/builder-default.ts).
+  // machine config's `builder.default` (this one wins; commands/builder-default.ts).
   ["builder.default", "flag?"],
   // A service the project runs on a machine that opts in (jobs/service-config.ts, ~/.risa/services.json):
   // its command (required in a declared service, which jobs/service-config.ts checks), its health

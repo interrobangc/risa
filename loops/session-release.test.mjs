@@ -5,6 +5,8 @@
 // package.json leaves it empty. Against a throwaway tool folder (these scripts copied
 // in) and project, a stub claude that answers `--bg` and `agents --json` as
 // headless-slice.test.mjs's does and exits at once otherwise, and throwaway sessions folders.
+// Then a session v0.43.1 started, on its own hooks, once `risa` links to this release (RISA-5020):
+// this one's hook watches it, and its scripts rotate and end it (rotate-fixture.mjs's repo and stub).
 import {
   chmodSync,
   copyFileSync,
@@ -13,11 +15,14 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
+import { unpackRelease } from "./test-support/last-release.ts";
+import * as repoOf from "./test-support/rotate-fixture.mjs";
 import { standIn } from "./test-support/stand-in.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
@@ -141,5 +146,84 @@ describe("session.sh records its release", () => {
     const rec = start("bare", "backlog", []);
     expect(rec.kind).toBe("backlog");
     expect(rec.release ?? "").toBe("");
+  });
+});
+
+describe("a session v0.43.1 started, after the upgrade", { timeout: scaledWait(60_000) }, () => {
+  repoOf.useRotateRepo();
+  /** @type {string} */ let old;
+  /** @type {string} */ let hook;
+  beforeAll(() => {
+    old = realpathSync(unpackRelease("v0.43.1"));
+    const settings = JSON.parse(readFileSync(join(old, "loops/context-settings.json"), "utf8"));
+    hook = settings.hooks.PostToolUse[0].hooks[0].command;
+  });
+  afterAll(() => {
+    if (old) removeTemp(old);
+  });
+
+  /** An orchestrator's session, started by the old release's session.sh and waiting in its worktree. */
+  const started = async () => {
+    const s = repoOf.start(
+      "bash",
+      [join(old, "loops/sessions/session.sh"), "prd-w", "--", "x"],
+      { STUB_MODE: "wait", STUB_NAME: "prd-w" },
+      repoOf.wt,
+    );
+    await repoOf.until(() => existsSync(join(repoOf.state, "ready")));
+    const pid = repoOf.stubPid();
+    expect(repoOf.record("prd-w")).toMatchObject({ pid, kind: "prd", topic: "w", release: "0.43.1" });
+    return { s, pid };
+  };
+
+  /** A finished call of SIZE tokens through the old settings' hook command, `risa` now this release's. */
+  const watched = (/** @type {number} */ pid, /** @type {number} */ size) => {
+    const link = join(repoOf.root, "linked", "risa");
+    mkdirSync(join(repoOf.root, "linked"), { recursive: true });
+    rmSync(link, { force: true });
+    symlinkSync(join(repoOf.main, "bin/risa"), link);
+    // Tidied away: only the linked release's hook can answer.
+    const own = join(old, "loops/sessions/context.ts");
+    rmSync(own, { force: true });
+    const log = join(repoOf.root, "s1.jsonl");
+    writeFileSync(log, JSON.stringify({ type: "assistant", message: { usage: { input_tokens: size } } }));
+    const r = runGroup("sh", ["-c", hook], {
+      cwd: repoOf.wt,
+      encoding: "utf8",
+      env: {
+        ...repoOf.env,
+        HOME: repoOf.root,
+        RISA_CONTEXT_HOOK: own,
+        RISA_CONTEXT_LINK: link,
+        RISA_SESSION_NAME: "prd-w",
+        RISA_SESSION_PID: String(pid),
+        RISA_SESSIONS_DIR: repoOf.sessions,
+      },
+      input: JSON.stringify({ hook_event_name: "PostToolUse", tool_name: "Read", transcript_path: log }),
+    });
+    expect(r.status).toBe(0);
+    return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput?.additionalContext : "";
+  };
+
+  it("is watched, then rotated into a session of this release", async () => {
+    const { s, pid } = await started();
+    expect(watched(pid, 20_000)).toBe("");
+    expect(watched(pid, 900_000)).toContain("900k");
+    const r = repoOf.run("commands/cli.ts", ["rotate", "w"]);
+    expect(r.status, r.stderr).toBe(0);
+    await repoOf.rotatedInto("prd-w");
+    expect((await s.done).code).toBe(143);
+    const next = repoOf.record("prd-w");
+    expect(next).toMatchObject({ kind: "prd", topic: "w" });
+    expect(next.pid).not.toBe(pid);
+    expect(next.release ?? "").not.toBe("0.43.1");
+  });
+
+  it("is ended by its name", async () => {
+    const { s, pid } = await started();
+    const r = repoOf.run("sessions/end-session.sh", ["prd-w"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect((await s.done).code).toBe(143);
+    expect(repoOf.record("prd-w")).toMatchObject({ pid, topic: "w", ended: expect.any(String) });
   });
 });

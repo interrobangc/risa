@@ -5,8 +5,8 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { decide, foreignSessions } from "../commands/launch.ts";
-import { nameRefusal } from "./hotfix-arm.ts";
+import { decide, foreignSessions } from "./launch.ts";
+import { nameRefusal } from "./hotfix-options.ts";
 import "../test-support/config-fixture.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { standIn } from "../test-support/stand-in.ts";

@@ -514,7 +514,7 @@ echo "$*" >"$SLICE_STATE/prompt-args"
   });
 
   // RISA-4100: the inbox successor started through session.sh itself, skipping the inbox arm's
-  // checks (sessions/start-arms.ts) and its hop to the inbox keeper's checkout.
+  // checks (commands/start-arms.ts) and its hop to the inbox keeper's checkout.
   describe("an inbox rotation through the inbox arm (RISA-4100)", () => {
     stubStarts({ session: HANDED });
     const keeper = () => join(root, "keeper");

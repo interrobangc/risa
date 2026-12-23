@@ -10,12 +10,12 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import type { Command, Start } from "../commands/commands.ts";
-import { LOOPS_DIR, nodeSeen } from "../commands/here.ts";
-import type { Env, Here } from "../commands/here.ts";
+import type { Command, Start } from "./commands.ts";
+import { LOOPS_DIR, nodeSeen } from "./here.ts";
+import type { Env, Here } from "./here.ts";
 import { getValue } from "../config/config.ts";
-import { child, handedOn, nodeChild, put, refuse } from "../commands/arms-base.ts";
-import { codeOf, libChild } from "../commands/arms-checkout.ts";
+import { child, handedOn, nodeChild, put, refuse, startWords } from "./arms-base.ts";
+import { codeOf, libChild } from "./arms-checkout.ts";
 import { MachineConfigError, loadMachineConfig } from "../config/machine.ts";
 import { describe } from "../roles/door.ts";
 
@@ -116,8 +116,9 @@ const plan: Command = (_word, args, h, start) => {
       PWD: h.main,
       RISA_CAPTAIN: captain.out,
     }).out;
-    const sessionArgs = ["backlog", "--kind", "backlog", "--", "--model", model, "--remote-control"];
-    return startIn(start, h.main, "sessions/session.sh", [...sessionArgs, captain.out, prompt], env);
+    const words = startWords({ model, remote: captain.out });
+    const sessionArgs = ["backlog", "--kind", "backlog", "--", ...words, prompt];
+    return startIn(start, h.main, "sessions/session.sh", sessionArgs, env);
   }
   const off = libChild("work_switch", ["plan"], h.dir, env, {}, { stdout: "inherit" });
   if (off.status !== 0) return off.status;
@@ -138,6 +139,7 @@ const plan: Command = (_word, args, h, start) => {
   }
   const session = join(LOOPS_DIR, "sessions", "session.sh");
   const promptSh = join(LOOPS_DIR, "prompt.sh");
+  const words = startWords({ model, remote: `plan-${topic}` });
   if (open) {
     // No terminal (a tool call, RISA-1421): claude here would run one turn inline and exit, so
     // the session starts in the background (--headless). RISA_OPEN_HERE=1 keeps it here anyway
@@ -152,18 +154,11 @@ const plan: Command = (_word, args, h, start) => {
       topic,
       ...(background ? ["--headless"] : []),
       "--",
-      "--model",
-      model,
+      ...words,
     ];
-    return startIn(
-      start,
-      dir,
-      "sessions/session.sh",
-      [...sessionArgs, "--remote-control", `plan-${topic}`, prompt],
-      env,
-    );
+    return startIn(start, dir, "sessions/session.sh", [...sessionArgs, prompt], env);
   }
-  const cmdLine = `cd ${dir} && ${session} plan-${topic} -- --model ${shellWord(model)} --remote-control plan-${topic} "$(${promptSh} plan ${topic} ${items.join(" ")})"`;
+  const cmdLine = `cd ${dir} && ${session} plan-${topic} -- ${words.map(shellWord).join(" ")} "$(${promptSh} plan ${topic} ${items.join(" ")})"`;
   put(1, `\nStart its planning session in a new terminal (or rerun with --open):\n  ${cmdLine}\n`);
   return 0;
 };
@@ -301,8 +296,9 @@ const inbox: Command = (_word, args, h, start) => {
   const prompted = child(join(LOOPS_DIR, "prompt.sh"), ["inbox"], h.dir, env);
   if (prompted.status !== 0) return prompted.status ?? 127;
   const prompt = prompted.out;
-  const sessionArgs = ["inbox", "--kind", "inbox", ...managed, ...headless, "--", "--model", model];
-  return startIn(start, dir, "sessions/session.sh", [...sessionArgs, "--remote-control", "inbox", prompt], {
+  const words = startWords({ model, remote: "inbox" });
+  const sessionArgs = ["inbox", "--kind", "inbox", ...managed, ...headless, "--", ...words, prompt];
+  return startIn(start, dir, "sessions/session.sh", sessionArgs, {
     ...env,
     RISA_MAIN: h.main,
   });

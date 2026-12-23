@@ -153,6 +153,7 @@
     "sideRuns",
     "sizeNote",
     "sizeRecord",
+    "sliceIdle",
     "stampRequest",
     "standingPrompt",
     "startAgent",
@@ -171,10 +172,7 @@
     "writeRecord"
   ],
   "leaving": {
-    "loops/dispatch/base.ts": "Part 6",
     "loops/sessions/slice-handoff.ts": "build's round"
   },
-  "entering": {
-    "loops/sessions/slice-idle.ts": "Part 6 of rewrite-sessions-12"
-  }
+  "entering": {}
 }

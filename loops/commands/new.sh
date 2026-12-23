@@ -20,7 +20,7 @@
 # prefs pull` (the store's preferences, when it holds them). Without the setting, no pull.
 #
 # A planner's start, and a standing topic's prd worktree, mark the row `builder` unless the
-# setting, the row or the plan says otherwise (sessions/builder-default.ts, RISA-4691).
+# setting, the row or the plan says otherwise (commands/builder-default.ts, RISA-4691).
 #
 # A headless slice (RISA-912): on a machine whose config's `headless` lists
 # `slice` (sessions/slice-session.ts enabled), a new slice's worktree, once ready, gets its
@@ -724,7 +724,7 @@ if [[ $kind == plan ]] && ((plan_from_store)); then
   fi
 fi
 # The builder by default (RISA-4691): whether this start marks the row (its FLAGS, comma-separated,
-# or -) `builder`, by sessions/builder-default.ts: 0 to mark, why in builder_why. A plan or a config
+# or -) `builder`, by commands/builder-default.ts: 0 to mark, why in builder_why. A plan or a config
 # that can't be read marks nothing, with one warning, and the start goes on.
 builder_why=""
 builder_asked() {
@@ -733,7 +733,7 @@ builder_asked() {
     echo "Warning: $topic's row isn't marked builder: its plan couldn't be read (by hand: risa backlog prd set $topic flags+=builder)" >&2
     return 1
   fi
-  out=$(node "$loops_lib_dir/sessions/builder-default.ts" "$kind" "$topic" "$main" "$1" \
+  out=$(node "$loops_lib_dir/commands/builder-default.ts" "$kind" "$topic" "$main" "$1" \
     "$dir/$(config_get paths.plans)/$topic-plan.md") || {
     echo "Warning: $topic's row isn't marked builder: that couldn't be decided (by hand: risa backlog prd set $topic flags+=builder)" >&2
     return 1

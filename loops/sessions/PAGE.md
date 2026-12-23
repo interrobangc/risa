@@ -55,7 +55,7 @@ Arrived (RISA-4803):
 
 - The names live sessions already wear, read off its records and handed to agent roles for a persona: `captain.ts`.
 - The words of a hand-off when a session moves to another account, chosen by what agent roles says of how the kind hands off: `handoff-line.ts`.
-- The facts for the standing roles' prompts (backlog, inbox, recovery, tidy, tender, coordinator, researcher, task, hotfix): `standing-prompt.ts` gathers them, `prompt-facts.ts` those every prompt takes, then agent roles is asked for the text. `risa prompt` is a front's (`loops/commands/prompt-front.ts`).
+- The facts for the standing roles' prompts (backlog, inbox, recovery, tidy, tender, coordinator, researcher, task, hotfix): `standing-prompt.ts` gathers them (the dispatcher's pid and the peers handed in, `StandingGiven`), `prompt-facts.ts` those every prompt takes, then agent roles is asked for the text. `risa prompt` is a front's (`loops/commands/prompt-front.ts`).
 
 ## Receiving from providers
 
@@ -72,13 +72,12 @@ Each stays in this folder, belongs to another area by `docs/context-map.json`, t
 
 - `slice-*.ts` but `slice-idle.ts`: build's round; `watch.ts`, the front of build's watch, goes with it.
 - `tend*.ts` and `coordinator.ts`: dispatch's round.
-- `start-arms.ts`, `hotfix-arm.ts`, `prototype.ts` and `builder-default.ts`: commands', where they move.
 
 Ours, but not judged here: `research.ts`, which has no home named; the dispatcher's own fields in the record (`lander`, `landerBack`, `account`, `accountAt`), set through the door by name.
 
 ## Imports
 
-The base (config, shared, and of the store the modules the seal names), and the doors of roles, providers, messaging, jobs and attention. Three more doors are a true need, each of a program run by path with nobody above it: fleet's (the Codex companion and the hook wake the tender), usage's (the companion passes a reading on), the backlog's (a job's one-shot run is let into its queue folder). What `leaving` names goes with its part or its area's round. `pnpm contexts` fails on any other, by `seal.json` in this folder.
+The base (config, shared, and of the store the modules the seal names), and the doors of roles, providers, messaging, jobs and attention. Three more doors are a true need, each of a program run by path with nobody above it: fleet's (the Codex companion and the hook wake the tender), usage's (the companion passes a reading on), the backlog's (a job's one-shot run is let into its queue folder). Two modules of areas past their round are taken by name: `loops/landing/run-log.ts` (the heartbeat logs a conversation's id) and `loops/review/skeptic-agents.ts` (a start by path gives the session its skeptics); both run where one more process is too slow. What `leaving` names goes with its part or its area's round. `pnpm contexts` fails on any other, by `seal.json` in this folder.
 
 **The commands its scripts start**, each because a script can be handed no function:
 
@@ -109,4 +108,5 @@ Older releases, running sessions and risa-console read these.
 - **The folders:** no file outside builds a record's or a heartbeat's path but the listed ones, each with its reason.
 - **The process table:** no front reads it for a session.
 - **A program's flags:** no module here names one.
+- **Other areas' files:** no module here names the dispatcher's files, the backlog's or, but for a sign-off's own branch, a git ref.
 - **The entries:** only the listed modules run as a process, and no script here starts a program of an area above but the ones listed.
