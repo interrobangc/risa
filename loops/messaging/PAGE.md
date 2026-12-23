@@ -21,10 +21,10 @@ The page rewrite-review accepted on 2026-12-22 under the user's delegation (the 
 
 - What a message means, or what its sender is waiting for. _Mistake: the hold on a report message sat in the mailbox._ The rule is `loops/asks/report-hold.ts`'s.
 - What a job is: a wait's tell is the caller's follow-up running a message command. _Today: wait-tell.ts asks sessions whether the backlog session is live._
-- A session's record, its heartbeat, whether it is live or headless, who the caller is. _Today: the sweep reads the records._ The pickup, the mailbox's move and the stop of waits are handed theirs (`PickupFacts`, `MoveFacts`, the record's reader). The caller hands in the sessions it may address and the caller's own name.
+- A session's record, its heartbeat, whether it is live or headless, who the caller is. _Mistake: the sweep read the records._ The pickup, the sweep, the mailbox's move and the stop of waits are handed theirs (`PickupFacts`, `SweepTarget`, `MoveFacts`, the record's reader). The caller hands in the sessions it may address and the caller's own name.
 - Where another project or machine lives. _Mistake: a send read the homes, the claims and the checkouts itself._ The route facts are handed in.
 - The backlog's topics, or how a role names its sessions. _Mistake: a send read both, and wrote a topic's session names by hand._ Handed in.
-- How a session is told inside its program (the inbox socket, the post). _Today: the sweep imports sessions' post, which imports the mailbox back._ The post is a callback.
+- How a session is told inside its program (the inbox socket, the post). _Mistake: the sweep imported sessions' post, which imported the mailbox back._ The post is a callback (`Reading.post`; `loops/sessions/inbox-targets.ts` gives it).
 - A release's version rules. _Mistake: the mailbox's move took landing's comparison._ It is `loops/shared/versions.ts`'s.
 - What a notice is. _Mistake: the mailbox took its counter from the notice board._ A folder's counter is `loops/shared/folder-seq.ts`'s.
 
@@ -65,7 +65,7 @@ Older releases and risa-console read these.
 
 `seal.json` and `page.test.mjs` in this folder:
 
-- **The door's names:** it exports only the listed ones, and loads with `require()`, the pickup, the watcher and the move on a call.
+- **The door's names:** it exports only the listed ones, and loads with `require()`, the pickup, the watcher, the sweep and the move on a call.
 - **The imports:** none but the base and the two doors, none past this door, and never the store's `hub-ops.ts`, which imports the door.
 - **The words:** no module names another area's module, a session's heartbeat or the homes file.
 - **The entries:** no module here runs as a process.

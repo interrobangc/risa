@@ -60,6 +60,7 @@
     "speakerOf",
     "stopFromHere",
     "stopOwned",
+    "sweepInboxes",
     "threadLines",
     "topicInName",
     "turnsOps",
@@ -68,9 +69,8 @@
     "watchedInbox"
   ],
   "temporary": {
-    "NOTE_STALE_MS": "RISA-4928 part 5",
     "lineOf": "RISA-4928 part 6",
     "mailboxDir": "RISA-4928 part 6",
-    "stampGen": "RISA-4928 part 5"
+    "sentBySelf": "RISA-4928 part 6"
   }
 }

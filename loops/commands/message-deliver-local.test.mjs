@@ -7,11 +7,11 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { liveSessions } from "../commands/pickup-facts.ts";
+import { liveSessions } from "./pickup-facts.ts";
 import { machineKey, verifyEnvelope } from "../messaging/envelope.ts";
-import { sweepInboxes } from "./inbox-sweep.ts";
+import { sweep } from "./pickup-facts.ts";
 import { pickup } from "../messaging/pickup.ts";
-import { consoleTo, send } from "../commands/message-send.ts";
+import { consoleTo, send } from "./message-send.ts";
 import {
   MessageError,
   ON_HUB,
@@ -310,8 +310,8 @@ describe("a console message for the backlog or coordinator, by the project's hom
       posts.push(`${socket} ${ROLES.filter((to) => text.includes(`a fictional note for ${to}`))}`);
       return /** @type {const} */ ({ ok: true });
     };
-    await sweepInboxes({ ...opts, post });
-    await sweepInboxes({ ...opts, post });
+    await sweep({ ...opts, backoff: new Map(), post });
+    await sweep({ ...opts, backoff: new Map(), post });
     expect(posts.sort()).toEqual(ROLES.map((to) => `${join(home, `${to}.sock`)} ${to}`));
   });
 

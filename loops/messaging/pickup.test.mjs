@@ -23,7 +23,8 @@ import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { publicKeyOf, signEnvelope } from "./envelope.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
-import { BACKOFF_FIRST_MS, claimsDirOf, sweepInboxes } from "../asks/inbox-sweep.ts";
+import { sweep as sweepOf } from "../commands/pickup-facts.ts";
+import { BACKOFF_FIRST_MS, claimsDirOf } from "./inbox-sweep.ts";
 import { readerOf } from "../commands/message-facts.ts";
 import { readerTest, waitForMessages } from "../asks/message.ts";
 import {
@@ -345,7 +346,7 @@ describe("a picked-up message's post into an idle live session", () => {
     const backoff = new Map();
     const now = Date.now();
     const sweep = (answer, at) =>
-      sweepInboxes({
+      sweepOf({
         main,
         env: { ...hubEnv(), RISA_MESSAGES_DIR: "" },
         out: quiet,
