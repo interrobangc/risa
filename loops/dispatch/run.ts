@@ -52,11 +52,10 @@ export type FleetDigest = Pick<
   Partial<Pick<typeof import("../fleet/fleet-budget.ts"), "applyBudget" | "budgetsNow" | "digestsNow">> &
   Partial<
     Pick<
-      typeof import("../fleet/fleet-machine.ts"),
-      "machineStep" | "machineRecordOf" | "runningLanes" | "machinesNow"
+      typeof import("../fleet/door.ts"),
+      "machineStep" | "machineRecordOf" | "machinesNow" | "readyAll" | "readinessOf"
     >
   > &
-  Partial<Pick<typeof import("./ready.ts"), "readyAll" | "readinessOf">> &
   Partial<
     Pick<
       typeof import("../fleet/fleet-claims.ts"),
@@ -118,7 +117,7 @@ export async function loadHome(env = process.env) {
   homeModule = gated ? await import("../fleet/door.ts") : null;
   // A copy of loops/ without the digest's module runs without the digest (and without
   // the answers' module, without the answers step).
-  fleetModule = gated ? await loadFleet() : null;
+  fleetModule = homeModule ? await loadFleet(homeModule) : null;
   return homeModule;
 }
 
@@ -138,15 +137,13 @@ export async function optionalImport<T>(load: () => Promise<T>, name: string): P
   }
 }
 
-/** The digest's module with the answers step beside it; null without the digest's. */
-async function loadFleet() {
+/** The digest's module, and DOOR's machine record and readiness, with the answers step beside them; null without the digest's. */
+async function loadFleet(door: typeof import("../fleet/door.ts")) {
   const digest = await optionalImport(() => import("../fleet/fleet-digest.ts"), "fleet-digest.ts");
   if (!digest) return null;
   const answers = await optionalImport(() => import("../fleet/fleet-asks.ts"), "fleet-asks.ts");
   const overlay = await optionalImport(() => import("../scheduling/rank-overlay.ts"), "rank-overlay.ts");
   const budget = await optionalImport(() => import("../fleet/fleet-budget.ts"), "fleet-budget.ts");
-  const machine = await optionalImport(() => import("../fleet/fleet-machine.ts"), "fleet-machine.ts");
-  const ready = machine ? await optionalImport(() => import("./ready.ts"), "ready.ts") : null;
   const claims = await optionalImport(() => import("../fleet/fleet-claims.ts"), "fleet-claims.ts");
   const live = claims
     ? await optionalImport(() => import("../store/live-backend.ts"), "live-backend.ts")
@@ -159,16 +156,11 @@ async function loadFleet() {
     ...(budget
       ? { applyBudget: budget.applyBudget, budgetsNow: budget.budgetsNow, digestsNow: budget.digestsNow }
       : {}),
-    ...(machine && ready
-      ? {
-          readyAll: ready.readyAll,
-          readinessOf: ready.readinessOf,
-          machineStep: machine.machineStep,
-          machineRecordOf: machine.machineRecordOf,
-          runningLanes: machine.runningLanes,
-          machinesNow: machine.machinesNow,
-        }
-      : {}),
+    machineStep: door.machineStep,
+    machineRecordOf: door.machineRecordOf,
+    machinesNow: door.machinesNow,
+    readyAll: door.readyAll,
+    readinessOf: door.readinessOf,
     ...(claims
       ? {
           applyClaims: claims.applyClaims,

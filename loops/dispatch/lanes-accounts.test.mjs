@@ -56,7 +56,6 @@ function world(/** @type {{ name: string, dir: string }[]} */ accounts) {
     const fleet = /** @type {any} */ ({
       targetOf: () => ({ store: {}, project: "fixture" }),
       machineRecordOf: (/** @type {any} */ r) => r,
-      runningLanes: () => 0,
       readyAll: () => [],
       machineStep: (/** @type {any} */ o) => {
         built = o.build();

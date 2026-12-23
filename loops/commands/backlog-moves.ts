@@ -8,7 +8,7 @@ import { inboxStore, planningStore } from "../config/config.ts";
 import { machineName } from "../config/machine-name.ts";
 import { digestsNow } from "../fleet/fleet-budget.ts";
 import { CLAIMS_FILE, claimsNow } from "../fleet/fleet-claims.ts";
-import { MACHINE_SUFFIX } from "../fleet/fleet-machine.ts";
+import { MACHINE_SUFFIX } from "../fleet/door.ts";
 import { runningRelease } from "../landing/pin.ts";
 import { PlanError, busyBranches, busyTopics, checkPlans, movePlans } from "../planning/door.ts";
 import { listRecords } from "../store/hub-records.ts";

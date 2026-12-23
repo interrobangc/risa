@@ -442,7 +442,7 @@ export const KNOWN_EXCEPTIONS: Record<"run-group" | "fixture-copy" | "fixed-time
     "loops/jobs/waits.test.mjs",
     "loops/commands/start-gate.test.mjs",
     "loops/dispatch/queue.test.mjs",
-    "loops/dispatch/ready.test.mjs",
+    "loops/fleet/ready.test.mjs",
     "loops/dispatch/watchdog.test.mjs",
     "loops/roles/docs.test.mjs",
     "loops/checks/docs-headings.test.mjs",
