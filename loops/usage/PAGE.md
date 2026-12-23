@@ -6,12 +6,14 @@ The page rewrite-review accepted on 2026-12-22 under the user's delegation (the 
 
 **Its door** (the only thing other code may use):
 
-- **Readings:** write one for a session (the status line's words), read a folder's, the folder of a main checkout, merge the readings of each account given the folders and the accounts' keys, how stale one may be, the word and the status line for a reading. A stall: marked, cleared, and whether it still holds.
+- **Readings:** write one for a session (the status line's words), read a folder's, the folder of a main checkout, each account's merged reading given the folders and the accounts' keys, how stale one may be, the word and the status line for a reading. A stall: marked, cleared, and whether it still holds.
 - **The limit notice:** what to tell when an account nears a limit and under which key, given the filer and the hub's put.
-- **Prices:** a model's token prices, a reading's weighted tokens, and working lane-hours, given which line is a hotfix's.
-- **Collect:** a session's token rows from what providers reads, given the topic and role of each session by the caller.
+- **Prices:** a model's token prices, a row's weighted tokens, and the model ids with no price.
+- **Collect:** a topic's token rows from what providers reads, given by the caller whether a name is a topic and the role a first prompt opens with.
 - **The ledger:** its hub operations (for the store to serve), the put of rows, the reads by topic and project, the standing sweep given the run log's path and writer.
-- **Reports:** the figures and lines of `risa usage` and `risa cost`. The words, their flags and exits are two fronts' among the commands, which hand in the backlog's items and topics, topic kinds and the logs a report needs.
+- **Reports:** the figures and lines of `risa usage` and `risa cost`. The words, their flags and exits are two fronts' (`loops/commands/usage-front.ts`, `cost-front.ts`), which hand in the landings, the backlog's items, topic kinds, the churn and which line is a hotfix's.
+
+**Its modules:** `limits.ts` and `limits-text.ts` (a reading, and its words), `accounts.ts` (the readings by account), `usage-notice.ts`, `token-price.ts`, `lane-hours.ts` (working hours, for the items' report), `rows.ts` and `collect.ts` (token rows), `hub-cost.ts` and `ledger.ts` (the ledger), `cost-standing.ts` (the standing sweep), `cost-items.ts` and `cost-report.ts` (the reports).
 
 **Run by path:** `token-price.ts`, a one-off reading (seal's `entries`). `loops/cost/usage.mjs` (`statusline`, `stop-failure`, `status`) is a thin entry that starts a front: launched sessions' settings name that path, so it stays.
 
@@ -21,12 +23,12 @@ The page rewrite-review accepted on 2026-12-22 under the user's delegation (the 
 - What happens when a limit is near: drain plans, drain lines, the pick, a resume. Scheduling and dispatch decide.
 - A session's record or how its pid is found. _Mistake: the reading's writer read sessions' record and heartbeat for the pid._ The front that runs as the hook hands it in.
 - How an ask is stored or the notice delivered. _Mistake: a time span's words were imported from asks._
-- A check log's or a run log's format, a landing's refusal causes, a skeptic's records. _Mistake: the cost report read the run log and the check log itself._ The owner hands in parsed runs, or that report waits.
+- A check log's or a run log's format, a landing's refusal causes, a skeptic's records. _Mistake: the cost report read the run log and the check log itself; its front does now._ The owner hands in parsed runs, or that report waits.
 - How the backlog stores items: it is handed items and topics.
 
 **Others must never:**
 
-- Build `.loops/.usage` by hand or merge readings themselves. _Mistakes: dispatch and fleet each built the folder and merged per account._
+- Build `.loops/.usage` by hand or merge readings themselves. _Mistakes: dispatch and fleet each built the folder and merged per account, until `accounts.ts`._
 - Parse a reading file or the ledger's rows.
 
 ## How to abstract here

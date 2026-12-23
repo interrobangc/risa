@@ -127,7 +127,7 @@ echo "$?" > "$STUB_STATE/code"
       "shared/is-main.mjs",
       "sessions/sessions.ts",
       "config/host.ts",
-      "cost/cost.ts",
+      "commands/cost-front.ts",
     ]
       .map((f) => `loops/${f}`)
       // ci/tier-data.mjs (copied below) for the loops/ modules it imports.
@@ -139,8 +139,8 @@ echo "$?" > "$STUB_STATE/code"
         .map((f) => `commands/${f}`),
     ],
   });
-  // The backlog/ modules cost/cost.ts imports (rm's hub check), with no backlog CLI.
-  copyBacklog(main, { roots: ["loops/cost/cost.ts"], cli: false });
+  // The backlog/ modules commands/cost-front.ts imports (rm's hub check), with no backlog CLI.
+  copyBacklog(main, { roots: ["loops/commands/cost-front.ts"], cli: false });
   // In the repo, named by a relative path: the same in every copy.
   stubHookConfig(main, { copy: true });
   const ciDir = join(HERE, "../ci");

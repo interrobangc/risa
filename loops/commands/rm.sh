@@ -49,7 +49,7 @@
 # instead (backlog prd set <topic> hot=—), merged or not; its flags stay.
 # --no-registry does neither: the dispatcher's undo of a start it couldn't
 # finish (a fresh prd/ branch from the trunk counts as merged) leaves the row alone.
-# A prd/ or plan/ worktree's cost ledger (cost/cost.ts) is put on the hub before anything
+# A prd/ or plan/ worktree's cost ledger (commands/cost-front.ts) is put on the hub before anything
 # goes; while the hub is down rm refuses, removing nothing (no hub configured at all,
 # the git-only mode, removes it, saying the ledger was not recorded).
 #
@@ -381,10 +381,10 @@ for entry in ${sides[@]+"${sides[@]}"}; do
   echo "Dropped side $side's marker for $s_topic"
 done
 
-# A prd/ or plan/ worktree's cost record (cost/cost.ts, RISA-560): its transcripts'
+# A prd/ or plan/ worktree's cost record (commands/cost-front.ts, RISA-560): its transcripts'
 # rows put on the hub (checked above) before anything goes, so the totals outlive
 # the worktree and transcript cleanup. A failure still says why; rm goes on.
-if [[ -z $gone && -n $cost_topic ]] && ! cost_out=$(node "$(dirname "$0")/../cost/cost.ts" ledger "$cost_topic" 2>&1); then
+if [[ -z $gone && -n $cost_topic ]] && ! cost_out=$(node "$(dirname "$0")/cost-front.ts" ledger "$cost_topic" 2>&1); then
   why=$(grep -m1 -E '^[A-Za-z]*Error' <<<"$cost_out" || true)
   [[ -n $why ]] || why=$(grep -v '^[[:space:]]*$' <<<"$cost_out" | tail -n1 || true)
   echo "cost ledger: ${why:-it failed} (rm goes on)" >&2

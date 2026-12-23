@@ -126,4 +126,13 @@ describe("usage's page", () => {
       modules.filter((f) => /from ".*config-or-exit|^import ".*config-or-exit/m.test(textOf(f))),
     ).toEqual([]);
   });
+
+  it("leaves in loops/cost/ only the entry sessions name and what the page says waits", () => {
+    const left = readdirSync(join(HERE, "../cost")).filter((f) => !/\.test\.mjs$/.test(f));
+    expect(left.sort()).toEqual(
+      ["ceilings.ts", "cost-churn.ts", "escapes.ts", "metrics.ts", "skeptic-rates.ts", "usage.mjs"].sort(),
+    );
+    const page = textOf("PAGE.md");
+    for (const f of left) expect(page, f).toContain(f);
+  });
 });

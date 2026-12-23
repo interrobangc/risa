@@ -25,10 +25,12 @@ export { clock, report as limitsReport, statusLine, usageWord } from "./limits-t
 export { logRoots, topicFolders, transcriptRows } from "./collect.ts";
 export type { SessionFacts } from "./collect.ts";
 export { backfillNamed, sweepStanding } from "./cost-standing.ts";
-export { costOps, costProjects, costRows, costTopics, putCostRows } from "./hub-cost.ts";
-export type { CostOpts, CostRow, HubFn } from "./hub-cost.ts";
-export { laneHours } from "./lane-hours.ts";
-export type { IsHotfix, LaneRow } from "./lane-hours.ts";
+export { itemTopics, landedByDay, topicKinds } from "./cost-items.ts";
+export type { Churn } from "./cost-items.ts";
+export { itemsBody, reportBody, unpricedLine } from "./cost-report.ts";
+export type { ItemsFacts } from "./cost-report.ts";
+export { costOps, costProjects, costRows, putCostRows } from "./hub-cost.ts";
+export type { HubFn } from "./hub-cost.ts";
 export {
   checkHub,
   hubConfigured,
@@ -40,8 +42,8 @@ export {
   projectRows,
   writeLedger,
 } from "./ledger.ts";
-export { COUNTS, dayOf, isDay } from "./rows.ts";
-export type { Counts, RoleOf, Row } from "./rows.ts";
+export { isDay } from "./rows.ts";
+export type { Row } from "./rows.ts";
 export { BASE_MODEL, PRICES, priceOf, unpricedModels, weightedTokens } from "./token-price.ts";
 export type { Price, Prices, WeightRow } from "./token-price.ts";
 export {

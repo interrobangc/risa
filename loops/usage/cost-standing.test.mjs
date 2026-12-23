@@ -1,7 +1,7 @@
 // cost-standing.ts (cost-measure-3 slice 4): the pure choice of tagged transcripts, the
 // sweep against temp transcripts (RISA_CLAUDE_PROJECTS) and one hub for this file
 // (freshHub: a test Postgres database, else a `pglite:` folder; a dead port stands in for
-// a down hub, another freshHub migrated short of cost-kinds for an old one), `cost.ts ledger --standing`, and session.sh starting it for standing
+// a down hub, another freshHub migrated short of cost-kinds for an old one), `ledger --standing` by path, and session.sh starting it for standing
 // kinds only. Every session, transcript and event here is made up.
 import {
   appendFileSync,
@@ -43,7 +43,7 @@ import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test
 
 vi.setConfig({ testTimeout: scaledWait(60_000), hookTimeout: scaledWait(BASE.hookTimeout) });
 
-const COST = join(import.meta.dirname, "../cost/cost.ts");
+const COST = join(import.meta.dirname, "../commands/cost-front.ts");
 const OPUS = "claude-opus-5-5";
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
@@ -611,14 +611,14 @@ printf '%s\\n' "$@" > "$STUB_STATE/args-$RISA_SESSION_NAME_STUB"
     copyLoops(tool, {
       roots: [
         ...SESSION_SH.roots,
-        "loops/cost/cost.ts",
+        "loops/commands/cost-front.ts",
         "loops/store/hub-ops.ts",
         "loops/sessions/context.ts",
         "loops/sessions/headless.ts",
       ],
       extra: SESSION_SH.extra,
     });
-    copyBacklog(tool, { cli: false, roots: ["loops/cost/cost.ts", "loops/store/hub-ops.ts"] });
+    copyBacklog(tool, { cli: false, roots: ["loops/commands/cost-front.ts", "loops/store/hub-ops.ts"] });
     symlinkSync(join(ROOT, "node_modules"), join(tool, "node_modules"));
     // A planner's worktree, where its job agents run (a side runs in its caller's cwd).
     const git = (/** @type {string[]} */ ...a) =>

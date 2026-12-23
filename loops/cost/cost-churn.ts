@@ -17,12 +17,7 @@
 import { failureKind, parseLog } from "../check-times.ts";
 import { parseRunLog } from "./metrics.ts";
 import { topicOfBranch } from "../landing/run-log.ts";
-
-export type Churn = {
-  checks: { runs: number; test: number; budget: number; silence: number; time: number; flaky: number };
-  landings: { runs: number; refused: number; flakeReruns: number };
-  ci: { runs: number; red: number; reruns: number };
-};
+import type { Churn } from "../usage/door.ts";
 
 const blank = (): Churn => ({
   checks: { runs: 0, test: 0, budget: 0, silence: 0, time: 0, flaky: 0 },

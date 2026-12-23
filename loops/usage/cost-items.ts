@@ -1,20 +1,20 @@
 // Weighted tokens per landed item per day (RISA-1543), for `risa cost --items`: did a
 // change make items cheaper?
 //
-//   - weighted(row, prices): usage/token-price.ts's weightedTokens, the one weighting: a cost
+//   - weighted(row, prices): token-price.ts's weightedTokens, the one weighting: a cost
 //     row's price at PRICES over Opus 5.5's input price per token. A model PRICES doesn't
 //     know counts its raw tokens (costPerItem lists it as unpriced).
 //   - landedByDay(repo, trunk, { since, until }): the distinct backlog ids in feat and fix
 //     subjects on the trunk's first-parent history, each on the UTC day (the committer's)
 //     of the last such commit naming it, with that commit's type (feat or fix); the range
 //     (UTC days, inclusive) keeps the days in it. [{ day, ids, types }] by day.
-//   - topicKinds(rows): each registry row's kind, from the backlog's and the archive's
-//     registries (rows as backlog gives them): `standing` → fix, a flag that changes a model (roles/door.ts flagsChangeModel; an archived row's
+//   - topicKinds(rows, changesModel): each registry row's kind, from the backlog's and the archive's
+//     registries (rows as backlog gives them): `standing` → fix, flags that change a model (changesModel, the caller's; an archived row's
 //     retired `design` too) → design, else feature.
 //   - itemTopics(items): each backlog item's topic (its `prd`), by id.
 //   - costPerItem({ rows, landed, itemTopic, kinds, hours, prices }): pure. Per UTC day
 //     and kind (a row's by its topic, a landed item's by its item's topic; a topic the
-//     registry doesn't name: a fix if it is `fixes-*`, else a feature, usage/lane-hours.ts's
+//     registry doesn't name: a fix if it is `fixes-*`, else a feature, lane-hours.ts's
 //     rule; an item with no topic: a fix if its landing commit is a fix, else a feature):
 //     the items landed, the weighted tokens of planning, orchestration, a builder and slices, their total, and the total per item (null with no items).
 //     A day's spend is set against that day's landings; an undated row is in no day and
@@ -22,25 +22,20 @@
 //     that line's, any other (the four standing kinds, recovery) standing-session; no item
 //     lands as one of those. Also the total over the days (all kinds), the unpriced models
 //     and the velocity review over the range (RISA-1896, RISA-1898): feature+design items,
-//     their working lane-hours (HOURS, usage/lane-hours.ts's laneHours) and items per hour;
+//     their working lane-hours (HOURS, lane-hours.ts's laneHours) and items per hour;
 //     fix items, fix hours (fix topics' and hotfix lane-hours) and items per hour (null
 //     with no hours); the weighted spend, all and without the four standing kinds.
 //   - formatItems(result): the text report, a line per day and kind, the review, then the
 //     total.
 //   - topicChurn({ rows, churn, prices }): pure. Each topic's weighted spend (its dated rows
 //     of ROWS, the collected range's; an undated row is in no topic's spend, as in
-//     costPerItem's total, RISA-2318) beside its churn (cost/cost-churn.ts's
-//     churnByTopic, this machine's logs), the topics with either, highest spend first.
+//     costPerItem's total, RISA-2318) beside its churn (the caller's,
+//     from its logs), the topics with either, highest spend first.
 //   - formatTopicChurn(list): a `by topic` line, then one line per topic; none when empty.
 import { execFileSync } from "node:child_process";
 
-import "../config/config-or-exit.ts";
-import { flagsChangeModel } from "../roles/door.ts";
 import { backlogIds } from "../config/config.ts";
-import type { Churn } from "./cost-churn.ts";
-import { BASE_MODEL, PRICES, priceOf, weightedTokens } from "../usage/door.ts";
-
-export type { Churn };
+import { BASE_MODEL, PRICES, priceOf, weightedTokens } from "./token-price.ts";
 
 export { BASE_MODEL };
 /** The kinds, in report order. */
@@ -49,6 +44,13 @@ export const ITEM_KINDS = ["fix", "design", "feature", "hotfix", "side", "standi
 const STANDING = new Set(["backlog", "inbox", "coordinator", "tender"]);
 /** A line's part of the split. */
 const PARTS = ["planning", "orchestration", "builder", "slices"] as const;
+
+/** What a topic's checks, landings and CI runs came to: the caller counts them from its logs. */
+export type Churn = {
+  checks: { runs: number; test: number; budget: number; silence: number; time: number; flaky: number };
+  landings: { runs: number; refused: number; flakeReruns: number };
+  ci: { runs: number; red: number; reruns: number };
+};
 
 /** A cost row: a model, its token counts, and where and when it ran. */
 export type CostRow = {
@@ -74,7 +76,7 @@ export type Landed = { day: string; ids: string[]; types: Record<string, LandTyp
 /** Working lane-hours by class. */
 export type Hours = { byClass: { feature: number; design: number; fix: number; hotfix: number } };
 
-/** ROW's weighted tokens: usage/token-price.ts's one weighting, under its old name. */
+/** ROW's weighted tokens: token-price.ts's one weighting, under its old name. */
 export const weighted = weightedTokens;
 
 const dayOf = (t: string) => new Date(Date.parse(t)).toISOString().slice(0, 10);
@@ -122,13 +124,16 @@ export function landedByDay(
   });
 }
 
-/** Each registry row's kind, from ROWS (the backlog's, then the archive's; a later row wins). */
-export function topicKinds(rows: { topic: string; flags: string[] }[]): Record<string, Kind> {
+/** Each registry row's kind, from ROWS (the backlog's, then the archive's; a later row wins); CHANGESMODEL: whether flags change a role's model. */
+export function topicKinds(
+  rows: { topic: string; flags: string[] }[],
+  changesModel: (flags: string[]) => boolean,
+): Record<string, Kind> {
   const kinds: Record<string, Kind> = {};
   for (const r of rows)
     kinds[r.topic] = r.flags.includes("standing")
       ? "fix"
-      : flagsChangeModel(r.flags) || r.flags.includes("design")
+      : changesModel(r.flags) || r.flags.includes("design")
         ? "design"
         : "feature";
   return kinds;
