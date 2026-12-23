@@ -267,7 +267,7 @@ export function worktreesOf(main: string) {
 /**
  * The landed topics (rule 8's guard) less any with an item truly left (RISA-1248): merged is
  * not finished, so such a topic's orchestrator is reopened, not left for finish to remove.
- * Finish's rule (landing/landed.ts workItemsLeft, RISA-1308): a landed topic has no slice left
+ * Finish's rule (landing/landed-items.ts workItemsLeft, RISA-1308): a landed topic has no slice left
  * (landedTopics), so its in-progress items are rm's close-out sweep's, not left, and its blocked
  * ones wait with the topic closed (RISA-1268): its dead orchestrator isn't reopened. Its triaged
  * ones too, as rm's work-left reads them (RISA-2504): rm parks such a topic, and a guard that

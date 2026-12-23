@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { finishDecision, journalFacts, reportKey } from "./finish.ts";
 import { JournalDown } from "./journal-store.ts";
 import { slicesLeft } from "../planning/door.ts";
-import { landedWithCode, planLeft } from "./landed.ts";
+import { landedWithCode, planLeft } from "./landed-slices.ts";
 import { oursIn } from "../providers/door.ts";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 

@@ -95,6 +95,7 @@
     "landingDirOf",
     "landingPids",
     "landingsOf",
+    "lastAttempt",
     "lastLanding",
     "listReleases",
     "parkedPhrase",

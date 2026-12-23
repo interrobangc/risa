@@ -6,7 +6,7 @@
 //   - finishDecision(facts): what to do with one topic:
 //       running  not landed, a standing topic (it never finishes), or landed with
 //                work left (RISA-1248): a slice its plan still has to run
-//                (landed.ts planLeft) or an item not landed (itemsLeftOf), as
+//                (landed-slices.ts planLeft) or an item not landed (itemsLeftOf), as
 //                commands/rm.sh's done check reads them; the why names it, and the
 //                dispatcher reopens the topic rather than finishing it. With no
 //                slice left, an in-progress item isn't left (RISA-1293): rm's
