@@ -1,28 +1,20 @@
-// cost.ts: the pure parser, attribution, merge and summary, and the CLI against a
+// cost.ts: the summary, and the CLI against a
 // temp projects folder (RISA_CLAUDE_PROJECTS), main checkout (RISA_MAIN) and one hub for
 // the file (freshHub: a test Postgres database, else a `pglite:` folder; RISA_HUB_URL),
 // which the report and the ledger read and write; another freshHub migrated short of
 // cost-kinds stands in for an old hub, a dead port for a down one. Every transcript here
 // is made up.
-import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
-import {
-  CI_COMMAND,
-  attribute,
-  collect,
-  findTopics,
-  folderTopic,
-  formatCi,
-  isTopic,
-  mergeRows,
-  summarise,
-  writeLedger,
-} from "./cost.ts";
+import { formatCi, summarise } from "./cost.ts";
+import { costFacts } from "../commands/cost-facts.ts";
 import { loadConfig } from "../config/config.ts";
 import { projectFolder } from "../test-support/transcripts.ts";
-import { parseTranscript } from "./transcript-fixture.ts";
+import { FACTS, jsonl, parseTranscript, reply, user } from "../usage/transcript-fixture.ts";
+import { attribute } from "../usage/rows.ts";
+import { writeLedger } from "../usage/door.ts";
 import { ceilings, docMeasures, tierMeasures } from "./ceilings.ts";
 import { costKindsSchema, costRows, putCostRows } from "../usage/hub-cost.ts";
 import { makeRepo, sampleData } from "../sample-project/repo.mjs";
@@ -47,90 +39,6 @@ beforeAll(async () => {
 afterAll(() => dropHub());
 afterAll(() => removeTemp(hubRoot));
 
-/** An assistant line of message ID (at time AT when given). */
-const reply = (
-  id,
-  { model = OPUS, input = 1, output = 2, read = 3, write = 4, branch = "", bash = [], at = "" } = {},
-) =>
-  JSON.stringify({
-    type: "assistant",
-    ...(at ? { timestamp: at } : {}),
-    ...(branch ? { gitBranch: branch } : {}),
-    message: {
-      id,
-      model,
-      role: "assistant",
-      ...(bash.length
-        ? {
-            content: bash.map((command, i) => ({
-              type: "tool_use",
-              id: `${id}-t${i}`,
-              name: "Bash",
-              input: { command },
-            })),
-          }
-        : {}),
-      usage: {
-        input_tokens: input,
-        output_tokens: output,
-        cache_read_input_tokens: read,
-        cache_creation_input_tokens: write,
-      },
-    },
-  });
-const user = (text, branch = "") =>
-  JSON.stringify({
-    type: "user",
-    ...(branch ? { gitBranch: branch } : {}),
-    message: { role: "user", content: text },
-  });
-const jsonl = (...lines) => `${lines.join("\n")}\n`;
-
-describe("parseTranscript", () => {
-  it("counts a message streamed over three lines once, its last line winning", () => {
-    const { rows } = parseTranscript(
-      jsonl(reply("m1", { output: 1 }), reply("m1", { output: 5 }), reply("m1", { output: 9 })),
-    );
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({
-      id: "m1",
-      model: OPUS,
-      input: 1,
-      output: 9,
-      cacheRead: 3,
-      cacheWrite: 4,
-    });
-  });
-
-  it("counts malformed lines and skips them", () => {
-    const p = parseTranscript(jsonl(reply("m1"), "{not json", "", "[1,", reply("m2")));
-    expect(p.malformed).toBe(2);
-    expect(p.rows.map((r) => r.id)).toEqual(["m1", "m2"]);
-  });
-
-  it("keeps the first prompt, and leaves out synthetic replies", () => {
-    const p = parseTranscript(
-      jsonl(user("go", "prd/t"), reply("m1", { model: "<synthetic>" }), reply("m2")),
-      {
-        file: "f",
-        worktree: "t",
-        agent: true,
-        description: "t slice 3",
-      },
-    );
-    expect(p).toMatchObject({ prompt: "go" });
-    expect(p.rows).toEqual([
-      expect.objectContaining({
-        id: "m2",
-        file: "f",
-        worktree: "t",
-        subagent: true,
-        description: "t slice 3",
-      }),
-    ]);
-  });
-});
-
 describe("the CI turns", () => {
   // A CI run, the message reading it, and two others: half the tokens are CI's.
   const fixture = jsonl(
@@ -140,46 +48,8 @@ describe("the CI turns", () => {
     reply("c4"),
   );
 
-  it("marks a CI command's message and the next one, counting the runs", () => {
-    const { rows } = parseTranscript(fixture);
-    expect(rows.map((r) => [r.id, !!r.ci, r.runs ?? 0])).toEqual([
-      ["c1", true, 1],
-      ["c2", true, 0],
-      ["c3", false, 0],
-      ["c4", false, 0],
-    ]);
-  });
-
-  it("counts a land as a run, and marks a sync or a gate without one", () => {
-    const { rows } = parseTranscript(
-      jsonl(
-        reply("l1", { bash: ["risa land"] }),
-        reply("l2", { bash: ["git log -1"] }),
-        reply("l3", { bash: ["loops/prd.sh sync"] }),
-        reply("l4"),
-        reply("l5", { bash: ["git status"] }),
-      ),
-    );
-    expect(rows.map((r) => [r.id, !!r.ci, r.runs ?? 0])).toEqual([
-      ["l1", true, 1],
-      ["l2", true, 0],
-      ["l3", true, 0],
-      ["l4", true, 0],
-      ["l5", false, 0],
-    ]);
-    for (const c of ["risa ci gate unit", "risa ci status", "risa sync"])
-      expect(CI_COMMAND.test(c)).toBe(true);
-    for (const c of ["git status", "pnpm check", "risa cost"]) expect(CI_COMMAND.test(c)).toBe(false);
-  });
-
-  it("keeps the marks through attribute and the ledger's merge", () => {
-    const rows = mergeRows(attribute(parseTranscript(fixture, { worktree: "t" }).rows, "t"));
-    expect(rows.find((r) => r.id === "c1")).toMatchObject({ ci: true, runs: 1 });
-    expect(rows.find((r) => r.id === "c3")).not.toHaveProperty("ci");
-  });
-
   it("summarise gives the CI tokens, their share and the tokens per run", () => {
-    const s = summarise(attribute(parseTranscript(fixture, { worktree: "t" }).rows, "t"));
+    const s = summarise(attribute(parseTranscript(fixture, { worktree: "t" }).rows, "t", FACTS));
     expect(s.ci).toEqual({ input: 2, output: 4, cacheRead: 6, cacheWrite: 8 });
     expect(s.ciShare).toBe(0.5);
     expect(s.ciRuns).toBe(1);
@@ -224,97 +94,7 @@ describe("the CI turns", () => {
   });
 });
 
-describe("attribute", () => {
-  const rows = (text, opts) => parseTranscript(text, opts).rows;
-  it("goes by description, then prompt, else orchestration; plan- is planning", () => {
-    const out = attribute(
-      [
-        ...rows(jsonl(reply("a")), { worktree: "t", agent: true, description: "t slice 2" }),
-        ...rows(jsonl(user("worktree /x/.loops/t-4 is yours"), reply("b")), { worktree: "t", agent: true }),
-        ...rows(jsonl(user("review the diff"), reply("c")), {
-          worktree: "t",
-          agent: true,
-          description: "review",
-        }),
-        ...rows(jsonl(reply("d")), { worktree: "t" }),
-        ...rows(jsonl(reply("e")), { worktree: "plan-t", agent: true, description: "slice 1" }),
-        ...rows(jsonl(reply("f")), { worktree: "t-5" }),
-        // Another topic's worktree named in a prompt isn't a slice of this one.
-        ...rows(jsonl(user("see .loops/t-2-1"), reply("g")), { worktree: "t", agent: true }),
-      ],
-      "t",
-    );
-    expect(Object.fromEntries(out.map((r) => [r.id, r.line]))).toEqual({
-      a: "slice 2",
-      b: "slice 4",
-      c: "orchestration",
-      d: "orchestration",
-      e: "planning",
-      f: "slice 5",
-      g: "orchestration",
-    });
-    expect(Object.keys(out[0]).sort()).toEqual(
-      ["cacheRead", "cacheWrite", "id", "input", "line", "model", "output", "subagent"].sort(),
-    );
-  });
-
-  it("marks a subagent transcript's rows subagent and a session's not, the lines as before", () => {
-    const out = attribute(
-      [
-        ...rows(jsonl(user("orchestrate"), reply("s1")), { worktree: "t" }),
-        ...rows(jsonl(reply("a1")), { worktree: "t", agent: true, description: "t slice 3" }),
-        ...rows(jsonl(reply("h1")), { worktree: "t", agent: true, description: "explore" }),
-        ...rows(jsonl(reply("w1")), { worktree: "t-2" }),
-      ],
-      "t",
-    );
-    expect(out.map((r) => [r.id, r.line, r.subagent])).toEqual([
-      ["s1", "orchestration", false],
-      ["a1", "slice 3", true],
-      ["h1", "orchestration", true],
-      ["w1", "slice 2", false],
-    ]);
-    // A ledger row with no mark reads as not a subagent's, and keeps its line.
-    expect(
-      attribute(
-        [{ id: "x", model: OPUS, input: 1, output: 1, cacheRead: 0, cacheWrite: 0, line: "slice 9" }],
-        "t",
-      )[0],
-    ).toMatchObject({ line: "slice 9", subagent: false });
-  });
-
-  it("leaves a plan-<topic> worktree's rows out when plan-<topic> is a topic of its own", () => {
-    const text = jsonl(reply("p"));
-    const plan = rows(text, { worktree: "plan-t" });
-    expect(attribute(plan, "t")[0].line).toBe("planning");
-    expect(attribute(plan, "t", { planTopic: true })).toEqual([]);
-    expect(attribute(rows(text, { worktree: "plan-t" }), "plan-t")[0].line).toBe("orchestration");
-  });
-});
-
-describe("mergeRows and summarise", () => {
-  it("counts a message in a session and its --continue copy once", () => {
-    const first = parseTranscript(jsonl(reply("m1"), reply("m2")), { worktree: "t" }).rows;
-    const copy = parseTranscript(jsonl(reply("m1"), reply("m2"), reply("m3")), { worktree: "t" }).rows;
-    const s = summarise(attribute(mergeRows(first, copy), "t"));
-    expect(s.total.messages).toBe(3);
-    expect(s.total.models[OPUS]).toEqual({ input: 3, output: 6, cacheRead: 9, cacheWrite: 12 });
-  });
-
-  it("keeps one row per id from a ledger and newer transcripts, the newer winning", () => {
-    const ledger = [
-      { id: "m1", model: OPUS, input: 1, output: 1, cacheRead: 0, cacheWrite: 0, line: "slice 1" },
-      { id: "old", model: OPUS, input: 7, output: 0, cacheRead: 0, cacheWrite: 0, line: "planning" },
-    ];
-    const fresh = attribute(
-      parseTranscript(jsonl(reply("m1", { output: 8 }), reply("m2")), { worktree: "t-1" }).rows,
-      "t",
-    );
-    const merged = mergeRows(ledger, fresh);
-    expect(merged.map((r) => r.id).sort()).toEqual(["m1", "m2", "old"]);
-    expect(merged.find((r) => r.id === "m1")?.output).toBe(8);
-  });
-
+describe("summarise", () => {
   it("totals by model, each line in order", () => {
     const s = summarise([
       { id: "1", model: OPUS, input: 1, output: 1, cacheRead: 1, cacheWrite: 1, line: "slice 10" },
@@ -330,6 +110,9 @@ describe("mergeRows and summarise", () => {
         [HAIKU]: { input: 6, output: 6, cacheRead: 6, cacheWrite: 6 },
       },
     });
+    const one = { id: "1", model: OPUS, input: 1, output: 0, cacheRead: 0, cacheWrite: 0 };
+    const lines = ["slice 2", "builder", "planning"].map((line) => ({ ...one, line }));
+    expect(summarise(lines).lines.map((l) => l.line)).toEqual(["planning", "builder", "slice 2"]);
   });
 });
 
@@ -440,7 +223,7 @@ describe("cost.ts report and ledger", () => {
         await db.end();
       }
       const old = { ...env, RISA_HUB_URL: hub.url };
-      expect(writeLedger(main, "fixture", "demo", { env: old })).toBe(6);
+      expect(writeLedger(main, "fixture", "demo", { ...costFacts(main), env: old })).toBe(6);
       const stored = costRows("fixture", { topic: "demo" }, { env: old });
       expect(stored.map((r) => [r.id, r.line, r.subagent]).sort()).toEqual(
         Object.entries(marks).map(([id, [line]]) => [id, line, null]),
@@ -468,252 +251,6 @@ describe("cost.ts report and ledger", () => {
     },
     scaledWait(60_000),
   );
-});
-
-describe("cost.ts with a topic named plan-<x> beside <x>", () => {
-  let root;
-  const REGISTRY = (topics) => `# Backlog
-
-## PRDs
-
-| PRD | Flags | After | Hot files | Doc and notes |
-| --- | ----- | ----- | --------- | ------------- |
-${topics.map((t) => `| \`${t}\` | — | — | — | notes |`).join("\n")}
-
-## Items
-`;
-  /** A main checkout with a's orchestrator and a plan-a folder whose sessions are on BRANCH. */
-  const setup = (name, branch, { rows = [], prdBranch = false } = {}) => {
-    const main = join(root, name);
-    const projects = join(root, `${name}-projects`);
-    mkdirSync(join(main, "plans"), { recursive: true });
-    if (rows.length) writeFileSync(join(main, "plans/backlog.md"), REGISTRY(rows));
-    if (prdBranch) {
-      const git = (...a) => execFileSync("git", ["-C", main, ...a], { stdio: "ignore" });
-      git("init", "-q", "-b", "main");
-      git(
-        "-c",
-        "user.email=t@example.com",
-        "-c",
-        "user.name=T",
-        "commit",
-        "-q",
-        "--allow-empty",
-        "-m",
-        "init",
-      );
-      git("branch", "prd/plan-a");
-    }
-    const folderOf = (w) => join(projects, projectFolder(join(main, ".loops", w)));
-    for (const [w, file, text] of [
-      ["a", "o.jsonl", jsonl(user("orchestrate", "prd/a"), reply("o1", { input: 10 }))],
-      ["plan-a", "p.jsonl", jsonl(user("go", branch), reply("p1", { input: 7 }))],
-    ]) {
-      mkdirSync(folderOf(w), { recursive: true });
-      writeFileSync(join(folderOf(w), file), text);
-    }
-    const env = { ...process.env, RISA_MAIN: main, RISA_CLAUDE_PROJECTS: projects };
-    // The report's rows in process, no hub rows: the CLI cases above prove the command.
-    return (topic) => {
-      const { rows } = collect(main, "p", { topic, env, hub: () => [] });
-      return Object.fromEntries(summarise(rows).lines.map((l) => [l.line, l.messages]));
-    };
-  };
-
-  beforeAll(() => {
-    root = tempDir("cost-plan-");
-  });
-  afterAll(() => rmSync(root, { recursive: true, force: true }));
-
-  it.each([
-    ["a registry row", "row", { rows: ["a", "plan-a"] }],
-    ["a prd/plan-a branch", "branch", { prdBranch: true }],
-  ])("with %s, plan-a's orchestrator counts to plan-a, not to a's planning", (_, name, opts) => {
-    const report = setup(name, "prd/plan-a", opts);
-    expect(report("a")).toEqual({ orchestration: 1 });
-    expect(report("plan-a")).toEqual({ orchestration: 1 });
-  });
-
-  it("a plain planning worktree plan-a for topic a still counts as a's planning", () => {
-    const report = setup("plain", "plan/a", { rows: ["a"] });
-    expect(report("a")).toEqual({ planning: 1, orchestration: 1 });
-  });
-});
-
-/** A temp main checkout and its projects folder: put(worktree, file, text), and tokens(topic), each line's input tokens. */
-const sandbox = (name) => {
-  const root = testTempDir(name);
-  const main = join(root, "main.repo");
-  const projects = join(root, "projects");
-  mkdirSync(main, { recursive: true });
-  const env = {
-    ...process.env,
-    RISA_MAIN: main,
-    RISA_CLAUDE_PROJECTS: projects,
-    RISA_CODEX_HOME: join(root, "codex"),
-  };
-  const folderOf = (w) => join(projects, projectFolder(join(main, ".loops", w)));
-  const put = (worktree, file, text) => {
-    const path = join(folderOf(worktree), file);
-    mkdirSync(join(path, ".."), { recursive: true });
-    writeFileSync(path, text);
-    return path;
-  };
-  const read = (topic, hub = () => []) => collect(main, "p", { ...(topic ? { topic } : {}), env, hub }).rows;
-  const tokens = (topic, hub) =>
-    Object.fromEntries(
-      summarise(read(topic, hub)).lines.map((l) => [
-        l.line,
-        Object.values(l.models).reduce((n, m) => n + m.input, 0),
-      ]),
-    );
-  return { env, main, projects, folderOf, put, read, tokens };
-};
-
-describe("one folder with two topics' sessions (RISA-4712)", () => {
-  /** .loops/demo-3 as demo's slice 3 left it, then topic demo-3's own; SLICE and OWN name the files. */
-  const shared = (slice = "a", own = "b") => {
-    const s = sandbox("cost-shared-");
-    const sub = (id, input) => jsonl(user("brief"), reply(id, { input }));
-    s.put("demo-3", `${slice}.jsonl`, jsonl(user("go", "slice/demo/3"), reply("s1", { input: 1 })));
-    s.put("demo-3", `${slice}/subagents/agent-x.jsonl`, sub("s2", 10));
-    s.put("demo-3", `${slice}/subagents/agent-x.meta.json`, JSON.stringify({ description: "demo slice 3" }));
-    const path = s.put(
-      "demo-3",
-      `${own}.jsonl`,
-      jsonl(user("go", "prd/demo-3"), reply("t1", { input: 100 })),
-    );
-    s.put("demo-3", `${own}/subagents/agent-y.jsonl`, sub("t2", 1000));
-    s.put("demo", "o.jsonl", jsonl(user("go", "prd/demo"), reply("o1", { input: 10_000 })));
-    return { ...s, path };
-  };
-
-  it.each([
-    ["the slice's first", "a", "b"],
-    ["the topic's first", "b", "a"],
-  ])("each topic has its own log's tokens, its subagent's too: %s", (_, slice, own) => {
-    const s = shared(slice, own);
-    expect(s.tokens("demo")).toEqual({ orchestration: 10_000, "slice 3": 11 });
-    expect(s.tokens("demo-3")).toEqual({ orchestration: 1100 });
-    expect(findTopics(s.main, [{ cli: "claude", dir: s.projects }])).toEqual(["demo", "demo-3"]);
-    expect(folderTopic(s.main, { cli: "claude", folder: s.folderOf("demo-3") })).toBe(
-      slice === "a" ? "demo" : "demo-3",
-    );
-  });
-
-  it("leaves out a row stored under the wrong topic while its log is there, writing nothing to the hub", () => {
-    const s = shared();
-    const ops = [];
-    const row = (id, topic) => ({
-      ...{ id, topic, line: "slice 3", model: OPUS, input: 100, output: 0, cacheRead: 0, cacheWrite: 0 },
-      ...{ ci: false, runs: 0, at: null, kind: null, subagent: false },
-    });
-    // t1 is demo-3's, stored under demo; old's log is gone.
-    const stored = [row("t1", "demo"), row("old", "demo")];
-    const hub = (op, args) => {
-      ops.push(op);
-      return op === "cost.rows" ? stored.filter((r) => !args.topic || r.topic === args.topic) : [];
-    };
-    expect(s.tokens("demo", hub)).toEqual({ orchestration: 10_000, "slice 3": 111 });
-    const all = Object.fromEntries(s.read(undefined, hub).map((r) => [r.id, r.topic]));
-    expect(all).toEqual({ o1: "demo", s1: "demo", s2: "demo", old: "demo", t1: "demo-3", t2: "demo-3" });
-    rmSync(s.path);
-    expect(s.tokens("demo", hub)["slice 3"]).toBe(211);
-    expect(ops.filter((op) => op !== "cost.rows")).toEqual([]);
-  });
-
-  it.each([
-    ["no branch", ""],
-    ["a detached checkout's HEAD", "HEAD"],
-  ])("a log naming %s stays the folder's topic's", (_, branch) => {
-    const s = sandbox("cost-nameless-");
-    s.put("demo-3", "a.jsonl", jsonl(user("look", branch), reply("n1", { input: 5 })));
-    s.put("demo-3", "b.jsonl", jsonl(user("go", "prd/demo-3"), reply("t1", { input: 100 })));
-    expect(s.tokens("demo-3")).toEqual({ orchestration: 105 });
-    expect(s.tokens("demo")).toEqual({});
-  });
-});
-
-describe("the builder line (RISA-4690)", () => {
-  const builder = 'You are the builder for "demo": one session builds it.';
-  const orchestrator = 'You are the PRD orchestrator for "demo".';
-  /** A session of demo's on PROMPT that starts at HOUR, its one message INPUT tokens. */
-  const session = (prompt, hour, input) =>
-    jsonl(
-      JSON.stringify({
-        type: "user",
-        timestamp: `2026-12-01T${hour}:00:00.000Z`,
-        gitBranch: "prd/demo",
-        message: { role: "user", content: prompt },
-      }),
-      reply(`m${input}`, { input }),
-    );
-
-  it("has the builder's sessions, its subagents whatever they're called, and the reviewers started after it", () => {
-    const s = sandbox("cost-builder-");
-    s.put("demo", "z.jsonl", session(builder, "10", 1));
-    s.put("demo", "z/subagents/agent-a.jsonl", jsonl(user("brief"), reply("sub", { input: 10 })));
-    s.put("demo", "z/subagents/agent-a.meta.json", JSON.stringify({ description: "slice 2" }));
-    s.put("demo", "y.jsonl", session(`# Where it stands\n\nPart 2 is next.\n\n${builder}`, "12", 100));
-    s.put("demo", "a.jsonl", session("You are a skeptic.", "11", 1000));
-    s.put("plan-demo", "p.jsonl", jsonl(user(builder, "plan/demo"), reply("p1", { input: 7 })));
-    s.put("demo-2", "q.jsonl", jsonl(user(builder, "slice/demo/2"), reply("q1", { input: 8 })));
-    expect(s.tokens("demo")).toEqual({ planning: 7, builder: 1111, "slice 2": 8 });
-    expect(summarise(s.read("demo")).lines.map((l) => l.line)).toEqual(["planning", "builder", "slice 2"]);
-  });
-
-  it("has each reviewer follow the builder or orchestrator before it, and one before both on orchestration", () => {
-    const s = sandbox("cost-both-");
-    s.put("demo", "a.jsonl", session("You are a skeptic.", "13", 1));
-    s.put("demo", "b.jsonl", session(builder, "12", 10));
-    s.put("demo", "c.jsonl", session("You are a skeptic.", "11", 100));
-    s.put("demo", "d.jsonl", session(orchestrator, "10", 1000));
-    s.put("demo", "e.jsonl", session("You are a skeptic.", "09", 10_000));
-    expect(s.tokens("demo")).toEqual({ orchestration: 11_100, builder: 11 });
-  });
-
-  it("has a reviewer in the range follow a builder under another account, its folder last written before it", () => {
-    const s = sandbox("cost-accounts-");
-    const [a, b] = ["a", "b"].map((n) => join(s.main, "..", `account-${n}`));
-    const folder = projectFolder(join(s.main, ".loops", "demo"));
-    for (const dir of [a, b]) mkdirSync(join(dir, "projects", folder), { recursive: true });
-    const old = join(a, "projects", folder, "b.jsonl");
-    writeFileSync(old, session(builder, "08", 1));
-    utimesSync(old, new Date("2026-11-30T12:00:00Z"), new Date("2026-11-30T12:00:00Z"));
-    writeFileSync(
-      join(b, "projects", folder, "r.jsonl"),
-      jsonl(
-        JSON.stringify({
-          type: "user",
-          timestamp: "2026-12-01T11:00:00.000Z",
-          gitBranch: "prd/demo",
-          message: { role: "user", content: "You are a skeptic." },
-        }),
-        reply("r1", { input: 10, at: "2026-12-01T11:00:01.000Z" }),
-      ),
-    );
-    const machine = join(s.main, "..", "machine.json");
-    writeFileSync(
-      machine,
-      JSON.stringify({
-        repos: [],
-        accounts: [
-          { name: "one", dir: a },
-          { name: "two", dir: b },
-        ],
-      }),
-    );
-    const env = { ...s.env, RISA_MACHINE_CONFIG: machine, HOME: join(s.main, "..") };
-    delete env.RISA_CLAUDE_PROJECTS;
-    const { rows } = collect(s.main, "p", { topic: "demo", since: "2026-12-01", env, hub: () => [] });
-    expect(rows.map((r) => [r.id, r.line])).toEqual([["r1", "builder"]]);
-  });
-
-  it("isn't told by a prompt that only speaks of a builder", () => {
-    const s = sandbox("cost-quoted-");
-    s.put("demo", "a.jsonl", session(`Read this: ${builder}`, "10", 1));
-    expect(s.tokens("demo")).toEqual({ orchestration: 1 });
-  });
 });
 
 describe("risa cost by day and by range, from the hub", () => {
@@ -849,98 +386,6 @@ describe("risa cost by day and by range, from the hub", () => {
   });
 });
 
-describe("collect with a range skips transcripts last written before it (RISA-1618)", () => {
-  const root = tempDir("cost-since-");
-  const main = join(root, "main.repo");
-  const projects = join(root, "projects");
-  const env = { ...process.env, RISA_MAIN: main, RISA_CLAUDE_PROJECTS: projects };
-  /** No hub rows: only the transcripts count. */
-  const hub = () => [];
-  const OLD = new Date("2026-11-20T12:00:00Z");
-  const NEW = new Date("2026-11-25T12:00:00Z");
-  const put = (/** @type {string} */ path, /** @type {string} */ text, /** @type {Date} */ mtime) => {
-    mkdirSync(join(path, ".."), { recursive: true });
-    writeFileSync(path, text);
-    utimesSync(path, mtime, mtime);
-  };
-  const live = (/** @type {string} */ id, /** @type {number} */ input, /** @type {string} */ at) =>
-    reply(id, { input, output: 0, read: 0, write: 0, at });
-  afterAll(() => removeTemp(root));
-
-  beforeAll(() => {
-    mkdirSync(main, { recursive: true });
-    const folder = join(projects, projectFolder(join(main, ".loops", "keep")));
-    // Last written on the 20th, yet holding a row dated the 25th: read, it would count.
-    put(join(folder, "old.jsonl"), jsonl(user("go", "prd/keep"), live("o1", 1, "2026-11-25T01:00:00Z")), OLD);
-    // A subagent of the old session, also last written on the 20th.
-    put(
-      join(folder, "old", "subagents", "agent-a.jsonl"),
-      jsonl(user("help"), live("s1", 10, "2026-11-25T02:00:00Z")),
-      OLD,
-    );
-    // Written on the 25th: a row on the 19th (before any range here) and one on the 24th.
-    put(
-      join(folder, "new.jsonl"),
-      jsonl(
-        user("again", "prd/keep"),
-        live("n1", 100, "2026-11-19T00:00:00Z"),
-        live("n2", 1000, "2026-11-24T00:00:00Z"),
-      ),
-      NEW,
-    );
-    // A topic whose one transcript was last written on the 20th.
-    put(
-      join(projects, projectFolder(join(main, ".loops", "gone")), "g.jsonl"),
-      jsonl(user("go", "prd/gone"), live("g1", 10000, "2026-11-20T00:00:00Z")),
-      OLD,
-    );
-  });
-
-  const ids = (/** @type {{ rows: { id: string }[] }} */ got) => got.rows.map((r) => r.id).sort();
-  const input = (/** @type {{ rows: { input: number }[] }} */ got) =>
-    got.rows.reduce((n, r) => n + r.input, 0);
-
-  it("with --since, leaves out a file written before it and reads one written after", () => {
-    const got = collect(main, "p", { topic: "keep", since: "2026-11-21", env, hub });
-    expect(got.files).toBe(1);
-    expect(ids(got)).toEqual(["n2"]);
-    expect(input(got)).toBe(1000);
-  });
-
-  it("with no topic, a topic with no file written since isn't read at all", () => {
-    const got = collect(main, "p", { since: "2026-11-21", env, hub });
-    expect(got.files).toBe(1);
-    expect(ids(got)).toEqual(["n2"]);
-  });
-
-  it("a file written on the since day itself is read", () => {
-    const got = collect(main, "p", { since: "2026-11-25", env, hub });
-    expect(got.files).toBe(1);
-    expect(ids(got)).toEqual([]); // n1 and n2 are dated before the 25th; o1's file wasn't read
-  });
-
-  it("with no range, reads every file", () => {
-    expect(collect(main, "p", { topic: "keep", env, hub })).toMatchObject({ files: 3 });
-    const all = collect(main, "p", { env, hub });
-    expect(all.files).toBe(4);
-    expect(ids(all)).toEqual(["g1", "n1", "n2", "o1", "s1"]);
-  });
-
-  it("isTopic reads the registry it is given (collect shares one read across topics) for a name with no prd branch", () => {
-    let reads = 0;
-    const registry = () => (reads++, new Set(["keep"]));
-    expect(isTopic(main, "keep", undefined, registry)).toBe(true);
-    expect(isTopic(main, "gone", undefined, registry)).toBe(false);
-    expect(reads).toBe(2);
-  });
-
-  it("with --until alone, still reads every file", () => {
-    const got = collect(main, "p", { topic: "keep", until: "2026-11-24", env, hub });
-    expect(got.files).toBe(3);
-    expect(ids(got)).toEqual(["n1", "n2"]);
-  });
-});
-
 describe("the report's size and speed numbers (RISA-2923)", () => {
   it("lists a doc over budget and a tier under its ceiling, and an unreadable source as unknown", () => {
     const root = tempDir("cost-ceilings-");
@@ -1060,4 +505,55 @@ describe("risa cost --items lane-hours with a range edge inside a run (RISA-2248
     },
     scaledWait(60_000),
   );
+});
+
+describe("cost.ts report import and a broken machine config", () => {
+  const root = tempDir("cost-forms-");
+  const main = join(root, "main.repo");
+  afterAll(() => removeTemp(root));
+  const cli = (/** @type {string[]} */ args, /** @type {NodeJS.ProcessEnv} */ env) =>
+    runGroup(process.execPath, [join(HERE, "cost.ts"), ...args], {
+      encoding: "utf8",
+      env: { ...process.env, RISA_MAIN: main, HOME: root, ...env },
+    });
+
+  it(
+    "import says each ledger file's rows and how many are dated; a dead hub is told, nothing imported",
+    () => {
+      const row = {
+        id: "f1",
+        model: OPUS,
+        input: 1,
+        output: 2,
+        cacheRead: 3,
+        cacheWrite: 4,
+        line: "planning",
+      };
+      const env = { RISA_CLAUDE_PROJECTS: join(root, "projects") };
+      mkdirSync(join(main, ".loops/.cost"), { recursive: true });
+      mkdirSync(env.RISA_CLAUDE_PROJECTS);
+      writeFileSync(join(main, ".loops/.cost/coffee.json"), JSON.stringify({ topic: "coffee", rows: [row] }));
+      const dead = cli(["report", "import"], { ...env, RISA_HUB_URL: DEAD });
+      expect([dead.status, dead.stdout]).toEqual([1, ""]);
+      expect(dead.stderr.trim()).toMatch(
+        /^cost: the hub is down, and nothing was imported: the cost rows are kept on it \(.+\)$/,
+      );
+      expect(cli(["report", "import"], { ...env, RISA_HUB_URL: HUB })).toMatchObject({
+        status: 0,
+        stderr: "",
+        stdout: "coffee: 1 rows, 0 dated\n",
+      });
+    },
+    scaledWait(60_000),
+  );
+
+  it("a broken machine config fails the report and the ledger, naming it", () => {
+    const broken = join(root, "broken.json");
+    writeFileSync(broken, "{ not json");
+    for (const args of [["report", "demo"], ["report"], ["ledger", "demo"]]) {
+      const r = cli(args, { RISA_MACHINE_CONFIG: broken, RISA_CLAUDE_PROJECTS: "", RISA_HUB_URL: DEAD });
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain(broken);
+    }
+  });
 });

@@ -15,7 +15,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { listMessages, movedBox, ownMailbox, readNote } from "../asks/messages.ts";
+import { listMessages, movedBox, ownMailbox, readNote } from "../messaging/door.ts";
 import { loadConfig, toolCmd } from "../config/config.ts";
 import { staleCode } from "./base.ts";
 import { lockHolder, pathsOf as lockPaths, readStateFile, updateStateFile } from "./lock-holder.ts";

@@ -13,20 +13,20 @@ The page rewrite-review accepted on 2026-12-22 under the user's delegation (the 
 - **The session side:** the sweep that posts new mail to a session, given how to post and who is live.
 - **The wait's tell:** the role a caller's wait names, told once when the wait ends.
 - **The turn log:** `publishTurns`, a scan's new turns sent to the hub, given each project's rows and folders, with the cursors (`Cursor`) its caller keeps.
-- **Hub operations** for the store to serve: the turns' (`turnsOps`), and the mailbox's, the messages' and the machine keys'.
+- **Hub operations** for the store to serve: the turns' (`turnsOps`), and the mailbox's, the messages' and the machine keys' (`mailOps`).
 
 **Run by path:** nothing. The watcher, the mailbox's move, the stop of waits, a wait's tell and the message commands are fronts' among the commands: each needs a fact of sessions or fleet, which no module here may read.
 
 ## What it must never know
 
-- What a message means, or what its sender is waiting for. _Today: the report hold and the report window sit in message.ts and messages.ts._
+- What a message means, or what its sender is waiting for. _Mistake: the hold on a report message sat in the mailbox._ The rule is `loops/asks/report-hold.ts`'s.
 - What a job is: a wait's tell is the caller's follow-up running a message command. _Today: wait-tell.ts asks sessions whether the backlog session is live._
 - A session's record, its heartbeat, whether it is live or headless, who the caller is. _Today: message.ts, the pickup, the sweep, the mailbox's move and the stop of waits read the records._ The caller hands in the sessions it may address and the caller's own name.
 - Where another project or machine lives. _Today: message.ts and the pickup take fleet's home, claims and peers._ The route facts are handed in.
 - The backlog's topics, or how a role names its sessions. _Today: message.ts reads both._ Handed in.
 - How a session is told inside its program (the inbox socket, the post). _Today: the sweep imports sessions' post, which imports the mailbox back._ The post is a callback.
 - A release's version rules. _Today: the mailbox's move takes landing's comparison._ It is the shared helpers'.
-- What a notice is. _Today: the mailbox takes the notice board's folder counter, of which the asks queue holds a copy._ The counter is the shared helpers'.
+- What a notice is. _Mistake: the mailbox took its counter from the notice board._ A folder's counter is `loops/shared/folder-seq.ts`'s.
 
 **Others must never:**
 

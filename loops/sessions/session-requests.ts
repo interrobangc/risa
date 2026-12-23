@@ -24,7 +24,7 @@
 // before. A request from the coordinator (`from` coordinator) that is refused or
 // fails is also told to its mailbox (coordinatorText, through message.ts's send:
 // the dispatcher's steps), since it reads no board notice (RISA-2230). Ids are r1, r2, … and never reused: the high-water mark is
-// notices.ts's (.seq.d/ files that only move up; an old .seq still reads), so
+// shared/folder-seq.ts's (.seq.d/ files that only move up; an old .seq still reads), so
 // two requests filed together can't lower it. A brief is
 // copied into the store when the request is filed, so the requester's file can
 // go; it is deleted with its request, a day after that settled. A task whose brief
@@ -80,8 +80,9 @@ import { scriptLoops } from "./release-script.ts";
 import { CAPTAINS, CAPTAIN_SESSION } from "./captain.ts";
 import { COORDINATOR } from "./coordinator-live.ts";
 import { MACHINE_TAG, PERSONA_TAG, START_GRACE_MS, workOffWhy } from "../dispatch/keep-alive.ts";
-import { MAX_TEXT, oneLine, raiseSeq, readSeq } from "../asks/notices.ts";
+import { MAX_TEXT, oneLine } from "../asks/notices.ts";
 import { isOurs, oursAbove } from "../providers/door.ts";
+import { raiseSeq, readSeq } from "../shared/folder-seq.ts";
 import { processTable } from "../shared/processes.ts";
 import {
   ROTATING_GRACE_MS,

@@ -22,11 +22,26 @@ export {
 } from "./limits.ts";
 export type { Merged, PidOf, Reading, Window } from "./limits.ts";
 export { clock, report as limitsReport, statusLine, usageWord } from "./limits-text.ts";
+export { logRoots, topicFolders, transcriptRows } from "./collect.ts";
+export type { SessionFacts } from "./collect.ts";
+export { backfillNamed, sweepStanding } from "./cost-standing.ts";
 export { costOps, costProjects, costRows, costTopics, putCostRows } from "./hub-cost.ts";
 export type { CostOpts, CostRow, HubFn } from "./hub-cost.ts";
 export { laneHours } from "./lane-hours.ts";
 export type { IsHotfix, LaneRow } from "./lane-hours.ts";
-export { checkHub, hubConfigured, hubDownLine, hubFault } from "./ledger.ts";
+export {
+  checkHub,
+  hubConfigured,
+  hubDownLine,
+  hubFault,
+  importLedgers,
+  ledgerDir,
+  notImported,
+  projectRows,
+  writeLedger,
+} from "./ledger.ts";
+export { COUNTS, dayOf, isDay } from "./rows.ts";
+export type { Counts, RoleOf, Row } from "./rows.ts";
 export { BASE_MODEL, PRICES, priceOf, unpricedModels, weightedTokens } from "./token-price.ts";
 export type { Price, Prices, WeightRow } from "./token-price.ts";
 export {

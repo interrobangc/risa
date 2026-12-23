@@ -15,7 +15,13 @@ import { HOMES_FILE } from "../fleet/home.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { reply, sentList } from "./message.ts";
 import { pickup } from "./message-pickup.ts";
-import { backlogMailbox, createMessage, listMessages, ownMailbox, sessionMailbox } from "./messages.ts";
+import {
+  backlogMailbox,
+  createMessage,
+  listMessages,
+  ownMailbox,
+  sessionMailbox,
+} from "../messaging/messages.ts";
 import { entries, outboxDir, put } from "./outbox.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";

@@ -19,7 +19,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
-import { createMessage, listMessages, mailboxDir, sessionMailbox } from "./messages.ts";
+import { createMessage, listMessages, mailboxDir, sessionMailbox } from "../messaging/messages.ts";
 import { hubFile, hubMailbox, hubStage, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import { WATCH_SETTLE_MS, WATCH_SETTLE_POLL_MS, sliceIdle } from "./message.ts";
 import { PICKUP_SEC } from "./message-pickup.ts";

@@ -76,7 +76,7 @@ describe("providers' page", () => {
         { providers: seal },
       );
     for (const [to, context] of [
-      ["loops/asks/messages.ts", "asks"],
+      ["loops/messaging/messages.ts", "messaging"],
       ["loops/sessions/sessions.ts", "sessions"],
       ["loops/usage/limits.ts", "usage"],
     ])

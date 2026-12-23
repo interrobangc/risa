@@ -10,7 +10,7 @@ import { mkdirSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { newMail, runLoop, undeliveredIds } from "../dispatch.mjs";
-import { mailboxDir, markDelivered } from "../asks/messages.ts";
+import { mailboxDir, markDelivered } from "../messaging/messages.ts";
 import {
   deliverHere,
   hereCall,

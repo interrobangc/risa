@@ -24,7 +24,7 @@ import {
   markShown,
   readNote,
   sessionMailbox,
-} from "./messages.ts";
+} from "../messaging/messages.ts";
 import { HubDown, HubOld } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";
 import { runOp } from "../store/hub-ops.ts";

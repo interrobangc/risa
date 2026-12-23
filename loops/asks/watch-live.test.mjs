@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { watch } from "./message-pickup.ts";
-import { createMessage, sessionMailbox } from "./messages.ts";
+import { createMessage, sessionMailbox } from "../messaging/messages.ts";
 import { WATCH_INBOX, WATCH_LOCK } from "../dispatch/watcher.ts";
 import { watcherStep } from "../dispatch/tick-steps.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";

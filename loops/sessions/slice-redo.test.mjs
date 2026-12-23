@@ -27,9 +27,11 @@ import {
 import { recordVerdict } from "../asks/skeptics.ts";
 import { handoffPath } from "./slice-handoff.ts";
 import { weightedTokens } from "../usage/door.ts";
+import { jsonl, reply, user } from "../usage/transcript-fixture.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { projectFolder } from "../test-support/transcripts.ts";
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -77,6 +79,39 @@ describe("the rerun log", () => {
     } finally {
       err.mockRestore();
     }
+  });
+
+  it("reads the slice's own tokens from its logs, beside a plan worktree and another slice", async () => {
+    const main = tempDir("slice-redo-logs-");
+    const projects = join(main, "projects");
+    const env = {
+      RISA_WATCH_DIR: "",
+      RISA_CLAUDE_PROJECTS: projects,
+      RISA_CODEX_HOME: join(main, "codex"),
+    };
+    const put = (
+      /** @type {string} */ worktree,
+      /** @type {string} */ file,
+      /** @type {string[]} */ ...l
+    ) => {
+      const path = join(projects, projectFolder(join(main, ".loops", worktree)), file);
+      mkdirSync(join(path, ".."), { recursive: true });
+      writeFileSync(path, jsonl(...l));
+    };
+    // Every log is Sonnet's, so only its slice tells a row apart.
+    const sonnet = (/** @type {string} */ id, /** @type {number} */ input) =>
+      reply(id, { model: "claude-sonnet-5-5", input, output: 0, read: 0, write: 0 });
+    put("t-2", "a.jsonl", user("go", "slice/t/2"), sonnet("a1", 100), reply("a2", { input: 9000 }));
+    // A subagent is the slice's its description names; one that names none is not a slice's.
+    put("t-2", "a/subagents/agent-x.jsonl", user("look"), sonnet("a3", 20));
+    put("t-2", "a/subagents/agent-x.meta.json", JSON.stringify({ description: "t slice 2" }));
+    put("t-2", "a/subagents/agent-y.jsonl", user("look"), sonnet("a4", 700));
+    put("t-3", "b.jsonl", user("go", "slice/t/3"), sonnet("b1", 3000));
+    put("t", "o.jsonl", user("go", "prd/t"), sonnet("o1", 40_000));
+    put("plan-t", "p.jsonl", user("plan", "plan/t"), sonnet("p1", 500_000));
+    const { tokens } = await recordRedo(main, "t", 2, "code-blocker", { env });
+    expect(tokens).toBe(Math.round(weightedTokens({ model: "claude-sonnet-5-5", input: 120 })));
+    expect(tokens).toBeGreaterThan(0);
   });
 
   it("a code-blocker brief carries the latest blockers review's findings for its slice, and refuses with none", async () => {

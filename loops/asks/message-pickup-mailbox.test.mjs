@@ -8,10 +8,10 @@ import { mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
-import { publicKeyOf, signEnvelope } from "./envelope.ts";
+import { publicKeyOf, signEnvelope } from "../messaging/envelope.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
 import { SESSION_KEEP_MS, pickup, pickupPass, watch } from "./message-pickup.ts";
-import { NOTE, ON_HUB, mailboxDir, readNote, writeNote } from "./messages.ts";
+import { NOTE, ON_HUB, mailboxDir, readNote, writeNote } from "../messaging/messages.ts";
 import { put } from "./outbox.ts";
 import { HubDown, connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";

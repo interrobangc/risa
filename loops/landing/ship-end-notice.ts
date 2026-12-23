@@ -17,7 +17,7 @@
 import { execFileSync } from "node:child_process";
 import { hostname } from "node:os";
 import { deliverLocal } from "../asks/message.ts";
-import { ownMailbox } from "../asks/messages.ts";
+import { ownMailbox } from "../messaging/door.ts";
 import { coordinatorLiveIn } from "../sessions/coordinator-live.ts";
 import { sessionsDirOf } from "../sessions/sessions.ts";
 import { shipRequestName } from "./tag-proposal.ts";

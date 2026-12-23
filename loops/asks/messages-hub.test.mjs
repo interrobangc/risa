@@ -25,7 +25,7 @@ import {
   readNote,
   sessionMailbox,
   writeNote,
-} from "./messages.ts";
+} from "../messaging/messages.ts";
 import { pickupPass } from "./message-pickup.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
 import { processOf } from "../shared/processes.ts";

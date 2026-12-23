@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { WAIT_ENDED_EXIT, waitForMessages, waitedSessionLive } from "./message.ts";
-import { sessionMailbox } from "./messages.ts";
+import { sessionMailbox } from "../messaging/messages.ts";
 import {
   deliverHere,
   hubMailbox,

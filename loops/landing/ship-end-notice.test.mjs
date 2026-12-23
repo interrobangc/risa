@@ -3,7 +3,7 @@
 // on a temp folder; git and the coordinator's liveness injected. Fictional project.
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createMessage, listMessages } from "../asks/messages.ts";
+import { createMessage, listMessages } from "../messaging/messages.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { endNoticeStoreId, shipEndNotice } from "./ship-end-notice.ts";
 
