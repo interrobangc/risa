@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../test-support/config-fixture.mjs";
 import { autoSwapDecision, autoSwapState, headroomAccount, leftAccounts } from "./account-choice.ts";
 import { CONFIG_DIR_VAR } from "../providers/door.ts";
-import { mergeReadings } from "../cost/usage.ts";
+import { mergeReadings } from "../usage/door.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 
@@ -16,7 +16,7 @@ const ACCOUNTS = [
   { name: "harbor", dir: "/acct/harbor" },
   { name: "lantern", dir: "/acct/lantern" },
 ];
-/** A merged reading (usage.mjs mergeReadings's shape), read AGO ms before NOW. */
+/** A merged reading (usage's mergeReadings's shape), read AGO ms before NOW. */
 const reading = (five, seven = null, { ago = 60_000, stalled = [] } = {}) => ({
   known: five !== null || seven !== null,
   at: five === null && seven === null ? null : NOW - ago,

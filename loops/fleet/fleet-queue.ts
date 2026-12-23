@@ -46,7 +46,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { span } from "../asks/asks.ts";
+import { span } from "../shared/span.ts";
 import { ConfigError, branchKinds, configIn, loadConfig } from "../config/config.ts";
 import { digestsNow } from "./fleet-budget.ts";
 import { claimOf, claimsNow } from "./fleet-claims.ts";

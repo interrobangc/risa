@@ -46,8 +46,8 @@ import {
   pushText,
   relayOverdue,
   settleAsk,
-  span,
 } from "./asks.ts";
+import { span } from "../shared/span.ts";
 import { askWaitCommand } from "./card-gate.ts";
 
 /** The safety-net wake, in seconds, of a loop waiting on the hub. */

@@ -1,5 +1,5 @@
 // `risa account`: the accounts, their readings and drain lines, put together from providers (what an
-// account is), scheduling (which to move to), cost (the readings), dispatch (the lines) and sessions
+// account is), scheduling (which to move to), usage (the readings), dispatch (the lines) and sessions
 // (the records a swap unpins).
 //
 // A swap or `use` unpins the lanes of this repo and of every repo the machine config
@@ -47,7 +47,7 @@ type Plan = { key: string; label: string };
  * `status`'s facts: each account, the current one, and the repos pinned to a folder. An
  * account's drain line is the one the gates enforce (DRAINSETTINGS with ENV and its plan:
  * RISA_USAGE_DRAIN over the plan's, capped at the stop line), and `drainWhy` names it.
- * USAGE: an account's merged reading (usage.mjs readUsage); PLANOF and DRAINSETTINGS:
+ * USAGE: an account's merged reading (usage's readUsage); PLANOF and DRAINSETTINGS:
  * dispatch/drain-core.ts's (the CLI loads them).
  */
 export function accountStatus({
@@ -300,7 +300,7 @@ async function main(): Promise<void> {
     await unpinLanes(r.account.name, r.state.at, machine);
     return;
   }
-  const { readUsage, statusLine, staleMsOf, usageDirOf } = await import("../cost/usage.mjs");
+  const { readUsage, statusLine, staleMsOf, usageDirOf } = await import("../usage/door.ts");
   const now = Date.now();
   const dir = usageDirOf();
   if (verb === "swap") {

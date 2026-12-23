@@ -43,7 +43,7 @@ import { readState } from "./state.ts";
 import { resumeDecision } from "./resume-decision.ts";
 import { resumePrep } from "./resume.ts";
 import { REOPEN_MS, markSwapEnded, swapDeps, swapReopenStep } from "./swap-reopen.ts";
-import { markStalled, mergeReadings, readReadings } from "../cost/usage.ts";
+import { markStalled, mergeReadings, readReadings } from "../usage/door.ts";
 import { stubHookConfig } from "../test-support/config-fixture.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";

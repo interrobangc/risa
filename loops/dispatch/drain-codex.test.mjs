@@ -7,8 +7,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { limitActions, sessionDrains, swapActions, SWAP_GRACE_MIN } from "./drain-core.ts";
 import { adapterFor, isOwnAccount } from "../providers/door.ts";
-import { readReadings, readUsage } from "../cost/usage.ts";
-import { accountReadings } from "../cost/usage-notice.ts";
+import { accountReadings, readReadings, readUsage } from "../usage/door.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-12-01T12:00:00Z");
