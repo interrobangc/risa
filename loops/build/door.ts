@@ -29,6 +29,10 @@ export const watchDirOf: typeof import("./watch-state.ts").watchDirOf = (...args
 export const lastWatch: typeof import("./watch-state.ts").lastWatch = (...args) =>
   (require("./watch-state.ts") as typeof import("./watch-state.ts")).lastWatch(...args);
 
+/** Writes the hand-off of the subagent slice whose stop an event is (handoff-write.ts), for an orchestrator's context hook. */
+export const runSubagentHandoff: typeof import("./handoff-write.ts").runSubagentHandoff = (...args) =>
+  (require("./handoff-write.ts") as typeof import("./handoff-write.ts")).runSubagentHandoff(...args);
+
 // These load with import(), so each answers with a promise: what they reach awaits at its top, or ends
 // the process on a broken config, and require() refuses the first.
 

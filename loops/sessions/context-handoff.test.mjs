@@ -78,7 +78,7 @@ describe("an orchestrator's subagent's stop", () => {
     /** @type {string} */ let copy;
     /** @type {string} */ let hook;
     const writer = (/** @type {string} */ code) =>
-      writeFileSync(join(dirname(hook), "../build/handoff-hook.ts"), code);
+      writeFileSync(join(dirname(hook), "../build/door.ts"), code);
     beforeAll(() => {
       copy = tempDir("context-handoff-copy-");
       copyLoops(copy, { roots: ["loops/sessions/context.ts"] });

@@ -100,9 +100,7 @@ const FACTS: HookFacts = {
   // Build's writer, in this process: one of its own costs the stop a second start, and an end sooner than the hook's.
   sliceHandoff: (raw, session, env) => {
     if (session.kind !== "prd") return;
-    const {
-      runSubagentHandoff,
-    }: typeof import("../build/handoff-hook.ts") = require("../build/handoff-hook.ts");
+    const { runSubagentHandoff }: typeof import("../build/door.ts") = require("../build/door.ts");
     runSubagentHandoff(raw, env);
   },
   storeTopic,

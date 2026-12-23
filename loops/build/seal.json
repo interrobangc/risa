@@ -38,6 +38,7 @@
     "recordOf",
     "redoSlice",
     "restartSlice",
+    "runSubagentHandoff",
     "sayUnread",
     "sliceHolder",
     "sliceLive",
@@ -52,7 +53,5 @@
     "worktreeHeads"
   ],
   "leaving": {},
-  "entering": {
-    "loops/build/handoff-hook.ts": "stays: an orchestrator's context hook takes the writer in its own process"
-  }
+  "entering": {}
 }
