@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { readUsage, runStatusLine } from "../cost/usage.ts";
+import { readUsage, runStatusLine } from "../usage/door.ts";
 import { recordedAccount } from "../sessions/sessions.ts";
 import { clearLaneAccounts } from "../scheduling/account-choice.ts";
 import { stampAccount } from "../sessions/slice-session.ts";
@@ -430,8 +430,13 @@ describe("Claude Code's files", () => {
     const input = (/** @type {number} */ p) =>
       JSON.stringify({ rate_limits: { five_hour: { used_percentage: p, resets_at: now / 1000 + 3600 } } });
     const at = (/** @type {Record<string, string>} */ e) => ({ RISA_USAGE_DIR: usage, ...e });
-    runStatusLine(input(90), at({ RISA_SESSION_NAME: "prd-w", CLAUDE_CONFIG_DIR: "/acct/work" }), now);
-    runStatusLine(input(20), at({ RISA_SESSION_NAME: "backlog" }), now);
+    const pidOf = () => null;
+    runStatusLine(input(90), {
+      pidOf,
+      now,
+      env: at({ RISA_SESSION_NAME: "prd-w", CLAUDE_CONFIG_DIR: "/acct/work" }),
+    });
+    runStatusLine(input(20), { pidOf, now, env: at({ RISA_SESSION_NAME: "backlog" }) });
     expect(claudeAccount({ CLAUDE_CONFIG_DIR: "/acct/work" })).toBe("/acct/work");
     expect(claudeAccount({})).toBeNull();
     const pct = (/** @type {Record<string, string>} */ e) =>

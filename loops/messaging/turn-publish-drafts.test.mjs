@@ -1,4 +1,4 @@
-// The turn publisher's drafts (loops/fleet/turn-publish.ts, RISA-4308, RISA-4309) and its folder
+// The turn publisher's drafts (loops/messaging/turn-publish.ts, RISA-4308, RISA-4309) and its folder
 // reads (RISA-4387, RISA-4388) on one freshHub for the file. Projects, machines, sessions and runs
 // are fictional.
 import { existsSync, mkdirSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
-import { draftsSchema } from "../store/hub-turns.ts";
+import { draftsSchema } from "./hub-turns.ts";
 import { publishTurns } from "./turn-publish.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";

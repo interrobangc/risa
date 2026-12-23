@@ -78,7 +78,7 @@ describe("providers' page", () => {
     for (const [to, context] of [
       ["loops/asks/messages.ts", "asks"],
       ["loops/sessions/sessions.ts", "sessions"],
-      ["loops/cost/usage.ts", "cost"],
+      ["loops/usage/limits.ts", "usage"],
     ])
       expect(broken("loops/providers/codex/driver.ts", "providers", to, context)).toHaveLength(1);
     // The store is the memory's alone.

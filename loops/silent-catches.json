@@ -53,6 +53,7 @@
   "loops/commands/recover-lib.ts": 1,
   "loops/commands/status-extra.ts": 3,
   "loops/commands/tidy-cli.ts": 15,
+  "loops/commands/usage-front.ts": 1,
   "loops/commands/workers.ts": 6,
   "loops/config/host.mjs": 1,
   "loops/config/host.ts": 2,
@@ -63,7 +64,6 @@
   "loops/cost/cost-standing.ts": 6,
   "loops/cost/cost.ts": 7,
   "loops/cost/escapes.ts": 1,
-  "loops/cost/usage.ts": 3,
   "loops/dispatch/drain-core.ts": 1,
   "loops/dispatch/keep-alive.ts": 1,
   "loops/dispatch/ready.ts": 4,
@@ -118,5 +118,6 @@
   "loops/test-support/test-temp.mjs": 2,
   "loops/time-gate.ts": 1,
   "loops/tooling-run.ts": 2,
+  "loops/usage/limits.ts": 2,
   "release/ship.ts": 2
 }

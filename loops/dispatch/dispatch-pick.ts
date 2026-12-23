@@ -132,7 +132,7 @@ import type { UrgentItem } from "./urgent-hotfix.ts";
 import type { WaveGo } from "./wave-min.ts";
 import { ROTATING_GRACE_MS } from "../sessions/sessions.ts";
 import { kindOfName, topicOfName } from "../roles/door.ts";
-import { usageWord } from "../cost/usage.ts";
+import { usageWord } from "../usage/door.ts";
 
 export { ROTATING_GRACE_MS, URGENT_TOPIC };
 

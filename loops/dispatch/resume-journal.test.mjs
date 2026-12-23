@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { resumePrep } from "./resume.ts";
 import { JournalDown } from "../landing/journal-store.ts";
-import { markStalled } from "../cost/usage.ts";
+import { markStalled } from "../usage/door.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-11-22T12:00:00Z");

@@ -1,7 +1,7 @@
 // The dispatcher's drain (moved from loops/dispatch.mjs): the account it judges by, the
 // automatic swap, the drain and the swap steps, and the pause until an item ships.
 import { join } from "node:path";
-import { span } from "../asks/asks.ts";
+import { span } from "../shared/span.ts";
 import {
   LIMITED_ERROR,
   SWAP_ERROR,
@@ -35,7 +35,7 @@ import {
 } from "../providers/door.ts";
 import { autoSwapDecision, autoSwapState, swapPercent, usableTarget } from "../scheduling/account-choice.ts";
 import type { AccountDrain } from "../scheduling/account-choice.ts";
-import { envAccount, markStalled, readReadings, readUsage, staleMsOf } from "../cost/usage.ts";
+import { envAccount, markStalled, readReadings, readUsage, staleMsOf } from "../usage/door.ts";
 import { toolCmd } from "../config/config.ts";
 import { HERE, HOLD_SESSION } from "./base.ts";
 import { readState, updateState } from "./state.ts";

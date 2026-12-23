@@ -1,4 +1,4 @@
-// The turn publisher (loops/fleet/turn-publish.ts) on one freshHub for the file, its sources temp
+// The turn publisher (loops/messaging/turn-publish.ts) on one freshHub for the file, its sources temp
 // files. Each test has a project of its own; projects, machines, sessions and runs are fictional.
 import {
   appendFileSync,

@@ -80,7 +80,7 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { probeAllowed, readDrain } from "./drain-core.ts";
 import type { Drain } from "./drain-core.ts";
-import type { Notice } from "../cost/usage-notice.ts";
+import type { Notice } from "../usage/door.ts";
 import type { SessionRecord } from "../sessions/sessions.ts";
 import { liveMainRefusal } from "./base.ts";
 import { STALE_S, isStuck, minutesOf, staleLimitS, stopPid, tickAgeS } from "./dispatch-tick.ts";
@@ -541,10 +541,19 @@ export async function tellUsageNotices(
   const machine = opts.machine !== undefined ? opts.machine : loadMachineConfig({ env });
   const notice = noticeLinesOf(machine);
   if (!notice) return null;
-  const { NOTICE_KIND, NOTICE_TOPIC, accountReadings, noticeDue, noticeKey, noticeText, tellUsage } =
-    await import("../cost/usage-notice.ts");
+  const {
+    NOTICE_KIND,
+    NOTICE_TOPIC,
+    accountReadings,
+    clock,
+    noticeDue,
+    noticeKey,
+    noticeText,
+    readReadings,
+    staleMsOf,
+    tellUsage,
+  } = await import("../usage/door.ts");
   const { listHubRecords, putHubRecord } = await import("../store/hub-kinds.ts");
-  const { readReadings, staleMsOf, clock } = await import("../cost/usage.ts");
   const { accountKey } = await import("../providers/door.ts");
   const now = opts.now ?? nowOf(env);
   const p = pathsOf(main, env);

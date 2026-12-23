@@ -1,18 +1,71 @@
 # Messaging
 
-A stub (RISA-4782): what this area is and what it must never know, written before it receives code from jobs. Its own round writes its door and its modules. Code that arrives before then is a move, said to be one, and is read against this page.
+The page rewrite-review accepted on 2026-12-22 under the user's delegation (the user has not read it). Every change here is read against it.
 
-**What it is:** messaging carries a message from one session to another, wherever each runs, and makes sure it is not lost.
+**What it is:** messaging carries a message from one session to another, wherever each runs, and makes sure it is not lost. It also keeps what a session said, turn by turn, where other machines can read it.
+
+**Its door** (the only thing other code may use), as the parts of RISA-4928 land:
+
+- **Send:** one message to an address (a session's name, `backlog`, `coordinator`, a role with its topic, another project or machine), a reply, a console's signed send, a hand-over's send; what came of it (delivered here, on the hub, in the outbox).
+- **The mailbox:** a session's own, list, show, the marks (claimed, released, shown, done), the thread, what was sent, the move of a mailbox when a checkout moves.
+- **The envelope:** sign and check, the machine's key, a console's key.
+- **Transport:** the outbox and its retry, the pickup and its watcher (start, stop, the record of one), a drop into a local mailbox.
+- **The session side:** the sweep that posts new mail to a session, given how to post and who is live.
+- **The wait's tell:** the role a caller's wait names, told once when the wait ends.
+- **The turn log:** `publishTurns`, a scan's new turns sent to the hub, given each project's rows and folders, with the cursors (`Cursor`) its caller keeps.
+- **Hub operations** for the store to serve: the turns' (`turnsOps`), and the mailbox's, the messages' and the machine keys'.
+
+**Run by path:** nothing. The watcher, the mailbox's move, the stop of waits, a wait's tell and the message commands are fronts' among the commands: each needs a fact of sessions or fleet, which no module here may read.
 
 ## What it must never know
 
-- What a message means, or what its sender is waiting for.
-- What a job is: a wait's tell is the caller's follow-up running a message command.
+- What a message means, or what its sender is waiting for. _Today: the report hold and the report window sit in message.ts and messages.ts._
+- What a job is: a wait's tell is the caller's follow-up running a message command. _Today: wait-tell.ts asks sessions whether the backlog session is live._
+- A session's record, its heartbeat, whether it is live or headless, who the caller is. _Today: message.ts, the pickup, the sweep, the mailbox's move and the stop of waits read the records._ The caller hands in the sessions it may address and the caller's own name.
+- Where another project or machine lives. _Today: message.ts and the pickup take fleet's home, claims and peers._ The route facts are handed in.
+- The backlog's topics, or how a role names its sessions. _Today: message.ts reads both._ Handed in.
+- How a session is told inside its program (the inbox socket, the post). _Today: the sweep imports sessions' post, which imports the mailbox back._ The post is a callback.
+- A release's version rules. _Today: the mailbox's move takes landing's comparison._ It is the shared helpers'.
+- What a notice is. _Today: the mailbox takes the notice board's folder counter, of which the asks queue holds a copy._ The counter is the shared helpers'.
 
-## Receiving from jobs
+**Others must never:**
 
-Nothing but the address of a role (`backlog`, `orchestrator:<topic>`, `planner:<topic>`), which is messaging's to resolve. Arrived, in `loops/asks/` until messaging's own round: `wait-rules.ts` (the roles) and `wait-tell.ts` (the follow-up that tells one).
+- Read or write a mailbox file, a mark or the outbox by hand, or name the watch lock. _Mistakes: the dispatcher's watcher named the lock itself; the hub's drill used outbox files._
+- Decide where a message goes, or check a signature themselves.
+- Reach past the door.
 
-## Receiving from providers
+## How to abstract here
 
-A Codex session's companion, which is sessions' (`loops/sessions/codex-companion.ts`), asks messaging for the marks on a message: claimed before it is handed over, released when it is refused, shown when it is taken. They stay in `loops/asks/messages.ts` until messaging's own round.
+An address is resolved from facts handed in; another area's act (post to a session, write a record, hold a report) is a callback or a predicate. A fact that is slow to read or can fail is a function, called only where it is needed. Messaging imports providers' door for what a program's transcript holds, jobs' door for a wait's record, and nothing above.
+
+## Not here yet
+
+Each stays where it is, imports only the door, and waits:
+
+- The notice board (`loops/asks/notices.ts`, `notice.ts`, `notice-gate.ts`), the report hold and window, `loops/asks/wait-states.ts` and the reports: attention's round.
+- Which mail a session is shown and the inbox socket (`loops/sessions/context.ts`), the tender's mail (`tend.ts`, `tend-mail.ts`, `watch.ts`) and a Codex session's companion, which asks for the marks on a message: sessions' and dispatch's.
+- Whether a session is live and where it can be posted to: sessions' round gives them; until then the fronts gather them.
+- `coordinator_notes`: the round that builds dispatch.
+- The file mailbox is carried as it is (RISA-3494), and so are `messages --wait` and `--stop` (RISA-4279).
+
+## Imports
+
+Messaging imports only the base (config, shared, and of the store the modules the seal names), providers' door and jobs' door, each named in the seal once something here needs it. Other code imports only its door. `pnpm contexts` fails on either, by `seal.json` in this folder.
+
+## Formats that must not change
+
+Older releases and risa-console read these.
+
+- **Files:** `.loops/.messages/m<n>.json`, `.messages-to/<name>/`, `.on-hub`, `.moved`, `.waiting.json`, the watch lock, its start stamp and the watched-inbox record, `~/.risa/outbox/`, `machine.key`, `console.key`.
+- **The hub:** the tables `messages`, `message_boxes`, `machine_keys`, `session_turns` and `session_drafts`, the `fleet_read` views and `console_*`, the channels `messages`, `turns` and `drafts`, and every operation's name.
+- **The envelope:** its signature, the store ids, `wait:<id>:<key>`.
+- **The commands:** `risa message` and `risa messages` with every flag (`--to`, `--reply`, `--thread`, `--sent --json`, `--console`, `--json`, `--held --json`, `--done`, `--wait`, `--stop`, `--move`); the watcher's `message-pickup.ts watch` and `drop-mailbox`.
+
+## What keeps this page true
+
+`seal.json` and `page.test.mjs` in this folder:
+
+- **The door's names:** it exports only the listed ones, and loads with `require()`.
+- **The imports:** none but the base and the two doors, none past this door, and never the store's `hub-ops.ts`, which imports the door.
+- **The words:** no module names another area's module, a session's heartbeat or the homes file.
+- **The entries:** no module here runs as a process.
