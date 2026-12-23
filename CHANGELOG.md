@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Other changes
+
+- **One backlog write path and one lock:** `backlog/storage/` now holds where a backlog is kept and how it is written, shell and Node share one lock through `loops/shared/lock.ts`, and a free backlog lock is made with no Node start (RISA-4799)
+
 ## v0.37.0
 
 ### Changes a project may need to act on
