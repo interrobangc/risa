@@ -27,7 +27,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { age } from "./asks.ts";
-import { raiseSeq, readSeq } from "../shared/folder-seq.ts";
+import { idOf, raiseSeq, readSeq } from "../shared/folder-seq.ts";
 
 /** The default life, in minutes, and the longest a notice may live. */
 export const DEFAULT_MINUTES = 60;
@@ -98,7 +98,6 @@ function prune(dir: string, now: number = Date.now()): Notice[] {
   }
   return live.sort((a, b) => Date.parse(a.postedAt) - Date.parse(b.postedAt) || idOf(a) - idOf(b));
 }
-const idOf = (notice: Notice): number => Number(String(notice.id).slice(1));
 
 /** The line as stored: whitespace folded into one line. */
 export const oneLine = (text: unknown): string =>

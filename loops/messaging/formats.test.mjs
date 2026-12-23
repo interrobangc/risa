@@ -4,8 +4,9 @@
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { connect, migrate } from "../store/hub-db.ts";
+import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
+import { freshHub } from "../test-support/test-hub.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import {
   createMessage,
@@ -103,9 +104,9 @@ describe("a mailbox file", () => {
 
 describe("a hub row", () => {
   it("is listed as a mailbox record with the fields the last release gives", async () => {
-    const db = await connect("pglite:");
+    const { url, drop } = await freshHub(testTempDir("formats-hub"));
+    const db = await connect(url);
     try {
-      await migrate(db);
       const { hubId: _, verified, storeId: _s, now: _n, ...sent } = FULL;
       const box = { project: "mill", machine: "galley", box: "miller" };
       await OPS["messages.sync"](db, { entries: [{ ...sent, id: "h2", sentAt: at(0) }] });
@@ -114,6 +115,7 @@ describe("a hub row", () => {
       expect(listed).toEqual([{ ...FULL_FILE, id: "m1", storeId: "h2", shown: 0, shownTo: [] }]);
     } finally {
       await db.end();
+      await drop();
     }
   });
 });

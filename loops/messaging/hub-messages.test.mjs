@@ -287,7 +287,9 @@ describe("a hub below the messages-protocol migration", () => {
     const old = testTempDir("hub-messages-below");
     for (const f of migrationFiles())
       if (f.n < protocolSchema()) copyFileSync(join(MIGRATIONS_DIR, f.file), join(old, f.file));
-    const below = await connect("pglite:");
+    const { url, drop } = await freshHub(testTempDir("hub-below"), SERVER, { migrate: false });
+    onTestFinished(drop);
+    const below = await connect(url);
     try {
       await migrate(below, { dir: old });
       const m = message("mill");
