@@ -1,21 +1,59 @@
 # Scheduling
 
-A stub (RISA-4784): what this area is and what it must never know, written before its own round. Its own round writes its door and its modules. Code that arrives before then is a move, said to be one, and is read against this page.
+Accepted by rewrite-review under the user's delegation, not by the user (RISA-5063). It replaces a stub (RISA-4784), whose lines it keeps.
 
-**What it is:** scheduling decides what runs next, and where: what can start, which goes first, how many lanes there are, and which machine and account a lane gets.
+**What it is:** scheduling decides what runs next, and where: what can start, which goes first, how many lanes there are, and which machine and account a lane gets. It keeps the records those answers rest on: who has claimed a topic, what each account may run, what is offered to other machines, how many slices may run on this one. It never starts, ends or watches a session, and never runs the tick: it answers the tick's questions.
+
+## Its door
+
+`door.ts` is the only module another area imports; `seal.json` lists what it exports, and `pnpm contexts` and `page.test.mjs` hold it to that. The code moves in by parts, and each part adds its names here.
+
+- **Accounts:** which account a slice (`sliceAccount`), a start (`headroomAccount`), a lane (`laneAccountStep`) or a swap by hand (`swapTarget`, `swapText`) takes; the automatic swap's line, target, decision and state (`swapPercent`, `usableTarget`, `autoSwapDecision`, `autoSwapState`); the lanes a swap unpins (`clearLaneAccounts`).
+- **Ranks:** a project's ranks applied to the facts of the pick (`applyRanks`), and the ranks now (`ranksNow`).
+
+The choice of an account loads with the door; the ranks and the unpinning load on their first call.
+
+**Run by path** (the seal's `entries`): `checkpoint-due.ts`, which `land.sh` and a catch-up start. It says which held follow-on topics are due, so nothing asks the door for them.
 
 ## What it must never know
 
-- How the backlog or its ranks are stored: it is handed parsed rows and ranks.
-- How a session is started or ended: sessions knows.
+- How the backlog or its ranks are stored: it is handed parsed rows and ranks. _Today: `checkpoint-due.ts` starts the backlog's command as a child. The backlog door's `prdRows` wants the plans' list, the areas and a sender for notices, which a command front gathers, and no name there gives an archived topic's stored `after`._
+- How a session is started or ended, or what its record holds: sessions knows. _Mistake: a swap rewrote records by path._
 - What an account is or how one logs in: providers knows.
+- How the tick runs, what its state file or lock holds. _Today: `fleet-queue.ts` reads both, until Part 4; the pick's facts, a type, come from `dispatch-pick.ts`._
+- How a slice is built or what its hand-off says: build's door answers whether a slice is merged or idle.
+- How the hub stores a row: claims and budgets are values, and the live backend carries them.
+
+## Others must never
+
+- Read or write the claims, the budgets, the claims' cache, the wave minimum, a wave's go or a slice's slot by path, or build one of those paths. _Today: each until its part._
+- Walk a list of claims or decide which is stale. _Today, and staying: `check` in `loops/landing/land-fence.ts`, a running topic's hot file; `busyTopics` and `busyBranches` in `loops/planning/plans-move.ts`, since planning would import scheduling, which imports planning._
+- Reach past the door. The seal's `entering` names who still does, by module, each with the part that ends it.
+
+## How to abstract here
+
+Scheduling answers with values and reasons: "yes, on this account", "no, the budget is spent", "claimed by that machine". Every answer is a pure function of facts handed in (rows, ranks, readings, budgets, the dispatcher's state, the sessions running) plus scheduling's own records; a front or the tick gathers the facts. A new limit is a module behind the door that returns a reason, never a branch in the tick or in a command.
+
+What is stored never changes with the code: claims and budgets are read by every machine at its own release, and slot claims by every release on a machine at once.
+
+## Not here yet
+
+Each stays where it is and waits:
+
+- The claims, the budgets and the offers (`loops/fleet/`), the slice slots, the wave minimum and urgent routing (`loops/dispatch/`): this topic's later parts.
+- The pick (`dispatch-pick.ts`), lane placement (`lanes.ts`), the swap's reopen (`swap-reopen.ts` and `drain.ts`'s steps) and the pause: dispatch's round.
+- `drain-core.ts`, `queue.ts`, `dead-lane.ts` and `loops/fleet/ready.ts`: whose they are is dispatch's page to say.
+
+## Imports
+
+The base (config, shared), the doors of backlog, fleet, planning, providers, queueing, sessions and usage, and `loops/store/live-backend.ts` for the claims' reading. What the seal's `leaving` names goes with its part or with dispatch's round.
 
 ## Receiving from backlog
 
-The rank overlay, in `rank-overlay.ts` (RISA-4799): it applies a project's ranks to the facts of the pick, the order, the holds and a lower lane cap. A move: no line of the applying changed. The rank records are backlog's, read through its door; the highest cap stays with fleet and dispatch until this area's round.
+The rank overlay, in `rank-overlay.ts` (RISA-4799): it applies a project's ranks to the facts of the pick, the order, the holds and a lower lane cap. A move: no line of the applying changed. The rank records are backlog's, read through its door.
 
 The checkpoints due, in `checkpoint-due.ts` (RISA-4799): which held follow-on topics may be put to the user now that what they follow is done. A move from `loops/store/`: no line of the deciding changed. `land.sh` runs it by path.
 
 ## Receiving from providers
 
-The choice of an account, in `account-choice.ts` (RISA-4804): which one a start opens on, a slice, a lane and an automatic swap take, and the lanes a swap unpins. A move: no line of the choosing changed. It asks providers' door what an account is, and is handed the readings, the drain lines and the budgets.
+The choice of an account, in `account-choice.ts` (RISA-4804): which one a start opens on, a slice, a lane and an automatic swap take. A move: no line of the choosing changed. It asks providers' door what an account is, and is handed the readings, the drain lines and the budgets. The lanes a swap unpins, in `lane-accounts.ts` (rebuilt, RISA-5063), are written through sessions' door.

@@ -88,7 +88,6 @@
   "loops/review/record-store.ts": 1,
   "loops/roles/doc.ts": 1,
   "loops/roles/prefs-copy.ts": 1,
-  "loops/scheduling/account-choice.ts": 1,
   "loops/shared/folder-seq.ts": 1,
   "loops/shared/is-main.mjs": 1,
   "loops/shared/lock.ts": 4,

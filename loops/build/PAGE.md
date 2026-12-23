@@ -11,7 +11,7 @@ Accepted by rewrite-review under the user's delegation, not by the user (RISA-50
 - **Hand-offs:** `readHandoff` (a slice's, its earlier ones in it) and `handoffPath`; `isFinal` and `handoffSlice` read a text; `sliceOfName` says which slice a session is.
 - **Names:** `recordName` (a slice's session, by topic and number), `recordOf` (the same, by its worktree's folder), `handoffMarker` (the line a final hand-off opens with).
 - **Slice state:** `readBranchMerged` (whether its branch is in its topic's), `worktreeHeads` (every worktree's, from one git call), `sayUnread` (the merges git couldn't read, in words), `stackDownAtHandoff`.
-- **The watch:** `reading`, one pass over a topic's slices.
+- **The watch:** `reading`, one pass over a topic's slices, and `nextReading`, the first with something to act on, both on what `loops/commands/watch-sources.ts` hands them; `formatReading`, one in words; `readHandoffOut` and `markSlice`, what an orchestrator then does; `lastWatch` and `watchDirOf`, a topic's pending actions and marks for one that acts on them.
 - **Prompts:** `topicPrompt`, `slicePrompt`, `headlessPrompt`.
 
 The reading, the prompts and the stack load on their first call, since the lander and the slot count load the door on every pass; the reading and the prompts answer with a promise.
@@ -23,9 +23,9 @@ The reading, the prompts and the stack load on their first call, since the lande
 - What a role's prompt, docs or model table say: agent roles knows. Build hands it facts and gets the text. _Today: which model steps up, in `slice-failures.ts`, `slice-step-up.ts`, `slice-session.ts` and `slice-prompt.ts`._
 - How a session is started or ended, a CLI's flags, an account's folder, a record's fields: sessions knows. _Today: `slice-session.ts`, `slice-handoff.ts`, `slice-context.ts`._
 - Which topic runs next, how many slices may run at once, whether a drain is on: scheduling knows. Build asks for a slot, and waits for one. _Today: `slot-wait.ts`, `slice-start-probe.ts`, `slice-session.ts`._
-- The dispatcher's state or jobs. _Today: `topic-prompt.ts`, `watch.ts`._
+- The dispatcher's state or jobs. _Today: `topic-prompt.ts`._
 - How work reaches the trunk, or which side projects exist: landing knows. _Today: `slice-prompt.ts`._
-- How a check's log, a verdict, a cost row or a worker's processes are stored. _Today: `slice-failures.ts`, `watch.ts`._
+- How a check's log, a verdict, a cost row or a worker's processes are stored. _Today: `slice-failures.ts`._
 
 ## Others must never
 
@@ -51,7 +51,7 @@ Each stays where it is, takes the door, and waits:
 
 ## Imports
 
-The base (config, shared), and the doors of sessions, planning, roles, providers, messaging, attention, jobs, testing, usage and review. What the seal's `leaving` names goes with its part or its area's round.
+The base (config, shared), and the doors of sessions, planning, roles, providers, messaging, attention, testing, usage and review. What the seal's `leaving` names goes with its part or its area's round.
 
 ## Receiving from agent roles
 

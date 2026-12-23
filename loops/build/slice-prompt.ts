@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isFixTopic } from "../review/door.ts";
-import { backlogIds, planningStore } from "../config/config.ts";
+import { backlogIds, branchKinds, planningStore } from "../config/config.ts";
 import { projectNamed, sideNames } from "../landing/door.ts";
 import { describe, prompt } from "../roles/door.ts";
 import type { Prompt, PromptFacts } from "../roles/door.ts";
@@ -19,7 +19,7 @@ import { briefAndTail } from "./slice-brief.ts";
 import type { ListedItems } from "./slice-brief.ts";
 import { formatFields, planFile, planText, sliceFields } from "../planning/door.ts";
 import type { SliceFields } from "../planning/door.ts";
-import { attemptTag, recordOf, sliceWorktree } from "./slice-name.ts";
+import { attemptTag, recordName, sliceWorktree } from "./slice-name.ts";
 import { waitForSlot } from "./slot-wait.ts";
 import { checkoutHere, planningConfig, prdAt } from "./topic-prompt.ts";
 
@@ -81,13 +81,13 @@ type Place = {
 
 /** Where slice N of TOPIC works in this project. */
 function placeHere({ project, main }: Gathering, topic: string, n: number): Place {
-  const { prd, slice } = project.config.branches.prefixes;
+  const kinds = branchKinds(project.config);
   return {
     main,
     config: project.config,
     worktree: sliceWorktree(main, topic, n),
-    branch: `${slice}${topic}/${n}`,
-    topicBranch: `${prd}${topic}`,
+    branch: kinds.branch("slice", topic, n),
+    topicBranch: kinds.branch("prd", topic),
     scope: topic,
   };
 }
@@ -163,7 +163,7 @@ export async function slicePrompt([topic, number, ...flags]: string[], env: Env)
   // That session's own start isn't asked: it refuses a held slice itself (RISA-4573).
   if (!ownSession && sliceRunsAlone(topic, String(n), env as NodeJS.ProcessEnv))
     throw new PromptRefusal(
-      `slice ${n} runs headless as ${recordOf(slice)}: spawn no agent; its hand-off comes through risa watch`,
+      `slice ${n} runs headless as ${recordName(topic, n)}: spawn no agent; its hand-off comes through risa watch`,
     );
   const other = flags.find((f) => f !== "--continue");
   if (other !== undefined) throw new PromptRefusal(`slice takes --continue, not ${other}`);

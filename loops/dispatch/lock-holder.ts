@@ -25,7 +25,6 @@ export function pathsOf(main: string, env = process.env) {
     allow: join(loops, ".drain-allow"),
     waveMin: join(loops, ".wave-min"),
     waveGo: join(loops, ".wave-go"),
-    watch: env.RISA_WATCH_DIR || join(loops, ".watch"),
     usage: env.RISA_USAGE_DIR || join(dirname(env.RISA_SESSIONS_DIR || join(loops, ".sessions")), ".usage"),
   };
 }

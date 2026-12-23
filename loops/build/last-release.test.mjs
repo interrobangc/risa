@@ -1,4 +1,4 @@
-// The last release's hand-off code beside this one's, ./handoff.ts (RISA-5043): a slice in flight across an upgrade is
+// The last release's hand-off and watch code beside this one's, ./handoff.ts and ./watch-state.ts (RISA-5043): a slice in flight across an upgrade is
 // started by one and read by the other, and each release's lander reads the other's hand-offs. v0.43.1 is
 // the release before these files were cut into modules. Every file here is written by a release's own code
 // from fictional input, and read by both.
@@ -65,5 +65,56 @@ describe(`beside ${OLD}`, () => {
         expect(ours.v).toEqual(wrote);
         expect(ours.final).toBe(stops.length > 1);
       }
+  });
+
+  // Slice 2 went quiet and was nudged; slice 3's hand-off is to be raised. The old release has the watch
+  // in one file, this one in several.
+  const WATCH = `
+    const cut = fs.existsSync(join(code, "../build/watch-state.ts"));
+    const w = Object.assign({}, ...(await Promise.all((cut ? ["state", "decision", "settings"].map((m) => "../build/watch-" + m + ".ts") : ["watch.ts"]).map(from))));
+    const dir = join(base, "watch"), at = (min) => new Date(${NOW} - min * 60000).toISOString();
+    const slice = (n, extra) => ({ n, name: "shelf-" + n, status: "started", unknown: false, stopped: false, firstAt: at(60), startedAt: at(60),
+      lastActivityAt: at(30), lastProgressAt: at(35), running: [], leases: [], dirty: false, risky: null, openAsk: null, ...extra });
+    const handoff = { at: at(3), head: "abcdef0", final: true, text: "Hand-off: slice 3" };
+    const settings = w.settingsFrom({});
+    const pass = (now) => {
+      const prev = w.readState(dir, "shelf");
+      const d = w.decide({ now, workers: [slice("2"), slice("3", { handoff })], orchestrator: null, marks: w.readMarks(dir, "shelf"), usual: null, settings,
+        clockFrom: null, handoffsRaised: prev?.handoffs ?? {}, handoffsUnread: prev?.handoffsUnread ?? {} });
+      return { d, state: w.nextState(prev, d, now, null, { raise: w.hasAction(d), idle: { 2: { at: at(9), cpu: { 70: 0.1 } } } }) };
+    };
+    const files = () => ["state.json", "marks.jsonl"].map((f) => fs.readFileSync(join(dir, "shelf", f), "utf8"));
+  `;
+  // The command itself: a mark, then a reading of a topic with no worktree, which writes the state.
+  const COMMAND = `
+    const env = { ...process.env, RISA_SESSIONS_DIR: sessions, RISA_WATCH_DIR: join(base, "watch"), RISA_WATCH_WAKE: "off", RISA_ASKS_DIR: join(base, "asks"), RISA_JOBS_DIR: join(base, "jobs"), RISA_LEASE_ROOT: join(base, "lease"), RISA_BROWSER_LEASES: "" };
+    const watch = (...args) => execFileSync(process.execPath, [join(code, "watch.ts"), "shelf", ...args], { env, encoding: "utf8" });
+  `;
+
+  it("writes the watch's state with the same bytes, and reads the other's marks and state alike", () => {
+    const write = `fresh(); ${WATCH} w.writeMark(dir, "shelf", { slice: "2", mark: "nudged", at: at(4), until: null, note: "by hand" });
+      fs.writeFileSync(join(dir, "shelf", "state.json"), JSON.stringify(pass(${NOW}).state, null, 2) + "\\n"); return files();`;
+    const wrote = both(write);
+    expect(wrote[1]).toEqual(wrote[0]);
+    expect(JSON.parse(wrote[0][0])).toMatchObject({ handoffs: { 3: "2026-12-23T11:57:00.000Z" } });
+    for (const writer of /** @type {const} */ ([0, 1])) {
+      run(writer, write);
+      const [theirs, ours] = both(`${WATCH} return pass(${NOW} + 600000);`);
+      expect(ours).toEqual(theirs);
+      expect(ours.d.workers.map((/** @type {any} */ w) => w.action)).toEqual(["restart", "none"]);
+    }
+  });
+
+  it("marks and reads by its command as the other does, over the other's files", () => {
+    const untimed = (/** @type {string} */ text) => text.replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, "T");
+    const act = `${COMMAND} const said = [watch("--mark", "2", "left", "--until", "2026-12-24T00:00:00Z", "--note", "by hand"), watch("--json"), watch()];
+      return [...said, ...["state.json", "marks.jsonl"].map((f) => fs.readFileSync(join(base, "watch", "shelf", f), "utf8"))];`;
+    const alone = both(
+      `fresh(); fs.rmSync(join(sessions, "slice-shelf-2.json")); fs.rmSync(tree, { recursive: true }); ${act}`,
+    );
+    expect(alone[1].map(untimed)).toEqual(alone[0].map(untimed));
+    const [theirs, ours] = both(act);
+    expect(theirs[4].trim().split("\n")).toHaveLength(2);
+    expect(ours[4].trim().split("\n")).toHaveLength(3);
   });
 });

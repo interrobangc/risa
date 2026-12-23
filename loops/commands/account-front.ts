@@ -35,8 +35,8 @@ import {
   writeAccountState,
 } from "../providers/door.ts";
 import type { Account, AccountState } from "../providers/door.ts";
-import { clearLaneAccounts, swapTarget, swapText } from "../scheduling/account-choice.ts";
-import type { AccountReading } from "../scheduling/account-choice.ts";
+import { clearLaneAccounts, swapTarget, swapText } from "../scheduling/door.ts";
+import type { AccountReading } from "../scheduling/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 
 type Env = Record<string, string | undefined>;
