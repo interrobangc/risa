@@ -4,6 +4,11 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **Session records behind one door:** sessions now has a door that other areas use, with the record modules moved out of `sessions.ts`; the program gains `drop`, which `rm.sh` uses, `rm.sh` warns and goes on when a record can't be dropped, the inventory says so when records can't be read, and callers of the door no longer carry the dispatcher's state. A project does nothing. (RISA-5020)
+- **Commands name themselves with a broken config:** the skeptic records' modules now load with a broken config, so each command names itself, and the records' module is cut into nine by what each holds. A project does nothing. (RISA-5024)
+
 ## v0.43.0
 
 ## v0.42.0
