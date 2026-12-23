@@ -117,9 +117,10 @@ describe("build's page", () => {
     expect(last.marks).toMatchObject([{ slice: "2" }]);
     expect(await door.headlessPrompt({ prompt: "A shelf.", n: 2 })).toContain(door.handoffMarker(2));
     expect(door.stackDownAtHandoff(root, "shelf", "2")).toEqual({ said: "", failed: false });
+    const none = /** @type {any} */ ({});
     // Each refuses what it is asked, with its own module's words, before it reads anything.
-    await expect(door.slicePrompt(["shelf"], {})).rejects.toThrow("slice <topic> <n>");
-    await expect(door.topicPrompt("plan", [], {})).rejects.toThrow("topic");
+    await expect(door.slicePrompt(["shelf"], {}, none)).rejects.toThrow("slice <topic> <n>");
+    await expect(door.topicPrompt("plan", [], {}, none)).rejects.toThrow("topic");
   });
 
   it("has no module that runs as a process but the listed ones", () => {

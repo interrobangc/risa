@@ -28,6 +28,7 @@
 //   slices: { [n]: { handoff: { final, head, at }, tip, clean, check: { head, pass },
 //     review: { head, verdict: "pass" | "send-back", at }, files: [...],
 //     session: { live, started, rotating }, watch: { action, since }, limitMark } }.
+import { sliceMark } from "../build/door.ts";
 import { writeRows } from "../planning/door.ts";
 import {
   CODEX_WAITS,
@@ -644,7 +645,7 @@ export function nextSteps(wave: Wave, facts: Facts): Step[] {
         kind: "merge",
         slice: slice.n,
         head: p.ready,
-        subject: `fix(${wave.topic}): ${slice.title ?? `slice ${slice.n}`} (slice ${slice.n}${slice.id ? `, ${slice.id}` : ""})`,
+        subject: `fix(${wave.topic}): ${slice.title ?? `slice ${slice.n}`} ${sliceMark(slice.n, slice.id ? [slice.id] : [])}`,
       });
   }
   steps.push(...merges);

@@ -2,7 +2,9 @@
 // and the backlog. The brief itself: slice-brief.test.mjs.
 import { describe, expect, it } from "vitest";
 import { backlogIds } from "../config/config.ts";
-import { briefAndTail, commitItems, commitTail, notedItems, topicItems, sliceItems } from "./slice-brief.ts";
+import { commitItems, notedItems, sliceItems, topicItems } from "./brief-items.ts";
+import { commitTail } from "./commit-tail.ts";
+import { briefAndTail } from "./slice-brief.ts";
 
 /** How slice N's commit subjects end by PLANTEXT and ITEMS, under this project's ids. */
 const commitEnd = (planText, n, items, warn) =>
