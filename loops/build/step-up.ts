@@ -1,0 +1,57 @@
+// A slice steps up (RISA-2852): `risa step-up "<why>"`, run in its worktree, writes the reason as the
+// rerun's brief and gives the two hand-off lines; the orchestrator then runs `slice <topic> <n> --redo
+// stepped-up`. Refused, each in one line: a branch that isn't a slice's, an empty reason, a rerun recorded
+// already, a slice on the rerun's model, a failed git read (its stderr).
+import { spawnSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { branchKinds } from "../config/config.ts";
+import { stepsUpTo } from "../roles/door.ts";
+import { mainCheckout, stepUpHandoff } from "./check-failures.ts";
+import { redoBriefPath, redoModel } from "./redo-log.ts";
+import { modelOf } from "./slice-model.ts";
+
+type Env = Record<string, string | undefined>;
+
+/** A refused step-up. */
+export class StepUpRefusal extends Error {}
+
+/** Git's one line of output in CWD; a failed git is a refusal naming its stderr (RISA-3443). */
+export const gitLine = (cwd: string, ...args: string[]) => {
+  const r = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8" });
+  if (r.status !== 0)
+    throw new StepUpRefusal(
+      `git ${args.join(" ")} failed in ${cwd}: ${(r.stderr || "").trim() || r.error?.message || `exit ${r.status}`}`,
+    );
+  return r.stdout.trim();
+};
+
+/** Steps WORKTREE's slice up for WHY; MAIN: the main checkout, else RISA_MAIN or git's first worktree. */
+export function stepUp({
+  worktree,
+  why,
+  main,
+  env = process.env,
+}: {
+  worktree: string;
+  why: string;
+  main?: string;
+  env?: Env;
+}): string {
+  const branch = gitLine(worktree, "rev-parse", "--abbrev-ref", "HEAD");
+  const slice = branchKinds().sliceOf(branch);
+  if (!slice) throw new StepUpRefusal(`not on a slice branch (${branch}): nothing to step up`);
+  const reason = why.trim();
+  if (!reason) throw new StepUpRefusal('an empty reason: say why, as step-up "<why>"');
+  const { topic, n } = slice;
+  const root = main ?? mainCheckout(worktree, env);
+  if (redoModel(root, topic, n, env))
+    throw new StepUpRefusal(`slice ${n} of ${topic} has already rerun on opus: no second rerun`);
+  const model = modelOf(root, worktree, topic, n);
+  if (stepsUpTo("slice", model) === null)
+    throw new StepUpRefusal(`slice ${n} of ${topic} runs on ${model}, not sonnet: nothing to step up`);
+  const brief = redoBriefPath(root, topic, n, env);
+  mkdirSync(dirname(brief), { recursive: true });
+  writeFileSync(brief, `This slice stepped up from Sonnet: ${reason}\n`);
+  return stepUpHandoff(n);
+}

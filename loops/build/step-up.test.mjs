@@ -1,13 +1,13 @@
-// The step-up (slice-step-up.ts) in a throwaway repo: a plan with a Sonnet and an Opus slice,
+// The step-up (step-up.ts) in a throwaway repo: a plan with a Sonnet and an Opus slice,
 // and their slice worktrees.
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
-import { isFinal } from "../build/handoff.ts";
-import { recordRedo, redoBriefPath, redoPath } from "./slice-redo.ts";
-import { stepUp, StepUpRefusal } from "./slice-step-up.ts";
+import { isFinal } from "./handoff.ts";
+import { recordRedo, redoBriefPath, redoPath } from "./redo-log.ts";
+import { stepUp, StepUpRefusal } from "./step-up.ts";
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 

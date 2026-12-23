@@ -1,5 +1,4 @@
-// What a slice is called (RISA-5043): its hand-off's line, its session's record, its worktree and the tag
-// its first attempt is kept under. Its branch's name is the config's (branchKinds).
+// What a slice is called (RISA-5043): its hand-off's line, its session's record and its worktree. Its branch's name is the config's (branchKinds).
 import { join } from "node:path";
 import { nameOf } from "../roles/door.ts";
 
@@ -15,6 +14,3 @@ export const recordOf = (worktree: string) => nameOf("slice", worktree);
 /** Slice N's worktree, in the main checkout MAIN. Pure. */
 export const sliceWorktree = (main: string, topic: string, n: number | string) =>
   join(main, ".loops", `${topic}-${n}`);
-
-/** The tag slice N's attempt is kept under when it reruns. Pure. */
-export const attemptTag = (topic: string, n: number | string) => `sonnet-attempt/${topic}/${n}`;

@@ -13,6 +13,7 @@ export {
   nameOf,
   readName,
   roleOfSession,
+  stepsUpTo,
   topicOfName,
 } from "./describe.ts";
 export { DocError, roleDoc, validateDocs } from "./docs.ts";

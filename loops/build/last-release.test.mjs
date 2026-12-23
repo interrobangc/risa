@@ -1,4 +1,4 @@
-// The last release's hand-off and watch code beside this one's, ./handoff.ts and ./watch-state.ts (RISA-5043): a slice in flight across an upgrade is
+// The last release's hand-off, watch and rerun code beside this one's, ./handoff.ts, ./watch-state.ts and ./redo-log.ts (RISA-5043): a slice in flight across an upgrade is
 // started by one and read by the other, and each release's lander reads the other's hand-offs. v0.43.1 is
 // the release before these files were cut into modules. Every file here is written by a release's own code
 // from fictional input, and read by both.
@@ -116,5 +116,65 @@ describe(`beside ${OLD}`, () => {
     const [theirs, ours] = both(act);
     expect(theirs[4].trim().split("\n")).toHaveLength(2);
     expect(ours[4].trim().split("\n")).toHaveLength(3);
+  });
+
+  // Slice 2's second real check failure makes its rerun due; the redo records it, and slice 3 steps up.
+  const REDO = `
+    const cut = fs.existsSync(join(code, "../build/redo-log.ts"));
+    const m = Object.assign({}, ...(await Promise.all((cut ? ["redo-log", "check-failures", "step-up"].map((f) => "../build/" + f + ".ts") : ["slice-redo.ts", "slice-failures.ts", "slice-step-up.ts"]).map(from))));
+    const env = { ...process.env, RISA_MAIN: base, RISA_WATCH_DIR: "" }, log = join(base, "check.log");
+    const redos = join(base, ".loops", ".watch", "shelf");
+    const program = (name, ...args) => {
+      const r = require("node:child_process").spawnSync(process.execPath, [join(code, name), ...args], { env, cwd: tree, encoding: "utf8" });
+      return [r.status, r.stdout, r.stderr];
+    };
+    const before = () => program("slice-failures.ts", "before-check", tree);
+    const models = () => [2, 3].map((n) => program("slice-redo.ts", "model", base, "shelf", String(n)));
+    const files = () => Object.fromEntries(fs.readdirSync(redos).sort().map((f) => [f, fs.readFileSync(join(redos, f), "utf8")]));
+  `;
+  const FAIL = `
+    fresh(); fs.mkdirSync(join(tree, "plans"));
+    const fields = "Stack: no · Reads: none · Tests: unit · Model: sonnet";
+    fs.writeFileSync(join(tree, "plans", "shelf-plan.md"), "# Plan: Shelf\\n\\n## Slice 2: Two\\n\\n" + fields + "\\n\\n## Slice 3: Three\\n\\n" + fields + "\\n");
+    git("checkout", "-q", "-b", "slice/shelf/2");
+    const failed = (start) => [start, "shelf-2", "slice/shelf/2", "slice", "slice hand-off", 90, 1, 1, 1, 3, 3, 0, "static", "", "", "", "", "", "", ""].join("\\t") + "\\n";
+    const said = [];
+    for (const at of ["2026-12-23T10:00:00Z", "2026-12-23T11:00:00Z"]) {
+      fs.appendFileSync(log, failed(at));
+      said.push(program("slice-failures.ts", "after-check", tree, "--log", log));
+    }
+  `;
+  const RECORD = `
+    await m.recordRedo(base, "shelf", 2, "check-failed-twice", { env, rows: [{ line: "slice 2", model: "claude-sonnet-5-5", input: 100, output: 10 }] });
+    git("checkout", "-q", "-b", "slice/shelf/3");
+    const up = program("slice-step-up.ts", "the lock is a no-go area");
+  `;
+
+  it("says a rerun is due, records it and steps a slice up with the same bytes, but for the time", () => {
+    const untimed = (/** @type {string} */ text) => text.replace(/"at":"[^"]+"/g, '"at":"T"');
+    const act = `${REDO} ${FAIL} const due = before(); ${RECORD} return { said, due, up, after: before(), models: models(), files: files() };`;
+    const [theirs, ours] = both(act).map((r) => ({
+      ...r,
+      files: { ...r.files, "redo.jsonl": untimed(r.files["redo.jsonl"]) },
+    }));
+    expect(ours).toEqual(theirs);
+    expect(Object.keys(ours.files)).toEqual(["brief-3.md", "redo.jsonl", "rerun-due-2"]);
+    expect([ours.said[0][1], ours.due[0], ours.after[0]]).toEqual(["", 3, 0]);
+    expect(ours.said[1][1]).toContain("rerun on opus");
+    expect(ours.up[1]).toContain("rerun on opus");
+    expect(ours.models.map((/** @type {any[]} */ r) => r[1].trim())).toEqual(["opus", ""]);
+  });
+
+  it("acts on the rerun the other release made due, and on the one it recorded", () => {
+    for (const writer of /** @type {const} */ ([0, 1])) {
+      run(writer, `${REDO} ${FAIL} return 0;`);
+      const [first, due] = both(`${REDO} return before();`);
+      expect(due).toEqual(first);
+      expect(due[0]).toBe(3);
+      run(writer, `${REDO} ${RECORD} return 0;`);
+      const [theirs, ours] = both(`${REDO} return [before(), models(), m.readRedos(base, "shelf", env)];`);
+      expect(ours).toEqual(theirs);
+      expect(ours[0][0]).toBe(0);
+    }
   });
 });

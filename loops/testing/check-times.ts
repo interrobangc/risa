@@ -19,8 +19,13 @@
 // RISA-4504).
 // Older lines have nine to twenty-three, and none of what they lack.
 import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { branchKinds } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
+
+/** The check log of the main checkout MAIN's checks: RISA_CHECK_LOG, else its own. */
+export const checkLogPath = (main: string, env: Record<string, string | undefined>): string =>
+  env.RISA_CHECK_LOG || join(main, ".loops", ".check-times.log");
 
 export type Run = {
   start: string;
