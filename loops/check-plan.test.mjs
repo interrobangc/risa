@@ -916,11 +916,11 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
     const routes = "loops/commands/routes.test.mjs";
     const dispatch = "loops/dispatch/dispatch.test.mjs";
     const tracked = [routes, dispatch];
-    expect(guardTests(["loops/asks/ask.ts"], tracked)).toContain(routes);
+    expect(guardTests(["loops/commands/ask-front.ts"], tracked)).toContain(routes);
     expect(guardTests(["bin/risa"], tracked)).toContain(routes);
     expect(guardTests(["loops/dispatch/x.test.mjs"], tracked)).toContain(dispatch);
     expect(guardTests(["README.md"], tracked)).toEqual([]);
-    expect(guardTests(["loops/asks/ask.test.mjs"], tracked)).not.toContain(routes);
+    expect(guardTests(["loops/commands/ask-front.test.mjs"], tracked)).not.toContain(routes);
     expect(guardTests(["loops/test-support/x.mjs"], tracked)).not.toContain(routes);
   });
 

@@ -660,7 +660,7 @@ export function applyFinish(
   const r = spawnSync(
     process.execPath,
     [
-      join(HERE, "asks", "ask.ts"),
+      join(HERE, "commands", "ask-front.ts"),
       "ask",
       "--topic",
       d.topic,

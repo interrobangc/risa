@@ -1,5 +1,5 @@
 // Stall questions held for a live tender (queue-tender slice 2): `risa ask` from the
-// dispatcher's stall session files `for: tender` while a tender is live (ask.ts
+// dispatcher's stall session files `for: tender` while a tender is live (ask-filing.ts
 // itself, against throwaway asks and sessions folders), and relayPlan and fallbackPushes
 // (asks.ts) leave a held question out until its window passes or the tender is gone.
 import { spawnSync } from "node:child_process";
@@ -15,7 +15,7 @@ import { whoIsLive } from "../sessions/coordinator-live.ts";
 /** SESSIONS as facts are handed in. */
 const withLive = (/** @type {any} */ facts) => ({ ...facts, live: whoIsLive(facts.sessions ?? []) });
 
-const ASK = new URL("./ask.ts", import.meta.url).pathname;
+const ASK = new URL("./ask-front.ts", import.meta.url).pathname;
 const PUSH = /^Now send a PushNotification: /;
 
 let root, dir, sessionsDir;

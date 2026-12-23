@@ -218,6 +218,7 @@ const BIN_RISA = /^(?:\S*\bbash\s+)?(?:\S*\/)?(?:bin\/)?risa\s+(\S+)(.*)$/;
 
 /** Where an older release has a route's file: a process of its still runs that. */
 const FORMER: Record<string, string> = {
+  "loops/commands/card.ts": "loops/asks/card.ts",
   "loops/commands/message-front.ts": "loops/asks/message.ts",
   "loops/commands/report.ts": "loops/asks/report.ts",
 };

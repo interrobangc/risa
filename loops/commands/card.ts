@@ -1,10 +1,7 @@
 // The card (card-gate): a topic's card is the question filed `risa ask --card` (the ask's
 // `card: true`; `unwaited: true` for one no plan waits on, a `no-card-wait` row), and the
-// PRD carries it as a `## Card` section this module writes, in planning's words (its door's
-// cardSection, readCard and withCard). Everything about a card after it is filed lives here:
-//
-//   - asksDir(env, cwd), isGo(ask), findCard(dir, topic, { id }), verifyCard and stampCard:
-//     card-gate.ts's (a plan's finish and `ask --card` reach them there).
+// PRD carries it as a `## Card` section this command writes, in planning's words. What a card is judged
+// by is planning's gate (loops/planning/card-gate.ts), over the asks card-facts.ts hands it.
 //
 // Command (`risa card`; refusals exit 1 naming what to run next, usage 2):
 //   card <topic>              attach the topic's card to `<plans>/<topic>-prd.md` in the
@@ -24,41 +21,27 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
-
 import { unfiledEntries } from "../../backlog/door.ts";
-
-import { answerAsk, awaitsAnswer, createAsk, getAsk } from "../attention/door.ts";
-import {
-  askWaitCommand,
-  asksDir,
-  findCard as findAsk,
-  isGo,
-  prdRows,
-  stampCard,
-  verifyCard,
-} from "./card-gate.ts";
+import { answerAsk, createAsk, getAsk } from "../attention/door.ts";
 import { checkoutRoot, loadConfig, toolCmd } from "../config/config.ts";
-import { isMain } from "../shared/is-main.mjs";
-import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import "../config/config-or-exit.ts";
 import {
   NO_CARD_WAIT,
   cardIn,
   cardSection,
   fileLater,
+  findCard,
   laterOf,
-  oneLine,
   planFile,
+  whyNoGo,
   withCard,
 } from "../planning/door.ts";
+import type { AskPort, CardAsk } from "../planning/door.ts";
+import { isMain } from "../shared/is-main.mjs";
+import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
+import { askPort, askWaitCommand, asksDir, prdRows } from "./card-facts.ts";
 
-export { asksDir, isGo, stampCard, verifyCard };
-
-/** The topic's card or ask ID (card-gate.ts's findCard, which `ask --card` reads too). */
-export const findCard = (dir: string, topic: string, opts: { id?: string | null } = {}): Ask | null =>
-  findAsk(dir, topic, opts);
-
-const BACKLOG = join(import.meta.dirname, "../commands/backlog-front.ts");
+const BACKLOG = join(import.meta.dirname, "backlog-front.ts");
 
 /**
  * The argv of each unfiled entry in the backlog's filing queue, in the main checkout (the
@@ -82,28 +65,10 @@ const queuedArgv = (repo: string, warn: (s: string) => void): string[][] => {
 const USAGE =
   'usage: risa card <topic> [--ask <id> | --show | --answered "<the user\'s words>" --text-file <file>]';
 
-/** An ask as the store keeps it (the fields this module reads). */
-export interface Ask {
-  id: string;
-  kind: string;
-  topic: string;
-  text: string;
-  askedAt: string;
-  answer?: string | null;
-  answeredAt?: string | null;
-  defaulted?: boolean;
-  doneAt?: string | null;
-  card?: boolean;
-  unwaited?: boolean;
-  /** Stamped by a plan's finish on an unanswered card (card-gate.ts stampCard). */
-  planned?: { at: string } | null;
-  archived?: boolean;
-}
-
 /** A refusal: the command's exit 1 with its reason. */
 class Refusal extends Error {}
 
-/** The registry's rows (card-gate.ts prdRows, run in REPO); its failure is a refusal. */
+/** The registry's rows (card-facts.ts prdRows, run in REPO); its failure is a refusal. */
 const backlogRows = (repo: string): { topic: string; flags?: string[] }[] => {
   try {
     return prdRows(repo);
@@ -112,22 +77,11 @@ const backlogRows = (repo: string): { topic: string; flags?: string[] }[] => {
   }
 };
 
-/** Why ASK is no go, or null when it is one. */
-function whyNoGo(ask: Ask): string | null {
-  if (ask.kind !== "question") return `${ask.id} is a report, not a question`;
-  if (ask.doneAt && !ask.answeredAt) return `${ask.id} was dismissed unanswered`;
-  if (!ask.answeredAt) return `${ask.id} is unanswered`;
-  if (ask.defaulted)
-    return `${ask.id} was defaulted ("${oneLine(ask.answer ?? "")}"), not answered by the user`;
-  if (!isGo(ask)) return `${ask.id} was answered "${oneLine(ask.answer ?? "")}", which is no go`;
-  return null;
-}
-
 /**
  * File a card the user answered in a tab (RISA-2183): TEXT as TOPIC's card question, answered
  * WORDS as the user's (answerAsk, never settled). Refuses, filing nothing, words that are no go.
  */
-function fileAnswered(dir: string, topic: string, text: string, words: string): Ask {
+function fileAnswered(dir: string, topic: string, text: string, words: string): CardAsk {
   const why = whyNoGo({
     id: "the card",
     kind: "question",
@@ -141,27 +95,27 @@ function fileAnswered(dir: string, topic: string, text: string, words: string): 
     throw new Refusal(`${why}: attach only a card the user answered with a go; plan to their answer instead`);
   const filed = createAsk(dir, { kind: "question", topic, text, card: true });
   answerAsk(dir, filed.id, words);
-  return getAsk(dir, filed.id) as Ask;
+  return getAsk(dir, filed.id) as CardAsk;
 }
 
 /** What `card` attaches for TOPIC: the ask and whether it goes in unwaited; throws a Refusal. */
 function chooseCard(
-  dir: string,
+  port: AskPort,
   topic: string,
   id: string | null,
   rows: () => { topic: string; flags?: string[] }[],
-): { ask: Ask; unwaited: boolean } {
+): { ask: CardAsk; unwaited: boolean } {
   const p = toolCmd.prd;
   const refile = `file the redrafted card (\`${p} ask --card --topic ${topic} --waits …\`) and run \`${p} card ${topic}\` once it is answered`;
   if (id) {
-    const ask = findCard(dir, topic, { id });
+    const ask = findCard(port, topic, { id });
     if (!ask)
       throw new Refusal(
         `no ask ${id}: name a question the user answered (\`${p} asks\` lists the open ones), or, for a card the user answered in a tab, \`${p} card ${topic} --answered "<their words>" --text-file <file>\``,
       );
     // An unanswered --no-wait card on a no-card-wait row attaches as not waited (RISA-2453).
     if (
-      awaitsAnswer(ask) &&
+      port.awaiting(ask) &&
       ask.card === true &&
       ask.unwaited === true &&
       (rows().find((r) => r.topic === topic)?.flags ?? []).includes(NO_CARD_WAIT)
@@ -176,12 +130,12 @@ function chooseCard(
       );
     return { ask, unwaited: false };
   }
-  const ask = findCard(dir, topic);
+  const ask = findCard(port, topic);
   if (!ask)
     throw new Refusal(
       `${topic} has no card: file one (\`${p} ask --card --topic ${topic} --waits …\`), name the question the user already answered (\`${p} card ${topic} --ask <id>\`), or, for a card the user answered in a tab, \`${p} card ${topic} --answered "<their words>" --text-file <file>\``,
     );
-  if (awaitsAnswer(ask)) {
+  if (port.awaiting(ask)) {
     const flags = rows().find((r) => r.topic === topic)?.flags ?? [];
     const wait = `wait for the user's answer (\`${askWaitCommand(ask)}\`), then run \`${p} card ${topic}\` again`;
     if (!flags.includes(NO_CARD_WAIT))
@@ -268,7 +222,7 @@ export function cardCommand(args: string[], opts: CommandOpts = {}): number {
       return 0;
     }
     const rows = opts.rows ?? (() => backlogRows(root));
-    let answered: Ask | null = null;
+    let answered: CardAsk | null = null;
     if (words !== null && textFile !== null) {
       const said = words.trim();
       if (!said) throw new Refusal(`--answered needs the user's words: it was given none`);
@@ -280,7 +234,7 @@ export function cardCommand(args: string[], opts: CommandOpts = {}): number {
     }
     const { ask, unwaited } = answered
       ? { ask: answered, unwaited: false }
-      : chooseCard(asksDir(env, cwd), topic, id, rows);
+      : chooseCard(askPort(asksDir(env, cwd)), topic, id, rows);
     writeFileSync(file, withCard(prd, cardSection(ask, { unwaited })));
     out(`${topic}: card ${ask.id} attached to ${shown} (${unwaited ? "not waited" : "answered"})`);
     const later = laterOf(ask.text);

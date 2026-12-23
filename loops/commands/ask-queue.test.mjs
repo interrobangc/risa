@@ -3,24 +3,23 @@
 // dead hub; the wait through the hub's return runs in-process (waitAsk) on one hub (freshHub: a
 // test Postgres database or a `pglite:` folder), so no child holds the folder while the test writes. All projects, machines and asks are
 // fictional.
-import { askWaitCommand } from "./card-gate.ts";
+import { askWaitCommand } from "./card-facts.ts";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { drain, entries, put } from "../attention/asks-queue.ts";
-import { ON_HUB } from "../attention/asks-store.ts";
+import { ON_HUB, storeFor } from "../attention/asks-store.ts";
 import { drainQueue, answerAsk, createAsk, waitAsk } from "../attention/door.ts";
-import { storeFor } from "../attention/asks-store.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { recordVerdict } from "./skeptics.ts";
+import { recordVerdict } from "../asks/skeptics.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
-const ASK = new URL("./ask.ts", import.meta.url).pathname;
+const ASK = new URL("./ask-front.ts", import.meta.url).pathname;
 const WATCH = new URL("../sessions/watch.ts", import.meta.url).pathname;
 const MIN = 60_000;
 // Each hub call is a child (the PGlite one opens the folder: about a second, more under load).

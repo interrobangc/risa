@@ -2,7 +2,7 @@
 // writes the evidence (the question and options exactly as they will be filed, the session's
 // own file, then each backlog item either names, since the skeptic can't read the hub), runs
 // the skeptic role's one-shot on the ask brief, reads its answer and records the verdict.
-// ask.ts files by what it returns. An answer that can't be read, a failed run or the time
+// ask-filing.ts files by what it returns. An answer that can't be read, a failed run or the time
 // limit throws a SkepticError and records nothing; the folder it names keeps the brief, the
 // evidence and any answer. RISA_ASK_SKEPTIC_MIN: the limit in minutes (10; fractions allowed).
 import { spawnSync } from "node:child_process";

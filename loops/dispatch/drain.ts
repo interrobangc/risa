@@ -358,7 +358,7 @@ export function drainStep(
     const r = run(
       "node",
       [
-        join(HERE, "asks", "ask.ts"),
+        join(HERE, "commands", "ask-front.ts"),
         "ask",
         "--topic",
         "dispatch",
@@ -750,7 +750,16 @@ export function holdStep(
     : `The dispatcher's pause (${paused.why}) lifted itself: ${paused.until} is in ${release.project} ${version}.`;
   const r = run(
     "node",
-    [join(HERE, "asks", "ask.ts"), "ask", "--topic", "dispatch", "--report", text, "--session", HOLD_SESSION],
+    [
+      join(HERE, "commands", "ask-front.ts"),
+      "ask",
+      "--topic",
+      "dispatch",
+      "--report",
+      text,
+      "--session",
+      HOLD_SESSION,
+    ],
     { cwd: p.main, env: { ...env, RISA_ASKS_DIR: p.asks } },
   );
   if (!r.ok) out(`pause lifted, but filing its report failed: ${(r.err || r.out).split("\n").pop()}`);

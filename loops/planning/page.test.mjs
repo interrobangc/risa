@@ -15,7 +15,7 @@ const seal = JSON.parse(readFileSync(join(HERE, "seal.json"), "utf8"));
 
 /** The names of an ask's, a landing's and a skeptic's modules in TEXT, by path, and a skeptic by any name. @param {string} text */
 const neverNames = (text) =>
-  text.match(/\b(?:asks|landing)\/[\w-]+|\b(?:card-gate|landed)\.(?:ts|mjs)\b|skeptic\w*/gi) ?? [];
+  text.match(/\b(?:asks|landing)\/[\w-]+|\blanded\.(?:ts|mjs)\b|skeptic\w*/gi) ?? [];
 
 /** What the seal says of an import from FROM (its context) to TO. */
 const imported = (
@@ -66,7 +66,6 @@ const namesCard = (/** @type {string} */ line) =>
 
 /** Who names the card's section outside planning, and why. */
 const CARD_ELSEWHERE = {
-  "loops/asks/card-gate.ts": "a refusal's words name the section; attention's round",
   "loops/commands/usage.ts": "the help of `risa card`",
 };
 
@@ -108,8 +107,8 @@ describe("planning's page", () => {
   });
 
   it("finds an ask's, a landing's and a skeptic's module by name, and not in prose", () => {
-    expect(neverNames('import x from "../asks/card-gate.ts"; // landed.ts, skepticDir')).toEqual([
-      "asks/card-gate",
+    expect(neverNames('import x from "../asks/card-goals.ts"; // landed.ts, skepticDir')).toEqual([
+      "asks/card-goals",
       "landed.ts",
       "skepticDir",
     ]);

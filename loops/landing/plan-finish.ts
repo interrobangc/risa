@@ -17,7 +17,7 @@
 //
 // The card gate (card-gate): after the skeptic's verdict passes, a `draft` row neither
 // `standing` nor `replan`, with `planning.card` not false, needs its PRD as saved to carry
-// a `## Card` section that verifies (card-gate.ts verifyCard, on the asks folder every asks
+// a `## Card` section that verifies (planning's verifyCard, on the asks folder every asks
 // reader uses); a draft or `replan` row whose PRD carries one anyway is verified the same
 // way. Unless --check, a verified card is stamped (stampCard: `planned` on an unanswered
 // card, the topic's late cards dismissed) before draft is cleared; a finish stopped between
@@ -40,7 +40,7 @@ import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
 
-import { asksDir as mainAsksDir, stampCard, verifyCard } from "../asks/card-gate.ts";
+import { askPort, askWaitCommand, asksDir as mainAsksDir } from "../commands/card-facts.ts";
 import { loadConfig, planningStore, toolCmd } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import "../config/config-or-exit.ts";
@@ -53,6 +53,8 @@ import {
   planHome,
   planPath,
   planText as savedPlanText,
+  stampCard,
+  verifyCard,
 } from "../planning/door.ts";
 import {
   SkepticError,
@@ -155,7 +157,7 @@ export type FinishResult = {
  * rows and prdSet default to the backlog's `prd list --json` and `prd set` in REPO; home
  * to plan-home.ts's planHome (the leak check is only a store topic's); planText to the
  * PRD as saved (plan-home.ts's planText: the store's copy, or BRANCH's for a repo topic);
- * asksDir to card-gate.ts's.
+ * asksDir to card-facts.ts's.
  */
 export function finishPlan({
   topic,
@@ -226,16 +228,17 @@ export function finishPlan({
     try {
       const text = planText();
       if (required || (text != null && cardIn(text))) {
-        const dir = asksDir();
+        const port = askPort(asksDir());
         const v: { ok: boolean; reason?: string; ask?: any } = verifyCard(text, {
-          dir,
+          port,
           topic,
+          waitLine: askWaitCommand,
           unwaitedOk: () => flags.includes(NO_CARD_WAIT),
           // The card as the saved PRD was formatted (RISA-3160): Prettier rewrites a quote's `land-*`.
           format: (md: string) => formatted(repo, cardFormatPath(config, repo, topic), md),
         });
         if (!v.ok) return refuse(v.reason!);
-        card = { dir, ask: v.ask };
+        card = { port, ask: v.ask };
       }
     } catch (e) {
       if (hubFailed(e)) return unread(e as Error);
@@ -252,7 +255,7 @@ export function finishPlan({
     };
   if (card) {
     try {
-      const stamped: { ok: boolean; reason?: string } = stampCard(card.dir, card.ask, { topic, now });
+      const stamped: { ok: boolean; reason?: string } = stampCard(card.port, card.ask, { topic, now });
       if (!stamped.ok) return refuse(stamped.reason!);
     } catch (e) {
       if (hubFailed(e)) return unread(e as Error);

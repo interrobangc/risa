@@ -38,7 +38,7 @@
 //           mtime is over a day old (loose files and symlinks stay); a folder past the
 //           walk's bounds (TMP_FOLDER_ENTRIES, TMP_WALK_ENTRIES) aged by its top level, and
 //           read whole by --yes before it goes;
-//         - a moved asks folder's sent ask files (asks/asks-import.ts clearableAsks:
+//         - a moved asks folder's sent ask files (attention/asks-import.ts clearableAsks:
 //           marked moved over a day ago, no stray waiting), one finding for the
 //           folder; `--yes` deletes those the hub holds (clearSentAsks), never
 //           archive/, the outage queue or the mark;

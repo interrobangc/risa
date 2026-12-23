@@ -8,7 +8,7 @@ import { makeRepo, sampleData } from "../sample-project/repo.mjs";
 import { alive, removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { recordVerdict } from "./skeptics.ts";
 
-const ASK = fileURLToPath(new URL("./ask.ts", import.meta.url));
+const ASK = fileURLToPath(new URL("../commands/ask-front.ts", import.meta.url));
 
 // Answers $FAKE_ANSWER; keeps its argv and, with FAKE_HANG, hangs beside a child of its own.
 const FAKE = `#!${process.execPath}

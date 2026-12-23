@@ -675,6 +675,9 @@ describe("a hung background command (RISA-4641)", () => {
       `node ${loops}/asks/message.ts messages --wait --main /fixture`,
       `node ${loops}/commands/message-front.ts messages --wait --main /fixture`,
       `node ${loops}/asks/ask.ts ask --wait a1`,
+      `node ${loops}/asks/ask.ts asks --watch`,
+      `node ${loops}/commands/ask-front.ts ask --wait a1`,
+      `node ${loops}/commands/ask-front.ts asks --watch`,
       `node ${loops}/sessions/watch.ts topic --wait`,
       `node ${loops}/sessions/wait-any.ts --main /fixture`,
       "node /fixture/releases/v1.0.0/ci/ci.mjs run unit --wait",
@@ -688,6 +691,8 @@ describe("a hung background command (RISA-4641)", () => {
     for (const file of ["commands/message-front.ts", "asks/message.ts"])
       expect(isKnownWait(`grep -r "node ${loops}/${file} messages --wait" .`), file).toBe(false);
     expect(isKnownWait(`node ${loops}/commands/message-front.ts messages --json`)).toBe(false);
+    expect(isKnownWait(`node ${loops}/commands/ask-front.ts asks --relay`)).toBe(false);
+    expect(isKnownWait(`grep -r "node ${loops}/commands/ask-front.ts ask --wait" .`)).toBe(false);
     const queued = { ...f, leases: [{ kind: "check", waiting: true }] };
     expect(after(25, 0.3, { facts: queued })).toMatchObject({ state: "ok" });
     const working = { ...f, agents: [{ ...f.agents[0], stoppedAt: null }] };

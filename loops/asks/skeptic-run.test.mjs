@@ -9,7 +9,7 @@ import { alive, runShort, spawnGroup, testTempDir } from "../test-support/test-t
 import { skepticAgents } from "./skeptic-agents.ts";
 
 const SKEPTIC = fileURLToPath(new URL("./skeptic.ts", import.meta.url));
-const ASK = fileURLToPath(new URL("./ask.ts", import.meta.url));
+const ASK = fileURLToPath(new URL("../commands/ask-front.ts", import.meta.url));
 
 // A fake CLI: records its argv and answers $FAKE_ANSWER, to the last-message file when
 // given one (codex), else on stdout (claude).

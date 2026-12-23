@@ -13,7 +13,7 @@ import {
   sliceRows,
   sliceSections,
 } from "../planning/door.ts";
-import type { RunningHot } from "./card-gate.ts";
+import type { RunningHot } from "../planning/door.ts";
 import { GOAL_LINE, type Goal } from "./card-goals.ts";
 import {
   CODE_ROUNDS,
@@ -322,7 +322,7 @@ export const joinParts = (parts: BriefPart[]) => parts.map((p) => p.text).join("
  *     a code brief's topic, plan text (for its slice sections) and PRD (for its card block)
  *   earlier: a plan pass 2: pass 1's redesign and its answer
  *     (a code review's round 2 or 3: the last round's blockers)
- *   code.hot: the running topics' hot files (card-gate.ts's runningTopics), for item 8
+ *   code.hot: the running topics' hot files (card-facts.ts's runningTopics), for item 8
  *   code: a code brief's tip, round, the diff's --stat from the trunk (from `from`, the last go's
  *     tip, when set: codeBriefBase; for a plan in parts the last review's, `fromBlockers` when that
  *     found blockers: codeReviewedBelow) and the subjects of

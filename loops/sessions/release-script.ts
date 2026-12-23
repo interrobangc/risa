@@ -16,10 +16,10 @@ export function releaseCommand(loopsDir: string, name: string): string {
   return nested ?? join(loopsDir, mjs);
 }
 
-/** releaseAsk: ask's path in LOOPSDIR: asks/ask.ts when that release has it, else the flat ask.mjs. */
+/** releaseAsk: ask's path in LOOPSDIR: commands/ask-front.ts when that release has it, else asks/ask.ts, else the flat ask.mjs. */
 export function releaseAsk(loopsDir: string): string {
-  const nested = join(loopsDir, "asks", "ask.ts");
-  return existsSync(nested) ? nested : join(loopsDir, "ask.mjs");
+  const nested = [join(loopsDir, "commands", "ask-front.ts"), join(loopsDir, "asks", "ask.ts")];
+  return nested.find((p) => existsSync(p)) ?? join(loopsDir, "ask.mjs");
 }
 
 /** The loops folder SCRIPT (a session script's path) sits in: sessions/'s parent, else its own folder. Pure. */

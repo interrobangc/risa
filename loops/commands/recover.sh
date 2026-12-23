@@ -132,7 +132,7 @@ report() {
     echo "recover: (the dispatcher alone: the machine's incident reports it) $1" >&2
     return 0
   fi
-  RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} node "$bin/../asks/ask.ts" ask --topic recover --session recover \
+  RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} node "$bin/ask-front.ts" ask --topic recover --session recover \
     --report "$1" </dev/null >/dev/null 2>&1 || echo "recover: couldn't file the report: $1" >&2
 }
 

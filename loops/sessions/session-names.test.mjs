@@ -3,7 +3,7 @@
 // tab title), against a throwaway repo with the scripts copied in and a stub
 // claude (RISA_CLAUDE_BIN); session requests' matchers
 // still find each kind on the new process args; and a pushed question leads with
-// the asking session's label (asks/ask.ts).
+// the asking session's label (commands/ask-front.ts).
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -437,7 +437,7 @@ describe("a pushed question carries the asking session's label", () => {
     const r = spawnSync(
       "node",
       [
-        join(HERE, "..", "asks/ask.ts"),
+        join(HERE, "..", "commands/ask-front.ts"),
         "ask",
         "--topic",
         "demo",
@@ -516,7 +516,16 @@ describe("a pushed question carries the asking session's label", () => {
   it("no label for the dispatcher's own asks", () => {
     const r = spawnSync(
       "node",
-      [join(HERE, "..", "asks/ask.ts"), "ask", "--topic", "demo", "--question", Q, "--session", "dispatch"],
+      [
+        join(HERE, "..", "commands/ask-front.ts"),
+        "ask",
+        "--topic",
+        "demo",
+        "--question",
+        Q,
+        "--session",
+        "dispatch",
+      ],
       {
         encoding: "utf8",
         env: {

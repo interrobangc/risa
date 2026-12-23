@@ -40,7 +40,7 @@ The fleet brief is a `fleet-brief` record. Hub-backed projects keep skeptic reco
 
 One queue per project: `asks` rows by project and filing machine once moved (`.on-hub` in the folder, `asks-store.ts`); else files.
 
-- **The move** (`asks/asks-import.ts`): `risa asks --move` once per checkout, after `risa db migrate`, home first, its sessions on the release; away, clashes renumber; files stay unread (tidy deletes sent ones after a day); a rerun sends strays. Refused, exit 1: no hub, down or old; home not moved; claims unreadable.
+- **The move** (`attention/asks-import.ts`): `risa asks --move` once per checkout, after `risa db migrate`, home first, its sessions on the release; away, clashes renumber; files stay unread (tidy deletes sent ones after a day); a rerun sends strays. Refused, exit 1: no hub, down or old; home not moved; claims unreadable.
 - The dispatcher moves nothing: it says once asks are in files, naming strays. Waits wake on `asks` notifications (60 s check); on files they poll.
 
 ## The cutover

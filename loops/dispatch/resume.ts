@@ -245,7 +245,7 @@ function fileReport(
   const r = run(
     "node",
     [
-      join(HERE, "asks", "ask.ts"),
+      join(HERE, "commands", "ask-front.ts"),
       "ask",
       "--topic",
       "dispatch",
@@ -684,7 +684,7 @@ export function landIdleStep(
     run(
       "node",
       [
-        join(HERE, "asks", "ask.ts"),
+        join(HERE, "commands", "ask-front.ts"),
         "ask",
         "--topic",
         topic,

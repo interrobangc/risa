@@ -9,9 +9,9 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { answerAsk, createAsk, getAsk, listAsks, settleDue } from "../attention/door.ts";
 import { archiveAsks } from "../attention/tidy.ts";
-import { findCard, verifyCard } from "./card-gate.ts";
+import { findCard, verifyCard, isLateCard, cardSection, readCard } from "../planning/door.ts";
+import { askPort, askWaitCommand } from "./card-facts.ts";
 import { cardCommand } from "./card.ts";
-import { isLateCard, cardSection, readCard } from "../planning/door.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
@@ -58,7 +58,7 @@ function run(args, { flags = [], backlog } = {}) {
   return { code, out: out.join("\n"), err: err.join("\n") };
 }
 
-describe("findCard (card-gate.ts, which ask --card reads too)", () => {
+describe("findCard (planning's, over the asks port, which ask --card reads too)", () => {
   it("returns the newest marked ask of the topic, an archived one too", () => {
     const old = card("demo", {}, T0);
     answerAsk(dir, old.id, "Build it as carded", { now: T0 + MIN });
@@ -68,12 +68,12 @@ describe("findCard (card-gate.ts, which ask --card reads too)", () => {
     answerAsk(dir, newer.id, "Build it as carded", { now: T0 + 5 * MIN });
     archiveAsks(dir, { owed: isLateCard, now: T0 + 3 * DAY });
     expect(getAsk(dir, newer.id).archived).toBe(true);
-    expect(findCard(dir, "demo")?.id).toBe(newer.id);
+    expect(findCard(askPort(dir), "demo")?.id).toBe(newer.id);
   });
 
   it("finds nothing for a topic with only unmarked asks", () => {
     question("demo");
-    expect(findCard(dir, "demo")).toBeNull();
+    expect(findCard(askPort(dir), "demo")).toBeNull();
   });
 });
 
@@ -236,6 +236,14 @@ describe("risa card", () => {
     expect(readCard(readFileSync(prdFile(), "utf8"))).toMatchObject({ id: c.id, state: "not waited" });
   });
 
+  it("refuses --show with --ask, attaching nothing", () => {
+    writeFileSync(prdFile(), PRD);
+    const c = card("demo");
+    answerAsk(dir, c.id, "Build it as carded", { now: T0 + MIN });
+    expect(run(["demo", "--show", "--ask", c.id]).code).toBe(2);
+    expect(readFileSync(prdFile(), "utf8")).toBe(PRD);
+  });
+
   it("--show prints the section, or exits 1 with none", () => {
     writeFileSync(prdFile(), PRD);
     expect(run(["demo", "--show"]).code).toBe(1);
@@ -266,7 +274,7 @@ describe("risa card --answered (RISA-2183)", () => {
     expect(ask.settled).toBeUndefined();
     const prd = readFileSync(prdFile(), "utf8");
     expect(readCard(prd)).toMatchObject({ id: ask.id, state: "answered", text: TEXT });
-    expect(verifyCard(prd, { dir, topic: "demo" }).ok).toBe(true);
+    expect(verifyCard(prd, { port: askPort(dir), topic: "demo", waitLine: askWaitCommand }).ok).toBe(true);
   });
 
   it.each([

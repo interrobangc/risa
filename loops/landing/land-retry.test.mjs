@@ -179,10 +179,10 @@ describe("the command line", () => {
 
 /**
  * What these `prd finish` cases run: landing/finish.ts, landing/land-retry.ts (its rescue record),
- * asks/ask.ts (its report) and the backlog. commands/rm.sh is a stub (below).
+ * commands/ask-front.ts (its report) and the backlog. commands/rm.sh is a stub (below).
  */
 const FINISH_LOOPS = {
-  roots: ["landing/finish.ts", "landing/land-retry.ts", "asks/ask.ts"].map((f) => `loops/${f}`),
+  roots: ["landing/finish.ts", "landing/land-retry.ts", "commands/ask-front.ts"].map((f) => `loops/${f}`),
 };
 
 const PLAN = `# Plan: T

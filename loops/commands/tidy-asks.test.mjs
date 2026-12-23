@@ -19,9 +19,10 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { moveAsks } from "../asks/asks-import.ts";
+import { moveAsks } from "../attention/asks-import.ts";
 import { IMPORTING, ON_HUB } from "../attention/asks-store.ts";
-import { updateMarker, createAsk } from "../attention/door.ts";
+import { createAsk } from "../attention/door.ts";
+import { updateMarker } from "../attention/asks-store.ts";
 import { fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
 import { connect } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";
@@ -31,7 +32,7 @@ import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const CLI = new URL("./tidy-cli.ts", import.meta.url).pathname;
-const ASK_MJS = new URL("../asks/ask.ts", import.meta.url).pathname;
+const ASK_MJS = new URL("./ask-front.ts", import.meta.url).pathname;
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const DAY = 86_400_000;
 // Its slowest case took 19.3 s beside nine such files at a load near 8 (RISA-3982).

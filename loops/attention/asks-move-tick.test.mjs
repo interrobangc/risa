@@ -18,8 +18,9 @@ import {
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { moveAsks, strayAsks } from "./asks-import.ts";
-import { ON_HUB } from "../attention/asks-store.ts";
-import { readMarker, createAsk, dismissAsk, listAsks, REPORT_DAYS } from "../attention/door.ts";
+import { ON_HUB } from "./asks-store.ts";
+import { createAsk, dismissAsk, listAsks, REPORT_DAYS } from "./door.ts";
+import { readMarker } from "./asks-store.ts";
 import { openAsksOf } from "../sessions/bye.ts";
 import { toolCmd } from "../config/config.ts";
 import { DISPATCH_SESSION, MAX_REOPENS, pick } from "../dispatch/dispatch-pick.ts";
@@ -47,7 +48,7 @@ const DAY = 86_400_000;
 // Each hub call is a child opening the PGlite folder (about a second, more under load).
 // Its slowest case took 15.5 s beside nine such files at a load near 8 (RISA-3982).
 const CASE_MS = scaledWait(60_000);
-const ASK_MJS = new URL("./ask.ts", import.meta.url).pathname;
+const ASK_MJS = new URL("../commands/ask-front.ts", import.meta.url).pathname;
 
 const root = realpathSync(tempDir("asks-move-tick-"));
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));

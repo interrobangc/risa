@@ -33,8 +33,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { StoreError } from "../store/private-store-read.ts";
 import { storeFor as inboxStoreFor } from "../store/private-store-write.ts";
+import { AskError } from "./ask-record.ts";
 import {
-  AskError,
   MOVE_WAIT_MS,
   RENUMBERED_MS,
   askFileIds,
@@ -48,7 +48,7 @@ import {
   updateMarker,
   withAskLock,
   withSent,
-} from "../attention/door.ts";
+} from "./asks-store.ts";
 import { factsPaths } from "../sessions/facts-paths.ts";
 import { homeOf, otherRelease } from "../fleet/door.ts";
 import { inboxStore, storeNameOf, toolCmd } from "../config/config.ts";
@@ -144,15 +144,16 @@ const realOr = (p: string) => {
   }
 };
 
-// The tender (sessions/tend.ts) or ask (asks/ask.ts), or either's old flat .mjs name (older
-// releases' waiters), after an optional folder.
-const SCRIPT = /(?:^|\s)(\S*\/)?(ask\.mjs|tend\.mjs|sessions\/tend\.ts|asks\/ask\.ts)(?=\s|$)/;
+// The tender (sessions/tend.ts) or ask (commands/ask-front.ts), or an older release's waiter (asks/ask.ts,
+// or either's flat .mjs name), after an optional folder.
+const SCRIPT =
+  /(?:^|\s)(\S*\/)?(ask\.mjs|tend\.mjs|sessions\/tend\.ts|asks\/ask\.ts|commands\/ask-front\.ts)(?=\s|$)/;
 const word = (w: string) => new RegExp(`(?:^|\\s)${w}(?=\\s|$)`);
 
 /**
  * The waiting command ARGS runs (its script as matched, what, the ask it waits on, and its
- * release's loops/ folder: the folder before sessions/ for sessions/tend.ts and before asks/ for
- * asks/ask.ts, the script's own otherwise; null when the script names no folder), or null.
+ * release's loops/ folder: the folder before sessions/ for sessions/tend.ts, before commands/ or
+ * asks/ for ask's, the script's own otherwise; null when the script names no folder), or null.
  */
 function waitOf(args: string) {
   const m = SCRIPT.exec(args);
@@ -160,7 +161,7 @@ function waitOf(args: string) {
   const script = `${m[1] ?? ""}${m[2]}`;
   const loops = m[1] ? dirname(`${m[1]}x`) : null;
   const rest = args.slice(m.index + m[0].length);
-  if (m[2] === "ask.mjs" || m[2] === "asks/ask.ts") {
+  if (/ask(?:-front)?\.(?:mjs|ts)$/.test(m[2])) {
     const w = /(?:^|\s)--wait\s+(a\d+)(?=\s|$)/.exec(rest);
     if (w) return { script, loops, what: `ask --wait ${w[1]}`, ask: w[1] };
     if (word("asks").test(rest) && word("--watch").test(rest))

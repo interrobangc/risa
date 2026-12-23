@@ -1,4 +1,4 @@
-// A headless session's questions reach the phone (RISA-438): `ask` from a headless
+// A headless session's questions reach the phone (RISA-438): `ask` (./ask-front.ts) from a headless
 // record's session files the question with push: "dispatcher" and prints the headless
 // line; attention's toPush picks what to push; the dispatcher's tick (dispatch/dispatch-fixture.mjs's
 // throwaway repo, its stub claude) starts one helper a tick and marks it pushed. Nothing
@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createAsk } from "../attention/door.ts";
-import { recordVerdict } from "./skeptics.ts";
+import { recordVerdict } from "../asks/skeptics.ts";
 import {
   T0,
   askFile,
@@ -63,7 +63,7 @@ const askFrom = (/** @type {string} */ name, /** @type {string[]} */ args) => {
   }
   return spawnSync(
     "node",
-    [scripts("asks/ask.ts"), "ask", "--topic", "x", ...args, "--session", name, ...extra],
+    [scripts("commands/ask-front.ts"), "ask", "--topic", "x", ...args, "--session", name, ...extra],
     {
       cwd: root,
       encoding: "utf8",
@@ -112,7 +112,7 @@ describe("the tick pushes a headless session's question", () => {
     recordFor("prd-x", false);
     const shown = askFrom("prd-x", ["--question", "Land wave 1 now?"]).stdout.split("\n")[1];
     const line = shown.slice("Now send a PushNotification: ".length);
-    execFileSync("node", [scripts("asks/ask.ts"), "asks", "--done", "a1"], {
+    execFileSync("node", [scripts("commands/ask-front.ts"), "asks", "--done", "a1"], {
       env: { ...env, RISA_ASKS_DIR: asks },
     });
     recordFor("prd-x");

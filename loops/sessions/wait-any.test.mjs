@@ -21,7 +21,7 @@ vi.setConfig({ testTimeout: scaledWait(60_000) });
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = join(HERE, "wait-any.ts");
-const ASK = join(HERE, "../asks/ask.ts");
+const ASK = join(HERE, "../commands/ask-front.ts");
 const DAY = 86_400_000;
 const ago = (/** @type {number} */ ms) => new Date(Date.now() - ms).toISOString();
 

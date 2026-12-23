@@ -48,8 +48,9 @@ describe("releaseCommand", () => {
 
 describe("releaseAsk", () => {
   it.each([
-    ["the asks/ one when it exists", ["asks/ask.ts"], "asks/ask.ts"],
-    ["the flat one in an older release", ["ask.mjs"], "ask.mjs"],
+    ["this release's front", ["commands/ask-front.ts", "asks/ask.ts"], "commands/ask-front.ts"],
+    ["the asks/ one in an older release", ["asks/ask.ts", "ask.mjs"], "asks/ask.ts"],
+    ["the flat one in a still older release", ["ask.mjs"], "ask.mjs"],
   ])("gives %s", (_, files, expected) => {
     const dir = loopsWith(...files);
     expect(releaseAsk(dir)).toBe(join(dir, expected));

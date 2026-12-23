@@ -290,7 +290,7 @@ export function withItemsLanded(
 }
 
 /**
- * The done topics the tidy retires reports on (asks.ts doneTopicsOf): ROWS (the tick's
+ * The done topics the tidy retires reports on (attention/tidy.ts doneTopicsOf): ROWS (the tick's
  * `prd list`) flagged done, and the archive's rows, read in-process with no fetch (the tick's
  * `prd list --fetch` just fetched; `prd list` leaves them out). An unreadable archive adds none.
  */

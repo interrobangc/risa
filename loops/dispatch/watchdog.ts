@@ -392,7 +392,14 @@ export async function capAskerOf(main: string, here: string, env: NodeJS.Process
   const asks = pathsOf(main, env).asks;
   return {
     file: (text, options) => {
-      const args = [join(here, "..", "asks", "ask.ts"), "ask", "--topic", "watchdog", "--question", text];
+      const args = [
+        join(here, "..", "commands", "ask-front.ts"),
+        "ask",
+        "--topic",
+        "watchdog",
+        "--question",
+        text,
+      ];
       for (const o of options) args.push("--option", o);
       args.push("--session", CAP_SESSION, "--waits");
       const r = spawnSync("node", args, {

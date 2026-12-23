@@ -51,10 +51,10 @@ Filing a report and telling of it is one act, and attention's: it calls backlog 
 Each stays where it is, imports only the door, and waits:
 
 - The skeptic, the code review, card goals and `loops/store/hub-skeptics.ts`: review's round. They stay in `loops/asks/`.
-- Gathering the session facts, and the shells of the `ask`, `asks` and `answer` commands: fronts in `loops/commands/` until sessions' round.
+- Gathering the session facts, and the `ask`, `asks` and `answer` commands: fronts in `loops/commands/` (`ask-front.ts`, `ask-filing.ts`, `asks-front.ts`, `ask-facts.ts`) until sessions' round.
 - Dispatch's push and relay steps, sessions' tend, watch and wait-any: they take the door.
 - Whether an ask holds its topic (`holdsTopic`): scheduling's round.
-- `asks-import.ts`, the one-time move of a folder's asks to the hub: carried as it is, taken by its path, never through the door. It keeps three imports from above (dispatch, fleet, sessions).
+- `asks-import.ts`, the one-time move of a folder's asks to the hub: carried as it is, taken by its path, never through the door. It keeps imports from above (fleet, sessions and a store write).
 
 Held, not built here: one front door relaying every project's questions (RISA-1426), the restore drill and the pruning of archived asks (RISA-1540, RISA-1591), retiring the git fallback (RISA-1827), retiring the backlog session's relaying and pushing (RISA-3041), retracting an answer recorded in error (RISA-3955), an item waiting on a report (RISA-3215). The door must not block them.
 
@@ -81,3 +81,5 @@ Older releases and risa-console read these.
 - **The imports:** none but the base and the two doors, and none past this door.
 - **The words:** no module names another area's module, a session's heartbeat or records folder, the process table, a skeptic's record, a backlog file or a git ref; only `notice.ts` runs git, to read its branch.
 - **The entries:** only the notice command runs as a process, and only the front door's glue and the landing script name it.
+- **The move to the hub:** `asks-import.ts` alone imports from above, by the seal's `leaving`; the three files that take it are listed, and no module here is among them.
+- **What moved:** no file names a module at its old place, but the listed ones that read an older release.

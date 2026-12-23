@@ -1,0 +1,362 @@
+// `risa ask --question|--report` (ask-front.ts, whose head says what it takes): the checks that refuse a
+// question, its skeptic, a topic's one card, the filing, and what the asker is told to send and wait for.
+import { getRecord, questionHash, recordVerdict, useRecord } from "../asks/skeptics.ts";
+import type { Wanted } from "../asks/skeptics.ts";
+import {
+  DEFAULT_WAIT_MIN,
+  DISPATCHER_SESSIONS,
+  NEVER_DEFAULT,
+  RELAY_LINE,
+  TENDER_ASKER,
+  TENDER_LINE,
+  createAsk,
+  hubOut,
+  pushLine,
+  queueEntries,
+  shorten,
+  standingReportIn,
+  validateAsk,
+} from "../attention/door.ts";
+import { loadConfig, toolCmd } from "../config/config.ts";
+import { notify, runBounded } from "../config/host.ts";
+import { secondCard } from "../planning/door.ts";
+import { callerSession } from "../sessions/caller-session.ts";
+import { tenderLive } from "../sessions/coordinator-live.ts";
+import { factsPaths } from "../sessions/facts-paths.ts";
+import { waitCommand } from "../sessions/wait-words.ts";
+import { dirOf, fail, nowOf, parse } from "./ask-args.ts";
+import type { Options } from "./ask-args.ts";
+import { askerHeadless, gatherSessions, goBetweenAttending, minutesOf, pushLabel } from "./ask-facts.ts";
+import { askPort, askWaitCommand, prdRows } from "./card-facts.ts";
+
+/** What `ask` prints under a queued ask's id (asks-queue.ts). */
+const QUEUED_LINE =
+  "Queued on this machine: the hub isn't answering. It is filed when the hub is back; the user can't see it until then.";
+
+async function tell(ask: { id: string; kind: string; topic: string; text: string }) {
+  const name = loadConfig().config.name;
+  const project = name.replace(/^./, (c: string) => c.toUpperCase());
+  // One limit for both (RISA-1171): a test scales it, so a loaded run's stub isn't cut off.
+  const limit = Number(process.env.RISA_ASK_NOTIFY_TIMEOUT) || 10;
+  const shown = await notify(`${project} ${ask.kind}: ${ask.topic}`, shorten(ask.text, 200), limit);
+  if (shown && shown !== "ok") console.error(`warning: the desktop notification ${shown} (ignored)`);
+  const hook = process.env.RISA_ASK_NOTIFY;
+  if (hook) {
+    const r = await runBounded(
+      "sh",
+      ["-c", `${hook} "$@"`, "sh", ask.id, ask.kind, ask.topic, ask.text],
+      limit,
+    );
+    if (r !== "ok") console.error(`warning: RISA_ASK_NOTIFY ${r} (ignored)`);
+  }
+}
+
+/** The refusal for TOPIC's card still in this machine's queue (neither filed nor refused), else null. */
+function queuedCard(dir: string, topic: string) {
+  const held = queueEntries(dir).find(
+    (x) => !x.hubId && x.refused == null && x.doc?.card === true && x.doc?.topic === topic,
+  );
+  return held
+    ? `${topic}'s card is already queued here as ${held.id}: it is filed when the hub is back; nothing was filed`
+    : null;
+}
+
+/** RISA_ASK_DEFAULT_MIN: the minutes a defaulting question waits. */
+const waitMinutes = () => minutesOf("RISA_ASK_DEFAULT_MIN", DEFAULT_WAIT_MIN);
+/** File a question or a report; WAIT is `ask --wait`. */
+export async function fileAsk(
+  argv: string[],
+  wait: (dir: string, id: string, timeout: string | undefined) => Promise<void>,
+) {
+  const { opts, rest } = parse(
+    argv,
+    [
+      "topic",
+      "question",
+      "report",
+      "option",
+      "recommend",
+      "session",
+      "wait",
+      "timeout",
+      "here-topic",
+      "here-session",
+      "skeptic",
+      "evidence",
+      "reworded",
+      "chose",
+      "blocks",
+    ],
+    ["defaults", "waits", "decided", "card", "no-wait", "unless-same"],
+  );
+  if (rest.length) fail(`ask: unexpected ${rest.join(" ")} (quote the text)`);
+  const dir = dirOf();
+  if (opts.wait != null) return wait(dir, opts.wait, opts.timeout);
+  if ((opts.question == null) === (opts.report == null))
+    fail("ask needs one of --question <text> or --report <text>");
+  const kind: "question" | "report" = opts.question != null ? "question" : "report";
+  const waitMin = waitMinutes();
+  if (opts["no-wait"] && !opts.card) fail("--no-wait goes with --card: only a card is filed unwaited");
+  if (opts.card) {
+    if (opts.topic == null) fail("a card names its topic: add --topic <topic>");
+    if (kind === "report") fail("a card is a question: drop --report");
+    if (opts.decided) fail("a card is the user's to answer: drop --decided");
+    if (opts.defaults) fail("a card never defaults: drop --defaults");
+    if (!opts.waits) fail("a card waits for the user: add --waits");
+  }
+  if (kind === "report" && (opts.defaults || opts.waits))
+    fail("a report neither defaults nor waits: drop --defaults/--waits");
+  if (opts.defaults && opts.waits) fail("a question takes --defaults or --waits, not both");
+  if (kind === "question" && opts.recommend != null && !opts.defaults && !opts.waits)
+    fail(
+      `a question with a recommendation must say what silence means: --defaults (it takes the recommendation after ${waitMin} min with no answer) or --waits (it waits for the user however long it takes). Never --defaults for ${NEVER_DEFAULT}: those take --waits. Nothing was filed`,
+    );
+  if (kind === "report" && (opts.skeptic ?? opts.evidence ?? opts.reworded ?? opts.decided) != null)
+    fail("a report needs no skeptic: drop --evidence/--reworded/--skeptic/--decided");
+  const past = ["evidence", "reworded", "skeptic"].filter((o) => opts[o] != null);
+  if (past.length > 1) fail(`a question takes one of --${past.join(", --")}`);
+  if (opts.decided && (opts.evidence ?? opts.reworded) != null)
+    fail("--decided files a verdict you recorded (--skeptic <id>): with --evidence the skeptic decides");
+  if (opts.decided && (opts.skeptic == null || opts.chose == null))
+    fail("ask --decided needs --skeptic <id> and --chose <option>");
+  if (!opts.decided && opts.chose != null) fail("--chose goes with --decided");
+  if (kind === "report" && opts.blocks != null) fail("a report blocks nothing: drop --blocks");
+  if (opts["unless-same"] && kind !== "report") fail("--unless-same goes with --report");
+  if (opts.blocks != null && !["now", "soon", "no"].includes(opts.blocks))
+    fail(`--blocks takes now, soon or no, not ${opts.blocks}`);
+  const input = {
+    kind,
+    topic: opts.topic || opts["here-topic"] || fail("ask needs --topic <topic> outside a worktree"),
+    text: opts.question ?? opts.report,
+    options: opts.option,
+    recommended: opts.recommend ?? null,
+    defaults: Boolean(opts.defaults) && !opts.decided,
+    waitMin,
+    chose: opts.chose ?? null,
+    blocks: opts.blocks ?? null,
+    card: Boolean(opts.card),
+    unwaited: Boolean(opts["no-wait"]),
+  };
+  // Everything that can refuse the question comes first: using the record spends it.
+  let { chose, recommended } = validateAsk(input as Parameters<typeof validateAsk>[0]);
+  if (input.card) refuseCard(dir, input.topic, opts.skeptic);
+  const session = opts.session || process.env.RISA_SESSION || opts["here-session"] || null;
+  if (opts.evidence != null) {
+    // Loaded here alone: only this way of filing runs a skeptic.
+    const { askSkeptic } = await import("../asks/ask-skeptic.ts");
+    const got = await askSkeptic({
+      question: input.text,
+      options: input.options,
+      recommended,
+      askerClass: classOf(opts),
+      topic: input.topic,
+      file: opts.evidence,
+      skepticDir: skepticDirOf(),
+      session,
+    });
+    if (got.wording) {
+      console.log(
+        `Nothing was filed: the skeptic (${got.id}) wants the question reworded first.\n\n${got.wording}\n\nCorrect it and file it again with --reworded ${got.id} in place of --evidence: no second skeptic reads it.`,
+      );
+      process.exitCode = 3;
+      return;
+    }
+    if (got.note) console.log(got.note);
+    opts.skeptic = got.id;
+    if (got.verdict === "decide") {
+      opts.decided = true;
+      chose = input.chose = got.option;
+      input.recommended = null;
+      input.defaults = false;
+    }
+    // The skeptic took its time: another session may have filed the card meanwhile.
+    if (input.card) refuseCard(dir, input.topic, got.id);
+  } else if (opts.reworded != null) opts.skeptic = rewordVerdict(opts, input, session);
+  const skeptic = kind === "question" ? spendVerdict(opts, input, chose) : null;
+  if (opts["unless-same"]) {
+    // The same text as this machine's newest standing report (open or dismissed by the user):
+    // nothing filed (RISA-2112). A hub out of reach files (queues) as any ask does.
+    let same = null;
+    try {
+      same = standingReportIn(dir, { topic: input.topic, session, text: input.text });
+    } catch (e) {
+      if (!hubOut(e)) throw e;
+    }
+    if (same) {
+      console.log(same.id);
+      console.log("Unchanged: the same report is standing; nothing was filed.");
+      return;
+    }
+  }
+  const headless = kind === "question" && !opts.decided && askerHeadless(dir, session);
+  // A live go-between takes every question first, a headless asker's too (the dispatcher
+  // pushes it once the relay is overdue: attention's fallbackPushes); with none, a headless
+  // asker's goes to the dispatcher.
+  // A live tender takes the dispatcher's stall questions first (attention's heldFor),
+  // filed for the go-between, live or not, for when it hands one over or its window ends.
+  const open = kind === "question" && !opts.decided;
+  // Only the go-between's and the tender's records decide the push: a pass over every record
+  // asked the daemon of each dead headless one (2-6 minutes under load, RISA-3422).
+  const sessions = open
+    ? gatherSessions(dir, ["backlog", ...(session === TENDER_ASKER ? ["tender"] : [])])
+    : [];
+  const tender = open && session === TENDER_ASKER && tenderLive({ sessions });
+  const relayed = open && (tender || goBetweenAttending(dir, sessions));
+  const record = createAsk(dir, {
+    ...input,
+    session,
+    // Who waits on it (sessions/wait-any.ts): the dispatcher's own sessions' is the dispatcher's.
+    asker:
+      kind === "question" && !DISPATCHER_SESSIONS.includes(session ?? "")
+        ? callerSession(factsPaths(dir).main, process.env)
+        : null,
+    skeptic,
+    push: relayed ? "go-between" : headless ? "dispatcher" : null,
+    ...(tender ? { for: "tender" } : {}),
+    // A down hub queues it here (asks-queue.ts), but never a dispatcher's question: it is
+    // asked again on a later tick, and the dispatcher reads only a<n> ids.
+    queue: !(kind === "question" && DISPATCHER_SESSIONS.includes(session ?? "")),
+    now: nowOf(),
+  });
+  console.log(record.id);
+  if (record.queued) {
+    console.log(QUEUED_LINE);
+    if (opts.decided)
+      console.log(`Decided by the skeptic: "${record.answer}" (${skeptic!.why}). Carry on with it.`);
+    else if (kind === "question")
+      console.log(`Then wait in the background: ${waitCommand(`ask --wait ${record.id}`)}`);
+    return;
+  }
+  if (opts.decided) {
+    console.log(
+      `Decided by the skeptic: "${record.answer}" (${skeptic!.why}). Carry on with it; the user can veto it under "decided for you". Nothing to push or wait for.`,
+    );
+    return;
+  }
+  if (kind === "question") {
+    if (record.push === "dispatcher")
+      console.log("Headless session: the dispatcher pushes this question; nothing to send.");
+    else if (record.for === "tender") console.log(TENDER_LINE);
+    else if (record.push === "go-between") console.log(RELAY_LINE);
+    else console.log(pushLine(record, pushLabel(session)));
+    console.log(`Then wait in the background: ${waitCommand(`ask --wait ${record.id}`)}`);
+  } else console.log("Filed. No PushNotification for a report: only questions are pushed.");
+  await tell(record);
+}
+
+/** Refuse TOPIC's card when it can't be filed: its verdict (SKEPTICID) is a plan's, or it has one already. */
+function refuseCard(dir: string, topic: string, skepticId: string | undefined) {
+  // A plan record's `your call` is a plain --waits question, never a second card: read
+  // without spending, before the second-card gate (RISA-2334).
+  const skDir = process.env.RISA_SKEPTIC_DIR;
+  if (
+    skepticId != null &&
+    skDir &&
+    (getRecord(skDir, skepticId) as { kind?: string } | null)?.kind === "plan"
+  )
+    fail(
+      `${skepticId} is a plan record: its \`your call\` finding is a plain question, not a card: \`${toolCmd.prd} ask --waits --topic ${topic} --skeptic ${skepticId} …\` (drop --card); nothing was filed`,
+    );
+  // One card per topic: a reopened planner plans to its answered card (planning's secondCard).
+  const rows = () => {
+    try {
+      return prdRows(process.cwd());
+    } catch (e) {
+      return fail(`${e instanceof Error ? e.message : e}; nothing was filed`);
+    }
+  };
+  // This machine's queue may hold the topic's card, the hub out of reach or back but not
+  // yet flushed (RISA-2265, RISA-2267): createAsk would file a second.
+  let why = queuedCard(dir, topic);
+  if (!why) {
+    try {
+      why = secondCard(askPort(dir), topic, { rows, waitLine: askWaitCommand });
+    } catch (e) {
+      // A hub out of reach: createAsk queues the card here (asks-store.ts). Only HubDown
+      // queues: a too-old hub (HubOld) would fail createAsk after the skeptic record is
+      // spent, so it fails here, the record unspent (RISA-2268).
+      if ((e as any)?.name !== "HubDown") {
+        if (hubOut(e)) fail(`${(e as Error).message}; nothing was filed`);
+        throw e;
+      }
+    }
+  }
+  if (why) fail(why);
+}
+
+const skepticDirOf = () =>
+  process.env.RISA_SKEPTIC_DIR || fail(`RISA_SKEPTIC_DIR isn't set (run this through ${toolCmd.prd})`);
+
+/** What silence means to a question. One with no recommendation can't default, so it counts as --waits. */
+const classOf = (opts: Options) => (opts.defaults ? "defaults" : "waits");
+
+/**
+ * `--reworded <id>`: spend the verdict that asked for other wording, and record it again for the
+ * question as it now reads, in the class it was judged in; returns the new record's id.
+ */
+function rewordVerdict(
+  opts: Options,
+  input: { topic: string; text: string; options: string[] },
+  session: string | null,
+): string {
+  const dir = skepticDirOf();
+  const first = useRecord(dir, opts.reworded, {
+    use: "reword",
+    topic: input.topic,
+    askerClass: classOf(opts),
+  });
+  return recordVerdict(dir, {
+    kind: "ask",
+    verdict: "ask",
+    why: first.why,
+    topic: input.topic,
+    session,
+    question: input.text,
+    offers: input.options,
+    askerClass: first.askerClass,
+  }).id;
+}
+
+/**
+ * Spend the --skeptic record this question needs; returns what the ask keeps of
+ * it, or null for a dispatcher's question. Only an explicit --session exempts,
+ * so an inherited RISA_SESSION can't.
+ */
+function spendVerdict(
+  opts: Options,
+  input: { topic: string; text: string; options: string[] },
+  chose: string | null,
+) {
+  if (opts.skeptic == null) {
+    if (DISPATCHER_SESSIONS.includes(opts.session)) return null;
+    fail(
+      `a question goes to a skeptic first: add --evidence <file> (your recommendation's evidence, in a file outside the worktree). This command then runs the skeptic and files the question or its decision; it can take 10 minutes, so run it in the background. Nothing was filed. With a verdict already recorded, pass --skeptic <id>`,
+    );
+  }
+  const dir = skepticDirOf();
+  const hash = questionHash(input.text, input.options);
+  const wanted: Wanted = opts.decided
+    ? {
+        use: "decided",
+        topic: input.topic,
+        questionHash: hash,
+        chose,
+        askerClass: opts.waits ? "waits" : "defaults",
+      }
+    : {
+        use: "ask",
+        topic: input.topic,
+        questionHash: hash,
+        askerClass: classOf(opts),
+        question: input.text,
+      };
+  const { id, kind, verdict, why, trigger } = useRecord(dir, opts.skeptic, wanted) as {
+    id: string;
+    kind?: string;
+    verdict: string;
+    why: string;
+    trigger?: string;
+  };
+  // A hard record (Fable's call) keeps its kind and trigger, so the listing names it.
+  return kind === "hard" ? { id, kind, trigger, verdict, why } : { id, verdict, why };
+}

@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createAsk } from "../attention/door.ts";
-import { moveAsks } from "../asks/asks-import.ts";
+import { moveAsks } from "../attention/asks-import.ts";
 import { ON_HUB, mailboxDir, writeNote } from "../messaging/messages.ts";
 import { HUB_DOWN_LINE } from "../dispatch/tick-steps.ts";
 import { asks, env, loops, main, scripts, setRows, useDispatchRepo } from "../dispatch/dispatch-fixture.mjs";
@@ -30,7 +30,7 @@ import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-
 import { hubCall } from "./hub.ts";
 
 const SERVER = process.env.RISA_TEST_PG_URL ?? "";
-const ASK_TS = fileURLToPath(new URL("../asks/ask.ts", import.meta.url));
+const ASK_TS = fileURLToPath(new URL("../commands/ask-front.ts", import.meta.url));
 const MESSAGE_TS = fileURLToPath(new URL("../commands/message-front.ts", import.meta.url));
 // The drop, standing for the minutes a pulled network lasts; the children's knobs are shortened.
 const DROP_MS = scaledWait(20_000);

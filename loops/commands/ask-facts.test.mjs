@@ -78,8 +78,8 @@ describe("waitsUnder", () => {
   const table = new Map([
     [100, { ppid: 1, args: "claude" }],
     [200, { ppid: 100, args: "/bin/zsh -c risa ask --wait a1" }],
-    [201, { ppid: 200, args: "node /x/loops/ask.mjs ask --wait a1" }],
-    [300, { ppid: 1, args: "node ask.mjs ask --wait a2" }],
+    [201, { ppid: 200, args: "node /x/loops/commands/ask-front.ts ask --wait a1" }],
+    [300, { ppid: 1, args: "node /x/loops/asks/ask.ts ask --wait a2" }],
   ]);
 
   it("finds a wait below the process at any depth, never the process's own or another's", () => {

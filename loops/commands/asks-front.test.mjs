@@ -1,6 +1,6 @@
-// The asks command (ask.ts) as the report-review tool, over a throwaway asks folder.
+// The asks command (asks-front.ts) as the report-review tool, over a throwaway asks folder.
 import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   answerAsk,
   createAsk,
@@ -11,11 +11,17 @@ import {
   reviewGroup,
   movedPastWhy,
 } from "../attention/door.ts";
-import { fromOrchestrator } from "../commands/ask-facts.ts";
+import { fromOrchestrator, relayFacts } from "./ask-facts.ts";
+import { asks } from "./asks-front.ts";
 import { archiveAsks } from "../attention/tidy.ts";
 import { toolCmd } from "../config/config.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { isLateCard } from "../planning/door.ts";
+
+vi.mock("./ask-facts.ts", async (real) => {
+  const m = /** @type {typeof import("./ask-facts.ts")} */ (await real());
+  return { ...m, relayFacts: vi.fn(m.relayFacts) };
+});
 
 let dir;
 beforeEach(() => (dir = join(testTempDir("asks-test-"), "asks")));
@@ -33,7 +39,7 @@ const question = (extra = {}) =>
 const report = () => createAsk(dir, { kind: "report", topic: "demo", text: "Wave 1 landed." });
 
 describe("asks as the report-review tool (RISA-1703)", () => {
-  const ASK_MJS = new URL("./ask.ts", import.meta.url).pathname;
+  const ASK_MJS = new URL("./ask-front.ts", import.meta.url).pathname;
   const HOUR = 3_600_000;
   /** `asks <args>` run directly against the temp asks dir, with an empty sessions folder. */
   const asksCli = (/** @type {string[]} */ ...args) => asksCliWith({}, ...args);
@@ -90,6 +96,47 @@ describe("asks as the report-review tool (RISA-1703)", () => {
     });
     return { q, old, tryIt, forced, routine };
   };
+
+  it("prints each JSON form with the fields its readers take, by name", () => {
+    const at = Date.now();
+    // Every ask's fields; what only some asks carry is named where it is read.
+    const FIELDS = [
+      ...["id", "kind", "session", "topic", "text", "options", "recommended", "defaults", "defaultAt"],
+      ...["askedAt", "answer", "answeredAt", "defaulted", "doneAt"],
+    ];
+    const q = question({ text: "Build wave 5?", card: true, blocks: "soon", now: at - HOUR });
+    const said = question({ text: "Drop the old one?", now: at - 10 * 24 * HOUR });
+    answerAsk(dir, said.id, "Yes", { now: at - 9 * 24 * HOUR });
+    const json = (/** @type {string[]} */ ...args) => JSON.parse(asksCli(...args, "--json"));
+    const tidied = json("--tidy");
+    expect(Object.keys(tidied)).toEqual(["expired", "archived", "marked"]);
+    expect(tidied.archived).toEqual([said.id]);
+    const listed = json();
+    expect(listed.map((/** @type {any} */ a) => a.id)).toEqual([q.id]);
+    expect(Object.keys(listed[0])).toEqual(
+      expect.arrayContaining([...FIELDS, "blocks", "card", "relayedAt", "urgency", "reasons"]),
+    );
+    const archived = json("--archived");
+    expect(archived.map((/** @type {any} */ a) => a.id)).toEqual([said.id]);
+    expect(Object.keys(archived[0])).toEqual(expect.arrayContaining([...FIELDS, "archived"]));
+    const relay = json("--relay", "--reports");
+    expect(Object.keys(relay)).toEqual(["questions", "reports"]);
+    expect(relay.questions.map((/** @type {any} */ a) => a.id)).toEqual([q.id]);
+    expect(Object.keys(relay.questions[0])).toEqual(
+      expect.arrayContaining([...FIELDS, "blocks", "card", "urgency", "reasons", "push", "pushLine"]),
+    );
+  });
+
+  it("--short counts what is open in one line, naming the oldest question", () => {
+    const q = question({ now: Date.now() - 2 * HOUR });
+    question();
+    report();
+    dismissAsk(dir, report().id);
+    const out = asksCli("--short");
+    expect(out.trimEnd()).not.toContain("\n");
+    expect(out).toMatch(/\b2 open questions\b.*\b1 report\b/);
+    expect(out).toContain(q.id);
+  });
 
   it("RISA_ASK_REPORT_DAYS sets the report expiry over the default", () => {
     const old = createAsk(dir, {
@@ -213,5 +260,65 @@ describe("asks as the report-review tool (RISA-1703)", () => {
     expect(formatReview([], isLateCard, Date.now(), { left: 2 })).toBe(
       "No open asks. 2 reports left out: the state has moved past them.",
     );
+  });
+});
+
+describe("each option or pair asks refuses, changing nothing", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ["a loose word", ["now"], "now"],
+    ["an unknown option", ["--open"], "--open"],
+    ["an option with no value", ["--relayed"], "--relayed"],
+    ["--cards without --archived", ["--cards"], "go with --archived"],
+    ["--topic without --archived", ["--topic", "demo"], "go with --archived"],
+    ["--move with a flag", ["--move", "--json"], "--move takes no other option"],
+    ["--move with a valued option", ["--move", "--show", "a1"], "--move takes no other option"],
+    ["--pushed without --relayed", ["--pushed"], "--pushed goes with --relayed"],
+    ["--reports without --relay", ["--reports"], "--reports goes with --relay"],
+    ["--shown without --done", ["--shown"], "--shown goes with --done"],
+    ["--shown with --done and an id", ["--done", "a1", "--shown"], "--shown goes with --done"],
+    ["--done alone", ["--done"], "--done needs an id"],
+    ["--done --shown with no batch shown", ["--done", "--shown"], "no batch shown"],
+    ["--show of no ask", ["--show", "a9"], "no ask a9"],
+    ["--to-coordinator with none live", ["--to-coordinator", "a1"], "no coordinator is live"],
+  ])("%s", async (_, args, why) => {
+    vi.stubEnv("RISA_ASKS_DIR", dir);
+    vi.stubEnv("RISA_SESSIONS_DIR", join(dir, "..", "sessions"));
+    const before = question();
+    const exit = vi.spyOn(process, "exit").mockImplementation((code) => {
+      throw new Error(`exit ${code}`);
+    });
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(asks(args)).rejects.toThrow("exit 1");
+    expect(exit).toHaveBeenCalledTimes(1);
+    expect(String(err.mock.calls[0]?.[0])).toContain(why);
+    expect(getAsk(dir, before.id)).toEqual(before);
+  });
+});
+
+describe("asks --relay's order (RISA-5016)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it("lists the asks once the facts are in, so one answered meanwhile is not relayed", async () => {
+    vi.stubEnv("RISA_ASKS_DIR", dir);
+    vi.stubEnv("RISA_SESSIONS_DIR", join(dir, "..", "sessions"));
+    const at = Date.now() - 3_600_000;
+    const [answered, waiting] = [question({ now: at }), question({ text: "Drop it?", now: at })];
+    const facts = await relayFacts(dir);
+    vi.mocked(relayFacts).mockImplementationOnce(async () => {
+      answerAsk(dir, answered.id, "yes");
+      return facts;
+    });
+    const said = vi.spyOn(console, "log").mockImplementation(() => {});
+    await asks(["--relay", "--json"]);
+    const plan = JSON.parse(String(said.mock.calls[0]?.[0]));
+    expect(plan.questions.map((/** @type {any} */ a) => a.id)).toEqual([waiting.id]);
   });
 });
