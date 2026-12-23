@@ -44,7 +44,7 @@
 //                                v<version> tag, the release's hub record (releases.ts
 //                                putRelease: the ids in the commit subjects since the
 //                                previous tag; none: the whole history), then one message
-//                                (message.ts send) to each project an item's `notify`
+//                                (commands/message-send.ts) to each project an item's `notify`
 //                                names. Facts: release=<project>@<version> (<n> items),
 //                                told=<project> (RISA-n, …). No such tag: it records
 //                                nothing (release=none). A throw (a down hub, a refused
@@ -582,7 +582,7 @@ export async function recordPhase(
     const all = await items();
     const tell = notices(release, all);
     if (!tell.length) return result();
-    const sendTo = send ?? (await import("../asks/message.ts")).send;
+    const sendTo = send ?? (await import("../commands/message-send.ts")).send;
     for (const n of tell) {
       const named = n.ids.map((id) => all.find((i) => i.id === id) ?? { id });
       sendTo({ main, project: n.project, text: noticeText(project, version, named), session: "ship" });

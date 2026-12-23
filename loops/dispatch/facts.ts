@@ -34,7 +34,6 @@ import { areasIn } from "../context-map.ts";
 import { storeTopics } from "../planning/door.ts";
 import { cwdOf, processOf, processTable } from "../shared/processes.ts";
 import {
-  isSessionName,
   liveState,
   pendingPid,
   readRecord,
@@ -42,6 +41,7 @@ import {
   wrappedAs,
   writeRecord,
 } from "../sessions/sessions.ts";
+import { isSessionName } from "../shared/session-name.ts";
 import { backlogIds, branchKinds, configPath, loadConfig, toolCmd } from "../config/config.ts";
 import { positive, prdCapOf, readState } from "./state.ts";
 import type { DispatchState, pathsOf } from "./state.ts";

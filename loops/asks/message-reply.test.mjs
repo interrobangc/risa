@@ -13,7 +13,7 @@ import { HubDown, connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { HOMES_FILE } from "../fleet/home.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.ts";
-import { reply, sentList } from "./message.ts";
+import { reply, sentList } from "../commands/message-send.ts";
 import { pickup } from "../messaging/pickup.ts";
 import {
   backlogMailbox,

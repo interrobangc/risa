@@ -26,7 +26,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { age } from "./asks.ts";
+import { age } from "../shared/age.ts";
 import { idOf, raiseSeq, readSeq } from "../shared/folder-seq.ts";
 
 /** The default life, in minutes, and the longest a notice may live. */

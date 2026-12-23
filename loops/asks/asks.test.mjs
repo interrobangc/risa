@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   AskError,
-  age,
   answerAsk,
   archiveAsks,
   awaitsAnswer,
@@ -42,6 +41,7 @@ import {
   tidyAsks,
   withAskLock,
 } from "./asks.ts";
+import { age } from "../shared/age.ts";
 import { toolCmd } from "../config/config.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 

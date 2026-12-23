@@ -174,7 +174,7 @@ export async function runSkeptic({
       turnLine: ONE_SHOT_TURN_LINE,
     });
     // The child is no Risa session: its hooks and `risa` calls must not act as the one that runs it.
-    // RISA_NO_SESSION: it runs in the parent's checkout, and without the marker message.ts callerSession
+    // RISA_NO_SESSION: it runs in the parent's checkout, and without the marker callerSession
     // would take it for the session whose record names that dir.
     const env: NodeJS.ProcessEnv = { ...withoutSession(process.env), RISA_NO_SESSION: "1" };
     for (const name of PARENT_SESSION) delete env[name];

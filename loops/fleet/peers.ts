@@ -97,7 +97,7 @@ function machinePeers(
 /**
  * The machine config's peers alone (peersOf's with a checkout here, without their homes, with
  * their config's name: a send by it reaches the peer, RISA-2429):
- * no store read, so a send's facts (message.ts gather) take them in no git call (RISA-2598).
+ * no store read, so a send's facts (commands/message-facts.ts) take them in no git call (RISA-2598).
  */
 export const repoPeers = (
   main: string,

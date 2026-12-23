@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // risa report: one route for a session to report a tooling fault or an inefficiency
 // (self-healing). The report goes, in one fixed form, to a backlog session through the
-// peer messaging (message.ts `send`): the project's own, or with --risa Risa's own,
+// peer messaging (commands/message-send.ts): the project's own, or with --risa Risa's own,
 // named by the machine config's repo whose config sets `tool.self` (the own one when
 // this project is it; refused, saying why, when no such repo is set up). --upstream
 // also files an ask report (asks.ts `createAsk`, kind `report`) under the topic
@@ -30,7 +30,8 @@ import { readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
-import { AskError, age, createAsk } from "./asks.ts";
+import { AskError, createAsk } from "./asks.ts";
+import { age } from "../shared/age.ts";
 import {
   CONFIG_NAME,
   ConfigError,
@@ -43,7 +44,7 @@ import {
 } from "../config/config.ts";
 import { machineName } from "../config/machine-name.ts";
 import { MachineConfigError, configFor, loadMachineConfig, mainOf } from "../config/machine.ts";
-import { send } from "./message.ts";
+import { send } from "../commands/message-send.ts";
 import { MessageError, hubFailed } from "../messaging/door.ts";
 import { appendEvent } from "../landing/run-log.ts";
 import { StoreError } from "../store/private-store-read.ts";
@@ -272,7 +273,7 @@ export function reportPlace({
   const top = checkoutRoot(cwd);
   const main = named ?? (top ? (mainOf(top) ?? top) : null);
   if (!main) throw new ReportError("not in a project's checkout: run it from one (or pass --main)");
-  // The project's config, as message.ts's send reads it (RISA_CONFIG, set here when unset).
+  // The project's config, as the send's facts read it (RISA_CONFIG, set here when unset).
   // A found RISA_CONFIG naming another or a removed checkout gives way to the current
   // directory's checkout's (configPath); a pin stays, and fails loudly if missing (RISA-1917).
   const configFile = env.RISA_CONFIG ? configPath(env, cwd) : configFor({ top: top ?? main, main });

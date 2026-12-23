@@ -22,7 +22,7 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { jobsIn, writeRecord } from "../test-support/job-record.ts";
 import { unnoticed } from "../test-support/hub-notice.ts";
 import { callerSession } from "../sessions/caller-session.ts";
-import { sendResultHere } from "./message.ts";
+import { sendResultHere } from "../commands/message-send.ts";
 import { tell } from "./wait-tell.ts";
 import { waitRecord } from "../test-support/wait-record.ts";
 import { backlogMailbox, mailboxDir } from "../messaging/messages.ts";

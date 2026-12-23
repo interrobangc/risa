@@ -21,7 +21,7 @@ import {
 } from "../../backlog/test-backlog-queue-fixture.mjs";
 import { tickRead, telling } from "../../backlog/door.ts";
 import { sendNotices } from "../asks/backlog-notices.ts";
-import { send } from "../asks/message.ts";
+import { send } from "./message-send.ts";
 import { loadConfig } from "../config/config.ts";
 import { storeTopics, writePlans } from "../planning/door.ts";
 import { writePrefs } from "../roles/prefs-home.ts";
