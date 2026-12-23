@@ -97,6 +97,7 @@ import {
   writeMarker,
   writeNote,
 } from "./messages.ts";
+import type { Backoff } from "./inbox-sweep.ts";
 import { OUTBOX, drain, queueSigned } from "./outbox.ts";
 import { releaseWatchLock, takeWatchLock, watchLockOf, watcherLive } from "./watch-lock.ts";
 
@@ -106,9 +107,6 @@ type HubCall = (op: string, args?: any) => any;
 /** A hub call through viaHub: `{ down, result }`, or a promise of it. */
 type Via = (op: string, args: any) => any;
 type Out = (line: string) => void;
-
-/** Per session: when it may be told again, and the wait that set it. A sweep's caller keeps it. */
-export type Backoff = Map<string, { at: number; wait: number }>;
 
 /** The names of the sessions live on this machine by MAIN's records, at NOW (default: now). */
 export type LiveSessions = (main: string, now?: number) => Set<string>;

@@ -8,13 +8,11 @@
 // they run, since they can carry a backlog session's RISA_SESSION_NAME. It never reaches a
 // session: `dispatch --restart` takes it out of the dispatcher it starts, session.sh unsets it.
 //
-// The front door loads this file on every command, so it loads what it reads only when asked,
-// and the send is a child (hand-over-send.ts).
-import { spawnSync } from "node:child_process";
+// The front door loads this file on every command, so it loads what it reads, and the send, only
+// when asked.
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { toolCmd } from "../config/config.ts";
+import { loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -32,8 +30,10 @@ const require = createRequire(import.meta.url);
 // By their URLs: a fixture that copies the front door then copies them too (test-loops-files.mjs).
 const LIVE = fileURLToPath(new URL("./coordinator-live.ts", import.meta.url));
 const CALLER = fileURLToPath(new URL("./caller-session.ts", import.meta.url));
+const SEND = fileURLToPath(new URL("../commands/message-send.ts", import.meta.url));
 const liveModule = (): typeof import("./coordinator-live.ts") => require(LIVE);
 const callerModule = (): typeof import("./caller-session.ts") => require(CALLER);
+const sendModule = (): typeof import("../commands/message-send.ts") => require(SEND);
 const sessionsModule = (): typeof import("./sessions.ts") => require("./sessions.ts");
 
 /** The caller's session when it is a live coordinator's to act for, by the records in DIR; else null. */
@@ -64,20 +64,18 @@ export function handOver({
     console.error(`${toolCmd.prd}: ${request.refusal}`);
     return 1;
   }
-  const child = join(dirname(fileURLToPath(import.meta.url)), "hand-over-send.ts");
-  const r = spawnSync(process.execPath, [child, main, session], {
-    env: env as NodeJS.ProcessEnv,
-    input: request.text,
-    stdio: ["pipe", "inherit", "inherit"],
-  });
-  if (r.status === 0) {
+  try {
+    const project = storeNameOf(loadConfig({ env }).config);
+    console.log(sendModule().send({ main, project, text: request.text, session, to: "coordinator", env }));
     console.log(
       `Handed to the live coordinator: ${request.what}. Nothing was done here; it does it and answers you.`,
     );
     return 0;
+  } catch (e) {
+    console.error(`${toolCmd.prd}: ${(e instanceof Error ? e.message : String(e)).replace(/\n/g, "; ")}`);
+    console.error(
+      `${toolCmd.prd}: ${request.what} is the live coordinator's, and wasn't handed to it: nothing was done`,
+    );
+    return 1;
   }
-  console.error(
-    `${toolCmd.prd}: ${request.what} is the live coordinator's, and wasn't handed to it: nothing was done`,
-  );
-  return 1;
 }

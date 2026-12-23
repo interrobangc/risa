@@ -36,7 +36,8 @@ import { MARKER_FILE, defaultHub, hubEnv, parseMarker } from "../store/live-back
 import { mailboxDir, movedBox } from "./messages.ts";
 import { drain } from "./outbox.ts";
 import { PICKUP_SEC, pickup, storeName } from "./pickup.ts";
-import type { Backoff, PickupFacts } from "./pickup.ts";
+import type { Backoff } from "./inbox-sweep.ts";
+import type { PickupFacts } from "./pickup.ts";
 import { releaseWatchLock, takeWatchLock, watchLockOf } from "./watch-lock.ts";
 import { inboxKey, recordWatchedInbox } from "./watch-record.ts";
 

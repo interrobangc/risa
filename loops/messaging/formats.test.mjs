@@ -24,7 +24,7 @@ import {
 } from "./messages.ts";
 import { drain, put } from "./outbox.ts";
 import { pickup } from "./pickup.ts";
-import { send } from "./send.ts";
+import { send, sendResultHere } from "./send.ts";
 import { factsOf, sender } from "./send-fixture.ts";
 import { releaseWatchLock, takeWatchLock, watchLockOf } from "./watch-lock.ts";
 import { inboxKey, recordWatchedInbox } from "./watch-record.ts";
@@ -174,6 +174,14 @@ describe("a sent message", () => {
       expect(await listHere(sessionMailbox(main, "miller", {}), {}, env)).toMatchObject([
         { id: "m1", storeId: record.id, from, text: "Two sacks", inReplyTo: "p1", verified: true },
       ]);
+      // And back: what a send here leaves on the hub has the same fields.
+      const s = sender();
+      const args = { project: "mill", text: "Thanks", to: "miller", inReplyTo: "h1", session: "backlog" };
+      const { line } = await sendResultHere({ ...args, ...s.opts, hub }, factsOf());
+      expect(line).toMatch(/^sent to mill/);
+      const { rows } = await hub("messages.sent", { project: "bakery" });
+      const sent = rows.find((/** @type {any} */ r) => r.record.text === "Thanks").record;
+      expect(Object.keys(sent).sort()).toEqual(Object.keys(record).sort());
     } finally {
       await drop();
     }

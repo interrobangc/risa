@@ -161,6 +161,7 @@ import {
   pickupPass,
   readConsoleKey,
   readNote,
+  sentBySelf,
   speakerOf,
 } from "../messaging/door.ts";
 import type { SentRow, Who } from "../messaging/door.ts";
@@ -275,14 +276,6 @@ function parse(
   }
   return { opts, rest };
 }
-
-/**
- * Whether M is SELF's own send to its own project (`from.session` SELF, `from.project` its
- * `to`): never SELF's wait's to take, or its addressee's wait may never wake (RISA-2699). Pure.
- * SELF: the caller's session name.
- */
-export const sentBySelf = (m: any, self: string | null | undefined): boolean =>
-  !!self && m?.from?.session === self && m?.from?.project === m?.to;
 
 /**
  * Whether the caller is the main backlog session: RISA_SESSION_NAME `backlog` and its
