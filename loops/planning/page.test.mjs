@@ -1,0 +1,80 @@
+// Planning against its page (PAGE.md, RISA-4925): the door exports what seal.json lists and no more
+// and loads with require() beside no backlog/, the seal stops an import it doesn't list, and no
+// module here names what planning must never know.
+import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { brokenSeals } from "../checks/context-report.ts";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import * as door from "./door.ts";
+
+const HERE = import.meta.dirname;
+/** @type {{ door: string, entries: string[], imports: string[], exports: string[], temporary: Record<string, string> }} */
+const seal = JSON.parse(readFileSync(join(HERE, "seal.json"), "utf8"));
+
+/** The names of an ask's, a landing's and a skeptic's modules in TEXT, by path, and a skeptic by any name. @param {string} text */
+const neverNames = (text) =>
+  text.match(/\b(?:asks|landing)\/[\w-]+|\b(?:card-gate|landed)\.(?:ts|mjs)\b|skeptic\w*/gi) ?? [];
+
+/** What the seal says of an import from FROM (its context) to TO. */
+const imported = (
+  /** @type {[string, string]} */ [from, fromContext],
+  /** @type {[string, string]} */ [to, toContext],
+) =>
+  brokenSeals(
+    /** @type {any} */ ({ edges: [{ from, to, fromContext, toContext }], fromShared: [], required: [] }),
+    { planning: /** @type {any} */ ({ ...seal, leaving: {} }) },
+  );
+
+describe("planning's page", () => {
+  it("lists every name the door exports, and none it doesn't", () => {
+    const listed = [...seal.exports, ...Object.keys(seal.temporary)];
+    expect(Object.keys(door).sort()).toEqual(listed.sort());
+  });
+
+  it("names the files run by path, and its door exports none of them", () => {
+    const text = readFileSync(join(HERE, "door.ts"), "utf8");
+    for (const entry of seal.entries) {
+      expect(existsSync(join(HERE, "../..", entry)), entry).toBe(true);
+      expect(text).not.toContain(`from "./${entry.split("/").pop()}"`);
+    }
+  });
+
+  it("has a door that loads with require(), with no backlog/ beside loops/", () => {
+    const root = testTempDir("planning-door-");
+    copyLoops(root, { roots: ["loops/planning/door.ts"] });
+    rmSync(join(root, "backlog"), { recursive: true, force: true });
+    const code = `require(${JSON.stringify(join(root, "loops/planning/door.ts"))})`;
+    const r = runGroup(process.execPath, ["-e", code], { cwd: root, encoding: "utf8" });
+    expect(r.stderr).not.toMatch(/Error/);
+    expect(r.status).toBe(0);
+  });
+
+  it("imports what its seal lists alone, and is imported by its door alone", () => {
+    const own = /** @type {[string, string]} */ (["loops/planning/plan-home.ts", "planning"]);
+    const other = /** @type {[string, string]} */ (["loops/landing/landed.ts", "landing"]);
+    expect(imported(own, ["loops/config/config.ts", "config"])).toEqual([]);
+    expect(imported(own, other)).toHaveLength(1);
+    expect(imported(other, own)).toHaveLength(1);
+    expect(imported(other, [seal.door, "planning"])).toEqual([]);
+  });
+
+  it("finds an ask's, a landing's and a skeptic's module by name, and not in prose", () => {
+    expect(neverNames('import x from "../asks/card-gate.ts"; // landed.ts, skepticDir')).toEqual([
+      "asks/card-gate",
+      "landed.ts",
+      "skepticDir",
+    ]);
+    expect(neverNames("a landing asks for the row; it has landed. Then stop")).toEqual([]);
+  });
+
+  it("is kept by every module: none names what planning must never know", () => {
+    const modules = readdirSync(HERE).filter((f) => !/\.test\.mjs$|\.md$|-fixture\.ts$/.test(f));
+    const found = modules.flatMap((f) =>
+      neverNames(readFileSync(join(HERE, f), "utf8")).map((w) => `${f}: ${w}`),
+    );
+    expect(modules).toContain("plan-home.ts");
+    expect(found).toEqual([]);
+  });
+});

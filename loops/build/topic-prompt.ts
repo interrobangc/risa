@@ -17,7 +17,7 @@ import { readRules } from "../asks/skeptics.ts";
 import { backlogIds, configPath, loadConfig, planningStore } from "../config/config.ts";
 import { sh } from "../dispatch/base.ts";
 import { hasMarker } from "../dispatch/lander-store.ts";
-import { planAnswer, status } from "../planning/plan-copy.ts";
+import { copyStatus, planAnswer } from "../planning/door.ts";
 import { describe, prompt } from "../roles/door.ts";
 import type { Prompt, PromptFacts } from "../roles/door.ts";
 import { topicFlags } from "../sessions/builder-topic.ts";
@@ -56,7 +56,9 @@ export const planningConfig = ({ env, main }: Gathering) =>
 function storeTopic(g: Gathering, here: string, topic: string): boolean {
   if (planningStore(g.project.config) === null) return false;
   try {
-    return planAnswer(status(planningConfig(g), topic, here, { env: g.env }).lines.join("\n")) === "store";
+    return (
+      planAnswer(copyStatus(planningConfig(g), topic, here, { env: g.env }).lines.join("\n")) === "store"
+    );
   } catch (e) {
     console.error(`prompt: where ${topic}'s plan is kept can't be read: ${said(e)}`);
     return false;

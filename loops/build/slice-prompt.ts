@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { isFixTopic } from "../asks/skeptic-briefs.ts";
 import { backlogIds, planningStore } from "../config/config.ts";
 import { projectNamed, sideNames } from "../landing/cross.ts";
-import { planText } from "../planning/plan-home.ts";
+import { planText } from "../planning/door.ts";
 import { describe, prompt } from "../roles/door.ts";
 import type { Prompt, PromptFacts } from "../roles/door.ts";
 import { PromptRefusal, commonFacts, gathering, runScript, whyOf } from "../sessions/prompt-facts.ts";

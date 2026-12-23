@@ -1,20 +1,74 @@
 # Planning
 
-A stub (RISA-4784): what this area is and what it must never know, written before it receives code from backlog. Its own round writes its door and its modules. Code that arrives before then is a move, said to be one, and is read against this page.
+The page accepted by rewrite-review on 2026-12-22 under the user's delegation (RISA-4925). Every change here is read against it.
 
-**What it is:** planning turns a topic into a plan others can build from: it keeps where a plan lives and its working copies, reads its parts and their size, and holds the card the user answers before it.
+**What it is:** planning turns a topic into a plan others can build from. It keeps where a plan lives and its working copies, reads a plan's parts, their fields and their state, checks a plan before it is built, says how a topic is to be built (the planner's model, one builder or slices), and holds the card's text. It starts nothing and asks nobody.
+
+**Its door** (`door.ts`, the only thing other code may use):
+
+- **Where a plan is:** its home, the private store or the repo (`planHome`), its path in the store (`planPath`), its text, at a commit too (`planText`), its kinds (`PLAN_KINDS`), which topics have one in the store (`storeTopics`), and the write of its files (`writePlans`).
+- **A working copy:** `pullPlan`, `savePlan`, `copyStatus` and `showPlan` (`risa backlog plans pull|save|status|show`, which `loops/commands/backlog-front.ts` runs), with what a status says of the plan's home (`planAnswer`), the copy's path (`localPath`), its text as its project's Prettier has it (`formatted`), a copy formatted again (`reformat`), and the refusal they throw (`PlanError`).
+- **The one-time move to the store:** `checkPlans`, `movePlans`, and which topics are too busy to move (`busyTopics`, `busyBranches`).
+
+Still to come, by the part of RISA-4925 that brings it: a plan's parts, their sections and fields (2); one reader of its _Status_ (3); one path and one read at a commit (4); the plan check and the anchors (5); sizing (6); the card's text (7).
+
+Other code gets parsed parts and rows, never a path built by hand or a pattern over the plan's text.
+
+**Run by path** (`entries` in `seal.json`): `plan-sync.ts` and `status-trim.ts`.
 
 ## What it must never know
 
-- How the backlog stores its items and topics: it asks backlog's door, and hands in which topics have a plan.
-- What runs next, or on which machine: scheduling knows.
-- How an ask is stored or delivered: attention knows.
+Each rule prevents a mistake already made once.
 
-## Receiving from backlog
+- How an ask is stored, numbered or answered, or who waits. _Mistake: the card's ask and its gate create, answer and dismiss asks._
+- Whether a topic landed, or what its branch holds: the caller hands it in. _Mistake: the builder's default imports landing's `holdsCode`._
+- A skeptic's verdict, or where skeptics write. _Mistake: the card's section holds the skeptic records' folder, so callers wanting only that import the card._
+- What runs next, on which machine, or the lanes: scheduling knows.
+- How the backlog stores items and topics: it asks backlog's door.
+- Which tests a change needs, or the context map's file: handed in.
 
-Plans (`backlog/PAGE.md`, RISA-4799), moved as they were:
+Others must never:
 
-- `plan-home.ts`: a plan's home, the private store or the repo, and which topics have one there. `plan-copy.ts`: its copy in a worktree. `plan-sync.ts`: a branch's plan files through a sync, run by path.
-- `status-trim.ts`: the trim of a plan's _Status_, which reads the same columns.
-- `risa backlog plans` stays a word: `loops/commands/backlog-front.ts` runs it.
-- `plans-move.ts`: the plans' half of the one-time move to the store (`risa backlog to-store`), and which topics are too busy to move. `loops/commands/backlog-moves.ts` joins it to the backlog's half and hands in who claims a topic. It goes when every project is on the hub.
+- Build a plan's path by hand. _Mistake: `risa rm` and a landing read `plans/` whatever `paths.plans` said, and the published plan's read existed twice._
+- Parse a plan's text. _Mistake: three readers of *Status* that differed._
+
+## How to abstract here
+
+A fact of another area is a value the caller hands in: whether the branch holds code, the running topics' hot paths, a way to run the backlog, the config. Missing one, a function refuses; it never reads the other area.
+
+## Modules
+
+- `door.ts`: all others import. It loads with `require()`, and nothing it loads ends the process.
+- `plan-home.ts`: a plan's home, its text and the write of its files. `plan-copy.ts`: its copy in a worktree. `plan-sync.ts`: a branch's plan files through a sync.
+- `status-trim.ts`: the trim of a plan's _Status_ into its history.
+- `plans-move.ts`: the plans' half of the one-time move to the store (`risa backlog to-store`), and which topics are too busy to move. `loops/commands/backlog-moves.ts` joins it to the backlog's half and hands in who claims a topic.
+
+## Not here yet
+
+Each stays where it is, takes only the door, and waits:
+
+- The card's ask and gate (`loops/asks/card.ts`, `card-gate.ts`): attention's round, with an ask port handed in, and the gate's read of running topics' hot files with them.
+- `loops/asks/card-goals.ts` and the skeptic records' folder: review's round.
+- `loops/landing/plan-finish.ts` and `land.sh`'s plan text: landing's round.
+- `loops/build/slice-brief.ts` and `slice-prompt.ts`: build's.
+- The shell scripts that name a plan's path: their own domains' rounds.
+- `plans-move.ts` goes when every project is on the hub.
+- Held, not built: the size score (RISA-1756), which sits beside sizing, and the model override (RISA-2114), beside the planner's flags. The door must not block them.
+
+## Imports
+
+The base (config, the store module its seal names, the shared helpers), backlog's door and agent roles' door; nothing of asks, landing, sessions, build, dispatch, fleet or checks. Backlog's door is loaded on a call: prompts, hooks and jobs run where no `backlog/` lies beside `loops/`. Other code imports only its door. `pnpm contexts` fails on either, by `seal.json`; a module still imported past the list is under its `leaving`, with the part that ends it.
+
+## Formats that must not change
+
+- `<topic>-prd.md`, `-plan.md` and `-history.md`, in the store and under `paths.plans`.
+- `risa-plans/<topic>.base` and `.aside` in the git dir, and the `info/exclude` lines.
+- A plan's _Status_ tables (Slice or Part, Item, State, Merge), its Slice and Part sections and their fields, and the PRD's _Card_.
+- The words `risa backlog plans pull|save|status|show` (`planAnswer` reads `status`), `risa card`, `risa status-trim`, `risa anchors`; the path `loops/check-plan.mjs`; the builder's default's `mark <why>` line.
+- The config keys `paths.plans`, `inbox.planning` and `planning.card`.
+
+Caretook keeps its own copy of the _Status_ reading (`scripts/project/status-trim.mjs`), not ours to change here.
+
+## What keeps this page true
+
+`page.test.mjs`, on what `seal.json` lists: the door's names, that it loads with no `backlog/` beside `loops/`, the imports, and that no module here names an ask's, a landing's or a skeptic's module.

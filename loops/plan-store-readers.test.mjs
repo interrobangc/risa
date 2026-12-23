@@ -7,7 +7,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { writePlans } from "./planning/plan-home.ts";
+import { writePlans } from "./planning/door.ts";
 import { CONFIG_NAME, loadConfig } from "./config/config.ts";
 import { run } from "./landing/cross-gate.ts";
 import { tempDir } from "./test-support/test-temp.mjs";

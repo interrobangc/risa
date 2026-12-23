@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { delimiter, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { envOf, git, side, useQueueFixture } from "../../backlog/test-backlog-queue-fixture.mjs";
-import { writePlans } from "../planning/plan-home.ts";
+import { writePlans } from "../planning/door.ts";
 import { runGroup } from "../test-support/test-temp.mjs";
 
 useQueueFixture("start-read-");
