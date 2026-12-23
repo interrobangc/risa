@@ -104,9 +104,9 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { scriptLoops } from "./release-script.ts";
-import { isCodex, isHeadless } from "./headless.ts";
-import { adapterFor, claudeChoiceFor, claudeEnv } from "../providers/door.ts";
-import { agentFor } from "./agent-cli.ts";
+import { isHeadless } from "./headless.ts";
+import { accountChoice, accountEnv, accountsProgram, adapterFor, programOf } from "../providers/door.ts";
+import { AGENT_CLI_VAR, agentFor } from "./agent-cli.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { CAPTAIN_SESSION, pickCaptain } from "./captain.ts";
 import { plannerModelFor } from "./planner-model.ts";
@@ -126,11 +126,11 @@ import {
   permissionModeOf,
   tenderToolsOf,
 } from "../config/machine.ts";
-import { CLAUDE, CODEX } from "../config/host.ts";
+import { DEFAULT_PROGRAM } from "../config/names.ts";
 
-/** The environment the claude of a session of KIND in MAIN's repo runs with (its config folder). */
-const claudeEnvOf = (kind: string, main: string | null) =>
-  claudeEnv(process.env, claudeChoiceFor({ main, role: countsAs(kind).project }));
+/** The environment a session of KIND in MAIN's repo runs with (its account's folder). */
+const envOf = (kind: string, main: string | null) =>
+  accountEnv(process.env, accountChoice({ main, pin: countsAs(kind).project })?.dir);
 
 // Whether a plan's _Status_ records run-through: rotate-facts.ts's, light for rotate-into.sh (RISA-3719).
 export { runThrough };
@@ -155,8 +155,8 @@ const TENDER = "tender";
 /** The coordinator's session name. */
 const COORDINATOR = "coordinator";
 
-/** The logs a session's conversation is looked for in: a program with an attach line's, the default one. */
-const logs = () => adapterFor(null).wrote;
+/** The logs a session's conversation is looked for in: those of the machine's accounts. */
+const logs = () => accountsProgram().wrote;
 
 /** The inbox session's directory: its record's, else RISA_INBOX_DIR, else ~/.risa/inbox (prd.sh's). */
 export function inboxDirOf(record: { dir?: string } | null | undefined, env = process.env) {
@@ -173,8 +173,8 @@ export function inboxDirOf(record: { dir?: string } | null | undefined, env = pr
 export function inboxUntrusted(
   dir: string,
   {
-    projects = logs().root(claudeEnvOf("inbox", ownMain())),
-    trusts = (real: string) => adapterFor(null).account.trusts(real, claudeEnvOf("inbox", ownMain())),
+    projects = logs().root(envOf("inbox", ownMain())),
+    trusts = (real: string) => accountsProgram().account.trusts(real, envOf("inbox", ownMain())),
   } = {},
 ) {
   const ask = `run \`${toolCmd.prd} inbox\` once by hand and accept the folder`;
@@ -251,7 +251,7 @@ export function chooseCommand({
   carryOn = false,
   headless = undefined,
   permissionMode = DEFAULT_PERMISSION_MODE,
-  codexModel = undefined,
+  programModel = undefined,
 }: {
   dir: string;
   branch: string;
@@ -275,8 +275,8 @@ export function chooseCommand({
   carryOn?: boolean;
   headless?: HeadlessFacts | undefined;
   permissionMode?: string;
-  /** A Codex record's model: its role's on the machine, else the record's. */
-  codexModel?: string | undefined;
+  /** The model of a record on another program than the default one: its role's on the machine, else the record's. */
+  programModel?: string | undefined;
 }): Choice {
   const kindOf = branchKinds().kindOf(branch);
   const name = kindOf && kindOf !== "slice" ? branchKinds().nameOf(branch, kindOf) : null;
@@ -289,12 +289,16 @@ export function chooseCommand({
   const session = `${kind}-${topic}`;
   const auto = statusAuto || record?.auto === true;
   const managed = record?.managed === true;
+  const program = adapterFor(record);
+  const other = program.id !== DEFAULT_PROGRAM;
   // The planner's and the orchestrator's are read with their row, by the caller.
   const given = { plan: plannerModel, prd: orchestrator, hotfix: undefined }[kind];
-  const model =
-    given ??
-    describe(kind, { when: "reopen", recorded: { provider: CLAUDE, model: record?.model } }).model.claude;
-  const modelArg = `${model ? `--model ${sh(model)} ` : ""}--permission-mode ${sh(permissionMode)} `;
+  const model = other
+    ? (programModel ?? record?.model)
+    : (given ??
+      describe(kind, { when: "reopen", recorded: { provider: DEFAULT_PROGRAM, model: record?.model } }).model
+        .claude);
+  const modelArg = `${model ? `--model ${sh(model)} ` : ""}${program.can.permissionMode ? `--permission-mode ${sh(permissionMode)} ` : ""}`;
   // The prompt script beside the wrapper: the tool's own, which the project doesn't have.
   const ps = sh(join(scriptLoops(wrapper), "prompt.sh"));
   const prompt =
@@ -306,11 +310,12 @@ export function chooseCommand({
   // A rotation cut short, or a lander mark: never the old conversation.
   const freshOnly = !!record?.rotating || !!record?.lander;
   const flags = `${auto ? " --auto" : ""}${managed ? " --managed" : ""}`;
-  if (isCodex(record)) {
-    const codexPrompt = `RISA_AGENT_CLI=codex ${prompt}`;
+  const cli = other ? ` --cli ${sh(program.id)}` : "";
+  const asked = `${other ? `${AGENT_CLI_VAR}=${sh(program.id)} ` : ""}${prompt}`;
+  if (!program.can.attach) {
     // A record with its thread resumes through headless.ts's resume (the runner's): a live driver
     // takes the prompt as input, a dead one is replaced by a driver resuming the thread. A rotation
-    // cut short or a lander mark starts afresh when dead, as for Claude.
+    // cut short or a lander mark starts afresh when dead, as for any other.
     if (record?.sessionId && (headless?.live || !freshOnly))
       return {
         session,
@@ -320,17 +325,14 @@ export function chooseCommand({
         managed,
         mode: "resume" as const,
         headless: true as const,
-        command: `cd ${sh(dir)} && ${sh(wrapper)} ${session} --headless --cli codex --resume${flags} -- ${carryOn && kind !== "hotfix" ? sh(carryOnPrompt(kind, topic)) : `"$(${codexPrompt})"`}`,
+        command: `cd ${sh(dir)} && ${sh(wrapper)} ${session} --headless${cli} --resume${flags} -- ${carryOn && kind !== "hotfix" ? sh(carryOnPrompt(kind, topic)) : `"$(${asked})"`}`,
       };
     if (headless?.live)
       throw new Error(
-        `open: ${session} is live on Codex${record?.pid ? ` (pid ${record.pid})` : ""} with no thread to send input to`,
+        `open: ${session} is live on ${program.label}${record?.pid ? ` (pid ${record.pid})` : ""} with no thread to send input to`,
       );
-    const cmodel = codexModel ?? record?.model;
-    if (!cmodel) throw new Error(`open: ${session} is a Codex record with no model to start it on`);
-    const text = carryOn
-      ? `printf '%s\\n\\n' ${sh(carryOnPrompt(kind, topic))}; ${codexPrompt}`
-      : codexPrompt;
+    if (!model) throw new Error(`open: ${session} is a ${program.label} record with no model to start it on`);
+    const text = carryOn ? `printf '%s\\n\\n' ${sh(carryOnPrompt(kind, topic))}; ${asked}` : asked;
     return {
       session,
       kind,
@@ -339,7 +341,7 @@ export function chooseCommand({
       managed,
       mode: "fresh" as const,
       headless: true as const,
-      command: `cd ${sh(dir)} && ${sh(wrapper)} ${session}${flags} --headless --cli codex -- --model ${sh(cmodel)} "$(${text})"`,
+      command: `cd ${sh(dir)} && ${sh(wrapper)} ${session}${flags} --headless${cli} -- --model ${sh(model)} "$(${text})"`,
     };
   }
   const base = { session, kind, topic, auto, managed };
@@ -358,13 +360,13 @@ export function chooseCommand({
       ...base,
       mode: "resume" as const,
       headless: true as const,
-      command: `cd ${sh(dir)} && ${sh(wrapper)} ${session} --headless --resume${flags} -- ${carryOn && kind !== "hotfix" ? sh(carryOnPrompt(kind, topic)) : `"$(${prompt})"`}`,
+      command: `cd ${sh(dir)} && ${sh(wrapper)} ${session} --headless${cli} --resume${flags} -- ${carryOn && kind !== "hotfix" ? sh(carryOnPrompt(kind, topic)) : `"$(${asked})"`}`,
     };
   return {
     ...base,
     mode: "fresh" as const,
     headless: true as const,
-    command: `cd ${sh(dir)} && ${sh(wrapper)} ${session}${flags} --headless -- ${modelArg}--remote-control ${session} "$(${prompt})"`,
+    command: `cd ${sh(dir)} && ${sh(wrapper)} ${session}${flags} --headless${cli} -- ${modelArg}${program.can.remoteControl ? `--remote-control ${session} ` : ""}"$(${asked})"`,
   };
 }
 
@@ -431,7 +433,7 @@ export function chooseMainCommand({
     when: "reopen",
     tools: tenderTools,
     configured: tender ? env.RISA_TENDER_MODEL : null,
-    recorded: { provider: CLAUDE, model: record.model },
+    recorded: { provider: DEFAULT_PROGRAM, model: record.model },
   });
   const model = gets.model.claude;
   const only = gets.tools.claude?.only;
@@ -611,10 +613,10 @@ function headlessFacts(
   projects: string | undefined,
 ): HeadlessFacts {
   const live = !!record && isHeadless(record) && recordLive(record);
-  const env = claudeEnvOf(kind, main);
-  // A Codex run has no attach line (chooseCommand resumes it instead).
+  const env = envOf(kind, main);
+  // A program without attach has no attach line (chooseCommand resumes it instead).
   const attachLine =
-    live && !isCodex(record)
+    live && adapterFor(record).can.attach
       ? execFileSync(
           process.execPath,
           [fileURLToPath(new URL("./headless.ts", import.meta.url)), "attach-line", name],
@@ -626,7 +628,7 @@ function headlessFacts(
       : undefined;
   const id = record?.sessionId;
   const transcript = !!id && logs().has(projects ?? logs().root(env), record?.dir || dir, id);
-  return { live, configDir: adapterFor(null).account.home(env), transcript, attachLine };
+  return { live, configDir: accountsProgram().account.home(env), transcript, attachLine };
 }
 
 /**
@@ -641,13 +643,18 @@ export function sessionBranch(dir: string, branch: string) {
   return topic ? branchKinds().branch("plan", topic) : "";
 }
 
-/** The model a Codex session of KIND opens again on: its role's on MACHINE, else the one RECORDED. */
-const codexModelOf = (kind: string, machine: Machine | null, recorded: string | undefined) =>
+/** The model a session of KIND on PROVIDER, not the default program, opens again on: its role's on MACHINE, else the one RECORDED. */
+const programModelOf = (
+  provider: string,
+  kind: string,
+  machine: Machine | null,
+  recorded: string | undefined,
+) =>
   describe(kind, {
     when: "reopen",
     machine: agentFor(countsAs(kind).machine, machine),
-    recorded: { provider: CODEX, model: recorded },
-  }).model.codex;
+    recorded: { provider, model: recorded },
+  }).model[provider];
 
 /** Reads the worktree's facts (branch, transcript, plan, session record) and chooses. */
 export function chooseFor(
@@ -681,7 +688,9 @@ export function chooseFor(
     ...(kind === "prd" ? { orchestrator: orchestratorModelFor(topic, main, record) } : {}),
     carryOn,
     permissionMode: permissionModeOf(machine),
-    ...(isCodex(record) ? { codexModel: codexModelOf(kind, machine, record?.model) } : {}),
+    ...(programOf(record) !== DEFAULT_PROGRAM
+      ? { programModel: programModelOf(programOf(record), kind, machine, record?.model) }
+      : {}),
     headless: headlessFacts(`${kind}-${topic}`, record, dir, kind, main, sessions, projects),
   });
 }

@@ -6,7 +6,8 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { limitActions, sessionDrains, swapActions, SWAP_GRACE_MIN } from "./drain-core.ts";
-import { codexAccount, isCodexAccount, readReadings, readUsage } from "../cost/usage.ts";
+import { adapterFor, isOwnAccount } from "../providers/door.ts";
+import { readReadings, readUsage } from "../cost/usage.ts";
 import { accountReadings } from "../cost/usage-notice.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
@@ -17,7 +18,7 @@ const iso = (ms) => new Date(ms).toISOString();
 const lines = { drain: 95, stop: 98 };
 // A fictional Codex home, and a fictional Claude config folder beside Claude Code's default (null).
 const ENV = { CODEX_HOME: "/x/fictional-codex", HOME: "/x/fictional-home" };
-const CODEX = codexAccount(ENV);
+const CODEX = adapterFor("codex").account.key(ENV);
 const OTHER = "/x/fictional-claude-b";
 const reading = (session, account, percent, pid = 1) => ({
   session,
@@ -27,10 +28,10 @@ const reading = (session, account, percent, pid = 1) => ({
 });
 const live = (name, pid, kind) => ({ name, pid, live: true, managed: true, kind });
 
-describe("isCodexAccount", () => {
+describe("isOwnAccount", () => {
   it("is a codex: account only", () => {
-    expect(isCodexAccount(CODEX)).toBe(true);
-    for (const a of [null, undefined, OTHER, "/x/codex:"]) expect(isCodexAccount(a)).toBe(false);
+    expect(isOwnAccount(CODEX)).toBe(true);
+    for (const a of [null, undefined, OTHER, "/x/codex:"]) expect(isOwnAccount(a)).toBe(false);
   });
 });
 

@@ -1,7 +1,7 @@
 // What a role gets, from the table (table.ts) and the facts handed in (PAGE.md). It reads nothing:
 // a fact the answer depends on comes from the caller, and a role the table lacks is a fault.
 import type { AgentCli } from "../config/machine.ts";
-import { AGENTS, ROLES } from "./table.ts";
+import { AGENTS, OTHER, ROLES } from "./table.ts";
 import type {
   Agent,
   AgentName,
@@ -53,7 +53,7 @@ export type RoleGets = {
   limits: Limits;
   /** Whether a project's `roles.<role>.context` sets its limits. */
   limitsSet: boolean;
-  tools: Partial<Record<AgentCli, Tools>>;
+  tools: Record<AgentCli, Tools>;
   agents: Readonly<Record<AgentName, Agent>>;
   drops: Drop[];
   settings: Role["settings"];
@@ -87,7 +87,11 @@ const ANSWERS: Record<
 /** The model wanted of each provider for ROLE, given FACTS. */
 function modelsOf(role: Role, facts: RoleFacts): WantedModels {
   const model: WantedModels = {};
-  for (const [provider, rules] of Object.entries(role.models)) {
+  // One the table names no models for is asked of only where a fact names it.
+  const others = [facts.machine?.cli, facts.recorded?.provider]
+    .filter((p): p is string => !!p && !Object.hasOwn(role.models, p))
+    .map((p): [string, typeof OTHER] => [p, OTHER]);
+  for (const [provider, rules] of [...Object.entries(role.models), ...others]) {
     const rule = rules[facts.when] ?? rules.otherwise;
     if (!rule) continue;
     let wanted = rule.usual;

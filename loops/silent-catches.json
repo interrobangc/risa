@@ -59,7 +59,7 @@
   "loops/config/repo-visibility.ts": 1,
   "loops/config/setup.ts": 2,
   "loops/config/types-link.ts": 4,
-  "loops/cost/cost-standing.ts": 7,
+  "loops/cost/cost-standing.ts": 6,
   "loops/cost/cost.ts": 7,
   "loops/cost/escapes.ts": 1,
   "loops/cost/usage.ts": 3,

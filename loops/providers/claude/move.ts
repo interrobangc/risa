@@ -15,7 +15,6 @@ import {
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { projectFolder } from "./home.ts";
-import { accountsOf } from "../../config/machine.ts";
 import { editJsonFile, isInside, realish } from "../../shared/paths.ts";
 import type { CheckoutMove, Follow } from "../transcripts.ts";
 import { claudeHome, claudeState } from "./home.ts";
@@ -24,19 +23,15 @@ import { folderPath } from "./links.ts";
 type Env = Record<string, string | undefined>;
 
 /**
- * The Claude config folders the machine uses: the default one, CLAUDE_CONFIG_DIR's, each
- * account's, each repo's claudeConfigDir value or values; existing ones, one per real path.
+ * The Claude config folders the machine uses: the default one, CLAUDE_CONFIG_DIR's and NAMED;
+ * existing ones, one per real path.
  */
-function homes({ machine, env }: Parameters<Follow["homes"]>[0]) {
+function homes({ named, env }: Parameters<Follow["homes"]>[0]) {
   const penv = env as NodeJS.ProcessEnv;
   const dirs = [join(env.HOME || homedir(), ".claude")];
   if (env.RISA_CLAUDE_CONFIG_DIR) dirs.push(folderPath(env.RISA_CLAUDE_CONFIG_DIR, penv));
   if (env.CLAUDE_CONFIG_DIR) dirs.push(resolve(claudeHome(penv)));
-  for (const a of accountsOf(machine as any)) dirs.push(folderPath(a.dir, penv));
-  for (const r of machine?.repos ?? []) {
-    const c = r.claudeConfigDir;
-    for (const d of typeof c === "string" ? [c] : c ? Object.values(c) : []) dirs.push(folderPath(d, penv));
-  }
+  for (const d of named) dirs.push(folderPath(d, penv));
   const seen = new Set();
   const out: string[] = [];
   for (const d of dirs) {

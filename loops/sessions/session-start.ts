@@ -5,17 +5,18 @@
 // refusals, and a step that never answers is named by the files it never wrote.
 //
 //   node session-start.ts --out <dir> --claim <name> <pid> [--alone start|rotation] [--begun <ms>]
-//     [--release <package.json>] [--claude-version <bin>]
-//     --how plain|terminal|background|codex|resume --kind <kind> --role <role> --main <dir>
+//     [--release <package.json>] [--cli <program>]
+//     --how plain|terminal|background|resume --kind <kind> --role <role> --main <dir>
 //     --project <name> -- <the session's words…>
 //
 // Per step, in this order: node (this Node's version; under 24 nothing else runs), claim
 // (sessions.ts claimPending, with the wrapper's own begin in ms when --begun gives it, RISA-1973:
-// exit 3 refused, its pid or why; a refusal or failure ends the run), words (launch-words.ts: the
+// exit 3 refused, its pid or why; a refusal or failure ends the run), words (its program's reading of them: the
 // model, the remote-control name, the conversation's id, a fresh one for a hotfix that names none,
 // whether it goes on with one, and their permission mode, a line each), release (package.json's version, empty when unreadable),
-// permission-mode (the words' own, else machine.ts's; 2: the config didn't load), claude-version (BIN
-// --version against skeptic-agents.ts's minimum), launch (below; 2 on a failure) and session-names
+// permission-mode (the words' own, else machine.ts's; empty for a program that takes none; 2: the config didn't
+// load), version (the program's own answer: too old, or what kept it from being asked), launch (below, its answer
+// the command the record names; 2 on a failure) and session-names
 // (session-names.ts startNamed: the display name, then the persona). Each writes <step>.out (its
 // answer), <step>.err (its failure's words, also on stderr) and last <step>.code ("<exit> <ms>"); a
 // step that fails ends the run, but for the names, the last. The step modules load on use, after the
@@ -25,13 +26,11 @@
 // ending its words with a NUL: `env`, what the session's environment changes of this one (`NAME=value`,
 // or a bare `NAME` to unset), and for a terminal `args`, its command line. The names step writes `args`
 // again under the name it drew, so names that never answer leave the plain one (RISA-1963).
-import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
-import { launchWords } from "./launch-words.ts";
-import type { LaunchWords } from "./launch-words.ts";
+import type { LaunchWords } from "../providers/door.ts";
 
 type Answer = { code: number; out?: string; err?: string };
 type Step = { step: string; run: () => Answer | Promise<Answer> };
@@ -40,14 +39,13 @@ const MIN_NODE = 24;
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-const HOWS = ["plain", "terminal", "background", "codex", "resume"];
+const HOWS = ["plain", "terminal", "background", "resume"];
 
 type Opts = { [flag: string]: string | undefined } & { "--out": string; "--claim": string; "--how": string };
 
 /** ARGV's options, `--claim`'s pid apart as `pid`, and the words after `--`. */
 export function parseArgs(argv: string[]): { opts: Opts; pid: string; words: string[] } {
-  const takes =
-    "--out --claim --alone --begun --release --claude-version --how --kind --role --main --project";
+  const takes = "--out --claim --alone --begun --release --cli --how --kind --role --main --project";
   const opts: Record<string, string | undefined> = {};
   const dash = argv.indexOf("--");
   const own = dash < 0 ? argv : argv.slice(0, dash);
@@ -115,17 +113,18 @@ function stepsOf({ opts, pid: p, words: given }: ReturnType<typeof parseArgs>): 
       }
     },
   });
+  // Loaded after the claim, as every step's module.
+  const programOf = async () => (await import("../providers/door.ts")).adapterFor(opts["--cli"]);
   let words: LaunchWords = { others: [] };
   if (how !== "plain" && how !== "resume")
     steps.push({
       step: "words",
-      run: () => {
-        words = launchWords(given);
+      run: async () => {
+        words = (await programOf()).words(given);
         const c = words.conversation;
         // A fresh hotfix's conversation is given an id, kept so a reopen goes on with that one (RISA-1186). In
         // the background the program picks it, and the record keeps the row's (RISA-3012).
-        const fresh =
-          kind === "hotfix" && how === "terminal" && !c && !words.others.includes("--fork-session");
+        const fresh = kind === "hotfix" && how === "terminal" && !c && !words.copy;
         if (fresh) words.conversation = { id: randomUUID() };
         const now = words.conversation;
         const id =
@@ -133,7 +132,7 @@ function stepsOf({ opts, pid: p, words: given }: ReturnType<typeof parseArgs>): 
             ? ""
             : "id" in now
               ? now.id
-              : ("resume" in now && now.resume) || words.id || "";
+              : (!words.copy && "resume" in now && now.resume) || words.id || "";
         return {
           code: 0,
           out: [words.model, words.remote, id, c && !("id" in c) ? "goes-on" : "", words.permissionMode].join(
@@ -161,6 +160,7 @@ function stepsOf({ opts, pid: p, words: given }: ReturnType<typeof parseArgs>): 
       step: "permission-mode",
       run: async () => {
         if (words.permissionMode) return { code: 0, out: words.permissionMode };
+        if (!(await programOf()).can.permissionMode) return { code: 0 };
         const { loadMachineConfig, permissionModeOf, MachineConfigError } =
           await import("../config/machine.ts");
         try {
@@ -173,19 +173,12 @@ function stepsOf({ opts, pid: p, words: given }: ReturnType<typeof parseArgs>): 
         }
       },
     });
-  const bin = opts["--claude-version"];
-  if (bin)
+  if (how === "terminal" || how === "background")
     steps.push({
-      step: "claude-version",
+      step: "version",
       run: async () => {
-        const r = spawnSync(bin, ["--version"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-        const line = `${r.stdout ?? ""}${r.stderr ?? ""}`.trim();
-        if (r.status !== 0)
-          return { code: 1, err: `${bin} --version failed: ${line || (r.error?.message ?? "")}` };
-        const { MIN_CLAUDE, claudeVersionOk } = await import("../asks/skeptic-agents.ts");
-        if (claudeVersionOk(line)) return { code: 0 };
-        const found = /(\d+)\.(\d+)\.(\d+)/.exec(line)?.slice(1).join(".") ?? `no version in "${line}"`;
-        return { code: 1, err: `Claude Code is too old: found ${found}, Risa needs ${MIN_CLAUDE} or later` };
+        const { problem, skipped } = (await programOf()).version();
+        return problem ? { code: 1, err: problem } : { code: 0, out: skipped };
       },
     });
   // The launch step's command line, the name a person sees still to be filled in where SHOWN stands.
@@ -200,7 +193,8 @@ function stepsOf({ opts, pid: p, words: given }: ReturnType<typeof parseArgs>): 
     step: "launch",
     run: async () => {
       const { SESSION_ENV, launchOf, onAccount } = await import("./launch-facts.ts");
-      const { adapterFor, withoutSession } = await import("../providers/door.ts");
+      const { withoutSession } = await import("../providers/door.ts");
+      const program = await programOf();
       // Nor the session it was started from (RISA-1187), nor what that one's hooks go by.
       const env = withoutSession(process.env);
       for (const k of SESSION_ENV) delete env[k];
@@ -214,6 +208,7 @@ function stepsOf({ opts, pid: p, words: given }: ReturnType<typeof parseArgs>): 
             name,
             kind,
             role,
+            cli: program.id,
             background: false,
             words,
             display: SHOWN,
@@ -223,12 +218,12 @@ function stepsOf({ opts, pid: p, words: given }: ReturnType<typeof parseArgs>): 
             cwd: process.cwd(),
             env,
           });
-          const got = adapterFor(null).terminal(asked);
+          const got = program.terminal(asked);
           args = got.args;
           writeArgs(`${words.remote} (${project})`);
           writeWords(join(out, "env"), envChanges(process.env, got.env));
         } else writeWords(join(out, "env"), envChanges(process.env, onAccount(env, kind, main, name)));
-        return { code: 0 };
+        return { code: 0, out: how === "plain" ? "" : program.command(how !== "terminal") };
       } catch (e) {
         return { code: 2, err: `launch: ${message(e)}` };
       }

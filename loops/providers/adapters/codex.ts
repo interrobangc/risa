@@ -20,8 +20,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CODEX } from "../../config/host.ts";
-import type { CodexEffort } from "../../config/machine.ts";
+import type { Effort } from "../../config/machine.ts";
 import {
   SOCKET_PATH_MAX,
   codexFileOf,
@@ -30,8 +29,10 @@ import {
   readDriverState,
   type DriverSpec,
 } from "../codex/files.ts";
+import { CODEX } from "../codex/home.ts";
 import { codexHooks } from "../codex/hooks.ts";
 import { account } from "../codex/login.ts";
+import { codexWords } from "../codex/words.ts";
 import { wrote } from "../codex/wrote.ts";
 import { processOf, sleep, startOf, terminateTree } from "../../shared/processes.ts";
 import { Refusal, waitDeadline } from "../adapter.ts";
@@ -282,6 +283,7 @@ function startDriver(
 /** Codex sessions: one detached driver a session (../codex/driver.ts), no daemon. */
 export const adapter: Adapter = {
   id: CODEX,
+  label: "Codex",
   wrote,
   account,
   // It gives its shells none that a session of it takes for its own.
@@ -295,7 +297,17 @@ export const adapter: Adapter = {
     ownUsage: true,
     hosted: false,
     companion: true,
+    accounts: false,
+    agents: false,
+    permissionMode: false,
+    posts: false,
+    background: false,
+    lastMessage: true,
   },
+  words: codexWords,
+  command: () => `${CODEX} exec`,
+  // Any will do.
+  version: () => ({}),
   terminal({ name }) {
     throw new Refusal(`${name}: a codex session runs in the background only`);
   },
@@ -326,7 +338,7 @@ export const adapter: Adapter = {
       cwd,
       env: kept,
       model,
-      effort: effort as CodexEffort | undefined,
+      effort: effort as Effort | undefined,
       prompt: `${codexPreface(turnLine)}\n\n${prompt}`,
       hookArgs: hooks ? codexHooks({ hook: hooks.script, link: hooks.link, stop: hooks.stop }).args : [],
       writable,
@@ -504,7 +516,7 @@ export const adapter: Adapter = {
       "--output-last-message",
       lastMessage,
       ...writes,
-      ...effortArgs(effort as CodexEffort | undefined),
+      ...effortArgs(effort as Effort | undefined),
       ...codexHooks({ hook, link: hookLink }).args,
       `${codexPreface(turnLine)}\n\n${prompt}`,
     ];

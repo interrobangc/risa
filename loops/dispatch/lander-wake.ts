@@ -19,7 +19,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { currentAccountOf } from "../providers/door.ts";
+import { accountEnv, currentAccountOf } from "../providers/door.ts";
 import { configPath, loadConfig } from "../config/config.ts";
 import { exceptionBrief } from "./lander-exceptions.ts";
 import { applyResult, closeEntry, writeStatusRows } from "./lander-plan.ts";
@@ -86,14 +86,14 @@ export function wakePrompt(
 }
 
 /**
- * The wake's environment: CLAUDE_CONFIG_DIR the machine's current account's folder (none
+ * The wake's environment: on the machine's current account's folder (none
  * listed: the default, never the caller's), this release's bin first on PATH.
  */
 export function wakeEnv(deps: any) {
-  const env = { ...deps.env };
-  const account = deps.account ? deps.account() : currentAccountOf(loadMachineConfig({ env }), env);
-  if (account?.dir) env.CLAUDE_CONFIG_DIR = account.dir;
-  else delete env.CLAUDE_CONFIG_DIR;
+  const account = deps.account
+    ? deps.account()
+    : currentAccountOf(loadMachineConfig({ env: deps.env }), deps.env);
+  const env = { ...accountEnv(deps.env, account?.dir ?? null) };
   env.PATH = env.PATH ? `${BIN}${delimiter}${env.PATH}` : BIN;
   return env;
 }

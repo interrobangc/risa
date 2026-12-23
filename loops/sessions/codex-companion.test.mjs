@@ -117,13 +117,26 @@ describe("a Codex session's mail", CASE, () => {
   });
 });
 
+it(
+  "a companion's command from the last release, which names no program, still takes mail",
+  CASE,
+  async () => {
+    const module = new URL("./codex-companion.ts", import.meta.url).pathname;
+    const s = startSession({ companion: [process.execPath, module] });
+    s.writeRecord();
+    const { id } = s.mail(SECRET);
+    await wait(() => shown(s.message(id)), "the message shown");
+    expect(s.logged("companion died")).toEqual([]);
+  },
+);
+
 describe("a companion killed in a hand-over", CASE, () => {
   // The real companion, which kills itself once: just before, or just after, it first says STEP.
   const DYING = `
 import { existsSync, writeFileSync, writeSync } from "node:fs";
 const [module, mark, step, when, ...args] = process.argv.slice(1);
 const { main } = await import(module);
-main(args, (s) => {
+main(["--cli", "codex", ...args], (s) => {
   const die = s.say === step && !existsSync(mark);
   if (die) writeFileSync(mark, "");
   if (die && when === "before") process.kill(process.pid, "SIGKILL");
@@ -199,7 +212,7 @@ describe("the companion told", () => {
   const told = (/** @type {Record<string, string>} */ env) => {
     /** @type {any[]} */ const said = [];
     /** @type {string[]} */ const logged = [];
-    const c = companion({ env, say: (s) => said.push(s), log: (event) => logged.push(event) });
+    const c = companion({ env, cli: "codex", say: (s) => said.push(s), log: (event) => logged.push(event) });
     c.hear({ tell: "hello", session: NAME, pid: 1, startedMs: 0, idle: false, due: false, texts: [] });
     return { c, said, logged };
   };
@@ -287,6 +300,7 @@ describe("a claim a companion before this one left", CASE, () => {
     /** @type {any[]} */ const said = [];
     /** @type {string[]} */ const logged = [];
     const c = companion({
+      cli: "codex",
       env: { RISA_SESSIONS_DIR: join(main, ".loops", ".sessions") },
       say: (s) => said.push(s),
       log: (event) => logged.push(event),

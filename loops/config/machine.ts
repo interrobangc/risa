@@ -65,12 +65,12 @@
 // as `--tools` (open-session.ts's chooseMainCommand); tenderToolsOf reads it, null (off, every
 // tool) without it. No other session reads it. Set any of these keys only once every
 // project on the machine pins a release that reads it, as an older one refuses the unknown key.
-// `agents` (optional, top level): `{ "<role>": { "cli": "claude" | "codex", "model": "<name>", "effort": "<effort>" } }`,
+// `agents` (optional, top level): `{ "<role>": { "cli": "<program>", "model": "<name>", "effort": "<effort>" } }`,
 // the CLI and model a role (loops/roles/names.json `agents`: the one-shots skeptic, review, planner, the slice builder, and the
-// orchestrator and topic planner sessions, which then run headless) runs on; a `codex`
-// entry needs a model, and may name its reasoning effort (CODEX_EFFORTS; medium without it;
-// RISA-4428). sessions/agent-cli.ts's agentFor reads it; a role it doesn't name runs on
-// Claude. The same caveat as hub's.
+// orchestrator and topic planner sessions, which then run headless) runs on: a program is one of
+// loops/providers/adapters/ (names.ts programIds). An entry for any but the default one needs a model, and may
+// name its reasoning effort (EFFORTS; medium without it; RISA-4428). sessions/agent-cli.ts's agentFor reads it;
+// a role it doesn't name runs on the default one. The same caveat as hub's.
 // `codexReview` (optional, top level; RISA-4567): `{ "topic": false, "fixTopic": true, "hotfix": true }`,
 // which PR types ask for a Codex review, each on when left out; a project's own `codexReview`
 // wins, type by type (landing/codex-types.ts). The same caveat as hub's.
@@ -124,7 +124,7 @@ import {
   type CodexReviewType,
 } from "./config.ts";
 import { SETTING_GROUPS } from "./settings.ts";
-import { namesOf } from "./names.ts";
+import { DEFAULT_PROGRAM, namesOf, programIds } from "./names.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -306,18 +306,19 @@ const TOOL_LIST = /^[A-Za-z0-9_]+(,[A-Za-z0-9_]+)*$/;
 const AGENT_ROLES = namesOf("agents");
 /** The flavors `flavor` may name. */
 const FLAVORS = namesOf("flavors");
-const AGENT_CLIS = ["claude", "codex"] as const;
-/** The reasoning efforts a Codex role may name: those its models take. */
-export const CODEX_EFFORTS = ["low", "medium", "high", "xhigh", "max", "ultra"] as const;
+/** The reasoning efforts an `agents` entry may name. */
+export const EFFORTS = ["low", "medium", "high", "xhigh", "max", "ultra"] as const;
 
-export type AgentCli = (typeof AGENT_CLIS)[number];
-export type CodexEffort = (typeof CODEX_EFFORTS)[number];
+/** An agent program's id (names.ts programIds). */
+export type AgentCli = string;
+export type Effort = (typeof EFFORTS)[number];
 
 /** The problems with the `agents` value, one line per field. */
 function agentsProblems(v: unknown): string[] {
   if (!isObject(v))
     return ['agents: must be an object ({ "<role>": { "cli": "codex", "model": "<model>" } })'];
   const problems: string[] = [];
+  const programs = programIds();
   for (const [role, a] of Object.entries(v)) {
     const at = `agents.${role}`;
     if (!AGENT_ROLES.includes(role)) {
@@ -330,14 +331,16 @@ function agentsProblems(v: unknown): string[] {
     }
     for (const k of Object.keys(a))
       if (k !== "cli" && k !== "model" && k !== "effort") problems.push(`${at}.${k}: unknown key`);
-    if (!(AGENT_CLIS as readonly unknown[]).includes(a.cli))
-      problems.push(`${at}.cli: must be one of ${AGENT_CLIS.join(", ")}`);
+    const known = (programs as readonly unknown[]).includes(a.cli);
+    if (!known) problems.push(`${at}.cli: must be one of ${programs.join(", ")}`);
     if ("model" in a && !(typeof a.model === "string" && MODEL_NAME.test(a.model)))
       problems.push(`${at}.model: must be a model name (letters, digits, . _ : -)`);
-    else if (a.cli === "codex" && !("model" in a)) problems.push(`${at}.model: a codex role needs a model`);
-    if ("effort" in a && !(CODEX_EFFORTS as readonly unknown[]).includes(a.effort))
-      problems.push(`${at}.effort: must be one of ${CODEX_EFFORTS.join(", ")}`);
-    else if ("effort" in a && a.cli === "claude") problems.push(`${at}.effort: only a codex role takes one`);
+    else if (known && a.cli !== DEFAULT_PROGRAM && !("model" in a))
+      problems.push(`${at}.model: a ${a.cli} role needs a model`);
+    if ("effort" in a && !(EFFORTS as readonly unknown[]).includes(a.effort))
+      problems.push(`${at}.effort: must be one of ${EFFORTS.join(", ")}`);
+    else if ("effort" in a && a.cli === DEFAULT_PROGRAM)
+      problems.push(`${at}.effort: a ${DEFAULT_PROGRAM} role takes none`);
   }
   return problems;
 }
@@ -536,7 +539,7 @@ export type Machine = {
   accountMode?: "balanced" | "machine-locked";
   install?: string[];
   sessions?: { permissionMode?: string; inboxModel?: string; landerModel?: string; tenderTools?: string };
-  agents?: Partial<Record<string, { cli: AgentCli; model?: string; effort?: CodexEffort }>>;
+  agents?: Partial<Record<string, { cli: AgentCli; model?: string; effort?: Effort }>>;
   codexReview?: Partial<Record<CodexReviewType, boolean>>;
   builder?: { default?: boolean };
   /** The settings areas declare (settings.ts), by area; setting.ts reads one. */

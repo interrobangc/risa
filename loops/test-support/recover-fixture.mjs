@@ -27,7 +27,7 @@ import { stubHookConfig } from "./config-fixture.mjs";
 import { loadConfig } from "../config/config.ts";
 import { displayName } from "../sessions/session-names.ts";
 import { copyBacklog } from "./test-backlog-files.mjs";
-import { MIN_CLAUDE } from "../asks/skeptic-agents.ts";
+import { MIN_CLAUDE } from "../providers/claude/version.ts";
 import { copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 

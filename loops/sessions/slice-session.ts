@@ -106,7 +106,8 @@ import { describe } from "../roles/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { sliceFields } from "../build/slice-fields.ts";
 import { isHeadless } from "./headless.ts";
-import { accountKey } from "../providers/door.ts";
+import { DEFAULT_PROGRAM } from "../config/names.ts";
+import { accountEnv, accountKey, adapterFor } from "../providers/door.ts";
 import { sliceAccount } from "../scheduling/account-choice.ts";
 import { branchKinds, configPath, loadConfig, toolCommands } from "../config/config.ts";
 import { accountsOf, loadMachineConfig } from "../config/machine.ts";
@@ -171,13 +172,14 @@ export function configDirFor(
 ): string | undefined {
   const prd = records.find((r) => r.name === `prd-${topic}`)?.record;
   if (prd && typeof prd.configDir === "string" && prd.configDir) return prd.configDir;
+  // As it is named: the default folder named outright is an account of its own, none named is not.
   return env.CLAUDE_CONFIG_DIR || undefined;
 }
 
 /**
  * Stamps slice N of TOPIC's record in SESSIONS with its orchestrator's account (RISA-2733:
  * sliceAccount over the machine config's `accounts`, the prd-<topic> record and CONFIGDIR,
- * the folder configDirFor chose, by default over SESSIONS' records and ENV), so session.sh's claude-session (claudeChoiceFor, the
+ * the folder configDirFor chose, by default over SESSIONS' records and ENV), so session.sh's claude-session (accountChoice, the
  * record's `account`) opens it, and every --continue and --restart of it, on that account,
  * not the current one. A fresh start (not CONTINUING) whose orchestrator names none drops
  * an old stamp; a --continue keeps it. A machine config that doesn't load stamps nothing.
@@ -462,13 +464,13 @@ function launch(
   // A brief this start leads with isn't named again: it goes once the session starts.
   // prompt.sh's stderr is this command's as it is written (RISA-3527): a --continue prompt's
   // slot wait says so while it waits, and a failure's reason is above the line naming it.
-  // A Codex builder's prompt takes the foreground-wait branch: a `codex exec` run ends with its turn.
+  // A program that nothing left in the background wakes takes the foreground-wait branch.
   const promptEnv: Record<string, string | undefined> = {
     ...process.env,
     RISA_SLICE_HEADLESS: "1",
     ...(fromRedo ? { RISA_REDO_BRIEF_LED: "1" } : {}),
   };
-  if (agent.cli === "codex") delete promptEnv.RISA_SLICE_HEADLESS;
+  if (!adapterFor(agent.cli).can.background) delete promptEnv.RISA_SLICE_HEADLESS;
   const p = spawnSync(
     "bash",
     [join(HERE, "..", "prompt.sh"), "slice", topic, n, ...(opts.continuing ? ["--continue"] : [])],
@@ -485,17 +487,15 @@ function launch(
     throw new Failure(`prompt.sh slice ${topic} ${n} exited ${p.status ?? p.signal} (its stderr above)`);
   // The --continue prompt waits for a slice slot: a rotation's successor may be up by now.
   refuseHeld();
-  const model = agent.cli === "codex" ? (agent.model ?? "") : modelOf(w.main, w.worktree, topic, n);
+  const model = agent.cli !== DEFAULT_PROGRAM ? (agent.model ?? "") : modelOf(w.main, w.worktree, topic, n);
   const prompt = headlessPrompt({ prompt: p.stdout, brief, n });
   const configDir = configDirFor(readRecords(w.sessions), topic, process.env);
-  const env = { ...process.env, RISA_SESSIONS_DIR: w.sessions };
+  let env: NodeJS.ProcessEnv = { ...process.env, RISA_SESSIONS_DIR: w.sessions };
   delete env.RISA_SLICE_WAITED;
   delete env.RISA_SLICE_SLOT_HELD;
   delete env.RISA_SLICE_ITEMS; // the prompt's, read above; new.sh removes the file
-  if (configDir) env.CLAUDE_CONFIG_DIR = configDir;
   const stamp = stampAccount(w.sessions, topic, n, { continuing: opts.continuing, configDir });
-  if (stamp.dir) env.CLAUDE_CONFIG_DIR = stamp.dir;
-  else if (stamp.dir === null) delete env.CLAUDE_CONFIG_DIR;
+  env = accountEnv(env, stamp.dir === undefined ? configDir : stamp.dir);
   const r = spawnSync(
     "bash",
     [
@@ -506,7 +506,7 @@ function launch(
       "--topic",
       topic,
       "--headless",
-      ...(agent.cli === "codex" ? ["--cli", "codex"] : []),
+      ...(agent.cli === DEFAULT_PROGRAM ? [] : ["--cli", agent.cli]),
       "--alone",
       opts.rotation ? "rotation" : "start",
       "--",

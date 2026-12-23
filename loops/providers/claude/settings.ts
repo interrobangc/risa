@@ -153,12 +153,16 @@ const withEnv = (settings: Settings, vars: Record<string, string>): Settings => 
   env: { ...settings.env, ...vars },
 });
 
+/** When a session's own socket can be noted: a turn's start, each finished call, its end. */
+export const POST_EVENTS: readonly string[] = ["UserPromptSubmit", "PostToolUse", "Stop"];
+
 /** SETTINGS ready to take posts: accepted unattended, marked by POSTS' vars, and with its hook when it has none of its own. */
 export function takingPosts(settings: Settings, { vars, hook }: Posts): Settings {
   const out = withEnv({ ...settings, crossSessionInbound: "accept" }, vars);
   if (Object.keys(settings.hooks ?? {}).length) return out;
-  const entry = { hooks: [{ type: "command", command: hook.command, timeout: 10 }] };
-  return withEnv({ ...out, hooks: Object.fromEntries(hook.events.map((e) => [e, [entry]])) }, hook.env);
+  const { command } = JSON.parse(readFileSync(hook.file, "utf8")).hooks.UserPromptSubmit[0].hooks[0];
+  const entry = { hooks: [{ type: "command", command, timeout: 10 }] };
+  return withEnv({ ...out, hooks: Object.fromEntries(POST_EVENTS.map((e) => [e, [entry]])) }, hook.env);
 }
 
 /** What LAUNCH's hooks file says, or its hooks and status line alone. One that can't be read is a fault. */

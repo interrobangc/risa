@@ -2,10 +2,10 @@
 // when its auth.json changes. It has the one account, its home's, so no folder is asked for.
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
-import { CODEX, shWord } from "../../config/host.ts";
+import { shWord } from "../../config/host.ts";
 import { LOGIN_LIMIT_MS, keptLogin, loginCheckOff } from "../login.ts";
 import type { AccountFacts, LoginRun } from "../login.ts";
-import { codexHome } from "./home.ts";
+import { CODEX, codexHome } from "./home.ts";
 
 /** `codex login status`'s outcome: true logged in, false logged out, null neither (no codex, an odd answer). Pure. */
 export function parseCodexLogin({ status, out }: { status: number | null; out: string }): boolean | null {
@@ -26,6 +26,7 @@ const run: LoginRun = ({ env, limitMs }) => {
 
 export const account: AccountFacts = {
   home: (env = process.env) => codexHome(env as NodeJS.ProcessEnv),
+  key: (env = process.env) => `${CODEX}:${codexHome(env as NodeJS.ProcessEnv)}`,
   // It asks no such question of a run with a sandbox.
   trusts: () => true,
   login(_dir, { env = process.env, run: ask = run, ...kept } = {}) {

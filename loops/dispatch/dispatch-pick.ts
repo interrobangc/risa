@@ -132,6 +132,7 @@ import type { UrgentItem } from "./urgent-hotfix.ts";
 import type { WaveGo } from "./wave-min.ts";
 import { ROTATING_GRACE_MS } from "../sessions/sessions.ts";
 import { kindOfName, topicOfName } from "../roles/door.ts";
+import { usageWord } from "../cost/usage.ts";
 
 export { ROTATING_GRACE_MS, URGENT_TOPIC };
 
@@ -249,10 +250,13 @@ export type PickFacts = {
   now?: number;
   machine?: string;
   drain?: { state: "normal" | "draining" | "limited"; why: string; allow?: string | null };
-  /** Codex's drain, and the kinds (`prd`, `plan`) whose role runs on Codex: judged by it, not `drain`. */
-  codexDrain?: { state: "normal" | "draining" | "limited"; why: string; allow?: string | null };
-  codexKinds?: string[];
-  /** Why a kind (`prd`, `plan`, `hotfix`) can't open on Claude: its account is logged out (login-check.ts). */
+  /** The drain of each program with an account of its own, by its id, and the kinds (`prd`, `plan`) whose role runs on one: judged by it, not `drain`. */
+  ownDrains?: Record<
+    string,
+    { state: "normal" | "draining" | "limited"; why: string; allow?: string | null }
+  >;
+  ownKinds?: Record<string, string>;
+  /** Why a kind (`prd`, `plan`, `hotfix`) can't open on the machine's accounts: its account is logged out (login-check.ts). */
   loginHeld?: Record<string, string>;
   landed?: Record<string, { sha: string }>;
   unlanded?: string[];
@@ -722,25 +726,22 @@ export function pick(facts: PickFacts): Pick {
     return `landed in dev as ${l.sha.slice(0, 7)} with no slice left`;
   };
   // Near or past a usage limit: nothing new opens (drain-core.ts).
-  // A start or reopen (`prd`) or a plan (`plan`) is judged by the drain of the CLI its role runs on:
-  // Codex's (none read: unknown, never holds) for a kind in codexKinds, else Claude's. A lone urgent
-  // item's hotfix (`hotfix`) is an interactive role, on Claude: always Claude's.
+  // A start or reopen (`prd`) or a plan (`plan`) is judged by the drain of the program its role runs on:
+  // its own account's (none read: unknown, never holds) for a kind in ownKinds, else the accounts'. A lone
+  // urgent item's hotfix (`hotfix`) is an interactive role, on the default program: always the accounts'.
   type DrainKind = "prd" | "plan" | "hotfix";
-  const onCodex = (kind: DrainKind) => kind !== "hotfix" && !!facts.codexKinds?.includes(kind);
+  const ownOf = (kind: DrainKind) => (kind === "hotfix" ? undefined : facts.ownKinds?.[kind]);
   const heldOf = (kind: DrainKind, s?: PickSession) => {
-    const d = onCodex(kind) ? facts.codexDrain : facts.drain;
-    const login = onCodex(kind)
-      ? undefined
-      : s?.loginHeld !== undefined
-        ? s.loginHeld
-        : facts.loginHeld?.[kind];
+    const own = ownOf(kind);
+    const d = own ? facts.ownDrains?.[own] : facts.drain;
+    const login = own ? undefined : s?.loginHeld !== undefined ? s.loginHeld : facts.loginHeld?.[kind];
     if (login && d?.state !== "limited") return { state: "draining", why: login, allow: null, login: true };
     return d && d.state !== "normal" ? { ...d, login: false } : null;
   };
   const whyOfHeld = (kind: DrainKind, s?: PickSession) => {
     const h = heldOf(kind, s);
     if (h?.login) return h.why;
-    return h ? `${onCodex(kind) ? "Codex " : ""}usage is ${h.state}: ${h.why}` : "";
+    return h ? `${usageWord(ownOf(kind))} is ${h.state}: ${h.why}` : "";
   };
   // The drain named when nothing is picked: a hotfix's only while a lone urgent item waits for one.
   const heldKind =

@@ -91,7 +91,7 @@ export const currentAccountOf = (machine: Machine | null, env: Env = process.env
 
 /**
  * The env a fresh background session (`claude --bg`) starts under (RISA-4379): ENV with
- * CLAUDE_CONFIG_DIR set from claudeChoiceFor for MAIN's repo, ROLE and ACCOUNT (a repo's
+ * CLAUDE_CONFIG_DIR set from accountChoice for MAIN's repo, PIN and ACCOUNT (a repo's
  * pin, the account the session's record names, else the current one), never the folder ENV
  * carries from whoever started it: Claude Code runs one daemon per folder, and an inherited
  * folder hands the start a spare from that folder's daemon, on its account. ENV as it is when
@@ -101,11 +101,15 @@ export const currentAccountOf = (machine: Machine | null, env: Env = process.env
  */
 export function startEnv<E extends Env>(
   env: E,
-  { main, role, account }: { main?: string | null; role?: string; account?: string | null } = {},
+  { main, pin, account }: { main?: string | null; pin?: string; account?: string | null } = {},
 ): E {
   const repo = main || env.RISA_MAIN || null;
-  return claudeEnv(env, claudeChoiceFor({ main: repo, role, account, env })) as E;
+  return claudeEnv(env, accountChoice({ main: repo, pin, account, env })) as E;
 }
+
+/** ENV on the account whose folder is DIR; null: the default one, undefined: the one it names. */
+export const accountEnv = <E extends Env>(env: E, dir: string | null | undefined): E =>
+  claudeEnv(env, dir === undefined ? null : { dir, from: "" }) as E;
 
 /** The variable that names the folder for every claude started here. */
 export const CONFIG_DIR_VAR = "RISA_CLAUDE_CONFIG_DIR";
@@ -129,7 +133,7 @@ export function claudeConfigDir({
   project,
 }: {
   env?: Env;
-  /** The machine config's folder for this repo and role (claudeConfigDirOf): null when it names folders only for other roles, undefined when it names none. */
+  /** The machine config's folder for this repo and pin (claudeConfigDirOf): null when it names folders only for others, undefined when it names none. */
   machine?: string | null;
   /** The account the session's record names (a listed one). */
   session?: MachineAccount | null;
@@ -154,16 +158,16 @@ export function claudeConfigDir({
 }
 
 /**
- * The config folder for a claude started for MAIN's repo as ROLE, its sources read
- * now: ACCOUNT, the name a session's record holds, comes after a repo's pin and before the
+ * The account a session started for MAIN's repo gets, its sources read now: PIN, the name its caller's kind of
+ * session may have a folder of its own under in the repo's entry; ACCOUNT, the name a session's record holds, comes after a repo's pin and before the
  * current account, when the machine lists it. Throws on a machine config that doesn't load.
  */
-export function claudeChoiceFor({
+export function accountChoice({
   main,
-  role,
+  pin,
   account,
   env = process.env,
-}: { main?: string | null; role?: string; account?: string | null; env?: Env } = {}): ClaudeChoice | null {
+}: { main?: string | null; pin?: string; account?: string | null; env?: Env } = {}): ClaudeChoice | null {
   if (env[CONFIG_DIR_VAR]) return claudeConfigDir({ env });
   const machine = loadMachineConfig({ env });
   const entry = main ? repoEntry(machine, main) : null;
@@ -175,7 +179,7 @@ export function claudeChoiceFor({
   }
   return claudeConfigDir({
     env,
-    machine: entry?.claudeConfigDir ? claudeConfigDirOf(entry, role) : undefined,
+    machine: entry?.claudeConfigDir ? claudeConfigDirOf(entry, pin) : undefined,
     session: account ? (accountsOf(machine).find((a) => a.name === account) ?? null) : null,
     account: currentAccountOf(machine, env),
     project,

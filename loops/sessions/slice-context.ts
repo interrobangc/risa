@@ -67,7 +67,7 @@ export function runSliceHook(raw: string, env: NodeJS.ProcessEnv = process.env, 
     // The heartbeat never hurts the size watch: it says what failed and the watch goes on.
     console.error(`slice-context: the heartbeat failed: ${e instanceof Error ? e.message : String(e)}`);
   }
-  if (inboxEvent(input)) {
+  if (inboxEvent(input, session as { cli?: unknown })) {
     try {
       recordInbox(env, input);
     } catch (e) {

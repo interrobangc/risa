@@ -17,6 +17,9 @@ import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { toolCmd } from "../config/config.ts";
 import { scriptLoops } from "../sessions/release-script.ts";
 import { recordHelper } from "./push-helpers.ts";
+import { adapterFor } from "../providers/door.ts";
+import { DEFAULT_PROGRAM } from "../config/names.ts";
+import { AGENT_CLI_VAR } from "../sessions/agent-cli.ts";
 
 /** The loops folder (this file is one folder deeper, in loops/dispatch/). */
 export const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -96,9 +99,9 @@ export const sh = (s: string) => (/^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.
 /**
  * The command a new managed, run-through session's tab runs; HEADLESS: the tick runs it (--headless).
  * MODEL: the planner's (sessions/planner-model.ts) or the orchestrator's (dispatch/lander-model.ts), else its kind's own (roles/table.ts).
- * AGENT: the role's CLI and model (sessions/agent-cli.ts agentFor). On Codex the line is always
- * headless, `--cli codex` with the role's model, no Claude-only `--remote-control`, and the prompt
- * rendered with RISA_AGENT_CLI=codex (its Codex section).
+ * AGENT: the role's CLI and model (sessions/agent-cli.ts agentFor). On another program than the
+ * default one the line is always headless, `--cli <program>` with the role's model, the prompt rendered with
+ * RISA_AGENT_CLI (its section), and `--remote-control` only where the program has it.
  */
 export function sessionLine(s: {
   kind: "prd" | "plan";
@@ -110,15 +113,16 @@ export function sessionLine(s: {
   agent?: { cli: AgentCli; model?: string };
 }) {
   const name = `${s.kind}-${s.topic}`;
-  const codex = s.agent?.cli === "codex";
-  const flags = codex ? " --headless --cli codex" : s.headless ? " --headless" : "";
+  const program = adapterFor(s.agent);
+  const other = program.id === DEFAULT_PROGRAM ? null : program.id;
+  const flags = other ? ` --headless --cli ${other}` : s.headless ? " --headless" : "";
   const head = `cd ${sh(s.dir)} && ${sh(s.wrapper)} ${name} --auto --managed${flags} -- `;
   // The prompt script in the wrapper's loops folder: the tool's own, which the project doesn't have.
-  const prompt = `${codex ? "RISA_AGENT_CLI=codex " : ""}${sh(join(scriptLoops(s.wrapper), "prompt.sh"))}`;
+  const prompt = `${other ? `${AGENT_CLI_VAR}=${other} ` : ""}${sh(join(scriptLoops(s.wrapper), "prompt.sh"))}`;
   const role = s.kind === "plan" ? `plan ${sh(s.topic)}` : `orchestrator ${sh(s.topic)}`;
   const model =
-    (codex ? s.agent?.model : undefined) ?? s.model ?? describe(s.kind, { when: "open" }).model.claude;
-  const remote = codex ? "" : `--remote-control ${name} `;
+    (other ? s.agent?.model : undefined) ?? s.model ?? describe(s.kind, { when: "open" }).model.claude;
+  const remote = program.can.remoteControl ? `--remote-control ${name} ` : "";
   return `${head}${model ? `--model ${sh(model)} ` : ""}${remote}"$(${prompt} ${role} --auto)"`;
 }
 

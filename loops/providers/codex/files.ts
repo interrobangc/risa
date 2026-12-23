@@ -3,16 +3,16 @@
 // loading the driver (driver.ts) and what it imports.
 import { appendFileSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { CodexEffort } from "../../config/machine.ts";
+import type { Effort } from "../../config/machine.ts";
 
 /** The reasoning effort of a Codex run whose role names none (the user's pick, RISA-4428). */
-export const DEFAULT_EFFORT: CodexEffort = "medium";
+export const DEFAULT_EFFORT: Effort = "medium";
 
 /**
  * The arguments that set a Codex run's reasoning effort: every Codex run Risa starts passes them, since
  * the CLI's own default may be none. Both `codex exec` and `codex app-server` take them after the subcommand.
  */
-export const effortArgs = (effort: CodexEffort = DEFAULT_EFFORT): string[] => [
+export const effortArgs = (effort: Effort = DEFAULT_EFFORT): string[] => [
   "-c",
   `model_reasoning_effort=${effort}`,
 ];
@@ -29,7 +29,7 @@ export interface DriverSpec {
   /** The model; "" or none leaves Codex its own default. */
   model?: string;
   /** The reasoning effort; none is DEFAULT_EFFORT. */
-  effort?: CodexEffort;
+  effort?: Effort;
   /** The first turn's text; none leaves the thread idle. */
   prompt?: string;
   /** Risa's hooks (codexHooks's args). */

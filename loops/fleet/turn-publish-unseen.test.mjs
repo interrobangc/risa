@@ -8,9 +8,8 @@ import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { publishTurns } from "./turn-publish.ts";
 
-const turnFiles = /** @type {import("../providers/transcripts.ts").TurnFiles} */ (
-  adapterFor("codex").wrote.turnFiles
-);
+const { turnFiles } = adapterFor("codex").wrote;
+if (!turnFiles) throw new Error("codex writes no turn files");
 const appendTurn = (/** @type {string} */ file, /** @type {object} */ turn) =>
   appendFileSync(file, `${JSON.stringify(turn)}\n`);
 const machine = "galley";

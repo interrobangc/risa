@@ -5,8 +5,7 @@ import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { drainLineFor } from "../dispatch/drain-core.ts";
-import { account as claude, fingerprintOf } from "../providers/claude/login.ts";
-import { LOGIN_TTL_MS } from "../providers/login.ts";
+import { adapterFor } from "../providers/door.ts";
 import { scanAccounts } from "./state-accounts.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
@@ -52,7 +51,7 @@ function stub(/** @type {Record<string, any>} */ answers) {
 
 /** ACCOUNT's login, less when it was asked. */
 const loginOf = (/** @type {{ dir: string }} */ { dir }, /** @type {any} */ ask) => {
-  const { at: _, ...login } = claude.login(dir, ask);
+  const { at: _, ...login } = adapterFor(null).account.login(dir, ask);
   return login;
 };
 
@@ -80,17 +79,6 @@ function writeReading(repo, session, { account, at, five = null, seven = null, s
   writeFileSync(join(repo, ".loops", ".usage", `${session}.json`), JSON.stringify(r));
 }
 
-describe("fingerprintOf", () => {
-  it("hashes the lower-cased email and the organisation; null when either is missing", () => {
-    const a = fingerprintOf({ email: "Quill@Example.test", orgId: "org-1" });
-    expect(a).toMatch(/^[0-9a-f]{16}$/);
-    expect(fingerprintOf({ email: EMAIL, orgId: "org-1" })).toBe(a);
-    expect(fingerprintOf({ email: EMAIL, orgId: "org-2" })).not.toBe(a);
-    expect(fingerprintOf({ email: EMAIL })).toBeNull();
-    expect(fingerprintOf({ orgId: "org-1" })).toBeNull();
-  });
-});
-
 describe("scanAccounts: logins", () => {
   it("gives two folders holding one login equal fingerprints, and never carries the email", () => {
     const w = world();
@@ -114,7 +102,7 @@ describe("scanAccounts: logins", () => {
     expect(ember).toMatchObject({ loggedIn: false, fingerprint: null });
   });
 
-  it("asks once in 5 minutes, again when .claude.json changes or the 5 minutes pass, and keeps the answer when the call fails", () => {
+  it("asks once within a few minutes, again when .claude.json changes or the answer is old, and keeps the answer when the call fails", () => {
     const w = world();
     const state = join(w.other, ".claude.json");
     writeFileSync(state, "{}");
@@ -131,14 +119,13 @@ describe("scanAccounts: logins", () => {
     loginOf(account, { run, cache, now: NOW + 4 * MIN, env: w.env });
     expect(calls).toHaveLength(2);
 
-    loginOf(account, { run, cache, now: NOW + 4 * MIN + LOGIN_TTL_MS, env: w.env });
+    loginOf(account, { run, cache, now: NOW + 4 * MIN + HOUR, env: w.env });
     expect(calls).toHaveLength(3);
 
     answers[w.other] = new Error("claude: timed out");
-    const kept = loginOf(account, { run, cache, now: NOW + 4 * MIN + 2 * LOGIN_TTL_MS, env: w.env });
+    const kept = loginOf(account, { run, cache, now: NOW + 4 * MIN + 2 * HOUR, env: w.env });
     expect(calls).toHaveLength(4);
     expect(kept).toEqual(first);
-    expect(kept.fingerprint).toBe(fingerprintOf({ email: EMAIL, orgId: "org-1" }));
   });
 
   it("asks the default account's login again when ~/.claude.json in the given HOME changes, with no RISA_CLAUDE_CONFIG", () => {

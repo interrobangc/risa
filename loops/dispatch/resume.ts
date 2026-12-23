@@ -371,7 +371,7 @@ export function resumePrep(
     journals: held,
     commands,
     drain,
-    codexDrain: g.facts.codexDrain,
+    ownDrains: g.facts.ownDrains,
     paused: g.facts.paused,
     now,
   });

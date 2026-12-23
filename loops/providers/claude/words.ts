@@ -1,68 +1,67 @@
-// The words a session is opened with (session.sh's after `--`), as a launch: Claude Code's own flags for what
-// every launch has, the prompt last, and whatever else a person gave the program, kept as it is. What
-// session.sh's record keeps of them is read here too, so the words are read once.
-import type { Conversation } from "../providers/door.ts";
+// The words a Claude Code session is opened with, as a launch's parts: its own flags for what every launch has,
+// the prompt last, and whatever else a person gave it, kept as it is.
+import type { Conversation, LaunchWords } from "../adapter.ts";
 
-export type LaunchWords = {
-  model?: string;
-  permissionMode?: string;
-  /** The remote-control name as given (a flag with none is among the others); the outside sees it qualified (session-names.ts). */
-  remote?: string;
-  name?: string;
-  /** The only tools it has. */
-  only?: string[];
-  agents?: Record<string, unknown>;
-  conversation?: Conversation;
-  /** The id given for the conversation; beside one gone on with, its copy's, and among the others too. */
-  id?: string;
-  prompt?: string;
-  /** The rest, in their order; the prompt too, where one of them may take it as its value. */
-  others: string[];
-};
-
-/** Each flag that takes a value, by the names it goes by. */
+/** Each flag that takes one value, by the names it goes by. */
 const VALUED: Record<string, string> = {
   "--model": "model",
   "--permission-mode": "permissionMode",
   "--remote-control": "remote",
   "--name": "name",
   "-n": "name",
-  "--tools": "only",
   "--agents": "agents",
   "--session-id": "id",
   "--resume": "resume",
   "-r": "resume",
 };
 
-/** WORDS read; of a flag given twice the last counts, as the program has it. Throws on a flag with no value, and on agents that are no JSON object. */
+/** The one that takes a list: every word up to the next flag, and more each time it is given. */
+const LIST = "--tools";
+/** The one that asks for a copy of the conversation gone on with. */
+const COPY = "--fork-session";
+
+/** WORDS read; of a flag given twice the last counts, as Claude Code has it, and a list grows. Throws on a flag with no value, and on agents that are no JSON object. */
 export function launchWords(words: readonly string[]): LaunchWords {
   const got: Record<string, string> = {};
   const others: string[] = [];
+  let only: string[] | undefined;
   let last = false;
   /** Whether the next word can't be an unknown flag's value: nothing, or a known flag's words, come before it. */
   let free = true;
   /** Where in OTHERS the last such word is. */
   let promptAt = -1;
+  const isFlag = (at: number) => (words[at] ?? "-").startsWith("-");
   for (let i = 0; i < words.length; i++) {
     const word = words[i] as string;
+    // What follows is no flag: the prompt, which the launch puts where a flag can't take it.
+    if (word === "--") {
+      const [text, ...more] = words.slice(i + 1);
+      if (text === undefined) break;
+      if (text.startsWith("-") || more.length) throw new Error(`after -- goes one prompt, no flag`);
+      promptAt = others.push(text) - 1;
+      break;
+    }
     const eq = word.startsWith("--") ? word.indexOf("=") : -1;
     const flag = eq < 0 ? word : word.slice(0, eq);
     const key = Object.hasOwn(VALUED, flag) ? VALUED[flag] : undefined;
-    const isFlag = (at: number) => (words[at] ?? "-").startsWith("-");
     /** Its value is left out, for one that may do without. */
     const bare = eq < 0 && isFlag(i + 1);
-    /** Several words may be its value (`--tools Read Bash`), the prompt among them: left as given. */
-    const many = key === "only" && eq < 0 && !isFlag(i + 1) && !isFlag(i + 2);
     if (word === "--continue" || word === "-c") {
       last = true;
+      free = true;
+    } else if (flag === LIST) {
+      const values = eq < 0 ? [] : [word.slice(eq + 1)];
+      if (eq < 0) while (!isFlag(i + 1)) values.push(words[++i] as string);
+      if (!values.length) throw new Error(`${flag} needs a value`);
+      // No tools at all is a list too.
+      only = [...(only ?? []), ...values.flatMap((v) => v.split(",")).filter(Boolean)];
       free = true;
     } else if (key === "resume" && bare) {
       got[key] ??= "";
       free = true;
-    } else if (key && !(key === "remote" && bare) && !many) {
+    } else if (key && !(key === "remote" && bare)) {
       const value = eq < 0 ? words[++i] : word.slice(eq + 1);
-      // No tools at all is a list too.
-      if (value === undefined || (!value && key !== "only")) throw new Error(`${flag} needs a value`);
+      if (!value) throw new Error(`${flag} needs a value`);
       got[key] = value;
       free = true;
     } else {
@@ -82,10 +81,11 @@ export function launchWords(words: readonly string[]): LaunchWords {
     permissionMode: got.permissionMode,
     remote: got.remote,
     name: got.name,
-    only: got.only === "" ? [] : got.only?.split(","),
+    only,
     agents: got.agents === undefined ? undefined : agentsOf(got.agents),
     conversation,
     id: got.id,
+    copy: others.includes(COPY),
     prompt,
     others,
   };

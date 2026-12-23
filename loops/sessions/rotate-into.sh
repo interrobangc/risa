@@ -159,9 +159,6 @@ sessions() { node "$bin/sessions/sessions.ts" "$@"; }
 
 auto=""
 [[ $rec_auto == true || -n $plan_auto ]] && auto=1
-# A Codex orchestrator or planner: on Codex.
-codex=""
-[[ ($kind == prd || $kind == plan) && $rec_cli == codex ]] && codex=1
 if [[ $kind == backlog || $kind == inbox || $kind == slice || $kind == plan ]]; then
   [[ $rec_kind == "$kind" ]] || die "rotate-into: $name has no $kind record; nothing was ended"
   [[ $live_pid == "$old" ]] || die "rotate-into: pid $old isn't $name's live session; nothing was ended"
@@ -244,7 +241,7 @@ case $kind in
   plan) what="the planning prompt${brief:+ and the brief}" ;;
   *) what="the ${role:-backlog} prompt${brief:+ and the brief}" ;;
 esac
-echo "Rotating $name${reason:+ ($reason)}: ending pid $old, then a fresh headless session with $what${codex:+ on Codex}${auto:+ (run-through)}."
+echo "Rotating $name${reason:+ ($reason)}: ending pid $old, then a fresh headless session with $what${agent_label:+ on $agent_label}${auto:+ (run-through)}."
 
 if [[ -n $headless ]]; then
   node "$bin/sessions/headless.ts" stop "$name" ||
@@ -333,7 +330,7 @@ start_fresh() {
     [[ -z $stored ]] || drop_brief
     # The keeper hop may have started it on the keeper's record: this one is not left rotating.
     [[ $kind != inbox ]] || sessions set "$name" rotating= >/dev/null 2>&1 || true
-    echo "$name rotated into a fresh headless session${codex:+ on Codex}."
+    echo "$name rotated into a fresh headless session${agent_label:+ on $agent_label}."
     exit 0
   fi
   why=$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | tail -1)
@@ -393,9 +390,9 @@ fi
 # The model is the facts' (a by-hand Fable orchestrator stays on Fable); none, no --model and the
 # CLI's own default (a Claude model is one Codex can't run, RISA-4044).
 model_args() { [[ -z $model ]] || args+=(--model "$model"); }
-# A Codex session's prompt carries its Codex section (sessions/prompt-facts.ts reads RISA_AGENT_CLI).
+# Another program's prompt carries its section (sessions/prompt-facts.ts reads RISA_AGENT_CLI).
 agent_env=()
-[[ -z $codex ]] || agent_env=(RISA_AGENT_CLI=codex)
+[[ -z $agent_cli ]] || agent_env=(RISA_AGENT_CLI="$agent_cli")
 if [[ $kind == plan ]]; then
   # prd plan <topic> --open's session: the planning prompt, fresh; the brief, if any, on top.
   prompt=$(env ${agent_env[@]+"${agent_env[@]}"} "$bin/prompt.sh" plan "$topic" ${auto:+--auto})
@@ -410,14 +407,14 @@ if [[ $kind == plan ]]; then
   remote=$rec_remote
   args=()
   model_args
-  [[ -n $codex ]] || args+=(--remote-control "${remote:-$name}")
+  [[ -z $agent_remote ]] || args+=(--remote-control "${remote:-$name}")
   args+=("$prompt")
   set -- --kind plan --topic "$topic"
 else
   args=()
   model_args
-  [[ -n $codex ]] || args+=(--remote-control "$name")
+  [[ -z $agent_remote ]] || args+=(--remote-control "$name")
   args+=("$(env ${agent_env[@]+"${agent_env[@]}"} "$bin/prompt.sh" orchestrator "$topic" --resume ${auto:+--auto})")
   set --
 fi
-start_fresh "$name" "$@" --headless ${codex:+--cli codex} ${auto:+--auto} ${managed:+--managed} -- "${args[@]}"
+start_fresh "$name" "$@" --headless ${agent_cli:+--cli "$agent_cli"} ${auto:+--auto} ${managed:+--managed} -- "${args[@]}"

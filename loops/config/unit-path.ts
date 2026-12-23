@@ -3,10 +3,11 @@
 // Env: RISA_NODE_BIN, the Node 24 to put first.
 import { accessSync, constants } from "node:fs";
 import { delimiter, join } from "node:path";
-import { CLAUDE, GH, hostTools, nvmNode } from "./host.ts";
+import { GH, hostTools, nvmNode } from "./host.ts";
+import { DEFAULT_PROGRAM } from "./names.ts";
 
 /** The tools a unit may run, besides node. */
-export const TOOLS = (env = process.env) => ["docker", GH, "git", CLAUDE, ...hostTools(env), "pnpm"];
+export const TOOLS = (env = process.env) => ["docker", GH, "git", DEFAULT_PROGRAM, ...hostTools(env), "pnpm"];
 const SYSTEM_PATH = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"];
 
 /** A unit's PATH: node's folder first, then each tool's, then the system's, no repeats. Pure. */

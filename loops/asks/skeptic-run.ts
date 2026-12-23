@@ -4,7 +4,6 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CLAUDE } from "../config/host.ts";
 import { MachineConfigError, loadMachineConfig, permissionModeOf, type Machine } from "../config/machine.ts";
 import { adapterFor, withoutSession } from "../providers/door.ts";
 import { CONTEXT_LINK, DEFAULT_HOOK, ONE_SHOT_TURN_LINE, agentFor } from "../sessions/agent-cli.ts";
@@ -154,12 +153,13 @@ export async function runSkeptic({
     throw new SkepticError(`can't read the brief file ${brief}`);
   }
   const { cli, effort, ...entry } = agentFor("skeptic", machine);
-  const facts = { when: "job" as const, asked: cli === CLAUDE ? asked : null, machine: { cli, ...entry } };
+  const facts = { when: "job" as const, asked, machine: { cli, ...entry } };
   const model = describe("skeptic", facts).model[cli];
   const dir = mkdtempSync(join(tmpdir(), "risa-skeptic-"));
   try {
+    const program = adapterFor(cli);
     const lastMessage = join(dir, "last-message");
-    const [bin, ...args] = adapterFor(cli).oneShot({
+    const [bin, ...args] = program.oneShot({
       model,
       effort,
       agents: skepticAgents(),
@@ -186,9 +186,8 @@ export async function runSkeptic({
       const said = (r.stderr || r.stdout || "").trim().split("\n").slice(-5).join("\n");
       throw new SkepticError(`the ${cli} skeptic run failed: ${how}${said ? `\n${said}` : ""}`);
     }
-    // Codex writes its last message to the file; Claude's is its stdout.
-    let answer = cli === CLAUDE ? r.stdout : "";
-    if (cli !== CLAUDE) {
+    let answer = r.stdout;
+    if (program.can.lastMessage) {
       try {
         answer = readFileSync(lastMessage, "utf8");
       } catch {

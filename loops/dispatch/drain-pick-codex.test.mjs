@@ -5,7 +5,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { codexAccount } from "../cost/usage.ts";
+import { adapterFor } from "../providers/door.ts";
 import { pick } from "./dispatch-pick.ts";
 import { drainOf } from "./drain.ts";
 import { resumeDecision } from "./resume-decision.ts";
@@ -21,16 +21,16 @@ const startOf = (extra) => pick({ now: NOW, rows: [planned], ...extra });
 
 describe("the pick's drain hold by CLI", () => {
   it("starts on Codex's normal drain when Claude is limited and orchestrators run on Codex", () => {
-    const p = startOf({ drain: limited, codexDrain: normal, codexKinds: ["prd"] });
+    const p = startOf({ drain: limited, ownDrains: { codex: normal }, ownKinds: { prd: "codex" } });
     expect(p.action).toBe("start");
   });
   it("holds on Claude's drain when orchestrators run on Claude", () => {
-    const p = startOf({ drain: limited, codexDrain: normal, codexKinds: [] });
+    const p = startOf({ drain: limited, ownDrains: { codex: normal }, ownKinds: {} });
     expect(p.action).not.toBe("start");
     expect(p.why).toContain("usage is limited");
   });
   it("holds on Codex's limit, naming Codex's usage, with Claude normal", () => {
-    const p = startOf({ drain: normal, codexDrain: limited, codexKinds: ["prd"] });
+    const p = startOf({ drain: normal, ownDrains: { codex: limited }, ownKinds: { prd: "codex" } });
     expect(p.action).not.toBe("start");
     expect(JSON.stringify(p)).toContain("Codex usage is limited");
   });
@@ -40,8 +40,8 @@ describe("the pick's drain hold by CLI", () => {
       now: NOW,
       rows: [draft],
       drain: normal,
-      codexDrain: limited,
-      codexKinds: ["prd"],
+      ownDrains: { codex: limited },
+      ownKinds: { prd: "codex" },
     });
     expect(p.action).toBe("plan");
   });
@@ -49,13 +49,15 @@ describe("the pick's drain hold by CLI", () => {
   const urgent = { ...planned, topic: "fixes-urgent", flags: ["standing"], waitingIds: ["RISA-9"] };
   const hotfixOf = (extra) => pick({ now: NOW, rows: [urgent], ...extra });
   it("holds a lone urgent item's hotfix on Claude's limit, though orchestrators run on Codex", () => {
-    const p = hotfixOf({ drain: limited, codexDrain: normal, codexKinds: ["prd"] });
+    const p = hotfixOf({ drain: limited, ownDrains: { codex: normal }, ownKinds: { prd: "codex" } });
     expect(p.action).toBe("none");
     expect(p.why).toContain("usage is limited");
     expect(p.why).not.toContain("Codex");
   });
   it("opens a lone urgent item's hotfix on Claude's normal drain, though Codex is limited", () => {
-    expect(hotfixOf({ drain: normal, codexDrain: limited, codexKinds: ["prd"] }).action).toBe("hotfix");
+    expect(
+      hotfixOf({ drain: normal, ownDrains: { codex: limited }, ownKinds: { prd: "codex" } }).action,
+    ).toBe("hotfix");
   });
   it("picks as today with no Codex roles", () => {
     expect(startOf({ drain: normal }).action).toBe("start");
@@ -94,19 +96,19 @@ describe("the resume's drain by CLI", () => {
       ...over,
     });
   it("resumes a Codex orchestrator when Codex is normal though Claude is limited", () => {
-    const d = decide({ cli: "codex", drain: limited, codexDrain: normal });
+    const d = decide({ cli: "codex", drain: limited, ownDrains: { codex: normal } });
     expect(d.claim.map((c) => c.session)).toEqual(["prd-a"]);
   });
   it("leaves a Codex orchestrator while Codex is limited", () => {
-    const d = decide({ cli: "codex", drain: normal, codexDrain: limited });
+    const d = decide({ cli: "codex", drain: normal, ownDrains: { codex: limited } });
     expect(d.claim).toEqual([]);
   });
   it("judges by the record's CLI, not the machine config's kinds", () => {
     // A record with no cli started on Claude: Claude's limit holds it whatever Codex reads.
-    expect(decide({ drain: limited, codexDrain: normal }).claim).toEqual([]);
+    expect(decide({ drain: limited, ownDrains: { codex: normal } }).claim).toEqual([]);
   });
   it("judges a Claude orchestrator by Claude's drain", () => {
-    const d = decide({ cli: "claude", drain: limited, codexDrain: normal });
+    const d = decide({ cli: "claude", drain: limited, ownDrains: { codex: normal } });
     expect(d.claim).toEqual([]);
   });
   it("resumes as today with no Codex roles", () => {
@@ -142,7 +144,10 @@ describe("drainOf on Codex", () => {
     const dir = tempDir("drain-of-codex-");
     temps.push(dir);
     writeFileSync(join(dir, "c.json"), JSON.stringify(reading("c", null, claude)));
-    writeFileSync(join(dir, "x.json"), JSON.stringify(reading("x", codexAccount(ENV), codex)));
+    writeFileSync(
+      join(dir, "x.json"),
+      JSON.stringify(reading("x", adapterFor("codex").account.key(ENV), codex)),
+    );
     const p = { usage: dir, allow: join(dir, "allow") };
     const g = { facts: { now }, records: [] };
     return drainOf(p, g, ENV, null, true, cli).state;
