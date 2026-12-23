@@ -30,7 +30,7 @@ import { standingIdleWhy } from "../landing/land-idle.ts";
 import { briefProblem } from "../sessions/rotate.ts";
 import { ownCall } from "../sessions/hand-over.ts";
 import { START_GRACE_MS, TENDER_KIND, COORDINATOR_KIND, keepAnswerAction } from "./keep-alive.ts";
-import { createNotice } from "../asks/notices.ts";
+import { createNotice } from "../attention/door.ts";
 import {
   DEFAULT_MAX_BACKLOG_SESSIONS,
   applyWatch,

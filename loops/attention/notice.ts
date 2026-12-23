@@ -10,7 +10,7 @@
 //                             each shown to a session once (none: every call lists them all);
 //                             from a slice branch nothing: notices are for top-level
 //                             sessions, never a slice, whose seen-set it leaves alone (RISA-1479)
-//   status                    the live notices' count (statusText, which commands/status-extra.ts calls)
+//   status                    the live notices' count (notice-gate.ts statusText, which commands/status-extra.ts calls)
 //
 // The hub outage line (loops/store/hub-outage.ts, never a stored notice) comes first in each:
 // `status` above the count (alone with no notices, or with no RISA_NOTICES_DIR), `notices`
@@ -26,15 +26,8 @@ import { execFileSync } from "node:child_process";
 import { branchKinds, toolCmd } from "../config/config.ts";
 import { line as outageLine } from "../store/hub-outage.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { gateText } from "./notice-gate.ts";
-import {
-  NoticeError,
-  createNotice,
-  formatNotices,
-  listNotices,
-  statusPart,
-  withdrawNotice,
-} from "./notices.ts";
+import { advisory, gateText, statusText } from "./notice-gate.ts";
+import { NoticeError, createNotice, formatNotices, listNotices, withdrawNotice } from "./notices.ts";
 
 const fail = (msg: string, code = 1) => {
   console.error(`${toolCmd.prd}: ${msg}`);
@@ -112,23 +105,6 @@ function hereBranch(): { branch: string | null; prefix: string } {
     // fallback: the gate's own default prefix
     return { branch, prefix: "" };
   }
-}
-
-// FN's value, or null when it throws: advisory only.
-function advisory<T>(fn: () => T): T | null {
-  try {
-    return fn();
-  } catch {
-    return null;
-  }
-}
-
-/** `status`'s text: the hub outage line and the live notices' count. Never fails: what it can read, else "". */
-export function statusText(env: NodeJS.ProcessEnv = process.env): string {
-  const outage = advisory(() => outageLine({ env }));
-  const dir = env.RISA_NOTICES_DIR;
-  const count = dir ? advisory(() => statusPart(listNotices(dir))) : null;
-  return `${outage ? `${outage}\n` : ""}${count ?? ""}`;
 }
 
 const main = (cmd: string | undefined, argv: string[]) => {

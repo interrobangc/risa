@@ -153,7 +153,10 @@ export function installTool(dir: string) {
   stub("loops/check-plan.mjs", PLAN_STUB);
   stub("loops/commands/backlog-front.ts", ROWS_STUB);
   // The notice board runs in the front door: silenced, and no part of a block.
-  stub("loops/asks/notice-gate.ts", 'export const gateText = () => "";\n');
+  stub(
+    "loops/attention/notice-gate.ts",
+    'export const gateText = () => "";\nexport const statusText = gateText;\n',
+  );
 }
 
 /**

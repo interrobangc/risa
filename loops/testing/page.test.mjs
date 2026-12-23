@@ -22,7 +22,7 @@ const textOf = (/** @type {string} */ f) => readFileSync(join(HERE, f), "utf8");
 
 /** Another area's module, landing's run log, or a backlog file. */
 const NEVER = [
-  /\b(?:asks|landing|sessions|commands)\/[\w.-]+/g,
+  /\b(?:asks|attention|landing|sessions|commands)\/[\w.-]+/g,
   /\brun-log\b/g,
   /\bRISA_RUN_LOG\b/g,
   /\bbacklog\/[\w.-]+/g,
@@ -143,7 +143,7 @@ describe("testing's page", () => {
 
   it("refuses an import of asks, landing, sessions, commands or the store, and one past the door", () => {
     for (const [to, context] of [
-      ["loops/asks/notices.ts", "asks"],
+      ["loops/attention/notices.ts", "attention"],
       ["loops/landing/run-log.ts", "landing"],
       ["loops/sessions/heartbeat.ts", "sessions"],
       ["loops/commands/routes.ts", "commands"],
@@ -161,8 +161,14 @@ describe("testing's page", () => {
 
   it("finds another area's module, the run log and a backlog file, and not the plain words", () => {
     expect(
-      neverWords('from "../asks/notices.ts"; landing/run-log.ts RISA_RUN_LOG backlog/some-file.ts'),
-    ).toEqual(["asks/notices.ts", "landing/run-log.ts", "run-log", "RISA_RUN_LOG", "backlog/some-file.ts"]);
+      neverWords('from "../attention/notices.ts"; landing/run-log.ts RISA_RUN_LOG backlog/some-file.ts'),
+    ).toEqual([
+      "attention/notices.ts",
+      "landing/run-log.ts",
+      "run-log",
+      "RISA_RUN_LOG",
+      "backlog/some-file.ts",
+    ]);
     expect(neverWords("a landing asks for its checks; the sessions' commands, the backlog")).toEqual([]);
   });
 

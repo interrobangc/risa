@@ -235,7 +235,7 @@ function listsOnly(word: string, rest: string[]): boolean {
 // 7. The notice board, on stderr, in this process (RISA-4482); it never fails the command.
 if (route.notices && !listsOnly(word, rest)) {
   try {
-    const { gateText } = await import("../asks/notice-gate.ts");
+    const { gateText } = await import("../attention/door.ts");
     const branch = branchOf(h);
     put(
       2,

@@ -176,7 +176,7 @@ unsynced_dev_brake() {
         }
       })
       .catch(() => process.exit(3));
-  ' "$here/../../ci/brake-notice.mjs" "$here/../asks/notices.ts" "${RISA_NOTICES_DIR:-$loops/.notices}" 2>/dev/null) || rc=$?
+  ' "$here/../../ci/brake-notice.mjs" "$here/../attention/door.ts" "${RISA_NOTICES_DIR:-$loops/.notices}" 2>/dev/null) || rc=$?
   if ((rc != 0)); then
     unread+=("couldn't read the dev-brake notices")
   elif [[ -n $out ]]; then

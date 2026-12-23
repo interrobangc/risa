@@ -80,7 +80,7 @@ import { scriptLoops } from "./release-script.ts";
 import { CAPTAINS, CAPTAIN_SESSION } from "./captain.ts";
 import { COORDINATOR } from "./coordinator-live.ts";
 import { MACHINE_TAG, PERSONA_TAG, START_GRACE_MS, workOffWhy } from "../dispatch/keep-alive.ts";
-import { MAX_TEXT, oneLine } from "../asks/notices.ts";
+import { MAX_TEXT, oneLine } from "../attention/door.ts";
 import { isOurs, oursAbove } from "../providers/door.ts";
 import { raiseSeq, readSeq } from "../shared/folder-seq.ts";
 import { processTable } from "../shared/processes.ts";

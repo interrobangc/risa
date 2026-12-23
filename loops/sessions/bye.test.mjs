@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAsk, dismissAsk, getAsk } from "../asks/asks.ts";
 import { byeLines, byeVerdict, jobsOf, planUnsavedOf } from "./bye.ts";
-import { createNotice } from "../asks/notices.ts";
+import { createNotice } from "../attention/door.ts";
 import { writeRecord } from "./sessions.ts";
 import "../test-support/config-fixture.mjs";
 import { standIn } from "../test-support/stand-in.ts";

@@ -1,15 +1,81 @@
 # Attention
 
-A stub (RISA-4784): what this area is and what it must never know, written before it receives code from backlog. Its own round writes its door and its modules. Code that arrives before then is a move, said to be one, and is read against this page.
+The page rewrite-review accepted on 2026-12-23 under the user's delegation (the user has not read it), on the stub of RISA-4784. Every change here is read against it.
 
-**What it is:** attention puts questions, cards and reports in front of the user, and brings back the answers.
+**What it is:** attention puts questions, cards, reports and notices in front of the user, and brings back the answers.
+
+## Its door
+
+The only thing other code may use. The code moves in by parts (RISA-4986); `seal.json` lists the names it exports so far.
+
+- **An ask:** file one (a question with its options, recommendation and default; a report; a card), read, list, rank, answer, settle a due default, dismiss, and what stands of it as a value (awaiting, answered, decided for you, dismissed, its `blocks` mark).
+- **Reaching the user:** from handed-in facts of who is live and who waits, which asks are pushed, which are relayed and by whom, which are held for the tender or the coordinator, what is overdue; the marks of each; the push's words.
+- **The wait:** wait for one ask's answer, watch for new ones.
+- **Answers from elsewhere:** an answer given on another machine or in the console, applied here.
+- **Reports:** file a report (the backlog is called to file it, messaging to tell of it), the hold of a report for the tender, the signal.
+- **The notice board:** raise, list, withdraw, the gate's lines for a session and for status.
+- **The tidy:** expire, archive, mark overdue, given which topics are done and which commits landed.
+- **Formats:** an ask's lines for a list, a review, an archive.
+- **Hub operations** for the store to serve: the asks' and the answers'.
+
+**Run by path** (`entries` in `seal.json`): the notice command, `notice.ts`. The ask, report and signal commands are fronts among the commands: each needs a fact of sessions, landing or jobs, which no module here may read.
 
 ## What it must never know
 
-- How the backlog stores or matches an item: it hands a report to backlog's door, and is told what became of it.
-- How a message travels: messaging knows.
-- What an answer sets off: whoever asked knows.
+- How the backlog stores or matches an item, or what state a topic is in: it hands a report to backlog's door, and is told what became of it. _Mistake: the tidy read rows, archived topics and items, and judged a topic idle._
+- How a message travels: messaging knows. _Mistake: a report imported a command's send._
+- What an answer sets off: whoever asked knows. _Mistake: the listing read whether a card was answered as carded, and the card's gate judged a go._
+- A session's record, its heartbeat, the process table, who the caller is. _Mistake: the relay looked for sessions by name in the records._
+- What a skeptic is or how one is run: it keeps the verdict it is handed.
+- What landed, or how a release is tagged. _Mistake: the tidy asked git for ancestors._ The rules on landing reports are carried, not to grow.
+- What a job is. _Mistake: a lost job's report was put together here._
+
+**Others must never:**
+
+- Read or write an ask's file, the queue, the shown list or a notice's file by hand.
+- Decide who relays or pushes an ask.
+- Reach past the door.
+
+## How to abstract here
+
+Attention keeps the ask and decides how it reaches the user. Everything it needs to know about the world arrives as a value (the sessions, the done topics, the landed commits, a skeptic's verdict); a fact that is slow to read or can fail is a function, called only where it is needed. Everything an answer causes is the asker's, who reads the answer as a value. A new kind of thing to show the user is a kind of ask with a port, never a branch on who asked.
 
 ## Receiving from backlog
 
-Nothing new to move: `risa report` and signal are attention's, and are in `loops/asks/` already. Filing a report and telling of it is one act, and attention's: it calls backlog to file and messaging to tell (RISA-4693). With unblock comes the reading of an ask's state, answered or dismissed, as a value (RISA-4799): dispatch gathers the states, and backlog judges what waits on them.
+Filing a report and telling of it is one act, and attention's: it calls backlog to file and messaging to tell (RISA-4693). With unblock comes the reading of an ask's state, answered or dismissed, as a value (RISA-4799): dispatch gathers the states, and backlog judges what waits on them.
+
+## Not here yet
+
+Each stays where it is, imports only the door, and waits:
+
+- The skeptic, the code review, card goals and `loops/store/hub-skeptics.ts`: review's round. They stay in `loops/asks/`.
+- Gathering the session facts, and the shells of the `ask`, `asks` and `answer` commands: fronts in `loops/commands/` until sessions' round.
+- Dispatch's push and relay steps, sessions' tend, watch and wait-any: they take the door.
+- Whether an ask holds its topic (`holdsTopic`): scheduling's round.
+- `asks-import.ts`, the one-time move of a folder's asks to the hub: carried as it is, taken by its path, never through the door. It keeps three imports from above (dispatch, fleet, sessions).
+
+Held, not built here: one front door relaying every project's questions (RISA-1426), the restore drill and the pruning of archived asks (RISA-1540, RISA-1591), retiring the git fallback (RISA-1827), retiring the backlog session's relaying and pushing (RISA-3041), retracting an answer recorded in error (RISA-3955), an item waiting on a report (RISA-3215). The door must not block them.
+
+## Imports
+
+The base (config, shared, and of the store the modules the seal names), messaging's door and backlog's door, each named in the seal once something here needs it, and nothing above. Other code imports only its door. `pnpm contexts` fails on either, by `seal.json` in this folder.
+
+## Formats that must not change
+
+Older releases and risa-console read these.
+
+- **An ask's files:** `.loops/.asks/a<n>.json`, `archive/`, `.on-hub`, `.queue/q<n>.json`, `.shown.json`, `.watch-seen.json`, the per-id and importing locks.
+- **A notice's files:** `.loops/.notices/n<id>.json`, its counter `.seq` and `.seen/`.
+- **The run log:** the `report` and `signal` events in `.run-log.jsonl`.
+- **The hub:** the tables `asks` and `answers`, the views `fleet_read.answers` and `fleet_read.asks_needs_user`, the channel `asks`, and every operation's name.
+- **The private store:** `<project>.answers.json`.
+- **The commands:** `risa ask`, `asks`, `answer`, `report`, `notice`, `notices` and `card` with every flag, and the PushNotification lines a session is told.
+
+## What keeps this page true
+
+`seal.json` and `page.test.mjs` in this folder:
+
+- **The door's names:** it exports only the listed ones, loads with `require()`, and never reaches the store's `hub-ops.ts`, which imports it.
+- **The imports:** none but the base and the two doors, and none past this door.
+- **The words:** no module names another area's module, a session's heartbeat or records folder, the process table, a skeptic's record, a backlog file or a git ref; only `notice.ts` runs git, to read its branch.
+- **The entries:** only the notice command runs as a process, and only the front door's glue and the landing script name it.
